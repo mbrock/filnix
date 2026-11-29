@@ -27,6 +27,7 @@ on:
       - nanofil/src/copy.pl
       - nanofil/src/filc_abi.pl
       - nanofil/src/filc_amd64.pl
+      - nanofil/src/half_check.pl
       - nanofil/src/ir_text.pl
       - nanofil/src/pizlonate.pl
       - nanofil/src/promote.pl

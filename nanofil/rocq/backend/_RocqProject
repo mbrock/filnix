@@ -32,6 +32,8 @@ PizlonatePollProof.v
 PizlonateEvidenceProof.v
 PizlonateProof.v
 PizlonateSoundness.v
+HalfCheck.v
+HalfCheckProof.v
 TermCfg.v
 Copy.v
 Escape.v

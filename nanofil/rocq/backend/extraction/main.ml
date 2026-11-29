@@ -736,6 +736,51 @@ let changed before after =
       List.fold_left2 (fun n x y -> if term_eqb x y then n else n + 1) 0 xs ys
   | _ -> if term_eqb before after then 0 else 1
 
+(* The gate of half checks (tests/half-check.sh). Stdin is two
+   modules: the checked module before half_check.pl and the checked
+   module after it. HalfCheck.v must produce the same term for every
+   item inside the core subset (IOutside functions are passed over, as
+   in emit and abi) and satisfy half_refines_term. *)
+let half_check () =
+  let next = reader (In_channel.input_all stdin) in
+  let fail fmt = Printf.ksprintf (fun m -> prerr_endline ("nanofil-backend: " ^ m); exit 1) fmt in
+  let pass_s = ref 0.0 in
+  let before = match timed parse_s next with Some t -> t | None -> fail "no module" in
+  let theirs = match timed parse_s next with Some t -> t | None -> fail "no half-checked module" in
+  let md_before = match decode_module before with
+    | Some md -> md
+    | None -> fail "half-check cannot decode input module" in
+  let ours = match timed pass_s (fun () -> half_checks_term before) with
+    | Some t -> t
+    | None -> fail "half-check refuses the module" in
+  if report then
+    Printf.eprintf "nanofil-backend: parse %.3fs half-check %.3fs\n" !parse_s !pass_s;
+  if not (half_refines_term before ours) then fail "half_refines_term rejected half_checks_term output";
+  match ours, theirs with
+  | TApp ("module", [TList xs]), TApp ("module", [TList ys])
+    when List.length xs = List.length ys && List.length xs = List.length md_before ->
+      let same = ref 0 and differ = ref 0 and outside = ref 0 and chg = ref 0 in
+      let name = function TApp (_, n :: _) -> shown n | t -> shown t in
+      let before_items = match before with TApp ("module", [TList bs]) -> bs | _ -> [] in
+      List.iter2 (fun (it, (b0, x)) y ->
+          match it with
+          | IOutside _ -> incr outside
+          | _ ->
+              if not (term_eqb b0 y) then incr chg;
+              if term_eqb x y then incr same
+              else begin
+                incr differ;
+                let path, a, b = first_difference [] x y in
+                Printf.eprintf "%s differs at %s\n  rocq:   %s\n  prolog: %s\n" (name x)
+                  (String.concat "." path) (shown a) (shown b)
+              end)
+        (List.combine md_before (List.combine before_items xs)) ys;
+      Printf.printf "half-check changes %d items same %d outside %d differ %d\n"
+        !chg !same !outside !differ;
+      if !differ <> 0 then exit 1
+  | _ ->
+      if not (same_items "" ours theirs) then exit 1
+
 (* The gate of promotion and copy propagation (tests/promote.sh).
    Stdin is what `nanofil promote-terms FILE` prints: the module, what
    promote.pl makes of it, and what copy.pl makes of that. Promote.v
@@ -805,6 +850,7 @@ let () =
        | None -> prerr_endline "nanofil-backend: the NFB is not read"; exit 1)
   | [| _; "nfb"; prefix |] -> big_minor_heap (); nfb prefix
   | [| _; "pizlonate" |] -> big_minor_heap (); pizlonate ()
+  | [| _; "half-check" |] -> big_minor_heap (); half_check ()
   | [| _; "promote" |] -> big_minor_heap (); promote ()
   | _ when Array.length Sys.argv >= 3 && Sys.argv.(1) = "read" ->
       big_minor_heap (); read_files (List.tl (List.tl (Array.to_list Sys.argv)))
