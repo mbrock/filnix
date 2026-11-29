@@ -1795,6 +1795,51 @@ Proof.
   rewrite D in E. injection E as <-. auto.
 Qed.
 
+(** Every function produced by a [func_layout] expansion satisfies
+    [fresh_checks_func]. *)
+Local Lemma layout_fresh_checks : forall filc drop umd uf f,
+  func_layout filc drop uf f ->
+  uvalid_func filc umd uf = true ->
+  fresh_checks_func f = true.
+Proof.
+  intros filc drop umd uf f L V.
+  pose proof (layout_valid_rows _ _ _ _ _ L V) as RV.
+  destruct L as [ls InB OutB N K R P J D F C].
+  unfold fresh_checks_func. apply forallb_forall. intros db Hin.
+  rewrite OutB in Hin. apply in_map_iff in Hin as (b & <- & B).
+  cbn [dst_block b_insts]. rewrite (proj2 (retained_rows filc drop (rows b))).
+  apply (step_uinsts_fresh_checks filc umd (utemp_defs uf)).
+  apply Forall_forall. intros p Hp. apply filter_In in Hp as [Hp _]. exact (RV _ _ B Hp).
+Qed.
+
+(** Successful pizlonation produces a checked module satisfying
+    [fresh_checks_module], so check reuse can run directly on its output. *)
+Theorem pizlonate_module_fresh_checks : forall m_in m_out md,
+  valid_unchecked_module m_in ->
+  Pizlonate.pizlonate_module m_in = Some m_out ->
+  Transport.decode_module m_out = Some md ->
+  fresh_checks_module md = true.
+Proof.
+  intros m_in m_out md (ts & us & -> & D & _ & V) Run Dec.
+  cbn [decode_umodule] in D. destruct (map_option duitem ts) as [os|] eqn:Os; [|discriminate].
+  injection D as <-. fold (@present uitem) in *. set (us := flat_map present os) in *.
+  cbn [pizlonate_module String.eqb Ascii.eqb Bool.eqb andb] in Run.
+  set (filc := module_filc ts) in *. set (drop := negb (Pizlonate.module_checked ts)) in *.
+  destruct (map_option (pizlonated_item filc drop) (filter _ ts)) as [out|] eqn:Out; [|discriminate].
+  injection Run as <-. change (Forall (source_ok filc us) us) in V.
+  destruct (decode_items _ _ _ _ _ _ Os V Out) as (os' & D' & Rel). fold us in Rel.
+  set (md' := flat_map present os') in *.
+  cbn [Transport.decode_module] in Dec. rewrite D' in Dec.
+  fold (@present item) in Dec. fold md' in Dec. injection Dec as <-.
+  unfold fresh_checks_module. apply forallb_forall. intros it Hin.
+  assert (H : exists u, In u us /\ item_layout filc drop u it).
+  { clear -Rel Hin. induction Rel; [contradiction|].
+    destruct Hin as [<-|Hin]; [eauto using in_eq|].
+    destruct (IHRel Hin) as (u & U & R). eauto using in_cons. }
+  destruct H as (u & U & R). rewrite Forall_forall in V. specialize (V u U).
+  destruct R as [uf f L | | ]; [exact (layout_fresh_checks _ _ _ _ _ L V) | reflexivity | reflexivity].
+Qed.
+
 (** ## Sanity examples *)
 
 (** The loop uses a pointer parameter whose name the generator must

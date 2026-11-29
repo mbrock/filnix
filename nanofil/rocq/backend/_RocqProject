@@ -34,6 +34,8 @@ PizlonateProof.v
 PizlonateSoundness.v
 HalfCheck.v
 HalfCheckProof.v
+CheckReuse.v
+CheckReuseProof.v
 TermCfg.v
 Copy.v
 Escape.v

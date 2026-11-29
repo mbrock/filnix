@@ -2118,3 +2118,96 @@ Proof.
     destruct i as [ | | | | r cl args | | | | ]; simpl; try reflexivity.
     destruct cl; simpl; [reflexivity | reflexivity | rewrite orb_false_r; reflexivity].
 Qed.
+
+(** ## Fresh checks after pizlonation
+
+    Check reuse runs directly on freshly pizlonated modules, where every
+    raw memory access still immediately follows its own capability check
+    and no scheduled check has been introduced yet. This section defines
+    the decidable structural predicate [fresh_checks_module] and proves
+    that every [step_uinst] expansion satisfies it. *)
+
+(** Predicate [fresh_checks_insts] walks a block's instructions, skipping
+    check-and-access pairs as a unit and rejecting any scheduled check or
+    standalone raw memory access. *)
+Fixpoint fresh_checks_insts (ins : list inst) : bool :=
+  match ins with
+  | [] => true
+  | Let _ A (Check _ _ _ _ | CheckLocal _ _ _ _ _ | Renew _ _ _ _ | RenewHull _ _ _ _
+             | HalfCheck _ _ _ _ _ | RenewIf _ _ _ _ | CheckLimit _ _ _ _) _ :: _ :: rest =>
+      fresh_checks_insts rest
+  | Let _ F CheckFunction _ :: _ :: rest => fresh_checks_insts rest
+  | Let _ A (CheckAhead _ _ _ _ _) _ :: _ => false
+  | i :: rest =>
+      match raw_access i with
+      | Some _ => false
+      | None => fresh_checks_insts rest
+      end
+  end.
+
+(** Predicate [fresh_checks_func] checks [fresh_checks_insts] across every
+    block of a core-subset function. *)
+Definition fresh_checks_func (f : func) : bool :=
+  forallb (fun b => fresh_checks_insts (b_insts b)) (fn_blocks f).
+
+(** Predicate [fresh_checks_module] checks [fresh_checks_func] across
+    every core-subset function in a module. *)
+Definition fresh_checks_module (md : module) : bool :=
+  forallb (fun it => match it with IFunc f => fresh_checks_func f | _ => true end) md.
+
+(** Prepending one valid [step_uinst] expansion preserves
+    [fresh_checks_insts]. *)
+Lemma step_uinst_fresh_checks : forall filc umd classes ui q rest,
+  uvalid_inst filc umd classes ui = true ->
+  fresh_checks_insts (step_uinst filc q ui ++ rest) = fresh_checks_insts rest.
+Proof.
+  intros [] umd classes ui q rest Hv.
+  - destruct ui as [i | | d k lt a | | | | w v a | | | | d k lt x off | | w v x off];
+      cbn [step_uinst negb app].
+    + cbn [uvalid_inst negb] in Hv. apply andb_true_iff in Hv as [Hnc _].
+      apply negb_true_iff in Hnc.
+      destruct i as [d k o args | | | | r cl args | | | |]; cbn [step_core_inst app].
+      * destruct k; cbn [checked_inst checked_op] in Hnc;
+          try (destruct o; try discriminate Hnc; reflexivity).
+        destruct o; try discriminate Hnc;
+          try (destruct args as [|a1 [|a2 [|]]]; try reflexivity;
+               destruct a1; reflexivity).
+      * discriminate Hnc.
+      * discriminate Hnc.
+      * discriminate Hnc.
+      * destruct cl; reflexivity.
+      * discriminate Hnc.
+      * reflexivity.
+      * reflexivity.
+      * discriminate Hnc.
+    + reflexivity.
+    + destruct (access_size_align (XLoad lt)); reflexivity.
+    + reflexivity.
+    + reflexivity.
+    + reflexivity.
+    + destruct (access_size_align (XWidth w)); reflexivity.
+    + reflexivity.
+    + reflexivity.
+    + reflexivity.
+    + destruct (access_size_align (XLoad lt)); reflexivity.
+    + reflexivity.
+    + destruct (access_size_align (XWidth w)); reflexivity.
+  - destruct ui as [i | | | | | | | | | | | |]; cbn [uvalid_inst negb] in Hv; try discriminate Hv.
+    repeat (apply andb_true_iff in Hv as [Hv ?]).
+    apply negb_true_iff in Hv.
+    cbn [step_uinst negb app].
+    destruct i as [d k o args | | | | | | | |]; cbn [checked_inst checked_op] in Hv;
+      try discriminate Hv; try reflexivity.
+    destruct k; destruct o; try discriminate Hv; reflexivity.
+Qed.
+
+(** Expanding any sequence of valid unchecked instructions with
+    [step_uinst] satisfies [fresh_checks_insts]. *)
+Lemma step_uinsts_fresh_checks : forall filc umd classes qs_uis,
+  Forall (fun qui => uvalid_inst filc umd classes (snd qui) = true) qs_uis ->
+  fresh_checks_insts (flat_map (fun qui => step_uinst filc (fst qui) (snd qui)) qs_uis) = true.
+Proof.
+  intros filc umd classes qs_uis Hval.
+  induction Hval as [|[q ui] rest Hv Hrest IH]; simpl; [reflexivity|].
+  rewrite (step_uinst_fresh_checks filc umd classes ui q _ Hv). exact IH.
+Qed.
