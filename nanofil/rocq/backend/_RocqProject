@@ -38,6 +38,10 @@ CheckReuse.v
 CheckReuseProof.v
 CheckRenew.v
 CheckRenewProof.v
+CheckGuard.v
+CheckGuardProof.v
+CheckHoist.v
+CheckHoistProof.v
 TermCfg.v
 Copy.v
 Escape.v
