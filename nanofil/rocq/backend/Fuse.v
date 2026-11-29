@@ -21,16 +21,16 @@ Local Open Scope Z_scope.
 
 (** ## Before fusion *)
 
-(** As `without_locs/2` and `ahead_as_check/2`: the instructions is
+(** As `without_locs/2` and `ahead_as_check/2`: the instructions ins
     without their source positions, each `check_ahead` now the
     `check` of its whole range, whose early bytes are tested with the
     access's own. *)
-Definition prepared_insts (is : list inst) : list inst :=
+Definition prepared_insts (ins : list inst) : list inst :=
   flat_map (fun i => match i with
                      | Loc _ _ => []
                      | Let q A (CheckAhead lo hi r al _) ps => [Let q A (Check lo hi r al) ps]
                      | _ => [i]
-                     end) is.
+                     end) ins.
 
 (** A block before fusion. *)
 Definition prepared_block (b : block) : block :=
@@ -263,14 +263,14 @@ Definition fused_step (single : nmap value) (pr : proofs) (i : inst) (rest : lis
   | None => fused_inst i rest
   end.
 
-(** As `fused_insts/5`: the instructions is fused, in front of the
+(** As `fused_insts/5`: the instructions ins fused, in front of the
     reversed acc. Each instruction's definition first forgets the
     proofs it invalidates; a check then adds its own; and what the
     fused instruction defines, a load's destination perhaps, forgets
     again. *)
-Fixpoint fused_insts (single : nmap value) (is : list inst) (pr : proofs) (acc : list finst)
+Fixpoint fused_insts (single : nmap value) (ins : list inst) (pr : proofs) (acc : list finst)
   : option (list finst) :=
-  match is with
+  match ins with
   | [] => Some (rev' acc)
   | i :: rest =>
       let pr0 := match inst_def_first i with
@@ -304,5 +304,5 @@ Record fblock : Type := mkFBlock {
 Definition fused_blocks (ps : list (class * name)) (bs : list block) : option (list fblock) :=
   let bs1 := map prepared_block bs in
   let single := single_proofs ps bs1 in
-  all_some (fun b => let* is := fused_insts single (b_insts b) proofs_empty [] in
-                     Some (mkFBlock (b_label b) (b_phis b) is (b_jump b))) bs1.
+  all_some (fun b => let* ins := fused_insts single (b_insts b) proofs_empty [] in
+                     Some (mkFBlock (b_label b) (b_phis b) ins (b_jump b))) bs1.

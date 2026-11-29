@@ -449,8 +449,8 @@ Definition lower_jump (r : ret_type) (ret : protocol) (j : jump) : pjump :=
 (** As `lower_block/6`. *)
 Definition lower_block (sy : symbols) (r : ret_type) (ret : protocol) (b : fblock)
   : option pblock :=
-  let* is := all_some (lower_inst sy) (fb_insts b) in
-  Some (mkPBlock (fb_label b) (fb_phis b) is (lower_jump r ret (fb_jump b))).
+  let* ins := all_some (lower_inst sy) (fb_insts b) in
+  Some (mkPBlock (fb_label b) (fb_phis b) ins (lower_jump r ret (fb_jump b))).
 
 (** ## Public objects *)
 
@@ -575,7 +575,7 @@ Definition outside_thunk_calls (sy : symbols) (t : term) : list thunk_call :=
       flat_map
         (fun b =>
            match b with
-           | TApp "block" [_; _; TList is; _] =>
+           | TApp "block" [_; _; TList ins; _] =>
                flat_map
                  (fun i =>
                     match i with
@@ -589,7 +589,7 @@ Definition outside_thunk_calls (sy : symbols) (t : term) : list thunk_call :=
                         | _, _ => []
                         end
                     | _ => []
-                    end) is
+                    end) ins
            | _ => []
            end) bs
   | _ => []

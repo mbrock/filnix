@@ -12,6 +12,7 @@ if [[ -e $PE_CACHE/rq-worker ]]; then
     touch -hr "$PE_CACHE/rq-worker" "$work/cache/rq-worker"
 fi
 export PE_CACHE=$work/cache
+export RQ_CACHE=$work/cache
 cat > "$work/src/shared/Base.v" <<'EOF'
 Definition value := 1.
 Lemma opaque_proof : False.
@@ -37,3 +38,32 @@ if "$rq" reload R1; then echo "reload accepted a broken import" >&2; exit 1; fi
 echo 'Definition value := 2.' > "$work/src/shared/Base.v"
 "$rq" reload R1
 [ -z "$(find "$work/src" \( -name '*.vos' -o -name '*.vo' \) -print -quit)" ]
+
+# Standalone multi-root project with _RocqProject and no PE_MODEL or PE_CACHE.
+mkdir -p "$work/standalone/lib" "$work/standalone/app"
+cat > "$work/standalone/lib/Lib.v" <<'EOF'
+Definition answer := 42.
+EOF
+cat > "$work/standalone/app/_RocqProject" <<'EOF'
+-R ../lib Lib
+-R . App
+EOF
+cat > "$work/standalone/app/Main.v" <<'EOF'
+From Lib Require Import Lib.
+Lemma check_answer : answer = 42.
+Proof. reflexivity. Qed.
+EOF
+env -u PE_MODEL -u PE_CACHE RQ_CACHE="$work/standalone-cache" "$rq" verify "$work/standalone/app/Main.v"
+sid=$(env -u PE_MODEL -u PE_CACHE RQ_CACHE="$work/standalone-cache" "$rq" open "$work/standalone/app/Main.v" --theorem check_answer --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["session"])')
+env -u PE_MODEL -u PE_CACHE RQ_CACHE="$work/standalone-cache" "$rq" step "$sid" -e 'reflexivity.'
+env -u PE_MODEL -u PE_CACHE RQ_CACHE="$work/standalone-cache" "$rq" check "$sid"
+env -u PE_MODEL -u PE_CACHE RQ_CACHE="$work/standalone-cache" "$rq" stop "$sid" >/dev/null
+# Explicit -R/-Q flags without a project file.
+rm -f "$work/standalone/app/_RocqProject"
+env -u PE_MODEL -u PE_CACHE RQ_CACHE="$work/standalone-cache" "$rq" verify -Q "$work/standalone/lib" Lib -R "$work/standalone/app" App "$work/standalone/app/Main.v"
+# Explicit --namespace override on a standalone tree.
+mkdir -p "$work/custom"
+echo 'Definition k := 7.' > "$work/custom/A.v"
+echo 'From Custom Require Import A. Goal k = 7. Proof. reflexivity. Qed.' > "$work/custom/B.v"
+env -u PE_MODEL -u PE_CACHE RQ_CACHE="$work/standalone-cache" "$rq" verify --tree "$work/custom" --namespace Custom B.v
+[ -z "$(find "$work/standalone" "$work/custom" \( -name '*.vos' -o -name '*.vo' \) -print -quit)" ]

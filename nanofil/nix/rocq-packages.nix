@@ -1,7 +1,9 @@
 # This package set builds Rocq 9.3.0, stdlib 9.2.0, std++ and Iris
-# with OCaml 5.4.1 from the repository's own nixpkgs. Only the Nanofil
-# proof derivations (rocq.nix, glibc.nix) and the glibc-tools scripts use
-# these packages, so the Fil-C toolchain and nixpkgs pin are unchanged.
+# with OCaml 5.4.1 from the repository's own nixpkgs. The Nanofil Rocq
+# derivations (rocq.nix, glibc.nix, spikes.nix, backend.nix,
+# frontend.nix, rq-worker.nix, web/rocq/capture.nix) and the Rocq
+# tooling scripts use these packages, so the Fil-C toolchain and
+# nixpkgs pin are unchanged.
 #
 # The native compiler is enabled in ondemand mode: files compile to .vo
 # only, as before, and native_compute compiles the code it needs when it

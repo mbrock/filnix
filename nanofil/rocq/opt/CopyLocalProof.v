@@ -553,7 +553,7 @@ Proof.
   intros reps b. unfold reps_block_map, reps_block.
   destruct (map_option _ (filter _ (tb_phis b))) as [phis|]; [|reflexivity].
   pose proof (insts_reps_projection reps (tb_label b) (tb_insts b) 0 0 [] []) as E.
-  destruct (insts_reps_map reps (tb_label b) 0 0 (tb_insts b) [] []) as [[is sites]|];
+  destruct (insts_reps_map reps (tb_label b) 0 0 (tb_insts b) [] []) as [[ins sites]|];
     destruct (map_option _ (filter _ (tb_insts b))); cbn in E; try discriminate E;
     try reflexivity. injection E as <-. destruct (jump_reps reps (tb_jump b)); reflexivity.
 Qed.

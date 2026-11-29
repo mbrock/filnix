@@ -24,14 +24,15 @@ CI builds the glibc sources together against full objects. To reproduce the seal
 
 ## Work in a proof session
 
-Recompiling a large proof file to see its next goal costs a minute or more. `rq/rq` keeps a Rocq session open between shell commands instead. Each session is one `rq-worker` process, which links Rocq's own parser and interpreter and keeps the state after every sentence it ran. On open and reload, Rocq lists the file’s imports and Make identifies their missing or stale `.vos` interfaces. When a build slot opens, `rq` chooses the ready interface with the longest chain of waiting dependents. The worker checks the sentences in the file you open. Interfaces live under `$PE_CACHE/rq-interfaces`. Set `RQ_JOBS` to choose the number of compiler processes (the default is eight). Use `rq open --vo` to load the existing objects beside the sources.
+Recompiling a large proof file to see its next goal costs a minute or more. `rq/rq` keeps a Rocq session open between shell commands instead. Each session is one `rq-worker` process, which links Rocq's own parser and interpreter and keeps the state after every sentence it ran. Loadpaths are resolved from explicit `-R`/`-Q` flags, `-f`/`--project`, an automatically discovered `_RocqProject` or `_CoqProject` file, or `--tree` and `--namespace`. On open and reload, Rocq lists the file’s imports and Make identifies their missing or stale `.vos` interfaces. When a build slot opens, `rq` chooses the ready interface with the longest chain of waiting dependents. The worker checks the sentences in the file you open. Interfaces live under `$RQ_CACHE/rq-interfaces` (falling back to `$PE_CACHE` or `${XDG_CACHE_HOME:-~/.cache}/rq`). Set `RQ_JOBS` to choose the number of compiler processes (the default is eight), or `RQ_WORKER` to point at an `rq-worker` binary directly. Use `rq open --vo` to load existing `.vo` objects beside the sources.
 
-The first `rq open` builds the worker with `nanofil/nix/rq-worker.nix` from the same Rocq as `one.sh`.
+The first `rq open` builds the worker with `nanofil/nix/rq-worker.nix` from the same Rocq as `one.sh` when `rq-worker` is not already on `PATH` or in `RQ_WORKER`.
 
 ```sh
 . nanofil/rocq/scripts/glibc-tools/env.sh
 rq=nanofil/rocq/scripts/glibc-tools/rq/rq
 $rq open hello/HelloSetlocaleAll.v --theorem sl_find_one   # prints R1
+$rq open nanofil/rocq/backend/PizlonateSoundness.v --theorem valid_module_no_unchecked
 $rq step R1 -f scratch.v          # keeps every sentence before the first failure
 $rq goals R1 --conclusion         # the conclusion without the Iris context
 $rq try R1 -e 'iFrame.' -e 'iFrame "H".'   # each from the same state; the session stays put

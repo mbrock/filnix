@@ -2116,7 +2116,7 @@ Lemma block_parts_inv : forall bt l phis insts j, block_parts bt = Some (l, phis
   bt = TApp "block" [l; TList phis; TList insts; j].
 Proof.
   intros bt l phis insts j H. unfold block_parts in H.
-  destruct (app_args "block" 4 bt) as [[|l' [|[| | |ps] [|[| | |is] [|j' []]]]]|] eqn:E; try discriminate.
+  destruct (app_args "block" 4 bt) as [[|l' [|[| | |ps] [|[| | |ins] [|j' []]]]]|] eqn:E; try discriminate.
   injection H as <- <- <- <-. apply app_args_inv in E as [-> _]. reflexivity.
 Qed.
 

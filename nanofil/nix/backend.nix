@@ -66,7 +66,7 @@
   full ? false,
 }:
 let
-  rocq = pkgs.rocqPackages;
+  rocq = import ./rocq-packages.nix { inherit pkgs; };
   ocamlPackages = rocq.rocq-core.ocamlPackages;
   src = pkgs.lib.fileset.toSource {
     root = ../.;
@@ -123,7 +123,7 @@ pkgs.runCommandCC (if full then "nanofil-backend-full" else "nanofil-backend")
     nativeBuildInputs = [
       pkgs.swi-prolog
       pkgs.python3
-      rocq.rocq-core
+      rocq.rocq-cli
       rocq.stdlib
       ocamlPackages.ocaml
       ocamlPackages.findlib

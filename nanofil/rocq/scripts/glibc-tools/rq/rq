@@ -3,30 +3,33 @@
 
 Each session is one rq-worker process (worker/rq_worker.ml) that keeps a
 Rocq state warm between shell commands. Every rq call is short: it sends
-one request to the session's socket and prints a short reply. Source
-nanofil/rocq/scripts/glibc-tools/env.sh first, so that the worker sees
-the same Rocq and load path as one.sh.
+one request to the session's socket and prints a short reply.
 
-    rq open FILE (--theorem NAME | --line N)   start a session, print its ID (R1, R2, ...)
-    rq step R1 -f scratch.v | -e 'tac.' | -    run sentences; commit up to the first failure
-    rq goals R1 [--conclusion | --names]       the goals of the current state
-    rq try R1 -e 'tac1.' -e 'tac2.' [--commit] try each candidate from the same state
-    rq check R1                                try Qed in a throwaway state
-    rq back R1 [N]                             drop the last N committed sentences
-    rq verify FILE [--tree TREE]           check every proof in the saved file against its imports
-    rq reload R1 [--theorem NAME | --line N]   replay the edited file from the first change
+Loadpaths come from explicit -R/-Q flags, --project (-f), an automatically
+discovered _RocqProject/_CoqProject file, or --tree/--namespace.
+
+    rq open FILE [LOADPATH] [--theorem NAME | --line N]   start a session (R1, R2, ...)
+    rq step R1 -f scratch.v | -e 'tac.' | -               run sentences; commit up to the first failure
+    rq goals R1 [--conclusion | --names]                  the goals of the current state
+    rq try R1 -e 'tac1.' -e 'tac2.' [--commit]            try each candidate from the same state
+    rq check R1                                           try Qed in a throwaway state
+    rq back R1 [N]                                        drop the last N committed sentences
+    rq verify FILE [LOADPATH]                             check every proof in the saved file against its imports
+    rq reload R1 [--theorem NAME | --line N]              replay the edited file from the first change
     rq ls | status R1 | log R1 | wait R1 [JOB] | cancel R1 | stop R1
 
 step stops at the first syntax error, tactic failure or interrupt, and
 keeps every sentence before it. try leaves the session where it was
 unless --commit is given. A query such as Show never commits. reload
 keeps the snapshots before the first edited byte; when an imported object
-changes, it restarts the session from scratch. Scratch
-sentences committed with step are dropped by reload and saved in the
-session's dropped.v, so `rq step R1 -f DIR/dropped.v` replays them.
+changes, it restarts the session from scratch. Scratch sentences
+committed with step are dropped by reload and saved in the session's
+dropped.v, so `rq step R1 -f DIR/dropped.v` replays them.
 
-"Qed passed in session R1" is not "the file passed one.sh": the session
-normally loads interfaces for the imports, and the file on disk may differ from what the session ran.
+"Qed passed in session R1" is not a full build check: the session
+normally loads interfaces (.vos) for imports, and the file on disk may
+differ from what the session ran. Use `rq verify` or your build to
+verify the saved file.
 
 There is no time limit on any sentence. Interrupting a waiting rq call
 (Ctrl-C) only stops waiting; the job goes on, and `rq wait R1` returns its
@@ -42,19 +45,23 @@ worker's reply, with source ranges, timings and focused, unfocused,
 shelved and given-up goal counts.
 
 Sessions live in $RQ_DIR (default ${TMPDIR:-/tmp}/rq-$UID).
+Interface caches live in $RQ_CACHE (falling back to $PE_CACHE or
+${XDG_CACHE_HOME:-~/.cache}/rq). Set RQ_WORKER to point to an
+rq-worker binary directly when using rq outside Nix.
 With a systemd user manager each session is a transient service rq-RN in
 rq.slice, so rq ls reports the memory of the whole worker tree and
 --memory-high and --memory-max become MemoryHigh and MemoryMax. Without
 one, the worker is a detached process group and rq reports its RSS; a
 requested cap is then refused, since it could not be enforced.
 """
-import argparse, json, os, re, signal, socket, subprocess, sys, tempfile, time
+import argparse, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time
 
 import interfaces
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-REPO = subprocess.run(["git", "-C", HERE, "rev-parse", "--show-toplevel"],
-                      capture_output=True, text=True).stdout.strip()
+_git = subprocess.run(["git", "-C", HERE, "rev-parse", "--show-toplevel"],
+                      capture_output=True, text=True)
+REPO = _git.stdout.strip() if _git.returncode == 0 else ""
 # Not $XDG_RUNTIME_DIR: the user manager mounts it afresh when it starts and
 # logind removes it at logout, which hides the files of running sessions.
 RQ_DIR = os.environ.get("RQ_DIR") or os.path.join(os.environ.get("TMPDIR", "/tmp"), "rq-%d" % os.getuid())
@@ -143,7 +150,16 @@ def memory(meta, pid):
         kb = lambda k: int(st[k].split()[0]) * 1024
         return kb("VmRSS"), kb("VmHWM"), ""
     except (OSError, KeyError, TypeError):
-        return None, None, ""
+        pass
+    try:
+        r = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)],
+                           capture_output=True, text=True, timeout=2)
+        if r.returncode == 0 and r.stdout.strip():
+            rss = int(r.stdout.strip()) * 1024
+            return rss, rss, ""
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return None, None, ""
 
 
 # ## Talking to a worker
@@ -284,24 +300,115 @@ def show_run(rep, origin_file=None):
     return code
 
 
-# ## Commands
+# ## Loadpaths and commands
 
-def tree_and_flags(file, tree):
-    if tree is None:
-        tree = os.path.join(REPO, "nanofil/rocq/glibc")
-    tree = os.path.realpath(tree)
+class LoadpathAction(argparse.Action):
+    """Collect -R DIR LOGICAL and -Q DIR LOGICAL flags in order."""
+    def __call__(self, parser, namespace, values, option_string=None):
+        items = list(getattr(namespace, self.dest, None) or [])
+        items.append((option_string, os.path.realpath(values[0]), values[1]))
+        setattr(namespace, self.dest, items)
+
+
+def substitute_pe_model(file, mappings):
+    """When PE_MODEL points to a prebuilt Nanofil model, reuse it for theories."""
     model = os.environ.get("PE_MODEL")
-    if not model:
-        die("source nanofil/rocq/scripts/glibc-tools/env.sh first")
-    path = file if os.path.isabs(file) else (file if os.path.exists(file) else os.path.join(tree, file))
-    path = os.path.realpath(path)
-    if not os.path.exists(path):
-        die("no file %s" % file)
-    if tree == os.path.realpath(model):
-        flags = ["-R", ".", "Nanofil"]
+    if not model or not REPO:
+        return mappings
+    pe_model = os.path.realpath(model)
+    repo_theories = os.path.realpath(os.path.join(REPO, "nanofil/rocq/theories"))
+    if not os.path.isdir(pe_model) or pe_model == repo_theories:
+        return mappings
+    if os.path.commonpath([repo_theories, file]) == repo_theories:
+        return mappings
+    out = []
+    for flag, root, logical in mappings:
+        if os.path.realpath(root) == repo_theories:
+            out.append((flag, pe_model, logical))
+        else:
+            out.append((flag, root, logical))
+    return out
+
+
+def resolve_file(file_arg, tree_arg, project_arg):
+    candidates = []
+    if os.path.isabs(file_arg):
+        candidates.append(file_arg)
     else:
-        flags = ["-R", model, "Nanofil", "-R", ".", "Glibc"]
-    return tree, path, [*interfaces.SESSION_FLAGS, *flags]
+        candidates.append(file_arg)
+        if tree_arg:
+            candidates.append(os.path.join(tree_arg, file_arg))
+        if project_arg:
+            candidates.append(os.path.join(os.path.dirname(os.path.realpath(project_arg)), file_arg))
+        if REPO:
+            glibc = os.path.join(REPO, "nanofil/rocq/glibc")
+            if os.path.isdir(glibc):
+                candidates.append(os.path.join(glibc, file_arg))
+    for cand in candidates:
+        if os.path.exists(cand):
+            return os.path.realpath(cand)
+    die("no file %s" % file_arg)
+
+
+def direct_flags(mappings, extra_flags):
+    flags = [*interfaces.SESSION_FLAGS, *extra_flags]
+    for flag, root, logical in mappings:
+        flags.extend([flag, root, logical])
+    return flags
+
+
+def resolve_project(args):
+    """Resolve (tree, file, mappings, extra_flags) for open and verify."""
+    file = resolve_file(args.file, args.tree, args.project)
+    cli_maps = list(args.loadpaths or [])
+    extra_flags = []
+    mappings = []
+
+    if args.project:
+        proj = os.path.realpath(args.project)
+        if not os.path.isfile(proj):
+            die("no project file %s" % args.project)
+        proj_maps, proj_extra = interfaces.parse_rocq_project(proj)
+        mappings = [(f, str(r), n) for f, r, n in proj_maps]
+        mappings = substitute_pe_model(file, mappings)
+        extra_flags.extend(proj_extra)
+        mappings.extend(cli_maps)
+    elif cli_maps:
+        mappings = cli_maps
+        if args.tree or args.namespace is not None:
+            tree = os.path.realpath(args.tree) if args.tree else os.path.dirname(file)
+            if not any(os.path.commonpath([r, file]) == r for _, r, _ in mappings):
+                mappings.append(("-R", tree, args.namespace or ""))
+    else:
+        stop_at = os.path.realpath(args.tree) if args.tree else None
+        proj = None if args.namespace is not None else interfaces.find_rocq_project(os.path.dirname(file), stop_at=stop_at)
+        if proj is not None:
+            proj_maps, proj_extra = interfaces.parse_rocq_project(proj)
+            mappings = [(f, str(r), n) for f, r, n in proj_maps]
+            mappings = substitute_pe_model(file, mappings)
+            extra_flags.extend(proj_extra)
+        else:
+            tree = os.path.realpath(args.tree) if args.tree else os.path.dirname(file)
+            model = os.environ.get("PE_MODEL")
+            pe_model = os.path.realpath(model) if (model and os.path.isdir(model)) else None
+            if args.namespace is not None:
+                if pe_model and tree != pe_model and args.namespace != "Nanofil":
+                    mappings.append(("-R", pe_model, "Nanofil"))
+                mappings.append(("-R", tree, args.namespace))
+            elif pe_model:
+                if tree == pe_model:
+                    mappings.append(("-R", tree, "Nanofil"))
+                else:
+                    mappings.append(("-R", pe_model, "Nanofil"))
+                    mappings.append(("-R", tree, "Glibc"))
+            else:
+                mappings.append(("-R", tree, ""))
+
+    try:
+        _, _, owner_root, _ = interfaces.owning_mapping(file, mappings)
+    except ValueError as exc:
+        die(str(exc))
+    return str(owner_root), file, mappings, extra_flags
 
 
 def worker_newest_mtime(src):
@@ -314,12 +421,25 @@ def worker_newest_mtime(src):
 
 
 def worker_binary():
-    link = os.path.join(os.environ.get("PE_CACHE", "/tmp"), "rq-worker")
+    env_bin = os.environ.get("RQ_WORKER")
+    if env_bin:
+        if not os.path.isfile(env_bin):
+            die("RQ_WORKER=%s does not exist" % env_bin)
+        return env_bin
+    on_path = shutil.which("rq-worker")
+    if on_path:
+        return on_path
+    nix_expr = os.path.join(REPO, "nanofil/nix/rq-worker.nix") if REPO else ""
+    if not nix_expr or not os.path.isfile(nix_expr):
+        die("rq-worker not found on PATH and RQ_WORKER is not set")
+    cache = str(interfaces.resolve_cache_dir())
+    os.makedirs(cache, exist_ok=True)
+    link = os.path.join(cache, "rq-worker")
     src = os.path.join(HERE, "worker")
-    newest = worker_newest_mtime(src)
+    newest = worker_newest_mtime(src) if os.path.isdir(src) else 0.0
     if not os.path.exists(link) or os.lstat(link).st_mtime < newest:
-        expr = ('import %s/nanofil/nix/rq-worker.nix { pkgs = import (builtins.getFlake "git+file://%s").inputs.nixpkgs '
-                '{ system = builtins.currentSystem; }; }' % (REPO, REPO))
+        expr = ('import %s { pkgs = import (builtins.getFlake "git+file://%s").inputs.nixpkgs '
+                '{ system = builtins.currentSystem; }; }' % (nix_expr, REPO))
         r = subprocess.run(["nix", "build", "--impure", "-o", link, "--expr", expr])
         if r.returncode:
             die("could not build the rq worker")
@@ -349,8 +469,10 @@ def start_worker(sid, file, tree, flags, args):
     env["RQ_VOS"] = "1" if args.interfaces else "0"
     cmd = [binary, d] + flags
     meta = {"id": sid, "file": file, "tree": tree, "flags": flags, "started": time.time(),
-            "interfaces": args.interfaces, "model": args.model,
-            "build_env": {k: os.environ[k] for k in ("PE_CACHE", "PATH", "ROCQPATH", "OCAMLRUNPARAM") if k in os.environ},
+            "interfaces": args.interfaces, "mappings": args.mappings, "extra_flags": args.extra_flags,
+            "build_env": {k: os.environ[k] for k in
+                          ("RQ_CACHE", "PE_CACHE", "XDG_CACHE_HOME", "RQ_WORKER", "PATH", "ROCQPATH", "OCAMLRUNPARAM")
+                          if k in os.environ},
             "memory_high": args.memory_high, "memory_max": args.memory_max,
             "target": {"theorem": args.theorem, "line": args.line}}
     caps = [("MemoryHigh", args.memory_high), ("MemoryMax", args.memory_max)]
@@ -392,21 +514,19 @@ def load_req(args):
     return req
 
 
-def prepare_interfaces(tree, file, model):
+def prepare_interfaces(file, mappings, extra_flags=()):
     try:
-        return interfaces.prepare(tree, file, model)
-    except (OSError, subprocess.CalledProcessError) as exc:
+        return interfaces.prepare(file, mappings, extra_flags=extra_flags)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         die("could not prepare imports for %s: %s" % (file, exc), 1)
 
 
 def cmd_verify(args):
-    tree, file, flags = tree_and_flags(args.file, args.tree)
-    if os.path.commonpath([tree, file]) != tree:
-        die("the file must be inside the selected tree")
+    tree, file, mappings, extra_flags = resolve_project(args)
+    flags = direct_flags(mappings, extra_flags)
     source = file
     if not tree.startswith("/nix/store/"):
-        flags = prepare_interfaces(tree, file, os.environ["PE_MODEL"])
-        source = os.path.join(flags[-2], os.path.relpath(file, tree))
+        flags, source = prepare_interfaces(file, mappings, extra_flags)
     with tempfile.TemporaryDirectory() as output:
         marker = os.path.join(output, os.path.splitext(os.path.basename(file))[0] + ".vok")
         result = subprocess.run(["rocq", "c", "-vok", *flags, "-o", marker, source],
@@ -417,12 +537,14 @@ def cmd_verify(args):
 
 
 def cmd_open(args):
-    tree, file, flags = tree_and_flags(args.file, args.tree)
+    tree, file, mappings, extra_flags = resolve_project(args)
     t0 = time.time()
-    args.model = os.path.realpath(os.environ["PE_MODEL"])
-    args.interfaces = not args.vo and os.path.commonpath([tree, file]) == tree and not tree.startswith("/nix/store/")
+    args.mappings = [list(m) for m in mappings]
+    args.extra_flags = list(extra_flags)
+    args.interfaces = not args.vo and not tree.startswith("/nix/store/")
+    flags = direct_flags(mappings, extra_flags)
     if args.interfaces:
-        flags = prepare_interfaces(tree, file, args.model)
+        flags, _ = prepare_interfaces(file, mappings, extra_flags)
     sid = new_id()
     start_worker(sid, file, tree, flags, args)
     rep = request(sid, load_req(args))
@@ -506,7 +628,7 @@ def cmd_check(args):
         print(json.dumps(rep))
         return 0
     if rep.get("ok"):
-        print("Qed passed in session %s (the file on disk is checked by one.sh, not by this)" % args.session)
+        print("Qed passed in session %s (verify the saved file with `rq verify` or your build)" % args.session)
         return 0
     print("Qed fails in session %s" % args.session)
     g = rep.get("goals_before")
@@ -536,18 +658,25 @@ def cmd_reload(args):
     t0 = time.time()
     flags = meta["flags"]
     os.environ.update(meta.get("build_env", {}))
-    if meta.get("interfaces"):
-        flags = prepare_interfaces(meta["tree"], meta["file"], meta["model"])
+    mappings = meta.get("mappings")
+    if mappings is None and meta.get("model"):
+        tree = meta["tree"]
+        model = meta["model"]
+        mappings = [["-R", tree, "Nanofil"]] if tree == model else [["-R", model, "Nanofil"], ["-R", tree, "Glibc"]]
+    extra_flags = meta.get("extra_flags", [])
+    if meta.get("interfaces") and mappings:
+        flags, _ = prepare_interfaces(meta["file"], [tuple(m) for m in mappings], extra_flags)
     if flags == meta["flags"]:
         rep = request(args.session, load_req(args))
     else:
-        rep = {"restart": [meta["model"]]}
+        rep = {"restart": [meta["tree"]]}
     if "restart" in rep:
         changed = rep["restart"]
         stop_worker(args.session, meta, remove=False)
         start_worker(args.session, meta["file"], meta["tree"], flags, argparse.Namespace(
             theorem=args.theorem, line=args.line, interfaces=meta.get("interfaces", False),
-            model=meta.get("model"), memory_high=meta.get("memory_high"), memory_max=meta.get("memory_max")))
+            mappings=mappings, extra_flags=extra_flags,
+            memory_high=meta.get("memory_high"), memory_max=meta.get("memory_max")))
         rep = request(args.session, load_req(args))
         rep["restarted_for"] = changed
     if args.json:
@@ -699,12 +828,22 @@ def main():
         q.add_argument("--theorem", help="stop after the statement and Proof of this lemma")
         q.add_argument("--line", type=int, help="stop at the last sentence ending on or before this line")
 
+    def loadpath(q):
+        q.add_argument("-R", dest="loadpaths", action=LoadpathAction, nargs=2, metavar=("DIR", "LOGICAL"),
+                       help="recursively map physical DIR to LOGICAL namespace (repeatable)")
+        q.add_argument("-Q", dest="loadpaths", action=LoadpathAction, nargs=2, metavar=("DIR", "LOGICAL"),
+                       help="map physical DIR to LOGICAL namespace (repeatable)")
+        q.add_argument("-f", "--project", metavar="FILE",
+                       help="read loadpaths and flags from a _RocqProject or _CoqProject file")
+        q.add_argument("--tree", help="root directory of the proof tree (auto-detected from _RocqProject when omitted)")
+        q.add_argument("--namespace", help="logical namespace for --tree when not using _RocqProject")
+
     q = add("verify", cmd_verify, session=False)
     q.add_argument("file")
-    q.add_argument("--tree", help="the proof tree (default nanofil/rocq/glibc)")
+    loadpath(q)
     q = add("open", cmd_open, session=False)
     q.add_argument("file")
-    q.add_argument("--tree", help="the proof tree (default nanofil/rocq/glibc; $PE_MODEL for theories)")
+    loadpath(q)
     q.add_argument("--vo", action="store_true", help="load existing full objects beside the sources")
     q.add_argument("--memory-high")
     q.add_argument("--memory-max")

@@ -690,12 +690,12 @@ Fixpoint number_inst_defs (ds : list (name * class))
   | (d, k) :: ds' => number_inst_defs ds' (record_temp_def st d k)
   end.
 
-Fixpoint number_block_insts (is : list inst)
+Fixpoint number_block_insts (ins : list inst)
                             (st : nmap nat * ZMap.t class * list name * nat)
   : nmap nat * ZMap.t class * list name * nat :=
-  match is with
+  match ins with
   | [] => st
-  | i :: is' => number_block_insts is' (number_inst_defs (inst_temp_defs i) st)
+  | i :: ins' => number_block_insts ins' (number_inst_defs (inst_temp_defs i) st)
   end.
 
 Fixpoint number_func_blocks (bs : list block)

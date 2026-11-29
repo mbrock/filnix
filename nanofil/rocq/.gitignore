@@ -20,12 +20,22 @@ nanofil-model
 backend/.deps
 backend/.regs-assumptions
 backend/.pizlonate-assumptions
+backend/.checks-assumptions
 backend/.amd64-assumptions
 backend/extraction/nanofil_backend.ml
 backend/extraction/nanofil_backend.mli
 backend/extraction/*.cm*
 backend/extraction/*.o
 backend/nanofil-backend
+# The Gallina optimizer and frontend (rocq/opt/Makefile, rocq/frontend/Makefile)
+opt/.deps
+opt/.opt-assumptions
+frontend/.deps
+frontend/extraction/nanofil_frontend.ml
+frontend/extraction/nanofil_frontend.mli
+frontend/extraction/*.cm*
+frontend/extraction/*.o
+frontend/nanofil-frontend
 # Its C++ extraction (rocq/backend/crane/Makefile)
 backend/crane/BackendCrane/
 backend/crane/nanofil-backend-cpp

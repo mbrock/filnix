@@ -4,8 +4,9 @@ import fcntl
 import heapq
 import hashlib
 import os
-import re
 from pathlib import Path
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -13,11 +14,116 @@ import tempfile
 import time
 
 
-# The in-process worker needs the same warning policy as the Nanofil Rocq CLI.
+# Default warning policy for the in-process worker and interface builds.
 SESSION_FLAGS = ("-q", "-w", "-rewrite-rw")
 
+PROJECT_FILES = ("_RocqProject", "_CoqProject")
 
-def build_imports(work, rules, target, flags, lock):
+
+def resolve_cache_dir(cache_dir=None):
+    """Directory for cached rq artifacts (interfaces and worker symlink)."""
+    if cache_dir:
+        return Path(cache_dir).expanduser().resolve()
+    env = os.environ.get("RQ_CACHE") or os.environ.get("PE_CACHE")
+    if env:
+        return Path(env).expanduser().resolve()
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    base = Path(xdg).expanduser() if xdg else (Path.home() / ".cache")
+    return (base / "rq").resolve()
+
+
+def find_rocq_project(start, stop_at=None):
+    """Search upward from directory [start] for _RocqProject or _CoqProject."""
+    cur = Path(start).resolve()
+    stop = Path(stop_at).resolve() if stop_at else None
+    while True:
+        for name in PROJECT_FILES:
+            cand = cur / name
+            if cand.is_file():
+                return cand
+        if stop is not None and cur == stop:
+            return None
+        if (cur / ".git").exists():
+            return None
+        if cur.parent == cur:
+            return None
+        cur = cur.parent
+
+
+def parse_rocq_project(project_path):
+    """Parse -R, -Q, -I and -arg directives from a _RocqProject/_CoqProject file.
+
+    Returns (mappings, extra_flags) where each mapping is (flag, resolved_dir, logical).
+    """
+    project_path = Path(project_path).resolve()
+    base = project_path.parent
+    tokens = []
+    for raw_line in project_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        tokens.extend(shlex.split(raw_line, comments=True))
+    mappings = []
+    extra_flags = []
+    i = 0
+    n = len(tokens)
+    while i < n:
+        tok = tokens[i]
+        if tok in ("-R", "-Q") and i + 2 < n:
+            phys = (base / tokens[i + 1]).resolve()
+            logical = tokens[i + 2]
+            mappings.append((tok, phys, logical))
+            i += 3
+        elif tok == "-I" and i + 1 < n:
+            extra_flags.extend(["-I", str((base / tokens[i + 1]).resolve())])
+            i += 2
+        elif tok == "-arg" and i + 1 < n:
+            extra_flags.extend(shlex.split(tokens[i + 1]))
+            i += 2
+        else:
+            i += 1
+    return mappings, extra_flags
+
+
+def owning_mapping(file, mappings):
+    """Return (index, flag, root, logical) for the deepest mapped root containing [file]."""
+    file = Path(file).resolve()
+    best = None
+    for idx, (flag, root, logical) in enumerate(mappings):
+        r = Path(root).resolve()
+        if file.is_relative_to(r):
+            if best is None or len(r.parts) > len(best[2].parts):
+                best = (idx, flag, r, logical)
+    if best is None:
+        roots = ", ".join(f"{f} {r} {n or '\"\"'}" for f, r, n in mappings) or "(none)"
+        raise ValueError(f"{file} is not inside any mapped directory ({roots})")
+    return best
+
+
+def _safe_slot(logical, idx, used):
+    cand = logical if (logical and re.fullmatch(r"[A-Za-z0-9_.-]+", logical)) else f"m{idx}"
+    if cand in used:
+        cand = f"m{idx}_{cand}"
+    used.add(cand)
+    return cand
+
+
+def _logical_parent(rel_vos, mirror_namespaces):
+    parts = Path(rel_vos).parts
+    slot = parts[0]
+    prefix = mirror_namespaces.get(slot, slot)
+    sub = list(parts[1:-1])
+    full = ([prefix] if prefix else []) + sub
+    return ".".join(full)
+
+
+def _has_nested_project(rel_parent, root):
+    cur = root
+    for part in rel_parent.parts:
+        cur = cur / part
+        if any((cur / pf).is_file() for pf in PROJECT_FILES):
+            return True
+    return False
+
+
+def build_imports(work, rules, target, compile_flags, mirror_namespaces, lock):
     # Make decides freshness, including loaded source files and external objects.
     # Each dry-run recipe lists one stale interface and its direct interfaces.
     makefile = "\n".join(["%.vos: %.v", "\t@$@ : $(filter %.vos,$^)", *rules, ""])
@@ -50,9 +156,9 @@ def build_imports(work, rules, target, flags, lock):
         # exits while a compiler is still using this mirror.
         with tempfile.TemporaryDirectory(dir=work) as tmp:
             staged = Path(tmp) / dest.name
-            logical_parent = ".".join(Path(name).parent.parts)
-            args = ["rocq", "c", "-q", "-vos", *flags, "-Q", tmp, logical_parent, "-o", str(staged),
-                    str(Path(name).with_suffix(".v"))]
+            logical_parent = _logical_parent(name, mirror_namespaces)
+            args = ["rocq", "c", "-q", "-vos", *compile_flags, "-Q", tmp, logical_parent,
+                    "-o", str(staged), str(Path(name).with_suffix(".v"))]
             with log.open("wb") as stream:
                 result = subprocess.run(args, cwd=work, stdout=stream, stderr=subprocess.STDOUT,
                                         pass_fds=(lock.fileno(),))
@@ -93,59 +199,113 @@ def build_imports(work, rules, target, flags, lock):
                 report = now + 15
 
 
-def prepare(tree, file, model):
-    tree, file, model = map(Path, (tree, file, model))
-    model = model.resolve()
-    namespace = "Nanofil" if tree == model else "Glibc"
+def prepare(file, mappings, extra_flags=(), cache_dir=None):
+    """Mirror mutable loadpath roots and build stale .vos imports for [file].
+
+    [mappings] is an ordered sequence of (flag, root_dir, logical_name) tuples
+    where flag is '-R' or '-Q'. Returns (worker_flags, target_source_path).
+    """
+    file = Path(file).resolve()
+    norm = [(flag, Path(root).resolve(), logical) for flag, root, logical in mappings]
+    owner_idx, _, owner_root, _ = owning_mapping(file, norm)
+    extra_flags = tuple(extra_flags)
+
     # Keep interfaces separate from full objects and from other toolchains.
     binary = shutil.which("rocq")
     if binary is None:
         raise FileNotFoundError("rocq is missing from PATH")
     compiler = Path(binary).resolve()
-    identity = (tree, model, compiler, os.environ.get("ROCQPATH", ""))
+    identity = (
+        tuple((f, str(r), n) for f, r, n in norm),
+        extra_flags,
+        str(compiler),
+        os.environ.get("ROCQPATH", ""),
+    )
     key = hashlib.sha256(os.fsencode(repr(identity))).hexdigest()[:24]
-    cache = Path(os.environ["PE_CACHE"]).resolve() / "rq-interfaces"
+    cache = resolve_cache_dir(cache_dir) / "rq-interfaces"
     work = cache / key
     work.mkdir(parents=True, exist_ok=True)
-    roots = {"Nanofil": model}
-    if namespace == "Glibc":
-        roots["Glibc"] = tree
-    build_flags = []
-    worker_flags = list(SESSION_FLAGS)
+
+    dep_flags = []
+    compile_flags = []
+    worker_flags = [*SESSION_FLAGS, *extra_flags]
     sources = []
+    mirror_namespaces = {}
+    used_slots = set()
+    all_roots = [r for _, r, _ in norm]
+    target_rel = None
+    target_source = str(file)
+
     with (work / "build.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print(f"rq: waiting for the interface build in {work}", file=sys.stderr)
             fcntl.flock(lock, fcntl.LOCK_EX)
-        for name, root in roots.items():
+
+        for idx, (flag, root, logical) in enumerate(norm):
             if root.is_relative_to("/nix/store"):
-                build_flags.extend(["-R", str(root), name])
-                worker_flags.extend(["-R", str(root), name])
+                dep_flags.extend([flag, str(root), logical])
+                compile_flags.extend([flag, str(root), logical])
+                worker_flags.extend([flag, str(root), logical])
                 continue
-            mirror = work / name
+
+            slot = _safe_slot(logical, idx, used_slots)
+            mirror_namespaces[slot] = logical
+            mirror = work / slot
             mirror.mkdir(exist_ok=True)
-            build_flags.extend(["-R", name, name])
-            worker_flags.extend(["-R", str(mirror), name])
+            dep_flags.extend([flag, slot, logical])
+            compile_flags.extend([flag, slot, logical])
+            worker_flags.extend([flag, str(mirror), logical])
+
+            more_specific = [r for j, r in enumerate(all_roots) if j != idx and r.is_relative_to(root)]
+            if idx == owner_idx:
+                rel_target = file.relative_to(root)
+                target_rel = Path(slot) / rel_target
+                target_source = str(mirror / rel_target)
+
+            seen_dests = set()
             for src in root.rglob("*.v"):
                 if src.is_relative_to(cache):
                     continue
-                dest = mirror / src.relative_to(root)
-                if not dest.is_symlink():
+                if any(part.startswith(".") or part == "_build" for part in src.relative_to(root).parts):
+                    continue
+                if any(src.is_relative_to(other) for other in more_specific):
+                    continue
+                rel = src.relative_to(root)
+                if src != file and _has_nested_project(rel.parent, root):
+                    continue
+                dest = mirror / rel
+                seen_dests.add(dest)
+                if dest.is_symlink():
+                    try:
+                        if dest.readlink() != src:
+                            dest.unlink()
+                            dest.symlink_to(src)
+                    except OSError:
+                        dest.unlink(missing_ok=True)
+                        dest.symlink_to(src)
+                elif not dest.exists():
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.symlink_to(src)
                 sources.append(str(dest.relative_to(work)))
-            for dest in mirror.rglob("*.v"):
-                if not dest.exists():
-                    dest.unlink()
+
+            for dest in list(mirror.rglob("*.v")):
+                if dest not in seen_dests or not dest.exists():
+                    dest.unlink(missing_ok=True)
                     dest.with_suffix(".vos").unlink(missing_ok=True)
-        deps = subprocess.run(["rocq", "dep", "-vos", *build_flags, *sources],
-                              cwd=work, check=True, stdout=subprocess.PIPE, text=True)
-        # The pinned model ships full .vo files. Its inputs are immutable
-        # and its store path is part of the cache key.
-        rules = [re.sub(r"(/nix/store/[^ ]+)\.vos(?= |$)", r"\1.vo", line)
-                 for line in deps.stdout.splitlines() if line.split(" ", 1)[0].endswith(".vos")]
-        target = Path(namespace) / file.relative_to(tree).with_suffix(".required_vos")
-        build_imports(work, rules, target, build_flags, lock)
-    return worker_flags
+
+        compile_flags.extend(extra_flags)
+        if sources and target_rel is not None:
+            deps = subprocess.run(["rocq", "dep", "-vos", *dep_flags, *sources],
+                                  cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if deps.returncode:
+                sys.stderr.write(deps.stderr)
+                deps.check_returncode()
+            # Immutable store trees ship full .vo files; their paths are part of the cache key.
+            rules = [re.sub(r"(/nix/store/[^ ]+)\.vos(?= |$)", r"\1.vo", line)
+                     for line in deps.stdout.splitlines() if line.split(" ", 1)[0].endswith(".vos")]
+            target = target_rel.with_suffix(".required_vos")
+            build_imports(work, rules, target, compile_flags, mirror_namespaces, lock)
+
+    return worker_flags, target_source

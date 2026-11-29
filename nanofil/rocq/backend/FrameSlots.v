@@ -26,17 +26,17 @@ Inductive touch : Type :=
 | TouchLiveIn (ns : names) (* `live(in, Ns)` *)
 | TouchLiveOut (ns : names). (* `live(out, Ns)` *)
 
-(** As `inst_ranges/5`: the touches of the instructions is from the
+(** As `inst_ranges/5`: the touches of the instructions ins from the
     point p, each instruction's uses and definitions at its own
     point, in front of acc, the last first. With them, the point
     after the last instruction. *)
-Definition inst_touches (is : list finst) (p : Z) (acc : list (touch * Z))
+Definition inst_touches (ins : list finst) (p : Z) (acc : list (touch * Z))
   : Z * list (touch * Z) :=
   fold_left (fun st i =>
                let q := fst st in
                (q + 1, (TouchPlain (map fst (finst_defs i)), q)
                          :: (TouchPlain (finst_uses i), q) :: snd st))
-            is (p, acc).
+            ins (p, acc).
 
 (** As `block_ranges/8`: the touches of the blocks bs from the point
     p, in front of acc, the last first, and the point after the last

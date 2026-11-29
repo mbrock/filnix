@@ -57,7 +57,8 @@ let
           cp extraction/nanofil_model.ml extraction/nanofil_model.mli extraction/main.ml $out/extraction/
         '';
       });
-  ocaml = pkgs.rocqPackages.rocq-core.ocamlPackages;
+  ocaml =
+    (import ../nix/rocq-packages.nix { inherit pkgs; }).rocq-core.ocamlPackages;
 in
 pkgs.runCommandCC "nanofil-trap-census"
   {

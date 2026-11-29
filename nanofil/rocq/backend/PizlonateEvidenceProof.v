@@ -1051,7 +1051,7 @@ Proof.
     assert (H1 : flat_map (fun i => match i with Let n _ (Limit _) _ => [n] | _ => [] end)
                           (step_uinst filc q ui) = []).
     { pose proof (step_uinst_no_limit filc umd classes ui q) as Hnl.
-      induction (step_uinst filc q ui) as [|i0 is IHi]; [reflexivity|].
+      induction (step_uinst filc q ui) as [|i0 ins IHi]; [reflexivity|].
       simpl.
       pose proof (Hnl i0 Hv (or_introl eq_refl)) as H0.
       destruct i0 as [d k o args | | | | | | | |];

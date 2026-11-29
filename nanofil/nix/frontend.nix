@@ -9,7 +9,7 @@
 #   nix build -L .#checks.x86_64-linux.nanofil-frontend
 { pkgs }:
 let
-  rocq = pkgs.rocqPackages;
+  rocq = import ./rocq-packages.nix { inherit pkgs; };
   ocamlPackages = rocq.rocq-core.ocamlPackages;
   src = pkgs.lib.fileset.toSource {
     root = ../.;
@@ -31,7 +31,7 @@ pkgs.runCommandCC "nanofil-frontend"
     nativeBuildInputs = [
       pkgs.swi-prolog
       pkgs.python3
-      rocq.rocq-core
+      rocq.rocq-cli
       rocq.stdlib
       ocamlPackages.ocaml
       ocamlPackages.findlib

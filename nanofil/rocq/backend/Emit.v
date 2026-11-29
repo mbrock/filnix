@@ -274,10 +274,10 @@ Definition jump_lines (cx : ctx) (from : name) (j : pjump) : list line :=
 
 (** ## Blocks *)
 
-Fixpoint insts_lines (cx : ctx) (b : name) (i : Z) (is : list pinst) : list line :=
-  match is with
+Fixpoint insts_lines (cx : ctx) (b : name) (i : Z) (ins : list pinst) : list line :=
+  match ins with
   | [] => []
-  | pi :: is' => inst_lines cx b i pi ++ insts_lines cx b (i + 1) is'
+  | pi :: ins' => inst_lines cx b i pi ++ insts_lines cx b (i + 1) ins'
   end.
 
 (** As `block_code//3`: a block's label, instructions and jump. *)
