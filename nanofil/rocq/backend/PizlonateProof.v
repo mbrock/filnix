@@ -2,7 +2,7 @@
     check and its consumer. This file tracks those instructions through
     decoding and validation. *)
 
-From Stdlib Require Import String ZArith List Bool Lia.
+From Stdlib Require Import String ZArith List Bool Lia Permutation.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Cfg Validate Transport.
 From Nanofil Require IRNotation.
 From Backend Require Import Text Pizlonate PizlonatePollProof PizlonateEvidenceProof.
@@ -1883,6 +1883,280 @@ Proof.
     destruct (IHRel Hin) as (u & U & R). eauto using in_cons. }
   destruct H as (u & U & R). rewrite Forall_forall in V. specialize (V u U).
   destruct R as [uf f L | | ]; [exact (layout_unstaged_checks _ _ _ _ _ L V) | reflexivity | reflexivity].
+Qed.
+
+(** Unchecked operations never produce a class-[A] proof result. *)
+Local Lemma op_result_ok_not_a : forall o, checked_op o = false -> op_result_ok o A = false.
+Proof.
+  intros []; intro H; try discriminate H; try reflexivity.
+  - destruct k; reflexivity.
+  - destruct t; reflexivity.
+  - destruct k; reflexivity.
+Qed.
+
+(** An unchecked [Let] instruction cannot validly define a class-[A] proof. *)
+Local Lemma valid_unchecked_let_not_a : forall md classes n o args,
+  negb (checked_inst (Let n A o args)) = true ->
+  valid_inst md classes (Let n A o args) = true -> False.
+Proof.
+  intros md classes n o args Hnc Hv.
+  cbn [checked_inst] in Hnc. apply negb_true_iff in Hnc.
+  cbn [valid_inst] in Hv.
+  repeat (apply andb_true_iff in Hv as [Hv ?]).
+  rewrite (op_result_ok_not_a o Hnc) in *. discriminate.
+Qed.
+
+(** Valid unchecked functions never define a class-[A] capability proof. *)
+Local Lemma uvalid_func_no_proof_a : forall filc umd uf n,
+  uvalid_func filc umd uf = true -> ~ In (n, A) (utemp_defs uf).
+Proof.
+  intros filc umd uf n H Hin.
+  unfold uvalid_func in H.
+  destruct (fn_blocks (uskel_func uf)) as [|e bs]; [discriminate|].
+  destruct (block_intervals _) as [doms|]; [|discriminate].
+  repeat (apply andb_true_iff in H as [H ?]).
+  match goal with
+  | Hpc : proof_class_defs (uskel_func uf) = true,
+    Hvb : forallb (uvalid_block filc umd uf (utemp_defs uf)) (ufn_blocks uf) = true |- _ =>
+      rename Hpc into Hpc0; rename Hvb into Hvb0
+  end.
+  unfold utemp_defs in Hin. apply in_app_iff in Hin as [Hp|Hb].
+  - apply in_map_iff in Hp as [[k m] [E Hm]]. injection E as -> ->.
+    unfold proof_class_defs in Hpc0. apply andb_true_iff in Hpc0 as [Hpp _].
+    rewrite forallb_forall in Hpp. specialize (Hpp _ Hm). discriminate Hpp.
+  - apply in_flat_map in Hb as (ub & Hub & Hbi). apply in_app_iff in Hbi as [Hph|Hui].
+    + apply in_map_iff in Hph as [[d k ps] [E Hph]]. injection E as -> ->.
+      unfold proof_class_defs in Hpc0. apply andb_true_iff in Hpc0 as [_ Hpb].
+      rewrite forallb_forall in Hpb.
+      specialize (Hpb (uskel_block ub) (in_map uskel_block _ _ Hub)).
+      apply andb_true_iff in Hpb as [Hpb _]. rewrite forallb_forall in Hpb.
+      specialize (Hpb _ Hph). discriminate Hpb.
+    + apply in_flat_map in Hui as (ui & Hui & Hd).
+      rewrite forallb_forall in Hvb0. specialize (Hvb0 _ Hub).
+      unfold uvalid_block in Hvb0. repeat (apply andb_true_iff in Hvb0 as [Hvb0 ?]).
+      match goal with Hvi : forallb (uvalid_inst _ _ _) (ub_insts ub) = true |- _ =>
+        rewrite forallb_forall in Hvi; specialize (Hvi _ Hui); rename Hvi into Hvi0
+      end.
+      unfold proof_class_defs in Hpc0. apply andb_true_iff in Hpc0 as [_ Hpb].
+      rewrite forallb_forall in Hpb.
+      specialize (Hpb (uskel_block ub) (in_map uskel_block _ _ Hub)).
+      apply andb_true_iff in Hpb as [_ Hpi].
+      destruct ui as [i | | d k lt a | | d k ct e1 n1 a | | | | | | d k lt x off | |];
+        cbn [uinst_temp_defs] in Hd; try contradiction;
+        unfold uvalid_inst in Hvi0; destruct filc; cbn [negb] in Hvi0; try discriminate.
+      * apply andb_true_iff in Hvi0 as [Hnc Hv].
+        destruct i as [d k o args | | | | r cl args | | | |];
+          cbn [inst_temp_defs] in Hd; try contradiction.
+        -- destruct Hd as [E|[]]. injection E as -> ->.
+           exact (valid_unchecked_let_not_a _ _ _ _ _ Hnc Hv).
+        -- destruct Hd as [E|[]]. discriminate E.
+        -- rewrite forallb_forall in Hpi.
+           specialize (Hpi (Call r cl args) ltac:(cbn [uskel_block b_insts]; apply in_flat_map; exists (UCore (Call r cl args)); split; [exact Hui|now left])).
+           apply andb_true_iff in Hpi as [Hr _]. rewrite forallb_forall in Hr.
+           specialize (Hr _ Hd). discriminate Hr.
+        -- discriminate Hnc.
+      * apply andb_true_iff in Hvi0 as [Hvi0 Hv].
+        apply andb_true_iff in Hvi0 as [Hvi0 _].
+        apply andb_true_iff in Hvi0 as [Hnc _].
+        destruct i as [d k o args | | | | r cl args | | | |];
+          cbn [inst_temp_defs] in Hd; try contradiction.
+        -- destruct Hd as [E|[]]. injection E as -> ->.
+           exact (valid_unchecked_let_not_a _ _ _ _ _ Hnc Hv).
+        -- destruct Hd as [E|[]]. discriminate E.
+        -- rewrite forallb_forall in Hpi.
+           specialize (Hpi (Call r cl args) ltac:(cbn [uskel_block b_insts]; apply in_flat_map; exists (UCore (Call r cl args)); split; [exact Hui|now left])).
+           apply andb_true_iff in Hpi as [Hr _]. rewrite forallb_forall in Hr.
+           specialize (Hr _ Hd). discriminate Hr.
+        -- discriminate Hnc.
+      * destruct Hd as [E|[]]. discriminate E.
+      * destruct Hd as [E|[]]. injection E as -> ->.
+        apply andb_true_iff in Hvi0 as [Ho _]. destruct lt; discriminate Ho.
+      * destruct Hd as [E|[]]. discriminate E.
+      * destruct Hd as [E|[]]. injection E as -> ->.
+        repeat (apply andb_true_iff in Hvi0 as [Hvi0 ?]). destruct ct; discriminate.
+      * destruct Hd as [E|[]]. discriminate E.
+      * destruct Hd as [E|[]]. injection E as -> ->.
+        apply andb_true_iff in Hvi0 as [Ho _]. destruct lt; discriminate Ho.
+Qed.
+
+(** Filtering a list by equality counts occurrences in a way that
+    [Permutation] preserves. *)
+Local Lemma filter_perm_length : forall (p : name -> bool) xs ys,
+  Permutation xs ys -> length (filter p xs) = length (filter p ys).
+Proof.
+  intros p xs ys Hp. induction Hp; simpl; auto.
+  - destruct (p x); simpl; lia.
+  - destruct (p x), (p y); simpl; lia.
+  - lia.
+Qed.
+
+(** Mapping a function over a flattened list maps inside each piece. *)
+Local Lemma map_flat_map_eq : forall {A B C} (f : B -> C) (g : A -> list B) xs,
+  map f (flat_map g xs) = flat_map (fun x => map f (g x)) xs.
+Proof.
+  intros A B C f g xs. induction xs as [|x xs IH]; simpl; [reflexivity|].
+  rewrite map_app, IH. reflexivity.
+Qed.
+
+(** Every defined temporary name appears in [all_defs] with the exact
+    same multiplicity as in [temp_defs]. *)
+Local Lemma all_defs_names_eq : forall f,
+  map fst (all_defs f) = map fst (temp_defs f).
+Proof.
+  intro f. unfold all_defs, temp_defs. rewrite !map_app, !map_map. f_equal.
+  rewrite !map_flat_map_eq. induction (fn_blocks f) as [|b bs IH]; [reflexivity|].
+  simpl. rewrite !map_app, !map_map, !map_flat_map_eq, IH. f_equal. f_equal.
+  - induction (b_phis b) as [|[] ps IHp]; simpl; congruence.
+  - induction (b_insts b) as [|i ins IHi]; simpl; [reflexivity|].
+    rewrite map_map, IHi. f_equal.
+Qed.
+
+(** Flattening a flattened list flattens each inner piece. *)
+Local Lemma flat_map_flat_map_eq : forall {A B C} (f : B -> list C) (g : A -> list B) xs,
+  flat_map f (flat_map g xs) = flat_map (fun x => flat_map f (g x)) xs.
+Proof.
+  intros A B C f g xs. induction xs as [|x xs IH]; simpl; [reflexivity|].
+  rewrite flat_map_app, IH. reflexivity.
+Qed.
+
+(** The temporary names defined by a pizlonated function are a
+    permutation of the source temporary names together with the generated
+    proof names. *)
+Local Lemma layout_temp_def_names_perm : forall filc drop umd uf f (L : func_layout filc drop uf f),
+  uvalid_func filc umd uf = true ->
+  Permutation (map fst (temp_defs f))
+              (map fst (utemp_defs uf)
+               ++ map fst (flat_map (fun b => flat_map (generated filc) (rows b)) (blocks _ _ _ _ L))).
+Proof.
+  intros filc drop umd uf f L V.
+  pose proof (layout_valid_rows _ _ _ _ _ L V) as RV.
+  destruct L as [ls InB OutB N K R P J D F C CO]; cbn [blocks] in *.
+  unfold temp_defs, utemp_defs. rewrite InB, OutB, P.
+  clear InB OutB N K R P J D F C CO V.
+  rewrite !map_app, <- app_assoc. apply Permutation_app_head.
+  rewrite !map_flat_map_eq.
+  induction ls as [|b ls IH]; simpl; [apply Permutation_refl|].
+  assert (Hbs : Permutation
+                  (map fst (map (fun ph => match ph with Phi d k _ => (d, k) end)
+                                (b_phis (dst_block filc drop b))
+                            ++ flat_map inst_temp_defs (b_insts (dst_block filc drop b))))
+                  (map fst (map (fun ph => match ph with Phi d k _ => (d, k) end) (ub_phis (src_block b))
+                            ++ flat_map uinst_temp_defs (ub_insts (src_block b)))
+                   ++ map fst (flat_map (generated filc) (rows b)))).
+  { cbn [dst_block src_block b_phis b_insts ub_phis ub_insts].
+    rewrite !map_app, <- app_assoc. apply Permutation_app_head.
+    rewrite !flat_map_flat_map_eq, !map_flat_map_eq.
+    assert (Hr : forall rs,
+              (forall p, In p rs -> uvalid_inst filc umd (utemp_defs uf) (snd p) = true) ->
+              Permutation
+                (flat_map (fun p => map fst (flat_map inst_temp_defs (slice filc drop p))) rs)
+                (flat_map (fun p => map fst (uinst_temp_defs (snd p))) rs
+                 ++ flat_map (fun p => map fst (generated filc p)) rs)).
+    { induction rs as [|p rs IHr]; intros Hrv; simpl; [apply Permutation_refl|].
+      rewrite (slice_defs filc drop umd (utemp_defs uf) p (Hrv p (or_introl eq_refl))).
+      rewrite map_app.
+      eapply Permutation_trans;
+        [apply Permutation_app_head, IHr; intros q Hq; exact (Hrv q (or_intror Hq))|].
+      eapply Permutation_trans; [apply Permutation_app_tail, Permutation_app_comm|].
+      rewrite <- !app_assoc. apply Permutation_app_head.
+      rewrite !app_assoc. apply Permutation_app_tail, Permutation_app_comm. }
+    pose proof (Hr (rows b) (fun p Hp => RV b p (or_introl eq_refl) Hp)) as Hrb.
+    rewrite flatten_map. exact Hrb. }
+  eapply Permutation_trans; [apply Permutation_app; [exact Hbs | apply IH; intros b' p Hb' Hp; exact (RV b' p (or_intror Hb') Hp)]|].
+  rewrite <- !app_assoc. apply Permutation_app_head.
+  rewrite !app_assoc. apply Permutation_app_tail, Permutation_app_comm.
+Qed.
+
+(** Every class-[A] capability proof produced by [func_layout] is a
+    single definition in [single_definitions f]. *)
+Local Lemma layout_unique_proof_defs : forall filc drop umd uf f,
+  func_layout filc drop uf f ->
+  uvalid_func filc umd uf = true ->
+  unique_proof_defs_func f = true.
+Proof.
+  intros filc drop umd uf f L V.
+  pose proof (layout_temp_def_names_perm _ _ _ _ _ L V) as Hperm.
+  pose proof (layout_defs _ _ _ _ _ L V) as Htd.
+  set (gs := flat_map (fun b => flat_map (generated filc) (rows b)) (blocks _ _ _ _ L)) in *.
+  unfold unique_proof_defs_func. apply forallb_forall. intros b Hb.
+  apply forallb_forall. intros i Hi. destruct i as [q [] o args| | | | | | | |]; try reflexivity.
+  assert (Hq_td : In (q, A) (temp_defs f)).
+  { unfold temp_defs. apply in_or_app. right. apply in_flat_map. exists b. split; [exact Hb|].
+    apply in_or_app. right. apply in_flat_map. exists (Let q A o args). split; [exact Hi|now left]. }
+  assert (Hq_gs : In (q, A) gs).
+  { apply Htd in Hq_td as [Hu|Hg]; [exfalso; exact (uvalid_func_no_proof_a _ _ _ q V Hu)|exact Hg]. }
+  assert (Hq_in_ad : In (q, DInst (Let q A o args)) (all_defs f)).
+  { unfold all_defs. apply in_or_app. right. apply in_flat_map. exists b. split; [exact Hb|].
+    apply in_or_app. right. apply in_flat_map. exists (Let q A o args). split; [exact Hi|now left]. }
+  assert (Hcnt : length (filter (fun d' => name_eqb q (fst d')) (all_defs f)) = 1%nat).
+  { assert (Hflt : forall (xs : list (name * def)),
+              length (filter (fun d' => name_eqb q (fst d')) xs) =
+              length (filter (name_eqb q) (map fst xs))).
+    { induction xs as [|d ds IH]; simpl; [reflexivity|].
+      destruct (name_eqb q (fst d)); simpl; [f_equal|]; exact IH. }
+    rewrite Hflt, all_defs_names_eq.
+    rewrite (filter_perm_length (name_eqb q) _ _ Hperm).
+    rewrite filter_app, length_app.
+    assert (H0 : length (filter (name_eqb q) (map fst (utemp_defs uf))) = 0%nat).
+    { pose proof (unused_checks _ _ _ _ L q A Hq_gs) as Hun.
+      assert (Hnu : forall (us : list (name * class)), (forall cl, ~ In (q, cl) us) ->
+                length (filter (name_eqb q) (map fst us)) = 0%nat).
+      { induction us as [|[m k] us IH]; intro Hu; simpl; [reflexivity|].
+        destruct (name_eqb q m) eqn:Eq.
+        - apply term_eqb_eq in Eq. subst m. exfalso. exact (Hu k (or_introl eq_refl)).
+        - apply IH. intros cl Hcl. exact (Hu cl (or_intror Hcl)). }
+      exact (Hnu _ Hun). }
+    assert (H1 : length (filter (name_eqb q) (map fst gs)) = 1%nat).
+    { pose proof (distinct_checks _ _ _ _ L) as Hnd. fold gs in Hnd.
+      assert (Hinq : In q (map fst gs)) by (apply in_map_iff; exists (q, A); auto).
+      clear -Hnd Hinq. induction (map fst gs) as [|x xs IH]; [contradiction|].
+      inversion Hnd as [|? ? Hnx Hnd']; subst. simpl.
+      destruct Hinq as [->|Hinq].
+      - unfold name_eqb. rewrite term_eqb_refl. simpl. f_equal.
+        apply length_zero_iff_nil. clear -Hnx. induction xs as [|y ys IHy]; [reflexivity|].
+        simpl. destruct (term_eqb q y) eqn:Ey.
+        + apply term_eqb_eq in Ey. subst. exfalso. exact (Hnx (or_introl eq_refl)).
+        + apply IHy. intro Hy. exact (Hnx (or_intror Hy)).
+      - destruct (name_eqb q x) eqn:Ex.
+        + apply term_eqb_eq in Ex. subst. contradiction.
+        + exact (IH Hnd' Hinq). }
+    lia. }
+  assert (Hin_once : In (q, DInst (Let q A o args)) (single_definitions f)).
+  { unfold single_definitions. apply filter_In. split; [exact Hq_in_ad|].
+    cbn [fst]. rewrite Hcnt. reflexivity. }
+  unfold once_has. destruct (lookup q (single_definitions f)) eqn:El; [reflexivity|].
+  exfalso. clear -El Hin_once. induction (single_definitions f) as [|[n d] rest IH]; [contradiction|].
+  simpl in El. destruct Hin_once as [E|Hin].
+  - injection E as -> ->. unfold name_eqb in El. rewrite term_eqb_refl in El. discriminate El.
+  - destruct (name_eqb q n); [discriminate|exact (IH Hin El)].
+Qed.
+
+(** Successful pizlonation gives every class-[A] capability proof a
+    single definition, satisfying [unique_proof_defs_module]. *)
+Theorem pizlonate_module_unique_proofs : forall m_in m_out md,
+  valid_unchecked_module m_in ->
+  Pizlonate.pizlonate_module m_in = Some m_out ->
+  Transport.decode_module m_out = Some md ->
+  unique_proof_defs_module md = true.
+Proof.
+  intros m_in m_out md (ts & us & -> & D & _ & V) Run Dec.
+  cbn [decode_umodule] in D. destruct (map_option duitem ts) as [os|] eqn:Os; [|discriminate].
+  injection D as <-. fold (@present uitem) in *. set (us := flat_map present os) in *.
+  cbn [pizlonate_module String.eqb Ascii.eqb Bool.eqb andb] in Run.
+  set (filc := module_filc ts) in *. set (drop := negb (Pizlonate.module_checked ts)) in *.
+  destruct (map_option (pizlonated_item filc drop) (filter _ ts)) as [out|] eqn:Out; [|discriminate].
+  injection Run as <-. change (Forall (source_ok filc us) us) in V.
+  destruct (decode_items _ _ _ _ _ _ Os V Out) as (os' & D' & Rel). fold us in Rel.
+  set (md' := flat_map present os') in *.
+  cbn [Transport.decode_module] in Dec. rewrite D' in Dec.
+  fold (@present item) in Dec. fold md' in Dec. injection Dec as <-.
+  unfold unique_proof_defs_module. apply forallb_forall. intros it Hin.
+  assert (H : exists u, In u us /\ item_layout filc drop u it).
+  { clear -Rel Hin. induction Rel; [contradiction|].
+    destruct Hin as [<-|Hin]; [eauto using in_eq|].
+    destruct (IHRel Hin) as (u & U & R). eauto using in_cons. }
+  destruct H as (u & U & R). rewrite Forall_forall in V. specialize (V u U).
+  destruct R as [uf f L | | ]; [exact (layout_unique_proof_defs _ _ _ _ _ L V) | reflexivity | reflexivity].
 Qed.
 
 (** ## Sanity examples *)

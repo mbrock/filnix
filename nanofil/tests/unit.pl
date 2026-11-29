@@ -4101,6 +4101,34 @@ test(schedule_pass) :-
     M = module([func(N, L, R1, Ps, [Bs_s, Bs_t, Bs_u, block(j, [], [_, _, Xj], Jj)])]),
     \+ schedule_refines(M0, module([func(N, L, R1, Ps, [Bs_s, Bs_t, Bs_u, block(j, [], [Xj], Jj)])])).
 
+% Repointing a zero-distance renewal whose source check is itself renewed
+% at depth 64 must restore the intermediate check rather than emit a
+% depth-65 renewal that pointer_distance/4 cannot prove.
+test(schedule_repoint_depth_limit) :-
+    numlist(0, 63, Js),
+    findall(flight(tmp(N1), add, [address(tmp(N0)), const(C)], lower(tmp(N0))),
+            ( member(J, Js),
+              ( J =:= 0 -> N0 = p, C = 4 ; N0 = J, C = 0 ),
+              N1 is J + 1 ), Fs),
+    append([[let(tmp(q0), a, check(0, 8, read, 1), [tmp(p)]),
+             let(tmp(r0), w, raw_load(sw, 0), [tmp(q0)]),
+             call(void, global(poke), [])],
+            Fs,
+            [let(tmp(q1), a, check(0, 4, read, 1), [tmp(64)]),
+             let(tmp(r1), w, raw_load(sw, 0), [tmp(q1)]),
+             call(void, global(poke), []),
+             flight(tmp(65), add, [address(tmp(64)), const(0)], lower(tmp(64))),
+             let(tmp(q2), a, check(0, 4, read, 1), [tmp(65)]),
+             let(tmp(r2), w, raw_load(sw, 0), [tmp(q2)])]], Ins),
+    M0 = module([func(probe, export, w, [param(p, tmp(p))],
+                      [block(entry, [], Ins, ret(tmp(r2)))])]),
+    valid_module(M0),
+    reuse_checks(M0, M1),
+    renew_checks(M1, M2),
+    schedule_checks(M2, M3),
+    schedule_refines(M2, M3),
+    valid_module(M3).
+
 % Half checks (docs/half.md): a check whose object an earlier dominating
 % check proved at another range tests only the bound that check does not
 % establish. half_fn/2 is f(a, b, c) of renew_fn/2, after a's check of

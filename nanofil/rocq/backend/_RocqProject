@@ -42,6 +42,8 @@ CheckGuard.v
 CheckGuardProof.v
 CheckHoist.v
 CheckHoistProof.v
+Schedule.v
+ScheduleProof.v
 TermCfg.v
 Copy.v
 Escape.v

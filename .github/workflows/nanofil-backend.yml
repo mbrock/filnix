@@ -32,6 +32,7 @@ on:
       - nanofil/src/ir_text.pl
       - nanofil/src/pizlonate.pl
       - nanofil/src/promote.pl
+      - nanofil/src/schedule.pl
       - .github/workflows/nanofil-backend.yml
   schedule:
     - cron: "17 5,17 * * *"

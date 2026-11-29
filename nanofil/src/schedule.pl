@@ -43,7 +43,7 @@
 :- use_module(library(lists)).
 :- use_module(library(assoc)).
 :- use_module(ir, [single_definitions/3, guard_chain/3, access_size_align/3,
-                   pointer_memory_effects/2]).
+                   pointer_memory_effects/2, pointer_distance/4]).
 :- use_module(check_reuse, [renew_checks/3]).
 
 %! schedule_checks(+M0, -M) is det.
@@ -63,20 +63,67 @@ schedule_checks(M0, M) :-
    distance 0 made reads a check's proof Q; when this pass renewed that
    check too, from Q1, the renew reads Q1 instead (its root, following
    such renewals), which covers it by transitivity: Q1's check covers
-   Q's range shifted by their distance, and Q's covered the renew's. */
+   Q's range shifted by their distance, and Q's covered the renew's.
+   If a reader cannot prove its distance to the root within the 64-step
+   guard-chain bound (or fails coverage), Q is restored to its Item1
+   check instead of leaving a broken renewal. */
 repointed_item(func(_, _, _, _, Bs1), func(N, L, R, Ps, Bs2), func(N, L, R, Ps, Bs)) :- !,
     findall(Q-Q1, ( nth0(I, Bs1, block(_, _, Is1, _)), nth0(I, Bs2, block(_, _, Is2, _)),
                     nth0(J, Is1, let(tmp(Q), a, Op, _)), Op \= renew(_, _, _, _),
                     nth0(J, Is2, let(tmp(Q), a, renew(_, _, _, _), [tmp(Q1), _])) ),
             Pairs0),
     (   Pairs0 == [] -> Bs = Bs2
-    ;   sort(Pairs0, Pairs), list_to_assoc(Pairs, Moved),
-        maplist(repointed_block(Moved), Bs2, Bs)
+    ;   sort(Pairs0, Pairs), list_to_assoc(Pairs, Moved0),
+        single_definitions(Ps, Bs2, Once),
+        findall(S-src(P1, Lo1, Hi1, Al1),
+                ( member(block(_, _, Is2, _), Bs2),
+                  member(let(tmp(S), a, Op, Args), Is2),
+                  repoint_source_op(Op, Args, P1, Lo1, Hi1, Al1),
+                  get_assoc(S, Once, _), get_assoc(P1, Once, _) ),
+                Srcs0),
+        sort(Srcs0, Srcs1), list_to_assoc(Srcs1, Srcs),
+        findall(S0-true,
+                ( member(block(_, _, Is2, _), Bs2),
+                  member(let(_, a, renew(Lo, Hi, _, Al), [tmp(S0), P]), Is2),
+                  get_assoc(S0, Moved0, _),
+                  root_source(Moved0, S0, S),
+                  \+ repoint_covers(Once, Srcs, S, P, Lo, Hi, Al) ),
+                Bad0),
+        (   Bad0 == []
+        ->  maplist(repointed_block(Moved0), Bs2, Bs)
+        ;   sort(Bad0, Bad1), list_to_assoc(Bad1, Bad),
+            exclude([K-_]>>get_assoc(K, Bad, _), Pairs, KeptPairs),
+            list_to_assoc(KeptPairs, Moved),
+            maplist(repointed_or_restored_block(Bad, Moved), Bs1, Bs2, Bs)
+        )
     ).
 repointed_item(_, Item, Item).
 
+repoint_source_op(check(Lo, Hi, _, Al), [tmp(P)], P, Lo, Hi, Al).
+repoint_source_op(check_ahead(Lo, Hi, _, Al, _), [tmp(P)], P, Lo, Hi, Al).
+repoint_source_op(renew_if(Lo, Hi, _, Al), [tmp(P), _], P, Lo, Hi, Al).
+repoint_source_op(check_limit(Lo, Hi, _, Al), [tmp(P), _], P, Lo, Hi, Al).
+repoint_source_op(half_check(_, Lo, Hi, _, Al), [_, tmp(P)], P, Lo, Hi, Al).
+
+repoint_covers(Once, Srcs, S, P, Lo, Hi, Al) :-
+    get_assoc(S, Srcs, src(P1, Lo1, Hi1, Al1)),
+    pointer_distance(Once, P, tmp(P1), D),
+    Lo1 =< Lo + D, Hi + D =< Hi1,
+    Al1 mod Al =:= 0,
+    (Lo + D - Lo1) mod Al =:= 0.
+
 repointed_block(Moved, block(L, Ph, Is0, J), block(L, Ph, Is, J)) :-
     maplist(repointed_inst(Moved), Is0, Is).
+
+repointed_or_restored_block(Bad, Moved, block(_, _, Is1, _), block(L, Ph, Is2, J),
+                            block(L, Ph, Is, J)) :-
+    maplist(repointed_or_restored_inst(Bad, Moved), Is1, Is2, Is).
+
+repointed_or_restored_inst(Bad, _, I1, let(tmp(Q), a, renew(_, _, _, _), _), I1) :-
+    I1 = let(tmp(Q), a, Op1, _), Op1 \= renew(_, _, _, _),
+    get_assoc(Q, Bad, _), !.
+repointed_or_restored_inst(_, Moved, _, I2, I) :-
+    repointed_inst(Moved, I2, I).
 
 repointed_inst(Moved, let(Q, a, renew(Lo, Hi, Rs, Al), [tmp(S0), P]),
                let(Q, a, renew(Lo, Hi, Rs, Al), [tmp(S), P])) :- !,

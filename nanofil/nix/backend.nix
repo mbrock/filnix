@@ -117,6 +117,7 @@ let
     tests/par.sh rocq/backend/tests/check-renew.sh units/*.i | tee check-renew-packages.log
     tests/par.sh rocq/backend/tests/check-guard.sh units/*.i | tee check-guard-packages.log
     tests/par.sh rocq/backend/tests/check-hoist.sh units/*.i | tee check-hoist-packages.log
+    tests/par.sh rocq/backend/tests/schedule.sh units/*.i | tee schedule-packages.log
     tests/par.sh rocq/backend/tests/half-check.sh units/*.i | tee half-check-packages.log
     tests/par.sh rocq/backend/tests/compile.sh units/*.i | tee compile-packages.log
     COMMAND=compile-promoted tests/par.sh rocq/backend/tests/compile.sh units/*.i | tee compile-promoted-packages.log
@@ -170,6 +171,8 @@ pkgs.runCommandCC (if full then "nanofil-backend-full" else "nanofil-backend")
           NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/check-guard.sh ${corpus} ${pizlonate} | tee check-guard-O.log
           tests/par.sh rocq/backend/tests/check-hoist.sh ${corpus} ${pizlonate} | tee check-hoist.log
           NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/check-hoist.sh ${corpus} ${pizlonate} | tee check-hoist-O.log
+          tests/par.sh rocq/backend/tests/schedule.sh ${corpus} ${pizlonate} | tee schedule.log
+          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/schedule.sh ${corpus} ${pizlonate} | tee schedule-O.log
           tests/par.sh rocq/backend/tests/half-check.sh ${corpus} ${pizlonate} | tee half-check.log
           NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/half-check.sh ${corpus} ${pizlonate} | tee half-check-O.log
           tests/par.sh rocq/backend/tests/promote.sh ${corpus} ${compile} ${promote} | tee promote.log
@@ -196,6 +199,8 @@ pkgs.runCommandCC (if full then "nanofil-backend-full" else "nanofil-backend")
           NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/check-guard.sh ${quickAbi} tests/c/prog/guards.c tests/c/prog/guard-free.c ${pizlonate} | tee check-guard-O.log
           tests/par.sh rocq/backend/tests/check-hoist.sh ${quickAbi} tests/c/prog/guards.c tests/c/prog/guard-free.c ${pizlonate} | tee check-hoist.log
           NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/check-hoist.sh ${quickAbi} tests/c/prog/guards.c tests/c/prog/guard-free.c ${pizlonate} | tee check-hoist-O.log
+          tests/par.sh rocq/backend/tests/schedule.sh ${quickAbi} tests/c/prog/schedule-*.c ${pizlonate} | tee schedule.log
+          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/schedule.sh ${quickAbi} tests/c/prog/schedule-*.c ${pizlonate} | tee schedule-O.log
           tests/par.sh rocq/backend/tests/half-check.sh ${quickAbi} ${pizlonate} | tee half-check.log
           NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/half-check.sh ${quickAbi} ${pizlonate} | tee half-check-O.log
           tests/par.sh rocq/backend/tests/promote.sh ${quickAbi} ${compile} ${promote} | tee promote.log
@@ -219,6 +224,6 @@ pkgs.runCommandCC (if full then "nanofil-backend-full" else "nanofil-backend")
       python3 tests/watch.py --label "backend parse/typecheck" -- bash web/rocq/tests/parse.sh rocq/backend/*.v
       mkdir -p $out/bin
       cp rocq/backend/nanofil-backend $out/bin/
-      cp timings.log asm*.log abi.log nfb*.log emit*.log pizlonate*.log check-reuse*.log check-renew*.log check-guard*.log check-hoist*.log half-check*.log promote.log compile*.log regs*.log read*.log encode*.log $out/
+      cp timings.log asm*.log abi.log nfb*.log emit*.log pizlonate*.log check-reuse*.log check-renew*.log check-guard*.log check-hoist*.log schedule*.log half-check*.log promote.log compile*.log regs*.log read*.log encode*.log $out/
     ''
   )

@@ -2275,3 +2275,23 @@ Proof.
   induction Hval as [|[q ui] rest Hv Hrest IH]; simpl; [reflexivity|].
   rewrite forallb_app, (step_uinst_unstaged_checks filc umd classes ui q Hv), IH. reflexivity.
 Qed.
+
+(** Predicate [unique_proof_defs_func] holds when every class-[A] proof
+    definition in a function appears once in [single_definitions]. *)
+Definition unique_proof_defs_func (f : func) : bool :=
+  let once := single_definitions f in
+  forallb
+    (fun b =>
+       forallb
+         (fun i =>
+            match i with
+            | Let q A _ _ => once_has once q
+            | _ => true
+            end)
+         (b_insts b))
+    (fn_blocks f).
+
+(** Predicate [unique_proof_defs_module] checks [unique_proof_defs_func]
+    across every core-subset function in a module. *)
+Definition unique_proof_defs_module (md : module) : bool :=
+  forallb (fun it => match it with IFunc f => unique_proof_defs_func f | _ => true end) md.
