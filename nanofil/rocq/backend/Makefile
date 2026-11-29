@@ -17,7 +17,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64DivisionCode Amd64Division Amd64Frame Amd64Layout Amd64DivisionStep
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
-CHECKS = HalfCheckProof CheckReuseProof
+CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof
 
 PROOFS = RegsProof.vo NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo)
 

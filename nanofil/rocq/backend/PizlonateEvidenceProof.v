@@ -2211,3 +2211,67 @@ Proof.
   induction Hval as [|[q ui] rest Hv Hrest IH]; simpl; [reflexivity|].
   rewrite (step_uinst_fresh_checks filc umd classes ui q _ Hv). exact IH.
 Qed.
+
+(** Predicate [unstaged_checks_inst] holds when an instruction is none of
+    the staged check-optimization forms (`check_ahead`, `renew`,
+    `renew_hull`, `half_check`, `span_test`, `renew_if`, `limit`, or
+    `check_limit`). *)
+Definition unstaged_checks_inst (i : inst) : bool :=
+  match i with
+  | Let _ _ (CheckAhead _ _ _ _ _ | Renew _ _ _ _ | RenewHull _ _ _ _
+             | HalfCheck _ _ _ _ _ | SpanTest _ _ | RenewIf _ _ _ _
+             | Limit _ | CheckLimit _ _ _ _) _ => false
+  | _ => true
+  end.
+
+(** Predicate [unstaged_checks_func] checks [unstaged_checks_inst] across
+    every instruction of every block in a function. *)
+Definition unstaged_checks_func (f : func) : bool :=
+  forallb (fun b => forallb unstaged_checks_inst (b_insts b)) (fn_blocks f).
+
+(** Predicate [unstaged_checks_module] checks [unstaged_checks_func]
+    across every core-subset function in a module. *)
+Definition unstaged_checks_module (md : module) : bool :=
+  forallb (fun it => match it with IFunc f => unstaged_checks_func f | _ => true end) md.
+
+(** Expanding any valid unchecked instruction with [step_uinst] emits
+    only instructions satisfying [unstaged_checks_inst]. *)
+Lemma step_uinst_unstaged_checks : forall filc umd classes ui q,
+  uvalid_inst filc umd classes ui = true ->
+  forallb unstaged_checks_inst (step_uinst filc q ui) = true.
+Proof.
+  intros [] umd classes ui q Hv.
+  - destruct ui as [i | | d k lt a | | | | w v a | | | | d k lt x off | | w v x off];
+      cbn [step_uinst negb forallb]; try reflexivity.
+    + cbn [uvalid_inst negb] in Hv. apply andb_true_iff in Hv as [Hnc _].
+      apply negb_true_iff in Hnc.
+      destruct i as [d k o args | | | | r cl args | | | |]; cbn [step_core_inst forallb];
+        try reflexivity.
+      * destruct k; cbn [checked_inst checked_op] in Hnc;
+          try (destruct o; try discriminate Hnc; reflexivity).
+        destruct o; try discriminate Hnc;
+          try (destruct args as [|a1 [|a2 [|]]]; try reflexivity; destruct a1; reflexivity).
+      * destruct cl; reflexivity.
+    + destruct (access_size_align (XLoad lt)); reflexivity.
+    + destruct (access_size_align (XWidth w)); reflexivity.
+    + destruct (access_size_align (XLoad lt)); reflexivity.
+    + destruct (access_size_align (XWidth w)); reflexivity.
+  - destruct ui as [i | | | | | | | | | | | |]; cbn [uvalid_inst negb] in Hv; try discriminate Hv.
+    repeat (apply andb_true_iff in Hv as [Hv ?]).
+    apply negb_true_iff in Hv.
+    cbn [step_uinst negb forallb].
+    destruct i as [d k o args | | | | | | | |]; cbn [checked_inst checked_op] in Hv;
+      try discriminate Hv; try reflexivity.
+    destruct o; try discriminate Hv; reflexivity.
+Qed.
+
+(** Expanding any sequence of valid unchecked instructions with
+    [step_uinst] satisfies [unstaged_checks_inst] everywhere. *)
+Lemma step_uinsts_unstaged_checks : forall filc umd classes qs_uis,
+  Forall (fun qui => uvalid_inst filc umd classes (snd qui) = true) qs_uis ->
+  forallb unstaged_checks_inst (flat_map (fun qui => step_uinst filc (fst qui) (snd qui)) qs_uis) = true.
+Proof.
+  intros filc umd classes qs_uis Hval.
+  induction Hval as [|[q ui] rest Hv Hrest IH]; simpl; [reflexivity|].
+  rewrite forallb_app, (step_uinst_unstaged_checks filc umd classes ui q Hv), IH. reflexivity.
+Qed.

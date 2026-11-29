@@ -36,6 +36,8 @@ HalfCheck.v
 HalfCheckProof.v
 CheckReuse.v
 CheckReuseProof.v
+CheckRenew.v
+CheckRenewProof.v
 TermCfg.v
 Copy.v
 Escape.v

@@ -832,6 +832,57 @@ let check_reuse mode_name =
   | _ ->
       if not (same_items "" ours theirs) then exit 1
 
+(* The gate of check renewal (tests/check-renew.sh). Stdin is two
+   modules: the checked module before renew_checks/3 and the checked
+   module after it in the selected distance mode. CheckRenew.v must
+   produce the same term for every item inside the core subset
+   (IOutside functions are passed over) and satisfy renew_refines_term. *)
+let check_renew dist_name =
+  let dist = match dist_name with
+    | "zero" -> RNZero
+    | "any" -> RNAny
+    | "hull" -> RNHull
+    | _ -> Printf.eprintf "nanofil-backend: unknown check-renew mode %s\n" dist_name; exit 2 in
+  let next = reader (In_channel.input_all stdin) in
+  let fail fmt = Printf.ksprintf (fun m -> prerr_endline ("nanofil-backend: " ^ m); exit 1) fmt in
+  let pass_s = ref 0.0 in
+  let before = match timed parse_s next with Some t -> t | None -> fail "no module" in
+  let theirs = match timed parse_s next with Some t -> t | None -> fail "no renewed module" in
+  let md_before = match decode_module before with
+    | Some md -> md
+    | None -> fail "check-renew cannot decode input module" in
+  let ours = match timed pass_s (fun () -> renew_checks_term dist before) with
+    | Some t -> t
+    | None -> fail "check-renew refuses the module" in
+  if report then
+    Printf.eprintf "nanofil-backend: parse %.3fs check-renew %.3fs\n" !parse_s !pass_s;
+  if not (renew_refines_term dist before ours) then
+    fail "renew_refines_term rejected renew_checks_term output";
+  match ours, theirs with
+  | TApp ("module", [TList xs]), TApp ("module", [TList ys])
+    when List.length xs = List.length ys && List.length xs = List.length md_before ->
+      let same = ref 0 and differ = ref 0 and outside = ref 0 and chg = ref 0 in
+      let name = function TApp (_, n :: _) -> shown n | t -> shown t in
+      let before_items = match before with TApp ("module", [TList bs]) -> bs | _ -> [] in
+      List.iter2 (fun (it, (b0, x)) y ->
+          match it with
+          | IOutside _ -> incr outside
+          | _ ->
+              if not (term_eqb b0 y) then incr chg;
+              if term_eqb x y then incr same
+              else begin
+                incr differ;
+                let path, a, b = first_difference [] x y in
+                Printf.eprintf "%s differs at %s\n  rocq:   %s\n  prolog: %s\n" (name x)
+                  (String.concat "." path) (shown a) (shown b)
+              end)
+        (List.combine md_before (List.combine before_items xs)) ys;
+      Printf.printf "check-renew(%s) changes %d items same %d outside %d differ %d\n"
+        dist_name !chg !same !outside !differ;
+      if !differ <> 0 then exit 1
+  | _ ->
+      if not (same_items "" ours theirs) then exit 1
+
 (* The gate of promotion and copy propagation (tests/promote.sh).
    Stdin is what `nanofil promote-terms FILE` prints: the module, what
    promote.pl makes of it, and what copy.pl makes of that. Promote.v
@@ -903,6 +954,7 @@ let () =
   | [| _; "pizlonate" |] -> big_minor_heap (); pizlonate ()
   | [| _; "half-check" |] -> big_minor_heap (); half_check ()
   | [| _; "check-reuse"; mode |] -> big_minor_heap (); check_reuse mode
+  | [| _; "check-renew"; dist |] -> big_minor_heap (); check_renew dist
   | [| _; "promote" |] -> big_minor_heap (); promote ()
   | _ when Array.length Sys.argv >= 3 && Sys.argv.(1) = "read" ->
       big_minor_heap (); read_files (List.tl (List.tl (Array.to_list Sys.argv)))
