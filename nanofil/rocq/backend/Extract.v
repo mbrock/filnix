@@ -41,7 +41,7 @@ From Stdlib Require Extraction ExtrOcamlBasic ExtrOcamlNativeString
 From Stdlib Require Import ZArith.
 From Nanofil Require Import Term Maps Transport.
 From Backend Require Import Text Asm AsmTerm Order Abi PlanTerm Layout Emit EmitData EmitThunk
-  EmitModule Regs Nfb Pizlonate HalfCheck CheckReuse CheckRenew CheckGuard CheckHoist Schedule Promote Copy Compile IrText Encode Elf.
+  EmitModule Regs Nfb Pizlonate HalfCheck CheckReuse CheckRenew CheckGuard CheckHoist Schedule Checks Promote Copy Compile IrText Encode Elf.
 
 (** The hash that picks a name's bucket becomes OCaml's string hash,
     as in the model's extraction (theories/core/Extract.v): a lookup
@@ -87,7 +87,7 @@ Extraction "nanofil_backend.ml" dline rev_lines_parts
   Nfb.encode Nfb.decode Nfb.decode_input enc_module pizlonate_module half_checks_term half_refines_term
   reuse_checks_term reuse_refines_term renew_checks_term renew_refines_term
   guard_checks_term guard_refines_term hoist_checks_term hoist_refines_term
-  schedule_checks_term schedule_refines_term promote_module copy_module
+  schedule_checks_term schedule_refines_term checks_term checks_refines_term promote_module copy_module
   compile compile_promoted compile_allocated read_text
   function_lines data_lines alias_lines thunk_lines end_lines module_pieces module_lines is_todo first_todo
   encode_lines dump_parts so_image.

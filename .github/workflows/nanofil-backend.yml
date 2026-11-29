@@ -25,6 +25,7 @@ on:
       - nanofil/nix/crane-nanofil.patch
       - nanofil/src/asm.pl
       - nanofil/src/check_reuse.pl
+      - nanofil/src/checks.pl
       - nanofil/src/copy.pl
       - nanofil/src/filc_abi.pl
       - nanofil/src/filc_amd64.pl
