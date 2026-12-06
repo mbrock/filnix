@@ -41,9 +41,9 @@ about it.
   validator and the machine, the decisions taken and the gates.
 - [Campaign 2: the runtime as axioms](runtime-axioms.md): the facts
   about Fil-C's runtime the model takes as given, each with a native test.
-- [The Gallina backend](gallina-backend.md): the plan for a nanofil IR
-  compiler written in Gallina and extracted, first to OCaml, then to
-  C++ and a Fil-C library.
+- [The Gallina backend](gallina-backend.md): the port of the whole
+  compiler to Gallina, extracted to OCaml and held byte for byte to the
+  Prolog compiler, and the plan to extract it to C++ and a Fil-C library.
 - [λANF on nanofil IR](lambda-anf.md): lowering MetaRocq and
   CertiRocq's λANF directly to nanofil IR over a 32-bit integer arena,
   so pure Gallina modules share the checked IR and backend without C++

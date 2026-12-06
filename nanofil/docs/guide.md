@@ -1,6 +1,8 @@
 # A guide to nanofil
 
-nanofil is a C compiler written in Prolog. It emits x86-64 assembly for
+nanofil is a C compiler whose reference implementation is written in
+Prolog; this guide follows that implementation, and a port of it to
+Gallina is described in [gallina-backend.md](gallina-backend.md). It emits x86-64 assembly for
 [Fil-C](https://github.com/pizlonator/fil-c)'s memory-safe ABI, so its
 objects link with code clang builds for Fil-C. It is also an executable
 account of what that safety consists of: every check Fil-C makes is a

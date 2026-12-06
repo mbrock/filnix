@@ -1,10 +1,36 @@
 # nanofil
 
 A C compiler and an executable model of
-[Fil-C](https://github.com/pizlonator/fil-c)'s capability semantics,
-written in Prolog. It emits x86-64 assembly that links with clang-built
-Fil-C code. For its supported subset, it implements capability-checked
-accesses, collector roots and checked indirect calls.
+[Fil-C](https://github.com/pizlonator/fil-c)'s capability semantics. It
+emits x86-64 assembly that links with clang-built Fil-C code. For its
+supported subset, it implements capability-checked accesses, collector
+roots and checked indirect calls. Its IR is nanofil's own; it began as
+a QBE subset and has diverged from it.
+
+nanofil has two implementations of the same compiler. The reference
+compiler is written in Prolog under [src](src) and runs on SWI-Prolog.
+The second is written in Gallina, Rocq's functional language, under
+[rocq/frontend](rocq/frontend), [rocq/opt](rocq/opt) and
+[rocq/backend](rocq/backend), and is extracted to OCaml. It covers the
+whole pipeline, from preprocessing C to assembly, with no Prolog
+involved. The `nanofil-frontend` and `nanofil-backend` checks require
+its output to equal the Prolog compiler's byte for byte on the test
+fixtures. The package builds listed under
+[What it compiles](#what-it-compiles) still use the Prolog compiler.
+
+The Rocq development proves that the checking is safe. It does not
+prove that compilation preserves behavior. The theorem
+`valid_no_unchecked` in [Soundness.v](rocq/theories/soundness/Soundness.v)
+says that no run of a module the validator accepts reaches a raw,
+unchecked memory access. Separate proofs show that the Gallina
+Pizlonator's output is accepted by that validator, and
+[ChecksProof.v](rocq/backend/ChecksProof.v) shows that every `--checks`
+mode, which removes or reuses checks, keeps it accepted. The Fil-C
+runtime and collector are stated as axioms in
+[Runtime.v](rocq/theories/core/Runtime.v), and no proof is left
+`Admitted`. The glibc proofs under [rocq/glibc](rocq/glibc) are the
+largest part of the development; [docs/formal.md](docs/formal.md) and
+[docs/hello-glibc.md](docs/hello-glibc.md) describe them.
 
 The aim is a compiler whose meaning can also be worked on directly:
 inspect object identity and pointer authority, search for counterexamples
@@ -14,12 +40,13 @@ obligations, not the obligations themselves. FilPizlonator's abstract
 interpreters are a reference for that separation, not a mandate to
 reproduce LLVM's optimizer.
 
-Today nanofil has executable IR semantics, structural validation,
-differential tests and bounded symbolic comparisons. It does not have a
-universal correctness proof or an access-proof certificate system. The
-[foundation and direction](docs/campaign.md) distinguish what exists from
-what we want to establish. The compiler runs on SWI-Prolog; Trealla's
-dialect is retained, with active work currently on SWI.
+Besides those proofs, nanofil has executable IR semantics, structural
+validation, differential tests and bounded symbolic comparisons. It does
+not have a proof that compilation preserves behavior, or an access-proof
+certificate system. The [foundation and direction](docs/campaign.md)
+distinguish what exists from what we want to establish. The Prolog
+compiler runs on SWI-Prolog; Trealla's dialect is retained, with active
+work currently on SWI.
 
 ## A look
 
@@ -174,7 +201,7 @@ match clang's output; what nanofil does not support it refuses with a
 message, never miscompiles ([docs/corpus.md](docs/corpus.md)). GNU
 hello, zlib, Lua, bzip2, lz4, SQLite, GNU sed, jq, dash, xz, GNU make,
 GNU coreutils, CPython 3.12 (with 62 extension modules) and GNU bash
-build with nanofil alone and behave exactly like their clang builds,
+build with the Prolog compiler alone and behave exactly like their clang builds,
 each checked by a `checks.x86_64-linux.nanofil-<name>` build ([PLAN.md](PLAN.md),
 M4), and where a program has a test suite (make, coreutils, CPython's
 regrtest, bash) its per-test results equal the clang build's. zlib's
@@ -201,6 +228,9 @@ allocates scalar registers ([docs/perf.md](docs/perf.md)).
 - [docs/formal.md](docs/formal.md): the formal campaign built on it,
   checked IR in Rocq, the runtime as axioms, and certificates that
   discharge checks.
+- [docs/gallina-backend.md](docs/gallina-backend.md) and
+  [docs/rocq.md](docs/rocq.md): the Gallina compiler and how the Rocq
+  development is built and checked.
 - [PLAN.md](PLAN.md): milestones, decisions, what is next.
 - [docs/pizlonation.md](docs/pizlonation.md) and
   [docs/lifetime.md](docs/lifetime.md): the current check/effect contract

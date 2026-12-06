@@ -1,10 +1,24 @@
 # The Gallina backend: a nanofil IR compiler extracted from Rocq
 
-November 2026. A campaign plan, written before any of it is built. It
-extends [the formal campaign](formal.md), which today scopes
-"implementation correctness" (native lowering) out of proof. This
+November 2026. This page began as a campaign plan, written before any
+of it was built. It extends [the formal campaign](formal.md), which
+scopes "implementation correctness" (native lowering) out of proof. This
 campaign moves the lowering itself into Rocq, so that claim comes
 within reach later.
+
+By November 29 the whole compiler had been ported, including the C
+frontend that the scope note below left out. The preprocessor, parser,
+type checker and lowering are in `rocq/frontend`, the unchecked-IR
+optimizer is in `rocq/opt`, and the Pizlonator, check passes, ABI plans
+and AMD64 emission are in `rocq/backend`. The extracted
+`nanofil-frontend` compiles C to assembly with no Prolog in the path.
+`checks.nanofil-frontend` and `checks.nanofil-backend` require its
+output to equal the Prolog compiler's byte for byte on the test
+fixtures. The Pizlonator, each check pass and several optimizer passes have
+soundness proofs that use no axioms. The
+package builds (SQLite, CPython, bash and the rest) still use the Prolog
+compiler. The sections below are the plan as written; the milestones
+record what was reached.
 
 ## The ambition
 

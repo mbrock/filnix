@@ -1,7 +1,11 @@
 # nanofil plan
 
-nanofil is a C compiler and an executable account of capability semantics,
-written in Prolog. Its own IR (`src/ir.pl`, interpreted by `src/interp.pl`
+nanofil is a C compiler and an executable account of capability semantics.
+The reference compiler is written in Prolog. In November 2026 it was
+ported to Gallina and extracted to OCaml
+([docs/gallina-backend.md](docs/gallina-backend.md)); the port covers
+the whole pipeline and is held byte for byte to the Prolog compiler's
+output. Its own IR (`src/ir.pl`, interpreted by `src/interp.pl`
 and printed by `src/ir_text.pl`) makes object identity, address/capability
 propagation, access requirements and runtime effects explicit. Its x86-64
 assembly links with clang-built Fil-C code for the documented subset.
@@ -11,8 +15,12 @@ obligations from the evidence that discharges them and the code that
 implements them. Runtime checks are the reference implementation, not the
 only possible justification. Semantic investigation is a purpose of the
 compiler, not a testing accessory. Broad LLVM-style optimization is not
-the goal, and neither a verified compiler nor a certificate system is
-claimed to exist today.
+the goal. Rocq proves that checking is safe: `valid_no_unchecked` says
+that a validated module never reaches a raw unchecked access, and the
+Gallina Pizlonator and every `--checks` mode have proofs that their
+output validates. Behavior preservation is not proved, so nanofil is not
+a verified compiler in CompCert's sense, and no certificate system
+exists yet.
 
 This file tracks milestones; their numbering records the project's
 history, not a requirement to finish general register allocation before
@@ -127,7 +135,7 @@ start. Reversing one is cheap until the milestone it names.
   skipping) get an Oracle review first, as for the compiler itself
   (root AGENTS.md).
 
-## The executable foundation is in place; general proofs are not
+## The executable foundation is in place; preservation proofs are not
 
 Pizlonation states checks, flight construction and ordinary pointer-memory
 effects in executable IR. Fil-C ABI lowering describes frames and calls

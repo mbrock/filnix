@@ -1,6 +1,11 @@
 # nanofil
 
-A C compiler in Prolog that emits Fil-C ABI assembly. Start with
+A C compiler that emits Fil-C ABI assembly. The reference compiler is
+written in Prolog under `src/`. A port of it to Gallina under `rocq/frontend`,
+`rocq/opt` and `rocq/backend` is extracted to OCaml, and the
+`nanofil-frontend` and `nanofil-backend` checks hold it byte for byte
+to the Prolog output. A change to
+the compiler's output must be made in both, or those checks fail. Start with
 [docs/guide.md](docs/guide.md): one C function through every stage, a
 map of the modules, the concepts and where to start a change. Read
 [PLAN.md](PLAN.md) for milestones and decisions, then the `docs/mN.md`
