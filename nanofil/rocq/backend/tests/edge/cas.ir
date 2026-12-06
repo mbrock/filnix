@@ -1,0 +1,56 @@
+% Compare-exchange and square roots, for rocq/backend/tests/emit.sh
+% and the compile, regs and encode gates. Each cas type is
+% here at each class its load takes, without the fence that keeps
+% the C programs with atomics outside the subset: lock cmpxchg of a
+% narrow type, extended to w and to l, of an l, and the pointer cas,
+% which calls filc_strong_cas_ptr_with_manual_tracking. Then sqrt at
+% s and d (sqrtss, sqrtsd) and at x (fsqrt).
+func(cas_l, export, l, [param(p, tmp(a)), param(l, tmp(e)), param(l, tmp(n))], [
+    block(start, [], [
+        let(tmp(o), l, cas(l), [tmp(e), tmp(n), tmp(a)])
+    ], ret(tmp(o)))
+]).
+func(cas_w, export, w, [param(p, tmp(a)), param(w, tmp(e)), param(w, tmp(n))], [
+    block(start, [], [
+        let(tmp(o1), w, cas(sw), [tmp(e), tmp(n), tmp(a)]),
+        let(tmp(o2), w, cas(uw), [tmp(o1), tmp(n), tmp(a)]),
+        let(tmp(o3), w, cas(sh), [tmp(o2), tmp(n), tmp(a)]),
+        let(tmp(o4), w, cas(uh), [tmp(o3), tmp(n), tmp(a)]),
+        let(tmp(o5), w, cas(sb), [tmp(o4), const(7), tmp(a)]),
+        let(tmp(o6), w, cas(ub), [tmp(o5), tmp(n), tmp(a)])
+    ], ret(tmp(o6)))
+]).
+func(cas_narrow_l, export, l, [param(p, tmp(a)), param(l, tmp(e)), param(l, tmp(n))], [
+    block(start, [], [
+        let(tmp(o1), l, cas(sw), [tmp(e), tmp(n), tmp(a)]),
+        let(tmp(o2), l, cas(uw), [tmp(o1), tmp(n), tmp(a)]),
+        let(tmp(o3), l, cas(sh), [tmp(o2), tmp(n), tmp(a)]),
+        let(tmp(o4), l, cas(uh), [tmp(o3), tmp(n), tmp(a)]),
+        let(tmp(o5), l, cas(sb), [tmp(o4), tmp(n), tmp(a)]),
+        let(tmp(o6), l, cas(ub), [tmp(o5), const(255), tmp(a)])
+    ], ret(tmp(o6)))
+]).
+func(cas_p, export, p, [param(p, tmp(a)), param(p, tmp(e)), param(p, tmp(n))], [
+    block(start, [], [
+        let(tmp(o), p, cas(p), [tmp(e), tmp(n), tmp(a)])
+    ], ret(tmp(o)))
+]).
+func(cas_p_null, export, p, [param(p, tmp(a)), param(p, tmp(n))], [
+    block(start, [], [
+        let(tmp(o), p, cas(p), [const(0), tmp(n), tmp(a)])
+    ], ret(tmp(o)))
+]).
+func(roots, export, d, [param(s, tmp(f)), param(d, tmp(g)), param(p, tmp(a))], [
+    block(start, [], [
+        let(tmp(rf), s, sqrt, [tmp(f)]),
+        let(tmp(rg), d, sqrt, [tmp(g)]),
+        let(tmp(x), x, load(x), [tmp(a)]),
+        let(tmp(rx), x, sqrt, [tmp(x)]),
+        store(x, tmp(rx), tmp(a)),
+        let(tmp(c), s, sqrt, [const(1082130432)]),
+        let(tmp(cd), d, ext(s), [tmp(c)]),
+        let(tmp(sum), d, add, [tmp(rg), tmp(cd)]),
+        let(tmp(fd), d, ext(s), [tmp(rf)]),
+        let(tmp(r), d, add, [tmp(sum), tmp(fd)])
+    ], ret(tmp(r)))
+]).

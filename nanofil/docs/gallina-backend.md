@@ -21,8 +21,8 @@ for GNU hello, zlib, bzip2, lz4, GNU sed, jq, GNU make and SQLite have a `gallin
 configuration, which builds the whole package with it, without `-O`. Its
 `-O` emits only reference checks so far, because Fuse.v does not yet
 take the renewed, half and limit checks that `--checks=combined`
-makes. setjmp, compare-exchange, fixed-register asm and zreturn are not
-yet lowered, which keeps Lua, bash, dash, coreutils and CPython on the
+makes. setjmp, fixed-register asm and zreturn are not yet lowered,
+which keeps Lua, bash, dash, coreutils and CPython on the
 Prolog compiler. The sections below are the plan as written; the milestones
 record what was reached.
 

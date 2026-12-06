@@ -2489,6 +2489,13 @@ Definition rfloat_op (rc : rctx) (o : op) (k : class) (args : list value) : list
           ++ [ins0 "cvtsd2ss" [reg "xmm0"; reg "xmm0"]] ++ from_xmm Single "xmm0" "a"
       | _ => todo "truncd class"
       end
+  | Sqrt, [x] =>
+      match float_suffix k with
+      | Some s =>
+          rfloat_load rc x k "xmm0"
+          ++ [ins0 ("sqrt" ++ s) [reg "xmm0"; reg "xmm0"]] ++ from_xmm k "xmm0" "a"
+      | None => todo "sqrt class"
+      end
   | Cast, [x] => rload rc x k "a"
   | FloatToInt f sg, [x] =>
       if sse_class f then rfloat_load rc x f "xmm0" ++ float_integer cx sg f k
@@ -2539,6 +2546,7 @@ Definition rx87_inst (rc : rctx) (o : op) (k : class) (args : list value) (d : n
       | None => todo "x87 op"
       end
   | Neg, Extended, [a] => x87_push cx a ++ [ins0 "fchs" []] ++ x87_pop cx d
+  | Sqrt, Extended, [a] => x87_push cx a ++ [ins0 "fsqrt" []] ++ x87_pop cx d
   | Copy, Extended, [a] => x87_push cx a ++ x87_pop cx d
   | Cmp c Extended, W, [a; b] =>
       x87_push cx b ++ x87_push cx a
@@ -2829,6 +2837,47 @@ Definition rpointer_store_effect (rc : rctx) (b : name) (index : string) (v a : 
   | _ => todo "pointer store effect"
   end.
 
+(** As [raw_cas] of EmitInst.v, which mirrors `raw_cas//6`, with the
+    expected and new values read from their homes and the old value
+    written to the home of d. `lock cmpxchg` keeps its fixed registers:
+    the address in `%rdx`, the expected value in `%rax` and the new
+    value in `%rcx`. *)
+Definition rraw_cas (rc : rctx) (t : cas_type) (k : class) (d : name) (e n : value)
+  : list line :=
+  let cx := rc_cx rc in
+  match t, k with
+  | CasP, P =>
+      [ins "mov" "q" [reg "rax"; reg "rsi"]; ins "mov" "q" [reg "rcx"; reg "rdx"]]
+      ++ origin_store cx "c"
+      ++ slot_load cx KThread "rdi"
+      ++ rload rc e L "r8"
+      ++ rlower_load rc e "r9"
+      ++ rload rc n L "a"
+      ++ rlower_load rc n "rcx"
+      ++ [ins "sub" "q" [imm sixteen; reg "rsp"];
+          ins "mov" "q" [reg "rax"; mem 0 "rsp"];
+          ins "mov" "q" [reg "rcx"; mem eight "rsp"];
+          ins "xor" "l" [reg "ecx"; reg "ecx"];
+          ins0 "call" [plt "filc_strong_cas_ptr_with_manual_tracking"];
+          ins "add" "q" [imm sixteen; reg "rsp"];
+          ins "mov" "q" [reg "rdx"; reg "rcx"]]
+      ++ rflight_store rc d
+  | _, _ =>
+      match cas_operand t with
+      | Some (s, new) =>
+          [ins "mov" "q" [reg "rax"; reg "rdx"]]
+          ++ rload rc e k "a"
+          ++ rload rc n k "c"
+          ++ [ins "lock cmpxchg" s [reg new; mem 0 "rdx"]]
+          ++ match t with
+             | CasNarrow nt => match ext_op nt k with Some _ => ext_insn nt k | None => [] end
+             | _ => []
+             end
+          ++ rstore_key rc "rax" (KTmp d)
+      | None => todo "cas"
+      end
+  end.
+
 Definition rraw_access (rc : rctx) (b : name) (index : string) (a : access) : list line :=
   let cx := rc_cx rc in
   match a with
@@ -2839,7 +2888,7 @@ Definition rraw_access (rc : rctx) (b : name) (index : string) (a : access) : li
   | AStorePointer _ v (AtValue p) es => flat_map (rpointer_store_effect rc b index v p) es
   | AStorePointer _ _ (AtLocal _ _) _ => todo "pointer store at a local"
   | ATouch _ => []
-  | ACas _ _ _ _ _ _ _ => todo "cas"
+  | ACas d k t _ _ e n => rraw_cas rc t k d e n
   end.
 
 Definition local_load_eff_lines (e : effect) : list line :=

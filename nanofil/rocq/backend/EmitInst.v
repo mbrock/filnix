@@ -170,6 +170,74 @@ Definition pointer_store_effect (cx : ctx) (b : name) (index : string) (v a : va
   | _ => todo "pointer store effect"
   end.
 
+(** As `cas_operand/3`: an integer cas of the type t is `cmpxchg`
+    with the suffix s, and it takes its new value from the part of
+    `%rcx` that is as wide as t. A pointer cas has no operand, since
+    it is a call. *)
+Definition cas_operand (t : cas_type) : option (string * string) :=
+  match t with
+  | CasL => Some ("q", "rcx")
+  | CasNarrow (Sw | Uw) => Some ("l", "ecx")
+  | CasNarrow (Sh | Uh) => Some ("w", "cx")
+  | CasNarrow (Sb | Ub) => Some ("b", "cl")
+  | CasP => None
+  end.
+
+(** As `raw_cas//6`: the cas of the type t, with the expected value e
+    and the new value n, at the checked address in `%rax` whose lower
+    is in `%rcx`. Its old value goes into the temporary d at the
+    class k.
+
+    An integer cas is `lock cmpxchg` on the address in `%rdx`, with
+    the expected value in `%rax` and the new one in `%rcx`. Afterwards
+    `%rax` holds the old value, which is extended as a load of t would
+    extend it.
+
+    A pointer cas calls Fil-C's
+    `filc_strong_cas_ptr_with_manual_tracking(thread, dest, offset,
+    expected, new)` as clang calls it. The destination pair is in
+    `%rsi` and `%rdx`, the offset 0 in `%rcx`, the expected pair in
+    `%r8` and `%r9`, and the new pair on the stack. The old pair comes
+    back in `%rax` and `%rdx`. The helper checks the access again,
+    ensures the aux word (so it may exit), runs the store barrier on
+    the new pointer and boxes the slot. The place and the new value
+    stay rooted in their slots, and [flight_store] roots the result at
+    once. *)
+Definition raw_cas (cx : ctx) (t : cas_type) (k : class) (d : name) (e n : value)
+  : list line :=
+  match t, k with
+  | CasP, P =>
+      [ins "mov" "q" [reg "rax"; reg "rsi"]; ins "mov" "q" [reg "rcx"; reg "rdx"]]
+      ++ origin_store cx "c"
+      ++ slot_load cx KThread "rdi"
+      ++ load cx e L "r8"
+      ++ lower_load cx e "r9"
+      ++ load cx n L "a"
+      ++ lower_load cx n "rcx"
+      ++ [ins "sub" "q" [imm sixteen; reg "rsp"];
+          ins "mov" "q" [reg "rax"; mem 0 "rsp"];
+          ins "mov" "q" [reg "rcx"; mem eight "rsp"];
+          ins "xor" "l" [reg "ecx"; reg "ecx"];
+          ins0 "call" [plt "filc_strong_cas_ptr_with_manual_tracking"];
+          ins "add" "q" [imm sixteen; reg "rsp"];
+          ins "mov" "q" [reg "rdx"; reg "rcx"]]
+      ++ flight_store cx d
+  | _, _ =>
+      match cas_operand t with
+      | Some (s, new) =>
+          [ins "mov" "q" [reg "rax"; reg "rdx"]]
+          ++ load cx e k "a"
+          ++ load cx n k "c"
+          ++ [ins "lock cmpxchg" s [reg new; mem 0 "rdx"]]
+          ++ match t with
+             | CasNarrow nt => match ext_op nt k with Some _ => ext_insn nt k | None => [] end
+             | _ => []
+             end
+          ++ slot_store cx "rax" (KTmp d)
+      | None => todo "cas"
+      end
+  end.
+
 (** As `raw_access//4`: the access a at a heap pointer. *)
 Definition raw_access (cx : ctx) (b : name) (index : string) (a : access) : list line :=
   match a with
@@ -180,7 +248,7 @@ Definition raw_access (cx : ctx) (b : name) (index : string) (a : access) : list
   | AStorePointer _ v (AtValue p) es => flat_map (pointer_store_effect cx b index v p) es
   | AStorePointer _ _ (AtLocal _ _) _ => todo "pointer store at a local"
   | ATouch _ => []
-  | ACas _ _ _ _ _ _ _ => todo "cas"
+  | ACas d k t _ _ e n => raw_cas cx t k d e n
   end.
 
 (** ## Named locals *)
@@ -304,7 +372,8 @@ Definition let_lines (cx : ctx) (b : name) (index : string) (d : name) (k : clas
         | _ => todo "class"
         end
     | Mul | Div | Udiv | Rem | Urem | And | Or | Xor | Sar | Shr | Shl | Neg | Select
-    | Cmp _ _ | Ext _ | ExtF _ | Truncd | Truncx | FloatToInt _ _ | IntToFloat _ _ | Cast =>
+    | Cmp _ _ | Ext _ | ExtF _ | Truncd | Truncx | FloatToInt _ _ | IntToFloat _ _ | Cast
+    | Sqrt =>
         integer_inst cx o k args d
     | Ptoi =>
         match k, args with

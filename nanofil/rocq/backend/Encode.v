@@ -801,6 +801,20 @@ Definition x87_st (op base : Z) (os : list opnd) : option item :=
   | _ => None
   end.
 
+(** `lock cmpxchg` of the width w, from a register to memory. As GNU
+    as orders them, the operand size prefix comes before the lock
+    prefix, and the opcode is `0F B0` or `0F B1`. *)
+Definition lock_cmpxchg (w : width) (os : list opnd) : option item :=
+  match os with
+  | [s; d] =>
+      match gpr w s, rm_of w d with
+      | Some rs, Some (RmMem m, seg, f) =>
+          Some (modrm_ins (seg ++ wpfx w ++ [240]) (wrex w) (f || force8 w rs) [15; wop w 176] rs (RmMem m) [])
+      | _, _ => None
+      end
+  | _ => None
+  end.
+
 (** The forms of the mnemonics, by name with the suffix. *)
 Inductive form :=
 | FAlu (op : Z) (w : width)
@@ -810,6 +824,7 @@ Inductive form :=
 | FMovx (op : list Z) (sw dw : width)
 | FLea (w : width)
 | FTest (w : width)
+| FLockCmpxchg (w : width)
 | FImul (w : width)
 | FUnary (ext : Z) (w : width)
 | FSet (cc : Z)
@@ -860,7 +875,7 @@ Definition fixed_forms : list (string * form) :=
    ("rep movsb", FFixed [243; 164]); ("rep stosb", FFixed [243; 170]);
    ("rep movsq", FFixed [243; 72; 165]); ("rep stosq", FFixed [243; 72; 171]);
    ("fchs", FFixed [217; 224]); ("fabs", FFixed [217; 225]); ("fldz", FFixed [217; 238]);
-   ("fld1", FFixed [217; 232]); ("fxch", FFixed [217; 201])].
+   ("fld1", FFixed [217; 232]); ("fxch", FFixed [217; 201]); ("fsqrt", FFixed [217; 250])].
 
 Definition sse_forms : list (string * form) :=
   [("addsd", FSse [242] 88); ("mulsd", FSse [242] 89); ("subsd", FSse [242] 92);
@@ -891,6 +906,7 @@ Definition form_table : smap form :=
      ++ flat_map (fun p => sized (fst p) (FShift (snd p))) shift_names
      ++ flat_map (fun p => sized (fst p) (FUnary (snd p))) unary_names
      ++ sized "mov" FMov ++ sized "lea" FLea ++ sized "test" FTest ++ sized "imul" FImul
+     ++ sized "lock cmpxchg" FLockCmpxchg
      ++ map (fun p => (("j" ++ fst p)%string, FJcc (snd p))) cc_names
      ++ map (fun p => (("set" ++ fst p)%string, FSet (snd p))) cc_names
      ++ flat_map (fun p => (("cmov" ++ fst p)%string, FCmov (snd p) W64) :: sized ("cmov" ++ fst p)%string (FCmov (snd p))) cc_names
@@ -911,6 +927,7 @@ Definition encode_form (npl : string -> bool) (f : form) (os : list opnd) : opti
   | FMovx op sw dw => movx op sw dw os
   | FLea w => lea w os
   | FTest w => test w os
+  | FLockCmpxchg w => lock_cmpxchg w os
   | FImul w => imul w os
   | FUnary ext w => unary ext w os
   | FSet cc => setcc cc os

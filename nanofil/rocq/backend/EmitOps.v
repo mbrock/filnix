@@ -340,13 +340,14 @@ Definition float_compare (k : class) : option string :=
 (** As `float_compute/2`: whether the op o at the class k is SSE2's:
     arithmetic at a float class, a comparison of floats, the
     conversions between `s` and `d`, between floats and integers,
-    and a cast. *)
+    a square root and a cast. *)
 Definition float_compute (o : op) (k : class) : bool :=
   match o with
   | Add | Sub | Mul | Div | Neg => sse_class k
   | Cmp _ ck => sse_class ck
   | ExtF Single => class_eqb k Double
   | Truncd => class_eqb k Single
+  | Sqrt => sse_class k
   | Cast => true
   | FloatToInt Single _ | FloatToInt Double _ => true
   | IntToFloat W _ | IntToFloat L _ => true
@@ -476,6 +477,7 @@ Definition integer_float (sg : signedness) (k f : class) : list line :=
       [float_condition].
     - `ext(s)` widens an `s` to a `d` and `truncd` narrows a `d` to
       an `s`.
+    - `sqrt` is `sqrtss` or `sqrtsd` on `%xmm0`.
     - A cast is its operand's bits, read at the class k.
     - A float becomes an integer by [float_integer] and an integer
       a float by [integer_float]. *)
@@ -519,6 +521,13 @@ Definition float_op (cx : ctx) (o : op) (k : class) (args : list value) : list l
           float_load cx x Double "xmm0"
           ++ [ins0 "cvtsd2ss" [reg "xmm0"; reg "xmm0"]] ++ from_xmm Single "xmm0" "a"
       | _ => todo "truncd class"
+      end
+  | Sqrt, [x] =>
+      match float_suffix k with
+      | Some s =>
+          float_load cx x k "xmm0"
+          ++ [ins0 ("sqrt" ++ s) [reg "xmm0"; reg "xmm0"]] ++ from_xmm k "xmm0" "a"
+      | None => todo "sqrt class"
       end
   | Cast, [x] => load cx x k "a"
   | FloatToInt f sg, [x] =>
@@ -687,7 +696,8 @@ Definition x87_arith (o : op) : option string :=
     class k on args, with x87. Operands are pushed in reverse, so
     `%st` is the first and `%st(1)` the second.
 
-    - Arithmetic, a negation and a copy leave an `x` in d's slot.
+    - Arithmetic, a negation, a square root and a copy leave an `x`
+      in d's slot.
     - A comparison leaves 1 or 0 by [float_condition].
     - `ext(s)` and `ext(d)` widen to an `x`; `truncx` rounds an `x`
       to the class k, `s` or `d`.
@@ -707,6 +717,7 @@ Definition x87_inst (cx : ctx) (o : op) (k : class) (args : list value) (d : nam
       | None => todo "x87 op"
       end
   | Neg, Extended, [a] => x87_push cx a ++ [ins0 "fchs" []] ++ x87_pop cx d
+  | Sqrt, Extended, [a] => x87_push cx a ++ [ins0 "fsqrt" []] ++ x87_pop cx d
   | Copy, Extended, [a] => x87_push cx a ++ x87_pop cx d
   | Cmp c Extended, W, [a; b] =>
       x87_push cx b ++ x87_push cx a
