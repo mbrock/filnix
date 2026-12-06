@@ -1,6 +1,6 @@
 # CPython 3.12.5 built entirely by nanofil, with filnix's port of it
 # (ports.nix's python312: the Fil-C patch, pymalloc and freelists off,
-# no x87 or x64 inline assembly). nixpkgs pins 3.13, which the port
+# no x87 or x64 inline assembly). nixpkgs pins 3.14, which the port
 # marks broken, so the check builds the port's version. configure runs
 # with filcc; make then runs with CC=nanofil-cc (with configure's
 # -std=gnu23), and every object of the interpreter, its test modules

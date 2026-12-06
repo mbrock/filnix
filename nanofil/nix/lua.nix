@@ -6,12 +6,12 @@
 # their labels. reference is exposed so the harness and upstream suite
 # can be checked before the compiler is ready.
 { pkgs, filcc }:
-assert pkgs.lua5_4.version == "5.4.7";
+assert pkgs.lua5_4.version == "5.4.9";
 let
   src = pkgs.lua5_4.src;
   officialTests = pkgs.fetchurl {
-    url = "https://www.lua.org/tests/lua-5.4.7-tests.tar.gz";
-    hash = "sha256-ikiY/+THYTyACTJ6ByLbekHvhh1SbHfFtGEU5Z6/gR4=";
+    url = "https://www.lua.org/tests/lua-5.4.9-tests.tar.gz";
+    hash = "sha256-fZcYRfVF/8CfuzEoqGssZSQWHHDQ/fAVShbowAw0P8o=";
   };
   scripts = ../tests/lua;
   # No readline dependency or source patches. LUA_USE_LINUX enables the
@@ -53,7 +53,7 @@ in
     }
     mkdir official $out
     tar -xf ${officialTests} -C official --strip-components=1
-    echo "== Lua 5.4.7, nanofil ${opt}"
+    echo "== Lua 5.4.9, nanofil ${opt}"
     mkdir lua
     tar -xf $src -C lua --strip-components=1
     export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log

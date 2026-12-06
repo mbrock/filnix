@@ -1,6 +1,6 @@
 # Native SWI-Prolog at the revision swipl-wasm is built from, so the
 # playground's build (the frozen profile, the page's Prolog) and the
-# browser run one SWI. Nixpkgs has 9.2.9; 10.1 is a development release,
+# browser run one SWI. Nixpkgs has 10.0.2; 10.1 is a development release,
 # so it comes from swipl-devel.
 { pkgs }:
 (pkgs.swi-prolog.override {

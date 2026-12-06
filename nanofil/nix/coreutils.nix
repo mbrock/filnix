@@ -1,4 +1,4 @@
-# GNU coreutils 9.11 built entirely by nanofil, with nixpkgs' source
+# GNU coreutils 9.12 built entirely by nanofil, with nixpkgs' source
 # patches and filnix's coreutils port patch (without its tests/local.mk
 # hunk, which would need automake; it only registers the port's new
 # multibyte sort tests).
@@ -19,7 +19,7 @@
 # suite, whose per-test results must be equal: some of the suite's
 # results depend on the builder's file system and limits.
 { pkgs, filcc }:
-assert pkgs.coreutils.version == "9.11";
+assert pkgs.coreutils.version == "9.12";
 let
   src = pkgs.coreutils.src;
   workload = ./workloads/coreutils.sh;
@@ -34,7 +34,7 @@ let
       patch -p1 <$p
     done
     ${pkgs.patchutils}/bin/filterdiff -x '*/tests/local.mk' \
-      ${../../ports/patch/coreutils-9.11.patch} | patch -p1
+      ${../../ports/patch/coreutils-9.12.patch} | patch -p1
     export utils_cv_ieee_16_bit_supported=no utils_cv_brain_16_bit_supported=no \
       utils_cv_avx2_intrinsic_exists=no utils_cv_avx2_pclmul_intrinsic_exists=no \
       utils_cv_avx512_intrinsic_exists=no utils_cv_avx512_pclmul_intrinsic_exists=no \

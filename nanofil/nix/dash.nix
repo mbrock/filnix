@@ -1,4 +1,4 @@
-# dash 0.5.13.3 built entirely by nanofil, with filnix's dash port patch
+# dash 0.5.13.6 built entirely by nanofil, with filnix's dash port patch
 # (fork for vfork: a vforked child would share the collector's heap).
 # Every object of dash must come from nanofil (its build-time generators
 # are compiled straight to executables by configure's CC_FOR_BUILD,
@@ -9,7 +9,7 @@
 # FUGC_VERIFY, with nanofil's middle end off and with -O, and with the
 # compiler extracted from Rocq.
 { pkgs, filcc }:
-assert pkgs.dash.version == "0.5.13.3";
+assert pkgs.dash.version == "0.5.13.6";
 pkgs.runCommandCC "nanofil-dash" { src = pkgs.dash.src; } ''
   prolog=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
   gallina=${

@@ -1,4 +1,4 @@
-# SQLite 3.51.2 (the amalgamation and its shell) built entirely by
+# SQLite 3.54.0 (the amalgamation and its shell) built entirely by
 # nanofil, single-threaded, with FTS5 and the math functions as nixpkgs
 # enables them. A deterministic workload (tests/sqlite/workload.sql:
 # DDL, inserts, indexes, joins, aggregates and windows, printf and
@@ -10,14 +10,14 @@
 # configuration compiles it in about 2 minutes, and every configuration
 # fits the default 1 GB Prolog stack.
 { pkgs, filcc }:
-assert pkgs.sqlite.version == "3.51.2";
+assert pkgs.sqlite.version == "3.54.0";
 let
   flags = "-DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_MATH_FUNCTIONS";
   workload = ../tests/sqlite/workload.sql;
   # The nixpkgs source is the canonical tree; generate the amalgamation
   # (sqlite3.c, sqlite3.h) and the single-file shell.c from it.
   amalgamation =
-    pkgs.runCommandCC "sqlite-amalgamation-3.51.2"
+    pkgs.runCommandCC "sqlite-amalgamation-3.54.0"
       {
         src = pkgs.sqlite.src;
         nativeBuildInputs = [
@@ -51,7 +51,7 @@ let
         }
       }
       cp ${amalgamation}/* .
-      echo "== SQLite 3.51.2, nanofil ${opt}"
+      echo "== SQLite 3.54.0, nanofil ${opt}"
       export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
       start=$SECONDS
       $cc -c ${flags} -I. sqlite3.c -o sqlite3.o

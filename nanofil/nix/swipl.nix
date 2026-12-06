@@ -22,10 +22,11 @@
   filcc,
   pkgsFilc,
 }:
-assert pkgs.swi-prolog.version == "9.2.9";
+assert pkgsFilc.swi-prolog.version == "9.2.9";
 let
   inherit (pkgs) lib;
-  src = pkgs.swi-prolog.src;
+  # The port keeps 9.2.9 on Nixpkgs 26.11 (ports.nix), so take its source.
+  src = pkgsFilc.swi-prolog.src;
   workload = ./workloads/swipl.pl;
   libs = with pkgsFilc; [
     gmp

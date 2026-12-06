@@ -1,4 +1,4 @@
-# GNU bash 5.3 (patch level 9, as nixpkgs pins it) built entirely by
+# GNU bash 5.3 (patch level 20, as nixpkgs pins it) built entirely by
 # nanofil, with nixpkgs' patches and filnix's bash port patch (the
 # unwind_prot buffer that saves jmp_bufs, aligned for their capabilities)
 # and the port's configure flags (--without-bash-malloc). Readline,
@@ -16,7 +16,7 @@
 # with nanofil's middle end off and with -O,
 # each in its own derivation (configurations.nix).
 { pkgs, filcc }:
-assert pkgs.bash.version == "5.3p9";
+assert pkgs.bash.version == "5.3p20";
 let
   src = pkgs.bash.src;
   workload = ./workloads/bash.sh;

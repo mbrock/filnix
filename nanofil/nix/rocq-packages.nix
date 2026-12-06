@@ -1,5 +1,5 @@
 # This package set builds Rocq 9.3.0, stdlib 9.2.0, std++ and Iris
-# with OCaml 5.4.1 from the repository's own nixpkgs. The Nanofil Rocq
+# with OCaml 5.5.2 from the repository's own nixpkgs. The Nanofil Rocq
 # derivations (rocq.nix, glibc.nix, spikes.nix, backend.nix,
 # frontend.nix, rq-worker.nix, web/rocq/capture.nix) and the Rocq
 # tooling scripts use these packages, so the Fil-C toolchain and
