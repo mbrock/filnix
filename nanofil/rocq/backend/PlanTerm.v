@@ -6,7 +6,7 @@
 
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Validate.
-From Backend Require Import IrTerm Plan FrameSlots Abi.
+From Backend Require Import IrTerm Plan Liveness FrameSlots Abi.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope list_scope.
@@ -35,6 +35,7 @@ Fixpoint key_term (k : key) : term :=
   | KLocal x size => TApp "local" [x; TInt size]
   | KLower k' => TApp "lower" [key_term k']
   | KStackAux x => TApp "stack_aux" [x]
+  | KSnapshot d => TApp "setjmp_snapshot" [d]
   end.
 
 (** A return protocol: `registers` or `buffer(N)`. *)
@@ -127,6 +128,9 @@ Definition action_term (a : action) : term :=
       TApp "snapshot_cursor" [TApp "tmp" [va_snapshot]; TInt off; d]
   | AConsumeVa k p size d => TApp "consume_va" [eclass k; enc_value p; TInt size; d]
   | AInitializeLocal x => TApp "initialize_local" [x]
+  | AReturnsTwice d kind buf mask payload =>
+      TApp "returns_twice" [d; TInt kind; enc_value buf; enc_value mask;
+                            TList (map key_term payload)]
   end.
 
 (** The place of a fused access: the checked pointer, or
@@ -242,15 +246,17 @@ Definition thunks_term (ts : list thunk) : term := TApp "thunks" [TList (map thu
 
 (** As `abi_function(Name, Linkage, Ret, Sig, Frame, Entry, Blocks,
     Exit, Object, Origins)`. The entry receives the fast words and
-    has no setjmp sites to snapshot; the exit is the exception's; the
-    two origins, catching and not, count the roots and the named
+    allocates a snapshot for each setjmp site, in the standard order
+    of the sites; the exit is the exception's; the two origins,
+    catching and not, count the roots, the setjmp sites and the named
     locals. *)
 Definition plan_term (p : plan) : term :=
   let ret := protocol_term (pl_return p) in
   let fr := pl_frame p in
   let nroots := TInt (Zlength (fr_roots fr)) in
   let origin := fun which catch =>
-                  TApp "origin" [atom which; atom catch; nroots; TInt 0; TInt (pl_nlocals p)] in
+                  TApp "origin" [atom which; atom catch; nroots; TInt (Zlength (pl_sites p));
+                                 TInt (pl_nlocals p)] in
   TApp "abi_function"
        [pl_name p; pl_linkage p; eret (pl_ret p); TInt (pl_sig p);
         TApp "frame" [TList (map key_term (fr_plain fr)); TList (map key_term (fr_roots fr));
@@ -260,7 +266,7 @@ Definition plan_term (p : plan) : term :=
                TApp "save_return" [ret]; TApp "zero_roots" [nroots];
                TApp "push_frame" [atom "c"];
                TApp "receive" [ret; TList (map word_term (pl_incoming p))];
-               TApp "snapshots" [TList []; TList (map key_term (pl_payload p))]];
+               TApp "snapshots" [TList (nsort (pl_sites p)); TList (map key_term (pl_payload p))]];
         TList (map pblock_term (pl_blocks p));
         TList [atom "pop_frame"; TApp "exception" [ret]];
         object_term (pl_object p);

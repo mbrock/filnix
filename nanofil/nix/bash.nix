@@ -49,6 +49,7 @@ import ./configurations.nix { inherit pkgs; } "nanofil-bash"
   {
     plain = "";
     O = "-O";
+    gallina = "";
   }
   (
     label: opt:

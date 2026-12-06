@@ -8,6 +8,7 @@
 
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Maps.
+From Nanofil Require Validate.
 From Backend Require Import Text Asm Plan Fuse PlanTerm FrameSlots Layout EmitOps.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -765,6 +766,65 @@ Fixpoint zero_words (fuel : nat) (off : Z) : list line :=
   | S fuel' => ins "mov" "q" [imm 0; mem off "rbp"] :: zero_words fuel' (off + eight)
   end.
 
+(** As `setjmp_payload_copy//4`: each payload slot of ks copied into
+    the snapshot whose payload is at `%rdx`, word by word from off,
+    or back out of it. `%rcx` is the only scratch register, so a
+    restore keeps the full native int that `_setjmp` left in `%eax`,
+    and it has no call, poll or checked access. *)
+Fixpoint setjmp_payload_copy (cx : ctx) (save : bool) (ks : list key) (off : Z) : list line :=
+  match ks with
+  | [] => []
+  | k :: ks' =>
+      (if save
+       then slot_load cx k "rcx" ++ [ins "mov" "q" [reg "rcx"; mem off "rdx"]]
+       else ins "mov" "q" [mem off "rdx"; reg "rcx"] :: slot_store cx "rcx" k)
+      ++ setjmp_payload_copy cx save ks' (off + eight)
+  end.
+
+(** As `checked_pointer_store//5`: the store of the pointer v at the
+    pointer a, with the check of an 8-byte aligned write in front,
+    for an instruction whose store is internal: setjmp's store of the
+    jmpbuf into the user's buffer. *)
+Definition checked_pointer_store (cx : ctx) (b : name) (index : string) (v a : value)
+  : list line :=
+  flight_load cx a
+  ++ access_check cx (mkKind 8 true 8)
+  ++ flat_map (pointer_store_effect cx b index v a) Validate.store_effects.
+
+(** As `setjmp//8`: the setjmp whose result is d, of the kind kind,
+    into the user's buffer buf with the signal mask flag mask.
+
+    It saves the payload slots ks into this site's snapshot and has
+    the runtime recreate the site's jmpbuf, which roots the current
+    lowers. The jmpbuf goes into its hidden slot and, through a
+    checked pointer store, into the user's buffer. Then native
+    `_setjmp` runs in this body. On its first return the result is
+    0; on a second return the payload slots come back from the
+    snapshot before the result is written. *)
+Definition setjmp_lines (cx : ctx) (b : name) (index : string) (d : name) (kind : Z)
+    (buf mask : value) (ks : list key) : list line :=
+  let jb := setjmp_buf d in
+  let done := local_label cx b index "setjmp_done" in
+  with_slot cx (KLower (KTmp jb)) (fun off =>
+    slot_load cx (KLower (KSnapshot d)) "rdx"
+    ++ setjmp_payload_copy cx true ks 0
+    ++ slot_load cx KThread "rdi"
+    ++ [ins "lea" "q" [mem (- off) "rbp"; reg "rsi"];
+        ins "mov" "l" [imm kind; reg "edx"]]
+    ++ load cx mask W "c"
+    ++ [ins0 "call" [plt "filc_jmp_buf_recreate"];
+        ins "mov" "q" [reg "rax"; reg "rcx"]]
+    ++ flight_store cx jb
+    ++ checked_pointer_store cx b index (Tmp jb) buf
+    ++ slot_load cx (KLower (KTmp jb)) "rdi"
+    ++ [ins0 "call" [plt "_setjmp"];
+        ins "test" "l" [reg "eax"; reg "eax"];
+        ins0 "jz" [sym done]]
+    ++ slot_load cx (KLower (KSnapshot d)) "rdx"
+    ++ setjmp_payload_copy cx false ks 0
+    ++ [label done]
+    ++ slot_store cx "rax" (KTmp d)).
+
 (** As `abi_action//4`, for the actions of an instruction. The
     reference emission copies nothing inline, so a copy's filter and
     join are empty. *)
@@ -818,6 +878,7 @@ Definition action_lines (cx : ctx) (b : name) (index : string) (a : action) : li
               ins "lea" "q" [mem (- ls_aux s) "rbp"; reg "rax"]]
           ++ slot_store cx "rax" (KStackAux x)
       end
+  | AReturnsTwice d kind buf mask ks => setjmp_lines cx b index d kind buf mask ks
   end.
 
 (** ## Instructions *)

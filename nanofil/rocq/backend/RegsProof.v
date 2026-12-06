@@ -4010,14 +4010,15 @@ Qed.
 Lemma key_term_inj : forall k1 k2,
   key_term k1 = key_term k2 -> k1 = k2.
 Proof.
-  induction k1 as [n1 | n1 | p1 i1 | | | | x1 s1 | k1' IH | x1];
-    intros [n2 | n2 | p2 i2 | | | | x2 s2 | k2' | x2] H;
+  induction k1 as [n1 | n1 | p1 i1 | | | | x1 s1 | k1' IH | x1 | d1];
+    intros [n2 | n2 | p2 i2 | | | | x2 s2 | k2' | x2 | d2] H;
     simpl in H; try discriminate; try reflexivity.
   - injection H as ->. reflexivity.
   - injection H as ->. reflexivity.
   - injection H as Hp ->. destruct p1, p2; simpl in Hp; try discriminate; reflexivity.
   - injection H as -> ->. reflexivity.
   - injection H as H'. f_equal. apply IH. exact H'.
+  - injection H as ->. reflexivity.
   - injection H as ->. reflexivity.
 Qed.
 
@@ -4070,7 +4071,7 @@ Proof.
                  nm_find t (fst (fst (plain_slot (slots0, locals0, off0) k))) = Some o ->
                  0 < o <= snd (plain_slot (slots0, locals0, off0) k))).
     { unfold key_local_nonneg in Hk.
-      destruct k as [n | n | [| |] i | | | | x sz | k' | x]; cbn [plain_slot fst snd];
+      destruct k as [n | n | [| |] i | | | | x sz | k' | x | d]; cbn [plain_slot fst snd];
         try (split; [unfold eight; lia |
                      intros t o Hf; rewrite nm_find_add in Hf;
                      destruct (name_eqb t _);

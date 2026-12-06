@@ -1974,10 +1974,12 @@ Definition has_private_entry (p : plan) : bool :=
 
 (** Whether a direct call of f may take its private entry: this
     module defines f with local linkage (Abi.direct_target has already
-    made it the implementation, so not variadic and not weak). *)
+    made it the implementation, so not variadic and not weak), and f
+    does not call setjmp, since such a function keeps the stack code
+    ([item_code_allocated]), which has no private entry. *)
 Definition private_callee (rc : rctx) (f : name) : bool :=
   match nm_find f (sy_funcs (rc_sy rc)) with
-  | Some fe => is_atom "local" (fe_linkage fe)
+  | Some fe => is_atom "local" (fe_linkage fe) && negb (fe_setjmp fe)
   | None => false
   end.
 
@@ -3218,6 +3220,7 @@ Definition raction_lines (rc : rctx) (b : name) (index : string) (a : action) : 
               ins "lea" "q" [mem (- ls_aux s) "rbp"; reg "rax"]]
           ++ slot_store cx "rax" (KStackAux x)
       end
+  | AReturnsTwice _ _ _ _ _ => todo "setjmp under register allocation"
   end.
 
 (** ## Emitting instructions, returns, branches and blocks *)
@@ -3535,12 +3538,17 @@ Definition function_code_allocated (sy : symbols) (f : func) (p : plan) : option
         ++ origins cx p kinds
         ++ unreachable_message cx bs).
 
-(** Lines of one module [item] under register allocation. *)
+(** Lines of one module [item] under register allocation. A function
+    that calls setjmp keeps its stack code with reference selection,
+    as `placed_lines/7` and `regs_asm/6` keep it: a value that lived
+    only in a register across the setjmp would not come back on its
+    second return. *)
 Definition item_code_allocated (sy : symbols) (it : item) : option (list line) :=
   match it with
   | IFunc f =>
       let* p := lower_function sy f in
-      function_code_allocated sy f p
+      if setjmp_func f then Some (function_code false p)
+      else function_code_allocated sy f p
   | IOutside _ _ => None
   | IData n lk align items => Some (data_lines n lk align items)
   | IAlias n lk target => Some (alias_lines sy n lk target)

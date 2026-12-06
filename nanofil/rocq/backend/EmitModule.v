@@ -12,11 +12,14 @@ Import ListNotations.
 Local Open Scope list_scope.
 
 (** The lines of an item, a function's with selected branches or
-    not. Nothing for a function the model keeps outside the core
-    subset, or one the backend builds no plan for. *)
+    not. A function that calls setjmp keeps the reference selection,
+    as `placed_lines/7` keeps it. Nothing for a function the model
+    keeps outside the core subset, or one the backend builds no plan
+    for. *)
 Definition item_code (selected : bool) (sy : symbols) (it : item) : option (list line) :=
   match it with
-  | IFunc f => option_map (function_code selected) (lower_function sy f)
+  | IFunc f =>
+      option_map (function_code (selected && negb (setjmp_func f))) (lower_function sy f)
   | IOutside _ _ => None
   | IData n lk align items => Some (data_lines n lk align items)
   | IAlias n lk target => Some (alias_lines sy n lk target)

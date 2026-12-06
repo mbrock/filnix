@@ -117,7 +117,14 @@ Inductive key : Type :=
 | KRetbuf (* `retbuf`: the caller's return buffer *)
 | KLocal (x : name) (size : Z) (* `local(X, Size)`: the bytes of a named local *)
 | KLower (k : key) (* `lower(K)`: the capability beside the address K, a root *)
-| KStackAux (x : name). (* `stack_aux(X)`: the aux of a named local, a root *)
+| KStackAux (x : name) (* `stack_aux(X)`: the aux of a named local, a root *)
+| KSnapshot (d : name). (* `setjmp_snapshot(D)`: the snapshot of the setjmp whose result is d; only its lower, a root, has a slot *)
+
+(** As `tmp(hidden(setjmp_buf(D)))`: the temporary that holds the
+    runtime's jmpbuf for the setjmp whose result is d. Its address
+    is a plain slot and its lower is one of the last roots, where the
+    runtime looks for the active jmpbufs of a frame. *)
+Definition setjmp_buf (d : name) : name := TApp "hidden" [TApp "setjmp_buf" [d]].
 
 (** As `frame(Plain, Roots, Aliases)`: the payload slots, the roots
     the collector scans, in order, and the slot each temporary's
@@ -197,7 +204,9 @@ Inductive action : Type :=
 | AGetter (g : getter) (d : name) (* `getter(G, c, D)` *)
 | ASnapshotCursor (off : Z) (d : name) (* `snapshot_cursor(tmp(hidden(va_snapshot)), Off, D)` *)
 | AConsumeVa (k : class) (p : value) (size : Z) (d : name) (* `consume_va(K, P, Size, D)` *)
-| AInitializeLocal (x : name). (* `initialize_local(X)` *)
+| AInitializeLocal (x : name) (* `initialize_local(X)` *)
+| AReturnsTwice (d : name) (kind : Z) (buf mask : value) (payload : list key).
+    (* `returns_twice(D, Kind, Buf, Mask, Keys)`: a setjmp of the kind numbered kind into the user's buffer buf, saving and restoring the payload slots *)
 
 (** An instruction of a plan: a fused instruction passed through, or
     `abi(Actions)`. *)
@@ -275,8 +284,12 @@ Record thunk : Type := mkThunk {
     Exit, Object, Origins)`. The entry actions, the exception exit
     and the origins have one shape each, so the plan keeps what they
     vary in: the return protocol, the words received, the payload
-    slots a setjmp would snapshot, and the numbers of roots and
-    named locals. *)
+    slots a setjmp snapshots, the setjmp sites, and the numbers of
+    roots and named locals.
+
+    The sites are the result temporaries of the function's setjmps,
+    in the order the blocks have them. The entry allocates a snapshot
+    for each, and the origins count them. *)
 Record plan : Type := mkPlan {
   pl_name : name;
   pl_linkage : term;
@@ -288,5 +301,6 @@ Record plan : Type := mkPlan {
   pl_payload : list key;
   pl_blocks : list pblock;
   pl_object : object;
-  pl_nlocals : Z
+  pl_nlocals : Z;
+  pl_sites : list name
 }.

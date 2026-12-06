@@ -7,7 +7,7 @@
     What is not ported yet is a [todo] line (Layout.v). *)
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Maps.
-From Backend Require Import Text Asm Plan PlanTerm Layout EmitOps EmitInst EmitObject.
+From Backend Require Import Text Asm Plan PlanTerm Liveness Layout EmitOps EmitInst EmitObject.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -63,9 +63,28 @@ Fixpoint typed_incoming (cx : ctx) (ws : list word) (ls : list location) : list 
   | _, _ => []
   end.
 
+(** As `setjmp_snapshots//3`: for each setjmp site d, a snapshot of
+    bytes bytes from the collector, whose payload address goes into
+    the root of the site's snapshot before the next allocation. *)
+Definition setjmp_snapshots (cx : ctx) (bytes : Z) (sites : list name) : list line :=
+  flat_map (fun d =>
+              origin_store cx "c"
+              ++ slot_load cx KThread "rdi"
+              ++ [ins "mov" "q" [imm bytes; reg "rsi"];
+                  ins0 "call" [plt "filc_allocate"];
+                  ins "lea" "q" [mem 16 "rax"; reg "rdx"]]
+              ++ slot_store cx "rdx" (KLower (KSnapshot d))) sites.
+
+(** The snapshots the entry allocates: one for each setjmp site of
+    the plan, in the standard order of the sites, each with a word
+    for every payload slot. *)
+Definition entry_snapshots (cx : ctx) (p : plan) : list line :=
+  setjmp_snapshots cx (eight * Zlength (pl_payload p)) (nsort (pl_sites p)).
+
 (** The entry of a function: `native_frame`, `stack_check`,
-    `save_thread`, `save_return`, `zero_roots`, `push_frame(c)` and
-    `receive`. There are no setjmp sites to snapshot. *)
+    `save_thread`, `save_return`, `zero_roots`, `push_frame(c)`,
+    `receive` and `snapshots`, which allocates the snapshot of each
+    setjmp site. *)
 Definition entry_lines (cx : ctx) (p : plan) : list line :=
   let ret := pl_return p in
   let base := cx_base cx in
@@ -84,7 +103,8 @@ Definition entry_lines (cx : ctx) (p : plan) : list line :=
   ++ [ins "lea" "q" [mem (- base) "rbp"; reg "rax"];
       ins "mov" "q" [reg "rax"; mem thread_top_frame "rdi"]]
   ++ (let '(ls, _, _) := typed_locations (pl_incoming p) ret in
-      typed_incoming cx (pl_incoming p) ls).
+      typed_incoming cx (pl_incoming p) ls)
+  ++ entry_snapshots cx p.
 
 (** As `frame_pop//1`: the thread's top frame back to this frame's
     parent. *)
@@ -515,6 +535,10 @@ Definition inst_check_kind (pi : pinst) : option check_kind :=
   match pi with
   | PInst (FFused (Check _ size r align) _) => Some (mkKind size (rights_write r) align)
   | PInst (FFused (CheckLocal _ _ size r align) _) => Some (mkKind size (rights_write r) align)
+  | PAbi acts =>
+      if existsb (fun a => match a with AReturnsTwice _ _ _ _ _ => true | _ => false end) acts
+      then Some (mkKind 8 true 8)
+      else None
   | _ => None
   end.
 
@@ -591,15 +615,15 @@ Definition p2align (n : Z) : line := Dir (DP2align (LInt n)).
 
 (** As `function_origin//7`: a function origin and the origin that
     points at it. *)
-Definition function_origin (name name_label which : string) (nlowers can_catch nlocals : Z)
-  : list line :=
+Definition function_origin (name name_label which : string)
+    (nlowers can_catch nsetjmps nlocals : Z) : list line :=
   let forigin := (".L" ++ name ++ "..forigin_" ++ which)%string in
   [label forigin;
    quad_sym name_label; quad_int 0;
    long nlowers; zero 4;
    quad_int 0;
    Dir (DByte (LInt 0) [LInt can_catch]); zero 2;
-   long 0; long nlocals; zero 4;
+   long nsetjmps; long nlocals; zero 4;
    label (origin_label name which);
    quad_sym forigin; long 0; long 0].
 
@@ -619,8 +643,8 @@ Definition origins (cx : ctx) (p : plan) (kinds : list check_kind) : list line :
   let nroots := Zlength (fr_roots (pl_frame p)) in
   [Dir (DSection SRodata); label name_label; Dir (DAsciz (LSym name));
    Dir (DSection SDataRelRo); p2align 4]
-  ++ function_origin name name_label "c" nroots 1 (pl_nlocals p)
-  ++ function_origin name name_label "n" nroots 0 (pl_nlocals p)
+  ++ function_origin name name_label "c" nroots 1 (Zlength (pl_sites p)) (pl_nlocals p)
+  ++ function_origin name name_label "n" nroots 0 (Zlength (pl_sites p)) (pl_nlocals p)
   ++ flat_map (check_origin name) kinds.
 
 (** ## The function *)

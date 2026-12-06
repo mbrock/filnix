@@ -94,7 +94,7 @@ Lemma plain_slot_bounded (slots : nmap Z) (locals : nmap local_slot) (off : Z)
   off <= off' /\ off' mod 8 = 0 /\ bounded_by slots' off'.
 Proof.
   intros Hsize Hoff Hmod Hslots.
-  destruct k as [n | n | [| |] i | | | | x size | k | x];
+  destruct k as [n | n | [| |] i | | | | x size | k | x | d];
     cbn [plain_slot]; unfold eight, sixteen;
     try (assert (Halign : (off + 8) mod 8 = 0)
            by (rewrite Z.add_mod, Hmod by lia; reflexivity);

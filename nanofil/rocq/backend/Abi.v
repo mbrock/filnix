@@ -11,9 +11,12 @@
     `buffer(N)` is the return protocol. Nothing here knows a native
     location.
 
-    The first version shares the frame's pools and gives every
-    temporary and phi a slot of its own kind, as the Prolog compiler
-    does without `-O`; it has no setjmp sites. *)
+    The frame shares its pools and gives every temporary and phi a
+    slot of its own kind, as the Prolog compiler does without `-O`.
+    A function that calls setjmp gives every temporary a slot of its
+    own instead, keeps a snapshot of those slots for each setjmp site
+    and a hidden slot for the runtime's jmpbuf, and lowers each
+    setjmp to a `returns_twice` action (docs/setjmp.md). *)
 
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Validate Maps Cfg Transport.
@@ -104,12 +107,15 @@ Definition result_ret (r : call_result) : ret_type :=
 (** ## Symbols *)
 
 (** What a call needs of a function the module defines: its
-    linkage, its own signature if it has one, and whether it is
-    variadic. *)
+    linkage, its own signature if it has one, whether it is variadic,
+    and whether it calls setjmp. The Prolog compiler keeps no record
+    of the last; Regs.v reads it, because a function that calls
+    setjmp keeps the stack code, which has no private entry. *)
 Record fentry : Type := mkFentry {
   fe_linkage : term;
   fe_sig : option Z;
-  fe_variadic : bool
+  fe_variadic : bool;
+  fe_setjmp : bool
 }.
 
 (** As `module_symbols/2`: a module's functions and data by name,
@@ -128,7 +134,7 @@ Definition outside_entry (t : term) : option fentry :=
                  (let* ks := all_some dclass (sig_params sg) in
                   let* r := dret (sig_ret sg) in
                   signature r ks)
-                 (sig_variadic sg)).
+                 (sig_variadic sg) false).
 
 (** As `module_symbols/2`. *)
 Definition module_symbols (md : module) : symbols :=
@@ -139,7 +145,7 @@ Definition module_symbols (md : module) : symbols :=
        match it with
        | IFunc f =>
            func (fn_name f) (mkFentry (fn_linkage f) (signature (fn_ret f) (map fst (fn_params f)))
-                                      (variadic_func f))
+                                      (variadic_func f) (setjmp_func f))
        | IOutside n t =>
            match outside_entry t with Some fe => func n fe | None => sy end
        | IData n LExternWeak _ [] =>
@@ -215,49 +221,97 @@ Definition storage_keys (p : pool) (n : Z) : list key :=
 Definition body_params (f : func) : list (class * name) :=
   if variadic_func f then fn_params f ++ [(P, va_snapshot)] else fn_params f.
 
-(** As `frame/6`: the frame of a body with the parameters ps and the
-    fused blocks bs, returning by ret; with it, the payload keys a
-    setjmp would snapshot and the number of named locals.
+(** The setjmp sites of the fused blocks bs: the result temporary of
+    each setjmp, in the order the blocks have them, as the `findall`
+    of `frame/6` collects them. *)
+Definition setjmp_sites (bs : list fblock) : list name :=
+  flat_map (fun b => flat_map (fun i => match i with
+                                        | FPlain (Let d W (Setjmp _) _) => [d]
+                                        | _ => []
+                                        end) (fb_insts b)) bs.
 
-    The plain keys are the slots of the pools, a shadow for each phi,
-    `thread`, `aux`, the return buffer if there is one, and the named
-    locals. The roots are the lowers of the pointer slots and of the
-    pointer phis' shadows, then the stack auxes of the locals, the
-    last root group, as the collector's origin says. *)
-Definition frame_of (ps : list (class * name)) (bs : list fblock) (ret : protocol)
-  : option (frame * list key * Z) :=
+(** As `setjmp_kind/2`: the number the runtime's
+    `filc_jmp_buf_recreate` takes for a kind of setjmp. *)
+Definition setjmp_kind_number (k : setjmp_kind) : Z :=
+  match k with SjSetjmp => 0 | SjUnderscore => 1 | SjSig => 2 end.
+
+(** As `temp_storage/8`: the plain keys of the temporaries temps, the
+    root keys of their lowers, and the aliases from each temporary to
+    its slot.
+
+    Without setjmp sites, the temporaries share the slots of the
+    pools that `temp_slots/9` gives them. With setjmp sites, each
+    temporary has a slot `tmp(N)` of its own and each pointer a root
+    `lower(tmp(N))`, so that a snapshot can name every payload slot.
+    A long double there has no such slot, and the function is
+    refused, as the Prolog compiler refuses it. *)
+Definition temp_storage (sites : list name) (ps : list (class * name)) (bs : list fblock)
+    (temps : list (name * class)) : option (list key * list key * list (key * key)) :=
+  match sites with
+  | [] =>
+      let* sl := temp_slots ps bs temps in
+      let pointers := storage_keys PoolPointer (sl_pointers sl) in
+      let aliases :=
+        flat_map (fun a =>
+                    match snd a with
+                    | (PoolPointer, i) =>
+                        [(KTmp (fst a), KStorage PoolPointer i);
+                         (KLower (KTmp (fst a)), KLower (KStorage PoolPointer i))]
+                    | (pool, i) => [(KTmp (fst a), KStorage pool i)]
+                    end) (sl_aliases sl) in
+      Some (storage_keys PoolScalar (sl_scalars sl) ++ pointers
+            ++ storage_keys PoolWide (sl_wides sl),
+            map KLower pointers, aliases)
+  | _ :: _ =>
+      if existsb (fun t => class_eqb (snd t) Extended) temps then None
+      else Some (map (fun t => KTmp (fst t)) temps,
+                 flat_map (fun t => match snd t with
+                                    | P => [KLower (KTmp (fst t))]
+                                    | _ => []
+                                    end) temps,
+                 [])
+  end.
+
+(** As `frame/6`: the frame of a body with the parameters ps and the
+    fused blocks bs, returning by ret, whose setjmp sites are sites;
+    with it, the payload keys a setjmp snapshots and the number of
+    named locals.
+
+    The plain keys are the temporaries' slots ([temp_storage]), a
+    shadow for each phi, `thread`, `aux`, the return buffer if there
+    is one, the jmpbuf of each setjmp site, and the named locals. The
+    roots are the lowers of the pointer slots and of the pointer
+    phis' shadows, the snapshot of each site, the stack auxes of the
+    locals, and last the jmpbuf of each site, as the collector's
+    origin says: it finds the jmpbufs among the final roots. *)
+Definition frame_of (sites : list name) (ps : list (class * name)) (bs : list fblock)
+    (ret : protocol) : option (frame * list key * Z) :=
   let phis := flat_map (fun b => map phi_dest (fb_phis b)) bs in
   let temps := sort temp_compare
                     (map (fun p => (snd p, fst p)) ps
                      ++ flat_map (fun b => map phi_dest (fb_phis b)
                                            ++ flat_map finst_defs (fb_insts b)) bs) in
   let shadows := sort temp_compare phis in
-  let* sl := temp_slots ps bs temps in
-  let pointers := storage_keys PoolPointer (sl_pointers sl) in
-  let aliases :=
-    flat_map (fun a =>
-                match snd a with
-                | (PoolPointer, i) =>
-                    [(KTmp (fst a), KStorage PoolPointer i);
-                     (KLower (KTmp (fst a)), KLower (KStorage PoolPointer i))]
-                | (pool, i) => [(KTmp (fst a), KStorage pool i)]
-                end) (sl_aliases sl) in
+  let* storage := temp_storage sites ps bs temps in
+  let '(keys, lowers, aliases) := storage in
   let locals := flat_map (fun b => flat_map (fun i => match i with
                                                       | FPlain (LocalAlloc x size) => [(x, size)]
                                                       | _ => []
                                                       end) (fb_insts b)) bs in
-  let plain := storage_keys PoolScalar (sl_scalars sl) ++ pointers
-               ++ storage_keys PoolWide (sl_wides sl)
+  let plain := keys
                ++ map (fun s => KShadow (fst s)) shadows
                ++ [KThread; KAux]
                ++ match ret with Buffer _ => [KRetbuf] | Registers => [] end
+               ++ map (fun d => KTmp (setjmp_buf d)) sites
                ++ map (fun l => KLocal (fst l) (snd l)) locals in
-  let roots := map KLower pointers
+  let roots := lowers
                ++ flat_map (fun s => match snd s with
                                      | P => [KLower (KShadow (fst s))]
                                      | _ => []
                                      end) shadows
-               ++ map (fun l => KStackAux (fst l)) locals in
+               ++ map (fun d => KLower (KSnapshot d)) sites
+               ++ map (fun l => KStackAux (fst l)) locals
+               ++ map (fun d => KLower (KTmp (setjmp_buf d))) sites in
   let payload := map KShadow (nsort (map fst shadows)) ++ map KTmp (nsort (map fst temps)) in
   Some (mkFrame plain roots aliases, payload, Zlength locals).
 
@@ -390,9 +444,10 @@ Definition small_copy (sy : symbols) (f : name) (r : call_result) (args : list a
     call invokes its target's fast entry; a call of a checked
     function pointer dispatches on the signature, fast or generic; a
     symbol's address comes from its getter; `va_args` and `va_arg`
-    read the promoted packet; a local's declaration initializes it.
-    Every other instruction passes through. *)
-Definition lower_inst (sy : symbols) (i : finst) : option pinst :=
+    read the promoted packet; a local's declaration initializes it;
+    a setjmp saves and, on its second return, restores the payload
+    slots payload. Every other instruction passes through. *)
+Definition lower_inst (sy : symbols) (payload : list key) (i : finst) : option pinst :=
   match i with
   | FPlain (Call r (Global f) args) =>
       let* sig := call_symbol_signature r args in
@@ -413,6 +468,8 @@ Definition lower_inst (sy : symbols) (i : finst) : option pinst :=
                             (generic_args args) (fst g) (snd g);
                   AReleaseResult (fst res)])
   | FPlain (Let d P Copy [Global s]) => Some (PAbi [AOrigin; AGetter (getter_target sy s) d])
+  | FPlain (Let d W (Setjmp kind) [buf; mask]) =>
+      Some (PAbi [AOrigin; AReturnsTwice d (setjmp_kind_number kind) buf mask payload])
   | FPlain (Let d P VaArgs [Const off]) => Some (PAbi [ASnapshotCursor off d])
   | FPlain (Let d k VaArg [p]) =>
       let* size := match k with
@@ -454,9 +511,9 @@ Definition lower_jump (r : ret_type) (ret : protocol) (j : jump) : pjump :=
   end.
 
 (** As `lower_block/6`. *)
-Definition lower_block (sy : symbols) (r : ret_type) (ret : protocol) (b : fblock)
-  : option pblock :=
-  let* ins := all_some (lower_inst sy) (fb_insts b) in
+Definition lower_block (sy : symbols) (payload : list key) (r : ret_type) (ret : protocol)
+    (b : fblock) : option pblock :=
+  let* ins := all_some (lower_inst sy payload) (fb_insts b) in
   Some (mkPBlock (fb_label b) (fb_phis b) ins (lower_jump r ret (fb_jump b))).
 
 (** ## Public objects *)
@@ -506,20 +563,20 @@ Definition public_object (f : func) : option object :=
 
 (** As `lower_function/4` of the function f after `fused_blocks/5`:
     its plan, with sy the symbols of its module. Nothing if the
-    function is outside what the first version lowers, as one that
-    calls setjmp is: its frame keeps a snapshot and a hidden buffer
-    for each site, which nothing here builds. *)
+    function is outside what this port lowers, as one that keeps a
+    long double while it calls setjmp is. *)
 Definition lower_function (sy : symbols) (f : func) : option plan :=
-  if setjmp_func f then None else
   let* bs := fused_blocks (fn_params f) (fn_blocks f) in
   let* sig := signature (fn_ret f) (map fst (fn_params f)) in
   let* ret := return_protocol (fn_ret f) in
   let body := body_params f in
-  let* fr := frame_of body bs ret in
-  let* blocks := all_some (lower_block sy (fn_ret f) ret) bs in
+  let sites := setjmp_sites bs in
+  let* fr := frame_of sites body bs ret in
+  let payload := snd (fst fr) in
+  let* blocks := all_some (lower_block sy payload (fn_ret f) ret) bs in
   let* obj := public_object f in
   Some (mkPlan (fn_name f) (fn_linkage f) (fn_ret f) sig (fst (fst fr)) ret (fast_params body)
-               (snd (fst fr)) blocks obj (snd fr)).
+               payload blocks obj (snd fr) sites).
 
 (** ## Thunks *)
 

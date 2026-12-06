@@ -39,6 +39,7 @@ let
     refchecks-optimized = "-O --checks=reference";
     half-optimized = "-O --checks=half";
     temps-optimized = "-O --registers=temps";
+    gallina = "";
   };
 in
 (import ./configurations.nix { inherit pkgs; } "nanofil-lua" configurations (
