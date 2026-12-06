@@ -3,8 +3,8 @@
 
   inputs = {
     # Modified nixpkgs with Fil-C cross-compilation support
-    # filc-aarch64: 118d872 plus aarch64 in the gnufilc0 ABI assertion.
-    nixpkgs.url = "github:lessrest/filnixpkgs/e63c68034d742160a48ca80640442337e6356cf4";
+    # filc-26.11-release: the gnufilc0 ABI commits on nixos-26.11 dd3cfcaf.
+    nixpkgs.url = "github:lessrest/filnixpkgs/e63b0a23269986c74f22d6833d633a8bd70db9de";
     nixpkgs.flake = false;
     # For the example finix machine and its test (finix/demo.nix). The last
     # revision before finix required finit 5; filnix's Nixpkgs has finit 4.17.

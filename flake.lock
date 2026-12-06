@@ -20,17 +20,17 @@
     "nixpkgs": {
       "flake": false,
       "locked": {
-        "lastModified": 1790508902,
-        "narHash": "sha256-hbngtJs49PqmFpw7QQZRNiSEwd9Q5qtUKKshZHTfGJs=",
+        "lastModified": 1796600354,
+        "narHash": "sha256-BI6dUzVKGVh2H8i1E/A7T9i4RUqwiFIUOPkuyIskrBw=",
         "owner": "lessrest",
         "repo": "filnixpkgs",
-        "rev": "e63c68034d742160a48ca80640442337e6356cf4",
+        "rev": "e63b0a23269986c74f22d6833d633a8bd70db9de",
         "type": "github"
       },
       "original": {
         "owner": "lessrest",
         "repo": "filnixpkgs",
-        "rev": "e63c68034d742160a48ca80640442337e6356cf4",
+        "rev": "e63b0a23269986c74f22d6833d633a8bd70db9de",
         "type": "github"
       }
     },
