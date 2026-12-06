@@ -381,9 +381,7 @@ On 16 cores a cold run takes about 5 minutes, nearly all of it
 sqlite3.c's `-O` compile (260 s, with a 4 GB stack, since it overflows
 1 GB). Judging, with ValidFast.v's `valid_items_fast`, which
 `valid_items_fast_eq` proves equal to `valid_items`, takes 32 s for the
-corpus and 9 s for SQLite. The
-modules of `tests/c/prog/sqrt-trunc.c` are outside: the IR's `sqrt` is
-not in the model yet.
+corpus and 9 s for SQLite.
 
 ## Decisions
 

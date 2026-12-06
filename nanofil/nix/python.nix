@@ -144,6 +144,7 @@ let
   builds = builtins.mapAttrs build {
     plain = "";
     O = "-O";
+    gallina = "";
   };
   # test name label body: a derivation that runs body beside both
   # builds' trees, ref and python, under $NIX_BUILD_TOP.
@@ -182,6 +183,7 @@ in
       {
         plain = "";
         O = "-O";
+        gallina = "";
       }
       (
         label: _:

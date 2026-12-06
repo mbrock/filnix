@@ -40,6 +40,7 @@ in
 import ./configurations.nix { inherit pkgs; } "nanofil-xz"
   {
     plain = "";
+    gallina = "";
     O = "-O";
   }
   (

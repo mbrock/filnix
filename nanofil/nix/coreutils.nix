@@ -74,6 +74,7 @@ in
 import ./configurations.nix { inherit pkgs; } "nanofil-coreutils"
   {
     plain = "";
+    gallina = "";
     O = "-O";
   }
   (

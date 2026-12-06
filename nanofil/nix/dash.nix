@@ -6,11 +6,18 @@
 # fork and exec, pipelines, signals and traps, redirections, here-
 # documents, builtins, file operations and errors) must print byte for
 # byte what a filcc-built dash prints, plainly and under FUGC_SCRIBBLE and
-# FUGC_VERIFY, with nanofil's middle end off and with -O.
+# FUGC_VERIFY, with nanofil's middle end off and with -O, and with the
+# compiler extracted from Rocq.
 { pkgs, filcc }:
 assert pkgs.dash.version == "0.5.13.3";
 pkgs.runCommandCC "nanofil-dash" { src = pkgs.dash.src; } ''
-  cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+  prolog=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+  gallina=${
+    import ./nanofil-cc.nix {
+      inherit pkgs filcc;
+      compiler = "gallina";
+    }
+  }
   workload=${./workloads/dash.sh}
   mkdir dash
   tar -xf $src -C dash --strip-components=1
@@ -22,8 +29,10 @@ pkgs.runCommandCC "nanofil-dash" { src = pkgs.dash.src; } ''
   cp src/dash ../dash.ref
   (mkdir ../w.ref && cd ../w.ref && bash $workload ../dash.ref >../ref.out)
 
-  for opt in "" -O; do
-    echo "== dash, nanofil $opt"
+  for build in prolog: prolog:-O gallina:; do
+    compiler=''${build%%:*} opt=''${build#*:}
+    cc=''${!compiler}
+    echo "== dash, nanofil $compiler $opt"
     make clean >/dev/null
     export NANOFIL_OPT=$opt NANOFIL_LOG=$PWD/nanofil.log
     rm -f nanofil.log
