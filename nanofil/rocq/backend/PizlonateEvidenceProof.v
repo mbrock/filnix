@@ -513,6 +513,7 @@ Definition uvalid_func (filc : bool) (umd : umodule) (uf : ufunc) : bool :=
              && forallb (fun k => existsb (class_eqb k) [L; P; Single; Double]) ks
          | RClass k => any_class k
          | RVoid => true
+         | RData => filc
          end
       && negb (extended_crosses sk)
       && no_dups (map b_label bs)
@@ -716,7 +717,7 @@ Proof.
       apply andb_true_iff in Hv as [Hnc Hvi].
       apply negb_true_iff in Hnc.
       destruct i as [d k o args | d o args lw | w off v a | off v a es
-                     | r cl args | r cl args | x sz | fn ln | tq];
+                     | r cl args | r cl args | x sz | fn ln | tq | | fm fins fouts];
         simpl in Hnc; try discriminate Hnc.
       * (* Let d k o args *)
         destruct k;
@@ -759,6 +760,8 @@ Proof.
            rewrite name_eqb_refl. reflexivity.
         -- simpl in Hvi. discriminate Hvi.
         -- eexists. cbn [step_core_inst app checked_insts checked_inst_rest raw_access]. reflexivity.
+      * eexists. cbn [step_core_inst app checked_insts checked_inst_rest raw_access]. reflexivity.
+      * eexists. cbn [step_core_inst app checked_insts checked_inst_rest raw_access]. reflexivity.
       * eexists. cbn [step_core_inst app checked_insts checked_inst_rest raw_access]. reflexivity.
       * eexists. cbn [step_core_inst app checked_insts checked_inst_rest raw_access]. reflexivity.
     + (* ULoadPtr *)
@@ -855,7 +858,7 @@ Proof.
     match goal with H : negb (uinst_is_access _) = true |- _ => apply negb_true_iff in H end.
     match goal with H : negb (uinst_is_flight _) = true |- _ => apply negb_true_iff in H end.
     destruct i as [d k o args | d o args lw | w off v a | off v a es
-                   | r cl args | r cl args | x sz | fn ln | tq];
+                   | r cl args | r cl args | x sz | fn ln | tq | | fm fins fouts];
       cbn [checked_inst uinst_is_access uinst_is_flight] in *; try discriminate.
     + destruct k;
         try (cbn [step_uinst negb app checked_insts];
@@ -880,13 +883,15 @@ Proof.
     + destruct cl; [discriminate | cbn in *; discriminate | eexists; cbn [step_uinst negb app checked_insts checked_inst_rest raw_access]; reflexivity].
     + eexists; cbn [step_uinst negb app checked_insts checked_inst_rest raw_access]; reflexivity.
     + eexists; cbn [step_uinst negb app checked_insts checked_inst_rest raw_access]; reflexivity.
+    + eexists; cbn [step_uinst negb app checked_insts checked_inst_rest raw_access]; reflexivity.
+    + eexists; cbn [step_uinst negb app checked_insts checked_inst_rest raw_access]; reflexivity.
 Qed.
 
 (** Every core instruction expands to a non-empty list under
     [step_core_inst]. *)
 Lemma step_core_inst_nonempty : forall q i, (1 <= length (step_core_inst q i))%nat.
 Proof.
-  intros q [d k o args | | | | r cl args | | | |]; simpl; try lia.
+  intros q [d k o args | | | | r cl args | | | | | |]; simpl; try lia.
   - destruct k; try (simpl; lia).
     destruct o; try (simpl; lia);
       destruct args as [|a1 [|a2 [|]]]; try (simpl; lia);
@@ -995,7 +1000,7 @@ Proof.
   - destruct ui as [i0 | | d k lt a | | | | w v a | | | | d k lt x off | | w v x off];
       cbn [step_uinst uvalid_inst negb] in *.
     + apply andb_true_iff in Hv as [Hnc _]. apply negb_true_iff in Hnc.
-      destruct i0 as [d k o args | | | | r cl args | | | |]; simpl in *; try discriminate Hnc.
+      destruct i0 as [d k o args | | | | r cl args | | | | | |]; simpl in *; try discriminate Hnc.
       * destruct k.
         all: try (destruct Hin as [<- | []]; destruct o; simpl in Hnc; try discriminate Hnc; exact I).
         destruct o; simpl in Hnc; try discriminate Hnc;
@@ -1003,6 +1008,8 @@ Proof.
           try (destruct args as [|a1 [|a2 [|]]]; try (destruct Hin as [<- | []]; exact I);
                destruct a1; destruct Hin as [<- | []]; exact I).
       * destruct cl; [destruct Hin as [<- | [<- | []]] | destruct Hin as [<- | []] | destruct Hin as [<- | []]]; exact I.
+      * destruct Hin as [<- | []]; exact I.
+      * destruct Hin as [<- | []]; exact I.
       * destruct Hin as [<- | []]; exact I.
       * destruct Hin as [<- | []]; exact I.
     + destruct Hin as [<- | [<- | []]]; exact I.
@@ -1021,7 +1028,7 @@ Proof.
     repeat match goal with H : (_ && _) = true |- _ => apply andb_true_iff in H as [? ?] end.
     match goal with H : negb (checked_inst _) = true |- _ => apply negb_true_iff in H end.
     simpl in Hin. destruct Hin as [<- | []].
-    destruct i0 as [d k o args | | | | | | | |]; simpl in *; try exact I.
+    destruct i0 as [d k o args | | | | | | | | | |]; simpl in *; try exact I.
     destruct o; simpl in *; try exact I; discriminate.
 Qed.
 
@@ -1054,7 +1061,7 @@ Proof.
       induction (step_uinst filc q ui) as [|i0 ins IHi]; [reflexivity|].
       simpl.
       pose proof (Hnl i0 Hv (or_introl eq_refl)) as H0.
-      destruct i0 as [d k o args | | | | | | | |];
+      destruct i0 as [d k o args | | | | | | | | | |];
         try (destruct o; try contradiction); simpl;
         apply IHi; intros i1 Hvi Hin; exact (Hnl i1 Hvi (or_intror Hin)). }
     rewrite H1. reflexivity. }
@@ -1139,7 +1146,7 @@ Lemma valid_inst_mono : forall md1 md2 defs1 defs2 i,
 Proof.
   intros md1 md2 defs1 defs2 i Hsig Hinit Hext Hv.
   destruct i as [d k o args | d o args lw | w off v a | off v a es
-                 | r cl args | r cl args | x sz | fn ln | q]; cbn [valid_inst] in *.
+                 | r cl args | r cl args | x sz | fn ln | q | | fm fins fouts]; cbn [valid_inst] in *.
   - (* Let *)
     destruct k; try (exact (valid_let_body_mono defs1 defs2 _ o args Hext Hv)).
     destruct o; try (exact (valid_let_body_mono defs1 defs2 P _ args Hext Hv)).
@@ -1181,6 +1188,16 @@ Proof.
   - exact Hv.
   - exact Hv.
   - exact (valid_use_mono _ _ _ _ Hext Hv).
+  - exact Hv.
+  - unfold valid_fixed in *. destruct (fixed_regs fm) as [reads writes].
+    apply andb_true_iff in Hv as [Hpre Hins].
+    apply andb_true_iff; split; [exact Hpre|].
+    rewrite forallb_forall in *; intros rv Hin.
+    specialize (Hins rv Hin). apply andb_true_iff in Hins as [Hu Hc].
+    apply andb_true_iff; split; [exact (valid_use_mono _ _ _ _ Hext Hu)|].
+    destruct (snd rv) as [n| |]; try exact Hc.
+    destruct (lookup n defs1) as [k0|] eqn:Hl; [|discriminate Hc].
+    rewrite (Hext _ _ Hl). exact Hc.
 Qed.
 
 (** Given an unchecked instruction ui, [uinst_proof_class] returns the
@@ -1214,7 +1231,7 @@ Proof.
       apply andb_true_iff in Hv as [Hnc Hvi].
       apply negb_true_iff in Hnc.
       destruct i as [d k o args | d o args lw | w off v a | off v a es
-                     | r cl args | r cl args | x sz | fn ln | tq];
+                     | r cl args | r cl args | x sz | fn ln | tq | | fm fins fouts];
         simpl in Hnc; try discriminate Hnc.
       * (* Let *)
         destruct k.
@@ -1275,6 +1292,8 @@ Proof.
         -- simpl in Hvi. discriminate Hvi.
         -- cbn [step_core_inst forallb]. rewrite andb_true_r.
            exact (valid_inst_mono _ _ _ _ _ Hsig Hinit Hext Hvi).
+      * cbn [step_core_inst forallb]. rewrite andb_true_r. exact (valid_inst_mono _ _ _ _ _ Hsig Hinit Hext Hvi).
+      * cbn [step_core_inst forallb]. rewrite andb_true_r. exact (valid_inst_mono _ _ _ _ _ Hsig Hinit Hext Hvi).
       * cbn [step_core_inst forallb]. rewrite andb_true_r. exact (valid_inst_mono _ _ _ _ _ Hsig Hinit Hext Hvi).
       * cbn [step_core_inst forallb]. rewrite andb_true_r. exact (valid_inst_mono _ _ _ _ _ Hsig Hinit Hext Hvi).
     + (* ULoadPtr *)
@@ -1462,7 +1481,7 @@ Lemma enc_inst_checked_access_none : forall i,
   uinst_is_access (UCore i) = false ->
   Pizlonate.checked_access (IrTerm.enc_inst i) = None.
 Proof.
-  intros [d k o args | | | | r cl args | | x sz | fn ln | tq] Hnc Hna;
+  intros [d k o args | | | | r cl args | | x sz | fn ln | tq | | fm fins fouts] Hnc Hna;
     simpl in Hnc; try discriminate Hnc; try reflexivity.
   - destruct o; simpl in Hnc; try discriminate Hnc; try reflexivity;
       repeat match goal with
@@ -1484,7 +1503,7 @@ Lemma enc_inst_flight_sim : forall i q,
   map_option dinst [match Pizlonate.flight_inst (IrTerm.enc_inst i) with Some j => j | None => IrTerm.enc_inst i end] =
   Some (step_core_inst q i).
 Proof.
-  intros [d k o args | | | | r cl args | | x sz | fn ln | tq] q Hnc Hna Edi;
+  intros [d k o args | | | | r cl args | | x sz | fn ln | tq | | fm fins fouts] q Hnc Hna Edi;
     simpl in Hnc; try discriminate Hnc.
   - destruct k;
       try (match goal with
@@ -1556,6 +1575,10 @@ Proof.
       rewrite Edi; reflexivity.
   - cbn [step_core_inst map_option]; replace (Pizlonate.flight_inst (IrTerm.enc_inst (Loc fn ln))) with (@None term) by reflexivity;
       rewrite Edi; reflexivity.
+  - cbn [step_core_inst map_option]; replace (Pizlonate.flight_inst (IrTerm.enc_inst Fence)) with (@None term) by reflexivity;
+      rewrite Edi; reflexivity.
+  - cbn [step_core_inst map_option]; replace (Pizlonate.flight_inst (IrTerm.enc_inst (AsmFixed fm fins fouts))) with (@None term) by reflexivity;
+      rewrite Edi; reflexivity.
 Qed.
 
 (** When an unchecked term t decodes to an access [ui] (meaning
@@ -1576,19 +1599,19 @@ Proof.
   - apply String.eqb_eq in Ef_let; subst f.
     destruct xs as [|d [|k [|o [|args [|]]]]];
       try (cbn iota in Hdu; destruct (duinst_core_inv _ _ Hdu) as (i & Hui & Hnc & Edi & Henc); subst ui;
-           destruct i as [ | | | | r cl args0 | | | | ]; simpl in Hacc; try discriminate Hacc;
+           destruct i as [ | | | | r cl args0 | | | | | | ]; simpl in Hacc; try discriminate Hacc;
            cbn [IrTerm.enc_inst] in Henc; discriminate Henc).
     destruct o as [| |of_ oxs|];
       try (cbn iota in Hdu; destruct (duinst_core_inv _ _ Hdu) as (i & Hui & Hnc & Edi & Henc); subst ui;
-           destruct i as [ | | | | r cl args0 | | | | ]; simpl in Hacc; try discriminate Hacc;
+           destruct i as [ | | | | r cl args0 | | | | | | ]; simpl in Hacc; try discriminate Hacc;
            cbn [IrTerm.enc_inst] in Henc; discriminate Henc).
     destruct oxs as [|ty [|]];
       try (cbn iota in Hdu; destruct (duinst_core_inv _ _ Hdu) as (i & Hui & Hnc & Edi & Henc); subst ui;
-           destruct i as [ | | | | r cl args0 | | | | ]; simpl in Hacc; try discriminate Hacc;
+           destruct i as [ | | | | r cl args0 | | | | | | ]; simpl in Hacc; try discriminate Hacc;
            cbn [IrTerm.enc_inst] in Henc; discriminate Henc).
     destruct args as [| | |l];
       try (cbn iota in Hdu; destruct (duinst_core_inv _ _ Hdu) as (i & Hui & Hnc & Edi & Henc); subst ui;
-           destruct i as [ | | | | r cl args0 | | | | ]; simpl in Hacc; try discriminate Hacc;
+           destruct i as [ | | | | r cl args0 | | | | | | ]; simpl in Hacc; try discriminate Hacc;
            cbn [IrTerm.enc_inst] in Henc; discriminate Henc).
     destruct (of_ == "load") eqn:Eo1.
     + apply String.eqb_eq in Eo1; subst of_.
@@ -1642,7 +1665,7 @@ Proof.
            ++ intro q. simpl. unfold Pizlonate.check_sized, Pizlonate.check_inst, Pizlonate.tmp.
               simpl. rewrite Ea, Ed, Ek, Ect, Ee, En. reflexivity.
         -- destruct (duinst_core_inv _ _ Hdu) as (i & Hui & Hnc & Edi & Henc); subst ui.
-           destruct i as [ | | | | r cl args0 | | | | ]; simpl in Hacc; try discriminate Hacc;
+           destruct i as [ | | | | r cl args0 | | | | | | ]; simpl in Hacc; try discriminate Hacc;
              cbn [IrTerm.enc_inst] in Henc; discriminate Henc.
   - destruct (f == "store") eqn:Ef_store.
     + apply String.eqb_eq in Ef_store; subst f.
@@ -1736,7 +1759,7 @@ Proof.
                              Pizlonate.raw_store, Pizlonate.tmp; simpl; rewrite Ew, Ev; reflexivity]).
               ** (* duinst_core: must be indirect Call *)
                  destruct (duinst_core_inv _ _ Hdu) as (i & Hui & Hnc & Edi & Henc); subst ui.
-                 destruct i as [ | | | | r cl args0 | | | | ]; simpl in Hacc; try discriminate Hacc.
+                 destruct i as [ | | | | r cl args0 | | | | | | ]; simpl in Hacc; try discriminate Hacc.
                  destruct cl as [p | |]; try discriminate Hacc.
                  rewrite <- Henc in *.
                  cbn [IrTerm.enc_inst dinst] in Edi.
@@ -1873,11 +1896,12 @@ Lemma step_core_inst_temp_defs : forall q i,
   flat_map inst_temp_defs (step_core_inst q i) =
   (if uinst_is_access (UCore i) then [(q, F)] else []) ++ inst_temp_defs i.
 Proof.
-  intros q [d k o args | | | | r cl args | r cl args | | | ]; simpl; try reflexivity.
+  intros q [d k o args | | | | r cl args | r cl args | | | | | ]; simpl; try reflexivity.
   - destruct k; try reflexivity.
     destruct o; try reflexivity;
       destruct args as [|a1 [|a2 [|]]]; try reflexivity; destruct a1; reflexivity.
   - destruct cl; simpl; rewrite app_nil_r; reflexivity.
+  - rewrite app_nil_r; reflexivity.
   - rewrite app_nil_r; reflexivity.
 Qed.
 
@@ -1894,7 +1918,7 @@ Proof.
   - destruct ui as [i | | d k lt a | | | | w v a | | | | d k lt x off | | w v x off];
       cbn [step_uinst negb uinst_is_access uinst_proof_class uinst_temp_defs andb app];
       try reflexivity.
-    + rewrite step_core_inst_temp_defs. destruct i as [| | | |r [| |] | | | |]; reflexivity.
+    + rewrite step_core_inst_temp_defs. destruct i as [| | | |r [| |] | | | | | |]; reflexivity.
     + destruct (access_size_align (XLoad lt)); reflexivity.
     + destruct (access_size_align (XWidth w)); reflexivity.
     + destruct (access_size_align (XLoad lt)); reflexivity.
@@ -1909,7 +1933,7 @@ Lemma enc_inst_defs_cover : forall i d k,
   In (d, k) (inst_temp_defs i) ->
   In d (Pizlonate.inst_defs (IrTerm.enc_inst i)).
 Proof.
-  intros [d0 k0 o args | d0 o args lw | | | r cl args | r cl args | | | ] d k Hin;
+  intros [d0 k0 o args | d0 o args lw | | | r cl args | r cl args | | | | | fm fins fouts] d k Hin;
     simpl in Hin; try contradiction.
   - destruct Hin as [H | []]. injection H as -> _. left. reflexivity.
   - destruct Hin as [H | []]. injection H as -> _. left. reflexivity.
@@ -1929,6 +1953,11 @@ Proof.
       simpl. destruct Hin as [H | Hin].
       * injection H as -> _. left. reflexivity.
       * right. exact (IH Hin).
+  - unfold Pizlonate.inst_defs. simpl.
+    induction fouts as [|[r1 d1] outs IH]; [contradiction|].
+    simpl in Hin |- *. destruct Hin as [H | Hin].
+    + injection H as -> _. left. reflexivity.
+    + right. exact (IH Hin).
 Qed.
 
 (** Every temporary defined by a decoded unchecked instruction term t
@@ -2033,7 +2062,7 @@ Proof.
   intros [] ui q.
   - destruct ui as [i | | d k lt a | | | | w v a | | | | d k lt x off | | w v x off];
       cbn [step_uinst negb flat_map]; try reflexivity.
-    + destruct i as [d k o args | | | | r cl args | | | |]; simpl; try reflexivity.
+    + destruct i as [d k o args | | | | r cl args | | | | | |]; simpl; try reflexivity.
       * destruct k; try reflexivity.
         destruct o; simpl; try reflexivity;
           destruct args as [|a1 [|a2 [|]]]; simpl; try reflexivity; destruct a1; reflexivity.
@@ -2056,7 +2085,7 @@ Proof.
   intros [] ui q.
   - destruct ui as [i | | d k lt a | | d k ct e n a | | w v a | | | | d k lt x off | | w v x off];
       cbn [step_uinst negb existsb]; try reflexivity.
-    + destruct i as [d k o args | | | | r cl args | | | |]; simpl; try reflexivity.
+    + destruct i as [d k o args | | | | r cl args | | | | | |]; simpl; try reflexivity.
       * destruct k; try reflexivity.
         destruct o; simpl; try reflexivity;
           destruct args as [|a1 [|a2 [|]]]; simpl; try reflexivity; destruct a1; reflexivity.
@@ -2067,7 +2096,7 @@ Proof.
     + destruct (access_size_align (XLoad lt)); simpl; destruct k; reflexivity.
     + destruct (access_size_align (XWidth w)); reflexivity.
   - destruct ui as [i | | | | | | | | | | | |]; simpl; try reflexivity.
-    destruct i as [d k o args | | | | | | | |]; simpl; try reflexivity.
+    destruct i as [d k o args | | | | | | | | | |]; simpl; try reflexivity.
     destruct k; try reflexivity; destruct o; reflexivity.
 Qed.
 
@@ -2081,7 +2110,7 @@ Proof.
   intros [] ui q.
   - destruct ui as [i | | d k lt a | | | | w v a | | | | d k lt x off | | w v x off];
       cbn [step_uinst negb existsb]; try reflexivity.
-    + destruct i as [d k o args | | | | r cl args | | | |]; simpl; try reflexivity.
+    + destruct i as [d k o args | | | | r cl args | | | | | |]; simpl; try reflexivity.
       * destruct k; try (destruct o; simpl; reflexivity).
         destruct o; simpl; try reflexivity;
           destruct args as [|a1 [|a2 [|]]]; simpl; try reflexivity; destruct a1; reflexivity.
@@ -2091,7 +2120,7 @@ Proof.
     + destruct (access_size_align (XLoad lt)); reflexivity.
     + destruct (access_size_align (XWidth w)); reflexivity.
   - destruct ui as [i | | | | | | | | | | | |]; simpl; try reflexivity.
-    destruct i as [d k o args | | | | | | | |]; simpl; try reflexivity.
+    destruct i as [d k o args | | | | | | | | | |]; simpl; try reflexivity.
     destruct o; reflexivity.
 Qed.
 
@@ -2105,7 +2134,7 @@ Proof.
   intros [] ui q n.
   - destruct ui as [i | | d k lt a | | | | w v a | | | | d k lt x off | | w v x off];
       cbn [step_uinst negb existsb]; try reflexivity.
-    + destruct i as [d k o args | | | | r cl args | | | |]; simpl; try reflexivity.
+    + destruct i as [d k o args | | | | r cl args | | | | | |]; simpl; try reflexivity.
       * destruct k; try reflexivity.
         destruct o; simpl; try reflexivity;
           destruct args as [|a1 [|a2 [|]]]; simpl; try reflexivity; destruct a1; reflexivity.
@@ -2115,7 +2144,7 @@ Proof.
     + destruct (access_size_align (XLoad lt)); reflexivity.
     + destruct (access_size_align (XWidth w)); reflexivity.
   - destruct ui as [i | | | | | | | | | | | |]; simpl; try reflexivity.
-    destruct i as [ | | | | r cl args | | | | ]; simpl; try reflexivity.
+    destruct i as [ | | | | r cl args | | | | | | ]; simpl; try reflexivity.
     destruct cl; simpl; [reflexivity | reflexivity | rewrite orb_false_r; reflexivity].
 Qed.
 
@@ -2166,7 +2195,7 @@ Proof.
       cbn [step_uinst negb app].
     + cbn [uvalid_inst negb] in Hv. apply andb_true_iff in Hv as [Hnc _].
       apply negb_true_iff in Hnc.
-      destruct i as [d k o args | | | | r cl args | | | |]; cbn [step_core_inst app].
+      destruct i as [d k o args | | | | r cl args | | | | | |]; cbn [step_core_inst app].
       * destruct k; cbn [checked_inst checked_op] in Hnc;
           try (destruct o; try discriminate Hnc; reflexivity).
         destruct o; try discriminate Hnc;
@@ -2180,6 +2209,8 @@ Proof.
       * reflexivity.
       * reflexivity.
       * discriminate Hnc.
+      * reflexivity.
+      * reflexivity.
     + reflexivity.
     + destruct (access_size_align (XLoad lt)); reflexivity.
     + reflexivity.
@@ -2196,7 +2227,7 @@ Proof.
     repeat (apply andb_true_iff in Hv as [Hv ?]).
     apply negb_true_iff in Hv.
     cbn [step_uinst negb app].
-    destruct i as [d k o args | | | | | | | |]; cbn [checked_inst checked_op] in Hv;
+    destruct i as [d k o args | | | | | | | | | |]; cbn [checked_inst checked_op] in Hv;
       try discriminate Hv; try reflexivity.
     destruct k; destruct o; try discriminate Hv; reflexivity.
 Qed.
@@ -2245,7 +2276,7 @@ Proof.
       cbn [step_uinst negb forallb]; try reflexivity.
     + cbn [uvalid_inst negb] in Hv. apply andb_true_iff in Hv as [Hnc _].
       apply negb_true_iff in Hnc.
-      destruct i as [d k o args | | | | r cl args | | | |]; cbn [step_core_inst forallb];
+      destruct i as [d k o args | | | | r cl args | | | | | |]; cbn [step_core_inst forallb];
         try reflexivity.
       * destruct k; cbn [checked_inst checked_op] in Hnc;
           try (destruct o; try discriminate Hnc; reflexivity).
@@ -2260,7 +2291,7 @@ Proof.
     repeat (apply andb_true_iff in Hv as [Hv ?]).
     apply negb_true_iff in Hv.
     cbn [step_uinst negb forallb].
-    destruct i as [d k o args | | | | | | | |]; cbn [checked_inst checked_op] in Hv;
+    destruct i as [d k o args | | | | | | | | | |]; cbn [checked_inst checked_op] in Hv;
       try discriminate Hv; try reflexivity.
     destruct o; try discriminate Hv; reflexivity.
 Qed.

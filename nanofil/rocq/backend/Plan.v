@@ -213,7 +213,8 @@ Inductive pjump : Type :=
 | PReturnBuffer (ws : list word) (* `[return_buffer(Words), success_buffer, pop_frame, native_return]` *)
 | PReturnTyped (ks : list class) (vs : list value) (* `[return_typed(Ks, Vs), pop_frame, success(registers)]` *)
 | PReturnRegisters (vs : list value) (* `[return_registers(Vs), pop_frame, success(registers)]` *)
-| PReturnVoid (p : protocol). (* `[pop_frame, success(P)]` *)
+| PReturnVoid (p : protocol) (* `[pop_frame, success(P)]` *)
+| PReturnData (v : value). (* `[return_data(V), pop_frame, success(registers)]`: a `zreturn` of the words from v *)
 
 (** A block of a plan. *)
 Record pblock : Type := mkPBlock {
@@ -225,13 +226,17 @@ Record pblock : Type := mkPBlock {
 
 (** ## Public objects and thunks *)
 
-(** The channel a generic adapter takes the fast result from. *)
+(** The channel a generic adapter takes the fast result from. [AdData]
+    is a data function's: its body has already left the words in the
+    thread's call buffer and their byte count in `%rdx`. *)
 Inductive adapter_channel : Type :=
-| AdVoid | AdFloat (k : class) | AdTyped (ks : list class) | AdWords.
+| AdVoid | AdFloat (k : class) | AdTyped (ks : list class) | AdWords | AdData.
 
 (** As `adapter_result(R, Channel, Size, packet(Copies, Zeros))`: how
     an adapter turns a fast result into a generic packet of size
-    bytes: the words it copies and those it zeroes. *)
+    bytes: the words it copies and those it zeroes. The size of a
+    data function's packet is `dynamic`, its body's, and [ar_size] is
+    not read for it. *)
 Record adapter_result : Type := mkAdapterResult {
   ar_return : protocol;
   ar_channel : adapter_channel;

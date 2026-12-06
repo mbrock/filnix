@@ -883,7 +883,8 @@ Definition inst_tstep (pol : poison_policy) (ge : genv) (fr : frame)
   let e := fr_env fr in
   let te := ps_tenv ps in
   match i with
-  | Loc _ _ | Touch _ => TNext ps
+  | Loc _ _ | Touch _ | Fence | AsmFixed (FxLfence | FxSfence | FxPause) _ _ => TNext ps
+  | AsmFixed _ _ _ => TStuck "asm_fixed"
   | LocalAlloc _ size =>
       let q := local_req size in
       TFresh (fun base =>
@@ -1168,7 +1169,7 @@ Definition leak_of (pol : poison_policy) (ge : genv) (c : config) : leak_event :
       end
   | Exec _ (i :: _) _ =>
       match i with
-      | Loc _ _ | Touch _ | Flight _ _ _ _ => LeakPure
+      | Loc _ _ | Touch _ | Flight _ _ _ _ | Fence | AsmFixed _ _ _ => LeakPure
       | LocalAlloc _ sz => LeakAlloc (local_req sz)
       | RawStore w off _ av =>
           match value_x ge e A av with
@@ -2299,7 +2300,7 @@ Proof.
         rewrite Hd2, <- Hat; cbn [jump_tstep]; rewrite Evt, Etb, ?Hd2, Ev2, Etgt;
         eexists; (split; [reflexivity|]);
         unfold ct_rel, continue_at, with_point; cbn; repeat split; auto; congruence.
-    + destruct (fn_ret (fr_fn (c_frame c1))) as [rk | | ] eqn:Eret; try discriminate Hp1.
+    + destruct (fn_ret (fr_fn (c_frame c1))) as [rk | | | ] eqn:Eret; try discriminate Hp1.
       destruct (value_t (ps_tenv ps) rk v) as [wt|] eqn:Evt; [|discriminate Hp1].
       unfold return_tstep in Hp1.
       destruct (ps_callers ps) as [|[caller_te r] tcs] eqn:Etcs.
@@ -2364,7 +2365,7 @@ Proof.
     rewrite (step_exec_plain _ _ _ _ _ _ Eat1 Hd1 Ha) in Hp1.
     rewrite (step_exec_plain _ _ _ _ _ _ (eq_sym Hat) Hd2 Ha).
     cbn [or_stuck] in Hp1.
-    destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq];
+    destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq | | fm fins fouts];
       cbn [inst_tstep] in Hp1; try discriminate Hp1.
     + (* Let *)
       clear Hfree.
@@ -3123,6 +3124,18 @@ Proof.
       split; [unfold leak_of; rewrite Eat1, <- Hat; reflexivity|].
       unfold tstep, step; rewrite Hd2, <- Hat; cbn; eexists; split; [reflexivity|].
       unfold ct_rel; cbn; repeat split; auto; congruence.
+    + (* Fence *)
+      cbn in Hp1.
+      injection Hp1 as <- <-.
+      split; [unfold leak_of; rewrite Eat1, <- Hat; reflexivity|].
+      unfold tstep, step; rewrite Hd2, <- Hat; cbn; eexists; split; [reflexivity|].
+      unfold ct_rel; cbn; repeat split; auto; congruence.
+    + (* AsmFixed: lfence, sfence and pause go on; the others are stuck *)
+      destruct fm; cbn in Hp1; try discriminate Hp1.
+      all: injection Hp1 as <- <-.
+      all: split; [unfold leak_of; rewrite Eat1, <- Hat; reflexivity|].
+      all: unfold tstep, step; rewrite Hd2, <- Hat; cbn; eexists; split; [reflexivity|].
+      all: unfold ct_rel; cbn; repeat split; auto; congruence.
 Qed.
 
 Lemma inst_step_no_clean_stop : forall ge fr m i o,
@@ -3190,7 +3203,7 @@ Proof.
       unfold or_stuck, edge_step in Hp1; rewrite Hd1 in Hp1.
       destruct (value_x ge (fr_env (c_frame c1)) W v) as [[n| |]|]; try discriminate Hp1.
       destruct (if n =? 0 then t2 else t1); discriminate Hp1.
-    + destruct (fn_ret (fr_fn (c_frame c1))) as [rk| |] eqn:Eret; try discriminate Hp1.
+    + destruct (fn_ret (fr_fn (c_frame c1))) as [rk| | |] eqn:Eret; try discriminate Hp1.
       destruct (value_t (ps_tenv ps) rk v) as [wt|] eqn:Evt; [|discriminate Hp1].
       unfold return_tstep in Hp1.
       destruct (ps_callers ps) as [|[cte r] tcs] eqn:Etcs.
@@ -3405,7 +3418,7 @@ Proof.
     discriminate Hp. }
   rewrite (step_exec_plain _ _ _ _ _ _ Eat Hd Ha) in Es.
   unfold or_stuck in Es.
-  destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq];
+  destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq | | fm fins fouts];
     cbn [inst_tstep] in Hp; try discriminate Hp;
     try solve [
       match type of Es with
@@ -3632,6 +3645,11 @@ Proof.
   - (* LocalAlloc *)
     cbn [inst_step] in Es.
     destruct (lookup x (fr_locals (c_frame c))) as [[|]|]; cbn in Es; rewrite ?Hd in Es; cbn in Es; discriminate Es.
+  - (* Fence *)
+    exfalso; clear - Es Hd; cbn in Es; discriminate Es.
+  - (* AsmFixed: lfence, sfence and pause go on, and the others stop as outside *)
+    exfalso; clear - Es Hd; destruct fm; cbn in Es; try discriminate Es.
+    all: destruct (map_option _ fins); cbn in Es; discriminate Es.
 Qed.
 
 (** Heap-allocating programs can also stop cleanly when an allocation
@@ -3677,7 +3695,7 @@ Proof.
         unfold or_stuck, edge_step in Hp1; rewrite Hd1 in Hp1.
         destruct (value_x ge (fr_env (c_frame c1)) W v) as [[n| |]|]; try discriminate Hp1.
         destruct (if n =? 0 then t2 else t1); discriminate Hp1.
-      * destruct (fn_ret (fr_fn (c_frame c1))) as [rk| |]; try discriminate Hp1.
+      * destruct (fn_ret (fr_fn (c_frame c1))) as [rk| | |]; try discriminate Hp1.
         destruct (value_t (ps_tenv ps) rk v) as [wt|]; [|discriminate Hp1].
         unfold return_tstep in Hp1.
         destruct (ps_callers ps) as [|[cte r] tcs].
@@ -3743,7 +3761,7 @@ Proof.
         unfold or_stuck, edge_step in Hp1; rewrite Hd1 in Hp1.
         destruct (value_x ge (fr_env (c_frame c1)) W v) as [[n| |]|]; try discriminate Hp1.
         destruct (if n =? 0 then t2 else t1); discriminate Hp1.
-      * destruct (fn_ret (fr_fn (c_frame c1))) as [rk| |]; try discriminate Hp1.
+      * destruct (fn_ret (fr_fn (c_frame c1))) as [rk| | |]; try discriminate Hp1.
         destruct (value_t (ps_tenv ps) rk v) as [wt|]; [|discriminate Hp1].
         unfold return_tstep in Hp1; destruct (ps_callers ps) as [|[cte r] tcs].
         -- unfold or_stuck, return_step in Hp1.
@@ -3797,7 +3815,7 @@ Proof.
       * unfold or_stuck, edge_step in Edone; rewrite Hd1 in Edone.
         destruct (value_x ge (fr_env (c_frame c1)) W v) as [[n| |]|]; try discriminate Edone.
         destruct (if n =? 0 then t2 else t1); discriminate Edone.
-      * destruct (fn_ret (fr_fn (c_frame c1))) as [rk| |]; try discriminate Hp1.
+      * destruct (fn_ret (fr_fn (c_frame c1))) as [rk| | |]; try discriminate Hp1.
         destruct (value_t (ps_tenv ps) rk v) as [wt|]; [|discriminate Hp1].
         unfold return_tstep in Hp1; destruct (ps_callers ps) as [|[cte r] tcs].
         -- unfold or_stuck, return_step in Edone.
@@ -3866,7 +3884,7 @@ Proof.
         unfold or_stuck, edge_step in Hp1; rewrite Hd1 in Hp1.
         destruct (value_x ge (fr_env (c_frame c1)) W v) as [[n| |]|]; try discriminate Hp1.
         destruct (if n =? 0 then t2 else t1); discriminate Hp1.
-      * destruct (fn_ret (fr_fn (c_frame c1))) as [rk| |] eqn:Eret; try discriminate Hp1.
+      * destruct (fn_ret (fr_fn (c_frame c1))) as [rk| | |] eqn:Eret; try discriminate Hp1.
         destruct (value_t (ps_tenv ps) rk v) as [wt|] eqn:Evt; [|discriminate Hp1].
         unfold return_tstep in Hp1.
         destruct (ps_callers ps) as [|[cte r] tcs] eqn:Etcs.
@@ -3928,7 +3946,7 @@ Lemma pstep_done_nofail_cases : forall pol ge c ps o ots,
 Proof.
   intros pol ge c ps o ots Hfree Hnf Hp.
   pose proof (pstep_erases pol ge c ps) as Es; rewrite Hp in Es.
-  destruct o as [w | ws | | | ? | r | ? | ]; cbn [failure] in Hnf; try contradiction.
+  destruct o as [w | ws | | | ? | r | ? | | wd]; cbn [failure] in Hnf; try contradiction.
   - right; right; right; exists w; reflexivity.
   - (* Rets ws: impossible under pstep *)
     exfalso.
@@ -3942,9 +3960,14 @@ Proof.
       destruct (phis_env _ _ _ _); discriminate Es.
     + unfold step, jump_step, return_step, edge_step, or_stuck in Es; rewrite Eat, Ed in Es.
       destruct j as [t | v t1 t2 | v | vs | | ]; cbn [jump_tstep] in Hp; try discriminate Hp;
-        repeat match type of Es with context [match ?x with _ => _ end] =>
+        repeat match type of Es with
+          | context [returned_data ?mm ?xx] =>
+              let Erd := fresh "Erd" in
+              destruct (returned_data mm xx) as [?|?] eqn:Erd; cbn in Es; try discriminate Es
+          | context [map2_option ?f ?a ?b] => destruct (map2_option f a b); cbn in Es; try discriminate Es
+          | context [match ?x with _ => _ end] =>
           lazymatch x with context [match _ with _ => _ end] => fail | _ => destruct x; cbn in Es; try discriminate Es end end;
-        discriminate Es.
+        first [discriminate Es | discriminate Hp].
     + unfold step in Es; rewrite Eat, Ed in Es; cbn [or_stuck] in Es.
       destruct (inst_step ge (c_frame c) (c_mem c) i) as [out0|] eqn:Eis; [|discriminate Es].
       cbn in Es.
@@ -3977,12 +4000,56 @@ Proof.
       unfold or_stuck in Es; destruct (find_block _ _); [|discriminate Es]; destruct (phis_env _ _ _ _); discriminate Es.
     + unfold step, jump_step, return_step, edge_step, or_stuck in Es; rewrite Eat, Ed in Es.
       destruct j as [t | v t1 t2 | v | vs | | ]; cbn [jump_tstep] in Hp; try discriminate Hp;
-        repeat match type of Es with context [match ?x with _ => _ end] =>
+        repeat match type of Es with
+          | context [returned_data ?mm ?xx] =>
+              let Erd := fresh "Erd" in
+              destruct (returned_data mm xx) as [?|?] eqn:Erd; cbn in Es; try discriminate Es
+          | context [map2_option ?f ?a ?b] => destruct (map2_option f a b); cbn in Es; try discriminate Es
+          | context [match ?x with _ => _ end] =>
           lazymatch x with context [match _ with _ => _ end] => fail | _ => destruct x; cbn in Es; try discriminate Es end end;
-        discriminate Es.
+        first [discriminate Es | discriminate Hp].
     + destruct (inst_pstep_refusal_only_alloc pol ge c ps l i rest j OutOfMemory ots Hfree Ed Eat (or_introl eq_refl) Hp_orig)
         as [Hbad _]; discriminate Hbad.
   - right; left; reflexivity.
+  - (* RetData wd: impossible under pstep, whose taint step is stuck at a data return *)
+    exfalso.
+    unfold pstep, tstep in Hp.
+    destruct (fr_doomed (c_frame c)) eqn:Ed; [discriminate Hp|].
+    destruct (fr_at (c_frame c)) as [xs l | l from | l [|i rest] j] eqn:Eat.
+    + discriminate Hp.
+    + unfold step in Es; rewrite Eat in Es.
+      destruct (c_fuel c =? 0); [discriminate Es|].
+      unfold or_stuck in Es; destruct (find_block _ _); [|discriminate Es].
+      destruct (phis_env _ _ _ _); discriminate Es.
+    + unfold step, jump_step, return_step, edge_step, or_stuck in Es; rewrite Eat, Ed in Es.
+      destruct j as [t | v t1 t2 | v | vs | | ]; cbn [jump_tstep] in Hp; try discriminate Hp;
+        repeat match type of Es with
+          | context [returned_data ?mm ?xx] =>
+              let Erd := fresh "Erd" in
+              destruct (returned_data mm xx) as [?|?] eqn:Erd; cbn in Es; try discriminate Es
+          | context [map2_option ?f ?a ?b] => destruct (map2_option f a b); cbn in Es; try discriminate Es
+          | context [match ?x with _ => _ end] =>
+          lazymatch x with context [match _ with _ => _ end] => fail | _ => destruct x; cbn in Es; try discriminate Es end end;
+        first [discriminate Es | discriminate Hp].
+    + unfold step in Es; rewrite Eat, Ed in Es; cbn [or_stuck] in Es.
+      destruct (inst_step ge (c_frame c) (c_mem c) i) as [out0|] eqn:Eis; [|discriminate Es].
+      cbn in Es.
+      destruct (doomed_result ge (c_frame c) (c_mem c) i out0) as [[out d']|] eqn:Edr; [|discriminate Es].
+      destruct out as [|o_stop|g xs pd| |]; cbn in Es;
+        try (destruct (call_frame g xs); discriminate Es); try discriminate Es.
+      injection Es as ->.
+      assert (out0 = IStop (RetData wd)) as ->.
+      { destruct (ahead_inst i) eqn:Ea.
+        - destruct i; try discriminate Ea; destruct k; try discriminate Ea;
+            destruct o; try discriminate Ea; destruct args as [|? [|]]; try discriminate Ea;
+            unfold doomed_result in Edr; cases Edr; inversion Edr; subst; auto; discriminate.
+        - rewrite (doomed_result_other _ _ _ _ _ Ea) in Edr;
+            cases Edr; inversion Edr; subst; auto; discriminate. }
+      destruct i.
+      1: destruct (special_let o) eqn:Esl;
+           [destruct o; try discriminate Esl | rewrite (inst_step_let _ _ _ _ _ _ _ Esl) in Eis].
+      all: unfold inst_step, external_call, bind_res, store_out in Eis;
+        cases Eis; discriminate Eis.
 Qed.
 
 (** Only allocation instructions can ask the taint checker for a fresh
@@ -4048,7 +4115,7 @@ Proof.
     unfold tstep in Ht; rewrite Hd1, Eat1 in Ht.
     pose proof (inst_tstep_fresh_kind _ _ _ _ _ _ Ht) as Hkind.
     clear Ht kt.
-    destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq];
+    destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq | | fm fins fouts];
       try contradiction Hkind; cbn [inst_tstep] in Hp1.
     + (* Let: only Alloc produces TFresh *)
       unfold let_tstep, check_ptr_bounds_taint in Hp1.

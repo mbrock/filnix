@@ -237,12 +237,36 @@ Definition enc_arg (a : arg) : term :=
 (** As ir.pl writes a call's arguments: the list of them. *)
 Definition enc_args (args : list arg) : term := TList (map enc_arg args).
 
+(** As asm_fixed_regs/3 names a fixed-register instruction: its
+    mnemonic as an atom. *)
+Definition enc_fixed_op (m : fixed_op) : term :=
+  TAtom match m with
+        | FxCpuid => "cpuid" | FxXgetbv => "xgetbv" | FxRdtsc => "rdtsc"
+        | FxRdtscp => "rdtscp" | FxLfence => "lfence" | FxSfence => "sfence"
+        | FxPause => "pause"
+        end.
+
+(** As ir.pl names a register of a fixed-register instruction: `a`,
+    `b`, `c` or `d`. *)
+Definition enc_fixed_reg (r : fixed_reg) : term :=
+  TAtom match r with GpA => "a" | GpB => "b" | GpC => "c" | GpD => "d" end.
+
+(** As ir.pl writes an input of a fixed-register instruction: `R-V`. *)
+Definition enc_fixed_in (rv : fixed_reg * value) : term :=
+  TApp "-" [enc_fixed_reg (fst rv); enc_value (snd rv)].
+
+(** As ir.pl writes an output of a fixed-register instruction:
+    `R-tmp(D)`. *)
+Definition enc_fixed_out (rd : fixed_reg * name) : term :=
+  TApp "-" [enc_fixed_reg (fst rd); enc_tmp (snd rd)].
+
 (** As ir.pl writes an instruction: `let(tmp(D), K, Op, Args)`,
     `flight(tmp(D), Op, Args, Lower)`,
     `raw_store(Width, Off, Value, Addr)`,
     `raw_store_pointer(Off, Value, Addr, Effects)`,
     `call(Res, Callee, Args)`, `raw_call(Res, Callee, Args)`,
-    `local_alloc(Name, Size)`, `loc(File, Line)` or `touch(tmp(Q))`.
+    `local_alloc(Name, Size)`, `loc(File, Line)`, `touch(tmp(Q))`,
+    `fence` or `asm_fixed(M, Ins, Outs)`.
 
     A [RawStore] of the width [Wp] is written `raw_store(p, ...)`,
     which is not an instruction of the IR (a pointer store is
@@ -261,6 +285,9 @@ Definition enc_inst (i : inst) : term :=
   | LocalAlloc x size => TApp "local_alloc" [x; TInt size]
   | Loc file line => TApp "loc" [file; TInt line]
   | Touch q => TApp "touch" [enc_tmp q]
+  | Fence => TAtom "fence"
+  | AsmFixed m ins outs =>
+      TApp "asm_fixed" [enc_fixed_op m; TList (map enc_fixed_in ins); TList (map enc_fixed_out outs)]
   end.
 
 (** ## Jumps and phis *)
@@ -496,6 +523,18 @@ Example term_flight_none :
 Proof. reflexivity. Qed.
 
 (** `call(void, global(churn), [])`: a call with no result. *)
+(** A fence and a fixed-register instruction read back as the terms
+    the Prolog compiler printed for nanofil/tests/filc/asm-fixed.ir. *)
+Example term_fence : dinst (TAtom "fence") = Some Fence /\ enc_inst Fence = TAtom "fence".
+Proof. split; reflexivity. Qed.
+
+Example term_asm_fixed :
+  let t := TApp "asm_fixed" [TAtom "cpuid";
+             TList [TApp "-" [TAtom "a"; TApp "tmp" [TAtom "leaf"]]; TApp "-" [TAtom "c"; TApp "const" [TInt 0]]];
+             TList [TApp "-" [TAtom "a"; TApp "tmp" [TAtom "max"]]; TApp "-" [TAtom "b"; TApp "tmp" [TAtom "ebx"]]]] in
+  match dinst t with Some i => term_eqb (enc_inst i) t | None => false end = true.
+Proof. reflexivity. Qed.
+
 Example term_call_void :
   writes_back dinst enc_inst
     (TApp "call" [TAtom "void"; TApp "global" [TAtom "churn"]; TList []]).

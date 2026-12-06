@@ -47,10 +47,11 @@ Module P := Panics R.
 Module RM := P.RM.
 Module M := ExternalMachine R.
 
-(** A function can return one word, several words, or no words;
-    [returning] recognizes exactly those three kinds of [[outcome]]. *)
+(** A function can return one word, several words, no words, or the
+    words of a `c: zreturn` object; [returning] recognizes exactly those
+    four kinds of [[outcome]]. *)
 Definition returning (o : outcome) : Prop :=
-  match o with Ret _ | Rets _ | RetVoid => True | _ => False end.
+  match o with Ret _ | Rets _ | RetVoid | RetData _ => True | _ => False end.
 
 (** Inspecting an outcome's constructor decides whether it represents a
     return, without inspecting memory or the suspended caller's state. *)
@@ -80,7 +81,7 @@ Lemma doomed_result_stop ge fr m i out od o :
   doomed_result ge fr m i out = Some od -> fst od = IStop o -> returning o -> out = IStop o.
 Proof.
   intros H Hf Hr. destruct (ahead_inst i) eqn:Ea;
-    [destruct i as [d k op args | | | | | | | | ]; try discriminate Ea; destruct k; try discriminate Ea;
+    [destruct i as [d k op args | | | | | | | | | | ]; try discriminate Ea; destruct k; try discriminate Ea;
      destruct op; try discriminate Ea; destruct args as [|v [|v' args]]; try discriminate Ea;
      unfold doomed_result in H | rewrite (doomed_result_other _ _ _ _ _ Ea) in H].
   all: cases H; inversion H; subst; cbn in Hf; try discriminate Hf;
@@ -212,26 +213,48 @@ Proof. reflexivity. Qed.
     The function [resume] performs those operations on a saved frame,
     returning no frame when the result cannot be accepted. *)
 Definition resume (cf : frame) (pd : pending) (o : outcome) : option frame :=
-  let* o' := match pd_conv pd with
-             | None => Some o
-             | Some (cw, kw) => converted_outcome cw kw o
+  let* o' := match o with
+             | RetData xs =>
+                 let ks := result_words (pd_res pd) in
+                 if (length xs <? length ks)%nat then None else
+                 let* ys := map2_option (fun k x => generic_word P k x) ks (firstn (length ks) xs) in
+                 Some (words_outcome ys)
+             | _ =>
+                 match pd_conv pd with
+                 | None => Some o
+                 | Some (cw, kw) => converted_outcome cw kw o
+                 end
              end in
   let* e := returned_env (pd_res pd) o' (fr_env cf) in
   Some (mkFrame (fr_fn cf) e (fr_locals cf) (fr_doomed cf) (fr_at cf)).
 
+(** When [resume] refuses an outcome, the return either traps or is
+    stuck. The words of a `c: zreturn` callee that are fewer than the
+    call site reads trap with [ReturnSize], as the generic entry's size
+    check does; every other refusal is stuck. *)
+Definition resume_failure (pd : pending) (o : outcome) : step_result :=
+  match o with
+  | RetData xs =>
+      if (length xs <? length (result_words (pd_res pd)))%nat then Done (Trap ReturnSize)
+      else Stuck "return"
+  | _ => Stuck "return"
+  end.
+
 (** After invalidating the callee's locals, a return resumes the nearest
-    caller with its remaining stack, or becomes stuck if result conversion fails. *)
+    caller with its remaining stack, or stops as [resume_failure] says
+    if result conversion fails. *)
 Lemma return_cons fr cf pd cs m m' fuel o :
   invalidate_locals (fr_locals fr) m = Some m' ->
   return_step (mkConfig fr ((cf, pd) :: cs) m fuel) o =
   match resume cf pd o with
   | Some cf' => Next (mkConfig cf' cs m' fuel)
-  | None => Stuck "return"
+  | None => resume_failure pd o
   end.
 Proof.
-  intros E. unfold return_step, resume. cbn. rewrite E.
-  destruct (pd_conv pd) as [[cw kw]|]; cbn; [destruct (converted_outcome cw kw o)|];
-    try reflexivity; destruct (returned_env _ _ _); reflexivity.
+  intros E. unfold return_step, resume, resume_failure. cbn. rewrite E.
+  destruct o; cbn;
+    repeat match goal with |- context [match ?x with _ => _ end] => destruct x end;
+    reflexivity.
 Qed.
 
 (** Once a function's locals have been invalidated, returning with no
@@ -780,7 +803,9 @@ Proof using Type.
       destruct cs as [|[cf pd] cs].
       { rewrite (return_nil_done _ _ _ _ _ Hi) in Hl. discriminate Hl. }
       rewrite (return_cons _ _ _ _ _ _ _ _ Hi) in Hl.
-      destruct (resume cf pd o) as [cf'|] eqn:Er; [|discriminate Hl]. injection Hl as ->.
+      destruct (resume cf pd o) as [cf'|] eqn:Er;
+        [|unfold resume_failure in Hl; destruct o; try destruct (_ <? _)%nat; discriminate Hl].
+      injection Hl as ->.
       eapply rtc_r; [eapply rtc_r; [exact Hr|]|].
       * exact (head_erased registry ge ((cf, pd) :: cs) _ _ _ _
                  (hs_return registry ge fr m s' fuel w o m' E0 Hrt Hi)).
@@ -865,7 +890,9 @@ Proof using Type.
         exists (mkLstate m' s fuel w). apply (adequate_result _ _ _ _ Had []).
         eapply rtc_r; [exact Hr|].
         exact (head_erased registry ge [] _ _ _ _ (hs_return registry ge fr m s fuel w o m' E0 Hr0 Hi)).
-      * rewrite (return_cons _ _ _ _ _ _ _ _ Hi) in Hl. destruct (resume cf pd o0); discriminate Hl.
+      * rewrite (return_cons _ _ _ _ _ _ _ _ Hi) in Hl. destruct (resume cf pd o0); [discriminate Hl|].
+        unfold resume_failure in Hl. destruct o0; try discriminate Hl.
+        destruct (_ <? _)%nat; [|discriminate Hl]. injection Hl as ->. destruct Hret.
   - destruct Hl as (k' & Hl & _). discriminate Hl.
   - destruct Hl as (w'' & Hl). discriminate Hl.
 Qed.

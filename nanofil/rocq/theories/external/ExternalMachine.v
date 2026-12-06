@@ -94,6 +94,7 @@ Proof.
   - destruct H as (x & -> & _). eexists. reflexivity.
   - subst xs. eexists. reflexivity.
   - eexists. reflexivity.
+  - contradiction H.
 Qed.
 
 (** When an external call returns a list of words, [external_env] converts

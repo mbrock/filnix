@@ -134,7 +134,7 @@ Qed.
     pointer named by [check_fact] is an operand used by instruction i. *)
 Lemma check_fact_uses : forall i fa y, check_fact i = Some fa -> f_p fa = Tmp y -> In y (inst_uses i).
 Proof.
-  intros i fa y H Hy. destruct i as [q k o args | | | | | | | | ]; try discriminate H.
+  intros i fa y H Hy. destruct i as [q k o args | | | | | | | | | | ]; try discriminate H.
   destruct k, o; try discriminate H;
     destruct args as [|a1 [|a2 [|a3 [|a4 args]]]]; simpl in H; try discriminate H;
     injection H as <-; simpl in Hy; subst; apply value_temps_in; simpl; auto.
@@ -155,13 +155,13 @@ Proof.
     split; [right; eauto|]. intros fa Hfa. apply evidence_after_incl in Hfa as [<- | Hfa]; [right; reflexivity|].
     left. exact (evidence_after_incl _ _ _ Hfa).
   - destruct (is_check_local i) eqn:Hcl.
-    + destruct i as [q k o args | | | | | | | | ]; try discriminate Hcl.
+    + destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hcl.
       destruct k; try discriminate Hcl; destruct o; try discriminate Hcl;
         destruct args; try discriminate Hcl.
       destruct (checked_inst_rest_local_cov _ _ _ _ _ _ _ _ _ _ _ Hc) as (access & -> & _ & ->).
       split; [right; eauto|]. intros fa Hfa. left. exact (kill_incl _ _ _ (evidence_after_incl _ _ _ Hfa)).
     + destruct (is_check_function i) eqn:Hcf.
-      * destruct i as [q k o args | | | | | | | | ]; try discriminate Hcf.
+      * destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hcf.
         destruct k; try discriminate Hcf; destruct o; try discriminate Hcf.
         destruct (checked_inst_rest_function_rest _ _ _ _ _ _ _ Hc) as (-> & r & cargs & ->).
         split; [right; eauto | intros fa []].
@@ -545,7 +545,7 @@ Proof.
     rewrite He. apply facts_hold_cons; [exact Hb|]. apply facts_hold_cons; [exact Ha|].
     eapply evidence_after_holds; eauto.
   - destruct (is_check_local i) eqn:Hcl.
-    + destruct i as [q k o args | | | | | | | | ]; try discriminate Hcl.
+    + destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hcl.
       destruct k; try discriminate Hcl; destruct o; try discriminate Hcl;
         destruct args; try discriminate Hcl.
       specialize (Hl eq_refl).
@@ -557,7 +557,7 @@ Proof.
       split; [reflexivity|]. rewrite He. apply facts_hold_cons; [exact Hq|].
       eapply facts_hold_kill; [reflexivity | exact Hag | exact Hl].
     + destruct (is_check_function i) eqn:Hcf.
-      * destruct i as [q k o args | | | | | | | | ]; try discriminate Hcf.
+      * destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hcf.
         destruct k; try discriminate Hcf; destruct o; try discriminate Hcf.
         destruct (checked_inst_rest_function_rest _ _ _ _ _ _ _ Hc) as (-> & r & cargs & ->).
         destruct (check_function_step _ _ _ _ _ _ _ _ Hs) as (p & Hp & ->).

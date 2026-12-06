@@ -93,7 +93,7 @@ Lemma inst_unchecked_source : forall ge fr m i w,
      ge_free ge x m = Some (RUnchecked w, m')).
 Proof.
   intros ge fr m i w H.
-  destruct i as [q k o args | d o args lw | wd off v a | off v a es | r cl args | r cl args | x size | file line | tq].
+  destruct i as [q k o args | d o args lw | wd off v a | off v a es | r cl args | r cl args | x size | file line | tq | | fm fins fouts].
   - left. exists q, k, o, args. split; [reflexivity|].
     destruct (special_let o) eqn:Es.
     + exfalso. destruct o; try discriminate Es; cbn -[access_res function_check_res] in H.
@@ -127,6 +127,8 @@ Proof.
   - exfalso. simpl in H. cases H.
   - exfalso. simpl in H. discriminate H.
   - exfalso. simpl in H. discriminate H.
+  - exfalso. simpl in H. discriminate H.
+  - exfalso. simpl in H. cases H.
 Qed.
 
 (** ## Raw accesses go through a temporary
@@ -182,8 +184,10 @@ Proof.
 Qed.
 
 (** When a function return finishes the entire program run, [return_step]
-    propagates the callee's own return outcome unchanged. *)
-Lemma return_step_done : forall c o o', return_step c o = Done o' -> o' = o.
+    propagates the callee's own return outcome unchanged. The one
+    exception is a caller that reads more words than a `c: zreturn`
+    callee returned, which traps with [ReturnSize]. *)
+Lemma return_step_done : forall c o o', return_step c o = Done o' -> o' = o \/ o' = Trap ReturnSize.
 Proof.
   unfold return_step, or_stuck. intros c o o' H. cases H.
   all: repeat match goal with
@@ -191,7 +195,7 @@ Proof.
               | E : ?x = Done _ |- _ => is_var x; subst x
               | E : context [match _ with _ => _ end] |- _ => progress cases E
               end.
-  all: congruence.
+  all: first [left; congruence | right; congruence].
 Qed.
 
 (** When a C function fails an unchecked operation in a healthy frame,
@@ -213,7 +217,8 @@ Proof.
   - exfalso. unfold jump_step, edge_step, or_stuck in H. rewrite Hd in H. cbv zeta in H. cases H.
     all: repeat match goal with
                 | E : Some _ = Some _ |- _ => injection E as E
-                | E : return_step _ _ = Done _ |- _ => apply return_step_done in E; discriminate E
+                | E : return_step _ _ = Done _ |- _ =>
+                    apply return_step_done in E; destruct E as [E | E]; discriminate E
                 | E : ?x = Done _ |- _ => is_var x; subst x
                 | E : context [match _ with _ => _ end] |- _ => progress cases E
                 end.

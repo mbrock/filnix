@@ -488,7 +488,7 @@ Proof.
   - destruct Hb as [E | Hb]; [injection E as -> _ _; exact (Hdom n eq_refl Ho)|].
     destruct p as [x | c | g]; try contradiction.
     destruct (lookup x (single_definitions f)) as [[| ph | i]|] eqn:Ex; try contradiction.
-    destruct i as [ | d o args lw | | | | | | | ]; try contradiction.
+    destruct i as [ | d o args lw | | | | | | |  | | ]; try contradiction.
     destruct lw as [| b']; try contradiction.
     destruct (flight_term o args b') as [[ov sign]|]; [|contradiction].
     destruct (offset_interval _ ov L) as [[olo ohi]|]; [|contradiction].
@@ -692,7 +692,7 @@ Lemma alias_source : forall ge fr m i w,
   (exists q lo hi rs al a1 a2, i = Let q A (CheckLimit lo hi rs al) [a1; a2] /\ w = WhyLimit).
 Proof.
   intros ge fr m i w Ht H Hw.
-  destruct i as [q k o args | d o args lw | wd off v a | off v a es | r cl args | r cl args | x size | x y | tq].
+  destruct i as [q k o args | d o args lw | wd off v a | off v a es | r cl args | r cl args | x size | x y | tq | | fm fins fouts].
   - destruct (special_let o) eqn:Es; [destruct o; try discriminate Es; destruct k; discriminate Ht|].
     rewrite inst_step_let in H by exact Es. cbv zeta in H.
     destruct (op_arg_classes o k) as [cls|]; [|discriminate H]. simpl in H.
@@ -718,6 +718,8 @@ Proof.
   - discriminate Ht.
   - exfalso. simpl in H. discriminate H.
   - exfalso. simpl in H. discriminate H.
+  - discriminate Ht.
+  - discriminate Ht.
 Qed.
 
 (** To prove that pointer reuse never fails with an alias error in a
@@ -917,13 +919,13 @@ Proof.
     right. exists access. split; [reflexivity|].
     destruct (proof_use_cases _ _ _ _ _ _ Hu) as [-> | Hu']; [right; right; eauto | left; exact (Hcov _ _ _ _ _ _ Hu')].
   - destruct (is_check_local i) eqn:Hcl.
-    + destruct i as [q k o args | | | | | | | | ]; try discriminate Hcl.
+    + destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hcl.
       destruct k; try discriminate Hcl; destruct o; try discriminate Hcl;
         destruct args; try discriminate Hcl.
       destruct (checked_inst_rest_local_cov _ _ _ _ _ _ _ _ _ _ _ Hc) as (access & -> & Hu & _).
       right. exists access. split; [reflexivity | left; exact (Hcov _ _ _ _ _ _ Hu)].
     + destruct (is_check_function i) eqn:Hcf.
-      * destruct i as [q k o args | | | | | | | | ]; try discriminate Hcf.
+      * destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hcf.
         destruct k; try discriminate Hcf; destruct o; try discriminate Hcf.
         destruct (checked_inst_rest_function_rest _ _ _ _ _ _ _ Hc) as (_ & r & cargs & ->).
         right. eexists. split; [reflexivity | right; left; eauto].
@@ -1030,14 +1032,14 @@ Proof.
   2: {
     rewrite (doomed_result_other _ _ _ _ _ Ea) in H.
     destruct out as [e l m' | oc | g xs pd | q k | x]; try (injection H as <-; left; reflexivity).
-    destruct oc as [x | xs | | | t | why | why | ]; try (injection H as <-; left; reflexivity).
+    destruct oc as [x | xs | | | t | why | why | | ]; try (injection H as <-; left; reflexivity).
     destruct (fr_doomed fr) as [w0|] eqn:Ed; [|injection H as <-; left; reflexivity].
     destruct why; injection H as <-; first [left; reflexivity | right; right; eauto]. }
-  destruct i as [d k o args | | | | | | | | ]; try discriminate Ea. destruct k; try discriminate Ea.
+  destruct i as [d k o args | | | | | | | | | | ]; try discriminate Ea. destruct k; try discriminate Ea.
   destruct o; try discriminate Ea. destruct args as [|v [|v' args]]; try discriminate Ea.
   unfold doomed_result in H.
   destruct out as [e l m' | oc | g xs pd | q k | x]; try (injection H as <-; left; reflexivity).
-  destruct oc as [x | xs | | | t | why | why | ]; try (injection H as <-; left; reflexivity).
+  destruct oc as [x | xs | | | t | why | why | | ]; try (injection H as <-; left; reflexivity).
   - destruct why; try (injection H as <-; left; reflexivity).
     destruct (value_x ge (fr_env fr) P v) as [p|] eqn:Ev; [|discriminate H]. simpl in H. injection H as <-.
     right. left. do 9 eexists. split; [reflexivity|]. split; [reflexivity|]. split; [exact Ev|].
@@ -1058,7 +1060,7 @@ Proof.
   intros f q p H.
   destruct (lookup_some_in _ _ _ _ H) as (q' & Eq & Hin). apply name_eqb_true in Eq. subst q'.
   unfold proof_pointers in Hin. apply in_flat_map in Hin as (b & Hb & Hin). apply in_flat_map in Hin as (i & Hi & Hin).
-  destruct i as [q0 k o args | | | | | | | | ]; try destruct Hin.
+  destruct i as [q0 k o args | | | | | | | | | | ]; try destruct Hin.
   destruct k; try destruct Hin.
   destruct (proof_pointer o args) as [p0|] eqn:Ep; [|destruct Hin].
   destruct (once_has (single_definitions f) q0) eqn:Ho; [|destruct Hin].
@@ -1173,17 +1175,17 @@ Proof.
   { intros o' Hg Hf. rewrite Hd in Hg. destruct o'; injection Hg as <-; simpl in Hf; try discriminate Hf;
       injection Hf as <-; auto. }
   destruct (ahead_inst i) eqn:Ea.
-  - destruct i as [d k o args | | | | | | | | ]; try discriminate Ea. destruct k; try discriminate Ea.
+  - destruct i as [d k o args | | | | | | | | | | ]; try discriminate Ea. destruct k; try discriminate Ea.
     destruct o; try discriminate Ea. destruct args as [|v [|v' args]]; try discriminate Ea.
     unfold doomed_result in H.
     destruct out as [e l m' | oc | g xs pd | q k | x]; try (injection H as <-; discriminate Ho).
-    destruct oc as [x | xs | | | t | r0 | r0 | ]; try (injection H as <-; discriminate Ho).
+    destruct oc as [x | xs | | | t | r0 | r0 | | ]; try (injection H as <-; discriminate Ho).
     + destruct r0; try (injection H as <-; discriminate Ho).
       destruct (value_x _ _ _ _); simpl in H; [injection H as <-; discriminate Ho | discriminate H].
     + exact (G r0 H Ho).
   - rewrite (doomed_result_other _ _ _ _ _ Ea) in H.
     destruct out as [e l m' | oc | g xs pd | q k | x]; try (injection H as <-; discriminate Ho).
-    destruct oc as [x | xs | | | t | r0 | r0 | ]; try (injection H as <-; discriminate Ho).
+    destruct oc as [x | xs | | | t | r0 | r0 | | ]; try (injection H as <-; discriminate Ho).
     exact (G r0 H Ho).
 Qed.
 
@@ -1535,7 +1537,7 @@ Proof.
   destruct (ahead_accepted _ _ Hnd Em) as (b2 & k2 & i2 & Hb2 & Hk2 & _ & Hacc).
   change (fr_fn (c_frame c)) with f in Hb2, Hk2, Hacc. change (single_definitions f) with once in Hacc.
   unfold ahead_accepts in Hacc.
-  destruct i2 as [q2 c2 o2 args2 | | | | | | | | ]; try discriminate Hacc.
+  destruct i2 as [q2 c2 o2 args2 | | | | | | | | | | ]; try discriminate Hacc.
   destruct c2; try discriminate Hacc. destruct o2; try discriminate Hacc.
   destruct args2 as [|p2 [|p3 args2]]; try discriminate Hacc.
   match type of Hacc with context [if ?cond then _ else _] => destruct cond eqn:Ex end;

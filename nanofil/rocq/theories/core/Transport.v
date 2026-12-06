@@ -322,11 +322,58 @@ Definition darg (t : term) : option arg :=
     arguments into a list of [arg] values. *)
 Definition dargs (t : term) : option (list arg) := let* ts := dlist t in map_option darg ts.
 
+(** Given a ground [term], [dfixed_op] decodes the mnemonic atom of a
+    fixed-register `asm_fixed` instruction into a [fixed_op], or
+    returns `None` for any mnemonic outside asm_fixed_regs/3. *)
+Definition dfixed_op (t : term) : option fixed_op :=
+  match t with
+  | TAtom "cpuid" => Some FxCpuid
+  | TAtom "xgetbv" => Some FxXgetbv
+  | TAtom "rdtsc" => Some FxRdtsc
+  | TAtom "rdtscp" => Some FxRdtscp
+  | TAtom "lfence" => Some FxLfence
+  | TAtom "sfence" => Some FxSfence
+  | TAtom "pause" => Some FxPause
+  | _ => None
+  end.
+
+(** Given a ground [term], [dfixed_reg] decodes one of the register
+    atoms `a`, `b`, `c`, and `d` into a [fixed_reg]. *)
+Definition dfixed_reg (t : term) : option fixed_reg :=
+  match t with
+  | TAtom "a" => Some GpA
+  | TAtom "b" => Some GpB
+  | TAtom "c" => Some GpC
+  | TAtom "d" => Some GpD
+  | _ => None
+  end.
+
+(** Given a ground [term], [dfixed_in] decodes an `R-V` input pair of
+    a fixed-register instruction into its register and operand. *)
+Definition dfixed_in (t : term) : option (fixed_reg * value) :=
+  let* xs := dapp "-" 2 t in
+  match xs with [r; v] => let* r' := dfixed_reg r in let* v' := dvalue v in Some (r', v')
+           | _ => None end.
+
+(** Given a ground [term], [dfixed_out] decodes an `R-tmp(D)` output
+    pair of a fixed-register instruction into its register and the
+    temporary it defines. *)
+Definition dfixed_out (t : term) : option (fixed_reg * name) :=
+  let* xs := dapp "-" 2 t in
+  match xs with [r; d] => let* r' := dfixed_reg r in let* d' := dtmp d in Some (r', d')
+           | _ => None end.
+
 (** Given a ground [term], [dinst] decodes a single IR instruction in
     the [[core-subset|core subset]] into an [inst], or returns `None`
     when the instruction uses an operation or form outside the subset. *)
 Definition dinst (t : term) : option inst :=
   match t with
+  | TAtom "fence" => Some Fence
+  | TApp "asm_fixed" [m; TList ins; TList outs] =>
+      let* m' := dfixed_op m in
+      let* ins' := map_option dfixed_in ins in
+      let* outs' := map_option dfixed_out outs in
+      Some (AsmFixed m' ins' outs')
   | TApp "let" [d; k; o; TList args] =>
       let* d' := dtmp d in let* k' := dclass k in let* o' := dop o in
       let* args' := map_option dvalue args in Some (Let d' k' o' args')
@@ -413,11 +460,12 @@ Definition dblock (t : term) : option block :=
   end.
 
 (** Given a ground [term], [dret] decodes a function's return-type
-    specification into [RVoid], a multi-word [RTuple], or a single
-    return class [RClass]. *)
+    specification into [RVoid], a `c: zreturn` [RData], a multi-word
+    [RTuple], or a single return class [RClass]. *)
 Definition dret (t : term) : option ret_type :=
   match t with
   | TAtom "void" => Some RVoid
+  | TAtom "data" => Some RData
   | TApp "tuple" [TList ks] =>
       let* ks' := map_option dclass ks in
       if forallb (fun k => match k with L | P | Single | Double => true | _ => false end) ks'
@@ -574,6 +622,7 @@ Definition eoutcome (o : outcome) : term :=
   | Trap r => TApp "trap" [ereason r]
   | Unchecked r => TApp "unchecked" [ereason r]
   | OutOfFuel => TAtom "out_of_fuel"
+  | RetData xs => TApp "data" [TList (map eword xs)]
   end.
 
 (** ## Judging a line

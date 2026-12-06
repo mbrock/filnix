@@ -735,7 +735,7 @@ Proof.
       cbn [step_uinst negb];
       repeat match goal with |- context [let '(_,_) := ?e in _] => destruct e end;
       try solve [eapply shape_pair; [left; reflexivity|reflexivity|uses_subset|uses_subset]].
-    destruct i as [d k o vs| | | |r cal args| | | |]; cbn [step_core_inst];
+    destruct i as [d k o vs| | | |r cal args| | | | | | ]; cbn [step_core_inst];
       try solve [apply shape_single; [reflexivity|apply incl_refl]].
     + destruct k; try solve [apply shape_single; [reflexivity|apply incl_refl]].
       destruct o; try solve [apply shape_single; [reflexivity|apply incl_refl]];
@@ -1042,7 +1042,10 @@ Local Ltac observe_with L step :=
 (** Pizlonation preserves the variadic flag used in direct-call signatures. *)
 Local Lemma layout_va : forall filc drop uf f (L : func_layout filc drop uf f),
   variadic_func f = variadic_func (uskel_func uf).
-Proof. intros. unfold variadic_func. observe_with L step_uinst_va_args. Qed.
+Proof.
+  intros. unfold variadic_func. rewrite (same_ret _ _ _ _ L). cbn [uskel_func fn_ret].
+  f_equal. observe_with L step_uinst_va_args.
+Qed.
 (** The local-object check sees the same presence or absence of setjmp after
     expansion. *)
 Local Lemma layout_setjmp : forall filc drop uf f (L : func_layout filc drop uf f),
@@ -1099,7 +1102,7 @@ Proof.
     { destruct filc; cbn [uvalid_inst negb] in V; repeat rewrite andb_true_iff in V;
       apply negb_true_iff; tauto. }
     destruct filc; cbn [step_uinst negb] in I.
-    + destruct j as [d k o args| | | |r cal args| | | |]; cbn [step_core_inst] in I;
+    + destruct j as [d k o args| | | |r cal args| | | | | | ]; cbn [step_core_inst] in I;
         try solve [destruct I as [<-|[]]; discriminate].
       * destruct k; try (destruct I as [<-|[]]; destruct o; discriminate).
         destruct o; try solve [destruct I as [<-|[]]; discriminate].
@@ -1338,7 +1341,7 @@ Proof.
   intros f g ds es j R L Ext H. destruct j; cbn [valid_jump] in *; rewrite <- ?L, <- ?R;
     try assumption.
   - repeat rewrite andb_true_iff in *. intuition eauto using valid_use_mono.
-  - destruct (fn_ret f); try discriminate. eapply valid_use_mono; eauto.
+  - destruct (fn_ret f); try discriminate; eapply valid_use_mono; eauto.
   - destruct (fn_ret f); try discriminate. apply andb_true_iff in H as [Len H].
     apply andb_true_iff. split; auto. rewrite forallb_forall in *. eauto using valid_use_mono.
 Qed.
@@ -1370,7 +1373,7 @@ Proof.
   destruct u as [i| |d k lt a| | | |w v a| | | |d k lt x off| |w v x off];
     cbn [step_uinst negb]; repeat match goal with |- context [let '(_,_) := ?v in _] => destruct v end;
     try reflexivity.
-  destruct i as [d k o vs| | | |res cal args| | | |]; cbn [step_core_inst]; try exact H.
+  destruct i as [d k o vs| | | |res cal args| | | | | | ]; cbn [step_core_inst]; try exact H.
   - destruct k; try reflexivity. destruct o; try reflexivity;
       destruct vs as [|a [|b [|c rest]]]; try reflexivity; destruct a; reflexivity.
   - destruct cal; try exact H. cbn [core snd forallb call_test andb] in H |- *.
@@ -1544,7 +1547,7 @@ Proof.
   pose proof (layout_valid_block _ _ _ _ _ L md Sig Init Look Fresh Bs) as Blocks.
   split; [|exists doms; auto]. repeat rewrite andb_true_iff. repeat split.
   - rewrite (same_linkage _ _ _ _ L). exact Link.
-  - rewrite (same_ret _ _ _ _ L). exact Ret.
+  - rewrite (same_ret _ _ _ _ L). destruct (ufn_ret uf); [exact Ret|exact Ret|exact Ret|reflexivity].
   - apply negb_true_iff. eapply layout_extended; [exact L|now apply negb_true_iff].
   - rewrite <- Dst. change (no_dups (labels f) = true). rewrite <- (proj1 (proj2 (layout_cfg _ _ _ _ L))). unfold labels. rewrite Src. exact LabelsOk.
   - exact Classes.
@@ -1945,7 +1948,7 @@ Proof.
         cbn [uinst_temp_defs] in Hd; try contradiction;
         unfold uvalid_inst in Hvi0; destruct filc; cbn [negb] in Hvi0; try discriminate.
       * apply andb_true_iff in Hvi0 as [Hnc Hv].
-        destruct i as [d k o args | | | | r cl args | | | |];
+        destruct i as [d k o args | | | | r cl args | | | | | |];
           cbn [inst_temp_defs] in Hd; try contradiction.
         -- destruct Hd as [E|[]]. injection E as -> ->.
            exact (valid_unchecked_let_not_a _ _ _ _ _ Hnc Hv).
@@ -1954,11 +1957,12 @@ Proof.
            specialize (Hpi (Call r cl args) ltac:(cbn [uskel_block b_insts]; apply in_flat_map; exists (UCore (Call r cl args)); split; [exact Hui|now left])).
            apply andb_true_iff in Hpi as [Hr _]. rewrite forallb_forall in Hr.
            specialize (Hr _ Hd). discriminate Hr.
-        -- discriminate Hnc.
+        -- first [discriminate Hnc | (apply in_map_iff in Hd as [ro [E _]]; discriminate E)].
+        -- first [discriminate Hnc | (apply in_map_iff in Hd as [ro [E _]]; discriminate E)].
       * apply andb_true_iff in Hvi0 as [Hvi0 Hv].
         apply andb_true_iff in Hvi0 as [Hvi0 _].
         apply andb_true_iff in Hvi0 as [Hnc _].
-        destruct i as [d k o args | | | | r cl args | | | |];
+        destruct i as [d k o args | | | | r cl args | | | | | |];
           cbn [inst_temp_defs] in Hd; try contradiction.
         -- destruct Hd as [E|[]]. injection E as -> ->.
            exact (valid_unchecked_let_not_a _ _ _ _ _ Hnc Hv).
@@ -1967,7 +1971,8 @@ Proof.
            specialize (Hpi (Call r cl args) ltac:(cbn [uskel_block b_insts]; apply in_flat_map; exists (UCore (Call r cl args)); split; [exact Hui|now left])).
            apply andb_true_iff in Hpi as [Hr _]. rewrite forallb_forall in Hr.
            specialize (Hr _ Hd). discriminate Hr.
-        -- discriminate Hnc.
+        -- first [discriminate Hnc | (apply in_map_iff in Hd as [ro [E _]]; discriminate E)].
+        -- first [discriminate Hnc | (apply in_map_iff in Hd as [ro [E _]]; discriminate E)].
       * destruct Hd as [E|[]]. discriminate E.
       * destruct Hd as [E|[]]. injection E as -> ->.
         apply andb_true_iff in Hvi0 as [Ho _]. destruct lt; discriminate Ho.
@@ -2079,7 +2084,7 @@ Proof.
   pose proof (layout_defs _ _ _ _ _ L V) as Htd.
   set (gs := flat_map (fun b => flat_map (generated filc) (rows b)) (blocks _ _ _ _ L)) in *.
   unfold unique_proof_defs_func. apply forallb_forall. intros b Hb.
-  apply forallb_forall. intros i Hi. destruct i as [q [] o args| | | | | | | |]; try reflexivity.
+  apply forallb_forall. intros i Hi. destruct i as [q [] o args| | | | | | | | | |]; try reflexivity.
   assert (Hq_td : In (q, A) (temp_defs f)).
   { unfold temp_defs. apply in_or_app. right. apply in_flat_map. exists b. split; [exact Hb|].
     apply in_or_app. right. apply in_flat_map. exists (Let q A o args). split; [exact Hi|now left]. }

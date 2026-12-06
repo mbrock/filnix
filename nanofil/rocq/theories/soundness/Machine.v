@@ -476,7 +476,7 @@ Lemma return_step_kept : forall c o c', return_step c o = Next c' -> kept (c_mem
 Proof.
   unfold return_step. intros c o c' H. apply or_stuck_next in H.
   cases H; inversion H; subst; simpl.
-  match goal with E : invalidate_locals _ _ = Some _ |- _ => exact (invalidate_locals_kept _ _ _ E) end.
+  all: match goal with E : invalidate_locals _ _ = Some _ |- _ => exact (invalidate_locals_kept _ _ _ E) end.
 Qed.
 
 (** A jump changes memory as [kept] allows: only a return changes it

@@ -72,7 +72,7 @@ Definition failure (o : outcome) : Prop :=
   match o with
   | Trap why => ~ refusal why
   | Unchecked _ | UB _ | Unreachable => True
-  | Ret _ | Rets _ | RetVoid | OutOfFuel => False
+  | Ret _ | Rets _ | RetVoid | RetData _ | OutOfFuel => False
   end.
 
 (** A machine configuration satisfies [fails] when its next [[step]]

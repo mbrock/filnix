@@ -891,7 +891,7 @@ Proof.
   destruct (memo_lookup n k m); [reflexivity|].
   destruct (dep <? 32); [|reflexivity].
   destruct (edits n) as [a b E| |fa F]; [destruct E|reflexivity|].
-  - destruct x as [|ph|[dst cls o args| | | | | | | |]]; try reflexivity.
+  - destruct x as [|ph|[dst cls o args| | | | | | | | | |]]; try reflexivity.
     destruct (name_eqb dst n && class_eqb cls k); [|reflexivity].
     rewrite (HalfCheckProof.op_interval_ext _ _ o args k m (fun v k m => IH v k (dep+1) m)).
     reflexivity.
@@ -909,7 +909,7 @@ Proof.
   revert p lo hi. induction fuel as [|fuel IH]; intros [n|c|g] lo hi;
     cbn [guard_chain_go]; try reflexivity. f_equal.
   destruct (edits n) as [a b E| |fa F]; [destruct E|reflexivity|reflexivity];
-    try reflexivity. destruct x as [|ph|[|dst o args lw| | | | | | |]]; try reflexivity.
+    try reflexivity. destruct x as [|ph|[|dst o args lw| | | | | | | | |]]; try reflexivity.
   destruct lw as [|base]; [reflexivity|]. destruct (flight_term o args base) as [[ov sg]|];
     [|reflexivity]. rewrite edit_interval. destruct (offset_interval once ov L) as [[l h]|];
     [|reflexivity]. destruct (sg =? 1); apply IH.
@@ -924,7 +924,7 @@ Proof.
   revert p. induction fuel as [|fuel IH]; intros [n|c|g]; unfold lower_chain; fold lower_chain;
     try reflexivity. f_equal. destruct (edits n) as [a b E| |fa F];
     [destruct E|reflexivity|reflexivity]; try reflexivity.
-  destruct x as [|ph|[|dst o args lw| | | | | | |]]; try reflexivity.
+  destruct x as [|ph|[|dst o args lw| | | | | | | | |]]; try reflexivity.
   destruct lw; [reflexivity|apply IH].
 Qed.
 
@@ -939,7 +939,7 @@ Proof.
   revert p lo hi. induction fuel as [|fuel IH]; intros p lo hi P H;
     cbn [guard_chain_go] in H; destruct H as [<-|H]; auto; try contradiction.
   destruct p as [n| |]; try contradiction.
-  destruct (lookup n once) as [[|ph|[|dst o args lw| | | | | | |]]|] eqn:Q;
+  destruct (lookup n once) as [[|ph|[|dst o args lw| | | | | | | | |]]|] eqn:Q;
     try contradiction. destruct lw as [|base]; [contradiction|].
   destruct (flight_term o args base) as [[ov sg]|]; [|contradiction].
   destruct (offset_interval once ov L) as [[l h]|]; [|contradiction].
@@ -979,7 +979,7 @@ Proof.
   destruct g as [n| |]; [|reflexivity|reflexivity]. unfold guard_covers.
   pose proof (edits n) as E. remember (lookup n once) as a eqn:Q in E |- *.
   remember (lookup n once') as b in E |- *. destruct E as [x y D| |fa F];
-    [destruct D|reflexivity|reflexivity]; try query_refl; try (destruct k; reflexivity). destruct x as [|ph|[dst k o args| | | | | | | |]]; try query_refl.
+    [destruct D|reflexivity|reflexivity]; try query_refl; try (destruct k; reflexivity). destruct x as [|ph|[dst k o args| | | | | | | | | |]]; try query_refl.
   destruct k; try query_refl. destruct o; try query_refl.
   destruct args as [|[base| |] [|]]; try query_refl.
   rewrite (ptr_kept base), edit_guard_chain; [reflexivity|eapply span_ptr; eauto].
@@ -991,7 +991,7 @@ Proof.
   destruct u as [n| |]; [|reflexivity|reflexivity]. unfold limit_covers.
   pose proof (edits n) as E. remember (lookup n once) as a eqn:Q in E |- *.
   remember (lookup n once') as b in E |- *. destruct E as [x y D| |fa F];
-    [destruct D|reflexivity|reflexivity]; try query_refl; try (destruct k; reflexivity). destruct x as [|ph|[dst k o args| | | | | | | |]]; try query_refl.
+    [destruct D|reflexivity|reflexivity]; try query_refl; try (destruct k; reflexivity). destruct x as [|ph|[dst k o args| | | | | | | | | |]]; try query_refl.
   destruct k; try query_refl. destruct o; try query_refl.
   destruct args as [|[base| |] [|]]; try query_refl.
   rewrite (ptr_kept base), edit_lower_chain; [reflexivity|eapply limit_ptr; eauto].
@@ -1122,7 +1122,7 @@ Local Ltac block_observation :=
 
 Local Lemma layout_variadic f g : edited_func f g -> variadic_func g = variadic_func f.
 Proof.
-  intros (_ & _ & _ & _ & B). unfold variadic_func.
+  intros (_ & _ & Hr & _ & B). unfold variadic_func. rewrite Hr. f_equal.
   induction B as [|b c bs cs (_ & _ & _ & T) _ IH]; cbn [existsb]; [reflexivity|].
   rewrite IH. f_equal. block_observation.
 Qed.
@@ -1713,7 +1713,7 @@ Proof.
   end.
   { induction ins as [|i ins IH]; intros j acc; [now rewrite app_nil_r|].
     cbn [fold_left getters_at]. rewrite IH.
-    destruct i as [dst cls o args| | | | | | | |]; try reflexivity.
+    destruct i as [dst cls o args| | | | | | | | | |]; try reflexivity.
     destruct cls; try reflexivity. destruct o; try reflexivity.
     destruct args as [|[| |g] [|]]; try reflexivity.
     unfold getter. destruct (local_global md g); [rewrite <- app_assoc|]; reflexivity. }
@@ -1722,7 +1722,7 @@ Qed.
 
 Local Lemma getter_rewrite md md' i : Forall2 edited_item md md' -> getter md' i = getter md i.
 Proof.
-  intro H. destruct i as [d k o args| | | | | | | |]; try reflexivity.
+  intro H. destruct i as [d k o args| | | | | | | | | |]; try reflexivity.
   destruct k; try reflexivity. destruct o; try reflexivity.
   destruct args as [|[| |g] [|]]; try reflexivity. unfold getter.
   now rewrite (layout_local_global _ _ _ H).
@@ -2284,7 +2284,7 @@ Local Lemma jump_kept f ls b :
   fn_blocks f = map source_block ls -> temp_classes_ok (temp_defs f) = true ->
   (match fn_ret f with RTuple ks => (length ks =? 2)%nat &&
       forallb (fun k => existsb (class_eqb k) [L;P;Single;Double]) ks
-     | RClass k => any_class k | RVoid => true end) = true ->
+     | RClass k => any_class k | RVoid => true | RData => true end) = true ->
   valid_jump f (temp_defs f) (b_jump b) = true -> forall n, In n (jump_uses (b_jump b)) -> kept_name ls n.
 Proof.
   intros F TC R V n U. destruct (b_jump b) as [|v t u|v|vs| |]; try contradiction.
@@ -2292,9 +2292,10 @@ Proof.
     apply andb_true_iff in V as [V _]. apply andb_true_iff in V as [V _].
     apply (ordinary_name _ _ _ W F TC); [discriminate|exact V].
   - destruct v as [x| |]; try contradiction. destruct U as [<-|[]].
-    cbn [valid_jump] in V. destruct (fn_ret f) as [k| |ks]; try discriminate.
-    eapply ordinary_name; [exact F|exact TC| |exact V]. intros ->; discriminate.
-  - cbn [valid_jump] in V. destruct (fn_ret f) as [k| |ks]; try discriminate.
+    cbn [valid_jump] in V. destruct (fn_ret f) as [k| |ks|]; try discriminate.
+    + eapply ordinary_name; [exact F|exact TC| |exact V]. intros ->; discriminate.
+    + eapply ordinary_name; [exact F|exact TC| |exact V]. discriminate.
+  - cbn [valid_jump] in V. destruct (fn_ret f) as [k| |ks|]; try discriminate.
     apply andb_true_iff in V as [Len V]. apply Nat.eqb_eq in Len.
     apply andb_true_iff in R as [_ R]. cbn [jump_uses] in U.
     apply in_flat_map in U as ([x| |] & Use & H); try contradiction. destruct H as [<-|[]].
@@ -2368,7 +2369,7 @@ Qed.
 Local Definition ret_ok f :=
   match fn_ret f with RTuple ks => (length ks =? 2)%nat &&
     forallb (fun k => existsb (class_eqb k) [L;P;Single;Double]) ks
-  | RClass k => any_class k | RVoid => true end.
+  | RClass k => any_class k | RVoid => true | RData => true end.
 
 Local Lemma block_input_types md f :
   forallb (valid_block md f (temp_defs f)) (fn_blocks f) = true -> body_types md f.
@@ -2473,7 +2474,7 @@ Local Lemma inst_same_classes md md' ds es i :
   valid_inst md' es i = valid_inst md ds i.
 Proof.
   intros Modules L0. destruct (layout_module_queries _ _ Modules) as [Sig [Init _]].
-  destruct i as [d k o vs|d o args lw|w off v a|off v a eff|r cl args|r cl args| | |q];
+  destruct i as [d k o vs|d o args lw|w off v a|off v a eff|r cl args|r cl args| | |q| |];
     try reflexivity.
   - assert (P : forall ks, forallb (fun kv => valid_use es (fst kv) (snd kv)) (combine ks vs) =
                   forallb (fun kv => valid_use ds (fst kv) (snd kv)) (combine ks vs)).
@@ -2503,6 +2504,13 @@ Proof.
     + apply PizlonateProof.forallb_same. intros a I. apply use_agrees. intros n Eq.
       apply L0,temps_operand. right. rewrite <- Eq. now apply in_map.
   - apply use_agrees. intros n E. injection E as <-. apply L0. now left.
+  - cbn [valid_inst]. unfold valid_fixed. destruct (fixed_regs _) as [reads writes].
+    f_equal. apply PizlonateProof.forallb_same. intros [r v] I. cbn [snd].
+    assert (Lv : forall n, v = Tmp n -> lookup n es = lookup n ds).
+    { intros n ->. apply L0. cbn [inst_uses]. apply temps_operand.
+      apply in_map_iff. exists (r, Tmp n). split; [reflexivity|exact I]. }
+    f_equal; [apply use_agrees; exact Lv|].
+    destruct v as [n| |]; try reflexivity. rewrite (Lv n eq_refl). reflexivity.
 Qed.
 
 Local Lemma jump_same_classes f g ds es j :
@@ -2512,7 +2520,7 @@ Local Lemma jump_same_classes f g ds es j :
 Proof.
   intros Labels Ret K. destruct j; cbn [valid_jump]; rewrite ?Labels,?Ret; try reflexivity.
   - f_equal. f_equal. apply use_agrees. intros n Eq. apply K,temps_operand. now left.
-  - destruct (fn_ret f); try reflexivity. apply use_agrees. intros n Eq. apply K,temps_operand. now left.
+  - destruct (fn_ret f); try reflexivity; apply use_agrees; intros n Eq; apply K,temps_operand; now left.
   - destruct (fn_ret f); try reflexivity. f_equal. apply paired_uses.
     intros n H; apply K,temps_operand,H.
 Qed.
@@ -2611,7 +2619,7 @@ Qed.
 Local Lemma limit_class md f n : body_types md f -> In n (limit_names f) -> In (n,L) (temp_defs f).
 Proof.
   intros V H. apply in_flat_map in H as (b & B & H). apply in_flat_map in H as (i & I & H).
-  destruct i as [d k o vs| | | | | | | |]; try contradiction. destruct o; try contradiction.
+  destruct i as [d k o vs| | | | | | | | | |]; try contradiction. destruct o; try contradiction.
   destruct H as [<-|[]]. specialize (V _ _ B I).
   assert (C : k = L).
   { destruct k; try reflexivity; cbn [valid_inst op_result_ok class_eqb] in V;
@@ -2689,7 +2697,7 @@ Local Lemma sources_once md ds n once once' i :
   (forall p, valid_use ds P (Tmp p) = true -> once_has once' p = once_has once p) ->
   sources_for n once' i = sources_for n once i.
 Proof.
-  intros V H P0. destruct i as [q k o vs| | | | | | | |]; try reflexivity.
+  intros V H P0. destruct i as [q k o vs| | | | | | | | | |]; try reflexivity.
   destruct k; try reflexivity. unfold sources_for,renew_source.
   fold (renew_args o vs). destruct (renew_args o vs) as [[[[p lo] hi] al]|] eqn:E; [|reflexivity].
   rewrite (P0 _ (renew_args_typed _ _ _ _ _ _ _ _ _ E V)).
@@ -2871,7 +2879,7 @@ Local Definition paired_rest s kind rest live :=
   | [] => None end.
 
 Local Ltac form_cases i :=
-  destruct i as [dst cls o args| | | | | | | |]; try solve [reflexivity|discriminate];
+  destruct i as [dst cls o args| | | | | | | | | |]; try solve [reflexivity|discriminate];
   destruct cls; try solve [reflexivity|discriminate]; destruct o; try solve [reflexivity|discriminate];
   destruct args as [|v1 [|v2 [|v3 [|v4 vs]]]]; try solve [reflexivity|discriminate].
 
@@ -2881,10 +2889,10 @@ Proof. intro H. form_cases i. Qed.
 Local Lemma following_form k acc : following k acc = true -> form acc = Ordinary.
 Proof.
   destruct k as [| |fa how|q sz r al|q]; try discriminate.
-  - destruct acc as [dst cls o args| | | | | | | |]; try reflexivity. destruct o; try reflexivity;
+  - destruct acc as [dst cls o args| | | | | | | | | |]; try reflexivity. destruct o; try reflexivity;
       intro H; try discriminate H; destruct cls; reflexivity.
   - unfold following. destruct (raw_access acc) as [[[[n x] off] need]|] eqn:E; [|discriminate].
-    destruct acc as [dst cls o args| | | | | | | |]; try reflexivity.
+    destruct acc as [dst cls o args| | | | | | | | | |]; try reflexivity.
     destruct o; try discriminate E; destruct cls; reflexivity.
   - destruct acc; try discriminate; reflexivity.
 Qed.
@@ -2898,7 +2906,7 @@ Local Opaque half_known.
 Local Lemma form_pair s i rest live : form i <> Ordinary -> form i <> Scheduled ->
   checked_inst_rest s i rest live = paired_rest s (form i) rest live.
 Proof.
-  intros N A0. destruct i as [q cls o args| | | | | | | |]; try solve [elim N; reflexivity].
+  intros N A0. destruct i as [q cls o args| | | | | | | | | |]; try solve [elim N; reflexivity].
   destruct cls; try solve [elim N; reflexivity]. all: destruct o; try solve [elim N; reflexivity | elim A0; reflexivity].
   all: try (destruct args as [|v1 [|v2 [|v3 [|v4 vs]]]]; try solve [elim N; reflexivity | elim A0; reflexivity]).
   all: cbn [form]; unfold paired_rest,allowed,following,added,justified,checked_inst_rest;
@@ -2923,7 +2931,7 @@ Local Lemma fresh_step md ds i rest : valid_inst md ds i = true ->
   | Scheduled => false
   | _ => match rest with [] => true | _::tail => PizlonateEvidenceProof.fresh_checks_insts tail end end.
 Proof.
-  intro V. destruct i as [q cls o args| | | | | | | |]; try reflexivity.
+  intro V. destruct i as [q cls o args| | | | | | | | | |]; try reflexivity.
   destruct cls; try reflexivity; destruct o; try reflexivity.
   all: destruct rest as [|acc tail]; try reflexivity;
     destruct args as [|v1 [|v2 [|v3 [|v4 vs]]]]; try reflexivity;
@@ -2935,7 +2943,7 @@ Proof. destruct fa; reflexivity. Qed.
 
 Local Lemma form_raw i : raw_access i <> None -> form i = Ordinary.
 Proof.
-  intro R. destruct i as [d cls o args| | | | | | | |]; try reflexivity.
+  intro R. destruct i as [d cls o args| | | | | | | | | |]; try reflexivity.
   destruct o; try solve [elim R; reflexivity]; destruct cls; reflexivity.
 Qed.
 
@@ -2950,7 +2958,7 @@ Proof.
   rewrite (checked_inst_rest_generic _ _ _ _ H) in E. rewrite (checked_inst_rest_generic _ _ _ _ H). unfold generic_rest in E |- *.
   rewrite R in E |- *. match type of E with (if ?ok then _ else _) = _ => destruct ok; [|discriminate] end.
   injection E as <- _. split; auto. f_equal. f_equal.
-  destruct i as [d cls o args| | | | | | | |]; try reflexivity.
+  destruct i as [d cls o args| | | | | | | | | |]; try reflexivity.
   destruct cls; try reflexivity; destruct o; try reflexivity.
   destruct args as [|[| |g] [|]]; try reflexivity. unfold repeated_getter.
   destruct (lookup d (s_getters s)); [destruct (name_eqb _ _)|]; reflexivity.
@@ -3020,7 +3028,7 @@ Proof. unfold overwrote. destruct (inst_def_first i); [apply tracks_filter|auto]
 Local Lemma ordinary_preserves md ds i :
   valid_inst md ds i = true -> form i = Ordinary -> transparent i = true -> evidence_preserving i = true.
 Proof.
-  intros V Fm T. destruct i as [dst cls o args| | | | | | | |]; try exact T.
+  intros V Fm T. destruct i as [dst cls o args| | | | | | | | | |]; try exact T.
   destruct cls; destruct o; try exact T; try discriminate T; try reflexivity;
     cbn [valid_inst op_result_ok class_eqb] in V; rewrite ?andb_false_r in V; try discriminate V.
   destruct args; [discriminate Fm|]. cbn [valid_inst op_arg_classes length Nat.eqb andb] in V.
@@ -3052,7 +3060,7 @@ Local Lemma form_dest i : match form i with
   | FunctionBounds _ => transparent i = false /\ forall rep, is_rep_getter rep i = false
   | _ => True end.
 Proof.
-  destruct i as [dst cls o args| | | | | | | |]; try exact I.
+  destruct i as [dst cls o args| | | | | | | | | |]; try exact I.
   destruct cls; destruct o; try exact I; try (split; reflexivity);
     destruct args as [|v1 [|v2 [|v3 [|v4 vs]]]]; first [exact I|reflexivity].
 Qed.
@@ -3060,7 +3068,7 @@ Qed.
 Local Lemma form_typed md ds i fa how : valid_inst md ds i = true -> form i = Bounds fa how ->
   valid_use ds P (f_p fa) = true.
 Proof.
-  intros V E. destruct i as [q cls o args| | | | | | | |]; try discriminate E.
+  intros V E. destruct i as [q cls o args| | | | | | | | | |]; try discriminate E.
   destruct cls; try discriminate E; destruct o; try discriminate E;
     destruct args as [|v1 [|v2 [|v3 [|v4 vs]]]]; try discriminate E;
     injection E as <- <-; cbn [f_p]; cbn [valid_inst op_arg_classes length combine forallb fst snd andb] in V;
@@ -3091,7 +3099,7 @@ Qed.
 
 Local Lemma following_no_getter s acc k : following k acc = true -> repeated_getter s acc = false.
 Proof.
-  destruct acc as [d cls o vs| | | | | | | |]; try reflexivity.
+  destruct acc as [d cls o vs| | | | | | | | | |]; try reflexivity.
   destruct cls; try reflexivity. destruct o; try reflexivity.
   destruct vs as [|[| |g] [|]]; try reflexivity. destruct k; discriminate.
 Qed.
@@ -3140,7 +3148,7 @@ Local Definition proof_args how :=
 Local Lemma form_reads i fa how v : form i = Bounds fa how ->
   In v (proof_args how) -> In v (match i with Let _ _ _ vs => vs | _ => [] end).
 Proof.
-  intro E. destruct i as [q cls o args| | | | | | | |]; try discriminate E.
+  intro E. destruct i as [q cls o args| | | | | | | | | |]; try discriminate E.
   destruct cls; try discriminate E; destruct o; try discriminate E;
     destruct args as [|v1 [|v2 [|v3 [|v4 vs]]]]; try discriminate E;
     injection E as <- <-; cbn [proof_args In]; tauto.
@@ -3149,7 +3157,7 @@ Qed.
 Local Lemma form_proof_reads i fa how n : form i = Bounds fa how ->
   In (Tmp n) (proof_args how) -> raw_access i = None /\ In n (inst_uses i).
 Proof.
-  intros E Read. destruct i as [q cls o vs| | | | | | | |]; try discriminate E.
+  intros E Read. destruct i as [q cls o vs| | | | | | | | | |]; try discriminate E.
   split.
   - destruct (raw_access _) eqn:R; auto. pose proof (form_raw (Let q cls o vs) ltac:(congruence)); congruence.
   - apply temps_operand. exact (form_reads _ _ _ _ E Read).
@@ -3417,7 +3425,7 @@ Qed.
 
 Local Lemma empty_getter i : is_rep_getter nm_empty i = false.
 Proof.
-  destruct i as [d cls o args| | | | | | | |]; try reflexivity.
+  destruct i as [d cls o args| | | | | | | | | |]; try reflexivity.
   destruct cls; try reflexivity; destruct o; try reflexivity.
   destruct args as [|[| |g] [|]]; reflexivity.
 Qed.
@@ -3426,7 +3434,7 @@ Local Lemma stage_getter md f doms s i :
   let gs := repeated_getters md f doms (single_definitions f) in
   s_getters s = gs -> is_rep_getter (nm_of_list gs) i = repeated_getter s i.
 Proof.
-  intros gs E. destruct i as [d cls o args| | | | | | | |]; try reflexivity.
+  intros gs E. destruct i as [d cls o args| | | | | | | | | |]; try reflexivity.
   destruct cls; try reflexivity. destruct o; try reflexivity.
   destruct args as [|[| |sym] [|]]; [reflexivity|reflexivity|reflexivity|reflexivity|reflexivity| |reflexivity].
   unfold repeated_getter,is_rep_getter. rewrite E. apply f_equal with (f:=fun x =>

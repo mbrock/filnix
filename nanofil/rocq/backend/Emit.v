@@ -239,6 +239,19 @@ Fixpoint buffer_words (cx : ctx) (ws : list word) (off : Z) : list line :=
       ++ buffer_words cx ws' (off + eight)
   end.
 
+(** As `abi_action(return_data(V))`: a `zreturn`.
+    `filc_prepare_to_return_with_data(thread, V, no origin)` copies the
+    words of V into the thread's call buffer and returns their byte
+    count, which `%rdx` carries out through the frame pop to the
+    generic entry. *)
+Definition return_data (cx : ctx) (v : value) : list line :=
+  flight_load cx v
+  ++ [ins "mov" "q" [reg "rax"; reg "rsi"]; ins "mov" "q" [reg "rcx"; reg "rdx"]]
+  ++ slot_load cx KThread "rdi"
+  ++ [ins "xor" "l" [reg "ecx"; reg "ecx"];
+      ins0 "call" [plt "filc_prepare_to_return_with_data"];
+      ins "mov" "q" [reg "rax"; reg "rdx"]].
+
 (** ## Jumps *)
 
 (** As `jump//3`: the code that ends the block from. *)
@@ -270,6 +283,7 @@ Definition jump_lines (cx : ctx) (from : name) (j : pjump) : list line :=
       load cx v1 L "d" ++ load cx v2 L "c" ++ frame_pop cx ++ success Registers
   | PReturnRegisters _ => todo "return_registers"
   | PReturnVoid p => frame_pop cx ++ success p
+  | PReturnData v => return_data cx v ++ frame_pop cx ++ success Registers
   end.
 
 (** ## Blocks *)

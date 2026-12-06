@@ -395,7 +395,8 @@ Proof using Type* Hfn Hbuiltin Hspecs.
   - destruct (call_core B0 B1 ρ1 st1 e X r g xs ws st' HM1 Wx Dx Ha) as (gf & callee & Hfind & Hcf & Hcore).
     iApply (wp_call_bind registry wi ge f e [] l r g args rest j ws gf callee with "[Hown HK]"); [done | done | done |].
     iNext. iApply (Hcore with "Hown"). iIntros (out e' Hret) "Hd". iExists _. iSplit.
-    + iPureIntro. rewrite /resume. cbn. rewrite Hret. done.
+    + iPureIntro. destruct out; try (exfalso; cbn in Hret; discriminate Hret).
+      all: unfold resume; cbn -[returned_env]; rewrite Hret; done.
     + iNext. iApply ("HK" with "Hd").
 Qed.
 
@@ -434,7 +435,8 @@ Proof using Type* Hfn Hspecs.
   - exact (conv_same ge gf r args ws e Hc Hp Hw Hws).
   - rewrite Hvar app_nil_r. exact Hcf.
   - iNext. iApply (Hcore with "Hown"). iIntros (out e' Hret) "Hd". iExists _. iSplit.
-    + iPureIntro. rewrite /resume. cbn. rewrite Hret. done.
+    + iPureIntro. destruct out; try (exfalso; cbn in Hret; discriminate Hret).
+      all: unfold resume; cbn -[returned_env]; rewrite Hret; done.
     + iNext. iApply ("HK" with "Hd").
 Qed.
 
@@ -622,7 +624,7 @@ Proof using Type* Hfn Hbuiltin Hspecs.
         iApply (IHrun _ _ s e1 Hno with "[Hown] HC"). by iApply (dst_intro with "Hown").
       * destruct (Hnz E) as (s & ρ' & -> & HMs).
         iApply (IHrun _ _ s e1 Hy with "[Hown] HC"). by iApply (dst_intro with "Hown").
-    + destruct (fn_ret f) as [k| |] eqn:Er; try discriminate.
+    + destruct (fn_ret f) as [k| | |] eqn:Er; try discriminate.
       destruct (avalue gobjs fnames k v st1) as [[x st2]|] eqn:Ev; [|discriminate].
       cbn [forallb leaf_ok] in Hl. apply andb_prop in Hl as [Hl _].
       destruct (avalue_sound guard ge gobjs fnames Hfn ρ _ st1 e1 X k v x st2 HM Ev)

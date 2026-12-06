@@ -723,9 +723,12 @@ Proof using Type.
   intros Hc Hp Hw Hx. apply all2_class_eq in Hc. pose proof (map_option_length _ _ _ Hx) as Lw.
   assert (La : length args = length (map fst (fn_params gf))).
   { rewrite <- Hc. unfold arg_classes. rewrite length_map. reflexivity. }
-  unfold indirect_call_conv. rewrite (proj2 (Nat.ltb_ge _ _)) by lia.
-  rewrite (proj2 (Nat.ltb_ge _ _)) by (rewrite (same_words_length _ _ Hw); lia).
-  rewrite !firstn_all2 by lia. fold (arg_classes args). rewrite Hc, generic_same, Hw; [reflexivity | exact Hp | lia].
+  unfold indirect_call_conv. cbv zeta. rewrite (proj2 (Nat.ltb_ge _ _)) by lia.
+  destruct (match fn_ret gf with RData => true | _ => false end); cbn [orb].
+  - rewrite Nat.ltb_irrefl.
+    rewrite !firstn_all2 by lia. fold (arg_classes args). rewrite Hc, generic_same; [reflexivity | exact Hp | lia].
+  - rewrite (proj2 (Nat.ltb_ge _ _)) by (rewrite (same_words_length _ _ Hw); lia).
+    rewrite !firstn_all2 by lia. fold (arg_classes args). rewrite Hc, generic_same, Hw; [reflexivity | exact Hp | lia].
 Qed.
 
 Lemma fn_check g p : lookup g (ge_globals ge) = Some p -> ptr_cap p = Fn g -> function_check_res ge p = Some ok.

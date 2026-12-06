@@ -11,13 +11,14 @@
     [[check|checks]] and their [[reuse]] forms,
     [[raw-access|raw memory accesses]] including compare-and-exchange,
     [[flight]] instructions, [[poll|poll edges]], function calls, named
-    stack locals, and variadic arguments. A compiled [module] is an
+    stack locals, variadic arguments, fences, fixed-register inline
+    assembly, and `c: zreturn` data returns. A compiled [module] is an
     ordered list of top-level functions, global data definitions, and
     symbol aliases, where each function body is a list of basic
     [[block|blocks]] made of entry [[phi]] nodes, sequential
     instructions, and a terminating control-flow jump. Functions that
     use features outside the core subset, such as vector operations or
-    inline assembly, receive an address via [IOutside] without decoding
+    general inline assembly, receive an address via [IOutside] without decoding
     their bodies. *)
 
 From Stdlib Require Import String ZArith List Bool.
@@ -303,6 +304,40 @@ Inductive call_result : Type :=
     which the caller passes it. *)
 Inductive arg : Type := Arg (k : class) (v : value).
 
+(** C code sometimes runs a single x86-64 instruction through inline
+    assembly to ask the processor about itself, such as `c: cpuid` or
+    `c: rdtsc`. Fil-C accepts only instructions that take no operands
+    in their text and work on fixed registers (docs/asm-fixed.md). A
+    [fixed_op] names one of the seven that Nanofil passes through. *)
+Inductive fixed_op : Type :=
+| FxCpuid | FxXgetbv | FxRdtsc | FxRdtscp | FxLfence | FxSfence | FxPause.
+
+(** A [fixed_reg] names one of the four 32-bit registers `eax`,
+    `ebx`, `ecx`, and `edx` that a fixed-register instruction reads or
+    writes. *)
+Inductive fixed_reg : Type := GpA | GpB | GpC | GpD.
+
+(** The function [fixed_reg_eqb] tests whether two fixed registers are
+    the same register. *)
+Definition fixed_reg_eqb (r r' : fixed_reg) : bool :=
+  match r, r' with
+  | GpA, GpA | GpB, GpB | GpC, GpC | GpD, GpD => true
+  | _, _ => false
+  end.
+
+(** As asm_fixed_regs/3: given a fixed-register instruction,
+    [fixed_regs] returns the registers it reads and the registers it
+    writes, each list in the order a, b, c, d. The fences and `pause`
+    read and write no register. *)
+Definition fixed_regs (m : fixed_op) : list fixed_reg * list fixed_reg :=
+  match m with
+  | FxCpuid => ([GpA; GpC], [GpA; GpB; GpC; GpD])
+  | FxXgetbv => ([GpC], [GpA; GpD])
+  | FxRdtsc => ([], [GpA; GpD])
+  | FxRdtscp => ([], [GpA; GpC; GpD])
+  | FxLfence | FxSfence | FxPause => ([], [])
+  end.
+
 (** An [inst] is a single non-terminating instruction inside a basic
     [[block]]. The raw memory and call forms [RawStore],
     [RawStorePointer], and [RawCall] perform no capability check of
@@ -317,7 +352,9 @@ Inductive inst : Type :=
 | RawCall (r : call_result) (callee : value) (args : list arg) (* calls proven function callee of class F with args *)
 | LocalAlloc (x : name) (size : Z) (* allocates a zeroed stack local x of size bytes for the current invocation *)
 | Loc (file : term) (line : Z) (* records a source file and line number without changing execution state *)
-| Touch (q : name). (* consumes the proof temporary q from a preceding vector check without accessing memory *)
+| Touch (q : name) (* consumes the proof temporary q from a preceding vector check without accessing memory *)
+| Fence (* a sequentially consistent fence, `mfence`, which orders memory and changes no value *)
+| AsmFixed (m : fixed_op) (ins : list (fixed_reg * value)) (outs : list (fixed_reg * name)). (* runs the fixed-register instruction m on the class W inputs ins and defines the class W temporaries outs from the registers it writes *)
 
 (** A jump [target] names the destination block label of a control-flow
     edge, either as a direct jump [To] or with a garbage-collection
@@ -354,12 +391,17 @@ Record block : Type := mkBlock {
 }.
 
 (** A [ret_type] specifies the return signature of a function: a single
-    value class [RClass], no return value [RVoid], or a multi-word
-    tuple of classes [RTuple]. *)
+    value class [RClass], no return value [RVoid], a multi-word tuple
+    of classes [RTuple], or [RData] for Fil-C's `c: zreturn`. A data
+    function returns the 8-byte words from its returned pointer up to
+    the end of that pointer's object, each with its capability, and a
+    caller reads them as it would read them through the generic entry
+    (docs/zsys.md). *)
 Inductive ret_type : Type :=
 | RClass (k : class)
 | RVoid
-| RTuple (ks : list class). (* a two-word struct return of 9 to 16 bytes *)
+| RTuple (ks : list class) (* a two-word struct return of 9 to 16 bytes *)
+| RData. (* the words of an object, returned by `c: zreturn` *)
 
 (** A [func] record represents a compiled function in the core subset,
     giving its symbol name, linkage term, return signature, typed
@@ -374,8 +416,11 @@ Record func : Type := mkFunc {
 
 (** A function satisfies [variadic_func] when any block in its body
     contains a [VaArgs] instruction, which tells call setup to allocate
-    a snapshot of the extra call arguments on entry. *)
+    a snapshot of the extra call arguments on entry. As variadic_func/1:
+    a function that returns [RData] is variadic too, since it has only
+    the generic entry, whose caller reads a result of any size. *)
 Definition variadic_func (f : func) : bool :=
+  match fn_ret f with RData => true | _ => false end ||
   existsb (fun b => existsb (fun i => match i with
                                       | Let _ P VaArgs _ => true
                                       | _ => false

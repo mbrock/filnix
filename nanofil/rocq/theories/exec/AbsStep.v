@@ -254,7 +254,7 @@ Lemma ainst_read_sound ρ B st e X i st' :
   M ρ B st e X -> reads i = true -> ainst i st = Some st' ->
   exists e', steps_to B X e i e' /\ exists ρ', M ρ' B st' e' X.
 Proof using Hfn.
-  intros HM Hr. destruct i as [d k o args|d o args lw| | | | | | |]; try discriminate Hr.
+  intros HM Hr. destruct i as [d k o args|d o args lw| | | | | | | | |]; try discriminate Hr.
   - destruct o; try discriminate Hr;
       try (match goal with |- AbsRun.ainst _ _ _ _ (Let ?d ?k ?o ?args) ?st = _ -> _ =>
              exact (arith_sound ρ B st e X d k o args st' HM eq_refl) end);
@@ -362,7 +362,7 @@ Definition is_store (i : inst) : bool :=
 Lemma ainst_write_sound ρ B st e X i st' :
   M ρ B st e X -> is_store i = true -> ainst i st = Some st' -> store_post ρ B st' e X i.
 Proof using Hfn.
-  intros HM Hs. destruct i as [| |w off v a|off v a es| | | | |]; try discriminate Hs.
+  intros HM Hs. destruct i as [| |w off v a|off v a es| | | | | | |]; try discriminate Hs.
   - apply (store_sound ρ). exact HM.
   - cbn [AbsRun.ainst]. eff es. eff es. eff es. eff es. eff es. destruct es; [|discriminate].
     apply (store_ptr_sound ρ). exact HM.

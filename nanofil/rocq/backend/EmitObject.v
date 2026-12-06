@@ -186,6 +186,7 @@ Definition generic_reg_results (c : adapter_channel) (dests zeros : list Z) : li
       | None => todo "result registers"
       end
   | AdWords => generic_reg_stores dests ["rdx"; "rcx"] ++ generic_zeroings zeros
+  | AdData => todo "data result"
   end.
 
 Definition stack_release (bytes : Z) : list line :=
@@ -220,14 +221,19 @@ Fixpoint channel_offsets (ss : list source) : option (list Z) :=
 Definition generic_entry_call (res : adapter_result) (pop : Z) (done : string) : list line :=
   match channel_offsets (ar_copies res), channel_offsets (ar_zeros res) with
   | Some dests, Some zeros =>
-      match ar_return res with
-      | Registers =>
+      match ar_return res, ar_channel res with
+      | Registers, AdData =>
+          (* The body returned its words' byte count in %rdx (return_data). *)
+          [ins "call" "q" [ind (mem function_object_fast_entry "rsi")]]
+          ++ stack_release pop
+          ++ [label done]
+      | Registers, _ =>
           [ins "call" "q" [ind (mem function_object_fast_entry "rsi")]]
           ++ stack_release pop
           ++ [ins "test" "b" [imm 1; reg "al"]; ins0 "jnz" [sym done]]
           ++ generic_reg_results (ar_channel res) dests zeros
           ++ [ins "mov" "l" [imm (ar_size res); reg "edx"]; label done]
-      | Buffer n =>
+      | Buffer n, _ =>
           [ins "mov" "q" [reg "rsi"; reg "rdx"];
            ins "mov" "q" [reg "rbx"; reg "rsi"];
            ins "lea" "q" [mem pop "rsp"; reg "rdi"];

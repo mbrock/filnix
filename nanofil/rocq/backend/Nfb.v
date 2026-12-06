@@ -50,6 +50,7 @@ Definition enc_ret (r : ret_type) : term :=
   | RClass k => eclass k
   | RVoid => TAtom "void"
   | RTuple ks => TApp "tuple" [TList (map eclass ks)]
+  | RData => TAtom "data"
   end.
 
 (** As ir.pl writes a [[block]]. *)

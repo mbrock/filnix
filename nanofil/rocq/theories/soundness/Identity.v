@@ -230,7 +230,7 @@ Lemma return_step_ids : forall c o c', return_step c o = Next c' -> ids (c_mem c
 Proof.
   unfold return_step. intros c o c' H. apply or_stuck_next in H.
   cases H; inversion H; subst; simpl.
-  match goal with E : invalidate_locals _ _ = Some _ |- _ => exact (invalidate_locals_ids _ _ _ E) end.
+  all: match goal with E : invalidate_locals _ _ = Some _ |- _ => exact (invalidate_locals_ids _ _ _ E) end.
 Qed.
 
 (** Executing a block jump with [jump_step] either branches without modifying

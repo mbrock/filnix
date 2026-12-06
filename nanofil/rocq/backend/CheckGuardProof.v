@@ -600,7 +600,7 @@ Proof.
   assert (Skip : In c (guard_candidates_insts once defs doms outward l (j+1) ins) ->
      site_candidate once defs doms outward l j (i::ins) c).
   { intro K. apply (candidate_shift _ _ _ _ _ _ [i]). now apply IH. }
-  destruct i as [q cls op args| | | | | | | |]; try (apply Skip; exact J).
+  destruct i as [q cls op args| | | | | | | | | |]; try (apply Skip; exact J).
   destruct cls; try (apply Skip; exact J). destruct op; try (apply Skip; exact J).
   destruct lo; try (apply Skip; exact J). destruct args as [|p [|a args]]; try (apply Skip; exact J).
   destruct ins as [|acc tail]; [contradiction|].
@@ -954,7 +954,7 @@ Local Lemma edit_cases sites l j i :
     edit_inst sites l j i = Let q A (RenewIf lo hi r al) [p;Tmp gn].
 Proof.
   unfold edit_inst. destruct (nm_find _ _) as [gn|] eqn:F; [|auto].
-  destruct i as [q k o args| | | | | | | |]; try (now left).
+  destruct i as [q k o args| | | | | | | | | |]; try (now left).
   destruct k; try (now left). destruct o; try (now left).
   destruct args as [|p [|]]; try (now left). right; eauto 10.
 Qed.
@@ -992,7 +992,7 @@ Proof.
   change (guard_reads_ok_insts gset (i::ins) (edit_inst sites l j i :: (guarded_insts sites l (j+1) ins ++ extra)) = true).
   cbn [guard_reads_ok_insts]. rewrite IH,andb_true_r.
   destruct (edit_cases sites l j i) as [->|(q & lo & hi & r & al & p & gn & -> & F & ->)].
-  - destruct i as [q k o args| | | | | | | |]; try reflexivity.
+  - destruct i as [q k o args| | | | | | | | | |]; try reflexivity.
     destruct k; try reflexivity. destruct o; reflexivity.
   - exact (All j gn F).
 Qed.
@@ -1353,7 +1353,7 @@ Proof.
   destruct (memo_lookup n k m); [reflexivity|]. destruct (depth <? 32); [|reflexivity].
   pose proof (lookup_edits _ _ _ _ Nd Plan n) as E. fold once later in E.
   destruct E as [d|q lo hi r al p gn|gd].
-  - destruct d as [[|ph|[dst cls o args| | | | | | | |]]|]; try reflexivity.
+  - destruct d as [[|ph|[dst cls o args| | | | | | | | | |]]|]; try reflexivity.
     destruct (name_eqb dst n && class_eqb cls k); [|reflexivity].
     rewrite (HalfCheckProof.op_interval_ext _ _ o args k m (fun v k m => IH v k (depth+1) m)).
     reflexivity.
@@ -1370,7 +1370,7 @@ Proof.
   induction fuel as [|fuel IH]; intros [n|c|g] lo hi; cbn [guard_chain_go]; try reflexivity.
   f_equal. pose proof (lookup_edits _ _ _ _ Nd Plan n) as E. fold once later in E.
   destruct E as [d| |]; try reflexivity.
-  destruct d as [[|ph|[|dst o args lw| | | | | | |]]|]; try reflexivity.
+  destruct d as [[|ph|[|dst o args lw| | | | | | | | |]]|]; try reflexivity.
   destruct lw as [|base]; [reflexivity|]. destruct (flight_term o args base) as [[ov sg]|]; [|reflexivity].
   rewrite interval_same. destruct (offset_interval once ov L) as [[l h]|]; [|reflexivity].
   destruct (sg =? 1); apply IH.
@@ -1381,7 +1381,7 @@ Proof.
   revert p. induction fuel as [|fuel IH]; intros [n|c|g]; unfold lower_chain; fold lower_chain;
     try reflexivity. f_equal.
   pose proof (lookup_edits _ _ _ _ Nd Plan n) as E. fold once later in E.
-  destruct E as [d| |]; try reflexivity. destruct d as [[|ph|[|dst o args lw| | | | | | |]]|]; try reflexivity.
+  destruct E as [d| |]; try reflexivity. destruct d as [[|ph|[|dst o args lw| | | | | | | | |]]|]; try reflexivity.
   destruct lw; [reflexivity|apply IH].
 Qed.
 
@@ -1423,7 +1423,7 @@ Proof.
   pose proof (lookup_known _ _ _ _ Nd Plan n K) as Has. fold once later in Has. unfold once_has in Has.
   remember (lookup n once) as a eqn:Q in E,Has |- *.
   remember (lookup n later) as b in E,Has |- *. destruct E as [d| |]; [|reflexivity|discriminate].
-  destruct d as [[|ph|[dst k o args| | | | | | | |]]|]; try same_term.
+  destruct d as [[|ph|[dst k o args| | | | | | | | | |]]|]; try same_term.
   destruct k; try same_term. destruct o; try same_term.
   destruct args as [|[base| |] [|]]; try same_term.
   assert (Kb : known_value f (Tmp base)).
@@ -1438,7 +1438,7 @@ Proof.
   pose proof (lookup_edits _ _ _ _ Nd Plan n) as E. fold once later in E.
   remember (lookup n once) as a eqn:Q in E |- *. remember (lookup n later) as b in E |- *.
   destruct E as [d| |]; [|reflexivity|reflexivity].
-  destruct d as [[|ph|[dst k o args| | | | | | | |]]|]; try same_term.
+  destruct d as [[|ph|[dst k o args| | | | | | | | | |]]|]; try same_term.
   destruct k; try same_term. destruct o; try same_term.
   destruct args as [|[base| |] [|]]; try same_term.
   assert (Kb : known_value f (Tmp base)).
@@ -1528,7 +1528,7 @@ Proof.
 Qed.
 
 Local Lemma edited_variadic f sites gs : variadic_func (edited f sites gs) = variadic_func f.
-Proof. unfold variadic_func. apply exists_map_blocks. intros b _. apply inst_test; [on_shape|reflexivity]. Qed.
+Proof. unfold variadic_func. f_equal. apply exists_map_blocks. intros b _. apply inst_test; [on_shape|reflexivity]. Qed.
 
 Local Lemma edited_setjmp f sites gs : setjmp_func (edited f sites gs) = setjmp_func f.
 Proof. unfold setjmp_func. apply exists_map_blocks. intros b _. apply inst_test; [on_shape|reflexivity]. Qed.
@@ -2114,7 +2114,7 @@ Local Lemma ptrs_known f n p :
   lookup n (proof_pointers f (single_definitions f)) = Some p -> known_value f p.
 Proof.
   intros F. apply PizlonateProof.lookup_member,in_flat_map in F as [b [B J]].
-  apply in_flat_map in J as [i [K J]]. destruct i as [q cls o vs| | | | | | | |]; try contradiction.
+  apply in_flat_map in J as [i [K J]]. destruct i as [q cls o vs| | | | | | | | | |]; try contradiction.
   destruct cls; try contradiction. destruct (proof_pointer o vs) as [v|] eqn:P0; [|contradiction].
   destruct (once_has _ q); [|contradiction]. destruct J as [E|[]]. injection E as _ <-.
   exact (proj2 (let_mentioned _ _ _ _ _ (ex_intro _ _ (conj B K))) v (pointer_operand _ _ _ P0)).
@@ -2137,7 +2137,7 @@ Local Lemma pointers_same : proof_pointers out later = proof_pointers f once.
 Proof.
   unfold proof_pointers. apply (observe_function f sites gs (pointer_row once) (pointer_row later));
     [|reflexivity]. intros i t Occ [<-|(q & lo & hi & r & al & p & gn & -> & ->)].
-  - destruct i as [q k o vs| | | | | | | |]; try reflexivity.
+  - destruct i as [q k o vs| | | | | | | | | |]; try reflexivity.
     destruct k; try reflexivity. unfold pointer_row. destruct (proof_pointer o vs); [|reflexivity].
     now rewrite old_has by (apply (proj1 (let_mentioned _ _ _ _ _ Occ))).
   - unfold pointer_row. cbn [proof_pointer]. now rewrite old_has by (apply (proj1 (let_mentioned _ _ _ _ _ Occ))).
@@ -2156,7 +2156,7 @@ Local Lemma renews_same :
   flat_map (fun b => flat_map (renew_row once) (b_insts b)) (fn_blocks f).
 Proof.
   apply observe_function; [|reflexivity]. intros i t Occ [<-|(q & lo & hi & r & al & p & gn & -> & ->)].
-  - destruct i as [q k o vs| | | | | | | |]; try reflexivity.
+  - destruct i as [q k o vs| | | | | | | | | |]; try reflexivity.
     destruct k; try reflexivity. unfold renew_row,renew_source. fold (CheckReuseProof.renew_args o vs).
     destruct (CheckReuseProof.renew_args o vs) as [[[[p lo] hi] al]|] eqn:R; [|reflexivity].
     destruct (let_mentioned _ _ _ _ _ Occ) as [K V].
@@ -2184,7 +2184,7 @@ Proof.
         cbn [app CheckReuseProof.getters_at]. rewrite IH.
         destruct (edit_shape sites (b_label b) start i) as [<-|(? & ? & ? & ? & ? & ? & ? & -> & ->)]; [|reflexivity].
         assert (Same : CheckReuseProof.getter (guard_checks_module md) i = CheckReuseProof.getter md i).
-        { destruct i as [d k o args| | | | | | | |]; try reflexivity.
+        { destruct i as [d k o args| | | | | | | | | |]; try reflexivity.
           destruct k; try reflexivity. destruct o; try reflexivity.
           destruct args as [|[| |g] [|]]; try reflexivity. unfold CheckReuseProof.getter. now rewrite local_global_same. }
         now rewrite Same. }
@@ -2244,7 +2244,7 @@ Local Lemma accept_same i t fs : occurs f i -> unchanged_shape i t ->
   ahead_accepts later fs t = ahead_accepts once fs i.
 Proof.
   intros Occ [<-|(? & ? & ? & ? & ? & ? & ? & -> & ->)]; [|reflexivity].
-  destruct i as [q cls o vs| | | | | | | |]; try (cbn [ahead_accepts]; same_term).
+  destruct i as [q cls o vs| | | | | | | | | |]; try (cbn [ahead_accepts]; same_term).
   destruct cls; try (cbn [ahead_accepts]; same_term). destruct o; try (cbn [ahead_accepts]; same_term). destruct vs as [|p [|]]; try (cbn [ahead_accepts]; same_term).
   destruct (let_mentioned _ _ _ _ _ Occ) as [Q V]. unfold ahead_accepts.
   assert (Chain : guard_chain later p = guard_chain once p) by apply (chain_same _ _ _ _ Nd Plan).
@@ -2260,7 +2260,7 @@ Qed.
 
 Local Lemma accepts_empty ds i : ahead_accepts ds [] i = None.
 Proof.
-  destruct i as [q cls o vs| | | | | | | |]; try reflexivity.
+  destruct i as [q cls o vs| | | | | | | | | |]; try reflexivity.
   destruct cls; try reflexivity. destruct o; try reflexivity. destruct vs as [|p [|]]; try reflexivity.
   unfold ahead_accepts. match goal with |- context [existsb ?fn ?xs] => enough (E : existsb fn xs = false)
     by (rewrite E,andb_false_r; reflexivity) end.
@@ -2482,7 +2482,7 @@ Proof. intros [_ [<-|(? & ? & ? & ? & ? & ? & ? & -> & _)]]; [reflexivity|discri
 Local Lemma bounds_known f i fa how : occurs f i -> CheckReuseProof.form i = CheckReuseProof.Bounds fa how ->
   good_fact f fa /\ match how with CheckReuseProof.GuardedBy g => known_value f g | _ => True end.
 Proof.
-  intro Occ. destruct i as [q k o vs| | | | | | | |]; try discriminate.
+  intro Occ. destruct i as [q k o vs| | | | | | | | | |]; try discriminate.
   pose proof (let_mentioned _ _ _ _ _ Occ) as [Q Args].
   destruct k; try discriminate. all: destruct o; try discriminate.
   all: destruct vs as [|v1 [|v2 [|v3 [|v4 vs]]]]; try discriminate;
@@ -2539,7 +2539,7 @@ Qed.
 Local Lemma scheduled_args md ds i : valid_inst md ds i = true -> CheckReuseProof.form i = CheckReuseProof.Scheduled ->
   exists q lo hi r al ahi p, i = Let q A (CheckAhead lo hi r al ahi) [p].
 Proof.
-  intros T. destruct i as [q k o vs| | | | | | | |]; try discriminate.
+  intros T. destruct i as [q k o vs| | | | | | | | | |]; try discriminate.
   destruct k; try discriminate. all: destruct o; try discriminate;
     destruct vs as [|v1 [|v2 [|v3 [|v4 vs]]]]; try discriminate;
     intro E; try solve [do 7 eexists; reflexivity];

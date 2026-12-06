@@ -1021,7 +1021,7 @@ Proof.
   - unfold Semantics.step, or_stuck in Es; cbn [c_frame c_mem] in Es; rewrite Eat Ed in Es.
     destruct (inst_step ge fr m i) as [out0|] eqn:Eis; cbn in Es; [|discriminate Es].
     destruct (doomed_result ge fr m i out0) as [[out d']|] eqn:Edr; cbn in Es; [|discriminate Es].
-    destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq];
+    destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq | | fm fins fouts];
       cbn [inst_tstep ps_tenv ps_callers ps_mem ps_aux fr_env] in Et; cbv zeta in Et; try discriminate Et.
     + (* Let *)
       assert (Hps_nil : ps_callers ps0 = []).
@@ -1090,6 +1090,14 @@ Proof.
       injection Et as <-.
       cbn in Eis; inversion Eis; subst; cbn in Edr; inversion Edr; subst; cbn in Es; injection Es as <-.
       exists []; split; reflexivity.
+    + (* Fence *)
+      injection Et as <-.
+      cbn in Eis; inversion Eis; subst; cbn in Edr; inversion Edr; subst; cbn in Es; injection Es as <-.
+      exists []; split; reflexivity.
+    + (* AsmFixed: only lfence, sfence and pause have a taint step *)
+      destruct fm; cbn in Et; try discriminate Et.
+      all: injection Et as <-; cbn in Eis; inversion Eis; subst; cbn in Edr; inversion Edr; subst;
+        cbn in Es; injection Es as <-; exists []; split; reflexivity.
 Qed.
 
 (** Allocation preserves empty caller stacks at every possible fresh base. *)
@@ -1127,7 +1135,7 @@ Proof.
   - destruct (fuel =? 0); [discriminate Et|]; destruct (find_block _ _); [|discriminate Et];
       destruct (phis_tenv _ _ _); discriminate Et.
   - destruct j; cbn [jump_tstep return_tstep ps_callers] in Et; pcases Et; discriminate Et.
-  - destruct i as [d kk o args | | | | | | x sz | | ];
+  - destruct i as [d kk o args | | | | | | x sz | | | | ];
       cbn [inst_tstep ps_tenv ps_callers ps_mem ps_aux fr_env] in Et; cbv zeta in Et;
       try solve [pcases Et; discriminate Et].
     + pose proof (let_tstep_callers pol ge (fr_env fr) te pm paux d kk o args []) as H.
@@ -1212,7 +1220,7 @@ Proof.
         cbn [jump_tstep ps_tenv ps_callers ps_mem ps_aux]; cbv zeta; try reflexivity;
         destruct (value_t te W v) as [[tv| |]|]; try reflexivity;
         destruct (t_branch tv); reflexivity
-      | destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq];
+      | destruct i as [d k o args | d o args lw | w off v av | off v av es | r cl args | r cl args | x sz | file line | tq | | fm fins fouts];
         cbn [inst_tstep ps_tenv ps_callers ps_mem ps_aux fr_env]; cbv zeta; try reflexivity;
         try solve [
           pose proof (let_tstep_callers pol ge (fr_env fr) te pm paux d k o args []) as Hnil;
@@ -1240,7 +1248,7 @@ Proof.
   - (* JRet v *)
     unfold pstep, tstep, c0, ps0, c, ps; cbn [c_frame ps_tenv ps_callers ps_mem ps_aux]; rewrite Ed Eat;
       cbn [jump_tstep ps_tenv ps_callers ps_mem ps_aux]; cbv zeta.
-    destruct (fn_ret (fr_fn fr)) as [rk| |] eqn:Efnr; try (eexists; reflexivity).
+    destruct (fn_ret (fr_fn fr)) as [rk| | |] eqn:Efnr; try (eexists; reflexivity).
     destruct (value_t te rk v) as [wt|] eqn:Evt; [|eexists; reflexivity].
     unfold Semantics.step, jump_step, return_step, return_tstep, or_stuck; cbn [c_frame c_mem c_fuel c_callers ps_callers ps_mem ps_aux]; rewrite Eat Ed Efnr.
     destruct (value_x ge (fr_env fr) rk v) as [w|] eqn:Evx; cbn -[returned_env returned_tenv];

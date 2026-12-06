@@ -212,6 +212,29 @@ Proof.
   unfold dargs, dlist in H. repeat dstep H. all: close.
 Qed.
 
+(** A fixed-register mnemonic is read from its own atom only. *)
+Lemma dfixed_op_enc : forall t m, dfixed_op t = Some m -> enc_fixed_op m = t.
+Proof. intros t m H. unfold dfixed_op in H. repeat dstep H. all: close. Qed.
+
+(** A fixed register is read from its own atom only. *)
+Lemma dfixed_reg_enc : forall t r, dfixed_reg t = Some r -> enc_fixed_reg r = t.
+Proof. intros t r H. unfold dfixed_reg in H. repeat dstep H. all: close. Qed.
+
+(** An input of a fixed-register instruction is read from `R-V` only. *)
+Lemma dfixed_in_enc : forall t x, dfixed_in t = Some x -> enc_fixed_in x = t.
+Proof.
+  intros t x H. pose proof dfixed_reg_enc. pose proof dvalue_enc.
+  unfold dfixed_in, dapp in H. repeat dstep H. all: close.
+Qed.
+
+(** An output of a fixed-register instruction is read from `R-tmp(D)`
+    only. *)
+Lemma dfixed_out_enc : forall t x, dfixed_out t = Some x -> enc_fixed_out x = t.
+Proof.
+  intros t x H. pose proof dfixed_reg_enc. pose proof dtmp_enc.
+  unfold dfixed_out, dapp in H. repeat dstep H. all: close.
+Qed.
+
 (** An instruction is read from the term [enc_inst] writes for it only. *)
 Lemma dinst_enc : forall t i, dinst t = Some i -> enc_inst i = t.
 Proof.
@@ -219,7 +242,8 @@ Proof.
   pose proof dvalue_enc. pose proof (map_option_enc _ _ _ dvalue_enc).
   pose proof (map_option_enc _ _ _ dflight_arg_enc). pose proof dflight_lower_enc.
   pose proof dwidth_enc. pose proof dz_enc. pose proof deffects_enc.
-  pose proof dcall_result_enc. pose proof dargs_enc.
+  pose proof dcall_result_enc. pose proof dargs_enc. pose proof dfixed_op_enc.
+  pose proof (map_option_enc _ _ _ dfixed_in_enc). pose proof (map_option_enc _ _ _ dfixed_out_enc).
   unfold dinst in H. repeat dstep H. all: close.
 Qed.
 

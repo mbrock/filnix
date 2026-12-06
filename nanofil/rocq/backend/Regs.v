@@ -434,6 +434,7 @@ Definition pjump_uses (j : pjump) : list name :=
   | PReturnBuffer ws => words_uses_acc ws []
   | PReturnTyped _ vs | PReturnRegisters vs => value_temps vs
   | PReturnVoid _ => []
+  | PReturnData v => value_temps [v]
   end.
 
 Definition pjump_targets (j : pjump) : list target :=
@@ -3179,6 +3180,15 @@ Definition rpinst_lines (rc : rctx) (b : name) (i : Z) (pi : pinst) : list line 
   | PAbi acts => flat_map (raction_lines rc b index) acts
   | PInst (FPlain (Let d k o args)) => rlet_lines rc b index d k o args
   | PInst (FPlain (Flight d o args lower)) => rflight_lines rc d o args lower
+  | PInst (FPlain Fence) => [ins0 "mfence" []]
+  (* As EmitInst.v's fixed-register instruction, with each input read
+     from its home and each output written to its home. The instruction
+     touches only scratch registers; the `cpuid` sequence restores
+     %rbx. *)
+  | PInst (FPlain (AsmFixed m ins outs)) =>
+      flat_map (fun rv => rload rc (snd rv) W (fixed_in_reg (fst rv))) ins
+      ++ [fixed_line m]
+      ++ flat_map (fun rd => rstore_key rc (fixed_out_reg (fst rd)) (KTmp (snd rd))) outs
   | PInst (FPlain _) => todo "plain instruction"
   | PInst (FFused (Check _ size r align) a) =>
       match access_place a with
@@ -3341,6 +3351,16 @@ Definition rpjump_lines (rc : rctx) (from : name) (next : option name) (j : pjum
       rload rc v1 L "d" ++ rload rc v2 L "c" ++ rframe_pop rc ++ rsuccess rc Registers
   | PReturnRegisters _ => todo "return_registers"
   | PReturnVoid p => rframe_pop rc ++ rsuccess rc p
+  (* As abi_action(return_data(V)) with the allocated V (Emit.v's
+     return_data). *)
+  | PReturnData v =>
+      rflight_load rc v
+      ++ [ins "mov" "q" [reg "rax"; reg "rsi"]; ins "mov" "q" [reg "rcx"; reg "rdx"]]
+      ++ slot_load cx KThread "rdi"
+      ++ [ins "xor" "l" [reg "ecx"; reg "ecx"];
+          ins0 "call" [plt "filc_prepare_to_return_with_data"];
+          ins "mov" "q" [reg "rax"; reg "rdx"]]
+      ++ rframe_pop rc ++ rsuccess rc Registers
   end.
 
 Definition rejump_lines (rc : rctx) (from : name) (next : option name) (ej : ejump)

@@ -48,7 +48,7 @@ Proof.
   destruct (renew_source (single_definitions f) i) as [[q1 v]|] eqn:Er; [|destruct Hin].
   destruct Hin as [E | []]. injection E as -> ->.
   unfold renew_source in Er.
-  destruct i as [q k o args | | | | | | | | ]; try discriminate Er.
+  destruct i as [q k o args | | | | | | | | | | ]; try discriminate Er.
   destruct k; try (destruct o; discriminate Er).
   (* Each of the five source ops (check, check_ahead, renew_if,
      check_limit, half_check) has the fact its source records, so it is
@@ -100,7 +100,7 @@ Lemma check_fact_ok : forall md f b i fa,
   f_lo fa < f_hi fa /\ check_align (f_al fa) = true.
 Proof.
   intros md f b i fa Hmd Hin Hb Hi Hf. destruct (inst_valid _ _ _ _ Hmd Hin Hb Hi) as [cls Hvi].
-  destruct i as [q k o args | | | | | | | | ]; try discriminate Hf.
+  destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hf.
   destruct k; try (destruct o; discriminate Hf).
   destruct o; try discriminate Hf; cbn -[valid_op] in Hf; cases Hf; injection Hf as <-;
     unfold valid_inst in Hvi; simpl in Hvi; unfold check_ok in Hvi;
@@ -414,7 +414,7 @@ Proof.
   - destruct H as [E | H]; [left; auto | right].
     destruct p as [y | c | g]; [|simpl in H; contradiction | simpl in H; contradiction].
     destruct (lookup y once) as [[| ph | i]|] eqn:Ey; try (simpl in H; contradiction).
-    destruct i as [| d o args lw | | | | | | | ]; try (simpl in H; contradiction).
+    destruct i as [| d o args lw | | | | | | |  | | ]; try (simpl in H; contradiction).
     destruct lw; [simpl in H; contradiction | eauto 8].
 Qed.
 
@@ -430,7 +430,7 @@ Qed.
     Single.v's invariant covers it. *)
 Lemma check_fact_replayable : forall i fa, check_fact i = Some fa -> replayable i = true.
 Proof.
-  intros i fa H. destruct i as [q k o args | | | | | | | | ]; try discriminate H.
+  intros i fa H. destruct i as [q k o args | | | | | | | | | | ]; try discriminate H.
   destruct o; try reflexivity. destruct k; discriminate H.
 Qed.
 
@@ -438,7 +438,7 @@ Qed.
     describing the range checked for its paired use. *)
 Lemma access_fact_some : forall i fa, check_fact i = Some fa -> exists fb, access_fact i = Some fb.
 Proof.
-  intros i fa H. destruct i as [q k o args | | | | | | | | ]; try discriminate H.
+  intros i fa H. destruct i as [q k o args | | | | | | | | | | ]; try discriminate H.
   destruct k; try (eexists; exact H). destruct o; try (eexists; exact H).
   destruct args as [|a [|a2 args]]; try (eexists; exact H). eexists. reflexivity.
 Qed.

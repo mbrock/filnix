@@ -37,7 +37,8 @@ Open Scope Z_scope.
     or no value with [RetVoid], while abnormal terminations report an
     [Unreachable] jump, undefined behavior [UB], a safety [[trap]]
     [Trap], an [[unchecked]] fault [Unchecked], or exhausted [[fuel]]
-    [OutOfFuel]. *)
+    [OutOfFuel]. A `c: zreturn` function that is the entry of the run
+    finishes with [RetData] and the words it returned. *)
 Inductive outcome : Type :=
 | Ret (x : word)
 | Rets (xs : list word)
@@ -46,7 +47,8 @@ Inductive outcome : Type :=
 | UB (why : term)
 | Trap (why : reason)
 | Unchecked (why : reason)
-| OutOfFuel.
+| OutOfFuel
+| RetData (xs : list word).
 
 (** ## The prepared module
 
@@ -395,10 +397,12 @@ Definition result_words (r : call_result) : list class :=
   end.
 
 (** Given a function's [ret_type], [return_words] returns the list of
-    register [[class|classes]] of the words that the function returns. *)
+    register [[class|classes]] of the words that the function returns.
+    A data function's words are counted only when it returns, so its
+    list is empty here. *)
 Definition return_words (t : ret_type) : list class :=
   match t with
-  | RVoid => []
+  | RVoid | RData => []
   | RTuple ks => ks
   | RClass k => [k]
   end.
@@ -470,20 +474,24 @@ Inductive conv : Type :=
     arguments, and their evaluated words, [indirect_call_conv] checks
     that the caller passes enough arguments for the callee's
     parameters and does not read more return words than the callee
-    provides, then converts each parameter word with [generic_word]. *)
+    provides, then converts each parameter word with [generic_word].
+    As indirect_call_conv/7, a data callee is taken to return as many
+    words as the call site reads: [return_step] counts and converts
+    them when it returns, so its result needs no conversion here. *)
 Definition indirect_call_conv (f : func) (r : call_result) (args : list arg) (xs : list word)
   : option conv :=
   let params := map fst (fn_params f) in
   let np := length params in
   let caller_words := result_words r in
-  let callee_words := return_words (fn_ret f) in
+  let data := match fn_ret f with RData => true | _ => false end in
+  let callee_words := if data then caller_words else return_words (fn_ret f) in
   if (length args <? np)%nat then Some (ConvTrap ArgumentSize)
   else if (length callee_words <? length caller_words)%nat then Some (ConvTrap ReturnSize)
   else
     let arg_classes := map (fun a => match a with Arg k _ => k end) (firstn np args) in
     let* ys := map2_option (fun ft x => generic_word (fst ft) (snd ft) x)
                            (combine arg_classes params) (firstn np xs) in
-    Some (Converted ys (if same_words caller_words callee_words then None
+    Some (Converted ys (if data || same_words caller_words callee_words then None
                         else Some (caller_words, callee_words))).
 
 (** Given a run [outcome], [outcome_words] extracts the list of
@@ -556,8 +564,9 @@ Definition returned_env (r : call_result) (o : outcome) (e : env) : option env :
     instruction: continuing to the next instruction with [IContinue],
     stopping the run with [IStop], invoking a defined function with
     [ICall], requesting a [[fresh]] allocation base with [IFresh], or
-    halting on a call to a function outside the
-    [[core-subset|core subset]] with [ICallOutside]. *)
+    halting with [ICallOutside] on a call to a function outside the
+    [[core-subset|core subset]] or on a fixed-register instruction
+    whose results only the machine knows. *)
 Inductive inst_out : Type :=
 | IContinue (e : env) (locals : list (name * option Z)) (m : mem)
 | IStop (o : outcome)
@@ -649,6 +658,16 @@ Definition inst_step (ge : genv) (fr : frame) (m : mem) (i : inst) : option inst
   match i with
   | Loc _ _ => Some (IContinue e locals m)
   | Touch _ => Some (IContinue e locals m)
+  (* As inst_result/5: one thread in program order, so a fence and the
+     fixed-register lfence, sfence and pause change nothing. The other
+     fixed-register instructions give results that only the machine
+     knows, so the run stops there as at a function outside the core
+     subset, after reading the inputs. *)
+  | Fence => Some (IContinue e locals m)
+  | AsmFixed (FxLfence | FxSfence | FxPause) _ _ => Some (IContinue e locals m)
+  | AsmFixed _ ins _ =>
+      let* _ := map_option (fun rv => value_x ge e W (snd rv)) ins in
+      Some (ICallOutside (TAtom "asm_fixed"))
   | LocalAlloc x size =>
       match lookup x locals with
       | Some None =>
@@ -827,7 +846,13 @@ Definition continue_at (c : config) (fr : frame) (m : mem) (fuel : Z) : config :
     [return_step] invalidates the returning frame's stack locals with
     [invalidate_locals] and either finishes the run with [Done] when
     the caller stack is empty, or converts and binds the return value
-    in the top caller frame and resumes that caller. *)
+    in the top caller frame and resumes that caller.
+
+    The words [RetData] of a `c: zreturn` function are read as
+    call_outcome_result/5 reads them: a caller that reads more words
+    than were returned traps with [ReturnSize], as the generic entry's
+    size check does, and otherwise receives the leading words, each
+    read from a pointer word at the class its call site expects. *)
 Definition return_step (c : config) (o : outcome) : step_result :=
   let fr := c_frame c in
   or_stuck "return" (
@@ -835,15 +860,92 @@ Definition return_step (c : config) (o : outcome) : step_result :=
     match c_callers c with
     | [] => Some (Done o)
     | (caller, pd) :: callers =>
-        let* o' := match pd_conv pd with
-                   | None => Some o
-                   | Some (cw, kw) => converted_outcome cw kw o
-                   end in
-        let* e := returned_env (pd_res pd) o' (fr_env caller) in
-        Some (Next (mkConfig (mkFrame (fr_fn caller) e (fr_locals caller)
-                                      (fr_doomed caller) (fr_at caller))
-                             callers m (c_fuel c)))
+        match o with
+        | RetData xs =>
+            let ks := result_words (pd_res pd) in
+            if (length xs <? length ks)%nat then Some (Done (Trap ReturnSize)) else
+            let* ys := map2_option (fun k x => generic_word P k x) ks (firstn (length ks) xs) in
+            let* e := returned_env (pd_res pd) (words_outcome ys) (fr_env caller) in
+            Some (Next (mkConfig (mkFrame (fr_fn caller) e (fr_locals caller)
+                                          (fr_doomed caller) (fr_at caller))
+                                 callers m (c_fuel c)))
+        | _ =>
+            let* o' := match pd_conv pd with
+                       | None => Some o
+                       | Some (cw, kw) => converted_outcome cw kw o
+                       end in
+            let* e := returned_env (pd_res pd) o' (fr_env caller) in
+            Some (Next (mkConfig (mkFrame (fr_fn caller) e (fr_locals caller)
+                                          (fr_doomed caller) (fr_at caller))
+                                 callers m (c_fuel c)))
+        end
     end).
+
+(** ### Data returns
+
+    A `c: zreturn` function hands back a whole object rather than a
+    value of a fixed class. Libpizlo's
+    `c: filc_prepare_to_return_with_data` copies the 8-byte words from
+    the returned pointer to the end of its object, each with its
+    capability, and the caller reads as many of them as its call site
+    expects, as it would read them through the generic entry. The
+    definitions below read the words, and [return_step] hands them to
+    the caller. *)
+
+(** Given a memory state, a starting address, and a word count,
+    [data_words] reads that many 8-byte words from consecutive
+    addresses, each with the capability that its [[aux]] slot holds,
+    as data_words/5 loads them as pointers. *)
+Fixpoint data_words (m : mem) (a : Z) (n : nat) : list word :=
+  match n with
+  | O => []
+  | S n' => WPtr (mkPtr (load_bytes m a 8) (aux_at m a)) :: data_words m (a + 8) n'
+  end.
+
+(** Given the memory state and the pointer a data function returns,
+    [returned_data] gives the words the function returns, or the
+    reason it traps, as returned_data/3 does. A null pointer returns
+    no words. A pointer into a live object at an 8-aligned address at
+    or above its base returns the words up to the object's end. A
+    pointer with no capability, into a freed object, below its object,
+    or with a function capability traps, and a misaligned one traps
+    with [Misaligned]. An external capability, which the model does
+    not follow, gives `None`. *)
+Definition returned_data (m : mem) (x : word) : option (list word + reason) :=
+  let check (a : Z) (c : cap) :=
+    if a =? 0 then Some (inl []) else
+    match c with
+    | Obj base | Ro base =>
+        let* r := object_region base (m_regions m) in
+        match r_life r with
+        | Freed => Some (inr OutOfBounds)
+        | Live =>
+            if negb (a mod 8 =? 0) then Some (inr Misaligned)
+            else if a <? base then Some (inr OutOfBounds)
+            else Some (inl (data_words m a (Z.to_nat (Z.max 0 (r_end r - a) / 8))))
+        end
+    | CNone => Some (inr NullCapability)
+    | Fn _ => Some (inr OutOfBounds)
+    | External _ => None
+    end in
+  match x with
+  | WPtr p => check (ptr_addr p) (ptr_cap p)
+  | WInt n => check n CNone
+  | WLimit _ _ => None
+  end.
+
+(** A data return traps only for a reason of its own, never because
+    an allocation was refused, so [returned_data_not_refusal] lets a
+    proof tell its traps apart from out-of-memory refusals. *)
+Lemma returned_data_not_refusal : forall m x r,
+  returned_data m x = Some (inr r) -> r <> OutOfMemory /\ r <> TooBig.
+Proof.
+  intros m x r H. unfold returned_data in H. cbv zeta in H.
+  repeat match type of H with
+         | context [match ?y with _ => _ end] => destruct y; try discriminate H
+         end.
+  all: injection H as <-; split; discriminate.
+Qed.
 
 (** Given a configuration, the current block label, and a jump
     [target], [edge_step] transitions the active frame to [Enter] at
@@ -864,7 +966,8 @@ Definition edge_step (c : config) (from : name) (t : target) : step_result :=
     [edge_step] or returns from the function with [return_step]. If
     the frame is currently [[doomed]], attempting to return or execute
     [JUnreachable] before the anticipated access fails stops with an
-    [[unchecked]] [Ahead] fault. *)
+    [[unchecked]] [Ahead] fault. A data function returns the words
+    that [returned_data] reads, or stops with its trap. *)
 Definition jump_step (ge : genv) (c : config) (l : name) (j : jump) : step_result :=
   let fr := c_frame c in
   let e := fr_env fr in
@@ -883,6 +986,10 @@ Definition jump_step (ge : genv) (c : config) (l : name) (j : jump) : step_resul
       or_stuck "ret" (
         match fn_ret (fr_fn fr) with
         | RClass k => let* x := value_x ge e k v in Some (return_step c (Ret x))
+        | RData =>
+            let* x := value_x ge e P v in
+            let* d := returned_data (c_mem c) x in
+            Some (match d with inl xs => return_step c (RetData xs) | inr why => Done (Trap why) end)
         | _ => None
         end)
   | _, JRets vs =>

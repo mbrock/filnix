@@ -81,7 +81,7 @@ Proof.
   assert (Skip : In c (hoist_candidates_insts once defs doms outward l (j+1) ins) ->
      site_candidate once defs doms outward l j (i::ins) c).
   { intro K. apply (candidate_shift _ _ _ _ _ _ [i]). now apply IH. }
-  destruct i as [q cls op args| | | | | | | |]; try (apply Skip; exact J).
+  destruct i as [q cls op args| | | | | | | | | |]; try (apply Skip; exact J).
   destruct cls; try (apply Skip; exact J). destruct op; try (apply Skip; exact J).
   destruct lo; try (apply Skip; exact J). destruct args as [|p [|a args]]; try (apply Skip; exact J).
   destruct ins as [|acc tail]; [contradiction|].
@@ -347,7 +347,7 @@ Local Lemma edit_cases sites l j i :
     edit_inst sites l j i = Let q A (CheckLimit lo hi r al) [p;Tmp gn].
 Proof.
   unfold edit_inst. destruct (nm_find _ _) as [gn|] eqn:F; [|auto].
-  destruct i as [q k o args| | | | | | | |]; try (now left).
+  destruct i as [q k o args| | | | | | | | | |]; try (now left).
   destruct k; try (now left). destruct o; try (now left).
   destruct args as [|p [|]]; try (now left). right; eauto 10.
 Qed.
@@ -381,7 +381,7 @@ Proof.
   change (limit_reads_ok_insts gset (i::ins) (edit_inst sites l j i :: (limited_insts sites l (j+1) ins ++ extra)) = true).
   cbn [limit_reads_ok_insts]. rewrite IH,andb_true_r.
   destruct (edit_cases sites l j i) as [->|(q & lo & hi & r & al & p & gn & -> & F & ->)].
-  - destruct i as [q k o args| | | | | | | |]; try reflexivity.
+  - destruct i as [q k o args| | | | | | | | | |]; try reflexivity.
     destruct k; try reflexivity. destruct o; reflexivity.
   - exact (All j gn F).
 Qed.
@@ -668,7 +668,7 @@ Proof.
   - discriminate.
   - destruct p as [n| |]; try discriminate.
     destruct (lookup n _) as [[| |i]|] eqn:F; try discriminate.
-    destruct i as [|dst o args lw| | | | | | |]; try discriminate.
+    destruct i as [|dst o args lw| | | | | | | | |]; try discriminate.
     destruct lw as [|d]; try discriminate. exact (IH d (CheckReuseProof.query_flight _ _ V _ _ _ _ _ F) Rest).
 Qed.
 
@@ -686,7 +686,7 @@ Proof.
   destruct (memo_lookup n k m); [reflexivity|]. destruct (depth <? 32); [|reflexivity].
   pose proof (lookup_edits _ _ _ _ Nd Plan n) as E. fold once later in E.
   destruct E as [d|q lo hi r al p gn|gd].
-  - destruct d as [[|ph|[dst cls o args| | | | | | | |]]|]; try reflexivity.
+  - destruct d as [[|ph|[dst cls o args| | | | | | | | | |]]|]; try reflexivity.
     destruct (name_eqb dst n && class_eqb cls k); [|reflexivity].
     rewrite (HalfCheckProof.op_interval_ext _ _ o args k m (fun v k m => IH v k (depth+1) m)).
     reflexivity.
@@ -703,7 +703,7 @@ Proof.
   induction fuel as [|fuel IH]; intros [n|c|g] lo hi; cbn [guard_chain_go]; try reflexivity.
   f_equal. pose proof (lookup_edits _ _ _ _ Nd Plan n) as E. fold once later in E.
   destruct E as [d| |]; try reflexivity.
-  destruct d as [[|ph|[|dst o args lw| | | | | | |]]|]; try reflexivity.
+  destruct d as [[|ph|[|dst o args lw| | | | | | | | |]]|]; try reflexivity.
   destruct lw as [|base]; [reflexivity|]. destruct (flight_term o args base) as [[ov sg]|]; [|reflexivity].
   rewrite interval_same. destruct (offset_interval once ov L) as [[l h]|]; [|reflexivity].
   destruct (sg =? 1); apply IH.
@@ -714,7 +714,7 @@ Proof.
   revert p. induction fuel as [|fuel IH]; intros [n|c|g]; unfold lower_chain; fold lower_chain;
     try reflexivity. f_equal.
   pose proof (lookup_edits _ _ _ _ Nd Plan n) as E. fold once later in E.
-  destruct E as [d| |]; try reflexivity. destruct d as [[|ph|[|dst o args lw| | | | | | |]]|]; try reflexivity.
+  destruct E as [d| |]; try reflexivity. destruct d as [[|ph|[|dst o args lw| | | | | | | | |]]|]; try reflexivity.
   destruct lw; [reflexivity|apply IH].
 Qed.
 
@@ -742,7 +742,7 @@ Proof.
   pose proof (lookup_known _ _ _ _ Nd Plan n K) as Has. fold once later in Has. unfold once_has in Has.
   remember (lookup n once) as a eqn:Q in E,Has |- *.
   remember (lookup n later) as b in E,Has |- *. destruct E as [d| |]; [|reflexivity|discriminate].
-  destruct d as [[|ph|[dst k o args| | | | | | | |]]|]; try same_term.
+  destruct d as [[|ph|[dst k o args| | | | | | | | | |]]|]; try same_term.
   destruct k; try same_term. destruct o; try same_term.
   destruct args as [|[base| |] [|]]; try same_term.
   assert (Kb : CheckGuardProof.known_value f (Tmp base)).
@@ -758,7 +758,7 @@ Proof.
   pose proof (lookup_known _ _ _ _ Nd Plan n K) as Has. fold once later in Has. unfold once_has in Has.
   remember (lookup n once) as a eqn:Q in E,Has |- *. remember (lookup n later) as b in E,Has |- *.
   destruct E as [d| |]; [|reflexivity|discriminate].
-  destruct d as [[|ph|[dst k o args| | | | | | | |]]|]; try same_term.
+  destruct d as [[|ph|[dst k o args| | | | | | | | | |]]|]; try same_term.
   destruct k; try same_term. destruct o; try same_term.
   destruct args as [|[base| |] [|]]; try same_term.
   assert (Kb : CheckGuardProof.known_value f (Tmp base)).
@@ -832,7 +832,7 @@ Qed.
 Local Ltac on_shape := intros i t [->|(? & ? & ? & ? & ? & ? & ? & -> & ->)]; reflexivity.
 
 Local Lemma edited_variadic f sites gs : variadic_func (edited f sites gs) = variadic_func f.
-Proof. unfold variadic_func. apply CheckGuardProof.exists_map_blocks. intros b _. apply inst_test; [on_shape|reflexivity]. Qed.
+Proof. unfold variadic_func. f_equal. apply CheckGuardProof.exists_map_blocks. intros b _. apply inst_test; [on_shape|reflexivity]. Qed.
 
 Local Lemma edited_setjmp f sites gs : setjmp_func (edited f sites gs) = setjmp_func f.
 Proof. unfold setjmp_func. apply CheckGuardProof.exists_map_blocks. intros b _. apply inst_test; [on_shape|reflexivity]. Qed.
@@ -1353,7 +1353,7 @@ Local Lemma pointers_same : proof_pointers out later = proof_pointers f once.
 Proof.
   unfold proof_pointers. apply (observe_function f sites gs (pointer_row once) (pointer_row later));
     [|reflexivity]. intros i t Occ [<-|(q & lo & hi & r & al & p & gn & -> & ->)].
-  - destruct i as [q k o vs| | | | | | | |]; try reflexivity.
+  - destruct i as [q k o vs| | | | | | | | | |]; try reflexivity.
     destruct k; try reflexivity. unfold pointer_row. destruct (proof_pointer o vs); [|reflexivity].
     now rewrite old_has by (apply (proj1 (CheckGuardProof.let_mentioned _ _ _ _ _ Occ))).
   - unfold pointer_row. cbn [proof_pointer]. now rewrite old_has by (apply (proj1 (CheckGuardProof.let_mentioned _ _ _ _ _ Occ))).
@@ -1372,7 +1372,7 @@ Local Lemma renews_same :
   flat_map (fun b => flat_map (renew_row once) (b_insts b)) (fn_blocks f).
 Proof.
   apply observe_function; [|reflexivity]. intros i t Occ [<-|(q & lo & hi & r & al & p & gn & -> & ->)].
-  - destruct i as [q k o vs| | | | | | | |]; try reflexivity.
+  - destruct i as [q k o vs| | | | | | | | | |]; try reflexivity.
     destruct k; try reflexivity. unfold renew_row,renew_source. fold (CheckReuseProof.renew_args o vs).
     destruct (CheckReuseProof.renew_args o vs) as [[[[p lo] hi] al]|] eqn:R; [|reflexivity].
     destruct (CheckGuardProof.let_mentioned _ _ _ _ _ Occ) as [K V].
@@ -1400,7 +1400,7 @@ Proof.
         cbn [app CheckReuseProof.getters_at]. rewrite IH.
         destruct (edit_shape sites (b_label b) start i) as [<-|(? & ? & ? & ? & ? & ? & ? & -> & ->)]; [|reflexivity].
         assert (Same : CheckReuseProof.getter (hoist_checks_module md) i = CheckReuseProof.getter md i).
-        { destruct i as [d k o args| | | | | | | |]; try reflexivity.
+        { destruct i as [d k o args| | | | | | | | | |]; try reflexivity.
           destruct k; try reflexivity. destruct o; try reflexivity.
           destruct args as [|[| |g] [|]]; try reflexivity. unfold CheckReuseProof.getter. now rewrite local_global_same. }
         now rewrite Same. }
@@ -1456,7 +1456,7 @@ Local Lemma accept_same i t fs : CheckGuardProof.occurs f i -> unchanged_shape i
   ahead_accepts later fs t = ahead_accepts once fs i.
 Proof.
   intros Occ [<-|(? & ? & ? & ? & ? & ? & ? & -> & ->)]; [|reflexivity].
-  destruct i as [q cls o vs| | | | | | | |]; try (cbn [ahead_accepts]; same_term).
+  destruct i as [q cls o vs| | | | | | | | | |]; try (cbn [ahead_accepts]; same_term).
   destruct cls; try (cbn [ahead_accepts]; same_term). destruct o; try (cbn [ahead_accepts]; same_term). destruct vs as [|p [|]]; try (cbn [ahead_accepts]; same_term).
   destruct (CheckGuardProof.let_mentioned _ _ _ _ _ Occ) as [Q V]. unfold ahead_accepts.
   assert (Chain : guard_chain later p = guard_chain once p) by apply (chain_same _ _ _ _ Nd Plan).
@@ -1656,7 +1656,7 @@ Proof.
   unfold limit_covers in Cover. destruct u as [n| |]; try discriminate.
   unfold stage_sources in Cover. destruct (setjmp_func f); [discriminate|]. cbn [s_once] in Cover.
   destruct (lookup n _) as [[| |i]|] eqn:D; try discriminate.
-  destruct i as [dst cls o args| | | | | | | |]; try discriminate.
+  destruct i as [dst cls o args| | | | | | | | | |]; try discriminate.
   destruct cls; try discriminate. destruct o; try discriminate.
   destruct args as [|[base| |] [|]]; try discriminate.
   repeat rewrite andb_true_iff in Cover. destruct Cover as [[[[Eq _] _] _] _].
@@ -1672,7 +1672,7 @@ Local Lemma limit_use_cases i :
   (exists q k lo hi r al p u, i = Let q k (CheckLimit lo hi r al) [p;u]) \/
   (forall limits, CheckRenewProof.limit_use limits i = no_limit_use limits (inst_uses i)).
 Proof.
-  destruct i as [q k o vs| | | | | | | |]; try (right; reflexivity).
+  destruct i as [q k o vs| | | | | | | | | |]; try (right; reflexivity).
   destruct o; try (right; reflexivity). destruct vs as [|p [|u [|a vs]]]; try (right; reflexivity).
   left. do 8 eexists. reflexivity.
 Qed.
@@ -1823,7 +1823,7 @@ Proof. intros [_ [<-|(? & ? & ? & ? & ? & ? & ? & -> & _)]]; [reflexivity|discri
 Local Lemma bounds_known f i fa how : CheckGuardProof.occurs f i -> CheckReuseProof.form i = CheckReuseProof.Bounds fa how ->
   CheckGuardProof.good_fact f fa /\ match how with CheckReuseProof.GuardedBy g | CheckReuseProof.LimitedBy g => CheckGuardProof.known_value f g | _ => True end.
 Proof.
-  intro Occ. destruct i as [q k o vs| | | | | | | |]; try discriminate.
+  intro Occ. destruct i as [q k o vs| | | | | | | | | |]; try discriminate.
   pose proof (CheckGuardProof.let_mentioned _ _ _ _ _ Occ) as [Q Args].
   destruct k; try discriminate. all: destruct o; try discriminate.
   all: destruct vs as [|v1 [|v2 [|v3 [|v4 vs]]]]; try discriminate;

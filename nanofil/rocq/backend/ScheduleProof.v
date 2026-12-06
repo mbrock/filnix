@@ -49,7 +49,7 @@ Local Definition paired_func rel f g :=
     immediate access. *)
 Local Lemma widened_point once next acc i : widening i (widened_inst once next acc i).
 Proof.
-  destruct i as [q k o args| | | | | | | |]; try (left; reflexivity).
+  destruct i as [q k o args| | | | | | | | | |]; try (left; reflexivity).
   destruct k; try (left; reflexivity). destruct o; try (left; reflexivity).
   destruct args as [|p [|]], next as [fs|], acc as [|a acc]; try (left; reflexivity).
   cbn [widened_inst]. destruct (crossable a); [|now left].
@@ -478,7 +478,7 @@ Proof.
   rewrite Q, (CheckRenewProof.unstaged_implies_no_check_ahead md U). cbn [andb].
   apply andb_true_iff. split.
   - eapply CheckRenewProof.all_instructions_impl; [|exact U].
-    intros [q k o args| | | | | | | |]; try easy. destruct o; easy.
+    intros [q k o args| | | | | | | | | |]; try easy. destruct o; easy.
   - apply forallb_forall. intros it I0. destruct it as [f| | |]; try reflexivity.
     apply fresh_direct_func; [exact (valid_function_member _ _ V I0)|exact (proj1 (forallb_forall _ _) F _ I0)].
 Qed.
@@ -603,7 +603,7 @@ Qed.
 Local Lemma unstaged_allowed s t i : PizlonateEvidenceProof.unstaged_checks_inst i = true ->
   CheckReuseProof.allowed s (CheckReuseProof.form i) = CheckReuseProof.allowed t (CheckReuseProof.form i).
 Proof.
-  destruct i as [q k o args| | | | | | | |]; intro H; [|reflexivity..].
+  destruct i as [q k o args| | | | | | | | | |]; intro H; [|reflexivity..].
   destruct o; try discriminate H; destruct k; cbn [CheckReuseProof.form];
     first [solve [lazymatch goal with |- context [match args with _ => _ end] => destruct args as [|v [|v' vs]] end; reflexivity] | reflexivity].
 Qed.
@@ -754,7 +754,7 @@ Proof.
   set (g := reuse_checks_func md mode f) in *.
   apply forallb_forall. intros b B. apply forallb_forall. intros i I0.
   pose proof (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) Old _ B) _ I0) as U.
-  destruct i as [q k o args| | | | | | | |]; try reflexivity. destruct k; try reflexivity.
+  destruct i as [q k o args| | | | | | | | | |]; try reflexivity. destruct k; try reflexivity.
   change (once_has (single_definitions f) q = true) in U.
   unfold once_has in *. rewrite !CheckReuseProof.lookup_single in *.
   pose proof (rows_shorter _ _ _ _ (CheckReuseProof.function_rows md mode f q)) as Len. fold g in Len.
@@ -814,7 +814,7 @@ Proof.
   pose proof (CheckRenewProof.unstaged_implies_no_renew_readers reused RU) as Readers.
   assert (NoHull : CheckRenewProof.all_instructions no_hull_or_half reused = true).
   { eapply CheckRenewProof.all_instructions_impl; [|exact RU].
-    intros [q k o args| | | | | | | |]; try easy. destruct o; easy. }
+    intros [q k o args| | | | | | | | | |]; try easy. destruct o; easy. }
   assert (Member : forall it, In it (renew_checks_module RNZero reused) ->
     exists old, In old md /\ it = renew_checks_item RNZero (reuse_checks_item md RPlain old)).
   { intros it I0. apply in_map_iff in I0 as (mid & <- & I0).
@@ -957,7 +957,7 @@ Qed.
 Local Lemma refines_variadic_func : forall f0 f1,
   shaped_func f0 f1 -> variadic_func f1 = variadic_func f0.
 Proof.
-  intros f0 f1 (_ & _ & _ & _ & Hbs). unfold variadic_func.
+  intros f0 f1 (_ & _ & Hr & _ & Hbs). unfold variadic_func. rewrite <- Hr. f_equal.
   induction Hbs as [|b0 b1 r0 r1 (_ & _ & _ & His) _ IH]; simpl; [reflexivity|].
   rewrite IH. f_equal. eapply refines_inst_existsb; [|exact His]. form_observation.
 Qed.
@@ -1325,7 +1325,7 @@ Proof.
     destruct (lookup n once0) as [d0|], (lookup n once1) as [d1|]; try contradiction; [|reflexivity].
     destruct d0 as [| |i0], d1 as [| |i1]; simpl in Hl; try discriminate; [reflexivity | reflexivity |].
     destruct Hl as [<- | (q & bd & lo & r & al & q1 & p & -> & ->)].
-    + destruct i0 as [n' k' o args | | | | | | | | ]; [|reflexivity..].
+    + destruct i0 as [n' k' o args | | | | | | | | | | ]; [|reflexivity..].
       destruct (name_eqb n' n && class_eqb k' k); [|reflexivity].
       rewrite (HalfCheckProof.op_interval_ext _ _ o args k m (fun v0 k0 m0 => IH v0 k0 (depth + 1) m0)).
       reflexivity.
@@ -1355,7 +1355,7 @@ Proof.
   2: { destruct Change as (q & bd & lo0 & r & al & q1 & p0 & Eq & Et).
        subst i0 i1. destruct bd, q1. all: cbn [check_form]; reflexivity. }
   subst i1.
-  destruct i0 as [| d o args lw | | | | | | |]; try reflexivity.
+  destruct i0 as [| d o args lw | | | | | | | | | ]; try reflexivity.
   destruct lw as [|b]; [reflexivity|].
   destruct (flight_term o args b) as [[ov sg]|]; [|reflexivity].
   rewrite (refines_offset_interval _ _ ov L Honce).
@@ -1426,7 +1426,7 @@ Proof.
   2: { destruct Change as (q & bd & lo0 & r & al & q1 & p0 & Eq & Et).
        subst i0 i1. destruct bd, q1. all: cbn [check_form]; reflexivity. }
   subst i1.
-  destruct i0 as [| | | | | | | |]; try form_refl.
+  destruct i0 as [| | | | | | | | | |]; try form_refl.
   destruct o; try form_refl. destruct args as [|v [|]]; try form_refl.
   destruct v as [n0 | |]; try form_refl.
   rewrite (refines_once_has _ _ n0 Honce), (refines_guard_chain _ _ p Honce). reflexivity.
@@ -1448,7 +1448,7 @@ Proof.
   2: { destruct Change as (q & bd & lo0 & r & al & q1 & p0 & Eq & Et).
        subst i0 i1. destruct bd, q1. all: cbn [check_form]; reflexivity. }
   subst i1.
-  destruct i0 as [| ? ? ? fl | | | | | | |]; try form_refl.
+  destruct i0 as [| ? ? ? fl | | | | | | | | | ]; try form_refl.
   destruct fl as [|d']; [reflexivity | rewrite IH; reflexivity].
 Qed.
 
@@ -1468,7 +1468,7 @@ Proof.
   2: { destruct Change as (q & bd & lo0 & r & al & q1 & p0 & Eq & Et).
        subst i0 i1. destruct bd, q1. all: cbn [check_form]; reflexivity. }
   subst i1.
-  destruct i0 as [un' k o args | | | | | | | |]; try form_refl.
+  destruct i0 as [un' k o args | | | | | | | | | |]; try form_refl.
   destruct k; try form_refl. destruct o; try form_refl.
   destruct args as [|v [|]]; try form_refl.
   destruct v as [n0 | |]; try form_refl.
@@ -1492,7 +1492,7 @@ Proof.
   induction His as [|i0 i1 xs ys Hi _ IHi]; simpl; [reflexivity|].
   rewrite IHi. f_equal.
   destruct Hi as [<- | (q & bd & lo & r & al & q1 & p & -> & ->)].
-  - destruct i0 as [q k o args | | | | | | | |]; try reflexivity.
+  - destruct i0 as [q k o args | | | | | | | | | |]; try reflexivity.
     destruct k; try reflexivity. destruct (proof_pointer o args); [|reflexivity].
     rewrite (refines_once_has _ _ q Honce). reflexivity.
   - destruct bd,q1; cbn [check_form proof_pointer]; rewrite (refines_once_has _ _ q Honce); reflexivity.
@@ -1525,7 +1525,7 @@ Local Lemma accepts_same once0 once1 next i0 : tables once0 once1 ->
   ahead_accepts once1 next i0 = ahead_accepts once0 next i0.
 Proof.
   intro Honce.
-  unfold ahead_accepts. destruct i0 as [q k o args | | | | | | | |]; try form_refl.
+  unfold ahead_accepts. destruct i0 as [q k o args | | | | | | | | | |]; try form_refl.
   destruct k; try form_refl. destruct o; try form_refl.
   destruct args as [|p [|]]; try form_refl.
   rewrite (refines_once_has _ _ q Honce), (refines_guard_chain _ _ p Honce).
@@ -1577,7 +1577,7 @@ Proof.
                                      end)) (b_insts b0) acc).
       { induction His as [|i0 i1 xs ys Hi _ IHi]; intros [j ss]; simpl; [reflexivity|].
         destruct Hi as [<- | (q & bd & lo & r & al & q1 & p & -> & ->)]; [|destruct bd,q1; apply IHi].
-        destruct i0 as [d k o args | | | | | | | |]; try apply IHi.
+        destruct i0 as [d k o args | | | | | | | | | |]; try apply IHi.
         destruct k; try apply IHi. destruct o; try apply IHi.
         destruct args as [|[| | g] [|]]; try apply IHi.
         rewrite (refines_local_global _ _ g Hmd). apply IHi. }
@@ -1732,7 +1732,7 @@ Local Lemma collect_pointer f q p : In (q,p) (proof_pointers f (single_definitio
 Proof.
   unfold proof_pointers,occurs,CheckRenewProof.occurs. split.
   - intros H. apply in_flat_map in H as (b & B & H). apply in_flat_map in H as (i & I0 & H).
-    destruct i as [d k o args| | | | | | | |]; try contradiction. destruct k; try contradiction.
+    destruct i as [d k o args| | | | | | | | | |]; try contradiction. destruct k; try contradiction.
     destruct (proof_pointer o args) as [w|] eqn:Ptr; [|contradiction].
     destruct (once_has _ d) eqn:One; [|contradiction]. destruct H as [E|[]]. injection E as -> ->. eauto 7.
   - intros (o & args & (b & B & I0) & One & Ptr).
@@ -1753,7 +1753,7 @@ Proof.
       (match i with Let d A o args =>
          match sched_proven_pointer o args with Some w => if once_has once d then nm_add d w m else m
                                            | None => m end | _ => m end) = Some v -> In (n,v) ptrs).
-  { intros b B [d k o args| | | | | | | |] I0 m Prev n val; try apply Prev. destruct k; try apply Prev.
+  { intros b B [d k o args| | | | | | | | | |fm fins fouts] I0 m Prev n val; try apply Prev. destruct k; try apply Prev.
     destruct (sched_proven_pointer o args) as [w|] eqn:S; [|apply Prev].
     destruct (once_has once d) eqn:One; [|apply Prev]. rewrite nm_find_add.
     destruct (name_eqb n d) eqn:N; [|apply Prev]. apply term_eqb_eq in N. subst n. intros E. injection E as <-.
@@ -1776,7 +1776,7 @@ Qed.
 Local Lemma crossable_transparent md ds i : valid_inst md ds i = true ->
   crossable i = true -> ahead_transparent i = true.
 Proof.
-  intros V X. destruct i as [d k o args| | | | | | | |]; try exact X; try reflexivity; try discriminate.
+  intros V X. destruct i as [d k o args| | | | | | | | | |]; try exact X; try reflexivity; try discriminate.
   destruct k,o; cbn [crossable crossable_op] in X; try discriminate;
     cbn [ahead_transparent evidence_preserving]; rewrite ?andb_true_r; try exact X; try reflexivity;
     try (rewrite X; reflexivity);
@@ -1789,7 +1789,7 @@ Qed.
 Local Lemma sched_raw i q x off : sched_heap_access i = Some (q,x,off) ->
   exists r, raw_access i = Some (q,x,off,r).
 Proof.
-  destruct i as [dst k o args| | | | | | | |]; try discriminate.
+  destruct i as [dst k o args| | | | | | | | | |]; try discriminate.
   - destruct o; try discriminate; destruct args as [|[a| |] [|v vs]]; try discriminate;
       destruct k; try discriminate; intro E; injection E as <- <- <-; eexists; reflexivity.
   - destruct a; try discriminate. intro E; injection E as <- <- <-; eexists; reflexivity.
@@ -1885,7 +1885,7 @@ Local Lemma widened_accepts once next acc i larger q :
   early_name (widened_inst once next acc i) = Some q ->
   ahead_accepts once larger (widened_inst once next acc i) = Some q.
 Proof.
-  intros Plain Unique Rel. destruct i as [d k o args| | | | | | | |]; try discriminate.
+  intros Plain Unique Rel. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
   destruct k; try discriminate. destruct o; try discriminate.
   destruct args as [|p [|]], next as [fs|], acc as [|a more]; try discriminate.
   cbn [widened_inst]. destruct (crossable a); [|discriminate].
@@ -1993,7 +1993,7 @@ Proof.
       |exact (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) Unique _ B) _ I0)]. }
   unfold widened_func in g. destruct (_ || negb _) eqn:Skip.
   { intros b B i q I0 E. destruct (Body _ _ B I0) as (_ & P & _).
-    destruct i as [d k o args| | | | | | | |]; try discriminate.
+    destruct i as [d k o args| | | | | | | | | |]; try discriminate.
     destruct k,o; discriminate. }
   set (bs := fn_blocks f) in *.
   set (once := single_definitions f) in *. set (ptrs := proof_pointers g (single_definitions g)).
@@ -2198,7 +2198,7 @@ Local Lemma heap_run s i fa rest live : check_fact i = Some fa ->
       Some (tail,evidence_after a (fa::evidence_after i live)) else None
   | [] => None end.
 Proof.
-  destruct i as [q k o args| | | | | | | |]; try discriminate. destruct k; try discriminate.
+  destruct i as [q k o args| | | | | | | | | |]; try discriminate. destruct k; try discriminate.
   destruct o; try discriminate; destruct args as [|v [|w [|u [|v4 more]]]]; try discriminate;
     intros H; injection H as <-.
   all: first [match goal with |- context[CheckAhead _ _ _ _ _] =>
@@ -2263,7 +2263,7 @@ Proof.
   destruct (pass_special i) eqn:S.
   2: { left. exact (ordinary_transfer extra s t i xs ys live rem out Getter Pos S Direct Step). }
   right. destruct (pass_special_cases _ S No) as [LocalCheck|FuncCheck].
-  - destruct i as [q k o args| | | | | | | |]; try discriminate. destruct k,o; try discriminate.
+  - destruct i as [q k o args| | | | | | | | | |]; try discriminate. destruct k,o; try discriminate.
     destruct args; try discriminate. inversion Tail as [|a b as_ bs_ Sh T]; subst; [discriminate|].
     pose proof (checked_inst_rest_local_cov _ _ _ _ _ _ _ _ _ _ _ Step) as (ac & E & C & Facts).
     injection E as <- <-. destruct Sh as [Eq|(d & k & lo & rr & al & k' & p & -> & ->)];
@@ -2272,7 +2272,7 @@ Proof.
     cbn [checked_inst_rest] in Step |- *. destruct (raw_access a) as [[[[d ty] ofs] rights]|]; [|discriminate].
     destruct ofs; try discriminate. destruct (_ && _) eqn:OK in Step; [|discriminate]. rewrite OK.
     rewrite grow_kill,(grow_after extra a a _ (or_introl eq_refl)),Facts. reflexivity.
-  - destruct i as [q k o args| | | | | | | |]; try discriminate. destruct k,o; try discriminate.
+  - destruct i as [q k o args| | | | | | | | | |]; try discriminate. destruct k,o; try discriminate.
     inversion Tail as [|a b as_ bs_ Sh T]; subst; [discriminate|].
     destruct a; try discriminate Step. destruct callee; try discriminate Step.
     destruct Sh as [<-|(? & k & ? & ? & ? & ? & ? & E & _)]; [|destruct k; discriminate].
@@ -2292,7 +2292,7 @@ Local Lemma widened_follows once next acc i : CheckRenewProof.plain_op i = true 
   followers crossable acc -> followers crossable (widened_inst once next acc i :: acc).
 Proof.
   intros Plain Rest. split; [|exact Rest]. intros a tail -> E.
-  destruct i as [q k o args| | | | | | | |]; try (elim E; reflexivity).
+  destruct i as [q k o args| | | | | | | | | |]; try (elim E; reflexivity).
   destruct k; try (elim E; reflexivity). destruct o; try (elim E; reflexivity); try discriminate Plain.
   destruct args as [|p [|]],next as [fs|]; try (elim E; reflexivity).
   destruct (crossable a) eqn:X; [reflexivity|]. elim E. cbn [widened_inst]. now rewrite X.
@@ -2390,7 +2390,7 @@ Local Lemma valid_same_inst : forall md0 md1 defs i, shaped_module md0 md1 ->
 Proof.
   intros md0 md1 defs i Hmd.
   destruct (refines_module_queries _ _ Hmd) as (Hsig & Hinit & _ & _ & _).
-  destruct i as [q k o args | | | | r cl args | | | |]; simpl; try reflexivity.
+  destruct i as [q k o args | | | | r cl args | | | | | |]; simpl; try reflexivity.
   - destruct k; try reflexivity. destruct o; try reflexivity.
     destruct args as [|[| |g] [|]]; try reflexivity. rewrite Hinit. reflexivity.
   - destruct cl as [| |g]; try reflexivity. rewrite Hinit, Hsig. reflexivity.
@@ -2694,7 +2694,7 @@ Local Lemma source_fields once i q p l h al : renew_source once i = Some (q,(p,l
   exists o args, i = Let q A o args /\ CheckReuseProof.renew_args o args = Some (p,l,h,al) /\
     once_has once q = true /\ once_has once p = true.
 Proof.
-  destruct i as [d k o args| | | | | | | |]; try discriminate. destruct k; try discriminate.
+  destruct i as [d k o args| | | | | | | | | |]; try discriminate. destruct k; try discriminate.
   unfold renew_source. fold (CheckReuseProof.renew_args o args).
   destruct (CheckReuseProof.renew_args o args) as [[[[b lo] hi] a]|] eqn:Row; [|discriminate].
   destruct (_ && _) eqn:U; [|discriminate]. intros E. injection E as -> -> -> -> ->.
@@ -2722,7 +2722,7 @@ Qed.
 Local Lemma source_table_eq once once' i : tables once once' ->
   renew_source once' i = renew_source once i.
 Proof.
-  intros T. destruct i as [q k o args| | | | | | | |]; try reflexivity. destruct k; try reflexivity.
+  intros T. destruct i as [q k o args| | | | | | | | | |]; try reflexivity. destruct k; try reflexivity.
   unfold renew_source. fold (CheckReuseProof.renew_args o args).
   destruct (CheckReuseProof.renew_args o args) as [[[[p l] h] al]|]; [|reflexivity].
   now rewrite !(refines_once_has _ _ _ T).
@@ -2842,7 +2842,7 @@ Local Lemma plain_form i : no_hull_or_half i = true ->
   | CheckReuseProof.Bounds _ (CheckReuseProof.HalfFrom _ _ | CheckReuseProof.HullFrom _ _) => False
   | _ => True end.
 Proof.
-  destruct i as [q k o args| | | | | | | |]; intro H; try exact I.
+  destruct i as [q k o args| | | | | | | | | |]; intro H; try exact I.
   destruct k,o; try discriminate H; cbn [CheckReuseProof.form];
     first [exact I|destruct args as [|v [|p [|w xs]]]; exact I].
 Qed.
@@ -3794,7 +3794,7 @@ Local Lemma unseen_form i : reader i = None ->
   match CheckReuseProof.form i with
   | CheckReuseProof.Bounds _ (CheckReuseProof.RenewFrom (Tmp _)) => False | _ => True end.
 Proof.
-  destruct i as [q k o args| | | | | | | |]; intro H; try exact I.
+  destruct i as [q k o args| | | | | | | | | |]; intro H; try exact I.
   destruct k,o; cbn [CheckReuseProof.form]; first [exact I|destruct args as [|[s| |] [|p [|w [|z xs]]]]; first [discriminate H|exact I]].
 Qed.
 
@@ -3809,7 +3809,7 @@ Proof.
   intros D Sj U Occ No N. pose proof (restored_shape _ _ D U) as Sh.
   pose proof (refines_single_definitions _ _ Sh) as T. unfold permission,stage_sources.
   rewrite (refines_setjmp_func _ _ Sh),Sj. destruct (early_name i) as [n|] eqn:Early.
-  - destruct i as [q k o args| | | | | | | |]; try discriminate. destruct k,o; try discriminate.
+  - destruct i as [q k o args| | | | | | | | | |]; try discriminate. destruct k,o; try discriminate.
     destruct args as [|p [|]]; try discriminate. injection Early as <-. cbn [s_ahead].
     rewrite (ahead_kept _ _ _ _ _ _ _ _ _ (pruning_layout _ _ D U) (unique_shape _ _ Sh U) Occ). trivial.
   - pose proof (plain_form _ No) as P. pose proof (unseen_form _ N) as Z0.

@@ -63,14 +63,15 @@ Definition value_temps (vs : list value) : list name :=
 
 (** Given an instruction i, [inst_temp_defs] returns the list of
     [[temporary|temporaries]] that i defines paired with their register
-    [[class]], covering `let` destinations, [[flight]] destinations, and
-    call results. *)
+    [[class]], covering `let` destinations, [[flight]] destinations, call
+    results, and the class [W] outputs of a fixed-register instruction. *)
 Definition inst_temp_defs (i : inst) : list (name * class) :=
   match i with
   | Let d k _ _ => [(d, k)]
   | Flight d _ _ _ => [(d, P)]
   | Call r _ _ | RawCall r _ _ =>
       match r with CVoid => [] | CResult d k => [(d, k)] | CTuple rs => rs end
+  | AsmFixed _ _ outs => map (fun ro => (snd ro, W)) outs
   | _ => []
   end.
 
@@ -105,7 +106,8 @@ Definition inst_uses (i : inst) : list name :=
   | RawStore _ _ v a | RawStorePointer _ v a _ => value_temps [v; a]
   | Call _ f args | RawCall _ f args => value_temps (f :: map arg_value args)
   | Touch q => [q]
-  | LocalAlloc _ _ | Loc _ _ => []
+  | AsmFixed _ ins _ => value_temps (map snd ins)
+  | LocalAlloc _ _ | Loc _ _ | Fence => []
   end.
 
 (** Given a block-ending jump j, [jump_uses] returns the [[temporary]]
@@ -460,6 +462,7 @@ Definition eret (r : ret_type) : term :=
   | RClass k => eclass k
   | RVoid => TAtom "void"
   | RTuple ks => TApp "tuple" [TList (map eclass ks)]
+  | RData => TAtom "data"
   end.
 
 (** A [sig] record summarizes the signature information that a direct call
@@ -580,6 +583,46 @@ Definition width_value_ok (w : width) : option class :=
 Definition init_entry_named (md : module) (s : name) : bool :=
   existsb (fun it => match it with IData n (LInit _ _) _ _ => name_eqb n s | _ => false end) md.
 
+(** Given a list of names ns, [no_dups] returns `true` when no name appears
+    more than once in ns. *)
+Fixpoint no_dups (ns : list name) : bool :=
+  match ns with [] => true | n :: rest => negb (mem n rest) && no_dups rest end.
+
+(** Given a register list rs and the registers ws that an instruction
+    writes, [ordered_subset] returns `true` when rs takes each register at
+    most once and in the order of ws, as ordered_subset/2 does. *)
+Fixpoint ordered_subset (rs ws : list fixed_reg) {struct ws} : bool :=
+  match rs with
+  | [] => true
+  | r :: rs' =>
+      match ws with
+      | [] => false
+      | w :: ws' => if fixed_reg_eqb r w then ordered_subset rs' ws' else ordered_subset rs ws'
+      end
+  end.
+
+(** Given a temporary-class table classes, a fixed-register instruction
+    m, its inputs ins, and its outputs outs, [valid_fixed] checks the
+    rules of valid_inst/2 for `asm_fixed` (docs/asm-fixed.md). The inputs
+    name exactly the registers that m reads, in order, and each is a
+    class [W] operand; a temporary input must have been defined at [W]
+    itself, not at [L], because m reads only the low 32 bits. The outputs
+    name registers that m writes, in order and at most once each, and
+    define distinct temporaries named by atoms. *)
+Definition valid_fixed (classes : list (name * class)) (m : fixed_op)
+    (ins : list (fixed_reg * value)) (outs : list (fixed_reg * name)) : bool :=
+  let (reads, writes) := fixed_regs m in
+  (length ins =? length reads)%nat
+  && forallb (fun p => fixed_reg_eqb (fst (fst p)) (snd p)) (combine ins reads)
+  && ordered_subset (map fst outs) writes
+  && forallb (fun ro => match snd ro with TAtom _ => true | _ => false end) outs
+  && no_dups (map snd outs)
+  && forallb (fun rv => valid_use classes W (snd rv)
+                        && match snd rv with
+                           | Tmp n => match lookup n classes with Some W => true | _ => false end
+                           | _ => true
+                           end) ins.
+
 (** Given a module, a temporary-class table, and an instruction,
     [valid_inst] checks that the instruction is well formed and reads
     every operand at an allowed [[class]] via [valid_use]. It verifies
@@ -591,6 +634,8 @@ Definition valid_inst (md : module) (classes : list (name * class)) (i : inst) :
   match i with
   | Loc file _ => match file with TAtom _ => true | _ => false end
   | Touch q => use A (Tmp q)
+  | Fence => true
+  | AsmFixed m ins outs => valid_fixed classes m ins outs
   | LocalAlloc _ size => (0 <=? size) && (size <=? 2 ^ 31 - 1)
   | Flight _ o args lw =>
       match o, args with
@@ -648,7 +693,12 @@ Definition valid_jump (f : func) (classes : list (name * class)) (j : jump) : bo
   match j with
   | JGoto t => exists_ t
   | JBranch v t1 t2 => valid_use classes W v && exists_ t1 && exists_ t2
-  | JRet v => match fn_ret f with RClass k => valid_use classes k v | _ => false end
+  | JRet v =>
+      match fn_ret f with
+      | RClass k => valid_use classes k v
+      | RData => valid_use classes P v
+      | _ => false
+      end
   | JRets vs =>
       match fn_ret f with
       | RTuple ks => (length ks =? length vs)%nat
@@ -697,11 +747,6 @@ Definition proof_class_defs (f : func) : bool :=
                            | _ => true
                            end) (b_insts b))
           (fn_blocks f).
-
-(** Given a list of names ns, [no_dups] returns `true` when no name appears
-    more than once in ns. *)
-Fixpoint no_dups (ns : list name) : bool :=
-  match ns with [] => true | n :: rest => negb (mem n rest) && no_dups rest end.
 
 (** Given a function f, [valid_locals] checks that every named stack-local
     object in f has a distinct name, is disallowed if f calls `setjmp`, and
@@ -2082,7 +2127,7 @@ Definition valid_func (md : module) (f : func) : bool :=
              (length ks =? 2)%nat
              && forallb (fun k => existsb (class_eqb k) [L; P; Single; Double]) ks
          | RClass k => any_class k
-         | RVoid => true
+         | RVoid | RData => true
          end
       && negb (extended_crosses f)
       && no_dups (map b_label bs)

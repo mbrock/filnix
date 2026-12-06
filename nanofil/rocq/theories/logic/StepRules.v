@@ -46,7 +46,7 @@ Lemma doomed_result_continue : forall ge fr m i e ls m',
   fr_doomed fr = None -> doomed_result ge fr m i (IContinue e ls m') = Some (IContinue e ls m', None).
 Proof.
   intros ge fr m i e ls m' Hd. unfold doomed_result. rewrite Hd.
-  destruct i as [d k o args| | | | | | | |]; try reflexivity.
+  destruct i as [d k o args| | | | | | | | | |]; try reflexivity.
   destruct k; try reflexivity. destruct o; try reflexivity.
   destruct args as [|a [|a' args]]; reflexivity.
 Qed.
@@ -57,7 +57,7 @@ Lemma doomed_result_fresh_none : forall ge fr m i q k,
   fr_doomed fr = None -> doomed_result ge fr m i (IFresh q k) = Some (IFresh q k, None).
 Proof.
   intros ge fr m i q kk Hd. unfold doomed_result. rewrite Hd.
-  destruct i as [d k o args| | | | | | | |]; try reflexivity.
+  destruct i as [d k o args| | | | | | | | | |]; try reflexivity.
   destruct k; try reflexivity. destruct o; try reflexivity.
   destruct args as [|a [|a' args]]; reflexivity.
 Qed.
@@ -68,7 +68,7 @@ Lemma doomed_result_call : forall ge fr m i g xs pd,
   fr_doomed fr = None -> doomed_result ge fr m i (ICall g xs pd) = Some (ICall g xs pd, None).
 Proof.
   intros ge fr m i g xs pd Hd. unfold doomed_result. rewrite Hd.
-  destruct i as [d k o args| | | | | | | |]; try reflexivity.
+  destruct i as [d k o args| | | | | | | | | |]; try reflexivity.
   destruct k; try reflexivity. destruct o; try reflexivity.
   destruct args as [|a [|a' args]]; reflexivity.
 Qed.
@@ -374,7 +374,7 @@ Lemma rule_return : forall fr cf pd cs m fuel o m' e',
             stack: cs; mem: m'; fuel: fuel }.
 Proof.
   intros fr cf pd cs m fuel o m' e' H Hc He. unfold return_step; cbn [c_frame c_mem c_callers c_fuel].
-  rewrite H, Hc, He. reflexivity.
+  rewrite H. destruct o; try (cbn in He; discriminate He); cbn iota; rewrite Hc, He; reflexivity.
 Qed.
 
 (** If a returning function allocated no named stack locals, invalidating

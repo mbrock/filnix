@@ -338,7 +338,7 @@ Lemma check_like_continue : forall ge fr m i fa fb e' l' m',
 Proof.
   unfold check_passes, access_res.
   intros ge fr m i fa fb e' l' m' Hf Hg H.
-  destruct i as [q k o args | | | | | | | | ]; try discriminate Hf.
+  destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hf.
   destruct k; try (destruct o; discriminate Hf).
   destruct o; try discriminate Hf;
     rewrite inst_step_let in H by reflexivity; cbn zeta in H.
@@ -608,7 +608,7 @@ Definition generic_rest (s : src) (i : inst) (rest : list inst) (live : list fac
 Lemma checked_inst_rest_generic : forall s i rest live,
   pass_special i = false -> checked_inst_rest s i rest live = generic_rest s i rest live.
 Proof.
-  intros s i rest live H. destruct i as [q k o args | | | | | | | | ]; try reflexivity.
+  intros s i rest live H. destruct i as [q k o args | | | | | | | | | | ]; try reflexivity.
   destruct k; try reflexivity; destruct o; try reflexivity;
     destruct args as [|a1 [|a2 [|a3 [|a4 args]]]]; try reflexivity; discriminate H.
 Qed.
@@ -630,7 +630,7 @@ Proof.
   unfold generic_rest. intros s i rest live rest' live' H. cbn zeta in H.
   match type of H with (if ?b then _ else _) = _ => destruct b eqn:Hok; [|discriminate H] end.
   injection H as <- <-. split; [reflexivity|]. split.
-  - destruct i as [d k o args | | | | | | | | ]; auto.
+  - destruct i as [d k o args | | | | | | | | | | ]; auto.
     destruct k, o; auto; destruct args as [|[n|c|g] [|a2 args]]; auto.
     destruct (lookup d (s_getters s)); auto. destruct (name_eqb _ _); eauto.
   - intros q x off need Hr. rewrite Hr in Hok. apply andb_true_iff in Hok as [_ Hok].
@@ -641,7 +641,7 @@ Qed.
 (** A check-like instruction has an access range too. *)
 Lemma access_fact_some : forall i fa, check_fact i = Some fa -> exists fb, access_fact i = Some fb.
 Proof.
-  intros i fa H. destruct i as [q k o args | | | | | | | | ]; try discriminate H.
+  intros i fa H. destruct i as [q k o args | | | | | | | | | | ]; try discriminate H.
   destruct k, o; try discriminate H;
     destruct args as [|a1 [|a2 [|a3 [|a4 args]]]]; simpl in *; try discriminate H; eauto.
 Qed.
@@ -658,7 +658,7 @@ Lemma checked_inst_rest_check : forall s i rest live rest' live' fa fb,
     live' = evidence_after access (fa :: evidence_after i live).
 Proof.
   intros s i rest live rest' live' fa fb Hf Hg H.
-  destruct i as [q k o args | | | | | | | | ]; try discriminate Hf.
+  destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hf.
   destruct k; try (destruct o; discriminate Hf).
   destruct o; try discriminate Hf;
     destruct args as [|a1 [|a2 [|a3 [|a4 args]]]]; simpl in Hf, Hg; try discriminate Hf;
@@ -717,7 +717,7 @@ Proof.
     + eapply evidence_after_holds; eauto.
   - destruct (pass_special i) eqn:Hp.
     + right. unfold pass_special in Hp. rewrite Hf in Hp.
-      destruct i as [q k o args | | | | | | | | ]; try discriminate Hp.
+      destruct i as [q k o args | | | | | | | | | | ]; try discriminate Hp.
       destruct k; try discriminate Hp; destruct o; try discriminate Hp.
       * destruct args; [|discriminate Hp].
         destruct (checked_inst_rest_local _ _ _ _ _ _ _ _ _ _ _ Hc) as (access & -> & ->).
@@ -744,7 +744,7 @@ Qed.
 Lemma proof_use_cases : forall i q lo hi r al,
   proof_use i q lo hi r al = true -> i = Touch q \/ covered_access i q lo hi r al = true.
 Proof.
-  intros i q lo hi r al H. destruct i as [d k o args | | | | | | | | q'];
+  intros i q lo hi r al H. destruct i as [d k o args | | | | | | | | q' | | ];
     try (right; unfold proof_use in H; apply andb_true_iff in H as [H _]; exact H).
   left. unfold proof_use in H. apply term_eqb_eq in H. subst q'. reflexivity.
 Qed.

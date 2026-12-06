@@ -135,7 +135,7 @@ Definition valid_func_fast (md : module) (f : func) : bool :=
              (length ks =? 2)%nat
              && forallb (fun k => existsb (class_eqb k) [L; P; Single; Double]) ks
          | RClass k => any_class k
-         | RVoid => true
+         | RVoid | RData => true
          end
       && negb (extended_crosses f)
       && no_dups (map b_label bs)

@@ -760,6 +760,37 @@ Definition access_place (a : access) : place :=
   | ATouch p | ACas _ _ _ _ p _ _ => p
   end.
 
+(** As the `asm_fixed(M)` line: the emitter's name for the
+    fixed-register instruction m. *)
+Definition fixed_line (m : Syntax.fixed_op) : line :=
+  Fixed match m with
+        | FxCpuid => Cpuid | FxXgetbv => Xgetbv | FxRdtsc => Rdtsc
+        | FxRdtscp => Rdtscp | FxLfence => Lfence | FxSfence => Sfence
+        | FxPause => Pause
+        end.
+
+(** The short name of the register that a fixed-register instruction
+    reads an input from, as amd64.pl's `load//4` takes it. *)
+Definition fixed_in_reg (r : fixed_reg) : string :=
+  match r with GpA => "a" | GpB => "b" | GpC => "c" | GpD => "d" end.
+
+(** As amd64.pl's `asm_fixed_inputs//2`: the loads of a fixed-register
+    instruction's inputs, each as a `w` word into the register that the
+    instruction reads. *)
+Definition fixed_inputs (cx : ctx) (ins : list (fixed_reg * value)) : list line :=
+  flat_map (fun rv => load cx (snd rv) W (fixed_in_reg (fst rv))) ins.
+
+(** As asm_fixed_out_reg/2: the register an output of a
+    fixed-register instruction is read from. The `cpuid` sequence
+    leaves the `b` result in %rdi, because %rbx is callee-saved. *)
+Definition fixed_out_reg (r : fixed_reg) : string :=
+  match r with GpA => "rax" | GpB => "rdi" | GpC => "rcx" | GpD => "rdx" end.
+
+(** As `asm_fixed_reg_stores//2`: the stores of a fixed-register
+    instruction's outputs into their temporaries' slots. *)
+Definition fixed_outputs (cx : ctx) (outs : list (fixed_reg * name)) : list line :=
+  flat_map (fun rd => slot_store cx (fixed_out_reg (fst rd)) (KTmp (snd rd))) outs.
+
 (** As `inst//4`: the code of the instruction at index i of the
     block b. *)
 Definition inst_lines (cx : ctx) (b : name) (i : Z) (pi : pinst) : list line :=
@@ -768,6 +799,9 @@ Definition inst_lines (cx : ctx) (b : name) (i : Z) (pi : pinst) : list line :=
   | PAbi acts => flat_map (action_lines cx b index) acts
   | PInst (FPlain (Let d k o args)) => let_lines cx b index d k o args
   | PInst (FPlain (Flight d o args lower)) => flight_lines cx d o args lower
+  | PInst (FPlain Fence) => [ins0 "mfence" []]
+  | PInst (FPlain (AsmFixed m ins outs)) =>
+      fixed_inputs cx ins ++ [fixed_line m] ++ fixed_outputs cx outs
   | PInst (FPlain _) => todo "plain instruction"
   | PInst (FFused (Check _ size r align) a) =>
       match access_place a with

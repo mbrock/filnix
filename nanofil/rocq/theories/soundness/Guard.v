@@ -197,7 +197,7 @@ Proof using Hin Hmd Hpt Hr Hs.
   - simpl in H. apply orb_true_iff in H as [H | H]; [apply value_eqb_eq in H; subst; eauto|].
     destruct p as [x | c | g]; try discriminate H.
     destruct (lookup x (single_definitions (fr_fn fr))) as [[| ph | i]|] eqn:Ex; try discriminate H.
-    destruct i as [| d o args lw | | | | | | | ]; try discriminate H.
+    destruct i as [| d o args lw | | | | | | |  | | ]; try discriminate H.
     destruct lw as [| b]; try discriminate H.
     pose proof (flight_def_name _ _ _ _ _ _ Ex) as ->.
     assert (Hox : once_has (single_definitions (fr_fn fr)) x = true) by (unfold once_has; rewrite Ex; reflexivity).
@@ -237,7 +237,7 @@ Proof using Hin Hmd Hpt Hr Hs.
   unfold guard_covers in Eg.
   destruct g as [gn | | ]; try discriminate Eg.
   destruct (lookup gn (s_once (fn_src md (fr_fn fr)))) as [[| | gi]|] eqn:Egn; try discriminate Eg.
-  destruct gi as [gn' gk go gargs | | | | | | | | ]; try discriminate Eg.
+  destruct gi as [gn' gk go gargs | | | | | | | | | | ]; try discriminate Eg.
   destruct gk; try discriminate Eg. destruct go; try discriminate Eg.
   destruct gargs as [| [n0 | | ] [|]]; try discriminate Eg.
   repeat rewrite andb_true_iff in Eg. destruct Eg as ((Egn' & Ho) & Ech).
@@ -319,7 +319,7 @@ Proof using Hin Hmd Hpt Hr Hs.
   unfold limit_covers in Eu.
   destruct u as [un | | ]; try discriminate Eu.
   destruct (lookup un (s_once (fn_src md (fr_fn fr)))) as [[| | ui]|] eqn:Eun; try discriminate Eu.
-  destruct ui as [un' uk uo uargs | | | | | | | | ]; try discriminate Eu.
+  destruct ui as [un' uk uo uargs | | | | | | | | | | ]; try discriminate Eu.
   destruct uk; try discriminate Eu. destruct uo; try discriminate Eu.
   destruct uargs as [| [n0 | | ] [|]]; try discriminate Eu.
   repeat rewrite andb_true_iff in Eu. destruct Eu as ((((Eun' & Elo) & Ehi) & Ho) & Hlc).

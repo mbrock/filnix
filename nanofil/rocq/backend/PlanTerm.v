@@ -190,6 +190,7 @@ Definition pjump_term (j : pjump) : term :=
       returns [TApp "return_registers" [TList (map enc_value vs)]; atom "pop_frame";
                success Registers]
   | PReturnVoid p => returns [atom "pop_frame"; success p]
+  | PReturnData v => returns [TApp "return_data" [enc_value v]; atom "pop_frame"; success Registers]
   end.
 
 (** As `block(L, Phis, Insts, Jump)`. *)
@@ -208,8 +209,9 @@ Definition adapter_result_term (r : adapter_result) : term :=
         | AdFloat k => TApp "float" [eclass k]
         | AdTyped ks => TApp "typed" [TList (map eclass ks)]
         | AdWords => atom "words"
+        | AdData => atom "data"
         end;
-        TInt (ar_size r);
+        match ar_channel r with AdData => atom "dynamic" | _ => TInt (ar_size r) end;
         TApp "packet" [TList (map source_term (ar_copies r)); TList (map source_term (ar_zeros r))]].
 
 (** A public object. *)

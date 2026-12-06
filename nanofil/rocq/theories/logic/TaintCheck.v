@@ -786,7 +786,9 @@ Qed.
 Definition tinst (pol : poison_policy) (md : module) (tspecs : list (name * tspec))
     (sp : tspec) (i : inst) (te : tenv) : option tenv :=
   match i with
-  | Loc _ _ | Touch _ | LocalAlloc _ _ => Some te
+  | Loc _ _ | Touch _ | LocalAlloc _ _ | Fence => Some te
+  | AsmFixed (FxLfence | FxSfence | FxPause) _ _ => Some te
+  | AsmFixed _ _ _ => None
   | Flight d o args lw =>
       let* ts := map_option (flight_arg_t te) args in
       let* tc := flight_cap_t te lw in
@@ -1636,7 +1638,7 @@ Proof.
     right. split; [reflexivity | exists e', ls', m'; reflexivity].
   - exact Hnf.
   - destruct (call_frame gf xs) as [callee|] eqn:Ecf; [|exfalso; apply Hnf; exact I].
-    destruct i as [d k o args | d o args lw | w off v av | off v av es | r cal args | r cal args | ? ? | ? ? | ?];
+    destruct i as [d k o args | d o args lw | w off v av | off v av es | r cal args | r cal args | ? ? | ? ? | ? | | ? ? ?];
       cbn [inst_step fr_env fr_locals] in Einst; try discriminate Einst;
       try solve [unfold bind_res, store_out in Einst;
                  repeat (cbv zeta in Einst;
@@ -1931,7 +1933,7 @@ Proof.
               exists te1'. split; [exact Ep1 | eapply tenv_le_prop_trans; [exact Hle1 | apply tenv_le_sound; exact He1]].
       * (* JRet v *)
         cbn [tjump_ok] in Htail.
-        destruct (fn_ret f) as [k| |] eqn:Eret; [|discriminate Htail | discriminate Htail].
+        destruct (fn_ret f) as [k| | |] eqn:Eret; [|discriminate Htail | discriminate Htail | discriminate Htail].
         destruct (ts_ret sp) as [wt_out|] eqn:Etsr; [|discriminate Htail].
         destruct (value_t te_abs k v) as [wt2|] eqn:Ev2; [|discriminate Htail].
         destruct (value_t_mono te te_abs k v wt2 Hte_le Ev2) as (wt1 & Ev1 & Hwle).
@@ -2004,7 +2006,7 @@ Proof.
       { destruct i; try exact I; [|discriminate Etinst].
         destruct o; try exact I. unfold tinst, tlet in Etinst. destruct k; cbn in Etinst; discriminate Etinst. }
       pose proof (plain_inst_step_shape ge f e ls l i rest j cs m fuel Hnca Hnf) as Hshape.
-      destruct i as [d k o args | d o args lw | w off v av | off v av es | r callee args | r callee args | lx size | lfile lline | tq].
+      destruct i as [d k o args | d o args lw | w off v av | off v av es | r callee args | r callee args | lx size | lfile lline | tq | | fm fins fouts].
       * (* Let *)
         pose proof (plain_let_operand_ok ge f e ls l d k o args rest j cs m fuel Hnf) as Hx.
         pose proof (tlet_sound pol ge e d k o args te te_abs te_abs' pcs pm paux sp wr_mem Hte_le Hpm Etinst Hx) as Hls.
@@ -2381,6 +2383,53 @@ Proof.
            exists te_abs. split; [exact Hte_le | exact Htail].
         -- split; [exact Hshape | exact Hshape].
         -- exfalso; unfold step, inst_step in Est; cbn in Est; discriminate Est.
+      * (* Fence *)
+        injection Etinst as <-.
+        unfold pfails, pstep, tstep, inst_tstep.
+        cbn [c_frame fr_doomed fr_at fr_env ps_tenv ps_callers ps_mem ps_aux].
+        destruct (step ge (mkConfig (mkFrame f e ls None (Exec l (Fence :: rest) j)) cs m fuel))
+          as [c' | o' | q k0 | why] eqn:Est; try contradiction.
+        -- destruct Hshape as (e' & ls' & m' & ->).
+           split; [auto|]. split; [reflexivity|].
+           exists g, f, sp, tbl, wr_mem. split_tconfig.
+           exists te_abs. split; [exact Hte_le | exact Htail].
+        -- split; [exact Hshape | exact Hshape].
+        -- exfalso; unfold step, inst_step in Est; cbn in Est; discriminate Est.
+      * (* AsmFixed: the checker accepts only lfence, sfence and pause, which change nothing *)
+        destruct fm; cbn in Etinst; try discriminate Etinst.
+        -- injection Etinst as <-.
+           unfold pfails, pstep, tstep, inst_tstep.
+           cbn [c_frame fr_doomed fr_at fr_env ps_tenv ps_callers ps_mem ps_aux].
+           destruct (step ge (mkConfig (mkFrame f e ls None (Exec l (AsmFixed FxLfence fins fouts :: rest) j)) cs m fuel))
+             as [c' | o' | q k0 | why] eqn:Est; try contradiction.
+           ++ destruct Hshape as (e' & ls' & m' & ->).
+              split; [auto|]. split; [reflexivity|].
+              exists g, f, sp, tbl, wr_mem. split_tconfig.
+              exists te_abs. split; [exact Hte_le | exact Htail].
+           ++ split; [exact Hshape | exact Hshape].
+           ++ exfalso; unfold step, inst_step in Est; cbn in Est; discriminate Est.
+        -- injection Etinst as <-.
+           unfold pfails, pstep, tstep, inst_tstep.
+           cbn [c_frame fr_doomed fr_at fr_env ps_tenv ps_callers ps_mem ps_aux].
+           destruct (step ge (mkConfig (mkFrame f e ls None (Exec l (AsmFixed FxSfence fins fouts :: rest) j)) cs m fuel))
+             as [c' | o' | q k0 | why] eqn:Est; try contradiction.
+           ++ destruct Hshape as (e' & ls' & m' & ->).
+              split; [auto|]. split; [reflexivity|].
+              exists g, f, sp, tbl, wr_mem. split_tconfig.
+              exists te_abs. split; [exact Hte_le | exact Htail].
+           ++ split; [exact Hshape | exact Hshape].
+           ++ exfalso; unfold step, inst_step in Est; cbn in Est; discriminate Est.
+        -- injection Etinst as <-.
+           unfold pfails, pstep, tstep, inst_tstep.
+           cbn [c_frame fr_doomed fr_at fr_env ps_tenv ps_callers ps_mem ps_aux].
+           destruct (step ge (mkConfig (mkFrame f e ls None (Exec l (AsmFixed FxPause fins fouts :: rest) j)) cs m fuel))
+             as [c' | o' | q k0 | why] eqn:Est; try contradiction.
+           ++ destruct Hshape as (e' & ls' & m' & ->).
+              split; [auto|]. split; [reflexivity|].
+              exists g, f, sp, tbl, wr_mem. split_tconfig.
+              exists te_abs. split; [exact Hte_le | exact Htail].
+           ++ split; [exact Hshape | exact Hshape].
+           ++ exfalso; unfold step, inst_step in Est; cbn in Est; discriminate Est.
 Qed.
 
 (** Factoring theorem: any plain memory-safety proof [plain_safe] combined

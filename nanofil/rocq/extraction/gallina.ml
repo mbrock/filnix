@@ -194,6 +194,14 @@ let call_result = function
 let arg = function
   | Arg (k, operand) -> app "Arg" [cls k; value operand]
 
+let fixed_op = function
+  | FxCpuid -> "FxCpuid" | FxXgetbv -> "FxXgetbv" | FxRdtsc -> "FxRdtsc"
+  | FxRdtscp -> "FxRdtscp" | FxLfence -> "FxLfence" | FxSfence -> "FxSfence"
+  | FxPause -> "FxPause"
+
+let fixed_reg = function
+  | GpA -> "GpA" | GpB -> "GpB" | GpC -> "GpC" | GpD -> "GpD"
+
 let inst = function
   | Let (dst, k, operation, args) -> app "Let" [term dst; cls k; op operation; list value args]
   | Flight (dst, operation, args, lower) -> app "Flight" [term dst; op operation; list flight_arg args; flight_lower lower]
@@ -204,6 +212,8 @@ let inst = function
   | LocalAlloc (local, bytes) -> app "LocalAlloc" [term local; integer bytes]
   | Loc (file, line) -> app "Loc" [term file; integer line]
   | Touch x -> app "Touch" [term x]
+  | Fence -> "Fence"
+  | AsmFixed (m, ins, outs) -> app "AsmFixed" [fixed_op m; list (pair fixed_reg value) ins; list (pair fixed_reg term) outs]
 
 let target = function
   | To x -> app "To" [term x]
@@ -224,6 +234,7 @@ let ret_type = function
   | RClass x -> app "RClass" [cls x]
   | RVoid -> "RVoid"
   | RTuple x -> app "RTuple" [list cls x]
+  | RData -> "RData"
 
 let linkage = function
   | LExport -> "LExport"

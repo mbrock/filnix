@@ -262,6 +262,7 @@ Definition thunk_generic_reg_words (c : adapter_channel) (need : Z) (srcs : list
       | None => todo "result registers"
       end
   | AdWords => rets_check need retok ++ thunk_reg_loads srcs ["rdx"; "rcx"]
+  | AdData => todo "data result"
   end.
 
 (** As `thunk_buffer_copies//2`: each generic return word, at its

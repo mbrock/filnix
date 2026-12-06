@@ -135,7 +135,7 @@ Lemma doomed_result_fresh : forall ge fr m i out od,
   od = (out, None) \/ exists e w, od = (IContinue e (fr_locals fr) m, Some w).
 Proof.
   intros ge fr m i out od Hd H. destruct (ahead_inst i) eqn:Ea.
-  - destruct i as [d k o args | | | | | | | | ]; try discriminate Ea. destruct k; try discriminate Ea.
+  - destruct i as [d k o args | | | | | | | | | | ]; try discriminate Ea. destruct k; try discriminate Ea.
     destruct o; try discriminate Ea. destruct args as [|v [|v' args]]; try discriminate Ea.
     unfold doomed_result in H. rewrite Hd in H. cases H; inversion H; subst; eauto.
   - rewrite (doomed_result_other _ _ _ _ _ Ea) in H. rewrite Hd in H. cases H; inversion H; subst; auto.
@@ -151,7 +151,7 @@ Lemma doomed_result_doomed : forall ge fr m i out od,
 Proof.
   intros ge fr m i out od Hd H. destruct (fr_doomed fr) as [w0|] eqn:Ew; [|congruence].
   destruct (ahead_inst i) eqn:Ea.
-  - destruct i as [d k o args | | | | | | | | ]; try discriminate Ea. destruct k; try discriminate Ea.
+  - destruct i as [d k o args | | | | | | | | | | ]; try discriminate Ea. destruct k; try discriminate Ea.
     destruct o; try discriminate Ea. destruct args as [|v [|v' args]]; try discriminate Ea.
     unfold doomed_result in H. rewrite Ew in H. cases H; inversion H; subst; simpl;
       (split; [discriminate | eauto]).
@@ -292,9 +292,7 @@ Proof.
   unfold return_step. intros c o c' H. apply or_stuck_next in H.
   destruct (invalidate_locals _ _) as [m|]; [|discriminate H].
   destruct (c_callers c) as [|[caller pd] callers]; [discriminate H|].
-  destruct (match pd_conv pd with None => Some o | Some (cw, kw) => converted_outcome cw kw o end);
-    [|discriminate H].
-  destruct (returned_env _ _ _) as [e|]; [|discriminate H]. injection H as <-. eauto 8.
+  cases H; injection H as <-; eauto 8.
 Qed.
 
 (** A raw call through a pointer that already passed

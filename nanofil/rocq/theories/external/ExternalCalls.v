@@ -317,12 +317,14 @@ Definition resource_reason (why : reason) : Prop :=
     an empty list for [RVoid], a single word matching its register
     [[class]] for [RClass], and a word list matching each element class
     in order for [RTuple], keeping void and scalar returns distinct from
-    empty or singleton tuples. *)
+    empty or singleton tuples. No contract models a `c: zreturn` callee,
+    so no word list matches [RData]. *)
 Definition return_shape (ty : ret_type) (values : list word) : Prop :=
   match ty with
   | RVoid => values = []
   | RClass k => exists x, values = [x] /\ word_at_class k x = Some x
   | RTuple ks => Forall2 (fun k x => word_at_class k x = Some x) ks values
+  | RData => False
   end.
 
 (** Just as a call may only store capabilities permitted by

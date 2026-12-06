@@ -53,7 +53,7 @@ Definition never_signature : Z := 18446744073709551615.
     returns. *)
 Definition ret_kinds (r : ret_type) : option (list class) :=
   match r with
-  | RVoid => Some []
+  | RVoid | RData => Some []
   | RTuple ks => Some ks
   | RClass k => match k with
                 | W | L | P | Single | Double => Some [k]
@@ -431,7 +431,14 @@ Definition lower_inst (sy : symbols) (i : finst) : option pinst :=
     are popped, and no safepoint comes between. *)
 Definition lower_jump (r : ret_type) (ret : protocol) (j : jump) : pjump :=
   match j with
-  | JRet v => PReturnValue r v ret
+  | JRet v =>
+      (* A data function (zreturn) leaves its words in the thread's
+         call buffer and their byte count in %rdx, which its generic
+         entry returns. *)
+      match r, ret with
+      | RData, Registers => PReturnData v
+      | _, _ => PReturnValue r v ret
+      end
   | JRets vs =>
       match r, ret with
       | RTuple ks, Buffer n =>
@@ -456,13 +463,15 @@ Definition lower_block (sy : symbols) (r : ret_type) (ret : protocol) (b : fbloc
 
 (** As `adapter_return/2`: how an adapter turns the fast result of a
     function returning r into a generic packet. The void result is
-    one zero word.
+    one zero word. A data function's packet is the words its body
+    returned, of a size it gives at run time.
 
     The words zeroed are the aux of each cell that holds no pointer,
     whatever else comes back: `tuple([l, s])` zeroes `aux(0)` and
     `aux(1)`, so no stale aux word of the caller's reaches a result
     read as a pointer. *)
 Definition adapter_return (r : ret_type) : option adapter_result :=
+  match r with RData => Some (mkAdapterResult Registers AdData 0 [] []) | _ =>
   let* ret := return_protocol r in
   let* ks := ret_kinds r in
   let channel := match ks with
@@ -477,7 +486,8 @@ Definition adapter_return (r : ret_type) : option adapter_result :=
                    flat_map (fun ik => if class_eqb (snd ik) P then [] else [SrcAux (fst ik)])
                             (indexed 0 ks)
                end in
-  Some (mkAdapterResult ret channel (8 * Z.max 1 (Zlength ks)) copies zeros).
+  Some (mkAdapterResult ret channel (8 * Z.max 1 (Zlength ks)) copies zeros)
+  end.
 
 (** As `public_object/3`: the public object of the function f: a
     fast entry under its signature and a generic adapter, or, for a

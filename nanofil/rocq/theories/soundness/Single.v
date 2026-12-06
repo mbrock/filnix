@@ -317,7 +317,7 @@ Lemma returned_env_other : forall r o e e' a,
   returned_env r o e = Some e' -> ~ In a (result_names r) -> lookup a e' = lookup a e.
 Proof.
   intros r o e e' a H Ha. unfold returned_env in H.
-  destruct o as [x | xs | | | | | | ]; destruct r as [| d k | rs]; try discriminate H; try (injection H as <-; reflexivity).
+  destruct o as [x | xs | | | | | | | ]; destruct r as [| d k | rs]; try discriminate H; try (injection H as <-; reflexivity).
   - destruct (word_at_class k x); [|discriminate H]. injection H as <-.
     apply lookup_put_ne. intros ->. apply Ha. left. reflexivity.
   - destruct (negb _); [discriminate H|].
@@ -672,9 +672,7 @@ Proof.
   unfold return_step. intros c o c' H. apply or_stuck_next in H.
   destruct (invalidate_locals _ _) as [m|]; [|discriminate H].
   destruct (c_callers c) as [|[caller pd] callers]; [discriminate H|].
-  destruct (match pd_conv pd with None => Some o | Some (cw, kw) => converted_outcome cw kw o end) as [o'|];
-    [|discriminate H].
-  destruct (returned_env _ _ _) as [e|] eqn:Ee; [|discriminate H]. injection H as <-. simpl. eauto 10.
+  cases H; injection H as <-; simpl; eauto 10.
 Qed.
 
 (** A caller that [waits] resumes with its scope, in a memory that

@@ -119,7 +119,7 @@ Local Lemma plain_doomed_result : forall ge fr m i out od,
 Proof.
   intros ge fr m i out od Hd Hc H.
   assert (Ea : ahead_inst i = false).
-  { destruct i as [d k o args | | | | | | | | ]; try reflexivity.
+  { destruct i as [d k o args | | | | | | | | | | ]; try reflexivity.
     destruct o; simpl in Hc; try discriminate; destruct k; reflexivity. }
   rewrite (doomed_result_other _ _ _ _ _ Ea), Hd in H.
   destruct out as [| o0 | | |]; try (destruct o0); injection H as <-; reflexivity.
@@ -132,7 +132,7 @@ Local Lemma plain_inst_step_call : forall ge fr m i g xs pd,
   In (IFunc g) (ge_module ge).
 Proof.
   intros ge fr m i g xs pd Hc H.
-  destruct i as [q k o args | | | | r cl args | | x sz | file line | tq];
+  destruct i as [q k o args | | | | r cl args | | x sz | file line | tq | | fm fins fouts];
     simpl in Hc; try discriminate Hc.
   - exfalso.
     destruct (special_let o) eqn:Es.
@@ -151,7 +151,22 @@ Proof.
     + unfold external_call in H. cases H.
   - simpl in H. cases H.
   - simpl in H. discriminate H.
+  - simpl in H. discriminate H.
+  - exfalso. simpl in H. destruct fm; repeat (cases H || discriminate H).
 Qed.
+
+(** Tactic [return_cases H] splits a hypothesis H about an unfolded
+    [return_step] on each optional result it reads: the call's
+    conversion, the converted outcome, the size test and word
+    conversion of a data return, and the caller's new environment. *)
+Local Ltac return_cases H :=
+  repeat match type of H with
+    | context [match converted_outcome ?a ?b ?c with _ => _ end] => destruct (converted_outcome a b c); cbv beta iota zeta in H
+    | context [match returned_env ?a ?b ?c with _ => _ end] => destruct (returned_env a b c); cbv beta iota zeta in H
+    | context [match map2_option ?f ?a ?b with _ => _ end] => destruct (map2_option f a b); cbv beta iota zeta in H
+    | context [match pd_conv ?p with _ => _ end] => destruct (pd_conv p) as [[? ?]|]; cbv beta iota zeta in H
+    | context [if (?a <? ?b)%nat then _ else _] => destruct (a <? b)%nat; cbv beta iota zeta in H
+    end.
 
 (** Returning from a callee pops the suspended caller frame and preserves
     [plain_config]. *)
@@ -163,9 +178,9 @@ Proof.
   destruct (invalidate_locals _ _); [|discriminate Hstep]. simpl in Hstep.
   destruct (c_callers c) as [|[caller pd] callers] eqn:Ec; [discriminate Hstep|].
   inversion Hcallers as [| ? ? Htop Hrest]; subst.
-  destruct (pd_conv pd) as [[cw kw]|]; [destruct (converted_outcome _ _ _); [|discriminate Hstep] |];
-    simpl in Hstep; (destruct (returned_env _ _ _); [|discriminate Hstep]);
-    injection Hstep as <-; destruct Htop as (Hcfn & Hcd & Hcat); repeat split; auto.
+  destruct Htop as (Hcfn & Hcd & Hcat).
+  destruct o; simpl in Hstep; return_cases Hstep;
+    try discriminate Hstep; injection Hstep as <-; repeat split; auto.
 Qed.
 
 (** Every deterministic [Next] step in a module with [module_checked] false
@@ -192,10 +207,13 @@ Proof.
     + destruct (value_x ge (fr_env (c_frame c)) W v) as [x|]; [|discriminate Hstep].
       simpl in Hstep. destruct x; [|discriminate Hstep | discriminate Hstep].
       destruct (if n =? 0 then t2 else t1); injection Hstep as <-; repeat split; auto.
-    + destruct (fn_ret (fr_fn (c_frame c))); [|discriminate Hstep | discriminate Hstep].
-      destruct (value_x _ _ _ v); [|discriminate Hstep]. simpl in Hstep.
-      exact (plain_return_step _ _ _ _ Hcallers Hstep).
-    + destruct (fn_ret (fr_fn (c_frame c))); [discriminate Hstep | discriminate Hstep |].
+    + destruct (fn_ret (fr_fn (c_frame c))); [|discriminate Hstep | discriminate Hstep |].
+      * destruct (value_x _ _ _ v); [|discriminate Hstep]. simpl in Hstep.
+        exact (plain_return_step _ _ _ _ Hcallers Hstep).
+      * destruct (value_x _ _ _ v); [|discriminate Hstep]. simpl in Hstep.
+        destruct (returned_data _ _) as [[xs|why]|]; [|discriminate Hstep|discriminate Hstep].
+        exact (plain_return_step _ _ _ _ Hcallers Hstep).
+    + destruct (fn_ret (fr_fn (c_frame c))); [discriminate Hstep | discriminate Hstep | | discriminate Hstep].
       destruct (map2_option _ _ vs); [|discriminate Hstep]. simpl in Hstep.
       exact (plain_return_step _ _ _ _ Hcallers Hstep).
     + exact (plain_return_step _ _ _ _ Hcallers Hstep).
@@ -223,8 +241,7 @@ Proof.
   intros c o q k H. unfold return_step, or_stuck in H.
   destruct (invalidate_locals _ _); [|discriminate H]. simpl in H.
   destruct (c_callers c) as [|[caller pd] callers]; [discriminate H|].
-  destruct (pd_conv pd) as [[cw kw]|]; [destruct (converted_outcome _ _ _); [|discriminate H] |];
-    simpl in H; destruct (returned_env _ _ _); discriminate H.
+  destruct o; simpl in H; return_cases H; discriminate H.
 Qed.
 
 (** Every [Fresh] allocation continuation preserves [plain_config] for every
@@ -248,10 +265,13 @@ Proof.
     + destruct (value_x _ _ _ v) as [x|]; [|discriminate Hstep]. simpl in Hstep.
       destruct x; [|discriminate Hstep | discriminate Hstep].
       destruct (if n =? 0 then t2 else t1); discriminate Hstep.
-    + destruct (fn_ret _); [|discriminate Hstep | discriminate Hstep].
-      destruct (value_x _ _ _ v); [|discriminate Hstep]. simpl in Hstep.
-      exfalso. exact (return_step_not_fresh _ _ _ _ Hstep).
-    + destruct (fn_ret _); [discriminate Hstep | discriminate Hstep |].
+    + destruct (fn_ret _); [|discriminate Hstep | discriminate Hstep |].
+      * destruct (value_x _ _ _ v); [|discriminate Hstep]. simpl in Hstep.
+        exfalso. exact (return_step_not_fresh _ _ _ _ Hstep).
+      * destruct (value_x _ _ _ v); [|discriminate Hstep]. simpl in Hstep.
+        destruct (returned_data _ _) as [[xs|why]|]; [|discriminate Hstep|discriminate Hstep].
+        exfalso. exact (return_step_not_fresh _ _ _ _ Hstep).
+    + destruct (fn_ret _); [discriminate Hstep | discriminate Hstep | | discriminate Hstep].
       destruct (map2_option _ _ vs); [|discriminate Hstep]. simpl in Hstep.
       exfalso. exact (return_step_not_fresh _ _ _ _ Hstep).
     + exfalso. exact (return_step_not_fresh _ _ _ _ Hstep).
