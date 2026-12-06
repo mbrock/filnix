@@ -44,7 +44,12 @@ in
 (import ./configurations.nix { inherit pkgs; } "nanofil-lua" configurations (
   label: opt:
   pkgs.runCommandCC "nanofil-lua-${label}" { inherit src; } ''
-    cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+    cc=${
+      import ./nanofil-cc.nix {
+        inherit pkgs filcc;
+        compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
+      }
+    }
     mkdir official $out
     tar -xf ${officialTests} -C official --strip-components=1
     echo "== Lua 5.4.7, nanofil ${opt}"

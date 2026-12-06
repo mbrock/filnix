@@ -14,7 +14,52 @@
 # NANOFIL_HOST picks the host: swi (the default; SWIPL or swipl on PATH)
 # or trealla (TPL or tpl on PATH). Run from nanofil/src when a goal or
 # script loads modules by name.
+#
+# NANOFIL_COMPILER=gallina runs `cc` on the compiler extracted from Rocq
+# instead, the nanofil-frontend that NANOFIL_GALLINA names (default:
+# nanofil-frontend on PATH; nix/frontend.nix builds it). The options are
+# translated: -O and --registers=stack|temps|pointers choose its
+# emission, --checks and --inline pass through, NANOFIL_STD=c23 becomes
+# --c23, and an option it does not have is refused rather than ignored.
 set -euo pipefail
+if [[ ${NANOFIL_COMPILER:-prolog} == gallina ]]; then
+  opt= registers= checks=${NANOFIL_CHECKS:-} inline=${NANOFIL_INLINE:-} cmd= file=
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      -O) opt=1 ;;
+      --registers=*) registers=${1#--registers=} ;;
+      --checks=*) checks=${1#--checks=} ;;
+      --inline=*) inline=${1#--inline=} ;;
+      # The extracted compiler has no --memcpy: it always puts the
+      # small-copy test in front of a memcpy or memmove call (Abi.v's
+      # small_copy), as --memcpy=inline does, and still makes the call
+      # whenever that test fails.
+      --memcpy=*) ;;
+      cc) cmd=cc ;;
+      -*) echo "nanofil: NANOFIL_COMPILER=gallina has no option $1" >&2; exit 2 ;;
+      *) [[ -n $cmd && -z $file ]] || { echo "nanofil: NANOFIL_COMPILER=gallina runs only cc FILE" >&2; exit 2; }
+         file=$1 ;;
+    esac
+    shift
+  done
+  [[ $cmd == cc && -n $file ]] || { echo "nanofil: NANOFIL_COMPILER=gallina runs only cc FILE" >&2; exit 2; }
+  registers=${registers:-${NANOFIL_REGISTERS:-}}
+  args=()
+  [[ -n $opt ]] && args+=(-O)
+  case ${registers:-default} in
+    stack) args+=(--plain) ;;
+    default) [[ -n $opt ]] && args+=(--allocated) ;;
+    temps|pointers) args+=(--allocated) ;;
+    *) echo "nanofil: NANOFIL_COMPILER=gallina has no --registers=$registers" >&2; exit 2 ;;
+  esac
+  [[ -n $checks ]] && args+=("--checks=$checks")
+  [[ -n $inline ]] && args+=("--inline=$inline")
+  [[ ${NANOFIL_STD:-} == c23 ]] && args+=(--c23)
+  # A .i file is already preprocessed (nanofil-cc, progtest's cflags);
+  # the extracted preprocessor does not read its line markers.
+  case $file in *.i) command=cc-asm ;; *) command=pp-cc-asm ;; esac
+  exec "${NANOFIL_GALLINA:-nanofil-frontend}" "${args[@]}" "$command" "$file"
+fi
 src=$(cd "$(dirname "${BASH_SOURCE[0]}")/../src" && pwd)
 mode=main
 case ${1:-} in

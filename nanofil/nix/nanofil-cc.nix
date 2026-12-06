@@ -18,10 +18,13 @@
 # 0.26 s. With terms = true (rocq-gate.nix) a compile instead writes the
 # checked module nanofil would emit (`checked-terms`) into
 # $NANOFIL_TERMS and takes the object from filcc, so the build still
-# links.
+# links. With compiler = "gallina", every compile runs on the compiler
+# extracted from Rocq (frontend.nix's compiler; bin/nanofil says how
+# the options translate) instead of the Prolog compiler.
 {
   pkgs,
   filcc,
+  compiler ? "prolog",
   # The nanofil tree to run; the survey passes one of only bin/ and src/.
   src ? ../.,
   terms ? false,
@@ -39,7 +42,13 @@ in
 pkgs.writeShellScript "nanofil-cc" ''
   set -eu
   PATH=${pkgs.swi-prolog}/bin:${pkgs.binutils-unwrapped}/bin:$PATH
-  export NANOFIL_STATE=''${NANOFIL_STATE-${nanofil}/nanofil.state}
+  ${
+    pkgs.lib.optionalString (compiler == "gallina") ''
+      export NANOFIL_COMPILER=gallina NANOFIL_GALLINA=${
+        (import ./frontend.nix { inherit pkgs; }).compiler
+      }/bin/nanofil-frontend FILCC=${filcc}/bin/clang
+    ''
+  }  export NANOFIL_STATE=''${NANOFIL_STATE-${nanofil}/nanofil.state}
   out= src= compile= copies= inline= args=()
   while [ $# -gt 0 ]; do
     case $1 in

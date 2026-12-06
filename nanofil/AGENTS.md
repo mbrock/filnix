@@ -43,6 +43,7 @@ export SWIPL=/tmp/swipl/bin/swipl FILCC=/tmp/filcc/bin/clang
 nanofil/tests/difftest.sh FILE.ir|FILE.c...    # interpreter vs native (and clang for .c)
 nanofil/tests/progtest.sh                      # whole programs vs filcc
 nanofil/tests/reject.sh                        # unsupported C is refused
+NANOFIL_COMPILER=gallina NANOFIL_GALLINA=nanofil/rocq/frontend/nanofil-frontend nanofil/tests/progtest.sh  # the same, on the compiler extracted from Rocq (make -C nanofil/rocq/frontend)
 nanofil/tests/arith.sh slice|complete|random SEED COUNT DEPTH  # const_eval vs IR vs clang (docs/arith.md)
 nanofil/tests/snapshot.sh [REV]                # every output identical to REV's (default HEAD)
 nanofil/tests/guide.sh [--check]               # regenerate (or check) the outputs in docs/guide.md and README.md

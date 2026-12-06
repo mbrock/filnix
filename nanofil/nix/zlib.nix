@@ -26,6 +26,7 @@ let
   # Middle end and target cache are independent choices.
   configurations = {
     plain = "";
+    gallina = "";
     O = "-O";
     O-branches-reference = "-O --branches=reference";
     O-stack = "-O --registers=stack";
@@ -39,7 +40,12 @@ in
 import ./configurations.nix { inherit pkgs; } "nanofil-zlib" configurations (
   label: opt:
   pkgs.runCommandCC "nanofil-zlib-${label}" { inherit src; } ''
-    cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+    cc=${
+      import ./nanofil-cc.nix {
+        inherit pkgs filcc;
+        compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
+      }
+    }
     ref=${reference}/bin/minigzip
     ${unpack}
     cat ${../.}/src/*.pl ${../.}/docs/*.md > text

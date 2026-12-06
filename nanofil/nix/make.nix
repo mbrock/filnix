@@ -60,6 +60,7 @@ in
 import ./configurations.nix { inherit pkgs; } "nanofil-make"
   {
     plain = "";
+    gallina = "";
     O = "-O";
   }
   (
@@ -70,7 +71,12 @@ import ./configurations.nix { inherit pkgs; } "nanofil-make"
         nativeBuildInputs = [ pkgs.perl ];
       }
       ''
-        cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+        cc=${
+          import ./nanofil-cc.nix {
+            inherit pkgs filcc;
+            compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
+          }
+        }
         ref=${reference}
         ${unpack}
         echo "== make, nanofil ${opt}"

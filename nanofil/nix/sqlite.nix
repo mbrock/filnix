@@ -44,7 +44,12 @@ let
   configuration =
     name: opt:
     pkgs.runCommandCC "nanofil-sqlite-${name}" { } ''
-      cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+      cc=${
+        import ./nanofil-cc.nix {
+          inherit pkgs filcc;
+          compiler = if pkgs.lib.hasPrefix "gallina" name then "gallina" else "prolog";
+        }
+      }
       cp ${amalgamation}/* .
       echo "== SQLite 3.51.2, nanofil ${opt}"
       export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
@@ -80,6 +85,7 @@ let
   '';
   configurations = {
     plain = configuration "plain" "";
+    gallina = configuration "gallina" "";
     O = configuration "O" "-O";
     reuse = configuration "reuse" "-O --checks=reuse";
     refchecks = configuration "refchecks" "-O --checks=reference";

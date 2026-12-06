@@ -46,6 +46,7 @@ let
   # Middle end and target cache are independent choices.
   configurations = {
     plain = "";
+    gallina = "";
     O = "-O";
     O-stack = "-O --registers=stack";
     reuse = "--checks=reuse";
@@ -61,6 +62,7 @@ import ./configurations.nix { inherit pkgs; } "nanofil-hello" configurations (
       import ./nanofil-cc.nix {
         inherit pkgs filcc;
         src = nanofilSrc;
+        compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
       }
     }
     ${runAll}

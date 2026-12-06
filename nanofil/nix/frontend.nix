@@ -25,9 +25,43 @@ let
       ../web/rocq/tests/reprint.pl
     ];
   };
+  # The compiler alone: the theories, backend, optimizer and frontend
+  # compiled and extracted, with the compiled tree kept so the check
+  # below does not compile it again (store timestamps are all equal, so
+  # make finds every .vo up to date). nanofil-cc.nix runs bin/nanofil-frontend.
+  compilerSrc = pkgs.lib.fileset.toSource {
+    root = ../.;
+    fileset = pkgs.lib.fileset.unions [
+      ../rocq/theories
+      ../rocq/backend
+      ../rocq/opt
+      ../rocq/frontend
+    ];
+  };
+  compiler =
+    pkgs.runCommandCC "nanofil-gallina"
+      {
+        nativeBuildInputs = [
+          rocq.rocq-cli
+          rocq.stdlib
+          ocamlPackages.ocaml
+          ocamlPackages.findlib
+        ];
+        buildInputs = [ ocamlPackages.zarith ];
+      }
+      ''
+        cp -r ${compilerSrc} nanofil
+        chmod -R u+w nanofil
+        make -C nanofil/rocq/frontend -j"$NIX_BUILD_CORES" | tee build.log
+        mkdir -p $out/bin
+        cp nanofil/rocq/frontend/nanofil-frontend $out/bin/
+        mkdir $out/tree && cp -r nanofil/rocq $out/tree/rocq
+        cp build.log $out/
+      '';
 in
 pkgs.runCommandCC "nanofil-frontend"
   {
+    passthru = { inherit compiler; };
     nativeBuildInputs = [
       pkgs.swi-prolog
       pkgs.python3
@@ -42,6 +76,9 @@ pkgs.runCommandCC "nanofil-frontend"
     set -o pipefail
     cp -r ${src} nanofil
     chmod -R u+w nanofil
+    rm -rf nanofil/rocq
+    cp -r --preserve=timestamps ${compiler}/tree/rocq nanofil/rocq
+    chmod -R u+w nanofil/rocq
     cd nanofil
     patchShebangs tests rocq/frontend/tests web/rocq/tests
     make -C rocq/frontend -j"$NIX_BUILD_CORES" | tee build.log

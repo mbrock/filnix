@@ -84,7 +84,12 @@ import ./configurations.nix { inherit pkgs; } "nanofil-coreutils"
         nativeBuildInputs = [ pkgs.perl ];
       }
       ''
-        cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+        cc=${
+          import ./nanofil-cc.nix {
+            inherit pkgs filcc;
+            compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
+          }
+        }
         (cd $NIX_BUILD_TOP && tar -xf ${reference}/ref.tar)
         ${unpack "coreutils"}
         echo "== coreutils, nanofil ${opt}"

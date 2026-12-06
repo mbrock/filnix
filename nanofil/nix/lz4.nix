@@ -26,6 +26,7 @@ let
   '';
   configurations = {
     plain = "";
+    gallina = "";
     O = "-O";
     O-branches-reference = "-O --branches=reference";
     O-stack = "-O --registers=stack";
@@ -38,7 +39,12 @@ in
 import ./configurations.nix { inherit pkgs; } "nanofil-lz4" configurations (
   label: opt:
   pkgs.runCommandCC "nanofil-lz4-${label}" { inherit src; } ''
-    cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+    cc=${
+      import ./nanofil-cc.nix {
+        inherit pkgs filcc;
+        compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
+      }
+    }
     ref=${reference}/bin/lz4
     ${unpack}
     cat ${../.}/src/*.pl ${../.}/docs/*.md > text

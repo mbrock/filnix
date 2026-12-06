@@ -15,9 +15,15 @@ and AMD64 emission are in `rocq/backend`. The extracted
 `checks.nanofil-frontend` and `checks.nanofil-backend` require its
 output to equal the Prolog compiler's byte for byte on the test
 fixtures. The Pizlonator, each check pass and several optimizer passes have
-soundness proofs that use no axioms. The
-package builds (SQLite, CPython, bash and the rest) still use the Prolog
-compiler. The sections below are the plan as written; the milestones
+soundness proofs that use no axioms. In
+December the extracted compiler began building packages: the checks
+for GNU hello, zlib, bzip2, lz4, GNU sed, jq, GNU make and SQLite have a `gallina`
+configuration, which builds the whole package with it, without `-O`. Its
+`-O` emits only reference checks so far, because Fuse.v does not yet
+take the renewed, half and limit checks that `--checks=combined`
+makes. setjmp, compare-exchange, fixed-register asm and zreturn are not
+yet lowered, which keeps Lua, bash, dash, coreutils and CPython on the
+Prolog compiler. The sections below are the plan as written; the milestones
 record what was reached.
 
 ## The ambition

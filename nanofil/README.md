@@ -15,8 +15,13 @@ The second is written in Gallina, Rocq's functional language, under
 whole pipeline, from preprocessing C to assembly, with no Prolog
 involved. The `nanofil-frontend` and `nanofil-backend` checks require
 its output to equal the Prolog compiler's byte for byte on the test
-fixtures. The package builds listed under
-[What it compiles](#what-it-compiles) still use the Prolog compiler.
+fixtures. Each package check listed under
+[What it compiles](#what-it-compiles) builds with the Prolog compiler.
+The checks for GNU hello, zlib, bzip2, lz4, GNU sed, jq, GNU make and SQLite also
+have a `gallina` configuration, which builds the whole package with the
+extracted compiler without `-O`, and its results must equal the clang
+build's. `NANOFIL_COMPILER=gallina` makes `bin/nanofil cc`, and with it
+`nanofil-cc` and `tests/progtest.sh`, use the extracted compiler.
 
 The Rocq development proves that the checking is safe. It does not
 prove that compilation preserves behavior. The theorem

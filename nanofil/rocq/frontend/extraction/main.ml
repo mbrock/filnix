@@ -433,7 +433,30 @@ let emit_layouts_module items =
       exit 1
   | TOk res -> print_endline (module_layouts_canon res.cm_env res.cm_items)
 
-let emit_asm_module ~mode ~opt_enabled ~opt_level_str ~inline_str ~simplify_str ~passes items =
+(* --checks=NAME, as main.pl's checks_mode/1. *)
+let checks_of_string = function
+  | "reference" -> Some CMReference
+  | "reuse" -> Some CMReuse
+  | "renew" -> Some CMRenew
+  | "guard" -> Some CMGuard
+  | "hoist" -> Some CMHoist
+  | "schedule" -> Some CMSchedule
+  | "half" -> Some CMHalf
+  | "forward" -> Some CMForward
+  | "combined" -> Some CMCombined
+  | "hull" -> Some CMHull
+  | "getter" -> Some CMGetter
+  | "extended" -> Some CMExtended
+  | _ -> None
+
+(* The emitter writes a `todo` line where it has no lowering yet; such
+   a module is refused rather than handed to the assembler. *)
+let todo_in groups =
+  List.exists
+    (List.exists (function Ins (op, _, _) -> op = "todo" | _ -> false))
+    groups
+
+let emit_asm_module ~mode ~checks ~opt_enabled ~opt_level_str ~inline_str ~simplify_str ~passes items =
   let opts = lower_opts_from_env () in
   match c_module_opts opts items with
   | TErr err ->
@@ -456,14 +479,14 @@ let emit_asm_module ~mode ~opt_enabled ~opt_level_str ~inline_str ~simplify_str 
             | Some _ -> (
                 let mod_term = apply_opt_term lvl mod_term0 in
                 match mode with
-                | `Plain -> checked_lines false mod_term
-                | `Promoted -> checked_lines true mod_term
-                | `Allocated -> checked_lines_allocated mod_term)
+                | `Plain -> checked_lines_checks checks false mod_term
+                | `Promoted -> checked_lines_checks checks true mod_term
+                | `Allocated -> checked_lines_allocated_checks checks mod_term)
             | None -> (
                 match mode with
-                | `Plain -> compile mod_term0
-                | `Promoted -> compile_promoted mod_term0
-                | `Allocated -> compile_allocated mod_term0)
+                | `Plain -> cc_checks checks false mod_term0
+                | `Promoted -> cc_checks checks true mod_term0
+                | `Allocated -> cc_allocated_checks checks mod_term0)
           in
           match compiled with
           | Refused why ->
@@ -493,6 +516,9 @@ let emit_asm_module ~mode ~opt_enabled ~opt_level_str ~inline_str ~simplify_str 
                   | None ->
                       prerr_endline "backend failed on a piece";
                       exit 1
+                  | Some groups when todo_in groups ->
+                      prerr_endline "backend has no lowering for an instruction (todo)";
+                      exit 1
                   | Some groups -> List.iter emit_lines groups)
                 ps;
               List.iter
@@ -520,6 +546,7 @@ let () =
   let opt_enabled = ref false in
   let opt_level_str = ref None in
   let inline_str = ref None in
+  let checks_str = ref None in
   let simplify_str = ref None in
   let passes = ref [] in
   let cli_attrs = ref [] in
@@ -542,6 +569,8 @@ let () =
       opt_level_str := Some (String.sub arg 6 (String.length arg - 6)))
     else if String.length arg > 9 && String.sub arg 0 9 = "--inline=" then
       inline_str := Some (String.sub arg 9 (String.length arg - 9))
+    else if String.length arg > 9 && String.sub arg 0 9 = "--checks=" then
+      checks_str := Some (String.sub arg 9 (String.length arg - 9))
     else if String.length arg > 11 && String.sub arg 0 11 = "--simplify=" then
       simplify_str := Some (String.sub arg 11 (String.length arg - 11))
     else if String.length arg > 7 && String.sub arg 0 7 = "--pass=" then
@@ -568,6 +597,16 @@ let () =
   let inc_dirs = List.rev !inc_dirs in
   let defines = List.rev !defines in
   let passes = List.rev !passes in
+  let checks =
+    match !checks_str with
+    | None -> if !opt_enabled then CMCombined else CMReference
+    | Some c -> (
+        match checks_of_string c with
+        | Some m -> m
+        | None ->
+            Printf.eprintf "unknown --checks=%s\n" c;
+            exit 2)
+  in
   let effective_clang =
     if !no_profile then None
     else
@@ -786,7 +825,7 @@ let () =
               Printf.eprintf "parse error: %s\n" m;
               exit 1
           | COk items ->
-              emit_asm_module ~mode:!asm_mode ~opt_enabled:!opt_enabled
+              emit_asm_module ~mode:!asm_mode ~checks ~opt_enabled:!opt_enabled
                 ~opt_level_str:!opt_level_str ~inline_str:!inline_str
                 ~simplify_str:!simplify_str ~passes items))
   | [ "pp-cc-asm"; file ] -> (
@@ -804,7 +843,7 @@ let () =
               Printf.eprintf "parse error: %s\n" m;
               exit 1
           | COk items ->
-              emit_asm_module ~mode:!asm_mode ~opt_enabled:!opt_enabled
+              emit_asm_module ~mode:!asm_mode ~checks ~opt_enabled:!opt_enabled
                 ~opt_level_str:!opt_level_str ~inline_str:!inline_str
                 ~simplify_str:!simplify_str ~passes items))
   | "cc-ir-bench" :: files when files <> [] ->

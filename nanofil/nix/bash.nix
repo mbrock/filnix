@@ -53,7 +53,12 @@ import ./configurations.nix { inherit pkgs; } "nanofil-bash"
   (
     label: opt:
     pkgs.runCommandCC "nanofil-bash-${label}" { inherit src; } ''
-      cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+      cc=${
+        import ./nanofil-cc.nix {
+          inherit pkgs filcc;
+          compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
+        }
+      }
       ref=${reference}
       ${unpack}
       echo "== bash, nanofil ${opt}"

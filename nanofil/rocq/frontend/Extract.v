@@ -99,4 +99,6 @@ Extraction "nanofil_frontend.ml"
   Opt.optimize Opt.optimize_pass Opt.optimization_passes
   Compile.compile Compile.compile_promoted Compile.compile_allocated
   Compile.checked_lines Compile.checked_lines_allocated
+  Compile.cc_checks Compile.cc_allocated_checks
+  Compile.checked_lines_checks Compile.checked_lines_allocated_checks
   Asm.rev_lines_parts.
