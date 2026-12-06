@@ -2643,7 +2643,7 @@ in
     }))
   ])
 
-  (for pkgs.clucene_core [
+  (for pkgs.clucene-core [
     # libc++ drops std::binary_function in C++17; the patch Nixpkgs uses
     # for Darwin removes it from the (installed) headers.
     (patch (
