@@ -602,21 +602,28 @@ let
                         '';
                       };
                       # The text tests need fonts and a fontconfig configuration,
-                      # which the build sandbox lacks. The removed test fails the
-                      # same way without Fil-C.
-                      imagick = withoutTests [ "tests/024-ispixelsimilar.phpt" ] (
-                        withTests (
-                          pprev.extensions.imagick.overrideAttrs (old: {
-                            preCheck = (old.preCheck or "") + ''
-                              export FONTCONFIG_FILE=${
-                                final.buildPackages.makeFontsConf {
-                                  fontDirectories = [ final.buildPackages.dejavu_fonts ];
-                                }
-                              } XDG_CACHE_HOME=$TMPDIR/cache
-                            '';
-                          })
-                        )
-                      );
+                      # which the build sandbox lacks. Both removed tests fail the
+                      # same way without Fil-C; in the second, ImageMagick 7.1.2
+                      # finds the subimage at 53,51 rather than 50,50.
+                      imagick =
+                        withoutTests
+                          [
+                            "tests/024-ispixelsimilar.phpt"
+                            "tests/151_Imagick_subImageMatch_basic.phpt"
+                          ]
+                          (
+                            withTests (
+                              pprev.extensions.imagick.overrideAttrs (old: {
+                                preCheck = (old.preCheck or "") + ''
+                                  export FONTCONFIG_FILE=${
+                                    final.buildPackages.makeFontsConf {
+                                      fontDirectories = [ final.buildPackages.dejavu_fonts ];
+                                    }
+                                  } XDG_CACHE_HOME=$TMPDIR/cache
+                                '';
+                              })
+                            )
+                          );
                       # Xdebug has its own copy of run-tests. Its debugger tests
                       # start PHP themselves, so load the extensions from an ini
                       # directory that every PHP started here reads.
