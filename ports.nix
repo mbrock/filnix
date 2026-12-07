@@ -2020,6 +2020,19 @@ in
     (patch ./ports/patch/pango-1.54.0.patch)
   ])
 
+  {
+    # 2.58 requires Pango 1.58, which the Pango port above cannot have yet.
+    pangomm_2_48 = for pkgs.pangomm_2_48 [
+      (use {
+        version = "2.56.2";
+        src = pkgs.fetchurl {
+          url = "mirror://gnome/sources/pangomm/2.56/pangomm-2.56.2.tar.xz";
+          hash = "sha256-8emEyFqFtqDmFhY2ZSH1HdgoKgcrtF0VtQhHYrYvTA4=";
+        };
+      })
+    ];
+  }
+
   (for pkgs.gdk-pixbuf [
     (patch ./ports/patch/gdk-pixbuf-2.42.12.patch)
   ])
