@@ -473,6 +473,13 @@ let
                           '';
                         })
                       );
+                      event = withTests (
+                        pprev.extensions.event.overrideAttrs (old: {
+                          patches = (old.patches or [ ]) ++ [
+                            ../patches/php-event-base-set-freed.patch
+                          ];
+                        })
+                      );
                       # Tests written before PHP 8.4's deprecation notices.
                       igbinary = withoutTests [
                         "tests/igbinary_009b_php8.phpt"
@@ -497,7 +504,7 @@ let
                               pprev.extensions.msgpack.overrideAttrs (old: {
                                 patches = (old.patches or [ ]) ++ [
                                   ../patches/php-msgpack-map-item-double-free.patch
-                                  ../patches/php-msgpack-enum-refcount.patch
+                                  ../patches/php-msgpack-force-f32-layout.patch
                                 ];
                               })
                             )
@@ -657,15 +664,30 @@ let
                     }
                     // final.lib.optionalAttrs is85 {
                       # Tests written before PHP 8.5's warning for NAN coerced
-                      # to a string and deprecation of null array offsets.
-                      decimal = withoutTests (map (t: "tests/php7/${t}.phpt") [
-                        "cast"
-                        "methods/add"
-                        "methods/div"
-                        "methods/ln"
-                        "methods/log10"
-                        "methods/mul"
-                        "methods/sub"
+                      # to a string; every difference is that warning.
+                      decimal = withoutTests (map (t: "tests/${t}.phpt") [
+                        "Decimal/cast"
+                        "Decimal/methods/add"
+                        "Decimal/methods/div"
+                        "Decimal/methods/ln"
+                        "Decimal/methods/log10"
+                        "Decimal/methods/mul"
+                        "Decimal/methods/sub"
+                        "Number/methods/abs"
+                        "Number/methods/ceil"
+                        "Number/methods/floor"
+                        "Number/methods/isNegative"
+                        "Number/methods/isPositive"
+                        "Number/methods/negate"
+                        "Number/methods/toDecimal"
+                        "Number/methods/toRational"
+                        "Number/methods/trunc"
+                        "Rational/cast"
+                        "Rational/methods/add"
+                        "Rational/methods/div"
+                        "Rational/methods/mul"
+                        "Rational/methods/pow"
+                        "Rational/methods/sub"
                       ]) (withTests pprev.extensions.decimal);
                       yaml = withoutTests [
                         "tests/bug_64019.phpt"

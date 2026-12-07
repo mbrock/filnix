@@ -103,8 +103,8 @@ These are bugs natively too. There they read or wrote memory they did not
 own, or reached undefined behaviour, without crashing; Fil-C stopped them.
 
 - **msgpack**: unserializing an enum stored the case object without a
-  reference, so it was freed while the class still owned it
-  (`php-msgpack-enum-refcount.patch`). Invalid input such as
+  reference, so it was freed while the class still owned it. msgpack 3.0.1
+  (Nixpkgs 26.11) takes the reference itself. Invalid input such as
   `"\x82\xc0\x91\x01\xc0"` freed a map value twice
   (`php-msgpack-map-item-double-free.patch`).
 - **opentelemetry**: WithSpan and SpanAttribute values were added to hook

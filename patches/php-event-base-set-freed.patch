@@ -1,0 +1,53 @@
+Subject: Check the base before asking whether an event is pending
+Origin: Filnix
+Upstream-Status: Not submitted
+
+EventBase::set() and Event::set() called event_pending() on the event
+before checking that the base still existed. After EventBase::free(), an
+event created on that base still points at it, so event_pending() read the
+freed event_base: a use after free, which tests/71-freed-native-state.phpt reaches and Fil-C
+stopped. Check the base first, so both calls throw "EventBase object is
+malformed or freed" as the test expects.
+
+--- a/php8/classes/base.c
++++ b/php8/classes/base.c
+@@ -265,14 +265,14 @@ PHP_EVENT_METHOD(EventBase, set)
+ 	e = Z_EVENT_EVENT_OBJ_P(zevent);
+ 	PHP_EVENT_CHECK_EVENT_PTR(e);
+ 
++	b = Z_EVENT_BASE_OBJ_P(zbase);
++	PHP_EVENT_CHECK_BASE_PTR(b);
++
+ 	if (php_event_is_pending(e->event)) {
+ 		php_error_docref(NULL, E_WARNING, "Can't modify pending event");
+ 		RETURN_FALSE;
+ 	}
+ 
+-	b = Z_EVENT_BASE_OBJ_P(zbase);
+-	PHP_EVENT_CHECK_BASE_PTR(b);
+-
+ 	if (event_base_set(b->base, e->event)) {
+ 		RETURN_FALSE;
+ 	}
+--- a/php8/classes/event.c
++++ b/php8/classes/event.c
+@@ -355,15 +355,15 @@
+ 	e = Z_EVENT_EVENT_OBJ_P(getThis());
+ 	PHP_EVENT_CHECK_EVENT_PTR(e);
+ 
++	b = Z_EVENT_BASE_OBJ_P(zbase);
++	PHP_EVENT_ASSERT(b);
++	PHP_EVENT_CHECK_BASE_PTR(b);
++
+ 	if (php_event_is_pending(e->event)) {
+ 		php_error_docref(NULL, E_WARNING, "Can't modify pending event");
+ 		RETURN_FALSE;
+ 	}
+ 
+-	b = Z_EVENT_BASE_OBJ_P(zbase);
+-	PHP_EVENT_ASSERT(b);
+-	PHP_EVENT_CHECK_BASE_PTR(b);
+-
+ 	/* TODO: check if a signum bound to different event bases */
+ 
+ 	if (pzfd) {
