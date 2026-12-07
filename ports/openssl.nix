@@ -11,16 +11,16 @@
 
 stdenv.mkDerivation rec {
   pname = "openssl";
-  version = "3.5.7";
+  version = "3.5.9";
 
   src = fetchurl {
     url = "https://www.openssl.org/source/openssl-${version}.tar.gz";
-    hash = "sha256-qMDSilKcpID582z1eS4s0hmEVSo8jkqhGiSqMa6smOg=";
+    hash = "sha256-YD9WAuLu8A13+9Qp003NWCK7MBdXobyc2yTGcPHrhZo=";
   };
 
   # NIX_SSL_CERT_FILE overrides the default CA file, as in Nixpkgs.
   patches = [
-    ./patch/openssl-3.5.7.patch
+    ./patch/openssl-3.5.9.patch
     "${path}/pkgs/development/libraries/openssl/3.5/nix-ssl-cert-file.patch"
   ];
 

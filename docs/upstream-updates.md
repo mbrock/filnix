@@ -606,6 +606,55 @@ Run importer regression tests with the packaged tool available:
 nix develop -c python3 tests/upstream-sources.py
 ```
 
+### December 2026 selective application bumps
+
+The active release ports select dash 0.5.13.6, Git 2.56.1, LZ4 1.11.1 and
+default OpenSSL 3.5.9, the current 3.5 LTS release. These are the ports
+whose version filnix pins itself; the compiler/runtime, glibc, SaRCAsm,
+minilute, importer and Projeny pins are unchanged, and SaRCAsm OpenSSL stays
+at 3.6.5. Upstream's other rebases since the November refresh (libffi 3.8.2,
+Zstd 1.6.0, p11-kit 0.26.6, krb5 1.22.3, gawk 5.4.2) are to ports that
+follow Nixpkgs' version and belong with the next Nixpkgs update. mg 4.7
+stays out for the same reason as 4.6, and PostgreSQL 19.0 is a major
+version that NixOS selects through `stateVersion`.
+
+Patches were extracted at upstream
+`50133d7eaa61d644873f9503719c134962f48dd4` with the existing native Projeny:
+
+```sh
+rev=50133d7eaa61d644873f9503719c134962f48dd4
+for p in dash git lz4 zunsafe-openssl3; do
+  nix develop -c ports/extract-patch.sh "$p.projeny" "$HOME/fil-c" \
+    "/tmp/port-review/$p" "$rev"
+done
+```
+
+`zunsafe-openssl3.projeny` is the descriptor for the default backend (runtime
+forwarders into ordinary assembly); `sarcastic-openssl3.projeny` is the
+SaRCAsm port, and both now have `Origname: openssl-3.5.9`. The LZ4 patch is
+empty: 1.11.1 contains upstream's shared-only library target fix. Git's patch
+adds a `config.mak` with `NO_RUST = 1` and an obstack chunk-size change.
+
+Validation used ordinary `legacyPackages.x86_64-linux.pkgsFilc`, not staging:
+
+- All four packages built, along with curl and Zstd as reverse
+  dependencies. The release compiler wrapper's derivation is unchanged.
+- OpenSSL 3.5.9 with its test suite enabled: 341 test files and 4,511 tests
+  passed and 20 were skipped by configuration. The harness's generated
+  `util/wrap.pl` keeps `/usr/bin/env perl` after `patchShebangs` in a cross
+  build, so the check rewrote its first line to the build Perl. The
+  `openssl` command passed SHA-256 and AES-256-CBC roundtrips and a TLS 1.3
+  handshake with github.com; curl fetched over HTTP/2.
+- Git 2.56.1 passed commits, a merge, rebase with `--exec`, an aggressive
+  gc, `fsck --full`, grep, blame, format-patch, bare and local clones, and a
+  shallow HTTPS clone from GitHub. Nixpkgs' darwin-unicode-filename patch
+  is skipped because 2.56 includes it.
+- dash 0.5.13.6 passed functions, command substitution, subshell status,
+  traps, here-documents, background jobs and 200 fork/exec cycles.
+- LZ4 1.11.1 round-tripped 13 MB at levels 1, 9 and fast 3, decoded and
+  produced frames that native LZ4 1.10.0 reads, and rejected truncated and
+  garbage input with its ordinary errors.
+
 ### November 2026 selective application bumps
 
 The active release ports select OpenSSH 10.6p2, rsync 3.5.2, GNU patch

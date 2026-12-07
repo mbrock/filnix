@@ -791,8 +791,8 @@ in
   ])
 
   (for pkgs.dash [
-    (pin "0.5.12" "sha256-akdKxG6LCzKRbExg32lMggWNMpfYs4W3RQgDDKSo8oo=")
-    (patch ./ports/patch/dash-0.5.12.patch)
+    (pin "0.5.13.6" "sha256-JqrEdvR2zvORxgDLBkQX2CpUZdj8fE/VYVjCduhlOME=")
+    (patch ./ports/patch/dash-0.5.13.6.patch)
   ])
 
   (for pkgs.file [
@@ -1645,12 +1645,11 @@ in
   ])
 
   (for pkgs.lz4 [
-    (src "1.11.0" "sha256-JH5fpk2l97de49077UhAdjlsnr6CVNnM9pPrYoAMXiY=" (
+    (src "1.11.1" "sha256-aD/tCKhErQEhljgeQLrfgMC75JYpWXYUFtQcnmfXfsc=" (
       v: "https://github.com/lz4/lz4/releases/download/v${v}/lz4-${v}.tar.gz"
     ))
     # Already included in the new release.
     (skipPatch "CVE-2025-62813.patch")
-    (patch ./ports/patch/lz4-1.11.0.patch)
   ])
 
   {
@@ -1703,12 +1702,14 @@ in
   ])
 
   (for pkgs.git [
-    (pin "2.46.0" "sha256-fxI0YqKLfKPr4mB0hfcWhVTCsQ38FVx+xGMAZmrCf5U=")
+    (pin "2.56.1" "sha256-8LC/iSZLm9LhxkA2PnUpZDmJ2nYoFgBHPFB0XNNKYH8=")
     (skipPatch "git-send-email-honor-PATH.patch")
     # Test adjustments for newer releases; the suite is skipped below.
     (skipPatch "t7703-ignore-ls-total.patch")
     (skipPatch "expect-gui--askyesno-failure-in-t1517.patch")
-    (patch ./ports/patch/git-2.46.0.patch)
+    # Already included in 2.56.
+    (skipPatch "darwin-unicode-filename-fix.patch")
+    (patch ./ports/patch/git-2.56.1.patch)
     (arg { withManual = true; })
     (arg { perlSupport = false; })
     (arg { pythonSupport = true; })
