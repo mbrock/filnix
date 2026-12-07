@@ -1009,12 +1009,11 @@ int run(void) { if (setjmp(jb)) return 1; longjmp(jb, 1); }
 ```
 
 Ghostscript's configure adds `-fno-builtin` to every compile;
-`patches/ghostscript-filc.patch` drops it. A proposed fork change,
-`patches/fil-c/filpizlonator-setjmp-common.patch` (not yet compiled or
-tested), marks `setjmp`, `_setjmp` and `sigsetjmp` and their calls
-`returns_twice` by name, as GCC does, with tests `setjmpnobuiltin` and
-`setjmpnobuiltinO0`. The Ghostscript workaround can go once filnix pins a
-fork revision with it.
+`patches/ghostscript-filc.patch` drops it. Upstream commit `635e0b74e6d4`,
+in v0.686 and therefore in both the release and staging pins, marks
+`setjmp`, `_setjmp` and `sigsetjmp` and their calls `returns_twice` by name,
+as GCC does, with tests `setjmpnobuiltin` and `setjmpnobuiltinO0`. The
+Ghostscript workaround can be retested and dropped.
 
 ## Fil-C's and the native compiler wrapper see each other's flags
 
