@@ -101,6 +101,10 @@ let
         ))
         (skipPatch "split-dev-programs.patch")
         (patch ../patches/glib-split-backport.patch)
+        # As in the GLib port (ports.nix): 26.11's fix for issue 4110,
+        # without the test hunks 2.80.4 cannot take.
+        (skipPatch "fix-gdbus-server-auth-test.patch")
+        (patch ../patches/glib-unix-socket-address-strcpy.patch)
         (arg {
           libsysprof-capture = null;
           # The Fil-C GI port supplies the target GLib GIRs.

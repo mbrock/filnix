@@ -2157,6 +2157,10 @@ in
     (patch ./patches/glib-inline.patch)
     (skipPatch "split-dev-programs.patch")
     (patch ./patches/glib-split-backport.patch)
+    # Nixpkgs 26.11's GLib 2.90 fix for issue 4110 patches a test that
+    # 2.80.4 does not have; carry only its gunixsocketaddress.c change.
+    (skipPatch "fix-gdbus-server-auth-test.patch")
+    (patch ./patches/glib-unix-socket-address-strcpy.patch)
     (arg {
       libsysprof-capture = null;
       # Keep the bootstrap GLib free of scanner inputs as well as GIR output.

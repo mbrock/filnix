@@ -1,0 +1,21 @@
+The source half of GLib e0eb6512 ("unixsocketaddress: Don't use
+strcpy()", GLib issue 4110), which Nixpkgs 26.11 applies to GLib 2.90
+as fix-gdbus-server-auth-test.patch. Its test half does not apply to
+2.80.4's gio/tests/socket-address.c. A path of exactly UNIX_PATH_MAX
+bytes has no terminating zero in priv->path, so strcpy reads and
+writes past the end; copy path_len bytes and terminate only if there
+is room.
+
+--- a/gio/gunixsocketaddress.c
++++ b/gio/gunixsocketaddress.c
+@@ -234,7 +234,9 @@
+       break;
+ 
+     case G_UNIX_SOCKET_ADDRESS_PATH:
+-      strcpy (sock->sun_path, addr->priv->path);
++      memcpy (sock->sun_path, addr->priv->path, addr->priv->path_len);
++      if (addr->priv->path_len < UNIX_PATH_MAX)
++        sock->sun_path[addr->priv->path_len] = '\0';
+       break;
+ 
+     case G_UNIX_SOCKET_ADDRESS_ABSTRACT:
