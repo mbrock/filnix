@@ -22,7 +22,7 @@ pkgs.runCommandCC "nanofil-dash" { src = pkgs.dash.src; } ''
   mkdir dash
   tar -xf $src -C dash --strip-components=1
   cd dash
-  patch -p1 <${../../ports/patch/dash-0.5.13.5.patch}
+  patch -p1 <${../../ports/patch/dash-0.5.13.6.patch}
   CC=${filcc}/bin/clang ./configure >configure.log 2>&1 ||
     { cat configure.log; exit 1; }
   make -j$NIX_BUILD_CORES >make.log 2>&1 || { cat make.log; exit 1; }
