@@ -1,0 +1,13 @@
+[Unit]
+Description=Kill Nix build hooks that hold a remote builder's upload lock without progress
+After=nix-daemon.service
+
+[Service]
+ExecStart=/usr/local/sbin/filnix-hook-watchdog
+Environment=STALL_SECONDS=600
+Environment=PATH=/usr/bin:/bin
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

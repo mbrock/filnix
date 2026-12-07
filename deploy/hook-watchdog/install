@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Install and start the build-hook watchdog on swa.
+# Undo: sudo systemctl disable --now filnix-hook-watchdog &&
+#       sudo rm /usr/local/sbin/filnix-hook-watchdog /etc/systemd/system/filnix-hook-watchdog.service &&
+#       sudo systemctl daemon-reload
+set -euo pipefail
+[[ $EUID == 0 ]] || { echo 'Usage: sudo deploy/hook-watchdog/install' >&2; exit 2; }
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+command -v gdb >/dev/null || echo 'warning: gdb is missing; stall reports will lack user-space stacks' >&2
+install -m 0755 "$here/filnix-hook-watchdog" /usr/local/sbin/filnix-hook-watchdog
+install -m 0644 "$here/filnix-hook-watchdog.service" /etc/systemd/system/filnix-hook-watchdog.service
+systemctl daemon-reload
+systemctl enable --now filnix-hook-watchdog.service
+systemctl restart filnix-hook-watchdog.service

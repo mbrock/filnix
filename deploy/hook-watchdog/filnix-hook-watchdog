@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Frees a remote builder whose upload lock is held by a stuck build hook.
+#
+# Nix serialises input uploads to each remote builder with one lock file,
+# /nix/var/nix/current-load/<builder>.upload-lock. On swa a `nix __build-remote`
+# hook sometimes stops making progress while it holds that lock, and every
+# later remote build to the same builder then waits on the lock forever. Nix
+# means to give up after 15 minutes, but build-remote installs its SIGALRM
+# handler with signal(), which on glibc sets SA_RESTART, so the kernel restarts
+# the blocked flock() and the timeout never fires.
+#
+# Every minute this script finds the hook holding each upload lock. When the
+# hook's read and write byte counters have not moved for STALL_SECONDS, it saves
+# kernel and gdb stacks of the hook and the nix-daemon that started it under
+# /var/log/filnix-hook-watchdog, then kills the hook's process group. The
+# daemon sees the hook exit and fails that one build; the queued builds continue.
+set -uo pipefail
+
+STALL_SECONDS=${STALL_SECONDS:-600}
+INTERVAL=${INTERVAL:-60}
+LOAD_DIR=${LOAD_DIR:-/nix/var/nix/current-load}
+LOG_DIR=${LOG_DIR:-/var/log/filnix-hook-watchdog}
+mkdir -p "$LOG_DIR"
+
+declare -A seen_io seen_since
+
+io_of() { awk '/^(rchar|wchar):/ {s += $2} END {print s}' "/proc/$1/io" 2>/dev/null; }
+
+holder_of() { # PID holding a write flock on inode $1, from /proc/locks
+  awk -v ino="$1" '$2 == "FLOCK" && $4 == "WRITE" && $3 != "->" {
+    n = split($6, f, ":"); if (f[n] == ino) print $5 }' /proc/locks | head -1
+}
+
+capture() { # $1 hook pid, $2 lock file
+  local pid=$1 daemon out
+  daemon=$(ps -o ppid= -p "$pid" | tr -d ' ')
+  out="$LOG_DIR/stall-$(date -u +%Y%m%dT%H%M%SZ)-$pid.txt"
+  {
+    echo "upload lock: $2"
+    echo "hook $pid, idle for at least ${STALL_SECONDS}s; parent daemon $daemon"
+    ps -o pid,ppid,etime,wchan:32,args -p "$pid,$daemon"
+    for p in "$pid" "$daemon"; do
+      echo "## /proc/$p threads"
+      for t in /proc/$p/task/*; do
+        echo "${t##*/} $(cat "$t/wchan") syscall=$(cut -d' ' -f1-4 "$t/syscall")"
+      done
+      echo "## /proc/$p/fd"
+      for f in /proc/$p/fd/*; do
+        echo "${f##*/} -> $(readlink "$f") $(grep flags "/proc/$p/fdinfo/${f##*/}" | tr -s '\t ' ' ')"
+      done
+      echo "## gdb $p"
+      timeout 60 gdb -p "$p" -batch -ex 'thread apply all bt' 2>&1 | grep -E '^(#|Thread)'
+    done
+  } >"$out" 2>&1
+  echo "$out"
+}
+
+while true; do
+  now=$(date +%s)
+  for lock in "$LOAD_DIR"/*.upload-lock; do
+    [ -e "$lock" ] || continue
+    pid=$(holder_of "$(stat -c %i "$lock")")
+    key=$lock
+    if [ -z "$pid" ] || ! { tr '\0' '\n' <"/proc/$pid/cmdline"; } 2>/dev/null | grep -qx '__build-remote'; then
+      unset "seen_io[$key]" "seen_since[$key]"
+      continue
+    fi
+    io="$pid:$(io_of "$pid")"
+    if [ "${seen_io[$key]:-}" != "$io" ]; then
+      seen_io[$key]=$io
+      seen_since[$key]=$now
+      continue
+    fi
+    if [ $((now - seen_since[$key])) -ge "$STALL_SECONDS" ]; then
+      report=$(capture "$pid" "$lock")
+      kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid"
+      echo "killed stuck build hook $pid holding $lock; stacks in $report"
+      unset "seen_io[$key]" "seen_since[$key]"
+    fi
+  done
+  sleep "$INTERVAL"
+done
