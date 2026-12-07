@@ -473,6 +473,13 @@ let
                           '';
                         })
                       );
+                      decimal = withTests (
+                        pprev.extensions.decimal.overrideAttrs (old: {
+                          patches = (old.patches or [ ]) ++ [
+                            ../patches/php-decimal-borrowed-args.patch
+                          ];
+                        })
+                      );
                       event = withTests (
                         pprev.extensions.event.overrideAttrs (old: {
                           patches = (old.patches or [ ]) ++ [
@@ -665,30 +672,41 @@ let
                     // final.lib.optionalAttrs is85 {
                       # Tests written before PHP 8.5's warning for NAN coerced
                       # to a string; every difference is that warning.
-                      decimal = withoutTests (map (t: "tests/${t}.phpt") [
-                        "Decimal/cast"
-                        "Decimal/methods/add"
-                        "Decimal/methods/div"
-                        "Decimal/methods/ln"
-                        "Decimal/methods/log10"
-                        "Decimal/methods/mul"
-                        "Decimal/methods/sub"
-                        "Number/methods/abs"
-                        "Number/methods/ceil"
-                        "Number/methods/floor"
-                        "Number/methods/isNegative"
-                        "Number/methods/isPositive"
-                        "Number/methods/negate"
-                        "Number/methods/toDecimal"
-                        "Number/methods/toRational"
-                        "Number/methods/trunc"
-                        "Rational/cast"
-                        "Rational/methods/add"
-                        "Rational/methods/div"
-                        "Rational/methods/mul"
-                        "Rational/methods/pow"
-                        "Rational/methods/sub"
-                      ]) (withTests pprev.extensions.decimal);
+                      decimal =
+                        withoutTests
+                          (map (t: "tests/${t}.phpt") [
+                            "Decimal/cast"
+                            "Decimal/methods/add"
+                            "Decimal/methods/div"
+                            "Decimal/methods/ln"
+                            "Decimal/methods/log10"
+                            "Decimal/methods/mul"
+                            "Decimal/methods/sub"
+                            "Number/methods/abs"
+                            "Number/methods/ceil"
+                            "Number/methods/floor"
+                            "Number/methods/isNegative"
+                            "Number/methods/isPositive"
+                            "Number/methods/negate"
+                            "Number/methods/toDecimal"
+                            "Number/methods/toRational"
+                            "Number/methods/trunc"
+                            "Rational/cast"
+                            "Rational/methods/add"
+                            "Rational/methods/div"
+                            "Rational/methods/mul"
+                            "Rational/methods/pow"
+                            "Rational/methods/sub"
+                          ])
+                          (
+                            withTests (
+                              pprev.extensions.decimal.overrideAttrs (old: {
+                                patches = (old.patches or [ ]) ++ [
+                                  ../patches/php-decimal-borrowed-args.patch
+                                ];
+                              })
+                            )
+                          );
                       yaml = withoutTests [
                         "tests/bug_64019.phpt"
                         "tests/bug_79866.phpt"

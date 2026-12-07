@@ -106,7 +106,18 @@ own, or reached undefined behaviour, without crashing; Fil-C stopped them.
   reference, so it was freed while the class still owned it. msgpack 3.0.1
   (Nixpkgs 26.11) takes the reference itself. Invalid input such as
   `"\x82\xc0\x91\x01\xc0"` freed a map value twice
-  (`php-msgpack-map-item-double-free.patch`).
+  (`php-msgpack-map-item-double-free.patch`). msgpack 3.0.1 also declared
+  its new `force_f32` field after the embedded `zend_object`, so
+  `MessagePack::__construct` wrote over the object's property slots
+  (`php-msgpack-force-f32-layout.patch`).
+- **decimal** 2.0.1: `between()` and `equals()` on Decimal, Rational and
+  Number released the arguments they borrow, so an object passed to them
+  was freed while its caller still held it
+  (`php-decimal-borrowed-args.patch`).
+- **event** 3.2.0: `EventBase::set()` and `Event::set()` asked libevent
+  whether the event was pending before checking that its base had not
+  been freed, and so read the freed `event_base`
+  (`php-event-base-set-freed.patch`).
 - **opentelemetry**: WithSpan and SpanAttribute values were added to hook
   parameter tables without a reference and freed twice at shutdown
   (`php-opentelemetry-hook-args-refcount.patch`). Upstream has since
