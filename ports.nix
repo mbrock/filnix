@@ -4103,21 +4103,12 @@ in
   ])
 
   (for pkgs.rsync [
-    (src "3.5.2" "sha256-oQ1ZGCUlHgcPdMmN89qtGV3vTtgbSi3hYWkCauoz9sg=" (
-      v:
-      "https://github.com/RsyncProject/rsync/releases/download/v${v}/rsync-${v}.tar.gz"
-    ))
     (patch ./patches/rsync-filc-io-priority.patch)
+    # Cross builds cannot run configure's C99 vsnprintf probe and fall back
+    # to rsync's own snprintf, which 3.5.2's t_acl helper does not link.
+    # glibc's vsnprintf is C99, as a native build finds.
+    (configure "rsync_cv_HAVE_C99_VSNPRINTF=yes")
     (use (old: {
-      # IDN support is enabled by default starting with 3.5.2.
-      buildInputs = old.buildInputs ++ [ final.libidn2 ];
-      preBuild = old.preBuild + ''
-        # New tests embed executable scripts; patchShebangs cannot see them.
-        substituteInPlace testsuite/rrsync-receiver-file-arg_test.py \
-          --replace-fail '#!/usr/bin/env python3' '#!${pkgs.buildPackages.python3}/bin/python3'
-        substituteInPlace testsuite/rsync-ssl-type-option_test.py \
-          --replace-fail '#!/usr/bin/env bash' '#!${pkgs.stdenv.shell}'
-      '';
       # These tests LD_PRELOAD shims that use dlsym(RTLD_NEXT, ...),
       # which Fil-C refuses (docs/filc-findings.md).
       preCheck = old.preCheck + ''
