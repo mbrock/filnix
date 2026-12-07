@@ -30,6 +30,9 @@ let
         cd sqlite-src-*
         ./configure --disable-tcl >/dev/null
         make -j$NIX_BUILD_CORES sqlite3.c shell.c >/dev/null
+        # nanofil refuses __int128, which 3.54 uses for 64x64 multiplies on
+        # x86_64; both builds take sqlite3Multiply128's portable path.
+        sed -i '/^#define SQLITE_USE_UINT128$/d' sqlite3.c
         mkdir $out
         cp sqlite3.c sqlite3.h shell.c $out/
       '';
