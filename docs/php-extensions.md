@@ -117,7 +117,12 @@ own, or reached undefined behaviour, without crashing; Fil-C stopped them.
 - **event** 3.2.0: `EventBase::set()` and `Event::set()` asked libevent
   whether the event was pending before checking that its base had not
   been freed, and so read the freed `event_base`
-  (`php-event-base-set-freed.patch`).
+  (`php-event-base-set-freed.patch`). An Event kept no reference to its
+  EventBase, so freeing an Event after `EventBase::free()`, or after PHP
+  freed the base at shutdown, unlinked it from the freed base. Events now
+  hold their base and free only their own memory once the base is gone,
+  and EventHttpConnection keeps its base until `evhttp_connection_free()`
+  returns (`php-event-base-lifetime.patch`).
 - **opentelemetry**: WithSpan and SpanAttribute values were added to hook
   parameter tables without a reference and freed twice at shutdown
   (`php-opentelemetry-hook-args-refcount.patch`). Upstream has since

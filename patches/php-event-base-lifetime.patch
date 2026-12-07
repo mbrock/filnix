@@ -1,0 +1,202 @@
+Subject: Keep an Event's EventBase alive, and skip event_del once it is freed
+Origin: Filnix
+Upstream-Status: Not submitted
+
+An Event kept no reference to the EventBase it was created on. When a
+script called EventBase::free() while an Event on that base still existed,
+or when PHP freed the base object first at shutdown, the Event's free
+handler called event_free(), whose event_del() locks the freed
+event_base: a use after free that tests/71-freed-native-state.phpt reaches
+and Fil-C stops.
+
+Each Event now holds a counted reference to the EventBase object it is
+bound to (set by the constructor, Event::set(), Event::timer(),
+Event::setTimer(), Event::signal() and EventBase::set()). Freeing the
+event checks that object: while the libevent base exists it calls
+event_free() as before; after EventBase::free() it frees only the event's
+memory, since event_base_free() already deleted every pending event.
+
+EventHttpConnection released its EventBase and EventDnsBase in its dtor
+handler but still used them in its free handler, in
+evhttp_connection_free(). It now releases them after that call, so at
+shutdown the base outlives the connection whatever order PHP frees them
+in (tests/74-issue-3-http-request-free.phpt reached the freed base once
+Events held their own references).
+
+diff -ruN -x '*.orig' A/php8/classes/base.c B/php8/classes/base.c
+--- a/php8/classes/base.c
++++ b/php8/classes/base.c
+@@ -277,6 +277,7 @@
+ 	if (event_base_set(b->base, e->event)) {
+ 		RETURN_FALSE;
+ 	}
++	php_event_bind_base(e, zbase);
+ 	RETVAL_TRUE;
+ }
+ /* }}} */
+diff -ruN -x '*.orig' A/php8/classes/event.c B/php8/classes/event.c
+--- a/php8/classes/event.c
++++ b/php8/classes/event.c
+@@ -268,6 +268,7 @@
+ 	}
+ 
+ 	e->event = event;
++	php_event_bind_base(e, zbase);
+ 
+ 	if (zarg) {
+ 		ZVAL_COPY(&e->data, zarg);
+@@ -299,13 +300,7 @@
+ 	e = Z_EVENT_EVENT_OBJ_P(getThis());
+ 	PHP_EVENT_ASSERT(e);
+ 
+-	if (e->event) {
+-		/* No need in
+-		 * event_del(e->event);
+-		 * since event_free makes event non-pending internally */
+-		event_free(e->event);
+-		e->event = NULL;
+-	}
++	php_event_release_event(e);
+ }
+ /* }}} */
+ 
+@@ -396,6 +391,7 @@
+ 	if (event_assign(e->event, b->base, fd, what, event_cb, (void *)e)) {
+ 		RETURN_FALSE;
+ 	}
++	php_event_bind_base(e, zbase);
+ 
+ 	RETVAL_TRUE;
+ }
+@@ -589,6 +585,7 @@
+ 	}
+ 
+ 	e->event = event;
++	php_event_bind_base(e, zbase);
+ 	if (zarg) {
+ 		ZVAL_COPY(&e->data, zarg);
+ 	} else {
+@@ -644,6 +641,7 @@
+ 	if (evtimer_assign(e->event, b->base, timer_cb, (void *) e)) {
+ 		RETURN_FALSE;
+ 	}
++	php_event_bind_base(e, zbase);
+ 	RETVAL_TRUE;
+ }
+ /* }}} */
+@@ -685,6 +683,7 @@
+ 	}
+ 
+ 	e->event = event;
++	php_event_bind_base(e, zbase);
+ 	if (zarg) {
+ 		ZVAL_COPY(&e->data, zarg);
+ 	} else {
+diff -ruN -x '*.orig' A/php8/php_event.c B/php8/php_event.c
+--- a/php8/php_event.c
++++ b/php8/php_event.c
+@@ -225,11 +225,7 @@
+ 	Z_EVENT_X_OBJ_T(event) *intern = Z_EVENT_X_FETCH_OBJ(event, object);
+ 	PHP_EVENT_ASSERT(intern);
+ 
+-	if (intern->event) {
+-		/* No need in event_del(e->event) since event_free makes event non-pending internally */
+-		event_free(intern->event);
+-		intern->event = NULL;
+-	}
++	php_event_release_event(intern);
+ 
+ #if 0
+ 	if (intern->stream_res) { /* stdin fd == 0 */
+@@ -355,6 +351,16 @@
+ 		evcon->conn = NULL;
+ 	}
+ 
++	/* The connection uses its bases until evhttp_connection_free() returns. */
++	if (!Z_ISUNDEF(evcon->base)) {
++		zval_ptr_dtor(&evcon->base);
++		ZVAL_UNDEF(&evcon->base);
++	}
++	if (!Z_ISUNDEF(evcon->dns_base)) {
++		zval_ptr_dtor(&evcon->dns_base);
++		ZVAL_UNDEF(&evcon->dns_base);
++	}
++
+ 	zend_object_std_dtor(object);
+ }/*}}}*/
+ 
+@@ -441,14 +447,6 @@
+ 		zval_ptr_dtor(&intern->data_closecb);
+ 	}
+ 
+-	if (!Z_ISUNDEF(intern->base)) {
+-		zval_ptr_dtor(&intern->base);
+-	}
+-
+-	if (!Z_ISUNDEF(intern->dns_base)) {
+-		zval_ptr_dtor(&intern->dns_base);
+-	}
+-
+ 	zend_objects_destroy_object(object);
+ }/*}}}*/
+ 
+diff -ruN -x '*.orig' A/php8/src/structs.h B/php8/src/structs.h
+--- a/php8/src/structs.h
++++ b/php8/src/structs.h
+@@ -52,6 +52,7 @@
+ 	zend_resource        *stream_res;  /* Resource with the file descriptor */
+ 	zval                  data;        /* User custom data                  */
+ 	php_event_callback_t  cb;
++	zend_object          *base_obj;    /* EventBase object the event is bound to */
+ 
+ 	PHP_EVENT_OBJECT_TAIL;
+ } php_event_t;
+diff -ruN -x '*.orig' A/php8/src/util.h B/php8/src/util.h
+--- a/php8/src/util.h
++++ b/php8/src/util.h
+@@ -147,6 +147,45 @@
+ Z_EVENT_X_FETCH_OBJ_DECL(buffer)
+ Z_EVENT_X_FETCH_OBJ_DECL(bevent)
+ 
++/* An Event keeps the EventBase object it is bound to alive, so that it can
++ * tell whether EventBase::free() already released the libevent base. */
++static zend_always_inline void php_event_bind_base(php_event_t *e, zval *zbase)
++{
++	zend_object *base = Z_OBJ_P(zbase);
++
++	if (e->base_obj == base) {
++		return;
++	}
++	GC_ADDREF(base);
++	if (e->base_obj) {
++		OBJ_RELEASE(e->base_obj);
++	}
++	e->base_obj = base;
++}
++
++/* Frees the libevent event. event_free() calls event_del(), which locks the
++ * event's base, so once the base is freed only the event's memory is freed;
++ * event_base_free() already deleted every event that was pending on it. */
++static zend_always_inline void php_event_release_event(php_event_t *e)
++{
++	zend_object *base = e->base_obj;
++
++	if (e->event) {
++		Z_EVENT_X_OBJ_T(base) *b = base ? Z_EVENT_X_FETCH_OBJ(base, base) : NULL;
++
++		if (b && !b->base) {
++			free(e->event);
++		} else {
++			event_free(e->event);
++		}
++		e->event = NULL;
++	}
++	if (base) {
++		e->base_obj = NULL;
++		OBJ_RELEASE(base);
++	}
++}
++
+ #define Z_EVENT_BASE_OBJ_P(zv)   Z_EVENT_X_OBJ_P(base,   zv)
+ #define Z_EVENT_EVENT_OBJ_P(zv)  Z_EVENT_X_OBJ_P(event,  zv)
+ #define Z_EVENT_CONFIG_OBJ_P(zv) Z_EVENT_X_OBJ_P(config, zv)

@@ -484,6 +484,7 @@ let
                         pprev.extensions.event.overrideAttrs (old: {
                           patches = (old.patches or [ ]) ++ [
                             ../patches/php-event-base-set-freed.patch
+                            ../patches/php-event-base-lifetime.patch
                           ];
                         })
                       );
