@@ -47,11 +47,14 @@ let
   # comparison (filcc's build fails some tests too). timeout.sh and
   # seq-epipe.sh measure time (a sleep against a deadline): on a loaded
   # builder filcc's run failed one and skipped the other while nanofil's
-  # passed both, so they are not compared.
+  # passed both, so they are not compared. Neither is install/stdin.sh
+  # (9.12), which skips unless /dev/stdin is readable: make -j gives a
+  # valid stdin to one running recipe at a time, so whether it runs
+  # depends on scheduling, not on the build.
   testSuite = out: ''
     make check -j$NIX_BUILD_CORES >check.log 2>&1 || true
     grep -E '^(PASS|FAIL|SKIP|XFAIL|XPASS|ERROR): tests/.*\.(sh|pl|xpl)$' check.log \
-      | grep -vE ' tests/(timeout/timeout|seq/seq-epipe)\.sh$' \
+      | grep -vE ' tests/(timeout/timeout|seq/seq-epipe|install/stdin)\.sh$' \
       | sort -k2 >${out}
     test -s ${out}
   '';
