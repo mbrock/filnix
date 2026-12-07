@@ -1118,6 +1118,21 @@ in
             substituteInPlace libavcodec/flashsv2enc.c --replace-fail \
               's->key_blocks[i].enc += (s->keybuffer - s->encbuffer);' \
               's->key_blocks[i].enc = s->keybuffer + (s->key_blocks[i].enc - s->encbuffer);'
+            # 9.0's swscale ops backend walks its planes through uintptr_t,
+            # which drops the pointers' capabilities; keep them as pointers.
+            substituteInPlace libswscale/uops_tmpl.h \
+              --replace-fail 'uintptr_t in[4];' 'uint8_t *in[4];' \
+              --replace-fail 'uintptr_t out[4];' 'uint8_t *out[4];' \
+              --replace-fail '((uintptr_t) (ptr) + (bump))' '((uint8_t *) (ptr) + (bump))'
+            substituteInPlace libswscale/uops_backend.c \
+              --replace-fail '(uintptr_t) exec->in[i]' '(uint8_t *) exec->in[i]' \
+              --replace-fail '(uintptr_t) exec->out[i]' 'exec->out[i]'
+            # checkasm compares the assembly, which this port disables, with
+            # the C code. The checkasm library 9.0 vendors holds functions in
+            # integer keys and guards the stack with pointer inline asm, so
+            # Fil-C cannot run it; FATE's other tests still run the C code.
+            substituteInPlace tests/fate/checkasm.mak \
+              --replace-fail 'FATE += $(FATE_CHECKASM)' ""
           '';
       }))
       # Hand-written x86 assembly and inline assembly; upstream builds the
