@@ -909,7 +909,7 @@ Definition t_arena : term := tmpv (TAtom "arena").
 Definition t_st : term := tmpv (TAtom "st").
 Definition t_ne : term := tmpv (TAtom "ne").
 Definition t_sp : term := tmpv (TAtom "sp").
-Definition t_fr : term := tmpv (TAtom "fr").
+Definition t_rp : term := tmpv (TAtom "rp").
 Definition tname (k : Z) : term := TAtom ("t" ++ decimal k)%string.
 Definition lname (k : Z) : term := TAtom ("b" ++ decimal k)%string.
 Definition head_label (f : Z) : term := TAtom ("f" ++ decimal f)%string.
@@ -1097,9 +1097,9 @@ Definition addr_of_word (w : term) (s : st) : list term * term * st :=
     i_flight (tname k3) t_arena (tmpv (tname k2))], tname k3, s).
 
 (** The instructions that store the values vs in the function's frame
-    of shadow roots (at fr, from roots[sp] on), and those that read
-    them back into fresh temporaries after a call, which a collection
-    may have moved them in; and those temporaries. *)
+    of shadow roots (at rp, its first word), and those that read them
+    back into fresh temporaries after a call, which a collection may
+    have moved them in; and those temporaries. *)
 Definition frame_spill (vs : list term) (s : st) : list term * list term * list term * st :=
   match vs with
   | [] => ([], [], [], s)
@@ -1108,35 +1108,33 @@ Definition frame_spill (vs : list term) (s : st) : list term * list term * list 
       let (qr, s) := fresh s in
       let (qr2, s) := fresh s in
       let (ks, s) := fresh_n (length vs) s in
-      ([i_let (tname qr) "a" (o_check 0 (4 * n) "write") [t_fr]] ++ stores 0 vs (tname qr),
-       [i_let (tname qr2) "a" (o_check 0 (4 * n) "read") [t_fr]] ++ loads 0 ks (tname qr2),
+      ([i_let (tname qr) "a" (o_check 0 (4 * n) "write") [t_rp]] ++ stores 0 vs (tname qr),
+       [i_let (tname qr2) "a" (o_check 0 (4 * n) "read") [t_rp]] ++ loads 0 ks (tname qr2),
        map (fun k => tmpv (tname k)) ks, s)
   end.
 
-(** The roots' top past the n values of the frame. *)
-Definition sp_past (n : nat) (s : st) : list term * term * st :=
+(** The roots' top past the n values of the frame: where a callee's
+    frame starts. *)
+Definition rp_past (n : nat) (s : st) : list term * term * st :=
   match n with
-  | O => ([], t_sp, s)
+  | O => ([], t_rp, s)
   | _ => let (k, s) := fresh s in
-         ([i_let (tname k) "w" (TAtom "add") [t_sp; cst (Z.of_nat n)]], tmpv (tname k), s)
+         ([i_flight (tname k) t_rp (cst (4 * Z.of_nat n))], tmpv (tname k), s)
   end.
 
 (** The instructions of a call of the runtime that a collection may run
-    in (a collection, or a primitive that allocates): the young index yg
-    and the roots' top stored to the state, the values vs to the frame,
-    the call, then the young index and the values, perhaps moved, read
-    back. Also the values' new temporaries and the new young index. *)
-Definition around_gc (vs : list term) (call : term) (yg : term) (s : st)
+    in (a collection, or a primitive that allocates), which mk makes
+    from the roots' top: the values vs go to the frame with the young
+    index yg just past them, at the roots' top, where the runtime finds
+    it and leaves the new one; after the call the values, perhaps
+    moved, and the young index are read back. Also the values' new
+    temporaries and the new young index. *)
+Definition around_gc (vs : list term) (mk : term -> term) (yg : term) (s : st)
   : list term * list term * term * st :=
-  let (q0, s) := fresh s in
-  let (q1, s) := fresh s in
-  let (yg', s) := fresh s in
-  let '(top, spn, s) := sp_past (length vs) s in
-  let '(push, pop, vs', s) := frame_spill vs s in
-  (top ++ [i_let (tname q0) "a" (o_check 0 24 "write") [t_st]; i_store 0 yg (tname q0); i_store 20 spn (tname q0)]
-       ++ push ++ [call; i_let (tname q1) "a" (o_check 0 4 "read") [t_st];
-                   i_let (tname yg') "w" (o_load 0) [tmpv (tname q1)]] ++ pop,
-   vs', tmpv (tname yg'), s).
+  let n := length vs in
+  let '(top, rpn, s) := rp_past n s in
+  let '(push, pop, vs', s) := frame_spill (vs ++ [yg]) s in
+  (top ++ push ++ mk rpn :: pop, firstn n vs', nth n vs' yg, s).
 
 (** What a lowered function returns: two 64-bit words, its value and
     the young index, in `%rdx` and `%rcx`. *)
@@ -1145,16 +1143,17 @@ Definition t_ret2 : term := TApp "tuple" [TList [TAtom "l"; TAtom "l"]].
 (** The jump that returns the words vs. *)
 Definition j_rets (vs : list term) : term := TApp "rets" [TList vs].
 
-(** A call of a lowered function: the callee g with the arguments args
-    after the young index, the roots' top and the nursery's end, its
+(** A call of a lowered function: the callee g with the roots' top rpn
+    and then the arguments args after the young index and the
+    nursery's end, its
     value and the young index in two 64-bit temporaries. The
     instruction, and those temporaries. *)
-Definition lcall (g : term) (yg spn : term) (args : list term) (s : st) : term * (Z * Z) * st :=
+Definition lcall (g : term) (yg rpn : term) (args : list term) (s : st) : term * (Z * Z) * st :=
   let (rv, s) := fresh s in
   let (ry, s) := fresh s in
   (TApp "call" [TApp "tuple" [TList [TApp "result" [tmpv (tname rv); TAtom "l"];
                                      TApp "result" [tmpv (tname ry); TAtom "l"]]]; g;
-                TList (a_p t_arena :: a_p t_st :: map a_w (yg :: spn :: t_ne :: args))], (rv, ry), s).
+                TList (a_p t_arena :: a_p rpn :: map a_w (yg :: t_ne :: args))], (rv, ry), s).
 
 (** The return of the results rl of a tail call. *)
 Definition j_rets_of (rl : Z * Z) : term := j_rets [tmpv (tname (fst rl)); tmpv (tname (snd rl))].
@@ -1172,9 +1171,9 @@ Definition split_result (rl : Z * Z) (r : Z) (s : st) : list term * term * st :=
     temporaries and the new young index. *)
 Definition around_lcall (vs : list term) (r : Z) (g : term) (args : list term) (yg : term) (s : st)
   : list term * list term * term * st :=
-  let '(top, spn, s) := sp_past (length vs) s in
+  let '(top, rpn, s) := rp_past (length vs) s in
   let '(push, pop, vs', s) := frame_spill vs s in
-  let '(call, rl, s) := lcall g yg spn args s in
+  let '(call, rl, s) := lcall g yg rpn args s in
   let '(split, yg', s) := split_result rl r s in
   (top ++ push ++ call :: split ++ pop, vs', yg', s).
 
@@ -1261,8 +1260,8 @@ Definition seg_head (c : cl) (n : Z) (xs : list Z) (b : bc) (s : st) : res (bc *
                      i_let (tname k_over) "w" (o_cmp "ugt") [tmpv (tname k_end); t_ne]] b in
     let s := finish b (j_branch (tmpv (tname k_over)) (lname lslow) (lname lcont)) s in
     let s := add_edge (lname lcont) (b_label b) (b_yg b :: vs) s in
-    let call := TApp "call" [TAtom "void"; TApp "global" [TAtom "anf_lower_reserve"];
-                             TList [a_p t_arena; a_p t_st; a_w (cst n)]] in
+    let call rpn := TApp "call" [TAtom "void"; TApp "global" [TAtom "anf_lower_reserve"];
+                                 TList [a_p t_arena; a_p rpn; a_w (cst n)]] in
     let '(is, vs', yg', s) := around_gc vs call (b_yg b) s in
     let s := finish (b_emit is (b_next (lname lslow) [] b)) (j_goto (lname lcont)) s in
     let s := add_edge (lname lcont) (lname lslow) (yg' :: vs') s in
@@ -1360,11 +1359,11 @@ Definition callee (c : cl) (b : bc) (f : Z) (vs : list term) (s : st) : res (lis
       Ok (is, tmpv k, vs, s)
   end.
 
-(** The call instruction of the callee g (a global or a pointer) with
-    the arguments vs into the temporary r. *)
-Definition call_inst (r g : term) (vs : list term) : term :=
+(** The call instruction of the runtime's g with the roots' top rpn
+    and the arguments vs into the temporary r. *)
+Definition call_inst (r g : term) (vs : list term) (rpn : term) : term :=
   TApp "call" [TApp "result" [tmpv r; TAtom "w"]; g;
-               TList (a_p t_arena :: a_p t_st :: map a_w vs)].
+               TList (a_p t_arena :: a_p rpn :: map a_w vs)].
 
 (** ## Represented values and primitives
 
@@ -1396,7 +1395,7 @@ Definition i_c (k : Z) (cnd : string) (a b : term) : term := i_let (tname k) "w"
     words args, into k. *)
 Definition i_rt (k : Z) (f : string) (args : list term) : term :=
   TApp "call" [TApp "result" [tv k; TAtom "w"]; TApp "global" [TAtom f];
-               TList (a_p t_arena :: a_p t_st :: map a_w args)].
+               TList (a_p t_arena :: a_p t_rp :: map a_w args)].
 
 (** The block b after a call that does not collect: what checks
     proved is gone, the reserved words stay. *)
@@ -1868,11 +1867,11 @@ Fixpoint gen (c : cl) (e : exp) (b : bc) (s : st) {struct e} : res st :=
               Ok (finish b (if fi_seg fi <=? b_seg b then j_poll l else j_goto l) s)
           else
             let? (pre, g, args, s) := callee c b f vs s in
-            let '(call, rl, s) := lcall g (b_yg b) t_sp args s in
+            let '(call, rl, s) := lcall g (b_yg b) t_rp args s in
             Ok (finish (b_emit (pre ++ [call]) b) (j_rets_of rl) s)
       | None =>
           let? (pre, g, args, s) := callee c b f vs s in
-          let '(call, rl, s) := lcall g (b_yg b) t_sp args s in
+          let '(call, rl, s) := lcall g (b_yg b) t_rp args s in
           Ok (finish (b_emit (pre ++ [call]) b) (j_rets_of rl) s)
       end
   | Ehalt x =>
@@ -1952,20 +1951,11 @@ Definition block_term (s : st) (pb : pblock) : term :=
 
 (** The function term named name with the w parameters ps and the
     blocks of s. *)
-Definition func_term (name linkage : string) (rk : term) (ps : list term) (s : st) : term :=
+Definition func_term (name linkage : string) (rk q : term) (ps : list term) (s : st) : term :=
   TApp "func" [TAtom name; TAtom linkage; rk;
-               TList (TApp "param" [TAtom "p"; t_arena] :: TApp "param" [TAtom "p"; t_st]
+               TList (TApp "param" [TAtom "p"; t_arena] :: TApp "param" [TAtom "p"; q]
                       :: map (fun p => TApp "param" [TAtom "w"; tmpv p]) ps);
                TList (map (block_term s) (rev (s_blocks s)))].
-
-(** Whether the term x occurs in t. *)
-Fixpoint mentions (x t : term) : bool :=
-  term_eqb x t ||
-  match t with
-  | TApp _ ts | TList ts => (fix go (l : list term) : bool :=
-                               match l with [] => false | u :: l' => mentions x u || go l' end) ts
-  | _ => false
-  end.
 
 (** The IR function of the cluster of root, named name, whose
     parameters are xs and body body, with the absorbed functions
@@ -1975,9 +1965,6 @@ Definition gen_cluster (c : cl) (name linkage : string) (root : Z) (xs : list Z)
   let s := mkst 1 [] nm_empty in
   let (ps, s) := fresh_n (length xs) s in
   let (k0, s) := fresh s in
-  let (k1, s) := fresh s in
-  let (k2, s) := fresh s in
-  let (k3, s) := fresh s in
   let s := add_edge (head_label root) (TAtom "entry")
              (tmpv (tname k0) :: map (fun k => tmpv (tname k)) ps) s in
   let? s := gen_body c root 0 root xs body s in
@@ -1986,41 +1973,38 @@ Definition gen_cluster (c : cl) (name linkage : string) (root : Z) (xs : list Z)
                  let? (s, seg) := acc in
                  let? s := gen_body c root seg (fd_f fd) (fd_xs fd) (fd_body fd) s in
                  Ok (s, seg + 1)) members (Ok (s, 1)) in
-  (* The frame of shadow roots starts at roots[sp], at st + 64 + 4 sp,
-     computed at the entry when a block spills to it. *)
-  let uses_fr := existsb (fun pb => existsb (mentions t_fr) (pb_insts pb)) (s_blocks s) in
-  let entry := mkpb (TAtom "entry") []
-                 (if uses_fr
-                  then [i_let (tname k1) "l" (TApp "ext" [TAtom "uw"]) [t_sp];
-                        i_let (tname k2) "l" (TAtom "shl") [tmpv (tname k1); cst 2];
-                        i_let (tname k3) "l" (TAtom "add") [tmpv (tname k2); cst 64];
-                        i_flight (TAtom "fr") t_st (tmpv (tname k3))]
-                  else [])
-                 (j_goto (head_label root)) in
+  let entry := mkpb (TAtom "entry") [] [] (j_goto (head_label root)) in
   let s := mkst (s_next s) (s_blocks s ++ [entry]) (s_edges s) in
-  Ok (func_term name linkage t_ret2 (tname k0 :: TAtom "sp" :: TAtom "ne" :: map tname ps) s).
+  Ok (func_term name linkage t_ret2 t_rp (tname k0 :: TAtom "ne" :: map tname ps) s).
 
 (** A function that C calls, `name(arena, st, ...)` with the w
     parameters ps, which reads the young index, the nursery's end and
-    the roots' top from the state, runs is, makes the call g of
-    lcall's with args, and stores the young index and the roots' top
-    back before it returns the value. *)
+    the roots' top from the state, makes the pointer rp to the roots'
+    top, runs is, makes the call g of lcall's with args, and stores the
+    young index back before it returns the value. *)
 Definition c_entry (name : string) (ps : list term) (is : list term) (g : term) (args : list term) (s : st) : term :=
   let (q0, s) := fresh s in
   let (q1, s) := fresh s in
   let (yg, s) := fresh s in
   let (r, s) := fresh s in
-  let '(call, rl, s) := lcall g (tmpv (tname yg)) t_sp args s in
+  let (k1, s) := fresh s in
+  let (k2, s) := fresh s in
+  let (k3, s) := fresh s in
+  let '(call, rl, s) := lcall g (tmpv (tname yg)) t_rp args s in
   let '(split, yg', s) := split_result rl r s in
   let body := [i_let (tname q0) "a" (o_check 0 24 "read") [t_st];
                i_let (tname yg) "w" (o_load 0) [tmpv (tname q0)];
                i_let (TAtom "ne") "w" (o_load 12) [tmpv (tname q0)];
-               i_let (TAtom "sp") "w" (o_load 20) [tmpv (tname q0)]]
+               i_let (TAtom "sp") "w" (o_load 20) [tmpv (tname q0)];
+               i_let (tname k1) "l" (TApp "ext" [TAtom "uw"]) [t_sp];
+               i_let (tname k2) "l" (TAtom "shl") [tmpv (tname k1); cst 2];
+               i_let (tname k3) "l" (TAtom "add") [tmpv (tname k2); cst 64];
+               i_flight (TAtom "rp") t_st (tmpv (tname k3))]
               ++ is ++ call :: split
-              ++ [i_let (tname q1) "a" (o_check 0 24 "write") [t_st];
-                  i_store 0 yg' (tname q1); i_store 20 t_sp (tname q1)] in
+              ++ [i_let (tname q1) "a" (o_check 0 4 "write") [t_st];
+                  i_store 0 yg' (tname q1)] in
   let s := mkst (s_next s) (mkpb (TAtom "entry") [] body (j_ret (tmpv (tname r))) :: s_blocks s) (s_edges s) in
-  func_term name "export" (TAtom "w") ps s.
+  func_term name "export" (TAtom "w") t_st ps s.
 
 (** `anf_main(arena, st)`, which C calls on a fresh arena: it copies the
     pool to the major heap's first words, where its constants' values

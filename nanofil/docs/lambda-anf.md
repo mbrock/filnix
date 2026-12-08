@@ -997,8 +997,9 @@ helpers (`Maps.string_hash`, `Order.atom_compare`,
 `IrText.string_of_rev`), held by `selftest` across `2^30`, `2^31`,
 `2^32` and `2^64` (all 14 lower-gate programs pass, 0 differing).
 
-Three optimization rounds in `AnfLower.v` and `Regs.v` brought the ratio
-from `10–13×` to `4.1–4.6×`, `3.6–4.3×`, and then **`3.2–4.0×`**:
+Four optimization rounds in `AnfLower.v` and `Regs.v` brought the ratio
+from `10–13×` to `4.1–4.6×`, `3.6–4.3×`, `3.2–4.0×`, and then
+**`2.9–3.7×`**:
 
 - **Simplification, closure resolution, and register state.** `AnfLower.v`
   simplifies 4-deep constructor/projection wrappers so curried calls
@@ -1024,6 +1025,22 @@ from `10–13×` to `4.1–4.6×`, `3.6–4.3×`, and then **`3.2–4.0×`**:
   element and compile to loops as in OCaml; a 521-block PCRE2 function
   went from `7.1 s` to **`2.7 s`** in `compile-allocated` (`ocamlopt`:
   `0.57 s`).
+- **One frame pointer for the state and the roots' top.** A lowered
+  function takes `(arena, rp, young_idx, nursery_end)`, where `rp`
+  points at the top of the shadow roots and its own frame starts. It
+  used to take `st` and `root_sp` and build its frame's pointer from
+  them at its entry, so `st` and that pointer held two callee-saved
+  registers and `root_sp` a third value. The slow path of the nursery
+  test and the primitives that allocate find the state with
+  `zgetlower(rp)` (the state and its roots are one mapping), take the
+  young index from the word past the caller's spilled values and leave
+  the new one there. `struct anf_state` and the C entries
+  (`anf_main`, `anf_applyN`) are unchanged. In five interleaved runs
+  pinned to one core of swa (median), `rx.ir` went from `0.64 / 0.83 s`
+  to **`0.61 / 0.77 s`** (`ocamlopt`: `0.21 / 0.27 s`) and today's
+  5.5 MB `lvm.ir` from `8.9 / 6.7 s` to **`8.3 / 6.3 s`** (`2.2 / 1.9 s`),
+  **4–7%** faster. The assembly is 8% shorter, and `lvm.ir` needs
+  **7.5 MiB** of stack instead of 9.7 MiB.
 
 Results:
 

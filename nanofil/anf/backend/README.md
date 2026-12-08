@@ -56,20 +56,25 @@ function's temporaries (the largest has 66,000).
 
 ## Results
 
-All 159 runs (53 fixtures, three commands) print what `nanofil-backend`
+All 162 runs (54 fixtures, three commands) print what `nanofil-backend`
 prints, with both nurseries. The table gives the times on the two large
-inputs of [lambda-anf.md](../../docs/lambda-anf.md): the best of 15
-interleaved runs for rx.ir and the median of two interleaved runs for
-lvm.ir. Both builds print the same assembly.
+inputs of [lambda-anf.md](../../docs/lambda-anf.md), the median of five
+interleaved runs pinned to one core of a Ryzen 9 7950X3D (swa). Here
+lvm.ir is Lua 5.4.7's lvm.c through today's `nanofil cc-ir`, 5.5 MB.
+Both builds print the same assembly.
 
 | input | command | arena | ocamlopt | ratio |
 | --- | --- | ---: | ---: | ---: |
-| rx.ir (367 KB) | compile | 0.75 s | 0.23 s | 3.3× |
-| rx.ir | compile-allocated | 0.95 s | 0.29 s | 3.3× |
-| lvm.ir (4.4 MB) | compile | 13.7 s | 3.4 s | 4.0× |
-| lvm.ir | compile-allocated | 8.3 s | 2.6 s | 3.2× |
+| rx.ir (367 KB) | compile | 0.61 s | 0.21 s | 3.0× |
+| rx.ir | compile-allocated | 0.77 s | 0.27 s | 2.9× |
+| lvm.ir (5.5 MB) | compile | 8.3 s | 2.2 s | 3.7× |
+| lvm.ir | compile-allocated | 6.3 s | 1.9 s | 3.2× |
 
-Times on this orb vary by about 10% from run to run. The arena peaks at
+Before the frame pointer `rp` replaced the state and the roots' top
+(below), the arena build took 0.64 s, 0.83 s, 8.9 s and 6.7 s in the
+same runs. On an orb, with the 4.4 MB lvm.ir of the time, it took
+0.75 s, 0.95 s, 13.7 s and 8.3 s, and times vary by about 10% from run
+to run. The arena peaks at
 89 MB on rx.ir and 422 MB on lvm.ir, against 57 MB and 279 MB. Without
 the simplification, the tables, the calling convention and the closure
 facts of `AnfLower.v`, the same runs took 2.2 s, 2.9 s, 43.8 s and
@@ -94,6 +99,13 @@ have become cheaper:
   Before, they walked every list to its end. A PCRE2 function of 521
   blocks went from 7.1 s to 2.7 s in compile-allocated, against
   0.57 s in the OCaml build.
+- A lowered function takes one pointer, `rp`, to the top of the
+  shadow roots, where it used to take the state and the roots' top as
+  an index and make its frame's pointer from them at its entry. That
+  frees a callee-saved register and an argument word in every function
+  and call. The runtime finds the state as the start of `rp`'s mapping.
+  The backend runs 4–7% faster, its assembly is 8% shorter, and lvm.ir
+  needs 7.5 MiB of stack instead of 9.7 MiB.
 
 Both builds need a stack that grows with the input, and run.sh gives
 them 1 GB. On lvm.ir the arena build needs 9.9 MiB. It needed 15.0 MiB
@@ -111,13 +123,15 @@ hottest functions are small and called very often (the atom case of
 
 Calls, prologues and epilogues take about 23% of all the time. A call
 still pays for the stack check, up to five callee-saved registers and
-the Fil-C frame. It also passes the nursery's end and the arguments on
-the stack, because the arena and the state take the four argument
-registers of the fast convention. Bounds checks take another 11%, spills
-12% and arena address arithmetic 9%. The spills come from register
-pressure: the arena, the state, the young index, the roots' top and the
-nursery's end are live through every function and compete for the seven
-register homes. Inlining every function of
+the Fil-C frame. It also passes the arguments after the young index
+and the nursery's end on the stack, because the arena and `rp` take
+the four argument registers of the fast convention. Bounds checks take
+another 11% and arena address arithmetic 9%. Of the samples in lowered
+code on rx.ir, spills and reloads of values take 10%, copies of
+pointer bounds between frame slots 5.5%, and moves between registers
+13%. The moves come mostly from the allocator: a call's two results
+arrive in `%rdx` and `%rcx`, go to two registers and are copied to two
+more, since it prefers a phi's partner's register but not a copy's. Inlining every function of
 ten nodes or fewer, with join points for the rest of the caller, made
 rx.ir only 5% faster, made the IR 37% bigger and the frames of deep
 recursions bigger (the rec_clos2 program of [../lower](../lower/README.md)

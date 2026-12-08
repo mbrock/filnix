@@ -13,19 +13,27 @@
  *   or more is a slice, so matching String c s down a string costs O(1)
  *   per byte instead of a copy of the rest.
  *
- * Every anf_p_ function takes the arena, the state and its operands as
- * words. Those the lowering calls on a slow path (an operand is not an
+ * Every anf_p_ function takes the arena, a pointer into the state's
+ * mapping (the caller's top of the shadow roots, from which ANF_STATE_OF
+ * finds the state) and its operands as words. Those the lowering calls on a slow path (an operand is not an
  * immediate, or the result is not one) never collect and never touch the
  * nursery: an integer they make that is not an immediate goes to the major
  * heap, a leaf no collection scans or moves. The string and list makers
  * (anf_p_str_cons and those after it) allocate in the nursery and may
- * collect: the lowering calls them as it calls a function, with its young
- * index stored and its live values on the shadow roots, and they root
+ * collect: the lowering calls them as it calls a function, with its live
+ * values on the shadow roots and its young index just past them, and they root
  * their own operands across an allocation. Each returns the word of its
  * result; a comparison returns -1, 0 or 1, a test 0 or 1. */
 #include <stdlib.h>
 #include <string.h>
+#include <stdfil.h>
 #include "../anf_arena.h"
+
+/* The state of the pointer rp to the shadow roots, which a lowered
+ * function passes where C passes the state: the state and its roots are
+ * one mapping (anf_arena_init), whose start is the state. */
+#define ANF_STATE_OF(rp) ((struct anf_state *)zgetlower(rp))
+#define ANF_PRIM_ST struct anf_state *st __attribute__((unused)) = ANF_STATE_OF(rp)
 
 /* ## Integers */
 
@@ -434,8 +442,9 @@ static struct zint op_mul(const struct zint *a, const struct zint *b)
     return r;
 }
 
-int32_t anf_p_cmp(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+int32_t anf_p_cmp(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
+    ANF_PRIM_ST;
     (void)st;
     if (IMM2(a, b))
         return (S(a) > S(b)) - (S(a) < S(b));
@@ -446,22 +455,25 @@ int32_t anf_p_cmp(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
     return c;
 }
 
-uint32_t anf_p_add(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_add(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
+    ANF_PRIM_ST;
     if (IMM2(a, b))
         return store_i64(arena, st, S(a) + S(b));
     return big2(arena, st, a, b, op_add);
 }
 
-uint32_t anf_p_sub(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_sub(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
+    ANF_PRIM_ST;
     if (IMM2(a, b))
         return store_i64(arena, st, S(a) - S(b));
     return big2(arena, st, a, b, op_sub);
 }
 
-uint32_t anf_p_mul(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_mul(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
+    ANF_PRIM_ST;
     if (IMM2(a, b))
         return store_i64(arena, st, S(a) * S(b));
     return big2(arena, st, a, b, op_mul);
@@ -479,23 +491,26 @@ static uint32_t add_small(uint32_t *arena, struct anf_state *st, uint32_t a, int
     return z_store(arena, st, &r);
 }
 
-uint32_t anf_p_succ(uint32_t *arena, struct anf_state *st, uint32_t a) { return add_small(arena, st, a, 1); }
-uint32_t anf_p_pred(uint32_t *arena, struct anf_state *st, uint32_t a) { return add_small(arena, st, a, -1); }
+uint32_t anf_p_succ(uint32_t *arena, uint32_t *rp, uint32_t a) { ANF_PRIM_ST; return add_small(arena, st, a, 1); }
+uint32_t anf_p_pred(uint32_t *arena, uint32_t *rp, uint32_t a) { ANF_PRIM_ST; return add_small(arena, st, a, -1); }
 
 /* N.pred and Nat.pred: 0 for 0. */
-uint32_t anf_p_pred0(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_pred0(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     return a == ANF_IMM(0U) ? a : add_small(arena, st, a, -1);
 }
 
 /* Pos.pred: 1 for 1. */
-uint32_t anf_p_pred1(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_pred1(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     return a == ANF_IMM(1U) ? a : add_small(arena, st, a, -1);
 }
 
-uint32_t anf_p_neg(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_neg(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     if (ANF_IS_IMM(a))
         return store_i64(arena, st, -S(a));
     struct zint x = z_load(arena, a);
@@ -503,8 +518,9 @@ uint32_t anf_p_neg(uint32_t *arena, struct anf_state *st, uint32_t a)
     return z_store(arena, st, &x);
 }
 
-uint32_t anf_p_abs(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_abs(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     if (ANF_IS_IMM(a))
         return store_i64(arena, st, S(a) < 0 ? -S(a) : S(a));
     struct zint x = z_load(arena, a);
@@ -513,8 +529,9 @@ uint32_t anf_p_abs(uint32_t *arena, struct anf_state *st, uint32_t a)
 }
 
 /* Z.to_nat and Z.to_N: 0 for a negative integer. */
-uint32_t anf_p_max0(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_max0(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     (void)st;
     if (ANF_IS_IMM(a))
         return S(a) < 0 ? ANF_IMM(0U) : a;
@@ -522,45 +539,52 @@ uint32_t anf_p_max0(uint32_t *arena, struct anf_state *st, uint32_t a)
 }
 
 /* ascii_of_nat and ascii_of_N: the character of the low byte. */
-uint32_t anf_p_lowbyte(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_lowbyte(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     (void)st;
     if (ANF_IS_IMM(a))
         return ANF_IMM(ANF_IMM_U31(a) & 255U);
     return ANF_IMM(arena[ANF_IDX(a) + 1U] & 255U);
 }
 
-uint32_t anf_p_max(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_max(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
-    return anf_p_cmp(arena, st, a, b) >= 0 ? a : b;
+    ANF_PRIM_ST;
+    return anf_p_cmp(arena, rp, a, b) >= 0 ? a : b;
 }
 
-uint32_t anf_p_min(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_min(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
-    return anf_p_cmp(arena, st, a, b) <= 0 ? a : b;
+    ANF_PRIM_ST;
+    return anf_p_cmp(arena, rp, a, b) <= 0 ? a : b;
 }
 
 /* N.sub and Nat.sub: 0 when b is above a. */
-uint32_t anf_p_sub0(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_sub0(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
-    return anf_p_cmp(arena, st, a, b) <= 0 ? ANF_IMM(0U) : anf_p_sub(arena, st, a, b);
+    ANF_PRIM_ST;
+    return anf_p_cmp(arena, rp, a, b) <= 0 ? ANF_IMM(0U) : anf_p_sub(arena, rp, a, b);
 }
 
 /* Pos.sub: 1 when b is a or above. */
-uint32_t anf_p_sub1(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_sub1(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
-    return anf_p_cmp(arena, st, a, b) <= 0 ? ANF_IMM(1U) : anf_p_sub(arena, st, a, b);
+    ANF_PRIM_ST;
+    return anf_p_cmp(arena, rp, a, b) <= 0 ? ANF_IMM(1U) : anf_p_sub(arena, rp, a, b);
 }
 
 /* xI p and xO p: 2p + 1 and 2p. */
-uint32_t anf_p_xI(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_xI(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
-    return add_small(arena, st, anf_p_add(arena, st, a, a), 1);
+    ANF_PRIM_ST;
+    return add_small(arena, st, anf_p_add(arena, rp, a, a), 1);
 }
 
-uint32_t anf_p_xO(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_xO(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
-    return anf_p_add(arena, st, a, a);
+    ANF_PRIM_ST;
+    return anf_p_add(arena, rp, a, a);
 }
 
 /* The bit k of the two's complement of a. */
@@ -583,8 +607,9 @@ static uint32_t bit_of(const uint32_t *arena, uint32_t a, uint64_t k)
 }
 
 /* Half of a positive, rounded down: what xI p and xO p hold. */
-uint32_t anf_p_half(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_half(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     if (ANF_IS_IMM(a))
         return ANF_IMM((uint32_t)(S(a) >> 1));
     struct zint x = z_load(arena, a);
@@ -593,21 +618,24 @@ uint32_t anf_p_half(uint32_t *arena, struct anf_state *st, uint32_t a)
     return z_store(arena, st, &r);
 }
 
-uint32_t anf_p_odd(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_odd(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     (void)st;
     return bit_of(arena, a, 0);
 }
 
-uint32_t anf_p_even(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_even(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     (void)st;
     return bit_of(arena, a, 0) ^ 1U;
 }
 
 /* Whether the integer a, not zero, is above zero. */
-uint32_t anf_p_zpos(uint32_t *arena, struct anf_state *st, uint32_t a)
+uint32_t anf_p_zpos(uint32_t *arena, uint32_t *rp, uint32_t a)
 {
+    ANF_PRIM_ST;
     (void)st;
     if (ANF_IS_IMM(a))
         return S(a) > 0;
@@ -643,14 +671,15 @@ static uint32_t divide(uint32_t *arena, struct anf_state *st, uint32_t a, uint32
     return z_store(arena, st, &q);
 }
 
-uint32_t anf_p_div(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return divide(arena, st, a, b, 1, 0); }
-uint32_t anf_p_mod(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return divide(arena, st, a, b, 1, 1); }
-uint32_t anf_p_quot(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return divide(arena, st, a, b, 0, 0); }
-uint32_t anf_p_rem(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return divide(arena, st, a, b, 0, 1); }
+uint32_t anf_p_div(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return divide(arena, st, a, b, 1, 0); }
+uint32_t anf_p_mod(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return divide(arena, st, a, b, 1, 1); }
+uint32_t anf_p_quot(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return divide(arena, st, a, b, 0, 0); }
+uint32_t anf_p_rem(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return divide(arena, st, a, b, 0, 1); }
 
 /* a to the power b; 0 for a negative b. */
-uint32_t anf_p_pow(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_pow(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
+    ANF_PRIM_ST;
     if (!ANF_IS_IMM(b)) {
         if (ANF_HDR_ORD(arena[ANF_IDX(b)]))
             return ANF_IMM(0U);
@@ -698,9 +727,9 @@ static uint32_t bitwise(uint32_t *arena, struct anf_state *st, uint32_t a, uint3
     return z_store(arena, st, &r);
 }
 
-uint32_t anf_p_land(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return bitwise(arena, st, a, b, 0); }
-uint32_t anf_p_lor(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return bitwise(arena, st, a, b, 1); }
-uint32_t anf_p_lxor(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return bitwise(arena, st, a, b, 2); }
+uint32_t anf_p_land(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return bitwise(arena, st, a, b, 0); }
+uint32_t anf_p_lor(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return bitwise(arena, st, a, b, 1); }
+uint32_t anf_p_lxor(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return bitwise(arena, st, a, b, 2); }
 
 /* a shifted left by b bits, or right when b is negative (Z.shiftl);
  * right shifts round down. */
@@ -723,12 +752,13 @@ static uint32_t shift(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_
     return z_store(arena, st, &r);
 }
 
-uint32_t anf_p_shiftl(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return shift(arena, st, a, b, 1); }
-uint32_t anf_p_shiftr(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b) { return shift(arena, st, a, b, 0); }
+uint32_t anf_p_shiftl(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return shift(arena, st, a, b, 1); }
+uint32_t anf_p_shiftr(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF_PRIM_ST; return shift(arena, st, a, b, 0); }
 
 /* Z.testbit: false for a negative index. */
-uint32_t anf_p_testbit(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_testbit(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
+    ANF_PRIM_ST;
     (void)st;
     if (!ANF_IS_IMM(b))
         return ANF_HDR_ORD(arena[ANF_IDX(b)]) ? 0U : bit_of(arena, a, UINT64_MAX / 2);
@@ -770,8 +800,9 @@ const uint8_t *anf_str_bytes(const uint32_t *arena, uint32_t s, uint32_t *len)
     return *len ? s_bytes(arena, s) : NULL;
 }
 
-uint32_t anf_p_str_eqb(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+uint32_t anf_p_str_eqb(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
+    ANF_PRIM_ST;
     (void)st;
     uint32_t la = s_len(arena, a), lb = s_len(arena, b);
     if (la != lb)
@@ -779,8 +810,9 @@ uint32_t anf_p_str_eqb(uint32_t *arena, struct anf_state *st, uint32_t a, uint32
     return la == 0U || memcmp(s_bytes(arena, a), s_bytes(arena, b), la) == 0;
 }
 
-int32_t anf_p_str_compare(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+int32_t anf_p_str_compare(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
+    ANF_PRIM_ST;
     (void)st;
     uint32_t la = s_len(arena, a), lb = s_len(arena, b);
     uint32_t n = la < lb ? la : lb;
@@ -790,22 +822,25 @@ int32_t anf_p_str_compare(uint32_t *arena, struct anf_state *st, uint32_t a, uin
     return (la > lb) - (la < lb);
 }
 
-uint32_t anf_p_str_length(uint32_t *arena, struct anf_state *st, uint32_t s)
+uint32_t anf_p_str_length(uint32_t *arena, uint32_t *rp, uint32_t s)
 {
+    ANF_PRIM_ST;
     (void)st;
     return ANF_IMM(s_len(arena, s));
 }
 
-uint32_t anf_p_str_head(uint32_t *arena, struct anf_state *st, uint32_t s)
+uint32_t anf_p_str_head(uint32_t *arena, uint32_t *rp, uint32_t s)
 {
+    ANF_PRIM_ST;
     (void)st;
     return ANF_IMM(s_bytes(arena, s)[0]);
 }
 
 /* Maps.string_hash s h: each byte folded in as (h * 31 + byte) mod 2^20,
  * which needs only h's low 20 bits. */
-uint32_t anf_p_str_hash(uint32_t *arena, struct anf_state *st, uint32_t s, uint32_t h)
+uint32_t anf_p_str_hash(uint32_t *arena, uint32_t *rp, uint32_t s, uint32_t h)
 {
+    ANF_PRIM_ST;
     (void)st;
     uint32_t v;
     if (ANF_IS_IMM(h))
@@ -825,8 +860,9 @@ uint32_t anf_p_str_hash(uint32_t *arena, struct anf_state *st, uint32_t s, uint3
 }
 
 /* List.length, whose first argument is the erased type. */
-uint32_t anf_p_list_length(uint32_t *arena, struct anf_state *st, uint32_t l)
+uint32_t anf_p_list_length(uint32_t *arena, uint32_t *rp, uint32_t l)
 {
+    ANF_PRIM_ST;
     (void)st;
     uint32_t n = 0U;
     while (!ANF_IS_IMM(l)) {
@@ -857,7 +893,7 @@ static uint8_t *w_bytes(uint32_t *arena, uint32_t idx)
 }
 
 /* String c s. */
-uint32_t anf_p_str_cons(uint32_t *arena, struct anf_state *st, uint32_t c, uint32_t s)
+static uint32_t col_str_cons(uint32_t *arena, struct anf_state *st, uint32_t c, uint32_t s)
 {
     uint32_t len = s_len(arena, s) + 1U;
     anf_root_push(st, s);
@@ -895,13 +931,13 @@ static uint32_t s_slice(uint32_t *arena, struct anf_state *st, uint32_t s, uint3
 }
 
 /* The rest of a string after its first byte. */
-uint32_t anf_p_str_tail(uint32_t *arena, struct anf_state *st, uint32_t s)
+static uint32_t col_str_tail(uint32_t *arena, struct anf_state *st, uint32_t s)
 {
     return s_slice(arena, st, s, 1U, s_len(arena, s) - 1U);
 }
 
 /* String.substring n m s: m bytes from n on, as many as there are. */
-uint32_t anf_p_substring(uint32_t *arena, struct anf_state *st, uint32_t n, uint32_t m, uint32_t s)
+static uint32_t col_substring(uint32_t *arena, struct anf_state *st, uint32_t n, uint32_t m, uint32_t s)
 {
     uint32_t len = s_len(arena, s);
     uint64_t from = ANF_IS_IMM(n) ? ANF_IMM_U31(n) : UINT64_MAX;
@@ -913,7 +949,7 @@ uint32_t anf_p_substring(uint32_t *arena, struct anf_state *st, uint32_t n, uint
     return s_slice(arena, st, s, (uint32_t)from, (uint32_t)want);
 }
 
-uint32_t anf_p_str_append(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
+static uint32_t col_str_append(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b)
 {
     if (ANF_IS_IMM(a))
         return b;
@@ -933,7 +969,7 @@ uint32_t anf_p_str_append(uint32_t *arena, struct anf_state *st, uint32_t a, uin
 }
 
 /* String.concat sep l: the strings of l with sep between them. */
-uint32_t anf_p_str_concat(uint32_t *arena, struct anf_state *st, uint32_t sep, uint32_t l,
+static uint32_t col_str_concat(uint32_t *arena, struct anf_state *st, uint32_t sep, uint32_t l,
                           uint32_t nil, uint32_t cons)
 {
     (void)nil;
@@ -993,14 +1029,14 @@ static uint32_t of_list(uint32_t *arena, struct anf_state *st, uint32_t l, int r
     return ANF_BOX(idx);
 }
 
-uint32_t anf_p_str_of_list(uint32_t *arena, struct anf_state *st, uint32_t l, uint32_t nil, uint32_t cons)
+static uint32_t col_str_of_list(uint32_t *arena, struct anf_state *st, uint32_t l, uint32_t nil, uint32_t cons)
 {
     (void)nil;
     (void)cons;
     return of_list(arena, st, l, 0);
 }
 
-uint32_t anf_p_str_of_rev(uint32_t *arena, struct anf_state *st, uint32_t l, uint32_t nil, uint32_t cons)
+static uint32_t col_str_of_rev(uint32_t *arena, struct anf_state *st, uint32_t l, uint32_t nil, uint32_t cons)
 {
     (void)nil;
     (void)cons;
@@ -1009,7 +1045,7 @@ uint32_t anf_p_str_of_rev(uint32_t *arena, struct anf_state *st, uint32_t l, uin
 
 /* list_ascii_of_string: the list of a string's characters, cons cells of
  * the header cons ending in nil, allocated together. */
-uint32_t anf_p_list_of_str(uint32_t *arena, struct anf_state *st, uint32_t s, uint32_t nil, uint32_t cons)
+static uint32_t col_list_of_str(uint32_t *arena, struct anf_state *st, uint32_t s, uint32_t nil, uint32_t cons)
 {
     uint32_t n = s_len(arena, s);
     if (n == 0U)
@@ -1026,4 +1062,80 @@ uint32_t anf_p_list_of_str(uint32_t *arena, struct anf_state *st, uint32_t s, ui
         arena[c + 2U] = i + 1U < n ? ANF_BOX(c + 3U) : nil;
     }
     return ANF_BOX(idx);
+}
+
+/* The entries the lowered code calls. Its caller has its live values on
+ * the shadow roots below rp and its young index at rp[0]; the entry
+ * makes that the state's, runs the maker, and leaves the young index,
+ * perhaps after a collection, at rp[0] for the caller to read back. */
+static struct anf_state *enter(uint32_t *rp)
+{
+    struct anf_state *st = ANF_STATE_OF(rp);
+    st->root_sp = (uint32_t)(rp - anf_roots(st));
+    st->young_idx = rp[0];
+    return st;
+}
+
+uint32_t anf_p_str_cons(uint32_t *arena, uint32_t *rp, uint32_t c, uint32_t s)
+{
+    struct anf_state *st = enter(rp);
+    uint32_t r = col_str_cons(arena, st, c, s);
+    rp[0] = st->young_idx;
+    return r;
+}
+
+uint32_t anf_p_str_tail(uint32_t *arena, uint32_t *rp, uint32_t s)
+{
+    struct anf_state *st = enter(rp);
+    uint32_t r = col_str_tail(arena, st, s);
+    rp[0] = st->young_idx;
+    return r;
+}
+
+uint32_t anf_p_substring(uint32_t *arena, uint32_t *rp, uint32_t n, uint32_t m, uint32_t s)
+{
+    struct anf_state *st = enter(rp);
+    uint32_t r = col_substring(arena, st, n, m, s);
+    rp[0] = st->young_idx;
+    return r;
+}
+
+uint32_t anf_p_str_append(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
+{
+    struct anf_state *st = enter(rp);
+    uint32_t r = col_str_append(arena, st, a, b);
+    rp[0] = st->young_idx;
+    return r;
+}
+
+uint32_t anf_p_str_concat(uint32_t *arena, uint32_t *rp, uint32_t sep, uint32_t l, uint32_t nil, uint32_t cons)
+{
+    struct anf_state *st = enter(rp);
+    uint32_t r = col_str_concat(arena, st, sep, l, nil, cons);
+    rp[0] = st->young_idx;
+    return r;
+}
+
+uint32_t anf_p_str_of_list(uint32_t *arena, uint32_t *rp, uint32_t l, uint32_t nil, uint32_t cons)
+{
+    struct anf_state *st = enter(rp);
+    uint32_t r = col_str_of_list(arena, st, l, nil, cons);
+    rp[0] = st->young_idx;
+    return r;
+}
+
+uint32_t anf_p_str_of_rev(uint32_t *arena, uint32_t *rp, uint32_t l, uint32_t nil, uint32_t cons)
+{
+    struct anf_state *st = enter(rp);
+    uint32_t r = col_str_of_rev(arena, st, l, nil, cons);
+    rp[0] = st->young_idx;
+    return r;
+}
+
+uint32_t anf_p_list_of_str(uint32_t *arena, uint32_t *rp, uint32_t s, uint32_t nil, uint32_t cons)
+{
+    struct anf_state *st = enter(rp);
+    uint32_t r = col_list_of_str(arena, st, s, nil, cons);
+    rp[0] = st->young_idx;
+    return r;
 }

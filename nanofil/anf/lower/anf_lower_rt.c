@@ -3,18 +3,25 @@
  *
  * A stretch of lowered code that allocates `words` words tests
  * young_idx + words > nursery_end once at its head. When it fails, the
- * caller has stored its young index to `st` and pushed its live values
- * onto roots[] (at st + 1); this collects, so the nursery is empty but
- * for what the collection left, and refuses (anf_oom) a stretch that
- * does not fit in an empty nursery. The caller then reads the young
- * index and its values back. */
+ * caller has pushed its live values onto its frame of shadow roots and
+ * stored its young index at rp[0], just past them; rp points into the
+ * state's mapping, whose start is the state. This makes rp the roots'
+ * top, collects, so the nursery is empty but for what the collection
+ * left, and refuses (anf_oom) a stretch that does not fit in an empty
+ * nursery. It leaves the young index at rp[0], from where the caller
+ * reads it back with its values. */
+#include <stdfil.h>
 #include "../anf_arena.h"
 
-void anf_lower_reserve(uint32_t *arena, struct anf_state *st, uint32_t words)
+void anf_lower_reserve(uint32_t *arena, uint32_t *rp, uint32_t words)
 {
+    struct anf_state *st = (struct anf_state *)zgetlower(rp);
+    st->root_sp = (uint32_t)(rp - anf_roots(st));
+    st->young_idx = rp[0];
     anf_minor_gc(arena, anf_roots(st), st);
     if (words > st->nursery_end - st->young_idx)
         anf_oom();
+    rp[0] = st->young_idx;
 }
 
 /* Copies the pool of a lowered program's constants (AnfLower.v's

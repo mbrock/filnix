@@ -48,15 +48,19 @@ itself goes through it ([../backend](../backend/README.md)).
   back; other tail calls are `call` and `ret`. Functions used as values
   get fids, dense within each arity, and a call through a closure loads
   the function from the table of its arity (`anf_fnsN`) and calls it
-  through the pointer. A lowered function takes the arena,
-  the state, the young index, the roots' top and the nursery's end,
-  and returns its value and the young index in two registers, so a call
-  between lowered functions reads and writes nothing of
-  the state; only a call that may collect (`anf_lower_reserve`, a
-  primitive that allocates) stores the young index and the roots' top.
+  through the pointer. A lowered function takes the arena, a pointer
+  `rp` to the top of the shadow roots, where its own frame starts, the
+  young index and the nursery's end, and returns its value and the
+  young index in two registers, so a call between lowered functions
+  reads and writes nothing of the state. Values live across a call go
+  to the caller's frame at `rp`, and the callee gets the pointer past
+  them. A call that may collect (`anf_lower_reserve`, a primitive that
+  allocates) stores the young index in the word past them too, and the
+  runtime finds the state as the start of `rp`'s mapping (`zgetlower`),
+  sets the roots' top and leaves the new young index in that word.
+  Primitives that never collect get `rp` where C passes the state.
   One nursery test at the head of each stretch without a call reserves
-  its words (at most 128) and one check covers them; values live across
-  a call go to the caller's shadow-root frame and come back. `nat`,
+  its words (at most 128) and one check covers them. `nat`,
   `positive`, `N` and `Z` are 31-bit immediates or bigint blocks,
   `ascii` its code and `string` a block of bytes, or a slice of one
   past 64 bytes, so that matching a string byte by byte does not copy

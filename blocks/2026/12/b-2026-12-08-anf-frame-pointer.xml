@@ -1,0 +1,37 @@
+<block id="b-2026-12-08-anf-frame-pointer" kind="bench" actor="T-01a2544c-8657-7505-984f-9f7c884acae8" model="anthropic/claude-opus-5-5" created="2026-12-08T06:56:33Z" in-reply-to="b-2026-11-11-anf-call-cost">
+  <title>One frame pointer instead of the state and the roots' top makes the λANF backend 4–7% faster</title>
+  <about path="nanofil/anf/lower/AnfLower.v"/>
+  <about path="nanofil/anf/lower/anf_prims.c"/>
+  <about path="nanofil/anf/lower/anf_lower_rt.c"/>
+  <about path="nanofil/anf/backend/README.md"/>
+  <tag name="lambda-anf"/>
+  <p>Every lowered function took the arena, the state, the young index, the roots' top
+  <c>root_sp</c> and the nursery's end, and at its entry made a pointer to its frame of shadow
+  roots from the state and <c>root_sp</c>. The state and that pointer each held a callee-saved
+  register for the whole function, and <c>root_sp</c> was a third value that usually went to the
+  stack. A function now takes one pointer, <c>rp</c>, to the top of the shadow roots, where its
+  frame starts, and passes <c>rp</c> plus four bytes for each value it spilled to its callees.</p>
+  <p>The state is still needed when the nursery is full and when a primitive runs. The runtime
+  finds it as the start of <c>rp</c>'s mapping with <c>zgetlower</c>, because the state and its
+  roots are one mapping. A call that may collect stores the young index in the word past the
+  spilled values, and the runtime reads it there and leaves the new one there. The layout of
+  <c>struct anf_state</c> and the C entries that libnanofil calls are unchanged.</p>
+  <claim status="tested" check="nanofil/anf/backend/run.sh; nanofil/anf/lower/tests/run.sh; nanofil/anf/lib/run.sh">
+    <p>On all 54 IR fixtures, for compile, compile-promoted and compile-allocated, with the
+    default nursery and a 4,096-word one under <c>FUGC_SCRIBBLE=1 FUGC_VERIFY=1</c>, the
+    arena build prints what the OCaml build prints: 0 of 162 runs differ. All 14 programs of
+    the lowering's gate match ocamlopt.</p>
+  </claim>
+  <metrics baseline="the same backend before the change, median of five interleaved runs on one pinned core of swa">
+    <metric label="rx.ir compile" value="0.61" unit="s" delta="−4%"/>
+    <metric label="rx.ir compile-allocated" value="0.77" unit="s" delta="−7%"/>
+    <metric label="lvm.ir compile" value="8.3" unit="s" delta="−6%"/>
+    <metric label="lvm.ir compile-allocated" value="6.3" unit="s" delta="−7%"/>
+    <metric label="lvm.ir stack" value="7.5" unit="MiB" delta="−2.2"/>
+  </metrics>
+  <p>The OCaml build takes 0.21 s, 0.27 s, 2.2 s and 1.9 s on the same runs, so the arena build is
+  now 2.9–3.7 times as slow. Value spills and reloads fell from 13.5% to 10.3% of the samples on
+  rx.ir. The largest overhead left in the lowered code is moves between registers (13%), most of
+  them because Regs.v's allocator prefers a phi partner's register but not the register of a
+  copy's source, so a call's two results are copied twice.</p>
+</block>
