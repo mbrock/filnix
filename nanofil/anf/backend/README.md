@@ -65,14 +65,17 @@ Both builds print the same assembly.
 
 | input | command | arena | ocamlopt | ratio |
 | --- | --- | ---: | ---: | ---: |
-| rx.ir (367 KB) | compile | 0.61 s | 0.21 s | 3.0× |
-| rx.ir | compile-allocated | 0.77 s | 0.27 s | 2.9× |
-| lvm.ir (5.5 MB) | compile | 8.3 s | 2.2 s | 3.7× |
-| lvm.ir | compile-allocated | 6.3 s | 1.9 s | 3.2× |
+| rx.ir (367 KB) | compile | 0.59 s | 0.21 s | 2.9× |
+| rx.ir | compile-allocated | 0.75 s | 0.26 s | 2.9× |
+| lvm.ir (5.5 MB) | compile | 8.1 s | 2.2 s | 3.7× |
+| lvm.ir | compile-allocated | 6.1 s | 1.9 s | 3.1× |
 
 Before the frame pointer `rp` replaced the state and the roots' top
-(below), the arena build took 0.64 s, 0.83 s, 8.9 s and 6.7 s in the
-same runs. On an orb, with the 4.4 MB lvm.ir of the time, it took
+and the flights shared their parameters' lowers (below), the arena
+build took 0.64 s, 0.83 s, 8.9 s and 6.7 s in the same runs. On the
+2.7 MB IR that the Emacs comphack emitter writes for `byte-opt.el`
+it takes 19.5 s for either command, against 4.8 and 5.1 s in the
+OCaml build. On an orb, with the 4.4 MB lvm.ir of the time, it took
 0.75 s, 0.95 s, 13.7 s and 8.3 s, and times vary by about 10% from run
 to run. The arena peaks at
 89 MB on rx.ir and 422 MB on lvm.ir, against 57 MB and 279 MB. Without
@@ -106,6 +109,13 @@ have become cheaper:
   and call. The runtime finds the state as the start of `rp`'s mapping.
   The backend runs 4–7% faster, its assembly is 8% shorter, and lvm.ir
   needs 7.5 MiB of stack instead of 9.7 MiB.
+- `Regs.v` lets a flight off a pointer parameter, such as every
+  address in the arena, read its lower from the parameter's root
+  instead of copying it into a root of its own, when no other
+  temporary shares the parameter's root. A parameter is written only
+  at the entry, so that root holds its lower for the whole function.
+  Two thirds of the copies go (100,815 to 34,486 in the backend's
+  assembly), and the backend runs 2–4% faster.
 
 Both builds need a stack that grows with the input, and run.sh gives
 them 1 GB. On lvm.ir the arena build needs 9.9 MiB. It needed 15.0 MiB
@@ -127,11 +137,13 @@ the Fil-C frame. It also passes the arguments after the young index
 and the nursery's end on the stack, because the arena and `rp` take
 the four argument registers of the fast convention. Bounds checks take
 another 11% and arena address arithmetic 9%. Of the samples in lowered
-code on rx.ir, spills and reloads of values take 10%, copies of
-pointer bounds between frame slots 5.5%, and moves between registers
-13%. The moves come mostly from the allocator: a call's two results
-arrive in `%rdx` and `%rcx`, go to two registers and are copied to two
-more, since it prefers a phi's partner's register but not a copy's. Inlining every function of
+code on rx.ir, spills and reloads of values take 10%, saving and
+restoring callee-saved registers 4%, and reads and copies of pointer
+bounds in frame slots 3.4%. Moves between registers take 13% of the
+samples but little of the time: a call's two results arrive in
+`%rdx` and `%rcx` and are narrowed from `l` to `w`, and removing those
+copies altogether, by returning `w` words, made the backend only 0–2%
+faster. Inlining every function of
 ten nodes or fewer, with join points for the rest of the caller, made
 rx.ir only 5% faster, made the IR 37% bigger and the frames of deep
 recursions bigger (the rec_clos2 program of [../lower](../lower/README.md)

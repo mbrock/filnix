@@ -997,9 +997,9 @@ helpers (`Maps.string_hash`, `Order.atom_compare`,
 `IrText.string_of_rev`), held by `selftest` across `2^30`, `2^31`,
 `2^32` and `2^64` (all 14 lower-gate programs pass, 0 differing).
 
-Four optimization rounds in `AnfLower.v` and `Regs.v` brought the ratio
-from `10–13×` to `4.1–4.6×`, `3.6–4.3×`, `3.2–4.0×`, and then
-**`2.9–3.7×`**:
+Five optimization rounds in `AnfLower.v` and `Regs.v` brought the ratio
+from `10–13×` to `4.1–4.6×`, `3.6–4.3×`, `3.2–4.0×`, `3.0–3.7×`, and
+then **`2.9–3.7×`**:
 
 - **Simplification, closure resolution, and register state.** `AnfLower.v`
   simplifies 4-deep constructor/projection wrappers so curried calls
@@ -1041,6 +1041,15 @@ from `10–13×` to `4.1–4.6×`, `3.6–4.3×`, `3.2–4.0×`, and then
   5.5 MB `lvm.ir` from `8.9 / 6.7 s` to **`8.3 / 6.3 s`** (`2.2 / 1.9 s`),
   **4–7%** faster. The assembly is 8% shorter, and `lvm.ir` needs
   **7.5 MiB** of stack instead of 9.7 MiB.
+- **Flights share their parameters' lowers.** `Regs.v`
+  ([share_param_lowers]) lets a flight off a pointer parameter, such as
+  every address in the arena, read its lower from the parameter's
+  `lowers[]` root instead of copying it to a root of its own, when no
+  other temporary shares that root; a parameter is written only at the
+  entry. Two thirds of the copies go, and the same runs take
+  **`0.59 / 0.75 s`** on `rx.ir` and **`8.1 / 6.1 s`** on `lvm.ir`
+  (2–4% faster), and **19.5 s** instead of 20.0 s on the 2.7 MB IR of
+  Emacs's `byte-opt.el`.
 
 Results:
 

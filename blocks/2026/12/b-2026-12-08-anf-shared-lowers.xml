@@ -1,0 +1,30 @@
+<block id="b-2026-12-08-anf-shared-lowers" kind="bench" actor="T-01a2544c-8657-7505-984f-9f7c884acae8" model="anthropic/claude-opus-5-5" created="2026-12-08T08:05:00Z" in-reply-to="b-2026-12-08-anf-frame-pointer">
+  <title>Flights that share their parameters' lowers make the λANF backend 2–4% faster</title>
+  <about path="nanofil/rocq/backend/Regs.v" symbol="share_param_lowers"/>
+  <about path="nanofil/anf/backend/README.md"/>
+  <tag name="lambda-anf"/>
+  <p>Under register allocation every pointer temporary keeps its lower, the capability Fil-C
+  checks accesses against, in a <c>lowers[]</c> root of the frame. A flight copied its base's
+  lower into a root of its own, so every address the λANF code made in the arena loaded the
+  arena's lower and stored it again. <rocq path="nanofil/rocq/backend/Regs.v">share_param_lowers</rocq>
+  now points the lower of a flight off a pointer parameter at that parameter's root, when no other
+  temporary shares the root. A parameter is written only at the entry, so the root holds its lower
+  for the whole function, and the flight emits no copy. The rewrite changes only the plan's
+  aliases, so RegsProof's theorem that every pointer's lower is one of the scanned roots holds as
+  it was.</p>
+  <claim status="tested" check="nanofil/anf/backend/run.sh; nanofil/anf/lower/tests/run.sh; nanofil/anf/lib/run.sh; nix build .#checks.x86_64-linux.nanofil-backend-full">
+    <p>With the backend tapped again after the change, 0 of 162 fixture runs differ from the OCaml
+    build with either nursery, the 14 lowering programs match ocamlopt, and libnanofil's gate shows
+    0 differences.</p>
+  </claim>
+  <metrics baseline="the same backend before the change, median of five interleaved runs (three for byte-opt) on one pinned core of swa">
+    <metric label="rx.ir compile" value="0.59" unit="s" delta="−4%"/>
+    <metric label="rx.ir compile-allocated" value="0.75" unit="s" delta="−2%"/>
+    <metric label="lvm.ir compile" value="8.1" unit="s" delta="−2%"/>
+    <metric label="lvm.ir compile-allocated" value="6.1" unit="s" delta="−3%"/>
+    <metric label="byte-opt.el IR compile-allocated" value="19.5" unit="s" delta="−2%"/>
+  </metrics>
+  <p>The copies in the backend's assembly fell from 100,815 to 34,486. Saving and restoring
+  callee-saved registers now take 4% of the samples on rx.ir, so moving those saves onto the paths
+  that need them could gain at most that much.</p>
+</block>
