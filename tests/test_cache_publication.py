@@ -311,10 +311,49 @@ class PublicationTests(unittest.TestCase):
                   dict(attr='filcc-staging', outputs=[dict(path=staging, missing=[output('d')])]),
                   dict(attr='nixos-ami', outputs=[dict(path=image, missing=[image])]),
                   dict(attr='php', outputs=[dict(path=gone, missing=[gone])])]
-        current, cachix, r2, unavailable = watcher.plan(report, exists=lambda p: p != gone)
+        current, images, cachix, r2, unavailable = watcher.plan(report, exists=lambda p: p != gone)
         self.assertEqual(current, [toolchain, staging])
+        self.assertEqual(images, [image])
         self.assertEqual((cachix, r2, unavailable), ([staging], [image], [gone]))
         self.assertTrue(publisher.R2_ONLY.pattern == watcher.R2_ONLY.pattern)
+
+    def test_prune_keeps_closures_of_main_and_recent_roots_only(self):
+        name = lambda c: '/nix/store/'+c*32+'-filnix-nixos-image'
+        main, recent, old = name('m'), name('r'), name('o')
+        shared, own_old = 's'*32, 'x'*32
+        narinfos = {
+            'm'*32: f"URL: nar/m.nar.zst\nReferences: {'m'*32}-filnix-nixos-image {shared}-system\n",
+            'r'*32: "URL: nar/r.nar.zst\nReferences: \n",
+            'o'*32: f"URL: nar/o.nar.zst\nReferences: {shared}-system {own_old}-etc\n",
+            shared: "URL: nar/s.nar.zst\nReferences: \n",
+            own_old: "URL: nar/x.nar.zst\nReferences: \n",
+        }
+        publisher.enqueue(self.db,[main,recent,old],1)
+        now = 30*86400
+        publisher.record(self.db,[main,old],None,now-10*86400)
+        publisher.record(self.db,[recent],None,now-3600)
+        with self.db:
+            # main named just now; the old image was main's a week ago.
+            self.db.executemany("INSERT INTO current_roots VALUES(?,?)",
+                                [(main,now),(old,now-7*86400)])
+        keys = [d+'.narinfo' for d in narinfos] + ['nar/'+c+'.nar.zst' for c in 'mrosx'] + \
+               ['nix-cache-info', 'nar/orphan.nar.zst']
+        deleted = []
+        def call(config, op, *args):
+            if op == 'list-objects-v2':
+                return keys
+            deleted.extend(o['Key'] for o in json.loads(args[-1])['Objects'])
+        fetch = lambda config, digest, now: narinfos.get(digest)
+        publisher.prune(self.db, dict(bucket='b'), now, fetch=fetch, call=call)
+        self.assertEqual(sorted(deleted), sorted(['o'*32+'.narinfo', own_old+'.narinfo',
+                                                  'nar/o.nar.zst', 'nar/x.nar.zst',
+                                                  'nar/orphan.nar.zst']))
+        # A closure the bucket only partly has stops the prune.
+        del narinfos[shared]
+        deleted.clear()
+        with self.assertRaises(RuntimeError):
+            publisher.prune(self.db, dict(bucket='b'), now, fetch=fetch, call=call)
+        self.assertEqual(deleted, [])
 
 
 if __name__ == '__main__':

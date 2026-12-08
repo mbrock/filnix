@@ -83,6 +83,15 @@ from its cache now is republished, to R2 for the disk images and container
 tarballs and to Cachix for everything else. It builds nothing: an advertised
 output swa does not have fails the unit until the campaign builds it.
 
+The same run prunes R2. It keeps every image or tarball that main named in
+the last three days, which covers main and its recent revisions, and every
+one uploaded in the last day, which covers outputs published ahead of a
+push. It keeps each kept root's whole closure by walking narinfo
+references, and deletes every other narinfo and NAR in the bucket. If a
+kept closure is incomplete in the bucket, the prune deletes nothing. A
+pruned output keeps its receipt, so the publisher does not upload it again
+unless main advertises it once more and the watcher republishes it.
+
 `filnix-cache@local.timer`, `filnix-cache@r2.timer` and `filnix-cache@cachix.timer`
 independently run the publisher, initially on activation and again one minute after each run finishes.
 Each run discovers outputs from the configured campaign and submits at most

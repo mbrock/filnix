@@ -15,6 +15,7 @@ pkgs.symlinkJoin {
       runtimeInputs = [
         pkgs.python3
         pkgs.cachix
+        pkgs.awscli2
       ];
       text = ''
         export PATH=/nix/var/nix/profiles/default/bin:$PATH

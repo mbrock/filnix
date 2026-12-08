@@ -148,6 +148,77 @@ def verify(db, config, rotation, closure_paths, now, max_age=7 * 86400,
     return lost
 
 
+def s3(config, *args):
+    """Run an R2 S3 API call with the aws CLI and the systemd credential."""
+    credentials = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "r2-credentials"
+    out = subprocess.run(["aws", "--endpoint-url", config["endpoint"], "--region", "auto",
+                          "--output", "json", "s3api", *args], check=True, text=True,
+                         stdout=subprocess.PIPE,
+                         env=dict(os.environ, AWS_SHARED_CREDENTIALS_FILE=str(credentials))).stdout
+    return json.loads(out) if out.strip() else None
+
+
+def fetch_narinfo(config, digest, now):
+    """Return a narinfo from the public R2 cache, or None if it has none.
+
+    The query string keeps Cloudflare's edge from answering with a 404 it
+    cached before the upload."""
+    request = urllib.request.Request(f"{config.get('url', 'https://cache.filnix.org')}/{digest}.narinfo?prune={int(now)}",
+                                     headers={"User-Agent": "filnix-publish-cache"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.read().decode()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+
+
+def prune(db, config, now, keep_named=3 * 86400, keep_published=86400,
+          fetch=fetch_narinfo, call=s3):
+    """Delete the R2 objects that no recent root needs.
+
+    A root is kept while main has named it in the last keep_named seconds
+    (the watcher names main's images in the same run, before it prunes) or
+    while it was published in the last keep_published seconds, which covers
+    outputs uploaded ahead of a push. Its whole closure is kept, found by
+    walking narinfo references, since the images share most of their paths.
+    Every other narinfo and NAR goes. A reference whose narinfo is missing
+    means the walk cannot be trusted, so nothing is deleted. Receipts stay:
+    a pruned root comes back only through --republish-root."""
+    digest = lambda path: path.removeprefix("/nix/store/")[:32]
+    roots = {p for (p,) in db.execute("SELECT path FROM current_roots WHERE seen>=?",
+                                      (now - keep_named,))}
+    roots |= {p for (p,) in db.execute("SELECT path FROM outputs WHERE published>=?",
+                                       (now - keep_published,))}
+    keep, nars, frontier, required = set(), set(), {digest(p) for p in roots}, set()
+    while frontier:
+        keep |= frontier
+        with ThreadPoolExecutor(16) as pool:
+            infos = dict(zip(frontier, pool.map(lambda d: fetch(config, d, now), frontier)))
+        if any(infos[d] is None for d in required & frontier):
+            raise RuntimeError("R2 cache lacks a referenced narinfo; not pruning")
+        frontier = set()
+        for info in filter(None, infos.values()):
+            for line in info.splitlines():
+                if line.startswith("URL: "):
+                    nars.add(line.removeprefix("URL: "))
+                elif line.startswith("References:"):
+                    frontier |= {ref[:32] for ref in line.split()[1:]}
+        required |= frontier
+        frontier -= keep
+    keys = call(config, "list-objects-v2", "--bucket", config["bucket"],
+                "--query", "Contents[].Key") or []
+    doomed = [k for k in keys if (k.endswith(".narinfo") and k.removesuffix(".narinfo") not in keep)
+              or (k.startswith("nar/") and k not in nars)]
+    for i in range(0, len(doomed), 1000):
+        call(config, "delete-objects", "--bucket", config["bucket"], "--delete",
+             json.dumps({"Objects": [{"Key": k} for k in doomed[i:i + 1000]], "Quiet": True}))
+    print(json.dumps({"prune_roots": len(roots), "kept_paths": len(keep),
+                      "deleted": len(doomed)}), flush=True)
+    return doomed
+
+
 def connect(path):
     db = sqlite3.connect(path, timeout=10)
     db.row_factory = sqlite3.Row
@@ -269,6 +340,8 @@ def main():
                         help="published roots whose Cachix narinfo each run checks")
     parser.add_argument("--verify-paths", type=int, default=800,
                         help="paths of the extra roots' closures each run checks")
+    parser.add_argument("--prune", action="store_true",
+                        help="r2 only: afterwards, delete what no recent root needs")
     args = parser.parse_args()
     if args.batch_size < 1 or args.batches < 1:
         parser.error("batch sizes must be positive")
@@ -278,6 +351,8 @@ def main():
             parser.error(f"invalid extra root: {root}")
     if args.target == "cachix" and any(R2_ONLY.fullmatch(p) for p in args.republish_root):
         parser.error("disk images and container tarballs cannot be republished to Cachix")
+    if args.prune and args.target != "r2":
+        parser.error("--prune is for the r2 target")
     if args.target == "r2" and not all(R2_ONLY.fullmatch(p) for p in args.republish_root):
         parser.error("only disk images and container tarballs are republished to R2")
     config = json.loads(Path(args.config).read_text())
@@ -324,15 +399,17 @@ def main():
                     retry_after=0, error=NULL WHERE path=?""",
                                [(p,) for p in args.republish_root])
                 # Every extra root is current until it goes unnamed for
-                # current_age; verify watches its closure.
+                # a while: Cachix verifies its closure, and R2 keeps it.
                 db.executemany("INSERT OR REPLACE INTO current_roots VALUES(?,?)",
                                [(p, time.time()) for p in args.extra_root
-                                if not R2_ONLY.fullmatch(p)])
+                                if bool(R2_ONLY.fullmatch(p)) == (args.target == "r2")])
             if args.target == "cachix":
                 verify(db, config["cachix"], args.verify_roots, args.verify_paths, time.time())
             for _ in range(args.batches):
                 if not publish(db, config[args.target], args.target, args.batch_size):
                     break
+            if args.prune:
+                prune(db, config["r2"], time.time())
             print(json.dumps({"target": args.target, **report(db)}), flush=True)
 
 

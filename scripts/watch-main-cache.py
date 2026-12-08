@@ -6,10 +6,11 @@ scripts/ship names only the outputs it found missing when it pushed. This
 names all of them. It evaluates the outputs listed in scripts/ci-outputs.txt
 at the head of main, using that revision's own ci-cache-check, and hands
 them to the publisher. Every output this host has becomes a current Cachix
-root, so each publisher run checks its closure for evictions. An output
-whose closure is missing now is republished to the cache that should hold
-it: Cachix, or R2 for the disk images and container tarballs. Nothing is
-built. An advertised output this host does not have is reported, and the
+root, so each publisher run checks its closure for evictions, and main's
+disk images and container tarballs are the roots R2 keeps when this run
+prunes it. An output whose closure is missing now is republished to the
+cache that should hold it: Cachix, or R2 for the images and tarballs.
+Nothing is built. An advertised output this host does not have is reported, and the
 run fails, until the campaign builds it.
 
     watch-main-cache.py PUBLISHER [--flake github:mbrock/filnix/main]
@@ -32,10 +33,12 @@ def nix(*args):
 
 def plan(report, exists=os.path.exists):
     """Split ci-cache-check's JSON report into publisher arguments."""
-    current, cachix, r2, unavailable = set(), set(), set(), set()
+    current, images, cachix, r2, unavailable = set(), set(), set(), set(), set()
     for row in report:
         for output in row["outputs"]:
             path = output["path"]
+            if R2_ONLY.fullmatch(path):
+                images.add(path)
             if not exists(path):
                 if output["missing"]:
                     unavailable.add(path)
@@ -44,13 +47,10 @@ def plan(report, exists=os.path.exists):
                 current.add(path)
             if output["missing"]:
                 (r2 if R2_ONLY.fullmatch(path) else cachix).add(path)
-    return sorted(current), sorted(cachix), sorted(r2), sorted(unavailable)
+    return sorted(current), sorted(images), sorted(cachix), sorted(r2), sorted(unavailable)
 
 
-def publish(publisher, target, flag, paths):
-    if not paths:
-        return
-    arguments = [a for p in paths for a in (flag, p)]
+def publish(publisher, target, *arguments):
     # The publisher's own timer may hold its lock; queued roots are durable.
     for _ in range(40):
         if subprocess.run([publisher, target, "--batches", "32", *arguments]).returncode == 0:
@@ -73,14 +73,16 @@ def main():
                             text=True, stdout=subprocess.PIPE)
     if result.returncode not in (0, 1):
         raise SystemExit(f"ci-cache-check failed with {result.returncode}")
-    current, cachix, r2, unavailable = plan(json.loads(result.stdout))
+    current, images, cachix, r2, unavailable = plan(json.loads(result.stdout))
+    flags = lambda flag, paths: [a for p in paths for a in (flag, p)]
     print(json.dumps({"rev": rev, "current": len(current),
                       "republish_cachix": cachix, "republish_r2": r2,
                       "unavailable": unavailable}), flush=True)
-    publish(args.publisher, "r2", "--republish-root", r2)
-    # Current roots first, then the repairs, so one run of each is enough.
-    publish(args.publisher, "cachix", "--extra-root", sorted(set(current) - set(cachix)))
-    publish(args.publisher, "cachix", "--republish-root", cachix)
+    # Pruning keeps what main names in the same run.
+    publish(args.publisher, "r2", "--prune", *flags("--extra-root", images),
+            *flags("--republish-root", r2))
+    publish(args.publisher, "cachix", *flags("--extra-root", sorted(set(current) - set(cachix))),
+            *flags("--republish-root", cachix))
     if unavailable:
         raise SystemExit("main advertises outputs this host has not built: " + " ".join(unavailable))
 
