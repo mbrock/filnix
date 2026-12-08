@@ -35,6 +35,10 @@ let
       import ./runtime/llvmjit.nix {
         inherit pkgs filc0;
         src = sources.llvmjit-src;
+        # Upstream's ARM64 JIT fix; runtime/libpizlo.nix applies the runtime half.
+        patches = pkgs.lib.optional (
+          sources.variant == "staging" && pkgs.stdenv.hostPlatform.isAarch64
+        ) ./patches/fil-c/llvmjit-arm64-alignment.patch;
       }
     else
       null;

@@ -6,12 +6,14 @@
   pkgs,
   filc0,
   src,
+  # Must match the llvmjit patches libpizlo applies (it reads them from here).
+  patches ? [ ],
 }:
 
 pkgs.stdenv.mkDerivation {
   pname = "filc-llvmjit";
   version = "git";
-  inherit src;
+  inherit src patches;
 
   nativeBuildInputs = [ pkgs.python3 ];
 

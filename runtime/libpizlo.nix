@@ -38,7 +38,15 @@ in
     # Staging only; the pass half is in compiler/filc0.nix.
     ++ pkgs.lib.optional (
       sources.variant == "staging"
-    ) ../patches/fil-c/runtime-zmark-shared.patch;
+    ) ../patches/fil-c/runtime-zmark-shared.patch
+    # Upstream's ARM64 JIT fixes (f885fd3183e0, 0c7723f3a5ba); the shim half
+    # is llvmjit-arm64-alignment.patch, which build-filc.nix gives the shim and
+    # preConfigure below applies to the generated header. Release has no JIT,
+    # so only ARM64 staging takes them, and no x86 derivation changes. Drop
+    # both once the staging pin contains 0c7723f3a5ba.
+    ++ pkgs.lib.optional (
+      sources.variant == "staging" && pkgs.stdenv.hostPlatform.isAarch64
+    ) ../patches/fil-c/runtime-llvm-jit-arm64.patch;
 
     nativeBuildInputs = [
       pkgs.gnumake
@@ -52,10 +60,15 @@ in
     # Under glibc, libpas includes filc/llvmjit/filc_llvm_jit_api.h, which is
     # generated from LLVM's C API headers.
     preConfigure =
-      pkgs.lib.optionalString (sources.llvmjit-src != null) ''
-        cp -r --no-preserve=mode ${sources.llvmjit-src}/. .
-        python3 filc/llvmjit/gen_filc_llvm_jit_header.py
-      ''
+      pkgs.lib.optionalString (sources.llvmjit-src != null) (
+        ''
+          cp -r --no-preserve=mode ${sources.llvmjit-src}/. .
+        ''
+        + pkgs.lib.concatMapStrings (p: "patch -p1 < ${p}\n") (llvmjit.patches or [ ])
+        + ''
+          python3 filc/llvmjit/gen_filc_llvm_jit_header.py
+        ''
+      )
       + ''
         cd libpas
         ${setupCcache}
