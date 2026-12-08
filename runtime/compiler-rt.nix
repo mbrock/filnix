@@ -44,7 +44,8 @@ in
 
     # Nixpkgs 26.11's Linux headers (7.3) lack linux/scc.h; LLVM 22 dropped its
     # use, and Nixpkgs applies the same commit to its older compiler-rt.
-    postPatch = ''
+    # Staging's deluge base already has it (eb3b239ec2ae).
+    postPatch = pkgs.lib.optionalString (sources.variant == "release") ''
       patch -p1 -d compiler-rt < ${
         pkgs.fetchpatch {
           url = "https://github.com/llvm/llvm-project/commit/3dc4fd6dd41100f051a63642f449b16324389c96.patch?full_index=1";

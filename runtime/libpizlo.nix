@@ -38,15 +38,7 @@ in
     # Staging only; the pass half is in compiler/filc0.nix.
     ++ pkgs.lib.optional (
       sources.variant == "staging"
-    ) ../patches/fil-c/runtime-zmark-shared.patch
-    # Upstream's ARM64 JIT fixes (f885fd3183e0, 0c7723f3a5ba); the shim half
-    # is llvmjit-arm64-alignment.patch, which build-filc.nix gives the shim and
-    # preConfigure below applies to the generated header. Release has no JIT,
-    # so only ARM64 staging takes them, and no x86 derivation changes. Drop
-    # both once the staging pin contains 0c7723f3a5ba.
-    ++ pkgs.lib.optional (
-      sources.variant == "staging" && pkgs.stdenv.hostPlatform.isAarch64
-    ) ../patches/fil-c/runtime-llvm-jit-arm64.patch;
+    ) ../patches/fil-c/runtime-zmark-shared.patch;
 
     nativeBuildInputs = [
       pkgs.gnumake

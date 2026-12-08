@@ -70,13 +70,37 @@ capability handling, FP-state preservation/fenv, PI mutex and spinlock fixes,
 mount/prctl compatibility and SaRCAsm improvements. It also fixes ARM64 ordering,
 GC roots and fork-related deadlocks.
 
-**Current staging (2026-11-01):** branch
-[`staging-deluge`](https://github.com/mbrock/fil-c/tree/staging-deluge) of
+**Current staging (2026-12-08):** branch
+[`staging-deluge-2`](https://github.com/mbrock/fil-c/tree/staging-deluge-2) of
 `mbrock/fil-c` at
-[18b6663a2785](https://github.com/mbrock/fil-c/commit/18b6663a2785c8eba6cc2a544a7711e19fc448c7).
+[0e5a300c53a5](https://github.com/mbrock/fil-c/commit/0e5a300c53a533fbf1036d6fb4a5bba9a533fbc3).
 It is upstream `deluge` at
+[cdace0131e64](https://github.com/pizlonator/fil-c/commit/cdace0131e64)
+(December 8), which carries Pizlix's GNOME, Rust and WebKitGTK work, with
+the fork commits of the previous pin rebased on top, except these:
+
+- Upstream's derived-pointer rooting (`computeUnderlyingPtrs`, 0f75dca44c6f
+  and 6f0bb8cf1235) replaces our 3b8d68e97878. Its `sharedlowers` and
+  `sharedlowersunreachable` tests stay as regressions for upstream's version.
+- Upstream merged the two LLVM JIT wrapper fixes (07602ba00839 and
+  b24cd9552c09) and the ARM64 JIT fixes, so `runtime-llvm-jit-arm64.patch`
+  and `llvmjit-arm64-alignment.patch` are gone.
+- Near-linear frame coloring (c4c987dde83f) is not in this pin. Its conflict
+  with upstream's new definition test has a tempting resolution that never
+  records the interference of a root always-live alloca, which lets an `-O0`
+  argument share a slot with a local and lose its root across a call. The
+  reviewed port makes root always-live allocas count as definitions and keeps
+  upstream's skip of Phi-coalesced values in the coloring loop.
+
+The JIT shared object cache was merged into Filip's rewritten shim, which
+raises the shim API to version 17.
+
+The previous pin was branch
+[`staging-deluge`](https://github.com/mbrock/fil-c/tree/staging-deluge) at
+[18b6663a2785](https://github.com/mbrock/fil-c/commit/18b6663a2785c8eba6cc2a544a7711e19fc448c7):
+upstream `deluge` at
 [7b9ca2bdbb21](https://github.com/pizlonator/fil-c/commit/7b9ca2bdbb21)
-(October 31) with the previous staging commits rebased on top, plus the
+(October 31) with the earlier staging commits rebased on top, plus the
 new ones described below. Deluge brings Filip's LLVM JIT and changes the
 Fil-C ABI so that callees root their pointer arguments
 ([f565a56df1f](https://github.com/pizlonator/fil-c/commit/f565a56df1fd8ccd57c14d6d82cf9745ed038b24)),

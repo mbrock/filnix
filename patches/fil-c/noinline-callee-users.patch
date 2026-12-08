@@ -1,8 +1,8 @@
 diff --git a/llvm/lib/Passes/RegisterFilPasses.cpp b/llvm/lib/Passes/RegisterFilPasses.cpp
-index 92f4817c08c..292f926d072 100644
+index 096b9b4c4ecc..246c67168a0a 100644
 --- a/llvm/lib/Passes/RegisterFilPasses.cpp
 +++ b/llvm/lib/Passes/RegisterFilPasses.cpp
-@@ -2,6 +2,7 @@
+@@ -16,6 +16,7 @@
  
  #include "llvm/Analysis/GlobalsModRef.h"
  #include "llvm/Analysis/ProfileSummaryInfo.h"
@@ -10,7 +10,7 @@ index 92f4817c08c..292f926d072 100644
  #include "llvm/Passes/PassBuilder.h"
  #include "llvm/Transforms/Coroutines/CoroCleanup.h"
  #include "llvm/Transforms/Coroutines/CoroConditionalWrapper.h"
-@@ -27,6 +28,42 @@
+@@ -41,6 +42,42 @@
  
  using namespace llvm;
  
@@ -53,11 +53,11 @@ index 92f4817c08c..292f926d072 100644
  static cl::opt<bool> FilCKillUB(
    "filc-killub", cl::desc("Run the KillUB pass"), cl::Hidden, cl::init(true));
  static cl::opt<bool> FilCOptimize(
-@@ -72,6 +109,7 @@ static cl::opt<bool> FilCDSE(
- void llvm::RegisterFilPasses(PassBuilder& PB, FilJITConfiguration* jitConfig) {
-   PB.registerPipelineStartEPCallback(
-     [jitConfig](ModulePassManager &MPM, OptimizationLevel Level) {
-+      MPM.addPass(NoInlineCalleeUsersPass());
-       if (FilCKillUB)
-         MPM.addPass(KillUBPass());
-       if (Level != OptimizationLevel::O0 && FilCOptimize) {
+@@ -151,6 +188,7 @@ static cl::opt<bool> FilCDSE(
+ void llvm::FilCAddPipelineStartPasses(ModulePassManager &MPM,
+                                       OptimizationLevel Level,
+                                       FilJITConfiguration *jitConfig) {
++  MPM.addPass(NoInlineCalleeUsersPass());
+   if (FilCKillUB)
+     MPM.addPass(KillUBPass());
+   if (Level != OptimizationLevel::O0 && FilCOptimize) {
