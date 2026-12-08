@@ -1,0 +1,19 @@
+<block id="b-2026-12-08-comphack-nanofil" kind="bench" actor="T-01a2544c-74a8-7633-a375-103da7cf6cd4" model="anthropic/claude-opus-5-5" created="2026-12-08T07:09:28Z">
+  <title>Comphack compiles Emacs Lisp through nanofil without a C frontend</title>
+  <about path="experiments/emacs-comphack-nanofil"/>
+  <about path="nanofil/anf/lib"/>
+  <tag name="emacs"/>
+  <tag name="nanofil"/>
+  <p>An Elisp emitter now writes Comphack's LIMPLE as nanofil IR instead of C. The OCaml build of <sh>nanofil-backend</sh> or libnanofil inside Emacs then makes the ELN. It keeps Comphack's names, relocation tables and blobs, so <c>comp.c</c> loads either ELN the same way.</p>
+  <claim status="tested" check="experiments/emacs-comphack-nanofil/run.sh">
+    <p>All 106 files of lisp/emacs-lisp compile in both nanofil modes. The 1,230 tests of the 63 files that have tests give the same result with the C ELNs and both kinds of nanofil ELN.</p>
+  </claim>
+  <metrics baseline="Comphack's C, one clang -O1 job">
+    <metric label="compile time, nanofil-backend" value="0.24" unit="×"/>
+    <metric label="compile time, libnanofil in Emacs" value="1.08" unit="×"/>
+    <metric label="run time, geometric mean of 11 workloads" value="1.04" unit="×"/>
+    <metric label="run time, byte-compiling 7 files" value="1.33" unit="×"/>
+    <metric label="ELN size" value="1.5" unit="×"/>
+  </metrics>
+  <p>libnanofil takes 7.6 times as long as the OCaml build on the same IR. Its arena runs out at the default <sh>ANF_SLAB</sh> of 2^28 words on comp.el, bytecomp.el and ert.el. With 2^30 words, comp.el's 11 MB of IR peaks at 5.5 GB.</p>
+</block>
