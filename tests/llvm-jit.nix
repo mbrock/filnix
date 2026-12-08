@@ -24,7 +24,7 @@ pkgsFilc.stdenv.mkDerivation {
         echo "LLVMLookupIntrinsicID accepted a name without llvm." >&2
         exit 1
       fi
-      grep -q 'does not start with' badname.log
+      grep -q 'must start with "llvm\."' badname.log
 
       # Without -enable-filc-jit the runtime refuses the JIT API.
       $CC $opt ${./llvm-jit/hello.c} -o nojit
