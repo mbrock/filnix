@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the caches for what main advertises
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=30min
+Unit=filnix-cache-main.service
+
+[Install]
+WantedBy=timers.target

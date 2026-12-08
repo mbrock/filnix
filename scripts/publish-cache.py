@@ -92,14 +92,15 @@ def store_closure(root):
 
 
 def verify(db, config, rotation, closure_paths, now, max_age=7 * 86400,
-           exists=narinfo_exists, requisites=store_closure):
+           current_age=14 * 86400, exists=narinfo_exists, requisites=store_closure):
     """Clear the receipts of roots that Cachix has lost.
 
     A receipt records only that a push once succeeded; Cachix may evict
     paths later. Each run checks the narinfos of the `rotation` least
     recently checked published roots, and `closure_paths` of the least
-    recently checked paths in the closures of the current extra roots (the
-    toolchain, the baseline, the release toplevels), which machines and CI
+    recently checked paths in the closures of the current roots: every extra
+    root named in the last current_age seconds, such as main's toolchain,
+    staging toolchain, baseline and toplevels, which machines and CI
     substitute. A path missing from Cachix and cache.nixos.org clears the
     receipt of its root, so the next push re-sends the closure. Rotated
     roots published more than max_age ago are only counted: on 2026-11-06
@@ -116,7 +117,9 @@ def verify(db, config, rotation, closure_paths, now, max_age=7 * 86400,
     roots = list(itertools.islice((p for p in candidates if not R2_ONLY.fullmatch(p)),
                                   rotation))
     owners = {}
-    for (root,) in db.execute("SELECT path FROM current"):
+    with db:
+        db.execute("DELETE FROM current_roots WHERE seen<?", (now - current_age,))
+    for (root,) in db.execute("SELECT path FROM current_roots ORDER BY path"):
         try:
             for path in requisites(root):
                 owners.setdefault(path, root)
@@ -156,7 +159,9 @@ def connect(path):
             path TEXT PRIMARY KEY, discovered REAL NOT NULL,
             published REAL, attempts INTEGER NOT NULL DEFAULT 0,
             retry_after REAL NOT NULL DEFAULT 0, error TEXT);
-        CREATE TABLE IF NOT EXISTS current (name TEXT PRIMARY KEY, path TEXT NOT NULL);
+        -- Keyed by store path: filcc and filcc-staging share a name.
+        CREATE TABLE IF NOT EXISTS current_roots (path TEXT PRIMARY KEY, seen REAL NOT NULL);
+        DROP TABLE IF EXISTS current;
         CREATE TABLE IF NOT EXISTS closure_checks (path TEXT PRIMARY KEY, checked REAL);
     """)
     if "checked" not in {r[1] for r in db.execute("PRAGMA table_info(outputs)")}:
@@ -318,10 +323,10 @@ def main():
                 db.executemany("""UPDATE outputs SET published=NULL, attempts=0,
                     retry_after=0, error=NULL WHERE path=?""",
                                [(p,) for p in args.republish_root])
-                # The newest root of each name (filc-cc-wrapper-,
-                # filc-cache-baseline, nixos-system-filc-wiki-...) is current.
-                db.executemany("INSERT OR REPLACE INTO current VALUES(?,?)",
-                               [(p.split("-", 1)[1], p) for p in args.extra_root
+                # Every extra root is current until it goes unnamed for
+                # current_age; verify watches its closure.
+                db.executemany("INSERT OR REPLACE INTO current_roots VALUES(?,?)",
+                               [(p, time.time()) for p in args.extra_root
                                 if not R2_ONLY.fullmatch(p)])
             if args.target == "cachix":
                 verify(db, config["cachix"], args.verify_roots, args.verify_paths, time.time())

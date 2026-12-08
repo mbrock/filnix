@@ -65,14 +65,23 @@ to the others. Changing those inputs invalidates the exact cached pages.
 A receipt records only that a push once succeeded, and Cachix evicts paths
 later (in November 2026 it had lost nearly every root older than a week).
 So each Cachix run also checks narinfos. It checks the 50 least recently
-checked published roots, and 800 paths of the closures of the current extra
-roots (the newest of each name: the toolchain, the baseline from
-`scripts/ship`, and the release toplevels from `scripts/release`), which
-cover the ~1000 paths machines and CI substitute in two runs. A path that
+checked published roots, and the 800 least recently checked paths of the
+closures of the current roots. A root is current while something has named
+it with `--extra-root` in the last two weeks; current roots are tracked by
+store path, so the toolchain and the staging toolchain, which share a name,
+are both watched. A path that
 neither Cachix nor cache.nixos.org has clears the receipt of its root, and
 the normal queue pushes its closure again. Lost roots published more than a
 week ago are only counted (`old_roots_lost`): re-sending all of them would
 not fit the cache.
+
+`filnix-cache-main.timer` names the current roots. Every half hour it
+evaluates the outputs in `scripts/ci-outputs.txt` at the head of main, with
+that revision's `scripts/ci-cache-check.py`, and passes every output swa has
+to the Cachix publisher as an extra root. An output whose closure is missing
+from its cache now is republished, to R2 for the disk images and container
+tarballs and to Cachix for everything else. It builds nothing: an advertised
+output swa does not have fails the unit until the campaign builds it.
 
 `filnix-cache@local.timer`, `filnix-cache@r2.timer` and `filnix-cache@cachix.timer`
 independently run the publisher, initially on activation and again one minute after each run finishes.
@@ -271,7 +280,7 @@ The publisher is independently packaged; building it does not evaluate Fil-C:
 ```sh
 nix build --impure -f deploy/cache/default.nix --out-link result-cache-publisher
 sudo deploy/cache/install "$(readlink -f result-cache-publisher)" \
-  CAMPAIGN /path/to/private/cachix.dhall
+  native /path/to/private/cachix.dhall
 ```
 
 The R2 target also needs `/etc/filnix-cache/r2-credentials` (root, mode 0600):
@@ -280,7 +289,10 @@ object read and write in the `filnix-cache` bucket. The access key ID is the
 token's ID and the secret is the SHA-256 of its value. systemd hands it to the
 `r2` unit as a credential.
 
-Review `/etc/filnix-cache/config.json`, then enable the three timers. No web
+`native` reads the campaign service's output feed; the ID of a campaign in
+the archived SQLite runner reads that campaign instead. Review
+`/etc/filnix-cache/config.json`, then enable `filnix-cache@{local,r2,cachix}.timer`
+and `filnix-cache-main.timer`. No web
 server on swa serves the caches. `deploy/experiment/install` does not modify
 these units.
 

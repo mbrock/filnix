@@ -1,0 +1,23 @@
+[Unit]
+Description=Keep the outputs main advertises in the public caches
+Wants=network-online.target
+After=network-online.target nix-daemon.service
+
+[Service]
+Type=oneshot
+User=filnix-cache
+Group=filnix-observe
+UMask=0022
+Environment=HOME=/var/lib/filnix-cache
+ExecStart=/opt/filnix-cache/bin/filnix-watch-main-cache
+LoadCredential=cachix.dhall:/etc/filnix-cache/cachix.dhall
+LoadCredential=r2-credentials:/etc/filnix-cache/r2-credentials
+TimeoutStartSec=5h
+Nice=10
+MemoryHigh=6G
+MemoryMax=8G
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/filnix-cache /var/www/filnix-cache

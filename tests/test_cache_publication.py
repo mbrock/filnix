@@ -13,6 +13,10 @@ spec = importlib.util.spec_from_file_location(
     "publisher", Path(__file__).resolve().parents[1] / "scripts/publish-cache.py")
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
+spec = importlib.util.spec_from_file_location(
+    "watcher", Path(__file__).resolve().parents[1] / "scripts/watch-main-cache.py")
+watcher = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(watcher)
 
 
 def output(letter):
@@ -238,6 +242,19 @@ class PublicationTests(unittest.TestCase):
         with patch('sys.argv',['publish','r2','--config',str(config),'--republish-root',dist]), \
              self.assertRaises(SystemExit):
             publisher.main()
+        # Roots that share a name, like filcc and filcc-staging, are both current.
+        config.write_text(json.dumps(dict(native_outputs_url='http://x',
+                                          state=str(self.directory/'state2'),
+                                          cachix=dict(cache='filc'))))
+        with patch('sys.argv',argv+['--extra-root',output('u')]), \
+             patch.object(publisher,'discover_native',return_value=[]), \
+             patch.object(publisher,'verify'), \
+             patch.object(publisher,'publish',
+                          lambda *a,original=publisher.publish,**k: original(*a,run=run,**k)):
+            publisher.main()
+        with closing(sqlite3.connect(self.directory/'state2'/'cachix.sqlite')) as db:
+            self.assertEqual({r[0] for r in db.execute("SELECT path FROM current_roots")},
+                             {output('t'),output('u')})
         with patch('sys.argv',argv[:-1]+['/nix/store/x.drv']), \
              self.assertRaises(SystemExit):
             publisher.main()
@@ -246,14 +263,19 @@ class PublicationTests(unittest.TestCase):
         real = PublicationTests.real_verify
         kept, lost, image = output('k'), output('l'), '/nix/store/'+'i'*32+'-filnix-nixos-ami'
         pinned, dep_upstream, dep_lost = output('p'), output('u'), output('d')
+        # Same name as pinned (filcc and filcc-staging are both
+        # filc-cc-wrapper-), and its own dependency goes missing too.
+        twin, twin_dep = output('t'), '/nix/store/'+'w'*32+'-twin-dep'
+        stale = output('s')
         old, flaky = output('o'), output('f')
-        publisher.enqueue(self.db,[kept,lost,image,pinned,old,flaky],1)
-        publisher.record(self.db,[kept,lost,image,pinned,flaky],None,2)
+        publisher.enqueue(self.db,[kept,lost,image,pinned,twin,stale,old,flaky],1)
+        publisher.record(self.db,[kept,lost,image,pinned,twin,stale,flaky],None,2)
         # Lost too, but published long ago: counted, not re-sent.
         publisher.record(self.db,[old],None,2-8*86400)
         with self.db:
-            self.db.execute("INSERT INTO current VALUES('package',?)",(pinned,))
-        cachix = {kept, pinned}
+            self.db.executemany("INSERT INTO current_roots VALUES(?,?)",
+                                [(pinned,5),(twin,5),(stale,5-15*86400)])
+        cachix = {kept, pinned, twin, stale}
         upstream = {dep_upstream}
         checked = []
         def exists(cache, path):
@@ -261,7 +283,9 @@ class PublicationTests(unittest.TestCase):
             if path == flaky:
                 return None  # a 429 or a timeout
             return path in (upstream if cache == publisher.UPSTREAM else cachix)
-        closure = lambda root: [root, dep_upstream, dep_lost]
+        closure = lambda root: ([root, twin_dep] if root == twin else
+                                [root, dep_upstream] if root == stale else
+                                [root, dep_upstream, dep_lost])
         config = dict(cache='filc')
         # One root and two closure paths per run, least recently checked first.
         cleared = set()
@@ -269,13 +293,28 @@ class PublicationTests(unittest.TestCase):
             cleared |= set(real(self.db, config, 1, 2, now, exists=exists, requisites=closure))
         # The lost root and the root whose dependency no cache has; not the
         # dependency Cachix leaves to cache.nixos.org, nor the swa-only image.
-        self.assertEqual(cleared, {lost, pinned})
+        self.assertEqual(cleared, {lost, pinned, twin})
+        # A root nobody named for two weeks is no longer watched.
+        self.assertNotIn(stale, {r[0] for r in self.db.execute("SELECT path FROM current_roots")})
         self.assertNotIn(image, {p for _, p in checked})
         published = {r[0] for r in self.db.execute(
             "SELECT path FROM outputs WHERE published IS NOT NULL")}
-        self.assertEqual(published, {kept, image, old, flaky})
+        self.assertEqual(published, {kept, image, stale, old, flaky})
         # The rotation went past the unknown root to all the others.
         self.assertTrue({kept, lost, old} <= {p for _, p in checked})
+
+    def test_watcher_keeps_main_current_and_repairs_each_cache(self):
+        image = '/nix/store/'+'i'*32+'-filnix-nixos-ami'
+        toolchain, staging, gone = output('a'), output('b'), output('g')
+        report = [dict(attr='filcc', outputs=[dict(path=toolchain, missing=[])]),
+                  # Its dependency was evicted, not the root itself.
+                  dict(attr='filcc-staging', outputs=[dict(path=staging, missing=[output('d')])]),
+                  dict(attr='nixos-ami', outputs=[dict(path=image, missing=[image])]),
+                  dict(attr='php', outputs=[dict(path=gone, missing=[gone])])]
+        current, cachix, r2, unavailable = watcher.plan(report, exists=lambda p: p != gone)
+        self.assertEqual(current, [toolchain, staging])
+        self.assertEqual((cachix, r2, unavailable), ([staging], [image], [gone]))
+        self.assertTrue(publisher.R2_ONLY.pattern == watcher.R2_ONLY.pattern)
 
 
 if __name__ == '__main__':

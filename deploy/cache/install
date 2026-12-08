@@ -4,7 +4,7 @@
 # the timers are separate.
 set -euo pipefail
 if [[ $EUID != 0 || $# != 3 || $1 != /nix/store/* || ! -x $1/bin/filnix-publish-cache ]]; then
-  echo 'Usage: sudo deploy/cache/install /nix/store/...-filnix-publish-cache CAMPAIGN CACHIX_CONFIG' >&2
+  echo 'Usage: sudo deploy/cache/install /nix/store/...-filnix-publish-cache native|CAMPAIGN CACHIX_CONFIG' >&2
   exit 2
 fi
 application=$1
@@ -22,22 +22,22 @@ python3 - "$campaign" <<'PY'
 import json,sys
 from pathlib import Path
 p=Path('/etc/filnix-cache/config.json')
-if p.exists() and json.loads(p.read_text())['campaign'] != sys.argv[1]:
-    raise SystemExit('Existing publisher belongs to a different campaign; review config.json first')
-if not p.exists():
-    p.write_text(json.dumps(dict(
-        campaign=sys.argv[1], experiment='/var/lib/filnix-experiment',
-        state='/var/lib/filnix-cache',
-        local=dict(directory='/var/www/filnix-cache',secret_key='/var/lib/filnix-cache/secret-key'),
-        cachix=dict(cache='filc'),
-    ),indent=2)+'\n')
-    p.chmod(0o644)
-c=json.loads(p.read_text())
-if 'r2' not in c:
-    c['r2']=dict(bucket='filnix-cache',
-                 endpoint='https://d66b4fdcf8b2d4b0949d7fa3518b9b58.r2.cloudflarestorage.com',
-                 secret_key='/var/lib/filnix-cache/r2-secret-key')
-    p.write_text(json.dumps(c,indent=2)+'\n')
+# CAMPAIGN is "native" for the campaign service's output feed, or the ID of
+# a campaign in the archived SQLite runner.
+source = (dict(native_outputs_url='http://127.0.0.1:8778/api/outputs') if sys.argv[1] == 'native'
+          else dict(campaign=sys.argv[1], experiment='/var/lib/filnix-experiment'))
+if p.exists():
+    c=json.loads(p.read_text())
+    if {k: c.get(k) for k in source} != source:
+        raise SystemExit('Existing publisher reads a different campaign; review config.json first')
+else:
+    c=dict(source, state='/var/lib/filnix-cache',
+           local=dict(directory='/var/www/filnix-cache',secret_key='/var/lib/filnix-cache/secret-key'),
+           cachix=dict(cache='filc'))
+c.setdefault('r2',dict(bucket='filnix-cache',
+                       endpoint='https://d66b4fdcf8b2d4b0949d7fa3518b9b58.r2.cloudflarestorage.com',
+                       secret_key='/var/lib/filnix-cache/r2-secret-key'))
+t=p.with_suffix('.new'); t.write_text(json.dumps(c,indent=2)+'\n'); t.chmod(0o644); t.replace(p)
 PY
 if [[ ! -e /var/lib/filnix-cache/secret-key && ! -e /var/lib/filnix-cache/public-key ]]; then
   umask 077
@@ -57,10 +57,11 @@ chown filnix-cache:filnix-observe /var/lib/filnix-cache/{r2-secret-key,r2-public
 chmod 0600 /var/lib/filnix-cache/r2-secret-key
 ln -sfn "$application" /opt/filnix-cache
 ln -sfn /opt/filnix-cache /nix/var/nix/gcroots/filnix-cache-application
-install -m 0644 "$deploy_dir/filnix-cache@.service" "$deploy_dir/filnix-cache@.timer" /etc/systemd/system/
+install -m 0644 "$deploy_dir/filnix-cache@.service" "$deploy_dir/filnix-cache@.timer" \
+  "$deploy_dir/filnix-cache-main.service" "$deploy_dir/filnix-cache-main.timer" /etc/systemd/system/
 install -d -m 0755 /etc/systemd/system/filnix-cache@cachix.service.d
 install -m 0644 "$deploy_dir/cachix-credentials.conf" /etc/systemd/system/filnix-cache@cachix.service.d/credentials.conf
 install -d -m 0755 /etc/systemd/system/filnix-cache@r2.service.d
 install -m 0644 "$deploy_dir/r2-credentials.conf" /etc/systemd/system/filnix-cache@r2.service.d/credentials.conf
 systemctl daemon-reload
-echo 'Installed. Enable filnix-cache@{local,r2,cachix}.timer.'
+echo 'Installed. Enable filnix-cache@{local,r2,cachix}.timer and filnix-cache-main.timer.'
