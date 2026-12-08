@@ -4,22 +4,25 @@ The campaign publishes successful outputs to two public caches:
 
 - **Cachix:** `https://filc.cachix.org`, with standard dependencies also available
   from `https://cache.nixos.org`. Run `cachix use filc` to configure a client.
-- **This server:** `https://nix.swa.sh/cache`, a signed, static Nix file cache
-  served by the existing Caddy vhost. It includes complete reference closures.
+- **R2:** `https://cache.filnix.org`, a signed Nix binary cache in the
+  Cloudflare R2 bucket `filnix-cache`, served by R2's custom domain. It holds
+  only the disk images and container tarballs, each with its closure.
 
-The self-hosted public key is published at
-<https://nix.swa.sh/cache/cache.pub>. Its current value is:
+The R2 cache's public key is:
 
 ```text
-nix.swa.sh-1:DgkPkGAie779HuF0oEkglCmDUoDGcK21mM2DT+0Fgj0=
+cache.filnix.org-1:kNu33mt/bFhv8y8r/3bby7u6RhqRl0m2lQZwYZnGel4=
 ```
 
 To use it, add these settings to a client's `nix.conf`:
 
 ```ini
-extra-substituters = https://nix.swa.sh/cache
-extra-trusted-public-keys = nix.swa.sh-1:DgkPkGAie779HuF0oEkglCmDUoDGcK21mM2DT+0Fgj0=
+extra-substituters = https://cache.filnix.org
+extra-trusted-public-keys = cache.filnix.org-1:kNu33mt/bFhv8y8r/3bby7u6RhqRl0m2lQZwYZnGel4=
 ```
+
+The publisher also keeps a complete signed file cache of every output under
+`/var/www/filnix-cache` on swa. Nothing serves it publicly.
 
 Cachix and the local cache contain the experiment's actual outputs, including
 the first campaign's private-libc profiles and subsequent shared-libc builds.
@@ -28,13 +31,14 @@ availability; it does not establish tests passed or comprehensive POSIX
 cancellation support. Source revisions, compiler choices, profiles, and test
 evidence remain in the campaign records.
 
-Disk images and container tarballs (`scripts/swa-cache-outputs.txt`: the
-NixOS qcow2 and AMI image, the `*-docker` archives) go to this server's cache
-only. No machine substitutes them, and at gigabytes each they evicted the
-toolchain and the NixOS closures from Cachix's free plan on 2026-11-06. Their
-dependencies, the toplevels and packages, still go to Cachix. Release and CI
-workflows add `https://nix.swa.sh/cache` as a substituter for them, and
-`scripts/ci-cache-check.py` looks for those outputs there.
+Disk images and container tarballs (`scripts/r2-cache-outputs.txt`: the
+NixOS qcow2 and AMI image, the `*-docker` archives) go to the R2 cache
+instead of Cachix. No machine substitutes them, and at gigabytes each they
+evicted the toolchain and the NixOS closures from Cachix's free plan on
+2026-11-06. Their dependencies, the toplevels and packages, still go to
+Cachix as well. Release and CI workflows add `https://cache.filnix.org` as a
+substituter for them, and `scripts/ci-cache-check.py` looks for those
+outputs there.
 
 ## Site generated artifacts
 
@@ -70,8 +74,8 @@ the normal queue pushes its closure again. Lost roots published more than a
 week ago are only counted (`old_roots_lost`): re-sending all of them would
 not fit the cache.
 
-`filnix-cache@local.timer` and `filnix-cache@cachix.timer` independently run the
-publisher, initially on activation and again one minute after each run finishes.
+`filnix-cache@local.timer`, `filnix-cache@r2.timer` and `filnix-cache@cachix.timer`
+independently run the publisher, initially on activation and again one minute after each run finishes.
 Each run discovers outputs from the configured campaign and submits at most
 eight batches of 64 roots. Pending backfill continues on subsequent runs.
 
@@ -109,7 +113,7 @@ For a root whose closure is confirmed missing now, use `--republish-root`
 instead: it clears only that destination's receipt and retry delay for the
 named root and queues its closure again. Ordinary `--extra-root` preserves
 receipts. `scripts/ship` uses targeted retries for consumer-cache misses;
-it does not clear unrelated receipts or audit independent swa-cache losses.
+it does not clear unrelated receipts or audit independent R2 or local-cache losses.
 Install an updated publisher package on swa before using this option;
 shipping detects an older publisher and stops rather than pushing uncached.
 
@@ -247,14 +251,15 @@ copy command completed successfully; they are not continuous remote audits.
 Deletion or cache retention changes require verification and resubmission.
 
 ```sh
-sudo systemctl stop filnix-cache@local.timer filnix-cache@cachix.timer
+sudo systemctl stop filnix-cache@{local,r2,cachix}.timer
 # Stop the services too if an active upload must be interrupted.
-sudo systemctl stop filnix-cache@local.service filnix-cache@cachix.service
-sudo systemctl enable --now filnix-cache@local.timer filnix-cache@cachix.timer
+sudo systemctl stop filnix-cache@{local,r2,cachix}.service
+sudo systemctl enable --now filnix-cache@{local,r2,cachix}.timer
 ```
 
-Retain `/var/lib/filnix-cache/{secret-key,public-key}` with the cache. Do not
-regenerate the key pair when updating the publisher. The installer preserves
+Retain `/var/lib/filnix-cache/{secret-key,public-key}` and
+`/var/lib/filnix-cache/{r2-secret-key,r2-public-key}` with the caches. Do not
+regenerate the key pairs when updating the publisher. The installer preserves
 existing keys and configuration. Credential rotation uses the installer with
 the replacement private Cachix config; active runs finish with their loaded
 credential, and the next run loads the replacement.
@@ -269,11 +274,15 @@ sudo deploy/cache/install "$(readlink -f result-cache-publisher)" \
   CAMPAIGN /path/to/private/cachix.dhall
 ```
 
-Review `/etc/filnix-cache/config.json`. Install the `/cache` route from
-`deploy/cache/nix.swa.sh.Caddyfile` into the existing Caddy configuration,
-validate and reload it, then enable the two timers. Preserve the Caddy user's
-read access when atomically replacing its config. `deploy/experiment/install`
-does not modify this route or these units.
+The R2 target also needs `/etc/filnix-cache/r2-credentials` (root, mode 0600):
+an AWS credentials file whose `[default]` key is an R2 API token limited to
+object read and write in the `filnix-cache` bucket. The access key ID is the
+token's ID and the secret is the SHA-256 of its value. systemd hands it to the
+`r2` unit as a credential.
+
+Review `/etc/filnix-cache/config.json`, then enable the three timers. No web
+server on swa serves the caches. `deploy/experiment/install` does not modify
+these units.
 
 The local cache is under `/var/www/filnix-cache`. The application is selected by
 `/opt/filnix-cache` and pinned through a Nix GC root. The campaign separately

@@ -27,10 +27,10 @@ permissions:
 
 env:
   NIX_CONFIG: |
-    # Disk images and container tarballs are in the swa cache only
-    # (scripts/swa-cache-outputs.txt).
-    extra-substituters = https://filc.cachix.org https://nix.swa.sh/cache
-    extra-trusted-public-keys = filc.cachix.org-1:8rA7kXyu1HaJuMTsAKfA9fU/+r8YtLv5KiZ5hfDNZMk= nix.swa.sh-1:DgkPkGAie779HuF0oEkglCmDUoDGcK21mM2DT+0Fgj0=
+    # Disk images and container tarballs are in the R2 cache only
+    # (scripts/r2-cache-outputs.txt).
+    extra-substituters = https://filc.cachix.org https://cache.filnix.org
+    extra-trusted-public-keys = filc.cachix.org-1:8rA7kXyu1HaJuMTsAKfA9fU/+r8YtLv5KiZ5hfDNZMk= cache.filnix.org-1:kNu33mt/bFhv8y8r/3bby7u6RhqRl0m2lQZwYZnGel4=
     max-jobs = 0
     builders =
   RELEASE: ${{ inputs.tag || github.ref_name }}

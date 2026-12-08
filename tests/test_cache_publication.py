@@ -219,6 +219,25 @@ class PublicationTests(unittest.TestCase):
                               lambda *a,original=publisher.publish,**k: original(*a,run=run,**k)):
                 publisher.main()
         self.assertIn(image,pushed)
+        # R2 takes the artifacts this host still has, and nothing else.
+        commands,pushed[:]=[],[]
+        def r2_run(cmd,**kwargs):
+            commands.append(cmd)
+            run(cmd,**kwargs)
+        config.write_text(json.dumps(dict(native_outputs_url='http://x',
+                                          state=str(self.directory/'state'),
+                                          r2=dict(bucket='b',endpoint='https://r2',secret_key='k'))))
+        with patch('sys.argv',['publish','r2','--config',str(config),'--extra-root',output('t')]), \
+             patch.object(publisher,'discover_native',return_value=[image,tarball,dist]), \
+             patch.object(publisher.os.path,'exists',lambda p: p!=tarball), \
+             patch.object(publisher,'publish',
+                          lambda *a,original=publisher.publish,**k: original(*a,run=r2_run,**k)):
+            publisher.main()
+        self.assertEqual(pushed,[image])
+        self.assertIn('AWS_SHARED_CREDENTIALS_FILE=/private/credentials/r2-credentials',commands[0])
+        with patch('sys.argv',['publish','r2','--config',str(config),'--republish-root',dist]), \
+             self.assertRaises(SystemExit):
+            publisher.main()
         with patch('sys.argv',argv[:-1]+['/nix/store/x.drv']), \
              self.assertRaises(SystemExit):
             publisher.main()

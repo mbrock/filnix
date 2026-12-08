@@ -19,11 +19,12 @@ import urllib.request
 
 STORE_PATH = re.compile(r"/nix/store/[0-9a-z]{32}-[^/\s]+\Z")
 # Release artifacts that no machine substitutes: the NixOS disk images and
-# the container tarballs (scripts/swa-cache-outputs.txt). Gigabytes each,
+# the container tarballs (scripts/r2-cache-outputs.txt). Gigabytes each,
 # they would push the closures machines do substitute out of Cachix, so
-# they go to the local cache only, and their references go to Cachix in
-# their place (the AMI's NixOS system is not a root of its own).
-SWA_ONLY = re.compile(r"/nix/store/[0-9a-z]{32}-filnix-(nixos-image|nixos-ami|[a-z0-9_-]+\.tar\.gz)\Z")
+# they go to the R2 cache at cache.filnix.org (and the local one) instead.
+# Their references go to Cachix in their place (the AMI's NixOS system is
+# not a root of its own).
+R2_ONLY = re.compile(r"/nix/store/[0-9a-z]{32}-filnix-(nixos-image|nixos-ami|[a-z0-9_-]+\.tar\.gz)\Z")
 
 
 def discover_native(url):
@@ -112,7 +113,7 @@ def verify(db, config, rotation, closure_paths, now, max_age=7 * 86400,
 
     candidates = (r[0] for r in db.execute("""SELECT path FROM outputs
         WHERE published IS NOT NULL ORDER BY checked NULLS FIRST, path"""))
-    roots = list(itertools.islice((p for p in candidates if not SWA_ONLY.fullmatch(p)),
+    roots = list(itertools.islice((p for p in candidates if not R2_ONLY.fullmatch(p)),
                                   rotation))
     owners = {}
     for (root,) in db.execute("SELECT path FROM current"):
@@ -201,6 +202,16 @@ def command(config, target):
         destination += ("?compression=zstd&compression-level=3"
                         "&parallel-compression=true&secret-key=" + config["secret_key"])
         return ["nix", "copy", "--stdin", "--to", destination]
+    if target == "r2":
+        # Nix copies the closure too, since a binary cache refuses a path
+        # whose references it lacks; only the images have more than one
+        # path. Nix signs each narinfo; the bucket-scoped S3 key is a
+        # systemd credential.
+        credentials = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "r2-credentials"
+        destination = (f"s3://{config['bucket']}?endpoint={config['endpoint']}&region=auto"
+                       "&compression=zstd&multipart-upload=true&secret-key=" + config["secret_key"])
+        return ["env", f"AWS_SHARED_CREDENTIALS_FILE={credentials}",
+                "nix", "copy", "--stdin", "--to", destination]
     return ["cachix", "--config", str(Path(os.environ["CREDENTIALS_DIRECTORY"]) / "cachix.dhall"),
             "push", "--jobs", "4", "--num-concurrent-chunks", "2", config["cache"]]
 
@@ -236,7 +247,7 @@ def publish(db, config, target, count, run=subprocess.run):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=["local", "cachix"])
+    parser.add_argument("target", choices=["local", "r2", "cachix"])
     parser.add_argument("--config", default="/etc/filnix-cache/config.json")
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--batch-size", type=int, default=64)
@@ -260,8 +271,10 @@ def main():
     for root in args.extra_root:
         if not STORE_PATH.fullmatch(root) or root.endswith(".drv"):
             parser.error(f"invalid extra root: {root}")
-    if args.target == "cachix" and any(SWA_ONLY.fullmatch(p) for p in args.republish_root):
-        parser.error("swa-only outputs cannot be republished to Cachix")
+    if args.target == "cachix" and any(R2_ONLY.fullmatch(p) for p in args.republish_root):
+        parser.error("disk images and container tarballs cannot be republished to Cachix")
+    if args.target == "r2" and not all(R2_ONLY.fullmatch(p) for p in args.republish_root):
+        parser.error("only disk images and container tarballs are republished to R2")
     config = json.loads(Path(args.config).read_text())
     state = Path(config["state"])
     if args.status:
@@ -286,8 +299,11 @@ def main():
                      if "native_outputs_url" in config else
                      discover(Path(config["experiment"]) / "experiment.sqlite", config["campaign"]))
             paths = set(paths) | set(args.extra_root)
+            if args.target == "r2":
+                # The feed keeps artifacts this host has since collected.
+                paths = {p for p in paths if R2_ONLY.fullmatch(p) and os.path.exists(p)}
             if args.target == "cachix":
-                skipped = {p for p in paths if SWA_ONLY.fullmatch(p)}
+                skipped = {p for p in paths if R2_ONLY.fullmatch(p)}
                 paths -= skipped
                 for p in skipped:
                     try:
@@ -306,7 +322,7 @@ def main():
                 # filc-cache-baseline, nixos-system-filc-wiki-...) is current.
                 db.executemany("INSERT OR REPLACE INTO current VALUES(?,?)",
                                [(p.split("-", 1)[1], p) for p in args.extra_root
-                                if not SWA_ONLY.fullmatch(p)])
+                                if not R2_ONLY.fullmatch(p)])
             if args.target == "cachix":
                 verify(db, config["cachix"], args.verify_roots, args.verify_paths, time.time())
             for _ in range(args.batches):

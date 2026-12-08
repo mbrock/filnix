@@ -1,7 +1,8 @@
 # Release artifacts that no machine substitutes: disk images and container
-# tarballs, gigabytes each. They are published to the swa cache
-# (https://nix.swa.sh/cache) only, so that they cannot push the closures
-# machines do substitute out of Cachix (scripts/publish-cache.py SWA_ONLY).
+# tarballs, gigabytes each. They are published to the R2 cache
+# (https://cache.filnix.org) instead of Cachix, so that they cannot push the
+# closures machines do substitute out of Cachix (scripts/publish-cache.py
+# R2_ONLY).
 # scripts/ci-cache-check.py looks for these outputs there; their
 # dependencies, like everything else, must be in Cachix or cache.nixos.org.
 packages.x86_64-linux.php-docker

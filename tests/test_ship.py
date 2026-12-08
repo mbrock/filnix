@@ -124,7 +124,7 @@ class ShippingTests(unittest.TestCase):
         (self.tmp / "outputs.json").write_text(json.dumps(self.outputs))
         self.available = self.tmp / "available"
         self.available.mkdir()
-        for cache in ("filc", "nixos", "swa"):
+        for cache in ("filc", "nixos", "r2"):
             (self.tmp / "cache" / cache).mkdir(parents=True)
         self.child = "/nix/store/" + "8" * 32 + "-dependency"
         self.references = {paths[0]: [self.child] for paths in self.outputs.values()}
@@ -143,7 +143,7 @@ class ShippingTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         url = f"http://127.0.0.1:{server.server_port}"
         for file in ("scripts/ship", "scripts/release", "scripts/ship-outputs.txt",
-                     "scripts/swa-cache-outputs.txt", "scripts/ci-outputs.txt",
+                     "scripts/r2-cache-outputs.txt", "scripts/ci-outputs.txt",
                      "scripts/git-hooks/lib.sh", "scripts/git-hooks/pre-push"):
             target = self.repo / file
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -153,7 +153,7 @@ class ShippingTests(unittest.TestCase):
             "import runpy\nfrom pathlib import Path\n"
             "module = runpy.run_path(str(Path(__file__).with_name('cache-check-real.py')))\n"
             f"module['main'].__globals__['CACHES'] = ('{url}/filc', '{url}/nixos')\n"
-            f"module['main'].__globals__['SWA_CACHE'] = '{url}/swa'\n"
+            f"module['main'].__globals__['R2_CACHE'] = '{url}/r2'\n"
             # closure's default captured the production tuple at definition time.
             f"module['closure'].__defaults__ = (('{url}/filc', '{url}/nixos'),)\n"
             "try:\n    module['main']()\nexcept Exception:\n    raise SystemExit(2)\n")
@@ -309,7 +309,7 @@ class ShippingTests(unittest.TestCase):
         self.assertEqual([r["missing"] for r in rows], [[self.child], [self.child]])
         self.assertEqual(rows[1]["outputs"][1]["missing"], [])
         source = self.available / (self.child.split("/")[-1].split("-")[0] + ".narinfo")
-        shutil.copy(source, self.tmp / "cache/swa")
+        shutil.copy(source, self.tmp / "cache/r2")
         self.assertEqual(self.run_command(sys.executable, "scripts/ci-cache-check.py", STAGING, check=False).returncode, 1)
         shutil.copy(source, self.tmp / "cache/nixos")
         self.run_command(sys.executable, "scripts/ci-cache-check.py", STAGING)

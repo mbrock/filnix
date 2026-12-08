@@ -5,10 +5,9 @@ CI cannot build the Fil-C toolchain, so it requires the campaign to have
 published it: for each attribute, evaluate its output paths and walk their
 references through narinfo lookups on filc.cachix.org, falling back to
 cache.nixos.org for ordinary dependencies. The outputs themselves of the
-attributes in scripts/swa-cache-outputs.txt (disk images, container
-tarballs) are looked up in the swa cache instead; their dependencies are
-not. When the swa cache does not answer, those outputs count as not cached.
-Nothing is downloaded or built.
+attributes in scripts/r2-cache-outputs.txt (disk images, container
+tarballs) are looked up in the R2 cache at cache.filnix.org instead; their
+dependencies are not. Nothing is downloaded or built.
 Exits 1 naming the roots whose closures are incomplete, 2 if evaluation
 or the cache check itself fails. Only missing paths count as incomplete.
 
@@ -26,7 +25,7 @@ import urllib.error
 import urllib.request
 
 CACHES = ("https://filc.cachix.org", "https://cache.nixos.org")
-SWA_CACHE = "https://nix.swa.sh/cache"
+R2_CACHE = "https://cache.filnix.org"
 STORE = "/nix/store/"
 
 
@@ -59,12 +58,6 @@ def narinfo(cache, path):
             text = response.read().decode()
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            return None
-        raise
-    except (urllib.error.URLError, TimeoutError):
-        # The swa cache is optional and often offline: its outputs then
-        # count as not cached rather than failing the check.
-        if cache == SWA_CACHE:
             return None
         raise
     for line in text.splitlines():
@@ -118,12 +111,12 @@ def main():
     if not args.attrs:
         listing = Path(__file__).with_name("ci-outputs.txt").read_text().splitlines()
         args.attrs = [line for line in listing if line and not line.startswith("#")]
-    listing = Path(__file__).with_name("swa-cache-outputs.txt").read_text().splitlines()
-    swa_only = {line for line in listing if line and not line.startswith("#")}
+    listing = Path(__file__).with_name("r2-cache-outputs.txt").read_text().splitlines()
+    r2_only = {line for line in listing if line and not line.startswith("#")}
     known, missing, rows, failed, report = {}, set(), [], [], []
     for attr in args.attrs:
         roots = outputs(args.flake, attr)
-        missing |= closure(roots, known, (SWA_CACHE,) if attr in swa_only else CACHES)
+        missing |= closure(roots, known, (R2_CACHE,) if attr in r2_only else CACHES)
         paths = descendants(roots, known)
         absent = sorted(paths & missing)
         rows.append((attr, len(paths), absent))
@@ -147,7 +140,7 @@ def main():
                 status = f"❌ {len(absent)} paths not cached" if absent else "✅ cached"
                 out.write(f"| `{attr}` | {size} paths | {status} |\n")
             if failed:
-                out.write("\nThe campaign on nix.swa.sh publishes these outputs once it has built "
+                out.write("\nThe campaign on swa publishes these outputs once it has built "
                           "this revision; rerun the workflow after it has.\n")
     if failed:
         raise SystemExit("Not in the public caches: " + ", ".join(failed))
