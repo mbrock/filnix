@@ -1,0 +1,706 @@
+diff --git a/gi/arg-cache.cpp b/gi/arg-cache.cpp
+index 1832b2a..ba99ce5 100644
+--- a/gi/arg-cache.cpp
++++ b/gi/arg-cache.cpp
+@@ -1522,15 +1522,18 @@ struct ParamInstanceIn : Instance, Transferable {
+     };
+ };
+ 
+-struct CallbackIn : SkipAll, Callback {
++struct CallbackIn : SkipAll, Positioned, Callback {
+     using Callback::Callback;
+     bool in(JSContext*, GjsFunctionCallState*, GIArgument*,
+             JS::HandleValue) override;
+ 
+     bool release(JSContext*, GjsFunctionCallState*, GIArgument*,
+                  GIArgument*) override;
+- private:
+-    ffi_closure* m_ffi_closure;
++    // Fil-C: the ffi closure for this argument is stored per call, in
++    // GjsFunctionCallState::ffi_cvalue(m_arg_pos), and not in this argument
++    // object: this object is cached for the callable's lifetime, so a member
++    // would be aliased by every nested/re-entrant invocation of the same
++    // function (the outer call would then unref an already freed closure).
+ };
+ 
+ struct BasicExplicitCArrayOut : ExplicitArrayBase, BasicCArray, Positioned {
+@@ -1883,7 +1886,7 @@ bool CallbackIn::in(JSContext* cx, GjsFunctionCallState* state, GIArgument* arg,
+     if (value.isNull() && m_nullable) {
+         callback = nullptr;
+         trampoline = nullptr;
+-        m_ffi_closure = nullptr;
++        state->ffi_cvalue(m_arg_pos) = nullptr;  // Fil-C: per-call slot
+     } else {
+         if (JS_TypeOfValue(cx, value) != JSTYPE_FUNCTION) {
+             gjs_throw(cx, "Expected function for callback argument %s, got %s",
+@@ -1906,7 +1909,8 @@ bool CallbackIn::in(JSContext* cx, GjsFunctionCallState* state, GIArgument* arg,
+             priv->associate_closure(cx, trampoline);
+         }
+         callback = trampoline->get_func_ptr();
+-        m_ffi_closure = trampoline->get_ffi_closure();
++        state->ffi_cvalue(m_arg_pos) =
++            trampoline->get_ffi_closure();  // Fil-C: per-call slot
+     }
+ 
+     if (has_callback_destroy()) {
+@@ -2465,9 +2469,14 @@ bool BoxedCallerAllocatesOut::release(JSContext*, GjsFunctionCallState*,
+ }
+ 
+ GJS_JSAPI_RETURN_CONVENTION
+-bool CallbackIn::release(JSContext*, GjsFunctionCallState*, GIArgument* in_arg,
++bool CallbackIn::release(JSContext*, GjsFunctionCallState* state,
++                         GIArgument* in_arg,
+                          GIArgument* out_arg [[maybe_unused]]) {
+-    ffi_closure* closure = m_ffi_closure;
++    // Fil-C: read this call's slot and clear it, so that a re-entrant call
++    // cannot make us unref its closure again. The slot is nullptr if this
++    // argument never created a callback in this invocation.
++    ffi_closure* closure = state->ffi_cvalue(m_arg_pos);
++    state->ffi_cvalue(m_arg_pos) = nullptr;
+     if (!closure)
+         return true;
+ 
+diff --git a/gi/arg-cache.h b/gi/arg-cache.h
+index e77df66..016465e 100644
+--- a/gi/arg-cache.h
++++ b/gi/arg-cache.h
+@@ -79,8 +79,10 @@ class ReturnTag {
+     constexpr bool is_enum_or_flags_interface() const {
+         return m_tag == GI_TYPE_TAG_INTERFACE && m_is_enum_or_flags_interface;
+     }
++    // Not constexpr: GType is a pointer, and GI_TYPE_ENUM_INFO casts an
++    // integer to one.
+     [[nodiscard]]
+-    constexpr GType interface_gtype() const {
++    GType interface_gtype() const {
+         return is_enum_or_flags_interface() ? GI_TYPE_ENUM_INFO : G_TYPE_NONE;
+     }
+     [[nodiscard]] constexpr bool is_pointer() const { return m_is_pointer; }
+diff --git a/gi/arg-inl.h b/gi/arg-inl.h
+index 6bf4c9a..acd8be6 100644
+--- a/gi/arg-inl.h
++++ b/gi/arg-inl.h
+@@ -67,6 +67,13 @@ constexpr decltype(auto) gjs_arg_member(GIArgument* arg) {
+             return gjs_arg_member<&GIArgument::v_size>(arg);
+         else if constexpr (std::is_same_v<GType, gulong>)
+             return gjs_arg_member<&GIArgument::v_ulong>(arg);
++        else if constexpr (std::is_pointer_v<GType>)
++            // Fil-C: the Fil-C glib defines GType as an int-derived pointer
++            // type (the classic type-id bits, cast to a pointer that is never
++            // dereferenced). Store it in v_pointer, which shares the same
++            // word of the GIArgument union with v_size/v_ulong.
++            return reinterpret_cast<GType&>(
++                gjs_arg_member<&GIArgument::v_pointer>(arg));
+     }
+ 
+     if constexpr (std::is_same_v<TAG, Gjs::Tag::Long>)
+diff --git a/gi/function.cpp b/gi/function.cpp
+index 4ce3e6d..9d9f370 100644
+--- a/gi/function.cpp
++++ b/gi/function.cpp
+@@ -203,8 +203,14 @@ static inline void set_ffi_arg(void* result, GIArgument* value) {
+     } else if constexpr (std::is_floating_point_v<T> || std::is_unsigned_v<T>) {
+         *static_cast<ffi_arg*>(result) = gjs_arg_get<TAG>(value);
+     } else if constexpr (std::is_pointer_v<T>) {
+-        *static_cast<ffi_arg*>(result) =
+-            gjs_pointer_to_int<ffi_arg>(gjs_arg_get<TAG>(value));
++        // Fil-C: store the pointer itself into the ffi return slot. Going
++        // through gjs_pointer_to_int() turns the pointer into a plain
++        // integer, which strips its capability; the ffi closure return path
++        // reads the slot back as a pointer, and the C caller's first
++        // dereference would trap. This covers every JS-implemented vfunc
++        // that returns a pointer: objects, strings, and GTypes, which are
++        // pointers in Fil-C's GLib. The bits are the same elsewhere.
++        *static_cast<T*>(result) = gjs_arg_get<TAG>(value);
+     }
+ }
+ 
+diff --git a/gi/function.h b/gi/function.h
+index 6057148..af9566f 100644
+--- a/gi/function.h
++++ b/gi/function.h
+@@ -98,6 +98,14 @@ class GjsFunctionCallState {
+     Gjs::InlineArray<GIArgument, 8> m_in_cvalues;
+     Gjs::InlineArray<GIArgument, 8> m_out_cvalues;
+     Gjs::InlineArray<GIArgument, 8> m_inout_original_cvalues;
++    // Fil-C: ffi closures created for callback arguments must live here, in
++    // the per-call state, and not in the cached argument object (which is
++    // shared by every invocation of the callable): two nested calls to the
++    // same function would otherwise alias the closure pointer and the outer
++    // call's release() would unref the inner call's (possibly already freed)
++    // ffi closure. Indexed like the cvalue arrays; nullptr unless the
++    // corresponding argument's in() created a callback.
++    Gjs::InlineArray<ffi_closure*, 8> m_ffi_closures;
+ 
+  public:
+     std::unordered_set<GIArgument*> ignore_release;
+@@ -123,6 +131,9 @@ class GjsFunctionCallState {
+         m_in_cvalues.allocate(size);
+         m_out_cvalues.allocate(size);
+         m_inout_original_cvalues.allocate(size);
++        m_ffi_closures.allocate(size);
++        for (int i = 0; i < size; i++)
++            m_ffi_closures[i] = nullptr;
+     }
+ 
+     GjsFunctionCallState(const GjsFunctionCallState&) = delete;
+@@ -149,6 +160,10 @@ class GjsFunctionCallState {
+         return m_inout_original_cvalues[index + first_arg_offset()];
+     }
+ 
++    constexpr ffi_closure*& ffi_cvalue(int index) const {
++        return m_ffi_closures[index + first_arg_offset()];
++    }
++
+     constexpr bool did_throw_gerror() const {
+         return can_throw_gerror && local_error;
+     }
+diff --git a/gi/gtype-id.h b/gi/gtype-id.h
+new file mode 100644
+index 0000000..e5a2d81
+--- /dev/null
++++ b/gi/gtype-id.h
+@@ -0,0 +1,34 @@
++// SPDX-License-Identifier: MIT OR LGPL-2.0-or-later
++
++#pragma once
++
++#include <stdint.h>
++
++#include <glib-object.h>
++
++// Fil-C: Fil-C's GLib makes GType a pointer type (struct _GTypeOpaque*), so
++// G_TYPE_INT and the other fundamental types are not integer constants, and
++// a switch over a GType does not compile. These are the same fundamental type
++// ids as integers, for switching over (uintptr_t)gtype; G_TYPE_MAKE_FUNDAMENTAL
++// and the fundamental numbers are part of GLib's ABI. With an integer GType
++// the cast and the ids are the same as upstream's.
++namespace Gjs::GTypeId {
++constexpr uintptr_t make(uintptr_t n) { return n << G_TYPE_FUNDAMENTAL_SHIFT; }
++constexpr uintptr_t NONE = make(1);
++constexpr uintptr_t CHAR = make(3);
++constexpr uintptr_t UCHAR = make(4);
++constexpr uintptr_t BOOLEAN = make(5);
++constexpr uintptr_t INT = make(6);
++constexpr uintptr_t UINT = make(7);
++constexpr uintptr_t LONG = make(8);
++constexpr uintptr_t ULONG = make(9);
++constexpr uintptr_t INT64 = make(10);
++constexpr uintptr_t UINT64 = make(11);
++constexpr uintptr_t FLOAT = make(14);
++constexpr uintptr_t DOUBLE = make(15);
++constexpr uintptr_t STRING = make(16);
++constexpr uintptr_t POINTER = make(17);
++constexpr uintptr_t VARIANT = make(21);
++
++[[nodiscard]] inline uintptr_t of(GType gtype) { return (uintptr_t)gtype; }
++}  // namespace Gjs::GTypeId
+diff --git a/gi/gtype.cpp b/gi/gtype.cpp
+index 49af320..5d7b898 100644
+--- a/gi/gtype.cpp
++++ b/gi/gtype.cpp
+@@ -110,12 +110,15 @@ class GTypeObj : public CWrapper<GTypeObj, void> {
+         void* data;
+         if (!for_js_typecheck(cx, obj, &data, args))
+             return G_TYPE_NONE;
+-        return GPOINTER_TO_SIZE(data);
++        // Fil-C: GType is a pointer type (the type id bits), so the pointer
++        // round-trip through GSIZE_TO_POINTER()/GPOINTER_TO_SIZE() needs an
++        // explicit cast back to GType.
++        return (GType)GPOINTER_TO_SIZE(data);
+     }
+ 
+     GJS_JSAPI_RETURN_CONVENTION
+     static GType value(JSContext* cx, JS::HandleObject obj) {
+-        return GPOINTER_TO_SIZE(for_js(cx, obj));
++        return (GType)GPOINTER_TO_SIZE(for_js(cx, obj));
+     }
+ 
+     GJS_JSAPI_RETURN_CONVENTION
+@@ -123,7 +126,10 @@ class GTypeObj : public CWrapper<GTypeObj, void> {
+                                      JS::HandleObject object, GType* gtype_out,
+                                      int recurse) {
+         GType gtype = value(cx, object);
+-        if (gtype > 0) {
++        // Fil-C: GType is a pointer type, so use an inequality comparison
++        // instead of an ordered comparison with 0 (same semantics: only
++        // G_TYPE_INVALID/0 is falsy).
++        if (gtype != 0) {
+             *gtype_out = gtype;
+             return true;
+         }
+diff --git a/gi/js-value-inl.h b/gi/js-value-inl.h
+index 66323de..31724b7 100644
+--- a/gi/js-value-inl.h
++++ b/gi/js-value-inl.h
+@@ -366,6 +366,10 @@ inline bool c_value_to_js(JSContext* cx [[maybe_unused]], Tag::RealT<TAG> value,
+                   std::is_same_v<TAG, Tag::GBoolean>) {
+         js_value_p.setBoolean(value);
+         return true;
++    } else if constexpr (std::is_same_v<TAG, Tag::GType>) {
++        // Fil-C: GType is a pointer; give JS the same number upstream does.
++        js_value_p.setNumber(static_cast<double>(reinterpret_cast<uintptr_t>(value)));
++        return true;
+     } else if constexpr (std::is_arithmetic_v<T>) {
+         if constexpr (std::is_same_v<T, int64_t> ||
+                       std::is_same_v<T, uint64_t>) {
+diff --git a/gi/object.cpp b/gi/object.cpp
+index d06ceb3..3d7945e 100644
+--- a/gi/object.cpp
++++ b/gi/object.cpp
+@@ -55,6 +55,7 @@
+ #include <mozilla/Span.h>
+ #include <mozilla/Try.h>
+ 
++#include "gi/gtype-id.h"
+ #include "gi/arg-inl.h"
+ #include "gi/arg-types-inl.h"
+ #include "gi/arg.h"
+@@ -966,7 +967,8 @@ bool ObjectInstance::prop_setter_impl(JSContext* cx,
+ 
+         func(m_ptr, native_value);
+ 
+-        if constexpr (TRANSFER == GI_TRANSFER_NOTHING && std::is_pointer_v<T>) {
++        if constexpr (TRANSFER == GI_TRANSFER_NOTHING && std::is_pointer_v<T> &&
++                      !std::is_same_v<TAG, Gjs::Tag::GType>) {
+             static_assert(std::is_same_v<T, char*>,
+                           "Unexpected type to release");
+             g_free(native_value);
+@@ -1351,30 +1353,30 @@ static JSNative get_getter_for_property(
+     }
+ 
+     priv_out.setPrivate(pspec);
+-    switch (pspec->value_type) {
+-        case G_TYPE_BOOLEAN:
++    switch (Gjs::GTypeId::of(pspec->value_type)) {
++        case Gjs::GTypeId::BOOLEAN:
+             return &ObjectBase::prop_getter<Gjs::Tag::GBoolean>;
+-        case G_TYPE_INT:
++        case Gjs::GTypeId::INT:
+             return &ObjectBase::prop_getter<int>;
+-        case G_TYPE_UINT:
++        case Gjs::GTypeId::UINT:
+             return &ObjectBase::prop_getter<unsigned>;
+-        case G_TYPE_CHAR:
++        case Gjs::GTypeId::CHAR:
+             return &ObjectBase::prop_getter<signed char>;
+-        case G_TYPE_UCHAR:
++        case Gjs::GTypeId::UCHAR:
+             return &ObjectBase::prop_getter<unsigned char>;
+-        case G_TYPE_INT64:
++        case Gjs::GTypeId::INT64:
+             return &ObjectBase::prop_getter<int64_t>;
+-        case G_TYPE_UINT64:
++        case Gjs::GTypeId::UINT64:
+             return &ObjectBase::prop_getter<uint64_t>;
+-        case G_TYPE_FLOAT:
++        case Gjs::GTypeId::FLOAT:
+             return &ObjectBase::prop_getter<float>;
+-        case G_TYPE_DOUBLE:
++        case Gjs::GTypeId::DOUBLE:
+             return &ObjectBase::prop_getter<double>;
+-        case G_TYPE_STRING:
++        case Gjs::GTypeId::STRING:
+             return &ObjectBase::prop_getter<char*>;
+-        case G_TYPE_LONG:
++        case Gjs::GTypeId::LONG:
+             return &ObjectBase::prop_getter<Gjs::Tag::Long>;
+-        case G_TYPE_ULONG:
++        case Gjs::GTypeId::ULONG:
+             return &ObjectBase::prop_getter<Gjs::Tag::UnsignedLong>;
+         default:
+             return &ObjectBase::prop_getter<>;
+@@ -1459,30 +1461,30 @@ static JSNative get_setter_for_property(
+     }
+ 
+     priv_out.setPrivate(pspec);
+-    switch (pspec->value_type) {
+-        case G_TYPE_BOOLEAN:
++    switch (Gjs::GTypeId::of(pspec->value_type)) {
++        case Gjs::GTypeId::BOOLEAN:
+             return &ObjectBase::prop_setter<Gjs::Tag::GBoolean>;
+-        case G_TYPE_INT:
++        case Gjs::GTypeId::INT:
+             return &ObjectBase::prop_setter<int>;
+-        case G_TYPE_UINT:
++        case Gjs::GTypeId::UINT:
+             return &ObjectBase::prop_setter<unsigned>;
+-        case G_TYPE_CHAR:
++        case Gjs::GTypeId::CHAR:
+             return &ObjectBase::prop_setter<signed char>;
+-        case G_TYPE_UCHAR:
++        case Gjs::GTypeId::UCHAR:
+             return &ObjectBase::prop_setter<unsigned char>;
+-        case G_TYPE_INT64:
++        case Gjs::GTypeId::INT64:
+             return &ObjectBase::prop_setter<int64_t>;
+-        case G_TYPE_UINT64:
++        case Gjs::GTypeId::UINT64:
+             return &ObjectBase::prop_setter<uint64_t>;
+-        case G_TYPE_FLOAT:
++        case Gjs::GTypeId::FLOAT:
+             return &ObjectBase::prop_setter<float>;
+-        case G_TYPE_DOUBLE:
++        case Gjs::GTypeId::DOUBLE:
+             return &ObjectBase::prop_setter<double>;
+-        case G_TYPE_STRING:
++        case Gjs::GTypeId::STRING:
+             return &ObjectBase::prop_setter<char*>;
+-        case G_TYPE_LONG:
++        case Gjs::GTypeId::LONG:
+             return &ObjectBase::prop_setter<Gjs::Tag::Long>;
+-        case G_TYPE_ULONG:
++        case Gjs::GTypeId::ULONG:
+             return &ObjectBase::prop_setter<Gjs::Tag::UnsignedLong>;
+         default:
+             return &ObjectBase::prop_setter<>;
+@@ -3096,9 +3098,13 @@ bool ObjectInstance::emit_impl(JSContext* cx, const JS::CallArgs& args) {
+     g_value_set_instance(&instance, m_ptr);
+ 
+     for (unsigned i = 0; i < signal_query.n_params; ++i) {
+-        GType gtype = signal_query.param_types[i] & ~G_SIGNAL_TYPE_STATIC_SCOPE;
++        // Fil-C: GType is a pointer type, so the signal's "static scope" flag
++        // bit has to be masked off with integer arithmetic.
++        GType gtype = (GType)((uintptr_t)signal_query.param_types[i] &
++                              ~(uintptr_t)G_SIGNAL_TYPE_STATIC_SCOPE);
+         Gjs::AutoGValue& value = instance_and_args.emplace_back(gtype);
+-        if ((signal_query.param_types[i] & G_SIGNAL_TYPE_STATIC_SCOPE) != 0) {
++        if (((uintptr_t)signal_query.param_types[i] &
++             (uintptr_t)G_SIGNAL_TYPE_STATIC_SCOPE) != 0) {
+             if (!gjs_value_to_g_value_no_copy(cx, args[i + 1], &value))
+                 return false;
+         } else {
+@@ -3132,7 +3138,8 @@ bool ObjectInstance::emit_impl(JSContext* cx, const JS::CallArgs& args) {
+         return true;
+     }
+ 
+-    GType gtype = signal_query.return_type & ~G_SIGNAL_TYPE_STATIC_SCOPE;
++    GType gtype = (GType)((uintptr_t)signal_query.return_type &
++                          ~(uintptr_t)G_SIGNAL_TYPE_STATIC_SCOPE);
+     Gjs::AutoGValue rvalue(gtype);
+     g_signal_emitv(instance_and_args.data(), signal_id, signal_detail, &rvalue);
+ 
+diff --git a/gi/value.cpp b/gi/value.cpp
+index 1f7bb6e..16913e7 100644
+--- a/gi/value.cpp
++++ b/gi/value.cpp
+@@ -31,6 +31,7 @@
+ #include <jsapi.h>  // for InformalValueTypeName, JS_Get...
+ #include <mozilla/Maybe.h>
+ 
++#include "gi/gtype-id.h"
+ #include "gi/arg-inl.h"
+ #include "gi/arg.h"
+ #include "gi/boxed.h"
+@@ -67,47 +68,47 @@ static bool gjs_value_from_g_value_internal(
+ GJS_JSAPI_RETURN_CONVENTION
+ static bool gjs_arg_set_from_gvalue(JSContext* cx, GIArgument* arg,
+                                     const GValue* value) {
+-    switch (G_VALUE_TYPE(value)) {
+-        case G_TYPE_CHAR:
++    switch (Gjs::GTypeId::of(G_VALUE_TYPE(value))) {
++        case Gjs::GTypeId::CHAR:
+             gjs_arg_set(arg, g_value_get_schar(value));
+             return true;
+-        case G_TYPE_UCHAR:
++        case Gjs::GTypeId::UCHAR:
+             gjs_arg_set(arg, g_value_get_uchar(value));
+             return true;
+-        case G_TYPE_BOOLEAN:
++        case Gjs::GTypeId::BOOLEAN:
+             gjs_arg_set(arg, g_value_get_boolean(value));
+             return true;
+-        case G_TYPE_INT:
++        case Gjs::GTypeId::INT:
+             gjs_arg_set(arg, g_value_get_int(value));
+             return true;
+-        case G_TYPE_UINT:
++        case Gjs::GTypeId::UINT:
+             gjs_arg_set(arg, g_value_get_uint(value));
+             return true;
+-        case G_TYPE_LONG:
++        case Gjs::GTypeId::LONG:
+             gjs_arg_set<Gjs::Tag::Long>(arg, g_value_get_long(value));
+             return true;
+-        case G_TYPE_ULONG:
++        case Gjs::GTypeId::ULONG:
+             gjs_arg_set<Gjs::Tag::UnsignedLong>(arg, g_value_get_ulong(value));
+             return true;
+-        case G_TYPE_INT64:
++        case Gjs::GTypeId::INT64:
+             gjs_arg_set(arg, int64_t{g_value_get_int64(value)});
+             return true;
+-        case G_TYPE_UINT64:
++        case Gjs::GTypeId::UINT64:
+             gjs_arg_set(arg, uint64_t{g_value_get_uint64(value)});
+             return true;
+-        case G_TYPE_FLOAT:
++        case Gjs::GTypeId::FLOAT:
+             gjs_arg_set(arg, g_value_get_float(value));
+             return true;
+-        case G_TYPE_DOUBLE:
++        case Gjs::GTypeId::DOUBLE:
+             gjs_arg_set(arg, g_value_get_double(value));
+             return true;
+-        case G_TYPE_STRING:
++        case Gjs::GTypeId::STRING:
+             gjs_arg_set(arg, g_value_get_string(value));
+             return true;
+-        case G_TYPE_POINTER:
++        case Gjs::GTypeId::POINTER:
+             gjs_arg_set(arg, g_value_get_pointer(value));
+             return true;
+-        case G_TYPE_VARIANT:
++        case Gjs::GTypeId::VARIANT:
+             gjs_arg_set(arg, g_value_get_variant(value));
+             return true;
+         default: {
+@@ -354,8 +355,9 @@ void Gjs::Closure::marshal(GValue* return_value, unsigned n_param_values,
+         bool no_copy = false;
+ 
+         if (i >= 1 && signal_query.signal_id) {
+-            no_copy = (signal_query.param_types[i - 1] &
+-                       G_SIGNAL_TYPE_STATIC_SCOPE) != 0;
++            // Fil-C: GType is a pointer type; see ObjectInstance::emit_impl.
++            no_copy = ((uintptr_t)signal_query.param_types[i - 1] &
++                       (uintptr_t)G_SIGNAL_TYPE_STATIC_SCOPE) != 0;
+         }
+ 
+         if (arg_details.array_len_index_for != -1) {
+@@ -1029,41 +1031,41 @@ static bool gjs_value_from_g_value_internal(
+         return true;
+     }
+ 
+-    switch (gtype) {
+-        case G_TYPE_CHAR:
++    switch (Gjs::GTypeId::of(gtype)) {
++        case Gjs::GTypeId::CHAR:
+             return Gjs::c_value_to_js(cx, Gjs::gvalue_get<signed char>(gvalue),
+                                       value_p);
+-        case G_TYPE_UCHAR:
++        case Gjs::GTypeId::UCHAR:
+             return Gjs::c_value_to_js(
+                 cx, Gjs::gvalue_get<unsigned char>(gvalue), value_p);
+-        case G_TYPE_INT:
++        case Gjs::GTypeId::INT:
+             return Gjs::c_value_to_js(cx, Gjs::gvalue_get<int>(gvalue),
+                                       value_p);
+-        case G_TYPE_UINT:
++        case Gjs::GTypeId::UINT:
+             return Gjs::c_value_to_js(cx, Gjs::gvalue_get<unsigned>(gvalue),
+                                       value_p);
+-        case G_TYPE_LONG:
++        case Gjs::GTypeId::LONG:
+             return Gjs::c_value_to_js<Gjs::Tag::Long>(
+                 cx, Gjs::gvalue_get<Gjs::Tag::Long>(gvalue), value_p);
+-        case G_TYPE_ULONG:
++        case Gjs::GTypeId::ULONG:
+             return Gjs::c_value_to_js<Gjs::Tag::UnsignedLong>(
+                 cx, Gjs::gvalue_get<Gjs::Tag::UnsignedLong>(gvalue), value_p);
+-        case G_TYPE_INT64:
++        case Gjs::GTypeId::INT64:
+             return Gjs::c_value_to_js_checked(
+                 cx, Gjs::gvalue_get<int64_t>(gvalue), value_p);
+-        case G_TYPE_UINT64:
++        case Gjs::GTypeId::UINT64:
+             return Gjs::c_value_to_js_checked(
+                 cx, Gjs::gvalue_get<uint64_t>(gvalue), value_p);
+-        case G_TYPE_DOUBLE:
++        case Gjs::GTypeId::DOUBLE:
+             return Gjs::c_value_to_js(cx, Gjs::gvalue_get<double>(gvalue),
+                                       value_p);
+-        case G_TYPE_FLOAT:
++        case Gjs::GTypeId::FLOAT:
+             return Gjs::c_value_to_js(cx, Gjs::gvalue_get<float>(gvalue),
+                                       value_p);
+-        case G_TYPE_BOOLEAN:
++        case Gjs::GTypeId::BOOLEAN:
+             return Gjs::c_value_to_js(cx, Gjs::gvalue_get<bool>(gvalue),
+                                       value_p);
+-        case G_TYPE_STRING:
++        case Gjs::GTypeId::STRING:
+             return Gjs::c_value_to_js(cx, Gjs::gvalue_get<char*>(gvalue),
+                                       value_p);
+         default: {
+diff --git a/gi/value.h b/gi/value.h
+index 6a3c0c5..ff5650e 100644
+--- a/gi/value.h
++++ b/gi/value.h
+@@ -21,6 +21,7 @@
+ 
+ #include <js/TypeDecls.h>
+ 
++#include "gi/gtype-id.h"
+ #include "gi/arg-types-inl.h"
+ #include "gi/utils-inl.h"
+ #include "gjs/auto.h"
+@@ -43,19 +44,19 @@ struct AutoGValue : GValue {
+         return *this;
+     }
+     AutoGValue(AutoGValue&& src) {
+-        switch (G_VALUE_TYPE(&src)) {
+-            case G_TYPE_NONE:
+-            case G_TYPE_CHAR:
+-            case G_TYPE_UCHAR:
+-            case G_TYPE_BOOLEAN:
+-            case G_TYPE_INT:
+-            case G_TYPE_UINT:
+-            case G_TYPE_LONG:
+-            case G_TYPE_ULONG:
+-            case G_TYPE_INT64:
+-            case G_TYPE_UINT64:
+-            case G_TYPE_FLOAT:
+-            case G_TYPE_DOUBLE:
++        switch (Gjs::GTypeId::of(G_VALUE_TYPE(&src))) {
++            case Gjs::GTypeId::NONE:
++            case Gjs::GTypeId::CHAR:
++            case Gjs::GTypeId::UCHAR:
++            case Gjs::GTypeId::BOOLEAN:
++            case Gjs::GTypeId::INT:
++            case Gjs::GTypeId::UINT:
++            case Gjs::GTypeId::LONG:
++            case Gjs::GTypeId::ULONG:
++            case Gjs::GTypeId::INT64:
++            case Gjs::GTypeId::UINT64:
++            case Gjs::GTypeId::FLOAT:
++            case Gjs::GTypeId::DOUBLE:
+                 *this = src;
+                 break;
+             default:
+@@ -102,7 +103,7 @@ constexpr Tag::RealT<TAG> gvalue_get(const GValue* gvalue) {
+     else if constexpr (std::is_same_v<TAG, double>)
+         return gvalue->data[0].v_double;
+     else if constexpr (std::is_same_v<TAG, Tag::GType>)
+-        return gjs_pointer_to_int<GType>(gvalue->data[0].v_pointer);
++        return static_cast<GType>(gvalue->data[0].v_pointer);
+     else if constexpr (!std::is_pointer_v<TAG>)
+         static_assert(std::is_pointer_v<TAG>,
+                       "Scalar type not properly handled");
+@@ -138,7 +139,7 @@ void gvalue_set(GValue* gvalue, Tag::RealT<TAG> value) {
+     else if constexpr (std::is_same_v<TAG, double>)
+         gvalue->data[0].v_double = value;
+     else if constexpr (std::is_same_v<TAG, Tag::GType>)
+-        gvalue->data[0].v_pointer = gjs_int_to_pointer(value);
++        gvalue->data[0].v_pointer = value;  // Fil-C: GType is a pointer
+     else
+         static_assert(!std::is_scalar_v<Tag::RealT<TAG>>,
+                       "Scalar type not properly handled");
+diff --git a/gjs/engine.cpp b/gjs/engine.cpp
+index c77d56a..c6d3455 100644
+--- a/gjs/engine.cpp
++++ b/gjs/engine.cpp
+@@ -207,7 +207,13 @@ JSContext* gjs_create_js_context(GjsContextPrivate* uninitialized_gjs) {
+ 
+     // For additional context on these options, see
+     // https://searchfox.org/mozilla-esr91/rev/c49725508e97c1e2e2bb3bf9ed0ba14b2016abac/js/public/GCAPI.h#53
++#ifdef __FILC__
++    // Fil-C frames are much larger than native frames (SpiderMonkey's own
++    // default quota is raised for the same reason), so allow 6MB.
++    JS_SetNativeStackQuota(cx, 6UL * 1024UL * 1024UL);
++#else
+     JS_SetNativeStackQuota(cx, 1024UL * 1024UL);
++#endif
+     JS_SetGCParameter(cx, JSGC_MAX_BYTES, -1);
+     JS_SetGCParameter(cx, JSGC_INCREMENTAL_GC_ENABLED, 1);
+     JS_SetGCParameter(cx, JSGC_SLICE_TIME_BUDGET_MS, 10);
+diff --git a/libgjs.map b/libgjs.map
+index c9dfc8d..1f257b9 100644
+--- a/libgjs.map
++++ b/libgjs.map
+@@ -3,6 +3,11 @@
+ {
+ global:
+     gjs_*;
++    /* Fil-C pizlonation exports pizlonated_<name> aliases for every exported
++     * function, and out-of-library consumers (gjs-console, minijasmine, the
++     * tests, the g-ir-scanner dumper) reference those aliases directly; they
++     * must not be caught by "local: *". */
++    pizlonated*;
+ local:
+     *;
+ };
+diff --git a/subprojects/gobject-introspection-tests/gimarshallingtests.c b/subprojects/gobject-introspection-tests/gimarshallingtests.c
+index 1964dfb..d873cef 100644
+--- a/subprojects/gobject-introspection-tests/gimarshallingtests.c
++++ b/subprojects/gobject-introspection-tests/gimarshallingtests.c
+@@ -8350,7 +8350,7 @@ void
+ gi_marshalling_tests_param_spec_in_bool (const GParamSpec *param)
+ {
+   g_assert (G_IS_PARAM_SPEC (param));
+-  g_assert_cmpint (G_PARAM_SPEC_VALUE_TYPE (param), ==, G_TYPE_BOOLEAN);
++  g_assert_true (G_PARAM_SPEC_VALUE_TYPE (param) == G_TYPE_BOOLEAN);
+   g_assert_cmpstr (g_param_spec_get_name ((GParamSpec *) param), ==, "mybool");
+ }
+ 
+diff --git a/subprojects/gobject-introspection-tests/regress.c b/subprojects/gobject-introspection-tests/regress.c
+index a5565bd..915c4cd 100644
+--- a/subprojects/gobject-introspection-tests/regress.c
++++ b/subprojects/gobject-introspection-tests/regress.c
+@@ -2418,7 +2418,7 @@ regress_test_obj_class_init (RegressTestObjClass *klass)
+                    0 /* n_params */,
+                    NULL /* param_types */);
+ 
+-  param_types[0] = regress_test_simple_boxed_a_get_gtype () | G_SIGNAL_TYPE_STATIC_SCOPE;
++  param_types[0] = (GType) ((uintptr_t) regress_test_simple_boxed_a_get_gtype () | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE);
+   klass->test_signal_with_static_scope_arg =
+     g_signal_newv ("test-with-static-scope-arg",
+                    G_TYPE_FROM_CLASS (gobject_class),
+@@ -2722,7 +2722,7 @@ regress_test_obj_class_init (RegressTestObjClass *klass)
+     g_signal_new ("sig-with-gerror", G_TYPE_FROM_CLASS (klass),
+                   G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                   g_cclosure_marshal_generic, G_TYPE_NONE, 1,
+-                  G_TYPE_ERROR | G_SIGNAL_TYPE_STATIC_SCOPE);
++                  (GType) ((uintptr_t) G_TYPE_ERROR | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ 
+   gobject_class->set_property = regress_test_obj_set_property;
+   gobject_class->get_property = regress_test_obj_get_property;
+diff --git a/test/gjs-test-jsapi-utils.cpp b/test/gjs-test-jsapi-utils.cpp
+index 621c9c6..dddc23f 100644
+--- a/test/gjs-test-jsapi-utils.cpp
++++ b/test/gjs-test-jsapi-utils.cpp
+@@ -562,8 +562,10 @@ static void test_gjs_autotypeclass_init() {
+     Gjs::AutoTypeClass<GObjectClass> autoclass{gjs_test_object_get_type()};
+ 
+     g_assert_nonnull(autoclass);
+-    g_assert_cmpint(autoclass->g_type_class.g_type, ==,
+-        gjs_test_object_get_type());
++    // Fil-C: GType is a pointer type; g_assert_cmpint() would try to convert
++    // both sides to gint64.
++    g_assert_true(autoclass->g_type_class.g_type ==
++                  gjs_test_object_get_type());
+ }
+ 
+ static void test_gjs_error_init() {
+diff --git a/test/gjs-tests.cpp b/test/gjs-tests.cpp
+index 30effa6..c4e1802 100644
+--- a/test/gjs-tests.cpp
++++ b/test/gjs-tests.cpp
+@@ -631,7 +631,9 @@ static void gjstest_test_func_gjs_gobject_js_defined_type() {
+     g_assert_true(ok);
+ 
+     GType foo_type = g_type_from_name("Gjs_FooBar");
+-    g_assert_cmpuint(foo_type, !=, G_TYPE_INVALID);
++    // Fil-C: GType is a pointer type; g_assert_cmpuint() would try to convert
++    // both sides to guint64.
++    g_assert_true(foo_type != G_TYPE_INVALID);
+ 
+     void* foo = g_object_new(foo_type, nullptr);
+     g_assert_true(G_IS_OBJECT(foo));
+@@ -1108,10 +1110,15 @@ static void gjstest_test_args_set_get_unset() {
+     gjs_arg_set<Gjs::Tag::GType>(&arg, random_gtype);
+     // Don't replace gsize and gulong with size_t and unsigned long, since
+     // GLib may define them differently on some platforms.
++    // Fil-C: GType is a pointer type stored in v_pointer. The discarded
++    // branches are still type-checked outside a template, so they cast with
++    // a C-style cast, which is valid for both integer and pointer GTypes.
+     if constexpr (std::is_same_v<GType, gsize>)
+-        assert_equal(static_cast<GType>(arg.v_size), random_gtype);
++        assert_equal((GType)(arg.v_size), random_gtype);
+     else if constexpr (std::is_same_v<GType, gulong>)
+-        assert_equal(static_cast<GType>(arg.v_ulong), random_gtype);
++        assert_equal((GType)(arg.v_ulong), random_gtype);
++    else if constexpr (std::is_pointer_v<GType>)
++        assert_equal(static_cast<GType>(arg.v_pointer), random_gtype);
+     assert_equal(gjs_arg_get<Gjs::Tag::GType>(&arg), random_gtype);
+ 
+     int random_signed_iface = get_random_number<int>();

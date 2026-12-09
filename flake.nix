@@ -325,6 +325,8 @@
               apps-vte = pkgsFilcGnome51.gnome51-apps-tests.vte;
               # js140 on regex, Intl and GC stress; see gnome/51/tests.
               spidermonkey = pkgsFilcGnome51.spidermonkey_140.tests.run;
+              # gjs 1.90: GObject, Gio, GError and GC; then a GTK 4 window.
+              gjs = pkgsFilcGnome51.gjs.tests.run;
             }
           )
           // {
