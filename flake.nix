@@ -323,6 +323,8 @@
               inherit (pkgsFilcGnome51.mesa.tests) llvmpipe shaders;
               apps-libadwaita = pkgsFilcGnome51.gnome51-apps-tests.libadwaita;
               apps-vte = pkgsFilcGnome51.gnome51-apps-tests.vte;
+              apps-nautilus = pkgsFilcGnome51.gnome51-apps-tests.nautilus;
+              apps-gnome-console = pkgsFilcGnome51.gnome51-apps-tests.gnome-console;
               # js140 on regex, Intl and GC stress; see gnome/51/tests.
               spidermonkey = pkgsFilcGnome51.spidermonkey_140.tests.run;
               # gjs 1.90: GObject, Gio, GError and GC; then a GTK 4 window.
