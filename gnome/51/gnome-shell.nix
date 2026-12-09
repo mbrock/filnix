@@ -50,6 +50,7 @@
   libgweather,
   ibus,
   upower,
+  gdm,
   json-glib,
   shared-mime-info,
   atk,
@@ -176,6 +177,9 @@ stdenv.mkDerivation (finalAttrs: {
     ibus
     upower
     libgudev
+
+    # misc/dependencies.js imports Gdm even outside the login screen.
+    gdm
 
     # The screencast service imports Gst.
     gst_all_1.gstreamer
