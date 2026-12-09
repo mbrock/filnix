@@ -1172,6 +1172,9 @@ in
   ])
 
   (for pkgs.libvpx [
+    # vpx_memalign kept malloc's address in a size_t, so every vpx_free
+    # freed a pointer with no capability and the runtime stopped the program.
+    (patch ./patches/libvpx-malloc-address.patch)
     # Build without the x86 assembly and intrinsics dispatch.
     (removeConfigureFlag "--target=x86_64-linux-gcc")
     (configure "--target=generic-gnu")
