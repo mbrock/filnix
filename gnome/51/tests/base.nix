@@ -30,6 +30,7 @@ in
   glib-atomic = release "glib-atomic.nix" { };
   glib-gtype = release "glib-gtype.nix" { };
   glib-enums = release "glib-enums.nix" { };
+  glib-networking = release "glib-networking.nix" { };
   gtk3-runtime = release "gtk-runtime.nix" { major = 3; };
   gtk4-runtime = release "gtk-runtime.nix" { major = 4; };
 }
