@@ -48,6 +48,56 @@ let
       '';
       installPhase = "cp log $out";
     };
+  # Starts an installed application on Broadway, inside a D-Bus session as
+  # GApplications expect, and waits until `ready` succeeds. The application
+  # must still be running then, so a crash after start-up fails the check.
+  application =
+    {
+      name,
+      start,
+      ready,
+    }:
+    pkgsFilc.stdenv.mkDerivation {
+      name = "filc-${name}-check";
+      dontUnpack = true;
+      FONTCONFIG_FILE = pkgs.makeFontsConf {
+        fontDirectories = [ pkgs.dejavu_fonts ];
+      };
+      buildPhase = ''
+        export XDG_RUNTIME_DIR="$TMPDIR/runtime" XDG_CACHE_HOME="$TMPDIR/cache"
+        export HOME="$TMPDIR/home"
+        mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$HOME"
+        export GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 GTK_A11Y=none \
+          NO_AT_BRIDGE=1 ADW_DISABLE_PORTAL=1 GSETTINGS_BACKEND=memory \
+          GIO_USE_VFS=local
+        ${pkgsFilc.gtk4.out}/bin/gtk4-broadwayd :5 > broadway.log 2>&1 &
+        trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+        sleep 1
+        cat > session.sh <<'EOF'
+        ${start} > app.log 2>&1 &
+        app=$!
+        for i in $(seq 1 240); do
+          if ${ready}; then
+            kill -0 "$app" || break
+            kill "$app"
+            exit 0
+          fi
+          kill -0 "$app" || break
+          sleep 0.5
+        done
+        exit 1
+        EOF
+        if ! ${pkgs.dbus}/bin/dbus-run-session \
+          --dbus-daemon=${pkgs.dbus}/bin/dbus-daemon \
+          --config-file=${pkgs.dbus}/share/dbus-1/session.conf \
+          -- ${pkgs.bash}/bin/bash session.sh; then
+          cat app.log broadway.log
+          exit 1
+        fi
+        cat app.log
+      '';
+      installPhase = "cp app.log $out";
+    };
 in
 {
   libadwaita = broadway {
@@ -65,5 +115,28 @@ in
     expect = "vte ok";
     # The shell VTE runs is a Fil-C bash, so the child side is checked too.
     args = "${pkgsFilc.bash}/bin/bash";
+  };
+  # Nautilus logs each file it adds to a view when G_MESSAGES_DEBUG is set,
+  # so the check sees all three files reach the folder view.
+  nautilus = application {
+    name = "nautilus";
+    start = ''
+      mkdir -p "$TMPDIR/folder"
+      touch "$TMPDIR/folder/alpha.txt" "$TMPDIR/folder/beta.c" "$TMPDIR/folder/gamma"
+      G_MESSAGES_DEBUG=all ${pkgsFilc.nautilus}/bin/nautilus --new-window "$TMPDIR/folder"'';
+    ready = toString [
+      "grep -q \"folder/alpha.txt$\" app.log &&"
+      "grep -q \"folder/beta.c$\" app.log &&"
+      "grep -q \"folder/gamma$\" app.log"
+    ];
+  };
+  # GNOME Console runs a Fil-C bash in a new window; the shell's arithmetic
+  # lands in a file only if the command ran inside the console's terminal.
+  gnome-console = application {
+    name = "gnome-console";
+    start = ''
+      ${pkgsFilc.gnome-console}/bin/kgx -- ${pkgsFilc.bash}/bin/bash -c \
+        "echo kgx says \$((6 * 7)) > $TMPDIR/kgx.out; sleep 600"'';
+    ready = "grep -qx \"kgx says 42\" \"$TMPDIR/kgx.out\" 2>/dev/null";
   };
 }

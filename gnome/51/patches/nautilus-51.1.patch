@@ -1,0 +1,243 @@
+Subject: Build without glycin and run without localsearch
+Origin: Filnix
+Upstream-Status: Not submitted
+
+glycin decodes images in sandboxed Rust loader processes, and Rust has no
+Fil-C target yet. A new 'glycin' feature option lets the build go without
+it. Nautilus then decodes loadable icons with GdkPixbuf in-process, and the
+custom icon picker reads the chosen file the same way and offers the MIME
+types of GdkPixbuf's loaders. Thumbnails come from the external
+thumbnailers in either case. The image properties page in the
+properties dialog needs glycin and is not built without it.
+
+Nautilus also reads localsearch's settings schema at start-up and aborts
+when it is missing. It now opens those settings only if the schema is
+installed; without it no folder counts as indexed, and search walks the
+folders themselves.
+
+diff --git a/extensions/meson.build b/extensions/meson.build
+index a10349c..60dbb15 100644
+--- a/extensions/meson.build
++++ b/extensions/meson.build
+@@ -1,2 +1,5 @@
+-subdir('image-properties')
++# The image properties page reads images through glycin.
++if glycin.found()
++  subdir('image-properties')
++endif
+ subdir('audio-video-properties')
+diff --git a/meson.build b/meson.build
+index cdda16a..baaf611 100644
+--- a/meson.build
++++ b/meson.build
+@@ -113,8 +113,8 @@ subproject('libgxdp',
+ gio = dependency('gio-2.0', version: glib_ver)
+ gio_unix = dependency('gio-unix-2.0', version: glib_ver)
+ glib = dependency('glib-2.0', version: glib_ver)
+-glycin = dependency('glycin-2', version: '>= 2')
+-glycin_gtk4 = dependency('glycin-gtk4-2', version: '>= 2')
++glycin = dependency('glycin-2', version: '>= 2', required: get_option('glycin'))
++glycin_gtk4 = dependency('glycin-gtk4-2', version: '>= 2', required: get_option('glycin'))
+ gmodule = dependency('gmodule-no-export-2.0', version: glib_ver)
+ gnome_autoar = dependency('gnome-autoar-0', version: '>= 0.4.4')
+ gnome_desktop = dependency('gnome-desktop-4', version: '>= 43')
+@@ -178,6 +178,7 @@ conf.set_quoted('VERSION', version_string)
+ 
+ conf.set('HAVE_SELINUX', selinux.found())
+ conf.set('HAVE_CLOUDPROVIDERS', cloudproviders.found())
++conf.set('HAVE_GLYCIN', glycin.found() and glycin_gtk4.found())
+ 
+ conf.set('HAVE_MALLOC_TRIM', cc.has_function('malloc_trim'))
+ 
+diff --git a/meson_options.txt b/meson_options.txt
+index 54e9687..53e808e 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -73,3 +73,9 @@ option(
+   value: '',
+   description: 'Build with specified application ID',
+ )
++option(
++  'glycin',
++  type: 'feature',
++  value: 'enabled',
++  description: 'Load images through glycin; without it, through GdkPixbuf'
++)
+diff --git a/src/nautilus-global-preferences.c b/src/nautilus-global-preferences.c
+index eaf6401..6cfc55e 100644
+--- a/src/nautilus-global-preferences.c
++++ b/src/nautilus-global-preferences.c
+@@ -109,7 +109,12 @@ nautilus_global_preferences_init (void)
+     gnome_lockdown_preferences = g_settings_new ("org.gnome.desktop.lockdown");
+     gnome_interface_preferences = g_settings_new ("org.gnome.desktop.interface");
+     gnome_privacy_preferences = g_settings_new ("org.gnome.desktop.privacy");
+-    localsearch_preferences = g_settings_new ("org.freedesktop.Tracker3.Miner.Files");
++    /* localsearch, the file indexer, installs this schema. Without it no
++     * folder is indexed, and search walks the folders themselves. */
++    if (check_schema_available ("org.freedesktop.Tracker3.Miner.Files"))
++    {
++        localsearch_preferences = g_settings_new ("org.freedesktop.Tracker3.Miner.Files");
++    }
+ 
+     if (check_schema_available (FILE_SHARING_SCHEMA_ID) &&
+         check_schema_available (FILE_SHARING_SERVICE_SCHEMA_ID))
+diff --git a/src/nautilus-icon-info.c b/src/nautilus-icon-info.c
+index bee1164..1c13ea5 100644
+--- a/src/nautilus-icon-info.c
++++ b/src/nautilus-icon-info.c
+@@ -20,8 +20,11 @@
+ #include "nautilus-enums.h"
+ #include <nautilus-hash-queue.h>
+ 
++#include <config.h>
++#ifdef HAVE_GLYCIN
+ #include <glycin.h>
+ #include <glycin-gtk4.h>
++#endif
+ 
+ static GtkIconPaintable *
+ lookup_themed_icon (GIcon *icon,
+@@ -354,6 +357,29 @@ nautilus_icon_info_lookup (GIcon *icon,
+         g_autoptr (GInputStream) stream = g_loadable_icon_load (G_LOADABLE_ICON (icon),
+                                                                 size * scale,
+                                                                 NULL, NULL, NULL);
++#ifndef HAVE_GLYCIN
++        /* Without glycin the icon is decoded in-process by GdkPixbuf. */
++        if (stream)
++        {
++            g_autoptr (GdkPixbuf) pixbuf =
++                gdk_pixbuf_new_from_stream_at_scale (stream, size * scale, size * scale,
++                                                     TRUE, NULL, NULL);
++
++            if (pixbuf != NULL)
++            {
++                double iw = gdk_pixbuf_get_width (pixbuf);
++                double ih = gdk_pixbuf_get_height (pixbuf);
++                double scale_factor = MIN ((double) size / iw, (double) size / ih);
++                g_autoptr (GdkTexture) texture = gdk_texture_new_for_pixbuf (pixbuf);
++                g_autoptr (GtkSnapshot) snapshot = gtk_snapshot_new ();
++
++                gdk_paintable_snapshot (GDK_PAINTABLE (texture),
++                                        GDK_SNAPSHOT (snapshot),
++                                        iw * scale_factor, ih * scale_factor);
++                paintable = gtk_snapshot_to_paintable (snapshot, NULL);
++            }
++        }
++#else
+         if (stream)
+         {
+             g_autoptr (GlyLoader) loader = gly_loader_new_for_stream (stream);
+@@ -387,6 +413,7 @@ nautilus_icon_info_lookup (GIcon *icon,
+                 }
+             }
+         }
++#endif
+ 
+         if (paintable == NULL)
+         {
+diff --git a/src/nautilus-localsearch-utilities.c b/src/nautilus-localsearch-utilities.c
+index d22b5d9..69fbbbd 100644
+--- a/src/nautilus-localsearch-utilities.c
++++ b/src/nautilus-localsearch-utilities.c
+@@ -225,6 +225,11 @@ get_tracker_locations (const gchar *key)
+     gint idx;
+     GFile *location;
+ 
++    if (localsearch_preferences == NULL)
++    {
++        return NULL;
++    }
++
+     locations = g_settings_get_strv (localsearch_preferences, key);
+ 
+     for (idx = 0; locations[idx] != NULL; idx++)
+diff --git a/src/nautilus-properties.c b/src/nautilus-properties.c
+index c14c594..d9fdd59 100644
+--- a/src/nautilus-properties.c
++++ b/src/nautilus-properties.c
+@@ -25,7 +25,10 @@
+ #include <gdk/gdkkeysyms.h>
+ #include <gio/gunixmounts.h>
+ #include <glib/gi18n.h>
++#include <config.h>
++#ifdef HAVE_GLYCIN
+ #include <glycin.h>
++#endif
+ #include <gtk/gtk.h>
+ #include <nautilus-extension.h>
+ #include <string.h>
+@@ -615,14 +618,18 @@ reset_icon (NautilusPropertiesWidget *self)
+ }
+ 
+ static void
+-icon_loaded (GlyLoader                *loader,
++icon_loaded (GObject                  *source,
+              GAsyncResult             *result,
+              NautilusPropertiesWidget *self)
+ {
+     NautilusFile *file = get_file (self);
+     g_autoptr (GError) error = NULL;
+     g_autoptr (GFile) icon_location = g_steal_pointer (&self->icon_pending_location);
+-    g_autoptr (GlyImage) image = gly_loader_load_finish (loader, result, &error);
++#ifdef HAVE_GLYCIN
++    g_autoptr (GlyImage) image = gly_loader_load_finish (GLY_LOADER (source), result, &error);
++#else
++    g_autoptr (GdkPixbuf) image = gdk_pixbuf_new_from_stream_finish (result, &error);
++#endif
+ 
+     gtk_stack_set_visible_child (self->icon_stack, self->icon_overlay);
+ 
+@@ -655,7 +662,20 @@ static void
+ set_icon (NautilusPropertiesWidget *self,
+           GFile                    *location)
+ {
++#ifdef HAVE_GLYCIN
+     g_autoptr (GlyLoader) loader = gly_loader_new (location);
++#else
++    g_autoptr (GError) error = NULL;
++    g_autoptr (GFileInputStream) stream = g_file_read (location, NULL, &error);
++
++    if (stream == NULL)
++    {
++        nautilus_show_ok_dialog (_("Cannot Use This File"),
++                                 _("You can only use local images as custom icons."),
++                                 GTK_WIDGET (self));
++        return;
++    }
++#endif
+ 
+     if (self->icon_cancellable != NULL)
+     {
+@@ -666,7 +686,12 @@ set_icon (NautilusPropertiesWidget *self,
+     g_set_object (&self->icon_pending_location, location);
+ 
+     gtk_stack_set_visible_child_name (self->icon_stack, "loading");
++#ifdef HAVE_GLYCIN
+     gly_loader_load_async (loader, self->icon_cancellable, (GAsyncReadyCallback) icon_loaded, self);
++#else
++    gdk_pixbuf_new_from_stream_async (G_INPUT_STREAM (stream), self->icon_cancellable,
++                                      (GAsyncReadyCallback) icon_loaded, self);
++#endif
+ }
+ 
+ static void
+@@ -3985,7 +4010,19 @@ select_image_button_callback (GtkWidget                *widget,
+ {
+     g_autoptr (GtkFileDialog) dialog = gtk_file_dialog_new ();
+     g_autoptr (GtkFileFilter) filter = gtk_file_filter_new ();
++#ifdef HAVE_GLYCIN
+     g_auto (GStrv) mime_types = gly_loader_get_mime_types ();
++#else
++    g_autoptr (GStrvBuilder) mime_builder = g_strv_builder_new ();
++    g_autoptr (GSList) formats = gdk_pixbuf_get_formats ();
++
++    for (GSList *l = formats; l != NULL; l = l->next)
++    {
++        g_auto (GStrv) format_types = gdk_pixbuf_format_get_mime_types (l->data);
++        g_strv_builder_addv (mime_builder, (const char **) format_types);
++    }
++    g_auto (GStrv) mime_types = g_strv_builder_end (mime_builder);
++#endif
+     NautilusFile *file = get_file (self);
+ 
+     gtk_file_dialog_set_title (dialog, _("Select Custom Icon"));
