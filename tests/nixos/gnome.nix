@@ -127,7 +127,41 @@ pkgs.testers.runNixOSTest {
             # gtk4-widget-factory, GTK 4's demo of every widget, is the first
             # application window.
             pkgs.gtk4-demos.dev
+            # WebKit's own MiniBrowser, the first browser window.
+            (pkgs.writeShellScriptBin "minibrowser" ''
+              exec ${pkgs.webkitgtk_6_0}/libexec/webkitgtk-6.0/MiniBrowser "$@"
+            '')
           ];
+          # The VM has no network, so the browser loads this page. Its script,
+          # gradient and inline SVG exercise JavaScriptCore and WebKit's
+          # renderer.
+          environment.etc."filc-web/index.html".text = ''
+            <!doctype html>
+            <html><head><meta charset="utf-8"><title>Fil-C WebKit</title>
+            <style>
+              body { font-family: Cantarell, sans-serif; margin: 0; padding: 48px;
+                     background: linear-gradient(135deg, #1e3c72, #7e5bef); color: white; }
+              h1 { font-size: 44px; margin: 0 0 16px; }
+              p { font-size: 22px; }
+              #js { font-weight: bold; color: #ffe066; }
+            </style></head>
+            <body>
+              <h1>Memory-safe WebKit</h1>
+              <p>WebKitGTK 2.44.3, compiled with Fil-C, rendered this page in a NixOS VM.</p>
+              <p>JavaScriptCore says: <span id="js">not run</span></p>
+              <svg width="220" height="220" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="45" fill="#ffffff22" stroke="white" stroke-width="3"/>
+                <polygon points="50,12 83,72 17,72" fill="#ffe066"/>
+              </svg>
+              <script>
+                let primes = [];
+                for (let n = 2; primes.length < 10; n++)
+                  if (primes.every(p => n % p)) primes.push(n);
+                document.getElementById("js").textContent =
+                  "the first ten primes are " + primes.join(", ");
+              </script>
+            </body></html>
+          '';
           environment.sessionVariables = {
             GBM_ALWAYS_SOFTWARE = "true";
             NIR_DEBUG = "novalidate";
@@ -159,6 +193,17 @@ pkgs.testers.runNixOSTest {
         machine.screenshot("3-app")
         print(machine.succeed("cat /tmp/app.log || true"))
         machine.succeed("pgrep -u alice gtk4-widget")
+        machine.succeed("pkill -u alice gtk4-widget")
+
+        machine.succeed(
+            "su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 "
+            "nohup minibrowser file:///etc/filc-web/index.html > /tmp/browser.log 2>&1 &'"
+        )
+        machine.wait_until_succeeds("pgrep -u alice WebKitWebProces", timeout=120)
+        machine.sleep(120)
+        machine.screenshot("4-browser")
+        print(machine.succeed("cat /tmp/browser.log || true"))
+        machine.succeed("pgrep -u alice MiniBrowser")
       ''
     else
       ''
