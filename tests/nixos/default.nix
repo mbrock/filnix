@@ -265,4 +265,11 @@ lib.mapAttrs (_: withFilc) {
     inherit pkgs filcModule filnix;
     release = 51;
   };
+  # The same machine booting to GDM 51 and a GNOME 51 session.
+  gnome51-gdm = import ./gnome.nix {
+    inherit pkgs filcModule filnix;
+    release = 51;
+    gdm = true;
+    video = false;
+  };
 }

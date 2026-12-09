@@ -299,6 +299,9 @@ pkgs.testers.runNixOSTest {
         print(machine.succeed("cat /tmp/app.log || true"))
         machine.succeed("pgrep -u alice gtk4-widget")
         machine.succeed("pkill -u alice gtk4-widget")
+      ''
+      # GNOME 51 has no browser until WebKitGTK 2.54 lands.
+      + pkgs.lib.optionalString (!gnome51) ''
 
         machine.wait_for_unit("lighttpd.service")
         machine.succeed(
