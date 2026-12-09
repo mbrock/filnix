@@ -33,6 +33,23 @@ pkgs.testers.runNixOSTest {
 
   nodes.machine =
     { lib, pkgs, ... }:
+    let
+      # A test CA and a certificate for filc.test that it signs.
+      testTls =
+        pkgs.buildPackages.runCommand "filc-test-tls"
+          { nativeBuildInputs = [ pkgs.buildPackages.openssl ]; }
+          ''
+            mkdir $out && cd $out
+            openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+              -subj "/CN=Fil-C test CA" -keyout ca.key -out ca.crt
+            openssl req -newkey rsa:2048 -nodes -subj "/CN=filc.test" \
+              -keyout server.key -out server.csr
+            printf 'subjectAltName=DNS:filc.test\nextendedKeyUsage=serverAuth\n' > ext
+            openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key \
+              -CAcreateserial -days 3650 -extfile ext -out server.crt
+            chmod 644 server.key
+          '';
+    in
     {
       imports = [ filcModule ];
       config = lib.mkMerge [
@@ -98,8 +115,30 @@ pkgs.testers.runNixOSTest {
                       picture-uri = wallpaper;
                       picture-uri-dark = wallpaper;
                     };
+                  # Epiphany holds every page load until it has fetched its
+                  # ad-block filters, and the VM has no network.
+                  settings."org/gnome/epiphany/web".enable-adblock = false;
                 }
               ];
+
+              # The browser loads the test page over HTTPS from lighttpd on
+              # this machine, as filc.test, with a certificate from a test CA
+              # that the system trusts. The certificates are data, made on
+              # the build machine.
+              networking.hosts."127.0.0.1" = [ "filc.test" ];
+              security.pki.certificateFiles = [ "${testTls}/ca.crt" ];
+              services.lighttpd = {
+                enable = true;
+                document-root = "/etc/filc-web";
+                extraConfig = ''
+                  server.modules += ("mod_openssl")
+                  $SERVER["socket"] == ":443" {
+                    ssl.engine = "enable"
+                    ssl.pemfile = "${testTls}/server.crt"
+                    ssl.privkey = "${testTls}/server.key"
+                  }
+                '';
+              };
               # The display manager turns on NixOS's graphical-desktop defaults.
               # PipeWire and speech-dispatcher are not ported (the shell's volume
               # control uses the PulseAudio client library), and the fonts come
@@ -127,6 +166,8 @@ pkgs.testers.runNixOSTest {
             # gtk4-widget-factory, GTK 4's demo of every widget, is the first
             # application window.
             pkgs.gtk4-demos.dev
+            # GNOME Web, the browser.
+            pkgs.epiphany
             # WebKit's own MiniBrowser, the first browser window.
             # GTK reads its text scaling from GSettings. Without the schema,
             # gtk-xft-dpi stays -1 and WebKit's text zoom, dpi / 96, makes
@@ -154,6 +195,7 @@ pkgs.testers.runNixOSTest {
               <h1>Memory-safe WebKit</h1>
               <p>WebKitGTK 2.44.3, compiled with Fil-C, rendered this page in a NixOS VM.</p>
               <p>JavaScriptCore says: <span id="js">not run</span></p>
+              <p>This page came over <span id="proto">?</span></p>
               <svg width="220" height="220" viewBox="0 0 100 100">
                 <circle cx="50" cy="50" r="45" fill="#ffffff22" stroke="white" stroke-width="3"/>
                 <polygon points="50,12 83,72 17,72" fill="#ffe066"/>
@@ -164,6 +206,8 @@ pkgs.testers.runNixOSTest {
                   if (primes.every(p => n % p)) primes.push(n);
                 document.getElementById("js").textContent =
                   "the first ten primes are " + primes.join(", ");
+                document.getElementById("proto").textContent =
+                  location.protocol == "https:" ? "HTTPS from " + location.host : location.protocol;
                 // GTK draws the window title, so it stays readable even when
                 // WebKit's own text rendering is wrong.
                 const h1 = document.querySelector("h1");
@@ -206,18 +250,19 @@ pkgs.testers.runNixOSTest {
         machine.succeed("pgrep -u alice gtk4-widget")
         machine.succeed("pkill -u alice gtk4-widget")
 
+        machine.wait_for_unit("lighttpd.service")
         machine.succeed(
             "su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 "
-            "nohup minibrowser file:///etc/filc-web/index.html > /tmp/browser.log 2>&1 &'"
+            "nohup epiphany https://filc.test/ > /tmp/browser.log 2>&1 &'"
         )
         machine.wait_until_succeeds("pgrep -u alice WebKitWebProces", timeout=120)
-        machine.sleep(120)
+        machine.sleep(150)
         # Leave the overview so the window shows at full size.
         machine.send_key("esc")
         machine.sleep(5)
         machine.screenshot("4-browser")
         print(machine.succeed("cat /tmp/browser.log || true"))
-        machine.succeed("pgrep -u alice MiniBrowser")
+        machine.succeed("pgrep -u alice epiphany")
       ''
     else
       ''
