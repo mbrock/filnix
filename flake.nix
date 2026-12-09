@@ -325,6 +325,8 @@
               apps-vte = pkgsFilcGnome51.gnome51-apps-tests.vte;
               apps-nautilus = pkgsFilcGnome51.gnome51-apps-tests.nautilus;
               apps-gnome-console = pkgsFilcGnome51.gnome51-apps-tests.gnome-console;
+              # GDM 51 takes org.gnome.DisplayManager on a private system bus.
+              gdm-daemon = pkgsFilcGnome51.gnome51-gdm-tests.daemon;
               # js140 on regex, Intl and GC stress; see gnome/51/tests.
               spidermonkey = pkgsFilcGnome51.spidermonkey_140.tests.run;
               # gjs 1.90: GObject, Gio, GError and GC; then a GTK 4 window.

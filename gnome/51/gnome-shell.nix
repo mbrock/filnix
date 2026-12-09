@@ -51,6 +51,7 @@
   ibus,
   upower,
   gdm,
+  gnome-autoar,
   json-glib,
   shared-mime-info,
   atk,
@@ -180,6 +181,8 @@ stdenv.mkDerivation (finalAttrs: {
 
     # misc/dependencies.js imports Gdm even outside the login screen.
     gdm
+    # ui/init.js imports GnomeAutoar, which extension installs unpack with.
+    gnome-autoar
 
     # The screencast service imports Gst.
     gst_all_1.gstreamer
