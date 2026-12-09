@@ -272,6 +272,11 @@ pkgs.testers.runNixOSTest {
     machine.sleep(60)
     machine.screenshot("2-shell-started")
   ''
+  # Until the GNOME 51 shell keeps running, its log matters most.
+  + pkgs.lib.optionalString gnome51 ''
+    print(machine.succeed("${shellLog} || true"))
+    machine.succeed("pgrep -u alice gnome-shell")
+  ''
   + (
     if gdm then
       ''
