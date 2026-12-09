@@ -1,0 +1,10 @@
+<block id="b-2026-12-09-filc-glibc-tgmath" kind="finding" actor="T-01a25bea-7661-7062-9484-8f963787d71f" model="anthropic/claude-opus-5-5" created="2026-12-09T18:53:00Z">
+  <title>Fil-C's glibc headers reject &lt;tgmath.h&gt;</title>
+  <about path="compiler/filc.nix"/>
+  <tag name="glibc"/>
+  <p>A file that only includes <c>&lt;tgmath.h&gt;</c> fails to compile with both the release compiler (v0.687) and the staging compiler. Fil-C's glibc headers declare <c>_Float64x</c> but not <c>_Float128</c>, and glibc's <c>tgmath.h</c> refuses that combination with "Unsupported combination of types for &lt;tgmath.h&gt;" at line 66. Any package that includes the header fails the same way. GTK 4.24 includes it in three files; the GNOME 51 port uses <c>&lt;math.h&gt;</c> there under Fil-C instead.</p>
+  <claim status="tested" check="echo '#include &lt;tgmath.h&gt;' &gt; t.c; clang -c t.c, with filcc and filcc-staging">
+    <p>Both compilers stop with the "Unsupported combination of types" error from glibc's tgmath.h.</p>
+  </claim>
+  <p>The fix belongs in the Fil-C glibc headers, which are part of the toolchain.</p>
+</block>
