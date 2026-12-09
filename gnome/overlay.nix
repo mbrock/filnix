@@ -151,17 +151,8 @@ final: prev: {
     ) old.buildInputs;
   });
 
-  # librsvg is Rust, and this toolchain has no Fil-C Rust yet. GTK apps'
-  # wrapGAppsHook3/4 propagate the target set's librsvg as an SVG loader, so
-  # every graphical package would build rustc. Until the Rust port lands,
-  # librsvg is an empty package: SVG icons do not load, and a package that
-  # really links librsvg fails to find it rather than building Rust.
-  librsvg = final.runCommand "librsvg-unavailable" {
-    outputs = [
-      "out"
-      "dev"
-    ];
-  } "mkdir -p $out $dev";
+  # librsvg is Rust: Pizlix's 2.58.3, built by a Fil-C rustc (./rust.nix).
+  librsvg = final.callPackage ./librsvg.nix { };
 
   # geoclue's modem sources pull in ModemManager and libqmi; a VM has no
   # modem, and Nixpkgs already turns these sources off on Darwin.
