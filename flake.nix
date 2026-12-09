@@ -168,6 +168,13 @@
             ];
           };
 
+          # The GNOME 46 desktop (gnome/overlay.nix). Staging only: llvmpipe
+          # needs the runtime's LLVM JIT.
+          pkgsFilcGnome = mkPkgsFilc {
+            staging = true;
+            crossOverlays = [ (import ./gnome/overlay.nix) ];
+          };
+
           filc-shell-stuff = import ./shells/world.nix {
             inherit
               pkgs
@@ -280,6 +287,8 @@
             staging-llvm-jit = import ./tests/llvm-jit.nix {
               pkgsFilc = pkgsFilcStaging;
             };
+            # GLES2 on Mesa's llvmpipe, whose shaders the runtime's JIT compiles.
+            gnome-llvmpipe = pkgsFilcGnome.callPackage ./gnome/tests/llvmpipe.nix { };
             staging-sealed-closures = import ./tests/sealed-closures.nix {
               pkgsFilc = pkgsFilcStaging;
             };
@@ -712,7 +721,12 @@
 
           # Export the full cross-compiled package sets
           legacyPackages.${system} = {
-            inherit pkgsFilc pkgsFilcStaging pkgsFilcSystem;
+            inherit
+              pkgsFilc
+              pkgsFilcStaging
+              pkgsFilcGnome
+              pkgsFilcSystem
+              ;
             # A package set, not a derivation; .#rubyWithGem.<gem> still works.
             inherit rubyWithGem;
             # NixOS VM tests of Fil-C systems; see tests/nixos/default.nix.
