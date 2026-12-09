@@ -1,0 +1,42 @@
+diff -ru a/src/gbm/gbm-symbols.txt b/src/gbm/gbm-symbols.txt
+--- a/src/gbm/gbm-symbols.txt
++++ b/src/gbm/gbm-symbols.txt
+@@ -33,6 +33,7 @@
+ gbm_surface_create_with_modifiers
+ gbm_surface_create_with_modifiers2
+ gbm_surface_destroy
++gbm_surface_get_format
+ gbm_surface_has_free_buffers
+ gbm_surface_lock_front_buffer
+ gbm_surface_release_buffer
+diff -ru a/src/gbm/main/gbm.c b/src/gbm/main/gbm.c
+--- a/src/gbm/main/gbm.c
++++ b/src/gbm/main/gbm.c
+@@ -792,6 +792,14 @@
+    return surf->gbm->v0.surface_has_free_buffers(surf);
+ }
+ 
++/* Fil-C: lets libEGL read a surface's format without dereferencing the
++ * surface object itself. */
++GBM_EXPORT uint32_t
++gbm_surface_get_format(struct gbm_surface *surf)
++{
++   return surf->v0.format;
++}
++
+ /* The two GBM_BO_FORMAT_[XA]RGB8888 formats alias the GBM_FORMAT_*
+  * formats of the same name. We want to accept them whenever someone
+  * has a GBM format, but never return them to the user. */
+diff -ru a/src/gbm/main/gbm.h b/src/gbm/main/gbm.h
+--- a/src/gbm/main/gbm.h
++++ b/src/gbm/main/gbm.h
+@@ -525,6 +525,9 @@
+ int
+ gbm_surface_has_free_buffers(struct gbm_surface *surface);
+ 
++uint32_t
++gbm_surface_get_format(struct gbm_surface *surface);
++
+ void
+ gbm_surface_destroy(struct gbm_surface *surface);
+ 
