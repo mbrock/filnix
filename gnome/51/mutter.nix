@@ -107,6 +107,8 @@ stdenv.mkDerivation (finalAttrs: {
     libxcvt
     wayland-scanner
     buildPackages.python3
+    # rst2man, for the man pages mutter 51 always builds.
+    buildPackages.python3Packages.docutils
     gobject-introspection
     glib
   ];

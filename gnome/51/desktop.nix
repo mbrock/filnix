@@ -10,6 +10,21 @@ final: prev: {
 
   mutter = final.callPackage ./mutter.nix { };
 
+  gnome-shell = final.callPackage ./gnome-shell.nix { };
+
+  # mutter 51 needs libinput 1.31; the release port pins 1.29.1. This is
+  # Nixpkgs' own recipe with the port's version-script flag, which the
+  # Fil-C driver takes directly. Its tests, whose registry the 1.29 port
+  # rewrites, are not built here.
+  libinput =
+    (final.callPackage "${final.path}/pkgs/by-name/li/libinput/package.nix" {
+      luaSupport = false;
+      wacomSupport = false;
+    }).overrideAttrs
+      (old: {
+        patches = (old.patches or [ ]) ++ [ ./patches/libinput-1.31.3.patch ];
+      });
+
   # The symbol maps must also export the pizlonated_ aliases that callers
   # link against. GNOME 51 dropped gnome-rr, whose GType fix Pizlix's 44.5
   # patch also carried, and added gnome-qr, whose map needs the same export.
@@ -46,6 +61,12 @@ final: prev: {
         "libxfixes"
       ])
     ) old.buildInputs;
+    # The daemon asserts that NetworkManager is required on Linux; it only
+    # serves the sharing plugin, which works without it.
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace meson.build --replace-fail \
+        "assert(enable_network_manager or not host_is_linux, 'NetworkManager support is not optional on Linux platforms')" ""
+    '';
     mesonFlags = old.mesonFlags ++ [
       (final.lib.mesonBool "network_manager" false)
       (final.lib.mesonBool "wwan" false)
