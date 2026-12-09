@@ -139,4 +139,49 @@ in
         "echo kgx says \$((6 * 7)) > $TMPDIR/kgx.out; sleep 600"'';
     ready = "grep -qx \"kgx says 42\" \"$TMPDIR/kgx.out\" 2>/dev/null";
   };
+  # GNOME Text Editor moves the cursor to a position given on its command
+  # line only after the file has loaded into the source view, and logs it.
+  gnome-text-editor = application {
+    name = "gnome-text-editor";
+    start = ''
+      printf 'int\nmain (void)\n{\n  return 0;\n}\n' > "$TMPDIR/check.c"
+      G_MESSAGES_DEBUG=all ${pkgsFilc.gnome-text-editor}/bin/gnome-text-editor \
+        --standalone "$TMPDIR/check.c" +2:3'';
+    ready = "grep -q \"Moving cursor to requested position 2:3\" app.log";
+  };
+  # gnome-keyring creates and unlocks a login keyring from a password on
+  # standard input, then stores a secret that libsecret's secret-tool reads
+  # back over D-Bus, all in Fil-C.
+  gnome-keyring = pkgsFilc.stdenv.mkDerivation {
+    name = "filc-gnome-keyring-check";
+    dontUnpack = true;
+    buildPhase = ''
+      export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/runtime"
+      mkdir -p "$HOME"
+      mkdir -m 700 "$XDG_RUNTIME_DIR"
+      cat > session.sh <<'EOF'
+      set -eu
+      printf password | ${pkgsFilc.gnome-keyring}/bin/gnome-keyring-daemon \
+        --unlock --daemonize --components=secrets > daemon.log
+      printf 'forty-two' | ${pkgsFilc.libsecret}/bin/secret-tool store \
+        --label=check service filnix
+      ${pkgsFilc.libsecret}/bin/secret-tool lookup service filnix > secret
+      EOF
+      ${pkgs.dbus}/bin/dbus-run-session \
+        --dbus-daemon=${pkgs.dbus}/bin/dbus-daemon \
+        --config-file=${pkgs.dbus}/share/dbus-1/session.conf \
+        -- ${pkgs.bash}/bin/bash session.sh
+      test "$(cat secret)" = forty-two
+      ls "$HOME/.local/share/keyrings"
+    '';
+    installPhase = "cp secret $out";
+  };
+  # Settings logs how long a panel took to open once it is in the window.
+  # The Background panel draws its wallpapers through the GdkPixbuf loaders
+  # that Settings' wrapper names.
+  gnome-control-center = application {
+    name = "gnome-control-center";
+    start = "G_MESSAGES_DEBUG=all ${pkgsFilc.gnome-control-center}/bin/gnome-control-center background";
+    ready = "grep -q \"Time to open panel 'background'\" app.log";
+  };
 }

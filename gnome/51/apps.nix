@@ -2,7 +2,23 @@
 # libadwaita, libportal, VTE and the GNOME Console terminal. GTK 4 draws with
 # Mesa's llvmpipe, which compiles shaders with Fil-C's LLVM JIT, so each
 # application is linked with -enable-filc-jit, as GTK 4's demos are.
-final: prev: {
+final: prev:
+let
+  # The GdkPixbuf loaders Nixpkgs gives Settings and the portal for desktop
+  # backgrounds, without JPEG XL's, whose library needs gperftools and
+  # libunwind.
+  backgroundLoaders = ''
+    export GDK_PIXBUF_MODULE_FILE="${
+      final.gnome._gdkPixbufCacheBuilder_DO_NOT_USE {
+        extraLoaders = [
+          final.librsvg
+          final.webp-pixbuf-loader
+        ];
+      }
+    }"
+  '';
+in
+{
   # Pizlix's libadwaita patch exports the pizlonated_ names through the
   # library's version script. Without it the renamed functions stay local
   # and nothing can link against libadwaita. libportal and AppStream keep
@@ -136,6 +152,189 @@ final: prev: {
         --prefix XDG_DATA_DIRS : "${final.shared-mime-info}/share"
       )
     '';
+    env = (old.env or { }) // {
+      NIX_CFLAGS_LINK = "-enable-filc-jit";
+    };
+  });
+
+  # gnome-keyring 51, which Nixpkgs still has at 50, with Pizlix's 46.2
+  # patch carried over (see ./patches/gnome-keyring-51.1.patch).
+  gnome-keyring = prev.gnome-keyring.overrideAttrs (old: {
+    version = "51.1";
+    src = final.fetchurl {
+      url = "mirror://gnome/sources/gnome-keyring/51/gnome-keyring-51.1.tar.xz";
+      hash = "sha256-3+etxYdu8GcOfropB3mb27iHXOWLtCCOGlIWm9FqR8o=";
+    };
+    patches = (old.patches or [ ]) ++ [ ./patches/gnome-keyring-51.1.patch ];
+  });
+
+  # gcr 3, the GTK 3 gcr that gnome-keyring uses, with Pizlix's gcr 4.3
+  # patch carried over (see ./patches/gcr-3.41.2.patch). As in gcr 4.4, the
+  # gck tests call the private egg helpers that patch hides, so they are not
+  # built; a cross build would not run them.
+  gcr_3 = prev.gcr_3.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./patches/gcr-3.41.2.patch ];
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace gck/meson.build \
+        --replace-fail "foreach _test : gck_test_names" "foreach _test : []"
+    '';
+  });
+
+  # udisks, which Settings uses for disk sizes, reaches libblockdev, whose
+  # lvm-cache-stats tool calls thin-provisioning-tools' Rust programs.
+  # Those have no Fil-C build, so that tool's PATH gets an empty stand-in.
+  libblockdev = prev.libblockdev.override {
+    thin-provisioning-tools = final.emptyDirectory;
+  };
+
+  # libiscsi, for udisks' iSCSI module, builds with -Werror. Its SCSI
+  # parsers read 16-bit fields through casts of byte pointers, which clang
+  # warns about for alignment; Fil-C checks those reads' bounds either way.
+  libiscsi = prev.libiscsi.overrideAttrs (old: {
+    env = (old.env or { }) // {
+      NIX_CFLAGS_COMPILE = "-Wno-error=cast-align";
+    };
+  });
+
+  # gvfs, which GNOME Online Accounts uses for its file backends, without
+  # Samba, which needs libunwind and has no Fil-C build. gvfs then leaves
+  # its SMB backends out.
+  gvfs = prev.gvfs.override { samba = null; };
+
+  # libnvme's ioctl tests preload a mock ioctl that turns the command's
+  # integer addr field back into a pointer, which has no capability in
+  # Fil-C, and its Python tests load the Fil-C extension into the build
+  # machine's Python. Neither exercises the library as udisks uses it.
+  libnvme = prev.libnvme.overrideAttrs { doCheck = false; };
+
+  # PipeWire, which xdg-desktop-portal requires for its screencast and camera
+  # portals. The release port marks it broken because one test cancels a
+  # thread with pthread_cancel, which aborts under Fil-C. The library calls
+  # pthread_cancel only when a data loop sets loop.cancel, which neither
+  # xdg-desktop-portal nor WirePlumber does, so this set builds the port
+  # without its tests. It also builds without JACK: the bridge to a JACK
+  # server and PipeWire's own JACK library, whose jack_client_kill_thread is
+  # the other pthread_cancel caller. JACK 2 itself does not compile here,
+  # because the staging compiler rejects the pointer in its packed
+  # shared-memory records.
+  pipewire = prev.pipewire.overrideAttrs (old: {
+    buildInputs = builtins.filter (d: d != final.libjack2) old.buildInputs;
+    mesonFlags = old.mesonFlags ++ [
+      "-Djack=disabled"
+      "-Dpipewire-jack=disabled"
+    ];
+    doCheck = false;
+    meta = builtins.removeAttrs old.meta [ "filcBrokenReason" ] // {
+      broken = false;
+      badPlatforms = [ ];
+    };
+  });
+
+  # PortAudio and mpg123, which FFmpeg's libopenmpt plays and decodes
+  # through, without their JACK backends.
+  portaudio = prev.portaudio.overrideAttrs (old: {
+    buildInputs = builtins.filter (d: d != final.libjack2) old.buildInputs;
+  });
+  mpg123 = prev.mpg123.override { withJack = false; };
+
+  # GNOME Settings without the panels whose services this system does not
+  # build. Its patch adds options for the Network (with Wi-Fi and Mobile
+  # Network), Bluetooth, Printers and Color panels, which are off here. The
+  # GNOME 46 set replaces gnome-control-center with an empty stand-in in
+  # ../common.nix, so this calls Nixpkgs' recipe directly. Paths that
+  # Nixpkgs' patch fills in for the removed panels point at the system
+  # profile, where nothing answers.
+  gnome-control-center =
+    (final.callPackage
+      (prev.path + "/pkgs/by-name/gn/gnome-control-center/package.nix")
+      {
+        cups = "/run/current-system/sw";
+        networkmanagerapplet = "/run/current-system/sw";
+        gnome-color-manager = "/run/current-system/sw";
+        colord = null;
+        colord-gtk4 = null;
+        gnome-bluetooth = null;
+        networkmanager = null;
+        libnma-gtk4 = null;
+        modemmanager = null;
+        localsearch = null;
+        gnome-user-share = null;
+        gnome-remote-desktop = null;
+        samba = null;
+        libjxl = null;
+      }
+    ).overrideAttrs
+      (old: {
+        patches = old.patches ++ [ ./patches/gnome-control-center-51.1.patch ];
+        buildInputs = builtins.filter (
+          d: d != null && !builtins.isString d
+        ) old.buildInputs;
+        mesonFlags = (old.mesonFlags or [ ]) ++ [
+          "-Dnetwork=false"
+          "-Dbluetooth=false"
+          "-Dprinters=false"
+          "-Dcolor=false"
+          "-Dtests=false"
+        ];
+        doCheck = false;
+        postInstall = backgroundLoaders;
+        env = (old.env or { }) // {
+          NIX_CFLAGS_LINK = "-enable-filc-jit";
+        };
+      });
+
+  # GNOME Text Editor's source view. Fifteen signal parameters drop
+  # G_SIGNAL_TYPE_STATIC_SCOPE, which a pointer GType cannot take; GLib then
+  # copies those arguments, which is only slower. Its tests run on
+  # Broadway, as libadwaita's do.
+  gtksourceview5 = prev.gtksourceview5.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      grep -rl G_SIGNAL_TYPE_STATIC_SCOPE gtksourceview \
+        | xargs sed -i 's/ *| *G_SIGNAL_TYPE_STATIC_SCOPE//g'
+    '';
+    nativeCheckInputs = [
+      final.pkgsBuildBuild.dbus
+      final.pkgsBuildBuild.glibcLocalesUtf8
+    ];
+    checkPhase = ''
+      runHook preCheck
+      export XDG_RUNTIME_DIR="$TMPDIR/runtime" HOME="$TMPDIR"
+      mkdir -m 700 "$XDG_RUNTIME_DIR"
+      ${final.gtk4.out}/bin/gtk4-broadwayd :5 > broadway.log 2>&1 &
+      broadway_pid=$!
+      sleep 1
+      XDG_DATA_DIRS="$XDG_DATA_DIRS:${final.shared-mime-info}/share" \
+        GTK_A11Y=none GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 \
+        dbus-run-session \
+        --config-file=${final.pkgsBuildBuild.dbus}/share/dbus-1/session.conf \
+        meson test --no-rebuild --print-errorlogs --timeout-multiplier 10
+      kill "$broadway_pid"
+      runHook postCheck
+    '';
+  });
+
+  # The portal frontend without Flatpak, which it uses only for Flatpak's
+  # D-Bus interface descriptions and its tests, and which brings in OSTree,
+  # GJS and SpiderMonkey. Its tests are off, as Python cannot load the
+  # Fil-C libraries they mock.
+  xdg-desktop-portal = prev.xdg-desktop-portal.overrideAttrs (old: {
+    buildInputs = builtins.filter (d: d != final.flatpak) old.buildInputs;
+    mesonFlags = old.mesonFlags ++ [ "-Dflatpak-interfaces=disabled" ];
+    doCheck = false;
+  });
+
+  # The GNOME portal backend, whose recipe gets the same background loaders
+  # as Settings.
+  xdg-desktop-portal-gnome = prev.xdg-desktop-portal-gnome.overrideAttrs {
+    postInstall = backgroundLoaders;
+  };
+
+  # GNOME Text Editor, with upstream Fil-C's 46.3 animation fix carried over
+  # (see ./patches/gnome-text-editor-51.0.patch).
+  gnome-text-editor = prev.gnome-text-editor.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [
+      ./patches/gnome-text-editor-51.0.patch
+    ];
     env = (old.env or { }) // {
       NIX_CFLAGS_LINK = "-enable-filc-jit";
     };

@@ -1,0 +1,274 @@
+Subject: Build options for the Network, Bluetooth, Printers and Color panels
+Origin: Filnix
+Upstream-Status: Not submitted
+
+gnome-control-center requires NetworkManager, ModemManager,
+gnome-bluetooth, CUPS and colord, although its panel loader already
+builds the Network, Wi-Fi, Mobile Network and Bluetooth panels only on
+platforms that have them. Four boolean options, all on by default, now
+decide those panels: 'network' (Network, Wi-Fi and Mobile Network, and
+the default-applications page's calls and SMS rows), 'bluetooth',
+'printers' and 'color'. The Display panel lists colord among its
+dependencies but does not call it, so it builds either way.
+
+diff --git a/meson.build b/meson.build
+index 89f9998..d578b4d 100644
+--- a/meson.build
++++ b/meson.build
+@@ -22,6 +22,10 @@ control_center_gettext = meson.project_name() + '-2.0'
+ 
+ host_is_linux = host_machine.system().contains('linux')
+ host_is_linux_not_s390 = host_is_linux and not host_machine.cpu().contains('s390')
++build_network = host_is_linux and get_option('network')
++build_bluetooth = host_is_linux_not_s390 and get_option('bluetooth')
++build_printers = get_option('printers')
++build_color = get_option('color')
+ 
+ cc = meson.get_compiler('c')
+ 
+@@ -224,7 +228,7 @@ config_h.set('HAVE_GMOBILE', gmobile_dep.found(),
+ 
+ accounts_dep = dependency('accountsservice', version: '>= 26.27.3')
+ 
+-colord_dep = dependency('colord', version: '>= 0.1.34')
++colord_dep = dependency('colord', version: '>= 0.1.34', required: build_color)
+ gdk_pixbuf_dep = dependency('gdk-pixbuf-2.0', version: '>= 2.23.0')
+ gio_dep = dependency('gio-2.0')
+ glib_dep = dependency('glib-2.0', version: '>= 2.76.6')
+@@ -270,29 +274,35 @@ if cc.has_header_symbol('langinfo.h', '_NL_TIME_FIRST_WEEKDAY')
+                description: 'Define if langinfo.h supports _NL_TIME_FIRST_WEEKDAY')
+ endif
+ 
+-# Check for CUPS 1.4 or newer
+-cups_dep = dependency('cups', version : '>= 1.4', required: false)
+-assert(cups_dep.found(), 'CUPS 1.4 or newer not found')
++if build_printers
++  # Check for CUPS 1.4 or newer
++  cups_dep = dependency('cups', version : '>= 1.4', required: false)
++  assert(cups_dep.found(), 'CUPS 1.4 or newer not found')
+ 
+-# https://bugzilla.gnome.org/show_bug.cgi?id=696766
+-cups_cflags = []
+-if cups_dep.version().version_compare('>= 1.6')
+-  cups_cflags += '-D_PPD_DEPRECATED='
+-endif
++  # https://bugzilla.gnome.org/show_bug.cgi?id=696766
++  cups_cflags = []
++  if cups_dep.version().version_compare('>= 1.6')
++    cups_cflags += '-D_PPD_DEPRECATED='
++  endif
+ 
+-# cups headers
+-check_headers = [
+-  ['HAVE_CUPS_CUPS_H', 'cups/cups.h'],
+-  ['HAVE_CUPS_PPD_H', 'cups/ppd.h']
+-]
++  # cups headers
++  check_headers = [
++    ['HAVE_CUPS_CUPS_H', 'cups/cups.h'],
++    ['HAVE_CUPS_PPD_H', 'cups/ppd.h']
++  ]
+ 
+-foreach header: check_headers
+-  assert(cc.has_header(header[1], args: cups_cflags), 'CUPS headers not found: ' + header[1])
+-endforeach
++  foreach header: check_headers
++    assert(cc.has_header(header[1], args: cups_cflags), 'CUPS headers not found: ' + header[1])
++  endforeach
+ 
+-config_h.set10('HAVE_CUPS_HTTPCONNECT2',
+-               cc.has_function('httpConnect2', dependencies: cups_dep),
+-               description: 'Define if httpConnect2() is available in CUPS')
++  config_h.set10('HAVE_CUPS_HTTPCONNECT2',
++                 cc.has_function('httpConnect2', dependencies: cups_dep),
++                 description: 'Define if httpConnect2() is available in CUPS')
++endif
++config_h.set('BUILD_PRINTERS', build_printers,
++             description: 'Define to 1 to build the Printers panel')
++config_h.set('BUILD_COLOR', build_color,
++             description: 'Define to 1 to build the Color panel')
+ 
+ 
+ # IBus support
+@@ -347,7 +357,7 @@ ssh_socket_activation = get_option('ssh_socket_activation')
+ config_h.set('HAVE_SSH_SOCKET_ACTIVATION', ssh_socket_activation,
+              description: 'Whether SSH socket activation is enabled')
+ 
+-if host_is_linux
++if build_network
+   # ModemManager
+   mm_dep =  dependency('mm-glib', version: '>= 0.7')
+   # NetworkManager
+@@ -358,18 +368,19 @@ if host_is_linux
+     mm_dep,
+   ]
+ endif
+-config_h.set('BUILD_NETWORK', host_is_linux,
++config_h.set('BUILD_NETWORK', build_network,
+              description: 'Define to 1 to build the Network panel')
+-config_h.set('HAVE_NETWORK_MANAGER', host_is_linux,
++config_h.set('HAVE_NETWORK_MANAGER', build_network,
+              description: 'Define to 1 if NetworkManager is available')
+-config_h.set('BUILD_WWAN', host_is_linux,
++config_h.set('BUILD_WWAN', build_network,
+              description: 'Define to 1 to build the WWan panel')
+-config_h.set('HAVE_WWAN', host_is_linux,
++config_h.set('HAVE_WWAN', build_network,
+              description: 'Define to 1 if WWan is available')
+ 
+ if host_is_linux_not_s390
+-  # gnome-bluetooth
+-  gnome_bluetooth_dep = dependency('gnome-bluetooth-ui-3.0')
++  if build_bluetooth
++    gnome_bluetooth_dep = dependency('gnome-bluetooth-ui-3.0')
++  endif
+ 
+   libwacom_dep = dependency('libwacom', version: '>= 1.4')
+ 
+@@ -380,9 +391,9 @@ else
+   message('Bluetooth and Wacom panels will not be built (no USB support on this platform)')
+   message('Thunderbolt panel will not be built (not supported on this platform)')
+ endif
+-config_h.set('BUILD_BLUETOOTH', host_is_linux_not_s390,
++config_h.set('BUILD_BLUETOOTH', build_bluetooth,
+              description: 'Define to 1 to build the Bluetooth panel')
+-config_h.set('HAVE_BLUETOOTH', host_is_linux_not_s390,
++config_h.set('HAVE_BLUETOOTH', build_bluetooth,
+              description: 'Define to 1 if bluetooth support is available')
+ config_h.set('BUILD_WACOM', host_is_linux_not_s390,
+              description: 'Define to 1 to build the Wacom panel')
+diff --git a/meson_options.txt b/meson_options.txt
+index 4086ba1..bfb5020 100644
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -9,3 +9,7 @@ option('malcontent', type: 'boolean', value: false, description: 'build with mal
+ option('ssh_socket_activation', type: 'boolean', value: false, description: 'build with SSH socket activation support')
+ option('distributor_logo', type: 'string', description: 'absolute path to distributor logo for the About panel')
+ option('dark_mode_distributor_logo', type: 'string', description: 'absolute path to distributor logo dark mode variant')
++option('network', type: 'boolean', value: true, description: 'build the Network, Wi-Fi and Mobile Network panels (NetworkManager, ModemManager)')
++option('bluetooth', type: 'boolean', value: true, description: 'build the Bluetooth panel')
++option('printers', type: 'boolean', value: true, description: 'build the Printers panel (CUPS)')
++option('color', type: 'boolean', value: true, description: 'build the Color panel (colord)')
+diff --git a/panels/applications/meson.build b/panels/applications/meson.build
+index 8fdffd3..f8e9fc0 100644
+--- a/panels/applications/meson.build
++++ b/panels/applications/meson.build
+@@ -62,7 +62,7 @@ install_data(
+ 
+ deps = common_deps + [keyboard_shortcuts_dep]
+ 
+-if host_is_linux
++if build_network
+   deps += mm_dep
+ endif
+ 
+diff --git a/panels/meson.build b/panels/meson.build
+index 07c7733..d8c6c20 100644
+--- a/panels/meson.build
++++ b/panels/meson.build
+@@ -7,14 +7,12 @@ dependent_panels = [
+ panels = [
+   'applications',
+   'background',
+-  'color',
+   'display',
+   'mouse',
+   'multitasking',
+   'notifications',
+   'online-accounts',
+   'power',
+-  'printers',
+   'privacy',
+   'search',
+   'sharing',
+@@ -22,18 +20,26 @@ panels = [
+   'system',
+   'universal-access',
+   'wellbeing',
+-  'wwan',
+ ]
+ 
+-if host_is_linux
+-  panels += ['network']
++if build_color
++  panels += ['color']
++endif
++
++if build_printers
++  panels += ['printers']
++endif
++
++if build_network
++  panels += ['network', 'wwan']
++endif
++
++if build_bluetooth
++  panels += ['bluetooth']
+ endif
+ 
+ if host_is_linux_not_s390
+-  panels += [
+-    'bluetooth',
+-    'wacom'
+-  ]
++  panels += ['wacom']
+ endif
+ 
+ panels_list = []
+diff --git a/shell/cc-panel-loader.c b/shell/cc-panel-loader.c
+index d9cabff..8c6331f 100644
+--- a/shell/cc-panel-loader.c
++++ b/shell/cc-panel-loader.c
+@@ -36,7 +36,9 @@ extern GType cc_background_panel_get_type (void);
+ #ifdef BUILD_BLUETOOTH
+ extern GType cc_bluetooth_panel_get_type (void);
+ #endif /* BUILD_BLUETOOTH */
++#ifdef BUILD_COLOR
+ extern GType cc_color_panel_get_type (void);
++#endif /* BUILD_COLOR */
+ extern GType cc_date_time_panel_get_type (void);
+ extern GType cc_display_panel_get_type (void);
+ extern GType cc_keyboard_panel_get_type (void);
+@@ -49,7 +51,9 @@ extern GType cc_wifi_panel_get_type (void);
+ extern GType cc_notifications_panel_get_type (void);
+ extern GType cc_online_accounts_panel_get_type (void);
+ extern GType cc_power_panel_get_type (void);
++#ifdef BUILD_PRINTERS
+ extern GType cc_printers_panel_get_type (void);
++#endif /* BUILD_PRINTERS */
+ extern GType cc_privacy_panel_get_type (void);
+ extern GType cc_search_panel_get_type (void);
+ extern GType cc_sharing_panel_get_type (void);
+@@ -90,7 +94,9 @@ static CcPanelLoaderVtable default_panels[] = {
+ #ifdef BUILD_BLUETOOTH
+     PANEL_TYPE ("bluetooth", cc_bluetooth_panel_get_type, NULL),
+ #endif
++#ifdef BUILD_COLOR
+     PANEL_TYPE ("color", cc_color_panel_get_type, NULL),
++#endif
+     PANEL_TYPE ("display", cc_display_panel_get_type, NULL),
+     PANEL_TYPE ("keyboard", cc_keyboard_panel_get_type, NULL),
+     PANEL_TYPE ("mouse", cc_mouse_panel_get_type, NULL),
+@@ -102,7 +108,9 @@ static CcPanelLoaderVtable default_panels[] = {
+     PANEL_TYPE ("notifications", cc_notifications_panel_get_type, NULL),
+     PANEL_TYPE ("online-accounts", cc_online_accounts_panel_get_type, NULL),
+     PANEL_TYPE ("power", cc_power_panel_get_type, NULL),
++#ifdef BUILD_PRINTERS
+     PANEL_TYPE ("printers", cc_printers_panel_get_type, NULL),
++#endif
+     PANEL_TYPE ("privacy", cc_privacy_panel_get_type, NULL),
+     PANEL_TYPE ("search", cc_search_panel_get_type, NULL),
+     PANEL_TYPE ("sharing", cc_sharing_panel_get_type, cc_sharing_panel_static_init_func),
+diff --git a/tests/meson.build b/tests/meson.build
+index 66f79d8..0868ac9 100644
+--- a/tests/meson.build
++++ b/tests/meson.build
+@@ -14,5 +14,7 @@ if not libadwaita_is_subproject
+   subdir('interactive-panels')
+ endif
+ 
+-subdir('printers')
++if build_printers
++  subdir('printers')
++endif
+ subdir('keyboard')

@@ -1,0 +1,83 @@
+Subject: Fil-C fixes for gnome-keyring 51
+Origin: Pizlix's gnome-keyring 46.2 patch, carried to 51 by Filnix
+Upstream-Status: Not submitted
+
+GkmManager switches on a property's GType through uintptr_t, because
+GType is a pointer under Fil-C and cannot be a switch value. The
+GkmSerializable interface keeps its GType in a GType guard with the
+pointer variants of g_once_init_enter and g_once_init_leave; the gsize
+guard turned the type into an integer and lost its capability. Pizlix's
+patch also carried regenerated D-Bus sources, which the meson build of
+gnome-keyring 51 generates itself.
+
+diff --git a/pkcs11/gkm/gkm-manager.c b/pkcs11/gkm/gkm-manager.c
+index 0d6f266..3cea3af 100644
+--- a/pkcs11/gkm/gkm-manager.c
++++ b/pkcs11/gkm/gkm-manager.c
+@@ -194,33 +194,33 @@ read_value (GkmObject *object, const gchar *property, CK_ATTRIBUTE_PTR *result)
+ 	attr.ulValueLen = 0;
+ 
+ 	/* We only support specific types of values */
+-	switch (spec->value_type)
++	switch ((uintptr_t) spec->value_type)
+ 	{
+-	case G_TYPE_STRING:
++	case (uintptr_t) G_TYPE_STRING:
+ 		attr.pValue = g_value_dup_string (&value);
+ 		attr.ulValueLen = attr.pValue ? strlen (attr.pValue) : 0;
+ 		break;
+-	case G_TYPE_INT:
++	case (uintptr_t) G_TYPE_INT:
+ 		number = g_value_get_int (&value);
+ 		attr.ulValueLen = sizeof (number);
+ 		attr.pValue = g_memdup2 (&number, attr.ulValueLen);
+ 		break;
+-	case G_TYPE_UINT:
++	case (uintptr_t) G_TYPE_UINT:
+ 		number = g_value_get_uint (&value);
+ 		attr.ulValueLen = sizeof (number);
+ 		attr.pValue = g_memdup2 (&number, attr.ulValueLen);
+ 		break;
+-	case G_TYPE_LONG:
++	case (uintptr_t) G_TYPE_LONG:
+ 		number = g_value_get_long (&value);
+ 		attr.ulValueLen = sizeof (number);
+ 		attr.pValue = g_memdup2 (&number, attr.ulValueLen);
+ 		break;
+-	case G_TYPE_ULONG:
++	case (uintptr_t) G_TYPE_ULONG:
+ 		number = g_value_get_ulong (&value);
+ 		attr.ulValueLen = sizeof (number);
+ 		attr.pValue = g_memdup2 (&number, attr.ulValueLen);
+ 		break;
+-	case G_TYPE_BOOLEAN:
++	case (uintptr_t) G_TYPE_BOOLEAN:
+ 		boolean = g_value_get_boolean (&value) ? CK_TRUE : CK_FALSE;
+ 		attr.ulValueLen = sizeof (boolean);
+ 		attr.pValue = g_memdup2 (&boolean, attr.ulValueLen);
+diff --git a/pkcs11/gkm/gkm-serializable.c b/pkcs11/gkm/gkm-serializable.c
+index 7ebec11..77eeef5 100644
+--- a/pkcs11/gkm/gkm-serializable.c
++++ b/pkcs11/gkm/gkm-serializable.c
+@@ -37,9 +37,10 @@ gkm_serializable_base_init (gpointer gobject_class)
+ GType
+ gkm_serializable_get_type (void)
+ {
+-	static gsize type_inited = 0;
++	/* Fil-C: a GType is a pointer, so the guard holds it as one. */
++	static GType type_inited = 0;
+ 
+-	if (g_once_init_enter (&type_inited)) {
++	if (g_once_init_enter_pointer (&type_inited)) {
+ 		static const GTypeInfo info = {
+ 			sizeof (GkmSerializableIface),
+ 			gkm_serializable_base_init,               /* base init */
+@@ -55,7 +56,7 @@ gkm_serializable_get_type (void)
+ 		GType type_id = g_type_register_static (G_TYPE_INTERFACE, "GkmSerializableIface", &info, 0);
+ 		g_type_interface_add_prerequisite (type_id, G_TYPE_OBJECT);
+ 
+-		g_once_init_leave (&type_inited, type_id);
++		g_once_init_leave_pointer (&type_inited, type_id);
+ 	}
+ 
+ 	return type_inited;

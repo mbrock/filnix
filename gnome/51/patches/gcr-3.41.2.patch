@@ -1,0 +1,239 @@
+Subject: Fil-C fixes for gcr 3
+Origin: Pizlix's gcr 4.3 patch, carried to gcr 3 by Filnix
+Upstream-Status: Not submitted
+
+This is Pizlix's gcr 4.3 patch on gcr 3.41.2, the GTK 3 gcr that
+gnome-keyring uses. Each library's version script keeps the pizlonated_
+names that Fil-C gives exported functions; gcr 3 has a base and a UI
+library where gcr 4 has one. The private egg helpers are hidden, so each
+library keeps its own secure-memory pool. The mock and system prompters
+compare GTypes in if/else chains, and GcrCollectionModel's column
+comparator switches on them through uintptr_t, because GType is a pointer
+under Fil-C and cannot be a switch value. GcrLiveSearch's key-press signal drops
+G_SIGNAL_TYPE_STATIC_SCOPE, which a pointer GType cannot take; GLib then
+copies the event, which is only slower.
+
+diff --git a/egg/meson.build b/egg/meson.build
+index 6888a5c..f10d4d8 100644
+--- a/egg/meson.build
++++ b/egg/meson.build
+@@ -28,6 +28,30 @@ libegg = static_library('egg',
+   libegg_sources,
+   dependencies: libegg_deps,
+   include_directories: config_h_dir,
++  # Fil-C: the egg code must stay library-private.  Upstream achieves that
++  # with the "local: *" catch-all in libgck.map/libgcr.map, which hides the
++  # egg_* symbols (they match no gck_*/SECMEM_* global pattern).  The Fil-C
++  # pizlonated build re-exports everything through the pizlonated* wildcard
++  # (needed so consumers can dlsym the pizlonated_ aliases of the real public
++  # API), which accidentally re-exports pizlonated_egg_* too.  Multiple
++  # libraries (libgck-2, libgcr-4, and also libsecret-1) then all define the
++  # same egg symbols, and under the Fil-C toolchain some intra-library egg
++  # call sites bind directly to the local copy while others go through the
++  # PLT and get interposed by the first-loaded library's copy.  Each copy
++  # keeps its own static all_blocks list, so a buffer allocated from one
++  # copy's secure pool gets freed by another copy's egg_secure_free_full,
++  # which does not know the block: the g_realloc(p, 0) "free" fallback then
++  # runs on a pointer inside another copy's mmap'd block and Fil-C refuses to
++  # free an mmap object (epiphany's save-password popup: egg_hkdf_perform
++  # allocating and freeing inside libsecret while libgck-2.so.2 won the
++  # interposition).  Hiding the egg symbols here restores upstream's intended
++  # visibility: every library's egg code binds internally and allocates and
++  # frees consistently within its own secure pool.  Nothing outside these
++  # libraries references egg_* (checked: no undefined egg_* symbol anywhere
++  # in the installed tree), and the SECMEM_* globals deliberately stay
++  # exported (gcr-4's libgcr-4 resolves them from libgck-2, per upstream
++  # design).
++  c_args: ['-fvisibility=hidden'],
+ )
+ 
+ libegg_dep = declare_dependency(
+diff --git a/gck/libgck.map b/gck/libgck.map
+index b71b7e4..0801a0e 100644
+--- a/gck/libgck.map
++++ b/gck/libgck.map
+@@ -2,6 +2,10 @@
+ global:
+   gck_*;
+   SECMEM_*;
++  /* Fil-C pizlonation exports pizlonated_<name> aliases for every exported
++     * function; consumers (gcr-viewer, the g-ir-scanner dumper) reference
++     * those aliases directly; they must not be caught by "local: *". */
++  pizlonated*;
+ local:
+   *;
+ };
+diff --git a/gcr/gcr-mock-prompter.c b/gcr/gcr-mock-prompter.c
+index 1ca4589..40786a7 100644
+--- a/gcr/gcr-mock-prompter.c
++++ b/gcr/gcr-mock-prompter.c
+@@ -286,34 +286,29 @@ value_equal (const GValue *a, const GValue *b)
+ 
+ 	g_assert (G_VALUE_TYPE (a) == G_VALUE_TYPE (b));
+ 
+-	switch (G_VALUE_TYPE (a)) {
+-	case G_TYPE_BOOLEAN:
++	/* pizlix/Fil-C: the Fil-C glib represents GType as an int-derived
++	 * pointer type, so a switch over G_VALUE_TYPE() does not compile; use
++	 * an if/else chain over pointer equality instead. */
++	GType a_type = G_VALUE_TYPE (a);
++
++	if (a_type == G_TYPE_BOOLEAN) {
+ 		ret = (g_value_get_boolean (a) == g_value_get_boolean (b));
+-		break;
+-	case G_TYPE_UCHAR:
++	} else if (a_type == G_TYPE_UCHAR) {
+ 		ret = (g_value_get_uchar (a) == g_value_get_uchar (b));
+-		break;
+-	case G_TYPE_INT:
++	} else if (a_type == G_TYPE_INT) {
+ 		ret = (g_value_get_int (a) == g_value_get_int (b));
+-		break;
+-	case G_TYPE_UINT:
++	} else if (a_type == G_TYPE_UINT) {
+ 		ret = (g_value_get_uint (a) == g_value_get_uint (b));
+-		break;
+-	case G_TYPE_INT64:
++	} else if (a_type == G_TYPE_INT64) {
+ 		ret = (g_value_get_int64 (a) == g_value_get_int64 (b));
+-		break;
+-	case G_TYPE_UINT64:
++	} else if (a_type == G_TYPE_UINT64) {
+ 		ret = (g_value_get_uint64 (a) == g_value_get_uint64 (b));
+-		break;
+-	case G_TYPE_DOUBLE:
++	} else if (a_type == G_TYPE_DOUBLE) {
+ 		ret = (g_value_get_double (a) == g_value_get_double (b));
+-		break;
+-	case G_TYPE_STRING:
++	} else if (a_type == G_TYPE_STRING) {
+ 		ret = (g_strcmp0 (g_value_get_string (a), g_value_get_string (b)) == 0);
+-		break;
+-	default:
+-		g_critical ("no support for comparing of type %s", g_type_name (G_VALUE_TYPE (a)));
+-		break;
++	} else {
++		g_critical ("no support for comparing of type %s", g_type_name (a_type));
+ 	}
+ 
+ 	return ret;
+diff --git a/gcr/gcr-system-prompter.c b/gcr/gcr-system-prompter.c
+index dbb51b0..b46944b 100644
+--- a/gcr/gcr-system-prompter.c
++++ b/gcr/gcr-system-prompter.c
+@@ -448,17 +448,16 @@ prompt_build_properties (GcrPrompt *prompt,
+ 		g_value_init (&value, pspec->value_type);
+ 		g_object_get_property (obj, property_name, &value);
+ 
+-		switch (pspec->value_type) {
+-		case G_TYPE_STRING:
++		/* pizlix/Fil-C: the Fil-C glib represents GType as an int-derived
++		 * pointer type, so a switch over it does not compile; use an
++		 * if/else chain over pointer equality instead. */
++		if (pspec->value_type == G_TYPE_STRING) {
+ 			type = G_VARIANT_TYPE ("s");
+-			break;
+-		case G_TYPE_INT:
++		} else if (pspec->value_type == G_TYPE_INT) {
+ 			type = G_VARIANT_TYPE ("i");
+-			break;
+-		case G_TYPE_BOOLEAN:
++		} else if (pspec->value_type == G_TYPE_BOOLEAN) {
+ 			type = G_VARIANT_TYPE ("b");
+-			break;
+-		default:
++		} else {
+ 			g_critical ("encountered unsupported property type on GcrPrompt: %s",
+ 			            g_type_name (pspec->value_type));
+ 			continue;
+diff --git a/gcr/libgcr-base.map b/gcr/libgcr-base.map
+index 4a16138..76f9b36 100644
+--- a/gcr/libgcr-base.map
++++ b/gcr/libgcr-base.map
+@@ -3,6 +3,9 @@ global:
+   gcr_*;
+   _gcr_*;
+   SECMEM_*;
++  /* Fil-C: the compiler renames every exported function to
++     pizlonated_<name>; those names must stay global. */
++  pizlonated*;
+ local:
+   *;
+ };
+diff --git a/ui/frob-prompt.c b/ui/frob-prompt.c
+index 20f5482..259146c 100644
+--- a/ui/frob-prompt.c
++++ b/ui/frob-prompt.c
+@@ -149,14 +149,14 @@ prompt_perform (GtkWidget *parent)
+ 				g_error ("couldn't find property %s on prompt %s",
+ 				      key, G_OBJECT_TYPE_NAME (prompt));
+ 			g_value_init (&value, spec->value_type);
+-			switch (spec->value_type) {
+-			case G_TYPE_STRING:
++			switch ((uintptr_t) spec->value_type) {
++			case (uintptr_t) G_TYPE_STRING:
+ 				g_value_take_string (&value, g_key_file_get_string (file, groups[i], key, NULL));
+ 				break;
+-			case G_TYPE_INT:
++			case (uintptr_t) G_TYPE_INT:
+ 				g_value_set_int (&value, g_key_file_get_integer (file, groups[i], key, NULL));
+ 				break;
+-			case G_TYPE_BOOLEAN:
++			case (uintptr_t) G_TYPE_BOOLEAN:
+ 				g_value_set_boolean (&value, g_key_file_get_boolean (file, groups[i], key, NULL));
+ 				break;
+ 			default:
+diff --git a/ui/gcr-collection-model.c b/ui/gcr-collection-model.c
+index f2d0736..d5435ed 100644
+--- a/ui/gcr-collection-model.c
++++ b/ui/gcr-collection-model.c
+@@ -227,16 +227,16 @@ compare_date_value (const GValue *va,
+ static CompareValueFunc
+ lookup_compare_func (GType type)
+ {
+-	switch (type) {
+-	case G_TYPE_INT:
++	switch ((uintptr_t) type) {
++	case (uintptr_t) G_TYPE_INT:
+ 		return compare_int_value;
+-	case G_TYPE_UINT:
++	case (uintptr_t) G_TYPE_UINT:
+ 		return compare_uint_value;
+-	case G_TYPE_LONG:
++	case (uintptr_t) G_TYPE_LONG:
+ 		return compare_long_value;
+-	case G_TYPE_ULONG:
++	case (uintptr_t) G_TYPE_ULONG:
+ 		return compare_ulong_value;
+-	case G_TYPE_STRING:
++	case (uintptr_t) G_TYPE_STRING:
+ 		return compare_string_value;
+ 	}
+ 
+diff --git a/ui/gcr-live-search.c b/ui/gcr-live-search.c
+index a70bf30..7d76506 100644
+--- a/ui/gcr-live-search.c
++++ b/ui/gcr-live-search.c
+@@ -500,7 +500,7 @@ _gcr_live_search_class_init (GcrLiveSearchClass *klass)
+ 	                                0,
+ 	                                g_signal_accumulator_true_handled, NULL,
+ 	                                _gcr_marshal_BOOLEAN__BOXED,
+-	                                G_TYPE_BOOLEAN, 1, GDK_TYPE_EVENT | G_SIGNAL_TYPE_STATIC_SCOPE);
++	                                G_TYPE_BOOLEAN, 1, GDK_TYPE_EVENT);
+ 
+ 	param_spec = g_param_spec_object ("hook-widget", "Live Search Hook Widget",
+ 	                                  "The live search catches key-press-events on this widget",
+diff --git a/ui/libgcr-ui.map b/ui/libgcr-ui.map
+index 4a16138..76f9b36 100644
+--- a/ui/libgcr-ui.map
++++ b/ui/libgcr-ui.map
+@@ -3,6 +3,9 @@ global:
+   gcr_*;
+   _gcr_*;
+   SECMEM_*;
++  /* Fil-C: the compiler renames every exported function to
++     pizlonated_<name>; those names must stay global. */
++  pizlonated*;
+ local:
+   *;
+ };

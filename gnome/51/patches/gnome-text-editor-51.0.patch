@@ -1,0 +1,41 @@
+Subject: Fil-C fix for GNOME Text Editor 51
+Origin: upstream Fil-C's gnome-text-editor 46.3 patch, carried to 51 by Filnix
+Upstream-Status: Not submitted
+
+EditorAnimation keeps its tween functions in a table indexed by the
+fundamental type's number. GType is a pointer under Fil-C, so the table
+lookups and the class initializer cast it to uintptr_t first.
+
+diff --git a/src/editor-animation.c b/src/editor-animation.c
+index ddc4b7c..fb19261 100644
+--- a/src/editor-animation.c
++++ b/src/editor-animation.c
+@@ -368,14 +368,16 @@ editor_animation_get_value_at_offset (EditorAnimation *animation,
+   g_assert (value != NULL);
+   g_assert (value->g_type == tween->pspec->value_type);
+ 
+-  if (value->g_type < LAST_FUNDAMENTAL)
++  /* Fil-C: GType is a pointer in the pizlonated glib; the tween tables are
++   * indexed by the fundamental type number, so cast to uintptr_t. */
++  if ((uintptr_t) value->g_type < LAST_FUNDAMENTAL)
+     {
+       /*
+        * If you hit the following assertion, you need to add a function
+        * to create the new value at the given offset.
+        */
+-      g_assert (tween_funcs[value->g_type]);
+-      tween_funcs[value->g_type](&tween->begin, &tween->end, value, offset);
++      g_assert (tween_funcs[(uintptr_t) value->g_type]);
++      tween_funcs[(uintptr_t) value->g_type](&tween->begin, &tween->end, value, offset);
+     }
+   else
+     {
+@@ -910,7 +912,7 @@ editor_animation_class_init (EditorAnimationClass *klass)
+ 
+ #define SET_TWEEN(_T, _t) \
+   G_STMT_START { \
+-    guint idx = G_TYPE_ ## _T; \
++    guint idx = (guint) (uintptr_t) G_TYPE_ ## _T; /* Fil-C: GType is a pointer; index by its integer value. */ \
+     tween_funcs[idx] = tween_ ## _t; \
+   } G_STMT_END
+ 
