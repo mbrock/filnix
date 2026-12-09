@@ -24,6 +24,7 @@
   ninja,
   pkg-config,
   itstool,
+  gobject-introspection,
   glib,
   json-glib,
   accountsservice,
@@ -115,6 +116,8 @@ stdenv.mkDerivation (finalAttrs: {
     meson
     ninja
     pkg-config
+    # libgdm's typelib, which the shell's login screen imports.
+    gobject-introspection
   ];
 
   buildInputs = [
