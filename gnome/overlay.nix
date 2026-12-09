@@ -298,4 +298,39 @@ final: prev: {
   webkitgtk_6_0 = final.callPackage ./webkitgtk.nix {
     harfbuzz = final.harfbuzz.override { withIcu = true; };
   };
+
+  # libadwaita 1.5 reads release notes in its about dialog through
+  # AppStream. AppStream's compose library, which only builds metadata for
+  # software centres, pulls in vips and through it Rust image codecs.
+  appstream = prev.appstream.overrideAttrs (old: {
+    buildInputs = builtins.filter (
+      d:
+      !(builtins.elem (d.pname or "") [
+        "cairo"
+        "pango"
+        "vips"
+      ])
+    ) old.buildInputs;
+    mesonFlags = map (
+      f: if f == "-Dcompose=true" then "-Dcompose=false" else f
+    ) old.mesonFlags;
+  });
+
+  # AppStream reads YAML through libfyaml, whose BLAKE3 hashing has
+  # hand-written SIMD assembly; the portable target uses the C code only.
+  libfyaml = prev.libfyaml.overrideAttrs (old: {
+    configureFlags = (old.configureFlags or [ ]) ++ [
+      "--enable-portable-target"
+    ];
+  });
+
+  libadwaita = final.callPackage ./libadwaita.nix { };
+
+  # Pizlix's libportal patch keeps once-initialised GTypes and the portal
+  # bus name in pointer-typed statics.
+  libportal = prev.libportal.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./patches/libportal-0.9.1.patch ];
+  });
+
+  epiphany = final.callPackage ./epiphany.nix { };
 }
