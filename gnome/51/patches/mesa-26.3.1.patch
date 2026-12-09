@@ -111,6 +111,76 @@ index 706ed75..bb9d2d3 100644
        state->nr_tagged_srcs--;
     }
  }
+diff --git a/src/egl/drivers/dri2/egl_dri2.c b/src/egl/drivers/dri2/egl_dri2.c
+index 3fab818..6f16aa4 100644
+--- a/src/egl/drivers/dri2/egl_dri2.c
++++ b/src/egl/drivers/dri2/egl_dri2.c
+@@ -862,8 +862,21 @@ dri2_setup_device(_EGLDisplay *disp, EGLBoolean software)
+    } else {
+       render_fd = dri_query_compatible_render_only_device_fd(
+          dri2_dpy->fd_render_gpu);
+-      if (render_fd < 0)
+-         return EGL_FALSE;
++      if (render_fd < 0) {
++         /* Fil-C: display-only KMS devices without a render node (QEMU's
++          * bochs-drm does not set DRIVER_RENDER) have no EGLDevice of
++          * their own: the device list only carries render-capable DRM
++          * devices (_eglAddDRMDevice asserts DRM_NODE_RENDER, and the
++          * upstream TODO in egldevice.c already notes EGL_EXT_device_drm
++          * support for KMS + llvmpipe is missing).  The renderer behind
++          * this display is kms_swrast/llvmpipe -- the software device --
++          * so report that instead of failing eglInitialize. */
++         dev = _eglFindDevice(-1, true);
++         if (!dev)
++            return EGL_FALSE;
++         disp->Device = dev;
++         return EGL_TRUE;
++      }
+    }
+ 
+    dev = _eglFindDevice(render_fd, software);
+diff --git a/src/egl/drivers/dri2/platform_drm.c b/src/egl/drivers/dri2/platform_drm.c
+index 701d446..33b732a 100644
+--- a/src/egl/drivers/dri2/platform_drm.c
++++ b/src/egl/drivers/dri2/platform_drm.c
+@@ -32,6 +32,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
++#include <gbm.h>
+ #include <xf86drm.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+@@ -117,7 +118,10 @@ dri2_drm_config_is_compatible(struct dri2_egl_display *dri2_dpy,
+     */
+    for (i = 0; i < dri2_dpy->gbm_dri->num_visuals; i++) {
+       visual = &dri2_dpy->gbm_dri->visual_table[i];
+-      if (visual->gbm_format == surface->v0.format)
++      /* Fil-C: read the surface format through gbm's own accessor rather
++       * than dereferencing the (libgbm-allocated) surface object directly
++       * from libEGL - the direct read loses its object metadata. */
++      if (visual->gbm_format == gbm_surface_get_format(surface))
+          break;
+    }
+ 
+@@ -678,8 +682,15 @@ dri2_initialize_drm(_EGLDisplay *disp)
+       dri2_dpy->fd_render_gpu =
+          get_fd_render_gpu_drm(dri2_dpy->gbm_dri, dri2_dpy->fd_display_gpu);
+       if (dri2_dpy->fd_render_gpu < 0) {
+-         err = "DRI2: failed to get compatible render device";
+-         goto cleanup;
++         /* Fil-C: KMS display devices without a render node (QEMU's
++          * bochs-drm does not set DRIVER_RENDER, so /dev/dri/renderD128
++          * never exists) are display-only PCI devices, for which
++          * dri_query_compatible_render_only_device_fd rightly refuses to
++          * guess a render device.  But the rendering here is kms_swrast on
++          * the display fd's gbm screen anyway, so upstream's hard failure
++          * is wrong for this class of devices: fall back to the display fd
++          * instead of aborting eglInitialize. */
++         dri2_dpy->fd_render_gpu = dri2_dpy->fd_display_gpu;
+       }
+    }
+ 
 diff --git a/src/egl/main/egldevice.c b/src/egl/main/egldevice.c
 index 3aed87b..062cd6e 100644
 --- a/src/egl/main/egldevice.c
@@ -2042,6 +2112,32 @@ index ae0fba4..cd63b62 100644
     if (n == 0)
        return 0;
  
+diff --git a/src/gallium/drivers/llvmpipe/lp_state_cs.c b/src/gallium/drivers/llvmpipe/lp_state_cs.c
+index 40a8cd6..6735eda 100644
+--- a/src/gallium/drivers/llvmpipe/lp_state_cs.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_cs.c
+@@ -1383,7 +1383,7 @@ generate_variant(struct llvmpipe_context *lp,
+ 
+    generate_compute(lp, shader, variant, &jit);
+ 
+-#if GALLIVM_USE_ORCJIT
++#if GALLIVM_USE_ORCJIT || defined(__FILC__)
+ /* module has been moved into ORCJIT after gallivm_compile_module */
+    variant->nr_instrs += lp_build_count_ir_module(variant->gallivm->module);
+ 
+diff --git a/src/gallium/drivers/llvmpipe/lp_state_fs.c b/src/gallium/drivers/llvmpipe/lp_state_fs.c
+index e2ecdf6..66f6fdb 100644
+--- a/src/gallium/drivers/llvmpipe/lp_state_fs.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_fs.c
+@@ -4029,7 +4029,7 @@ generate_variant(struct llvmpipe_context *lp,
+     * Compile everything
+     */
+ 
+-#if GALLIVM_USE_ORCJIT
++#if GALLIVM_USE_ORCJIT || defined(__FILC__)
+ /* module has been moved into ORCJIT after gallivm_compile_module */
+    variant->nr_instrs += lp_build_count_ir_module(variant->gallivm->module);
+ 
 diff --git a/src/gallium/drivers/llvmpipe/lp_state_fs_linear_llvm.c b/src/gallium/drivers/llvmpipe/lp_state_fs_linear_llvm.c
 index f7954cb..15b6396 100644
 --- a/src/gallium/drivers/llvmpipe/lp_state_fs_linear_llvm.c
@@ -2065,10 +2161,38 @@ index f7954cb..15b6396 100644
     for ( ; i < PIPE_MAX_SHADER_INPUTS; ++i) {
        inputs[i] = bld->undef;
 diff --git a/src/gallium/drivers/llvmpipe/lp_texture_handle.c b/src/gallium/drivers/llvmpipe/lp_texture_handle.c
-index 4e33c16..51219be 100644
+index 4e33c16..a31cd00 100644
 --- a/src/gallium/drivers/llvmpipe/lp_texture_handle.c
 +++ b/src/gallium/drivers/llvmpipe/lp_texture_handle.c
-@@ -534,7 +534,8 @@ compile_image_function(struct lp_sampler_matrix *matrix, struct lp_static_textur
+@@ -205,8 +205,7 @@ DERIVE_HASH_TABLE(size_function_cache_key)
+ static struct hash_table *
+ acquire_latest_function_cache(struct lp_function_cache *cache)
+ {
+-   uint64_t value = p_atomic_read(&cache->latest_cache.value);
+-   return (struct hash_table *)(uintptr_t)value;
++   return p_atomic_read(&cache->latest_cache);
+ }
+ 
+ static void
+@@ -274,14 +273,14 @@ static void
+ replace_function_cache_locked(struct lp_sampler_matrix *matrix, struct lp_function_cache *cache,
+                               struct hash_table *new_cache)
+ {
+-   uint64_t old_value = p_atomic_xchg(&cache->latest_cache.value, (uint64_t)(uintptr_t)new_cache);
+-   trash_append_locked(matrix, destroy_function_cache, (struct hash_table *)(uintptr_t)old_value);
++   struct hash_table *old_cache = p_atomic_xchg(&cache->latest_cache, new_cache);
++   trash_append_locked(matrix, destroy_function_cache, old_cache);
+ }
+ 
+ static void
+ lp_function_cache_init(struct lp_function_cache *cache, struct hash_table *initial_cache)
+ {
+-   p_atomic_set(&cache->latest_cache.value, (uint64_t)(uintptr_t)initial_cache);
++   p_atomic_set(&cache->latest_cache, initial_cache);
+ }
+ 
+ void
+@@ -534,7 +533,8 @@ compile_image_function(struct lp_sampler_matrix *matrix, struct lp_static_textur
     else
        LLVMBuildRetVoid(gallivm->builder);
  
@@ -2078,7 +2202,7 @@ index 4e33c16..51219be 100644
     gallivm->builder = old_builder;
  
     free(image_soa);
-@@ -701,7 +702,8 @@ compile_sample_function(struct lp_sampler_matrix *matrix, struct lp_texture_hand
+@@ -701,7 +701,8 @@ compile_sample_function(struct lp_sampler_matrix *matrix, struct lp_texture_hand
  
     LLVMBuildAggregateRet(gallivm->builder, texel_out, 5);
  
@@ -2088,7 +2212,7 @@ index 4e33c16..51219be 100644
     gallivm->builder = old_builder;
  
     free(sampler_soa);
-@@ -1023,22 +1025,20 @@ compile_jit_sample_function(struct lp_sampler_matrix *matrix, uint32_t sample_ke
+@@ -1023,22 +1024,20 @@ compile_jit_sample_function(struct lp_sampler_matrix *matrix, uint32_t sample_ke
  
     sample_function = LLVMBuildIntToPtr(builder, sample_function, LLVMPointerType(function_type, 0), "");
  
@@ -2120,7 +2244,7 @@ index 4e33c16..51219be 100644
     gallivm->builder = old_builder;
  
     return compile_function(matrix, gallivm, function, "sample", needs_caching, cache_key);
-@@ -1142,22 +1142,20 @@ compile_jit_fetch_function(struct lp_sampler_matrix *matrix, uint32_t sample_key
+@@ -1142,22 +1141,20 @@ compile_jit_fetch_function(struct lp_sampler_matrix *matrix, uint32_t sample_key
  
     fetch_function = LLVMBuildIntToPtr(builder, fetch_function, LLVMPointerType(function_type, 0), "");
  
@@ -2152,7 +2276,7 @@ index 4e33c16..51219be 100644
     gallivm->builder = old_builder;
  
     return compile_function(matrix, gallivm, function, "fetch", needs_caching, cache_key);
-@@ -1266,17 +1264,14 @@ compile_jit_size_function(struct lp_sampler_matrix *matrix, bool samples)
+@@ -1266,17 +1263,14 @@ compile_jit_size_function(struct lp_sampler_matrix *matrix, bool samples)
  
     size_function = LLVMBuildIntToPtr(builder, size_function, LLVMPointerType(function_type, 0), "");
  
@@ -2177,6 +2301,24 @@ index 4e33c16..51219be 100644
  
     LLVMValueRef result = LLVMBuildCall2(builder, function_type, size_function, args, num_args, "");
     LLVMBuildRet(gallivm->builder, result);
+diff --git a/src/gallium/drivers/llvmpipe/lp_texture_handle.h b/src/gallium/drivers/llvmpipe/lp_texture_handle.h
+index 8949d9d..65209ca 100644
+--- a/src/gallium/drivers/llvmpipe/lp_texture_handle.h
++++ b/src/gallium/drivers/llvmpipe/lp_texture_handle.h
+@@ -33,8 +33,12 @@
+ #include "gallivm/lp_bld_sample.h"
+ #include "gallivm/lp_bld_jit_sample.h"
+ 
++struct hash_table;
++
+ struct lp_function_cache {
+-   p_atomic_uint64_t latest_cache;
++   /* Fil-C: a pointer, not a p_atomic_uint64_t holding one, so that the
++    * table keeps its capability. */
++   struct hash_table *latest_cache;
+ };
+ 
+ struct lp_trash_entry {
 diff --git a/src/mesa/glapi/glapi_priv.h b/src/mesa/glapi/glapi_priv.h
 index 2e724e0..a1cbc4f 100644
 --- a/src/mesa/glapi/glapi_priv.h

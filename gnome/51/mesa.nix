@@ -13,14 +13,21 @@
 # name, and host functions that shaders call are external declarations
 # mapped by name. The runtime returns a new handle object from every LLVM-C
 # call, so gallivm compares LLVM types by shape where it compared handles.
-# Tagged pointers kept in integers (NIR sources, sparse array nodes, slab
-# owners, EGL device handles and query results) become real pointers, the
+# Pointers kept in integers (NIR sources, sparse array nodes, slab owners,
+# EGL device handles, query results and llvmpipe's sampler function
+# caches) become real pointers, the
 # assembly goes, and the shader disk cache is off, since the JIT keeps no
 # object code. Mesa 26 already fixes what the rest of Pizlix's patch did:
 # GLSL type names, EGL's software device and DRI driver loading.
 #
+# Pizlix's two fixes for EGL on GBM over QEMU's bochs-drm, which has no
+# render node, stay. EGL falls back to the display device and to the
+# software EGLDevice instead of failing eglInitialize, and it reads a GBM
+# surface's format through gbm_surface_get_format. No sandbox check reaches
+# this path; the GNOME VM tests do.
+#
 # As in Nixpkgs, GBM itself is the set's libgbm package; Mesa installs only
-# its backend.
+# its backend. ./desktop.nix adds the accessor to it.
 {
   lib,
   stdenv,
