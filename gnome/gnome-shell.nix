@@ -48,6 +48,20 @@
   json-glib,
   shared-mime-info,
   unzip,
+  atk,
+  cairo,
+  pango,
+  harfbuzz,
+  pixman,
+  graphene,
+  libglvnd,
+  wayland,
+  libXfixes,
+  libXi,
+  libpulseaudio,
+  glib-unix-typelibs,
+  libsoup_3,
+  gnome-settings-daemon-schemas,
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "gnome-shell";
@@ -75,7 +89,7 @@ stdenv.mkDerivation (finalAttrs: {
   # The D-Bus services start with the gjs that runs on the target, not the
   # one meson finds on the build machine.
   postPatch = ''
-    patchShebangs src/data-to-c.pl
+    patchShebangs --build src/data-to-c.py meson/generate-stylesheets.py meson/check-version.py
     substituteInPlace meson.build \
       --replace-fail "find_program('gjs')" "find_program('${lib.getBin gjs}/bin/gjs')"
     rm data/theme/gnome-shell-{light,dark}.css
@@ -130,7 +144,24 @@ stdenv.mkDerivation (finalAttrs: {
     gdk-pixbuf
     json-glib
 
+    # mutter's pkg-config files require these.
+    atk
+    cairo
+    pango
+    harfbuzz
+    pixman
+    graphene
+    libglvnd
+    wayland
+    libXfixes
+    libXi
+
+    # The volume control in the top bar.
+    libpulseaudio
+
     # The shell's JavaScript imports these typelibs at run time.
+    glib-unix-typelibs
+    libsoup_3
     accountsservice
     geoclue2
     libgweather
@@ -142,6 +173,8 @@ stdenv.mkDerivation (finalAttrs: {
     gappsWrapperArgs+=(
       # Lets GLib's content-type sniffing load the theme's PNG textures.
       --prefix XDG_DATA_DIRS : "${shared-mime-info}/share"
+      # The panel and the power and media-key menus read these settings.
+      --prefix XDG_DATA_DIRS : "${gnome-settings-daemon-schemas}/share/gsettings-schemas/${gnome-settings-daemon-schemas.name}"
     )
   '';
 

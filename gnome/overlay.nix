@@ -28,6 +28,21 @@ final: prev: {
 
   mesa = final.callPackage ./mesa.nix { };
 
+  # mutter hands its GBM surface to eglCreateWindowSurface as an
+  # EGLNativeWindowType, which Khronos' header makes an integer on Linux; the
+  # pointer reaches Mesa with no capability. Pizlix's Mesa patch makes the
+  # native handles pointers, and libglvnd, which dispatches EGL on NixOS,
+  # needs the same header.
+  libglvnd = prev.libglvnd.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace include/EGL/eglplatform.h --replace-fail \
+        'typedef khronos_uintptr_t EGLNativePixmapType;
+      typedef khronos_uintptr_t EGLNativeWindowType;' \
+        'typedef void *EGLNativePixmapType;
+      typedef void *EGLNativeWindowType;'
+    '';
+  });
+
   # mutter and the shell 46 read GNOME 46's settings keys.
   gsettings-desktop-schemas = prev.gsettings-desktop-schemas.overrideAttrs {
     version = "46.1";
@@ -170,6 +185,59 @@ final: prev: {
         --replace-fail 'g_once_init_leave (' 'g_once_init_leave_pointer ('
     '';
   });
+
+  # gjs 1.80 imports the GioUnix and GLibUnix namespaces, whose typelibs
+  # GLib 2.80 builds itself. Filnix's GLib is built without introspection,
+  # so ./gir holds the two GIR files from Nixpkgs 24.05's native GLib 2.80.2,
+  # with their library paths replaced, compiled here against this set's GLib.
+  glib-unix-typelibs =
+    final.runCommand "glib-unix-typelibs-2.80"
+      {
+        nativeBuildInputs = [ final.buildPackages.gobject-introspection ];
+      }
+      ''
+        mkdir -p $out/lib/girepository-1.0 $out/share/gir-1.0
+        for gir in ${./gir}/*.gir; do
+          name=$(basename $gir .gir)
+          sed 's|@glib@|${final.glib.out}|g' $gir > $out/share/gir-1.0/$name.gir
+          g-ir-compiler --includedir=${final.gobject-introspection.dev}/share/gir-1.0 \
+            --includedir=$out/share/gir-1.0 \
+            $out/share/gir-1.0/$name.gir -o $out/lib/girepository-1.0/$name.typelib
+        done
+      '';
+
+  # GNOME Shell reads gnome-settings-daemon's settings (touchscreen, power,
+  # media keys) and refuses to build its panel without them. The daemon
+  # itself pulls in colord, libwacom and CUPS, so until it is ported this
+  # installs only its schemas, generated as its data/meson.build does.
+  gnome-settings-daemon-schemas =
+    let
+      version = "46.0";
+      name = "gnome-settings-daemon-schemas-${version}";
+    in
+    final.runCommand name
+      {
+        src = final.fetchurl {
+          url = "mirror://gnome/sources/gnome-settings-daemon/46/gnome-settings-daemon-${version}.tar.xz";
+          hash = "sha256-C5oPZPoYqOfgm0yVo/dU+gM8LNvS3DVwHwYYVywcs9c=";
+        };
+        nativeBuildInputs = [ final.buildPackages.glib.dev ];
+      }
+      ''
+        tar xf $src --strip-components=2 gnome-settings-daemon-${version}/data
+        dir=$out/share/gsettings-schemas/${name}/glib-2.0/schemas
+        mkdir -p $dir
+        for f in *.gschema.xml.in; do
+          [ $f = org.gnome.settings-daemon.plugins.wwan.gschema.xml.in ] && continue
+          sed 's/@GETTEXT_PACKAGE@/gnome-settings-daemon/g' $f > $dir/''${f%.in}
+        done
+        glib-mkenums --comments '<!-- @comment@ -->' --fhead '<schemalist>' \
+          --vhead '  <@type@ id="org.gnome.settings-daemon.@EnumName@">' \
+          --vprod '    <value nick="@valuenick@" value="@valuenum@"/>' \
+          --vtail '  </@type@>' --ftail '</schemalist>' gsd-enums.h \
+          > $dir/org.gnome.settings-daemon.enums.xml
+        glib-compile-schemas --strict $dir
+      '';
 
   spidermonkey_115 = final.callPackage ./mozjs.nix { };
 

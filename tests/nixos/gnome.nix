@@ -72,7 +72,7 @@ pkgs.testers.runNixOSTest {
       programs.bash.loginShellInit = ''
         if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = alice ]; then
           exec dbus-run-session -- gnome-shell --wayland --display-server \
-            > /tmp/gnome-shell.log 2>&1
+            >> /tmp/gnome-shell.log 2>&1
         fi
       '';
     };

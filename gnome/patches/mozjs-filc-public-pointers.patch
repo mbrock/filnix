@@ -1,0 +1,122 @@
+diff --git a/js/public/HeapAPI.h b/js/public/HeapAPI.h
+index 2cefa3e..87e0f67 100644
+--- a/js/public/HeapAPI.h
++++ b/js/public/HeapAPI.h
+@@ -22,6 +22,10 @@
+ #include "js/TraceKind.h"
+ #include "js/TypeDecls.h"
+ 
++#if defined(__FILC__)
++#  include <stdfil.h>  // zandptr
++#endif
++
+ /* These values are private to the JS engine. */
+ namespace js {
+ 
+@@ -612,13 +616,25 @@ namespace detail {
+ 
+ static MOZ_ALWAYS_INLINE ChunkBase* GetCellChunkBase(const Cell* cell) {
+   MOZ_ASSERT(cell);
++#if defined(__FILC__)
++  // Fil-C: derive the chunk pointer from the cell pointer, so it keeps the
++  // capability of the GC heap memory it points into.
++  return static_cast<ChunkBase*>(
++      zandptr(const_cast<Cell*>(cell), ~uintptr_t(ChunkMask)));
++#else
+   return reinterpret_cast<ChunkBase*>(uintptr_t(cell) & ~ChunkMask);
++#endif
+ }
+ 
+ static MOZ_ALWAYS_INLINE TenuredChunkBase* GetCellChunkBase(
+     const TenuredCell* cell) {
+   MOZ_ASSERT(cell);
++#if defined(__FILC__)
++  return static_cast<TenuredChunkBase*>(
++      zandptr(const_cast<TenuredCell*>(cell), ~uintptr_t(ChunkMask)));
++#else
+   return reinterpret_cast<TenuredChunkBase*>(uintptr_t(cell) & ~ChunkMask);
++#endif
+ }
+ 
+ static MOZ_ALWAYS_INLINE JS::Zone* GetTenuredGCThingZone(const uintptr_t addr) {
+@@ -627,6 +643,19 @@ static MOZ_ALWAYS_INLINE JS::Zone* GetTenuredGCThingZone(const uintptr_t addr) {
+   return *reinterpret_cast<JS::Zone**>(zone_addr);
+ }
+ 
++// Fil-C: an address rebuilt from an integer has no capability, so embedders
++// look the zone up from the cell pointer itself.
++static MOZ_ALWAYS_INLINE JS::Zone* GetTenuredGCThingZone(const void* cell) {
++  MOZ_ASSERT(cell);
++#if defined(__FILC__)
++  char* arena = static_cast<char*>(
++      zandptr(const_cast<void*>(cell), ~uintptr_t(ArenaMask)));
++  return *reinterpret_cast<JS::Zone**>(arena + ArenaZoneOffset);
++#else
++  return GetTenuredGCThingZone(uintptr_t(cell));
++#endif
++}
++
+ static MOZ_ALWAYS_INLINE bool TenuredCellIsMarkedBlack(
+     const TenuredCell* cell) {
+   // Return true if BlackBit is set.
+@@ -717,7 +746,7 @@ MOZ_ALWAYS_INLINE bool IsCellPointerValid(const void* ptr) {
+ 
+   auto* cell = reinterpret_cast<const Cell*>(ptr);
+   if (!IsInsideNursery(cell)) {
+-    return detail::GetTenuredGCThingZone(addr) != nullptr;
++    return detail::GetTenuredGCThingZone(ptr) != nullptr;
+   }
+ 
+   return true;
+@@ -737,14 +766,16 @@ namespace JS {
+ 
+ static MOZ_ALWAYS_INLINE Zone* GetTenuredGCThingZone(GCCellPtr thing) {
+   MOZ_ASSERT(!js::gc::IsInsideNursery(thing.asCell()));
+-  return js::gc::detail::GetTenuredGCThingZone(thing.unsafeAsUIntPtr());
++  return js::gc::detail::GetTenuredGCThingZone(
++      static_cast<const void*>(thing.asCell()));
+ }
+ 
+ extern JS_PUBLIC_API Zone* GetNurseryCellZone(js::gc::Cell* cell);
+ 
+ static MOZ_ALWAYS_INLINE Zone* GetGCThingZone(GCCellPtr thing) {
+   if (!js::gc::IsInsideNursery(thing.asCell())) {
+-    return js::gc::detail::GetTenuredGCThingZone(thing.unsafeAsUIntPtr());
++    return js::gc::detail::GetTenuredGCThingZone(
++      static_cast<const void*>(thing.asCell()));
+   }
+ 
+   return GetNurseryCellZone(thing.asCell());
+@@ -753,7 +784,7 @@ static MOZ_ALWAYS_INLINE Zone* GetGCThingZone(GCCellPtr thing) {
+ static MOZ_ALWAYS_INLINE Zone* GetStringZone(JSString* str) {
+   if (!js::gc::IsInsideNursery(str)) {
+     return js::gc::detail::GetTenuredGCThingZone(
+-        reinterpret_cast<uintptr_t>(str));
++        static_cast<const void*>(str));
+   }
+   return GetNurseryCellZone(reinterpret_cast<js::gc::Cell*>(str));
+ }
+@@ -894,7 +925,7 @@ static MOZ_ALWAYS_INLINE bool EdgeNeedsSweepUnbarriered(JSObject** objp) {
+   }
+ 
+   auto zone =
+-      JS::shadow::Zone::from(detail::GetTenuredGCThingZone(uintptr_t(*objp)));
++      JS::shadow::Zone::from(detail::GetTenuredGCThingZone(static_cast<const void*>(*objp)));
+   if (!zone->isGCSweepingOrCompacting()) {
+     return false;
+   }
+diff --git a/js/public/shadow/Object.h b/js/public/shadow/Object.h
+index 6f77de7..65aff4d 100644
+--- a/js/public/shadow/Object.h
++++ b/js/public/shadow/Object.h
+@@ -47,7 +47,9 @@ struct Object {
+   }
+ 
+   Value* fixedSlots() const {
+-    auto address = reinterpret_cast<uintptr_t>(this);
++    // Pointer arithmetic, not an integer round trip, so that under Fil-C
++    // the slots keep the object's capability.
++    auto* address = reinterpret_cast<char*>(const_cast<Object*>(this));
+     return reinterpret_cast<JS::Value*>(address + sizeof(shadow::Object));
+   }
+ 

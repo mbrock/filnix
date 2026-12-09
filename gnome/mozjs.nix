@@ -35,6 +35,11 @@ stdenv.mkDerivation {
     ./patches/mozjs-always-check-for-pkg-config.patch
     ./patches/mozjs-allow-system-icu-on-bootstrapped-sysroot.patch
     ./patches/firefox-115.10.0.patch
+    # Ours: the public headers' inline zone, chunk and slot lookups rebuild
+    # pointers from integers, which drops their capability in an embedder
+    # such as gjs built without optimization. They now derive the pointer
+    # from the cell pointer, as Pizlix's internal GC code does.
+    ./patches/mozjs-filc-public-pointers.patch
   ];
 
   outputs = [
