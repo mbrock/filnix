@@ -39,6 +39,7 @@
   libdrm,
   libdisplay-info,
   mesa,
+  libgbm,
   libglvnd,
   libei,
   libgudev,
@@ -122,6 +123,7 @@ stdenv.mkDerivation (finalAttrs: {
     libdrm
     libdisplay-info
     mesa
+    libgbm
     libglvnd
     libei
     libgudev

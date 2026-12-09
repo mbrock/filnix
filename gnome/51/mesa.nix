@@ -155,9 +155,13 @@ stdenv.mkDerivation (finalAttrs: {
     inherit (libglvnd) driverLink;
     tests = {
       # A GLES2 triangle, the GNOME 46 set's check.
-      llvmpipe = callPackage ../tests/llvmpipe.nix { mesa = finalAttrs.finalPackage; };
+      llvmpipe = callPackage ../tests/llvmpipe.nix {
+        mesa = finalAttrs.finalPackage;
+      };
       # Textures, a loop with a dynamic break, blending and discard.
-      shaders = callPackage ./tests/llvmpipe-shaders.nix { mesa = finalAttrs.finalPackage; };
+      shaders = callPackage ./tests/llvmpipe-shaders.nix {
+        mesa = finalAttrs.finalPackage;
+      };
     };
   };
 
