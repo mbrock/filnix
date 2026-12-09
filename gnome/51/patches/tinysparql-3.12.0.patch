@@ -1,0 +1,81 @@
+Subject: Treat GType as a pointer in tinysparql
+Origin: Filnix
+Upstream-Status: Not submitted
+
+GType is a pointer under Fil-C. The GValue-to-SQLite binding in
+tracker-data-update.c switches on it through uintptr_t casts.
+TrackerUri's type keeps its GType in a GType static and uses the pointer
+once-init pair, so the capability survives. TrackerNotifier's "events"
+signal no longer ORs G_SIGNAL_TYPE_STATIC_SCOPE into its parameter
+types; GLib then copies those arguments, which is only slower.
+
+diff --git a/src/libtinysparql/core/tracker-data-update.c b/src/libtinysparql/core/tracker-data-update.c
+index dbba961..635acde 100644
+--- a/src/libtinysparql/core/tracker-data-update.c
++++ b/src/libtinysparql/core/tracker-data-update.c
+@@ -1119,20 +1119,20 @@ statement_bind_gvalue (TrackerDBStatement *stmt,
+ 	GType type;
+ 
+ 	type = G_VALUE_TYPE (value);
+-	switch (type) {
+-	case G_TYPE_STRING:
++	switch ((uintptr_t) type) {
++	case (uintptr_t) G_TYPE_STRING:
+ 		tracker_db_statement_bind_text (stmt, idx, g_value_get_string (value));
+ 		break;
+-	case G_TYPE_INT:
++	case (uintptr_t) G_TYPE_INT:
+ 		tracker_db_statement_bind_int (stmt, idx, g_value_get_int (value));
+ 		break;
+-	case G_TYPE_INT64:
++	case (uintptr_t) G_TYPE_INT64:
+ 		tracker_db_statement_bind_int (stmt, idx, g_value_get_int64 (value));
+ 		break;
+-	case G_TYPE_DOUBLE:
++	case (uintptr_t) G_TYPE_DOUBLE:
+ 		tracker_db_statement_bind_double (stmt, idx, g_value_get_double (value));
+ 		break;
+-	case G_TYPE_BOOLEAN:
++	case (uintptr_t) G_TYPE_BOOLEAN:
+ 		tracker_db_statement_bind_int (stmt, idx, g_value_get_boolean (value));
+ 		break;
+ 	default:
+diff --git a/src/libtinysparql/tracker-notifier.c b/src/libtinysparql/tracker-notifier.c
+index 41d130a..5c6a7f3 100644
+--- a/src/libtinysparql/tracker-notifier.c
++++ b/src/libtinysparql/tracker-notifier.c
+@@ -772,9 +772,9 @@ tracker_notifier_class_init (TrackerNotifierClass *klass)
+ 		              G_STRUCT_OFFSET (TrackerNotifierClass, events),
+ 		              NULL, NULL, NULL,
+ 		              G_TYPE_NONE, 3,
+-		              G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE,
+-		              G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE,
+-		              G_TYPE_PTR_ARRAY | G_SIGNAL_TYPE_STATIC_SCOPE);
++		              G_TYPE_STRING,
++		              G_TYPE_STRING,
++		              G_TYPE_PTR_ARRAY);
+ 
+ 	/**
+ 	 * TrackerNotifier:connection:
+diff --git a/src/libtinysparql/tracker-uri.c b/src/libtinysparql/tracker-uri.c
+index 111a82a..3697b99 100644
+--- a/src/libtinysparql/tracker-uri.c
++++ b/src/libtinysparql/tracker-uri.c
+@@ -36,14 +36,14 @@
+ GType
+ tracker_uri_get_type (void)
+ {
+-	static gsize g_define_type_id = 0;
+-	if (g_once_init_enter (&g_define_type_id)) {
++	static GType g_define_type_id = 0;
++	if (g_once_init_enter_pointer (&g_define_type_id)) {
+ 		GTypeInfo info = { 0, NULL, NULL, NULL, NULL, NULL, 0, 0, NULL, NULL, };
+ 		GType type = g_type_register_static (G_TYPE_STRING,
+ 		                                     g_intern_static_string ("TrackerUri"),
+ 		                                     &info,
+ 		                                     0);
+-		g_once_init_leave (&g_define_type_id, type);
++		g_once_init_leave_pointer (&g_define_type_id, type);
+ 	}
+ 	return g_define_type_id;
+ }

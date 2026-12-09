@@ -59,7 +59,83 @@ final: prev: {
     '';
   });
 
+  # gnome-console generates D-Bus code with GLib's gdbus-codegen but lists no
+  # build GLib, so Meson would take the ordinary one AppStream propagates,
+  # whose code switches on GType. The native twin's setup hook puts its
+  # patched generators first. Four signal parameters drop
+  # G_SIGNAL_TYPE_STATIC_SCOPE, as VTE's do.
   gnome-console = prev.gnome-console.overrideAttrs (old: {
+    nativeBuildInputs = old.nativeBuildInputs ++ [ final.buildPackages.glib ];
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace src/kgx-spad-source.c \
+        --replace-fail 'G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE' 'G_TYPE_STRING' \
+        --replace-fail 'G_TYPE_VARIANT | G_SIGNAL_TYPE_STATIC_SCOPE' 'G_TYPE_VARIANT'
+      substituteInPlace src/kgx-train.c \
+        --replace-fail 'KGX_TYPE_PROCESS | G_SIGNAL_TYPE_STATIC_SCOPE' 'KGX_TYPE_PROCESS'
+    '';
+    env = (old.env or { }) // {
+      NIX_CFLAGS_LINK = "-enable-filc-jit";
+    };
+  });
+
+  # Nautilus's SPARQL and image metadata libraries. Their test suites load
+  # them into the build platform's Python through PyGObject, which cannot
+  # load Fil-C libraries. tinysparql's patch casts a GType switch, keeps a
+  # once-initialised GType in a pointer, and drops G_SIGNAL_TYPE_STATIC_SCOPE
+  # from one signal.
+  tinysparql = prev.tinysparql.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./patches/tinysparql-3.12.0.patch ];
+    mesonFlags = old.mesonFlags ++ [ "-Dtests=false" ];
+    doCheck = false;
+  });
+  gexiv2_0_16 = prev.gexiv2_0_16.overrideAttrs { doCheck = false; };
+
+  # Nautilus without its Rust parts, which have no Fil-C target yet. The
+  # patch makes glycin optional, and icons and custom icons then load through
+  # GdkPixbuf. gnome-user-share, which shares folders, is left out.
+  # localsearch, the file indexer, is too, so search walks the open folder
+  # instead of querying an index; tinysparql stays, as Nautilus links it.
+  #
+  # blueprint-compiler propagates the ordinary native gobject-introspection,
+  # whose target-target propagation puts the native GLib among the host
+  # libraries, where pkg-config then finds it before the Fil-C one. Nautilus
+  # runs it through a wrapper that propagates nothing and gives its PyGObject
+  # the native GLib typelibs.
+  nautilus = prev.nautilus.overrideAttrs (old: {
+    patches = old.patches ++ [ ./patches/nautilus-51.1.patch ];
+    nativeBuildInputs = map (
+      d:
+      if (d.pname or "") != "blueprint-compiler" then
+        d
+      else
+        final.buildPackages.runCommand "blueprint-compiler-${d.version}"
+          { nativeBuildInputs = [ final.buildPackages.makeWrapper ]; }
+          ''
+            makeWrapper ${final.buildPackages.blueprint-compiler}/bin/blueprint-compiler $out/bin/blueprint-compiler \
+              --prefix GI_TYPELIB_PATH : ${final.pkgsBuildBuild.glib.out}/lib/girepository-1.0
+          ''
+    ) old.nativeBuildInputs;
+    buildInputs = builtins.filter (
+      d:
+      !(builtins.elem (d.pname or "") [
+        "libglycin"
+        "libglycin-gtk4"
+        "glycin-loaders"
+        "gnome-user-share"
+        "localsearch"
+      ])
+    ) old.buildInputs;
+    mesonFlags = old.mesonFlags ++ [ "-Dglycin=disabled" ];
+    # The thumbnailers Nixpkgs adds, without libjxl's: libjxl pulls in
+    # gperftools and through it libunwind, which have no Fil-C build.
+    preFixup = ''
+      gappsWrapperArgs+=(
+        --prefix XDG_DATA_DIRS : "${final.gdk-pixbuf}/share"
+        --prefix XDG_DATA_DIRS : "${final.librsvg}/share"
+        --prefix XDG_DATA_DIRS : "${final.webp-pixbuf-loader}/share"
+        --prefix XDG_DATA_DIRS : "${final.shared-mime-info}/share"
+      )
+    '';
     env = (old.env or { }) // {
       NIX_CFLAGS_LINK = "-enable-filc-jit";
     };
