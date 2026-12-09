@@ -1,0 +1,25 @@
+<block id="b-2026-12-09-glib-once-init-pointer" kind="finding" actor="T-01a25bea-7661-7062-9484-8f963787d71f" model="anthropic/claude-opus-5-5" created="2026-12-09T18:53:00Z">
+  <title>GLib's once-init macros drop a pointer's capability</title>
+  <about path="ports/patch/glib-2.80.4.patch"/>
+  <about path="patches/glib-gtype-api-ceiling.patch"/>
+  <tag name="glibc"/>
+  <tag name="memory-safety"/>
+  <p>GLib's <c>g_once_init_enter</c> and <c>g_once_init_leave</c> pass the stored value through a <c>gsize</c>. Under Fil-C that integer carries no capability, so a pointer stored this way can be read back but not dereferenced. The first use of a lazily initialised pointer then stops the program with "cannot read pointer with null object". The release GLib 2.80.4 port routes <c>G_DEFINE_TYPE</c> and its relatives through pointer helpers, but code that calls the macros directly still loses the capability. That includes a hand-written <c>static GType</c> once-init, which traps in <c>g_type_fundamental</c>.</p>
+  <pre>#include &lt;glib.h&gt;
+static int *once_int (void)
+{
+  static int *p;
+  if (g_once_init_enter (&amp;p))
+    {
+      int *v = g_new (int, 1);
+      *v = 42;
+      g_once_init_leave (&amp;p, v);
+    }
+  return p;
+}
+int main (void) { g_print ("%d\n", *once_int ()); return 0; }</pre>
+  <claim status="tested" check="compile the program above with filcc against pkgsFilc.glib and run it">
+    <p>With the release compiler and the release GLib, the program stops with "cannot read pointer with null object" instead of printing 42.</p>
+  </claim>
+  <p>The GNOME 51 port found it twice: GTK 4.24 once-initialises its thread pool this way, and GLib 2.90's own <c>gi_repository_dup_default</c> does too. The GNOME 51 GLib port now sends pointer-typed locations through GLib's pointer variants inside the two macros, in C under Fil-C, so callers need no patches. The release GLib is unchanged; fixing it rebuilds everything that depends on GLib, which is mbrock's decision.</p>
+</block>
