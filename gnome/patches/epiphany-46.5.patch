@@ -1,0 +1,186 @@
+diff --git a/embed/ephy-download.c b/embed/ephy-download.c
+index 24060a8..7604ac8 100644
+--- a/embed/ephy-download.c
++++ b/embed/ephy-download.c
+@@ -553,7 +553,9 @@ ephy_download_class_init (EphyDownloadClass *klass)
+                                               NULL, NULL,
+                                               G_TYPE_BOOLEAN,
+                                               1,
+-                                              G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE);
++                                              /* Fil-C: GType is a pointer in the pizlonated glib, so G_TYPE_* | G_SIGNAL_TYPE_STATIC_SCOPE
++                 is computed in uintptr_t arithmetic and cast back (the mutter/clutter pattern). */
++                                              (GType) ((uintptr_t) G_TYPE_STRING | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ 
+   /**
+    * EphyDownload::completed:
+diff --git a/embed/ephy-web-view.c b/embed/ephy-web-view.c
+index 252631a..0be02cb 100644
+--- a/embed/ephy-web-view.c
++++ b/embed/ephy-web-view.c
+@@ -3986,7 +3986,9 @@ ephy_web_view_class_init (EphyWebViewClass *klass)
+                 3,
+                 EPHY_TYPE_PERMISSION_TYPE,
+                 WEBKIT_TYPE_PERMISSION_REQUEST,
+-                G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE);
++                /* Fil-C: GType is a pointer in the pizlonated glib, so G_TYPE_* | G_SIGNAL_TYPE_STATIC_SCOPE
++                 is computed in uintptr_t arithmetic and cast back (the mutter/clutter pattern). */
++                (GType) ((uintptr_t) G_TYPE_STRING | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ }
+ 
+ /**
+diff --git a/lib/contrib/dzl-suggestion.c b/lib/contrib/dzl-suggestion.c
+index 404830a..2e52b57 100644
+--- a/lib/contrib/dzl-suggestion.c
++++ b/lib/contrib/dzl-suggestion.c
+@@ -238,7 +238,9 @@ dzl_suggestion_class_init (DzlSuggestionClass *klass)
+                   G_SIGNAL_RUN_LAST,
+                   G_STRUCT_OFFSET (DzlSuggestionClass, replace_typed_text),
+                   g_signal_accumulator_first_wins, NULL, NULL,
+-                  G_TYPE_STRING, 1, G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE);
++                  /* Fil-C: GType is a pointer in the pizlonated glib, so G_TYPE_* | G_SIGNAL_TYPE_STATIC_SCOPE
++                 is computed in uintptr_t arithmetic and cast back (the mutter/clutter pattern). */
++                  G_TYPE_STRING, 1, (GType) ((uintptr_t) G_TYPE_STRING | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ 
+   signals [SUGGEST_SUFFIX] =
+     g_signal_new ("suggest-suffix",
+@@ -246,7 +248,7 @@ dzl_suggestion_class_init (DzlSuggestionClass *klass)
+                   G_SIGNAL_RUN_LAST,
+                   G_STRUCT_OFFSET (DzlSuggestionClass, suggest_suffix),
+                   g_signal_accumulator_first_wins, NULL, NULL,
+-                  G_TYPE_STRING, 1, G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE);
++                  G_TYPE_STRING, 1, (GType) ((uintptr_t) G_TYPE_STRING | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ }
+ 
+ static void
+diff --git a/lib/ephy-flatpak-utils.c b/lib/ephy-flatpak-utils.c
+index 6fa180d..5b7994c 100644
+--- a/lib/ephy-flatpak-utils.c
++++ b/lib/ephy-flatpak-utils.c
+@@ -39,8 +39,12 @@ static gboolean is_web_process = FALSE;
+ void
+ ephy_flatpak_utils_set_is_web_process_extension (void)
+ {
+-  g_assert (!is_web_process);
+-
++  /* Fil-C: the web-process-extension entry point can run more than once
++   * in one WebProcess, and every copy of it binds this same libephymisc
++   * static; treat re-setting as the no-op it is instead of tripping
++   * g_assert and aborting the WebProcess (that abort turned into a
++   * WebProcess respawn loop, so pages never loaded).
++   */
+   is_web_process = TRUE;
+ }
+ 
+@@ -142,7 +146,11 @@ ephy_can_install_web_apps (void)
+     LAUNCHER_PORTAL_FOUND = 2
+   };
+ 
+-  if (g_once_init_enter (&portal_available)) {
++  /* Fil-C: use the GLib 2.80 _pointer forms of the once-init pair (the
++     static is a boolean-ish flag; the plain forms do integer-typed
++     loads/stores on a gsize location, the house pattern converts the
++     pair for consistency with the pizlonated glib's pointer GType). */
++  if (g_once_init_enter_pointer (&portal_available)) {
+     g_autoptr (GDBusProxy) proxy = NULL;
+     g_autoptr (GVariant) version = NULL;
+     g_autoptr (GVariant) version_child = NULL;
+@@ -162,9 +170,9 @@ ephy_can_install_web_apps (void)
+       version_child = g_variant_get_child_value (version, 0);
+       version_grandchild = g_variant_get_child_value (version_child, 0);
+       g_debug ("Found version %d of the dynamic launcher portal", g_variant_get_uint32 (version_grandchild));
+-      g_once_init_leave (&portal_available, LAUNCHER_PORTAL_FOUND);
++      g_once_init_leave_pointer (&portal_available, LAUNCHER_PORTAL_FOUND);
+     } else {
+-      g_once_init_leave (&portal_available, LAUNCHER_PORTAL_MISSING);
++      g_once_init_leave_pointer (&portal_available, LAUNCHER_PORTAL_MISSING);
+     }
+   }
+ 
+diff --git a/lib/ephy-settings.c b/lib/ephy-settings.c
+index bcd9651..93af8dd 100644
+--- a/lib/ephy-settings.c
++++ b/lib/ephy-settings.c
+@@ -35,8 +35,11 @@ static gboolean is_web_process = FALSE;
+ void
+ ephy_settings_set_is_web_process_extension (void)
+ {
+-  g_assert (!is_web_process);
+-
++  /* Fil-C: the web-process-extension entry point can run more than once
++   * in one WebProcess, and every copy of it binds this same libephymisc
++   * static; treat re-setting as the no-op it is instead of tripping
++   * g_assert and aborting the WebProcess.
++   */
+   is_web_process = TRUE;
+ }
+ 
+diff --git a/lib/history/ephy-history-service.c b/lib/history/ephy-history-service.c
+index 2c15e99..b0dd325 100644
+--- a/lib/history/ephy-history-service.c
++++ b/lib/history/ephy-history-service.c
+@@ -235,7 +235,9 @@ ephy_history_service_class_init (EphyHistoryServiceClass *klass)
+                   0, NULL, NULL, NULL,
+                   G_TYPE_NONE,
+                   1,
+-                  G_TYPE_POINTER | G_SIGNAL_TYPE_STATIC_SCOPE);
++                  /* Fil-C: GType is a pointer in the pizlonated glib, so G_TYPE_* | G_SIGNAL_TYPE_STATIC_SCOPE
++                 is computed in uintptr_t arithmetic and cast back (the mutter/clutter pattern). */
++                  (GType) ((uintptr_t) G_TYPE_POINTER | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ 
+ /**
+  * EphyHistoryService::urls-visited:
+@@ -270,8 +272,8 @@ ephy_history_service_class_init (EphyHistoryServiceClass *klass)
+                   0, NULL, NULL, NULL,
+                   G_TYPE_NONE,
+                   2,
+-                  G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE,
+-                  G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE);
++                  (GType) ((uintptr_t) G_TYPE_STRING | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE),
++                  (GType) ((uintptr_t) G_TYPE_STRING | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ 
+   signals[URL_DELETED] =
+     g_signal_new ("url-deleted",
+@@ -280,7 +282,7 @@ ephy_history_service_class_init (EphyHistoryServiceClass *klass)
+                   0, NULL, NULL, NULL,
+                   G_TYPE_NONE,
+                   1,
+-                  G_TYPE_POINTER | G_SIGNAL_TYPE_STATIC_SCOPE);
++                  (GType) ((uintptr_t) G_TYPE_POINTER | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ 
+   signals[HOST_DELETED] =
+     g_signal_new ("host-deleted",
+@@ -289,7 +291,7 @@ ephy_history_service_class_init (EphyHistoryServiceClass *klass)
+                   0, NULL, NULL, NULL,
+                   G_TYPE_NONE,
+                   1,
+-                  G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE);
++                  (GType) ((uintptr_t) G_TYPE_STRING | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+ 
+   obj_properties[PROP_HISTORY_FILENAME] =
+     g_param_spec_string ("history-filename",
+diff --git a/meson.build b/meson.build
+index 3d66081..961204e 100644
+--- a/meson.build
++++ b/meson.build
+@@ -76,7 +76,10 @@ nettle_requirement = '>= 3.4'
+ webkitgtk_requirement = '>= 2.43.4'
+ 
+ conf.set('GLIB_VERSION_MIN_REQUIRED', 'GLIB_VERSION_2_74')
+-conf.set('GLIB_VERSION_MAX_ALLOWED', 'GLIB_VERSION_2_74')
++# Fil-C: GType is a pointer in the pizlonated glib, so the max allowed
++# GLib API level must be 2.80 or newer (the established house pattern;
++# this also enables the GLib 2.80 g_once_init_enter_pointer used below).
++conf.set('GLIB_VERSION_MAX_ALLOWED', 'GLIB_VERSION_2_80')
+ conf.set('GDK_VERSION_MIN_REQUIRED', 'GDK_VERSION_4_10')
+ conf.set('GDK_VERSION_MAX_ALLOWED', 'GDK_VERSION_4_12')
+ conf.set('ADW_VERSION_MIN_REQUIRED', 'ADW_VERSION_1_4')
+@@ -158,7 +161,8 @@ add_project_arguments(cflags,
+                       language: 'c')
+ 
+ subdir('data')
+-subdir('help')
++# Fil-C: the help docs need itstool, which the Pizlix chroot does not
++# carry (docs are not needed), so the help subdir is dropped here.
+ subdir('po')
+ subdir('third-party')
+ subdir('lib')

@@ -1,0 +1,134 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 11269d7..d906e8e 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -789,8 +789,6 @@ dependencies = [
+ [[package]]
+ name = "glib"
+ version = "0.19.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "170ee82b9b44b3b5fd1cf4971d6cf0eadec38303bb84c7bcc4e6b95a18934e71"
+ dependencies = [
+  "bitflags 2.4.2",
+  "futures-channel",
+@@ -824,8 +822,6 @@ dependencies = [
+ [[package]]
+ name = "glib-sys"
+ version = "0.19.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "630f097773d7c7a0bb3258df4e8157b47dc98bbfa0e60ad9ab56174813feced4"
+ dependencies = [
+  "libc",
+  "system-deps",
+@@ -834,8 +830,6 @@ dependencies = [
+ [[package]]
+ name = "gobject-sys"
+ version = "0.19.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c85e2b1080b9418dd0c58b498da3a5c826030343e0ef07bde6a955d28de54979"
+ dependencies = [
+  "glib-sys",
+  "libc",
+@@ -2045,8 +2039,6 @@ checksum = "a8f112729512f8e442d81f95a8a7ddf2b7c6b8a1a6f509a95864142b30cab2d3"
+ [[package]]
+ name = "string_cache"
+ version = "0.8.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f91138e76242f575eb1d3b38b4f1362f10d3a43f47d182a5b359af488a02293b"
+ dependencies = [
+  "new_debug_unreachable",
+  "once_cell",
+diff --git a/Cargo.toml b/Cargo.toml
+index 9fecb71..ba2ccfe 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -35,3 +35,29 @@ exclude = [
+     "fuzz",
+ ]
+ resolver = "2"
++
++# Fil-C port: patched crates.io dependencies.  The Fil-C port of these crates
++# lives in sibling projeny packages (projects/glib-sys.projeny etc.); their
++# checkout/packaged trees sit next to this workspace -- projects/glib-sys on
++# the build host, /sources/glib-sys in the Pizlix chroot -- so the relative
++# paths below resolve identically in both worlds.
++#
++#  glib-sys / gobject-sys / glib:
++#      GType is a POINTER for Fil-C (glib 2.80's C header declares it as
++#      `typedef struct _GTypeOpaque *GType;`), not a size_t: capabilities
++#      ride on pointer-typed values, so a GType that crosses the FFI as a
++#      bare integer comes back capability-less and the first dereference of
++#      the decoded TypeNode panics the filc runtime.  See
++#      projects/glib-sys.projeny (the type), projects/gobject-sys.projeny
++#      (the fundamental G_TYPE_* constants) and projects/glib.projeny (the
++#      few wrapper-crate sites that do integer arithmetic on GTypes).
++#  string_cache:
++#      the dynamic-atom Entry pointer must be kept as a real
++#      capability-carrying field (upstream packs it into a NonZeroU64), and
++#      the DYNAMIC_SET must use the pizlonated glibc pthread mutex instead
++#      of parking_lot.  See projects/string_cache.projeny.
++[patch.crates-io]
++glib-sys = { path = "../glib-sys" }
++gobject-sys = { path = "../gobject-sys" }
++glib = { path = "../glib" }
++string_cache = { path = "../string_cache" }
+diff --git a/Makefile.am b/Makefile.am
+index b1cd889..fba7731 100644
+--- a/Makefile.am
++++ b/Makefile.am
+@@ -170,9 +170,20 @@ else
+ CARGO_RELEASE_ARGS=--release
+ endif
+ 
+-if CROSS_COMPILING
++# Fil-C port: cargo must ALWAYS be invoked with an explicit --target, not
++# only when autotools believe it is cross-compiling.  The two-compiler
++# dispatch (RUSTC_WRAPPER=/usr/bin/rustc-dispatch) sends rustc units whose
++# argv carries --target to the Fil-C rustc and everything else (build
++# scripts, proc-macros, host rlibs) to the upstream rustc, so a native
++# build without --target would compile the whole workspace into yolo-ABI
++# objects that cannot link into a Fil-C librsvg-2.so.  RUST_TARGET is
++# pinned to the triple of the warm Fil-Rust cargo target dir and
++# RUST_TARGET_SUBDIR to its cargo layout ($(RUST_TARGET)/release), both
++# regardless of the native-vs-cross verdict (these assignments come after
++# the configure-substituted ones and therefore win in make).
+ CARGO_TARGET_ARGS=--target=$(RUST_TARGET)
+-endif
++RUST_TARGET = x86_64-unknown-linux-gnu
++RUST_TARGET_SUBDIR = $(RUST_TARGET)/release
+ 
+ CARGO_VERBOSE = $(cargo_verbose_$(V))
+ cargo_verbose_ = $(cargo_verbose_$(AM_DEFAULT_VERBOSITY))
+@@ -180,7 +191,7 @@ cargo_verbose_0 =
+ cargo_verbose_1 = --verbose
+ 
+ LIBRSVG_BUILD_DIR=@abs_top_builddir@
+-CARGO_TARGET_DIR=$(LIBRSVG_BUILD_DIR)/target
++CARGO_TARGET_DIR ?= $(LIBRSVG_BUILD_DIR)/target
+ 
+ RUST_LIB=$(CARGO_TARGET_DIR)/$(RUST_TARGET_SUBDIR)/liblibrsvg_c.a
+ 
+@@ -229,12 +240,22 @@ else
+ gc_linked_library_args="-Wl,--gc-sections"
+ endif
+ 
++# Fil-C port: after pizlonation every definition this library emits is
++# renamed with a pizlonated prefix: the plain pizlonated_rsvg_* form for
++# the C glue's rsvg_* and the Rust staticlib's API symbols, PLUS the
++# per-symbol variants filcc mints (pizlonatedFI<N>_*, pizlonatedFIP<N>_*
++# for the function-index/function-pointer halves that referencing objects
++# use when they take an API function's address -- which g-ir-scanner's
++# dump program does for every symbol).  So the export list must accept
++# every name starting with "pizlonated", exactly like dbus' house-patch
++# version-script wildcard "pizlonated*;" (this is an egrep pattern over
++# the libtool symbol list, so .* plays the glob *'s role).
+ librsvg_@RSVG_API_MAJOR_VERSION@_la_LDFLAGS =	\
+ 	$(BSYMBOLIC_LDFLAG)			\
+ 	-version-info @RSVG_LT_VERSION_INFO@	\
+ 	-export-dynamic				\
+ 	-no-undefined				\
+-	-export-symbols-regex "^rsvg_.*"	\
++	-export-symbols-regex "^(rsvg_.*|pizlonated.*)"	\
+ 	$(gc_linked_library_args)		\
+ 	$(AM_LDFLAGS)
+ 

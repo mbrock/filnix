@@ -253,4 +253,6 @@ lib.mapAttrs (_: withFilc) {
 // {
   # A whole Fil-C NixOS boots and logs a user in; see userland.nix.
   userland = import ./userland.nix { inherit pkgs filcModule; };
+  # GNOME Shell 46 on the staging toolchain; see gnome.nix.
+  gnome = import ./gnome.nix { inherit pkgs filcModule filnix; };
 }

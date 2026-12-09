@@ -16,6 +16,7 @@
   stdenv,
   fetchurl,
   buildPackages,
+  pkgsBuildBuild,
   meson,
   ninja,
   pkg-config,
@@ -94,7 +95,7 @@ stdenv.mkDerivation {
 
   depsBuildBuild = [
     buildPackages.stdenv.cc
-    buildPackages.pkg-config
+    pkgsBuildBuild.pkg-config
   ];
 
   nativeBuildInputs = [

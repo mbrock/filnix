@@ -114,6 +114,8 @@
               native ? _: { },
               nativePackages ? pkgs,
               nativeNix ? true,
+              staging ? false,
+              overlays ? [ ],
             }:
             let
               builtin = nixlib.filterAttrs (
@@ -121,6 +123,7 @@
               ) (import ./lib/native-exceptions.nix);
             in
             mkPkgsFilc {
+              inherit staging;
               blockRustGo = true;
               crossOverlays = [
                 (
@@ -128,7 +131,8 @@
                   nixlib.mapAttrs (name: _: nativePackages.${name}) builtin
                   // native nativePackages
                 )
-              ];
+              ]
+              ++ overlays;
             };
           # Shared by every system that adds no exceptions of its own.
           pkgsFilcSystem = nixlib.genAttrs [ "nixos" "finix" ] (
@@ -168,11 +172,13 @@
             ];
           };
 
-          # The GNOME 46 desktop (gnome/overlay.nix). Staging only: llvmpipe
-          # needs the runtime's LLVM JIT.
-          pkgsFilcGnome = mkPkgsFilc {
+          # The GNOME 46 desktop (gnome/overlay.nix) as a whole NixOS
+          # system's package set. Staging only: llvmpipe needs the runtime's
+          # LLVM JIT.
+          pkgsFilcGnome = mkPkgsFilcSystem {
+            os = "nixos";
             staging = true;
-            crossOverlays = [ (import ./gnome/overlay.nix) ];
+            overlays = [ (import ./gnome/overlay.nix) ];
           };
 
           filc-shell-stuff = import ./shells/world.nix {

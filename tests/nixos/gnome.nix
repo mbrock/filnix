@@ -1,0 +1,91 @@
+# A Fil-C NixOS that starts GNOME Shell 46 (gnome/overlay.nix) on QEMU's
+# standard VGA and takes screenshots as it comes up.
+#
+#   nix build .#nixosTests.gnome
+#
+# The machine's package set is pkgsFilcGnome, which is built with the
+# staging toolchain, because Mesa's llvmpipe compiles shaders with the
+# runtime's LLVM JIT. As in Pizlix, a user logs in on the console and runs
+# the shell as the display server, with Pizlix's settings for software
+# rendering on bochs-drm. GDM and the full gnome-session come later.
+{
+  pkgs,
+  filcModule,
+  filnix,
+}:
+pkgs.testers.runNixOSTest {
+  name = "filc-gnome";
+  node.pkgsReadOnly = false;
+
+  nodes.machine =
+    { lib, pkgs, ... }:
+    {
+      imports = [ filcModule ];
+      filc.enable = true;
+      nixpkgs.pkgs = lib.mkForce filnix.legacyPackages.x86_64-linux.pkgsFilcGnome;
+
+      # gnome-shell, gjs and llvmpipe together want several GiB under Fil-C.
+      virtualisation.memorySize = 6144;
+      virtualisation.cores = 4;
+      # std VGA is bochs-drm in the guest: a KMS device with no render node.
+      virtualisation.qemu.options = [ "-vga std" ];
+      boot.initrd.kernelModules = [ "bochs" ];
+      services.qemuGuest.enable = lib.mkForce false;
+
+      hardware.graphics.enable = true;
+      services.dbus.enable = true;
+      services.accounts-daemon.enable = true;
+      services.upower.enable = true;
+      security.polkit.enable = true;
+      # Fonts are data, so they come from the build machine's package set
+      # instead of running a Fil-C Python fonttools to build them.
+      # Cantarell is GNOME 46's interface font.
+      fonts.packages = [
+        pkgs.buildPackages.dejavu_fonts
+        pkgs.buildPackages.cantarell-fonts
+      ];
+
+      users.users.alice = {
+        isNormalUser = true;
+        password = "foobar";
+        extraGroups = [
+          "video"
+          "input"
+        ];
+      };
+      services.getty.autologinUser = "alice";
+
+      # NixOS's defaults include strace, which uses the packed pointer union
+      # in <linux/videodev2.h> that the staging compiler refuses.
+      environment.defaultPackages = [ ];
+      environment.systemPackages = [ pkgs.gnome-shell ];
+      environment.sessionVariables = {
+        GBM_ALWAYS_SOFTWARE = "true";
+        NIR_DEBUG = "novalidate";
+        MUTTER_DEBUG_DISABLE_HW_CURSORS = "1";
+        ADW_DISABLE_PORTAL = "1";
+        XDG_SESSION_TYPE = "wayland";
+        XDG_CURRENT_DESKTOP = "GNOME";
+      };
+
+      # The shell on tty1, logged to a file the test reads.
+      programs.bash.loginShellInit = ''
+        if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = alice ]; then
+          exec dbus-run-session -- gnome-shell --wayland --display-server \
+            > /tmp/gnome-shell.log 2>&1
+        fi
+      '';
+    };
+
+  testScript = ''
+    machine.wait_for_unit("multi-user.target")
+    machine.screenshot("1-booted")
+    machine.wait_until_succeeds("pgrep -u alice gnome-shell", timeout=300)
+    machine.sleep(60)
+    machine.screenshot("2-shell-started")
+    machine.sleep(240)
+    machine.screenshot("3-shell-settled")
+    print(machine.succeed("cat /tmp/gnome-shell.log || true"))
+    machine.succeed("pgrep -u alice gnome-shell")
+  '';
+}
