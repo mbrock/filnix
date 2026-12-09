@@ -9,6 +9,7 @@
 #   ./media.nix    GStreamer 1.28 and its plugins
 #   ./desktop.nix  Mesa 26, mutter, GNOME Shell, gnome-session, GDM, the
 #                  settings daemon, WebKitGTK and Epiphany
+#   ./apps.nix     libadwaita, VTE and the GTK 4 applications
 #
 # The release package set and its ports are unaffected.
 [
@@ -17,4 +18,5 @@
   (import ./js.nix)
   (import ./media.nix)
   (import ./desktop.nix)
+  (import ./apps.nix)
 ]
