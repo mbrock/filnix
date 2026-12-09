@@ -291,4 +291,11 @@ final: prev: {
   spidermonkey_115 = final.callPackage ./mozjs.nix { };
 
   gjs = final.callPackage ./gjs.nix { };
+
+  # WebKitGTK with the GTK 4 API, for Epiphany. It shapes text with
+  # HarfBuzz's ICU backend; Nixpkgs' harfbuzzFull would also pull in its
+  # Python test tools as Fil-C packages.
+  webkitgtk_6_0 = final.callPackage ./webkitgtk.nix {
+    harfbuzz = final.harfbuzz.override { withIcu = true; };
+  };
 }
