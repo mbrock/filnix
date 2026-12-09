@@ -14,6 +14,12 @@ word's capability cannot follow. Pointer bit locks wait on a mutex and a
 condition variable with an atomic recheck instead of a futex on the
 pointer's address bytes, which can lag its atomic box.
 
+g_once_init_leave() passes its result as a gsize, so under Fil-C a pointer
+or GType it initializes lost its capability; GLib's own
+gi_repository_dup_default() and GTK's thread pool did this. In C, the
+g_once_init_enter() and g_once_init_leave() macros now send locations of
+pointer type through the pointer variants.
+
 diff --git a/gio/gdbus-2.0/codegen/codegen.py b/gio/gdbus-2.0/codegen/codegen.py
 index 2add4c8..47269a3 100644
 --- a/gio/gdbus-2.0/codegen/codegen.py
@@ -1238,6 +1244,70 @@ index 9a0c336..bf14733 100644
        msort_with_tmp (&p, b, n);
      }
    g_free (tmp);
+diff --git a/glib/gthread.h b/glib/gthread.h
+index 4aa5290..c1e3e28 100644
+--- a/glib/gthread.h
++++ b/glib/gthread.h
+@@ -266,7 +266,58 @@ void g_once_init_leave_pointer                  (void *location,
+ # define g_once(once, func, arg) g_once_impl ((once), (func), (arg))
+ #endif
+ 
+-#ifdef __GNUC__
++#if defined (__FILC__) && !defined (__cplusplus)
++/* Under Fil-C a pointer keeps its capability only while it is stored as a
++ * pointer. g_once_init_leave() passes its result as a gsize, so a pointer it
++ * initializes, or a GType, which is a pointer under Fil-C, would lose its
++ * capability. The macros below send locations of pointer type through the
++ * pointer variants instead, at any API ceiling. */
++G_GNUC_BEGIN_IGNORE_DEPRECATIONS
++static inline gboolean
++_g_once_init_enter_filc_pointer (void *location)
++{
++  return (g_once_init_enter_pointer) (location);
++}
++static inline void
++_g_once_init_leave_filc_pointer (void *location, gpointer result)
++{
++  (g_once_init_leave_pointer) (location, result);
++}
++G_GNUC_END_IGNORE_DEPRECATIONS
++# define _g_once_init_location_is_pointer(location) \
++  (__builtin_classify_type (*(location)) == 5 /* pointer_type_class */)
++# define g_once_init_enter(location) \
++  (G_GNUC_EXTENSION ({                                               \
++    G_STATIC_ASSERT (sizeof *(location) == sizeof (gpointer));       \
++    (void) (0 ? (gpointer) *(location) : NULL);                      \
++    (!g_atomic_pointer_get (location) &&                             \
++     __builtin_choose_expr (_g_once_init_location_is_pointer (location), \
++                            _g_once_init_enter_filc_pointer ((void *) (location)), \
++                            g_once_init_enter (location)));          \
++  }))
++# define g_once_init_leave(location, result) \
++  (G_GNUC_EXTENSION ({                                               \
++    G_STATIC_ASSERT (sizeof *(location) == sizeof (gpointer));       \
++    0 ? (void) (*(location) = (result)) : (void) 0;                  \
++    __builtin_choose_expr (_g_once_init_location_is_pointer (location), \
++                           _g_once_init_leave_filc_pointer ((void *) (location), \
++                                                            (gpointer) (result)), \
++                           g_once_init_leave ((location), (gsize) (result))); \
++  }))
++# define g_once_init_enter_pointer(location)                   \
++  (G_GNUC_EXTENSION ({                                         \
++    G_STATIC_ASSERT (sizeof *(location) == sizeof (gpointer)); \
++    (void) (0 ? (gpointer) * (location) : NULL);               \
++    (!g_atomic_pointer_get (location) &&                       \
++     g_once_init_enter_pointer (location));                    \
++  })) GLIB_AVAILABLE_MACRO_IN_2_80
++# define g_once_init_leave_pointer(location, result)                        \
++  (G_GNUC_EXTENSION ({                                                      \
++    G_STATIC_ASSERT (sizeof *(location) == sizeof (gpointer));              \
++    0 ? (void) (*(location) = (result)) : (void) 0;                         \
++    g_once_init_leave_pointer ((location), (gpointer) (guintptr) (result)); \
++  })) GLIB_AVAILABLE_MACRO_IN_2_80
++#elif defined (__GNUC__)
+ # define g_once_init_enter(location) \
+   (G_GNUC_EXTENSION ({                                               \
+     G_STATIC_ASSERT (sizeof *(location) == sizeof (gpointer));       \
 diff --git a/glib/gtypes.h b/glib/gtypes.h
 index 3320bc8..165f5fb 100644
 --- a/glib/gtypes.h

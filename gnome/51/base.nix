@@ -28,6 +28,28 @@ let
       test -s $out
     '';
 
+  # Move a release port to another version, replacing its port patches.
+  repin =
+    pkg:
+    {
+      version,
+      hash,
+      url,
+      patches,
+    }:
+    pkg.overrideAttrs (
+      finalAttrs: old: {
+        inherit version patches;
+        # The release pin sets name; derive it again so renames such as
+        # gtk4-demos show.
+        name = "${finalAttrs.pname}-${version}";
+        src = final.fetchurl {
+          url = url version;
+          inherit hash;
+        };
+      }
+    );
+
   # gio-querymodules loads the modules it indexes, so consumers must run
   # the Fil-C one rather than the build GLib's. Meson prefers a cross file's
   # binaries over its native pkg-config lookup.
@@ -234,5 +256,22 @@ in
     postPatch = ''
       patchShebangs tests/gen-installed-test.py
     '';
+  };
+
+  # The release ports pin Pango and GTK 4 back and patch them; keep their
+  # build settings and move them to 26.11's versions with forward-ported
+  # patches. GTK 3 is already at 26.11's 3.24.52 there.
+  pango = repin prev.pango {
+    version = "1.58.2";
+    hash = "sha256-NCOFtso7fHNFXXyAoTt9vkSJ4AvDvUxb1u1NzkIeN0o=";
+    url = v: "mirror://gnome/sources/pango/1.58/pango-${v}.tar.xz";
+    patches = [ ./patches/pango-1.58.2.patch ];
+  };
+
+  gtk4 = repin prev.gtk4 {
+    version = "4.24.1";
+    hash = "sha256-6Yq+cg4WEpyMD1B2He4KLpriR4BV4xAY9s+Xf89lE+k=";
+    url = v: "mirror://gnome/sources/gtk/4.24/gtk-${v}.tar.xz";
+    patches = [ ./patches/gtk-4.24.1.patch ];
   };
 }

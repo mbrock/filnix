@@ -1,8 +1,12 @@
 # See ./default.nix for what this overlay owns.
 final: prev: {
-  # Mesa 24.1.5 from the GNOME 46 set stands in until Mesa 26.3 is ported
-  # (gnome-51-mesa); mutter 51 builds against it.
-  mesa = final.callPackage ../mesa.nix { };
+  mesa = final.callPackage ./mesa.nix { };
+
+  # Mesa's EGL reads a GBM surface's format through this accessor, as
+  # Pizlix's Mesa does; see ./mesa.nix.
+  libgbm = prev.libgbm.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./patches/libgbm-surface-format.patch ];
+  });
 
   mutter = final.callPackage ./mutter.nix { };
 
