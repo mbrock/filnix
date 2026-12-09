@@ -1,0 +1,749 @@
+patches/gst-plugins-good-gtype.patch, plus the once-inits in libcaca, v4l2
+and ximage that store a GType or a pointer through the gsize API.
+
+diff --git a/ext/adaptivedemux2/gstadaptivedemux.c b/ext/adaptivedemux2/gstadaptivedemux.c
+index df96a05..32c13a1 100644
+--- a/ext/adaptivedemux2/gstadaptivedemux.c
++++ b/ext/adaptivedemux2/gstadaptivedemux.c
+@@ -252,9 +252,9 @@ gst_adaptive_demux_requires_periodical_playlist_update_default (GstAdaptiveDemux
+ GType
+ gst_adaptive_demux_ng_get_type (void)
+ {
+-  static gsize type = 0;
++  static GType type = 0;
+ 
+-  if (g_once_init_enter (&type)) {
++  if (g_once_init_enter_pointer (&type)) {
+     GType _type;
+     static const GTypeInfo info = {
+       sizeof (GstAdaptiveDemuxClass),
+@@ -274,7 +274,7 @@ gst_adaptive_demux_ng_get_type (void)
+     private_offset =
+         g_type_add_instance_private (_type, sizeof (GstAdaptiveDemuxPrivate));
+ 
+-    g_once_init_leave (&type, _type);
++    g_once_init_leave_pointer (&type, _type);
+   }
+   return type;
+ }
+diff --git a/ext/jack/gstjack.c b/ext/jack/gstjack.c
+index 89d73db..60e82f4 100644
+--- a/ext/jack/gstjack.c
++++ b/ext/jack/gstjack.c
+@@ -27,9 +27,9 @@
+ GType
+ gst_jack_connect_get_type (void)
+ {
+-  static gsize jack_connect_type = 0;
++  static GType jack_connect_type = 0;
+ 
+-  if (g_once_init_enter (&jack_connect_type)) {
++  if (g_once_init_enter_pointer (&jack_connect_type)) {
+     static const GEnumValue jack_connect_enums[] = {
+       {GST_JACK_CONNECT_NONE,
+           "Don't automatically connect ports to physical ports", "none"},
+@@ -44,7 +44,7 @@ gst_jack_connect_get_type (void)
+       {0, NULL, NULL},
+     };
+     GType tmp = g_enum_register_static ("GstJackConnect", jack_connect_enums);
+-    g_once_init_leave (&jack_connect_type, tmp);
++    g_once_init_leave_pointer (&jack_connect_type, tmp);
+   }
+   return (GType) jack_connect_type;
+ }
+@@ -52,9 +52,9 @@ gst_jack_connect_get_type (void)
+ GType
+ gst_jack_transport_get_type (void)
+ {
+-  static gsize type = 0;
++  static GType type = 0;
+ 
+-  if (g_once_init_enter (&type)) {
++  if (g_once_init_enter_pointer (&type)) {
+     static const GFlagsValue flag_values[] = {
+       {GST_JACK_TRANSPORT_MASTER,
+           "Start and stop transport with state changes", "master"},
+@@ -63,7 +63,7 @@ gst_jack_transport_get_type (void)
+       {0, NULL, NULL},
+     };
+     GType tmp = g_flags_register_static ("GstJackTransport", flag_values);
+-    g_once_init_leave (&type, tmp);
++    g_once_init_leave_pointer (&type, tmp);
+   }
+   return (GType) type;
+ }
+@@ -86,14 +86,14 @@ gst_jack_client_free (gpointer jclient)
+ GType
+ gst_jack_client_get_type (void)
+ {
+-  static gsize jack_client_type = 0;
++  static GType jack_client_type = 0;
+ 
+-  if (g_once_init_enter (&jack_client_type)) {
++  if (g_once_init_enter_pointer (&jack_client_type)) {
+     /* hackish, but makes it show up nicely in gst-inspect */
+     GType tmp = g_boxed_type_register_static ("JackClient",
+         (GBoxedCopyFunc) gst_jack_client_copy,
+         (GBoxedFreeFunc) gst_jack_client_free);
+-    g_once_init_leave (&jack_client_type, tmp);
++    g_once_init_leave_pointer (&jack_client_type, tmp);
+   }
+ 
+   return (GType) jack_client_type;
+diff --git a/ext/jack/gstjackaudiosink.c b/ext/jack/gstjackaudiosink.c
+index cc6c1d5..85a93c8 100644
+--- a/ext/jack/gstjackaudiosink.c
++++ b/ext/jack/gstjackaudiosink.c
+@@ -132,9 +132,9 @@ gst_jack_audio_sink_free_channels (GstJackAudioSink * sink)
+ static GType
+ gst_jack_ring_buffer_get_type (void)
+ {
+-  static gsize ringbuffer_type = 0;
++  static GType ringbuffer_type = 0;
+ 
+-  if (g_once_init_enter (&ringbuffer_type)) {
++  if (g_once_init_enter_pointer (&ringbuffer_type)) {
+     static const GTypeInfo ringbuffer_info = {
+       sizeof (GstJackRingBufferClass),
+       NULL,
+@@ -149,7 +149,7 @@ gst_jack_ring_buffer_get_type (void)
+     };
+     GType tmp = g_type_register_static (GST_TYPE_AUDIO_RING_BUFFER,
+         "GstJackAudioSinkRingBuffer", &ringbuffer_info, 0);
+-    g_once_init_leave (&ringbuffer_type, tmp);
++    g_once_init_leave_pointer (&ringbuffer_type, tmp);
+   }
+ 
+   return (GType) ringbuffer_type;
+diff --git a/ext/jack/gstjackaudiosrc.c b/ext/jack/gstjackaudiosrc.c
+index 7cb0c52..a15e1f9 100644
+--- a/ext/jack/gstjackaudiosrc.c
++++ b/ext/jack/gstjackaudiosrc.c
+@@ -152,9 +152,9 @@ gst_jack_audio_src_free_channels (GstJackAudioSrc * src)
+ static GType
+ gst_jack_ring_buffer_get_type (void)
+ {
+-  static gsize ringbuffer_type = 0;
++  static GType ringbuffer_type = 0;
+ 
+-  if (g_once_init_enter (&ringbuffer_type)) {
++  if (g_once_init_enter_pointer (&ringbuffer_type)) {
+     static const GTypeInfo ringbuffer_info = { sizeof (GstJackRingBufferClass),
+       NULL,
+       NULL,
+@@ -168,7 +168,7 @@ gst_jack_ring_buffer_get_type (void)
+     };
+     GType tmp = g_type_register_static (GST_TYPE_AUDIO_RING_BUFFER,
+         "GstJackAudioSrcRingBuffer", &ringbuffer_info, 0);
+-    g_once_init_leave (&ringbuffer_type, tmp);
++    g_once_init_leave_pointer (&ringbuffer_type, tmp);
+   }
+ 
+   return (GType) ringbuffer_type;
+diff --git a/ext/libcaca/gstcacasink.c b/ext/libcaca/gstcacasink.c
+index 25de7f8..f991105 100644
+--- a/ext/libcaca/gstcacasink.c
++++ b/ext/libcaca/gstcacasink.c
+@@ -127,7 +127,7 @@ gst_cacasink_driver_get_type (void)
+ {
+   static GType driver_type = 0;
+ 
+-  if (g_once_init_enter (&driver_type)) {
++  if (g_once_init_enter_pointer (&driver_type)) {
+     char const *const *list;
+     gint i, n_drivers = 0;
+     GEnumValue *driver;
+@@ -150,7 +150,7 @@ gst_cacasink_driver_get_type (void)
+     driver[i].value_nick = NULL;
+ 
+     _driver_type = g_enum_register_static ("GstCACASinkDriver", driver);
+-    g_once_init_leave (&driver_type, _driver_type);
++    g_once_init_leave_pointer (&driver_type, _driver_type);
+   }
+ 
+   return driver_type;
+diff --git a/ext/pulse/pulseutil.c b/ext/pulse/pulseutil.c
+index 588b882..2c71d07 100644
+--- a/ext/pulse/pulseutil.c
++++ b/ext/pulse/pulseutil.c
+@@ -357,8 +357,8 @@ make_proplist_item (const GstIdStr * fieldname, const GValue * value,
+   /* match prop id */
+ 
+   /* check type */
+-  switch (G_VALUE_TYPE (value)) {
+-    case G_TYPE_STRING:
++  switch ((uintptr_t) (G_VALUE_TYPE (value))) {
++    case (uintptr_t) G_TYPE_STRING:
+       pa_proplist_sets (p, prop_id, g_value_get_string (value));
+       break;
+     default:
+diff --git a/ext/vpx/gstvpxdec.c b/ext/vpx/gstvpxdec.c
+index 6901182..5921466 100644
+--- a/ext/vpx/gstvpxdec.c
++++ b/ext/vpx/gstvpxdec.c
+@@ -81,12 +81,12 @@ gst_vpx_dec_post_processing_flags_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_flags_register_static ("GstVPXDecPostProcessingFlags", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+diff --git a/ext/vpx/gstvpxenc.c b/ext/vpx/gstvpxenc.c
+index 1d4de0a..5bd7a5a 100644
+--- a/ext/vpx/gstvpxenc.c
++++ b/ext/vpx/gstvpxenc.c
+@@ -171,12 +171,12 @@ gst_vpx_enc_end_usage_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_enum_register_static ("GstVPXEncEndUsage", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+@@ -194,12 +194,12 @@ gst_vpx_enc_multipass_mode_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_enum_register_static ("GstVPXEncMultipassMode", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+@@ -216,12 +216,12 @@ gst_vpx_enc_kf_mode_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_enum_register_static ("GstVPXEncKfMode", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+@@ -238,12 +238,12 @@ gst_vpx_enc_tuning_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_enum_register_static ("GstVPXEncTuning", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+@@ -262,12 +262,12 @@ gst_vpx_enc_scaling_mode_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_enum_register_static ("GstVPXEncScalingMode", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+@@ -286,12 +286,12 @@ gst_vpx_enc_token_partitions_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_enum_register_static ("GstVPXEncTokenPartitions", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+@@ -309,12 +309,12 @@ gst_vpx_enc_er_flags_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_flags_register_static ("GstVPXEncErFlags", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+@@ -338,12 +338,12 @@ gst_vpx_enc_ts_layer_flags_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_flags_register_static ("GstVPXEncTsLayerFlags", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+diff --git a/gst/apetag/gstapedemux.c b/gst/apetag/gstapedemux.c
+index edd2aad..0872fe8 100644
+--- a/gst/apetag/gstapedemux.c
++++ b/gst/apetag/gstapedemux.c
+@@ -222,8 +222,8 @@ ape_demux_parse_tags (const guint8 * data, gint size)
+     if (ape_demux_get_gst_tag_from_tag (tag, &gst_tag, &gst_tag_type)) {
+       GValue v = { 0, };
+ 
+-      switch (gst_tag_type) {
+-        case G_TYPE_INT:{
++      switch ((uintptr_t) (gst_tag_type)) {
++        case (uintptr_t) G_TYPE_INT:{
+           gint v_int;
+ 
+           if (sscanf (val, "%d", &v_int) == 1) {
+@@ -232,7 +232,7 @@ ape_demux_parse_tags (const guint8 * data, gint size)
+           }
+           break;
+         }
+-        case G_TYPE_UINT:{
++        case (uintptr_t) G_TYPE_UINT:{
+           guint v_uint, count;
+ 
+           if (strcmp (gst_tag, GST_TAG_TRACK_NUMBER) == 0) {
+@@ -267,12 +267,12 @@ ape_demux_parse_tags (const guint8 * data, gint size)
+           }
+           break;
+         }
+-        case G_TYPE_STRING:{
++        case (uintptr_t) G_TYPE_STRING:{
+           g_value_init (&v, G_TYPE_STRING);
+           g_value_set_string (&v, val);
+           break;
+         }
+-        case G_TYPE_DOUBLE:{
++        case (uintptr_t) G_TYPE_DOUBLE:{
+           gdouble v_double;
+           gchar *endptr;
+ 
+diff --git a/gst/audiofx/gstscaletempo.c b/gst/audiofx/gstscaletempo.c
+index 14e8b77..4c6b5c8 100644
+--- a/gst/audiofx/gstscaletempo.c
++++ b/gst/audiofx/gstscaletempo.c
+@@ -139,12 +139,12 @@ gst_scaletempo_mode_get_type (void)
+   };
+   static GType id = 0;
+ 
+-  if (g_once_init_enter ((gsize *) & id)) {
++  if (g_once_init_enter_pointer (&id)) {
+     GType _id;
+ 
+     _id = g_flags_register_static ("GstScaletempoMode", values);
+ 
+-    g_once_init_leave ((gsize *) & id, _id);
++    g_once_init_leave_pointer (&id, _id);
+   }
+ 
+   return id;
+diff --git a/gst/isomp4/gstqtmux.c b/gst/isomp4/gstqtmux.c
+index 868c47f..df5bfe6 100644
+--- a/gst/isomp4/gstqtmux.c
++++ b/gst/isomp4/gstqtmux.c
+@@ -1631,9 +1631,9 @@ static void
+ gst_qt_mux_add_mp4_tag (GstQTMux * qtmux, const GstTagList * list,
+     AtomUDTA * udta, const char *tag, const char *tag2, guint32 fourcc)
+ {
+-  switch (gst_tag_get_type (tag)) {
++  switch ((uintptr_t) (gst_tag_get_type (tag))) {
+       /* strings */
+-    case G_TYPE_STRING:
++    case (uintptr_t) G_TYPE_STRING:
+     {
+       gchar *str = NULL;
+ 
+@@ -1646,7 +1646,7 @@ gst_qt_mux_add_mp4_tag (GstQTMux * qtmux, const GstTagList * list,
+       break;
+     }
+       /* double */
+-    case G_TYPE_DOUBLE:
++    case (uintptr_t) G_TYPE_DOUBLE:
+     {
+       gdouble value;
+ 
+@@ -1657,7 +1657,7 @@ gst_qt_mux_add_mp4_tag (GstQTMux * qtmux, const GstTagList * list,
+       atom_udta_add_uint_tag (udta, fourcc, 21, (gint) value);
+       break;
+     }
+-    case G_TYPE_UINT:
++    case (uintptr_t) G_TYPE_UINT:
+     {
+       guint value = 0;
+       if (tag2) {
+diff --git a/gst/isomp4/qtdemux_tags.c b/gst/isomp4/qtdemux_tags.c
+index 7500748..b743ed9 100644
+--- a/gst/isomp4/qtdemux_tags.c
++++ b/gst/isomp4/qtdemux_tags.c
+@@ -732,12 +732,12 @@ qtdemux_tag_add_revdns (GstQTDemux * demux, GstTagList * taglist,
+ 
+     for (i = 0; i < G_N_ELEMENTS (tags); ++i) {
+       if (!g_ascii_strncasecmp (tags[i].name, namestr, namesize)) {
+-        switch (gst_tag_get_type (tags[i].tag)) {
+-          case G_TYPE_DOUBLE:
++        switch ((uintptr_t) (gst_tag_get_type (tags[i].tag))) {
++          case (uintptr_t) G_TYPE_DOUBLE:
+             qtdemux_add_double_tag_from_str (demux, taglist, tags[i].tag,
+                 ((guint8 *) data->data) + 16, datasize - 16);
+             break;
+-          case G_TYPE_STRING:
++          case (uintptr_t) G_TYPE_STRING:
+             qtdemux_tag_add_str (demux, taglist, tags[i].tag, NULL, node);
+             break;
+           default:
+diff --git a/gst/multifile/gstsplitmuxsrc.c b/gst/multifile/gstsplitmuxsrc.c
+index 55e6629..58e0257 100644
+--- a/gst/multifile/gstsplitmuxsrc.c
++++ b/gst/multifile/gstsplitmuxsrc.c
+@@ -348,7 +348,7 @@ gst_splitmux_src_class_init (GstSplitMuxSrcClass * klass)
+       G_SIGNAL_RUN_LAST | G_SIGNAL_ACTION,
+       G_CALLBACK (gst_splitmuxsrc_add_fragment),
+       NULL, NULL, NULL,
+-      G_TYPE_BOOLEAN, 3, G_TYPE_STRING | G_SIGNAL_TYPE_STATIC_SCOPE,
++      G_TYPE_BOOLEAN, 3, G_TYPE_STRING,
+       GST_TYPE_CLOCK_TIME, GST_TYPE_CLOCK_TIME);
+ }
+ 
+diff --git a/gst/rtpmanager/gstrtpjitterbuffer.c b/gst/rtpmanager/gstrtpjitterbuffer.c
+index 69be39f..d2e79a9 100644
+--- a/gst/rtpmanager/gstrtpjitterbuffer.c
++++ b/gst/rtpmanager/gstrtpjitterbuffer.c
+@@ -1112,7 +1112,7 @@ gst_rtp_jitter_buffer_class_init (GstRtpJitterBufferClass * klass)
+       g_signal_new ("handle-sync", G_TYPE_FROM_CLASS (klass),
+       G_SIGNAL_RUN_LAST, G_STRUCT_OFFSET (GstRtpJitterBufferClass,
+           handle_sync), NULL, NULL, NULL,
+-      G_TYPE_NONE, 1, GST_TYPE_STRUCTURE | G_SIGNAL_TYPE_STATIC_SCOPE);
++      G_TYPE_NONE, 1, GST_TYPE_STRUCTURE);
+ 
+   /**
+    * GstRtpJitterBuffer::on-npt-stop:
+diff --git a/gst/rtpmanager/rtpsession.c b/gst/rtpmanager/rtpsession.c
+index 1c40198..ab71c72 100644
+--- a/gst/rtpmanager/rtpsession.c
++++ b/gst/rtpmanager/rtpsession.c
+@@ -308,7 +308,7 @@ rtp_session_class_init (RTPSessionClass * klass)
+       g_signal_new ("on-sending-rtcp", G_TYPE_FROM_CLASS (klass),
+       G_SIGNAL_RUN_LAST, G_STRUCT_OFFSET (RTPSessionClass, on_sending_rtcp),
+       accumulate_trues, NULL, NULL, G_TYPE_BOOLEAN, 2,
+-      GST_TYPE_BUFFER | G_SIGNAL_TYPE_STATIC_SCOPE, G_TYPE_BOOLEAN);
++      GST_TYPE_BUFFER, G_TYPE_BOOLEAN);
+ 
+   /**
+    * RTPSession::on-app-rtcp:
+@@ -399,7 +399,7 @@ rtp_session_class_init (RTPSessionClass * klass)
+       g_signal_new ("on-receiving-rtcp", G_TYPE_FROM_CLASS (klass),
+       G_SIGNAL_RUN_LAST, G_STRUCT_OFFSET (RTPSessionClass, on_receiving_rtcp),
+       NULL, NULL, NULL, G_TYPE_NONE, 1,
+-      GST_TYPE_BUFFER | G_SIGNAL_TYPE_STATIC_SCOPE);
++      GST_TYPE_BUFFER);
+ 
+   /**
+    * RTPSession::on-new-sender-ssrc:
+@@ -461,7 +461,7 @@ rtp_session_class_init (RTPSessionClass * klass)
+       G_SIGNAL_RUN_LAST, G_STRUCT_OFFSET (RTPSessionClass, on_sending_nacks),
+       g_signal_accumulator_first_wins, NULL, NULL,
+       G_TYPE_UINT, 4, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_ARRAY,
+-      GST_TYPE_BUFFER | G_SIGNAL_TYPE_STATIC_SCOPE);
++      GST_TYPE_BUFFER);
+ 
+   properties[PROP_INTERNAL_SSRC] =
+       g_param_spec_uint ("internal-ssrc", "Internal SSRC",
+diff --git a/gst/rtsp/gstrtspsrc.c b/gst/rtsp/gstrtspsrc.c
+index 19511e0..f1b1cd9 100644
+--- a/gst/rtsp/gstrtspsrc.c
++++ b/gst/rtsp/gstrtspsrc.c
+@@ -1261,8 +1261,8 @@ gst_rtspsrc_class_init (GstRTSPSrcClass * klass)
+   gst_rtspsrc_signals[SIGNAL_HANDLE_REQUEST] =
+       g_signal_new ("handle-request", G_TYPE_FROM_CLASS (klass), 0,
+       0, NULL, NULL, NULL, G_TYPE_NONE, 2,
+-      GST_TYPE_RTSP_MESSAGE | G_SIGNAL_TYPE_STATIC_SCOPE,
+-      GST_TYPE_RTSP_MESSAGE | G_SIGNAL_TYPE_STATIC_SCOPE);
++      GST_TYPE_RTSP_MESSAGE,
++      GST_TYPE_RTSP_MESSAGE);
+ 
+   /**
+    * GstRTSPSrc::on-sdp:
+@@ -1283,7 +1283,7 @@ gst_rtspsrc_class_init (GstRTSPSrcClass * klass)
+   gst_rtspsrc_signals[SIGNAL_ON_SDP] =
+       g_signal_new ("on-sdp", G_TYPE_FROM_CLASS (klass), 0,
+       0, NULL, NULL, NULL, G_TYPE_NONE, 1,
+-      GST_TYPE_SDP_MESSAGE | G_SIGNAL_TYPE_STATIC_SCOPE);
++      GST_TYPE_SDP_MESSAGE);
+ 
+   /**
+    * GstRTSPSrc::select-stream:
+@@ -1426,7 +1426,7 @@ gst_rtspsrc_class_init (GstRTSPSrcClass * klass)
+       g_signal_new_class_handler ("before-send", G_TYPE_FROM_CLASS (klass),
+       G_SIGNAL_RUN_LAST,
+       (GCallback) default_before_send, before_send_accum, NULL, NULL,
+-      G_TYPE_BOOLEAN, 1, GST_TYPE_RTSP_MESSAGE | G_SIGNAL_TYPE_STATIC_SCOPE);
++      G_TYPE_BOOLEAN, 1, GST_TYPE_RTSP_MESSAGE);
+ 
+   /**
+    * GstRTSPSrc::push-backchannel-buffer:
+diff --git a/sys/v4l2/gstv4l2av1codec.c b/sys/v4l2/gstv4l2av1codec.c
+index 4f2a5ee..81ec706 100644
+--- a/sys/v4l2/gstv4l2av1codec.c
++++ b/sys/v4l2/gstv4l2av1codec.c
+@@ -187,7 +187,7 @@ const GstV4l2Codec *
+ gst_v4l2_av1_get_codec (void)
+ {
+   static GstV4l2Codec *codec = NULL;
+-  if (g_once_init_enter (&codec)) {
++  if (g_once_init_enter_pointer (&codec)) {
+     static GstV4l2Codec c;
+     c.profile_cid = V4L2_CID_MPEG_VIDEO_AV1_PROFILE;
+     c.profile_to_string = v4l2_profile_to_string;
+@@ -195,7 +195,7 @@ gst_v4l2_av1_get_codec (void)
+     c.level_cid = V4L2_CID_MPEG_VIDEO_AV1_LEVEL;
+     c.level_to_string = v4l2_level_to_string;
+     c.level_from_string = v4l2_level_from_string;
+-    g_once_init_leave (&codec, &c);
++    g_once_init_leave_pointer (&codec, &c);
+   }
+   return codec;
+ }
+diff --git a/sys/v4l2/gstv4l2h264codec.c b/sys/v4l2/gstv4l2h264codec.c
+index 2ba16f5..625ecdf 100644
+--- a/sys/v4l2/gstv4l2h264codec.c
++++ b/sys/v4l2/gstv4l2h264codec.c
+@@ -232,7 +232,7 @@ const GstV4l2Codec *
+ gst_v4l2_h264_get_codec (void)
+ {
+   static GstV4l2Codec *codec = NULL;
+-  if (g_once_init_enter (&codec)) {
++  if (g_once_init_enter_pointer (&codec)) {
+     static GstV4l2Codec c;
+     c.profile_cid = V4L2_CID_MPEG_VIDEO_H264_PROFILE;
+     c.profile_to_string = v4l2_profile_to_string;
+@@ -240,7 +240,7 @@ gst_v4l2_h264_get_codec (void)
+     c.level_cid = V4L2_CID_MPEG_VIDEO_H264_LEVEL;
+     c.level_to_string = v4l2_level_to_string;
+     c.level_from_string = v4l2_level_from_string;
+-    g_once_init_leave (&codec, &c);
++    g_once_init_leave_pointer (&codec, &c);
+   }
+   return codec;
+ }
+diff --git a/sys/v4l2/gstv4l2h265codec.c b/sys/v4l2/gstv4l2h265codec.c
+index df7c2a7..0b04ee2 100644
+--- a/sys/v4l2/gstv4l2h265codec.c
++++ b/sys/v4l2/gstv4l2h265codec.c
+@@ -144,7 +144,7 @@ const GstV4l2Codec *
+ gst_v4l2_h265_get_codec (void)
+ {
+   static GstV4l2Codec *codec = NULL;
+-  if (g_once_init_enter (&codec)) {
++  if (g_once_init_enter_pointer (&codec)) {
+     static GstV4l2Codec c;
+     c.profile_cid = V4L2_CID_MPEG_VIDEO_HEVC_PROFILE;
+     c.profile_to_string = v4l2_profile_to_string;
+@@ -152,7 +152,7 @@ gst_v4l2_h265_get_codec (void)
+     c.level_cid = V4L2_CID_MPEG_VIDEO_HEVC_LEVEL;
+     c.level_to_string = v4l2_level_to_string;
+     c.level_from_string = v4l2_level_from_string;
+-    g_once_init_leave (&codec, &c);
++    g_once_init_leave_pointer (&codec, &c);
+   }
+   return codec;
+ }
+diff --git a/sys/v4l2/gstv4l2mpeg2codec.c b/sys/v4l2/gstv4l2mpeg2codec.c
+index 2106acf..e576a5d 100644
+--- a/sys/v4l2/gstv4l2mpeg2codec.c
++++ b/sys/v4l2/gstv4l2mpeg2codec.c
+@@ -113,7 +113,7 @@ const GstV4l2Codec *
+ gst_v4l2_mpeg2_get_codec (void)
+ {
+   static GstV4l2Codec *codec = NULL;
+-  if (g_once_init_enter (&codec)) {
++  if (g_once_init_enter_pointer (&codec)) {
+     static GstV4l2Codec c;
+     c.profile_cid = V4L2_CID_MPEG_VIDEO_MPEG2_PROFILE;
+     c.profile_to_string = v4l2_profile_to_string;
+@@ -121,7 +121,7 @@ gst_v4l2_mpeg2_get_codec (void)
+     c.level_cid = V4L2_CID_MPEG_VIDEO_MPEG2_LEVEL;
+     c.level_to_string = v4l2_level_to_string;
+     c.level_from_string = v4l2_level_from_string;
+-    g_once_init_leave (&codec, &c);
++    g_once_init_leave_pointer (&codec, &c);
+   }
+   return codec;
+ }
+diff --git a/sys/v4l2/gstv4l2mpeg4codec.c b/sys/v4l2/gstv4l2mpeg4codec.c
+index 34ba3af..545971c 100644
+--- a/sys/v4l2/gstv4l2mpeg4codec.c
++++ b/sys/v4l2/gstv4l2mpeg4codec.c
+@@ -127,7 +127,7 @@ const GstV4l2Codec *
+ gst_v4l2_mpeg4_get_codec (void)
+ {
+   static GstV4l2Codec *codec = NULL;
+-  if (g_once_init_enter (&codec)) {
++  if (g_once_init_enter_pointer (&codec)) {
+     static GstV4l2Codec c;
+     c.profile_cid = V4L2_CID_MPEG_VIDEO_MPEG4_PROFILE;
+     c.profile_to_string = v4l2_profile_to_string;
+@@ -135,7 +135,7 @@ gst_v4l2_mpeg4_get_codec (void)
+     c.level_cid = V4L2_CID_MPEG_VIDEO_MPEG4_LEVEL;
+     c.level_to_string = v4l2_level_to_string;
+     c.level_from_string = v4l2_level_from_string;
+-    g_once_init_leave (&codec, &c);
++    g_once_init_leave_pointer (&codec, &c);
+   }
+   return codec;
+ }
+diff --git a/sys/v4l2/gstv4l2object.c b/sys/v4l2/gstv4l2object.c
+index 556db2f..59b40b6 100644
+--- a/sys/v4l2/gstv4l2object.c
++++ b/sys/v4l2/gstv4l2object.c
+@@ -1917,11 +1917,11 @@ gst_v4l2_object_get_all_caps (void)
+   const GstV4L2FormatDesc *formats = gst_v4l2_format_desc ();
+   static GstCaps *caps = NULL;
+ 
+-  if (g_once_init_enter (&caps)) {
++  if (g_once_init_enter_pointer (&caps)) {
+     GstCaps *all_caps = gst_v4l2_object_get_caps_helper (GST_V4L2_ALL,
+         formats, GST_V4L2_FORMAT_COUNT);
+     GST_MINI_OBJECT_FLAG_SET (all_caps, GST_MINI_OBJECT_FLAG_MAY_BE_LEAKED);
+-    g_once_init_leave (&caps, all_caps);
++    g_once_init_leave_pointer (&caps, all_caps);
+   }
+ 
+   return caps;
+@@ -1933,11 +1933,11 @@ gst_v4l2_object_get_raw_caps (void)
+   const GstV4L2FormatDesc *formats = gst_v4l2_format_desc ();
+   static GstCaps *caps = NULL;
+ 
+-  if (g_once_init_enter (&caps)) {
++  if (g_once_init_enter_pointer (&caps)) {
+     GstCaps *raw_caps = gst_v4l2_object_get_caps_helper (GST_V4L2_RAW,
+         formats, GST_V4L2_FORMAT_COUNT);
+     GST_MINI_OBJECT_FLAG_SET (raw_caps, GST_MINI_OBJECT_FLAG_MAY_BE_LEAKED);
+-    g_once_init_leave (&caps, raw_caps);
++    g_once_init_leave_pointer (&caps, raw_caps);
+   }
+ 
+   return caps;
+@@ -1949,11 +1949,11 @@ gst_v4l2_object_get_codec_caps (void)
+   const GstV4L2FormatDesc *formats = gst_v4l2_format_desc ();
+   static GstCaps *caps = NULL;
+ 
+-  if (g_once_init_enter (&caps)) {
++  if (g_once_init_enter_pointer (&caps)) {
+     GstCaps *codec_caps = gst_v4l2_object_get_caps_helper (GST_V4L2_CODEC,
+         formats, GST_V4L2_FORMAT_COUNT);
+     GST_MINI_OBJECT_FLAG_SET (codec_caps, GST_MINI_OBJECT_FLAG_MAY_BE_LEAKED);
+-    g_once_init_leave (&caps, codec_caps);
++    g_once_init_leave_pointer (&caps, codec_caps);
+   }
+ 
+   return caps;
+diff --git a/sys/v4l2/gstv4l2vp8codec.c b/sys/v4l2/gstv4l2vp8codec.c
+index 7181af6..c8cf4ab 100644
+--- a/sys/v4l2/gstv4l2vp8codec.c
++++ b/sys/v4l2/gstv4l2vp8codec.c
+@@ -72,12 +72,12 @@ const GstV4l2Codec *
+ gst_v4l2_vp8_get_codec (void)
+ {
+   static GstV4l2Codec *codec = NULL;
+-  if (g_once_init_enter (&codec)) {
++  if (g_once_init_enter_pointer (&codec)) {
+     static GstV4l2Codec c;
+     c.profile_cid = V4L2_CID_MPEG_VIDEO_VPX_PROFILE;
+     c.profile_to_string = v4l2_profile_to_string;
+     c.profile_from_string = v4l2_profile_from_string;
+-    g_once_init_leave (&codec, &c);
++    g_once_init_leave_pointer (&codec, &c);
+   }
+   return codec;
+ }
+diff --git a/sys/v4l2/gstv4l2vp9codec.c b/sys/v4l2/gstv4l2vp9codec.c
+index b4f2d5c..e5fd24a 100644
+--- a/sys/v4l2/gstv4l2vp9codec.c
++++ b/sys/v4l2/gstv4l2vp9codec.c
+@@ -73,12 +73,12 @@ const GstV4l2Codec *
+ gst_v4l2_vp9_get_codec (void)
+ {
+   static GstV4l2Codec *codec = NULL;
+-  if (g_once_init_enter (&codec)) {
++  if (g_once_init_enter_pointer (&codec)) {
+     static GstV4l2Codec c;
+     c.profile_cid = V4L2_CID_MPEG_VIDEO_VPX_PROFILE;
+     c.profile_to_string = v4l2_profile_to_string;
+     c.profile_from_string = v4l2_profile_from_string;
+-    g_once_init_leave (&codec, &c);
++    g_once_init_leave_pointer (&codec, &c);
+   }
+   return codec;
+ }
+diff --git a/sys/ximage/ximageutil.c b/sys/ximage/ximageutil.c
+index 018b605..bbcc300 100644
+--- a/sys/ximage/ximageutil.c
++++ b/sys/ximage/ximageutil.c
+@@ -29,9 +29,9 @@ gst_meta_ximage_api_get_type (void)
+   static GType type;
+   static const gchar *tags[] = { "memory", NULL };
+ 
+-  if (g_once_init_enter (&type)) {
++  if (g_once_init_enter_pointer (&type)) {
+     GType _type = gst_meta_api_type_register ("GstMetaXImageSrcAPI", tags);
+-    g_once_init_leave (&type, _type);
++    g_once_init_leave_pointer (&type, _type);
+   }
+   return type;
+ }
+@@ -59,12 +59,12 @@ gst_meta_ximage_get_info (void)
+ {
+   static const GstMetaInfo *meta_ximage_info = NULL;
+ 
+-  if (g_once_init_enter (&meta_ximage_info)) {
++  if (g_once_init_enter_pointer (&meta_ximage_info)) {
+     const GstMetaInfo *meta =
+         gst_meta_register (gst_meta_ximage_api_get_type (), "GstMetaXImageSrc",
+         sizeof (GstMetaXImage), (GstMetaInitFunction) gst_meta_ximage_init,
+         (GstMetaFreeFunction) NULL, (GstMetaTransformFunction) NULL);
+-    g_once_init_leave (&meta_ximage_info, meta);
++    g_once_init_leave_pointer (&meta_ximage_info, meta);
+   }
+   return meta_ximage_info;
+ }
