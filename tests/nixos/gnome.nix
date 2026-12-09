@@ -128,7 +128,12 @@ pkgs.testers.runNixOSTest {
             # application window.
             pkgs.gtk4-demos.dev
             # WebKit's own MiniBrowser, the first browser window.
+            # GTK reads its text scaling from GSettings. Without the schema,
+            # gtk-xft-dpi stays -1 and WebKit's text zoom, dpi / 96, makes
+            # every font its 9-pixel minimum. Real apps get this from
+            # wrapGAppsHook4.
             (pkgs.writeShellScriptBin "minibrowser" ''
+              export XDG_DATA_DIRS=${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}
               exec ${pkgs.webkitgtk_6_0}/libexec/webkitgtk-6.0/MiniBrowser "$@"
             '')
           ];
@@ -159,6 +164,12 @@ pkgs.testers.runNixOSTest {
                   if (primes.every(p => n % p)) primes.push(n);
                 document.getElementById("js").textContent =
                   "the first ten primes are " + primes.join(", ");
+                // GTK draws the window title, so it stays readable even when
+                // WebKit's own text rendering is wrong.
+                const h1 = document.querySelector("h1");
+                document.title = "h1 " + getComputedStyle(h1).fontSize + " tall "
+                  + Math.round(h1.getBoundingClientRect().height) + "px, dpr "
+                  + window.devicePixelRatio;
               </script>
             </body></html>
           '';
@@ -201,6 +212,9 @@ pkgs.testers.runNixOSTest {
         )
         machine.wait_until_succeeds("pgrep -u alice WebKitWebProces", timeout=120)
         machine.sleep(120)
+        # Leave the overview so the window shows at full size.
+        machine.send_key("esc")
+        machine.sleep(5)
         machine.screenshot("4-browser")
         print(machine.succeed("cat /tmp/browser.log || true"))
         machine.succeed("pgrep -u alice MiniBrowser")
