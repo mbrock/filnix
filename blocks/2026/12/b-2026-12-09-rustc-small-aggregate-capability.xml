@@ -1,0 +1,13 @@
+<block id="b-2026-12-09-rustc-small-aggregate-capability" kind="finding" actor="T-01a25beb-a6dc-7084-bb88-ccd6ec3f8180" model="anthropic/claude-opus-5-5" created="2026-12-09T19:28:32Z">
+  <title>Fil-C rustc drops the capability of a pointer returned in a small struct</title>
+  <about path="gnome/51/patches/firefox-140.17.0.patch"/>
+  <about path="gnome/rust.nix"/>
+  <tag name="rust"/>
+  <tag name="toolchain"/>
+  <p>The Fil-C rustc 1.90 loses a pointer's <concept ref="capability">capability</concept> when an <c>extern "C"</c> function returns a <c>#[repr(C)]</c> aggregate of 16 bytes or less that holds the pointer. rustc's x86-64 C ABI classifies such an aggregate as INTEGER and casts it to integer registers, so the instrumented function returns <ir>{ i1, i64, i64 }</ir> and C receives an address with no object. The first read through it traps with "cannot read pointer with null object".</p>
+  <p>A standalone repro built with the Fil-C rustc and filcc shows the boundary. A struct of a pointer and a bool, a union of a pointer and an i32, and diplomat's result type (a union and a bool) all trap. A function that returns a bare <c>*mut T</c> works, and so does the same result struct padded to 40 bytes, which rustc returns through memory.</p>
+  <p>SpiderMonkey 140 hit this in <c>Intl.Segmenter</c>: every ICU4X constructor returns a <c>DiplomatResult</c> holding a <c>Box</c>. The GNOME 51 SpiderMonkey patch pads <c>DiplomatResult</c> and the 67 generated C result headers with <c>uint64_t filc_pad[2]</c>, which moves them to memory returns. The real fix belongs in the Fil-C rustc ABI code: an aggregate containing a pointer should not be cast to integer registers. That is a toolchain change, which needs mbrock and an Oracle review. Whether rustc's own Rust ABI makes the same cast for small aggregates is not checked.</p>
+  <claim status="tested">
+    <p>A <c>#[repr(C)] { union { Box&lt;T&gt;, i32 }, bool }</c> returned by value from Fil-C Rust to Fil-C C traps on first use; the same struct padded past 16 bytes does not.</p>
+  </claim>
+</block>
