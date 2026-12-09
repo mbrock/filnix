@@ -196,6 +196,24 @@ in
     };
   });
 
+  # libbytesize, which libblockdev uses for sizes, without its Python
+  # binding or the bs_calc tool written on it. The cross build's configure
+  # finds the build machine's Python, so the binding lands where Nixpkgs'
+  # postInstall does not look for it.
+  libbytesize = prev.libbytesize.overrideAttrs (old: {
+    configureFlags = (old.configureFlags or [ ]) ++ [
+      "--without-python3"
+      "--without-tools"
+    ];
+    postInstall = "";
+    pythonImportsCheck = [ ];
+  });
+
+  # libtraceevent, which udisks reaches through libblockdev's NVDIMM plugin,
+  # has one test that parses the build machine's kernel BTF. libtraceevent
+  # 1.9.1 cannot read a 7.2 kernel's BTF, natively or under Fil-C.
+  libtraceevent = prev.libtraceevent.overrideAttrs { doCheck = false; };
+
   # gvfs, which GNOME Online Accounts uses for its file backends, without
   # Samba, which needs libunwind and has no Fil-C build. gvfs then leaves
   # its SMB backends out.
@@ -216,13 +234,20 @@ in
   # server and PipeWire's own JACK library, whose jack_client_kill_thread is
   # the other pthread_cancel caller. JACK 2 itself does not compile here,
   # because the staging compiler rejects the pointer in its packed
-  # shared-memory records.
+  # shared-memory records. Cameras reach PipeWire through its V4L2 plugin;
+  # the libcamera plugin is off, because Nixpkgs builds libcamera with
+  # LTTng tracing, which has no Fil-C build.
   pipewire = prev.pipewire.overrideAttrs (old: {
-    buildInputs = builtins.filter (d: d != final.libjack2) old.buildInputs;
-    mesonFlags = old.mesonFlags ++ [
-      "-Djack=disabled"
-      "-Dpipewire-jack=disabled"
-    ];
+    buildInputs = builtins.filter (
+      d: d != final.libjack2 && d != final.libcamera
+    ) old.buildInputs;
+    mesonFlags =
+      builtins.filter (f: f != "-Dlibcamera=enabled") old.mesonFlags
+      ++ [
+        "-Djack=disabled"
+        "-Dpipewire-jack=disabled"
+        "-Dlibcamera=disabled"
+      ];
     doCheck = false;
     meta = builtins.removeAttrs old.meta [ "filcBrokenReason" ] // {
       broken = false;
