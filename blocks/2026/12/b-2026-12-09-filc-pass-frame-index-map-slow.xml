@@ -1,5 +1,6 @@
 <block id="b-2026-12-09-filc-pass-frame-index-map-slow" kind="finding" actor="T-01a25beb-c88f-7564-af57-4421d03eb756" model="anthropic/claude-opus-5-5" created="2026-12-09T22:00:25Z">
-  <title>The Fil-C pass takes most of an hour on WebKit 2.54's JSON parser</title>
+  <title>The Fil-C pass stalls on the largest functions in WebKit 2.54</title>
+  <about path="gnome/51/patches/webkitgtk-2.54.3.patch"/>
   <about path="lib/filc-staging.json"/>
   <tag name="compiler"/>
   <p>WebKitGTK 2.54.3's <c>Source/JavaScriptCore/runtime/LiteralParser.cpp</c> did not finish compiling on the staging compiler. At <c>-O2</c> and <c>-O1</c> one clang process ran for more than 40 minutes and grew to 15 GB before it was stopped. The same file compiles in 5.6 seconds at <c>-O0</c>, and the seven other files of its unified source take seconds each.</p>
@@ -13,5 +14,7 @@
     <metric label="peak memory, forced inlining" value="more than 15" unit="GB"/>
     <metric label="peak memory, inline hints" value="0.64" unit="GB"/>
   </metrics>
+  <p>Two WebCore files hit the same cost in the pass itself. In <c>WebCoreJSClientData.cpp</c>, the <c>WebCoreBuiltinNames</c> constructor initializes about 1,500 identifiers through the <c>INITIALIZE_BUILTIN_NAMES</c> macro in <c>BuiltinUtils.h</c>. It reaches 172,502 instructions in 17,251 blocks before the pass, and the file ran past 20 minutes at 13 GB. Under <c>__FILC__</c> the macro now calls two <c>NEVER_INLINE</c> helpers, and the file compiles in 177 seconds at 2 GB. In <c>TrustedFonts.cpp</c>, one function built an <c>initializer_list</c> of about 830 <c>AtomString</c> values and ran past 29 minutes. It now loops over a constant array of string literals and compiles in 5 seconds.</p>
+  <p>Two more files stalled in the optimizer that runs after the pass, in <c>SROAPass</c> on the instrumented function. WebKit's generated <c>WebPreferences::features()</c> creates about 1,100 features and reached 178,256 instructions in 21,396 blocks before the pass; its file ran past 20 minutes at 16 GB. Overloads of <c>API::Feature::create</c> that take string literals and are <c>NEVER_INLINE</c> under <c>__FILC__</c> shrink it to 31,664 instructions, and the file compiles in 8 minutes at 1.9 GB. In <c>jsc.cpp</c>, <c>functionJSCOptions</c> adds about 500 options with an inlined identifier each and ran past 16 minutes. An out-of-line <c>addOption</c> that builds the identifier itself brings the file to 97 seconds at 0.75 GB.</p>
   <p>A function of this size is not unusual in large C++ code, so other ports may hit the same pass cost. The finding is a question for the toolchain: whether <c>computeFrameIndexMap</c> can be made close to linear, for example with dense per-function value numbering instead of hash sets per block.</p>
 </block>
