@@ -253,6 +253,9 @@ pkgs.testers.runNixOSTest {
           environment.etc."filc-web/video.html".source = ../../gnome/tests/video.html;
         })
         {
+          # GTK 4.24 loads SVG icons, such as gtk4-widget-factory's, through
+          # GdkPixbuf's librsvg loader, and aborts when it is missing.
+          programs.gdk-pixbuf.modulePackages = lib.optionals gnome51 [ pkgs.librsvg ];
           environment.sessionVariables = {
             GBM_ALWAYS_SOFTWARE = "true";
             NIR_DEBUG = "novalidate";
