@@ -1,0 +1,19 @@
+<block id="b-2026-12-09-gir-compiler-gc-hang" kind="finding" actor="T-01a25beb-80d4-771f-a7fc-3835bc5211af" model="anthropic/claude-opus-5-5" created="2026-12-09T21:07:05Z">
+  <title>A Fil-C g-ir-compiler stalled for seven minutes on a four-second job</title>
+  <about path="runtime/libpizlo.nix"/>
+  <about path="gnome/51/base.nix"/>
+  <tag name="runtime"/>
+  <tag name="gnome"/>
+  <p>While the GNOME 51 set built accountsservice 26.27.3 on chapel, the Fil-C <c>g-ir-compiler</c> from gobject-introspection 1.86.0 (staging toolchain) ran for about seven minutes on <c>AccountsService-1.0.gir</c> at 190% CPU without writing anything, until the build was stopped. The same binary on the same GIR, copied out of that build, finishes in about four seconds. The process was busy rather than blocked, so this is either a livelock in the runtime or a slowdown of two orders of magnitude.</p>
+  <claim status="tested" check="nix-build .amp/in/girrepro/repro.nix on chapel (30 runs of g-ir-compiler on the captured GIR in the build sandbox)">
+    <p>Thirty runs in the build sandbox and three outside it all exited 0, in 4.0 to 7.4 seconds. The stall did not reproduce, and swa built the same accountsservice output without it.</p>
+  </claim>
+  <p>Stack samples taken with gdb during the stall showed the main thread at a different point in each sample, always inside the allocator under GLib's markup parser:</p>
+  <ul>
+    <li><c>verse_heap_allocate</c> from <c>g_realloc</c> in <c>g_string_append_len</c>, below <c>g_markup_parse_context_parse</c>, reaching <c>pas_segregated_heap_ensure_allocator_index</c> and <c>pas_compact_expendable_memory_commit_if_necessary</c>;</li>
+    <li><c>pas_segregated_page_construct</c> from <c>filc_promote_args_to_heap</c> in a <c>g_log</c> call from the parser's <c>end_element_handler</c>, while parsing an included GIR;</li>
+    <li><c>__printf_buffer</c> under <c>__vasprintf_internal</c>.</li>
+  </ul>
+  <p>In one sample two GC <c>parallel_worker_thread</c>s were in <c>destroy</c>: one waiting in <c>pas_lock_lock_slow</c>, the other in <c>pas_thread_local_cache_stop_local_allocators</c>. The <c>scavenger_thread_main</c> thread was also in <c>pas_lock_lock_slow</c>, and <c>collector_thread</c> was waiting. In the last sample the scavenger had moved on to <c>pas_system_condition_timed_wait</c>. The pattern suggests the mutator keeps reaching allocator slow paths while the GC's worker threads contend for a heap lock, but the samples do not show which lock or why the slow paths repeat.</p>
+  <p>The runtime belongs to the toolchain, so this needs a runtime owner. A stress run of many g-ir-compiler processes in parallel on a loaded machine (chapel's load was about 10 on 16 cores) is the next thing to try.</p>
+</block>
