@@ -1,0 +1,12 @@
+<block id="b-2026-12-09-mutter-terminate-with-error-double-free" kind="finding" actor="T-01a25beb-a6dc-7084-bb88-ccd6ec3f8180" model="anthropic/claude-opus-5-5" created="2026-12-09T20:59:14Z">
+  <title>GNOME Shell frees its start-up GError twice because Mutter's GIR says transfer none</title>
+  <about path="gnome/51/patches/mutter-terminate-with-error-transfer-full.patch"/>
+  <about path="gnome/51/mutter.nix"/>
+  <tag name="gnome"/>
+  <p>When GNOME Shell 51 fails to start, <c>js/ui/init.js</c> catches the failed import of <c>main.js</c>, builds a <c>GLib.Error</c> in JavaScript and passes it to <c>global.context.terminate_with_error()</c>. Mutter's <c>meta_context_terminate_with_error()</c> keeps that GError and later hands it to the caller of <c>meta_context_run_main_loop()</c>. Its parameter has no annotation, so the generated GIR says <c>transfer-ownership="none"</c>, and gjs passes the GError that the JS wrapper still owns instead of a copy.</p>
+  <p>gjs then wraps the error that <c>run_main_loop</c> returns, which copies it and frees the original. The original is the GError inside the first wrapper. When the context is disposed, the garbage collector finalizes that wrapper, and <c>ErrorInstance::~ErrorInstance</c> calls <c>g_error_free</c> on freed memory. Fil-C traps there with "cannot read pointer to free object". With an ordinary allocator, the same path is a silent double free.</p>
+  <p>The bug is in upstream Mutter, and upstream main still lacks the annotation. gjs and the Fil-C port behave correctly. The patch adds a gtk-doc comment that marks <c>@error</c> as <c>(transfer full)</c>, so gjs copies the GError before handing it over. The GNOME 46 shell trapped in the same place after a failed start-up, which this probably explains, though that trap was not rerun.</p>
+  <claim status="stated">
+    <p>The Meta-51 GIR built without the patch declares <c>terminate_with_error</c>'s <c>error</c> parameter as transfer none, while <c>meta-context.c</c> steals the pointer into <c>priv-&gt;termination_error</c>.</p>
+  </claim>
+</block>

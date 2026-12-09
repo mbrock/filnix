@@ -46,4 +46,12 @@ for (let i = 0; i < 2000; i++) {
 }
 System.gc();
 System.gc();
+
+// Errors still alive when gjs-console disposes its context, whose final GC
+// finalizes them: a missing typelib (a plain JS Error) and a Gio GError.
+globalThis.keptErrors = [];
+try { imports.gi.NoSuchNamespace; } catch (e) { keptErrors.push(e); }
+try { Gio.File.new_for_path('/nonexistent/kept').load_contents(null); } catch (e) { keptErrors.push(e); }
+if (!(keptErrors[1] instanceof Gio.IOErrorEnum))
+  throw new Error('kept GError');
 print('gjs ok');
