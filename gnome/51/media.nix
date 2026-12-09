@@ -99,13 +99,18 @@ in
         patches =
           swap "gst-plugins-good-gtype.patch" ../patches/gst-plugins-good-1.28.9.patch
             old.patches;
+        # WebKit's player also asks for scaletempo (audiofx), videobalance
+        # (videofilter) and deinterlace.
         mesonFlags = only [
+          "audiofx"
           "audioparsers"
           "autodetect"
+          "deinterlace"
           "id3demux"
           "isomp4"
           "matroska"
           "pulse"
+          "videofilter"
           "vpx"
           "wavparse"
         ] old.mesonFlags;
