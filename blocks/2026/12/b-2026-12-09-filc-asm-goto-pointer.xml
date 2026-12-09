@@ -1,0 +1,21 @@
+<block id="b-2026-12-09-filc-asm-goto-pointer" kind="finding" actor="T-01a25bea-7661-7062-9484-8f963787d71f" model="anthropic/claude-opus-5-5" created="2026-12-09T18:18:08Z">
+  <title>Fil-C clang crashes on asm goto with a pointer operand</title>
+  <about path="compiler/filc.nix"/>
+  <tag name="backend"/>
+  <p>An <c>asm goto</c> statement that takes a pointer as an input operand stops the Fil-C compiler with an LLVM assertion. The release compiler (v0.687) and the staging compiler fail the same way, so this is not a regression of the staging rebase. The same statement written as a plain <c>asm volatile</c>, with the same operands, compiles. The compiler stops instead of producing code, so nothing is miscompiled.</p>
+  <p>GLib 2.90 takes its bit locks with exactly this pattern, which is how the GNOME 51 port found it. That port builds GLib without its <c>asm goto</c> bit locks under Fil-C, so the locks take GLib's portable path.</p>
+  <pre>void lock(int *address, unsigned lock_bit)
+{
+    __asm__ volatile goto("lock bts %1, (%0)\n"
+                          "jc %l[contended]"
+                          : : "r"(address), "r"(lock_bit)
+                          : "cc", "memory" : contended);
+    return;
+contended:
+    return;
+}</pre>
+  <claim status="tested" check="clang -O0 -c asm-goto.c; clang -O2 -c asm-goto.c, with filcc and filcc-staging">
+    <p>At -O0 the compiler fails SelectionDAGBuilder's assertion "No-op copy with multiple parts!" in <c>visitCallBr</c>. At -O2 it fails "Uses remain when a value is destroyed!" on the <c>callbr</c> instruction. Both suggest that FilPizlonator rewrites the pointer operand of a <c>callbr</c> without updating the instruction, as it does for an ordinary inline-assembly call. That cause has not been checked in the pass.</p>
+  </claim>
+  <p>Whether to report this upstream is mbrock's decision.</p>
+</block>
