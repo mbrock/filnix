@@ -149,6 +149,20 @@ in
         --standalone "$TMPDIR/check.c" +2:3'';
     ready = "grep -q \"Moving cursor to requested position 2:3\" app.log";
   };
+  # The GNOME portal backend answers a Settings portal read over D-Bus with
+  # the desktop's color scheme, which it reads from GSettings.
+  xdg-desktop-portal-gnome = application {
+    name = "xdg-desktop-portal-gnome";
+    start = "G_MESSAGES_DEBUG=all ${pkgsFilc.xdg-desktop-portal-gnome}/libexec/xdg-desktop-portal-gnome";
+    ready = toString [
+      "${pkgs.dbus}/bin/dbus-send --session --print-reply"
+      "--dest=org.freedesktop.impl.portal.desktop.gnome"
+      "/org/freedesktop/portal/desktop"
+      "org.freedesktop.impl.portal.Settings.Read"
+      "string:org.freedesktop.appearance string:color-scheme"
+      "2>/dev/null | grep -q uint32"
+    ];
+  };
   # gnome-keyring creates and unlocks a login keyring from a password on
   # standard input, then stores a secret that libsecret's secret-tool reads
   # back over D-Bus, all in Fil-C.

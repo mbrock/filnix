@@ -205,8 +205,11 @@ in
       "--without-python3"
       "--without-tools"
     ];
-    postInstall = "";
-    pythonImportsCheck = [ ];
+    # The man output held only bs_calc's page.
+    postInstall = ''
+      mkdir -p "$man"
+    '';
+    dontUsePythonImportsCheck = true;
   });
 
   # libtraceevent, which udisks reaches through libblockdev's NVDIMM plugin,
@@ -227,17 +230,25 @@ in
 
   # PipeWire, which xdg-desktop-portal requires for its screencast and camera
   # portals. The release port marks it broken because one test cancels a
-  # thread with pthread_cancel, which aborts under Fil-C. The library calls
-  # pthread_cancel only when a data loop sets loop.cancel, which neither
-  # xdg-desktop-portal nor WirePlumber does, so this set builds the port
-  # without its tests. It also builds without JACK: the bridge to a JACK
-  # server and PipeWire's own JACK library, whose jack_client_kill_thread is
-  # the other pthread_cancel caller. JACK 2 itself does not compile here,
-  # because the staging compiler rejects the pointer in its packed
-  # shared-memory records. Cameras reach PipeWire through its V4L2 plugin;
-  # the libcamera plugin is off, because Nixpkgs builds libcamera with
-  # LTTng tracing, which has no Fil-C build.
+  # thread with pthread_cancel, which aborts under Fil-C. This set builds it
+  # without tests and without pthread_cancel: a patch stops data loops by
+  # message even when they ask to be cancelled, and the JACK library, whose
+  # jack_client_kill_thread cancels threads, is off with the JACK bridge.
+  # JACK 2 itself does not compile here, because the staging compiler
+  # rejects the pointer in its packed shared-memory records. Cameras reach
+  # PipeWire through its V4L2 plugin; the libcamera plugin is off, because
+  # Nixpkgs builds libcamera with LTTng tracing, which has no Fil-C build.
   pipewire = prev.pipewire.overrideAttrs (old: {
+    # The release port's pointer-string patch, carried to PipeWire 1.6.11.
+    patches =
+      map (
+        p:
+        if final.lib.hasSuffix "pipewire-pointer-properties.patch" (toString p) then
+          ./patches/pipewire-1.6.11-pointer-properties.patch
+        else
+          p
+      ) old.patches
+      ++ [ ./patches/pipewire-1.6.11-data-loop-stop.patch ];
     buildInputs = builtins.filter (
       d: d != final.libjack2 && d != final.libcamera
     ) old.buildInputs;
@@ -248,6 +259,10 @@ in
         "-Dpipewire-jack=disabled"
         "-Dlibcamera=disabled"
       ];
+    # The jack output stays, empty, for consumers that name it.
+    postInstall = (old.postInstall or "") + ''
+      mkdir -p "$jack"
+    '';
     doCheck = false;
     meta = builtins.removeAttrs old.meta [ "filcBrokenReason" ] // {
       broken = false;
@@ -349,10 +364,12 @@ in
   });
 
   # The GNOME portal backend, whose recipe gets the same background loaders
-  # as Settings.
-  xdg-desktop-portal-gnome = prev.xdg-desktop-portal-gnome.overrideAttrs {
+  # as Settings. Its D-Bus code comes from the build platform's twin of the
+  # Fil-C GLib, whose gdbus-codegen emits code for pointer GTypes.
+  xdg-desktop-portal-gnome = prev.xdg-desktop-portal-gnome.overrideAttrs (old: {
+    nativeBuildInputs = old.nativeBuildInputs ++ [ final.buildPackages.glib ];
     postInstall = backgroundLoaders;
-  };
+  });
 
   # GNOME Text Editor, with upstream Fil-C's 46.3 animation fix carried over
   # (see ./patches/gnome-text-editor-51.0.patch).

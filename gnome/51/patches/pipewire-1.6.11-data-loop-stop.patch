@@ -1,0 +1,27 @@
+Subject: Stop Fil-C data loops without pthread_cancel
+Origin: Filnix
+Upstream-Status: Not submitted
+
+A data loop created with loop.cancel stops by cancelling its thread.
+Fil-C's pthread_cancel aborts, so under Fil-C every data loop stops the
+way loops without loop.cancel do: by a message that ends its iteration.
+
+diff --git a/src/pipewire/data-loop.c b/src/pipewire/data-loop.c
+index b8491d6..98c4182 100644
+--- a/src/pipewire/data-loop.c
++++ b/src/pipewire/data-loop.c
+@@ -280,10 +280,13 @@ int pw_data_loop_stop(struct pw_data_loop *loop)
+ 	pw_log_debug("%p stopping", loop);
+ 	if (loop->running) {
+ 		struct spa_thread_utils *utils;
++#ifndef __FILC__
+ 		if (loop->cancel) {
+ 			pw_log_debug("%p cancel", loop);
+ 			pthread_cancel(loop->thread);
+-		} else {
++		} else
++#endif
++		{
+ 			pw_log_debug("%p signal", loop);
+ 			pw_loop_invoke(loop->loop, do_stop, 1, NULL, 0, false, loop);
+ 		}

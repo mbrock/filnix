@@ -1,0 +1,533 @@
+Subject: Preserve SPA pointer-string capabilities across plugin boundaries
+Origin: Filnix
+Upstream-Status: Not submitted
+
+Route pointer-valued properties through one shared weak exact-pointer table.
+The original owner retains lifetime responsibility; property strings neither
+keep unreachable objects alive nor synthesize capabilities for unknown values.
+Use the same interface for audio/video followers, DSP, JACK, Bluetooth and
+custom thread creators. Native builds retain their existing pointer format.
+
+PipeWire 1.6.11 passes Bluetooth devices and transports between plugins
+by serial number instead of as pointer strings, so this version of the
+patch leaves the Bluetooth plugins alone.
+
+diff --git a/pipewire-jack/src/pipewire-jack.c b/pipewire-jack/src/pipewire-jack.c
+index 26428ce..eaa9041 100644
+--- a/pipewire-jack/src/pipewire-jack.c
++++ b/pipewire-jack/src/pipewire-jack.c
+@@ -3,6 +3,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2024 Nedko Arnaudov */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include "config.h"
+ 
+ #include <stdio.h>
+@@ -3437,7 +3438,7 @@ static struct spa_thread *impl_create(void *object,
+ 		for (i = 0; i < n_items; i++)
+ 			items[i] = props->items[i];
+ 
+-		snprintf(creator_ptr, sizeof(creator_ptr), "pointer:%p", globals.creator);
++		snprintf(creator_ptr, sizeof(creator_ptr), SPA_POINTER_FORMAT, SPA_POINTER_VALUE(globals.creator));
+ 		items[n_items++] = SPA_DICT_ITEM_INIT(SPA_KEY_THREAD_CREATOR,
+ 				creator_ptr);
+ 
+diff --git a/spa/examples/adapter-control.c b/spa/examples/adapter-control.c
+index 0a48f2f..7a26acd 100644
+--- a/spa/examples/adapter-control.c
++++ b/spa/examples/adapter-control.c
+@@ -13,6 +13,7 @@
+  [doc]
+  */
+ 
++#include <spa/utils/ptr-string.h>
+ #include "config.h"
+ 
+ #include <math.h>
+@@ -542,7 +543,7 @@ static int make_nodes(struct data *data)
+ 	}
+ 
+ 	/* make the source adapter node */
+-	snprintf(value, sizeof(value), "pointer:%p", data->source_follower_node);
++	snprintf(value, sizeof(value), SPA_POINTER_FORMAT, SPA_POINTER_VALUE(data->source_follower_node));
+ 	items[1] = SPA_DICT_ITEM_INIT("audio.adapt.follower", value);
+ 	if ((res = make_node(data, &data->source_node,
+ 					"audioconvert/libspa-audioconvert.so",
+@@ -594,7 +595,7 @@ static int make_nodes(struct data *data)
+ 	printf("created sink follower node %p\n", data->sink_follower_node);
+ 
+ 	/* make the sink adapter node */
+-	snprintf(value, sizeof(value), "pointer:%p", data->sink_follower_node);
++	snprintf(value, sizeof(value), SPA_POINTER_FORMAT, SPA_POINTER_VALUE(data->sink_follower_node));
+ 	items[1] = SPA_DICT_ITEM_INIT("audio.adapt.follower", value);
+ 	if ((res = make_node(data, &data->sink_node,
+ 					"audioconvert/libspa-audioconvert.so",
+diff --git a/spa/filc-pointers.c b/spa/filc-pointers.c
+new file mode 100644
+index 0000000..9043e11
+--- /dev/null
++++ b/spa/filc-pointers.c
+@@ -0,0 +1,43 @@
++/* PipeWire */
++/* SPDX-License-Identifier: MIT */
++#include <errno.h>
++#include <inttypes.h>
++#include <pthread.h>
++#include <stdfil.h>
++#include <string.h>
++#include <spa/utils/ptr-string.h>
++
++static pthread_once_t table_once = PTHREAD_ONCE_INIT;
++static zexact_ptrtable *table;
++
++static void init_table(void)
++{
++    /* Do not retain otherwise unreachable objects via a property string. */
++    table = zexact_ptrtable_new_weak();
++}
++
++size_t spa_filc_pointer_encode(void *pointer)
++{
++    pthread_once(&table_once, init_table);
++    return zexact_ptrtable_encode(table, pointer);
++}
++
++int spa_filc_pointer_parse(const char *text, void **pointer)
++{
++    char *end;
++    uintmax_t token;
++    void *decoded;
++    if (!text || strncmp(text, "pointer:", 8) != 0 ||
++        !strchr("0123456789abcdefABCDEF", text[8]) || text[8] == '\0')
++        return 0;
++    errno = 0;
++    token = strtoumax(text + 8, &end, 16);
++    if (*end != '\0' || errno == ERANGE || token > SIZE_MAX)
++        return 0;
++    pthread_once(&table_once, init_table);
++    decoded = zexact_ptrtable_decode(table, token);
++    if (token != 0 && !zhasvalidcap(decoded))
++        return 0;
++    *pointer = decoded;
++    return 1;
++}
+diff --git a/spa/include/spa/utils/ptr-string.h b/spa/include/spa/utils/ptr-string.h
+new file mode 100644
+index 0000000..7e6c83a
+--- /dev/null
++++ b/spa/include/spa/utils/ptr-string.h
+@@ -0,0 +1,38 @@
++/* PipeWire */
++/* SPDX-License-Identifier: MIT */
++#ifndef SPA_PTR_STRING_H
++#define SPA_PTR_STRING_H
++
++#include <stddef.h>
++#include <stdio.h>
++
++#ifdef __FILC__
++#ifdef __cplusplus
++extern "C" {
++#endif
++/* One shared table for the application and all independently loaded SPA DSOs.
++ * Tokens borrow the original pointer's lifetime, just as native pointer strings
++ * do. They cannot create capabilities for pointers never registered here. */
++__attribute__((visibility("default")))
++size_t spa_filc_pointer_encode(void *pointer);
++__attribute__((visibility("default")))
++int spa_filc_pointer_parse(const char *text, void **pointer);
++#ifdef __cplusplus
++}
++#endif
++#define SPA_POINTER_FORMAT "pointer:%zx"
++#define SPA_POINTER_VALUE(p) spa_filc_pointer_encode((void *)(p))
++#define spa_pointer_parse(text, destination) ({ \
++    __typeof__(destination) _spa_destination = (destination); \
++    void *_spa_pointer; \
++    int _spa_result = spa_filc_pointer_parse((text), &_spa_pointer); \
++    if (_spa_result == 1) \
++        *_spa_destination = (__typeof__(*_spa_destination))_spa_pointer; \
++    _spa_result; \
++})
++#else
++#define SPA_POINTER_FORMAT "pointer:%p"
++#define SPA_POINTER_VALUE(p) (p)
++#define spa_pointer_parse(text, destination) sscanf((text), "pointer:%p", (destination))
++#endif
++#endif
+diff --git a/spa/meson.build b/spa/meson.build
+index e7fa7cb..26f9bb5 100644
+--- a/spa/meson.build
++++ b/spa/meson.build
+@@ -5,12 +5,23 @@
+ #pthread_lib = dependencies('threads')
+ #mathlib = cc.find_library('m', required : false)
+ 
++# Fil-C pointer strings need a table shared across RTLD_LOCAL plugins.
++spa_pointer_libs = []
++if cc.has_define('__FILC__')
++  spa_pointer_libs += shared_library('spa-filc-pointers', 'filc-pointers.c',
++    include_directories : include_directories('include'),
++    dependencies : [pthread_lib],
++    install : true,
++  )
++endif
++
+ spa_dep = declare_dependency(
+   include_directories : [
+     include_directories('include'),
+     include_directories('include-private'),
+   ],
+   dependencies : [atomic_dep],
++  link_with : spa_pointer_libs,
+   version : spaversion,
+   variables : {
+     'plugindir' : meson.current_build_dir() / 'plugins',
+@@ -29,6 +40,7 @@ meson.override_dependency('lib@0@'.format(spa_name), spa_dep)
+ 
+ pkgconfig.generate(filebase : 'lib@0@'.format(spa_name),
+   name : 'libspa',
++  libraries : spa_pointer_libs,
+   subdirs : spa_name,
+   description : 'Simple Plugin API',
+   version : spaversion,
+diff --git a/spa/plugins/audioconvert/audioadapter.c b/spa/plugins/audioconvert/audioadapter.c
+index 565d5c7..f0b4f91 100644
+--- a/spa/plugins/audioconvert/audioadapter.c
++++ b/spa/plugins/audioconvert/audioadapter.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2019 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <spa/support/plugin.h>
+ #include <spa/support/plugin-loader.h>
+ #include <spa/support/log.h>
+@@ -2170,7 +2171,7 @@ impl_init(const struct spa_handle_factory *factory,
+ 	    (str = spa_dict_lookup(info, "audio.adapt.follower")) == NULL)
+ 		return -EINVAL;
+ 
+-	sscanf(str, "pointer:%p", &this->follower);
++	spa_pointer_parse(str, &this->follower);
+ 	if (this->follower == NULL)
+ 		return -EINVAL;
+ 
+diff --git a/spa/plugins/audioconvert/meson.build b/spa/plugins/audioconvert/meson.build
+index bd60872..8bcd841 100644
+--- a/spa/plugins/audioconvert/meson.build
++++ b/spa/plugins/audioconvert/meson.build
+@@ -126,7 +126,7 @@ sparesampledumpcoeffs = executable(
+   'spa-resample-dump-coeffs',
+   sparesampledumpcoeffs_sources,
+   c_args : [ '-DRESAMPLE_DISABLE_PRECOMP' ],
+-  dependencies : [ spa_dep, mathlib_native ],
++  dependencies : [ spa_dep.partial_dependency(includes : true, compile_args : true), mathlib_native ],
+   install : false,
+   native : true,
+ )
+diff --git a/spa/plugins/audioconvert/test-audioadapter.c b/spa/plugins/audioconvert/test-audioadapter.c
+index 5dfa7d2..53bf1e9 100644
+--- a/spa/plugins/audioconvert/test-audioadapter.c
++++ b/spa/plugins/audioconvert/test-audioadapter.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2019 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <string.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -82,7 +83,7 @@ static int setup_context(struct context *ctx)
+ 	ctx->adapter_handle = calloc(1, size);
+ 	spa_assert_se(ctx->adapter_handle != NULL);
+ 
+-	snprintf(value, sizeof(value), "pointer:%p", ctx->follower_node);
++	snprintf(value, sizeof(value), SPA_POINTER_FORMAT, SPA_POINTER_VALUE(ctx->follower_node));
+ 	items[0] = SPA_DICT_ITEM_INIT("audio.adapt.follower", value);
+ 
+ 	res = spa_handle_factory_init(factory,
+diff --git a/spa/plugins/filter-graph/filter-graph.c b/spa/plugins/filter-graph/filter-graph.c
+index 17f9f89..ff1635a 100644
+--- a/spa/plugins/filter-graph/filter-graph.c
++++ b/spa/plugins/filter-graph/filter-graph.c
+@@ -4,6 +4,7 @@
+ 
+ #include "config.h"
+ 
++#include <spa/utils/ptr-string.h>
+ #include <string.h>
+ #include <stdio.h>
+ #include <errno.h>
+@@ -918,7 +919,7 @@ static struct plugin *plugin_load(struct impl *impl, const char *type, const cha
+ 	spa_scnprintf(factory_name, sizeof(factory_name),
+ 			"filter.graph.plugin.%s", type);
+ 	spa_scnprintf(dsp_ptr, sizeof(dsp_ptr),
+-			"pointer:%p", impl->dsp);
++			SPA_POINTER_FORMAT, SPA_POINTER_VALUE(impl->dsp));
+ 	spa_scnprintf(filter, sizeof(filter),
+ 			"%s", impl->filter_path ? "true" : "false");
+ 
+diff --git a/spa/plugins/filter-graph/plugin_builtin.c b/spa/plugins/filter-graph/plugin_builtin.c
+index 15867e6..c1520fe 100644
+--- a/spa/plugins/filter-graph/plugin_builtin.c
++++ b/spa/plugins/filter-graph/plugin_builtin.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2021 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include "config.h"
+ 
+ #include <float.h>
+@@ -3175,7 +3176,7 @@ impl_init(const struct spa_handle_factory *factory,
+ 		const char *k = info->items[i].key;
+ 		const char *s = info->items[i].value;
+ 		if (spa_streq(k, "filter.graph.audio.dsp"))
+-			sscanf(s, "pointer:%p", &impl->dsp);
++			spa_pointer_parse(s, &impl->dsp);
+ 	}
+ 	if (impl->dsp == NULL) {
+ 		spa_log_error(impl->log, "%p: could not find DSP functions", impl);
+diff --git a/spa/plugins/filter-graph/plugin_ebur128.c b/spa/plugins/filter-graph/plugin_ebur128.c
+index fb79de5..a219f22 100644
+--- a/spa/plugins/filter-graph/plugin_ebur128.c
++++ b/spa/plugins/filter-graph/plugin_ebur128.c
+@@ -1,3 +1,4 @@
++#include <spa/utils/ptr-string.h>
+ #include "config.h"
+ 
+ #include <limits.h>
+@@ -576,7 +577,7 @@ impl_init(const struct spa_handle_factory *factory,
+ 		if (spa_streq(k, "clock.quantum-limit"))
+ 			spa_atou32(s, &impl->quantum_limit, 0);
+ 		if (spa_streq(k, "filter.graph.audio.dsp"))
+-			sscanf(s, "pointer:%p", &impl->dsp);
++			spa_pointer_parse(s, &impl->dsp);
+ 	}
+ 	if (impl->dsp == NULL) {
+ 		spa_log_error(impl->log, "%p: could not find DSP functions", impl);
+diff --git a/spa/plugins/filter-graph/plugin_sofa.c b/spa/plugins/filter-graph/plugin_sofa.c
+index 55d6f8f..4ffb9dd 100644
+--- a/spa/plugins/filter-graph/plugin_sofa.c
++++ b/spa/plugins/filter-graph/plugin_sofa.c
+@@ -1,3 +1,4 @@
++#include <spa/utils/ptr-string.h>
+ #include "config.h"
+ 
+ #include <limits.h>
+@@ -546,7 +547,7 @@ impl_init(const struct spa_handle_factory *factory,
+ 		if (spa_streq(k, "clock.quantum-limit"))
+ 			spa_atou32(s, &impl->quantum_limit, 0);
+ 		if (spa_streq(k, "filter.graph.audio.dsp"))
+-			sscanf(s, "pointer:%p", &impl->dsp);
++			spa_pointer_parse(s, &impl->dsp);
+ 	}
+ 
+ 	if (impl->data_loop == NULL || impl->main_loop == NULL) {
+diff --git a/spa/plugins/jack/jack-device.c b/spa/plugins/jack/jack-device.c
+index 632c00b..b1fe100 100644
+--- a/spa/plugins/jack/jack-device.c
++++ b/spa/plugins/jack/jack-device.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2019 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <stddef.h>
+ #include <stdio.h>
+ #include <sys/types.h>
+@@ -80,7 +81,7 @@ static int emit_node(struct impl *this, uint32_t id)
+                 info.factory_name = SPA_NAME_API_JACK_SOURCE;
+ 
+ 	info.change_mask = SPA_DEVICE_OBJECT_CHANGE_MASK_PROPS;
+-	snprintf(jack_client, sizeof(jack_client), "pointer:%p", &this->client);
++	snprintf(jack_client, sizeof(jack_client), SPA_POINTER_FORMAT, SPA_POINTER_VALUE(&this->client));
+ 	items[0] = SPA_DICT_ITEM_INIT(SPA_KEY_API_JACK_CLIENT, jack_client);
+ 	info.props = &SPA_DICT_INIT(items, 1);
+ 
+diff --git a/spa/plugins/jack/jack-sink.c b/spa/plugins/jack/jack-sink.c
+index ab50231..3d6e652 100644
+--- a/spa/plugins/jack/jack-sink.c
++++ b/spa/plugins/jack/jack-sink.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2019 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <errno.h>
+ #include <stddef.h>
+ #include <unistd.h>
+@@ -839,7 +840,7 @@ impl_init(const struct spa_handle_factory *factory,
+ 	this->log = spa_support_find(support, n_support, SPA_TYPE_INTERFACE_Log);
+ 
+ 	if (info && (str = spa_dict_lookup(info, SPA_KEY_API_JACK_CLIENT)))
+-		sscanf(str, "pointer:%p", &this->client);
++		spa_pointer_parse(str, &this->client);
+ 
+ 	if (this->client == NULL) {
+ 		spa_log_error(this->log, "%p: missing "SPA_KEY_API_JACK_CLIENT
+diff --git a/spa/plugins/jack/jack-source.c b/spa/plugins/jack/jack-source.c
+index 67b3a19..cbc72d9 100644
+--- a/spa/plugins/jack/jack-source.c
++++ b/spa/plugins/jack/jack-source.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2019 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <errno.h>
+ #include <stddef.h>
+ #include <unistd.h>
+@@ -864,7 +865,7 @@ impl_init(const struct spa_handle_factory *factory,
+ 	this->log = spa_support_find(support, n_support, SPA_TYPE_INTERFACE_Log);
+ 
+ 	if (info && (str = spa_dict_lookup(info, SPA_KEY_API_JACK_CLIENT)))
+-		sscanf(str, "pointer:%p", &this->client);
++		spa_pointer_parse(str, &this->client);
+ 
+ 	if (this->client == NULL) {
+ 		spa_log_error(this->log, "%p: missing "SPA_KEY_API_JACK_CLIENT
+diff --git a/spa/plugins/videoconvert/videoadapter.c b/spa/plugins/videoconvert/videoadapter.c
+index 071c5e7..8d24127 100644
+--- a/spa/plugins/videoconvert/videoadapter.c
++++ b/spa/plugins/videoconvert/videoadapter.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2019 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <spa/utils/dict.h>
+ #include <spa/support/plugin.h>
+ #include <spa/support/plugin-loader.h>
+@@ -2021,7 +2022,7 @@ impl_init(const struct spa_handle_factory *factory,
+ 	    (str = spa_dict_lookup(info, "video.adapt.follower")) == NULL)
+ 		return -EINVAL;
+ 
+-	sscanf(str, "pointer:%p", &this->follower);
++	spa_pointer_parse(str, &this->follower);
+ 	if (this->follower == NULL)
+ 		return -EINVAL;
+ 
+diff --git a/src/modules/module-adapter.c b/src/modules/module-adapter.c
+index 9f5474a..91aec14 100644
+--- a/src/modules/module-adapter.c
++++ b/src/modules/module-adapter.c
+@@ -4,6 +4,7 @@
+ 
+ #include "config.h"
+ 
++#include <spa/utils/ptr-string.h>
+ #include <string.h>
+ #include <stdio.h>
+ #include <errno.h>
+@@ -204,13 +205,13 @@ static void *create_object(void *_data,
+ 	spa_follower = NULL;
+ 	str = pw_properties_get(properties, "adapt.follower.node");
+ 	if (str != NULL) {
+-		if (sscanf(str, "pointer:%p", &follower) != 1)
++		if (spa_pointer_parse(str, &follower) != 1)
+ 			goto error_properties;
+ 		spa_follower = pw_impl_node_get_implementation(follower);
+ 	}
+ 	str = pw_properties_get(properties, "adapt.follower.spa-node");
+ 	if (str != NULL) {
+-		if (sscanf(str, "pointer:%p", &spa_follower) != 1)
++		if (spa_pointer_parse(str, &spa_follower) != 1)
+ 			goto error_properties;
+ 	}
+ 
+diff --git a/src/modules/module-adapter/adapter.c b/src/modules/module-adapter/adapter.c
+index e049ccc..3df022e 100644
+--- a/src/modules/module-adapter/adapter.c
++++ b/src/modules/module-adapter/adapter.c
+@@ -4,6 +4,7 @@
+ 
+ #include "config.h"
+ 
++#include <spa/utils/ptr-string.h>
+ #include <string.h>
+ #include <stdio.h>
+ #include <errno.h>
+@@ -184,7 +185,7 @@ struct pw_impl_node *pw_adapter_new(struct pw_context *context,
+ 		goto error;
+ 
+ 	if (media_type == SPA_MEDIA_TYPE_audio) {
+-		pw_properties_setf(props, "audio.adapt.follower", "pointer:%p", follower);
++		pw_properties_setf(props, "audio.adapt.follower", SPA_POINTER_FORMAT, SPA_POINTER_VALUE(follower));
+ 		pw_properties_set(props, SPA_KEY_LIBRARY_NAME, "audioconvert/libspa-audioconvert");
+ 		if (pw_properties_get(props, PW_KEY_MEDIA_CLASS) == NULL)
+ 			pw_properties_setf(props, PW_KEY_MEDIA_CLASS, "Audio/%s",
+@@ -192,7 +193,7 @@ struct pw_impl_node *pw_adapter_new(struct pw_context *context,
+ 		factory_name = SPA_NAME_AUDIO_ADAPT;
+ 	}
+ 	else if (media_type == SPA_MEDIA_TYPE_video) {
+-		pw_properties_setf(props, "video.adapt.follower", "pointer:%p", follower);
++		pw_properties_setf(props, "video.adapt.follower", SPA_POINTER_FORMAT, SPA_POINTER_VALUE(follower));
+ 		pw_properties_set(props, SPA_KEY_LIBRARY_NAME, "videoconvert/libspa-videoconvert");
+ 		if (pw_properties_get(props, PW_KEY_MEDIA_CLASS) == NULL)
+ 			pw_properties_setf(props, PW_KEY_MEDIA_CLASS, "Video/%s",
+diff --git a/src/pipewire/impl-device.c b/src/pipewire/impl-device.c
+index 53b76b2..d50adf6 100644
+--- a/src/pipewire/impl-device.c
++++ b/src/pipewire/impl-device.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2018 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <errno.h>
+ 
+ #include <spa/debug/types.h>
+@@ -846,7 +847,7 @@ static void device_add_object(struct pw_impl_device *device, uint32_t id,
+ 		if ((str = pw_properties_get(props, "node.adapter")) != NULL) {
+ 			char name[64];
+ 			snprintf(name, sizeof(name), "%s.follower", str);
+-	                pw_properties_setf(props, name, "pointer:%p", iface);
++	                pw_properties_setf(props, name, SPA_POINTER_FORMAT, SPA_POINTER_VALUE(iface));
+ 
+ 			subhandle = handle;
+ 
+diff --git a/src/pipewire/stream.c b/src/pipewire/stream.c
+index a4f96cf..56d757e 100644
+--- a/src/pipewire/stream.c
++++ b/src/pipewire/stream.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2018 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <errno.h>
+ #include <stdio.h>
+ #include <math.h>
+@@ -2202,8 +2203,7 @@ pw_stream_connect(struct pw_stream *stream,
+ 			res = -ENOENT;
+ 			goto error_node;
+ 		}
+-		pw_properties_setf(props, "adapt.follower.spa-node", "pointer:%p",
+-				&impl->impl_node);
++		pw_properties_setf(props, "adapt.follower.spa-node", SPA_POINTER_FORMAT, SPA_POINTER_VALUE(&impl->impl_node));
+ 		pw_properties_set(props, "object.register", "false");
+ 		stream->node = pw_impl_factory_create_object(factory,
+ 				NULL,
+diff --git a/src/pipewire/thread.c b/src/pipewire/thread.c
+index 3af0b4a..5c85236 100644
+--- a/src/pipewire/thread.c
++++ b/src/pipewire/thread.c
+@@ -2,6 +2,7 @@
+ /* SPDX-FileCopyrightText: Copyright © 2021 Wim Taymans */
+ /* SPDX-License-Identifier: MIT */
+ 
++#include <spa/utils/ptr-string.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+ #include <sys/types.h>
+@@ -101,7 +102,7 @@ static struct spa_thread *impl_create(void *object,
+ 
+ 	if (props == NULL ||
+ 	   (str = spa_dict_lookup(props, SPA_KEY_THREAD_CREATOR)) == NULL ||
+-	   sscanf(str, "pointer:%p", &create_func) != 1)
++	   spa_pointer_parse(str, &create_func) != 1)
+ 		create_func = pthread_create;
+ 
+ 	err = create_func(&pt, attr, start, arg);
