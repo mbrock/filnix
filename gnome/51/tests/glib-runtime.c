@@ -219,12 +219,53 @@ static void check_dbus(void)
     g_free(server.guid);
 }
 
+/* g_once_init_enter and g_once_init_leave take a gsize, which drops a
+ * pointer's capability under Fil-C. GLib's macros route pointer and GType
+ * locations through the pointer variants, so these keep their capabilities. */
+typedef struct { int value; } Thing;
+
+static Thing *once_thing(void)
+{
+    static Thing *thing;
+    if (g_once_init_enter(&thing)) {
+        Thing *t = g_new(Thing, 1);
+        t->value = 42;
+        g_once_init_leave(&thing, t);
+    }
+    return thing;
+}
+
+static GType once_type(void)
+{
+    static GType type;
+    if (g_once_init_enter(&type))
+        g_once_init_leave(&type, g_type_register_static_simple(
+                                     G_TYPE_OBJECT, "FilnixOnce",
+                                     sizeof(GObjectClass), NULL,
+                                     sizeof(GObject), NULL, 0));
+    return type;
+}
+
+static void check_once(void)
+{
+    g_assert_cmpint(once_thing()->value, ==, 42);
+    g_assert_true(once_thing() == once_thing());
+    GObject *object = g_object_new(once_type(), NULL);
+    g_assert_cmpstr(G_OBJECT_TYPE_NAME(object), ==, "FilnixOnce");
+    g_object_unref(object);
+}
+
 /* GIRepository, which moved into GLib, loads GLib's typelib and calls
  * g_ascii_strup through libffi, as gjs does for every introspected call. */
 static void check_girepository(void)
 {
     GError *error = NULL;
-    GIRepository *repository = gi_repository_new();
+    /* gi_repository_dup_default once-initializes its singleton, as gjs
+     * uses it. */
+    GIRepository *repository = gi_repository_dup_default();
+    GIRepository *again = gi_repository_dup_default();
+    g_assert_true(repository == again);
+    g_object_unref(again);
     g_assert_nonnull(gi_repository_require(repository, "GLib", "2.0", 0, &error));
     g_assert_no_error(error);
     g_assert_nonnull(gi_repository_require(repository, "GioUnix", "2.0", 0, &error));
@@ -246,6 +287,7 @@ static void check_girepository(void)
 
 int main(void)
 {
+    check_once();
     check_marshal();
     check_file_io();
     check_dbus();
