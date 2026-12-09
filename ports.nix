@@ -2187,6 +2187,7 @@ in
     (patch ./patches/glib-atomic-pointer-load.patch)
     (patch ./patches/glib-pointer-bit-wait.patch)
     (patch ./patches/glib-inline.patch)
+    (patch ./patches/glib-once-init-pointer.patch)
     (skipPatch "split-dev-programs.patch")
     (patch ./patches/glib-split-backport.patch)
     # Nixpkgs 26.11's GLib 2.90 fix for issue 4110 patches a test that

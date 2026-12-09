@@ -52,6 +52,10 @@ final: prev: {
         # Pizlix's patch takes the GTK 3 module's X11 code out where GDK has
         # no X11 backend.
         patches = old.patches ++ [ ./patches/libcanberra-0.30.patch ];
+        # libtool relinks the GTK 3 module against libcanberra-gtk3.so while
+        # a parallel install relinks that library in place, so the module
+        # can read a half-written file.
+        enableParallelInstalling = false;
       });
 
   # xdg-screensaver talks to D-Bus through Perl's Net::DBus, whose XS code
