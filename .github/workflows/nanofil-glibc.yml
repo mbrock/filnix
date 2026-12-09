@@ -110,7 +110,7 @@ jobs:
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.FILC_CACHIX_AUTH_TOKEN }}
         run: |
-          nix path-info .#checks.x86_64-linux.nanofil-glibc \
+          nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-glibc \
             .#checks.x86_64-linux.nanofil-glibc.model.objects | cachix push filc
       # nanofil/AGENTS.md, Rocq proof speed: serial time, critical path,
       # edit-to-result time and the slowest files, printed by the
