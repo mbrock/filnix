@@ -1,0 +1,120 @@
+diff --git a/data/dconf/defaults/00-upstream-settings b/data/dconf/defaults/00-upstream-settings
+index 0f41899..8742123 100644
+--- a/data/dconf/defaults/00-upstream-settings
++++ b/data/dconf/defaults/00-upstream-settings
+@@ -34,6 +34,17 @@ disable-user-switching=true
+ [org/gnome/desktop/sound]
+ event-sounds=true
+ 
++[org/gnome/desktop/session]
++# Fil-C: Pizlix is a single-seat QEMU system -- the greeter idling into a
++# DPMS blank after 5 minutes made the login screen hard to reach after any
++# pause (and nothing here supports suspend anyway); keep the login window
++# always visible, and make sure the power plugin never tries to sleep.
++idle-delay=uint32 0
++
++[org/gnome/settings-daemon/plugins/power]
++sleep-inactive-ac-type='nothing'
++sleep-inactive-battery-type='nothing'
++
+ [org/gnome/settings-daemon/plugins/media-keys]
+ calculator=''
+ eject=''
+diff --git a/data/dconf/defaults/locks/00-upstream-settings-locks b/data/dconf/defaults/locks/00-upstream-settings-locks
+index 9cecec6..88ab0a4 100644
+--- a/data/dconf/defaults/locks/00-upstream-settings-locks
++++ b/data/dconf/defaults/locks/00-upstream-settings-locks
+@@ -26,3 +26,6 @@
+ /org/gnome/settings-daemon/plugins/media-keys/search
+ /org/gnome/settings-daemon/plugins/media-keys/stop
+ /org/gnome/settings-daemon/plugins/media-keys/www
++/org/gnome/desktop/session/idle-delay
++/org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-type
++/org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-type
+diff --git a/data/meson.build b/data/meson.build
+index 2211e98..e3562b1 100644
+--- a/data/meson.build
++++ b/data/meson.build
+@@ -63,22 +63,20 @@ install_data('locale.alias',
+ )
+ 
+ gdm_gnome_shell_component = 'org.gnome.Shell'
+-gdm_gnome_session_required_components = [
+-  'org.gnome.SettingsDaemon.A11ySettings',
+-  'org.gnome.SettingsDaemon.Color',
+-  'org.gnome.SettingsDaemon.Datetime',
+-  'org.gnome.SettingsDaemon.Housekeeping',
+-  'org.gnome.SettingsDaemon.Keyboard',
+-  'org.gnome.SettingsDaemon.MediaKeys',
+-  'org.gnome.SettingsDaemon.Power',
+-  'org.gnome.SettingsDaemon.PrintNotifications',
+-  'org.gnome.SettingsDaemon.Rfkill',
+-  'org.gnome.SettingsDaemon.ScreensaverProxy',
+-  'org.gnome.SettingsDaemon.Sharing',
+-  'org.gnome.SettingsDaemon.Smartcard',
+-  'org.gnome.SettingsDaemon.Sound',
+-  'org.gnome.SettingsDaemon.Wacom',
+-]
++# Fil-C: upstream requires ~14 org.gnome.SettingsDaemon.* components in the
++# greeter session; gnome-settings-daemon is not built in Pizlix (the
++# pizlonated system runs the shell without the settings daemons -- see
++# pizlix-gnome.session), so the greeter's gnome-login.session must require
++# org.gnome.Shell ONLY: gnome-session resolves the required component by
++# desktop-file id through the existing
++# /etc/xdg/autostart/org.gnome.Shell.desktop -> /usr/bin/pizlix-shell, which
++# runs the shell in GDM greeter mode via the GNOME_SHELL_SESSION_MODE=gdm
++# environment GDM exports.  A required component that does not resolve makes
++# gnome-session hit the fail whale instead of starting the greeter.
++# (The wanted-components list below only feeds systemd USER units, which are
++# not installed here -- systemdsystemunitdir/systemduserunitdir are both
++# 'no'.)
++gdm_gnome_session_required_components = []
+ 
+ gdm_gnome_user_session_wanted_components = gdm_gnome_session_required_components
+ gdm_gnome_user_session_wanted_components += [
+diff --git a/utils/meson.build b/utils/meson.build
+index e4141fb..e013f7e 100644
+--- a/utils/meson.build
++++ b/utils/meson.build
+@@ -11,20 +11,27 @@ gdm_flexiserver = executable('gdmflexiserver',
+   install: true,
+ )
+ 
+-# gdm-screenshot
+-gdm_screenshot_deps = [
+-  glib_dep,
+-  gtk_dep,
+-  x_deps,
+-  libcanberra_gtk_dep,
+-]
+-
+-gdm_screenshot = executable('gdm-screenshot',
+-  'gdm-screenshot.c',
+-  dependencies: gdm_screenshot_deps,
+-  include_directories: config_h_dir,
+-  install: true,
+-)
++# Fil-C: gdm-screenshot is patched OUT of the build.  It includes
++# <gdk/gdkx.h> (the X11-only GDK backend header -- the pizlonated gtk3 is
++# built targets=broadway,wayland) and uses GDK_WINDOW_XID/XChangeProperty
++# to screenshot the greeter through X11; on this wayland-only system the
++# utility could not run either.  It is a debug tool and nothing references
++# it (GDM's screenshot-dir config only names the directory gdm-runtime-
++# config manages).  libcanberra-gtk3 remains installed (built in this
++# stage) so the top-level dependency('libcanberra-gtk3') still resolves.
++# gdm_screenshot_deps = [
++#   glib_dep,
++#   gtk_dep,
++#   x_deps,
++#   libcanberra_gtk_dep,
++# ]
++#
++# gdm_screenshot = executable('gdm-screenshot',
++#   'gdm-screenshot.c',
++#   dependencies: gdm_screenshot_deps,
++#   include_directories: config_h_dir,
++#   install: true,
++# )
+ 
+ # gdm-runtime-config
+ gdm_runtime_config_deps = [

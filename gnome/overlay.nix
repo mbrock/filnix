@@ -56,6 +56,37 @@ final: prev: {
 
   gnome-shell = final.callPackage ./gnome-shell.nix { };
 
+  gnome-session = final.callPackage ./gnome-session.nix { };
+
+  gdm = final.callPackage ./gdm.nix { };
+
+  # GDM plays its login sounds through libcanberra. Its GStreamer backend
+  # pulls in orc, whose documentation tools want a target clang, and its GTK
+  # module asks for an X11 GTK 3; neither exists here. Sounds go through
+  # PulseAudio and ALSA, and the GTK module uses this set's Wayland GTK 3,
+  # which Nixpkgs' patch for non-X11 displays already supports.
+  libcanberra =
+    (prev.libcanberra.override { gtk3-x11 = final.gtk3; }).overrideAttrs
+      (old: {
+        buildInputs = builtins.filter (
+          p: !(final.lib.hasPrefix "gst" (p.pname or ""))
+        ) old.buildInputs;
+        configureFlags = old.configureFlags ++ [ "--disable-gstreamer" ];
+      });
+
+  # Icon and cursor themes are data, so they come from the build machine's
+  # package set, as the fonts do. Adwaita also gives mutter its cursors.
+  adwaita-icon-theme = final.buildPackages.adwaita-icon-theme;
+  hicolor-icon-theme = final.buildPackages.hicolor-icon-theme;
+
+  # The NixOS GDM module adds the control center to the greeter's data path
+  # only for its accessibility icon. The control center is not ported yet.
+  gnome-control-center =
+    final.runCommand "gnome-control-center-unavailable" { }
+      ''
+        mkdir -p $out/share
+      '';
+
   # GNOME Shell needs libgnome-desktop-4 and gcr 4; Pizlix's patches add
   # their symbol maps' pizlonated names.
   gnome-desktop = prev.gnome-desktop.overrideAttrs (old: {

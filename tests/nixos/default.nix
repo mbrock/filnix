@@ -255,4 +255,9 @@ lib.mapAttrs (_: withFilc) {
   userland = import ./userland.nix { inherit pkgs filcModule; };
   # GNOME Shell 46 on the staging toolchain; see gnome.nix.
   gnome = import ./gnome.nix { inherit pkgs filcModule filnix; };
+  # The same machine booting to GDM and a GNOME session.
+  gnome-gdm = import ./gnome.nix {
+    inherit pkgs filcModule filnix;
+    gdm = true;
+  };
 }

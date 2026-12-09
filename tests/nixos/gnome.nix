@@ -7,14 +7,28 @@
 # staging toolchain, because Mesa's llvmpipe compiles shaders with the
 # runtime's LLVM JIT. As in Pizlix, a user logs in on the console and runs
 # the shell as the display server, with Pizlix's settings for software
-# rendering on bochs-drm. GDM and the full gnome-session come later.
+# rendering on bochs-drm.
+#
+# With `gdm = true` the machine instead boots to GDM, whose greeter is the
+# shell in login mode, and GDM logs alice in to a GNOME session that
+# gnome-session runs under systemd's user manager.
 {
   pkgs,
   filcModule,
   filnix,
+  gdm ? false,
 }:
+let
+  # Under GDM the shell logs to the journal: the greeter as the gdm user,
+  # the session as alice.
+  shellLog =
+    if gdm then
+      "journalctl -b --no-pager -o cat -u display-manager _UID=132 + _UID=1000"
+    else
+      "cat /tmp/gnome-shell.log";
+in
 pkgs.testers.runNixOSTest {
-  name = "filc-gnome";
+  name = if gdm then "filc-gnome-gdm" else "filc-gnome";
   node.pkgsReadOnly = false;
 
   nodes.machine =
@@ -53,11 +67,46 @@ pkgs.testers.runNixOSTest {
           "input"
         ];
       };
-      services.getty.autologinUser = "alice";
+    }
+    // (
+      if gdm then
+        {
+          services.displayManager.gdm.enable = true;
+          services.displayManager.sessionPackages = [ pkgs.gnome-session.sessions ];
+          services.displayManager.defaultSession = "gnome";
+          services.displayManager.autoLogin = {
+            enable = true;
+            user = "alice";
+          };
+          # The NixOS GNOME module starts the shell and session as systemd
+          # user units; these provide them.
+          systemd.packages = [
+            pkgs.gnome-shell
+            pkgs.gnome-session
+          ];
+          services.gnome.gnome-keyring.enable = false;
+          # The display manager turns on NixOS's graphical-desktop defaults.
+          # PipeWire and speech-dispatcher are not ported (the shell's volume
+          # control uses the PulseAudio client library), and the fonts come
+          # from the build machine as below.
+          services.pipewire.enable = false;
+          services.speechd.enable = false;
+          fonts.enableDefaultPackages = false;
+        }
+      else
+        {
+          services.getty.autologinUser = "alice";
 
-      # NixOS's defaults include strace, which uses the packed pointer union
-      # in <linux/videodev2.h> that the staging compiler refuses.
-      environment.defaultPackages = [ ];
+          # The shell on tty1, logged to a file the test reads.
+          programs.bash.loginShellInit = ''
+            if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = alice ]; then
+              exec dbus-run-session -- gnome-shell --wayland --display-server \
+                >> /tmp/gnome-shell.log 2>&1
+            fi
+          '';
+        }
+    )
+    // {
       environment.systemPackages = [ pkgs.gnome-shell ];
       environment.sessionVariables = {
         GBM_ALWAYS_SOFTWARE = "true";
@@ -67,14 +116,6 @@ pkgs.testers.runNixOSTest {
         XDG_SESSION_TYPE = "wayland";
         XDG_CURRENT_DESKTOP = "GNOME";
       };
-
-      # The shell on tty1, logged to a file the test reads.
-      programs.bash.loginShellInit = ''
-        if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = alice ]; then
-          exec dbus-run-session -- gnome-shell --wayland --display-server \
-            >> /tmp/gnome-shell.log 2>&1
-        fi
-      '';
     };
 
   testScript = ''
@@ -85,7 +126,7 @@ pkgs.testers.runNixOSTest {
     machine.screenshot("2-shell-started")
     machine.sleep(240)
     machine.screenshot("3-shell-settled")
-    print(machine.succeed("cat /tmp/gnome-shell.log || true"))
+    print(machine.succeed("${shellLog} || true"))
     machine.succeed("pgrep -u alice gnome-shell")
   '';
 }
