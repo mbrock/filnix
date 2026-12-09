@@ -1,0 +1,42 @@
+Subject: Keep the GDM greeter visible
+Origin: Pizlix, carried forward by Filnix
+Upstream-Status: Not submitted
+
+The greeter runs on single-seat virtual machines that cannot suspend. Its
+idle delay is zero, so the login screen never blanks, and the settings
+daemon's power plugin never puts the machine to sleep. Both settings are
+locked so the greeter cannot change them.
+
+diff --git a/data/dconf/defaults/00-upstream-settings b/data/dconf/defaults/00-upstream-settings
+index c9e1541..51141df 100644
+--- a/data/dconf/defaults/00-upstream-settings
++++ b/data/dconf/defaults/00-upstream-settings
+@@ -31,6 +31,17 @@ disable-user-switching=true
+ [org/gnome/desktop/sound]
+ event-sounds=true
+ 
++[org/gnome/desktop/session]
++# Fil-C: Pizlix is a single-seat QEMU system -- the greeter idling into a
++# DPMS blank after 5 minutes made the login screen hard to reach after any
++# pause (and nothing here supports suspend anyway); keep the login window
++# always visible, and make sure the power plugin never tries to sleep.
++idle-delay=uint32 0
++
++[org/gnome/settings-daemon/plugins/power]
++sleep-inactive-ac-type='nothing'
++sleep-inactive-battery-type='nothing'
++
+ [org/gnome/settings-daemon/plugins/media-keys]
+ calculator=''
+ eject=''
+diff --git a/data/dconf/defaults/locks/00-upstream-settings-locks b/data/dconf/defaults/locks/00-upstream-settings-locks
+index 9cecec6..88ab0a4 100644
+--- a/data/dconf/defaults/locks/00-upstream-settings-locks
++++ b/data/dconf/defaults/locks/00-upstream-settings-locks
+@@ -26,3 +26,6 @@
+ /org/gnome/settings-daemon/plugins/media-keys/search
+ /org/gnome/settings-daemon/plugins/media-keys/stop
+ /org/gnome/settings-daemon/plugins/media-keys/www
++/org/gnome/desktop/session/idle-delay
++/org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-type
++/org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-type
