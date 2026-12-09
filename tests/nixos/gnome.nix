@@ -109,7 +109,12 @@ pkgs.testers.runNixOSTest {
             }
         )
         {
-          environment.systemPackages = [ pkgs.gnome-shell ];
+          environment.systemPackages = [
+            pkgs.gnome-shell
+            # gtk4-widget-factory, GTK 4's demo of every widget, is the first
+            # application window.
+            pkgs.gtk4.dev
+          ];
           environment.sessionVariables = {
             GBM_ALWAYS_SOFTWARE = "true";
             NIR_DEBUG = "novalidate";
@@ -128,8 +133,28 @@ pkgs.testers.runNixOSTest {
     machine.wait_until_succeeds("pgrep -u alice gnome-shell", timeout=300)
     machine.sleep(60)
     machine.screenshot("2-shell-started")
-    machine.sleep(240)
-    machine.screenshot("3-shell-settled")
+  ''
+  + (
+    if gdm then
+      ''
+        machine.succeed(
+            "su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 "
+            "nohup gtk4-widget-factory > /tmp/app.log 2>&1 &'"
+        )
+        machine.wait_until_succeeds("pgrep -u alice gtk4-widget", timeout=120)
+        machine.sleep(90)
+        machine.screenshot("3-app")
+        print(machine.succeed("cat /tmp/app.log || true"))
+        machine.succeed("pgrep -u alice gtk4-widget")
+      ''
+    else
+      ''
+        machine.sleep(240)
+        machine.screenshot("3-shell-settled")
+      ''
+  )
+  + ''
+
     print(machine.succeed("${shellLog} || true"))
     machine.succeed("pgrep -u alice gnome-shell")
   '';
