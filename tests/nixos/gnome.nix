@@ -87,6 +87,19 @@ pkgs.testers.runNixOSTest {
                 pkgs.gnome-session
               ];
               services.gnome.gnome-keyring.enable = false;
+              # NixOS's wallpaper, which the GNOME module would otherwise set.
+              programs.dconf.profiles.user.databases = [
+                {
+                  settings."org/gnome/desktop/background" =
+                    let
+                      wallpaper = "file://${pkgs.buildPackages.nixos-artwork.wallpapers.simple-blue}/share/backgrounds/nixos/nix-wallpaper-simple-blue.png";
+                    in
+                    {
+                      picture-uri = wallpaper;
+                      picture-uri-dark = wallpaper;
+                    };
+                }
+              ];
               # The display manager turns on NixOS's graphical-desktop defaults.
               # PipeWire and speech-dispatcher are not ported (the shell's volume
               # control uses the PulseAudio client library), and the fonts come
@@ -113,7 +126,7 @@ pkgs.testers.runNixOSTest {
             pkgs.gnome-shell
             # gtk4-widget-factory, GTK 4's demo of every widget, is the first
             # application window.
-            pkgs.gtk4.dev
+            pkgs.gtk4-demos.dev
           ];
           environment.sessionVariables = {
             GBM_ALWAYS_SOFTWARE = "true";

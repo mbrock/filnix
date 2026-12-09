@@ -56,6 +56,18 @@ final: prev: {
 
   gnome-shell = final.callPackage ./gnome-shell.nix { };
 
+  # GTK 4 draws with GL, which here is Mesa's llvmpipe, and llvmpipe compiles
+  # shaders with Fil-C's LLVM JIT. The runtime allows the JIT only in
+  # programs linked with -enable-filc-jit. As Pizlix does, the flag goes on
+  # each GTK 4 application rather than on GTK, so this is GTK 4 rebuilt for
+  # its demo programs (gtk4-widget-factory, gtk4-demo), in their own package.
+  gtk4-demos = final.gtk4.overrideAttrs (old: {
+    pname = "gtk4-demos";
+    env = (old.env or { }) // {
+      NIX_CFLAGS_LINK = "-enable-filc-jit";
+    };
+  });
+
   gnome-session = final.callPackage ./gnome-session.nix { };
 
   gdm = final.callPackage ./gdm.nix { };
