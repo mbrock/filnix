@@ -289,6 +289,34 @@ index 79bc41a1..649e29b7 100644
  }
  
  void jscContextGarbageCollect(JSCContext* context, bool sanitizeStack)
+diff --git a/Source/JavaScriptCore/builtins/BuiltinUtils.h b/Source/JavaScriptCore/builtins/BuiltinUtils.h
+index bdbf0823..0190e110 100644
+--- a/Source/JavaScriptCore/builtins/BuiltinUtils.h
++++ b/Source/JavaScriptCore/builtins/BuiltinUtils.h
+@@ -32,9 +32,23 @@
+ #include <JavaScriptCore/ImplementationVisibility.h>
+ #include <JavaScriptCore/InlineAttribute.h>
+ 
++#if defined(__FILC__)
++#include <JavaScriptCore/PrivateName.h>
++#endif
++
+ namespace JSC {
+ 
++#if defined(__FILC__)
++// WebCoreBuiltinNames initializes about 1,500 identifiers in one constructor.
++// Inlined, that constructor is 170,000 IR instructions, and FilPizlonatorPass
++// runs past 20 minutes and 13 GB on it. Out-of-line helpers keep each name
++// to two calls.
++NEVER_INLINE inline Identifier builtinPublicName(VM& vm, ASCIILiteral name) { return Identifier::fromString(vm, name); }
++NEVER_INLINE inline Identifier builtinPrivateName(ASCIILiteral name) { return Identifier::fromUid(PrivateName(PrivateName::PrivateSymbol, name)); }
++#define INITIALIZE_BUILTIN_NAMES(name) , m_##name(JSC::builtinPublicName(vm, #name ""_s)), m_##name##PrivateName(JSC::builtinPrivateName(#name ""_s))
++#else
+ #define INITIALIZE_BUILTIN_NAMES(name) , m_##name(JSC::Identifier::fromString(vm, #name ""_s)), m_##name##PrivateName(JSC::Identifier::fromUid(JSC::PrivateName(JSC::PrivateName::PrivateSymbol, #name ""_s)))
++#endif
+ #define DECLARE_BUILTIN_NAMES(name) const JSC::Identifier m_##name; const JSC::Identifier m_##name##PrivateName;
+ #define DECLARE_BUILTIN_IDENTIFIER_ACCESSOR(name) \
+     const JSC::Identifier& name##PublicName() const { return m_##name; } \
 diff --git a/Source/JavaScriptCore/bytecode/ArrayProfile.h b/Source/JavaScriptCore/bytecode/ArrayProfile.h
 index 1df9ca6c..743358e4 100644
 --- a/Source/JavaScriptCore/bytecode/ArrayProfile.h
@@ -10486,6 +10514,19 @@ index f056a919..93b03cfe 100644
      Digit quotient;
      Digit rem;
      __asm__("divl  %[divisor]"
+diff --git a/Source/JavaScriptCore/runtime/JSCBytecodeCacheVersion.cpp b/Source/JavaScriptCore/runtime/JSCBytecodeCacheVersion.cpp
+index 26e825ac..aa2f1a92 100644
+--- a/Source/JavaScriptCore/runtime/JSCBytecodeCacheVersion.cpp
++++ b/Source/JavaScriptCore/runtime/JSCBytecodeCacheVersion.cpp
+@@ -68,7 +68,7 @@ uint32_t computeJSCBytecodeCacheVersion()
+         }
+         cacheVersion.construct(0);
+         dataLogLnIf(JSCBytecodeCacheVersionInternal::verbose, "Failed to get UUID for JavaScriptCore framework");
+-#elif OS(UNIX) && !PLATFORM(PLAYSTATION) && !OS(HAIKU) && !OS(QNX)
++#elif OS(UNIX) && !PLATFORM(PLAYSTATION) && !OS(HAIKU) && !OS(QNX) && !defined(__FILC__) // Fil-C: no dl_iterate_phdr, and program headers are not capabilities.
+         auto result = ([&] -> std::optional<uint32_t> {
+             Dl_info info { };
+             if (!dladdr(jsFunctionAddr, &info))
 diff --git a/Source/JavaScriptCore/runtime/JSCJSValue.cpp b/Source/JavaScriptCore/runtime/JSCJSValue.cpp
 index fcd8b959..90a0ee05 100644
 --- a/Source/JavaScriptCore/runtime/JSCJSValue.cpp
@@ -12811,7 +12852,7 @@ index 0e93d7ae..03502a91 100644
  
  template<typename Func>
 diff --git a/Source/WTF/wtf/CompactPointerTuple.h b/Source/WTF/wtf/CompactPointerTuple.h
-index 3e005a7e..cdbd5c51 100644
+index 3e005a7e..4f00d36a 100644
 --- a/Source/WTF/wtf/CompactPointerTuple.h
 +++ b/Source/WTF/wtf/CompactPointerTuple.h
 @@ -84,7 +84,7 @@ public:
@@ -12853,7 +12894,7 @@ index 3e005a7e..cdbd5c51 100644
 +    static void* encode(PointerType pointer, Type type)
      {
 -        return std::bit_cast<uint64_t>(pointer) | encodeType(type);
-+        return zmkptr(pointer, std::bit_cast<uintptr_t>(pointer) | encodeType(type));
++        return zmkptr(const_cast<void*>(static_cast<const void*>(pointer)), std::bit_cast<uintptr_t>(pointer) | encodeType(type));
      }
  
 -    uint64_t m_data { 0 };
@@ -13574,6 +13615,45 @@ index dc5ec495..7e8ea159 100644
  
      enum class Type : uint8_t {
          Text,
+diff --git a/Source/WebCore/loader/cache/TrustedFonts.cpp b/Source/WebCore/loader/cache/TrustedFonts.cpp
+index 0566ed4c..650fac16 100644
+--- a/Source/WebCore/loader/cache/TrustedFonts.cpp
++++ b/Source/WebCore/loader/cache/TrustedFonts.cpp
+@@ -28,6 +28,7 @@
+ 
+ #include "Logging.h"
+ #include <pal/crypto/CryptoDigest.h>
++#include <array>
+ #include <wtf/NeverDestroyed.h>
+ #include <wtf/RobinHoodHashSet.h>
+ #include <wtf/text/AtomString.h>
+@@ -40,7 +41,9 @@ namespace WebCore {
+ static const MemoryCompactLookupOnlyRobinHoodHashSet<AtomString>& trustedFontHashesInLockdownMode()
+ {
+     // Set of base64 strings of the sha256 representation of each trusted font binary.
+-    static NeverDestroyed<MemoryCompactLookupOnlyRobinHoodHashSet<AtomString>> trustedFontHashes(std::initializer_list<AtomString> {
++    // A constant array and a loop keep this function small; an initializer_list
++    // of AtomStrings inlines hundreds of constructions into one function.
++    static constexpr std::array trustedFontHashList {
+         // custom font Ahem-10000A.ttf for testing (Tools/TestWebKitAPI/Tests/WebKitCocoa/Ahem-10000A.ttf)
+         "OKCJZv9fAWEfrno3PhsS4LJwGfHZ7TqRI2lXGxNUVLk="_s,
+         // fonts from app.slack.com
+@@ -865,7 +868,14 @@ static const MemoryCompactLookupOnlyRobinHoodHashSet<AtomString>& trustedFontHas
+         "4lwRbTGm3tahH1/N4+/Y2X4K+yngJLAUyDzhf4q8kOQ="_s,
+         "WY/G2MZa1/vsJr+lZc0AAsVBwuxuLxJEE0zdu5z5jSk="_s,
+         "OKhOTmvrlR2wFVV65RzWwZrDm01wTM76amx7a8yybyM="_s,
+-        "mXkRKROZST2m7meFkdxZmUGDQ5Q5IxgaInsfPAAoAbY="_s });
++        "mXkRKROZST2m7meFkdxZmUGDQ5Q5IxgaInsfPAAoAbY="_s };
++
++    static NeverDestroyed<MemoryCompactLookupOnlyRobinHoodHashSet<AtomString>> trustedFontHashes = [] {
++        MemoryCompactLookupOnlyRobinHoodHashSet<AtomString> hashes;
++        for (auto hash : trustedFontHashList)
++            hashes.add(AtomString { hash });
++        return hashes;
++    }();
+ 
+     return trustedFontHashes;
+ }
 diff --git a/Source/WebCore/page/Page.cpp b/Source/WebCore/page/Page.cpp
 index 00eb128c..75f5e15c 100644
 --- a/Source/WebCore/page/Page.cpp
@@ -13747,6 +13827,29 @@ index 9b9a6543..df2760d2 100644
 +    // Fil-C: a VM can have no audio device; fall through to the null check below.
      if (!audioSink)
          return nullptr;
+ 
+diff --git a/Source/WebCore/platform/graphics/gstreamer/VideoFrameGStreamer.cpp b/Source/WebCore/platform/graphics/gstreamer/VideoFrameGStreamer.cpp
+index 49dc1b6f..dabc2332 100644
+--- a/Source/WebCore/platform/graphics/gstreamer/VideoFrameGStreamer.cpp
++++ b/Source/WebCore/platform/graphics/gstreamer/VideoFrameGStreamer.cpp
+@@ -824,6 +824,7 @@ void VideoFrameGStreamer::setMemoryTypeFromCaps()
+ #if USE(GBM) && GST_CHECK_VERSION(1, 24, 0)
+ RefPtr<DMABufBuffer> VideoFrameGStreamer::getDMABuf()
+ {
++#if USE(GSTREAMER_GL)
+     if (m_memoryType != MemoryType::DMABuf)
+         return nullptr;
+ 
+@@ -893,6 +894,10 @@ RefPtr<DMABufBuffer> VideoFrameGStreamer::getDMABuf()
+     });
+ 
+     return dmabuf;
++#else
++    // Without GStreamer's GL library no frame is in DMA-BUF memory.
++    return nullptr;
++#endif
+ }
+ #endif
  
 diff --git a/Source/WebCore/platform/graphics/opentype/OpenTypeMathData.cpp b/Source/WebCore/platform/graphics/opentype/OpenTypeMathData.cpp
 index 5d87f33e..535af76f 100644
