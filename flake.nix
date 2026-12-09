@@ -309,6 +309,10 @@
             gnome-llvmpipe = pkgsFilcGnome.callPackage ./gnome/tests/llvmpipe.nix { };
             # WebM and Ogg clips through GStreamer 1.24 to fake sinks.
             gnome-gstreamer = pkgsFilcGnome.callPackage ./gnome/tests/gstreamer.nix { };
+            # The same clips through GStreamer 1.28 in the GNOME 51 set.
+            gnome51-gstreamer =
+              pkgsFilcGnome51.callPackage ./gnome/tests/gstreamer.nix
+                { };
             staging-sealed-closures = import ./tests/sealed-closures.nix {
               pkgsFilc = pkgsFilcStaging;
             };
