@@ -1,0 +1,153 @@
+diff --git a/js/ui/background.js b/js/ui/background.js
+index 4edd2e5..3e034b9 100644
+--- a/js/ui/background.js
++++ b/js/ui/background.js
+@@ -93,7 +93,8 @@ import GDesktopEnums from 'gi://GDesktopEnums';
+ import Gio from 'gi://Gio';
+ import GLib from 'gi://GLib';
+ import GObject from 'gi://GObject';
+-import Glycin from 'gi://Gly';
++import GdkPixbuf from 'gi://GdkPixbuf';
++import gi from 'gi';
+ import GnomeBG from 'gi://GnomeBG';
+ import GnomeDesktop from 'gi://GnomeDesktop';
+ import Meta from 'gi://Meta';
+@@ -103,6 +104,16 @@ import * as LoginManager from '../misc/loginManager.js';
+ import * as Main from './main.js';
+ import * as Params from '../misc/params.js';
+ 
++// Fil-C: glycin decodes images in Rust loader processes, which have no Fil-C
++// build yet. Without it, backgrounds are decoded in process by GdkPixbuf,
++// which has no colour-state metadata, so they are drawn as sRGB.
++let Glycin = null;
++try {
++    Glycin = gi.require('Gly');
++} catch {
++    console.debug('Glycin is not available, backgrounds load through GdkPixbuf');
++}
++
+ const DEFAULT_BACKGROUND_COLOR = new Cogl.Color({red: 40, green: 40, blue: 40, alpha: 255});
+ 
+ const BACKGROUND_SCHEMA = 'org.gnome.desktop.background';
+@@ -256,6 +267,9 @@ class BackgroundTextureCache {
+ 
+     async _loadGlycinFrame(file, cancellable) {
+         const stream = await file.read_async(GLib.PRIORITY_DEFAULT, cancellable);
++        if (!Glycin)
++            return [this._loadPixbufFrame(stream, cancellable), null];
++
+         const loader = Glycin.Loader.new_for_stream(stream);
+ 
+         loader.set_accepted_memory_formats(
+@@ -305,6 +319,19 @@ class BackgroundTextureCache {
+         return [{width, height, stride, bytes, format}, colorState];
+     }
+ 
++    _loadPixbufFrame(stream, cancellable) {
++        const pixbuf = GdkPixbuf.Pixbuf.new_from_stream(stream, cancellable);
++        const hasAlpha = pixbuf.get_has_alpha();
++        return {
++            width: pixbuf.get_width(),
++            height: pixbuf.get_height(),
++            stride: pixbuf.get_rowstride(),
++            bytes: pixbuf.read_pixel_bytes(),
++            format: hasAlpha ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
++            hasAlpha,
++        };
++    }
++
+     _glyMemoryFormatToCogl(format) {
+         switch (format) {
+         case Glycin.MemoryFormat.B8G8R8A8_PREMULTIPLIED:
+@@ -343,13 +370,15 @@ class BackgroundTextureCache {
+     _createTexture(frameData) {
+         const {width, height, stride, bytes, format} = frameData;
+ 
+-        const coglFormat = this._glyMemoryFormatToCogl(format);
++        const coglFormat = Glycin ? this._glyMemoryFormatToCogl(format) : format;
+         const data = bytes.get_data();
+         const clutterContext = global.stage.context;
+         const clutterBackend = clutterContext.get_backend();
+         const ctx = clutterBackend.get_cogl_context();
+ 
+-        const hasAlpha = Glycin.memory_format_has_alpha(format);
++        const hasAlpha = Glycin
++            ? Glycin.memory_format_has_alpha(format)
++            : frameData.hasAlpha;
+         const components = hasAlpha
+             ? Cogl.TextureComponents.RGBA
+             : Cogl.TextureComponents.RGB;
+diff --git a/meson.build b/meson.build
+index 8082483..fabd145 100644
+--- a/meson.build
++++ b/meson.build
+@@ -72,8 +72,11 @@ endif
+ 
+ atk_bridge_dep = dependency('atk-bridge-2.0')
+ cairo_dep = dependency('cairo')
+-ecal_dep = dependency('libecal-2.0', version: ecal_req)
+-eds_dep = dependency('libedataserver-1.2', version: eds_req)
++# Fil-C: evolution-data-server is not ported, so the calendar server, its
++# only user, is built only when it is found. The calendar panel shows no
++# events without it.
++ecal_dep = dependency('libecal-2.0', version: ecal_req, required: false)
++eds_dep = dependency('libedataserver-1.2', version: eds_req, required: false)
+ gcr_dep = dependency('gcr-4', version: gcr_req)
+ gdk_pixbuf_dep = dependency('gdk-pixbuf-2.0')
+ gi_dep = dependency('girepository-2.0', version: gio_req)
+@@ -92,7 +95,9 @@ gnome_desktop_dep = dependency('gnome-desktop-4', version: gnome_desktop_req)
+ pango_dep = dependency('pango', version: pango_req)
+ json_glib_dep = dependency('json-glib-1.0', version: json_glib_req)
+ rsvg_dep = dependency('librsvg-2.0', version: rsvg_req)
+-glycin_dep = dependency('glycin-2', version: glycin_req)
++# Fil-C: glycin is Rust with sandboxed loader processes and is not ported;
++# js/ui/background.js falls back to GdkPixbuf without it.
++glycin_dep = dependency('glycin-2', version: glycin_req, required: false)
+ 
+ have_fonts = mutter_dep.get_variable('have_fonts') == 'true'
+ have_xwayland = mutter_dep.get_variable('have_xwayland') == 'true'
+@@ -184,11 +189,10 @@ cdata.set('HAVE_FDWALK', cc.has_function('fdwalk'))
+ cdata.set('HAVE_MALLINFO', cc.has_function('mallinfo'))
+ cdata.set('HAVE_MALLINFO2', cc.has_function('mallinfo2'))
+ cdata.set('HAVE_SYS_RESOURCE_H', cc.has_header('sys/resource.h'))
+-cdata.set('HAVE_EXE_INTROSPECTION',
+-  cc.has_header('elf.h') and
+-  cc.has_header('link.h') and
+-  cc.has_define('__GLIBC__', prefix: '#include <link.h>')
+-)
++# Fil-C: the shell's ELF self-introspection reads its own _DYNAMIC section,
++# which Fil-C programs cannot link against. The installed shell finds its
++# typelibs through MUTTER_TYPELIB_DIR and GNOME_SHELL_PKGLIBDIR instead.
++cdata.set('HAVE_EXE_INTROSPECTION', false)
+ cdata.set('HAVE__NL_TIME_FIRST_WEEKDAY',
+   cc.has_header_symbol('langinfo.h', '_NL_TIME_FIRST_WEEKDAY')
+ )
+diff --git a/src/meson.build b/src/meson.build
+index 73817da..7d69e31 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -10,7 +10,9 @@ introspection_common = {
+   'fatal_warnings': get_option('werror'),
+ }
+ 
+-subdir('calendar-server')
++if ecal_dep.found() and eds_dep.found()
++  subdir('calendar-server')
++endif
+ subdir('hotplug-sniffer')
+ subdir('st')
+ if have_xwayland
+diff --git a/src/st/st-theme-node.c b/src/st/st-theme-node.c
+index 0c10c0b..00faa18 100644
+--- a/src/st/st-theme-node.c
++++ b/src/st/st-theme-node.c
+@@ -395,7 +395,8 @@ st_theme_node_hash (StThemeNode *node)
+ 
+   hash = hash * 33 + GPOINTER_TO_UINT (node->context);
+   hash = hash * 33 + GPOINTER_TO_UINT (node->theme);
+-  hash = hash * 33 + ((guint) node->element_type);
++  /* Fil-C: GType is a pointer, so hash it like the other pointer fields. */
++  hash = hash * 33 + GPOINTER_TO_UINT (node->element_type);
+   hash = hash * 33 + ((guint) node->cached_scale_factor);
+ 
+   if (node->element_id != NULL)
