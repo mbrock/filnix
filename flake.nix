@@ -321,6 +321,8 @@
             removeAttrs pkgsFilcGnome51.gnome51-base-tests [ "glib-enums" ]
             // {
               inherit (pkgsFilcGnome51.mesa.tests) llvmpipe shaders;
+              apps-libadwaita = pkgsFilcGnome51.gnome51-apps-tests.libadwaita;
+              apps-vte = pkgsFilcGnome51.gnome51-apps-tests.vte;
             }
           )
           // {
