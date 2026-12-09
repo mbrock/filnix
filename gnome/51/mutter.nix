@@ -67,7 +67,13 @@ stdenv.mkDerivation (finalAttrs: {
     hash = "sha256-DTEdh5AdvLlFGPuJME/r4whSzl2KS++p+H6Fxo7O794=";
   };
 
-  patches = [ ./patches/mutter-51.1.patch ];
+  patches = [
+    ./patches/mutter-51.1.patch
+    # Upstream bug: terminate_with_error keeps its GError, but the GIR said
+    # transfer none, so gjs handed over the GError its JS wrapper still
+    # owned, and the wrapper freed it again when collected.
+    ./patches/mutter-terminate-with-error-transfer-full.patch
+  ];
 
   mesonAutoFeatures = "auto";
 

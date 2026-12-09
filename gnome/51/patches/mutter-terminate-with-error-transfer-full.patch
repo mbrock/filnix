@@ -1,0 +1,18 @@
+--- a/src/core/meta-context.c
++++ b/src/core/meta-context.c
+@@ -532,6 +532,15 @@
+   g_main_loop_quit (priv->main_loop);
+ }
+ 
++/**
++ * meta_context_terminate_with_error:
++ * @context: The #MetaContext
++ * @error: (transfer full): the error that meta_context_run_main_loop() will
++ *   return
++ *
++ * Quits the main loop like meta_context_terminate(), and makes
++ * meta_context_run_main_loop() fail with @error, which the context takes.
++ */
+ void
+ meta_context_terminate_with_error (MetaContext *context,
+                                    GError      *error)
