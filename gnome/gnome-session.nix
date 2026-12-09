@@ -143,7 +143,7 @@ stdenv.mkDerivation (finalAttrs: {
   # it execs is the one wrapped.
   preFixup = ''
     wrapProgram "$out/libexec/gnome-session-binary" \
-      --suffix XDG_DATA_DIRS : "$out/share:${gsettings-desktop-schemas}/share/gsettings-schemas/${gsettings-desktop-schemas.name}" \
+      --suffix XDG_DATA_DIRS : "$out/share:$out/share/gsettings-schemas/$name:${gsettings-desktop-schemas}/share/gsettings-schemas/${gsettings-desktop-schemas.name}" \
       --suffix XDG_DATA_DIRS : "${gnome-settings-daemon-schemas}/share/gsettings-schemas/${gnome-settings-daemon-schemas.name}"
   '';
 
