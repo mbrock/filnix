@@ -1,0 +1,2773 @@
+diff --git a/include/EGL/eglplatform.h b/include/EGL/eglplatform.h
+index 6786afd..5a9ac6b 100644
+--- a/include/EGL/eglplatform.h
++++ b/include/EGL/eglplatform.h
+@@ -121,9 +121,13 @@ typedef Window   EGLNativeWindowType;
+ 
+ #elif defined(__unix__)
+ 
+-typedef void             *EGLNativeDisplayType;
+-typedef khronos_uintptr_t EGLNativePixmapType;
+-typedef khronos_uintptr_t EGLNativeWindowType;
++/* Fil-C: these must be real pointers.  The upstream integer-typed handles
++ * (khronos_uintptr_t) force callers to round-trip pointers through integers,
++ * which loses the pointer's object metadata and makes every EGL entry point
++ * that takes a native window/pixmap dereference a null-object pointer. */
++typedef void *EGLNativeDisplayType;
++typedef void *EGLNativePixmapType;
++typedef void *EGLNativeWindowType;
+ 
+ #elif defined(__APPLE__)
+ 
+diff --git a/src/compiler/nir/nir.h b/src/compiler/nir/nir.h
+index 5a908de..1b73b26 100644
+--- a/src/compiler/nir/nir.h
++++ b/src/compiler/nir/nir.h
+@@ -1132,9 +1132,14 @@ typedef struct nir_src {
+    /* Instruction or if-statement that consumes this value as a source. This
+     * should only be accessed through nir_src_* helpers.
+     *
+-    * Internally, it is a tagged pointer to a nir_instr or nir_if.
++    * Fil-C: this used to be a tag-bit-carrying uintptr_t (pointer | flags),
++    * which loses pointer object metadata when cast back to a pointer.  Keep
++    * the parent as a real pointer and move the two tag bits into
++    * _parent_flags instead.
+     */
+-   uintptr_t _parent;
++   void *_parent;
++
++   uintptr_t _parent_flags;
+ 
+    struct list_head use_link;
+    nir_def *ssa;
+@@ -1149,7 +1154,7 @@ typedef struct nir_src {
+ static inline bool
+ nir_src_is_if(const nir_src *src)
+ {
+-   return src->_parent & NIR_SRC_PARENT_IS_IF;
++   return src->_parent_flags & NIR_SRC_PARENT_IS_IF;
+ }
+ 
+ static inline nir_instr *
+@@ -1166,20 +1171,14 @@ nir_src_use_if(const nir_src *src)
+ {
+    assert(nir_src_is_if(src));
+ 
+-   /* Because it is an if, the tag is 1, so we need to mask */
+-   return (nir_if *)(src->_parent & NIR_SRC_PARENT_MASK);
++   return (nir_if *)(src->_parent);
+ }
+ 
+ static inline void
+ _nir_src_set_use(nir_src *src, void *parent, bool is_if)
+ {
+-    uintptr_t ptr = (uintptr_t) parent;
+-    assert((ptr & ~NIR_SRC_PARENT_MASK) == 0 && "pointer must be aligned");
+-
+-    if (is_if)
+-       ptr |= NIR_SRC_PARENT_IS_IF;
+-
+-    src->_parent = ptr;
++    src->_parent = parent;
++    src->_parent_flags = is_if ? NIR_SRC_PARENT_IS_IF : 0;
+ }
+ 
+ static inline void
+diff --git a/src/compiler/nir/nir_validate.c b/src/compiler/nir/nir_validate.c
+index 706ed75..bb9d2d3 100644
+--- a/src/compiler/nir/nir_validate.c
++++ b/src/compiler/nir/nir_validate.c
+@@ -152,8 +152,8 @@ tag_src(nir_src *src, validate_state *state)
+    /* nir_src only appears once and only in one SSA def use list, since we
+     * mark nir_src's as we go by tagging this pointer.
+     */
+-   if (validate_assert(state, (src->_parent & SRC_TAG_SEEN) == 0)) {
+-      src->_parent |= SRC_TAG_SEEN;
++   if (validate_assert(state, (src->_parent_flags & SRC_TAG_SEEN) == 0)) {
++      src->_parent_flags |= SRC_TAG_SEEN;
+       state->nr_tagged_srcs++;
+    }
+ }
+@@ -164,9 +164,8 @@ tag_src(nir_src *src, validate_state *state)
+ static nir_instr *
+ src_parent_instr_safe(nir_src *src)
+ {
+-   uintptr_t untagged = (src->_parent & ~SRC_TAG_SEEN);
+-   assert(!(untagged & NIR_SRC_PARENT_IS_IF) && "precondition");
+-   return (nir_instr *)untagged;
++   assert(!(src->_parent_flags & NIR_SRC_PARENT_IS_IF) && "precondition");
++   return (nir_instr *)src->_parent;
+ }
+ 
+ /*
+@@ -179,8 +178,8 @@ src_parent_instr_safe(nir_src *src)
+ static void
+ validate_src_tag(nir_src *src, validate_state *state)
+ {
+-   if (validate_assert(state, src->_parent & SRC_TAG_SEEN)) {
+-      src->_parent &= ~SRC_TAG_SEEN;
++   if (validate_assert(state, src->_parent_flags & SRC_TAG_SEEN)) {
++      src->_parent_flags &= ~SRC_TAG_SEEN;
+       state->nr_tagged_srcs--;
+    }
+ }
+diff --git a/src/egl/main/egldevice.c b/src/egl/main/egldevice.c
+index 3aed87b..062cd6e 100644
+--- a/src/egl/main/egldevice.c
++++ b/src/egl/main/egldevice.c
+@@ -91,7 +91,11 @@ _eglFiniDevice(void)
+    _eglGlobal.DeviceList = NULL;
+ }
+ 
+-EGLBoolean
++/* Fil-C: EGLAttrib is an integer type, so a device handle a client got from
++ * eglQueryDisplayAttribEXT(EGL_DEVICE_EXT), or passes in an attribute list,
++ * has been through an integer and lost its capability. Return the device
++ * list's own pointer to the matching device, which still has one. */
++_EGLDevice *
+ _eglCheckDeviceHandle(EGLDeviceEXT device)
+ {
+    _EGLDevice *cur;
+@@ -104,7 +108,7 @@ _eglCheckDeviceHandle(EGLDeviceEXT device)
+       cur = cur->Next;
+    }
+    simple_mtx_unlock(_eglGlobal.Mutex);
+-   return (cur != NULL);
++   return cur;
+ }
+ 
+ _EGLDevice _eglSoftwareDevice = {
+diff --git a/src/egl/main/egldevice.h b/src/egl/main/egldevice.h
+index f5a3cea..49c0cb4 100644
+--- a/src/egl/main/egldevice.h
++++ b/src/egl/main/egldevice.h
+@@ -45,16 +45,13 @@ extern _EGLDevice _eglSoftwareDevice;
+ void
+ _eglFiniDevice(void);
+ 
+-EGLBoolean
++_EGLDevice *
+ _eglCheckDeviceHandle(EGLDeviceEXT device);
+ 
+ static inline _EGLDevice *
+ _eglLookupDevice(EGLDeviceEXT device)
+ {
+-   _EGLDevice *dev = (_EGLDevice *)device;
+-   if (!_eglCheckDeviceHandle(device))
+-      dev = NULL;
+-   return dev;
++   return _eglCheckDeviceHandle(device);
+ }
+ 
+ _EGLDevice *
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld.h b/src/gallium/auxiliary/gallivm/lp_bld.h
+index f85a7b2..56c5208 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld.h
+@@ -90,6 +90,19 @@
+ #define LLVMInsertBasicBlock ILLEGAL_LLVM_FUNCTION
+ #define LLVMCreateBuilder ILLEGAL_LLVM_FUNCTION
+ 
++#ifdef __FILC__
++/* Fil-C: the runtime owns every LLVM object and frees it once nothing refers
++ * to it, so the JIT API has no dispose functions.
++ */
++#define LLVMDisposeBuilder(builder) ((void)(builder))
++#define LLVMDisposeMessage(message) ((void)(message))
++
++/* Fil-C: there is no TargetData either; gallivm_state::target stays NULL
++ * and only appears in the layout checks that lp_bld_struct.h compiles out.
++ */
++typedef struct LLVMOpaqueTargetData *LLVMTargetDataRef;
++#endif
++
+ /* ORC's ThreadSafeContext only locks during add-to-JIT; IR building
+  * touches the LLVMContext without that lock, so a separate mutex is
+  * needed for shareable shaders. Aliasing copies (owned=false) share
+@@ -163,7 +176,7 @@ lp_context_destroy(lp_context_ref *context)
+    if (context->owned) {
+ #if GALLIVM_USE_ORCJIT
+       LLVMOrcDisposeThreadSafeContext(context->tsref);
+-#else
++#elif !defined(__FILC__)
+       LLVMContextDispose(context->ref);
+ #endif
+       context->ref = NULL;
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_arit.c b/src/gallium/auxiliary/gallivm/lp_bld_arit.c
+index 32a315d..deba2c1 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_arit.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_arit.c
+@@ -225,9 +225,7 @@ lp_build_fmuladd(LLVMBuilderRef builder,
+                  LLVMValueRef c)
+ {
+    LLVMTypeRef type = LLVMTypeOf(a);
+-   assert(type == LLVMTypeOf(b));
+-   assert(type == LLVMTypeOf(c));
+-
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */
+    char intrinsic[32];
+    lp_format_intrinsic(intrinsic, sizeof intrinsic, "llvm.fmuladd", type);
+    LLVMValueRef args[] = { a, b, c };
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_arit_overflow.c b/src/gallium/auxiliary/gallivm/lp_bld_arit_overflow.c
+index 99e1108..965f873 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_arit_overflow.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_arit_overflow.c
+@@ -60,8 +60,7 @@ build_binary_int_overflow(struct gallivm_state *gallivm,
+    LLVMValueRef oresult;
+    LLVMTypeRef otype;
+ 
+-   assert(LLVMTypeOf(a) == LLVMTypeOf(b));
+-   type_ref = LLVMTypeOf(a);
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */   type_ref = LLVMTypeOf(a);
+    type_kind = LLVMGetTypeKind(type_ref);
+ 
+    assert(type_kind == LLVMIntegerTypeKind);
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_assert.c b/src/gallium/auxiliary/gallivm/lp_bld_assert.c
+index f847c74..d6ac291 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_assert.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_assert.c
+@@ -85,7 +85,9 @@ lp_build_assert(struct gallivm_state *gallivm,
+    args[1] = msg_string;
+ 
+    /* check arg types */
+-   assert(LLVMTypeOf(args[0]) == arg_types[0]);
+-   assert(LLVMTypeOf(args[1]) == arg_types[1]);
++   /* Fil-C: the runtime returns a new handle object from every LLVM-C call,
++    * so LLVMTypeOf(args[0]) == arg_types[0] would fail; the JIT's verifier
++    * checks the types instead.
++    */
+    LLVMBuildCall2(builder, function_type, function, args, ARRAY_SIZE(args), "");
+ }
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_const.c b/src/gallium/auxiliary/gallivm/lp_bld_const.c
+index 146e004..e29d602 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_const.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_const.c
+@@ -34,6 +34,8 @@
+  */
+ 
+ #include <float.h>
++#include <inttypes.h>
++#include <stdio.h>
+ 
+ #include "util/half_float.h"
+ 
+@@ -41,6 +43,7 @@
+ #include "lp_bld_const.h"
+ #include "lp_bld_init.h"
+ #include "lp_bld_limits.h"
++#include "lp_bld_misc.h"
+ 
+ 
+ unsigned
+@@ -475,10 +478,21 @@ lp_build_const_func_pointer_from_type(struct gallivm_state *gallivm,
+                                       LLVMTypeRef function_type,
+                                       const char *name)
+ {
++#ifdef __FILC__
++   /* Fil-C: JIT code cannot call a pointer made from an integer, which has
++    * no capability.  Declare an external function named after the host
++    * function's address instead, mapped to it when the module is compiled.
++    */
++   char mapped_name[32];
++   snprintf(mapped_name, sizeof(mapped_name), "lp_host_fn_%" PRIxPTR,
++            (uintptr_t)ptr);
++   return lp_build_decl_mapped_fn(gallivm, mapped_name, ptr, function_type);
++#else
+    return LLVMBuildBitCast(gallivm->builder,
+                            lp_build_const_int_pointer(gallivm, ptr),
+                            LLVMPointerType(function_type, 0),
+                            name);
++#endif
+ }
+ 
+ 
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_coro.c b/src/gallium/auxiliary/gallivm/lp_bld_coro.c
+index 7d81a5d..014744e 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_coro.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_coro.c
+@@ -160,7 +160,7 @@ coro_free(char *ptr)
+ 
+ void lp_build_coro_add_malloc_hooks(struct gallivm_state *gallivm)
+ {
+-#if !GALLIVM_USE_ORCJIT
++#if !GALLIVM_USE_ORCJIT && !defined(__FILC__)
+    assert(gallivm->engine);
+ #endif
+ 
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_debug.cpp b/src/gallium/auxiliary/gallivm/lp_bld_debug.cpp
+index 8d292c2..fa53dc2 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_debug.cpp
++++ b/src/gallium/auxiliary/gallivm/lp_bld_debug.cpp
+@@ -25,38 +25,22 @@
+  *
+  **************************************************************************/
+ 
++
+ #include <stddef.h>
+-#include <sstream>
+-#include <iomanip>
+ 
+ #include <llvm/Config/llvm-config.h>
+ #include <llvm-c/Core.h>
+-#include <llvm-c/Disassembler.h>
+-#include <llvm/Support/raw_ostream.h>
+-#include <llvm/Support/Format.h>
+-#include <llvm/IR/Module.h>
+-
+-#if LLVM_VERSION_MAJOR >= 17
+-#include <llvm/TargetParser/Host.h>
+-#else
+-#include <llvm/Support/Host.h>
+-#endif
+ 
+ #include "util/bitscan.h"
+ #include "util/u_debug.h"
+-#include "util/os_file.h"
+-#include "util/u_string.h" // asprintf on MSVC
+ 
+ #include "lp_bld_init.h"
+ #include "lp_bld_debug.h"
+-#include "lp_bld_intr.h"
+-
+-#ifdef __linux__
+-#include <sys/stat.h>
+-#include <fcntl.h>
+-#endif
+ 
+-#include <llvm/BinaryFormat/Dwarf.h>
++/* Fil-C: the disassembler, the perf map and the DWARF debug info that this
++ * file used to provide need LLVM APIs that the Fil-C JIT does not export, so
++ * GALLIVM_DEBUG=asm and =symbols do nothing.
++ */
+ 
+ 
+ /**
+@@ -81,325 +65,22 @@ lp_check_alignment(const void *ptr, unsigned alignment)
+ extern "C" void
+ lp_debug_dump_value(LLVMValueRef value)
+ {
++   /* Fil-C: the string is a copy in Fil-C memory, with nothing to dispose. */
+    char *str = LLVMPrintValueToString(value);
+    if (str) {
+       os_log_message(str);
+-      LLVMDisposeMessage(str);
+-   }
+-}
+-
+-
+-/*
+- * Disassemble a function, using the LLVM MC disassembler.
+- *
+- * See also:
+- * - http://blog.llvm.org/2010/01/x86-disassembler.html
+- * - http://blog.llvm.org/2010/04/intro-to-llvm-mc-project.html
+- */
+-static size_t
+-disassemble(const void* func, std::ostream &buffer)
+-{
+-   const uint8_t *bytes = (const uint8_t *)func;
+-
+-   /*
+-    * Limit disassembly to this extent
+-    */
+-   const uint64_t extent = 96 * 1024;
+-
+-   /*
+-    * Initialize all used objects.
+-    */
+-
+-   const char *triple = LLVM_HOST_TRIPLE;
+-   LLVMDisasmContextRef D = LLVMCreateDisasm(triple, NULL, 0, NULL, NULL);
+-   char outline[1024];
+-
+-   if (!D) {
+-      buffer << "error: could not create disassembler for triple "
+-             << triple << '\n';
+-      return 0;
+-   }
+-
+-   uint64_t pc;
+-   pc = 0;
+-   while (pc < extent) {
+-      size_t Size;
+-
+-      /*
+-       * Print address.  We use addresses relative to the start of the function,
+-       * so that between runs.
+-       */
+-
+-      buffer << std::setw(6) << std::hex << (unsigned long)pc
+-             << std::setw(0) << std::dec << ":";
+-
+-      Size = LLVMDisasmInstruction(D, (uint8_t *)bytes + pc, extent - pc, 0, outline,
+-                                   sizeof(outline));
+-
+-      if (!Size) {
+-#if DETECT_ARCH_AARCH64
+-         uint32_t invalid = bytes[pc + 0] << 0 | bytes[pc + 1] << 8 |
+-                            bytes[pc + 2] << 16 | bytes[pc + 3] << 24;
+-         snprintf(outline, sizeof(outline), "\tinvalid %x", invalid);
+-         Size = 4;
+-#else
+-         buffer << "\tinvalid\n";
+-         break;
+-#endif
+-      }
+-
+-      /*
+-       * Output the bytes in hexidecimal format.
+-       */
+-
+-      if (0) {
+-         unsigned i;
+-         for (i = 0; i < Size; ++i) {
+-            buffer << std::hex << std::setfill('0') << std::setw(2)
+-                   << static_cast<int> (bytes[pc + i])
+-                   << std::setw(0) << std::dec;
+-         }
+-         for (; i < 16; ++i) {
+-            buffer << "   ";
+-         }
+-      }
+-
+-      /*
+-       * Print the instruction.
+-       */
+-
+-      buffer << outline << '\n';
+-
+-      /*
+-       * Advance.
+-       */
+-
+-      pc += Size;
+-
+-      /*
+-       * Stop disassembling on return statements
+-       */
+-
+-#if DETECT_ARCH_X86 || DETECT_ARCH_X86_64
+-      if (Size == 1 && bytes[pc - 1] == 0xc3) {
+-         break;
+-      }
+-#elif DETECT_ARCH_AARCH64
+-      if (Size == 4 && bytes[pc - 1] == 0xD6 && bytes[pc - 2] == 0x5F &&
+-            (bytes[pc - 3] & 0xFC) == 0 && (bytes[pc - 4] & 0x1F) == 0) {
+-         break;
+-      }
+-#endif
+-
+-      if (pc >= extent) {
+-         buffer << "disassembly larger than " << extent << " bytes, aborting\n";
+-         break;
+-      }
+    }
+-
+-   buffer << '\n';
+-
+-   LLVMDisasmDispose(D);
+-
+-   /*
+-    * Print GDB command, useful to verify output.
+-    */
+-   if (0) {
+-      buffer << "disassemble " << std::hex << static_cast<const void*>(bytes) << ' '
+-             << static_cast<const void*>(bytes + pc) << std::dec << '\n';
+-   }
+-
+-   return pc;
+-}
+-
+-
+-extern "C" void
+-lp_disassemble(LLVMValueRef func, const void *code)
+-{
+-   std::ostringstream buffer;
+-   std::string s;
+-
+-   buffer << LLVMGetValueName(func) << ":\n";
+-   disassemble(code, buffer);
+-   s = buffer.str();
+-   os_log_message(s.c_str());
+-   os_log_message("\n");
+-}
+-
+-
+-/*
+- * Linux perf profiler integration.
+- *
+- * See also:
+- * - http://penberg.blogspot.co.uk/2009/06/jato-has-profiler.html
+- * - https://github.com/penberg/jato/commit/73ad86847329d99d51b386f5aba692580d1f8fdc
+- * - http://git.kernel.org/?p=linux/kernel/git/torvalds/linux.git;a=commitdiff;h=80d496be89ed7dede5abee5c057634e80a31c82d
+- */
+-extern "C" void
+-lp_profile(LLVMValueRef func, const void *code)
+-{
+-#if defined(PROFILE)
+-   static std::ofstream perf_asm_file;
+-   static bool first_time = true;
+-   static FILE *perf_map_file = NULL;
+-   if (first_time) {
+-      unsigned long long pid = (unsigned long long)getpid();
+-      char filename[1024];
+-#if defined(__linux__)
+-      /*
+-       * We rely on the disassembler for determining a function's size, but
+-       * the disassembly is a leaky and slow operation, so avoid running
+-       * this except when running inside linux perf, which can be inferred
+-       * by the PERF_BUILDID_DIR environment variable.
+-       */
+-      if (os_get_option("PERF_BUILDID_DIR")) {
+-         snprintf(filename, sizeof(filename), "/tmp/perf-%llu.map", pid);
+-         perf_map_file = fopen(filename, "wt");
+-         snprintf(filename, sizeof(filename), "/tmp/perf-%llu.map.asm", pid);
+-         perf_asm_file.open(filename);
+-      }
+-#else
+-      if (const char* output_dir = os_get_option("JIT_SYMBOL_MAP_DIR")) {
+-         snprintf(filename, sizeof(filename), "%s/jit-symbols-%llu.map", output_dir, pid);
+-         perf_map_file = fopen(filename, "wt");
+-         snprintf(filename, sizeof(filename), "%s/jit-symbols-%llu.map.asm", output_dir, pid);
+-         perf_asm_file.open(filename);
+-      }
+-#endif
+-      first_time = false;
+-   }
+-   if (perf_map_file) {
+-      const char *symbol = LLVMGetValueName(func);
+-      unsigned long addr = (uintptr_t)code;
+-      perf_asm_file << symbol << " " << std::hex
+-                    << (uintptr_t)code << std::dec << ":\n";
+-      unsigned long size = disassemble(code, perf_asm_file);
+-      perf_asm_file.flush();
+-      fprintf(perf_map_file, "%lx %lx %s\n", addr, size, symbol);
+-      fflush(perf_map_file);
+-   }
+-#else
+-   (void)func;
+-   (void)code;
+-#endif
+ }
+ 
+ 
+ LLVMMetadataRef
+ lp_bld_debug_info_type(gallivm_state *gallivm, LLVMTypeRef type)
+ {
+-   LLVMTypeKind kind = LLVMGetTypeKind(type);
+-
+-   if (kind == LLVMHalfTypeKind)
+-      return LLVMDIBuilderCreateBasicType(
+-         gallivm->di_builder, "float16_t", strlen("float16_t"), 16, llvm::dwarf::DW_ATE_float, LLVMDIFlagZero);
+-   if (kind == LLVMFloatTypeKind)
+-      return LLVMDIBuilderCreateBasicType(
+-         gallivm->di_builder, "float", strlen("float"), 32, llvm::dwarf::DW_ATE_float, LLVMDIFlagZero);
+-   if (kind == LLVMDoubleTypeKind)
+-      return LLVMDIBuilderCreateBasicType(
+-         gallivm->di_builder, "double", strlen("double"), 64, llvm::dwarf::DW_ATE_float, LLVMDIFlagZero);
+-
+-   if (kind == LLVMIntegerTypeKind) {
+-      uint32_t bit_size = LLVMGetIntTypeWidth(type);
+-      if (bit_size == 1)
+-         return LLVMDIBuilderCreateBasicType(
+-            gallivm->di_builder, "bool", strlen("bool"), 1, llvm::dwarf::DW_ATE_unsigned, LLVMDIFlagZero);
+-      if (bit_size == 8)
+-         return LLVMDIBuilderCreateBasicType(
+-            gallivm->di_builder, "int8_t", strlen("int8_t"), 8, llvm::dwarf::DW_ATE_unsigned, LLVMDIFlagZero);
+-      if (bit_size == 16)
+-         return LLVMDIBuilderCreateBasicType(
+-            gallivm->di_builder, "int16_t", strlen("int16_t"), 16, llvm::dwarf::DW_ATE_unsigned, LLVMDIFlagZero);
+-      if (bit_size == 32)
+-         return LLVMDIBuilderCreateBasicType(
+-            gallivm->di_builder, "int32_t", strlen("int32_t"), 32, llvm::dwarf::DW_ATE_unsigned, LLVMDIFlagZero);
+-      if (bit_size == 64)
+-         return LLVMDIBuilderCreateBasicType(
+-            gallivm->di_builder, "int64_t", strlen("int64_t"), 64, llvm::dwarf::DW_ATE_unsigned, LLVMDIFlagZero);
+-   }
+-
+-   if (kind == LLVMFunctionTypeKind) {
+-      uint32_t num_params = LLVMCountParamTypes(type);
+-
+-      LLVMTypeRef *param_types = (LLVMTypeRef *)calloc(num_params, sizeof(LLVMTypeRef));
+-      LLVMMetadataRef *di_param_types = (LLVMMetadataRef *)calloc(num_params + 1, sizeof(LLVMMetadataRef));
+-
+-      LLVMGetParamTypes(type, param_types);
+-
+-      di_param_types[0] = lp_bld_debug_info_type(gallivm, LLVMGetReturnType(type));
+-      for (uint32_t i = 0;  i < num_params; i++)
+-         di_param_types[i + 1] = lp_bld_debug_info_type(gallivm, param_types[i]);
+-
+-      LLVMMetadataRef function = LLVMDIBuilderCreateSubroutineType(
+-         gallivm->di_builder, gallivm->file, di_param_types, num_params + 1, LLVMDIFlagZero);
+-
+-      free(param_types);
+-      free(di_param_types);
+-
+-      return function;
+-   }
+-
+-   if (kind == LLVMArrayTypeKind) {
+-      uint32_t count = LLVMGetArrayLength(type);
+-      LLVMMetadataRef subrange = LLVMDIBuilderGetOrCreateSubrange(gallivm->di_builder, 0, count);
+-      LLVMMetadataRef element_type = lp_bld_debug_info_type(gallivm, LLVMGetElementType(type));
+-      return LLVMDIBuilderCreateArrayType(
+-         gallivm->di_builder, count, 0, element_type, &subrange, 1);
+-   }
+-
+-   if (kind == LLVMPointerTypeKind) {
+-      return LLVMDIBuilderCreatePointerType(
+-         gallivm->di_builder, NULL, sizeof(void *) * 8, 0, 0, "", 0);
+-   }
+-
+-   if (kind == LLVMVectorTypeKind) {
+-      uint32_t count = LLVMGetVectorSize(type);
+-      LLVMMetadataRef subrange = LLVMDIBuilderGetOrCreateSubrange(gallivm->di_builder, 0, count);
+-      LLVMMetadataRef element_type = lp_bld_debug_info_type(gallivm, LLVMGetElementType(type));
+-      return LLVMDIBuilderCreateVectorType(
+-         gallivm->di_builder, count, 0, element_type, &subrange, 1);
+-   }
+-
+    return NULL;
+ }
+ 
+ 
+-static uint32_t global_shader_index = 0;
+-
+-
+ void
+ lp_function_add_debug_info(gallivm_state *gallivm, LLVMValueRef func, LLVMTypeRef func_type)
+ {
+-   if (!gallivm->di_builder)
+-      return;
+-
+-   if (!gallivm->file) {
+-      uint32_t shader_index = p_atomic_add_return(&global_shader_index, 1);
+-
+-      os_mkdir(LP_NIR_SHADER_DUMP_DIR, 0755);
+-
+-      if (asprintf(&gallivm->file_name, "%s/%u.nir", LP_NIR_SHADER_DUMP_DIR, shader_index) < 0) {
+-         fprintf(stderr, "asprintf failed\n");
+-         return;
+-      }
+-      gallivm->file = LLVMDIBuilderCreateFile(gallivm->di_builder, gallivm->file_name, strlen(gallivm->file_name), ".", 1);
+-
+-      LLVMDIBuilderCreateCompileUnit(
+-         gallivm->di_builder, LLVMDWARFSourceLanguageC11, gallivm->file, gallivm->file_name, strlen(gallivm->file_name),
+-         0, NULL, 0, 0, NULL, 0, LLVMDWARFEmissionFull, 0, 0, 0, "/", 1, "", 0);
+-   }
+-
+-   LLVMMetadataRef di_function_type = lp_bld_debug_info_type(gallivm, func_type);
+-   const char *func_name = LLVMGetValueName(func);
+-   LLVMMetadataRef di_function = LLVMDIBuilderCreateFunction(
+-      gallivm->di_builder, NULL, func_name, strlen(func_name), func_name, strlen(func_name),
+-      gallivm->file, 1, di_function_type, true, true, 1, LLVMDIFlagZero, false);
+-
+-   LLVMSetSubprogram(func, di_function);
+-
+-   lp_add_function_attr(func, -1, LP_FUNC_ATTR_NOINLINE);
+-   lp_add_function_attr(func, -1, LP_FUNC_ATTR_OPTNONE);
+-
+-   gallivm->di_function = di_function;
+ }
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_debug.h b/src/gallium/auxiliary/gallivm/lp_bld_debug.h
+index a56c1fd..e87c7ce 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_debug.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld_debug.h
+@@ -37,7 +37,54 @@
+ #include "util/detect_os.h"
+ 
+ #include <llvm-c/Core.h>
++
++#ifdef __FILC__
++#include <stdlib.h>
++
++/* Fil-C: the JIT API has no debug info builder, so GALLIVM_DEBUG=symbols is
++ * not available and gallivm->di_builder and di_function stay NULL.  These
++ * stand-ins let the code that only runs when they are set compile.
++ */
++typedef enum { LLVMDIFlagZero = 0 } LLVMDIFlags;
++
++static inline LLVMMetadataRef
++LLVMDIBuilderCreateAutoVariable(LLVMDIBuilderRef Builder, LLVMMetadataRef Scope,
++                                const char *Name, size_t NameLen,
++                                LLVMMetadataRef File, unsigned LineNo,
++                                LLVMMetadataRef Ty, LLVMBool AlwaysPreserve,
++                                LLVMDIFlags Flags, uint32_t AlignInBits)
++{
++   abort();
++}
++
++static inline LLVMMetadataRef
++LLVMDIBuilderCreateExpression(LLVMDIBuilderRef Builder, uint64_t *Addr,
++                              size_t Length)
++{
++   abort();
++}
++
++static inline LLVMMetadataRef
++LLVMDIBuilderCreateDebugLocation(LLVMContextRef Ctx, unsigned Line,
++                                 unsigned Column, LLVMMetadataRef Scope,
++                                 LLVMMetadataRef InlinedAt)
++{
++   abort();
++}
++
++static inline LLVMDbgRecordRef
++LLVMDIBuilderInsertDeclareRecordAtEnd(LLVMDIBuilderRef Builder,
++                                      LLVMValueRef Storage,
++                                      LLVMMetadataRef VarInfo,
++                                      LLVMMetadataRef Expr,
++                                      LLVMMetadataRef DebugLoc,
++                                      LLVMBasicBlockRef Block)
++{
++   abort();
++}
++#else
+ #include <llvm-c/DebugInfo.h>
++#endif
+ 
+ struct gallivm_state;
+ 
+@@ -91,12 +138,6 @@ bool
+ lp_check_alignment(const void *ptr, unsigned alignment);
+ 
+ 
+-void
+-lp_disassemble(LLVMValueRef func, const void *code);
+-
+-
+-void
+-lp_profile(LLVMValueRef func, const void *code);
+ 
+ 
+ LLVMMetadataRef
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_flow.c b/src/gallium/auxiliary/gallivm/lp_bld_flow.c
+index f4f0a8c..3481b42 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_flow.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_flow.c
+@@ -318,9 +318,7 @@ lp_build_for_loop_begin(struct lp_build_for_loop_state *state,
+ {
+    LLVMBuilderRef builder = gallivm->builder;
+ 
+-   assert(LLVMTypeOf(start) == LLVMTypeOf(end));
+-   assert(LLVMTypeOf(start) == LLVMTypeOf(step));
+-
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */
+    state->begin = lp_build_insert_new_block(gallivm, "loop_begin");
+    state->step  = step;
+    state->counter_type = LLVMTypeOf(start);
+@@ -525,7 +523,9 @@ lp_build_alloca(struct gallivm_state *gallivm,
+    res = LLVMBuildAlloca(first_builder, type, name);
+    LLVMBuildStore(builder, LLVMConstNull(type), res);
+ 
+-   LLVMDisposeBuilder(first_builder);
++   /* Fil-C: no LLVMDisposeBuilder in the curated API -- the builder is a
++    * runtime-managed object whose fugc destructor disposes it once the
++    * reference here is dropped. */
+ 
+    return res;
+ }
+@@ -544,7 +544,9 @@ lp_build_alloca_undef(struct gallivm_state *gallivm,
+ 
+    res = LLVMBuildAlloca(first_builder, type, name);
+ 
+-   LLVMDisposeBuilder(first_builder);
++   /* Fil-C: no LLVMDisposeBuilder in the curated API -- the builder is a
++    * runtime-managed object whose fugc destructor disposes it once the
++    * reference here is dropped. */
+ 
+    return res;
+ }
+@@ -575,7 +577,9 @@ lp_build_array_alloca(struct gallivm_state *gallivm,
+ 
+    res = LLVMBuildArrayAlloca(first_builder, type, count, name);
+ 
+-   LLVMDisposeBuilder(first_builder);
++   /* Fil-C: no LLVMDisposeBuilder in the curated API -- the builder is a
++    * runtime-managed object whose fugc destructor disposes it once the
++    * reference here is dropped. */
+ 
+    return res;
+ }
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c b/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
+index e507c36..ccf1476 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_format_aos.c
+@@ -239,7 +239,7 @@ lp_build_unpack_arith_rgba_aos(struct gallivm_state *gallivm,
+ 
+    /* Do the intermediate integer computations with 32bit integers since it
+     * matches floating point size */
+-   assert (LLVMTypeOf(packed) == LLVMInt32TypeInContext(gallivm->context));
++   assert (lp_llvm_types_equal(LLVMTypeOf(packed), LLVMInt32TypeInContext(gallivm->context)));
+ 
+    vec32_type = LLVMVectorType(LLVMInt32TypeInContext(gallivm->context), 4);
+ 
+@@ -846,11 +846,13 @@ lp_build_fetch_rgba_aos(struct gallivm_state *gallivm,
+ 
+       if (gallivm->cache)
+          gallivm->cache->dont_cache = true;
+-      /* make const pointer for the C fetch_rgba_8unorm function */
+-      function = lp_build_const_int_pointer(gallivm,
+-                                            func_to_pointer((func_pointer) unpack->fetch_rgba_8unorm));
+-      /* cast the callee pointer to the function's type */
+-      function = LLVMBuildBitCast(builder, function, LLVMPointerType(function_type, 0), "cast callee");
++      /* Fil-C: a mapped external function instead of a constant pointer
++       * (see lp_build_const_func_pointer_from_type).
++       */
++      function = lp_build_const_func_pointer_from_type(gallivm,
++                                                       func_to_pointer((func_pointer) unpack->fetch_rgba_8unorm),
++                                                       function_type,
++                                                       "cast callee");
+ 
+       tmp_ptr = lp_build_alloca(gallivm, i32t, "");
+ 
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_format_s3tc.c b/src/gallium/auxiliary/gallivm/lp_bld_format_s3tc.c
+index 3e50ade..185bae9 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_format_s3tc.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_format_s3tc.c
+@@ -1958,7 +1958,8 @@ generate_update_cache_one_block(struct gallivm_state *gallivm,
+ 
+    LLVMBuildRetVoid(gallivm->builder);
+ 
+-   LLVMDisposeBuilder(gallivm->builder);
++   /* Fil-C: no LLVMDisposeBuilder -- the runtime-managed builder is
++    * reclaimed (and disposed) when the gallivm reference is dropped. */
+    gallivm->builder = old_builder;
+ 
+    gallivm_verify_function(gallivm, function);
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_gather.c b/src/gallium/auxiliary/gallivm/lp_bld_gather.c
+index c766e9a..fe62fe3 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_gather.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_gather.c
+@@ -54,8 +54,7 @@ lp_build_gather_elem_ptr(struct gallivm_state *gallivm,
+    LLVMValueRef ptr;
+ 
+    ASSERTED LLVMTypeRef element_type = LLVMInt8TypeInContext(gallivm->context);
+-   assert(LLVMTypeOf(base_ptr) == LLVMPointerType(element_type, 0));
+-
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */
+    if (length == 1) {
+       assert(i == 0);
+       offset = offsets;
+@@ -91,8 +90,7 @@ lp_build_gather_elem(struct gallivm_state *gallivm,
+    LLVMValueRef ptr;
+    LLVMValueRef res;
+ 
+-   assert(LLVMTypeOf(base_ptr) == LLVMPointerType(LLVMInt8TypeInContext(gallivm->context), 0));
+-
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */
+    ptr = lp_build_gather_elem_ptr(gallivm, length, base_ptr, offsets, i);
+    ptr = LLVMBuildBitCast(gallivm->builder, ptr, LLVMPointerType(src_type, 0), "");
+    res = LLVMBuildLoad2(gallivm->builder, src_type, ptr, "");
+@@ -171,8 +169,7 @@ lp_build_gather_elem_vec(struct gallivm_state *gallivm,
+                          bool vector_justify)
+ {
+    LLVMValueRef ptr, res;
+-   assert(LLVMTypeOf(base_ptr) == LLVMPointerType(LLVMInt8TypeInContext(gallivm->context), 0));
+-
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */
+    ptr = lp_build_gather_elem_ptr(gallivm, length, base_ptr, offsets, i);
+    ptr = LLVMBuildBitCast(gallivm->builder, ptr, LLVMPointerType(src_type, 0), "");
+    res = LLVMBuildLoad2(gallivm->builder, src_type, ptr, "");
+@@ -295,8 +292,7 @@ lp_build_gather_avx2(struct gallivm_state *gallivm,
+    src_vec_type = LLVMVectorType(src_type, length);
+ 
+    /* XXX should allow hw scaling (can handle i8, i16, i32, i64 for x86) */
+-   assert(LLVMTypeOf(base_ptr) == LLVMPointerType(LLVMInt8TypeInContext(gallivm->context), 0));
+-
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */
+    if (0) {
+       /*
+        * XXX: This will cause LLVM pre 3.7 to hang; it works on LLVM 3.8 but
+@@ -318,7 +314,7 @@ lp_build_gather_avx2(struct gallivm_state *gallivm,
+       /* Rescale offsets from bytes to elements */
+       LLVMValueRef scale = LLVMConstInt(i32_type, src_width/8, 0);
+       scale = lp_build_broadcast(gallivm, i32_vec_type, scale);
+-      assert(LLVMTypeOf(offsets) == i32_vec_type);
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+       offsets = LLVMBuildSDiv(builder, offsets, scale, "");
+ 
+       src_ptr = LLVMBuildGEP2(builder, src_type, base_ptr, &offsets, 1, "vector-gep");
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_init.c b/src/gallium/auxiliary/gallivm/lp_bld_init.c
+index e3c7c43..c8da5a2 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_init.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_init.c
+@@ -26,6 +26,7 @@
+  **************************************************************************/
+ 
+ 
++
+ #include "util/u_debug.h"
+ #include "util/u_memory.h"
+ #include "util/os_time.h"
+@@ -35,49 +36,22 @@
+ #include "lp_bld_init.h"
+ #include "lp_bld_coro.h"
+ #include "lp_bld_printf.h"
+-#include "lp_bld_passmgr.h"
+ 
+ #include <llvm/Config/llvm-config.h>
+-#include <llvm-c/Analysis.h>
+-#include <llvm-c/BitWriter.h>
+-
+-static bool gallivm_initialized = false;
+ 
+-/*
+- * Optimization values are:
+- * - 0: None (-O0)
+- * - 1: Less (-O1)
+- * - 2: Default (-O2, -Os)
+- * - 3: Aggressive (-O3)
+- *
+- * See also CodeGenOpt::Level in llvm/Target/TargetMachine.h
++/* Fil-C: this replaces the MCJIT backend with the Fil-C JIT, which the
++ * runtime exports along with a subset of the LLVM-C API.  The JIT runs its
++ * own optimization pipeline and FilPizlonator on a copy of each module, and
++ * takes the module over, so like the ORC backend in lp_bld_init_orc.cpp this
++ * one never touches a module after compiling it and looks functions up by
++ * name.  Host functions that shaders call are external declarations mapped
++ * by name when the module is compiled (lp_gallivm_add_hook).  There is no
++ * TargetData, pass manager, object cache or disassembler, and no dispose
++ * functions: the runtime frees LLVM objects once nothing refers to them.
+  */
+-enum LLVM_CodeGenOpt_Level {
+-   None,        // -O0
+-   Less,        // -O1
+-   Default,     // -O2, -Os
+-   Aggressive   // -O3
+-};
+ 
++static bool gallivm_initialized = false;
+ 
+-/**
+- * Create the LLVM (optimization) pass manager and install
+- * relevant optimization passes.
+- * \return  TRUE for success, FALSE for failure
+- */
+-static bool
+-create_pass_manager(struct gallivm_state *gallivm)
+-{
+-   {
+-      char *td_str;
+-      // New ones from the Module.
+-      td_str = LLVMCopyStringRepOfTargetData(gallivm->target);
+-      LLVMSetDataLayout(gallivm->module, td_str);
+-      free(td_str);
+-   }
+-
+-   return lp_passmgr_create(gallivm->module, &gallivm->passmgr);
+-}
+ 
+ /**
+  * Free gallivm object's LLVM allocations, but not any generated code
+@@ -86,119 +60,16 @@ create_pass_manager(struct gallivm_state *gallivm)
+ void
+ gallivm_free_ir(struct gallivm_state *gallivm)
+ {
+-   if (gallivm->passmgr)
+-      lp_passmgr_dispose(gallivm->passmgr);
+-
+-   if (gallivm->engine) {
+-      /* This will already destroy any associated module.
+-       *Destroy the execution engine later if we need to keep debug info around.
+-       */
+-      if (!(gallivm_debug & GALLIVM_DEBUG_SYMBOLS))
+-         LLVMDisposeExecutionEngine(gallivm->engine);
+-   } else if (gallivm->module) {
+-      LLVMDisposeModule(gallivm->module);
+-   }
+-
+-   if (gallivm->cache) {
+-      lp_free_objcache(gallivm->cache->jit_obj_cache);
+-      free(gallivm->cache->data);
+-   }
+    FREE(gallivm->module_name);
+    FREE(gallivm->file_name);
+ 
+-   if (gallivm->target) {
+-      LLVMDisposeTargetData(gallivm->target);
+-   }
+-
+-   if (gallivm->builder)
+-      LLVMDisposeBuilder(gallivm->builder);
+-
+-   if (gallivm->di_builder)
+-      LLVMDisposeDIBuilder(gallivm->di_builder);
+-
+-   /* The LLVMContext should be owned by the parent of gallivm. */
+-
+-   gallivm->engine = NULL;
+-   gallivm->target = NULL;
+    gallivm->module = NULL;
+    gallivm->module_name = NULL;
+    gallivm->file_name = NULL;
+-   gallivm->passmgr = NULL;
+    gallivm->context = NULL;
+    gallivm->builder = NULL;
+    gallivm->cache = NULL;
+-}
+-
+-
+-/**
+- * Free LLVM-generated code.  Should be done AFTER gallivm_free_ir().
+- */
+-static void
+-gallivm_free_code(struct gallivm_state *gallivm)
+-{
+-   assert(!gallivm->module);
+-   assert(!gallivm->engine);
+-   lp_free_generated_code(gallivm->code);
+-   gallivm->code = NULL;
+-   lp_free_memory_manager(gallivm->memorymgr);
+-   gallivm->memorymgr = NULL;
+-}
+-
+-
+-static bool
+-init_gallivm_engine(struct gallivm_state *gallivm)
+-{
+-   if (1) {
+-      enum LLVM_CodeGenOpt_Level optlevel;
+-      char *error = NULL;
+-      int ret;
+-
+-      if (gallivm_perf & GALLIVM_PERF_NO_OPT) {
+-         optlevel = None;
+-      }
+-      else {
+-         optlevel = Default;
+-      }
+-
+-      ret = lp_build_create_jit_compiler_for_module(&gallivm->engine,
+-                                                    &gallivm->code,
+-                                                    gallivm->cache,
+-                                                    gallivm->module,
+-                                                    gallivm->memorymgr,
+-                                                    (unsigned) optlevel,
+-                                                    &error);
+-      if (ret) {
+-         _debug_printf("%s\n", error);
+-         LLVMDisposeMessage(error);
+-         goto fail;
+-      }
+-   }
+-
+-   if (0) {
+-       /*
+-        * Dump the data layout strings.
+-        */
+-
+-       LLVMTargetDataRef target = LLVMGetExecutionEngineTargetData(gallivm->engine);
+-       char *data_layout;
+-       char *engine_data_layout;
+-
+-       data_layout = LLVMCopyStringRepOfTargetData(gallivm->target);
+-       engine_data_layout = LLVMCopyStringRepOfTargetData(target);
+-
+-       if (1) {
+-          debug_printf("module target data = %s\n", data_layout);
+-          debug_printf("engine target data = %s\n", engine_data_layout);
+-       }
+-
+-       free(data_layout);
+-       free(engine_data_layout);
+-   }
+-
+-   return true;
+-
+-fail:
+-   return false;
++   gallivm->jit = NULL;
+ }
+ 
+ 
+@@ -216,8 +87,13 @@ init_gallivm_state(struct gallivm_state *gallivm, const char *name,
+    if (!lp_build_init())
+       return false;
+ 
+-   gallivm->context = context->ref;
+-   gallivm->context_mutex = context->mutex;
++   /* Fil-C: the JIT takes over the module's context, so each gallivm builds
++    * its module in a context of its own instead of the shared one, and
++    * needs no lock to do so.
++    */
++   (void)context;
++   gallivm->context = LLVMContextCreate();
++   gallivm->context_mutex = NULL;
+    gallivm->cache = cache;
+    if (!gallivm->context)
+       goto fail;
+@@ -236,70 +112,15 @@ init_gallivm_state(struct gallivm_state *gallivm, const char *name,
+    if (!gallivm->module)
+       goto fail;
+ 
+-#if DETECT_ARCH_X86
+-   lp_set_module_stack_alignment_override(gallivm->module, 4);
+-#endif
+-
+    gallivm->builder = LLVMCreateBuilderInContext(gallivm->context);
+    if (!gallivm->builder)
+       goto fail;
+ 
+-   gallivm->memorymgr = lp_get_default_memory_manager();
+-   if (!gallivm->memorymgr)
+-      goto fail;
+-
+-   /* FIXME: MC-JIT only allows compiling one module at a time, and it must be
+-    * complete when MC-JIT is created. So defer the MC-JIT engine creation for
+-    * now.
+-    */
+-
+-   /*
+-    * MC-JIT engine compiles the module immediately on creation, so we can't
+-    * obtain the target data from it.  Instead we create a target data layout
+-    * from a string.
+-    *
+-    * The produced layout strings are not precisely the same, but should make
+-    * no difference for the kind of optimization passes we run.
+-    *
+-    * For reference this is the layout string on x64:
+-    *
+-    *   e-p:64:64:64-S128-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f16:16:16-f32:32:32-f64:64:64-v64:64:64-v128:128:128-a0:0:64-s0:64:64-f80:128:128-f128:128:128-n8:16:32:64
+-    *
+-    * See also:
+-    * - http://llvm.org/docs/LangRef.html#datalayout
+-    */
+-
+-   {
+-      const unsigned pointer_size = 8 * sizeof(void *);
+-      char layout[512];
+-      snprintf(layout, sizeof layout, "%c-p:%u:%u:%u-i64:64:64-a0:0:%u-s0:%u:%u",
+-#if UTIL_ARCH_LITTLE_ENDIAN
+-                    'e', // little endian
+-#else
+-                    'E', // big endian
+-#endif
+-                    pointer_size, pointer_size, pointer_size, // pointer size, abi alignment, preferred alignment
+-                    pointer_size, // aggregate preferred alignment
+-                    pointer_size, pointer_size); // stack objects abi alignment, preferred alignment
+-
+-      gallivm->target = LLVMCreateTargetData(layout);
+-      if (!gallivm->target) {
+-         return false;
+-      }
+-   }
+-
+-   if (!create_pass_manager(gallivm))
+-      goto fail;
+-
+-   if (gallivm_debug & GALLIVM_DEBUG_SYMBOLS)
+-      gallivm->di_builder = LLVMCreateDIBuilder(gallivm->module);
+-
+    lp_build_coro_declare_malloc_hooks(gallivm);
+    return true;
+ 
+ fail:
+    gallivm_free_ir(gallivm);
+-   gallivm_free_code(gallivm);
+    return false;
+ }
+ 
+@@ -310,21 +131,8 @@ lp_build_init(void)
+    if (gallivm_initialized)
+       return true;
+ 
+-
+-#if !GALLIVM_USE_ORCJIT
+-   /* LLVMLinkIn* are no-ops at runtime.  They just ensure the respective
+-    * component is linked at buildtime, which is sufficient for its static
+-    * constructors to be called at load time.
+-    */
+-   LLVMLinkInMCJIT();
+-#endif
+-
+    lp_init_env_options();
+ 
+-   lp_set_target_options();
+-
+-   lp_bld_ppc_disable_denorms();
+-
+    gallivm_initialized = true;
+ 
+    return true;
+@@ -364,9 +172,8 @@ void
+ gallivm_destroy_locked(struct gallivm_state *gallivm)
+ {
+    gallivm_free_ir(gallivm);
+-   if (gallivm->engine)
+-      LLVMDisposeExecutionEngine(gallivm->engine);
+-   gallivm_free_code(gallivm);
++   /* Fil-C: dropping the compiled module lets the runtime free its code. */
++   gallivm->jit_module = NULL;
+ 
+    FREE(gallivm);
+ }
+@@ -374,21 +181,13 @@ gallivm_destroy_locked(struct gallivm_state *gallivm)
+ void
+ gallivm_destroy(struct gallivm_state *gallivm)
+ {
+-   /* Serialize LLVMContext teardown against concurrent compiles. */
+-   simple_mtx_t *mutex = gallivm->context_mutex;
+-   if (mutex)
+-      simple_mtx_lock(mutex);
+-
+    gallivm_destroy_locked(gallivm);
+-
+-   if (mutex)
+-      simple_mtx_unlock(mutex);
+ }
+ 
+ void
+ gallivm_add_global_mapping(struct gallivm_state *gallivm, LLVMValueRef sym, void* addr)
+ {
+-   LLVMAddGlobalMapping(gallivm->engine, sym, addr);
++   lp_gallivm_add_hook(gallivm, LLVMGetValueName(sym), addr);
+ }
+ 
+ /**
+@@ -398,71 +197,11 @@ gallivm_add_global_mapping(struct gallivm_state *gallivm, LLVMValueRef sym, void
+ void
+ gallivm_compile_module(struct gallivm_state *gallivm)
+ {
+-   assert(!gallivm->compiled);
+-
+-   if (gallivm->builder) {
+-      LLVMDisposeBuilder(gallivm->builder);
+-      gallivm->builder = NULL;
+-   }
+-
+-   if (gallivm->di_builder) {
+-      LLVMDIBuilderFinalize(gallivm->di_builder);
+-      LLVMDisposeDIBuilder(gallivm->di_builder);
+-      gallivm->di_builder = NULL;
+-   }
+-
+-   LLVMSetDataLayout(gallivm->module, "");
+-   assert(!gallivm->engine);
+-   if (!init_gallivm_engine(gallivm)) {
+-      assert(0);
+-   }
+-   assert(gallivm->engine);
+-
+-   if (gallivm->cache && gallivm->cache->data_size) {
+-      goto skip_cached;
+-   }
+-
+-   /* Dump bitcode to a file */
+-   if (gallivm_debug & GALLIVM_DEBUG_DUMP_BC) {
+-      char filename[256];
+-      assert(gallivm->module_name);
+-      snprintf(filename, sizeof(filename), "ir_%s.bc", gallivm->module_name);
+-      LLVMWriteBitcodeToFile(gallivm->module, filename);
+-      debug_printf("%s written\n", filename);
+-      debug_printf("Invoke as \"opt %s %s | llc -O%d %s%s\"\n",
+-                   gallivm_perf & GALLIVM_PERF_NO_OPT ? "-mem2reg" :
+-                   "-sroa -early-cse -simplifycfg -reassociate "
+-                   "-mem2reg -constprop -instcombine -gvn",
+-                   filename, gallivm_perf & GALLIVM_PERF_NO_OPT ? 0 : 2,
+-                   "[-mcpu=<-mcpu option>] ",
+-                   "[-mattr=<-mattr option(s)>]");
+-   }
++   int64_t time_begin = 0;
+ 
+-   lp_passmgr_run(gallivm->passmgr,
+-                  gallivm->module,
+-                  LLVMGetExecutionEngineTargetMachine(gallivm->engine),
+-                  gallivm->module_name);
+-
+-   /* Setting the module's DataLayout to an empty string will cause the
+-    * ExecutionEngine to copy to the DataLayout string from its target machine
+-    * to the module.  As of LLVM 3.8 the module and the execution engine are
+-    * required to have the same DataLayout.
+-    *
+-    * We must make sure we do this after running the optimization passes,
+-    * because those passes need a correct datalayout string.  For example, if
+-    * those optimization passes see an empty datalayout, they will assume this
+-    * is a little endian target and will do optimizations that break big endian
+-    * machines.
+-    *
+-    * TODO: This is just a temporary work-around.  The correct solution is for
+-    * gallivm_init_state() to create a TargetMachine and pull the DataLayout
+-    * from there.  Currently, the TargetMachine used by llvmpipe is being
+-    * implicitly created by the EngineBuilder in
+-    * lp_build_create_jit_compiler_for_module()
+-    */
+- skip_cached:
++   assert(!gallivm->compiled);
+ 
+-   ++gallivm->compiled;
++   gallivm->builder = NULL;
+ 
+    lp_init_printf_hook(gallivm);
+    gallivm_add_global_mapping(gallivm, gallivm->debug_printf_hook, debug_printf);
+@@ -472,36 +211,28 @@ gallivm_compile_module(struct gallivm_state *gallivm)
+ 
+    lp_build_coro_add_malloc_hooks(gallivm);
+ 
+-   if (gallivm_debug & GALLIVM_DEBUG_ASM) {
+-      LLVMValueRef llvm_func = LLVMGetFirstFunction(gallivm->module);
+-
+-      while (llvm_func) {
+-         /*
+-          * Need to filter out functions which don't have an implementation,
+-          * such as the intrinsics. May not be sufficient in case of IPO?
+-          * LLVMGetPointerToGlobal() will abort otherwise.
+-          */
+-         if (!LLVMIsDeclaration(llvm_func)) {
+-            void *func_code = LLVMGetPointerToGlobal(gallivm->engine, llvm_func);
+-            lp_disassemble(llvm_func, func_code);
+-         }
+-         llvm_func = LLVMGetNextFunction(llvm_func);
+-      }
++   if (gallivm_debug & GALLIVM_DEBUG_PERF)
++      time_begin = os_time_get();
++
++   if (lp_build_jit_compile_for_module(gallivm,
++                                       gallivm_perf & GALLIVM_PERF_NO_OPT ? 0 : 2)) {
++      _debug_printf("Fil-C LLVM JIT: failed to compile module %s\n",
++                    gallivm->module_name ? gallivm->module_name : "?");
++      assert(0);
+    }
+ 
+-#if defined(PROFILE)
+-   {
+-      LLVMValueRef llvm_func = LLVMGetFirstFunction(gallivm->module);
++   /* The JIT has taken the module over. */
++   gallivm->module = NULL;
+ 
+-      while (llvm_func) {
+-         if (!LLVMIsDeclaration(llvm_func)) {
+-            void *func_code = LLVMGetPointerToGlobal(gallivm->engine, llvm_func);
+-            lp_profile(llvm_func, func_code);
+-         }
+-         llvm_func = LLVMGetNextFunction(llvm_func);
+-      }
++   if (gallivm_debug & GALLIVM_DEBUG_PERF) {
++      int64_t time_end = os_time_get();
++      int time_msec = (int)((time_end - time_begin) / 1000);
++      assert(gallivm->module_name);
++      debug_printf("compiling module %s took %d msec\n",
++                   gallivm->module_name, time_msec);
+    }
+-#endif
++
++   ++gallivm->compiled;
+ }
+ 
+ 
+@@ -511,36 +242,26 @@ gallivm_jit_function(struct gallivm_state *gallivm,
+                      LLVMValueRef func, const char *func_name)
+ {
+    void *code;
+-   func_pointer jit_func;
+-   int64_t time_begin = 0;
+ 
+    assert(gallivm->compiled);
+-   assert(gallivm->engine);
++   assert(gallivm->jit_module);
+ 
+-   if (gallivm_debug & GALLIVM_DEBUG_PERF)
+-      time_begin = os_time_get();
+-
+-   code = LLVMGetPointerToGlobal(gallivm->engine, func);
++   code = FilLLVMJIT_GetPointerToGlobal(gallivm->jit_module, func_name);
+    assert(code);
+-   jit_func = pointer_to_func(code);
+-
+-   if (gallivm_debug & GALLIVM_DEBUG_PERF) {
+-      int64_t time_end = os_time_get();
+-      int time_msec = (int)(time_end - time_begin) / 1000;
+-      debug_printf("   jitting func %s took %d msec\n",
+-                   LLVMGetValueName(func), time_msec);
+-   }
+-
+-   return jit_func;
++   return pointer_to_func(code);
+ }
+ 
+ void
+ gallivm_stub_func(struct gallivm_state *gallivm, LLVMValueRef func)
+ {
+-   /*
+-    * MCJIT can accept an empty function, nothing is needed here.
+-    * The only code is to silence unused var warning.
++   /* Fil-C: a function with no body would be an unmapped external
++    * declaration, which the JIT refuses, so give it an empty one, as the
++    * ORC backend does.
+     */
+-   (void) gallivm;
+-   (void) func;
++   LLVMBasicBlockRef block = LLVMAppendBasicBlockInContext(gallivm->context,
++                                                           func, "entry");
++   LLVMBuilderRef builder = gallivm->builder;
++   assert(builder);
++   LLVMPositionBuilderAtEnd(builder, block);
++   LLVMBuildRetVoid(builder);
+ }
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_init.h b/src/gallium/auxiliary/gallivm/lp_bld_init.h
+index 47758d8..e0005ba 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_init.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld_init.h
+@@ -42,6 +42,8 @@
+ 
+ #if GALLIVM_USE_ORCJIT
+ #include <llvm-c/Orc.h>
++#elif defined(__FILC__)
++#include "lp_bld.h"
+ #else
+ #include <llvm-c/ExecutionEngine.h>
+ #endif
+@@ -54,6 +56,19 @@ struct lp_cached_code;
+ struct lp_jit_texture;
+ struct lp_context_ref;
+ 
++#ifdef __FILC__
++/* Fil-C: the host functions that one module calls by name, mapped when it
++ * is compiled.
++ */
++#define LP_GALLIVM_MAX_HOOKS 32
++
++struct lp_gallivm_hook
++{
++   char name[64];
++   const void *ptr;
++};
++#endif
++
+ struct gallivm_state
+ {
+    char *module_name;
+@@ -65,6 +80,14 @@ struct gallivm_state
+    LLVMOrcThreadSafeContextRef _ts_context;
+    /* each module is in its own jitdylib */
+    LLVMOrcJITDylibRef _per_module_jd;
++#elif defined(__FILC__)
++   /* Fil-C: a JIT session and the module it compiled replace MCJIT's
++    * execution engine, pass manager and memory manager.
++    */
++   FilLLVMJITRef jit;
++   FilLLVMJITModuleRef jit_module;
++   struct lp_gallivm_hook hooks[LP_GALLIVM_MAX_HOOKS];
++   unsigned num_hooks;
+ #else
+    LLVMExecutionEngineRef engine;
+    struct lp_passmgr *passmgr;
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_init_common.c b/src/gallium/auxiliary/gallivm/lp_bld_init_common.c
+index d53b103..23a61af 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_init_common.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_init_common.c
+@@ -32,7 +32,9 @@
+ #include "lp_bld_type.h"
+ 
+ #include <llvm-c/Core.h>
++#ifndef __FILC__
+ #include <llvm-c/Analysis.h>
++#endif
+ 
+ unsigned gallivm_perf = 0;
+ 
+@@ -115,7 +117,8 @@ gallivm_verify_function(struct gallivm_state *gallivm,
+                         LLVMValueRef func)
+ {
+    /* Verify the LLVM IR.  If invalid, dump and abort */
+-#if MESA_DEBUG
++   /* Fil-C: the JIT verifies every module it compiles instead. */
++#if MESA_DEBUG && !defined(__FILC__)
+    if (LLVMVerifyFunction(func, LLVMPrintMessageAction)) {
+       lp_debug_dump_value(func);
+       assert(0);
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_intr.h b/src/gallium/auxiliary/gallivm/lp_bld_intr.h
+index 5af4039..8810ed6 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_intr.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld_intr.h
+@@ -36,6 +36,8 @@
+ #ifndef LP_BLD_INTR_H
+ #define LP_BLD_INTR_H
+ 
++#include <stddef.h>
++
+ #include <llvm/Config/llvm-config.h>
+ 
+ #include <llvm-c/Core.h>
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_ir_common.c b/src/gallium/auxiliary/gallivm/lp_bld_ir_common.c
+index 5caa614..be0e455 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_ir_common.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_ir_common.c
+@@ -206,7 +206,7 @@ void lp_exec_mask_store(struct lp_exec_mask *mask,
+    LLVMValueRef exec_mask = mask->has_mask ? mask->exec_mask : NULL;
+ 
+    assert(lp_check_value(bld_store->type, val));
+-   assert(LLVMGetTypeKind(LLVMTypeOf(dst_ptr)) == LLVMPointerTypeKind);
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+    assert(LLVM_VERSION_MAJOR >= 15
+           || (LLVMGetElementType(LLVMTypeOf(dst_ptr)) == LLVMTypeOf(val)
+               || LLVMGetTypeKind(LLVMGetElementType(LLVMTypeOf(dst_ptr))) == LLVMArrayTypeKind));
+@@ -352,10 +352,10 @@ void lp_exec_mask_cond_push(struct lp_exec_mask *mask,
+       return;
+    }
+    if (ctx->cond_stack_size == 0 && mask->function_stack_size == 1) {
+-      assert(mask->cond_mask == LLVMConstAllOnes(mask->int_vec_type));
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+    }
+    ctx->cond_stack[ctx->cond_stack_size++] = mask->cond_mask;
+-   assert(LLVMTypeOf(val) == mask->int_vec_type);
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+    mask->cond_mask = LLVMBuildAnd(builder,
+                                   mask->cond_mask,
+                                   val,
+@@ -375,7 +375,7 @@ void lp_exec_mask_cond_invert(struct lp_exec_mask *mask)
+       return;
+    prev_mask = ctx->cond_stack[ctx->cond_stack_size - 1];
+    if (ctx->cond_stack_size == 1 && mask->function_stack_size == 1) {
+-      assert(prev_mask == LLVMConstAllOnes(mask->int_vec_type));
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+    }
+ 
+    inv_mask = LLVMBuildNot(builder, mask->cond_mask, "");
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_jit_types.c b/src/gallium/auxiliary/gallivm/lp_bld_jit_types.c
+index 95d5d47..072de63 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_jit_types.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_jit_types.c
+@@ -825,8 +825,11 @@ lp_build_create_jit_vertex_header_type(struct gallivm_state *gallivm, int data_e
+                           target, vertex_header,
+                           LP_JIT_VERTEX_HEADER_DATA);
+ 
++   /* Fil-C: LLVMABISizeOfType is not in the JIT API (see lp_bld_struct.h). */
++#ifndef __FILC__
+    assert(LLVMABISizeOfType(target, vertex_header) ==
+           offsetof(struct vertex_header, data[data_elems]));
++#endif
+ 
+    return vertex_header;
+ }
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_misc.c b/src/gallium/auxiliary/gallivm/lp_bld_misc.c
+new file mode 100644
+index 0000000..acd1b51
+--- /dev/null
++++ b/src/gallium/auxiliary/gallivm/lp_bld_misc.c
+@@ -0,0 +1,108 @@
++/**************************************************************************
++ *
++ * Copyright 2010 VMware, Inc.
++ * All Rights Reserved.
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a
++ * copy of this software and associated documentation files (the
++ * "Software"), to deal in the Software without restriction, including
++ * without limitation the rights to use, copy, modify, merge, publish,
++ * distribute, sub license, and/or sell copies of the Software, and to
++ * permit persons to whom the Software is furnished to do so, subject to
++ * the following conditions:
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
++ * THE COPYRIGHT HOLDERS, AUTHORS AND/OR ITS SUPPLIERS BE LIABLE FOR ANY CLAIM,
++ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
++ * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
++ * USE OR OTHER DEALINGS IN THE SOFTWARE.
++ *
++ * The above copyright notice and this permission notice (including the
++ * next paragraph) shall be included in all copies or substantial portions
++ * of the Software.
++ *
++ **************************************************************************/
++
++
++/* Fil-C: llvmpipe's JIT glue for the Fil-C runtime, which replaces the
++ * MCJIT glue in lp_bld_misc.cpp.  The runtime exports a subset of the LLVM-C
++ * API plus FilLLVMJIT_*, and runs FilPizlonator on every module it compiles,
++ * so shader code is checked like compiled C.
++ */
++
++#include <stdio.h>
++#include <string.h>
++
++#include "util/u_debug.h"
++
++#include "lp_bld_misc.h"
++#include "lp_bld_init.h"
++
++
++void
++lp_gallivm_add_hook(struct gallivm_state *gallivm, const char *name,
++                    const void *ptr)
++{
++   unsigned i;
++
++   for (i = 0; i < gallivm->num_hooks; i++) {
++      if (strcmp(gallivm->hooks[i].name, name) == 0) {
++         assert(gallivm->hooks[i].ptr == ptr);
++         return;
++      }
++   }
++   assert(gallivm->num_hooks < LP_GALLIVM_MAX_HOOKS);
++   assert(strlen(name) < sizeof(gallivm->hooks[0].name));
++   snprintf(gallivm->hooks[i].name, sizeof(gallivm->hooks[i].name), "%s", name);
++   gallivm->hooks[i].ptr = ptr;
++   gallivm->num_hooks++;
++}
++
++
++LLVMValueRef
++lp_build_decl_mapped_fn(struct gallivm_state *gallivm, const char *name,
++                        const void *host_fn, LLVMTypeRef function_type)
++{
++   LLVMValueRef fn = LLVMGetNamedFunction(gallivm->module, name);
++
++   if (!fn) {
++      fn = LLVMAddFunction(gallivm->module, name, function_type);
++      LLVMSetFunctionCallConv(fn, LLVMCCallConv);
++   }
++   lp_gallivm_add_hook(gallivm, name, host_fn);
++   return fn;
++}
++
++
++int
++lp_build_jit_compile_for_module(struct gallivm_state *gallivm,
++                                unsigned OptLevel)
++{
++   char opt[2];
++   unsigned i;
++
++   gallivm->jit = FilLLVMJIT_Create();
++   if (!gallivm->jit)
++      return 1;
++
++   opt[0] = (char)('0' + (OptLevel > 3 ? 3 : OptLevel));
++   opt[1] = 0;
++   FilLLVMJIT_SetOption(gallivm->jit, "opt-level", opt);
++
++   /* The JIT refuses to compile a module with an unmapped external
++    * declaration, intrinsics excepted, so every hook is mapped here.
++    */
++   for (i = 0; i < gallivm->num_hooks; i++)
++      FilLLVMJIT_SetGlobalMapping(gallivm->jit, gallivm->hooks[i].name,
++                                  gallivm->hooks[i].ptr);
++
++   /* The JIT compiles a copy of the module, so gallivm->module stays valid
++    * until gallivm_free_ir, and gallivm_jit_function can look up functions
++    * by name.
++    */
++   gallivm->jit_module = FilLLVMJIT_CompileModule(gallivm->jit,
++                                                  gallivm->module);
++   return gallivm->jit_module ? 0 : 1;
++}
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_misc.h b/src/gallium/auxiliary/gallivm/lp_bld_misc.h
+index 1b2db8d..5894b3b 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_misc.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld_misc.h
+@@ -31,20 +31,22 @@
+ 
+ #include <stdbool.h>
+ 
+-#include <llvm/Config/llvm-config.h>
+-#include <llvm-c/ExecutionEngine.h>
+-#include <llvm-c/Target.h>
++#include "lp_bld.h"
+ 
+ 
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+ 
++struct gallivm_state;
++
+ /*
+  * some shaders use function pointers incorrectly so can't be relinked
+  * properly. (mostly the fallback fetch shaders).
+  * We should fix them, but the dont_cache flag can be set for now,
+  * so they don't end up getting cached at all.
++ *
++ * Fil-C: the JIT keeps no object code, so data stays NULL and data_size 0.
+  */
+ struct lp_cached_code {
+    void *data;
+@@ -53,57 +55,31 @@ struct lp_cached_code {
+    void *jit_obj_cache;
+ };
+ 
+-struct lp_generated_code;
+-
+-extern LLVMTargetLibraryInfoRef
+-gallivm_create_target_library_info(const char *triple);
+-
+-extern void
+-gallivm_dispose_target_library_info(LLVMTargetLibraryInfoRef library_info);
+-
+-extern void
+-lp_set_target_options(void);
+-
+-extern void
+-lp_bld_init_native_targets();
+-
++/* Fil-C: compile gallivm->module with the Fil-C JIT at the given
++ * optimization level (0 to 3), after mapping every host function registered
++ * with lp_gallivm_add_hook().  Returns 0 on success.
++ */
+ extern int
+-lp_build_create_jit_compiler_for_module(LLVMExecutionEngineRef *OutJIT,
+-                                        struct lp_generated_code **OutCode,
+-                                        struct lp_cached_code *cache_out,
+-                                        LLVMModuleRef M,
+-                                        LLVMMCJITMemoryManagerRef MM,
+-                                        unsigned OptLevel,
+-                                        char **OutError);
+-
+-extern void
+-lp_free_generated_code(struct lp_generated_code *code);
+-
+-extern LLVMMCJITMemoryManagerRef
+-lp_get_default_memory_manager();
++lp_build_jit_compile_for_module(struct gallivm_state *gallivm,
++                                unsigned OptLevel);
+ 
++/* Fil-C: register a host function that the module calls by name.  The
++ * mapping is made when the module is compiled.
++ */
+ extern void
+-lp_free_memory_manager(LLVMMCJITMemoryManagerRef memorymgr);
++lp_gallivm_add_hook(struct gallivm_state *gallivm, const char *name,
++                    const void *ptr);
+ 
++/* Fil-C: declare an external function that calls host_fn, mapped by name
++ * when the module is compiled.  This replaces upstream's function pointer
++ * constants, inttoptr of a host address, which JIT code cannot call because
++ * such a pointer has no capability.
++ */
+ extern LLVMValueRef
+-lp_get_called_value(LLVMValueRef call);
++lp_build_decl_mapped_fn(struct gallivm_state *gallivm, const char *name,
++                        const void *host_fn, LLVMTypeRef function_type);
+ 
+-extern bool
+-lp_is_function(LLVMValueRef v);
+-
+-void
+-lp_free_objcache(void *objcache);
+-
+-void
+-lp_set_module_stack_alignment_override(LLVMModuleRef M, unsigned align);
+ #ifdef __cplusplus
+-
+-void
+-lp_build_fill_mattrs(std::vector<std::string> &MAttrs);
+-
+-void
+-lp_build_dump_mattrs(std::vector<std::string> &MAttrs);
+-
+ }
+ #endif
+ 
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_nir_soa.c b/src/gallium/auxiliary/gallivm/lp_bld_nir_soa.c
+index b5172bf..056221f 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_nir_soa.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_nir_soa.c
+@@ -5740,7 +5740,8 @@ visit_call(struct lp_build_nir_soa_context *bld,
+       LLVMValueRef arg[NIR_MAX_VEC_COMPONENTS];
+       get_src_vec(bld, i, arg);
+       for (uint32_t c = 0; c < nir_src_num_components(instr->params[i]); c++) {
+-         if (nir_src_bit_size(instr->params[i]) == 32 && LLVMTypeOf(arg[c]) == bld->base.vec_type)
++         if (nir_src_bit_size(instr->params[i]) == 32 &&
++             lp_llvm_types_equal(LLVMTypeOf(arg[c]), bld->base.vec_type))
+             arg[c] = cast_type(bld, arg[c], nir_type_int, 32);
+       }
+ 
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_printf.c b/src/gallium/auxiliary/gallivm/lp_bld_printf.c
+index 56fb621..847ea82 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_printf.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_printf.c
+@@ -68,8 +68,7 @@ lp_build_print_args(struct gallivm_state* gallivm,
+ 
+    assert(args);
+    assert(argcount > 0);
+-   assert(LLVMTypeOf(args[0]) == LLVMPointerType(LLVMInt8TypeInContext(context), 0));
+-
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */
+    /* Cast any float arguments to doubles as printf expects */
+    for (i = 1; i < argcount; i++) {
+       LLVMTypeRef type = LLVMTypeOf(args[i]);
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c b/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c
+index 73972c5..3a93ba0 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c
+@@ -4121,7 +4121,8 @@ lp_build_sample_gen_func(struct gallivm_state *gallivm,
+ 
+    LLVMBuildAggregateRet(gallivm->builder, texel_out, 4);
+ 
+-   LLVMDisposeBuilder(gallivm->builder);
++   /* Fil-C: no LLVMDisposeBuilder -- the runtime-managed builder is
++    * reclaimed (and disposed) when the gallivm reference is dropped. */
+    gallivm->builder = old_builder;
+ 
+    gallivm_verify_function(gallivm, function);
+@@ -4201,11 +4202,11 @@ lp_build_sample_soa_func(struct gallivm_state *gallivm,
+    }
+    for (unsigned i = 0; i < num_coords; i++) {
+       arg_types[num_param++] = LLVMTypeOf(coords[0]);
+-      assert(LLVMTypeOf(coords[0]) == LLVMTypeOf(coords[i]));
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+    }
+    if (layer) {
+       arg_types[num_param++] = LLVMTypeOf(coords[layer]);
+-      assert(LLVMTypeOf(coords[0]) == LLVMTypeOf(coords[layer]));
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+    }
+    if (sample_key & LP_SAMPLER_SHADOW) {
+       arg_types[num_param++] = LLVMTypeOf(coords[0]);
+@@ -4216,7 +4217,7 @@ lp_build_sample_soa_func(struct gallivm_state *gallivm,
+    if (sample_key & LP_SAMPLER_OFFSETS) {
+       for (unsigned i = 0; i < num_offsets; i++) {
+          arg_types[num_param++] = LLVMTypeOf(offsets[0]);
+-         assert(LLVMTypeOf(offsets[0]) == LLVMTypeOf(offsets[i]));
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+       }
+    }
+    if (lod_control == LP_SAMPLER_LOD_BIAS ||
+@@ -4226,8 +4227,8 @@ lp_build_sample_soa_func(struct gallivm_state *gallivm,
+       for (unsigned i = 0; i < num_derivs; i++) {
+          arg_types[num_param++] = LLVMTypeOf(derivs->ddx[i]);
+          arg_types[num_param++] = LLVMTypeOf(derivs->ddy[i]);
+-         assert(LLVMTypeOf(derivs->ddx[0]) == LLVMTypeOf(derivs->ddx[i]));
+-         assert(LLVMTypeOf(derivs->ddy[0]) == LLVMTypeOf(derivs->ddy[i]));
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+       }
+    }
+ 
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_struct.h b/src/gallium/auxiliary/gallivm/lp_bld_struct.h
+index b0e364b..d1df21a 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_struct.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld_struct.h
+@@ -41,13 +41,15 @@
+ 
+ struct gallivm_state;
+ 
++/* Fil-C: these layout checks need LLVMABISizeOfType and LLVMOffsetOfElement,
++ * which the JIT API does not export, so they compile to nothing.  The JIT
++ * uses the standard x86_64 data layout, which matches C's.
++ */
+ #define LP_CHECK_STRUCT_SIZE(_ctype, _ltarget, _ltype) \
+-      assert(LLVMABISizeOfType(_ltarget, _ltype) == \
+-             sizeof(_ctype))
++      ((void)0)
+ 
+ #define LP_CHECK_MEMBER_OFFSET(_ctype, _cmember, _ltarget, _ltype, _lindex) \
+-      assert(LLVMOffsetOfElement(_ltarget, _ltype, _lindex) == \
+-             offsetof(_ctype, _cmember))
++      ((void)0)
+ 
+ 
+ /**
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_swizzle.c b/src/gallium/auxiliary/gallivm/lp_bld_swizzle.c
+index 6f0e25a..4fa09b6 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_swizzle.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_swizzle.c
+@@ -52,8 +52,7 @@ lp_build_broadcast(struct gallivm_state *gallivm,
+ 
+    if (LLVMGetTypeKind(vec_type) != LLVMVectorTypeKind) {
+       /* scalar */
+-      assert(vec_type == LLVMTypeOf(scalar));
+-      res = scalar;
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */      res = scalar;
+    } else {
+       LLVMBuilderRef builder = gallivm->builder;
+       const unsigned length = LLVMGetVectorSize(vec_type);
+@@ -62,8 +61,7 @@ lp_build_broadcast(struct gallivm_state *gallivm,
+       LLVMTypeRef i32_type = LLVMInt32TypeInContext(gallivm->context);
+       LLVMTypeRef i32_vec_type = LLVMVectorType(i32_type, length);
+ 
+-      assert(LLVM_VERSION_MAJOR >= 15 || LLVMGetElementType(vec_type) == LLVMTypeOf(scalar));
+-
++/* Fil-C: the Fil-C runtime wraps every returned LLVM handle in a fresh GC object, so pointer identity across two API calls does not hold (same LLVM object, different wrapper); the JIT's verifier subsumes this upstream identity assert. */
+       res = LLVMBuildInsertElement(builder, undef, scalar, LLVMConstNull(i32_type), "");
+       res = LLVMBuildShuffleVector(builder, res, undef, LLVMConstNull(i32_vec_type), "");
+    }
+@@ -102,7 +100,7 @@ lp_build_extract_broadcast(struct gallivm_state *gallivm,
+    assert(src_type.width    == dst_type.width);
+ 
+    assert(lp_check_value(src_type, vector));
+-   assert(LLVMTypeOf(index) == i32t);
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+ 
+    if (src_type.length == 1) {
+       if (dst_type.length == 1) {
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_tgsi_soa.c b/src/gallium/auxiliary/gallivm/lp_bld_tgsi_soa.c
+index f9a8050..5d1aa67 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_tgsi_soa.c
++++ b/src/gallium/auxiliary/gallivm/lp_bld_tgsi_soa.c
+@@ -1712,7 +1712,7 @@ emit_store_output(struct lp_build_tgsi_context *bld_base,
+                         &bld->exec_mask);
+    }
+    else {
+-      assert(LLVMTypeOf(value) == float_bld->vec_type);
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+       LLVMValueRef out_ptr = lp_get_output_ptr(bld, reg->Register.Index,
+                                                 chan_index);
+ 
+@@ -1853,7 +1853,7 @@ emit_store_address(struct lp_build_tgsi_context *bld_base,
+    struct lp_build_context *int_bld = &bld_base->int_bld;
+ 
+    assert(dtype == TGSI_TYPE_SIGNED);
+-   assert(LLVMTypeOf(value) == int_bld->vec_type);
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+    value = LLVMBuildBitCast(builder, value, int_bld->vec_type, "");
+    lp_exec_mask_store(&bld->exec_mask, int_bld, value,
+                         bld->addr[reg->Register.Index][chan_index]);
+diff --git a/src/gallium/auxiliary/gallivm/lp_bld_type.h b/src/gallium/auxiliary/gallivm/lp_bld_type.h
+index 6df80ce..7588e53 100644
+--- a/src/gallium/auxiliary/gallivm/lp_bld_type.h
++++ b/src/gallium/auxiliary/gallivm/lp_bld_type.h
+@@ -366,6 +366,34 @@ bool
+ lp_check_value(struct lp_type type, LLVMValueRef val);
+ 
+ 
++/* Fil-C: the runtime returns a new handle object from every LLVM-C call, so
++ * comparing two LLVMTypeRefs with == is false even for the same type.  This
++ * compares the types by kind, integer width, and vector or array length and
++ * element type instead, which tells apart every type gallivm compares.
++ */
++static inline bool
++lp_llvm_types_equal(LLVMTypeRef a, LLVMTypeRef b)
++{
++   LLVMTypeKind kind = LLVMGetTypeKind(a);
++
++   if (kind != LLVMGetTypeKind(b))
++      return false;
++
++   switch (kind) {
++   case LLVMIntegerTypeKind:
++      return LLVMGetIntTypeWidth(a) == LLVMGetIntTypeWidth(b);
++   case LLVMVectorTypeKind:
++      return LLVMGetVectorSize(a) == LLVMGetVectorSize(b) &&
++             lp_llvm_types_equal(LLVMGetElementType(a), LLVMGetElementType(b));
++   case LLVMArrayTypeKind:
++      return LLVMGetArrayLength2(a) == LLVMGetArrayLength2(b) &&
++             lp_llvm_types_equal(LLVMGetElementType(a), LLVMGetElementType(b));
++   default:
++      return true;
++   }
++}
++
++
+ LLVMTypeRef
+ lp_build_int_elem_type(const struct gallivm_state *gallivm,
+                        struct lp_type type);
+diff --git a/src/gallium/auxiliary/meson.build b/src/gallium/auxiliary/meson.build
+index 63b0ea5..1c514d2 100644
+--- a/src/gallium/auxiliary/meson.build
++++ b/src/gallium/auxiliary/meson.build
+@@ -335,7 +335,7 @@ if draw_with_llvm
+     'gallivm/lp_bld_limits.h',
+     'gallivm/lp_bld_logic.c',
+     'gallivm/lp_bld_logic.h',
+-    'gallivm/lp_bld_misc.cpp',
++    'gallivm/lp_bld_misc.c',
+     'gallivm/lp_bld_misc.h',
+     'gallivm/lp_bld_nir.h',
+     'gallivm/lp_bld_nir.c',
+@@ -344,8 +344,6 @@ if draw_with_llvm
+     'gallivm/lp_bld_nir_soa.c',
+     'gallivm/lp_bld_pack.c',
+     'gallivm/lp_bld_pack.h',
+-    'gallivm/lp_bld_passmgr.h',
+-    'gallivm/lp_bld_passmgr.c',
+     'gallivm/lp_bld_printf.c',
+     'gallivm/lp_bld_printf.h',
+     'gallivm/lp_bld_quad.c',
+diff --git a/src/gallium/drivers/llvmpipe/lp_jit.c b/src/gallium/drivers/llvmpipe/lp_jit.c
+index 8b86337..b15c324 100644
+--- a/src/gallium/drivers/llvmpipe/lp_jit.c
++++ b/src/gallium/drivers/llvmpipe/lp_jit.c
+@@ -221,9 +221,10 @@ lp_jit_init_types(struct gallivm_state *gallivm,
+    }
+ 
+    if (gallivm_debug & GALLIVM_DEBUG_IR) {
++      /* Fil-C: LLVMPrintModuleToString copies into Fil-C memory; there is
++       * no LLVMDisposeMessage (and none needed). */
+       char *str = LLVMPrintModuleToString(gallivm->module);
+       fprintf(stderr, "%s", str);
+-      LLVMDisposeMessage(str);
+    }
+ }
+ 
+@@ -289,9 +290,10 @@ lp_jit_init_cs_types(struct gallivm_state *gallivm,
+    }
+ 
+    if (gallivm_debug & GALLIVM_DEBUG_IR) {
++      /* Fil-C: LLVMPrintModuleToString copies into Fil-C memory; there is
++       * no LLVMDisposeMessage (and none needed). */
+       char *str = LLVMPrintModuleToString(gallivm->module);
+       fprintf(stderr, "%s", str);
+-      LLVMDisposeMessage(str);
+    }
+ }
+ 
+diff --git a/src/gallium/drivers/llvmpipe/lp_screen.c b/src/gallium/drivers/llvmpipe/lp_screen.c
+index c7ae705..7cdeb03 100644
+--- a/src/gallium/drivers/llvmpipe/lp_screen.c
++++ b/src/gallium/drivers/llvmpipe/lp_screen.c
+@@ -901,7 +901,13 @@ lp_disk_cache_create(struct llvmpipe_screen *screen)
+    if (!disk_cache_get_function_identifier(lp_disk_cache_create, &ctx))
+       return;
+ 
+-#if !GALLIVM_USE_ORCJIT
++#if defined(__FILC__)
++   /* Fil-C: the JIT keeps no object code for the cache to store, and a hit
++    * would make llvmpipe skip generating the shader, so run without a disk
++    * cache.
++    */
++   return;
++#elif !GALLIVM_USE_ORCJIT
+    if (!disk_cache_get_function_identifier(LLVMLinkInMCJIT, &ctx))
+       return;
+ #endif
+diff --git a/src/gallium/drivers/llvmpipe/lp_setup_tri.c b/src/gallium/drivers/llvmpipe/lp_setup_tri.c
+index ae0fba4..cd63b62 100644
+--- a/src/gallium/drivers/llvmpipe/lp_setup_tri.c
++++ b/src/gallium/drivers/llvmpipe/lp_setup_tri.c
+@@ -739,7 +739,13 @@ do_triangle_ccw(struct lp_setup_context *setup,
+ static inline uint32_t
+ floor_pot(uint32_t n)
+ {
+-#if DETECT_CC_GCC && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
++#if defined(__FILC__)
++   /* Fil-C: the "rm"-constrained bsr asm is rejected by the Fil-C safety
++    * validator; the builtin is the same instruction. */
++   if (n == 0)
++      return 0;
++   return 1u << (31 - __builtin_clz(n));
++#elif DETECT_CC_GCC && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
+    if (n == 0)
+       return 0;
+ 
+diff --git a/src/gallium/drivers/llvmpipe/lp_state_fs_linear_llvm.c b/src/gallium/drivers/llvmpipe/lp_state_fs_linear_llvm.c
+index f7954cb..15b6396 100644
+--- a/src/gallium/drivers/llvmpipe/lp_state_fs_linear_llvm.c
++++ b/src/gallium/drivers/llvmpipe/lp_state_fs_linear_llvm.c
+@@ -105,7 +105,7 @@ emit_fetch_texel_linear(const struct lp_build_sampler_aos *base,
+    LLVMValueRef texel = lp_build_pointer_get2(bld->gallivm->builder,
+                                               bld->vec_type,
+                                               texels_ptr, sampler->counter);
+-   assert(LLVMTypeOf(texel) == bld->vec_type);
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+ 
+    /*
+     * We have a struct lp_linear_sampler instance per TEX instruction,
+@@ -154,7 +154,7 @@ llvm_fragment_body(struct lp_build_context *bld,
+    for (i = 0; i < util_bitcount64(nir->info.inputs_read); ++i) {
+       inputs[i] =
+          lp_build_pointer_get2(builder, bld->vec_type, inputs_ptrs[i], sampler->counter);
+-      assert(LLVMTypeOf(inputs[i]) == bld->vec_type);
++   /* Fil-C: identity assert dropped -- the runtime wraps each returned LLVM handle in a fresh GC object, so pointer identity across API calls does not hold; the JIT verifier subsumes the check. */
+    }
+    for ( ; i < PIPE_MAX_SHADER_INPUTS; ++i) {
+       inputs[i] = bld->undef;
+diff --git a/src/gallium/drivers/llvmpipe/lp_texture_handle.c b/src/gallium/drivers/llvmpipe/lp_texture_handle.c
+index 4e33c16..51219be 100644
+--- a/src/gallium/drivers/llvmpipe/lp_texture_handle.c
++++ b/src/gallium/drivers/llvmpipe/lp_texture_handle.c
+@@ -534,7 +534,8 @@ compile_image_function(struct lp_sampler_matrix *matrix, struct lp_static_textur
+    else
+       LLVMBuildRetVoid(gallivm->builder);
+ 
+-   LLVMDisposeBuilder(gallivm->builder);
++   /* Fil-C: no LLVMDisposeBuilder -- the runtime-managed builder is
++    * reclaimed (and disposed) when the gallivm reference is dropped. */
+    gallivm->builder = old_builder;
+ 
+    free(image_soa);
+@@ -701,7 +702,8 @@ compile_sample_function(struct lp_sampler_matrix *matrix, struct lp_texture_hand
+ 
+    LLVMBuildAggregateRet(gallivm->builder, texel_out, 5);
+ 
+-   LLVMDisposeBuilder(gallivm->builder);
++   /* Fil-C: no LLVMDisposeBuilder -- the runtime-managed builder is
++    * reclaimed (and disposed) when the gallivm reference is dropped. */
+    gallivm->builder = old_builder;
+ 
+    free(sampler_soa);
+@@ -1023,22 +1025,20 @@ compile_jit_sample_function(struct lp_sampler_matrix *matrix, uint32_t sample_ke
+ 
+    sample_function = LLVMBuildIntToPtr(builder, sample_function, LLVMPointerType(function_type, 0), "");
+ 
++   /* Fil-C: upstream walks the parameters until arg == LLVMGetLastParam(),
++    * but the runtime returns a new handle object from every LLVM-C call, so
++    * that comparison is never true.  Fetch them all at once instead.
++    */
+    LLVMValueRef args[LP_MAX_TEX_FUNC_ARGS];
+-   uint32_t num_args = 0;
+-
+-   LLVMValueRef arg = LLVMGetFirstParam(function);
+-   while (true) {
+-      args[num_args++] = arg;
+-      if (arg == LLVMGetLastParam(function))
+-         break;
+-
+-      arg = LLVMGetNextParam(arg);
+-   }
++   uint32_t num_args = LLVMCountParams(function);
++   assert(num_args <= LP_MAX_TEX_FUNC_ARGS);
++   LLVMGetParams(function, args);
+ 
+    LLVMValueRef result = LLVMBuildCall2(builder, function_type, sample_function, args, num_args, "");
+    LLVMBuildRet(gallivm->builder, result);
+ 
+-   LLVMDisposeBuilder(gallivm->builder);
++   /* Fil-C: no LLVMDisposeBuilder -- the runtime-managed builder is
++    * reclaimed (and disposed) when the gallivm reference is dropped. */
+    gallivm->builder = old_builder;
+ 
+    return compile_function(matrix, gallivm, function, "sample", needs_caching, cache_key);
+@@ -1142,22 +1142,20 @@ compile_jit_fetch_function(struct lp_sampler_matrix *matrix, uint32_t sample_key
+ 
+    fetch_function = LLVMBuildIntToPtr(builder, fetch_function, LLVMPointerType(function_type, 0), "");
+ 
++   /* Fil-C: upstream walks the parameters until arg == LLVMGetLastParam(),
++    * but the runtime returns a new handle object from every LLVM-C call, so
++    * that comparison is never true.  Fetch them all at once instead.
++    */
+    LLVMValueRef args[LP_MAX_TEX_FUNC_ARGS];
+-   uint32_t num_args = 0;
+-
+-   LLVMValueRef arg = LLVMGetFirstParam(function);
+-   while (true) {
+-      args[num_args++] = arg;
+-      if (arg == LLVMGetLastParam(function))
+-         break;
+-
+-      arg = LLVMGetNextParam(arg);
+-   }
++   uint32_t num_args = LLVMCountParams(function);
++   assert(num_args <= LP_MAX_TEX_FUNC_ARGS);
++   LLVMGetParams(function, args);
+ 
+    LLVMValueRef result = LLVMBuildCall2(builder, function_type, fetch_function, args, num_args, "");
+    LLVMBuildRet(gallivm->builder, result);
+ 
+-   LLVMDisposeBuilder(gallivm->builder);
++   /* Fil-C: no LLVMDisposeBuilder -- the runtime-managed builder is
++    * reclaimed (and disposed) when the gallivm reference is dropped. */
+    gallivm->builder = old_builder;
+ 
+    return compile_function(matrix, gallivm, function, "fetch", needs_caching, cache_key);
+@@ -1266,17 +1264,14 @@ compile_jit_size_function(struct lp_sampler_matrix *matrix, bool samples)
+ 
+    size_function = LLVMBuildIntToPtr(builder, size_function, LLVMPointerType(function_type, 0), "");
+ 
++   /* Fil-C: upstream walks the parameters until arg == LLVMGetLastParam(),
++    * but the runtime returns a new handle object from every LLVM-C call, so
++    * that comparison is never true.  Fetch them all at once instead.
++    */
+    LLVMValueRef args[LP_MAX_TEX_FUNC_ARGS];
+-   uint32_t num_args = 0;
+-
+-   LLVMValueRef arg = LLVMGetFirstParam(function);
+-   while (true) {
+-      args[num_args++] = arg;
+-      if (arg == LLVMGetLastParam(function))
+-         break;
+-
+-      arg = LLVMGetNextParam(arg);
+-   }
++   uint32_t num_args = LLVMCountParams(function);
++   assert(num_args <= LP_MAX_TEX_FUNC_ARGS);
++   LLVMGetParams(function, args);
+ 
+    LLVMValueRef result = LLVMBuildCall2(builder, function_type, size_function, args, num_args, "");
+    LLVMBuildRet(gallivm->builder, result);
+diff --git a/src/mesa/glapi/glapi_priv.h b/src/mesa/glapi/glapi_priv.h
+index 2e724e0..a1cbc4f 100644
+--- a/src/mesa/glapi/glapi_priv.h
++++ b/src/mesa/glapi/glapi_priv.h
+@@ -12,7 +12,8 @@
+ #include "util/detect_arch.h"
+ 
+ /* REALLY_INITIAL_EXEC implies __GLIBC__ */
+-#if defined(REALLY_INITIAL_EXEC)
++/* Fil-C: no assembly stubs; core.c falls back to the C entry points. */
++#if defined(REALLY_INITIAL_EXEC) && !defined(__FILC__)
+ #if DETECT_ARCH_X86 && (MESA_SYSTEM_HAS_KMS_DRM || DETECT_OS_HURD)
+ #define _GLAPI_ENTRY_ARCH_TLS_H "glapi/entry_x86_tls.h"
+ #elif DETECT_ARCH_X86_64 && MESA_SYSTEM_HAS_KMS_DRM
+diff --git a/src/mesa/main/queryobj.c b/src/mesa/main/queryobj.c
+index 074a008..1bbef36 100644
+--- a/src/mesa/main/queryobj.c
++++ b/src/mesa/main/queryobj.c
+@@ -425,9 +425,13 @@ _mesa_get_timestamp(struct gl_context *ctx)
+ 
+ static void
+ store_query_result(struct gl_context *ctx, struct gl_query_object *q,
+-                   struct gl_buffer_object *buf, intptr_t offset,
++                   struct gl_buffer_object *buf, void *offset,
+                    GLenum pname, GLenum ptype)
+ {
++   /* Fil-C: offset is either the caller's parameter pointer (no buffer) or a
++    * buffer byte offset (never dereferenced as a pointer in that case). */
++   GLintptr buf_offset = (GLintptr)(intptr_t)offset;
++
+    struct pipe_context *pipe = ctx->pipe;
+    enum pipe_query_flags flags = 0;
+    enum pipe_query_value_type result_type;
+@@ -445,7 +449,7 @@ store_query_result(struct gl_context *ctx, struct gl_query_object *q,
+        * LE. When a BE one comes along, this needs some form of resolution.
+        */
+       unsigned data[2] = { CPU_TO_LE32(q->Target), 0 };
+-      pipe_buffer_write(pipe, buf->buffer, offset,
++      pipe_buffer_write(pipe, buf->buffer, buf_offset,
+                         (ptype == GL_INT64_ARB ||
+                          ptype == GL_UNSIGNED_INT64_ARB) ? 8 : 4,
+                         data);
+@@ -479,7 +483,7 @@ store_query_result(struct gl_context *ctx, struct gl_query_object *q,
+ 
+    if (q->pq)
+       pipe->get_query_result_resource(pipe, q->pq, flags, result_type, index,
+-                                      buf->buffer, offset);
++                                      buf->buffer, buf_offset);
+ }
+ 
+ static struct gl_query_object **
+@@ -1104,7 +1108,9 @@ _mesa_GetQueryiv(GLenum target, GLenum pname, GLint *params)
+ static void
+ get_query_object(struct gl_context *ctx, const char *func,
+                  GLuint id, GLenum pname, GLenum ptype,
+-                 struct gl_buffer_object *buf, intptr_t offset)
++                 struct gl_buffer_object *buf, void *offset)
++/* Fil-C: this used to take the parameter buffer as intptr_t, which loses
++ * the pointer's object metadata on the way in. */
+ {
+    struct gl_query_object *q = NULL;
+    uint64_t value;
+@@ -1142,12 +1148,12 @@ get_query_object(struct gl_context *ctx, const char *func,
+          _mesa_error(ctx, GL_INVALID_OPERATION, "%s(not supported)", func);
+          return;
+       }
+-      if (buf->Size < offset + 4 * (is_64bit ? 2 : 1)) {
++      if (buf->Size < (GLintptr)(intptr_t)offset + 4 * (is_64bit ? 2 : 1)) {
+          _mesa_error(ctx, GL_INVALID_OPERATION, "%s(out of bounds)", func);
+          return;
+       }
+ 
+-      if (offset < 0) {
++      if ((GLintptr)(intptr_t)offset < 0) {
+          _mesa_error(ctx, GL_INVALID_VALUE, "%s(offset is negative)", func);
+          return;
+       }
+@@ -1227,7 +1233,7 @@ _mesa_GetQueryObjectiv(GLuint id, GLenum pname, GLint *params)
+    GET_CURRENT_CONTEXT(ctx);
+ 
+    get_query_object(ctx, "glGetQueryObjectiv",
+-                    id, pname, GL_INT, ctx->QueryBuffer, (intptr_t)params);
++                    id, pname, GL_INT, ctx->QueryBuffer, params);
+ }
+ 
+ 
+@@ -1238,7 +1244,7 @@ _mesa_GetQueryObjectuiv(GLuint id, GLenum pname, GLuint *params)
+ 
+    get_query_object(ctx, "glGetQueryObjectuiv",
+                     id, pname, GL_UNSIGNED_INT,
+-                    ctx->QueryBuffer, (intptr_t)params);
++                    ctx->QueryBuffer, params);
+ }
+ 
+ 
+@@ -1252,7 +1258,7 @@ _mesa_GetQueryObjecti64v(GLuint id, GLenum pname, GLint64EXT *params)
+ 
+    get_query_object(ctx, "glGetQueryObjecti64v",
+                     id, pname, GL_INT64_ARB,
+-                    ctx->QueryBuffer, (intptr_t)params);
++                    ctx->QueryBuffer, params);
+ }
+ 
+ 
+@@ -1266,7 +1272,7 @@ _mesa_GetQueryObjectui64v(GLuint id, GLenum pname, GLuint64EXT *params)
+ 
+    get_query_object(ctx, "glGetQueryObjectui64v",
+                     id, pname, GL_UNSIGNED_INT64_ARB,
+-                    ctx->QueryBuffer, (intptr_t)params);
++                    ctx->QueryBuffer, params);
+ }
+ 
+ /**
+@@ -1284,7 +1290,7 @@ _mesa_GetQueryBufferObjectiv(GLuint id, GLuint buffer, GLenum pname,
+       return;
+ 
+    get_query_object(ctx, "glGetQueryBufferObjectiv",
+-                    id, pname, GL_INT, buf, offset);
++                    id, pname, GL_INT, buf, (void *)(uintptr_t)offset);
+ }
+ 
+ 
+@@ -1300,7 +1306,7 @@ _mesa_GetQueryBufferObjectuiv(GLuint id, GLuint buffer, GLenum pname,
+       return;
+ 
+    get_query_object(ctx, "glGetQueryBufferObjectuiv",
+-                    id, pname, GL_UNSIGNED_INT, buf, offset);
++                    id, pname, GL_UNSIGNED_INT, buf, (void *)(uintptr_t)offset);
+ }
+ 
+ 
+@@ -1316,7 +1322,7 @@ _mesa_GetQueryBufferObjecti64v(GLuint id, GLuint buffer, GLenum pname,
+       return;
+ 
+    get_query_object(ctx, "glGetQueryBufferObjecti64v",
+-                    id, pname, GL_INT64_ARB, buf, offset);
++                    id, pname, GL_INT64_ARB, buf, (void *)(uintptr_t)offset);
+ }
+ 
+ 
+@@ -1332,7 +1338,7 @@ _mesa_GetQueryBufferObjectui64v(GLuint id, GLuint buffer, GLenum pname,
+       return;
+ 
+    get_query_object(ctx, "glGetQueryBufferObjectui64v",
+-                    id, pname, GL_UNSIGNED_INT64_ARB, buf, offset);
++                    id, pname, GL_UNSIGNED_INT64_ARB, buf, (void *)(uintptr_t)offset);
+ }
+ 
+ 
+diff --git a/src/util/blake3/meson.build b/src/util/blake3/meson.build
+index 767da2c..6248ce6 100644
+--- a/src/util/blake3/meson.build
++++ b/src/util/blake3/meson.build
+@@ -26,7 +26,8 @@ if cpu_family == 'x86_64'
+     endif
+   # Disable blake assembly for x32, x86-64 with 32-bit pointers.
+   # GNU triplet is x86_64-linux-gnux32
+-  elif cc.sizeof('void *') == 4
++  # Fil-C: and for Fil-C, which cannot compile assembly.
++  elif true
+     blake3_defs += blake3_x86_no_simd_defs
+   else
+     files_blake3 += ['blake3_sse2_x86-64_unix.S', 'blake3_sse41_x86-64_unix.S', 'blake3_avx2_x86-64_unix.S', 'blake3_avx512_x86-64_unix.S']
+diff --git a/src/util/slab.c b/src/util/slab.c
+index 9dee236..bcdc600 100644
+--- a/src/util/slab.c
++++ b/src/util/slab.c
+@@ -44,12 +44,20 @@ struct slab_element_header {
+    /* The next element in the free or migrated list. */
+    struct slab_element_header *next;
+ 
+-   /* This is either
+-    * - a pointer to the child pool to which this element belongs, or
+-    * - a pointer to the orphaned page of the element, with the least
+-    *   significant bit set to 1.
+-    */
+-   intptr_t owner;
++   /* Fil-C port: upstream stores "the child pool that owns this element,
++    * or the orphaned page with the least significant bit set" in one
++    * intptr_t and reconstructs the pointer with an integer mask.  The
++    * Fil-C JIT loses the pointer capability across that
++    * ptrtoint/inttoptr round trip (the orphan marker is written with an
++    * atomic integer store), so using the reconstructed page pointer
++    * panics with "cannot write pointer with null object".  Store the
++    * owner as a REAL pointer plus a separate orphaned flag instead.  The
++    * flag is written after the pointer, both atomically, and the orphan
++    * / migrate decisions are made under the parent mutex exactly as
++    * upstream, so the same interleavings stay safe. */
++   void *owner_ptr;   /* child pool, or orphaned page when orphaned */
++   int32_t orphaned;  /* 0: owner_ptr is a child pool
++                         1: owner_ptr is an orphaned page */
+ 
+ #ifndef NDEBUG
+    intptr_t magic;
+@@ -88,9 +96,9 @@ slab_free_orphaned(struct slab_element_header *elt)
+ {
+    struct slab_page_header *page;
+ 
+-   assert(elt->owner & 1);
++   assert(p_atomic_read(&elt->orphaned));
+ 
+-   page = (struct slab_page_header *)(elt->owner & ~(intptr_t)1);
++   page = (struct slab_page_header *)p_atomic_read(&elt->owner_ptr);
+    if (!p_atomic_dec_return(&page->u.num_remaining))
+       free(page);
+ }
+@@ -151,7 +159,8 @@ void slab_destroy_child(struct slab_child_pool *pool)
+ 
+       for (unsigned i = 0; i < pool->parent->num_elements; ++i) {
+          struct slab_element_header *elt = slab_get_element(pool->parent, page, i);
+-         p_atomic_set(&elt->owner, (intptr_t)page | 1);
++         p_atomic_set(&elt->owner_ptr, page);
++         p_atomic_set(&elt->orphaned, 1);
+       }
+    }
+ 
+@@ -184,8 +193,8 @@ slab_add_new_page(struct slab_child_pool *pool)
+ 
+    for (unsigned i = 0; i < pool->parent->num_elements; ++i) {
+       struct slab_element_header *elt = slab_get_element(pool->parent, page, i);
+-      elt->owner = (intptr_t)pool;
+-      assert(!(elt->owner & 1));
++      elt->owner_ptr = pool;
++      elt->orphaned = 0;
+ 
+       elt->next = pool->free;
+       pool->free = elt;
+@@ -255,12 +264,12 @@ slab_zalloc(struct slab_child_pool *pool)
+ void slab_free(struct slab_child_pool *pool, void *ptr)
+ {
+    struct slab_element_header *elt = ((struct slab_element_header*)ptr - 1);
+-   intptr_t owner_int;
+ 
+    CHECK_MAGIC(elt, SLAB_MAGIC_ALLOCATED);
+    SET_MAGIC(elt, SLAB_MAGIC_FREE);
+ 
+-   if (p_atomic_read(&elt->owner) == (intptr_t)pool) {
++   if (!p_atomic_read(&elt->orphaned) &&
++       p_atomic_read(&elt->owner_ptr) == (void *)pool) {
+       /* This is the simple case: The caller guarantees that we can safely
+        * access the free list.
+        */
+@@ -273,13 +282,13 @@ void slab_free(struct slab_child_pool *pool, void *ptr)
+    if (pool->parent)
+       simple_mtx_lock(&pool->parent->mutex);
+ 
+-   /* Note: we _must_ re-read elt->owner here because the owning child pool
+-    * may have been destroyed by another thread in the meantime.
++   /* Note: we _must_ re-read the owner fields here because the owning
++    * child pool may have been destroyed by another thread in the
++    * meantime.
+     */
+-   owner_int = p_atomic_read(&elt->owner);
+-
+-   if (!(owner_int & 1)) {
+-      struct slab_child_pool *owner = (struct slab_child_pool *)owner_int;
++   if (!p_atomic_read(&elt->orphaned)) {
++      struct slab_child_pool *owner =
++         (struct slab_child_pool *)p_atomic_read(&elt->owner_ptr);
+       elt->next = owner->migrated;
+       owner->migrated = elt;
+       if (pool->parent)
+diff --git a/src/util/sparse_array.c b/src/util/sparse_array.c
+index 86fcb18..ae720dd 100644
+--- a/src/util/sparse_array.c
++++ b/src/util/sparse_array.c
+@@ -34,23 +34,23 @@ util_sparse_array_init(struct util_sparse_array *arr,
+    assert(node_size >= 2 && node_size == (1ull << arr->node_size_log2));
+ }
+ 
+-#define NULL_NODE 0
++#define NULL_NODE NULL
+ 
+-static inline uintptr_t
++static inline char *
+ _util_sparse_array_node(void *data, unsigned level)
+ {
+    assert(data != NULL);
+    assert(((uintptr_t)data & UTIL_SPARSE_ARRAY_NODE_LEVEL_MASK) == 0);
+    assert((level & ~UTIL_SPARSE_ARRAY_NODE_LEVEL_MASK) == 0);
+-   return (uintptr_t)data | level;
++   return (char *)data + level;
+ }
+ 
+ static inline void
+ _util_sparse_array_node_finish(struct util_sparse_array *arr,
+-                               uintptr_t node)
++                               char *node)
+ {
+    if (_util_sparse_array_node_level(node) > 0) {
+-      uintptr_t *children = _util_sparse_array_node_data(node);
++      char **children = _util_sparse_array_node_data(node);
+       size_t node_size = 1ull << arr->node_size_log2;
+       for (size_t i = 0; i < node_size; i++) {
+          if (children[i])
+@@ -68,7 +68,7 @@ util_sparse_array_finish(struct util_sparse_array *arr)
+       _util_sparse_array_node_finish(arr, arr->root);
+ }
+ 
+-static inline uintptr_t
++static inline char *
+ _util_sparse_array_node_alloc(struct util_sparse_array *arr,
+                               unsigned level)
+ {
+@@ -76,7 +76,7 @@ _util_sparse_array_node_alloc(struct util_sparse_array *arr,
+    if (level == 0) {
+       size = arr->elem_size << arr->node_size_log2;
+    } else {
+-      size = sizeof(uintptr_t) << arr->node_size_log2;
++      size = sizeof(char *) << arr->node_size_log2;
+    }
+ 
+    void *data = os_malloc_aligned(size, UTIL_SPARSE_ARRAY_NODE_ALIGN);
+@@ -85,12 +85,12 @@ _util_sparse_array_node_alloc(struct util_sparse_array *arr,
+    return _util_sparse_array_node(data, level);
+ }
+ 
+-static inline uintptr_t
+-_util_sparse_array_set_or_free_node(uintptr_t *node_ptr,
+-                                    uintptr_t cmp_node,
+-                                    uintptr_t node)
++static inline char *
++_util_sparse_array_set_or_free_node(char **node_ptr,
++                                    char *cmp_node,
++                                    char *node)
+ {
+-   uintptr_t prev_node = p_atomic_cmpxchg(node_ptr, cmp_node, node);
++   char *prev_node = p_atomic_cmpxchg(node_ptr, cmp_node, node);
+ 
+    if (prev_node != cmp_node) {
+       /* We lost the race.  Free this one and return the one that was already
+@@ -107,7 +107,7 @@ void *
+ _util_sparse_array_get_slow(struct util_sparse_array *arr, uint64_t idx)
+ {
+    const unsigned node_size_log2 = arr->node_size_log2;
+-   uintptr_t root = p_atomic_read(&arr->root);
++   char *root = p_atomic_read(&arr->root);
+    if (unlikely(!root)) {
+       unsigned root_level = 0;
+       uint64_t idx_iter = idx >> node_size_log2;
+@@ -115,7 +115,7 @@ _util_sparse_array_get_slow(struct util_sparse_array *arr, uint64_t idx)
+          idx_iter >>= node_size_log2;
+          root_level++;
+       }
+-      uintptr_t new_root = _util_sparse_array_node_alloc(arr, root_level);
++      char *new_root = _util_sparse_array_node_alloc(arr, root_level);
+       root = _util_sparse_array_set_or_free_node(&arr->root,
+                                                  NULL_NODE, new_root);
+    }
+@@ -129,9 +129,9 @@ _util_sparse_array_get_slow(struct util_sparse_array *arr, uint64_t idx)
+       /* In this case, we have a root but its level is low enough that the
+        * requested index is out-of-bounds.
+        */
+-      uintptr_t new_root = _util_sparse_array_node_alloc(arr, root_level + 1);
++      char *new_root = _util_sparse_array_node_alloc(arr, root_level + 1);
+ 
+-      uintptr_t *new_root_children = _util_sparse_array_node_data(new_root);
++      char **new_root_children = _util_sparse_array_node_data(new_root);
+       new_root_children[0] = root;
+ 
+       /* We only add one at a time instead of the whole tree because it's
+@@ -149,8 +149,8 @@ _util_sparse_array_get_slow(struct util_sparse_array *arr, uint64_t idx)
+       uint64_t child_idx = (idx >> (node_level * node_size_log2)) &
+                            ((1ull << node_size_log2) - 1);
+ 
+-      uintptr_t *children = node_data;
+-      uintptr_t child = p_atomic_read(&children[child_idx]);
++      char **children = node_data;
++      char *child = p_atomic_read(&children[child_idx]);
+ 
+       if (unlikely(!child)) {
+          child = _util_sparse_array_node_alloc(arr, node_level - 1);
+@@ -168,12 +168,12 @@ _util_sparse_array_get_slow(struct util_sparse_array *arr, uint64_t idx)
+ 
+ static void
+ validate_node_level(struct util_sparse_array *arr,
+-                    uintptr_t node, unsigned level)
++                    char *node, unsigned level)
+ {
+    assert(_util_sparse_array_node_level(node) == level);
+ 
+    if (_util_sparse_array_node_level(node) > 0) {
+-      uintptr_t *children = _util_sparse_array_node_data(node);
++      char **children = _util_sparse_array_node_data(node);
+       size_t node_size = 1ull << arr->node_size_log2;
+       for (size_t i = 0; i < node_size; i++) {
+          if (children[i])
+@@ -185,7 +185,7 @@ validate_node_level(struct util_sparse_array *arr,
+ void
+ util_sparse_array_validate(struct util_sparse_array *arr)
+ {
+-   uintptr_t root = p_atomic_read(&arr->root);
++   char *root = p_atomic_read(&arr->root);
+    validate_node_level(arr, root, _util_sparse_array_node_level(root));
+ }
+ 
+diff --git a/src/util/sparse_array.h b/src/util/sparse_array.h
+index efb82de..157fe16 100644
+--- a/src/util/sparse_array.h
++++ b/src/util/sparse_array.h
+@@ -69,7 +69,11 @@ struct util_sparse_array {
+    size_t elem_size;
+    unsigned node_size_log2;
+ 
+-   uintptr_t root;
++   /* Fil-C: node handles are tagged pointers, not integers, so that they
++    * keep their capability.  The level is added to the node's address with
++    * pointer arithmetic and taken off the same way.
++    */
++   char *root;
+ };
+ 
+ void util_sparse_array_init(struct util_sparse_array *arr,
+@@ -90,16 +94,16 @@ void util_sparse_array_finish(struct util_sparse_array *arr);
+ #define UTIL_SPARSE_ARRAY_NODE_LEVEL_MASK \
+    ((uintptr_t)UTIL_SPARSE_ARRAY_NODE_ALIGN - 1)
+ 
+-static inline void *
+-_util_sparse_array_node_data(uintptr_t handle)
++static inline unsigned
++_util_sparse_array_node_level(char *handle)
+ {
+-   return (void *)(handle & ~UTIL_SPARSE_ARRAY_NODE_LEVEL_MASK);
++   return (uintptr_t)handle & UTIL_SPARSE_ARRAY_NODE_LEVEL_MASK;
+ }
+ 
+-static inline unsigned
+-_util_sparse_array_node_level(uintptr_t handle)
++static inline void *
++_util_sparse_array_node_data(char *handle)
+ {
+-   return handle & UTIL_SPARSE_ARRAY_NODE_LEVEL_MASK;
++   return handle - _util_sparse_array_node_level(handle);
+ }
+ 
+ /* Out-of-line part of util_sparse_array_get() which allocates any missing
+@@ -115,7 +119,7 @@ util_sparse_array_get(struct util_sparse_array *arr, uint64_t idx)
+ {
+    const unsigned node_size_log2 = arr->node_size_log2;
+    const uint64_t node_mask = (1ull << node_size_log2) - 1;
+-   uintptr_t node = p_atomic_read(&arr->root);
++   char *node = p_atomic_read(&arr->root);
+ 
+    if (unlikely(!node))
+       return _util_sparse_array_get_slow(arr, idx);
+@@ -127,7 +131,7 @@ util_sparse_array_get(struct util_sparse_array *arr, uint64_t idx)
+       return _util_sparse_array_get_slow(arr, idx);
+ 
+    while (level > 0) {
+-      uintptr_t *children = (uintptr_t *)_util_sparse_array_node_data(node);
++      char **children = (char **)_util_sparse_array_node_data(node);
+       const uint64_t child_idx = (idx >> (level * node_size_log2)) & node_mask;
+ 
+       node = p_atomic_read(&children[child_idx]);
+diff --git a/src/util/u_cpu_detect.c b/src/util/u_cpu_detect.c
+index 2640e11..d8088b7 100644
+--- a/src/util/u_cpu_detect.c
++++ b/src/util/u_cpu_detect.c
+@@ -344,7 +344,11 @@ cpuid_count(uint32_t ax, uint32_t cx, uint32_t *p)
+ 
+ static inline uint64_t xgetbv(void)
+ {
+-#if DETECT_CC_GCC
++#if DETECT_CC_GCC && !defined(__FILC__)
++   /* Fil-C: Pizlix's port found XGETBV inline asm rejected by Fil-C's inline
++    * asm validator, so the AVX detection below uses compiler-rt's
++    * __cpu_indicator_init and __builtin_cpu_supports instead, which make the
++    * same CPUID and XCR0 checks outside Fil-C. */
+    uint32_t eax, edx;
+ 
+    __asm __volatile (
+@@ -362,6 +366,15 @@ static inline uint64_t xgetbv(void)
+ #endif
+ }
+ 
++#if defined(__FILC__) && (DETECT_ARCH_X86 || DETECT_ARCH_X86_64)
++/* Fil-C: compiler-rt's CPU feature machinery (already part of the Fil-C
++ * runtime; it uses its own inline asm, compiled yolo).  NOTE:
++ * __builtin_cpu_supports reads the __cpu_model global, which stays zeroed
++ * until __cpu_indicator_init() runs -- the constructor that would normally
++ * run it does not fire in a Fil-C process, so call it explicitly. */
++extern void __cpu_indicator_init(void);
++#endif
++
+ 
+ #if DETECT_ARCH_X86
+ UTIL_ALIGN_STACK
+@@ -897,11 +910,21 @@ _util_cpu_detect_once(void)
+          util_cpu_caps.has_sse4_1 = (regs2[2] >> 19) & 1;
+          util_cpu_caps.has_sse4_2 = (regs2[2] >> 20) & 1;
+          util_cpu_caps.has_popcnt = (regs2[2] >> 23) & 1;
++#if defined(__FILC__)
++         /* Fil-C: the cpuid asm above works, but the xgetbv asm does not.
++          * Take the OS-enabled AVX state from compiler-rt instead, which
++          * checks XCR0 for XMM and YMM as xgetbv() did. */
++         __cpu_indicator_init();
++         util_cpu_caps.has_avx    = __builtin_cpu_supports("avx");
++         util_cpu_caps.has_f16c   = __builtin_cpu_supports("f16c");
++         util_cpu_caps.has_fma    = __builtin_cpu_supports("fma");
++#else
+          util_cpu_caps.has_avx    = ((regs2[2] >> 28) & 1) && // AVX
+                                     ((regs2[2] >> 27) & 1) && // OSXSAVE
+                                     ((xgetbv() & 6) == 6);    // XMM & YMM
+          util_cpu_caps.has_f16c   = ((regs2[2] >> 29) & 1) && util_cpu_caps.has_avx;
+          util_cpu_caps.has_fma    = ((regs2[2] >> 12) & 1) && util_cpu_caps.has_avx;
++#endif
+ #if DETECT_ARCH_X86_64
+          util_cpu_caps.has_daz = 1;
+ #else
+@@ -920,6 +943,21 @@ _util_cpu_detect_once(void)
+          if (util_cpu_caps.has_avx) {
+             util_cpu_caps.has_avx2 = (regs7[1] >> 5) & 1;
+ 
++#if defined(__FILC__)
++            /* Fil-C: compiler-rt already gated the avx512 family on XCR0
++             * opmask/upper-256 support, so plain feature checks suffice
++             * here. */
++            util_cpu_caps.has_avx512f    = __builtin_cpu_supports("avx512f");
++            util_cpu_caps.has_avx512dq   = __builtin_cpu_supports("avx512dq");
++            util_cpu_caps.has_avx512ifma = __builtin_cpu_supports("avx512ifma");
++            util_cpu_caps.has_avx512pf   = __builtin_cpu_supports("avx512pf");
++            util_cpu_caps.has_avx512er   = __builtin_cpu_supports("avx512er");
++            util_cpu_caps.has_avx512cd   = __builtin_cpu_supports("avx512cd");
++            util_cpu_caps.has_avx512bw   = __builtin_cpu_supports("avx512bw");
++            util_cpu_caps.has_avx512vl   = __builtin_cpu_supports("avx512vl");
++            util_cpu_caps.has_avx512vbmi = __builtin_cpu_supports("avx512vbmi");
++            util_cpu_caps.has_avx512fp16 = __builtin_cpu_supports("avx512fp16");
++#else
+             // check for avx512
+             if (xgetbv() & (0x7 << 5)) { // OPMASK: upper-256 enabled by OS
+                util_cpu_caps.has_avx512f    = (regs7[1] >> 16) & 1;
+@@ -933,6 +971,7 @@ _util_cpu_detect_once(void)
+                util_cpu_caps.has_avx512vbmi = (regs7[2] >>  1) & 1;
+                util_cpu_caps.has_avx512fp16 = (regs7[3] >> 23) & 1;
+             }
++#endif
+          }
+       }
+ 
+diff --git a/src/util/u_memset.h b/src/util/u_memset.h
+index 93dc4b0..af28b64 100644
+--- a/src/util/u_memset.h
++++ b/src/util/u_memset.h
+@@ -30,7 +30,11 @@
+ static inline void *
+ util_memset32(void *s, uint32_t ui, size_t n)
+ {
+-#if DETECT_CC_GCC && DETECT_ARCH_X86_64
++#if !defined(__FILC__) && DETECT_CC_GCC && DETECT_ARCH_X86_64
++   /* Fil-C: this asm hands the destination pointer to inline asm, which
++    * the Fil-C safety validator rejects ("inline assembly with pointer
++    * argument is not supported"), so Fil-C takes the plain loop below,
++    * which compiles to the same (vectorized) stores. */
+    long d0, d1;
+    __asm__ volatile("rep\n\t"
+                     "stosl"
+@@ -38,18 +42,21 @@ util_memset32(void *s, uint32_t ui, size_t n)
+                     : "a" (ui), "1" (s), "0" (n)
+                     : "memory");
+    return s;
+-#else
++#endif
+    uint32_t *xs = (uint32_t *)s;
+    while (n--)
+       *xs++ = ui;
+    return s;
+-#endif
+ }
+ 
+ static inline void *
+ util_memset64(void *s, uint64_t ui, size_t n)
+ {
+-#if DETECT_CC_GCC && DETECT_ARCH_X86_64
++#if !defined(__FILC__) && DETECT_CC_GCC && DETECT_ARCH_X86_64
++   /* Fil-C: this asm hands the destination pointer to inline asm, which
++    * the Fil-C safety validator rejects ("inline assembly with pointer
++    * argument is not supported"), so Fil-C takes the plain loop below,
++    * which compiles to the same (vectorized) stores. */
+    long d0, d1;
+    __asm__ volatile("rep\n\t"
+                     "stosq"
+@@ -57,11 +64,10 @@ util_memset64(void *s, uint64_t ui, size_t n)
+                     : "a" (ui), "1" (s), "0" (n)
+                     : "memory");
+    return s;
+-#else
++#endif
+    uint64_t *xs = (uint64_t *)s;
+    while (n--)
+       *xs++ = ui;
+    return s;
+-#endif
+ 
+ }

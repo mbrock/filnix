@@ -1,2 +1,4 @@
 # See ./default.nix for what this overlay owns.
-final: prev: { }
+final: prev: {
+  mesa = final.callPackage ./mesa.nix { };
+}
