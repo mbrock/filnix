@@ -1,0 +1,54 @@
+diff --git a/libgnome-desktop/base-symbol.map b/libgnome-desktop/base-symbol.map
+index 9a0a60d..532af8f 100644
+--- a/libgnome-desktop/base-symbol.map
++++ b/libgnome-desktop/base-symbol.map
+@@ -1,6 +1,10 @@
+ {
+ global:
+   gnome_*;
++  /* Fil-C: the pizlonator renames symbol references with a pizlonated_
++     prefix; the thunks must stay exported for the sibling libraries
++     (libgnome-bg-4, libgnome-rr-4) to link. */
++  pizlonated*;
+ local:
+   gnome_desktop_thumbnail_script_exec;
+   *;
+diff --git a/libgnome-desktop/gnome-bg/gnome-bg-symbols.map b/libgnome-desktop/gnome-bg/gnome-bg-symbols.map
+index c1f244c..06c13d3 100644
+--- a/libgnome-desktop/gnome-bg/gnome-bg-symbols.map
++++ b/libgnome-desktop/gnome-bg/gnome-bg-symbols.map
+@@ -1,6 +1,8 @@
+ {
+ global:
+   gnome_bg_*;
++  /* Fil-C: keep the pizlonated_ thunks exported (see ../base-symbol.map). */
++  pizlonated*;
+ local:
+   *;
+ };
+diff --git a/libgnome-desktop/gnome-qr/gnome-qr-symbols.map b/libgnome-desktop/gnome-qr/gnome-qr-symbols.map
+index b32e579..c2b5ed3 100644
+--- a/libgnome-desktop/gnome-qr/gnome-qr-symbols.map
++++ b/libgnome-desktop/gnome-qr/gnome-qr-symbols.map
+@@ -1,6 +1,8 @@
+ {
+ global:
+   gnome_qr_*;
++  /* Fil-C: keep the pizlonated_ thunks exported (see ../base-symbol.map). */
++  pizlonated*;
+ local:
+   *;
+ };
+diff --git a/libgnome-desktop/symbol.map b/libgnome-desktop/symbol.map
+index 671c156..121845c 100644
+--- a/libgnome-desktop/symbol.map
++++ b/libgnome-desktop/symbol.map
+@@ -1,6 +1,8 @@
+ {
+ global:
+   gnome_*;
++  /* Fil-C: keep the pizlonated_ thunks exported (see base-symbol.map). */
++  pizlonated*;
+ local:
+   *;
+ };
