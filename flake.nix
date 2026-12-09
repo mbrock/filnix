@@ -307,6 +307,8 @@
             };
             # GLES2 on Mesa's llvmpipe, whose shaders the runtime's JIT compiles.
             gnome-llvmpipe = pkgsFilcGnome.callPackage ./gnome/tests/llvmpipe.nix { };
+            # WebM and Ogg clips through GStreamer 1.24 to fake sinks.
+            gnome-gstreamer = pkgsFilcGnome.callPackage ./gnome/tests/gstreamer.nix { };
             staging-sealed-closures = import ./tests/sealed-closures.nix {
               pkgsFilc = pkgsFilcStaging;
             };
