@@ -15,8 +15,16 @@ final: prev: {
 
   # Pizlix's gcr 4.3 patch, which exports the pizlonated_ aliases, applies
   # unchanged to 4.4.
+  # That patch also hides the private egg helpers, so that each library
+  # keeps its own secure-memory pool. gcr 4.4's gck tests call those helpers
+  # through the uninstalled test library and so no longer link; they are not
+  # built, and a cross build would not run them anyway.
   gcr_4 = prev.gcr_4.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ../patches/gcr-4.3.0.patch ];
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace gck/meson.build \
+        --replace-fail "foreach _test : gck_test_names" "foreach _test : []"
+    '';
   });
 
   # GNOME 51's settings daemon has no X11 or GTK 3 code left to port; it
