@@ -163,11 +163,4 @@ in
       });
     }
   );
-
-  # libvpx kept the address of each aligned block's allocation in a size_t,
-  # so every vpx_free stopped the program. The release port has the same
-  # code.
-  libvpx = prev.libvpx.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ./patches/libvpx-malloc-address.patch ];
-  });
 }
