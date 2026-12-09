@@ -35,87 +35,91 @@ pkgs.testers.runNixOSTest {
     { lib, pkgs, ... }:
     {
       imports = [ filcModule ];
-      filc.enable = true;
-      nixpkgs.pkgs = lib.mkForce filnix.legacyPackages.x86_64-linux.pkgsFilcGnome;
-
-      # gnome-shell, gjs and llvmpipe together want several GiB under Fil-C.
-      virtualisation.memorySize = 6144;
-      virtualisation.cores = 4;
-      # std VGA is bochs-drm in the guest: a KMS device with no render node.
-      virtualisation.qemu.options = [ "-vga std" ];
-      boot.initrd.kernelModules = [ "bochs" ];
-      services.qemuGuest.enable = lib.mkForce false;
-
-      hardware.graphics.enable = true;
-      services.dbus.enable = true;
-      services.accounts-daemon.enable = true;
-      services.upower.enable = true;
-      security.polkit.enable = true;
-      # Fonts are data, so they come from the build machine's package set
-      # instead of running a Fil-C Python fonttools to build them.
-      # Cantarell is GNOME 46's interface font.
-      fonts.packages = [
-        pkgs.buildPackages.dejavu_fonts
-        pkgs.buildPackages.cantarell-fonts
-      ];
-
-      users.users.alice = {
-        isNormalUser = true;
-        password = "foobar";
-        extraGroups = [
-          "video"
-          "input"
-        ];
-      };
-    }
-    // (
-      if gdm then
+      config = lib.mkMerge [
         {
-          services.displayManager.gdm.enable = true;
-          services.displayManager.sessionPackages = [ pkgs.gnome-session.sessions ];
-          services.displayManager.defaultSession = "gnome";
-          services.displayManager.autoLogin = {
-            enable = true;
-            user = "alice";
-          };
-          # The NixOS GNOME module starts the shell and session as systemd
-          # user units; these provide them.
-          systemd.packages = [
-            pkgs.gnome-shell
-            pkgs.gnome-session
+          filc.enable = true;
+          nixpkgs.pkgs = lib.mkForce filnix.legacyPackages.x86_64-linux.pkgsFilcGnome;
+
+          # gnome-shell, gjs and llvmpipe together want several GiB under Fil-C.
+          virtualisation.memorySize = 6144;
+          virtualisation.cores = 4;
+          # std VGA is bochs-drm in the guest: a KMS device with no render node.
+          virtualisation.qemu.options = [ "-vga std" ];
+          boot.initrd.kernelModules = [ "bochs" ];
+          services.qemuGuest.enable = lib.mkForce false;
+
+          hardware.graphics.enable = true;
+          services.dbus.enable = true;
+          services.accounts-daemon.enable = true;
+          services.upower.enable = true;
+          security.polkit.enable = true;
+          # Fonts are data, so they come from the build machine's package set
+          # instead of running a Fil-C Python fonttools to build them.
+          # Cantarell is GNOME 46's interface font.
+          fonts.packages = [
+            pkgs.buildPackages.dejavu_fonts
+            pkgs.buildPackages.cantarell-fonts
           ];
-          services.gnome.gnome-keyring.enable = false;
-          # The display manager turns on NixOS's graphical-desktop defaults.
-          # PipeWire and speech-dispatcher are not ported (the shell's volume
-          # control uses the PulseAudio client library), and the fonts come
-          # from the build machine as below.
-          services.pipewire.enable = false;
-          services.speechd.enable = false;
-          fonts.enableDefaultPackages = false;
-        }
-      else
-        {
-          services.getty.autologinUser = "alice";
 
-          # The shell on tty1, logged to a file the test reads.
-          programs.bash.loginShellInit = ''
-            if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = alice ]; then
-              exec dbus-run-session -- gnome-shell --wayland --display-server \
-                >> /tmp/gnome-shell.log 2>&1
-            fi
-          '';
+          users.users.alice = {
+            isNormalUser = true;
+            password = "foobar";
+            extraGroups = [
+              "video"
+              "input"
+            ];
+          };
         }
-    )
-    // {
-      environment.systemPackages = [ pkgs.gnome-shell ];
-      environment.sessionVariables = {
-        GBM_ALWAYS_SOFTWARE = "true";
-        NIR_DEBUG = "novalidate";
-        MUTTER_DEBUG_DISABLE_HW_CURSORS = "1";
-        ADW_DISABLE_PORTAL = "1";
-        XDG_SESSION_TYPE = "wayland";
-        XDG_CURRENT_DESKTOP = "GNOME";
-      };
+        (
+          if gdm then
+            {
+              services.displayManager.gdm.enable = true;
+              services.displayManager.sessionPackages = [ pkgs.gnome-session.sessions ];
+              services.displayManager.defaultSession = "gnome";
+              services.displayManager.autoLogin = {
+                enable = true;
+                user = "alice";
+              };
+              # The NixOS GNOME module starts the shell and session as systemd
+              # user units; these provide them.
+              systemd.packages = [
+                pkgs.gnome-shell
+                pkgs.gnome-session
+              ];
+              services.gnome.gnome-keyring.enable = false;
+              # The display manager turns on NixOS's graphical-desktop defaults.
+              # PipeWire and speech-dispatcher are not ported (the shell's volume
+              # control uses the PulseAudio client library), and the fonts come
+              # from the build machine as below.
+              services.pipewire.enable = false;
+              services.speechd.enable = false;
+              fonts.enableDefaultPackages = false;
+            }
+          else
+            {
+              services.getty.autologinUser = "alice";
+
+              # The shell on tty1, logged to a file the test reads.
+              programs.bash.loginShellInit = ''
+                if [ "$(tty)" = /dev/tty1 ] && [ "$USER" = alice ]; then
+                  exec dbus-run-session -- gnome-shell --wayland --display-server \
+                    >> /tmp/gnome-shell.log 2>&1
+                fi
+              '';
+            }
+        )
+        {
+          environment.systemPackages = [ pkgs.gnome-shell ];
+          environment.sessionVariables = {
+            GBM_ALWAYS_SOFTWARE = "true";
+            NIR_DEBUG = "novalidate";
+            MUTTER_DEBUG_DISABLE_HW_CURSORS = "1";
+            ADW_DISABLE_PORTAL = "1";
+            XDG_SESSION_TYPE = "wayland";
+            XDG_CURRENT_DESKTOP = "GNOME";
+          };
+        }
+      ];
     };
 
   testScript = ''
