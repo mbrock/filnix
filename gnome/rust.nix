@@ -91,7 +91,12 @@ let
       sha256 = "1b6sf0a04viin7sbly8mf264np4jxnzr5c4j6h32znpzj3fsvzkb";
     };
 
-    patches = [ ./patches/rust-1.90.0.patch ];
+    patches = [
+      ./patches/rust-1.90.0.patch
+      # The x86-64 C ABI passes an aggregate's pointer eightbytes as `ptr`,
+      # as Fil-C clang does, so they keep their capabilities (tests.c-abi).
+      ./patches/rust-1.90.0-filc-c-abi-pointers.patch
+    ];
 
     nativeBuildInputs = [ python3 ];
 
@@ -167,8 +172,44 @@ let
     dontPatchELF = true;
     requiredSystemFeatures = [ "big-parallel" ];
 
-    passthru.tests.filrustc = filrustcTests finalAttrs.finalPackage;
+    passthru.tests = {
+      filrustc = filrustcTests finalAttrs.finalPackage;
+      c-abi = cAbiTests finalAttrs.finalPackage;
+    };
   });
+
+  # Small aggregates that hold pointers, crossing the x86-64 C ABI between
+  # filcc and Fil-C Rust in both directions (./tests/rust-c-abi).
+  # They travel in registers, and each pointer must keep its capability,
+  # which needs rustc to type a pointer eightbyte as `ptr`, as clang does.
+  # A dropped capability traps on the first read, and FILC_EXIT_ON_PANIC
+  # turns that into exit code 42.
+  cAbiTests =
+    rustc:
+    runCommand "filc-rustc-c-abi-tests" { } ''
+      expected='rust returns pair 1
+      rust returns union 2
+      rust returns result 3
+      rust returns slice 15
+      rust returns float ptr 8
+      c passes slice 6
+      c passes pair 40
+      c passes union 50
+      c passes two 601
+      rust returns hidden 9
+      c passes hidden 400
+      c passes on stack 27
+      rust calls c 70'
+      for opt in 0 2; do
+        ${rustc}/bin/rustc --edition 2021 --crate-type staticlib -C opt-level=$opt \
+          -C panic=abort ${./tests/rust-c-abi/abi.rs} -o libabi$opt.a
+        ${filcc}/bin/cc -O$opt ${./tests/rust-c-abi/main.c} libabi$opt.a \
+          -o abi$opt -lpthread -ldl -lm
+        FILC_EXIT_ON_PANIC=1 ./abi$opt > out$opt
+        diff -u <(echo "$expected" | sed 's/^ *//') out$opt
+      done
+      cp out2 $out
+    '';
 
   # Upstream's Fil-Rust suite, laid out as run-tests expects a fil-c
   # checkout: rust-build/filrustc is the compiler, build/bin/filcc its
