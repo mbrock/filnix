@@ -62,6 +62,7 @@
   glib-unix-typelibs,
   libsoup_3,
   gnome-settings-daemon-schemas,
+  gst_all_1,
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "gnome-shell";
@@ -167,6 +168,11 @@ stdenv.mkDerivation (finalAttrs: {
     libgweather
     ibus
     upower
+
+    # The screencast service imports Gst and looks up pipewiresrc. Without
+    # PipeWire (broken under Fil-C) or mutter's remote desktop API, it
+    # reports that screencasts are unsupported instead of failing to start.
+    gst_all_1.gstreamer
   ];
 
   preFixup = ''
