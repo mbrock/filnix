@@ -63,6 +63,26 @@ let
       FUGC_SCAVENGE_HOLD_MS=3000 timeout 120 ./hold | tee hold.log
       grep -qx 'scavenge hold ok' hold.log
     '';
+    # Kernel UAPI records such as v4l2_ext_control put a pointer union at a
+    # misaligned offset. Those words are capability-free bytes: integers
+    # round-trip, aligned union pointers keep their capability, and a
+    # misaligned store, a by-value copy of the union, or a pointer copied
+    # through the bytes traps.
+    union-misaligned = ''
+      U=${./fork-regressions/union-misaligned}
+      $CC $opt -I$U $U/storage.c $U/utils.c -o storage
+      ./storage
+      for t in storefail:'alignment requirement of 8 bytes not met' \
+               byvalfail:'alignment requirement of 8 bytes not met' \
+               copyfail:'cannot read pointer with null object'; do
+        $CC $opt -I$U $U/''${t%%:*}.c $U/utils.c -o fail
+        if ./fail > fail.log 2>&1; then
+          echo "''${t%%:*} did not trap"; exit 1
+        fi
+        grep -q 'filc safety error' fail.log
+        grep -q "''${t#*:}" fail.log
+      done
+    '';
     fiber-unwind = ''
       E=${./fork-regressions/exception-unwind}
       $CXX $opt $E/fiber.cpp -o fiber
@@ -78,6 +98,7 @@ let
     "descriptors" # dlsym can call the wrong module's implementation.
     "memcmp-noalloc" # Release memcmp still allocates per call.
     "scavenge-hold" # Release has no swept-page reuse hold.
+    "union-misaligned" # Release predates the union storage series.
   ];
   selectedCases =
     if suite == "all" then

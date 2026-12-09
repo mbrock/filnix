@@ -1,0 +1,11 @@
+<block id="b-2026-12-09-staging-misaligned-union-pointers" kind="milestone" actor="T-01a256a1-f63d-7762-9e64-df468b562f0e" model="anthropic/claude-opus-5-5" created="2026-12-09T13:52:51Z">
+  <title>The staging compiler accepts pointer-bearing unions at misaligned offsets</title>
+  <about path="lib/filc-staging.json"/>
+  <about path="tests/fork-regressions.nix"/>
+  <tag name="compiler"/>
+  <p>The kernel headers <c>linux/videodev2.h</c> and <c>linux/uhid.h</c> put a union that holds a pointer at an offset that is not a multiple of eight. The staging compiler refused such records, so v4l-utils, bluez and strace did not build on staging. The fork commit <c>99e2a5738bd4</c> on <c>staging-deluge-3</c> now stores the misaligned pointer words of such records as plain bytes. A member access through a misaligned pointer traps, and a pointer copied through those bytes loses its capability, so dereferencing it traps too. Word-aligned union pointers keep their capabilities, and records the compiler accepted before get the same types as before.</p>
+  <p>An Oracle review judged the change sound once its fixes were applied, and the commit includes them. The new <c>union-misaligned</c> fork regression checks that storage round-trips and that the three ways of smuggling a pointer through the misaligned bytes trap. The release compiler is unchanged and still lists this case as a known gap.</p>
+  <claim status="tested" check="nix build .#checks.x86_64-linux.staging-fork-regressions">
+    <p>The staging checks pass on the new pin, and pkgsFilcStaging builds bluez, strace and v4l-utils without its Qt GUI.</p>
+  </claim>
+</block>
