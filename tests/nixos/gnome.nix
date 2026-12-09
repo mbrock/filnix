@@ -12,11 +12,17 @@
 # With `gdm = true` the machine instead boots to GDM, whose greeter is the
 # shell in login mode, and GDM logs alice in to a GNOME session that
 # gnome-session runs under systemd's user manager.
+#
+# With `video = true`, the default under GDM, Epiphany also plays a WebM
+# clip (VP9 and Opus) through WebKit's GStreamer player. The page reports
+# the playback position and decoded frame count back to the web server,
+# and the test waits for that report.
 {
   pkgs,
   filcModule,
   filnix,
   gdm ? false,
+  video ? gdm,
 }:
 let
   # Under GDM the shell logs to the journal: the greeter as the gdm user,
@@ -217,6 +223,19 @@ pkgs.testers.runNixOSTest {
               </script>
             </body></html>
           '';
+        }
+        (lib.mkIf video {
+          environment.etc."filc-web/clip.webm".source =
+            pkgs.callPackage ../../gnome/tests/clip.nix
+              { };
+          # The Fil-C runtime records each panic here, from any process,
+          # when the directory exists.
+          systemd.tmpfiles.rules = [ "d /var/filc/panics 1777 root root -" ];
+          # The page reports to the server, whose access log the test reads,
+          # once the clip has played for two seconds, or if it fails.
+          environment.etc."filc-web/video.html".source = ../../gnome/tests/video.html;
+        })
+        {
           environment.sessionVariables = {
             GBM_ALWAYS_SOFTWARE = "true";
             NIR_DEBUG = "novalidate";
@@ -263,6 +282,30 @@ pkgs.testers.runNixOSTest {
         machine.screenshot("4-browser")
         print(machine.succeed("cat /tmp/browser.log || true"))
         machine.succeed("pgrep -u alice epiphany")
+      ''
+      + pkgs.lib.optionalString video ''
+
+        # The running Epiphany opens the video page in a new tab.
+        machine.succeed(
+            "su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 "
+            "nohup epiphany https://filc.test/video.html >> /tmp/browser.log 2>&1 &'"
+        )
+        # Wait for the page's report, or stop at the first Fil-C panic.
+        reports = "journalctl -b --no-pager -o cat | grep -E 'GET /report\\?(state=playing|error)'"
+        machine.wait_until_succeeds(
+            f"test -n \"$(ls -A /var/filc/panics)\" || {reports}", timeout=600
+        )
+        machine.sleep(10)
+        machine.send_key("esc")
+        machine.sleep(5)
+        machine.screenshot("5-video")
+        print(machine.succeed("cat /tmp/browser.log || true"))
+        print(machine.succeed("cat /var/filc/panics/* 2>/dev/null || true"))
+        report = machine.succeed(f"{reports} || true")
+        print(report)
+        assert "state=playing" in report, report
+        machine.succeed("test -z \"$(ls -A /var/filc/panics)\"")
+        machine.succeed("pgrep -u alice WebKitWebProces")
       ''
     else
       ''

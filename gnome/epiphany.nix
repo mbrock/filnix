@@ -10,8 +10,9 @@
 # the help pages, which need itstool.
 #
 # Epiphany links GStreamer only to print its version in the About dialog.
-# GStreamer does not build in this package set yet, and WebKitGTK is built
-# without media, so that line says so instead.
+# With withMedia it also carries the GStreamer plugins, so that its wrapper
+# points WebKit's web process at them; without it, where WebKitGTK has no
+# media, the About dialog says GStreamer is not built.
 #
 # GTK 4 draws through Mesa's llvmpipe, so the browser is linked with
 # -enable-filc-jit, as in Pizlix.
@@ -49,6 +50,8 @@
   p11-kit,
   sqlite,
   webkitgtk_6_0,
+  gst_all_1,
+  withMedia ? false,
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "epiphany";
@@ -61,7 +64,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   patches = [ ./patches/epiphany-46.5.patch ];
 
-  postPatch = ''
+  postPatch = lib.optionalString (!withMedia) ''
     substituteInPlace meson.build \
       --replace-fail "gstreamer_dep = dependency('gstreamer-1.0')" ""
     substituteInPlace src/meson.build --replace-fail "  gstreamer_dep," ""
@@ -113,6 +116,11 @@ stdenv.mkDerivation (finalAttrs: {
     p11-kit
     sqlite
     webkitgtk_6_0
+  ]
+  ++ lib.optionals withMedia [
+    gst_all_1.gstreamer
+    gst_all_1.gst-plugins-base
+    gst_all_1.gst-plugins-good
   ];
 
   # Loads a local page and checks what its script wrote (tests/epiphany.nix).

@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>loading</title>
+<style>
+  body { font-family: Cantarell, sans-serif; margin: 0; padding: 32px;
+         background: #1e3c72; color: white; }
+  h1 { font-size: 36px; margin: 0 0 16px; }
+  p { font-size: 20px; }
+</style></head>
+<body>
+  <h1>Memory-safe video</h1>
+  <video id="v" src="clip.webm" width="480" height="270" autoplay muted loop></video>
+  <p id="state">waiting</p>
+  <script>
+    // The video is muted so that browsers let it play by itself. Once it
+    // has played for two seconds, or if it fails, the script puts the
+    // result in the document title and reports it to the server it came
+    // from, whose access log a test can read.
+    const v = document.getElementById("v");
+    const state = document.getElementById("state");
+    const report = q => fetch("/report?" + q).catch(() => {});
+    v.addEventListener("error", () => {
+      const s = "error " + (v.error && v.error.code);
+      state.textContent = document.title = s;
+      report("error=" + (v.error && v.error.code));
+    });
+    let sent = false;
+    v.addEventListener("timeupdate", () => {
+      const q = v.getVideoPlaybackQuality();
+      const s = "playing t=" + v.currentTime.toFixed(2) + " frames="
+        + q.totalVideoFrames + " dropped=" + q.droppedVideoFrames
+        + " size=" + v.videoWidth + "x" + v.videoHeight;
+      state.textContent = s;
+      if (!sent && v.currentTime > 2) {
+        sent = true;
+        document.title = s;
+        report(s.replace(/ /g, "&").replace("playing&", "state=playing&"));
+      }
+    });
+    v.play().catch(e => {
+      document.title = "error " + e.name;
+      report("error=" + e.name);
+    });
+  </script>
+</body></html>

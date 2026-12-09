@@ -1,0 +1,20 @@
+<block id="b-2026-12-09-gnome-media-traps" kind="finding" actor="T-01a25beb-c88f-7564-af57-4421d03eb756" model="anthropic/claude-opus-5-5" created="2026-12-09T19:20:35Z">
+  <title>Three integer round trips that stopped video in the Fil-C GNOME</title>
+  <about path="gnome/media.nix"/>
+  <about path="gnome/webkitgtk.nix"/>
+  <about path="gnome/51/media.nix"/>
+  <tag name="gnome"/>
+  <p>The GNOME sets now play video through GStreamer: 1.24.7 for GNOME 46 and 1.28.9 for GNOME 51. Fil-C stopped three programs on the way, and in each a pointer had passed through an integer, where it lost its <concept ref="capability">capability</concept>.</p>
+  <ul>
+    <li>libvpx's <c>vpx_memalign</c> kept the address that <c>malloc</c> returned in a <c>size_t</c> word in front of the aligned block, so the first <c>vpx_free</c> (VP8 decoder teardown) freed a pointer with no object. The word is now a <c>void *</c>; the release port carries the patch.</li>
+    <li>GStreamer's GL library takes and returns EGL contexts as <c>guintptr</c>. WebKit wraps its own context with <c>gst_gl_context_new_wrapped</c>, so Mesa's <c>eglQueryContext</c> read through a pointer with no capability and the web process stopped as soon as a page had a <c>&lt;video&gt;</c>. WebKitGTK is built with <c>USE_GSTREAMER_GL=OFF</c> when it has media, and its other video sink uploads frames itself.</li>
+    <li>GStreamer 1.28's new CPU feature probe runs <c>xgetbv</c> as inline assembly, which Fil-C refuses, from inside the audio resampler. Under <c>__FILC__</c> it reports no x86 extensions.</li>
+  </ul>
+  <p>A further silent case needs no trap to do damage: <c>g_once_init_leave</c> passes its value as a <c>gsize</c>, so a GType cached through the integer API loses its capability without a compiler error. Pizlix's patches move GStreamer 1.24's GType once-inits to the pointer API, and the 1.28 rebase does the same for about twenty sites that are new or moved since 1.24.</p>
+  <claim status="tested" check="nix build .#checks.x86_64-linux.gnome-gstreamer">
+    <p>VP8/Vorbis and VP9/Opus WebM clips decode bit-identical to FFmpeg's own decoder, and playbin plays them, in both sets (gnome51-gstreamer for 1.28).</p>
+  </claim>
+  <claim status="tested" check="nix build .#nixosTests.gnome-gdm">
+    <p>Epiphany in the GDM VM plays a VP9/Opus WebM over HTTPS for two seconds, and no process records a Fil-C panic.</p>
+  </claim>
+</block>

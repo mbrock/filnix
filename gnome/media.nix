@@ -129,13 +129,18 @@ in
         patches = without [ "gst-plugins-good-gtype.patch" ] old.patches ++ [
           ./patches/gst-plugins-good-1.24.7.patch
         ];
+        # WebKit's player also asks for scaletempo (audiofx), videobalance
+        # (videofilter) and deinterlace.
         mesonFlags = only [
+          "audiofx"
           "audioparsers"
           "autodetect"
+          "deinterlace"
           "id3demux"
           "isomp4"
           "matroska"
           "pulse"
+          "videofilter"
           "vpx"
           "wavparse"
         ] old.mesonFlags;
@@ -163,4 +168,8 @@ in
       });
     }
   );
+
+  webkitgtk_6_0 = prev.webkitgtk_6_0.override { withMedia = true; };
+
+  epiphany = prev.epiphany.override { withMedia = true; };
 }
