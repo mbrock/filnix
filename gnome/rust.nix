@@ -182,10 +182,14 @@ let
       src = fetchgit {
         name = "filrustc-src";
         inherit (pin) url;
-        rev = pin.coreRev;
+        # The tests come from a child of the staging pin whose only change
+        # is filrustc's sroa_misaligned_ptr_piece_unescaped, rewritten to
+        # witness the fork's SROA fix (ec13d95fe021). Moving the compiler pin
+        # for a test-only commit would rebuild the whole toolchain.
+        rev = "4ebec96acfbb361a4b6177def3bd25adaf93aec6";
         nonConeMode = true;
         sparseCheckout = [ "/filrustc/" ];
-        hash = "sha256-SACBrsAi0JdAIVkUV8lQa84XdprNDszSPhSlYPjBKfw=";
+        hash = "sha256-y5if1xqyjOejI1b/XYX/59XrG8Z2F4gqR9An0sOBp0A=";
       };
       nativeBuildInputs = [ ruby ];
       dontConfigure = true;
@@ -202,13 +206,6 @@ let
           filrustc/tests/process_ops.rs filrustc/tests/process_ops-opt.rs
         mkdir tmp
         export TMPDIR=$PWD/tmp
-
-        # This .ll test is a negative witness: it expects upstream SROA to
-        # widen a misaligned pointer piece and trap. The staging fork's SROA
-        # (ec13d95fe021, "Preserve Fil-C copy and memset shadow semantics
-        # during optimization") no longer promotes such copies, so the
-        # program prints "ok". It does not involve rustc.
-        echo 'skip: true' >> filrustc/tests/sroa_misaligned_ptr_piece_unescaped.manifest
 
         ./filrustc/run-tests 2>&1 | tee tests.log
       '';
