@@ -25,6 +25,7 @@
   glib,
   gtk3,
   libICE,
+  libSM,
   gnome-desktop,
   json-glib,
   xtrans,
@@ -99,6 +100,7 @@ stdenv.mkDerivation (finalAttrs: {
     glib
     gtk3
     libICE
+    libSM
     gnome-desktop
     json-glib
     xtrans

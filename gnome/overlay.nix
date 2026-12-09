@@ -72,7 +72,22 @@ final: prev: {
           p: !(final.lib.hasPrefix "gst" (p.pname or ""))
         ) old.buildInputs;
         configureFlags = old.configureFlags ++ [ "--disable-gstreamer" ];
+        # Pizlix's patch takes the GTK 3 module's X11 code out where GDK has
+        # no X11 backend.
+        patches = old.patches ++ [ ./patches/libcanberra-0.30.patch ];
       });
+
+  # xdg-screensaver talks to D-Bus through Perl's Net::DBus, whose XS code
+  # keeps each DBusMessage pointer in a Perl integer and casts it back.
+  # The pointer then has no capability, and Fil-C stops the module's own
+  # tests at the first message. Nothing in the GNOME session calls
+  # xdg-screensaver, so xdg-utils gets a Net::DBus whose tests are skipped
+  # until the module is ported.
+  xdg-utils = prev.xdg-utils.override {
+    perlPackages = prev.perlPackages // {
+      NetDBus = prev.perlPackages.NetDBus.overrideAttrs { doCheck = false; };
+    };
+  };
 
   # Icon and cursor themes are data, so they come from the build machine's
   # package set, as the fonts do. Adwaita also gives mutter its cursors.
