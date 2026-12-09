@@ -17,12 +17,13 @@
 # front of the installed helper paths, and the patch turns off the test
 # suites and the performance tests it would otherwise build.
 #
-# Unlike Pizlix this build has no media: Nixpkgs' GStreamer 1.28 does not
-# build in this package set yet, so video, Web Audio, WebRTC, MediaStream
-# and WebCodecs are off. The web process runs without the bubblewrap
-# sandbox, as in Pizlix, and without GObject introspection. The library
-# draws through Mesa's llvmpipe when it composites, so its programs are
-# linked with -enable-filc-jit.
+# With withMedia, <video>, <audio> and Web Audio play through GStreamer, as
+# in Pizlix (gnome/media.nix pins the GStreamer they need). Without it they
+# are off. WebRTC, MediaStream, MediaRecorder and WebCodecs are off either
+# way: they need a camera, libwebrtc or encoders. The web process runs
+# without the bubblewrap sandbox, as in Pizlix, and without GObject
+# introspection. The library draws through Mesa's llvmpipe when it
+# composites, so its programs are linked with -enable-filc-jit.
 {
   lib,
   stdenv,
@@ -70,6 +71,8 @@
   wayland,
   wayland-protocols,
   zlib,
+  gst_all_1,
+  withMedia ? false,
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "webkitgtk";
@@ -131,14 +134,20 @@ stdenv.mkDerivation (finalAttrs: {
     "-DUSE_WOFF2=OFF"
     "-DUSE_JPEGXL=OFF"
     "-DUSE_AVIF=OFF"
-    # No GStreamer yet.
-    "-DENABLE_VIDEO=OFF"
-    "-DENABLE_WEB_AUDIO=OFF"
+    "-DENABLE_VIDEO=${if withMedia then "ON" else "OFF"}"
+    "-DENABLE_WEB_AUDIO=${if withMedia then "ON" else "OFF"}"
     "-DENABLE_MEDIA_STREAM=OFF"
     "-DENABLE_MEDIA_RECORDER=OFF"
     "-DENABLE_WEB_RTC=OFF"
     "-DENABLE_WEB_CODECS=OFF"
     "-DWAYLAND_SCANNER=${lib.getBin buildPackages.wayland-scanner}/bin/wayland-scanner"
+  ]
+  ++ lib.optionals withMedia [
+    # GStreamer's GL library passes EGL contexts around as integers
+    # (guintptr), so the context WebKit hands its GL video sink reaches Mesa
+    # without a capability and Fil-C stops the web process. The sink
+    # without GL uploads frames itself, which llvmpipe would do anyway.
+    "-DUSE_GSTREAMER_GL=OFF"
   ];
 
   # Every program linked here may load llvmpipe.
@@ -192,6 +201,11 @@ stdenv.mkDerivation (finalAttrs: {
     wayland
     wayland-protocols
     zlib
+  ]
+  ++ lib.optionals withMedia [
+    gst_all_1.gstreamer
+    gst_all_1.gst-plugins-base
+    gst_all_1.gst-plugins-bad
   ];
 
   propagatedBuildInputs = [
@@ -203,8 +217,16 @@ stdenv.mkDerivation (finalAttrs: {
   requiredSystemFeatures = [ "big-parallel" ];
 
   # jsc and a page load in a WebKitWebView (tests/webkitgtk.nix).
-  passthru.tests.smoke = callPackage ./tests/webkitgtk.nix {
-    webkitgtk_6_0 = finalAttrs.finalPackage;
+  passthru.tests = {
+    smoke = callPackage ./tests/webkitgtk.nix {
+      webkitgtk_6_0 = finalAttrs.finalPackage;
+    };
+  }
+  // lib.optionalAttrs withMedia {
+    # A <video> plays for two seconds (tests/webkitgtk-media.nix).
+    media = callPackage ./tests/webkitgtk-media.nix {
+      webkitgtk_6_0 = finalAttrs.finalPackage;
+    };
   };
 
   meta = {
