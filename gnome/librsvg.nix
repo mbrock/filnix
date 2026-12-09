@@ -146,6 +146,8 @@ stdenv.mkDerivation {
     RUSTC = "${rust.rustc}/bin/rustc";
     RUSTC_WRAPPER = "${rust.rustcDispatch}";
     CARGO_NET_OFFLINE = "true";
+    # Without --target the dispatch wrapper compiles librsvg natively.
+    CARGO_BUILD_TARGET = "x86_64-unknown-linux-gnu";
     GDK_PIXBUF_QUERYLOADERS = "${lib.getDev gdk-pixbuf}/bin/gdk-pixbuf-query-loaders";
     PKG_CONFIG_GDK_PIXBUF_2_0_GDK_PIXBUF_MODULEDIR = "${placeholder "out"}/${gdk-pixbuf.moduleDir}";
     PKG_CONFIG_GDK_PIXBUF_2_0_GDK_PIXBUF_CACHE_FILE = "${placeholder "out"}/${gdk-pixbuf.binaryDir}/loaders.cache";

@@ -15,13 +15,21 @@
 # RUSTC_WRAPPER that Pizlix uses: units compiled with --target go to the
 # Fil-C rustc, and build scripts and proc-macros go to the native 1.90.0
 # release, whose proc-macro libraries the Fil-C rustc loads (the patch
-# accepts their version string).
+# accepts their version string). A consumer must therefore always pass
+# --target x86_64-unknown-linux-gnu to cargo (CARGO_BUILD_TARGET does it);
+# without it the wrapper sends the package's own code to the native rustc.
+#
+# `rustc.tests.filrustc` runs upstream's Fil-Rust regression suite
+# (filrustc/run-tests at the staging pin) against this compiler.
 {
   lib,
   stdenv,
   fetchurl,
   runCommand,
   writeShellScript,
+  fetchgit,
+  ruby,
+  coreutils,
   autoPatchelfHook,
   zlib,
   python3,
@@ -31,6 +39,9 @@
 }:
 let
   version = "1.90.0";
+
+  # The fil-c revision the staging toolchain is built from.
+  pin = lib.importJSON ../lib/filc-staging.json;
 
   # The 1.90.0 release: stage 0 for x.py, and the host compiler for cargo.
   dist = stdenv.mkDerivation {
@@ -71,7 +82,7 @@ let
     ln -s ${filcc}/bin/cc $out/bin/filcc
   '';
 
-  rustc = stdenv.mkDerivation {
+  rustc = stdenv.mkDerivation (finalAttrs: {
     pname = "filc-rustc";
     inherit version;
 
@@ -86,7 +97,7 @@ let
 
     env = {
       FILC_LINKER_DIR = "${linkerDir}/bin";
-      FILC_VERSION = "Fil-C staging ${filc0.version or "git"}";
+      FILC_VERSION = "Fil-C staging ${pin.url} ${pin.coreRev}";
     };
 
     # x.py writes into the source tree; its configuration is upstream's
@@ -155,7 +166,54 @@ let
     dontStrip = true;
     dontPatchELF = true;
     requiredSystemFeatures = [ "big-parallel" ];
-  };
+
+    passthru.tests.filrustc = filrustcTests finalAttrs.finalPackage;
+  });
+
+  # Upstream's Fil-Rust suite, laid out as run-tests expects a fil-c
+  # checkout: rust-build/filrustc is the compiler, build/bin/filcc its
+  # linker, and build/bin/clang compiles the .ll tests. Here clang is the
+  # staging cc wrapper around filc0's clang, since a bare filc0 clang has no
+  # Fil-C sysroot to link against.
+  filrustcTests =
+    rustc:
+    stdenv.mkDerivation {
+      name = "filrustc-tests";
+      src = fetchgit {
+        name = "filrustc-src";
+        inherit (pin) url;
+        rev = pin.coreRev;
+        nonConeMode = true;
+        sparseCheckout = [ "/filrustc/" ];
+        hash = "sha256-SACBrsAi0JdAIVkUV8lQa84XdprNDszSPhSlYPjBKfw=";
+      };
+      nativeBuildInputs = [ ruby ];
+      dontConfigure = true;
+      buildPhase = ''
+        mkdir -p rust-build build/bin
+        ln -s ${rustc}/bin/rustc rust-build/filrustc
+        ln -s ${filcc}/bin/cc build/bin/filcc
+        ln -s ${filcc}/bin/clang build/bin/clang
+        patchShebangs filrustc/run-tests
+
+        # The sandbox has /bin/sh but no other /bin programs, and its
+        # TMPDIR, /build, does not contain the "tmp" that env_ops expects.
+        sed -i -E 's#"/bin/(cat|echo|false|true)"#"${coreutils}/bin/\1"#' \
+          filrustc/tests/process_ops.rs filrustc/tests/process_ops-opt.rs
+        mkdir tmp
+        export TMPDIR=$PWD/tmp
+
+        # This .ll test is a negative witness: it expects upstream SROA to
+        # widen a misaligned pointer piece and trap. The staging fork's SROA
+        # (ec13d95fe021, "Preserve Fil-C copy and memset shadow semantics
+        # during optimization") no longer promotes such copies, so the
+        # program prints "ok". It does not involve rustc.
+        echo 'skip: true' >> filrustc/tests/sroa_misaligned_ptr_piece_unescaped.manifest
+
+        ./filrustc/run-tests 2>&1 | tee tests.log
+      '';
+      installPhase = "cp tests.log $out";
+    };
 
   # cargo's RUSTC_WRAPPER: cargo calls it as `wrapper rustc args...`.
   # Host units get the native release and the native cc.

@@ -8,6 +8,10 @@
 # unaffected: they come from buildPackages, whose stdenv this adapter does not
 # touch.
 #
+# One deliberate exception exists: pkgsFilcGnome, on the staging toolchain,
+# builds librsvg with a Fil-C rustc (gnome/rust.nix, gnome/librsvg.nix),
+# whose derivation names no rustc or cargo input and so passes this check.
+#
 # Servers whose processes share memory that holds pointers are refused the
 # same way: the PostgreSQL server here, nginx in ports.nix. Fil-C
 # keeps each pointer's capability in the process's own shadow memory, so a
