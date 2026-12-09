@@ -309,6 +309,17 @@
             gnome-llvmpipe = pkgsFilcGnome.callPackage ./gnome/tests/llvmpipe.nix { };
             # WebM and Ogg clips through GStreamer 1.24 to fake sinks.
             gnome-gstreamer = pkgsFilcGnome.callPackage ./gnome/tests/gstreamer.nix { };
+          }
+          # GNOME 51's base libraries and Mesa (gnome/51), checked in the
+          # sandbox. glib-enums is left out: it builds a Fil-C Meson, which
+          # pulls in a Fil-C LLVM.
+          // nixlib.mapAttrs' (n: v: nixlib.nameValuePair "gnome51-${n}" v) (
+            removeAttrs pkgsFilcGnome51.gnome51-base-tests [ "glib-enums" ]
+            // {
+              inherit (pkgsFilcGnome51.mesa.tests) llvmpipe shaders;
+            }
+          )
+          // {
             staging-sealed-closures = import ./tests/sealed-closures.nix {
               pkgsFilc = pkgsFilcStaging;
             };
