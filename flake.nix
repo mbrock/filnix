@@ -313,6 +313,10 @@
             gnome51-gstreamer =
               pkgsFilcGnome51.callPackage ./gnome/tests/gstreamer.nix
                 { };
+            # WebKitGTK 2.54: jsc, then a WebM over local HTTPS, snapshotted.
+            gnome51-webkitgtk =
+              pkgsFilcGnome51.callPackage ./gnome/51/tests/webkitgtk.nix
+                { };
           }
           # GNOME 51's base libraries and Mesa (gnome/51), checked in the
           # sandbox. glib-enums is left out: it builds a Fil-C Meson, which

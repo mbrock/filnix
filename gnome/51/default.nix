@@ -18,6 +18,7 @@
   (import ./base.nix)
   (import ./js.nix)
   (import ./media.nix)
+  (import ./webkitgtk.nix)
   (import ./desktop.nix)
   (import ./gdm.nix)
   (import ./apps.nix)
