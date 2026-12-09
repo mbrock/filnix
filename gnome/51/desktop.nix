@@ -74,4 +74,10 @@ final: prev: {
       (final.lib.mesonBool "xwayland" false)
     ];
   });
+
+  # gnome-session lists no build GLib, so Meson finds no gdbus-codegen.
+  # The build platform's twin emits code for the Fil-C GLib's GType.
+  gnome-session = prev.gnome-session.overrideAttrs (old: {
+    nativeBuildInputs = old.nativeBuildInputs ++ [ final.buildPackages.glib ];
+  });
 }

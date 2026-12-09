@@ -260,4 +260,9 @@ lib.mapAttrs (_: withFilc) {
     inherit pkgs filcModule filnix;
     gdm = true;
   };
+  # GNOME Shell 51 from pkgsFilcGnome51, started on the console.
+  gnome51 = import ./gnome.nix {
+    inherit pkgs filcModule filnix;
+    release = 51;
+  };
 }

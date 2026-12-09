@@ -4,7 +4,9 @@
 #   nix build .#nixosTests.gnome
 #
 # The machine's package set is pkgsFilcGnome, which is built with the
-# staging toolchain, because Mesa's llvmpipe compiles shaders with the
+# staging toolchain. With `release = 51` it is pkgsFilcGnome51 instead
+# (gnome/51), which has no browser yet, so that machine runs the shell and
+# a GTK 4 application. Both sets use the staging toolchain because Mesa's llvmpipe compiles shaders with the
 # runtime's LLVM JIT. As in Pizlix, a user logs in on the console and runs
 # the shell as the display server, with Pizlix's settings for software
 # rendering on bochs-drm.
@@ -21,10 +23,14 @@
   pkgs,
   filcModule,
   filnix,
+  release ? 46,
   gdm ? false,
   video ? gdm,
 }:
 let
+  gnome51 = release == 51;
+  # The test name, such as filc-gnome51-gdm.
+  suffix = (if gnome51 then "51" else "") + (if gdm then "-gdm" else "");
   # Under GDM the shell logs to the journal: the greeter as the gdm user,
   # the session as alice.
   shellLog =
@@ -34,7 +40,7 @@ let
       "cat /tmp/gnome-shell.log";
 in
 pkgs.testers.runNixOSTest {
-  name = if gdm then "filc-gnome-gdm" else "filc-gnome";
+  name = "filc-gnome${suffix}";
   node.pkgsReadOnly = false;
 
   nodes.machine =
@@ -61,7 +67,11 @@ pkgs.testers.runNixOSTest {
       config = lib.mkMerge [
         {
           filc.enable = true;
-          nixpkgs.pkgs = lib.mkForce filnix.legacyPackages.x86_64-linux.pkgsFilcGnome;
+          nixpkgs.pkgs =
+            lib.mkForce
+              filnix.legacyPackages.x86_64-linux.${
+                if gnome51 then "pkgsFilcGnome51" else "pkgsFilcGnome"
+              };
 
           # gnome-shell, gjs and llvmpipe together want several GiB under Fil-C.
           virtualisation.memorySize = 6144;
@@ -78,10 +88,15 @@ pkgs.testers.runNixOSTest {
           security.polkit.enable = true;
           # Fonts are data, so they come from the build machine's package set
           # instead of running a Fil-C Python fonttools to build them.
-          # Cantarell is GNOME 46's interface font.
+          # Cantarell is GNOME 46's interface font, Adwaita Sans GNOME 51's.
           fonts.packages = [
             pkgs.buildPackages.dejavu_fonts
-            pkgs.buildPackages.cantarell-fonts
+            (
+              if gnome51 then
+                pkgs.buildPackages.adwaita-fonts
+              else
+                pkgs.buildPackages.cantarell-fonts
+            )
           ];
 
           users.users.alice = {
@@ -172,6 +187,8 @@ pkgs.testers.runNixOSTest {
             # gtk4-widget-factory, GTK 4's demo of every widget, is the first
             # application window.
             pkgs.gtk4-demos.dev
+          ]
+          ++ lib.optionals (!gnome51) [
             # GNOME Web, the browser.
             pkgs.epiphany
             # WebKit's own MiniBrowser, the first browser window.
@@ -317,6 +334,18 @@ pkgs.testers.runNixOSTest {
       ''
         machine.sleep(240)
         machine.screenshot("3-shell-settled")
+      ''
+      + pkgs.lib.optionalString gnome51 ''
+
+        machine.succeed(
+            "su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 "
+            "nohup gtk4-widget-factory > /tmp/app.log 2>&1 &'"
+        )
+        machine.wait_until_succeeds("pgrep -u alice gtk4-widget", timeout=120)
+        machine.sleep(90)
+        machine.screenshot("4-app")
+        print(machine.succeed("cat /tmp/app.log || true"))
+        machine.succeed("pgrep -u alice gtk4-widget")
       ''
   )
   + ''
