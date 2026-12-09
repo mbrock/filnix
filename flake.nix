@@ -178,7 +178,19 @@
           pkgsFilcGnome = mkPkgsFilcSystem {
             os = "nixos";
             staging = true;
-            overlays = [ (import ./gnome/overlay.nix) ];
+            overlays = [
+              (import ./gnome/common.nix)
+              (import ./gnome/overlay.nix)
+              (import ./gnome/media.nix)
+            ];
+          };
+
+          # The GNOME 51 desktop that Nixpkgs 26.11 ships (gnome/51), being
+          # ported; it replaces pkgsFilcGnome once its VM tests pass.
+          pkgsFilcGnome51 = mkPkgsFilcSystem {
+            os = "nixos";
+            staging = true;
+            overlays = import ./gnome/51;
           };
 
           filc-shell-stuff = import ./shells/world.nix {
@@ -731,6 +743,7 @@
               pkgsFilc
               pkgsFilcStaging
               pkgsFilcGnome
+              pkgsFilcGnome51
               pkgsFilcSystem
               ;
             # A package set, not a derivation; .#rubyWithGem.<gem> still works.
