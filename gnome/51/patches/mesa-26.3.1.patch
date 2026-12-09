@@ -2913,3 +2913,17 @@ index 93dc4b0..af28b64 100644
 -#endif
  
  }
+diff --git a/src/util/bitscan.h b/src/util/bitscan.h
+--- a/src/util/bitscan.h
++++ b/src/util/bitscan.h
+@@ -367,7 +367,9 @@
+ static inline unsigned
+ util_popcnt_inline_asm(unsigned n)
+ {
+-#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && DETECT_CC_GCC
++/* Fil-C: the runtime refuses this asm, which sets flags without a "cc"
++ * clobber, so count bits in C. The vertex-array fast path still picks it. */
++#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && DETECT_CC_GCC && !defined(__FILC__)
+    uint32_t out;
+    __asm volatile("popcnt %1, %0" : "=r"(out) : "r"(n));
+    return out;
