@@ -5,4 +5,40 @@ final: prev: {
   mesa = final.callPackage ../mesa.nix { };
 
   mutter = final.callPackage ./mutter.nix { };
+
+  # The symbol maps must also export the pizlonated_ aliases that callers
+  # link against. GNOME 51 dropped gnome-rr, whose GType fix Pizlix's 44.5
+  # patch also carried, and added gnome-qr, whose map needs the same export.
+  gnome-desktop = prev.gnome-desktop.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./patches/gnome-desktop-51.0.patch ];
+  });
+
+  # Pizlix's gcr 4.3 patch, which exports the pizlonated_ aliases, applies
+  # unchanged to 4.4.
+  gcr_4 = prev.gcr_4.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ../patches/gcr-4.3.0.patch ];
+  });
+
+  # GNOME 51's settings daemon has no X11 or GTK 3 code left to port; it
+  # needs only options. A VM has no modem, Wi-Fi or printers, so
+  # NetworkManager, ModemManager and CUPS are left out, and there is no
+  # Xwayland.
+  gnome-settings-daemon = prev.gnome-settings-daemon.overrideAttrs (old: {
+    buildInputs = builtins.filter (
+      d:
+      !(builtins.elem (d.pname or "") [
+        "modemmanager"
+        "networkmanager"
+        "cups"
+        "libx11"
+        "libxfixes"
+      ])
+    ) old.buildInputs;
+    mesonFlags = old.mesonFlags ++ [
+      (final.lib.mesonBool "network_manager" false)
+      (final.lib.mesonBool "wwan" false)
+      (final.lib.mesonBool "cups" false)
+      (final.lib.mesonBool "xwayland" false)
+    ];
+  });
 }
