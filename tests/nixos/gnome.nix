@@ -258,6 +258,12 @@ pkgs.testers.runNixOSTest {
   + (
     if gdm then
       ''
+        # The shell's screencast service imports Gst, scans the plugins
+        # (writing the registry cache) and, finding no pipewiresrc since this
+        # desktop has no PipeWire, exits so the shell hides screen recording.
+        machine.succeed("test -s /home/alice/.cache/gstreamer-1.0/registry.x86_64.bin")
+        machine.fail("${shellLog} | grep -F 'typelib not found'")
+
         machine.succeed(
             "su - alice -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 "
             "nohup gtk4-widget-factory > /tmp/app.log 2>&1 &'"
