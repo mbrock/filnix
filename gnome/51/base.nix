@@ -248,6 +248,19 @@ in
         postInstall = "";
       });
 
+  # PyGObject 3.48's test libraries compile GI's test sources with
+  # _GI_EXTERN, but GI 1.86's test headers use _GI_TEST_EXTERN. Nothing
+  # installed uses those libraries, so the GNOME 51 set skips them.
+  pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
+    (pyfinal: pyprev: {
+      pygobject3 = pyprev.pygobject3.overrideAttrs (old: {
+        mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Dtests=false" ];
+        doCheck = false;
+        doInstallCheck = false;
+      });
+    })
+  ];
+
   # Graphene points its installed introspection test at a Python with
   # PyGObject. The release port of PyGObject, 3.48, does not build against
   # GI 1.86's test headers, and 26.11's 3.58 is not ported yet, so leave

@@ -431,7 +431,7 @@ index 94b2075..a0b5ba5 100644
  
  /**
 diff --git a/clutter/clutter/clutter-stage.c b/clutter/clutter/clutter-stage.c
-index 055d02e..4a2252c 100644
+index 055d02e..644afa2 100644
 --- a/clutter/clutter/clutter-stage.c
 +++ b/clutter/clutter/clutter-stage.c
 @@ -1503,7 +1503,7 @@ clutter_stage_class_init (ClutterStageClass *klass)
@@ -468,6 +468,15 @@ index 055d02e..4a2252c 100644
 -                  CLUTTER_TYPE_FRAME | G_SIGNAL_TYPE_STATIC_SCOPE);
 +                  (GType) ((uintptr_t) CLUTTER_TYPE_FRAME | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
    g_signal_set_va_marshaller (stage_signals[AFTER_PAINT],
+                               G_TYPE_FROM_CLASS (gobject_class),
+                               _clutter_marshal_VOID__OBJECT_BOXEDv);
+@@ -1594,7 +1594,7 @@ clutter_stage_class_init (ClutterStageClass *klass)
+                   _clutter_marshal_VOID__OBJECT_BOXED,
+                   G_TYPE_NONE, 2,
+                   CLUTTER_TYPE_STAGE_VIEW,
+-                  CLUTTER_TYPE_FRAME | G_SIGNAL_TYPE_STATIC_SCOPE);
++                  (GType) ((uintptr_t) CLUTTER_TYPE_FRAME | (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE));
+   g_signal_set_va_marshaller (stage_signals[SKIPPED_PAINT],
                                G_TYPE_FROM_CLASS (gobject_class),
                                _clutter_marshal_VOID__OBJECT_BOXEDv);
 @@ -1614,7 +1614,7 @@ clutter_stage_class_init (ClutterStageClass *klass)
@@ -583,6 +592,30 @@ index c33bb52..6678665 100644
 +else
 +  x11_frames = disabler()
 +endif
+diff --git a/src/meson.build b/src/meson.build
+index 60970ce..8678795 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -163,6 +163,10 @@ mutter_sources = [
+   'backends/meta-color-store.h',
+   'backends/meta-clipboard-session.c',
+   'backends/meta-clipboard-session.h',
++  # Fil-C: the clipboard session above is unconditional and calls into this
++  # source, which upstream builds only with remote desktop.
++  'core/meta-selection-source-remote.c',
++  'core/meta-selection-source-remote.h',
+   'backends/meta-connector.c',
+   'backends/meta-connector.h',
+   'backends/meta-crtc-mode.c',
+@@ -470,8 +474,6 @@ if have_remote_desktop
+     'backends/meta-stream-window.h',
+     'backends/meta-stream.c',
+     'backends/meta-stream.h',
+-    'core/meta-selection-source-remote.c',
+-    'core/meta-selection-source-remote.h',
+   ]
+ endif
+ 
 diff --git a/src/meta-private-enum-types.c.in b/src/meta-private-enum-types.c.in
 index 55cd855..d190ebb 100644
 --- a/src/meta-private-enum-types.c.in
