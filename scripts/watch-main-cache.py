@@ -10,6 +10,8 @@ root, so each publisher run checks its closure for evictions, and main's
 disk images and container tarballs are the roots R2 keeps when this run
 prunes it. An output whose closure is missing now is republished to the
 cache that should hold it: Cachix, or R2 for the images and tarballs.
+Each output this host has is also a GC root here until main stops naming
+it, because Cachix evicts paths and only a local copy can put them back.
 Nothing is built. An advertised output this host does not have is reported, and the
 run fails, until the campaign builds it.
 
@@ -19,9 +21,12 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+
+ROOTS = "/var/lib/filnix-cache/main-roots"
 
 R2_ONLY = re.compile(r"/nix/store/[0-9a-z]{32}-filnix-(nixos-image|nixos-ami|[a-z0-9_-]+\.tar\.gz)\Z")
 
@@ -48,6 +53,21 @@ def plan(report, exists=os.path.exists):
             if output["missing"]:
                 (r2 if R2_ONLY.fullmatch(path) else cachix).add(path)
     return sorted(current), sorted(images), sorted(cachix), sorted(r2), sorted(unavailable)
+
+
+def keep(rev, paths, roots=ROOTS):
+    """Root main's outputs on this host, and drop the roots of older revisions.
+
+    An indirect root names the link's location, so each revision gets its own
+    directory rather than a renamed one."""
+    directory = os.path.join(roots, rev)
+    os.makedirs(directory, exist_ok=True)
+    if paths:
+        subprocess.run(["nix-store", "--realise", "--add-root", os.path.join(directory, "out"),
+                        *paths], check=True, stdout=subprocess.DEVNULL)
+    for name in os.listdir(roots):
+        if name != rev:
+            shutil.rmtree(os.path.join(roots, name))
 
 
 def publish(publisher, target, *arguments):
@@ -78,6 +98,7 @@ def main():
     print(json.dumps({"rev": rev, "current": len(current),
                       "republish_cachix": cachix, "republish_r2": r2,
                       "unavailable": unavailable}), flush=True)
+    keep(rev, sorted(set(current) | {p for p in images if os.path.exists(p)}))
     # Pruning keeps what main names in the same run.
     publish(args.publisher, "r2", "--prune", *flags("--extra-root", images),
             *flags("--republish-root", r2))

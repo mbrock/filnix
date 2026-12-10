@@ -22,6 +22,8 @@ packages.x86_64-linux.php85-staging-docker
 packages.x86_64-linux.bind-staging-dist
 packages.x86_64-linux.bind-staging-docker
 packages.x86_64-linux.filcc-staging
+# The Pages build's SWI-Prolog (scripts/ship-outputs.txt names it too).
+packages.x86_64-linux.site-swipl
 # zmark_shared on staging (docs/zmark-shared.md): its regressions, and the
 # PostgreSQL server built with -fzmark-shared.
 checks.x86_64-linux.staging-zmark-shared

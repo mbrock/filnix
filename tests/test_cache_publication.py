@@ -317,6 +317,14 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual((cachix, r2, unavailable), ([staging], [image], [gone]))
         self.assertTrue(publisher.R2_ONLY.pattern == watcher.R2_ONLY.pattern)
 
+    def test_watcher_covers_every_ship_gated_output(self):
+        # The watcher reads ci-outputs.txt; a gated output it misses is never
+        # repaired after an eviction, and the next push or Pages run fails.
+        scripts = Path(__file__).resolve().parents[1] / "scripts"
+        listed = lambda name: {line for line in (scripts / name).read_text().splitlines()
+                               if line and not line.startswith("#")}
+        self.assertLessEqual(listed("ship-outputs.txt"), listed("ci-outputs.txt"))
+
     def test_prune_keeps_closures_of_main_and_recent_roots_only(self):
         name = lambda c: '/nix/store/'+c*32+'-filnix-nixos-image'
         main, recent, old = name('m'), name('r'), name('o')
