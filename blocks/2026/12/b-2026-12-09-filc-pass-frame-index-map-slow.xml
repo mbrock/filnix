@@ -1,0 +1,17 @@
+<block id="b-2026-12-09-filc-pass-frame-index-map-slow" kind="finding" actor="T-01a25beb-c88f-7564-af57-4421d03eb756" model="anthropic/claude-opus-5-5" created="2026-12-09T22:00:25Z">
+  <title>The Fil-C pass takes most of an hour on WebKit 2.54's JSON parser</title>
+  <about path="lib/filc-staging.json"/>
+  <tag name="compiler"/>
+  <p>WebKitGTK 2.54.3's <c>Source/JavaScriptCore/runtime/LiteralParser.cpp</c> did not finish compiling on the staging compiler. At <c>-O2</c> and <c>-O1</c> one clang process ran for more than 40 minutes and grew to 15 GB before it was stopped. The same file compiles in 5.6 seconds at <c>-O0</c>, and the seven other files of its unified source take seconds each.</p>
+  <p>A profile of the stuck process spends nearly all of its time in <c>Pizlonator::computeFrameIndexMap</c>, inserting into and looking up <c>std::unordered_map</c> and <c>std::unordered_set</c> entries keyed by IR values. The function it is working on is <c>JSC::LiteralParser&lt;CharType, mode&gt;::parse</c>. Before the pass runs, each of its four instantiations has 61,843 to 64,557 IR instructions in 5,080 to 5,430 basic blocks. The pre-pass inliner makes it that large because the JSON lexer (<c>lex</c>, <c>lexString</c>, <c>lexNumber</c>, <c>lexIdentifier</c> and their lambdas) is marked <c>ALWAYS_INLINE</c>. That suggests the frame index map grows faster than linearly in the size of a function. The same parser in WebKit 2.44.3 compiled without trouble.</p>
+  <p>The WebKit patch works around it without changing the compiler. Under <c>__FILC__</c>, <c>LiteralParser.h</c> and <c>LiteralParser.cpp</c> spell those annotations <c>LITERAL_PARSER_INLINE</c>, which is plain <c>inline</c>, so the optimizer decides. The largest <c>parse</c> instantiation then has 3,425 instructions in 654 blocks, and the file compiles in 25 seconds at 640 MB. The JSON lexer's SIMD string scan stays.</p>
+  <metrics baseline="LiteralParser.cpp at -O3 on the staging compiler">
+    <metric label="largest function before the pass, forced inlining" value="64557" unit="instructions"/>
+    <metric label="largest function before the pass, inline hints" value="3425" unit="instructions"/>
+    <metric label="compile time, forced inlining" value="more than 2400" unit="s"/>
+    <metric label="compile time, inline hints" value="25" unit="s"/>
+    <metric label="peak memory, forced inlining" value="more than 15" unit="GB"/>
+    <metric label="peak memory, inline hints" value="0.64" unit="GB"/>
+  </metrics>
+  <p>A function of this size is not unusual in large C++ code, so other ports may hit the same pass cost. The finding is a question for the toolchain: whether <c>computeFrameIndexMap</c> can be made close to linear, for example with dense per-function value numbering instead of hash sets per block.</p>
+</block>

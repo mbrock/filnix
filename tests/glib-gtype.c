@@ -29,6 +29,28 @@ G_DEFINE_FLAGS_TYPE(FilnixFlags, filnix_flags,
                    G_DEFINE_ENUM_VALUE(1, "first"))
 #endif
 
+#ifndef __cplusplus
+/* A pointer and a hand-written GType set once through the plain macros,
+ * which pass the value as a gsize unless GLib keeps it a pointer. */
+static int *once_int(void) {
+    static int *p;
+    if (g_once_init_enter(&p)) {
+        int *v = g_new(int, 1);
+        *v = 42;
+        g_once_init_leave(&p, v);
+    }
+    return p;
+}
+static GType once_type(void) {
+    static GType type;
+    if (g_once_init_enter(&type))
+        g_once_init_leave(&type, g_type_register_static_simple(
+            G_TYPE_OBJECT, "FilnixOnce", sizeof(GObjectClass), NULL,
+            sizeof(GObject), NULL, 0));
+    return type;
+}
+#endif
+
 static gpointer exercise(gpointer unused) {
     (void)unused;
     for (int i = 0; i < 50; ++i) {
@@ -37,6 +59,10 @@ static gpointer exercise(gpointer unused) {
         g_assert_true(G_TYPE_CHECK_INSTANCE_TYPE(p, filnix_probe_get_type()));
         g_assert_true(g_type_is_a(filnix_probe_get_type(), filnix_face_get_type()));
         g_object_unref(p);
+#ifndef __cplusplus
+        g_assert_cmpint(*once_int(), ==, 42);
+        g_assert_true(g_type_fundamental(once_type()) == G_TYPE_OBJECT);
+#endif
         int value = 123;
         FilnixBox box = { &value };
         GValue boxed = G_VALUE_INIT;
