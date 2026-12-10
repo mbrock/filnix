@@ -24,6 +24,12 @@ SfiIr.vo: SfiIr.v backend
 SfiEmit.vo: SfiEmit.v SfiIr.vo backend
 	rocq compile $(FLAGS) SfiEmit.v
 
+WasmEncode.vo: WasmEncode.v
+	rocq compile $(FLAGS) WasmEncode.v
+
+SfiWasm.vo: SfiWasm.v SfiIr.vo WasmEncode.vo backend
+	rocq compile $(FLAGS) SfiWasm.v
+
 AnfNative.vo: AnfNative.v AnfLower.vo SfiIr.vo SfiEmit.vo
 	rocq compile $(FLAGS) AnfNative.v
 
@@ -50,7 +56,7 @@ anf-sfi-verify-elf: AnfSfiElfExtract.vo sfi_verify_elf_main.ml
 	cd extraction && ocamlfind ocamlopt -w -a -package zarith,unix -linkpkg \
 	  anf_sfi_elf.mli anf_sfi_elf.ml ../sfi_verify_elf_main.ml -o ../anf-sfi-verify-elf
 
-AnfExtract.vo: AnfExtract.v AnfLower.vo AnfNative.vo AnfSfiDecode.vo
+AnfExtract.vo: AnfExtract.v AnfLower.vo AnfNative.vo AnfSfiDecode.vo SfiWasm.vo
 	mkdir -p extraction
 	rocq compile $(FLAGS) AnfExtract.v
 
@@ -70,7 +76,7 @@ AnfSfiByteExec.vo: AnfSfiByteExec.v AnfSfi.vo AnfSfiValid.vo AnfSfiSound.vo AnfS
 AnfSfiElfSound.vo: AnfSfiElfSound.v AnfSfi.vo AnfSfiValid.vo AnfSfiSound.vo AnfSfiDisasm.vo AnfSfiEncodeSound.vo AnfSfiElfVerify.vo AnfSfiByteExec.vo
 	rocq compile $(FLAGS) AnfSfiElfSound.v
 
-SfiIrTest.vo: SfiIrTest.v SfiIr.vo SfiEmit.vo AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo AnfSfiElfVerify.vo
+SfiIrTest.vo: SfiIrTest.v SfiIr.vo SfiEmit.vo SfiWasm.vo AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo AnfSfiElfVerify.vo
 	rocq compile $(FLAGS) SfiIrTest.v
 
 AnfSfiExtract.vo: AnfSfiExtract.v AnfSfi.vo AnfSfiValid.vo

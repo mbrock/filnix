@@ -22,6 +22,7 @@ let
             ../anf/lower/tests
             ../anf/lower/native
             ../anf/lower/sfi_door
+            ../anf/lower/wasm
             ../anf/lower/shell.nix
             ../anf/lower/README.md
             ../rocq/theories/logic

@@ -8,7 +8,13 @@ From Stdlib Require Extraction ExtrOcamlBasic ExtrOcamlNativeString
 From Stdlib Require Import ZArith List.
 From Nanofil Require Import Term Maps.
 From Backend Require Import IrText.
-From Anf Require Import AnfLower AnfNative AnfSfiDecode.
+From Anf Require Import AnfLower AnfNative AnfSfiDecode SfiWasm.
+
+Definition lower_wasm (cs : list term) : res (list Z * counts) :=
+  match lower_anf_to_sfi_ir cs with
+  | Err e => Err e
+  | Ok (m, cnts) => Ok (emit_sfi_wasm m, cnts)
+  end.
 
 Extract Constant Maps.string_hash =>
   "(fun s h -> Big_int_Z.big_int_of_int
@@ -31,4 +37,4 @@ Extract Constant IrText.string_of_rev =>
      Bytes.unsafe_to_string b)".
 
 Set Extraction Output Directory "extraction".
-Extraction "anf_lower.ml" lower lower_native lower_native_lines verify_and_encode_so text_clauses.
+Extraction "anf_lower.ml" lower lower_native lower_native_lines lower_wasm verify_and_encode_so text_clauses.

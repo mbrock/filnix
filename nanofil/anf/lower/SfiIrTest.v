@@ -8,7 +8,7 @@
 
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Maps.
-From Anf Require Import SfiIr SfiEmit AnfSfi AnfSfiValid AnfSfiDecode AnfSfiElfVerify.
+From Anf Require Import SfiIr SfiEmit SfiWasm AnfSfi AnfSfiValid AnfSfiDecode AnfSfiElfVerify.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -104,4 +104,13 @@ Theorem demo_syscall_mutant_rejected :
   | ElfOk _ => false
   | ElfErr _ => true
   end = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** The standalone WebAssembly 32-bit backend compiles the same [demo_module]
+    into a binary module beginning with the standard `\0asm` magic bytes and
+    version `1`. *)
+Definition demo_wasm_bytes : list Z := emit_sfi_wasm demo_module.
+
+Theorem demo_wasm_magic :
+  firstn 8 demo_wasm_bytes = [0; 97; 115; 109; 1; 0; 0; 0].
 Proof. vm_compute. reflexivity. Qed.

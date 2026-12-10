@@ -943,8 +943,8 @@ Definition a_p (v : term) : term := TApp "arg" [TAtom "p"; v].
 Definition a_w (v : term) : term := TApp "arg" [TAtom "w"; v].
 
 (** The block b with the instructions is after its own. *)
-Definition b_emit (is : list term) (b : bc) : bc :=
-  mkbc (b_label b) (b_phis b) (rev_append is (b_insts b)) (b_env b) (b_yg b) (b_proofs b) (b_root b) (b_seg b) (b_budget b) (b_aproof b).
+Definition b_emit (ins : list term) (b : bc) : bc :=
+  mkbc (b_label b) (b_phis b) (rev_append ins (b_insts b)) (b_env b) (b_yg b) (b_proofs b) (b_root b) (b_seg b) (b_budget b) (b_aproof b).
 
 (** The block b with the λANF variable x now the IR value v. *)
 Definition b_bind (x : Z) (v : term) (b : bc) : bc :=
@@ -1262,8 +1262,8 @@ Definition seg_head (c : cl) (n : Z) (xs : list Z) (b : bc) (s : st) : res (bc *
     let s := add_edge (lname lcont) (b_label b) (b_yg b :: vs) s in
     let call rpn := TApp "call" [TAtom "void"; TApp "global" [TAtom "anf_lower_reserve"];
                                  TList [a_p t_arena; a_p rpn; a_w (cst n)]] in
-    let '(is, vs', yg', s) := around_gc vs call (b_yg b) s in
-    let s := finish (b_emit is (b_next (lname lslow) [] b)) (j_goto (lname lcont)) s in
+    let '(ins, vs', yg', s) := around_gc vs call (b_yg b) s in
+    let s := finish (b_emit ins (b_next (lname lslow) [] b)) (j_goto (lname lcont)) s in
     let s := add_edge (lname lcont) (lname lslow) (yg' :: vs') s in
     let (ks, s) := fresh_n (S (length vs)) s in
     let news := map (fun k => tmpv (tname k)) (tl ks) in
@@ -1289,11 +1289,11 @@ Fixpoint chain (v : term) (cases : list (Z * term)) (b : bc) (s : st) : st :=
 Definition box_dispatch (v : term) (boxes : list (Z * term)) (b : bc) (s : st) : st :=
   match boxes with
   | _ :: _ :: _ =>
-      let '(is, p, s) := addr_of_word v s in
+      let '(ins, p, s) := addr_of_word v s in
       let (kq, s) := fresh s in
       let (kh, s) := fresh s in
       let (ko, s) := fresh s in
-      let b := b_emit (is ++
+      let b := b_emit (ins ++
                        [i_let (tname kq) "a" (o_check 0 4 "read") [tmpv p];
                         i_let (tname kh) "w" (o_load 0) [tmpv (tname kq)];
                         i_let (tname ko) "w" (TAtom "and") [tmpv (tname kh); cst 255]]) b in
@@ -1355,8 +1355,8 @@ Definition callee (c : cl) (b : bc) (f : Z) (vs : list term) (s : st) : res (lis
       let? vf := val_of c b f in
       let n := length vs in
       let lo := match find (fun p => Nat.eqb (fst p) n) (cl_tbl c) with Some (_, lo) => lo | None => 0 end in
-      let '(is, k, s) := code_ptr n lo vf s in
-      Ok (is, tmpv k, vs, s)
+      let '(ins, k, s) := code_ptr n lo vf s in
+      Ok (ins, tmpv k, vs, s)
   end.
 
 (** The call instruction of the runtime's g with the roots' top rpn
@@ -1407,13 +1407,13 @@ Definition b_drop (b : bc) : bc :=
     computes it. Gives the block where the two meet, with the same
     variables, young index and reserved words and no proofs, and the
     value there. *)
-Definition fast_slow (is : list term) (ok v : term) (f : string) (args : list term)
+Definition fast_slow (ins : list term) (ok v : term) (f : string) (args : list term)
   (b : bc) (s : st) : bc * term * st :=
   let (ls, s) := fresh s in
   let (lj, s) := fresh s in
   let (kr, s) := fresh s in
   let (kc, s) := fresh s in
-  let b1 := b_emit is b in
+  let b1 := b_emit ins b in
   let s := finish b1 (j_branch ok (lname lj) (lname ls)) s in
   let s := add_edge (lname lj) (b_label b1) [v] s in
   let s := finish (b_emit [i_rt kc f args] (b_next (lname ls) [] b)) (j_goto (lname lj)) s in
@@ -1469,8 +1469,8 @@ Definition select01 (k : Z) (c : term) (w0 w1 : Z) (s : st) : list term * st :=
 (** The block b with x bound to the bool that the 0 or 1 of cv says. *)
 Definition bind_bool (c : cl) (x : Z) (cv : term) (b : bc) (s : st) : bc * st :=
   let (k, s) := fresh s in
-  let (is, s) := select01 k cv (cl_false c) (cl_true c) s in
-  (b_bind x (tv k) (b_emit is b), s).
+  let (ins, s) := select01 k cv (cl_false c) (cl_true c) s in
+  (b_bind x (tv k) (b_emit ins b), s).
 
 (** The block b with x bound to the comparison that r, -1, 0 or 1,
     says. *)
@@ -1508,7 +1508,7 @@ Definition int_ne (a b : term) (bc0 : bc) (s : st) : bc * term * st :=
     compute the value and whether it is right; else the runtime's f. *)
 Definition int_op1 (mk : term -> st -> list term * term * term * st) (f : string) (a : term)
   (b : bc) (s : st) : bc * term * st :=
-  let '(is, ok, v, s) := mk a s in fast_slow is ok v f [a] b s.
+  let '(ins, ok, v, s) := mk a s in fast_slow ins ok v f [a] b s.
 
 (** The successor: a an immediate other than the largest. *)
 Definition mk_succ (a : term) (s : st) : list term * term * term * st :=
@@ -1588,7 +1588,7 @@ Definition int_minmax (max : bool) (a b : term) (bc0 : bc) (s : st) : bc * term 
     (tv k2) (tv kv) (if max then "anf_p_max" else "anf_p_min") [a; b] bc0 s.
 
 (** The values at the indices is of vs. *)
-Definition pick (vs : list term) (is : list nat) : list term := map (fun i => nth i vs (cst 1)) is.
+Definition pick (vs : list term) (ins : list nat) : list term := map (fun i => nth i vs (cst 1)) ins.
 
 (** The block b with the inline primitive t on the values vs bound to
     x; [None] for a target lowered otherwise. *)
@@ -1675,13 +1675,13 @@ Definition role_dispatch (c : cl) (r0 : Z) (v : term) (arms : list (Z * term)) (
 (** The instructions that make k the `ascii` of the eight bools vs,
     lowest bit first: the immediate of its code. *)
 Definition ascii_insts (c : cl) (k : Z) (vs : list term) (s : st) : list term * st :=
-  let '(is, acc, _, s) :=
+  let '(ins, acc, _, s) :=
     fold_left (fun r v =>
-                 let '(is, acc, i, s) := r in
+                 let '(ins, acc, i, s) := r in
                  let (kb, s) := fresh s in let (ks, s) := fresh s in let (ko, s) := fresh s in
-                 (is ++ [i_c kb "eq" v (cst (cl_true c)); i_w ks "shl" [tv kb; cst i]; i_w ko "or" [acc; tv ks]],
+                 (ins ++ [i_c kb "eq" v (cst (cl_true c)); i_w ks "shl" [tv kb; cst i]; i_w ko "or" [acc; tv ks]],
                   tv ko, i + 1, s)) vs ([], cst 0, 1, s) in
-  (is ++ [i_w k "or" [acc; cst 1]], s).
+  (ins ++ [i_w k "or" [acc; cst 1]], s).
 
 (** The block b with the block whose header is hdr and whose fields
     are the values vs stored in the nursery's reserved words, bound to
@@ -1690,21 +1690,21 @@ Definition store_block (x hdr : Z) (vs : list term) (b : bc) (s : st) : bc * st 
   (* One check covers every word the stretch has reserved and not
      used, from the young index on; the blocks after this one in the
      block store through it too. *)
-  let '(is, q, used, s) :=
+  let '(ins, q, used, s) :=
     match b_aproof b with
     | Some (q, used) => ([], q, used, s)
     | None =>
-        let '(is, p, s) := addr_of_idx (b_yg b) s in
+        let '(ins, p, s) := addr_of_idx (b_yg b) s in
         let (kq, s) := fresh s in
-        (is ++ [i_let (tname kq) "a" (o_check 0 (4 * b_budget b) "write") [tmpv p]], tname kq, 0, s)
+        (ins ++ [i_let (tname kq) "a" (o_check 0 (4 * b_budget b) "write") [tmpv p]], tname kq, 0, s)
     end in
   let ar := Z.of_nat (length vs) in
   let (kx, s) := fresh s in
   let (ky, s) := fresh s in
-  let is := is ++ [i_store (4 * used) (cst hdr) q] ++ stores (4 * used + 4) vs q
+  let ins := ins ++ [i_store (4 * used) (cst hdr) q] ++ stores (4 * used + 4) vs q
                ++ [i_let (tname kx) "w" (TAtom "shl") [b_yg b; cst 1];
                    i_let (tname ky) "w" (TAtom "add") [b_yg b; cst (ar + 1)]] in
-  (b_alloc (tmpv (tname ky)) (ar + 1) q used (b_bind x (tmpv (tname kx)) (b_emit is b)), s).
+  (b_alloc (tmpv (tname ky)) (ar + 1) q used (b_bind x (tmpv (tname kx)) (b_emit ins b)), s).
 
 (** A call of the runtime's f on args that may collect, as [Eletapp]
     is: the live variables go to the shadow roots and come back, the
@@ -1713,9 +1713,9 @@ Definition collecting (c : cl) (x : Z) (f : string) (args : list term) (live : l
   (b : bc) (s : st) : res (bc * st) :=
   let? lvs := live_vals c b live in
   let (r, s) := fresh s in
-  let '(is, lvs', yg', s) := around_gc lvs (call_inst (tname r) (TApp "global" [TAtom f]) args) (b_yg b) s in
+  let '(ins, lvs', yg', s) := around_gc lvs (call_inst (tname r) (TApp "global" [TAtom f]) args) (b_yg b) s in
   let env := ZMap.add x (tmpv (tname r)) (rebind live lvs lvs' (b_env b)) in
-  let b := b_after env yg' (b_emit is b) in
+  let b := b_after env yg' (b_emit ins b) in
   seg_head c (Z.min (need c e) seg_cap) (x :: live) b s.
 
 (** The block b with x bound to the value of the represented
@@ -1741,8 +1741,8 @@ Definition represent (c : cl) (x r : Z) (vs : list term) (live : list Z) (e : ex
   | _ =>
       if r =? r_ascii then
         let (k, s) := fresh s in
-        let (is, s) := ascii_insts c k vs s in
-        Ok (b_bind x (tv k) (b_emit is b), s)
+        let (ins, s) := ascii_insts c k vs s in
+        Ok (b_bind x (tv k) (b_emit ins b), s)
       else Err "a represented constructor with the wrong number of fields"
   end.
 
@@ -1827,12 +1827,12 @@ Fixpoint gen (c : cl) (e : exp) (b : bc) (s : st) {struct e} : res st :=
       | Some q => gen c e' (b_bind x (tmpv (tname kx)) (b_emit [load q] b)) s
       | None =>
           let hi := 4 * (Z.max n (proj_max y e') + 2) in
-          let '(is, p, s) := addr_of_word vy s in
+          let '(ins, p, s) := addr_of_word vy s in
           let (kq, s) := fresh s in
-          let is := is ++
+          let ins := ins ++
                     [i_let (tname kq) "a" (o_check 0 hi "read") [tmpv p];
                      TApp "touch" [tmpv (tname kq)]; load (tname kq)] in
-          gen c e' (b_prove vy (tname kq) hi (b_bind x (tmpv (tname kx)) (b_emit is b))) s
+          gen c e' (b_prove vy (tname kq) hi (b_bind x (tmpv (tname kx)) (b_emit ins b))) s
       end
   | Ecase x arms =>
       let? vx := val_of c b x in
@@ -1849,10 +1849,10 @@ Fixpoint gen (c : cl) (e : exp) (b : bc) (s : st) {struct e} : res st :=
       let? (pre, g, args, s) := callee c b f vs s in
       let? lvs := live_vals c b live in
       let (r, s) := fresh s in
-      let '(is, lvs', yg', s) := around_lcall lvs r g args (b_yg b) s in
-      let is := pre ++ is in
+      let '(ins, lvs', yg', s) := around_lcall lvs r g args (b_yg b) s in
+      let ins := pre ++ ins in
       let env := ZMap.add x (tmpv (tname r)) (rebind live lvs lvs' (b_env b)) in
-      let b := b_after env yg' (b_emit is b) in
+      let b := b_after env yg' (b_emit ins b) in
       let? (b, s) := seg_head c (Z.min (need c e') seg_cap) (x :: live) b s in
       gen c e' b s
   | Eapp f _ ys =>
@@ -1876,8 +1876,8 @@ Fixpoint gen (c : cl) (e : exp) (b : bc) (s : st) {struct e} : res st :=
       end
   | Ehalt x =>
       let? v := val_of c b x in
-      let '(is, j, s) := pack_result (b_yg b) v s in
-      Ok (finish (b_emit is b) j s)
+      let '(ins, j, s) := pack_result (b_yg b) v s in
+      Ok (finish (b_emit ins b) j s)
   | Efun _ _ => Err "a nested Efun"
   | Eprim x p ys live e' =>
       if ZMap.mem x (cl_kv c) then gen c e' b s
@@ -1894,21 +1894,21 @@ Fixpoint gen (c : cl) (e : exp) (b : bc) (s : st) {struct e} : res st :=
           | Some (b, s) => gen c e' b s
           | None => Err ("a primitive with the wrong number of arguments: " ++ t)%string
           end
-      | Some (PRt f is) =>
-          let (k, s) := fresh s in gen c e' (b_bind x (tv k) (b_drop (b_emit [i_rt k f (pick vs is)] b))) s
-      | Some (PRtBool f is) =>
-          match String.eqb f "anf_p_str_eqb", pick vs is with
+      | Some (PRt f ins) =>
+          let (k, s) := fresh s in gen c e' (b_bind x (tv k) (b_drop (b_emit [i_rt k f (pick vs ins)] b))) s
+      | Some (PRtBool f ins) =>
+          match String.eqb f "anf_p_str_eqb", pick vs ins with
           | true, [a; w] =>
               let '(b, v, s) := str_eqb_inline a w b s in
               let (b, s) := bind_bool c x v b s in gen c e' b s
           | _, _ =>
               let (k, s) := fresh s in
-              let (b, s) := bind_bool c x (tv k) (b_drop (b_emit [i_rt k f (pick vs is)] b)) s in gen c e' b s
+              let (b, s) := bind_bool c x (tv k) (b_drop (b_emit [i_rt k f (pick vs ins)] b)) s in gen c e' b s
           end
-      | Some (PRtCmp f is) =>
+      | Some (PRtCmp f ins) =>
           let (k, s) := fresh s in
-          let (b, s) := bind_comparison c x (tv k) (b_drop (b_emit [i_rt k f (pick vs is)] b)) s in gen c e' b s
-      | Some (PPair f g is) =>
+          let (b, s) := bind_comparison c x (tv k) (b_drop (b_emit [i_rt k f (pick vs ins)] b)) s in gen c e' b s
+      | Some (PPair f g ins) =>
           (* Two calls that do not collect, then the pair in the
              nursery: its words are reserved first. *)
           let? (b, s) := if 3 <=? b_budget b then Ok (b, s)
@@ -1916,11 +1916,11 @@ Fixpoint gen (c : cl) (e : exp) (b : bc) (s : st) {struct e} : res st :=
           let? vs := vals c b ys in
           let (k1, s) := fresh s in
           let (k2, s) := fresh s in
-          let b := b_drop (b_emit [i_rt k1 f (pick vs is); i_rt k2 g (pick vs is)] b) in
+          let b := b_drop (b_emit [i_rt k1 f (pick vs ins); i_rt k2 g (pick vs ins)] b) in
           let (b, s) := store_block x (cl_pair c) [tv k1; tv k2] b s in
           gen c e' b s
-      | Some (PAlloc f is lists) =>
-          let args := pick vs is ++ (if lists then [cst (cl_nil c); cst (cl_cons c)] else []) in
+      | Some (PAlloc f ins lists) =>
+          let args := pick vs ins ++ (if lists then [cst (cl_nil c); cst (cl_cons c)] else []) in
           let? (b, s) := collecting c x f args live e' b s in
           gen c e' b s
       end
@@ -1982,7 +1982,7 @@ Definition gen_cluster (c : cl) (name linkage : string) (root : Z) (xs : list Z)
     the roots' top from the state, makes the pointer rp to the roots'
     top, runs is, makes the call g of lcall's with args, and stores the
     young index back before it returns the value. *)
-Definition c_entry (name : string) (ps : list term) (is : list term) (g : term) (args : list term) (s : st) : term :=
+Definition c_entry (name : string) (ps : list term) (ins : list term) (g : term) (args : list term) (s : st) : term :=
   let (q0, s) := fresh s in
   let (q1, s) := fresh s in
   let (yg, s) := fresh s in
@@ -2000,7 +2000,7 @@ Definition c_entry (name : string) (ps : list term) (is : list term) (g : term) 
                i_let (tname k2) "l" (TAtom "shl") [tmpv (tname k1); cst 2];
                i_let (tname k3) "l" (TAtom "add") [tmpv (tname k2); cst 64];
                i_flight (TAtom "rp") t_st (tmpv (tname k3))]
-              ++ is ++ call :: split
+              ++ ins ++ call :: split
               ++ [i_let (tname q1) "a" (o_check 0 4 "write") [t_st];
                   i_store 0 yg' (tname q1)] in
   let s := mkst (s_next s) (mkpb (TAtom "entry") [] body (j_ret (tmpv (tname r))) :: s_blocks s) (s_edges s) in
@@ -2025,8 +2025,8 @@ Definition dispatcher (n : nat) (lo : Z) : term :=
   let s := mkst 1 [] nm_empty in
   let (ks, s) := fresh_n n s in
   let args := map (fun k => tmpv (tname k)) ks in
-  let '(is, k, s) := code_ptr n lo (tmpv (TAtom "fid")) s in
-  c_entry ("anf_apply" ++ decimal (Z.of_nat n))%string (TAtom "fid" :: map tname ks) is (tmpv k) args s.
+  let '(ins, k, s) := code_ptr n lo (tmpv (TAtom "fid")) s in
+  c_entry ("anf_apply" ++ decimal (Z.of_nat n))%string (TAtom "fid" :: map tname ks) ins (tmpv k) args s.
 
 (** The table of arity n: the code of each function named, a null
     pointer for none (a call through it traps). *)
@@ -2664,11 +2664,11 @@ Example lower_constant :
                TApp "anf_body" [TApp "constr" [TInt 5; TInt 1; TList [];
                  TApp "constr" [TInt 6; TInt 2; TList [TInt 5; TInt 5]; TApp "halt" [TInt 6]]]]] with
   | Ok (TApp "module" [TList [TApp "func" [TAtom "anf_main"; _; _; _; _];
-                              TApp "func" [TAtom "anf_run"; _; _; _; TList [_; TApp "block" [_; _; TList is; TApp "rets" [_]]]];
+                              TApp "func" [TAtom "anf_run"; _; _; _; TList [_; TApp "block" [_; _; TList ins; TApp "rets" [_]]]];
                               TApp "data" [TAtom "anf_pool"; _; _; TList items]]], _) =>
       Some (hd (cst 0) (flat_map (fun i => match i with
                                           | TApp "let" [_; TAtom "l"; TApp "ext" [_]; TList [a]] => [a]
-                                          | _ => [] end) is),
+                                          | _ => [] end) ins),
             map (fun i => match i with TApp "item" [_; TApp "const" [TInt w]] => w | _ => -1 end) items)
   | _ => None
   end = Some (TApp "const" [TInt 2], [3; 2048; 1; 1]).
@@ -2727,11 +2727,11 @@ Example lower_cons :
   | Ok (TApp "module" [TList [_; _; TApp "func" [_; _; _; _; TList blocks]]], _) =>
       Some (length blocks,
             length (filter (fun bl => match bl with
-                                     | TApp "block" [_; _; TList is; _] =>
+                                     | TApp "block" [_; _; TList ins; _] =>
                                          existsb (fun i => match i with
                                                            | TApp "call" [_; TApp "global" [TAtom "anf_lower_reserve"]; _] => true
                                                            | _ => false
-                                                           end) is
+                                                           end) ins
                                      | _ => false
                                      end) blocks))
   | _ => None

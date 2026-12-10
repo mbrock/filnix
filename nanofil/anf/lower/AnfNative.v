@@ -54,8 +54,8 @@ Fixpoint nfresh_bn (n : nat) (s : nst) : list Z * nst :=
   | S n' => let (k, s) := nfresh_b s in let (ks, s) := nfresh_bn n' s in (k :: ks, s)
   end.
 
-Definition nb_emit (is : list ninst) (b : nbc) : nbc :=
-  mknbc (nb_cur b) (nb_cphis b) (rev_append is (nb_cinsts b))
+Definition nb_emit (ins : list ninst) (b : nbc) : nbc :=
+  mknbc (nb_cur b) (nb_cphis b) (rev_append ins (nb_cinsts b))
         (nb_env b) (nb_root b) (nb_seg b) (nb_budget b) (nb_ccold b) (nb_fheads b).
 
 Definition nb_bind (x : Z) (v : nop) (b : nbc) : nbc :=
@@ -172,13 +172,13 @@ Definition nseg_head (c : cl) (n : Z) (xs : list Z) (b : nbc) (s : nst) : res (n
     Ok (nb_set_budget n (nb_after (nrebind xs vs news (nb_env b))
                                   (nb_next lcont ks (nb_ccold b) b)), s).
 
-Definition nfast_slow (is : list ninst) (ok v : nop) (f : string) (args : list nop)
+Definition nfast_slow (ins : list ninst) (ok v : nop) (f : string) (args : list nop)
   (b : nbc) (s : nst) : nbc * nop * nst :=
   let (ls, s) := nfresh_b s in
   let (lj, s) := nfresh_b s in
   let (kr, s) := nfresh_v s in
   let (kc, s) := nfresh_v s in
-  let b1 := nb_emit is b in
+  let b1 := nb_emit ins b in
   (* Branch to ls when ok == 0; fall through to lj with v. *)
   let (lf, s) := nfresh_b s in
   let s := nfinish b1 (NBranch ok lf ls) s in
@@ -232,8 +232,8 @@ Definition nselect01 (k : Z) (c : nop) (w0 w1 : Z) (s : nst) : list ninst * nst 
 
 Definition nbind_bool (c : cl) (x : Z) (cv : nop) (b : nbc) (s : nst) : nbc * nst :=
   let (k, s) := nfresh_v s in
-  let (is, s) := nselect01 k cv (cl_false c) (cl_true c) s in
-  (nb_bind x (NV k) (nb_emit is b), s).
+  let (ins, s) := nselect01 k cv (cl_false c) (cl_true c) s in
+  (nb_bind x (NV k) (nb_emit ins b), s).
 
 Definition nbind_comparison (c : cl) (x : Z) (r : nop) (b : nbc) (s : nst) : nbc * nst :=
   let (kl, s) := nfresh_v s in let (kg, s) := nfresh_v s in
@@ -259,7 +259,7 @@ Definition nint_ne (a b : nop) (bc0 : nbc) (s : nst) : nbc * nop * nst :=
 
 Definition nint_op1 (mk : nop -> nst -> list ninst * nop * nop * nst) (f : string) (a : nop)
   (b : nbc) (s : nst) : nbc * nop * nst :=
-  let '(is, ok, v, s) := mk a s in nfast_slow is ok v f [a] b s.
+  let '(ins, ok, v, s) := mk a s in nfast_slow ins ok v f [a] b s.
 
 Definition nmk_succ (a : nop) (s : nst) : list ninst * nop * nop * nst :=
   let (k1, s) := nfresh_v s in let (k2, s) := nfresh_v s in
@@ -329,8 +329,8 @@ Definition nint_minmax (max : bool) (a b : nop) (bc0 : nbc) (s : nst) : nbc * no
      NNeg km (NV kc); NAlu kd ASub a b; NAlu ka AAnd (NV kd) (NV km); NAlu kv AAdd b (NV ka)]
     (NV k2) (NV kv) (if max then "anf_p_max"%string else "anf_p_min"%string) [a; b] bc0 s.
 
-Definition npick (vs : list nop) (is : list nat) : list nop :=
-  map (fun i => nth i vs (NC 1)) is.
+Definition npick (vs : list nop) (ins : list nat) : list nop :=
+  map (fun i => nth i vs (NC 1)) ins.
 
 Definition nprim_inline (c : cl) (t : string) (x : Z) (vs : list nop) (b : nbc) (s : nst)
   : option (nbc * nst) :=
@@ -430,24 +430,24 @@ Definition nrole_dispatch (c : cl) (r0 : Z) (v : nop) (arms : list (Z * Z)) (b :
     nfinish b3 (NBranch pos (arm r_Zpos) (arm r_Zneg)) s.
 
 Definition nascii_insts (c : cl) (k : Z) (vs : list nop) (s : nst) : list ninst * nst :=
-  let '(is, acc, _, s) :=
+  let '(ins, acc, _, s) :=
     fold_left (fun r v =>
-                 let '(is, acc, i, s) := r in
+                 let '(ins, acc, i, s) := r in
                  let (kb, s) := nfresh_v s in let (ks, s) := nfresh_v s in let (ko, s) := nfresh_v s in
-                 (is ++ [NCmp kb CEq v (NC (cl_true c)); NAlu ks AShl (NV kb) (NC i); NAlu ko AOr acc (NV ks)],
+                 (ins ++ [NCmp kb CEq v (NC (cl_true c)); NAlu ks AShl (NV kb) (NC i); NAlu ko AOr acc (NV ks)],
                   NV ko, i + 1, s)) vs ([], NC 0, 1, s) in
-  (is ++ [NAlu k AOr acc (NC 1)], s).
+  (ins ++ [NAlu k AOr acc (NC 1)], s).
 
 Definition ncollecting (c : cl) (x : Z) (f : string) (args : list nop) (live : list Z) (e : exp)
   (b : nbc) (s : nst) : res (nbc * nst) :=
   let? lvs := nlive_vals c b live in
   let (r, s) := nfresh_v s in
   let (ks, s) := nfresh_vn (length lvs) s in
-  let is := nstore_roots 0 lvs
+  let ins := nstore_roots 0 lvs
             ++ [NCallRt (Some r) f args (Z.of_nat (length lvs)) true]
             ++ nload_roots 0 ks in
   let env := ZMap.add x (NV r) (nrebind live lvs (map NV ks) (nb_env b)) in
-  let b := nb_after env (nb_emit is b) in
+  let b := nb_after env (nb_emit ins b) in
   nseg_head c (Z.min (need c e) seg_cap) (x :: live) b s.
 
 Definition nrepresent (c : cl) (x r : Z) (vs : list nop) (live : list Z) (e : exp) (b : nbc) (s : nst)
@@ -469,8 +469,8 @@ Definition nrepresent (c : cl) (x r : Z) (vs : list nop) (live : list Z) (e : ex
   | _ =>
       if r =? r_ascii then
         let (k, s) := nfresh_v s in
-        let (is, s) := nascii_insts c k vs s in
-        Ok (nb_bind x (NV k) (nb_emit is b), s)
+        let (ins, s) := nascii_insts c k vs s in
+        Ok (nb_bind x (NV k) (nb_emit ins b), s)
       else Err "a represented constructor with the wrong number of fields"%string
   end.
 
@@ -584,9 +584,9 @@ Fixpoint ngen (nc : ncl) (e : exp) (b : nbc) (s : nst) {struct e} : res nst :=
             let '(lo, cnt) := ntbl_lookup nc n in
             Ok (NCallInd r n lo cnt vf vs nr)
         end in
-      let is := nstore_roots 0 lvs ++ [call_i] ++ nload_roots 0 ks in
+      let ins := nstore_roots 0 lvs ++ [call_i] ++ nload_roots 0 ks in
       let env := ZMap.add x (NV r) (nrebind live lvs (map NV ks) (nb_env b)) in
-      let b := nb_after env (nb_emit is b) in
+      let b := nb_after env (nb_emit ins b) in
       let? (b, s) := nseg_head c (Z.min (need c e') seg_cap) (x :: live) b s in
       ngen nc e' b s
   | Eapp f _ ys =>
@@ -631,26 +631,26 @@ Fixpoint ngen (nc : ncl) (e : exp) (b : nbc) (s : nst) {struct e} : res nst :=
           | Some (b, s) => ngen nc e' b s
           | None => Err ("a primitive with the wrong number of arguments: " ++ t)%string
           end
-      | Some (PRt f is) =>
+      | Some (PRt f ins) =>
           let (k, s) := nfresh_v s in
-          ngen nc e' (nb_bind x (NV k) (nb_emit [NCallRt (Some k) f (npick vs is) 0 false] b)) s
-      | Some (PRtBool f is) =>
-          match String.eqb f "anf_p_str_eqb"%string, npick vs is with
+          ngen nc e' (nb_bind x (NV k) (nb_emit [NCallRt (Some k) f (npick vs ins) 0 false] b)) s
+      | Some (PRtBool f ins) =>
+          match String.eqb f "anf_p_str_eqb"%string, npick vs ins with
           | true, [a; w] =>
               let '(b, v, s) := nstr_eqb_inline a w b s in
               let (b, s) := nbind_bool c x v b s in ngen nc e' b s
           | _, _ =>
               let (k, s) := nfresh_v s in
               let (b, s) := nbind_bool c x (NV k)
-                              (nb_emit [NCallRt (Some k) f (npick vs is) 0 false] b) s in
+                              (nb_emit [NCallRt (Some k) f (npick vs ins) 0 false] b) s in
               ngen nc e' b s
           end
-      | Some (PRtCmp f is) =>
+      | Some (PRtCmp f ins) =>
           let (k, s) := nfresh_v s in
           let (b, s) := nbind_comparison c x (NV k)
-                          (nb_emit [NCallRt (Some k) f (npick vs is) 0 false] b) s in
+                          (nb_emit [NCallRt (Some k) f (npick vs ins) 0 false] b) s in
           ngen nc e' b s
-      | Some (PPair f g is) =>
+      | Some (PPair f g ins) =>
           let? (b, s) := if 3 <=? nb_budget b then Ok (b, s)
                           else nseg_head c (Z.max 3 (Z.min (need c e) seg_cap)) (fv_exp e) b s in
           let? vs := nvals c b ys in
@@ -659,12 +659,12 @@ Fixpoint ngen (nc : ncl) (e : exp) (b : nbc) (s : nst) {struct e} : res nst :=
           let (kp, s) := nfresh_v s in
           let b := nb_set_budget (nb_budget b - 3)
                      (nb_bind x (NV kp)
-                        (nb_emit [NCallRt (Some k1) f (npick vs is) 0 false;
-                                  NCallRt (Some k2) g (npick vs is) 0 false;
+                        (nb_emit [NCallRt (Some k1) f (npick vs ins) 0 false;
+                                  NCallRt (Some k2) g (npick vs ins) 0 false;
                                   NAllocBox kp (cl_pair c) [NV k1; NV k2]] b)) in
           ngen nc e' b s
-      | Some (PAlloc f is lists) =>
-          let args := npick vs is ++ (if lists then [NC (cl_nil c); NC (cl_cons c)] else []) in
+      | Some (PAlloc f ins lists) =>
+          let args := npick vs ins ++ (if lists then [NC (cl_nil c); NC (cl_cons c)] else []) in
           let? (b, s) := ncollecting c x f args live e' b s in
           ngen nc e' b s
       end

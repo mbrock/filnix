@@ -105,4 +105,24 @@ let () =
                    Out_channel.close oc;
                    Printf.eprintf "anf-lower --native-sfi-so: SFI OK, wrote %s (%d bytes; %d funcs, %d blocks, %d fids)\n"
                      out_so n c.n_functions c.n_blocks c.n_fids)
-  | _ -> prerr_endline "usage: anf-lower [--native-sfi | --native-sfi-so FILE.ir OUT.so] FILE.ir"; exit 2
+  | [| _; "--wasm"; f; out_wasm |] ->
+      (match text_clauses (file_text f) [] [] with
+       | None -> prerr_endline ("anf-lower: the clauses of " ^ f ^ " are not read"); exit 1
+       | Some cs ->
+           match lower_wasm cs with
+           | Err why -> prerr_endline ("anf-lower: " ^ why); exit 1
+           | Ok (bs, c) ->
+               let n = List.length bs in
+               let buf = Bytes.create n in
+               let rec fill i = function
+                 | [] -> ()
+                 | x :: r ->
+                     Bytes.unsafe_set buf i (Char.chr (Big_int_Z.int_of_big_int x land 0xff));
+                     fill (i + 1) r in
+               fill 0 bs;
+               let oc = Out_channel.open_bin out_wasm in
+               Out_channel.output_bytes oc buf;
+               Out_channel.close oc;
+               Printf.eprintf "anf-lower --wasm: wrote %s (%d bytes; %d funcs, %d blocks, %d fids)\n"
+                 out_wasm n c.n_functions c.n_blocks c.n_fids)
+  | _ -> prerr_endline "usage: anf-lower [--native-sfi FILE.ir | --native-sfi-so FILE.ir OUT.so | --wasm FILE.ir OUT.wasm] FILE.ir"; exit 2
