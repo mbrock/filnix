@@ -30,6 +30,7 @@ Inductive operand : Type :=
 | OReg (r : string) (* `%R` *)
 | OMem (d : lit) (b : string) (* `D(%B)`, D omitted when it is 0 *)
 | OMemIndex (d : lit) (b i : string) (* `D(%B,%I)`, D omitted when it is 0 *)
+| OMemScale (d : lit) (b i : string) (s : Z) (* `D(%B,%I,S)`, D omitted when it is 0 *)
 | ORip (e : expr) (* `E(%rip)` *)
 | OGotpcrel (s : lit) (* `S@GOTPCREL(%rip)` *)
 | OPlt (s : lit) (* `S@PLT` *)
@@ -122,6 +123,7 @@ Fixpoint operand_parts (o : operand) (k : parts) : parts :=
   | OReg r => "%" :: r :: k
   | OMem d b => disp_parts d ("(%" :: b :: ")" :: k)
   | OMemIndex d b i => disp_parts d ("(%" :: b :: ",%" :: i :: ")" :: k)
+  | OMemScale d b i s => disp_parts d ("(%" :: b :: ",%" :: i :: "," :: decimal s :: ")" :: k)
   | ORip e => expr_parts e ("(%rip)" :: k)
   | OGotpcrel s => lit_text s :: "@GOTPCREL(%rip)" :: k
   | OPlt s => lit_text s :: "@PLT" :: k

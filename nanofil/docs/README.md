@@ -48,6 +48,11 @@ about it.
   CertiRocq's λANF directly to nanofil IR over a 32-bit integer arena,
   so pure Gallina modules share the checked IR and backend without C++
   or per-cell capabilities.
+- [Proof-certified SFI for arena-confined code](sfi.md): compiling
+  arena-confined code through a standalone 32-bit SFI IR into structured
+  x86-64 lines, certifying memory isolation with a Rocq-proved verifier,
+  and linking loadable shared objects directly through `Backend.Encode`
+  and `Backend.Elf`.
 - [Campaign 7: trap-obligation census](trap-census.md): what the compiler
   left for the proof to check in GNU Hello.
 - [Contracts at the zsys_ boundary](zsys.md): an exploration of

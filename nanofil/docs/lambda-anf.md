@@ -77,8 +77,11 @@ dual-substrate compiler:
 > Milestones M0–M3 are built and measured. M4 now provides
 > [an in-process compiler library](../anf/lib/), including
 > [a Gallina regex compiler](../anf/rx/).
-> M4's three-stage bootstrap and M5's proofs remain ahead. Section 7
-> separates the measurements from the remaining hypotheses.
+> [Proof-certified SFI for arena-confined code](sfi.md) describes the
+> follow-on native x86-64 SFI target and Rocq-proved isolation verifier
+> over the same 32-bit arena. M4's three-stage bootstrap and M5's proofs
+> remain ahead. Section 7 separates the measurements from the remaining
+> hypotheses.
 
 ## 1. Why routing Gallina through C++ or C hurts
 

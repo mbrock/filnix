@@ -1,5 +1,7 @@
-# Build the λANF lowering (AnfLower.v) and its driver ./anf-lower.
+# Build the λANF lowering (AnfLower.v / AnfNative.v), its driver ./anf-lower,
+# and the Rocq-proved x86-64 SFI verifier ./anf-sfi-verify.
 #   make            compile, extract, link ./anf-lower
+#   make sfi        prove AnfSfiSound.vo, extract, link ./anf-sfi-verify
 #   make clean
 # Needs rocq, the Rocq stdlib, ocamlfind and zarith, as the Gallina
 # backend does (rocq/backend/Makefile, whose files it imports).
@@ -8,13 +10,33 @@ FLAGS = -R ../../rocq/theories Nanofil -R $(BACKEND) Backend -R . Anf
 
 all: anf-lower
 
+sfi: anf-sfi-verify AnfSfiSound.vo SfiIrTest.vo
+
 backend:
-	$(MAKE) -C $(BACKEND) Text.vo Order.vo IrText.vo ../theories/core/Maps.vo
+	$(MAKE) -C $(BACKEND) Text.vo Order.vo IrText.vo Asm.vo Encode.vo Elf.vo Amd64Word.vo Amd64Memory.vo ../theories/core/Maps.vo
 
 AnfLower.vo: AnfLower.v backend
 	rocq compile $(FLAGS) AnfLower.v
 
-AnfExtract.vo: AnfExtract.v AnfLower.vo
+SfiIr.vo: SfiIr.v backend
+	rocq compile $(FLAGS) SfiIr.v
+
+SfiEmit.vo: SfiEmit.v SfiIr.vo backend
+	rocq compile $(FLAGS) SfiEmit.v
+
+AnfNative.vo: AnfNative.v AnfLower.vo SfiIr.vo SfiEmit.vo
+	rocq compile $(FLAGS) AnfNative.v
+
+AnfSfi.vo: AnfSfi.v backend
+	rocq compile $(FLAGS) AnfSfi.v
+
+AnfSfiValid.vo: AnfSfiValid.v AnfSfi.vo
+	rocq compile $(FLAGS) AnfSfiValid.v
+
+AnfSfiDecode.vo: AnfSfiDecode.v AnfSfi.vo AnfSfiValid.vo
+	rocq compile $(FLAGS) AnfSfiDecode.v
+
+AnfExtract.vo: AnfExtract.v AnfLower.vo AnfNative.vo AnfSfiDecode.vo
 	mkdir -p extraction
 	rocq compile $(FLAGS) AnfExtract.v
 
@@ -22,7 +44,21 @@ anf-lower: AnfExtract.vo main.ml
 	cd extraction && ocamlfind ocamlopt -w -a -package zarith -linkpkg \
 	  anf_lower.mli anf_lower.ml ../main.ml -o ../anf-lower
 
-clean:
-	rm -rf *.vo *.vok *.vos *.glob .*.aux anf-lower extraction
+AnfSfiSound.vo: AnfSfiSound.v AnfSfi.vo AnfSfiValid.vo
+	rocq compile $(FLAGS) AnfSfiSound.v
 
-.PHONY: all backend clean
+SfiIrTest.vo: SfiIrTest.v SfiIr.vo SfiEmit.vo AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo
+	rocq compile $(FLAGS) SfiIrTest.v
+
+AnfSfiExtract.vo: AnfSfiExtract.v AnfSfi.vo AnfSfiValid.vo
+	mkdir -p extraction
+	rocq compile $(FLAGS) AnfSfiExtract.v
+
+anf-sfi-verify: AnfSfiExtract.vo sfi_verify_main.ml
+	cd extraction && ocamlfind ocamlopt -w -a -package zarith,unix -linkpkg \
+	  anf_sfi.mli anf_sfi.ml ../sfi_verify_main.ml -o ../anf-sfi-verify
+
+clean:
+	rm -rf *.vo *.vok *.vos *.glob .*.aux anf-lower anf-sfi-verify extraction
+
+.PHONY: all sfi backend clean

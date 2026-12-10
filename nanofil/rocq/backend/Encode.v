@@ -248,7 +248,7 @@ Inductive ripk := RPlain | RGot | RTpoff.
     register numbers; or RIP-relative, to a symbol plus an addend or
     to a number alone. *)
 Inductive mem :=
-| MBase (d b : Z) (i : option Z)
+| MBase (d b : Z) (i : option (Z * Z))
 | MRip (k : ripk) (s : option string) (a : Z).
 
 Inductive opnd :=
@@ -277,6 +277,13 @@ Definition gp64 (r : string) : option Z :=
   | _ => None
   end.
 
+Definition sib_scale (s : Z) : option Z :=
+  if s =? 1 then Some 0
+  else if s =? 2 then Some 1
+  else if s =? 4 then Some 2
+  else if s =? 8 then Some 3
+  else None.
+
 Fixpoint dec (o : operand) : option opnd :=
   match o with
   | OImm e => match flat e with Some (None, n) => Some (PImm n) | _ => None end
@@ -284,8 +291,14 @@ Fixpoint dec (o : operand) : option opnd :=
   | OMem (LInt d) b => option_map (fun n => PMem false (MBase d n None)) (gp64 b)
   | OMemIndex (LInt d) b i =>
       match gp64 b, gp64 i with
-      | Some nb, Some ni => if ni =? 4 then None else Some (PMem false (MBase d nb (Some ni)))
+      | Some nb, Some ni => if ni =? 4 then None else Some (PMem false (MBase d nb (Some (ni, 0))))
       | _, _ => None
+      end
+  | OMemScale (LInt d) b i s =>
+      match gp64 b, gp64 i, sib_scale s with
+      | Some nb, Some ni, Some ss =>
+          if ni =? 4 then None else Some (PMem false (MBase d nb (Some (ni, ss))))
+      | _, _, _ => None
       end
   | ORip e => option_map (fun p => PMem false (MRip RPlain (fst p) (snd p))) (flat e)
   | OGotpcrel (LSym s) => Some (PMem false (MRip RGot (Some s) 0))
@@ -392,10 +405,10 @@ Definition modrm (reg : Z) (r : rm) : modrm_out :=
       let (md, ds) := disp_mod d bb in
       if bb =? 4 then mkmo (md * 64 + rg + 4 :: 36 :: ds) false (8 <=? b) None
       else mkmo (md * 64 + rg + bb :: ds) false (8 <=? b) None
-  | RmMem (MBase d b (Some i)) =>
+  | RmMem (MBase d b (Some (i, ss))) =>
       let bb := Z.land b 7 in
       let (md, ds) := disp_mod d bb in
-      mkmo (md * 64 + rg + 4 :: Z.land i 7 * 8 + bb :: ds) (8 <=? i) (8 <=? b) None
+      mkmo (md * 64 + rg + 4 :: ss * 64 + Z.land i 7 * 8 + bb :: ds) (8 <=? i) (8 <=? b) None
   | RmMem (MRip _ None a) => mkmo (rg + 5 :: le4 a) false false None
   | RmMem (MRip k (Some s) a) => mkmo [rg + 5; 0; 0; 0; 0] false false (Some (1, k, s, a))
   end.

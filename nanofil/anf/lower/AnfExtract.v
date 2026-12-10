@@ -5,10 +5,10 @@
 
 From Stdlib Require Extraction ExtrOcamlBasic ExtrOcamlNativeString
   ExtrOcamlZBigInt ExtrOcamlNatInt.
-From Stdlib Require Import ZArith.
+From Stdlib Require Import ZArith List.
 From Nanofil Require Import Term Maps.
 From Backend Require Import IrText.
-From Anf Require Import AnfLower.
+From Anf Require Import AnfLower AnfNative AnfSfiDecode.
 
 Extract Constant Maps.string_hash =>
   "(fun s h -> Big_int_Z.big_int_of_int
@@ -17,6 +17,7 @@ Extract Constant Z.to_nat =>
   "(fun z -> if Big_int_Z.sign_big_int z <= 0 then 0 else Big_int_Z.int_of_big_int z)".
 Extract Constant Z.of_nat => "Big_int_Z.big_int_of_int".
 Extract Inlined Constant length => "List.length".
+Extract Inlined Constant rev => "List.rev".
 Extract Constant IrText.code => "Char.code".
 Extract Constant IrText.byte => "Char.chr".
 Extract Constant IrText.string_of_rev =>
@@ -30,4 +31,4 @@ Extract Constant IrText.string_of_rev =>
      Bytes.unsafe_to_string b)".
 
 Set Extraction Output Directory "extraction".
-Extraction "anf_lower.ml" lower text_clauses.
+Extraction "anf_lower.ml" lower lower_native lower_native_lines verify_and_encode_so text_clauses.

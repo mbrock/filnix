@@ -66,4 +66,43 @@ let () =
                List.iter (fun it -> term b it; Buffer.add_string b ".\n"; Buffer.output_buffer stdout b;
                            Buffer.clear b) items
            | Ok _ -> prerr_endline "anf-lower: not a module"; exit 1)
-  | _ -> prerr_endline "usage: anf-lower FILE.ir"; exit 2
+  | [| _; "--native-sfi"; f |] ->
+      (match text_clauses (file_text f) [] [] with
+       | None -> prerr_endline ("anf-lower: the clauses of " ^ f ^ " are not read"); exit 1
+       | Some cs ->
+           match lower_native cs with
+           | Err why -> prerr_endline ("anf-lower: " ^ why); exit 1
+           | Ok (chunks, c) ->
+               Printf.eprintf "anf-lower --native-sfi: %d functions, %d as blocks, %d with fids\n"
+                 c.n_functions c.n_blocks c.n_fids;
+               let b = Buffer.create (1 lsl 16) in
+               List.iter (fun ps ->
+                 List.iter (Buffer.add_string b) ps;
+                 Buffer.output_buffer stdout b;
+                 Buffer.clear b) chunks)
+  | [| _; "--native-sfi-so"; f; out_so |] ->
+      (match text_clauses (file_text f) [] [] with
+       | None -> prerr_endline ("anf-lower: the clauses of " ^ f ^ " are not read"); exit 1
+       | Some cs ->
+           match lower_native_lines cs with
+           | Err why -> prerr_endline ("anf-lower: " ^ why); exit 1
+           | Ok (lines, c) ->
+               match verify_and_encode_so lines with
+               | Inr why ->
+                   prerr_endline ("anf-lower --native-sfi-so: " ^ why);
+                   exit 1
+               | Inl bs ->
+                   let n = List.length bs in
+                   let buf = Bytes.create n in
+                   let rec fill i = function
+                     | [] -> ()
+                     | x :: r ->
+                         Bytes.unsafe_set buf i (Char.chr (Big_int_Z.int_of_big_int x land 0xff));
+                         fill (i + 1) r in
+                   fill 0 bs;
+                   let oc = Out_channel.open_bin out_so in
+                   Out_channel.output_bytes oc buf;
+                   Out_channel.close oc;
+                   Printf.eprintf "anf-lower --native-sfi-so: SFI OK, wrote %s (%d bytes; %d funcs, %d blocks, %d fids)\n"
+                     out_so n c.n_functions c.n_blocks c.n_fids)
+  | _ -> prerr_endline "usage: anf-lower [--native-sfi | --native-sfi-so FILE.ir OUT.so] FILE.ir"; exit 2

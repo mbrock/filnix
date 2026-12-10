@@ -2511,11 +2511,23 @@ Definition simplify (anon : list (Z * Z)) (fds : list fdef) (main : exp) (next :
                  mfv (ZMap.empty unit) in
   (map fst (filter (fun p => ZMap.mem (fd_f (fst p)) reach) fds), main).
 
-(** The module of the program the tap's clauses cs describe: an
-    exported `anf_main(arena, st)` that runs the program and returns
-    its value, an IR function for each cluster, a dispatcher for each
-    arity a closure is called with, and the pool of its constants. *)
-Definition lower (cs : list term) : res (term * counts) :=
+(** The analyzed program ready for either IR or native SFI code generation. *)
+Record prepared := mkprep {
+  pr_cl : cl;
+  pr_main : exp;
+  pr_fds : list fdef;
+  pr_rootf : Z -> Z;
+  pr_members : Z -> list fdef;
+  pr_name_of : Z -> string;
+  pr_arities : list nat;
+  pr_esc_fds : list fdef;
+  pr_tbl_lo : nat -> Z;
+  pr_pool : pool;
+  pr_counts : counts
+}.
+
+(** Read, simplify, cluster, assign fids, and pool constants for the tap clauses cs. *)
+Definition prepare (cs : list term) : res prepared :=
   let? p := read_clauses cs (mkprog [] [] [] None) in
   let? body := match p_body p with Some e => Ok e | None => Err "no anf_body" end in
   let? bound := binders body (ZMap.empty unit) in
@@ -2609,23 +2621,34 @@ Definition lower (cs : list term) : res (term * counts) :=
                   (cw "comparison"%string "Eq"%string 1) (cw "comparison"%string "Lt"%string 3) (cw "comparison"%string "Gt"%string 5)
                   (cw "list"%string "nil"%string 1) (ctor_header (p_ctors p) "list" "cons" 2048)
                   (ctor_header (p_ctors p) "prod" "pair" 2048) poolw (map (fun n => (n, tbl_lo n)) arities) in
-    let? main_fn := gen_cluster c "anf_run" "local" 0 [] main (members 0) in
-    let? fn_items :=
-      fold_right (fun fd acc =>
-                    let? items := acc in
-                    let f := fd_f fd in
-                    if rootf f =? f then
-                      let? it := gen_cluster c (name_of f) "local" f (fd_xs fd) (fd_body fd) (members f) in
-                      Ok (it :: items)
-                    else Ok items) (Ok []) fds in
-    let disps := map (fun n => dispatcher n (tbl_lo n)) arities in
-    let tables := map (fun n => table_item n (map (fun fd => name_of (fd_f fd))
-                                                  (filter (fun fd => Nat.eqb (length (fd_xs fd)) n) esc_fds)))
-                      arities in
-    Ok (TApp "module" [TList (main_entry poolw :: main_fn :: fn_items ++ disps ++ tables
-                              ++ (if 0 <? poolw then [pool_item pl] else []))],
-        mkcounts (length fds) (length (filter (fun fd => negb (rootf (fd_f fd) =? fd_f fd)) fds))
-                 (length esc_fds)).
+    Ok (mkprep c main fds rootf members name_of arities esc_fds tbl_lo pl
+          (mkcounts (length fds) (length (filter (fun fd => negb (rootf (fd_f fd) =? fd_f fd)) fds))
+                    (length esc_fds))).
+
+(** The module of the program the tap's clauses cs describe: an
+    exported `anf_main(arena, st)` that runs the program and returns
+    its value, an IR function for each cluster, a dispatcher for each
+    arity a closure is called with, and the pool of its constants. *)
+Definition lower (cs : list term) : res (term * counts) :=
+  let? pr := prepare cs in
+  let c := pr_cl pr in
+  let poolw := cl_poolw c in
+  let? main_fn := gen_cluster c "anf_run" "local" 0 [] (pr_main pr) (pr_members pr 0) in
+  let? fn_items :=
+    fold_right (fun fd acc =>
+                  let? items := acc in
+                  let f := fd_f fd in
+                  if pr_rootf pr f =? f then
+                    let? it := gen_cluster c (pr_name_of pr f) "local" f (fd_xs fd) (fd_body fd) (pr_members pr f) in
+                    Ok (it :: items)
+                  else Ok items) (Ok []) (pr_fds pr) in
+  let disps := map (fun n => dispatcher n (pr_tbl_lo pr n)) (pr_arities pr) in
+  let tables := map (fun n => table_item n (map (fun fd => pr_name_of pr (fd_f fd))
+                                                (filter (fun fd => Nat.eqb (length (fd_xs fd)) n) (pr_esc_fds pr))))
+                    (pr_arities pr) in
+  Ok (TApp "module" [TList (main_entry poolw :: main_fn :: fn_items ++ disps ++ tables
+                            ++ (if 0 <? poolw then [pool_item (pr_pool pr)] else []))],
+      pr_counts pr).
 
 (** ## Examples *)
 
