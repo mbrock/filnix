@@ -31,8 +31,22 @@
 
 /* The state of the pointer rp to the shadow roots, which a lowered
  * function passes where C passes the state: the state and its roots are
- * one mapping (anf_arena_init), whose start is the state. */
+ * one mapping (anf_arena_init), whose start is the state.
+ *
+ * Under ANF_SFI_HARDENED (native SFI runtime inside Fil-C), every arena
+ * index, header arity, string length, and rp offset coming from sandboxed
+ * code is bounds-checked against the thread's active arena and root slice,
+ * trapping fail-closed via anf_oom() (__builtin_trap) on any violation. */
+#ifdef ANF_SFI_HARDENED
+extern struct anf_state *sfi_rt_state_of(const uint32_t *arena, const uint32_t *rp);
+extern const struct anf_state *sfi_rt_cur_state_for_arena(const uint32_t *arena);
+extern void sfi_rt_check_arena_span(const struct anf_state *st, uint32_t idx, uint32_t words);
+extern void sfi_rt_check_rp_collect(const struct anf_state *st, const uint32_t *rp);
+extern uint32_t sfi_rt_cur_slab_words(void);
+#define ANF_STATE_OF(rp) sfi_rt_state_of(arena, rp)
+#else
 #define ANF_STATE_OF(rp) ((struct anf_state *)zgetlower(rp))
+#endif
 #define ANF_PRIM_ST struct anf_state *st __attribute__((unused)) = ANF_STATE_OF(rp)
 
 /* ## Integers */
@@ -51,6 +65,10 @@ struct zint {
 
 static uint32_t *limbs_new(uint32_t n)
 {
+#ifdef ANF_SFI_HARDENED
+    if (n > 4096U)
+        anf_oom();
+#endif
     uint32_t *d = calloc(n ? n : 1U, sizeof(uint32_t));
     if (!d)
         anf_oom();
@@ -93,8 +111,17 @@ static struct zint z_load(const uint32_t *arena, uint32_t w)
     if (ANF_IS_IMM(w))
         return z_of_i64((int64_t)ANF_IMM_S31(w));
     uint32_t idx = ANF_IDX(w);
+#ifdef ANF_SFI_HARDENED
+    uint32_t slab = sfi_rt_cur_slab_words();
+    if (idx >= slab)
+        anf_oom();
+#endif
     uint32_t hdr = arena[idx];
     uint32_t n = ANF_HDR_ARITY(hdr);
+#ifdef ANF_SFI_HARDENED
+    if (n > ANF_MAX_ARITY || n + 1U > slab - idx)
+        anf_oom();
+#endif
     struct zint z = z_new(n);
     z.neg = ANF_HDR_ORD(hdr) != 0U;
     for (uint32_t i = 0U; i < n; i++)
@@ -535,6 +562,9 @@ uint32_t anf_p_max0(uint32_t *arena, uint32_t *rp, uint32_t a)
     (void)st;
     if (ANF_IS_IMM(a))
         return S(a) < 0 ? ANF_IMM(0U) : a;
+#ifdef ANF_SFI_HARDENED
+    sfi_rt_check_arena_span(st, ANF_IDX(a), 1U);
+#endif
     return ANF_HDR_ORD(arena[ANF_IDX(a)]) ? ANF_IMM(0U) : a;
 }
 
@@ -545,6 +575,9 @@ uint32_t anf_p_lowbyte(uint32_t *arena, uint32_t *rp, uint32_t a)
     (void)st;
     if (ANF_IS_IMM(a))
         return ANF_IMM(ANF_IMM_U31(a) & 255U);
+#ifdef ANF_SFI_HARDENED
+    sfi_rt_check_arena_span(st, ANF_IDX(a), 2U);
+#endif
     return ANF_IMM(arena[ANF_IDX(a) + 1U] & 255U);
 }
 
@@ -639,6 +672,9 @@ uint32_t anf_p_zpos(uint32_t *arena, uint32_t *rp, uint32_t a)
     (void)st;
     if (ANF_IS_IMM(a))
         return S(a) > 0;
+#ifdef ANF_SFI_HARDENED
+    sfi_rt_check_arena_span(st, ANF_IDX(a), 1U);
+#endif
     return ANF_HDR_ORD(arena[ANF_IDX(a)]) == 0U;
 }
 
@@ -657,6 +693,11 @@ static uint32_t divide(uint32_t *arena, struct anf_state *st, uint32_t a, uint32
         return store_i64(arena, st, rem ? r : q);
     }
     struct zint x = z_load(arena, a), y = z_load(arena, b), q, r;
+    if (y.m.n == 0U) {
+        z_free(&x);
+        z_free(&y);
+        return rem ? a : ANF_IMM(0U);
+    }
     if (floor)
         z_divmod_floor(&x, &y, &q, &r);
     else
@@ -681,6 +722,9 @@ uint32_t anf_p_pow(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
     ANF_PRIM_ST;
     if (!ANF_IS_IMM(b)) {
+#ifdef ANF_SFI_HARDENED
+        sfi_rt_check_arena_span(st, ANF_IDX(b), 1U);
+#endif
         if (ANF_HDR_ORD(arena[ANF_IDX(b)]))
             return ANF_IMM(0U);
         if (a == ANF_IMM(0U) || a == ANF_IMM(1U))
@@ -736,18 +780,27 @@ uint32_t anf_p_lxor(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b) { ANF
 static uint32_t shift(uint32_t *arena, struct anf_state *st, uint32_t a, uint32_t b, int left)
 {
     struct zint k = z_load(arena, b);
+    int k_neg = k.neg;
     int64_t kk;
     int ok = z_i64(&k, &kk);
     z_free(&k);
-    if (!ok)
-        kk = (ANF_HDR_ORD(arena[ANF_IDX(b)]) ? INT64_MIN / 2 : INT64_MAX / 2);
-    if (!left)
-        kk = -kk;
+    int do_left;
+    uint64_t mag;
+    if (!ok) {
+        do_left = left ? !k_neg : k_neg;
+        mag = (uint64_t)(INT64_MAX / 2);
+    } else if (kk >= 0) {
+        do_left = left;
+        mag = (uint64_t)kk;
+    } else {
+        do_left = !left;
+        mag = 0ULL - (uint64_t)kk;
+    }
     struct zint x = z_load(arena, a), r;
-    if (kk >= 0)
-        r = z_shl(&x, (uint64_t)kk);
+    if (do_left)
+        r = z_shl(&x, mag);
     else
-        r = z_shr(&x, (uint64_t)-kk);
+        r = z_shr(&x, mag);
     z_free(&x);
     return z_store(arena, st, &r);
 }
@@ -760,8 +813,12 @@ uint32_t anf_p_testbit(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
     ANF_PRIM_ST;
     (void)st;
-    if (!ANF_IS_IMM(b))
+    if (!ANF_IS_IMM(b)) {
+#ifdef ANF_SFI_HARDENED
+        sfi_rt_check_arena_span(st, ANF_IDX(b), 1U);
+#endif
         return ANF_HDR_ORD(arena[ANF_IDX(b)]) ? 0U : bit_of(arena, a, UINT64_MAX / 2);
+    }
     if (S(b) < 0)
         return 0U;
     return bit_of(arena, a, (uint64_t)S(b));
@@ -773,23 +830,103 @@ uint32_t anf_p_testbit(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 
 static int s_is_slice(const uint32_t *arena, uint32_t s)
 {
+#ifdef ANF_SFI_HARDENED
+    const struct anf_state *st = sfi_rt_cur_state_for_arena(arena);
+    uint32_t idx = ANF_IDX(s);
+    if (idx >= st->nursery_end)
+        anf_oom();
+    return ANF_HDR_ST(arena[idx]) == ANF_ST_SCAN;
+#else
     return ANF_HDR_ST(arena[ANF_IDX(s)]) == ANF_ST_SCAN;
+#endif
 }
+
+#ifdef ANF_SFI_HARDENED
+static void s_view_checked(const uint32_t *arena, const struct anf_state *st, uint32_t s,
+                           const uint8_t **ptr_out, uint32_t *len_out)
+{
+    if (ANF_IS_IMM(s)) {
+        *ptr_out = NULL;
+        *len_out = 0U;
+        return;
+    }
+    uint32_t slab = st->nursery_end;
+    uint32_t idx = ANF_IDX(s);
+    if (idx >= slab)
+        anf_oom();
+    uint32_t hdr = arena[idx];
+    if (ANF_HDR_ST(hdr) == ANF_ST_BYTES) {
+        uint32_t arity = ANF_HDR_ARITY(hdr);
+        if (arity < 1U || arity > ANF_MAX_ARITY || arity + 1U > slab - idx)
+            anf_oom();
+        uint32_t len = arena[idx + 1U];
+        uint32_t data = (len + 3U) >> 2;
+        if (len > (ANF_MAX_ARITY - 1U) * 4U || data > arity - 1U || 2U + data > slab - idx)
+            anf_oom();
+        *ptr_out = (const uint8_t *)(arena + idx + 2U);
+        *len_out = len;
+        return;
+    }
+    if (ANF_HDR_ST(hdr) == ANF_ST_SCAN && ANF_HDR_ARITY(hdr) == 3U && 4U <= slab - idx) {
+        uint32_t base = arena[idx + 1U];
+        uint32_t off_w = arena[idx + 2U];
+        uint32_t len_w = arena[idx + 3U];
+        if (ANF_IS_IMM(base) || !ANF_IS_IMM(off_w) || !ANF_IS_IMM(len_w))
+            anf_oom();
+        uint32_t bidx = ANF_IDX(base);
+        if (bidx >= slab)
+            anf_oom();
+        uint32_t bhdr = arena[bidx];
+        uint32_t barity = ANF_HDR_ARITY(bhdr);
+        if (ANF_HDR_ST(bhdr) != ANF_ST_BYTES || barity < 1U || barity > ANF_MAX_ARITY ||
+            barity + 1U > slab - bidx)
+            anf_oom();
+        uint32_t blen = arena[bidx + 1U];
+        uint32_t bdata = (blen + 3U) >> 2;
+        if (blen > (ANF_MAX_ARITY - 1U) * 4U || bdata > barity - 1U || 2U + bdata > slab - bidx)
+            anf_oom();
+        uint32_t off = ANF_IMM_U31(off_w);
+        uint32_t len = ANF_IMM_U31(len_w);
+        if (off > blen || len > blen - off)
+            anf_oom();
+        *ptr_out = (const uint8_t *)(arena + bidx + 2U) + off;
+        *len_out = len;
+        return;
+    }
+    anf_oom();
+}
+#endif
 
 static uint32_t s_len(const uint32_t *arena, uint32_t s)
 {
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *p = NULL;
+    uint32_t len = 0U;
+    s_view_checked(arena, sfi_rt_cur_state_for_arena(arena), s, &p, &len);
+    return len;
+#else
     if (ANF_IS_IMM(s))
         return 0U;
     return s_is_slice(arena, s) ? ANF_IMM_U31(arena[ANF_IDX(s) + 3U]) : arena[ANF_IDX(s) + 1U];
+#endif
 }
 
 /* A non-empty string's bytes. */
 static const uint8_t *s_bytes(const uint32_t *arena, uint32_t s)
 {
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *p = NULL;
+    uint32_t len = 0U;
+    s_view_checked(arena, sfi_rt_cur_state_for_arena(arena), s, &p, &len);
+    if (!p)
+        anf_oom();
+    return p;
+#else
     uint32_t idx = ANF_IDX(s);
     if (!s_is_slice(arena, s))
         return (const uint8_t *)(arena + idx + 2U);
     return (const uint8_t *)(arena + ANF_IDX(arena[idx + 1U]) + 2U) + ANF_IMM_U31(arena[idx + 2U]);
+#endif
 }
 
 /* For a driver that prints a string: its length and, when it is not
@@ -804,19 +941,38 @@ uint32_t anf_p_str_eqb(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
     ANF_PRIM_ST;
     (void)st;
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *pa = NULL, *pb = NULL;
+    uint32_t la = 0U, lb = 0U;
+    s_view_checked(arena, st, a, &pa, &la);
+    s_view_checked(arena, st, b, &pb, &lb);
+    if (la != lb)
+        return 0U;
+    return la == 0U || memcmp(pa, pb, la) == 0;
+#else
     uint32_t la = s_len(arena, a), lb = s_len(arena, b);
     if (la != lb)
         return 0U;
     return la == 0U || memcmp(s_bytes(arena, a), s_bytes(arena, b), la) == 0;
+#endif
 }
 
 int32_t anf_p_str_compare(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
     ANF_PRIM_ST;
     (void)st;
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *pa = NULL, *pb = NULL;
+    uint32_t la = 0U, lb = 0U;
+    s_view_checked(arena, st, a, &pa, &la);
+    s_view_checked(arena, st, b, &pb, &lb);
+    uint32_t n = la < lb ? la : lb;
+    int c = n ? memcmp(pa, pb, n) : 0;
+#else
     uint32_t la = s_len(arena, a), lb = s_len(arena, b);
     uint32_t n = la < lb ? la : lb;
     int c = n ? memcmp(s_bytes(arena, a), s_bytes(arena, b), n) : 0;
+#endif
     if (c != 0)
         return c < 0 ? -1 : 1;
     return (la > lb) - (la < lb);
@@ -826,14 +982,30 @@ uint32_t anf_p_str_length(uint32_t *arena, uint32_t *rp, uint32_t s)
 {
     ANF_PRIM_ST;
     (void)st;
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *p = NULL;
+    uint32_t len = 0U;
+    s_view_checked(arena, st, s, &p, &len);
+    return ANF_IMM(len);
+#else
     return ANF_IMM(s_len(arena, s));
+#endif
 }
 
 uint32_t anf_p_str_head(uint32_t *arena, uint32_t *rp, uint32_t s)
 {
     ANF_PRIM_ST;
     (void)st;
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *p = NULL;
+    uint32_t len = 0U;
+    s_view_checked(arena, st, s, &p, &len);
+    if (len == 0U || !p)
+        anf_oom();
+    return ANF_IMM(p[0]);
+#else
     return ANF_IMM(s_bytes(arena, s)[0]);
+#endif
 }
 
 /* Maps.string_hash s h: each byte folded in as (h * 31 + byte) mod 2^20,
@@ -853,9 +1025,17 @@ uint32_t anf_p_str_hash(uint32_t *arena, uint32_t *rp, uint32_t s, uint32_t h)
         z_free(&z);
     }
     v &= 0xFFFFFU;
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *p = NULL;
+    uint32_t n = 0U;
+    s_view_checked(arena, st, s, &p, &n);
+    for (uint32_t i = 0U; i < n; i++)
+        v = (v * 31U + p[i]) & 0xFFFFFU;
+#else
     uint32_t n = s_len(arena, s);
     for (uint32_t i = 0U; i < n; i++)
         v = (v * 31U + s_bytes(arena, s)[i]) & 0xFFFFFU;
+#endif
     return ANF_IMM(v);
 }
 
@@ -866,6 +1046,11 @@ uint32_t anf_p_list_length(uint32_t *arena, uint32_t *rp, uint32_t l)
     (void)st;
     uint32_t n = 0U;
     while (!ANF_IS_IMM(l)) {
+#ifdef ANF_SFI_HARDENED
+        sfi_rt_check_arena_span(st, ANF_IDX(l), 3U);
+        if (n >= st->nursery_end)
+            anf_oom();
+#endif
         n++;
         l = arena[ANF_IDX(l) + 2U];
     }
@@ -914,10 +1099,22 @@ static uint32_t s_slice(uint32_t *arena, struct anf_state *st, uint32_t s, uint3
     anf_root_push(st, s);
     uint32_t idx = len < SLICE_MIN ? s_alloc(arena, st, len) : anf_alloc_words(arena, st, 4U);
     s = anf_root_pop(st);
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *sp = NULL;
+    uint32_t slen = 0U;
+    s_view_checked(arena, st, s, &sp, &slen);
+    if (!sp || off > slen || len > slen - off)
+        anf_oom();
+    if (len < SLICE_MIN) {
+        memcpy(w_bytes(arena, idx), sp + off, len);
+        return ANF_BOX(idx);
+    }
+#else
     if (len < SLICE_MIN) {
         memcpy(w_bytes(arena, idx), s_bytes(arena, s) + off, len);
         return ANF_BOX(idx);
     }
+#endif
     uint32_t base = s, at = off;
     if (s_is_slice(arena, s)) {
         base = arena[ANF_IDX(s) + 1U];
@@ -933,7 +1130,12 @@ static uint32_t s_slice(uint32_t *arena, struct anf_state *st, uint32_t s, uint3
 /* The rest of a string after its first byte. */
 static uint32_t col_str_tail(uint32_t *arena, struct anf_state *st, uint32_t s)
 {
-    return s_slice(arena, st, s, 1U, s_len(arena, s) - 1U);
+    uint32_t len = s_len(arena, s);
+#ifdef ANF_SFI_HARDENED
+    if (len == 0U)
+        anf_oom();
+#endif
+    return s_slice(arena, st, s, 1U, len - 1U);
 }
 
 /* String.substring n m s: m bytes from n on, as many as there are. */
@@ -956,6 +1158,8 @@ static uint32_t col_str_append(uint32_t *arena, struct anf_state *st, uint32_t a
     if (ANF_IS_IMM(b))
         return a;
     uint32_t la = s_len(arena, a), lb = s_len(arena, b);
+    if (la + lb == 0U)
+        return ANF_IMM(0U);
     if (lb > (ANF_MAX_ARITY - 1U) * 4U - la)
         anf_oom();
     anf_root_push(st, a);
@@ -963,8 +1167,10 @@ static uint32_t col_str_append(uint32_t *arena, struct anf_state *st, uint32_t a
     uint32_t idx = s_alloc(arena, st, la + lb);
     b = anf_root_pop(st);
     a = anf_root_pop(st);
-    memcpy(w_bytes(arena, idx), s_bytes(arena, a), la);
-    memcpy(w_bytes(arena, idx) + la, s_bytes(arena, b), lb);
+    if (la)
+        memcpy(w_bytes(arena, idx), s_bytes(arena, a), la);
+    if (lb)
+        memcpy(w_bytes(arena, idx) + la, s_bytes(arena, b), lb);
     return ANF_BOX(idx);
 }
 
@@ -976,6 +1182,13 @@ static uint32_t col_str_concat(uint32_t *arena, struct anf_state *st, uint32_t s
     (void)cons;
     uint64_t total = 0U, count = 0U;
     for (uint32_t k = l; !ANF_IS_IMM(k); k = arena[ANF_IDX(k) + 2U]) {
+#ifdef ANF_SFI_HARDENED
+        uint32_t kidx = ANF_IDX(k);
+        sfi_rt_check_arena_span(st, kidx, 3U);
+        uint32_t khdr = arena[kidx];
+        if (ANF_HDR_ST(khdr) != ANF_ST_SCAN || ANF_HDR_ARITY(khdr) < 2U || count >= st->nursery_end)
+            anf_oom();
+#endif
         total += s_len(arena, arena[ANF_IDX(k) + 1U]);
         count++;
     }
@@ -992,7 +1205,35 @@ static uint32_t col_str_concat(uint32_t *arena, struct anf_state *st, uint32_t s
     sep = anf_root_pop(st);
     uint8_t *out = w_bytes(arena, idx);
     uint32_t at = 0U;
+#ifdef ANF_SFI_HARDENED
+    uint64_t steps = 0U;
+    const uint8_t *sep_p = NULL;
+    uint32_t sep_n = 0U;
+    s_view_checked(arena, st, sep, &sep_p, &sep_n);
+#endif
     for (uint32_t k = l; !ANF_IS_IMM(k); k = arena[ANF_IDX(k) + 2U]) {
+#ifdef ANF_SFI_HARDENED
+        uint32_t kidx = ANF_IDX(k);
+        sfi_rt_check_arena_span(st, kidx, 3U);
+        if (++steps > count)
+            anf_oom();
+        if (k != l) {
+            if (sep_n > (uint32_t)total - at)
+                anf_oom();
+            if (sep_n)
+                memcpy(out + at, sep_p, sep_n);
+            at += sep_n;
+        }
+        uint32_t e = arena[kidx + 1U];
+        const uint8_t *ep = NULL;
+        uint32_t n = 0U;
+        s_view_checked(arena, st, e, &ep, &n);
+        if (n > (uint32_t)total - at)
+            anf_oom();
+        if (n)
+            memcpy(out + at, ep, n);
+        at += n;
+#else
         if (k != l) {
             uint32_t n = s_len(arena, sep);
             if (n)
@@ -1004,6 +1245,7 @@ static uint32_t col_str_concat(uint32_t *arena, struct anf_state *st, uint32_t s
         if (n)
             memcpy(out + at, s_bytes(arena, e), n);
         at += n;
+#endif
     }
     return ANF_BOX(idx);
 }
@@ -1013,8 +1255,16 @@ static uint32_t col_str_concat(uint32_t *arena, struct anf_state *st, uint32_t s
 static uint32_t of_list(uint32_t *arena, struct anf_state *st, uint32_t l, int reversed)
 {
     uint64_t n = 0U;
-    for (uint32_t k = l; !ANF_IS_IMM(k); k = arena[ANF_IDX(k) + 2U])
+    for (uint32_t k = l; !ANF_IS_IMM(k); k = arena[ANF_IDX(k) + 2U]) {
+#ifdef ANF_SFI_HARDENED
+        uint32_t kidx = ANF_IDX(k);
+        sfi_rt_check_arena_span(st, kidx, 3U);
+        uint32_t khdr = arena[kidx];
+        if (ANF_HDR_ST(khdr) != ANF_ST_SCAN || ANF_HDR_ARITY(khdr) < 2U || n >= st->nursery_end)
+            anf_oom();
+#endif
         n++;
+    }
     if (n == 0U)
         return ANF_IMM(0U);
     if (n > (uint64_t)(ANF_MAX_ARITY - 1U) * 4U)
@@ -1024,8 +1274,14 @@ static uint32_t of_list(uint32_t *arena, struct anf_state *st, uint32_t l, int r
     l = anf_root_pop(st);
     uint8_t *out = w_bytes(arena, idx);
     uint32_t i = 0U;
-    for (uint32_t k = l; !ANF_IS_IMM(k); k = arena[ANF_IDX(k) + 2U], i++)
+    for (uint32_t k = l; !ANF_IS_IMM(k); k = arena[ANF_IDX(k) + 2U], i++) {
+#ifdef ANF_SFI_HARDENED
+        sfi_rt_check_arena_span(st, ANF_IDX(k), 3U);
+        if (i >= (uint32_t)n)
+            anf_oom();
+#endif
         out[reversed ? (uint32_t)n - 1U - i : i] = (uint8_t)ANF_IMM_U31(arena[ANF_IDX(k) + 1U]);
+    }
     return ANF_BOX(idx);
 }
 
@@ -1047,20 +1303,40 @@ static uint32_t col_str_of_rev(uint32_t *arena, struct anf_state *st, uint32_t l
  * the header cons ending in nil, allocated together. */
 static uint32_t col_list_of_str(uint32_t *arena, struct anf_state *st, uint32_t s, uint32_t nil, uint32_t cons)
 {
+#ifdef ANF_SFI_HARDENED
+    if (cons == ANF_FWD_HDR || ANF_HDR_ST(cons) != ANF_ST_SCAN || ANF_HDR_ARITY(cons) != 2U)
+        anf_oom();
+#endif
     uint32_t n = s_len(arena, s);
     if (n == 0U)
         return nil;
     if ((uint64_t)n * 3U > ANF_MAX_ARITY)
         anf_oom();
     anf_root_push(st, s);
+    anf_root_push(st, nil);
     uint32_t idx = anf_alloc_words(arena, st, 3U * n);
+    nil = anf_root_pop(st);
     s = anf_root_pop(st);
+#ifdef ANF_SFI_HARDENED
+    const uint8_t *sp = NULL;
+    uint32_t sn = 0U;
+    s_view_checked(arena, st, s, &sp, &sn);
+    if (!sp || sn != n)
+        anf_oom();
+    for (uint32_t i = 0U; i < n; i++) {
+        uint32_t c = idx + 3U * i;
+        arena[c] = cons;
+        arena[c + 1U] = ANF_IMM(sp[i]);
+        arena[c + 2U] = i + 1U < n ? ANF_BOX(c + 3U) : nil;
+    }
+#else
     for (uint32_t i = 0U; i < n; i++) {
         uint32_t c = idx + 3U * i;
         arena[c] = cons;
         arena[c + 1U] = ANF_IMM(s_bytes(arena, s)[i]);
         arena[c + 2U] = i + 1U < n ? ANF_BOX(c + 3U) : nil;
     }
+#endif
     return ANF_BOX(idx);
 }
 
@@ -1068,9 +1344,12 @@ static uint32_t col_list_of_str(uint32_t *arena, struct anf_state *st, uint32_t 
  * the shadow roots below rp and its young index at rp[0]; the entry
  * makes that the state's, runs the maker, and leaves the young index,
  * perhaps after a collection, at rp[0] for the caller to read back. */
-static struct anf_state *enter(uint32_t *rp)
+static struct anf_state *enter(uint32_t *arena, uint32_t *rp)
 {
     struct anf_state *st = ANF_STATE_OF(rp);
+#ifdef ANF_SFI_HARDENED
+    sfi_rt_check_rp_collect(st, rp);
+#endif
     st->root_sp = (uint32_t)(rp - anf_roots(st));
     st->young_idx = rp[0];
     return st;
@@ -1078,7 +1357,7 @@ static struct anf_state *enter(uint32_t *rp)
 
 uint32_t anf_p_str_cons(uint32_t *arena, uint32_t *rp, uint32_t c, uint32_t s)
 {
-    struct anf_state *st = enter(rp);
+    struct anf_state *st = enter(arena, rp);
     uint32_t r = col_str_cons(arena, st, c, s);
     rp[0] = st->young_idx;
     return r;
@@ -1086,7 +1365,7 @@ uint32_t anf_p_str_cons(uint32_t *arena, uint32_t *rp, uint32_t c, uint32_t s)
 
 uint32_t anf_p_str_tail(uint32_t *arena, uint32_t *rp, uint32_t s)
 {
-    struct anf_state *st = enter(rp);
+    struct anf_state *st = enter(arena, rp);
     uint32_t r = col_str_tail(arena, st, s);
     rp[0] = st->young_idx;
     return r;
@@ -1094,7 +1373,7 @@ uint32_t anf_p_str_tail(uint32_t *arena, uint32_t *rp, uint32_t s)
 
 uint32_t anf_p_substring(uint32_t *arena, uint32_t *rp, uint32_t n, uint32_t m, uint32_t s)
 {
-    struct anf_state *st = enter(rp);
+    struct anf_state *st = enter(arena, rp);
     uint32_t r = col_substring(arena, st, n, m, s);
     rp[0] = st->young_idx;
     return r;
@@ -1102,7 +1381,7 @@ uint32_t anf_p_substring(uint32_t *arena, uint32_t *rp, uint32_t n, uint32_t m, 
 
 uint32_t anf_p_str_append(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 {
-    struct anf_state *st = enter(rp);
+    struct anf_state *st = enter(arena, rp);
     uint32_t r = col_str_append(arena, st, a, b);
     rp[0] = st->young_idx;
     return r;
@@ -1110,7 +1389,7 @@ uint32_t anf_p_str_append(uint32_t *arena, uint32_t *rp, uint32_t a, uint32_t b)
 
 uint32_t anf_p_str_concat(uint32_t *arena, uint32_t *rp, uint32_t sep, uint32_t l, uint32_t nil, uint32_t cons)
 {
-    struct anf_state *st = enter(rp);
+    struct anf_state *st = enter(arena, rp);
     uint32_t r = col_str_concat(arena, st, sep, l, nil, cons);
     rp[0] = st->young_idx;
     return r;
@@ -1118,7 +1397,7 @@ uint32_t anf_p_str_concat(uint32_t *arena, uint32_t *rp, uint32_t sep, uint32_t 
 
 uint32_t anf_p_str_of_list(uint32_t *arena, uint32_t *rp, uint32_t l, uint32_t nil, uint32_t cons)
 {
-    struct anf_state *st = enter(rp);
+    struct anf_state *st = enter(arena, rp);
     uint32_t r = col_str_of_list(arena, st, l, nil, cons);
     rp[0] = st->young_idx;
     return r;
@@ -1126,7 +1405,7 @@ uint32_t anf_p_str_of_list(uint32_t *arena, uint32_t *rp, uint32_t l, uint32_t n
 
 uint32_t anf_p_str_of_rev(uint32_t *arena, uint32_t *rp, uint32_t l, uint32_t nil, uint32_t cons)
 {
-    struct anf_state *st = enter(rp);
+    struct anf_state *st = enter(arena, rp);
     uint32_t r = col_str_of_rev(arena, st, l, nil, cons);
     rp[0] = st->young_idx;
     return r;
@@ -1134,7 +1413,7 @@ uint32_t anf_p_str_of_rev(uint32_t *arena, uint32_t *rp, uint32_t l, uint32_t ni
 
 uint32_t anf_p_list_of_str(uint32_t *arena, uint32_t *rp, uint32_t s, uint32_t nil, uint32_t cons)
 {
-    struct anf_state *st = enter(rp);
+    struct anf_state *st = enter(arena, rp);
     uint32_t r = col_list_of_str(arena, st, s, nil, cons);
     rp[0] = st->young_idx;
     return r;

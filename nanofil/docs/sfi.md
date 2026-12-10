@@ -212,15 +212,38 @@ The table reports CPU-pinned median-of-5 wall times (`taskset -c 0`) against `oc
 | [anf_native_rt.c](../anf/lower/native/anf_native_rt.c), [dlopen_driver.c](../anf/lower/native/dlopen_driver.c) | Native SFI arena/nursery runtime and `dlopen` shared-object host runner |
 | [test-lower.sh](../anf/lower/native/test-lower.sh), [bench-backend.sh](../anf/lower/native/bench-backend.sh), [test-sfi-mutants.sh](../anf/lower/native/test-sfi-mutants.sh) | Parity, benchmark, and 18-mutant adversarial verification scripts |
 
-## 9. Open design: Stage 4 (Fil-C runtime entry door)
+## 9. Stage 4: Live Fil-C runtime entry door (prototype verified; upstream patch gated on Oracle review)
 
-Stages 1 through 3—`OMemScale` in `Asm.v`/`Encode.v`, structured `Asm.line` decoding and direct `Elf.so_image` emission, and the standalone `SfiIr`/`SfiEmit` target—are built and verified. Admitting a certified SFI shared object directly inside a live Fil-C process remains an open design stage.
+A standalone prototype entry door now lives in [sfi_door/](../anf/lower/sfi_door/) and runs the certified 5.98 MB `backend-sfi.so` live inside a `filcc`-compiled Fil-C process without modifying the Fil-C toolchain pin.
 
-Inspecting `libpas/src/libpas/filc_runtime.{h,c}` in the pinned Fil-C source shows that `filc_exit(filc_thread*)` and `filc_enter(filc_thread*)` already park a thread so [[fugc|FUGC]] soft-handshakes and stop-the-world pauses proceed without waiting on it while keeping its Fil-C caller-frame roots (`arena`, `st`) alive and scannable. Sandboxed SFI code therefore needs no loop [[poll|pollchecks]].
+### Architecture of the entry door
 
-Opening an actual admission door inside Fil-C touches the Fil-C runtime and requires an Oracle review before landing. That stage must address four items:
+- **Isolated native helpers** ([sfi_anf_arena.c](../anf/lower/sfi_door/sfi_anf_arena.c) and `ANF_SFI_HARDENED` [anf_prims.c](../anf/lower/anf_prims.c)): compiled natively against `libyolocimpl.so` so SFI code never touches Fil-C's heap. Every arena reserves the full `8 GiB + 8 KiB` virtual window as `PROT_NONE` (enabling `PROT_READ | PROT_WRITE` only on `[0, slab_bytes)`), enforces `< 2^48` bounds for `cfg_wf`, uses `__builtin_trap()` for `anf_oom`, and bounds-checks every untrusted header, string length, slice offset, list cycle, and shadow-root pointer coming from sandboxed code.
+- **Capability-checked Fil-C bridge** ([filc_sfi_door.c](../anf/lower/sfi_door/filc_sfi_door.c)): exposes `pizlonated_filc_sfi_backend_compile` using Fil-C's native forwarder protocol. While entered in Fil-C, it validates all incoming capability pointers and alignment, copies the input IR bytes out of Fil-C memory, disables POSIX thread cancellation, and calls `filc_exit(my_thread)` so [[fugc|FUGC]] runs without waiting on the SFI island.
+- **Sealed ELF admission and stack switch**: before `dlopen`, the door copies the `.so` into a sealed `memfd` (`F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL`) to eliminate path TOCTOU and rejects any `DT_INIT`, `DT_INIT_ARRAY`, `DT_PREINIT_ARRAY`, `DT_FINI`, `DT_FINI_ARRAY`, `DT_NEEDED`, `PT_TLS`, `PT_INTERP`, or `W+X` segment. It blocks asynchronous signals (`pas_reasonably_fill_sigset`) strictly around a standalone SysV x86-64 stack-switch trampoline (`sfi_run_on_stack` with `%rbp` frame and DWARF CFI) onto a dedicated 64 MiB `mmap` stack with `PROT_NONE` guard pages at both ends.
+- **Safe return to Fil-C**: after restoring the Fil-C stack and signal mask, the door calls `filc_enter(my_thread)`, allocates the output buffer via `filc_allocate`, roots it immediately via `filc_ptr_create_with_object` before calling `filc_store_ptr`, and re-checks `out_len_ptr` with `filc_check_write` immediately before writing.
 
-- **Signal deferral while exited**: ensure asynchronous signals cannot re-enter Fil-C or observe raw unpizlonated frames while a thread is parked inside the SFI island.
-- **Runtime helper audit**: ensure every allowlisted helper (`anf_lower_reserve` and `anf_p_*`) either stays strictly within the arena or re-enters Fil-C cleanly via `filc_enter`/`filc_exit`.
-- **Boundary preconditions**: check that the entry door establishes `entry_state` and `cfg_wf` (8 GiB + 4 KiB guard-tailed arena mapping, disjoint stack and shadow-root bounds, and read-only `.data.rel.ro` dispatch tables) assumed by `anf_sfi_sound`.
+### Live Fil-C verification results
+
+Running [filc_sfi_host.c](../anf/lower/sfi_door/filc_sfi_host.c) compiled with real `filcc` on `swa` against `backend-sfi.so` established:
+
+- **Exact parity inside Fil-C**: all 4 outputs (`rx.ir` and `lvm.ir`, `compile` and `compile-allocated`) return valid Fil-C capabilities (`zhasvalidcap(out) == 1`) and match `ocamlopt` byte-for-byte.
+- **Concurrent FUGC and signal stress**: 12 consecutive SFI compilations succeeded with exact parity while background Fil-C threads completed **168,733 concurrent FUGC cycles** and delivered **7,020 `SIGUSR1` signals** (17 coalesced deliveries safely deferred and run on the Fil-C stack after `filc_enter`).
+- **Admission rejection check**: a constructor-bearing `.so` (`__attribute__((constructor))`) is rejected by the sealed `memfd` ELF gate before `dlopen` ever runs.
+
+The table below reports median-of-5 wall times inside the live `filcc` host process, including Fil-C input copy, `filc_exit`/`filc_enter`, and Fil-C GC output allocation, roughly 3× to 4.6× faster inside Fil-C than the checked-IR path:
+
+| Input | Command | Live Fil-C + SFI | `ocamlopt` | Ratio |
+| --- | --- | --- | --- | --- |
+| `rx.ir` | `compile` | 0.239 s | 0.191 s | 1.25× |
+| `rx.ir` | `compile-allocated` | 0.300 s | 0.250 s | 1.20× |
+| `lvm.ir` | `compile` | 2.508 s | 1.263 s | 1.99× |
+| `lvm.ir` | `compile-allocated` | 1.791 s | 1.162 s | 1.54× |
+
+### Remaining items before proposing a `libpizlo` runtime patch
+
+Landing an official runtime door inside `runtime/libpizlo.nix` requires a formal Oracle review and three remaining hardening steps:
+
+- **In-process Rocq `sfi_valid` admission**: run the extracted verifier directly over the sealed `memfd` image (checking `.text`, `.data.rel.ro`, `.dynsym` imports, `anf_main`/`anf_applyN` stubs, and `.rodata` `anf_pool` length) before `dlopen`.
+- **Per-module `.bss` and `.rodata` registration**: bind `anf_native_enter` and `anf_lower_pool` to the admitted module's exact `.bss` limit slots and verified `.rodata` `anf_pool` size (or move stub setup into the host door).
 - **Shared machine model cleanup**: unify `AnfSfi.gpr` with `Backend.Amd64Machine.gpr` so that once `Amd64Step.v` gains control flow and scaled memory, the SFI execution semantics becomes a strict restriction of nanofil's shared x86-64 model.
