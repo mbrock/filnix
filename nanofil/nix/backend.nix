@@ -64,6 +64,8 @@
   pkgs,
   filcc,
   full ? false,
+  # 1 to 4: one part of the full check (fullParts below).
+  part ? null,
 }:
 let
   rocq = import ./rocq-packages.nix { inherit pkgs; };
@@ -124,8 +126,82 @@ let
     COMMAND=compile-promoted tests/par.sh rocq/backend/tests/compile.sh units/*.i | tee compile-promoted-packages.log
     tests/par.sh rocq/backend/tests/regs.sh units/*.i | tee regs-packages.log
   '';
+  # The whole corpus with and without -O, the translation units of the
+  # packages, and the checks every build ends with, in four parts of
+  # roughly equal time. part = N builds only the Nth, which is how CI
+  # runs them, as four jobs (.github/workflows/nanofil-backend.yml): in
+  # one job on CI's two cores the whole check took about two hours, and
+  # a job is given one.
+  fullParts = [
+    ''
+      tests/par.sh rocq/backend/tests/asm.sh ${corpus} | tee asm.log
+      NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/asm.sh ${corpus} | tee asm-O.log
+      tests/par.sh rocq/backend/tests/abi.sh ${corpus} | tee abi.log
+      tests/par.sh rocq/backend/tests/nfb.sh ${corpus} rocq/backend/tests/nfb/*.ir | tee nfb.log
+      NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/nfb.sh ${corpus} rocq/backend/tests/nfb/*.ir | tee nfb-O.log
+      tests/par.sh rocq/backend/tests/nfb-compile.sh tests/filc/*.ir | tee nfb-compile.log
+      tests/par.sh rocq/backend/tests/emit.sh ${corpus} ${edge} | tee emit.log
+      NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/emit.sh ${corpus} ${edge} | tee emit-O.log
+      tests/par.sh rocq/backend/tests/pizlonate.sh ${corpus} ${pizlonate} | tee pizlonate.log
+      NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/pizlonate.sh ${corpus} ${pizlonate} | tee pizlonate-O.log
+    ''
+    ''
+      MODE=plain tests/par.sh rocq/backend/tests/check-reuse.sh ${corpus} ${pizlonate} | tee check-reuse-plain.log
+      MODE=forward tests/par.sh rocq/backend/tests/check-reuse.sh ${corpus} ${pizlonate} | tee check-reuse.log
+      NANOFIL_OPT=-O MODE=getter tests/par.sh rocq/backend/tests/check-reuse.sh ${corpus} ${pizlonate} | tee check-reuse-O.log
+      MODE=zero tests/par.sh rocq/backend/tests/check-renew.sh ${corpus} ${pizlonate} | tee check-renew-zero.log
+      MODE=any tests/par.sh rocq/backend/tests/check-renew.sh ${corpus} ${pizlonate} | tee check-renew.log
+      NANOFIL_OPT=-O MODE=hull tests/par.sh rocq/backend/tests/check-renew.sh ${corpus} ${pizlonate} | tee check-renew-O.log
+      tests/par.sh rocq/backend/tests/check-guard.sh ${corpus} ${pizlonate} | tee check-guard.log
+      NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/check-guard.sh ${corpus} ${pizlonate} | tee check-guard-O.log
+    ''
+    ''
+      tests/par.sh rocq/backend/tests/check-hoist.sh ${corpus} ${pizlonate} | tee check-hoist.log
+      NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/check-hoist.sh ${corpus} ${pizlonate} | tee check-hoist-O.log
+      tests/par.sh rocq/backend/tests/schedule.sh ${corpus} ${pizlonate} | tee schedule.log
+      NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/schedule.sh ${corpus} ${pizlonate} | tee schedule-O.log
+      tests/par.sh rocq/backend/tests/half-check.sh ${corpus} ${pizlonate} | tee half-check.log
+      NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/half-check.sh ${corpus} ${pizlonate} | tee half-check-O.log
+      MODE=combined tests/par.sh rocq/backend/tests/checks.sh ${corpus} ${pizlonate} | tee checks-combined.log
+      NANOFIL_OPT=-O MODE=extended tests/par.sh rocq/backend/tests/checks.sh ${corpus} ${pizlonate} | tee checks-extended-O.log
+    ''
+    (
+      ''
+        tests/par.sh rocq/backend/tests/promote.sh ${corpus} ${compile} ${promote} | tee promote.log
+        tests/par.sh rocq/backend/tests/compile.sh ${corpus} ${compile} | tee compile.log
+        COMMAND=compile-promoted tests/par.sh rocq/backend/tests/compile.sh ${corpus} ${compile} ${promote} | tee compile-promoted.log
+        REGS_GC=1 tests/par.sh rocq/backend/tests/regs.sh ${corpus} ${compile} ${promote} ${regs} | tee regs.log
+      ''
+      + packages
+      + finalChecks
+    )
+  ];
+  finalChecks = ''
+    python3 tests/watch.py --label "read cases" -- rocq/backend/tests/read.sh --cases | tee read-cases.log
+    for piece in 1 7; do
+      NANOFIL_BACKEND_PIECE=$piece python3 tests/watch.py --label "read cases, pieces of $piece" -- \
+        rocq/backend/tests/read.sh --cases | tee read-cases-$piece.log
+    done
+    python3 tests/watch.py --label "read fixtures" -- rocq/backend/tests/read.sh tests/filc/*.ir ${compile} | tee read.log
+    AS=${filcc}/bin/as tests/par.sh rocq/backend/tests/encode.sh tests/filc/*.ir ${compile} ${promote} ${regs} | tee encode.log
+    NANOFIL_GAS=2.46 AS=${pkgs.binutils-unwrapped}/bin/as \
+      tests/par.sh rocq/backend/tests/encode.sh tests/filc/*.ir ${compile} ${promote} ${regs} | tee encode-2.46.log
+    AS=${filcc}/bin/as python3 tests/watch.py --label "shared objects" -- \
+      rocq/backend/tests/shared.sh tests/filc/*.ir | tee encode-shared.log
+    python3 tests/watch.py --label "backend parse/typecheck" -- bash web/rocq/tests/parse.sh rocq/backend/*.v
+  '';
 in
-pkgs.runCommandCC (if full then "nanofil-backend-full" else "nanofil-backend")
+assert
+  part == null || (full && part >= 1 && part <= builtins.length fullParts);
+pkgs.runCommandCC
+  (
+    if !full then
+      "nanofil-backend"
+    else if part == null then
+      "nanofil-backend-full"
+    else
+      "nanofil-backend-full-${toString part}-of-${toString (builtins.length fullParts)}"
+  )
   {
     nativeBuildInputs = [
       pkgs.swi-prolog
@@ -150,41 +226,7 @@ pkgs.runCommandCC (if full then "nanofil-backend-full" else "nanofil-backend")
       export NANOFIL_STATE=$TMPDIR/nanofil.state
     ''
     + (
-      if full then
-        ''
-          tests/par.sh rocq/backend/tests/asm.sh ${corpus} | tee asm.log
-          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/asm.sh ${corpus} | tee asm-O.log
-          tests/par.sh rocq/backend/tests/abi.sh ${corpus} | tee abi.log
-          tests/par.sh rocq/backend/tests/nfb.sh ${corpus} rocq/backend/tests/nfb/*.ir | tee nfb.log
-          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/nfb.sh ${corpus} rocq/backend/tests/nfb/*.ir | tee nfb-O.log
-          tests/par.sh rocq/backend/tests/nfb-compile.sh tests/filc/*.ir | tee nfb-compile.log
-          tests/par.sh rocq/backend/tests/emit.sh ${corpus} ${edge} | tee emit.log
-          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/emit.sh ${corpus} ${edge} | tee emit-O.log
-          tests/par.sh rocq/backend/tests/pizlonate.sh ${corpus} ${pizlonate} | tee pizlonate.log
-          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/pizlonate.sh ${corpus} ${pizlonate} | tee pizlonate-O.log
-          MODE=plain tests/par.sh rocq/backend/tests/check-reuse.sh ${corpus} ${pizlonate} | tee check-reuse-plain.log
-          MODE=forward tests/par.sh rocq/backend/tests/check-reuse.sh ${corpus} ${pizlonate} | tee check-reuse.log
-          NANOFIL_OPT=-O MODE=getter tests/par.sh rocq/backend/tests/check-reuse.sh ${corpus} ${pizlonate} | tee check-reuse-O.log
-          MODE=zero tests/par.sh rocq/backend/tests/check-renew.sh ${corpus} ${pizlonate} | tee check-renew-zero.log
-          MODE=any tests/par.sh rocq/backend/tests/check-renew.sh ${corpus} ${pizlonate} | tee check-renew.log
-          NANOFIL_OPT=-O MODE=hull tests/par.sh rocq/backend/tests/check-renew.sh ${corpus} ${pizlonate} | tee check-renew-O.log
-          tests/par.sh rocq/backend/tests/check-guard.sh ${corpus} ${pizlonate} | tee check-guard.log
-          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/check-guard.sh ${corpus} ${pizlonate} | tee check-guard-O.log
-          tests/par.sh rocq/backend/tests/check-hoist.sh ${corpus} ${pizlonate} | tee check-hoist.log
-          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/check-hoist.sh ${corpus} ${pizlonate} | tee check-hoist-O.log
-          tests/par.sh rocq/backend/tests/schedule.sh ${corpus} ${pizlonate} | tee schedule.log
-          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/schedule.sh ${corpus} ${pizlonate} | tee schedule-O.log
-          tests/par.sh rocq/backend/tests/half-check.sh ${corpus} ${pizlonate} | tee half-check.log
-          NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/half-check.sh ${corpus} ${pizlonate} | tee half-check-O.log
-          MODE=combined tests/par.sh rocq/backend/tests/checks.sh ${corpus} ${pizlonate} | tee checks-combined.log
-          NANOFIL_OPT=-O MODE=extended tests/par.sh rocq/backend/tests/checks.sh ${corpus} ${pizlonate} | tee checks-extended-O.log
-          tests/par.sh rocq/backend/tests/promote.sh ${corpus} ${compile} ${promote} | tee promote.log
-          tests/par.sh rocq/backend/tests/compile.sh ${corpus} ${compile} | tee compile.log
-          COMMAND=compile-promoted tests/par.sh rocq/backend/tests/compile.sh ${corpus} ${compile} ${promote} | tee compile-promoted.log
-          REGS_GC=1 tests/par.sh rocq/backend/tests/regs.sh ${corpus} ${compile} ${promote} ${regs} | tee regs.log
-        ''
-        + packages
-      else
+      if !full then
         ''
           tests/par.sh rocq/backend/tests/asm.sh ${quick} | tee asm.log
           tests/par.sh rocq/backend/tests/abi.sh ${quickAbi} | tee abi.log
@@ -213,22 +255,15 @@ pkgs.runCommandCC (if full then "nanofil-backend-full" else "nanofil-backend")
           COMMAND=compile-promoted tests/par.sh rocq/backend/tests/compile.sh ${quickAbi} ${compile} ${promote} | tee compile-promoted.log
           REGS_GC=1 tests/par.sh rocq/backend/tests/regs.sh ${quickAbi} ${compile} ${promote} ${regs} | tee regs.log
         ''
+        + finalChecks
+      else if part == null then
+        pkgs.lib.concatStrings fullParts
+      else
+        builtins.elemAt fullParts (part - 1)
     )
     + ''
-      python3 tests/watch.py --label "read cases" -- rocq/backend/tests/read.sh --cases | tee read-cases.log
-      for piece in 1 7; do
-        NANOFIL_BACKEND_PIECE=$piece python3 tests/watch.py --label "read cases, pieces of $piece" -- \
-          rocq/backend/tests/read.sh --cases | tee read-cases-$piece.log
-      done
-      python3 tests/watch.py --label "read fixtures" -- rocq/backend/tests/read.sh tests/filc/*.ir ${compile} | tee read.log
-      AS=${filcc}/bin/as tests/par.sh rocq/backend/tests/encode.sh tests/filc/*.ir ${compile} ${promote} ${regs} | tee encode.log
-      NANOFIL_GAS=2.46 AS=${pkgs.binutils-unwrapped}/bin/as \
-        tests/par.sh rocq/backend/tests/encode.sh tests/filc/*.ir ${compile} ${promote} ${regs} | tee encode-2.46.log
-      AS=${filcc}/bin/as python3 tests/watch.py --label "shared objects" -- \
-        rocq/backend/tests/shared.sh tests/filc/*.ir | tee encode-shared.log
-      python3 tests/watch.py --label "backend parse/typecheck" -- bash web/rocq/tests/parse.sh rocq/backend/*.v
       mkdir -p $out/bin
       cp rocq/backend/nanofil-backend $out/bin/
-      cp timings.log asm*.log abi.log nfb*.log emit*.log pizlonate*.log check-reuse*.log check-renew*.log check-guard*.log check-hoist*.log schedule*.log half-check*.log checks*.log promote.log compile*.log regs*.log read*.log encode*.log $out/
+      cp *.log $out/
     ''
   )

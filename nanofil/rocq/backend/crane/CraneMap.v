@@ -56,7 +56,7 @@ Crane Extract Inlined Constant Z.leb => "(%a0 <= %a1)".
 Crane Extract Inlined Constant Z.gtb => "(%a0 > %a1)".
 Crane Extract Inlined Constant Z.geb => "(%a0 >= %a1)".
 Crane Extract Inlined Constant Z.eq_dec => "(%a0 == %a1)".
-Crane Extract Inlined Constant Z.compare => "nf::order<Comparison>(cmp(%a0, %a1))".
+Crane Extract Inlined Constant Z.compare => "nf::order<Comparison>(nf::cmp(%a0, %a1))".
 Crane Extract Inlined Constant Z.min => "nf::z_min(%a0, %a1)".
 Crane Extract Inlined Constant Z.max => "nf::z_max(%a0, %a1)".
 Crane Extract Inlined Constant Z.pow => "nf::z_pow(%a0, %a1)".
@@ -73,7 +73,7 @@ Crane Extract Inlined Constant Z.to_nat => "nf::z_to_nat(%a0)".
 Crane Extract Inlined Constant N.add => "nf::Z(%a0 + %a1)".
 Crane Extract Inlined Constant N.mul => "nf::Z(%a0 * %a1)".
 Crane Extract Inlined Constant N.sub => "nf::z_max(nf::Z(%a0 - %a1), nf::Z(0))".
-Crane Extract Inlined Constant N.compare => "nf::order<Comparison>(cmp(%a0, %a1))".
+Crane Extract Inlined Constant N.compare => "nf::order<Comparison>(nf::cmp(%a0, %a1))".
 Crane Extract Inlined Constant N.eqb => "(%a0 == %a1)".
 Crane Extract Inlined Constant N.leb => "(%a0 <= %a1)".
 Crane Extract Inlined Constant N.ltb => "(%a0 < %a1)".
@@ -89,7 +89,7 @@ Crane Extract Inlined Constant BinNatDef.N.of_nat => "nf::z_of_nat(%a0)".
 Crane Extract Inlined Constant Pos.add => "nf::Z(%a0 + %a1)".
 Crane Extract Inlined Constant Pos.mul => "nf::Z(%a0 * %a1)".
 Crane Extract Inlined Constant Pos.succ => "nf::Z(%a0 + 1)".
-Crane Extract Inlined Constant Pos.compare => "nf::order<Comparison>(cmp(%a0, %a1))".
+Crane Extract Inlined Constant Pos.compare => "nf::order<Comparison>(nf::cmp(%a0, %a1))".
 Crane Extract Inlined Constant Pos.eqb => "(%a0 == %a1)".
 Crane Extract Inlined Constant Pos.eq_dec => "(%a0 == %a1)".
 Crane Extract Inlined Constant Pos.to_nat => "nf::z_to_nat(%a0)".

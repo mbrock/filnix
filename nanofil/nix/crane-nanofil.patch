@@ -133,6 +133,25 @@ index 161f2a4..e7a93fb 100644
        | None -> "const auto &" ^ name
      in
      if arity <= 1 then
+diff --git a/src/cpp_state.ml b/src/cpp_state.ml
+index 9a87d59f8..356f587d5 100644
+--- a/src/cpp_state.ml
++++ b/src/cpp_state.ml
+@@ -162,9 +162,14 @@ let keywords =
+       "friend";
+       "goto";
+       "if";
++      (* Context-sensitive in C++20: a line that begins with [module]
++         or [import] is a module declaration, so a Rocq type or value
++         of that name is renamed like a keyword. *)
++      "import";
+       "inline";
+       "int";
+       "long";
++      "module";
+       "mutable";
+       "namespace";
+       "new";
 diff --git a/src/extract_env.ml b/src/extract_env.ml
 index de348f8..3d6ec38 100644
 --- a/src/extract_env.ml

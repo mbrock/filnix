@@ -19,7 +19,7 @@
 # names, so it also fails if the backend stops taking a file, or
 # takes a listed one. A file's name there is its directory and
 # name, as prog/setjmp.c, and for a translation unit, whose
-# directory and prefix vary, its name without the prefix, as ldo.i.
+# directory and prefix vary, its name without the prefix, as ldo.o.i.
 #
 # With COMMAND=compile-promoted, both run that command instead
 # (M5b): promotion, copy propagation and selected branches, where

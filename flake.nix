@@ -279,6 +279,17 @@
                 }
                 // args
               );
+            # checks.nanofil-backend-full in parts, { full = true; part = 2; }
+            # (.github/workflows/nanofil-backend.yml).
+            nanofil-backend-check =
+              args:
+              import ./nanofil/nix/backend.nix (
+                {
+                  inherit pkgs;
+                  filcc = filcc-staging;
+                }
+                // args
+              );
             # Unsupported ports and known release gaps stay strict and opt-in,
             # outside the ordinary passing contract of flake check.
             diagnostics = {

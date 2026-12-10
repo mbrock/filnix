@@ -1,10 +1,10 @@
-exitfail.i
-fd-hook.i
 filc/asm-fixed-runs.ir
-mbsrtowcs-state.i
+libhello_a-exitfail.o.i
+libhello_a-fd-hook.o.i
+libhello_a-mbsrtowcs-state.o.i
+libhello_a-stdlib.o.i
+libhello_a-u8-uctomb.o.i
+libhello_a-unistd.o.i
+libhello_a-wctype-h.o.i
 pizlonate/plain.ir
 promote/plain.ir
-stdlib.i
-u8-uctomb.i
-unistd.i
-wctype-h.i

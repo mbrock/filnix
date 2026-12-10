@@ -1241,8 +1241,11 @@ decoding straight into M5's numbered form: `Syntax.v`'s own types
 with a temporary named by an integer term, symbols keeping their
 names, and a function outside the subset kept as a term.
 
-The full check (`nanofil-backend-full`, about an hour) runs only
-when asked, by `workflow_dispatch`; the quick one runs on pushes
+The full check (`nanofil-backend-full`, about two hours on CI's two
+cores) runs twice daily and when asked, by `workflow_dispatch`, as
+four jobs that each build one part of it
+(`lib.nanofil-backend-check { full = true; part = N; }`); the quick
+one runs on pushes
 that touch the backend's paths or the seven Prolog files it must
 match (`ir_text.pl`, `pizlonate.pl`, `promote.pl`, `copy.pl`,
 `filc_abi.pl`, `filc_amd64.pl` and `asm.pl`), and on no others.
@@ -1390,8 +1393,8 @@ What stopped Crane, in the order of the remedies:
   module's thunks. None has overflowed on the corpus. `Arena` was
   tried and rejected.
 - *Patched in Crane* (`nix/crane-nanofil.patch`, 705 lines in 17
-  files at M6, and 1,277 in 24 with M8's three additions at the
-  end of this list):
+  files at M6, 1,277 in 24 with M8's three additions, and 1,296 in
+  25 with the reserved names at the end of this list):
   - the port to Rocq 9.1, which is API changes in six files;
   - a string literal is one `std::string` with its length and
     octal escapes, and a character literal is escaped the same way;
@@ -1415,6 +1418,11 @@ What stopped Crane, in the order of the remedies:
     `nfrt.h` follow the same macro, and the program links
     `libgc`. No check builds it: it was held to the OCaml build's
     bytes on `rx.ir` and `lvm.ir` by hand, when it was measured.
+  - C++20's `module` and `import` are reserved names. A line that
+    begins with either is a module declaration, so Crane renames
+    `Syntax.module` as it renames a keyword. The checks driver
+    brought that type into the extraction in December 2026, and
+    the C++ no longer compiled.
 
 Three of those (the default branch, the numerals and the
 assignment) made C++ that compiled and computed something else.

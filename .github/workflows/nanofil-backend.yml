@@ -8,9 +8,11 @@
 # (nanofil/nix/backend-crane.nix), to the same outputs on the IR
 # fixtures. Extracting and compiling the C++ takes minutes on one
 # translation unit, which is why it is a job of its own.
-# workflow_dispatch with full takes the whole corpus, with and without -O,
-# and the translation units of zlib, GNU hello and Lua; it is about an
-# hour of one core's work.
+# workflow_dispatch with full, and the schedule, take the whole corpus,
+# with and without -O, and the translation units of zlib, GNU hello and
+# Lua. That is about two hours on two cores, more than a job's hour, so
+# it runs as four jobs, each one part of nanofil/nix/backend.nix's
+# fullParts (lib.nanofil-backend-check { full = true; part = N; }).
 name: Nanofil Backend
 
 on:
@@ -59,6 +61,10 @@ jobs:
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON((inputs.full || github.event_name == 'schedule') && '[1, 2, 3, 4]' || '[0]') }}
     env:
       NIX_CONFIG: |
         extra-substituters = https://filc.cachix.org
@@ -66,13 +72,6 @@ jobs:
         builders =
     steps:
       - uses: actions/checkout@v4
-      - name: Select the quick check or the whole corpus
-        id: select
-        env:
-          FULL: ${{ inputs.full || github.event_name == 'schedule' }}
-        run: |
-          if [ "$FULL" = true ]; then root=nanofil-backend-full; else root=nanofil-backend; fi
-          echo "root=$root" >> "$GITHUB_OUTPUT"
       - uses: cachix/install-nix-action@v31
       - name: Require cached staging toolchain, never rebuild LLVM here
         run: |
@@ -80,17 +79,22 @@ jobs:
             python3 scripts/ci-cache-check.py packages.x86_64-linux.filcc-staging
       - name: Build and compare
         env:
-          ROOT: ${{ steps.select.outputs.root }}
+          PART: ${{ matrix.part }}
         run: |
           set -o pipefail
-          warn=600; limit=1800
-          if [ "$ROOT" = nanofil-backend-full ]; then warn=1800; limit=3300; fi
-          python3 nanofil/tests/watch.py --label "$ROOT" --warn-after "$warn" --timeout "$limit" -- \
-            nix build -L --no-link --cores 2 ".#checks.x86_64-linux.$ROOT" 2>&1 | tee nanofil-backend.log
+          if [ "$PART" = 0 ]; then
+            label=nanofil-backend warn=600 limit=1800
+            target=(".#checks.x86_64-linux.nanofil-backend")
+          else
+            label="nanofil-backend-full part $PART of 4" warn=1800 limit=3300
+            target=(--impure --expr "(builtins.getFlake (toString ./.)).lib.x86_64-linux.nanofil-backend-check { full = true; part = $PART; }")
+          fi
+          python3 nanofil/tests/watch.py --label "$label" --warn-after "$warn" --timeout "$limit" -- \
+            nix build -L --no-link --cores 2 "${target[@]}" 2>&1 | tee nanofil-backend.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: nanofil-backend-log
+          name: nanofil-backend-log-${{ matrix.part }}
           path: nanofil-backend.log
 
   crane:
