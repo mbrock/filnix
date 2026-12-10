@@ -5,30 +5,9 @@ let
   # Use final.defaultGemConfig to get Fil-C dependencies (like final.libffi)
   baseGemConfig = final.defaultGemConfig;
 
+  portDSL = import ./default.nix { inherit lib pkgs; };
   portList = import ../rubyports.nix { inherit pkgs final; };
-
-  portSpecs = builtins.listToAttrs (
-    lib.flatten (
-      map (
-        item:
-        if builtins.isString item then
-          {
-            name = item;
-            value = { };
-          }
-        else if item ? pname then
-          {
-            name = item.pname;
-            value = item;
-          }
-        else
-          lib.mapAttrsToList (name: spec: {
-            inherit name;
-            value = spec;
-          }) item
-      ) portList
-    )
-  );
+  portSpecs = portDSL.normalizePortList portList;
 
   specToFn =
     spec:

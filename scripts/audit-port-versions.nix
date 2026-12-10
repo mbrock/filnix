@@ -12,20 +12,10 @@ let
     prev = filc;
     final = filc;
   };
-  specs = builtins.listToAttrs (
-    pkgs.lib.concatMap (
-      item:
-      if item ? pname then
-        [
-          {
-            name = item.pname;
-            value = item;
-          }
-        ]
-      else
-        pkgs.lib.mapAttrsToList (name: value: { inherit name value; }) item
-    ) ports
-  );
+  portDSL = import (builtins.toPath "${root}/ports/default.nix") {
+    inherit (pkgs) lib pkgs;
+  };
+  specs = portDSL.normalizePortList ports;
   record =
     name: spec:
     let

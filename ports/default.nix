@@ -332,6 +332,46 @@ let
     inherit github gnu gnuTarGz;
   };
 
+  # Convert a mixed list of port declarations (bare string names, port specs
+  # with a pname field, or explicit `{ name = spec; }` attrsets) into a flat
+  # attrset keyed by attribute name.
+  normalizePortList =
+    portList:
+    builtins.listToAttrs (
+      lib.flatten (
+        map (
+          item:
+          if builtins.isString item then
+            {
+              name = item;
+              value = { };
+            }
+          else if item ? pname then
+            {
+              name = item.pname;
+              value = item;
+            }
+          else
+            lib.mapAttrsToList (name: spec: {
+              inherit name;
+              value = spec;
+            }) item
+        ) portList
+      )
+    );
+
+  # Apply a single port spec to one base derivation.
+  applySpec =
+    final: pkg: spec:
+    if spec ? __customDrv then
+      (final.callPackage spec.__customDrv { }).overrideAttrs spec.__attrs
+    else
+      let
+        base =
+          if spec.overrideArgs != { } then pkg.override spec.overrideArgs else pkg;
+      in
+      base.overrideAttrs spec.attrs;
+
   # Create an overlay from a list of port specs
   # Each item in portList is either:
   #   - A port spec: { pname, attrs, overrideArgs, ... }
@@ -339,45 +379,17 @@ let
   makeOverlay =
     portList: final: prev:
     let
-      # Convert list to flat attrset keyed by pname
-      # Handles both direct specs and attrset-wrapped specs
-      portSpecs = builtins.listToAttrs (
-        lib.flatten (
-          map (
-            item:
-            if item ? pname then
-              # Direct port spec with pname field
-              {
-                name = item.pname;
-                value = item;
-              }
-            else
-              # Attrset with explicit names: { foo = <spec>; bar = <spec>; }
-              # Extract each key-value pair
-              lib.mapAttrsToList (name: spec: {
-                inherit name;
-                value = spec;
-              }) item
-          ) portList
-        )
-      );
+      portSpecs = normalizePortList portList;
 
       # Apply each spec to the corresponding package in prev
       ported = prev.lib.mapAttrs (
         name: spec:
         if spec ? __customDrv then
           # Custom derivation - call it with final context for auto-injected deps
-          (final.callPackage spec.__customDrv { }).overrideAttrs spec.__attrs
+          applySpec final null spec
         else if prev ? ${name} then
           # Package exists in nixpkgs - apply overlay transformations
-          let
-            base =
-              if spec.overrideArgs != { } then
-                prev.${name}.override spec.overrideArgs
-              else
-                prev.${name};
-          in
-          base.overrideAttrs spec.attrs
+          applySpec final prev.${name} spec
         else
           # Package not in nixpkgs and not a custom drv - shouldn't happen
           throw "Package '${name}' not found in nixpkgs and no __customDrv provided"
@@ -433,4 +445,11 @@ let
     };
 
 in
-dsl // { inherit makeOverlay; }
+dsl
+// {
+  inherit
+    makeOverlay
+    normalizePortList
+    applySpec
+    ;
+}

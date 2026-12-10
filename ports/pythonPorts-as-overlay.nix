@@ -3,34 +3,9 @@
 pkgs:
 let
   # Import pyports.nix - returns a list of port specs
+  portDSL = import ./default.nix { inherit (pkgs) lib pkgs; };
   portList = import ../pyports.nix { inherit pkgs; };
-
-  # Convert list to attrset keyed by pname (same logic as ports2-as-overlay)
-  portSpecs = builtins.listToAttrs (
-    pkgs.lib.flatten (
-      map (
-        item:
-        if builtins.isString item then
-          # String means pname is embedded, extract it
-          {
-            name = item;
-            value = { };
-          }
-        else if item ? pname then
-          # Direct port spec with pname field
-          {
-            name = item.pname;
-            value = item;
-          }
-        else
-          # Attrset with explicit names
-          pkgs.lib.mapAttrsToList (name: spec: {
-            inherit name;
-            value = spec;
-          }) item
-      ) portList
-    )
-  );
+  portSpecs = portDSL.normalizePortList portList;
 
   # Test suites run under the Fil-C interpreter (pytestCheckHook is not
   # spliced), but nativeCheckInputs resolve to the build platform's Python
