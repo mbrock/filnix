@@ -225,7 +225,7 @@ check('imagick tiff roundtrip', function () use ($tmp) {
 });
 check('tidy', fn() => str_contains(tidy_repair_string('<p>a<b>b', ['show-body-only' => true]), '<b>b</b>'));
 check('ds/decimal', fn() => (new Ds\Seq([3, 1, 2]))->sorted()->toArray() === [1, 2, 3]
-    && (string)(new Decimal\Decimal('0.1'))->add('0.2') === '0.3');
+    && (string)Decimal\Decimal::valueOf('0.1')->add('0.2') === '0.3');
 check('zstd', fn() => zstd_uncompress(zstd_compress(str_repeat('fil-c ', 100))) === str_repeat('fil-c ', 100));
 check('uuid', fn() => uuid_is_valid(uuid_create(UUID_TYPE_RANDOM)));
 check('mailparse', function () {

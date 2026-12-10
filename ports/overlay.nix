@@ -480,6 +480,21 @@ let
                           ];
                         })
                       );
+                      # Stay on 3.21.9, as before Nixpkgs 26.11. The upb in
+                      # 5.36.2 walks a linker array from __start_/__stop_
+                      # symbols, which Fil-C lacks, and keeps the arena's block
+                      # allocator and parent pointers in uintptr_t fields,
+                      # which Fil-C strips (docs/filc-findings.md); every
+                      # request trapped in upb_DefPool_New.
+                      protobuf = withTests (
+                        pprev.extensions.protobuf.overrideAttrs {
+                          version = "3.21.9";
+                          src = final.fetchurl {
+                            url = "https://pecl.php.net/get/protobuf-3.21.9.tgz";
+                            sha256 = "05zlq9k6c45wj1286850nl31024ik158jnj1f5kskr1pchknnsf3";
+                          };
+                        }
+                      );
                       event = withTests (
                         pprev.extensions.event.overrideAttrs (old: {
                           patches = (old.patches or [ ]) ++ [
