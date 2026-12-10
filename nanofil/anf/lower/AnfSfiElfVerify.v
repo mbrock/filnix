@@ -37,6 +37,67 @@ Inductive elf_verify_result :=
 | ElfOk (info : sfi_elf_info)
 | ElfErr (msg : string).
 
+(** Parsed ELF64 layout metadata passed from structural header, section,
+    relocation, and entry-stub checks to [.text] disassembly and
+    [AnfSfiValid.sfi_valid]. *)
+Record elf_layout := mkelay {
+  el_text_lo : Z;
+  el_text_hi : Z;
+  el_trap : Z;
+  el_run : Z;
+  el_stack_lim : Z;
+  el_roots_lim : Z;
+  el_rodata_pool : Z;
+  el_poolw : Z;
+  el_relro_lo : Z;
+  el_relro_sz : Z;
+  el_relro_map : ZMap.t Z;
+  el_plt_lo : Z;
+  el_plt_sz : Z;
+  el_plt_map : ZMap.t string;
+  el_stubs_sorted : list (Z * Z);
+  el_raw_tbls : list (nat * Z * Z)
+}.
+
+(** Detailed verification witness returned by [verify_sfi_elf_detail] on
+    success. [AnfSfiElfSound] uses this record to construct the concrete
+    [AnfSfi.sandbox_cfg] and [AnfSfiByteExec.loaded_prog_ok] witness. *)
+Record elf_verified_prog := mkevp {
+  evp_info : sfi_elf_info;
+  evp_text_lo : Z;
+  evp_text_hi : Z;
+  evp_trap : Z;
+  evp_run : Z;
+  evp_stack_lim : Z;
+  evp_roots_lim : Z;
+  evp_relro_lo : Z;
+  evp_relro_sz : Z;
+  evp_relro_map : ZMap.t Z;
+  evp_plt_lo : Z;
+  evp_plt_sz : Z;
+  evp_plt_map : ZMap.t string;
+  evp_raw_tbls : list (nat * Z * Z);
+  evp_tbl_addr_map : ZMap.t string;
+  evp_chunks : list (Z * Z * list (Z * raw_sfi_ins));
+  evp_fn_map : ZMap.t string;
+  evp_prog : sfi_prog
+}.
+
+Definition no_dup_strings (xs : list string) : bool :=
+  let fix go (l : list string) (seen : smap bool) : bool :=
+    match l with
+    | [] => true
+    | x :: r =>
+        match sm_find x seen with
+        | Some true => false
+        | _ => go r (sm_add x true seen)
+        end
+    end in
+  go xs sm_empty.
+
+Definition plt_keys_in_range (plt_lo plt_sz : Z) (plt_map : ZMap.t string) : bool :=
+  forallb (fun p => (plt_lo <=? fst p) && (fst p <? plt_lo + plt_sz)) (ZMap.elements plt_map).
+
 Section WithImage.
 
 Variable img_len : Z.
@@ -886,14 +947,17 @@ Definition fn_name_of_addr (run_addr a : Z) : string :=
 
 (** ## Top-Level ELF64 SFI Verifier *)
 
-Definition verify_sfi_elf : elf_verify_result :=
+(** Phase 1: validate the ELF64 header, program headers, section table,
+    `.dynamic`, `.dynsym`, `.rela.dyn`, `.plt`, `anf_trap`, `anf_main`,
+    `anf_applyN` stubs, and `.data.rel.ro` dispatch-table partitioning. *)
+Definition verify_elf_layout : elf_layout + string :=
   (* 1. ELF64 header *)
-  if negb (in_range 0 64) then ElfErr "truncated ELF header"%string
+  if negb (in_range 0 64) then inr "truncated ELF header"%string
   else if negb (match_bytes_at 0 [127; 69; 76; 70; 2; 1; 1; 0; 0; 0; 0; 0; 0; 0; 0; 0]) then
-    ElfErr "bad ELF64 identification"%string
+    inr "bad ELF64 identification"%string
   else if negb ((rd16 16 =? 3) && (rd16 18 =? 62) && (rd32 20 =? 1) && (rd64 24 =? 0)
                 && (rd64 32 =? 64) && (rd16 52 =? 64) && (rd16 54 =? 56) && (rd16 58 =? 64)) then
-    ElfErr "unexpected ELF64 header fields"%string
+    inr "unexpected ELF64 header fields"%string
   else
     let phoff := rd64 32 in
     let shoff := rd64 40 in
@@ -901,12 +965,12 @@ Definition verify_sfi_elf : elf_verify_result :=
     let shnum := rd16 60 in
     let shstrndx := rd16 62 in
     match parse_phdrs phoff phnum, parse_shdrs shoff shnum shstrndx with
-    | None, _ => ElfErr "invalid program headers"%string
-    | _, None => ElfErr "invalid section headers"%string
+    | None, _ => inr "invalid program headers"%string
+    | _, None => inr "invalid section headers"%string
     | Some phdrs, Some secs =>
         (* 2. Section allowlist, flags, uniqueness, and key sections *)
         if negb (forallb allowed_sec_header secs && no_dup_sec_names secs) then
-          ElfErr "disallowed, duplicate, or bad-flags ELF section"%string
+          inr "disallowed, duplicate, or bad-flags ELF section"%string
         else
           match find_sec secs ".hash"%string, find_sec secs ".text"%string,
                 find_sec secs ".bss"%string, find_sec secs ".dynsym"%string,
@@ -924,7 +988,7 @@ Definition verify_sfi_elf : elf_verify_result :=
                              && in_range (sh_off s_hash) (sh_size s_hash) in
               let data_ok := match s_data_opt with None => true | Some d => sh_size d =? 0 end in
               let bss_ok := (sh_type s_bss =? 8) && (sh_size s_bss =? 16) && (sh_addr s_bss mod 8 =? 0) in
-              if negb (hash_ok && data_ok && bss_ok) then ElfErr "bad .hash, .data, or .bss layout"%string
+              if negb (hash_ok && data_ok && bss_ok) then inr "bad .hash, .data, or .bss layout"%string
               else
                 (* Check .rodata pool word count *)
                 let ro_res : option (Z * Z) :=
@@ -941,7 +1005,7 @@ Definition verify_sfi_elf : elf_verify_result :=
                       else None
                   end in
                 match ro_res with
-                | None => ElfErr "invalid .rodata anf_pool header"%string
+                | None => inr "invalid .rodata anf_pool header"%string
                 | Some (rodata_pool, poolw) =>
                     (* 3. Program header checks: no W+X, non-overlapping PT_LOADs,
                           non-exec GNU_STACK, RELRO covers relro/got/dynamic,
@@ -1028,11 +1092,11 @@ Definition verify_sfi_elf : elf_verify_result :=
                              | Some sr => negb (sec_covered_by sr rw_lo rw_hi)
                              end in
                         if negb (exec_exact && relro_cov) then
-                          ElfErr "segment coverage check failed"%string
+                          inr "segment coverage check failed"%string
                         else
                           (* 4. .dynamic *)
                           match parse_dynamic (sh_off s_dyn) (sh_size s_dyn) with
-                          | None => ElfErr "disallowed or malformed .dynamic entries"%string
+                          | None => inr "disallowed or malformed .dynamic entries"%string
                           | Some dyn =>
                               let dyn_ok :=
                                 no_dup_dyn_tags dyn &&
@@ -1047,13 +1111,13 @@ Definition verify_sfi_elf : elf_verify_result :=
                                     && (es_rel =? 24)
                                 | _, _, _, _, _, _, _, _ => false
                                 end in
-                              if negb dyn_ok then ElfErr ".dynamic table mismatch"%string
+                              if negb dyn_ok then inr ".dynamic table mismatch"%string
                               else
                                 (* 5. .dynsym *)
                                 match parse_dynsym poolw (sh_idx s_text) text_lo text_hi
                                                    (sh_off s_dsym) (sh_size s_dsym)
                                                    (sh_off s_dstr) (sh_size s_dstr) with
-                                | None => ElfErr "disallowed import or export in .dynsym"%string
+                                | None => inr "disallowed import or export in .dynsym"%string
                                 | Some (imps, exps) =>
                                     let got_lo := sh_addr s_got in
                                     let got_hi := got_lo + sh_size s_got in
@@ -1063,21 +1127,21 @@ Definition verify_sfi_elf : elf_verify_result :=
                                     (* 6. .rela.dyn *)
                                     match parse_rela got_lo got_hi relro_lo relro_hi text_lo text_hi
                                                      imps (sh_off s_rela) (sh_size s_rela) with
-                                    | None => ElfErr "disallowed relocation in .rela.dyn"%string
+                                    | None => inr "disallowed relocation in .rela.dyn"%string
                                     | Some (got_map, relro_map, gc, rc) =>
                                         if negb ((8 * gc =? sh_size s_got) && (8 * rc =? relro_sz)) then
-                                          ElfErr ".got or .data.rel.ro not fully relocated"%string
+                                          inr ".got or .data.rel.ro not fully relocated"%string
                                         else
                                           (* 7. .plt *)
                                           match parse_plt plt_lo plt_sz got_map with
-                                          | None => ElfErr "invalid .plt stub"%string
+                                          | None => inr "invalid .plt stub"%string
                                           | Some plt_map =>
                                               (* 8. anf_trap at text_lo, anf_main, and anf_applyN *)
                                               let trap_vaddr := text_lo in
                                               let stack_lim := sh_addr s_bss in
                                               let roots_lim := sh_addr s_bss + 8 in
                                               if negb (match_bytes_at trap_vaddr [15; 11]) then
-                                                ElfErr "missing ud2 at anf_trap"%string
+                                                inr "missing ud2 at anf_trap"%string
                                               else
                                                 let stub_init := [(trap_vaddr, trap_vaddr + 2)] in
                                                 let stub_res :=
@@ -1148,176 +1212,245 @@ Definition verify_sfi_elf : elf_verify_result :=
                                                              end)
                                                         raw_tbls (true, ZMap.empty bool, 0) in
                                                     if negb (cov_ok && (8 * cov_cnt =? relro_sz)) then
-                                                      ElfErr "dispatch tables do not partition .data.rel.ro"%string
+                                                      inr "dispatch tables do not partition .data.rel.ro"%string
                                                     else
-                                                      (* 9. Linearly disassemble every byte of .text *)
-                                                      match scan_text_bytes text_lo text_hi stubs_sorted with
-                                                      | None => ElfErr "illegal or unmodeled x86-64 machine instruction in .text"%string
-                                                      | Some insns =>
-                                                          (* 10. Partition into functions (with cross-chunk tail-jmp refinement) *)
-                                                          let seeds0 := collect_fn_seeds run_addr roots_lim relro_map plt_map insns in
-                                                          let fix split_fix (fuel : nat) (sd : ZMap.t bool)
-                                                            : option (list (Z * Z * list (Z * raw_sfi_ins))) :=
-                                                            match fuel with
-                                                            | O => split_into_chunks sd insns
-                                                            | S fuel' =>
-                                                                match split_into_chunks sd insns with
-                                                                | None => None
-                                                                | Some chs =>
-                                                                    let '(sd', ch) := refine_seeds_cross_jmp trap_vaddr sd chs in
-                                                                    if ch then split_fix fuel' sd' else Some chs
-                                                                end
-                                                            end in
-                                                          match split_fix 8%nat seeds0 with
-                                                          | None => ElfErr "function partitioning failed"%string
-                                                          | Some chunks =>
-                                                              let fn_map :=
-                                                                fold_left (fun m ch => let '(faddr, _, _) := ch in ZMap.add faddr (fn_name_of_addr run_addr faddr) m)
-                                                                          chunks (ZMap.empty string) in
-                                                              (* Build sfi_table list and table_addr_map *)
-                                                              let '(tbls_ok, tables_r, tbl_addr_map) :=
-                                                                fold_left
-                                                                  (fun acc tb =>
-                                                                     let '(ok, ts, tm) := acc in
-                                                                     if negb ok then acc
-                                                                     else
-                                                                       let '(ar, ta, tc) := tb in
-                                                                       let tname := ("anf_fns" ++ decimal (Z.of_nat ar))%string in
-                                                                       let fix get_es (fuel : nat) (k : Z) (es : list string) : option (list string) :=
-                                                                         match fuel with
-                                                                         | O => Some (rev es)
-                                                                         | S fuel' =>
-                                                                             match ZMap.find (ta + 8 * k) relro_map with
-                                                                             | Some faddr =>
-                                                                                 match ZMap.find faddr fn_map with
-                                                                                 | Some fnm => get_es fuel' (k + 1) (fnm :: es)
-                                                                                 | None => None
-                                                                                 end
-                                                                             | None => None
-                                                                             end
-                                                                         end in
-                                                                       match get_es (Z.to_nat tc) 0 [] with
-                                                                       | Some es => (true, mkstbl tname ar es :: ts, ZMap.add ta tname tm)
-                                                                       | None => (false, ts, tm)
-                                                                       end)
-                                                                  raw_tbls (true, [], ZMap.empty string) in
-                                                              if negb tbls_ok then
-                                                                ElfErr "dispatch table target not a function entry"%string
-                                                              else
-                                                                let tables := rev tables_r in
-                                                                (* 11. Resolve every raw instruction to AnfSfi.sfi_ins *)
-                                                                let res_chunks :=
-                                                                  fold_left
-                                                                    (fun acc ch =>
-                                                                       match acc with
-                                                                       | None => None
-                                                                       | Some out =>
-                                                                           let '(faddr, fend, body) := ch in
-                                                                           let fnm := fn_name_of_addr run_addr faddr in
-                                                                           let lpc_map := build_local_pc_map trap_vaddr faddr fend body in
-                                                                           let ctx := mkdctx trap_vaddr stack_lim roots_lim
-                                                                                             (fun a => ZMap.find a tbl_addr_map)
-                                                                                             (fun a => ZMap.find a plt_map)
-                                                                                             (fun a => ZMap.find a fn_map)
-                                                                                             (fun a => ZMap.find a lpc_map) in
-                                                                           let code_opt :=
-                                                                             fold_left
-                                                                               (fun ca p =>
-                                                                                  match ca with
-                                                                                  | None => None
-                                                                                  | Some cs =>
-                                                                                      match resolve_raw_ins ctx (snd p) with
-                                                                                      | Some ins => Some (ins :: cs)
-                                                                                      | None => None
-                                                                                      end
-                                                                                  end) body (Some []) in
-                                                                           match code_opt with
-                                                                           | None => None
-                                                                           | Some cs_r => Some ((fnm, rev cs_r) :: out)
-                                                                           end
-                                                                       end)
-                                                                    chunks (Some []) in
-                                                                match res_chunks with
-                                                                | None => ElfErr "unresolved branch, call, or RIP-relative target"%string
-                                                                | Some assembled_r =>
-                                                                    let assembled := rev assembled_r in
-                                                                    (* 12. Untrusted frame/roots/arity inference (checked by sfi_valid) *)
-                                                                    let tbl_m := fold_left (fun m t => sm_add (st_name t) (st_arity t) m) tables sm_empty in
-                                                                    let pinned_0 := sm_add "anf_run"%string true sm_empty in
-                                                                    let ar_0 := sm_add "anf_run"%string 0%nat sm_empty in
-                                                                    let '(pinned, ar_1) :=
-                                                                      fold_left (fun acc t =>
-                                                                                   fold_left (fun a fn =>
-                                                                                                (sm_add fn true (fst a), sm_add fn (st_arity t) (snd a)))
-                                                                                             (st_entries t) acc)
-                                                                                tables (pinned_0, ar_0) in
-                                                                    let '(frames_m, roots_m, ar_2) :=
-                                                                      fold_left (fun acc p =>
-                                                                                   let '(fm, rm, am) := acc in
-                                                                                   let '(nm, code) := p in
-                                                                                   let fr := infer_frame_code code in
-                                                                                   let rt := infer_roots_code code in
-                                                                                   let am' :=
-                                                                                     match sm_find nm pinned with
-                                                                                     | Some true => am
-                                                                                     | _ => sm_add nm (infer_stack_arity_code fr code) am
-                                                                                     end in
-                                                                                   (sm_add nm fr fm, sm_add nm rt rm, am'))
-                                                                                assembled (sm_empty, sm_empty, ar_1) in
-                                                                    let fix ar_fix (fuel : nat) (am : smap nat) : smap nat :=
-                                                                      match fuel with
-                                                                      | O => am
-                                                                      | S fuel' =>
-                                                                          let '(am', ch) :=
-                                                                            fold_left (fun acc p =>
-                                                                                         let '(m, c) := acc in
-                                                                                         let '(nm, code) := p in
-                                                                                         match sm_find nm pinned with
-                                                                                         | Some true => (m, c)
-                                                                                         | _ =>
-                                                                                             let cur := match sm_find nm m with Some a => a | None => 0%nat end in
-                                                                                             let nw := Nat.max cur (mask_to_arity (live_in_arg_mask m tbl_m code)) in
-                                                                                             if (cur <? nw)%nat then (sm_add nm nw m, true) else (m, c)
-                                                                                         end) assembled (am, false) in
-                                                                          if ch then ar_fix fuel' am' else am'
-                                                                      end in
-                                                                    let ar_final := ar_fix 16%nat ar_2 in
-                                                                    let funcs :=
-                                                                      rev (fold_left (fun acc p =>
-                                                                                        let '(nm, code) := p in
-                                                                                        let ar := match sm_find nm ar_final with Some a => a | None => 0%nat end in
-                                                                                        let fr := match sm_find nm frames_m with Some x => x | None => 0 end in
-                                                                                        let rt := match sm_find nm roots_m with Some x => x | None => 0 end in
-                                                                                        mksf nm ar fr rt code :: acc) assembled []) in
-                                                                    let prog := mksp funcs tables sfi_runtime_allowlist in
-                                                                    (* 13. Run the Rocq-proved SFI verifier *)
-                                                                    if sfi_valid prog then
-                                                                      ElfOk (mksfielf stack_lim roots_lim rodata_pool poolw
-                                                                                      (length funcs) (length insns) (length tables))
-                                                                    else
-                                                                      match find (fun f => negb (check_func prog f)) funcs with
-                                                                      | Some badf =>
-                                                                          ElfErr ("sfi_valid rejected func " ++ sf_name badf
-                                                                                  ++ " ar=" ++ decimal (Z.of_nat (sf_arity badf))
-                                                                                  ++ " fr=" ++ decimal (sf_frame badf)
-                                                                                  ++ " rt=" ++ decimal (sf_roots badf)
-                                                                                  ++ " len=" ++ decimal (Z.of_nat (length (sf_code badf))))%string
-                                                                      | None => ElfErr "sfi_valid rejected dispatch table"%string
-                                                                      end
-                                                                end
-                                                            end
-                                                      end
-                                                | _, _ => ElfErr "invalid or missing anf_main / anf_applyN C entry stub"%string
+                                                      inl (mkelay text_lo text_hi trap_vaddr run_addr
+                                                                  stack_lim roots_lim rodata_pool poolw
+                                                                  relro_lo relro_sz relro_map
+                                                                  plt_lo plt_sz plt_map
+                                                                  stubs_sorted raw_tbls)
+                                                | _, _ => inr "invalid or missing anf_main / anf_applyN C entry stub"%string
                                                 end
                                           end
                                     end
                                 end
                           end
-                    | _, _, _, _, _, _ => ElfErr "missing or invalid ELF64 program headers"%string
+                    | _, _, _, _, _, _ => inr "missing or invalid ELF64 program headers"%string
                     end
                 end
-          | _, _, _, _, _, _, _, _ => ElfErr "missing required ELF64 section"%string
+          | _, _, _, _, _, _, _, _ => inr "missing required ELF64 section"%string
           end
     end.
+
+(** Phase 2: check address-range invariants, linearly disassemble `.text`,
+    partition into functions, resolve targets, build tables, and run
+    [AnfSfiValid.sfi_valid]. *)
+Definition verify_elf_code (lay : elf_layout) : elf_verified_prog + string :=
+  let text_lo := el_text_lo lay in
+  let text_hi := el_text_hi lay in
+  let trap_vaddr := el_trap lay in
+  let run_addr := el_run lay in
+  let stack_lim := el_stack_lim lay in
+  let roots_lim := el_roots_lim lay in
+  let rodata_pool := el_rodata_pool lay in
+  let poolw := el_poolw lay in
+  let relro_lo := el_relro_lo lay in
+  let relro_sz := el_relro_sz lay in
+  let relro_hi := relro_lo + relro_sz in
+  let relro_map := el_relro_map lay in
+  let plt_lo := el_plt_lo lay in
+  let plt_sz := el_plt_sz lay in
+  let plt_map := el_plt_map lay in
+  let stubs_sorted := el_stubs_sorted lay in
+  let raw_tbls := el_raw_tbls lay in
+  let bounds_ok :=
+    (0 <=? text_lo) && (text_lo + 2 <=? text_hi) && (text_hi <=? img_len) && (img_len <? 2 ^ 47)
+    && (trap_vaddr =? text_lo) && match_bytes_at trap_vaddr [15; 11]
+    && (0 <=? stack_lim) && (roots_lim =? stack_lim + 8) && (stack_lim + 16 <? 2 ^ 47)
+    && (0 <=? relro_lo) && (0 <=? relro_sz) && (relro_hi <? 2 ^ 47)
+    && (text_hi <=? plt_lo) && (0 <=? plt_sz) && (plt_lo + plt_sz <=? img_len)
+    && plt_keys_in_range plt_lo plt_sz plt_map
+    && forallb (fun tb => let '(_, ta, tc) := tb in
+                 (0 <? tc) && (relro_lo <=? ta) && (ta + 8 * tc <=? relro_hi)) raw_tbls in
+  if negb bounds_ok then inr "ELF64 section address out of bounds"%string
+  else
+    (* 9. Linearly disassemble every byte of .text *)
+    match scan_text_bytes text_lo text_hi stubs_sorted with
+    | None => inr "illegal or unmodeled x86-64 machine instruction in .text"%string
+    | Some insns =>
+        (* 10. Partition into functions (with cross-chunk tail-jmp refinement) *)
+        let seeds0 := collect_fn_seeds run_addr roots_lim relro_map plt_map insns in
+        let fix split_fix (fuel : nat) (sd : ZMap.t bool)
+          : option (list (Z * Z * list (Z * raw_sfi_ins))) :=
+          match fuel with
+          | O => split_into_chunks sd insns
+          | S fuel' =>
+              match split_into_chunks sd insns with
+              | None => None
+              | Some chs =>
+                  let '(sd', ch) := refine_seeds_cross_jmp trap_vaddr sd chs in
+                  if ch then split_fix fuel' sd' else Some chs
+              end
+          end in
+        match split_fix 8%nat seeds0 with
+        | None => inr "function partitioning failed"%string
+        | Some chunks =>
+            let fn_map :=
+              fold_left (fun m ch => let '(faddr, _, _) := ch in ZMap.add faddr (fn_name_of_addr run_addr faddr) m)
+                        chunks (ZMap.empty string) in
+            (* Build sfi_table list and table_addr_map *)
+            let '(tbls_ok, tables_r, tbl_addr_map) :=
+              fold_left
+                (fun acc tb =>
+                   let '(ok, ts, tm) := acc in
+                   if negb ok then acc
+                   else
+                     let '(ar, ta, tc) := tb in
+                     let tname := ("anf_fns" ++ decimal (Z.of_nat ar))%string in
+                     match ZMap.find ta tm with
+                     | Some _ => (false, ts, tm)
+                     | None =>
+                         let fix get_es (fuel : nat) (k : Z) (es : list string) : option (list string) :=
+                           match fuel with
+                           | O => Some (rev es)
+                           | S fuel' =>
+                               match ZMap.find (ta + 8 * k) relro_map with
+                               | Some faddr =>
+                                   match ZMap.find faddr fn_map with
+                                   | Some fnm => get_es fuel' (k + 1) (fnm :: es)
+                                   | None => None
+                                   end
+                               | None => None
+                               end
+                           end in
+                         match get_es (Z.to_nat tc) 0 [] with
+                         | Some es => (true, mkstbl tname ar es :: ts, ZMap.add ta tname tm)
+                         | None => (false, ts, tm)
+                         end
+                     end)
+                raw_tbls (true, [], ZMap.empty string) in
+            if negb tbls_ok then
+              inr "dispatch table target not a function entry"%string
+            else
+              let tables := rev tables_r in
+              (* 11. Resolve every raw instruction to AnfSfi.sfi_ins *)
+              let res_chunks :=
+                fold_left
+                  (fun acc ch =>
+                     match acc with
+                     | None => None
+                     | Some out =>
+                         let '(faddr, fend, body) := ch in
+                         let fnm := fn_name_of_addr run_addr faddr in
+                         let lpc_map := build_local_pc_map trap_vaddr faddr fend body in
+                         let plt_rt_at a :=
+                           match ZMap.find a plt_map with
+                           | Some sym =>
+                               if existsb (fun e => String.eqb (rt_sym e) sym) sfi_runtime_allowlist
+                               then Some sym else None
+                           | None => None
+                           end in
+                         let ctx := mkdctx trap_vaddr stack_lim roots_lim
+                                           (fun a => ZMap.find a tbl_addr_map)
+                                           plt_rt_at
+                                           (fun a => ZMap.find a fn_map)
+                                           (fun a => ZMap.find a lpc_map) in
+                         let code_opt :=
+                           fold_left
+                             (fun ca p =>
+                                match ca with
+                                | None => None
+                                | Some cs =>
+                                    match resolve_raw_ins ctx (snd p) with
+                                    | Some ins => Some (ins :: cs)
+                                    | None => None
+                                    end
+                                end) body (Some []) in
+                         match code_opt with
+                         | None => None
+                         | Some cs_r => Some ((fnm, rev cs_r) :: out)
+                         end
+                     end)
+                  chunks (Some []) in
+              match res_chunks with
+              | None => inr "unresolved branch, call, or RIP-relative target"%string
+              | Some assembled_r =>
+                  let assembled := rev assembled_r in
+                  (* 12. Untrusted frame/roots/arity inference (checked by sfi_valid) *)
+                  let tbl_m := fold_left (fun m t => sm_add (st_name t) (st_arity t) m) tables sm_empty in
+                  let pinned_0 := sm_add "anf_run"%string true sm_empty in
+                  let ar_0 := sm_add "anf_run"%string 0%nat sm_empty in
+                  let '(pinned, ar_1) :=
+                    fold_left (fun acc t =>
+                                 fold_left (fun a fn =>
+                                              (sm_add fn true (fst a), sm_add fn (st_arity t) (snd a)))
+                                           (st_entries t) acc)
+                              tables (pinned_0, ar_0) in
+                  let '(frames_m, roots_m, ar_2) :=
+                    fold_left (fun acc p =>
+                                 let '(fm, rm, am) := acc in
+                                 let '(nm, code) := p in
+                                 let fr := infer_frame_code code in
+                                 let rt := infer_roots_code code in
+                                 let am' :=
+                                   match sm_find nm pinned with
+                                   | Some true => am
+                                   | _ => sm_add nm (infer_stack_arity_code fr code) am
+                                   end in
+                                 (sm_add nm fr fm, sm_add nm rt rm, am'))
+                              assembled (sm_empty, sm_empty, ar_1) in
+                  let fix ar_fix (fuel : nat) (am : smap nat) : smap nat :=
+                    match fuel with
+                    | O => am
+                    | S fuel' =>
+                        let '(am', ch) :=
+                          fold_left (fun acc p =>
+                                       let '(m, c) := acc in
+                                       let '(nm, code) := p in
+                                       match sm_find nm pinned with
+                                       | Some true => (m, c)
+                                       | _ =>
+                                           let cur := match sm_find nm m with Some a => a | None => 0%nat end in
+                                           let nw := Nat.max cur (mask_to_arity (live_in_arg_mask m tbl_m code)) in
+                                           if (cur <? nw)%nat then (sm_add nm nw m, true) else (m, c)
+                                       end) assembled (am, false) in
+                        if ch then ar_fix fuel' am' else am'
+                    end in
+                  let ar_final := ar_fix 16%nat ar_2 in
+                  let funcs :=
+                    rev (fold_left (fun acc p =>
+                                      let '(nm, code) := p in
+                                      let ar := match sm_find nm ar_final with Some a => a | None => 0%nat end in
+                                      let fr := match sm_find nm frames_m with Some x => x | None => 0 end in
+                                      let rt := match sm_find nm roots_m with Some x => x | None => 0 end in
+                                      mksf nm ar fr rt code :: acc) assembled []) in
+                  let prog := mksp funcs tables sfi_runtime_allowlist in
+                  (* 13. Check name uniqueness, entry presence, and run the Rocq-proved SFI verifier *)
+                  if negb (no_dup_strings (map sf_name funcs) && no_dup_strings (map st_name tables)) then
+                    inr "duplicate function or dispatch table name"%string
+                  else if negb (match find_func prog "anf_run"%string with Some f => Nat.eqb (sf_arity f) 0%nat | None => false end) then
+                    inr "missing zero-arity anf_run entry point"%string
+                  else if sfi_valid prog then
+                    let info := mksfielf stack_lim roots_lim rodata_pool poolw
+                                         (length funcs) (length insns) (length tables) in
+                    inl (mkevp info text_lo text_hi trap_vaddr run_addr
+                               stack_lim roots_lim relro_lo relro_sz relro_map
+                               plt_lo plt_sz plt_map raw_tbls tbl_addr_map
+                               chunks fn_map prog)
+                  else
+                    match find (fun f => negb (check_func prog f)) funcs with
+                    | Some badf =>
+                        inr ("sfi_valid rejected func " ++ sf_name badf
+                             ++ " ar=" ++ decimal (Z.of_nat (sf_arity badf))
+                             ++ " fr=" ++ decimal (sf_frame badf)
+                             ++ " rt=" ++ decimal (sf_roots badf)
+                             ++ " len=" ++ decimal (Z.of_nat (length (sf_code badf))))%string
+                    | None => inr "sfi_valid rejected dispatch table"%string
+                    end
+              end
+        end
+    end.
+
+Definition verify_sfi_elf_detail : elf_verified_prog + string :=
+  match verify_elf_layout with
+  | inr err => inr err
+  | inl lay => verify_elf_code lay
+  end.
+
+Definition verify_sfi_elf : elf_verify_result :=
+  match verify_sfi_elf_detail with
+  | inl evp => ElfOk (evp_info evp)
+  | inr msg => ElfErr msg
+  end.
 
 End WithImage.

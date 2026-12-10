@@ -52,13 +52,7 @@ Definition gpr_of_num (n : Z) : option gpr :=
   | _ => None
   end.
 
-Definition num_of_gpr (r : gpr) : Z :=
-  match r with
-  | RAx => 0  | RCx => 1  | RDx => 2  | RBx => 3
-  | RSp => 4  | RBp => 5  | RSi => 6  | RDi => 7
-  | R8 => 8   | R9 => 9   | R10 => 10 | R11 => 11
-  | R12 => 12 | R13 => 13 | R14 => 14 | R15 => 15
-  end.
+Definition num_of_gpr (r : gpr) : Z := gpr_index r.
 
 Definition cond_of_cc (cc : Z) : option cond :=
   match cc with

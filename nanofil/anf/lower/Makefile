@@ -10,10 +10,10 @@ FLAGS = -R ../../rocq/theories Nanofil -R $(BACKEND) Backend -R . Anf
 
 all: anf-lower
 
-sfi: anf-sfi-verify anf-sfi-verify-elf AnfSfiSound.vo AnfSfiEncodeSound.vo SfiIrTest.vo
+sfi: anf-sfi-verify anf-sfi-verify-elf AnfSfiSound.vo AnfSfiEncodeSound.vo AnfSfiByteExec.vo AnfSfiElfSound.vo SfiIrTest.vo
 
 backend:
-	$(MAKE) -C $(BACKEND) Text.vo Order.vo IrText.vo Asm.vo Encode.vo Elf.vo Amd64Word.vo Amd64Memory.vo ../theories/core/Maps.vo
+	$(MAKE) -C $(BACKEND) Text.vo Order.vo IrText.vo Asm.vo Encode.vo Elf.vo Amd64Word.vo Amd64Memory.vo Amd64Machine.vo Amd64Step.vo ../theories/core/Maps.vo
 
 AnfLower.vo: AnfLower.v backend
 	rocq compile $(FLAGS) AnfLower.v
@@ -63,6 +63,12 @@ AnfSfiSound.vo: AnfSfiSound.v AnfSfi.vo AnfSfiValid.vo
 
 AnfSfiEncodeSound.vo: AnfSfiEncodeSound.v AnfSfi.vo AnfSfiDisasm.vo backend
 	rocq compile $(FLAGS) AnfSfiEncodeSound.v
+
+AnfSfiByteExec.vo: AnfSfiByteExec.v AnfSfi.vo AnfSfiValid.vo AnfSfiSound.vo AnfSfiDisasm.vo AnfSfiEncodeSound.vo
+	rocq compile $(FLAGS) AnfSfiByteExec.v
+
+AnfSfiElfSound.vo: AnfSfiElfSound.v AnfSfi.vo AnfSfiValid.vo AnfSfiSound.vo AnfSfiDisasm.vo AnfSfiEncodeSound.vo AnfSfiElfVerify.vo AnfSfiByteExec.vo
+	rocq compile $(FLAGS) AnfSfiElfSound.v
 
 SfiIrTest.vo: SfiIrTest.v SfiIr.vo SfiEmit.vo AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo AnfSfiElfVerify.vo
 	rocq compile $(FLAGS) SfiIrTest.v

@@ -48,17 +48,17 @@ let split_operands s =
   List.rev !acc
 
 let parse_reg32 = function
-  | "%eax"  -> Some RAx | "%ebx"  -> Some RBx | "%ecx"  -> Some RCx
-  | "%edx"  -> Some RDx | "%esi"  -> Some RSi | "%edi"  -> Some RDi
-  | "%ebp"  -> Some RBp | "%esp"  -> Some RSp | "%r8d"  -> Some R8
+  | "%eax"  -> Some RAX | "%ebx"  -> Some RBX | "%ecx"  -> Some RCX
+  | "%edx"  -> Some RDX | "%esi"  -> Some RSI | "%edi"  -> Some RDI
+  | "%ebp"  -> Some RBP | "%esp"  -> Some RSP | "%r8d"  -> Some R8
   | "%r9d"  -> Some R9  | "%r10d" -> Some R10 | "%r11d" -> Some R11
   | "%r12d" -> Some R12 | "%r13d" -> Some R13 | "%r14d" -> Some R14
   | "%r15d" -> Some R15 | _ -> None
 
 let parse_reg64 = function
-  | "%rax" -> Some RAx | "%rbx" -> Some RBx | "%rcx" -> Some RCx
-  | "%rdx" -> Some RDx | "%rsi" -> Some RSi | "%rdi" -> Some RDi
-  | "%rbp" -> Some RBp | "%rsp" -> Some RSp | "%r8"  -> Some R8
+  | "%rax" -> Some RAX | "%rbx" -> Some RBX | "%rcx" -> Some RCX
+  | "%rdx" -> Some RDX | "%rsi" -> Some RSI | "%rdi" -> Some RDI
+  | "%rbp" -> Some RBP | "%rsp" -> Some RSP | "%r8"  -> Some R8
   | "%r9"  -> Some R9  | "%r10" -> Some R10 | "%r11" -> Some R11
   | "%r12" -> Some R12 | "%r13" -> Some R13 | "%r14" -> Some R14
   | "%r15" -> Some R15 | _ -> None
@@ -239,8 +239,8 @@ let parse_ins lbl_to_pc line =
       if m = "(%rbp,%rax,4)" then ILoadTableInd else IBad
   | "leaq", [ src_s; dst_s ] ->
       (match parse_mem src_s, dst_s with
-       | Some (`Root off), "%rax" -> ILeaRoot (off, RAx)
-       | Some (`Root off), "%rsi" -> ILeaRoot (off, RSi)
+       | Some (`Root off), "%rax" -> ILeaRoot (off, RAX)
+       | Some (`Root off), "%rsi" -> ILeaRoot (off, RSI)
        | _ ->
            if dst_s = "%rbp" && ends_with ~suffix:"(%rip)" src_s then
              let tbl = String.sub src_s 0 (String.length src_s - 6) in
@@ -495,10 +495,10 @@ let assemble_raw_func (rf : raw_func) =
 (* Untrusted hint inference for sf_frame, sf_roots, sf_arity.
    All inferred headers are checked unconditionally by Anf_sfi.sfi_valid. *)
 let arg_reg_bit = function
-  | RDi -> 1 lsl 0
-  | RSi -> 1 lsl 1
-  | RDx -> 1 lsl 2
-  | RCx -> 1 lsl 3
+  | RDI -> 1 lsl 0
+  | RSI -> 1 lsl 1
+  | RDX -> 1 lsl 2
+  | RCX -> 1 lsl 3
   | R8  -> 1 lsl 4
   | R9  -> 1 lsl 5
   | _   -> 0
@@ -532,10 +532,10 @@ let infer_roots (code : sfi_ins array) : int =
   let n = Array.length code in
   for i = 0 to n - 1 do
     match code.(i) with
-    | ILeaRoot (off, RAx) when i + 1 < n && code.(i + 1) = ICmpRootsLimit ->
+    | ILeaRoot (off, RAX) when i + 1 < n && code.(i + 1) = ICmpRootsLimit ->
         let v = int_of_z off / 4 in
         if v > !r then r := v
-    | ILeaRoot (off, RSi) ->
+    | ILeaRoot (off, RSI) ->
         let v = int_of_z off / 4 in
         if v > !r then r := v
     | IStoreRoot32 (_, off) ->
@@ -580,14 +580,14 @@ let live_in_arg_mask (arity_of : string -> int) (tbl_arity : (string, int) Hasht
       | IStoreArena32 (src, _, idx) -> (ir_use_mask src lor arg_reg_bit idx, 0)
       | ICmp32 (rhs, lhs) -> (op32_use_mask rhs lor op32_use_mask lhs, 0)
       | ITest32 (rhs, lhs) -> (ir_use_mask rhs lor ir_use_mask lhs, 0)
-      | IMovR14Rdi -> (0, arg_reg_bit RDi)
-      | IMovR15Rsi -> (0, arg_reg_bit RSi)
+      | IMovR14Rdi -> (0, arg_reg_bit RDI)
+      | IMovR15Rsi -> (0, arg_reg_bit RSI)
       | ILeaRoot (_, dst) -> (0, arg_reg_bit dst)
       | ICallDirect fn | ITailDirect fn ->
           (arity_mask (arity_of fn), arity_mask 6)
       | ICallInd | ITailInd ->
           (arity_mask !last_tbl_ar, arity_mask 6)
-      | ICallRt _ -> (arg_reg_bit RDi lor arg_reg_bit RSi, arity_mask 6)
+      | ICallRt _ -> (arg_reg_bit RDI lor arg_reg_bit RSI, arity_mask 6)
       | _ -> (0, 0)
     in
     let succs i =

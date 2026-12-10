@@ -174,61 +174,71 @@ Proof.
   intros. unfold decode_ret. rewrite Z.eqb_refl. reflexivity.
 Qed.
 
-Lemma decode_pcs_found : forall cfg fn n pc,
-    (forall l1 l2, cfg_ret_code cfg l1 = cfg_ret_code cfg l2 -> l1 = l2) ->
+Lemma decode_pcs_found : forall cfg p f n pc,
+    cfg_wf cfg p ->
+    In f (sp_funcs p) ->
+    (n <= length (sf_code f))%nat ->
     (pc < n)%nat ->
-    decode_pcs cfg fn (cfg_ret_code cfg (Some (fn, pc))) n = Some (Some (fn, pc)).
+    decode_pcs cfg (sf_name f) (cfg_ret_code cfg (Some (sf_name f, pc))) n =
+      Some (Some (sf_name f, pc)).
 Proof.
-  intros cfg fn n pc Hinj Hlt.
+  intros cfg p f n pc Hwf Hin Hle Hlt.
   induction n as [| n IH]; [lia |]. simpl.
   destruct (Nat.eq_dec pc n) as [-> | Hne].
   - rewrite Z.eqb_refl. reflexivity.
-  - destruct (cfg_ret_code cfg (Some (fn, pc)) =? cfg_ret_code cfg (Some (fn, n))) eqn:E.
-    + apply Z.eqb_eq in E. apply Hinj in E. inversion E. contradiction.
-    + apply IH. lia.
+  - destruct (cfg_ret_code cfg (Some (sf_name f, pc)) =? cfg_ret_code cfg (Some (sf_name f, n))) eqn:E.
+    + apply Z.eqb_eq in E.
+      apply (wf_ret_enc_inj _ _ Hwf) in E;
+        [inversion E; contradiction | exists f; repeat split; [exact Hin | lia] | exists f; repeat split; [exact Hin | lia]].
+    + apply IH; lia.
 Qed.
 
-Lemma decode_pcs_other : forall cfg fn1 fn2 n pc,
-    (forall l1 l2, cfg_ret_code cfg l1 = cfg_ret_code cfg l2 -> l1 = l2) ->
-    fn1 <> fn2 ->
-    decode_pcs cfg fn2 (cfg_ret_code cfg (Some (fn1, pc))) n = None.
+Lemma decode_pcs_some_inv : forall cfg p f f' n pc r,
+    cfg_wf cfg p ->
+    In f (sp_funcs p) ->
+    In f' (sp_funcs p) ->
+    (pc < length (sf_code f))%nat ->
+    (n <= length (sf_code f'))%nat ->
+    decode_pcs cfg (sf_name f') (cfg_ret_code cfg (Some (sf_name f, pc))) n = Some r ->
+    r = Some (sf_name f, pc).
 Proof.
-  intros cfg fn1 fn2 n pc Hinj Hne.
-  induction n as [| n IH]; [reflexivity |]. simpl.
-  destruct (cfg_ret_code cfg (Some (fn1, pc)) =? cfg_ret_code cfg (Some (fn2, n))) eqn:E.
-  - apply Z.eqb_eq in E. apply Hinj in E. inversion E. contradiction.
-  - apply IH.
-Qed.
-
-Lemma decode_pcs_some_inv : forall cfg fn1 fn2 n pc r,
-    (forall l1 l2, cfg_ret_code cfg l1 = cfg_ret_code cfg l2 -> l1 = l2) ->
-    decode_pcs cfg fn2 (cfg_ret_code cfg (Some (fn1, pc))) n = Some r ->
-    r = Some (fn1, pc).
-Proof.
-  intros cfg fn1 fn2 n pc r Hinj H.
+  intros cfg p f f' n pc r Hwf Hin Hin' Hpc Hn H.
   induction n as [| n IH]; [discriminate |]. simpl in H.
-  destruct (cfg_ret_code cfg (Some (fn1, pc)) =? cfg_ret_code cfg (Some (fn2, n))) eqn:E.
-  - apply Z.eqb_eq in E. apply Hinj in E. inversion E; subst. inversion H. reflexivity.
-  - apply IH. exact H.
+  destruct (cfg_ret_code cfg (Some (sf_name f, pc)) =? cfg_ret_code cfg (Some (sf_name f', n))) eqn:E.
+  - apply Z.eqb_eq in E.
+    apply (wf_ret_enc_inj _ _ Hwf) in E;
+      [congruence
+      | exists f; repeat split; [exact Hin | exact Hpc]
+      | exists f'; repeat split; [exact Hin' | lia]].
+  - apply IH; [lia | exact H].
 Qed.
 
 Lemma decode_ret_some : forall cfg p f pc,
     cfg_wf cfg p ->
     In f (sp_funcs p) ->
-    (pc <= length (sf_code f))%nat ->
+    (pc < length (sf_code f))%nat ->
     decode_ret cfg p (cfg_ret_code cfg (Some (sf_name f, pc))) = Some (Some (sf_name f, pc)).
 Proof.
-  intros cfg p f pc Hwf Hin Hle.
+  intros cfg p f pc Hwf Hin Hlt.
   unfold decode_ret.
   destruct (cfg_ret_code cfg (Some (sf_name f, pc)) =? cfg_ret_code cfg None) eqn:E0.
-  - apply Z.eqb_eq in E0. apply (wf_ret_enc_inj _ _ Hwf) in E0. discriminate.
-  - generalize dependent (sp_funcs p). intros fs Hin.
-    induction fs as [| f' fs' IH]; [inversion Hin |]. cbn [decode_funcs].
-    destruct (decode_pcs cfg (sf_name f') (cfg_ret_code cfg (Some (sf_name f, pc))) (S (length (sf_code f')))) eqn:Ep.
-    + f_equal. eapply decode_pcs_some_inv; [apply (wf_ret_enc_inj _ _ Hwf) | exact Ep].
-    + destruct Hin as [-> | Hin'].
-      * rewrite decode_pcs_found in Ep; [discriminate | apply (wf_ret_enc_inj _ _ Hwf) | lia].
-      * apply IH. exact Hin'.
+  - apply Z.eqb_eq in E0.
+    apply (wf_ret_enc_inj _ _ Hwf) in E0;
+      [discriminate | exists f; repeat split; [exact Hin | exact Hlt] | exact I].
+  - assert (Hsub : forall fs,
+        (forall fx, In fx fs -> In fx (sp_funcs p)) ->
+        In f fs ->
+        decode_funcs cfg (cfg_ret_code cfg (Some (sf_name f, pc))) fs =
+          Some (Some (sf_name f, pc))).
+    { induction fs as [| f' fs' IH]; intros Hsub0 Hin0; [inversion Hin0 |].
+      cbn [decode_funcs].
+      destruct (decode_pcs cfg (sf_name f') (cfg_ret_code cfg (Some (sf_name f, pc))) (length (sf_code f'))) eqn:Ep.
+      - f_equal. exact (decode_pcs_some_inv cfg p f f' (length (sf_code f')) pc _ Hwf Hin (Hsub0 _ (or_introl eq_refl)) Hlt (Nat.le_refl _) Ep).
+      - destruct Hin0 as [-> | Hin'].
+        + rewrite (decode_pcs_found cfg p f (length (sf_code f)) pc Hwf Hin (Nat.le_refl _) Hlt) in Ep.
+          discriminate.
+        + apply IH; [intros fx Hfx; apply Hsub0; right; exact Hfx | exact Hin']. }
+    apply Hsub; [intros fx Hfx; exact Hfx | exact Hin].
 Qed.
 
 (** ## Certificate Extraction from [check_func_with] *)
@@ -1634,7 +1644,7 @@ Proof.
           | reflexivity
           | apply (sat_roots_chk _ _ _ _ _ _ _ Hsat)
           | reflexivity
-          | apply (wf_ret_enc_range _ _ Hwf)
+          | apply (wf_ret_enc_range _ _ Hwf); destruct (find_func_in _ _ _ Hff) as [Hfi Hfn]; exists f; repeat split; [exact Hfi | exact Hfn | exact Hlt_ret]
           | exact Hswf].
     + intros a1 Hnsb. apply write_at_outside.
       destruct (Z_lt_ge_dec a1 new_sp); [left; lia |].
@@ -1854,7 +1864,7 @@ Proof.
           | reflexivity
           | apply (sat_roots_chk _ _ _ _ _ _ _ Hsat)
           | reflexivity
-          | apply (wf_ret_enc_range _ _ Hwf)
+          | apply (wf_ret_enc_range _ _ Hwf); destruct (find_func_in _ _ _ Hff) as [Hfi Hfn]; exists f; repeat split; [exact Hfi | exact Hfn | exact Hlt_ret]
           | exact Hswf].
     + intros a1 Hnsb. apply write_at_outside.
       destruct (Z_lt_ge_dec a1 new_sp); [left; lia |].

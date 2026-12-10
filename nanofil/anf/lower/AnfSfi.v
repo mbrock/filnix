@@ -4,40 +4,35 @@
     x86-64 instruction set, sandbox layout, and small-step operational
     semantics used to verify native SFI modules emitted by [SfiEmit.v].
 
-    It reuses the word arithmetic of [Backend.Amd64Word] and the
-    little-endian byte memory of [Backend.Amd64Memory], extending them with
-    direct and indirect calls, returns, conditional branches, a concrete
-    call stack in memory, and `.data.rel.ro` dispatch tables. Every
-    unmodeled instruction maps to [IBad], which steps to [StepFault] so
-    that the soundness proof covers every instruction that can execute. *)
+    It reuses the word arithmetic of [Backend.Amd64Word], the little-endian
+    byte memory of [Backend.Amd64Memory], and the register and processor
+    state of [Backend.Amd64Machine], extending them with direct and indirect
+    calls, returns, conditional branches, a concrete call stack in memory,
+    and `.data.rel.ro` dispatch tables. Every unmodeled instruction maps to
+    [IBad], which steps to [StepFault] so that the soundness proof covers
+    every instruction that can execute. *)
 
 From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Maps.
-From Backend Require Import Amd64Word Amd64Memory.
+From Backend Require Import Amd64Word Amd64Memory Amd64Step.
+From Backend Require Export Amd64Machine.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** ## Registers and Conditions *)
+(** ## Registers and Conditions
 
-(** The sixteen general-purpose 64-bit registers of x86-64. *)
-Inductive gpr : Type :=
-| RAx | RBx | RCx | RDx | RSi | RDi | RBp | RSp
-| R8  | R9  | R10 | R11 | R12 | R13 | R14 | R15.
+    This development shares [Backend.Amd64Machine.gpr] directly so that
+    [AnfSfi] and [Backend.Amd64Step] operate over the exact same register
+    datatype and hardware encoding numbers. *)
 
-Definition gpr_eqb (a b : gpr) : bool :=
-  match a, b with
-  | RAx, RAx | RBx, RBx | RCx, RCx | RDx, RDx
-  | RSi, RSi | RDi, RDi | RBp, RBp | RSp, RSp
-  | R8, R8   | R9, R9   | R10, R10 | R11, R11
-  | R12, R12 | R13, R13 | R14, R14 | R15, R15 => true
-  | _, _ => false
-  end.
-
-Lemma gpr_eqb_eq : forall a b, gpr_eqb a b = true <-> a = b.
-Proof. destruct a, b; simpl; split; intro H; try reflexivity; try discriminate; auto. Qed.
-
-Lemma gpr_eqb_refl : forall a, gpr_eqb a a = true.
-Proof. destruct a; reflexivity. Qed.
+Notation RAx := RAX.
+Notation RBx := RBX.
+Notation RCx := RCX.
+Notation RDx := RDX.
+Notation RSi := RSI.
+Notation RDi := RDI.
+Notation RBp := RBP.
+Notation RSp := RSP.
 
 Definition all_gprs : list gpr :=
   [RAx; RBx; RCx; RDx; RSi; RDi; RBp; RSp; R8; R9; R10; R11; R12; R13; R14; R15].
@@ -207,9 +202,19 @@ Definition in_stack (cfg : sandbox_cfg) (a : Z) : Prop :=
 Definition in_sandbox (cfg : sandbox_cfg) (a : Z) : Prop :=
   in_arena cfg a \/ in_roots cfg a \/ in_stack cfg a.
 
+(** Return-address locations that can occur at runtime: either [None]
+    (return to the Fil-C host entry door) or [Some (fn, pc)] where [pc]
+    is an in-bounds instruction index of a function in [p]. *)
+Definition valid_ret_loc (p : sfi_prog) (loc : option (string * nat)) : Prop :=
+  match loc with
+  | None => True
+  | Some (fn, pc) =>
+      exists f, In f (sp_funcs p) /\ sf_name f = fn /\ (pc < length (sf_code f))%nat
+  end.
+
 (** A valid sandbox configuration: aligned, non-wrapping, disjoint
-    regions, injective return encodings, and tables mapped outside the
-    writable sandbox. *)
+    regions, injective return encodings over [valid_ret_loc], and tables
+    mapped outside the writable sandbox. *)
 Record cfg_wf (cfg : sandbox_cfg) (p : sfi_prog) : Prop := mkcfgwf {
   wf_arena_range : 0 < cfg_arena_base cfg /\ cfg_arena_base cfg + arena_bytes < 2 ^ 48;
   wf_roots_range : 0 < cfg_roots_base cfg /\ cfg_roots_base cfg <= cfg_roots_limit cfg /\
@@ -225,8 +230,10 @@ Record cfg_wf (cfg : sandbox_cfg) (p : sfi_prog) : Prop := mkcfgwf {
                cfg_stack_top cfg <= cfg_arena_base cfg;
   wf_disj_rs : cfg_roots_limit cfg <= cfg_stack_limit cfg \/
                cfg_stack_top cfg <= cfg_roots_base cfg;
-  wf_ret_enc_range : forall loc, 0 <= cfg_ret_code cfg loc < 2 ^ 64;
-  wf_ret_enc_inj : forall l1 l2, cfg_ret_code cfg l1 = cfg_ret_code cfg l2 -> l1 = l2;
+  wf_ret_enc_range : forall loc, valid_ret_loc p loc -> 0 <= cfg_ret_code cfg loc < 2 ^ 64;
+  wf_ret_enc_inj : forall l1 l2,
+      valid_ret_loc p l1 -> valid_ret_loc p l2 ->
+      cfg_ret_code cfg l1 = cfg_ret_code cfg l2 -> l1 = l2;
   wf_code_inj : forall f1 f2 addr,
       cfg_code_addr cfg f1 = Some addr ->
       cfg_code_addr cfg f2 = Some addr -> f1 = f2;
@@ -361,7 +368,7 @@ Fixpoint decode_funcs (cfg : sandbox_cfg) (w : Z) (fs : list sfi_func) : option 
   match fs with
   | [] => None
   | f :: fs' =>
-      match decode_pcs cfg (sf_name f) w (S (length (sf_code f))) with
+      match decode_pcs cfg (sf_name f) w (length (sf_code f)) with
       | Some r => Some r
       | None => decode_funcs cfg w fs'
       end
@@ -530,3 +537,304 @@ Definition sfi_step (cfg : sandbox_cfg) (p : sfi_prog) (s : sfi_state) : step_re
           end
       end
   end.
+
+(** ## Correspondence with [Backend.Amd64Machine] and [Backend.Amd64Step]
+
+    Projecting an [sfi_state] to [Amd64Machine.machine] establishes that the
+    shared straight-line instructions in [sfi_step] compute the exact same
+    register and memory updates as [Backend.Amd64Step.step]. *)
+
+Definition flags_to_amd64 (fl : sfi_flags) (f : flag) : bool :=
+  match f with
+  | ZF => fl_zf fl
+  | CF => fl_cf fl
+  | SF => fl_sf fl
+  | OF => fl_of fl
+  | PF | AF => false
+  end.
+
+Definition to_amd64_machine (s : sfi_state) : machine :=
+  mkMachine (st_regs s) (flags_to_amd64 (st_flags s)) (st_mem s) (st_mapped s).
+
+Definition cond_to_amd64 (c : cond) : condition :=
+  match c with
+  | CE => CondE | CNE => CondNE
+  | CB => CondB | CBE => CondBE | CA => CondA | CAE => CondAE
+  | CL => CondL | CLE => CondLE | CG => CondG | CGE => CondGE
+  end.
+
+Lemma eval_cond_agrees_amd64 : forall c fl,
+    eval_cond c fl = condition_holds (cond_to_amd64 c) (flags_to_amd64 fl).
+Proof.
+  intros c [zf cf sf of_]; destruct c; simpl;
+    try reflexivity; rewrite negb_orb; reflexivity.
+Qed.
+
+Lemma reg_set_agrees_amd64 : forall s r v r',
+    reg_set (st_regs s) r v r' = regs (set_reg S64 r v (to_amd64_machine s)) r'.
+Proof.
+  intros s r v r'. unfold reg_set, set_reg, to_amd64_machine; simpl.
+  destruct (gpr_eqb r r') eqn:E1, (gpr_eqb r' r) eqn:E2; auto.
+  - apply gpr_eqb_eq in E1; subst; rewrite gpr_eqb_refl in E2; discriminate.
+  - apply gpr_eqb_eq in E2; subst; rewrite gpr_eqb_refl in E1; discriminate.
+Qed.
+
+Lemma reg_set32_agrees_amd64 : forall s r v r',
+    reg_set32 (st_regs s) r v r' = regs (set_reg S32 r v (to_amd64_machine s)) r'.
+Proof.
+  intros s r v r'. unfold reg_set32, reg_set, set_reg, to_amd64_machine; simpl.
+  destruct (gpr_eqb r r') eqn:E1, (gpr_eqb r' r) eqn:E2; auto.
+  - apply wrap_wider; simpl; lia.
+  - apply gpr_eqb_eq in E1; subst; rewrite gpr_eqb_refl in E2; discriminate.
+  - apply gpr_eqb_eq in E2; subst; rewrite gpr_eqb_refl in E1; discriminate.
+Qed.
+
+(** Map the straight-line SFI instructions that have a direct counterpart in
+    [Backend.Amd64Step.instr]. *)
+Definition sfi_ins_to_amd64 (ins : sfi_ins) : option instr :=
+  match ins with
+  | IMov32 (O32Imm k) d => Some (IMov S32 (SImm k) d)
+  | IMov32 (O32Reg rs) d => Some (IMov S32 (SReg rs) d)
+  | IMov32 (O32Stack off) d => Some (ILoad S32 (mkAddress RSP off) d)
+  | IMov32 (O32Root off) d => Some (ILoad S32 (mkAddress R15 off) d)
+  | IStoreStack32 (IRReg rs) off => Some (IStore S32 rs (mkAddress RSP off))
+  | IStoreRoot32 (IRReg rs) off => Some (IStore S32 rs (mkAddress R15 off))
+  | IAlu32 AluAdd (O32Imm k) d => Some (IBinary BAdd S32 (SImm k) d)
+  | IAlu32 AluAdd (O32Reg rs) d => Some (IBinary BAdd S32 (SReg rs) d)
+  | IAlu32 AluSub (O32Imm k) d => Some (IBinary BSub S32 (SImm k) d)
+  | IAlu32 AluSub (O32Reg rs) d => Some (IBinary BSub S32 (SReg rs) d)
+  | IAlu32 AluAnd (O32Imm k) d => Some (IBinary BAnd S32 (SImm k) d)
+  | IAlu32 AluAnd (O32Reg rs) d => Some (IBinary BAnd S32 (SReg rs) d)
+  | IAlu32 AluOr (O32Imm k) d => Some (IBinary BOr S32 (SImm k) d)
+  | IAlu32 AluOr (O32Reg rs) d => Some (IBinary BOr S32 (SReg rs) d)
+  | IAlu32 AluXor (O32Imm k) d => Some (IBinary BXor S32 (SImm k) d)
+  | IAlu32 AluXor (O32Reg rs) d => Some (IBinary BXor S32 (SReg rs) d)
+  | INeg32 d => Some (IUnary UNeg S32 d)
+  | ISetccAl cc => Some (ISet (cond_to_amd64 cc) RAX)
+  | IMovzblAl d => Some (IMovzx S8 S32 RAX d)
+  | IMovR14Rdi => Some (IMov S64 (SReg R14) RDI)
+  | IMovR15Rsi => Some (IMov S64 (SReg R15) RSI)
+  | _ => None
+  end.
+
+Lemma wrap_S32_land : forall a b,
+    0 <= a < size_modulus S32 -> 0 <= b < size_modulus S32 ->
+    wrap S32 (Z.land a b) = Z.land a b.
+Proof.
+  intros a b Ha Hb. unfold wrap.
+  replace (size_modulus S32) with (2 ^ 32) in * by reflexivity.
+  apply Z.mod_small. split.
+  - apply Z.land_nonneg; left; lia.
+  - destruct (Z.eq_dec a 0) as [-> | Hne]; [rewrite Z.land_0_l; lia |].
+    apply Z.log2_lt_cancel.
+    pose proof (Z.log2_land a b ltac:(lia) ltac:(lia)) as Hle.
+    assert (Hla : Z.log2 a < 32) by (apply Z.log2_lt_pow2; lia).
+    rewrite Z.log2_pow2 by lia. lia.
+Qed.
+
+Lemma wrap_S32_lor : forall a b,
+    0 <= a < size_modulus S32 -> 0 <= b < size_modulus S32 ->
+    wrap S32 (Z.lor a b) = Z.lor a b.
+Proof.
+  intros a b Ha Hb. unfold wrap.
+  replace (size_modulus S32) with (2 ^ 32) in * by reflexivity.
+  apply Z.mod_small. split.
+  - apply Z.lor_nonneg; lia.
+  - destruct (Z.eq_dec (Z.lor a b) 0) as [Heq | Hne]; [lia |].
+    apply Z.log2_lt_cancel.
+    rewrite Z.log2_lor by lia.
+    assert (Hla : Z.log2 a < 32) by (destruct (Z.eq_dec a 0); [subst; simpl; lia | apply Z.log2_lt_pow2; lia]).
+    assert (Hlb : Z.log2 b < 32) by (destruct (Z.eq_dec b 0); [subst; simpl; lia | apply Z.log2_lt_pow2; lia]).
+    rewrite Z.log2_pow2 by lia. lia.
+Qed.
+
+Lemma wrap_S32_lxor : forall a b,
+    0 <= a < size_modulus S32 -> 0 <= b < size_modulus S32 ->
+    wrap S32 (Z.lxor a b) = Z.lxor a b.
+Proof.
+  intros a b Ha Hb. unfold wrap.
+  replace (size_modulus S32) with (2 ^ 32) in * by reflexivity.
+  apply Z.mod_small. split.
+  - apply Z.lxor_nonneg; lia.
+  - destruct (Z.eq_dec (Z.lxor a b) 0) as [Heq | Hne]; [lia |].
+    apply Z.log2_lt_cancel.
+    pose proof (Z.log2_lxor a b ltac:(lia) ltac:(lia)) as Hle.
+    assert (Hla : Z.log2 a < 32) by (destruct (Z.eq_dec a 0); [subst; simpl; lia | apply Z.log2_lt_pow2; lia]).
+    assert (Hlb : Z.log2 b < 32) by (destruct (Z.eq_dec b 0); [subst; simpl; lia | apply Z.log2_lt_pow2; lia]).
+    rewrite Z.log2_pow2 by lia. lia.
+Qed.
+
+(** Every shared straight-line instruction executed by [sfi_step] produces
+    the exact same register file and byte memory as [Backend.Amd64Step.step]. *)
+Theorem sfi_step_agrees_amd64_step : forall cfg p s f ins ai h s',
+    find_func p (st_fn s) = Some f ->
+    nth_error (sf_code f) (st_pc s) = Some ins ->
+    sfi_ins_to_amd64 ins = Some ai ->
+    well_formed (to_amd64_machine s) ->
+    sfi_step cfg p s = StepOk s' ->
+    exists m',
+      step h ai (to_amd64_machine s) = Next m' /\
+      (forall r, st_regs s' r = regs m' r) /\
+      st_mem s' = bytes m'.
+Proof.
+  intros cfg p s f ins ai h s' Hfn Hnth Hai Hwf Hstep.
+  unfold sfi_step in Hstep; rewrite Hfn, Hnth in Hstep.
+  destruct ins; simpl in Hai; try discriminate;
+  try (destruct op; simpl in Hai; try discriminate);
+  try (destruct src; simpl in Hai; try discriminate);
+  inversion Hai; subst ai; clear Hai.
+  - (* IMov32 imm *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite wrap_wrap; reflexivity | reflexivity].
+  - (* IMov32 reg *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite wrap_wrap; reflexivity | reflexivity].
+  - (* IMov32 stack *)
+    unfold eval_op32 in Hstep.
+    assert (Hsp : get_reg S64 RSP (to_amd64_machine s) = st_regs s RSP)
+      by (unfold get_reg, wrap; simpl; apply Z.mod_small; exact (Hwf RSP)).
+    destruct (all_mapped 4%nat (st_mapped s) (wrap S64 (st_regs s RSP + off))) eqn:Em; [| discriminate].
+    inversion Hstep; subst; clear Hstep.
+    eexists; split;
+      [unfold step, effective_address, accessible;
+       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine];
+       rewrite Hsp, Em; reflexivity
+      | split; [intro r0; simpl; apply reg_set32_agrees_amd64 | reflexivity]].
+  - (* IMov32 root *)
+    unfold eval_op32 in Hstep.
+    assert (Hr15 : get_reg S64 R15 (to_amd64_machine s) = st_regs s R15)
+      by (unfold get_reg, wrap; simpl; apply Z.mod_small; exact (Hwf R15)).
+    destruct (all_mapped 4%nat (st_mapped s) (wrap S64 (st_regs s R15 + off))) eqn:Em; [| discriminate].
+    inversion Hstep; subst; clear Hstep.
+    eexists; split;
+      [unfold step, effective_address, accessible;
+       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine];
+       rewrite Hr15, Em; reflexivity
+      | split; [intro r0; simpl; apply reg_set32_agrees_amd64 | reflexivity]].
+  - (* IAlu32 Add imm *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap; reflexivity | reflexivity].
+  - (* IAlu32 Add reg *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap; reflexivity | reflexivity].
+  - (* IAlu32 Sub imm *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap; reflexivity | reflexivity].
+  - (* IAlu32 Sub reg *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap; reflexivity | reflexivity].
+  - (* IAlu32 And imm *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap, wrap_S32_land by apply wrap_range; reflexivity | reflexivity].
+  - (* IAlu32 And reg *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap, wrap_S32_land by apply wrap_range; reflexivity | reflexivity].
+  - (* IAlu32 Or imm *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap, wrap_S32_lor by apply wrap_range; reflexivity | reflexivity].
+  - (* IAlu32 Or reg *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap, wrap_S32_lor by apply wrap_range; reflexivity | reflexivity].
+  - (* IAlu32 Xor imm *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap, wrap_S32_lxor by apply wrap_range; reflexivity | reflexivity].
+  - (* IAlu32 Xor reg *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite !wrap_wrap, wrap_S32_lxor by apply wrap_range; reflexivity | reflexivity].
+  - (* INeg32 *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg; rewrite wrap_wrap; reflexivity | reflexivity].
+  - (* ISetccAl *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set_agrees_amd64; simpl.
+    unfold set_reg, to_amd64_machine; simpl.
+    rewrite <- eval_cond_agrees_amd64.
+    destruct (gpr_eqb r0 RAX); [| reflexivity].
+    unfold merge_reg; rewrite (wrap_small S64 (st_regs s RAX)) by exact (Hwf RAX).
+    pose proof (Hwf RAX) as Hrax; unfold to_amd64_machine in Hrax; cbn [regs] in Hrax.
+    pose proof (Z.mod_pos_bound (st_regs s RAX) 256 ltac:(lia)) as Hm.
+    pose proof (Z.div_mod (st_regs s RAX) 256 ltac:(lia)) as Hdm.
+    unfold wrap; replace (size_modulus S8) with 256 by reflexivity.
+    replace (size_modulus S64) with 18446744073709551616 in * by reflexivity.
+    destruct (eval_cond cc (st_flags s));
+    [replace (1 mod 256) with 1 by reflexivity | replace (0 mod 256) with 0 by reflexivity];
+    apply Z.mod_small; lia.
+  - (* IMovzblAl *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set32_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 dst); [unfold merge_reg, wrap; simpl; reflexivity | reflexivity].
+  - (* IStoreStack32 reg *)
+    assert (Hsp : get_reg S64 RSP (to_amd64_machine s) = st_regs s RSP)
+      by (unfold get_reg, wrap; simpl; apply Z.mod_small; exact (Hwf RSP)).
+    destruct (all_mapped 4%nat (st_mapped s) (wrap S64 (st_regs s RSP + off))) eqn:Em; [| discriminate].
+    inversion Hstep; subst; clear Hstep.
+    eexists; split;
+      [unfold step, effective_address, accessible;
+       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine];
+       rewrite Hsp, Em; reflexivity
+      | split; reflexivity].
+  - (* IStoreRoot32 reg *)
+    assert (Hr15 : get_reg S64 R15 (to_amd64_machine s) = st_regs s R15)
+      by (unfold get_reg, wrap; simpl; apply Z.mod_small; exact (Hwf R15)).
+    destruct (all_mapped 4%nat (st_mapped s) (wrap S64 (st_regs s R15 + off))) eqn:Em; [| discriminate].
+    inversion Hstep; subst; clear Hstep.
+    eexists; split;
+      [unfold step, effective_address, accessible;
+       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine];
+       rewrite Hr15, Em; reflexivity
+      | split; reflexivity].
+  - (* IMovR14Rdi *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 RDI); [unfold merge_reg; rewrite wrap_wrap; reflexivity | reflexivity].
+  - (* IMovR15Rsi *)
+    inversion Hstep; subst; clear Hstep.
+    eexists; repeat split; try reflexivity.
+    intro r0; simpl; rewrite reg_set_agrees_amd64; simpl.
+    unfold set_reg, get_reg, to_amd64_machine; simpl.
+    destruct (gpr_eqb r0 RSI); [unfold merge_reg; rewrite wrap_wrap; reflexivity | reflexivity].
+Qed.

@@ -23,7 +23,8 @@ if [ ! -e "$pe_linkdir/tools" ]; then
     in pkgs.buildEnv {
       name = \"rocq-tools\";
       paths = [ rocq.rocq-cli rocq.stdlib rocq.stdpp rocq.iris
-                rocq.rocq-core.ocamlPackages.ocaml rocq.rocq-core.ocamlPackages.findlib ];
+                rocq.rocq-core.ocamlPackages.ocaml rocq.rocq-core.ocamlPackages.findlib
+                pkgs.python3 ];
       pathsToLink = [ \"/bin\" \"/lib\" ];
     }" || return 1
 fi

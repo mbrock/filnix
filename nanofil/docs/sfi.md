@@ -210,13 +210,15 @@ The table reports CPU-pinned median-of-5 wall times (`taskset -c 0`) against `oc
 | [SfiEmit.v](../anf/lower/SfiEmit.v) | Standalone liveness, linear-scan register allocator, and `Asm.line` emitter |
 | [SfiIrTest.v](../anf/lower/SfiIrTest.v) | Kernel `vm_compute` self-test of a hand-written non-λANF `sfi_ir_module`, including raw-ELF64 verification and `syscall` mutant rejection |
 | [AnfNative.v](../anf/lower/AnfNative.v) | CertiRocq λANF → `SfiIr.sfi_ir_module` frontend |
-| [AnfSfi.v](../anf/lower/AnfSfi.v) | Concrete x86-64 control-flow SFI machine model |
+| [AnfSfi.v](../anf/lower/AnfSfi.v) | Concrete x86-64 control-flow SFI machine model unified with `Backend.Amd64Machine` and proved to agree with `Backend.Amd64Step.step` (`sfi_step_agrees_amd64_step`) |
 | [AnfSfiValid.v](../anf/lower/AnfSfiValid.v) | Fast indexed verifier `sfi_valid` and equivalence proof `sfi_valid_eq` |
 | [AnfSfiSound.v](../anf/lower/AnfSfiSound.v) | Master soundness proof `anf_sfi_sound` including `rt_call_pre` (`Closed under the global context`) |
 | [AnfSfiDecode.v](../anf/lower/AnfSfiDecode.v) | In-Rocq `Asm.line` decoder (`decode_sfi_lines`), stub/`.rodata`/`.bss` checker, and `verify_and_encode_so` |
 | [AnfSfiDisasm.v](../anf/lower/AnfSfiDisasm.v) | Pure Rocq x86-64 machine-code decoder (`decode_x86_raw`) and canonical NOP matcher |
-| [AnfSfiElfVerify.v](../anf/lower/AnfSfiElfVerify.v) | Pure Rocq ELF64 + machine-code verifier (`verify_sfi_elf`) extracting verified `.bss` and `.rodata` offsets |
+| [AnfSfiElfVerify.v](../anf/lower/AnfSfiElfVerify.v) | Pure Rocq ELF64 + machine-code verifier (`verify_sfi_elf` and `verify_sfi_elf_detail`) extracting verified `.bss` and `.rodata` offsets |
 | [AnfSfiEncodeSound.v](../anf/lower/AnfSfiEncodeSound.v) | Zero-axiom `decode_x86_raw_sound` and complete encoder-decoder round-trip soundness proof between `Backend.Encode` and `AnfSfiDisasm` |
+| [AnfSfiByteExec.v](../anf/lower/AnfSfiByteExec.v) | Concrete byte-level x86-64 fetch-decode-execute semantics (`byte_step`, `byte_exec`) over `Backend.Amd64Machine` and `Backend.Amd64Memory`, with PIC relocation invariance (`decode_x86_raw_shift`), lockstep simulation, and `byte_exec_sound` |
+| [AnfSfiElfSound.v](../anf/lower/AnfSfiElfSound.v) | End-to-end raw-ELF64 soundness proof (`verify_sfi_elf_sound`, `verify_sfi_elf_top_sound`) constructing `cfg_wf`, `mem_wf`, and `loaded_prog_ok` directly from `verify_sfi_elf` at any runtime load bias |
 | [AnfSfiExtract.v](../anf/lower/AnfSfiExtract.v), [sfi_verify_main.ml](../anf/lower/sfi_verify_main.ml) | Standalone OCaml CLI `anf-sfi-verify` for AT&T `.s` files |
 | [AnfSfiElfExtract.v](../anf/lower/AnfSfiElfExtract.v), [sfi_verify_elf_main.ml](../anf/lower/sfi_verify_elf_main.ml) | Standalone OCaml CLI `anf-sfi-verify-elf` for raw ELF64 `.so` images and sealed `memfd`s |
 | [anf_native_rt.c](../anf/lower/native/anf_native_rt.c), [dlopen_driver.c](../anf/lower/native/dlopen_driver.c) | Native SFI arena/nursery runtime and `dlopen` shared-object host runner |
@@ -252,7 +254,27 @@ The table below reports steady-state median-of-5 wall times inside the live `fil
 
 ### Remaining items before proposing a `libpizlo` runtime patch
 
-Landing an official runtime door inside `runtime/libpizlo.nix` requires a formal Oracle review and two remaining cleanups:
+Landing an official runtime door inside `runtime/libpizlo.nix` requires one remaining packaging step and a formal Oracle review:
 
-- **Shared machine model unification**: unify `AnfSfi.gpr` with `Backend.Amd64Machine.gpr` so that once `Amd64Step.v` gains control flow and scaled memory, the SFI execution semantics becomes a strict restriction of nanofil's shared x86-64 model.
 - **Verifier packaging**: pin `anf-sfi-verify-elf` as a Nix store path compiled into `libpizlo` (or link a standalone non-OCaml C/Wasm build of the extracted verifier) and complete the Oracle review required by `AGENTS.md` before updating the Fil-C toolchain pin.
+
+## 10. How SFI fits into nanofil's formal architecture
+
+[formal.md](formal.md) keeps nanofil's formal claims separated so safety, functional correctness, and trap-freedom are never conflated. Proof-certified SFI sits directly alongside those existing stories rather than replacing them:
+
+| Story | Modules | Quantifier and claim | Relation to SFI |
+| --- | --- | --- | --- |
+| **Checked-IR safety** (`valid_no_unchecked`) | `Validate.v`, `Soundness.v`, `PizlonateSoundness.v`, `Runtime.v` | For all validated checked-IR modules, dynamic capability checks prevent `unchecked` outcomes. | SFI is the static x86-64 binary counterpart (`anf_sfi_sound`, `verify_sfi_elf_top_sound`): it establishes GIMSO isolation for all verified ELF64 images without per-access capability checks. |
+| **Per-program trap-freedom and external contracts** (`never_panics`) | `ExternalCalls.v`, `ExternalMachine.v`, `theories/logic/`, `rocq/glibc/` | For one linked Fil-C program, no Fil-C check ever fires, relative to `zsys_*` external-call contracts. | Viewed from Fil-C, an admitted SFI module plus its entry door is an `ExternalCalls.contract` whose memory isolation is proved rather than axiomatized. |
+| **Constant-time poison** | `PoisonModel.v`, `PoisonLogic.v`, `TaintCheck.v` | Two-run secret noninterference over checked IR. | Orthogonal; SFI proves spatial and control-flow isolation, not secret timing independence. |
+| **IR-to-x86-64 lowering correctness** | `Amd64Word.v`, `Amd64Memory.v`, `Amd64Machine.v`, `Amd64Step.v`, `Amd64Asm.v`, `Amd64Frame.v`, `Amd64DivisionStep.v` | Functional refinement from IR steps to typed straight-line x86-64 assembly. | `AnfSfi.v` shares `Amd64Word`, `Amd64Memory`, and `Amd64Machine` directly and proves `sfi_step_agrees_amd64_step` against `Backend.Amd64Step.step`, extending the shared machine model to control flow, calls, dispatch tables, and raw bytes. |
+| **Binary encoding and linking** | `Asm.v`, `Encode.v`, `Elf.v` | Structured assembly lines to raw ELF64 `.so` bytes. | `AnfSfiDisasm.v`, `AnfSfiEncodeSound.v`, `AnfSfiElfVerify.v`, `AnfSfiByteExec.v`, and `AnfSfiElfSound.v` provide a pure Rocq decoder, encoder-decoder round-trip proof, raw-ELF64 verifier, and end-to-end byte-level soundness proof from ELF64 bytes to concrete x86-64 execution. |
+
+### Completed and open unification seams
+
+Four concrete seams connect the SFI development to the rest of nanofil's formal stack:
+
+1. **Unified x86-64 machine semantics and raw-ELF execution bridge (completed)**: [AnfSfi.v](../anf/lower/AnfSfi.v) exports `Backend.Amd64Machine` directly and proves `sfi_step_agrees_amd64_step` against `Backend.Amd64Step.step`. [AnfSfiByteExec.v](../anf/lower/AnfSfiByteExec.v) defines concrete byte-level fetch-decode-execute semantics over `Amd64Machine`, `Amd64Memory`, and `AnfSfiDisasm.decode_x86_raw`, proves PIC relocation invariance (`decode_x86_raw_shift`), and proves multi-step soundness (`byte_exec_sound`). [AnfSfiElfSound.v](../anf/lower/AnfSfiElfSound.v) proves `verify_sfi_elf_sound` and `verify_sfi_elf_top_sound`: every raw ELF64 shared object accepted by `verify_sfi_elf` satisfies `cfg_wf`, `mem_wf`, and `loaded_prog_ok` at any runtime load bias, and therefore every concrete byte-level execution never faults, never modifies host memory outside `arena ∪ roots ∪ stack`, preserves the host return address, and satisfies every runtime-helper ABI precondition at every `.plt` call. All four theorems check with `Closed under the global context`.
+2. **Fil-C external-call contract and boundary probes (open)**: state the SFI entry door as an `ExternalCalls.contract` with a [runtime-axioms.md](runtime-axioms.md)-style probe table (`axiom-sfi-*.c`), so a Fil-C host verified in `theories/logic/` can call an SFI module while preserving its `never_panics` proof.
+3. **Shrinking the native helper TCB (open)**: `sfi_anf_arena.c` and `anf_prims.c` currently sit under `StepRtCall` as audited native C. Proving the pure helpers in nanofil's IR logic or lowering them through `SfiIr` shrinks the native runtime boundary to `anf_minor_gc`, `anf_lower_reserve`, and `filc_sfi_door.c`.
+4. **Functional refinement for `SfiIr` (open)**: `anf_sfi_sound` and `verify_sfi_elf_top_sound` prove isolation, not that `AnfNative` or `SfiEmit` preserves Gallina behavior. Giving `SfiIr` a compact operational semantics and proving compiler refinement or translation validation to the unified x86-64 model would establish both GIMSO isolation and functional correctness for verified residents such as nanofil's own Gallina backend.
