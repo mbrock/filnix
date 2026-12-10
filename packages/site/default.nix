@@ -12,12 +12,12 @@
   # For the option index: the flake's modules, and Nixpkgs' NixOS.
   filnix,
   nixpkgs,
+  # One SWI-Prolog for the dterm pages, the playground's build and the
+  # playground in the browser (swipl-wasm is 10.1.19).
+  swipl ? import ../../nanofil/web/play/swipl.nix { inherit pkgs; },
 }:
 let
   inherit (pkgs) lib;
-  # One SWI-Prolog for the dterm pages, the playground's build and the
-  # playground in the browser (swipl-wasm is 10.1.19).
-  swipl = import ../../nanofil/web/play/swipl.nix { inherit pkgs; };
   play = import ../../nanofil/web/play { inherit pkgs filcc swipl; };
   # The Nix files drawn as pages (dterm-nix): every Nix file of the
   # repository, but for the trees that are not filnix's own Nix: build

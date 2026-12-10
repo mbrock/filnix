@@ -61,7 +61,9 @@ pkgs.testers.runNixOSTest {
       config = lib.mkMerge [
         {
           filc.enable = true;
-          nixpkgs.pkgs = lib.mkForce filnix.legacyPackages.x86_64-linux.pkgsFilcGnome;
+          nixpkgs.pkgs =
+            lib.mkForce
+              filnix.legacyPackages.${pkgs.stdenv.hostPlatform.system}.pkgsFilcGnome;
 
           # gnome-shell, gjs and llvmpipe together want several GiB under Fil-C.
           virtualisation.memorySize = 6144;
