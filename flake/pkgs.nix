@@ -122,14 +122,11 @@ let
     os: mkPkgsFilcSystem { inherit os; }
   );
 
-  # Explicit reproduction outputs only; the ordinary package set still
-  # refuses this vulnerable PHP unless the caller opts in.
-  pkgsFilcPhp84_25 = mkPkgsFilc {
-    permittedInsecurePackages = [
-      "php-8.4.25"
-      "php-with-extensions-8.4.25"
-    ];
-  };
+  # Explicit reproduction outputs only; pkgsFilc.php84_25 itself stays marked
+  # insecure unless the caller opts in.
+  php84_25 = pkgsFilc.php84_25.overrideAttrs (old: {
+    meta = removeAttrs old.meta [ "knownVulnerabilities" ];
+  });
 
   optfil = import ../packages/optfil {
     inherit
@@ -261,7 +258,7 @@ in
     pkgsFilc
     mkPkgsFilcSystem
     pkgsFilcSystem
-    pkgsFilcPhp84_25
+    php84_25
     optfil
     pkgsFilcStaging
     pkgsFilcGnome

@@ -14,7 +14,7 @@ let
     filcc
     filcc-staging
     pkgsFilc
-    pkgsFilcPhp84_25
+    php84_25
     pkgsFilcStaging
     sarcasm
     sarcasm-prolog
@@ -38,9 +38,8 @@ let
 
   php-dist = import ../packages/php-dist { inherit pkgs pkgsFilc; };
   php84_25-dist = import ../packages/php-dist {
-    inherit pkgs;
-    pkgsFilc = pkgsFilcPhp84_25;
-    base = pkgsFilcPhp84_25.php84_25;
+    inherit pkgs pkgsFilc;
+    base = php84_25;
   };
   php85-staging-dist = import ../packages/php-dist {
     inherit pkgs;
@@ -104,7 +103,7 @@ in
       inherit (sarcasm) minilute;
       inherit (pkgsFilc) openssl-sarcasm;
       # Vulnerable PHP for reproductions, never the default or :latest.
-      php84_25 = pkgsFilcPhp84_25.php84_25;
+      inherit php84_25;
       php84_25-docker = import ../packages/php-dist/docker.nix {
         inherit pkgs;
         dist = php84_25-dist;

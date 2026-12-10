@@ -13,7 +13,7 @@ let
     filcc
     filcc-staging
     pkgsFilc
-    pkgsFilcPhp84_25
+    php84_25
     pkgsFilcStaging
     pkgsFilcGnome
     pkgsFilcGnome51
@@ -181,7 +181,7 @@ in
               ext
           ) enabled
         );
-    filc = pkgsFilcPhp84_25.php84_25;
+    filc = php84_25;
   };
   utf8-locale = import ../tests/locale.nix { inherit pkgsFilc; };
   pthread-pi = import ../tests/pthread-pi.nix { inherit pkgsFilc; };

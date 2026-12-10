@@ -10,16 +10,38 @@
 }:
 let
   inherit (pkgs) lib;
-  # finix's driver adds finit_machine.py to the NixOS test driver, for a
+  # finix's driver.nix copies finit_machine.py onto nixos-test-driver for a
   # FinitMachine class the driver never instantiates; it imports
   # test_driver.duration, which this Nixpkgs' driver does not have yet, and
-  # fails the driver's type check. Leave it out.
-  finixSrc = pkgs.applyPatches {
-    name = "finix-source";
-    src = finix;
-    postPatch = "sed -i '/finit_machine.py/d' tests/lib/driver.nix";
+  # fails the driver's type check. Strip that postPatch without IFD.
+  pkgsNoFinitMachine = pkgs // {
+    python3Packages = pkgs.python3Packages // {
+      callPackage =
+        fn: args:
+        let
+          drv = pkgs.python3Packages.callPackage fn args;
+        in
+        if toString fn == toString (pkgs.path + "/nixos/lib/test-driver") then
+          drv
+          // {
+            overrideAttrs =
+              f:
+              drv.overrideAttrs (
+                old:
+                (f old)
+                // {
+                  postPatch = old.postPatch or "";
+                }
+              );
+          }
+        else
+          drv;
+    };
   };
-  testLib = import "${finixSrc}/tests/lib" { inherit pkgs lib; };
+  testLib = import "${finix}/tests/lib" {
+    pkgs = pkgsNoFinitMachine;
+    inherit lib;
+  };
   audit = filnix.packages.${pkgs.stdenv.hostPlatform.system}.filc-audit;
 in
 testLib.mkTest {
