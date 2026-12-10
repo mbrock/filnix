@@ -18,13 +18,9 @@
 # - The OpenEXR decoder (the exr crate) computes its DCT without the pulp
 #   crate, whose x86 code is partly module-level assembly that Fil-C
 #   rejects.
-# - The libc crate and rustix lay out struct epoll_event as Fil-C's glibc
-#   declares it, unpacked, rather than as the x86_64 kernel does. Packed,
-#   every key polling registers reads back as 0, and the D-Bus connection to
-#   the loader waits forever.
-# - rustix uses its libc backend. Its default Linux backend makes system
-#   calls with inline assembly, which Fil-C does not accept. The libc
-#   backend still makes a few through glibc's `syscall`, which in Fil-C
+# - rustix's libc backend, which ../rust.nix selects for every Fil-C build
+#   and which there lays out epoll events as Fil-C's glibc does, still makes
+#   a few through glibc's `syscall`, which in Fil-C
 #   accepts only some system calls, so the patch makes eventfd and
 #   memfd_create through their glibc functions.
 # - concurrent-queue and event-listener fence with `atomic::fence` instead
@@ -81,7 +77,6 @@ let
     "glib-sys-0.22.8"
     "gobject-sys-0.22.6"
     "glib-0.22.8"
-    "libc-0.2.189"
     "rustix-1.1.4"
     "concurrent-queue-2.5.0"
     "event-listener-5.4.2"
@@ -164,9 +159,7 @@ let
         CARGO_NET_OFFLINE = "true";
         CARGO_BUILD_TARGET = "x86_64-unknown-linux-gnu";
         CARGO_PROFILE_RELEASE_LTO = "false";
-        RUSTFLAGS =
-          "--cfg rustix_use_libc"
-          + final.lib.optionalString cLibrary " -C linker=${linker}/bin/filcc";
+        RUSTFLAGS = final.lib.optionalString cLibrary "-C linker=${linker}/bin/filcc";
       };
 
       preConfigure = (old.preConfigure or "") + ''

@@ -1,0 +1,10 @@
+[package]
+name = "filc-epoll-check"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libc = "=0.2.189"
+rustix = { version = "=1.1.4", features = ["event", "pipe", "std"] }
+rustix038 = { package = "rustix", version = "=0.38.44", features = ["event", "pipe", "std"] }
+mio = { version = "1", features = ["os-poll", "os-ext"] }

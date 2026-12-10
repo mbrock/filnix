@@ -1,17 +1,19 @@
 <block id="b-2026-12-10-filc-rust-crate-abi-gaps" kind="finding" actor="T-01a25beb-80d4-771f-a7fc-3835bc5211af" model="anthropic/claude-opus-5-5" created="2026-12-10T04:25:08Z">
   <title>Five gaps between the staging Fil-C toolchain and Rust crates, found porting glycin</title>
+  <about path="gnome/rust.nix"/>
+  <about path="gnome/rust-crates.py"/>
+  <about path="gnome/tests/rust-epoll"/>
   <about path="gnome/51/glycin.nix"/>
-  <about path="gnome/51/patches"/>
-  <about path="gnome/51/tests/glycin-runtime.c"/>
+  <about path="gnome/51/patches/rustix-1.1.4.patch"/>
   <tag name="rust"/>
   <tag name="toolchain"/>
   <tag name="gnome"/>
   <p>glycin 2.2.3, GNOME 51's image loader, now builds with the Fil-C rustc for
   <c>pkgsFilcGnome51</c> on the staging toolchain. Getting there took five workarounds for
   places where the toolchain and common Rust crates disagree. Each workaround is a patch to a
-  vendored crate in <a path="gnome/51/patches">gnome/51/patches</a> or a wrapper in
-  <a path="gnome/51/glycin.nix">glycin.nix</a>. The toolchain itself is unchanged, so every
-  other Rust program built for Fil-C meets the same five gaps.</p>
+  vendored crate in <c>gnome/51/patches</c> or a wrapper in <c>gnome/51/glycin.nix</c> on the
+  gnome-51 branch. The first gap is now fixed in the Fil-C Rust toolchain for every program;
+  the other four still meet every Rust program built for Fil-C.</p>
 
   <h3>1. Rust's libc and rustix get struct epoll_event's layout wrong</h3>
   <p>The x86_64 kernel ABI packs <c>struct epoll_event</c>, so its 64-bit <c>data</c> field
@@ -28,11 +30,28 @@
   two pinned CPUs it sometimes won the race and passed, which made it look like a scheduling
   bug. Any Rust program that uses epoll through libc or rustix is affected, which covers
   tokio, mio, polling and async-io, not just glycin.</p>
-  <p>Workaround: <a path="gnome/51/patches/libc-0.2.189.patch">libc-0.2.189.patch</a> and
-  <a path="gnome/51/patches/rustix-1.1.4.patch">rustix-1.1.4.patch</a> drop the packing on
-  x86_64 and keep it on 32-bit x86 only. A lasting fix belongs in the Fil-C target: either
-  Rust's libc for <c>x86_64-unknown-linux-gnufilc0</c> declares the unpacked layout, or Fil-C's
-  glibc keeps the kernel's packed layout.</p>
+  <p>Fixed in <a path="gnome/rust.nix">gnome/rust.nix</a>, for every program that cargo
+  builds through the Fil-C rustc's dispatch wrapper, at whatever versions it locks. The wrapper
+  compiles the libc crate and rustix from a copy that
+  <a path="gnome/rust-crates.py">rust-crates.py</a> rewrites: the <c>repr(packed)</c> above
+  <c>epoll_event</c>, and above rustix's libc-backend <c>Event</c>, no longer applies on
+  x86_64. std's own libc gets the same rewrite. The wrapper also builds rustix with its libc
+  backend, because its default linux_raw backend makes system calls with Intel-syntax inline
+  assembly, which traps under Fil-C at the first call. Fil-C's glibc is unchanged. The script
+  fails when a crate packs the struct in a form it does not recognize, so a new crate version
+  cannot quietly bring the packing back. A crate that declares its own packed copy of the
+  struct, such as the <c>epoll</c> crate, still needs a port.</p>
+  <claim status="tested" check="nix build .#pkgsFilcGnome.librsvg.rust.rustc.tests.epoll">
+    <p>A program that registers a pipe with epoll under a key reads the key back from
+    <c>epoll_wait</c> through libc 0.2.189, rustix 1.1.4, rustix 0.38.44 and mio 1.2.4, the
+    event loop under tokio. Without the rewrite all four return <c>0x1234567800000000</c> for the key
+    <c>0x123456789abcdef0</c>.</p>
+  </claim>
+  <p>Two other types in Fil-C's glibc differ from the crates.io libc crate, and neither is fixed
+  yet. <c>pthread_t</c> is <c>void *</c> rather than an integer, so a thread handle loses its
+  capability when Rust code passes it through <c>libc::pthread_t</c>. std's own libc already
+  declares it as a pointer. <c>ucontext_t</c> gains a fiber-context pointer, so it is 8 bytes
+  larger than the crate's.</p>
 
   <h3>2. Fil-C's syscall() rejects clone, eventfd2, capget and capset</h3>
   <p>The runtime's <c>zsys_syscall</c> accepts a fixed list of system calls and panics with
@@ -42,7 +61,7 @@
   with "unsupported syscall: 56" in its <c>raw_clone</c>, even for <c>bwrap … echo</c>, so
   glycin's sandbox cannot start at all.</p>
   <p>Workaround: the rustix patch calls glibc's <c>eventfd</c>, and
-  <a path="gnome/51/patches/glycin-core-4.0.3.patch">glycin-core-4.0.3.patch</a> calls glibc's
+  <c>glycin-core-4.0.3.patch</c> calls glibc's
   <c>capget</c> and <c>capset</c>. The same patch makes glycin's automatic sandbox choice run
   the loaders unsandboxed, because glycin's probe for a working bwrap only recognizes SIGSYS
   and would otherwise pick the bwrap that panics. The runtime's list does include
@@ -54,7 +73,7 @@
   pizlonated names of the exported functions. The staging Fil-C clang driver renames the
   names in a version script itself, finds nothing to rename, and leaves <c>local: *</c>
   to hide the whole C API. libglycin-2.so exported none of its <c>gly_*</c> functions.</p>
-  <p>Workaround: glycin.nix links the C libraries through a <c>filcc</c> wrapper that turns
+  <p>Workaround: <c>glycin.nix</c> links the C libraries through a <c>filcc</c> wrapper that turns
   each <c>pizlonatedFI*_sym;</c> line back into <c>sym;</c> and deletes the other pizlonated
   lines. libglycin-2.so.0 then exports 79 <c>pizlonated_gly_*</c> symbols, and a C program
   calls them. The rustc and the driver need to agree on which one does the renaming.</p>
@@ -63,8 +82,7 @@
   <p>concurrent-queue 2.5.0 and event-listener 5.4.2 implement <c>full_fence</c> on x86 as
   an Intel-syntax <c>lock not</c> inline-assembly block. It compiles without complaint
   and then traps when it runs.</p>
-  <p>Workaround: <a path="gnome/51/patches/concurrent-queue-2.5.0.patch">concurrent-queue</a>
-  and <a path="gnome/51/patches/event-listener-5.4.2.patch">event-listener</a> patches
+  <p>Workaround: the concurrent-queue and event-listener patches
   disable the block with <c>#[cfg(any())]</c>, so the function falls through to
   <c>atomic::fence(SeqCst)</c>. Rejecting this assembly at compile time would make the
   failure visible where it is cheap to fix.</p>
@@ -73,11 +91,11 @@
   <p>The pulp crate, which exr 1.74.2 uses for its x86 DCT kernels, contains
   <c>global_asm!</c> load and store helpers. Compiling it stops the FilPizlonator pass with
   "Error parsing module asm" instead of a diagnostic that names the crate.</p>
-  <p>Workaround: <a path="gnome/51/patches/exr-1.74.2.patch">exr-1.74.2.patch</a> removes
+  <p>Workaround: <c>exr-1.74.2.patch</c> removes
   the pulp dependency and always takes exr's autovectorized DCT path.</p>
 
   <claim status="tested" check="nix build .#legacyPackages.x86_64-linux.pkgsFilcGnome51.gnome51-apps-tests.glycin">
-    <p>With these workarounds, libglycin-2 decodes a PNG with the same pixels as GdkPixbuf
+    <p>On the gnome-51 branch, with these workarounds, libglycin-2 decodes a PNG with the same pixels as GdkPixbuf
     and a JPEG within 4 per channel. It passes both with the sandbox off and with glycin's
     automatic choice.</p>
   </claim>
