@@ -325,6 +325,10 @@
               apps-vte = pkgsFilcGnome51.gnome51-apps-tests.vte;
               apps-nautilus = pkgsFilcGnome51.gnome51-apps-tests.nautilus;
               apps-gnome-console = pkgsFilcGnome51.gnome51-apps-tests.gnome-console;
+              apps-gnome-keyring = pkgsFilcGnome51.gnome51-apps-tests.gnome-keyring;
+              apps-gnome-text-editor = pkgsFilcGnome51.gnome51-apps-tests.gnome-text-editor;
+              apps-xdg-desktop-portal-gnome =
+                pkgsFilcGnome51.gnome51-apps-tests.xdg-desktop-portal-gnome;
               # GDM 51 takes org.gnome.DisplayManager on a private system bus.
               gdm-daemon = pkgsFilcGnome51.gnome51-gdm-tests.daemon;
               # js140 on regex, Intl and GC stress; see gnome/51/tests.
