@@ -509,7 +509,7 @@ Definition check_ins_with
   | ICmpStackLimit =>
       if as_rsp_active a then next (abs_set_flag a FFStackLim) else None
   | ILeaRoot off dst =>
-      if (as_rp_adj a =? 0) && (0 <=? off) && (off <=? 4 * sf_roots f) then
+      if (as_rp_adj a =? 0) && (0 <=? off) && (off <=? 4 * sf_roots f) && (off mod 4 =? 0) then
         if gpr_eqb dst RAx then
           let a' := abs_clobber64 a RAx in
           next (mkabs (as_z32 a') (as_rsp_active a') (as_rsp_checked a') (as_roots_checked a')
@@ -622,7 +622,7 @@ Definition check_ins_with
       match rt_of sym, as_rt_rsi a with
       | Some rte, Some off =>
           let need := if rt_collects rte then off + 4 else off in
-          if as_rsp_active a && as_rsp_checked a && (as_rp_adj a =? 0)
+          if (0 <? sf_frame f) && as_rsp_active a && as_rsp_checked a && (as_rp_adj a =? 0)
              && as_rt_rdi a && (0 <=? off) && (need <=? 4 * sf_roots f)
              && implb (0 <? need) (as_roots_checked a)
              && as_z32 a R12 && as_z32 a R13 then

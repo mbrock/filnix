@@ -404,7 +404,8 @@ Record abs_sat (cfg : sandbox_cfg) (p : sfi_prog) (f : sfi_func)
                            cfg_code_addr cfg fn = Some addr /\ st_regs s RBp = addr
     end;
   sat_rt_rdi : as_rt_rdi a = true -> st_regs s RDi = cfg_arena_base cfg;
-  sat_rt_rsi : forall off, as_rt_rsi a = Some off -> st_regs s RSi = entry_rp + off
+  sat_rt_rsi : forall off, as_rt_rsi a = Some off ->
+      st_regs s RSi = entry_rp + off /\ off mod 4 = 0
 }.
 
 (** Ghost call stack recording active caller frames above the current frame. *)
@@ -797,7 +798,8 @@ Proof.
   - destruct (gpr_eqb dst RDi) eqn:Eq; [discriminate |].
     intro Hr. rewrite reg_set32_other; [apply sat_rt_rdi0; exact Hr | intro H; subst; rewrite gpr_eqb_refl in Eq; discriminate].
   - destruct (gpr_eqb dst RSi) eqn:Eq; [intros; discriminate |].
-    intros off Hoff. rewrite reg_set32_other; [apply sat_rt_rsi0; exact Hoff | intro H; subst; rewrite gpr_eqb_refl in Eq; discriminate].
+    intros off Hoff. destruct (sat_rt_rsi0 off Hoff) as [Hsi Hm4].
+    split; [rewrite reg_set32_other; [exact Hsi | intro H; subst; rewrite gpr_eqb_refl in Eq; discriminate] | exact Hm4].
 Qed.
 
 Lemma abs_clobber64_sat : forall cfg p f esp erp a s dst v fl,
@@ -830,7 +832,8 @@ Proof.
   - destruct (gpr_eqb dst RDi) eqn:Eq; [discriminate |].
     intro Hr. rewrite reg_set_other; [apply sat_rt_rdi0; exact Hr | intro H; subst; rewrite gpr_eqb_refl in Eq; discriminate].
   - destruct (gpr_eqb dst RSi) eqn:Eq; [intros; discriminate |].
-    intros off Hoff. rewrite reg_set_other; [apply sat_rt_rsi0; exact Hoff | intro H; subst; rewrite gpr_eqb_refl in Eq; discriminate].
+    intros off Hoff. destruct (sat_rt_rsi0 off Hoff) as [Hsi Hm4].
+    split; [rewrite reg_set_other; [exact Hsi | intro H; subst; rewrite gpr_eqb_refl in Eq; discriminate] | exact Hm4].
 Qed.
 
 (** Unsigned flag-arithmetic lemmas linking [eval_cond] on [flags_cmp] /
@@ -907,6 +910,20 @@ Record rt_step_ok (cfg : sandbox_cfg) (sym : string) (collects : bool)
   rt_mem_isolated : forall a, ~ in_arena cfg a -> ~ in_roots cfg a -> st_mem s' a = st_mem s a
 }.
 
+(** Precondition proved at every [StepRtCall] site: the runtime helper
+    receives the exact arena base in `%rdi`, an aligned in-bounds shadow
+    root pointer in `%rsi` (with 4 bytes of headroom when [col = true]),
+    a stack pointer strictly above `cfg_stack_limit`, and 32-bit nursery
+    indices in `%r12` and `%r13`. *)
+Definition rt_call_pre (cfg : sandbox_cfg) (col : bool) (s : sfi_state) : Prop :=
+  st_regs s RDi = cfg_arena_base cfg /\
+  cfg_roots_base cfg <= st_regs s RSi /\
+  (if col then st_regs s RSi + 4 else st_regs s RSi) <= cfg_roots_limit cfg /\
+  st_regs s RSi mod 4 = 0 /\
+  cfg_stack_limit cfg < st_regs s RSp /\
+  0 <= st_regs s R12 < 2 ^ 32 /\
+  0 <= st_regs s R13 < 2 ^ 32.
+
 Lemma sfi_step_sound : forall cfg p s,
     cfg_wf cfg p ->
     sfi_valid p = true ->
@@ -917,6 +934,7 @@ Lemma sfi_step_sound : forall cfg p s,
     | StepHalt _ _ => True
     | StepRtCall sym col nfn npc s_call =>
         s_call = s /\
+        rt_call_pre cfg col s /\
         (forall s', rt_step_ok cfg sym col s s' nfn npc ->
            state_inv cfg p s' /\
            (forall a, ~ in_sandbox cfg a -> st_mem s' a = st_mem s a))
@@ -1199,10 +1217,11 @@ Proof.
     eapply abs_sub_sat; [exact Hsub |].
     destruct_sat Hsat; constructor; simpl; auto.
   - (* ILeaRoot *)
-    destruct ((as_rp_adj a =? 0) && (0 <=? off) && (off <=? 4 * sf_roots f)) eqn:E; [| discriminate].
+    destruct ((as_rp_adj a =? 0) && (0 <=? off) && (off <=? 4 * sf_roots f) && (off mod 4 =? 0)) eqn:E; [| discriminate].
+    apply andb_prop in E as [E Hmod4].
     apply andb_prop in E as [E Hhi].
     apply andb_prop in E as [Hadj Hlo].
-    apply Z.eqb_eq in Hadj. apply Z.leb_le in Hlo, Hhi.
+    apply Z.eqb_eq in Hadj, Hmod4. apply Z.leb_le in Hlo, Hhi.
     destruct (wf_roots_range _ _ Hwf) as [Hr1 [Hr2 Hr3]].
     destruct Hfr_hdr as [_ [Hr0 Hrmax]].
     destruct (gpr_eqb dst RAx) eqn:Eax.
@@ -1235,8 +1254,8 @@ Proof.
                     ltac:(discriminate) ltac:(discriminate) ltac:(discriminate) Hsat) as Hc.
       subst a1; unfold_clobber Hc; constructor; simpl; auto; try congruence; try (intros; discriminate).
       intros off' Hof. inversion Hof; subst off'.
-      rewrite reg_set_same, (sat_r15 _ _ _ _ _ _ _ Hsat), Hadj, Z.add_0_r.
-      apply wrap64_small. zlia.
+      split; [rewrite reg_set_same, (sat_r15 _ _ _ _ _ _ _ Hsat), Hadj, Z.add_0_r; apply wrap64_small; zlia
+             | exact Hmod4].
   - (* ICmpRootsLimit *)
     destruct (as_rax_roots a && (as_rp_adj a =? 0)) eqn:E; [| discriminate].
     apply andb_prop in E as [Hrr _]. inversion Hci; subst succs.
@@ -1321,7 +1340,8 @@ Proof.
     destruct (wf_roots_range _ _ Hwf) as [Hr1 [Hr2 Hr3]].
     subst a1; unfold_clobber Hc; constructor; simpl; auto; try congruence; try (intros; discriminate).
     intros off Hof. inversion Hof; subst off.
-    rewrite reg_set_same, (sat_r15 _ _ _ _ _ _ _ Hsat), E0, Z.add_0_r. apply wrap64_small. zlia.
+    split; [rewrite reg_set_same, (sat_r15 _ _ _ _ _ _ _ Hsat), E0, Z.add_0_r; apply wrap64_small; zlia
+           | reflexivity].
   - (* ILeaTable *)
     destruct (find_table p tbl) as [t |] eqn:Eft; [cbn [option_map] in Hci | cbn [option_map] in Hci; discriminate].
     inversion Hci; subst succs.
@@ -1624,15 +1644,47 @@ Proof.
     destruct (find_rt p sym) as [rte |] eqn:Ert; [| discriminate].
     destruct (as_rt_rsi a) as [off |] eqn:Ersi; [| discriminate].
     cbv zeta in Hci.
-    destruct (as_rsp_active a && as_rsp_checked a && (as_rp_adj a =? 0) && as_rt_rdi a &&
+    destruct ((0 <? sf_frame f) && as_rsp_active a && as_rsp_checked a && (as_rp_adj a =? 0) && as_rt_rdi a &&
               (0 <=? off) && ((if rt_collects rte then off + 4 else off) <=? 4 * sf_roots f) &&
               implb (0 <? (if rt_collects rte then off + 4 else off)) (as_roots_checked a) &&
               as_z32 a R12 && as_z32 a R13) eqn:Ec; [| discriminate].
     inversion Hci; subst succs.
     apply andb_prop in Ec as [Ec Hz13].
     apply andb_prop in Ec as [Ec Hz12].
+    apply andb_prop in Ec as [Ec Hrchk_imp].
+    apply andb_prop in Ec as [Ec Hneed_le].
+    apply andb_prop in Ec as [Ec Hoff_lo].
+    apply andb_prop in Ec as [Ec Hrdi_b].
+    apply andb_prop in Ec as [Ec Hadj0].
+    apply andb_prop in Ec as [Ec Hrsp_chk_b].
+    apply andb_prop in Ec as [Hfpos_b Hrsp_act].
+    apply Z.ltb_lt in Hfpos_b. apply Z.leb_le in Hoff_lo, Hneed_le.
     destruct (Hsuccs (S (st_pc s)) (abs_after_call a) (or_introl eq_refl)) as [Hlt_ret [ta_ret [Hta_ret Hsub_ret]]].
     split; [reflexivity |].
+    split.
+    { unfold rt_call_pre.
+      destruct (sat_rt_rsi _ _ _ _ _ _ _ Hsat off Ersi) as [Hsi_eq Hoff_m4].
+      pose proof (sat_rt_rdi _ _ _ _ _ _ _ Hsat Hrdi_b) as Hdi_eq.
+      pose proof (sat_rsp _ _ _ _ _ _ _ Hsat) as Hsp_eq. rewrite Hrsp_act in Hsp_eq.
+      pose proof (sat_rsp_chk _ _ _ _ _ _ _ Hsat Hrsp_chk_b) as Hsp_lim.
+      destruct (sf_frame f =? 0) eqn:Ef0; [apply Z.eqb_eq in Ef0; lia |].
+      repeat split.
+      - exact Hdi_eq.
+      - lia.
+      - destruct (rt_collects rte) eqn:Ecol.
+        + assert (Hneed_pos : (0 <? off + 4) = true) by (apply Z.ltb_lt; lia).
+          rewrite Hneed_pos in Hrchk_imp. simpl in Hrchk_imp.
+          pose proof (sat_roots_chk _ _ _ _ _ _ _ Hsat Hrchk_imp) as Hrc. lia.
+        + destruct (0 <? off) eqn:Epos.
+          * simpl in Hrchk_imp.
+            pose proof (sat_roots_chk _ _ _ _ _ _ _ Hsat Hrchk_imp) as Hrc. lia.
+          * apply Z.ltb_ge in Epos. lia.
+      - rewrite Hsi_eq, Zplus_mod, Hr4, Hoff_m4. reflexivity.
+      - lia.
+      - apply (proj1 (sat_z32 _ _ _ _ _ _ _ Hsat R12 Hz12)).
+      - apply (proj2 (sat_z32 _ _ _ _ _ _ _ Hsat R12 Hz12)).
+      - apply (proj1 (sat_z32 _ _ _ _ _ _ _ Hsat R13 Hz13)).
+      - apply (proj2 (sat_z32 _ _ _ _ _ _ _ Hsat R13 Hz13)). }
     intros s' Hrt. destruct_rt Hrt.
     split.
     + eapply mksinv with (si_func := f) (si_abs := ta_ret) (si_entry_sp := esp) (si_entry_rp := erp) (si_frames := fr :: rest);
@@ -1952,7 +2004,7 @@ Proof.
     split; [exact Hinv2 |].
     intros a Hnsb. rewrite Hmem2 by exact Hnsb. apply Hmem1. exact Hnsb.
   - pose proof (sfi_step_sound cfg p s Hwf Hval Hinv) as Hs.
-    rewrite H in Hs. destruct Hs as [_ Hrt_ok].
+    rewrite H in Hs. destruct Hs as [_ [_ Hrt_ok]].
     destruct (Hrt_ok s1 H0) as [Hinv1 Hmem1].
     destruct (IHHexec Hinv1) as [Hinv2 Hmem2].
     split; [exact Hinv2 |].
@@ -1961,9 +2013,10 @@ Qed.
 
 (** The master SFI soundness theorem: for any verified module [p]
     (`sfi_valid p = true`), any multi-step execution from a valid sandbox
-    entry state [s0] to [s'] never faults, never modifies any byte outside
-    the sandbox (`arena ∪ roots ∪ stack`), and never overwrites the
-    saved return addresses on the call stack. *)
+    entry state [s0] to [s'] never faults, satisfies [rt_call_pre] at
+    every runtime helper call, never modifies any byte outside the sandbox
+    (`arena ∪ roots ∪ stack`), and never overwrites the saved return
+    addresses on the call stack. *)
 Theorem anf_sfi_sound :
   forall cfg p fn s0 s' n,
     cfg_wf cfg p ->
@@ -1971,15 +2024,21 @@ Theorem anf_sfi_sound :
     entry_state cfg p fn s0 ->
     sfi_exec cfg p n s0 s' ->
     sfi_step cfg p s' <> StepFault /\
+    (forall sym col nfn npc sc,
+        sfi_step cfg p s' = StepRtCall sym col nfn npc sc ->
+        sc = s' /\ rt_call_pre cfg col s') /\
     (forall a, ~ in_sandbox cfg a -> st_mem s' a = st_mem s0 a) /\
     (exists bsp, read_at S64 (st_mem s') bsp = cfg_ret_code cfg None).
 Proof.
   intros cfg p fn s0 s' n Hwf Hval Hen Hexec.
   pose proof (entry_state_inv cfg p fn s0 Hwf Hval Hen) as Hinv0.
   destruct (sfi_exec_sound cfg p n s0 s' Hwf Hval Hinv0 Hexec) as [Hinv' Hmem'].
-  repeat split.
+  split; [| split; [| split]].
   - intro Hflt. pose proof (sfi_step_sound cfg p s' Hwf Hval Hinv') as Hs.
     rewrite Hflt in Hs. exact Hs.
+  - intros rsym rcol rnfn rnpc rsc Hrt.
+    pose proof (sfi_step_sound cfg p s' Hwf Hval Hinv') as Hs.
+    rewrite Hrt in Hs. exact (conj (proj1 Hs) (proj1 (proj2 Hs))).
   - exact Hmem'.
   - destruct Hinv' as [? ? ? ? ? ? ? ? ? ? Hsw].
     destruct (stack_wf_bottom_ret _ _ _ _ _ _ _ Hsw) as [bsp [Hrd _]].

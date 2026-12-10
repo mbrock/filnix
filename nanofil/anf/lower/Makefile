@@ -10,7 +10,7 @@ FLAGS = -R ../../rocq/theories Nanofil -R $(BACKEND) Backend -R . Anf
 
 all: anf-lower
 
-sfi: anf-sfi-verify AnfSfiSound.vo SfiIrTest.vo
+sfi: anf-sfi-verify anf-sfi-verify-elf AnfSfiSound.vo AnfSfiEncodeSound.vo SfiIrTest.vo
 
 backend:
 	$(MAKE) -C $(BACKEND) Text.vo Order.vo IrText.vo Asm.vo Encode.vo Elf.vo Amd64Word.vo Amd64Memory.vo ../theories/core/Maps.vo
@@ -36,6 +36,20 @@ AnfSfiValid.vo: AnfSfiValid.v AnfSfi.vo
 AnfSfiDecode.vo: AnfSfiDecode.v AnfSfi.vo AnfSfiValid.vo
 	rocq compile $(FLAGS) AnfSfiDecode.v
 
+AnfSfiDisasm.vo: AnfSfiDisasm.v AnfSfi.vo
+	rocq compile $(FLAGS) AnfSfiDisasm.v
+
+AnfSfiElfVerify.vo: AnfSfiElfVerify.v AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo AnfSfiDisasm.vo
+	rocq compile $(FLAGS) AnfSfiElfVerify.v
+
+AnfSfiElfExtract.vo: AnfSfiElfExtract.v AnfSfiElfVerify.vo
+	mkdir -p extraction
+	rocq compile $(FLAGS) AnfSfiElfExtract.v
+
+anf-sfi-verify-elf: AnfSfiElfExtract.vo sfi_verify_elf_main.ml
+	cd extraction && ocamlfind ocamlopt -w -a -package zarith,unix -linkpkg \
+	  anf_sfi_elf.mli anf_sfi_elf.ml ../sfi_verify_elf_main.ml -o ../anf-sfi-verify-elf
+
 AnfExtract.vo: AnfExtract.v AnfLower.vo AnfNative.vo AnfSfiDecode.vo
 	mkdir -p extraction
 	rocq compile $(FLAGS) AnfExtract.v
@@ -46,6 +60,9 @@ anf-lower: AnfExtract.vo main.ml
 
 AnfSfiSound.vo: AnfSfiSound.v AnfSfi.vo AnfSfiValid.vo
 	rocq compile $(FLAGS) AnfSfiSound.v
+
+AnfSfiEncodeSound.vo: AnfSfiEncodeSound.v AnfSfi.vo AnfSfiDisasm.vo backend
+	rocq compile $(FLAGS) AnfSfiEncodeSound.v
 
 SfiIrTest.vo: SfiIrTest.v SfiIr.vo SfiEmit.vo AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo
 	rocq compile $(FLAGS) SfiIrTest.v
@@ -59,6 +76,6 @@ anf-sfi-verify: AnfSfiExtract.vo sfi_verify_main.ml
 	  anf_sfi.mli anf_sfi.ml ../sfi_verify_main.ml -o ../anf-sfi-verify
 
 clean:
-	rm -rf *.vo *.vok *.vos *.glob .*.aux anf-lower anf-sfi-verify extraction
+	rm -rf *.vo *.vok *.vos *.glob .*.aux anf-lower anf-sfi-verify anf-sfi-verify-elf extraction
 
 .PHONY: all sfi backend clean

@@ -129,14 +129,15 @@ static void *signal_hammer_thread(void *arg)
 
 int main(int argc, char **argv)
 {
-    if (argc != 5) {
-        fprintf(stderr, "usage: %s backend-sfi.so rx.ir lvm.ir out_dir\n", argv[0]);
+    if (argc != 5 && argc != 6) {
+        fprintf(stderr, "usage: %s backend-sfi.so rx.ir lvm.ir out_dir [bad_mutant.so]\n", argv[0]);
         return 2;
     }
     const char *so_path = argv[1];
     const char *rx_path = argv[2];
     const char *lvm_path = argv[3];
     const char *out_dir = argv[4];
+    const char *bad_so_path = (argc == 6) ? argv[5] : NULL;
 
     size_t rx_len = 0, lvm_len = 0;
     char *rx_ir = read_file(rx_path, &rx_len);
@@ -145,6 +146,20 @@ int main(int argc, char **argv)
     printf("Fil-C SFI Host running (zhasvalidcap(rx_ir)=%d, rx=%zu B, lvm=%zu B)\n",
            (int)zhasvalidcap(rx_ir), rx_len, lvm_len);
     fflush(stdout);
+
+    if (bad_so_path) {
+        char *bout = (char *)1;
+        size_t blen = 999;
+        int brc = filc_sfi_backend_compile(bad_so_path, 0, rx_ir, rx_len, &bout, &blen);
+        if (brc != -2 || bout != NULL || blen != 0) {
+            fprintf(stderr, "FAIL bad_mutant %s: expected rc=-2/NULL/0, got rc=%d out=%p len=%zu\n",
+                    bad_so_path, brc, (void *)bout, blen);
+            return 1;
+        }
+        printf("  mutant %-12s: REJECTED before dlopen (rc=%d, out=NULL, len=0)\n",
+               "bad_so", brc);
+        fflush(stdout);
+    }
 
     /* 1. Parity runs inside Fil-C */
     const char *names[4] = { "rx_compile", "rx_alloc", "lvm_compile", "lvm_alloc" };

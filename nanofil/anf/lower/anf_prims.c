@@ -26,7 +26,9 @@
  * result; a comparison returns -1, 0 or 1, a test 0 or 1. */
 #include <stdlib.h>
 #include <string.h>
+#ifdef __FILC__
 #include <stdfil.h>
+#endif
 #include "../anf_arena.h"
 
 /* The state of the pointer rp to the shadow roots, which a lowered

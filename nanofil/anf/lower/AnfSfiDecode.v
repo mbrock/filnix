@@ -281,17 +281,230 @@ Definition sfi_runtime_allowlist : list rt_entry :=
      "anf_p_str_hash"; "anf_p_str_head"; "anf_p_str_length"; "anf_p_sub"; "anf_p_sub0";
      "anf_p_sub1"; "anf_p_succ"; "anf_p_testbit"; "anf_p_xI"; "anf_p_xO"; "anf_p_zpos"]%string.
 
-(** ## Section Splitter and Untrusted Header Inference *)
+(** ## Section Splitter, Stub Verifier, and Untrusted Header Inference *)
+
+Definition lit_eqb (a b : lit) : bool :=
+  match a, b with
+  | LInt x, LInt y => x =? y
+  | LSym x, LSym y => String.eqb x y
+  | _, _ => false
+  end.
+
+Fixpoint expr_eqb (a b : expr) : bool :=
+  match a, b with
+  | ELit x, ELit y => lit_eqb x y
+  | EAdd x1 x2, EAdd y1 y2 => expr_eqb x1 y1 && expr_eqb x2 y2
+  | _, _ => false
+  end.
+
+Fixpoint operand_eqb (a b : operand) : bool :=
+  match a, b with
+  | OImm x, OImm y => expr_eqb x y
+  | OReg x, OReg y => String.eqb x y
+  | OMem d1 b1, OMem d2 b2 => lit_eqb d1 d2 && String.eqb b1 b2
+  | OMemIndex d1 b1 i1, OMemIndex d2 b2 i2 =>
+      lit_eqb d1 d2 && String.eqb b1 b2 && String.eqb i1 i2
+  | OMemScale d1 b1 i1 s1, OMemScale d2 b2 i2 s2 =>
+      lit_eqb d1 d2 && String.eqb b1 b2 && String.eqb i1 i2 && (s1 =? s2)
+  | ORip x, ORip y => expr_eqb x y
+  | OGotpcrel x, OGotpcrel y => lit_eqb x y
+  | OPlt x, OPlt y => lit_eqb x y
+  | OGottpoff x, OGottpoff y => lit_eqb x y
+  | OFs x, OFs y => operand_eqb x y
+  | OSym x, OSym y => expr_eqb x y
+  | OInd x, OInd y => operand_eqb x y
+  | _, _ => false
+  end.
+
+Definition opt_str_eqb (a b : option string) : bool :=
+  match a, b with
+  | None, None => true
+  | Some x, Some y => String.eqb x y
+  | _, _ => false
+  end.
+
+Definition list_eqb {A : Type} (eqb : A -> A -> bool) : list A -> list A -> bool :=
+  fix go xs ys :=
+    match xs, ys with
+    | [], [] => true
+    | x :: xr, y :: yr => eqb x y && go xr yr
+    | _, _ => false
+    end.
+
+Definition ins_line_eqb (a b : line) : bool :=
+  match a, b with
+  | Ins op1 s1 os1, Ins op2 s2 os2 =>
+      String.eqb op1 op2 && opt_str_eqb s1 s2 && list_eqb operand_eqb os1 os2
+  | _, _ => false
+  end.
+
+Definition dec_ains (op suf : string) (os : list operand) : line :=
+  Ins op (Some suf) os.
+
+Definition dec_ainsn (op : string) (os : list operand) : line :=
+  Ins op None os.
+
+Definition expected_c_main_body (poolw : Z) : list line :=
+  let pool_call :=
+    if 0 <? poolw then
+      [dec_ains "mov"%string "q"%string [OReg "r14"%string; OReg "rdi"%string];
+       dec_ains "mov"%string "q"%string [OMem (LInt 0) "rsp"%string; OReg "rsi"%string];
+       dec_ains "lea"%string "q"%string [ORip (ELit (LSym "anf_pool"%string)); OReg "rdx"%string];
+       dec_ainsn "call"%string [OPlt (LSym "anf_lower_pool"%string)]]
+    else [] in
+  [dec_ains "push"%string "q"%string [OReg "rbx"%string];
+   dec_ains "push"%string "q"%string [OReg "rbp"%string];
+   dec_ains "push"%string "q"%string [OReg "r12"%string];
+   dec_ains "push"%string "q"%string [OReg "r13"%string];
+   dec_ains "push"%string "q"%string [OReg "r14"%string];
+   dec_ains "push"%string "q"%string [OReg "r15"%string];
+   dec_ains "sub"%string "q"%string [OImm (ELit (LInt 8)); OReg "rsp"%string];
+   dec_ains "mov"%string "q"%string [OReg "rdi"%string; OReg "r14"%string];
+   dec_ains "mov"%string "q"%string [OReg "rsi"%string; OMem (LInt 0) "rsp"%string];
+   dec_ains "lea"%string "q"%string [ORip (ELit (LSym "anf_stack_limit"%string)); OReg "rdx"%string];
+   dec_ains "lea"%string "q"%string [ORip (ELit (LSym "anf_roots_limit"%string)); OReg "rcx"%string];
+   dec_ainsn "call"%string [OPlt (LSym "anf_native_enter"%string)]]
+  ++ pool_call
+  ++ [dec_ains "mov"%string "q"%string [OMem (LInt 0) "rsp"%string; OReg "rax"%string];
+      dec_ains "mov"%string "l"%string [OMem (LInt 0) "rax"%string; OReg "r12d"%string];
+      dec_ains "mov"%string "l"%string [OMem (LInt 12) "rax"%string; OReg "r13d"%string];
+      dec_ains "mov"%string "l"%string [OMem (LInt 20) "rax"%string; OReg "ecx"%string];
+      dec_ains "lea"%string "q"%string [OMemScale (LInt 64) "rax"%string "rcx"%string 4; OReg "r15"%string];
+      dec_ainsn "call"%string [OSym (ELit (LSym "anf_run"%string))];
+      dec_ains "mov"%string "q"%string [OMem (LInt 0) "rsp"%string; OReg "rcx"%string];
+      dec_ains "mov"%string "l"%string [OReg "r12d"%string; OMem (LInt 0) "rcx"%string];
+      dec_ains "add"%string "q"%string [OImm (ELit (LInt 8)); OReg "rsp"%string];
+      dec_ains "pop"%string "q"%string [OReg "r15"%string];
+      dec_ains "pop"%string "q"%string [OReg "r14"%string];
+      dec_ains "pop"%string "q"%string [OReg "r13"%string];
+      dec_ains "pop"%string "q"%string [OReg "r12"%string];
+      dec_ains "pop"%string "q"%string [OReg "rbp"%string];
+      dec_ains "pop"%string "q"%string [OReg "rbx"%string];
+      dec_ainsn "ret"%string []].
+
+Definition dec_arg_reg32 (i : nat) : option string :=
+  match i with
+  | 0%nat => Some "edi"%string
+  | 1%nat => Some "esi"%string
+  | 2%nat => Some "edx"%string
+  | 3%nat => Some "ecx"%string
+  | 4%nat => Some "r8d"%string
+  | 5%nat => Some "r9d"%string
+  | _ => None
+  end.
+
+Definition check_c_apply_body (n : nat) (count : Z) (actual : list line) : bool :=
+  let out_bytes := 8 * Z.of_nat (n - 6) in
+  let st_off := out_bytes in
+  let fid_off := out_bytes + 8 in
+  let arg_off (i : nat) := out_bytes + 16 + 4 * Z.of_nat i in
+  let needed := out_bytes + 16 + 4 * Z.of_nat n in
+  let frame := 8 + 16 * ((needed + 7) / 16) in
+  let save_in :=
+    let fix go (i : nat) : list line :=
+      match i with
+      | O => []
+      | S i' =>
+          let p :=
+            match i' with
+            | 0%nat => [dec_ains "mov"%string "l"%string [OReg "ecx"%string; OMem (LInt (arg_off 0%nat)) "rsp"%string]]
+            | 1%nat => [dec_ains "mov"%string "l"%string [OReg "r8d"%string; OMem (LInt (arg_off 1%nat)) "rsp"%string]]
+            | 2%nat => [dec_ains "mov"%string "l"%string [OReg "r9d"%string; OMem (LInt (arg_off 2%nat)) "rsp"%string]]
+            | _ =>
+                let c_off := frame + 56 + 8 * Z.of_nat (i' - 3) in
+                [dec_ains "mov"%string "l"%string [OMem (LInt c_off) "rsp"%string; OReg "eax"%string];
+                 dec_ains "mov"%string "l"%string [OReg "eax"%string; OMem (LInt (arg_off i')) "rsp"%string]]
+            end in
+          go i' ++ p
+      end in
+    go n in
+  let load_out :=
+    let fix go (i : nat) : list line :=
+      match i with
+      | O => []
+      | S i' =>
+          let p :=
+            match dec_arg_reg32 i' with
+            | Some r => [dec_ains "mov"%string "l"%string [OMem (LInt (arg_off i')) "rsp"%string; OReg r]]
+            | None =>
+                let o_off := 8 * Z.of_nat (i' - 6) in
+                [dec_ains "mov"%string "l"%string [OMem (LInt (arg_off i')) "rsp"%string; OReg "eax"%string];
+                 dec_ains "mov"%string "l"%string [OReg "eax"%string; OMem (LInt o_off) "rsp"%string]]
+            end in
+          go i' ++ p
+      end in
+    go n in
+  let pre :=
+    [dec_ains "push"%string "q"%string [OReg "rbx"%string];
+     dec_ains "push"%string "q"%string [OReg "rbp"%string];
+     dec_ains "push"%string "q"%string [OReg "r12"%string];
+     dec_ains "push"%string "q"%string [OReg "r13"%string];
+     dec_ains "push"%string "q"%string [OReg "r14"%string];
+     dec_ains "push"%string "q"%string [OReg "r15"%string];
+     dec_ains "sub"%string "q"%string [OImm (ELit (LInt frame)); OReg "rsp"%string];
+     dec_ains "mov"%string "q"%string [OReg "rdi"%string; OReg "r14"%string];
+     dec_ains "mov"%string "q"%string [OReg "rsi"%string; OMem (LInt st_off) "rsp"%string];
+     dec_ains "mov"%string "l"%string [OReg "edx"%string; OMem (LInt fid_off) "rsp"%string]]
+    ++ save_in
+    ++ [dec_ains "lea"%string "q"%string [ORip (ELit (LSym "anf_stack_limit"%string)); OReg "rdx"%string];
+        dec_ains "lea"%string "q"%string [ORip (ELit (LSym "anf_roots_limit"%string)); OReg "rcx"%string];
+        dec_ainsn "call"%string [OPlt (LSym "anf_native_enter"%string)];
+        dec_ains "mov"%string "q"%string [OMem (LInt st_off) "rsp"%string; OReg "rax"%string];
+        dec_ains "mov"%string "l"%string [OMem (LInt 0) "rax"%string; OReg "r12d"%string];
+        dec_ains "mov"%string "l"%string [OMem (LInt 12) "rax"%string; OReg "r13d"%string];
+        dec_ains "mov"%string "l"%string [OMem (LInt 20) "rax"%string; OReg "ecx"%string];
+        dec_ains "lea"%string "q"%string [OMemScale (LInt 64) "rax"%string "rcx"%string 4; OReg "r15"%string]] in
+  let post :=
+    load_out
+    ++ [dec_ainsn "call"%string [OInd (OReg "rbp"%string)];
+        dec_ains "mov"%string "q"%string [OMem (LInt st_off) "rsp"%string; OReg "rcx"%string];
+        dec_ains "mov"%string "l"%string [OReg "r12d"%string; OMem (LInt 0) "rcx"%string];
+        dec_ains "add"%string "q"%string [OImm (ELit (LInt frame)); OReg "rsp"%string];
+        dec_ains "pop"%string "q"%string [OReg "r15"%string];
+        dec_ains "pop"%string "q"%string [OReg "r14"%string];
+        dec_ains "pop"%string "q"%string [OReg "r13"%string];
+        dec_ains "pop"%string "q"%string [OReg "r12"%string];
+        dec_ains "pop"%string "q"%string [OReg "rbp"%string];
+        dec_ains "pop"%string "q"%string [OReg "rbx"%string];
+        dec_ainsn "ret"%string []] in
+  if count <=? 0 then
+    list_eqb ins_line_eqb actual (pre ++ [dec_ainsn "jmp"%string [OSym (ELit (LSym "anf_trap"%string))]] ++ post)
+  else
+    let pre2 := pre ++ [dec_ains "mov"%string "l"%string [OMem (LInt fid_off) "rsp"%string; OReg "eax"%string]] in
+    let post2 :=
+      [dec_ains "test"%string "l"%string [OImm (ELit (LInt 1)); OReg "eax"%string];
+       dec_ainsn "jnz"%string [OSym (ELit (LSym "anf_trap"%string))];
+       dec_ains "cmp"%string "l"%string [OImm (ELit (LInt (2 * count))); OReg "eax"%string];
+       dec_ainsn "jae"%string [OSym (ELit (LSym "anf_trap"%string))];
+       dec_ains "lea"%string "q"%string [ORip (ELit (LSym ("anf_fns" ++ decimal (Z.of_nat n))%string)); OReg "rbp"%string];
+       dec_ains "mov"%string "q"%string [OMemScale (LInt 0) "rbp"%string "rax"%string 4; OReg "rbp"%string]]
+      ++ post in
+    let k_idx := length pre2 in
+    match nth_error actual k_idx with
+    | Some (Ins "sub"%string (Some "l"%string) [OImm (ELit (LInt _)); OReg "eax"%string]) =>
+        list_eqb ins_line_eqb (firstn k_idx actual) pre2
+        && list_eqb ins_line_eqb (skipn (S k_idx) actual) post2
+    | _ => false
+    end.
 
 Inductive dsec := DSecNone | DSecText | DSecRelro | DSecRodata | DSecBss | DSecNote.
+
+Inductive drodata :=
+| DRoNone
+| DRoStart
+| DRoLabeled
+| DRoWords (decl count : Z).
 
 Record dec_acc := mkda {
   da_sec : dsec;
   da_cur_fn : option (string * list line);   (* reversed body lines *)
   da_funcs : list (string * list line);      (* reversed list *)
+  da_stubs : list (string * list line);      (* reversed list of anf_main / anf_applyN *)
   da_trap : option (list line);
   da_cur_tbl : option (string * nat * list string);
-  da_tables : list sfi_table
+  da_tables : list sfi_table;
+  da_rodata : drodata;
+  da_bss : list line                         (* reversed .bss lines *)
 }.
 
 Definition flush_da_fn (st : dec_acc) : dec_acc :=
@@ -300,11 +513,14 @@ Definition flush_da_fn (st : dec_acc) : dec_acc :=
   | Some (nm, ls_r) =>
       let ls := rev ls_r in
       if String.eqb nm "anf_trap"%string then
-        mkda (da_sec st) None (da_funcs st) (Some ls) (da_cur_tbl st) (da_tables st)
+        mkda (da_sec st) None (da_funcs st) (da_stubs st) (Some ls)
+             (da_cur_tbl st) (da_tables st) (da_rodata st) (da_bss st)
       else if is_c_entry_stub nm then
-        mkda (da_sec st) None (da_funcs st) (da_trap st) (da_cur_tbl st) (da_tables st)
+        mkda (da_sec st) None (da_funcs st) ((nm, ls) :: da_stubs st) (da_trap st)
+             (da_cur_tbl st) (da_tables st) (da_rodata st) (da_bss st)
       else
-        mkda (da_sec st) None ((nm, ls) :: da_funcs st) (da_trap st) (da_cur_tbl st) (da_tables st)
+        mkda (da_sec st) None ((nm, ls) :: da_funcs st) (da_stubs st) (da_trap st)
+             (da_cur_tbl st) (da_tables st) (da_rodata st) (da_bss st)
   end.
 
 Definition flush_da_tbl (st : dec_acc) : dec_acc :=
@@ -312,26 +528,36 @@ Definition flush_da_tbl (st : dec_acc) : dec_acc :=
   | None => st
   | Some (nm, ar, es_r) =>
       let t := mkstbl nm ar (rev es_r) in
-      mkda (da_sec st) (da_cur_fn st) (da_funcs st) (da_trap st) None (t :: da_tables st)
+      mkda (da_sec st) (da_cur_fn st) (da_funcs st) (da_stubs st) (da_trap st)
+           None (t :: da_tables st) (da_rodata st) (da_bss st)
   end.
 
 Definition step_line (st : dec_acc) (l : line) : option dec_acc :=
   match l with
   | Dir (DSection SText) =>
       let st := flush_da_tbl st in
-      Some (mkda DSecText (da_cur_fn st) (da_funcs st) (da_trap st) None (da_tables st))
+      Some (mkda DSecText (da_cur_fn st) (da_funcs st) (da_stubs st) (da_trap st)
+                 None (da_tables st) (da_rodata st) (da_bss st))
   | Dir (DSection SDataRelRo) =>
       let st := flush_da_tbl (flush_da_fn st) in
-      Some (mkda DSecRelro None (da_funcs st) (da_trap st) None (da_tables st))
+      Some (mkda DSecRelro None (da_funcs st) (da_stubs st) (da_trap st)
+                 None (da_tables st) (da_rodata st) (da_bss st))
   | Dir (DSection SRodata) =>
       let st := flush_da_tbl (flush_da_fn st) in
-      Some (mkda DSecRodata None (da_funcs st) (da_trap st) None (da_tables st))
+      match da_rodata st with
+      | DRoNone =>
+          Some (mkda DSecRodata None (da_funcs st) (da_stubs st) (da_trap st)
+                     None (da_tables st) DRoStart (da_bss st))
+      | _ => None
+      end
   | Dir (DSection SBss) =>
       let st := flush_da_tbl (flush_da_fn st) in
-      Some (mkda DSecBss None (da_funcs st) (da_trap st) None (da_tables st))
+      Some (mkda DSecBss None (da_funcs st) (da_stubs st) (da_trap st)
+                 None (da_tables st) (da_rodata st) (da_bss st))
   | Dir (DSection SNoteGnuStack) =>
       let st := flush_da_tbl (flush_da_fn st) in
-      Some (mkda DSecNote None (da_funcs st) (da_trap st) None (da_tables st))
+      Some (mkda DSecNote None (da_funcs st) (da_stubs st) (da_trap st)
+                 None (da_tables st) (da_rodata st) (da_bss st))
   | Dir (DSection _) => None
   | _ =>
       match da_sec st with
@@ -346,19 +572,19 @@ Definition step_line (st : dec_acc) (l : line) : option dec_acc :=
                 match da_cur_fn st with
                 | None => None
                 | Some (nm, ls_r) =>
-                    Some (mkda DSecText (Some (nm, l :: ls_r)) (da_funcs st) (da_trap st)
-                               (da_cur_tbl st) (da_tables st))
+                    Some (mkda DSecText (Some (nm, l :: ls_r)) (da_funcs st) (da_stubs st)
+                               (da_trap st) (da_cur_tbl st) (da_tables st) (da_rodata st) (da_bss st))
                 end
               else
                 let st := flush_da_fn st in
-                Some (mkda DSecText (Some (lbl, [])) (da_funcs st) (da_trap st)
-                           (da_cur_tbl st) (da_tables st))
+                Some (mkda DSecText (Some (lbl, [])) (da_funcs st) (da_stubs st)
+                           (da_trap st) (da_cur_tbl st) (da_tables st) (da_rodata st) (da_bss st))
           | Ins _ _ _ =>
               match da_cur_fn st with
               | None => None
               | Some (nm, ls_r) =>
-                  Some (mkda DSecText (Some (nm, l :: ls_r)) (da_funcs st) (da_trap st)
-                             (da_cur_tbl st) (da_tables st))
+                  Some (mkda DSecText (Some (nm, l :: ls_r)) (da_funcs st) (da_stubs st)
+                             (da_trap st) (da_cur_tbl st) (da_tables st) (da_rodata st) (da_bss st))
               end
           | _ => None
           end
@@ -370,29 +596,45 @@ Definition step_line (st : dec_acc) (l : line) : option dec_acc :=
                 match parse_nat_dec (str_drop 7 lbl) with
                 | Some ar =>
                     let st := flush_da_tbl st in
-                    Some (mkda DSecRelro None (da_funcs st) (da_trap st)
-                               (Some (lbl, ar, [])) (da_tables st))
+                    Some (mkda DSecRelro None (da_funcs st) (da_stubs st) (da_trap st)
+                               (Some (lbl, ar, [])) (da_tables st) (da_rodata st) (da_bss st))
                 | None => None
                 end
               else None
           | Dir (DQuad (ELit (LSym sym))) =>
               match da_cur_tbl st with
               | Some (nm, ar, es_r) =>
-                  Some (mkda DSecRelro None (da_funcs st) (da_trap st)
-                             (Some (nm, ar, sym :: es_r)) (da_tables st))
+                  Some (mkda DSecRelro None (da_funcs st) (da_stubs st) (da_trap st)
+                             (Some (nm, ar, sym :: es_r)) (da_tables st) (da_rodata st) (da_bss st))
               | None => None
               end
           | _ => None
           end
-      | DSecRodata | DSecNote => Some st
+      | DSecRodata =>
+          match da_rodata st, l with
+          | DRoStart, Dir (DP2align (LInt 2)) => Some st
+          | DRoStart, Label (LSym "anf_pool"%string) =>
+              Some (mkda DSecRodata None (da_funcs st) (da_stubs st) (da_trap st)
+                         None (da_tables st) DRoLabeled (da_bss st))
+          | DRoLabeled, Dir (DLong (LInt n)) =>
+              if 0 <? n then
+                Some (mkda DSecRodata None (da_funcs st) (da_stubs st) (da_trap st)
+                           None (da_tables st) (DRoWords n 0) (da_bss st))
+              else None
+          | DRoWords decl cnt, Dir (DLong (LInt _)) =>
+              Some (mkda DSecRodata None (da_funcs st) (da_stubs st) (da_trap st)
+                         None (da_tables st) (DRoWords decl (cnt + 1)) (da_bss st))
+          | _, _ => None
+          end
+      | DSecNote => None
       | DSecBss =>
           match l with
-          | Dir (DP2align _) => Some st
-          | Label (LSym nm) =>
-              if String.eqb nm "anf_stack_limit"%string
-                 || String.eqb nm "anf_roots_limit"%string then Some st
-              else None
-          | Dir (DZero (LInt 8)) => Some st
+          | Dir (DP2align (LInt 3))
+          | Label (LSym "anf_stack_limit"%string)
+          | Label (LSym "anf_roots_limit"%string)
+          | Dir (DZero (LInt 8)) =>
+              Some (mkda DSecBss None (da_funcs st) (da_stubs st) (da_trap st)
+                         None (da_tables st) (da_rodata st) (l :: da_bss st))
           | _ => None
           end
       | DSecNone => None
@@ -548,8 +790,56 @@ Definition live_in_arg_mask (ar_m tbl_m : smap nat) (code : list sfi_ins) : Z :=
     end in
   get_live (loop 16%nat (ZMap.empty Z)) 0%nat.
 
+Definition bss_ok (ls : list line) : bool :=
+  match ls with
+  | [Dir (DP2align (LInt 3));
+     Label (LSym "anf_stack_limit"%string);
+     Dir (DZero (LInt 8));
+     Label (LSym "anf_roots_limit"%string);
+     Dir (DZero (LInt 8))] => true
+  | _ => false
+  end.
+
+Definition rodata_pool_words (ro : drodata) : option Z :=
+  match ro with
+  | DRoNone => Some 0
+  | DRoWords decl cnt => if (0 <? decl) && (decl =? cnt) then Some decl else None
+  | _ => None
+  end.
+
+Definition stubs_ok (poolw : Z) (tables : list sfi_table) (stubs : list (string * list line)) : bool :=
+  let tbl_cnt :=
+    fold_left (fun m t => sm_add (st_name t) (Z.of_nat (length (st_entries t))) m) tables sm_empty in
+  let step acc p :=
+    let '(ok, seen_main, seen_m) := acc in
+    if negb ok then acc
+    else
+      let '(nm, body) := p in
+      match sm_find nm seen_m with
+      | Some true => (false, seen_main, seen_m)
+      | _ =>
+          let seen_m' := sm_add nm true seen_m in
+          if String.eqb nm "anf_main"%string then
+            (list_eqb ins_line_eqb body (expected_c_main_body poolw), true, seen_m')
+          else if str_prefix "anf_apply"%string nm then
+            match parse_nat_dec (str_drop 9 nm) with
+            | Some n =>
+                if (1 <=? n)%nat && (n <=? 16)%nat then
+                  let tname := ("anf_fns" ++ decimal (Z.of_nat n))%string in
+                  match sm_find tname tbl_cnt with
+                  | Some cnt => (check_c_apply_body n cnt body, seen_main, seen_m')
+                  | None => (false, seen_main, seen_m')
+                  end
+                else (false, seen_main, seen_m')
+            | None => (false, seen_main, seen_m')
+            end
+          else (false, seen_main, seen_m')
+      end in
+  let '(ok, seen_main, _) := fold_left step stubs (true, false, sm_empty) in
+  ok && seen_main.
+
 Definition decode_sfi_lines (ls : list line) : option sfi_prog :=
-  let init := mkda DSecNone None [] None None [] in
+  let init := mkda DSecNone None [] [] None None [] DRoNone [] in
   let fix run (st : dec_acc) (l : list line) : option dec_acc :=
     match l with
     | [] => Some (flush_da_tbl (flush_da_fn st))
@@ -562,9 +852,12 @@ Definition decode_sfi_lines (ls : list line) : option sfi_prog :=
   match run init ls with
   | None => None
   | Some st =>
-      match da_trap st with
-      | Some [Ins "ud2"%string None []] =>
+      match da_trap st, rodata_pool_words (da_rodata st) with
+      | Some [Ins "ud2"%string None []], Some poolw =>
           let tables := rev (da_tables st) in
+          let stubs := rev (da_stubs st) in
+          if negb (bss_ok (rev (da_bss st)) && stubs_ok poolw tables stubs) then None
+          else
           let raw_funcs := rev (da_funcs st) in
           let assembled :=
             rev (fold_left (fun acc p => (fst p, assemble_func_lines (snd p)) :: acc) raw_funcs []) in
@@ -615,8 +908,10 @@ Definition decode_sfi_lines (ls : list line) : option sfi_prog :=
                               let fr := match sm_find nm frames_m with Some x => x | None => 0 end in
                               let rt := match sm_find nm roots_m with Some x => x | None => 0 end in
                               mksf nm ar fr rt code :: acc) assembled []) in
-          Some (mksp funcs tables sfi_runtime_allowlist)
-      | _ => None
+          if existsb (fun f => String.eqb (sf_name f) "anf_run"%string && (sf_arity f =? 0)%nat) funcs then
+            Some (mksp funcs tables sfi_runtime_allowlist)
+          else None
+      | _, _ => None
       end
   end.
 

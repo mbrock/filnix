@@ -341,9 +341,9 @@ void anf_native_enter(uint32_t *arena, struct anf_state *st,
     if (!stack_lim_out || !roots_lim_out ||
         ((uintptr_t)stack_lim_out & 7U) != 0U || ((uintptr_t)roots_lim_out & 7U) != 0U)
         anf_oom();
-    if (sfi_cur_bss_stack_slot && (uintptr_t)stack_lim_out != sfi_cur_bss_stack_slot)
+    if (!sfi_cur_bss_stack_slot || (uintptr_t)stack_lim_out != sfi_cur_bss_stack_slot)
         anf_oom();
-    if (sfi_cur_bss_roots_slot && (uintptr_t)roots_lim_out != sfi_cur_bss_roots_slot)
+    if (!sfi_cur_bss_roots_slot || (uintptr_t)roots_lim_out != sfi_cur_bss_roots_slot)
         anf_oom();
     *stack_lim_out = sfi_cur_stack_limit;
     *roots_lim_out = (uintptr_t)(anf_roots(st) + st->root_cap);
@@ -369,10 +369,10 @@ void anf_lower_pool(uint32_t *arena, struct anf_state *st, const uint32_t *pool)
 {
     if (!st || arena != sfi_cur_arena || st != sfi_cur_st || !pool)
         anf_oom();
-    if (sfi_cur_pool_ptr && pool != sfi_cur_pool_ptr)
+    if (!sfi_cur_pool_ptr || pool != sfi_cur_pool_ptr)
         anf_oom();
     uint32_t n = pool[0];
-    if (sfi_cur_pool_ptr && n > sfi_cur_pool_words)
+    if (n != sfi_cur_pool_words)
         anf_oom();
     if (st->major_idx != 1U || n > st->major_limit - 1U)
         anf_oom();

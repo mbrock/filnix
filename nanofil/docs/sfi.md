@@ -159,12 +159,15 @@ cc -O2 -I nanofil/anf/lower/native -I nanofil/anf \
   -ldl -rdynamic -o /tmp/dlopen-sfi-run
 /tmp/dlopen-sfi-run ./program.so
 
-# Run the 18-mutant adversarial rejection suite against any verified .s file:
+# Run the 18-mutant assembly suite and the 15-mutant raw-ELF binary suite:
 bash nanofil/anf/lower/native/test-sfi-mutants.sh \
   nanofil/anf/lower/anf-sfi-verify program.s
+nanofil/anf/lower/anf-sfi-verify-elf program.so
+bash nanofil/anf/lower/test-sfi-elf-mutants.sh \
+  nanofil/anf/lower/anf-sfi-verify-elf sha_fast.so backend-sfi.so
 
-# Confirm zero axioms on the master soundness theorem:
-printf 'From Anf Require Import AnfSfiSound.\nPrint Assumptions anf_sfi_sound.\n' \
+# Confirm zero axioms on the master soundness and encoder-decoder proofs:
+printf 'From Anf Require Import AnfSfiSound AnfSfiEncodeSound.\nPrint Assumptions anf_sfi_sound.\nPrint Assumptions encode_decode_mov32_mem_load.\n' \
   | rocq repl -q -R nanofil/rocq/theories Nanofil \
                  -R nanofil/rocq/backend Backend \
                  -R nanofil/anf/lower Anf
@@ -191,8 +194,9 @@ The table reports CPU-pinned median-of-5 wall times (`taskset -c 0`) against `oc
 
 - **Lower-gate parity**: All 14 programs in [test-lower.sh](../anf/lower/native/test-lower.sh) pass `sfi_valid` and match `ocamlopt` byte-for-byte under both default and 256-word stress nurseries, both via GNU `as`/`ld` and when loaded directly via `dlopen` from `--native-sfi-so` shared objects.
 - **Gallina backend parity**: The full Gallina backend lowers to 1,579,526 lines of SFI assembly (4,151 sandboxed functions, 1,366,063 concrete instructions, 5 `.data.rel.ro` dispatch tables with 1,805 entries, and 6 C entry stubs) and matches `ocamlopt` on all 162 runs across 54 fixtures under default and 4,096-word stress nurseries.
-- **Direct certified `.so` build**: `anf-lower --native-sfi-so` lowers, decodes, verifies, encodes, and links the entire Gallina backend into a 5,977,064-byte `backend-sfi.so` in **48.8 s** (with standalone verification taking **2.76 s**). Linking `nanofil/anf/backend/driver.c` directly against `backend-sfi.so` matches `ocamlopt` byte-for-byte on both `compile` and `compile-allocated` for `rx.ir` and `lvm.ir`.
-- **Adversarial [[mutant]] suite**: [test-sfi-mutants.sh](../anf/lower/native/test-sfi-mutants.sh) plants 18 policy violations against `sha_fast.s` and asserts that `anf-sfi-verify` rejects all 18: clobbering `%r14`, `%r15`, or `%rsp`; arena displacement `4096`; scale-4 arena addressing; overwriting the saved return address; reading past incoming stack arguments in `anf_run`; removing stack-limit, roots-limit, function-id evenness, or function-id bound checks; unbalanced `%r15` adjustment; non-`z32` arena index; `syscall`; disallowed PLT call; calling a C entry stub; dispatch-table arity mismatch; and tampering with `anf_trap`.
+- **Direct certified `.so` build**: `anf-lower --native-sfi-so` lowers, decodes (including strict `.rodata` `anf_pool`, `.bss`, `anf_main`, and `anf_applyN` checks), verifies, encodes, and links the entire Gallina backend into a 5,977,064-byte `backend-sfi.so` in **48.8 s** (with standalone `.s` verification taking **2.76 s**). Linking `nanofil/anf/backend/driver.c` directly against `backend-sfi.so` matches `ocamlopt` byte-for-byte on both `compile` and `compile-allocated` for `rx.ir` and `lvm.ir`.
+- **Raw-ELF64 machine-code verification**: [anf-sfi-verify-elf](../anf/lower/AnfSfiElfVerify.v) disassembles and verifies all 14 stripped lower-gate `.so` binaries (0.003 s to 0.221 s each) and the full 5.98 MB `backend-sfi.so` (all 4,151 functions, all 1,366,063 x86-64 machine instructions, and all 5 `.data.rel.ro` dispatch tables, with zero `.symtab`) in **11.1 s**, removing both `Backend.Encode` and `Backend.Elf` from the trusted computing base.
+- **Adversarial [[mutant]] suites**: [test-sfi-mutants.sh](../anf/lower/native/test-sfi-mutants.sh) plants 18 policy violations against `sha_fast.s` and asserts that `anf-sfi-verify` rejects all 18: clobbering `%r14`, `%r15`, or `%rsp`; arena displacement `4096`; scale-4 arena addressing; overwriting the saved return address; reading past incoming stack arguments in `anf_run`; removing stack-limit, roots-limit, function-id evenness, or function-id bound checks; unbalanced `%r15` adjustment; non-`z32` arena index; `syscall`; disallowed PLT call; calling a C entry stub; dispatch-table arity mismatch; and tampering with `anf_trap`. [test-sfi-elf-mutants.sh](../anf/lower/test-sfi-elf-mutants.sh) plants 15 raw-byte binary mutations directly into `sha_fast.so` and `backend-sfi.so` (injecting `0f 05` `syscall` or `cd 80` `int $0x80`, NOPing stack-limit or roots-limit guards, tampering with `anf_trap`, inflating `.rodata` `anf_pool[0]`, shifting an `R_X86_64_RELATIVE` addend by `+1`, rewriting an import to `system`, marking `PT_GNU_STACK` executable or `PT_LOAD` `W+X`, injecting `DT_INIT`, corrupting `.plt`, and tampering with `anf_main` or `anf_applyN`) and asserts that `anf-sfi-verify-elf` rejects all 15.
 
 ## 8. File map
 
@@ -206,11 +210,15 @@ The table reports CPU-pinned median-of-5 wall times (`taskset -c 0`) against `oc
 | [AnfNative.v](../anf/lower/AnfNative.v) | CertiRocq λANF → `SfiIr.sfi_ir_module` frontend |
 | [AnfSfi.v](../anf/lower/AnfSfi.v) | Concrete x86-64 control-flow SFI machine model |
 | [AnfSfiValid.v](../anf/lower/AnfSfiValid.v) | Fast indexed verifier `sfi_valid` and equivalence proof `sfi_valid_eq` |
-| [AnfSfiSound.v](../anf/lower/AnfSfiSound.v) | Master soundness proof `anf_sfi_sound` (`Closed under the global context`) |
-| [AnfSfiDecode.v](../anf/lower/AnfSfiDecode.v) | In-Rocq `Asm.line` decoder (`decode_sfi_lines`) and `verify_and_encode_so` |
-| [AnfSfiExtract.v](../anf/lower/AnfSfiExtract.v), [sfi_verify_main.ml](../anf/lower/sfi_verify_main.ml) | Standalone OCaml CLI `anf-sfi-verify` |
+| [AnfSfiSound.v](../anf/lower/AnfSfiSound.v) | Master soundness proof `anf_sfi_sound` including `rt_call_pre` (`Closed under the global context`) |
+| [AnfSfiDecode.v](../anf/lower/AnfSfiDecode.v) | In-Rocq `Asm.line` decoder (`decode_sfi_lines`), stub/`.rodata`/`.bss` checker, and `verify_and_encode_so` |
+| [AnfSfiDisasm.v](../anf/lower/AnfSfiDisasm.v) | Pure Rocq x86-64 machine-code decoder (`decode_x86_raw`) and canonical NOP matcher |
+| [AnfSfiElfVerify.v](../anf/lower/AnfSfiElfVerify.v) | Pure Rocq ELF64 + machine-code verifier (`verify_sfi_elf`) extracting verified `.bss` and `.rodata` offsets |
+| [AnfSfiEncodeSound.v](../anf/lower/AnfSfiEncodeSound.v) | Zero-axiom encoder-decoder round-trip soundness proof between `Backend.Encode` and `AnfSfiDisasm` |
+| [AnfSfiExtract.v](../anf/lower/AnfSfiExtract.v), [sfi_verify_main.ml](../anf/lower/sfi_verify_main.ml) | Standalone OCaml CLI `anf-sfi-verify` for AT&T `.s` files |
+| [AnfSfiElfExtract.v](../anf/lower/AnfSfiElfExtract.v), [sfi_verify_elf_main.ml](../anf/lower/sfi_verify_elf_main.ml) | Standalone OCaml CLI `anf-sfi-verify-elf` for raw ELF64 `.so` images and sealed `memfd`s |
 | [anf_native_rt.c](../anf/lower/native/anf_native_rt.c), [dlopen_driver.c](../anf/lower/native/dlopen_driver.c) | Native SFI arena/nursery runtime and `dlopen` shared-object host runner |
-| [test-lower.sh](../anf/lower/native/test-lower.sh), [bench-backend.sh](../anf/lower/native/bench-backend.sh), [test-sfi-mutants.sh](../anf/lower/native/test-sfi-mutants.sh) | Parity, benchmark, and 18-mutant adversarial verification scripts |
+| [test-lower.sh](../anf/lower/native/test-lower.sh), [bench-backend.sh](../anf/lower/native/bench-backend.sh), [test-sfi-mutants.sh](../anf/lower/native/test-sfi-mutants.sh), [test-sfi-elf-mutants.sh](../anf/lower/test-sfi-elf-mutants.sh) | Parity, benchmark, 18-mutant assembly, and 15-mutant raw-ELF binary verification scripts |
 
 ## 9. Stage 4: Live Fil-C runtime entry door (prototype verified; upstream patch gated on Oracle review)
 
@@ -220,30 +228,29 @@ A standalone prototype entry door now lives in [sfi_door/](../anf/lower/sfi_door
 
 - **Isolated native helpers** ([sfi_anf_arena.c](../anf/lower/sfi_door/sfi_anf_arena.c) and `ANF_SFI_HARDENED` [anf_prims.c](../anf/lower/anf_prims.c)): compiled natively against `libyolocimpl.so` so SFI code never touches Fil-C's heap. Every arena reserves the full `8 GiB + 8 KiB` virtual window as `PROT_NONE` (enabling `PROT_READ | PROT_WRITE` only on `[0, slab_bytes)`), enforces `< 2^48` bounds for `cfg_wf`, uses `__builtin_trap()` for `anf_oom`, and bounds-checks every untrusted header, string length, slice offset, list cycle, and shadow-root pointer coming from sandboxed code.
 - **Capability-checked Fil-C bridge** ([filc_sfi_door.c](../anf/lower/sfi_door/filc_sfi_door.c)): exposes `pizlonated_filc_sfi_backend_compile` using Fil-C's native forwarder protocol. While entered in Fil-C, it validates all incoming capability pointers and alignment, copies the input IR bytes out of Fil-C memory, disables POSIX thread cancellation, and calls `filc_exit(my_thread)` so [[fugc|FUGC]] runs without waiting on the SFI island.
-- **Sealed ELF admission and stack switch**: before `dlopen`, the door copies the `.so` into a sealed `memfd` (`F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL`) to eliminate path TOCTOU and rejects any `DT_INIT`, `DT_INIT_ARRAY`, `DT_PREINIT_ARRAY`, `DT_FINI`, `DT_FINI_ARRAY`, `DT_NEEDED`, `PT_TLS`, `PT_INTERP`, or `W+X` segment. It blocks asynchronous signals (`pas_reasonably_fill_sigset`) strictly around a standalone SysV x86-64 stack-switch trampoline (`sfi_run_on_stack` with `%rbp` frame and DWARF CFI) onto a dedicated 64 MiB `mmap` stack with `PROT_NONE` guard pages at both ends.
+- **Sealed ELF admission, raw-ELF machine-code verification, and stack switch**: before `dlopen`, the door copies the `.so` into a sealed `memfd` (`F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL`) to eliminate path TOCTOU, rejects any `DT_INIT`, `DT_INIT_ARRAY`, `DT_PREINIT_ARRAY`, `DT_FINI`, `DT_FINI_ARRAY`, `DT_NEEDED`, `PT_TLS`, `PT_INTERP`, or `W+X` segment, and runs the pinned Rocq-extracted verifier `anf-sfi-verify-elf` directly on `/proc/self/fd/<fd>` in an isolated child process. After `dlopen`, it resolves the runtime load bias via `dladdr(anf_main).dli_fbase`, binds the exact verified `.bss` (`anf_stack_limit`, `anf_roots_limit`) and `.rodata` (`anf_pool`, `pool_words`) slots into `sfi_rt_set_thread_context`, and enforces them mandatorily inside `anf_native_enter` and `anf_lower_pool`. It blocks asynchronous signals (`pas_reasonably_fill_sigset`) strictly around a standalone SysV x86-64 stack-switch trampoline (`sfi_run_on_stack` with `%rbp` frame and DWARF CFI) onto a dedicated 64 MiB `mmap` stack with `PROT_NONE` guard pages at both ends.
 - **Safe return to Fil-C**: after restoring the Fil-C stack and signal mask, the door calls `filc_enter(my_thread)`, allocates the output buffer via `filc_allocate`, roots it immediately via `filc_ptr_create_with_object` before calling `filc_store_ptr`, and re-checks `out_len_ptr` with `filc_check_write` immediately before writing.
 
 ### Live Fil-C verification results
 
 Running [filc_sfi_host.c](../anf/lower/sfi_door/filc_sfi_host.c) compiled with real `filcc` on `swa` against `backend-sfi.so` established:
 
-- **Exact parity inside Fil-C**: all 4 outputs (`rx.ir` and `lvm.ir`, `compile` and `compile-allocated`) return valid Fil-C capabilities (`zhasvalidcap(out) == 1`) and match `ocamlopt` byte-for-byte.
-- **Concurrent FUGC and signal stress**: 12 consecutive SFI compilations succeeded with exact parity while background Fil-C threads completed **168,733 concurrent FUGC cycles** and delivered **7,020 `SIGUSR1` signals** (17 coalesced deliveries safely deferred and run on the Fil-C stack after `filc_enter`).
-- **Admission rejection check**: a constructor-bearing `.so` (`__attribute__((constructor))`) is rejected by the sealed `memfd` ELF gate before `dlopen` ever runs.
+- **Live binary-mutant rejection**: a 2-byte `syscall`-patched `backend-sfi.so` (`0f 05` inside `.text`) and a constructor-bearing `.so` (`__attribute__((constructor))`) are both rejected over the sealed `memfd` before `dlopen` ever runs (`rc = -2`, `out = NULL`, `len = 0`; 0.840 s on the 5.98 MB patched backend).
+- **Exact parity inside Fil-C with mandatory slot binding**: all 4 outputs (`rx.ir` and `lvm.ir`, `compile` and `compile-allocated`) pass full raw-ELF machine-code verification, mandatory `.bss`/`.rodata` binding, return valid Fil-C capabilities (`zhasvalidcap(out) == 1`), and match `ocamlopt` byte-for-byte.
+- **Concurrent FUGC and signal stress**: 12 consecutive SFI compilations succeeded with exact parity while background Fil-C threads completed **198,423 concurrent FUGC cycles** and delivered **6,725 `SIGUSR1` signals** (21 coalesced deliveries safely deferred and run on the Fil-C stack after `filc_enter`).
 
-The table below reports median-of-5 wall times inside the live `filcc` host process, including Fil-C input copy, `filc_exit`/`filc_enter`, and Fil-C GC output allocation, roughly 3× to 4.6× faster inside Fil-C than the checked-IR path:
+The table below reports steady-state median-of-5 wall times inside the live `filcc` host process, including Fil-C input copy, `filc_exit`/`filc_enter`, and Fil-C GC output allocation, roughly 3× to 4.6× faster inside Fil-C than the checked-IR path (first-load raw-ELF verification of the 5.98 MB `backend-sfi.so` adds a one-time 11.1 s admission check cached for the process lifetime):
 
 | Input | Command | Live Fil-C + SFI | `ocamlopt` | Ratio |
 | --- | --- | --- | --- | --- |
-| `rx.ir` | `compile` | 0.239 s | 0.191 s | 1.25× |
-| `rx.ir` | `compile-allocated` | 0.300 s | 0.250 s | 1.20× |
-| `lvm.ir` | `compile` | 2.508 s | 1.263 s | 1.99× |
-| `lvm.ir` | `compile-allocated` | 1.791 s | 1.162 s | 1.54× |
+| `rx.ir` | `compile` | 0.228 s | 0.191 s | 1.19× |
+| `rx.ir` | `compile-allocated` | 0.286 s | 0.250 s | 1.14× |
+| `lvm.ir` | `compile` | 2.380 s | 1.263 s | 1.88× |
+| `lvm.ir` | `compile-allocated` | 1.684 s | 1.162 s | 1.45× |
 
 ### Remaining items before proposing a `libpizlo` runtime patch
 
-Landing an official runtime door inside `runtime/libpizlo.nix` requires a formal Oracle review and three remaining hardening steps:
+Landing an official runtime door inside `runtime/libpizlo.nix` requires a formal Oracle review and two remaining cleanups:
 
-- **In-process Rocq `sfi_valid` admission**: run the extracted verifier directly over the sealed `memfd` image (checking `.text`, `.data.rel.ro`, `.dynsym` imports, `anf_main`/`anf_applyN` stubs, and `.rodata` `anf_pool` length) before `dlopen`.
-- **Per-module `.bss` and `.rodata` registration**: bind `anf_native_enter` and `anf_lower_pool` to the admitted module's exact `.bss` limit slots and verified `.rodata` `anf_pool` size (or move stub setup into the host door).
-- **Shared machine model cleanup**: unify `AnfSfi.gpr` with `Backend.Amd64Machine.gpr` so that once `Amd64Step.v` gains control flow and scaled memory, the SFI execution semantics becomes a strict restriction of nanofil's shared x86-64 model.
+- **Shared machine model unification**: unify `AnfSfi.gpr` with `Backend.Amd64Machine.gpr` so that once `Amd64Step.v` gains control flow and scaled memory, the SFI execution semantics becomes a strict restriction of nanofil's shared x86-64 model.
+- **Verifier packaging**: pin `anf-sfi-verify-elf` as a Nix store path compiled into `libpizlo` (or link a standalone non-OCaml C/Wasm build of the extracted verifier) and complete the Oracle review required by `AGENTS.md` before updating the Fil-C toolchain pin.

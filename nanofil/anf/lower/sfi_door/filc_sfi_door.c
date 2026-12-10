@@ -46,7 +46,19 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+#ifndef SFI_VERIFIER_PATH
+#error "SFI_VERIFIER_PATH must be defined to the pinned anf-sfi-verify-elf binary"
+#endif
+
+struct sfi_verified_elf {
+    uintptr_t bss_stack_off;
+    uintptr_t bss_roots_off;
+    uintptr_t rodata_pool_off;
+    uint32_t pool_words;
+};
 
 #include "../../anf_arena.h"
 
@@ -146,17 +158,15 @@ __asm__(
 );
 
 /* Seal an ELF shared object into an immutable memfd (eliminating path
- * TOCTOU) and strictly validate ELF headers, program headers, and
- * PT_DYNAMIC entries before dlopen:
- *   - 64-bit little-endian x86-64 ET_DYN, EV_CURRENT
- *   - Requires PT_GNU_RELRO and non-executable PT_GNU_STACK
- *   - Rejects W+X PT_LOAD, PT_TLS, PT_INTERP
- *   - Rejects DT_INIT, DT_INIT_ARRAY, DT_PREINIT_ARRAY, DT_FINI,
- *     DT_FINI_ARRAY, DT_NEEDED, DT_RPATH, DT_RUNPATH so dlopen cannot
- *     execute constructors or pull in arbitrary libraries. */
-static int sfi_seal_and_check_elf(const char *path, int *memfd_out)
+ * TOCTOU), run structural ELF header checks, and invoke the Rocq-extracted
+ * raw-ELF64 + x86-64 machine-code verifier (SFI_VERIFIER_PATH) directly on
+ * the sealed memfd before dlopen. On success, outputs the sealed memfd and
+ * the verified .bss / .rodata virtual-address offsets. */
+static int sfi_seal_and_check_elf(const char *path, int *memfd_out,
+                                  struct sfi_verified_elf *verified_out)
 {
     *memfd_out = -1;
+    memset(verified_out, 0, sizeof(*verified_out));
     int src_fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (src_fd < 0)
         return -1;
@@ -285,6 +295,86 @@ done:
         close(mfd);
         return -1;
     }
+
+    /* Run the Rocq-extracted raw-ELF64 + x86-64 machine-code verifier over
+     * the exact sealed memfd (zero path TOCTOU, isolated address space). */
+    int vfd = dup(mfd); /* clears FD_CLOEXEC so child inherits only vfd */
+    if (vfd < 0) {
+        close(mfd);
+        return -1;
+    }
+    int pfd[2];
+    if (pipe2(pfd, O_CLOEXEC) != 0) {
+        close(vfd);
+        close(mfd);
+        return -1;
+    }
+    char vfd_path[64];
+    snprintf(vfd_path, sizeof(vfd_path), "/proc/self/fd/%d", vfd);
+    char *vargv[3] = { (char *)SFI_VERIFIER_PATH, vfd_path, NULL };
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(vfd);
+        close(pfd[0]);
+        close(pfd[1]);
+        close(mfd);
+        return -1;
+    }
+    if (pid == 0) {
+        /* Async-signal-safe child setup only before execv. */
+        if (dup2(pfd[1], STDOUT_FILENO) < 0)
+            _exit(126);
+        close(pfd[0]);
+        close(pfd[1]);
+        execv(SFI_VERIFIER_PATH, vargv);
+        _exit(127);
+    }
+
+    close(vfd);
+    close(pfd[1]);
+
+    char line[512];
+    size_t nread = 0;
+    while (nread + 1U < sizeof(line)) {
+        ssize_t r = read(pfd[0], line + nread, sizeof(line) - 1U - nread);
+        if (r < 0) {
+            if (errno == EINTR)
+                continue;
+            break;
+        }
+        if (r == 0)
+            break;
+        nread += (size_t)r;
+    }
+    line[nread] = '\0';
+    close(pfd[0]);
+
+    int wstatus = 0;
+    while (waitpid(pid, &wstatus, 0) < 0) {
+        if (errno != EINTR) {
+            close(mfd);
+            return -1;
+        }
+    }
+    if (!WIFEXITED(wstatus) || WEXITSTATUS(wstatus) != 0) {
+        close(mfd);
+        return -1;
+    }
+
+    unsigned long long sl = 0, rl = 0, rp = 0;
+    unsigned int pw = 0;
+    if (sscanf(line, "OK stack_limit=0x%llx roots_limit=0x%llx rodata_pool=0x%llx pool_words=%u ",
+               &sl, &rl, &rp, &pw) != 4 ||
+        sl == 0 || rl != sl + 8ULL || (pw > 0 && rp == 0)) {
+        close(mfd);
+        return -1;
+    }
+
+    verified_out->bss_stack_off = (uintptr_t)sl;
+    verified_out->bss_roots_off = (uintptr_t)rl;
+    verified_out->rodata_pool_off = (uintptr_t)rp;
+    verified_out->pool_words = (uint32_t)pw;
     *memfd_out = mfd;
     return 0;
 }
@@ -301,6 +391,10 @@ static struct anf_state *door_st = NULL;
 static uint32_t door_run_closure = 0;
 static uint32_t door_mark = 0;
 static struct sfi_stack_region door_stack;
+static uintptr_t door_bss_stack_slot = 0;
+static uintptr_t door_bss_roots_slot = 0;
+static const uint32_t *door_pool_ptr = NULL;
+static uint32_t door_pool_words = 0;
 
 static void door_reset_locked(void)
 {
@@ -320,6 +414,10 @@ static void door_reset_locked(void)
     door_anf_apply2 = NULL;
     door_run_closure = 0;
     door_mark = 0;
+    door_bss_stack_slot = 0;
+    door_bss_roots_slot = 0;
+    door_pool_ptr = NULL;
+    door_pool_words = 0;
     door_ready = 0;
 }
 
@@ -396,7 +494,9 @@ struct sfi_compile_args {
 static int sfi_compile_trampoline(void *varg)
 {
     struct sfi_compile_args *a = (struct sfi_compile_args *)varg;
-    sfi_rt_set_thread_context(door_arena, door_st, door_stack.limit, 0, 0, NULL, 0);
+    sfi_rt_set_thread_context(door_arena, door_st, door_stack.limit,
+                              door_bss_stack_slot, door_bss_roots_slot,
+                              door_pool_ptr, door_pool_words);
 
     if (a->need_init) {
         anf_root_push(door_st, door_anf_main(door_arena, door_st));
@@ -527,7 +627,8 @@ static int filc_native_filc_sfi_backend_compile(
 
     if (!door_ready) {
         int mfd = -1;
-        if (sfi_seal_and_check_elf(so_path_copy, &mfd) != 0) {
+        struct sfi_verified_elf verified;
+        if (sfi_seal_and_check_elf(so_path_copy, &mfd, &verified) != 0) {
             rc = -2;
         } else if (sfi_stack_alloc(&door_stack) != 0) {
             close(mfd);
@@ -549,10 +650,20 @@ static int filc_native_filc_sfi_backend_compile(
                 door_anf_main = (sfi_main_fn)dlsym(door_dl, "anf_main");
                 door_anf_apply2 = (sfi_apply2_fn)dlsym(door_dl, "anf_apply2");
                 door_so_path = strdup(so_path_copy);
-                if (!door_anf_main || !door_anf_apply2 || !door_so_path) {
+                Dl_info di;
+                memset(&di, 0, sizeof(di));
+                if (!door_anf_main || !door_anf_apply2 || !door_so_path ||
+                    !dladdr((void *)door_anf_main, &di) || !di.dli_fbase) {
                     door_reset_locked();
                     rc = -6;
                 } else {
+                    uintptr_t fbase = (uintptr_t)di.dli_fbase;
+                    door_bss_stack_slot = fbase + verified.bss_stack_off;
+                    door_bss_roots_slot = fbase + verified.bss_roots_off;
+                    door_pool_ptr = verified.pool_words
+                        ? (const uint32_t *)(fbase + verified.rodata_pool_off)
+                        : NULL;
+                    door_pool_words = verified.pool_words;
                     args.need_init = 1;
                 }
             }
