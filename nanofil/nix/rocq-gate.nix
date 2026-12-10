@@ -87,8 +87,17 @@ let
         wait $!
       '';
   };
-  # judge NAME FILES: gate.sh on FILES, on every core; fails if the
-  # model rejects any module, after printing the verdicts' summary.
+  # Judging pre-extracted *.terms needs only par.sh, gate.sh and the driver:
+  # gate.sh never invokes nanofil or swi-prolog for .terms files.
+  termsHarness = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../tests/par.sh
+      ../tests/watch.py
+      ../rocq/scripts/gate.sh
+    ];
+  };
+  # judge NAME FILES: gate.sh on corpus .ir/.c files, on every core.
   judge =
     name: files:
     pkgs.runCommandCC "nanofil-rocq-gate-${name}"
@@ -121,12 +130,40 @@ let
           exit 1
         fi
       '';
+  # judgeTerms NAME FILES: gate.sh on pre-extracted *.terms, without swipl or src/.
+  judgeTerms =
+    name: files:
+    pkgs.runCommand "nanofil-rocq-gate-${name}"
+      {
+        nativeBuildInputs = [ pkgs.python3 ];
+      }
+      ''
+        set -o pipefail
+        cp -r ${termsHarness} nanofil
+        chmod -R u+w nanofil
+        cd nanofil
+        patchShebangs tests rocq
+        export MODEL=${driver}/bin/nanofil-model NANOFIL_JOBS=$NIX_BUILD_CORES
+        mkdir $out
+        start=$SECONDS status=0
+        tests/par.sh rocq/scripts/gate.sh ${files} >$out/log 2>&1 || status=1
+        grep -h '^@@nanofil-gate ' $out/log >$out/verdicts || true
+        awk '{ n[$2]++ } END { for (v in n) printf "${name} %s %d\n", v, n[v] }' $out/verdicts | sort >$out/summary
+        cat $out/summary
+        echo "@@nanofil-gate ${name} judged in $((SECONDS - start)) s"
+        if [ $status != 0 ]; then
+          grep -E '^@@nanofil-gate (invalid|error) ' $out/verdicts || true
+          grep -E 'FAILED|failed' $out/log | head -40
+          echo "nanofil-rocq-gate: the model rejects a module nanofil -O emits for ${name} (above)" >&2
+          exit 1
+        fi
+      '';
   parts = {
     corpus = judge "corpus" ''
       tests/filc/*.ir tests/fixtures/*.ir tests/backend/*.ir tests/float/*.ir tests/c/*.c tests/c/prog/*.c \
         $(find ${sources.cproc}/test ${sources.c-testsuite}/tests/single-exec -name '*.c' | sort)'';
   }
-  // lib.mapAttrs (name: p: judge name "${p}/*.terms") packages;
+  // lib.mapAttrs (name: p: judgeTerms name "${p}/*.terms") packages;
 in
 pkgs.runCommand "nanofil-rocq-gate"
   {

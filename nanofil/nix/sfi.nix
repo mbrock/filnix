@@ -7,25 +7,40 @@
 let
   rocq = import ./rocq-packages.nix { inherit pkgs; };
   ocamlPackages = rocq.rocq-core.ocamlPackages;
-  src = pkgs.lib.fileset.toSource {
+  inherit (pkgs.lib) fileset;
+  src = fileset.toSource {
     root = ../.;
-    fileset = pkgs.lib.fileset.unions [
-      ../anf/lower
-      ../rocq/theories
-      ../rocq/backend
-    ];
+    fileset =
+      fileset.difference
+        (fileset.unions [
+          ../anf/lower
+          ../rocq/theories
+          ../rocq/backend
+        ])
+        (
+          fileset.unions [
+            ../anf/lower/tests
+            ../anf/lower/native
+            ../anf/lower/sfi_door
+            ../anf/lower/shell.nix
+            ../anf/lower/README.md
+            ../rocq/theories/logic
+            ../rocq/backend/tests
+            ../rocq/backend/crane
+          ]
+        );
   };
 in
 pkgs.runCommandCC "nanofil-sfi"
   {
     nativeBuildInputs = [
       rocq.rocq-cli
+      rocq.stdlib
       ocamlPackages.ocaml
       ocamlPackages.findlib
       pkgs.gnumake
     ];
     buildInputs = [
-      rocq.stdlib
       ocamlPackages.zarith
     ];
   }
@@ -33,8 +48,6 @@ pkgs.runCommandCC "nanofil-sfi"
     set -euo pipefail
     cp -r ${src} nanofil
     chmod -R u+w nanofil
-    export ROCQPATH=${rocq.stdlib}/lib/coq/9.3/user-contrib''${ROCQPATH:+:$ROCQPATH}
-    export OCAMLPATH=${ocamlPackages.zarith}/lib/ocaml/${ocamlPackages.ocaml.version}/site-lib''${OCAMLPATH:+:$OCAMLPATH}
     cd nanofil/anf/lower
     make -j"$NIX_BUILD_CORES" backend
     make -j"$NIX_BUILD_CORES" sfi

@@ -112,7 +112,9 @@ pkgs.runCommandCC
   {
     nativeBuildInputs = [
       pkgs.swi-prolog
-      (pkgs.python3.withPackages (p: [ p.z3-solver ]))
+      (
+        if smoke then pkgs.python3 else pkgs.python3.withPackages (p: [ p.z3-solver ])
+      )
       pkgs.gdb
       trealla
     ];
@@ -180,16 +182,18 @@ pkgs.runCommandCC
     export NANOFIL_STATE=$TMPDIR/nanofil.state
     # Generated inputs, described at the steps that use them.
     (cd src && ../bin/nanofil --script ../tests/gen.pl 1 200 </dev/null) > gen1.ir
-    python3 -I tests/bigblob.py string 1700000 > bigblob-string.c
-    python3 -I tests/bigblob.py braces 1700000 > bigblob-braces.c
-    # A non-byte table (800k unsigned shorts) is one data chunk too.
-    python3 -I tests/bigblob.py shorts 800000 > bigblob-shorts.c
-    python3 -I tests/longblock.py 1500 > longblock.c
     python3 -I tests/bigfn.py 1 300 > big1.c
-    python3 -I tests/bigcopy.py 32768 > bigcopy.c
-    python3 -I tests/manyhomes.py 2000 > manyhomes.c
-    python3 -I tests/ifchain.py 600 > ifchain.c
-    python3 -I tests/bigfn.py 2 100 > big2.c
+    ${pkgs.lib.optionalString (!smoke) ''
+      python3 -I tests/bigblob.py string 1700000 > bigblob-string.c
+      python3 -I tests/bigblob.py braces 1700000 > bigblob-braces.c
+      # A non-byte table (800k unsigned shorts) is one data chunk too.
+      python3 -I tests/bigblob.py shorts 800000 > bigblob-shorts.c
+      python3 -I tests/longblock.py 1500 > longblock.c
+      python3 -I tests/bigcopy.py 32768 > bigcopy.c
+      python3 -I tests/manyhomes.py 2000 > manyhomes.c
+      python3 -I tests/ifchain.py 600 > ifchain.c
+      python3 -I tests/bigfn.py 2 100 > big2.c
+    ''}
     steps() {
     step "check watchdog" bash -c 'python3 tests/watch_test.py && python3 tests/harness_test.py'
     step unit bash -c '(cd src && ../bin/nanofil --script ../tests/unit.pl </dev/null) | tee unit.log && grep -q "tests ok$" unit.log'

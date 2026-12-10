@@ -11,15 +11,13 @@
 let
   rocq = import ./rocq-packages.nix { inherit pkgs; };
   ocamlPackages = rocq.rocq-core.ocamlPackages;
-  src = pkgs.lib.fileset.toSource {
+  inherit (pkgs.lib) fileset;
+  src = fileset.toSource {
     root = ../.;
-    fileset = pkgs.lib.fileset.unions [
+    fileset = fileset.unions [
       ../src
       ../tests
-      ../rocq/theories
-      ../rocq/backend
-      ../rocq/opt
-      ../rocq/frontend
+      ../rocq/frontend/tests
       ../web/rocq/rocq_syntax.pl
       ../web/rocq/tests/parse.sh
       ../web/rocq/tests/reprint.pl
@@ -29,14 +27,24 @@ let
   # compiled and extracted, with the compiled tree kept so the check
   # below does not compile it again (store timestamps are all equal, so
   # make finds every .vo up to date). nanofil-cc.nix runs bin/nanofil-frontend.
-  compilerSrc = pkgs.lib.fileset.toSource {
+  compilerSrc = fileset.toSource {
     root = ../.;
-    fileset = pkgs.lib.fileset.unions [
-      ../rocq/theories
-      ../rocq/backend
-      ../rocq/opt
-      ../rocq/frontend
-    ];
+    fileset =
+      fileset.difference
+        (fileset.unions [
+          ../rocq/theories
+          ../rocq/backend
+          ../rocq/opt
+          ../rocq/frontend
+        ])
+        (
+          fileset.unions [
+            ../rocq/theories/logic
+            ../rocq/backend/tests
+            ../rocq/backend/crane
+            ../rocq/frontend/tests
+          ]
+        );
   };
   compiler =
     pkgs.runCommandCC "nanofil-gallina"
@@ -76,9 +84,11 @@ pkgs.runCommandCC "nanofil-frontend"
     set -o pipefail
     cp -r ${src} nanofil
     chmod -R u+w nanofil
+    mv nanofil/rocq/frontend/tests frontend-tests
     rm -rf nanofil/rocq
     cp -r --preserve=timestamps ${compiler}/tree/rocq nanofil/rocq
     chmod -R u+w nanofil/rocq
+    mv frontend-tests nanofil/rocq/frontend/tests
     cd nanofil
     patchShebangs tests rocq/frontend/tests web/rocq/tests
     make -C rocq/frontend -j"$NIX_BUILD_CORES" | tee build.log

@@ -206,6 +206,39 @@ let
       ) ../tests/c/prog)
     ];
   };
+  theoriesKernelSources = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../rocq/scripts/kernel-flags.py
+      ../tests/kernel_flags_test.py
+      ../rocq/_RocqProject
+      (lib.fileset.fileFilter (
+        file:
+        file.hasExt "v"
+        || builtins.elem file.name [
+          "_RocqProject"
+          "_CoqProject"
+        ]
+      ) ../rocq/theories)
+    ];
+  };
+  theoriesKernelFlags =
+    pkgs.runCommand "nanofil-rocq-theories-kernel-flags"
+      { nativeBuildInputs = [ pkgs.python3 ]; }
+      ''
+        python3 ${watch} --label "Rocq theories kernel flags" -- \
+          python3 ${theoriesKernelSources}/rocq/scripts/kernel-flags.py \
+          ${theoriesKernelSources}/rocq/theories ${theoriesKernelSources}/rocq/_RocqProject
+        python3 ${theoriesKernelSources}/tests/kernel_flags_test.py
+        touch $out
+      '';
+  scanScripts = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../tests/test_scan.py
+      ../tests/assumption_scan.py
+    ];
+  };
   kernelSources = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
@@ -296,10 +329,10 @@ let
       ''
         python3 ${runtimeEvidence}/tests/runtime_signature.py ${runtimeEvidence}
         python3 ${runtimeEvidence}/tests/runtime_signature_test.py ${runtimeEvidence}
-        test -e ${kernelFlags}
+        test -e ${theoriesKernelFlags}
         cd ${theorySrc}/rocq
-        python3 ${../tests}/test_scan.py
-        python3 ${../tests/assumption_scan.py} theories
+        python3 ${scanScripts}/tests/test_scan.py
+        python3 ${scanScripts}/tests/assumption_scan.py theories
         # The per-file derivations import what rocq dep says each file needs.
         rocq dep -R theories Nanofil $(find theories -name '*.v' | sort) |
           awk 'function base(p,  a, k) { k = split(p, a, "/"); sub(/\..*/, "", a[k]); return a[k] }

@@ -68,16 +68,55 @@
   part ? null,
 }:
 let
+  inherit (pkgs.lib) fileset;
   rocq = import ./rocq-packages.nix { inherit pkgs; };
   ocamlPackages = rocq.rocq-core.ocamlPackages;
-  src = pkgs.lib.fileset.toSource {
+  compilerSrc = fileset.toSource {
     root = ../.;
-    fileset = pkgs.lib.fileset.unions [
+    fileset =
+      fileset.difference
+        (fileset.unions [
+          ../rocq/theories
+          ../rocq/backend
+        ])
+        (
+          fileset.unions [
+            ../rocq/theories/logic
+            ../rocq/backend/tests
+            ../rocq/backend/crane
+          ]
+        );
+  };
+  # Compile and extract rocq/backend once so nanofil-backend and all four
+  # nanofil-backend-full parts share one cached build.
+  backendBuild =
+    pkgs.runCommandCC "nanofil-backend-build"
+      {
+        nativeBuildInputs = [
+          rocq.rocq-cli
+          rocq.stdlib
+          ocamlPackages.ocaml
+          ocamlPackages.findlib
+        ];
+        buildInputs = [ ocamlPackages.zarith ];
+      }
+      ''
+        set -o pipefail
+        cp -r ${compilerSrc} nanofil
+        chmod -R u+w nanofil
+        make -C nanofil/rocq/backend -j"$NIX_BUILD_CORES" | tee timings.log
+        mkdir -p $out/bin $out/tree
+        cp nanofil/rocq/backend/nanofil-backend $out/bin/
+        cp -r nanofil/rocq $out/tree/rocq
+        cp timings.log $out/
+      '';
+  src = fileset.toSource {
+    root = ../.;
+    fileset = fileset.unions [
       ../src
       ../bin
       ../tests
-      ../rocq/theories
-      ../rocq/backend
+      ../rocq/backend/tests
       ../web/rocq/rocq_syntax.pl
       ../web/rocq/tests/parse.sh
       ../web/rocq/tests/reprint.pl
@@ -203,24 +242,25 @@ pkgs.runCommandCC
       "nanofil-backend-full-${toString part}-of-${toString (builtins.length fullParts)}"
   )
   {
+    passthru = { inherit backendBuild; };
     nativeBuildInputs = [
       pkgs.swi-prolog
       pkgs.python3
-      rocq.rocq-cli
-      rocq.stdlib
-      ocamlPackages.ocaml
-      ocamlPackages.findlib
     ];
-    buildInputs = [ ocamlPackages.zarith ];
   }
   (
     ''
       set -o pipefail
       cp -r ${src} nanofil
       chmod -R u+w nanofil
+      mv nanofil/rocq/backend/tests backend-tests
+      rm -rf nanofil/rocq
+      cp -r --preserve=timestamps ${backendBuild}/tree/rocq nanofil/rocq
+      chmod -R u+w nanofil/rocq
+      mv backend-tests nanofil/rocq/backend/tests
+      cp ${backendBuild}/timings.log nanofil/timings.log
       cd nanofil
       patchShebangs bin tests rocq/backend
-      make -C rocq/backend -j"$NIX_BUILD_CORES" | tee timings.log
       export FILCC=${filcc}/bin/clang NANOFIL_JOBS=$NIX_BUILD_CORES
       bin/nanofil --save-state "$TMPDIR/nanofil.state"
       export NANOFIL_STATE=$TMPDIR/nanofil.state

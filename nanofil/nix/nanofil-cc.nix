@@ -25,14 +25,40 @@
   pkgs,
   filcc,
   compiler ? "prolog",
-  # The nanofil tree to run; the survey passes one of only bin/ and src/.
-  src ? ../.,
+  # Pre-built Gallina frontend derivation (frontend.nix's compiler); avoids
+  # re-evaluating frontend.nix across program checks.
+  gallinaCompiler ? null,
+  # The nanofil tree to run; defaults to only bin/ and src/ so edits to docs,
+  # Rocq proofs, web, or tests do not invalidate package builds.
+  src ? pkgs.lib.fileset.toSource {
+    root = ../.;
+    fileset = pkgs.lib.fileset.unions [
+      ../bin
+      ../src
+    ];
+  },
   terms ? false,
 }:
 let
+  isGallina = compiler == "gallina";
+  gallinaBin =
+    if gallinaCompiler != null then
+      gallinaCompiler
+    else
+      (import ./frontend.nix { inherit pkgs; }).compiler;
+  nanofilBin = pkgs.lib.fileset.toSource {
+    root = ../.;
+    fileset = ../bin;
+  };
   nanofil =
-    pkgs.runCommand "nanofil-src" { nativeBuildInputs = [ pkgs.swi-prolog ]; }
+    if isGallina then
+      pkgs.runCommand "nanofil-bin" { } ''
+        cp -r ${nanofilBin} $out
+        chmod -R u+w $out
+        patchShebangs $out/bin
       ''
+    else
+      pkgs.runCommand "nanofil-src" { nativeBuildInputs = [ pkgs.swi-prolog ]; } ''
         cp -r ${src} $out
         chmod -R u+w $out
         patchShebangs $out/bin
@@ -41,15 +67,19 @@ let
 in
 pkgs.writeShellScript "nanofil-cc" ''
   set -eu
-  PATH=${pkgs.swi-prolog}/bin:${pkgs.binutils-unwrapped}/bin:$PATH
+  PATH=${
+    pkgs.lib.optionalString (!isGallina) "${pkgs.swi-prolog}/bin:"
+  }${pkgs.binutils-unwrapped}/bin:$PATH
   ${
-    pkgs.lib.optionalString (compiler == "gallina") ''
-      export NANOFIL_COMPILER=gallina NANOFIL_GALLINA=${
-        (import ./frontend.nix { inherit pkgs; }).compiler
-      }/bin/nanofil-frontend FILCC=${filcc}/bin/clang
-    ''
-  }  export NANOFIL_STATE=''${NANOFIL_STATE-${nanofil}/nanofil.state}
-  out= src= compile= copies= inline= args=()
+    if isGallina then
+      ''
+        export NANOFIL_COMPILER=gallina NANOFIL_GALLINA=${gallinaBin}/bin/nanofil-frontend FILCC=${filcc}/bin/clang
+      ''
+    else
+      ''
+        export NANOFIL_STATE=''${NANOFIL_STATE-${nanofil}/nanofil.state}
+      ''
+  }  out= src= compile= copies= inline= args=()
   while [ $# -gt 0 ]; do
     case $1 in
       -c) compile=1 ;;
@@ -86,10 +116,21 @@ pkgs.writeShellScript "nanofil-cc" ''
   # Trealla resolves transitive module imports relative to the working
   # directory. Keep package builds usable on either Prolog host.
   compile() {
-    (cd ${nanofil}/src && ../bin/nanofil ''${NANOFIL_OPT:-} $copies $inline ${
-      if terms then "checked-terms" else "cc"
-    } "$input" \
-      </dev/null) >"$out.s" 2>"$out.err"
+    ${
+      if isGallina then
+        ''
+          ${nanofil}/bin/nanofil ''${NANOFIL_OPT:-} $copies $inline ${
+            if terms then "checked-terms" else "cc"
+          } "$input" </dev/null >"$out.s" 2>"$out.err"
+        ''
+      else
+        ''
+          (cd ${nanofil}/src && ../bin/nanofil ''${NANOFIL_OPT:-} $copies $inline ${
+            if terms then "checked-terms" else "cc"
+          } "$input" \
+            </dev/null) >"$out.s" 2>"$out.err"
+        ''
+    }
   }
   # Every compile gets SWI's default 1 GB stack first, so parallel
   # builds meet a larger one only where it is needed. One that overflows
