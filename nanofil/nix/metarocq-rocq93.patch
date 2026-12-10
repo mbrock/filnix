@@ -1,0 +1,1247 @@
+diff --git a/src/safechecker-plugin/g_metarocq_safechecker.mlg b/src/safechecker-plugin/g_metarocq_safechecker.mlg
+index 66c004a..21aa3cb 100644
+--- a/src/safechecker-plugin/g_metarocq_safechecker.mlg
++++ b/src/safechecker-plugin/g_metarocq_safechecker.mlg
+@@ -97,8 +97,8 @@ let retypecheck_term_dependencies ~opaque_access env gr =
+     end
+   in
+   let st = Conv_oracle.get_transp_state (Environ.oracle (Global.env())) in
+-  let deps = Assumptions.assumptions ~add_opaque:true ~add_transparent:true opaque_access
+-      st gr (fst (UnivGen.fresh_global_instance env gr)) in
++  let _theory, deps = Assumptions.assumptions ~add_opaque:true ~add_transparent:true opaque_access
++      st [gr] in
+   let process_object k _ty =
+     let open Printer in
+     match k with
+diff --git a/src/template-extractable/ast_quoter.ml b/src/template-extractable/ast_quoter.ml
+index 3f620c8..aec9bbf 100644
+--- a/src/template-extractable/ast_quoter.ml
++++ b/src/template-extractable/ast_quoter.ml
+@@ -135,7 +135,7 @@ struct
+   | Sorts.SProp -> Universes0.uSProp
+   | Sorts.Prop -> Universes0.uProp
+   | Sorts.Type u -> Universes0.uType (quote_ulvl u)
+-  | Sorts.QSort (_, u) -> Universes0.uType (quote_ulvl u) (* FIXME *)
++  | Sorts.VSort (_, u) | Sorts.GSort (_, u) -> Universes0.uType (quote_ulvl u) (* FIXME *)
+ 
+   let quote_sort_quality_or_set s =
+     let open UnivGen.QualityOrSet in
+@@ -177,29 +177,29 @@ struct
+   let quote_proj ind p a = { proj_ind = ind; proj_npars = p; proj_arg = a }
+ 
+   let is_Lt = function
+-    | Univ.Lt -> true
++    | Univ.UnivConstraint.Lt -> true
+     | _ -> false
+ 
+   let is_Le = function
+-    | Univ.Le -> true
++    | Univ.UnivConstraint.Le -> true
+     | _ -> false
+ 
+   let is_Eq = function
+-    | Univ.Eq -> true
++    | Univ.UnivConstraint.Eq -> true
+     | _ -> false
+ 
+   let ulvl_of_level = Levels.UnivLvl.of_level
+ 
+-  let quote_univ_constraint ((l, ct, r) : Univ.univ_constraint) : quoted_univ_constraint =
++  let quote_univ_constraint ((l, ct, r) : Univ.UnivConstraint.t) : quoted_univ_constraint =
+     let ql = quote_level l in
+     let qr = quote_level r in
+     let ul = ulvl_of_level ql in
+     let ur = ulvl_of_level qr in
+     let open UnivConstraintType.ConstraintType in
+     match ct with
+-    | Univ.Lt -> ((Levels.UnivLvl.succ ul, Le), ur)
+-    | Univ.Le -> ((ul, Le), ur)
+-    | Univ.Eq -> ((ul, Eq), ur)
++    | Univ.UnivConstraint.Lt -> ((Levels.UnivLvl.succ ul, Le), ur)
++    | Univ.UnivConstraint.Le -> ((ul, Le), ur)
++    | Univ.UnivConstraint.Eq -> ((ul, Eq), ur)
+ 
+   let quote_univ_level = quote_level
+ 
+@@ -226,14 +226,14 @@ struct
+     with e -> assert false
+ 
+    (* (Prop, Le | Lt, l),  (Prop, Eq, Prop) -- trivial, (l, c, Prop)  -- unsatisfiable  *)
+-  let rec constraints_ (cs : Univ.univ_constraint list) : quoted_univ_constraint list =
++  let rec constraints_ (cs : Univ.UnivConstraint.t list) : quoted_univ_constraint list =
+     match cs with
+     | [] -> []
+     | (l, ct, l') :: cs' ->
+       quote_univ_constraint (l,ct,l') :: constraints_ cs'
+ 
+-  let quote_univ_constraints (c : Univ.Constraints.t) : quoted_univ_constraints =
+-    let l = constraints_ (Univ.Constraints.elements c) in
++  let quote_univ_constraints (c : Univ.UnivConstraints.t) : quoted_univ_constraints =
++    let l = constraints_ (Univ.UnivConstraints.elements c) in
+     Levels.UnivConstraintSet.(List.fold_right add l empty)
+ 
+   let quote_variance (v : UVars.Variance.t) =
+@@ -249,7 +249,7 @@ struct
+     in
+     let names = CArray.map_to_list quote_name uarr  in
+     let levels = UVars.UContext.instance uctx  in
+-    let constraints = UVars.UContext.constraints uctx in
++    let constraints = UVars.UContext.univ_constraints uctx in
+     (names, (quote_univ_level_instance levels, quote_univ_constraints constraints))
+ 
+   let quote_univ_contextset (uctx : Univ.ContextSet.t) : quoted_univ_contextset =
+@@ -263,7 +263,7 @@ struct
+         CErrors.user_err Pp.(str "Quoting sort polymorphic abstract universe context not yet supported.")
+     in
+     let levels = CArray.map_to_list quote_name unames in
+-    let constraints = UVars.UContext.constraints (UVars.AbstractContext.repr uctx) in
++    let constraints = UVars.UContext.univ_constraints (UVars.AbstractContext.repr uctx) in
+     (levels, quote_univ_constraints constraints)
+ 
+   let quote_context_decl na b t =
+diff --git a/src/template-extractable/dune b/src/template-extractable/dune
+index cf165a8..d845f1e 100644
+--- a/src/template-extractable/dune
++++ b/src/template-extractable/dune
+@@ -9,7 +9,7 @@
+   BinNums BinPos Bool Byte Byte0 ByteCompare ByteCompareSpec bytestring
+   CarryType Classes0 Common0 Compare_dec config0 CoreTactics CRelationClasses
+   Datatypes DecidableClass DecidableType Decimal DepElim Environment
+-  EnvironmentTyping EnvMap EqDec EqDecInstances EqdepFacts Equalities
++  EnvironmentTyping EnvMap EqDec EqDecInstances Equalities
+   Extractable FloatClass FloatOps FMapAVL FMapFacts FMapInterface FMapList
+   Functor Hexadecimal Induction0 Init Int0 IntDef Kernames Levels LiftSubst
+   List0 ListDef Logic0 Logic1 Logic2 Monad0 monad_utils MonadExc MonadPlus
+diff --git a/src/template-src/constr_quoter.ml b/src/template-src/constr_quoter.ml
+index d940bb1..4da50df 100644
+--- a/src/template-src/constr_quoter.ml
++++ b/src/template-src/constr_quoter.ml
+@@ -240,16 +240,16 @@ struct
+     let levels' =  to_coq_listl tlevel (List.map quote_level levels) in
+     constr_mkApp (tLevelSet_of_list, [|levels'|])
+ 
+-  let quote_constraint_type (c : Univ.constraint_type) =
++  let quote_constraint_type (c : Univ.UnivConstraint.kind) =
+     match c with
+-    | Lt -> Lazy.force tunivLe (* BEWARE: this is fixed in quote_univ_constraint *)
+-    | Le -> Lazy.force tunivLe
+-    | Eq -> Lazy.force tunivEq
++    | Univ.UnivConstraint.Lt -> Lazy.force tunivLe (* BEWARE: this is fixed in quote_univ_constraint *)
++    | Univ.UnivConstraint.Le -> Lazy.force tunivLe
++    | Univ.UnivConstraint.Eq -> Lazy.force tunivEq
+ 
+-  let quote_univ_constraint ((l1, ct, l2) : Univ.univ_constraint) =
++  let quote_univ_constraint ((l1, ct, l2) : Univ.UnivConstraint.t) =
+     let l1 = quote_level l1 in
+     let l2 = quote_level l2 in
+-    let u1 = if ct == Lt then constr_mkApp (tsucc, [| ulvl_of_level l1 |]) else ulvl_of_level l1 in
++    let u1 = if ct == Univ.UnivConstraint.Lt then constr_mkApp (tsucc, [| ulvl_of_level l1 |]) else ulvl_of_level l1 in
+     let ct = quote_constraint_type ct in
+     constr_mkApp (tmake_univ_constraint, [| u1; ct; ulvl_of_level l2 |])
+ 
+@@ -267,26 +267,26 @@ struct
+     to_coq_listl tulvl (CArray.map_to_list quote_ulvl (Array.map Universe.make uarr))
+ 
+   let is_Lt = function
+-    | Univ.Lt -> true
++    | Univ.UnivConstraint.Lt -> true
+     | _ -> false
+ 
+   let is_Le = function
+-    | Univ.Le -> true
++    | Univ.UnivConstraint.Le -> true
+     | _ -> false
+ 
+   let is_Eq = function
+-    | Univ.Eq -> true
++    | Univ.UnivConstraint.Eq -> true
+     | _ -> false
+ 
+    (* (Prop, Le | Lt, l),  (Prop, Eq, Prop) -- trivial, (l, c, Prop)  -- unsatisfiable  *)
+-  let rec constraints_ (cs : Univ.univ_constraint list) =
++  let rec constraints_ (cs : Univ.UnivConstraint.t list) =
+     match cs with
+     | [] -> []
+     | (l, ct, l') :: cs' ->
+       quote_univ_constraint (l,ct,l') :: constraints_ cs'
+ 
+   let quote_univ_constraints const =
+-    let const = Univ.Constraints.elements const in
++    let const = Univ.UnivConstraints.elements const in
+     List.fold_left (fun tm c ->
+         constr_mkApp (tConstraintSetadd, [| c; tm|])
+       ) (Lazy.force tConstraintSetempty) (constraints_ const)
+@@ -313,7 +313,7 @@ struct
+     in
+     let idents = to_coq_listl tname (CArray.map_to_list quote_name uarr) in
+     let inst' = quote_univ_instance (UVars.UContext.instance uctx) in
+-    let const' = quote_univ_constraints (UVars.UContext.constraints uctx) in
++    let const' = quote_univ_constraints (UVars.UContext.univ_constraints uctx) in
+     let p = constr_mkApp (tUContextmake', [|inst'; const'|]) in
+     constr_mkApp (tUContextmake, [|idents; p |])
+ 
+@@ -331,7 +331,7 @@ struct
+         CErrors.user_err Pp.(str "Quoting sort polymorphic abstract universe context not yet supported.")
+     in
+     let idents = to_coq_listl tname (CArray.map_to_list quote_name uarr) in
+-    let const' = quote_univ_constraints (UVars.UContext.constraints (UVars.AbstractContext.repr uctx)) in
++    let const' = quote_univ_constraints (UVars.UContext.univ_constraints (UVars.AbstractContext.repr uctx)) in
+     constr_mkApp (tAUContextmake, [|idents; const'|])
+ 
+   let mkMonomorphic_ctx () = Lazy.force cMonomorphic_ctx
+@@ -349,7 +349,7 @@ struct
+     match uctx with
+     | Entries.Monomorphic_entry ->
+       let f inst = assert (UVars.Instance.is_empty inst); UVars.empty_bound_names in
+-      let ctx = quote_univ_context (UVars.UContext.of_context_set f Sorts.QVar.Set.empty Univ.ContextSet.empty) in
++      let ctx = quote_univ_context (UVars.UContext.of_context_set f (Sorts.QContextSet.empty, Univ.ContextSet.empty)) in
+       constr_mkApp (cMonomorphic_entry, [| ctx |])
+     | Entries.Polymorphic_entry uctx ->
+       let ctx = quote_univ_context uctx in
+@@ -379,7 +379,7 @@ struct
+   | Sorts.Prop -> Lazy.force prop
+   | Sorts.SProp -> Lazy.force sprop
+   | Sorts.Type u -> mk_univ sType (quote_ulvl u)
+-  | Sorts.QSort (_, u) -> mk_univ sType (quote_ulvl u) (* FIXME *)
++  | Sorts.VSort (_, u) | Sorts.GSort (_, u) -> mk_univ sType (quote_ulvl u) (* FIXME *)
+ 
+   let quote_sort_quality_or_set = function
+     | UnivGen.QualityOrSet.(Qual (QConstant QProp)) -> Lazy.force sfProp
+diff --git a/src/template-src/denoter.ml b/src/template-src/denoter.ml
+index 2d6fdea..1e3b819 100644
+--- a/src/template-src/denoter.ml
++++ b/src/template-src/denoter.ml
+@@ -118,7 +118,7 @@ struct
+       | ACoq_tCase (ci, p, c, brs) ->
+         let ind = D.unquote_inductive ci.aci_ind in
+         let relevance = D.unquote_relevance ci.aci_relevance in
+-        let ci = Inductiveops.make_case_info (Global.env ()) ind Constr.RegularStyle in
++        let ci = Inductiveops.make_case_info (Global.env ()) ind Constr.MatchStyle in
+         let evm, puinst = unquote_ind_instance env evm ind p.auinst in
+         let evm, pars = map_evm (aux env) evm p.apars in
+         let pars = Array.of_list pars in
+diff --git a/src/template-src/g_template_rocq.mlg b/src/template-src/g_template_rocq.mlg
+index 28b8241..a0998a8 100644
+--- a/src/template-src/g_template_rocq.mlg
++++ b/src/template-src/g_template_rocq.mlg
+@@ -67,6 +67,8 @@ let interp_closed_constr env evm def =
+   Pretyping.check_evars env evm def;
+   (evm, def)
+ 
++let poly_ind = poly PolyFlags.Inductive
++
+ let vtopaqueaccessprog f =
+   let open Vernactypes in
+   typed_vernac { ignore_state with opaque_access = Access; prog = Modify }
+@@ -77,7 +79,7 @@ let vtopaqueaccessprog f =
+ (** ********* Commands ********* *)
+ 
+ VERNAC COMMAND EXTEND TemplateRocq_Test_Quote CLASSIFIED AS QUERY STATE CUSTOM
+-    | #[ poly = polymorphic ] [ "MetaRocq" "Test" "Quote" constr(def) ] ->
++    | #[ poly = poly_def ] [ "MetaRocq" "Test" "Quote" constr(def) ] ->
+        { vtopaqueaccessprog (fun ~opaque_access ~pm ->
+              let (env, evm) = fresh_env () in
+              let (evm, def) = Constrintern.interp_open_constr env evm def in
+@@ -88,7 +90,7 @@ VERNAC COMMAND EXTEND TemplateRocq_Test_Quote CLASSIFIED AS QUERY STATE CUSTOM
+ END
+ 
+ VERNAC COMMAND EXTEND TemplateRocq_Quote_Definition CLASSIFIED AS SIDEFF STATE CUSTOM
+-    | #[ poly = polymorphic ] [ "MetaRocq" "Quote" "Definition" ident(name) ":=" constr(def) ] ->
++    | #[ poly = poly_def ] [ "MetaRocq" "Quote" "Definition" ident(name) ":=" constr(def) ] ->
+       { vtopaqueaccessprog (fun ~opaque_access ~pm ->
+         let (env, evm) = fresh_env () in
+         let (evm, def) = Constrintern.interp_open_constr env evm def in
+@@ -99,7 +101,7 @@ VERNAC COMMAND EXTEND TemplateRocq_Quote_Definition CLASSIFIED AS SIDEFF STATE C
+ END
+ 
+ VERNAC COMMAND EXTEND TemplateRocq_Quote_Definition_Eval CLASSIFIED AS SIDEFF STATE CUSTOM
+-  | #[ poly = polymorphic ] [ "MetaRocq" "Quote" "Definition" ident(name) ":=" "Eval" red_expr(rd) "in" constr(def) ] ->
++  | #[ poly = poly_def ] [ "MetaRocq" "Quote" "Definition" ident(name) ":=" "Eval" red_expr(rd) "in" constr(def) ] ->
+       { vtopaqueaccessprog (fun ~opaque_access ~pm ->
+         let (env, evm) = fresh_env () in
+         let (evm, def) = interp_closed_constr env evm def in
+@@ -112,7 +114,7 @@ VERNAC COMMAND EXTEND TemplateRocq_Quote_Definition_Eval CLASSIFIED AS SIDEFF ST
+ END
+ 
+ VERNAC COMMAND EXTEND TemplateRocq_Quote_Recursively_Definition CLASSIFIED AS SIDEFF STATE CUSTOM
+-  | #[ poly = polymorphic ] [ "MetaRocq" "Quote" "Recursively" "Definition" ident(name) ":=" constr(def) ] ->
++  | #[ poly = poly_def ] [ "MetaRocq" "Quote" "Recursively" "Definition" ident(name) ":=" constr(def) ] ->
+       { vtopaqueaccessprog (fun ~opaque_access ~pm ->
+         let (env, evm) = fresh_env () in
+         let (evm, def) = Constrintern.interp_open_constr env evm def in
+@@ -123,7 +125,7 @@ VERNAC COMMAND EXTEND TemplateRocq_Quote_Recursively_Definition CLASSIFIED AS SI
+ END
+ 
+ VERNAC COMMAND EXTEND TemplateRocq_Test_Unquote CLASSIFIED AS QUERY STATE CUSTOM
+-    | #[ poly = polymorphic ] [ "MetaRocq" "Test" "Unquote" constr(def) ] ->
++    | #[ poly = poly_def ] [ "MetaRocq" "Test" "Unquote" constr(def) ] ->
+       { vtopaqueaccessprog (fun ~opaque_access ~pm ->
+         let (env, evm) = fresh_env () in
+         let (evm, def) = Constrintern.interp_open_constr env evm def in
+@@ -134,7 +136,7 @@ VERNAC COMMAND EXTEND TemplateRocq_Test_Unquote CLASSIFIED AS QUERY STATE CUSTOM
+ END
+ 
+ VERNAC COMMAND EXTEND TemplateRocq_Make_Definition CLASSIFIED AS SIDEFF STATE CUSTOM
+-  | #[ poly = polymorphic ] [ "MetaRocq" "Unquote" "Definition" ident(name) ":=" constr(def) ] ->
++  | #[ poly = poly_def ] [ "MetaRocq" "Unquote" "Definition" ident(name) ":=" constr(def) ] ->
+       { vtopaqueaccessprog (fun ~opaque_access ~pm ->
+         let (env, evm) = fresh_env () in
+         let (evm, def) = Constrintern.interp_open_constr env evm def in
+@@ -146,7 +148,7 @@ VERNAC COMMAND EXTEND TemplateRocq_Make_Definition CLASSIFIED AS SIDEFF STATE CU
+ END
+ 
+ VERNAC COMMAND EXTEND TemplateRocq_Make_Inductive CLASSIFIED AS SIDEFF STATE CUSTOM
+-  | #[ poly = polymorphic ] [ "MetaRocq" "Unquote" "Inductive" constr(def) ] ->
++  | #[ poly = poly_ind ] [ "MetaRocq" "Unquote" "Inductive" constr(def) ] ->
+       { vtopaqueaccessprog (fun ~opaque_access ~pm ->
+         let (env, evm) = fresh_env () in
+         let (evm, def) = Constrintern.interp_open_constr env evm def in
+@@ -157,7 +159,7 @@ VERNAC COMMAND EXTEND TemplateRocq_Make_Inductive CLASSIFIED AS SIDEFF STATE CUS
+ END
+ 
+ VERNAC COMMAND EXTEND TemplateRocq_Run_Template_Program CLASSIFIED AS SIDEFF STATE CUSTOM
+-  | #[ poly = polymorphic ] [ "MetaRocq" "Run" constr(def) ] ->
++  | #[ poly = poly_def ] [ "MetaRocq" "Run" constr(def) ] ->
+       { vtopaqueaccessprog (fun ~opaque_access ~pm ->
+         let (env, evm) = fresh_env () in
+         let (pgm, ctx) = Constrintern.interp_constr env evm def in
+@@ -177,7 +179,7 @@ TACTIC EXTEND TemplateRocq_quote_term
+           let sigma = Proofview.Goal.sigma gl in
+           let c = to_constr_evars sigma c in
+           let c = Constr_quoter.quote_term env sigma c in
+-          ltac_apply tac (List.map to_ltac_val [EConstr.of_constr c])
++          Tacinterp.Value.apply tac (List.map to_ltac_val [EConstr.of_constr c])
+   end }
+ END
+ 
+@@ -189,7 +191,7 @@ TACTIC EXTEND TemplateRocq_denote_term
+          let evm, c = Constr_denoter.denote_term env evm (to_constr_evars evm c) in
+          let evm, _ = Typing.type_of env evm (EConstr.of_constr c) in
+          Proofview.tclTHEN (Proofview.Unsafe.tclEVARS evm)
+-	   (ltac_apply tac (List.map to_ltac_val [EConstr.of_constr c]))
++	   (Tacinterp.Value.apply tac (List.map to_ltac_val [EConstr.of_constr c]))
+       end) }
+ END
+ 
+@@ -215,7 +217,7 @@ TACTIC EXTEND TemplateRocq_run_template_program
+          | Some (env, evm, t) ->
+             Proofview.tclTHEN
+               (Proofview.Unsafe.tclEVARS evm)
+-              (ltac_apply tac (List.map to_ltac_val [EConstr.of_constr t]))
++              (Tacinterp.Value.apply tac (List.map to_ltac_val [EConstr.of_constr t]))
+          | None -> Proofview.tclUNIT ()
+        end) }
+ END
+diff --git a/src/template-src/plugin_core.ml b/src/template-src/plugin_core.ml
+index 0147cfa..80c7389 100644
+--- a/src/template-src/plugin_core.ml
++++ b/src/template-src/plugin_core.ml
+@@ -21,7 +21,7 @@ let rs_lazy = Genredexpr.Cbv Redops.all_flags
+ let rs_unfold (env : Environ.env) (gr : global_reference) =
+   try
+     Genredexpr.Unfold [Locus.AllOccurrences,
+-                       Tacred.evaluable_of_global_reference env gr]
++                       Tacred.evaluable_of_global_reference gr]
+   with
+   | _ -> CErrors.user_err
+            Pp.(str "Constant not found or not a constant: " ++ Printer.pr_global gr)
+@@ -84,7 +84,7 @@ let tmEval (rd : reduction_strategy) (t : term) : term tm =
+     let evd,t' = reduce env evd rd t in
+     k ~st env evd t'
+ 
+-let tmDefinition (nm : ident) ?poly:(poly=false) ?opaque:(opaque=false) (typ : term option) (body : term) : kername tm =
++let tmDefinition (nm : ident) ?(poly=PolyFlags.default) ?opaque:(opaque=false) (typ : term option) (body : term) : kername tm =
+   fun ~st env evm success _fail ->
+     let cinfo = Declare.CInfo.make ~name:nm ~typ:(Option.map EConstr.of_constr typ) () in
+     let info = Declare.Info.make ~poly ~kind:(Decls.(IsDefinition Definition)) () in
+@@ -93,7 +93,7 @@ let tmDefinition (nm : ident) ?poly:(poly=false) ?opaque:(opaque=false) (typ : t
+     let evm = Evd.from_env env in
+     success ~st env evm (Names.Constant.canonical (Globnames.destConstRef n))
+ 
+-let tmAxiom (nm : ident) ?poly:(poly=false) (typ : term) : kername tm =
++let tmAxiom (nm : ident) ?(poly=PolyFlags.default) (typ : term) : kername tm =
+   fun ~st env evm success _fail ->
+     let univs = Evd.univ_entry ~poly evm in
+     let param =
+@@ -108,7 +108,7 @@ let tmAxiom (nm : ident) ?poly:(poly=false) (typ : term) : kername tm =
+     success ~st (Global.env ()) evm (Names.Constant.canonical n)
+ 
+ (* this generates a lemma leaving a hole *)
+-let tmLemma (nm : ident) ?poly:(poly=false)(ty : term) : kername tm =
++let tmLemma (nm : ident) ?(poly=PolyFlags.default)(ty : term) : kername tm =
+   fun ~st env evm success _fail ->
+     let kind = Decls.(IsDefinition Definition) in
+     let hole = CAst.make (Constrexpr.CHole (Some Evar_kinds.(GQuestionMark default_question_mark))) in
+@@ -131,8 +131,7 @@ let tmLemma (nm : ident) ?poly:(poly=false)(ty : term) : kername tm =
+     let cinfo = Declare.CInfo.make ~name:nm ~typ:cty () in
+     let info = Declare.Info.make ~poly ~kind () in
+     (* This should register properly with the interpretation extension *)
+-    let pm, _ = Declare.Obls.add_definition ~pm:st ~cinfo ~info ~body:c ~uctx:ctx ~obl_hook ~opaque:false obls in
+-    pm
++    Declare.Obls.add_definition ~pm:st ~cinfo ~info ~body:c ~uctx:ctx ~obl_hook ~opaque:false obls
+ 
+ let tmFreshName (nm : ident) : ident tm =
+   fun ~st env evd success _fail ->
+diff --git a/src/template-src/plugin_core.mli b/src/template-src/plugin_core.mli
+index c7cf963..dce45e2 100644
+--- a/src/template-src/plugin_core.mli
++++ b/src/template-src/plugin_core.mli
+@@ -47,9 +47,9 @@ val tmFailString : string -> 'a tm
+ val reduce : Environ.env -> Evd.evar_map -> reduction_strategy -> term -> Evd.evar_map * term
+ val tmEval : reduction_strategy -> term -> term tm
+ 
+-val tmDefinition : ident -> ?poly:bool -> ?opaque:bool -> term option -> term -> kername tm
+-val tmAxiom : ident -> ?poly:bool -> term -> kername tm
+-val tmLemma : ident -> ?poly:bool -> term -> kername tm
++val tmDefinition : ident -> ?poly:PolyFlags.t -> ?opaque:bool -> term option -> term -> kername tm
++val tmAxiom : ident -> ?poly:PolyFlags.t -> term -> kername tm
++val tmLemma : ident -> ?poly:PolyFlags.t -> term -> kername tm
+ 
+ val tmFreshName : ident -> ident tm
+ 
+diff --git a/src/template-src/quoter.ml b/src/template-src/quoter.ml
+index 50dfdcf..3167272 100644
+--- a/src/template-src/quoter.ml
++++ b/src/template-src/quoter.ml
+@@ -169,13 +169,13 @@ sig
+   val quote_float64 : Float64.t -> quoted_float64
+   val quote_pstring : Pstring.t -> quoted_pstring
+ 
+-  val quote_univ_constraint : Univ.univ_constraint -> quoted_univ_constraint
++  val quote_univ_constraint : Univ.UnivConstraint.t -> quoted_univ_constraint
+   val quote_univ_level : Univ.Level.t -> quoted_univ_level
+   val quote_univ_instance : UVars.Instance.t -> quoted_univ_instance
+   (* An instance of algebraic universes, e.g. inferred for a template
+      polymorphic inductive type. *)
+   val quote_universe_instance : Univ.Universe.t list -> quoted_univ_instance
+-  val quote_univ_constraints : Univ.Constraints.t -> quoted_univ_constraints
++  val quote_univ_constraints : Univ.UnivConstraints.t -> quoted_univ_constraints
+   val quote_univ_context : UVars.UContext.t -> quoted_univ_context
+   val quote_univ_contextset : Univ.ContextSet.t -> quoted_univ_contextset
+   val quote_variance : UVars.Variance.t -> quoted_variance
+@@ -316,7 +316,7 @@ struct
+     let univ_of_sort = function
+       | Sorts.Prop | Sorts.SProp | Sorts.Set ->
+         Inductive.TemplateUniv Univ.Universe.type0
+-      | Sorts.Type u | Sorts.QSort (_, u) -> Inductive.TemplateUniv u
++      | Sorts.Type u | Sorts.VSort (_, u) | Sorts.GSort (_, u) -> Inductive.TemplateUniv u
+     in
+     let param_univ arg ~default:_ =
+       let argt = Retyping.get_type_of ~lax:true env sigma (EConstr.of_constr arg) in
+@@ -838,8 +838,8 @@ struct
+               ([],acc) named_ctors
+           in
+           let projs, acc =
+-            match mib.Declarations.mind_record with
+-            | PrimRecord [|id, csts, relevance, ps|] ->  (* TODO handle mutual records *)
++            match mib.Declarations.mind_packets with
++            | [| { mind_record = PrimRecord { id; projections = csts; relevances = relevance; tys = ps; has_eta = _ } } |] ->  (* TODO handle mutual records *)
+                 let ctxwolet = Vars.smash_rel_context params_ctxt in
+                 let indty = Constr.mkApp (Constr.mkIndU ((t,0),inst),
+                                         Context.Rel.instance Constr.mkRel 0 ctxwolet) in
+diff --git a/src/template-src/run_template_monad.ml b/src/template-src/run_template_monad.ml
+index df09d90..699fea7 100644
+--- a/src/template-src/run_template_monad.ml
++++ b/src/template-src/run_template_monad.ml
+@@ -30,7 +30,7 @@ let unquote_reduction_strategy env evm trm (* of type reductionStrategy *) : Red
+     | name (* to unfold *) :: _ ->
+        let name = reduce_all env evm name in
+        let name = unquote_kn name in
+-       Unfold [Locus.AllOccurrences, Tacred.evaluable_of_global_reference env (GlobRef.ConstRef (Constant.make1 name))]
++       Unfold [Locus.AllOccurrences, Tacred.evaluable_of_global_reference (GlobRef.ConstRef (Constant.make1 name))]
+     | _ -> bad_term_verb trm "unquote_reduction_strategy"
+   else not_supported_verb trm "unquote_reduction_strategy"
+ 
+@@ -67,18 +67,18 @@ let unquote_map_option f trm =
+ 
+ let unquote_option = unquote_map_option (fun x -> x)
+ 
+-let unquote_constraint_type trm (* of type constraint_type *) : constraint_type =
++let unquote_constraint_type trm (* of type constraint_type *) : UnivConstraint.kind =
+   let (h,args) = app_full trm [] in
+   match args with
+   | [] ->
+-    if constr_equall h tunivLe then Univ.Le
+-    else if constr_equall h tunivEq then Univ.Eq
++    if constr_equall h tunivLe then Univ.UnivConstraint.Le
++    else if constr_equall h tunivEq then Univ.UnivConstraint.Eq
+     else not_supported_verb trm "unquote_constraint_type"
+   | _ -> bad_term_verb trm "unquote_constraint_type"
+ 
+ (* MetaRocq constraints relate universes, Rocq ones relate levels: [l1 < l2]
+    is quoted as [l1 + 1 <= l2] (see [Constr_quoter.quote_univ_constraint]). *)
+-let unquote_univ_constraint evm c (* of type univ_constraint *) : _ * univ_constraint =
++let unquote_univ_constraint evm c (* of type univ_constraint *) : _ * UnivConstraint.t =
+   let c, u2 = unquote_pair c in
+   let u1, c = unquote_pair c in
+   let evm, v1 = unquote_ulvl evm u1 in
+@@ -88,7 +88,7 @@ let unquote_univ_constraint evm c (* of type univ_constraint *) : _ * univ_const
+     | Some l -> l
+     | None -> not_supported_verb u "unquote_univ_constraint" in
+   match c, Universe.repr v1 with
+-  | Univ.Le, [(l1, 1)] -> evm, (l1, Univ.Lt, level u2 v2)
++  | Univ.UnivConstraint.Le, [(l1, 1)] -> evm, (l1, Univ.UnivConstraint.Lt, level u2 v2)
+   | _ -> evm, (level u1 v1, c, level u2 v2)
+ 
+ 
+@@ -101,11 +101,11 @@ let _unquote_set trm =
+   | _ -> not_supported_verb trm "unquote_set"
+ 
+ 
+-let unquote_constraints env evm c (* of type constraints *) : _ * Constraints.t =
++let unquote_constraints env evm c (* of type constraints *) : _ * UnivConstraints.t =
+   let c = reduce_all env evm (constr_mkApp (tConstraintSet_elements, [| c |])) in
+   let c = unquote_list c in
+-  List.fold_left (fun (evm, set) c -> let evm, c = unquote_univ_constraint evm c in evm, Constraints.add c set)
+-                 (evm, Constraints.empty) c
++  List.fold_left (fun (evm, set) c -> let evm, c = unquote_univ_constraint evm c in evm, UnivConstraints.add c set)
++                 (evm, UnivConstraints.empty) c
+ 
+ (* let denote_ucontext evm trm (* of type UContext.t *) : _ * UContext.t =
+   let i, c = unquote_pair trm in
+@@ -136,7 +136,7 @@ let denote_ucontext env evm trm (* of type UContext.t *) : _ * UVars.UContext.t
+   let evm, vars = map_evm unquote_level evm l in
+   let evm, c = unquote_constraints env evm c in
+   let inst = Instance.of_array ([||], Array.of_list vars) in
+-  evm, (UVars.UContext.make { UVars.quals = [||]; UVars.univs = names} (inst, c))
++  evm, (UVars.UContext.make { UVars.quals = [||]; UVars.univs = names} (inst, (Sorts.ElimConstraints.empty, c)))
+ 
+ let denote_aucontext env evm trm (* of type AbstractContext.t *) : _ * UVars.AbstractContext.t =
+   let i, c = unquote_pair trm in
+@@ -144,7 +144,7 @@ let denote_aucontext env evm trm (* of type AbstractContext.t *) : _ * UVars.Abs
+   let vars = List.mapi (fun i l -> Level.var i) l in
+   let vars = Instance.of_array ([||], Array.of_list vars) in
+   let evm, c = unquote_constraints env evm c in
+-  evm, snd (abstract_universes (UContext.make { UVars.quals = [||]; UVars.univs = CArray.map_of_list unquote_name l} (vars, c)))
++  evm, snd (abstract_universes (UContext.make { UVars.quals = [||]; UVars.univs = CArray.map_of_list unquote_name l} (vars, (Sorts.ElimConstraints.empty, c))))
+ 
+ let denote_variance trm (* of type Variance *) : Variance.t =
+   if constr_equall trm cIrrelevant then Variance.Irrelevant
+@@ -262,7 +262,7 @@ let unquote_mutual_inductive_entry env evm trm (* of type mutual_inductive_entry
+                let qs, us = UVars.Instance.to_array u in
+                { UVars.quals = Array.make (Array.length qs) Anonymous; UVars.univs = Array.make (Array.length us) Anonymous}
+              in
+-             let uctx = UVars.UContext.of_context_set mk_anon_names Sorts.QVar.Set.empty ctx in
++             let uctx = UVars.UContext.of_context_set mk_anon_names ((Sorts.QVar.Set.empty, Sorts.ElimConstraints.empty), ctx) in
+              let default_univs = UVars.UContext.instance uctx in
+              Univ.ContextSet.empty, Entries.Template_ind_entry { uctx; default_univs }
+           else ctx, Entries.Monomorphic_ind_entry
+@@ -289,7 +289,7 @@ let declare_inductive (env: Environ.env) (evm: Evd.evar_map) (infer_univs : bool
+       let ctx, mind = Tm_util.RetypeMindEntry.infer_mentry_univs env evm' mind in
+       debug (fun () -> Pp.(str "Declaring universe context " ++ Univ.ContextSet.pr UnivNames.pr_level_with_global_universes ctx));
+       Global.push_context_set ctx;
+-      Evd.merge_context_set Evd.UnivRigid evm ctx, mind
++      Evd.merge_universe_context_set Evd.UnivRigid evm ctx, mind
+     else evm, mind
+   in
+   let names = (UState.Monomorphic_entry Univ.ContextSet.empty, UnivNames.empty_binders) in
+@@ -417,7 +417,7 @@ let rec run_template_program_rec opaque_access ~poly ?(intactic=false) (k : Cons
+         k ~st:pm env evm (EConstr.to_constr evm t)) in  (* todo better *)
+     let cinfo = Declare.CInfo.make ~name:ident ~typ:cty () in
+     let info = Declare.Info.make ~poly ~kind () in
+-    let pm, _ = Declare.Obls.add_definition ~pm:st ~cinfo ~info ~body:c ~uctx ~obl_hook ~opaque:false obls in
++    let pm = Declare.Obls.add_definition ~pm:st ~cinfo ~info ~body:c ~uctx ~obl_hook ~opaque:false obls in
+     pm
+ 
+   | TmQuote trm ->
+diff --git a/src/template-src/run_template_monad.mli b/src/template-src/run_template_monad.mli
+index c91df5d..aec2510 100644
+--- a/src/template-src/run_template_monad.mli
++++ b/src/template-src/run_template_monad.mli
+@@ -2,7 +2,7 @@ val declare_inductive : Environ.env -> Evd.evar_map -> bool -> Constr.t -> Evd.e
+ 
+ val run_template_program_rec :
+   Global.indirect_accessor ->
+-  poly:bool ->
++  poly:PolyFlags.t ->
+   ?intactic:bool ->
+   Constr.t Plugin_core.cont ->
+   st:Plugin_core.coq_state ->
+diff --git a/src/template-src/tm_util.ml b/src/template-src/tm_util.ml
+index dc66422..097bb58 100644
+--- a/src/template-src/tm_util.ml
++++ b/src/template-src/tm_util.ml
+@@ -240,11 +240,11 @@ module RetypeMindEntry =
+   let sup_sort s1 s2 =
+     let open Sorts in
+     match s1, s2 with
+-  | (_, SProp) -> assert false (* template SProp not allowed *)
++  | (_, SProp) | GSort _, _ | _, GSort _ -> assert false (* template SProp not allowed *)
+   | (SProp, s) | (Prop, s) | (s, Prop) -> s
+   | (Set, Set) -> Sorts.set
+-  | (Set, (Type u | QSort (_, u))) | ((Type u | QSort (_, u)), Set) -> Sorts.sort_of_univ (Universe.sup u Universe.type0)
+-  | ((Type u | QSort (_, u)), (Type v | QSort (_, v))) -> Sorts.sort_of_univ (Universe.sup u v)
++  | (Set, (Type u | VSort (_, u))) | ((Type u | VSort (_, u)), Set) -> Sorts.sort_of_univ (Universe.sup u Universe.type0)
++  | ((Type u | VSort (_, u)), (Type v | VSort (_, v))) -> Sorts.sort_of_univ (Universe.sup u v)
+ 
+ 
+   let infer_mentry_univs env evm mind =
+@@ -301,8 +301,8 @@ module RetypeMindEntry =
+       | Entries.Monomorphic_ind_entry -> evm
+       | Entries.Template_ind_entry uctx -> evm
+       | Entries.Polymorphic_ind_entry uctx ->
+-        let qs, (us, csts) = UVars.UContext.to_context_set uctx in
+-        Evd.merge_sort_context_set (UState.UnivFlexible false) evm ((qs,us),csts)
++        let (qs, qcst), (us, ucst) = UVars.UContext.to_context_set uctx in
++        Evd.merge_sort_context_set (UState.UnivFlexible false) evm ((qs, us), (qcst, ucst))
+     in
+     let evm, mind = infer_mentry_univs env evm mind in
+     let evm = Evd.minimize_universes evm in
+@@ -345,12 +345,12 @@ let constraints_for ~kept (g : UGraph.t) =
+       let c = canon u in
+       if Level.Set.mem c kept then
+         let cstrs =
+-          if Level.equal u c then cstrs else Constraints.add (u, Eq, c) cstrs in
++          if Level.equal u c then cstrs else UnivConstraints.add (u, UnivConstraint.Eq, c) cstrs in
+         Level.Map.add c c rmap, cstrs
+       else match Level.Map.find_opt c rmap with
+-        | Some v -> rmap, Constraints.add (u, Eq, v) cstrs
++        | Some v -> rmap, UnivConstraints.add (u, UnivConstraint.Eq, v) cstrs
+         | None -> Level.Map.add c u rmap, cstrs)
+-      kept (Level.Map.empty, Constraints.empty)
++      kept (Level.Map.empty, UnivConstraints.empty)
+   in
+   (* [seen] maps the explored levels to whether a strict path reached them *)
+   let rec add_from u cstrs seen = function
+@@ -359,8 +359,8 @@ let constraints_for ~kept (g : UGraph.t) =
+       let v = canon v in
+       match Level.Map.find_opt v rmap with
+       | Some w ->
+-        let d = if strict then Lt else Le in
+-        add_from u (Constraints.add (u, d, w) cstrs) seen todo
++        let d = if strict then UnivConstraint.Lt else UnivConstraint.Le in
++        add_from u (UnivConstraints.add (u, d, w) cstrs) seen todo
+       | None ->
+         match Level.Map.find_opt v seen with
+         | Some true -> add_from u cstrs seen todo
+@@ -400,7 +400,7 @@ let ugraph_contextset ?kept (g : UGraph.t) =
+       | x :: [] -> acc
+       | x :: rest ->
+         List.fold_right (fun p (levels, cstrs) ->
+-          (Univ.Level.Set.add p levels, Univ.Constraints.add (x, Univ.Eq, p) cstrs)) rest acc)
++          (Univ.Level.Set.add p levels, Univ.UnivConstraints.add (x, Univ.UnivConstraint.Eq, p) cstrs)) rest acc)
+       eqs (levels, cstrs)
+   in
+   let levels = Univ.Level.Set.add Univ.Level.set levels in
+diff --git a/theories/Common/EnvironmentTyping.v b/theories/Common/EnvironmentTyping.v
+index d7070a6..4aea332 100644
+--- a/theories/Common/EnvironmentTyping.v
++++ b/theories/Common/EnvironmentTyping.v
+@@ -1141,8 +1141,8 @@ Module EnvTyping (T : Term) (E : EnvironmentSig T) (TU : TermUtils T E).
+     Fixpoint All_local_env_size_gen base Γ (w : All_local_env (lift_univing1 checking univing) Γ) : size :=
+       match w with
+       | localenv_nil => base
+-      | localenv_cons_abs Γ' na t w' p => ssize _ _ _ p.2.π2.1 + All_local_env_size_gen base _ w'
+-      | localenv_cons_def Γ' na b t w' p => csize _ _ _ p.1 + ssize _ _ _ p.2.π2.1 + All_local_env_size_gen base _ w'
++      | localenv_cons_abs w' p => ssize _ _ _ p.2.π2.1 + All_local_env_size_gen base _ w'
++      | localenv_cons_def w' p => csize _ _ _ p.1 + ssize _ _ _ p.2.π2.1 + All_local_env_size_gen base _ w'
+       end.
+ 
+     Lemma All_local_env_size_pos base Γ w : base <= All_local_env_size_gen base Γ w.
+diff --git a/theories/Common/LoopChecking/Common.v b/theories/Common/LoopChecking/Common.v
+index 4e9f66c..3dd8722 100644
+--- a/theories/Common/LoopChecking/Common.v
++++ b/theories/Common/LoopChecking/Common.v
+@@ -7,7 +7,7 @@ From MetaRocq.Utils Require Import utils NonEmptyLevelExprSet SemiLattice.
+ From Equations Require Import Equations.
+ Set Equations Transparent.
+ 
+-Ltac rw l := rewrite_strat (topdown l).
++Ltac rws l := rewrite_strat (topdown l).
+ Ltac rw_in l H := rewrite_strat (topdown l) in H.
+ 
+ #[program] Global Instance reflect_eq_Z : ReflectEq Z := {
+diff --git a/theories/Common/LoopChecking/Deciders.v b/theories/Common/LoopChecking/Deciders.v
+index 3917dbc..70ce7bb 100644
+--- a/theories/Common/LoopChecking/Deciders.v
++++ b/theories/Common/LoopChecking/Deciders.v
+@@ -1717,7 +1717,7 @@ Module Abstract.
+         apply m.(correct_model). }
+       apply enabled_clause_init.
+     - intros k. rewrite LevelSet.add_spec /LevelSet.E.eq.
+-      rw LevelMapFact.F.add_mapsto_iff.
++      rws LevelMapFact.F.add_mapsto_iff.
+       have hyp := m.(correct_model).(only_model_of_V) k.
+       firstorder; subst. all:rewrite /Level.eq.
+       * now eexists.
+diff --git a/theories/Common/LoopChecking/HornClauses.v b/theories/Common/LoopChecking/HornClauses.v
+index a39b6c0..7716655 100644
+--- a/theories/Common/LoopChecking/HornClauses.v
++++ b/theories/Common/LoopChecking/HornClauses.v
+@@ -86,7 +86,7 @@ From MetaRocq.Common Require Import Common Interfaces.
+ From Equations Require Import Equations.
+ Set Equations Transparent.
+ 
+-Ltac rw l := rewrite_strat (topdown l).
++Ltac rws l := rewrite_strat (topdown l).
+ Ltac rw_in l H := rewrite_strat (topdown l) in H.
+ 
+ Module Clauses (LS : LevelSets).
+@@ -276,8 +276,8 @@ Module Clauses (LS : LevelSets).
+   Proof.
+     intros l.
+     rewrite clauses_levels_spec LevelSet.union_spec.
+-    rw Clauses.union_spec; rewrite !clauses_levels_spec.
+-    rw clause_levels_spec. firstorder.
++    rws Clauses.union_spec; rewrite !clauses_levels_spec.
++    rws clause_levels_spec. firstorder.
+   Qed.
+ 
+   Definition clause_conclusion cl := level (concl cl).
+diff --git a/theories/Common/LoopChecking/HornSemilatticeEquiv.v b/theories/Common/LoopChecking/HornSemilatticeEquiv.v
+index e8375f2..e333dfb 100644
+--- a/theories/Common/LoopChecking/HornSemilatticeEquiv.v
++++ b/theories/Common/LoopChecking/HornSemilatticeEquiv.v
+@@ -34,12 +34,12 @@ Module HornSemilattice (LS : LevelSets).
+     - move=> cl. destruct a as [l r]; cbn in *.
+       rewrite Clauses.union_spec => -[].
+       * rewrite /clauses_of_eq Clauses.union_spec => -[inl|inr]; cbn;
+-        rw Clauses.union_spec; cbn.
++        rws Clauses.union_spec; cbn.
+         exists (l, r). split => //. now left. cbn. now left.
+         exists (l, r). split => //. now left. cbn. now right.
+       * move/IHrels => [[l' r'] [hin]]; cbn in *.
+         rewrite /clauses_of_eq Clauses.union_spec => -[inl|inr]; cbn;
+-        rw Clauses.union_spec; now exists (l', r'); split => //.
++        rws Clauses.union_spec; now exists (l', r'); split => //.
+   Qed.
+ 
+   Lemma clauses_of_relations_spec_inv {rels} :
+diff --git a/theories/Common/LoopChecking/Model.v b/theories/Common/LoopChecking/Model.v
+index 3bb72ae..63f8393 100644
+--- a/theories/Common/LoopChecking/Model.v
++++ b/theories/Common/LoopChecking/Model.v
+@@ -702,7 +702,7 @@ Module Model (LS : LevelSets).
+     forall cls', strictly_updates cls' w init_model m ->
+     strictly_updates (Clauses.union cls cls') w' init_model m' /\ w ⊂_lset w'.
+   Proof.
+-    move/check_model_spec => [w'' [su eq]]. rw eq.
++    move/check_model_spec => [w'' [su eq]]. rws eq.
+     intros cls' su'. split. 2:lsets.
+     eapply trans_update; eapply strictly_updates_weaken; tea; clsets.
+   Qed.
+@@ -1904,7 +1904,7 @@ Module Model (LS : LevelSets).
+     - apply strictly_updates_incl in su. lsets.
+     - clear -su eq.
+       move: w'' m m' su w' eq; apply: strictly_updates_elim.
+-      { intros ? ? meq ? ? -> ? ? ->. rw meq. reflexivity. }
++      { intros ? ? meq ? ? -> ? ? ->. rws meq. reflexivity. }
+       * move=> m cl m' incl su w' eq. exists cl. split => //. now eapply strict_update_invalid.
+         unfold clause_conclusion. rewrite eq. rewrite /clause_conclusion. lsets.
+         destruct cl as [prems [concl k]].
+@@ -2119,15 +2119,16 @@ Module Model (LS : LevelSets).
+     intros hcl.
+     unfold min_premise; rewrite !fold_ne_spec.
+     funelim (to_nonempty_list prems). bang. clear H.
++    match goal with [ H : _ = _ :: _ |- _ ] => rename H into hel end.
+     rw_in levels_spec hcl.
+     have -> : min_atom_value m e = min_atom_value m' e.
+     { destruct e as [k l'].
+       rewrite /min_atom_value. rewrite -hcl //.
+       exists l'.
+-      apply LevelExprSet.elements_spec1. rewrite e0. now left. }
++      apply LevelExprSet.elements_spec1. rewrite hel. now left. }
+     have cl' : forall x, (exists k, InA eq (x, k) l) -> level_value m x = level_value m' x.
+-    { intros x [k ina]. apply hcl. exists k. apply LevelExprSet.elements_spec1. rewrite e0. now right. }
+-    clear hcl Heqcall e0.
++    { intros x [k ina]. apply hcl. exists k. apply LevelExprSet.elements_spec1. rewrite hel. now right. }
++    clear hcl Heqcall hel.
+     generalize (min_atom_value m' e).
+     induction l; cbn; auto.
+     have -> : min_atom_value m a = min_atom_value m' a.
+@@ -2183,7 +2184,7 @@ Module Model (LS : LevelSets).
+   Proof.
+     intros hm l hin.
+     move/hm: hin => [k hin].
+-    red. rw model_update_spec.
++    red. rws model_update_spec.
+     destruct (LevelMapFact.F.In_dec m' l).
+     - destruct i as [k' hin']. exists k'. right; split => //. now exists k.
+     - exists k; left; split => //.
+@@ -2192,7 +2193,7 @@ Module Model (LS : LevelSets).
+   Lemma strictly_updates_restrict_only_model {cls W m m'} : strictly_updates cls W m m' ->
+     only_model_of W (restrict_model W m').
+   Proof.
+-    intros su. red. rw restrict_model_spec.
++    intros su. red. rws restrict_model_spec.
+     split => //. 2:clear; firstorder.
+     eapply strictly_updates_total_model in su. move/[dup]/su. clear; firstorder.
+   Qed.
+@@ -2200,7 +2201,7 @@ Module Model (LS : LevelSets).
+   Lemma only_model_of_restrict W m :
+     model_of W m -> only_model_of W (restrict_model W m).
+   Proof.
+-    intros mof x. rw restrict_model_spec. firstorder.
++    intros mof x. rws restrict_model_spec. firstorder.
+   Qed.
+ 
+   Lemma strictly_updates_from_restrict {cls W W' m m'} :
+@@ -2238,7 +2239,7 @@ Module Model (LS : LevelSets).
+   Proof.
+     intros hl l. apply levelmap_find_eq => k.
+     rewrite !model_update_spec /LevelMap.In.
+-    rw model_update_spec. firstorder.
++    rws model_update_spec. firstorder.
+     right. split => //.
+     destruct (LevelMapFact.F.In_dec upd l).
+     - destruct i as [updv hk].
+@@ -2683,7 +2684,7 @@ Module Model (LS : LevelSets).
+   Lemma check_model_update_of {cls U m W m'} : check_model cls (U, m) = Some (W, m') ->
+     exists W', is_update_of cls W' m m' /\ W =_lset LevelSet.union U W'.
+   Proof.
+-    move/check_model_spec => [w'' [su eq]]. rw eq. exists w''. split => //.
++    move/check_model_spec => [w'' [su eq]]. rws eq. exists w''. split => //.
+     now eapply is_update_of_strictly_updates.
+   Qed.
+ 
+@@ -2927,7 +2928,7 @@ Module Model (LS : LevelSets).
+     eapply entails_all_lower.
+     intros l k. rewrite In_add_prems.
+     intros [[prem premk] [inprem [= -> ->]]].
+-    rw premise_values_spec. eexists.
++    rws premise_values_spec. eexists.
+     split. exists premk. split => //.
+     have hmz'' := hmz' prem _ inprem.
+     depelim hmz''. depelim H2. rewrite H3 //=.
+diff --git a/theories/Common/LoopChecking/Models.v b/theories/Common/LoopChecking/Models.v
+index 97ce4ec..ec865e0 100644
+--- a/theories/Common/LoopChecking/Models.v
++++ b/theories/Common/LoopChecking/Models.v
+@@ -58,7 +58,7 @@ Module Models (LS : LevelSets).
+     LevelMap.In l (add_max l' k acc) <-> (l = l' \/ LevelMap.In l acc).
+   Proof.
+     rewrite /LevelMap.In.
+-    rw add_max_spec. firstorder subst.
++    rws add_max_spec. firstorder subst.
+     eexists; left; eauto.
+     destruct (Level.eq_dec l l'); subst; eexists; eauto.
+   Qed.
+@@ -305,7 +305,7 @@ Module Models (LS : LevelSets).
+   Lemma is_higher_le l k l' k' m : is_higher l k m -> is_higher l k (add_max l' k' m).
+   Proof.
+     rewrite /is_higher.
+-    rw add_max_spec.
++    rws add_max_spec.
+     intros [k'0 [hm hle]].
+     destruct (Level.eq_dec l l').
+     - subst. eexists. split; eauto. rewrite (level_value_MapsTo hm).
+@@ -316,7 +316,7 @@ Module Models (LS : LevelSets).
+   Lemma is_higher_add l k m : is_higher l k (add_max l k m).
+   Proof.
+     rewrite /is_higher.
+-    rw add_max_spec. eexists. split; eauto.
++    rws add_max_spec. eexists. split; eauto.
+     apply max_opt_of_le_l.
+   Qed.
+ 
+@@ -358,7 +358,7 @@ Module Models (LS : LevelSets).
+           * apply is_higher_le, H2. right. eexists; eauto. } }
+         { destruct H2 as [_ [_ H2]].
+           intros l' hin. move/H2 => [k'0 [hm hle]].
+-          rw add_max_spec. destruct (Level.eq_dec l' xl).
++          rws add_max_spec. destruct (Level.eq_dec l' xl).
+           - eexists; split. left; eauto. subst l'.
+             rewrite (level_value_MapsTo hm). transitivity (k'0) => //.
+             apply max_opt_of_le_r.
+diff --git a/theories/Common/LoopChecking/UnivLoopChecking.v b/theories/Common/LoopChecking/UnivLoopChecking.v
+index 61fa763..c02ab7e 100644
+--- a/theories/Common/LoopChecking/UnivLoopChecking.v
++++ b/theories/Common/LoopChecking/UnivLoopChecking.v
+@@ -295,7 +295,7 @@ End ZUnivConstraint.
+     eapply UnivConstraintSetProp.fold_rec.
+     - now move=> s' he c /he.
+     - intros x a s' s'' hin hnin hadd h cl.
+-      rw ZUnivConstraintSet.add_spec => /hadd [].
++      rws ZUnivConstraintSet.add_spec => /hadd [].
+       * intros ->. eexists; split => //. now left.
+       * move/h => [cstr [hin' incl]]. subst cstr.
+         exists (to_constraint cl). firstorder.
+@@ -1736,10 +1736,10 @@ End ZUnivConstraint.
+   Proof.
+     move: u. refine (UnivLvl.interp_nes_elim v (fun u i => _ -> _ -> i = val (to_valuation v) u) _ _ _).
+     - intros [l k]; rewrite val_singleton //= /val; rsets. cbn in *.
+-      rewrite /UnivLvl.interp_expr (to_valuation_val V) //; cbn. apply H; lsets.
++      rewrite /UnivLvl.interp_expr (to_valuation_val V v) //; cbn. apply H; lsets.
+     - move=>[l k] u k' ih hnin.
+       rewrite UnivLvl.levels_add //= => hincl wfv.
+-      rewrite val_add; cbn. rewrite (to_valuation_val V) //; cbn. lsets.
++      rewrite val_add; cbn. rewrite (to_valuation_val V v) //; cbn. lsets.
+       forward ih. lsets. specialize (ih wfv). lia.
+   Qed.
+ 
+diff --git a/theories/Erasure/EPrimitive.v b/theories/Erasure/EPrimitive.v
+index d05c6c6..6cadff3 100644
+--- a/theories/Erasure/EPrimitive.v
++++ b/theories/Erasure/EPrimitive.v
+@@ -436,7 +436,7 @@ Section All2_size.
+   Fixpoint all2_size {l1 l2} (f : All2_Set P l1 l2) : nat :=
+   match f with
+   | All2_nil => 0
+-  | All2_cons _ _ _ _ rxy rll' => fn _ _ rxy + all2_size rll'
++  | All2_cons rxy rll' => fn _ _ rxy + all2_size rll'
+   end.
+ End All2_size.
+ 
+diff --git a/theories/Erasure/EWcbvEval.v b/theories/Erasure/EWcbvEval.v
+index 9d9e609..d536755 100644
+--- a/theories/Erasure/EWcbvEval.v
++++ b/theories/Erasure/EWcbvEval.v
+@@ -718,6 +718,10 @@ Section eval_rect.
+ 
+ End eval_rect.
+ 
++Register Scheme eval_rect as rect_dep for eval.
++Register Scheme eval_rec as rec_dep for eval.
++Register Scheme eval_ind as ind_dep for eval.
++
+ Global Hint Constructors value : value.
+ 
+ Section Wcbv.
+diff --git a/theories/Erasure/StepIndex/EvalToEvalSI.v b/theories/Erasure/StepIndex/EvalToEvalSI.v
+index c3adcf2..82baae7 100644
+--- a/theories/Erasure/StepIndex/EvalToEvalSI.v
++++ b/theories/Erasure/StepIndex/EvalToEvalSI.v
+@@ -101,7 +101,7 @@ Fixpoint extract {A B C D} {P : A -> B -> C -> D -> Type} {la lb}
+   (all_p : All2 (λ a b, ∑ c d, P a b c d) la lb) : list (C * D) :=
+     match all_p with
+     | All_Forall.All2_nil => []
+-    | All_Forall.All2_cons _ _ _ _ (c; d; _) t => (c, d) :: extract t
++    | All_Forall.All2_cons (c; d; _) t => (c, d) :: extract t
+     end.
+ 
+ 
+diff --git a/theories/Erasure/StepIndex/Utils.v b/theories/Erasure/StepIndex/Utils.v
+index 34215a5..946f273 100644
+--- a/theories/Erasure/StepIndex/Utils.v
++++ b/theories/Erasure/StepIndex/Utils.v
+@@ -28,7 +28,7 @@ Fixpoint All3_over {A B C : Type} {P : A -> B -> C -> Type} {la : list A} {lb :
+   (a : All3 P la lb lc) (g : ∀ x y z, P x y z -> Type) : Type :=
+   match a with
+   | All3_nil => ()
+-  | All3_cons _ _ _ _ _ _ h t => (g _ _ _ h)  * All3_over t g 
++  | All3_cons h t => (g _ _ _ h)  * All3_over t g 
+   end.
+ 
+ 
+@@ -37,7 +37,7 @@ Fixpoint map_All3_dep {A B C : Type} (P : A -> B -> C -> Type) {hP : ∀ a b c,
+   (ev : All3 P la lb lc) : All3_over ev hP :=
+     match ev return All3_over ev hP with
+     | All3_nil => tt
+-    | All3_cons _ _ _ _ _ _ Pabc ev => (h _ _ _ Pabc, map_All3_dep P h ev)
++    | All3_cons Pabc ev => (h _ _ _ Pabc, map_All3_dep P h ev)
+     end.
+ 
+ 
+diff --git a/theories/Erasure/Typed/Erasure.v b/theories/Erasure/Typed/Erasure.v
+index 9c6bbca..7ac50a9 100644
+--- a/theories/Erasure/Typed/Erasure.v
++++ b/theories/Erasure/Typed/Erasure.v
+@@ -1173,7 +1173,7 @@ Proof.
+     now apply lift_univing_forget_body, lift_univing_forget_rel in wt.
+   - assert (rΣ = Σ).
+     { eapply abstract_env_ext_irr;eauto. }
+-    easy.
++    subst; assumption.
+   - assert (rΣ = Σ).
+     { eapply abstract_env_ext_irr;eauto. }
+     subst.
+diff --git a/theories/Erasure/Typed/WcbvEvalAux.v b/theories/Erasure/Typed/WcbvEvalAux.v
+index bc9c628..9646183 100644
+--- a/theories/Erasure/Typed/WcbvEvalAux.v
++++ b/theories/Erasure/Typed/WcbvEvalAux.v
+@@ -331,7 +331,7 @@ Qed.
+ Fixpoint sum_deriv_lengths {Σ ts tsv} (a : All2 (eval Σ) ts tsv) : nat :=
+   match a with
+   | All2_nil => 0
+-  | All2_cons _ _ _ _ ev a => deriv_length ev + sum_deriv_lengths a
++  | All2_cons ev a => deriv_length ev + sum_deriv_lengths a
+   end.
+ 
+ Fixpoint app_All2
+diff --git a/theories/PCUIC/Conversion/PCUICUnivSubstitutionConv.v b/theories/PCUIC/Conversion/PCUICUnivSubstitutionConv.v
+index f3f2f02..fc6f9a8 100644
+--- a/theories/PCUIC/Conversion/PCUICUnivSubstitutionConv.v
++++ b/theories/PCUIC/Conversion/PCUICUnivSubstitutionConv.v
+@@ -1339,9 +1339,9 @@ Lemma subst_instance_extended_subst u Γ :
+   subst_instance u (extended_subst Γ 0) =
+   extended_subst (subst_instance u Γ) 0.
+ Proof.
+-  rewrite /subst_instance /= /subst_instance_list /subst_instance /=.
++  rewrite /subst_instance /subst_instance_list /subst_instance_context.
+   induction Γ as [|[na [b|] ty] Γ]; auto; rewrite /=; len; f_equal; auto.
+-  - rewrite [subst_instance_constr _ _]subst_instance_subst -IHΓ. f_equal.
++  - rewrite (subst_instance_subst u _ _ 0) -IHΓ. f_equal.
+     now rewrite subst_instance_lift.
+   - rewrite !(lift_extended_subst _ 1).
+     rewrite map_map_compose.
+@@ -1875,13 +1875,8 @@ Lemma subst_instance_destArity Γ A u :
+     end.
+ Proof.
+   induction A in Γ |- *; simpl; try reflexivity.
+-  - change (subst_instance u Γ,, vass na (subst_instance_constr u A1))
+-      with (subst_instance u (Γ ,, vass na A1)).
+-    now rewrite IHA2.
+-  - change (subst_instance u Γ ,,
+-               vdef na (subst_instance_constr u A1) (subst_instance_constr u A2))
+-      with (subst_instance u (Γ ,, vdef na A1 A2)).
+-    now rewrite IHA3.
++  - apply (IHA2 (Γ ,, vass na A1)).
++  - apply (IHA3 (Γ ,, vdef na A1 A2)).
+ Qed.
+ 
+ Lemma subst_instance_decompose_prod_assum u Γ t :
+@@ -2535,13 +2530,12 @@ Section SubstIdentity.
+         eapply app_inj in Hpars as [Hpars hinds]. 2:now len.
+         now rewrite hinds /= a0.
+     - rewrite subst_instance_subst /=.
+-      rewrite /subst_instance /=.
+       rewrite subst_instance_mkApps in b.
+       eapply mkApps_nApp_inj in b as [Hi Hpars] => //.
+       f_equal.
+-      * rewrite a; f_equal.
++      * rewrite /subst_instance /= a; f_equal.
+         rewrite /subst_instance_list. now rewrite map_rev Hpars.
+-      * rewrite [subst_instance_constr _ _]subst_instance_two.
++      * rewrite subst_instance_two.
+         noconf Hi. now rewrite [subst_instance _ u]H.
+     - solve_all.
+       + destruct a0 as (_ & X & _); tas.
+diff --git a/theories/PCUIC/PCUICEtaExpand.v b/theories/PCUIC/PCUICEtaExpand.v
+index 078cce5..5821967 100644
+--- a/theories/PCUIC/PCUICEtaExpand.v
++++ b/theories/PCUIC/PCUICEtaExpand.v
+@@ -46,7 +46,7 @@ Section map_All.
+   Fixpoint map_All {x} (a : All P x) : All P' x :=
+     match a with
+     | All_nil => All_nil
+-    | All_cons _ _ p a => All_cons (ont _ p) (map_All a)
++    | All_cons p a => All_cons (ont _ p) (map_All a)
+     end.
+ End map_All.
+ 
+diff --git a/theories/PCUIC/PCUICExpandLetsCorrectness.v b/theories/PCUIC/PCUICExpandLetsCorrectness.v
+index 6cb271a..5f0afb9 100644
+--- a/theories/PCUIC/PCUICExpandLetsCorrectness.v
++++ b/theories/PCUIC/PCUICExpandLetsCorrectness.v
+@@ -6940,7 +6940,8 @@ Proof.
+   - solve_all. rewrite trans_isLambdas //.
+   - rewrite trans_mkApps; eapply expanded_tConstruct_app.
+     unshelve eapply (trans_declared_constructor (empty_ext Σ)) in H.
+-    4:eauto. len.
++    all:match goal with |- declared_constructor _ _ _ _ _ => eauto | _ => idtac end.
++    len.
+     cbn. now rewrite context_assumptions_smash_context context_assumptions_map /=.
+     solve_all.
+   - depelim H0; constructor; cbn; eauto. solve_all.
+diff --git a/theories/PCUIC/PCUICInductiveInversion.v b/theories/PCUIC/PCUICInductiveInversion.v
+index f8b36f0..d0e7e78 100644
+--- a/theories/PCUIC/PCUICInductiveInversion.v
++++ b/theories/PCUIC/PCUICInductiveInversion.v
+@@ -274,7 +274,7 @@ Section OnConstructor.
+     split. split. split.
+     2:{ eapply (weaken_lookup_on_global_env' _ _ (InductiveDecl mdecl)); tea.
+         clear hnth. unshelve eapply declared_constructor_to_gen in declc; eauto.
+-        exact (inductive_mind ind.1).
++        try exact (inductive_mind ind.1).
+         eapply declc. }
+     red. apply wfΣ.
+     eapply univs_local_ctx_wf_local in X => //. clear X.
+diff --git a/theories/PCUIC/Syntax/PCUICUnivSubst.v b/theories/PCUIC/Syntax/PCUICUnivSubst.v
+index 74016bd..3078bd1 100644
+--- a/theories/PCUIC/Syntax/PCUICUnivSubst.v
++++ b/theories/PCUIC/Syntax/PCUICUnivSubst.v
+@@ -91,7 +91,7 @@ Proof.
+   elim (Nat.leb k n); auto.
+   rewrite nth_error_map.
+   destruct (nth_error s (n - k)). simpl.
+-  now rewrite [subst_instance_constr _ _]subst_instance_lift.
++  now apply subst_instance_lift.
+   reflexivity.
+ Qed.
+ 
+diff --git a/theories/SafeChecker/PCUICErrors.v b/theories/SafeChecker/PCUICErrors.v
+index 7755e9e..c882763 100644
+--- a/theories/SafeChecker/PCUICErrors.v
++++ b/theories/SafeChecker/PCUICErrors.v
+@@ -432,7 +432,7 @@ Definition string_of_type_error Σ (e : type_error) : string :=
+   | UndeclaredConstant c => "Undeclared constant " ^ string_of_kername c
+   | UndeclaredInductive c => "Undeclared inductive " ^ string_of_kername (inductive_mind c)
+   | UndeclaredConstructor c i => "Undeclared inductive " ^ string_of_kername (inductive_mind c)
+-  | NotCumulSmaller _ le G Γ t u t' u' e => "Types are not " ^
++  | NotCumulSmaller le G Γ t u t' u' e => "Types are not " ^
+       (if le then "<= for cumulativity:" ^ nl
+        else "convertible:" ^ nl) ^
+       print_term Σ Γ t ^ nl ^ "and:" ^ nl ^ print_term Σ Γ u ^
+@@ -441,7 +441,7 @@ Definition string_of_type_error Σ (e : type_error) : string :=
+       nl ^ "error:" ^ nl ^ string_of_conv_error Σ e ^
+       (* nl ^ "in universe graph:" ^ nl ^ print_universes_graph G ^ nl ^ *)
+       print_in_context Σ Γ
+-  | NotConvertible _ G Γ t u => "Terms are not convertible:" ^ nl ^
++  | NotConvertible G Γ t u => "Terms are not convertible:" ^ nl ^
+       print_term Σ Γ t ^ nl ^ "and:" ^ nl ^ print_term Σ Γ u ^
+       (* nl ^ "in universe graph:" ^ nl ^ print_universes_graph G ^ nl ^ *)
+       print_in_context Σ Γ
+diff --git a/theories/SafeChecker/PCUICSafeChecker.v b/theories/SafeChecker/PCUICSafeChecker.v
+index 5850a90..2b74ba0 100644
+--- a/theories/SafeChecker/PCUICSafeChecker.v
++++ b/theories/SafeChecker/PCUICSafeChecker.v
+@@ -195,15 +195,15 @@ Section OnUdecl.
+       now rewrite add_make; destruct le.
+   Qed.
+ 
+-  Ltac rw l := rewrite_strat (topdown l).
++  Ltac rws l := rewrite_strat (topdown l).
+   Ltac rw_in l H := rewrite_strat (topdown l) in H.
+ 
+   Lemma lift_ulvl_singleton n n' : lift_ulvl n (UnivLvl.of_level (Level.lvar n')) = UnivLvl.of_level (Level.lvar (n + n')).
+   Proof.
+     apply UnivLvl.equal_exprsets=> l.
+-    rw In_lift_universe; rw LevelExprSet.singleton_spec.
++    rws In_lift_universe; rws LevelExprSet.singleton_spec.
+     split.
+-    - case=> le' [] -> -> //=.
++    - intros [le' [-> ->]]; rewrite //=.
+     - move=> ->. eexists; split; trea.
+   Qed.
+ 
+@@ -940,7 +940,7 @@ Section CheckEnv.
+     ∑ l' : list B, All2 P l l' :=
+     match a with
+     | All_nil => ([]; All2_nil)
+-    | All_cons x l px pl =>
++    | @All_cons _ _ x l px pl =>
+       let '(l'; pl') := All_sigma pl in
+       ((px.π1 :: l'); All2_cons px.π2 pl')
+     end.
+@@ -949,7 +949,7 @@ Section CheckEnv.
+     (a : All2 (fun x y => forall (aa:AA) (bb:BB aa), ∥ P aa bb x y ∥) l l') (aa:AA) (bb:BB aa) : ∥ All2 (P aa bb) l l' ∥ :=
+     match a with
+     | All2_nil => sq All2_nil
+-    | All2_cons _ _ _ _ rxy all' =>
++    | All2_cons rxy all' =>
+       let 'sq all := All2_sq all' aa bb in
+       let 'sq rxy := rxy aa bb in
+       sq (All2_cons rxy all)
+diff --git a/theories/Template/EtaExpand.v b/theories/Template/EtaExpand.v
+index c812d23..83e19a6 100644
+--- a/theories/Template/EtaExpand.v
++++ b/theories/Template/EtaExpand.v
+@@ -909,7 +909,8 @@ Proof.
+  intros.
+  rewrite subst_instance_mkApps, subst_mkApps.
+  f_equal.
+- - subst head. unfold subst_instance. cbn[subst_instance_constr].
++ - change (subst s (#|arity| + #|ind_params mdecl|) head = tInd ind u).
++   subst head.
+    rewrite (subst_rel_eq _ _ (#|ind_bodies mdecl| - S (inductive_ind ind)) (tInd ind u)); cbn; try lia; auto.
+    subst s. rewrite inds_spec, rev_mapi, nth_error_mapi.
+    elim nth_error_spec.
+diff --git a/theories/Template/TermEquality.v b/theories/Template/TermEquality.v
+index 706098a..ffd9cf5 100644
+--- a/theories/Template/TermEquality.v
++++ b/theories/Template/TermEquality.v
+@@ -389,14 +389,14 @@ Definition All2_map_rel {A B} {R Q : A -> B -> Type}
+   fix aux l l' (a : All2 R l l') : All2 Q l l' :=
+   match a with
+   | All2_nil => All2_nil
+-  | All2_cons _ _ _ _ r a => All2_cons (f _ _ r) (aux _ _ a)
++  | All2_cons r a => All2_cons (f _ _ r) (aux _ _ a)
+   end.
+ 
+ Definition All_map_pred {A} {R Q : A -> Type} (f : forall x, R x -> Q x) :=
+   fix aux l (a : All R l) : All Q l :=
+   match a with
+   | All_nil => All_nil
+-  | All_cons _ _ r a => All_cons (f _ r) (aux _ a)
++  | All_cons r a => All_cons (f _ r) (aux _ a)
+   end.
+ 
+ Definition compare_decl_map {R Q : term -> term -> Type}
+@@ -414,7 +414,7 @@ Definition compare_context_map {R Q : term -> term -> Type}
+   fix aux Γ Δ (a : compare_context R Γ Δ) : compare_context Q Γ Δ :=
+   match a with
+   | All2_fold_nil => @All2_fold_nil _ _
+-  | All2_fold_cons _ _ _ _ a d =>
++  | All2_fold_cons a d =>
+     @All2_fold_cons _ _ _ _ _ _ (aux _ _ a) (compare_decl_map f _ _ d)
+   end.
+ 
+diff --git a/theories/Utils/LibHypsNaming.v b/theories/Utils/LibHypsNaming.v
+index eeab81c..1a67285 100644
+--- a/theories/Utils/LibHypsNaming.v
++++ b/theories/Utils/LibHypsNaming.v
+@@ -247,7 +247,7 @@ Ltac rename_new_hyps tac :=
+   map_hyps renam new_hyps.
+ 
+ Ltac rename_all_hyps :=
+-  let renam H := rename_if_not_old (I) H in
++  let renam H := tryif is_section_var H then idtac else rename_if_not_old (I) H in
+   let hyps := all_hyps in
+   map_hyps renam hyps.
+ 
+diff --git a/theories/Utils/MRInstances.v b/theories/Utils/MRInstances.v
+index ac0ceb6..81eca9b 100644
+--- a/theories/Utils/MRInstances.v
++++ b/theories/Utils/MRInstances.v
+@@ -46,7 +46,8 @@ Section ZSemiLattice.
+   Import Semilattice.
+ 
+   Program Definition Zsemilattice : Semilattice Z Z :=
+-    {| zero := 0%Z;
++    {| eq := Logic.eq;
++      zero := 0%Z;
+       add := Z.add;
+       join := Z.max; |}.
+   Solve Obligations with program_simpl; try lia.
+@@ -71,7 +72,8 @@ Section NatSemiLattice.
+   Import Semilattice.
+ 
+   Program Definition Natsemilattice : Semilattice nat nat :=
+-    {| zero := 0;
++    {| eq := Logic.eq;
++      zero := 0;
+       add := Nat.add;
+       join := Nat.max; |}.
+   Solve Obligations with program_simpl; try lia.
+diff --git a/theories/Utils/NonEmptyLevelExprSet.v b/theories/Utils/NonEmptyLevelExprSet.v
+index 04161aa..2a0f1a8 100644
+--- a/theories/Utils/NonEmptyLevelExprSet.v
++++ b/theories/Utils/NonEmptyLevelExprSet.v
+@@ -228,11 +228,15 @@ Module NonEmptyLevelExprSet (Level : OrderedTypeWithLeibniz) (Q : Quantity)
+   Proof.
+     funelim (to_nonempty_list (singleton e)). Tactics.bang.
+     clear H.
+-    pose proof (LevelExprSet.singleton_spec e1 e).
++    match goal with
++    | [ H : context [singleton ?x] |- _ ] =>
++      lazymatch type of H with _ = _ :: _ => rename x into e', H into hel end
++    end.
++    pose proof (LevelExprSet.singleton_spec e' e).
+     rewrite LevelExprSetFact.elements_iff in H.
+-    rewrite InA_In_eq in H. rewrite e0 in H.
++    rewrite InA_In_eq in H. rewrite hel in H.
+     destruct H. forward H. now left. noconf H. f_equal.
+-    pose proof (LevelExprSet.cardinal_spec (LevelExprSet.singleton e1)). rewrite e0 in H. cbn in H.
++    pose proof (LevelExprSet.cardinal_spec (LevelExprSet.singleton e')). rewrite hel in H. cbn in H.
+     rewrite LevelExprSetProp.singleton_cardinal in H.
+     destruct l => //.
+   Qed.
+@@ -241,7 +245,8 @@ Module NonEmptyLevelExprSet (Level : OrderedTypeWithLeibniz) (Q : Quantity)
+     let '(e, u') := to_nonempty_list u in
+     e :: u' = LevelExprSet.elements u.
+   Proof.
+-    funelim (to_nonempty_list u). Tactics.bang. now rewrite e0.
++    funelim (to_nonempty_list u). Tactics.bang.
++    match goal with [ H : _ = _ :: _ |- _ ] => now rewrite H end.
+   Qed.
+ 
+   Lemma to_nonempty_list_spec' u :
+@@ -266,7 +271,7 @@ Module NonEmptyLevelExprSet (Level : OrderedTypeWithLeibniz) (Q : Quantity)
+     have := to_nonempty_list_spec u.
+     destruct (to_nonempty_list u) as [e l] => he.
+     funelim (fold_ne g f u); first by Tactics.bang.
+-    rewrite e0 in he. by case: he => -> ->.
++    match goal with [ H : _ = _ :: _ |- _ ] => rewrite H in he end. by case: he => -> ->.
+   Qed.
+ 
+   Lemma In_to_nonempty_list (u : t) (e : LevelExpr.t) :

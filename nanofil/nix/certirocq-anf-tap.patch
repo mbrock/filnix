@@ -1,31 +1,27 @@
 diff --git a/plugins/plugin/dune b/plugins/plugin/dune
-index 2718b4d6..7ca5e6f5 100644
 --- a/plugins/plugin/dune
 +++ b/plugins/plugin/dune
-@@ -27,7 +27,7 @@
-   lift_literals List0 List_util
-   ListDef Logic0 map_util Maps maps_util Memdata Memory Memtype
-   merge_dup_funs metarocq_pipeline Model Models Monad0 monad_utils
--  MonadExc MonadState MRClasses MRCompare MRInstances MRList MROption
-+  MonadExc MRClasses MRCompare MRInstances MRList MROption
-   MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide MSetFacts
-   MSetInterface MSetPositive MSetProperties Nat0 NatDef
-   NonEmptyLevelExprSet Number0 Optimize OptimizeCorrectness
-@@ -40,7 +40,7 @@
-   PrimFloat PrimInt63 Primitive PrimString PrimStringAxioms Reflect
-   ReflectEq rename ResultMonad Round SemiLattice set_util Show
-   shrink_cps Signature Smallstep specialize SpecFloat Specif ssrbool
--  state StateMonad String0 TemplateEnvMap TemplateProgram TemplateToPCUIC
-+  state String0 TemplateEnvMap TemplateProgram TemplateToPCUIC
-   term0 term_util toplevel toplevel0 Transform Typing0 uGraph0
-   Uint63Axioms uncurry unthunk UnivConstraintType Universes0 UnivLoopChecking
-   Utils Values0 Vector VectorDef Wf ZArith_dec Zbits Zpower)
+@@ -175,7 +175,6 @@
+   Monad0
+   monad_utils
+   MonadExc
+-  MonadState
+   MRClasses
+   MRCompare
+   MRInstances
+@@ -268,7 +267,6 @@
+   Specif
+   ssrbool
+   state
+-  StateMonad
+   String0
+   string_repr
+   TemplateEnvMap
 diff --git a/theories/Compiler/pipeline.v b/theories/Compiler/pipeline.v
-index 6757f72c..e57be0fa 100644
 --- a/theories/Compiler/pipeline.v
 +++ b/theories/Compiler/pipeline.v
-@@ -155,18 +155,150 @@ Definition compile (opts : Options) (p : Template.Ast.Env.program) :=
-   run_pipeline _ _ opts p pipeline.
+@@ -225,21 +225,153 @@
+   run_pipeline _ _ opts p (fun _ => pipeline opts p hwt hmap).
  
  
 +(** * The λANF tap of nanofil (nanofil/docs/lambda-anf.md, M2)
@@ -161,12 +157,15 @@ index 6757f72c..e57be0fa 100644
 +
  (** * For compiling to λ_ANF and printing out the code *)
  
- Definition show_IR (opts : Options) (p : Template.Ast.Env.program) : (error string * string) :=
+ Definition show_IR (opts : Options) (p : Template.Ast.Env.program)
+   (hwt : ∥ @TemplateProgram.wt_template_program config.extraction_checker_flags p ∥)
+   (hmap : is_true (wf_template_inductives_mapping (fst p) opts.(inductives_mapping)))
+   : (error string * string) :=
    let genv := fst p in
-   let ir_term p :=
+   let ir_term (_ : Template.Ast.Env.program) :=
        '(prims, next_id) <- register_prims next_id genv.(Ast.Env.declarations) ;;
--      CertiRocq_pipeline next_id prims false p
-+      r <- CertiRocq_pipeline next_id prims false p ;;
+-      CertiRocq_pipeline next_id prims false opts p hwt hmap
++      r <- CertiRocq_pipeline next_id prims false opts p hwt hmap ;;
 +      ret (prims, r)
    in
    let (perr, log) := run_pipeline _ _ opts p ir_term in
