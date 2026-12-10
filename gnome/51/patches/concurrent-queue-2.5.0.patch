@@ -1,0 +1,15 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index a4d26b5..e6eb450 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -630,7 +630,9 @@ impl<T: fmt::Debug> error::Error for ForcePushError<T> {}
+ /// Equivalent to `atomic::fence(Ordering::SeqCst)`, but in some cases faster.
+ #[inline]
+ fn full_fence() {
+-    #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), not(miri), not(loom)))]
++    // Fil-C port: Fil-C runs no Intel-syntax inline assembly, so the fence
++    // is `atomic::fence(SeqCst)` below, as on other architectures.
++    #[cfg(any())]
+     {
+         use core::{arch::asm, cell::UnsafeCell};
+         // HACK(stjepang): On x86 architectures there are two different ways of executing

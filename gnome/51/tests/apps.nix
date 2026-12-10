@@ -163,6 +163,32 @@ in
       "2>/dev/null | grep -q uint32"
     ];
   };
+  # libglycin-2 decodes a PNG and a JPEG through the Fil-C image-rs loader,
+  # once with the sandbox off and once with glycin's automatic choice, which
+  # applications use, and its pixels match GdkPixbuf's decode. The automatic
+  # choice must fall back to no sandbox, since the Fil-C bubblewrap panics.
+  glycin = pkgsFilc.stdenv.mkDerivation {
+    name = "filc-glycin-check";
+    dontUnpack = true;
+    nativeBuildInputs = [ pkgs.pkg-config ];
+    buildInputs = [
+      pkgsFilc.libglycin
+      pkgsFilc.gdk-pixbuf
+    ];
+    buildPhase = ''
+      $CC -O2 -Werror ${./glycin-runtime.c} \
+        $(pkg-config --cflags --libs glycin-2 gdk-pixbuf-2.0) -o check
+      export HOME="$TMPDIR"
+      export XDG_DATA_DIRS=${pkgsFilc.glycin-loaders}/share:${pkgs.shared-mime-info}/share
+      for sandbox in none auto; do
+        ./check $sandbox > $sandbox.log 2>&1 || { cat $sandbox.log; exit 1; }
+        cat $sandbox.log
+        grep -qx 'glycin ok' $sandbox.log
+      done
+      grep -q 'without sandbox' auto.log
+    '';
+    installPhase = "cat none.log auto.log > $out";
+  };
   # gnome-keyring creates and unlocks a login keyring from a password on
   # standard input, then stores a secret that libsecret's secret-tool reads
   # back over D-Bus, all in Fil-C.

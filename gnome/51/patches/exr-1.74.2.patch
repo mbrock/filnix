@@ -1,0 +1,53 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index e1f9562..535cd84 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -203,9 +203,6 @@ version = "^0.8.0"
+ [dependencies.num-complex]
+ version = "0.4.6"
+ 
+-[dependencies.pulp]
+-version = "0.22.3"
+-
+ [dependencies.rayon-core]
+ version = "^1.11.0"
+ optional = true
+diff --git a/src/compression/dwa/discrete_cosine_transform/mod.rs b/src/compression/dwa/discrete_cosine_transform/mod.rs
+index cb7ae5b..23dab96 100644
+--- a/src/compression/dwa/discrete_cosine_transform/mod.rs
++++ b/src/compression/dwa/discrete_cosine_transform/mod.rs
+@@ -13,9 +13,15 @@
+ // kernels disagree too: basis-constant precision and summation order
+ // differ)
+ 
++// Fil-C port: the x86 kernels use pulp, whose x86 code jumps into
++// load and store helpers written as module-level assembly. Fil-C compiles no
++// assembly it cannot check, so the transform always takes the
++// autovectorized path below, as on other architectures, and pulp is not a
++// dependency.
++//
+ // public only for benchmarking (the runtime dispatch below and the tier tests
+ // reach the individual kernels through this)
+-#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
++#[cfg(any())]
+ #[doc(hidden)]
+ pub mod x86;
+ 
+@@ -173,7 +179,7 @@ pub fn dct_forward_8x8_autovectorized(data: &mut [f32; 64]) {
+ /// Forward DCT on many 8x8 blocks, dispatched once for the whole batch rather
+ /// than once per block. Prefer this over looping calls to `dct_forward_8x8`.
+ pub(crate) fn dct_forward_8x8_batch<'a>(mut blocks: impl Iterator<Item = &'a mut [f32; 64]>) {
+-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
++    #[cfg(any())]
+     if x86::try_dct_forward_8x8_batch(&mut blocks) {
+         return;
+     }
+@@ -187,7 +193,7 @@ pub(crate) fn dct_forward_8x8_batch<'a>(mut blocks: impl Iterator<Item = &'a mut
+ /// rather than once per block. Prefer this over looping calls to
+ /// `dct_inverse_8x8`
+ pub(crate) fn dct_inverse_8x8_batch<'a>(mut blocks: impl Iterator<Item = &'a mut [f32; 64]>) {
+-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
++    #[cfg(any())]
+     if x86::try_dct_inverse_8x8_batch(&mut blocks) {
+         return;
+     }

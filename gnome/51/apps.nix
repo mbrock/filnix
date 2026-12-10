@@ -123,26 +123,24 @@ in
   });
   gexiv2_0_16 = prev.gexiv2_0_16.overrideAttrs { doCheck = false; };
 
-  # Nautilus without its Rust parts, which have no Fil-C target yet. The
-  # patch makes glycin optional, and icons and custom icons then load through
-  # GdkPixbuf. gnome-user-share, which shares folders, is left out.
+  # Nautilus loads icons and the image properties page through glycin, from
+  # ./glycin.nix. gnome-user-share, which shares folders, is left out.
   # localsearch, the file indexer, is too, so search walks the open folder
   # instead of querying an index; tinysparql stays, as Nautilus links it.
-  # Its blueprint-compiler is wrapped, as described above.
+  # The patch lets Nautilus start without localsearch's settings, and also
+  # makes glycin optional. Its blueprint-compiler is wrapped, as described
+  # above.
   nautilus = prev.nautilus.overrideAttrs (old: {
     patches = old.patches ++ [ ./patches/nautilus-51.1.patch ];
     nativeBuildInputs = map wrapBlueprintCompiler old.nativeBuildInputs;
     buildInputs = builtins.filter (
       d:
       !(builtins.elem (d.pname or "") [
-        "libglycin"
-        "libglycin-gtk4"
-        "glycin-loaders"
         "gnome-user-share"
         "localsearch"
       ])
     ) old.buildInputs;
-    mesonFlags = old.mesonFlags ++ [ "-Dglycin=disabled" ];
+    mesonFlags = old.mesonFlags ++ [ "-Dglycin=enabled" ];
     # The thumbnailers Nixpkgs adds, without libjxl's: libjxl pulls in
     # gperftools and through it libunwind, which have no Fil-C build.
     preFixup = ''
@@ -447,3 +445,5 @@ in
     pkgsFilc = final;
   };
 }
+# libglycin, libglycin-gtk4 and the glycin loaders.
+// import ./glycin.nix final prev

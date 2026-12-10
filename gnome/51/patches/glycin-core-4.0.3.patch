@@ -1,0 +1,62 @@
+diff --git a/src/sandbox.rs b/src/sandbox.rs
+index c41629f..c0ff13b 100644
+--- a/src/sandbox.rs
++++ b/src/sandbox.rs
+@@ -855,14 +855,17 @@ struct CapData {
+ 
+ const _LINUX_CAPABILITY_VERSION_3: u32 = 0x20080522;
+ 
++// Fil-C port: glibc's capget and capset functions instead of `syscall`,
++// whose Fil-C version does not accept these system calls.
++unsafe extern "C" {
++    #[link_name = "capget"]
++    fn libc_capget(header: *mut CapHeader, data: *mut CapData) -> libc::c_int;
++    #[link_name = "capset"]
++    fn libc_capset(header: *mut CapHeader, data: *mut CapData) -> libc::c_int;
++}
++
+ fn capget(header: &mut CapHeader, data: &mut [CapData; 2]) -> std::io::Result<()> {
+-    if unsafe {
+-        libc::syscall(
+-            libc::SYS_capget,
+-            header as *mut CapHeader,
+-            data as *mut CapData,
+-        )
+-    } != 0
++    if unsafe { libc_capget(header, data.as_mut_ptr()) } != 0
+     {
+         Err(std::io::Error::last_os_error())
+     } else {
+@@ -871,13 +874,7 @@ fn capget(header: &mut CapHeader, data: &mut [CapData; 2]) -> std::io::Result<()
+ }
+ 
+ fn capset(header: &mut CapHeader, data: &mut [CapData; 2]) -> std::io::Result<()> {
+-    if unsafe {
+-        libc::syscall(
+-            libc::SYS_capset,
+-            header as *mut CapHeader,
+-            data as *mut CapData,
+-        ) as i32
+-    } != 0
++    if unsafe { libc_capset(header, data.as_mut_ptr()) } != 0
+     {
+         Err(std::io::Error::last_os_error())
+     } else {
+diff --git a/src/util.rs b/src/util.rs
+index f5128bd..26d6833 100644
+--- a/src/util.rs
++++ b/src/util.rs
+@@ -163,7 +163,12 @@ impl RunEnvironment {
+                 } else {
+                     Self::Flatpak
+                 }
+-            } else if Sandbox::check_bwrap_syscalls_blocked().await {
++            } else if true || Sandbox::check_bwrap_syscalls_blocked().await {
++                // Fil-C port: the Fil-C bubblewrap panics in its raw clone
++                // system call, which glycin's probe cannot tell from a
++                // working bwrap, so automatic selection runs the loaders
++                // without the sandbox. An explicit Bwrap selector still
++                // uses bwrap.
+                 eprintln!(
+                     "WARNING: Glycin running without sandbox. Bubblewrap (bwrap) doesn't work in the environment."
+                 );

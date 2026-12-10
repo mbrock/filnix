@@ -1,14 +1,14 @@
-Subject: Build without glycin and run without localsearch
+Subject: Allow building without glycin, and run without localsearch
 Origin: Filnix
 Upstream-Status: Not submitted
 
-glycin decodes images in sandboxed Rust loader processes, and Rust has no
-Fil-C target yet. A new 'glycin' feature option lets the build go without
-it. Nautilus then decodes loadable icons with GdkPixbuf in-process, and the
-custom icon picker reads the chosen file the same way and offers the MIME
-types of GdkPixbuf's loaders. Thumbnails come from the external
-thumbnailers in either case. The image properties page in the
-properties dialog needs glycin and is not built without it.
+glycin decodes images in sandboxed Rust loader processes. A new 'glycin'
+feature option lets the build go without it. Nautilus then decodes
+loadable icons with GdkPixbuf in-process, and the custom icon picker reads
+the chosen file the same way and offers the MIME types of GdkPixbuf's
+loaders. Thumbnails come from the external thumbnailers in either case. The
+image properties page in the properties dialog needs glycin and is not
+built without it.
 
 Nautilus also reads localsearch's settings schema at start-up and aborts
 when it is missing. It now opens those settings only if the schema is
