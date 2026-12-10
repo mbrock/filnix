@@ -13,9 +13,15 @@
 # coders and filters, --list and errors. xz's own test suite must pass,
 # with nanofil's middle end off and with -O, each in its own derivation
 # (configurations.nix).
-{ pkgs, filcc }:
+{
+  pkgs,
+  filcc,
+  gallinaCompiler ? null,
+}:
 assert pkgs.xz.version == "5.8.4";
 let
+  helpers = import ./program-check.nix { inherit pkgs; };
+  ccFor = helpers.mkCcSelector { inherit filcc gallinaCompiler; };
   src = pkgs.xz.src;
   workload = ./workloads/xz.sh;
   unpack = ''
@@ -38,41 +44,25 @@ let
   '';
 in
 import ./configurations.nix { inherit pkgs; } "nanofil-xz"
-  {
-    plain = "";
-    gallina = "";
-    O = "-O";
-  }
+  helpers.standardConfigs
   (
     label: opt:
     pkgs.runCommandCC "nanofil-xz-${label}" { inherit src; } ''
-      cc=${
-        import ./nanofil-cc.nix {
-          inherit pkgs filcc;
-          compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
-        }
-      }
+      cc=${ccFor label}
       ref=${reference}/ref.out
-      ${unpack}
-      echo "== xz, nanofil ${opt}"
-      export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
-      make -j$NIX_BUILD_CORES CC=$cc
-      for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
-        rm -rf ../w.nf && mkdir ../w.nf
-        (cd ../w.nf && env $env bash ${workload} ../xz/src/xz/xz >../nf.out)
-        diff -u $ref ../nf.out
-        echo "xz matches filcc's xz on $(grep -c '^### xz' $ref) commands ($env)"
-      done
-      make check CC=$cc >check.log 2>&1 || { cat check.log tests/test-suite.log; exit 1; }
-      grep -E '^# (TOTAL|PASS|SKIP|FAIL|ERROR)' check.log
-      # Compare names, not just counts: no object, the tests' included,
-      # may come from clang. Objects of different directories have
-      # distinct names here.
-      find . -name '*.o' -printf '%f\n' | sort >../objects
-      sed 's|.*/||' nanofil.log | sort -u >../compiled
-      test -s ../objects
-      diff -u ../objects ../compiled
-      echo "nanofil compiled every one of $(wc -l <../objects) xz objects"
-      touch $out
+        ${unpack}
+        echo "== xz, nanofil ${opt}"
+        export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
+        make -j$NIX_BUILD_CORES CC=$cc
+        for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
+          rm -rf ../w.nf && mkdir ../w.nf
+          (cd ../w.nf && env $env bash ${workload} ../xz/src/xz/xz >../nf.out)
+          diff -u $ref ../nf.out
+          echo "xz matches filcc's xz on $(grep -c '^### xz' $ref) commands ($env)"
+        done
+        make check CC=$cc >check.log 2>&1 || { cat check.log tests/test-suite.log; exit 1; }
+        grep -E '^# (TOTAL|PASS|SKIP|FAIL|ERROR)' check.log
+        ${helpers.checkAllObjects { name = "xz"; }}
+        touch $out
     ''
   )

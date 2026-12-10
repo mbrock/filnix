@@ -17,6 +17,14 @@ let
     filcc = filcc-staging;
     model = nanofilRocq.model;
   };
+  nanofilFrontend = import ../nanofil/nix/frontend.nix {
+    inherit pkgs;
+  };
+  programArgs = {
+    inherit pkgs;
+    filcc = filcc-staging;
+    gallinaCompiler = nanofilFrontend.compiler;
+  };
 in
 {
   nanofil = import ../nanofil/nix/check.nix {
@@ -61,9 +69,7 @@ in
     inherit pkgs;
     filcc = filcc-staging;
   };
-  nanofil-frontend = import ../nanofil/nix/frontend.nix {
-    inherit pkgs;
-  };
+  nanofil-frontend = nanofilFrontend;
   nanofil-backend-full = import ../nanofil/nix/backend.nix {
     inherit pkgs;
     filcc = filcc-staging;
@@ -97,10 +103,7 @@ in
     inherit pkgs;
     filcc = filcc-staging;
   };
-  nanofil-hello = import ../nanofil/nix/hello.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
+  nanofil-hello = import ../nanofil/nix/hello.nix programArgs;
   nanofil-hello-glibc = import ../nanofil/nix/hello-glibc.nix {
     inherit pkgs;
     filcc = filcc-staging;
@@ -110,54 +113,24 @@ in
     inherit pkgs;
     filcc = filcc-staging;
   };
-  nanofil-zlib = import ../nanofil/nix/zlib.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
+  nanofil-zlib = import ../nanofil/nix/zlib.nix programArgs;
   nanofil-lua = import ../nanofil/nix/lua.nix {
     inherit pkgs;
     filcc = filcc-staging;
   };
-  nanofil-bzip2 = import ../nanofil/nix/bzip2.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
-  nanofil-lz4 = import ../nanofil/nix/lz4.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
+  nanofil-bzip2 = import ../nanofil/nix/bzip2.nix programArgs;
+  nanofil-lz4 = import ../nanofil/nix/lz4.nix programArgs;
   nanofil-sqlite = import ../nanofil/nix/sqlite.nix {
     inherit pkgs;
     filcc = filcc-staging;
   };
-  nanofil-sed = import ../nanofil/nix/sed.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
-  nanofil-jq = import ../nanofil/nix/jq.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
-  nanofil-dash = import ../nanofil/nix/dash.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
-  nanofil-xz = import ../nanofil/nix/xz.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
-  nanofil-make = import ../nanofil/nix/make.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
-  nanofil-coreutils = import ../nanofil/nix/coreutils.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
-  nanofil-bash = import ../nanofil/nix/bash.nix {
-    inherit pkgs;
-    filcc = filcc-staging;
-  };
+  nanofil-sed = import ../nanofil/nix/sed.nix programArgs;
+  nanofil-jq = import ../nanofil/nix/jq.nix programArgs;
+  nanofil-dash = import ../nanofil/nix/dash.nix programArgs;
+  nanofil-xz = import ../nanofil/nix/xz.nix programArgs;
+  nanofil-make = import ../nanofil/nix/make.nix programArgs;
+  nanofil-coreutils = import ../nanofil/nix/coreutils.nix programArgs;
+  nanofil-bash = import ../nanofil/nix/bash.nix programArgs;
   nanofil-swipl = import ../nanofil/nix/swipl.nix {
     inherit pkgs;
     filcc = filcc-staging;

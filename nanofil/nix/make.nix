@@ -11,9 +11,15 @@
 # signals deleting targets. make's own test suite must give the filcc
 # build's per-category results, with nanofil's middle end off and with
 # -O, each in its own derivation (configurations.nix).
-{ pkgs, filcc }:
+{
+  pkgs,
+  filcc,
+  gallinaCompiler ? null,
+}:
 assert pkgs.gnumake.version == "4.4.1";
 let
+  helpers = import ./program-check.nix { inherit pkgs; };
+  ccFor = helpers.mkCcSelector { inherit filcc gallinaCompiler; };
   src = pkgs.gnumake.src;
   workload = ./workloads/make.sh;
   nixpkgsPatches = builtins.filter (
@@ -58,11 +64,7 @@ let
       '';
 in
 import ./configurations.nix { inherit pkgs; } "nanofil-make"
-  {
-    plain = "";
-    gallina = "";
-    O = "-O";
-  }
+  helpers.standardConfigs
   (
     label: opt:
     pkgs.runCommandCC "nanofil-make-${label}"
@@ -71,32 +73,23 @@ import ./configurations.nix { inherit pkgs; } "nanofil-make"
         nativeBuildInputs = [ pkgs.perl ];
       }
       ''
-        cc=${
-          import ./nanofil-cc.nix {
-            inherit pkgs filcc;
-            compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
-          }
-        }
+        cc=${ccFor label}
         ref=${reference}
-        ${unpack}
-        echo "== make, nanofil ${opt}"
-        export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
-        make -j$NIX_BUILD_CORES CC=$cc
-        for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
-          rm -rf ../w.nf && mkdir ../w.nf
-          (cd ../w.nf && env $env bash ${workload} ../make/make >../nf.out)
-          diff -u $ref/ref.out ../nf.out
-          echo "make matches filcc's make on $(grep -c '^### make' $ref/ref.out) commands ($env)"
-        done
-        ${testSuite}
-        diff -u $ref/check.summary ../check.summary
-        echo "make's test suite: $(grep -c ' ok ' ../check.summary) categories ok, as filcc's make"
-        grep -v ' ok \| N/A' ../check.summary || true
-        find . -name '*.o' -printf '%f\n' | sort >../objects
-        sed 's|.*/||' nanofil.log | sort -u >../compiled
-        test -s ../objects
-        diff -u ../objects ../compiled
-        echo "nanofil compiled every one of $(wc -l <../objects) make objects"
-        touch $out
+          ${unpack}
+          echo "== make, nanofil ${opt}"
+          export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
+          make -j$NIX_BUILD_CORES CC=$cc
+          for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
+            rm -rf ../w.nf && mkdir ../w.nf
+            (cd ../w.nf && env $env bash ${workload} ../make/make >../nf.out)
+            diff -u $ref/ref.out ../nf.out
+            echo "make matches filcc's make on $(grep -c '^### make' $ref/ref.out) commands ($env)"
+          done
+          ${testSuite}
+          diff -u $ref/check.summary ../check.summary
+          echo "make's test suite: $(grep -c ' ok ' ../check.summary) categories ok, as filcc's make"
+          grep -v ' ok \| N/A' ../check.summary || true
+          ${helpers.checkAllObjects { name = "make"; }}
+          touch $out
       ''
   )

@@ -9,7 +9,7 @@
 :- initialization(main).
 
 main :-
-    catch((checked -> halt(0) ; halt(1)), E, (print_message(error, E), halt(1))).
+    (catch(checked, E, (print_message(error, E), halt(1))) -> halt(0) ; halt(1)).
 
 checked :-
     current_prolog_flag(argv, [File]),

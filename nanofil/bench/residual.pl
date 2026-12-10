@@ -15,7 +15,7 @@
 :- initialization(main).
 
 main :-
-    catch((census -> halt(0) ; halt(1)), E, (print_message(error, E), halt(1))).
+    (catch(census, E, (print_message(error, E), halt(1))) -> halt(0) ; halt(1)).
 
 census :-
     current_prolog_flag(argv, Args),

@@ -15,9 +15,15 @@
 # bash in the same sandbox (some need a terminal or locales it lacks),
 # with nanofil's middle end off and with -O,
 # each in its own derivation (configurations.nix).
-{ pkgs, filcc }:
+{
+  pkgs,
+  filcc,
+  gallinaCompiler ? null,
+}:
 assert pkgs.bash.version == "5.3p20";
 let
+  helpers = import ./program-check.nix { inherit pkgs; };
+  ccFor = helpers.mkCcSelector { inherit filcc gallinaCompiler; };
   src = pkgs.bash.src;
   workload = ./workloads/bash.sh;
   tests = ./workloads/bash-tests.sh;
@@ -46,44 +52,30 @@ let
   '';
 in
 import ./configurations.nix { inherit pkgs; } "nanofil-bash"
-  {
-    plain = "";
-    O = "-O";
-    gallina = "";
-  }
+  helpers.standardConfigs
   (
     label: opt:
     pkgs.runCommandCC "nanofil-bash-${label}" { inherit src; } ''
-      cc=${
-        import ./nanofil-cc.nix {
-          inherit pkgs filcc;
-          compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
-        }
-      }
+      cc=${ccFor label}
       ref=${reference}
       ${unpack}
       echo "== bash, nanofil ${opt}"
       export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
       make -j$NIX_BUILD_CORES CC=$cc
-      # Compare names, not just counts: no object may come from clang.
-      find . -name '*.o' -printf '%f\n' | sort >../objects
-      sed 's|.*/||' nanofil.log | sort >../compiled
-      test -s ../objects
-      diff -u ../objects ../compiled
-      echo "nanofil compiled every one of $(wc -l <../objects) bash objects"
-      for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
-        rm -rf ../w.nf && mkdir ../w.nf
-        (cd ../w.nf && env $env bash ${workload} ../bash/bash >../nf.out)
-        diff -u $ref/ref.out ../nf.out
-        echo "bash matches filcc's bash on $(grep -c '^### script' $ref/ref.out) scripts ($env)"
-      done
-      cp -r --preserve=timestamps $ref/tree ../ref-tree && chmod -R u+w ../ref-tree
-      (cd ../ref-tree && bash ${tests} . >../ref-tests.log)
-      grep -v '^    |' ../ref-tests.log >../ref-tests
-      bash ${tests} . >../tests.log
-      grep -v '^    |' ../tests.log >../tests
-      diff -u ../ref-tests ../tests || { cat ../ref-tests.log ../tests.log; exit 1; }
-      echo "bash's test suite: $(grep -c ' ok$' ../tests) of $(wc -l <../tests) scripts pass, as with filcc's bash"
-      touch $out
+      ${helpers.checkAllObjects { name = "bash"; }}
+        for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
+          rm -rf ../w.nf && mkdir ../w.nf
+          (cd ../w.nf && env $env bash ${workload} ../bash/bash >../nf.out)
+          diff -u $ref/ref.out ../nf.out
+          echo "bash matches filcc's bash on $(grep -c '^### script' $ref/ref.out) scripts ($env)"
+        done
+        cp -r --preserve=timestamps $ref/tree ../ref-tree && chmod -R u+w ../ref-tree
+        (cd ../ref-tree && bash ${tests} . >../ref-tests.log)
+        grep -v '^    |' ../ref-tests.log >../ref-tests
+        bash ${tests} . >../tests.log
+        grep -v '^    |' ../tests.log >../tests
+        diff -u ../ref-tests ../tests || { cat ../ref-tests.log ../tests.log; exit 1; }
+        echo "bash's test suite: $(grep -c ' ok$' ../tests) of $(wc -l <../tests) scripts pass, as with filcc's bash"
+        touch $out
     ''
   )

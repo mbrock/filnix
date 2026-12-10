@@ -8,9 +8,15 @@
 # suites of jq and oniguruma (whose test programs nanofil compiles too)
 # must pass, with nanofil's middle end off and with -O, each in its own
 # derivation (configurations.nix).
-{ pkgs, filcc }:
+{
+  pkgs,
+  filcc,
+  gallinaCompiler ? null,
+}:
 assert pkgs.jq.version == "1.8.2";
 let
+  helpers = import ./program-check.nix { inherit pkgs; };
+  ccFor = helpers.mkCcSelector { inherit filcc gallinaCompiler; };
   src = pkgs.jq.src;
   workload = ./workloads/jq.sh;
   # The suites print dates in named zones and recurse deeply; Fil-C
@@ -35,41 +41,25 @@ let
   '';
 in
 import ./configurations.nix { inherit pkgs; } "nanofil-jq"
-  {
-    plain = "";
-    gallina = "";
-    O = "-O";
-  }
+  helpers.standardConfigs
   (
     label: opt:
     pkgs.runCommandCC "nanofil-jq-${label}" { inherit src; } ''
-      cc=${
-        import ./nanofil-cc.nix {
-          inherit pkgs filcc;
-          compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
-        }
-      }
+      cc=${ccFor label}
       ref=${reference}/ref.out
       ${unpack}
       echo "== jq, nanofil ${opt}"
       export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
       make -j$NIX_BUILD_CORES CC=$cc
-      # Compare names, not just counts: no object may come from clang.
-      # oniguruma builds in its own directory, so log paths are relative to
-      # either; compare file names, which are unique here.
-      find . -name '*.o' -printf '%f\n' | sort >../objects
-      sed 's|.*/||' nanofil.log | sort -u >../compiled
-      test -s ../objects
-      diff -u ../objects ../compiled
-      echo "nanofil compiled every one of $(wc -l <../objects) jq objects"
-      for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
-        rm -rf ../w.nf && mkdir ../w.nf
-        (cd ../w.nf && env $env bash ${workload} ../jq/jq >../nf.out)
-        diff -u $ref ../nf.out
-        echo "jq matches filcc's jq on $(grep -c '^### jq' $ref) commands ($env)"
-      done
-      make check CC=$cc >check.log 2>&1 || { cat check.log; exit 1; }
-      grep -E '^# (TOTAL|PASS|SKIP|FAIL|ERROR)' check.log
-      touch $out
+      ${helpers.checkAllObjects { name = "jq"; }}
+        for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
+          rm -rf ../w.nf && mkdir ../w.nf
+          (cd ../w.nf && env $env bash ${workload} ../jq/jq >../nf.out)
+          diff -u $ref ../nf.out
+          echo "jq matches filcc's jq on $(grep -c '^### jq' $ref) commands ($env)"
+        done
+        make check CC=$cc >check.log 2>&1 || { cat check.log; exit 1; }
+        grep -E '^# (TOTAL|PASS|SKIP|FAIL|ERROR)' check.log
+        touch $out
     ''
   )

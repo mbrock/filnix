@@ -25,44 +25,10 @@ let
     })
     glibc
     ;
-  nanofilSrc = pkgs.lib.fileset.toSource {
-    root = ../.;
-    fileset = pkgs.lib.fileset.unions [
-      ../bin
-      ../src
-    ];
-  };
-  cc = import ./nanofil-cc.nix {
-    inherit pkgs filcc;
-    src = nanofilSrc;
-  };
+  cc = import ./nanofil-cc.nix { inherit pkgs filcc; };
+  hello = import ./hello.nix { inherit pkgs filcc; };
+  inherit (hello) runAll reference;
   src = pkgs.hello.src;
-  runAll = ''
-    invocations=(
-      "" "-g x" "-t" "--version" "--help" "--bogus" "extra" "-g"
-      "-g Grüße,_мир_→_世界" "--greeting=$(printf 'a%.0s' {1..300})"
-      "-t -g ignored" "--traditional"
-    )
-    run_all() {
-      for a in "''${invocations[@]}"; do
-        echo "### hello $a"
-        LC_ALL=C.UTF-8 ./hello $a 2>&1 && status=0 || status=$?
-        echo "### exit $status"
-      done
-    }
-  '';
-  reference =
-    pkgs.runCommandCC "nanofil-hello-glibc-reference" { inherit src; }
-      ''
-        ${runAll}
-        mkdir ref $out
-        tar -xf $src -C ref --strip-components=1
-        cd ref
-        CC=${filcc}/bin/clang ./configure --disable-nls >configure.log 2>&1 ||
-          { cat configure.log; exit 1; }
-        make -j$NIX_BUILD_CORES >make.log 2>&1 || { cat make.log; exit 1; }
-        run_all >$out/ref.out
-      '';
 in
 pkgs.runCommandCC "nanofil-hello-glibc" { inherit src; } ''
   mkdir $out

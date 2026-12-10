@@ -18,9 +18,15 @@
 # which must match byte for byte, and both builds' coreutils test
 # suite, whose per-test results must be equal: some of the suite's
 # results depend on the builder's file system and limits.
-{ pkgs, filcc }:
+{
+  pkgs,
+  filcc,
+  gallinaCompiler ? null,
+}:
 assert pkgs.coreutils.version == "9.12";
 let
+  helpers = import ./program-check.nix { inherit pkgs; };
+  ccFor = helpers.mkCcSelector { inherit filcc gallinaCompiler; };
   src = pkgs.coreutils.src;
   workload = ./workloads/coreutils.sh;
   unpack = dir: ''
@@ -75,11 +81,7 @@ let
       '';
 in
 import ./configurations.nix { inherit pkgs; } "nanofil-coreutils"
-  {
-    plain = "";
-    gallina = "";
-    O = "-O";
-  }
+  helpers.standardConfigs
   (
     label: opt:
     pkgs.runCommandCC "nanofil-coreutils-${label}"
@@ -88,49 +90,39 @@ import ./configurations.nix { inherit pkgs; } "nanofil-coreutils"
         nativeBuildInputs = [ pkgs.perl ];
       }
       ''
-        cc=${
-          import ./nanofil-cc.nix {
-            inherit pkgs filcc;
-            compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
-          }
-        }
+        cc=${ccFor label}
         (cd $NIX_BUILD_TOP && tar -xf ${reference}/ref.tar)
-        ${unpack "coreutils"}
-        echo "== coreutils, nanofil ${opt}"
-        export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
-        make -j$NIX_BUILD_CORES CC="$cc$(sed -n 's/^CC = [^ ]*//p' Makefile)"
-        w=$NIX_BUILD_TOP/w
-        rm -rf $w && mkdir $w
-        (cd $w && bash ${workload} $NIX_BUILD_TOP/ref/src >../ref.out)
-        for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
+          ${unpack "coreutils"}
+          echo "== coreutils, nanofil ${opt}"
+          export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
+          make -j$NIX_BUILD_CORES CC="$cc$(sed -n 's/^CC = [^ ]*//p' Makefile)"
+          w=$NIX_BUILD_TOP/w
           rm -rf $w && mkdir $w
-          (cd $w && env $env bash ${workload} $NIX_BUILD_TOP/coreutils/src >../nf.out)
-          diff -u $NIX_BUILD_TOP/ref.out $NIX_BUILD_TOP/nf.out
-          echo "coreutils matches filcc's on $(grep -c '^### exit' $NIX_BUILD_TOP/ref.out) commands ($env)"
-        done
-        (cd $NIX_BUILD_TOP/ref && ${testSuite "$NIX_BUILD_TOP/ref.results"})
-        ${testSuite "$NIX_BUILD_TOP/nf.results"}
-        # The same tests, and none worse in nanofil's build: FAIL, ERROR,
-        # XPASS or SKIP where filcc's had another result. Under load,
-        # filcc's run fails or skips a test now and then that nanofil's
-        # passes (pwd-long.sh, tail/pipe-f.sh); that is not a difference.
-        awk 'NR == FNR { r[$2] = $1; next } { n[$2] = $1 }
-          END {
-            for (t in r) if (!(t in n)) { print "only in filcc results: " t; bad = 1 }
-            for (t in n) {
-              if (!(t in r)) { print "only in nanofil results: " t; bad = 1 }
-              else if (n[t] != r[t] && n[t] ~ /^(FAIL|ERROR|XPASS|SKIP):$/) { print "nanofil " n[t] " " t ", filcc " r[t]; bad = 1 }
-              else if (n[t] != r[t]) print "filcc " r[t] " " t ", nanofil " n[t] " (not counted)"
-            }
-            exit bad
-          }' $NIX_BUILD_TOP/ref.results $NIX_BUILD_TOP/nf.results
-        echo "coreutils' test suite: $(awk '{print $1}' $NIX_BUILD_TOP/nf.results | sort | uniq -c | tr -s ' \n' ' '), none worse than filcc's"
-        # Compare names, not just counts: no object may come from clang.
-        find . -name '*.o' -printf '%f\n' | sort >../objects
-        sed 's|.*/||' nanofil.log | sort -u >../compiled
-        test -s ../objects
-        diff -u ../objects ../compiled
-        echo "nanofil compiled every one of $(wc -l <../objects) coreutils objects"
-        touch $out
+          (cd $w && bash ${workload} $NIX_BUILD_TOP/ref/src >../ref.out)
+          for env in "" "FUGC_SCRIBBLE=1 FUGC_VERIFY=1"; do
+            rm -rf $w && mkdir $w
+            (cd $w && env $env bash ${workload} $NIX_BUILD_TOP/coreutils/src >../nf.out)
+            diff -u $NIX_BUILD_TOP/ref.out $NIX_BUILD_TOP/nf.out
+            echo "coreutils matches filcc's on $(grep -c '^### exit' $NIX_BUILD_TOP/ref.out) commands ($env)"
+          done
+          (cd $NIX_BUILD_TOP/ref && ${testSuite "$NIX_BUILD_TOP/ref.results"})
+          ${testSuite "$NIX_BUILD_TOP/nf.results"}
+          # The same tests, and none worse in nanofil's build: FAIL, ERROR,
+          # XPASS or SKIP where filcc's had another result. Under load,
+          # filcc's run fails or skips a test now and then that nanofil's
+          # passes (pwd-long.sh, tail/pipe-f.sh); that is not a difference.
+          awk 'NR == FNR { r[$2] = $1; next } { n[$2] = $1 }
+            END {
+              for (t in r) if (!(t in n)) { print "only in filcc results: " t; bad = 1 }
+              for (t in n) {
+                if (!(t in r)) { print "only in nanofil results: " t; bad = 1 }
+                else if (n[t] != r[t] && n[t] ~ /^(FAIL|ERROR|XPASS|SKIP):$/) { print "nanofil " n[t] " " t ", filcc " r[t]; bad = 1 }
+                else if (n[t] != r[t]) print "filcc " r[t] " " t ", nanofil " n[t] " (not counted)"
+              }
+              exit bad
+            }' $NIX_BUILD_TOP/ref.results $NIX_BUILD_TOP/nf.results
+          echo "coreutils' test suite: $(awk '{print $1}' $NIX_BUILD_TOP/nf.results | sort | uniq -c | tr -s ' \n' ' '), none worse than filcc's"
+          ${helpers.checkAllObjects { name = "coreutils"; }}
+          touch $out
       ''
   )
