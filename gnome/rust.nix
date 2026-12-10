@@ -33,6 +33,7 @@
   autoPatchelfHook,
   zlib,
   python3,
+  rustPlatform,
   # The Fil-C C compiler (the staging cc wrapper) and its filc0 LLVM.
   filcc,
   filc0,
@@ -97,6 +98,14 @@ let
       # as Fil-C clang does, so they keep their capabilities (tests.c-abi).
       ./patches/rust-1.90.0-filc-c-abi-pointers.patch
     ];
+
+    # std's vendored libc gets the epoll_event layout of Fil-C's glibc too.
+    # std itself makes no epoll calls, so this matters only to code that
+    # reaches this libc through rustc_private. The native compiler shares the
+    # crate and makes no epoll calls either.
+    postPatch = ''
+      python3 -I ${./rust-crates.py} in-place libc vendor/libc-0.2.174
+    '';
 
     nativeBuildInputs = [ python3 ];
 
@@ -175,6 +184,7 @@ let
     passthru.tests = {
       filrustc = filrustcTests finalAttrs.finalPackage;
       c-abi = cAbiTests finalAttrs.finalPackage;
+      epoll = epollTests;
     };
   });
 
@@ -210,6 +220,42 @@ let
       done
       cp out2 $out
     '';
+
+  # A program that registers a pipe with epoll under a key, through the libc
+  # crate and through rustix 1.1 and 0.38, and reads the key back from
+  # epoll_wait (./tests/rust-epoll). cargo builds it as any program is
+  # built, through rustcDispatch, so it checks the crates' rewritten
+  # epoll_event and rustix's libc backend; with the kernel's packed layout
+  # the key comes back from the wrong bytes.
+  epollVendor = rustPlatform.fetchCargoVendor {
+    name = "filc-epoll-check";
+    src = ./tests/rust-epoll;
+    hash = "sha256-AunRmHCCSbU34CftgBx0LHc4MWnx025acFz1vWocZTw=";
+  };
+  epollTests = stdenv.mkDerivation {
+    name = "filc-rustc-epoll-tests";
+    src = ./tests/rust-epoll;
+    env = {
+      RUSTC = "${rustc}/bin/rustc";
+      RUSTC_WRAPPER = "${rustcDispatch}";
+      CARGO_BUILD_TARGET = "x86_64-unknown-linux-gnu";
+      CARGO_NET_OFFLINE = "true";
+    };
+    buildPhase = ''
+      export HOME=$TMPDIR
+      mkdir -p .cargo
+      cat > .cargo/config.toml <<EOF
+      [source.crates-io]
+      replace-with = "vendored-sources"
+      [source.vendored-sources]
+      directory = "${epollVendor}/source-registry-0"
+      EOF
+      ${dist}/bin/cargo build --release --frozen
+      FILC_EXIT_ON_PANIC=1 target/x86_64-unknown-linux-gnu/release/filc-epoll-check > log
+      cat log
+    '';
+    installPhase = "cp log $out";
+  };
 
   # Upstream's Fil-Rust suite, laid out as run-tests expects a fil-c
   # checkout: rust-build/filrustc is the compiler, build/bin/filcc its
@@ -255,14 +301,55 @@ let
 
   # cargo's RUSTC_WRAPPER: cargo calls it as `wrapper rustc args...`.
   # Host units get the native release and the native cc.
+  #
+  # Target units also get two fixes that every Fil-C Rust program needs,
+  # whatever versions of the crates it locks. rustix uses its libc backend
+  # (`--cfg rustix_use_libc`, which cargo's `--print cfg` query passes on to
+  # rustix's build script), since its linux_raw backend makes system calls
+  # with Intel-syntax inline assembly, which traps under Fil-C. And the libc
+  # crate and rustix compile from a copy that ./rust-crates.py rewrites so
+  # that struct epoll_event is laid out as Fil-C's glibc declares it; the
+  # copy goes next to the unit's outputs, and --remap-path-prefix keeps the
+  # original paths in the binary.
   rustcDispatch = writeShellScript "rustc-dispatch" ''
     shift
+    target=
     for a in "$@"; do
       case "$a" in
-        --target | --target=*) exec ${rustc}/bin/rustc "$@" ;;
+        --target | --target=*) target=1 ;;
       esac
     done
-    exec ${dist}/bin/rustc "$@" -C linker=${stdenv.cc}/bin/cc
+    [ -n "$target" ] || exec ${dist}/bin/rustc "$@" -C linker=${stdenv.cc}/bin/cc
+    case "''${CARGO_PKG_NAME-}" in
+      libc | rustix) ;;
+      *) exec ${rustc}/bin/rustc "$@" --cfg rustix_use_libc ;;
+    esac
+    src=$(${coreutils}/bin/realpath -m "$CARGO_MANIFEST_DIR") out=''${TMPDIR:-/tmp} prev=
+    for a in "$@"; do
+      [ "$prev" = --out-dir ] && out=$a
+      prev=$a
+    done
+    copy=$out/filc-crates/$CARGO_PKG_NAME-$CARGO_PKG_VERSION-$(printf %s "$src ${builtins.hashFile "sha256" ./rust-crates.py}" | ${coreutils}/bin/sha256sum | ${coreutils}/bin/cut -c1-16)
+    args=() rewritten=
+    for a in "$@"; do
+      case "$a" in
+        *.rs)
+          abs=$(${coreutils}/bin/realpath -m "$a")
+          case "$abs" in "$src"/*) a=$copy''${abs#"$src"} rewritten=1 ;; esac
+          ;;
+      esac
+      args+=("$a")
+    done
+    # rustix's build script probes the compiler with programs on stdin.
+    if [ -z "$rewritten" ]; then
+      for a in "$@"; do
+        [ "$a" = - ] && exec ${rustc}/bin/rustc "$@" --cfg rustix_use_libc
+      done
+      echo "rustc-dispatch: no source of $CARGO_PKG_NAME under $src in: $*" >&2
+      exit 1
+    fi
+    ${python3}/bin/python3 -I ${./rust-crates.py} copy "$CARGO_PKG_NAME" "$src" "$copy" || exit
+    exec ${rustc}/bin/rustc "''${args[@]}" --cfg rustix_use_libc --remap-path-prefix "$copy=$src"
   '';
 in
 {
