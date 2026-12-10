@@ -443,6 +443,11 @@
             nanofil-backend-crane = import ./nanofil/nix/backend-crane.nix {
               inherit pkgs;
             };
+            # Proof-certified SFI soundness proofs and extracted ELF64 verifier
+            # (nanofil/docs/sfi.md) on nanofil's pinned Rocq 9.3.0.
+            nanofil-sfi = import ./nanofil/nix/sfi.nix {
+              inherit pkgs;
+            };
             # λANF through AnfLower.v against ocamlopt (nanofil/docs/lambda-anf.md,
             # M2). It builds CertiRocq, so it runs only when asked.
             nanofil-anf-lower = import ./nanofil/nix/anf-lower.nix {
@@ -1021,6 +1026,7 @@
           packages.${system} = {
             inherit projeny;
             devtools = devtoolsFor pkgs;
+            nanofil-sfi = import ./nanofil/nix/sfi.nix { inherit pkgs; };
           };
           formatter.${system} = pkgs.nixfmt;
           devShells.${system}.default = devShellFor pkgs projeny;

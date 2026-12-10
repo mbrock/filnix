@@ -18,7 +18,7 @@
 { pkgs, filcc }:
 let
   certirocq = import ./certirocq-anf.nix { inherit pkgs; };
-  inherit (certirocq) coq ocamlPackages;
+  inherit (certirocq) rocq ocamlPackages;
   src = pkgs.lib.fileset.toSource {
     root = ../.;
     fileset = pkgs.lib.fileset.unions [
@@ -32,13 +32,14 @@ in
 pkgs.runCommandCC "nanofil-anf-lower"
   {
     nativeBuildInputs = [
-      coq.coq
+      rocq.rocq-core
       ocamlPackages.ocaml
       ocamlPackages.findlib
       pkgs.python3
     ];
     buildInputs = [
       certirocq
+      rocq.stdlib
       ocamlPackages.zarith
     ];
   }
@@ -48,9 +49,10 @@ pkgs.runCommandCC "nanofil-anf-lower"
     chmod -R u+w nanofil
     cd nanofil
     patchShebangs anf/lower/tests
-    export ROCQPATH=${certirocq}/lib/coq/9.1/user-contrib''${COQPATH:+:$COQPATH}''${ROCQPATH:+:$ROCQPATH}
+    export ROCQPATH=${certirocq}/lib/coq/9.3/user-contrib:${rocq.stdlib}/lib/coq/9.3/user-contrib''${COQPATH:+:$COQPATH}''${ROCQPATH:+:$ROCQPATH}
     unset COQPATH
-    export OCAMLPATH=${certirocq}/lib/ocaml/4.14.4/site-lib''${OCAMLPATH:+:$OCAMLPATH}
+    export OCAMLPATH=${certirocq}/lib/ocaml/${ocamlPackages.ocaml.version}/site-lib''${OCAMLPATH:+:$OCAMLPATH}
+    export CAML_LD_LIBRARY_PATH=${certirocq}/lib/ocaml/${ocamlPackages.ocaml.version}/site-lib/stublibs''${CAML_LD_LIBRARY_PATH:+:$CAML_LD_LIBRARY_PATH}
     (ulimit -s 1048576) || { echo "the gate needs a 1 GB stack; this builder's hard limit is $(ulimit -Hs) KB"; exit 1; }
     export CERTIROCQ_SRC=${certirocq.src} FILCC=${filcc}/bin/clang ANF_WORK=$PWD/work
     python3 tests/watch.py --label anf-gate --warn-after 1200 --timeout 3600 -- \

@@ -8,41 +8,7 @@
  Require Import compcert.lib.Maps.
  From Stdlib Require Import ZArith.
  Require Import Common.Common Common.compM Common.Pipeline_utils.
-@@ -12,7 +10,6 @@
- From MetaRocq.Erasure Require Import EAst Erasure.
- From MetaRocq.ErasurePlugin Require Import Erasure.
- From MetaRocq.Utils Require Import MRString.
--From CertiRocq Require Import metarocq_pipeline.
- Import Monads.
- Import MonadNotation.
- Import ListNotations.
-@@ -69,7 +66,7 @@
- 
-   Program Definition erase_program (econf : Erasure.erasure_configuration) imap
-           (p : Ast.Env.program) : EAst.global_declarations * EAst.term :=
--    run_erase_program (map (fun pr => (fst pr).(prim_name)) prims) econf (imap, p) _.
-+    run_erase_program econf (imap, p) _.
-   Next Obligation.
-     split.
-     now eapply assume_wellformed_inductives_mapping.
-@@ -93,28 +90,19 @@
-     p <- (if direct o
-           then compile_LambdaANF_ANF next_id prims p
-           else compile_LambdaANF_CPS next_id prims p) ;;
--    if debug then compile_LambdaANF_debug next_id p  (* For debugging intermediate states of the λanf pipeline *)
-+    if debug then compile_LambdaANF_debug next_id p
-     else compile_LambdaANF next_id p.
- 
--
- End Pipeline.
- 
- Definition next_id := 100%positive.
- 
--(** * The main CertiRocq pipeline, with MetaRocq's erasure and C-code generation *)
--
- Definition pipeline (p : Template.Ast.Env.program) :=
-   let genv := fst p in
-   '(prs, next_id) <- register_prims next_id genv.(Ast.Env.declarations) ;;
+@@ -109,12 +107,6 @@
    p <- CertiRocq_pipeline next_id prs false p ;;
    compile_Clight prs p.
  
@@ -55,44 +21,7 @@
  Definition default_opts : Options :=
    {| erasure_config := Erasure.default_erasure_config;
       inductives_mapping := [];
-@@ -133,14 +121,14 @@
- Definition make_opts
-            (erasure_config : Erasure.erasure_configuration)
-            (im : EProgram.inductives_mapping)
--           (cps : bool)                              (* CPS or direct *)
--           (args : nat)                              (* number of C args *)
--           (anf_variant : nat)                       (* λ_ANF pipeline variant *)
--           (o_level : nat)                           (* optimization level *)
--           (time : bool) (time_anf : bool)           (* timing options *)
--           (debug : bool)                            (* Debug log *)
--           (toplevel_name : string)                  (* Name of the toplevel function ("body" by default) *)
--           (prims : list primitive)  (* list of extracted constants *)
-+           (cps : bool)
-+           (args : nat)
-+           (anf_variant : nat)
-+           (o_level : nat)
-+           (time : bool) (time_anf : bool)
-+           (debug : bool)
-+           (toplevel_name : string)
-+           (prims : list primitive)
-   : Options :=
-   {| erasure_config := erasure_config;
-      inductives_mapping := im;
-@@ -155,13 +143,9 @@
-      Pipeline_utils.body_name := toplevel_name;
-      prims :=  prims |}.
- 
--
- Definition compile (opts : Options) (p : Template.Ast.Env.program) :=
-   run_pipeline _ _ opts p pipeline.
- 
--
--(** * For compiling to λ_ANF and printing out the code *)
--
- Definition show_IR (opts : Options) (p : Template.Ast.Env.program) : (error string * string) :=
-   let genv := fst p in
-   let ir_term p :=
-@@ -175,12 +159,3 @@
+@@ -175,12 +167,3 @@
      (Ret (cps_show.show_exp nenv cenv false e), log)
    | Err s => (Err s, log)
    end.
@@ -105,19 +34,8 @@
 -  | Ret p => (Ret (String.parse (binary_of_module p)), log)
 -  | Err s => (Err s, log)
 -  end.
---- a/theories/LambdaBox_to_LambdaANF/cps.v
-+++ b/theories/LambdaBox_to_LambdaANF/cps.v
-@@ -240,7 +240,7 @@
- 
-         (* These should not occur *)
- 
--        | EAst.tBox => failwith "Box"
-+        | EAst.tBox => x <- get_named_str "x" ;; ret (Econstr x default_tag nil (Eapp k kon_tag (x::nil)))
-         | EAst.tVar _ => failwith "Var"
-         | EAst.tEvar _ _ => failwith "Evar"
-         | EAst.tCoFix _ _ => failwith "CoFix"
---- a/theories/Extraction/extraction.v
-+++ b/theories/Extraction/extraction.v
+--- a/plugins/plugin/extraction.v
++++ b/plugins/plugin/extraction.v
 @@ -110,8 +110,7 @@
           Erasure.default_dearging_config
           Glue.glue.generate_glue
@@ -128,173 +46,168 @@
  
  Recursive Extraction Library Ascii.
  Recursive Extraction Library BinPos.
---- a/theories/_CoqProject
-+++ b/theories/_CoqProject
-@@ -4,7 +4,6 @@
- -R LambdaBox_to_LambdaANF CertiRocq.LambdaBox_to_LambdaANF
- -R ../libraries         CertiRocq.Libraries
- -R Codegen              CertiRocq.Codegen
---R CodegenWasm          CertiRocq.CodegenWasm
- -R Glue                 CertiRocq.Glue
- -R Extraction           CertiRocq.extraction
- -R ExtractionVanilla    CertiRocq.extraction_vanilla
-@@ -90,24 +89,11 @@
- Codegen/LambdaANF_to_Clight_stack.v
- Codegen/toplevel.v
- 
--# CodegenWasm
--CodegenWasm/LambdaANF_to_Wasm_restrictions.v
--CodegenWasm/LambdaANF_to_Wasm_primints.v
--CodegenWasm/LambdaANF_to_Wasm.v
--CodegenWasm/LambdaANF_to_Wasm_utils.v
--CodegenWasm/LambdaANF_to_Wasm_correct.v
--CodegenWasm/LambdaANF_to_Wasm_primints_correct.v
--CodegenWasm/LambdaANF_to_Wasm_typing.v
--CodegenWasm/LambdaANF_to_Wasm_instantiation.v
--CodegenWasm/toplevel.v
--CodegenWasm/toplevel_theorem.v
- 
- # Glue
- Glue/glue_utils.v
- Glue/glue.v
- 
- # Compiler
--Compiler/metarocq_pipeline.v
- Compiler/pipeline.v
--Compiler/correctness.v
- 
---- a/plugins/manifests/plugin-manifest
-+++ b/plugins/manifests/plugin-manifest
-@@ -99,6 +99,7 @@
- MSetInterface
- MSetFacts
- MSetDecide
-+MSetList
- MSetAVL
- MSetProperties
- FMapList
-@@ -114,7 +115,6 @@
- MROption
- MRList
- MRProd
--SemiLattice
- ReflectEq
- MRCompare
- Number0
-@@ -136,10 +136,7 @@
- Kernames
- Reflect
- Transform
--NonEmptyLevelExprSet
--UnivConstraintType
- Universes0
--PCUICGlobalEnv
- All_Forall
- BasicAst
- Primitive :: cplugin
-@@ -174,17 +171,7 @@
- MonadExc :: plugin
- 
- Ssrbool
--MRInstances
--Common0
--Interfaces
--HornClauses
--InitialSemilattice
--HornSemilatticeEquiv
--Model
--Models
--PartialLoopChecking
--Deciders
--UnivLoopChecking
-+WGraph
- UGraph0
- PCUICPrimitive
- PCUICAst
-@@ -240,9 +227,6 @@
- ERemapInductives
- EBeta
- ECoInductiveToInductive
--EImplementBox
--EImplementLazyForce
--EConstantsToValues
- ETransform
- Erasure0
- 
-@@ -261,7 +245,7 @@
- Map_util
- CompM
- Term0
--Common1
-+Common0
- Term_util
- Cps_show
- State
-@@ -300,7 +284,6 @@
- Memtype
- Memdata
- Memory
--Memory0 :: plugin
- Globalenvs
- Clight
- PrintAST
-@@ -314,25 +297,8 @@
- Merge_dup_funs
- Toplevel
- Toplevel0
--Ssrnat :: plugin
--Eqtype :: plugin
--Seq :: plugin
--Numerics :: plugin
--Bytes :: plugin
--Leb128 :: plugin
--Simd :: plugin
--Datatypes0 :: plugin
--Common2 :: plugin
--Datatypes_properties :: plugin
--List_extra :: plugin
--Binary_format_printer :: plugin
--LambdaANF_to_Wasm_restrictions :: plugin
--LambdaANF_to_Wasm_primints :: plugin
--LambdaANF_to_Wasm :: plugin
--Toplevel1 :: plugin
- Glue_utils
- Glue
--Metarocq_pipeline
- Pipeline
- Plugin_utils :: cplugin
- Certirocq
---- a/plugins/plugin/g_certirocq.mlg
-+++ b/plugins/plugin/g_certirocq.mlg
-@@ -1,3 +1,3 @@
- #define CERTIROCQ_PLUGIN_NAME "rocq-certirocq.plugin"
--#define CERTIROCQ_HAS_WASM 1
-+#define CERTIROCQ_HAS_WASM 0
- #include "../common/certirocq_commands.mlg"
 --- a/plugins/plugin/certirocq.ml
 +++ b/plugins/plugin/certirocq.ml
-@@ -262,6 +262,7 @@
- let make_unsafe_passes b =
-   let open Erasure0 in
-   { cofix_to_lazy = b;
-+    inlining = b;
-     unboxing = b;
-     betared = b;
-     inductives_extraction = b }
-@@ -283,7 +284,6 @@
-       Erasure0.({
-         enable_typed_erasure = opts.typed_erasure;
-         enable_unsafe = if opts.unsafe_erasure then all_unsafe_passes else no_unsafe_passes;
--        inlining = not (opts.no_inlining);
-         dearging_config = default_dearging_config;
-         inlined_constants = get_global_inlinings_mapping ();
-         extracted_inductives = Obj.magic opts.extracted_inductives; (* kername and list representation are the same *)
-@@ -909,7 +909,7 @@
-     let term = quote ~opaque_access opts gr in
-     let debug = opts.debug in
-     let options = make_pipeline_options opts in
+@@ -915,27 +915,8 @@
+     Printf.fprintf f "%s" s;
+     close_out f
+ 
+-  let compile_wasm ~opaque_access opts gr =
+-    let term = quote ~opaque_access opts gr in
+-    let debug = opts.debug in
+-    let options = make_pipeline_options opts in
 -    let p = Pipeline.compile_Wasm options (Obj.magic term) in
-+    let p = failwith "Wasm disabled" in
-     match p with
-     | (CompM.Ret prg, dbg) ->
-       debug_msg debug "Finished compiling, printing to file.";
+-    match p with
+-    | (CompM.Ret prg, dbg) ->
+-      debug_msg debug "Finished compiling, printing to file.";
+-      let time = Unix.gettimeofday() in
+-      let suff = opts.ext in
+-      let fname = opts.filename in
+-      let file = fname ^ suff ^ ".wasm" in
+-      print_to_file_no_nl (string_of_bytestring prg) file;
+-      let time = (Unix.gettimeofday() -. time) in
+-      debug_msg debug (Printf.sprintf "Printed to file %s in %f s.." file time);
+-      debug_msg debug "Pipeline debug:";
+-      debug_msg debug (string_of_bytestring dbg)
+-    | (CompM.Err s, dbg) ->
+-      debug_msg debug "Pipeline debug:";
+-      debug_msg debug (string_of_bytestring dbg);
+-      CErrors.user_err Pp.(str "compile_wasm" ++ (str "Could not compile: " ++ (pr_string s) ++ str "\n"))
++  let compile_wasm ~opaque_access:_ _opts _gr =
++    CErrors.user_err Pp.(str "compile_wasm is not enabled in this build\n")
+ 
+ 
+   (* Quote Coq inductive type *)
+--- a/theories/dune
++++ b/theories/dune
+@@ -3,30 +3,17 @@
+ (rocq.theory
+  (name CertiRocq)
+  (package rocq-certirocq)
++ (mode vo)
+  ; Nested inductive types do not need All schemes, as in MetaRocq.
+  ; The proofs still end many tactics with "...", deprecated since Rocq 9.2.
+  (flags (:standard -w -register-all -w -deprecated-end-tac))
+- ; Unfinished developments, not built
+- (modules
+-  :standard
+-  \
+-  Codegen.LambdaANF_to_Clight_correct
+-  LambdaANF.ctx_approx
+-  LambdaANF.tags)
+  (theories
+   Stdlib
+   Ltac2
+   Flocq
+-  MenhirLib
+   compcert
+   Equations
+   ExtLib
+-  HB
+-  elpi
+-  elpi_elpi
+-  mathcomp.boot
+-  parseque
+-  Wasm
+   MetaRocq.Utils
+   MetaRocq.Common
+   MetaRocq.Template
+--- a/plugins/plugin/dune
++++ b/plugins/plugin/dune
+@@ -5,17 +5,17 @@
+  (prelude extraction)
+  (extracted_modules
+   All_Forall anf anf_convert_env Archi Ascii AST Ast0 AstCommon AstUtils
+-  BasicAst Basics Binary binary_format_printer BinarySingleNaN BinInt
+-  BinNat BinNums BinPos BinPosDef Bits Bool Byte Byte0 ByteCompare bytes
++  BasicAst Basics Binary BinarySingleNaN BinInt
++  BinNat BinNums BinPos BinPosDef Bits Bool Byte Byte0 ByteCompare
+   bytestring Classes1 classes2 Clight closure_conversion Common0 common1
+-  common2 compM config0 Cop Coqlib0 cps cps_show CRelationClasses Csyntax
+-  ctx Ctypes Ctypesdefs Datatypes datatypes0 datatypes_properties
++  compM config0 Cop Coqlib0 cps cps_show CRelationClasses Csyntax
++  ctx Ctypes Ctypesdefs Datatypes
+   dead_param_elim DecidableClass DecidableType Deciders Decimal EAst
+   EAstUtils EBeta ECoInductiveToInductive EConstantsToValues
+   EConstructorsAsBlocks ECSubst EEnvMap EEtaExpanded EGlobalEnv
+   EImplementBox EImplementLazyForce EInduction EInlineProjections
+   EInlining ELiftSubst Environment EnvironmentTyping EnvMap
+-  EOptimizePropDiscr EPretty EPrimitive EProgram EqDecInstances eqtype
++  EOptimizePropDiscr EPretty EPrimitive EProgram EqDecInstances
+   Equalities Erasure Erasure0 ErasureFunction ErasureFunctionProperties
+   ERemapInductives ERemoveParams EReorderCstrs Errors0 ESpineView
+   EtaExpand ETransform EUnboxing eval EWcbvEval EWellformed ExAst Extract
+@@ -24,14 +24,13 @@
+   HornClauses HornSemilatticeEquiv identifiers IEEE754_extra Init
+   InitialSemilattice inline inline_letapp Int0 IntDef Integers Interfaces
+   Kernames lambda_lifting LambdaANF_to_Clight LambdaANF_to_Clight_stack
+-  LambdaANF_to_Wasm LambdaANF_to_Wasm_primints
+-  LambdaANF_to_Wasm_restrictions leb128 List0 list_extra List_util
+-  ListDef Logic0 map_util Maps maps_util Memdata Memory memory0 Memtype
++  List0 List_util
++  ListDef Logic0 map_util Maps maps_util Memdata Memory Memtype
+   merge_dup_funs metarocq_pipeline Model Models Monad0 monad_utils
+   MonadExc MonadState MRClasses MRCompare MRInstances MRList MROption
+   MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide MSetFacts
+   MSetInterface MSetProperties MSetRBT Nat0 NatDef
+-  NonEmptyLevelExprSet Number0 numerics Optimize OptimizeCorrectness
++  NonEmptyLevelExprSet Number0 Optimize OptimizeCorrectness
+   OptimizePropDiscr OptionMonad OrderedType0 OrderedTypeAlt Orders
+   OrdersEx OrdersFacts OrdersLists OrdersTac PartialLoopChecking PCUICAst
+   PCUICAstUtils PCUICCases PCUICEqualityDec PCUICErrors PCUICExpandLets
+@@ -39,10 +38,10 @@
+   PCUICSafeReduce PCUICSafeRetyping PCUICTransform PCUICTyping PCUICWfEnv
+   PCUICWfEnvImpl PeanoNat pipeline Pipeline_utils POrderedType PosDef
+   PrimFloat PrimInt63 Primitive PrimString PrimStringAxioms Reflect
+-  ReflectEq rename ResultMonad Round SemiLattice seq set_util Show
+-  shrink_cps Signature simd Smallstep SpecFloat Specif ssrbool ssrnat
++  ReflectEq rename ResultMonad Round SemiLattice set_util Show
++  shrink_cps Signature Smallstep SpecFloat Specif ssrbool
+   state StateMonad String0 TemplateEnvMap TemplateProgram TemplateToPCUIC
+-  term0 term_util toplevel toplevel0 toplevel1 Transform Typing0 uGraph0
++  term0 term_util toplevel toplevel0 Transform Typing0 uGraph0
+   Uint63Axioms uncurry UnivConstraintType Universes0 UnivLoopChecking
+   Utils Values0 Vector VectorDef Wf ZArith_dec Zbits Zpower)
+  (theories
+@@ -50,16 +49,9 @@
+   Stdlib
+   Ltac2
+   Flocq
+-  MenhirLib
+   compcert
+   Equations
+   ExtLib
+-  HB
+-  elpi
+-  elpi_elpi
+-  mathcomp.boot
+-  parseque
+-  Wasm
+   MetaRocq.Utils
+   MetaRocq.Common
+   MetaRocq.Template
+@@ -107,6 +99,7 @@
+ (rocq.theory
+  (name CertiRocq.Plugin)
+  (package rocq-certirocq)
++ (mode vo)
+  (modules Loader RocqMsgFFI PrimInt63 PrimFloats PrimString GMP CertiRocq)
+  (plugins rocq-certirocq.plugin)
+  (theories
+@@ -114,16 +107,9 @@
+   Stdlib
+   Ltac2
+   Flocq
+-  MenhirLib
+   compcert
+   Equations
+   ExtLib
+-  HB
+-  elpi
+-  elpi_elpi
+-  mathcomp.boot
+-  parseque
+-  Wasm
+   MetaRocq.Utils
+   MetaRocq.Common
+   MetaRocq.Template

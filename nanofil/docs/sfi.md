@@ -136,11 +136,14 @@ Inside Rocq itself, `SfiIrTest.v` proves four theorems by `vm_compute`: `demo_sf
 
 ## 6. Building, running, and verifying
 
-All SFI tools and proofs build from `nanofil/anf/lower/` using the same Rocq 9.1 + OCaml + Zarith environment as `nanofil/rocq/backend/`:
+All SFI tools and proofs build on nanofil's pinned Rocq 9.3.0 + OCaml 5.5.2 + Zarith toolchain ([rocq-packages.nix](../nix/rocq-packages.nix)). You can build the verified derivation directly with Nix (`nix build .#nanofil-sfi` on macOS or `nix build .#checks.x86_64-linux.nanofil-sfi` on Linux), or load the local shell environment and build from `nanofil/anf/lower/`:
 
 ```sh
-# Build the lowering CLI (anf-lower), the standalone verifier (anf-sfi-verify),
-# the Rocq soundness proof (AnfSfiSound.vo), and the SfiIr kernel test (SfiIrTest.vo):
+# Load the pinned Rocq 9.3.0 + OCaml + Zarith environment:
+PE_THEORIES=1 . nanofil/rocq/scripts/glibc-tools/env.sh
+
+# Build the lowering CLI (anf-lower), the standalone verifiers
+# (anf-sfi-verify, anf-sfi-verify-elf), and all SFI Rocq proofs:
 make -C nanofil/anf/lower all sfi
 
 # Emit a verified, directly linked ELF shared object (no GNU as or ld):
