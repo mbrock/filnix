@@ -610,12 +610,17 @@ Definition canonical_nop_patterns : list (list Z) :=
    [144]].
 
 Definition match_nop_len (bs : list Z) : option nat :=
-  let fix go (ps : list (list Z)) : option nat :=
-    match ps with
-    | [] => None
-    | p :: r => if list_prefix_eqb p bs then Some (length p) else go r
-    end in
-  go canonical_nop_patterns.
+  match bs with
+  | 144 :: _ => Some 1%nat
+  | 102 :: _ | 15 :: 31 :: _ =>
+      let fix go (ps : list (list Z)) : option nat :=
+        match ps with
+        | [] => None
+        | p :: r => if list_prefix_eqb p bs then Some (length p) else go r
+        end in
+      go canonical_nop_patterns
+  | _ => None
+  end.
 
 (** ## Symbolic Context Resolution *)
 

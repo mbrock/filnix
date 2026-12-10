@@ -59,15 +59,16 @@ Definition rd64 (off : Z) : Z :=
 
 Definition rd_s32 (off : Z) : Z := sign_ext32 (rd32 off).
 
-Definition read_slice (off : Z) (k : nat) : list Z :=
-  let fix go (n : nat) (p : Z) (acc : list Z) : list Z :=
-    match n with
-    | O => rev acc
-    | S n' =>
-        if (0 <=? p) && (p <? img_len) then go n' (p + 1) (rd8 p :: acc)
-        else rev acc
+Definition byte_mask : Z := 255.
+
+Definition read_slice_fast (pos hi : Z) : list Z :=
+  let n := Z.to_nat (Z.min 12 (hi - pos)) in
+  let fix go (k : nat) (p : Z) (acc : list Z) : list Z :=
+    match k with
+    | O => acc
+    | S k' => go k' (p - 1) (Z.land (img_b p) byte_mask :: acc)
     end in
-  go k off [].
+  go n (pos + Z.of_nat n - 1) [].
 
 Definition match_bytes_at (off : Z) (pat : list Z) : bool :=
   let fix go (p : Z) (bs : list Z) : bool :=
@@ -181,10 +182,59 @@ Definition parse_shdrs (shoff shnum shstrndx : Z) : option (list shdr_info) :=
         end in
       go (Z.to_nat shnum) 0 [].
 
-Definition allowed_sec_name (nm : string) : bool :=
-  existsb (String.eqb nm)
-    [".hash"; ".dynsym"; ".dynstr"; ".rela.dyn"; ".rodata"; ".text"; ".plt";
-     ".data.rel.ro"; ".got"; ".dynamic"; ".data"; ".bss"; ".shstrtab"]%string.
+Definition expected_sec_flags (nm : string) : option Z :=
+  if existsb (String.eqb nm) [".hash"; ".dynsym"; ".dynstr"; ".rela.dyn"; ".rodata"]%string then Some 2
+  else if existsb (String.eqb nm) [".text"; ".plt"]%string then Some 6
+  else if existsb (String.eqb nm) [".data.rel.ro"; ".got"; ".dynamic"; ".data"; ".bss"]%string then Some 3
+  else if String.eqb nm ".shstrtab"%string then Some 0
+  else None.
+
+Definition allowed_sec_header (s : shdr_info) : bool :=
+  match expected_sec_flags (sh_name s) with
+  | Some fl => sh_flags s =? fl
+  | None => false
+  end.
+
+Definition no_dup_sec_names (secs : list shdr_info) : bool :=
+  let fix go (l : list shdr_info) (seen : smap bool) : bool :=
+    match l with
+    | [] => true
+    | s :: r =>
+        match sm_find (sh_name s) seen with
+        | Some true => false
+        | _ => go r (sm_add (sh_name s) true seen)
+        end
+    end in
+  go secs sm_empty.
+
+Definition ranges_disjoint (rs : list (Z * Z)) : bool :=
+  let fix check_one (a b : Z) (l : list (Z * Z)) : bool :=
+    match l with
+    | [] => true
+    | (c, d) :: r => ((b <=? c) || (d <=? a)) && check_one a b r
+    end in
+  let fix go (l : list (Z * Z)) : bool :=
+    match l with
+    | [] => true
+    | (a, b) :: r => (a <? b) && check_one a b r && go r
+    end in
+  go rs.
+
+Definition insert_range (r : Z * Z) (l : list (Z * Z)) : list (Z * Z) :=
+  let fix go (xs : list (Z * Z)) : list (Z * Z) :=
+    match xs with
+    | [] => [r]
+    | x :: xr => if fst r <=? fst x then r :: xs else x :: go xr
+    end in
+  go l.
+
+Definition sorted_ranges_disjoint (lo hi : Z) (l : list (Z * Z)) : bool :=
+  let fix go (cur : Z) (xs : list (Z * Z)) : bool :=
+    match xs with
+    | [] => cur <=? hi
+    | (a, b) :: xr => (cur <=? a) && (a <? b) && go b xr
+    end in
+  go lo l.
 
 Definition find_sec (secs : list shdr_info) (nm : string) : option shdr_info :=
   find (fun s => String.eqb (sh_name s) nm) secs.
@@ -517,6 +567,18 @@ Definition dyn_find (ds : list (Z * Z)) (tag : Z) : option Z :=
   | None => None
   end.
 
+Definition no_dup_dyn_tags (ds : list (Z * Z)) : bool :=
+  let fix go (l : list (Z * Z)) (seen : ZMap.t bool) : bool :=
+    match l with
+    | [] => true
+    | (t, _) :: r =>
+        match ZMap.find t seen with
+        | Some true => false
+        | _ => go r (ZMap.add t true seen)
+        end
+    end in
+  go ds (ZMap.empty bool).
+
 Definition import_allowed (poolw : Z) (nm : string) : bool :=
   String.eqb nm "anf_native_enter"%string
   || ((0 <? poolw) && String.eqb nm "anf_lower_pool"%string)
@@ -524,30 +586,36 @@ Definition import_allowed (poolw : Z) (nm : string) : bool :=
 
 Definition parse_dynsym (poolw text_shndx text_lo text_hi : Z)
   (dsym_off dsym_sz dstr_off dstr_sz : Z)
-  : option (ZMap.t string * list (string * Z)) :=
+  : option (ZMap.t string * list (string * Z * Z)) :=
   if negb ((dsym_sz mod 24 =? 0) && (24 <=? dsym_sz) && in_range dsym_off dsym_sz
            && in_range dstr_off dstr_sz && all_zero_range dsym_off 24) then None
   else
     let nsym := dsym_sz / 24 in
-    let fix go (fuel : nat) (i : Z) (imps : ZMap.t string) (exps : list (string * Z))
-      : option (ZMap.t string * list (string * Z)) :=
+    let fix go (fuel : nat) (i : Z) (imps : ZMap.t string) (exps : list (string * Z * Z))
+      : option (ZMap.t string * list (string * Z * Z)) :=
       match fuel with
       | O => Some (imps, rev exps)
       | S fuel' =>
           let p := dsym_off + 24 * i in
           let noff := rd32 p in
+          let info := rd8 (p + 4) in
+          let other := rd8 (p + 5) in
           let shndx := rd16 (p + 6) in
           let val := rd64 (p + 8) in
+          let sz := rd64 (p + 16) in
           match read_cstr dstr_off dstr_sz noff with
           | None => None
           | Some nm =>
               if shndx =? 0 then
-                if import_allowed poolw nm && (val =? 0) then
+                if import_allowed poolw nm && ((info =? 16) || (info =? 18))
+                   && (other =? 0) && (val =? 0) && (sz =? 0) then
                   go fuel' (i + 1) (ZMap.add i nm imps) exps
                 else None
-              else if (shndx =? text_shndx) && (text_lo <=? val) && (val <? text_hi)
+              else if (shndx =? text_shndx) && (info =? 18) && (other =? 0)
+                      && (text_lo <=? val) && (val <? text_hi)
+                      && (0 <? sz) && (val + sz <=? text_hi)
                       && is_c_entry_stub nm then
-                go fuel' (i + 1) imps ((nm, val) :: exps)
+                go fuel' (i + 1) imps ((nm, val, sz) :: exps)
               else None
           end
       end in
@@ -612,43 +680,66 @@ Definition parse_plt (plt_lo plt_sz : Z) (got_map : ZMap.t string) : option (ZMa
 
 (** ## Full `.text` Linear Disassembly and Function Partitioning *)
 
-(** Scan every byte of `[text_lo, text_hi)`. Stub ranges in [stub_ends]
-    are skipped cleanly; canonical alignment NOPs between functions are
-    checked via [match_nop_len]; every other byte must decode cleanly
-    via [decode_x86_raw]. *)
-Definition scan_text_bytes (text_lo text_hi : Z) (stub_ends : ZMap.t Z)
+(** Scan every byte of `[text_lo, text_hi)`. Sorted, disjoint stub ranges
+    in [stubs] are skipped cleanly without crossing into any stub interior;
+    canonical alignment NOPs between functions are checked via
+    [match_nop_len]; every other byte must decode cleanly via
+    [decode_x86_raw]. *)
+Definition scan_text_bytes (text_lo text_hi : Z) (stubs : list (Z * Z))
   : option (list (Z * raw_sfi_ins * bool)) :=
-  let fix go (fuel : nat) (pos : Z) (after_gap : bool) (acc : list (Z * raw_sfi_ins * bool))
+  let fix go (fuel : nat) (pos : Z) (after_gap : bool) (sts : list (Z * Z))
+             (acc : list (Z * raw_sfi_ins * bool))
     : option (list (Z * raw_sfi_ins * bool)) :=
     if text_hi <=? pos then
-      if pos =? text_hi then Some (rev acc) else None
+      if (pos =? text_hi) && match sts with [] => true | _ => false end then
+        Some (rev acc)
+      else None
     else
       match fuel with
       | O => None
       | S fuel' =>
-          match ZMap.find pos stub_ends with
-          | Some epos =>
-              if (pos <? epos) && (epos <=? text_hi) then go fuel' epos true acc
-              else None
-          | None =>
-              let slice := read_slice pos 15%nat in
+          match sts with
+          | (s, e) :: rsts =>
+              if pos =? s then
+                if (pos <? e) && (e <=? text_hi) then go fuel' e true rsts acc
+                else None
+              else if s <? pos then None
+              else
+                let lim := s in
+                let slice := read_slice_fast pos lim in
+                match match_nop_len slice with
+                | Some nlen =>
+                    let pos' := pos + Z.of_nat nlen in
+                    if pos' <=? lim then go fuel' pos' true sts acc else None
+                | None =>
+                    match decode_x86_raw pos slice with
+                    | Some (raw, ilen) =>
+                        let pos' := pos + Z.of_nat ilen in
+                        if (0 <? Z.of_nat ilen) && (pos' <=? lim) then
+                          go fuel' pos' false sts ((pos, raw, after_gap) :: acc)
+                        else None
+                    | None => None
+                    end
+                end
+          | [] =>
+              let slice := read_slice_fast pos text_hi in
               match match_nop_len slice with
               | Some nlen =>
                   let pos' := pos + Z.of_nat nlen in
-                  if pos' <=? text_hi then go fuel' pos' true acc else None
+                  if pos' <=? text_hi then go fuel' pos' true [] acc else None
               | None =>
                   match decode_x86_raw pos slice with
                   | Some (raw, ilen) =>
                       let pos' := pos + Z.of_nat ilen in
                       if (0 <? Z.of_nat ilen) && (pos' <=? text_hi) then
-                        go fuel' pos' false ((pos, raw, after_gap) :: acc)
+                        go fuel' pos' false [] ((pos, raw, after_gap) :: acc)
                       else None
                   | None => None
                   end
               end
           end
       end in
-  go (Z.to_nat (text_hi - text_lo + 1)) text_lo true [].
+  go (Z.to_nat (text_hi - text_lo + 1)) text_lo true stubs [].
 
 Definition collect_fn_seeds
   (run_addr roots_lim : Z) (relro_map : ZMap.t Z) (plt_map : ZMap.t string)
@@ -696,59 +787,98 @@ Definition collect_fn_seeds
 
 Definition split_into_chunks
   (seeds : ZMap.t bool) (insns : list (Z * raw_sfi_ins * bool))
-  : option (list (Z * list (Z * raw_sfi_ins))) :=
-  let fix go (cur : option (Z * list (Z * raw_sfi_ins)))
+  : option (list (Z * Z * list (Z * raw_sfi_ins))) :=
+  let seed_addrs := map fst (ZMap.elements seeds) in
+  let fix drop_lt (a : Z) (ss : list Z) : bool * list Z :=
+    match ss with
+    | [] => (false, [])
+    | s :: r =>
+        if s <? a then drop_lt a r
+        else if s =? a then (true, r)
+        else (false, ss)
+    end in
+  let fix go (cur : option (Z * Z * list (Z * raw_sfi_ins)))
+             (ss : list Z)
              (l : list (Z * raw_sfi_ins * bool))
-             (acc : list (Z * list (Z * raw_sfi_ins)))
-    : option (list (Z * list (Z * raw_sfi_ins))) :=
+             (acc : list (Z * Z * list (Z * raw_sfi_ins)))
+    : option (list (Z * Z * list (Z * raw_sfi_ins))) :=
     match l with
     | [] =>
         match cur with
         | None => Some (rev acc)
-        | Some (a, rs) => Some (rev ((a, rev rs) :: acc))
+        | Some (a, hi, rs) => Some (rev ((a, hi, rev rs) :: acc))
         end
     | (addr, raw, _) :: r =>
-        let is_start := match ZMap.find addr seeds with Some true => true | _ => false end in
+        let '(is_start, ss') := drop_lt addr ss in
         if is_start then
           let acc' :=
             match cur with
             | None => acc
-            | Some (a, rs) => (a, rev rs) :: acc
+            | Some (a, hi, rs) => (a, hi, rev rs) :: acc
             end in
-          go (Some (addr, [(addr, raw)])) r acc'
+          go (Some (addr, addr, [(addr, raw)])) ss' r acc'
         else
           match cur with
           | None => None
-          | Some (a, rs) => go (Some (a, (addr, raw) :: rs)) r acc
+          | Some (a, _, rs) => go (Some (a, addr, (addr, raw) :: rs)) ss' r acc
           end
     end in
-  go None insns [].
+  go None seed_addrs insns [].
 
 Definition refine_seeds_cross_jmp
-  (trap_addr : Z) (seeds : ZMap.t bool) (chunks : list (Z * list (Z * raw_sfi_ins)))
+  (trap_addr : Z) (seeds : ZMap.t bool) (chunks : list (Z * Z * list (Z * raw_sfi_ins)))
   : ZMap.t bool * bool :=
   fold_left
     (fun acc ch =>
        let '(m, changed) := acc in
-       let '(_, body) := ch in
-       let local_set := fold_left (fun lm p => ZMap.add (fst p) true lm) body (ZMap.empty bool) in
+       let '(fstart, fend, body) := ch in
        fold_left
          (fun a2 p =>
             let '(m2, ch2) := a2 in
             match snd p with
             | RJmp tgt =>
-                if tgt =? trap_addr then a2
-                else match ZMap.find tgt local_set with
-                     | Some true => a2
-                     | _ =>
-                         match ZMap.find tgt m2 with
-                         | Some true => a2
-                         | _ => (ZMap.add tgt true m2, true)
-                         end
-                     end
+                if (tgt =? trap_addr) || ((fstart <=? tgt) && (tgt <=? fend)) then a2
+                else
+                  match ZMap.find tgt m2 with
+                  | Some true => a2
+                  | _ => (ZMap.add tgt true m2, true)
+                  end
             | _ => a2
             end) body (m, changed))
     chunks (seeds, false).
+
+Definition build_local_pc_map
+  (trap_addr fstart fend : Z) (body : list (Z * raw_sfi_ins)) : ZMap.t nat :=
+  let tgts :=
+    fold_left
+      (fun tm p =>
+         match snd p with
+         | RJmp tgt | RJcc _ tgt =>
+             if (tgt =? trap_addr) || negb ((fstart <=? tgt) && (tgt <=? fend)) then tm
+             else ZMap.add tgt true tm
+         | _ => tm
+         end) body (ZMap.empty bool) in
+  if ZMap.is_empty tgts then ZMap.empty nat
+  else
+    let sorted_tgts := map fst (ZMap.elements tgts) in
+    let fix drop_lt (a : Z) (ts : list Z) : bool * list Z :=
+      match ts with
+      | [] => (false, [])
+      | t :: r =>
+          if t <? a then drop_lt a r
+          else if t =? a then (true, r)
+          else (false, ts)
+      end in
+    let fix go (idx : nat) (ts : list Z) (l : list (Z * raw_sfi_ins)) (m : ZMap.t nat)
+      : ZMap.t nat :=
+      match ts, l with
+      | [], _ | _, [] => m
+      | _, (addr, _) :: r =>
+          let '(hit, ts') := drop_lt addr ts in
+          let m' := if hit then ZMap.add addr idx m else m in
+          go (S idx) ts' r m'
+      end in
+    go 0%nat sorted_tgts body (ZMap.empty nat).
 
 Definition fn_name_of_addr (run_addr a : Z) : string :=
   if a =? run_addr then "anf_run"%string
@@ -774,24 +904,27 @@ Definition verify_sfi_elf : elf_verify_result :=
     | None, _ => ElfErr "invalid program headers"%string
     | _, None => ElfErr "invalid section headers"%string
     | Some phdrs, Some secs =>
-        (* 2. Section allowlist and key sections *)
-        if negb (forallb (fun s => allowed_sec_name (sh_name s)) secs) then
-          ElfErr "disallowed ELF section present"%string
+        (* 2. Section allowlist, flags, uniqueness, and key sections *)
+        if negb (forallb allowed_sec_header secs && no_dup_sec_names secs) then
+          ElfErr "disallowed, duplicate, or bad-flags ELF section"%string
         else
-          match find_sec secs ".text"%string, find_sec secs ".bss"%string,
-                find_sec secs ".dynsym"%string, find_sec secs ".dynstr"%string,
-                find_sec secs ".rela.dyn"%string, find_sec secs ".got"%string,
-                find_sec secs ".dynamic"%string with
-          | Some s_text, Some s_bss, Some s_dsym, Some s_dstr,
+          match find_sec secs ".hash"%string, find_sec secs ".text"%string,
+                find_sec secs ".bss"%string, find_sec secs ".dynsym"%string,
+                find_sec secs ".dynstr"%string, find_sec secs ".rela.dyn"%string,
+                find_sec secs ".got"%string, find_sec secs ".dynamic"%string with
+          | Some s_hash, Some s_text, Some s_bss, Some s_dsym, Some s_dstr,
             Some s_rela, Some s_got, Some s_dyn =>
               let s_plt_opt := find_sec secs ".plt"%string in
               let s_relro_opt := find_sec secs ".data.rel.ro"%string in
               let s_rodata_opt := find_sec secs ".rodata"%string in
               let s_data_opt := find_sec secs ".data"%string in
-              (* Check .data empty, .bss exactly 16 bytes *)
+              (* Check .hash, .data empty, .bss exactly 16 bytes *)
+              let hash_ok := (sh_type s_hash =? 5) && (sh_addr s_hash =? sh_off s_hash)
+                             && (8 <=? sh_size s_hash) && (sh_size s_hash mod 4 =? 0)
+                             && in_range (sh_off s_hash) (sh_size s_hash) in
               let data_ok := match s_data_opt with None => true | Some d => sh_size d =? 0 end in
               let bss_ok := (sh_type s_bss =? 8) && (sh_size s_bss =? 16) && (sh_addr s_bss mod 8 =? 0) in
-              if negb (data_ok && bss_ok) then ElfErr "bad .data or .bss layout"%string
+              if negb (hash_ok && data_ok && bss_ok) then ElfErr "bad .hash, .data, or .bss layout"%string
               else
                 (* Check .rodata pool word count *)
                 let ro_res : option (Z * Z) :=
@@ -810,59 +943,62 @@ Definition verify_sfi_elf : elf_verify_result :=
                 match ro_res with
                 | None => ElfErr "invalid .rodata anf_pool header"%string
                 | Some (rodata_pool, poolw) =>
-                    (* 3. Program header checks: no W+X, non-exec GNU_STACK, RELRO covers relro/got/dynamic,
+                    (* 3. Program header checks: no W+X, non-overlapping PT_LOADs,
+                          non-exec GNU_STACK, RELRO covers relro/got/dynamic,
                           single PF_X segment covering strictly .text + .plt *)
                     let ph_check :=
                       fold_left
                         (fun acc ph =>
-                           let '(ok, exec_seg, rw_seg, relro_seg, has_dyn, has_stk) := acc in
+                           let '(ok, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads) := acc in
                            if negb ok then acc
                            else if ph_type ph =? 1 then (* PT_LOAD *)
                              let fl := ph_flags ph in
                              let wx := negb (Z.land fl 2 =? 0) && negb (Z.land fl 1 =? 0) in
                              let basic := negb wx && (ph_off ph =? ph_vaddr ph)
+                                          && (0 <? ph_memsz ph)
                                           && (ph_filesz ph <=? ph_memsz ph)
                                           && in_range (ph_off ph) (ph_filesz ph) in
-                             if negb basic then (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
+                             let loads' := (ph_vaddr ph, ph_vaddr ph + ph_memsz ph) :: loads in
+                             if negb basic then (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads)
                              else if negb (Z.land fl 1 =? 0) then (* PF_X *)
                                match exec_seg with
                                | None =>
                                    if (fl =? 5) && (ph_filesz ph =? ph_memsz ph) then
                                      (true, Some (ph_vaddr ph, ph_vaddr ph + ph_filesz ph),
-                                      rw_seg, relro_seg, has_dyn, has_stk)
-                                   else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
-                               | Some _ => (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
+                                      rw_seg, relro_seg, has_dyn, has_stk, loads')
+                                   else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads)
+                               | Some _ => (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads)
                                end
                              else if negb (Z.land fl 2 =? 0) then (* PF_W *)
                                match rw_seg with
                                | None =>
                                    if fl =? 6 then
                                      (true, exec_seg, Some (ph_vaddr ph, ph_vaddr ph + ph_memsz ph),
-                                      relro_seg, has_dyn, has_stk)
-                                   else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
-                               | Some _ => (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
+                                      relro_seg, has_dyn, has_stk, loads')
+                                   else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads)
+                               | Some _ => (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads)
                                end
-                             else (fl =? 4, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
+                             else (fl =? 4, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads')
                            else if ph_type ph =? 2 then (* PT_DYNAMIC *)
                              if negb has_dyn && (ph_off ph =? sh_off s_dyn)
                                 && (ph_vaddr ph =? sh_addr s_dyn) && (ph_filesz ph =? sh_size s_dyn)
-                             then (true, exec_seg, rw_seg, relro_seg, true, has_stk)
-                             else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
+                             then (true, exec_seg, rw_seg, relro_seg, true, has_stk, loads)
+                             else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads)
                            else if ph_type ph =? 1685382481 then (* PT_GNU_STACK *)
                              if negb has_stk && (ph_flags ph =? 6)
-                             then (true, exec_seg, rw_seg, relro_seg, has_dyn, true)
-                             else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
+                             then (true, exec_seg, rw_seg, relro_seg, has_dyn, true, loads)
+                             else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads)
                            else if ph_type ph =? 1685382482 then (* PT_GNU_RELRO *)
                              match relro_seg with
                              | None =>
                                  (true, exec_seg, rw_seg,
-                                  Some (ph_vaddr ph, ph_vaddr ph + ph_memsz ph), has_dyn, has_stk)
-                             | Some _ => (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk)
+                                  Some (ph_vaddr ph, ph_vaddr ph + ph_memsz ph), has_dyn, has_stk, loads)
+                             | Some _ => (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads)
                              end
-                           else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk))
-                        phdrs (true, None, None, None, false, false) in
-                    let '(ph_ok, exec_seg, rw_seg, relro_seg, has_dyn, has_stk) := ph_check in
-                    match ph_ok, exec_seg, rw_seg, relro_seg, has_dyn, has_stk with
+                           else (false, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, loads))
+                        phdrs (true, None, None, None, false, false, []) in
+                    let '(ph_ok, exec_seg, rw_seg, relro_seg, has_dyn, has_stk, load_segs) := ph_check in
+                    match ph_ok && ranges_disjoint load_segs, exec_seg, rw_seg, relro_seg, has_dyn, has_stk with
                     | true, Some (ex_lo, ex_hi), Some (rw_lo, rw_hi), Some (rr_lo, rr_hi), true, true =>
                         let text_lo := sh_addr s_text in
                         let text_hi := text_lo + sh_size s_text in
@@ -899,15 +1035,17 @@ Definition verify_sfi_elf : elf_verify_result :=
                           | None => ElfErr "disallowed or malformed .dynamic entries"%string
                           | Some dyn =>
                               let dyn_ok :=
-                                match dyn_find dyn 5, dyn_find dyn 6, dyn_find dyn 10, dyn_find dyn 11,
-                                      dyn_find dyn 7, dyn_find dyn 8, dyn_find dyn 9 with
-                                | Some p_str, Some p_sym, Some sz_str, Some es_sym,
+                                no_dup_dyn_tags dyn &&
+                                match dyn_find dyn 4, dyn_find dyn 5, dyn_find dyn 6, dyn_find dyn 10,
+                                      dyn_find dyn 11, dyn_find dyn 7, dyn_find dyn 8, dyn_find dyn 9 with
+                                | Some p_hash, Some p_str, Some p_sym, Some sz_str, Some es_sym,
                                   Some p_rel, Some sz_rel, Some es_rel =>
-                                    (p_str =? sh_addr s_dstr) && (p_sym =? sh_addr s_dsym)
+                                    (p_hash =? sh_addr s_hash)
+                                    && (p_str =? sh_addr s_dstr) && (p_sym =? sh_addr s_dsym)
                                     && (sz_str =? sh_size s_dstr) && (es_sym =? 24)
                                     && (p_rel =? sh_addr s_rela) && (sz_rel =? sh_size s_rela)
                                     && (es_rel =? 24)
-                                | _, _, _, _, _, _, _ => false
+                                | _, _, _, _, _, _, _, _ => false
                                 end in
                               if negb dyn_ok then ElfErr ".dynamic table mismatch"%string
                               else
@@ -941,25 +1079,26 @@ Definition verify_sfi_elf : elf_verify_result :=
                                               if negb (match_bytes_at trap_vaddr [15; 11]) then
                                                 ElfErr "missing ud2 at anf_trap"%string
                                               else
-                                                let stub_init := ZMap.add trap_vaddr (trap_vaddr + 2) (ZMap.empty Z) in
+                                                let stub_init := [(trap_vaddr, trap_vaddr + 2)] in
                                                 let stub_res :=
                                                   fold_left
                                                     (fun acc p =>
-                                                       let '(ok, run_opt, sm, tbls, seen) := acc in
+                                                       let '(ok, run_opt, sts, tbls, seen) := acc in
                                                        if negb ok then acc
                                                        else
-                                                         let '(nm, vaddr) := p in
+                                                         let '(nm, vaddr, st_sz) := p in
                                                          match sm_find nm seen with
-                                                         | Some true => (false, run_opt, sm, tbls, seen)
+                                                         | Some true => (false, run_opt, sts, tbls, seen)
                                                          | _ =>
                                                              let seen' := sm_add nm true seen in
                                                              if String.eqb nm "anf_main"%string then
                                                                match verify_c_main_bytes stack_lim roots_lim rodata_pool poolw plt_map vaddr with
                                                                | Some (run_a, end_a) =>
-                                                                   if (text_lo <=? run_a) && (run_a <? text_hi) then
-                                                                     (true, Some run_a, ZMap.add vaddr end_a sm, tbls, seen')
-                                                                   else (false, run_opt, sm, tbls, seen')
-                                                               | None => (false, run_opt, sm, tbls, seen')
+                                                                   if (text_lo <=? run_a) && (run_a <? text_hi)
+                                                                      && (end_a - vaddr =? st_sz) then
+                                                                     (true, Some run_a, insert_range (vaddr, end_a) sts, tbls, seen')
+                                                                   else (false, run_opt, sts, tbls, seen')
+                                                               | None => (false, run_opt, sts, tbls, seen')
                                                                end
                                                              else if str_prefix "anf_apply"%string nm then
                                                                match parse_nat_dec (str_drop 9 nm) with
@@ -968,20 +1107,21 @@ Definition verify_sfi_elf : elf_verify_result :=
                                                                      match verify_c_apply_bytes ar trap_vaddr stack_lim roots_lim plt_map vaddr with
                                                                      | Some (t_addr, t_cnt, end_a) =>
                                                                          if (relro_lo <=? t_addr) && (t_addr + 8 * t_cnt <=? relro_hi)
-                                                                            && ((t_addr - relro_lo) mod 8 =? 0) then
-                                                                           (true, run_opt, ZMap.add vaddr end_a sm,
+                                                                            && ((t_addr - relro_lo) mod 8 =? 0)
+                                                                            && (end_a - vaddr =? st_sz) then
+                                                                           (true, run_opt, insert_range (vaddr, end_a) sts,
                                                                             (ar, t_addr, t_cnt) :: tbls, seen')
-                                                                         else (false, run_opt, sm, tbls, seen')
-                                                                     | None => (false, run_opt, sm, tbls, seen')
+                                                                         else (false, run_opt, sts, tbls, seen')
+                                                                     | None => (false, run_opt, sts, tbls, seen')
                                                                      end
-                                                                   else (false, run_opt, sm, tbls, seen')
-                                                               | None => (false, run_opt, sm, tbls, seen')
+                                                                   else (false, run_opt, sts, tbls, seen')
+                                                               | None => (false, run_opt, sts, tbls, seen')
                                                                end
-                                                             else (false, run_opt, sm, tbls, seen')
+                                                             else (false, run_opt, sts, tbls, seen')
                                                          end)
                                                     exps (true, None, stub_init, [], sm_empty) in
-                                                let '(st_ok, run_opt, stub_ends, raw_tbls_r, _) := stub_res in
-                                                match st_ok, run_opt with
+                                                let '(st_ok, run_opt, stubs_sorted, raw_tbls_r, _) := stub_res in
+                                                match st_ok && sorted_ranges_disjoint text_lo text_hi stubs_sorted, run_opt with
                                                 | true, Some run_addr =>
                                                     (* Check that dispatch tables cover disjoint slices totaling all of .data.rel.ro *)
                                                     let raw_tbls := rev raw_tbls_r in
@@ -1011,13 +1151,13 @@ Definition verify_sfi_elf : elf_verify_result :=
                                                       ElfErr "dispatch tables do not partition .data.rel.ro"%string
                                                     else
                                                       (* 9. Linearly disassemble every byte of .text *)
-                                                      match scan_text_bytes text_lo text_hi stub_ends with
+                                                      match scan_text_bytes text_lo text_hi stubs_sorted with
                                                       | None => ElfErr "illegal or unmodeled x86-64 machine instruction in .text"%string
                                                       | Some insns =>
                                                           (* 10. Partition into functions (with cross-chunk tail-jmp refinement) *)
                                                           let seeds0 := collect_fn_seeds run_addr roots_lim relro_map plt_map insns in
                                                           let fix split_fix (fuel : nat) (sd : ZMap.t bool)
-                                                            : option (list (Z * list (Z * raw_sfi_ins))) :=
+                                                            : option (list (Z * Z * list (Z * raw_sfi_ins))) :=
                                                             match fuel with
                                                             | O => split_into_chunks sd insns
                                                             | S fuel' =>
@@ -1032,7 +1172,7 @@ Definition verify_sfi_elf : elf_verify_result :=
                                                           | None => ElfErr "function partitioning failed"%string
                                                           | Some chunks =>
                                                               let fn_map :=
-                                                                fold_left (fun m ch => ZMap.add (fst ch) (fn_name_of_addr run_addr (fst ch)) m)
+                                                                fold_left (fun m ch => let '(faddr, _, _) := ch in ZMap.add faddr (fn_name_of_addr run_addr faddr) m)
                                                                           chunks (ZMap.empty string) in
                                                               (* Build sfi_table list and table_addr_map *)
                                                               let '(tbls_ok, tables_r, tbl_addr_map) :=
@@ -1072,11 +1212,9 @@ Definition verify_sfi_elf : elf_verify_result :=
                                                                        match acc with
                                                                        | None => None
                                                                        | Some out =>
-                                                                           let '(faddr, body) := ch in
+                                                                           let '(faddr, fend, body) := ch in
                                                                            let fnm := fn_name_of_addr run_addr faddr in
-                                                                           let '(_, lpc_map) :=
-                                                                             fold_left (fun a p => (S (fst a), ZMap.add (fst p) (fst a) (snd a)))
-                                                                                       body (0%nat, ZMap.empty nat) in
+                                                                           let lpc_map := build_local_pc_map trap_vaddr faddr fend body in
                                                                            let ctx := mkdctx trap_vaddr stack_lim roots_lim
                                                                                              (fun a => ZMap.find a tbl_addr_map)
                                                                                              (fun a => ZMap.find a plt_map)
@@ -1178,7 +1316,7 @@ Definition verify_sfi_elf : elf_verify_result :=
                     | _, _, _, _, _, _ => ElfErr "missing or invalid ELF64 program headers"%string
                     end
                 end
-          | _, _, _, _, _, _, _ => ElfErr "missing required ELF64 section"%string
+          | _, _, _, _, _, _, _, _ => ElfErr "missing required ELF64 section"%string
           end
     end.
 

@@ -64,7 +64,7 @@ AnfSfiSound.vo: AnfSfiSound.v AnfSfi.vo AnfSfiValid.vo
 AnfSfiEncodeSound.vo: AnfSfiEncodeSound.v AnfSfi.vo AnfSfiDisasm.vo backend
 	rocq compile $(FLAGS) AnfSfiEncodeSound.v
 
-SfiIrTest.vo: SfiIrTest.v SfiIr.vo SfiEmit.vo AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo
+SfiIrTest.vo: SfiIrTest.v SfiIr.vo SfiEmit.vo AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo AnfSfiElfVerify.vo
 	rocq compile $(FLAGS) SfiIrTest.v
 
 AnfSfiExtract.vo: AnfSfiExtract.v AnfSfi.vo AnfSfiValid.vo

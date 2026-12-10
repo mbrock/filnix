@@ -152,5 +152,41 @@ _, _, _, _, bt_off, bt_sz = bsecs[".text"]
 mb[bt_off + 0x100000:bt_off + 0x100002] = b"\x0f\x05"
 check_rejected("15_backend_inject_syscall", mb)
 
-print("ALL 15/15 RAW-ELF BINARY MUTANTS REJECTED!")
+# 16. Corrupt DT_HASH pointer in .dynamic (+4 bytes)
+m = bytearray(base)
+for i in range(0, dyn_sz, 16):
+    tag, val = struct.unpack_from("<QQ", m, dyn_off + i)
+    if tag == 4:
+        struct.pack_into("<Q", m, dyn_off + i + 8, val + 4)
+        break
+check_rejected("16_corrupt_dt_hash", m)
+
+# 17. Mark .rodata section writable (sh_flags 2 -> 3)
+m = bytearray(base)
+ro_sh_off = secs[".rodata"][0]
+struct.pack_into("<Q", m, ro_sh_off + 8, 3)
+check_rejected("17_writable_rodata_flags", m)
+
+# 18. Corrupt anf_main export st_size in .dynsym (+1 byte)
+m = bytearray(base)
+_, _, _, _, dsym_off, dsym_sz = secs[".dynsym"]
+for i in range(24, dsym_sz, 24):
+    st_name, st_info, st_other, st_shndx, st_val, st_size = struct.unpack_from("<IBBHQQ", m, dsym_off + i)
+    end = m.index(b"\x00", dstr_off + st_name)
+    nm = m[dstr_off + st_name:end].decode("ascii")
+    if nm == "anf_main":
+        struct.pack_into("<Q", m, dsym_off + i + 16, st_size + 1)
+        break
+check_rejected("18_bad_export_st_size", m)
+
+# 19. Extend RO PT_LOAD p_memsz to overlap RX PT_LOAD
+m = bytearray(base)
+rx_vaddr = next(vals[3] for _, vals in phdrs if vals[0] == 1 and (vals[1] & 1))
+for p, vals in phdrs:
+    if vals[0] == 1 and vals[1] == 4:
+        struct.pack_into("<Q", m, p + 40, rx_vaddr + 16)
+        break
+check_rejected("19_overlapping_pt_load", m)
+
+print("ALL 19/19 RAW-ELF BINARY MUTANTS REJECTED!")
 PY

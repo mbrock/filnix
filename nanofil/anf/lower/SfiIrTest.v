@@ -7,7 +7,8 @@
     accept the module and produce a valid ELF shared-object header. *)
 
 From Stdlib Require Import String ZArith List Bool.
-From Anf Require Import SfiIr SfiEmit AnfSfi AnfSfiValid AnfSfiDecode.
+From Nanofil Require Import Maps.
+From Anf Require Import SfiIr SfiEmit AnfSfi AnfSfiValid AnfSfiDecode AnfSfiElfVerify.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -52,9 +53,11 @@ Definition demo_module : sfi_ir_module :=
 
 (** ## Kernel Verification of the Standalone Pipeline
 
-    Both theorems run completely inside Rocq without touching [AnfLower]
+    These theorems run completely inside Rocq without touching [AnfLower]
     or OCaml extraction, demonstrating that [SfiIr] and [SfiEmit] form a
-    self-contained certified ELF backend. *)
+    self-contained certified ELF backend whose raw emitted ELF64 bytes are
+    accepted by [AnfSfiElfVerify.verify_sfi_elf] and rejected when mutated
+    with an illegal `syscall` instruction. *)
 
 Theorem demo_sfi_valid :
   match decode_sfi_lines (emit_sfi_module_lines demo_module) with
@@ -63,9 +66,42 @@ Theorem demo_sfi_valid :
   end = true.
 Proof. vm_compute. reflexivity. Qed.
 
-Theorem demo_elf_magic :
+Definition demo_so_bytes : list Z :=
   match verify_and_encode_so (emit_sfi_module_lines demo_module) with
-  | inl bs => firstn 4 bs
+  | inl bs => bs
   | inr _ => []
-  end = [127; 69; 76; 70].
+  end.
+
+Theorem demo_elf_magic :
+  firstn 4 demo_so_bytes = [127; 69; 76; 70].
+Proof. vm_compute. reflexivity. Qed.
+
+Definition bytes_to_map (bs : list Z) : ZMap.t Z :=
+  snd (fold_left (fun acc b => (fst acc + 1, ZMap.add (fst acc) b (snd acc)))
+                 bs (0, ZMap.empty Z)).
+
+Definition lookup_byte (m : ZMap.t Z) (i : Z) : Z :=
+  match ZMap.find i m with
+  | Some b => b
+  | None => 0
+  end.
+
+Theorem demo_raw_elf_verified :
+  let m := bytes_to_map demo_so_bytes in
+  match verify_sfi_elf (Z.of_nat (length demo_so_bytes)) (lookup_byte m) with
+  | ElfOk info => (sei_funcs info, sei_tables info, sei_pool_words info)
+  | ElfErr _ => (0%nat, 0%nat, -1)
+  end = (2%nat, 1%nat, 0).
+Proof. vm_compute. reflexivity. Qed.
+
+(** Patching `0x0F 0x05` (`syscall`) into `anf_run` inside `.text` (right
+    after `anf_trap` and `anf_main` at offset `0x1060`) must cause
+    [verify_sfi_elf] to reject the image during machine-code disassembly. *)
+Theorem demo_syscall_mutant_rejected :
+  let m0 := bytes_to_map demo_so_bytes in
+  let m1 := ZMap.add 4192 15 (ZMap.add 4193 5 m0) in
+  match verify_sfi_elf (Z.of_nat (length demo_so_bytes)) (lookup_byte m1) with
+  | ElfOk _ => false
+  | ElfErr _ => true
+  end = true.
 Proof. vm_compute. reflexivity. Qed.

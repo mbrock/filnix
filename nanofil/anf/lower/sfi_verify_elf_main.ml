@@ -30,9 +30,10 @@ let () =
       let data = read_file_bytes path in
       let len = String.length data in
       let zlen = Big_int_Z.big_int_of_int len in
+      let z_byte = Array.init 256 Big_int_Z.big_int_of_int in
       let get_b zi =
         let i = Big_int_Z.int_of_big_int zi in
-        Big_int_Z.big_int_of_int (Char.code (String.unsafe_get data i))
+        Array.unsafe_get z_byte (Char.code (String.unsafe_get data i))
       in
       let res = Anf_sfi_elf.verify_sfi_elf zlen get_b in
       let dt = Unix.gettimeofday () -. t0 in

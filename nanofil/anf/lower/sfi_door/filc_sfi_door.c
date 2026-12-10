@@ -12,9 +12,11 @@
  *   3. Module admission seals the .so into a read-only memfd (zero
  *      path TOCTOU), rejects any DT_INIT/DT_INIT_ARRAY/DT_PREINIT_ARRAY/
  *      DT_FINI/DT_FINI_ARRAY/DT_NEEDED/PT_TLS/PT_INTERP/W+X segments,
- *      requires PT_GNU_RELRO and non-exec PT_GNU_STACK, and loads via
- *      /proc/self/fd/<fd>. (Production libpizlo also runs the in-process
- *      Rocq-extracted sfi_valid verifier on the sealed image before dlopen.)
+ *      requires PT_GNU_RELRO and non-exec PT_GNU_STACK, invokes the
+ *      Rocq-extracted raw-ELF64 + x86-64 machine-code verifier
+ *      (SFI_VERIFIER_PATH) with an empty environment directly on
+ *      /proc/self/fd/<vfd>, binds the verified .bss/.rodata offsets via
+ *      dladdr, and loads the sealed memfd via /proc/self/fd/<mfd>.
  *   4. Signals are blocked (pas_reasonably_fill_sigset) strictly around
  *      sfi_run_on_stack and restored back on the real Fil-C stack before
  *      filc_enter, so signal_pizlonator never runs on the SFI stack and
@@ -312,6 +314,7 @@ done:
     char vfd_path[64];
     snprintf(vfd_path, sizeof(vfd_path), "/proc/self/fd/%d", vfd);
     char *vargv[3] = { (char *)SFI_VERIFIER_PATH, vfd_path, NULL };
+    char *empty_envp[1] = { NULL };
 
     pid_t pid = fork();
     if (pid < 0) {
@@ -322,12 +325,20 @@ done:
         return -1;
     }
     if (pid == 0) {
-        /* Async-signal-safe child setup only before execv. */
+        /* Async-signal-safe child setup only before execve with empty env. */
+        int devnull = open("/dev/null", O_RDONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            if (devnull != STDIN_FILENO)
+                close(devnull);
+        } else {
+            close(STDIN_FILENO);
+        }
         if (dup2(pfd[1], STDOUT_FILENO) < 0)
             _exit(126);
         close(pfd[0]);
         close(pfd[1]);
-        execv(SFI_VERIFIER_PATH, vargv);
+        execve(SFI_VERIFIER_PATH, vargv, empty_envp);
         _exit(127);
     }
 
@@ -658,13 +669,21 @@ static int filc_native_filc_sfi_backend_compile(
                     rc = -6;
                 } else {
                     uintptr_t fbase = (uintptr_t)di.dli_fbase;
-                    door_bss_stack_slot = fbase + verified.bss_stack_off;
-                    door_bss_roots_slot = fbase + verified.bss_roots_off;
-                    door_pool_ptr = verified.pool_words
-                        ? (const uint32_t *)(fbase + verified.rodata_pool_off)
-                        : NULL;
-                    door_pool_words = verified.pool_words;
-                    args.need_init = 1;
+                    if (fbase == 0 || fbase >= SFI_MAX_ADDR_48 ||
+                        verified.bss_stack_off >= SFI_MAX_ADDR_48 - fbase ||
+                        verified.bss_roots_off >= SFI_MAX_ADDR_48 - fbase ||
+                        (verified.pool_words && verified.rodata_pool_off >= SFI_MAX_ADDR_48 - fbase)) {
+                        door_reset_locked();
+                        rc = -6;
+                    } else {
+                        door_bss_stack_slot = fbase + verified.bss_stack_off;
+                        door_bss_roots_slot = fbase + verified.bss_roots_off;
+                        door_pool_ptr = verified.pool_words
+                            ? (const uint32_t *)(fbase + verified.rodata_pool_off)
+                            : NULL;
+                        door_pool_words = verified.pool_words;
+                        args.need_init = 1;
+                    }
                 }
             }
         }

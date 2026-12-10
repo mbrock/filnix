@@ -216,6 +216,235 @@ Proof.
       destruct (gpr_of_num n); discriminate.
 Qed.
 
+Ltac split_small_pos p :=
+  do 8 (try (destruct p as [p | p |]; try discriminate)).
+
+Ltac discharge_raw_branch :=
+  repeat match goal with
+  | H : None = Some _ |- _ => discriminate
+  | H : Some _ = Some _ |- _ => inversion H; subst; clear H
+  | H : option_map _ ?e = Some _ |- _ =>
+      let He := fresh "Ho" in
+      destruct e eqn:He; cbn [option_map] in H; [| discriminate]
+  | H : (if ?c then _ else _) = Some _ |- _ =>
+      destruct c eqn:?; [| try discriminate]; try discriminate
+  | H : match ?l with [] => None | _ :: _ => _ end = Some _ |- _ =>
+      destruct l as [| ? ?]; [discriminate |]
+  | H : match read_u32_list ?l with Some _ => _ | None => None end = Some _ |- _ =>
+      let Hu := fresh "Hu" in
+      destruct (read_u32_list l) as [[? ?] |] eqn:Hu; [apply read_u32_list_len in Hu | discriminate]
+  | H : match decode_modrm ?r ?x ?b ?l with Some _ => _ | None => None end = Some _ |- _ =>
+      let Hm := fresh "Hm" in
+      destruct (decode_modrm r x b l) as [[[[? ?] ?] ?] |] eqn:Hm;
+      [apply decode_modrm_len in Hm | discriminate]
+  | H : match cond_of_cc ?c with Some _ => _ | None => None end = Some _ |- _ =>
+      destruct (cond_of_cc c) eqn:?; [| discriminate]
+  | H : match gpr_of_num ?n with Some _ => _ | None => None end = Some _ |- _ =>
+      destruct (gpr_of_num n) eqn:?; [| discriminate]
+  | H : match rm_to_op32 ?rm with Some _ => _ | None => None end = Some _ |- _ =>
+      destruct (rm_to_op32 rm) eqn:?; [| discriminate]
+  | H : match rm_to_mem_op32 ?rm with Some _ => _ | None => None end = Some _ |- _ =>
+      destruct (rm_to_mem_op32 rm) eqn:?; [| discriminate]
+  | H : match alu_of_op ?a with Some _ => _ | None => None end = Some _ |- _ =>
+      destruct (alu_of_op a) eqn:?; [| discriminate]
+  end;
+  try (split; [simpl in *; lia | discriminate]).
+
+Theorem decode_x86_raw_sound : forall pc bs raw len,
+    decode_x86_raw pc bs = Some (raw, len) ->
+    (1 <= len /\ len <= length bs)%nat /\ raw <> RIns IBad.
+Proof.
+  intros pc bs raw len H.
+  destruct bs as [| b0 rest0]; [discriminate |].
+  unfold decode_x86_raw in H.
+  destruct (negb (byte_ok b0)); [discriminate |].
+  set (is_rex := (64 <=? b0) && (b0 <=? 79)) in *.
+  destruct (if is_rex then
+              let lo := b0 - 64 in
+              (true, negb (Z.land lo 8 =? 0), negb (Z.land lo 4 =? 0),
+               negb (Z.land lo 2 =? 0), negb (Z.land lo 1 =? 0), 1%nat, rest0)
+            else (false, false, false, false, false, 0%nat, b0 :: rest0))
+    as [[[[[[has_rex rex_w] rex_r] rex_x] rex_b] pfx_len] after_rex] eqn:Erex.
+  assert (Hbs_len : (length (b0 :: rest0) = pfx_len + length after_rex)%nat /\
+                    (has_rex = false -> pfx_len = 0%nat))
+    by (destruct is_rex; inversion Erex; subst; simpl; split; lia || discriminate).
+  destruct Hbs_len as [Hbs_len Hno_rex]. clear Erex is_rex.
+  destruct after_rex as [| op r1]; [discriminate |].
+  simpl length in Hbs_len.
+  destruct (negb (byte_ok op)); [discriminate |].
+  (* 1. ret, jmp, call, jcc rel8 *)
+  destruct (op =? 195); [discharge_raw_branch |].
+  destruct (op =? 235); [discharge_raw_branch |].
+  destruct (op =? 233); [discharge_raw_branch |].
+  destruct (op =? 232); [discharge_raw_branch |].
+  destruct ((112 <=? op) && (op <=? 127)); [discharge_raw_branch |].
+  (* 2. 0x0F two-byte opcodes *)
+  destruct (op =? 15).
+  { destruct r1 as [| op2 r2]; [discriminate |].
+    destruct (negb (byte_ok op2)); [discriminate |].
+    destruct (op2 =? 11); [discharge_raw_branch |].
+    destruct ((128 <=? op2) && (op2 <=? 143)); [discharge_raw_branch |].
+    destruct ((144 <=? op2) && (op2 <=? 159)).
+    { destruct has_rex; [discriminate |].
+      destruct (cond_of_cc (op2 - 144)); [| discriminate].
+      destruct r2 as [| b2 r3]; [discriminate |].
+      destruct b2 as [| p | p]; try discriminate; try split_small_pos p; discharge_raw_branch. }
+    destruct (op2 =? 182).
+    { destruct (rex_w || rex_x || rex_b); [discriminate |].
+      destruct (decode_modrm rex_r false false r2) as [[[[rdn rm] mlen] r3] |] eqn:Hm; [| discriminate].
+      apply decode_modrm_len in Hm.
+      destruct rm as [rn | | |]; try discriminate.
+      destruct rn; try discriminate. discharge_raw_branch. }
+    destruct (op2 =? 175); [discharge_raw_branch | discriminate]. }
+  (* 3. movl $imm32, %rd *)
+  destruct ((184 <=? op) && (op <=? 191)); [discharge_raw_branch |].
+  (* 4. movl $imm32, mem (0xC7 /0) *)
+  destruct (op =? 199).
+  { destruct (rex_w || rex_r); [discriminate |].
+    destruct (decode_modrm false rex_x rex_b r1) as [[[[ext rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct ext; [| discriminate | discriminate].
+    destruct (read_u32_list r2) as [[u r3] |] eqn:Hu; [apply read_u32_list_len in Hu | discriminate].
+    destruct rm as [| off base | disp base idx sc |]; try discriminate.
+    - destruct base as [| p | p]; try discriminate; try split_small_pos p; discharge_raw_branch.
+    - destruct base as [| p | p]; try discriminate; try split_small_pos p;
+      destruct sc as [| p | p]; try discriminate; try split_small_pos p; discharge_raw_branch. }
+  (* 5. mov %rs, r/m (0x89 /r) *)
+  destruct (op =? 137).
+  { destruct (decode_modrm rex_r rex_x rex_b r1) as [[[[rsn rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct rex_w.
+    - destruct rsn as [| p | p]; try discriminate; try split_small_pos p;
+      destruct rm as [rn | | |]; try discriminate;
+      destruct rn as [| p | p]; try discriminate; try split_small_pos p; discharge_raw_branch.
+    - destruct (gpr_of_num rsn); [| discriminate].
+      destruct rm as [rn | off base | disp base idx sc |]; try discriminate;
+      try (destruct base as [| p | p]; try discriminate; try split_small_pos p);
+      try (destruct sc as [| p | p]; try discriminate; try split_small_pos p);
+      discharge_raw_branch. }
+  (* 6. mov mem, %rd (0x8B /r) *)
+  destruct (op =? 139).
+  { destruct (decode_modrm rex_r rex_x rex_b r1) as [[[[rdn rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct rex_w.
+    - destruct rdn as [| p | p]; try discriminate; try split_small_pos p;
+      destruct rm as [| | disp base idx sc |]; try discriminate;
+      destruct disp; try discriminate;
+      destruct base as [| p | p]; try discriminate; try split_small_pos p;
+      destruct idx; try discriminate;
+      destruct sc as [| p | p]; try discriminate; try split_small_pos p;
+      discharge_raw_branch.
+    - discharge_raw_branch. }
+  (* 7. lea (0x8D /r) *)
+  destruct (op =? 141).
+  { destruct (decode_modrm rex_r rex_x rex_b r1) as [[[[rdn rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct rex_w.
+    - destruct rdn as [| p | p]; try discriminate; try split_small_pos p;
+      destruct rm as [| off base | | disp]; try discriminate;
+      try (destruct base as [| p | p]; try discriminate; try split_small_pos p);
+      discharge_raw_branch.
+    - destruct (gpr_of_num rdn); [| discriminate].
+      destruct rm as [| | disp base idx sc |]; try discriminate.
+      destruct disp; try discriminate.
+      destruct base as [| p | p]; try discriminate; try split_small_pos p.
+      destruct idx as [| p | p]; try discriminate; try split_small_pos p.
+      destruct sc as [| p | p]; try discriminate; try split_small_pos p.
+      discharge_raw_branch. }
+  (* 8. ALU imm8 (0x83) and imm32 (0x81) *)
+  destruct (op =? 131).
+  { destruct rex_r; [discriminate |].
+    destruct (decode_modrm false rex_x rex_b r1) as [[[[ext rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct r2 as [| immb r3]; [discriminate |].
+    destruct (byte_ok immb); [| discriminate].
+    destruct (decode_alu_imm ext rex_w rm (wrap32_s8 immb) (sign_ext8 immb)) as [ri |] eqn:Ha;
+      [| discriminate].
+    cbn [option_map] in H. inversion H; subst; clear H.
+    split; [simpl in *; lia | intro Heq; subst; eapply decode_alu_imm_no_ibad; exact Ha]. }
+  destruct (op =? 129).
+  { destruct rex_r; [discriminate |].
+    destruct (decode_modrm false rex_x rex_b r1) as [[[[ext rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct (read_u32_list r2) as [[u r3] |] eqn:Hu; [apply read_u32_list_len in Hu | discriminate].
+    destruct (decode_alu_imm ext rex_w rm u (sign_ext32 u)) as [ri |] eqn:Ha; [| discriminate].
+    cbn [option_map] in H. inversion H; subst; clear H.
+    split; [simpl in *; lia | intro Heq; subst; eapply decode_alu_imm_no_ibad; exact Ha]. }
+  (* 9. ALU %eax, imm32 *)
+  destruct ((op mod 8 =? 5) && (op <? 64)); [discharge_raw_branch |].
+  (* 10. ALU %rs, r/m32 *)
+  destruct ((op mod 8 =? 1) && (op <? 64)).
+  { destruct rex_w; [discriminate |].
+    destruct (decode_modrm rex_r rex_x rex_b r1) as [[[[rsn rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct (gpr_of_num rsn); [| discriminate].
+    destruct (op / 8 =? 7); [discharge_raw_branch |].
+    destruct (alu_of_op (op / 8)); [| discriminate].
+    destruct rm; try discriminate. discharge_raw_branch. }
+  (* 11. ALU mem, %rd *)
+  destruct ((op mod 8 =? 3) && (op <? 64)).
+  { destruct (decode_modrm rex_r rex_x rex_b r1) as [[[[rdn rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct rex_w.
+    - destruct (op / 8 =? 7); [| discriminate].
+      destruct rdn as [| p | p]; try discriminate; try split_small_pos p;
+      destruct rm; try discriminate; discharge_raw_branch.
+    - discharge_raw_branch. }
+  (* 12. 32-bit shifts (0xD1, 0xC1) *)
+  destruct (op =? 209).
+  { destruct (rex_w || rex_r); [discriminate |].
+    destruct (decode_modrm false rex_x rex_b r1) as [[[[ext rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct ext as [| p | p]; try discriminate; try split_small_pos p;
+    destruct rm; try discriminate; discharge_raw_branch. }
+  destruct (op =? 193).
+  { destruct (rex_w || rex_r); [discriminate |].
+    destruct (decode_modrm false rex_x rex_b r1) as [[[[ext rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct ext as [| p | p]; try discriminate; try split_small_pos p;
+    destruct rm; try discriminate; discharge_raw_branch. }
+  (* 13. 32-bit imull $imm, %rs, %rd (0x6B, 0x69) *)
+  destruct (op =? 107).
+  { destruct rex_w; [discriminate |].
+    destruct (decode_modrm rex_r rex_x rex_b r1) as [[[[rdn rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct rm; try discriminate. discharge_raw_branch. }
+  destruct (op =? 105).
+  { destruct rex_w; [discriminate |].
+    destruct (decode_modrm rex_r rex_x rex_b r1) as [[[[rdn rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct rm; try discriminate. discharge_raw_branch. }
+  (* 14. testl (0xA9, 0x85, 0xF7 /0) and negl (0xF7 /3) *)
+  destruct (op =? 169); [discharge_raw_branch |].
+  destruct (op =? 133).
+  { destruct rex_w; [discriminate |].
+    destruct (decode_modrm rex_r rex_x rex_b r1) as [[[[rsn rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct rm; try discriminate. discharge_raw_branch. }
+  destruct (op =? 247).
+  { destruct (rex_w || rex_r); [discriminate |].
+    destruct (decode_modrm false rex_x rex_b r1) as [[[[ext rm] mlen] r2] |] eqn:Hm; [| discriminate].
+    apply decode_modrm_len in Hm.
+    destruct ext as [| p | p]; try discriminate; try split_small_pos p;
+    destruct rm; try discriminate; discharge_raw_branch. }
+  (* 15. Indirect call/jmp through %rbp (0xFF /2, /4) *)
+  destruct (op =? 255).
+  { destruct has_rex; [discriminate |].
+    destruct r1 as [| b1 r2]; [discriminate |].
+    destruct b1 as [| p | p]; try discriminate; try split_small_pos p; discharge_raw_branch. }
+  discriminate.
+Qed.
+
+Corollary decode_x86_raw_len_bounds : forall pc bs raw len,
+    decode_x86_raw pc bs = Some (raw, len) ->
+    (1 <= len /\ len <= length bs)%nat.
+Proof. intros pc bs raw len H. exact (proj1 (decode_x86_raw_sound pc bs raw len H)). Qed.
+
+Corollary decode_x86_raw_no_ibad : forall pc bs raw len,
+    decode_x86_raw pc bs = Some (raw, len) ->
+    raw <> RIns IBad.
+Proof. intros pc bs raw len H. exact (proj2 (decode_x86_raw_sound pc bs raw len H)). Qed.
+
 (** ## ModRM, SIB, and Displacement Round-Trips for [Backend.Encode] *)
 
 Lemma modrm_encode_reg : forall reg rn tail,
@@ -957,4 +1186,288 @@ Proof.
     destruct (8 <=? num_of_gpr s) eqn:Es, (8 <=? num_of_gpr idx) eqn:Ex; simpl;
     rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
     repeat f_equal; lia.
+Qed.
+
+Theorem encode_decode_store32_imm : forall pc k off idx tail,
+    -2147483648 <= k <= 4294967295 ->
+    -2147483648 <= off <= 2147483647 ->
+    idx <> RSp ->
+    (match Encode.mov W32 [PImm k; PMem false (MBase off 4 None)] with
+     | Some (IBytes bs []) =>
+         decode_x86_raw pc (bs ++ tail) = Some (RIns (IStoreStack32 (IRImm (k mod 4294967296)) off), length bs)
+     | _ => False end) /\
+    (match Encode.mov W32 [PImm k; PMem false (MBase off 15 None)] with
+     | Some (IBytes bs []) =>
+         decode_x86_raw pc (bs ++ tail) = Some (RIns (IStoreRoot32 (IRImm (k mod 4294967296)) off), length bs)
+     | _ => False end) /\
+    (match Encode.mov W32 [PImm k; PMem false (MBase off 14 (Some (num_of_gpr idx, 1)))] with
+     | Some (IBytes bs []) =>
+         decode_x86_raw pc (bs ++ tail) = Some (RIns (IStoreArena32 (IRImm (k mod 4294967296)) off idx), length bs)
+     | _ => False end).
+Proof.
+  intros pc k off idx tail Hk Hoff Hidx.
+  assert (Hidx4 : num_of_gpr idx <> 4) by (destruct idx; simpl; try congruence; lia).
+  assert (Hk_rg : (-2147483648 <=? k) && (k <=? 4294967295) = true)
+    by (apply andb_true_iff; split; apply Z.leb_le; lia).
+  destruct (Encode.imm_norm W32 k) as [v |] eqn:En;
+    [| unfold Encode.imm_norm in En; rewrite Hk_rg in En; discriminate].
+  destruct (imm_norm_W32_range k v En) as [_ Hmod].
+  repeat split.
+  - unfold Encode.mov; cbn [has_xmm existsb xmm Encode.gpr rclass_eqb wcls].
+    rewrite En. unfold Encode.modrm_ins, Encode.imm_bytes; simpl.
+    destruct (modrm_base_fields 0 off 4) as [Hmx [Hmb Hmf]].
+    set (mo := Encode.modrm 0 (RmMem (MBase off 4 None))) in *.
+    pose proof (modrm_encode_base 0 off 4 (Encode.le4 v ++ tail) ltac:(lia) ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm. fold mo in Hm. rewrite Hmx, Hmb, Hmf in *. change (8 <=? 0) with false in Hm.
+    change (8 <=? 4) with false in Hm. simpl.
+    rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl.
+    rewrite Hm, ?le4_app_read_u32, ?le4_cons_read_u32, Hmod, length_app, ?length_le4; simpl;
+    repeat f_equal; lia.
+  - unfold Encode.mov; cbn [has_xmm existsb xmm Encode.gpr rclass_eqb wcls].
+    rewrite En. unfold Encode.modrm_ins, Encode.imm_bytes; simpl.
+    destruct (modrm_base_fields 0 off 15) as [Hmx [Hmb Hmf]].
+    set (mo := Encode.modrm 0 (RmMem (MBase off 15 None))) in *.
+    pose proof (modrm_encode_base 0 off 15 (Encode.le4 v ++ tail) ltac:(lia) ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm. fold mo in Hm. rewrite Hmx, Hmb, Hmf in *. change (8 <=? 0) with false in Hm.
+    change (8 <=? 15) with true in Hm. simpl.
+    rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl.
+    rewrite Hm, ?le4_app_read_u32, ?le4_cons_read_u32, Hmod, length_app, ?length_le4; simpl;
+    repeat f_equal; lia.
+  - unfold Encode.mov; cbn [has_xmm existsb xmm Encode.gpr rclass_eqb wcls].
+    rewrite En. unfold Encode.modrm_ins, Encode.imm_bytes; simpl.
+    destruct (modrm_index_fields 0 off 14 (num_of_gpr idx) 1) as [Hmx [Hmb Hmf]].
+    set (mo := Encode.modrm 0 (RmMem (MBase off 14 (Some (num_of_gpr idx, 1))))) in *.
+    pose proof (modrm_encode_index 0 off 14 (num_of_gpr idx) 1 (Encode.le4 v ++ tail)
+                  ltac:(lia) ltac:(lia) (num_of_gpr_range idx) Hidx4 ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm. fold mo in Hm. rewrite Hmx, Hmb, Hmf in *.
+    change (8 <=? 0) with false in Hm. change (8 <=? 14) with true in Hm.
+    change (scale_of_ss 1) with 2 in Hm. simpl.
+    destruct (8 <=? num_of_gpr idx) eqn:Ex; simpl;
+    rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl;
+    rewrite Hm, ?le4_app_read_u32, ?le4_cons_read_u32, Hmod, !gpr_num_roundtrip, length_app, ?length_le4; simpl;
+    repeat f_equal; lia.
+Qed.
+
+Theorem encode_decode_alu32_mem_load : forall pc op off d idx tail,
+    (op = 0 \/ op = 1 \/ op = 4 \/ op = 5 \/ op = 6 \/ op = 7) ->
+    -2147483648 <= off <= 2147483647 ->
+    idx <> RSp ->
+    let exp (m : op32) :=
+      if op =? 7 then RIns (ICmp32 m (O32Reg d))
+      else match alu_of_op op with Some a => RIns (IAlu32 a m d) | None => RIns IBad end in
+    (match Encode.alu op W32 [PMem false (MBase off 4 None); PReg (mkreg (num_of_gpr d) C32)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (exp (O32Stack off), length bs)
+     | _ => False end) /\
+    (match Encode.alu op W32 [PMem false (MBase off 15 None); PReg (mkreg (num_of_gpr d) C32)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (exp (O32Root off), length bs)
+     | _ => False end) /\
+    (match Encode.alu op W32 [PMem false (MBase off 14 (Some (num_of_gpr idx, 1))); PReg (mkreg (num_of_gpr d) C32)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (exp (O32Arena off idx), length bs)
+     | _ => False end).
+Proof.
+  intros pc op off d idx tail Hop Hoff Hidx exp.
+  assert (Hidx4 : num_of_gpr idx <> 4) by (destruct idx; simpl; try congruence; lia).
+  repeat split.
+  - pose proof (modrm_encode_base (num_of_gpr d) off 4 tail (num_of_gpr_range d) ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm.
+    destruct (modrm_base_fields (num_of_gpr d) off 4) as [Hmx [Hmb Hmf]].
+    unfold Encode.alu, exp; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr d) (RmMem (MBase off 4 None))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 4) with false in Hm. simpl.
+    destruct Hop as [-> | [-> | [-> | [-> | [-> | ->]]]]];
+    destruct (8 <=? num_of_gpr d) eqn:Ed; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+  - pose proof (modrm_encode_base (num_of_gpr d) off 15 tail (num_of_gpr_range d) ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm.
+    destruct (modrm_base_fields (num_of_gpr d) off 15) as [Hmx [Hmb Hmf]].
+    unfold Encode.alu, exp; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr d) (RmMem (MBase off 15 None))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 15) with true in Hm. simpl.
+    destruct Hop as [-> | [-> | [-> | [-> | [-> | ->]]]]];
+    destruct (8 <=? num_of_gpr d) eqn:Ed; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+  - pose proof (modrm_encode_index (num_of_gpr d) off 14 (num_of_gpr idx) 1 tail
+                  (num_of_gpr_range d) ltac:(lia) (num_of_gpr_range idx) Hidx4 ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm.
+    destruct (modrm_index_fields (num_of_gpr d) off 14 (num_of_gpr idx) 1) as [Hmx [Hmb Hmf]].
+    unfold Encode.alu, exp; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr d) (RmMem (MBase off 14 (Some (num_of_gpr idx, 1))))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 14) with true in Hm. change (scale_of_ss 1) with 2 in Hm. simpl.
+    destruct Hop as [-> | [-> | [-> | [-> | [-> | ->]]]]];
+    destruct (8 <=? num_of_gpr d) eqn:Ed, (8 <=? num_of_gpr idx) eqn:Ex; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+Qed.
+
+Theorem encode_decode_imul32_mem_load : forall pc off d idx tail,
+    -2147483648 <= off <= 2147483647 ->
+    idx <> RSp ->
+    (match Encode.imul W32 [PMem false (MBase off 4 None); PReg (mkreg (num_of_gpr d) C32)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (IAlu32 AluMul (O32Stack off) d), length bs)
+     | _ => False end) /\
+    (match Encode.imul W32 [PMem false (MBase off 15 None); PReg (mkreg (num_of_gpr d) C32)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (IAlu32 AluMul (O32Root off) d), length bs)
+     | _ => False end) /\
+    (match Encode.imul W32 [PMem false (MBase off 14 (Some (num_of_gpr idx, 1))); PReg (mkreg (num_of_gpr d) C32)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (IAlu32 AluMul (O32Arena off idx) d), length bs)
+     | _ => False end).
+Proof.
+  intros pc off d idx tail Hoff Hidx.
+  assert (Hidx4 : num_of_gpr idx <> 4) by (destruct idx; simpl; try congruence; lia).
+  repeat split.
+  - pose proof (modrm_encode_base (num_of_gpr d) off 4 tail (num_of_gpr_range d) ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm.
+    destruct (modrm_base_fields (num_of_gpr d) off 4) as [Hmx [Hmb Hmf]].
+    unfold Encode.imul; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr d) (RmMem (MBase off 4 None))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 4) with false in Hm. simpl.
+    destruct (8 <=? num_of_gpr d) eqn:Ed; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+  - pose proof (modrm_encode_base (num_of_gpr d) off 15 tail (num_of_gpr_range d) ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm.
+    destruct (modrm_base_fields (num_of_gpr d) off 15) as [Hmx [Hmb Hmf]].
+    unfold Encode.imul; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr d) (RmMem (MBase off 15 None))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 15) with true in Hm. simpl.
+    destruct (8 <=? num_of_gpr d) eqn:Ed; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+  - pose proof (modrm_encode_index (num_of_gpr d) off 14 (num_of_gpr idx) 1 tail
+                  (num_of_gpr_range d) ltac:(lia) (num_of_gpr_range idx) Hidx4 ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm.
+    destruct (modrm_index_fields (num_of_gpr d) off 14 (num_of_gpr idx) 1) as [Hmx [Hmb Hmf]].
+    unfold Encode.imul; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr d) (RmMem (MBase off 14 (Some (num_of_gpr idx, 1))))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 14) with true in Hm. change (scale_of_ss 1) with 2 in Hm. simpl.
+    destruct (8 <=? num_of_gpr d) eqn:Ed, (8 <=? num_of_gpr idx) eqn:Ex; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+Qed.
+
+Theorem encode_decode_cmp32_mem_dst : forall pc k s off idx tail,
+    -2147483648 <= k <= 4294967295 ->
+    -2147483648 <= off <= 2147483647 ->
+    idx <> RSp ->
+    (match Encode.alu 7 W32 [PReg (mkreg (num_of_gpr s) C32); PMem false (MBase off 4 None)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (ICmp32 (O32Reg s) (O32Stack off)), length bs)
+     | _ => False end) /\
+    (match Encode.alu 7 W32 [PReg (mkreg (num_of_gpr s) C32); PMem false (MBase off 15 None)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (ICmp32 (O32Reg s) (O32Root off)), length bs)
+     | _ => False end) /\
+    (match Encode.alu 7 W32 [PReg (mkreg (num_of_gpr s) C32); PMem false (MBase off 14 (Some (num_of_gpr idx, 1)))] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (ICmp32 (O32Reg s) (O32Arena off idx)), length bs)
+     | _ => False end) /\
+    (match Encode.alu 7 W32 [PImm k; PMem false (MBase off 4 None)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (ICmp32 (O32Imm (k mod 4294967296)) (O32Stack off)), length bs)
+     | _ => False end) /\
+    (match Encode.alu 7 W32 [PImm k; PMem false (MBase off 15 None)] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (ICmp32 (O32Imm (k mod 4294967296)) (O32Root off)), length bs)
+     | _ => False end) /\
+    (match Encode.alu 7 W32 [PImm k; PMem false (MBase off 14 (Some (num_of_gpr idx, 1)))] with
+     | Some (IBytes bs []) => decode_x86_raw pc (bs ++ tail) = Some (RIns (ICmp32 (O32Imm (k mod 4294967296)) (O32Arena off idx)), length bs)
+     | _ => False end).
+Proof.
+  intros pc k s off idx tail Hk Hoff Hidx.
+  assert (Hidx4 : num_of_gpr idx <> 4) by (destruct idx; simpl; try congruence; lia).
+  assert (Hk_rg : (-2147483648 <=? k) && (k <=? 4294967295) = true)
+    by (apply andb_true_iff; split; apply Z.leb_le; lia).
+  destruct (Encode.imm_norm W32 k) as [v |] eqn:En;
+    [| unfold Encode.imm_norm in En; rewrite Hk_rg in En; discriminate].
+  destruct (imm_norm_W32_range k v En) as [_ Hmod].
+  repeat split.
+  - pose proof (modrm_encode_base (num_of_gpr s) off 4 tail (num_of_gpr_range s) ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm. destruct (modrm_base_fields (num_of_gpr s) off 4) as [Hmx [Hmb Hmf]].
+    unfold Encode.alu; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr s) (RmMem (MBase off 4 None))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 4) with false in Hm. simpl.
+    destruct (8 <=? num_of_gpr s) eqn:Es; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+  - pose proof (modrm_encode_base (num_of_gpr s) off 15 tail (num_of_gpr_range s) ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm. destruct (modrm_base_fields (num_of_gpr s) off 15) as [Hmx [Hmb Hmf]].
+    unfold Encode.alu; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr s) (RmMem (MBase off 15 None))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 15) with true in Hm. simpl.
+    destruct (8 <=? num_of_gpr s) eqn:Es; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+  - pose proof (modrm_encode_index (num_of_gpr s) off 14 (num_of_gpr idx) 1 tail
+                  (num_of_gpr_range s) ltac:(lia) (num_of_gpr_range idx) Hidx4 ltac:(lia) Hoff) as Hm.
+    cbv zeta in Hm. destruct (modrm_index_fields (num_of_gpr s) off 14 (num_of_gpr idx) 1) as [Hmx [Hmb Hmf]].
+    unfold Encode.alu; simpl; unfold Encode.modrm_ins; simpl.
+    set (mo := Encode.modrm (num_of_gpr s) (RmMem (MBase off 14 (Some (num_of_gpr idx, 1))))) in *.
+    rewrite Hmx, Hmb, Hmf in *. change (8 <=? 14) with true in Hm. change (scale_of_ss 1) with 2 in Hm. simpl.
+    destruct (8 <=? num_of_gpr s) eqn:Es, (8 <=? num_of_gpr idx) eqn:Ex; simpl;
+    rewrite ?app_nil_r; unfold decode_x86_raw; simpl; rewrite Hm; simpl; rewrite !gpr_num_roundtrip; simpl;
+    repeat f_equal; lia.
+  - unfold Encode.alu; cbn [rm_of rclass_eqb wcls force8]; rewrite En.
+    unfold Encode.fits8; destruct ((-128 <=? v) && (v <=? 127)) eqn:E8.
+    + apply andb_prop in E8 as [H1 H2]; apply Z.leb_le in H1, H2.
+      unfold Encode.modrm_ins; simpl.
+      destruct (modrm_base_fields 7 off 4) as [Hmx [Hmb Hmf]].
+      set (mo := Encode.modrm 7 (RmMem (MBase off 4 None))) in *.
+      pose proof (modrm_encode_base 7 off 4 (Encode.byte v :: tail) ltac:(lia) ltac:(lia) Hoff) as Hm.
+      cbv zeta in Hm; fold mo in Hm; rewrite Hmx, Hmb, Hmf in *.
+      change (8 <=? 7) with false in Hm; change (8 <=? 4) with false in Hm; simpl.
+      rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl.
+      rewrite Hm, byte_ok_byte, wrap32_s8_byte, Hmod, length_app by lia; simpl; repeat f_equal; lia.
+    + unfold Encode.is_acc, Encode.modrm_ins, Encode.imm_bytes; simpl.
+      destruct (modrm_base_fields 7 off 4) as [Hmx [Hmb Hmf]].
+      set (mo := Encode.modrm 7 (RmMem (MBase off 4 None))) in *.
+      pose proof (modrm_encode_base 7 off 4 (Encode.le4 v ++ tail) ltac:(lia) ltac:(lia) Hoff) as Hm.
+      cbv zeta in Hm; fold mo in Hm; rewrite Hmx, Hmb, Hmf in *.
+      change (8 <=? 7) with false in Hm; change (8 <=? 4) with false in Hm; simpl.
+      rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl.
+      rewrite Hm, ?le4_app_read_u32, ?le4_cons_read_u32, Hmod, length_app, ?length_le4; simpl;
+      repeat f_equal; lia.
+  - unfold Encode.alu; cbn [rm_of rclass_eqb wcls force8]; rewrite En.
+    unfold Encode.fits8; destruct ((-128 <=? v) && (v <=? 127)) eqn:E8.
+    + apply andb_prop in E8 as [H1 H2]; apply Z.leb_le in H1, H2.
+      unfold Encode.modrm_ins; simpl.
+      destruct (modrm_base_fields 7 off 15) as [Hmx [Hmb Hmf]].
+      set (mo := Encode.modrm 7 (RmMem (MBase off 15 None))) in *.
+      pose proof (modrm_encode_base 7 off 15 (Encode.byte v :: tail) ltac:(lia) ltac:(lia) Hoff) as Hm.
+      cbv zeta in Hm; fold mo in Hm; rewrite Hmx, Hmb, Hmf in *.
+      change (8 <=? 7) with false in Hm; change (8 <=? 15) with true in Hm; simpl.
+      rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl.
+      rewrite Hm, byte_ok_byte, wrap32_s8_byte, Hmod, length_app by lia; simpl; repeat f_equal; lia.
+    + unfold Encode.is_acc, Encode.modrm_ins, Encode.imm_bytes; simpl.
+      destruct (modrm_base_fields 7 off 15) as [Hmx [Hmb Hmf]].
+      set (mo := Encode.modrm 7 (RmMem (MBase off 15 None))) in *.
+      pose proof (modrm_encode_base 7 off 15 (Encode.le4 v ++ tail) ltac:(lia) ltac:(lia) Hoff) as Hm.
+      cbv zeta in Hm; fold mo in Hm; rewrite Hmx, Hmb, Hmf in *.
+      change (8 <=? 7) with false in Hm; change (8 <=? 15) with true in Hm; simpl.
+      rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl.
+      rewrite Hm, ?le4_app_read_u32, ?le4_cons_read_u32, Hmod, length_app, ?length_le4; simpl;
+      repeat f_equal; lia.
+  - unfold Encode.alu; cbn [rm_of rclass_eqb wcls force8]; rewrite En.
+    unfold Encode.fits8; destruct ((-128 <=? v) && (v <=? 127)) eqn:E8.
+    + apply andb_prop in E8 as [H1 H2]; apply Z.leb_le in H1, H2.
+      unfold Encode.modrm_ins; simpl.
+      destruct (modrm_index_fields 7 off 14 (num_of_gpr idx) 1) as [Hmx [Hmb Hmf]].
+      set (mo := Encode.modrm 7 (RmMem (MBase off 14 (Some (num_of_gpr idx, 1))))) in *.
+      pose proof (modrm_encode_index 7 off 14 (num_of_gpr idx) 1 (Encode.byte v :: tail)
+                    ltac:(lia) ltac:(lia) (num_of_gpr_range idx) Hidx4 ltac:(lia) Hoff) as Hm.
+      cbv zeta in Hm; fold mo in Hm; rewrite Hmx, Hmb, Hmf in *.
+      change (8 <=? 7) with false in Hm; change (8 <=? 14) with true in Hm;
+      change (scale_of_ss 1) with 2 in Hm; simpl.
+      destruct (8 <=? num_of_gpr idx) eqn:Ex; simpl;
+      rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl;
+      rewrite Hm, byte_ok_byte, wrap32_s8_byte, Hmod by lia; simpl;
+      rewrite !gpr_num_roundtrip, length_app; simpl; repeat f_equal; lia.
+    + unfold Encode.is_acc, Encode.modrm_ins, Encode.imm_bytes; simpl.
+      destruct (modrm_index_fields 7 off 14 (num_of_gpr idx) 1) as [Hmx [Hmb Hmf]].
+      set (mo := Encode.modrm 7 (RmMem (MBase off 14 (Some (num_of_gpr idx, 1))))) in *.
+      pose proof (modrm_encode_index 7 off 14 (num_of_gpr idx) 1 (Encode.le4 v ++ tail)
+                    ltac:(lia) ltac:(lia) (num_of_gpr_range idx) Hidx4 ltac:(lia) Hoff) as Hm.
+      cbv zeta in Hm; fold mo in Hm; rewrite Hmx, Hmb, Hmf in *.
+      change (8 <=? 7) with false in Hm; change (8 <=? 14) with true in Hm;
+      change (scale_of_ss 1) with 2 in Hm; simpl.
+      destruct (8 <=? num_of_gpr idx) eqn:Ex; simpl;
+      rewrite <- !app_assoc; simpl; unfold decode_x86_raw; simpl;
+      rewrite Hm, ?le4_app_read_u32, ?le4_cons_read_u32, Hmod; simpl;
+      rewrite !gpr_num_roundtrip, length_app, ?length_le4; simpl; repeat f_equal; lia.
 Qed.
