@@ -1,0 +1,53 @@
+Subject: Fil-C fixes for gvfs 1.62
+Origin: Filnix
+Upstream-Status: Not submitted
+
+The GVfsJobSource interface keeps its GType in a GType guard with the
+pointer variants of g_once_init_enter and g_once_init_leave; the gsize
+guard turned the type into an integer. The metadata tree stored the
+address of its home-directory data in a gsize guard and cast it back,
+which leaves a pointer without a capability under Fil-C, so the guard
+now only records that the data is ready and the code reads the static
+storage directly.
+
+diff --git a/daemon/gvfsjobsource.c b/daemon/gvfsjobsource.c
+index 6d6c886..8e3c515 100644
+--- a/daemon/gvfsjobsource.c
++++ b/daemon/gvfsjobsource.c
+@@ -36,9 +36,9 @@ static guint signals[LAST_SIGNAL] = { 0 };
+ GType
+ g_vfs_job_source_get_type (void)
+ {
+-  static gsize g_define_type_id__volatile = 0;
++  static GType g_define_type_id__volatile = 0;
+ 
+-  if (g_once_init_enter (&g_define_type_id__volatile))
++  if (g_once_init_enter_pointer (&g_define_type_id__volatile))
+     {
+       static const GTypeInfo vfs_job_source_info =
+       {
+@@ -58,7 +58,7 @@ g_vfs_job_source_get_type (void)
+ 				&vfs_job_source_info, 0);
+ 
+       g_type_interface_add_prerequisite (vfs_job_source_type, G_TYPE_OBJECT);
+-      g_once_init_leave (&g_define_type_id__volatile, vfs_job_source_type);
++      g_once_init_leave_pointer (&g_define_type_id__volatile, vfs_job_source_type);
+     }
+ 
+   return g_define_type_id__volatile;
+diff --git a/metadata/metatree.c b/metadata/metatree.c
+index bf14b57..ff0c7a1 100644
+--- a/metadata/metatree.c
++++ b/metadata/metatree.c
+@@ -3368,9 +3368,9 @@ meta_lookup_cache_lookup_path (MetaLookupCache *cache,
+       e = canonicalize_filename (g_get_home_dir());
+       homedir_data_storage.expanded_path = expand_all_symlinks (e, NULL);
+       g_free (e);
+-      g_once_init_leave (&homedir_datap, (gsize)&homedir_data_storage);
++      g_once_init_leave (&homedir_datap, 1);
+     }
+-  homedir_data = (struct HomedirData *)homedir_datap;
++  homedir_data = &homedir_data_storage;
+ 
+   /* Canonicalized form with all symlinks expanded in parents */
+   expanded = expand_parents (cache, filename, &parent_dev);

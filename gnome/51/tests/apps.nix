@@ -191,11 +191,19 @@ in
     installPhase = "cp secret $out";
   };
   # Settings logs how long a panel took to open once it is in the window.
-  # The Background panel draws its wallpapers through the GdkPixbuf loaders
-  # that Settings' wrapper names.
+  # GNOME 51 titles the Background panel Appearance; it draws wallpapers
+  # through the GdkPixbuf loaders that Settings' wrapper names. Settings
+  # runs only on GNOME, and finds its
+  # panels by their desktop files, which GLib accepts only when their Exec
+  # program is on PATH; a NixOS profile provides both.
   gnome-control-center = application {
     name = "gnome-control-center";
-    start = "G_MESSAGES_DEBUG=all ${pkgsFilc.gnome-control-center}/bin/gnome-control-center background";
-    ready = "grep -q \"Time to open panel 'background'\" app.log";
+    start = toString [
+      "XDG_CURRENT_DESKTOP=GNOME G_MESSAGES_DEBUG=all"
+      "XDG_DATA_DIRS=${pkgsFilc.gnome-control-center}/share:$XDG_DATA_DIRS"
+      "PATH=${pkgsFilc.gnome-control-center}/bin:$PATH"
+      "${pkgsFilc.gnome-control-center}/bin/gnome-control-center background"
+    ];
+    ready = "grep -q \"Time to open panel 'Appearance'\" app.log";
   };
 }

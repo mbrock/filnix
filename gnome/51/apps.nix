@@ -17,6 +17,23 @@ let
       }
     }"
   '';
+
+  # blueprint-compiler propagates the ordinary native gobject-introspection,
+  # whose target-target propagation puts the native GLib among the host
+  # libraries, where pkg-config then finds it before the Fil-C one. This
+  # replaces it with a wrapper that propagates nothing and gives its
+  # PyGObject the native GLib typelibs.
+  wrapBlueprintCompiler =
+    d:
+    if (d.pname or "") != "blueprint-compiler" then
+      d
+    else
+      final.buildPackages.runCommand "blueprint-compiler-${d.version}"
+        { nativeBuildInputs = [ final.buildPackages.makeWrapper ]; }
+        ''
+          makeWrapper ${final.buildPackages.blueprint-compiler}/bin/blueprint-compiler $out/bin/blueprint-compiler \
+            --prefix GI_TYPELIB_PATH : ${final.pkgsBuildBuild.glib.out}/lib/girepository-1.0
+        '';
 in
 {
   # Pizlix's libadwaita patch exports the pizlonated_ names through the
@@ -111,26 +128,10 @@ in
   # GdkPixbuf. gnome-user-share, which shares folders, is left out.
   # localsearch, the file indexer, is too, so search walks the open folder
   # instead of querying an index; tinysparql stays, as Nautilus links it.
-  #
-  # blueprint-compiler propagates the ordinary native gobject-introspection,
-  # whose target-target propagation puts the native GLib among the host
-  # libraries, where pkg-config then finds it before the Fil-C one. Nautilus
-  # runs it through a wrapper that propagates nothing and gives its PyGObject
-  # the native GLib typelibs.
+  # Its blueprint-compiler is wrapped, as described above.
   nautilus = prev.nautilus.overrideAttrs (old: {
     patches = old.patches ++ [ ./patches/nautilus-51.1.patch ];
-    nativeBuildInputs = map (
-      d:
-      if (d.pname or "") != "blueprint-compiler" then
-        d
-      else
-        final.buildPackages.runCommand "blueprint-compiler-${d.version}"
-          { nativeBuildInputs = [ final.buildPackages.makeWrapper ]; }
-          ''
-            makeWrapper ${final.buildPackages.blueprint-compiler}/bin/blueprint-compiler $out/bin/blueprint-compiler \
-              --prefix GI_TYPELIB_PATH : ${final.pkgsBuildBuild.glib.out}/lib/girepository-1.0
-          ''
-    ) old.nativeBuildInputs;
+    nativeBuildInputs = map wrapBlueprintCompiler old.nativeBuildInputs;
     buildInputs = builtins.filter (
       d:
       !(builtins.elem (d.pname or "") [
@@ -212,6 +213,52 @@ in
     dontUsePythonImportsCheck = true;
   });
 
+  # NSS, which udisks reaches through volume_key, runs the QA suites its
+  # port chooses. The crafted-key4.db test edits the database with the
+  # sqlite3 command, which the suites do not get otherwise, and the CRMF
+  # suite runs crmftest, which NSS 3.125.1's gyp build no longer builds.
+  nss = prev.nss.overrideAttrs (old: {
+    nativeCheckInputs = (old.nativeCheckInputs or [ ]) ++ [
+      final.pkgsBuildBuild.sqlite
+    ];
+    checkPhase =
+      builtins.replaceStrings [ " sdr crmf smime" ] [ " sdr smime" ]
+        old.checkPhase;
+  });
+
+  # udisks, which Settings uses for disk sizes. Its enum-type template keeps
+  # each GType in a gsize guard, which turns the pointer GType into an
+  # integer; the guard becomes a GType with the pointer once-init calls.
+  # One test expects a segfault where Fil-C traps.
+  udisks = prev.udisks.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      sed -i \
+        -e 's/static volatile gsize g_define_type_id__volatile/static GType g_define_type_id__volatile/' \
+        -e 's/g_once_init_enter (&g_define_type_id__volatile)/g_once_init_enter_pointer (\&g_define_type_id__volatile)/' \
+        -e 's/g_once_init_leave (&g_define_type_id__volatile,/g_once_init_leave_pointer (\&g_define_type_id__volatile,/' \
+        udisks/udisksenumtypes.c.template
+      grep -q g_once_init_leave_pointer udisks/udisksenumtypes.c.template
+      # This test's helper writes through a null pointer on purpose and
+      # expects the job to report a segfault. Fil-C stops the write with a
+      # safety trap (SIGTRAP), so the message differs.
+      sed -i '/spawned_job\/abnormal_termination/d' src/tests/test.c
+    '';
+  });
+
+  # volume_key, libblockdev's key escrow library, without its Python
+  # binding. Its SWIG wrapper falls back to Python 2 calls against the cross
+  # build's headers, which GCC lets through as implicit declarations and
+  # integer-to-pointer conversions, and which Fil-C rightly rejects.
+  # libblockdev uses only the C library.
+  volume_key = prev.volume_key.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      sed -i -e '/^pyexec_PYTHON =/d' -e '/^pyexec_LTLIBRARIES =/d' Makefile.am
+    '';
+    postInstall = (old.postInstall or "") + ''
+      mkdir -p "$py"
+    '';
+  });
+
   # libtraceevent, which udisks reaches through libblockdev's NVDIMM plugin,
   # has one test that parses the build machine's kernel BTF. libtraceevent
   # 1.9.1 cannot read a 7.2 kernel's BTF, natively or under Fil-C.
@@ -219,8 +266,14 @@ in
 
   # gvfs, which GNOME Online Accounts uses for its file backends, without
   # Samba, which needs libunwind and has no Fil-C build. gvfs then leaves
-  # its SMB backends out.
-  gvfs = prev.gvfs.override { samba = null; };
+  # its SMB backends out. Its D-Bus code comes from the build platform's
+  # twin of the Fil-C GLib, whose gdbus-codegen emits code for pointer
+  # GTypes, and ./patches/gvfs-1.62.0.patch fixes two once-inits that kept
+  # pointers in integers.
+  gvfs = (prev.gvfs.override { samba = null; }).overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./patches/gvfs-1.62.0.patch ];
+    nativeBuildInputs = old.nativeBuildInputs ++ [ final.buildPackages.glib ];
+  });
 
   # libnvme's ioctl tests preload a mock ioctl that turns the command's
   # integer addr field back into a pointer, which has no capability in
@@ -306,9 +359,16 @@ in
     ).overrideAttrs
       (old: {
         patches = old.patches ++ [ ./patches/gnome-control-center-51.1.patch ];
-        buildInputs = builtins.filter (
-          d: d != null && !builtins.isString d
-        ) old.buildInputs;
+        # The build platform's twin of the Fil-C GLib generates its D-Bus
+        # code for pointer GTypes.
+        nativeBuildInputs = map wrapBlueprintCompiler old.nativeBuildInputs ++ [
+          final.buildPackages.glib
+        ];
+        # The System panel's remote-login certificates use GnuTLS, which
+        # reached Nixpkgs' build through the inputs left out here.
+        buildInputs =
+          builtins.filter (d: d != null && !builtins.isString d) old.buildInputs
+          ++ [ final.gnutls ];
         mesonFlags = (old.mesonFlags or [ ]) ++ [
           "-Dnetwork=false"
           "-Dbluetooth=false"
