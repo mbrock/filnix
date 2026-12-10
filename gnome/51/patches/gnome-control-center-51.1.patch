@@ -1,4 +1,4 @@
-Subject: Build options for the Network, Bluetooth, Printers and Color panels
+Subject: Fil-C fixes and panel options for GNOME Settings 51
 Origin: Filnix
 Upstream-Status: Not submitted
 
@@ -10,6 +10,12 @@ decide those panels: 'network' (Network, Wi-Fi and Mobile Network, and
 the default-applications page's calls and SMS rows), 'bluetooth',
 'printers' and 'color'. The Display panel lists colord among its
 dependencies but does not call it, so it builds either way.
+
+GType is a pointer under Fil-C. CcNumberRow switches on value types
+through uintptr_t, the device manager's signals drop
+G_SIGNAL_TYPE_STATIC_SCOPE, which a pointer GType cannot take (GLib then
+copies the device argument, which is only slower), and the Wacom test's
+stand-in panel type casts its integer.
 
 diff --git a/meson.build b/meson.build
 index 89f9998..d578b4d 100644
@@ -162,6 +168,79 @@ index 8fdffd3..f8e9fc0 100644
    deps += mm_dep
  endif
  
+diff --git a/panels/common/cc-number-row.c b/panels/common/cc-number-row.c
+index f99a5f3..961e482 100644
+--- a/panels/common/cc-number-row.c
++++ b/panels/common/cc-number-row.c
+@@ -615,8 +615,8 @@ number_row_settings_changed_cb (CcNumberRow *self)
+     int value = 0;
+     guint position = 0;
+ 
+-    switch (self->bind_type) {
+-    case G_TYPE_UINT:
++    switch ((uintptr_t) self->bind_type) {
++    case (uintptr_t) G_TYPE_UINT:
+         if (g_settings_get_uint (self->bind_settings, self->bind_key) <= INT_MAX) {
+             value = g_settings_get_uint (self->bind_settings, self->bind_key);
+         } else {
+@@ -624,10 +624,10 @@ number_row_settings_changed_cb (CcNumberRow *self)
+             position = GTK_INVALID_LIST_POSITION;
+         }
+         break;
+-    case G_TYPE_INT:
++    case (uintptr_t) G_TYPE_INT:
+         value = g_settings_get_int (self->bind_settings, self->bind_key);
+         break;
+-    case G_TYPE_ENUM:
++    case (uintptr_t) G_TYPE_ENUM:
+         value = g_settings_get_enum (self->bind_settings, self->bind_key);
+         break;
+     default:
+@@ -655,17 +655,17 @@ number_row_selected_changed_cb (CcNumberRow *self)
+     value = cc_number_row_get_value (self, position);
+ 
+     g_signal_handler_block (self->bind_settings, self->number_row_settings_changed_id);
+-    switch (self->bind_type) {
+-    case G_TYPE_UINT:
++    switch ((uintptr_t) self->bind_type) {
++    case (uintptr_t) G_TYPE_UINT:
+         if (value >= 0)
+             g_settings_set_uint (self->bind_settings, self->bind_key, value);
+         else
+             g_warning ("Negative CcNumberRow value out of range for unsigned GSettings value");
+         break;
+-    case G_TYPE_INT:
++    case (uintptr_t) G_TYPE_INT:
+         g_settings_set_int (self->bind_settings, self->bind_key, value);
+         break;
+-    case G_TYPE_ENUM:
++    case (uintptr_t) G_TYPE_ENUM:
+         g_settings_set_enum (self->bind_settings, self->bind_key, value);
+         break;
+     default:
+diff --git a/panels/common/gsd-device-manager.c b/panels/common/gsd-device-manager.c
+index 59016d5..17e350a 100644
+--- a/panels/common/gsd-device-manager.c
++++ b/panels/common/gsd-device-manager.c
+@@ -275,15 +275,15 @@ gsd_device_manager_class_init (GsdDeviceManagerClass *klass)
+ 
+     signals[DEVICE_ADDED] = g_signal_new ("device-added", GSD_TYPE_DEVICE_MANAGER, G_SIGNAL_RUN_LAST,
+                                           G_STRUCT_OFFSET (GsdDeviceManagerClass, device_added), NULL, NULL, NULL,
+-                                          G_TYPE_NONE, 1, GSD_TYPE_DEVICE | G_SIGNAL_TYPE_STATIC_SCOPE);
++                                          G_TYPE_NONE, 1, GSD_TYPE_DEVICE);
+ 
+     signals[DEVICE_REMOVED] = g_signal_new ("device-removed", GSD_TYPE_DEVICE_MANAGER, G_SIGNAL_RUN_LAST,
+                                             G_STRUCT_OFFSET (GsdDeviceManagerClass, device_removed), NULL, NULL, NULL,
+-                                            G_TYPE_NONE, 1, GSD_TYPE_DEVICE | G_SIGNAL_TYPE_STATIC_SCOPE);
++                                            G_TYPE_NONE, 1, GSD_TYPE_DEVICE);
+ 
+     signals[DEVICE_CHANGED] = g_signal_new ("device-changed", GSD_TYPE_DEVICE_MANAGER, G_SIGNAL_RUN_LAST,
+                                             G_STRUCT_OFFSET (GsdDeviceManagerClass, device_changed), NULL, NULL, NULL,
+-                                            G_TYPE_NONE, 1, GSD_TYPE_DEVICE | G_SIGNAL_TYPE_STATIC_SCOPE);
++                                            G_TYPE_NONE, 1, GSD_TYPE_DEVICE);
+ }
+ 
+ static GsdDeviceType
 diff --git a/panels/meson.build b/panels/meson.build
 index 07c7733..d8c6c20 100644
 --- a/panels/meson.build
@@ -215,6 +294,19 @@ index 07c7733..d8c6c20 100644
  endif
  
  panels_list = []
+diff --git a/panels/wacom/test-wacom.c b/panels/wacom/test-wacom.c
+index e99405b..2273452 100644
+--- a/panels/wacom/test-wacom.c
++++ b/panels/wacom/test-wacom.c
+@@ -18,7 +18,7 @@ cc_panel_get_toplevel (CcPanel *self)
+ GType
+ cc_panel_get_type ()
+ {
+-    return 1234;
++    return (GType) (uintptr_t) 1234;
+ }
+ 
+ void
 diff --git a/shell/cc-panel-loader.c b/shell/cc-panel-loader.c
 index d9cabff..8c6331f 100644
 --- a/shell/cc-panel-loader.c
