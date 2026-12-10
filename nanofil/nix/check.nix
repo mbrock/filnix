@@ -255,10 +255,14 @@ pkgs.runCommandCC
     # c-testsuite/00200 (1557 blocks) is the slowest compile (docs/m5.md).
     corpus_steps corpus
     # GLib resource blobs of gtk4's size (1.66 MB), in both of
-    # glib-compile-resources' forms: each overflowed the 1 GB stack. They
-    # compile within 700 MB, so a real one (with its headers) has room.
-    # Each file has its own compiler stack and differential run directory.
-    step bigblob env COMPILE_TIMEOUT=300 NANOFIL_STACK_LIMIT=734003200 \
+    # glib-compile-resources' forms: each overflowed the 1 GB stack. At
+    # most 360 MB is live, but SWI-Prolog 10 counts the trail it keeps
+    # reserved against the limit and cannot collect once the stacks fill
+    # it: the braced form overflows 1000 MB and compiles from 1050 MB
+    # (SWI 9.2 passed at 700 MB). nanofil-cc compiles such a file again
+    # with 4 GB. Each file has its own compiler stack and differential
+    # run directory.
+    step bigblob env COMPILE_TIMEOUT=300 NANOFIL_STACK_LIMIT=1610612736 \
       tests/par.sh tests/progtest.sh bigblob-string.c bigblob-braces.c bigblob-shorts.c
     # One basic block of 3000 statements (tor's keccak-tiny-unrolled.c):
     # block liveness was quadratic in its length (docs/perf.md, item 15).
