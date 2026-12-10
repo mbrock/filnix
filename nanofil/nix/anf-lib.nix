@@ -53,6 +53,7 @@ pkgs.runCommandCC "nanofil-anf-lib"
     unset COQPATH
     export OCAMLPATH=${certirocq}/lib/ocaml/${ocamlPackages.ocaml.version}/site-lib''${OCAMLPATH:+:$OCAMLPATH}
     export CAML_LD_LIBRARY_PATH=${certirocq}/lib/ocaml/${ocamlPackages.ocaml.version}/site-lib/stublibs''${CAML_LD_LIBRARY_PATH:+:$CAML_LD_LIBRARY_PATH}
+    (ulimit -s 1048576) || { echo "the gate needs a 1 GB stack; this builder's hard limit is $(ulimit -Hs) KB"; exit 1; }
     export FILCC=${filcc}/bin/clang ANF_WORK=$PWD/work
     python3 tests/watch.py --label anf-lib --warn-after 1800 --timeout 5400 -- \
       anf/lib/run.sh | tee gate.log

@@ -19,7 +19,7 @@
   only ? "",
 }:
 let
-  src = pkgs.swi-prolog.src;
+  src = pkgsFilc.swi-prolog.src;
   nanofil = import "${flake}/nanofil/nix/nanofil-cc.nix" {
     inherit pkgs filcc;
   };

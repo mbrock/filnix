@@ -3725,12 +3725,6 @@ in
   ])
 
   {
-    wasm3 = for ./ports/wasm3.nix [
-      markAsNotNecessarilyInsecure
-    ];
-  }
-
-  {
     kittydoom = for ./packages/kitty-doom.nix [ ];
   }
 

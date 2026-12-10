@@ -28,7 +28,7 @@ drvs=$(nix eval --json .#checks.x86_64-linux --apply \
            (n: builtins.substring 0 7 n != "nanofil") (builtins.attrNames cs)))')
 # The mutation campaign and the λANF gates (which build CertiRocq) run
 # only when named.
-[ ${#names[@]} -gt 0 ] || mapfile -t names < <(jq -r 'keys[] | select(. != "nanofil-rocq-full" and . != "nanofil-anf-lower" and . != "nanofil-anf-backend")' <<<"$drvs")
+[ ${#names[@]} -gt 0 ] || mapfile -t names < <(jq -r 'keys[] | select(. != "nanofil-rocq-full" and . != "nanofil-anf-lower" and . != "nanofil-anf-backend" and . != "nanofil-anf-frontend" and . != "nanofil-anf-lib")' <<<"$drvs")
 
 log=${NANOFIL_CHECKS_LOG:-.amp/in/nanofil-checks.log}
 mkdir -p "$(dirname "$log")"

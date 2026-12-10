@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(*args, cwd=None, check=True, env=None):
+    if args and args[0] == "tar":
+        env = {**os.environ, **(env or {}), "COPYFILE_DISABLE": "1"}
     return subprocess.run(args, cwd=cwd, check=check, env=env, text=True, capture_output=True)
 
 
@@ -107,7 +109,7 @@ class UpstreamTests(unittest.TestCase):
         expected = patch.read_bytes()
         self.assertNotIn(b"generated", expected)
         run("tar", "xf", "example-1.0.tar.gz", cwd=projects)
-        run("patch", "-p1", "-i", str(patch), cwd=original)
+        run("patch", "-p1", "-E", "-i", str(patch), cwd=original)
         self.assertEqual((original / "source.c").read_text(), "ported\n")
         self.assertTrue((original / "added.c").exists())
         self.assertFalse((original / "removed.c").exists())

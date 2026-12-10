@@ -38,10 +38,13 @@ if [[ ! -d "$REPO_DIR" ]]; then
     exit 1
 fi
 
-# Make paths absolute before changing directory
-REPO_DIR="$(realpath "$REPO_DIR")"
-OUTPUT_DIR="$(realpath -m "$OUTPUT_DIR")"
-local_patches="$(realpath -m "$SCRIPT_DIR/../patches")"
+# Make paths absolute before changing directory (portable across GNU and BSD realpath)
+abs_path() {
+    python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1"
+}
+REPO_DIR="$(abs_path "$REPO_DIR")"
+OUTPUT_DIR="$(abs_path "$OUTPUT_DIR")"
+local_patches="$(abs_path "$SCRIPT_DIR/../patches")"
 case "$OUTPUT_DIR/" in
     "$local_patches/"*)
         echo "Error: patches/ contains local patches; extract into ports/patch/ or a review directory" >&2
