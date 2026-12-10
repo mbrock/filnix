@@ -4,9 +4,9 @@
 # The patch (./patches/gnome-shell-51.1.patch) carries forward the parts of
 # Pizlix's GNOME Shell 46 patch that a NixOS system still needs: an optional
 # evolution-data-server, no ELF self-introspection, and the GType hash in
-# St. It also makes glycin optional: glycin decodes images in Rust loader
-# processes and has no Fil-C build, so without it the shell decodes
-# wallpapers in process with GdkPixbuf. Nixpkgs' own patches add the store
+# St. It also makes glycin optional, falling back to GdkPixbuf in process.
+# This build has glycin (./glycin.nix), so wallpapers decode in glycin's
+# loader processes, which run unsandboxed under Fil-C. Nixpkgs' own patches add the store
 # paths of tools that the shell runs and make its D-Bus services wrappable.
 #
 # The shell is linked with -enable-filc-jit because it draws through Mesa's
@@ -52,6 +52,8 @@
   upower,
   gdm,
   gnome-autoar,
+  libglycin,
+  glycin-loaders,
   json-glib,
   shared-mime-info,
   atk,
@@ -183,6 +185,8 @@ stdenv.mkDerivation (finalAttrs: {
     gdm
     # ui/init.js imports GnomeAutoar, which extension installs unpack with.
     gnome-autoar
+    # ui/background.js decodes wallpapers through glycin's Gly typelib.
+    libglycin
 
     # The screencast service imports Gst.
     gst_all_1.gstreamer
@@ -200,6 +204,8 @@ stdenv.mkDerivation (finalAttrs: {
     gappsWrapperArgs+=(
       # Lets GLib's content-type sniffing load the theme's PNG textures.
       --prefix XDG_DATA_DIRS : "${shared-mime-info}/share"
+      # glycin finds its loader programs here.
+      --prefix XDG_DATA_DIRS : "${glycin-loaders}/share"
     )
   '';
 

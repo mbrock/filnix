@@ -42,8 +42,9 @@
 # - The C libraries link through a wrapper that corrects the version script
 #   the Fil-C rustc writes for them, which would otherwise hide their API.
 #
-# Introspection is off as well, since no part of the desktop loads glycin
-# through GObject introspection yet.
+# libglycin keeps its introspection data, because GNOME Shell decodes its
+# wallpapers through the Gly typelib. libglycin-gtk4's is off, since nothing
+# loads it through GObject introspection.
 final: prev:
 let
   rust = final.buildPackages.callPackage ../rust.nix {
@@ -192,12 +193,10 @@ let
     };
 in
 {
-  libglycin =
-    (prev.libglycin.override { withIntrospection = false; }).overrideAttrs
-      (glycinFilc {
-        extraCrates = [ "glycin-core-4.0.3" ];
-        cLibrary = true;
-      });
+  libglycin = prev.libglycin.overrideAttrs (glycinFilc {
+    extraCrates = [ "glycin-core-4.0.3" ];
+    cLibrary = true;
+  });
 
   libglycin-gtk4 =
     (prev.libglycin-gtk4.override { withIntrospection = false; }).overrideAttrs
