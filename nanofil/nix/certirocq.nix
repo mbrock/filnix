@@ -70,14 +70,17 @@ let
 in
 pkgs.stdenv.mkDerivation {
   pname = "rocq-certirocq";
-  version = "9.3-d00db36d";
+  version = "9.3-d00db36d-o2";
   src = pkgs.fetchFromGitHub {
     owner = "CertiCoq";
     repo = "certicoq";
     rev = "d00db36d36617415fb8ca158a51995b2b318e062";
     hash = "sha256-A0Rk3V1H9OMo69WUwij9mHeV5RQ1tGU8BSGiQxFSGEo=";
   };
-  patches = [ ./certirocq-nanofil.patch ];
+  patches = [
+    ./certirocq-anf-o2.patch
+    ./certirocq-nanofil.patch
+  ];
   nativeBuildInputs = [
     rocq.rocq-core
     coq
@@ -122,7 +125,6 @@ pkgs.stdenv.mkDerivation {
           theories/LambdaANF/shrink_cps_toplevel.v \
           theories/LambdaANF/toplevel_theorems.v \
           theories/LambdaANF/bounds.v \
-          theories/LambdaANF/freshen.v \
           theories/LambdaANF/rel_comp.v \
           theories/LambdaANF/relations.v \
           theories/LambdaANF/ctx_approx.v \

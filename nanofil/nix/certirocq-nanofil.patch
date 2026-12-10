@@ -1,54 +1,8 @@
---- a/theories/Compiler/pipeline.v
-+++ b/theories/Compiler/pipeline.v
-@@ -1,6 +1,4 @@
--From Wasm Require Import binary_format_printer.
--
--Require Export LambdaANF.toplevel Codegen.toplevel CodegenWasm.toplevel.
-+Require Export LambdaANF.toplevel Codegen.toplevel.
- Require Import compcert.lib.Maps.
- From Stdlib Require Import ZArith.
- Require Import Common.Common Common.compM Common.Pipeline_utils.
-@@ -109,12 +107,6 @@
-   p <- CertiRocq_pipeline next_id prs false p ;;
-   compile_Clight prs p.
- 
--Definition pipeline_Wasm (p : Template.Ast.Env.program) :=
--  let genv := fst p in
--  '(prs, next_id) <- register_prims next_id genv.(Ast.Env.declarations) ;;
--  p <- CertiRocq_pipeline next_id prs false p ;;
--  compile_LambdaANF_to_Wasm prs p.
--
- Definition default_opts : Options :=
-   {| erasure_config := Erasure.default_erasure_config;
-      inductives_mapping := [];
-@@ -175,12 +167,3 @@
-     (Ret (cps_show.show_exp nenv cenv false e), log)
-   | Err s => (Err s, log)
-   end.
--
--
--(** * For compiling lambda_ANF to Wasm *)
--Definition compile_Wasm (opts : Options) (p : Template.Ast.Env.program) : (error string * string) :=
--let (perr, log) := run_pipeline _ _ opts p pipeline_Wasm in
--  match perr with
--  | Ret p => (Ret (String.parse (binary_of_module p)), log)
--  | Err s => (Err s, log)
--  end.
---- a/plugins/plugin/extraction.v
-+++ b/plugins/plugin/extraction.v
-@@ -110,8 +110,7 @@
-          Erasure.default_dearging_config
-          Glue.glue.generate_glue
-          term.M.elements
--         Compiler.pipeline.show_IR
--         Compiler.pipeline.compile_Wasm.
-+         Compiler.pipeline.show_IR.
- 
- Recursive Extraction Library Ascii.
- Recursive Extraction Library BinPos.
+diff --git a/plugins/plugin/certirocq.ml b/plugins/plugin/certirocq.ml
+index 6eb1b761..ec3641fe 100644
 --- a/plugins/plugin/certirocq.ml
 +++ b/plugins/plugin/certirocq.ml
-@@ -915,27 +915,8 @@
+@@ -915,27 +915,8 @@ module CompileFunctor (CI : CompilerInterface) = struct
      Printf.fprintf f "%s" s;
      close_out f
  
@@ -78,6 +32,171 @@
  
  
    (* Quote Coq inductive type *)
+diff --git a/plugins/plugin/dune b/plugins/plugin/dune
+index 948593d9..2718b4d6 100644
+--- a/plugins/plugin/dune
++++ b/plugins/plugin/dune
+@@ -4,62 +4,54 @@
+ (rocq.extraction
+  (prelude extraction)
+  (extracted_modules
+-  All_Forall anf anf_convert_env Archi Ascii AST Ast0 AstCommon AstUtils
+-  BasicAst Basics Binary binary_format_printer BinarySingleNaN BinInt
+-  BinNat BinNums BinPos BinPosDef Bits Bool Byte Byte0 ByteCompare bytes
+-  bytestring Classes1 classes2 Clight closure_conversion Common0 common1
+-  common2 compM config0 Cop Coqlib0 cps cps_show CRelationClasses Csyntax
+-  ctx Ctypes Ctypesdefs Datatypes datatypes0 datatypes_properties
++  All_Forall anf anf_convert_env apply_n Archi Ascii AST Ast0 AstCommon AstUtils
++  BasicAst Basics Binary BinarySingleNaN BinInt
++  BinNat BinNums BinPos BinPosDef Bits Bool Byte Byte0 ByteCompare
++  bytestring case_inline Classes1 classes2 Clight closure_conversion Common0 common1
++  compM config0 Cop Coqlib0 cps cps_show CRelationClasses Csyntax
++  ctx Ctypes Ctypesdefs Datatypes
+   dead_param_elim DecidableClass DecidableType Deciders Decimal EAst
+   EAstUtils EBeta ECoInductiveToInductive EConstantsToValues
+   EConstructorsAsBlocks ECSubst EEnvMap EEtaExpanded EGlobalEnv
+   EImplementBox EImplementLazyForce EInduction EInlineProjections
+   EInlining ELiftSubst Environment EnvironmentTyping EnvMap
+-  EOptimizePropDiscr EPretty EPrimitive EProgram EqDecInstances eqtype
++  EOptimizePropDiscr EPretty EPrimitive EProgram EqDecInstances
+   Equalities Erasure Erasure0 ErasureFunction ErasureFunctionProperties
+   ERemapInductives ERemoveParams EReorderCstrs Errors0 ESpineView
+-  EtaExpand ETransform EUnboxing eval EWcbvEval EWellformed ExAst Extract
++  eta_rec EtaExpand ETransform EUnboxing eval EWcbvEval EWellformed ExAst Extract
+   ExtractionCorrectness Fin FloatOps Floats FMapAVL FMapFacts
+-  FMapInterface FMapList Globalenvs glue glue_utils Hexadecimal hoisting
++  FMapInterface FMapList freshen Globalenvs glue glue_utils Hexadecimal hoisting
+   HornClauses HornSemilatticeEquiv identifiers IEEE754_extra Init
+   InitialSemilattice inline inline_letapp Int0 IntDef Integers Interfaces
+   Kernames lambda_lifting LambdaANF_to_Clight LambdaANF_to_Clight_stack
+-  LambdaANF_to_Wasm LambdaANF_to_Wasm_primints
+-  LambdaANF_to_Wasm_restrictions leb128 List0 list_extra List_util
+-  ListDef Logic0 map_util Maps maps_util Memdata Memory memory0 Memtype
++  lift_literals List0 List_util
++  ListDef Logic0 map_util Maps maps_util Memdata Memory Memtype
+   merge_dup_funs metarocq_pipeline Model Models Monad0 monad_utils
+   MonadExc MonadState MRClasses MRCompare MRInstances MRList MROption
+   MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide MSetFacts
+-  MSetInterface MSetProperties MSetRBT Nat0 NatDef
+-  NonEmptyLevelExprSet Number0 numerics Optimize OptimizeCorrectness
++  MSetInterface MSetPositive MSetProperties Nat0 NatDef
++  NonEmptyLevelExprSet Number0 Optimize OptimizeCorrectness
+   OptimizePropDiscr OptionMonad OrderedType0 OrderedTypeAlt Orders
+   OrdersEx OrdersFacts OrdersLists OrdersTac PartialLoopChecking PCUICAst
+   PCUICAstUtils PCUICCases PCUICEqualityDec PCUICErrors PCUICExpandLets
+   PCUICGlobalEnv PCUICNormal PCUICPosition PCUICPrimitive PCUICProgram
+   PCUICSafeReduce PCUICSafeRetyping PCUICTransform PCUICTyping PCUICWfEnv
+-  PCUICWfEnvImpl PeanoNat pipeline Pipeline_utils POrderedType PosDef
++  PCUICWfEnvImpl PeanoNat pipeline Pipeline_utils PosDef
+   PrimFloat PrimInt63 Primitive PrimString PrimStringAxioms Reflect
+-  ReflectEq rename ResultMonad Round SemiLattice seq set_util Show
+-  shrink_cps Signature simd Smallstep SpecFloat Specif ssrbool ssrnat
++  ReflectEq rename ResultMonad Round SemiLattice set_util Show
++  shrink_cps Signature Smallstep specialize SpecFloat Specif ssrbool
+   state StateMonad String0 TemplateEnvMap TemplateProgram TemplateToPCUIC
+-  term0 term_util toplevel toplevel0 toplevel1 Transform Typing0 uGraph0
+-  Uint63Axioms uncurry UnivConstraintType Universes0 UnivLoopChecking
++  term0 term_util toplevel toplevel0 Transform Typing0 uGraph0
++  Uint63Axioms uncurry unthunk UnivConstraintType Universes0 UnivLoopChecking
+   Utils Values0 Vector VectorDef Wf ZArith_dec Zbits Zpower)
+  (theories
+   CertiRocq
+   Stdlib
+   Ltac2
+   Flocq
+-  MenhirLib
+   compcert
+   Equations
+   ExtLib
+-  HB
+-  elpi
+-  elpi_elpi
+-  mathcomp.boot
+-  parseque
+-  Wasm
+   MetaRocq.Utils
+   MetaRocq.Common
+   MetaRocq.Template
+@@ -107,23 +99,17 @@
+ (rocq.theory
+  (name CertiRocq.Plugin)
+  (package rocq-certirocq)
+- (modules Loader RocqMsgFFI PrimInt63 PrimFloats PrimString GMP CertiRocq)
++ (mode vo)
++ (modules Loader CertiRocqInlines RocqMsgFFI PrimInt63 PrimFloats PrimString GMP CertiRocq)
+  (plugins rocq-certirocq.plugin)
+  (theories
+   CertiRocq
+   Stdlib
+   Ltac2
+   Flocq
+-  MenhirLib
+   compcert
+   Equations
+   ExtLib
+-  HB
+-  elpi
+-  elpi_elpi
+-  mathcomp.boot
+-  parseque
+-  Wasm
+   MetaRocq.Utils
+   MetaRocq.Common
+   MetaRocq.Template
+diff --git a/plugins/plugin/extraction.v b/plugins/plugin/extraction.v
+index 6981a880..f7f0749b 100644
+--- a/plugins/plugin/extraction.v
++++ b/plugins/plugin/extraction.v
+@@ -110,8 +110,7 @@ Separate Extraction
+          Erasure.default_dearging_config
+          Glue.glue.generate_glue
+          term.M.elements
+-         Compiler.pipeline.show_IR
+-         Compiler.pipeline.compile_Wasm.
++         Compiler.pipeline.show_IR.
+ 
+ Recursive Extraction Library Ascii.
+ Recursive Extraction Library BinPos.
+diff --git a/theories/Compiler/pipeline.v b/theories/Compiler/pipeline.v
+index aae99c26..bb3e016b 100644
+--- a/theories/Compiler/pipeline.v
++++ b/theories/Compiler/pipeline.v
+@@ -1,6 +1,4 @@
+-From Wasm Require Import binary_format_printer.
+-
+-Require Export LambdaANF.toplevel Codegen.toplevel CodegenWasm.toplevel.
++Require Export LambdaANF.toplevel Codegen.toplevel.
+ Require Import compcert.lib.Maps.
+ From Stdlib Require Import ZArith.
+ Require Import Common.Common Common.compM Common.Pipeline_utils.
+@@ -109,12 +107,6 @@ Definition pipeline (p : Template.Ast.Env.program) :=
+   p <- CertiRocq_pipeline next_id prs false p ;;
+   compile_Clight prs p.
+ 
+-Definition pipeline_Wasm (p : Template.Ast.Env.program) :=
+-  let genv := fst p in
+-  '(prs, next_id) <- register_prims next_id genv.(Ast.Env.declarations) ;;
+-  p <- CertiRocq_pipeline next_id prs false p ;;
+-  compile_LambdaANF_to_Wasm prs p.
+-
+ Definition default_opts : Options :=
+   {| erasure_config := Erasure.default_erasure_config;
+      inductives_mapping := [];
+@@ -175,12 +167,3 @@ Definition show_IR (opts : Options) (p : Template.Ast.Env.program) : (error stri
+     (Ret (cps_show.show_exp nenv cenv false e), log)
+   | Err s => (Err s, log)
+   end.
+-
+-
+-(** * For compiling lambda_ANF to Wasm *)
+-Definition compile_Wasm (opts : Options) (p : Template.Ast.Env.program) : (error string * string) :=
+-let (perr, log) := run_pipeline _ _ opts p pipeline_Wasm in
+-  match perr with
+-  | Ret p => (Ret (String.parse (binary_of_module p)), log)
+-  | Err s => (Err s, log)
+-  end.
+diff --git a/theories/dune b/theories/dune
+index d840911c..0062fd44 100644
 --- a/theories/dune
 +++ b/theories/dune
 @@ -3,30 +3,17 @@
@@ -96,105 +215,6 @@
 -  LambdaANF.ctx_approx
 -  LambdaANF.tags)
   (theories
-   Stdlib
-   Ltac2
-   Flocq
--  MenhirLib
-   compcert
-   Equations
-   ExtLib
--  HB
--  elpi
--  elpi_elpi
--  mathcomp.boot
--  parseque
--  Wasm
-   MetaRocq.Utils
-   MetaRocq.Common
-   MetaRocq.Template
---- a/plugins/plugin/dune
-+++ b/plugins/plugin/dune
-@@ -5,17 +5,17 @@
-  (prelude extraction)
-  (extracted_modules
-   All_Forall anf anf_convert_env Archi Ascii AST Ast0 AstCommon AstUtils
--  BasicAst Basics Binary binary_format_printer BinarySingleNaN BinInt
--  BinNat BinNums BinPos BinPosDef Bits Bool Byte Byte0 ByteCompare bytes
-+  BasicAst Basics Binary BinarySingleNaN BinInt
-+  BinNat BinNums BinPos BinPosDef Bits Bool Byte Byte0 ByteCompare
-   bytestring Classes1 classes2 Clight closure_conversion Common0 common1
--  common2 compM config0 Cop Coqlib0 cps cps_show CRelationClasses Csyntax
--  ctx Ctypes Ctypesdefs Datatypes datatypes0 datatypes_properties
-+  compM config0 Cop Coqlib0 cps cps_show CRelationClasses Csyntax
-+  ctx Ctypes Ctypesdefs Datatypes
-   dead_param_elim DecidableClass DecidableType Deciders Decimal EAst
-   EAstUtils EBeta ECoInductiveToInductive EConstantsToValues
-   EConstructorsAsBlocks ECSubst EEnvMap EEtaExpanded EGlobalEnv
-   EImplementBox EImplementLazyForce EInduction EInlineProjections
-   EInlining ELiftSubst Environment EnvironmentTyping EnvMap
--  EOptimizePropDiscr EPretty EPrimitive EProgram EqDecInstances eqtype
-+  EOptimizePropDiscr EPretty EPrimitive EProgram EqDecInstances
-   Equalities Erasure Erasure0 ErasureFunction ErasureFunctionProperties
-   ERemapInductives ERemoveParams EReorderCstrs Errors0 ESpineView
-   EtaExpand ETransform EUnboxing eval EWcbvEval EWellformed ExAst Extract
-@@ -24,14 +24,13 @@
-   HornClauses HornSemilatticeEquiv identifiers IEEE754_extra Init
-   InitialSemilattice inline inline_letapp Int0 IntDef Integers Interfaces
-   Kernames lambda_lifting LambdaANF_to_Clight LambdaANF_to_Clight_stack
--  LambdaANF_to_Wasm LambdaANF_to_Wasm_primints
--  LambdaANF_to_Wasm_restrictions leb128 List0 list_extra List_util
--  ListDef Logic0 map_util Maps maps_util Memdata Memory memory0 Memtype
-+  List0 List_util
-+  ListDef Logic0 map_util Maps maps_util Memdata Memory Memtype
-   merge_dup_funs metarocq_pipeline Model Models Monad0 monad_utils
-   MonadExc MonadState MRClasses MRCompare MRInstances MRList MROption
-   MRPrelude MRProd MRReflect MRString MSetAVL MSetDecide MSetFacts
-   MSetInterface MSetProperties MSetRBT Nat0 NatDef
--  NonEmptyLevelExprSet Number0 numerics Optimize OptimizeCorrectness
-+  NonEmptyLevelExprSet Number0 Optimize OptimizeCorrectness
-   OptimizePropDiscr OptionMonad OrderedType0 OrderedTypeAlt Orders
-   OrdersEx OrdersFacts OrdersLists OrdersTac PartialLoopChecking PCUICAst
-   PCUICAstUtils PCUICCases PCUICEqualityDec PCUICErrors PCUICExpandLets
-@@ -39,10 +38,10 @@
-   PCUICSafeReduce PCUICSafeRetyping PCUICTransform PCUICTyping PCUICWfEnv
-   PCUICWfEnvImpl PeanoNat pipeline Pipeline_utils POrderedType PosDef
-   PrimFloat PrimInt63 Primitive PrimString PrimStringAxioms Reflect
--  ReflectEq rename ResultMonad Round SemiLattice seq set_util Show
--  shrink_cps Signature simd Smallstep SpecFloat Specif ssrbool ssrnat
-+  ReflectEq rename ResultMonad Round SemiLattice set_util Show
-+  shrink_cps Signature Smallstep SpecFloat Specif ssrbool
-   state StateMonad String0 TemplateEnvMap TemplateProgram TemplateToPCUIC
--  term0 term_util toplevel toplevel0 toplevel1 Transform Typing0 uGraph0
-+  term0 term_util toplevel toplevel0 Transform Typing0 uGraph0
-   Uint63Axioms uncurry UnivConstraintType Universes0 UnivLoopChecking
-   Utils Values0 Vector VectorDef Wf ZArith_dec Zbits Zpower)
-  (theories
-@@ -50,16 +49,9 @@
-   Stdlib
-   Ltac2
-   Flocq
--  MenhirLib
-   compcert
-   Equations
-   ExtLib
--  HB
--  elpi
--  elpi_elpi
--  mathcomp.boot
--  parseque
--  Wasm
-   MetaRocq.Utils
-   MetaRocq.Common
-   MetaRocq.Template
-@@ -107,6 +99,7 @@
- (rocq.theory
-  (name CertiRocq.Plugin)
-  (package rocq-certirocq)
-+ (mode vo)
-  (modules Loader RocqMsgFFI PrimInt63 PrimFloats PrimString GMP CertiRocq)
-  (plugins rocq-certirocq.plugin)
-  (theories
-@@ -114,16 +107,9 @@
    Stdlib
    Ltac2
    Flocq
