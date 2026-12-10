@@ -329,6 +329,8 @@
               apps-gnome-text-editor = pkgsFilcGnome51.gnome51-apps-tests.gnome-text-editor;
               apps-xdg-desktop-portal-gnome =
                 pkgsFilcGnome51.gnome51-apps-tests.xdg-desktop-portal-gnome;
+              apps-gnome-control-center =
+                pkgsFilcGnome51.gnome51-apps-tests.gnome-control-center;
               # GDM 51 takes org.gnome.DisplayManager on a private system bus.
               gdm-daemon = pkgsFilcGnome51.gnome51-gdm-tests.daemon;
               # js140 on regex, Intl and GC stress; see gnome/51/tests.
