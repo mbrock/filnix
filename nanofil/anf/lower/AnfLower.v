@@ -2527,7 +2527,7 @@ Record prepared := mkprep {
 }.
 
 (** Read, simplify, cluster, assign fids, and pool constants for the tap clauses cs. *)
-Definition prepare (cs : list term) : res prepared :=
+Definition prepare_with (do_absorb : bool) (cs : list term) : res prepared :=
   let? p := read_clauses cs (mkprog [] [] [] None) in
   let? body := match p_body p with Some e => Ok e | None => Err "no anf_body" end in
   let? bound := binders body (ZMap.empty unit) in
@@ -2559,7 +2559,7 @@ Definition prepare (cs : list term) : res prepared :=
                              if ZMap.mem f escapes || ZMap.mem f lets then []
                              else match zm_list f callers with [] => [] | cs => [(f, cs)] end) fds in
     let fuel := S (length fds) in
-    let par := absorb fuel fuel cands (ZMap.empty Z) in
+    let par := if do_absorb then absorb fuel fuel cands (ZMap.empty Z) else ZMap.empty Z in
     let rootf f := root_of fuel par f in
     (* fids: the escaping functions, by arity then name *)
     let esc_fds := Order.msort (fun a b => match Nat.compare (length (fd_xs a)) (length (fd_xs b)) with
@@ -2624,6 +2624,8 @@ Definition prepare (cs : list term) : res prepared :=
     Ok (mkprep c main fds rootf members name_of arities esc_fds tbl_lo pl
           (mkcounts (length fds) (length (filter (fun fd => negb (rootf (fd_f fd) =? fd_f fd)) fds))
                     (length esc_fds))).
+
+Definition prepare (cs : list term) : res prepared := prepare_with true cs.
 
 (** The module of the program the tap's clauses cs describe: an
     exported `anf_main(arena, st)` that runs the program and returns

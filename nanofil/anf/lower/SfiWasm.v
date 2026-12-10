@@ -15,7 +15,7 @@
 
 From Stdlib Require Import String ZArith List Ascii Bool.
 From Nanofil Require Import Maps.
-From Backend Require Import Text.
+From Backend Require Import Text Order.
 From Anf Require Import SfiIr WasmEncode.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -153,13 +153,16 @@ Definition ctx_tbl_base (ctx : wasm_ctx) (arity : nat) : Z :=
   | None => 0
   end.
 
-(** ## Per-Function Local Allocation
+(** ## Per-Function Liveness and Linear-Scan Local Allocation
 
-    Parameters occupy locals `0 .. nf_nparams - 1`. Any [NEntryArgs]
-    destinations from the first entry-args instruction are bound directly to
-    those parameter locals when distinct; all remaining virtual registers
-    receive dense `i32` local indices, followed by dedicated scratch locals
-    (`tmp`, `addr`, and optionally `pc` for cyclic or large CFGs). *)
+    Parameters occupy locals `0 .. nf_nparams - 1`, and distinct [NEntryArgs]
+    destinations from the entry block bind directly to those parameter locals.
+    Every remaining virtual register receives a live interval over the emitted
+    block order via iterative backward liveness, and a linear scan recycles
+    expired `i32` local slots so large absorbed functions use only a few dozen
+    WebAssembly locals rather than tens of thousands. Dedicated scratch locals
+    (`tmp`, `addr`, and optionally `pc` for cyclic or large CFGs) follow the
+    allocated user slots. *)
 
 Record local_env := mklocenv {
   le_map : ZMap.t nat;
@@ -170,44 +173,136 @@ Record local_env := mklocenv {
   le_pc : nat
 }.
 
-Definition le_add (v : Z) (m : ZMap.t nat) (next : nat) : ZMap.t nat * nat :=
-  if ZMap.mem v m then (m, next)
-  else (ZMap.add v next m, S next).
+Definition wop_uses (o : nop) : list Z :=
+  match o with NV v => [v] | NC _ => [] end.
 
-Definition le_add_list (vs : list Z) (acc : ZMap.t nat * nat) : ZMap.t nat * nat :=
-  fold_left (fun p v => le_add v (fst p) (snd p)) vs acc.
+Definition wops_uses (os : list nop) : list Z :=
+  fold_left (fun acc o => match o with NV v => sfi_zinsert v acc | NC _ => acc end) os [].
 
-Definition le_add_op (o : nop) (acc : ZMap.t nat * nat) : ZMap.t nat * nat :=
-  match o with
-  | NV v => le_add v (fst acc) (snd acc)
-  | NC _ => acc
-  end.
-
-Definition le_add_ops (os : list nop) (acc : ZMap.t nat * nat) : ZMap.t nat * nat :=
-  fold_left (fun p o => le_add_op o p) os acc.
-
-Definition collect_inst_vregs (acc : ZMap.t nat * nat) (i : ninst) : ZMap.t nat * nat :=
+Definition winst_uses (i : ninst) : list Z :=
   match i with
-  | NEntryArgs ds => le_add_list ds acc
-  | NMov d s | NLoadArena d s _ | NNeg d s => le_add_op s (le_add d (fst acc) (snd acc))
-  | NAllocBox d _ vs => le_add_ops vs (le_add d (fst acc) (snd acc))
-  | NLoadRoot d _ => le_add d (fst acc) (snd acc)
-  | NStoreRoot _ v => le_add_op v acc
-  | NAlu d _ a b | NCmp d _ a b => le_add_op b (le_add_op a (le_add d (fst acc) (snd acc)))
-  | NCallDirect d _ args _ => le_add_ops args (le_add d (fst acc) (snd acc))
-  | NCallInd d _ _ _ fid args _ => le_add_ops args (le_add_op fid (le_add d (fst acc) (snd acc)))
-  | NCallRt (Some d) _ args _ _ => le_add_ops args (le_add d (fst acc) (snd acc))
-  | NCallRt None _ args _ _ => le_add_ops args acc
+  | NEntryArgs _ | NLoadRoot _ _ => []
+  | NMov _ s | NLoadArena _ s _ | NStoreRoot _ s | NNeg _ s => wop_uses s
+  | NAllocBox _ _ vs => wops_uses vs
+  | NAlu _ _ a b | NCmp _ _ a b => wops_uses [a; b]
+  | NCallDirect _ _ args _ => wops_uses args
+  | NCallInd _ _ _ _ fid args _ => wops_uses (fid :: args)
+  | NCallRt _ _ args _ _ => wops_uses args
   end.
 
-Definition collect_jump_vregs (acc : ZMap.t nat * nat) (j : njump) : ZMap.t nat * nat :=
-  match j with
-  | NGoto _ args | NBranchReserve _ _ _ args | NTailDirect _ args => le_add_ops args acc
-  | NBranch v _ _ | NBranchBit0 v _ _ | NRet v => le_add_op v acc
-  | NBranchCmp _ a b _ _ => le_add_op b (le_add_op a acc)
-  | NTailInd _ _ _ fid args => le_add_ops args (le_add_op fid acc)
-  | NUnreachable => acc
+Definition winst_defs (i : ninst) : list Z :=
+  match i with
+  | NEntryArgs ds => sfi_zset ds
+  | NMov d _ | NLoadArena d _ _ | NAllocBox d _ _ | NLoadRoot d _
+  | NAlu d _ _ _ | NNeg d _ | NCmp d _ _ _
+  | NCallDirect d _ _ _ | NCallInd d _ _ _ _ _ _ => [d]
+  | NCallRt (Some d) _ _ _ _ => [d]
+  | NCallRt None _ _ _ _ | NStoreRoot _ _ => []
   end.
+
+Definition wjump_uses (j : njump) : list Z :=
+  match j with
+  | NGoto _ args | NBranchReserve _ _ _ args | NTailDirect _ args => wops_uses args
+  | NBranch v _ _ | NBranchBit0 v _ _ | NRet v => wop_uses v
+  | NBranchCmp _ a b _ _ => wops_uses [a; b]
+  | NTailInd _ _ _ fid args => wops_uses (fid :: args)
+  | NUnreachable => []
+  end.
+
+Definition wjump_succs (j : njump) : list Z :=
+  match j with
+  | NGoto l _ => [l]
+  | NBranch _ l1 l2 | NBranchCmp _ _ _ l1 l2 | NBranchBit0 _ l1 l2
+  | NBranchReserve _ l1 l2 _ => [l1; l2]
+  | NRet _ | NTailDirect _ _ | NTailInd _ _ _ _ _ | NUnreachable => []
+  end.
+
+Definition wzdiff_map (xs : list Z) (m : ZMap.t unit) : list Z :=
+  filter (fun x => negb (ZMap.mem x m)) xs.
+
+Definition wzmap_add_list (xs : list Z) (m : ZMap.t unit) : ZMap.t unit :=
+  fold_left (fun m x => ZMap.add x tt m) xs m.
+
+Fixpoint wzlist_eqb (xs ys : list Z) : bool :=
+  match xs, ys with
+  | [], [] => true
+  | x :: xs', y :: ys' => (x =? y) && wzlist_eqb xs' ys'
+  | _, _ => false
+  end.
+
+Definition wblock_use_def (b : nblock) : list Z * ZMap.t unit :=
+  let '(u, d) :=
+    fold_left (fun acc i =>
+                 let '(u, d) := acc in
+                 let u' := sfi_zunion u (wzdiff_map (winst_uses i) d) in
+                 let d' := wzmap_add_list (winst_defs i) d in
+                 (u', d')) (nb_insts b) ([], wzmap_add_list (nb_phis b) (ZMap.empty unit)) in
+  (sfi_zunion u (wzdiff_map (wjump_uses (nb_jump b)) d), d).
+
+Definition wcompute_liveness (bs : list nblock) : ZMap.t (list Z) * ZMap.t (list Z) :=
+  let uds := fold_left (fun m b => ZMap.add (nb_id b) (wblock_use_def b) m)
+                       bs (ZMap.empty (list Z * ZMap.t unit)) in
+  let phis_m := fold_left (fun m b => ZMap.add (nb_id b) (wzmap_add_list (nb_phis b) (ZMap.empty unit)) m)
+                          bs (ZMap.empty (ZMap.t unit)) in
+  let rbs := rev bs in
+  let step (lin : ZMap.t (list Z)) : ZMap.t (list Z) * ZMap.t (list Z) * bool :=
+    fold_left
+      (fun acc b =>
+         let '(lin, lout, chg) := acc in
+         let id := nb_id b in
+         let out :=
+           fold_left (fun s succ =>
+                        let sin := match ZMap.find succ lin with Some l => l | None => [] end in
+                        let sp := match ZMap.find succ phis_m with Some l => l | None => ZMap.empty unit end in
+                        sfi_zunion s (wzdiff_map sin sp)) (wjump_succs (nb_jump b)) [] in
+         let '(bu, bd) := match ZMap.find id uds with Some p => p | None => ([], ZMap.empty unit) end in
+         let in_new := sfi_zunion bu (wzdiff_map out bd) in
+         let in_old := match ZMap.find id lin with Some l => l | None => [] end in
+         (ZMap.add id in_new lin, ZMap.add id out lout, chg || negb (wzlist_eqb in_new in_old)))
+      rbs (lin, ZMap.empty (list Z), false) in
+  let fix go (fuel : nat) (lin : ZMap.t (list Z)) : ZMap.t (list Z) * ZMap.t (list Z) :=
+    match fuel with
+    | O => let '(lin, lout, _) := step lin in (lin, lout)
+    | S fuel' =>
+        let '(lin', lout', chg) := step lin in
+        if chg then go fuel' lin' else (lin', lout')
+    end in
+  go (S (length bs + 16)) (ZMap.empty (list Z)).
+
+Record wiv := mkwiv {
+  wiv_start : Z;
+  wiv_end : Z
+}.
+
+Definition wiv_add (v pos : Z) (m : ZMap.t wiv) : ZMap.t wiv :=
+  match ZMap.find v m with
+  | Some (mkwiv a b) => ZMap.add v (mkwiv (Z.min a pos) (Z.max b pos)) m
+  | None => ZMap.add v (mkwiv pos pos) m
+  end.
+
+Definition wiv_add_list (vs : list Z) (pos : Z) (m : ZMap.t wiv) : ZMap.t wiv :=
+  fold_left (fun m v => wiv_add v pos m) vs m.
+
+Definition compute_intervals (bs : list nblock) : ZMap.t wiv :=
+  let '(lin_m, lout_m) := wcompute_liveness bs in
+  snd (fold_left
+         (fun acc b =>
+            let '(pos, ivs) := acc in
+            let id := nb_id b in
+            let b_start := pos in
+            let lin := match ZMap.find id lin_m with Some l => l | None => [] end in
+            let lout := match ZMap.find id lout_m with Some l => l | None => [] end in
+            let ivs := wiv_add_list (sfi_zunion lin (sfi_zset (nb_phis b))) b_start ivs in
+            let '(ipos, ivs) :=
+              fold_left (fun st i =>
+                           let '(p, iv) := st in
+                           let iv := wiv_add_list (winst_uses i) p iv in
+                           let iv := wiv_add_list (winst_defs i) p iv in
+                           (p + 1, iv)) (nb_insts b) (b_start + 1, ivs) in
+            let b_end := ipos in
+            let ivs := wiv_add_list (sfi_zunion lout (wjump_uses (nb_jump b))) b_end ivs in
+            (b_end + 1, ivs))
+         bs (0, ZMap.empty wiv)).
 
 Definition find_first_entry_args (bs : list nblock) : list Z :=
   match bs with
@@ -219,10 +314,11 @@ Definition find_first_entry_args (bs : list nblock) : list Z :=
   | [] => []
   end.
 
-Definition build_local_env (nf : nfunc) (need_pc : bool) : local_env * nat :=
-  let nparams := nf_nparams nf in
+(** Allocate coalesced WebAssembly local indices for the emitted block list
+    [bs], keeping parameters pinned to `0 .. nparams - 1`. *)
+Definition build_local_env (nparams : nat) (bs : list nblock) (need_pc : bool) : local_env * nat :=
   (* Pre-bind distinct entry-arg vregs directly to parameter locals 0..nparams-1. *)
-  let entry_ds := find_first_entry_args (nf_blocks nf) in
+  let entry_ds := find_first_entry_args bs in
   let '(m0, _) :=
     fold_left (fun acc v =>
                  let '(m, idx) := acc in
@@ -230,12 +326,28 @@ Definition build_local_env (nf : nfunc) (need_pc : bool) : local_env * nat :=
                    (ZMap.add v idx m, S idx)
                  else (m, S idx))
               entry_ds (ZMap.empty nat, 0%nat) in
-  let '(m1, next1) :=
-    fold_left (fun acc b =>
-                 let acc := le_add_list (nb_phis b) acc in
-                 let acc := fold_left collect_inst_vregs (nb_insts b) acc in
-                 collect_jump_vregs acc (nb_jump b))
-              (nf_blocks nf) (m0, nparams) in
+  let ivs := compute_intervals bs in
+  let non_params := filter (fun p => negb (ZMap.mem (fst p) m0)) (ZMap.elements ivs) in
+  let sorted :=
+    Order.msort (fun a b =>
+                   match Z.compare (wiv_start (snd a)) (wiv_start (snd b)) with
+                   | Eq => Z.compare (fst a) (fst b)
+                   | o => o
+                   end) non_params in
+  let '(m1, _, _, next1) :=
+    fold_left
+      (fun acc it =>
+         let '(home, active, free, next_s) := acc in
+         let '(v, mkwiv st en) := it in
+         let '(expired, live) := partition (fun p => fst p <? st) active in
+         let free' := fold_left (fun f p => snd p :: f) expired free in
+         match free' with
+         | sl :: rest_free =>
+             (ZMap.add v sl home, (en, sl) :: live, rest_free, next_s)
+         | [] =>
+             (ZMap.add v next_s home, (en, next_s) :: live, [], S next_s)
+         end)
+      sorted (m0, [], [], nparams) in
   let tmp := next1 in
   let addr := S tmp in
   let '(pc, total) := if need_pc then (S addr, S (S addr)) else (0%nat, S addr) in
@@ -782,10 +894,10 @@ Definition lower_nfunc (ctx : wasm_ctx) (nf : nfunc) : wfunc_body :=
         if (length rbs <=? 512)%nat then try_topo_order rbs else None in
       match use_dag with
       | Some ordered =>
-          let '(le, nlocs) := build_local_env nf false in
+          let '(le, nlocs) := build_local_env (nf_nparams nf) ordered false in
           mkwbody ty nlocs (emit_dag_blocks ctx le phis_m ordered)
       | None =>
-          let '(le, nlocs) := build_local_env nf true in
+          let '(le, nlocs) := build_local_env (nf_nparams nf) rbs true in
           mkwbody ty nlocs (emit_loop_blocks ctx le phis_m rbs)
       end
   end.

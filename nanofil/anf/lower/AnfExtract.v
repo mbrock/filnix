@@ -11,7 +11,7 @@ From Backend Require Import IrText.
 From Anf Require Import AnfLower AnfNative AnfSfiDecode SfiWasm.
 
 Definition lower_wasm (cs : list term) : res (list Z * counts) :=
-  match lower_anf_to_sfi_ir cs with
+  match lower_anf_to_sfi_ir_with false cs with
   | Err e => Err e
   | Ok (m, cnts) => Ok (emit_sfi_wasm m, cnts)
   end.

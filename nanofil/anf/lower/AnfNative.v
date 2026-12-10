@@ -715,8 +715,8 @@ Definition build_nfunc (nc : ncl) (name : string) (root : Z) (xs : list Z) (body
     then invoke [SfiEmit] to produce structured [Backend.Asm.line] streams or
     AT&T assembly text. *)
 
-Definition lower_anf_to_sfi_ir (cs : list term) : res (sfi_ir_module * counts) :=
-  let? pr := prepare cs in
+Definition lower_anf_to_sfi_ir_with (do_absorb : bool) (cs : list term) : res (sfi_ir_module * counts) :=
+  let? pr := prepare_with do_absorb cs in
   let c := pr_cl pr in
   let tbl :=
     map (fun n =>
@@ -740,6 +740,9 @@ Definition lower_anf_to_sfi_ir (cs : list term) : res (sfi_ir_module * counts) :
         (pr_arities pr) in
   let pool_ws := rev (pl_words (pr_pool pr)) in
   Ok (mksfimod main_nf (rev funcs_r) tables pool_ws, pr_counts pr).
+
+Definition lower_anf_to_sfi_ir (cs : list term) : res (sfi_ir_module * counts) :=
+  lower_anf_to_sfi_ir_with true cs.
 
 Definition lower_native_chunks (cs : list term) : res (list (list line) * counts) :=
   let? (m, cnts) := lower_anf_to_sfi_ir cs in
