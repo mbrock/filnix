@@ -225,11 +225,102 @@ document.addEventListener("click", (e) => {
 // Shared with the workbench; raw data-tmp identities never come from text.
 highlightValues(document.querySelector(".panes"));
 
+let gallinaCmd = "compile-allocated";
+
+function renderGallina(g) {
+  const slot = document.querySelector('[data-slot="gallina"]');
+  slot.innerHTML = "";
+  if (!g) return;
+
+  // Insert or update the verified-asm step in the pipeline tab bar (before "text").
+  const bar = $("tabs");
+  const asText = bar.querySelector('button[data-tab="irtext"]');
+  let step = bar.querySelector(".pass.gallina-step");
+  let btn = bar.querySelector('button[data-tab="gallina"]');
+  if (!step) {
+    step = document.createElement("span");
+    step.className = "pass gallina-step";
+    step.title = "Verified Gallina backend compiled to WebAssembly (CertiRocq -O 3 -> SfiWasm.v): ValidFast + register allocation";
+    step.innerHTML = `<span class="arrow">→</span><span class="pname">gallina wasm</span><span class="ptime"></span>`;
+    btn = document.createElement("button");
+    btn.dataset.tab = "gallina";
+    btn.textContent = "verified asm";
+    if (asText) {
+      bar.insertBefore(step, asText);
+      bar.insertBefore(btn, asText);
+    } else {
+      bar.append(step, btn);
+    }
+  }
+  step.classList.toggle("bad", !g.ok && !g.unsupported);
+  step.classList.toggle("none", Boolean(g.unsupported));
+  step.querySelector(".ptime").textContent = g.ms !== undefined ? fmt(g.ms) : "";
+  btn.disabled = Boolean(g.unsupported);
+  if (g.unsupported) btn.title = `Unavailable: ${g.error}`;
+  else btn.removeAttribute("title");
+
+  const header = document.createElement("div");
+  header.className = "gallina-bar";
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", "Verified backend mode");
+  for (const [val, label] of [
+    ["compile-allocated", "compile-allocated (Regs.v)"],
+    ["compile-promoted", "compile-promoted"],
+    ["compile", "compile (unallocated)"],
+  ]) {
+    const opt = document.createElement("option");
+    opt.value = val;
+    opt.textContent = label;
+    opt.selected = val === g.cmd;
+    select.append(opt);
+  }
+  select.onchange = () => {
+    gallinaCmd = select.value;
+    select.disabled = true;
+    worker.postMessage({ gallinaOnly: true, cmd: gallinaCmd });
+  };
+
+  const meta = document.createElement("span");
+  meta.className = "gallina-meta";
+  if (g.unsupported) {
+    meta.textContent = `WebAssembly backend unavailable: ${g.error}`;
+  } else if (g.ok) {
+    meta.textContent = `${fmt(g.ms)} · ${g.gcCount} minor GC${g.gcCount === 1 ? "" : "s"} · ${g.lines} lines · CertiRocq -O 3 → SfiWasm.v`;
+  } else {
+    meta.textContent = `${fmt(g.ms)} · rejected (exit ${g.code})`;
+  }
+  header.append(select, meta);
+  slot.append(header);
+
+  const pre = document.createElement("pre");
+  pre.className = g.ok ? "text gallina-asm" : "why";
+  pre.textContent = g.ok ? g.asm : (g.error || "Verified backend failed");
+  slot.append(pre);
+
+  // Add or update the gallina_wasm stage row in the stages dropdown.
+  const tbody = document.querySelector('[data-slot="stages"] table.stages tbody')
+    ?? document.querySelector('[data-slot="stages"] table.stages');
+  if (tbody && g.ms !== undefined) {
+    let row = tbody.querySelector("tr.gallina-stage");
+    if (!row) {
+      row = document.createElement("tr");
+      row.className = "gallina-stage";
+      const total = tbody.querySelector("tr.total");
+      if (total) tbody.insertBefore(row, total);
+      else tbody.append(row);
+    }
+    row.classList.toggle("bad", !g.ok);
+    row.innerHTML = `<td class="name">gallina_wasm</td><td class="time"></td>`;
+    row.lastChild.textContent = fmt(g.ms);
+  }
+}
+
 function compile() {
   $("run").disabled = true;
   state("busy");
   worker.postMessage({ source: source.state.doc.toString(),
-    passes: optInputs.filter((input) => input.checked).map((input) => input.value) });
+    passes: optInputs.filter((input) => input.checked).map((input) => input.value),
+    gallinaCmd });
 }
 
 worker.onmessage = ({ data }) => {
@@ -238,6 +329,11 @@ worker.onmessage = ({ data }) => {
   if (data.type === "answer") {
     asked.get(data.ask)?.(data.value);
     return asked.delete(data.ask);
+  }
+  if (data.type === "gallina") {
+    renderGallina(data.gallina);
+    show(tab);
+    return;
   }
   const slots = document.querySelectorAll("[data-slot]");
   for (const s of slots) s.innerHTML = "";
@@ -251,6 +347,7 @@ worker.onmessage = ({ data }) => {
       if (slot) slot.append(...sec.childNodes);
     }
     for (const t of irTabs) gloss(document.querySelector(`[data-slot="${t}"]`));
+    renderGallina(data.gallina);
     $("status").textContent = failed ?? fmt(data.ms);
     $("memory").textContent = `${fmt(data.ms)} · ${data.mb.toFixed(0)} MB`;
     for (const b of tabs()) b.disabled = !has(b.dataset.tab);

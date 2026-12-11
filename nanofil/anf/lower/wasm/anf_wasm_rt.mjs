@@ -56,6 +56,7 @@ export class AnfWasmRuntime {
     this.nurseryBase = (this.slabWords - this.nurseryWords) >>> 0;
     this.nurseryEnd = this.slabWords >>> 0;
     this.majorLimit = this.nurseryBase >>> 0;
+    this.poolEnd = 1;
     this.majorIdx = 1;
     this.youngIdx = this.nurseryBase;
     this.rootSp = 0;
@@ -637,8 +638,7 @@ export class AnfWasmRuntime {
     };
   }
 
-  async instantiate(wasmBytes) {
-    const { instance } = await WebAssembly.instantiate(wasmBytes, this.makeImports());
+  initInstance(instance) {
     const exp = instance.exports;
     if (exp.anf_arena_base && exp.anf_arena_base.value !== this.arenaBase) {
       throw new Error(
@@ -654,8 +654,45 @@ export class AnfWasmRuntime {
     if (1 + poolWords > this.majorLimit) {
       this.oom("anf-wasm: constant pool exceeds major heap");
     }
-    this.majorIdx = 1 + poolWords;
+    this.poolEnd = 1 + poolWords;
+    this.reset();
     return instance;
+  }
+
+  /** Reset arena bump pointers, root stack, and GC stats while keeping the immutable constant pool. */
+  reset() {
+    this.majorIdx = this.poolEnd;
+    this.youngIdx = this.nurseryBase;
+    this.rootSp = 0;
+    this.gcCount = 0;
+    this.promotedWords = 0;
+    this.maxRootSp = 0;
+    this.youngGlobal.value = this.youngIdx | 0;
+    this.rpGlobal.value = this.rootsBase | 0;
+  }
+
+  async instantiate(wasmBytes) {
+    const { instance } = await WebAssembly.instantiate(wasmBytes, this.makeImports());
+    return this.initInstance(instance);
+  }
+
+  async instantiateStreaming(responseOrPromise) {
+    if (typeof WebAssembly.instantiateStreaming === "function") {
+      try {
+        const { instance } = await WebAssembly.instantiateStreaming(
+          responseOrPromise,
+          this.makeImports()
+        );
+        return this.initInstance(instance);
+      } catch (e) {
+        if (e instanceof WebAssembly.CompileError || e instanceof WebAssembly.LinkError) {
+          throw e;
+        }
+        // Fall back if the server sent a non-application/wasm MIME type.
+      }
+    }
+    const resp = await responseOrPromise;
+    return this.instantiate(await resp.arrayBuffer());
   }
 
   /** Decode a `list Byte.byte` arena word into a Uint8Array (as driver.c does). */

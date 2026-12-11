@@ -33,7 +33,7 @@
     kind, signature, linkage and defining line, and its IR head drawn as
     HTML. Fails for a name it does not know.
 */
-:- module(play_view, [play_html/3, play_outline/1, play_lines/1, play_symbol/2, ir_module//3]).
+:- module(play_view, [play_html/3, play_ir_text/1, play_outline/1, play_lines/1, play_symbol/2, ir_module//3]).
 :- set_prolog_flag(double_quotes, codes).
 
 :- use_module(library(lists)).
@@ -52,7 +52,12 @@ play_html(File, Opt, Html) :-
 remember(File, Stages) :-
     (   memberchk(term(syntax, All), Stages) -> play_items(File, All, Items) ; Items = [] ),
     (   memberchk(term(ir, M), Stages) -> true ; M = module([]) ),
-    nb_setval(play_last, last(File, Items, M)).
+    (   memberchk(text(ir, IRCs), Stages) -> string_chars(IRText, IRCs) ; IRText = "" ),
+    nb_setval(play_last, last(File, Items, M)),
+    nb_setval(play_last_ir, IRText).
+
+play_ir_text(IRText) :-
+    (   nb_current(play_last_ir, IRText) -> true ; IRText = "" ).
 
 last_compile(Items, M) :- last_compile(_, Items, M).
 last_compile(File, Items, M) :-

@@ -220,6 +220,30 @@ table.stages tr.total td { border-top: 1px solid var(--rule); font-weight: 700; 
 .panes { padding-top: 0.5rem; }
 .panes .clause { font-size: 0.9rem; line-height: 1.42; }
 
+.gallina-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--paper) 45%, var(--code-bg));
+  font: 0.74rem var(--mono-font);
+}
+.gallina-bar select {
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 0.74rem var(--mono-font);
+  cursor: pointer;
+}
+.gallina-meta { color: var(--muted); font-variant-numeric: tabular-nums; }
+pre.gallina-asm { margin: 0; font: 0.78rem/1.45 var(--mono-font); tab-size: 4; overflow-x: auto; }
+
 .failure:empty { display: none; }
 .failure { margin: 0.9rem 0 0.4rem; }
 .failure .name { font: 700 0.85rem var(--mono-font); color: var(--accent); }

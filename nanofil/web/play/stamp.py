@@ -33,6 +33,8 @@ stamp("worker.js", [
     ('"swipl/swipl-web.js"', f'"swipl/swipl-web.js?v={swipl}"'),
     ('"swipl/" + p', f'"swipl/" + p + "?v={swipl}"'),
     ('fetch("fs.json")', f'fetch("fs.json?v={digest(out / "fs.json")}")'),
+    ('import("./anf_wasm_rt.mjs")', f'import("./anf_wasm_rt.mjs?v={digest(out / "anf_wasm_rt.mjs")}")'),
+    ('fetch("backend.wasm")', f'fetch("backend.wasm?v={digest(out / "backend.wasm")}")'),
 ])
 stamp("play.js", [
     ('"./editor.js"', f'"./editor.js?v={digest(out / "editor.js")}"'),

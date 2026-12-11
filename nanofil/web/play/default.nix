@@ -7,6 +7,7 @@
   pkgs ? import flake.inputs.nixpkgs { system = "x86_64-linux"; },
   filcc ? flake.packages.x86_64-linux.filcc-staging,
   swipl ? import ./swipl.nix { inherit pkgs; },
+  backendWasm ? import ../../nix/anf-backend-wasm.nix { inherit pkgs; },
 }:
 let
   swiplWasm = pkgs.fetchzip {
@@ -53,7 +54,7 @@ let
 in
 pkgs.runCommand "nanofil-play"
   {
-    passthru = { inherit editor neon; };
+    passthru = { inherit editor neon backendWasm; };
     nativeBuildInputs = [
       swipl
       pkgs.python3
@@ -76,7 +77,8 @@ pkgs.runCommand "nanofil-play"
     patchShebangs nanofil
     LANG=C.UTF-8 FILCC=${filcc}/bin/clang SWIPL=swipl \
       SWIPL_WASM=${swiplWasm}/dist/swipl nanofil/web/play/build.sh $out
-    cp ${editor}/editor.js ${neon}/neon.woff2 $out/
+    cp ${editor}/editor.js ${neon}/neon.woff2 ${backendWasm}/backend.wasm $out/
+    cp ${../../anf/lower/wasm/anf_wasm_rt.mjs} $out/anf_wasm_rt.mjs
     # GitHub Pages sends max-age=600 with every file and cannot be told
     # otherwise. Each file the page loads is named with a hash of its
     # content, so a reload (which revalidates the HTML) fetches exactly

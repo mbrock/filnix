@@ -1,9 +1,12 @@
-(** Tap the λANF of Drive.v's [run] through CertiRocq's `-O 1 --anf-variant 8`
-    pipeline, writing `AnfFrontend.Drive.run.ir` in the compilation directory.
+(** This module taps the λANF of `Drive.v`'s [run] after CertiRocq's
+    `-O 3` pipeline (verified MetaRocq λ□ optimizations and `-O 2` λANF
+    passes), writing `AnfFrontend.Drive.run.ir` in the compilation
+    directory.
 
-    Besides the stdlib primitives registered in nanofil/anf/lower/Prims.v, the
-    frontend registers its character-code, string-builder, and hash helpers to
-    the same arena runtime functions used by nanofil/anf/backend/Tap.v. *)
+    Besides the stdlib primitives registered in `nanofil/anf/lower/Prims.v`,
+    the frontend registers its character-code, string-builder, and hash
+    helpers to the same arena runtime functions used by
+    `nanofil/anf/backend/Tap.v`. *)
 
 From CertiRocq.Plugin Require Import CertiRocq.
 From Nanofil Require Import Maps.
@@ -20,4 +23,4 @@ CertiRocq Register [
   CLex.string_of_rev => "nf_str_of_rev"
 ] Include [ "anf_prims.h" ].
 
-CertiRocq Show IR -O 1 --anf-variant 8 run.
+CertiRocq Show IR -O 3 run.
