@@ -47,7 +47,9 @@ in
   };
   staging-llvm-jit = import ../tests/llvm-jit.nix {
     pkgsFilc = pkgsFilcStaging;
+    sharedCache = true;
   };
+  llvm-jit = import ../tests/llvm-jit.nix { inherit pkgsFilc; };
   # GLES2 on Mesa's llvmpipe, whose shaders the runtime's JIT compiles.
   gnome-llvmpipe = pkgsFilcGnome.callPackage ../gnome/tests/llvmpipe.nix { };
   # WebM and Ogg clips through GStreamer 1.24 to fake sinks.

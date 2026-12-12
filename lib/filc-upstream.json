@@ -1,7 +1,7 @@
 {
   "url": "https://github.com/pizlonator/fil-c",
-  "release": "0.687",
-  "coreRev": "2db72c646daa1acad2754bcb0e2f220f732e9789",
+  "release": "0.688",
+  "coreRev": "519ddc9e3a3831ad5ffdda77c0181dcce934e4f8",
   "sourcePatterns": {
     "filc0-src": [
       "/LLVM-LICENSE.txt",

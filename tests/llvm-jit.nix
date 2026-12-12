@@ -1,7 +1,10 @@
 # Fil-C's LLVM JIT API: build LLVM IR in a Fil-C program, compile it through
-# the Fil-C passes in-process, and call it. Needs a toolchain whose pin has
-# the JIT (staging).
-{ pkgsFilc }:
+# the Fil-C passes in-process, and call it. Only the staging fork shares
+# compiled objects between processes.
+{
+  pkgsFilc,
+  sharedCache ? false,
+}:
 pkgsFilc.stdenv.mkDerivation {
   name = "filc-llvm-jit-check";
   dontUnpack = true;
@@ -16,8 +19,10 @@ pkgsFilc.stdenv.mkDerivation {
       $CC $opt -enable-filc-jit ${./llvm-jit/contextless.c} -o contextless
       ./contextless | grep -qx ok
 
-      $CC $opt -enable-filc-jit ${./llvm-jit/shared-cache.c} -o shared-cache
-      ./shared-cache | grep -qx ok
+      ${pkgsFilc.lib.optionalString sharedCache ''
+        $CC $opt -enable-filc-jit ${./llvm-jit/shared-cache.c} -o shared-cache
+        ./shared-cache | grep -qx ok
+      ''}
 
       $CC $opt -enable-filc-jit ${./llvm-jit/lookup-intrinsic-bad.c} -o badname
       if ./badname > badname.log 2>&1; then
@@ -32,6 +37,7 @@ pkgsFilc.stdenv.mkDerivation {
         echo "JIT API ran without -enable-filc-jit" >&2
         exit 1
       fi
+      grep -Fq 'JIT support is not enabled for this process' nojit.log
     done
   '';
   installPhase = "touch $out";

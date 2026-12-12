@@ -35,6 +35,9 @@ let
       import ./runtime/llvmjit.nix {
         inherit pkgs filc0;
         src = sources.llvmjit-src;
+        patches = pkgs.lib.optional (
+          sources.variant == "release"
+        ) ./patches/fil-c/llvmjit-runtime-symbols.patch;
       }
     else
       null;

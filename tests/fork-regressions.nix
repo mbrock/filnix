@@ -91,7 +91,7 @@ let
       cmp fiber.expected fiber.log
     '';
   };
-  # Release 0.687 lacks these staging changes. Keep their assertions strict
+  # Release lacks these staging changes. Keep their assertions strict
   # in an opt-in comparison diagnostic, not in the release passing contract.
   knownReleaseGaps = [
     "cas-expected-cap" # Failed CAS can lose the winning pointer's capability.

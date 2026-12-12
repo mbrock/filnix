@@ -9,8 +9,9 @@ This flake builds the Fil-C toolchain with Nix and plugs it into nixpkgs as a
 cross-compilation target. You get `pkgsFilc`: a package set in which
 everything, including libc, is compiled with Fil-C.
 
-The ordinary `filcc` compiler and `pkgsFilc` package set track official Fil-C
-releases, currently [0.687](https://github.com/pizlonator/fil-c/releases/tag/v0.687). Compiler/runtime experiments are opt-in through
+The ordinary `filcc` compiler and `pkgsFilc` package set use upstream's
+[0.688 version commit](https://github.com/pizlonator/fil-c/commit/519ddc9e3a3831ad5ffdda77c0181dcce934e4f8).
+Compiler/runtime experiments are opt-in through
 `filcc-staging` and `pkgsFilcStaging`, on the same Filnix `main` branch.
 
 The flake exports `x86_64-linux` and `aarch64-linux` outputs. ARM64 remains

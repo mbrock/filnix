@@ -3,7 +3,7 @@
 Filnix maintains two toolchain variants on `main`, plus an independent
 application-patch extraction pin:
 
-- **Release:** `lib/filc-upstream.json` selects an exact official release
+- **Release:** `lib/filc-upstream.json` selects an exact upstream
   commit from `pizlonator/fil-c`; `lib/filc-hashes.json` records its sparse
   source hashes. This is `filcc`, `packages.default`, `pkgsFilc`, the ordinary
   apps/demos and the default NixOS modules.
@@ -31,9 +31,22 @@ but each bootstrap consistently uses its selected compiler, runtime, libc,
 libc++, compiler-rt, yolounwind and SaRCAsm/minilute. Do not mix their libraries
 or silently fall back from release to staging.
 
-## Fil-C 0.687 release
+## Fil-C 0.688
 
-The release pin is [v0.687](https://github.com/pizlonator/fil-c/releases/tag/v0.687),
+The release pin is the [0.688 version commit](https://github.com/pizlonator/fil-c/commit/519ddc9e3a3831ad5ffdda77c0181dcce934e4f8).
+The callee now keeps pointer arguments alive during garbage collection.
+A tail call can therefore pop the caller's frame before the callee runs.
+Rebuild the compiler, runtime, libraries and applications together: a 0.687
+callee can still rely on the caller's frame to keep those pointers alive.
+
+Both toolchains now support the LLVM JIT. Filnix backports the fork's
+shim lookup so the release runtime can find the JIT in its own Nix store
+path. Only staging supports the shared object cache. The staging compiler
+and the application patch importer keep their independent pins.
+
+## Fil-C 0.687 release history
+
+The previous release pin was [v0.687](https://github.com/pizlonator/fil-c/releases/tag/v0.687),
 [2db72c646daa](https://github.com/pizlonator/fil-c/commit/2db72c646daa1acad2754bcb0e2f220f732e9789),
 published October 23, 2026. This is a complete toolchain/ABI migration: function
 origins grow from 40 to 48 bytes on 64-bit platforms, and each static setjmp
@@ -70,14 +83,12 @@ capability handling, FP-state preservation/fenv, PI mutex and spinlock fixes,
 mount/prctl compatibility and SaRCAsm improvements. It also fixes ARM64 ordering,
 GC roots and fork-related deadlocks.
 
-**Current staging (2026-12-08):** branch
-[`staging-deluge-2`](https://github.com/mbrock/fil-c/tree/staging-deluge-2) of
-`mbrock/fil-c` at
-[0e5a300c53a5](https://github.com/mbrock/fil-c/commit/0e5a300c53a533fbf1036d6fb4a5bba9a533fbc3).
-It is upstream `deluge` at
-[cdace0131e64](https://github.com/pizlonator/fil-c/commit/cdace0131e64)
-(December 8), which carries Pizlix's GNOME, Rust and WebKitGTK work, with
-the fork commits of the previous pin rebased on top, except these:
+Staging pins the fork's `staging-deluge-3` branch at
+[99e2a5738bd4](https://github.com/mbrock/fil-c/commit/99e2a5738bd4ca50c755859381d868a3cdbb68da).
+It shares the December 8 base of the previous staging branch,
+[cdace0131e64](https://github.com/pizlonator/fil-c/commit/cdace0131e64).
+That revision includes Pizlix's GNOME, Rust and WebKitGTK work. The rebase
+onto that revision dropped these local changes:
 
 - Upstream's derived-pointer rooting (`computeUnderlyingPtrs`, 0f75dca44c6f
   and 6f0bb8cf1235) replaces our 3b8d68e97878. Its `sharedlowers` and
@@ -133,15 +144,18 @@ code is checked like compiled C. Programs opt in by linking with
 `libfilcllvmjit.so`, a native shim linking filc0's LLVM, built here by
 `runtime/llvmjit.nix` from filc0's `dev` output. Upstream looks for it next
 to libpizlo; Nix keeps them in separate store paths, so libpizlo is built
-with `FILC_LLVMJIT_SO_PATH` (fork commit d7e274cc6073). Upstream's shim
-resolved only some of the runtime symbols that FilPizlonator's output calls,
-so any JIT function with a loop failed to link (`filc_pollcheck_slow`);
-af0c07f5ac35 adds the pollcheck, the store barrier's marking state, pointer
-CAS and the thread-local allocators, found by comparing libpizlo's exports
-with what compiled Fil-C libraries import. The header that
-libpas includes is generated from LLVM's C API headers, which the sparse
-`llvmjit-src` source provides. `checks.staging-llvm-jit` builds two small
-JIT programs: one calls back into the host, the other runs a loop, a mapped
+with `FILC_LLVMJIT_SO_PATH` (fork commit 33023d8db2ac).
+
+Upstream 0.688 resolves `filc_pollcheck_slow`, but a JIT module that stores
+a pointer still fails to link because the write barrier needs
+`filc_current_marking_state`. Filnix backports 9d781b98d634 to register
+that variable, pointer CAS, the global initialization thread and the
+thread-local allocators. The release shim and runtime use a distinct table
+version so neither can mistake an upstream or staging table for its own.
+
+The header generator reads LLVM's C API headers, which the sparse
+`llvmjit-src` source provides. `checks.llvm-jit` and `checks.staging-llvm-jit`
+exercise callbacks into the host, a loop, a mapped
 host global, pointer stores and a pointer CAS across fresh compiles while the
 GC collects. A program linked without `-enable-filc-jit` is refused.
 
@@ -152,8 +166,7 @@ without the `llvm.` prefix to LLVM, which asserts on them. Both are fixed on
 branch
 [`llvm-jit-contextless-locks`](https://github.com/mbrock/fil-c/tree/llvm-jit-contextless-locks),
 which is based on `deluge` for an upstream pull request, and cherry-picked
-onto staging. Release pins have no `llvmjit-src` hash and build exactly as
-before.
+onto staging. Upstream includes both fixes in 0.688.
 
 `FilLLVMJIT_EnableSharedObjectCache(bytes)` (65acb385557b, hardened in
 e40ff0ed2aaa and 18b6663a2785) lets processes forked after the call share
@@ -853,10 +866,11 @@ its C++ exception checks and the libtool symbol check also pass.
 Use the local clone to compute all source hashes before recording the new pin:
 
 ```sh
-# Ordinary updates follow official releases, not deluge HEAD or our fork.
-git -C "$HOME/fil-c" fetch origin tag v0.687
+# Reproduce the 0.688 pin without relying on a moving branch.
+rev=519ddc9e3a3831ad5ffdda77c0181dcce934e4f8
+git -C "$HOME/fil-c" fetch origin "$rev"
 scripts/update-filc-source-hashes.py --repo "$HOME/fil-c" \
-  --rev v0.687 --release 0.687
+  --rev "$rev" --release 0.688
 
 # Experiment updates leave the official pin and its hashes untouched.
 scripts/update-filc-source-hashes.py --repo "$HOME/fil-c" \

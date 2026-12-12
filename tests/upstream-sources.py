@@ -266,6 +266,7 @@ class UpstreamTests(unittest.TestCase):
                   matches = [
                     (c.filc0.src.outPath == s.filc0-src.outPath)
                     (c.libpizlo.src.outPath == s.libpas-src.outPath)
+                    (c.libpizlo.llvmjit.src.outPath == s.llvmjit-src.outPath)
                     (c.filc-libcxx.src.outPath == s.libcxx-src.outPath)
                     (c.compiler-rt.src.outPath == s.compiler-rt-src.outPath)
                     (c.yolounwind.src.outPath == s.yolounwind-src.outPath)
@@ -311,13 +312,14 @@ class UpstreamTests(unittest.TestCase):
             self.assertEqual(data["staging"]["coreRev"], staging_pin["coreRev"])
             self.assertNotEqual(data["release"]["coreRev"], data["staging"]["coreRev"])
             # filnix's own runtime and glibc fixes apply to both pins; only
-            # release needs the unwind fix, which staging already has.
+            # release needs the unwind and JIT path fixes already in staging.
             runtime = ["filc-runtime-prctl-caps.patch", "filc-runtime-brk-query.patch"]
             libc = ["nix-locale-archive.patch", "filc-glibc-openat-nocancel.patch",
                     "filc-glibc-unsupported-syscalls.patch",
                     "filc-glibc-settimezone.patch"]
             self.assertEqual(data["release"]["runtimePatches"],
-                             [runtime[0], "runtime-exception-unwind.patch", runtime[1]])
+                             [runtime[0], "runtime-exception-unwind.patch",
+                              "runtime-llvmjit-path.patch", runtime[1]])
             self.assertEqual(data["release"]["libcPatches"], libc)
             self.assertEqual(data["release"]["libcPostPatch"], "")
             self.assertEqual(data["staging"]["runtimePatches"],

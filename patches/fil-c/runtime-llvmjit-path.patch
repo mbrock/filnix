@@ -1,0 +1,32 @@
+From 33023d8db2ac1ef8c38aea2252fd1fa62152a8d1 Mon Sep 17 00:00:00 2001
+From: Mikael Brockman <mikael@brockman.se>
+Date: Sun, 1 Nov 2026 09:30:12 +0100
+Subject: [PATCH] LLVM JIT: let builds compile in the shim's path
+
+FILC_LLVMJIT_SO_PATH, when defined, is tried after FILC_LLVMJIT_SO and
+before ../libexec relative to libpizlo.so. Nix installs libpizlo.so and
+the shim in separate store paths, so the relative lookup cannot find it.
+
+Amp-Thread-ID: https://ampcode.com/threads/T-01a19624-3400-715b-94c4-96cd195bbb45
+Co-authored-by: Amp <amp@ampcode.com>
+---
+ libpas/src/libpas/filc_llvm_jit.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/libpas/src/libpas/filc_llvm_jit.c b/libpas/src/libpas/filc_llvm_jit.c
+index a55db64a0815..e0196479702a 100644
+--- a/libpas/src/libpas/filc_llvm_jit.c
++++ b/libpas/src/libpas/filc_llvm_jit.c
+@@ -6079,6 +6079,12 @@ static void ensure_api_slow(filc_thread* my_thread)
+     const char* env = secure_getenv("FILC_LLVMJIT_SO");
+     if (env && env[0])
+         try_load_one(env);
++#ifdef FILC_LLVMJIT_SO_PATH
++    /* Distributions that do not install the shim at ../libexec relative to libpizlo.so (such as
++       Nix, where each lives in its own store path) can compile in its location. */
++    if (!api)
++        try_load_one(FILC_LLVMJIT_SO_PATH);
++#endif
+     if (!api) {
+         Dl_info info;
+         if (dladdr((void*)ensure_api_slow, &info) && info.dli_fname) {
