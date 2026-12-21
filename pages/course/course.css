@@ -87,3 +87,32 @@
 .news h3 { margin: 0 0 0.35em; }
 @media (max-width: 720px) { .news li { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { #judge { transition: none; } }
+
+/* A chapter: pictures as wide as the page, and a column of story. */
+.scene { margin: 0; background: var(--night); }
+.scene canvas { display: block; width: 100%; max-height: 92vh; aspect-ratio: 3 / 2; object-fit: cover; background: #e9dcc0; }
+.scene figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 2rem;
+  max-width: 76rem; margin: auto; padding: 0.7rem var(--gutter); color: #e9dcc0; font-size: 0.98rem; }
+.scene figcaption span { max-width: 62ch; }
+.scene button { min-height: 40px; }
+.story { max-width: 40rem; margin: auto; font-size: 1.12rem; }
+.story h2 { margin-top: 0; }
+.story + .story { margin-top: 1.6rem; }
+.shelf { border-collapse: collapse; font: 0.95rem/1.3 var(--display-font); }
+.shelf :is(th, td) { vertical-align: middle; }
+.shelf th { padding: 0.25rem 0.7rem 0.25rem 0; text-align: left; font-weight: 600; white-space: nowrap; }
+.shelf thead th { padding: 0 0 0.4rem; vertical-align: bottom; color: var(--muted); }
+.shelf thead th span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); }
+.shelf td { width: 48px; height: 48px; padding: 2px; text-align: center; font-size: 1.2rem; }
+.course .shelf button { width: 44px; min-height: 44px; padding: 0; border: 1px solid #b9b3a4; font: 1.2rem/1 var(--display-font); background: white; color: var(--night); }
+.course .shelf button.self { border: 2.5px solid var(--night); }
+.shelf .wanted th, .shelf .wanted td { color: var(--blue); font-weight: 700; border-top: 3px solid var(--blue); border-bottom: 3px solid var(--blue); }
+.course .shelf .wanted button { border-color: var(--blue); color: var(--blue); }
+.shelf .none { color: var(--muted); }
+.next { font: 700 1.5rem/1.2 "Old Standard TT", serif; }
+@media (max-width: 520px) {
+  .shelf { font-size: 0.82rem; }
+  .shelf th { padding-right: 0.35rem; }
+  .shelf td { width: 33px; padding: 1px; }
+  .course .shelf button { width: 31px; }
+}

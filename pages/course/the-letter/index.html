@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The letter · Filnix</title>
+<meta name="description" content="In June 1902 Russell wrote to Frege about a class that cannot exist. The story in three pictures drawn by code, with a shelf of catalogues to try it on and the theorem in Rocq.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Old+Standard+TT:wght@400;700&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../nanofil/dterm.css">
+<link rel="stylesheet" href="../../nanofil/rocq/dterm-rocq.css">
+<link rel="stylesheet" href="../course.css">
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">The letter</span></nav>
+  <span class="status-right"><a href="../../nanofil/rocq/anf-checker-Russell.html">Russell.v</a></span>
+</div></div>
+<main class="course">
+
+<section class="band sun"><div class="in">
+<h1>The letter</h1>
+<p class="lead">In June 1902 a book that was meant to put arithmetic on solid ground was at the printer. Then its author got a letter asking about one class.</p>
+</div></section>
+
+<figure class="scene" data-scene="jena.js">
+<canvas role="img" aria-label="A bearded man in a dark suit stands in a dim room, a letter hanging from his hand, and looks out of a tall window full of yellow light. Behind him the proofs of a book hang off a desk. The upright of the window is blue."></canvas>
+<figcaption><span>Gottlob Frege in Jena. The scene is imagined. In these pictures blue marks the place where somebody has to judge.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<p>Gottlob Frege was fifty-three. He had spent more than twenty years on one question, which was whether arithmetic rests on logic alone. To answer it he had invented a language in which no step of a proof could be left to intuition. The first volume of his great work had come out in 1893, and he was now reading the proofs of the second.</p>
+<p>The letter was dated 16 June and came from Bertrand Russell, who was thirty. Russell had read Frege’s work and admired it. He had one difficulty, and it concerned a principle that Frege’s system depended on: whenever you can say what it takes to belong, there is a class of exactly the things that do.</p>
+<p>Russell had found a description that broke it, about a year earlier. To see how, leave Jena for a moment and go to a library.</p>
+</div></section>
+
+<figure class="scene" data-scene="library.js">
+<canvas role="img" aria-label="A librarian sits at a lamplit table before a wall of books. One place on the shelf behind her is empty and black. Her blue pen stands upright over the blank pages of an open book."></canvas>
+<figcaption><span>The librarian is about to begin a catalogue. She knows exactly what should be in it.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<h2>The catalogue she wants</h2>
+<p>This library has many catalogues, and catalogues are books, so a catalogue may list other catalogues. It may even list itself. The catalogue of maps in the table below happens to do that.</p>
+<p>The librarian wants one more: the catalogue of <em>all the catalogues that do not list themselves</em>, and no others. Nothing about the request seems strange. For each catalogue on the shelf she can look inside and decide.</p>
+<p>Tick or clear any box to change what a catalogue lists. The heavy boxes are where a catalogue meets itself. The blue row is worked out from them, and it is the catalogue the librarian wants. Try to make one of the catalogues on the shelf equal to it.</p>
+</div>
+<div class="story">
+<div class="scroll" tabindex="0" role="region" aria-label="What each catalogue lists"><table class="shelf" id="shelf"></table></div>
+<p class="verdict" id="says" aria-live="polite">Each row says what one catalogue lists. Try to make a row equal to the blue one.</p>
+<div class="row"><button type="button" id="put">Put it on the shelf</button></div>
+</div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>Why it never works</h2>
+<p>However long you try, every row differs from the blue one, and you can say where. The blue row was made by flipping each catalogue’s answer about itself. So it disagrees with Birds about Birds and with Maps about Maps, and it disagrees with every catalogue about that catalogue.</p>
+<p>Nothing here depends on there being six. The theorem is about any shelf at all, even an endless one, and its proof is Russell’s question: does the wanted catalogue list itself? If it does, it should not, and if it does not, it should.</p>
+<p>Replace “catalogue” by “class” and “lists” by “contains”, and this is what the letter said. The class of all classes that do not contain themselves is perfectly well described, and there is no such class.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="anf-checker-Russell" data-names="no_such_catalogue every_row_differs_at_itself"></div>
+</div></div></section>
+
+<section class="band"><div class="story">
+<h2>What the letter did</h2>
+<p>Frege saw at once what it meant. The principle was one of the basic laws of his system, the fifth, and from it a contradiction now followed. From a contradiction everything follows, so his system proved every statement, true or false. It is the same disaster that befalls the checker in <a href="../is-it-proved/">Is it proved?</a> when one comparison is taken out.</p>
+<p>He answered Russell, told him that the fifth law was false, and wrote an appendix about the discovery for the volume already in press. It came out in 1903. His later attempts to save the law by restricting it did not succeed.</p>
+<p>Russell went on looking for what had gone wrong. In 1903 he sketched an answer, and in 1908 he worked it out. The fatal question, whether a class contains itself, should never have been a question at all.</p>
+</div></section>
+
+<figure class="scene" data-scene="house.js">
+<canvas role="img" aria-label="A house at night, cut open. The ground floor holds small red things, the middle floor boxes of those things, and the top floor chests of those boxes. Somebody climbs the stair with a box toward one of the blue doors on each landing."></canvas>
+<figcaption><span>Things live on the ground floor, classes of things above them, and classes of those above that. Nothing can be put inside something on its own floor.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="in two"><div>
+<h2>A house with floors</h2>
+<p>Russell sorted everything into <a data-concept="type">types</a>. There are things, then classes of things, then classes of those, and so on upward. A class can contain only what lives one floor below it. “Does it contain itself?” is then not false but unsayable, in the way that a sentence with no verb is unsayable.</p>
+<p>The proof checkers we use today descend from that house. In the small one on this site a proof is a program, and a program that tries to use itself on itself is stopped at the door. For <code>x</code> to be used on <code>x</code>, the statement it proves would have to contain itself as its own first half, and no statement does.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="anf-checker-Russell" data-names="no_statement_contains_itself no_use_on_itself"></div>
+</div></div></section>
+
+<section class="band sun"><div class="in">
+<p class="next">Next: <a href="../is-it-proved/">Is it proved?</a></p>
+<p>That page has the checker with the door in it, and lets you take the door out.</p>
+<h3>Sources</h3>
+<p>The dates and events follow the Stanford Encyclopedia of Philosophy’s articles on <a href="https://plato.stanford.edu/entries/russell-paradox/">Russell’s paradox</a>, <a href="https://plato.stanford.edu/entries/frege/">Frege</a> and <a href="https://plato.stanford.edu/entries/type-theory/">type theory</a>. The correspondence itself is translated in Jean van Heijenoort’s <cite>From Frege to Gödel</cite>. The library and the house are ours. The pictures are <a href="https://github.com/mbrock/filnix/tree/main/pages/course/the-letter">programs</a> that lay pastel strokes on paper with a grain, and your browser has just run them.</p>
+</div></section>
+
+</main>
+<script src="../../nanofil/dterm.js"></script>
+<script type="module" src="../paint.js"></script>
+<script type="module" src="shelf.js"></script>
+</body>
+</html>

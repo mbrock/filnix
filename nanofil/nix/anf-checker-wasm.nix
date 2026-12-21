@@ -74,15 +74,17 @@ pkgs.runCommandCC "nanofil-anf-checker-wasm"
       cd work
       rocq compile -R . Checker Checker.v
       rocq compile -R . Checker Front.v
+      rocq compile -R . Checker Russell.v
       {
-        echo 'From Checker Require Import Checker.'
+        echo 'From Checker Require Import Checker Russell.'
         for t in check_is_the_rules careful_is_sound careful_never_proves_false \
-          careless_proves_anything careless_is_not_sound careless_use_is_not_safe; do
+          careless_proves_anything careless_is_not_sound careless_use_is_not_safe \
+          no_such_catalogue every_row_differs_at_itself no_use_on_itself; do
           echo "Print Assumptions $t."
         done
       } > Axioms.v
       rocq compile -R . Checker Axioms.v | tee axioms
-      test "$(grep -c '^Closed under the global context$' axioms)" = 6
+      test "$(grep -c '^Closed under the global context$' axioms)" = 9
       rocq compile -w -all -R . Checker Prims.v
       rocq compile -w -all -R . Checker Tap.v
     )
