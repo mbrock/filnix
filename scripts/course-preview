@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# course-preview SLUG [PORT]: serve pages/course/SLUG as the site will show
+# it, with its Rocq from nanofil/course and nanofil/anf/checker drawn in.
+# Links to the rest of the site do not resolve. Run it again after an edit:
+# a server that is already on PORT is reused. DIR (default: a directory in
+# TMPDIR for SLUG) holds the pages, and DTERM_ROCQ names a built dterm-rocq.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+slug=$1 port=${2:-18980}
+out=${DIR:-${TMPDIR:-/tmp}/course-preview-$slug}
+if [ -z "${DTERM_ROCQ:-}" ]; then
+  DTERM_ROCQ=$(nix build --no-link --print-out-paths --impure --expr 'import ./nanofil/web/rocq/ocaml {
+    pkgs = import (builtins.getFlake (toString ./.)).inputs.nixpkgs { }; }')/bin/dterm-rocq
+fi
+mkdir -p "$out/nanofil/rocq" "$out/course"
+cp pages/style.css "$out/"
+cp nanofil/web/dterm.css nanofil/web/dterm.js "$out/nanofil/"
+cp nanofil/web/rocq/dterm-rocq.css nanofil/web/rocq/dterm-rocq.js "$out/nanofil/rocq/"
+"$DTERM_ROCQ" --render "$out/nanofil/rocq" . --concepts=nanofil/docs/concepts \
+  $(ls nanofil/course/*.v 2>/dev/null) nanofil/anf/checker/{Checker,Front,Russell}.v </dev/null
+rm -rf "${out:?}/course/$slug"
+cp -R "pages/course/$slug" pages/course/*.css pages/course/*.js "$out/course/"
+python3 packages/site/excerpts.py "$out" "$PWD"
+python3 - "$out" "$slug" <<'PY'
+import sys
+sys.path.insert(0, "packages/site")
+import chrome
+out, slug = sys.argv[1:]
+rel = f"course/{slug}/index.html"
+text = open(f"{out}/{rel}", encoding="utf-8").read()
+open(f"{out}/{rel}", "w", encoding="utf-8").write(chrome.dress(rel, text))
+PY
+if ! curl -s -o /dev/null "http://127.0.0.1:$port/"; then
+  # Every descriptor is closed, or a pipe from this script would never end.
+  nohup python3 -m http.server "$port" --bind 127.0.0.1 --directory "$out" </dev/null >/dev/null 2>&1 &
+fi
+echo "http://127.0.0.1:$port/course/$slug/"

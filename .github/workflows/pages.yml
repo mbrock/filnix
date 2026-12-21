@@ -13,6 +13,7 @@ on:
       - "nanofil/web/**"
       - "nanofil/rocq/**"
       - "nanofil/anf/checker/**"
+      - "nanofil/course/**"
       - "dterm-nix/**"
       - "deploy/site/**"
       - "blocks/**"
