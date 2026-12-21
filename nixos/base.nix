@@ -60,7 +60,7 @@ let
       # environment.systemPackages = [ pkgs.git pkgs.htop ];
       # services.lighttpd.enable = true;
 
-      # Rust and Go programs have no Fil-C build; keep them native:
+      # Keep unported Rust and Go programs native:
       # filc.native = native: { inherit (native) ripgrep; };
 
       # Log in over SSH with your key:

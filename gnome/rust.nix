@@ -97,6 +97,7 @@ let
       # The x86-64 C ABI passes an aggregate's pointer eightbytes as `ptr`,
       # as Fil-C clang does, so they keep their capabilities (tests.c-abi).
       ./patches/rust-1.90.0-filc-c-abi-pointers.patch
+      ./patches/rust-1.90.0-statx.patch
     ];
 
     # std's vendored libc gets the epoll_event layout of Fil-C's glibc too.
@@ -185,6 +186,15 @@ let
       filrustc = filrustcTests finalAttrs.finalPackage;
       c-abi = cAbiTests finalAttrs.finalPackage;
       epoll = epollTests;
+      statx = runCommand "filc-rustc-statx" { } ''
+        ${finalAttrs.finalPackage}/bin/rustc --crate-name probe ${./tests/rust-statx.rs} -o probe
+        printf hello > file
+        ln -s file link
+        # Each process must hit an error before std caches statx support.
+        FILC_EXIT_ON_PANIC=1 ./probe missing 2
+        FILC_EXIT_ON_PANIC=1 ./probe file/child 20
+        touch $out
+      '';
     };
   });
 
@@ -320,6 +330,12 @@ let
       esac
     done
     [ -n "$target" ] || exec ${dist}/bin/rustc "$@" -C linker=${stdenv.cc}/bin/cc
+    # The SIMD backends probe CPU features with llvm.x86.xgetbv, which
+    # Fil-C cannot lower. Select only the affected crates' portable code.
+    case "''${CARGO_PKG_NAME-}:''${CARGO_PKG_VERSION-}" in
+      chacha20:0.10.*) set -- "$@" --cfg 'chacha20_backend="soft"' ;;
+      sha2:0.10.*) set -- "$@" --cfg 'feature="force-soft"' ;;
+    esac
     case "''${CARGO_PKG_NAME-}" in
       libc | rustix) ;;
       *) exec ${rustc}/bin/rustc "$@" --cfg rustix_use_libc ;;

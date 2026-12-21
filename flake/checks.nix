@@ -72,6 +72,11 @@ in
 )
 // nanofilChecks
 // nixlib.optionalAttrs (system == "x86_64-linux") {
+  fil-rust-statx = pkgsFilc.filRustPlatform.rustc.tests.statx;
+  fil-rust = import ../tests/fil-rust.nix {
+    inherit pkgs;
+    systemPkgs = set.pkgsFilcSystem.nixos;
+  };
   # Boots the exact nixos-image file and checks its userland.
   nixos-image-boot = nixosImage.check;
 }

@@ -29,7 +29,7 @@ let
     ;
   exceptions = lib.filterAttrs (
     name: e: lib.elem os e.os && (name != "nix" || cfg.nativeNix)
-  ) (import ./native-exceptions.nix);
+  ) (import ./native-exceptions.nix cfg.system);
   nativePkgs =
     if cfg.nativePackages != null then
       cfg.nativePackages
@@ -99,7 +99,7 @@ in
       example = lib.literalExpression "native: { inherit (native) tailscale ripgrep; }";
       description = ''
         Packages to take from the native package set instead of building
-        them with Fil-C, as a function of that set. Use it for Rust and Go
+        them with Fil-C, as a function of that set. Use it for unported Rust and Go
         programs you want anyway, and for C programs that do not work yet.
         Each one runs as an ordinary native process with native libraries.
         A name the native set does not have fails evaluation. The packages

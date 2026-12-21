@@ -31,7 +31,7 @@ let
   projeny = pkgs.callPackage ../packages/projeny.nix { };
   runfilc = import ../tools/runfilc.nix { inherit pkgs filcc; };
 
-  # The Fil-C package set. blockRustGo marks Rust and Go packages
+  # The Fil-C package set. blockRustGo marks unported Rust and Go packages
   # broken (lib/block-rust-go.nix); crossOverlays apply after the ports.
   mkPkgsFilc =
     {
@@ -69,6 +69,11 @@ let
         })
         (import ../ports/overlay.nix pkgs)
       ]
+      ++ nixlib.optional (system == "x86_64-linux") (
+        import ../ports/fil-rust.nix {
+          inherit pkgs filcc-staging;
+        }
+      )
       # tzdata's now.ck compares zones from the build date on, so
       # 2026c fails it from 2026-11-01 (Vancouver and Phoenix agree from
       # then). It lints the data, not zic or zdump; run the rest.
@@ -87,7 +92,7 @@ let
   pkgsFilc = mkPkgsFilc { };
 
   # The package set of a whole Fil-C system (lib/filc-system.nix):
-  # Rust and Go refused, and the native exceptions taken from a
+  # Unported Rust and Go refused, and the native exceptions taken from a
   # native Nixpkgs, the built-in ones for `os` and those `native`
   # picks from it.
   mkPkgsFilcSystem =
@@ -102,7 +107,7 @@ let
     let
       builtin = nixlib.filterAttrs (
         name: e: nixlib.elem os e.os && (name != "nix" || nativeNix)
-      ) (import ../lib/native-exceptions.nix);
+      ) (import ../lib/native-exceptions.nix system);
     in
     mkPkgsFilc {
       inherit staging;

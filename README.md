@@ -235,9 +235,9 @@ nix run github:mbrock/filnix#nixos-vm
 The same module is `nixosModules.default` and, for
 [finix](docs/finix.md), `finixModules.default`. `filc-ps` on the machine
 checks that every running process is Fil-C or an allowed exception; the VM
-tests run it after Nixpkgs' own tests of each service. See
-[docs/nixos.md](docs/nixos.md), including what you give up (no Rust or Go
-unless native, no nscd, more memory). `pkgsFilc.nix` is Nix itself built
+tests run it after Nixpkgs' own tests of each service. On x86-64, Fil-Rust
+builds fish and the NixOS boot and activation tools. [The NixOS notes](docs/nixos.md)
+cover unported Rust and Go packages, NSS and memory use. `pkgsFilc.nix` is Nix itself built
 with Fil-C; it passes Nix's unit and functional tests.
 
 ### PHP

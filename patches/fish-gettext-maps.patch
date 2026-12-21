@@ -1,0 +1,102 @@
+diff -ur a/crates/gettext/src/lib.rs b/crates/gettext/src/lib.rs
+--- a/crates/gettext/src/lib.rs
++++ b/crates/gettext/src/lib.rs
+@@ -5,7 +5,7 @@
+     sync::{LazyLock, Mutex},
+ };
+
+-type Catalog = &'static phf::Map<&'static str, &'static str>;
++type Catalog = &'static fish_gettext_maps::Catalog;
+
+ static LANGUAGE_PRECEDENCE: Mutex<Vec<(Language, Catalog)>> = Mutex::new(Vec::new());
+
+@@ -14,8 +14,8 @@
+
+     // Use the localization from the highest-precedence language that has one available.
+     for (_, catalog) in language_precedence.iter() {
+-        if let Some(localized_str) = catalog.get(message_str) {
+-            return Some(localized_str);
++        if let Some(localized_str) = catalog.get(message_str.as_bytes()) {
++            return Some(std::str::from_utf8(localized_str).unwrap());
+         }
+     }
+     None
+diff -ur a/crates/gettext-maps/build.rs b/crates/gettext-maps/build.rs
+--- a/crates/gettext-maps/build.rs
++++ b/crates/gettext-maps/build.rs
+@@ -119,35 +119,18 @@
+                 let mo_data =
+                     tmp_mo_file.map_or(output.stdout, |path| std::fs::read(path).unwrap());
+
+-                // Extract map from MO data.
+-                let language_localizations = parse_mo_file(&mo_data).unwrap();
+-
+-                // This file will contain the localization map for the current language.
+-                let mut cached_map_file = File::create(&cached_map_path).unwrap();
+-                let mut single_language_localization_map = phf_codegen::Map::new();
+-
+-                // The values will be written into the source code as is, meaning escape sequences and
+-                // double quotes in the data will be interpreted by the Rust compiler, which is undesirable.
+-                // Converting them to raw strings prevents this. (As long as no input data contains `"###`.)
+-                fn to_raw_str(s: &str) -> String {
+-                    assert!(!s.contains("\"###"));
+-                    format!("r###\"{s}\"###")
+-                }
+-                for (msgid, msgstr) in language_localizations {
+-                    single_language_localization_map.entry(
+-                        String::from_utf8(msgid.into()).unwrap(),
+-                        to_raw_str(&String::from_utf8(msgstr.into()).unwrap()),
+-                    );
++                // Validate at build time, but embed one byte array per language.
++                // Fil-Rust otherwise instruments every pointer in the generated maps.
++                for (id, text) in parse_mo_file(&mo_data).unwrap() {
++                    std::str::from_utf8(id).unwrap();
++                    std::str::from_utf8(text).unwrap();
+                 }
+-                writeln!(&mut cached_map_file, "#[allow(non_upper_case_globals)]").unwrap();
+-                write!(
+-                    &mut cached_map_file,
+-                    "static {}: phf::Map<&'static str, &'static str> = {}",
+-                    map_name,
+-                    single_language_localization_map.build()
+-                )
+-                .unwrap();
+-                writeln!(&mut cached_map_file, ";").unwrap();
++                let mo = cached_map_path.with_extension("mo");
++                std::fs::write(&mo, mo_data).unwrap();
++                writeln!(File::create(&cached_map_path).unwrap(),
++                    "#[allow(non_upper_case_globals)] static {map_name}: Catalog = LazyLock::new(||
++                     fish_gettext_mo_file_parser::parse_mo_file(include_bytes!({mo:?})).unwrap());"
++                ).unwrap();
+             }
+         }
+     }
+@@ -155,7 +138,7 @@
+     write!(
+         &mut localization_map_file,
+         "use fish_localization::Language;\n\
+-         pub static CATALOGS: phf::Map<Language, &phf::Map<&str, &str>> = {}",
++         pub static CATALOGS: phf::Map<Language, &Catalog> = {}",
+         catalogs.build()
+     )
+     .unwrap();
+diff -ur a/crates/gettext-maps/Cargo.toml b/crates/gettext-maps/Cargo.toml
+--- a/crates/gettext-maps/Cargo.toml
++++ b/crates/gettext-maps/Cargo.toml
+@@ -7,6 +7,7 @@
+ license.workspace = true
+
+ [dependencies]
++fish-gettext-mo-file-parser.workspace = true
+ fish-localization.workspace = true
+ phf.workspace = true
+
+diff -ur a/crates/gettext-maps/src/lib.rs b/crates/gettext-maps/src/lib.rs
+--- a/crates/gettext-maps/src/lib.rs
++++ b/crates/gettext-maps/src/lib.rs
+@@ -1 +1,5 @@
++use std::{collections::HashMap, sync::LazyLock};
++
++pub type Catalog = LazyLock<HashMap<&'static [u8], &'static [u8]>>;
++
+ include!(concat!(env!("OUT_DIR"), "/localization_maps.rs"));

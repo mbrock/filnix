@@ -12,7 +12,7 @@ without a per-service override.
 It is the same module as NixOS's `nixosModules.default`, with the same
 options; [docs/nixos.md](nixos.md) describes them, the table of built-in
 native exceptions (finix adds limine, sbctl, efibootmgr and userborn), how
-Rust and Go are refused, and `filc-ps` and `filc-audit`.
+the module handles unported Rust and Go packages, and `filc-ps` and `filc-audit`.
 
 ```nix
 finixConfigurations.host = finix.lib.finixSystem {

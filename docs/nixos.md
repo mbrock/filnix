@@ -116,12 +116,8 @@ from [lib/native-exceptions.nix](../lib/native-exceptions.nix):
 | `linuxPackages_latest` | ✓ | ✓ | The kernel and its modules. |
 | `nix` | ✓ | ✓ | Unless `filc.nativeNix = false`. The Fil-C Nix works but cannot sandbox builds: Fil-C has no namespaces or seccomp. |
 | `pkgsStatic` | ✓ | ✓ | The setuid wrappers are small static programs. Fil-C does not link statically, and a static set derived from the Fil-C one recurses. |
-| `fish` | ✓ |  | Rust (fish 4). users-groups.nix compares every user's shell with `pkgs.fish`, so it must evaluate; a user who picks fish gets the native one. |
 | `grub2` | ✓ |  | The bootloader runs before any userland, and its package holds the boot images as well as the tools that install them. |
 | `kexec-tools` | ✓ |  | kexec loads a kernel together with its purgatory, freestanding code that runs between the two kernels. |
-| `makeInitrdNGTool` | ✓ |  | Rust: builds the initrd, and generate-shutdown-ramfs runs it on the machine. |
-| `nixos-init` | ✓ |  | Rust: the initrd's initrd-find-nixos-closure and, with `system.nixos-init`, stage 2's init and activation. |
-| `switch-to-configuration-ng` | ✓ |  | Rust: switch-to-configuration, which talks to systemd over D-Bus. |
 | `efibootmgr` |  | ✓ | limine's install hook uses it to manage EFI boot entries. |
 | `limine` |  | ✓ | The bootloader runs before any userland. |
 | `sbctl` |  | ✓ | Go; limine's install hook uses it for secure boot. |
@@ -133,13 +129,24 @@ when it and the data differ. The module asserts that every built-in name
 exists in the native set, so a rename in Nixpkgs fails evaluation instead of
 silently building the Fil-C package.
 
-Rust and Go cannot slip in unnoticed. The package set refuses them at
+The table describes x86-64. NixOS builds `nixos-init`, `makeInitrdNGTool`,
+`switch-to-configuration-ng` and `fish` with Fil-Rust. On AArch64 these
+four packages stay native because Fil-Rust targets x86-64 only.
+
+For a package that uses `rustPlatform.buildRustPackage`, start a port with
+`prev.example.override { rustPlatform = final.filRustPlatform; }` in an
+overlay. Cargo builds proc macros and build scripts natively. Fil-Rust
+compiles target crates and links them against the system's Fil-C libraries.
+Run the resulting program before adding it to the profile: crates that
+issue raw system calls may need patches.
+
+The package set refuses unported Rust and Go packages at
 evaluation time ([lib/block-rust-go.nix](../lib/block-rust-go.nix)), and the
 error says how to keep one native:
 
 ```
 error: Refusing to evaluate package 'ripgrep-15.1.0' … because it has problems:
-- filc (kind "broken"): Rust has no Fil-C target. Take the native build instead, with filc.native = native: { inherit (native) ripgrep; }; in your system's configuration, or leave it out.
+- filc (kind "broken"): This package does not use Fil-Rust. Take the native build instead, with filc.native = native: { inherit (native) ripgrep; }; in your system's configuration, or leave it out.
 ```
 
 Servers whose processes share memory that holds pointers are refused the
@@ -198,7 +205,7 @@ build that runs plain `cc` can pick up the build platform's compiler.
 | --- | --- | --- |
 | everywhere | CPU time is 1.5× to 4× that of the native build, and memory use is higher | bounds checks and the garbage collector |
 | memory | give a machine at least 2 GiB (t3.small or larger on EC2) | the Fil-C userland with systemd needs it |
-| Rust and Go | no Fil-C build; keep them native with `filc.native` | Fil-C compiles C and C++ |
+| Unported Rust and Go | Keep them native with `filc.native`. | Rust packages need Fil-Rust. Go has no Fil-C target. |
 | Nix | the default native Nix sandboxes builds; the Fil-C one cannot | Fil-C has no namespaces or seccomp |
 | NSS | names resolve from `/etc` files only: no nscd, nss-systemd or myhostname, so DynamicUser names show as numbers, and activation prints a harmless nscd error | the Fil-C glibc has no nscd, and nsncd is Rust |
 | D-Bus | dbus-daemon instead of dbus-broker | dbus-broker's port is not done |

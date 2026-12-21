@@ -1,16 +1,7 @@
-# A stdenv adapter that marks Rust and Go derivations broken.
-#
-# Fil-C compiles C and C++. Rust and Go bring their own compilers and
-# runtimes, so a Fil-C build of them is either impossible or not memory safe
-# in the Fil-C sense. With this adapter such packages fail evaluation with a
-# "broken" problem that says why, instead of reaching a confusing error deep
-# in rustc's or Go's platform tables. Native tools used at build time are
-# unaffected: they come from buildPackages, whose stdenv this adapter does not
-# touch.
-#
-# One deliberate exception exists: pkgsFilcGnome, on the staging toolchain,
-# builds librsvg with a Fil-C rustc (gnome/rust.nix, gnome/librsvg.nix),
-# whose derivation names no rustc or cargo input and so passes this check.
+# A Fil-C system rejects Go and unported Rust packages at evaluation time.
+# The Fil-Rust ports use a compiler wrapper to separate native build tools
+# from the code that runs on the system. Native buildPackages keep their
+# own stdenv, so this check does not apply to them.
 #
 # Servers whose processes share memory that holds pointers are refused the
 # same way: the PostgreSQL server here, nginx in ports.nix. Fil-C
@@ -30,7 +21,13 @@ let
     in
     if (attrs.pname or null) == "postgresql" then
       "PostgreSQL"
-    else if lib.any isRust names || (attrs.cargoDeps or null) != null then
+    else if
+      lib.any isRust names
+      || (
+        (attrs.cargoDeps or null) != null
+        && !(attrs.env ? RUSTC_WRAPPER && lib.elem "filc-rustc" names)
+      )
+    then
       "Rust"
     else if lib.elem "go" names then
       "Go"
@@ -61,6 +58,8 @@ stdenvAdapters.overrideMkDerivationArgs (
                 why =
                   if blocked == "PostgreSQL" then
                     "${blocked} cannot be Fil-C: its processes share memory that holds pointers, and a Fil-C pointer's capability does not cross processes."
+                  else if blocked == "Rust" then
+                    "This package does not use Fil-Rust."
                   else
                     "${blocked} has no Fil-C target.";
               in

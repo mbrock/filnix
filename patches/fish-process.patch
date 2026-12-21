@@ -1,0 +1,80 @@
+--- a/src/signal.rs
++++ b/src/signal.rs
+@@ -147,2 +147,12 @@
++// libc models the handler slot as usize on Linux. Store the function as
++// a pointer so Fil-C can validate the handler when installing the action.
++fn set_fish_handler(act: &mut libc::sigaction) {
++    // Linux x86-64 gives the slot the size and alignment of a pointer.
++    unsafe {
++        (&raw mut act.sa_sigaction)
++            .cast::<*const ()>()
++            .write(fish_signal_handler as *const ());
++    }
++}
++
+ fn set_interactive_handlers() {
+-    let signal_handler: usize = fish_signal_handler as *const () as libc::sighandler_t;
+@@ -162,2 +172,2 @@
+-    act.sa_sigaction = signal_handler;
++    set_fish_handler(&mut act);
+     act.sa_flags = libc::SA_SIGINFO;
+@@ -167,2 +177,2 @@
+-    act.sa_sigaction = signal_handler;
++    set_fish_handler(&mut act);
+     act.sa_flags = libc::SA_SIGINFO;
+@@ -172,2 +182,2 @@
+-        act.sa_sigaction = signal_handler;
++        set_fish_handler(&mut act);
+         act.sa_flags = libc::SA_SIGINFO;
+@@ -178,2 +188,2 @@
+-    act.sa_sigaction = signal_handler;
++    set_fish_handler(&mut act);
+     act.sa_flags = libc::SA_SIGINFO;
+@@ -182,2 +192,2 @@
+-    act.sa_sigaction = signal_handler;
++    set_fish_handler(&mut act);
+     act.sa_flags = libc::SA_SIGINFO;
+@@ -209,2 +219,2 @@
+-    act.sa_sigaction = fish_signal_handler as *const () as libc::sighandler_t;
++    set_fish_handler(&mut act);
+     act.sa_flags = libc::SA_SIGINFO;
+@@ -214,2 +224,2 @@
+-    act.sa_sigaction = fish_signal_handler as *const () as libc::sighandler_t;
++    set_fish_handler(&mut act);
+     act.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
+@@ -267,2 +277,2 @@
+-    act.sa_sigaction = fish_signal_handler as *const () as libc::sighandler_t;
++    set_fish_handler(&mut act);
+     sigaction(sig, &act, std::ptr::null_mut());
+--- a/src/exec.rs
++++ b/src/exec.rs
+@@ -471,5 +471,7 @@
+     for action in dup2s.get_actions() {
+-        if action.src == action.target {
++        // Fil-C glibc's posix_spawn uses an error pipe. Use fork if a
++        // redirection could overwrite or close one of its descriptors.
++        if action.src == action.target || action.target > 2 || (action.target < 0 && action.src > 2) {
+             return false;
+         }
+     }
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -2203,8 +2203,15 @@
+-        #[allow(clippy::unnecessary_cast)]
+-        let thread = unsafe { libc::pthread_self() } as usize;
++        // Fil-C's pthread_t is a pointer. Keep its capability when sending
++        // the handle to the thread that interrupts this test.
++        use std::ffi::c_void;
++        use std::sync::atomic::AtomicPtr;
++        unsafe extern "C" {
++            fn pthread_self() -> *mut c_void;
++            fn pthread_kill(thread: *mut c_void, signal: i32) -> i32;
++        }
++        let thread = AtomicPtr::new(unsafe { pthread_self() });
+         std::thread::spawn(move || {
+             // Wait a while and then SIGINT the main thread.
+             std::thread::sleep(delay);
+             unsafe {
+-                libc::pthread_kill(thread as libc::pthread_t, SIGINT);
++                pthread_kill(thread.into_inner(), SIGINT);
+             }

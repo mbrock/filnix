@@ -1,0 +1,20 @@
+--- a/library/std/src/sys/fs/unix.rs
++++ b/library/std/src/sys/fs/unix.rs
+@@ -186,13 +186,13 @@
+-            // Availability is checked by performing a call which expects `EFAULT`
+-            // if the syscall is usable.
++            // Fil-C rejects null pointers before Linux can return EFAULT.
++            // An empty path without AT_EMPTY_PATH instead gives ENOENT.
+             //
+             // See: https://github.com/rust-lang/rust/issues/65662
+             //
+             // FIXME what about transient conditions like `ENOMEM`?
+-            let err2 = cvt(statx(0, ptr::null(), 0, libc::STATX_BASIC_STATS | libc::STATX_BTIME, ptr::null_mut()))
++            let err2 = cvt(statx(libc::AT_FDCWD, c"".as_ptr(), 0, libc::STATX_BASIC_STATS | libc::STATX_BTIME, &mut buf))
+                 .err()
+                 .and_then(|e| e.raw_os_error());
+-            if err2 == Some(libc::EFAULT) {
++            if err2 == Some(libc::ENOENT) {
+                 STATX_SAVED_STATE.store(STATX_STATE::Present as u8, Ordering::Relaxed);
+                 return Some(Err(err));
+             } else {

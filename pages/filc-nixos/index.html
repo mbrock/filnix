@@ -81,7 +81,7 @@ pre.out { font-size: 0.78em; }
 (function(){
 var L=[['Kernel, bootloader','k'],['Init','i'],['glibc, PAM, D-Bus','g'],['Daemons','d'],['Login shell','s'],['Programs','t'],['Nix','n'],['Boot and activation tools','b']];
 var S=[
- {k:'native:kernel, GRUB',i:'filc:systemd 260.4, in the initrd and after',g:'filc:glibc, Linux-PAM, dbus-daemon',d:'filc:journald, logind, udevd, sshd, every service',s:'filc:Bash',t:'filc:everything in pkgs',n:'native:Nix, with its build sandbox',b:'native:Rust: nixos-init, the initrd builder, switch-to-configuration',
+ {k:'native:kernel, GRUB',i:'filc:systemd 260.4, in the initrd and after',g:'filc:glibc, Linux-PAM, dbus-daemon',d:'filc:journald, logind, udevd, sshd, every service',s:'filc:Bash',t:'filc:everything in pkgs',n:'native:Nix, with its build sandbox',b:'filc:Fil-Rust: nixos-init, the initrd builder, switch-to-configuration',
   info:'<p><code>nixosModules.default</code>, or <code>filnix.lib.nixosSystem</code>. Its VM test boots through a Fil-C initrd, logs a user in through the Fil-C PAM, and finds no native process outside the exceptions.</p>'},
  {k:'native:kernel, limine',i:'filc:finit 4.17',g:'filc:glibc, Linux-PAM',d:'filc:mdevd, sysklogd, dhcpcd, sshd',s:'filc:Bash',t:'filc:everything in pkgs',n:'native:Nix, with its build sandbox',b:'native:userborn (Rust)',
   info:'<p><code>finixModules.default</code>, the same module on <a href="https://github.com/finix-community/finix">finix</a>, a small NixOS-like distribution with finit as init. Its VM test boots, logs in over ssh and audits every ELF file in the system.</p>'}
@@ -98,7 +98,7 @@ bs.forEach(function(b){b.addEventListener('click',function(){show(+b.dataset.ste
 show(0);
 })();
 </script>
-<noscript><p>On NixOS and finix alike, everything is Fil-C except the kernel, the bootloader, Nix and a few Rust boot tools.</p></noscript>
+<noscript><p>On x86-64 NixOS, Fil-Rust builds the boot and activation tools. On finix, userborn stays native.</p></noscript>
 </div>
 
 <h2 id="try">Try it</h2>
@@ -132,10 +132,10 @@ extra-trusted-public-keys = filc.cachix.org-1:8rA7kXyu1HaJuMTsAKfA9fU/+r8YtLv5Ki
 <p>If a service needs a fix to run as Fil-C, the fix goes in its port, where every system gets it. Every option is in the <a href="../nix/options.html">options reference</a>.</p>
 
 <h2 id="native">What stays native</h2>
-<p>The built-in exceptions are data, <a href="../nix/lib-native-exceptions.html">lib/native-exceptions.nix</a>, each with the systems that need it and why; the table in the <a href="../docs/nixos.html#what-stays-native">NixOS notes</a> is generated from it. In short: the kernel and the bootloader, Nix (whose Fil-C build can't sandbox), the static setuid wrappers, and the Rust tools that NixOS 26.05 boots and activates with. The module asserts that each exists in the native Nixpkgs, so a rename there fails evaluation instead of quietly building a Fil-C package.</p>
-<p>Rust and Go have no Fil-C target, and nothing written in them gets in unnoticed. Evaluation stops, and says what to write instead:</p>
+<p>The <a href="../docs/nixos.html#what-stays-native">NixOS notes</a> list the native exceptions from <a href="../nix/lib-native-exceptions.html">lib/native-exceptions.nix</a>. They include the kernel, the bootloader, the static setuid wrappers and Nix, whose Fil-C build cannot sandbox builds. The module checks that each package exists in native Nixpkgs, so a rename fails evaluation.</p>
+<p>On x86-64, Fil-Rust builds fish and the NixOS boot and activation tools. For unported Rust and Go packages, evaluation stops and tells you how to use the native package:</p>
 <pre class="out"><code>error: Refusing to evaluate package 'ripgrep-15.1.0' … because it has problems:
-- filc (kind "broken"): Rust has no Fil-C target. Take the native build instead, with filc.native = native: { inherit (native) ripgrep; }; in your system's configuration, or leave it out.</code></pre>
+- filc (kind "broken"): This package does not use Fil-Rust. Take the native build instead, with filc.native = native: { inherit (native) ripgrep; }; in your system's configuration, or leave it out.</code></pre>
 <p>This only changes <code>meta</code>, so derivations hash the same as in the plain Fil-C set. Haskell and Zig aren't detected yet.</p>
 
 <h2 id="know">Proving the negative</h2>
@@ -182,7 +182,7 @@ native     4204  /nix/store/…-nix-2.34.8/bin/nix</code></pre>
 <table>
 <tr><th>Where</th><th>Cost</th><th>Why</th></tr>
 <tr><td>everywhere</td><td>1.5–4× the CPU time of the native build, and more memory: give a machine at least 2 GiB</td><td>bounds checks and the garbage collector</td></tr>
-<tr><td>Rust, Go, Haskell, Zig</td><td>no Fil-C build; keep them native with <code>filc.native</code></td><td>Fil-C compiles C and C++ only</td></tr>
+<tr><td>Unported Rust, Go, Haskell, Zig</td><td>Keep them native with <code>filc.native</code>.</td><td>Rust packages need Fil-Rust. The other compilers have no Fil-C target.</td></tr>
 <tr><td>NSS</td><td>no nscd, so names resolve from <code>/etc</code> files only (no <code>nss-systemd</code> or <code>myhostname</code>)</td><td>the Fil-C glibc has no nscd, and nsncd is Rust</td></tr>
 <tr><td>D-Bus</td><td>dbus-daemon instead of dbus-broker</td><td>dbus-broker's Fil-C build fails its tests on real findings</td></tr>
 <tr><td>QEMU guest agent</td><td>none</td><td>its dependencies don't build yet</td></tr>

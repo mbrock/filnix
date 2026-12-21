@@ -5,6 +5,7 @@
 # lib/filc-system.nix asserts that every name exists in the native package
 # set, so a rename in Nixpkgs fails evaluation. The table in docs/nixos.md
 # is generated from this file (tests/native-exceptions-table.nix).
+system:
 let
   both = [
     "nixos"
@@ -12,6 +13,10 @@ let
   ];
   nixos = [ "nixos" ];
   finix = [ "finix" ];
+  rust = {
+    os = nixos;
+    why = "Fil-Rust targets x86_64-linux only.";
+  };
 in
 {
   linuxKernel = {
@@ -47,22 +52,6 @@ in
     os = nixos;
     why = "kexec loads a kernel together with its purgatory, freestanding code that runs between the two kernels.";
   };
-  fish = {
-    os = nixos;
-    why = "Rust (fish 4). users-groups.nix compares every user's shell with `pkgs.fish`, so it must evaluate; a user who picks fish gets the native one.";
-  };
-  nixos-init = {
-    os = nixos;
-    why = "Rust: the initrd's initrd-find-nixos-closure and, with `system.nixos-init`, stage 2's init and activation.";
-  };
-  makeInitrdNGTool = {
-    os = nixos;
-    why = "Rust: builds the initrd, and generate-shutdown-ramfs runs it on the machine.";
-  };
-  switch-to-configuration-ng = {
-    os = nixos;
-    why = "Rust: switch-to-configuration, which talks to systemd over D-Bus.";
-  };
 
   limine = {
     os = finix;
@@ -81,3 +70,14 @@ in
     why = "Rust; finix creates users and groups with it during activation.";
   };
 }
+// (
+  if system == "x86_64-linux" then
+    { }
+  else
+    {
+      fish = rust;
+      nixos-init = rust;
+      makeInitrdNGTool = rust;
+      switch-to-configuration-ng = rust;
+    }
+)

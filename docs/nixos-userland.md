@@ -22,11 +22,10 @@ the exceptions.
 
 ## Why the exceptions are what they are
 
-The Rust entries are there because the package set refuses to evaluate Rust
-and Go packages ([lib/block-rust-go.nix](../lib/block-rust-go.nix)), and
-NixOS 26.05 has rewritten several of its own boot and activation tools in
-Rust: `nixos-init`, `makeInitrdNGTool`, `switch-to-configuration-ng`, and
-fish 4, which `users-groups.nix` compares every user's shell with.
+On x86-64, [the Fil-Rust ports](../ports/fil-rust.nix) build `nixos-init`,
+`makeInitrdNGTool`, `switch-to-configuration-ng` and fish 4. They stay native
+on AArch64. The package set [rejects unported Rust and Go packages](../lib/block-rust-go.nix)
+unless you name them in `filc.native`.
 
 The native packages come from a separate, plain import of filnix's Nixpkgs
 (`filc.nativePackages` to choose another). Not

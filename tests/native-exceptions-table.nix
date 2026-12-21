@@ -6,7 +6,7 @@
 { pkgs }:
 let
   inherit (pkgs) lib;
-  data = import ../lib/native-exceptions.nix;
+  data = import ../lib/native-exceptions.nix "x86_64-linux";
   # Both systems' first, then NixOS's, then finix's.
   group =
     e:
