@@ -1,0 +1,45 @@
+/* The paper wheels of The wheel. */
+.wheels { max-width: 66rem; margin: 1.8rem auto 0; display: grid; grid-template: "dial said" auto "dial letters" 1fr / minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem 3rem; }
+.said { grid-area: said; }
+.dial { grid-area: dial; }
+.letters { grid-area: letters; align-content: start; }
+@media (max-width: 760px) { .wheels { grid-template: "said" "dial" "letters" / minmax(0, 1fr); } }
+.wheels > * { min-width: 0; }
+.wheels .row { margin-top: 0; }
+.dial .row { justify-content: center; margin: 0.9rem 0 0; }
+.dial .verdict { min-height: 6.4em; }
+#dial { display: block; width: 100%; max-width: 30rem; margin: auto; --turn: 450ms; user-select: none; -webkit-user-select: none; }
+#dial .ring, #dial .rim { transform-origin: 0 0; transition: transform var(--turn) ease-in-out; }
+#dial .ring { cursor: pointer; }
+#dial .ring path { stroke: #43201f; stroke-width: 1.6; }
+#dial .one { fill: #fff0bd; }
+#dial .zero { fill: #7c4a3f; }
+#dial .ring:hover .one { fill: #fff8de; }
+#dial .ring:hover .zero { fill: #8f584b; }
+#dial text { text-anchor: middle; font-family: "STIX Two Text", Georgia, serif; font-weight: 600; fill: #2a1717; }
+#dial .dark text { fill: #fff0bd; }
+#dial .hub { fill: #e9dcc0; stroke: #43201f; stroke-width: 2; }
+#dial .pin { fill: #43201f; }
+#dial .lamp > path { fill: #efe9da; stroke: #8d8372; stroke-width: 1; }
+#dial .lamp.lit > path { fill: #ffd21f; stroke: #a97400; }
+#dial .lamp.out > path { fill: #3a1219; stroke: #3a1219; }
+#dial .cross { display: none; stroke: white; stroke-width: 2.4; stroke-linecap: round; }
+#dial .out .cross { display: inline; }
+#dial :is(.read, .point) { pointer-events: none; }
+#dial .read { fill: none; stroke: var(--blue); stroke-width: 5; stroke-linecap: round; }
+#dial .point { fill: var(--blue); }
+.course #count { max-width: none; margin: 0.5rem 0 0; text-align: center; text-align-last: center; font: 0.95rem/1.4 var(--display-font); font-variant-numeric: tabular-nums; }
+.agreed { list-style: none; margin: 0.4rem 0 1rem; padding: 0; }
+.agreed li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.28rem 0; border-top: 1px solid #d5cebd; }
+.agreed li b { min-width: 1.6em; align-self: start; text-align: center; background: #fff0bd; border-radius: 2px; }
+.agreed .so { border-top: 2px solid var(--night); font-weight: 600; }
+.agreed .zero b { background: #7c4a3f; color: white; }
+.letters { display: grid; gap: 0.35rem; }
+.course .letters button { display: flex; gap: 0.8rem; align-items: center; width: 100%; text-align: left; border: 1px solid #8d8372; background: white; }
+.letters i { min-width: 0.7em; }
+.letters b { min-width: 1.7em; text-align: center; background: #fff0bd; border-radius: 2px; }
+.letters .zero b { background: #7c4a3f; color: white; }
+.course button:disabled { opacity: 0.45; cursor: default; }
+.wheels h3 { margin-top: 0; }
+@media (prefers-reduced-motion: reduce) { #dial .ring, #dial .rim { transition: none; } }
+.course p + h2 { margin-top: 1em; }

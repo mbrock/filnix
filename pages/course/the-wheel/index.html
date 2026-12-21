@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The wheel · Filnix</title>
+<meta name="description" content="Ramon Llull wanted to settle disputes with paper wheels, Leibniz by calculating, and Boole found the algebra for it. The story in three pictures drawn by code, with wheels to turn and a decision procedure proved correct in Rocq.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Old+Standard+TT:wght@400;700&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../nanofil/dterm.css">
+<link rel="stylesheet" href="../../nanofil/rocq/dterm-rocq.css">
+<link rel="stylesheet" href="../course.css">
+<link rel="stylesheet" href="wheel.css">
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../../explainers/">Explainers</a><span class="crumb-sep">›</span><a class="crumb" href="../">The course</a><span class="crumb-sep">›</span><span class="crumb current">The wheel</span></nav>
+  <span class="status-right"><a href="../../nanofil/rocq/course-Wheel.html">Wheel.v</a></span>
+</div></div>
+<main class="course">
+
+<section class="band sun"><div class="in">
+<h1>The wheel</h1>
+<p class="lead">Ramon Llull saw that arguments between religions ended where they began. Around 1274, on a mountain in Majorca, he conceived a method that he hoped every side would have to accept.</p>
+</div></section>
+
+<figure class="scene" data-scene="randa.js">
+<canvas role="img" aria-label="A bearded man in a long dark robe stands on a mountain above the sea at dusk, his hand on a wheel taller than he is. The low sun shines through its three paper rings. A blue upright runs from the hub of the wheel to its rim."></canvas>
+<figcaption><span>Ramon Llull on the mountain of Randa. The scene is imagined. His real wheels came later and were small enough to fit on the page of a book. Blue marks the line where the letters meet and somebody has to judge what they say.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<p>Llull was born in Majorca a few years after a Christian king had conquered the island from its Muslim rulers. In his thirties he gave up the life he had been leading and set out to convert unbelievers. He is said to have learned Arabic from a Muslim slave.</p>
+<p>Public disputations between the faiths had been tried in the 1260s, and they had convinced nobody. Each side argued from its own books. Llull’s plan was to begin instead with a few ideas that Jews, Christians and Muslims all accepted, and to combine those ideas in every possible way.</p>
+<p>He worked on this Art, as he called it, for more than thirty years. In the final version, which he finished in Pisa in 1308, there are nine letters, from B to K. The letter B stands for goodness, C for greatness and D for eternity, among other things. One figure in the book has three circles with the nine letters around each. The outer circle was drawn on the page, and the two inner ones were separate pieces of parchment or paper, held by a string so that they could turn.</p>
+<p>When the wheel brings B, C and D together, it asks whether goodness is great enough to be eternal. Another turn asks another question. No combination is forgotten, and nobody can be accused of choosing the convenient ones.</p>
+<p>The wheel does not answer its questions, however. Llull answered them by reasoning, and a person who reasoned differently could still disagree. The wheel had made the asking mechanical and had left the judging to people.</p>
+</div></section>
+
+<figure class="scene" data-scene="table.js">
+<canvas role="img" aria-label="Two empty high-backed chairs face each other across a small table. One candle lights the wall in rings of orange and red. Between the chairs a blue pen stands upright in its inkwell, beside two sheets of paper."></canvas>
+<figcaption><span>The table is laid for two people who disagree. They will need a pen each, and perhaps a friend to watch.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<h2>Let us calculate</h2>
+<p>Gottfried Wilhelm Leibniz read about Llull’s wheels when he was young, and wrote about them in a book on combinations that he published in 1666, when he was about twenty. He thought that nine ideas were too few, and asked why number and shape were not among them. He kept the thought that a small alphabet of ideas could be combined by rule.</p>
+<p>In the 1680s he described what he hoped would come of it. Every idea would have a sign, and reasoning would be a calculation with the signs. Two philosophers who disagreed would then need to argue no more than two accountants do. They would pick up their pens, sit down, and say <em lang="la">calculemus</em>, which means “let us calculate”.</p>
+<p>This asks for more than Llull’s wheel could give, since now the judging must be mechanical too. Leibniz never finished such a language. But for a very small language it can be done, and we can do it here with paper wheels.</p>
+</div></section>
+
+<section class="band field"><div class="story">
+<h2>A dispute to settle</h2>
+<p>Two people live in the same noisy house. They agree on the first sentences below, and they disagree about whether the last one follows from them.</p>
+<p>Each ring of the wheel is a letter that stands for a sentence, and it reads 1 if the sentence is true and 0 if it is false. Turn a ring by clicking it, or use the buttons with the sentences. What you read between the blue lines is one position of the wheel. The lamp above it is yellow if the claim holds there, and dark with a cross if the claim fails.</p>
+<p>Try to settle the dispute by hand before you let the wheel turn by itself.</p>
+</div>
+<div class="wheels">
+<div class="said">
+<div class="row" role="group" aria-label="Which dispute"><button type="button" id="back">The first dispute</button><button type="button" id="forth">The second dispute</button></div>
+<ul class="agreed" id="claim"></ul>
+</div>
+<div class="dial">
+<svg id="dial" viewBox="-220 -220 440 440" role="img"></svg>
+<p id="count"></p>
+<div class="row"><button type="button" id="run">Turn through them all</button><button type="button" id="more">Add a letter</button><button type="button" id="less">Take one away</button></div>
+<p class="verdict" id="says" aria-live="polite"></p>
+</div>
+<div class="letters" id="letters" role="group" aria-label="Turn a ring"></div>
+</div></section>
+
+<section class="band"><div class="in two"><div>
+<h2>Why the answer can be trusted</h2>
+<p>A position where the claim holds settles nothing, and you can meet many of those in a row. A position where it fails settles the matter at once. If there is no failure, the only way to know it with this wheel is to go all the way round.</p>
+<p>Going all the way round is enough, and that needs a <a data-concept="proof">proof</a>. A claim mentions a few letters, and there are endlessly many others that it does not mention. But a claim cannot notice a letter that it does not mention. So every possible situation looks, to the claim, like one of the positions on the rim.</p>
+<p>The theorem says that the machine, which is called <code>settle</code>, answers yes exactly when the claim is true at every position. The second one says that no dispute in this language is left open. Either the claim always holds, or there is a position to point at where it fails.</p>
+<p>The wheel you turned is a separate small program that visits the positions in the same order. The file <a href="../../nanofil/rocq/course-Wheel.html">Wheel.v</a> also runs <code>settle</code> itself on both disputes with three letters, and it says no to the first and yes to the second.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Wheel" data-names="claim meaning settle settle_is_right every_dispute_ends"></div>
+</div></div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>Why it is a calculation</h2>
+<p>In 1854 George Boole, a professor of mathematics in Cork, published a book in which logic is written as algebra. His letters stood for classes of things, and <code>xy</code> meant the things that belong to both <code>x</code> and <code>y</code>. If <code>x</code> means good things, then <code>xx</code> means things that are good and good, and those are just the good things. So his algebra has the odd law <code>xx = x</code>.</p>
+<p>Numbers do not usually behave like that, since three times three is not three. Boole asked which numbers do, and found only 0 and 1. He then built his method on an algebra whose letters take only those two values.</p>
+<p>That is why the rings have two halves. If true is 1 and false is 0, then “and” is multiplication and “not <code>x</code>” is <code>1 − x</code>. The word “or”, when it allows both, is <code>x + y − xy</code>. The theorem <code>reckoning_is_meaning</code> says that doing this sum always gives the truth of the claim. The two people at the table really can take up their pens and calculate.</p>
+<p>Boole had not learned this from Leibniz. According to his first biographer, he found out only more than a year after his book appeared that Leibniz had known the same law.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Wheel" data-names="only_zero_and_one reckon reckoning_is_meaning"></div>
+</div></div></section>
+
+<figure class="scene" data-scene="windows.js">
+<canvas role="img" aria-label="A street at night with seven houses. The first has one lit window, and each house has twice as many as the one before it, up to sixty-four. One window high in the last house is dark. In the street stands a watchman holding a blue staff upright."></canvas>
+<figcaption><span>Each house has twice as many windows as the one before. The watchman has been asked whether they are all lit, and he has to look at every one.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="in two"><div>
+<h2>What it costs</h2>
+<p>Every letter you add doubles the number of positions, because everything has to be tried once with the new letter true and once with it false. Three letters have 8 positions and six have 64. Thirty letters have more than a billion. With sixty letters, a machine that tried a million positions every second would need more than thirty-six thousand years.</p>
+<p>There are cleverer methods, and they often do much better than this. But nobody knows a method that is fast for every claim, and whether there can be one is among the great open questions of mathematics.</p>
+<h2>How small the language is</h2>
+<p>Leibniz wanted a language for all of human thought. This one has letters and the words “not”, “and” and “or”. A letter stands for a whole sentence, and the language cannot see what the sentence says. It has no way to say “every” or “some”, so it cannot pass from “every dog barks” to “this dog barks”. Its “if” is a thin one too, because “if the bell rings, the dog barks” counts as true whenever the bell is silent.</p>
+<p>The wheel also takes the agreed sentences as given. It can tell the two people what follows from them, and it cannot tell them whether the dog really barks at the bell. Llull’s question about goodness is as far out of its reach as it ever was.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Wheel" data-names="positions one_more_letter_doubles how_many_positions"></div>
+</div></div></section>
+
+<section class="band sun"><div class="in">
+<p class="next">Next: <a href="../the-letter/">The letter</a></p>
+<p>Gottlob Frege made a language that could say “every” and “some”, and tried to rest arithmetic on it. In 1902 he got a letter about it.</p>
+<p>The chapter before this one is <a href="../the-shape/">The shape</a>.</p>
+<h3>Sources</h3>
+<p>Llull’s life and the versions of his Art follow the Stanford Encyclopedia of Philosophy’s article on <a href="https://plato.stanford.edu/entries/llull/">Ramon Llull</a>. The disputations, the parchment circles and Leibniz’s opinion of the nine letters come from the essays by Anthony Bonner, Ton Sales and John N. Crossley in <a href="https://www.iiia.csic.es/~sierra/wp-content/uploads/2019/02/Llull.pdf"><cite>Ramon Llull: From the Ars Magna to Artificial Intelligence</cite></a>, edited by Alexander Fidora and Carles Sierra. Leibniz’s passage is in the seventh volume of Gerhardt’s edition of his philosophical writings, on page 200, and is quoted in Latin and English in <a href="https://arxiv.org/abs/1703.09620">a paper on universal reasoning</a>. Scholars date it differently within a few years.</p>
+<p>Boole’s law is in chapter II of <a href="https://www.gutenberg.org/ebooks/15114"><cite>An Investigation of the Laws of Thought</cite></a>, and his life is in the Stanford article on <a href="https://plato.stanford.edu/entries/boole/">George Boole</a>. What he knew of Leibniz is discussed in the article on <a href="https://plato.stanford.edu/entries/leibniz-logic-influence/">Leibniz’s influence on logic</a>. The cost of deciding claims is treated in the one on <a href="https://plato.stanford.edu/entries/computational-complexity/">computational complexity</a>. The noisy house and the watchman are ours. The pictures are <a href="https://github.com/mbrock/filnix/tree/main/pages/course/the-wheel">programs</a> that lay pastel strokes on paper with a grain, and your browser has just run them.</p>
+</div></section>
+
+</main>
+<script src="../../nanofil/dterm.js"></script>
+<script type="module" src="../paint.js"></script>
+<script type="module" src="wheel.js"></script>
+</body>
+</html>

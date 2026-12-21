@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The shape · Filnix</title>
+<meta name="description" content="Around 350 BC Aristotle wrote arguments with letters where the nouns had been. The story in three pictures drawn by code, with three circles to try an argument on and the theorem in Rocq.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Old+Standard+TT:wght@400;700&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../nanofil/dterm.css">
+<link rel="stylesheet" href="../../nanofil/rocq/dterm-rocq.css">
+<link rel="stylesheet" href="../course.css">
+<style>
+.argument { max-width: 25rem; margin: 0 0 1.4rem; border-left: 4px solid currentColor; padding-left: 1rem; font-size: 1.2rem; }
+.course .argument p { margin: 0.15rem 0; }
+.argument p:last-child { border-top: 1.5px solid currentColor; padding-top: 0.25rem; margin-top: 0.35rem !important; }
+.try { max-width: 62rem; margin: 1.6rem auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 1.2rem 2.6rem; }
+.try > * { min-width: 0; }
+#circles { display: block; width: 100%; max-width: 32rem; height: auto; margin: auto; user-select: none; }
+.place { cursor: pointer; outline: none; }
+.place path:first-child { fill: #ddd6c6; }
+.place[aria-pressed="true"] path:first-child { fill: var(--sun); }
+.place:hover path:first-child { filter: brightness(1.06); }
+.place:focus-visible path:first-child { stroke: var(--blue); stroke-width: 7; }
+.place .thing { fill: var(--bad); visibility: hidden; }
+.place[aria-pressed="true"] .thing { visibility: visible; }
+#circles circle { fill: none; stroke: var(--night); stroke-width: 2.5; pointer-events: none; }
+#circles text { font: 600 19px "STIX Two Text", Georgia, serif; fill: var(--night); pointer-events: none; }
+.lines { list-style: none; margin: 0; padding: 0; }
+.course .lines li { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.2rem; gap: 0.7rem; align-items: center; padding: 0.45rem 0; font-size: 1.15rem; }
+.lines li:last-child { border-top: 2px solid var(--night); }
+.lines .mark { text-align: right; font-weight: 600; }
+.course .try select { min-height: 44px; padding: 0.3rem 0.5rem; border: 1.5px solid var(--night); border-radius: 3px; background: white; color: var(--night); font: 1.05rem/1.3 "STIX Two Text", Georgia, serif; max-width: 100%; }
+.course .try select:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.try .verdict { min-height: 6.4em; }
+.excerpt .scroll, .excerpt [class*="rq-"] { overflow-y: hidden; }
+</style>
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../../explainers/">Explainers</a><span class="crumb-sep">›</span><a class="crumb" href="../">The course</a><span class="crumb-sep">›</span><span class="crumb current">The shape</span></nav>
+  <span class="status-right"><a href="../../nanofil/rocq/course-Shape.html">Shape.v</a></span>
+</div></div>
+<main class="course">
+
+<section class="band sun"><div class="in">
+<h1>The shape</h1>
+<p class="lead">Some arguments are good whatever they are about. Around 350 BC Aristotle looked for what those arguments have in common, and he found a way to write it down.</p>
+</div></section>
+
+<figure class="scene" data-scene="lyceum.js">
+<canvas role="img" aria-label="A bearded teacher in a cloak stands in a long colonnade in low yellow light, with two listeners behind him. He opens one hand toward three niches in the wall, which are empty. His staff is blue."></canvas>
+<figcaption><span>Aristotle in the Lyceum, his school in Athens. The scene is imagined. In these pictures blue marks the place where somebody has to judge.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<p>Aristotle came back to Athens in 335 BC and set up a school in the grounds called the Lyceum. The school studied animals and plants, and he wrote about politics, poetry and the heavens as well. In every one of those subjects people argue, and some of their arguments are better than others.</p>
+<p>One of his books, the <cite>Prior Analytics</cite>, is about arguments themselves. It asks when some statements, once they are granted, make a further statement necessary. He could have answered subject by subject. Early in the book he says something else instead, and he says it twice.</p>
+<p>First he says it about pleasure. If no pleasure is good, then nothing good is a pleasure. A few sentences later he says it again with the nouns taken out: if no B is A, then no A is B. Nobody needs to know what A and B are to see that it is right.</p>
+<p>Soon he does the same with whole arguments. This one is about three things at once:</p>
+<div class="argument"><p>All A are B.</p><p>All B are C.</p><p>So all A are C.</p></div>
+<p>Put owls, birds and animals in the three empty places, and the argument is good. Put in any other nouns and it is still good. Whatever makes it good was therefore never in the owls. It is in the shape.</p>
+<h2>An argument about owls</h2>
+<p>The trouble is that a bad argument has a shape too, and it can look just as well made. Here is one:</p>
+<div class="argument"><p>All owls are birds.</p><p>Some birds are night hunters.</p><p>So some owls are night hunters.</p></div>
+<p>Every line of it is true. The question is whether the first two lines are the reason for the third.</p>
+</div></section>
+
+<figure class="scene" data-scene="rings.js">
+<canvas role="img" aria-label="Three large overlapping rings are drawn in the sand of a courtyard. Small red things lie in some of the places the rings make, and other places are empty. A cloaked figure holds a blue stick at the edge of the rings, and an owl looks out at us from a stone."></canvas>
+<figcaption><span>Each ring holds the things that one noun applies to. The scene is imagined, and the rings are not Aristotle’s: circles like these come from Euler in the eighteenth century and from Venn in 1881.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<h2>Look for a world that breaks it</h2>
+<p>Three nouns sort everything there is into eight regions, counting the one outside all the circles. A yellow region has something in it, and a grey one is empty. Choose a region to fill it or to empty it. This makes a small world, and each line of the argument is true or false there.</p>
+<p>Try to make a world where the two premises are true and the conclusion is false. If there is such a world, then the premises do not force the conclusion, however true all three lines may be in ours.</p>
+</div>
+<div class="try">
+<div>
+<svg id="circles" viewBox="0 0 420 390" role="group" aria-label="Three overlapping circles with eight regions. Each region is a button that fills or empties it."></svg>
+<p class="verdict" id="says" aria-live="polite"></p>
+<div class="row"><button type="button" id="all">Look through all 256 worlds</button></div>
+</div>
+<div>
+<div class="row" role="group" aria-label="Forms to try"><button type="button" data-form="tempting">The owl argument</button><button type="button" data-form="barbara">Barbara</button><button type="button" data-form="celarent">Celarent</button><button type="button" data-form="darii">Darii</button><button type="button" data-form="barbari">Barbari</button></div>
+<label for="nouns">The nouns</label>
+<select id="nouns">
+<option value="owls">owls, birds, night hunters</option>
+<option value="hens">hens, birds, night hunters</option>
+<option value="aristotle">ignorance, states of mind, good things</option>
+<option value="letters">A, B, C</option>
+</select>
+<ul class="lines">
+<li data-line><select aria-label="Kind of the first premise"><option value="all">All</option><option value="no">No</option><option value="some">Some</option><option value="notall">Not all</option></select><span class="rest"></span><span class="mark"></span></li>
+<li data-line><select aria-label="Kind of the second premise"><option value="all">All</option><option value="no">No</option><option value="some">Some</option><option value="notall">Not all</option></select><span class="rest"></span><span class="mark"></span></li>
+<li data-line><select aria-label="Kind of the conclusion"><option value="all">All</option><option value="no">No</option><option value="some">Some</option><option value="notall">Not all</option></select><span class="rest"></span><span class="mark"></span></li>
+</ul>
+</div>
+</div>
+<div class="story">
+<p>The strange names are the ones medieval teachers gave to good forms. Barbara is the first argument on this page. When you have broken the owl argument, try to break Barbara. When you are tired of looking, press the button under the circles and it will look for you.</p>
+</div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>Why Barbara cannot be broken</h2>
+<p>Take any world, and anything in it that is an A. The first premise says that it is a B. The second premise then says that it is a C. That is the whole proof, and it never asks what the letters mean or how many things there are.</p>
+<p>So we can say what it is for a form to be <em>valid</em>: in every world where its premises hold, its conclusion holds too. To show that a form is valid takes an argument about all worlds. To show that it is not takes only one world, and you have probably made it already. It has some owls that are not night hunters, some other bird that is, and no owl that is.</p>
+<p>The statements here are written for the <a data-concept="proof-assistant">proof assistant</a> Rocq, which has checked the proofs. A world can be made of things of any type. For each thing and each noun it gives a definite yes or no.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Shape" data-names="world holds valid Barbara barbara_is_valid"></div>
+</div></div></section>
+
+<section class="band"><div class="in two"><div>
+<h2>Aristotle’s own counterexample</h2>
+<p>Aristotle knew the shape of the owl argument and turned it down. His reason is one sentence long, and it consists of two sets of three nouns.</p>
+<p>The first set is wisdom, state and good. All wisdom is a state of the mind, some states are good, and wisdom is good. The second set is ignorance, state and good. All ignorance is a state and some states are good, just as before, but no ignorance is good.</p>
+<p>The premises are true both times. With the first nouns the conclusion comes out true, and with the second it comes out false. So the premises do not settle it, and nothing more needs to be said. He rejects one form after another in this way, with three nouns at a time.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Shape" data-names="Tempting state aristotles_world tempting_is_not_valid"></div>
+</div></div></section>
+
+<figure class="scene" data-scene="moulds.js">
+<canvas role="img" aria-label="A potter works at a bench by the light of a kiln. An open mould stands in two halves with a new red jar between them. On the shelf above, five jars of the same shape are white, red, black, yellow and green. A blue measuring rod stands beside the new jar."></canvas>
+<figcaption><span>One mould takes any clay. If the mould has a flaw, every jar that comes out of it is suspect, even the ones that hold water.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band field"><div class="in two"><div>
+<h2>Why 256 worlds are enough</h2>
+<p>A world can have any number of things in it, even an endless number, and nobody can look through all of those. The button looked at 256 and claimed to have settled the question. It needs a proof.</p>
+<p>The proof is that these sentences cannot see very much. “All A are B” is true when one part of the diagram is empty, and “some A are B” is true when another part is not. It makes no difference whether a region holds one thing or a million. Each of the eight regions is either empty or not, which gives 2 × 2 × 2 × 2 × 2 × 2 × 2 × 2 = 256 diagrams.</p>
+<p>So if any world at all breaks a form, one of the 256 breaks it. The theorem says this for every form with these three nouns, whatever its premises are and however many it has. The judgment about all worlds has become a small computation with a yes or a no at the end.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Shape" data-names="diagrams shows test test_decides_validity"></div>
+</div></div></section>
+
+<section class="band"><div class="in two"><div>
+<h2>What Aristotle takes for granted</h2>
+<p>There is one form on which this page and Aristotle disagree. Choose Barbari above. It has the premises of Barbara, and it concludes only that <em>some</em> A are C. You can break it by emptying the whole circle of A. If there are no owls, then no owl is a counterexample to “all owls are birds”, and logicians today count the sentence as true.</p>
+<p>That reading dates from the late nineteenth century. Aristotle says that if every pleasure is good then some good is a pleasure, which is right only if there are pleasures. In effect he supposes that every noun in an argument applies to something.</p>
+<p>Neither reading is a mistake, but they are different, and a theorem has to say which one it means. Ours takes the modern one. Aristotle’s can be had from it by writing his assumption down as three more premises. There are 256 forms with two premises of the classical kind, and it is only a coincidence that this is the number of diagrams too. Of those forms 15 are valid in the modern reading and 24 with Aristotle’s assumption. Twenty-four is also the number that the later tradition counted.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Shape" data-names="Barbari nobody_missing barbari_needs_an_A how_many_are_valid"></div>
+</div></div></section>
+
+<section class="band"><div class="story">
+<h2>What it led to</h2>
+<p>Aristotle’s theory covers four kinds of sentence, and most arguments do not fit into it. A proof in geometry does not, and neither does “if it rains the road is wet”. His book also treats what is necessary and what is possible, which this page leaves out. It took more than two thousand years to find a language wide enough for the rest.</p>
+<p>What lasted is the question he put to an argument, which is whether anything of the same shape goes wrong. Someone who asks that does not have to know about owls. They have to know where the letters stand. And if that is all there is to know, then the work might be done by something that knows nothing at all.</p>
+</div></section>
+
+<section class="band sun"><div class="in">
+<p class="next">Next: <a href="../the-wheel/">The wheel</a></p>
+<h3>Sources</h3>
+<p>Aristotle’s sentences about pleasure, his first argument in letters, and his examples of wisdom and ignorance are in the <a href="http://classics.mit.edu/Aristotle/prior.1.i.html"><cite>Prior Analytics</cite></a>, book I, chapters 2 and 4, which we read in A. J. Jenkinson’s translation. That edition gives the date 350 BC, which is approximate. His life and school follow the Stanford Encyclopedia of Philosophy’s article on <a href="https://plato.stanford.edu/entries/aristotle/">Aristotle</a>. The rest follows its articles on <a href="https://plato.stanford.edu/entries/aristotle-logic/">Aristotle’s logic</a>, <a href="https://plato.stanford.edu/entries/square/">the square of opposition</a>, <a href="https://plato.stanford.edu/entries/medieval-syllogism/">medieval theories of the syllogism</a> and <a href="https://plato.stanford.edu/entries/diagrams/">diagrams</a>. The owls and the potter are ours. The pictures are <a href="https://github.com/mbrock/filnix/tree/main/pages/course/the-shape">programs</a> that lay pastel strokes on paper with a grain, and your browser has just run them.</p>
+</div></section>
+
+</main>
+<script src="../../nanofil/dterm.js"></script>
+<script type="module" src="../paint.js"></script>
+<script type="module" src="circles.js"></script>
+</body>
+</html>

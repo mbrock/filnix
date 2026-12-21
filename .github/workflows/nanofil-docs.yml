@@ -44,6 +44,11 @@ jobs:
           set -o pipefail
           python3 nanofil/tests/watch.py --label nanofil-docs --warn-after 300 --timeout 900 -- \
             nix build -L --no-link .#checks.x86_64-linux.nanofil-docs 2>&1 | tee nanofil-docs.log
+      # The theorems the course shows (nanofil/nix/course.nix).
+      - name: Check the course's theorems
+        run: |
+          python3 nanofil/tests/watch.py --label nanofil-course --warn-after 180 --timeout 600 -- \
+            nix build -L --no-link .#checks.x86_64-linux.nanofil-course
       - uses: actions/upload-artifact@v4
         if: always()
         with:

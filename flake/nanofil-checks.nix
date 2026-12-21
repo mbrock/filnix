@@ -37,6 +37,7 @@ in
     smoke = true;
   };
   nanofil-rocq = nanofilRocq;
+  nanofil-course = import ../nanofil/nix/course.nix { inherit pkgs; };
   nanofil-docs = import ../nanofil/nix/docs.nix {
     inherit pkgs;
     filcc = filcc-staging;

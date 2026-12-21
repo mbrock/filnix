@@ -122,6 +122,7 @@ let
       ../../nanofil/web/rocq/rocq_syntax.pl
       (lib.fileset.difference (rocqFiles ../../nanofil/rocq) glibcGen)
       (rocqFiles ../../nanofil/anf/checker)
+      (rocqFiles ../../nanofil/course)
     ];
   };
   # The OCaml dterm-rocq renderer draws every Rocq page and index.html in
@@ -156,7 +157,8 @@ let
           } \
           --concepts=${prologSrc}/nanofil/docs/concepts --rocq=${prologSrc}/nanofil/rocq/theories \
           --rocq=${prologSrc}/nanofil/rocq/spikes --rocq=${prologSrc}/nanofil/rocq/backend \
-          --rocq=${prologSrc}/nanofil/rocq/glibc --rocq=${prologSrc}/nanofil/anf/checker </dev/null
+          --rocq=${prologSrc}/nanofil/rocq/glibc --rocq=${prologSrc}/nanofil/anf/checker \
+          --rocq=${prologSrc}/nanofil/course </dev/null
       '';
   rocqPages =
     pkgs.runCommand "filnix-rocq-pages"

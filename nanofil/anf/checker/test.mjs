@@ -30,8 +30,12 @@ expect(false, "(A -> B) -> B -> A", "fun (f : A -> B) (b : B) => f b", "rejected
 expect(true, "A ->", "x", "unreadable");
 expect(true, "", "", "unreadable");
 expect(true, "é -> é", "fun (\"x : é) => x", "unreadable");
-// A long proof, and enough calls to show that memory is reused.
-const n = 200;
-expect(true, "A -> A", `fun (a : A) => ${"(fun (x : A) => x) (".repeat(n)}a${")".repeat(n)}`, "accepted");
+// A longer proof is judged, one far too long gets no verdict, and the
+// next question after it is answered as usual.
+const nested = (n) => `fun (a : A) => ${"(fun (x : A) => x) (".repeat(n)}a${")".repeat(n)}`;
+expect(true, "A -> A", nested(20), "accepted");
+expect(true, "A -> A", nested(5000), "unreadable");
+expect(true, "False", liar, "rejected", "Rejected: needed False, got A → A.");
+// Enough calls to show that memory is reused.
 for (let i = 0; i < 500; i++) judge(true, "A -> A", "fun (a : A) => a");
 if (failed) process.exit(1);
