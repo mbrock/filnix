@@ -2252,7 +2252,7 @@ concept_href(Id, Href) :-
 
 %  rq_kind(+Id): the mark, Fil-C or nanofil, that the concept pages give.
 rq_kind(Id) --> { concept_kind(Id, K, _) }, !,
-    { K == 'Fil-C' -> C = "kind kind-filc" ; K == 'Iris' -> C = "kind kind-iris" ; C = "kind kind-nanofil" }, " ", el(span, C, esc(K)).
+    { K == 'Fil-C' -> C = "kind kind-filc" ; K == 'Iris' -> C = "kind kind-iris" ; K == 'Logic' -> C = "kind kind-logic" ; C = "kind kind-nanofil" }, " ", el(span, C, esc(K)).
 rq_kind(_) --> [].
 
 %  A card's text links nothing: no cards in cards, no names (rq_button).

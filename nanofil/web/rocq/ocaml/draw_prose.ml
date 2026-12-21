@@ -609,6 +609,7 @@ let rq_kind ctx b id =
         match k with
         | Concepts.FilC -> ("kind kind-filc", "Fil-C")
         | Concepts.Iris -> ("kind kind-iris", "Iris")
+        | Concepts.Logic -> ("kind kind-logic", "Logic")
         | Concepts.Nanofil -> ("kind kind-nanofil", "nanofil")
       in
       raw_char b ' ';

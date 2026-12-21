@@ -1,6 +1,6 @@
 (* Concept node loader & resolver mirroring nanofil/web/concepts.pl. *)
 
-type kind = FilC | Nanofil | Iris
+type kind = FilC | Nanofil | Iris | Logic
 
 type entry = {
   id : string;
@@ -52,7 +52,7 @@ let normalize_key s =
 
 let parse_kind_line l =
   let prefixes =
-    [ ("**Fil-C**", FilC); ("**nanofil**", Nanofil); ("**Iris**", Iris) ]
+    [ ("**Fil-C**", FilC); ("**nanofil**", Nanofil); ("**Iris**", Iris); ("**Logic**", Logic) ]
   in
   let rec try_p = function
     | [] -> None

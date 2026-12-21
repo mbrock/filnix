@@ -578,6 +578,7 @@ mention(M, What) :-
 %  outside Id's own page.
 gloss_link(A, Id, Href) :-
     concepts_loaded, concept_resolve(A, Id),
+    \+ concept_kind(Id, 'Logic', _),
     \+ nb_getval(guide_concept, Id),
     concept_page(Id, Href).
 
@@ -932,7 +933,7 @@ render_concept_body(Dir, Id) :-
     ),
     assertz(concept_meta(Id, Meta)),
     (   concept_kind(Id, _, _) -> true
-    ;   broken("concept ~w is not marked **Fil-C**, **nanofil** or **Iris**", [Id])
+    ;   broken("concept ~w is not marked **Fil-C**, **nanofil**, **Iris** or **Logic**", [Id])
     ),
     (   guide_entry_ref(_) -> true
     ;   nb_setval(guide_sec, sec(top, "", [])),
@@ -974,21 +975,24 @@ concept_nav_item(Current, Id) -->
     { concept_page(Id, Href), concept_title(Id, T), ( Id == Current -> C = "nav-pred current" ; C = "nav-pred" ) },
     el(li, C, el(a, none, [href=Href], ( esc(T), nav_kind(Id) ))).
 
-%  kind_badge(+Id): a small mark, Fil-C, nanofil or Iris, after a concept's name.
+%  kind_badge(+Id): a small mark, Fil-C, nanofil, Iris or Logic, after a concept's name.
 kind_badge(Id) --> { concept_kind(Id, K, _) }, !, " ", kind_mark(K).
 kind_badge(_) --> [].
 
 kind_mark('Fil-C') --> el(span, "kind kind-filc", [title="a concept of Fil-C itself, not only nanofil's"], "Fil-C").
 kind_mark(nanofil) --> el(span, "kind kind-nanofil", [title="nanofil's own: its compiler, IR, interpreter or Rocq model"], "nanofil").
 kind_mark('Iris') --> el(span, "kind kind-iris", [title="Iris and the program logics before it: it holds for any language, not only Fil-C"], "Iris").
+kind_mark('Logic') --> el(span, "kind kind-logic", [title="an idea of logic at large, explained by the course"], "Logic").
 
-%  In the list of concepts Fil-C's and Iris's are marked, by a dot.
+%  In the list of concepts Fil-C's, Iris's and logic's are marked, by a dot.
 nav_kind(Id) --> { concept_kind(Id, 'Fil-C', _) }, !, el(span, "kind-dot", [title="Fil-C"], "").
 nav_kind(Id) --> { concept_kind(Id, 'Iris', _) }, !, el(span, "kind-dot kind-dot-iris", [title="Iris"], "").
+nav_kind(Id) --> { concept_kind(Id, 'Logic', _) }, !, el(span, "kind-dot kind-dot-logic", [title="Logic"], "").
 nav_kind(_) --> [].
 
 kind_rest_label(Id) --> { concept_kind(Id, 'Fil-C', _) }, !, el(span, label, "Upstream ").
 kind_rest_label(Id) --> { concept_kind(Id, 'Iris', _) }, !, el(span, label, "Sources ").
+kind_rest_label(Id) --> { concept_kind(Id, 'Logic', _) }, !, el(span, label, "Sources ").
 kind_rest_label(_) --> el(span, label, "In Fil-C ").
 
 concepts_page(Ids) -->
@@ -1012,15 +1016,16 @@ concepts_page(Ids) -->
                       concepts_index )) )) )).
 
 %  concepts_index: every concept, its title and summary.
-%  Fil-C's own concepts first, then nanofil's, then Iris's, then any not
-%  yet marked.
+%  Fil-C's own concepts first, then nanofil's, then Iris's, then logic's,
+%  then any not yet marked.
 concepts_index -->
     { findall(Id, concept_kind(Id, 'Fil-C', _), Fs), findall(Id, concept_kind(Id, nanofil, _), Ns),
-      findall(Id, concept_kind(Id, 'Iris', _), Is),
+      findall(Id, concept_kind(Id, 'Iris', _), Is), findall(Id, concept_kind(Id, 'Logic', _), Ls),
       findall(Id, ( concept(Id, _, _), \+ concept_kind(Id, _, _) ), Us) },
     concept_group(Fs, "Fil-C", "Concepts of Fil-C itself: they hold of any Fil-C program, whatever compiled it, and link to Fil-C's documentation and source."),
     concept_group(Ns, "nanofil", "nanofil's own: its IR, validator, interpreter and Rocq model. Each names the Fil-C concept it builds on."),
     concept_group(Is, "Iris", "Iris and the program logics before it: ideas that hold for any language. Each says where nanofil meets it; How Iris works tells them as one story."),
+    concept_group(Ls, "Logic", "Ideas of logic at large, older than any of this code. Each names its smallest instance here, the proof checker that the course's page Is it proved? runs."),
     concept_group(Us, "Unmarked", "").
 
 concept_group([], _, _) --> !, [].
@@ -1108,10 +1113,13 @@ read_rocq(F, r(F, Page, Items, Cms)) :-
     rocq_page_name(F, Page).
 
 %  rocq_page_name(+Path, -Page): .../nanofil/rocq/theories/core/X.v is
-%  rocq-theories-core-X, as dterm-rocq names it.
+%  rocq-theories-core-X, and .../nanofil/anf/checker/X.v is
+%  anf-checker-X, as dterm-rocq names them.
 rocq_page_name(F, Page) :-
     (   sub_atom(F, B, _, _, 'rocq/'), \+ ( sub_atom(F, B2, _, _, 'rocq/'), B2 > B )
     ->  sub_atom(F, B, _, 0, Rel)
+    ;   sub_atom(F, _, _, A, 'nanofil/'), \+ ( sub_atom(F, _, _, A2, 'nanofil/'), A2 < A )
+    ->  sub_atom(F, _, A, 0, Rel)
     ;   Rel = F
     ),
     file_name_extension(B0, _, Rel), atomic_list_concat(Ps, '/', B0), atomic_list_concat(Ps, '-', Page).

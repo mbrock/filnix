@@ -416,6 +416,13 @@ A frame whose check_ahead failed early: ...
   embedded. It names the predicate, module or Rocq definition that
   defines it (`ir:covered_access/6`, `[valid_no_unchecked]`), or the
   check fails.
+- The line after the title marks the concept's kind: `**Fil-C**`,
+  `**nanofil**`, `**Iris**` or `**Logic**`, then ` · ` and its sources.
+  A Logic concept is an idea of logic at large that the course
+  (`pages/course/`) explains, and it names its smallest instance in
+  `anf/checker/Checker.v`. Its title is often an ordinary word such as
+  "type", so a document links to it only with `[[name]]`, never by
+  mentioning the word.
 - `[[name]]` or `[[name|shown text]]` links to a concept from a Prolog
   comment, a `(** … *)` comment of the Rocq, a document or another
   concept, with its summary in a card on hover. A line that is only
@@ -423,7 +430,7 @@ A frame whose check_ahead failed early: ...
   the `.v` file that transcribes it can both show one explanation
   instead of each keeping a copy. An emphasized or code mention of a
   concept's name in a document links to it as well, as glossary terms
-  did.
+  did, unless it is a Logic concept.
 - Each concept is a page, `nanofil/concept-ID.html`, ending with
   everything that links to it: document sections, other concepts,
   predicates (the one after the comment that links) and Rocq
