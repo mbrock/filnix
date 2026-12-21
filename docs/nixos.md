@@ -239,6 +239,38 @@ user and host lookups see `/etc` files only. Nothing checks it for you.
 [finix](finix.md) is the same module on a smaller, systemd-free distribution:
 finit as PID 1, and the same option names.
 
+## A NixOS without setuid wrappers
+
+Skye Soss suggested running a whole system with `NoNewPrivileges`. His
+[defused](https://github.com/Skyb0rg007/defused) lets a FUSE client ask a
+service to mount a filesystem without becoming root. We tried the same
+division of work for system administration with systemd's `run0` and polkit.
+The experiment does not install or require FUSE.
+
+```sh
+nix build .#nixosTests.no-new-privileges -L
+```
+
+The [VM](../tests/nixos/no-new-privileges.nix) lets Alice log in on the
+console and Bob log in over SSH. Alice can ask systemd to start a root
+process. Her shell stays Alice's. Bob cannot make the same request, even
+though both shells have the same kernel restriction. The difference is a
+polkit rule that gives the VM's `wheel` group passwordless control of system
+units. Treat that permission as root access.
+
+The [experimental module](../nixos/no-new-privileges.nix),
+`nixosModules.noNewPrivileges`, sets `no_new_privs` before the initrd starts
+systemd. Linux preserves the flag across fork and exec. Executing a file
+can no longer grant privileges through setuid, setgid or file capabilities.
+Processes retain the authority they already have. Run `filc-nnp` as root to
+check the flag on each visible userspace thread, including PID 1.
+
+**Try this in a VM first.** The module disables sudo and NixOS wrappers.
+It does not install the test's polkit rule or provide another route to root.
+Arrange administrative access before booting it. Switching a running system
+cannot set the flag on PID 1, and removing the module takes a reboot to
+clear the flag. The default images still use sudo.
+
 ## VM tests
 
 `nixosTests.userland` ([tests/nixos/userland.nix](../tests/nixos/userland.nix))
@@ -254,7 +286,7 @@ exceptions ran.
 
 | Test | Kept native in it |
 | --- | --- |
-| `userland`, `lighttpd`, `apache`, `bind`, `openssh`, `mosquitto`, `redis`, `php-lighttpd`, `mediawiki-sqlite`, `first-switch` | nothing |
+| `userland`, `no-new-privileges`, `lighttpd`, `apache`, `bind`, `openssh`, `mosquitto`, `redis`, `php-lighttpd`, `mediawiki-sqlite`, `first-switch` | nothing |
 | `unbound` | knot-dns, for its client kdig |
 | `mediawiki-nohttpd` | MariaDB |
 | `tor` | Caddy (Go) for its hidden service, arti (Rust) as a client |

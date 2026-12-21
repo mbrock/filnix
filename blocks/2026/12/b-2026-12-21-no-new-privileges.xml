@@ -1,0 +1,20 @@
+<block id="b-2026-12-21-no-new-privileges" kind="milestone" actor="T-01a29863-7ca0-7492-8e7e-e70f9251ce78" created="2026-12-21T18:51:16Z">
+  <title>A Fil-C NixOS boots with NoNewPrivs on PID 1</title>
+  <about path="nixos/no-new-privileges.nix"/>
+  <about path="tests/nixos/no-new-privileges.nix"/>
+  <tag name="nixos"/>
+  <p>Skye Soss wanted a whole system where executing a file could never
+  grant privileges. His <a href="https://github.com/Skyb0rg007/defused">defused</a>
+  asks a service to mount a FUSE filesystem instead of making the caller
+  root. We tried his idea on a Fil-C NixOS VM.</p>
+  <p>The initrd sets <code>no_new_privs</code> before it starts systemd.
+  Removing the setuid wrappers broke password login: Nixpkgs had pointed
+  PAM at a wrapper that no longer existed. Since login already runs as
+  root, the ordinary Fil-C password helper in the store works.</p>
+  <claim status="tested" check="nix build .#nixosTests.no-new-privileges -L">
+    <p>We put the setuid bit back on a copy of <sh>id</sh> on a filesystem
+    that permits it. Bob ran it over SSH and got his own uid. Alice could
+    still use <sh>run0</sh> from the console: polkit authorized her request
+    and systemd started a separate root process. Bob's request failed.</p>
+  </claim>
+</block>

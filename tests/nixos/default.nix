@@ -118,6 +118,7 @@ let
 in
 lib.mapAttrs (_: withFilc) {
   lighttpd = "${upstream}/lighttpd.nix";
+  no-new-privileges = ./no-new-privileges.nix;
   # Its hidden service is served by Caddy, which is Go, and its client
   # side runs arti, the Rust Tor.
   tor = native (n: { inherit (n) caddy arti; }) "${upstream}/tor.nix";

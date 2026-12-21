@@ -17,6 +17,7 @@
     default = import ../nixos { filnix = self; };
     # The base machine of the images; see nixos/base.nix.
     base = import ../nixos/base.nix { filnix = self; };
+    noNewPrivileges = import ../nixos/no-new-privileges.nix;
   };
 
   finixModules.default = import ../finix { filnix = self; };
