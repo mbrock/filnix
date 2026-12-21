@@ -116,3 +116,13 @@
   .shelf td { width: 33px; padding: 1px; }
   .course .shelf button { width: 31px; }
 }
+
+/* The front page: chapters as drawings. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 2.4rem 2rem; margin: 0; padding: 0; list-style: none; }
+.course .cards a.card { display: grid; gap: 0.15rem; color: inherit; text-decoration: none; }
+.cards figure { margin: 0 0 0.5rem; }
+.cards canvas { display: block; width: 100%; aspect-ratio: 3 / 2; background: #d8c7b0; }
+.cards .when { color: var(--muted); font-size: 0.95rem; }
+.cards b { font: 700 1.7rem/1.1 "Old Standard TT", serif; }
+.cards a:hover b { color: var(--blue); text-decoration: underline; text-underline-offset: 0.12em; text-decoration-thickness: 2px; }
+.cards a:focus-visible { outline: 3px solid var(--blue); outline-offset: 5px; }

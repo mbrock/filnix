@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who checks the checker? · Filnix</title>
+<meta name="description" content="A course about logic and how people came to trust proofs. Each chapter is a story with pictures drawn by code, something to try, and a theorem proved in Rocq.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Old+Standard+TT:wght@400;700&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../nanofil/dterm.css">
+<link rel="stylesheet" href="../nanofil/rocq/dterm-rocq.css">
+<link rel="stylesheet" href="course.css">
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Who checks the checker?</span></nav>
+  <span class="status-right"><a href="https://github.com/mbrock/filnix/tree/main/pages/course">Source</a></span>
+</div></div>
+<main class="course">
+
+<section class="band sun"><div class="in">
+<h1>Who checks the checker?</h1>
+<p class="lead">This is a course about how people came to trust proofs. It ends today, when programs write proofs that nobody reads and other programs accept them.</p>
+<p>Each chapter follows one person with one worry. It has pictures that are drawn while you watch, something to try, and a theorem that says exactly what you ran into. The theorems are proved in Rocq, and the page shows them from the same file that was checked. A chapter takes about ten minutes, and you can start anywhere.</p>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>The chapters</h2>
+<p>Two chapters are finished. The next ones, about Aristotle, Llull and Leibniz, Gödel, and Turing, are being written.</p>
+<ol class="cards">
+<li><a class="card" href="the-letter/"><figure data-scene="the-letter/jena.js"><canvas></canvas></figure>
+<span class="when">1902</span><b>The letter</b><span>What if the ground under arithmetic gives way?</span></a></li>
+<li><a class="card" href="is-it-proved/"><figure data-scene="is-it-proved/gate.js"><canvas></canvas></figure>
+<span class="when">now</span><b>Is it proved?</b><span>When a program checks a proof that nobody has read, what is that worth?</span></a></li>
+</ol>
+</div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>Three questions</h2>
+<p>When somebody hands you a machine-checked proof, three questions are worth keeping apart.</p>
+<p><b>Is it proved?</b> The checker can answer this one, if the checker is right. That is the subject of the last chapter.</p>
+<p><b>Is it what we meant?</b> A proof can be perfect and its statement can still say something other than what you wanted. No checker sees that.</p>
+<p><b>Do we understand it?</b> A proof used to be how one person made another see why something is so. A proof that nobody reads settles the matter without doing that.</p>
+</div><div>
+<h2>Why it is here</h2>
+<p>Filnix packages a C compiler whose programs cannot corrupt memory, and it proves things about small versions of that compiler. Its <a href="../explainers/">explainers</a> lean on those proofs. This course is about what such a proof is, and what is left to trust when you have one.</p>
+<p>The pictures follow one rule. Pure blue marks the place where somebody has to judge.</p>
+</div></div></section>
+
+</main>
+<script src="../nanofil/dterm.js"></script>
+<script type="module" src="paint.js"></script>
+</body>
+</html>
