@@ -19,6 +19,15 @@
 let
   inherit (pkgs) lib;
   play = import ../../nanofil/web/play { inherit pkgs filcc swipl; };
+  # The proof checker the course's page runs (pages/course/is-it-proved).
+  # checker.wasm is committed, because building it takes CertiRocq, which
+  # no cache has and which does not fit in the publisher's time limit.
+  # nanofil/nix/anf-checker-wasm.nix builds and tests it.
+  checkerFiles = lib.filter builtins.pathExists [
+    ../../nanofil/anf/checker/checker.wasm
+    ../../nanofil/anf/checker/checker.mjs
+    ../../nanofil/anf/lower/wasm/anf_wasm_rt.mjs
+  ];
   # The Nix files drawn as pages (dterm-nix): every Nix file of the
   # repository, but for the trees that are not filnix's own Nix: build
   # results (result*) and experiments/, scratch projects with their own
@@ -112,6 +121,7 @@ let
       ../../nanofil/web/rocq/rocq_draw.pl
       ../../nanofil/web/rocq/rocq_syntax.pl
       (lib.fileset.difference (rocqFiles ../../nanofil/rocq) glibcGen)
+      (rocqFiles ../../nanofil/anf/checker)
     ];
   };
   # The OCaml dterm-rocq renderer draws every Rocq page and index.html in
@@ -146,7 +156,7 @@ let
           } \
           --concepts=${prologSrc}/nanofil/docs/concepts --rocq=${prologSrc}/nanofil/rocq/theories \
           --rocq=${prologSrc}/nanofil/rocq/spikes --rocq=${prologSrc}/nanofil/rocq/backend \
-          --rocq=${prologSrc}/nanofil/rocq/glibc </dev/null
+          --rocq=${prologSrc}/nanofil/rocq/glibc --rocq=${prologSrc}/nanofil/anf/checker </dev/null
       '';
   rocqPages =
     pkgs.runCommand "filnix-rocq-pages"
@@ -192,6 +202,12 @@ pkgs.runCommand "filnix-site"
       ${lib.escapeShellArgs nixPages}
     cp -r ${play} $out/nanofil/play
     chmod -R u+w $out/nanofil/play
+    # The course: its checker, and the drawn code and concepts it shows.
+    chmod u+w $out/course/is-it-proved
+    ${lib.concatMapStringsSep "\n    " (
+      f: "cp ${f} $out/course/is-it-proved/${baseNameOf f}"
+    ) checkerFiles}
+    python3 ${./.}/excerpts.py $out ${src}
     # The stream, from blocks/ (blocks/README.md), and its margin cards.
     swipl ${./.}/blocks.pl $out ${src} ${repoFiles} </dev/null
     # Every page's band, doors, crumbs and footer, from one place.

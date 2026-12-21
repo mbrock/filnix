@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Is it proved? · Filnix</title>
+<meta name="description" content="A proof checker small enough to read, written and proved sound in Rocq and running in the page. One missing comparison makes it accept a proof of False.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Old+Standard+TT:wght@400;700&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../nanofil/dterm.css">
+<link rel="stylesheet" href="../../nanofil/rocq/dterm-rocq.css">
+<link rel="stylesheet" href="../course.css">
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Is it proved?</span></nav>
+  <span class="status-right"><a href="../../nanofil/rocq/anf-checker-Checker.html">Checker.v</a></span>
+</div></div>
+<main class="course">
+
+<section class="band sun opening" id="top"><div class="in">
+<div>
+<h1>Is it proved?</h1>
+<p class="lead">Programs now write proofs that nobody has read, and other programs check them. This page is about what the checking is worth. It contains a whole proof checker, small enough to read, and lets you take one line out of it.</p>
+</div>
+<div>
+<svg viewBox="0 0 520 300" role="img" aria-label="Frege's judgment sign: a thick vertical stroke joined to a long horizontal stroke, followed by the letter A">
+<rect id="judge" x="70" y="50" width="26" height="200" fill="#1534c4"/><rect x="96" y="143" width="250" height="14" fill="#14141a"/>
+<text class="letter" x="366" y="186">A</text>
+<text x="70" y="285">someone judges</text><text x="170" y="128">the thought that…</text></svg>
+<p id="caption" aria-live="polite"><span data-on>This is Frege’s sign from 1879. The horizontal line presents a thought, and the vertical stroke says that somebody asserts it as true. That act is a <a data-concept="judgment">judgment</a>.</span><span data-off hidden>Now the sign only presents the thought that A. Nobody has claimed anything, so there is nothing yet to be right or wrong about.</span></p>
+<button id="stroke" aria-pressed="false">Take away the judgment</button>
+</div>
+</div></section>
+
+<section class="band" id="try"><div class="in">
+<h2>Try to get a proof past it</h2>
+<div class="two"><div>
+<p>The checker knows one connective, “if”, written with an arrow. A <a data-concept="formal-proof">proof</a> of “A implies B” is a program that turns any proof of A into a proof of B, which is the reading called <a data-concept="propositions-as-types">propositions as types</a>. To check a proof is to work out its <a data-concept="type">type</a>.</p>
+<p id="pending"><b>The checker does not run here yet.</b> Its WebAssembly module is still being built. The code, the rules and the theorems below are finished.</p>
+<div class="row" id="examples"></div>
+<label for="goal">Statement</label><input id="goal" spellcheck="false" autocapitalize="off" autocomplete="off">
+<label for="proof">Proof</label><textarea id="proof" spellcheck="false" autocapitalize="off"></textarea>
+<p class="verdict" id="verdict" aria-live="polite">The checker is loading.</p>
+<noscript><p>The checker runs in the page, so it needs JavaScript and WebAssembly.</p></noscript>
+</div><div>
+<h3 style="margin-top:0">What the checker read</h3>
+<p>The proof is drawn as a tree, from the bottom up: each line rests on what is above it. The words after the colon are the statement that the checker says this part proves.</p>
+<div class="scroll" id="tree" tabindex="0" role="region" aria-label="The proof as a tree"></div>
+</div></div>
+</div></section>
+
+<section class="band field" id="kernel"><div class="in">
+<h2>The part that decides</h2>
+<div class="two"><div>
+<p>Three short functions decide every verdict. People call this trusted core the <a data-concept="kernel">kernel</a>. However clever or strange the author of a proof is, the proof has to get past these lines, so the author does not have to be trusted at all.</p>
+<p>The site draws them from the same Rocq file that was compiled to the WebAssembly running in this page.</p>
+<div class="dterm dterm-rocq" data-rocq="anf-checker-Checker" data-names="same assumed check"></div>
+</div><div>
+<p>The last case of <code>check</code> is the interesting one. It has a proof of A → B and a proof of something, A′, and it compares A′ with A before it announces B. Take the comparison out, then load “Prove False” again.</p>
+<div class="row"><button id="skip" aria-pressed="false">Skip the comparison</button></div>
+<h3 id="score" aria-live="polite"></h3>
+<ul class="tests" id="tests"></ul>
+<h3>The rules it implements</h3>
+<p>Logicians would write three rules instead, where what is above the line entitles you to what is below it. The theorem says that the careful checker accepts exactly what the rules allow.</p>
+<div class="dterm dterm-rocq" data-rocq="anf-checker-Checker" data-names="proves check_is_the_rules"></div>
+</div></div>
+</div></section>
+
+<section class="band" id="sound"><div class="in">
+<h2>Whether to believe it</h2>
+<div class="two"><div>
+<p>Five examples show that the checker works five times. To cover every proof that anybody will ever write, we need a theorem about the checker itself. First we have to say what a statement means without mentioning the checker, and <code>means</code> does that: names are true or false in some world, and an arrow is an ordinary “if”.</p>
+<div class="dterm dterm-rocq" data-rocq="anf-checker-Checker" data-names="means sound use_is_safe"></div>
+</div><div>
+<div data-when="careful">
+<p>With the comparison in place the theorem holds. Whatever the checker accepts is true in every world, and it accepts no proof of False. Each proof opens under its statement.</p>
+<div class="dterm dterm-rocq" data-rocq="anf-checker-Checker" data-names="careful_use_is_safe careful_is_sound careful_never_proves_false"></div>
+</div>
+<div data-when="careless" hidden>
+<p>You have taken the comparison out, so these are the theorems that hold instead. One use of an implication can now lead from truths to a falsehood, and every statement whatsoever has a proof the checker accepts.</p>
+<div class="dterm dterm-rocq" data-rocq="anf-checker-Checker" data-names="careless_use_is_not_safe careless_proves_anything careless_is_not_sound"></div>
+</div>
+<div class="row"><button id="skip2" aria-pressed="false">Skip the comparison</button></div>
+</div></div>
+</div></section>
+
+<section class="band" id="asked"><div class="in">
+<h2>The same question in 2026</h2>
+<ol class="news">
+<li><time datetime="2026-08">August</time><div><h3>Proofs of False in Lean</h3>
+<p>Daniel Selsam at OpenAI used the company’s internal models to look for ways to fool Lean, the <a data-concept="proof-assistant">proof assistant</a> that the next proof on this list is written for. The search ended with four fixes to the logic of its kernel and two to the software beneath it. One of the kernel’s mistakes was of the kind on this page: a function did not check what kind of thing it had been given. All of them have been fixed. Checkers written separately rejected most of the bogus proofs, and one of those checkers accepted one.</p>
+<p><a href="https://leodemoura.github.io/blog/2026-8-24-postmortem-for-the-kernel-soundness-bug-hunt/">Leonardo de Moura’s postmortem</a></p></div></li>
+<li><time datetime="2026-11-20">20 November</time><div><h3>The Riemann hypothesis</h3>
+<p>Levent Alpöge released a proof as 17 million lines of Lean. About a day later the Lean and Mathlib teams certified both the statement and the proof. They had run it through Lean’s kernel and several checkers written independently, two of which come with formal proofs that they cannot accept a false one.</p>
+<p><a href="https://leanprover-community.github.io/blog/posts/riemann-hypothesis/">The joint statement</a></p></div></li>
+</ol>
+</div></section>
+
+<section class="band sun" id="trust"><div class="in">
+<h2>What is still taken on trust</h2>
+<p>The theorem moves the trust to other places. For the checker on this page, these are the places.</p>
+<ul class="links">
+<li><b>The meaning.</b> Somebody has to read <code>means</code> and <code>sound</code> and agree that they say what they should. No checker can do that.</li>
+<li><b>Rocq.</b> The theorems were checked by Rocq’s own kernel, which is much larger than this one. A proof that a system is consistent is always <a data-concept="relative-consistency">relative to another system</a>.</li>
+<li><b>The reader.</b> The code that parses what you type is <a href="../../nanofil/rocq/anf-checker-Front.html">not proved</a>. That is why the page draws back what the checker read.</li>
+<li><b>The translation.</b> CertiRocq and nanofil’s own <a href="../../nanofil/rocq/anf-lower-SfiWasm.html">SfiWasm.v</a> turned the Rocq into WebAssembly. The second step has no proof of correctness yet.</li>
+<li><b>The machine.</b> Your browser, its WebAssembly engine and your processor run the result.</li>
+</ul>
+<p>What the arrangement achieves is that nobody has to judge the proofs one at a time. The rest is a short list that a person can go through, and going through it is what makes the result <a data-concept="evident">evident</a> to that person.</p>
+<h3>The same arrangement in nanofil</h3>
+<p>nanofil is a compiler for memory-safe C, and it is organised the same way. Its passes may be wrong. A <a data-concept="validator">validator</a> checks every module they produce, and the theorem is about the validator. <a href="../../nanofil/formal.html">The formal campaign</a> says what has been proved about it.</p>
+<h3>Two other questions</h3>
+<p>That a statement is proved does not settle whether it is the statement we meant, or whether anybody understands why it is true. Those are separate questions, and pages about them are planned.</p>
+</div></section>
+
+</main>
+<script src="../../nanofil/dterm.js"></script>
+<script type="module" src="page.js"></script>
+</body>
+</html>

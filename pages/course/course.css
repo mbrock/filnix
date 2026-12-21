@@ -1,0 +1,89 @@
+/* The course's look (pages/course/), over style.css: a yellow opening
+   with a drawing, serif headings and prose, and the site's own drawing of
+   terms and rules. AGENTS.md ("Writing for the site") allows it here and
+   nowhere else. */
+
+:root { --sun: #ffd21f; --blue: #1534c4; --night: #14141a; --bad: #b3122a; --field: #f1f2fb; }
+
+.course { color: var(--night); font: 1.09rem/1.55 "STIX Two Text", Georgia, serif; overflow-x: clip; }
+.course :is(h1, h2, h3) { margin: 0; border: 0; padding: 0; font-family: "Old Standard TT", "Times New Roman", serif;
+  font-weight: 700; line-height: 1.08; letter-spacing: 0; text-wrap: balance; color: inherit; }
+.course h2 { font-size: clamp(1.9rem, 4.6vw, 2.8rem); margin-bottom: 0.5em; }
+.course h3 { font-size: 1.5rem; margin: 1.4em 0 0.5em; }
+.course p, .course li { text-align: left; hyphens: manual; }
+.course p { margin: 0 0 0.9em; max-width: 66ch; }
+.course a:not([class]) { color: var(--blue); text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+.course a.concept { text-decoration: underline dotted 1.5px var(--blue); text-underline-offset: 0.2em; }
+.course a.concept:hover { color: var(--blue); }
+.course .sigcard { font-family: var(--display-font); }
+.course .lead { font-size: 1.25rem; }
+.band { padding: clamp(2.2rem, 6vw, 4.6rem) var(--gutter); }
+.band > .in { max-width: 70rem; margin: auto; }
+.band.sun { background: var(--sun); --accent: var(--blue); }
+.band.field { background: var(--field); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 1.6rem 3rem; }
+.two > * { min-width: 0; }
+
+/* The opening. */
+.course h1 { font-size: clamp(2.8rem, 8vw, 5.2rem); margin-bottom: 0.35em; }
+.opening .in { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem 3rem; align-items: center; }
+.opening svg { display: block; width: 100%; height: auto; }
+.opening svg text { font: italic 21px "STIX Two Text", Georgia, serif; }
+.opening svg .letter { font: 700 118px "Old Standard TT", serif; }
+#judge { transition: opacity 0.35s; }
+.opening.off #judge { opacity: 0.07; }
+#caption { min-height: 5em; }
+@media (max-width: 720px) { .opening .in { grid-template-columns: minmax(0, 1fr); } }
+
+.course button { min-height: 44px; padding: 0.35rem 1rem; border: 1.5px solid currentColor; border-radius: 3px;
+  background: none; color: inherit; font: 1rem/1.3 "STIX Two Text", Georgia, serif; cursor: pointer; }
+.course button[aria-pressed="true"] { background: var(--night); color: white; }
+.course :is(button, input, textarea, .scroll):focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.9rem 0; }
+.course label { display: block; margin: 0.8rem 0 0.25rem; font-weight: 600; }
+.course :is(input, textarea) { display: block; width: 100%; padding: 0.6rem; border: 1.5px solid var(--night); border-radius: 3px;
+  background: white; color: var(--night); font: 1rem/1.5 var(--mono-font); }
+.course textarea { min-height: 6rem; resize: vertical; }
+.verdict { min-height: 3.2em; margin: 1rem 0 0 !important; font-size: 1.15rem; font-weight: 600; }
+.yes { color: var(--blue); }
+.no { color: var(--bad); }
+
+/* A proof drawn as rules (is-it-proved/page.js). */
+.scroll { overflow-x: auto; padding: 0.4rem 0 0.9rem; }
+.tree { display: inline-block; font: 0.98rem/1.5 var(--display-font); }
+.tree .step { display: inline-grid; vertical-align: bottom; }
+.tree .above { display: flex; align-items: flex-end; gap: 0.3rem 1.7rem; padding: 0 0.6em; }
+.tree .bar { display: flex; align-items: center; gap: 0.6em; margin: 0.15em 0; }
+.tree .bar::before { content: ""; flex: 1; border-top: 1.3px solid currentColor; opacity: 0.75; }
+.tree .bar small { color: var(--muted); font-size: 0.8rem; }
+.tree .below { padding: 0 0.6em; }
+.tree :is(.above, .below) > * { white-space: nowrap; }
+.tree i { color: var(--var); }
+.tree b { color: var(--blue); font-weight: 600; }
+.tree .colon { opacity: 0.6; }
+.tree .p { border: solid color-mix(in srgb, currentColor 38%, transparent); border-width: 0 0.1em; border-radius: 0.45em;
+  padding: 0.05em 0.19em; margin: 0 0.07em; }
+.gone { color: var(--bad); text-decoration: line-through; text-decoration-thickness: 2px; }
+
+.tests { list-style: none; margin: 0.8rem 0 0; padding: 0; }
+.tests li { display: grid; grid-template-columns: 1.4em minmax(0, 1fr) auto; gap: 0.1rem 0.6rem; padding: 0.5rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--night) 25%, transparent); }
+.tests span { font: 0.94rem/1.5 var(--display-font); overflow-wrap: anywhere; }
+
+/* Declarations as dterm-rocq drew them (packages/site/excerpts.py). */
+.course .dterm { max-width: none; font-family: var(--display-font); font-size: 0.95rem; line-height: 1.5; }
+.excerpt { margin: 0 0 1rem; padding: 0.7rem 0.9rem; background: white; border: 1px solid var(--rule); overflow-x: auto; }
+.excerpt .clause { margin: 0; }
+.excerpt .rq-proof { margin: 0.6rem 0 0; }
+.excerpt mark { background: none; color: var(--bad); text-decoration: line-through; text-decoration-thickness: 2px; }
+.excerpt mark * { color: inherit !important; }
+[hidden] { display: none !important; }
+
+.links { margin: 1.2rem 0; padding: 0; list-style: none; }
+.links > li { margin: 0 0 0.5rem; padding: 0.7rem 0 0.7rem 1.4rem; border-left: 0.8rem solid var(--blue); max-width: 66ch; }
+.news { list-style: none; margin: 1.6rem 0 0; padding: 0; }
+.news li { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.4rem 2rem; padding: 1.3rem 0; border-top: 1.5px solid var(--rule); }
+.news time { font: 700 1.3rem/1.2 "Old Standard TT", serif; }
+.news h3 { margin: 0 0 0.35em; }
+@media (max-width: 720px) { .news li { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { #judge { transition: none; } }

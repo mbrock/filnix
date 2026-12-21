@@ -371,3 +371,9 @@ table.metrics td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .door { padding: 0.4rem 0.3rem; font-size: 0.82rem; }
   .doors { margin-left: -0.3rem; }
 }
+
+/* The mark of a Logic concept, beside dterm.css's marks of the other
+   kinds. It is here because dterm.css is an input of the playground,
+   whose rebuild takes CertiRocq (packages/site/default.nix). */
+.kind-logic { color: #1534c4; }
+.kind-dot.kind-dot-logic { background: #1534c4; }

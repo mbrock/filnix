@@ -59,7 +59,7 @@ def door(rel, text):
         return "docs"
     if parts[0] in ("nix", "code"):
         return "code"
-    if parts[0] == "explainers":
+    if parts[0] in ("explainers", "course"):
         return "explainers"
     if parts[0] == "nanofil":
         rest = parts[1:]
