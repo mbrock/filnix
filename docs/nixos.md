@@ -265,6 +265,15 @@ can no longer grant privileges through setuid, setgid or file capabilities.
 Processes retain the authority they already have. Run `filc-nnp` as root to
 check the flag on each visible userspace thread, including PID 1.
 
+Skye suggested setting `NoNewPrivileges=yes` in `system.conf`. We tried it
+in both stages of boot. Before `/proc` is mounted, Fil-C can start systemd
+on a new thread and leave the original thread asleep. Linux sets the flag
+per thread. The manager and its children had the flag, but the sleeping
+thread did not. Checking after switch-root missed the difference. The
+module therefore keeps `setpriv` before systemd, and the VM checks PID 1's
+threads in the initrd too. For the distribution-wide work, see Thorsten
+Kukuk's [Making NoNewPrivs the default](https://cfp.all-systems-go.io/all-systems-go-2026/talk/CG9K7H/).
+
 **Try this in a VM first.** The module disables sudo and NixOS wrappers.
 It does not install the test's polkit rule or provide another route to root.
 Arrange administrative access before booting it. Switching a running system

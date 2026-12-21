@@ -5,6 +5,21 @@
   name = "no-new-privileges";
   nodes.machine = { pkgs, ... }: {
     imports = [ ../../nixos/no-new-privileges.nix ];
+    # The switch-root exec replaces PID 1's threads. Save their flags in
+    # /run while we can still see the original thread-group leader.
+    boot.initrd.systemd.storePaths = [
+      pkgs.runtimeShell
+      "${pkgs.gnugrep}/bin/grep"
+    ];
+    boot.initrd.systemd.services.check-no-new-privileges = {
+      wantedBy = [ "initrd.target" ];
+      before = [ "initrd.target" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${pkgs.runtimeShell} -c '${pkgs.gnugrep}/bin/grep -H ^NoNewPrivs: /proc/1/task/*/status'";
+        StandardOutput = "file:/run/initrd-nnp";
+      };
+    };
     users.users.alice = {
       isNormalUser = true;
       password = "foobar";
@@ -24,6 +39,12 @@
   };
   testScript = ''
     machine.wait_for_unit("multi-user.target")
+    with subtest("Every thread of PID 1 has NoNewPrivs in the initrd"):
+        statuses = machine.succeed("cat /run/initrd-nnp").splitlines()
+        print(statuses)
+        assert any(line.startswith("/proc/1/task/1/status:") for line in statuses), statuses
+        assert all(line.split()[-1] == "1" for line in statuses), statuses
+
     with subtest("The console login inherits PID 1's restriction"):
         machine.succeed("grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/1/status")
         machine.succeed("test ! -e /run/wrappers/bin")

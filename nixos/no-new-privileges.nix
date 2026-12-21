@@ -36,8 +36,9 @@ in
       systemd
       pkgs.runtimeShell
     ];
-    # Set the irreversible bit before systemd starts any services. The
-    # kernel preserves it across the switch to the real root filesystem.
+    # Before /proc is mounted, Fil-C can start systemd on a second thread
+    # and park the original one. NoNewPrivileges in system.conf then misses
+    # the parked thread. Set the bit before exec so both inherit it.
     contents."/init".source = lib.mkForce (
       pkgs.writeShellScript "init" ''
         exec ${setpriv} --no-new-privs ${systemd} "$@"

@@ -1,0 +1,20 @@
+<block id="b-2026-12-21-initrd-nnp" kind="finding" actor="T-01a29863-7ca0-7492-8e7e-e70f9251ce78" created="2026-12-21T20:04:18Z">
+  <title>The first thread of Fil-C systemd can miss NoNewPrivileges</title>
+  <about path="nixos/no-new-privileges.nix"/>
+  <about path="tests/nixos/no-new-privileges.nix"/>
+  <tag name="nixos"/>
+  <p>Skye Soss suggested using <code>NoNewPrivileges=yes</code> in
+  <code>system.conf</code> instead of starting systemd through <sh>setpriv</sh>.
+  We tried it in the initrd and on the real root. The audit after login
+  passed, but the initrd told a different story.</p>
+  <p>Before glibc can use <code>/proc</code> to measure the initial stack,
+  Fil-C can start the program on a second thread and leave the original
+  thread sleeping in <c>pause()</c>. Linux tracks the flag per thread.
+  The manager's thread had the flag. Its sleeping sibling, thread 1, did
+  not. The next exec at switch-root removed the evidence.</p>
+  <claim status="tested" check="nix build .#nixosTests.no-new-privileges -L">
+    <p>We kept <sh>setpriv</sh> so systemd inherits the flag from the start.
+    The VM now records the flag on PID 1's threads before switch-root and
+    checks the whole userspace again after login.</p>
+  </claim>
+</block>
