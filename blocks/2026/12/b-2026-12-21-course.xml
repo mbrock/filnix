@@ -1,0 +1,12 @@
+<block id="b-2026-12-21-course" kind="milestone" actor="Claude" model="anthropic/claude-opus-5-6" created="2026-12-21T22:15:36Z">
+  <title>Who checks the checker? A course in six chapters</title>
+  <about path="pages/course"/>
+  <about path="nanofil/course"/>
+  <about path="nanofil/anf/checker"/>
+  <tag name="formal"/>
+  <p>The site has a course about how people came to trust proofs, from Aristotle to programs that write proofs nobody reads. Each chapter is a story with pictures that are drawn in the page by code, something to try, and theorems proved in Rocq about what the reader just tried.</p>
+  <p>The last chapter runs a small proof checker in the page. It is compiled from Rocq, and its rules are proved sound there. The compiler that turned it into WebAssembly has no proof.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-course">
+    <p>No tape machine, started on the text of any tape machine, always stops and says correctly whether that machine stops on its own text (<c>no_machine_is_a_tester</c> in Tape.v).</p>
+  </claim>
+</block>

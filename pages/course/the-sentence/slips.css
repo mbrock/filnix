@@ -1,0 +1,21 @@
+.bench { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.2rem 2rem; align-items: start; }
+.bench h3 { margin: 0 0 0.5em; font-size: 1.2rem; }
+.story.wide { max-width: 52rem; }
+.slip { padding: 0.7em 0.8em; border: 1.5px solid var(--night); background: #fffdf3; }
+.slip.mine { border-left: 0.6rem solid var(--blue); }
+.course .slip p { margin: 0 0 0.6em; font-size: 1em; line-height: 1.35; }
+.photo { padding: 0.45em; border: 1px solid #8f856c; background: #e9dcc0; font-size: 0.86em; }
+.photo.blank { display: grid; place-items: center; min-height: 5em; background: none; border-style: dashed; color: var(--muted); font-style: italic; }
+.nothing { color: var(--muted); }
+.course fieldset { margin: 1.2rem 0 0; padding: 0; border: 0; }
+.course legend { padding: 0; font-weight: 600; }
+.course fieldset .row { margin: 0.4rem 0 0; }
+#give { background: var(--blue); border-color: var(--blue); color: white; }
+#says { min-height: 7em; }
+.tried { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: 1rem; align-items: start; }
+.tried b { display: block; margin-bottom: 0.3rem; font-family: "Old Standard TT", serif; }
+.tried li > .slip { font-size: 0.8rem; }
+.tried .down > .slip { opacity: 0.6; }
+.tried .open > .slip { border-left: 0.4rem solid var(--blue); }
+/* A tall bracket must not give a one-line definition a scrollbar. */
+.excerpt .rq-body { padding-block: 0.25em; overflow-y: hidden; }

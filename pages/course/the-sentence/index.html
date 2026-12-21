@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The sentence · Filnix</title>
+<meta name="description" content="In September 1930 Kurt Gödel said that a consistent system of mathematics leaves some truth unproved. The story in three pictures drawn by code, with a truthful machine to try it on and the theorem in Rocq.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Old+Standard+TT:wght@400;700&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../nanofil/dterm.css">
+<link rel="stylesheet" href="../../nanofil/rocq/dterm-rocq.css">
+<link rel="stylesheet" href="../course.css">
+<link rel="stylesheet" href="slips.css">
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../../explainers/">Explainers</a><span class="crumb-sep">›</span><a class="crumb" href="../">The course</a><span class="crumb-sep">›</span><span class="crumb current">The sentence</span></nav>
+  <span class="status-right"><a href="../../nanofil/rocq/course-Sentence.html">Sentence.v</a></span>
+</div></div>
+<main class="course">
+
+<section class="band sun"><div class="in">
+<h1>The sentence</h1>
+<p class="lead">On the last day of a conference in September 1930, a young man remarked that mathematics contains truths that its own rules of proof do not reach. One person in the room is known to have followed it up.</p>
+</div></section>
+
+<figure class="scene" data-scene="room.js">
+<canvas role="img" aria-label="A thin young man in round glasses stands in a dim room among empty chairs, one hand half raised. Two men in hats and coats walk away from him through a bright doorway. One listener has turned round on his chair to face him, holding a blue pencil upright over a notebook."></canvas>
+<figcaption><span>Kurt Gödel and John von Neumann in Königsberg. The scene is imagined. In these pictures blue marks the place where somebody has to judge.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<p>Kurt Gödel was twenty-four and had his doctorate from Vienna. In the first week of September he travelled to Königsberg, the last part of the way by ship, with Rudolf Carnap and other philosophers and mathematicians. They were going to a conference about the foundations of the exact sciences.</p>
+<p>On the first day three speakers explained three views of what mathematics rests on. Carnap spoke for logic and Arend Heyting for intuition. John von Neumann explained the programme of David Hilbert, who wanted all of mathematics written down as a formal system, with a proof that the system could never contradict itself. Then what is true and what can be proved might be expected to coincide.</p>
+<p>On Sunday 7 September there was a general discussion, led by Hans Hahn, who had been Gödel’s teacher. Gödel said there that if classical mathematics is consistent, one can give examples of propositions about whole numbers that are true and that its formal system does not prove.</p>
+<p>He had told Carnap in Vienna twelve days earlier. In the room, by the accounts we have, only von Neumann took up the remark, and he spoke with Gödel privately afterwards.</p>
+<p>How could anybody know that a sentence is true and also know that it will never be proved? A small machine shows how.</p>
+</div></section>
+
+<figure class="scene" data-scene="machine.js">
+<canvas role="img" aria-label="At night a great iron machine with a glowing window sends out a long printed strip that folds across the floor. A watchman in a cap holds a length of it up and reads. Behind his back one blank slip with a blue edge stands by itself, out of the strip's reach."></canvas>
+<figcaption><span>Everything on the strip is true. The slip behind the watchman is not on it.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<h2>A machine that prints only what is true</h2>
+<p>This machine prints slips of paper, and it runs for ever. The slips are about the machine’s own printing. Each has a frame for a photograph of another slip, and it says that the slip in the photograph is printed, or that it is never printed.</p>
+<p>A slip can also speak of the photographed slip <em>completed with a photograph of itself</em>. That means the slip you would get by photographing it and putting the photograph in its own frame.</p>
+<p>The machine is truthful. It prints a slip once it has found out that what the slip says is so, and it turns a slip down once it has found out that it is not so. Compose slips and give them to it. Try to make one that is true and that the machine will never print.</p>
+</div>
+<div class="story wide">
+<div class="bench">
+<div><h3>Your slip</h3><div id="yours"></div></div>
+<div><h3>The slip it speaks of</h3><div id="other"></div></div>
+</div>
+<fieldset><legend>It speaks of the slip in the photograph</legend><div class="row">
+<button type="button" data-set="completed=false">as it is shown</button>
+<button type="button" data-set="completed=true">completed with a photograph of itself</button></div></fieldset>
+<fieldset><legend>and says that it is</legend><div class="row">
+<button type="button" data-set="never=false">printed</button>
+<button type="button" data-set="never=true">never printed</button></div></fieldset>
+<fieldset><legend>The photograph</legend><div class="row">
+<button type="button" id="photograph">Photograph your slip and frame it</button>
+<button type="button" id="clear">Empty the frame</button></div></fieldset>
+<div class="row" style="margin-top:1.6rem"><button type="button" id="give">Give it to the machine</button><button type="button" id="show">Show me one it never prints</button></div>
+<p class="verdict" id="says" aria-live="polite">Your slip has an empty frame. Photograph it to have something to speak of.</p>
+<div class="row"><button type="button" id="force" hidden>Print it anyway</button></div>
+<div id="history" hidden><h3>What the machine did</h3><ul class="tried" id="tried"></ul></div>
+<noscript><p>The machine runs in the page, so it needs JavaScript.</p></noscript>
+</div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>How a slip can speak of itself</h2>
+<p>A photograph is smaller than the slip that holds it, so no slip can hold a photograph of itself as it is. If a sentence about itself had to contain itself, there would be none. That is the kind of circle that Russell’s <a href="../the-letter/">house with floors</a> was built to prevent.</p>
+<p>The way out is to give instructions instead. The slip shows a slightly different one, whose frame is still empty, and says what to do with it. When you follow the instructions, the slip you get is the one you were reading.</p>
+<p>In the Rocq beside this, <code>Slip p l (Some s)</code> is a slip with the phrase <code>p</code> and a photograph of <code>s</code>. The letter <code>l</code> says whether it speaks of <code>s</code> as shown or completed.</p>
+<p>This works for any words. Whatever phrase you choose, there is a slip that says it of itself. Logicians call this the diagonal lemma, and here its proof is one line, because both sides come out the same when they are worked out.</p>
+<p>W. V. Quine later did it in plain English, with a phrase that is preceded by its own quotation. A quotation does the work of our photograph.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Sentence" data-names="no_slip_holds_itself complete of_itself speaks_of_itself"></div>
+</div></div></section>
+
+<section class="band"><div class="in two"><div>
+<h2>True, and never printed</h2>
+<p>Take “is never printed” as the phrase. The slip then says that the machine never prints it. If a truthful machine printed it, it would be printing a falsehood. So it never does, and what the slip says is true.</p>
+<p>The machine will not print the opposite either, because the opposite is false. The question stays open for the machine for ever, although we have just answered it by thinking about the machine from outside.</p>
+<p>The theorem covers every truthful machine, however clever. The one on this page is truthful too, and that is also proved, so the theorem really does apply to it.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Sentence" data-names="truthful unprinted true_and_never_printed never_settled page_machine_is_truthful"></div>
+</div></div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>What Gödel had to do</h2>
+<p>Read “is proved” for “is printed”, and a system of axioms for the machine. That is the idea of the theorem, but our language was made for the purpose. It has photographs, and it has a word for printing. Arithmetic speaks only of numbers.</p>
+<p>So Gödel gave a number to every sentence and to every <a data-concept="formal-proof">proof</a>. In a formal system a proof can be checked step by step, and he showed that this checking can be described as a calculation with the numbers. Then “this has a proof” is a statement of arithmetic, and a formula can be handed its own number as our slip is handed its own photograph. This was the hard part of his paper, and nothing in our file does it.</p>
+<p>His theorem also does not speak of truth. It needs the system to be consistent, and it needs its proofs to be checkable. Our second version shows where each is used. A machine that keeps records prints, for each slip it has printed, the slips that say so. If it ever printed the slip about itself, its records would hold the opposite one, and it would have contradicted itself.</p>
+<p>To show that the opposite is not provable either, Gödel assumed something stronger than consistency. J. Barkley Rosser found in 1936 that a cleverer sentence makes consistency enough.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Sentence" data-names="consistent keeps_records consistency_is_enough"></div>
+</div></div></section>
+
+<section class="band"><div class="in two"><div>
+<h2>Why it is not a paradox</h2>
+<p>“This sentence is not true” cannot be either true or false. “This sentence is not proved” is so close to it that one expects the same trouble. The difference is that being true and being proved may come apart. The second sentence is simply true and not proved.</p>
+<p>In our language a phrase about printing is harmless. Suppose we added a phrase that meant “is true”. The diagonal lemma would then give us a slip that says of itself that it is not true, and there is no such slip. So no phrase in the language means “is true”, whatever words we add.</p>
+<p>For languages that can speak of their own sentences this is Alfred Tarski’s theorem. He published his work on truth in 1933. Gödel had come upon a version of it in 1930, on his way to the sentence.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Sentence" data-names="truth_cannot_be_said"></div>
+</div></div></section>
+
+<figure class="scene" data-scene="harbour.js">
+<canvas role="img" aria-label="A harbour town at dusk seen from the water. A steamer lies in front of a row of tall gabled houses. Every window is lit yellow except one, which is blue."></canvas>
+<figcaption><span>Königsberg from the water. The view is imagined.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<h2>The next day</h2>
+<p>On Monday 8 September, in the same city, Hilbert addressed the Society of German Scientists and Physicians. He rejected the idea that some things can never be known, above all in the natural sciences. He repeated the end of the speech for the radio. It closes with the words “We must know, we will know.” The sources listed here do not say whether anybody had told him about the remark of the day before.</p>
+<p>Von Neumann went on thinking about it. On 20 November he wrote to Gödel that he could now show something more: a consistent system of this kind cannot prove that it is consistent. Gödel had found the same thing, and the paper containing both results was already with the journal. It was published in January 1931.</p>
+<p>That second theorem was the one that struck at Hilbert’s programme, because it was about the very proof that Hilbert had asked for. A proof of consistency can still be given, but only from <a data-concept="relative-consistency">another system</a>, which has to be trusted in its turn.</p>
+<p>Hilbert’s sentence is not refuted by any of this. The sentence that a system leaves unproved may well be known by other means, as you knew that the slip was true. What Gödel showed is that no one system of rules will do for everything.</p>
+</div></section>
+
+<section class="band sun"><div class="in">
+<p class="next">Next: <a href="../the-tape/">The tape</a></p>
+<p>The theorem is about systems whose proofs can be checked by following rules. That chapter asks what it means to follow a rule.</p>
+<h3>Sources</h3>
+<p>The dates of the remark, the letter and the paper, and what the theorems assume, follow the Stanford Encyclopedia of Philosophy’s article on <a href="https://plato.stanford.edu/entries/goedel-incompleteness/">Gödel’s incompleteness theorems</a>. We also used its articles on <a href="https://plato.stanford.edu/entries/goedel/">Gödel</a>, <a href="https://plato.stanford.edu/entries/hilbert-program/">Hilbert’s program</a>, <a href="https://plato.stanford.edu/entries/self-reference/">self-reference</a> and <a href="https://plato.stanford.edu/entries/tarski-truth/">Tarski’s truth definitions</a>.</p>
+<p>The journey, the programme and the people in the discussion are described by Oscar Esquisabel and Javier Legris in <a href="https://metatheoria.unq.edu.ar/index.php/m/article/download/207/228">El simposio de Königsberg</a>. Giambattista Formica’s <a href="https://sites.units.it/episteme/L&amp;PS_Vol9No1/L&amp;PS_Vol9No1_2011_12_Formica.pdf">Almost von Neumann, Definitely Gödel</a> quotes the remark and the letters, and says who noticed. Hilbert’s address is <a href="https://mathweb.ucsd.edu/~williams/motiv/hilbert.html">translated here</a>, and its date is from <a href="https://en.wikipedia.org/wiki/David_Hilbert">Wikipedia</a>.</p>
+<p>Raymond Smullyan explained the theorem with a truthful printing machine in <cite>Gödel’s Incompleteness Theorems</cite>, and ours follows his idea with a different language. <a href="https://en.wikipedia.org/wiki/Quine%27s_paradox">Quine’s sentence</a> is from 1962. The pictures are <a href="https://github.com/mbrock/filnix/tree/main/pages/course/the-sentence">programs</a> that lay pastel strokes on paper with a grain, and your browser has just run them.</p>
+</div></section>
+
+</main>
+<script src="../../nanofil/dterm.js"></script>
+<script type="module" src="../paint.js"></script>
+<script type="module" src="slips.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+/* The tape of the chapter, its table of lines, and the machines to bet on. */
+.tape { display: flex; justify-content: center; margin: 0.6rem 0 0.9rem; border: solid var(--night); border-width: 1.5px 0; background: #fff9e6; }
+.tape span { flex: 1 1 0; min-width: 0; height: 3.6rem; display: grid; place-items: center; border-left: 1px solid #b9b3a4;
+  font: 1.7rem/1 var(--display-font); }
+.tape span:first-child { border-left: 0; }
+.tape .eye { position: relative; font-weight: 700; }
+.tape .eye::after { content: ""; position: absolute; inset: -9px -2px; border: 5px solid var(--blue); border-width: 0 5px; }
+.tape.small span { height: 2.4rem; font-size: 1.05rem; }
+.mind { margin: 1.1rem 0 0.7rem !important; font-size: 1.15rem; }
+.mind b { font: 700 1.5rem/1 var(--display-font); }
+.lines { list-style: none; margin: 0; padding: 0; }
+.lines li { margin: 0 0 0.35rem; text-align: left; }
+.course .lines button { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0 0.8rem; align-content: center; width: 100%; text-align: left; background: white; }
+.course .lines button:hover { background: #fff6cf; }
+.course button:disabled { opacity: 0.45; cursor: default; }
+.does { border-collapse: collapse; font: 0.95rem/1.3 var(--display-font); }
+.does :is(th, td) { padding: 0.35rem 0.8rem; border-bottom: 1px solid var(--rule); text-align: left; white-space: nowrap; }
+.does td { border-left: 5px solid transparent; }
+.does td.now { border-left-color: var(--blue); background: #fff6cf; }
+#count { font: 1rem/1.4 var(--display-font); font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+  .course .lines button { grid-template-columns: minmax(0, 1fr); }
+  .does { font-size: 0.86rem; }
+  .does :is(th, td) { padding: 0.35rem 0.5rem; }
+}
+.course .tape, .course #choose { scroll-margin-top: 4rem; }
+.story p + h2 { margin-top: 1.5em; }
+.excerpt .rq-body { overflow-y: hidden; }

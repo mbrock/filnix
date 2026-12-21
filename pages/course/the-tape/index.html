@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The tape · Filnix</title>
+<meta name="description" content="In 1935 Alan Turing asked what it is to follow a rule. The story in three pictures drawn by code, with a tape to work by hand, four machines to bet on, and the theorem in Rocq.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Old+Standard+TT:wght@400;700&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&amp;display=swap">
+<link rel="stylesheet" href="../../style.css">
+<link rel="stylesheet" href="../../nanofil/dterm.css">
+<link rel="stylesheet" href="../../nanofil/rocq/dterm-rocq.css">
+<link rel="stylesheet" href="../course.css">
+<link rel="stylesheet" href="tape.css">
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../../explainers/">Explainers</a><span class="crumb-sep">›</span><a class="crumb" href="../">The course</a><span class="crumb-sep">›</span><span class="crumb current">The tape</span></nav>
+  <span class="status-right"><a href="../../nanofil/rocq/course-Tape.html">Tape.v</a></span>
+</div></div>
+<main class="course">
+
+<section class="band sun"><div class="in">
+<h1>The tape</h1>
+<p class="lead">In the spring of 1935 Alan Turing heard a lecture about a method that nobody had found. To show that there was no such method, he first had to say what a method is.</p>
+</div></section>
+
+<figure class="scene" data-scene="meadow.js">
+<canvas role="img" aria-label="Late sun over a wide meadow with dark trees and a far church tower. A young runner lies on his back in the grass with one knee up. A strip of paper divided into squares crosses the whole field beside him. The pencil he holds upright is blue."></canvas>
+<figcaption><span>A meadow near Cambridge, in the summer of 1935. The scene is imagined, and so is the paper. In these pictures blue marks the place where somebody has to judge.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<p>Turing was twenty-two and had just become a fellow of King’s College, Cambridge. The lectures were Max Newman’s, on the foundations of mathematics. They covered Gödel’s theorem, which is the subject of <a href="../the-sentence/">The sentence</a>, and a problem of David Hilbert’s that was still open.</p>
+<p>Hilbert’s problem asked for a procedure. You would give it any statement written in the language of logic, and after a finite amount of work it would tell you whether the statement can be proved. It would need no insight, only patience. It was known by its German name, the <span lang="de">Entscheidungsproblem</span>, the decision problem.</p>
+<p>To find such a procedure would be to write it down, and then anybody could check it. To show that there is none is harder, because you have to speak about every procedure that anybody could ever write. For that you need to know what a procedure is.</p>
+<p>Turing had begun to run long distances after he won his fellowship. Years later he told his friend Robin Gandy that the main idea had come to him as he lay in the grass in Grantchester meadows that summer. Gandy wrote it down from memory, and it is the only source we have found for the story.</p>
+</div></section>
+
+<figure class="scene" data-scene="computers.js">
+<canvas role="img" aria-label="A dark hall at night with tall violet windows. Four people sit at desks in a row, each beside a yellow lamp. One long tape of squared paper passes from desk to desk. The nearest of them holds a blue pencil upright over one square."></canvas>
+<figcaption><span>In 1935 a computer was a person. These ones are imagined, and each of them does a small part of one long calculation.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<h2>What the computer needs</h2>
+<p>Many thousands of people then worked as computers. They calculated all day with pencil and paper, by fixed rules. Turing looked at such a person and took away everything the calculation could do without.</p>
+<p>The paper is divided into squares, like a child’s arithmetic book. It need not be a page, since a single row of squares will do, and that is a tape. At any moment the computer looks at a few squares, and one is enough. What goes on in the mind can be as rich as you like, but it can only matter by being one of a limited number of states. So the computer sees a symbol, is in a state, and the rules say what to write, which way to move, and which state to be in next.</p>
+<p>Turing added an argument for those who distrust states of mind. Suppose that the computer stops after every step and goes away. A note has to be left behind that says how to go on. The state is whatever the note must say.</p>
+<h2>Be the computer</h2>
+<p>Here is a tape and a complete set of rules. Your eye is on the square with the blue frame, and the state is a number. At each step pick the one line that begins with your state and the symbol you see. The line does the rest.</p>
+</div>
+<div class="story">
+<div class="tape" id="tape" role="img"></div>
+<p class="mind">Your state is <b id="mind">0</b>.</p>
+<ul class="lines" id="lines"></ul>
+<p class="verdict" id="told" aria-live="polite"></p>
+<div class="row"><button type="button" id="again">Another number</button></div>
+</div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>Nobody told you</h2>
+<p>If you followed the lines to the end, you added one to a number written in binary. None of the lines mentions a number. Someone who had never heard of adding would have done exactly as well, and someone who saw what was going on and jumped ahead would have been following a different rule.</p>
+<p>That is what it means here to follow a rule. Everything that has to be judged is judged in one glance at one square.</p>
+<p>The lines do always add one, for a number of any length, and that is a theorem about the table you have just used. It says that after some number of steps no line applies, and that the number on the tape is then one more than it was. The proof is ordinary mathematics, and a <a data-concept="proof-assistant">proof assistant</a> has checked it.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Tape" data-names="add_one add_one_adds_one"></div>
+</div></div></section>
+
+<section class="band"><div class="story">
+<h2>Does it stop?</h2>
+<p>The adding machine stops when it is done. Here are four more machines. Each starts on a blank tape in state 0, uses only blanks and ones, and stops when it comes to a state and a symbol for which it has no line. The entry “1, right, 2” means: write 1, move right, go on in state 2.</p>
+<p>Step through each one until you have an opinion, and bet. Then it runs until the bet is settled, if it can be settled.</p>
+</div>
+<div class="story">
+<div class="row" id="choose" role="group" aria-label="Which machine"></div>
+<div class="scroll" tabindex="0" role="region" aria-label="What the machine does"><table class="does" id="does"></table></div>
+<div class="tape small" id="strip" role="img"></div>
+<p class="mind" id="count"></p>
+<div class="row"><button type="button" id="one">One step</button><button type="button" id="twenty">Twenty steps</button><button type="button" id="reset">Start over</button></div>
+<div class="row"><button type="button" id="yes">I bet it stops</button><button type="button" id="no">I bet it never stops</button></div>
+<p class="verdict" id="won" aria-live="polite"></p>
+</div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>Watching is not enough</h2>
+<p>If a machine stops, you can find out by watching it for long enough. If it never stops, watching tells you nothing, because at every moment it could still be about to stop. You have to find a reason.</p>
+<p>The machine with four lines has a simple one. Only a zero could stop it, there is no zero on the tape, and no line writes one. The machine with eight lines works for 107 steps. In 1983 Allen Brady proved that no machine with four states and two symbols that starts on a blank tape and stops takes longer.</p>
+<p>The one with ten lines was found by Heiner Marxen and Jürgen Buntrock in 1989, and it stops after 47,176,870 steps. Whether any machine with five states runs longer before it stops was open until 2024, when a group of people working together online proved that none does. Their proof is checked by the same proof assistant that checks ours.</p>
+<p>The one with eleven lines is called Antihydra. It would stop only if a certain chain of whole numbers, each worked out from the last by a line of arithmetic, ever came to have more than twice as many odd members as even ones. The people who study it expect that this never happens, and nobody has a proof.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Tape" data-names="stops pacer_never_stops busy_stops_at_107"></div>
+</div></div></section>
+
+<section class="band"><div class="story">
+<h2>The tester</h2>
+<p>It would be good to have a machine that settles such bets. A table of lines can be written down as a row of zeros and ones, so it can be put on a tape. A <em>tester</em> would start on the text of any machine, always finish, and leave a 1 under its eye if that machine stops and something else if it does not.</p>
+<p>Suppose that somebody brings you one. It has a table too, and you can add lines to a table. Leave all its lines as they are. Wherever the tester would have stopped on a 1, add a line that walks to the right, and more lines that go on walking to the right for ever.</p>
+<p>Call the result the <em>opposite</em>. It does just what the tester does until the answer is there. If the answer is “it stops”, the opposite walks away and never stops. If the answer is “it does not stop”, the opposite stops.</p>
+</div></section>
+
+<figure class="scene" data-scene="walker.js">
+<canvas role="img" aria-label="Violet night over dark hills. A small walker with a yellow lantern goes to the right along a tape of squared paper that runs over hill after hill and gets smaller. Behind the walker a blue post stands beside the tape."></canvas>
+<figcaption><span>The tester’s answer was given at the blue post. The opposite has read it and walks on to the right for ever.</span><button type="button">Draw it again</button></figcaption>
+</figure>
+
+<section class="band"><div class="story">
+<p>Now put the opposite’s own text on the tape and start the opposite on it. First the tester inside it goes to work, and the question it has been given is whether the opposite stops on its own text. If it answers yes, the opposite walks away for ever, so the answer was wrong. If it answers no, the opposite stops at once, so the answer was wrong again. Whoever brought you the tester was mistaken about it.</p>
+<p>You have met this argument in <a href="../the-letter/">The letter</a>. There the librarian’s catalogue listed exactly the catalogues that do not list themselves, and it was made by flipping each catalogue’s answer about itself. Read “stops on the text of” for “lists”. The opposite stops on exactly the texts of the machines that do not stop on their own, and it is the blue row of that table again.</p>
+<p>There is one difference. Russell concluded that the wanted class does not exist. Here the opposite would exist as soon as the tester did, because we know how to build it, so it is the tester that does not exist.</p>
+</div></section>
+
+<section class="band field"><div class="in two"><div>
+<h2>What is assumed</h2>
+<p>The first theorem is about programs of any kind, and it assumes one thing in the line called <code>has_opposite</code>: for every program there is another that runs for ever where the first says yes and stops where the first says no. It assumes nothing about tapes, about how programs are written as texts, or about how clever a program may be.</p>
+<p>For our tables that assumption is not needed, because it is proved. The second box shows how the opposite is built, line by line, and the last theorem has nothing left to assume.</p>
+<p>That theorem is about one special question, whether a machine stops on its own text. A tester that could be asked about any machine and any tape would have to answer the special question too. To prove that step you need a machine that first makes a second copy of the text, and we have not built it here.</p>
+</div><div>
+<div class="dterm dterm-rocq" data-rocq="course-Tape" data-names="no_tester"></div>
+<div class="dterm dterm-rocq" data-rocq="course-Tape" data-names="opposite opposite_is_opposite no_machine_is_a_tester"></div>
+</div></div></section>
+
+<section class="band"><div class="story">
+<h2>What Turing proved</h2>
+<p>We have told the argument in its modern form. Turing’s machines were meant to print the digits of a number for ever, so for him the good machines were the ones that never get stuck, and he showed that no machine can tell which those are. He knew the short proof by flipping the answers, and he said that it might leave a reader feeling that something must be wrong. So he gave another. The question of stopping was put in 1952 by Stephen Kleene, and its name, the <em>halting problem</em>, comes from Martin Davis.</p>
+<p>Turing then went back to Hilbert. He showed how to write, in the language of logic, a statement that can be proved exactly when a given machine ever prints a given symbol. A procedure that decided every statement would therefore decide a question about machines that no machine decides. We have not proved this part here.</p>
+<p>One step in this is not a theorem about tables. We have shown that no <em>table of this kind</em> is a tester. To conclude that no procedure is, you have to agree that whatever a person can do by following rules can be done by such a table. Turing gave reasons, and the main one is the account above of what a person with a pencil needs. Gödel, who had not been convinced by earlier proposals, was convinced by this one.</p>
+<h2>The other way there</h2>
+<p>Turing gave Newman a typed draft in April 1936. Soon afterwards Newman received a paper from Alonzo Church in Princeton. Church had proved that Hilbert’s problem has no solution, and he had presented his results to the American Mathematical Society a year earlier. His proof does not mention machines. It uses a small language, the lambda calculus, in which there is nothing but functions applied to functions, and he proposed that what can be calculated is what can be written in it.</p>
+<p>Church was first, and Turing had known nothing of it. Newman wrote to Church that the paper had a “rather painful interest” for a young man who was about to publish. Turing’s paper reached the London Mathematical Society on 28 May. In August he added an appendix with an outline of a proof that Church’s language and his machines can calculate exactly the same things. He went to Princeton that year, and studied with Church.</p>
+<p>So two quite different descriptions of following a rule turned out to describe the same thing. Most people who have thought about it take that as another reason to believe that they are right.</p>
+</div></section>
+
+<section class="band sun"><div class="in">
+<p class="next">Next: <a href="../is-it-proved/">Is it proved?</a></p>
+<p>No machine can tell of every statement whether it has a proof. If somebody hands you the proof, a machine can check it, and the next page has one that does. Church’s little language comes back there, as the language the proofs are written in.</p>
+<h3>Sources</h3>
+<p>Turing’s paper is <a href="https://www.cs.virginia.edu/~robins/Turing_Paper_1936.pdf">On Computable Numbers, with an Application to the Entscheidungsproblem</a>. The squared paper and the note of instructions are in its section 9, and the argument about machines is in section 8. Robin Gandy’s memory of the meadow, the April draft and Newman’s letter are in his <a href="https://people.math.ethz.ch/~halorenz/4students/Literatur/TuringFullText.pdf">preface to the paper</a> in Turing’s collected works.</p>
+<p>The rest follows the Stanford Encyclopedia of Philosophy on <a href="https://plato.stanford.edu/entries/turing/">Turing</a> and on <a href="https://plato.stanford.edu/entries/church-turing/">the Church–Turing thesis</a>, and the MacTutor archive on <a href="https://mathshistory.st-andrews.ac.uk/Biographies/Turing/">his life</a> and <a href="https://mathshistory.st-andrews.ac.uk/Extras/Turing_running/">his running</a>. Joel David Hamkins and Theodor Nenu examine <a href="https://arxiv.org/abs/2407.00680">who proved what about halting</a>. The machines come from <a href="https://en.wikipedia.org/wiki/Busy_beaver">the busy beaver problem</a>, and the Busy Beaver Challenge has <a href="https://bbchallenge.org/">the proof of 2024</a> and <a href="https://wiki.bbchallenge.org/wiki/Antihydra">Antihydra</a>.</p>
+<p>The pictures are <a href="https://github.com/mbrock/filnix/tree/main/pages/course/the-tape">programs</a> that lay pastel strokes on paper with a grain, and your browser has just run them.</p>
+</div></section>
+
+</main>
+<script src="../../nanofil/dterm.js"></script>
+<script type="module" src="../paint.js"></script>
+<script type="module" src="hand.js"></script>
+<script type="module" src="bets.js"></script>
+</body>
+</html>
