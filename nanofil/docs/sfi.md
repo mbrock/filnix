@@ -182,7 +182,12 @@ For full parity and benchmark suites, [test-lower.sh](../anf/lower/native/test-l
 
 ## 7. Measured performance and verification results
 
-All measurements below were recorded on `swa` (AMD Ryzen 9 7950X3D).
+The measurements in this section come from `swa` (AMD Ryzen 9 7950X3D).
+Both commands in the table stop at assembly text. The separate
+[Emacs Comphack experiment](../../experiments/emacs-comphack-nanofil/README.md#native-sfi-runs-the-compiler-inside-emacs)
+also measures how long `shared-allocated` takes to assemble and link a
+loadable library inside Emacs. Its `rx` input is Emacs Lisp, whereas
+`rx.ir` here comes from PCRE2.
 
 ### Runtime performance
 

@@ -1,23 +1,27 @@
 # Comphack through nanofil, without a C frontend
 
-Fil-C Emacs compiles Lisp natively with Comphack, mbrock's native compiler
-in the [Emacs fork](https://github.com/mbrock/emacs) that `ports.nix`
-pins. Comphack takes the LIMPLE that Emacs's `comp.el` makes of a file,
-writes it out as C, and has Fil-C clang compile that C at `-O1` into an
-ELN, a shared object that `comp.c` loads. This experiment writes the same
-LIMPLE as [nanofil](../../nanofil/README.md)'s IR instead and lets
-nanofil's backend make the ELN, so no C frontend runs.
+Fil-C Emacs uses Comphack to compile Lisp into native code. In the
+[Emacs fork](https://github.com/mbrock/emacs) that `ports.nix` pins,
+Emacs first translates Lisp into an intermediate language called LIMPLE.
+Comphack writes that program as C. Fil-C clang then compiles the C at
+`-O1` into an ELN, a shared object that Emacs loads.
+
+This experiment translates the same LIMPLE into [nanofil](../../nanofil/README.md)
+IR. Nanofil makes the ELN without running a C frontend.
 
 [comphack-nanofil.el](comphack-nanofil.el) is the emitter, about 700
 lines. It keeps everything else of Comphack: the LIMPLE extraction, the
 names of anonymous functions, the relocation tables, the layout of the
 freloc link table and the data blobs. `comp.c`'s loader therefore finds
-the same symbols in either ELN. Frame slots become 8-byte stack objects,
-which nanofil's promotion puts in registers, except in functions with a
-`condition-case` or `catch`, whose `setjmp` keeps them in memory. The
-emitter inlines the same primitives as Comphack's C (`car`, `cdr`,
-`setcar`, `setcdr`, `consp`, `1+`, `1-`, negation, the fixnum fast path of
-`numberp` and `integerp`, and the quit counter).
+the same symbols in either ELN.
+
+The emitter gives each frame slot eight bytes on the stack. Nanofil
+usually moves those slots into registers. A function with `condition-case`
+or `catch` uses `setjmp`, so its slots stay in memory.
+
+Like Comphack, the emitter inlines list operations (`car`, `cdr`, `setcar`,
+`setcdr` and `consp`), increment, decrement, negation and the quit counter.
+It also inlines the fixnum fast path of `numberp` and `integerp`.
 
 The emitter can hand its IR to nanofil in two ways:
 
@@ -33,19 +37,178 @@ The emitter can hand its IR to nanofil in two ways:
 ## Running it
 
 ```sh
-./run.sh                    # all 106 files of lisp/emacs-lisp, about an hour on swa
+./run.sh                    # all 106 files of lisp/emacs-lisp
 FILES="seq rx" ./run.sh     # a few files and their tests
 STEPS=time ./run.sh         # one step again
 ```
 
-`run.sh` builds Fil-C Emacs, its source, `nanofil-backend` and libnanofil
-from the flake, builds the module, compiles the emitter natively with the
-C path, and then has [drive.el](drive.el) compile, test and time each
-mode in its own Emacs. [summarize.py](summarize.py) prints the tables
-below from the logs. The modes are `c1` (Comphack's C with one clang job),
-`nf`, `nl`, and `base`, the ELNs that the Emacs build installed.
+The experiment uses two controls. In `base`, Emacs uses its installed
+libraries. In `c1`, Comphack compiles each library with one clang job.
+The script starts a fresh Emacs process for each run of [drive.el](drive.el).
 
-## Results
+`run.sh` builds Emacs and both backends from the flake. It builds the
+module and compiles the emitter through C. Use a fresh `CNF_WORK` for
+each build so a failed job cannot leave an old ELN for the tests to load.
+
+[summarize.py](summarize.py) adds the time each file took from simplified
+LIMPLE to ELN. It excludes `bench-lib.el`, Emacs startup and LIMPLE
+extraction. Parallel jobs overlap, so the sum exceeds elapsed build time.
+Check the logs for missing results. The summary compares only files that
+compiled in every mode and tests that returned results.
+
+## 2026-12-25: Fil-C Emacs in an Amp orb
+
+I ran Filnix `af72cfac` with the pinned Emacs 30.1 fork (`5b417a53`)
+on a Linux x86-64 orb with 16 virtual CPUs (Intel Xeon at 2.60 GHz)
+and 31 GiB of RAM. Eight files could compile at once. Other builds and
+probes ran concurrently, so compare paths within a run rather than
+attributing a change since the swa run to a compiler optimization.
+
+Both `c1` and `nf` compiled all 106 libraries. `c1` took 1,378.9 s
+and produced 72.1 MB of ELNs. `nf` took 269.2 s (20% of `c1`) and
+produced 111.6 MB. Elisp spent 73.1 s writing IR, the OCaml backend
+took 146.1 s, GNU as took 38.8 s and linking took 10.6 s.
+
+### Ordinary libnanofil compiled 98 of 106 libraries
+
+The first pass through `nl` took 65 min 31 s of elapsed time, including
+startup, extraction, failed jobs and the benchmark helper. These sums
+cover only the 98 libraries that all three paths compiled successfully:
+
+| Path | Summed seconds | Relative to C | ELNs (MB) |
+| --- | ---: | ---: | ---: |
+| `c1` | 661.3 | 1.00 | 42.5 |
+| `nf` | 146.0 | 0.22 | 63.0 |
+| `nl` | 15,963.9 | 24.14 | 60.7 |
+
+The module call alone took 15,928.3 s. Elisp spent 35.0 s making IR
+and 0.6 s writing the images. `comp` exhausted the 2³⁰-word arena.
+Seven files overflowed the compiler's stack: `byte-opt`, `bytecomp`,
+`cl-macs`, `comp-cstr`, `edebug`, `ert` and `package`.
+
+Retries brought the total to 102 of 106. A 512 MiB fiber stack let
+`cl-macs`, `comp-cstr` and `edebug` finish, but `bytecomp` ran out of
+arena space. `byte-opt` finished with a 1 GiB stack and a 2³¹-word arena.
+I excluded these retries from the table.
+
+Two build checks affected reproduction. The backend check could not
+find `coqc` during its parser test, so `run.sh` now takes the executable
+from that check's `backendBuild`. The library check exhausted its default
+arena in the regex stress test. With `ANF_SLAB=1073741824` it passed
+all three rounds on 54 IR fixtures and 19 regex inputs under both nursery
+sizes. The library was byte-identical to the one I used from the build
+directory. The script now gives the check that larger arena.
+
+### Native SFI runs the compiler inside Emacs
+
+The ordinary `nl` module runs the Gallina backend lowered through
+`AnfLower` to checked Fil-C code. [Native SFI](../../nanofil/docs/sfi.md)
+instead compiles that backend with `AnfNative`. Both still produce
+Fil-C ELNs. I saved the IR from a separate pass of the same Comphack
+emitter and measured two different commands:
+
+- `compile-allocated` stops at assembly. On all 106 files, the standalone
+  `--native-sfi` driver from [bench-backend.sh](../../nanofil/anf/lower/native/bench-backend.sh)
+  matched OCaml's assembly byte for byte. I alternated which executable
+  ran first, starting a fresh process for each file. Summing elapsed
+  times including file I/O gave 208.0 s for SFI and 136.7 s for OCaml.
+  This excludes Elisp, assembly, linking and the Fil-C entry bridge.
+  I used the native shim's `stdfil.h` as a forced include because the
+  native build otherwise lacked a declaration for `zgetlower`.
+- To measure the cost of producing a library that Emacs can load, I
+  asked both modules to assemble and link the code as well. This is
+  the `shared-allocated` command.
+
+To let Emacs call the native compiler without starting another process,
+I built it as a shared library with `anf-lower --native-sfi-so`. I routed
+a second copy of the Emacs module through the [prototype bridge](../../nanofil/anf/lower/sfi_door/filc_sfi_door.c)
+using command 3. I raised the bridge's arena from 2²⁸ to 2³⁰ words so
+both compilers had the same space.
+
+One Emacs process called both modules on identical IR strings, alternating
+which went first. Each time below covers one call, including string copies,
+assembly and linking, but excludes reading IR, writing the ELN and comparing
+bytes. Every returned image matched OCaml `shared-allocated` on that input.
+
+| Emacs input | IR bytes | ordinary `nl` | native SFI |
+| --- | ---: | ---: | ---: |
+| `rx.el`, first call including initialization | 1,174,174 | 305.71 s | 92.19 s |
+| `benchmark.el`, warm | 122,365 | 34.95 s | 9.27 s |
+| `seq.el`, warm | 546,850 | 191.43 s | 51.42 s |
+| `rx.el`, warm | 1,174,174 | 343.24 s | 92.47 s |
+
+The first SFI call includes the time to verify and load the 5,047,272-byte
+backend. I did not time verification separately. The SFI guide uses the
+name `rx.ir` for PCRE2. Here `rx` means the Emacs library.
+
+In another Emacs process the bridge returned two matching `rx` images,
+then trapped with `SIGILL` on `comp.el`. That left the full cost of
+linking all 106 ELNs through SFI unknown.
+
+The cost of making the ELN deserves a separate measurement. On Emacs `rx`,
+the standalone native driver took 1.43 s for `compile-allocated` and
+77.27 s for `shared-allocated`. In a separate diagnostic build I counted
+entries to [Encode.v](../../nanofil/rocq/backend/Encode.v)'s `reg_table`
+in the generated assembly. The first command made zero calls and the
+second made 315,837, still producing the same bytes. This counts repeated
+work without assigning the entire time difference to it.
+
+### What Emacs ran
+
+The timing harness loads `bytecomp`, so I could not time the `nl` set.
+For a separate control (`ref`), I ran the OCaml backend's `shared-allocated`
+command on the saved IR for all 106 libraries and `bench-lib`. This tests
+code from nanofil's own assembler and linker without running either
+libnanofil or the SFI bridge.
+
+Across 11 workloads, the geometric mean of the time relative to `c1`
+was 1.040 for `nf` and 1.056 for `ref`. The table shows median seconds
+over five interleaved rounds. Each timer starts after loading the ELNs
+and collecting garbage. In `base`, the synthetic workloads use `c1`'s
+`bench-lib` because Emacs does not ship that library.
+
+| Workload | base | c1 | nf | ref |
+| --- | ---: | ---: | ---: | ---: |
+| byte-compile 7 files | 0.953 | 1.174 | 1.142 | 1.190 |
+| cl-sort | 1.688 | 1.704 | 1.758 | 1.770 |
+| seq | 1.198 | 1.269 | 1.231 | 1.228 |
+| cl-seq | 6.755 | 3.370 | 3.842 | 3.865 |
+| rx | 0.222 | 0.177 | 0.183 | 0.196 |
+| fib | 0.681 | 0.699 | 0.622 | 0.616 |
+| loop | 1.086 | 1.097 | 1.377 | 1.476 |
+| list | 1.554 | 1.559 | 1.637 | 1.652 |
+| assq | 0.770 | 0.770 | 0.780 | 0.782 |
+| catch | 0.118 | 0.122 | 0.115 | 0.113 |
+| string | 1.004 | 1.018 | 1.218 | 1.206 |
+
+### Where the tests agree
+
+Emacs reported 1,226 ERT results from 59 of the 63 libraries with tests.
+`c1`, `nf` and `ref` agreed on every result: 1,121 passed, 102 failed and
+3 skipped. The installed libraries passed 19 more tests: 17 in `edebug`
+and one each in `copyright` and `shadow`. The harness loads each new
+ELN over the installed library, as in the December 8 run.
+
+The 102 libraries that `nl` compiled yielded 1,027 results. All matched
+`c1`: 979 passed, 46 failed and 2 skipped. The four missing libraries
+account for the other 199 tests: `bytecomp`, `comp`, `ert` and `package`.
+
+The `bytecomp` suite accounted for 55 failures in all four modes.
+Tests such as `bytecomp-defsubst` tried to write beside their source
+in the read-only Nix store. I reran the suite from a writable copy of
+the test directory. In each mode 99 tests passed and one skipped.
+
+Four suites returned no results even with the installed libraries.
+The harness expects each library to provide a feature with the same
+name. That fails for `byte-run`, `float-sup` and `lisp`.
+
+The fourth suite, `tabulated-list`, stopped in Emacs's sort routine.
+I ran its tests individually in all five modes, including `base`.
+Three passed each time. The fourth, `tabulated-list-groups-with-path`,
+always triggered a Fil-C trap in `binarysort` at `sort.c:253`.
+I excluded these probes from the totals.
+
+## 2026-12-08: swa
 
 These are from swa on 2026-12-08, with 8 files compiling at a time.
 
@@ -56,8 +219,7 @@ a library's ELN again over the library Emacs has already loaded. That
 breaks 19 tests of edebug, copyright and shadow the same way in all
 three modes, so they pass only in `base`.
 
-The compile time is the wall time after LIMPLE extraction, which all
-modes share:
+The compile time sums the per-file wall times after LIMPLE extraction:
 
 | mode | time | of c1 | ELNs | peak memory |
 | --- | ---: | ---: | ---: | ---: |

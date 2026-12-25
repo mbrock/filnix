@@ -24,6 +24,10 @@ for m in ['c1', 'nf', 'nl']:
 if comp:
     names = sorted(set.intersection(*[set(d) for d in comp.values()]) - {'bench-lib'})
     print(f'## Compile: {len(names)} files compiled by every mode\n')
+    for m, d in comp.items():
+        missing = set().union(*comp.values()) - set(d)
+        if missing:
+            print(f'{m} missing:', *sorted(missing))
     base = sum(comp['c1'][n][0] for n in names) if 'c1' in comp else None
     for m, d in comp.items():
         t = sum(d[n][0] for n in names)
@@ -37,7 +41,7 @@ if comp:
 
 # Tests: every test's result in each mode, and the tests where they differ.
 res = {}
-for m in ['base', 'c1', 'nf', 'nl']:
+for m in ['base', 'c1', 'nf', 'nl', 'ref']:
     p = path(f'test-{m}.log')
     if p:
         res[m] = {(t[2], t[3]): t[4] for t in (l.split() for l in open(p)) if t and t[0] == 'TEST'}
@@ -46,12 +50,18 @@ if res:
     for m, d in res.items():
         print(m, len(d), dict(collections.Counter(d.values())))
     keys = set().union(*res.values())
-    diffs = [k for k in sorted(keys) if len({d.get(k, 'missing') for d in res.values()}) > 1]
-    same = [k for k in diffs if len({res[m].get(k, 'missing') for m in res if m != 'base'}) == 1]
+    common = set.intersection(*(set(d) for d in res.values()))
+    print(f'{len(common)} tests reported in every mode')
+    for m, d in res.items():
+        missing = collections.Counter(lib for lib, _ in keys - set(d))
+        if missing:
+            print(f'{m} missing tests:', dict(sorted(missing.items())))
+    diffs = [k for k in sorted(keys) if len({d[k] for d in res.values() if k in d}) > 1]
+    same = [k for k in diffs if len({d[k] for m, d in res.items() if m != 'base' and k in d}) == 1]
     print(f'{len(diffs)} tests differ between modes; {len(same)} of them only from base')
     for k in diffs:
         if k not in same:
-            print('DIFF', k, {m: d.get(k, 'missing') for m, d in res.items()})
+            print('DIFF', k, {m: d[k] for m, d in res.items() if k in d})
 
 # Runtime: the median of the rounds, and the ratio to c1.
 p = path('time.log')
@@ -61,16 +71,20 @@ if p:
         x = l.split()
         if len(x) == 4 and x[0] == 'TIME':
             t[(x[1], x[2])].append(float(x[3]))
-    modes = [m for m in ['base', 'c1', 'nf', 'nl'] if any(k[0] == m for k in t)]
+    modes = list(dict.fromkeys(m for m, _ in t))
+    compared = [m for m in modes if m not in ('base', 'c1') and 'c1' in modes]
     works = list(dict.fromkeys(w for _, w in t))
     print('\n## Runtime: median seconds\n')
-    print(f"{'workload':14}" + ''.join(f'{m:>8}' for m in modes) + '   nf/c1   nl/c1')
+    print(f"{'workload':14}" + ''.join(f'{m:>8}' for m in modes) + ''.join(f'{m:>5}/c1' for m in compared))
     ratios = collections.defaultdict(list)
     for w in works:
+        if len({len(t[m, w]) for m in modes}) != 1:
+            print(f'{w}: incomplete rounds, skipping', {m: len(t[m, w]) for m in modes})
+            continue
         med = {m: st.median(t[(m, w)]) for m in modes}
-        for m in ('nf', 'nl'):
+        for m in compared:
             ratios[m].append(med[m] / med['c1'])
         print(f'{w:14}' + ''.join(f'{med[m]:8.3f}' for m in modes)
-              + f"   {med['nf'] / med['c1']:5.2f}   {med['nl'] / med['c1']:5.2f}")
+              + ''.join(f'{ratios[m][-1]:8.2f}' for m in compared))
     for m, r in ratios.items():
         print(f'{m}: geometric mean {math.exp(sum(map(math.log, r)) / len(r)):.3f} of c1')
