@@ -56,7 +56,57 @@ extraction. Parallel jobs overlap, so the sum exceeds elapsed build time.
 Check the logs for missing results. The summary compares only files that
 compiled in every mode and tests that returned results.
 
-## 2026-12-25: Fil-C Emacs in an Amp orb
+## 2026-12-25: Sharing the encoder tables
+
+The assembler used to rebuild two dictionaries as it read instructions.
+One maps register names to numbers and widths. The other tells the
+assembler how to encode each mnemonic. The OCaml compiler already shared
+these values, but the λANF build repeated the work. [Encode.v](../../nanofil/rocq/backend/Encode.v)
+now passes both tables into the loop once per object.
+
+I replayed the same Emacs `rx.el` IR on the same Xeon orb as below.
+These are wall seconds for two runs of the standalone native SFI driver
+with `shared-allocated`, including startup and file I/O. I ran the second
+set in reverse order. All six ELNs were byte-identical.
+
+| Tables shared | First run | Second run |
+| --- | ---: | ---: |
+| Neither | 92.80 | 88.77 |
+| Registers only | 69.52 | 74.14 |
+| Registers and instruction forms | 2.13 | 2.38 |
+
+Sharing the instruction forms saved most of the time. Peak resident
+memory fell from 854 MiB to 240 MiB with both tables shared.
+
+I also repeated the paired Emacs module calls described below. Each
+cell is one `shared-allocated` call in seconds. The first SFI call
+includes verification and loading of the 5,043,176-byte backend.
+Every image matched the OCaml reference byte for byte.
+
+| Input | Ordinary before | Ordinary after | SFI before | SFI after |
+| --- | ---: | ---: | ---: | ---: |
+| `rx.el`, first call | 305.71 | 8.87 | 92.19 | 10.09 |
+| `benchmark.el`, warm | 34.95 | 0.65 | 9.27 | 0.26 |
+| `seq.el`, warm | 191.43 | 4.78 | 51.42 | 1.45 |
+| `rx.el`, warm | 343.24 | 8.24 | 92.47 | 2.47 |
+
+Both modules produced all 106 libraries from saved IR. Every ELN matched
+the OCaml reference, including `comp.el`, which previously trapped in
+the SFI bridge. The images totalled 108,191,216 bytes per backend.
+
+The SFI calls took 312.0 s in one Emacs process, including the first
+verification. Ordinary libnanofil took 1,158.4 s summed over calls in
+fresh Emacs processes, some running concurrently. These totals exclude
+Emacs startup, generating and reading IR, writing ELNs and comparing
+bytes. Use the paired calls above to compare the two modules under the
+same conditions.
+
+I built ordinary libnanofil locally from the same λANF as the SFI driver.
+For the full replay I used a 512 MiB fiber stack and a 2³⁰-word arena.
+`run.sh` now uses these settings for Emacs. The Nix library check also
+passed with its default arena, so the script no longer overrides it.
+
+## 2026-12-25: Fil-C Emacs before sharing the tables
 
 I ran Filnix `af72cfac` with the pinned Emacs 30.1 fork (`5b417a53`)
 on a Linux x86-64 orb with 16 virtual CPUs (Intel Xeon at 2.60 GHz)
@@ -97,7 +147,7 @@ from that check's `backendBuild`. The library check exhausted its default
 arena in the regex stress test. With `ANF_SLAB=1073741824` it passed
 all three rounds on 54 IR fixtures and 19 regex inputs under both nursery
 sizes. The library was byte-identical to the one I used from the build
-directory. The script now gives the check that larger arena.
+directory.
 
 ### Native SFI runs the compiler inside Emacs
 

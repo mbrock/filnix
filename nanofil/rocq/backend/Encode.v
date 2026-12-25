@@ -271,8 +271,11 @@ Fixpoint flat (e : expr) : option (option string * Z) :=
       end
   end.
 
+Section DecodeOperands.
+Variable regs : smap reg.
+
 Definition gp64 (r : string) : option Z :=
-  match sm_find r reg_table with
+  match sm_find r regs with
   | Some (mkreg n C64) => Some n
   | _ => None
   end.
@@ -287,7 +290,7 @@ Definition sib_scale (s : Z) : option Z :=
 Fixpoint dec (o : operand) : option opnd :=
   match o with
   | OImm e => match flat e with Some (None, n) => Some (PImm n) | _ => None end
-  | OReg r => option_map PReg (sm_find r reg_table)
+  | OReg r => option_map PReg (sm_find r regs)
   | OMem (LInt d) b => option_map (fun n => PMem false (MBase d n None)) (gp64 b)
   | OMemIndex (LInt d) b i =>
       match gp64 b, gp64 i with
@@ -319,6 +322,8 @@ Fixpoint dec_all (os : list operand) : option (list opnd) :=
       | _, _ => None
       end
   end.
+
+End DecodeOperands.
 
 (** ## Items *)
 
@@ -1127,6 +1132,10 @@ Definition tpoff_syms (os : list opnd) : list string :=
 
 Definition line_text (l : line) : string := String.concat "" (line_parts l []).
 
+Section EncodeLines.
+Variable regs : smap reg.
+Variable forms : smap form.
+
 (** One line, or the text of the line it cannot take. *)
 Definition step (st : pstate) (l : line) : pstate + string :=
   match l with
@@ -1137,7 +1146,7 @@ Definition step (st : pstate) (l : line) : pstate + string :=
   | Label _ => inr (line_text l)
   | Fixed m => inl (add_item st (IBytes (fixed_bytes m) []) false)
   | Ins op suffix os =>
-      match sm_find (mnemonic op suffix) form_table, dec_all os with
+      match sm_find (mnemonic op suffix) forms, dec_all regs os with
       | Some f, Some ps =>
           match encode_form (need_plt st) f ps with
           | Some it =>
@@ -1209,7 +1218,13 @@ Fixpoint steps_runs (fuel : nat) (st : pstate) (ls : list line) : pstate + strin
   | _, _ => inl st
   end.
 
-Definition steps (st : pstate) (ls : list line) : pstate + string := steps_runs (length ls) st ls.
+End EncodeLines.
+
+(** The λANF backend can rebuild a constant map each time it looks up
+    a name. Passing both maps into the loop shares them across all the
+    instructions in one object. *)
+Definition steps (st : pstate) (ls : list line) : pstate + string :=
+  steps_runs reg_table form_table (length ls) st ls.
 
 (** ## Placing the items *)
 

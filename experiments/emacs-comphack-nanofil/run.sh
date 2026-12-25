@@ -19,19 +19,17 @@ mkdir -p "$work/out" "$work/corpus" "$work/logs"
 
 cd "$root"
 for b in emacs:pkgsFilc.emacs src:pkgsFilc.emacs.src filcc:filcc-staging \
-         backend:checks.x86_64-linux.nanofil-backend.backendBuild; do
+         backend:checks.x86_64-linux.nanofil-backend.backendBuild lib:checks.x86_64-linux.nanofil-anf-lib; do
   nix build -o "$work/out/${b%%:*}" ".#${b#*:}"
 done
-# The library's regex stress test exhausts the default 2^28-word slab.
-nix build -o "$work/out/lib" --impure --expr \
-  '(builtins.getFlake (toString ./.)).checks.x86_64-linux.nanofil-anf-lib.overrideAttrs { ANF_SLAB = "1073741824"; }'
 nix build -o "$work/out/binutils" --impure --expr \
   '(import (builtins.getFlake (toString ./.)).inputs.nixpkgs { system = "x86_64-linux"; }).binutils-unwrapped'
 
 export CNF_WORK=$work CNF_SRC=$work/out/src
 export NANOFIL_BACKEND=$work/out/backend/bin/nanofil-backend NANOFIL_AS=$work/out/binutils/bin/as
-# Use the same arena as the gate unless the caller requests more.
+# Large Emacs libraries need more room than the library's own fixtures.
 export ANF_SLAB=${ANF_SLAB:-$((1 << 30))}
+export ANF_FIBER_MB=${ANF_FIBER_MB:-512}
 export CNF_MODULE=$work/comphack-nanofil-module.so CNF_EMITTER=$work/comphack-nanofil.eln
 # Fil-C sizes the main stack from this limit; Comphack's build raises it too.
 ulimit -S -s 65536
