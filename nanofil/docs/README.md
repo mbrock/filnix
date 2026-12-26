@@ -48,6 +48,8 @@ about it.
   CertiRocq's λANF directly to nanofil IR over a 32-bit integer arena,
   so pure Gallina modules share the checked IR and backend without C++
   or per-cell capabilities.
+- [Using nanofil from a JIT](jit.md): how to compile small functions in
+  process and where Ruby's SJIT can hand off checked integer arithmetic.
 - [Proof-certified SFI for arena-confined code](sfi.md): compiling
   arena-confined code through a standalone 32-bit SFI IR into structured
   x86-64 lines, certifying memory isolation with a Rocq-proved verifier,

@@ -3,9 +3,10 @@
 libnanofil is nanofil's Gallina backend as a Fil-C shared library, and
 it is the in-process half of milestone M4 of
 [lambda-anf.md](../../docs/lambda-anf.md). A Fil-C program links it,
-hands it a module of IR text or the bytecode of a PCRE2 pattern, and
-gets back assembly or a shared object without starting a process. The
-program can then load that shared object into itself.
+hands it a module as IR text or [NFB bytes](../../docs/nfb.md), or the
+bytecode of a PCRE2 pattern, and gets back assembly or a shared object
+without starting a process. The program can then load that shared object
+into itself. [Using nanofil from a JIT](../../docs/jit.md) gives an example.
 
 The library holds the program that [../backend](../backend/README.md)
 builds as a command. That program reads IR text, compiles it with the
@@ -18,26 +19,36 @@ of [nanofil/anf](../).
 
 ## The interface
 
-[nanofil.h](nanofil.h) declares three functions:
+[nanofil.h](nanofil.h) declares four functions:
 
 ```c
 int nanofil_compile_ir(int command, const char *ir, size_t ir_len,
                        char **out, size_t *out_len);
+int nanofil_compile_nfb(int command, const void *nfb, size_t len,
+                        char **out, size_t *out_len);
 int nanofil_compile_regex(const char *terms, size_t terms_len,
                           char **out, size_t *out_len);
 void *nanofil_load(const void *image, size_t len);
 ```
 
-The command is `NANOFIL_COMPILE`, `NANOFIL_COMPILE_PROMOTED` or
-`NANOFIL_COMPILE_ALLOCATED` for assembly text, or
-`NANOFIL_SHARED_ALLOCATED` for the bytes of a shared object. For a
-shared object, the library assembles the lines of `compile-allocated`
-with [Encode.v](../../rocq/backend/Encode.v) and links them with
-[Elf.v](../../rocq/backend/Elf.v), as `nanofil-backend shared-allocated`
-does. `NANOFIL_OBJECT_ALLOCATED` gives the object as the gate's text.
+`nanofil_compile_ir` reads text. `nanofil_compile_nfb` reads the bytes
+that `nanofil encode-input input.ir output.nfb` writes. Pass the length
+in bytes, including any zero bytes. The reader rejects partial words.
+It uses the same reader as `compile-nfb`, without re-encoding the module
+to check for canonical form. Both interfaces validate the resulting IR.
+
+For assembly text, use `NANOFIL_COMPILE`, `NANOFIL_COMPILE_PROMOTED`,
+`NANOFIL_COMPILE_ALLOCATED` or `NANOFIL_COMPILE_COMBINED`. The last
+two allocate registers. The combined command also runs `CMCombined`,
+which can reuse an earlier access check. `NANOFIL_SHARED_ALLOCATED`
+and `NANOFIL_SHARED_COMBINED` assemble the corresponding lines with
+[Encode.v](../../rocq/backend/Encode.v) and link them with
+[Elf.v](../../rocq/backend/Elf.v). `NANOFIL_OBJECT_ALLOCATED` gives
+the object as the gate's text.
+
 The function returns the status that
 `nanofil-backend` exits with: 0 when `*out` holds the output, 1 when
-the module is refused or the text cannot be read, and 3 when the module
+the module is refused or the input cannot be read, and 3 when the module
 is outside the compiler. It returns -1 when the arena or the output
 cannot be allocated, and then `*out` is NULL. For statuses 1 and 3,
 `*out` holds the reason without the `nanofil-backend: ` prefix that the
@@ -141,12 +152,16 @@ for `driver.c`.
 
 ## Files
 
-- `nanofil.h` declares the interface.
+- `nanofil.h` declares the interface. `nanofil_fixnum.h` emits IR for
+  checked arithmetic on tagged integers. `test_fixnum.c` shows how to
+  supply the success and overflow blocks.
 - `libnanofil.c` keeps the arena and the mutex, calls `run`, and
   loads shared objects.
 - `test_lib.c` is the gate's driver. It loads the library with the
-  fixtures and compiles each of them with the five IR commands, in
-  rounds that alternate their order. `--regex` does the same with
+  fixtures and compiles each of them with the five original IR commands,
+  in rounds that alternate their order. `--jit` compares text and NFB
+  on `twice.ir` with every IR command and calls the combined code.
+  `--regex` does the same as the fixture loop with
   files of pattern terms. `--load` loads each one's shared object,
   closes every other one, and requires a new handle for each, which
   fails when an image is given an earlier image's object.
@@ -170,12 +185,13 @@ It also runs by hand from the repository's root, as the gate of
 
 ```sh
 nix build -o /tmp/filcc .#filcc-staging
+# Set SWIPL to the SWI-Prolog executable if swipl is not on PATH.
 nix-shell nanofil/anf/lower/shell.nix --run \
   'python3 nanofil/tests/watch.py --label lib-gate --timeout 5400 -- nanofil/anf/lib/run.sh'
 ```
 
 The gate compiles every IR fixture of `tests/filc` and
-`rocq/backend/tests` with the five IR commands, three times over in one
+`rocq/backend/tests` with the five original IR commands, three times over in one
 process and one arena. Each compile must return the status that the
 OCaml build of `nanofil-backend` exits with and give the same reason.
 When the status is 0, the output must be the same assembly, object
