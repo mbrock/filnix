@@ -266,8 +266,10 @@ Definition concat_bytes (ss : list osec) : list Z * list (string * Z) :=
                (bs ++ repeat 0 (Z.to_nat (start - zlen bs)) ++ os_bytes s, offs ++ [(os_name s, start)]))
             ss ([], []).
 
-(** The shared object of [o], or why it cannot be linked. *)
-Definition so_image (o : obj) : list Z + string :=
+(** Each chunk gives the number of zero bytes before its contents and
+    the contents themselves. The library can then write the gaps between
+    segments without building a list cell for every byte of padding. *)
+Definition so_chunks (o : obj) : list (nat * list Z) + string :=
   match find (fun s => negb (known_sec (os_name s))) (ob_secs o) with
   | Some s => inr (("the section " ++ os_name s)%string)
   | None =>
@@ -399,15 +401,15 @@ Definition so_image (o : obj) : list Z + string :=
     else if String.eqb n ".got" then q_bytes q
     else if existsb (String.eqb n) [".rodata"; ".text"; ".data.rel.ro"; ".data"] then patched n
     else q_bytes q in
-  (* The file: each section's bytes at its address, then .shstrtab and
-     the section headers. *)
+  (* Start after the ELF and program headers, at the same offset that
+     [place_secs] used for the first section. *)
   let '(body_rev, file_end) :=
-    fold_left (fun (acc : list (list Z) * Z) q =>
+    fold_left (fun (acc : list (nat * list Z) * Z) q =>
                  let '(chunks, len) := acc in
                  if q_type q =? 8 then acc
                  else let c := content q in
-                      (c :: zeros (a (q_name q) - len) :: chunks, a (q_name q) + zlen c))
-              layout ([], 0) in
+                      ((Z.to_nat (a (q_name q) - len), c) :: chunks, a (q_name q) + zlen c))
+              layout ([], headers) in
   let '(shstr, shoffs) := strtab (shnames ++ [".shstrtab"]) in
   let shstr_off := file_end in
   let shoff := align_up (shstr_off + zlen shstr) 8 in
@@ -449,8 +451,15 @@ Definition so_image (o : obj) : list Z + string :=
                         (q_info q) (q_align q) (q_entsize q)) layout
     ++ shdr (name_off shoffs ".shstrtab") 3 0 0 shstr_off (zlen shstr) 0 0 1 0 in
   let head := ehdr ++ phdrs in
-  let body := join_rev body_rev in
-  inl (join_rev [shdrs; zeros (shoff - (shstr_off + zlen shstr)); shstr;
-                 skipn (Z.to_nat (zlen head)) body; head])
+  inl ((0%nat, head) :: rev_append body_rev
+         [(0%nat, shstr); (Z.to_nat (shoff - (shstr_off + zlen shstr)), shdrs)])
   end
+  end.
+
+(** The OCaml driver and the SFI checker take a flat list of bytes.
+    Accumulate the image backwards so that large sections use constant stack. *)
+Definition so_image (o : obj) : list Z + string :=
+  match so_chunks o with
+  | inl cs => inl (rev' (fold_left (fun acc '(pad, bs) => rev_append bs (zeros_onto pad acc)) cs []))
+  | inr why => inr why
   end.

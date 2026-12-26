@@ -100,19 +100,40 @@ Fixpoint all_lines_rev (ps : list (unit -> option (list (list line)))) (acc : li
       end
   end.
 
-(** Bytes as the strings of a stream, 4096 bytes to a part. A part is
-    cut with Encode.v's loops, as the stdlib's [firstn] and [map] are
-    as deep as the part is long in the λANF build. *)
-Fixpoint byte_parts (fuel : nat) (bs : list Z) : parts :=
-  match fuel with
-  | O => []
-  | S fuel' =>
-      match bs with
-      | [] => []
-      | _ => string_of_list_ascii (map_tr (fun b => ascii_of_N (Z.to_N b)) (take 4096 bs))
-               :: byte_parts fuel' (skipn 4096 bs)
+(** Walk a section once, keeping both the characters of the current
+    part and the finished parts in reverse order. [string_of_rev] fills
+    a string from the end when the part reaches 4096 bytes. *)
+Fixpoint byte_parts (bs : list Z) (room : nat) (rev : list ascii) (acc : parts) : parts :=
+  match bs with
+  | [] => match rev with [] => acc | _ => string_of_rev rev :: acc end
+  | b :: rest =>
+      let c := ascii_of_N (Z.to_N b) in
+      match room with
+      | O => byte_parts rest 4095 [c] (string_of_rev rev :: acc)
+      | S n => byte_parts rest n (c :: rev) acc
       end
   end.
+
+(** Doubling a single NUL twelve times gives a page of padding. Gaps
+    larger than a page can reuse the same string for every full page. *)
+Definition zero_page : string :=
+  Nat.iter 12 (fun s => (s ++ s)%string) (String "000"%char EmptyString).
+
+Fixpoint zero_pages (n : nat) (acc : parts) : parts :=
+  match n with
+  | O => acc
+  | S n' => zero_pages n' (zero_page :: acc)
+  end.
+
+(** Write each gap before its section, then put the parts in file order. *)
+Definition image_parts (cs : list (nat * list Z)) : parts :=
+  rev' (fold_left (fun acc '(pad, bs) =>
+                     let acc := zero_pages (Nat.div pad 4096) acc in
+                     let acc := match Nat.modulo pad 4096 with
+                                | O => acc
+                                | n => substring 0 n zero_page :: acc
+                                end in
+                     byte_parts bs 4096 [] acc) cs []).
 
 (** What `shared-allocated` ([shared]) and `object-allocated` give for
     the compiled module: the object Encode.v makes of its lines, as
@@ -127,8 +148,8 @@ Definition object_out (shared : bool) (ps : list (unit -> option (list (list lin
       | inr why => Done 3 ("no encoding for: " ++ why)
       | inl o =>
           if shared then
-            match so_image o with
-            | inl bs => Chunk (byte_parts (length bs) bs) (fun _ => Done 0 "")
+            match so_chunks o with
+            | inl cs => Chunk (image_parts cs) (fun _ => Done 0 "")
             | inr why => Done 3 ("not linked: " ++ why)
             end
           else Chunk (dump_parts o) (fun _ => Done 0 "")
