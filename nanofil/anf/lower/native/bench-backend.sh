@@ -21,7 +21,7 @@ if [[ ! -x "$backend" ]]; then
   echo "$(stamp) building OCaml nanofil-backend"
   make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-16}" >"$work/backend.log"
 fi
-make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-16}" Compile.vo Layout.vo Asm.vo IrText.vo Encode.vo Elf.vo \
+make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-16}" Compile.vo Layout.vo Asm.vo IrText.vo NfbTerm.vo Encode.vo Elf.vo \
   ../theories/core/Maps.vo >>"$work/backend.log"
 make -C "$lower" >"$work/anf-lower.log"
 

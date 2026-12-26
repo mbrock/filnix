@@ -1,0 +1,8 @@
+% The first bounds check covers both loads under CMCombined.
+func(twice, export, w, [param(p, tmp(p))], [
+    block(entry, [], [
+        let(tmp(x), w, load(sw), [tmp(p)]),
+        let(tmp(y), w, load(sw), [tmp(p)]),
+        let(tmp(z), w, add, [tmp(x), tmp(y)])
+    ], ret(tmp(z)))
+]).

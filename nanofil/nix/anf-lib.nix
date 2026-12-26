@@ -21,6 +21,10 @@ import ./anf-gate.nix { inherit pkgs filcc; } {
   script = "anf/lib/run.sh";
   warnAfter = 1800;
   timeout = 5400;
+  extraEnv = ''
+    patchShebangs bin/nanofil
+    export SWIPL=${pkgs.swi-prolog}/bin/swipl
+  '';
   fileset =
     fileset.difference
       (fileset.unions [
@@ -30,6 +34,8 @@ import ./anf-gate.nix { inherit pkgs filcc; } {
         ../anf/rx
         ../anf/backend
         ../anf/lib
+        ../bin/nanofil
+        ../src
         ../rocq/theories
         ../rocq/backend
         ../tests/filc
@@ -48,6 +54,6 @@ import ./anf-gate.nix { inherit pkgs filcc; } {
       );
   install = ''
     mkdir -p $out
-    cp gate.log work/libnanofil.so anf/lib/nanofil.h $out/
+    cp gate.log work/libnanofil.so anf/lib/nanofil{,_fixnum}.h $out/
   '';
 }

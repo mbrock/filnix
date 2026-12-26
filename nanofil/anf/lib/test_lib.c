@@ -201,8 +201,68 @@ static int loading(int n, char **paths)
     return bad > 0;
 }
 
+/* The two loads in twice.ir need one bounds check with combined checks,
+ * two with reference checks. Compare both formats, then call the ELF. */
+static int jit(const char *text, const char *binary)
+{
+    size_t n, m;
+    char *ir = slurp(text, &n), *nfb = slurp(binary, &m);
+    if (!ir || !nfb || m < 4)
+        return 2;
+    for (int c = NANOFIL_COMPILE; c <= NANOFIL_SHARED_COMBINED; c++) {
+        char *a, *b;
+        size_t na, nb;
+        int status = nanofil_compile_nfb(c, nfb, m, &b, &nb);
+        if (c == NANOFIL_REGEX) {
+            free(b);
+            if (status != NANOFIL_REFUSED)
+                return 1;
+            continue;
+        }
+        if (status != NANOFIL_OK || nanofil_compile_ir(c, ir, n, &a, &na) != NANOFIL_OK ||
+            na != nb || memcmp(a, b, na) != 0) {
+            fprintf(stderr, "command %d: NFB status %d, expected identical successful outputs\n", c, status);
+            return 1;
+        }
+        if (c == NANOFIL_COMPILE_ALLOCATED || c == NANOFIL_COMPILE_COMBINED) {
+            int checks = 0;
+            for (char *p = a; (p = strstr(p, "ja .Ltwice..fail")); p++)
+                checks++;
+            if (checks != (c == NANOFIL_COMPILE_COMBINED ? 1 : 2)) {
+                fprintf(stderr, "command %d: unexpected upper bound check count %d\n", c, checks);
+                return 1;
+            }
+        }
+        if (c == NANOFIL_SHARED_COMBINED) {
+            void *h = nanofil_load(b, nb);
+            int (*twice)(int *) = h ? dlsym(h, "twice") : NULL;
+            int x = -37;
+            if (!twice || twice(&x) != -74)
+                return 1;
+            dlclose(h);
+        }
+        free(a);
+        free(b);
+    }
+    /* The last word is zero. A reader that pads truncations would
+     * silently recover the original module from m - 1 bytes. */
+    for (size_t cut = 1; cut <= 4; cut++) {
+        char *why;
+        size_t len;
+        if (nanofil_compile_nfb(NANOFIL_SHARED_COMBINED, nfb, m - cut, &why, &len) != NANOFIL_REFUSED || !len)
+            return 1;
+        free(why);
+    }
+    free(nfb);
+    free(ir);
+    puts("NFB and text agree, combined checks reuse the bound, and twice(-37) returned -74");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 4 && strcmp(argv[1], "--jit") == 0)
+        return jit(argv[2], argv[3]);
     if (argc >= 3 && strcmp(argv[1], "--load") == 0)
         return loading(argc - 2, argv + 2);
     if (argc == 5 && strcmp(argv[1], "--time") == 0)

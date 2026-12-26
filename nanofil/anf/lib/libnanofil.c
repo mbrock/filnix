@@ -210,19 +210,20 @@ static int compile_on_fiber(int command, const char *ir, size_t ir_len, struct b
     return job.code;
 }
 
-int nanofil_compile_ir(int command, const char *ir, size_t ir_len, char **out, size_t *out_len)
+static int compile(int command, int binary, const char *ir, size_t ir_len, char **out, size_t *out_len)
 {
     struct buf o = {NULL, 0, 0, 0};
     int code;
     *out = NULL;
     *out_len = 0;
-    if (command < NANOFIL_COMPILE || command > NANOFIL_REGEX) {
+    if (command < NANOFIL_COMPILE || command > NANOFIL_SHARED_COMBINED || (binary && command == NANOFIL_REGEX)) {
         static const char why[] = "no such command";
         put(&o, (const uint8_t *)why, sizeof why - 1U);
         code = o.failed ? NANOFIL_NOMEMORY : NANOFIL_REFUSED;
     } else {
         pthread_mutex_lock(&lock);
-        code = compile_on_fiber(command, ir, ir_len, &o);
+        /* Drive.run reserves commands 8 and above for NFB. */
+        code = compile_on_fiber(command + (binary ? 8 : 0), ir, ir_len, &o);
         pthread_mutex_unlock(&lock);
     }
     if (code == NANOFIL_NOMEMORY) {
@@ -232,6 +233,16 @@ int nanofil_compile_ir(int command, const char *ir, size_t ir_len, char **out, s
     *out = o.b;
     *out_len = o.n;
     return code;
+}
+
+int nanofil_compile_ir(int command, const char *ir, size_t ir_len, char **out, size_t *out_len)
+{
+    return compile(command, 0, ir, ir_len, out, out_len);
+}
+
+int nanofil_compile_nfb(int command, const void *nfb, size_t len, char **out, size_t *out_len)
+{
+    return compile(command, 1, nfb, len, out, out_len);
 }
 
 int nanofil_compile_regex(const char *terms, size_t terms_len, char **out, size_t *out_len)

@@ -4,7 +4,8 @@
     runs, for milestones M3 and M4 of docs/lambda-anf.md. It does what
     the OCaml driver of rocq/backend does for the commands `compile`,
     `compile-promoted`, `compile-allocated`, `shared-allocated` and
-    `object-allocated`. It also compiles the bytecode of PCRE2 patterns
+    `object-allocated`. Library callers can also supply binary NFB or
+    select the combined check passes. The driver compiles PCRE2 patterns
     with the regex compiler of anf/rx/Rx.v. CertiRocq's λANF of this
     file, lowered by anf/lower/AnfLower.v, is the whole program. Only
     reading the input and writing the bytes are left to C, in
@@ -20,7 +21,8 @@
 
 From Stdlib Require Import String List Ascii ZArith NArith.
 From Nanofil Require Import Term.
-From Backend Require Import Text Asm Layout Compile IrText Encode Elf.
+From Backend Require Import Text Asm Layout Checks Compile IrText Encode Elf.
+From Backend Require NfbTerm.
 From AnfBackend Require Rx.
 Import ListNotations.
 
@@ -36,7 +38,9 @@ Inductive out : Type :=
     `compile-promoted`, 2 `compile-allocated`, 3 `shared-allocated`
     (the bytes of the shared object, not a file), 4
     `object-allocated` and 5 `regex`, whose text is not IR but the
-    terms of experiments/regex-nanofil/pcre2_rx_terms.h. *)
+    terms of experiments/regex-nanofil/pcre2_rx_terms.h. Commands 6
+    and 7 select combined checks for assembly and ELF respectively.
+    The library adds 8 to an IR command for NFB input. *)
 Record args := mkargs { cmd : nat; input : list string }.
 
 (** The text of the pieces, as IrText.v reads it: each piece a list
@@ -192,22 +196,35 @@ Definition regex_out (cs : list ascii) : out :=
         end
     end.
 
-(** A run of the command on the text. *)
+(** NFB stores each word in four bytes, least significant byte first.
+    A word can straddle two pieces. Reject a partial final word before
+    [NfbTerm.pack] can pad it with zeros. *)
+Definition read_nfb (pieces : list string) : option term :=
+  let bs := text_of pieces in
+  if Nat.eqb (Nat.modulo (length bs) 4) 0 then
+    option_map fst (NfbTerm.read_term (NfbTerm.pack (map_tr (fun c => Z.of_nat (nat_of_ascii c)) bs)))
+  else None.
+
+(** Both readers give the same unchecked terms to the compiler. The
+    combined path checks the module before and after optimization. *)
 Definition run (a : args) : out :=
   if Nat.eqb (cmd a) 5 then regex_out (text_of (input a)) else
-  match read_text (chunks (input a)) with
-  | None => Done 1 "the IR text is not read"
+  let binary := Nat.leb 8 (cmd a) in
+  let c := if binary then Nat.sub (cmd a) 8 else cmd a in
+  match (if binary then read_nfb (input a) else read_text (chunks (input a))) with
+  | None => Done 1 (if binary then "the NFB is not read" else "the IR text is not read")
   | Some m =>
-      match (match cmd a with
+      match (match c with
              | O => compile
              | 1 => compile_promoted
+             | 6 | 7 => compile_allocated_checks CMCombined
              | _ => compile_allocated
              end) m with
       | Refused why => Done 1 why
       | Outside why => Done 3 why
       | Pieces ps =>
-          if Nat.eqb (cmd a) 3 then object_out true ps
-          else if Nat.eqb (cmd a) 4 then object_out false ps
+          if orb (Nat.eqb c 3) (Nat.eqb c 7) then object_out true ps
+          else if Nat.eqb c 4 then object_out false ps
           else emit_pieces ps
       end
   end.

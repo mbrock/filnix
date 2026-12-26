@@ -19,6 +19,7 @@
 # the best of ten after it.
 #
 # Needs what ../backend/run.sh needs (nix-shell ../lower/shell.nix):
+#   SWIPL             SWI-Prolog for the NFB encoder (default swipl)
 #   FILCC             Fil-C's clang (default /tmp/filcc/bin/clang)
 #   NANOFIL_BACKEND   default rocq/backend/nanofil-backend, built if missing
 #   ANF_FIXTURES      the fixtures (default those of rocq/backend's gates)
@@ -43,7 +44,7 @@ stamp() { date -u +%H:%M:%S; }
 
 [[ -x $backend ]] || make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-4}" >"$work/backend.log"
 if [[ ! -s $work/backend.s ]]; then
-  make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-4}" Compile.vo Layout.vo Asm.vo IrText.vo Encode.vo Elf.vo \
+  make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-4}" Compile.vo Layout.vo Asm.vo IrText.vo NfbTerm.vo Encode.vo Elf.vo \
     ../theories/core/Maps.vo >>"$work/backend.log"
   make -C "$anf/lower" >"$work/anf-lower.log"
   echo "$(stamp) the backend's λANF"
@@ -72,7 +73,9 @@ done
 printf '{ global: nanofil_*; local: *; };\n' >"$work/libnanofil.map"
 "$filcc" -shared -Wl,--version-script="$work/libnanofil.map" -o "$work/libnanofil.so" \
   "$work"/{libnanofil,anf_arena,anf_lower_rt,anf_prims,backend}.o -lpthread
-"$filcc" -O2 -I"$here" -o "$work/test_lib" "$here/test_lib.c" -L"$work" -lnanofil -Wl,-rpath,"$work"
+for test in test_lib test_fixnum; do
+  "$filcc" -O2 -I"$here" -o "$work/$test" "$here/$test.c" -L"$work" -lnanofil -Wl,-rpath,"$work"
+done
 echo "$(stamp) libnanofil.so linked in $((SECONDS - t0)) s ($(stat -c %s "$work/libnanofil.so") bytes)"
 echo "exports: $(nm -D --defined-only "$work/libnanofil.so" | awk '{print $3}' | tr '\n' ' ')"
 
@@ -104,6 +107,11 @@ done
 # shell's. Without the fiber, the fixture of 412 blocks in ../rx/tests
 # overflows even 8 MB.
 test_lib() { (ulimit -s "${ANF_STACK_KB:-512}" && exec "$work/test_lib" "$@"); }
+"$nanofil/bin/nanofil" encode-input "$here/twice.ir" "$work/twice.nfb" </dev/null
+# Split words across arena pieces, including the magic number.
+ANF_PIECE=3 ANF_NURSERY=$stress FUGC_SCRIBBLE=1 FUGC_VERIFY=1 \
+  test_lib --jit "$here/twice.ir" "$work/twice.nfb"
+ANF_NURSERY=$stress FUGC_SCRIBBLE=1 FUGC_VERIFY=1 "$work/test_fixnum"
 bad=0
 for mode in lib stress; do
   t0=$SECONDS

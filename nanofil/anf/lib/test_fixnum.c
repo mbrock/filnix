@@ -62,7 +62,7 @@ int main(void)
         perror("fclose");
         return 1;
     }
-    int status = nanofil_compile_ir(NANOFIL_SHARED_ALLOCATED, ir, length, &image, &size);
+    int status = nanofil_compile_ir(NANOFIL_SHARED_COMBINED, ir, length, &image, &size);
     free(ir);
     if (status != NANOFIL_OK) {
         fprintf(stderr, "nanofil_compile_ir: %s\n", image ? image : "out of memory");

@@ -65,7 +65,7 @@ pkgs.runCommandCC "nanofil-anf-backend-wasm"
     export CAML_LD_LIBRARY_PATH=${certirocq}/lib/ocaml/${ocamlPackages.ocaml.version}/site-lib/stublibs''${CAML_LD_LIBRARY_PATH:+:$CAML_LD_LIBRARY_PATH}
 
     make -C rocq/backend -j"$NIX_BUILD_CORES" \
-      Compile.vo Layout.vo Asm.vo IrText.vo Encode.vo Elf.vo ../theories/core/Maps.vo
+      Compile.vo Layout.vo Asm.vo IrText.vo NfbTerm.vo Encode.vo Elf.vo ../theories/core/Maps.vo
     make -C anf/lower -j"$NIX_BUILD_CORES" anf-lower
 
     mkdir -p work

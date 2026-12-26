@@ -20,9 +20,7 @@ int main(int argc, char **argv)
 {
     if (argc != 4)
         return 2;
-    /* Older nanofil.h lacks NANOFIL_SHARED_COMBINED (7). Let the linked
-     * library refuse that command if it doesn't implement it. */
-    int command = !strcmp(argv[1], "combined") ? 7 : NANOFIL_SHARED_ALLOCATED;
+    int command = !strcmp(argv[1], "combined") ? NANOFIL_SHARED_COMBINED : NANOFIL_SHARED_ALLOCATED;
     int guard = !strcmp(argv[2], "guard");
     int warm = atoi(argv[3]);
     for (int i = 0; i <= warm; i++) {

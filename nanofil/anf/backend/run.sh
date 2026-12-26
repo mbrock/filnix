@@ -34,7 +34,7 @@ echo "work: $work"
 stamp() { date -u +%H:%M:%S; }
 
 [[ -x $backend ]] || make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-4}" >"$work/backend.log"
-make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-4}" Compile.vo Layout.vo Asm.vo IrText.vo Encode.vo Elf.vo \
+make -C "$nanofil/rocq/backend" -j"${NIX_BUILD_CORES:-4}" Compile.vo Layout.vo Asm.vo IrText.vo NfbTerm.vo Encode.vo Elf.vo \
   ../theories/core/Maps.vo >>"$work/backend.log"
 make -C "$anf/lower" >"$work/anf-lower.log"
 

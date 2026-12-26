@@ -3,8 +3,8 @@
  * `nanofil-backend compile-allocated` over the arena of nanofil/anf
  * (docs/lambda-anf.md, M4).
  *
- * A program hands it the IR text of a module and gets back what
- * `nanofil-backend COMMAND FILE.ir` would print, in the process.
+ * A program hands it a module as IR text or NFB bytes and gets back
+ * assembly or a shared object in the same process.
  *
  * The library keeps one private arena per process. The first call
  * makes it and runs the program's entry once. Each call after that
@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-/* The commands of `nanofil-backend`, for nanofil_compile_ir's command. */
+/* Output and check policy for nanofil_compile_ir and nanofil_compile_nfb. */
 enum {
     NANOFIL_COMPILE = 0,           /* `compile`: no optimization, stack homes */
     NANOFIL_COMPILE_PROMOTED = 1,  /* `compile-promoted` */
@@ -38,24 +38,30 @@ enum {
                                       patterns. *out is the shared object
                                       of their functions (anf/rx/Rx.v, then
                                       as NANOFIL_SHARED_ALLOCATED) */
+    NANOFIL_COMPILE_COMBINED = 6, /* allocated assembly with CMCombined checks */
+    NANOFIL_SHARED_COMBINED = 7,  /* the same code as a loadable shared object */
 };
 
-/* What nanofil_compile_ir returns. */
+/* What the compile functions return. */
 enum {
-    NANOFIL_OK = 0,        /* *out is the assembly */
-    NANOFIL_REFUSED = 1,   /* not a valid module, or not IR text; *out says why */
+    NANOFIL_OK = 0,        /* *out holds the requested output */
+    NANOFIL_REFUSED = 1,   /* invalid input or command; *out says why */
     NANOFIL_OUTSIDE = 3,   /* valid, perhaps, but outside the compiler; *out says why */
     NANOFIL_NOMEMORY = -1, /* the arena or the output could not be made; *out is NULL */
 };
 
-/* Compiles the IR text ir[0 .. ir_len) with command, which is one of
- * NANOFIL_COMPILE*. The status is the one `nanofil-backend` exits with.
- * On NANOFIL_OK, *out is the assembly and *out_len its length; on
+/* Compiles the IR text ir[0 .. ir_len) with the given command.
+ * On NANOFIL_OK, *out holds the result and *out_len its byte length; on
  * NANOFIL_REFUSED and NANOFIL_OUTSIDE, *out is the reason, without the
  * "nanofil-backend: " that the command prints before it. Either way the
- * text is followed by a NUL byte that *out_len does not count, and the
+ * buffer is followed by a NUL byte that *out_len does not count, and the
  * caller frees it with free(). */
 int nanofil_compile_ir(int command, const char *ir, size_t ir_len, char **out, size_t *out_len);
+
+/* As above, but takes the little-endian bytes of `nanofil encode-input`
+ * instead of IR text. The length counts bytes, not words. NANOFIL_REGEX
+ * is not an IR command and is refused here. */
+int nanofil_compile_nfb(int command, const void *nfb, size_t len, char **out, size_t *out_len);
 
 /* nanofil_compile_ir(NANOFIL_REGEX, terms, terms_len, out, out_len): a
  * PCRE2 pattern's bytecode, as pcre2_rx_terms.h writes it, compiled to
@@ -65,8 +71,8 @@ int nanofil_compile_ir(int command, const char *ir, size_t ir_len, char **out, s
  * read. */
 int nanofil_compile_regex(const char *terms, size_t terms_len, char **out, size_t *out_len);
 
-/* Loads the shared object image[0 .. len), as nanofil_compile_ir gives
- * it for NANOFIL_SHARED_ALLOCATED and NANOFIL_REGEX, into the process:
+/* Loads the shared object image[0 .. len), as returned for either
+ * NANOFIL_SHARED_* command or NANOFIL_REGEX, into the process:
  * it writes the bytes to an anonymous file (memfd_create) and opens that
  * with dlopen(RTLD_NOW | RTLD_LOCAL), so no file is written anywhere.
  * Gives dlopen's handle, for dlsym and dlclose, or NULL: then dlerror()
