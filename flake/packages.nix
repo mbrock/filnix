@@ -63,6 +63,11 @@ in
 {
   packages =
     nixlib.optionalAttrs (system == "x86_64-linux") {
+      libnanofil = import ../nanofil/nix/libnanofil.nix {
+        inherit pkgs;
+        inherit (self.checks.${system}) nanofil-anf-lib;
+      };
+
       # The base Fil-C NixOS as a compressed qcow2, and a VM that
       # boots it (nixos/image.nix).
       nixos-image = nixosImage.image;
