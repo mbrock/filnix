@@ -6,12 +6,11 @@
     slot. A later access under the same proof is `reused`, with no
     check; a function check fuses with its raw call.
 
-    The first version takes the checks the compiler emits without
-    `-O`: `check` (a `check_ahead` is the check of its whole range),
-    `check_local` and `check_function`. A function with a renewed,
-    half or limit check, which only the optimizer's passes make, is
-    refused, as is one the Prolog compiler throws on: an access
-    without its check, or pointer arithmetic that is not a flight. *)
+    A [[half_check]] uses an earlier proof to justify testing only
+    one bound. The [[validator]] checks that proof before fusion, so
+    the instruction needs only the pointer to the current access.
+    Fusion still refuses renewed and limit checks, accesses without
+    checks and pointer arithmetic outside a flight. *)
 
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Validate Maps Cfg.
@@ -66,7 +65,8 @@ Definition single_proofs (ps : list (class * name)) (bs : list block) : nmap val
        fold_left
          (fun m i =>
             match i with
-            | Let q A (Check _ _ _ _) (p :: _) =>
+            | Let q A (Check _ _ _ _) [p]
+            | Let q A (HalfCheck _ _ _ _ _) [Tmp _; p] =>
                 if multiple multi q then m
                 else match p with
                      | Tmp n => if multiple multi n then m else nm_add q p m
@@ -199,7 +199,7 @@ Definition not_emitted (i : inst) : bool :=
     or 8. *)
 Definition emitted_check (c : op) : bool :=
   match c with
-  | Check 0 size _ al =>
+  | Check 0 size _ al | HalfCheck _ 0 size _ al =>
       (0 <? size) && (size <=? 2147483647)
       && ((al =? 1) || (al =? 2) || (al =? 4) || (al =? 8))
   | _ => false
@@ -220,7 +220,8 @@ Definition fused_inst (i : inst) (rest : list inst) : option (finst * bool) :=
           if access_offset a =? 0 then Some (FFused c a, true) else None
       | [] => None
       end
-  | Let q A c [p] =>
+  | Let q A ((Check _ _ _ _) as c) [p]
+  | Let q A ((HalfCheck _ _ _ _ _) as c) [Tmp _; p] =>
       match rest with
       | next :: _ =>
           let* a := proven_access Heap next q (AtValue p) in
@@ -278,7 +279,8 @@ Fixpoint fused_insts (single : nmap value) (ins : list inst) (pr : proofs) (acc 
                  | None => pr
                  end in
       let pr1 := match i with
-                 | Let q A (Check _ _ _ _) [p] => proofs_add q p pr0
+                 | Let q A (Check _ _ _ _) [p]
+                 | Let q A (HalfCheck _ _ _ _ _) [Tmp _; p] => proofs_add q p pr0
                  | _ => pr0
                  end in
       let* r := fused_step single pr0 i rest in

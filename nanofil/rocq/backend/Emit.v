@@ -533,7 +533,8 @@ Fixpoint kind_insert (k : check_kind) (ks : list check_kind) : list check_kind :
     needs, if it has one. *)
 Definition inst_check_kind (pi : pinst) : option check_kind :=
   match pi with
-  | PInst (FFused (Check _ size r align) _) => Some (mkKind size (rights_write r) align)
+  | PInst (FFused (Check _ size r align) _)
+  | PInst (FFused (HalfCheck _ _ size r align) _) => Some (mkKind size (rights_write r) align)
   | PInst (FFused (CheckLocal _ _ size r align) _) => Some (mkKind size (rights_write r) align)
   | PAbi acts =>
       if existsb (fun a => match a with AReturnsTwice _ _ _ _ _ => true | _ => false end) acts

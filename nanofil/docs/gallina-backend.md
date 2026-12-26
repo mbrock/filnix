@@ -20,11 +20,11 @@ December the extracted compiler began building packages. setjmp,
 compare-exchange, `fence`, fixed-register asm and `data` (zreturn)
 returns were ported, the last three by adding them to the model, and
 every package check now has a `gallina` configuration that builds the
-whole package with it, without `-O`. Its `-O` works only with
-`--checks=reference` and `--checks=reuse` so far, because Fuse.v does
-not yet take the renewed, half and limit checks that the default
-`--checks=combined` makes. The sections below are the plan as written; the milestones
-record what was reached.
+whole package with it, without `-O`. The backend emits [half checks](half.md)
+for both stack and register allocation. `--checks=combined` can still
+produce a renewal that `Fuse.v` refuses. Use `--checks=reference` or
+`--checks=reuse` to avoid renewals. The sections below are the original
+plan and the milestones as they were reached.
 
 ## The ambition
 

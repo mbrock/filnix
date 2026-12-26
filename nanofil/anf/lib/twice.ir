@@ -6,3 +6,16 @@ func(twice, export, w, [param(p, tmp(p))], [
         let(tmp(z), w, add, [tmp(x), tmp(y)])
     ], ret(tmp(z)))
 ]).
+
+% SJIT reads arguments in reverse order. Reading the middle word first
+% leaves only a lower check for the first word and an upper for the last.
+func(neighbors, export, void, [param(p, tmp(p))], [
+    block(entry, [], [
+        let(tmp(mid), p, add, [tmp(p), const(4)]),
+        let(tmp(x), w, load(sw), [tmp(mid)]),
+        let(tmp(y), w, load(sw), [tmp(p)]),
+        let(tmp(z), w, sub, [tmp(x), tmp(y)]),
+        let(tmp(end), p, add, [tmp(p), const(8)]),
+        store(w, tmp(z), tmp(end))
+    ], ret)
+]).

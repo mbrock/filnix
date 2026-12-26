@@ -236,8 +236,13 @@ static int jit(const char *text, const char *binary)
         if (c == NANOFIL_SHARED_COMBINED) {
             void *h = nanofil_load(b, nb);
             int (*twice)(int *) = h ? dlsym(h, "twice") : NULL;
+            void (*neighbors)(int *) = h ? dlsym(h, "neighbors") : NULL;
             int x = -37;
-            if (!twice || twice(&x) != -74)
+            int words[] = { -9, 14, 0 };
+            if (!twice || twice(&x) != -74 || !neighbors)
+                return 1;
+            neighbors(words);
+            if (words[0] != -9 || words[1] != 14 || words[2] != 23)
                 return 1;
             dlclose(h);
         }

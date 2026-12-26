@@ -38,6 +38,14 @@ Definition align_check (align : Z) (fail : string) : list line :=
   then [ins "test" "b" [imm (align - 1); reg "al"]; ins0 "jnz" [sym fail]]
   else todo "alignment".
 
+(** Subtracting the access size from the upper bound must not wrap.
+    A freed object has no space above its lower bound. *)
+Definition upper_check (k : check_kind) (fail : string) : list line :=
+  [ins "mov" "q" [mem (-16) "rcx"; reg "rdx"];
+   ins "sub" "q" [imm (ck_size k); reg "rdx"]; ins0 "jb" [sym fail];
+   ins "cmp" "q" [reg "rdx"; reg "rax"]; ins0 "ja" [sym fail]]
+  ++ write_check (ck_write k) fail.
+
 (** As `access_check//2` with the split bounds: with the pointer in
     `%rax` and its lower in `%rcx`, a jump to the kind's failure
     block unless the lower is not null, lower <= pointer and
@@ -45,12 +53,27 @@ Definition align_check (align : Z) (fail : string) : list line :=
 Definition access_check (cx : ctx) (k : check_kind) : list line :=
   let fail := check_fail_label cx k in
   [ins "test" "q" [reg "rcx"; reg "rcx"]; ins0 "jz" [sym fail];
-   ins "cmp" "q" [reg "rcx"; reg "rax"]; ins0 "jb" [sym fail];
-   ins "mov" "q" [mem (-16) "rcx"; reg "rdx"];
-   ins "sub" "q" [imm (ck_size k); reg "rdx"]; ins0 "jb" [sym fail];
-   ins "cmp" "q" [reg "rdx"; reg "rax"]; ins0 "ja" [sym fail]]
-  ++ write_check (ck_write k) fail
+   ins "cmp" "q" [reg "rcx"; reg "rax"]; ins0 "jb" [sym fail]]
+  ++ upper_check k fail
   ++ align_check (ck_align k) fail.
+
+(** A [[half_check]] of the lower bound compares signed addresses so
+    that a negative displacement cannot wrap below zero and pass.
+    The earlier check established the upper bound before a possible
+    free, so even a read must test the free flag here. *)
+Definition heap_check (cx : ctx) (c : op) (k : check_kind) : list line :=
+  match c with
+  | HalfCheck side _ _ _ _ =>
+      let fail := check_fail_label cx k in
+      match side with
+      | Upper => upper_check k fail
+      | Lower =>
+          [ins "cmp" "q" [reg "rcx"; reg "rax"]; ins0 "jl" [sym fail];
+           ins "test" "b" [imm (if ck_write k then 6 else 4); mem (-2) "rcx"];
+           ins0 "jnz" [sym fail]]
+      end ++ align_check (ck_align k) fail
+  | _ => access_check cx k
+  end.
 
 (** ## Raw accesses
 
@@ -933,11 +956,12 @@ Definition inst_lines (cx : ctx) (b : name) (i : Z) (pi : pinst) : list line :=
   | PInst (FPlain (AsmFixed m ins outs)) =>
       fixed_inputs cx ins ++ [fixed_line m] ++ fixed_outputs cx outs
   | PInst (FPlain _) => todo "plain instruction"
-  | PInst (FFused (Check _ size r align) a) =>
+  | PInst (FFused ((Check _ size r align) as c) a)
+  | PInst (FFused ((HalfCheck _ _ size r align) as c) a) =>
       match access_place a with
       | AtValue p =>
           flight_load cx p
-          ++ access_check cx (mkKind size (rights_write r) align)
+          ++ heap_check cx c (mkKind size (rights_write r) align)
           ++ raw_access cx b index a
       | AtLocal _ _ => todo "heap check at a local"
       end

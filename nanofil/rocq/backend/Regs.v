@@ -1,17 +1,15 @@
 (** # Whole-function register allocation and selection
 
-    A simple, loop-weighted interval register allocator and direct
-    register emitter for the Gallina backend (M7 of
-    docs/gallina-backend.md). It takes the [func] and [plan] that
-    Validate.v and Abi.v produce, numbers the temporaries into [nat]
-    identifiers so inner loops avoid term and string comparisons,
-    assigns integer (`w`, `l`) temporaries and pointer (`p`) address
-    words to the seven allocatable general registers (`%r10`, `%r11`,
-    `%rbx`, `%r12`–`%r15`), checks the assignment with an executable
-    validator ([valid_alloc]; CFG trace simulation in RegsProof.v), resolves
-    [[phi]] edges by parallel moves without shadow slots, and selects
-    scalar and address operations straight into their assigned
-    registers.
+    The Gallina backend assigns integer temporaries and pointer addresses
+    to seven general registers. It gives priority to values used in loops.
+    The allocator numbers the temporaries in each function so its inner
+    loops compare natural numbers instead of terms and strings.
+
+    After [valid_alloc] checks the assignment, the emitter resolves
+    [[phi]] edges with parallel moves and writes scalar and address
+    results directly into the assigned registers. Both emitters use
+    the same bounds checks, including the subtraction borrow test for
+    small upper bounds that Prolog's local selection omits.
 
     Pointer lowers stay in their `lowers[]` frame roots so the
     collector scans every live [[capability]] at every safepoint; a
@@ -3245,11 +3243,12 @@ Definition rpinst_lines (rc : rctx) (b : name) (i : Z) (pi : pinst) : list line 
       ++ [fixed_line m]
       ++ flat_map (fun rd => rstore_key rc (fixed_out_reg (fst rd)) (KTmp (snd rd))) outs
   | PInst (FPlain _) => todo "plain instruction"
-  | PInst (FFused (Check _ size r align) a) =>
+  | PInst (FFused ((Check _ size r align) as c) a)
+  | PInst (FFused ((HalfCheck _ _ size r align) as c) a) =>
       match access_place a with
       | AtValue p =>
           rflight_load rc p
-          ++ access_check cx (mkKind size (rights_write r) align)
+          ++ heap_check cx c (mkKind size (rights_write r) align)
           ++ rraw_access rc b index a
       | AtLocal _ _ => todo "heap check at a local"
       end
