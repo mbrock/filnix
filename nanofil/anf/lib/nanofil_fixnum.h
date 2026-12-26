@@ -9,8 +9,9 @@
  * the block label, two input temporary names and a fresh result name
  * dst, reserving dst_* for scratch temporaries. Supply the surrounding
  * list separators and the two successor blocks. Only the success path
- * may consume tmp(dst). On overflow, resume the original operation with
- * both inputs intact so Ruby can produce a larger Integer.
+ * may consume tmp(dst). On overflow or a zero divisor, resume the original
+ * operation with both inputs intact so Ruby can produce a larger Integer
+ * or raise ZeroDivisionError.
  *
  * The emitter returns 0 on success. On -1 (invalid op or write error),
  * discard the partial IR. See test_fixnum.c. */
@@ -19,7 +20,10 @@
 
 #include <stdio.h>
 
-enum nanofil_fixnum_op { NANOFIL_FIXNUM_ADD, NANOFIL_FIXNUM_SUB, NANOFIL_FIXNUM_MUL };
+enum nanofil_fixnum_op {
+    NANOFIL_FIXNUM_ADD, NANOFIL_FIXNUM_SUB, NANOFIL_FIXNUM_MUL,
+    NANOFIL_FIXNUM_DIV, NANOFIL_FIXNUM_MOD
+};
 
 static inline int nanofil_fixnum_block(FILE *ir, enum nanofil_fixnum_op op,
                                       const char *label, const char *dst,
@@ -54,6 +58,42 @@ static inline int nanofil_fixnum_block(FILE *ir, enum nanofil_fixnum_op op,
         fprintf(ir, "  let(tmp(%s_lost), w, cmp(ne, l), [tmp(%s_q), tmp(%s_x)]),\n", dst, dst, dst);
         fprintf(ir, "  let(tmp(%s_nz), w, cmp(ne, l), [tmp(%s_twice), const(0)]),\n", dst, dst);
         fprintf(ir, "  let(tmp(%s_exit), w, and, [tmp(%s_nz), tmp(%s_lost)])\n", dst, dst, dst);
+        break;
+    case NANOFIL_FIXNUM_DIV:
+    case NANOFIL_FIXNUM_MOD:
+        /* Dividing 2*x by 2*y gives the same quotient and twice the
+         * remainder. Nanofil defines both operations at zero, so we can
+         * test for a zero divisor at the end of this block. */
+        fprintf(ir, "  let(tmp(%s_twice_x), l, sub, [tmp(%s), const(1)]),\n", dst, lhs);
+        if (op == NANOFIL_FIXNUM_DIV) {
+            fprintf(ir, "  let(tmp(%s_q), l, div, [tmp(%s_twice_x), tmp(%s_twice)]),\n", dst, dst, dst);
+            fprintf(ir, "  let(tmp(%s_p), l, mul, [tmp(%s_q), tmp(%s_twice)]),\n", dst, dst, dst);
+            fprintf(ir, "  let(tmp(%s_inexact), w, cmp(ne, l), [tmp(%s_p), tmp(%s_twice_x)]),\n", dst, dst, dst);
+        } else {
+            fprintf(ir, "  let(tmp(%s_r), l, rem, [tmp(%s_twice_x), tmp(%s_twice)]),\n", dst, dst, dst);
+            fprintf(ir, "  let(tmp(%s_inexact), w, cmp(ne, l), [tmp(%s_r), const(0)]),\n", dst, dst);
+        }
+        /* Ruby rounds down. For opposite signs and a nonzero remainder,
+         * subtract one from the quotient or add the divisor to the remainder. */
+        fprintf(ir, "  let(tmp(%s_signs), l, xor, [tmp(%s), tmp(%s)]),\n", dst, lhs, rhs);
+        fprintf(ir, "  let(tmp(%s_opposite), w, cmp(slt, l), [tmp(%s_signs), const(0)]),\n", dst, dst);
+        fprintf(ir, "  let(tmp(%s_adjust), w, and, [tmp(%s_opposite), tmp(%s_inexact)]),\n", dst, dst, dst);
+        if (op == NANOFIL_FIXNUM_DIV) {
+            /* Only -2^62 / -1 overflows. Check before tagging loses the sign. */
+            fprintf(ir, "  let(tmp(%s_dec), l, ext(uw), [tmp(%s_adjust)]),\n", dst, dst);
+            fprintf(ir, "  let(tmp(%s_floor), l, sub, [tmp(%s_q), tmp(%s_dec)]),\n", dst, dst, dst);
+            fprintf(ir, "  let(tmp(%s_lost), w, cmp(eq, l), [tmp(%s_floor), const(4611686018427387904)]),\n", dst, dst);
+            fprintf(ir, "  let(tmp(%s_double), l, shl, [tmp(%s_floor), const(1)]),\n", dst, dst);
+            fprintf(ir, "  let(tmp(%s), l, or, [tmp(%s_double), const(1)]),\n", dst, dst);
+            fprintf(ir, "  let(tmp(%s_zero), w, cmp(eq, l), [tmp(%s_twice), const(0)]),\n", dst, dst);
+            fprintf(ir, "  let(tmp(%s_exit), w, or, [tmp(%s_zero), tmp(%s_lost)])\n", dst, dst, dst);
+        } else {
+            /* The modulus has magnitude below |y|, even for -2^62 % -1. */
+            fprintf(ir, "  let(tmp(%s_delta), l, select, [tmp(%s_adjust), tmp(%s_twice), const(0)]),\n", dst, dst, dst);
+            fprintf(ir, "  let(tmp(%s_double), l, add, [tmp(%s_r), tmp(%s_delta)]),\n", dst, dst, dst);
+            fprintf(ir, "  let(tmp(%s), l, or, [tmp(%s_double), const(1)]),\n", dst, dst);
+            fprintf(ir, "  let(tmp(%s_exit), w, cmp(eq, l), [tmp(%s_twice), const(0)])\n", dst, dst);
+        }
         break;
     default:
         return -1;

@@ -1,4 +1,4 @@
-/* Build and call three fixnum fast paths in one process. With LIB set
+/* Build and call the fixnum fast paths in one process. With LIB set
  * to the directory containing libnanofil.so, run from this directory:
  *   "$FILCC" -O2 test_fixnum.c -L"$LIB" -lnanofil -Wl,-rpath,"$LIB" -o test_fixnum
  *   ./test_fixnum
@@ -35,7 +35,8 @@ static const int64_t limit = INT64_C(1) << 62;
 
 static void check(fast_path fn, char op, int64_t x, int64_t y, __int128 exact)
 {
-    int fits = -limit <= exact && exact < limit;
+    int defined = y != 0 || (op != '/' && op != '%');
+    int fits = defined && -limit <= exact && exact < limit;
     uint64_t out = 42; /* An even sentinel catches a stray tagged result or a zero store. */
     uint64_t expected = fits ? tag((int64_t)exact) : out;
     int ok = fn(tag(x), tag(y), &out);
@@ -58,6 +59,8 @@ int main(void)
     emit(stream, "fix_add", NANOFIL_FIXNUM_ADD);
     emit(stream, "fix_sub", NANOFIL_FIXNUM_SUB);
     emit(stream, "fix_mul", NANOFIL_FIXNUM_MUL);
+    emit(stream, "fix_div", NANOFIL_FIXNUM_DIV);
+    emit(stream, "fix_mod", NANOFIL_FIXNUM_MOD);
     if (fclose(stream) != 0) {
         perror("fclose");
         return 1;
@@ -80,13 +83,16 @@ int main(void)
     fast_path add = (fast_path)dlsym(handle, "fix_add");
     fast_path sub = (fast_path)dlsym(handle, "fix_sub");
     fast_path mul = (fast_path)dlsym(handle, "fix_mul");
-    if (!add || !sub || !mul) {
+    fast_path divide = (fast_path)dlsym(handle, "fix_div");
+    fast_path mod = (fast_path)dlsym(handle, "fix_mod");
+    if (!add || !sub || !mul || !divide || !mod) {
         fprintf(stderr, "missing fixnum fast path\n");
         return 1;
     }
 
     /* Test both orders. In particular, (-2^31)*2^31 fits, 2^31*2^31
-     * does not, and 2^32*2^32 wraps all the way back to zero. */
+     * does not, and 2^32*2^32 wraps all the way back to zero.
+     * -limit / -1 needs a larger Integer, but -limit % -1 is zero. */
     const int64_t k = INT64_C(1) << 31;
     const int64_t values[] = {
         -limit, -limit + 1, -limit / 2, -2 * k, -k, -3, -2, -1, 0, 1, 2, 3,
@@ -99,9 +105,19 @@ int main(void)
             check(add, '+', x, y, (__int128)x + y);
             check(sub, '-', x, y, (__int128)x - y);
             check(mul, '*', x, y, (__int128)x * y);
+
+            /* Normalize to a positive denominator and divide only
+             * nonnegative magnitudes. For a negative numerator the
+             * magnitude of the floor is the ceiling of |a| / b. */
+            __int128 a = y < 0 ? -x : x, b = y < 0 ? -y : y;
+            __int128 q = 0;
+            if (b != 0)
+                q = a < 0 ? -((-a + b - 1) / b) : a / b;
+            check(divide, '/', x, y, q);
+            check(mod, '%', x, y, x - q * y);
         }
     }
     dlclose(handle);
-    printf("fixnum add, sub, mul: %zu calls agree with 128-bit arithmetic\n", 3 * n * n);
+    printf("fixnum add, sub, mul, div, mod: %zu calls agree with 128-bit arithmetic\n", 5 * n * n);
     return 0;
 }
