@@ -1,0 +1,4 @@
+description = "Nanofil SfiIr compiler and ELF verifier"
+requires = "zarith"
+archive(native) = "nanofil_sfi.cmxa"
+archive(byte) = "nanofil_sfi.cma"

@@ -1,8 +1,6 @@
-# Proof-certified SFI verifier and soundness proofs (docs/sfi.md):
-# compiles AnfSfi*.v and SfiIrTest.v under nanofil's pinned Rocq 9.3.0
-# (rocq-packages.nix), asserts that all six master soundness theorems
-# close with zero extra axioms, and installs the extracted OCaml
-# verifiers `anf-sfi-verify` and `anf-sfi-verify-elf` in $out/bin.
+# This package installs the OCaml SfiIr compiler and both standalone
+# verifiers. It checks that all six soundness theorems close without
+# extra axioms and runs a client against the installed library.
 { pkgs }:
 let
   rocq = import ./rocq-packages.nix { inherit pkgs; };
@@ -32,24 +30,27 @@ let
         );
   };
 in
-pkgs.runCommandCC "nanofil-sfi"
-  {
-    nativeBuildInputs = [
-      rocq.rocq-cli
-      rocq.stdlib
+pkgs.stdenv.mkDerivation (finalAttrs: {
+  name = "nanofil-sfi";
+  inherit src;
+  nativeBuildInputs = [
+    rocq.rocq-cli
+    rocq.stdlib
+    ocamlPackages.ocaml
+    ocamlPackages.findlib
+  ];
+  propagatedBuildInputs = [ ocamlPackages.zarith ];
+  passthru.shell = pkgs.mkShell {
+    packages = [
       ocamlPackages.ocaml
       ocamlPackages.findlib
-      pkgs.gnumake
+      finalAttrs.finalPackage
     ];
-    buildInputs = [
-      ocamlPackages.zarith
-    ];
-  }
-  ''
-    set -euo pipefail
-    cp -r ${src} nanofil
-    chmod -R u+w nanofil
-    cd nanofil/anf/lower
+  };
+
+  buildPhase = ''
+    runHook preBuild
+    cd anf/lower
     make -j"$NIX_BUILD_CORES" backend
     make -j"$NIX_BUILD_CORES" sfi
 
@@ -69,7 +70,31 @@ pkgs.runCommandCC "nanofil-sfi"
       printf '%s\n' "$out_assump"
       exit 1
     fi
+    runHook postBuild
+  '';
 
+  installPhase = ''
+    runHook preInstall
     mkdir -p "$out/bin"
     install -m 755 anf-sfi-verify anf-sfi-verify-elf "$out/bin/"
-  ''
+    mkdir -p "$OCAMLFIND_DESTDIR"
+    ocamlfind install nanofil-sfi META nanofil_sfi.mli sfi_example.ml \
+      extraction/nanofil_sfi.{cmi,cma,cmx,cmxa,a}
+    runHook postInstall
+  '';
+
+  doInstallCheck = true;
+  installCheckPhase = ''
+    runHook preInstallCheck
+    export OCAMLPATH="$OCAMLFIND_DESTDIR:$OCAMLPATH"
+    cd "$TMPDIR"
+    cp "$(ocamlfind query nanofil-sfi)/sfi_example.ml" .
+    ocamlfind ocamlopt -package nanofil-sfi -linkpkg sfi_example.ml -o example
+    ./example tiny.so
+    "$out/bin/anf-sfi-verify-elf" tiny.so
+    ocamlfind ocamlc -package nanofil-sfi -linkpkg sfi_example.ml -o example.byte
+    ./example.byte tiny.byte.so
+    cmp tiny.so tiny.byte.so
+    runHook postInstallCheck
+  '';
+})

@@ -21,6 +21,40 @@ itself goes through it ([../backend](../backend/README.md)).
  x86-64 assembly, linked with anf_arena.c, anf_lower_rt.c and driver.c
 ```
 
+## Compiling SfiIr from OCaml
+
+A JIT can build a [standalone SfiIr module](SfiIr.v) and call
+`Nanofil_sfi.compile` in its own process. The `nanofil-sfi` findlib package
+includes native and bytecode archives, the [public interface](nanofil_sfi.mli)
+and a [client](sfi_example.ml) that compiles `19 + 23`. From the repository
+root, try it in a shell with the matching OCaml compiler and Zarith:
+
+```sh
+nix develop .#nanofil-sfi.shell -c bash -ec '
+  cd "$(mktemp -d)"
+  cp "$(ocamlfind query nanofil-sfi)/sfi_example.ml" .
+  ocamlfind ocamlopt -package nanofil-sfi -linkpkg sfi_example.ml -o example
+  ./example tiny.so
+  anf-sfi-verify-elf tiny.so
+'
+```
+
+Use `open Nanofil_sfi` to construct the IR directly. Name the zero-argument
+entry function `anf_run`. Use `Z.t` for virtual registers, labels and word
+values, and nonnegative OCaml `int` values for arities. `compile` returns
+`Ok (image, info)` or `Error reason`. The immutable string `image` contains
+the x86-64 ELF shared object. Only the example writes a file. The verifier
+reports image-relative offsets and counts in `info`. Call `verify_elf image`
+to check an existing image, for example after reading it from a cache.
+
+The library checks the emitted instructions before encoding them, then
+verifies the exact ELF bytes it returns. The [SFI proofs](../../docs/sfi.md)
+establish isolation under the modeled machine, entry, memory and runtime
+assumptions. They do not prove that the emitter preserves program behavior.
+Extraction, the OCaml toolchain and the host remain trusted. The library
+does not load code or replace the entry door: the host must admit the same
+immutable bytes, set up the sandbox and supply the allowed helpers.
+
 ## Files
 
 - `AnfLower.v`: the lowering, in Gallina. First it simplifies:

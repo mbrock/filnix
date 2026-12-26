@@ -142,10 +142,46 @@ Definition dec_op32 (o : operand) : option op32 :=
   | _ => None
   end.
 
+(** Rocq expands string patterns into tests on individual bits. Passing the
+    fallback as a function keeps extraction from copying the ALU and branch
+    decoders into every failed test. *)
 Definition dec_ins (lbls : smap nat) (l : line) : sfi_ins :=
   match l with
   | Ins op suf os =>
-      let full := match suf with Some s => (op ++ s)%string | None => op end in
+      let fallback (_ : unit) :=
+        match suf, os with
+        | Some "l"%string, [src; OReg rd] =>
+            match dec_alu32 op, dec_op32 src, dec_reg32 rd with
+            | Some alu, Some s, Some d => IAlu32 alu s d
+            | _, _, _ => IBad
+            end
+        | _, _ =>
+            let full := match suf with Some s => (op ++ s)%string | None => op end in
+            if str_prefix "set"%string full then
+              match os with
+              | [OReg "al"%string] =>
+                  match dec_cond (str_drop 3 full) with
+                  | Some cc => ISetccAl cc
+                  | None => IBad
+                  end
+              | _ => IBad
+              end
+            else if str_prefix "j"%string full then
+              match os with
+              | [OSym (ELit (LSym tgt))] =>
+                  match dec_cond (str_drop 1 full) with
+                  | None => IBad
+                  | Some cc =>
+                      if String.eqb tgt "anf_trap"%string then IJcc cc TTrap
+                      else match sm_find tgt lbls with
+                           | Some pc => IJcc cc (TLocal pc)
+                           | None => IBad
+                           end
+                  end
+              | _ => IBad
+              end
+            else IBad
+        end in
       match op, suf, os with
       | "ret"%string, None, [] | "retq"%string, None, [] => IRet
       | "ud2"%string, None, [] => IUd2
@@ -223,36 +259,7 @@ Definition dec_ins (lbls : smap nat) (l : line) : sfi_ins :=
       | "call"%string, None, [OPlt (LSym sym)] => ICallRt sym
       | "call"%string, None, [OSym (ELit (LSym tgt))] =>
           if str_prefix "."%string tgt then IBad else ICallDirect tgt
-      | _, Some "l"%string, [src; OReg rd] =>
-          match dec_alu32 op, dec_op32 src, dec_reg32 rd with
-          | Some alu, Some s, Some d => IAlu32 alu s d
-          | _, _, _ => IBad
-          end
-      | _, _, _ =>
-          if str_prefix "set"%string full then
-            match os with
-            | [OReg "al"%string] =>
-                match dec_cond (str_drop 3 full) with
-                | Some cc => ISetccAl cc
-                | None => IBad
-                end
-            | _ => IBad
-            end
-          else if str_prefix "j"%string full then
-            match os with
-            | [OSym (ELit (LSym tgt))] =>
-                match dec_cond (str_drop 1 full) with
-                | None => IBad
-                | Some cc =>
-                    if String.eqb tgt "anf_trap"%string then IJcc cc TTrap
-                    else match sm_find tgt lbls with
-                         | Some pc => IJcc cc (TLocal pc)
-                         | None => IBad
-                         end
-                end
-            | _ => IBad
-            end
-          else IBad
+      | _, _, _ => fallback tt
       end
   | _ => IBad
   end.

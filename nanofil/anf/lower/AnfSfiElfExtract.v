@@ -1,7 +1,7 @@
-(** This module extracts the pure Rocq ELF64 + x86-64 machine-code
-    verifier [AnfSfiElfVerify.verify_sfi_elf] to OCaml for the
-    `anf-sfi-verify-elf` command-line verifier and Fil-C door admission
-    check. *)
+(** The command-line verifier and the OCaml library both check the final
+    ELF image with [AnfSfiElfVerify.verify_sfi_elf]. We extract the verifier
+    separately for the Fil-C entry door so it need not link the emitter
+    or the assembler. *)
 
 From Stdlib Require Extraction ExtrOcamlBasic ExtrOcamlNativeString
   ExtrOcamlZBigInt ExtrOcamlNatInt.
@@ -27,3 +27,6 @@ Extract Inlined Constant rev => "List.rev".
 
 Set Extraction Output Directory "extraction".
 Extraction "anf_sfi_elf.ml" verify_sfi_elf.
+
+From Anf Require Import SfiEmit AnfSfiDecode.
+Extraction "nanofil_sfi_core.ml" emit_sfi_module_lines verify_and_encode_so verify_sfi_elf.

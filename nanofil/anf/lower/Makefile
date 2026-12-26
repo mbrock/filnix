@@ -1,7 +1,7 @@
 # Build the λANF lowering (AnfLower.v / AnfNative.v), its driver ./anf-lower,
 # and the Rocq-proved x86-64 SFI verifier ./anf-sfi-verify.
 #   make            compile, extract, link ./anf-lower
-#   make sfi        prove AnfSfiSound.vo, extract, link ./anf-sfi-verify
+#   make sfi        build the proofs, both verifiers and the OCaml library
 #   make clean
 # Needs rocq, the Rocq stdlib, ocamlfind and zarith, as the Gallina
 # backend does (rocq/backend/Makefile, whose files it imports).
@@ -10,7 +10,7 @@ FLAGS = -R ../../rocq/theories Nanofil -R $(BACKEND) Backend -R . Anf
 
 all: anf-lower
 
-sfi: anf-sfi-verify anf-sfi-verify-elf AnfSfiSound.vo AnfSfiEncodeSound.vo AnfSfiByteExec.vo AnfSfiElfSound.vo SfiIrTest.vo
+sfi: anf-sfi-verify anf-sfi-verify-elf sfi-lib AnfSfiSound.vo AnfSfiEncodeSound.vo AnfSfiByteExec.vo AnfSfiElfSound.vo SfiIrTest.vo
 
 backend:
 	$(MAKE) -C $(BACKEND) Text.vo Order.vo IrText.vo Asm.vo Encode.vo Elf.vo Amd64Word.vo Amd64Memory.vo Amd64Machine.vo Amd64Step.vo ../theories/core/Maps.vo
@@ -48,13 +48,21 @@ AnfSfiDisasm.vo: AnfSfiDisasm.v AnfSfi.vo
 AnfSfiElfVerify.vo: AnfSfiElfVerify.v AnfSfi.vo AnfSfiValid.vo AnfSfiDecode.vo AnfSfiDisasm.vo
 	rocq compile $(FLAGS) AnfSfiElfVerify.v
 
-AnfSfiElfExtract.vo: AnfSfiElfExtract.v AnfSfiElfVerify.vo
+AnfSfiElfExtract.vo: AnfSfiElfExtract.v AnfSfiElfVerify.vo SfiEmit.vo
 	mkdir -p extraction
 	rocq compile $(FLAGS) AnfSfiElfExtract.v
 
 anf-sfi-verify-elf: AnfSfiElfExtract.vo sfi_verify_elf_main.ml
 	cd extraction && ocamlfind ocamlopt -w -a -package zarith,unix -linkpkg \
 	  anf_sfi_elf.mli anf_sfi_elf.ml ../sfi_verify_elf_main.ml -o ../anf-sfi-verify-elf
+
+sfi-lib: AnfSfiElfExtract.vo nanofil_sfi.mli nanofil_sfi.ml
+	cp nanofil_sfi.mli nanofil_sfi.ml extraction/
+	cd extraction && ocamlfind ocamlc -w -a -package zarith -c \
+	  nanofil_sfi_core.mli nanofil_sfi_core.ml nanofil_sfi.mli nanofil_sfi.ml
+	cd extraction && ocamlc -a -o nanofil_sfi.cma nanofil_sfi_core.cmo nanofil_sfi.cmo
+	cd extraction && ocamlfind ocamlopt -w -a -package zarith -c nanofil_sfi_core.ml nanofil_sfi.ml
+	cd extraction && ocamlopt -a -o nanofil_sfi.cmxa nanofil_sfi_core.cmx nanofil_sfi.cmx
 
 AnfExtract.vo: AnfExtract.v AnfLower.vo AnfNative.vo AnfSfiDecode.vo SfiWasm.vo
 	mkdir -p extraction
@@ -90,4 +98,4 @@ anf-sfi-verify: AnfSfiExtract.vo sfi_verify_main.ml
 clean:
 	rm -rf *.vo *.vok *.vos *.glob .*.aux anf-lower anf-sfi-verify anf-sfi-verify-elf extraction
 
-.PHONY: all sfi backend clean
+.PHONY: all sfi sfi-lib backend clean
