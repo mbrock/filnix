@@ -379,7 +379,7 @@ Definition binary_ops : list string :=
   ["add"; "sub"; "mul"; "div"; "udiv"; "rem"; "urem"; "and"; "or"; "xor"; "sar"; "shr"; "shl"].
 Definition unary_ops : list string :=
   ["neg"; "copy"; "cast"; "truncd"; "truncx"; "ptoi"; "itop"; "stosi"; "stoui"; "dtosi";
-   "dtoui"; "xtosi"; "xtoui"; "swtof"; "uwtof"; "sltof"; "ultof"].
+   "dtoui"; "xtosi"; "xtoui"; "swtof"; "uwtof"; "sltof"; "ultof"; "sqrt"].
 
 (** The forms of the ops named ns, from the opcode c up, each made by
     mk. *)

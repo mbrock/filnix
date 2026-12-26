@@ -178,7 +178,7 @@ let
       tests/par.sh rocq/backend/tests/abi.sh ${corpus} | tee abi.log
       tests/par.sh rocq/backend/tests/nfb.sh ${corpus} rocq/backend/tests/nfb/*.ir | tee nfb.log
       NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/nfb.sh ${corpus} rocq/backend/tests/nfb/*.ir | tee nfb-O.log
-      tests/par.sh rocq/backend/tests/nfb-compile.sh tests/filc/*.ir | tee nfb-compile.log
+      tests/par.sh rocq/backend/tests/nfb-compile.sh tests/filc/*.ir ${edge} | tee nfb-compile.log
       tests/par.sh rocq/backend/tests/emit.sh ${corpus} ${edge} | tee emit.log
       NANOFIL_OPT=-O tests/par.sh rocq/backend/tests/emit.sh ${corpus} ${edge} | tee emit-O.log
       tests/par.sh rocq/backend/tests/pizlonate.sh ${corpus} ${pizlonate} | tee pizlonate.log
@@ -244,6 +244,8 @@ pkgs.runCommandCC
   {
     passthru = { inherit backendBuild; };
     nativeBuildInputs = [
+      rocq.rocq-cli
+      rocq.stdlib
       pkgs.swi-prolog
       pkgs.python3
     ];
@@ -271,7 +273,7 @@ pkgs.runCommandCC
           tests/par.sh rocq/backend/tests/asm.sh ${quick} | tee asm.log
           tests/par.sh rocq/backend/tests/abi.sh ${quickAbi} | tee abi.log
           tests/par.sh rocq/backend/tests/nfb.sh ${quickAbi} rocq/backend/tests/nfb/*.ir | tee nfb.log
-          tests/par.sh rocq/backend/tests/nfb-compile.sh tests/filc/*.ir | tee nfb-compile.log
+          tests/par.sh rocq/backend/tests/nfb-compile.sh tests/filc/*.ir ${edge} | tee nfb-compile.log
           tests/par.sh rocq/backend/tests/emit.sh ${quickAbi} ${edge} | tee emit.log
           tests/par.sh rocq/backend/tests/pizlonate.sh ${quickAbi} ${pizlonate} | tee pizlonate.log
           MODE=plain tests/par.sh rocq/backend/tests/check-reuse.sh ${quickAbi} ${pizlonate} | tee check-reuse-plain.log
