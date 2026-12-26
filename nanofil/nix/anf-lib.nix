@@ -19,6 +19,8 @@ import ./anf-gate.nix { inherit pkgs filcc; } {
   name = "nanofil-anf-lib";
   label = "anf-lib";
   script = "anf/lib/run.sh";
+  # The library compiles on a fiber. Its caller runs with a 512 KB stack.
+  needStack = false;
   warnAfter = 1800;
   timeout = 5400;
   extraEnv = ''
