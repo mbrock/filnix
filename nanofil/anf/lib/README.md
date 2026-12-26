@@ -17,6 +17,21 @@ AnfLower.v lowers that to nanofil IR, and `nanofil-backend
 compile-allocated` compiles the IR to a Fil-C program over the arena
 of [nanofil/anf](../).
 
+## Building the library
+
+On x86-64 Linux, `nix build .#libnanofil` installs the shared library
+under `result/lib` and both headers under `result/include`. The package
+links to the exact files that passed the library gate. To build a client
+with the matching Fil-C compiler, run this from the repository root:
+
+```sh
+lib=$(nix build --no-link --print-out-paths .#libnanofil)
+cc=$(nix build --no-link --print-out-paths .#filcc-staging)/bin/clang
+export PKG_CONFIG_PATH="$lib/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+"$cc" -O2 nanofil/anf/lib/test_fixnum.c $(pkg-config --cflags --libs libnanofil) -o /tmp/test_fixnum
+/tmp/test_fixnum
+```
+
 ## The interface
 
 [nanofil.h](nanofil.h) declares four functions:
@@ -40,7 +55,9 @@ to check for canonical form. Both interfaces validate the resulting IR.
 For assembly text, use `NANOFIL_COMPILE`, `NANOFIL_COMPILE_PROMOTED`,
 `NANOFIL_COMPILE_ALLOCATED` or `NANOFIL_COMPILE_COMBINED`. The last
 two allocate registers. The combined command also runs `CMCombined`,
-which can reuse an earlier access check. `NANOFIL_SHARED_ALLOCATED`
+which can reuse an earlier access check or test only the missing bound.
+If a renewal has no emission plan, the compiler returns `NANOFIL_OUTSIDE`.
+`NANOFIL_SHARED_ALLOCATED`
 and `NANOFIL_SHARED_COMBINED` assemble the corresponding lines with
 [Encode.v](../../rocq/backend/Encode.v) and link them with
 [Elf.v](../../rocq/backend/Elf.v). `NANOFIL_OBJECT_ALLOCATED` gives
@@ -154,7 +171,8 @@ for `driver.c`.
 
 - `nanofil.h` declares the interface. `nanofil_fixnum.h` emits IR for
   checked arithmetic on tagged integers. `test_fixnum.c` shows how to
-  supply the success and overflow blocks.
+  supply the success and slow paths for addition, subtraction,
+  multiplication, floor division and modulo.
 - `libnanofil.c` keeps the arena and the mutex, calls `run`, and
   loads shared objects.
 - `test_lib.c` is the gate's driver. It loads the library with the
