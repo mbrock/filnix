@@ -1,0 +1,9 @@
+func(count_down, export, l, [param(p, tmp(p)), param(l, tmp(n))], [
+    block(entry, [], [], goto(body)),
+    block(body, [phi(tmp(i), l, [entry-tmp(n), body-tmp(next)])], [
+        store(l, tmp(i), tmp(p)),
+        let(tmp(next), l, sub, [tmp(i), const(1)]),
+        let(tmp(more), w, cmp(ne, l), [tmp(next), const(0)])
+    ], branch(tmp(more), body, exit)),
+    block(exit, [], [], ret(tmp(i)))
+]).
