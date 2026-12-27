@@ -126,4 +126,11 @@ Amd64AllocatedPointerStore.v
 Amd64AllocatedAtomicLoad.v
 Amd64AllocatedExamples.v
 Amd64BlockNames.v
+Amd64AllocatedAtomicStore.v
+Amd64AllocatedState.v
+Amd64AllocatedLayout.v
+Amd64AllocatedSpill.v
+Amd64Survives.v
+Amd64FlightAdd.v
+Amd64FlightPair.v
 Extract.v
