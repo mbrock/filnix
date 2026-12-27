@@ -86,4 +86,8 @@ Amd64Published.v
 Amd64Origin.v
 Amd64Atomic.v
 Amd64PointerExamples.v
+Amd64PointerLoad.v
+Amd64StoreFrame.v
+Amd64StoreContracts.v
+Amd64Failure.v
 Extract.v
