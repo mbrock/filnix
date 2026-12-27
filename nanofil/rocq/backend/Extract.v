@@ -1,35 +1,15 @@
-(** Extraction of the backend to OCaml, for the driver
-    (extraction/main.ml), which holds each part to the Prolog
-    compiler's output:
+(** This file extracts the Gallina backend to OCaml.
+    The driver compares compiler passes with their Prolog
+    counterparts, or compiles a module directly from IR text.
 
-    - the decoder of an asm.pl line term ([dline]) and the printer of
-      lines ([rev_lines_parts]), applied to what `nanofil asm-terms`
-      prints;
-    - the ABI plan of a function ([lower_function]) and of a module's
-      weak thunks ([lower_thunks]), each written as its term
-      ([plan_term], [thunks_term]) and compared ([term_eqb]) with
-      what `nanofil abi-terms` prints, on the module that command
-      prints first ([decode_module], [module_symbols]).
-    - the code of a function ([function_lines]) from its plan, of
-      a data object or alias ([data_lines], [alias_lines]), of a
-      weak thunk ([thunk_lines]) and the end of the file
-      ([end_lines]), each held line by line to what `nanofil
-      emit-terms` prints, where it has no [todo] line ([is_todo]);
-    - the NFB writer and reader of a module (Nfb.v's [encode] and
-      [decode]), held to the words `nanofil nfb-terms` writes, and
-      [enc_module] to compare what the reader gives with the
-      module that command prints;
-    - pizlonation ([pizlonate_module]), on the module term that
-      `nanofil pizlonate-terms` prints first, compared with the
-      term it prints second;
-    - promotion ([promote_module]), on the first module term that
-      `nanofil promote-terms` prints, compared with the second;
-    - copy propagation ([copy_module]), on the second module term
-      that command prints, compared with the third;
-    - the standalone compiler ([compile], and [compile_promoted]
-      with promotion, copy propagation and selected branches) on
-      the module [read_text] reads from IR text, its lines held to
-      what `nanofil compile` and `nanofil compile-promoted` print.
+    The comparison commands read assembly, ABI plans and module
+    terms. They also check the NFB transport and the results of
+    pizlonation, promotion and copy propagation.
+
+    The ordinary compiler prints a module one piece at a time.
+    The optional assembly checker waits until every function
+    passes. A refusal can point to an instruction in the
+    final IR through the same source map that the driver prints.
 
     Integers become zarith's, strings OCaml's and [nat] OCaml's
     `int`, as in the model's extraction. The order of two atoms'
@@ -42,6 +22,7 @@ From Stdlib Require Import ZArith.
 From Nanofil Require Import Term Maps Transport.
 From Backend Require Import Text Asm AsmTerm Order Abi PlanTerm Layout Emit EmitData EmitThunk
   EmitModule Regs Nfb Pizlonate HalfCheck CheckReuse CheckRenew CheckGuard CheckHoist Schedule Checks Promote Copy Compile IrText Encode Elf.
+From Backend Require Amd64Asm Amd64StaticUsesReport Amd64AuditReport.
 
 (** The hash that picks a name's bucket becomes OCaml's string hash,
     as in the model's extraction (theories/core/Extract.v): a lookup
@@ -90,4 +71,5 @@ Extraction "nanofil_backend.ml" dline rev_lines_parts
   schedule_checks_term schedule_refines_term checks_term checks_refines_term promote_module copy_module
   compile compile_promoted compile_allocated read_text
   function_lines data_lines alias_lines thunk_lines end_lines module_pieces module_lines is_todo first_todo
-  encode_lines dump_parts so_image.
+  encode_lines dump_parts so_image
+  Amd64AuditReport.compile_report Amd64Asm.register_rows Amd64StaticUsesReport.proof_map.

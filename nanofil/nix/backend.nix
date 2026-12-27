@@ -182,6 +182,7 @@ let
     )
   ];
   finalChecks = ''
+    python3 tests/watch.py --label "assembly audit" -- python3 rocq/backend/tests/audit.py | tee audit.log
     python3 tests/watch.py --label "native half check" -- rocq/backend/tests/gimso.sh | tee gimso.log
     python3 tests/watch.py --label "native pointer round trip" -- rocq/backend/tests/round-trip.sh | tee round-trip.log
     python3 tests/watch.py --label "native pointer exchange" -- rocq/backend/tests/exchange.sh | tee exchange.log

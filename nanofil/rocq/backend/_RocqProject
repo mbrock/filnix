@@ -421,4 +421,5 @@ Amd64AuditPiece.v
 Amd64AuditModule.v
 Amd64AuditModuleExamples.v
 Amd64AuditSafety.v
+Amd64AuditReport.v
 Extract.v

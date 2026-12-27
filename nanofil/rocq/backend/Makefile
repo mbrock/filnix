@@ -104,7 +104,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AuditRefusalExamples Amd64AuditProcedureExplain Amd64AuditCompilerExplain \
   Amd64AuditCompilerExplainExamples Amd64AuditBytes Amd64AuditCount Amd64AuditCountRuns \
   Amd64AuditNoWrite Amd64AuditCountDenied Amd64AuditPiece Amd64AuditModule \
-  Amd64AuditModuleExamples Amd64AuditSafety
+  Amd64AuditModuleExamples Amd64AuditSafety Amd64AuditReport
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
@@ -154,9 +154,9 @@ MODEL = $(shell find ../theories -name '*.v' | sort)
 	  $$((ms / 1000)) $$((ms % 1000 / 100)) "$$(wc -l <$<)" $<
 
 # Compiling Extract.v extracts; the driver is linked against it.
-nanofil-backend: words Extract.vo extraction/main.ml
+nanofil-backend: words Extract.vo extraction/audit.ml extraction/main.ml
 	cd extraction && ocamlfind ocamlopt -w -a -package zarith -linkpkg \
-	  nanofil_backend.mli nanofil_backend.ml main.ml -o ../nanofil-backend
+	  nanofil_backend.mli nanofil_backend.ml audit.ml main.ml -o ../nanofil-backend
 
 clean:
 	rm -f .deps .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions *.vo *.vok *.vos *.glob .*.aux nanofil-backend
