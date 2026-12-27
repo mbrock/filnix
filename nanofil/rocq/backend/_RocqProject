@@ -542,4 +542,5 @@ Amd64ByteFamily.v
 Amd64CursorTransfer.v
 Amd64LocationPressure.v
 Amd64LocationSetup.v
+Amd64LocationCheck.v
 Extract.v
