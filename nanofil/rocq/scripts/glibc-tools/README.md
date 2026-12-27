@@ -39,12 +39,34 @@ $rq try R1 -e 'iFrame.' -e 'iFrame "H".'   # each from the same state; the sessi
 $rq check R1                      # Qed in a throwaway state
 $rq reload R1                     # replay the edited file from its first changed byte
 $rq verify hello/HelloSetlocaleAll.v  # check every saved proof with rocq c -vok
+$rq stats R1                      # summarize the jobs still on disk for this session
 $rq ls; $rq stop R1
 ```
 
 A step stops at the first syntax error, tactic failure or interrupt, and reports what it committed, where it stopped and the goal that remains. Its exit status is 1 when it stopped early. `rq reload` keeps the states before the first edited byte of the file. When an object that the session loaded has changed, for example after `one.sh`, it restarts the session instead. Reload drops the sentences that `step` added and saves them in the session's `dropped.v`.
 
 Sentences have no time limit. Ctrl-C on a waiting `rq` stops only the waiting, and `rq wait R1` returns the result later. A request that is still waiting in line is withdrawn instead. `rq cancel R1` interrupts the running sentence, and the session keeps what it committed before it. The worker runs Rocq in its main domain and serves the socket from a second one, so a busy session still answers `rq status` and `rq cancel` at once. With a systemd user manager, each session is a transient service in `rq.slice`. `rq ls` then shows the memory of the whole worker tree, and `--memory-high` and `--memory-max` set the service's limits. Without a user manager, the worker runs as a detached process group, and `rq` refuses a memory limit because it could not enforce it.
+
+When the worker is idle, `rq wait R1` returns the last saved reply.
+If several clients share a worker, use the job number to retrieve a
+specific result. For `open`, `step`, `reload` and `wait` in JSON mode,
+inspect `stop.kind` and any worker error. The command can print an
+error reply and exit successfully.
+
+### Measure a proof session
+
+Run `rq stats R1` or `rq stats R1 --json` before stopping the worker.
+The report reads the job replies that the worker already saved locally.
+It prints counts, total worker time and median worker time by command.
+The times exclude client startup, queueing and building imports before a
+job. A worker restart clears the history. Use `rq stop R1 --keep` to
+retain the session directory, including the proof text.
+
+A reload with `with_reuse` kept a prefix. A reload with
+`reuse_and_replay` also committed new sentences. The counts include
+repeated work and sentences before an error. A successful query and
+an empty step both commit nothing, so they share a row. For `try`,
+`accepted` counts jobs that committed a candidate.
 
 A passing `rq check` does not mean that the file passes `one.sh`. The session can load interfaces that skip imported proofs, and the file on disk may differ from what the session ran. `rq --help` lists every command.
 

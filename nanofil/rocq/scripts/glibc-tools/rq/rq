@@ -16,6 +16,7 @@ discovered _RocqProject/_CoqProject file, or --tree/--namespace.
     rq back R1 [N]                                        drop the last N committed sentences
     rq verify FILE [LOADPATH]                             check every proof in the saved file against its imports
     rq reload R1 [--theorem NAME | --line N]              replay the edited file from the first change
+    rq stats R1                                           summarize saved jobs for this worker
     rq ls | status R1 | log R1 | wait R1 [JOB] | cancel R1 | stop R1
 
 step stops at the first syntax error, tactic failure or interrupt, and
@@ -745,6 +746,78 @@ def cmd_status(args):
     return 0
 
 
+def cmd_stats(args):
+    """Summarize only the selected worker's saved replies, including after stop --keep."""
+    from collections import Counter
+    from statistics import median
+
+    if not re.fullmatch(r"R[1-9][0-9]*", args.session):
+        die("stats needs one session ID, e.g. R1")
+    d = sdir(args.session)
+    groups = {}
+    skipped = withdrawn = 0
+    files = [f for f in os.listdir(d) if re.fullmatch(r"job-[0-9]+\.json", f)]
+    for name in sorted(files, key=lambda f: int(f[4:-5])):
+        job = read_json(os.path.join(d, name))
+        if not isinstance(job, dict) or job.get("cmd") not in (
+                "load", "step", "try", "check", "goals", "nodes", "back"):
+            skipped += 1
+            continue
+        if job.get("withdrawn"):
+            withdrawn += 1
+            continue
+        if not isinstance(job.get("seconds"), (float, int)):
+            skipped += 1
+            continue
+
+        cmd = job["cmd"]
+        stop = job.get("stop", {}).get("kind")
+        ran = len(job.get("committed", []))
+        if cmd == "load" and "load" in groups:
+            cmd = "reload"
+        # Successful queries are omitted from the worker's committed entries.
+        if cmd == "step" and stop == "done" and not ran:
+            cmd = "query_or_empty"
+        row, times = groups.setdefault(cmd, (Counter(), []))
+        times.append(job["seconds"])
+        results = job.get("results", [])
+        if job.get("interrupted") or stop == "interrupted":
+            row["interrupts"] += 1
+        elif job.get("error") or stop in ("syntax", "error") or (
+                results and not any(r["ok"] for r in results)):
+            row["errors"] += 1
+        if cmd in ("load", "reload", "step"):
+            row["committed"] += ran
+        if cmd == "step":
+            row["max_batch"] = max(row["max_batch"], ran)
+        elif cmd == "reload":
+            reused = job.get("reused", 0)
+            row["reused_sentences"] += reused
+            row["with_reuse"] += reused > 0
+            row["reuse_and_replay"] += reused > 0 and ran > 0
+        elif cmd == "try":
+            row["candidates"] += len(results)
+            row["accepted"] += bool(job.get("committed_candidate"))
+
+    if not args.json:
+        print("%s  saved replies only, %d withdrawn, %d skipped" % (args.session, withdrawn, skipped))
+        print("command          jobs errors interrupts  worker s  median ms")
+    rows = {}
+    for cmd, (row, times) in groups.items():
+        errors, interrupts = row.pop("errors", 0), row.pop("interrupts", 0)
+        total, mid = sum(times), median(times)
+        if args.json:
+            rows[cmd] = dict(row, jobs=len(times), errors=errors, interrupts=interrupts,
+                             worker_seconds=total, median_seconds=mid)
+        else:
+            details = " ".join("%s=%d" % item for item in row.items())
+            line = f"{cmd:15} {len(times):5} {errors:6} {interrupts:10} {total:9.4f} {1000 * mid:10.3f}"
+            print((line + "  " + details).rstrip())
+    if args.json:
+        print(json.dumps(dict(session=args.session, commands=rows, withdrawn=withdrawn, skipped=skipped)))
+    return 0
+
+
 def cmd_log(args):
     d = sdir(args.session)
     if args.job:
@@ -876,6 +949,10 @@ def main():
     target(q)
     add("ls", cmd_ls, session=False)
     add("status", cmd_status)
+    q = add("stats", cmd_stats)
+    q.description = ("Summarize one session's saved job replies. Worker times exclude CLI startup, "
+                     "imports built before the job and queueing. A restart resets the job history. "
+                     "Use stop --keep to retain the files.")
     q = add("log", cmd_log)
     q.add_argument("what", nargs="?", choices=["log", "transcript", "dropped"], default="log")
     q.add_argument("--tail", type=int, default=0)
