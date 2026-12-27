@@ -761,7 +761,16 @@ def cmd_log(args):
 
 def cmd_wait(args):
     d = sdir(args.session)
-    job = args.job or int(read_json(os.path.join(d, "status.json"), {}).get("job", 0))
+    job = args.job
+    if job is None:
+        # The worker clears the running ID to zero when it goes idle.
+        job = read_json(os.path.join(d, "status.json"), {}).get("job")
+        if not job:
+            job = read_json(os.path.join(d, "last-job"))
+            if not isinstance(job, int) or not os.path.isfile(os.path.join(d, "job-%d.json" % job)):
+                die("no running or saved job for %s" % args.session)
+    if job <= 0:
+        die("job IDs start at 1")
     rep = wait_job(args.session, job)
     if args.json:
         print(json.dumps(rep))
@@ -872,7 +881,7 @@ def main():
     q.add_argument("--tail", type=int, default=0)
     q.add_argument("--job", type=int)
     q = add("wait", cmd_wait)
-    q.add_argument("job", type=int, nargs="?")
+    q.add_argument("job", type=int, nargs="?", help="default to the running job or the latest saved reply")
     add("cancel", cmd_cancel)
     q = add("stop", cmd_stop)
     q.add_argument("--keep", action="store_true", help="keep the session's files")
