@@ -561,4 +561,6 @@ Amd64CursorByte.v
 Amd64LocationSelected.v
 Amd64LocationByte.v
 Amd64CursorByteTransfer.v
+Amd64Readback.v
+Amd64ReadbackCheck.v
 Extract.v
