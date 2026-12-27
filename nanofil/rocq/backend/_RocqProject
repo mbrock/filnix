@@ -553,4 +553,8 @@ Amd64SequenceControl.v
 Amd64SequenceLine.v
 Amd64SequenceAudit.v
 Amd64SequenceInfer.v
+Amd64SequenceByte.v
+Amd64SequenceCheck.v
+Amd64SequenceExamples.v
+Amd64SequenceFault.v
 Extract.v
