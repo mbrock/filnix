@@ -47,7 +47,10 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # On a cold cache CompCert and CertiRocq can take almost 40 minutes
+    # before the playground's Wasm build starts. Leave time to publish
+    # the site and cache the generated pages for subsequent builds.
+    timeout-minutes: 75
     environment:
       name: filnix-org
       url: https://filnix.org
