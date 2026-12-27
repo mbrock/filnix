@@ -148,7 +148,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64CursorPressure Amd64ByteIR Amd64ByteIRSteps Amd64ByteIRResult Amd64ByteIRCaller \
   Amd64LocationDecision Amd64ReadbackStep Amd64ReadbackRun Amd64ByteIRSource \
   Amd64ByteIRExamples Amd64ByteIRUnmapped Amd64ReadbackByte Amd64LocationEntry \
-  Amd64AuditArea Amd64CursorExamples Amd64ReadbackMemory
+  Amd64AuditArea Amd64CursorExamples Amd64ReadbackMemory Amd64CursorProgress \
+  Amd64CursorByteProgress Amd64LocationReporter
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

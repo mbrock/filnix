@@ -580,4 +580,7 @@ Amd64LocationEntry.v
 Amd64AuditArea.v
 Amd64CursorExamples.v
 Amd64ReadbackMemory.v
+Amd64CursorProgress.v
+Amd64CursorByteProgress.v
+Amd64LocationReporter.v
 Extract.v
