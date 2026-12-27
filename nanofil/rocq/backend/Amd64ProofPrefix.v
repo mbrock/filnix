@@ -277,7 +277,8 @@ Theorem compiled_reuse ge md fr m b k entry i rest live rest' live' code q x off
     Fuse.fused_step single (before_inst i pr) i tail = Some (FReused ac,false) /\
     Fuse.fused_insts single tail (after_inst i (FReused ac) pr) (FReused ac :: acc) = Some code /\
     lookup q (fr_env fr) = Some (WPtr pp) /\ value_x ge (fr_env fr) P p = Some (WPtr pp) /\
-    reuse_evidence m pp i q.
+    reuse_evidence m pp i q /\
+    exists fa, fact_of q live = Some fa /\ f_p fa = p.
 Proof.
   intros f single ins tail Md Fn Block Reach Scope Site Live Dom Entry Prefix Raw Valid Run.
   destruct (matching_prefix _ _ _ _ _ _ _ Block Entry Run Prefix)

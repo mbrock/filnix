@@ -183,12 +183,14 @@ Theorem validated_operand ge md fr m l k i rest live rest' live' pr q p x off ne
   proof_operand (single_table f) (before_inst i pr) q = Some p ->
   exists pp, lookup q (fr_env fr) = Some (WPtr pp) /\
     value_x ge (fr_env fr) P p = Some (WPtr pp) /\
-    reuse_evidence m pp i q.
+    reuse_evidence m pp i q /\
+    exists fa, fact_of q live = Some fa /\ f_p fa = p.
 Proof.
   intros f Md Fn Reach Scope Site Live Dom Raw Valid Sources Agree Found.
   destruct (validated_reuse _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     Md Fn Reach Scope Site Live Dom Raw Valid)
     as [fa [pp [Fact [Q [Pointer Evidence]]]]].
-  rewrite (operand_agrees _ _ _ _ _ _ _ Sources Agree Fact Found) in Pointer.
-  exists pp. auto.
+  pose proof (operand_agrees _ _ _ _ _ _ _ Sources Agree Fact Found) as Chosen.
+  rewrite Chosen in Pointer.
+  exists pp. repeat split; try assumption. now exists fa.
 Qed.

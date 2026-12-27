@@ -304,16 +304,19 @@ Proof.
   eexists. rewrite <- !app_assoc. cbn [app]. now rewrite <- !app_assoc.
 Qed.
 
-(** ## Finding the store in the plan
+(** ## Instructions that remain in the plan
 
     The emitter can combine a pointer calculation with the following
     access. It can also fold a comparison into the jump at the end of
-    a block. Neither transformation consumes an instruction that calls
-    a helper during its reads. *)
+    a block. Neither transformation consumes a reused access or an
+    instruction that calls a helper during its reads. *)
 
-Local Lemma fused_without_calls reads i j first second ei :
+Local Definition stays_plain pi :=
+  pinst_call pi = RCallDuringReads \/ exists ac, pi = PInst (FReused ac).
+
+Local Lemma fused_not_plain reads i j first second ei :
   try_fuse_flight reads i first j second = Some ei ->
-  pinst_call first <> RCallDuringReads /\ pinst_call second <> RCallDuringReads.
+  ~ stays_plain first /\ ~ stays_plain second.
 Proof.
   unfold try_fuse_flight.
   destruct first as [[ins| | |]|]; try discriminate.
@@ -325,16 +328,16 @@ Proof.
   end.
   destruct (_ && _) eqn:OK; [|discriminate].
   repeat rewrite andb_true_iff in OK. destruct OK as [[[ _ Call] _] _].
-  intros _. split; [discriminate|]. cbn [pinst_call].
+  intros _. split; intros [During|[a Same]]; try discriminate. cbn [pinst_call] in During.
   destruct (access_call ac); discriminate.
 Qed.
 
 Local Lemma kept_instruction pi reads ps idx acc :
-  pinst_call pi = RCallDuringReads ->
+  stays_plain pi ->
   (In pi ps \/ exists i, In (EPlain i pi) acc) ->
   exists i, In (EPlain i pi) (build_einsts_rev reads idx ps acc).
 Proof.
-  intro Call. revert ps idx acc. fix IH 1.
+  intro Keep. revert ps idx acc. fix IH 1.
   intros [|first tail] idx acc H.
   - destruct H; [contradiction|assumption].
   - destruct tail as [|second rest] eqn:Tail.
@@ -343,7 +346,7 @@ Proof.
       * exists i. now right.
     + cbn [build_einsts_rev].
       destruct (try_fuse_flight _ _ _ _ _) as [ei|] eqn:Fused.
-      * destruct (fused_without_calls _ _ _ _ _ _ Fused) as [A B].
+      * destruct (fused_not_plain _ _ _ _ _ _ Fused) as [A B].
         apply IH. destruct H as [[->|[->|Rest]]|[i Seen]]; try contradiction.
         -- now left.
         -- right. exists i. now right.
@@ -355,30 +358,42 @@ Proof.
 Qed.
 
 Local Lemma keep_past_let i pi idx d k op args rest :
-  pinst_call pi = RCallDuringReads ->
+  stays_plain pi ->
   In (EPlain i pi) (EPlain idx (PInst (FPlain (Let d k op args))) :: rest) ->
   In (EPlain i pi) rest.
 Proof.
-  intros Call [Eq|Seen]; [|exact Seen]. injection Eq as _ <-.
-  destruct op; discriminate.
+  intros Keep [Eq|Seen]; [|exact Seen]. injection Eq as _ <-.
+  destruct Keep as [During|[a Same]]; [destruct op|]; discriminate.
 Qed.
 
-Lemma kept_block_instruction reads b pi :
-  pinst_call pi = RCallDuringReads -> In pi (pb_insts b) ->
+Local Lemma stays_plain_block reads b pi :
+  stays_plain pi -> In pi (pb_insts b) ->
   exists i, eb_label (build_eblock reads b) = pb_label b /\
             In (EPlain i pi) (eb_insts (build_eblock reads b)).
 Proof.
-  intros Call Seen.
-  destruct (kept_instruction pi reads (pb_insts b) 0 [] Call (or_introl Seen)) as [i At].
+  intros Keep Seen.
+  destruct (kept_instruction pi reads (pb_insts b) 0 [] Keep (or_introl Seen)) as [i At].
   exists i. unfold build_eblock.
   remember (build_einsts_rev reads 0 (pb_insts b) []) as eis.
   repeat match goal with
   | |- eb_label (match ?x with _ => _ end) = _ /\ _ => destruct x
   end.
   all: split; [reflexivity|]; cbn [eb_insts]; unfold rev'; rewrite <- rev_alt, <- in_rev.
-  all: first [exact At | exact (keep_past_let _ _ _ _ _ _ _ _ Call At) |
-    exact (keep_past_let _ _ _ _ _ _ _ _ Call (keep_past_let _ _ _ _ _ _ _ _ Call At))].
+  all: first [exact At | exact (keep_past_let _ _ _ _ _ _ _ _ Keep At) |
+    exact (keep_past_let _ _ _ _ _ _ _ _ Keep (keep_past_let _ _ _ _ _ _ _ _ Keep At))].
 Qed.
+
+Lemma kept_block_instruction reads b pi :
+  pinst_call pi = RCallDuringReads -> In pi (pb_insts b) ->
+  exists i, eb_label (build_eblock reads b) = pb_label b /\
+            In (EPlain i pi) (eb_insts (build_eblock reads b)).
+Proof. intro Call. apply stays_plain_block. now left. Qed.
+
+Lemma kept_reused_instruction reads b ac :
+  In (PInst (FReused ac)) (pb_insts b) ->
+  exists i, eb_label (build_eblock reads b) = pb_label b /\
+            In (EPlain i (PInst (FReused ac))) (eb_insts (build_eblock reads b)).
+Proof. apply stays_plain_block. right. now exists ac. Qed.
 
 Lemma selected_block_in p b :
   In b (pl_blocks p) ->

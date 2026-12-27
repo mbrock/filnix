@@ -32,7 +32,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64PanicLink Amd64Poll Amd64AllocatedPool Amd64AllocatedFrame Amd64AllocatedDefs \
   Amd64ProofSources Amd64ProofMaps Amd64ProofPrefix Amd64AllocatedFailure \
   Amd64FlightFailure Amd64FunctionStore Amd64FunctionStoreExamples Amd64AllocatedChoice \
-  Amd64AllocatedAgreement
+  Amd64AllocatedAgreement Amd64AllocatedSlice Amd64AllocatedSpillExample Amd64ReusedPlan \
+  Amd64ReusedFunction Amd64Walkthrough Amd64ReusedStack
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

@@ -149,4 +149,10 @@ Amd64FunctionStore.v
 Amd64FunctionStoreExamples.v
 Amd64AllocatedChoice.v
 Amd64AllocatedAgreement.v
+Amd64AllocatedSlice.v
+Amd64AllocatedSpillExample.v
+Amd64ReusedPlan.v
+Amd64ReusedFunction.v
+Amd64Walkthrough.v
+Amd64ReusedStack.v
 Extract.v
