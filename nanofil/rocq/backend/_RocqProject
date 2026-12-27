@@ -607,4 +607,8 @@ Amd64ByteOpenRun.v
 Amd64ByteOpenCall.v
 Amd64ByteOpenExamples.v
 Amd64ByteOpenLowering.v
+Amd64CursorLoopLocations.v
+Amd64CursorLoopAccess.v
+Amd64CursorLoopPoll.v
+Amd64CursorLoopVisits.v
 Extract.v
