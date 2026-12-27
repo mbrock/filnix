@@ -12,6 +12,16 @@ main.gimso {
 .gimso h1 { font-size: clamp(1.85rem, 4vw, 2.65rem); margin-block: 0 .7rem; }
 .gimso h2 { font-size: clamp(1.35rem, 3.5vw, 1.65rem); }
 .gimso .answer { font-size: 1.12rem; margin-block: .6rem 1rem; }
+.gimso .summary {
+  max-width: 42rem;
+  margin: 1.2rem auto;
+  text-wrap: pretty;
+  text-align: left;
+  hyphens: none;
+  border-block: 1px solid var(--rule);
+}
+.gimso .summary p { margin: .9rem 0; }
+.gimso .summary strong { color: #155851; }
 .gimso article > p:not(.answer) { margin-block: .85rem; }
 .gimso article > ol { padding-left: 1.3rem; }
 .gimso li { padding-left: .3rem; margin-block: .8rem; }

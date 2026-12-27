@@ -1,25 +1,27 @@
-# The formal campaign: checked IR, certificates, and Rocq
+# What does nanofil prove?
 
-Nanofil checks the intermediate representation (IR) it is about to
-compile. A validated program can still trap on a bad pointer. The
-[IR soundness proof](../rocq/theories/soundness/Soundness.v) rules
-out a worse outcome, an access that proceeds without permission.
-The theorem starts at a valid call with a ready runtime.
+A program can get a buffer offset wrong. Nanofil can stop the program
+before it reads past the allocation. Can we prove the compiler always
+enforces that rule?
 
-[Does nanofil prove GIMSO?](https://filnix.org/gimso/) follows that
-argument into the ordinary Fil-C backend. The
-[compiler theorem](../rocq/backend/Amd64NativeGuarantee.v) also works
-backwards from an attempted AMD64 access. A machine that reaches a
-paired heap operation has passed the tests its guard emits on that
-visit. The proof covers attempts that fault before producing a result.
-A half check still needs evidence for the bound it omits.
+- **The final intermediate code has a general guarantee.** From a
+  valid call with a ready runtime, [validated IR](../rocq/theories/soundness/Soundness.v)
+  can trap but can never perform an unchecked access. The guarantee
+  survives check optimization.
+- **The assembly has a guarantee for a smaller set of programs.**
+  An optional checker follows every path through each x86-64 function.
+  [The assembly theorem](../rocq/backend/Amd64AuditSafety.v) covers
+  every attempted memory access in functions it accepts, even if a
+  loop never returns. It assumes valid object metadata, a proper call
+  frame and a runtime that preserves permissions.
+- **We want to accept more programs.** We are working on following
+  pointers through memory and runtime calls. Proving that the final
+  executable computes what the C source says is a separate goal.
 
-For two compiled functions, Rocq
-[follows the caller's capability](../rocq/backend/Amd64NativeCaller.v)
-through the prologue to every payload operand. The
-[scope of the AMD64 proofs](gallina-backend.md) describes the caller
-assumptions and the contracts for runtime helpers. Proving that all
-native executions maintain these assumptions remains open.
+[Does nanofil prove GIMSO?](https://filnix.org/gimso/) shows a case
+where deleting one comparison would let a function read an object
+header. The [backend guide](gallina-backend.md) explains what we can
+prove even when the extra checker declines a function.
 
 The plan below extends [campaign.md](campaign.md). We began it in
 November 2026 and record the results of each campaign in this guide.

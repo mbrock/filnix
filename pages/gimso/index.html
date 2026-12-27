@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Does nanofil prove GIMSO? · Filnix</title>
-<meta name="description" content="What Rocq proves about nanofil’s checked IR and its emitted AMD64 instructions. Compare two runs of a real half check and see why one comparison must stay.">
+<meta name="description" content="A bad pointer may stop a program. Can it corrupt memory? Read the short answer for nanofil’s intermediate code and audited x86-64 functions, then try a real bounds check.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
@@ -17,13 +17,21 @@
 <header class="library"></header>
 <div class="status"><div class="page-frame status-frame">
   <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">GIMSO</span></nav>
-  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64NativeGuarantee.html#compiled_attempts">Theorem</a></span>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64AuditSafety.html#audited_memory_safety">Assembly theorem</a></span>
 </div></div>
 <main class="page-frame gimso">
 <article>
   <h1>Does nanofil prove GIMSO?</h1>
-  <p class="answer"><strong>Yes, for validated IR.</strong> A bad access can trap, but it can’t proceed unchecked. Rocq also proves that specific AMD64 instructions enforce this rule. <strong>The proof for whole native programs remains open.</strong></p>
-  <p>GIMSO means “garbage in, memory safety out.” Suppose a function reads eight bytes at <code>p&#160;+&#160;8</code> and then eight bytes at <code>p</code>. The first read succeeds. What does that tell us about the second?</p>
+  <p class="answer">GIMSO means “garbage in, memory safety out.” <strong>A bad pointer can stop a program. It can’t give it extra access to memory.</strong></p>
+  <section class="summary" aria-label="The short answer">
+    <p><strong>Yes for validated intermediate code.</strong> Rocq proves that <a href="../nanofil/rocq/rocq-theories-soundness-Soundness.html#interp_valid_no_unchecked">the final code still enforces the rule</a>, even when the compiler has removed a redundant check.</p>
+    <p><strong>Yes for x86-64 functions that pass an extra check.</strong> We <a href="../nanofil/rocq/rocq-backend-Amd64AuditSafety.html#audited_memory_safety">proved the checker sound</a>. On every path through the function, even a deliberately bad pointer <a href="../nanofil/rocq/rocq-backend-Amd64AuditSafety.html#no_return_slot_write">can’t overwrite the return address</a>.</p>
+    <p><strong>What’s next?</strong> We want to cover more pointer loads and runtime calls. Each time the checker accepts a new function, you get the guarantee without writing a proof for that function.</p>
+  </section>
+  <p>The assembly proof assumes a valid call, trustworthy object metadata and a runtime that respects the caller’s permissions. It covers the <a href="#audit">modeled instructions</a>. Whether the executable computes what the C source says is <a href="#scope">a separate question</a>.</p>
+
+  <h2 id="example">Why keep half a check?</h2>
+  <p>Suppose a function reads eight bytes at <code>p&#160;+&#160;8</code> and then eight bytes at <code>p</code>. The first read succeeds. What does that tell us about the second?</p>
 
   <figure id="compare" hidden>
     <div class="controls">
@@ -55,7 +63,13 @@
   <p>The first read establishes that the second one can’t run past the upper bound. It says nothing about the lower bound. Nanofil keeps a <a href="../nanofil/rocq/rocq-backend-Amd64HalfReach.html#reached_half_check">half check</a>. It compares <code>p</code> with the start of the object, tests whether the object has been freed and checks alignment. In the second run, the signed jump <code>jl</code> takes us to the failure handler.</p>
   <p>The processor could read the header. Those bytes are mapped. <strong>Remove comparison and jump</strong> in the diagram and select <strong>Result</strong>. The two remaining tests pass, and the altered code reads zero from the header. Rocq proves both <a href="../nanofil/rocq/rocq-backend-Amd64GimsoExamples.html#guard_denies_header">why the original skips the load</a> and <a href="../nanofil/rocq/rocq-backend-Amd64GimsoExamples.html#missing_lower_rejected">why the altered code fails the specification</a>.</p>
 
-  <h2 id="theorem">What did we prove about the compiler?</h2>
+  <h2 id="audit">What does the extra check buy us?</h2>
+  <p>A proof about a single bounds check starts with a question. Does the register that holds the object’s lower bound still contain the value the caller supplied? The extra check <a href="../nanofil/rocq/rocq-backend-Amd64AuditInterface.html#argument_authority">starts with the pointer arguments</a> and follows their values through registers, stack slots and branches. It checks every incoming path at a loop. The programmer doesn’t have to supply those intermediate facts.</p>
+  <p>For each function in an <a href="../nanofil/rocq/rocq-backend-Amd64AuditModule.html#compile_module_entries">accepted assembly file</a>, Rocq proves that every attempted access has permission, even one that faults. Execution starts at the typed Fil-C entry. This guarantee doesn’t cover the external wrapper that prepares a call. The function can use its own stack space, update the thread’s frame link and inspect object headers. Each access to object data needs permission from a pointer argument for the bytes it touches. If the function returns, it restores the caller’s saved registers and returns to the original address.</p>
+  <p>Try the <a href="../loop-check/">countdown loop</a>. It writes through a pointer until the counter reaches zero. Give it a null capability, a read-only object or a freed object. For <a href="../nanofil/rocq/rocq-backend-Amd64AuditCountDenied.html#no_restricted_store">every address and starting count</a>, the machine can’t even reach the store. A test could miss a write that happened to put back the same value.</p>
+  <p>The <a href="../nanofil/rocq/rocq-backend-Amd64AuditWorld.html#well_placed">caller</a> must supply a real stack and thread record, separate objects with accurate headers, and valid capability words. Addresses can contain any bits. The proof keeps permissions fixed during the call. A returning <a href="../nanofil/rocq/rocq-backend-Amd64AuditCheck.html#poll_contract">runtime poll</a> must preserve the frame and protected memory. The example where a poll revokes permission has its <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopPoll.html#protect_denies_next">own proof</a>.</p>
+
+  <h2 id="theorem">What holds without the extra check?</h2>
   <p>Start with a module that nanofil’s register-allocating backend compiles successfully. The compiler produces its assembly a piece at a time, so success here includes evaluating every piece. The <a href="../nanofil/rocq/rocq-backend-Amd64NativeGuarantee.html#compiled_attempts">compiler theorem</a> identifies the final intermediate representation (IR) and proves that it passes validation. It connects runs of the IR to the emitted guards. It also tells us what the machine must check even when we have no IR run to compare it with.</p>
   <ol>
     <li><strong>Can an access slip through?</strong> Start at a valid call with a ready runtime. <a href="../nanofil/rocq/rocq-theories-soundness-Soundness.html#interp_valid_no_unchecked">No reachable step can finish with <code>Unchecked</code></a>. That outcome signals a memory operation the checks failed to justify. A checked failure such as <code>Trap OutOfBounds</code> is allowed. The compiler can reuse a check while its evidence still holds.</li>
@@ -141,7 +155,7 @@
 
   <h2 id="scope">Is this a verified C compiler?</h2>
   <p>We don’t have an end-to-end theorem from a C source program to a running binary. The <a href="../nanofil/docs/gallina-backend.html">Gallina frontend</a> and its tests don’t supply a formal semantics of C. Several <a href="../nanofil/rocq/rocq-opt-OptAluProof.html">middle-end transformations</a> have their own proofs. Final validation establishes a safety property even if a transformation changed the answer a program computes.</p>
-  <p>The general native proof still has to show that execution reaches each guard with the right pointer, header, frame and live values across branches, calls and returns. The native tests alone can’t establish that a lower bound came from a live object. We need to preserve that connection as the machine moves pointers and calls helpers. We also need to justify uses of earlier evidence along every native path. We can locate the stack instructions in functions with <code>setjmp</code>. We have no proof of a second return through <code>longjmp</code>. We also need to account for the rest of the instructions, runtime and collector implementations, concurrency, encoding and linking. The <a href="../nanofil/docs/sfi.html">proof about ELF bytes</a> concerns a separate compiler that confines code to an arena.</p>
+  <p>The ordinary backend emits functions beyond the extra checker’s reach. We still need to follow capabilities through pointer metadata, general calls and returns, and control transfers such as <code>longjmp</code>. The runtime and collector implementations, concurrent execution, encoding and linking also remain outside the assembly proof. The <a href="../nanofil/docs/sfi.html">proof about ELF bytes</a> concerns a separate compiler that confines code to an arena.</p>
 
   <h2>Why not prove the program safe directly?</h2>
   <p>That would give us a different and valuable result. To prove this function never traps, a caller would have to establish that both words are readable. The compiler guarantee also applies to the caller that gets it wrong. We can use that guarantee for many programs, including IR supplied by a <a href="../nanofil/docs/jit.html">JIT compiler</a>. We can then invest in a stronger <a href="../nanofil/docs/hello-glibc.html">program-specific proof</a> where the program must keep running.</p>

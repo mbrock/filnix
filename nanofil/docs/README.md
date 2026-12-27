@@ -5,13 +5,14 @@ Rocq. It emits x86-64 assembly that links with code built by Fil-C.
 When a C function reads `a[i]`, the compiler makes the bounds check an
 explicit instruction in its intermediate representation (IR). A proof
 in Rocq shows that a module the IR validator accepts can panic on a
-bad index but can never perform an unchecked access.
+bad index but can never perform an unchecked access. An optional
+checker gives a [memory safety guarantee for whole x86-64 functions](../rocq/backend/Amd64AuditSafety.v)
+that pass its checks.
 
 ## Start
 
-- [Does nanofil prove GIMSO?](https://filnix.org/gimso/) compares two
-  executions of a bounds check and explains what Rocq proves about the
-  IR and the AMD64 instructions.
+- [Does nanofil prove GIMSO?](https://filnix.org/gimso/) gives the
+  short answer, then shows what happens if a comparison goes missing.
 - [What does it take to store one pointer?](https://filnix.org/checked-access/)
   follows a pointer through a store and a load. You can turn on marking
   and see what the compiler saves across a call to the collector.

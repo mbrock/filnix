@@ -68,10 +68,33 @@ saved jump buffers and pending traps. These names can arrive through
 binary IR. The [examples](../rocq/backend/Amd64ReservedNames.v) check
 the binary round trip and rejection at validation.
 
+## What the extra assembly check proves
+
+The [audited compiler](../rocq/backend/Amd64AuditCompiler.v) checks
+the assembly after register allocation. It either accepts the entire
+file or refuses it. An accepted file has the same instructions that
+the ordinary backend produces.
+
+Start at the typed Fil-C entry of any function in an accepted file. The
+[memory safety theorem](../rocq/backend/Amd64AuditSafety.v) covers
+every path through the function. Every access to object data needs
+permission from a pointer argument. No store can overwrite the
+return address. The proof covers attempts that fault, and it applies
+even if the function never returns. The external wrappers that prepare
+a call remain outside this theorem.
+
+The [caller](../rocq/backend/Amd64AuditWorld.v) must provide a stack,
+a thread record and valid capability metadata. The address words
+can contain any bits. The proof assumes that permissions stay fixed
+and that a [runtime poll](../rocq/backend/Amd64AuditCheck.v) preserves
+the caller's frame and protected memory. An unsupported instruction
+or a missing proof on one incoming path can cause the checker to
+refuse a safe function.
+
 ## What the assembly proofs cover
 
-The [compiler theorem](../rocq/backend/Amd64NativeGuarantee.v) starts with
-either register-allocating entry point. The compiler builds the
+The [compiler theorem](../rocq/backend/Amd64NativeGuarantee.v) also applies
+without the extra check. It covers both register-allocating entry points. The compiler builds the
 assembly a piece at a time. If every piece succeeds, Rocq identifies
 the final IR, shows that it passes validation and relates its functions
 to their output pieces. From any ready call, no reachable IR step can
@@ -1727,7 +1750,8 @@ mean frame went from 483 to 159 bytes and the largest from 84 KB to
     connect use, definition and call metadata to each instruction's
     effects and justify the frame slots along every path. The
     [assembly proofs](#what-the-assembly-proofs-cover) cover individual
-    operations and selected complete functions. The runtime tests in
+    operations. The [extra check](#what-the-extra-assembly-check-proves)
+    covers memory safety across complete functions. The runtime tests in
     `tests/regs.sh` run with `FUGC_SCRIBBLE=1 FUGC_VERIFY=1`.
 - **Behavioural gate.** `compile` and `compile-promoted` keep their
   byte-identity gates unchanged. `tests/regs.sh` (run with

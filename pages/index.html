@@ -513,9 +513,9 @@ int main(void) {
   </div>
   <div>
     <h2>Proofs in Rocq</h2>
-    <p>A bad index can trigger a panic. The validator’s soundness
-      proof rules out an unchecked access. Separate proofs show
-      that particular programs never panic.</p>
+    <p>A bad index can trigger a panic. Rocq rules out unchecked
+      accesses in validated intermediate code. An extra check gives
+      a memory safety guarantee for the x86-64 functions it accepts.</p>
     <a href="gimso/">Does nanofil prove GIMSO?</a>
     <a href="nanofil/formal.html">The formal campaign</a>
     <a href="nanofil/iris.html">How Iris works</a>
