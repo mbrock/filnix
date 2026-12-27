@@ -543,4 +543,6 @@ Amd64CursorTransfer.v
 Amd64LocationPressure.v
 Amd64LocationSetup.v
 Amd64LocationCheck.v
+Amd64AuditAt.v
+Amd64ByteCertificate.v
 Extract.v
