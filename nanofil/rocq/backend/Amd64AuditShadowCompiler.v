@@ -39,18 +39,31 @@ Definition compiled_shadow mode source item result p :=
   shadow_procedure_abi a (entry_code p) entry /\
   shadow_procedure_abi a (entry_file p) entry.
 
+Lemma shadow_control_sound rounds outputs item p :
+  selected_control outputs item p ->
+  shadow_entry rounds p = true ->
+  let a := bounds (entry_spec p) in
+  let entry := symbol (entry_spec p) in
+  shadow_procedure_abi a (entry_code p) entry /\
+  shadow_procedure_abi a (entry_file p) entry.
+Proof.
+  intros Compiled Checked.
+  pose proof (audit_shadow_abi_sound _ _ _ _ _ Checked) as Local.
+  split; [exact Local|].
+  intros w storage rt hs Layout Metadata Contract Poll n pc v Seen.
+  destruct (control_arrival _ _ _ _ _ _ _ _ _ Compiled Seen)
+    as (choices & off & Here & Flags & At).
+  rewrite Flags, At. exact (Local _ _ _ _ Layout Metadata Contract Poll _ _ _ Here).
+Qed.
+
 Theorem shadow_entry_sound rounds mode source item result p :
   selected_program mode source item result p ->
   shadow_entry rounds p = true ->
   compiled_shadow mode source item result p.
 Proof.
-  intros Compiled Checked.
-  pose proof (audit_shadow_abi_sound _ _ _ _ _ Checked) as Local.
-  split; [exact Compiled|]. split; [exact Local|].
-  intros w storage rt hs Layout Metadata Contract Poll n pc v Seen.
-  destruct (selected_arrival _ _ _ _ _ _ _ _ _ _ _ Compiled Seen)
-    as (choices & off & Here & Flags & At).
-  rewrite Flags, At. exact (Local _ _ _ _ Layout Metadata Contract Poll _ _ _ Here).
+  intros Compiled Checked. split; [exact Compiled|].
+  destruct Compiled as (md & outputs & _ & _ & _ & _ & _ & Control).
+  exact (shadow_control_sound _ _ _ _ Control Checked).
 Qed.
 
 Theorem compile_shadow_sound rounds mode source item p :

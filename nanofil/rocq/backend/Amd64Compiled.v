@@ -27,12 +27,15 @@ Local Open Scope Z_scope.
     check passes. The proof uses the equality with the version
     that always rechecks the result. *)
 
-Definition final_module mode source :=
-  let* promoted := Promote.promote_module source in
-  let* copied := Copy.copy_module promoted in
+Definition checked_final mode copied :=
   let* checked := Pizlonate.pizlonate_module copied in
   let* md := Transport.decode_module checked in
   Some (checks_module mode md).
+
+Definition final_module mode source :=
+  let* promoted := Promote.promote_module source in
+  let* copied := Copy.copy_module promoted in
+  checked_final mode copied.
 
 Lemma allocated_entry mode source ps :
   compile_allocated_checks mode source = Pieces ps ->
@@ -45,14 +48,14 @@ Proof.
   end. auto.
 Qed.
 
-Lemma allocated_valid mode source ps :
-  cc_allocated_checks mode source = Pieces ps ->
-  exists md, final_module mode source = Some md /\
+(** The optimizing frontend has already performed promotion.
+    It calls the second half of the same compiler directly. *)
+Lemma checked_allocated_valid mode copied ps :
+  checked_lines_allocated_checks mode copied = Pieces ps ->
+  exists md, checked_final mode copied = Some md /\
     Validate.valid md = Some true /\ ps = module_code_allocated md.
 Proof.
-  unfold cc_allocated_checks, promoted_code, final_module.
-  destruct (Promote.promote_module source) as [promoted|]; [|discriminate].
-  destruct (Copy.copy_module promoted) as [copied|]; [|discriminate].
+  unfold checked_lines_allocated_checks, checked_final.
   rewrite ChecksProof.checked_code_eq. unfold checked_code_with.
   destruct (Pizlonate.pizlonate_module copied) as [checked|]; [|discriminate].
   destruct (Transport.decode_module checked) as [md|]; [|discriminate].
@@ -68,6 +71,17 @@ Proof.
     end.
   all: rewrite ValidFast.valid_fast_eq in Accept; injection Good as <-;
        exact (conj Accept eq_refl).
+Qed.
+
+Lemma allocated_valid mode source ps :
+  cc_allocated_checks mode source = Pieces ps ->
+  exists md, final_module mode source = Some md /\
+    Validate.valid md = Some true /\ ps = module_code_allocated md.
+Proof.
+  unfold cc_allocated_checks, promoted_code, final_module.
+  destruct (Promote.promote_module source) as [promoted|]; [|discriminate].
+  destruct (Copy.copy_module promoted) as [copied|]; [|discriminate].
+  exact (checked_allocated_valid mode copied ps).
 Qed.
 
 (** ## Finding the emitted piece

@@ -27,12 +27,12 @@ Inductive contract_result :=
     (cs : list (option entry_contract))
 | RejectedContracts (issue : compiler_issue).
 
-Definition contract_report rounds mode source (result : compiled) :=
+Definition report_contracts rounds (final : unit -> option Syntax.module) (result : compiled) :=
   match result with
   | Refused why => RejectedContracts (CompilerRefused why)
   | Outside why => RejectedContracts (CompilerOutside why)
   | Pieces ps =>
-      match force_pieces ps, final_module mode source with
+      match force_pieces ps, final tt with
       | None,_ => RejectedContracts EmissionFailed
       | Some _,None => RejectedContracts MissingFinalModule
       | Some outputs,Some md =>
@@ -42,6 +42,9 @@ Definition contract_report rounds mode source (result : compiled) :=
           end
       end
   end.
+
+Definition contract_report rounds mode source :=
+  report_contracts rounds (fun _ => final_module mode source).
 
 Definition compile_contracts rounds mode source :=
   contract_report rounds mode source (compile_allocated_checks mode source).
@@ -65,15 +68,12 @@ Record contract_program md outputs cs : Prop := {
   contract_entries : checked_entries md outputs cs
 }.
 
-Lemma contract_program_sound rounds mode source result md outputs cs :
-  final_module mode source = Some md ->
-  result = Pieces (module_code_allocated md) ->
-  force_pieces (module_code_allocated md) = Some outputs ->
+Lemma contract_program_sound rounds md outputs cs :
   memory_guarantees md outputs ->
   audit_contracts rounds md outputs = inl cs ->
   contract_program md outputs cs.
 Proof.
-  intros Final Build Forced Memory Accepted.
+  intros Memory Accepted.
   pose proof Accepted as Checks.
   unfold audit_contracts in Checks.
   destruct (unique_labels _) eqn:Global; [|discriminate].
@@ -87,13 +87,10 @@ Proof.
     destruct (audited_contract _ _ _ _ _ _ Accepted At)
       as (spec & code & c & Choice & Selected).
     destruct (select_entry_sound _ _ _ _ _ _ Selected) as (Position & Control & Good).
-    exists spec,code,c. destruct Position as (Fn & Lines & Interface & File).
+    exists spec,code,c. destruct Position as (_ & Lines & Interface & _).
     split; [exact Choice|]. split; [exact Interface|]. split; [exact Lines|].
     split; [exact Control|].
-    refine (contract_sound rounds mode source item result _ c _ _ Interface Good).
-    exists md,outputs. split; [exact Final|]. split; [exact Build|]. split; [exact Forced|].
-    split; [exact Memory|]. split; [|exact Control].
-    exact (conj Fn (conj Lines (conj Interface File))).
+    exact (contract_sound _ _ _ _ _ _ Control Interface Good).
 Qed.
 
 (** ## Memory safety from a compiler invocation
@@ -111,13 +108,13 @@ Lemma accepted_contracts rounds mode source result md outputs cs :
 Proof.
   intros Build.
   destruct result as [| |parts]; try discriminate.
-  unfold contract_report.
+  unfold contract_report, report_contracts.
   destruct (force_pieces parts) as [pieces|] eqn:Forced; [|discriminate].
   destruct (compiled_memory _ _ _ _ Build Forced) as (final & Final & Same & Proofs).
   rewrite Final. destruct (audit_contracts _ _ _) as [found|] eqn:Checked; [|discriminate].
   intro Success. injection Success as <- <- <-. subst parts.
   split; [reflexivity|]. split; [reflexivity|]. split; [exact Forced|].
-  exact (contract_program_sound _ _ _ _ _ _ _ Final eq_refl Forced Proofs Checked).
+  exact (contract_program_sound _ _ _ _ Proofs Checked).
 Qed.
 
 Theorem contract_memory_safety rounds mode source md outputs cs :

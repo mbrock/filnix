@@ -466,4 +466,5 @@ Amd64AuditContracts.v
 Amd64AuditContractReport.v
 Amd64AuditContractExamples.v
 Amd64AuditContractSafety.v
+Amd64AuditOptimized.v
 Extract.v

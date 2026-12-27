@@ -196,8 +196,8 @@ Definition entry_safe c sy f spec lines :=
   | ShadowInputs => shadow_procedure_abi a lines entry
   end.
 
-Theorem contract_sound rounds mode source item result p c sy :
-  selected_program mode source item result p ->
+Theorem contract_sound rounds outputs item p c sy :
+  selected_control outputs item p ->
   function_interface sy (entry_function p) = Some (entry_spec p) ->
   check_contract rounds c p = true ->
   entry_safe c sy (entry_function p) (entry_spec p) (entry_file p).
@@ -207,9 +207,9 @@ Proof.
     unfold check_contract, register_entry in Checked.
     pose proof (audit_abi_sound _ _ _ _ _ Checked) as Local.
     intros w rt hs Layout Poll tick pc v Seen.
-    destruct (selected_arrival _ _ _ _ _ _ _ _ _ _ _ Compiled Seen)
+    destruct (control_arrival _ _ _ _ _ _ _ _ _ Compiled Seen)
       as (choices & off & Here & Flags & At).
     rewrite Flags, At. exact (Local _ _ _ Layout Poll _ _ _ Here).
-  - exact (proj2 (proj2 (pointer_entry_sound _ _ _ _ _ _ Compiled Checked))).
-  - exact (proj2 (proj2 (shadow_entry_sound _ _ _ _ _ _ Compiled Checked))).
+  - exact (proj2 (pointer_control_sound _ _ _ _ Compiled Checked)).
+  - exact (proj2 (shadow_control_sound _ _ _ _ Compiled Checked)).
 Qed.

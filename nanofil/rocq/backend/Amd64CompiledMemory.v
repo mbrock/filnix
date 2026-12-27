@@ -96,18 +96,16 @@ Record memory_guarantees md outputs : Prop := {
       local_safety f pl code entry
 }.
 
-Theorem compiled_memory mode source ps outputs :
-  (compile_allocated_checks mode source = Pieces ps \/
-    cc_allocated_checks mode source = Pieces ps) ->
-  force_pieces ps = Some outputs ->
-  exists md, final_module mode source = Some md /\
-    ps = module_code_allocated md /\ memory_guarantees md outputs.
+(** The optimizing frontend can ask for emission directly
+    after the last IR pass. The same proof applies to any
+    validated module whose allocated pieces all succeed. *)
+Theorem validated_memory md outputs :
+  Validate.valid md = Some true ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  memory_guarantees md outputs.
 Proof.
-  intros Build Forced.
-  destruct (compiled_attempts _ _ _ _ Build Forced) as (md & Final & Same & Facts).
-  exists md. split; [exact Final|]. split; [exact Same|].
-  pose proof (validated_output _ _ Facts) as Valid.
-  rewrite Same in Forced.
+  intros Valid Forced.
+  pose proof (validated_attempts _ _ Valid Forced) as Facts.
   pose proof (validated_mapped_positions _ _ Valid Forced) as Sites.
   constructor.
   - exact Facts.
@@ -119,4 +117,18 @@ Proof.
     rewrite Piece in Output. injection Output as <-.
     exists pl. split; [exact Lower|].
     exact (validated_local_safety _ _ _ _ _ _ Valid (nth_error_In _ _ Item) Lower Emit Check).
+Qed.
+
+Theorem compiled_memory mode source ps outputs :
+  (compile_allocated_checks mode source = Pieces ps \/
+    cc_allocated_checks mode source = Pieces ps) ->
+  force_pieces ps = Some outputs ->
+  exists md, final_module mode source = Some md /\
+    ps = module_code_allocated md /\ memory_guarantees md outputs.
+Proof.
+  intros Build Forced.
+  destruct (compiled_attempts _ _ _ _ Build Forced) as (md & Final & Same & Facts).
+  exists md. split; [exact Final|]. split; [exact Same|].
+  apply validated_memory; [exact (validated_output _ _ Facts)|].
+  now rewrite <- Same.
 Qed.

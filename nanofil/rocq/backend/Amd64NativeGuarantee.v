@@ -108,6 +108,23 @@ Record access_guarantees md outputs : Prop := {
   attempted_accesses : native_attempts md outputs
 }.
 
+Lemma validated_attempts md outputs :
+  Validate.valid md = Some true ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  access_guarantees md outputs.
+Proof.
+  intros Valid Forced.
+  pose proof (validated_guards _ _ Valid Forced) as Safe.
+  constructor.
+  - exact Valid.
+  - exact Safe.
+  - exact (setup_from_runs _ _ Valid Safe).
+  - exact (validated_accesses _ _ Valid Forced).
+  - exact (traces_from_runs _ _ Safe).
+  - exact (all_attempts _ _ (validated_native_functions _ _ Valid Forced)
+      (emitted_reuses _ _ Forced)).
+Qed.
+
 Theorem compiled_attempts mode source ps outputs :
   (compile_allocated_checks mode source = Pieces ps \/
     cc_allocated_checks mode source = Pieces ps) ->

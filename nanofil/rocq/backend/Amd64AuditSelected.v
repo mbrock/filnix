@@ -168,6 +168,19 @@ Proof. exact (inspect_selected_sound _ _ _ _ _ _ _ (or_intror eq_refl)). Qed.
     its position in the procedure. The choice of undefined
     flags at those two positions is identical. *)
 
+Lemma control_arrival outputs item p rt hs s n pc v :
+  selected_control outputs item p ->
+  arrives rt hs (symbol (entry_spec p)) (entry_file p) s n pc v ->
+  exists choices off,
+    arrives rt choices (symbol (entry_spec p)) (entry_code p) s n off v /\
+    hs n pc = choices n off /\ nth_error (entry_file p) pc = nth_error (entry_code p) off.
+Proof.
+  intros (Whole & _ & _ & Confined & _) Seen.
+  rewrite Whole in Seen |- *.
+  destruct (Confined _ _ _ _ _ _ Seen) as (off & -> & Inside & Here).
+  eexists _,off. split; [exact Here|]. split; [reflexivity|now apply piece_line].
+Qed.
+
 Lemma selected_arrival mode source item result p rt hs s n pc v :
   selected_program mode source item result p ->
   arrives rt hs (symbol (entry_spec p)) (entry_file p) s n pc v ->
@@ -175,8 +188,6 @@ Lemma selected_arrival mode source item result p rt hs s n pc v :
     arrives rt choices (symbol (entry_spec p)) (entry_code p) s n off v /\
     hs n pc = choices n off /\ nth_error (entry_file p) pc = nth_error (entry_code p) off.
 Proof.
-  intros (md & outputs & _ & _ & _ & _ & _ & Whole & _ & _ & Confined & _) Seen.
-  rewrite Whole in Seen |- *.
-  destruct (Confined _ _ _ _ _ _ Seen) as (off & -> & Inside & Here).
-  eexists _,off. split; [exact Here|]. split; [reflexivity|now apply piece_line].
+  intros (md & outputs & _ & _ & _ & _ & _ & Control).
+  exact (control_arrival _ _ _ _ _ _ _ _ _ Control).
 Qed.

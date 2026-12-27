@@ -131,6 +131,23 @@ Definition trace_runs md outputs :=
       procedure_site ge cfg l (raw :: rest) j p q side n rights al ac x need code /\
       loop_site ge cfg l (raw :: rest) j p q side n rights al ac x need code.
 
+Lemma traces_from_runs md outputs :
+  safe_runs md outputs -> trace_runs md outputs.
+Proof.
+  intro Safe.
+  intros globals main args initial m fuel s0 cfg s l rest j
+    p q earlier side n rights al raw x need ge fr f sy test Main Call Ready Run Clear At Raw Plain.
+  destruct (Safe globals main args initial m fuel s0 cfg s Main Call Ready Run)
+    as [_ Found].
+  destruct (Found l rest j p q earlier side n rights al raw x need Clear At Raw Plain)
+    as (index & pl & code & ac & Item & Piece & Lower & Emit & Selected & Guard).
+  exists index,pl,code,ac. split; [exact Item|]. split; [exact Piece|].
+  split; [exact Lower|]. split; [exact Emit|]. split; [exact Selected|].
+  split.
+  - eapply trace_site; eassumption.
+  - eapply trace_visits; eassumption.
+Qed.
+
 Theorem compiled_traces mode source ps outputs :
   (compile_allocated_checks mode source = Pieces ps \/
     cc_allocated_checks mode source = Pieces ps) ->
@@ -145,15 +162,5 @@ Proof.
     as (md & Final & Valid & Same & Safe & Setup & Authority).
   exists md. split; [exact Final|]. split; [exact Valid|]. split; [exact Same|].
   split; [exact Safe|]. split; [exact Setup|]. split; [exact Authority|].
-  intros globals main args initial m fuel s0 cfg s l rest j
-    p q earlier side n rights al raw x need ge fr f sy test Main Call Ready Run Clear At Raw Plain.
-  destruct (Safe globals main args initial m fuel s0 cfg s Main Call Ready Run)
-    as [_ Found].
-  destruct (Found l rest j p q earlier side n rights al raw x need Clear At Raw Plain)
-    as (index & pl & code & ac & Item & Piece & Lower & Emit & Selected & Guard).
-  exists index,pl,code,ac. split; [exact Item|]. split; [exact Piece|].
-  split; [exact Lower|]. split; [exact Emit|]. split; [exact Selected|].
-  split.
-  - eapply trace_site; eassumption.
-  - eapply trace_visits; eassumption.
+  exact (traces_from_runs _ _ Safe).
 Qed.

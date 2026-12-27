@@ -45,19 +45,34 @@ Definition compiled_pointer mode source item result p :=
   procedure_pointers ps args a (entry_code p) entry /\
   procedure_pointers ps args a (entry_file p) entry.
 
+Lemma pointer_control_sound rounds outputs item p :
+  selected_control outputs item p ->
+  pointer_entry rounds p = true ->
+  let ps := pointer_offsets (entry_function p) in
+  let args := argument_offsets (entry_function p) in
+  let a := bounds (entry_spec p) in
+  let entry := symbol (entry_spec p) in
+  procedure_pointers ps args a (entry_code p) entry /\
+  procedure_pointers ps args a (entry_file p) entry.
+Proof.
+  intros Compiled Checked.
+  apply andb_true_iff in Checked as [_ Audit].
+  pose proof (audit_pointers_sound _ _ _ _ _ _ _ Audit) as Local.
+  split; [exact Local|].
+  intros w rt hs Layout Contract n pc v Seen.
+  destruct (control_arrival _ _ _ _ _ _ _ _ _ Compiled Seen)
+    as (choices & off & Here & Flags & At).
+  rewrite Flags, At. exact (Local _ _ _ Layout Contract _ _ _ Here).
+Qed.
+
 Theorem pointer_entry_sound rounds mode source item result p :
   selected_program mode source item result p ->
   pointer_entry rounds p = true ->
   compiled_pointer mode source item result p.
 Proof.
-  intros Compiled Checked.
-  apply andb_true_iff in Checked as [_ Audit].
-  pose proof (audit_pointers_sound _ _ _ _ _ _ _ Audit) as Local.
-  split; [exact Compiled|]. split; [exact Local|].
-  intros w rt hs Layout Contract n pc v Seen.
-  destruct (selected_arrival _ _ _ _ _ _ _ _ _ _ _ Compiled Seen)
-    as (choices & off & Here & Flags & At).
-  rewrite Flags, At. exact (Local _ _ _ Layout Contract _ _ _ Here).
+  intros Compiled Checked. split; [exact Compiled|].
+  destruct Compiled as (md & outputs & _ & _ & _ & _ & _ & Control).
+  exact (pointer_control_sound _ _ _ _ Control Checked).
 Qed.
 
 Theorem compile_pointer_sound rounds mode source item p :
