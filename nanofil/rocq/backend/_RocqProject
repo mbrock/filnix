@@ -272,4 +272,6 @@ Amd64LoopPointerInvariant.v
 Amd64LoopPointerReload.v
 Amd64LoopPointerStore.v
 Amd64LoopPointerWitness.v
+Amd64TraceDeterminism.v
+Amd64TraceCount.v
 Extract.v
