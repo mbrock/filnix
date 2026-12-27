@@ -214,4 +214,6 @@ Amd64Procedure.v
 Amd64ProcedureExamples.v
 Amd64ProcedureIR.v
 Amd64ProcedureRoundTrip.v
+Amd64ProcedureBounds.v
+Amd64ProcedureAgreement.v
 Extract.v
