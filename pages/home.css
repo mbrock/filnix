@@ -201,7 +201,7 @@ figure { margin: 0 }
 .home pre b { color: #98ebd0; font-weight: 500 }
 .home pre em { color: #ffcb79; font-style: normal }
 .home pre span { color: #b6cad2 }
-.home pre + p { margin-top: 1em }
+.home pre + p, .code-example + p { margin-top: 1em }
 .recipe p:last-child, .pair p:last-child { margin-bottom: 0 }
 .workshop { background: #f3ead9 }
 .workshop blockquote {
@@ -253,7 +253,8 @@ figure { margin: 0 }
 }
 .outcomes b:before { content: ''; display: inline-block; width: .72em; margin-right: .4em }
 #runs summary { cursor: pointer; color: #98ebd0; font-weight: 610; margin-top: .6em }
-.names {
+#runs .names {
+  display: block;
   overflow: auto;
   max-height: 16em;
   margin-top: .6em;
@@ -262,8 +263,8 @@ figure { margin: 0 }
   border-radius: .55em;
   font-size: .9em;
 }
-.names strong { display: block; color: var(--tone); margin-top: .75em }
-.names code { color: inherit; overflow-wrap: anywhere; line-height: 1.7 }
+#runs .names strong { display: block; color: var(--tone); margin-top: .75em }
+#runs .names code { color: inherit; overflow-wrap: anywhere; line-height: 1.7 }
 @media (max-width: 950px) {
   .recipe { grid-template-columns: 10fr 90fr; row-gap: 1em }
   .recipe > :last-child { grid-column: 2 }
@@ -302,10 +303,68 @@ figure { margin: 0 }
 .bundles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.8em 5% }
 .bundles > div { border-top: 1px solid #13293a36; padding-top: 1.25em; display: flex; flex-direction: column }
 .bundles h3 { margin-bottom: .35em }
-.bundles pre { margin-top: auto }
+.bundles > div > :last-child { margin-top: auto }
 @media (max-width: 950px) {
   .languages figure { max-width: 580px; margin-inline: auto }
 }
 @media (max-width: 760px) {
   .bundles { grid-template-columns: minmax(0, 1fr) }
+}
+
+.loop { padding-top: clamp(52px, 6vw, 100px) }
+.code-example {
+  position: relative;
+  min-width: 0;
+  background: #fffefa;
+  border: 1px solid #13293a30;
+  border-radius: .55em;
+  --atom: #106566;
+  --var: #633d93;
+  --str: #396b33;
+  --muted: #596971;
+}
+.code-example summary, .code-example button {
+  padding: .8em 1.2em;
+  color: var(--muted);
+  cursor: pointer;
+  font: 600 .8em/1.35 var(--display-font);
+}
+.code-example summary { width: fit-content }
+.code-example summary::marker { color: var(--atom); font-size: .85em }
+.code-example button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: none;
+  border: 0;
+}
+.code-example :is(summary, button):hover { color: var(--accent) }
+.code-example details[open] + .drawing { display: none }
+.code-example details pre { border-radius: 0 0 .55em .55em }
+.drawing {
+  container-type: inline-size;
+  font-size: clamp(16px, 1.42vw, 24px);
+  padding: .1em 1em .9em;
+  overflow-wrap: anywhere;
+}
+.drawing .clause, .drawing .c-fn > .head, .drawing .port-head { font-size: inherit }
+.drawing .c-fence, .drawing .c-fence .clause.c-item, .drawing .port { margin: 0 }
+.drawing .istr-text { white-space: pre-wrap; font-size: .82em }
+.drawing .sel { white-space: normal }
+.drawing .list-block > .item > .attrs { width: 100% }
+.drawing .clause.bind.wide > .value { flex-basis: auto }
+.drawing .port-steps { display: table; width: 100%; margin-left: 0 }
+.drawing .port-steps td { font-size: inherit; padding-right: .4em }
+@container (max-width: 26em) {
+  .drawing .binds, .drawing .clause.bind, .drawing .port-steps :is(tr, td) { display: block }
+  .drawing .clause.bind:not(.over) {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: .6em;
+  }
+  .drawing .clause.bind > .value { padding-left: 0 }
+  .drawing .app-block > .app-args { padding-left: 0 }
+  .drawing .port-steps td:empty { display: none }
+  .drawing .port-steps td.step-verb { border: none; padding-top: .5em }
+  .drawing .port-steps td.step-args { padding: 0 0 .3em .8em }
 }

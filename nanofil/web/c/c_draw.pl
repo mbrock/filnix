@@ -1047,6 +1047,8 @@ c_fence(Options, Lines) -->
 %  The playground can compile a fence that includes headers, or whose
 %  calls are all to its own functions. With option o, its link carries
 %  &O, which ticks the playground's -O (play.js).
+%  A page with its own playground links can opt out of the automatic ones.
+fence_play(Options, _, _, none) :- memberchk(no_play, Options), !.
 fence_play(Options, Text, unit(Items, _, Dirs, _, _), Href) :-
     findall(N, ( member(I, Items), ( I = item(_, _, fundef(_, _, dcl(some(N), _, _), _)) ; I = fun(_, _, _, dcl(some(N), _, _), _) ) ), Defined),
     (   Defined \== [], \+ member(raw(_, _, _, _), Items),

@@ -25,7 +25,11 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="nanofil/dterm.css">
+<link rel="stylesheet" href="nix/dterm-nix.css">
 <link rel="stylesheet" href="home.css">
+<script defer src="nanofil/dterm.js"></script>
+<script defer src="nix/dterm-nix.js"></script>
 <script defer src="home.js"></script>
 <script type="module" src="runs.js"></script>
 <script type="module" src="course/paint.js"></script>
@@ -233,15 +237,27 @@ optipng -quiet guide.png</code></pre>
         <a href="docs/porting.html#build-your-own-package">example project</a>,
         a native <code>pkg-config</code> finds the Fil-C build of zlib.
         The program prints the version of the library it loads.</p>
+      <pre data-draw="c">#include &lt;stdio.h&gt;
+#include &lt;zlib.h&gt;
+
+int main(void) {
+    puts(zlibVersion());
+    return 0;
+}</pre>
     </div>
-    <pre><code><b>fil.stdenv.mkDerivation</b> {
-  pname = <em>"zversion"</em>;
-  version = <em>"1"</em>;
+    <pre data-draw="nix">fil.stdenv.mkDerivation {
+  pname = "zversion";
+  version = "1";
   src = ./.;
   nativeBuildInputs = [ fil.buildPackages.pkg-config ];
   buildInputs = [ fil.zlib ];
-  <span># Build and install phases …</span>
-}</code></pre>
+  buildPhase = ''
+    $CC version.c -o zversion \
+      $($PKG_CONFIG \
+        --cflags --libs zlib)
+  '';
+  installPhase = "install -Dm755 zversion $out/bin/zversion";
+}</pre>
   </div>
   <div class="recipe">
     <svg viewBox="0 0 80 80" aria-hidden="true">
@@ -257,8 +273,20 @@ optipng -quiet guide.png</code></pre>
         on stock NixOS. For the whole userland,
         <a href="docs/nixos.html#using-it">the module</a> makes
         <code>pkgsFilc</code> the default package set for every service.</p>
+      <p>Here the host keeps Tailscale native. Its OpenSSH server
+        comes from the Fil-C package set.</p>
     </div>
     <div>
+      <pre data-draw="nix">filnix.lib.nixosSystem {
+  modules = [
+    ./configuration.nix
+    {
+      services.openssh.enable = true;
+      filc.native = native: { inherit (native) tailscale; };
+    }
+  ];
+}</pre>
+      <p>You can also boot the base image without writing a configuration.</p>
       <pre><code><b>nix run</b> github:mbrock/filnix#nixos-vm</code></pre>
       <p>In the <a href="docs/nixos.html#trying-it">demo VM</a>, run
         <code>sudo filc-ps</code> to see which processes load the Fil-C runtime.
@@ -276,9 +304,9 @@ optipng -quiet guide.png</code></pre>
         <p>A chart service written in Python can spend much of its time in C.
           A single <code>import cairo</code> brings a graphics library,
           a font engine and an image encoder into the server process.</p>
-        <pre><code>pkgsFilc.python3.<b>withPackages</b> (ps: [
+        <pre data-draw="nix">pkgsFilc.python3.withPackages (ps: [
   ps.pycairo
-])</code></pre>
+])</pre>
         <p>Ask Nix for the extension. It builds the interpreter, the extension
           and the C libraries they need with Fil-C. We used this environment
           to write a PNG and checked which libraries Python loaded.</p>
@@ -329,34 +357,34 @@ optipng -quiet guide.png</code></pre>
         <h3>Ruby and SQLite</h3>
         <p>We ran a query through the <code>sqlite3</code> gem.
           Both its native extension and the SQLite library used Fil-C.</p>
-        <pre><code>pkgsFilc.ruby.<b>withPackages</b> (gems: [
+        <pre data-draw="nix">pkgsFilc.ruby.withPackages (gems: [
   gems.sqlite3
-])</code></pre>
+])</pre>
       </div>
       <div>
         <h3>Perl and XML</h3>
         <p>We read an order ID with XPath. Perl loaded the XS module
           for <code>XML::LibXML</code> and the libxml2 parser behind it.</p>
-        <pre><code>pkgsFilc.perl.<b>withPackages</b> (ps: [
+        <pre data-draw="nix">pkgsFilc.perl.withPackages (ps: [
   ps.XMLLibXML
-])</code></pre>
+])</pre>
       </div>
       <div>
         <h3>PHP and GD</h3>
         <p>The <a href="docs/php-extensions.html">PHP distribution</a> already includes GD.
           We used it to write a PNG. You can also select GD in a custom build.</p>
-        <pre><code>pkgsFilc.php.<b>withExtensions</b> (
+        <pre data-draw="nix">pkgsFilc.php.withExtensions (
   { all, ... }: [ all.gd ]
-)</code></pre>
+)</pre>
       </div>
       <div>
         <h3>Lua and LPeg</h3>
         <p>The <a href="nix/demo.html">Lua demo</a> pairs a pattern matcher with
           filesystem access. Nix resolved this selection. We haven’t
           tested the resulting modules.</p>
-        <pre><code>pkgsFilc.lua5.<b>withPackages</b> (ps: [
+        <pre data-draw="nix">pkgsFilc.lua5.withPackages (ps: [
   ps.lpeg ps.luafilesystem
-])</code></pre>
+])</pre>
       </div>
     </div>
   </div>
@@ -379,11 +407,11 @@ optipng -quiet guide.png</code></pre>
         <p>Filnix has a <a href="nix/ports-default.html">small Nix language for ports</a>.
           These lines from the <a href="nix/ports.html">BIND recipe</a>
           set the configuration directory and apply two patches.</p>
-        <pre><code>(<b>for</b> pkgs.bind [
-  (<b>configure</b> <em>"--sysconfdir=/etc/bind"</em>)
-  (<b>patch</b> ./patches/bind-mempool-no-freelist.patch)
-  (<b>patch</b> ./patches/bind-qp-node-pointer.patch)
-])</code></pre>
+        <pre data-draw="nix">(for pkgs.bind [
+  (configure "--sysconfdir=/etc/bind")
+  (patch ./patches/bind-mempool-no-freelist.patch)
+  (patch ./patches/bind-qp-node-pointer.patch)
+])</pre>
         <p>BIND split pointers into integer halves in its lookup tree.
           This kept the address but lost the bounds that Fil-C checks.
           The <a href="https://github.com/mbrock/filnix/blob/main/patches/bind-qp-node-pointer.patch">tree patch</a>
@@ -443,6 +471,25 @@ optipng -quiet guide.png</code></pre>
     </div>
   </div>
 </section>
+<section class="page-frame loop" id="loop">
+  <h2>Which reads need a check?</h2>
+  <div class="pair">
+    <div>
+      <p>This loop stops at <code>n</code>. What if the caller passes a
+        shorter array? Fil-C also knows the bounds of the allocation
+        behind <code>xs</code>.</p>
+      <p>Open the <a href="nanofil/play/#sum">complete example</a>
+        in the playground. Compare the checked IR with and without
+        optimization to see where the compiler puts the checks.</p>
+    </div>
+    <pre data-draw="c">int sum(const int *xs, int n) {
+    int total = 0;
+    for (int i = 0; i &lt; n; i++)
+        total += xs[i] * 2 + 1;
+    return total;
+}</pre>
+  </div>
+</section>
 <section class="page-frame parts">
   <div>
     <h2>nanofil</h2>
@@ -452,7 +499,6 @@ optipng -quiet guide.png</code></pre>
     <a href="nanofil/">Inside nanofil</a>
     <a href="nanofil/docs/gallina-backend.html">The compiler in Rocq</a>
     <a href="nanofil/docs/pizlonation.html">How pizlonation inserts checks</a>
-    <a href="nanofil/play/#sum">Compile an array loop</a>
     <a href="nanofil/rocq/rocq-backend-Regs.html">Register allocation in Gallina</a>
   </div>
   <div>

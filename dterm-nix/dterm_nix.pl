@@ -30,7 +30,8 @@
 
     Usage: swipl dterm_nix.pl OUT ROOT [--files=LIST] FILE... draws
     ROOT/FILE as OUT/PAGE.html for each FILE (a path under ROOT, such as
-    lib/filc-system.nix), and OUT/index.html. A path in the code or a comment
+    lib/filc-system.nix), and OUT/index.html. With --examples=HTML it then
+    draws the marked examples in place. A path in the code or a comment
     links to the repository's file when there is one: in ROOT, or with
     --files, in LIST, one repository path per line. The pages expect dterm.css and
     dterm.js at ../nanofil/ and dterm-nix.css and dterm-nix.js beside
@@ -60,7 +61,8 @@ main :-
     ;   Args1 = Args0, nb_setval(nix_repo, none)
     ),
     ( option_arg('--options=', Args1, Json, Args2) -> true ; Json = none, Args2 = Args1 ),
-    ( option_arg('--nixpkgs=', Args2, Nixpkgs, Files) -> true ; Nixpkgs = none, Files = Args2 ),
+    ( option_arg('--nixpkgs=', Args2, Nixpkgs, Args3) -> true ; Nixpkgs = none, Args3 = Args2 ),
+    ( option_arg('--examples=', Args3, Home, Files) -> true ; Home = none, Files = Args3 ),
     nb_setval(nix_root, Root),
     nb_setval(nix_pages, Files),
     check_page_names(Files),
@@ -82,7 +84,8 @@ main :-
         write_page(OPath, options_page(Pages, Index))
     ),
     directory_file_path(Out, 'index.html', IPath),
-    write_page(IPath, index_page).
+    write_page(IPath, index_page),
+    ( Home == none -> true ; draw_home(Root, Home) ).
 
 option_arg(Prefix, Args0, Value, Args) :-
     select(A, Args0, Args), atom_concat(Prefix, Value, A), !.
@@ -146,6 +149,7 @@ resolve(E) :-
     retractall(binder_value(_, _)), retractall(with_ref(_, _)),
     res(E, [], none).
 
+bid(F, Id) :- nb_current(nix_example, N), !, format(atom(Id), "nix~d-b~w", [N, F]).
 bid(F, Id) :- format(atom(Id), "b~w", [F]).
 
 res(var(P, X), Env, Own) :- !,
@@ -586,6 +590,7 @@ attr(aid(_, X), _) --> el(span, name, esc(X)).
 attr(astr(_, Ps), _) --> str_(Ps).
 attr(ainterp(_, E), _) --> el(span, interp, ( el(span, dollar, "${"), term(E), el(span, dollar, "}") )).
 
+line_link(_) --> { nb_current(nix_example, _) }, !.
 line_link(L) -->
     { github(G), nb_getval(nix_file, F), format(atom(Href), "~w~w#L~w", [G, F, L]) },
     el(a, ln, [href=Href, title="source line"], esc(L)).
@@ -746,16 +751,19 @@ path_target(S, Href) :-
 %  repo_href(+Path, -Href): Path is a file or directory of the
 %  repository; Href is its page, or its place on GitHub.
 repo_href(Rel, Href) :-
-    nb_getval(nix_pages, Pages), memberchk(Rel, Pages), !, page_name(Rel, Href).
+    nb_getval(nix_pages, Pages), memberchk(Rel, Pages), !, page_name(Rel, Name), page_href(Name, Href).
 %  A directory imported as Nix is its default.nix.
 repo_href(Rel, Href) :-
     nb_getval(nix_pages, Pages), atom_concat(Rel, '/default.nix', D), memberchk(D, Pages), !,
-    page_name(D, Href).
+    page_name(D, Name), page_href(Name, Href).
 repo_href(Rel, Href) :-
     repo_entry(Rel, Kind),
     (   Kind == dir -> atom_concat('https://github.com/mbrock/filnix/tree/main/', Rel, Href)
     ;   github(G), atom_concat(G, Rel, Href)
     ).
+
+page_href(Name, Href) :-
+    ( nb_current(nix_example, _) -> atom_concat('nix/', Name, Href) ; Href = Name ).
 
 repo_entry(Rel, Kind) :-
     nb_getval(nix_repo, Set),
@@ -909,6 +917,7 @@ span(_, Cs, [], Cs).
 %% Port lists
 
 :- include(dterm_ports).
+:- include(examples).
 
 %% Pages
 
@@ -919,7 +928,7 @@ span(_, Cs, [], Cs).
 page_name(File, Html) :- atomic_list_concat(Parts, '/', File), atomic_list_concat(Parts, '-', B0),
     file_name_extension(B, _, B0), file_name_extension(B, html, Html).
 
-write_source_page(Out, _, page(File, Text, Lines, E, Cms)) :-
+prepare_source(page(File, Text, Lines, E, Cms), Head, Body) :-
     nb_setval(nix_text, Text), nb_setval(nix_lines, Lines), nb_setval(nix_file, File),
     nb_setval(nix_prose, false), nb_setval(nix_option, false),
     nb_setval(nix_snippet, false),
@@ -927,7 +936,11 @@ write_source_page(Out, _, page(File, Text, Lines, E, Cms)) :-
     resolve(E),
     node_pos(E, From-_),
     partition([cm(O, _, _, _)]>>(O < From), Cms, Head, Body),
-    nb_setval(nix_notes_all, Body), nb_setval(nix_notes, Body),
+    nb_setval(nix_notes_all, Body), nb_setval(nix_notes, Body).
+
+write_source_page(Out, _, Page) :-
+    Page = page(File, Text, _, E, _),
+    prepare_source(Page, Head, Body),
     summarize(File, Text, Head),
     outline(E, Body, Groups),
     page_name(File, Name), directory_file_path(Out, Name, Path),

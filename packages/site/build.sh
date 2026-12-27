@@ -35,9 +35,10 @@ cp -r "${ROCQ_PAGES:?the site needs rendered Rocq pages}" "$out/nanofil/rocq"
 # dterm.js (../nanofil/).
 echo "$(date -u +%FT%TZ) site: render $# Nix pages and option index"
 mkdir -p "$out/nix"
+chmod u+w "$out/index.html"
 cp "$src"/dterm-nix/dterm-nix.css "$src"/dterm-nix/dterm-nix.js "$out/nix/"
 (cd "$src" && swipl dterm-nix/dterm_nix.pl "$out/nix" . --files="$files" \
-  --options="$options" --nixpkgs="$nixpkgs" "$@" </dev/null)
+  --options="$options" --nixpkgs="$nixpkgs" --examples="$out/index.html" "$@" </dev/null)
 
 # Run pandoc conversions in parallel across available cores while preserving
 # strict failure propagation (portable across bash 3.2 and 5.x).

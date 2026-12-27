@@ -128,6 +128,17 @@ to its definition in ports/default.nix, its arguments, and the comment
 beside it). Each is anchored as `port-Name`, which the option index
 links a package to.
 
+## Examples on the home page
+
+In [pages/index.html](../pages/index.html), put a Nix expression in
+`<pre data-draw="nix">` or a C file in `<pre data-draw="c">`. Escape
+`&` and `<` as in HTML. The site build passes the **output copy** of
+the page to the drawer with `--examples=PATH`. After drawing the Nix files,
+[examples.pl](examples.pl) replaces each marked block with a drawing
+and a disclosure containing the same source. Each example has its own
+binding IDs. The verbs of a port link to the definitions the drawer
+found in `ports/default.nix`.
+
 ## Running it
 
 ```sh

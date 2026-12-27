@@ -122,7 +122,7 @@ verb_(none) --> [].
 %  A verb of the DSL links to its definition in ports/default.nix.
 verb_href(V, H) :-
     nb_getval(nix_dsl, Ids), memberchk(V-Id, Ids),
-    format(atom(H), "ports-default.html#~w", [Id]).
+    format(atom(Link), "ports-default.html#~w", [Id]), page_href(Link, H).
 
 step_arg(A) --> { block(A) }, !, blk(A).
 step_arg(A) --> el(span, "goal", term(A)), " ".
