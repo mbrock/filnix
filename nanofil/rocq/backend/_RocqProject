@@ -306,5 +306,14 @@ Amd64PointerStoreAttempt.v
 Amd64NativeUses.v
 Amd64NativeGuarantee.v
 Amd64NativeReuseExample.v
+Amd64NativeEntry.v
 Amd64NativeReuseExampleEntry.v
+Amd64NativeReadBackEntry.v
+Amd64NativeObject.v
+Amd64LocalAccess.v
+Amd64LocalAccessSource.v
+Amd64LocalAccessLayout.v
+Amd64StaticUses.v
+Amd64StaticUsesReuse.v
+Amd64NativeCaller.v
 Extract.v
