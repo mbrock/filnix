@@ -26,7 +26,7 @@
 
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Validate ValidFast Transport.
-From Backend Require Import Text Asm Pizlonate Copy Promote EmitModule Regs Checks.
+From Backend Require Import Text Asm Pizlonate Copy Promote EmitModule Regs Checks FreshChecks.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -52,14 +52,22 @@ Definition func_named_by_atom (it : term) : bool :=
   | _ => true
   end.
 
-(** The pieces that code gives the unchecked Fil-C module m after
-    pizlonation and the check passes that mode selects (Checks.v), as
-    main.pl's `checked_module/3`. The module is judged by the
-    [[validator]] before the passes, as Prolog judges it, and again
-    after them, so the module that is emitted is always one the
-    validator accepted. Outside if it has a function outside the
-    [[core-subset|core subset]], which the validator cannot judge. *)
-Definition checked_code (mode : checks_mode)
+(** The combined passes preserve validity when each [[raw-access|raw access]]
+    still has its own check and the input contains no checks introduced
+    by optimization. The compiler tests these conditions on the module
+    that the [[validator]] has just accepted. *)
+Definition can_skip_recheck (mode : checks_mode) (md : module) : bool :=
+  match mode with
+  | CMCombined => fresh_checks_module md && unstaged_checks_module md
+  | _ => false
+  end.
+
+(** The compiler validates the result of [[pizlonate|pizlonation]] before
+    running any check passes. If a function lies outside the
+    [[core-subset|core subset]], the validator declines the whole module. When [recheck]
+    is true, the compiler also validates every rewritten module, even if
+    the passes are known to preserve validity. *)
+Definition checked_code_with (recheck : bool) (mode : checks_mode)
     (code : module -> list (unit -> option (list (list line)))) (m : term) : compiled :=
   match pizlonate_module m with
   | None => Refused "an item is not of the unchecked grammar"
@@ -75,14 +83,23 @@ Definition checked_code (mode : checks_mode)
               | CMReference => Pieces (code md)
               | _ =>
                   let md' := checks_module mode md in
-                  match valid_fast md' with
-                  | Some true => Pieces (code md')
-                  | _ => Refused "the check passes made the module invalid"
-                  end
+                  if negb recheck && can_skip_recheck mode md then Pieces (code md')
+                  else
+                    match valid_fast md' with
+                    | Some true => Pieces (code md')
+                    | _ => Refused "the check passes made the module invalid"
+                    end
               end
           end
       end
   end.
+
+(** The compiler skips the second validation only when [can_skip_recheck]
+    succeeds. The theorem [checked_code_eq] in [ChecksProof](ChecksProof.v)
+    proves that the decision preserves both the output and any diagnostic. *)
+Definition checked_code (mode : checks_mode)
+    (code : module -> list (unit -> option (list (list line)))) (m : term) : compiled :=
+  checked_code_with false mode code m.
 
 (** The lines of the unchecked Fil-C module m, its branches selected
     or not, with a check before every access. *)
@@ -118,15 +135,10 @@ Definition cc_checks (mode : checks_mode) (promoted : bool) (m : term) : compile
 Definition cc_allocated_checks (mode : checks_mode) (m : term) : compiled :=
   promoted_code mode module_code_allocated m.
 
-(** The module m, as read, compiled. A plain module is outside: its
-    backend (amd64.pl) is not ported.
-
-    With promoted, as `optimize(passes([promote, copy]))` and
-    `emit(stack, selected, call)`: the module is promoted
-    (Promote.v), its copies are propagated (Copy.v), and its
-    branches are selected (Emit.v). Whether the module is plain is
-    asked of the module as read, as main.pl's `compile` asks it,
-    since promotion can remove every pointer. *)
+(** The backend handles only Fil-C modules. The compiler looks for
+    pointers in the original module because promotion can remove every
+    pointer. When [promoted] is true, the compiler promotes locals,
+    propagates copies and selects branches. *)
 Definition compile_checks (mode : checks_mode) (promoted : bool) (m : term) : compiled :=
   match m with
   | TApp f [TList items] =>

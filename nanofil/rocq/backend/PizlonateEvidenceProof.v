@@ -2152,37 +2152,12 @@ Qed.
 
     Check reuse runs directly on freshly pizlonated modules, where every
     raw memory access still immediately follows its own capability check
-    and no scheduled check has been introduced yet. This section defines
-    the decidable structural predicate [fresh_checks_module] and proves
-    that every [step_uinst] expansion satisfies it. *)
+    and no scheduled check has been introduced yet. The compiler tests
+    these conditions with [FreshChecks](FreshChecks.v). Here we prove
+    that every [step_uinst] expansion satisfies them. *)
 
-(** Predicate [fresh_checks_insts] walks a block's instructions, skipping
-    check-and-access pairs as a unit and rejecting any scheduled check or
-    standalone raw memory access. *)
-Fixpoint fresh_checks_insts (ins : list inst) : bool :=
-  match ins with
-  | [] => true
-  | Let _ A (Check _ _ _ _ | CheckLocal _ _ _ _ _ | Renew _ _ _ _ | RenewHull _ _ _ _
-             | HalfCheck _ _ _ _ _ | RenewIf _ _ _ _ | CheckLimit _ _ _ _) _ :: _ :: rest =>
-      fresh_checks_insts rest
-  | Let _ F CheckFunction _ :: _ :: rest => fresh_checks_insts rest
-  | Let _ A (CheckAhead _ _ _ _ _) _ :: _ => false
-  | i :: rest =>
-      match raw_access i with
-      | Some _ => false
-      | None => fresh_checks_insts rest
-      end
-  end.
-
-(** Predicate [fresh_checks_func] checks [fresh_checks_insts] across every
-    block of a core-subset function. *)
-Definition fresh_checks_func (f : func) : bool :=
-  forallb (fun b => fresh_checks_insts (b_insts b)) (fn_blocks f).
-
-(** Predicate [fresh_checks_module] checks [fresh_checks_func] across
-    every core-subset function in a module. *)
-Definition fresh_checks_module (md : module) : bool :=
-  forallb (fun it => match it with IFunc f => fresh_checks_func f | _ => true end) md.
+From Backend Require FreshChecks.
+Include FreshChecks.
 
 (** Prepending one valid [step_uinst] expansion preserves
     [fresh_checks_insts]. *)
@@ -2242,28 +2217,6 @@ Proof.
   induction Hval as [|[q ui] rest Hv Hrest IH]; simpl; [reflexivity|].
   rewrite (step_uinst_fresh_checks filc umd classes ui q _ Hv). exact IH.
 Qed.
-
-(** Predicate [unstaged_checks_inst] holds when an instruction is none of
-    the staged check-optimization forms (`check_ahead`, `renew`,
-    `renew_hull`, `half_check`, `span_test`, `renew_if`, `limit`, or
-    `check_limit`). *)
-Definition unstaged_checks_inst (i : inst) : bool :=
-  match i with
-  | Let _ _ (CheckAhead _ _ _ _ _ | Renew _ _ _ _ | RenewHull _ _ _ _
-             | HalfCheck _ _ _ _ _ | SpanTest _ _ | RenewIf _ _ _ _
-             | Limit _ | CheckLimit _ _ _ _) _ => false
-  | _ => true
-  end.
-
-(** Predicate [unstaged_checks_func] checks [unstaged_checks_inst] across
-    every instruction of every block in a function. *)
-Definition unstaged_checks_func (f : func) : bool :=
-  forallb (fun b => forallb unstaged_checks_inst (b_insts b)) (fn_blocks f).
-
-(** Predicate [unstaged_checks_module] checks [unstaged_checks_func]
-    across every core-subset function in a module. *)
-Definition unstaged_checks_module (md : module) : bool :=
-  forallb (fun it => match it with IFunc f => unstaged_checks_func f | _ => true end) md.
 
 (** Expanding any valid unchecked instruction with [step_uinst] emits
     only instructions satisfying [unstaged_checks_inst]. *)

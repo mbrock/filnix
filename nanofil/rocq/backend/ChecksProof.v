@@ -7,10 +7,10 @@
     from unchecked input through pizlonation and check optimization. *)
 
 From Stdlib Require Import List Bool.
-From Nanofil Require Import Syntax Validate Values Memory Runtime Ops Semantics Machine Transport.
+From Nanofil Require Import Syntax Validate ValidFast Values Memory Runtime Ops Semantics Machine Transport.
 From Backend Require Import Checks CheckReuse CheckRenew CheckGuard CheckHoist Schedule HalfCheck
   Pizlonate PizlonateEvidenceProof PizlonateProof PizlonateSoundness
-  CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof HalfCheckProof.
+  CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof HalfCheckProof Compile.
 Import ListNotations.
 
 (** ## Stage refinement across all twelve selections
@@ -117,6 +117,53 @@ Proof.
   - exact (half_checks_preserves_valid _ (forwarded_module_preserves_valid RGetter RNAny md Hv Hf Hu)).
   - exact (half_checks_preserves_valid _ (forwarded_module_preserves_valid RGetter RNHull md Hv Hf Hu)).
 Qed.
+
+(** ## Skipping the second validation
+
+    The compiler can recognize when the combined passes preserve the
+    first verdict without running the [[validator]] again. If the input
+    already contains optimized checks, the compiler keeps both validation
+    steps. This fallback lets the compiler accept the same inputs even
+    when it receives IR from another producer. *)
+
+(** The combined passes reuse checks, [[renew]] them and narrow them to
+    [[half_check|half checks]]. Their proofs need only the two tests that
+    [can_skip_recheck] performs on a valid input. Only scheduling needs
+    the additional test for unique proof definitions. *)
+Lemma can_skip_recheck_sound : forall mode md,
+  valid_fast md = Some true ->
+  can_skip_recheck mode md = true ->
+  valid_fast (checks_module mode md) = Some true.
+Proof.
+  intros mode md. rewrite !valid_fast_eq. intros Hv Hskip.
+  destruct mode; try discriminate Hskip.
+  apply andb_true_iff in Hskip as [Hf Hu].
+  exact (half_checks_preserves_valid _
+           (forwarded_module_preserves_valid RForward RNAny md Hv Hf Hu)).
+Qed.
+
+(** The compiler returns exactly the same result as it would if it
+    validated every rewritten module. This equality covers any input
+    term, including malformed terms and modules outside the model. *)
+Theorem checked_code_eq : forall mode code m,
+  checked_code mode code m = checked_code_with true mode code m.
+Proof.
+  intros mode code m. unfold checked_code, checked_code_with.
+  destruct (pizlonate_module m) as [checked|]; [|reflexivity].
+  destruct (decode_module checked) as [md|]; [|reflexivity].
+  destruct (valid_fast md) as [ [] |] eqn:Hv; try reflexivity.
+  destruct (can_skip_recheck mode md) eqn:Hskip.
+  - rewrite (can_skip_recheck_sound mode md Hv Hskip). reflexivity.
+  - reflexivity.
+Qed.
+
+(** Each load in the original function has its own check. Running the
+    combined passes once lets the second load reuse the first check.
+    If the compiler sees that output as input, it validates again. *)
+Example combined_recheck_cases :
+  can_skip_recheck CMCombined [IFunc example_checks_input] = true /\
+  can_skip_recheck CMCombined [IFunc example_checks_output] = false.
+Proof. split; reflexivity. Qed.
 
 (** ## End-to-end runtime soundness
 

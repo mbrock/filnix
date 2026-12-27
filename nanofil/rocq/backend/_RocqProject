@@ -29,6 +29,7 @@ NfbProof.v
 NfbTotal.v
 Pizlonate.v
 PizlonatePollProof.v
+FreshChecks.v
 PizlonateEvidenceProof.v
 PizlonateProof.v
 PizlonateSoundness.v

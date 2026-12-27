@@ -227,7 +227,9 @@ Definition read_nfb (pieces : list string) : option term :=
   else None.
 
 (** Both readers give the same unchecked terms to the compiler. The
-    combined path checks the module before and after optimization. *)
+    combined path validates the module before optimization and checks
+    it again unless [can_skip_recheck] establishes that the passes
+    preserve validity. *)
 Definition run (a : args) : out :=
   if Nat.eqb (cmd a) 5 then regex_out (text_of (input a)) else
   let binary := Nat.leb 8 (cmd a) in
