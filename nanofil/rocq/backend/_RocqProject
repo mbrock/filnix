@@ -602,4 +602,9 @@ Amd64ByteOpenReuse.v
 Amd64ByteOpenItems.v
 Amd64ByteOpenLookup.v
 Amd64ByteOpenSource.v
+Amd64ByteOpenEmit.v
+Amd64ByteOpenRun.v
+Amd64ByteOpenCall.v
+Amd64ByteOpenExamples.v
+Amd64ByteOpenLowering.v
 Extract.v

@@ -139,14 +139,16 @@ Ltac each_byte d Range :=
 
 (** We reduce lowering until we see the immediate selection.
     This leaves the literal symbolic even when the remaining
-    instructions and labels are fully determined. *)
-Theorem byte_emission n d :
+    instructions and labels are fully determined. The function
+    calls no one and needs no data symbol, so the surrounding
+    module can supply any symbol table. *)
+Theorem byte_emission_symbols sy n d :
   0 <= d < 8 ->
-  byte_lower n d = Some (byte_template (choose_store n) d).
+  item_code_allocated sy (IFunc (byte_function n d)) = Some (byte_template (choose_store n) d).
 Proof.
   intro Range. each_byte d Range.
   all: lazy -[integer_immediate load_const_reg choose_store byte_template
-        byte_sy lines_reach_safepoint rentry_lines rexc_exit_lines
+        lines_reach_safepoint rentry_lines rexc_exit_lines
         rcheck_fail_block not_function_block runreachable_block
         EmitObject.function_object_lines origins unreachable_message
         ins]; unfold choose_store;
@@ -155,6 +157,10 @@ Proof.
     |rewrite (materialize_wide n Imm); generalize (signed_literal n);
      intro i; vm_compute; reflexivity].
 Qed.
+
+Corollary byte_emission n d :
+  0 <= d < 8 -> byte_lower n d = Some (byte_template (choose_store n) d).
+Proof. apply byte_emission_symbols. Qed.
 
 (** ## The validator and the caller
 
@@ -174,13 +180,19 @@ Definition byte_bounds := CallBounds 72 [RCX].
 Definition byte_interface n d :=
   function_interface (byte_sy n d) (byte_function n d).
 
-Lemma byte_caller n d :
+Lemma byte_caller_symbols sy n d :
   0 <= d < 8 ->
-  option_map (fun spec => (bounds spec, symbol spec)) (byte_interface n d)
+  option_map (fun spec => (bounds spec, symbol spec)) (function_interface sy (byte_function n d))
     = Some (byte_bounds,byte_entry).
 Proof.
   intro Range. each_byte d Range. all: vm_compute; reflexivity.
 Qed.
+
+Corollary byte_caller n d :
+  0 <= d < 8 ->
+  option_map (fun spec => (bounds spec, symbol spec)) (byte_interface n d)
+    = Some (byte_bounds,byte_entry).
+Proof. apply byte_caller_symbols. Qed.
 
 Theorem byte_module_emission n d :
   0 <= d < 8 ->
