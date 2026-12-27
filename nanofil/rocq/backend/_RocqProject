@@ -632,4 +632,5 @@ Amd64CursorVisit.v
 Amd64CursorVisitExamples.v
 Amd64CursorFileVisit.v
 Amd64CursorConvergence.v
+Amd64PressureIR.v
 Extract.v
