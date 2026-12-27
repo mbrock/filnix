@@ -67,4 +67,10 @@ Amd64Frame.v
 Amd64Layout.v
 Amd64DivisionStep.v
 Amd64Checks.v
+Amd64Flight.v
+Amd64RawLoad.v
+Amd64RawStore.v
+Amd64Access.v
+Amd64Fused.v
+Amd64AccessExamples.v
 Extract.v
