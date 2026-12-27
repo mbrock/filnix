@@ -108,7 +108,7 @@ Proof.
     rewrite Jump. apply instructions_before_spec. exists start. exact (conj End Placed).
 Qed.
 
-Local Lemma nonzero_passed rt hs target u v :
+Lemma nonzero_passed rt hs target u v :
   run_flow rt hs (nonzero_lines target) u = Some (None,v,[]) ->
   get_reg S64 RCX v <> 0%Z.
 Proof.
@@ -130,4 +130,25 @@ Proof.
     ltac:(repeat constructor) ltac:(repeat constructor) Seen)
     as (k & u & _ & _ & Run).
   exact (nonzero_passed _ _ _ _ _ Run).
+Qed.
+
+(** ## What the next instruction can assume
+
+    The permission checker needs two local facts about
+    the preceding code. A test of the lower word can rule
+    out zero. A completed guard can establish the native
+    policy for its access. Each execution model must prove
+    these implications for its own paths. *)
+
+Definition guard_evidence code pc v :=
+  (nonzero_before code pc = true -> get_reg S64 RCX v <> 0%Z) /\
+  forall cx g, guard_before code pc cx g = true ->
+    native_policy v (test_side g) (test_size g) (test_need g) (test_align g).
+
+Lemma arrival_evidence rt hs entry code s n pc v :
+  arrives rt hs entry code s n pc v -> guard_evidence code pc v.
+Proof.
+  intro Seen. split.
+  - intro Test. exact (nonzero_before_sound _ _ _ _ _ _ _ _ Test Seen).
+  - intros cx g Test. exact (guard_before_sound _ _ _ _ _ _ _ _ _ _ Test Seen).
 Qed.

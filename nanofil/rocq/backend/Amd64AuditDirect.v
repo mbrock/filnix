@@ -75,9 +75,9 @@ Definition direct_check a code pc cx k op :=
   | _, _ => false
   end.
 
-Lemma direct_permission a w rt hs entry code n pc v cx k op s :
+Lemma direct_from_evidence a w code pc v cx k op :
   well_placed a w ->
-  arrives rt hs entry code s n pc v ->
+  guard_evidence code pc v ->
   holds_all a w k v ->
   convention k op = true -> direct_check a code pc cx k op = true ->
   permitted a w v op None.
@@ -94,9 +94,20 @@ Proof.
   pose proof (computed_payload _ _ _ _ _ _ _ _ _ Layout (proj1 Known) Root
     (root_in_register _ _ _ _ _ Known Lower)
     (proj1 (proj1 (guard_before_spec _ _ _ _) Checked))
-    (guard_before_sound _ _ _ _ _ _ _ _ _ _ Checked Seen) Test) as Grant.
+    (proj2 Seen _ _ Checked) Test) as Grant.
   split; [exact (payload_allowed _ _ _ _ _ _ Grant)|].
   split; [intros; exact Grant|]. intros. exact (payload_apart _ _ _ _ _ _ Layout Grant).
+Qed.
+
+Lemma direct_permission a w rt hs entry code n pc v cx k op s :
+  well_placed a w ->
+  arrives rt hs entry code s n pc v ->
+  holds_all a w k v ->
+  convention k op = true -> direct_check a code pc cx k op = true ->
+  permitted a w v op None.
+Proof.
+  intros Layout Seen. exact (direct_from_evidence a w code pc v cx k op
+    Layout (arrival_evidence _ _ _ _ _ _ _ _ Seen)).
 Qed.
 
 (** ## Retrying an untracked access
@@ -115,9 +126,9 @@ Definition check_permission a code pc cx k op :=
   | None => if immediate_permission a code pc cx k op then Some None else None
   end.
 
-Theorem check_permission_sound a w rt hs entry code n pc v cx k op stack s :
+Theorem check_from_evidence a w code pc v cx k op stack :
   well_placed a w ->
-  arrives rt hs entry code s n pc v ->
+  guard_evidence code pc v ->
   holds_all a w k v ->
   check_permission a code pc cx k op = Some stack ->
   permitted a w v op stack.
@@ -127,5 +138,16 @@ Proof.
   - injection Check as <-. exact (permission_sound _ _ _ _ _ _ Layout Known Basic).
   - destruct (immediate_permission _ _ _ _ _ _) eqn:Test; [|discriminate].
     injection Check as <-. apply andb_true_iff in Test as [Convention Test].
-    exact (direct_permission _ _ _ _ _ _ _ _ _ _ _ _ _ Layout Seen Known Convention Test).
+    exact (direct_from_evidence _ _ _ _ _ _ _ _ Layout Seen Known Convention Test).
+Qed.
+
+Theorem check_permission_sound a w rt hs entry code n pc v cx k op stack s :
+  well_placed a w ->
+  arrives rt hs entry code s n pc v ->
+  holds_all a w k v ->
+  check_permission a code pc cx k op = Some stack ->
+  permitted a w v op stack.
+Proof.
+  intros Layout Seen. exact (check_from_evidence a w code pc v cx k op stack
+    Layout (arrival_evidence _ _ _ _ _ _ _ _ Seen)).
 Qed.

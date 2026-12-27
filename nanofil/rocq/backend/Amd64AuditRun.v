@@ -44,6 +44,24 @@ Definition propose rounds a code entry cx :=
 Definition audit rounds a code entry cx :=
   check_table a code entry cx (propose rounds a code entry cx).
 
+Lemma approved_step_evidence a w code cx pc v pre op post :
+  well_placed a w ->
+  guard_evidence code pc v ->
+  holds_all a w pre v ->
+  audit_transfer a code cx pc pre op = Some post ->
+  exists stack k, holds_all a w k v /\
+    permitted a w v op stack /\ post = propagate op stack k.
+Proof.
+  intros Layout Seen Before Accepted.
+  pose proof (learn_from_evidence _ _ _ _ _ cx _ Layout Seen Before) as Known.
+  unfold audit_transfer in Accepted. cbv zeta in Accepted.
+  destruct (check_permission a code pc cx (learn a code pc cx pre) op) as [stack|] eqn:Test;
+    [|discriminate].
+  injection Accepted as <-.
+  exists stack,(learn a code pc cx pre).
+  exact (conj Known (conj (check_from_evidence _ _ _ _ _ _ _ _ _ Layout Seen Known Test) eq_refl)).
+Qed.
+
 Lemma approved_step_from a w rt hs entry code cx n pc v pre op post s :
   well_placed a w ->
   arrives rt hs entry code s n pc v ->
@@ -52,14 +70,8 @@ Lemma approved_step_from a w rt hs entry code cx n pc v pre op post s :
   exists stack k, holds_all a w k v /\
     permitted a w v op stack /\ post = propagate op stack k.
 Proof.
-  intros Layout Seen Before Accepted.
-  pose proof (learn_sound_from _ _ _ _ _ _ _ _ _ cx _ _ Layout Seen Before) as Known.
-  unfold audit_transfer in Accepted. cbv zeta in Accepted.
-  destruct (check_permission a code pc cx (learn a code pc cx pre) op) as [stack|] eqn:Test;
-    [|discriminate].
-  injection Accepted as <-.
-  exists stack,(learn a code pc cx pre).
-  exact (conj Known (conj (check_permission_sound _ _ _ _ _ _ _ _ _ _ _ _ _ _ Layout Seen Known Test) eq_refl)).
+  intros Layout Seen. exact (approved_step_evidence a w code cx pc v pre op post
+    Layout (arrival_evidence _ _ _ _ _ _ _ _ Seen)).
 Qed.
 
 Lemma approved_step a w rt hs entry code cx n pc v pre op post :
