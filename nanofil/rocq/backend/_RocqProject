@@ -588,4 +588,5 @@ Amd64LocationSpills.v
 Amd64LocationMutations.v
 Amd64Observation.v
 Amd64ReadbackTrace.v
+Amd64CursorBlocked.v
 Extract.v
