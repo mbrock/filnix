@@ -160,4 +160,9 @@ Amd64Deferred.v
 Amd64AheadExamples.v
 Amd64AllocatedCollision.v
 Amd64AllocatedReuseSlot.v
+Amd64AllocatedRanges.v
+Amd64AllocatedOffsets.v
+Amd64AllocatedOverlap.v
+Amd64ReusePosition.v
+Amd64AllocatedTouches.v
 Extract.v
