@@ -40,9 +40,10 @@ def corpus():
     return paths, digest(json.dumps(hashes, sort_keys=True).encode())
 
 
-def measure(backend, path, mode, repetitions, contracts):
+def measure(backend, path, mode, repetitions, contracts, hints):
     def run(command):
-        extra = ["--contracts"] if contracts and command != "compile-allocated" else []
+        options = ["--contracts"] if contracts else (["--ir-hints"] if hints else [])
+        extra = [] if command == "compile-allocated" else options
         try:
             return subprocess.run([backend, command, *MODES[mode], *extra, path], cwd=NANOFIL,
                                   capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
@@ -74,6 +75,11 @@ def measure(backend, path, mode, repetitions, contracts):
         row.update(assembly_sha256=digest(checked.stdout), bytes=len(checked.stdout),
                    entries=[entry["entry"] for entry in info["entries"]],
                    accesses=Counter(site["reason"] for site in info["accesses"]))
+        if hints:
+            row["hinted_items"] = info["hinted_items"]
+            indices = [entry["item"] for entry in info["entries"]]
+            require(row["hinted_items"] == [i for i in indices if i in row["hinted_items"]],
+                    "hinted items are not a subsequence of the procedure indices")
         if contracts:
             row["contracts"] = [entry["contract"] for entry in info["entries"]]
     else:
@@ -143,7 +149,9 @@ def main():
     parser.add_argument("--backend", type=Path, default=os.getenv("BACKEND", HERE.parent / "nanofil-backend"))
     parser.add_argument("--json", type=Path, help="write the summaries and per-file evidence")
     parser.add_argument("--compare", type=Path, help="fail if a previous success no longer compiles")
-    parser.add_argument("--contracts", action="store_true", help="allow the extra caller contracts")
+    audit = parser.add_mutually_exclusive_group()
+    audit.add_argument("--ir-hints", action="store_true", help="check the IR range hints on refusal")
+    audit.add_argument("--contracts", action="store_true", help="allow the extra caller contracts")
     parser.add_argument("--timings", type=int, default=0, metavar="N",
                         help="also measure N fresh CLI processes per file and command")
     args = parser.parse_args()
@@ -156,10 +164,10 @@ def main():
     paths, fingerprint = corpus()
     print(f"IR files {len(paths)}  corpus SHA256 {fingerprint}", flush=True)
     data = dict(corpus_sha256=fingerprint, backend_sha256=digest(backend.read_bytes()), contracts=args.contracts,
-                repetitions=args.timings, summary={}, cases={})
+                ir_hints=args.ir_hints, repetitions=args.timings, summary={}, cases={})
     print("mode       suite          files invalid outside allocated refused accepted programs entries bytes")
     for mode in MODES:
-        rows = [measure(backend, path, mode, args.timings, args.contracts) for path in paths]
+        rows = [measure(backend, path, mode, args.timings, args.contracts, args.ir_hints) for path in paths]
         data["cases"][mode] = rows
         summary = data["summary"][mode] = {}
         for suite, prefix in [("nanofil/tests", "tests/"), ("backend/tests", "rocq/"), ("all", "")]:
@@ -170,6 +178,8 @@ def main():
         print("  accepted_files", *[row["path"] for row in rows if row["audited"] == 0])
         for key in ("first_refusals", "first_instructions", "access_reasons"):
             print(f"  {key}", *[f"{k}={v}" for k, v in summary["all"][key].most_common()])
+        if args.ir_hints:
+            print("  hinted_items", *[(r["path"], r["hinted_items"]) for r in rows if r.get("hinted_items")])
         if args.contracts:
             print("  contracts", *[f"{k}={v}" for k, v in summary["all"]["contracts"].most_common()])
         if args.timings:

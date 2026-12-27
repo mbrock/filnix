@@ -1,0 +1,7 @@
+func(read_byte, export, w, [param(p, tmp(p))], [
+    block(entry, [], [store(l, const(305419896), tmp(p))], goto(next)),
+    block(next, [], [
+        let(tmp(a), p, add, [tmp(p), const(3)]),
+        let(tmp(y), w, load(ub), [tmp(a)])
+    ], ret(tmp(y)))
+]).

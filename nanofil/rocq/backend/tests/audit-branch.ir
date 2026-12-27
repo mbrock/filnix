@@ -1,0 +1,15 @@
+func(bridge, export, w, [param(p, tmp(p)), param(w, tmp(b))], [
+    block(entry, [], [
+        store(w, const(17), tmp(p)),
+        let(tmp(v), p, add, [tmp(p), const(12)]),
+        store(w, const(18), tmp(v))
+    ], branch(tmp(b), yes, no)),
+    block(yes, [], [
+        let(tmp(middle), p, add, [tmp(p), const(8)]),
+        let(tmp(answer), w, load(uw), [tmp(middle)])
+    ], ret(tmp(answer))),
+    block(no, [], [
+        let(tmp(alt), p, add, [tmp(p), const(4)]),
+        let(tmp(other), w, load(uw), [tmp(alt)])
+    ], ret(tmp(other)))
+]).

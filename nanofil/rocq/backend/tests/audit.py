@@ -10,10 +10,12 @@ BACKEND = os.getenv("BACKEND", str(HERE.parent / "nanofil-backend"))
 MODES = "reference reuse renew guard hoist schedule half forward combined hull getter extended"
 
 
-def invoke(command, source, mode=None, status=0, *, contracts=False):
+def invoke(command, source, mode=None, status=0, *, contracts=False, hints=False):
     args = [BACKEND, command]
     if contracts:
         args.append("--contracts")
+    if hints:
+        args.append("--ir-hints")
     if mode is not None:
         args.append("--checks=" + mode)
     args.append("-" if isinstance(source, bytes) else str(source))
@@ -26,12 +28,12 @@ def invoke(command, source, mode=None, status=0, *, contracts=False):
     return run
 
 
-def accepted(source, mode, *, contracts=False):
+def accepted(source, mode, *, contracts=False, hints=False):
     assembly = invoke("compile-allocated", source, mode).stdout
     data = source if isinstance(source, bytes) else source.read_bytes()
-    checked = invoke("compile-audited", data, mode, contracts=contracts).stdout
+    checked = invoke("compile-audited", data, mode, contracts=contracts, hints=hints).stdout
     assert assembly == checked and assembly, (source, mode)
-    report = json.loads(invoke("audit-report", source, mode, contracts=contracts).stdout)
+    report = json.loads(invoke("audit-report", source, mode, contracts=contracts, hints=hints).stdout)
     assert report["accepted"]
     # Each selected function starts a fresh assembly piece. In these
     # fixtures a line is one rendered instruction, label or directive.
@@ -52,10 +54,10 @@ def accepted(source, mode, *, contracts=False):
     return report
 
 
-def refused(source, status, reason, *details, contracts=False):
-    result = invoke("compile-audited", source, "combined", status, contracts=contracts)
+def refused(source, status, reason, *details, contracts=False, hints=False):
+    result = invoke("compile-audited", source, "combined", status, contracts=contracts, hints=hints)
     assert not result.stdout, "the compiler printed part of a refused file"
-    issue = json.loads(invoke("audit-report", source, "combined", status, contracts=contracts).stdout)
+    issue = json.loads(invoke("audit-report", source, "combined", status, contracts=contracts, hints=hints).stdout)
     assert issue["accepted"] is False and issue["reason"] == reason, issue
     assert ("[" + reason + "] " + issue["message"]).encode() in result.stderr
     for part in details:
@@ -79,7 +81,44 @@ def arithmetic():
     print("The loop reads a spill and both computed array addresses reach full checks.")
 
 
+def ir_hints():
+    # The two stores check disjoint parts of the same object. The
+    # source uses the interval between them on each arm of the branch.
+    direct = HERE / "audit-hull.ir"
+    branch = HERE / "audit-branch.ir"
+    for source, blocks in [(direct, [0]), (branch, [1, 2])]:
+        refused(source, 4, "no-covering-span")
+        report = accepted(source, "combined", hints=True)
+        assert report["hinted_items"] == [0]
+        sites = report["accesses"]
+        assert [s["reason"] for s in sites] == ["check", "upper"] + ["reused"] * len(blocks)
+        assert [s["block"] for s in sites[2:]] == blocks
+        # The reference mode keeps the checks at the reads.
+        ordinary = accepted(source, "reference")
+        hinted = accepted(source, "reference", hints=True)
+        assert hinted == dict(ordinary, hinted_items=[])
+
+    # Count indices in the final module, including the intervening data.
+    data = b"data(slot, export, 8, [zero(8)]).\n"
+    mixed = (HERE / "read-byte.ir").read_bytes() + direct.read_bytes() + data + branch.read_bytes()
+    plain = invoke("compile-allocated", mixed, "combined").stdout
+    assert invoke("compile-audited", mixed, "combined", hints=True).stdout == plain
+    report = json.loads(invoke("audit-report", mixed, "combined", hints=True).stdout)
+    assert report["hinted_items"] == [1, 3]
+    assert [entry["item"] for entry in report["entries"]] == [0, 1, 3]
+
+    fixed = (HERE.parents[2] / "tests" / "filc" / "asm-fixed.ir").read_bytes()
+    refused(mixed + fixed, 4, "unsupported-instruction", "item 4,", "cpuid", hints=True)
+    refused(b"this is not IR", 1, "invalid-ir", "not read", hints=True)
+    for command in ["compile-audited", "audit-report"]:
+        bad = invoke(command, direct, status=2, contracts=True, hints=True)
+        assert b"usage:" in bad.stderr and not bad.stdout
+    assert not invoke("compile-allocated", branch, status=2, hints=True).stdout
+    print("Both branch targets use checked IR hints. Refusal still withholds the entire module.")
+
+
 def main():
+    ir_hints()
     arithmetic()
     read = HERE / "read-back.ir"
     loop = HERE / "count-down.ir"
