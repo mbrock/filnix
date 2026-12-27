@@ -592,4 +592,5 @@ Amd64CursorBlocked.v
 Amd64ByteAgreement.v
 Amd64CursorLoop.v
 Amd64ByteAttempt.v
+Amd64ReadbackExamples.v
 Extract.v
