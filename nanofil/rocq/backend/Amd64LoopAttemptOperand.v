@@ -22,24 +22,60 @@ Local Open Scope nat_scope.
     stack load had faulted, we could not have reached that
     instruction on this visit. *)
 
-Local Lemma arrival_path rt hs entry code s r moves last pc n v :
-  address_path r moves last ->
+Lemma arrival_path_memory rt hs entry code s r moves last pc n v :
+  address_path r moves last -> memory_path moves ->
   placed_at code pc moves ->
   arrives rt hs entry code s n (pc + List.length moves) v ->
   exists k u, n = k + List.length moves /\ arrives rt hs entry code s k pc u /\
-    get_reg S64 last v = get_reg S64 r u.
+    get_reg S64 last v = get_reg S64 r u /\ bytes v = bytes u /\ mapped v = mapped u.
 Proof.
   intro Path. revert pc.
-  induction Path as [r|r mid last op suffix args moves Step Tail IH]; intros pc Here Seen.
+  induction Path as [r|r mid last op suffix args moves Step Tail IH]; intros pc Keep Here Seen.
   - rewrite Nat.add_0_r in Seen. exists n,v.
-    split; [now rewrite Nat.add_0_r|]. exact (conj Seen eq_refl).
-  - destruct (placed_tail _ _ _ _ Here) as [Line Suffix].
+    split; [now rewrite Nat.add_0_r|]. now repeat split.
+  - apply Forall_cons_iff in Keep. destruct Keep as [Head Rest].
+    destruct (placed_tail _ _ _ _ Here) as [Line Suffix].
     cbn [List.length] in Seen. rewrite Nat.add_succ_r, <- Nat.add_succ_l in Seen.
-    destruct (IH _ Suffix Seen) as (k & w & Count & At & Address).
+    destruct (IH _ Rest Suffix Seen) as (k & w & Count & At & Address & B & M).
     destruct (arrives_predecessor _ _ _ _ _ _ _ _ _ _ _ At Line)
       as (j & u & -> & Prior & Go).
     exists j,u. split; [cbn; lia|]. split; [exact Prior|].
-    rewrite Address. exact (Step _ _ _ _ Go).
+    split; [rewrite Address; exact (Step _ _ _ _ Go)|].
+    rewrite B, M. exact (Head _ _ _ _ Go).
+Qed.
+
+(** Both emitters can use this argument. They may choose
+    different moves before the operand, but those moves
+    preserve the contents and the mapping of every byte. *)
+Lemma arrival_route_memory rt hs entry code s pc body offset base z n v :
+  let addr := mkAddress base 0 in
+  payload_route_memory z offset base body ->
+  placed_at code pc body ->
+  arrives rt hs entry code s n (pc + offset) v ->
+  offset <= n /\
+  (exists op suffix args,
+    nth_error code (pc + offset) = Some (Ins op suffix args) /\
+    decoded_payload (Ins op suffix args) = Some (z,addr)) /\
+  exists u, arrives rt hs entry code s (n-offset) pc u /\
+    effective_address addr v = get_reg S64 RAX u /\ bytes v = bytes u /\ mapped v = mapped u.
+Proof.
+  intros addr Route Here Seen.
+  destruct Route
+    as (moves & op & suffix & args & rest & Body & Count & Path & Keep & Decoded).
+  rewrite Body in Here.
+  assert (Prefix : placed_at code pc moves).
+  { intros i l Line. apply Here. rewrite nth_error_app1; [exact Line|].
+    apply nth_error_Some. now rewrite Line. }
+  rewrite <- Count in Seen.
+  destruct (arrival_path_memory _ _ _ _ _ _ _ _ _ _ _ Path Keep Prefix Seen)
+    as (k & u & Len & At & Eq & Memory).
+  split; [lia|]. split.
+  - exists op,suffix,args. split; [|exact Decoded]. apply Here.
+    rewrite <- Count, nth_error_app2 by lia. now rewrite Nat.sub_diag.
+  - exists u. split.
+    + replace (n-offset) with k; [exact At|lia].
+    + split; [|exact Memory]. unfold effective_address, addr. cbn [address_base address_displacement].
+      rewrite Z.add_0_r, Eq. apply wrap_small, get_reg_range.
 Qed.
 
 Theorem arrival_payload rt hs entry code s pc rc b index ac z n v :
@@ -56,21 +92,10 @@ Theorem arrival_payload rt hs entry code s pc rc b index ac z n v :
     effective_address addr v = get_reg S64 RAX u.
 Proof.
   intros offset addr Width Here Seen.
-  destruct (payload_layout rc b index _ _ Width)
-    as (moves & op & suffix & args & rest & Body & Count & Path & Decoded).
-  rewrite Body in Here. fold offset in Count.
-  assert (Prefix : placed_at code pc moves).
-  { intros i l Line. apply Here. rewrite nth_error_app1; [exact Line|].
-    apply nth_error_Some. now rewrite Line. }
-  rewrite <- Count in Seen.
-  destruct (arrival_path _ _ _ _ _ _ _ _ _ _ _ Path Prefix Seen) as (k & u & Len & At & Eq).
-  split; [lia|]. split.
-  - exists op,suffix,args. split; [|exact Decoded]. apply Here.
-    rewrite <- Count, nth_error_app2 by lia. now rewrite Nat.sub_diag.
-  - exists u. split.
-    + replace (operand_tick n rc ac) with k; [exact At|unfold operand_tick; fold offset; lia].
-    + unfold effective_address, addr. cbn [address_base address_displacement].
-      rewrite Z.add_0_r, Eq. apply wrap_small, get_reg_range.
+  destruct (arrival_route_memory _ _ _ _ _ _ _ _ _ _ _ _
+    (payload_layout_memory rc b index ac z Width) Here Seen)
+    as (Count & Line & u & At & Address & _).
+  split; [exact Count|]. split; [exact Line|]. exists u. auto.
 Qed.
 
 (** ## The attempted operation

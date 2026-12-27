@@ -3,7 +3,7 @@
     of the procedure runner, including a [[cas|compare-and-exchange]]
     whose comparison fails and leaves the object unchanged. *)
 
-From Stdlib Require Import String List Bool.
+From Stdlib Require Import String List ZArith Bool.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
   Amd64Checks Amd64Flow Amd64Procedure Amd64LoopOperand.
 Import ListNotations.
@@ -129,10 +129,17 @@ Qed.
     the extended interpreter. Both interpreters reject an unmapped
     access before they update the machine. *)
 
-Theorem decoded_payload_accessible rt h l s action t z addr :
+(** A register load leaves memory alone. A store can replace
+    precisely one word of the decoded size. A locked comparison
+    can do either, according to the low bits of the accumulator. *)
+Theorem decoded_payload_frame rt h l s action t z addr :
   procedure_step rt h l s = Some (action,t) ->
   decoded_payload l = Some (z,addr) ->
-  accessible z (effective_address addr s) s = true.
+  accessible z (effective_address addr s) s = true /\
+  action = Continue None /\ mapped t = mapped s /\
+  (bytes t = bytes s \/
+    (match decode_line l with Some i => stores i | None => true end = true /\
+     exists v, bytes t = write_at z (bytes s) (effective_address addr s) v)).
 Proof.
   intros Run Access. unfold decoded_payload in Access.
   destruct (decode_line l) as [i|] eqn:D.
@@ -142,7 +149,8 @@ Proof.
       cbn [step] in Run;
       repeat match type of Run with
       | context [if ?c then _ else _] => destruct c; try discriminate
-      end; reflexivity.
+      end; injection Run as <- <-; repeat split;
+      first [left; reflexivity|right; split; [reflexivity|eexists; reflexivity]].
   - destruct l as [| |op [suffix|] [|src args]|]; try discriminate.
     destruct src as [[[n|]|]|r| | | | | | | | | | ]; try discriminate;
       destruct args as [|[| |d b| | | | | | | | | ] [|extra rest]]; try discriminate.
@@ -155,9 +163,11 @@ Proof.
       cbn [procedure_step] in Run. unfold flow_step in Run. cbn [check_step] in Run.
       rewrite D in Run. cbn [extra_step] in Run. unfold immediate_store in Run.
       rewrite Width, Mem in Run.
-      destruct (immediate_fits w n && accessible w (effective_address a s) s) eqn:OK;
-        [apply andb_true_iff in OK; exact (proj2 OK)|].
-      destruct (valid_suffix _ _ Width) as [-> | [-> | [-> | ->]]]; discriminate.
+      destruct (immediate_fits w n && accessible w (effective_address a s) s) eqn:OK.
+      * apply andb_true_iff in OK. split; [exact (proj2 OK)|].
+        destruct (valid_suffix _ _ Width) as [-> | [-> | [-> | ->]]];
+          injection Run as <- <-; repeat split; right; repeat split; eexists; reflexivity.
+      * destruct (valid_suffix _ _ Width) as [-> | [-> | [-> | ->]]]; discriminate.
     + destruct (String.eqb op "lock cmpxchg") eqn:Cas; try discriminate.
       apply String.eqb_eq in Cas. subst op.
       destruct (suffix_size suffix) as [w|] eqn:Width,
@@ -168,5 +178,18 @@ Proof.
       cbn [procedure_step] in Run. unfold flow_step in Run. cbn [check_step] in Run.
       rewrite D in Run. cbn [extra_step] in Run. unfold locked_exchange in Run.
       rewrite Width, Mem, Reg in Run.
-      destruct (accessible w (effective_address a s) s); [reflexivity|discriminate].
+      destruct (accessible w (effective_address a s) s); [|discriminate].
+      injection Run as <- <-. split; [reflexivity|]. split; [reflexivity|].
+      unfold cmpxchg_state. rewrite bytes_set_flags, mapped_set_flags.
+      destruct (Z.eqb _ _); split; try reflexivity.
+      * right. split; [reflexivity|]. eexists. reflexivity.
+      * left. reflexivity.
+Qed.
+
+Theorem decoded_payload_accessible rt h l s action t z addr :
+  procedure_step rt h l s = Some (action,t) ->
+  decoded_payload l = Some (z,addr) ->
+  accessible z (effective_address addr s) s = true.
+Proof.
+  intros Run Access. exact (proj1 (decoded_payload_frame _ _ _ _ _ _ _ _ Run Access)).
 Qed.

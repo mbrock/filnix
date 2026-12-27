@@ -274,4 +274,12 @@ Amd64LoopPointerStore.v
 Amd64LoopPointerWitness.v
 Amd64TraceDeterminism.v
 Amd64TraceCount.v
+Amd64NativeHeader.v
+Amd64NativeTransfer.v
+Amd64AtomicAttempt.v
+Amd64NativeAtomic.v
+Amd64StackAtomic.v
+Amd64StackOperand.v
+Amd64NativeTransferStack.v
+Amd64NativeStack.v
 Extract.v

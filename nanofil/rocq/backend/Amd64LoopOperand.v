@@ -88,6 +88,17 @@ Proof.
     rewrite Address, (state_after_event _ _ _ _ _ Event). exact (Step _ _ _ _ Go).
 Qed.
 
+(** An integer store can load a spilled value, and a locked
+    exchange can load two. The machine leaves all bytes and
+    their mappings intact through those moves. We keep this
+    condition separate because a call can pass arguments on
+    the stack and still preserve an address in a register. *)
+Definition preserves_memory l :=
+  forall rt h s u, procedure_step rt h l s = Some (Continue None,u) ->
+    bytes u = bytes s /\ mapped u = mapped s.
+
+Definition memory_path := Forall preserves_memory.
+
 (** A move into a register can read another register, a constant
     or a spill. If it executes, it preserves every other register. *)
 Local Lemma move_keeps z suffix src dst g r :
@@ -95,7 +106,8 @@ Local Lemma move_keeps z suffix src dst g r :
   sized_register z (reg dst) = Some g -> r <> g ->
   (forall rt h s, extra_step rt h (ins "mov" suffix [src; reg dst]) s = None) ->
   forall rt h s u, procedure_step rt h (ins "mov" suffix [src; reg dst]) s =
-    Some (Continue None,u) -> get_reg S64 r u = get_reg S64 r s.
+    Some (Continue None,u) -> get_reg S64 r u = get_reg S64 r s /\
+    bytes u = bytes s /\ mapped u = mapped s.
 Proof.
   intros Kind R Other Extra rt h s u.
   assert (Shared : shared_line (ins "mov" suffix [src; reg dst])) by (intros rt' h' s'; reflexivity).
@@ -109,9 +121,9 @@ Proof.
   rewrite Shared. unfold flow_step. rewrite Move, Extra. unfold decode_move. rewrite R. cbn [memory_operand reg].
   destruct (memory_operand src) as [a|].
   - cbn [step]. destruct (accessible _ _ _); [|discriminate].
-    intros H. injection H as <-. now apply get_set_reg_other.
+    intros H. injection H as <-. split; [now apply get_set_reg_other|now split].
   - destruct (sized_source z src); [|discriminate].
-    intros H. injection H as <-. now apply get_set_reg_other.
+    intros H. injection H as <-. split; [now apply get_set_reg_other|now split].
 Qed.
 
 (** Wide constants use a separate mnemonic. Loading a symbol
@@ -120,7 +132,8 @@ Qed.
 Local Lemma wide_keeps n dst g r :
   sized_register S64 (reg dst) = Some g -> r <> g ->
   forall rt h s u, procedure_step rt h (ins "movabs" "q" [imm n; reg dst]) s =
-    Some (Continue None,u) -> get_reg S64 r u = get_reg S64 r s.
+    Some (Continue None,u) -> get_reg S64 r u = get_reg S64 r s /\
+    bytes u = bytes s /\ mapped u = mapped s.
 Proof.
   intros R Other rt h s u.
   assert (D : decode_line (ins "movabs" "q" [imm n; reg dst]) =
@@ -129,30 +142,44 @@ Proof.
     unfold decode_wide_move, imm. now rewrite R. }
   cbn [procedure_step ins]. unfold flow_step. cbn [check_step ins]. rewrite D.
   destruct (wide_immediate_fits n); [|discriminate].
-  intros H. injection H as <-. now apply get_set_reg_other.
+  intros H. injection H as <-. split; [now apply get_set_reg_other|now split].
 Qed.
 
-Lemma path_load rc v k dst g r rest last :
+Local Lemma memory_move_path r rest last op suffix args :
+  (forall rt h s u, procedure_step rt h (Ins op suffix args) s =
+    Some (Continue None,u) ->
+    get_reg S64 r u = get_reg S64 r s /\ bytes u = bytes s /\ mapped u = mapped s) ->
+  address_path r rest last ->
+  address_path r (Ins op suffix args :: rest) last /\ memory_path [Ins op suffix args].
+Proof.
+  intros Move Path. split.
+  - eapply path_move; [|exact Path]. intros rt h s u Run. exact (proj1 (Move _ _ _ _ Run)).
+  - constructor; [|constructor]. intros rt h s u Run. exact (proj2 (Move _ _ _ _ Run)).
+Qed.
+
+Lemma path_load_memory rc v k dst g r rest last :
   (k = W \/ k = L) ->
   sized_register S32 (reg (reg32 dst)) = Some g ->
   sized_register S64 (reg (reg64 dst)) = Some g -> r <> g ->
-  address_path r rest last -> address_path r (rload rc v k dst ++ rest) last.
+  address_path r rest last -> address_path r (rload rc v k dst ++ rest) last /\
+  memory_path (rload rc v k dst).
 Proof.
   intros K R32 R64 Other Path. destruct v as [n|n|n].
-  3: { cbn [rload app]. eapply path_move; [|exact Path].
+  3: { cbn [rload app]. eapply memory_move_path; [|exact Path].
        intros rt h s u. cbn [procedure_step ins]. unfold flow_step.
        change (match symbolic_address rt (name_text n) (reg64 dst) s with
          | Some (target,t,[]) => Some (Continue target,t) | _ => None end =
-         Some (Continue None,u) -> get_reg S64 r u = get_reg S64 r s).
+         Some (Continue None,u) -> get_reg S64 r u = get_reg S64 r s /\
+         bytes u = bytes s /\ mapped u = mapped s).
        unfold symbolic_address. rewrite R64. destruct (symbol_address rt (name_text n));
-         [|discriminate]. intros H. injection H as <-. now apply get_set_reg_other. }
+         [|discriminate]. intros H. injection H as <-. split; [now apply get_set_reg_other|now split]. }
   all: destruct K as [-> | ->]; cbn [rload class_half class_suffix reg_name load_const_reg].
   all: unfold with_slot; repeat match goal with
        | |- context [match nm_find ?x ?m with _ => _ end] => destruct (nm_find x m)
        | |- context [match slot ?cx ?k with _ => _ end] => destruct (slot cx k)
        | |- context [if ?c then _ else _] => destruct c
        end; cbn [app todo].
-  all: eapply path_move; [|exact Path].
+  all: eapply memory_move_path; [|exact Path].
   all: first [apply (move_keeps S32 _ _ _ _ _ (or_introl (conj eq_refl eq_refl)) R32 Other);
                 intros; reflexivity
              |apply (move_keeps S64 _ _ _ _ _ (or_intror (conj eq_refl eq_refl)) R64 Other);
@@ -161,19 +188,41 @@ Proof.
              |intros; discriminate].
 Qed.
 
+Lemma path_load rc v k dst g r rest last :
+  (k = W \/ k = L) ->
+  sized_register S32 (reg (reg32 dst)) = Some g ->
+  sized_register S64 (reg (reg64 dst)) = Some g -> r <> g ->
+  address_path r rest last -> address_path r (rload rc v k dst ++ rest) last.
+Proof.
+  intros K R32 R64 Other Path.
+  exact (proj1 (path_load_memory rc v k dst g r rest last K R32 R64 Other Path)).
+Qed.
+
 (** The address moves from [%rax] to [%rdx] before the expected
     value can overwrite the accumulator. The two operand loads
     leave [%rdx] untouched. *)
+Lemma cas_path_memory rc k e n :
+  (k = W \/ k = L) -> address_path RAX (cas_setup rc k e n) RDX /\
+    memory_path (cas_setup rc k e n).
+Proof.
+  intro K. unfold cas_setup. cbn [app].
+  destruct (path_load_memory rc n k "c" RCX RDX [] RDX K eq_refl eq_refl
+    ltac:(discriminate) (path_nil RDX)) as [LoadC KeepC].
+  rewrite app_nil_r in LoadC.
+  destruct (path_load_memory rc e k "a" RAX RDX _ RDX K eq_refl eq_refl
+    ltac:(discriminate) LoadC) as [LoadA KeepA].
+  split.
+  - eapply path_move; [|exact LoadA].
+    intros rt h s u H. injection H as <-. rewrite get_set_reg_same by lia.
+    apply wrap_small, get_reg_range.
+  - constructor.
+    + intros rt h s u H. injection H as <-. now split.
+    + apply Forall_app. auto.
+Qed.
+
 Lemma cas_path rc k e n :
   (k = W \/ k = L) -> address_path RAX (cas_setup rc k e n) RDX.
-Proof.
-  intro K. unfold cas_setup. cbn [app]. eapply path_move with (r' := RDX).
-  - intros rt h s u H. injection H as <-. rewrite get_set_reg_same by lia.
-    apply wrap_small, get_reg_range.
-  - apply (path_load _ _ _ "a" RAX _ _ _ K eq_refl eq_refl); [discriminate|].
-    rewrite <- (app_nil_r (rload rc n k "c")).
-    apply (path_load _ _ _ "c" RCX _ _ _ K eq_refl eq_refl); [discriminate|constructor].
-Qed.
+Proof. intro K. exact (proj1 (cas_path_memory rc k e n K)). Qed.
 
 (** ## Decoding the payload line
 
@@ -207,16 +256,16 @@ Definition decoded_payload l : option (size * address) :=
   | _ => None
   end.
 
-Definition payload_route z offset base lines :=
+Definition payload_route_memory z offset base lines :=
   exists moves op suffix args rest,
     lines = moves ++ Ins op suffix args :: rest /\
-    List.length moves = offset /\ address_path RAX moves base /\
+    List.length moves = offset /\ address_path RAX moves base /\ memory_path moves /\
     decoded_payload (Ins op suffix args) = Some (z,mkAddress base 0).
 
 Local Lemma load_route rc t k d z :
-  integer_load t k = Some z -> payload_route z 0 RAX (rraw_load rc t k d).
+  integer_load t k = Some z -> payload_route_memory z 0 RAX (rraw_load rc t k d).
 Proof.
-  intro Width. unfold payload_route, rraw_load. exists [].
+  intro Width. unfold payload_route_memory, rraw_load. exists [].
   destruct t as [| | | |[]], k; cbn [integer_load] in Width;
     try discriminate; injection Width as <-;
     destruct (nm_find d (rc_reg rc)) as [[]|];
@@ -225,30 +274,30 @@ Qed.
 
 Local Lemma direct_store_route op suffix args z :
   decoded_payload (Ins op suffix args) = Some (z,mkAddress RAX 0) ->
-  payload_route z 0 RAX [Ins op suffix args].
+  payload_route_memory z 0 RAX [Ins op suffix args].
 Proof.
-  intro Decoded. exists [], op, suffix, args, []. repeat split; [constructor|exact Decoded].
+  intro Decoded. exists [], op, suffix, args, []. repeat split; [constructor|constructor|exact Decoded].
 Qed.
 
-Local Lemma staged_store_route rc w k v z :
+Lemma staged_store_route rc w k v z :
   integer_store_size w = Some z -> (k = W \/ k = L) ->
   let lines := rload rc v k "d" ++ store_insn w "d" in
-  payload_route z (Nat.pred (List.length lines)) RAX lines.
+  payload_route_memory z (Nat.pred (List.length lines)) RAX lines.
 Proof.
   intros Width K lines.
-  assert (Path : address_path RAX (rload rc v k "d") RAX).
-  { rewrite <- (app_nil_r (rload rc v k "d")).
-    apply (path_load _ _ _ "d" RDX _ _ _ K eq_refl eq_refl); [discriminate|constructor]. }
-  unfold lines, payload_route. exists (rload rc v k "d"). rewrite List.length_app.
+  destruct (path_load_memory rc v k "d" RDX RAX [] RAX K eq_refl eq_refl
+    ltac:(discriminate) (path_nil RAX)) as [Path Keep].
+  rewrite app_nil_r in Path.
+  unfold lines, payload_route_memory. exists (rload rc v k "d"). rewrite List.length_app.
   destruct w; try discriminate Width; injection Width as <-;
-    eexists _, _, _, _; repeat split; try exact Path; try reflexivity;
+    eexists _, _, _, _; repeat split; try exact Path; try exact Keep; try reflexivity;
     change (List.length (rload rc v k "d") = Nat.pred (List.length (rload rc v k "d") + 1)); lia.
 Qed.
 
 Local Lemma store_route rc w v z :
   integer_store_size w = Some z ->
   let lines := rraw_store rc w v in
-  payload_route z (Nat.pred (List.length lines)) RAX lines.
+  payload_route_memory z (Nat.pred (List.length lines)) RAX lines.
 Proof.
   intro Width. destruct v as [n|i|g], w; try discriminate Width;
     injection Width as <-; cbn [rraw_store width_value_class width_suffix].
@@ -262,26 +311,42 @@ Qed.
 
 Local Lemma exchange_route rc t k d e n z :
   integer_cas t k = Some z ->
-  payload_route z (List.length (cas_setup rc k e n)) RDX (rraw_cas rc t k d e n).
+  payload_route_memory z (List.length (cas_setup rc k e n)) RDX (rraw_cas rc t k d e n).
 Proof.
   intro Width. assert (K : k = W \/ k = L).
   { destruct t as [| |[]], k; try discriminate Width; auto. }
+  destruct (cas_path_memory rc k e n K) as [Path Keep].
   exists (cas_setup rc k e n).
   unfold rraw_cas, cas_setup.
   destruct t as [| |[]], k; cbn [integer_cas integer_load] in Width;
     try discriminate; injection Width as <-;
     eexists _, _, _, _; split.
-  all: first [rewrite <- !app_assoc; reflexivity | repeat split; try reflexivity; now apply cas_path].
+  all: first [rewrite <- !app_assoc; reflexivity | repeat split; first [reflexivity|exact Path|exact Keep]].
 Qed.
 
-Lemma payload_layout rc b index ac z :
+Lemma payload_layout_memory rc b index ac z :
   integer_payload ac = Some z ->
-  payload_route z (payload_offset rc ac) (payload_register ac) (rraw_access rc b index ac).
+  payload_route_memory z (payload_offset rc ac) (payload_register ac) (rraw_access rc b index ac).
 Proof.
   destruct ac; try discriminate.
   - apply load_route.
   - apply store_route.
   - apply exchange_route.
+Qed.
+
+Definition payload_route z offset base lines :=
+  exists moves op suffix args rest,
+    lines = moves ++ Ins op suffix args :: rest /\
+    List.length moves = offset /\ address_path RAX moves base /\
+    decoded_payload (Ins op suffix args) = Some (z,mkAddress base 0).
+
+Lemma payload_layout rc b index ac z :
+  integer_payload ac = Some z ->
+  payload_route z (payload_offset rc ac) (payload_register ac) (rraw_access rc b index ac).
+Proof.
+  intro Width. destruct (payload_layout_memory rc b index ac z Width)
+    as (moves & op & suffix & args & rest & Body & Count & Path & _ & Decoded).
+  exists moves,op,suffix,args,rest. auto.
 Qed.
 
 (** The two indices count instructions in the trace and lines
