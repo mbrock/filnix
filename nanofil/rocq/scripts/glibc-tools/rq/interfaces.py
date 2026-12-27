@@ -123,6 +123,43 @@ def _has_nested_project(rel_parent, root):
     return False
 
 
+def dependency_rules(work, dep_flags, sources, target):
+    """Keep the one-process fast path, but tolerate unrelated unfinished files."""
+    def scan(files):
+        return subprocess.run(["rocq", "dep", "-vos", *dep_flags, *files],
+                              cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def rules(result):
+        # Immutable store trees ship full .vo files. Their paths are part of the cache key.
+        return [re.sub(r"(/nix/store/[^ ]+)\.vos(?= |$)", r"\1.vo", line)
+                for line in result.stdout.splitlines() if line.split(" ", 1)[0].endswith(".vos")]
+
+    all_files = scan(sources)
+    if not all_files.returncode:
+        return rules(all_files)
+
+    # The dependency lexer can fail on a sibling between edits. Discard its
+    # partial output and walk just the target's imports in batches. Scan even
+    # imports with a cached .vos so errors and new dependencies still surface.
+    pending = {str(target)}
+    seen = set()
+    result = []
+    while pending:
+        batch = scan(sorted(pending))
+        if batch.returncode:
+            raise ValueError(batch.stderr.strip() or "rocq dep failed for an imported file")
+        seen.update(pending)
+        pending.clear()
+        for rule in rules(batch):
+            result.append(rule)
+            for name in shlex.split(rule.partition(":")[2]):
+                if name.endswith(".vos"):
+                    source = str(Path(name).with_suffix(".v"))
+                    if source not in seen:
+                        pending.add(source)
+    return result
+
+
 def build_imports(work, rules, target, compile_flags, mirror_namespaces, lock):
     # Make decides freshness, including loaded source files and external objects.
     # Each dry-run recipe lists one stale interface and its direct interfaces.
@@ -297,14 +334,7 @@ def prepare(file, mappings, extra_flags=(), cache_dir=None):
 
         compile_flags.extend(extra_flags)
         if sources and target_rel is not None:
-            deps = subprocess.run(["rocq", "dep", "-vos", *dep_flags, *sources],
-                                  cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if deps.returncode:
-                sys.stderr.write(deps.stderr)
-                deps.check_returncode()
-            # Immutable store trees ship full .vo files; their paths are part of the cache key.
-            rules = [re.sub(r"(/nix/store/[^ ]+)\.vos(?= |$)", r"\1.vo", line)
-                     for line in deps.stdout.splitlines() if line.split(" ", 1)[0].endswith(".vos")]
+            rules = dependency_rules(work, dep_flags, sources, target_rel)
             target = target_rel.with_suffix(".required_vos")
             build_imports(work, rules, target, compile_flags, mirror_namespaces, lock)
 

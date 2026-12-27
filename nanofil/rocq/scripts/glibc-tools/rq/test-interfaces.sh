@@ -25,6 +25,14 @@ echo 'Definition broken := true + 1.' > "$work/src/Unrelated.v"
 "$rq" verify --tree "$work/src" Leaf.v
 if "$rq" verify --tree "$work/src" shared/Base.v; then echo "verify skipped the target proof" >&2; exit 1; fi
 "$rq" open --tree "$work/src" Leaf.v
+# A second author can leave a source unfinished between edits. Rocq's
+# dependency lexer rejects the trailing brace at EOF in this example.
+echo 'Goal True. Proof. { exact I. }' > "$work/src/Draft.v"
+if rocq dep -vos "$work/src/Draft.v" > /dev/null 2>&1; then
+    echo "expected a dependency lexer error in the fixture" >&2
+    exit 1
+fi
+"$rq" verify --tree "$work/src" Leaf.v
 reply=$("$rq" reload R1 --json)
 python3 -c 'import json,sys; r=json.loads(sys.argv[1]); assert r["reused"] > 0 and not r["committed"] and "restarted_for" not in r, r' "$reply"
 "$rq" step R1 -e 'Definition scratch := 3.'
@@ -35,6 +43,19 @@ sed -i 's/seen = 1/seen = 2/' "$work/src/Leaf.v"
 "$rq" reload R1
 echo 'Definition value := missing_name.' > "$work/src/shared/Base.v"
 if "$rq" reload R1; then echo "reload accepted a broken import" >&2; exit 1; fi
+echo 'Definition value := 2.' > "$work/src/shared/Base.v"
+"$rq" reload R1
+cp "$work/src/Draft.v" "$work/src/shared/Base.v"
+if "$rq" reload R1 > "$work/error" 2>&1; then
+    echo "reload reused a stale interface for a syntactically broken import" >&2
+    exit 1
+fi
+grep -q 'shared/Base.v' "$work/error"
+if "$rq" verify --tree "$work/src" Draft.v > "$work/error" 2>&1; then
+    echo "verify ignored a syntax error in the target" >&2
+    exit 1
+fi
+grep -q 'Draft.v' "$work/error"
 echo 'Definition value := 2.' > "$work/src/shared/Base.v"
 "$rq" reload R1
 [ -z "$(find "$work/src" \( -name '*.vos' -o -name '*.vo' \) -print -quit)" ]
