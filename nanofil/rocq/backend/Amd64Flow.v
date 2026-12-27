@@ -69,6 +69,21 @@ Definition symbolic_address (rt : linkage) (name dst : string) (s : machine)
   | _, _ => None
   end.
 
+(** A move to memory can encode at most four immediate bytes.
+    A quadword store sign-extends those bytes to eight. The shorter
+    stores write the low bytes of the immediate directly. *)
+Definition immediate_store (suffix : string) (n : Z) (d : lit) (b : string)
+    (s : machine) : flow_result :=
+  match suffix_size suffix, memory_operand (OMem d b) with
+  | Some z, Some a =>
+      let p := effective_address a s in
+      if immediate_fits z n && accessible z p s then
+        let v := match z with S64 => signed_at S32 n | _ => n end in
+        Some (None, set_bytes (write_at z (bytes s) p v) s, [])
+      else None
+  | _, _ => None
+  end.
+
 (** These forms extend the straight-line and check instructions.
     An unknown line, a mismatched operand or an unmapped read or
     write stops the execution. *)
@@ -76,6 +91,8 @@ Definition extra_step (rt : linkage) (h : havoc) (l : line) (s : machine) : flow
   match l with
   | Label (LSym _) => Some (None, s, [])
   | Ins "jmp" None [OSym (ELit (LSym dst))] => Some (Some dst, s, [])
+  | Ins "mov" (Some suffix) [OImm (ELit (LInt n)); OMem d b] =>
+      immediate_store suffix n d b s
   | Ins "mov" (Some "q") [OMemIndex d b i; OReg r] => indexed_move false d b i r s
   | Ins "mov" (Some "q") [OReg r; OMemIndex d b i] => indexed_move true d b i r s
   | Ins "lea" (Some "q") [OMem d b; OReg r] =>

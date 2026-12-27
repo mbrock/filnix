@@ -107,6 +107,12 @@ Amd64ReusedEvidence.v
 Amd64Reused.v
 Amd64ReusedExamples.v
 Amd64EncodeLabels.v
+Amd64Covering.v
 Amd64IntegerPair.v
 Amd64ReusedCheck.v
+Amd64PointerSpan.v
+Amd64AllocatedHome.v
+Amd64AllocatedCheck.v
+Amd64AllocatedPair.v
+Amd64AllocatedConst.v
 Extract.v

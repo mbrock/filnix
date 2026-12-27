@@ -6,12 +6,12 @@
 
 From Stdlib Require Import ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
-From Nanofil Require Ops Validate Coverage.
+From Nanofil Require Ops Validate.
 From Backend Require Fuse.
 From Backend Require Import Text Plan Layout EmitInst Amd64Word Amd64Memory
   Amd64Machine Amd64Frame Amd64Checks Amd64Flight Amd64Access Amd64Flow
-  Amd64RawLoad Amd64RawStore Amd64Fused Amd64IR Amd64Pair
-  Amd64FailAccess.
+  Amd64RawLoad Amd64RawStore Amd64Fused Amd64IR Amd64Pair.
+From Backend Require Export Amd64Covering.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -60,29 +60,6 @@ Proof.
   cbn [word_at_class ptr_addr ptr_cap]. now rewrite W, Store.
 Qed.
 
-(** ## A check followed by an integer access
-
-    A failed check ends the IR execution before the raw instruction
-    reads its operands. On the machine, the branch must skip every
-    instruction of the access. The success case instead runs the
-    whole sequence without calling a helper. *)
-
-(** Fusion accepts an access at the start of the checked span. The
-    span may cover additional bytes and require stronger alignment. *)
-Lemma fuse_check_access side p q earlier n rights al raw ac rest :
-  supported_check n al ->
-  Fuse.proven_access Fuse.Heap raw q (AtValue (Tmp p)) = Some ac ->
-  Fuse.access_offset ac = 0 ->
-  Fuse.fused_inst (aligned_test p q earlier side n rights al) (raw :: rest) =
-    Some (FFused (aligned_check side n rights al) ac,true).
-Proof.
-  intros [Range Align] Select Zero.
-  assert (Size : (0 <? n) && (n <=? 2147483647) = true).
-  { rewrite andb_true_iff, Z.ltb_lt, Z.leb_le. lia. }
-  destruct side; cbn [Fuse.fused_inst aligned_test aligned_check Fuse.emitted_check];
-    rewrite Select, Zero, Size; destruct Align as [-> | [-> | [-> | ->]]]; reflexivity.
-Qed.
-
 (** At the same address, a shorter access fits inside the checked
     span without any extra assumptions about address arithmetic. *)
 Lemma integer_access_ok m a c n rights al size need :
@@ -90,58 +67,9 @@ Lemma integer_access_ok m a c n rights al size need :
   access_res m a c n rights al = Some ok ->
   access_res m a c size need 1 = Some ok.
 Proof.
-  intros Size Allow Pass. unfold access_res, cap_access_res in *.
-  destruct c as [|base|base|f|name]; try discriminate;
-    destruct (object_region base (m_regions m)) as [r|]; try discriminate;
-    destruct ((base <=? a) && (a + n <=? r_end r)) eqn:Bounds; try discriminate;
-    rewrite andb_true_iff, !Z.leb_le in Bounds;
-    replace ((base <=? a) && (a + size <=? r_end r)) with true
-      by (symmetry; rewrite andb_true_iff, !Z.leb_le; lia).
-  - f_equal. apply Coverage.aligned_res_ok, Z.mod_1_r.
-  - destruct rights, need; try discriminate.
-    f_equal. apply Coverage.aligned_res_ok, Z.mod_1_r.
-Qed.
-
-Local Lemma integer_pair ge cfg b rest j e m p q earlier side raw ac rt hs cx i s
-    a base c z n rights al out m' (post : machine -> calls -> Prop) :
-  let first := aligned_test p q earlier side n rights al in
-  let prefix := prefix_lines_aligned cx p side n rights al in
-  supported_check n al -> Z.of_nat (size_bytes z) <= n ->
-  test_inputs e p earlier side a c ->
-  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
-  pointer_slot cx s p a base -> heap_operand cx s m a n base c side ->
-  Fuse.proven_access Fuse.Heap raw q (AtValue (Tmp p)) = Some ac ->
-  Fuse.access_offset ac = 0 -> access_place ac = AtValue (Tmp p) ->
-  (access_res m a c n rights al = Some ok ->
-    step ge (at_code cfg b (raw :: rest) j (put q (WPtr (mkPtr a c)) e) m) =
-      Next (at_code cfg b rest j out m') /\
-    forall u, scratch_only s u -> bytes u = bytes s -> get_reg S64 RAX u = a ->
-      ready cx u m a z ->
-      exists t, run_check (advance hs prefix) (raw_access cx b (decimal i) ac) u =
-        Some (None,t) /\ post t []) ->
-  pair_agrees ge cfg b rest j e m first raw rt hs cx i s
-    (access_res m a c n rights al) (failure_label_aligned cx n rights al) out m' post.
-Proof.
-  intros first prefix N Size Env L E F Ptr Obj Select Zero Place Good single proofs.
-  unfold emitted_pair, first.
-  rewrite select_check, (fuse_check_access side p q earlier n rights al raw ac rest
-                          N Select Zero), (access_lines _ _ _ _ _ _ _ _ _ Place).
-  pose proof (slot_address_exact _ _ _ _ _ Ptr) as W.
-  pose proof (operand_prior _ _ _ _ _ _ _ _ Obj) as Prior.
-  destruct (checked_span cx s m p a base c side n rights al hs N L E F Ptr Obj)
-    as [u [S [B [A [_ Prefix]]]]].
-  destruct (access_res m a c n rights al) as [[[]|why|why]|] eqn:Access; try contradiction;
-    rewrite (checked_steps ge cfg b rest j e m p q earlier side a c n _ al _ _ Env W
-               (proj1 (proj1 N)) Prior Access).
-  - destruct Prefix as [Prefix Ready]. destruct (Good eq_refl) as [IR Go].
-    destruct (Go u S B A (Ready z Size)) as [t [Run Result]].
-    split; [exact IR|]. exists t, []. split; [|exact Result].
-    exact (flow_continue rt hs prefix _ s u t [] [] None
-             (checked_flow _ _ _ _ _ Prefix) (checked_flow _ _ _ _ _ Run)).
-  - split; [reflexivity|]. exists u. split; [|exact (conj B S)].
-    eapply flow_exit.
-    + apply checked_exit; [exact Prefix|now apply avoids_prefix].
-    + now apply avoids_raw_access.
+  intros Size Allow. apply (access_in_span _ _ _ _ _ _ _ _ _ Size Allow).
+  - reflexivity.
+  - apply Z.mod_1_r.
 Qed.
 
 (** ## Loading and storing integers
@@ -174,7 +102,7 @@ Theorem integer_load_pair ge cfg b rest j e m p q earlier side d rt hs cx i s
        represents cx (live_after cx live d) (put d (WInt val) e') u).
 Proof.
   intros size Width N Size Allow Env L E F Ptr Obj Valid e' val.
-  refine (integer_pair ge cfg b rest j e m p q earlier side _
+  refine (covering_pair ge cfg b rest j e m p q earlier side _
             (ALoad d k t 0 (AtValue (Tmp p))) rt hs cx i s a base c z n rights al
             _ _ _ N Size Env L E F Ptr Obj _ eq_refl eq_refl _).
   - cbn [Fuse.proven_access]. unfold name_eqb. rewrite term_eqb_refl. destruct k; reflexivity.
@@ -183,7 +111,7 @@ Proof.
     split.
     + apply load_integer_step; [exact (slot_address_exact _ _ _ _ _ Ptr)|].
       exact (integer_load_ok _ _ _ _ _ _ Width Pass).
-    + intros u S B A [Acc [_ Data]].
+    + intros u S B A _ [Acc [_ Data]].
       destruct (prefix_frame cx live e s u L F Rep S B) as [Placed Frame].
       rewrite <- A in Acc.
       destruct (raw_load_correct cx live e' d off t k z u
@@ -192,7 +120,7 @@ Proof.
         as [v [Run [New [Bytes [Map [Reg Other]]]]]].
       rewrite A, Data in New, Bytes, Reg. rewrite B in Bytes.
       unfold slot_address in Bytes. rewrite (proj2 S RBP) in Bytes by discriminate.
-      exists v. split; [exact Run|]. split; [reflexivity|]. split.
+      exists v, []. split; [now apply checked_flow|]. split; [reflexivity|]. split.
       * eapply scratch_after; [exact S|exact Map|]. intros. now apply Other.
       * exact (conj Reg (conj Bytes New)).
 Qed.
@@ -222,7 +150,7 @@ Theorem integer_store_pair ge cfg b rest j e m p q earlier side v rt hs cx i s
        (forall x, bytes s x = m_bytes m x -> bytes u x = m_bytes m' x)).
 Proof.
   intros size Width K N Size Allow Env L E F Ptr Obj e' Valid m'.
-  refine (integer_pair ge cfg b rest j e m p q earlier side _
+  refine (covering_pair ge cfg b rest j e m p q earlier side _
             (AStore w 0 v (AtValue (Tmp p))) rt hs cx i s a base c z n rights al
             _ _ _ N Size Env L E F Ptr Obj _ eq_refl eq_refl _).
   - cbn [Fuse.proven_access]. unfold name_eqb. now rewrite term_eqb_refl.
@@ -232,7 +160,7 @@ Proof.
     + exact (store_integer_step ge cfg b rest j e m q a c w k v val m'
                (slot_address_exact _ _ _ _ _ Ptr) K
                (integer_store_result _ _ _ _ _ val _ Width Pass) V).
-    + intros u S B A [Acc [Apart _]].
+    + intros u S B A _ [Acc [Apart _]].
       destruct (prefix_frame cx live e s u L F Rep S B) as [Placed Frame].
       rewrite <- A in Acc, Apart. rewrite (integer_store_bytes _ _ Width) in Apart.
       destruct (raw_store_correct cx ge live e' w z k v val u
@@ -240,7 +168,7 @@ Proof.
                   Slot Live V Placed (represents_checked _ _ _ _ q a c Frame) Acc Apart)
         as [t [Run [Bytes [Map [Other New]]]]].
       rewrite A, B in Bytes.
-      exists t. split; [exact Run|]. split; [reflexivity|]. split.
+      exists t, []. split; [now apply checked_flow|]. split; [reflexivity|]. split.
       * eapply scratch_after; [exact S|exact Map|]. intros. now apply Other.
       * split; [exact New|]. split; [exact Bytes|]. now apply store_agreement.
 Qed.

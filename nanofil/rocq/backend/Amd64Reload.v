@@ -72,7 +72,7 @@ Proof. apply (stored_lower_load_to _ _ _ _ _ _ "rsi" RSI eq_refl). Qed.
 
 (** The emitter prints an immediate as a signed number. Reading the
     immediate back recovers the low 64 bits of the original constant. *)
-Local Lemma constant_address cx n s hs r g :
+Lemma constant_address cx n s hs r g :
   sized_register S64 (reg (reg64 r)) = Some g ->
   run_check hs (load cx (Const n) L r) s =
     Some (None, set_reg S64 g (wrap S64 n) s).

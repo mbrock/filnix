@@ -149,27 +149,34 @@ Definition failure_label_aligned cx n rights al :=
     registers for the access that follows. When it traps, the jump
     leaves the data and the destination slot untouched. The failure
     block determines the diagnostic later. *)
-Theorem checked_span cx s m p a base c side n rights al hs :
-  supported_check n al ->
-  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
-  pointer_slot cx s p a base -> heap_operand cx s m a n base c side ->
+Definition span_run cx s m prefix a base c n rights al hs :=
   exists t, scratch_only s t /\ bytes t = bytes s /\ get_reg S64 RAX t = a /\
     get_reg S64 RCX t = base /\
     match access_res m a c n rights al with
     | Some (RVal _) =>
-        run_check hs (prefix_lines_aligned cx p side n rights al) s = Some (None, t) /\
+        run_check hs prefix s = Some (None, t) /\
         (forall z, Z.of_nat (size_bytes z) <= n -> ready cx t m a z)
     | Some (RTrap _) =>
-        run_check hs (prefix_lines_aligned cx p side n rights al) s =
+        run_check hs prefix s =
           Some (Some (failure_label_aligned cx n rights al), t)
     | _ => False
     end.
+
+(** Loading the address and lower bound leaves the header intact.
+    The rest of the check works for either choice of homes. *)
+Lemma checked_span_after_load cx s m pre a base c side n rights al hs :
+  let prefix := pre ++
+    heap_check cx (aligned_check side n rights al) (mkKind n (rights_write rights) al) in
+  supported_check n al -> heap_operand cx s m a n base c side ->
+  (exists u, run_check hs pre s = Some (None,u) /\
+    get_reg S64 RAX u = a /\ get_reg S64 RCX u = base /\
+    bytes u = bytes s /\ mapped u = mapped s /\
+    (forall g, g <> RAX -> g <> RCX -> regs u g = regs s g)) ->
+  span_run cx s m prefix a base c n rights al hs.
 Proof.
-  intros N L E F P O.
-  destruct (flight_load_correct cx s p a base hs L E F P)
-    as [u [Run [A [B [D [M G]]]]]].
-  unfold prefix_lines_aligned. rewrite !run_check_app, Run.
-  set (next := fun i => hs (List.length (flight_load cx (Tmp p)) + i)%nat).
+  intros prefix N O [u [Run [A [B [D [M G]]]]]].
+  unfold span_run, prefix. rewrite run_check_app, Run.
+  set (next := fun i => hs (List.length pre + i)%nat).
   assert (Kept : forall t, check_keeps u t ->
       scratch_only s t /\ bytes t = bytes s /\ get_reg S64 RAX t = a /\
       get_reg S64 RCX t = base).
@@ -193,6 +200,30 @@ Proof.
       * unfold payload. rewrite T, (proj1 S), (proj2 S RBP) by discriminate. exact Payload.
       * pose proof (access_bounds _ _ _ _ _ _ _ _ R Acc). lia.
     + exact J.
+Qed.
+
+(** The stack emitter fetches both words from the frame before
+    running the check. The register allocator can supply a different
+    sequence of moves for the same two words. *)
+Theorem checked_span cx s m p a base c side n rights al hs :
+  supported_check n al ->
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  pointer_slot cx s p a base -> heap_operand cx s m a n base c side ->
+  exists t, scratch_only s t /\ bytes t = bytes s /\ get_reg S64 RAX t = a /\
+    get_reg S64 RCX t = base /\
+    match access_res m a c n rights al with
+    | Some (RVal _) =>
+        run_check hs (prefix_lines_aligned cx p side n rights al) s = Some (None, t) /\
+        (forall z, Z.of_nat (size_bytes z) <= n -> ready cx t m a z)
+    | Some (RTrap _) =>
+        run_check hs (prefix_lines_aligned cx p side n rights al) s =
+          Some (Some (failure_label_aligned cx n rights al), t)
+    | _ => False
+    end.
+Proof.
+  intros N L E F P O.
+  exact (checked_span_after_load cx s m (flight_load cx (Tmp p)) a base c side n
+           rights al hs N O (flight_load_correct cx s p a base hs L E F P)).
 Qed.
 
 (** Many checks cover exactly the operand that follows. A wider
