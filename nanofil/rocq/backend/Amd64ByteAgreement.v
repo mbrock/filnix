@@ -69,13 +69,42 @@ Proof.
       symmetry. exact (byte_written_outside n (objects w) (byte_argument w) x Outside).
 Qed.
 
-Lemma byte_store_grant n d w t :
-  word_written byte_bounds (byte_query d) w (wrap S64 n) t ->
+(** ## The same calling convention with a larger frame
+
+    The result depends on the argument registers. It
+    does not depend on the stack space reserved by the
+    allocator or the line that carries the literal. *)
+
+Lemma frame_fits_byte depth w :
+  72 <= depth -> well_placed (CallBounds depth [RCX]) w -> well_placed byte_bounds w.
+Proof.
+  intros Fits [Depth Top Thread Apart Frame Fields Separate Small Headers Roots].
+  cbn [stack_depth] in Depth, Apart, Frame.
+  constructor; try assumption.
+  - change (stack_depth byte_bounds) with 72. lia.
+  - change (stack_depth byte_bounds) with 72. lia.
+  - intros b r Here. specialize (Frame _ _ Here). change (stack_depth byte_bounds) with 72. lia.
+Qed.
+
+Lemma same_byte_return depth w target t :
+  restored (CallBounds depth [RCX]) w target t -> restored byte_bounds w target t.
+Proof.
+  intros [[Headers Back Protected] Address Stack Regs].
+  constructor; try assumption. constructor; assumption.
+Qed.
+
+Lemma checked_store_grant depth literal d w value t :
+  word_written (CallBounds depth [RCX]) (Readback RDX d literal) w value t ->
   caller_check w = Some ok.
 Proof.
   intros [_ (root & reg & Member & _ & _ & _ & Grant) _].
   change (In root [RCX]) in Member. destruct Member as [<-|[]]. exact Grant.
 Qed.
+
+Lemma byte_store_grant n d w t :
+  word_written byte_bounds (byte_query d) w (wrap S64 n) t ->
+  caller_check w = Some ok.
+Proof. exact (checked_store_grant 72 27 d w (wrap S64 n) t). Qed.
 
 (** ## Translation validation and compiler correctness
 
@@ -85,14 +114,15 @@ Qed.
     to vary. The second theorem supplies the certificates
     for the compiler's own choice. *)
 
-Theorem validated_byte_return n d code cx table phases w rt hs fuel target t trace :
-  check_readback byte_bounds code byte_entry cx (byte_query d) (wrap S64 n)
+Theorem validated_return_at depth literal n d code cx table phases w rt hs fuel target t trace :
+  72 <= depth ->
+  check_readback (CallBounds depth [RCX]) code byte_entry cx (Readback RDX d literal) (wrap S64 n)
     table phases = true ->
-  well_placed byte_bounds w -> poll_contract byte_bounds w rt ->
+  well_placed (CallBounds depth [RCX]) w -> poll_contract (CallBounds depth [RCX]) w rt ->
   run_loop fuel rt hs byte_entry code (initial w) = Some (Returned target,t,trace) ->
   byte_agreement n d code w target t trace.
 Proof.
-  intros Checked Layout Poll Run.
+  intros Size Checked Layout Poll Run.
   pose proof (proj1 (readback_sound _ _ _ _ _ _ _ _ Checked)) as Safe.
   pose proof (readback_trace _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Checked Layout Poll Run) as Events.
   destruct (certified_readback _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Checked Layout Poll Run)
@@ -102,16 +132,27 @@ Proof.
     rewrite !andb_true_iff, Z.leb_le, Z.ltb_lt in Checked. exact (proj2 (proj1 Checked)). }
   change (get_reg S32 RDX t = byte_value n d) in Answer.
   constructor.
-  - exact (abi_returns _ _ _ _ _ _ _ _ _ _ Safe Layout Poll Run).
+  - apply (same_byte_return depth). exact (abi_returns _ _ _ _ _ _ _ _ _ _ Safe Layout Poll Run).
   - exact Status.
   - exact Answer.
   - rewrite Answer. apply (proj2 (byte_source_run_iff _ _ _ _ _ _ Range)).
-    exact (caller_success n d w Range Layout (byte_store_grant _ _ _ _ Word)).
+    exact (caller_success n d w Range (frame_fits_byte _ _ Size Layout)
+      (checked_store_grant _ _ _ _ _ _ Word)).
   - intros i Index. refine (eq_trans (word_bytes _ _ _ _ _ Word i Index) _).
     symmetry. exact (byte_written_inside n (objects w) (byte_argument w) i Index).
   - intros x Cell Outside. rewrite (Image _ Cell).
     apply write_bytes_outside. exact Outside.
   - exact Events.
+Qed.
+
+Theorem validated_byte_return n d code cx table phases w rt hs fuel target t trace :
+  check_readback byte_bounds code byte_entry cx (byte_query d) (wrap S64 n)
+    table phases = true ->
+  well_placed byte_bounds w -> poll_contract byte_bounds w rt ->
+  run_loop fuel rt hs byte_entry code (initial w) = Some (Returned target,t,trace) ->
+  byte_agreement n d code w target t trace.
+Proof.
+  exact (validated_return_at 72 27 n d code cx table phases w rt hs fuel target t trace ltac:(lia)).
 Qed.
 
 Theorem compiled_byte_return n d w rt hs fuel target t trace :

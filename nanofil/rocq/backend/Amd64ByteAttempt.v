@@ -44,11 +44,11 @@ Definition requested_operand w d v addr width need :=
     the authority used by the store. A later byte load must
     also carry the evidence of the original store. *)
 
-Theorem validated_byte_attempt n d code cx table phases w rt hs tick pc v
+Theorem validated_byte_attempt depth literal n d code cx table phases w rt hs tick pc v
     name suffix args op addr width need :
-  check_readback byte_bounds code byte_entry cx (byte_query d) (wrap S64 n)
+  check_readback (CallBounds depth [RCX]) code byte_entry cx (Readback RDX d literal) (wrap S64 n)
     table phases = true ->
-  well_placed byte_bounds w -> poll_contract byte_bounds w rt ->
+  well_placed (CallBounds depth [RCX]) w -> poll_contract (CallBounds depth [RCX]) w rt ->
   arrives rt hs byte_entry code (initial w) tick pc v ->
   nth_error code pc = Some (Ins name suffix args) ->
   audit_decode (Ins name suffix args) = Some op ->
@@ -75,7 +75,7 @@ Proof.
     Seen At Decode Touch Payload) as AccessAt.
   destruct need.
   - destruct AccessAt as (Width & Address & Stored & _).
-    exact (conj (byte_store_grant _ _ _ _ Stored) (conj (conj Width Address) Prefix)).
+    exact (conj (checked_store_grant _ _ _ _ _ _ Stored) (conj (conj Width Address) Prefix)).
   - destruct (Spec w rt hs Layout Poll tick pc v name suffix args Seen At)
       as (pre & found & post & Got & _ & Row & _).
     rewrite Decode in Got. injection Got as <-.
@@ -119,7 +119,7 @@ Theorem compiled_byte_attempts n d w rt hs :
   exact_attempts d (byte_code n d) w rt hs.
 Proof.
   intros Range Layout Poll tick pc v name suffix args op addr width need.
-  exact (validated_byte_attempt n d _ _ _ _ w rt hs tick pc v name suffix args op addr width need
+  exact (validated_byte_attempt 72 27 n d _ _ _ _ w rt hs tick pc v name suffix args op addr width need
     (byte_result_checked n d Range) Layout Poll).
 Qed.
 

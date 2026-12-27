@@ -29,19 +29,8 @@ Local Open Scope Z_scope.
 
 Definition last_word_caller := count_world (read_back_machine 8200 2048).
 
-Local Lemma smaller_frame w :
-  well_placed count_bounds w -> well_placed byte_bounds w.
-Proof.
-  intros [Depth Top Thread Apart Frame Fields Separate Small Headers Roots].
-  change (stack_depth count_bounds) with 88 in *.
-  constructor; try assumption.
-  - change (stack_depth byte_bounds) with 72. lia.
-  - change (stack_depth byte_bounds) with 72. lia.
-  - intros b r Here. specialize (Frame _ _ Here). change (stack_depth byte_bounds) with 72. lia.
-Qed.
-
 Lemma last_word_placed : well_placed byte_bounds last_word_caller.
-Proof. apply smaller_frame, count_layout; reflexivity. Qed.
+Proof. apply (frame_fits_byte 88); [lia|]. apply count_layout. all: reflexivity. Qed.
 
 Definition execute_byte code :=
   run_loop 64 no_helpers (fun _ _ _ => false) byte_entry code (initial last_word_caller).

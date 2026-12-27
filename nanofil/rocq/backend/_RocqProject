@@ -636,4 +636,5 @@ Amd64PressureIR.v
 Amd64PressureReadback.v
 Amd64PressureSlot.v
 Amd64PressureTests.v
+Amd64PressureAgreement.v
 Extract.v
