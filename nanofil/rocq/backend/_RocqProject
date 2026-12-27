@@ -611,4 +611,9 @@ Amd64CursorLoopLocations.v
 Amd64CursorLoopAccess.v
 Amd64CursorLoopPoll.v
 Amd64CursorLoopVisits.v
+Amd64CursorRules.v
+Amd64CursorSuggest.v
+Amd64CursorClaims.v
+Amd64CursorAudit.v
+Amd64CursorEntry.v
 Extract.v
