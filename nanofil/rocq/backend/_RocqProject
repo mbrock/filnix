@@ -191,4 +191,10 @@ Amd64ReservedNames.v
 Amd64AllocatedClasses.v
 Amd64FlightIndexExamples.v
 Amd64ReuseReachExamples.v
+Amd64AllocatedDestination.v
+Amd64CheckedSlice.v
+Amd64Guarded.v
+Amd64HalfReach.v
+Amd64ReachedInteger.v
+Amd64Gimso.v
 Extract.v
