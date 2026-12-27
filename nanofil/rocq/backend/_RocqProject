@@ -538,4 +538,5 @@ Amd64CursorPermission.v
 Amd64CursorFrame.v
 Amd64LocationChoice.v
 Amd64LocationAgreement.v
+Amd64ByteFamily.v
 Extract.v
