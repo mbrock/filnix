@@ -76,4 +76,9 @@ Amd64AccessExamples.v
 Amd64Flow.v
 Amd64PointerCheck.v
 Amd64Reload.v
+Amd64Aux.v
+Amd64Shadow.v
+Amd64Ensure.v
+Amd64Barrier.v
+Amd64Publish.v
 Extract.v

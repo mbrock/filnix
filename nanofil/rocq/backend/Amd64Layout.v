@@ -1,8 +1,9 @@
 (** The theorems of Amd64Frame.v assume that the slots of a frame lie
     inside the frame and start at multiples of eight bytes. This
     module proves that assumption for the contexts that the backend
-    builds, so a theorem about a compiled function does not carry it
-    as a hypothesis.
+    builds. It also shows that the parent and [[origin]] words of
+    the frame record lie below every slot, so a call can update the
+    origin without disturbing a saved argument.
 
     The function `plan_ctx` of Layout.v computes the offsets in three
     passes. The first pass places the payload keys one after another
@@ -147,14 +148,14 @@ Qed.
 (** A function keeps the pointers that the collector must scan in a
     table of roots, which lies in the frame below the payload. The
     second pass gives each root one entry of eight bytes in that
-    table. Every entry lies inside the frame. The statement starts at
-    the root with the index i, so that an induction over the list of
-    roots can use it. *)
+    table. Even the entry with index zero lies above the parent
+    and origin words at the base of the record. We start at index i
+    so an induction can continue with the next entry. *)
 Lemma lower_slots_bounded (ks : list key) (base plain : Z) (slots : nmap Z) (i : Z) :
   0 <= plain -> plain mod 8 = 0 -> 0 <= i ->
   base = plain + 16 + 8 * (i + Zlength ks) ->
-  bounded_by slots base ->
-  bounded_by (fst (fold_left (lower_slot base) ks (slots, i))) base.
+  bounded_by slots (base - 16) ->
+  bounded_by (fst (fold_left (lower_slot base) ks (slots, i))) (base - 16).
 Proof.
   revert slots i. induction ks as [|k ks IH];
     intros slots i Hplain Hmod Hi Hbase Hslots; cbn [fold_left fst].
@@ -200,11 +201,18 @@ Qed.
     result that Amd64Frame.v needs: every slot of such a context lies
     inside the function's frame. *)
 
-(** The context of a plan whose locals have nonnegative sizes has its
-    slots laid out: every slot lies within the frame's size and starts
-    at a multiple of eight bytes below `%rbp`. *)
-Theorem plan_slots_laid_out (p : plan) :
-  locals_sized p -> slots_laid_out (plan_ctx p).
+(** A larger offset means a lower address. The origin lies eight
+    bytes above the base and the first root lies eight bytes above
+    the origin. *)
+Definition origin_layout cx :=
+  16 <= cx_base cx <= cx_size cx /\
+  forall k off, slot cx k = Some off -> off <= cx_base cx - 16.
+
+(** The frame includes both words of the record even when the
+    function has no roots. Aliases refer to slots already placed
+    above the record. *)
+Theorem plan_frame_layout (p : plan) :
+  locals_sized p -> slots_laid_out (plan_ctx p) /\ origin_layout (plan_ctx p).
 Proof.
   intros Hsize.
   assert (Hempty : bounded_by nm_empty 0).
@@ -216,19 +224,29 @@ Proof.
     as [[slots1 locals] plain].
   destruct Hplain as [Hnonneg [Hmod Hslots1]].
   set (base := plain + sixteen + eight * Zlength (fr_roots (pl_frame p))).
-  assert (Hle : plain <= base).
+  assert (Hle : plain <= base - 16).
   { unfold base, sixteen, eight. rewrite Zlength_correct.
     pose proof (Nat2Z.is_nonneg (List.length (fr_roots (pl_frame p)))). lia. }
-  assert (Hslots1base : bounded_by slots1 base).
+  assert (Hslots1base : bounded_by slots1 (base - 16)).
   { eapply bounded_by_weaken; eassumption. }
   pose proof (lower_slots_bounded (fr_roots (pl_frame p)) base plain slots1 0
     Hnonneg Hmod ltac:(lia) ltac:(unfold base, sixteen, eight; lia)
     Hslots1base) as Hroots.
   destruct (fold_left (lower_slot base) (fr_roots (pl_frame p)) (slots1, 0))
     as [slots2 i]. cbn [fst] in Hroots.
-  pose proof (alias_slots_bounded (fr_aliases (pl_frame p)) slots2 slots2 base
+  pose proof (alias_slots_bounded (fr_aliases (pl_frame p)) slots2 slots2 (base - 16)
     Hroots Hroots) as Halias.
   pose proof (round16_bounds base) as Hround.
-  intros k off Hfind. unfold slot in Hfind. cbn [cx_slots] in Hfind.
-  specialize (Halias (key_term k) off Hfind). cbn [cx_size]. lia.
+  unfold slots_laid_out, origin_layout, slot.
+  cbn [cx_base cx_size cx_slots].
+  split.
+  - intros k off Find. specialize (Halias (key_term k) off Find). lia.
+  - split; [lia|]. intros k off Find. specialize (Halias (key_term k) off Find). lia.
 Qed.
+
+(** An instruction that only uses slots needs the first part of the
+    layout proof. Each slot lies inside the frame and starts at a
+    multiple of eight bytes below `%rbp`. *)
+Theorem plan_slots_laid_out (p : plan) :
+  locals_sized p -> slots_laid_out (plan_ctx p).
+Proof. intro H. exact (proj1 (plan_frame_layout p H)). Qed.

@@ -16,7 +16,8 @@ SOURCES = $(shell grep '\.v$$' _RocqProject)
 AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64DivisionCode Amd64Division Amd64Frame Amd64Layout Amd64DivisionStep Amd64Checks \
   Amd64Flight Amd64RawLoad Amd64RawStore Amd64Access Amd64Fused Amd64AccessExamples \
-  Amd64Flow Amd64PointerCheck Amd64Reload
+  Amd64Flow Amd64PointerCheck Amd64Reload Amd64Aux Amd64Shadow Amd64Ensure Amd64Barrier \
+  Amd64Publish
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

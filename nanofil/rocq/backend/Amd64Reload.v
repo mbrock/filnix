@@ -42,27 +42,42 @@ Proof.
   - contradiction.
 Qed.
 
+(** An atomic store passes the lower bound in a different register
+    from the write barrier. Both moves read the same root. *)
+Lemma stored_lower_load_to cx s v addr lower hs r g :
+  sized_register S64 (reg r) = Some g ->
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  stored_pointer cx s v addr lower ->
+  run_check hs (lower_load cx v r) s = Some (None, set_reg S64 g lower s).
+Proof.
+  intros R L E F. destruct v; cbn [stored_pointer].
+  - intros [off [root [_ [Q [_ <-]]]]].
+    unfold lower_load, slot_load, with_slot. rewrite Q. cbn [run_check].
+    rewrite (load_pointer_word _ _ _ _ r g _ L E F Q R). reflexivity.
+  - intros [_ ->].
+    assert (D : decode_line (ins "mov" "q" [imm 0; reg r]) = Some (IMov S64 (SImm 0) g)).
+    { change (decode_move S64 (imm 0) (reg r) = Some (IMov S64 (SImm 0) g)).
+      unfold decode_move. rewrite R. reflexivity. }
+    cbn [lower_load run_check check_step ins]. rewrite D. reflexivity.
+  - contradiction.
+Qed.
+
 (** The barrier and the final reload use the same move to put the
     lower bound in `%rsi`. Neither needs the old value of that register. *)
 Lemma stored_lower_load cx s v addr lower hs :
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
   stored_pointer cx s v addr lower ->
   run_check hs (lower_load cx v "rsi") s = Some (None, set_reg S64 RSI lower s).
-Proof.
-  intros L E F. destruct v; cbn [stored_pointer].
-  - intros [off [root [_ [Q [_ <-]]]]].
-    unfold lower_load, slot_load, with_slot. rewrite Q. cbn [run_check].
-    rewrite (load_pointer_word _ _ _ _ "rsi" RSI _ L E F Q eq_refl). reflexivity.
-  - intros [_ ->]. reflexivity.
-  - contradiction.
-Qed.
+Proof. apply (stored_lower_load_to _ _ _ _ _ _ "rsi" RSI eq_refl). Qed.
 
 (** The emitter prints an immediate as a signed number. Reading the
     immediate back recovers the low 64 bits of the original constant. *)
-Local Lemma constant_address cx n s hs :
-  run_check hs (load cx (Const n) L "r9") s =
-    Some (None, set_reg S64 R9 (wrap S64 n) s).
+Local Lemma constant_address cx n s hs r g :
+  sized_register S64 (reg (reg64 r)) = Some g ->
+  run_check hs (load cx (Const n) L r) s =
+    Some (None, set_reg S64 g (wrap S64 n) s).
 Proof.
+  intro R.
   assert (I : (if n mod two64 >=? two63 then n mod two64 - two64 else n mod two64)
                = signed_at S64 n).
   { unfold signed_at, sign_bit. rewrite Z.geb_leb. reflexivity. }
@@ -72,31 +87,38 @@ Proof.
     change (-9223372036854775808 <= signed_at S64 n < 9223372036854775808) in H.
     change (-9223372036854775808 <= signed_at S64 n < 18446744073709551616). lia. }
   cbn [load class_half]. rewrite I.
-  assert (D : decode_line (ins "movabs" "q" [imm (signed_at S64 n); reg (reg64 "r9")]) =
-               Some (IMov S64 (SImm (signed_at S64 n)) R9)).
-  { change ((if wide_immediate_fits (signed_at S64 n)
-             then Some (IMov S64 (SImm (signed_at S64 n)) R9) else None) =
-             Some (IMov S64 (SImm (signed_at S64 n)) R9)).
-    now rewrite F. }
+  assert (D : decode_line (ins "movabs" "q" [imm (signed_at S64 n); reg (reg64 r)]) =
+               Some (IMov S64 (SImm (signed_at S64 n)) g)).
+  { change (decode_wide_move S64 (imm (signed_at S64 n)) (reg (reg64 r)) =
+            Some (IMov S64 (SImm (signed_at S64 n)) g)).
+    unfold decode_wide_move, imm. rewrite R, F. reflexivity. }
   cbn [run_check check_step ins]. rewrite D.
   cbn [step source_value]. now rewrite wrap_signed_at.
 Qed.
 
 (** The address of a temporary comes from its ordinary frame slot.
     Its root is needed only for the lower bound. *)
+Lemma stored_address_load_to cx s v addr lower hs r g :
+  sized_register S64 (reg (reg64 r)) = Some g ->
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  stored_pointer cx s v addr lower ->
+  run_check hs (load cx v L r) s = Some (None, set_reg S64 g addr s).
+Proof.
+  intros R Layout E F. destruct v; cbn [stored_pointer].
+  - intros [off [root [P [_ [<- _]]]]].
+    unfold load, with_slot. rewrite P. cbn [class_half class_suffix reg_name run_check].
+    rewrite (load_pointer_word _ _ _ _ (reg64 r) g _ Layout E F P R).
+    reflexivity.
+  - intros [-> _]. apply constant_address, R.
+  - contradiction.
+Qed.
+
+(** The non-atomic store reloads the address into `%r9`. *)
 Lemma stored_address_load cx s v addr lower hs :
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
   stored_pointer cx s v addr lower ->
   run_check hs (load cx v L "r9") s = Some (None, set_reg S64 R9 addr s).
-Proof.
-  intros Layout E F. destruct v; cbn [stored_pointer].
-  - intros [off [root [P [_ [<- _]]]]].
-    unfold load, with_slot. rewrite P. cbn [class_half class_suffix reg_name run_check].
-    rewrite (load_pointer_word _ _ _ _ (reg64 "r9") R9 _ Layout E F P eq_refl).
-    reflexivity.
-  - intros [-> _]. apply constant_address.
-  - contradiction.
-Qed.
+Proof. apply (stored_address_load_to _ _ _ _ _ _ "r9" R9 eq_refl). Qed.
 
 (** Changes to scratch registers leave both parts of the stored
     pointer available at their original offsets. *)
@@ -286,4 +308,26 @@ Lemma stored_pointer_after_aux cx s t off aux v addr lower :
 Proof.
   intros L P R B V. destruct v; try exact (fun H => H).
   apply (pointer_slot_after_aux cx s t off aux _ _ _ L P R B V).
+Qed.
+
+(** ## The thread argument
+
+    Several runtime helpers take the current thread as their first
+    argument. The function saves this pointer in its own slot so
+    the backend can reload it before each helper call. *)
+
+Definition thread_slot cx s thread :=
+  exists off, slot cx KThread = Some off /\
+    read_at S64 (bytes s) (slot_address off s) = thread.
+
+(** Reloading the thread pointer into `%rdi` leaves the other
+    argument registers intact. *)
+Lemma thread_load cx s thread hs :
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  thread_slot cx s thread ->
+  run_check hs (slot_load cx KThread "rdi") s = Some (None, set_reg S64 RDI thread s).
+Proof.
+  intros L E F [off [P <-]].
+  unfold slot_load, with_slot. rewrite P. cbn [run_check].
+  rewrite (load_pointer_word _ _ _ _ "rdi" RDI _ L E F P eq_refl). reflexivity.
 Qed.
