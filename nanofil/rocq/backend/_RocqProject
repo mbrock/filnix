@@ -583,4 +583,5 @@ Amd64ReadbackMemory.v
 Amd64CursorProgress.v
 Amd64CursorByteProgress.v
 Amd64LocationReporter.v
+Amd64CursorByteFault.v
 Extract.v
