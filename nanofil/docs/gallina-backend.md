@@ -85,7 +85,7 @@ a call remain outside this theorem.
 
 The [caller](../rocq/backend/Amd64AuditWorld.v) must provide a stack,
 a thread record and valid capability metadata. The address words
-can contain any bits. The proof assumes that permissions stay fixed
+can contain any bits. The default proof assumes that permissions stay fixed
 and that a [runtime poll](../rocq/backend/Amd64AuditCheck.v) preserves
 the caller's frame and protected memory. An unsupported instruction
 or a missing proof on one incoming path can cause the checker to
@@ -97,7 +97,9 @@ compilation of safe IR in its scope. A proof that lowering preserves
 behavior would also have to explain why an IR store of 37 could never
 become a store of 38 that changes the result. You can
 [try this edit](https://filnix.org/assembly-audit/) and read the
-[Rocq comparison](../rocq/frontend/CAuditComparison.v).
+[Rocq comparison](../rocq/frontend/CAuditComparison.v). Our
+[next experiment](lowering.md) asks how to carry the reason for a
+removed bounds check through lowering.
 
 ## Try the audit
 
@@ -150,6 +152,26 @@ The `shadow` contract covers reading pointer metadata. The `stack`
 contract covers arguments in caller stack slots. The report gives
 their offsets from the stack pointer at function entry.
 
+Three other contracts cover different ways of getting permission.
+The compiler chooses a contract for each function.
+
+* With `local`, the checker locates a [named object in the frame](../rocq/backend/Amd64AuditLocal.v#granted_local).
+  An array of 13 bytes still has only 13 usable bytes even if the
+  compiler reserves 16. The caller must align the stack, and any
+  failure handler that returns must preserve the protected memory.
+* With `store`, the caller supplies [separate shadow arrays](../rocq/backend/Amd64AuditWriteLayout.v#store_layout)
+  and unboxed lower bounds. The runtime must honor the
+  [marking barrier contract](../rocq/backend/Amd64AuditWritePermission.v#store_runtime).
+  In [`*p = q`](../rocq/frontend/CAuditStore.v#source_store_pair), the machine
+  writes the lower bound of `q` to the shadow slot before it writes
+  the address to `*p`. The [second write can fault](../rocq/backend/Amd64AuditWritePair.v#write_pair)
+  after the first succeeds.
+* With `allocation`, the [allocator](../rocq/backend/Amd64AuditAlloc.v#allocation_result)
+  must return fresh, zeroed storage and preserve the old objects
+  and stack if it returns at all. The checker tracks one successful
+  allocation per path. For a payload access that uses the new
+  capability, Rocq identifies the [earlier call in that execution](../rocq/backend/Amd64AuditAllocCall.v#allocation_occurred).
+
 ### Start with IR
 
 The standalone backend offers the same choice for an IR file.
@@ -163,7 +185,43 @@ backend="$out/bin/nanofil-backend"
 loop=nanofil/rocq/backend/tests/count-down.ir
 "$backend" compile-audited --checks=combined "$loop" > "$work/loop.s"
 "$backend" audit-report --checks=combined "$loop"
+"$backend" audit-report --contracts --checks=combined nanofil/tests/filc/reuse-offset.ir
 ```
+
+The last function takes no pointer arguments. It allocates 24 bytes,
+writes three words and reads all three back. The report names the
+`allocation` contract and shows one check followed by five uses
+of the same permission.
+
+### How much code does the checker accept?
+
+Run these surveys from the repository root with the two compilers
+above. Each survey keeps a fixed list of files and compares accepted
+assembly with ordinary compiler output, byte for byte.
+
+```sh
+export NANOFIL_FRONTEND="$cc" BACKEND="$backend"
+export FILCC="$(nix build --no-link --print-out-paths .#filcc-staging)/bin/clang"
+tests=nanofil/rocq/backend/tests
+python3 "$tests/audit-c-coverage.py" --json "$work/c.json"
+python3 "$tests/audit-coverage.py" --contracts --json "$work/ir.json"
+```
+
+In the C report, compare `direct.registers` with `direct.contracts`.
+Each counts whole C files. The `replay` rows measure what happens
+when the standalone backend reads printed IR. Check `with_accesses`
+too. A file can pass without exercising a single raw IR access.
+
+### Can a checked function call itself?
+
+We have a [separate Rocq model](../rocq/backend/Amd64FipCompiler.v#direct_compile_sound)
+for direct calls between scalar functions in the same file. Given
+stack space for the chosen nesting depth and a poll helper that
+preserves the stack, Rocq checks the push and protects suspended
+frames. A returning callee resumes at the supplied continuation.
+The [compiled examples](../rocq/backend/Amd64FipCaller.v#both_functions_return)
+return 3 for `fib(4)` and 4 for `sum(4)`. This model runs in Rocq.
+The command-line audit still refuses these calls.
 
 ## What the assembly proofs cover
 
@@ -1068,7 +1126,9 @@ stopped and that was not followed up.
 and `MetaRocq` `1.5.1-9.1`) compiles the same six entry points
 (`read_text`, `compile`, `compile_promoted`, `compile_allocated`,
 `rev_lines_parts` and `first_todo`) with zero changes to the
-backend's `.v` files. Its default `-O 1` pipeline (`--anf-variant 0`)
+backend's `.v` files.
+
+Its default `-O 1` pipeline (`--anf-variant 0`)
 stalls in `inline_shrink_loop` past 200 s before and after closure
 conversion. With `--anf-variant 8` (which skips `inline_shrink_loop`
 while keeping `Shrink`, `Uncurry`, `Inline uncurry wrappers`,
@@ -1100,6 +1160,7 @@ IR fixtures, the 40 corpus `.ir` files, `rx.ir` and `lvm.ir`:
   `typedef intnat value` compiles in 54.1 s (1.15 GB RSS) and traps
   immediately at run time (`cannot read pointer with null object`)
   because casting pointers through `intnat` strips capabilities.
+
   With `-DVERIFFI` (`typedef void * value`, plus `(intnat)` casts on
   the three emitted tag-switch patterns), `filcc` builds in 143 s
   (1.96 GB max RSS) and runs cleanly without changing `gc_stack.c`:
@@ -1848,12 +1909,14 @@ mean frame went from 483 to 159 bytes and the largest from 84 KB to
     covers memory safety across complete functions. The runtime tests in
     `tests/regs.sh` run with `FUGC_SCRIBBLE=1 FUGC_VERIFY=1`.
 - **Behavioural gate.** `compile` and `compile-promoted` keep their
-  byte-identity gates unchanged. `tests/regs.sh` (run with
-  `FUGC_SCRIBBLE=1 FUGC_VERIFY=1` in the `nanofil-backend` check,
-  with `tests/regs/cycles-and-spills.ir`; three planted bugs in
-  call-crossing, cycle breaking and non-commutative `sub` each fail
-  it) checks refusal parity and runtime agreement across the corpus:
-  all 44 `difftest` files, all 9 `run-c` suites, all 228 in-subset
+  byte-identity gates unchanged. The `nanofil-backend` check runs
+  `tests/regs.sh` with `FUGC_SCRIBBLE=1 FUGC_VERIFY=1` and
+  `tests/regs/cycles-and-spills.ir`. The test caught each of the
+  three bugs we planted in call-crossing, cycle breaking and
+  non-commutative `sub`.
+
+  We compared refusals and runtime behaviour across the corpus.
+  We tested all 44 `difftest` files, all 9 `run-c` suites, all 228 in-subset
   `progtest` C programs, GNU hello (74 allocated units), zlib (all 17
   units), Lua 5.4.7 (all 33 non-`setjmp` units, official suite and GC
   stress) and SQLite 3.51.2 (all 3,106 functions, matching `filcc`
@@ -1863,13 +1926,16 @@ mean frame went from 483 to 159 bytes and the largest from 84 KB to
   emits 28,199 lines (against 45,702 for `compile-promoted` and
   28,580 for `nanofil -O compile`) in 0.30 s, and a cold cache of 39
   patterns through `rxc` takes 2.9 s (75 ms a miss, against 4.1 s
-  with `compile-promoted` and 10.2 s with `nanofil -O`). Over 11
-  interleaved trials on the nine benchmark patterns, the allocated
+  with `compile-promoted` and 10.2 s with `nanofil -O`).
+
+  Over 11 interleaved trials on the nine benchmark patterns, the allocated
   code runs at **1.05×** of full Prolog `-O` in the geometric mean
   (0.78× to 1.17×, matching Prolog's 1.03× ablation for this pass
   set) and **0.76×** of stack-homed `compile-promoted` on this Xeon
   orb (0.61× to 0.89×; 6.5× to 22.5× faster than PCRE2's
-  interpreter). On SQLite's amalgamation, lowering, allocation,
+  interpreter).
+
+  On SQLite's amalgamation, lowering, allocation,
   validation and emission of all 3,106 functions take 4.6 s (against
   1.9 s for stack homes), writing 2.19M lines in place of 2.58M.
 

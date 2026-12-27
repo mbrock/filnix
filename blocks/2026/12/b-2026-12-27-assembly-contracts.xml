@@ -1,0 +1,14 @@
+<block id="b-2026-12-27-assembly-contracts" kind="milestone" actor="Codex" created="2026-12-27T22:47:17Z">
+  <title>What does a pointer assignment write first?</title>
+  <about path="nanofil/rocq/frontend/CAuditStore.v" symbol="source_store_pair"/>
+  <about path="nanofil/rocq/backend/Amd64AuditWritePair.v" symbol="write_pair"/>
+  <about path="nanofil/rocq/backend/Amd64AuditAllocWitness.v" symbol="newly_mapped_return"/>
+  <about path="nanofil/docs/gallina-backend.md"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>Consider <c>*p = q</c>. The machine writes the lower bound of <c>q</c> into the shadow array first. Then it writes the address into the object. If a byte of the object is missing, the second instruction can fault with the new lower bound already in memory.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-frontend">
+    <p>For each indexed write reached in a file that passes the optional audit, Rocq identifies the argument that authorizes the write, the exact shadow slot and the following store. The caller must supply a separate shadow array and the runtime must meet the marking barrier contract.</p>
+  </claim>
+  <p>The audit also recognizes local arrays and a single successful heap allocation per path. You can <a path="nanofil/docs/gallina-backend.md" anchor="how-much-code-does-the-checker-accept">run the surveys</a> to see which files pass. Our <a path="nanofil/docs/lowering.md">next experiment</a> asks what we can prove from the compiler’s own evidence when it removes a check.</p>
+</block>
