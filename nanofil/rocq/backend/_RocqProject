@@ -616,4 +616,7 @@ Amd64CursorSuggest.v
 Amd64CursorClaims.v
 Amd64CursorAudit.v
 Amd64CursorEntry.v
+Amd64CursorScan.v
+Amd64CursorFile.v
+Amd64CursorReport.v
 Extract.v
