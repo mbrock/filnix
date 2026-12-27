@@ -575,4 +575,5 @@ Amd64ReadbackRun.v
 Amd64ByteIRSource.v
 Amd64ByteIRExamples.v
 Amd64ByteIRUnmapped.v
+Amd64ReadbackByte.v
 Extract.v
