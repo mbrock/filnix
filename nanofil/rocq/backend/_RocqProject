@@ -569,4 +569,5 @@ Amd64ByteIR.v
 Amd64ByteIRSteps.v
 Amd64ByteIRResult.v
 Amd64ByteIRCaller.v
+Amd64LocationDecision.v
 Extract.v
