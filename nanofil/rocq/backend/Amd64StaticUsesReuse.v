@@ -12,7 +12,7 @@ From Backend Require Import Text Asm Plan Abi Layout EmitInst Emit Regs Amd64Loo
   Amd64StaticUses Amd64NativeReuseSetup
   Amd64NativeReuse Amd64NativeReusePlan Amd64NativeReuseSites Amd64NativeReuseTransfer
   Amd64PointerReadAttemptState Amd64PointerReadAttemptEntry Amd64PointerReadAttempt
-  Amd64NativeReuseFlight Amd64NativeReusePointer Amd64NativeReuseReadTransfer.
+  Amd64NativeReuseFlight Amd64NativeReusePointer Amd64NativeReuseReadTransfer Amd64ScalarMove.
 From Backend Require Fuse.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -58,7 +58,7 @@ Definition reuse_at_operand f pl code b raw q p x off need :=
     reuse_emission f pl em /\
     code = pre ++ reuse_lines em label i ac ++ post /\
     (forall rt hs entry s z n t,
-      integer_payload ac = Some z ->
+      scalar_payload ac = Some z ->
       arrives rt hs entry code s n (first + reuse_offset em p ac) t ->
       reuse_attempt rt hs entry code s first em ac p z n t /\
       authorized_reuse rt hs entry code s first em ac p x need raw q z n t) /\
@@ -97,9 +97,9 @@ Proof.
   { rewrite Code. apply placed_in_piece. }
   split.
   - intros rt hs entry s z n t Width Seen. split.
-    + exact (attempted_reuse _ _ _ _ _ _ _ _ _ _ _ _ _ _ Place Width Lines Seen).
+    + exact (scalar_attempted_reuse _ _ _ _ _ _ _ _ _ _ _ _ _ _ Place Width Lines Seen).
     + rewrite <- Delta in Raw.
-      exact (reused_transfer _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      exact (scalar_reused_transfer _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
         Place Access Raw Width Lines Seen).
   - intros d Form. destruct (Pointer d Form) as [-> ->]. split; [reflexivity|].
     split; [reflexivity|]. intros rt hs entry s part n t lo Safe Seen.

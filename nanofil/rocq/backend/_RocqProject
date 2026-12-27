@@ -303,6 +303,7 @@ Amd64PointerStoreAttemptEntry.v
 Amd64PointerStoreAttemptReload.v
 Amd64PointerStoreAttemptWrite.v
 Amd64PointerStoreAttempt.v
+Amd64ScalarMove.v
 Amd64NativeUses.v
 Amd64NativeGuarantee.v
 Amd64NativeReuseExample.v
@@ -316,4 +317,9 @@ Amd64LocalAccessLayout.v
 Amd64StaticUses.v
 Amd64StaticUsesReuse.v
 Amd64NativeCaller.v
+Amd64StaticUsesHull.v
+Amd64StaticUsesHistory.v
+Amd64StaticUsesTransfer.v
+Amd64StaticUsesKinds.v
+Amd64StaticUsesIndex.v
 Extract.v

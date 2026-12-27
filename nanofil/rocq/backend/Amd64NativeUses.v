@@ -18,7 +18,7 @@ From Backend Require Import Text Asm Plan Abi Layout EmitInst Emit Regs Amd64Wor
   Amd64NativeAtomic Amd64StackOperand Amd64NativeTransfer Amd64NativeTransferStack
   Amd64NativeRenew Amd64NativeReuseSetup Amd64NativeReuse Amd64NativeReusePlan
   Amd64NativeReuseSites Amd64NativeReuseTransfer Amd64PointerReadAttempt
-  Amd64PointerStoreAttempt.
+  Amd64PointerStoreAttempt Amd64ScalarMove.
 From Backend Require Fuse.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -59,7 +59,8 @@ Qed.
 
 (** ## Moving from the guard to the operand
 
-    Integer transfers name a memory operand in the instruction.
+    Integer, single and double transfers all use integer moves.
+    We follow the bytes without interpreting them as numbers.
     An ordinary pointer read looks up a second word in shadow
     storage. An atomic pointer operation passes both input words
     to a helper. We can examine the arguments before the call
@@ -73,6 +74,7 @@ Definition at_operands rt hs entry code s first em b i ac side x need :=
   tested_entry rt hs entry code s first side x need /\
   tested_pointer_reads rt hs entry code s first side ac /\
   tested_pointer_stores rt hs entry code s first side em b (decimal i) ac /\
+  scalar_attempts rt hs entry code s first side x need em ac /\
   routed_integer rt hs entry code s first side x need ac (reuse_moves em ac) /\
   tested_calls rt hs entry code s first side x need setup ac /\
   (side = None ->
@@ -95,6 +97,8 @@ Proof.
   { destruct em as [rc|cx].
     - eapply pointer_store_attempts; [exact Selected|exact Raw|exact Body|exact Entry].
     - eapply stack_pointer_store_attempts; [exact Selected|exact Raw|exact Body|exact Entry]. }
+  split.
+  { eapply scalar_route; [exact Selected|exact Raw|exact Body|exact Entry]. }
   split.
   { eapply routed_attempt; [exact Selected|exact Raw| |exact Body|exact Entry].
     apply reuse_payload_layout. }
@@ -182,7 +186,7 @@ Definition reused_use f pl code pb ac :=
     forall rt hs entry s z n t,
       let first := List.length pre in
       let pc := first + reuse_offset em p ac in
-      integer_payload ac = Some z ->
+      scalar_payload ac = Some z ->
       arrives rt hs entry code s n pc t ->
       authorized_reuse rt hs entry code s first em ac p x need raw q z n t.
 
@@ -197,7 +201,7 @@ Proof.
   split; [exact Member|]. split; [exact Label|]. split; [exact Here|].
   split; [exact Raw|]. split; [exact Selected|]. split; [exact Code|].
   intros rt hs entry s z n t first pc Width Seen.
-  eapply (reused_transfer _ _ _ _ _ _ _ (pb_label pb) i);
+  eapply (scalar_reused_transfer _ _ _ _ _ _ _ (pb_label pb) i);
     [exact Place|exact Selected|exact Raw|exact Width| |exact Seen].
   rewrite Code. apply placed_in_piece.
 Qed.

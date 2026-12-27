@@ -96,18 +96,18 @@ Definition reuse_attempt rt hs entry code s first em ac p z n t :=
     effective_address addr t = raw_address a (Fuse.access_offset ac) /\
     bytes t = bytes u /\ mapped t = mapped u.
 
-Theorem attempted_reuse rt hs entry code s first em b i ac p z n t :
-  access_place ac = AtValue p -> integer_payload ac = Some z ->
+Lemma attempt_from_layout rt hs entry code s first em b i ac p z n t :
+  reuse_lines em b i ac = reuse_setup em p (Fuse.access_offset ac) ++ reuse_body em b i ac ->
+  payload_route_memory z (reuse_moves em ac) (payload_register ac) (reuse_body em b i ac) ->
   placed_at code first (reuse_lines em b i ac) ->
   arrives rt hs entry code s n (first + reuse_offset em p ac) t ->
   reuse_attempt rt hs entry code s first em ac p z n t.
 Proof.
-  intros Place Width Here Seen.
-  rewrite (reuse_integer_lines em b i _ _ _ Place Width) in Here.
+  intros Form Layout Here Seen. rewrite Form in Here.
   destruct (placed_split _ _ _ _ Here) as [Setup Body].
   unfold reuse_offset in Seen. rewrite Nat.add_assoc in Seen.
   destruct (arrival_route_memory _ _ _ _ _ _ _ _ _ _ _ _
-    (reuse_payload_layout em b i ac z Width) Body Seen)
+    Layout Body Seen)
     as (Enough & (op & suffix & args & Line & Decoded) & w & Start & Address & B & M).
   destruct (arrival_reuse_setup _ _ _ _ _ _ _ _ _ _ _ Setup Start)
     as (k & u & a & Time & Earlier & Word & Input & B' & M').
@@ -121,4 +121,15 @@ Proof.
   - exists u,a. split.
     + replace (n - _) with k by lia. exact Earlier.
     + split; [exact Word|]. split; [now rewrite Address, Input|split; congruence].
+Qed.
+
+Theorem attempted_reuse rt hs entry code s first em b i ac p z n t :
+  access_place ac = AtValue p -> integer_payload ac = Some z ->
+  placed_at code first (reuse_lines em b i ac) ->
+  arrives rt hs entry code s n (first + reuse_offset em p ac) t ->
+  reuse_attempt rt hs entry code s first em ac p z n t.
+Proof.
+  intros Place Width. apply (attempt_from_layout _ _ _ _ _ _ _ b i).
+  - exact (reuse_integer_lines em b i _ _ _ Place Width).
+  - exact (reuse_payload_layout em b i ac z Width).
 Qed.
