@@ -578,4 +578,5 @@ Amd64ByteIRUnmapped.v
 Amd64ReadbackByte.v
 Amd64LocationEntry.v
 Amd64AuditArea.v
+Amd64CursorExamples.v
 Extract.v
