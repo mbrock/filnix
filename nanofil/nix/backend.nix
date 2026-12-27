@@ -1,65 +1,31 @@
-# The Gallina backend (rocq/backend, docs/gallina-backend.md): the
-# compiler's middle and back end in Gallina, extracted to OCaml and
-# held to the Prolog compiler's output byte for byte. Off the quick
-# Rocq gate: nothing in the model imports it.
+# We build nanofil’s Gallina backend, extract it to OCaml and compare
+# its output with the Prolog compiler. The model and soundness proofs
+# supply the libraries the backend uses. The build records the time
+# for each module and checks the assumptions of the backend theorems.
+# The Iris proofs have a separate build.
 #
 #   nix build -L .#checks.x86_64-linux.nanofil-backend
 #   nix build -L .#checks.x86_64-linux.nanofil-backend-full
 #
-# It compiles the backend and the model and soundness files it imports
-# (theories; not the Iris program-logic proofs, so this does not wait for
-# them), printing each file's time, extracts and links bin/nanofil-backend, and runs
-# the gates of the milestones reached so far. M1: the extracted
-# printer prints asm.pl's text from the lines the Prolog compiler
-# emits (rocq/backend/tests/asm.sh), on the Fil-C IR fixtures and
-# seven C programs that between them reach every line form; full=true
-# takes the whole corpus, with and without -O. M2: the extracted ABI
-# plans are the terms filc_abi.pl prints (rocq/backend/tests/abi.sh),
-# on the same files and seven more C programs that reach the plan forms
-# the others lack; full=true takes the whole corpus. NFB: Nfb.v's
-# writer writes the words nfb.pl writes and its reader reads them back
-# (rocq/backend/tests/nfb.sh, docs/nfb.md), on the same files; full=true
-# takes the whole corpus, with and without -O. M3: the lines the
-# backend gives each function's plan, each data item, alias and weak
-# thunk are the reference emission's, and without -O the whole
-# module's text is `nanofil compile`'s wherever every function is in
-# the subset (rocq/backend/tests/emit.sh), on the same files and the
-# fixtures of rocq/backend/tests/edge, which reach the arms the corpus
-# does not; full=true takes the whole corpus, with and without -O,
-# and then every translation unit of zlib, GNU hello and Lua as
-# nanofil-cc preprocesses it (nanofil-cc.nix, hello.nix, lua.nix),
-# where the whole text must be `nanofil cc`'s. M4: Pizlonate.v makes
-# of a module the term pizlonate.pl makes of it
-# (rocq/backend/tests/pizlonate.sh), on the same files and the
-# fixtures of rocq/backend/tests/pizlonate; full=true takes the whole
-# corpus, with and without -O, and the translation units. M5b:
-# Promote.v makes of a module the term promote.pl makes of it, and
-# Copy.v of that the term copy.pl makes of it
-# (rocq/backend/tests/promote.sh), on the same files and the
-# fixtures of rocq/backend/tests/promote; full=true takes the whole
-# corpus. And
-# `nanofil-backend compile`, which reads IR text itself, prints what
-# `nanofil compile` prints and refuses what it refuses
-# (rocq/backend/tests/compile.sh), on the same files and the fixtures
-# of rocq/backend/tests/compile; full=true takes the whole corpus and
-# the translation units; the files it does not take are exactly
-# those rocq/backend/tests/compile/none.txt names. Encode.v assembles
-# what each of the three compilers makes of the IR fixtures into the
-# object GNU as makes of its text, every section's bytes, relocation
-# and symbol (rocq/backend/tests/encode.sh), against the Fil-C
-# toolchain's GNU as (2.43.1) and nixpkgs' (2.46); and Elf.v links the
-# fixtures with C drivers into shared objects that the drivers, linked
-# against them, run as they run against GNU as's objects
-# (rocq/backend/tests/shared.sh). And
-# `nanofil-backend compile-promoted`, which promotes, propagates
-# copies and selects branches, prints what `nanofil compile-promoted`
-# prints, on the same files and the fixtures of
-# rocq/backend/tests/promote. Its reader,
-# IrText.v, reads the module Prolog reads and nothing where Prolog
-# throws (rocq/backend/tests/read.sh), on the IR fixtures and on a
-# thousand adversarial texts, those also cut into pieces of one and
-# of seven bytes. Then parse.sh reads every backend
-# sentence back (web/rocq).
+# The quick check runs the tests in rocq/backend/tests on IR fixtures
+# and selected C programs. The full check adds the corpus, with and
+# without optimization for several passes. It also checks translation
+# units from zlib, GNU Hello and Lua. The lists below give each test’s
+# inputs. The history in docs/gallina-backend.md explains the passes.
+#
+# We compare the assembly printer, calling convention plans, module
+# emission and binary IR transport separately. We then compare the
+# insertion and optimization of checks, promotion, copy propagation
+# and register allocation. The compile tests compare complete output
+# and record the inputs the reader refuses. The reader also gets
+# adversarial texts split into pieces of one and seven bytes.
+#
+# The encoder tests compare section bytes, symbols and relocations
+# with the objects that two versions of GNU as produce. C drivers run
+# against shared objects from both toolchains. The native half check
+# test also compiles read-back.ir with combined checks and runs the
+# resulting function with a stub thread and failure reporter. The
+# website parser reads every sentence of the Rocq backend.
 {
   pkgs,
   filcc,
@@ -216,6 +182,7 @@ let
     )
   ];
   finalChecks = ''
+    python3 tests/watch.py --label "native half check" -- rocq/backend/tests/gimso.sh | tee gimso.log
     python3 tests/watch.py --label "read cases" -- rocq/backend/tests/read.sh --cases | tee read-cases.log
     for piece in 1 7; do
       NANOFIL_BACKEND_PIECE=$piece python3 tests/watch.py --label "read cases, pieces of $piece" -- \

@@ -494,7 +494,7 @@ let compile_term ?(mode = `Plain) m =
     match mode with
     | `Plain -> compile m
     | `Promoted -> compile_promoted m
-    | `Allocated -> compile_allocated m
+    | `Allocated checks -> compile_allocated_checks checks m
   in
   (match timed check_s run with
    | Refused why -> prerr_endline ("nanofil-backend: " ^ why); exit 1
@@ -516,18 +516,18 @@ let compile_terms () =
    NANOFIL_BACKEND_PIECE bytes (default 1 MB), each a list of
    characters made when the reader asks for it, so the whole file is
    never a list. *)
-let file_text f =
+let file_text ?(dash_stdin = false) f =
   let size = match Sys.getenv_opt "NANOFIL_BACKEND_PIECE" with
     | Some n -> int_of_string n
     | None -> 1 lsl 20 in
-  let ic = In_channel.open_bin f in
+  let ic = if dash_stdin && f = "-" then stdin else In_channel.open_bin f in
   let buf = Bytes.create size in
   let rec fill at =
     let n = if at < size then In_channel.input ic buf at (size - at) else 0 in
     if n = 0 then at else fill (at + n) in
   let rec next () =
     let n = fill 0 in
-    if n = 0 then (In_channel.close ic; TextEnd)
+    if n = 0 then (if ic != stdin then In_channel.close ic; TextEnd)
     else
       let rec go i acc = if i < 0 then acc else go (i - 1) (Bytes.unsafe_get buf i :: acc) in
       TextPiece (go (n - 1) [], next)
@@ -538,7 +538,7 @@ let file_text f =
    text and Compile.v compiles the module; nothing of Prolog is in
    the path. Exits 1 for a text the reader does not take. *)
 let compile_file ?(mode = `Plain) f =
-  match timed parse_s (fun () -> read_text (file_text f)) with
+  match timed parse_s (fun () -> read_text (file_text ~dash_stdin:true f)) with
   | Some m -> compile_term ~mode m
   | None -> prerr_endline "nanofil-backend: the IR text is not read"; exit 1
 
@@ -1014,8 +1014,11 @@ let schedule () =
   | _ ->
       if not (same_items "" ours theirs) then exit 1
 
-let checks mode_str =
-  let mode = match mode_str with
+let checks_prefix = "--checks="
+let checks_arg arg = arg = "--checks" || String.starts_with ~prefix:checks_prefix arg
+
+let checks_mode mode_str =
+  match mode_str with
     | "reference" -> CMReference
     | "reuse" -> CMReuse
     | "renew" -> CMRenew
@@ -1028,7 +1031,10 @@ let checks mode_str =
     | "hull" -> CMHull
     | "getter" -> CMGetter
     | "extended" -> CMExtended
-    | _ -> prerr_endline ("nanofil-backend: unknown checks mode: " ^ mode_str); exit 2 in
+    | _ -> prerr_endline ("nanofil-backend: unknown checks mode: " ^ mode_str); exit 2
+
+let checks mode_str =
+  let mode = checks_mode mode_str in
   let next = reader (In_channel.input_all stdin) in
   let fail fmt = Printf.ksprintf (fun m -> prerr_endline ("nanofil-backend: " ^ m); exit 1) fmt in
   let pass_s = ref 0.0 in
@@ -1119,10 +1125,15 @@ let () =
      Compile.v); tests/compile.sh, with COMMAND=compile-promoted,
      holds it to what `nanofil compile-promoted` prints. *)
   | [| _; "compile-promoted"; f |] -> big_minor_heap (); compile_file ~mode:`Promoted f
-  (* `compile-allocated FILE.ir`: promotion, copy propagation, selected
-     branches and whole-function register allocation (compile_allocated
-     in Compile.v, Regs.v). *)
-  | [| _; "compile-allocated"; f |] -> big_minor_heap (); compile_file ~mode:`Allocated f
+  (* A dash reads IR text from stdin. Without --checks the allocator
+     still runs the reference checks, as in Compile.compile_allocated. *)
+  | [| _; "compile-allocated"; option; f |]
+      when String.starts_with ~prefix:checks_prefix option && not (checks_arg f) ->
+      let n = String.length checks_prefix in
+      let mode = checks_mode (String.sub option n (String.length option - n)) in
+      big_minor_heap (); compile_file ~mode:(`Allocated mode) f
+  | [| _; "compile-allocated"; f |] when not (checks_arg f) ->
+      big_minor_heap (); compile_file ~mode:(`Allocated CMReference) f
   | [| _; "object"; f |] -> big_minor_heap (); object_file f
   | [| _; "object-promoted"; f |] -> big_minor_heap (); object_file ~mode:`Promoted f
   | [| _; "object-allocated"; f |] -> big_minor_heap (); object_file ~mode:`Allocated f
@@ -1153,6 +1164,6 @@ let () =
       big_minor_heap (); nfb_read (List.tl (List.tl (Array.to_list Sys.argv)))
   | _ ->
       prerr_endline
-        "usage: nanofil-backend compile FILE.ir, compile-promoted FILE.ir, compile-allocated FILE.ir, compile-nfb FILE.nfb, or [abi | emit | module | compile-terms | nfb PREFIX | \
+        "usage: nanofil-backend compile FILE.ir, compile-promoted FILE.ir, compile-allocated [--checks=NAME] FILE.ir|-, compile-nfb FILE.nfb, or [abi | emit | module | compile-terms | nfb PREFIX | \
          pizlonate | promote] <TERMS, or read FILE.ir... <TERMS, or nfb-read FILE.nfb...";
       exit 2

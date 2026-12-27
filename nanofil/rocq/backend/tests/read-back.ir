@@ -1,0 +1,7 @@
+func(read_back, export, l, [param(p, tmp(p))], [
+    block(entry, [], [
+        let(tmp(x), p, add, [tmp(p), const(8)]),
+        let(tmp(v), l, load(l), [tmp(x)]),
+        let(tmp(y), l, load(l), [tmp(p)])
+    ], ret(tmp(y)))
+]).
