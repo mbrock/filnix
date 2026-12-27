@@ -627,4 +627,9 @@ Amd64CursorLoopExamples.v
 Amd64PressureFamily.v
 Amd64PressureCertificate.v
 Amd64PressureLocations.v
+Amd64CursorEvidence.v
+Amd64CursorVisit.v
+Amd64CursorVisitExamples.v
+Amd64CursorFileVisit.v
+Amd64CursorConvergence.v
 Extract.v
