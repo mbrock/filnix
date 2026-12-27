@@ -170,4 +170,10 @@ Amd64ReuseRun.v
 Amd64ReuseRunExamples.v
 Amd64CheckedPlan.v
 Amd64ReuseEnter.v
+Amd64FlightSeparate.v
+Amd64FlightHome.v
+Amd64FlightMemory.v
+Amd64FlightStore.v
+Amd64FlightAtomicLoad.v
+Amd64FlightStoreExamples.v
 Extract.v

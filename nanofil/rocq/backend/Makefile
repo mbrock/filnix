@@ -37,7 +37,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64ReusedFunction Amd64Walkthrough Amd64ReusedStack Amd64AllocatedAhead Amd64Deferred \
   Amd64AheadExamples Amd64AllocatedCollision Amd64AllocatedReuseSlot Amd64AllocatedRanges \
   Amd64AllocatedOffsets Amd64AllocatedOverlap Amd64ReusePosition Amd64AllocatedTouches \
-  Amd64ReuseRun Amd64ReuseRunExamples Amd64CheckedPlan Amd64ReuseEnter
+  Amd64ReuseRun Amd64ReuseRunExamples Amd64CheckedPlan Amd64ReuseEnter Amd64FlightSeparate \
+  Amd64FlightHome Amd64FlightMemory Amd64FlightStore Amd64FlightAtomicLoad \
+  Amd64FlightStoreExamples
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

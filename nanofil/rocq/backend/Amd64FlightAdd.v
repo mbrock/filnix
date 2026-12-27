@@ -45,61 +45,189 @@ Lemma flight_add_exact a delta :
   raw_address (raw_address a delta) 0 = raw_address a delta.
 Proof. unfold raw_address. rewrite Z.add_0_r. apply Z.mod_mod. discriminate. Qed.
 
+(** ## Choosing the destination
+
+    A fused address or a spill goes through the accumulator.
+    A separate flight can put the address in a register that
+    will survive the next call. The same instructions work for
+    both destinations, except that a move can disappear when
+    the operand already occupies the destination register. *)
+
+Definition add_register (dst : option hreg) :=
+  match dst with Some r => home_register r | None => RAX end.
+
+Definition add_name (dst : option hreg) :=
+  match dst with Some r => hreg64 r | None => "rax" end.
+
+Definition add_result dst s t a :=
+  get_reg S64 (add_register dst) t = a /\ bytes t = bytes s /\ mapped t = mapped s /\
+  forall g, g <> add_register dst -> g <> RCX -> regs t g = regs s g.
+
+Local Lemma target_alias dst r :
+  String.eqb (hreg64 r) (add_name dst) = true -> home_register r = add_register dst.
+Proof. destruct dst as [[]|], r; discriminate || reflexivity. Qed.
+
+Local Lemma register_value rc s p a r :
+  allocated_word rc s p a -> nm_find p (rc_reg rc) = Some r ->
+  get_reg S64 (home_register r) s = a.
+Proof.
+  intros [l [Loc <-]] Home. unfold key_pm_loc in Loc. rewrite Home in Loc.
+  now injection Loc as <-.
+Qed.
+
+Local Lemma move_address hs rc s p a dst name32 :
+  slots_laid_out (rc_cx rc) -> frame_encodable (rc_cx rc) -> frame_placed (rc_cx rc) s ->
+  allocated_word rc s p a ->
+  exists u, run_check hs (rload_into rc (Tmp p) false (add_name dst) name32) s =
+    Some (None,u) /\ add_result dst s u a.
+Proof.
+  intros L E F Ptr.
+  assert (R : sized_register S64 (reg (reg64 (add_name dst))) = Some (add_register dst))
+    by (destruct dst as [[]|]; reflexivity).
+  pose proof (allocated_address_load _ _ _ _ hs _ _ R L E F Ptr) as Load.
+  assert (Name : reg64 (add_name dst) = add_name dst) by (destruct dst as [[]|]; reflexivity).
+  unfold rload in Load. cbn [class_half reg_name] in Load. rewrite Name in Load.
+  assert (Move : add_result dst s (set_reg S64 (add_register dst) a s) a).
+  { unfold add_result. rewrite get_set_reg_same by reflexivity.
+    rewrite wrap_small by exact (allocated_word_range _ _ _ _ Ptr).
+    repeat split. intros. now apply regs_set_reg_other. }
+  cbn [rload_into].
+  destruct (nm_find p (rc_reg rc)) as [r|] eqn:Home.
+  - destruct (String.eqb (hreg64 r) (add_name dst)) eqn:Same.
+    + exists s. split; [reflexivity|]. split.
+      * rewrite <- (target_alias dst r Same). exact (register_value _ _ _ _ _ Ptr Home).
+      * repeat split; reflexivity.
+    + eexists. exact (conj Load Move).
+  - eexists. exact (conj Load Move).
+Qed.
+
 (** ## Adding the offset
 
-    A spilled address needs a move before the addition. If the
-    constant does not fit the signed immediate, the code loads it
-    into a second register. Both sequences end with an addition
-    to the accumulator. *)
+    The processor can read a signed immediate from the add
+    instruction itself. For a wider offset the emitter first
+    puts the entire word in the count register. *)
 
-Local Lemma load_into_rax rc p :
-  rload_into rc (Tmp p) false "rax" "eax" = rload rc (Tmp p) L "a".
-Proof.
-  unfold rload_into, rload. cbn [class_half].
-  destruct (nm_find p (rc_reg rc)) as [[]|]; reflexivity.
-Qed.
-
-Local Lemma add_after_moves rt hs s t a delta lines arg src :
+Local Lemma add_after_moves rt hs s t a delta lines arg src dst :
   run_check hs lines s = Some (None,t) ->
-  bytes t = bytes s -> scratch_only s t ->
-  get_reg S64 RAX t = a -> source_value S64 src t = wrap S64 delta ->
-  decode_line (ins "add" "q" [arg; reg "rax"]) = Some (IBinary BAdd S64 src RAX) ->
-  exists u, run_flow rt hs (lines ++ [ins "add" "q" [arg; reg "rax"]]) s =
-      Some (None,u,[]) /\
-    get_reg S64 RAX u = raw_address a delta /\ bytes u = bytes s /\ scratch_only s u.
+  add_result dst s t a -> source_value S64 src t = wrap S64 delta ->
+  decode_line (ins "add" "q" [arg; reg (add_name dst)]) =
+    Some (IBinary BAdd S64 src (add_register dst)) ->
+  exists u, run_flow rt hs (lines ++ [ins "add" "q" [arg; reg (add_name dst)]]) s =
+      Some (None,u,[]) /\ add_result dst s u (raw_address a delta).
 Proof.
-  intros Load Bytes Keep <- V Decode. eexists. split.
+  intros Load [<- [B [M G]]] V Decode. eexists. split.
   - apply checked_flow. rewrite run_check_app, Load. cbn [run_check check_step ins].
     rewrite Decode. reflexivity.
-  - cbn [step binary_value binary_writes].
+  - unfold add_result. cbn [step binary_value binary_writes].
     rewrite get_reg_set_flags, get_set_reg_same by reflexivity.
-    rewrite V, wrap_wrap, wrap_add_r. split; [reflexivity|]. split; [exact Bytes|].
-    eapply scratch_after; [exact Keep|reflexivity|]. intros.
-    now rewrite regs_set_flags, regs_set_reg_other.
+    rewrite V, wrap_wrap, wrap_add_r. split; [reflexivity|]. split; [exact B|].
+    split; [exact M|]. intros. now rewrite regs_set_flags, regs_set_reg_other, G.
 Qed.
 
-Local Lemma add_immediate delta iv :
+Local Lemma add_immediate delta iv dst :
   integer_immediate false delta = Some iv ->
-  -2147483648 <= iv <= 2147483647 /\
-  decode_line (ins "add" "q" [imm iv; reg "rax"]) = Some (IBinary BAdd S64 (SImm iv) RAX).
+  fits_signed S32 iv = true /\
+  decode_line (ins "add" "q" [imm iv; reg (add_name dst)]) =
+    Some (IBinary BAdd S64 (SImm iv) (add_register dst)).
 Proof.
   intro Select.
-  assert (Range : -2147483648 <= iv <= 2147483647).
+  assert (Fits : fits_signed S32 iv = true).
   { unfold integer_immediate in Select.
     destruct ((_ <=? _) && (_ <=? _)) eqn:Bound; [|discriminate].
-    injection Select as <-. rewrite andb_true_iff, !Z.leb_le in Bound. exact Bound. }
-  split; [exact Range|].
-  change (match (if fits_signed S32 iv then Some (SImm iv) else None) with
-          | Some x => Some (IBinary BAdd S64 x RAX) | None => None end =
-          Some (IBinary BAdd S64 (SImm iv) RAX)).
-  assert (Fits : fits_signed S32 iv = true).
-  { rewrite fits_signed_iff. change (-2147483648 <= iv < 2147483648). lia. }
-  now rewrite Fits.
+    apply fits_signed_iff. change (- two31 <= iv < two31).
+    injection Select as <-. rewrite andb_true_iff, !Z.leb_le in Bound. lia. }
+  split; [exact Fits|].
+  assert (D : decode_line (ins "add" "q" [imm iv; reg (add_name dst)]) =
+    match (if fits_signed S32 iv then Some (SImm iv) else None) with
+    | Some x => Some (IBinary BAdd S64 x (add_register dst)) | None => None end)
+    by (destruct dst as [[]|]; reflexivity).
+  now rewrite D, Fits.
 Qed.
 
-(** The allocator can add a nonzero immediate to a register
-    address with one effective address instruction. It can copy
-    the register directly when the immediate is zero. *)
+(** A different destination register lets the emitter use an
+    effective address instruction instead of a move and an add. *)
+Local Lemma add_lea rt hs s src iv dst :
+  fits_signed S32 iv = true ->
+  let a := get_reg S64 (home_register src) s in
+  exists t, run_flow rt hs [ins "lea" "q" [mem iv (hreg64 src); reg (add_name dst)]] s =
+    Some (None,t,[]) /\ add_result dst s t (raw_address a iv).
+Proof.
+  intros Fit a.
+  assert (Mem : memory_operand (mem iv (hreg64 src)) =
+                Some (mkAddress (home_register src) iv)).
+  { unfold memory_operand, mem. destruct src; rewrite Fit; reflexivity. }
+  assert (Step : flow_step rt (hs O)
+            (ins "lea" "q" [mem iv (hreg64 src); reg (add_name dst)]) s =
+          match memory_operand (mem iv (hreg64 src)) with
+          | Some loc => Some (None,set_reg S64 (add_register dst) (effective_address loc s) s,[])
+          | None => None end) by (destruct dst as [[]|]; reflexivity).
+  rewrite Mem in Step. eexists. split.
+  - unfold run_flow. cbn [forward]. rewrite Step. reflexivity.
+  - unfold add_result. rewrite get_set_reg_same by reflexivity. split.
+    + apply wrap_wrap.
+    + repeat split. intros. now apply regs_set_reg_other.
+Qed.
+
+Theorem flight_address_into rt hs rc s p a delta dst :
+  let cx := rc_cx rc in
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  allocated_word rc s p a ->
+  exists t, run_flow rt hs
+      (rflight_addr_into rc Add (flight_add_args p delta) dst (add_name dst)) s =
+    Some (None,t,[]) /\ add_result dst s t (raw_address a delta).
+Proof.
+  intros cx L E F Ptr.
+  set (name32 := match dst with Some r => hreg32 r | None => "eax" end).
+  set (move := rload_into rc (Tmp p) false (add_name dst) name32).
+  destruct (move_address hs rc s p a dst name32 L E F Ptr) as [u [Load Ready]].
+  fold move in Load.
+  assert (Add : ralu_comm_into rc "add" false (Tmp p) (Const delta)
+                  dst (add_name dst) name32 =
+          move ++ match integer_immediate false delta with
+                  | Some iv => [ins "add" "q" [imm iv; reg (add_name dst)]]
+                  | None => rload rc (Const delta) Syntax.L "c" ++
+                            [ins "add" "q" [reg "rcx"; reg (add_name dst)]]
+                  end).
+  { unfold move. unfold ralu_comm_into. destruct dst; cbn [val_uses_hreg andb direct_src_operand];
+      destruct (integer_immediate false delta); reflexivity. }
+  cbn [rflight_addr_into flight_add_args flight_arg_val radd_into]. fold name32 move. rewrite Add.
+  destruct (integer_immediate false delta) as [iv|] eqn:Select.
+  - destruct (add_immediate _ _ dst Select) as [Fit Decode].
+    pose proof (RegsProof.imm32_congruent _ _ _ Select) as V.
+    destruct (nm_find p (rc_reg rc)) as [r|] eqn:Home.
+    + pose proof (register_value _ _ _ _ _ Ptr Home) as Value.
+      assert (Addr : raw_address a iv = raw_address a delta)
+        by exact (RegsProof.imm32_add_mod_sound false a _ _ Select).
+      destruct (iv =? 0) eqn:Zero.
+      * apply Z.eqb_eq in Zero. subst iv. exists u. split; [now apply checked_flow|].
+        rewrite <- Addr.
+        unfold raw_address. rewrite Z.add_0_r, Z.mod_small; [exact Ready|].
+        exact (allocated_word_range _ _ _ _ Ptr).
+      * destruct (String.eqb (hreg64 r) (add_name dst)) eqn:Same.
+        -- rewrite (target_alias dst r Same) in Value.
+           exact (add_after_moves rt hs s s a delta [] (imm iv) (SImm iv) dst eq_refl
+                    (conj Value (conj eq_refl (conj eq_refl (fun _ _ _ => eq_refl)))) V Decode).
+        -- rewrite <- Addr, <- Value.
+           now apply add_lea.
+    + exact (add_after_moves rt hs s u a delta move (imm iv) (SImm iv) dst Load Ready V Decode).
+  - set (lines := move ++ rload rc (Const delta) Syntax.L "c" ++
+                    [ins "add" "q" [reg "rcx"; reg (add_name dst)]]).
+    replace (match nm_find p (rc_reg rc) with Some _ => lines | None => lines end)
+      with lines by (destruct (nm_find p (rc_reg rc)); reflexivity).
+    unfold lines.
+    rewrite app_assoc.
+    set (v := set_reg S64 RCX (wrap S64 delta) u).
+    refine (add_after_moves rt hs s v a delta _ (reg "rcx") (SReg RCX) dst _ _ _ _).
+    + rewrite run_check_app, Load. apply allocated_constant_address; reflexivity.
+    + destruct Ready as [Value [B [M G]]]. split.
+      * unfold v. rewrite get_set_reg_other; [exact Value|destruct dst as [[]|]; discriminate].
+      * split; [exact B|]. split; [exact M|]. intros. unfold v.
+        now rewrite regs_set_reg_other, G.
+    + unfold v. cbn [source_value]. rewrite get_set_reg_same by reflexivity. apply wrap_wrap.
+    + destruct dst as [[]|]; reflexivity.
+Qed.
+
+(** The fused case keeps every allocated register intact. *)
 Theorem flight_add_address rt hs rc s p a delta :
   let cx := rc_cx rc in
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
@@ -109,45 +237,10 @@ Theorem flight_add_address rt hs rc s p a delta :
     get_reg S64 RAX t = raw_address a delta /\ bytes t = bytes s /\ scratch_only s t.
 Proof.
   intros cx L E F Ptr.
-  set (u := set_reg S64 RAX a s).
-  assert (A : get_reg S64 RAX u = a).
-  { unfold u. rewrite get_set_reg_same by reflexivity.
-    apply wrap_small. exact (allocated_word_range _ _ _ _ Ptr). }
-  assert (S : scratch_only s u).
-  { split; [reflexivity|]. intros. now apply regs_set_reg_other. }
-  pose proof (allocated_address_load rc s p a hs "a" RAX eq_refl L E F Ptr) as Load.
-  fold u in Load.
-  cbn [rflight_addr_into flight_add_args flight_arg_val radd_into].
-  destruct (integer_immediate false delta) as [iv|] eqn:Select.
-  - destruct (add_immediate _ _ Select) as [Range Decode].
-    destruct (nm_find p (rc_reg rc)) as [r|] eqn:Home.
-    + assert (Addr : raw_address a iv = raw_address a delta).
-      { exact (RegsProof.imm32_add_mod_sound false a _ _ Select). }
-      rewrite <- Addr. destruct (iv =? 0) eqn:Zero.
-      * apply Z.eqb_eq in Zero. subst iv. rewrite load_into_rax.
-        exists u. split; [now apply checked_flow|].
-        split; [|exact (conj eq_refl S)]. rewrite A. unfold raw_address.
-        rewrite Z.add_0_r. symmetry. apply Z.mod_small. exact (allocated_word_range _ _ _ _ Ptr).
-      * assert (Other : String.eqb (hreg64 r) "rax" = false) by (destruct r; reflexivity).
-        rewrite Other.
-        destruct (allocated_reused_address rt hs rc s p a 0 false iv L E F Ptr Range)
-          as [t [Run [V [_ Post]]]].
-        unfold allocated_reused_prefix in Run. rewrite Home in Run.
-        exists t. exact (conj Run (conj V Post)).
-    + unfold ralu_comm_into; cbn [andb direct_src_operand]. rewrite load_into_rax, Select.
-      exact (add_after_moves rt hs s u a delta _ (imm iv) (SImm iv) Load eq_refl S A
-        (RegsProof.imm32_congruent _ _ _ Select) Decode).
-  - set (code := ralu_comm_into rc "add" false (Tmp p) (Const delta) None "rax" "eax").
-    replace (match nm_find p (rc_reg rc) with Some _ => code | None => code end)
-      with code by (destruct (nm_find p (rc_reg rc)); reflexivity).
-    unfold code, ralu_comm_into. cbn [andb direct_src_operand].
-    rewrite load_into_rax, Select. cbn [option_map]. rewrite app_assoc.
-    set (v := set_reg S64 RCX (wrap S64 delta) u).
-    refine (add_after_moves rt hs s v a delta _ (reg "rcx") (SReg RCX) _ eq_refl _ _ _ eq_refl).
-    + rewrite run_check_app, Load. apply allocated_constant_address; reflexivity.
-    + split; [reflexivity|]. intros. unfold v, u. now rewrite !regs_set_reg_other.
-    + unfold v. rewrite get_set_reg_other by discriminate. exact A.
-    + unfold v. cbn [source_value]. rewrite get_set_reg_same by reflexivity. apply wrap_wrap.
+  destruct (flight_address_into rt hs rc s p a delta None L E F Ptr)
+    as [t [Run [V [B [M G]]]]].
+  exists t. split; [exact Run|]. split; [exact V|]. split; [exact B|].
+  split; [exact M|]. intros. now apply G.
 Qed.
 
 (** ## The lower bound

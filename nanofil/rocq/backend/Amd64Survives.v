@@ -285,10 +285,10 @@ Proof.
     eexists. reflexivity.
 Qed.
 
-Lemma emitted_instruction rc ebs acc eb ei :
-  In eb ebs -> In ei (eb_insts eb) ->
+Lemma emitted_sequence rc ebs acc eb left eis right :
+  In eb ebs -> eb_insts eb = left ++ eis ++ right ->
   exists pre post, reblocks_lines_acc rc ebs acc =
-    pre ++ reinst_lines rc (eb_label eb) ei ++ post.
+    pre ++ flat_map (reinst_lines rc (eb_label eb)) eis ++ post.
 Proof.
   induction ebs as [|b ebs IH] in acc |- *; intros At Inst; [contradiction|].
   cbn [reblocks_lines_acc]. destruct At as [<-|At]; [|now apply IH].
@@ -297,11 +297,20 @@ Proof.
       destruct (block_prefix rc ebs xs) as [rest ->]
   end.
   rewrite rev_append_rev, rev_app_distr, rev_involutive, instruction_lines.
-  apply in_split in Inst as [left [right ->]].
-  rewrite flat_map_app. cbn [flat_map rev app].
+  rewrite Inst, !flat_map_app. cbn [flat_map rev app].
   exists (rev acc ++ label (block_label (rc_cx rc) (eb_label b)) ::
                       flat_map (reinst_lines rc (eb_label b)) left).
   eexists. rewrite <- !app_assoc. cbn [app]. now rewrite <- !app_assoc.
+Qed.
+
+Lemma emitted_instruction rc ebs acc eb ei :
+  In eb ebs -> In ei (eb_insts eb) ->
+  exists pre post, reblocks_lines_acc rc ebs acc =
+    pre ++ reinst_lines rc (eb_label eb) ei ++ post.
+Proof.
+  intros Block Inst. apply in_split in Inst as [left [right Rest]].
+  destruct (emitted_sequence rc ebs acc eb left [ei] right Block Rest) as [pre [post Eq]].
+  exists pre, post. cbn [flat_map] in Eq. now rewrite app_nil_r in Eq.
 Qed.
 
 (** ## Instructions that remain in the plan
@@ -443,7 +452,7 @@ Qed.
 (** The atomic store calls its helper directly. An ordinary store
     also has a call in the emitted code, even when the object
     already has an [[aux]] array at run time. *)
-Local Lemma pointer_store_calls rc b i side n rights al off v dest effects :
+Lemma pointer_store_calls rc b i side n rights al off v dest effects :
   In AuxEnsure effects \/ In AtomicWrite effects ->
   lines_reach_safepoint (reinst_lines rc b (EPlain i
     (PInst (FFused (aligned_check side n rights al)
