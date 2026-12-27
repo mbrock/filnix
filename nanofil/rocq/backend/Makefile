@@ -85,7 +85,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64StaticUsesMap Amd64StaticUsesMappedX87 Amd64StaticUsesMappedReuse \
   Amd64NativeLoopHeapExamples Amd64X87 Amd64StaticUsesMappedKind Amd64StaticUsesMappedHeap \
   Amd64StaticUsesMappedLocal Amd64StaticUsesMapped Amd64ControlTargets Amd64ControlEntry \
-  Amd64ControlPointer Amd64ControlExamples
+  Amd64ControlPointer Amd64ControlExamples Amd64StaticUsesLookup Amd64StaticUsesReport \
+  Amd64StaticUsesExamples Amd64X87Setup
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
