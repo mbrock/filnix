@@ -9,7 +9,7 @@
 
 From Stdlib Require Import String ZArith List Bool Lia.
 From Backend Require Import Asm Layout Amd64Labels Amd64Machine Amd64Flow Amd64Procedure
-  Amd64ProcedureFlow Amd64ProcedureLoop.
+  Amd64ProcedureFlow Amd64ProcedureLoop Amd64LoopTrace.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -48,42 +48,40 @@ Qed.
     labels. The outputs of the first n events therefore determine
     the state in which event n executes. *)
 
-Lemma run_at_event_step fuel rt hs code tick start s why t trace n pc out op suffix args :
-  run_at fuel rt hs code tick start s = Some (why,t,trace) ->
+Lemma observed_step rt hs code tick start s trace n pc out op suffix args :
+  observes rt hs code tick start s trace ->
   nth_error trace n = Some (Z.of_nat pc,out) ->
   nth_error code pc = Some (Ins op suffix args) ->
   exists action, procedure_step rt (hs (tick+n) pc) (Ins op suffix args)
     (state_after s (firstn n trace)) = Some (action,out).
 Proof.
-  revert tick start s trace n. induction fuel as [|fuel IH]; [intros; discriminate|].
-  intros tick start s trace n. cbn [run_at].
-  destruct (nth_error code start) as [l|] eqn:At; [|discriminate].
-  destruct l as [[|label]|m|f size operands|d]; try discriminate.
-  - exact (IH tick (S start) s trace n).
-  - destruct (procedure_step rt _ _ _) as [[[dst|exit] v]|] eqn:Step; [| |discriminate].
-    + destruct (next_pc _ _ _) as [next|]; [|discriminate].
-      destruct (run_at _ _ _ _ _ _ _) as [[[reason final] tail]|] eqn:Rest; [|discriminate].
-      intro Run. injection Run as -> -> <-. destruct n as [|n].
-      * intros Event Line. injection Event as Index <-. apply Nat2Z.inj in Index.
-        subst pc. rewrite At in Line. injection Line as <- <- <-.
-        exists (Continue dst). now rewrite Nat.add_0_r.
-      * rewrite Nat.add_succ_r. exact (IH (S tick) next v tail n Rest).
-    + intro Run. injection Run as _ _ <-. destruct n as [|[|n]]; try discriminate.
-      intros Event Line. injection Event as Index <-. apply Nat2Z.inj in Index.
+  intro Run. revert n.
+  induction Run as [|tick start s name tr At Path IH
+    |tick start s f size operands action v At Step
+    |tick start s f size operands dst v next tail At Step Next Path IH];
+    intros n Event Line.
+  - destruct n; discriminate.
+  - exact (IH n Event Line).
+  - destruct n as [|[|n]]; try discriminate.
+    injection Event as Index <-. apply Nat2Z.inj in Index.
+    subst pc. rewrite At in Line. injection Line as <- <- <-.
+    exists action. now rewrite Nat.add_0_r.
+  - destruct n as [|n].
+    + injection Event as Index <-. apply Nat2Z.inj in Index.
       subst pc. rewrite At in Line. injection Line as <- <- <-.
-      exists (Stop exit). now rewrite Nat.add_0_r.
+      exists (Continue dst). now rewrite Nat.add_0_r.
+    + rewrite Nat.add_succ_r. exact (IH n Event Line).
 Qed.
 
-Theorem loop_event_step fuel rt hs entry code s why t trace n pc out op suffix args :
-  run_loop fuel rt hs entry code s = Some (why,t,trace) ->
+Theorem loop_event_step rt hs entry code s trace n pc out op suffix args :
+  loop_trace rt hs entry code s trace ->
   nth_error trace n = Some (Z.of_nat pc,out) ->
   nth_error code pc = Some (Ins op suffix args) ->
   exists action, procedure_step rt (hs n pc) (Ins op suffix args)
     (state_after s (firstn n trace)) = Some (action,out).
 Proof.
-  unfold run_loop. destruct (unique_labels code); [|discriminate].
-  destruct (label_pc code entry) as [start|]; [|discriminate].
-  exact (run_at_event_step fuel rt hs code 0 start s why t trace n pc out op suffix args).
+  intros (start & Entry & Path).
+  exact (observed_step rt hs code 0 start s trace n pc out op suffix args Path).
 Qed.
 
 Lemma state_after_event s tr n i u :
@@ -97,11 +95,11 @@ Qed.
 (** ## The previous instruction
 
     An internal run can start anywhere, including at the event
-    we want. That exception disappears for a full procedure
+    we want. That exception disappears for a trace of a procedure
     because the runner enters just after a label. *)
 
-Lemma run_at_predecessor fuel rt hs code tick start s why t trace n pc out op suffix args :
-  run_at fuel rt hs code tick start s = Some (why,t,trace) ->
+Lemma observed_predecessor rt hs code tick start s trace n pc out op suffix args :
+  observes rt hs code tick start s trace ->
   nth_error trace n = Some (Z.of_nat (S pc),out) ->
   nth_error code pc = Some (Ins op suffix args) ->
   (n = 0 /\ start = S pc) \/
@@ -109,44 +107,38 @@ Lemma run_at_predecessor fuel rt hs code tick start s why t trace n pc out op su
     procedure_step rt (hs (tick+k) pc) (Ins op suffix args)
       (state_after s (firstn k trace)) = Some (Continue None,input).
 Proof.
-  revert tick start s trace n. induction fuel as [|fuel IH]; [intros; discriminate|].
-  intros tick start s trace n. cbn [run_at].
-  destruct (nth_error code start) as [l|] eqn:At; [|discriminate].
-  destruct l as [[|label]|m|f size operands|d]; try discriminate.
-  - intros Run Event Line.
-    destruct (IH tick (S start) s trace n Run Event Line) as [[_ Eq]|Previous].
+  intro Run. revert n.
+  induction Run as [|tick start s name tr At Path IH
+    |tick start s f size operands action v At Step
+    |tick start s f size operands dst v next tail At Step Next Path IH];
+    intros n Event Line.
+  - destruct n; discriminate.
+  - destruct (IH n Event Line) as [[_ Eq]|Previous].
     + injection Eq as <-. congruence.
     + now right.
-  - destruct (procedure_step rt _ _ _) as [[[dst|exit] v]|] eqn:Step; [| |discriminate].
-    + destruct (next_pc _ _ _) as [next|] eqn:Next; [|discriminate].
-      destruct (run_at _ _ _ _ _ _ _) as [[[reason final] tail]|] eqn:Rest; [|discriminate].
-      intro Run. injection Run as -> -> <-. destruct n as [|n].
-      * intro Event. injection Event as Index _. left; split; [reflexivity|exact (Nat2Z.inj start (S pc) Index)].
-      * intros Event Line. right.
-        destruct (IH (S tick) next v tail n Rest Event Line)
-          as [[-> ->]|[k [input [-> [Before Exec]]]]].
-        -- destruct dst as [target|].
-           ++ exfalso. exact (no_label_inside _ target _ _ _ _ Line Next).
-           ++ injection Next as ->. rewrite At in Line. injection Line as <- <- <-.
-              exists 0,v. rewrite Nat.add_0_r. now repeat split.
-        -- exists (S k), input. split; [reflexivity|]. split; [exact Before|].
-           rewrite Nat.add_succ_r. exact Exec.
-    + intro Run. injection Run as _ _ <-. destruct n as [|[|n]]; try discriminate.
-      intro Event. injection Event as Index _. left; split; [reflexivity|exact (Nat2Z.inj start (S pc) Index)].
+  - destruct n as [|[|n]]; try discriminate.
+    injection Event as Index _. left. split; [reflexivity|exact (Nat2Z.inj start (S pc) Index)].
+  - destruct n as [|n].
+    + injection Event as Index _. left. split; [reflexivity|exact (Nat2Z.inj start (S pc) Index)].
+    + right. destruct (IH n Event Line) as [[-> ->]|[k [input [-> [Before Exec]]]]].
+      * destruct dst as [target|].
+        -- exfalso. exact (no_label_inside _ target _ _ _ _ Line Next).
+        -- injection Next as ->. rewrite At in Line. injection Line as <- <- <-.
+           exists 0,v. rewrite Nat.add_0_r. now repeat split.
+      * exists (S k), input. split; [reflexivity|]. split; [exact Before|].
+        rewrite Nat.add_succ_r. exact Exec.
 Qed.
 
-Theorem loop_predecessor fuel rt hs entry code s why t trace n pc out op suffix args :
-  run_loop fuel rt hs entry code s = Some (why,t,trace) ->
+Theorem loop_predecessor rt hs entry code s trace n pc out op suffix args :
+  loop_trace rt hs entry code s trace ->
   nth_error trace n = Some (Z.of_nat (S pc),out) ->
   nth_error code pc = Some (Ins op suffix args) ->
   exists k input, n = S k /\ nth_error trace k = Some (Z.of_nat pc,input) /\
     procedure_step rt (hs k pc) (Ins op suffix args)
       (state_after s (firstn k trace)) = Some (Continue None,input).
 Proof.
-  unfold run_loop. destruct (unique_labels code); [|discriminate].
-  destruct (label_pc code entry) as [start|] eqn:Entry; [|discriminate].
-  intros Run Event Line.
-  destruct (run_at_predecessor _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run Event Line)
+  intros (start & Entry & Path) Event Line.
+  destruct (observed_predecessor _ _ _ _ _ _ _ _ _ _ _ _ _ Path Event Line)
     as [[_ ->]|Previous]; [|exact Previous].
   exfalso. exact (no_label_inside _ entry _ _ _ _ Line Entry).
 Qed.

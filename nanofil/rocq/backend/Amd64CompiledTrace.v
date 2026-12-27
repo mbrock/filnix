@@ -1,6 +1,7 @@
 (** A function can return to the same memory instruction
     many times. We fix its position in the compiler output
-    and choose an occurrence in the trace. The theorem
+    and choose an occurrence in a finite trace. We can
+    stop the trace long before a return. The theorem
     finds the state at the check on that particular visit.
 
     If the pointer and header at the check represent the
@@ -16,7 +17,7 @@ From Backend Require Import Text Asm Plan Abi Layout Regs Checks Compile Amd64Wo
   Amd64Machine Amd64IR Amd64Flow Amd64Access Amd64Guarded Amd64Gimso Amd64ReachedInteger
   Amd64CheckedSlice Amd64Compiled Amd64CompiledSetup Amd64CompiledAccess
   Amd64Procedure Amd64ProcedureFlow Amd64ProcedureCompiled
-  Amd64ProcedureLoop Amd64LoopGuard Amd64LoopOperand Amd64LoopAccess.
+  Amd64ProcedureLoop Amd64LoopTrace Amd64LoopGuard Amd64LoopOperand Amd64LoopAccess.
 From Backend Require Fuse.
 Import InterpHull.P.I.RM.
 Import ListNotations.
@@ -47,8 +48,8 @@ Definition loop_site ge cfg l rest j p q side size rights al ac x need code :=
     let first := List.length pre + List.length prefix in
     let pc := first + payload_offset rc ac in
     code = pre ++ prefix ++ body ++ post /\
-    forall fuel rt hs entry s why t tr,
-      run_loop fuel rt hs entry code s = Some (why,t,tr) ->
+    forall rt hs entry s tr,
+      loop_trace rt hs entry code s tr ->
       (forall k out a base c,
         let start := guard_start k prefix in
         let u := at_event s tr start in
@@ -83,13 +84,13 @@ Proof.
   assert (Piece : code = (pre ++ setup) ++ prefix ++ body ++ post).
   { rewrite Lines, Guard. now rewrite !app_assoc. }
   split; [exact Piece|].
-  intros fuel rt hs entry s why t tr Run. split.
+  intros rt hs entry s tr Run. split.
   - intros k out a base c start u v Event (Ptr & A & B & Input).
     destruct (Spec rt (flags_from hs start (List.length (pre ++ setup))) u a base c
         Ptr A B Input) as [Checked NextIR].
     rewrite Piece in Run.
-    destruct (visit_authorized fuel rt hs entry (pre ++ setup) (rc_cx rc) side size rights al
-      body post s why t tr k out _ _ _ _ _ _ _ Run Event Checked)
+    destruct (visit_authorized rt hs entry (pre ++ setup) (rc_cx rc) side size rights al
+      body post s tr k out _ _ _ _ _ _ _ Run Event Checked)
       as (Count & Seen & Pass & Address & Lower & Kept & Allowed).
     rewrite Pass in NextIR.
     exact (conj Count (conj Seen (conj Address (conj Lower (conj Kept (conj Allowed NextIR)))))).
@@ -97,7 +98,7 @@ Proof.
     destruct (Spec rt (flags_from hs start (List.length (pre ++ setup))) u a base c
         Ptr A B Input) as [Checked NextIR].
     pose proof (selected_kind _ _ _ _ _ _ _ _ Selected Raw Width) as Kind.
-    destruct (guarded_operand fuel rt hs entry code s why t tr rc l (decimal i) ac z
+    destruct (guarded_operand rt hs entry code s tr rc l (decimal i) ac z
       (pre ++ setup) post n out side size rights al _ _ _ _ _ _ _
       Width Kind Piece Run Event Checked) as (Count & Pass & Operand).
     rewrite Pass in NextIR. exact (conj Count (conj Operand NextIR)).

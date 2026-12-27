@@ -12,7 +12,7 @@ From Nanofil Require Import Term Syntax Maps Values Memory.
 From Nanofil Require Validate.
 From Backend Require Import Asm Plan Layout EmitInst Regs Amd64Word Amd64Memory
   Amd64Machine Amd64Step Amd64Checks Amd64Flow Amd64Access Amd64Guarded Amd64Gimso
-  Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopPointerEntry
+  Amd64Procedure Amd64ProcedureLoop Amd64LoopTrace Amd64LoopGuard Amd64LoopPointerEntry
   Amd64LoopPointerPath Amd64LoopPointerVisit Amd64AllocatedHome Amd64AllocatedPointerLoad.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -95,13 +95,13 @@ Qed.
     latest entry, every event before this read preserves the address
     and the bytes at that entry. *)
 
-Theorem load_visit fuel rt hs entry code s why t tr n out lo rc b index d l root p :
+Theorem load_visit rt hs entry code s tr n out lo rc b index d l root p :
   let cx := rc_cx rc in
   let raw := rraw_access rc b index (ALoadPointer d 0 load_effects (AtValue (Tmp p))) in
   let hi := lo + List.length raw in
   let pos := lo + List.length (shadow_prefix cx b index) in
   pointer_destination rc d l root ->
-  run_loop fuel rt hs entry code s = Some (why,t,tr) ->
+  loop_trace rt hs entry code s tr ->
   placed_at code lo raw -> single_entry code entry lo hi = true ->
   nth_error tr n = Some (Z.of_nat pos,out) ->
   exists k first,
@@ -119,17 +119,17 @@ Proof.
   assert (Inside : lo <= pos < hi).
   { rewrite Size. change (lo <= pos < pos + S (S (List.length (rflight_store rc d)))).
     unfold pos. lia. }
-  destruct (loop_visit _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run Safe Inside Seen)
+  destruct (loop_visit _ _ _ _ _ _ _ _ _ _ _ Run Safe Inside Seen)
     as (k & first & Before & At & Stay).
   exists k,first. split; [exact Before|]. split; [exact At|]. split; [exact Stay|].
   rewrite Body in Placed. rewrite Size in Stay.
-  pose proof (through_prefix load_input _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  pose proof (through_prefix load_input _ _ _ _ _ _ _ _ _ _ _ _ _ _
     Run Placed (lookup_keeps _ _ _) (finish_straight _ _ _ _ _ _ Dest)
     Before At Stay (Nat.le_refl pos) Seen) as Same.
   split; [exact Same|].
   assert (Line : nth_error code pos = Some (ins "mov" "q" [mem 0 "rax"; reg "rax"])).
   { apply Placed. rewrite nth_error_app2 by lia. now rewrite Nat.sub_diag. }
-  destruct (Amd64LoopPredecessor.loop_event_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run Seen Line) as [action Step].
+  destruct (Amd64LoopPredecessor.loop_event_step _ _ _ _ _ _ _ _ _ _ _ _ Run Seen Line) as [action Step].
   pose proof (payload_read _ _ _ _ _ Step) as Read.
   unfold load_input in Same. injection Same as Address _ Bytes Map.
   unfold at_event, accessible in *. now rewrite Address, Bytes, Map in Read.
@@ -139,8 +139,8 @@ Qed.
     this operand. The permission applies to the actual address
     at the read, and the result comes from the bytes that were
     present at the check. *)
-Theorem load_authorized fuel rt hs entry pre rc b index p d l root side size rights al
-    post s why t tr n out :
+Theorem load_authorized rt hs entry pre rc b index p d l root side size rights al
+    post s tr n out :
   let cx := rc_cx rc in
   let raw := rraw_access rc b index (ALoadPointer d 0 load_effects (AtValue (Tmp p))) in
   let prefix := guard_lines cx side size rights al in
@@ -149,7 +149,7 @@ Theorem load_authorized fuel rt hs entry pre rc b index p d l root side size rig
   let hi := lo + List.length raw in
   let pos := lo + List.length (shadow_prefix cx b index) in
   pointer_destination rc d l root ->
-  run_loop fuel rt hs entry code s = Some (why,t,tr) ->
+  loop_trace rt hs entry code s tr ->
   single_entry code entry lo hi = true ->
   nth_error tr n = Some (Z.of_nat pos,out) ->
   exists k first,
@@ -171,12 +171,12 @@ Proof.
   assert (Placed : placed_at code lo raw).
   { unfold code, lo. rewrite (app_assoc pre prefix (raw ++ post)), <- length_app.
     apply placed_in_piece. }
-  destruct (load_visit fuel rt hs entry code s why t tr n out lo rc b index d l root p
+  destruct (load_visit rt hs entry code s tr n out lo rc b index d l root p
     Dest Run Placed Safe Seen) as (k & first & Before & At & Stay & Same & Acc & Result).
   exists k,first. split; [exact Before|]. split; [exact At|]. split; [exact Stay|].
   intros failure m a base c j u v Guard.
-  destruct (visit_authorized fuel rt hs entry pre cx side size rights al raw post
-    s why t tr k first failure m a base c Validate.XPtr Read Run At Guard)
+  destruct (visit_authorized rt hs entry pre cx side size rights al raw post
+    s tr k first failure m a base c Validate.XPtr Read Run At Guard)
     as (_ & _ & Pass & A & B & Bytes & Auth).
   fold prefix j u in Bytes. fold v in Same.
   unfold load_input in Same. injection Same as R C D M.

@@ -13,7 +13,7 @@ From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Syntax Values Memory.
 From Backend Require Import Asm Layout EmitInst Amd64Word Amd64Machine
   Amd64Flow Amd64Access Amd64Guarded Amd64Gimso Amd64Procedure
-  Amd64ProcedureFlow Amd64ProcedureLoop Amd64LoopPredecessor.
+  Amd64ProcedureFlow Amd64ProcedureLoop Amd64LoopTrace Amd64LoopPredecessor.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -63,8 +63,8 @@ Qed.
 Fixpoint flags_from (hs : nat -> nat -> havoc) tick pc i :=
   match i with O => hs tick pc | S j => flags_from hs (S tick) (S pc) j end.
 
-Lemma preceding_instructions fuel rt hs entry code s why t tr pc body n out :
-  run_loop fuel rt hs entry code s = Some (why,t,tr) ->
+Lemma preceding_instructions rt hs entry code s tr pc body n out :
+  loop_trace rt hs entry code s tr ->
   placed_at code pc body ->
   Forall instruction_only body -> Forall shared_line body ->
   nth_error tr n = Some (Z.of_nat (pc + List.length body),out) ->
@@ -86,7 +86,7 @@ Proof.
     destruct (IH _ Suffix More Seen) as (k & first & Count & At & Flow).
     destruct l as [| |op suffix args|]; try contradiction.
     pose proof (Here O _ eq_refl) as Line. rewrite Nat.add_0_r in Line.
-    destruct (loop_predecessor _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run At Line)
+    destruct (loop_predecessor _ _ _ _ _ _ _ _ _ _ _ _ Run At Line)
       as (j & input & -> & Prior & Step).
     exists j,input. split; [cbn [List.length]; lia|]. split; [exact Prior|].
     unfold run_flow, at_event. cbn [forward flags_from].
@@ -104,11 +104,11 @@ Qed.
 
 Definition guard_start n (prefix : list line) := n - List.length prefix.
 
-Theorem visit_guard fuel rt hs entry pre prefix rest s why t tr n out :
+Theorem visit_guard rt hs entry pre prefix rest s tr n out :
   let pc := List.length pre in
   let k := guard_start n prefix in
   Forall instruction_only prefix -> Forall shared_line prefix ->
-  run_loop fuel rt hs entry (pre ++ prefix ++ rest) s = Some (why,t,tr) ->
+  loop_trace rt hs entry (pre ++ prefix ++ rest) s tr ->
   nth_error tr n = Some (Z.of_nat (pc + List.length prefix),out) ->
   List.length prefix <= n /\
   (exists first, nth_error tr k = Some (Z.of_nat pc,first)) /\
@@ -116,21 +116,21 @@ Theorem visit_guard fuel rt hs entry pre prefix rest s why t tr n out :
     Some (None,at_event s tr n,[]).
 Proof.
   intros pc k Inst Shared Run At.
-  destruct (preceding_instructions fuel rt hs entry _ s why t tr pc prefix n out
+  destruct (preceding_instructions rt hs entry _ s tr pc prefix n out
     Run (placed_in_piece pre prefix rest) Inst Shared At)
     as (start & first & Count & Seen & Flow).
   assert (Index : k = start) by (unfold k, guard_start; lia).
   rewrite Index. split; [lia|]. split; [exists first; exact Seen|exact Flow].
 Qed.
 
-Theorem visit_authorized fuel rt hs entry pre cx side size rights al raw post s why t tr n out
+Theorem visit_authorized rt hs entry pre cx side size rights al raw post s tr n out
     failure m a base c x need :
   let prefix := guard_lines cx side size rights al in
   let pc := List.length pre in
   let k := guard_start n prefix in
   let u := at_event s tr k in
   let v := at_event s tr n in
-  run_loop fuel rt hs entry (pre ++ prefix ++ raw ++ post) s = Some (why,t,tr) ->
+  loop_trace rt hs entry (pre ++ prefix ++ raw ++ post) s tr ->
   nth_error tr n = Some (Z.of_nat (pc + List.length prefix),out) ->
   guarded rt (flags_from hs k pc) u prefix raw failure m a base c size rights al x need ->
   List.length prefix <= n /\
@@ -140,7 +140,7 @@ Theorem visit_authorized fuel rt hs entry pre cx side size rights al raw post s 
   bytes v = bytes u /\ authorized m c x need v.
 Proof.
   intros prefix pc k u v Run Seen Guard.
-  destruct (visit_guard fuel rt hs entry pre prefix (raw ++ post) s why t tr n out
+  destruct (visit_guard rt hs entry pre prefix (raw ++ post) s tr n out
     (guard_instructions _ _ _ _ _) (shared_guard _ _ _ _ _) Run Seen)
     as (Length & First & Fall).
   split; [exact Length|]. split; [exact First|].

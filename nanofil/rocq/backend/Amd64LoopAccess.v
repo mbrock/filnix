@@ -14,7 +14,7 @@ From Nanofil Require Import Term Syntax Values Memory.
 From Nanofil Require Validate.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Access Amd64Guarded Amd64Procedure
-  Amd64ProcedureFlow Amd64ProcedureLoop Amd64LoopPredecessor
+  Amd64ProcedureFlow Amd64ProcedureLoop Amd64LoopTrace Amd64LoopPredecessor
   Amd64LoopGuard Amd64RawLoad Amd64RawStore Amd64CmpXchg
   Amd64LoopOperand Amd64LoopOperandStep.
 From Backend Require Fuse.
@@ -85,13 +85,13 @@ Proof.
   rewrite nth_error_app2 by lia. now rewrite Nat.sub_diag.
 Qed.
 
-Lemma payload_event fuel rt hs entry code s why t tr rc b index ac z pre post n out :
+Lemma payload_event rt hs entry code s tr rc b index ac z pre post n out :
   let pc := List.length pre + payload_offset rc ac in
   let k := n - payload_offset rc ac in
   let addr := mkAddress (payload_register ac) 0 in
   integer_payload ac = Some z ->
   code = pre ++ rraw_access rc b index ac ++ post ->
-  run_loop fuel rt hs entry code s = Some (why,t,tr) ->
+  loop_trace rt hs entry code s tr ->
   nth_error tr n = Some (Z.of_nat pc,out) ->
   n = k + payload_offset rc ac /\
   (exists first, nth_error tr k = Some (Z.of_nat (List.length pre),first)) /\
@@ -102,14 +102,14 @@ Lemma payload_event fuel rt hs entry code s why t tr rc b index ac z pre post n 
     procedure_step rt (hs n pc) (Ins op suffix args) (at_event s tr n) = Some (action,out).
 Proof.
   intros pc k addr Width Code Run Event.
-  destruct (loop_operand _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Width Code Run Event)
+  destruct (loop_operand _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Width Code Run Event)
     as (j & first & Count & Start & Address).
   assert (Index : k = j) by (unfold k; lia). rewrite Index.
   split; [exact Count|]. split; [exists first; exact Start|]. split.
   - unfold effective_address, at_event, addr. cbn [address_base address_displacement].
     rewrite Z.add_0_r, Address. apply wrap_small, get_reg_range.
   - destruct (payload_at _ _ _ _ _ _ _ _ Width Code) as (op & suffix & args & Line & Decoded).
-    destruct (loop_event_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run Event Line) as [action Step].
+    destruct (loop_event_step _ _ _ _ _ _ _ _ _ _ _ _ Run Event Line) as [action Step].
     exists op,suffix,args,action. exact (conj Line (conj Decoded Step)).
 Qed.
 
@@ -132,7 +132,7 @@ Definition checked_operand code pc rt h u out m a c z need align :=
     effective_address addr u = a /\
     access_res m (effective_address addr u) c (Z.of_nat (size_bytes z)) need align = Some ok.
 
-Theorem guarded_operand fuel rt hs entry code s why t tr rc b index ac z pre post n out
+Theorem guarded_operand rt hs entry code s tr rc b index ac z pre post n out
     side size rights al failure m a base c x need :
   let prefix := guard_lines (rc_cx rc) side size rights al in
   let body := rraw_access rc b index ac in
@@ -142,7 +142,7 @@ Theorem guarded_operand fuel rt hs entry code s why t tr rc b index ac z pre pos
   let begin := guard_start k prefix in
   integer_payload ac = Some z -> integer_kind ac = Some (x,need) ->
   code = pre ++ prefix ++ body ++ post ->
-  run_loop fuel rt hs entry code s = Some (why,t,tr) ->
+  loop_trace rt hs entry code s tr ->
   nth_error tr n = Some (Z.of_nat pc,out) ->
   guarded rt (flags_from hs begin (List.length pre)) (at_event s tr begin) prefix body
     failure m a base c size rights al x need ->
@@ -156,13 +156,13 @@ Proof.
   assert (At : nth_error tr n = Some
       (Z.of_nat (List.length (pre ++ prefix) + payload_offset rc ac),out))
     by (rewrite List.length_app; exact Event).
-  destruct (payload_event fuel rt hs entry code s why t tr rc b index ac z
+  destruct (payload_event rt hs entry code s tr rc b index ac z
     (pre ++ prefix) post n out Width Cut Run At)
     as (Count & (start & First) & Address & (op & suffix & args & action & Line & Decoded & Step)).
   rewrite List.length_app in First, Line, Step.
   rewrite Code in Run.
-  destruct (visit_authorized fuel rt hs entry pre (rc_cx rc) side size rights al body post
-    s why t tr k start failure m a base c x need Run First Guard)
+  destruct (visit_authorized rt hs entry pre (rc_cx rc) side size rights al body post
+    s tr k start failure m a base c x need Run First Guard)
     as (Length & _ & Pass & A & B & Bytes & Permission).
   split.
   - unfold begin, guard_start, k, operand_tick in *. fold prefix in Length. lia.

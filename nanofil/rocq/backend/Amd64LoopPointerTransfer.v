@@ -12,7 +12,7 @@ From Nanofil Require Import Term Syntax Values Memory.
 From Nanofil Require Validate.
 From Backend Require Import Asm Plan Layout EmitInst Regs Amd64Word Amd64Memory
   Amd64Machine Amd64Step Amd64Checks Amd64Flow Amd64Access Amd64Guarded Amd64Gimso
-  Amd64Procedure Amd64ProcedureLoop Amd64LoopPredecessor Amd64LoopGuard
+  Amd64Procedure Amd64ProcedureLoop Amd64LoopTrace Amd64LoopPredecessor Amd64LoopGuard
   Amd64LoopPointerEntry Amd64LoopPointerVisit Amd64LoopPointerLoad
   Amd64Atomic Amd64AllocatedAtomicStore Amd64PointerCas.
 Import ListNotations.
@@ -203,8 +203,8 @@ Definition transfer_rights op :=
     this visit. A store can call the runtime before it reloads
     the destination. The effect records the operands after any
     such calls. *)
-Theorem transfer_authorized fuel rt hs entry pre rc b index ac off op side size rights al
-    post s why t tr n out :
+Theorem transfer_authorized rt hs entry pre rc b index ac off op side size rights al
+    post s tr n out :
   let cx := rc_cx rc in
   let raw := rraw_access rc b index ac in
   let prefix := guard_lines cx side size rights al in
@@ -215,7 +215,7 @@ Theorem transfer_authorized fuel rt hs entry pre rc b index ac off op side size 
   let x := transfer_type op in
   let need := transfer_rights op in
   transfer_at rc b index ac off op ->
-  run_loop fuel rt hs entry code s = Some (why,t,tr) ->
+  loop_trace rt hs entry code s tr ->
   single_entry code entry lo hi = true ->
   nth_error tr n = Some (Z.of_nat pos,out) ->
   nth_error code pos = Some (transfer_line op) /\
@@ -244,12 +244,12 @@ Proof.
   - assert (Inst : exists op' suffix args, transfer_line op = Ins op' suffix args)
       by (destruct op; do 3 eexists; reflexivity).
     destruct Inst as (op' & suffix & args & Eq). rewrite Eq in Line.
-    destruct (loop_event_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run Seen Line) as [action Step].
+    destruct (loop_event_step _ _ _ _ _ _ _ _ _ _ _ _ Run Seen Line) as [action Step].
     rewrite <- Eq in Step. exact (transfer_operands _ _ op _ _ _ Step).
   - assert (Bound : off < List.length raw) by (apply nth_error_Some; now rewrite RawLine).
     assert (Inside : lo <= pos < hi) by (unfold pos, hi; lia).
-    destruct (region_authorized fuel rt hs entry pre cx side size rights al raw post
-      s why t tr n pos out Run Safe Inside Seen) as (k & first & Before & At & Stay & Permit).
+    destruct (region_authorized rt hs entry pre cx side size rights al raw post
+      s tr n pos out Run Safe Inside Seen) as (k & first & Before & At & Stay & Permit).
     exists k,first. split; [exact Before|]. split; [exact At|]. split; [exact Stay|].
     intros failure m a base c. exact (Permit failure m a base c x need).
 Qed.

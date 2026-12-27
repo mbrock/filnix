@@ -13,7 +13,7 @@ From Stdlib Require Import String List ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Maps.
 From Backend Require Import Text Asm Plan Layout EmitOps EmitInst Emit Regs Amd64Word Amd64Memory
   Amd64Machine Amd64Step Amd64Asm Amd64Checks Amd64Flow Amd64Procedure Amd64ProcedureFlow
-  Amd64ProcedureLoop Amd64LoopPredecessor Amd64RawLoad Amd64RawStore Amd64CmpXchg
+  Amd64ProcedureLoop Amd64LoopTrace Amd64LoopPredecessor Amd64RawLoad Amd64RawStore Amd64CmpXchg
   Amd64CmpXchgAllocated.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -59,8 +59,8 @@ Inductive address_path : gpr -> list line -> gpr -> Prop :=
     address_path r' rest last ->
     address_path r (Ins op suffix args :: rest) last.
 
-Lemma path_entry fuel rt hs entry code s why t trace r moves last pre rest n out :
-  run_loop fuel rt hs entry code s = Some (why,t,trace) ->
+Lemma path_entry rt hs entry code s trace r moves last pre rest n out :
+  loop_trace rt hs entry code s trace ->
   address_path r moves last -> code = pre ++ moves ++ rest ->
   nth_error trace n = Some (Z.of_nat (List.length pre + List.length moves),out) ->
   exists k first, n = k + List.length moves /\
@@ -82,7 +82,7 @@ Proof.
     destruct (IH Visit) as [j [v [At [Prev Address]]]].
     assert (Line : nth_error code (List.length pre) = Some l).
     { rewrite Code, nth_error_app2 by lia. now rewrite Nat.sub_diag. }
-    destruct (loop_predecessor _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run Prev Line)
+    destruct (loop_predecessor _ _ _ _ _ _ _ _ _ _ _ _ Run Prev Line)
       as [k [first [-> [Event Go]]]].
     exists k, first. split; [cbn; lia|]. split; [exact Event|].
     rewrite Address, (state_after_event _ _ _ _ _ Event). exact (Step _ _ _ _ Go).
@@ -288,10 +288,10 @@ Qed.
     in the code respectively. Their difference stays fixed from
     the first raw instruction through the access. This selects
     the correct entry even if a loop returns to the same lines. *)
-Theorem loop_operand fuel rt hs entry code s why t trace rc b index ac z pre post n out :
+Theorem loop_operand rt hs entry code s trace rc b index ac z pre post n out :
   integer_payload ac = Some z ->
   code = pre ++ rraw_access rc b index ac ++ post ->
-  run_loop fuel rt hs entry code s = Some (why,t,trace) ->
+  loop_trace rt hs entry code s trace ->
   nth_error trace n = Some (Z.of_nat (List.length pre + payload_offset rc ac),out) ->
   exists k first, n = k + payload_offset rc ac /\
     nth_error trace k = Some (Z.of_nat (List.length pre),first) /\
@@ -302,5 +302,5 @@ Proof.
   destruct (payload_layout rc b index ac z Width)
     as (moves & op & suffix & args & rest & Lines & Count & Path & _).
   rewrite Lines, <- app_assoc in Code. rewrite <- Count in Visit |- *.
-  exact (path_entry _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Run Path Code Visit).
+  exact (path_entry _ _ _ _ _ _ _ _ _ _ _ _ _ Run Path Code Visit).
 Qed.

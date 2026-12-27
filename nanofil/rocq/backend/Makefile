@@ -55,11 +55,13 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64CmpXchgPair Amd64PointerCas Amd64PointerCasPair Amd64CmpXchgExamples \
   Amd64CmpXchgReached Amd64PointerCasExamples Amd64CmpXchgFlight Amd64PointerCasWitness \
   Amd64ProcedureLoop Amd64ProcedureLoopExamples Amd64ProcedureFlow Amd64PointerCasReached \
-  Amd64ProcedureGuard Amd64ProcedureCompiled Amd64LoopPredecessor Amd64LoopGuard \
-  Amd64ProcedureLoopCount Amd64LoopOperand Amd64LoopOperandStep Amd64LoopAccess \
+  Amd64ProcedureGuard Amd64ProcedureCompiled Amd64LoopTrace Amd64LoopPredecessor \
+  Amd64LoopGuard Amd64ProcedureLoopCount \
+  Amd64LoopOperand Amd64LoopOperandStep Amd64LoopAccess \
   Amd64ProcedureLoopIR Amd64CompiledTrace Amd64LoopPointerEntry Amd64LoopPointerVisit \
   Amd64LoopPointerPath Amd64LoopPointerLoad Amd64LoopPointerExamples Amd64NativePolicy \
-  Amd64ProcedureLoopIRGuard Amd64LoopPointerTransfer
+  Amd64ProcedureLoopIRGuard Amd64LoopPointerTransfer Amd64LoopPointerAtomic \
+  Amd64NativeOperand Amd64LoopTraceExamples
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

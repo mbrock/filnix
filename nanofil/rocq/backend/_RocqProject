@@ -242,6 +242,7 @@ Amd64ProcedureFlow.v
 Amd64PointerCasReached.v
 Amd64ProcedureGuard.v
 Amd64ProcedureCompiled.v
+Amd64LoopTrace.v
 Amd64LoopPredecessor.v
 Amd64LoopGuard.v
 Amd64ProcedureLoopCount.v
@@ -258,4 +259,7 @@ Amd64LoopPointerExamples.v
 Amd64NativePolicy.v
 Amd64ProcedureLoopIRGuard.v
 Amd64LoopPointerTransfer.v
+Amd64LoopPointerAtomic.v
+Amd64NativeOperand.v
+Amd64LoopTraceExamples.v
 Extract.v

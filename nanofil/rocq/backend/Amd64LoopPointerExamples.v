@@ -7,7 +7,7 @@
 From Stdlib Require Import String List ZArith Bool.
 From Nanofil Require Import Term Syntax Maps Values Memory.
 From Nanofil Require Validate.
-From Backend Require Import Asm Plan PlanTerm Layout Abi EmitInst Regs
+From Backend Require Import Amd64LoopTrace Asm Plan PlanTerm Layout Abi EmitInst Regs
   Amd64Word Amd64Memory Amd64Machine Amd64Guarded Amd64Procedure
   Amd64ProcedureLoop Amd64ProcedureRoundTrip Amd64LoopGuard Amd64AllocatedPointerLoad
   Amd64LoopPointerEntry Amd64LoopPointerLoad.
@@ -90,8 +90,8 @@ Proof. vm_compute. repeat split. Qed.
 (** In any execution that reaches the payload read, the machine
     uses the address it had on entry to the lookup. We leave
     the runtime, the initial state and the flag choices arbitrary. *)
-Theorem trip_read_uses_entry fuel rt hs s why t tr n out :
-  run_loop fuel rt hs trip_entry trip_code s = Some (why,t,tr) ->
+Theorem trip_read_uses_entry rt hs s tr n out :
+  loop_trace rt hs trip_entry trip_code s tr ->
   nth_error tr n = Some (99,out) ->
   exists k first,
     (k <= n)%nat /\ nth_error tr k = Some (84,first) /\
@@ -107,7 +107,7 @@ Proof.
     replace 84%nat with (List.length (firstn 73 trip_code ++
        guard_lines (rc_cx trip_context) None 8 Read 8)) by (vm_compute; reflexivity).
     apply placed_in_piece. }
-  destruct (load_visit fuel rt hs trip_entry trip_code s why t tr n out 84 trip_context
+  destruct (load_visit rt hs trip_entry trip_code s tr n out 84 trip_context
     (TAtom "entry") "1" (TAtom "back") (PmReg HR10) 64 (TAtom "slot")
     Dest Run Placed Entry Seen) as (k & first & Before & At & Stay & Same & _ & Read).
   exists k,first. split; [exact Before|]. split; [exact At|]. split; [exact Stay|].

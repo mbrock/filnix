@@ -8,7 +8,7 @@ From Nanofil Require Validate.
 From Backend Require Import Asm Layout Checks Compile Amd64Compiled
   Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Guarded Amd64Procedure Amd64ProcedureAgreement Amd64ProcedureFlow
-  Amd64ProcedureLoop Amd64LoopPredecessor Amd64LoopGuard Amd64ProcedureLoopExamples
+  Amd64ProcedureLoop Amd64LoopTrace Amd64LoopPredecessor Amd64LoopGuard Amd64ProcedureLoopExamples
   Amd64ProcedureLoopCount Amd64ProcedureLoopIR.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -122,17 +122,17 @@ Lemma before_count_store hs n t tr tick out :
     Some (Continue None,out).
 Proof.
   intros Run At. destruct count_guard_position as (Code & Prefix & Len & Line).
-  unfold repeat_run in Run.
+  unfold repeat_run in Run. apply finished_trace in Run.
   assert (Executed : exists action,
     procedure_step count_linkage (hs tick 37%nat) count_store (at_event (repeat_machine n) tr tick) =
       Some (action,out)).
-  { exact (loop_event_step _ _ _ _ _ _ _ _ _ _ 37%nat _ _ _ _ Run At Line). }
+  { exact (loop_event_step _ _ _ _ _ _ _ 37%nat _ _ _ _ Run At Line). }
   split.
   - rewrite Code in Run.
     assert (Seen : nth_error tr tick =
       Some (Z.of_nat (List.length count_prefix + List.length count_guard),out))
       by (rewrite Prefix, Len; exact At).
-    destruct (visit_guard _ _ _ _ _ _ _ _ _ _ _ _ _ (guard_instructions _ _ _ _ _)
+    destruct (visit_guard _ _ _ _ _ _ _ _ _ _ (guard_instructions _ _ _ _ _)
       (shared_guard _ _ _ _ _) Run Seen) as (Prior & First & Flow).
     rewrite Prefix in First, Flow. unfold guard_executed. split.
     + unfold guard_start. fold count_guard in Prior. lia.
