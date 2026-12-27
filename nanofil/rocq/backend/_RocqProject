@@ -245,4 +245,8 @@ Amd64ProcedureCompiled.v
 Amd64LoopPredecessor.v
 Amd64LoopGuard.v
 Amd64ProcedureLoopCount.v
+Amd64LoopOperand.v
+Amd64LoopOperandStep.v
+Amd64LoopAccess.v
+Amd64ProcedureLoopIR.v
 Extract.v
