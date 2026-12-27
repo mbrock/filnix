@@ -18,33 +18,24 @@ let
       ../src
       ../tests
       ../rocq/frontend/tests
+      ../rocq/backend/tests/audit-c.py
+      ../rocq/backend/tests/audit-output.c
+      ../rocq/backend/tests/gimso.c
+      ../rocq/backend/tests/count-down.c
       ../web/rocq/rocq_syntax.pl
       ../web/rocq/tests/parse.sh
       ../web/rocq/tests/reprint.pl
     ];
   };
-  # The compiler alone: the theories, backend, optimizer and frontend
-  # compiled and extracted, with the compiled tree kept so the check
-  # below does not compile it again (store timestamps are all equal, so
-  # make finds every .vo up to date). nanofil-cc.nix runs bin/nanofil-frontend.
+  # The frontend now imports the assembly audit. Reuse its compiled
+  # proofs and the compiler tree that the backend check already builds.
+  backendBuild = import ./backend-build.nix { inherit pkgs; };
   compilerSrc = fileset.toSource {
     root = ../.;
-    fileset =
-      fileset.difference
-        (fileset.unions [
-          ../rocq/theories
-          ../rocq/backend
-          ../rocq/opt
-          ../rocq/frontend
-        ])
-        (
-          fileset.unions [
-            ../rocq/theories/logic
-            ../rocq/backend/tests
-            ../rocq/backend/crane
-            ../rocq/frontend/tests
-          ]
-        );
+    fileset = fileset.difference (fileset.unions [
+      ../rocq/opt
+      ../rocq/frontend
+    ]) ../rocq/frontend/tests;
   };
   compiler =
     pkgs.runCommandCC "nanofil-gallina"
@@ -60,6 +51,8 @@ let
       ''
         cp -r ${compilerSrc} nanofil
         chmod -R u+w nanofil
+        cp -r --preserve=timestamps ${backendBuild}/tree/rocq nanofil/
+        chmod -R u+w nanofil/rocq
         make -C nanofil/rocq/frontend -j"$NIX_BUILD_CORES" | tee build.log
         mkdir -p $out/bin
         cp nanofil/rocq/frontend/nanofil-frontend $out/bin/
@@ -85,13 +78,18 @@ pkgs.runCommandCC "nanofil-frontend"
     cp -r ${src} nanofil
     chmod -R u+w nanofil
     mv nanofil/rocq/frontend/tests frontend-tests
+    mv nanofil/rocq/backend/tests backend-tests
     rm -rf nanofil/rocq
     cp -r --preserve=timestamps ${compiler}/tree/rocq nanofil/rocq
     chmod -R u+w nanofil/rocq
     mv frontend-tests nanofil/rocq/frontend/tests
+    mv backend-tests nanofil/rocq/backend/tests
     cd nanofil
     patchShebangs tests rocq/frontend/tests web/rocq/tests
     make -C rocq/frontend -j"$NIX_BUILD_CORES" | tee build.log
+    make -C rocq/frontend -j"$NIX_BUILD_CORES" audit-proofs | tee audit-proofs.log
+    python3 tests/watch.py --label "audited C assembly" -- \
+      python3 rocq/backend/tests/audit-c.py | tee audit-c.log
     make -C rocq/opt proofs -j"$NIX_BUILD_CORES" | tee opt-proofs.log
     python3 tests/watch.py --label "frontend diff" -- \
       bash rocq/frontend/tests/diff.sh | tee diff.log
@@ -99,5 +97,5 @@ pkgs.runCommandCC "nanofil-frontend"
       bash web/rocq/tests/parse.sh rocq/opt/*.v rocq/frontend/*.v | tee parse.log
     mkdir -p $out/bin
     cp rocq/frontend/nanofil-frontend $out/bin/
-    cp build.log opt-proofs.log diff.log parse.log $out/
+    cp build.log audit-proofs.log audit-c.log opt-proofs.log diff.log parse.log $out/
   ''

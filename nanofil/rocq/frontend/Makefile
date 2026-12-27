@@ -7,6 +7,9 @@ OPT = $(shell awk '/\.v$$/' ../opt/_RocqProject | sed 's|^|../opt/|')
 
 all: nanofil-frontend
 
+audit-proofs: words CAudit.vo CAuditExamples.vo
+	sh ../backend/closed.sh --namespace Frontend "CAudit CAuditExamples" $(FLAGS)
+
 words:
 	@if grep -nwE 'Admitted|Axiom|Axioms|Parameter|Conjecture' $(SOURCES) $(OPT); then \
 	  echo "frontend: no Admitted and no axioms" >&2; exit 1; fi
@@ -17,14 +20,17 @@ words:
 %.vo: %.v
 	rocq compile $(FLAGS) $<
 
-nanofil-frontend: words Extract.vo extraction/main.ml
+nanofil-frontend: words Extract.vo ../backend/extraction/audit.ml extraction/main.ml
+	cd extraction && ocamlfind ocamlopt -w -a -package zarith -c nanofil_frontend.mli nanofil_frontend.ml
+	cd extraction && ocamlfind ocamlopt -w -a -package zarith -open Nanofil_frontend \
+	  -c -o audit.cmx ../../backend/extraction/audit.ml
 	cd extraction && ocamlfind ocamlopt -w -a -package zarith,unix -linkpkg \
-	  nanofil_frontend.mli nanofil_frontend.ml main.ml -o ../nanofil-frontend
+	  nanofil_frontend.cmx audit.cmx main.ml -o ../nanofil-frontend
 
 clean:
 	rm -f .deps *.vo *.vok *.vos *.glob .*.aux nanofil-frontend
 	rm -f extraction/nanofil_frontend.ml extraction/nanofil_frontend.mli extraction/*.cm* extraction/*.o
 
-.PHONY: all words clean
+.PHONY: all audit-proofs words clean
 
 -include .deps

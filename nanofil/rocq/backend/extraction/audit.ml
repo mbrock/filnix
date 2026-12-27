@@ -1,7 +1,7 @@
 (* The decision and the source map come from Gallina. These printers
    use zero-based indices throughout, including labels and directives
-   in each function's assembly. *)
-open Nanofil_backend
+   in each function's assembly. Each driver compiles the printers
+   against its own extraction with ocamlopt -open. *)
 open Printf
 
 let z = Big_int_Z.string_of_big_int
@@ -156,9 +156,10 @@ let report ?contracts md =
   printf "{\"accepted\":true,\"entries\":%s,\"accesses\":%s}\n"
     (json_list Fun.id entries) (json_list row (proof_map md))
 
-let refuse json why =
-  let status, key, message = issue why in
+let fail json (status, key, message) =
   if json then
     printf "{\"accepted\":false,\"reason\":%s,\"message\":%s}\n" (quote key) (quote message)
   else eprintf "nanofil-backend: audit [%s] %s\n" key message;
   exit status
+
+let refuse json why = fail json (issue why)

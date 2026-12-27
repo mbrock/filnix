@@ -1,0 +1,184 @@
+(** A programmer can ask Nanofil for assembly whose memory
+    accesses have passed a final audit. We start with the
+    tokens of a C translation unit. Parsing, lowering and
+    optimization can all fail. We release the assembly only
+    when every function passes the audit.
+
+    The proof concerns the safety of that assembly at typed
+    Fil-C entries. It does not need a semantics for the C
+    source. In particular it leaves open whether the program
+    computes the value the C programmer intended. *)
+
+From Stdlib Require Import List String Bool ZArith Lia.
+From Nanofil Require Import Term Maps Syntax.
+From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile
+  Amd64Compiled Amd64AuditCompiler Amd64AuditCompilerExplain Amd64AuditContracts
+  Amd64AuditContractReport Amd64AuditContractSafety Amd64AuditOptimized.
+From Opt Require Import Opt.
+From Frontend Require Import CAst CLex CParse CTypeAst CLowerState CLowerAsm CLower.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope nat_scope.
+
+(** ## The caller's choice
+
+    The basic audit needs a stack, a thread record and valid
+    [[capability]] registers. We report the first function
+    that would need a stronger contract unless the caller
+    explicitly allows these contracts. *)
+
+Inductive c_audit :=
+| TranslationFailed (message : string)
+| FileAssembly
+| NeedsContract (item : nat) (kind : entry_contract)
+| AuditFailed (issue : compiler_issue)
+| Audited (md : Syntax.module) (outputs : list (list (list line)))
+    (cs : list (option entry_contract)).
+
+Fixpoint extra_contract item cs :=
+  match cs with
+  | [] => None
+  | None :: rest | Some RegisterInputs :: rest => extra_contract (S item) rest
+  | Some c :: _ => Some (item,c)
+  end.
+
+Definition release (allow : bool) result :=
+  match result with
+  | RejectedContracts issue => AuditFailed issue
+  | AcceptedContracts md outputs cs =>
+      if allow then Audited md outputs cs
+      else match extra_contract 0 cs with
+           | Some (item,c) => NeedsContract item c
+           | None => Audited md outputs cs
+           end
+  end.
+
+Lemma basic_contracts cs start :
+  extra_contract start cs = None ->
+  forall item c, nth_error cs item = Some (Some c) -> c = RegisterInputs.
+Proof.
+  revert start. induction cs as [|[[| | ]|] rest IH]; intros start Basic item c At;
+    try discriminate Basic; destruct item; try discriminate At.
+  - now injection At as <-.
+  - exact (IH _ Basic _ _ At).
+  - exact (IH _ Basic _ _ At).
+Qed.
+
+(** ## From C tokens to the backend
+
+    The frontend can append assembly directives after it
+    emits the last function. We reject such a file because
+    those lines would fall outside the audit. An optimizer
+    failure also stops compilation. *)
+
+Definition source_ir (result : c_module_res) :=
+  TApp "module" [TList (without_symver_aliases [] (cm_items result))].
+
+Definition choose_ir (level : option opt_level) source :=
+  match level with
+  | None => Some source
+  | Some passes => optimize passes source
+  end.
+
+Definition optimized (level : option opt_level) :=
+  match level with Some _ => true | None => false end.
+
+Definition check_translation opts
+    (levels : list (string * string) -> option opt_level)
+    rounds mode allow items :=
+  match c_module_opts opts items with
+  | TErr err => TranslationFailed (l_tr_msg unknown_loc err)
+  | TOk result =>
+      match c_toplevel_asm items with
+      | TErr err => TranslationFailed (l_tr_msg unknown_loc err)
+      | TOk (_ :: _) => FileAssembly
+      | TOk [] =>
+          let level := levels (cm_attrs result) in
+          match choose_ir level (source_ir result) with
+          | None => TranslationFailed "optimizer failed"
+          | Some source => release allow (audit_ir (optimized level) rounds mode source)
+          end
+      end
+  end.
+
+Definition audit_tokens opts levels rounds mode allow tokens :=
+  match c_parse tokens with
+  | CErr message => TranslationFailed message
+  | COk items => check_translation opts levels rounds mode allow items
+  end.
+
+(** The driver can hand us the bytes of a preprocessed
+    source file. In C23 mode it also classifies the new
+    keywords before parsing. *)
+Definition audit_chars opts levels rounds mode allow (c23 : bool) file input :=
+  match lex_chars file input with
+  | CErr message => TranslationFailed message
+  | COk tokens =>
+      audit_tokens opts levels rounds mode allow (if c23 then c23_tokens tokens else tokens)
+  end.
+
+(** ## The safety statement
+
+    A successful compilation identifies the parsed input,
+    the optimizer's output and the exact assembly pieces.
+    The guarantee covers every visit to an instruction,
+    including an access that would fault. A caller that
+    disallowed extra contracts needs only the basic one. *)
+
+Definition approved (allow : bool) cs :=
+  forall item c, nth_error cs item = Some (Some c) ->
+    allow = true \/ c = RegisterInputs.
+
+Lemma released allow result md outputs cs :
+  release allow result = Audited md outputs cs ->
+  result = AcceptedContracts md outputs cs /\ approved allow cs.
+Proof.
+  destruct result as [m lines choices|issue]; [|discriminate].
+  unfold release. destruct allow.
+  - intro Done. injection Done as <- <- <-.
+    split; [reflexivity|]. intros item c At. now left.
+  - destruct (extra_contract 0 choices) as [[n other]|] eqn:Basic; [discriminate|].
+    intro Done. injection Done as <- <- <-.
+    split; [reflexivity|]. intros item c At.
+    right. exact (basic_contracts _ _ Basic _ _ At).
+Qed.
+
+Definition ordinary_translation opts levels mode tokens md outputs :=
+  exists items result source,
+    let level := levels (cm_attrs result) in
+    c_parse tokens = COk items /\ c_module_opts opts items = TOk result /\
+    c_toplevel_asm items = TOk [] /\ choose_ir level (source_ir result) = Some source /\
+    allocate_ir (optimized level) mode source = Pieces (module_code_allocated md) /\
+    force_pieces (module_code_allocated md) = Some outputs.
+
+Theorem audited_translation opts levels rounds mode allow tokens md outputs cs :
+  audit_tokens opts levels rounds mode allow tokens = Audited md outputs cs ->
+  ordinary_translation opts levels mode tokens md outputs /\
+  approved allow cs /\ contract_program md outputs cs /\ contract_guarantee md outputs cs.
+Proof.
+  unfold audit_tokens, check_translation.
+  destruct (c_parse tokens) as [items|] eqn:Parse; [|discriminate].
+  destruct (c_module_opts opts items) as [result|] eqn:Lower; [|discriminate].
+  destruct (c_toplevel_asm items) as [[|line rest]|] eqn:Asm; try discriminate.
+  destruct (choose_ir _ _) as [source|] eqn:IR; [|discriminate].
+  intro Success.
+  destruct (released _ _ _ _ _ Success) as (Accepted & Choice).
+  destruct (audited_ir_safe _ _ _ _ _ _ _ Accepted) as (Build & Forced & Proof & Safe).
+  split; [|exact (conj Choice (conj Proof Safe))].
+  exists items,result,source.
+  exact (conj Parse (conj Lower (conj Asm (conj IR (conj Build Forced))))).
+Qed.
+
+Theorem audited_source opts levels rounds mode allow c23 file input md outputs cs :
+  audit_chars opts levels rounds mode allow c23 file input = Audited md outputs cs ->
+  (exists tokens, lex_chars file input = COk tokens /\
+    ordinary_translation opts levels mode (if c23 then c23_tokens tokens else tokens) md outputs) /\
+  approved allow cs /\ contract_program md outputs cs /\ contract_guarantee md outputs cs.
+Proof.
+  unfold audit_chars.
+  destruct (lex_chars file input) as [tokens|] eqn:Lex; [|discriminate].
+  intro Success.
+  destruct (audited_translation _ _ _ _ _ _ _ _ _ Success) as [Translation Safe].
+  split; [|exact Safe]. exists tokens. exact (conj eq_refl Translation).
+Qed.

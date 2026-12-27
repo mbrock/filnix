@@ -1,19 +1,22 @@
-(** Extraction of the Gallina C frontend and lowering passes to OCaml.
+(** We extract the C frontend and its optional assembly
+    audit to OCaml. The audited path checks every function
+    before the driver can print the first line.
 
-    Integers become Zarith big integers so 64-bit and 128-bit C constants keep
-    exact values; [nat] fuel and lengths become OCaml [int]; character,
-    hashing, ordering, and string-building primitives map directly to OCaml
-    primitives without pulling in [String] or [Ascii] internals. *)
+    Zarith preserves the exact values of C integer constants.
+    We use OCaml integers for fuel and lengths, and OCaml
+    primitives to compare names and build strings. *)
 
 From Stdlib Require Extraction ExtrOcamlBasic ExtrOcamlNativeString
   ExtrOcamlZBigInt ExtrOcamlNatInt.
 From Stdlib Require Import ZArith List String Ascii.
 From Nanofil Require Import Term Maps.
 From Backend Require Import Text Order Asm Compile IrText.
+From Backend Require Amd64Asm Amd64StaticUsesReport Amd64AuditPointerCompiler
+  Amd64AuditIncomingCompiler.
 From Opt Require Import Provenance Alias Opt.
 From Frontend Require Import CAst CAttrs CLex CIeee CParse CCanon CPp
   CTypeAst CTypeTables CTypes CTypeCanon CLaunder CLowerState CLowerInit
-  CLowerAsm CLowerBuiltins CLower CLayouts.
+  CLowerAsm CLowerBuiltins CLower CLayouts CAudit.
 
 Extract Inlined Constant Ascii.eqb => "(=)".
 Extract Inlined Constant String.eqb => "String.equal".
@@ -101,4 +104,7 @@ Extraction "nanofil_frontend.ml"
   Compile.checked_lines Compile.checked_lines_allocated
   Compile.cc_checks Compile.cc_allocated_checks
   Compile.checked_lines_checks Compile.checked_lines_allocated_checks
+  CAudit.audit_tokens CAudit.audit_chars Amd64AuditPointerCompiler.pointer_offsets
+  Amd64AuditIncomingCompiler.argument_offsets
+  Amd64Asm.register_rows Amd64StaticUsesReport.proof_map
   Asm.rev_lines_parts.

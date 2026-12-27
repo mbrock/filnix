@@ -169,8 +169,10 @@ MODEL = $(shell find ../theories -name '*.v' | sort)
 
 # Compiling Extract.v extracts; the driver is linked against it.
 nanofil-backend: words Extract.vo extraction/audit.ml extraction/main.ml
+	cd extraction && ocamlfind ocamlopt -w -a -package zarith -c nanofil_backend.mli nanofil_backend.ml
+	cd extraction && ocamlfind ocamlopt -w -a -package zarith -open Nanofil_backend -c audit.ml
 	cd extraction && ocamlfind ocamlopt -w -a -package zarith -linkpkg \
-	  nanofil_backend.mli nanofil_backend.ml audit.ml main.ml -o ../nanofil-backend
+	  nanofil_backend.cmx audit.cmx main.ml -o ../nanofil-backend
 
 clean:
 	rm -f .deps .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions *.vo *.vok *.vos *.glob .*.aux nanofil-backend

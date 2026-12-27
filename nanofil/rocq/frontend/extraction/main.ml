@@ -456,6 +456,23 @@ let todo_in groups =
     (List.exists (function Ins (op, _, _) -> op = "todo" | _ -> false))
     groups
 
+let line_writer () =
+  let text = Buffer.create (1 lsl 16) in
+  let rec take k rev = function
+    | l :: ls when k > 0 -> take (k - 1) (l :: rev) ls
+    | ls -> (rev, ls)
+  in
+  let rec emit_lines = function
+    | [] -> ()
+    | ls ->
+        let rev, rest = take 2000 [] ls in
+        List.iter (Buffer.add_string text) (rev_lines_parts rev []);
+        Buffer.output_buffer stdout text;
+        Buffer.clear text;
+        emit_lines rest
+  in
+  emit_lines
+
 let emit_asm_module ~mode ~checks ~opt_enabled ~opt_level_str ~inline_str ~simplify_str ~passes items =
   let opts = lower_opts_from_env () in
   match c_module_opts opts items with
@@ -496,20 +513,7 @@ let emit_asm_module ~mode ~checks ~opt_enabled ~opt_level_str ~inline_str ~simpl
               Printf.eprintf "backend outside subset: %s\n" why;
               exit 1
           | Pieces ps ->
-              let text = Buffer.create (1 lsl 16) in
-              let rec take k rev = function
-                | l :: ls when k > 0 -> take (k - 1) (l :: rev) ls
-                | ls -> (rev, ls)
-              in
-              let rec emit_lines = function
-                | [] -> ()
-                | ls ->
-                    let rev, rest = take 2000 [] ls in
-                    List.iter (Buffer.add_string text) (rev_lines_parts rev []);
-                    Buffer.output_buffer stdout text;
-                    Buffer.clear text;
-                    emit_lines rest
-              in
+              let emit_lines = line_writer () in
               List.iter
                 (fun piece ->
                   match piece () with
@@ -527,6 +531,20 @@ let emit_asm_module ~mode ~checks ~opt_enabled ~opt_level_str ~inline_str ~simpl
                   output_char stdout '\n')
                 asm_lines))
 
+(* Once preprocessing supplies tokens, Gallina makes the entire
+   decision, including the treatment of file-scope assembly. *)
+let audited_asm json = function
+  | TranslationFailed message -> Audit.fail json (1, "translation-failed", message)
+  | FileAssembly ->
+      Audit.fail json (4, "file-assembly", "file-scope assembly is outside the checked output")
+  | NeedsContract (item, _) ->
+      let msg = Printf.sprintf "item %d needs extra caller assumptions (see --audit-report --contracts)" item in
+      Audit.fail json (4, "needs-contract", msg)
+  | AuditFailed why -> Audit.refuse json why
+  | Audited (md, outputs, cs) ->
+      if json then Audit.report ~contracts:cs md
+      else List.iter (List.iter (line_writer ())) outputs
+
 let parse_attrs_arg s =
   if s = "" then []
   else
@@ -542,7 +560,8 @@ let print_term_str t = String.concat "" (List.rev (ir_emit_term t []))
 let () =
   let c23 = ref false in
   let no_profile = ref false in
-  let asm_mode = ref `Plain in
+  let asm_mode = ref None in
+  let audited = ref false and audit_report = ref false and contracts = ref false in
   let opt_enabled = ref false in
   let opt_level_str = ref None in
   let inline_str = ref None in
@@ -560,9 +579,12 @@ let () =
     let arg = Sys.argv.(!i) in
     if arg = "--c23" then c23 := true
     else if arg = "--no-profile" then no_profile := true
-    else if arg = "--plain" then asm_mode := `Plain
-    else if arg = "--promoted" then asm_mode := `Promoted
-    else if arg = "--allocated" then asm_mode := `Allocated
+    else if arg = "--plain" then asm_mode := Some `Plain
+    else if arg = "--promoted" then asm_mode := Some `Promoted
+    else if arg = "--allocated" then asm_mode := Some `Allocated
+    else if arg = "--audited" then audited := true
+    else if arg = "--audit-report" then audit_report := true
+    else if arg = "--contracts" then contracts := true
     else if arg = "-O" then opt_enabled := true
     else if String.length arg > 6 && String.sub arg 0 6 = "--opt=" then (
       opt_enabled := true;
@@ -617,7 +639,32 @@ let () =
           | Some p when p <> "" -> Some p
           | _ -> Some "clang")
   in
-  match List.rev !pos with
+  let audit = !audited || !audit_report in
+  let args = List.rev !pos in
+  let assembly = match args with [("cc-asm" | "pp-cc-asm"); _] -> true | _ -> false in
+  if (!audited && !audit_report) || (!contracts && not audit) ||
+     (audit && (not assembly || (!asm_mode <> None && !asm_mode <> Some `Allocated))) then (
+    prerr_endline "usage: nanofil-frontend [--audited | --audit-report] [--contracts] [--checks=NAME] [-O] (cc-asm | pp-cc-asm) FILE";
+    exit 2);
+  let levels attrs =
+    build_opt_level ~opt_enabled:!opt_enabled ~opt_level_str:!opt_level_str
+      ~inline_str:!inline_str ~simplify_str:!simplify_str ~passes ~attrs in
+  let rounds = 8 in
+  let emit_tokens phase = function
+    | CErr message when audit -> Audit.fail !audit_report (1, "translation-failed", message)
+    | CErr message -> Printf.eprintf "%s error: %s\n" phase message; exit 1
+    | COk tokens when audit ->
+        audited_asm !audit_report
+          (audit_tokens (lower_opts_from_env ()) levels rounds checks !contracts tokens)
+    | COk tokens ->
+        match c_parse tokens with
+        | CErr m -> Printf.eprintf "parse error: %s\n" m; exit 1
+        | COk items ->
+            emit_asm_module ~mode:(Option.value !asm_mode ~default:`Plain) ~checks
+              ~opt_enabled:!opt_enabled ~opt_level_str:!opt_level_str
+              ~inline_str:!inline_str ~simplify_str:!simplify_str ~passes items
+  in
+  match args with
   | [ "ieee-batch" ] -> run_ieee_batch ()
   | [ "opt"; file ] ->
       let m0 = read_ir_file file in
@@ -814,38 +861,17 @@ let () =
               Printf.eprintf "parse error: %s\n" m;
               exit 1
           | COk items -> emit_layouts_module items))
-  | [ "cc-asm"; file ] -> (
-      match lex_file ~c23:!c23 file with
-      | CErr m ->
-          Printf.eprintf "lex error: %s\n" m;
-          exit 1
-      | COk ts -> (
-          match c_parse ts with
-          | CErr m ->
-              Printf.eprintf "parse error: %s\n" m;
-              exit 1
-          | COk items ->
-              emit_asm_module ~mode:!asm_mode ~checks ~opt_enabled:!opt_enabled
-                ~opt_level_str:!opt_level_str ~inline_str:!inline_str
-                ~simplify_str:!simplify_str ~passes items))
-  | [ "pp-cc-asm"; file ] -> (
+  | [ "cc-asm"; file ] when audit ->
+      audited_asm !audit_report
+        (audit_chars (lower_opts_from_env ()) levels rounds checks !contracts
+           !c23 file (read_file_bytes file))
+  | [ "cc-asm"; file ] -> emit_tokens "lex" (lex_file ~c23:!c23 file)
+  | [ "pp-cc-asm"; file ] ->
       let base_env =
         discover_base_env ~no_profile:!no_profile ~clang_opt:!clang_opt
           ~inc_dirs ~defines
       in
-      match pp_one ~c23:!c23 ~clang_opt:effective_clang base_env file with
-      | CErr m ->
-          Printf.eprintf "pp error: %s\n" m;
-          exit 1
-      | COk ts -> (
-          match c_parse ts with
-          | CErr m ->
-              Printf.eprintf "parse error: %s\n" m;
-              exit 1
-          | COk items ->
-              emit_asm_module ~mode:!asm_mode ~checks ~opt_enabled:!opt_enabled
-                ~opt_level_str:!opt_level_str ~inline_str:!inline_str
-                ~simplify_str:!simplify_str ~passes items))
+      emit_tokens "pp" (pp_one ~c23:!c23 ~clang_opt:effective_clang base_env file)
   | "cc-ir-bench" :: files when files <> [] ->
       let opts = lower_opts_from_env () in
       let t0 = Unix.gettimeofday () in
@@ -1008,6 +1034,7 @@ let () =
         "Gallina-OCaml pp+parse: %d ok, %d err | %d tokens, %d items | %.1f ms (profile %.1f ms)\n"
         !ok !err !total_toks !total_items dt dprof
   | _ ->
+      prerr_endline "usage: nanofil-frontend [--audited | --audit-report] [--contracts] [-O] (cc-asm | pp-cc-asm) FILE";
       prerr_endline
         "usage: nanofil-frontend [--c23] [--no-profile] [--clang PATH] [-I DIR] [-D NAME[=VAL]] (lex | parse | pp | pp-parse | ieee-batch | typecheck | pp-typecheck | bench | pp-only-bench | pp-bench) FILE...";
       exit 2

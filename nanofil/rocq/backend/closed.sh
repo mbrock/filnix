@@ -1,7 +1,12 @@
 #!/bin/sh
 # Rocq must find no open assumptions for any public proof in the batch.
-# Make passes the list of module names followed by the Rocq load paths.
+# Make passes an optional namespace, module names and Rocq load paths.
 set -eu
+namespace=Backend
+if [ "$1" = --namespace ]; then
+    namespace=$2
+    shift 2
+fi
 modules=$1
 shift
 tmp=$(mktemp -d)
@@ -10,12 +15,12 @@ source="$tmp/Closed.v"
 output="$tmp/output"
 
 # Avoid name clashes between modules that use the same theorem name.
-printf 'From Backend Require %s.\n' "$modules" > "$source"
+printf 'From %s Require %s.\n' "$namespace" "$modules" > "$source"
 for m in $modules; do
-    awk -v m="$m" '
+    awk -v m="$m" -v ns="$namespace" '
         /^(Theorem|Lemma|Corollary|Example|Proposition|Fact|Remark)[[:space:]]/ {
             sub(/:.*/, "", $2)
-            print "Print Assumptions Backend." m "." $2 "."
+            print "Print Assumptions " ns "." m "." $2 "."
             count++
         }
         END { if (!count) exit 1 }

@@ -20,4 +20,6 @@ CLowerAsm.v
 CLowerBuiltins.v
 CLower.v
 CLayouts.v
+CAudit.v
+CAuditExamples.v
 Extract.v

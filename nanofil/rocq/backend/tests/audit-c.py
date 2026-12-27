@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Check the C compiler's whole-file audit and run its AMD64 assembly.
+
+The examples need no system headers. The native drivers call the typed
+Fil-C entries with the thread, address and capability in the right registers.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+FRONTEND = os.getenv("NANOFIL_FRONTEND", str(HERE.parents[1] / "frontend/nanofil-frontend"))
+READ = """long read_back(const long *p) {
+    (void)p[1];
+    return p[0];
+}
+"""
+LOOP = """unsigned long count_down(unsigned long *p, unsigned long n) {
+    do { *p = n; } while (--n);
+    return *p;
+}
+"""
+STACK = """long stack_word(long a, long b, long c, long d, long *p) {
+    *p = 305419896;
+    return *p;
+}
+"""
+EXTENDED = """long copy_extended(const long double *src, long double *dst) {
+    *dst = *src;
+    return 37;
+}
+"""
+SHADOW = "long *fetch(long **p) { return *p; }\n"
+MIXED = """long read_one(const long *p) { return *p; }
+unsigned identify(unsigned n) {
+    unsigned a, b, c, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(n));
+    return a;
+}
+"""
+VERSION = """long identity(long *p) { return *p; }
+__asm__(".symver identity, old_identity@VERS_1");
+"""
+
+
+def invoke(src, *options, status=0, command="pp-cc-asm"):
+    args = [FRONTEND, "--no-profile", *options, command, str(src)]
+    result = subprocess.run(args, capture_output=True, timeout=30)
+    if result.returncode != status:
+        raise AssertionError((args, result.returncode, result.stderr[:400], result.stdout[:400]))
+    return result
+
+
+def accepted(src, entry, reasons, *flags, contract=None, command="pp-cc-asm"):
+    ordinary = invoke(src, "--allocated", *flags, command=command).stdout
+    extra = ["--contracts"] if contract else []
+    checked = invoke(src, "--audited", *extra, *flags, command=command).stdout
+    assert checked == ordinary and ordinary, src
+    report = json.loads(invoke(src, "--audit-report", *extra, *flags, command=command).stdout)
+    assert report["accepted"] is True
+    [typed] = report["entries"]
+    assert typed["entry"] == entry and typed["item"] == 0, typed
+    if contract:
+        assert typed["contract"] == contract
+    sites = report["accesses"]
+    assert [s["reason"] for s in sites] == reasons, sites
+    lines = checked.decode().splitlines(keepends=True)
+    start = lines.index(entry + ":\n") - 4
+    assert start >= 0 and lines[start] == "\t.text\n"
+    for site in sites:
+        i = start + site["pc"]
+        assert site["item"] == 0 and site["lines"]
+        assert lines[i:i + len(site["lines"])] == site["lines"], site
+    return checked, typed
+
+
+def denied(src, reason=None, detail=None, *flags):
+    ordinary = invoke(src, "--allocated", "-O").stdout
+    assert ordinary, src
+    bad = invoke(src, "-O", "--audited", *flags, status=4)
+    assert not bad.stdout and bad.stderr, src
+    issue = json.loads(invoke(src, "-O", "--audit-report", *flags, status=4).stdout)
+    assert issue["accepted"] is False and issue["reason"] and issue["message"], issue
+    if reason:
+        assert issue["reason"] == reason, issue
+    if detail:
+        assert detail in issue["message"], issue
+    return ordinary
+
+
+def execute(work, name, asm, cases):
+    source = work / (name + ".s")
+    source.write_bytes(asm)
+    binary = work / name
+    subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-O2", "-UNDEBUG",
+                    HERE / (name + ".c"), source, "-o", binary], check=True, timeout=30)
+    for case in cases.split():
+        subprocess.run([binary, case], check=True, timeout=10)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td)
+
+        def example(name, body):
+            path = work / (name + ".c")
+            path.write_text(body)
+            return path
+
+        read = example("read", READ)
+        entry = "pizlonatedFIP1066_read_back"
+        source = invoke(read, "-O", "--allocated", command="pp-cc-ir").stdout
+        assert b"context(read_back," in source
+        code, spec = accepted(read, entry, ["check", "lower"], "-O")
+        assert spec["capability_registers"] == ["%rcx"]
+        assert accepted(read, entry, ["check", "lower"], "-O", "--checks=combined",
+                        "--allocated", contract="registers")[0] == code
+        # The unoptimized frontend calls cc_allocated_checks, which runs
+        # promotion and copy propagation itself and defaults to reference.
+        reference, _ = accepted(read, entry, ["check", "check"])
+        assert reference != code
+        accepted(read, entry, ["check", "check"], "-O", "--checks=reference", command="cc-asm")
+        execute(work, "gimso", code, "8192 8184 8200")
+
+        loop = example("loop", LOOP)
+        code, _ = accepted(loop, "pizlonatedFIP2529_count_down", ["check", "reused"], "-O")
+        execute(work, "count-down", code, "once poll edge below above readonly protect")
+
+        # Compile the hidden return buffer example from alias.c on its own.
+        # The whole original file remains in the coverage measurement.
+        source = (HERE.parents[2] / "tests/c/prog/alias.c").read_text()
+        body = [line for line in source.splitlines()
+                if line.startswith(("struct pair {", "struct pair mk("))]
+        assert len(body) == 2
+        mk = example("mk", "\n".join(body) + "\n")
+        code, spec = accepted(mk, "pizlonatedFIP2528_mk", ["check", "upper", "upper"], "-O")
+        assert spec["capability_registers"] == ["%rcx"]
+        execute(work, "audit-output", code, "24 7 15 23 readonly")
+
+        extended = example("extended", EXTENDED)
+        code, spec = accepted(extended, "pizlonatedFIP12770_copy_extended", ["check", "check"], "-O")
+        assert spec["capability_registers"] == ["%rcx", "%r9"]
+        assert b"fldt (%rax)" in code and b"fstpt (%rax)" in code
+
+        # Promotion can remove every pointer. The C path must still audit
+        # this procedure even though the standalone IR command calls it plain.
+        plain = example("plain", "long identity(long n) { return n; }\n")
+        accepted(plain, "pizlonatedFIP135_identity", [], "-O")
+        stack = example("stack", STACK)
+        shadow = example("shadow", SHADOW)
+        denied(stack, "needs-contract", "item 0")
+        denied(shadow, "needs-contract", "item 0")
+        _, info = accepted(stack, "pizlonatedFIP15772738_stack_word", ["check", "reused"],
+                           "-O", contract="stack")
+        assert info["pointer_words"] == [
+            {"offset": 8, "part": "address"}, {"offset": 16, "part": "lower"}]
+        accepted(shadow, "pizlonatedFIP1073_fetch", ["check"], "-O", contract="shadow")
+
+        # The first procedure passes. The unmodeled instruction in the
+        # second procedure must prevent printing even the first one.
+        mixed = example("mixed", MIXED)
+        denied(mixed, "unsupported-instruction", "cpuid")
+        denied(mixed, "unsupported-instruction", "cpuid", "--contracts")
+        version = example("version", VERSION)
+        assert b".symver pizlonated_identity," in denied(version, "file-assembly")
+        denied(version, "file-assembly", None, "--contracts")
+        bad = invoke(example("broken", "long broken(\n"), "-O", "--audited", status=1)
+        assert not bad.stdout and bad.stderr
+        print("Checked the typed entries, access maps, caller contracts and whole-file refusals.")
+
+
+if __name__ == "__main__":
+    main()
