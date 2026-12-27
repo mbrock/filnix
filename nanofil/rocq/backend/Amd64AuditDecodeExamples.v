@@ -34,6 +34,7 @@ Local Fixpoint decoded_body (entry : string) (code : list line) :=
               end
           | _ => false
           end
+      | Some Trap => false
       | Some _ => decoded_body entry rest
       | None => false
       end
@@ -89,8 +90,15 @@ Example rejected_operands :
      ins "mov" "q" [mem 0 "rdi";mem 0 "rax"];
      ins "test" "b" [imm 256;mem 0 "rax"];
      ins0 "jae" [plt "unknown"];
-     ins0 "ud2" []] = repeat None 8.
+     ins0 "ud2" [reg "rax"]] = repeat None 8.
 Proof. vm_compute. reflexivity. Qed.
+
+(** A returning reporter can reach the instruction after the
+    call. The procedure runner gives that trap no next state. *)
+Example decoded_trap rt h s :
+  audit_decode (ins0 "ud2" []) = Some Trap /\
+  procedure_step rt h (ins0 "ud2" []) s = None.
+Proof. split; reflexivity. Qed.
 
 Example decoded_exchange :
   audit_decode (ins "lock cmpxchg" "q" [reg "rcx";mem (-8) "rdx"]) =

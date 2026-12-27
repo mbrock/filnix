@@ -157,6 +157,7 @@ Proof.
   - destruct (accessible _ _ _) eqn:Map; [|discriminate]. intro H. injection H as _ <-.
     repeat split.
   - register_step.
+  - discriminate.
 Qed.
 
 (** The mapping obligation follows from a successful step.

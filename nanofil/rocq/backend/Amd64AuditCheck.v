@@ -33,6 +33,7 @@ Definition at_input k r d :=
 
 Definition convention k op :=
   match op with
+  | Trap => false
   | Invoke name => String.eqb name poll_helper && at_input k RDI 0
   | Push | Return => at_input k RSP 0
   | Leave => has_origin (Origin RSP (-8)) (known_reg (words k) RBP)

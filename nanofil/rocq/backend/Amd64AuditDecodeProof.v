@@ -323,7 +323,9 @@ Proof.
   - destruct args as [|arg [|extra rest]]; [| |discriminate].
     + cbn [audit_decode]. destruct (String.eqb name "leave") eqn:Leave.
       * apply String.eqb_eq in Leave as ->. intro H. injection H as <-. reflexivity.
-      * destruct (String.eqb name "ret") eqn:Ret; [|discriminate].
-        apply String.eqb_eq in Ret as ->. intro H. injection H as <-. reflexivity.
+      * destruct (String.eqb name "ret") eqn:Ret.
+        -- apply String.eqb_eq in Ret as ->. intro H. injection H as <-. reflexivity.
+        -- destruct (String.eqb name "ud2") eqn:TrapOp; [|discriminate].
+           apply String.eqb_eq in TrapOp as ->. intro H. injection H as <-. reflexivity.
     + intro H. exact (target_sound _ _ _ H rt h s).
 Qed.

@@ -44,7 +44,7 @@ Definition touches op :=
   | Immediate z _ a | Exchange z _ a => Operand a (operand_size z) Write
   | Extended write a => Operand a 10 (if write then Write else Read)
   | IndexedLoad a index _ => IndexedRead a index
-  | Overflow | Fail | Jump _ _ | Lea _ _ | Rip _ _ | IndexedLea _ _ _ => Registers
+  | Overflow | Fail | Trap | Jump _ _ | Lea _ _ | Rip _ _ | IndexedLea _ _ _ => Registers
   end.
 
 Definition operand_effect v t addr width need :=

@@ -32,7 +32,8 @@ Inductive opcode : Type :=
 | Exchange (z : size) (r : gpr) (a : address)
 | Extended (write : bool) (a : address)
 | IndexedLoad (a : address) (index dst : gpr)
-| IndexedLea (a : address) (index dst : gpr).
+| IndexedLea (a : address) (index dst : gpr)
+| Trap.
 
 (** A shadow load often overwrites its own index register.
     Both instructions compute the sum before updating the
@@ -71,6 +72,7 @@ Definition audit_step (rt : linkage) (h : havoc) (op : opcode) (s : machine)
   | Overflow =>
       Some ((if condition_holds CondAE (flags s) then Stop StackOverflow else Continue None),s)
   | Fail => Some (Stop AccessFailure,s)
+  | Trap => None
   | Invoke name => option_map (fun t => (Continue None,t)) (call_helper rt name s)
   | Jump cc target =>
       let taken := match cc with Some c => condition_holds c (flags s) | None => true end in
@@ -221,7 +223,8 @@ Definition audit_decode (l : line) : option opcode :=
   match l with
   | Ins name None [] =>
       if String.eqb name "leave" then Some Leave
-      else if String.eqb name "ret" then Some Return else None
+      else if String.eqb name "ret" then Some Return
+      else if String.eqb name "ud2" then Some Trap else None
   | Ins name None [arg] => audit_target name arg
   | Ins name (Some suffix) [arg] => audit_one name suffix arg
   | Ins name (Some suffix) [_;_;_] =>

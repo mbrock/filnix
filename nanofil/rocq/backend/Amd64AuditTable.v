@@ -26,7 +26,7 @@ Definition successors (op : opcode) : list (option string) :=
   match op with
   | Jump None target => [Some target]
   | Jump (Some _) target => [Some target;None]
-  | Return | Fail => []
+  | Return | Fail | Trap => []
   | _ => [None]
   end.
 
