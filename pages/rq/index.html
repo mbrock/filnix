@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How much time does rq save? · Filnix</title>
-<meta name="description" content="Compare fresh Rocq checks with a persistent rq session on the same edits to three AMD64 proofs and one Iris proof. Explore the timings and reproduce the trials.">
+<meta name="description" content="Twelve agents tried six Rocq proof tasks. Compare fresh Rocq and persistent rq on their exact submissions, explore the timings and repeat the trials.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
@@ -23,6 +23,7 @@
   <h1>How much time does rq save?</h1>
   <p class="lead">We timed the same edits to three of nanofil’s AMD64 proofs. Fresh Rocq processes took <strong>60.81 seconds</strong> in total. Persistent <code>rq</code> sessions took <strong>26.87 seconds</strong>, including startup and shutdown. Opening a file just once was usually faster with fresh Rocq.</p>
   <p>Suppose an agent writes a dozen tactics at once. The last one fails. To check a fix, Rocq needs the state just before that tactic. One way to get there is to start Rocq again and check the whole file up to that point. The <a href="https://github.com/mbrock/filnix/tree/main/nanofil/rocq/scripts/glibc-tools/rq">rq command</a> keeps a Rocq process alive. When you change the file, it restores the last state before the edit and checks the rest.</p>
+  <p>How often does an agent actually need a second try? We <a href="#agents">gave six tasks to twelve agents</a>. Seven finished in one check. For the other five, <code>rq</code> saved time on every replay of their work.</p>
 
   <figure id="plot" hidden>
     <div class="controls">
@@ -69,9 +70,39 @@
   <p>While working on <a href="../gimso/">the native memory safety proof</a>, we saved each version that the agent sent to the checker for two new files. One proves <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureGuard.html#guarded_trace">how to read a guard from a trace</a>. The other <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureCompiled.html#compiled_procedures">connects that result to the compiler</a>. These histories include a missing import and three failed proof steps.</p>
   <p>We replayed the nine saved versions six times, changing which checker went first. Both checkers reported all four errors at the same lines in every replay. The full sessions took <strong>29.24 seconds with fresh Rocq and 12.05 seconds with rq</strong>, including startup and shutdown. The CSV lists the <a href="edits.csv" download>individual checks</a>. These are repeated measurements of two histories. The agent chose the edits while using <code>rq</code>.</p>
 
-  <h2>Does this make an agent better at proving things?</h2>
-  <p>These trials measure how long an agent waits for an answer once it has chosen an edit. They say nothing about how many attempts it needs, how many tokens it spends or which proofs it finishes. If an agent gets a whole file right on the first attempt, there is no reload to speed up. A change to an imported file can also force the worker to restart.</p>
-  <p>To measure one of your own sessions, run <code>rq stats R1</code> before you stop it. The command summarizes the replies that the worker has already saved on your machine. It reports errors, sentences checked and reused, and worker time. The timings on this page include the client as well. After editing a file, use <code>rq verify</code> on the saved file and run the project’s build to check its dependencies.</p>
+  <h2 id="agents">How often did an agent need a second try?</h2>
+  <p>We gave each proof task to two fresh Codex agents. Each pair got the same goal, instructions and <code>./check</code> command. One agent’s command started a new <code>rq</code> worker every time. The other kept the worker alive. Each agent could write as many tactics as it liked before asking for feedback.</p>
+  <table class="agents">
+    <caption>How many times did each agent run the checker?</caption>
+    <thead><tr><th scope="col">Proof task</th><th scope="col">Restart</th><th scope="col">Reuse</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Compare trace prefixes</th><td>1</td><td>1</td></tr>
+      <tr><th scope="row">Preserve an object header</th><td>1</td><td>2</td></tr>
+      <tr><th scope="row">Identify the next instruction</th><td>1</td><td>1</td></tr>
+      <tr><th scope="row">Find a check in stack code</th><td>2</td><td>1</td></tr>
+      <tr><th scope="row">Count stores in a loop</th><td>1</td><td>2</td></tr>
+      <tr><th scope="row">Rule out a second store</th><td>5</td><td>4</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">Total checks</th><td>11</td><td>11</td></tr></tfoot>
+  </table>
+  <p><strong>All twelve agents finished.</strong> We compiled their solutions separately and checked that every requested theorem was closed under the global context. Seven agents got the whole task right on their first check. The last two tasks extended existing files with over 500 lines of Rocq each.</p>
+  <p>The agents wrote different proofs. To isolate time spent checking the same work, we saved <a href="attempts.json" download>all 22 submissions</a> and replayed each agent’s sequence with both <code>rocq c -vok</code> and persistent <code>rq</code>. We ran four timed rounds per sequence, alternating which tool went first. Each pair starts at the first submission and ends with the accepted proof, including worker shutdown.</p>
+  <table class="agents">
+    <caption>How long did both tools spend checking the same proofs?</caption>
+    <thead><tr><th scope="col">Sessions</th><th scope="col">Fresh Rocq</th><th scope="col">rq</th><th scope="col">rq faster</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">One check</th><td>33.14 s</td><td>37.37 s</td><td>3 of 28</td></tr>
+      <tr><th scope="row">Two or more</th><td>424.75 s</td><td>290.47 s</td><td>20 of 20</td></tr>
+    </tbody>
+    <tfoot><tr><th scope="row">All replays</th><td>457.89 s</td><td>327.84 s</td><td>23 of 48</td></tr></tfoot>
+  </table>
+  <p>Fresh Rocq won more often. The longer sessions accounted for most of the time, so <code>rq</code> saved <strong>28% of the total</strong>. On the loop proof, the agent fixed an error after checking 391 sentences. The worker kept 389 and checked 57 more. That second check took 94 milliseconds during the live trial.</p>
+  <p>Two tactics stalled in one proof about the second store. We interrupted them manually after 179 and 39 seconds in the <a href="agents.csv" download>live trials</a>. On replay we allowed each tool 30 seconds per check. Both stopped at the same two lines every time. The totals include those interruptions. We discarded an earlier, incomplete run because a 12-second limit also interrupted a normally successful check.</p>
+  <p>These are <a href="replay.csv" download>repeated timings</a> of twelve solutions to six related tasks. We saw no difference in solve rate. We did not measure token use, time spent choosing edits or time to finish a task. A worker can save a second trip through a long file even when an agent writes an entire proof at once. If that first proof passes, there is nothing to reuse.</p>
+
+  <h2>How much gets reused during everyday proof work?</h2>
+  <p>We also sampled <a href="live.csv" download>35 saved worker histories</a> from the native proof work. In 25 of them we used <code>rq reload</code>. All 110 reloads kept some earlier work. On 106 of them the worker also checked new sentences. Across the reloads it reused 8,273 sentences and checked 4,077 successfully. Reusing the same sentence twice counts twice. These are the histories we had saved, so they miss work lost to restarts.</p>
+  <p>Run <code>rq stats R1</code> before you stop a worker. It summarizes the replies already on your machine and reports errors, interruptions, sentences checked and reused, and worker time. The replay timings above include the client as well. After editing a file, use <code>rq verify</code> on the saved file and run the project’s build to check its dependencies.</p>
 
   <h2 id="reproduce">How to repeat the measurements</h2>
   <p>We used Rocq 9.3.0 and OCaml 5.5.2 on Linux with an AMD Ryzen 9 7950X3D. Other jobs shared the machine. The <a href="trials.csv" download>trial data</a> give wall seconds for each invocation, including command startup and replies. The timer excludes writing the file and choosing edits. Both tools used warm imports.</p>
@@ -87,6 +118,15 @@ python3 "$s/rq-bench.py" "$out" --history --rounds 6 --output edits.json
 python3 "$s/rq-bench-iris.py" --output iris.json
 python3 "$s/rq-bench-results.py" late.json early.json iris.json &gt; trials.csv
 python3 "$s/rq-bench-results.py" edits.json &gt; edits.csv</code></pre>
+  <p>To check the agent totals, use the first command below. To replay the submissions, use the <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/rq-bench-agents.py">replay script</a> with the backend at <a href="https://github.com/mbrock/filnix/tree/cd21f8541905689505de68ac060ca3d85fb07c90/nanofil/rocq/backend">cd21f854</a>. It checks the source hashes, skips one warmup round and checks the verdicts. The live trial times end when the client receives the reply. The replay adds shutdown to the last check.</p>
+  <pre><code>python3 "$s/rq-bench-agents.py" --summary pages/rq/agents.csv pages/rq/replay.csv
+rev=cd21f8541905689505de68ac060ca3d85fb07c90
+out=$(nix build --no-link --print-out-paths \
+  "git+file://$PWD?rev=${rev}#checks.x86_64-linux.nanofil-backend.backendBuild")
+python3 "$s/rq-bench-agents.py" "$out" pages/rq/attempts.json --output replay.csv
+python3 "$s/rq-bench-agents.py" --summary pages/rq/agents.csv replay.csv</code></pre>
+  <p>You can also <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/rq-agent-trial.py">prepare a task</a> for another agent. Choose <code>reuse</code> or <code>restart</code>, edit <code>Trial.v</code> in the new directory and run <code>./check</code>. The command saves each submission under <code>history/</code>. Run <code>./check --stop</code> when you finish.</p>
+  <pre><code>python3 "$s/rq-agent-trial.py" prepare "$out" pages/rq/attempts.json Header reuse trial</code></pre>
 </article>
 </main>
 </body>

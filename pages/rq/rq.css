@@ -96,6 +96,12 @@ main.rq {
 .rq :is(th, td) { text-align: right; padding: .33rem .4rem; border-bottom: 1px solid var(--rule); }
 .rq :is(th, td):first-child { text-align: left; padding-left: 0; }
 .rq .iris tbody tr:last-child { background: #e2f1e9; color: #00494b; }
+.rq .agents { display: table; }
+.rq .agents th { color: inherit; }
+.rq .agents tfoot { font-weight: 650; color: #00494b; background: #e2f1e9; }
+.rq .agents :is(td, th) { padding: .45rem .35rem; }
+.rq .agents td { white-space: nowrap; }
+.rq #agents { scroll-margin-top: 4rem; }
 @media (max-width: 560px) {
   .rq .phases { grid-template-columns: 1fr 1fr; }
   .rq #plot { font-size: .86rem; }
@@ -105,4 +111,5 @@ main.rq {
   .rq figcaption { font-size: .83rem; }
   .rq :is(th, td) { padding-inline: .12rem; }
   .rq table { font-size: .8rem; }
+  .rq .agents :is(td, th) { padding: .4rem .18rem; }
 }
