@@ -140,7 +140,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AuditAllocWitness Amd64Location Amd64CursorPermission Amd64CursorFrame \
   Amd64LocationChoice Amd64LocationAgreement Amd64ByteFamily Amd64CursorTransfer \
   Amd64LocationPressure Amd64LocationSetup Amd64LocationCheck Amd64AuditAt \
-  Amd64ByteCertificate
+  Amd64ByteCertificate Amd64CursorLocation
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

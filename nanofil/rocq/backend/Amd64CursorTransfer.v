@@ -10,10 +10,9 @@ From Backend Require Import Asm Plan Abi Layout EmitInst Emit Regs Amd64Word Amd
   Amd64Flow Amd64Procedure Amd64LoopGuard Amd64LoopOperand Amd64LoopAttempt Amd64TraceDeterminism
   Amd64AllocatedHome Amd64NativeHeader Amd64NativeObject Amd64NativeOperand
   Amd64NativeTransfer Amd64NativeReuseSetup Amd64NativeReuse Amd64NativeReusePlan
-  Amd64NativeReuseSites Amd64NativeReusePolicy Amd64ScalarMove Amd64ReusePosition
+  Amd64NativeReuseSites Amd64NativeReuseFlight Amd64NativeReusePolicy Amd64ScalarMove Amd64ReusePosition
   Amd64StaticUsesIndex Amd64StaticUsesSelect Amd64StaticUsesLines Amd64StaticUsesMap
-  Amd64StaticUsesReuse
-  Amd64CursorPermission.
+  Amd64StaticUsesReuse Amd64CursorPermission.
 From Backend Require Fuse.
 Import ListNotations.
 Local Open Scope nat_scope.
@@ -57,6 +56,29 @@ Proof.
   - unfold cursor_slot, reuse_slot. destruct (slot _ _); [|discriminate].
     cbv zeta. destruct (accessible S64 _ s); [|discriminate].
     intro H. now injection H as <- _.
+Qed.
+
+(** A proof of a scalar access needs the two words, even
+    though the instruction may read only one of them. A
+    separate test of readability is useful when we also
+    want to execute the loads from both locations. *)
+Definition cursor_words em p s a base :=
+  forall rt, reuse_word rt em (Tmp p) s = Some a /\
+    reuse_root (reuse_context em) (Tmp p) s = Some base.
+
+Lemma cursor_home_words em p s a base :
+  cursor_home em p s = Some (a,base) -> cursor_words em p s a base.
+Proof.
+  intros Home rt. split; [exact (cursor_home_address _ _ _ _ _ _ Home)|].
+  unfold cursor_home in Home. cbv zeta in Home.
+  destruct (match reuse_reg em (Tmp p) with
+    | Some r => Some (get_reg S64 (home_register r) s)
+    | None => cursor_slot (reuse_context em) (KTmp p) s
+    end); [|discriminate].
+  unfold cursor_slot in Home. cbn [reuse_root]. unfold reuse_slot.
+  destruct (slot _ _); [|discriminate].
+  cbv zeta in Home. destruct (accessible S64 _ s); [|discriminate].
+  now injection Home as _ <-.
 Qed.
 
 Local Lemma cursor_slot_placed cx key s off :
@@ -224,7 +246,7 @@ Qed.
     at each such visit is a separate obligation. *)
 
 Definition cursor_represents em p u m pp base fa extra :=
-  cursor_home em p u = Some (ptr_addr pp,base) /\
+  cursor_words em p u (ptr_addr pp) base /\
   cursor_object u m pp base /\ cursor_accepts m pp fa extra = true.
 
 Definition cursor_visit rt hs entry code s first em ac p fa extra x off need z n t :=
@@ -285,7 +307,7 @@ Proof.
     split; [exact Before|]. split; [exact Word|].
     split; [exact Line|]. split; [exact Address|].
     intros m pp base (Home & Object & Accepted).
-    rewrite (cursor_home_address rt _ _ _ _ _ Home) in Word.
+    rewrite (proj1 (Home rt)) in Word.
     injection Word as <-. split; [reflexivity|].
     destruct (cursor_operand _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       Here Original Witness Object Accepted) as (_ & Grant & Tests).
