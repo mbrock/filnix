@@ -186,6 +186,7 @@ let
     python3 tests/watch.py --label "native pointer round trip" -- rocq/backend/tests/round-trip.sh | tee round-trip.log
     python3 tests/watch.py --label "native pointer exchange" -- rocq/backend/tests/exchange.sh | tee exchange.log
     python3 tests/watch.py --label "native countdown" -- rocq/backend/tests/count-down.sh | tee count-down.log
+    python3 tests/watch.py --label "proof assumptions" -- rocq/backend/tests/closed.sh | tee closed.log
     python3 tests/watch.py --label "read cases" -- rocq/backend/tests/read.sh --cases | tee read-cases.log
     for piece in 1 7; do
       NANOFIL_BACKEND_PIECE=$piece python3 tests/watch.py --label "read cases, pieces of $piece" -- \

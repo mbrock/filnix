@@ -80,38 +80,24 @@ words:
 	@if grep -nwE 'Admitted|Axiom|Axioms|Parameter|Conjecture' $(SOURCES); then \
 	  echo "backend: no Admitted and no axioms" >&2; exit 1; fi
 
-# $(call closed,NAMES): every theorem, lemma, corollary and example in
-# each NAME.v must be closed under the global context (no transitive
-# dependence on Runtime axioms).
+# Each process checks a batch of adjacent modules so that Rocq only
+# has to read their shared imports once. Make starts a batch as soon
+# as its proofs are ready and counts it against the normal job limit.
 define closed
-@for m in $(1); do \
-  thms=$$(awk '/^(Theorem|Lemma|Corollary|Example)[[:space:]]+[A-Za-z0-9_'\'']+/ { sub(/:/, "", $$2); print $$2 }' $$m.v); \
-  [ -n "$$thms" ] || { echo "backend: no theorems found in $$m.v" >&2; exit 1; }; \
-  out=$$({ echo "From Backend Require Import $$m."; \
-           for t in $$thms; do echo "Print Assumptions $$t."; done; } \
-         | rocq repl -q $(FLAGS) 2>&1 | sed -E 's/^(Rocq < )+//'); \
-  if printf '%s\n' "$$out" | grep -vE '^(Welcome|Skipping|\[Loading|Fetching opaque|Closed under the global context$$|[[:space:]]*$$)' >&2; then \
-    echo "backend: $$m.v has open assumptions or Print Assumptions errors" >&2; exit 1; fi; \
-  closed=$$(printf '%s\n' "$$out" | grep -c '^Closed under the global context$$'); \
-  expected=$$(printf '%s\n' "$$thms" | wc -w); \
-  [ "$$closed" -eq "$$expected" ] || { echo "backend: $$m.v: closed $$closed != expected $$expected" >&2; exit 1; }; \
-done
+.$(1)-assumptions: .closed-$(firstword $(2))
+.closed-$(firstword $(2)): words $(addsuffix .vo,$(wordlist 1,12,$(2)))
+	@sh closed.sh '$$(basename $$(filter %.vo,$$^))' $$(FLAGS)
+$(if $(word 13,$(2)),$(call closed,$(1),$(wordlist 13,$(words $(2)),$(2))))
 endef
 
-.regs-assumptions: words OrderProof.vo RegsProof.vo
-	$(call closed,OrderProof RegsProof)
-	@touch $@
+$(eval $(call closed,regs,OrderProof RegsProof))
+$(eval $(call closed,pizlonate,$(PIZLONATE)))
+# Each validator proof traverses a large part of the IR semantics.
+# Give these checks separate jobs.
+$(foreach m,$(CHECKS),$(eval $(call closed,checks,$(m))))
+$(eval $(call closed,amd64,$(AMD64)))
 
-.pizlonate-assumptions: words $(PIZLONATE:=.vo)
-	$(call closed,$(PIZLONATE))
-	@touch $@
-
-.checks-assumptions: words $(CHECKS:=.vo)
-	$(call closed,$(CHECKS))
-	@touch $@
-
-.amd64-assumptions: words $(AMD64:=.vo)
-	$(call closed,$(AMD64))
+.regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions:
 	@touch $@
 
 proofs: words $(PROOFS) .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
