@@ -210,4 +210,6 @@ Amd64FlightGuard.v
 Amd64FlightGuardExamples.v
 Amd64CompiledSetup.v
 Amd64CompiledSetupExamples.v
+Amd64Procedure.v
+Amd64ProcedureExamples.v
 Extract.v
