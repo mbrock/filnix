@@ -160,10 +160,22 @@ def dependency_rules(work, dep_flags, sources, target):
     return result
 
 
+class ImportEdited(Exception):
+    """A source changed between starting Rocq and publishing its object."""
+
+
+def source_stamp(path):
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def build_imports(work, rules, target, compile_flags, mirror_namespaces, lock):
     # Make decides freshness, including loaded source files and external objects.
-    # Each dry-run recipe lists one stale interface and its direct interfaces.
-    makefile = "\n".join(["%.vos: %.v", "\t@$@ : $(filter %.vos,$^)", *rules, ""])
+    # Keep both the direct interfaces and the sources read by each compile.
+    makefile = "\n".join(["%.vos: %.v", "\t@$@ : $(filter %.vos %.v,$^)", *rules, ""])
     plan = subprocess.run(["make", "-ns", "-j1", "--no-print-directory", "-f", "-", str(target)],
                           cwd=work, input=makefile, check=True,
                           stdout=subprocess.PIPE, text=True)
@@ -189,6 +201,9 @@ def build_imports(work, rules, target, compile_flags, mirror_namespaces, lock):
     def compile_one(name):
         dest = work / name
         log = work / (name + ".log")
+        # A concurrent save can be older than the object a compiler produces
+        # from the previous source. Make would then reuse that object forever.
+        inputs = {work / f: source_stamp(work / f) for f in graph[name] if f.endswith(".v")}
         # Publish only complete objects. Inherit the build lock in case rq
         # exits while a compiler is still using this mirror.
         with tempfile.TemporaryDirectory(dir=work) as tmp:
@@ -199,6 +214,10 @@ def build_imports(work, rules, target, compile_flags, mirror_namespaces, lock):
             with log.open("wb") as stream:
                 result = subprocess.run(args, cwd=work, stdout=stream, stderr=subprocess.STDOUT,
                                         pass_fds=(lock.fileno(),))
+            for path, before in inputs.items():
+                if source_stamp(path) != before:
+                    dest.unlink(missing_ok=True)
+                    raise ImportEdited(path.relative_to(work))
             if result.returncode:
                 sys.stderr.write(log.read_text(errors="replace"))
                 result.check_returncode()
@@ -334,8 +353,16 @@ def prepare(file, mappings, extra_flags=(), cache_dir=None):
 
         compile_flags.extend(extra_flags)
         if sources and target_rel is not None:
-            rules = dependency_rules(work, dep_flags, sources, target_rel)
             target = target_rel.with_suffix(".required_vos")
-            build_imports(work, rules, target, compile_flags, mirror_namespaces, lock)
+            for attempt in range(3):
+                rules = dependency_rules(work, dep_flags, sources, target_rel)
+                try:
+                    build_imports(work, rules, target, compile_flags, mirror_namespaces, lock)
+                    break
+                except ImportEdited as edit:
+                    if attempt == 2:
+                        raise ValueError(f"{edit} kept changing during compilation") from edit
+                    # The edit may have changed the set of imported modules.
+                    print(f"rq: {edit} changed during compilation, rebuilding imports", file=sys.stderr)
 
     return worker_flags, target_source

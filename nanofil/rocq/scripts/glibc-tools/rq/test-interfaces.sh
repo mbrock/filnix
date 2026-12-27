@@ -60,6 +60,40 @@ echo 'Definition value := 2.' > "$work/src/shared/Base.v"
 "$rq" reload R1
 [ -z "$(find "$work/src" \( -name '*.vos' -o -name '*.vo' \) -print -quit)" ]
 
+# The compiler has read the import when a second author saves it. Force
+# the old output to be newer than that edit, so make alone cannot recover.
+mkdir -p "$work/racing" "$work/bin"
+echo 'Definition fresh := 2.' > "$work/racing/New.v"
+echo 'Definition observed := 1.' > "$work/racing/Source.v"
+echo 'From Glibc Require Import Source. Definition again := observed.' > "$work/racing/Bridge.v"
+echo 'From Glibc Require Import Bridge. Goal again = 2. Proof. reflexivity. Qed.' > "$work/racing/Read.v"
+cat > "$work/bin/rocq" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+"$REAL_ROCQ" "$@"
+if [[ $1 = c && ${!#} = */Source.v && (! -e $EDITED || -n ${KEEP_EDITING:-}) ]]; then
+    echo 'From Glibc Require Import New. Definition observed := fresh.' > "${!#}"
+    touch "$EDITED"
+    while [[ $1 != -o ]]; do shift; done
+    touch "$2"
+fi
+EOF
+chmod +x "$work/bin/rocq"
+(
+    export REAL_ROCQ=$(command -v rocq) EDITED="$work/saved"
+    export PATH="$work/bin:$PATH"
+    "$rq" verify --tree "$work/racing" Read.v
+    test -e "$EDITED"
+    "$rq" verify --tree "$work/racing" Read.v
+    touch "$work/racing/Source.v"
+    if KEEP_EDITING=1 "$rq" verify --tree "$work/racing" Read.v >"$work/churn" 2>&1; then
+        echo "verify published a repeatedly changing source" >&2
+        exit 1
+    fi
+    grep -q 'kept changing during compilation' "$work/churn"
+    "$rq" verify --tree "$work/racing" Read.v
+)
+
 # Standalone multi-root project with _RocqProject and no PE_MODEL or PE_CACHE.
 mkdir -p "$work/standalone/lib" "$work/standalone/app"
 cat > "$work/standalone/lib/Lib.v" <<'EOF'
