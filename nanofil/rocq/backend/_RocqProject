@@ -138,6 +138,7 @@ Amd64AllocatedOrigin.v
 Amd64PanicLink.v
 Amd64Poll.v
 Amd64AllocatedPool.v
+Amd64Lowering.v
 Amd64AllocatedFrame.v
 Amd64AllocatedDefs.v
 Amd64ProofSources.v
@@ -165,4 +166,8 @@ Amd64AllocatedOffsets.v
 Amd64AllocatedOverlap.v
 Amd64ReusePosition.v
 Amd64AllocatedTouches.v
+Amd64ReuseRun.v
+Amd64ReuseRunExamples.v
+Amd64CheckedPlan.v
+Amd64ReuseEnter.v
 Extract.v

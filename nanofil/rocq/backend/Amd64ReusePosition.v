@@ -31,7 +31,7 @@ Definition entry_facts md f b :=
   | None => None
   end.
 
-Local Lemma earlier_split bs l b :
+Lemma earlier_split bs l b :
   find_block l bs = Some b ->
   exists rest, bs = earlier_blocks l bs ++ b :: rest.
 Proof.
@@ -57,7 +57,7 @@ Qed.
     replace any entry in the earlier table. We can therefore
     read the source and dominance of each earlier fact from
     the final table. *)
-Local Lemma exits_subset s f left right before after :
+Lemma exits_subset s f left right before after :
   no_dups (map b_label (left ++ right)) = true ->
   fold_left (pass_block s f) left (Some []) = Some before ->
   fold_left (pass_block s f) right (Some before) = Some after ->

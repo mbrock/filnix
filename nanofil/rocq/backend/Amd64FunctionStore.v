@@ -106,7 +106,7 @@ Definition store_agreement atomic rt hs rc b i s p side n rights al v thread ori
       s (failure_label_aligned cx n rights al) (at_code cfg b rest j e' (stored_mem m a x))
       (store_observation atomic rt cx s m a base c origin thread x symbols off marking).
 
-Local Lemma agree_at_store atomic rt hs rc b i s p side n rights al v thread origin :
+Lemma agree_at_store atomic rt hs rc b i s p side n rights al v thread origin :
   let cx := rc_cx rc in
   slots_laid_out cx -> frame_encodable cx ->
   survives_call rc p -> source_survives_call rc v ->
@@ -136,11 +136,8 @@ Qed.
     that they reach the store and leave the origin word as they
     found it. *)
 
-Theorem allocated_function_store sy f plan code block atomic p side n rights al v :
+Definition function_store_agrees code b atomic p side n rights al v :=
   let pi := store_instruction atomic p side n rights al v in
-  let b := pb_label block in
-  function_code_allocated sy f plan = Some code -> locals_sized plan ->
-  In block (pl_blocks plan) -> In pi (pb_insts block) ->
   exists rc i pre mid post,
     let cx := rc_cx rc in
     let link := link_lines cx false in
@@ -162,8 +159,15 @@ Theorem allocated_function_store sy f plan code block atomic p side n rights al 
           run_flow rt hs (link ++ mid ++ store) entry =
             record_calls prior (run_flow rt next store s) /\
           store_agreement atomic rt next rc b i s p side n rights al v thread origin.
+
+Theorem allocated_function_store sy f plan code block atomic p side n rights al v :
+  let pi := store_instruction atomic p side n rights al v in
+  let b := pb_label block in
+  function_code_allocated sy f plan = Some code -> locals_sized plan ->
+  In block (pl_blocks plan) -> In pi (pb_insts block) ->
+  function_store_agrees code b atomic p side n rights al v.
 Proof.
-  intros pi b Run Sized Block Inst.
+  intros pi b Run Sized Block Inst. unfold function_store_agrees. fold pi.
   assert (Calls : In AuxEnsure (store_protocol atomic) \/ In AtomicWrite (store_protocol atomic)).
   { destruct atomic; [right|left]; now left. }
   destruct (allocated_pointer_entry sy f plan code block side n rights al 0 v p

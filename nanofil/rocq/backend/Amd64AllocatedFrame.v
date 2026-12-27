@@ -5,7 +5,7 @@
 
 From Stdlib Require Import ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Maps.
-From Backend Require Import Order Plan Fuse Liveness FrameSlots Abi Layout Regs
+From Backend Require Import Amd64Lowering Order Plan Fuse Liveness FrameSlots Abi Layout Regs
   Amd64AllocatedState Amd64AllocatedSpill Amd64AllocatedPool.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -20,20 +20,6 @@ Local Open Scope Z_scope.
 Definition frame_temps ps bs :=
   map (fun p => (snd p, fst p)) ps ++
   flat_map (fun b => map phi_dest (fb_phis b) ++ flat_map finst_defs (fb_insts b)) bs.
-
-Local Lemma all_some_in {A B} (f : A -> option B) xs ys x :
-  all_some f xs = Some ys -> In x xs ->
-  exists y, f x = Some y /\ In y ys.
-Proof.
-  revert ys. induction xs as [|a xs IH]; intros ys Done Here; [contradiction|].
-  cbn [all_some] in Done.
-  destruct (f a) as [b|] eqn:One; [|discriminate].
-  destruct (all_some f xs) as [tail|]; [|discriminate]. injection Done as <-.
-  destruct Here as [<-|Rest].
-  - exists b. split; [exact One|now left].
-  - destruct (IH tail eq_refl Rest) as [y [Ok InTail]].
-    exists y. split; [exact Ok|now right].
-Qed.
 
 Local Lemma ranges_cover ps bs temps rs n :
   In n (map fst temps) ->

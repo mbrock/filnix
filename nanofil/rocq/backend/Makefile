@@ -29,13 +29,15 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AllocatedPointerStore Amd64AllocatedAtomicLoad Amd64AllocatedExamples \
   Amd64BlockNames Amd64AllocatedAtomicStore Amd64AllocatedState Amd64AllocatedLayout \
   Amd64AllocatedSpill Amd64Survives Amd64FlightAdd Amd64FlightPair Amd64AllocatedOrigin \
-  Amd64PanicLink Amd64Poll Amd64AllocatedPool Amd64AllocatedFrame Amd64AllocatedDefs \
+  Amd64PanicLink Amd64Poll Amd64Lowering Amd64AllocatedPool \
+  Amd64AllocatedFrame Amd64AllocatedDefs \
   Amd64ProofSources Amd64ProofMaps Amd64ProofPrefix Amd64AllocatedFailure \
   Amd64FlightFailure Amd64FunctionStore Amd64FunctionStoreExamples Amd64AllocatedChoice \
   Amd64AllocatedAgreement Amd64AllocatedSlice Amd64AllocatedSpillExample Amd64ReusedPlan \
   Amd64ReusedFunction Amd64Walkthrough Amd64ReusedStack Amd64AllocatedAhead Amd64Deferred \
   Amd64AheadExamples Amd64AllocatedCollision Amd64AllocatedReuseSlot Amd64AllocatedRanges \
-  Amd64AllocatedOffsets Amd64AllocatedOverlap Amd64ReusePosition Amd64AllocatedTouches
+  Amd64AllocatedOffsets Amd64AllocatedOverlap Amd64ReusePosition Amd64AllocatedTouches \
+  Amd64ReuseRun Amd64ReuseRunExamples Amd64CheckedPlan Amd64ReuseEnter
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

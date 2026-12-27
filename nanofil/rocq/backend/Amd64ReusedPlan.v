@@ -7,7 +7,7 @@
 From Stdlib Require Import ZArith List Bool.
 From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validate
   Evidence Walk Sites Single Invariant.
-From Backend Require Import Plan Abi Layout Regs Amd64Survives
+From Backend Require Import Amd64Lowering Plan Abi Layout Regs Amd64Survives
   Amd64ProofSources Amd64ProofMaps Amd64ProofPrefix Amd64ReusedEvidence.
 From Backend Require Fuse.
 Import ListNotations.
@@ -17,22 +17,9 @@ Local Open Scope list_scope.
 
     Fusion accumulates instructions in reverse order. Every
     instruction it has already selected belongs to the final
-    list, and lowering preserves a reused access as it stands. *)
+    list. ABI lowering keeps fused and reused accesses unchanged. *)
 
-Local Lemma all_some_member {X Y} (g : X -> option Y) xs ys x :
-  all_some g xs = Some ys -> In x xs ->
-  exists y, g x = Some y /\ In y ys.
-Proof.
-  revert ys. induction xs as [|u xs IH]; intros ys Done At; [contradiction|].
-  cbn [all_some] in Done. destruct (g u) as [v|] eqn:One; [|discriminate].
-  destruct (all_some g xs) as [tail|]; [|discriminate]. injection Done as <-.
-  destruct At as [<-|At].
-  - exists v. split; [exact One|now left].
-  - destruct (IH _ eq_refl At) as [y [Hit InTail]].
-    exists y. split; [exact Hit|now right].
-Qed.
-
-Local Lemma fused_member single ins pr acc code fi :
+Lemma fused_member single ins pr acc code fi :
   Fuse.fused_insts single ins pr acc = Some code -> In fi acc -> In fi code.
 Proof.
   revert ins pr acc. fix IH 1. intros [|i rest] pr acc Run Member.
@@ -54,7 +41,9 @@ Lemma lowered_block sy f pl b :
     Fuse.fused_insts (single_table f) (Fuse.prepared_insts (b_insts b)) Fuse.proofs_empty [] =
       Some code /\
     In pb (pl_blocks pl) /\ pb_label pb = b_label b /\
-    forall ac, In (FReused ac) code -> In (PInst (FReused ac)) (pb_insts pb).
+    forall fi, In fi code ->
+      (forall payload, lower_inst sy payload fi = Some (PInst fi)) ->
+      In (PInst fi) (pb_insts pb).
 Proof.
   unfold lower_function. intros Done Block.
   destruct (Fuse.fused_blocks _ _) as [bs|] eqn:Fused; [|discriminate].
@@ -64,18 +53,18 @@ Proof.
   destruct (all_some _ _) as [blocks|] eqn:Lower; [|discriminate].
   destruct (public_object _) as [obj|]; [|discriminate]. injection Done as <-.
   unfold Fuse.fused_blocks in Fused.
-  destruct (all_some_member _ _ _ (Fuse.prepared_block b) Fused (in_map _ _ _ Block))
+  destruct (all_some_in _ _ _ (Fuse.prepared_block b) Fused (in_map _ _ _ Block))
     as [fb [Step Here]].
   cbn [Fuse.prepared_block b_insts] in Step.
   destruct (Fuse.fused_insts _ _ _ _) as [code|] eqn:Emit in Step; [|discriminate].
   injection Step as <-.
-  destruct (all_some_member _ _ _ _ Lower Here) as [pb [Body InPlan]].
+  destruct (all_some_in _ _ _ _ Lower Here) as [pb [Body InPlan]].
   unfold lower_block in Body. cbn [Fuse.fb_insts] in Body.
   destruct (all_some _ _) as [ins|] eqn:Acts in Body; [|discriminate].
   injection Body as <-. exists code. eexists. split; [exact Emit|].
-  split; [exact InPlan|]. split; [reflexivity|]. intros ac Use.
-  destruct (all_some_member _ _ _ _ Acts Use) as [pi [Result At]].
-  now injection Result as <-.
+  split; [exact InPlan|]. split; [reflexivity|]. intros fi Use Stable.
+  destruct (all_some_in _ _ _ _ Acts Use) as [pi [Result At]].
+  rewrite Stable in Result. now injection Result as <-.
 Qed.
 
 (** ## A live proof in the source block
@@ -121,7 +110,7 @@ Proof.
     as [pr [acc [v [ac [pp [_ [Access [Step [Tail [Q [Pointer [Evidence [fb [Found Eq]]]]]]]]]]]]]].
   rewrite Fact in Found. injection Found as <-. rewrite Temp in Eq. subst v.
   exists pb, pp, ac. split; [exact InPlan|]. split; [exact Label|]. split.
-  - apply Keep. exact (fused_member _ _ _ _ _ _ Tail (or_introl eq_refl)).
+  - apply Keep; [|reflexivity]. exact (fused_member _ _ _ _ _ _ Tail (or_introl eq_refl)).
   - split.
     + cbn [value_x] in Pointer. destruct (lookup p (fr_env fr)) as [w|]; [|discriminate].
       exact Pointer.
