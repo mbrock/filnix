@@ -268,4 +268,8 @@ Amd64LoopAttemptExamples.v
 Amd64NativeSite.v
 Amd64NativeCompilation.v
 Amd64ProcedureLoopPoll.v
+Amd64LoopPointerInvariant.v
+Amd64LoopPointerReload.v
+Amd64LoopPointerStore.v
+Amd64LoopPointerWitness.v
 Extract.v
