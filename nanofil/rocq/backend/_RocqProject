@@ -637,4 +637,9 @@ Amd64PressureReadback.v
 Amd64PressureSlot.v
 Amd64PressureTests.v
 Amd64PressureAgreement.v
+Amd64CursorHullFault.v
+Amd64CursorWitnesses.v
+Amd64CursorWitnessOrigin.v
+Amd64CursorWitnessSafety.v
+Amd64CursorWitnessExamples.v
 Extract.v

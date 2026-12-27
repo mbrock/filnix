@@ -93,10 +93,16 @@ def ir_hints():
         sites = report["accesses"]
         assert [s["reason"] for s in sites] == ["check", "upper"] + ["reused"] * len(blocks)
         assert [s["block"] for s in sites[2:]] == blocks
+        entry = report["entries"][0]["entry"]
+        for witness, site, delta in zip(report["witnesses"], sites[2:], [8, 4][:len(blocks)], strict=True):
+            assert witness == dict(item=0, block=site["block"], instruction=site["instruction"],
+                                   entry=entry, file_pc=site["pc"] + 1, operand="%rax",
+                                   input="%rdx", displacement=delta, lower="%rcx",
+                                   width=4, need="read", alignment=1), witness
         # The reference mode keeps the checks at the reads.
         ordinary = accepted(source, "reference")
         hinted = accepted(source, "reference", hints=True)
-        assert hinted == dict(ordinary, hinted_items=[])
+        assert hinted == dict(ordinary, hinted_items=[], witnesses=[])
 
     # Count indices in the final module, including the intervening data.
     data = b"data(slot, export, 8, [zero(8)]).\n"
@@ -106,6 +112,12 @@ def ir_hints():
     report = json.loads(invoke("audit-report", mixed, "combined", hints=True).stdout)
     assert report["hinted_items"] == [1, 3]
     assert [entry["item"] for entry in report["entries"]] == [0, 1, 3]
+    assert [row["item"] for row in report["witnesses"]] == [1, 3, 3]
+    # The file PC includes all preceding functions and data directives.
+    lines = plain.decode().splitlines()
+    for row in report["witnesses"]:
+        assert lines[row["file_pc"]].strip().startswith("movl (%rax),"), row
+        assert lines.index(row["entry"] + ":") < row["file_pc"]
 
     fixed = (HERE.parents[2] / "tests" / "filc" / "asm-fixed.ir").read_bytes()
     refused(mixed + fixed, 4, "unsupported-instruction", "item 4,", "cpuid", hints=True)

@@ -542,12 +542,29 @@ let compile_file ?(mode = `Plain) f =
   | Some m -> compile_term ~mode m
   | None -> prerr_endline "nanofil-backend: the IR text is not read"; exit 1
 
+(* Witnesses refer to the complete listing. The older source map uses
+   offsets relative to the beginning of each function. *)
+let print_witness w =
+  let open Audit in
+  Printf.sprintf
+    ({|{"item":%d,"block":%d,"instruction":%d,"entry":%s,"file_pc":%d,|} ^^
+     {|"operand":%s,"input":%s,"displacement":%s,"lower":%s,"width":%s,"need":%s,"alignment":%s}|})
+    w.witness_item w.witness_block w.witness_instruction (quote w.witness_entry)
+    w.witness_pc (quote (reg w.witness_operand)) (quote (reg w.witness_input))
+    (z w.witness_displacement) (quote (reg w.witness_lower)) (z w.witness_width)
+    (quote (match w.witness_need with Read -> "read" | Write -> "write"))
+    (z w.witness_alignment)
+
 (* Bound the search for facts at joins. The checker validates the
    resulting table independently of the search and the number of passes. *)
 let audited_file audit json checks f =
   let rounds = 8 in
   let accept ?contracts ?hinted_items md outputs =
-    if json then Audit.report ?contracts ?hinted_items md
+    if json then
+      let hints = Option.map (fun sites ->
+        let rows = timed lower_s (fun () -> report_witnesses rounds md outputs sites) in
+        (sites, List.map print_witness rows)) hinted_items in
+      Audit.report ?contracts ?hints md
     else print_pieces (List.map (fun ls () -> Some ls) outputs) in
   match timed parse_s (fun () -> read_text (file_text ~dash_stdin:true f)) with
   | None -> Audit.refuse json (CompilerRefused "the IR text is not read")

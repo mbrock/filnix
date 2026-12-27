@@ -140,7 +140,7 @@ let contract_fields f = function
       sprintf {|,"contract":"stack","scalar_offsets":%s,"pointer_words":%s|}
         (json_list z (argument_offsets f)) (json_list word (pointer_offsets f))
 
-let report ?contracts ?hinted_items md =
+let report ?contracts ?hints md =
   let sy = module_symbols md in
   let contracts = Option.map Array.of_list contracts in
   let entry i = function
@@ -157,9 +157,11 @@ let report ?contracts ?hinted_items md =
     sprintf {|{"item":%d,"block":%d,"instruction":%d,"reason":%s,"pc":%d,"lines":%s}|}
       item block k (quote kind) pc (json_list quote lines) in
   let entries = List.filter_map Fun.id (List.mapi entry md) in
-  let extra = match hinted_items with
+  let extra = match hints with
     | None -> ""
-    | Some sites -> {|,"hinted_items":|} ^ json_list string_of_int sites in
+    | Some (sites, rows) ->
+        sprintf {|,"hinted_items":%s,"witnesses":%s|}
+          (json_list string_of_int sites) (json_list Fun.id rows) in
   printf "{\"accepted\":true,\"entries\":%s,\"accesses\":%s%s}\n"
     (json_list Fun.id entries) (json_list row (proof_map md)) extra
 
