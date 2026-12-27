@@ -81,4 +81,9 @@ Amd64Shadow.v
 Amd64Ensure.v
 Amd64Barrier.v
 Amd64Publish.v
+Amd64ShadowRead.v
+Amd64Published.v
+Amd64Origin.v
+Amd64Atomic.v
+Amd64PointerExamples.v
 Extract.v
