@@ -1,0 +1,5 @@
+func(exchange, export, p, [param(p, tmp(dst)), param(p, tmp(expected)), param(p, tmp(replacement))], [
+    block(entry, [], [
+        let(tmp(old), p, cas(p), [tmp(expected), tmp(replacement), tmp(dst)])
+    ], ret(tmp(old)))
+]).

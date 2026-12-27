@@ -50,7 +50,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64CompiledSetupExamples Amd64Procedure Amd64ProcedureExamples Amd64ProcedureIR \
   Amd64ProcedureRoundTrip Amd64ProcedureBounds Amd64ProcedureAgreement Amd64RawAuthority \
   Amd64ProcedureTripIR Amd64PairedLines Amd64CompiledAccess Amd64RawAuthorityExamples \
-  Amd64ProcedureTripTrace Amd64ReuseAgreementPath Amd64ReuseAgreement
+  Amd64ProcedureTripTrace Amd64ReuseAgreementPath Amd64ReuseAgreement \
+  Amd64ReuseAgreementSite Amd64CmpXchgIR Amd64CmpXchg Amd64CmpXchgAllocated \
+  Amd64CmpXchgPair Amd64PointerCas Amd64PointerCasPair Amd64CmpXchgExamples \
+  Amd64CmpXchgReached Amd64PointerCasExamples
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

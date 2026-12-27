@@ -224,4 +224,14 @@ Amd64RawAuthorityExamples.v
 Amd64ProcedureTripTrace.v
 Amd64ReuseAgreementPath.v
 Amd64ReuseAgreement.v
+Amd64ReuseAgreementSite.v
+Amd64CmpXchgIR.v
+Amd64CmpXchg.v
+Amd64CmpXchgAllocated.v
+Amd64CmpXchgPair.v
+Amd64PointerCas.v
+Amd64PointerCasPair.v
+Amd64CmpXchgExamples.v
+Amd64CmpXchgReached.v
+Amd64PointerCasExamples.v
 Extract.v

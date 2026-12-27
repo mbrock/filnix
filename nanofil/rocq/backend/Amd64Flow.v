@@ -120,6 +120,34 @@ Definition immediate_store (suffix : string) (n : Z) (d : lit) (b : string)
   | _, _ => None
   end.
 
+(** A locked compare-and-exchange is one step in this sequential
+    model. It compares the low part of the accumulator with the
+    old memory value and sets flags as for a subtraction in that
+    order. On success it writes the source and leaves the accumulator
+    alone. On failure it loads the old value into the accumulator.
+    The model observes the bytes after the instruction, so it cannot
+    distinguish a write of the old bytes from leaving them in place. *)
+Definition cmpxchg_state (h : havoc) (z : size) (a : Z) (src : gpr) (s : machine) :=
+  let expected := get_reg z RAX s in
+  let old := read_at z (bytes s) a in
+  let t := if old =? expected
+           then set_bytes (write_at z (bytes s) a (get_reg z src s)) s
+           else set_reg z RAX old s in
+  set_flags h (binary_flags BCmp z expected old) t.
+
+Definition locked_exchange (h : havoc) (suffix r : string) (d : lit) (b : string)
+    (s : machine) : flow_result :=
+  match suffix_size suffix, memory_operand (OMem d b) with
+  | Some z, Some addr =>
+      match sized_register z (reg r) with
+      | Some src =>
+          let a := effective_address addr s in
+          if accessible z a s then Some (None, cmpxchg_state h z a src s, []) else None
+      | None => None
+      end
+  | _, _ => None
+  end.
+
 (** These forms extend the straight-line and check instructions.
     An unknown line, a mismatched operand or an unmapped read or
     write stops the execution. *)
@@ -155,6 +183,8 @@ Definition extra_step (rt : linkage) (h : havoc) (l : line) (s : machine) : flow
           else None
       | None => None
       end
+  | Ins "lock cmpxchg" (Some suffix) [OReg r; OMem d b] =>
+      locked_exchange h suffix r d b s
   | Ins "call" None [OPlt (LSym name)] =>
       match call_helper rt name s with
       | Some t => Some (None, t, [(name,s)])
