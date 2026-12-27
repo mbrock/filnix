@@ -1,14 +1,12 @@
-(** A large function can define thousands of temporaries, making
-    repeated scans for duplicate definitions an expensive part of validation.
-    This module speeds up the [[validator]] by counting names once in
-    a [[name-map|name map]], then selecting names that have exactly one definition.
-    It proves that this faster computation gives the same answer as
-    the simpler specification in [Validate](Validate.v).
+(** A large function can define thousands of [[temporary|temporaries]].
+    The [[validator]] checks the class of every operand and counts
+    definitions to find the names that can justify later accesses.
+    Repeated searches through the list of definitions can dominate
+    the time spent compiling a function.
 
-    The original [[single-definition|single-definition]] computation
-    scans every definition for each name, so its work grows quadratically with the definition count.
-    The function [single_definitions_fast] replaces those repeated scans
-    with map lookups, preserving the original order of the selected definitions.
+    This module builds a [[name-map|name map]] for each task. It proves
+    that the faster validator gives the same answer as the simpler
+    specification in [Validate](Validate.v).
     Existing safety proofs continue to use the original specification,
     while the [[extraction|extracted]] program runs the faster validator.
 
@@ -18,7 +16,7 @@
     exactly the original answer, covering all three possible verdicts. *)
 
 From Stdlib Require Import String ZArith List Bool Lia.
-From Nanofil Require Import Term Maps Syntax Cfg Validate.
+From Nanofil Require Import Term Maps Syntax Cfg Validate IndexedEvidence.
 Import ListNotations.
 Open Scope string_scope.
 Open Scope Z_scope.
@@ -96,23 +94,143 @@ Proof.
   destruct (def_count (fst d) (all_defs f)) as [|c]; reflexivity.
 Qed.
 
+(** ## Checking operand classes
+
+    Each use of a [[temporary]] asks for the [[class]] of its first
+    definition. We build one index for the function and use it to check
+    both definitions and operands. The rules for instructions, jumps and
+    [[phi]] nodes come from [Validate](Validate.v). *)
+
+(** The table in [temp_classes_ok] keeps its existing entries. For
+    any other name it records the first definition from the list. *)
+Local Lemma first_class_lookup ds m n :
+  nm_find n (fold_left (fun m d => if nm_mem (fst d) m then m else nm_add (fst d) (snd d) m)
+                       (ds : list (name * class)) m)
+  = match nm_find n m with Some k => Some k | None => lookup n ds end.
+Proof.
+  revert m. induction ds as [|[d k] ds IH]; intros m.
+  - cbn. destruct (nm_find n m); reflexivity.
+  - cbn [fold_left fst snd lookup]. rewrite IH. unfold nm_mem.
+    destruct (nm_find d m) eqn:D; [|rewrite nm_find_add];
+      destruct (name_eqb n d) eqn:E; try reflexivity;
+      apply term_eqb_eq in E; subst n; now rewrite D.
+Qed.
+
+(** Every definition of a name must agree with the first one. *)
+Definition classes_match (classes : nmap class) (defs : list (name * class)) : bool :=
+  forallb (fun d => match nm_find (fst d) classes with
+                    | Some k => class_eqb k (snd d)
+                    | None => false
+                    end) defs.
+
+(** The validator checks all members of a list with the same verdict
+    when the two tests agree on each member. *)
+Local Lemma forallb_pointwise {T : Type} (p q : T -> bool) xs :
+  (forall x, p x = q x) -> forallb p xs = forallb q xs.
+Proof.
+  intros H. induction xs as [|x xs IH]; cbn [forallb]; [reflexivity|now rewrite H, IH].
+Qed.
+
+(** Sharing the index with the operand checks preserves the verdict
+    even if two definitions of the same name disagree. *)
+Local Lemma classes_match_eq defs :
+  classes_match (index_first defs) defs = temp_classes_ok defs.
+Proof.
+  unfold classes_match, temp_classes_ok. apply forallb_pointwise. intros [n k].
+  now rewrite index_first_eq, first_class_lookup, nm_find_empty.
+Qed.
+
+(** A block uses the index for ordinary operands and for the stricter
+    check on inputs to fixed registers. *)
+Definition valid_block_fast (md : module) (f : func) (classes : nmap class) (b : block) : bool :=
+  let find_class := fun n => nm_find n classes in
+  let use := valid_use_by find_class in
+  let fixed := valid_fixed_by find_class use in
+  let preds := preds_of (fn_blocks f) (b_label b) in
+  forallb (valid_phi_by use preds) (b_phis b)
+  && forallb (valid_inst_by md use fixed) (b_insts b)
+  && valid_jump_by f use (b_jump b)
+  && (match b_phis b, preds with _ :: _, [] => false | _, _ => true end).
+
+(** Only temporary operands consult the index. *)
+Local Lemma use_index_eq ds k v :
+  valid_use_by (fun n => nm_find n (index_first ds)) k v = valid_use ds k v.
+Proof.
+  destruct v; [unfold valid_use_by, valid_use; now rewrite index_first_eq|reflexivity|reflexivity].
+Qed.
+
+(** A fixed register requires the exact input class even when a wider
+    temporary would otherwise be an acceptable operand. *)
+Local Lemma fixed_index_eq ds m ins outs :
+  let find_class := fun n => nm_find n (index_first ds) in
+  valid_fixed_by find_class (valid_use_by find_class) m ins outs = valid_fixed ds m ins outs.
+Proof.
+  cbn beta zeta. unfold valid_fixed_by, valid_fixed. destruct (fixed_regs m).
+  f_equal. apply forallb_pointwise. intros [r v]. cbn [snd]. rewrite use_index_eq.
+  destruct v; [now rewrite index_first_eq|reflexivity|reflexivity].
+Qed.
+
+(** Every instruction performs the same operand checks after indexing.
+    Calls and arithmetic operations check their argument lists element by element. *)
+Local Lemma inst_index_eq md ds i :
+  let find_class := fun n => nm_find n (index_first ds) in
+  let use := valid_use_by find_class in
+  valid_inst_by md use (valid_fixed_by find_class use) i = valid_inst md ds i.
+Proof.
+  cbn beta zeta.
+  destruct i as [d k o vs|d o args lw|w off v a|off v a eff|r cl args|r cl args| | |q| |];
+    cbn [valid_inst_by valid_inst]; try reflexivity.
+  - assert (H : forall ks,
+        forallb (fun kv => valid_use_by (fun n => nm_find n (index_first ds)) (fst kv) (snd kv)) (combine ks vs) =
+        forallb (fun kv => valid_use ds (fst kv) (snd kv)) (combine ks vs)).
+    { intro ks. apply forallb_pointwise. intros [c v]. apply use_index_eq. }
+    destruct (op_arg_classes o k); rewrite ?H; reflexivity.
+  - f_equal.
+    + f_equal. apply forallb_pointwise. intros []; apply use_index_eq.
+    + destruct lw; [reflexivity|apply use_index_eq].
+  - destruct (width_value_ok w); now rewrite ?use_index_eq.
+  - now rewrite !use_index_eq.
+  - destruct cl; rewrite ?use_index_eq; try reflexivity;
+      f_equal; apply forallb_pointwise; intro; apply use_index_eq.
+  - rewrite use_index_eq. f_equal. apply forallb_pointwise. intro. apply use_index_eq.
+  - apply use_index_eq.
+  - apply fixed_index_eq.
+Qed.
+
+(** The index also preserves the checks on values entering a block
+    through its phi nodes and leaving it through its jump. *)
+Local Lemma valid_block_fast_eq md f ds b :
+  valid_block_fast md f (index_first ds) b = valid_block md f ds b.
+Proof.
+  unfold valid_block_fast, valid_block. f_equal. f_equal.
+  - f_equal.
+    + apply forallb_pointwise. intros [d k pairs]. cbn [valid_phi_by valid_phi].
+      f_equal. apply forallb_pointwise. intro. apply use_index_eq.
+    + apply forallb_pointwise. intro. apply inst_index_eq.
+  - destruct (b_jump b); cbn [valid_jump_by valid_jump]; rewrite ?use_index_eq; try reflexivity;
+      destruct (fn_ret f); rewrite ?use_index_eq; try reflexivity.
+    f_equal. apply forallb_pointwise. intro. apply use_index_eq.
+Qed.
+
+(** The function checks every block against the same class index. *)
+Local Lemma valid_blocks_fast_eq md f ds bs :
+  forallb (valid_block_fast md f (index_first ds)) bs = forallb (valid_block md f ds) bs.
+Proof. apply forallb_pointwise. intro. apply valid_block_fast_eq. Qed.
+
 (** ## Checking functions and modules
 
-    Finding unique definitions is only one part of checking whether
-    instructions use values and memory proofs correctly throughout a function.
-    The following functions keep those other checks unchanged while
-    feeding them the faster computation's identical list of unique definitions. *)
+    Each function needs its own table of operand classes and sources
+    of memory proofs. We use both tables while checking the function
+    and leave the checks on data and aliases unchanged. *)
 
-(** Collecting reusable proof sources uses [stage_sources_fast] to
-    substitute the faster single-definition list while retaining the original scheduled checks and repeated getters. *)
+(** A second return from setjmp can invalidate earlier checks.
+    The validator leaves the four evidence tables empty in that case.
+    Otherwise it builds a single index for renewal sources and getters. *)
 Definition stage_sources_fast (md : module) (f : func) (doms : nmap (Z * Z)) : src :=
   if setjmp_func f then mkSrc [] [] [] [] else
   let once := single_definitions_fast f in
-  mkSrc (flat_map (fun b => flat_map (fun i => match renew_source once i with
-                                               | Some r => [r]
-                                               | None => []
-                                               end) (b_insts b)) (fn_blocks f))
-        once (ahead_justified f once) (repeated_getters md f doms once).
+  let index := index_first once in
+  collect_sources once (fun n => nm_mem n index) md f doms.
 
 (** Checking a function's proof evidence uses [stage_func_fast], which
     combines the faster source collection with unchanged limit-use and cycle-poll checks. *)
@@ -121,11 +239,12 @@ Definition stage_func_fast (md : module) (f : func) (doms : nmap (Z * Z)) : bool
 
 (** A valid function must still use correctly typed values, place
     definitions before their uses, and justify memory accesses with suitable checks.
-    The function [valid_func_fast] retains all those tests while using
-    the faster duplicate count to collect reusable proof sources. *)
+    The function [valid_func_fast] builds one class index for all
+    blocks, including blocks that have no reusable proof sources. *)
 Definition valid_func_fast (md : module) (f : func) : bool :=
   let bs := fn_blocks f in
   let defs := temp_defs f in
+  let classes := index_first defs in
   match bs, block_intervals bs with
   | [], _ | _, None => false
   | entry :: _, Some doms =>
@@ -139,12 +258,12 @@ Definition valid_func_fast (md : module) (f : func) : bool :=
          end
       && negb (extended_crosses f)
       && no_dups (map b_label bs)
-      && temp_classes_ok defs
+      && classes_match classes defs
       && negb (existsb (fun b => mem (b_label entry) (succ_labels (b_jump b))) bs)
       && proof_class_defs f
       && definitions_dominate f doms
       && valid_locals f
-      && forallb (valid_block md f defs) bs
+      && forallb (valid_block_fast md f classes) bs
       && (negb (module_checked md) || stage_func_fast md f doms)
   end.
 
@@ -176,7 +295,9 @@ Lemma stage_sources_fast_eq : forall md f doms,
   stage_sources_fast md f doms = stage_sources md f doms.
 Proof.
   intros md f doms. unfold stage_sources_fast, stage_sources.
-  rewrite single_definitions_fast_eq. reflexivity.
+  destruct (setjmp_func f); [reflexivity|].
+  rewrite single_definitions_fast_eq. apply collect_sources_eq.
+  intros n. unfold nm_mem, once_has. now rewrite index_first_eq.
 Qed.
 
 Lemma stage_func_fast_eq : forall md f doms,
@@ -186,14 +307,14 @@ Proof.
   rewrite stage_sources_fast_eq. reflexivity.
 Qed.
 
-(** Every function receives the same Boolean verdict under both
-    implementations, as [valid_func_fast_eq] proves after replacing the faster evidence stage by its specification. *)
+(** The two validators agree on each function because the class checks
+    and the evidence pass agree separately. *)
 Theorem valid_func_fast_eq : forall md f, valid_func_fast md f = valid_func md f.
 Proof.
   intros md f. unfold valid_func_fast, valid_func.
   destruct (fn_blocks f) as [|entry bs]; [reflexivity|].
   destruct (block_intervals (entry :: bs)) as [doms|]; [|reflexivity].
-  rewrite stage_func_fast_eq. reflexivity.
+  rewrite classes_match_eq, valid_blocks_fast_eq, stage_func_fast_eq. reflexivity.
 Qed.
 
 Lemma valid_items_fast_eq : forall md, valid_items_fast md = valid_items md.

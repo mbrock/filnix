@@ -215,3 +215,19 @@ Proof.
   rewrite IH, lookup_app, nm_find_add. simpl.
   destruct (lookup k (rev ps)); [reflexivity|]. destruct (name_eqb k k'); reflexivity.
 Qed.
+
+(** Some compiler tables use the first entry for a name even if a later
+    entry disagrees. The function [index_first] inserts the pairs in
+    reverse order so that the first entry wins. *)
+Definition index_first {A : Type} (ps : list (name * A)) : nmap A :=
+  nm_of_list (rev_append ps []).
+
+(** A search in the index gives the same answer as a search from the
+    head of the original list, even when names repeat. *)
+Lemma index_first_eq {A : Type} (k : name) (ps : list (name * A)) :
+  nm_find k (index_first ps) = lookup k ps.
+Proof.
+  unfold index_first, nm_of_list.
+  rewrite nm_find_fold_add, rev_append_rev, app_nil_r, rev_involutive, nm_find_empty.
+  destruct (lookup k ps); reflexivity.
+Qed.

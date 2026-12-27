@@ -287,19 +287,20 @@ Definition temp_classes_ok (defs : list (name * class)) : bool :=
     memory-access proofs and function-call proofs. *)
 Definition proof_class (k : class) : bool := match k with A | F => true | _ => false end.
 
-(** Given the temporary-class table classes, a required [[class]] k, and
-    an operand value v, [valid_use] tests whether an instruction or jump
-    may read v at class k. A [[proof]], floating-point, or pointer
+(** An instruction or jump uses [valid_use_by] to check whether it may
+    read an operand at [[class]] k. For a [[temporary]], [find_class]
+    gives the class of its first definition.
+    A [[proof]], floating-point, or pointer
     temporary may be read only at its own class, while a 64-bit long
     integer temporary may also be read as a 32-bit word. Integer and
     floating-point constants are allowed for non-proof classes when their
     bit patterns fit the class modulus, whereas global symbols are
     rejected here because only a pointer `copy` instruction may read a
     symbol directly in [valid_inst]. *)
-Definition valid_use (classes : list (name * class)) (k : class) (v : value) : bool :=
+Definition valid_use_by (find_class : name -> option class) (k : class) (v : value) : bool :=
   match v with
   | Tmp n =>
-      match lookup n classes with
+      match find_class n with
       | None => false
       | Some k0 =>
           if proof_class k || proof_class k0 then class_eqb k k0
@@ -314,6 +315,12 @@ Definition valid_use (classes : list (name * class)) (k : class) (v : value) : b
       else negb (proof_class k)
   | Global _ => false
   end.
+
+(** The specification searches the class list in order. We specialize
+    the rule here so proofs can unfold [valid_use] directly to its
+    cases. The compiler supplies a [[name-map|name map]] instead. *)
+Definition valid_use (classes : list (name * class)) (k : class) (v : value) : bool :=
+  Eval cbv beta delta [valid_use_by] in valid_use_by (fun n => lookup n classes) k v.
 
 (** ## Ops
 
@@ -601,15 +608,14 @@ Fixpoint ordered_subset (rs ws : list fixed_reg) {struct ws} : bool :=
       end
   end.
 
-(** Given a temporary-class table classes, a fixed-register instruction
-    m, its inputs ins, and its outputs outs, [valid_fixed] checks the
-    rules of valid_inst/2 for `asm_fixed` (docs/asm-fixed.md). The inputs
-    name exactly the registers that m reads, in order, and each is a
-    class [W] operand; a temporary input must have been defined at [W]
-    itself, not at [L], because m reads only the low 32 bits. The outputs
-    name registers that m writes, in order and at most once each, and
-    define distinct temporaries named by atoms. *)
-Definition valid_fixed (classes : list (name * class)) (m : fixed_op)
+(** A fixed-register instruction must list exactly the registers it
+    reads, in order. The function [valid_fixed_by] checks that each
+    input has class [W]. It also checks that a temporary was defined
+    at [W] because the instruction reads only the low 32 bits. The
+    outputs name registers that the instruction writes, in order and
+    at most once each, and define distinct temporaries named by atoms. *)
+Definition valid_fixed_by (find_class : name -> option class)
+    (use : class -> value -> bool) (m : fixed_op)
     (ins : list (fixed_reg * value)) (outs : list (fixed_reg * name)) : bool :=
   let (reads, writes) := fixed_regs m in
   (length ins =? length reads)%nat
@@ -617,25 +623,33 @@ Definition valid_fixed (classes : list (name * class)) (m : fixed_op)
   && ordered_subset (map fst outs) writes
   && forallb (fun ro => match snd ro with TAtom _ => true | _ => false end) outs
   && no_dups (map snd outs)
-  && forallb (fun rv => valid_use classes W (snd rv)
+  && forallb (fun rv => use W (snd rv)
                         && match snd rv with
-                           | Tmp n => match lookup n classes with Some W => true | _ => false end
+                           | Tmp n => match find_class n with Some W => true | _ => false end
                            | _ => true
                            end) ins.
 
-(** Given a module, a temporary-class table, and an instruction,
-    [valid_inst] checks that the instruction is well formed and reads
+(** A fixed register requires the exact class of each temporary in
+    addition to the usual operand check. *)
+Definition valid_fixed (classes : list (name * class)) (m : fixed_op)
+    (ins : list (fixed_reg * value)) (outs : list (fixed_reg * name)) : bool :=
+  Eval cbv beta delta [valid_fixed_by] in
+    valid_fixed_by (fun n => lookup n classes) (valid_use classes) m ins outs.
+
+(** Given a module, operand checks, and an instruction,
+    [valid_inst_by] checks that the instruction is well formed and reads
     every operand at an allowed [[class]] via [valid_use]. It verifies
     operation parameters and result classes with [valid_op] and
     [op_result_ok], checks memory store effects, and matches direct calls
     against [func_sig]. *)
-Definition valid_inst (md : module) (classes : list (name * class)) (i : inst) : bool :=
-  let use := valid_use classes in
+Definition valid_inst_by (md : module) (use : class -> value -> bool)
+    (fixed : fixed_op -> list (fixed_reg * value) -> list (fixed_reg * name) -> bool)
+    (i : inst) : bool :=
   match i with
   | Loc file _ => match file with TAtom _ => true | _ => false end
   | Touch q => use A (Tmp q)
   | Fence => true
-  | AsmFixed m ins outs => valid_fixed classes m ins outs
+  | AsmFixed m ins outs => fixed m ins outs
   | LocalAlloc _ size => (0 <=? size) && (size <=? 2 ^ 31 - 1)
   | Flight _ o args lw =>
       match o, args with
@@ -684,40 +698,55 @@ Definition valid_inst (md : module) (classes : list (name * class)) (i : inst) :
   | RawCall _ callee args => use F callee && forallb (fun a => use (arg_class a) (arg_value a)) args
   end.
 
-(** Given a function f, a temporary-class table classes, and a jump j,
-    [valid_jump] checks that all target labels belong to f, that a
+(** The specification checks each instruction against the same class
+    list, including any operands bound to fixed registers. *)
+Definition valid_inst (md : module) (classes : list (name * class)) (i : inst) : bool :=
+  Eval cbv beta delta [valid_inst_by] in
+    valid_inst_by md (valid_use classes) (valid_fixed classes) i.
+
+(** Given a function f, an operand check, and a jump j,
+    [valid_jump_by] checks that all target labels belong to f, that a
     conditional branch reads its condition as a 32-bit word, and that a
     return instruction matches the return type of f. *)
-Definition valid_jump (f : func) (classes : list (name * class)) (j : jump) : bool :=
+Definition valid_jump_by (f : func) (use : class -> value -> bool) (j : jump) : bool :=
   let exists_ t := mem (edge_label t) (labels f) in
   match j with
   | JGoto t => exists_ t
-  | JBranch v t1 t2 => valid_use classes W v && exists_ t1 && exists_ t2
+  | JBranch v t1 t2 => use W v && exists_ t1 && exists_ t2
   | JRet v =>
       match fn_ret f with
-      | RClass k => valid_use classes k v
-      | RData => valid_use classes P v
+      | RClass k => use k v
+      | RData => use P v
       | _ => false
       end
   | JRets vs =>
       match fn_ret f with
       | RTuple ks => (length ks =? length vs)%nat
-                     && forallb (fun kv => valid_use classes (fst kv) (snd kv)) (combine ks vs)
+                     && forallb (fun kv => use (fst kv) (snd kv)) (combine ks vs)
       | _ => false
       end
   | JRetVoid => match fn_ret f with RVoid => true | _ => false end
   | JUnreachable => true
   end.
 
-(** Given a temporary-class table classes, a block's predecessor list
-    preds, and a [[phi]] node ph, [valid_phi] checks that the incoming
+(** The specification looks up branch conditions and return values in
+    the function's class list. *)
+Definition valid_jump (f : func) (classes : list (name * class)) (j : jump) : bool :=
+  Eval cbv beta delta [valid_jump_by] in valid_jump_by f (valid_use classes) j.
+
+(** Given an operand check, a block's predecessor list
+    preds, and a [[phi]] node ph, [valid_phi_by] checks that the incoming
     labels of ph match preds as a set and that every incoming value is read
     at the class of ph. *)
-Definition valid_phi (classes : list (name * class)) (preds : list name) (ph : phi) : bool :=
+Definition valid_phi_by (use : class -> value -> bool) (preds : list name) (ph : phi) : bool :=
   match ph with
   | Phi _ k pairs =>
-      sets_eqb (map fst pairs) preds && forallb (fun pv => valid_use classes k (snd pv)) pairs
+      sets_eqb (map fst pairs) preds && forallb (fun pv => use k (snd pv)) pairs
   end.
+
+(** The specification checks incoming values against the class list. *)
+Definition valid_phi (classes : list (name * class)) (preds : list name) (ph : phi) : bool :=
+  Eval cbv beta delta [valid_phi_by] in valid_phi_by (valid_use classes) preds ph.
 
 (** Given a module md, a function f, a temporary-class table classes, and a
     [[block]] b, [valid_block] checks all [[phi]] nodes, instructions, and
@@ -1292,13 +1321,11 @@ Definition half_known (bd : bound) (lo hi d0 lo1 hi1 : Z) : bool :=
   near_offset e && near_offset f && (hi - lo <=? 2 ^ 62) &&
   match bd with Upper => 0 <=? e | Lower => f <=? 0 end.
 
-(** Later [[reuse]] instructions can derive a new access proof from an
-    earlier check when both the earlier proof and its pointer are defined
-    only once in the function. Given an instruction, [renew_source]
-    returns that [[renew-source|renew source]]—its proof name, pointer
-    name, byte bounds, and alignment—whenever the instruction is a
-    qualifying check. *)
-Definition renew_source (once : list (name * def)) (i : inst) : option (name * (name * Z * Z * Z)) :=
+(** A later access can use an earlier [[check]] only if both its
+    pointer and its proof have a [[single-definition|single definition]].
+    The predicate [unique] tests each name. The compiler supplies a
+    [[name-map|name map]] for this test. *)
+Definition renew_source_by (unique : name -> bool) (i : inst) : option (name * (name * Z * Z * Z)) :=
   match i with
   | Let q1 A o args =>
       let src := match o, args with
@@ -1309,11 +1336,16 @@ Definition renew_source (once : list (name * def)) (i : inst) : option (name * (
                  end in
       match src with
       | Some (p, lo, hi, al) =>
-          if once_has once q1 && once_has once p then Some (q1, (p, lo, hi, al)) else None
+          if unique q1 && unique p then Some (q1, (p, lo, hi, al)) else None
       | None => None
       end
   | _ => None
   end.
+
+(** The specification searches the list of single definitions to
+    decide whether a check qualifies as a [[renew-source|renewal source]]. *)
+Definition renew_source (once : list (name * def)) (i : inst) : option (name * (name * Z * Z * Z)) :=
+  Eval cbv beta delta [renew_source_by] in renew_source_by (once_has once) i.
 
 (** Given the table of [[renew-source|renew sources]] srcs, the
     single-definition table once, a target pointer p with span lo to hi and
@@ -1691,15 +1723,13 @@ Definition local_global (md : module) (g : name) : bool :=
       end
   end.
 
-(** Given a module md, a function f, its dominator intervals doms, and its
-    single-definition table once, [repeated_getters] finds every
-    single-definition [[getter]] instruction in a reachable block that
-    copies a [local_global] symbol g and is [[dominance|dominated]] by an
-    earlier copy of g. Because the earlier getter has already initialized
-    and resolved g, the [[evidence-pass|evidence pass]] preserves existing
-    [[live-fact|live facts]] across these [[repeated-getter|repeated getters]]. *)
-Definition repeated_getters (md : module) (f : func) (doms : nmap (Z * Z))
-    (once : list (name * def)) : list (name * name) :=
+(** A [[getter]] loads a global address. When a previous getter of
+    the same local symbol [[dominance|dominates]] this one, the
+    earlier instruction has already initialized and resolved the symbol.
+    The [[evidence-pass|evidence pass]] can preserve [[live-fact|live facts]]
+    across the second getter if its destination has only one definition. *)
+Definition repeated_getters_by (md : module) (f : func) (doms : nmap (Z * Z))
+    (unique : name -> bool) : list (name * name) :=
   let sites := flat_map (fun b =>
                            snd (fold_left (fun (acc : Z * list (name * Z * name * name)) (i : inst) =>
                                              let (j, ss) := acc in
@@ -1711,12 +1741,18 @@ Definition repeated_getters (md : module) (f : func) (doms : nmap (Z * Z))
                         (fn_blocks f) in
   flat_map (fun s =>
               let '(l, i, d, g) := s in
-              if once_has once d && is_reachable doms l &&
+              if unique d && is_reachable doms l &&
                  existsb (fun s1 => let '(l1, i1, _, g1) := s1 in
                                     name_eqb g1 g &&
                                     (if name_eqb l1 l then i1 <? i
                                      else dominates doms l1 l)) sites
               then [(d, g)] else []) sites.
+
+(** The specification uses the same list of single definitions to
+    identify [[repeated-getter|repeated getters]] and renewal sources. *)
+Definition repeated_getters (md : module) (f : func) (doms : nmap (Z * Z))
+    (once : list (name * def)) : list (name * name) :=
+  Eval cbv beta delta [repeated_getters_by] in repeated_getters_by md f doms (once_has once).
 
 (** ## The evidence pass
 
