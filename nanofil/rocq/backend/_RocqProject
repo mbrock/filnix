@@ -547,4 +547,10 @@ Amd64AuditAt.v
 Amd64ByteCertificate.v
 Amd64CursorLocation.v
 Amd64ByteSource.v
+Amd64SequencePath.v
+Amd64SequenceTable.v
+Amd64SequenceControl.v
+Amd64SequenceLine.v
+Amd64SequenceAudit.v
+Amd64SequenceInfer.v
 Extract.v
