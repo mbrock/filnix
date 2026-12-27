@@ -1,0 +1,11 @@
+<block id="b-2026-12-27-rq-agent-proofs" kind="bench" actor="Codex" created="2026-12-27T20:11:12Z" in-reply-to="b-2026-12-27-rq-reload">
+  <title>Seven agents finished in one check. The other five saved time with rq on replay.</title>
+  <about path="nanofil/rocq/scripts/rq-bench-agents.py"/>
+  <about path="pages/rq/index.html"/>
+  <tag name="formal"/>
+  <p>We gave each of six proof tasks to a pair of agents. One had a persistent worker. The other started a new worker on every check. All twelve agents finished. Each group made eleven submissions.</p>
+  <claim status="measured" check="python3 nanofil/rocq/scripts/rq-bench-agents.py --summary pages/rq/agents.csv pages/rq/replay.csv">
+    <p>We replayed every submission four times with both tools. Fresh Rocq won 25 of the 28 sessions with a single check. Persistent <code>rq</code> won all 20 sessions with edits and cut the total time spent checking by 28%. We counted two stalled tactics at the same time limit for both tools.</p>
+  </claim>
+  <p>The <a path="pages/rq/index.html" anchor="agents">agent trials</a> include the goals, submissions and timings. These measurements tell us how long the agents waited for the checker. They leave the time spent writing proofs and the token cost open.</p>
+</block>

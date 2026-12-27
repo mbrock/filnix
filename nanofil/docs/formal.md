@@ -7,14 +7,19 @@ out a worse outcome, an access that proceeds without permission.
 The theorem starts at a valid call with a ready runtime.
 
 [Does nanofil prove GIMSO?](https://filnix.org/gimso/) follows that
-argument into the ordinary Fil-C backend. Rocq
-[locates the instructions for each raw access](../rocq/backend/Amd64CompiledAccess.v)
-reached in a frame without a deferred trap. It also proves how
-[full and half guards](../rocq/backend/Amd64Compiled.v) execute given
-matching pointers and headers.
-The [scope of the AMD64 proofs](gallina-backend.md) describes the
-additional hypotheses for loads, stores and runtime calls. Proving
-that all native executions maintain these hypotheses remains open.
+argument into the ordinary Fil-C backend. The
+[compiler theorem](../rocq/backend/Amd64NativeGuarantee.v) also works
+backwards from an attempted AMD64 access. A machine that reaches a
+paired heap operation has passed the tests its guard emits on that
+visit. The proof covers attempts that fault before producing a result.
+A half check still needs evidence for the bound it omits.
+
+For two compiled functions, Rocq
+[follows the caller's capability](../rocq/backend/Amd64NativeCaller.v)
+through the prologue to every payload operand. The
+[scope of the AMD64 proofs](gallina-backend.md) describes the caller
+assumptions and the contracts for runtime helpers. Proving that all
+native executions maintain these assumptions remains open.
 
 The plan below extends [campaign.md](campaign.md). We began it in
 November 2026 and record the results of each campaign in this guide.
@@ -96,7 +101,7 @@ an argument about the index.
 | --- | --- | --- |
 | Soundness of checking | A run of a validated checked module from a ready state avoids `Unchecked`. | [Campaign 3](../rocq/theories/soundness/Soundness.v) proves this for the IR. |
 | Transformation correctness | The output of a pass refines its input’s observations. | Individual passes have [proofs](../rocq/backend/ChecksProof.v) and differential tests. Whole-pipeline refinement remains open. |
-| Implementation correctness | Native execution implements the IR semantics. | Rocq covers [specific AMD64 instruction sequences](../rocq/backend/Amd64Gimso.v). Whole programs and the runtime remain open. |
+| Implementation correctness | Native execution implements the IR semantics. | Rocq covers [guarded accesses](../rocq/backend/Amd64NativeGuarantee.v) and [agreement for a loop](../rocq/backend/Amd64ProcedureLoopIR.v). Whole programs and the runtime remain open. |
 | Trap freedom | A given program cannot panic on any input its entry contract allows. | The [GNU Hello proof](hello-glibc.md) works over the linked IR and its runtime contracts. |
 
 The central safety theorem concerns checked Fil-C IR. It includes

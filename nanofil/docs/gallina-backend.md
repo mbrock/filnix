@@ -70,7 +70,7 @@ the binary round trip and rejection at validation.
 
 ## What the assembly proofs cover
 
-The [compiler theorem](../rocq/backend/Amd64CompiledAccess.v) starts with
+The [compiler theorem](../rocq/backend/Amd64NativeGuarantee.v) starts with
 either register-allocating entry point. The compiler builds the
 assembly a piece at a time. If every piece succeeds, Rocq identifies
 the final IR, shows that it passes validation and relates its functions
@@ -84,6 +84,22 @@ the exact bytes, rights and alignment. The compiler theorem locates
 the corresponding instructions in the output, including the stack
 code for functions that use `setjmp`. The check can sit next to the
 access or supply evidence that a later access reuses.
+
+We can also start with the assembly, even in a block that no IR run
+visits. The [classification](../rocq/backend/Amd64StaticUses.v) covers
+every raw access in a validated, successfully emitted function. It
+identifies an adjacent heap or local check, or the live fact that
+supplies the pointer for a reused check.
+
+For an adjacent heap check, the
+[machine proof](../rocq/backend/Amd64NativeUses.v) works backwards
+from an attempted operation in either the register or stack code.
+It recovers the comparisons that ran on that visit. For a full check,
+the [conditions on registers and header bytes](../rocq/backend/Amd64NativePolicy.v)
+are equivalent to [IR permission](../rocq/backend/Amd64NativeObject.v)
+when the header represents the same object. For a half check we also
+need evidence from a previous visit. A [permitted load can still
+fault](../rocq/backend/Amd64LoopAttemptExamples.v) on an unmapped byte.
 
 Suppose two adjacent instructions check a pointer temporary and
 use that check at offset zero. For functions on the register-allocated
@@ -110,6 +126,17 @@ do when the array is missing, marking is active or the operation is
 atomic. The [pointer walkthrough](https://filnix.org/checked-access/)
 lets you step through the ordinary store and load.
 
+The [ordinary store](../rocq/backend/Amd64PointerStoreAttempt.v)
+writes the lower bound to the shadow array before it writes the
+address. To identify both destinations with the original checked
+pointer, the saved pointer must survive the helper calls. To
+recover full bounds at the primary write we also need the header
+to remain intact. The proof states where control may enter the
+sequence. The [integer compare-and-swap](../rocq/backend/Amd64CmpXchgReached.v)
+uses a locked memory instruction. The
+[pointer version](../rocq/backend/Amd64PointerCasReached.v) passes
+the checked address and lower bound to a runtime helper.
+
 A separate argument
 [recovers the earlier check](../rocq/backend/Amd64ReuseReach.v) for a
 reused proof and [follows the access](../rocq/backend/Amd64ReusedFunction.v)
@@ -134,9 +161,18 @@ or a stack alarm. With the object, caller and thread fixed, Rocq
 for every 64-bit address. It checks permission at each payload read,
 including the first read when the second check fails.
 
-You can compile the same input and run it on Linux with the system C
-compiler. The second test exercises a pointer store, a reload and a
-dereference.
+A [second proof](../rocq/backend/Amd64NativeCaller.v) lets the caller
+choose the object, the memory contents and the address. It assumes
+that mapped addresses lie below `2^48`, that the lower word and
+header represent the IR capability, and that the prologue's stack
+writes miss the header. Every attempted payload access through
+`%rax` has permission from that original capability. This applies to
+both the two loads and a function that stores a word and reads its
+fourth byte. It requires no assumption that the functions return.
+
+You can compile the same two-load input and run it on Linux with the
+system C compiler. The other tests exercise a pointer store and reload,
+compare-and-swap, and a loop with a poll on its back edge.
 
 ```sh
 out=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-backend.backendBuild)
@@ -145,6 +181,8 @@ tests=nanofil/rocq/backend/tests
 "$backend" compile-allocated --checks=combined "$tests/read-back.ir"
 BACKEND="$backend" bash "$tests/gimso.sh"
 BACKEND="$backend" bash "$tests/round-trip.sh"
+BACKEND="$backend" bash "$tests/exchange.sh"
+BACKEND="$backend" bash "$tests/count-down.sh"
 ```
 
 With no `--checks` argument, `compile-allocated` uses the reference
@@ -164,13 +202,22 @@ with the IR and checks
 in the assembly trace. In one case the address survives a store
 and a reload, but the missing capability stops the final read.
 
-In a Rocq development shell, you can reproduce the observations on both
+The [loop walkthrough](https://filnix.org/loop-check/) compares two
+visits to the same store. With the poll byte clear,
+[Rocq proves agreement](../rocq/backend/Amd64ProcedureLoopIR.v) for
+every initial count in the example's machine state. If the first
+poll makes the object read-only, [a second attempt is
+impossible](../rocq/backend/Amd64TraceCount.v) even in an unfinished
+trace.
+
+In a Rocq development shell, you can reproduce the observations on all three
 pages. Each command also compares the assembly from Rocq with the
 extracted compiler’s output, allowing the driver’s final GNU stack note.
 
 ```sh
 python3 nanofil/rocq/scripts/gimso-traces.py --check --backend "$backend"
 python3 nanofil/rocq/scripts/access-traces.py --check --backend "$backend"
+python3 nanofil/rocq/scripts/loop-traces.py --check --backend "$backend"
 ```
 
 ## Differential tests
@@ -1676,12 +1723,12 @@ mean frame went from 483 to 159 bytes and the largest from 84 KB to
     (`imm32_congruent`, `imm32_add_mod_sound`, `imm32_sub_lea_w_sound`,
     `imm32_sub_lea_l_sound`), and executable `valid_alloc` acceptance
     and rejection examples.
-  - *Outside `RegsProof.v`.* Extraction of `rblock` use/def/call
-    metadata from fused instructions (`pinst_uses`, `pinst_defs`,
-    `pinst_call`, `build_eblock`), discharge of `cfg_trace_slot_ok`
-    from `FrameSlots.temp_slots`, and machine semantics for non-move
-    x86-64 body instructions are not mechanized; they are guarded by
-    `tests/regs.sh` under `FUGC_SCRIBBLE=1 FUGC_VERIFY=1`.
+  - *Outside `RegsProof.v`.* A whole-function proof still needs to
+    connect use, definition and call metadata to each instruction's
+    effects and justify the frame slots along every path. The
+    [assembly proofs](#what-the-assembly-proofs-cover) cover individual
+    operations and selected complete functions. The runtime tests in
+    `tests/regs.sh` run with `FUGC_SCRIBBLE=1 FUGC_VERIFY=1`.
 - **Behavioural gate.** `compile` and `compile-promoted` keep their
   byte-identity gates unchanged. `tests/regs.sh` (run with
   `FUGC_SCRIBBLE=1 FUGC_VERIFY=1` in the `nanofil-backend` check,

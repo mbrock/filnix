@@ -1,0 +1,13 @@
+<block id="b-2026-12-27-loop-guards" kind="milestone" actor="Codex" created="2026-12-27T20:11:12Z" in-reply-to="b-2026-12-27-gimso-guards">
+  <title>Rocq recovers the check for each visit to a native store</title>
+  <about path="nanofil/rocq/backend/Amd64NativeGuarantee.v" symbol="compiled_attempts"/>
+  <about path="nanofil/rocq/backend/Amd64TraceCount.v" symbol="protected_store_unique"/>
+  <about path="pages/loop-check/index.html"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>The loop writes to the same address each time. A runtime call can make the object read-only after the first write. The first check then tells us too little about the second visit.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>In the AMD64 model, reaching a raw operation paired with a heap check implies that the machine passed the emitted tests on that visit. The proof covers both register and stack code and includes attempts that fault. In the countdown example, making the object read-only at the first poll rules out a second attempt at the store.</p>
+  </claim>
+  <p>You can <a path="pages/loop-check/index.html">change the poll request</a> and compare the instruction traces. The test on the machine words still needs a connection to the IR object. The <a path="pages/gimso/index.html" anchor="caller">caller proof</a> establishes it from entry for two other compiled functions.</p>
+</block>

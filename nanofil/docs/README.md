@@ -15,6 +15,9 @@ bad index but can never perform an unchecked access.
 - [What does it take to store one pointer?](https://filnix.org/checked-access/)
   follows a pointer through a store and a load. You can turn on marking
   and see what the compiler saves across a call to the collector.
+- [Why check the same pointer twice?](https://filnix.org/loop-check/)
+  shows a loop that writes to one address. You can make the runtime
+  revoke write permission between visits to the same instruction.
 - [The nanofil compiler in Rocq](gallina-backend.md) shows how to build
   the native compiler and inspect the IR and assembly for a loop.
 - [The playground](https://filnix.org/nanofil/play/#sum) compiles the same
@@ -44,6 +47,8 @@ bad index but can never perform an unchecked access.
 
 - [How much time does rq save?](https://filnix.org/rq/) compares
   persistent sessions with fresh checks of the same proof edits.
+  The [agent trials](https://filnix.org/rq/#agents) include every
+  attempt, even the proofs that passed on the first try.
 - [The formal campaign](formal.md): checks removed only where a
   machine-checked proof says they cannot fire; the plan, campaign by
   campaign, and what is built.
