@@ -29,7 +29,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AllocatedPointerStore Amd64AllocatedAtomicLoad Amd64AllocatedExamples \
   Amd64BlockNames Amd64AllocatedAtomicStore Amd64AllocatedState Amd64AllocatedLayout \
   Amd64AllocatedSpill Amd64Survives Amd64FlightAdd Amd64FlightIndex Amd64FlightSub Amd64FlightPair Amd64AllocatedOrigin \
-  Amd64PanicLink Amd64Poll Amd64Lowering Amd64AllocatedPool \
+  Amd64PanicLink Amd64Poll Amd64FullCheck Amd64FullCheckSemantics Amd64FullCheckReached \
+  Amd64Lowering Amd64AllocatedPool \
   Amd64AllocatedFrame Amd64AllocatedDefs \
   Amd64ProofSources Amd64ProofMaps Amd64ProofPrefix Amd64Setjmp Amd64AllocatedFailure \
   Amd64FlightFailure Amd64FunctionStore Amd64FunctionStoreExamples Amd64AllocatedChoice \

@@ -26,6 +26,10 @@ Definition guard_name b k :=
   match pending_check (b_insts b) k with
   | Some (Let _ A (Check _ _ _ _) _) => "check"
   | Some (Let _ A (CheckAhead _ _ _ _ _) _) => "ahead"
+  | Some (Let _ A (Renew _ _ _ _) _) => "renew"
+  | Some (Let _ A (RenewHull _ _ _ _) _) => "renew_hull"
+  | Some (Let _ A (RenewIf _ _ _ _) _) => "renew_if"
+  | Some (Let _ A (CheckLimit _ _ _ _) _) => "check_limit"
   | Some (Let _ A (HalfCheck Lower _ _ _ _) _) => "lower"
   | Some (Let _ A (HalfCheck Upper _ _ _ _) _) => "upper"
   | Some (Let _ A (CheckLocal _ _ _ _ _) _) => "local"

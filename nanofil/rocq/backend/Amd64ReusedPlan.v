@@ -42,7 +42,7 @@ Lemma lowered_block sy f pl b :
       Some code /\
     In pb (pl_blocks pl) /\ pb_label pb = b_label b /\
     forall fi, In fi code ->
-      (forall payload, lower_inst sy payload fi = Some (PInst fi)) ->
+      (forall payload reads, lower_inst sy payload reads fi = Some (PInst fi)) ->
       In (PInst fi) (pb_insts pb).
 Proof.
   unfold lower_function. intros Done Block.

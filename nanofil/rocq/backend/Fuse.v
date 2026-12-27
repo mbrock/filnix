@@ -1,16 +1,13 @@
-(** Fusion, the first step of the Fil-C backend (filc_amd64.pl's
-    `fused_blocks/5`): each check of the checked IR and the raw
-    access after it, which reads the check's proof, become one
-    instruction at one index, the access now at the checked pointer
-    itself. A proof is then a register value and needs no frame
-    slot. A later access under the same proof is `reused`, with no
-    check; a function check fuses with its raw call.
+(** Fusion combines a capability check with the first raw
+    access that reads its proof. The resulting instruction
+    uses the checked pointer directly. Later accesses can
+    reuse the proof without reserving a frame slot for it.
 
-    A [[half_check]] uses an earlier proof to justify testing only
-    one bound. The [[validator]] checks that proof before fusion, so
-    the instruction needs only the pointer to the current access.
-    Fusion still refuses renewed and limit checks, accesses without
-    checks and pointer arithmetic outside a flight. *)
+    A [[half_check|half check]] needs only one comparison
+    because an earlier proof justifies the other bound.
+    For a [[renew|renewal]], a guarded renewal or a hoisted
+    limit, the backend emits a full check at the current
+    address. It still accepts only accesses with a proof. *)
 
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Validate Maps Cfg.
@@ -18,17 +15,29 @@ From Backend Require Import Plan.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** ## Before fusion *)
+(** ## Before fusion
 
-(** As `without_locs/2` and `ahead_as_check/2`: the instructions ins
-    without their source positions, each `check_ahead` now the
-    `check` of its whole range, whose early bytes are tested with the
-    access's own. *)
+    A [[check_ahead|scheduled check]] covers its whole span.
+    When we replace a renewal by a full check, the pointer
+    belongs to the new access. Its address can differ from
+    the one in the earlier proof. *)
+
+Definition prepared_check (i : inst) : inst :=
+  match i with
+  | Let q A (CheckAhead lo hi r al _) args => Let q A (Check lo hi r al) args
+  | Let q A (Renew lo hi r al) [Tmp _; p]
+  | Let q A (RenewHull lo hi r al) [Tmp _; Tmp _; p]
+  | Let q A (RenewIf lo hi r al) [p; Tmp _]
+  | Let q A (CheckLimit lo hi r al) [p; Tmp _] => Let q A (Check lo hi r al) [p]
+  | _ => i
+  end.
+
+(** We discard source locations before looking for adjacent
+    checks and accesses. *)
 Definition prepared_insts (ins : list inst) : list inst :=
   flat_map (fun i => match i with
                      | Loc _ _ => []
-                     | Let q A (CheckAhead lo hi r al _) ps => [Let q A (Check lo hi r al) ps]
-                     | _ => [i]
+                     | _ => [prepared_check i]
                      end) ins.
 
 (** A block before fusion. *)

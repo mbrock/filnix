@@ -158,7 +158,8 @@ Qed.
 
 Definition reports_side tag found :=
   match tag with
-  | "check" | "ahead" => test_side found = None
+  | "check" | "ahead" | "renew" | "renew_hull" | "renew_if" | "check_limit" =>
+      test_side found = None
   | "lower" => test_side found = Some Lower
   | "upper" => test_side found = Some Upper \/ test_side found = None
   | _ => False

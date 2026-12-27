@@ -25,9 +25,10 @@ Local Open Scope nat_scope.
 
 (** ## The name of a heap test
 
-    A full check and a [[check_ahead|check ahead]] emit
-    the same guard. A half check names the bound that the
-    machine tests at this site. *)
+    Several IR checks emit the same full guard. The report
+    gives the original operation, including the particular
+    kind of [[renew|renewal]]. A half check names the bound
+    that the machine tests at this site. *)
 
 Inductive reported_test (q : name) (v : value) (n : Z) (r : rights) (al : Z)
     : option bound -> inst -> string -> Prop :=
@@ -35,6 +36,14 @@ Inductive reported_test (q : name) (v : value) (n : Z) (r : rights) (al : Z)
     (Let q A (Check 0 n r al) [v]) "check"
 | ReportAhead own : reported_test q v n r al None
     (Let q A (CheckAhead 0 n r al own) [v]) "ahead"
+| ReportRenew prior : reported_test q v n r al None
+    (Let q A (Renew 0 n r al) [Tmp prior;v]) "renew"
+| ReportHull low high : reported_test q v n r al None
+    (Let q A (RenewHull 0 n r al) [Tmp low;Tmp high;v]) "renew_hull"
+| ReportGuard guard : reported_test q v n r al None
+    (Let q A (RenewIf 0 n r al) [v;Tmp guard]) "renew_if"
+| ReportLimit limit : reported_test q v n r al None
+    (Let q A (CheckLimit 0 n r al) [v;Tmp limit]) "check_limit"
 | ReportLower earlier : reported_test q v n r al (Some Lower)
     (Let q A (HalfCheck Lower 0 n r al) [Tmp earlier;v]) "lower"
 | ReportUpper earlier : reported_test q v n r al (Some Upper)

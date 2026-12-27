@@ -44,6 +44,13 @@ for f in "$@"; do
     echo "skip $f: $(head -c 100 "$work/err" | head -1)"
     continue
   fi
+  # Keep the original module for Rocq. Use the same full-check policy
+  # for the independent stack assembly that follows it.
+  if grep -Eq ',a,renew(_hull)?\(' "$work/terms"; then
+    head -n 1 "$work/terms" >"$work/full"
+    (cd "$src" && "$nanofil" --script "$here/emit-rechecked.pl") <"$work/full" >"$work/lines"
+    cat "$work/full" "$work/lines" >"$work/terms"
+  fi
   if ! "$backend" emit <"$work/terms" >"$work/out" 2>"$work/err"; then
     echo "DIFFER $f: $(cat "$work/out")"
     head -c 4000 "$work/err"

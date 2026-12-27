@@ -9,6 +9,7 @@ From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validat
   Evidence Walk Sites Single Invariant.
 From Backend Require Import Plan Amd64ProofSources Amd64ReusedEvidence.
 From Backend Require Fuse.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 
 (** ## Removing proof names
@@ -89,22 +90,16 @@ Qed.
     This order also covers a scheduled check that the compiler
     has already turned into a full check. *)
 
-Definition prepare_check i :=
-  match i with
-  | Let q A (CheckAhead lo hi r al _) args => Let q A (Check lo hi r al) args
-  | _ => i
-  end.
+Definition prepare_check := Fuse.prepared_check.
 
 Lemma prepare_fact i : check_fact (prepare_check i) = check_fact i.
-Proof.
-  destruct i as [q k o args| | | | | | | | | | ]; try reflexivity.
-  destruct k; try reflexivity. destruct o; reflexivity.
-Qed.
+Proof. exact (prepared_fact i). Qed.
 
 Lemma prepare_first i : inst_def_first (prepare_check i) = inst_def_first i.
 Proof.
-  destruct i as [q k o args| | | | | | | | | | ]; try reflexivity.
-  destruct k; try reflexivity. destruct o; reflexivity.
+  unfold prepare_check.
+  destruct (prepared_cases i) as [->|(q & lo & hi & r & al & args & -> & Kind)];
+    [reflexivity|destruct Kind; reflexivity].
 Qed.
 
 Lemma before_prepared i pr : before_inst (prepare_check i) pr = before_inst i pr.

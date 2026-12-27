@@ -7,6 +7,7 @@
 From Stdlib Require Import ZArith List Bool Lia.
 From Nanofil Require Import Term Maps Syntax Cfg Validate Evidence Walk Invariant.
 From Backend Require Fuse.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -58,9 +59,9 @@ Qed.
 
 (** ## Finding the defining check
 
-    Preparing a block removes location markers and turns a
-    scheduled check into a check of its whole range. Neither
-    operation changes the pointer in the recorded fact. *)
+    Preparing a block removes location markers and expands
+    some checks into full checks. Each check records the same
+    fact about the same pointer before and after preparation. *)
 
 Definition source_in bs fa :=
   exists b i, In b bs /\ In i (b_insts b) /\ check_fact i = Some fa.
@@ -68,12 +69,12 @@ Definition source_in bs fa :=
 Lemma prepared_source bs fa :
   source_in bs fa -> source_in (map Fuse.prepared_block bs) fa.
 Proof.
-  intros [b [i [Block [Inst Check]]]]. exists (Fuse.prepared_block b).
-  destruct i as [q k o args| | | | | | | | | | ]; try discriminate.
-  destruct k; try discriminate. destruct o; try discriminate.
-  all: eexists; split; [now apply in_map|];
-    split; [apply in_flat_map; eexists; split; [exact Inst|left; reflexivity]|].
-  all: try exact Check.
+  intros [b [i [Block [Inst Check]]]].
+  exists (Fuse.prepared_block b), (Fuse.prepared_check i).
+  split; [now apply in_map|]. split.
+  - apply in_flat_map. exists i. split; [exact Inst|].
+    destruct i; try discriminate Check. now left.
+  - now rewrite prepared_fact.
 Qed.
 
 Local Lemma check_defines i fa :

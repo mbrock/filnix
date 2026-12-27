@@ -441,14 +441,48 @@ Definition small_copy (sy : symbols) (f : name) (r : call_result) (args : list a
   | _ => None
   end.
 
-(** As `lower_inst/4`: the fused instruction i lowered. A direct
-    call invokes its target's fast entry; a call of a checked
-    function pointer dispatches on the signature, fast or generic; a
-    symbol's address comes from its getter; `va_args` and `va_arg`
-    read the promoted packet; a local's declaration initializes it;
-    a setjmp saves and, on its second return, restores the payload
-    slots payload. Every other instruction passes through. *)
-Definition lower_inst (sy : symbols) (payload : list key) (i : finst) : option pinst :=
+(** ## Captured bounds
+
+    Once a full check replaces the last use of a [[span_test]]
+    or a [[limit]], there is no need to read the object header
+    in the loop preheader. We check all uses in the fused
+    function, including jumps and incoming values of phis.
+    The empty action list keeps the instruction index stable. *)
+
+Definition auxiliary (i : finst) : bool :=
+  match i with
+  | FPlain (Let _ W (SpanTest _ _) [_])
+  | FPlain (Let _ L (Limit _) [_]) => true
+  | _ => false
+  end.
+
+Definition fused_reads (b : fblock) : list name :=
+  jump_uses (fb_jump b) ++
+  flat_map (fun ph => match ph with Phi _ _ args => value_temps (map snd args) end)
+    (fb_phis b) ++ flat_map finst_uses (fb_insts b).
+
+(** Most functions have no such instructions. Only the other
+    functions need an index of all the names they read. *)
+Definition auxiliary_reads (bs : list fblock) : nmap unit :=
+  if existsb (fun b => existsb auxiliary (fb_insts b)) bs
+  then fold_left (fun m b => fold_left (fun m n => nm_add n tt m) (fused_reads b) m)
+         bs nm_empty
+  else nm_empty.
+
+(** ## Lowering the instructions
+
+    A direct call enters the target through its fast entry.
+    A checked function pointer also needs a signature test
+    to select the fast or generic entry. We retain a span
+    test whose result has another use. A limit is opaque,
+    so we reject any remaining use of its name. *)
+
+(** A symbol's getter supplies its address. Variadic functions
+    read arguments from the promoted packet. A local declaration
+    initializes its object, and a second return from [setjmp]
+    restores the saved payload slots. *)
+Definition lower_inst (sy : symbols) (payload : list key) (reads : nmap unit)
+    (i : finst) : option pinst :=
   match i with
   | FPlain (Call r (Global f) args) =>
       let* sig := call_symbol_signature r args in
@@ -468,6 +502,10 @@ Definition lower_inst (sy : symbols) (payload : list key) (i : finst) : option p
                   ADispatch p sig (fst res) (fast_args args) (snd res) (8 * Zlength args)
                             (generic_args args) (fst g) (snd g);
                   AReleaseResult (fst res)])
+  | FPlain (Let d W (SpanTest _ _) [_]) =>
+      if nm_mem d reads then Some (PInst i) else Some (PAbi [])
+  | FPlain (Let d L (Limit _) [_]) =>
+      if nm_mem d reads then None else Some (PAbi [])
   | FPlain (Let d P Copy [Global s]) => Some (PAbi [AOrigin; AGetter (getter_target sy s) d])
   | FPlain (Let d W (Setjmp kind) [buf; mask]) =>
       Some (PAbi [AOrigin; AReturnsTwice d (setjmp_kind_number kind) buf mask payload])
@@ -513,8 +551,8 @@ Definition lower_jump (r : ret_type) (ret : protocol) (j : jump) : pjump :=
 
 (** As `lower_block/6`. *)
 Definition lower_block (sy : symbols) (payload : list key) (r : ret_type) (ret : protocol)
-    (b : fblock) : option pblock :=
-  let* ins := all_some (lower_inst sy payload) (fb_insts b) in
+    (reads : nmap unit) (b : fblock) : option pblock :=
+  let* ins := all_some (lower_inst sy payload reads) (fb_insts b) in
   Some (mkPBlock (fb_label b) (fb_phis b) ins (lower_jump r ret (fb_jump b))).
 
 (** ## Public objects *)
@@ -574,7 +612,7 @@ Definition lower_function (sy : symbols) (f : func) : option plan :=
   let sites := setjmp_sites bs in
   let* fr := frame_of sites body bs ret in
   let payload := snd (fst fr) in
-  let* blocks := all_some (lower_block sy payload (fn_ret f) ret) bs in
+  let* blocks := all_some (lower_block sy payload (fn_ret f) ret (auxiliary_reads bs)) bs in
   let* obj := public_object f in
   Some (mkPlan (fn_name f) (fn_linkage f) (fn_ret f) sig (fst (fst fr)) ret (fast_params body)
                payload blocks obj (snd fr) sites).

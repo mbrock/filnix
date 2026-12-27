@@ -140,6 +140,9 @@ Amd64AllocatedOrigin.v
 Amd64PanicLink.v
 Amd64Poll.v
 Amd64AllocatedPool.v
+Amd64FullCheck.v
+Amd64FullCheckSemantics.v
+Amd64FullCheckReached.v
 Amd64Lowering.v
 Amd64AllocatedFrame.v
 Amd64AllocatedDefs.v

@@ -8,6 +8,7 @@ From Nanofil Require Import Term Maps Syntax Cfg.
 From Nanofil Require Validate.
 From Backend Require Import Plan FrameSlots Abi Layout EmitInst Fuse Amd64Lowering
   Amd64ReusedEvidence.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -110,18 +111,16 @@ Local Lemma prepared_reuse ins raw q off :
   reusable raw = Some (q,off) ->
   In raw (prepared_insts ins) -> In raw ins.
 Proof.
-  intros Reuse Here. unfold prepared_insts in Here. apply in_flat_map in Here as (i & At & Kept).
-  cut (i = raw); [intro Eq; now rewrite <- Eq|].
-  repeat match type of Kept with
-  | In _ (match ?t with _ => _ end) => destruct t
-  end; try contradiction; destruct Kept as [<-|[]]; try reflexivity; discriminate.
+  intros Reuse Here. apply (prepared_member _ _ Here).
+  intros d lo hi r al args Eq. subst raw. discriminate.
 Qed.
 
-Local Lemma lowered_reuse sy payload fi ac :
-  lower_inst sy payload fi = Some (PInst (FReused ac)) -> fi = FReused ac.
+Local Lemma lowered_reuse sy payload reads fi ac :
+  lower_inst sy payload reads fi = Some (PInst (FReused ac)) -> fi = FReused ac.
 Proof.
   unfold lower_inst. intro Lower.
   repeat match type of Lower with
+  | (if nm_mem ?n ?m then _ else _) = _ => destruct (nm_mem n m); try discriminate
   | (match ?t with _ => _ end) = _ => destruct t; try discriminate
   end; congruence.
 Qed.

@@ -6,6 +6,7 @@
 From Stdlib Require Import ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Maps Validate.
 From Backend Require Import Plan Fuse Abi Regs Amd64AllocatedFrame.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope list_scope.
 
@@ -102,8 +103,9 @@ Local Lemma prepared_results ins :
 Proof.
   induction ins as [|i rest IH]; [reflexivity|].
   unfold prepared_insts in *. cbn [flat_map]. rewrite flat_map_app, IH.
-  destruct i; try (cbn [flat_map]; now rewrite ?app_nil_r).
-  destruct k; try reflexivity. destruct o; reflexivity.
+  destruct (prepared_cases i) as [Same|(q & lo & hi & r & al & args & Full & Kind)].
+  - destruct i; cbn [flat_map]; now rewrite ?Same, ?app_nil_r.
+  - destruct Kind; reflexivity.
 Qed.
 
 Definition original_temps ps bs :=

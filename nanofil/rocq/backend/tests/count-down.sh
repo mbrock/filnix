@@ -6,8 +6,13 @@ backend=${BACKEND:-$here/../nanofil-backend}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-"$backend" compile-allocated --checks=combined "$here/count-down.ir" > "$work/count-down.s"
-"${CC:-cc}" -std=c11 -O2 -UNDEBUG "$here/count-down.c" "$work/count-down.s" -o "$work/count-down"
-for case in once three many poll unaligned edge below above readonly protect; do
-    "$work/count-down" "$case"
+for mode in combined guard hoist; do
+    echo "Counting down with --checks=$mode"
+    "$backend" compile-allocated --checks="$mode" "$here/count-down.ir" > "$work/ordinary.s"
+    "$backend" compile-audited --checks="$mode" "$here/count-down.ir" > "$work/count-down.s"
+    cmp "$work/ordinary.s" "$work/count-down.s"
+    "${CC:-cc}" -std=c11 -O2 -UNDEBUG "$here/count-down.c" "$work/count-down.s" -o "$work/count-down"
+    for case in once three many poll unaligned edge below above readonly protect free; do
+        "$work/count-down" "$case"
+    done
 done

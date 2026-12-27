@@ -8,6 +8,7 @@ From Stdlib Require Import List ZArith Bool.
 From Nanofil Require Import Term Maps Syntax Cfg.
 From Nanofil Require Validate.
 From Backend Require Import Plan Fuse FrameSlots Abi Amd64Layout.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -75,12 +76,7 @@ Qed.
 Local Lemma prepared_local ins x n :
   In (LocalAlloc x n) (prepared_insts ins) -> In (LocalAlloc x n) ins.
 Proof.
-  unfold prepared_insts. rewrite in_flat_map. intros [i [At Here]].
-  cut (i = LocalAlloc x n).
-  { intro Same. now rewrite <- Same. }
-  repeat match type of Here with
-  | In _ (match ?v with _ => _ end) => destruct v
-  end; try contradiction; destruct Here as [E|[]]; congruence.
+  intro At. eapply prepared_member; [exact At|intros; discriminate].
 Qed.
 
 Local Lemma step_local single pr i rest take x n :

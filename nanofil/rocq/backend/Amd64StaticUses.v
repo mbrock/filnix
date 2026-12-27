@@ -16,6 +16,7 @@ From Backend Require Import Asm Plan Abi Layout EmitInst Emit Regs Compile
   Amd64ProofMaps Amd64ProofPrefix Amd64ReusedPlan Amd64ReusePosition
   Amd64PairedLines Amd64Compiled Amd64RawAuthority Amd64CompiledAccess Amd64NativeSite.
 From Backend Require Fuse.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope list_scope.
 
@@ -56,35 +57,27 @@ Qed.
 
 (** ## The test that fusion consumed
 
-    Lowering turns a [[check_ahead|scheduled check]] into a
-    full [[check]]. We recover the original test here so that
-    each case describes the unmodified final IR. *)
+    Lowering turns a [[check_ahead|scheduled check]], a
+    [[renew|renewal]] or a [[limit]] check into a full [[check]].
+    We recover the original test so that each case describes
+    the unmodified final IR. *)
 
 Definition paired_test q test :=
   (exists v n r al side, heap_test q v n r al side test) \/
   (exists id start n r al, test = Let q A (CheckLocal id start n r al) []).
 
-Local Lemma original_check test :
-  prepare_check test = test \/
-  exists q lo hi r al own args,
-    test = Let q A (CheckAhead lo hi r al own) args.
-Proof.
-  destruct test as [d cls op args| | | | | | | | | | ]; try now left.
-  destruct cls; try now left. destruct op; try now left.
-  right. do 7 eexists. reflexivity.
-Qed.
-
 Lemma paired_test_shape test raw q c ac :
   paired_access test raw q c ac -> paired_test q test.
 Proof.
   intros (storage & dst & Pair & _). unfold paired_test.
-  destruct (original_check test) as [Same|(d & lo & hi & r & al & own & args & ->)].
+  unfold prepare_check in Pair.
+  destruct (prepared_cases test) as [Same|(d & lo & hi & r & al & args & Full & Kind)].
   - rewrite Same in Pair. destruct Pair.
     + right. do 5 eexists. reflexivity.
     + left. do 5 eexists. apply TestFull.
     + left. do 5 eexists. apply TestHalf.
-  - cbn [prepare_check] in Pair. inversion Pair; subst.
-    left. do 5 eexists. apply TestEarly.
+  - rewrite Full in Pair. inversion Pair; subst.
+    inversion Kind; subst; left; do 5 eexists; constructor.
 Qed.
 
 (** ## The operand that fusion selected

@@ -9,6 +9,7 @@ From Nanofil Require Import Term Syntax.
 From Nanofil Require Validate.
 From Backend Require Import Asm Plan Fuse Abi Amd64ProofPrefix.
 From Backend Require Compile Nfb.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -80,8 +81,10 @@ Local Lemma prepared_sites ins :
 Proof.
   induction ins as [|i rest IH]; [reflexivity|].
   rewrite prepared_cons. cbn [flat_map].
-  destruct i as [d k op args| | | | | | | | | | ]; try exact IH.
-  destruct k; try exact IH; destruct op; cbn [location flat_map site]; now rewrite IH.
+  unfold Amd64ProofMaps.prepare_check.
+  destruct (prepared_cases i) as [Same|(q & lo & hi & r & al & args & Full & Kind)].
+  - rewrite Same. destruct i; cbn [location flat_map]; now rewrite ?IH.
+  - rewrite Full. destruct Kind; exact IH.
 Qed.
 
 Local Lemma fused_sites ps bs fs :

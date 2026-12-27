@@ -56,7 +56,7 @@ For assembly text, use `NANOFIL_COMPILE`, `NANOFIL_COMPILE_PROMOTED`,
 `NANOFIL_COMPILE_ALLOCATED` or `NANOFIL_COMPILE_COMBINED`. The last
 two allocate registers. The combined command also runs `CMCombined`,
 which can reuse an earlier access check or test only the missing bound.
-If a renewal has no emission plan, the compiler returns `NANOFIL_OUTSIDE`.
+For a renewal, the backend rechecks the current pointer in full.
 `NANOFIL_SHARED_ALLOCATED`
 and `NANOFIL_SHARED_COMBINED` assemble the corresponding lines with
 [Encode.v](../../rocq/backend/Encode.v) and link them with

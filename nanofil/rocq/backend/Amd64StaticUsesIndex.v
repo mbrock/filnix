@@ -230,7 +230,7 @@ Lemma lowered_block_at sy f pl ordinal b :
     Fuse.fused_insts (single_table f) (Fuse.prepared_insts (b_insts b)) Fuse.proofs_empty [] =
       Some ins /\
     forall j fi, nth_error ins j = Some fi ->
-      (forall payload, lower_inst sy payload fi = Some (PInst fi)) ->
+      (forall payload reads, lower_inst sy payload reads fi = Some (PInst fi)) ->
       nth_error (pb_insts pb) j = Some (PInst fi).
 Proof.
   unfold lower_function. intros Done Block.

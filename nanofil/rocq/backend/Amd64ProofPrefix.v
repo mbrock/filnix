@@ -1,6 +1,6 @@
 (** The [[validator]] and fusion both consume a check and its
     first access together. Fusion also discards source locations
-    and prepares scheduled checks. We follow the two traversals
+    and prepares full checks. We follow the two traversals
     through any prefix of a block to relate the proof tables at
     the next access. *)
 
@@ -9,6 +9,7 @@ From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validat
   Evidence Walk Sites Single Invariant.
 From Backend Require Import Plan Amd64ProofSources Amd64ProofMaps Amd64ReusedEvidence.
 From Backend Require Fuse.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 
 (** ## How many instructions a step consumes
@@ -25,8 +26,7 @@ Lemma prepared_cons i rest :
     if location i then Fuse.prepared_insts rest
     else prepare_check i :: Fuse.prepared_insts rest.
 Proof.
-  destruct i as [q k o args| | | | | | | | | | ]; try reflexivity.
-  destruct k; try reflexivity. destruct o; reflexivity.
+  destruct i; reflexivity.
 Qed.
 
 Definition remaining (take : bool) (rest : list inst) :=
@@ -98,13 +98,18 @@ Local Lemma step_width single pr i rest fi take :
 Proof.
   assert (Regular : forall q off, Fuse.reusable (prepare_check i) = Some (q,off) ->
       pass_special i = false).
-  { intros q off Reuse. destruct i as [d k o args| | | | | | | | | | ]; try reflexivity.
-    destruct o; try (destruct k; discriminate Reuse); destruct k; reflexivity. }
+  { intros q off Reuse. unfold prepare_check in Reuse.
+    destruct (prepared_cases i) as [Same|(d & lo & hi & r & al & args & Full & _)].
+    - rewrite Same in Reuse.
+      destruct i as [d k o args| | | | | | | | | | ]; try reflexivity.
+      destruct o; try (destruct k; discriminate Reuse); destruct k; reflexivity.
+    - rewrite Full in Reuse. discriminate. }
   assert (Plain : Fuse.fused_inst (prepare_check i) rest = Some (fi,take) ->
       take = pass_special i \/ (take = false /\ is_check_function i = true)).
-  { intro Run. apply fused_width in Run.
-    destruct i as [d k o args| | | | | | | | | | ]; try exact Run.
-    destruct k; try exact Run. destruct o; exact Run. }
+  { intro Run. apply fused_width in Run. unfold prepare_check in Run.
+    destruct (prepared_cases i) as [Same|(d & lo & hi & r & al & args & Full & Kind)].
+    - now rewrite Same in Run.
+    - rewrite Full in Run. destruct Kind; exact Run. }
   unfold Fuse.fused_step.
   destruct (Fuse.reusable (prepare_check i)) as [[q off]|] eqn:Reuse; [|exact Plain].
   rewrite (Regular q off eq_refl).

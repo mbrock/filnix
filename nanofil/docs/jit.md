@@ -44,8 +44,8 @@ exercise Ruby's cache, guards or polling.
 Subtraction exposed a gap in the backend. SJIT loads the second argument
 before the first. Once the backend has checked the second argument's
 address, the first needs only a [lower-bound check](half.md) and a test
-for a freed object. The backend now emits both tests. A module that also
-needs a [renewal](m7.md) can still return `NANOFIL_OUTSIDE`.
+for a freed object. The backend emits both tests. For a
+[renewal](m7.md) it emits a full check at the current address.
 
 ## The VM keeps the original operands until the operation succeeds
 

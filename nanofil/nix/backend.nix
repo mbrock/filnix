@@ -187,6 +187,7 @@ let
     python3 tests/watch.py --label "native pointer round trip" -- rocq/backend/tests/round-trip.sh | tee round-trip.log
     python3 tests/watch.py --label "native pointer exchange" -- rocq/backend/tests/exchange.sh | tee exchange.log
     python3 tests/watch.py --label "native countdown" -- rocq/backend/tests/count-down.sh | tee count-down.log
+    python3 tests/watch.py --label "native renewals" -- rocq/backend/tests/renewals.sh | tee renewals.log
     python3 tests/watch.py --label "native x87 transfers" -- rocq/backend/tests/x87.sh | tee x87.log
     python3 tests/watch.py --label "proof assumptions" -- rocq/backend/tests/closed.sh | tee closed.log
     python3 tests/watch.py --label "read cases" -- rocq/backend/tests/read.sh --cases | tee read-cases.log

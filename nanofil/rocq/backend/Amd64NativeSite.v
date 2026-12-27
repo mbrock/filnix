@@ -3,10 +3,10 @@
     the guard in the emitted function and prove its byte count,
     access rights and alignment cover the paired instruction.
 
-    The same argument covers [[check_ahead|scheduled checks]]
-    and [[half_check|half checks]]. A scheduled check becomes
-    a full guard of the wider range. A half check only tests
-    its own side of the range. *)
+    A [[check_ahead|scheduled check]] covers its wider range.
+    A [[renew|renewal]] or a [[limit]] check becomes a full
+    guard at the current pointer. A [[half_check|half check]]
+    tests only its own side of the range. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Cfg Validate Evidence Walk Single Invariant.
@@ -29,6 +29,11 @@ Inductive heap_test (q : name) (v : value) (n : Z) (r : rights) (al : Z)
     : option bound -> inst -> Prop :=
 | TestFull : heap_test q v n r al None (Let q A (Check 0 n r al) [v])
 | TestEarly own : heap_test q v n r al None (Let q A (CheckAhead 0 n r al own) [v])
+| TestRenew prior : heap_test q v n r al None (Let q A (Renew 0 n r al) [Tmp prior;v])
+| TestHull low high :
+    heap_test q v n r al None (Let q A (RenewHull 0 n r al) [Tmp low;Tmp high;v])
+| TestGuard guard : heap_test q v n r al None (Let q A (RenewIf 0 n r al) [v;Tmp guard])
+| TestLimit limit : heap_test q v n r al None (Let q A (CheckLimit 0 n r al) [v;Tmp limit])
 | TestHalf side earlier :
     heap_test q v n r al (Some side) (Let q A (HalfCheck side 0 n r al) [Tmp earlier;v]).
 
@@ -53,9 +58,8 @@ Proof.
   all: match goal with Eq : AtValue _ = access_place _ |- _ => rewrite <- Eq in Selected end.
   all: split; [reflexivity|].
   all: split; [|split; congruence].
-  - apply (proj1 (emitted_span None n r al)). assumption.
-  - apply (proj1 (emitted_span None n r al)). assumption.
-  - apply (proj1 (emitted_span (Some side) n r al)). assumption.
+  all: first [apply (proj1 (emitted_span None n r al))
+             |apply (proj1 (emitted_span (Some side) n r al))]; assumption.
 Qed.
 
 Lemma test_covers md f b test v q n r al side raw rest live out x need :
@@ -67,23 +71,25 @@ Lemma test_covers md f b test v q n r al side raw rest live out x need :
 Proof.
   intros Md Fn Block Here Test Valid Raw.
   pose proof (validated_inst _ _ _ _ (proj1 Md) Fn Block Here) as Well.
-  destruct Test.
-  - cbn [checked_inst_rest] in Valid.
-    destruct (proof_use raw q 0 n r al) eqn:Used; [|discriminate].
-    exact (Amd64ReusedCheck.proof_covers _ _ _ _ _ _ _ Raw Used).
-  - cbn [checked_inst_rest] in Valid.
-    match type of Valid with (if ?cond then _ else _) = _ => destruct cond end; [discriminate|].
-    destruct (proof_use raw q 0 own r al && ahead_transparent raw) eqn:Used; [|discriminate].
-    apply andb_true_iff in Used as [Used _].
-    destruct (Amd64ReusedCheck.proof_covers _ _ _ _ _ _ _ Raw Used) as [Bytes Rest].
-    cbn [valid_inst] in Well. repeat rewrite andb_true_iff in Well.
-    assert (Size : valid_op (CheckAhead 0 n r al own) = true) by tauto.
-    cbn [valid_op] in Size. rewrite !andb_true_iff, !Z.ltb_lt in Size.
-    split; [lia|exact Rest].
-  - cbn [checked_inst_rest] in Valid.
-    match type of Valid with (if ?cond then _ else _) = _ => destruct cond end; [discriminate|].
-    destruct (proof_use raw q 0 n r al) eqn:Used; [|discriminate].
-    exact (Amd64ReusedCheck.proof_covers _ _ _ _ _ _ _ Raw Used).
+  destruct out as [tail after].
+  assert (Ordinary :
+    check_fact test = Some (mkFact q v 0 n r al) ->
+    access_fact test = Some (mkFact q v 0 n r al) ->
+    covers_operand x need n r al).
+  { intros Fact Access.
+    destruct (checked_inst_rest_check _ _ _ _ _ _ _ _ Fact Access Valid)
+      as (i & Eq & Used & _). injection Eq as <- _.
+    exact (Amd64ReusedCheck.proof_covers _ _ _ _ _ _ _ Raw Used). }
+  destruct Test; try (apply Ordinary; reflexivity).
+  cbn [checked_inst_rest] in Valid.
+  match type of Valid with (if ?cond then _ else _) = _ => destruct cond end; [discriminate|].
+  destruct (proof_use raw q 0 own r al && ahead_transparent raw) eqn:Used; [|discriminate].
+  apply andb_true_iff in Used as [Used _].
+  destruct (Amd64ReusedCheck.proof_covers _ _ _ _ _ _ _ Raw Used) as [Bytes Rest].
+  cbn [valid_inst] in Well. repeat rewrite andb_true_iff in Well.
+  assert (Size : valid_op (CheckAhead 0 n r al own) = true) by tauto.
+  cbn [valid_op] in Size. rewrite !andb_true_iff, !Z.ltb_lt in Size.
+  split; [lia|exact Rest].
 Qed.
 
 (** ## The guard in the emitted code

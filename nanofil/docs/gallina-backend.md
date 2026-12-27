@@ -114,6 +114,27 @@ every raw access in a validated, successfully emitted function. It
 identifies an adjacent heap or local check, or the live fact that
 supplies the pointer for a reused check.
 
+Consider a function that reads eight bytes at p and writes one byte at
+p + 3. The read establishes a bound but grants no write permission.
+The optimized IR can [renew](m7.md) the earlier proof for the store.
+The Prolog backend checks the flags at that point. The Rocq backend
+checks the current pointer in full, including its bounds. Its
+[proof map](../rocq/backend/Amd64StaticUsesReasons.v) still names the
+renewal that prompted the check.
+
+The [replacement proof](../rocq/backend/Amd64FullCheckSemantics.v)
+shows that a full check produces the same IR result, including the
+reason for a trap. The instruction must pass validation, the original
+step must avoid an unchecked outcome, and freed objects must have
+zero extent. For guarded renewals and limit checks in a loop, the
+backend can drop a captured bound once it has checked that no
+instruction, jump or phi node reads it.
+
+The [machine proof](../rocq/backend/Amd64FullCheckReached.v)
+compares both tests at a renewal that execution reaches in valid IR.
+If the pointer and the current object header match the IR, the
+short flags test and the full check take the same branch.
+
 For an adjacent heap check, the
 [machine proof](../rocq/backend/Amd64NativeUses.v) works backwards
 from an attempted operation in either the register or stack code.
@@ -257,10 +278,9 @@ also moved the preprocessor, parser, type checker, C lowering and
 optimizer into Rocq. In December we added support for setjmp,
 compare-exchange, `fence`, fixed-register asm and `data` (zreturn)
 returns and began building packages. The backend emits [half checks](half.md)
-for both stack and register allocation. `--checks=combined` can still
-produce a renewal that `Fuse.v` refuses. Use `--checks=reference` or
-`--checks=reuse` to avoid renewals. The sections below are the original
-plan and the milestones as they were reached.
+for both stack and register allocation. [Fusion](../rocq/backend/Fuse.v)
+also accepts renewals and checks against a hoisted limit. The sections
+below are the original plan and the milestones as they were reached.
 
 ## The ambition in November 2026
 

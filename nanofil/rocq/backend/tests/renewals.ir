@@ -1,0 +1,16 @@
+func(write_field, export, l, [param(p, tmp(p))], [
+    block(entry, [], [
+        let(tmp(before), l, load(l), [tmp(p)]),
+        let(tmp(field), p, add, [tmp(p), const(3)]),
+        store(b, const(98), tmp(field))
+    ], ret(tmp(before)))
+]).
+func(write_middle, export, l, [param(p, tmp(p))], [
+    block(entry, [], [
+        let(tmp(first), l, load(l), [tmp(p)]),
+        let(tmp(end), p, add, [tmp(p), const(16)]),
+        let(tmp(last), l, load(l), [tmp(end)]),
+        let(tmp(mid), p, add, [tmp(p), const(8)]),
+        store(l, tmp(first), tmp(mid))
+    ], ret(tmp(last)))
+]).

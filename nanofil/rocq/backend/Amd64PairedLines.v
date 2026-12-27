@@ -15,6 +15,7 @@ From Backend Require Import Asm Plan Abi Layout EmitInst Regs Amd64Lowering Amd6
   Amd64ProofSources Amd64ProofMaps Amd64ProofPrefix Amd64ReusedPlan Amd64ReusePosition
   Amd64AllocatedChoice Amd64SelectedAccess.
 From Backend Require Fuse.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -76,8 +77,11 @@ Proof.
   intros Special Valid Raw.
   destruct test as [d cls op args| | | | | | | | | | ]; try discriminate Special.
   destruct cls; try discriminate Special.
-  - split; [reflexivity|]. destruct op; try discriminate Special;
-      do 3 eexists; split; reflexivity.
+  - split; [reflexivity|]. unfold prepare_check.
+    destruct (prepared_cases (Let d A op args))
+      as [Same|(q' & lo & hi & r & al & xs & Full & _)].
+    + rewrite Same. destruct op; try discriminate Special; do 3 eexists; split; reflexivity.
+    + rewrite Full. do 3 eexists. split; reflexivity.
   - destruct op; try discriminate Special.
     destruct (checked_inst_rest_function_rest _ _ _ _ _ _ _ Valid)
       as [_ [r [xs Pair]]]. injection Pair as -> _. discriminate Raw.
