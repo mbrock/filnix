@@ -415,4 +415,10 @@ Amd64AuditCompilerExplainExamples.v
 Amd64AuditBytes.v
 Amd64AuditCount.v
 Amd64AuditCountRuns.v
+Amd64AuditNoWrite.v
+Amd64AuditCountDenied.v
+Amd64AuditPiece.v
+Amd64AuditModule.v
+Amd64AuditModuleExamples.v
+Amd64AuditSafety.v
 Extract.v
