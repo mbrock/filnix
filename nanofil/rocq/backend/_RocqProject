@@ -262,4 +262,10 @@ Amd64LoopPointerTransfer.v
 Amd64LoopPointerAtomic.v
 Amd64NativeOperand.v
 Amd64LoopTraceExamples.v
+Amd64LoopAttempt.v
+Amd64LoopAttemptOperand.v
+Amd64LoopAttemptExamples.v
+Amd64NativeSite.v
+Amd64NativeCompilation.v
+Amd64ProcedureLoopPoll.v
 Extract.v
