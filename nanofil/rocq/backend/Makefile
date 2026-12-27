@@ -89,7 +89,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64StaticUsesExamples Amd64X87Setup Amd64X87Operand Amd64X87Heap \
   Amd64StaticUsesReasons Amd64LocalAccessSeparate Amd64LocalAccessPreserve \
   Amd64LocalAccessAttempts Amd64LocalAccessX87 Amd64LocalAccessSafety Amd64StaticUsesOrder \
-  Amd64StaticUsesIntervals Amd64StaticUsesDisjoint
+  Amd64StaticUsesIntervals Amd64StaticUsesDisjoint Amd64CompiledMemory \
+  Amd64ProcedureExtended Amd64ProcedureExtendedIR
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

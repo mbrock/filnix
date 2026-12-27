@@ -362,4 +362,7 @@ Amd64LocalAccessSafety.v
 Amd64StaticUsesOrder.v
 Amd64StaticUsesIntervals.v
 Amd64StaticUsesDisjoint.v
+Amd64CompiledMemory.v
+Amd64ProcedureExtended.v
+Amd64ProcedureExtendedIR.v
 Extract.v
