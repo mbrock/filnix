@@ -90,4 +90,9 @@ Amd64PointerLoad.v
 Amd64StoreFrame.v
 Amd64StoreContracts.v
 Amd64Failure.v
+Amd64FailAccess.v
+Amd64StoreEffects.v
+Amd64PointerStore.v
+Amd64AtomicSlot.v
+Amd64AtomicAccess.v
 Extract.v
