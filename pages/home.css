@@ -161,3 +161,122 @@ figure { margin: 0 }
 @media (max-width: 370px) {
   .controls { flex-wrap: wrap; row-gap: 0 }
 }
+
+.packages, .workshop .page-frame, .campaigns .page-frame {
+  padding-block: clamp(44px, 5vw, 84px);
+}
+.packages > p { max-width: 65ch; margin-bottom: 1.8em }
+.packages p, .pair p { font-size: inherit; line-height: 1.48 }
+.recipe, .pair {
+  display: grid;
+  grid-template-columns: minmax(0, 42fr) minmax(0, 53fr);
+  column-gap: 5%;
+}
+.recipe {
+  grid-template-columns: 7fr 33fr 53fr;
+  column-gap: 0;
+  align-items: center;
+  border-top: 1px solid #13293a36;
+  padding-block: 1.45em;
+}
+.recipe:last-child { padding-bottom: 0 }
+.recipe > div:first-of-type { padding-right: 11%; align-self: start }
+.recipe > * { min-width: 0 }
+.recipe h3 { margin-bottom: .35em }
+.recipe svg { width: 80%; align-self: start }
+.platform { fill: #f3ead9; stroke: var(--ink); stroke-width: 1.6 }
+.gold { --top: #ffda98; --left: #ffb15e; --right: #d97742 }
+.home pre {
+  border-radius: .55em;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 1.2em 1.4em;
+  font-size: clamp(14px, 1.28vw, 21px);
+  line-height: 1.6;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.home pre code { font-size: inherit }
+.home pre b { color: #98ebd0; font-weight: 500 }
+.home pre em { color: #ffcb79; font-style: normal }
+.home pre span { color: #b6cad2 }
+.home pre + p { margin-top: 1em }
+.recipe p:last-child, .pair p:last-child { margin-bottom: 0 }
+.workshop { background: #f3ead9 }
+.workshop blockquote {
+  border-left: .14em solid var(--accent);
+  margin: 1em 0;
+  padding-left: .9em;
+  font-size: 1.25em;
+  font-weight: 580;
+  letter-spacing: -.025em;
+}
+.campaigns { background: var(--ink); color: var(--paper) }
+.campaigns a { color: #98ebd0 }
+.campaigns .chapters a { border-top: 1px solid #ffffff50; padding-top: 1.1em }
+.campaigns .chapters p { color: var(--paper) }
+.campaigns .chapters a:hover h3 { color: #ffcb79 }
+#runs { margin-bottom: 1em }
+#runs select {
+  max-width: 100%;
+  border: 0;
+  border-bottom: 1px solid;
+  border-radius: 0;
+  margin-left: .3em;
+  background: var(--ink);
+  color: #98ebd0;
+  font: inherit;
+  font-weight: 620;
+  cursor: pointer;
+}
+.matrix {
+  margin-block: 1em;
+  display: grid;
+  grid-template-columns: repeat(43, 1fr);
+  gap: clamp(2px, .22vw, 4px);
+}
+.matrix i, .outcomes b:before {
+  background: var(--tone);
+  border-radius: 18%;
+  aspect-ratio: 1;
+}
+.built { --tone: #98ebd0 }
+.already-valid { --tone: #61a7bf }
+.timed-out { --tone: #ffcb79 }
+.failed { --tone: #ff9076 }
+.outcomes {
+  font-size: .86em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .3em 1.05em;
+}
+.outcomes b:before { content: ''; display: inline-block; width: .72em; margin-right: .4em }
+#runs summary { cursor: pointer; color: #98ebd0; font-weight: 610; margin-top: .6em }
+.names {
+  overflow: auto;
+  max-height: 16em;
+  margin-top: .6em;
+  padding: 1em;
+  border: 1px solid #ffffff50;
+  border-radius: .55em;
+  font-size: .9em;
+}
+.names strong { display: block; color: var(--tone); margin-top: .75em }
+.names code { color: inherit; overflow-wrap: anywhere; line-height: 1.7 }
+@media (max-width: 950px) {
+  .recipe { grid-template-columns: 10fr 90fr; row-gap: 1em }
+  .recipe > :last-child { grid-column: 2 }
+  .recipe > div:first-of-type { padding-right: 0 }
+  .pair { grid-template-columns: minmax(0, 1fr); gap: 1.2em }
+}
+@media (max-width: 760px) {
+  .recipe { grid-template-columns: minmax(0, 1fr) }
+  .recipe > :last-child { grid-column: 1 }
+  .recipe svg { width: 2.4em; grid-row: 1; grid-column: 1 }
+  .recipe > div:first-of-type { grid-row: 1; grid-column: 1 }
+  .recipe h3 { padding-left: 2.4em; min-height: 2em; display: flex; align-items: center }
+  .home pre { padding: .9em }
+  #runs select { display: block; margin: .25em 0 0 }
+  .matrix { grid-template-columns: repeat(22, 1fr) }
+}

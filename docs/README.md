@@ -8,6 +8,8 @@ needed and how the port campaigns run. The repository's
 
 ## Using filnix
 
+- [Building and porting packages](porting.md) walks through a small C project,
+  the port helpers and an agent task for BIND.
 - [/opt/fil without Nix](optfil.md): a tarball of the Fil-C toolchain and
   memory-safe programs in upstream's `/opt/fil` layout.
 - [A relocatable Fil-C root](filroot.md): the same toolchain and programs in

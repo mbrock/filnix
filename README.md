@@ -195,7 +195,7 @@ too, so the whole program is memory safe:
         nativeBuildInputs = [ pkgsFilc.buildPackages.pkg-config ];
         buildInputs = [ pkgsFilc.zlib ];
         buildPhase = ''
-          $CC -O2 hello.c -o hello $(pkg-config --cflags --libs zlib)
+          $CC -O2 hello.c -o hello $($PKG_CONFIG --cflags --libs zlib)
         '';
         installPhase = "install -Dm755 hello $out/bin/hello";
       };
@@ -207,6 +207,9 @@ too, so the whole program is memory safe:
     };
 }
 ```
+
+The [package guide](docs/porting.md) includes a complete example. Use
+`$PKG_CONFIG` to invoke the wrapper for the Fil-C target.
 
 Projects that use CMake, Meson or Autotools work the same way. Add the tool to
 `nativeBuildInputs` and let the usual `stdenv` phases run. Tools in
@@ -330,8 +333,11 @@ works, declared in `ports.nix` with a small DSL from `ports/default.nix`:
 
 ``` nix
 (for pkgs.zlib [
-  (pin "1.3" "sha256-/wukwpIBPbwnUws6geH5qBPNOd4Byl4Pi/NVcC76WT4=")
-  (patch ./ports/patch/zlib-1.3.patch)
+  (pin "1.4" "sha256-At0Vl4NnenScBK290CtVuKK8x+BU9Rt2tUkZmpFq1YQ=")
+  # The new release already includes these fixes.
+  (skipPatch "export-variable.patch")
+  (skipPatch "cve-2026-85091.patch")
+  (patch ./ports/patch/zlib-1.4.patch)
 ])
 ```
 

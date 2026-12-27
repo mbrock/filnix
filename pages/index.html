@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Filnix</title>
 <link rel="canonical" href="https://filnix.org/">
-<meta name="description" content="Build Linux software with Fil-C and Nix. Try nanofil, a C compiler written in Rocq, and see how it checks memory accesses.">
+<meta name="description" content="Run a Fil-C package, port software with an agent or boot a NixOS userland. Explore the build campaigns and nanofil, a C compiler written in Rocq.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Filnix">
 <meta property="og:url" content="https://filnix.org/">
 <meta property="og:title" content="Filnix — Fil-C, Nix and a C compiler in Rocq">
-<meta property="og:description" content="Build Linux software with Fil-C and Nix. Try nanofil, a C compiler written in Rocq, and see how it checks memory accesses.">
+<meta property="og:description" content="Run a Fil-C package, port software with an agent or boot a NixOS userland. Explore the build campaigns and nanofil, a C compiler written in Rocq.">
 <meta property="og:image" content="https://filnix.org/share.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
 <meta property="og:image:alt" content="Filnix. Pointers a and p point into the same 16-byte allocation. The second integer holds 42 after a checked write through p.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Filnix — Fil-C, Nix and a C compiler in Rocq">
-<meta name="twitter:description" content="Build Linux software with Fil-C and Nix. Try nanofil, a C compiler written in Rocq, and see how it checks memory accesses.">
+<meta name="twitter:description" content="Run a Fil-C package, port software with an agent or boot a NixOS userland. Explore the build campaigns and nanofil, a C compiler written in Rocq.">
 <meta name="twitter:image" content="https://filnix.org/share.jpg">
 <meta name="twitter:image:alt" content="Filnix. Pointers a and p point into the same 16-byte allocation. The second integer holds 42 after a checked write through p.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,6 +27,7 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="home.css">
 <script defer src="home.js"></script>
+<script type="module" src="runs.js"></script>
 <script type="module" src="course/paint.js"></script>
 </head>
 <body>
@@ -36,15 +37,18 @@
   <div class="page-frame split">
     <div>
       <h1>What is Filnix?</h1>
-      <p>Filnix builds Linux software with <a href="https://fil-c.org/">Fil-C</a>,
-        Filip Pizlo’s memory-safe implementation of C and C++. We also develop
-        <a href="nanofil/">nanofil</a>, a C compiler written in Gallina,
-        the programming language of Rocq.</p>
+      <p>Filnix builds packages from Nixpkgs with <a href="https://fil-c.org/">Fil-C</a>,
+        Filip Pizlo’s memory-safe implementation of C and C++.
+        You can <a href="#packages">run one package</a>,
+        <a href="#porting">port software with an agent</a> or boot a
+        whole NixOS userland.</p>
       <p>A pointer can keep its address and lose permission to write there.
         During <a href="nanofil/docs/pizlonation.html">pizlonation</a>,
-        nanofil inserts checks that catch the mistake before the write.</p>
+        our C compiler <a href="nanofil/">nanofil</a> inserts checks that
+        stop the write.</p>
       <p><a href="nanofil/filc.html">How Fil-C works</a> ·
-        <a href="https://github.com/mbrock/filnix">Source on GitHub</a></p>
+        <a href="#campaigns">Build campaigns</a> ·
+        <a href="https://github.com/mbrock/filnix">GitHub</a></p>
     </div>
     <figure class="story" data-step="4" aria-label="How Fil-C stops a use-after-free">
       <span class="summary">The C program allocates four integers and writes 42
@@ -166,11 +170,166 @@
     </figure>
   </div>
 </section>
+<section class="page-frame packages" id="packages">
+  <h2>From one package to a NixOS userland</h2>
+  <p>Filnix adds a Nixpkgs package set called <code>pkgsFilc</code>.
+    Nix treats Fil-C as a cross-compilation target. Build tools run
+    natively, while programs and the libraries they link to use Fil-C.</p>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <g id="box" stroke="#13293a" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M0 10 18 0 36 10 18 20Z" fill="var(--top,#98ebd0)"/>
+      <path d="M0 10 18 20V40L0 30Z" fill="var(--left,#55b7b2)"/>
+      <path d="M36 10 18 20V40L36 30Z" fill="var(--right,#30838e)"/>
+    </g>
+  </svg>
+  <div class="recipe">
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <path d="M4 50 40 30 76 50 40 70Z" class="platform"/>
+      <use href="#box" x="22" y="16"/>
+    </svg>
+    <div>
+      <h3>Run SQLite</h3>
+      <p>On x86-64 Linux, Nix can run the Fil-C build of SQLite for a single
+        query. Your system’s SQLite stays in place. The
+        <a href="docs/binary-caches.html">binary cache</a> can save you a compiler build.</p>
+    </div>
+    <pre><code><b>nix shell</b> github:mbrock/filnix#pkgsFilc.sqlite -c sqlite3 :memory: <em>'select sqlite_version();'</em></code></pre>
+  </div>
+  <div class="recipe">
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <use href="#box" x="3" y="25"/>
+      <use href="#box" x="41" y="25"/>
+      <use href="#box" class="gold" x="22" y="4"/>
+    </svg>
+    <div>
+      <h3>Build your own project</h3>
+      <p>Use <code>mkDerivation</code> as usual, with <code>fil</code>
+        bound to <code>pkgsFilc</code>. In this
+        <a href="docs/porting.html#build-your-own-package">example project</a>,
+        a native <code>pkg-config</code> finds the Fil-C build of zlib.
+        The program prints the version of the library it loads.</p>
+    </div>
+    <pre><code><b>fil.stdenv.mkDerivation</b> {
+  pname = <em>"zversion"</em>;
+  version = <em>"1"</em>;
+  src = ./.;
+  nativeBuildInputs = [ fil.buildPackages.pkg-config ];
+  buildInputs = [ fil.zlib ];
+  <span># Build and install phases …</span>
+}</code></pre>
+  </div>
+  <div class="recipe">
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <use href="#box" x="22" y="8"/>
+      <use href="#box" x="3" y="19"/>
+      <use href="#box" x="41" y="19"/>
+      <use href="#box" x="22" y="30"/>
+      <use href="#box" class="gold" x="22" y="1"/>
+    </svg>
+    <div>
+      <h3>Boot NixOS</h3>
+      <p>You can start with <a href="docs/nixos.html#one-fil-c-daemon-on-a-stock-nixos">one daemon such as Tor</a>
+        on stock NixOS. For the whole userland,
+        <a href="docs/nixos.html#using-it">the module</a> makes
+        <code>pkgsFilc</code> the default package set for every service.</p>
+    </div>
+    <div>
+      <pre><code><b>nix run</b> github:mbrock/filnix#nixos-vm</code></pre>
+      <p>In the <a href="docs/nixos.html#trying-it">demo VM</a>, run
+        <code>sudo filc-ps</code> to see which processes load the Fil-C runtime.
+        In the <a href="docs/nixos-userland.html">boot test</a>,
+        systemd, D-Bus, OpenSSH and the login shell all loaded it. The kernel, bootloader and
+        <a href="docs/nixos.html">explicit exceptions</a> stay native.</p>
+    </div>
+  </div>
+</section>
+<section class="workshop" id="porting">
+  <div class="page-frame">
+    <h2>Porting with an agent</h2>
+    <div class="pair">
+      <div>
+        <p>A useful task for a coding agent pairs a build with a test.</p>
+        <blockquote>“Build BIND with Fil-C. Have one server serve a signed
+          zone and another validate it. Show me the patch and tell me
+          which tests you ran.”</blockquote>
+        <p>The agent can <a href="docs/porting.html#give-an-agent-a-port">inspect the package inputs</a>,
+          patch a dependency and retry the build. Nix reuses the unchanged
+          dependencies. Check out the agent’s commit and the lock file
+          gives you the same Nixpkgs revision to test.</p>
+      </div>
+      <div>
+        <p>Filnix has a <a href="nix/ports-default.html">small Nix language for ports</a>.
+          These lines from the <a href="nix/ports.html">BIND recipe</a>
+          set the configuration directory and apply two patches.</p>
+        <pre><code>(<b>for</b> pkgs.bind [
+  (<b>configure</b> <em>"--sysconfdir=/etc/bind"</em>)
+  (<b>patch</b> ./patches/bind-mempool-no-freelist.patch)
+  (<b>patch</b> ./patches/bind-qp-node-pointer.patch)
+])</code></pre>
+        <p>BIND split pointers into integer halves in its lookup tree.
+          This kept the address but lost the bounds that Fil-C checks.
+          The <a href="https://github.com/mbrock/filnix/blob/main/patches/bind-qp-node-pointer.patch">tree patch</a>
+          keeps each pointer intact. <a href="fil-bind/">Fil-BIND</a>
+          served and validated signed zones on Debian and Alpine.</p>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="campaigns" id="campaigns">
+  <div class="page-frame">
+    <h2>What did the campaigns build?</h2>
+    <div class="pair">
+      <div>
+        <p>We asked Nix to build a selection of ports against Nixpkgs 26.11.
+          That run built GTK 4, Emacs, Redis, Apache, Weston, Guix and
+          PostgreSQL. It also exposed a problem in FFmpeg.</p>
+        <p>In December, only FFmpeg failed in a smaller set of
+          targets we expected to build. Its scaler walked image planes using integer
+          addresses. We <a href="https://github.com/mbrock/filnix/commit/f7109b0a3e2bd04335a9be6438737f4e4617c35a">kept the pointers intact</a>
+          and skipped the tests for disabled assembly. The rest of the
+          FATE suite passed. The next run found every selected output available.</p>
+      </div>
+      <div>
+        <div id="runs" hidden>
+          <label for="run">Campaign</label>
+          <select id="run"></select>
+          <div class="matrix" aria-hidden="true"></div>
+          <div class="outcomes" aria-live="polite"></div>
+          <details>
+            <summary>Targets by outcome</summary>
+            <div class="names"></div>
+          </details>
+        </div>
+        <p>The <a href="docs/campaigns.html">campaigns</a> cover packages,
+          containers and system images. Nix can reuse a previous build.
+          Runtime tests tell us what the programs can do.</p>
+      </div>
+    </div>
+    <div class="chapters">
+      <a href="php-on-filc/">
+        <h3>PHP</h3>
+        <p>We served WordPress and MediaWiki with PHP-FPM and measured
+          page latency with the interpreter and the LLVM JIT.</p>
+      </a>
+      <a href="docs/guile.html">
+        <h3>GNU Guix</h3>
+        <p>Once Guile loaded the right libraries, Guix could read its
+          package collection and compute the same file hashes as Nix.</p>
+      </a>
+      <a href="docs/zmark-shared.html">
+        <h3>PostgreSQL</h3>
+        <p>The server built. In a separate experiment, we taught Fil-C
+          to share pointers between processes and PostgreSQL passed
+          its isolation tests.</p>
+      </a>
+    </div>
+  </div>
+</section>
 <section class="page-frame parts">
   <div>
     <h2>nanofil</h2>
-    <p>How does a read like <code>a[i]</code> turn into machine code?
-      The compiler inserts a bounds check, decides which values to keep
+    <p>We write nanofil in Gallina, the language of Rocq. For a read like
+      <code>a[i]</code>, the compiler inserts a bounds check, decides which values to keep
       in registers and emits x86-64 assembly for the Fil-C runtime.</p>
     <a href="nanofil/">Inside nanofil</a>
     <a href="nanofil/docs/gallina-backend.html">The compiler in Rocq</a>
@@ -178,13 +337,13 @@
     <a href="nanofil/rocq/rocq-backend-Regs.html">Register allocation in Gallina</a>
   </div>
   <div>
-    <h2>NixOS on Fil-C</h2>
-    <p>A Nix overlay builds packages from Nixpkgs with Fil-C.
-      A NixOS module uses them to build a bootable system. The ports
-      include glibc, OpenSSH, SQLite and Lua.</p>
+    <h2>Nix on Fil-C</h2>
+    <p>We can build Nix itself with Fil-C and run its test suites.
+      The NixOS module keeps Nix native by default so the daemon can
+      still sandbox builds.</p>
+    <a href="docs/determinate-nix.html">Determinate Nix test results</a>
     <a href="filc-nixos/">Fil-C NixOS and finix</a>
-    <a href="fil-bind/">Fil-BIND</a>
-    <a href="php-on-filc/">PHP on Fil-C</a>
+    <a href="docs/nixos.html#vm-tests">NixOS service tests</a>
     <a href="docs/">Installation and package builds</a>
   </div>
   <div>
