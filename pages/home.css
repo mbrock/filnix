@@ -29,7 +29,7 @@
 .split, .parts, .shelf .page-frame, .updates { padding-block: clamp(52px, 6vw, 100px) }
 .split, .chapters, .parts, .columns { display: grid; gap: 5%; align-items: start }
 .split {
-  grid-template-columns: 44fr 51fr;
+  grid-template-columns: 42fr 53fr;
   align-items: center;
   font-size: clamp(19px, 1.64vw, 29px);
   padding-top: 1.8vw;
@@ -38,38 +38,84 @@
 .split a { color: #98ebd0 }
 .split p:last-child { margin-bottom: 0; font-size: .85em }
 figure { margin: 0 }
-.memory { --focus: #ffc46c; text-align: center; min-width: 0 }
-.memory svg { display: block; width: 100%; max-height: 49svh; margin-bottom: 1em }
-.slot text, .indices {
-  text-anchor: middle;
-  dominant-baseline: central;
-  font: 500 26px var(--mono-font);
-  fill: #d3fff2;
+.story {
+  --gold: #ffcb79;
+  --mint: #98ebd0;
+  --coral: #ff9f86;
+  min-width: 0;
+  font-size: clamp(17px, 1.46vw, 24px);
 }
-.slot text { fill: var(--ink); font-size: 43px; transform: translate(10px,-5px) skewY(-26.565deg) }
-.chosen {
-  --top: #ffcf82;
-  --left: #e48547;
-  --right: #b94a28;
-  transform: translateY(-30px);
+.story .summary { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+.story .scene { display: block; width: 100%; overflow: visible }
+.scene text { font: 500 26px var(--mono-font); fill: currentColor }
+.source { color: #b6cad2 }
+.source tspan { fill: var(--mint) }
+.source .active { color: white }
+.source .active tspan, .cursor { fill: var(--gold) }
+.checks { color: var(--gold) }
+#write-check text { font-size: 23px; font-family: var(--display-font); fill: inherit }
+.checks path { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round }
+.story:is([data-step="2"], [data-step="3"], [data-step="4"]) .checks g:first-child { color: var(--mint) }
+.story[data-step="4"] .checks g:last-child { color: var(--coral) }
+.story[data-step="4"] .cursor { fill: var(--coral) }
+.allocation text, .extent, .base, .alias, .parcel { text-anchor: middle }
+.allocation .value { font-size: 42px; fill: var(--ink); transform: translate(0,12px) skewY(-24deg) }
+.allocation .index { transform: matrix(1,-.45,0,1,50,64); fill: #d3fff2 }
+.allocation g:nth-child(3) { --top: #ffcf82; --left: #e48547; --right: #b94a28 }
+.extent, .base { color: var(--mint); fill: currentColor }
+.extent text { font-size: 23px }
+.alias, .parcel { fill: var(--gold) }
+.scene :is(.base,.alias,.parcel) text { fill: var(--ink); transform: translateY(8px) }
+.scene .parcel { stroke: var(--ink); stroke-width: 3px }
+.scene .parcel text { stroke: none }
+.route { fill: none; stroke: var(--gold); stroke-width: 3 }
+.story:is([data-step="3"], [data-step="4"]) {
+  .allocation g { --top: #405766; --left: #2a4354; --right: #233d50 }
+  .allocation text { fill: #9cabb2 }
+  .extent path { opacity: .7 }
+  .base, .alias, .parcel { fill: var(--coral) }
+  .extent { color: var(--coral) }
+  .route { stroke: var(--coral) }
 }
-.pointer { fill: var(--focus); transform: translate(320px,110px) }
-.past { --focus: #ff9e7e }
-@media (prefers-reduced-motion: no-preference) {
-  .slot, .indices text, .pointer { transition: transform .18s ease-out }
+.story figcaption { margin-top: .55em; font-size: 1em }
+.route, .impact, .base, .alias { opacity: 0 }
+.story[data-step="4"] .extent path { visibility: hidden }
+.captions { display: grid; line-height: 1.38; text-wrap: pretty }
+.captions span { grid-area: 1 / 1; visibility: hidden }
+.story[data-step="0"] .captions span:nth-child(1),
+.story[data-step="1"] .captions span:nth-child(2),
+.story[data-step="2"] .captions span:nth-child(3),
+.story[data-step="3"] .captions span:nth-child(4),
+.story[data-step="4"] .captions span:nth-child(5) { visibility: visible }
+.captions code { color: var(--gold); font-size: 1em }
+.captions strong { color: var(--coral) }
+.controls, .transport:not([hidden]) { display: flex; align-items: center }
+.controls { justify-content: space-between; gap: .3em; font-size: .88em; margin-top: .45em }
+.transport { margin-left: -.6em }
+.transport button {
+  background: none;
+  border: none;
+  color: var(--mint);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  width: clamp(25px, 2.4vw, 44px);
+  padding: 0;
 }
-.memory figcaption { font-size: clamp(16px, 1.25vw, 22px); line-height: 1.5 }
-.memory code { color: inherit; display: block; font-size: 1em }
-.memory label:not([hidden]) {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1em;
-  margin: .4em 0;
+.transport .playback { width: 42px }
+.transport button:focus-visible { outline: 2px solid var(--paper); outline-offset: -2px }
+.transport button + button::before {
+  content: "";
+  background: #617788;
+  border-radius: 2px;
+  width: 78%;
+  height: 5px;
 }
-.memory input { width: 48%; height: 32px; accent-color: var(--focus); cursor: pointer }
-.memory a { display: block; margin-top: .35em }
-.memory output { color: var(--focus); font-weight: 600 }
+.transport [aria-current="step"]::before { background: var(--gold) }
+.transport button:hover::before { background: var(--paper) }
+.transport .play, .transport .paused .pause { display: none }
+.transport .paused .play { display: block }
 .parts, .chapters { grid-template-columns: repeat(3,minmax(0,1fr)) }
 .parts h2 { font-size: clamp(28px, 2.65vw, 44px) }
 .parts a { display: block; margin-top: .25em }
@@ -100,5 +146,18 @@ figure { margin: 0 }
   .split h1 { font-size: min(12vw, 64px) }
   .split { padding-top: 1em; gap: 1.3em }
   .split p:last-child { font-size: .8em }
-  .memory svg { margin-bottom: .5em }
+  .split > div { display: contents }
+  .split h1, .split > div p { margin: 0 }
+  .split h1 { order: -3 }
+  .split > div p:first-of-type { order: -2 }
+  .story { order: -1; width: min(100%, 560px); margin-inline: auto }
+}
+
+@media (max-width: 430px) {
+  .scene .source text { font-size: 29px }
+  .scene #write-check text { font-size: 24px }
+  .controls { font-size: .83em }
+}
+@media (max-width: 370px) {
+  .controls { flex-wrap: wrap; row-gap: 0 }
 }

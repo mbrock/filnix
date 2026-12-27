@@ -40,57 +40,128 @@
         Filip Pizlo’s memory-safe implementation of C and C++. We also develop
         <a href="nanofil/">nanofil</a>, a C compiler written in Gallina,
         the programming language of Rocq.</p>
-      <p>Fil-C keeps track of which object a pointer belongs to. In this example,
-        the array holds four integers. Move the index to 4 to see what happens
-        when a program tries to read past the last one.</p>
+      <p>A pointer can keep its address and lose permission to write there.
+        During <a href="nanofil/docs/pizlonation.html">pizlonation</a>,
+        nanofil inserts checks that catch the mistake before the write.</p>
       <p><a href="nanofil/filc.html">How Fil-C works</a> ·
         <a href="https://github.com/mbrock/filnix">Source on GitHub</a></p>
     </div>
-    <figure class="memory">
-      <svg viewBox="0 -50 640 510" role="img"
-           aria-label="Four consecutive integers with a dotted outline one past the end">
+    <figure class="story" data-step="4" aria-label="How Fil-C stops a use-after-free">
+      <span class="summary">The C program allocates four integers and writes 42
+        to the second through p. After free(a), p still points there. The next
+        write check fails and Fil-C panics before the program can write 99.</span>
+      <svg class="scene" viewBox="0 0 680 500" aria-hidden="true">
         <defs>
-          <pattern id="grid" width="104" height="52" patternUnits="userSpaceOnUse">
-            <path d="M0 26 52 0 104 26 52 52Z" fill="none" stroke="#a2e3dc" opacity=".21"/>
+          <pattern id="grid" width="100" height="90" patternUnits="userSpaceOnUse">
+            <path d="M0 0 100 45 0 90M100 0 0 45 100 90" fill="none" stroke="#92e2da" stroke-opacity=".15"/>
           </pattern>
-          <linearGradient id="top" x2="0" y2="1">
-            <stop stop-color="#abf4dc"/><stop offset="1" stop-color="#53c6be"/>
+          <radialGradient id="fade">
+            <stop offset=".34" stop-color="white"/>
+            <stop offset="1" stop-color="white" stop-opacity="0"/>
+          </radialGradient>
+          <mask id="vignette">
+            <ellipse cx="395" cy="320" rx="382" ry="218" fill="url(#fade)"/>
+          </mask>
+          <linearGradient id="mint" x2="0" y2="1">
+            <stop stop-color="#acffe2"/><stop offset="1" stop-color="#4dc7c2"/>
           </linearGradient>
-          <g id="cell" stroke="#11283a" stroke-width="2.5" stroke-linejoin="round">
-            <path d="M-104 0 0 52V140L-104 88Z" fill="var(--left,#268c98)"/>
-            <path d="M104 0 0 52V140L104 88Z" fill="var(--right,#176276)"/>
-            <path d="M-104 0 0 -52 104 0 0 52Z" fill="var(--top,url(#top))"/>
-            <path d="M-98 5 0 54 98 5" stroke="white" opacity=".38" fill="none"/>
+          <pattern id="stripes" width="13" height="13" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+            <path d="M0 0V13" stroke="#ffce96" stroke-width="8"/>
+          </pattern>
+          <g id="word" stroke="#11283a" stroke-width="2.5" stroke-linejoin="round">
+            <path d="M-100 0 0 45V111L-100 66Z" fill="var(--left,#268c98)"/>
+            <path d="M100 0 0 45V111L100 66Z" fill="var(--right,#176276)"/>
+            <path d="M-100 0 0 -45 100 0 0 45Z" fill="var(--top,url(#mint))"/>
+            <path d="M-95 5 0 48 95 5" stroke="white" opacity=".36" fill="none"/>
+          </g>
+          <path id="pin" d="M-22 0a22 22 0 1 1 44 0Q22 12 0 36Q-22 12-22 0Z"/>
+          <g id="write-check" fill="currentColor">
+            <path d="M0 0H19M5 -5 0 0 5 5" fill="none" stroke="currentColor" stroke-width="2"/>
+            <text x="32" y="8">check 4 bytes</text>
           </g>
         </defs>
-        <rect y="-50" width="640" height="510" fill="url(#grid)" opacity=".55"/>
-        <g transform="translate(528 98)" fill="none" stroke="#ff9e7e"
-           stroke-width="2" stroke-dasharray="7 6">
-          <path d="M-104 0 0 -52 104 0 0 52ZM104 0V88L0 140V52"/>
+        <rect width="680" height="500" mask="url(#vignette)" fill="url(#grid)"/>
+
+        <g class="source" transform="translate(30 30)">
+          <g><text><tspan>int</tspan> *a = <tspan>calloc</tspan>(4, sizeof *a);</text></g>
+          <g transform="translate(0 36)"><text><tspan>int</tspan> *p = a + 1;</text></g>
+          <g transform="translate(0 72)"><text>*p = <tspan>42</tspan>;</text></g>
+          <g transform="translate(0 108)"><text><tspan>free</tspan>(a);</text></g>
+          <g transform="translate(0 144)"><text>*p = <tspan>99</tspan>;</text></g>
+          <path class="cursor" transform="translate(0 144)" d="M-28 -18 -14 -8 -28 2Z"/>
         </g>
-        <g transform="translate(424 150)">
-          <g class="slot"><use href="#cell"/><text>13</text></g>
+        <g class="checks">
+          <g transform="translate(184 94)">
+            <use href="#write-check"/>
+            <path class="pass" d="M207 0l7 7 14 -16"/>
+          </g>
+          <g transform="translate(184 166)">
+            <use href="#write-check"/>
+            <path class="fail" d="M210 -8 226 8M210 8 226 -8"/>
+          </g>
         </g>
-        <g transform="translate(320 202)">
-          <g class="slot chosen"><use href="#cell"/><text>8</text></g>
+
+        <g class="allocation" transform="translate(0 22)">
+          <g transform="translate(550 196)">
+            <use href="#word"/><text class="value">0</text><text class="index">a[3]</text>
+          </g>
+          <g transform="translate(450 241)">
+            <use href="#word"/><text class="value">0</text><text class="index">a[2]</text>
+          </g>
+          <g transform="translate(350 286)">
+            <use href="#word"/><text class="value">42</text><text class="index">a[1]</text>
+          </g>
+          <g transform="translate(250 331)">
+            <use href="#word"/><text class="value">0</text><text class="index">a[0]</text>
+          </g>
         </g>
-        <g transform="translate(216 254)">
-          <g class="slot"><use href="#cell"/><text>5</text></g>
+        <g class="extent" transform="matrix(1 -.45 0 1 252 483)">
+          <path d="M0 -10V0H396V-10" fill="none" stroke="currentColor" stroke-width="2"/>
+          <text x="198" y="30">freed · 0 bytes</text>
         </g>
-        <g transform="translate(112 306)">
-          <g class="slot"><use href="#cell"/><text>3</text></g>
+        <g class="base" transform="translate(250 258)">
+          <use href="#pin"/><text>a</text>
         </g>
-        <g transform="matrix(1 -.5 0 1 164 382)" class="indices">
-          <text>a[0]</text><text x="104">a[1]</text><text class="chosen" x="208">a[2]</text>
-          <text x="312">a[3]</text><text x="416" fill="#ffae96">a[4]</text>
+        <g class="alias" transform="translate(350 213)">
+          <use href="#pin"/><text>p</text>
         </g>
-        <path class="pointer" d="M-15 -19H15L0 0Z"/>
+        <path class="route" d="M437 94 Q506 122 350 296"/>
+        <path class="route" d="M437 166 Q504 191 350 222"/>
+        <g class="barrier" transform="translate(350 238)">
+          <path d="M-76 -16 0 13 76 -16V3L0 32 -76 3Z" fill="#d3503f" stroke="#13293a" stroke-width="3"/>
+          <path d="M-76 -16 0 13 76 -16V3L0 32 -76 3Z" fill="url(#stripes)"/>
+          <path d="M-76 -16 0 13 76 -16" stroke="#ffba91" stroke-width="4" fill="none"/>
+        </g>
+        <path class="impact" d="M-43 0l-24 -5M-31 -26l-15 -16M43 0l24 -5M31 -26l15 -16"
+              stroke="#ffce96" stroke-width="5" stroke-linecap="round"/>
+        <g class="parcel" transform="translate(350 222)">
+          <circle r="28"/><text>99</text>
+        </g>
       </svg>
       <figcaption>
-        <code>int a[4] = {3, 5, 8, 13};</code>
-        <label hidden>Index <input id="index" type="range" min="0" max="4" value="2"></label>
-        <output for="index">Reading a[2] returns 8.</output>
-        <a id="compile" href="nanofil/play/">Compiler playground</a>
+        <div class="captions" aria-live="off">
+          <span><code>calloc</code> gives us four integers. <code>p</code> points to the second one.</span>
+          <span>Pizlonation adds a check before each write. Can <code>p</code> still write all four bytes?</span>
+          <span>The first check passes. The program writes <code>42</code> into the second integer.</span>
+          <span><code>free(a)</code> shrinks the block’s bounds to zero. The address in <code>p</code> hasn’t changed.</span>
+          <span><strong>Fil-C panics.</strong> The second check catches the use-after-free before <code>99</code> can overwrite <code>42</code>.</span>
+        </div>
+        <div class="controls">
+          <div class="transport" hidden>
+            <button type="button" class="playback" aria-label="Pause animation">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path class="pause" d="M4 3h4v14H4zm8 0h4v14h-4z"/>
+                <path class="play" d="M5 2 18 10 5 18Z"/>
+              </svg>
+            </button>
+            <button type="button" aria-label="1. Allocate memory"></button>
+            <button type="button" aria-label="2. Insert checks"></button>
+            <button type="button" aria-label="3. Write 42"></button>
+            <button type="button" aria-label="4. Free the block"></button>
+            <button type="button" aria-label="5. Stop the write"></button>
+          </div>
+          <a id="compile" href="nanofil/play/">Inspect the checked IR</a>
+        </div>
       </figcaption>
     </figure>
   </div>
