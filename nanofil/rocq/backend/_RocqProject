@@ -28,6 +28,7 @@ NfbTransport.v
 NfbRead.v
 NfbProof.v
 NfbTotal.v
+OrderProof.v
 Pizlonate.v
 PizlonatePollProof.v
 FreshChecks.v

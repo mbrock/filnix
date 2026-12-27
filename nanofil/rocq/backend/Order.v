@@ -1,19 +1,22 @@
-(** Prolog's standard order of terms, and the sorted lists the Prolog
-    compiler makes with it: `sort/2`, `msort/2` and the ordsets of
-    library(ordsets). The backend's plans list temporaries, live
-    ranges and thunks in this order, so the Gallina backend sorts by
-    it too.
+(** The backend sorts names when it assigns slots, computes live
+    ranges and collects thunks. It follows Prolog's term order so
+    the two compilers agree on the order of the resulting plans.
 
-    For the ground terms of Term.v the order is: integers by value,
-    then `[]`, then atoms by character code, then compounds, by
-    arity, then by name, then by their arguments from the left. A
-    list that is not empty is the compound `'[|]'(Head, Tail)`. *)
+    The native IR also admits two distinct ways to spell a list
+    cell. A proper list and an application with functor `[|]` can
+    have the same head and tail. The name map distinguishes them,
+    so a sort that removes duplicates must distinguish them too. *)
 
 From Stdlib Require Import String ZArith List Ascii.
 From Nanofil Require Import Term.
 Import ListNotations.
 
-(** ## Comparing *)
+(** ## Comparing
+
+    Integers come first, then the empty list, then atoms and then
+    compounds. Compounds compare by arity, functor and arguments.
+    If those all agree, the proper list precedes the explicit
+    application. *)
 
 (** The order of two atoms' names: by character code, a prefix
     first. Extract.v makes it OCaml's comparison of strings. *)
@@ -47,7 +50,8 @@ Fixpoint term_compare (t u : term) {struct t} : comparison :=
         | TInt _ | TAtom _ | TList [] => Gt
         | TList (h' :: us') => thenc (term_compare h h') (list_compare ts' (TList us'))
         | TApp g [b1; b2] =>
-            thenc (atom_compare "[|]" g) (thenc (term_compare h b1) (list_compare ts' b2))
+            thenc (atom_compare "[|]" g)
+                  (thenc (term_compare h b1) (thenc (list_compare ts' b2) Lt))
         | TApp _ bs => Nat.compare 2 (length bs)
         end
     end in
@@ -69,13 +73,17 @@ Fixpoint term_compare (t u : term) {struct t} : comparison :=
           match ts with
           | [a1; a2] =>
               thenc (atom_compare f "[|]")
-                    (thenc (term_compare a1 h') (term_compare a2 (TList us')))
+                    (thenc (term_compare a1 h') (thenc (term_compare a2 (TList us')) Gt))
           | _ => Nat.compare (length ts) 2
           end
       end
   end.
 
-(** ## Sorting *)
+(** ## Sorting
+
+    The compiler uses a stable sort to keep equal elements in their
+    original order. When it needs a set instead, it removes adjacent
+    duplicates from that sorted list. *)
 
 Section Sorting.
   Context {A : Type} (cmp : A -> A -> comparison).

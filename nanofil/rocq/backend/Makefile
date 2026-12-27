@@ -33,7 +33,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
 
-PROOFS = RegsProof.vo NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo)
+PROOFS = OrderProof.vo RegsProof.vo NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo)
 
 all: nanofil-backend RegsProof.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 
@@ -60,8 +60,8 @@ define closed
 done
 endef
 
-.regs-assumptions: words RegsProof.vo
-	$(call closed,RegsProof)
+.regs-assumptions: words OrderProof.vo RegsProof.vo
+	$(call closed,OrderProof RegsProof)
 	@touch $@
 
 .pizlonate-assumptions: words $(PIZLONATE:=.vo)
