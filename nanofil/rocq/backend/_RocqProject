@@ -199,4 +199,7 @@ Amd64Guarded.v
 Amd64HalfReach.v
 Amd64ReachedInteger.v
 Amd64Gimso.v
+Amd64ReachedPointer.v
+Amd64HalfReachExamples.v
+Amd64GimsoExamples.v
 Extract.v
