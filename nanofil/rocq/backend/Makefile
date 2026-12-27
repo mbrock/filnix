@@ -19,7 +19,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64Flow Amd64PointerCheck Amd64Reload Amd64Aux Amd64Shadow Amd64Ensure Amd64Barrier \
   Amd64Publish Amd64ShadowRead Amd64Published Amd64Origin Amd64Atomic Amd64PointerExamples \
   Amd64PointerLoad Amd64StoreFrame Amd64StoreContracts Amd64Failure Amd64FailAccess \
-  Amd64StoreEffects Amd64PointerStore Amd64AtomicSlot Amd64AtomicAccess
+  Amd64StoreEffects Amd64PointerStore Amd64AtomicSlot Amd64AtomicAccess Amd64IR \
+  Amd64StoreWitness Amd64Labels Amd64AllocatedLabels
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

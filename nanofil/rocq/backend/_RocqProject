@@ -95,4 +95,8 @@ Amd64StoreEffects.v
 Amd64PointerStore.v
 Amd64AtomicSlot.v
 Amd64AtomicAccess.v
+Amd64IR.v
+Amd64StoreWitness.v
+Amd64Labels.v
+Amd64AllocatedLabels.v
 Extract.v
