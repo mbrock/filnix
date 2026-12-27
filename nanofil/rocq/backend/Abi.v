@@ -243,8 +243,9 @@ Definition setjmp_kind_number (k : setjmp_kind) : Z :=
     pools that `temp_slots/9` gives them. With setjmp sites, each
     temporary has a slot `tmp(N)` of its own and each pointer a root
     `lower(tmp(N))`, so that a snapshot can name every payload slot.
-    A long double there has no such slot, and the function is
-    refused, as the Prolog compiler refuses it. *)
+    A long double there has no such slot. Two sites with the same
+    result name would share a jmpbuf and overwrite each other's
+    snapshots. Both cases prevent lowering. *)
 Definition temp_storage (sites : list name) (ps : list (class * name)) (bs : list fblock)
     (temps : list (name * class)) : option (list key * list key * list (key * key)) :=
   match sites with
@@ -263,7 +264,7 @@ Definition temp_storage (sites : list name) (ps : list (class * name)) (bs : lis
             ++ storage_keys PoolWide (sl_wides sl),
             map KLower pointers, aliases)
   | _ :: _ =>
-      if existsb (fun t => class_eqb (snd t) Extended) temps then None
+      if existsb (fun t => class_eqb (snd t) Extended) temps || negb (no_dups sites) then None
       else Some (map (fun t => KTmp (fst t)) temps,
                  flat_map (fun t => match snd t with
                                     | P => [KLower (KTmp (fst t))]

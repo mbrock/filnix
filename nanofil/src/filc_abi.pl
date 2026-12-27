@@ -1,4 +1,5 @@
-/*  Fil-C ABI lowering, before AMD64 placement and instruction selection.
+/*  This module lowers a checked function to the Fil-C ABI before
+    the AMD64 backend assigns slots and selects instructions.
 
     lower_function/4 reads two synchronized views: checked operations
     (proof/access pairs already fused) and ordinary operations for liveness.
@@ -13,20 +14,23 @@
     and aux sources, including zero aux for scalars. registers/buffer(N)
     chooses the return protocol; AMD64 assigns registers and buffer bytes.
 
-    `frame(Plain, Roots, Aliases)` includes `local(Name, Size)` in Plain
-    for nonescaping objects, separate from temporary slots. The special
-    `stack_aux(Name)` roots form a suffix before the setjmp slots;
-    `origin(Which, Catch, NRoots, NSetjmps, NLocals)` describes that order
-    to the collector. `initialize_local(Name)` zeroes payload and aux
-    and publishes the stack-aux root without a safepoint. It does not
-    produce a heap lower or an address value.
+    The frame reserves a separate slot for each nonescaping local
+    object. Its `stack_aux(Name)` roots immediately precede the setjmp
+    slots. The origin tells the collector where these roots live.
+    The `initialize_local(Name)` action clears the payload and auxiliary
+    array and publishes the root without a safepoint. It produces
+    neither a heap lower nor an address value.
 
+    Each setjmp site needs a distinct result name because the frame
+    uses that name for the snapshot and the runtime jump buffer.
     `returns_twice` invokes native setjmp in the current body and restores
     payloads without a safepoint before writing the full native int result.
     Setjmp disables sharing even for unreachable sites. Its snapshots
     contain every logical temporary/phi payload, never frame bookkeeping
     or jmpbuf payloads. Snapshot roots are stable from entry; jmpbuf roots
-    are last and persist across nonlocal returns. Variadic entry promotes
+    are last and persist across nonlocal returns.
+
+    Variadic entry promotes
     the incoming packet eagerly and passes an invocation-lived hidden
     pointer to the private body. `promote_incoming` uses the original
     packet size, then roots that pointer in the body before any further
@@ -67,19 +71,24 @@ lower_function(Pools, Module, Func, LiveBlocks,
     return_protocol(Ret, Return),
     body_params(Func, Params, BodyParams),
     frame(Pools, BodyParams, LiveBlocks, Return, Frame, Snapshots),
+    % Two sites with the same result name would share a jmpbuf and
+    % a snapshot. Sorting the sites for initialization removes duplicates.
+    Snapshots = snapshots(Sites, Payload), sort(Sites, InitSites),
+    length(Sites, NSites),
+    (   length(InitSites, NSites) -> true
+    ;   throw(nanofil_error('different setjmp sites need distinct result names'))
+    ),
     % Shared lowers (docs/lowers.md) are validated, not trusted.
     (   lowers_mode(shared) -> check_lowers(Name, BodyParams, LiveBlocks, Frame) ; true ),
     Frame = frame(Plain, Roots, _), length(Roots, NRoots),
     findall(N, member(local(N, _), Plain), LocalNames), length(LocalNames, NLocals),
     fast_params(BodyParams, Incoming),
-    Snapshots = snapshots(Sites, Payload), sort(Sites, InitSites),
     Entry = [native_frame(Return), stack_check, save_thread, save_return(Return),
              zero_roots(NRoots), push_frame(c), receive(Return, Incoming),
              snapshots(InitSites, Payload)],
     Exit = [pop_frame, exception(Return)],
     maplist(lower_block(Module, Ret, Return, Snapshots), Blocks0, Blocks),
     public_object(Func, Return, Object),
-    Snapshots = snapshots(Sites, _), length(Sites, NSites),
     Origins = [origin(c, catches, NRoots, NSites, NLocals),
                origin(n, no_catch, NRoots, NSites, NLocals)].
 

@@ -21,7 +21,7 @@ Definition frame_temps ps bs :=
   map (fun p => (snd p, fst p)) ps ++
   flat_map (fun b => map phi_dest (fb_phis b) ++ flat_map finst_defs (fb_insts b)) bs.
 
-Local Lemma ranges_cover ps bs temps rs n :
+Lemma ranges_cover ps bs temps rs n :
   In n (map fst temps) ->
   temp_ranges ps bs temps = Some rs -> In n (map rg_name rs).
 Proof.
@@ -40,7 +40,7 @@ Proof.
     now injection Ok as <-.
 Qed.
 
-Local Lemma storage_key p count i :
+Lemma storage_key p count i :
   0 <= i < count -> In (KStorage p i) (storage_keys p count).
 Proof.
   intro Index. apply in_map_iff. exists (Z.to_nat i).
@@ -66,7 +66,7 @@ Proof.
       destruct p; now left.
     + cbn [fr_plain]. rewrite !in_app_iff.
       destruct p; auto using storage_key.
-  - cbn [temp_storage] in Done. destruct (existsb _ _); [discriminate|].
+  - cbn [temp_storage] in Done. destruct (_ || _); [discriminate|].
     injection Done as <- <- <-. left. apply in_map_iff in Here as [x [<- Here]].
     apply in_map_iff. exists x. auto.
 Qed.

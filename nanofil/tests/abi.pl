@@ -6,7 +6,8 @@
 :- use_module('../src/filc_abi').
 :- use_module(library(lists)).
 
-abi_products :- transport, tuple_aux, snapshot_lifetimes, variadic_lifetime, routing.
+abi_products :-
+    transport, tuple_aux, snapshot_lifetimes, setjmp_results, variadic_lifetime, routing.
 
 % A generic result replaces the incoming packet: every non-pointer cell
 % loses its old capability, regardless of which float selected typed/1.
@@ -101,6 +102,21 @@ snapshot_lifetimes :-
                      abi([snapshot_cursor(tmp(hidden(va_snapshot)),8,cursor)])],goto(join)),
               block(join,_,[],abi_return([pop_frame,success(registers)])),
               block(dead,[],[abi([origin(c),returns_twice(a,2,tmp(buf),const(1),Payload)])],_)].
+
+% The two calls use different buffers. Reusing the result name would
+% give both sites the same hidden slots, even though the buffers differ.
+setjmp_results :-
+    two_sites(d, F, Bs),
+    catch((lower_function(module([F]), F, Bs, _), fail),
+          nanofil_error('different setjmp sites need distinct result names'), true),
+    two_sites(e, G, Cs),
+    lower_function(module([G]), G, Cs, abi_function(_,_,_,_,frame(_,Roots,_),Entry,_,_,_,_)),
+    memberchk(snapshots([d,e],_), Entry),
+    append(_, [lower(tmp(hidden(setjmp_buf(d)))), lower(tmp(hidden(setjmp_buf(e))))], Roots).
+
+two_sites(D, func(f,export,w,[param(p,tmp(p)),param(p,tmp(q))],Bs), Bs) :-
+    Bs = [block(start,[],[let(tmp(d),w,setjmp(setjmp),[tmp(p),const(0)]),
+                         let(tmp(D),w,setjmp(setjmp),[tmp(q),const(0)])],ret(tmp(D)))].
 
 variadic_lifetime :-
     Is = [let(tmp(early),p,alloc(8),[const(8)]),

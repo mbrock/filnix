@@ -151,7 +151,7 @@ Proof.
   - destruct (temp_slots _ _ _); [|discriminate].
     intros Done. injection Done as <- <- <-. rewrite !in_app_iff.
     intros [Here|[Here|Here]]; apply in_map_iff in Here as [i [Eq _]]; discriminate.
-  - destruct (existsb _ _); [discriminate|].
+  - destruct (_ || _); [discriminate|].
     intros Done. injection Done as <- <- <-.
     intro Here. apply in_map_iff in Here as [t [Eq _]]. discriminate.
 Qed.

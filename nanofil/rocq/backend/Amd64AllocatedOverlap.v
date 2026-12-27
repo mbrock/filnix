@@ -61,7 +61,7 @@ Proof.
     + destruct (Alias _ _ A) as [p [i [-> InN]]].
       destruct (Alias _ _ B) as [q [j [Eq InM]]].
       injection Eq as <- <-. exact (Apart _ _ _ _ N M InN InM).
-  - destruct (existsb _ _) in Storage; [discriminate|].
+  - destruct (_ || _) in Storage; [discriminate|].
     injection Storage as <- <- <-. apply direct_sources.
 Qed.
 
