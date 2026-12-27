@@ -222,4 +222,6 @@ Amd64PairedLines.v
 Amd64CompiledAccess.v
 Amd64RawAuthorityExamples.v
 Amd64ProcedureTripTrace.v
+Amd64ReuseAgreementPath.v
+Amd64ReuseAgreement.v
 Extract.v
