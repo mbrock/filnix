@@ -66,4 +66,5 @@ Amd64Division.v
 Amd64Frame.v
 Amd64Layout.v
 Amd64DivisionStep.v
+Amd64Checks.v
 Extract.v
