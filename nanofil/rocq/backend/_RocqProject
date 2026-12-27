@@ -536,4 +536,6 @@ Amd64AuditAllocWitness.v
 Amd64Location.v
 Amd64CursorPermission.v
 Amd64CursorFrame.v
+Amd64LocationChoice.v
+Amd64LocationAgreement.v
 Extract.v
