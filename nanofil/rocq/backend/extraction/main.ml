@@ -544,16 +544,21 @@ let compile_file ?(mode = `Plain) f =
 
 (* Bound the search for facts at joins. The checker validates the
    resulting table independently of the search and the number of passes. *)
-let audited_file json checks f =
+let audited_file ~contracts json checks f =
   let rounds = 8 in
+  let accept ?contracts md outputs =
+    if json then Audit.report ?contracts md
+    else print_pieces (List.map (fun ls () -> Some ls) outputs) in
   match timed parse_s (fun () -> read_text (file_text ~dash_stdin:true f)) with
   | None -> Audit.refuse json (CompilerRefused "the IR text is not read")
+  | Some m when contracts ->
+      (match timed lower_s (fun () -> compile_contracts rounds checks m) with
+       | RejectedContracts why -> Audit.refuse json why
+       | AcceptedContracts (md, outputs, cs) -> accept ~contracts:cs md outputs)
   | Some m ->
       match timed lower_s (fun () -> compile_report rounds checks m) with
       | RejectedAssembly why -> Audit.refuse json why
-      | AcceptedAssembly (md, outputs) ->
-          if json then Audit.report md
-          else print_pieces (List.map (fun ls () -> Some ls) outputs)
+      | AcceptedAssembly (md, outputs) -> accept md outputs
 
 (* `object FILE.ir`, `object-promoted` and `object-allocated`: the
    compiler as `compile` and the others, then the object Encode.v
@@ -1125,6 +1130,28 @@ let promote () =
    quarter of the time of SQLite's. *)
 let big_minor_heap () = Gc.set { (Gc.get ()) with Gc.minor_heap_size = 4 * 1024 * 1024 }
 
+let allocated_command command options f =
+  let invalid () =
+    prerr_endline ("usage: nanofil-backend " ^ command ^
+      (if command = "compile-allocated" then "" else " [--contracts]") ^
+      " [--checks=NAME] FILE.ir|-");
+    exit 2 in
+  let rec parse contracts mode = function
+    | [] ->
+        let checks = Option.value ~default:CMReference mode in
+        big_minor_heap ();
+        if command = "compile-allocated" then compile_file ~mode:(`Allocated checks) f
+        else audited_file ~contracts (command = "audit-report") checks f
+    | "--contracts" :: rest when command <> "compile-allocated" && not contracts ->
+        parse true mode rest
+    | opt :: rest when Option.is_none mode && String.starts_with ~prefix:checks_prefix opt ->
+        let n = String.length checks_prefix in
+        let checks = checks_mode (String.sub opt n (String.length opt - n)) in
+        parse contracts (Some checks) rest
+    | _ -> invalid () in
+  if checks_arg f || f = "--contracts" then invalid ();
+  parse false None options
+
 let () =
   match Sys.argv with
   | [| _ |] -> asm ()
@@ -1140,18 +1167,12 @@ let () =
   | [| _; "compile-promoted"; f |] -> big_minor_heap (); compile_file ~mode:`Promoted f
   (* A dash reads IR text from stdin. Without --checks the allocator
      still runs the reference checks, as in Compile.compile_allocated. *)
-  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" as command); option; f |]
-      when String.starts_with ~prefix:checks_prefix option && not (checks_arg f) ->
-      let n = String.length checks_prefix in
-      let mode = checks_mode (String.sub option n (String.length option - n)) in
-      big_minor_heap ();
-      if command = "compile-allocated" then compile_file ~mode:(`Allocated mode) f
-      else audited_file (command = "audit-report") mode f
-  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" as command); f |]
-      when not (checks_arg f) ->
-      big_minor_heap ();
-      if command = "compile-allocated" then compile_file ~mode:(`Allocated CMReference) f
-      else audited_file (command = "audit-report") CMReference f
+  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" as command); a; b; f |] ->
+      allocated_command command [a; b] f
+  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" as command); opt; f |] ->
+      allocated_command command [opt] f
+  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" as command); f |] ->
+      allocated_command command [] f
   | [| _; "object"; f |] -> big_minor_heap (); object_file f
   | [| _; "object-promoted"; f |] -> big_minor_heap (); object_file ~mode:`Promoted f
   | [| _; "object-allocated"; f |] -> big_minor_heap (); object_file ~mode:`Allocated f
@@ -1182,6 +1203,6 @@ let () =
       big_minor_heap (); nfb_read (List.tl (List.tl (Array.to_list Sys.argv)))
   | _ ->
       prerr_endline
-        "usage: nanofil-backend compile FILE.ir, compile-promoted FILE.ir, (compile-allocated | compile-audited | audit-report) [--checks=NAME] FILE.ir|-, compile-nfb FILE.nfb, or [abi | emit | module | compile-terms | nfb PREFIX | \
+        "usage: nanofil-backend compile FILE.ir, compile-promoted FILE.ir, compile-allocated [--checks=NAME] FILE.ir|-, (compile-audited | audit-report) [--contracts] [--checks=NAME] FILE.ir|-, compile-nfb FILE.nfb, or [abi | emit | module | compile-terms | nfb PREFIX | \
          pizlonate | promote] <TERMS, or read FILE.ir... <TERMS, or nfb-read FILE.nfb...";
       exit 2

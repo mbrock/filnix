@@ -126,14 +126,28 @@ let quote s =
 
 let json_list render xs = "[" ^ String.concat "," (List.map render xs) ^ "]"
 
-let report md =
+let contract_fields f = function
+  | RegisterInputs -> {|,"contract":"registers"|}
+  | ShadowInputs -> {|,"contract":"shadow"|}
+  | StackInputs ->
+      let word (d, part) =
+        let name = match part with AddressWord -> "address" | LowerWord -> "lower" in
+        sprintf {|{"offset":%s,"part":"%s"}|} (z d) name in
+      sprintf {|,"contract":"stack","scalar_offsets":%s,"pointer_words":%s|}
+        (json_list z (argument_offsets f)) (json_list word (pointer_offsets f))
+
+let report ?contracts md =
   let sy = module_symbols md in
+  let contracts = Option.map Array.of_list contracts in
   let entry i = function
     | IFunc f ->
         let spec = Option.get (function_interface sy f) in
-        Some (sprintf {|{"item":%d,"entry":%s,"stack_bytes":%s,"capability_registers":%s}|}
+        let extra = match contracts with
+          | None -> ""
+          | Some cs -> contract_fields f (Option.get cs.(i)) in
+        Some (sprintf {|{"item":%d,"entry":%s,"stack_bytes":%s,"capability_registers":%s%s}|}
           i (quote spec.symbol) (z spec.bounds.stack_depth)
-          (json_list (fun r -> quote (reg r)) spec.bounds.root_registers))
+          (json_list (fun r -> quote (reg r)) spec.bounds.root_registers) extra)
     | _ -> None in
   let row (((((item, block), k), kind), pc), lines) =
     sprintf {|{"item":%d,"block":%d,"instruction":%d,"reason":%s,"pc":%d,"lines":%s}|}

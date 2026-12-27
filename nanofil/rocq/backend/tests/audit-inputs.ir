@@ -1,0 +1,9 @@
+func(stack_word, export, l, [
+    param(l, tmp(a)), param(l, tmp(b)), param(l, tmp(c)), param(l, tmp(d)), param(p, tmp(p))
+], [
+    block(entry, [], [store(l, const(305419896), tmp(p)),
+        let(tmp(v), l, load(l), [tmp(p)])], ret(tmp(v)))
+]).
+func(fetch, export, p, [param(p, tmp(p))], [
+    block(entry, [], [let(tmp(q), p, load(p), [tmp(p)])], ret(tmp(q)))
+]).

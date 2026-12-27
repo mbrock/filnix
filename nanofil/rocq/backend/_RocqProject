@@ -458,4 +458,9 @@ Amd64AuditPointerSpill.v
 Amd64AuditLoadedGuard.v
 Amd64AuditLoadedRead.v
 Amd64AuditPointerSelected.v
+Amd64AuditPointerSafety.v
+Amd64AuditContracts.v
+Amd64AuditContractReport.v
+Amd64AuditContractExamples.v
+Amd64AuditContractSafety.v
 Extract.v

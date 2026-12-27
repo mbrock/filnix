@@ -1,0 +1,215 @@
+(** A caller can pass arguments in registers and on the
+    stack. A function that reads a pointer from an object
+    can also consult a shadow array. We tell the caller
+    which memory the proof needs at each typed entry.
+
+    We first try the ordinary audit. Only a function that
+    fails it can require an extra contract. The assembly
+    remains the same in all cases. *)
+
+From Stdlib Require Import List String Bool ZArith Lia.
+From Nanofil Require Import Term Maps Syntax.
+From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile Amd64Poll
+  Amd64Labels Amd64ControlTargets Amd64Compiled Amd64CompiledMemory
+  Amd64AuditWorld Amd64AuditABIRun Amd64AuditX87 Amd64AuditInterface
+  Amd64AuditCompiler Amd64AuditProcedureExplain Amd64AuditCompilerExplain
+  Amd64AuditSafety Amd64AuditSelected Amd64AuditShadowABI Amd64AuditShadowCompiler
+  Amd64AuditIncomingCompiler Amd64AuditPointerRun Amd64AuditPointerCompiler
+  Amd64AuditPointerSelected.
+Import ListNotations.
+Local Open Scope list_scope.
+Local Open Scope nat_scope.
+
+(** ## The contract at an entry
+
+    A contract names a proved way to check the instructions
+    of a procedure. Every choice must also pass the same
+    checks for labels, branch targets and x87 stack depth. *)
+
+Inductive entry_contract :=
+| RegisterInputs
+| StackInputs
+| ShadowInputs.
+
+Definition register_entry rounds p :=
+  let spec := entry_spec p in
+  audit_abi rounds (bounds spec) (entry_code p) (symbol spec) (context spec).
+
+Definition check_contract rounds c :=
+  match c with
+  | RegisterInputs => register_entry rounds
+  | StackInputs => pointer_entry rounds
+  | ShadowInputs => shadow_entry rounds
+  end.
+
+Definition common_checks rounds spec code :=
+  let entry := symbol spec in
+  unique_labels code && checked_targets code entry &&
+  audit_x87 rounds 1 [poll_helper] code entry.
+
+Definition choose_contract rounds p : entry_contract + procedure_issue :=
+  let spec := entry_spec p in
+  let code := entry_code p in
+  match diagnose_procedure rounds spec code with
+  | None => inl RegisterInputs
+  | Some why =>
+      if common_checks rounds spec code then
+        if pointer_entry rounds p then inl StackInputs
+        else if shadow_entry rounds p then inl ShadowInputs
+        else inr why
+      else inr why
+  end.
+
+Lemma chosen_contract rounds p c :
+  choose_contract rounds p = inl c ->
+  common_checks rounds (entry_spec p) (entry_code p) = true /\
+  check_contract rounds c p = true.
+Proof.
+  unfold choose_contract. destruct (diagnose_procedure _ _ _) as [why|] eqn:Basic.
+  - destruct (common_checks _ _ _) eqn:Checks; [|discriminate].
+    destruct (pointer_entry _ _) eqn:Stack.
+    + intro Found. injection Found as <-. exact (conj eq_refl Stack).
+    + destruct (shadow_entry _ _) eqn:Shadow; [|discriminate].
+      intro Found. injection Found as <-. exact (conj eq_refl Shadow).
+  - intro Found. injection Found as <-.
+    apply diagnose_procedure_spec in Basic.
+    unfold check_procedure in Basic. rewrite !andb_true_iff in Basic.
+    destruct Basic as (((Labels & Targets) & Registers) & Floating).
+    split; [|exact Registers]. unfold common_checks.
+    now rewrite Labels, Targets, Floating.
+Qed.
+
+Lemma register_priority rounds p :
+  check_procedure rounds (entry_spec p) (entry_code p) = true ->
+  choose_contract rounds p = inl RegisterInputs.
+Proof.
+  intro Basic. unfold choose_contract. rewrite <- diagnose_procedure_spec in Basic.
+  now rewrite Basic.
+Qed.
+
+(** ## Checking all the entries
+
+    We put the contracts in module order. A data item
+    leaves an empty place in the list. We stop at the
+    first unsupported function and report why the ordinary
+    checker refused it. *)
+
+Definition piece_contract rounds md sy lines item it piece
+    : option entry_contract + compiler_issue :=
+  match it with
+  | IFunc f =>
+      match function_interface sy f, piece with
+      | Some spec, [code] =>
+          match choose_contract rounds (SelectedEntry f spec code lines) with
+          | inl c => inl (Some c)
+          | inr why =>
+              inr (RejectedProcedure item (symbol spec) why (procedure_detail md item code why))
+          end
+      | None,_ => inr (MissingInterface item (name_text (fn_name f)))
+      | _,_ => inr (UnexpectedPiece item (name_text (fn_name f)))
+      end
+  | _ => inl None
+  end.
+
+Fixpoint scan_contracts rounds md sy lines item items outputs
+    : list (option entry_contract) + compiler_issue :=
+  match items, outputs with
+  | [],_ => inl []
+  | _::_,[] => inr (MissingPiece item)
+  | it::tail,piece::rest =>
+      match piece_contract rounds md sy lines item it piece with
+      | inr why => inr why
+      | inl c =>
+          match scan_contracts rounds md sy lines (S item) tail rest with
+          | inl cs => inl (c::cs)
+          | inr why => inr why
+          end
+      end
+  end.
+
+Definition audit_contracts rounds md outputs :=
+  let lines := output_lines outputs in
+  if unique_labels lines then
+    if existsb is_todo lines then inr UnfinishedInstruction
+    else scan_contracts rounds md (module_symbols md) lines 0 md outputs
+  else inr RepeatedSymbol.
+
+Lemma scanned_contract rounds md sy lines item items outputs cs k f :
+  scan_contracts rounds md sy lines item items outputs = inl cs ->
+  nth_error items k = Some (IFunc f) ->
+  exists spec code c,
+    function_interface sy f = Some spec /\
+    nth_error outputs k = Some [code] /\ nth_error cs k = Some (Some c) /\
+    choose_contract rounds (SelectedEntry f spec code lines) = inl c.
+Proof.
+  revert outputs cs item k. induction items as [|it tail IH]; intros outputs cs item k.
+  - destruct k; discriminate.
+  - destruct outputs as [|piece rest]; [discriminate|].
+    cbn [scan_contracts].
+    destruct (piece_contract _ _ _ _ _ _ _) as [c|] eqn:Checked; [|discriminate].
+    destruct (scan_contracts _ _ _ _ _ _ _) as [more|] eqn:Scanned; [|discriminate].
+    intro Found. injection Found as <-. destruct k as [|k].
+    + intro At. injection At as ->. unfold piece_contract in Checked.
+      destruct (function_interface sy f) as [spec|] eqn:Spec; [|discriminate].
+      destruct piece as [|code [|extra other]]; try discriminate.
+      destruct (choose_contract _ _) as [choice|] eqn:Chosen; [|discriminate].
+      injection Checked as <-. exists spec,code,choice.
+      exact (conj eq_refl (conj eq_refl (conj eq_refl Chosen))).
+    + exact (IH _ _ _ _ Scanned).
+Qed.
+
+(** ## The selected procedure in the whole file
+
+    The procedure can appear anywhere in the output.
+    The global label check and the control table confine
+    execution to this piece, even on a backward branch. *)
+
+Theorem audited_contract rounds md outputs cs k f :
+  audit_contracts rounds md outputs = inl cs ->
+  nth_error md k = Some (IFunc f) ->
+  exists spec code c,
+    nth_error cs k = Some (Some c) /\
+    select_entry rounds (check_contract rounds c) md outputs k =
+      Some (SelectedEntry f spec code (output_lines outputs)).
+Proof.
+  unfold audit_contracts. destruct (unique_labels _) eqn:Global; [|discriminate].
+  destruct (existsb _ _); [discriminate|].
+  intros Checked At.
+  destruct (scanned_contract _ _ _ _ _ _ _ _ _ _ Checked At)
+    as (spec & code & c & Spec & Piece & Choice & Chosen).
+  exists spec,code,c. split; [exact Choice|].
+  destruct (chosen_contract _ _ _ Chosen) as (Common & Good).
+  unfold common_checks in Common. rewrite !andb_true_iff in Common.
+  destruct Common as ((_ & Targets) & Floating).
+  unfold select_entry. rewrite At, Piece, Spec.
+  unfold test_entry. cbn [entry_file entry_code entry_spec] in *.
+  now rewrite Global, Targets, Floating, Good.
+Qed.
+
+Definition entry_safe c sy f spec lines :=
+  let a := bounds spec in
+  let entry := symbol spec in
+  match c with
+  | RegisterInputs => safe_entry sy f spec lines
+  | StackInputs =>
+      procedure_pointers (pointer_offsets f) (argument_offsets f) a lines entry
+  | ShadowInputs => shadow_procedure_abi a lines entry
+  end.
+
+Theorem contract_sound rounds mode source item result p c sy :
+  selected_program mode source item result p ->
+  function_interface sy (entry_function p) = Some (entry_spec p) ->
+  check_contract rounds c p = true ->
+  entry_safe c sy (entry_function p) (entry_spec p) (entry_file p).
+Proof.
+  intros Compiled Spec Checked. destruct c.
+  - apply entry_permissions; [exact Spec|].
+    unfold check_contract, register_entry in Checked.
+    pose proof (audit_abi_sound _ _ _ _ _ Checked) as Local.
+    intros w rt hs Layout Poll tick pc v Seen.
+    destruct (selected_arrival _ _ _ _ _ _ _ _ _ _ _ Compiled Seen)
+      as (choices & off & Here & Flags & At).
+    rewrite Flags, At. exact (Local _ _ _ Layout Poll _ _ _ Here).
+  - exact (proj2 (proj2 (pointer_entry_sound _ _ _ _ _ _ Compiled Checked))).
+  - exact (proj2 (proj2 (shadow_entry_sound _ _ _ _ _ _ Compiled Checked))).
+Qed.

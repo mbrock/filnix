@@ -10,8 +10,10 @@ BACKEND = os.getenv("BACKEND", str(HERE.parent / "nanofil-backend"))
 MODES = "reference reuse renew guard hoist schedule half forward combined hull getter extended"
 
 
-def invoke(command, source, mode=None, status=0):
+def invoke(command, source, mode=None, status=0, *, contracts=False):
     args = [BACKEND, command]
+    if contracts:
+        args.append("--contracts")
     if mode is not None:
         args.append("--checks=" + mode)
     args.append("-" if isinstance(source, bytes) else str(source))
@@ -24,11 +26,12 @@ def invoke(command, source, mode=None, status=0):
     return run
 
 
-def accepted(source, mode):
+def accepted(source, mode, *, contracts=False):
     assembly = invoke("compile-allocated", source, mode).stdout
-    checked = invoke("compile-audited", source.read_bytes(), mode).stdout
+    data = source if isinstance(source, bytes) else source.read_bytes()
+    checked = invoke("compile-audited", data, mode, contracts=contracts).stdout
     assert assembly == checked and assembly, (source, mode)
-    report = json.loads(invoke("audit-report", source, mode).stdout)
+    report = json.loads(invoke("audit-report", source, mode, contracts=contracts).stdout)
     assert report["accepted"]
     # Each selected function starts a fresh assembly piece. In these
     # fixtures a line is one rendered instruction, label or directive.
@@ -49,10 +52,10 @@ def accepted(source, mode):
     return report
 
 
-def refused(source, status, reason, *details):
-    result = invoke("compile-audited", source, "combined", status)
+def refused(source, status, reason, *details, contracts=False):
+    result = invoke("compile-audited", source, "combined", status, contracts=contracts)
     assert not result.stdout, "the compiler printed part of a refused file"
-    issue = json.loads(invoke("audit-report", source, "combined", status).stdout)
+    issue = json.loads(invoke("audit-report", source, "combined", status, contracts=contracts).stdout)
     assert issue["accepted"] is False and issue["reason"] == reason, issue
     assert ("[" + reason + "] " + issue["message"]).encode() in result.stderr
     for part in details:
@@ -89,12 +92,30 @@ def main():
     assert x87["entries"][2]["capability_registers"] == ["%rcx", "%r9"]
     print("Assembly matches ordinary output and access maps match emitted lines.")
 
+    mixed = (HERE / "audit-lookup.ir").read_bytes() + (HERE / "audit-inputs.ir").read_bytes()
+    refused(mixed, 4, "outside-frame", "item 1,", "pc 15")
+    report = accepted(mixed, "combined", contracts=True)
+    assert [entry["contract"] for entry in report["entries"]] == ["registers", "stack", "shadow"]
+    assert report["entries"][1]["pointer_words"] == [
+        {"offset": 8, "part": "address"}, {"offset": 16, "part": "lower"}
+    ]
+    assert [(s["item"], s["reason"]) for s in report["accesses"]] == [
+        (0, "check"), (1, "check"), (1, "reused"), (2, "check")
+    ]
+    split = mixed.replace(b"param(l, tmp(d)), ", b"")
+    assert accepted(split, None, contracts=True)["entries"][1]["pointer_words"] == [
+        {"offset": 8, "part": "lower"}
+    ]
+    assert not invoke("compile-allocated", mixed, None, 2, contracts=True).stdout
+    print("The caller sees the contract and incoming pointer words at each typed entry.")
+
     # The first function succeeds by itself. Reject the entire file
     # when the next function contains unmodeled inline assembly.
     fixed = (HERE.parents[2] / "tests" / "filc" / "asm-fixed.ir").read_bytes()
     source = loop.read_bytes() + fixed
     assert invoke("compile-allocated", source, "combined").stdout
     refused(source, 4, "unsupported-instruction", "item 1,", "cpuid")
+    refused(mixed + fixed, 4, "unsupported-instruction", "item 3,", "cpuid", contracts=True)
     refused(read.read_bytes() * 2, 1, "invalid-ir", "not valid")
     refused(b"this is not IR", 1, "invalid-ir", "not read")
     refused(b"", 3, "unsupported-ir", "plain module")
