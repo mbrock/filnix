@@ -88,7 +88,7 @@ Qed.
 Local Lemma to_register_sound name suffix src dst :
   agrees (Ins name (Some suffix) [src;OReg dst]) (audit_to_register name suffix src dst).
 Proof.
-  destruct src as [e|r|d b| | |[[n|sym]|x y]| | | | | | ]; cbn [audit_to_register];
+  destruct src as [e|r|d b|d b i| |[[n|sym]|x y]| | | | | | ]; cbn [audit_to_register];
     try solve [intros op H; discriminate H].
   1,2: destruct (audit_arithmetic name) eqn:Names;
     [apply arithmetic_sound; [exact Names|exact I]|intros op H; discriminate H].
@@ -108,6 +108,24 @@ Proof.
       cbn [procedure_step]. unfold flow_step. cbn [check_step].
       change (decode_line _) with (@None instr). cbn [extra_step].
       unfold Layout.reg. now rewrite Addr, Reg.
+  - intro op.
+    destruct (memory_operand _) as [addr|] eqn:Base; [|discriminate].
+    destruct (sized_register _ (OReg i)) as [x|] eqn:Index; [|discriminate].
+    destruct (sized_register _ (OReg dst)) as [r|] eqn:Dst; [|discriminate].
+    destruct (gpr_eqb x RSP) eqn:Stack; [discriminate|].
+    destruct (String.eqb suffix "q") eqn:Suffix; [|discriminate].
+    apply String.eqb_eq in Suffix as ->.
+    destruct (String.eqb name "mov") eqn:Move.
+    + apply String.eqb_eq in Move as ->. intro H. injection H as <-. intros rt h s.
+      cbn [procedure_step]. unfold flow_step. cbn [check_step].
+      change (decode_line _) with (@None instr). cbn [extra_step audit_step].
+      unfold indexed_move, indexed_address, Layout.reg, indexed_target.
+      rewrite Base, Index, Stack, Dst. destruct (accessible _ _ _); reflexivity.
+    + destruct (String.eqb name "lea") eqn:Lea; [|discriminate].
+      apply String.eqb_eq in Lea as ->. intro H. injection H as <-. intros rt h s.
+      cbn [procedure_step]. unfold flow_step. cbn [check_step].
+      change (decode_line _) with (@None instr). cbn [extra_step audit_step].
+      unfold indexed_address, Layout.reg, indexed_target. now rewrite Base, Index, Stack, Dst.
   - destruct (String.eqb name "lea" && String.eqb suffix "q") eqn:Lea;
       [|intros op H; discriminate H].
     apply andb_true_iff in Lea as [A B]. apply String.eqb_eq in A as ->.

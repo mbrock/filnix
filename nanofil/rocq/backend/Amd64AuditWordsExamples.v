@@ -40,7 +40,7 @@ Local Definition next a op :=
       | None => None
       end
   | Registers => Some (update_words op None a)
-  | Helper _ => None
+  | IndexedRead _ _ | Helper _ => None
   end.
 
 Local Fixpoint inspect (code : list line) (a : facts) : option facts :=

@@ -30,7 +30,15 @@ Inductive opcode : Type :=
 | Rip (name : string) (r : gpr)
 | Immediate (z : size) (n : Z) (a : address)
 | Exchange (z : size) (r : gpr) (a : address)
-| Extended (write : bool) (a : address).
+| Extended (write : bool) (a : address)
+| IndexedLoad (a : address) (index dst : gpr)
+| IndexedLea (a : address) (index dst : gpr).
+
+(** A shadow load often overwrites its own index register.
+    Both instructions compute the sum before updating the
+    destination. Only the load touches memory. *)
+Definition indexed_target a index s :=
+  wrap S64 (effective_address a s + get_reg S64 index s).
 
 (** A fault has no successor. A return, an overflow alarm
     and a call to the access reporter each have a final state.
@@ -92,6 +100,13 @@ Definition audit_step (rt : linkage) (h : havoc) (op : opcode) (s : machine)
       if accessible z p s then Some (Continue None,cmpxchg_state h z p r s) else None
   | Extended write a =>
       option_map (fun t => (Continue None,t)) (x87_transfer write (effective_address a s) s)
+  | IndexedLoad a index dst =>
+      let p := indexed_target a index s in
+      if accessible S64 p s then
+        Some (Continue None,set_reg S64 dst (read_at S64 (bytes s) p) s)
+      else None
+  | IndexedLea a index dst =>
+      Some (Continue None,set_reg S64 dst (indexed_target a index s) s)
   end.
 
 (** ## Decoding a procedure
@@ -126,6 +141,18 @@ Definition audit_to_register name suffix src dst :=
         | _, _ => None
         end
       else None
+  | OMemIndex d b i =>
+      match memory_operand (OMem d b), sized_register S64 (OReg i),
+            sized_register S64 (OReg dst) with
+      | Some a, Some x, Some r =>
+          if gpr_eqb x RSP then None
+          else if String.eqb suffix "q" then
+            if String.eqb name "mov" then Some (IndexedLoad a x r)
+            else if String.eqb name "lea" then Some (IndexedLea a x r)
+            else None
+          else None
+      | _,_,_ => None
+      end
   | ORip (ELit (LSym sym)) =>
       if String.eqb name "lea" && String.eqb suffix "q"
       then option_map (Rip sym) (sized_register S64 (OReg dst)) else None

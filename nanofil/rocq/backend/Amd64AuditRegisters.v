@@ -56,7 +56,7 @@ Definition update_registers op a :=
   | Return => remember_reg a RSP (offset_origin (known_reg a RSP) 8)
   | Invoke _ => forget a caller_saved
   | Lea addr dst => remember_reg a dst (address_origin a addr)
-  | Rip _ dst => forget a [dst]
+  | Rip _ dst | IndexedLoad _ _ dst | IndexedLea _ _ dst => forget a [dst]
   | Exchange _ _ _ => forget a [RAX]
   | Overflow | Fail | Jump _ _ | CompareStack _ _ | TestByte _ _
   | Immediate _ _ _ | Extended _ _ => a
@@ -239,7 +239,7 @@ Theorem register_effect rt h op v act t a s depth :
 Proof.
   intros Valid Step NoCall Inside Limit.
   destruct op as [i| | | | | |name|cc label|src addr|n addr|addr dst|name dst|
-                  z n addr|z src addr|write addr]; cbn [audit_step] in Step.
+                  z n addr|z src addr|write addr|addr index dst|addr index dst]; cbn [audit_step] in Step.
   - destruct (step h i v) as [u|fault] eqn:Run; [|discriminate].
     injection Step as _ <-. exact (ordinary_register_effect _ _ _ _ _ _ _ Valid Run Inside Limit).
   - destruct (accessible _ _ _); [|discriminate]. injection Step as _ <-.
@@ -274,6 +274,9 @@ Proof.
   - destruct (x87_transfer _ _ _) as [u|] eqn:Move; [|discriminate].
     injection Step as _ <-. intros r o Known. unfold get_reg.
     rewrite (extended_registers _ _ _ _ Move). exact (holds_reg _ _ _ Valid _ _ Known).
+  - destruct (accessible _ _ _); [|discriminate]. injection Step as _ <-.
+    apply (forgotten_regs _ _ _ _ _ Valid). apply changed_one.
+  - injection Step as _ <-. apply (forgotten_regs _ _ _ _ _ Valid). apply changed_one.
 Qed.
 
 (** A helper can return arbitrary words in the caller-saved
@@ -323,7 +326,7 @@ Theorem update_registers_nonload op a b :
   forall r, known_reg (update_registers op a) r = known_reg (update_registers op b) r.
 Proof.
   intros NotLoad Equal r.
-  destruct op as [i| | | | | | | | | | | | | |];
+  destruct op as [i| | | | | | | | | | | | | | | |];
     cbn [update_registers remember_reg forget known_reg]; try unfold address_origin;
     try solve [now rewrite !Equal].
   assert (Other : forall addr dst, i <> ILoad S64 addr dst).

@@ -61,7 +61,7 @@ Proof.
   intros (op & stack & Decode & [Convention Permit] & _ & After) Outside Poll Step.
   pose proof (proj1 (After _ _ Step)) as Effect.
   unfold instruction_effect in Effect.
-  destruct (touches op) as [|addr n need|name] eqn:Mode.
+  destruct (touches op) as [|addr n need|name|] eqn:Mode.
   - now rewrite (proj2 Effect).
   - destruct Effect as (_ & _ & Bytes). destruct need.
     + now rewrite Bytes.
@@ -72,6 +72,7 @@ Proof.
     cbn [audit_step] in Step.
     destruct (call_helper rt poll_helper v) as [u|] eqn:Call; [|discriminate].
     injection Step as _ <-. exact (Poll _ _ ThreadReg Call).
+  - contradiction.
 Qed.
 
 (** ## Every visit to a line

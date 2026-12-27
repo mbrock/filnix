@@ -20,7 +20,8 @@ Local Open Scope Z_scope.
 Inductive footprint :=
 | Registers
 | Operand (addr : address) (width : Z) (need : rights)
-| Helper (name : string).
+| Helper (name : string)
+| IndexedRead (a : address) (index : gpr).
 
 Definition operand_size z := Z.of_nat (size_bytes z).
 
@@ -42,7 +43,8 @@ Definition touches op :=
   | TestByte _ a => Operand a 1 Read
   | Immediate z _ a | Exchange z _ a => Operand a (operand_size z) Write
   | Extended write a => Operand a 10 (if write then Write else Read)
-  | Overflow | Fail | Jump _ _ | Lea _ _ | Rip _ _ => Registers
+  | IndexedLoad a index _ => IndexedRead a index
+  | Overflow | Fail | Jump _ _ | Lea _ _ | Rip _ _ | IndexedLea _ _ _ => Registers
   end.
 
 Definition operand_effect v t addr width need :=
@@ -59,6 +61,8 @@ Definition instruction_effect v t op :=
   | Registers => mapped t = mapped v /\ bytes t = bytes v
   | Operand addr width need => operand_effect v t addr width need
   | Helper _ => True
+  | IndexedRead a index =>
+      accessible S64 (indexed_target a index v) v = true /\ mapped t = mapped v /\ bytes t = bytes v
   end.
 
 Lemma operand_positive op addr width need :

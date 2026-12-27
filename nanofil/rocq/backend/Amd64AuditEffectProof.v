@@ -150,6 +150,9 @@ Proof.
     now apply exchange_effect.
   - destruct (x87_transfer _ _ _) eqn:Transfer; [|discriminate]. intro H. injection H as _ <-.
     now apply extended_effect.
+  - destruct (accessible _ _ _) eqn:Map; [|discriminate]. intro H. injection H as _ <-.
+    repeat split.
+  - register_step.
 Qed.
 
 (** The mapping obligation follows from a successful step.

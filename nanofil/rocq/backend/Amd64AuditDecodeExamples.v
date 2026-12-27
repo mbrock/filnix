@@ -97,6 +97,19 @@ Example decoded_exchange :
     Some (Exchange S64 RCX (mkAddress RDX (-8))).
 Proof. vm_compute. reflexivity. Qed.
 
+(** The shadow read can use the same register as both
+    index and destination. The stack pointer cannot serve
+    as an index, even for an address calculation. *)
+Example decoded_indices :
+  let operand i := OMemIndex (LInt 0) "rdx" i in
+  audit_decode (ins "mov" "q" [operand "rsi";reg "rsi"]) =
+    Some (IndexedLoad (mkAddress RDX 0) RSI RSI) /\
+  audit_decode (ins "lea" "q" [operand "rsi";reg "rax"]) =
+    Some (IndexedLea (mkAddress RDX 0) RSI RAX) /\
+  audit_decode (ins "mov" "q" [operand "esi";reg "rsi"]) = None /\
+  audit_decode (ins "lea" "q" [operand "rsp";reg "rax"]) = None.
+Proof. vm_compute. repeat split. Qed.
+
 Local Definition nine_bytes :=
   mkMachine (fun _ => 8192) (fun _ => false) (write_at S64 zero_bytes 8192 37)
     (fun p => (8192 <=? p) && (p <? 8201)).

@@ -172,7 +172,7 @@ Lemma incoming_only_inv args pre op post :
   exists z addr dst, op = Ordinary (ILoad z addr dst) /\
     incoming_check args pre z addr = true /\ post = incoming_post pre dst.
 Proof.
-  destruct op as [i| | | | | | | | | | | | | |]; try discriminate.
+  destruct op as [i| | | | | | | | | | | | | | | |]; try discriminate.
   destruct i as [|z addr dst| | | | | | | | |]; try discriminate.
   cbn [incoming_only]. destruct (incoming_check _ _ _ _) eqn:Checked; [|discriminate].
   intro Step. injection Step as <-. exists z,addr,dst. now repeat split.

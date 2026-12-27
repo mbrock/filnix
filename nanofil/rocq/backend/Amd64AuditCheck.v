@@ -79,6 +79,7 @@ Definition permission a k op :=
   if convention k op then
     match touches op with
     | Operand addr n need => check_operand a k op addr n need
+    | IndexedRead _ _ => None
     | _ => Some None
     end
   else None.
@@ -88,6 +89,7 @@ Definition permitted a w v op stack :=
   match touches op with
   | Operand addr n need =>
       authorized a w (area_of addr) (effective_address addr v) n need (alignment_of op) stack
+  | IndexedRead _ _ => False
   | _ => stack = None
   end.
 
@@ -98,7 +100,7 @@ Proof.
   intros Layout Known Test. unfold permission in Test.
   destruct (convention k op) eqn:Ok; [|discriminate].
   split; [exact (convention_sound _ _ _ _ _ Layout Known Ok)|].
-  destruct (touches op) as [|addr n need|]; try congruence.
+  destruct (touches op) as [|addr n need| |]; try congruence.
   eapply operand_permitted; eassumption.
 Qed.
 
@@ -136,7 +138,7 @@ Proof.
   intros Layout Contract (_ & _ & Slots & _) (Convention & Permit) Step.
   pose proof (audit_effect _ _ _ _ _ _ Step) as Effect.
   unfold instruction_effect in Effect.
-  destruct (touches op) as [|addr n need|name] eqn:Mode.
+  destruct (touches op) as [|addr n need|name|] eqn:Mode.
   - subst stack. destruct Effect as [Map Bytes].
     split; [now apply preserves_same|now apply kept_slots_same].
   - destruct Permit as (Allowed & _ & Location).
@@ -152,6 +154,7 @@ Proof.
   - subst stack. apply helper_touch in Mode. subst op.
     destruct (helper_contract _ _ _ _ _ _ _ _ Contract Convention Step) as (_ & Safe & Bytes).
     split; [exact Safe|]. exact (kept_slots_inside _ _ _ _ _ Slots Bytes).
+  - contradiction.
 Qed.
 
 Definition propagate op stack k :=
