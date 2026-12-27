@@ -29,7 +29,7 @@ Definition contains_line (item pc : nat)
   (item =? i) && (start <=? pc) && (pc <? start + List.length text).
 
 Definition lookup_source md item pc :=
-  match find (contains_line item pc) (proof_map md) with
+  match find (contains_line item pc) (proof_map_at md item) with
   | Some (_,ordinal,k,tag,start,text) =>
       let offset := pc - start in
       match nth_error text offset with
@@ -44,6 +44,17 @@ Local Lemma contains_spec item pc i ordinal k tag start text :
   item = i /\ start <= pc < start + List.length text.
 Proof.
   unfold contains_line. rewrite !andb_true_iff, Nat.eqb_eq, Nat.leb_le, Nat.ltb_lt. tauto.
+Qed.
+
+(** A single lookup prepares only the requested item. Its
+    first matching interval agrees with the complete report,
+    even when the module does not compile. *)
+Theorem find_requested_line md item pc :
+  find (contains_line item pc) (proof_map_at md item) =
+  find (contains_line item pc) (proof_map md).
+Proof.
+  apply find_in_item. intros i ordinal k tag start text Hit.
+  now apply contains_spec in Hit as [<- _].
 Qed.
 
 (** ## An assembly line has at most one source position
@@ -108,7 +119,7 @@ Theorem lookup_source_sound md outputs item pc ordinal k tag start offset render
     nth_error body offset = Some l /\ rendered = rendered_line l /\
     reported_reason md f code start body b k raw rest q x off need tag.
 Proof.
-  intros Sites. unfold lookup_source.
+  intros Sites. unfold lookup_source. rewrite find_requested_line.
   destruct (find _ _) as [[[[[[i j] m] name] pos] text]|] eqn:Found; [|discriminate].
   destruct (nth_error text (pc-pos)) as [line_text|] eqn:Line; [|discriminate].
   intro Result. injection Result as -> -> -> -> <- <-.
@@ -139,7 +150,7 @@ Proof.
   rewrite Lowered in Lowered'. injection Lowered' as <-.
   rewrite Located in Located'. injection Located' as <- <-.
   assert (Range : offset < List.length body) by (apply nth_error_Some; now rewrite Step).
-  unfold lookup_source.
+  unfold lookup_source. rewrite find_requested_line.
   rewrite (find_interval _ _ _ (start + offset) _ _ _ _ _ Sites Row ltac:(rewrite length_map; lia)).
   replace (start + offset - start) with offset by lia. now rewrite nth_error_map, Step.
 Qed.
