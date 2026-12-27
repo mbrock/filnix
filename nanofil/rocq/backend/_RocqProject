@@ -534,4 +534,6 @@ Amd64AuditAllocCompiler.v
 Amd64AuditAllocExamples.v
 Amd64AuditAllocWitness.v
 Amd64Location.v
+Amd64CursorPermission.v
+Amd64CursorFrame.v
 Extract.v
