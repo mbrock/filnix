@@ -322,4 +322,14 @@ Amd64StaticUsesHistory.v
 Amd64StaticUsesTransfer.v
 Amd64StaticUsesKinds.v
 Amd64StaticUsesIndex.v
+Amd64NativeLoopEntry.v
+Amd64NativeLoopEntryExamples.v
+Amd64LocalAccessGuard.v
+Amd64LocalAccessOperand.v
+Amd64NativeHeap.v
+Amd64LocalAccessPointer.v
+Amd64LocalAccessKinds.v
+Amd64LocalAccessSite.v
+Amd64StaticUsesSelect.v
+Amd64StaticUsesLines.v
 Extract.v
