@@ -72,7 +72,7 @@ Proof.
   intros Allowed Source. apply ordinary_sound.
   apply existsb_exists in Allowed as (op & Occurs & Same).
   apply String.eqb_eq in Same as ->.
-  cbn [In] in Occurs.
+  cbn [register_moves app In] in Occurs.
   repeat destruct Occurs as [<-|Occurs]; try contradiction.
   all: destruct src as [e|r| | | | | | | | | | ]; try contradiction;
     intros [] rt h s; try solve [repeat split].
@@ -92,8 +92,12 @@ Proof.
     try solve [intros op H; discriminate H].
   1,2: destruct (audit_arithmetic name) eqn:Names;
     [apply arithmetic_sound; [exact Names|exact I]|intros op H; discriminate H].
-  - destruct (String.eqb name "mov") eqn:Move.
-    + apply String.eqb_eq in Move as ->. apply ordinary_sound. intros [] rt h s; repeat split.
+  - destruct (existsb (String.eqb name) register_moves) eqn:Move.
+    + apply existsb_exists in Move as (op & Occurs & Same).
+      apply String.eqb_eq in Same as ->. apply ordinary_sound.
+      cbn [register_moves In] in Occurs.
+      repeat destruct Occurs as [<-|Occurs]; try contradiction.
+      all: intros [] rt h s; repeat split.
     + destruct (String.eqb name "lea" && String.eqb suffix "q") eqn:Lea;
         [|intros op H; discriminate H].
       apply andb_true_iff in Lea as [A B]. apply String.eqb_eq in A as ->.

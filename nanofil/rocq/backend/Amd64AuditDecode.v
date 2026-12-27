@@ -104,18 +104,22 @@ Definition audit_step (rt : linkage) (h : havoc) (op : opcode) (s : machine)
 Definition audit_plain name suffix src dst :=
   option_map Ordinary (decode_line (Ins name (Some suffix) [src;dst])).
 
+Definition register_moves := ["mov";"movzb";"movsb";"movzw";"movsw";"movsl"].
+
 Definition audit_arithmetic name :=
-  existsb (String.eqb name) ["mov";"movabs";"add";"sub";"and";"or";"xor";"cmp";"test"].
+  existsb (String.eqb name)
+    (register_moves ++ ["movabs";"add";"sub";"and";"or";"xor";"cmp";"test"]).
 
 (** A register can receive a value, a computed address or a
-    linked symbol. A memory source in an arithmetic instruction
+    linked symbol. Extending moves read the width of the source.
+    A memory source in an arithmetic instruction
     is outside this decoder. *)
 Definition audit_to_register name suffix src dst :=
   match src with
   | OReg _ | OImm _ =>
       if audit_arithmetic name then audit_plain name suffix src (OReg dst) else None
   | OMem d b =>
-      if String.eqb name "mov" then audit_plain name suffix src (OReg dst)
+      if existsb (String.eqb name) register_moves then audit_plain name suffix src (OReg dst)
       else if String.eqb name "lea" && String.eqb suffix "q" then
         match memory_operand (OMem d b), sized_register S64 (OReg dst) with
         | Some a, Some r => Some (Lea a r)
