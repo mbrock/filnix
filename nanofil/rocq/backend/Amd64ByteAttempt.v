@@ -29,7 +29,7 @@ Lemma readback_alignment q w value v pre op post addr width need :
 Proof.
   intros Row Touch Payload.
   destruct Row; try reflexivity;
-    exfalso; eapply auxiliary_apart; eassumption.
+    exfalso; refine (auxiliary_apart _ _ _ _ _ Touch Payload); eauto using rb_away_auxiliary.
 Qed.
 
 Definition requested_operand w d v addr width need :=

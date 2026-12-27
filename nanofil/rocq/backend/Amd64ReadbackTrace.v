@@ -49,7 +49,7 @@ Definition phase_events q w stage :=
   match stage with
   | Waiting | Prepared _ => []
   | Written => [store_event q w]
-  | Selected _ | Returning => [store_event q w; load_event q w]
+  | Selected _ | Spilled _ | Returning => [store_event q w; load_event q w]
   end.
 
 Definition rb_history q w (phases : list (option phase)) (_ pc : nat) (_ : machine) :=
@@ -83,7 +83,8 @@ Lemma readback_event q w value v pre op post :
   phase_events q w pre ++ payload_events op v = phase_events q w post.
 Proof.
   intro Row. destruct Row as [op OK |i r Word|i addr Word Area At|r addr Area At|
-    op OK Keep|addr r Area At|src dst| | | ]; try reflexivity.
+    op OK Keep|addr r Area At|src dst| | | |src d|src d|d dst|d op Away|op Away _]; try reflexivity.
+  all: try solve [rewrite (auxiliary_silent _ _ (rb_away_auxiliary _ _ Away)); reflexivity].
   all: try solve [rewrite (auxiliary_silent _ _ OK); reflexivity].
   all: unfold payload_events; cbn [touches ordinary_footprint]; unfold is_payload;
     rewrite Area, At; reflexivity.
@@ -106,15 +107,15 @@ Proof.
 Qed.
 
 Lemma rb_steps a code entry q value table phases w rt hs :
-  procedure_abi a code entry -> location_table a code entry table ->
+  readback_facts a code entry table ->
   well_placed a w -> poll_contract a w rt ->
   0 <= rb_offset q < 8 -> readback_word q code = Some value ->
   check_control code entry Waiting phase_eqb (readback_transfer q table) phases = true ->
   history_step (observe_payload code) (rb_history q w phases) (rb_exit a q w value)
     rt hs entry code (initial w).
 Proof.
-  intros Safe Rows Layout Poll Range Word Check tick pc v Seen.
-  pose proof (readback_edges a code entry w rt hs q value table Safe Rows Layout Poll Range Word)
+  intros Facts Layout Poll Range Word Check tick pc v Seen.
+  pose proof (readback_edges a code entry w rt hs q value table Facts Layout Poll Range Word)
     as Edges.
   destruct (control_sound rt hs entry code (initial w) Waiting phase_eqb
     (readback_transfer q table) phases (phase_holds a q w value)
@@ -128,7 +129,7 @@ Proof.
     destruct (certified_instruction _ _ _ _ _ _ _ _ _ Line Here)
       as (op & post & Decode & Transfer & Targets).
     destruct (readback_at a code entry w rt hs q value table tick pc v pre _ op post
-      Safe Rows Layout Poll Range Word Seen Here Decode Known Transfer) as [Row Next].
+      Facts Layout Poll Range Word Seen Here Decode Known Transfer) as [Row Next].
     rewrite (audit_decode_sound rt _ _ _ _ Decode) in Step.
     unfold rb_history, observe_payload. rewrite Slot, Here, Decode.
     rewrite (readback_event _ _ _ _ _ _ _ Row).
@@ -161,8 +162,8 @@ Proof.
   rewrite andb_true_iff, Z.eqb_eq in Checked.
   destruct Checked as [[ABI Range] [-> History]].
   split; [exact (rb_empty _ _ _ _ _ _ _ History)|].
-  exact (rb_steps _ _ _ _ _ _ _ _ _ _ (abi_table_sound _ _ _ _ _ ABI)
-    (abi_location_table _ _ _ _ _ ABI) Layout Poll Range Word History).
+  exact (rb_steps _ _ _ _ _ _ _ _ _ _
+    (readback_abi _ _ _ _ _ ABI) Layout Poll Range Word History).
 Qed.
 
 Theorem readback_trace a code entry cx q value table phases w rt hs fuel target t trace :
@@ -215,14 +216,13 @@ Proof.
   destruct (readback_prefix _ _ _ _ _ _ _ _ _ _ _ _ _ _ Checked Layout Poll Seen)
     as (tr & Path & Project).
   exists tr. split; [exact Path|].
-  destruct (readback_sound _ _ _ _ _ _ _ _ Checked) as [Safe Spec].
   unfold check_readback in Checked.
   rewrite !andb_true_iff, Z.leb_le, Z.ltb_lt in Checked.
   destruct (readback_word _ _) as [actual|] eqn:Word; [|destruct Checked; discriminate].
   rewrite andb_true_iff, Z.eqb_eq in Checked.
   destruct Checked as [[ABI Range] [-> History]].
-  pose proof (abi_location_table _ _ _ _ _ ABI) as Rows.
-  pose proof (readback_edges a code entry w rt hs q value table Safe Rows Layout Poll Range Word)
+  pose proof (readback_abi _ _ _ _ _ ABI) as Facts.
+  pose proof (readback_edges a code entry w rt hs q value table Facts Layout Poll Range Word)
     as Edges.
   destruct (control_instruction rt hs entry code (initial w) Waiting phase_eqb
     (readback_transfer q table) phases (phase_holds a q w value)
@@ -230,7 +230,7 @@ Proof.
     as (pre & found & post & Slot & Known & Got & Transfer & _).
   rewrite Decode in Got. injection Got as <-.
   destruct (readback_at a code entry w rt hs q value table tick pc v pre _ op post
-    Safe Rows Layout Poll Range Word Seen At Decode Known Transfer) as [Row _].
+    Facts Layout Poll Range Word Seen At Decode Known Transfer) as [Row _].
   pose proof (readback_before _ _ _ _ _ _ _ _ Range Row Known) as Before.
   unfold readback_attempt in Before. rewrite Touch in Before. specialize (Before Area).
   rewrite Project. unfold rb_history. rewrite Slot.

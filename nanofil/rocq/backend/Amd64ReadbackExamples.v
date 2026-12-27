@@ -144,11 +144,10 @@ Proof.
   destruct (byte_literal_at form d (store_fits n) Range)
     as (name & suffix & args & Here & Decode).
   rewrite <- Same in Here.
-  unfold check_readback. cbn [byte_query rb_offset].
-  rewrite !andb_true_iff, Z.leb_le, Z.ltb_lt. split.
-  - split; [|exact Range].
-    exact (check_at_sound _ _ _ _ _ _ _ _ _ _ _ Here Decode Safety).
-  - unfold readback_word. cbn [byte_query rb_literal].
-    rewrite Here, Decode. subst form. rewrite (store_encoding n), Z.eqb_refl. cbn [andb].
-    exact (check_at_sound _ _ _ _ _ _ _ _ _ _ _ Here Decode History).
+  assert (Safe : abi_table byte_bounds (reallocated_code form d) byte_entry byte_context
+    (alternate_table form d) = true).
+  { exact (check_at_sound _ _ _ _ _ _ _ _ _ _ _ Here Decode Safety). }
+  refine (literal_result_checked byte_bounds (reallocated_code form d) byte_entry byte_context
+    (byte_query d) n (alternate_table form d) (alternate_phases form d) Range Safe _ History).
+  exists name,suffix,args. exact (conj Here Decode).
 Qed.

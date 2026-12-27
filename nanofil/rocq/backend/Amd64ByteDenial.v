@@ -77,10 +77,8 @@ Proof.
   intros Denied Known.
   assert (Absent : ~ word_written byte_bounds (byte_query d) w (wrap S64 n) value).
   { intro Word. pose proof (byte_store_grant _ _ _ _ Word). congruence. }
-  destruct stage; try reflexivity.
-  - contradiction.
-  - exact (False_rect _ (Absent (proj1 Known))).
-  - exact (False_rect _ (Absent (proj1 Known))).
+  destruct stage; try reflexivity; exfalso; apply Absent;
+    first [exact Known | exact (proj1 Known)].
 Qed.
 
 Theorem denied_exit n d w rt hs reason fuel why t trace :

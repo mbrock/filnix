@@ -570,6 +570,7 @@ Amd64ByteIRSteps.v
 Amd64ByteIRResult.v
 Amd64ByteIRCaller.v
 Amd64LocationDecision.v
+Amd64AuditArea.v
 Amd64ReadbackStep.v
 Amd64ReadbackRun.v
 Amd64ByteIRSource.v
@@ -577,7 +578,6 @@ Amd64ByteIRExamples.v
 Amd64ByteIRUnmapped.v
 Amd64ReadbackByte.v
 Amd64LocationEntry.v
-Amd64AuditArea.v
 Amd64CursorExamples.v
 Amd64ReadbackMemory.v
 Amd64CursorProgress.v
@@ -633,4 +633,7 @@ Amd64CursorVisitExamples.v
 Amd64CursorFileVisit.v
 Amd64CursorConvergence.v
 Amd64PressureIR.v
+Amd64PressureReadback.v
+Amd64PressureSlot.v
+Amd64PressureTests.v
 Extract.v

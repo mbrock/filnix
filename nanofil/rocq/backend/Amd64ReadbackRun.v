@@ -15,7 +15,7 @@ From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64AuditClaims Amd64AuditDecode Amd64AuditRegisters Amd64AuditEffect
   Amd64AuditPermit Amd64AuditAccess Amd64AuditCheck Amd64Location Amd64Readback
   Amd64ReadbackCheck Amd64ReadbackStep Amd64AuditRun Amd64AuditABIRun
-  Amd64AuditControl Amd64AuditLast Amd64ProcedureLoop.
+  Amd64AuditArea Amd64AuditControl Amd64AuditLast Amd64ProcedureLoop.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -62,8 +62,23 @@ Proof.
   rewrite Decode in Got. injection Got as <-. now exists stack.
 Qed.
 
+Record readback_facts a code entry table : Prop := {
+  rb_procedure : procedure_abi a code entry;
+  rb_origins : location_table a code entry table;
+  rb_regions : area_safe a code entry
+}.
+
+Lemma readback_abi a code entry cx table :
+  abi_table a code entry cx table = true -> readback_facts a code entry table.
+Proof.
+  intro Checked. constructor.
+  - exact (abi_table_sound _ _ _ _ _ Checked).
+  - exact (abi_location_table _ _ _ _ _ Checked).
+  - exact (abi_table_areas _ _ _ _ _ Checked).
+Qed.
+
 Lemma readback_at a code entry w rt hs q value table tick pc v pre l op post :
-  procedure_abi a code entry -> location_table a code entry table ->
+  readback_facts a code entry table ->
   well_placed a w -> poll_contract a w rt ->
   0 <= rb_offset q < 8 -> readback_word q code = Some value ->
   arrives rt hs entry code (initial w) tick pc v ->
@@ -74,7 +89,7 @@ Lemma readback_at a code entry w rt hs q value table tick pc v pre l op post :
   forall act t, audit_step rt (hs tick pc) op v = Some (act,t) ->
     phase_holds a q w value post t.
 Proof.
-  intros Safe Rows Layout Poll Range Word Seen At Decode Known Transfer.
+  intros [Safe Rows Regions] Layout Poll Range Word Seen At Decode Known Transfer.
   destruct (readback_permitted _ _ _ _ _ _ _ _ _ _ _ Safe Layout Poll Seen At Decode)
     as [stack Permit].
   assert (Targets : rb_targets q table pc w v).
@@ -83,21 +98,24 @@ Proof.
   { intro Eq. subst pc. exact (encoded_here _ _ _ _ _ Word At Decode). }
   pose proof (readback_transfer_row _ _ _ _ _ _ _ _ _ _ Range Targets Literal Known Transfer)
     as Row.
+  assert (Areas : rb_areas a w v op).
+  { destruct l as [| |name suffix args|]; try discriminate.
+    intros addr n need. exact (Regions _ _ _ Layout Poll _ _ _ _ _ _ _ _ _ _ Seen At Decode). }
   split; [exact Row|]. intros act t.
-  exact (readback_row_step _ _ _ _ _ _ _ _ _ _ _ _ _ Range Layout Row Known Permit).
+  exact (readback_row_step _ _ _ _ _ _ _ _ _ _ _ _ _ Range Layout Row Known Permit Areas).
 Qed.
 
 Lemma readback_edges a code entry w rt hs q value table :
-  procedure_abi a code entry -> location_table a code entry table ->
+  readback_facts a code entry table ->
   well_placed a w -> poll_contract a w rt ->
   0 <= rb_offset q < 8 -> readback_word q code = Some value ->
   transfer_preserves rt hs entry code (initial w)
     (readback_transfer q table) (phase_holds a q w value).
 Proof.
-  intros Safe Rows Layout Poll Range Word.
+  intros Facts Layout Poll Range Word.
   intros tick pc v pre l op post dst t Seen At Decode Known Transfer Step.
   destruct (readback_at a code entry w rt hs q value table tick pc v pre l op post
-    Safe Rows Layout Poll Range Word Seen At Decode Known Transfer) as [_ Next].
+    Facts Layout Poll Range Word Seen At Decode Known Transfer) as [_ Next].
   exact (Next _ _ Step).
 Qed.
 
@@ -114,17 +132,16 @@ Proof.
   unfold check_readback. rewrite !andb_true_iff, Z.leb_le, Z.ltb_lt.
   destruct (readback_word q code) as [actual|] eqn:Word; [|intros [_ Bad]; discriminate].
   rewrite andb_true_iff, Z.eqb_eq. intros [[Checked Range] [-> History]].
-  pose proof (abi_table_sound _ _ _ _ _ Checked) as Safe.
-  pose proof (abi_location_table _ _ _ _ _ Checked) as Rows.
-  split; [exact Safe|].
+  pose proof (readback_abi _ _ _ _ _ Checked) as Facts.
+  split; [exact (rb_procedure _ _ _ _ Facts)|].
   intros w rt hs Layout Poll tick pc v name suffix args Seen At.
-  pose proof (readback_edges a code entry w rt hs q value table Safe Rows Layout Poll Range Word) as Edges.
+  pose proof (readback_edges a code entry w rt hs q value table Facts Layout Poll Range Word) as Edges.
   destruct (control_instruction rt hs entry code (initial w) Waiting phase_eqb
     (readback_transfer q table) phases (phase_holds a q w value)
     History I (phase_weaker a q w value) Edges tick pc v name suffix args Seen At)
     as (pre & op & post & _ & Known & Decode & Transfer & Same).
   destruct (readback_at a code entry w rt hs q value table tick pc v pre _ op post
-    Safe Rows Layout Poll Range Word Seen At Decode Known Transfer) as [Row Next].
+    Facts Layout Poll Range Word Seen At Decode Known Transfer) as [Row Next].
   exists pre,op,post. split; [exact Decode|]. split; [exact Known|].
   split; [exact Row|]. split; [exact (readback_before _ _ _ _ _ _ _ _ Range Row Known)|].
   intros act t Step. rewrite Same in Step. pose proof (Next _ _ Step) as After.

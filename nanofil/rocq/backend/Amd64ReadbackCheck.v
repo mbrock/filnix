@@ -23,8 +23,8 @@ Local Open Scope Z_scope.
     The safety table distinguishes payload accesses from
     stack, thread and header traffic. Before the store we
     allow the prologue, checks and failure paths. After
-    the store, this version allows only reads and register
-    operations until the selected byte load. *)
+    the store, a write to the frame must leave the
+    payload bytes intact. *)
 
 Definition is_payload addr :=
   match area_of addr with Payload => true | _ => false end.
@@ -66,9 +66,29 @@ Definition rb_after q table pc op :=
   if auxiliary op && keeps_memory op then Some Written
   else
     match op with
+    | Ordinary (IStore S64 _ (mkAddress RBP _)) => Some Written
     | Ordinary (ILoadExt false S8 S32 addr r) => rb_load q table pc addr r
     | _ => None
     end.
+
+(** We follow a spill only when the selected register
+    supplies the stored word. We can then ignore work
+    that preserves the frame pointer and all memory.
+    A reload must select the same slot. *)
+
+Definition rb_away r op :=
+  auxiliary op && keeps_memory op &&
+  match op with
+  | Ordinary i => negb (existsb (gpr_eqb r) (writes i))
+  | IndexedLea _ _ dst => negb (gpr_eqb r dst)
+  | _ => false
+  end.
+
+Definition rb_reload op :=
+  match op with
+  | Ordinary (ILoad S32 (mkAddress RBP d) dst) => Some (d,dst)
+  | _ => None
+  end.
 
 Definition readback_transfer q table pc stage op :=
   match stage with
@@ -84,11 +104,19 @@ Definition readback_transfer q table pc stage op :=
       match op with
       | Ordinary (IMov S32 (SReg src) dst) =>
           if gpr_eqb src r then Some (Selected dst) else None
+      | Ordinary (IStore S64 src (mkAddress RBP d)) =>
+          if gpr_eqb src r then Some (Spilled d) else None
       | Ordinary (IBinary BXor S32 (SReg RAX) RAX) =>
           if gpr_eqb r RDX then Some Returning else None
       | _ => None
       end
+  | Spilled d =>
+      match rb_reload op with
+      | Some (e,dst) => if d =? e then Some (Selected dst) else None
+      | None => if rb_away RBP op then Some (Spilled d) else None
+      end
   | Returning =>
+      if rb_away RAX op && rb_away RDX op then Some Returning else
       match op with Leave | Return => Some Returning | _ => None end
   end.
 
@@ -127,7 +155,25 @@ Inductive readback_row q w value v : phase -> opcode -> phase -> Prop :=
     readback_row q w value v (Selected RDX)
       (Ordinary (IBinary BXor S32 (SReg RAX) RAX)) Returning
 | RBLeave : readback_row q w value v Returning Leave Returning
-| RBReturn : readback_row q w value v Returning Return Returning.
+| RBReturn : readback_row q w value v Returning Return Returning
+| RBFrame src d :
+    readback_row q w value v Written (Ordinary (IStore S64 src (mkAddress RBP d))) Written
+| RBSpill src d :
+    readback_row q w value v (Selected src)
+      (Ordinary (IStore S64 src (mkAddress RBP d))) (Spilled d)
+| RBReload d dst :
+    readback_row q w value v (Spilled d)
+      (Ordinary (ILoad S32 (mkAddress RBP d) dst)) (Selected dst)
+| RBKeepSlot d op :
+    rb_away RBP op = true ->
+    readback_row q w value v (Spilled d) op (Spilled d)
+| RBKeepResult op :
+    rb_away RAX op = true -> rb_away RDX op = true ->
+    readback_row q w value v Returning op Returning.
+
+Lemma rb_away_auxiliary r op :
+  rb_away r op = true -> auxiliary op = true.
+Proof. unfold rb_away. rewrite !andb_true_iff. tauto. Qed.
 
 Lemma auxiliary_apart op addr n need :
   auxiliary op = true -> touches op = Operand addr n need -> area_of addr <> Payload.
@@ -175,6 +221,13 @@ Local Ltac inspect_opcode Check :=
       is_var x; destruct x; try discriminate Check
   end.
 
+Lemma rb_reload_slot op d dst :
+  rb_reload op = Some (d,dst) -> op = Ordinary (ILoad S32 (mkAddress RBP d) dst).
+Proof.
+  unfold rb_reload. intro Check. inspect_opcode Check.
+  now injection Check as -> ->.
+Qed.
+
 Theorem readback_transfer_row a q table pc w v value pre op post :
   0 <= rb_offset q < 8 ->
   rb_targets q table pc w v ->
@@ -184,7 +237,7 @@ Theorem readback_transfer_row a q table pc w v value pre op post :
   readback_row q w value v pre op post.
 Proof.
   intros Range Targets Literal Known Check.
-  destruct pre as [|r| |r|]; cbn [readback_transfer] in Check.
+  destruct pre as [|r| |r| |d]; cbn [readback_transfer] in Check.
   - unfold rb_start in Check.
     destruct (Nat.eqb pc (rb_literal q)) eqn:Index.
     + apply Nat.eqb_eq in Index. specialize (Literal Index).
@@ -202,11 +255,20 @@ Proof.
     destruct (_ && _) eqn:Keep.
     + apply andb_true_iff in Keep as [OK Bytes]. injection Check as <-. now constructor.
     + inspect_opcode Check.
+      all: try solve [injection Check as <-; constructor].
       destruct (rb_load_at _ _ _ _ _ _ _ _ _ _ Range Known Targets Check)
         as [-> [Area At]]. now constructor.
   - inspect_opcode Check.
     all: destruct (gpr_eqb _ _) eqn:Source; [|discriminate];
       apply gpr_eqb_eq in Source as ->; injection Check as <-; constructor.
-  - inspect_opcode Check.
-    all: injection Check as <-; constructor.
+  - destruct (_ && _) eqn:Away.
+    + apply andb_true_iff in Away as [A D]. injection Check as <-. now constructor.
+    + inspect_opcode Check.
+      all: injection Check as <-; constructor.
+  - destruct (rb_reload op) as [[e dst]|] eqn:ReadSlot.
+    + destruct (d =? e) eqn:Same; [|discriminate].
+      apply rb_reload_slot in ReadSlot as ->. apply Z.eqb_eq in Same as ->.
+      injection Check as <-. constructor.
+    + destruct (rb_away RBP op) eqn:Away; [|discriminate].
+      injection Check as <-. now constructor.
 Qed.

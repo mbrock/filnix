@@ -84,26 +84,30 @@ Qed.
 (** ## Progress through the two operations
 
     A wide literal may spend one instruction in a register.
-    After the store, we remember all eight bytes. The last
-    row records both the result and the normal return status. *)
+    After the store, we remember all eight bytes. The
+    selected byte may stay in a register or move to a
+    frame slot before the return. The final row records
+    both the result and the normal return status. *)
 
 Inductive phase :=
 | Waiting
 | Prepared (r : gpr)
 | Written
 | Selected (r : gpr)
-| Returning.
+| Returning
+| Spilled (offset : Z).
 
 Definition phase_eqb x y :=
   match x, y with
   | Waiting, Waiting | Written, Written | Returning, Returning => true
+  | Spilled d, Spilled e => d =? e
   | Prepared r, Prepared s | Selected r, Selected s => gpr_eqb r s
   | _, _ => false
   end.
 
 Lemma phase_eqb_eq x y : phase_eqb x y = true <-> x = y.
 Proof.
-  destruct x,y; cbn [phase_eqb]; try rewrite gpr_eqb_eq; split; congruence.
+  destruct x,y; cbn [phase_eqb]; rewrite ?gpr_eqb_eq, ?Z.eqb_eq; split; congruence.
 Qed.
 
 Record word_written a q w value v : Prop := {
@@ -124,6 +128,8 @@ Definition phase_holds a q w value stage v :=
   | Prepared r => get_reg S64 r v = value
   | Written => word_written a q w value v
   | Selected r => word_written a q w value v /\ get_reg S32 r v = rb_byte q value
+  | Spilled d => word_written a q w value v /\
+      read_at S32 (bytes v) (effective_address (mkAddress RBP d) v) = rb_byte q value
   | Returning => readback_result a q w value v
   end.
 

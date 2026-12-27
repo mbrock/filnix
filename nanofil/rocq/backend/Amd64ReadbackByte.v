@@ -10,7 +10,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Syntax Memory.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory
   Amd64Machine Amd64Step Amd64Asm Amd64Procedure Amd64AuditWorld
-  Amd64AuditDecode Amd64AuditControl Amd64AuditAt Amd64AllocatedConst
+  Amd64AuditDecode Amd64AuditABIRun Amd64AuditControl Amd64AuditAt Amd64AllocatedConst
   Amd64Readback Amd64ReadbackCheck Amd64ReadbackRun
   Amd64ByteFamily Amd64ByteCertificate Amd64ByteSource.
 Import ListNotations.
@@ -49,13 +49,23 @@ Proof.
   intros Fits Range. rewrite (store_position form d Range). exact (store_decode form Fits).
 Qed.
 
+Definition literal_at q code n :=
+  exists name suffix args,
+    nth_error code (rb_literal q) = Some (Ins name suffix args) /\
+    audit_decode (Ins name suffix args) = Some (store_opcode (choose_store n)).
+
+Lemma literal_word q code n :
+  literal_at q code n -> readback_word q code = Some (wrap S64 n).
+Proof.
+  intros (name & suffix & args & Here & Decode).
+  unfold readback_word. rewrite Here, Decode. apply store_encoding.
+Qed.
+
 Lemma byte_word n d :
   0 <= d < 8 -> readback_word (byte_query d) (byte_code n d) = Some (wrap S64 n).
 Proof.
   intro Range.
-  destruct (byte_literal_at _ d (store_fits n) Range) as (name & suffix & args & Here & Decode).
-  unfold readback_word, byte_code. cbn [byte_query rb_literal].
-  rewrite Here, Decode. apply store_encoding.
+  exact (literal_word (byte_query d) (byte_code n d) n (byte_literal_at _ d (store_fits n) Range)).
 Qed.
 
 (** ## Supplying the second table
@@ -63,6 +73,22 @@ Qed.
     We generate rows on a representative of the same form.
     The control checker verifies every edge against the real
     code, including branches into the failure handler. *)
+
+Lemma literal_result_checked a code entry cx q n table phases :
+  0 <= rb_offset q < 8 ->
+  abi_table a code entry cx table = true ->
+  literal_at q code n ->
+  check_at code entry Waiting phase_eqb (readback_transfer q table) phases
+    (rb_literal q) (store_opcode (choose_store n)) = true ->
+  check_readback a code entry cx q (wrap S64 n) table phases = true.
+Proof.
+  intros Range Checked Literal History.
+  unfold check_readback. rewrite (literal_word _ _ _ Literal), Z.eqb_refl, Checked.
+  destruct Literal as (name & suffix & args & Here & Decode).
+  rewrite !andb_true_iff, Z.leb_le, Z.ltb_lt.
+  split; [exact (conj eq_refl Range)|]. split; [reflexivity|].
+  exact (check_at_sound _ _ _ _ _ _ _ _ _ _ _ Here Decode History).
+Qed.
 
 Definition byte_phases form d :=
   let layout := byte_template (representative form) d in
@@ -88,14 +114,11 @@ Definition check_byte_result n d :=
 Theorem byte_result_checked n d :
   0 <= d < 8 -> check_byte_result n d = true.
 Proof.
-  intro Range. unfold check_byte_result, check_readback. rewrite (byte_word n d Range).
-  rewrite !andb_true_iff, Z.leb_le, Z.ltb_lt, Z.eqb_eq.
-  split.
-  - split; [exact (byte_checked _ d (store_fits n) Range)|exact Range].
-  - split; [reflexivity|].
-    destruct (byte_literal_at _ d (store_fits n) Range)
-      as (name & suffix & args & Here & Decode).
-    exact (check_at_sound _ _ _ _ _ _ _ _ _ _ _ Here Decode (byte_history_ok _ d Range)).
+  intro Range.
+  exact (literal_result_checked byte_bounds (byte_template (choose_store n) d)
+    byte_entry byte_context (byte_query d) n (byte_certificate (choose_store n) d)
+    (byte_phases (choose_store n) d) Range (byte_checked _ d (store_fits n) Range)
+    (byte_literal_at _ d (store_fits n) Range) (byte_history_ok _ d Range)).
 Qed.
 
 Theorem byte_readback n d :

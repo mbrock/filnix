@@ -10,7 +10,8 @@ From Nanofil Require Import Syntax Memory.
 From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Procedure Amd64LoopAttempt Amd64AuditWorld Amd64AuditState Amd64AuditFacts
   Amd64AuditClaims Amd64AuditDecode Amd64AuditRegisters Amd64AuditEffect Amd64AuditEffectProof
-  Amd64AuditPermit Amd64AuditAccess Amd64AuditCheck Amd64Location Amd64Readback Amd64ReadbackCheck Amd64AuditRun.
+  Amd64AuditPermit Amd64AuditAccess Amd64AuditCheck Amd64Location Amd64Readback Amd64ReadbackCheck
+  Amd64AuditRun Amd64AuditArea.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -110,16 +111,86 @@ Proof.
   - rewrite get_reg_set_flags, get_set_reg_same by (cbn; lia). reflexivity.
 Qed.
 
+(** ## Spilling the result
+
+    The ABI proof gives a physical range for each frame
+    access. The written object lies outside that range.
+    We also track the low four bytes of the frame word
+    that carries the result. *)
+
+Definition rb_areas a w v op :=
+  forall addr n need, touches op = Operand addr n need ->
+    in_area a w (area_of addr) (effective_address addr v) n need (alignment_of op).
+
+Lemma rb_frame_write a q w value rt h src d v act t :
+  well_placed a w -> word_written a q w value v ->
+  rb_areas a w v (Ordinary (IStore S64 src (mkAddress RBP d))) ->
+  audit_step rt h (Ordinary (IStore S64 src (mkAddress RBP d))) v = Some (act,t) ->
+  word_written a q w value t /\
+  read_at S32 (bytes t) (effective_address (mkAddress RBP d) t) = get_reg S32 src v.
+Proof.
+  intros Layout [Fits Grant WrittenBytes] Areas Step.
+  pose proof (payload_apart _ _ _ _ _ _ Layout Grant) as Apart.
+  destruct (Areas (mkAddress RBP d) 8 Write eq_refl) as (Lo & _ & Hi).
+  specialize (Hi eq_refl).
+  cbn [audit_step step] in Step.
+  destruct (accessible _ _ _) eqn:OK; [|discriminate]. injection Step as _ <-.
+  split.
+  - constructor; [exact Fits|exact Grant|].
+    intros i Range. cbn [bytes set_bytes]. unfold write_at.
+    rewrite (write_bytes_outside 8) by lia. exact (WrittenBytes i Range).
+  - cbn [bytes set_bytes effective_address address_base address_displacement].
+    rewrite (read_at_narrower S32 S64) by (cbn; lia).
+    rewrite read_write_at_same. unfold get_reg. rewrite wrap_wrap.
+    apply wrap_narrower. cbn. lia.
+Qed.
+
+Lemma rb_away_effect r op rt h v act t :
+  rb_away r op = true ->
+  audit_step rt h op v = Some (act,t) ->
+  keeps_memory op = true /\ forall z, get_reg z r t = get_reg z r v.
+Proof.
+  unfold rb_away. rewrite !andb_true_iff. intros [[_ Keep] Away] Step.
+  split; [exact Keep|]. intros z.
+  destruct op; try discriminate Away; cbn [audit_step] in Step.
+  - destruct (step h i v) as [u|fault] eqn:Run; [|discriminate].
+    injection Step as _ <-. unfold get_reg. rewrite (step_frame _ _ _ _ _ Run); [reflexivity|].
+    apply negb_true_iff in Away. intro Member.
+    assert (Found : existsb (gpr_eqb r) (writes i) = true).
+    { apply existsb_exists. exists r. split; [exact Member|apply gpr_eqb_refl]. }
+    congruence.
+  - injection Step as _ <-. rewrite get_set_reg_other; [reflexivity|].
+    intro Eq. apply negb_true_iff in Away. apply gpr_eqb_eq in Eq. congruence.
+Qed.
+
+Lemma rb_reload_value a q w value rt h d dst v act t :
+  phase_holds a q w value (Spilled d) v ->
+  audit_step rt h (Ordinary (ILoad S32 (mkAddress RBP d) dst)) v = Some (act,t) ->
+  phase_holds a q w value (Selected dst) t.
+Proof.
+  intros [Stored Saved] Step.
+  cbn [audit_step step] in Step. destruct (accessible _ _ _); [|discriminate].
+  injection Step as _ <-. split; [eapply word_unchanged; [exact Stored|reflexivity]|].
+  rewrite get_set_reg_same by reflexivity. rewrite (wrap_small _ _ (read_at_range _ _ _)).
+  exact Saved.
+Qed.
+
+(** ## One successful step
+
+    We combine the cases in a single rule. The
+    initial phase and the operation determine which
+    values the successor must retain. *)
+
 Theorem readback_row_step a q w value rt h v op act t pre post stack :
   0 <= rb_offset q < 8 -> well_placed a w ->
   readback_row q w value v pre op post ->
-  phase_holds a q w value pre v -> permitted a w v op stack ->
+  phase_holds a q w value pre v -> permitted a w v op stack -> rb_areas a w v op ->
   audit_step rt h op v = Some (act,t) ->
   phase_holds a q w value post t.
 Proof.
-  intros Range Layout Row Known Permit Step.
+  intros Range Layout Row Known Permit Areas Step.
   destruct Row as [op OK |i r Word|i addr Word Area At|r addr Area At|
-    op OK Keep|addr r Area At|src dst| | | ].
+    op OK Keep|addr r Area At|src dst| | | |src d|src d|d dst|d op Away|op A D].
   - exact I.
   - cbn [audit_step step source_value] in Step. injection Step as _ <-.
     cbn [phase_holds]. rewrite get_set_reg_same by reflexivity. now rewrite wrap_wrap.
@@ -138,6 +209,21 @@ Proof.
   - cbn [audit_step] in Step. destruct (accessible _ _ _); [|discriminate].
     injection Step as _ <-. destruct Known as [Stored Result].
     split; [eapply word_unchanged; [exact Stored|reflexivity]|exact Result].
+  - exact (proj1 (rb_frame_write _ _ _ _ _ _ _ _ _ _ _ Layout Known Areas Step)).
+  - destruct Known as [Stored Result].
+    destruct (rb_frame_write _ _ _ _ _ _ _ _ _ _ _ Layout Stored Areas Step)
+      as [Still Saved]. exact (conj Still (eq_trans Saved Result)).
+  - exact (rb_reload_value _ _ _ _ _ _ _ _ _ _ _ Known Step).
+  - destruct Known as [Stored Saved].
+    destruct (rb_away_effect _ _ _ _ _ _ _ Away Step) as [Keep Base].
+    pose proof (kept_word_bytes _ _ _ _ _ _ Keep Step) as Same.
+    split; [exact (word_unchanged _ _ _ _ _ _ Stored Same)|].
+    unfold effective_address. cbn [address_base]. now rewrite Same, Base.
+  - destruct Known as (Stored & Result & Status).
+    destruct (rb_away_effect _ _ _ _ _ _ _ A Step) as [Keep Left].
+    destruct (rb_away_effect _ _ _ _ _ _ _ D Step) as [_ Right].
+    split; [exact (word_unchanged _ _ _ _ _ _ Stored (kept_word_bytes _ _ _ _ _ _ Keep Step))|].
+    rewrite Left, Right. now split.
 Qed.
 
 (** ## Attempts and returns
@@ -180,7 +266,7 @@ Lemma readback_before a q w value v pre op post :
 Proof.
   intros Range Row Known.
   destruct Row as [op OK |i r Word|i addr Word Area At|r addr Area At|
-    op OK Keep|addr r Area At|src dst| | | ].
+    op OK Keep|addr r Area At|src dst| | | |src d|src d|d dst|d op Away|op A D].
   - now apply auxiliary_attempt.
   - exact I.
   - intro. exact (conj (or_introl eq_refl) (conj eq_refl At)).
@@ -192,6 +278,11 @@ Proof.
   - exact I.
   - intro Impossible. discriminate.
   - intro Impossible. discriminate.
+  - intro Impossible. discriminate.
+  - intro Impossible. discriminate.
+  - intro Impossible. discriminate.
+  - apply auxiliary_attempt. exact (rb_away_auxiliary _ _ Away).
+  - apply auxiliary_attempt. exact (rb_away_auxiliary _ _ A).
 Qed.
 
 Lemma readback_return q w value v pre post :

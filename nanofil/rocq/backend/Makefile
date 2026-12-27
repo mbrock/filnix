@@ -146,9 +146,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64SequenceFault Amd64CursorByte Amd64LocationSelected Amd64LocationByte \
   Amd64CursorByteTransfer Amd64Readback Amd64ReadbackCheck Amd64LocationPermission \
   Amd64CursorPressure Amd64ByteIR Amd64ByteIRSteps Amd64ByteIRResult Amd64ByteIRCaller \
-  Amd64LocationDecision Amd64ReadbackStep Amd64ReadbackRun Amd64ByteIRSource \
-  Amd64ByteIRExamples Amd64ByteIRUnmapped Amd64ReadbackByte Amd64LocationEntry \
-  Amd64AuditArea Amd64CursorExamples Amd64ReadbackMemory Amd64CursorProgress \
+  Amd64LocationDecision Amd64AuditArea Amd64ReadbackStep Amd64ReadbackRun \
+  Amd64ByteIRSource Amd64ByteIRExamples Amd64ByteIRUnmapped Amd64ReadbackByte \
+  Amd64LocationEntry Amd64CursorExamples Amd64ReadbackMemory Amd64CursorProgress \
   Amd64CursorByteProgress Amd64LocationReporter Amd64CursorByteFault Amd64LocationSpills \
   Amd64LocationMutations Amd64Observation Amd64ReadbackTrace Amd64CursorBlocked \
   Amd64ByteAgreement Amd64CursorLoop Amd64ByteAttempt Amd64ReadbackExamples \
@@ -161,7 +161,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64CursorFile Amd64CursorReport Amd64CursorHull Amd64CursorBranch Amd64CursorLoopEntry \
   Amd64CursorLoopReturn Amd64CursorLoopExamples Amd64PressureFamily \
   Amd64PressureCertificate Amd64PressureLocations Amd64CursorEvidence Amd64CursorVisit \
-  Amd64CursorVisitExamples Amd64CursorFileVisit Amd64CursorConvergence Amd64PressureIR
+  Amd64CursorVisitExamples Amd64CursorFileVisit Amd64CursorConvergence Amd64PressureIR \
+  Amd64PressureReadback Amd64PressureSlot Amd64PressureTests
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
