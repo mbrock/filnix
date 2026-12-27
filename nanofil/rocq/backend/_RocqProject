@@ -332,4 +332,10 @@ Amd64LocalAccessKinds.v
 Amd64LocalAccessSite.v
 Amd64StaticUsesSelect.v
 Amd64StaticUsesLines.v
+Amd64NativeLoopHeap.v
+Amd64LocalAccessExamples.v
+Amd64StaticUsesMap.v
+Amd64StaticUsesMappedX87.v
+Amd64StaticUsesMappedReuse.v
+Amd64NativeLoopHeapExamples.v
 Extract.v

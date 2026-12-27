@@ -142,7 +142,8 @@ Local Definition setting_up s pc t :=
 (** We compute a prefix of the actual compiler output, then
     take one case for each possible instruction. The evaluator
     leaves register and memory operations symbolic. *)
-Local Ltac count_line limit i l Line :=
+Module CountExecution.
+Ltac count_line limit i l Line :=
   let At := fresh "Code" in
   assert (At : nth_error (firstn limit repeat_code) i = Some l)
     by (rewrite nth_error_firstn, (proj2 (Nat.ltb_lt i limit) ltac:(lia)); exact Line);
@@ -151,10 +152,10 @@ Local Ltac count_line limit i l Line :=
   change (nth_error code i = Some l) in At;
   repeat lazymatch type of At with
   | nth_error (_ :: _) ?idx = _ =>
-      destruct idx as [|i]; [injection At as <-|cbn [nth_error] in At]
+      destruct idx as [|i]; [injection At as <- |cbn [nth_error] in At]
   end; try lia.
 
-Local Ltac run_count Step :=
+Ltac run_count Step :=
   lazy -[set_reg get_reg read_at accessible set_flags binary_flags write_at
          set_bytes effective_address flags bytes binary_value wrap
          condition_holds symbol_address call_helper] in Step;
@@ -167,6 +168,9 @@ Local Ltac run_count Step :=
       destruct (condition_holds c f); [discriminate Step|]
   end;
   injection Step as <-.
+
+End CountExecution.
+Import CountExecution.
 
 Local Lemma through_setup rt h s i l u v :
   (5 <= i < 21)%nat ->
@@ -314,7 +318,7 @@ Proof.
 Qed.
 
 Local Lemma through_body rt h s i l u dst v :
-  separate_count_slot s -> count_poll rt s ->
+  (i = 37%nat -> separate_count_slot s) -> count_poll rt s ->
   (21 <= i <= 50)%nat ->
   nth_error repeat_code i = Some l ->
   loop_roots s u ->
@@ -328,7 +332,7 @@ Proof.
   - run_count Step. subst v. destruct Roots as (Bp & Addr & Saved).
     split; [exact Bp|]. split; [exact Addr|]. cbn [bytes set_bytes].
     rewrite Amd64NativeReuseExample.through_rax_address, (Address eq_refl), Addr.
-    rewrite read_write_at_apart; [exact Saved|exact Apart].
+    rewrite read_write_at_apart; [exact Saved|exact (Apart eq_refl)].
   - change (procedure_step rt h (ins0 "call" [plt poll_helper]) u =
       Some (Continue dst,v)) in Step.
     rewrite procedure_helper in Step by discriminate.
@@ -368,7 +372,7 @@ Proof.
       { destruct dst as [target|].
         - exact (proj1 (inside_count _ _ _ _ _ _ _ _ At Step Next (proj2 Inside))).
         - injection Next as <-. lia. }
-      eapply (through_body _ _ _ _ _ _ _ _ Apart Poll Body At (IH Body)); [|exact Step].
+      eapply (through_body _ _ _ _ _ _ _ _ (fun _ => Apart) Poll Body At (IH Body)); [|exact Step].
       intros ->. exact (proj1 (loop_store_inputs _ _ _ _ _ _ Prior)).
 Qed.
 
