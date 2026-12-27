@@ -218,4 +218,8 @@ Amd64ProcedureBounds.v
 Amd64ProcedureAgreement.v
 Amd64RawAuthority.v
 Amd64ProcedureTripIR.v
+Amd64PairedLines.v
+Amd64CompiledAccess.v
+Amd64RawAuthorityExamples.v
+Amd64ProcedureTripTrace.v
 Extract.v

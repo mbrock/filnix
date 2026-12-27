@@ -14,7 +14,7 @@ From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Walk Ru
 From Nanofil Require Transport Validate ValidFast.
 From Backend Require Import Asm Plan Abi Regs Checks Compile Amd64Access
   Amd64ReachedInteger Amd64Gimso.
-From Backend Require Copy Promote Pizlonate PizlonateSoundness ChecksProof Fuse.
+From Backend Require Emit Copy Promote Pizlonate PizlonateSoundness ChecksProof Fuse.
 Import ListNotations.
 Import InterpHull.P.I.RM.
 Local Open Scope list_scope.
@@ -94,14 +94,16 @@ Proof.
     + exact (IH rest index eq_refl At).
 Qed.
 
-Lemma function_piece md outputs f index :
+Lemma emitted_function_piece md outputs f index :
   let sy := module_symbols md in
   force_pieces (module_code_allocated md) = Some outputs ->
-  nth_error md index = Some (IFunc f) -> setjmp_func f = false ->
+  nth_error md index = Some (IFunc f) ->
   exists pl code, lower_function sy f = Some pl /\
-    function_code_allocated sy f pl = Some code /\ nth_error outputs index = Some [code].
+    (if setjmp_func f then Some (Emit.function_code false pl)
+     else function_code_allocated sy f pl) = Some code /\
+    nth_error outputs index = Some [code].
 Proof.
-  intros sy Forced Here Plain.
+  intros sy Forced Here.
   assert (Piece : nth_error (module_code_allocated md) index =
     Some (item_piece_allocated sy (IFunc f))).
   { unfold module_code_allocated. rewrite nth_error_app1, nth_error_map.
@@ -110,9 +112,21 @@ Proof.
   destruct (piece_at _ _ _ _ Forced Piece) as [lines [Built Position]].
   unfold item_piece_allocated, item_code_allocated in Built.
   destruct (lower_function sy f) as [pl|] eqn:Lower; [|discriminate Built].
-  rewrite Plain in Built.
-  destruct (function_code_allocated sy f pl) as [code|] eqn:Emit; [|discriminate Built].
+  destruct (if setjmp_func f then Some (Emit.function_code false pl)
+            else function_code_allocated sy f pl) as [code|] eqn:Emit; [|discriminate Built].
   injection Built as <-. exists pl,code. auto.
+Qed.
+
+Lemma function_piece md outputs f index :
+  let sy := module_symbols md in
+  force_pieces (module_code_allocated md) = Some outputs ->
+  nth_error md index = Some (IFunc f) -> setjmp_func f = false ->
+  exists pl code, lower_function sy f = Some pl /\
+    function_code_allocated sy f pl = Some code /\ nth_error outputs index = Some [code].
+Proof.
+  intros sy Forced Here Plain.
+  destruct (emitted_function_piece _ _ _ _ Forced Here) as (pl & code & Lower & Emit & Lines).
+  rewrite Plain in Emit. exists pl,code. exact (conj Lower (conj Emit Lines)).
 Qed.
 
 (** ## Reaching a check

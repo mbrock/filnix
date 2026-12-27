@@ -75,6 +75,11 @@ Qed.
     selected instruction. This also covers a pointer operand that
     is not a temporary. *)
 
+Definition reuse_plan_at pl b i q v :=
+  exists pb ac, In pb (pl_blocks pl) /\ pb_label pb = b_label b /\
+    In (PInst (FReused ac)) (pb_insts pb) /\
+    Fuse.proven_access Fuse.Heap i q (AtValue v) = Some ac.
+
 Definition reused_lines f pl code b i q v :=
   exists eb idx ac rc pre post,
     In eb (allocated_blocks pl) /\ eb_label eb = b_label b /\
@@ -83,7 +88,7 @@ Definition reused_lines f pl code b i q v :=
     accepted_homes f pl rc /\
     code = pre ++ reinst_lines rc (b_label b) (EPlain idx (PInst (FReused ac))) ++ post.
 
-Lemma reuse_lines_from_fact ge md fr m b k entry i rest live after q x off need fa :
+Lemma reuse_plan_from_fact ge md fr m b k entry i rest live after q x off need fa :
   let f := fr_fn fr in
   checked_module md -> In (IFunc f) md -> In b (fn_blocks f) ->
   is_reachable (fn_doms f) (b_label b) = true ->
@@ -94,10 +99,9 @@ Lemma reuse_lines_from_fact ge md fr m b k entry i rest live after q x off need 
   raw_access i = Some (q,x,off,need) ->
   checked_inst_rest (fn_src md f) i rest live = Some (rest,after) ->
   fact_of q live = Some fa ->
-  forall sy pl code, lower_function sy f = Some pl ->
-    function_code_allocated sy f pl = Some code -> reused_lines f pl code b i q (f_p fa).
+  forall sy pl, lower_function sy f = Some pl -> reuse_plan_at pl b i q (f_p fa).
 Proof.
-  intros f Md Fn Block Reach Scope Site Live Dom Source Prefix Raw Valid Fact sy pl code Lower Emit.
+  intros f Md Fn Block Reach Scope Site Live Dom Source Prefix Raw Valid Fact sy pl Lower.
   destruct (lowered_block _ _ _ _ Lower Block)
     as [fis [pb [Built [InPlan [Label Keep]]]]].
   destruct (compiled_reuse ge md fr m b k entry i rest live rest after fis q x off need
@@ -106,6 +110,14 @@ Proof.
   rewrite Fact in Found. injection Found as <-. subst v.
   assert (Kept : In (PInst (FReused ac)) (pb_insts pb)).
   { apply Keep; [|reflexivity]. exact (fused_member _ _ _ _ _ _ Tail (or_introl eq_refl)). }
+  exists pb,ac. exact (conj InPlan (conj Label (conj Kept Access))).
+Qed.
+
+Lemma reuse_plan_lines sy f pl code b i q v :
+  reuse_plan_at pl b i q v -> lower_function sy f = Some pl ->
+  function_code_allocated sy f pl = Some code -> reused_lines f pl code b i q v.
+Proof.
+  intros (pb & ac & InPlan & Label & Kept & Access) Lower Emit.
   set (reads := plan_read_counts_acc (pl_blocks pl) nm_empty).
   destruct (kept_reused_instruction reads pb ac Kept) as [idx [Name Here]].
   pose proof (selected_block_in _ _ InPlan) as Selected.
@@ -133,6 +145,7 @@ Definition authorized_position ge md fr m b k i q x off need :=
         checked_inst_rest (fn_src md (fr_fn fr)) test (i :: rest) live = Some (rest,after)
     | None =>
         reuse_evidence m pp i q /\
+        (forall sy pl, lower_function sy (fr_fn fr) = Some pl -> reuse_plan_at pl b i q v) /\
         forall sy pl code, lower_function sy (fr_fn fr) = Some pl ->
           function_code_allocated sy (fr_fn fr) pl = Some code ->
           reused_lines (fr_fn fr) pl code b i q v
@@ -177,8 +190,10 @@ Proof.
     exists (f_p fa),pp. split.
     + exact (conj Q (conj Pointer (reused_access_ok _ _ _ _ _ _ _ Fit Raw Evidence))).
     + split; [exact Evidence|].
-      exact (reuse_lines_from_fact ge md fr m b (Z.of_nat k) entry i rest live after q x off need fa
-        Md Fn Block Reach Plain Point Holds (Dom Reach) Source Prefix Raw Valid Fact).
+      pose proof (reuse_plan_from_fact ge md fr m b (Z.of_nat k) entry i rest live after q x off need fa
+        Md Fn Block Reach Plain Point Holds (Dom Reach) Source Prefix Raw Valid Fact) as Plan.
+      split; [exact Plan|]. intros sy pl code Lower Emit.
+      exact (reuse_plan_lines _ _ _ _ _ _ _ _ (Plan sy pl Lower) Lower Emit).
 Qed.
 
 Theorem reached_raw_permission md globals main args initial m fuel s0 cfg s l i rest j q x off need :
