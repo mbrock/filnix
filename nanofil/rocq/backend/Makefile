@@ -92,7 +92,11 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64StaticUsesIntervals Amd64StaticUsesDisjoint Amd64CompiledMemory \
   Amd64ProcedureExtended Amd64ProcedureExtendedIR Amd64AuditState Amd64AuditFacts \
   Amd64AuditTransfer Amd64AuditLines Amd64AuditGuard Amd64AuditFindGuard Amd64AuditWorld \
-  Amd64AuditDecode Amd64AuditEffect Amd64AuditClaims
+  Amd64AuditDecode Amd64AuditEffect Amd64AuditClaims Amd64AuditSpans Amd64AuditAccess \
+  Amd64AuditDecodeProof Amd64AuditTable Amd64AuditInfer Amd64AuditRegisters \
+  Amd64AuditGuardExamples Amd64AuditEffectProof Amd64AuditWords Amd64AuditPermit \
+  Amd64AuditControl Amd64AuditControlExamples Amd64AuditDecodeExamples \
+  Amd64AuditWordsExamples Amd64StaticUsesReverse Amd64AuditCheck Amd64AuditRun
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
