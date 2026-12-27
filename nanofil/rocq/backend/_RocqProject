@@ -557,4 +557,5 @@ Amd64SequenceByte.v
 Amd64SequenceCheck.v
 Amd64SequenceExamples.v
 Amd64SequenceFault.v
+Amd64CursorByte.v
 Extract.v
