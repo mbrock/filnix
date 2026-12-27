@@ -39,6 +39,19 @@ Proof.
   injection H as <- <-. exact E.
 Qed.
 
+(** The generator chooses an atom. The runtime keeps its
+    internal state under compound names, so this definition
+    passes the same name check as an input temporary. *)
+Lemma fresh_prefixed_name_allowed : forall prefix names fuel k cand next,
+  fresh_prefixed_name prefix names fuel k = Some (cand, next) ->
+  allowed_temp cand = true.
+Proof.
+  intros prefix names fuel. induction fuel as [|fuel IH]; intros k cand next H;
+    cbn [fresh_prefixed_name] in H; [discriminate|].
+  destruct (nm_mem _ names); [eapply IH; exact H|].
+  injection H as <- <-. reflexivity.
+Qed.
+
 Local Lemma names_fold_mem : forall ns (m : nmap unit) n,
   nm_mem n (fold_left (fun acc k => nm_add k tt acc) ns m) = true <->
   In n ns \/ nm_mem n m = true.
@@ -527,7 +540,8 @@ Local Definition guard_tuple gd :=
 Local Lemma allocated_guards names fuel k groups guards :
   alloc_guards names fuel k groups = Some guards ->
   NoDup (map gd_name guards) /\
-  forall gd, In gd guards -> nm_mem (gd_name gd) names = false /\ In (guard_tuple gd) groups.
+  forall gd, In gd guards ->
+    (nm_mem (gd_name gd) names = false /\ allowed_temp (gd_name gd) = true) /\ In (guard_tuple gd) groups.
 Proof.
   revert names fuel k guards. induction groups as [|[[[[x b] gk] lo] hi] groups IH];
     intros names fuel k guards H; cbn [alloc_guards] in H.
@@ -537,10 +551,12 @@ Proof.
     injection H as <-. destruct (IH _ _ _ _ Rest) as [N Every].
     split.
     + constructor; [|exact N]. intros J. apply in_map_iff in J as [gd [Eq J]].
-      destruct (Every _ J) as [Fresh _]. rewrite nm_mem_add,Eq,term_eqb_refl in Fresh. discriminate.
+      destruct (Every _ J) as [[Fresh _] _]. rewrite nm_mem_add,Eq,term_eqb_refl in Fresh. discriminate.
     + intros gd [<-|J]; cbn [gd_name guard_tuple gd_place gd_base gd_kind gd_lo gd_hi].
-      * split; [eapply fresh_prefixed_name_fresh; exact F|now left].
-      * destruct (Every _ J) as [Fresh Inp]. rewrite nm_mem_add in Fresh.
+      * split; [|now left]. split.
+        -- eapply fresh_prefixed_name_fresh. exact F.
+        -- eapply fresh_prefixed_name_allowed. exact F.
+      * destruct (Every _ J) as [[Fresh Name] Inp]. rewrite nm_mem_add in Fresh.
         destruct (name_eqb (gd_name gd) gn); [discriminate|]. auto using in_cons.
 Qed.
 
@@ -791,7 +807,8 @@ Local Definition assigned c gd :=
 
 Local Definition plan_for f doms sites guards :=
   NoDup (map gd_name guards) /\
-  (forall gd, In gd guards -> nm_mem (gd_name gd) (all_func_names_set f) = false /\
+  (forall gd, In gd guards ->
+    (nm_mem (gd_name gd) (all_func_names_set f) = false /\ allowed_temp (gd_name gd) = true) /\
     span_fits (gd_lo gd) (gd_hi gd) = true /\
     exists c, gd_base gd = gc_base c /\ placed_candidate f doms c (gd_place gd)) /\
   (forall l j gn, nm_find (CheckRenew.site_key l j) sites = Some gn ->
@@ -1057,7 +1074,7 @@ Proof.
   destruct it as [f| | |]; try apply term_eqb_refl.
   cbn [guard_checks_item]. destruct (function_plan f) as [->|(doms & sites & guards & BD & Nd & Sj & [N [Gs Ss]] & ->)].
   - apply guard_identity.
-  - apply refinement_by_blocks; [exact N| |intros gd J; exact (proj1 (Gs gd J))|].
+  - apply refinement_by_blocks; [exact N| |intros gd J; exact (proj1 (proj1 (Gs gd J)))|].
     + apply gather_guards; [now apply PizlonateProof.nodup_names|]. intros gd J.
       destruct (Gs gd J) as (_ & _ & c & _ & _ & _ & Lab & _). exact Lab.
     + intros l j gn F. destruct (Ss l j gn F) as (c & gd & _ & _ & J & <- & _). now apply in_map.
@@ -1250,7 +1267,7 @@ Let out := edited f sites guards.
 Let generated := map (fun gd => (gd_name gd,DInst (guard_inst gd))) guards.
 
 Local Lemma fresh_in_plan gd : In gd guards -> nm_mem (gd_name gd) (all_func_names_set f) = false.
-Proof. intros J. exact (proj1 (proj1 (proj2 Plan) gd J)). Qed.
+Proof. intros J. exact (proj1 (proj1 (proj1 (proj2 Plan) gd J))). Qed.
 
 Local Lemma lookup_parts n : lookup n (single_definitions out) =
   CheckReuseProof.only_row (CheckReuseProof.rows n (all_defs (edited f sites [])) ++
@@ -1694,7 +1711,11 @@ Proof.
     - intros [H|[gd [J [<- ->]]]]; apply (Permutation_in _ (Permutation_sym Pm)),in_or_app;
         [auto|right; apply in_map_iff; eauto]. }
   assert (OK : temp_classes_ok (temp_defs out) = true).
-  { apply PizlonateProof.classes_agree. apply PizlonateProof.classes_agree in Tc.
+  { apply PizlonateProof.agree_classes.
+    { intros n k H. apply Members in H as [Old|[gd [J [<- _]]]].
+      - exact (PizlonateProof.classes_allowed _ _ _ Tc Old).
+      - exact (proj2 (proj1 (proj1 (proj2 Plan) gd J))). }
+    apply PizlonateProof.classes_agree in Tc.
     intros n k h K H. apply Members in K,H. destruct K as [K|[gd [J [<- ->]]]],
       H as [H|[gd' [J' [E ->]]]].
     - exact (Tc n k h K H).

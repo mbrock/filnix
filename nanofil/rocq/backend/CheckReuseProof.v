@@ -2567,7 +2567,9 @@ Proof.
     by (apply slot_ok_member; intros; now apply Good).
   destruct (layout_classes _ _ _ F G Params K) as [Incl Rows].
   assert (TC' : temp_classes_ok (temp_defs g) = true).
-  { apply PizlonateProof.classes_agree. apply PizlonateProof.classes_agree in TC.
+  { apply PizlonateProof.agree_classes.
+    { intros n k H. exact (PizlonateProof.classes_allowed _ n k TC (Incl (n,k) H)). }
+    apply PizlonateProof.classes_agree in TC.
     intros n k h A0 B. apply (TC n); now apply Incl. }
   assert (Kept : forall n, kept_name ls n -> lookup n (temp_defs g) = lookup n (temp_defs f))
     by (intros n H; rewrite !lookup_rows; now rewrite Rows).

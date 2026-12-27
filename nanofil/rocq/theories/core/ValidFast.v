@@ -116,9 +116,11 @@ Proof.
       apply term_eqb_eq in E; subst n; now rewrite D.
 Qed.
 
-(** Every definition of a name must agree with the first one. *)
+(** The indexed pass also checks the name of each definition.
+    It uses the same table for the class test and operand checks. *)
 Definition classes_match (classes : nmap class) (defs : list (name * class)) : bool :=
-  forallb (fun d => match nm_find (fst d) classes with
+  forallb (fun d => allowed_temp (fst d) &&
+                    match nm_find (fst d) classes with
                     | Some k => class_eqb k (snd d)
                     | None => false
                     end) defs.

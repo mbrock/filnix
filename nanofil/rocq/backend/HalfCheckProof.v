@@ -1328,7 +1328,7 @@ Proof.
         destruct (nm_find a m); [discriminate Eam | reflexivity].
       + reflexivity. }
   rewrite forallb_forall in Hok.
-  pose proof (Hok (n, k) Hin) as Hnk. simpl in Hnk.
+  pose proof (Hok (n, k) Hin) as Hnk. apply andb_true_iff in Hnk as [_ Hnk]. simpl in Hnk.
   unfold first in Hnk. rewrite Hfirst, nm_find_empty in Hnk.
   destruct (lookup n defs) as [c|]; [|discriminate Hnk].
   destruct c, k; simpl in Hnk; try discriminate Hnk; reflexivity.

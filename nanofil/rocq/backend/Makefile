@@ -41,7 +41,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64FlightHome Amd64FlightMemory Amd64FlightStore Amd64FlightAtomicLoad \
   Amd64FlightStoreExamples Amd64AllocatedPoints Amd64AllocatedCoverage \
   Amd64AllocatedActive Amd64AllocatedActiveExample Amd64AllocatedAfter \
-  Amd64AllocatedAfterExample Amd64SelectedAccess Amd64ReuseCursor Amd64ReuseReach
+  Amd64AllocatedAfterExample Amd64SelectedAccess Amd64ReuseCursor Amd64ReuseReach \
+  Amd64ReservedNames Amd64AllocatedClasses
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

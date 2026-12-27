@@ -36,7 +36,8 @@ Local Definition limit_tuple u := (ld_place u, ld_base u, ld_size u).
 Local Lemma allocated_limits names fuel k groups limits :
   alloc_limits names fuel k groups = Some limits ->
   NoDup (map ld_name limits) /\
-  forall gd, In gd limits -> nm_mem (ld_name gd) names = false /\ In (limit_tuple gd) groups.
+  forall gd, In gd limits ->
+    (nm_mem (ld_name gd) names = false /\ allowed_temp (ld_name gd) = true) /\ In (limit_tuple gd) groups.
 Proof.
   revert names fuel k limits. induction groups as [|[[x b] sz] groups IH];
     intros names fuel k limits H; cbn [alloc_limits] in H.
@@ -46,10 +47,12 @@ Proof.
     injection H as <-. destruct (IH _ _ _ _ Rest) as [N Every].
     split.
     + constructor; [|exact N]. intros J. apply in_map_iff in J as [gd [Eq J]].
-      destruct (Every _ J) as [Fresh _]. rewrite nm_mem_add,Eq,term_eqb_refl in Fresh. discriminate.
+      destruct (Every _ J) as [[Fresh _] _]. rewrite nm_mem_add,Eq,term_eqb_refl in Fresh. discriminate.
     + intros gd [<-|J]; cbn [ld_name limit_tuple ld_place ld_base ld_size].
-      * split; [eapply fresh_prefixed_name_fresh; exact F|now left].
-      * destruct (Every _ J) as [Fresh Inp]. rewrite nm_mem_add in Fresh.
+      * split; [|now left]. split.
+        -- eapply fresh_prefixed_name_fresh. exact F.
+        -- eapply fresh_prefixed_name_allowed. exact F.
+      * destruct (Every _ J) as [[Fresh Name] Inp]. rewrite nm_mem_add in Fresh.
         destruct (name_eqb (ld_name gd) gn); [discriminate|]. auto using in_cons.
 Qed.
 
@@ -223,7 +226,8 @@ Local Definition assigned c gd :=
 
 Local Definition plan_for f doms sites limits :=
   NoDup (map ld_name limits) /\
-  (forall gd, In gd limits -> nm_mem (ld_name gd) (all_func_names_set f) = false /\
+  (forall gd, In gd limits ->
+    (nm_mem (ld_name gd) (all_func_names_set f) = false /\ allowed_temp (ld_name gd) = true) /\
     valid_op (Limit (ld_size gd)) = true /\
     exists c, ld_base gd = hc_base c /\ placed_candidate f doms c (ld_place gd)) /\
   (forall l j gn, nm_find (CheckRenew.site_key l j) sites = Some gn ->
@@ -440,7 +444,7 @@ Proof.
   destruct it as [f| | |]; try apply term_eqb_refl.
   cbn [hoist_checks_item]. destruct (function_plan f) as [->|(doms & sites & limits & BD & Nd & Sj & [N [Gs Ss]] & ->)].
   - apply hoist_identity.
-  - apply refinement_by_blocks; [exact N| |intros gd J; exact (proj1 (Gs gd J))|].
+  - apply refinement_by_blocks; [exact N| |intros gd J; exact (proj1 (proj1 (Gs gd J)))|].
     + apply gather_limits; [now apply PizlonateProof.nodup_names|]. intros gd J.
       destruct (Gs gd J) as (_ & _ & c & _ & _ & _ & Lab & _). exact Lab.
     + intros l j gn F. destruct (Ss l j gn F) as (c & gd & _ & _ & J & <- & _). now apply in_map.
@@ -594,7 +598,7 @@ Let out := edited f sites limits.
 Let generated := map (fun gd => (ld_name gd,DInst (limit_inst gd))) limits.
 
 Local Lemma fresh_in_plan gd : In gd limits -> nm_mem (ld_name gd) (all_func_names_set f) = false.
-Proof. intros J. exact (proj1 (proj1 (proj2 Plan) gd J)). Qed.
+Proof. intros J. exact (proj1 (proj1 (proj1 (proj2 Plan) gd J))). Qed.
 
 Local Lemma lookup_parts n : lookup n (single_definitions out) =
   CheckReuseProof.only_row (CheckReuseProof.rows n (all_defs (edited f sites [])) ++
@@ -998,7 +1002,11 @@ Proof.
     - intros [H|[gd [J [<- ->]]]]; apply (Permutation_in _ (Permutation_sym Pm)),in_or_app;
         [auto|right; apply in_map_iff; eauto]. }
   assert (OK : temp_classes_ok (temp_defs out) = true).
-  { apply PizlonateProof.classes_agree. apply PizlonateProof.classes_agree in Tc.
+  { apply PizlonateProof.agree_classes.
+    { intros n k H. apply Members in H as [Old|[gd [J [<- _]]]].
+      - exact (PizlonateProof.classes_allowed _ _ _ Tc Old).
+      - exact (proj2 (proj1 (proj1 (proj2 Plan) gd J))). }
+    apply PizlonateProof.classes_agree in Tc.
     intros n k h K H. apply Members in K,H. destruct K as [K|[gd [J [<- ->]]]],
       H as [H|[gd' [J' [E ->]]]].
     - exact (Tc n k h K H).

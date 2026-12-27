@@ -270,13 +270,27 @@ Definition temp_defs (f : func) : list (name * class) :=
   flat_map (fun b => map (fun ph => match ph with Phi d k _ => (d, k) end) (b_phis b)
                      ++ flat_map inst_temp_defs (b_insts b)) (fn_blocks f).
 
-(** Given a list of temporary definitions defs, [temp_classes_ok] verifies
-    that every definition of the same temporary name assigns it the exact
-    same register [[class]] as its first definition. *)
+(** A temporary must not overwrite state that the interpreter or
+    compiler keeps under an internal name. The variadic argument
+    snapshot, the pending trap and the saved buffer for a setjmp
+    site use three specific compound terms. Other names remain
+    available, including atoms with the same spelling. *)
+Definition allowed_temp (n : name) : bool :=
+  match n with
+  | TApp "hidden" [TAtom "va_snapshot"]
+  | TApp "hidden" [TAtom "doomed"]
+  | TApp "hidden" [TApp "setjmp_buf" [_]] => false
+  | _ => true
+  end.
+
+(** Every definition must use an allowed name and agree with
+    the register [[class]] of the first definition of that name.
+    We check both conditions on the same pass over the list. *)
 Definition temp_classes_ok (defs : list (name * class)) : bool :=
   let first := fold_left (fun m d => if nm_mem (fst d) m then m else nm_add (fst d) (snd d) m)
                          defs nm_empty in
-  forallb (fun d => match nm_find (fst d) first with
+  forallb (fun d => allowed_temp (fst d) &&
+                    match nm_find (fst d) first with
                     | Some k => class_eqb k (snd d)
                     | None => false
                     end) defs.

@@ -178,23 +178,30 @@
     | `raw_load_pointer(Off, Effects)` | `p` | `[a]` | checked stage: read aux, resolve the lower, then read the primary address |
     | `check_function` | `f` | `[p]` | checked stage: trap unless the pointer designates a function object at its exact callable address |
 
-    `cas(T)` reads `[Expected, New, Addr]` and is one sequentially
-    consistent atomic step: it reads the T at Addr, old; if old equals
-    Expected, it writes New there; the result is old, extended as
-    `load(T)` extends it. Equality is bitwise on the low bytes of T, and
-    for `p` it compares addresses only: capabilities are ignored, so a
-    New may replace an old that has the expected address but another
-    capability, and the result is old's pair, as Fil-C's
-    filc_strong_cas_ptr does. An integer cas needs write rights and its
-    address aligned to its width, even when it fails (x86 `lock cmpxchg`
-    writes; a misaligned one is a split lock, and Fil-C traps); a
-    pointer cas, the 8-byte slot's. The checked form `raw_cas(T, Off)`
-    is right after its own check, never a reused proof. A pointer cas
-    is heap only, with the effect list `[atomic_cas]`: Fil-C's helper
-    checks again, ensures aux (it may exit), barriers New, and boxes the
-    slot; New and Addr stay rooted through it. Every cas ends every live
-    proof. Read-modify-writes other than compare-exchange are loops of
-    cas (c_lower.pl); there is no other atomic read-modify-write term.
+    `cas(T)` takes `[Expected, New, Addr]`. In one sequentially
+    consistent atomic step, it reads the old value of type T at Addr
+    and writes New there if the old value equals Expected. It returns
+    the old value with the same extension as `load(T)`. Equality compares
+    the low bytes of T bit for bit.
+
+    For `p`, equality compares only addresses. New can replace a pointer
+    with the expected address and a different capability. The result
+    includes both the old address and its capability, as in Fil-C's
+    `filc_strong_cas_ptr`.
+
+    An integer cas needs write rights and alignment to its width even
+    when the comparison fails. The x86 instruction `lock cmpxchg` writes
+    even on failure, and Fil-C traps a misaligned access to avoid a split
+    lock. A pointer cas needs write rights to an aligned 8-byte slot.
+
+    The checked form `raw_cas(T, Off)` immediately follows its own
+    check. It cannot reuse a proof. A pointer cas operates only on the
+    heap and has the effect list `[atomic_cas]`. Fil-C's helper checks
+    again, ensures aux, applies the write barrier to New and boxes the
+    slot. Ensuring aux may exit. New and Addr stay rooted throughout.
+
+    Every cas ends every live proof. The C frontend lowers other atomic
+    read-modify-write operations to cas loops in `c_lower.pl`.
 
     `setjmp(Kind)`: Kind is `setjmp`, `'_setjmp'` or `sigsetjmp`, and
     SaveMask must be `const(0)` except for `sigsetjmp`. It returns twice
@@ -1225,10 +1232,19 @@ inst_temp_def(I, N, K) :-
 call_result_args(call(Res, _, Args), Res, Args).
 call_result_args(raw_call(Res, _, Args), Res, Args).
 
+% The compiler keeps the variadic pointer and setjmp buffers under
+% internal names. The interpreter also needs a name for a pending trap.
+reserved_temp(hidden(va_snapshot)).
+reserved_temp(hidden(setjmp_buf(_))).
+reserved_temp(hidden(doomed)).
+
 % Defs is sorted, so two classes for one temporary are adjacent.
 check_temp_classes(Fn, Defs) :-
-    forall(member(_-K, Defs),
-           ( temp_class(K) -> true ; fn_error(Fn, 'invalid class ~w', [K]) )),
+    forall(member(N-K, Defs),
+           ( reserved_temp(N) -> fn_error(Fn, 'reserved temporary tmp(~w)', [N])
+           ; temp_class(K) -> true
+           ; fn_error(Fn, 'invalid class ~w', [K])
+           )),
     (   append(_, [N-K1, N-K2|_], Defs), K1 \== K2
     ->  fn_error(Fn, 'tmp(~w) has classes ~w and ~w', [N, K1, K2])
     ;   true

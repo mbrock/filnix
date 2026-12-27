@@ -12,9 +12,35 @@
 
 main :-
     current_prolog_flag(argv, Args),
-    catch(((maplist(file_products, Args), wide_products) -> Status = 0 ; Status = 1),
+    catch(((reserved_temporary_names, maplist(file_products, Args), wide_products) -> Status = 0 ; Status = 1),
           E, (write(user_error, E), nl(user_error), Status = 1)),
     halt(Status).
+
+% A parameter, a phi or an instruction could overwrite the variadic
+% pointer, a setjmp buffer or the interpreter's pending trap. Check that
+% both hosts reject these names and still accept nearby terms.
+reserved_temporary_names :-
+    Snapshot = hidden(va_snapshot),
+    Buffer = hidden(setjmp_buf(d)),
+    Va = let(tmp(cursor), p, va_args, [const(0)]),
+    Sj = let(tmp(d), w, setjmp(setjmp), [tmp(p), const(0)]),
+    forall(member(F, [
+        func(f, export, w, [param(w, tmp(Snapshot))],
+             [block(entry, [], [Va], ret(tmp(Snapshot)))]),
+        func(f, export, w, [],
+             [block(entry, [], [let(tmp(Snapshot), w, copy, [const(123)]), Va],
+                    ret(tmp(Snapshot)))]),
+        func(f, export, w, [param(p, tmp(p)), param(w, tmp(Buffer))],
+             [block(entry, [], [Sj], ret(tmp(Buffer)))]),
+        func(f, export, w, [],
+             [block(entry, [], [], goto(exit)),
+              block(exit, [phi(tmp(hidden(doomed)), w, [entry-const(1)])], [], ret(const(0)))])
+    ]), catch((valid_module(module([F])), fail), nanofil_error(Msg),
+             sub_atom(Msg, _, _, _, 'reserved temporary'))),
+    forall(member(N, [hidden, va_snapshot, doomed, hidden(other), hidden(setjmp_buf),
+                      hidden(setjmp_buf(d, e)), hidden(doomed, x), user(hidden(doomed))]),
+           valid_module(module([func(f, export, w, [param(w, tmp(N))],
+                                     [block(entry, [], [], ret(tmp(N)))])]))).
 
 file_products(Arg) :-
     ( atom(Arg) -> File = Arg ; atom_chars(File, Arg) ),

@@ -185,4 +185,6 @@ Amd64AllocatedAfterExample.v
 Amd64SelectedAccess.v
 Amd64ReuseCursor.v
 Amd64ReuseReach.v
+Amd64ReservedNames.v
+Amd64AllocatedClasses.v
 Extract.v

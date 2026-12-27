@@ -418,16 +418,46 @@ Proof.
   rewrite <- (A n h k (lookup_member _ _ _ H) I). exact H.
 Qed.
 
-(** The executable class check accepts exactly the lists whose bindings agree. *)
-Local Lemma classes_agree : forall ds, temp_classes_ok ds = true <-> agrees ds.
+(** A successful class check reserves the interpreter's internal
+    names. We can use this fact for any definition in the list. *)
+Lemma classes_allowed ds n k :
+  temp_classes_ok ds = true -> In (n,k) ds -> allowed_temp n = true.
 Proof.
-  intros ds. unfold temp_classes_ok. fold (first_classes ds nm_empty).
-  rewrite forallb_forall. split.
-  - intros H n k h K J. specialize (H (n,k) K) as E. specialize (H (n,h) J).
-    cbn [fst snd] in *. destruct (nm_find n _) as [c|]; [|discriminate].
-    destruct c,k,h; reflexivity || discriminate.
-  - intros H [n k] I. cbn [fst snd]. rewrite first_lookup,nm_find_empty,(consistent_lookup _ _ _ H I).
-    destruct k; reflexivity.
+  unfold temp_classes_ok. rewrite forallb_forall.
+  intros Valid At. specialize (Valid (n,k) At). now apply andb_true_iff in Valid as [Ok _].
+Qed.
+
+(** The executable check also compares every binding with the
+    first binding of its name. *)
+Local Lemma classes_agree : forall ds, temp_classes_ok ds = true -> agrees ds.
+Proof.
+  intros ds. unfold temp_classes_ok. rewrite forallb_forall.
+  intros H n k h K J.
+  pose proof (H (n,k) K) as E. specialize (H (n,h) J).
+  apply andb_true_iff in E as [_ E]. apply andb_true_iff in H as [_ H].
+  cbn [fst snd] in *. destruct (nm_find n _) as [c|]; [|discriminate].
+  destruct c,k,h; reflexivity || discriminate.
+Qed.
+
+Lemma agree_classes ds :
+  (forall n k, In (n,k) ds -> allowed_temp n = true) ->
+  agrees ds -> temp_classes_ok ds = true.
+Proof.
+  intros Names H. unfold temp_classes_ok. fold (first_classes ds nm_empty).
+  rewrite forallb_forall. intros [n k] I. cbn [fst snd].
+  rewrite (Names n k I), first_lookup, nm_find_empty, (consistent_lookup _ _ _ H I).
+  destruct k; reflexivity.
+Qed.
+
+(** Generated checks use atoms containing the counter value.
+    These names cannot coincide with the reserved compound terms. *)
+Local Lemma counter_allowed gs lo hi n k :
+  increasing_checks lo hi gs -> In (n,k) gs -> allowed_temp n = true.
+Proof.
+  revert lo. induction gs as [|[q t] gs IH]; intros lo Order At; [contradiction|].
+  destruct Order as [c [_ [-> Next]]]. destruct At as [Eq|Member].
+  - injection Eq as <- <-. reflexivity.
+  - exact (IH _ Next Member).
 Qed.
 
 (** A list with distinct keys assigns at most one class to each name. *)
@@ -533,6 +563,11 @@ Local Lemma layout_classes : forall filc drop umd uf f (L : func_layout filc dro
      lookup q (temp_defs f) = Some k).
 Proof.
   intros filc drop umd uf f L V A. pose proof (layout_defs _ _ _ _ _ L V) as Both.
+  assert (Names : forall n k, In (n,k) (temp_defs f) -> allowed_temp n = true).
+  { intros n k At. apply Both in At as [Old|New].
+    - exact (classes_allowed _ _ _ A Old).
+    - destruct (counter_order _ _ _ _ L) as [stop Order].
+      exact (counter_allowed _ _ _ _ _ Order New). }
   apply classes_agree in A.
   pose proof (distinct_agree _ (distinct_checks _ _ _ _ L)) as Fresh.
   pose proof (unused_checks _ _ _ _ L) as Sep.
@@ -542,7 +577,7 @@ Proof.
     - exfalso; exact (Sep _ _ Y _ X).
     - exfalso; exact (Sep _ _ X _ Y).
     - exact (Fresh _ _ _ X Y). }
-  split; [now apply classes_agree|]. split; intros n k E; apply consistent_lookup; auto; apply Both.
+  split; [exact (agree_classes _ Names OK)|]. split; intros n k E; apply consistent_lookup; auto; apply Both.
   - left. now apply lookup_member.
   - now right.
 Qed.
