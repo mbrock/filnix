@@ -598,4 +598,8 @@ Amd64ReadbackAlternate.v
 Amd64ByteFault.v
 Amd64ReadbackRuns.v
 Amd64ByteLowering.v
+Amd64ByteOpenReuse.v
+Amd64ByteOpenItems.v
+Amd64ByteOpenLookup.v
+Amd64ByteOpenSource.v
 Extract.v

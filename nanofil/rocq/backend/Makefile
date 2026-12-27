@@ -153,7 +153,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64LocationMutations Amd64Observation Amd64ReadbackTrace Amd64CursorBlocked \
   Amd64ByteAgreement Amd64CursorLoop Amd64ByteAttempt Amd64ReadbackExamples \
   Amd64ByteDenial Amd64ReadbackAlternate Amd64ByteFault Amd64ReadbackRuns \
-  Amd64ByteLowering
+  Amd64ByteLowering Amd64ByteOpenReuse Amd64ByteOpenItems Amd64ByteOpenLookup \
+  Amd64ByteOpenSource
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
