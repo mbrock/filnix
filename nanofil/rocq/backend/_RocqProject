@@ -351,4 +351,15 @@ Amd64StaticUsesLookup.v
 Amd64StaticUsesReport.v
 Amd64StaticUsesExamples.v
 Amd64X87Setup.v
+Amd64X87Operand.v
+Amd64X87Heap.v
+Amd64StaticUsesReasons.v
+Amd64LocalAccessSeparate.v
+Amd64LocalAccessPreserve.v
+Amd64LocalAccessAttempts.v
+Amd64LocalAccessX87.v
+Amd64LocalAccessSafety.v
+Amd64StaticUsesOrder.v
+Amd64StaticUsesIntervals.v
+Amd64StaticUsesDisjoint.v
 Extract.v

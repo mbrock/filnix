@@ -18,7 +18,7 @@ From Backend Require Import Text Asm Plan Abi Layout EmitInst Emit Regs Amd64Wor
   Amd64NativeAtomic Amd64StackOperand Amd64NativeTransfer Amd64NativeTransferStack
   Amd64NativeRenew Amd64NativeReuseSetup Amd64NativeReuse Amd64NativeReusePlan
   Amd64NativeReuseSites Amd64NativeReuseTransfer Amd64PointerReadAttempt
-  Amd64PointerStoreAttempt Amd64ScalarMove.
+  Amd64PointerStoreAttempt Amd64ScalarMove Amd64X87Operand.
 From Backend Require Fuse.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -61,6 +61,7 @@ Qed.
 
     Integer, single and double transfers all use integer moves.
     We follow the bytes without interpreting them as numbers.
+    An extended transfer uses ten bytes through the x87 stack.
     An ordinary pointer read looks up a second word in shadow
     storage. An atomic pointer operation passes both input words
     to a helper. We can examine the arguments before the call
@@ -75,6 +76,7 @@ Definition at_operands rt hs entry code s first em b i ac side x need :=
   tested_pointer_reads rt hs entry code s first side ac /\
   tested_pointer_stores rt hs entry code s first side em b (decimal i) ac /\
   scalar_attempts rt hs entry code s first side x need em ac /\
+  tested_extended rt hs entry code s first em ac side x need /\
   routed_integer rt hs entry code s first side x need ac (reuse_moves em ac) /\
   tested_calls rt hs entry code s first side x need setup ac /\
   (side = None ->
@@ -99,6 +101,8 @@ Proof.
     - eapply stack_pointer_store_attempts; [exact Selected|exact Raw|exact Body|exact Entry]. }
   split.
   { eapply scalar_route; [exact Selected|exact Raw|exact Body|exact Entry]. }
+  split.
+  { eapply extended_paired; [exact Body|exact Entry]. }
   split.
   { eapply routed_attempt; [exact Selected|exact Raw| |exact Body|exact Entry].
     apply reuse_payload_layout. }
