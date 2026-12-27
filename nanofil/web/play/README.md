@@ -1,9 +1,13 @@
 # nanofil in the browser
 
-nanofil compiles C in a web page, on SWI-Prolog 10.1.19 in WebAssembly,
-and the page draws what it made with dterm. It is published with the wiki
-at [nanofil/play/](https://filnix.org/nanofil/play/), in the
-wiki's palette and stylesheets. Paste C, press Compile (or Ctrl+Enter),
+[The playground](https://filnix.org/nanofil/play/#sum) runs two
+implementations in WebAssembly. SWI-Prolog runs the reference compiler
+and produces the checked IR. The **Rocq assembly** tab shows what the
+Gallina backend emits from that same IR. Links with a `#src=` fragment
+can append `&view=rocq` to open this tab. The [native compiler](../../docs/gallina-backend.md)
+also runs the C frontend in Gallina.
+
+The page draws the results with dterm. Paste C, press Compile (or Ctrl+Enter),
 and the page shows, from one `<article>` whose sections it puts in place:
 
 - beside the source, a dot and the time; it opens on the stages

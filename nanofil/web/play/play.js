@@ -191,7 +191,8 @@ if (linked.has("O")) {
 // Tabs: each pass's output (play_view.pl's pipeline, which replaces the
 // bar's buttons on every compile). The one chosen stays chosen across
 // compiles; if its pass is no longer selected, the checked IR shows instead.
-let tab = "ir";
+// The Filnix array example links straight to the Rocq backend's output.
+let tab = linked.get("view") === "rocq" ? "gallina" : "ir";
 const tabs = () => $("tabs").querySelectorAll("button[data-tab]");
 const has = (name) => document.querySelector(`[data-slot="${name}"]`)?.hasChildNodes();
 function show(name) {
@@ -232,7 +233,7 @@ function renderGallina(g) {
   slot.innerHTML = "";
   if (!g) return;
 
-  // Insert or update the verified-asm step in the pipeline tab bar (before "text").
+  // Insert or update the Rocq assembly step in the pipeline tab bar (before "text").
   const bar = $("tabs");
   const asText = bar.querySelector('button[data-tab="irtext"]');
   let step = bar.querySelector(".pass.gallina-step");
@@ -240,11 +241,11 @@ function renderGallina(g) {
   if (!step) {
     step = document.createElement("span");
     step.className = "pass gallina-step";
-    step.title = "Verified Gallina backend compiled to WebAssembly (CertiRocq -O 3 -> SfiWasm.v): ValidFast + register allocation";
+    step.title = "The Rocq backend runs in WebAssembly and emits x86-64 assembly.";
     step.innerHTML = `<span class="arrow">→</span><span class="pname">gallina wasm</span><span class="ptime"></span>`;
     btn = document.createElement("button");
     btn.dataset.tab = "gallina";
-    btn.textContent = "verified asm";
+    btn.textContent = "Rocq assembly";
     if (asText) {
       bar.insertBefore(step, asText);
       bar.insertBefore(btn, asText);
@@ -262,7 +263,7 @@ function renderGallina(g) {
   const header = document.createElement("div");
   header.className = "gallina-bar";
   const select = document.createElement("select");
-  select.setAttribute("aria-label", "Verified backend mode");
+  select.setAttribute("aria-label", "Rocq backend mode");
   for (const [val, label] of [
     ["compile-allocated", "compile-allocated (Regs.v)"],
     ["compile-promoted", "compile-promoted"],
@@ -294,7 +295,7 @@ function renderGallina(g) {
 
   const pre = document.createElement("pre");
   pre.className = g.ok ? "text gallina-asm" : "why";
-  pre.textContent = g.ok ? g.asm : (g.error || "Verified backend failed");
+  pre.textContent = g.ok ? g.asm : (g.error || "Rocq backend failed");
   slot.append(pre);
 
   // Add or update the gallina_wasm stage row in the stages dropdown.
@@ -350,7 +351,10 @@ worker.onmessage = ({ data }) => {
     renderGallina(data.gallina);
     $("status").textContent = failed ?? fmt(data.ms);
     $("memory").textContent = `${fmt(data.ms)} · ${data.mb.toFixed(0)} MB`;
-    for (const b of tabs()) b.disabled = !has(b.dataset.tab);
+    for (const b of tabs()) {
+      if (b.dataset.tab !== "gallina") b.disabled = !has(b.dataset.tab);
+    }
+    if (tab === "gallina" && data.gallina?.unsupported) tab = "ir";
     show(has(tab) ? tab : has("ir") ? "ir" : [...tabs()].findLast((b) => !b.disabled)?.dataset.tab ?? "c");
     state(failed ? "failed" : "ok");
     if (irFocus && !failed) {

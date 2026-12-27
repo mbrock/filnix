@@ -1,32 +1,77 @@
-# The Gallina backend: a nanofil IR compiler extracted from Rocq
+# The nanofil compiler in Rocq
 
-November 2026. This page began as a campaign plan, written before any
-of it was built. It extends [the formal campaign](formal.md), which
-scopes "implementation correctness" (native lowering) out of proof. This
-campaign moves the lowering itself into Rocq, so that claim comes
-within reach later.
+We develop nanofil in Gallina, Rocq's programming language. Rocq
+extracts the compiler to OCaml. The resulting program,
+`nanofil-frontend`, takes C source all the way to x86-64 assembly for
+Fil-C. It can compile a translation unit without running Prolog.
 
-By November 29 the whole compiler had been ported, including the C
-frontend that the scope note below left out. The preprocessor, parser,
-type checker and lowering are in `rocq/frontend`, the unchecked-IR
-optimizer is in `rocq/opt`, and the Pizlonator, check passes, ABI plans
-and AMD64 emission are in `rocq/backend`. The extracted
-`nanofil-frontend` compiles C to assembly with no Prolog in the path.
-`checks.nanofil-frontend` and `checks.nanofil-backend` require its
-output to equal the Prolog compiler's byte for byte on the test
-fixtures. The Pizlonator, each check pass and several optimizer passes have
-soundness proofs that use no axioms. In
-December the extracted compiler began building packages. setjmp,
+## Compile a loop
+
+On x86-64 Linux, run these commands from the root of a Filnix checkout.
+
+```sh
+compiler=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-frontend.compiler)
+cc="$compiler/bin/nanofil-frontend"
+file=nanofil/web/play/examples/sum.c
+"$cc" -O --allocated pp-cc-ir "$file"
+"$cc" -O --allocated pp-cc-asm "$file"
+```
+
+The loop reads an integer from the array, doubles it and adds one
+before adding it to the sum. Follow the array pointer through
+[lowering](../rocq/frontend/CLower.v) and [optimization](../rocq/opt/Opt.v).
+[The Pizlonator](../rocq/backend/Pizlonate.v) makes the checks on the
+read explicit. [The register allocator](../rocq/backend/Regs.v) chooses
+where the loop's live values will go. In the assembly, look for the
+label ending in `_sum`.
+
+The shell wrapper still defaults to the [Prolog reference compiler](guide.md).
+To use the extracted compiler for its `cc` command, run this in the same shell.
+
+```sh
+NANOFIL_COMPILER=gallina NANOFIL_GALLINA="$cc" nanofil/bin/nanofil -O cc "$file"
+```
+
+## Where else the backend runs
+
+Open [the same loop in the playground](https://filnix.org/nanofil/play/#sum).
+The browser uses the Prolog frontend to produce checked IR. Select
+**Rocq assembly** to see the Gallina backend compile that IR in
+WebAssembly. Switch from `compile-allocated` to `compile` to see which
+values move back to the stack. The playground displays the assembly
+without executing it.
+
+A running program can also call the backend through `libnanofil`.
+[Ruby's SJIT](jit.md) sends it the IR for a group of methods and gets
+back a loadable ELF shared object. [The λANF work](lambda-anf.md)
+explains how the compiler itself can run inside a Fil-C process.
+
+## What we check
+
+The [validator soundness theorem](../rocq/theories/soundness/Soundness.v)
+rules out unchecked memory accesses in accepted IR. Separate proofs
+cover the Pizlonator and [check reuse](../rocq/backend/ChecksProof.v).
+Proving that the generated machine code preserves the meaning of the C
+program remains open.
+
+The frontend and backend tests compare the extracted compiler's output
+byte for byte with the Prolog implementation on fixtures. Package checks
+also build with the extracted compiler in the `gallina` configuration,
+without `-O`, and compare results with clang.
+
+## History of the port
+
+We started with the backend in November 2026. By November 29 we had
+also moved the preprocessor, parser, type checker, C lowering and
+optimizer into Rocq. In December we added support for setjmp,
 compare-exchange, `fence`, fixed-register asm and `data` (zreturn)
-returns were ported, the last three by adding them to the model, and
-every package check now has a `gallina` configuration that builds the
-whole package with it, without `-O`. The backend emits [half checks](half.md)
+returns and began building packages. The backend emits [half checks](half.md)
 for both stack and register allocation. `--checks=combined` can still
 produce a renewal that `Fuse.v` refuses. Use `--checks=reference` or
 `--checks=reuse` to avoid renewals. The sections below are the original
 plan and the milestones as they were reached.
 
-## The ambition
+## The ambition in November 2026
 
 nanofil's middle and backend, from the IR to machine code, become
 Gallina functions in the Rocq development. Extraction turns them into
@@ -57,8 +102,7 @@ Four things are wanted from it:
   MetaRocq extractor from typed λ□ to nanofil IR could be reasoned
   about through the IR semantics the model already has.
 
-**Scope: the C frontend stays in Prolog.** That is not because it is
-cheap. Measured at M1, the frontend is about 40% of the plain SQLite
+The original plan left the C frontend in Prolog even though it was expensive. Measured at M1, the frontend is about 40% of the plain SQLite
 compile, and 325 of the 347 s the 281-module test corpus takes,
 because headers dominate an ordinary translation unit. So a perfect
 backend barely speeds up everyday C compiles.

@@ -1,11 +1,10 @@
 # nanofil plan
 
 nanofil is a C compiler and an executable account of capability semantics.
-The reference compiler is written in Prolog. In November 2026 it was
-ported to Gallina and extracted to OCaml
-([docs/gallina-backend.md](docs/gallina-backend.md)); the port covers
-the whole pipeline and is held byte for byte to the Prolog compiler's
-output. Its own IR (`src/ir.pl`, interpreted by `src/interp.pl`
+We develop [the compiler](docs/gallina-backend.md) in Gallina and
+extract it from Rocq to OCaml. We keep the original Prolog implementation
+as a reference and compare outputs byte for byte on test fixtures.
+Its own IR (`src/ir.pl`, interpreted by `src/interp.pl`
 and printed by `src/ir_text.pl`) makes object identity, address/capability
 propagation, access requirements and runtime effects explicit. Its x86-64
 assembly links with clang-built Fil-C code for the documented subset.

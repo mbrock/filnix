@@ -1,12 +1,11 @@
 # The nanofil IR and NFB: a newcomer's guide
 
-nanofil is a C compiler written in Prolog. It emits x86-64 assembly
-for [Fil-C](https://github.com/pizlonator/fil-c), a memory-safe
-implementation of C, and it doubles as an executable account of what
-Fil-C's safety consists of: every check Fil-C makes appears
-explicitly in nanofil's intermediate representation (IR), an
-interpreter gives that IR a meaning, and a Rocq model proves that a
-validated module's checks are enough.
+[The nanofil C compiler](gallina-backend.md) is written in Gallina.
+It emits x86-64 assembly for [Fil-C](https://github.com/pizlonator/fil-c),
+a memory-safe implementation of C. The Gallina and Prolog compilers
+share an intermediate representation (IR) that makes each check
+explicit. An interpreter gives that IR a meaning, and a proof in Rocq
+shows that a validated module's checks cover its accesses.
 
 This guide explains two things, in order:
 

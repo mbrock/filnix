@@ -17,14 +17,14 @@
 </div></div>
 <main class="page-frame reading wide">
 <h1>Code</h1>
-<p>This site renders the repository's Nix, Prolog and Rocq source from their syntax trees rather than as plain text. Nix bindings appear as tables, Prolog clauses as terms, Rocq inductive types as tables and Rocq relations as inference rules. Each name links to the place it is defined.</p>
+<p>The source browser draws code from its syntax tree. Follow a name to its definition, or start with the stages of nanofil’s C compiler.</p>
 <ul class="reading-list">
-  <li><a href="../nix/">Nix</a><span><span data-count="nix"></span> Nix files, including the NixOS and finix modules, the port definitions in ports.nix and an index of the module options.</span></li>
-  <li><a href="../nanofil/src.html">Prolog</a><span>The <span data-count="prolog"></span> modules of nanofil, with each predicate's documentation and examples you can run.</span></li>
-  <li><a href="../nanofil/rocq/">Rocq</a><span>The <span data-count="rocq"></span> files of the formal campaign: the model of nanofil's IR, the soundness proof and the program proofs.</span></li>
-  <li><a href="../nanofil/concepts.html">Concepts</a><span><span data-count="concepts"></span> terms that the Prolog, the Rocq and the documents share. Each is explained once and linked from all three.</span></li>
-  <li><a href="../nanofil/play/">Playground</a><span>nanofil running on SWI-Prolog in WebAssembly. It compiles C you type and shows the syntax tree, IR and assembly.</span></li>
-  <li><a href="../nanofil/workbench/">dterm workbench</a><span>The same terms drawn side by side under different settings, used to tune how these pages are drawn.</span></li>
+  <li><a href="../nanofil/rocq/">Rocq</a><span>The <span data-count="rocq"></span> files include the compiler, the validator and proofs about C programs. Follow <a href="../nanofil/rocq/rocq-frontend-CLower.html">C lowering</a>, <a href="../nanofil/rocq/rocq-opt-Opt.html">optimization</a> and <a href="../nanofil/rocq/rocq-backend-Compile.html">code generation</a>.</span></li>
+  <li><a href="../nanofil/play/#sum">Playground</a><span>Compile a loop in your browser. The Rocq assembly tab shows the x86-64 code the Gallina backend produces in WebAssembly.</span></li>
+  <li><a href="../nix/">Nix</a><span>The <span data-count="nix"></span> files include the NixOS and finix modules, package definitions and an index of module options.</span></li>
+  <li><a href="../nanofil/src.html">Prolog reference compiler</a><span>Browse <span data-count="prolog"></span> modules, read the predicate definitions and run their examples.</span></li>
+  <li><a href="../nanofil/concepts.html">Concepts</a><span>The glossary explains <span data-count="concepts"></span> terms shared by the compiler, proofs and documentation.</span></li>
+  <li><a href="../nanofil/workbench/">dterm workbench</a><span>Compare how different layout settings draw the same terms.</span></li>
 </ul>
 <p><a href="../nanofil/docs/dterm.html">dterm</a> explains how the drawing works.</p>
 </main>

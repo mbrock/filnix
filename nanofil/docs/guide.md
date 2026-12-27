@@ -1,28 +1,24 @@
-# A guide to nanofil
+# A guide to the nanofil reference compiler
 
-nanofil is a C compiler whose reference implementation is written in
-Prolog; this guide follows that implementation, and a port of it to
-Gallina is described in [gallina-backend.md](gallina-backend.md). It emits x86-64 assembly for
-[Fil-C](https://github.com/pizlonator/fil-c)'s memory-safe ABI, so its
-objects link with code clang builds for Fil-C. It is also an executable
-account of what that safety consists of: every check Fil-C makes is a
-term in nanofil's IR, an interpreter gives the IR a meaning, and one
-validator decides whether a module's checks cover its accesses.
+[The main nanofil compiler](gallina-backend.md) is written in Gallina
+and extracted from Rocq. This guide follows the Prolog implementation
+that we use to test it. Both emit x86-64 assembly for
+[Fil-C](https://github.com/pizlonator/fil-c)'s memory-safe ABI.
+They make each check explicit in the intermediate representation (IR).
+An interpreter gives the IR a meaning, and a validator decides whether
+a module's checks cover its accesses.
 
-This guide follows one small C function from source text to assembly
-through every stage, showing what each stage actually produces and which
-module and predicate produce it. After the walkthrough come the ideas
-you need to keep in mind, a map of the 31 modules, the concepts, recipes
-for common changes, and a reading order through the rest of the
-documentation. It assumes you know C and some Prolog, and nothing about
-Fil-C.
+We trace one small C function from source text to assembly. At each
+stage we show the output and the predicate that produced it. A module
+map, a glossary and recipes for common changes follow the walkthrough.
+We assume you know C and some Prolog.
 
 Every output block below is generated. `nanofil/tests/guide.sh`
 recomputes each block from nanofil's own commands and from
 [tests/guide.pl](../tests/guide.pl), which calls the stage predicates
 that have no command of their own. The Nix check fails if any block
-differs from what the compiler now produces, so the outputs here are
-the current compiler's.
+differs from what the compiler now produces, so the outputs here track
+the reference implementation.
 
 ## The pipeline at a glance
 

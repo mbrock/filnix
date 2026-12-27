@@ -1,18 +1,26 @@
 # nanofil
 
-nanofil is a C compiler written in Prolog. It emits x86-64 code for
-Fil-C's memory-safe ABI, so its objects link with those of filcc. Each of
-Fil-C's checks is an instruction in nanofil's IR, an interpreter defines
-what the IR means, and a Rocq model proves that a module the validator
-accepts never makes an unchecked access. This page lists every document
-about it.
+nanofil is a C compiler written in Gallina, the programming language of
+Rocq. It emits x86-64 assembly that links with code built by Fil-C.
+When a C function reads `a[i]`, the compiler makes the bounds check an
+explicit instruction in its intermediate representation (IR). A proof
+in Rocq shows that a module the IR validator accepts can panic on a
+bad index but can never perform an unchecked access.
 
 ## Start
 
-- [A guide to nanofil](guide.md): one C function through every stage,
-  the ideas to hold, a map of the modules and where to start a change.
-- [Compile C in the browser](../web/play/): nanofil on SWI-Prolog in
-  WebAssembly, drawing the syntax, IR and assembly it makes.
+- [The nanofil compiler in Rocq](gallina-backend.md) shows how to build
+  the native compiler and inspect the IR and assembly for a loop.
+- [The playground](https://filnix.org/nanofil/play/#sum) compiles the same
+  loop in your browser. Select **Rocq assembly** to see how the backend
+  assigns registers and emits x86-64 instructions.
+- [Using nanofil from a JIT](jit.md) follows a Ruby method into
+  `libnanofil`. SJIT hands the library IR and gets back a shared object
+  it can load in the running process.
+- [Checking native code](sfi.md) explains how a verifier checks that
+  memory accesses in generated x86-64 code stay inside an arena.
+- [λANF on nanofil IR](lambda-anf.md) traces how we compile Gallina
+  programs, including nanofil's own backend.
 
 ## Explainers
 
@@ -31,8 +39,6 @@ about it.
 - [The formal campaign](formal.md): checks removed only where a
   machine-checked proof says they cannot fire; the plan, campaign by
   campaign, and what is built.
-- [The model, read as Rocq](../rocq/): the Rocq development drawn as
-  structure, with its proofs' states.
 - [A program logic for never_panics](logic.md): moving the proofs that
   programs never panic to Iris, and how far it has come.
 - [Campaign 0: Lua's residual checks](residual.md): which checks remain
@@ -41,20 +47,6 @@ about it.
   validator and the machine, the decisions taken and the gates.
 - [Campaign 2: the runtime as axioms](runtime-axioms.md): the facts
   about Fil-C's runtime the model takes as given, each with a native test.
-- [The Gallina backend](gallina-backend.md): the port of the whole
-  compiler to Gallina, extracted to OCaml and held byte for byte to the
-  Prolog compiler, and the plan to extract it to C++ and a Fil-C library.
-- [λANF on nanofil IR](lambda-anf.md): lowering MetaRocq and
-  CertiRocq's λANF directly to nanofil IR over a 32-bit integer arena,
-  so pure Gallina modules share the checked IR and backend without C++
-  or per-cell capabilities.
-- [Using nanofil from a JIT](jit.md): how to compile small functions in
-  process and where Ruby's SJIT can hand off checked integer arithmetic.
-- [Proof-certified SFI for arena-confined code](sfi.md): compiling
-  arena-confined code through a standalone 32-bit SFI IR into structured
-  x86-64 lines, certifying memory isolation with a Rocq-proved verifier,
-  and linking loadable shared objects directly through `Backend.Encode`
-  and `Backend.Elf`.
 - [Campaign 7: trap-obligation census](trap-census.md): what the compiler
   left for the proof to check in GNU Hello.
 - [Contracts at the zsys_ boundary](zsys.md): an exploration of
@@ -80,7 +72,12 @@ about it.
 
 ## The compiler
 
-- [The source, read as Prolog](../src/): every module drawn as terms.
+- [The Rocq source](../rocq/) includes the compiler and its proofs.
+  Follow [C lowering](../rocq/frontend/CLower.v),
+  [optimization](../rocq/opt/Opt.v), [register allocation](../rocq/backend/Regs.v)
+  and [assembly generation](../rocq/backend/Compile.v).
+- [A guide to the reference compiler](guide.md) follows one C function
+  through the [Prolog implementation](../src/) used for comparison tests.
 - [The campaign: executable capability semantics](campaign.md): the
   foundation and its priorities; read it before semantic work.
 - [Pizlonation](pizlonation.md): the checked stage's contract, its

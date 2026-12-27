@@ -1,12 +1,11 @@
 # The nanofil IR and its bytecode, NFB
 
-nanofil is a C compiler written in Prolog. Most of it does not work on C
-syntax for long: the frontend lowers C to a small intermediate
-representation (IR), the middle end rewrites that IR, a pass called
-pizlonation makes Fil-C's memory-safety checks explicit in it, and the
-backend emits x86-64 assembly for Fil-C's ABI. The IR is the contract
-between all of those stages, and the thing the interpreter runs and the
-Rocq model reasons about.
+[The nanofil C compiler](gallina-backend.md) is written in Gallina.
+The frontend lowers C to a small intermediate representation (IR)
+that the Prolog reference compiler also uses. The middle end rewrites
+that IR. A pass called pizlonation makes Fil-C's memory-safety checks
+explicit, and the backend emits x86-64 assembly for Fil-C's ABI.
+The interpreter executes the same IR that the proofs in Rocq describe.
 
 This guide explains that IR first, on its own terms, and then NFB, the
 binary form of the same IR. It assumes you can read a little Prolog

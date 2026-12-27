@@ -1,26 +1,25 @@
 # nanofil
 
-A C compiler and an executable model of
-[Fil-C](https://github.com/pizlonator/fil-c)'s capability semantics. It
-emits x86-64 assembly that links with clang-built Fil-C code. For its
-supported subset, it implements capability-checked accesses, collector
-roots and checked indirect calls. Its IR is nanofil's own; it began as
-a QBE subset and has diverged from it.
+nanofil is a C compiler written in Gallina, the programming language of
+Rocq. It emits x86-64 assembly that links with code built by
+[Fil-C](https://github.com/pizlonator/fil-c).
 
-nanofil has two implementations of the same compiler. The reference
-compiler is written in Prolog under [src](src) and runs on SWI-Prolog.
-The second is written in Gallina, Rocq's functional language, under
-[rocq/frontend](rocq/frontend), [rocq/opt](rocq/opt) and
-[rocq/backend](rocq/backend), and is extracted to OCaml. It covers the
-whole pipeline, from preprocessing C to assembly, with no Prolog
-involved. The `nanofil-frontend` and `nanofil-backend` checks require
-its output to equal the Prolog compiler's byte for byte on the test
-fixtures. Each package check listed under
-[What it compiles](#what-it-compiles) builds with the Prolog compiler.
-Every one of those checks also builds its package with the extracted
-compiler, without `-O`, in a configuration named `gallina` (dash's check
-builds it in sequence), and its results must equal the clang build's. `NANOFIL_COMPILER=gallina` makes `bin/nanofil cc`, and with it
-`nanofil-cc` and `tests/progtest.sh`, use the extracted compiler.
+The [frontend](rocq/frontend)
+preprocesses, parses and type-checks C. The [optimizer](rocq/opt) works
+on nanofil's intermediate representation (IR). The [backend](rocq/backend)
+inserts capability checks, tracks collector roots, assigns registers
+and emits assembly.
+
+[Build the compiler](docs/gallina-backend.md) to run the whole pipeline
+as a native program extracted to OCaml. In the
+[playground](https://filnix.org/nanofil/play/#sum), select **Rocq assembly**
+to see the backend run in WebAssembly. [Ruby's SJIT](docs/jit.md) uses
+another build of that backend, `libnanofil`, to compile methods in process.
+
+We keep [the Prolog implementation](src) as a reference. The frontend and
+backend checks compare the extracted compiler's output with it byte for
+byte on test fixtures. The `bin/nanofil` wrapper still defaults to Prolog.
+[Trying it](#trying-it) explains how to select the Gallina compiler.
 
 The Rocq development proves that the checking is safe. It does not
 prove that compilation preserves behavior. The theorem
@@ -29,28 +28,20 @@ says that no run of a module the validator accepts reaches a raw,
 unchecked memory access. Separate proofs show that the Gallina
 Pizlonator's output is accepted by that validator, and
 [ChecksProof.v](rocq/backend/ChecksProof.v) shows that every `--checks`
-mode, which removes or reuses checks, keeps it accepted. The Fil-C
+mode, which removes or reuses checks, keeps it accepted.
+
+The Fil-C
 runtime and collector are stated as axioms in
 [Runtime.v](rocq/theories/core/Runtime.v), and no proof is left
 `Admitted`. The glibc proofs under [rocq/glibc](rocq/glibc) are the
 largest part of the development; [docs/formal.md](docs/formal.md) and
 [docs/hello-glibc.md](docs/hello-glibc.md) describe them.
 
-The aim is a compiler whose meaning can also be worked on directly:
-inspect object identity and pointer authority, search for counterexamples
-to transformations, and state what justifies replacing a runtime check
-with other evidence. Runtime checks are one implementation of safety
-obligations, not the obligations themselves. FilPizlonator's abstract
-interpreters are a reference for that separation, not a mandate to
-reproduce LLVM's optimizer.
-
-Besides those proofs, nanofil has executable IR semantics, structural
-validation, differential tests and bounded symbolic comparisons. It does
-not have a proof that compilation preserves behavior, or an access-proof
-certificate system. The [foundation and direction](docs/campaign.md)
-distinguish what exists from what we want to establish. The Prolog
-compiler runs on SWI-Prolog; Trealla's dialect is retained, with active
-work currently on SWI.
+The [executable semantics](docs/campaign.md) let us ask why a check is
+necessary. For instance, if an earlier read already established the
+upper bound on a pointer, which checks can we skip on the next read?
+We use the interpreter to look for counterexamples and compare compiled
+programs with their reference executions.
 
 ## A look
 
@@ -63,7 +54,7 @@ int sum(int *a, int n) {
 }
 ```
 
-`nanofil -O cc-ir sum.c` prints the IR, nanofil's own: Prolog terms
+The reference command `nanofil -O cc-ir sum.c` prints the IR as Prolog terms
 ([src/ir.pl](src/ir.pl)), one clause per function or data object, which
 `print`, `compile` and the tests read back. Its classes are `w l s d`
 and the pointer class `p`, and [src/interp.pl](src/interp.pl) defines
@@ -149,7 +140,22 @@ is a future extension of that same pattern.
 
 ## Trying it
 
-From a filnix checkout:
+On x86-64 Linux, run the extracted compiler from a Filnix checkout.
+
+```sh
+compiler=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-frontend.compiler)
+export NANOFIL_GALLINA="$compiler/bin/nanofil-frontend"
+NANOFIL_COMPILER=gallina nanofil/bin/nanofil -O cc nanofil/web/play/examples/sum.c
+```
+
+The selector applies to `cc`, including calls through `nanofil-cc` and
+`tests/progtest.sh`. The interpreter and other wrapper commands still
+use the reference implementation.
+
+### The Prolog reference compiler
+
+To compile and link Hello with the reference compiler, run these commands
+from the repository root.
 
 ```sh
 nix build -o /tmp/filcc .#filcc-staging
@@ -205,10 +211,10 @@ match clang's output; what nanofil does not support it refuses with a
 message, never miscompiles ([docs/corpus.md](docs/corpus.md)). GNU
 hello, zlib, Lua, bzip2, lz4, SQLite, GNU sed, jq, dash, xz, GNU make,
 GNU coreutils, CPython 3.12 (with 62 extension modules) and GNU bash
-build with the Prolog compiler alone and behave exactly like their clang builds,
-each checked by a `checks.x86_64-linux.nanofil-<name>` build ([PLAN.md](PLAN.md),
-M4), and where a program has a test suite (make, coreutils, CPython's
-regrtest, bash) its per-test results equal the clang build's. zlib's
+build with both implementations. Each `checks.x86_64-linux.nanofil-<name>`
+build includes a `gallina` configuration without `-O` ([PLAN.md](PLAN.md),
+M4). The checks compare results with clang, including individual test
+results for make, coreutils, CPython's regrtest and bash. zlib's
 compressed output is byte-identical, at about five times clang's time.
 Across the C ports in ports.nix, nanofil alone builds 61 of the 201 that
 filcc builds, with the same test results ([docs/survey.md](docs/survey.md)). Of upstream
@@ -224,9 +230,8 @@ allocates scalar registers ([docs/perf.md](docs/perf.md)).
 
 ## Reading on
 
-- [docs/guide.md](docs/guide.md): the guide. One C function through
-  every stage, the ideas to hold, a map of the modules, a glossary, and
-  where to start a change.
+- [The reference compiler guide](docs/guide.md) follows one C function through
+  every stage and includes a module map and glossary.
 - [docs/campaign.md](docs/campaign.md): the semantic foundation, evidence
   and trust boundaries, upstream analyses, and current priorities.
 - [docs/formal.md](docs/formal.md): the formal campaign built on it,

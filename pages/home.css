@@ -68,6 +68,7 @@ figure { margin: 0 }
   margin: .4em 0;
 }
 .memory input { width: 48%; height: 32px; accent-color: var(--focus); cursor: pointer }
+.memory a { display: block; margin-top: .35em }
 .memory output { color: var(--focus); font-weight: 600 }
 .parts, .chapters { grid-template-columns: repeat(3,minmax(0,1fr)) }
 .parts h2 { font-size: clamp(28px, 2.65vw, 44px) }

@@ -9,6 +9,11 @@ This flake builds the Fil-C toolchain with Nix and plugs it into nixpkgs as a
 cross-compilation target. You get `pkgsFilc`: a package set in which
 everything, including libc, is compiled with Fil-C.
 
+We also develop [nanofil](nanofil/), a C compiler written in Gallina,
+Rocq's programming language. It emits x86-64 code for the Fil-C runtime.
+You can [compile a loop in your browser](https://filnix.org/nanofil/play/#sum)
+or [build the native compiler](nanofil/docs/gallina-backend.md).
+
 The ordinary `filcc` compiler and `pkgsFilc` package set use upstream's
 [0.688 version commit](https://github.com/pizlonator/fil-c/commit/519ddc9e3a3831ad5ffdda77c0181dcce934e4f8).
 Compiler/runtime experiments are opt-in through

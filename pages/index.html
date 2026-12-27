@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Filnix</title>
-<meta name="description" content="Filnix is an experimental repository for building Linux software with Fil-C, a small Fil-C compiler called nanofil, and Rocq proofs about nanofil's output and about C programs.">
+<meta name="description" content="Filnix builds Linux software with Fil-C and develops nanofil, a C compiler written in Rocq. Explore pointer checks, the compiler playground and proofs about C programs.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
@@ -21,8 +21,9 @@
     <div>
       <h1>What is Filnix?</h1>
       <p>Filnix builds Linux software with <a href="https://fil-c.org/">Fil-C</a>,
-        Filip Pizlo’s memory-safe implementation of C and C++. It also includes
-        a small compiler called nanofil and proofs about C programs in Rocq.</p>
+        Filip Pizlo’s memory-safe implementation of C and C++. We also develop
+        <a href="nanofil/">nanofil</a>, a C compiler written in Gallina,
+        the programming language of Rocq.</p>
       <p>Fil-C keeps track of which object a pointer belongs to. In this example,
         the array holds four integers. Move the index to 4 to see what happens
         when a program tries to read past the last one.</p>
@@ -73,11 +74,22 @@
         <code>int a[4] = {3, 5, 8, 13};</code>
         <label hidden>Index <input id="index" type="range" min="0" max="4" value="2"></label>
         <output for="index">Reading a[2] returns 8.</output>
+        <a id="compile" href="nanofil/play/">Compiler playground</a>
       </figcaption>
     </figure>
   </div>
 </section>
 <section class="page-frame parts">
+  <div>
+    <h2>nanofil</h2>
+    <p>How does a read like <code>a[i]</code> turn into machine code?
+      The compiler inserts a bounds check, decides which values to keep
+      in registers and emits x86-64 assembly for the Fil-C runtime.</p>
+    <a href="nanofil/">Inside nanofil</a>
+    <a href="nanofil/docs/gallina-backend.html">The compiler in Rocq</a>
+    <a href="nanofil/play/#sum">Compile an array loop</a>
+    <a href="nanofil/rocq/rocq-backend-Regs.html">Register allocation in Gallina</a>
+  </div>
   <div>
     <h2>NixOS on Fil-C</h2>
     <p>A Nix overlay builds packages from Nixpkgs with Fil-C.
@@ -89,20 +101,10 @@
     <a href="docs/">Installation and package builds</a>
   </div>
   <div>
-    <h2>nanofil</h2>
-    <p>This C compiler uses SWI-Prolog to generate x86-64 code for the
-      Fil-C runtime. Its intermediate language makes pointer checks
-      explicit. The playground shows the checks and the assembly.</p>
-    <a href="nanofil/play/">Compiler playground</a>
-    <a href="nanofil/guide.html">A guide to nanofil</a>
-    <a href="nanofil/lambda-anf.html">λANF on nanofil IR</a>
-    <a href="nanofil/src.html">Prolog source</a>
-  </div>
-  <div>
     <h2>Proofs in Rocq</h2>
-    <p>A proof in Rocq shows that every module the validator accepts
-      checks its memory accesses.
-      Separate proofs show that particular programs never panic.</p>
+    <p>A bad index can trigger a panic. The validator’s soundness
+      proof rules out an unchecked access. Separate proofs show
+      that particular programs never panic.</p>
     <a href="nanofil/formal.html">The formal campaign</a>
     <a href="nanofil/iris.html">How Iris works</a>
     <a href="nanofil/docs/zsys.html">Contracts at the zsys_ boundary</a>
@@ -138,13 +140,13 @@
         <h3>Proving GNU Hello</h3>
         <p>What does a proof of Hello depend on inside glibc?</p>
       </a>
-      <a href="glibc-memcmp-noalloc/">
-        <h3>Eight allocations</h3>
-        <p>Why did a call to <code>memcmp</code> allocate memory?</p>
+      <a href="nanofil/docs/jit.html">
+        <h3>A compiler inside Ruby</h3>
+        <p>How does SJIT use libnanofil to compile a method while Ruby runs?</p>
       </a>
-      <a href="frame-coloring-o0/">
-        <h3>Stack frames</h3>
-        <p>How can a compiler tell when two variables can share a slot?</p>
+      <a href="nanofil/docs/sfi.html">
+        <h3>Checking native code</h3>
+        <p>How can a verifier tell whether an x86-64 load stays inside an arena?</p>
       </a>
     </div>
   </div>
@@ -152,9 +154,7 @@
 <section class="page-frame updates">
   <h2>Recent work</h2>
   <p>The <a href="stream/">stream</a> records changes as they happen.
-    The site links names in the <a href="nix/">Nix</a>,
-    <a href="nanofil/src.html">Prolog</a> and <a href="nanofil/rocq/">Rocq</a>
-    sources to their definitions.</p>
+    In the <a href="code/">source browser</a>, each name links to its definition.</p>
   <div class="columns">
   <div>
   <h3>From the stream</h3>

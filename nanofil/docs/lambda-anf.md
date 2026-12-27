@@ -1,11 +1,16 @@
-# λANF on nanofil IR: a second substrate for verified Gallina
+# λANF on nanofil IR
 
-November 2026. A campaign design, written before any of it is built. It
-extends [the Gallina backend](gallina-backend.md) and
-[the formal campaign](formal.md): where the Gallina backend moves
-nanofil's middle and back ends into Rocq, this design asks how erased
-Gallina itself should reach machine code inside a Fil-C process without
-routing through OCaml, C++, or pointer-punning C.
+How can a program call the [nanofil compiler](gallina-backend.md)
+without starting an OCaml process? We compile the Gallina backend
+itself. CertiRocq turns it into λANF, an intermediate language in
+which every intermediate result has a name. From there we can build
+[the library that Ruby's SJIT calls](jit.md) or generate WebAssembly
+for [the playground](https://filnix.org/nanofil/play/#sum).
+
+## The original design
+
+The November 2026 design below explores how to run Gallina inside
+a Fil-C process and extends [the formal campaign](formal.md).
 
 Two names in the sketch this page grew from need separating up front:
 
