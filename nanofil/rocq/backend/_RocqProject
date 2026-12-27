@@ -99,4 +99,9 @@ Amd64IR.v
 Amd64StoreWitness.v
 Amd64Labels.v
 Amd64AllocatedLabels.v
+Amd64Pair.v
+Amd64AtomicPair.v
+Amd64RoundTrip.v
+Amd64RoundTripWitness.v
+Amd64ReusedEvidence.v
 Extract.v
