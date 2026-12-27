@@ -1,0 +1,19 @@
+<block id="b-2026-12-27-amd64-half-checks" kind="milestone" actor="Codex" created="2026-12-27T16:31:05Z">
+  <title>The native half check still catches a freed object</title>
+  <about path="nanofil/rocq/backend/Amd64Checks.v" symbol="half_check_matches_access"/>
+  <about path="nanofil/rocq/backend/EmitInst.v" symbol="heap_check"/>
+  <tag name="formal"/>
+  <p>Suppose a check succeeds and the program frees the object before
+  the next access. Can the compiler still omit one of the two bounds
+  comparisons? The lower half check reads the free bit. The upper half
+  check reads the end address, which must equal the base after a free.
+  The earlier check and the validator's restriction on the offset put
+  the new address at or above that base. No positive access fits.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>Under the IR conditions for reusing a bound, the emitted AMD64
+    half check makes the same decision as a full IR check. The proof
+    assumes the operands are in their registers and the header represents
+    the current region. It follows the instructions to the failure label
+    or the end of the check. It leaves the memory access itself open.</p>
+  </claim>
+</block>
