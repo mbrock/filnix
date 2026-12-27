@@ -255,4 +255,7 @@ Amd64LoopPointerVisit.v
 Amd64LoopPointerPath.v
 Amd64LoopPointerLoad.v
 Amd64LoopPointerExamples.v
+Amd64NativePolicy.v
+Amd64ProcedureLoopIRGuard.v
+Amd64LoopPointerTransfer.v
 Extract.v

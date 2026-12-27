@@ -217,17 +217,14 @@ Qed.
 (** The object header holds the free and read-only flags two bytes
     below the lower bound. Testing the mask must leave both pointer
     registers unchanged even when the branch is taken. *)
-Lemma flags_decide (s : machine) mask target :
+Lemma flags_decide_at (s : machine) mask target :
   mask = 4 \/ mask = 6 ->
-  let p := get_reg S64 RCX s - 2 in
-  2 <= get_reg S64 RCX s -> accessible S8 p s = true ->
+  let p := effective_address (mkAddress RCX (-2)) s in
+  accessible S8 p s = true ->
   decides [ins "test" "b" [imm mask; mem (-2) "rcx"]; ins0 "jnz" [sym target]]
     s target (Z.land (read_at S8 (bytes s) p) mask =? 0).
 Proof.
-  intros H p B M hs.
-  assert (W : effective_address (mkAddress RCX (-2)) s = p).
-  { unfold effective_address, p. cbn [address_base address_displacement].
-    rewrite wrap_small; [ring|]. pose proof (get_reg_range S64 RCX s). lia. }
+  intros H p M hs.
   assert (F : immediate_fits S8 mask = true) by (destruct H as [-> | ->]; reflexivity).
   assert (V : wrap S8 mask = mask) by (destruct H as [-> | ->]; reflexivity).
   set (t := set_flags (hs O) (binary_flags BTest S8 (read_at S8 (bytes s) p) mask) s).
@@ -237,13 +234,36 @@ Proof.
              then Some (@None string, set_flags (hs O) (binary_flags BTest S8
                  (read_at S8 (bytes s) (effective_address (mkAddress RCX (-2)) s))
                  (wrap S8 mask)) s) else None) = Some (None,t)).
-    rewrite W, F, M, V. reflexivity. }
+    fold p. rewrite F, M, V. reflexivity. }
   cbn [run_check]. rewrite T.
   set (pass := Z.land _ _ =? 0).
   transitivity (match (if negb pass then Some target else None) with
                 | None => Some (None,t) | Some l => Some (Some l,t) end).
   - reflexivity.
   - destruct pass; reflexivity.
+Qed.
+
+(** If the lower bound is large enough, the processor reaches the
+    header by ordinary subtraction without wrapping the address. *)
+Lemma header_displacement s n :
+  0 <= n <= get_reg S64 RCX s ->
+  effective_address (mkAddress RCX (-n)) s = get_reg S64 RCX s - n.
+Proof.
+  intro B. unfold effective_address. cbn [address_base address_displacement].
+  rewrite wrap_small; [ring|]. pose proof (get_reg_range S64 RCX s). lia.
+Qed.
+
+Lemma flags_decide (s : machine) mask target :
+  mask = 4 \/ mask = 6 ->
+  let p := get_reg S64 RCX s - 2 in
+  2 <= get_reg S64 RCX s -> accessible S8 p s = true ->
+  decides [ins "test" "b" [imm mask; mem (-2) "rcx"]; ins0 "jnz" [sym target]]
+    s target (Z.land (read_at S8 (bytes s) p) mask =? 0).
+Proof.
+  intros H p B. pose proof (flags_decide_at s mask target H) as Test.
+  assert (Addr : effective_address (mkAddress RCX (-2)) s = p).
+  { apply (header_displacement s 2). lia. }
+  cbn zeta in Test. now rewrite Addr in Test.
 Qed.
 
 (** A signed branch rejects a wrapped negative offset even when its
@@ -290,20 +310,16 @@ Qed.
 (** The upper test branches on borrow before comparing the pointer
     with the last legal starting address. That first branch prevents
     a small upper bound from wrapping into a large one. *)
-Lemma end_decides (s : machine) target n :
-  let base := get_reg S64 RCX s in
-  let p := base - 16 in
+Lemma end_decides_at (s : machine) target n :
+  let p := effective_address (mkAddress RCX (-16)) s in
   let stop := read_at S64 (bytes s) p in
-  16 <= base -> accessible S64 p s = true -> 0 < n < 2 ^ 31 ->
+  accessible S64 p s = true -> 0 < n < 2 ^ 31 ->
   decides [ins "mov" "q" [mem (-16) "rcx"; reg "rdx"];
            ins "sub" "q" [imm n; reg "rdx"]; ins0 "jb" [sym target];
            ins "cmp" "q" [reg "rdx"; reg "rax"]; ins0 "ja" [sym target]]
     s target (get_reg S64 RAX s + n <=? stop).
 Proof.
-  intros base p stop B M N hs.
-  assert (W : effective_address (mkAddress RCX (-16)) s = p).
-  { unfold effective_address, p, base. cbn [address_base address_displacement].
-    rewrite wrap_small; [ring|]. pose proof (get_reg_range S64 RCX s). unfold base in B. lia. }
+  intros p stop M N hs.
   assert (F : immediate_fits S64 n = true).
   { change (fits_signed S32 n = true). rewrite fits_signed_iff.
     change (-2147483648 <= n < 2147483648). lia. }
@@ -313,7 +329,7 @@ Proof.
                 = Some (None, t)).
   { change (match step (hs O) (ILoad S64 (mkAddress RCX (-16)) RDX) s with
             | Next t' => Some (@None string,t') | _ => None end = Some (None,t)).
-    cbn [step]. rewrite W, M. reflexivity. }
+    cbn [step]. fold p. rewrite M. reflexivity. }
   pose proof (read_at_range S64 (bytes s) p) as R. fold stop in R.
   set (u := set_flags (hs 1%nat) (binary_flags BSub S64 stop n)
              (set_reg S64 RDX (wrap S64 (stop - n)) t)).
@@ -356,6 +372,25 @@ Proof.
     assert (C : (x <=? y) = (x + n <=? stop)).
     { apply eq_true_iff_eq. rewrite !Z.leb_le. lia. }
     rewrite C. destruct (x+n <=? stop); reflexivity.
+Qed.
+
+(** The IR gives the end word an address sixteen bytes below
+    the lower bound. We use that address once the object layout
+    rules out wraparound in the header displacement. *)
+Lemma end_decides (s : machine) target n :
+  let base := get_reg S64 RCX s in
+  let p := base - 16 in
+  let stop := read_at S64 (bytes s) p in
+  16 <= base -> accessible S64 p s = true -> 0 < n < 2 ^ 31 ->
+  decides [ins "mov" "q" [mem (-16) "rcx"; reg "rdx"];
+           ins "sub" "q" [imm n; reg "rdx"]; ins0 "jb" [sym target];
+           ins "cmp" "q" [reg "rdx"; reg "rax"]; ins0 "ja" [sym target]]
+    s target (get_reg S64 RAX s + n <=? stop).
+Proof.
+  intros base p stop B. pose proof (end_decides_at s target n) as Test.
+  assert (Addr : effective_address (mkAddress RCX (-16)) s = p).
+  { apply (header_displacement s 16). unfold base in B. lia. }
+  cbn zeta in Test. now rewrite Addr in Test.
 Qed.
 
 (** ## Relating an object header to an IR region

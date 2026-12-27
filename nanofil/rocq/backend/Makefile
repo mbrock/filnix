@@ -58,7 +58,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64ProcedureGuard Amd64ProcedureCompiled Amd64LoopPredecessor Amd64LoopGuard \
   Amd64ProcedureLoopCount Amd64LoopOperand Amd64LoopOperandStep Amd64LoopAccess \
   Amd64ProcedureLoopIR Amd64CompiledTrace Amd64LoopPointerEntry Amd64LoopPointerVisit \
-  Amd64LoopPointerPath Amd64LoopPointerLoad Amd64LoopPointerExamples
+  Amd64LoopPointerPath Amd64LoopPointerLoad Amd64LoopPointerExamples Amd64NativePolicy \
+  Amd64ProcedureLoopIRGuard Amd64LoopPointerTransfer
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
