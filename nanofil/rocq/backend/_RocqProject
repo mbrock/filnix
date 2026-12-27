@@ -282,4 +282,10 @@ Amd64StackAtomic.v
 Amd64StackOperand.v
 Amd64NativeTransferStack.v
 Amd64NativeStack.v
+Amd64NativeRenew.v
+Amd64NativeReadBack.v
+Amd64NativeReuseSetup.v
+Amd64NativeReuse.v
+Amd64NativeReusePlan.v
+Amd64NativeReuseSites.v
 Extract.v
