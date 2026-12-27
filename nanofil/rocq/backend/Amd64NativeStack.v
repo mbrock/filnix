@@ -83,6 +83,7 @@ Definition heap_implementation f pl code b raw q v side n r al x need :=
         full_attempts rt hs entry code s (start cx) (stack_payload_offset ac) ac x need)
     else
       exists rc,
+        Amd64AllocatedChoice.accepted_homes f pl rc /\
         code = pre ++ guard_lines (rc_cx rc) side n r al ++
           rraw_access rc (b_label b) index ac ++ post /\
         tested_site code pre rc (b_label b) index ac side n r al x need /\
@@ -136,10 +137,10 @@ Proof.
     exact (after_prefix _ _ _ _ _ Code).
   - destruct (emitted_heap_site sy md f pl code b k test raw rest q v side n r al x off need
       Valid Fn Block Here Check Raw Lower Emit)
-      as (-> & Size & Covers & ac & pre & rc & i & post & Selected & Code).
+      as (-> & Size & Covers & ac & pre & rc & i & post & Homes & Selected & Code).
     split; [reflexivity|]. split; [exact Size|]. split; [exact Covers|].
     exists ac,pre,i,post. split; [exact Selected|].
-    exists rc. split; [exact Code|].
+    exists rc. split; [exact Homes|]. split; [exact Code|].
     pose proof (tested_lines _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Size Covers Selected Raw Code) as Site.
     split; [exact Site|]. intros rt hs entry s.
     pose proof (proj1 (Site rt hs entry s)) as Entry.

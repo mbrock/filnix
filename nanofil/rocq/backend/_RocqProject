@@ -299,4 +299,12 @@ Amd64NativeReusePointer.v
 Amd64NativeReuseReads.v
 Amd64PointerReadAttemptExamples.v
 Amd64NativeReuseReadTransfer.v
+Amd64PointerStoreAttemptEntry.v
+Amd64PointerStoreAttemptReload.v
+Amd64PointerStoreAttemptWrite.v
+Amd64PointerStoreAttempt.v
+Amd64NativeUses.v
+Amd64NativeGuarantee.v
+Amd64NativeReuseExample.v
+Amd64NativeReuseExampleEntry.v
 Extract.v

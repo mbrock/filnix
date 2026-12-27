@@ -115,6 +115,7 @@ Theorem emitted_heap_site sy md f pl code b k test raw rest q v side n r al x of
   lower_function sy f = Some pl -> function_code_allocated sy f pl = Some code ->
   off = 0 /\ supported_check n al /\ covers_operand x need n r al /\
   exists ac pre rc i post,
+    Amd64AllocatedChoice.accepted_homes f pl rc /\
     Fuse.proven_access Fuse.Heap raw q (AtValue v) = Some ac /\
     code = pre ++ guard_lines (rc_cx rc) side n r al ++
       rraw_access rc (b_label b) (decimal i) ac ++ post.
@@ -137,6 +138,6 @@ Proof.
   split; [reflexivity|]. split; [exact Span|].
   split; [exact (test_covers _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Md Fn Block Here Test Use Raw)|].
   destruct (heap_choice rc (b_label b) _ _ _ _ _ _ _ _ _ Place Choice) as (setup & i & Guard).
-  exists ac,(pre ++ setup),rc,i,post. split; [exact Proven|].
+  exists ac,(pre ++ setup),rc,i,post. split; [exact Homes|]. split; [exact Proven|].
   rewrite Lines, Guard. now rewrite !app_assoc.
 Qed.

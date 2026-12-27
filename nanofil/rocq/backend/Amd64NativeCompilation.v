@@ -149,7 +149,7 @@ Proof.
   intros b k test raw rest q v side n r al x off need Block Here Check Raw.
   destruct (emitted_heap_site sy md f pl code b k test raw rest q v side n r al x off need
     Valid (nth_error_In _ _ Item) Block Here Check Raw Lower Emit)
-    as (-> & Size & Covers & ac & pre & rc & i & post & Selected & Code).
+    as (-> & Size & Covers & ac & pre & rc & i & post & Homes & Selected & Code).
   split; [reflexivity|]. split; [exact Size|]. split; [exact Covers|].
   exists ac,pre,rc,i,post. intros index. split; [exact Selected|]. split; [exact Code|].
   exact (tested_lines _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Size Covers Selected Raw Code).

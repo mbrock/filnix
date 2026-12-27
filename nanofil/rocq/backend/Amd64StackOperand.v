@@ -111,8 +111,7 @@ Qed.
     We use the number of moves to count backwards from an attempt
     to the state in which the [[check]] succeeded. *)
 
-Definition stack_tested_integer rt hs entry code s first side x need ac :=
-  let off := stack_payload_offset ac in
+Definition routed_integer rt hs entry code s first side x need ac off :=
   let pc := first + off in
   let addr := mkAddress (payload_register ac) 0 in
   forall z n v,
@@ -128,16 +127,18 @@ Definition stack_tested_integer rt hs entry code s first side x need ac :=
       (accessible z (effective_address addr v) v = false ->
         procedure_step rt (hs n pc) (Ins op suffix args) v = None).
 
-Theorem stack_integer_attempt rt hs entry code s first side x need cx b index ac raw q v :
+Lemma routed_attempt rt hs entry code s first side x need body off ac raw q v :
   Fuse.proven_access Fuse.Heap raw q (AtValue v) = Some ac ->
   Validate.raw_access raw = Some (q,x,0%Z,need) ->
-  placed_at code first (EmitInst.raw_access cx b index ac) ->
+  (forall z, integer_payload ac = Some z ->
+    payload_route_memory z off (payload_register ac) body) ->
+  placed_at code first body ->
   tested_entry rt hs entry code s first side x need ->
-  stack_tested_integer rt hs entry code s first side x need ac.
+  routed_integer rt hs entry code s first side x need ac off.
 Proof.
-  intros Selected Raw Body Entry z n t Width Seen.
+  intros Selected Raw Route Body Entry z n t Width Seen.
   destruct (arrival_route_memory _ _ _ _ _ _ _ _ _ _ _ _
-    (stack_payload_layout cx b index ac z Width) Body Seen)
+    (Route z Width) Body Seen)
     as (Count & (op & suffix & args & Line & Decoded) & u & Start & Address & Bytes & Mapped).
   split; [exact Count|]. exists u,op,suffix,args.
   split; [exact Start|]. split; [exact Line|]. split; [exact Decoded|].
@@ -145,10 +146,24 @@ Proof.
   - pose proof (selected_kind _ _ _ _ _ _ _ _ Selected Raw Width) as Kind.
     rewrite <- (payload_width _ _ _ _ Kind Width). exact (Entry _ _ Start).
   - intro Unmapped.
-    destruct (procedure_step rt (hs n (first + stack_payload_offset ac)) (Ins op suffix args) t)
+    destruct (procedure_step rt (hs n (first + off)) (Ins op suffix args) t)
       as [[action u']|] eqn:Step; [|reflexivity].
     pose proof (decoded_payload_accessible _ _ _ _ _ _ _ _ Step Decoded) as Access.
     congruence.
+Qed.
+
+Definition stack_tested_integer rt hs entry code s first side x need ac :=
+  routed_integer rt hs entry code s first side x need ac (stack_payload_offset ac).
+
+Theorem stack_integer_attempt rt hs entry code s first side x need cx b index ac raw q v :
+  Fuse.proven_access Fuse.Heap raw q (AtValue v) = Some ac ->
+  Validate.raw_access raw = Some (q,x,0%Z,need) ->
+  placed_at code first (EmitInst.raw_access cx b index ac) ->
+  tested_entry rt hs entry code s first side x need ->
+  stack_tested_integer rt hs entry code s first side x need ac.
+Proof.
+  intros Selected Raw Body Entry.
+  eapply routed_attempt; [exact Selected|exact Raw|apply stack_payload_layout|exact Body|exact Entry].
 Qed.
 
 (** ## The guard and its operand
