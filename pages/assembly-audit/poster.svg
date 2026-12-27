@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>Both stores pass the audit. They give different answers.</title>
+  <rect width="720" height="720" fill="#192529"/>
+  <g font-family="DM Mono, monospace" fill="#fffae8">
+    <g font-size="52">
+      <text x="54" y="106">movq <tspan fill="#bbeada">$37</tspan>, (%rax)</text>
+      <text x="54" y="438">movq <tspan fill="#ffdf95">$38</tspan>, (%rax)</text>
+    </g>
+    <path d="M56 349H664" stroke="#667974" stroke-width="2"/>
+    <path d="M56 159H249V297H56Z" fill="#bbeada"/>
+    <path d="M56 490H249V628H56Z" fill="#ffdf95"/>
+    <g text-anchor="middle" font-size="85" fill="#192529">
+      <text x="152" y="257">37</text>
+      <text x="152" y="588">38</text>
+    </g>
+    <g font-family="Public Sans, sans-serif" font-size="46" font-weight="650">
+      <text x="300" y="246">Audit passed</text>
+      <text x="300" y="577">Audit passed</text>
+    </g>
+  </g>
+</svg>

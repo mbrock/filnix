@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can safe assembly give the wrong answer? · Filnix</title>
+<meta name="description" content="Change one store in the AMD64 output of a C compiler. See which edits the proved assembly checker accepts and which ones preserve the result.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="audit.css">
+<script src="outcomes.js" defer></script>
+<script src="audit.js" defer></script>
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Assembly audit</span></nav>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-frontend-CAuditComparison.html#safe_wrong_value">Rocq proof</a></span>
+</div></div>
+<main class="page-frame audit">
+<article>
+  <h1>Can safe assembly give the wrong answer?</h1>
+  <p class="lead">Yes. Nanofil’s AMD64 checker asks whether a function has permission to touch each byte. A compiler could store the wrong number in a word it has permission to write.</p>
+  <p>Here’s a C function that stores 37 and reads it back. The caller passes a pointer to a writable word containing 95. Try changing one instruction in the assembly.</p>
+  <figure id="trial" hidden>
+    <pre class="source"><code id="source"></code></pre>
+    <fieldset id="edits">
+      <legend>Which store should Rocq check?</legend>
+      <div class="options">
+        <label><input type="radio" name="version" value="0"> Original</label>
+        <label><input type="radio" name="version" value="1" checked> Wrong value</label>
+        <label><input type="radio" name="version" value="2"> Wrong address</label>
+      </div>
+    </fieldset>
+    <div id="result" aria-live="polite" aria-atomic="true">
+      <div class="instruction">
+        <code id="store"></code>
+        <strong id="verdict"></strong>
+      </div>
+      <table>
+        <caption>Rocq runs the assembly in the machine model.</caption>
+        <thead><tr><th scope="col">Memory</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+        <tbody>
+          <tr id="word-row"><th scope="row">Word at <code>*p</code></th><td id="before"></td><td id="word"></td></tr>
+          <tr id="slot-row"><th scope="row">Return address</th><td id="caller"></td><td id="target"></td></tr>
+        </tbody>
+      </table>
+      <p id="interpretation"></p>
+    </div>
+    <details>
+      <summary>Show the instructions through the return</summary>
+      <p>The numbers count lines from zero in the emitted file. Line 27 is the only one that changes.</p>
+      <pre id="listing" tabindex="0" aria-label="Assembly with the selected store"></pre>
+    </details>
+  </figure>
+  <noscript><p>Rocq accepts the two stores through <code>p</code>. The original returns 37 and the edited one returns 38. It rejects the edit that overwrites the return address.</p></noscript>
+  <p>Nanofil emits the original version. We made the two edits to test the checker. Rocq <a href="../nanofil/rocq/rocq-frontend-CAuditComparison.html#save_runs">runs all three</a> in its machine model, including the rejected version. The <a href="../nanofil/rocq/rocq-frontend-CAuditComparison.html#ir_saves_37">final intermediate code</a> returns 37.</p>
+
+  <h2 id="proof">What do we prove once?</h2>
+  <p>We prove that <strong>if the checker accepts a file, every modeled memory access from each typed function entry has permission</strong>, given the caller and runtime contracts. A programmer can apply that theorem by running the checker. They don’t have to write a proof about their particular C function.</p>
+  <p>The audit runs at compile time. The machine instructions it examines still include runtime checks. Here the caller supplies the address in <code>%rdx</code> and the object’s lower bound in <code>%rcx</code>. The address can be garbage. The checker follows the lower bound through a stack slot and back into a register. Before the store it needs evidence that the object is writable and all eight bytes fit. The same evidence covers the next read.</p>
+  <p>At a branch the checker tests each way into the next instruction. A fact used at the top of a <a href="../loop-check/">loop</a> must hold on entry and after a trip around the loop. Rocq proves that the <a href="../nanofil/rocq/rocq-backend-Amd64AuditRun.html#audit_safe">result holds for every visit</a>. The checker can give up on a safe function if it can’t find enough facts.</p>
+
+  <h2 id="lowering">How would a proof of lowering differ?</h2>
+  <p>Lowering turns the compiler’s intermediate representation (IR) into machine instructions. The three guarantees answer different questions.</p>
+  <dl class="questions">
+    <div><dt>Is this output safe?</dt><dd>The <a href="../nanofil/rocq/rocq-frontend-CAudit.html#audited_source">audited compiler</a> checks the actual output. It can catch a bad store introduced by register allocation. If one function fails, it releases no assembly.</dd></div>
+    <div><dt>Does lowering preserve safety?</dt><dd>A general proof would show that whenever the ordinary backend successfully lowers safe IR, the assembly stays safe. One route is to prove that <em>every</em> output in a specified class passes the checker. We currently have <a href="../nanofil/rocq/rocq-backend-Amd64CompiledMemory.html#compiled_memory">proofs about individual accesses</a> beyond the set of whole functions it accepts.</dd></div>
+    <div><dt>Does lowering preserve behavior?</dt><dd>For a defined IR execution, the machine’s observable behavior must agree with what the IR permits. That would rule out returning 38 here. We have such results for <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopIR.html#compiled_repeat_agreement">particular programs</a>. A general proof would also need to account for calls, traps and runtime effects.</dd></div>
+  </dl>
+  <p>A behavior proof must make memory safety observable, or carry a separate invariant, to rule out a stray internal access. An extra read could leave the final answer unchanged.</p>
+
+  <h2 id="boundary">Where does the proof stop?</h2>
+  <p>The caller supplies a proper stack, a thread record, and trustworthy capabilities and object headers. The runtime has to respect its contract. The proof covers our AMD64 instruction model. The preprocessor, native runtime, assembler, linker and processor implementation remain outside it. A proof that the final IR implements the meaning of C would be a further step.</p>
+  <p>See <a href="../gimso/">the short answer about GIMSO</a> or <a href="../nanofil/docs/gallina-backend.html#try-the-audit">run the audit yourself</a>. The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/audit-traces.py">replay script</a> asks Rocq for the numbers above and can compare every assembly line with the extracted compiler.</p>
+</article>
+</main>
+</body>
+</html>

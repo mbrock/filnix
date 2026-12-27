@@ -70,17 +70,17 @@ the binary round trip and rejection at validation.
 
 ## What the extra assembly check proves
 
-The [audited compiler](../rocq/backend/Amd64AuditCompiler.v) checks
-the assembly after register allocation. It either accepts the entire
-file or refuses it. An accepted file has the same instructions that
-the ordinary backend produces.
+The [audited C compiler](../rocq/frontend/CAudit.v) checks the assembly
+after register allocation. It either accepts the entire file or refuses
+it. An accepted file has the same instructions that the ordinary
+backend produces. The audit runs at compile time. The instructions
+it checks still include runtime bounds checks.
 
 Start at the typed Fil-C entry of any function in an accepted file. The
 [memory safety theorem](../rocq/backend/Amd64AuditSafety.v) covers
-every path through the function. Every access to object data needs
-permission from a pointer argument. No store can overwrite the
-return address. The proof covers attempts that fault, and it applies
-even if the function never returns. The external wrappers that prepare
+every path through the function. No store can overwrite the return
+address. The proof covers attempts that fault, and it applies even
+if the function never returns. The external wrappers that prepare
 a call remain outside this theorem.
 
 The [caller](../rocq/backend/Amd64AuditWorld.v) must provide a stack,
@@ -90,6 +90,80 @@ and that a [runtime poll](../rocq/backend/Amd64AuditCheck.v) preserves
 the caller's frame and protected memory. An unsupported instruction
 or a missing proof on one incoming path can cause the checker to
 refuse a safe function.
+
+The audit checks memory safety directly on the emitted instructions.
+A general safety proof of lowering would cover every successful
+compilation of safe IR in its scope. A proof that lowering preserves
+behavior would also have to explain why an IR store of 37 could never
+become a store of 38 that changes the result. You can
+[try this edit](https://filnix.org/assembly-audit/) and read the
+[Rocq comparison](../rocq/frontend/CAuditComparison.v).
+
+## Try the audit
+
+The following function stores a word and reads it back. Run these
+commands in the checkout. The example uses no system headers.
+
+```sh
+compiler=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-frontend.compiler)
+cc="$compiler/bin/nanofil-frontend"
+work=$(mktemp -d)
+printf '%s\n' 'long save(long *p) { *p = 37; return *p; }' > "$work/save.c"
+"$cc" --no-profile -O --audited pp-cc-asm "$work/save.c" > "$work/save.s"
+"$cc" --no-profile -O --audit-report pp-cc-asm "$work/save.c"
+```
+
+Look for `check` and `reused` in the JSON report. The store needs
+permission to write eight bytes. The next load can use that evidence.
+Each row gives a position in the final IR and the assembly lines for
+that access. The line number `pc` counts from zero within a function's
+assembly piece, including labels and directives. The report names
+the typed entry, the stack space and the incoming capability registers.
+
+The [proof](../rocq/frontend/CAudit.v) starts at tokens for
+`pp-cc-asm` and at preprocessed characters for `cc-asm`. The audit
+refuses files with extra assembly directives outside the checked
+output. An audit refusal returns status 4. The compiler prints no
+assembly for a refused file.
+
+### Which permissions does a caller supply?
+
+By default the caller passes capabilities in registers. A function
+can receive the address of an object the caller kept private. Its
+[memory operands](../rocq/backend/Amd64AuditIsolation.v) still cannot
+reach any byte of that object or its header.
+
+The optional `--contracts` flag allows stronger assumptions. Ask
+for a report before using the assembly.
+
+```sh
+printf '%s\n' 'long follow(long **p) { return **p; }' > "$work/follow.c"
+"$cc" --no-profile -O --audit-report --contracts pp-cc-asm "$work/follow.c"
+```
+
+The report names the [contract](../rocq/backend/Amd64AuditContractSafety.v)
+at each entry. In this example the contract is `follow`. The first
+load reads a pointer and its shadow slot. The next load uses the
+[capability from that slot](../rocq/backend/Amd64AuditDerefGrant.v).
+The caller must supply valid shadow metadata and capabilities.
+The `shadow` contract covers reading pointer metadata. The `stack`
+contract covers arguments in caller stack slots. The report gives
+their offsets from the stack pointer at function entry.
+
+### Start with IR
+
+The standalone backend offers the same choice for an IR file.
+Both commands accept `--contracts`. The C frontend can pass IR
+directly from the optimizer, so compiling a printed copy of that
+IR separately can run different passes.
+
+```sh
+out=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-backend.backendBuild)
+backend="$out/bin/nanofil-backend"
+loop=nanofil/rocq/backend/tests/count-down.ir
+"$backend" compile-audited --checks=combined "$loop" > "$work/loop.s"
+"$backend" audit-report --checks=combined "$loop"
+```
 
 ## What the assembly proofs cover
 

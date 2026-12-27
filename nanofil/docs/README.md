@@ -13,6 +13,9 @@ that pass its checks.
 
 - [Does nanofil prove GIMSO?](https://filnix.org/gimso/) gives the
   short answer, then shows what happens if a comparison goes missing.
+- [Can safe assembly give the wrong answer?](https://filnix.org/assembly-audit/)
+  compares a store of the wrong value with a store to the wrong address.
+  Rocq runs both versions and shows which edit the checker rejects.
 - [What does it take to store one pointer?](https://filnix.org/checked-access/)
   follows a pointer through a store and a load. You can turn on marking
   and see what the compiler saves across a call to the collector.

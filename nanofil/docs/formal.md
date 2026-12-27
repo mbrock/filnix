@@ -8,20 +8,21 @@ enforces that rule?
   valid call with a ready runtime, [validated IR](../rocq/theories/soundness/Soundness.v)
   can trap but can never perform an unchecked access. The guarantee
   survives check optimization.
-- **The assembly has a guarantee for a smaller set of programs.**
-  An optional checker follows every path through each x86-64 function.
-  [The assembly theorem](../rocq/backend/Amd64AuditSafety.v) covers
-  every attempted memory access in functions it accepts, even if a
-  loop never returns. It assumes valid object metadata, a proper call
-  frame and a runtime that preserves permissions.
-- **We want to accept more programs.** We are working on following
-  pointers through memory and runtime calls. Proving that the final
-  executable computes what the C source says is a separate goal.
+- **The audited C compiler gives a guarantee for a smaller set of programs.**
+  If the [extra check](../rocq/backend/Amd64AuditSafety.v) accepts the
+  assembly, every modeled memory access from a typed function entry
+  has permission, even in a loop that never returns. This assumes a
+  proper call frame, accurate metadata and a runtime that respects
+  the caller's permissions.
+- **We want to accept more programs.** Allocation and calls between
+  functions still stop the checker in many cases. Proving that the
+  compiler also preserves the program's behavior is a separate goal.
 
 [Does nanofil prove GIMSO?](https://filnix.org/gimso/) shows a case
 where deleting one comparison would let a function read an object
-header. The [backend guide](gallina-backend.md) explains what we can
-prove even when the extra checker declines a function.
+header. [Can safe assembly give the wrong answer?](https://filnix.org/assembly-audit/)
+compares the checker with a proof of lowering. The
+[backend guide](gallina-backend.md) explains how to run it.
 
 The plan below extends [campaign.md](campaign.md). We began it in
 November 2026 and record the results of each campaign in this guide.

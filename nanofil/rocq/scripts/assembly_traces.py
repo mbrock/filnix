@@ -16,8 +16,8 @@ def rq(*args, source=None):
     return json.loads(result.stdout)
 
 
-def evaluate(module, queries):
-    loaded = rq("open", ROCQ / "backend" / module)
+def evaluate(module, queries, *, component="backend"):
+    loaded = rq("open", ROCQ / component / module)
     session = loaded["session"]
     try:
         # In JSON mode rq can return a successful process status after a tactic error.
