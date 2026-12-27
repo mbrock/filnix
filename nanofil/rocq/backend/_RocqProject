@@ -176,4 +176,13 @@ Amd64FlightMemory.v
 Amd64FlightStore.v
 Amd64FlightAtomicLoad.v
 Amd64FlightStoreExamples.v
+Amd64AllocatedPoints.v
+Amd64AllocatedCoverage.v
+Amd64AllocatedActive.v
+Amd64AllocatedActiveExample.v
+Amd64AllocatedAfter.v
+Amd64AllocatedAfterExample.v
+Amd64SelectedAccess.v
+Amd64ReuseCursor.v
+Amd64ReuseReach.v
 Extract.v
