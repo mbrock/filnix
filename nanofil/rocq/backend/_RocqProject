@@ -621,4 +621,7 @@ Amd64CursorFile.v
 Amd64CursorReport.v
 Amd64CursorHull.v
 Amd64CursorBranch.v
+Amd64CursorLoopEntry.v
+Amd64CursorLoopReturn.v
+Amd64CursorLoopExamples.v
 Extract.v
