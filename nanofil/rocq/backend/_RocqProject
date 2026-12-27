@@ -402,4 +402,17 @@ Amd64AuditOperandExamples.v
 Amd64AuditABIExamples.v
 Amd64AuditInterface.v
 Amd64AuditDiagnostic.v
+Amd64AuditX87.v
+Amd64AuditX87Examples.v
+Amd64AuditCompiler.v
+Amd64AuditExplain.v
+Amd64AuditExplainExamples.v
+Amd64AuditRefusal.v
+Amd64AuditRefusalExamples.v
+Amd64AuditProcedureExplain.v
+Amd64AuditCompilerExplain.v
+Amd64AuditCompilerExplainExamples.v
+Amd64AuditBytes.v
+Amd64AuditCount.v
+Amd64AuditCountRuns.v
 Extract.v
