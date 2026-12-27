@@ -99,3 +99,18 @@ Example half_checks_after_free :
   observe_access 4080 (load_after_free Upper) =
     Some (Some ".Lf..fail.8.0.8"%string, 34 * 256 + 17).
 Proof. vm_compute. split; reflexivity. Qed.
+
+(** A byte load at the last mapped address must read only that byte.
+    The same bits denote a negative signed value and a positive
+    unsigned value. A word result clears the high half of the slot. *)
+Definition last_byte (t : narrow) (k : class) :=
+  let s := access_state 8207 0 in
+  let input := set_bytes (write_at S8 (bytes s) 8207 255) s in
+  let ac := ALoad (TAtom "d") k (LdNarrow t) 0 (AtValue (Tmp (TAtom "p"))) in
+  observe_access 4080 (run_access (Check 0 1 Read 1) ac input).
+
+Example extending_load_at_end :
+  last_byte Sb L = Some (None, 2 ^ 64 - 1) /\
+  last_byte Sb W = Some (None, 2 ^ 32 - 1) /\
+  last_byte Ub L = Some (None, 255).
+Proof. vm_compute. repeat split. Qed.

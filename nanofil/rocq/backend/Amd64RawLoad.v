@@ -14,15 +14,60 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-(** A plain move reads a full register or its low word. Writing
-    the word clears the high bits, so signed and unsigned word
-    loads agree at word class. *)
+(** The load type determines the number of bytes read from the
+    object. A narrow load may deliver either a 32-bit or a 64-bit
+    result, independently of the size of the memory operand. *)
 Definition integer_load (t : load_type) (k : class) : option size :=
   match t, k with
   | LdL, L => Some S64
-  | LdNarrow (Sw | Uw), W | LdNarrow Uw, L => Some S32
+  | LdNarrow (Sw | Uw), (W | L) => Some S32
+  | LdNarrow (Sh | Uh), (W | L) => Some S16
+  | LdNarrow (Sb | Ub), (W | L) => Some S8
   | _, _ => None
   end.
+
+(** The IR extends the bytes according to their signedness and
+    keeps the bits that fit the destination class. *)
+Definition loaded_integer (t : load_type) (k : class) (x : Z) :=
+  match t with
+  | LdNarrow n => wrap (if class_eqb k W then S32 else S64) (Ops.extension n x)
+  | _ => x
+  end.
+
+(** The processor clears the top 32 bits whenever it writes `%eax`.
+    Thus even an unsigned load at 64-bit class can use `%eax`. *)
+Definition load_target (t : load_type) (k : class) :=
+  match t, k with
+  | LdL, L | LdNarrow (Sb | Sh | Sw), L => S64
+  | _, _ => S32
+  end.
+
+(** A signed load needs a sign extension only if it reads fewer
+    bytes than the destination register holds. *)
+Definition load_source (t : load_type) (k : class) (z : size) (x : Z) :=
+  match t, k with
+  | LdNarrow (Sb | Sh), _ | LdNarrow Sw, L => signed_at z x
+  | _, _ => x
+  end.
+
+(** The low bits left by the processor agree with the IR result.
+    For a signed 32-bit load into a 32-bit temporary, the processor
+    copies the bits directly and the IR discards the extra sign bits. *)
+Lemma load_result t k z x :
+  integer_load t k = Some z -> 0 <= x < size_modulus z ->
+  wrap (load_target t k) (load_source t k z x) = loaded_integer t k x.
+Proof.
+  intros Width Range.
+  destruct t as [| | | |[]], k; cbn [integer_load] in Width;
+    try discriminate; injection Width as <-; try reflexivity.
+  { apply wrap_small, Range. }
+  { change (wrap S32 x = wrap S32 (signed_at S32 x)).
+    now rewrite wrap_signed_at. }
+  all: cbv [loaded_integer load_source load_target Ops.extension class_eqb];
+       unfold wrap, size_modulus, size_bits;
+       cbv [size_modulus size_bits] in Range;
+       repeat rewrite (Z.mod_small x) by lia; reflexivity.
+Qed.
 
 (** Once the load has put a value in `%rax`, the emitter saves
     all eight bytes, including any leading zeroes, to the slot. *)
@@ -49,32 +94,34 @@ Proof.
 Qed.
 
 (** The first move uses the old value of `%rax` as its address
-    and then replaces that register with the bytes it has read. *)
+    and then replaces that register with the extended value. *)
 Lemma load_rax cx d t k z s hs :
   integer_load t k = Some z ->
   accessible z (get_reg S64 RAX s) s = true ->
   let v := read_at z (bytes s) (get_reg S64 RAX s) in
   run_check hs (raw_load cx t k d) s =
     run_check (fun i => hs (S i)) (slot_store cx "rax" (KTmp d))
-      (set_reg z RAX v s).
+      (set_reg (load_target t k) RAX (load_source t k z v) s).
 Proof.
   intros Width Access v.
-  assert (Read : step (hs O) (ILoad z (mkAddress RAX 0) RAX) s =
-                 Next (set_reg z RAX v s)).
-  { cbn [step]. unfold effective_address. cbn [address_base address_displacement].
-    rewrite Z.add_0_r, wrap_small by apply get_reg_range.
-    rewrite Access. reflexivity. }
+  set (a := effective_address (mkAddress RAX 0) s).
+  assert (Addr : a = get_reg S64 RAX s).
+  { unfold a, effective_address. cbn [address_base address_displacement].
+    rewrite Z.add_0_r. apply wrap_small, get_reg_range. }
   assert (Move : exists l,
     raw_load cx t k d = l :: slot_store cx "rax" (KTmp d) /\
     check_step (hs O) l s =
-      match step (hs O) (ILoad z (mkAddress RAX 0) RAX) s with
+      match (if accessible z a s then
+               Next (set_reg (load_target t k) RAX
+                 (load_source t k z (read_at z (bytes s) a)) s)
+             else Fault MemoryFault) with
       | Next u => Some (None, u)
       | Fault _ => None
       end).
   { destruct t as [| | | |[]], k; cbn [integer_load] in Width;
       try discriminate; injection Width as <-; eexists; split; reflexivity. }
   destruct Move as [l [Code First]].
-  rewrite Code. cbn [run_check]. rewrite First, Read. reflexivity.
+  rewrite Code. cbn [run_check]. rewrite First, Addr, Access. reflexivity.
 Qed.
 
 (** The new environment binds the destination to the integer read
@@ -85,7 +132,7 @@ Theorem raw_load_correct cx live e d off t k z s hs :
   slots_laid_out cx -> frame_encodable cx -> slot cx (KTmp d) = Some off ->
   frame_placed cx s -> represents cx live e s ->
   accessible z (get_reg S64 RAX s) s = true ->
-  let v := read_at z (bytes s) (get_reg S64 RAX s) in
+  let v := loaded_integer t k (read_at z (bytes s) (get_reg S64 RAX s)) in
   exists u,
     run_check hs (raw_load cx t k d) s = Some (None, u) /\
     represents cx (live_after cx live d) (put d (Values.WInt v) e) u /\
@@ -94,22 +141,23 @@ Theorem raw_load_correct cx live e d off t k z s hs :
     (forall r, r <> RAX -> regs u r = regs s r).
 Proof.
   intros Width Layout Enc Slot Frame Rep Access v.
-  set (u := set_reg z RAX v s).
-  assert (Range : 0 <= v < size_modulus z) by apply read_at_range.
-  assert (Wide : z = S32 \/ z = S64).
-  { destruct t as [| | | |[]], k; cbn [integer_load] in Width;
-      try discriminate; injection Width as <-; auto. }
+  set (x := read_at z (bytes s) (get_reg S64 RAX s)).
+  set (u := set_reg (load_target t k) RAX (load_source t k z x) s).
+  assert (Result : wrap (load_target t k) (load_source t k z x) = v).
+  { apply load_result; [exact Width | apply read_at_range]. }
+  assert (Wide : load_target t k = S32 \/ load_target t k = S64).
+  { destruct t as [| | | |[]], k; cbn [load_target]; auto. }
   assert (Rax : regs u RAX = v).
-  { unfold u. destruct Wide as [-> | ->];
-      rewrite ?regs_set_reg_32, ?regs_set_reg_64; apply wrap_small, Range. }
+  { unfold u. rewrite <- Result.
+    destruct Wide as [-> | ->]; [apply regs_set_reg_32 | apply regs_set_reg_64]. }
   assert (Full : get_reg S64 RAX u = v).
-  { unfold get_reg. rewrite Rax. apply wrap_small.
-    destruct Wide as [-> | ->]; cbv [size_modulus size_bits] in Range |- *; lia. }
+  { unfold get_reg. rewrite Rax, <- Result. apply wrap_wider.
+    destruct Wide as [-> | ->]; cbv [size_bits]; lia. }
   assert (Placed : frame_placed cx u).
   { eapply frame_placed_preserved; [exact Frame|reflexivity|reflexivity]. }
   exists (set_bytes (write_at S64 (bytes u) (slot_address off u) v) u).
   split.
-  - rewrite (load_rax cx d t k z s hs Width Access). fold v u.
+  - rewrite (load_rax cx d t k z s hs Width Access). fold x u.
     rewrite (save_rax cx d off u _ Layout Enc Slot Placed), Full. reflexivity.
   - split.
     + apply represents_store; [exact Layout|exact Slot|].
@@ -138,29 +186,17 @@ Proof.
     unfold Ops.int_load_res; cbn [narrow_type fst]; rewrite Trap; reflexivity.
 Qed.
 
-(** A signed word load at word class discards the extra sign bits.
-    An unsigned word fits either width without changing its value. *)
+(** An IR load that passes its check returns the same integer
+    that the processor leaves in the register. *)
 Lemma integer_load_ok t k z m a c :
   integer_load t k = Some z ->
   access_res m a c (Z.of_nat (size_bytes z)) Read 1 = Some ok ->
-  0 <= load_bytes m a (Z.of_nat (size_bytes z)) < size_modulus z ->
   Ops.int_load_res t k m a c =
-    Some (RVal (WInt (load_bytes m a (Z.of_nat (size_bytes z))))).
+    Some (RVal (WInt (loaded_integer t k (load_bytes m a (Z.of_nat (size_bytes z)))))).
 Proof.
-  intros Width Success Range.
+  intros Width Success.
   destruct t as [| | | |[]], k; cbn [integer_load] in Width;
     try discriminate; injection Width as <-;
-    cbn in Success, Range |- *;
-    unfold Ops.int_load_res; cbn [narrow_type fst]; rewrite Success.
-  - reflexivity.
-  - change (Some (RVal (WInt (wrap S32 (signed_at S32 (load_bytes m a 4))))) =
-            Some (RVal (WInt (load_bytes m a 4)))).
-    rewrite wrap_signed_at, wrap_small by exact Range. reflexivity.
-  - change (Some (RVal (WInt (wrap S32 (wrap S32 (load_bytes m a 4))))) =
-            Some (RVal (WInt (load_bytes m a 4)))).
-    rewrite wrap_wrap, wrap_small by exact Range. reflexivity.
-  - change (Some (RVal (WInt (wrap S64 (wrap S32 (load_bytes m a 4))))) =
-            Some (RVal (WInt (load_bytes m a 4)))).
-    rewrite wrap_wider by (cbv [size_bits]; lia).
-    rewrite wrap_small by exact Range. reflexivity.
+    cbn in Success |- *;
+    unfold Ops.int_load_res; cbn [narrow_type fst]; rewrite Success; reflexivity.
 Qed.

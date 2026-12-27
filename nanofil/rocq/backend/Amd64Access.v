@@ -11,6 +11,7 @@
 From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory.
 From Nanofil Require Ops Runtime Identity Validate Semantics.
+From Backend Require Fuse.
 From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory
   Amd64Machine Amd64Step Amd64Frame Amd64Checks Amd64Flight.
 Local Open Scope list_scope.
@@ -185,4 +186,43 @@ Proof.
       * unfold payload. rewrite T, (proj1 S), (proj2 S RBP) by discriminate. exact Payload.
       * exact (access_bounds _ _ _ _ _ _ _ R Acc).
     + exact J.
+Qed.
+
+(** ## Finding the pair in the IR
+
+    The backend recognizes a check followed by a raw instruction
+    that names its proof. For a half check an extra argument names
+    the earlier proof that justified dropping a comparison. *)
+
+Definition scalar_test p q earlier side n rights :=
+  Let q A (scalar_check side n rights)
+    (match side with
+     | None => Tmp p :: nil
+     | Some _ => Tmp earlier :: Tmp p :: nil
+     end).
+
+(** For either kind of check, the fusion pass consumes the load
+    and records the pointer that supplied its address. *)
+Lemma fuse_scalar_load p q earlier side z d k t rest :
+  let n := Z.of_nat (size_bytes z) in
+  Fuse.fused_inst (scalar_test p q earlier side n Read)
+    (Let d k (RawLoad t 0) (Tmp q :: nil) :: rest) =
+  Some (FFused (scalar_check side n Read) (ALoad d k t 0 (AtValue (Tmp p))), true).
+Proof.
+  intro n. destruct side;
+    cbn [Fuse.fused_inst scalar_test scalar_check Fuse.proven_access];
+    unfold name_eqb; rewrite term_eqb_refl; destruct k, z; reflexivity.
+Qed.
+
+(** A store keeps its source operand and takes its address from
+    the check. The plan consumes both instructions together. *)
+Lemma fuse_scalar_store p q earlier side z w v rest :
+  let n := Z.of_nat (size_bytes z) in
+  Fuse.fused_inst (scalar_test p q earlier side n Write)
+    (RawStore w 0 v (Tmp q) :: rest) =
+  Some (FFused (scalar_check side n Write) (AStore w 0 v (AtValue (Tmp p))), true).
+Proof.
+  intro n. destruct side;
+    cbn [Fuse.fused_inst scalar_test scalar_check Fuse.proven_access];
+    unfold name_eqb; rewrite term_eqb_refl; destruct z; reflexivity.
 Qed.

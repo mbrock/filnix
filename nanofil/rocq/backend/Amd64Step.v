@@ -9,7 +9,7 @@
     each result, each flag and each fault. It covers the instruction
     forms that the theorems about emitted code need, together with
     the other members of the same families: moves and extending moves,
-    loads and stores of a frame slot, two-operand arithmetic and
+    loads and stores through a base register, two-operand arithmetic and
     logic, negation and complement, `setcc`, sign extension of the
     accumulator, and division.
 
@@ -21,12 +21,13 @@
     A load or a store reads or writes ordinary bytes, as the processor
     does. It checks only that the bytes are mapped, and it makes no
     capability check. The checks that Fil-C requires are separate
-    instructions that the compiler emits, and a theorem about them
-    belongs to the relation between this machine and the IR.
+    instructions that the compiler emits. An extending load needs only
+    the bytes of its source, even at the last byte of a page.
 
-    Execution here is of a straight-line list of instructions. The
-    model has no instruction pointer, labels or branches yet. These
-    need a code layout, which is the next addition. *)
+    This module executes straight-line code. Amd64Checks.v adds
+    conditional exits to follow a check up to its failure branch.
+    Amd64Fused.v follows the successful path through the memory
+    instruction that uses the checked address. *)
 
 From Stdlib Require Import ZArith List Bool Lia.
 From Backend Require Import Amd64Word Amd64Memory Amd64Machine.
@@ -84,6 +85,8 @@ Inductive instr : Type :=
   (* `mov`: copies the source to the destination at size z *)
 | ILoad (z : size) (a : address) (d : gpr)
   (* `mov` from memory: copies the z bytes at the address a to the register d *)
+| ILoadExt (sx : bool) (za zd : size) (a : address) (d : gpr)
+  (* An extending load reads at size za and writes at size zd. *)
 | IStore (z : size) (r : gpr) (a : address)
   (* `mov` to memory: copies the z part of the register r to the bytes at a *)
 | IMovzx (za zd : size) (a d : gpr)
@@ -276,6 +279,14 @@ Definition step (h : havoc) (i : instr) (s : machine) : outcome :=
       let p := effective_address a s in
       if accessible z p s then Next (set_reg z d (read_at z (bytes s) p) s)
       else Fault MemoryFault
+  | ILoadExt sx za zd a d =>
+      if size_ltb za zd then
+        let p := effective_address a s in
+        if accessible za p s then
+          let v := read_at za (bytes s) p in
+          Next (set_reg zd d (if sx then signed_at za v else v) s)
+        else Fault MemoryFault
+      else Fault Unmodeled
   | IStore z r a =>
       let p := effective_address a s in
       if accessible z p s
@@ -503,7 +514,7 @@ Qed.
 Definition writes (i : instr) : list gpr :=
   match i with
   | IMov _ _ d | ILoad _ _ d | IMovzx _ _ _ d | IMovsx _ _ _ d | IUnary _ _ d
-  | ISet _ d => [d]
+  | ILoadExt _ _ _ _ d | ISet _ d => [d]
   | IStore _ _ _ => []
   | IBinary o _ _ d => if binary_writes o then [d] else []
   | IExtend _ => [RDX]

@@ -271,7 +271,8 @@ Definition decode_wide_move (z : size) (a d : operand) : option instr :=
 
 (** The function [decode_two] reads a suffixed instruction with a
     source and a destination: a move, a binary operation or an
-    extending move. *)
+    extending move. For a memory source the mnemonic determines how
+    many bytes to read, and the suffix gives the register width. *)
 Definition decode_two (op : string) (z : size) (a d : operand) : option instr :=
   if String.eqb op "mov" then decode_move z a d
   else if String.eqb op "movabs" then decode_wide_move z a d
@@ -285,6 +286,11 @@ Definition decode_two (op : string) (z : size) (a d : operand) : option instr :=
     | None, Some (sx, za) =>
         match sized_register za a, sized_register z d with
         | Some x, Some r => Some (if sx then IMovsx za z x r else IMovzx za z x r)
+        | None, Some r =>
+            match memory_operand a with
+            | Some p => Some (ILoadExt sx za z p r)
+            | None => None
+            end
         | _, _ => None
         end
     | None, None => None

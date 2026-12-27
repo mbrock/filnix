@@ -94,14 +94,12 @@ Proof.
   destruct (access_res m a c n Read 1) as [[[]|why|why]|] eqn:C; try contradiction.
   - destruct H as [Run [Acc [Apart V]]]. rewrite Run.
     destruct (prefix_frame cx live e s mid L F R S B) as [Frame Rep].
-    assert (Range : 0 <= load_bytes m a n < size_modulus z).
-    { unfold n. rewrite <- V. apply read_at_range. }
     rewrite <- A in Acc.
     destruct (raw_load_correct cx live e d off t k z mid
       (fun j => hs (List.length (prefix_lines cx p side n Read) + j)%nat)
       W L E D Frame Rep Acc) as [u [J [T [U [M [X G]]]]]].
-    exists (RVal (WInt (load_bytes m a n))), u. split.
-    + exact (integer_load_ok _ _ _ _ _ _ W C Range).
+    exists (RVal (WInt (loaded_integer t k (load_bytes m a n)))), u. split.
+    + exact (integer_load_ok _ _ _ _ _ _ W C).
     + split.
       * eapply scratch_after; [exact S|exact M|]. intros. apply G. assumption.
       * rewrite A, V in T, U, X. rewrite B in U.
