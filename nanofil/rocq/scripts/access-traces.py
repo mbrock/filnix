@@ -10,50 +10,24 @@ import ast
 from itertools import product
 import json
 from pathlib import Path
-import subprocess
 
-ROCQ = Path(__file__).resolve().parents[1]
-RQ = ROCQ / "scripts/glibc-tools/rq/rq"
-SOURCE = ROCQ / "backend/Amd64Walkthrough.v"
+from assembly_traces import ROCQ, assembly, evaluate
+
 OUTPUT = ROCQ.parents[1] / "pages/checked-access/traces.js"
 CASES = ["InBounds", "PastEnd", "Misaligned", "NoLower", "ReadOnly", "AfterFree"]
 
 
-def rq(*args, source=None):
-    cmd = [RQ, *args, "--json"]
-    result = subprocess.run(cmd, input=source, text=True, stdout=subprocess.PIPE)
-    if result.returncode:
-        raise SystemExit(result.stdout or f"rq {args[0]} failed")
-    return json.loads(result.stdout)
-
-
 def compute():
-    # Keep one session. We ask the actual assembly printer for the lines
-    # and the prefix evaluator for the states of the same fragment.
-    session = rq("open", SOURCE)["session"]
-    try:
-        queries = [
-            "Set Printing Width 200000.",
-            "Set Printing Depth 10000.",
-            'Eval vm_compute in (map (fun l => String.concat "" (line_parts l [])) walkthrough_code).',
-        ]
-        for where, present, marking in product(CASES, ("false", "true"), ("false", "true")):
-            args = f"{where} {present} {marking}"
-            queries.append(f"""Eval vm_compute in (
-              let b := bytes (example_input {args}) in
-              let word := read_at S64 b in
-              ([word 4088; word 4032; word 8176; read_at S8 b 8190; word 4080; word 4040],
-               displayed_run {args})).""")
-        result = rq("step", session, "-f", "-", source="\n".join(queries))
-    finally:
-        subprocess.run([RQ, "stop", session], stdout=subprocess.DEVNULL, check=True)
-    # The only output types are lists, tuples, numbers, options and ASCII
-    # strings. Parse data literals without executing any of the text.
-    values = [msg["text"].strip()[1:].rsplit("\n", 1)[0].strip()
-              for msg in result["messages"] if msg["text"].strip().startswith("=")]
-    if len(values) != len(queries) - 2:
-        raise ValueError("Missing or unexpected Rocq output")
-    lines = [line.strip() for line in json.loads(values[0].replace("; ", ", "), strict=False)]
+    queries = ['Eval vm_compute in (map (fun l => String.concat "" (line_parts l [])) walkthrough_code).']
+    for where, present, marking in product(CASES, ("false", "true"), ("false", "true")):
+        args = f"{where} {present} {marking}"
+        queries.append(f"""Eval vm_compute in (
+          let b := bytes (example_input {args}) in
+          let word := read_at S64 b in
+          ([word 4088; word 4032; word 8176; read_at S8 b 8190; word 4080; word 4040],
+           displayed_run {args})).""")
+    values = evaluate("Amd64Walkthrough.v", queries)
+    lines = assembly(values[0])
     runs = {where: [] for where in CASES}
     for i, value in enumerate(values[1:]):
         where = CASES[i // 4]

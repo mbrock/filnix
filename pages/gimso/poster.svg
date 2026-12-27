@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>The signed jump rejects a read below the lower bound.</title>
+  <rect width="720" height="720" fill="#ece7dc"/>
+  <g font-family="DM Mono, monospace" fill="#192529">
+    <text x="50" y="115" font-size="54">cmpq %rcx, %rax</text>
+    <text x="50" y="198" font-size="54" fill="#983348">jl   .Lfail</text>
+    <path d="M50 239H670" stroke="#b0aba0" stroke-width="2"/>
+    <g text-anchor="middle">
+      <g font-size="39" font-family="Public Sans, sans-serif" font-weight="600">
+        <text x="150" y="343" fill="#983348">Header</text>
+        <text x="465" y="343" fill="#08625f">Object</text>
+      </g>
+      <path d="M50 370H250" stroke="#983348" stroke-width="4"/>
+      <path d="M262 370H670" stroke="#08625f" stroke-width="4"/>
+      <rect x="50" y="400" width="200" height="172" rx="8" fill="#ffdfdc" stroke="#983348" stroke-width="4"/>
+      <rect x="261" y="400" width="199" height="172" rx="8" fill="#08625f"/>
+      <rect x="471" y="400" width="199" height="172" rx="8" fill="#08625f"/>
+      <g font-size="94" fill="white">
+        <text x="150" y="518" fill="#983348">0</text>
+        <text x="360" y="518">37</text>
+        <text x="570" y="518">95</text>
+      </g>
+      <g font-size="45">
+        <text x="150" y="640" fill="#983348">8184</text>
+        <text x="360" y="640">8192</text>
+        <text x="570" y="640">8200</text>
+      </g>
+    </g>
+  </g>
+</svg>
