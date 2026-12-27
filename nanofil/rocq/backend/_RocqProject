@@ -560,4 +560,5 @@ Amd64SequenceFault.v
 Amd64CursorByte.v
 Amd64LocationSelected.v
 Amd64LocationByte.v
+Amd64CursorByteTransfer.v
 Extract.v

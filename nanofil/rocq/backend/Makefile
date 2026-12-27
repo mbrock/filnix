@@ -143,7 +143,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64ByteCertificate Amd64CursorLocation Amd64ByteSource Amd64SequencePath \
   Amd64SequenceTable Amd64SequenceControl Amd64SequenceLine Amd64SequenceAudit \
   Amd64SequenceInfer Amd64SequenceByte Amd64SequenceCheck Amd64SequenceExamples \
-  Amd64SequenceFault Amd64CursorByte Amd64LocationSelected Amd64LocationByte
+  Amd64SequenceFault Amd64CursorByte Amd64LocationSelected Amd64LocationByte \
+  Amd64CursorByteTransfer
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
