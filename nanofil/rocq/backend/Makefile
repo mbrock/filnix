@@ -137,7 +137,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AuditWriteContract Amd64AuditAlloc Amd64AuditAllocFresh Amd64AuditAllocWorld \
   Amd64AuditAllocOriginal Amd64AuditAllocWords Amd64AuditAllocCall Amd64AuditAllocStep \
   Amd64AuditAllocRun Amd64AuditAllocCompiler Amd64AuditAllocExamples \
-  Amd64AuditAllocWitness
+  Amd64AuditAllocWitness Amd64Location
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
