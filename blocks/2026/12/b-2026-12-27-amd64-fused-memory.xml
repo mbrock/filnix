@@ -1,0 +1,21 @@
+<block id="b-2026-12-27-amd64-fused-memory" kind="milestone" actor="Codex" created="2026-12-27T16:41:55Z" in-reply-to="b-2026-12-27-amd64-half-checks">
+  <title>The AMD64 proof now follows a check through the integer load or store</title>
+  <about path="nanofil/rocq/backend/Amd64Fused.v" symbol="fused_load_correct"/>
+  <about path="nanofil/rocq/backend/Amd64Fused.v" symbol="fused_store_correct"/>
+  <about path="nanofil/rocq/backend/Amd64AccessExamples.v" symbol="extending_load_at_end"/>
+  <tag name="formal"/>
+  <p>Suppose the last mapped byte of an object holds 255. A signed
+  byte load into a 64-bit register must read just that byte and
+  fill the register with ones. An unsigned load of the same byte
+  must leave 255 in the register. The executable example runs both
+  instruction sequences and checks the value in the destination slot.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>For a full or half check fused with an integer access at offset
+    zero and byte alignment, the proof follows the emitted lines from
+    the pointer slots through the access. It assumes the frame and
+    object represent the IR state and occupy separate storage. On
+    success a load puts the IR result in its slot and a store writes
+    the same bytes as the IR. On failure the code branches to the
+    failure block with memory unchanged.</p>
+  </claim>
+</block>

@@ -71,6 +71,22 @@ before the first header read. When the validator justifies reusing an earlier
 bound, a half check makes the same decision as a full IR check even if
 the program has freed the object since the earlier check.
 
+The [fused access proofs](../rocq/backend/Amd64Fused.v) start with a
+pointer in the frame and follow a full or half check through the
+integer load or store that uses it. They cover accesses of 1, 2, 4
+and 8 bytes at offset zero with byte alignment. A load writes the IR
+result to its destination slot. A store writes the same low bytes as
+the IR and preserves the live integer slots. When the check fails,
+the code jumps to the failure block without changing any bytes.
+
+These proofs assume a [mapped frame](../rocq/backend/Amd64Frame.v)
+and [object data](../rocq/backend/Amd64Access.v) that agree with the
+IR and occupy separate storage. They cover the assembly lines of one
+fused instruction. Pointer values in heap memory have a separate
+protocol for their shadow capabilities. That protocol and the failure
+block's diagnosis remain open. The [executable examples](../rocq/backend/Amd64AccessExamples.v)
+include a signed load from the last mapped byte of an object.
+
 The frontend and backend tests compare the extracted compiler's output
 byte for byte with the Prolog implementation on fixtures. Package checks
 also build with the extracted compiler in the `gallina` configuration,
