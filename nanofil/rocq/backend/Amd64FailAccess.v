@@ -163,7 +163,7 @@ Qed.
     of registers on a trap. The failure block copies those registers
     before it loads the address of the [[origin]]. *)
 
-Local Lemma avoids_prefix dst cx p side n rights al :
+Lemma avoids_prefix dst cx p side n rights al :
   supported_check n al ->
   avoids dst (prefix_lines_aligned cx p side n rights al) = true.
 Proof.
@@ -174,7 +174,7 @@ Qed.
 
 (** The instruction reloads the pointer and checks it before any
     part of the access. *)
-Local Lemma access_lines cx b i p side n rights al ac :
+Lemma access_lines cx b i p side n rights al ac :
   access_place ac = AtValue (Tmp p) ->
   inst_lines cx b i (PInst (FFused (aligned_check side n rights al) ac)) =
   prefix_lines_aligned cx p side n rights al ++ raw_access cx b (decimal i) ac.
@@ -186,9 +186,8 @@ Qed.
 (** The intervening lines can contain other branches and calls.
     They need only avoid the check's failure label. The reporter
     receives the original pointer before any runtime call or write. *)
-Theorem rejected_heap_access rt hs cx b i s m p a base c side z rights al why
+Theorem rejected_heap_access rt hs cx b i s m p a base c side n rights al why
     ac ks gap tail origin :
-  let n := Z.of_nat (size_bytes z) in
   let k := mkKind n (rights_write rights) al in
   let pi := PInst (FFused (aligned_check side n rights al) ac) in
   supported_check n al -> access_place ac = AtValue (Tmp p) ->
@@ -202,10 +201,10 @@ Theorem rejected_heap_access rt hs cx b i s m p a base c side z rights al why
       (inst_lines cx b i pi ++ gap ++ flat_map (check_fail_block cx) ks ++ tail)
       None s call /\ reporter_args s call a base origin.
 Proof.
-  intros n k pi N Place L E F Ptr Obj Trap K Gap Link.
-  destruct (checked_prefix_aligned cx s m p a base c side z rights al hs N L E F Ptr Obj)
+  intros k pi N Place L E F Ptr Obj Trap K Gap Link.
+  destruct (checked_span cx s m p a base c side n rights al hs N L E F Ptr Obj)
     as [t [[Map Keep] [B [A [C Exit]]]]].
-  fold n in Exit. rewrite Trap in Exit.
+  rewrite Trap in Exit.
   exists (reporter_state t origin). split.
   - unfold pi. rewrite (access_lines _ _ _ _ _ _ _ _ _ Place), <- app_assoc.
     eapply reporter_continue.
@@ -280,11 +279,10 @@ Qed.
     leads to the nonreturning reporter call. The hypothesis on the
     gap rules out a second definition of the failure label there.
     We need no assumptions about any helper the access could call. *)
-Theorem planned_failure rt hs f b before next pre rest s m p a base c side z
+Theorem planned_failure rt hs f b before next pre rest s m p a base c side n
     rights al why ac origin :
   let cx := plan_ctx f in
   let i := Z.of_nat (List.length pre) in
-  let n := Z.of_nat (size_bytes z) in
   let k := mkKind n (rights_write rights) al in
   let pi := PInst (FFused (aligned_check side n rights al) ac) in
   let gap := failure_gap cx b i rest next (pl_return f) in
@@ -300,14 +298,14 @@ Theorem planned_failure rt hs f b before next pre rest s m p a base c side z
     function_lines f = start ++ code /\
     reaches_reporter rt hs code None s call /\ reporter_args s call a base origin.
 Proof.
-  intros cx i n k pi gap Blocks Inst N Place L E F Ptr Obj Trap Gap Link.
+  intros cx i k pi gap Blocks Inst N Place L E F Ptr Obj Trap Gap Link.
   destruct (emitted_suffix _ _ _ _ _ _ _ Blocks Inst) as [start [tail Code]].
   assert (K : In k (access_check_kinds (pl_blocks f))).
   { apply (check_kind_present _ b pi).
     - rewrite Blocks. apply in_or_app. right. now left.
     - rewrite Inst. apply in_or_app. right. now left.
     - unfold pi. destruct side; reflexivity. }
-  destruct (rejected_heap_access rt hs cx (pb_label b) i s m p a base c side z rights al why
+  destruct (rejected_heap_access rt hs cx (pb_label b) i s m p a base c side n rights al why
     ac _ gap tail origin N Place L E F Ptr Obj Trap K Gap Link) as [call Report].
   exists start, tail, call. split; [exact Code|exact Report].
 Qed.

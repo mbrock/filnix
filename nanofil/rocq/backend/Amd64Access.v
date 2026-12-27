@@ -149,8 +149,7 @@ Definition failure_label_aligned cx n rights al :=
     registers for the access that follows. When it traps, the jump
     leaves the data and the destination slot untouched. The failure
     block determines the diagnostic later. *)
-Theorem checked_prefix_aligned cx s m p a base c side z rights al hs :
-  let n := Z.of_nat (size_bytes z) in
+Theorem checked_span cx s m p a base c side n rights al hs :
   supported_check n al ->
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
   pointer_slot cx s p a base -> heap_operand cx s m a n base c side ->
@@ -159,14 +158,14 @@ Theorem checked_prefix_aligned cx s m p a base c side z rights al hs :
     match access_res m a c n rights al with
     | Some (RVal _) =>
         run_check hs (prefix_lines_aligned cx p side n rights al) s = Some (None, t) /\
-        ready cx t m a z
+        (forall z, Z.of_nat (size_bytes z) <= n -> ready cx t m a z)
     | Some (RTrap _) =>
         run_check hs (prefix_lines_aligned cx p side n rights al) s =
           Some (Some (failure_label_aligned cx n rights al), t)
     | _ => False
     end.
 Proof.
-  intros n N L E F P O.
+  intros N L E F P O.
   destruct (flight_load_correct cx s p a base hs L E F P)
     as [u [Run [A [B [D [M G]]]]]].
   unfold prefix_lines_aligned. rewrite !run_check_app, Run.
@@ -190,10 +189,37 @@ Proof.
     destruct (access_res m a (object_cap base ro) n rights al)
       as [[[]|why|why]|] eqn:Acc; try discriminate C;
       injection C as <-.
-    + split; [exact J|]. apply (payload_ready cx t m base r).
+    + split; [exact J|]. intros z Size. apply (payload_ready cx t m base r).
       * unfold payload. rewrite T, (proj1 S), (proj2 S RBP) by discriminate. exact Payload.
-      * exact (access_bounds _ _ _ _ _ _ _ _ R Acc).
+      * pose proof (access_bounds _ _ _ _ _ _ _ _ R Acc). lia.
     + exact J.
+Qed.
+
+(** Many checks cover exactly the operand that follows. A wider
+    check also leaves smaller operands ready for access. *)
+Theorem checked_prefix_aligned cx s m p a base c side z rights al hs :
+  let n := Z.of_nat (size_bytes z) in
+  supported_check n al ->
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  pointer_slot cx s p a base -> heap_operand cx s m a n base c side ->
+  exists t, scratch_only s t /\ bytes t = bytes s /\ get_reg S64 RAX t = a /\
+    get_reg S64 RCX t = base /\
+    match access_res m a c n rights al with
+    | Some (RVal _) =>
+        run_check hs (prefix_lines_aligned cx p side n rights al) s = Some (None, t) /\
+        ready cx t m a z
+    | Some (RTrap _) =>
+        run_check hs (prefix_lines_aligned cx p side n rights al) s =
+          Some (Some (failure_label_aligned cx n rights al), t)
+    | _ => False
+    end.
+Proof.
+  intros n N L E F P O.
+  destruct (checked_span cx s m p a base c side n rights al hs N L E F P O)
+    as [t [S [T [A [B H]]]]].
+  exists t. split; [exact S|]. split; [exact T|]. split; [exact A|]. split; [exact B|].
+  destruct (access_res m a c n rights al) as [[[]|why|why]|]; try exact H.
+  exact (conj (proj1 H) (proj2 H z (Z.le_refl n))).
 Qed.
 
 (** Integer accesses with byte alignment cannot fail their alignment

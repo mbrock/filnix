@@ -129,11 +129,10 @@ Qed.
 (** The certificate applies to the actual emitted lines. A single
     successful test justifies the jump from any instruction in the
     plan, regardless of its position in the function. *)
-Theorem certified_failure rt hs f b before next pre rest s m p a base c side z
+Theorem certified_failure rt hs f b before next pre rest s m p a base c side n
     rights al why ac origin :
   let cx := plan_ctx f in
   let i := Z.of_nat (List.length pre) in
-  let n := Z.of_nat (size_bytes z) in
   let k := mkKind n (rights_write rights) al in
   let pi := PInst (FFused (aligned_check side n rights al) ac) in
   let gap := failure_gap cx b i rest next (pl_return f) in
@@ -149,8 +148,8 @@ Theorem certified_failure rt hs f b before next pre rest s m p a base c side z
     function_lines f = start ++ code /\
     reaches_reporter rt hs code None s call /\ reporter_args s call a base origin.
 Proof.
-  intros cx i n k pi gap Blocks Inst N Place Locals E F Ptr Obj Trap Unique Link.
-  apply (planned_failure rt hs f b before next pre rest s m p a base c side z rights al why
+  intros cx i k pi gap Blocks Inst N Place Locals E F Ptr Obj Trap Unique Link.
+  apply (planned_failure rt hs f b before next pre rest s m p a base c side n rights al why
            ac origin Blocks Inst N Place (plan_slots_laid_out f Locals) E F Ptr Obj Trap);
     [|exact Link].
   destruct (emitted_suffix _ _ _ _ _ _ _ Blocks Inst) as [start [tail Code]].

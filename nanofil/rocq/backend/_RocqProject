@@ -107,4 +107,6 @@ Amd64ReusedEvidence.v
 Amd64Reused.v
 Amd64ReusedExamples.v
 Amd64EncodeLabels.v
+Amd64IntegerPair.v
+Amd64ReusedCheck.v
 Extract.v
