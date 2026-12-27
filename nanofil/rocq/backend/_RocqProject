@@ -522,4 +522,15 @@ Amd64AuditWriteExamples.v
 Amd64AuditWriteCaller.v
 Amd64AuditWriteRuns.v
 Amd64AuditWriteContract.v
+Amd64AuditAlloc.v
+Amd64AuditAllocFresh.v
+Amd64AuditAllocWorld.v
+Amd64AuditAllocOriginal.v
+Amd64AuditAllocWords.v
+Amd64AuditAllocCall.v
+Amd64AuditAllocStep.v
+Amd64AuditAllocRun.v
+Amd64AuditAllocCompiler.v
+Amd64AuditAllocExamples.v
+Amd64AuditAllocWitness.v
 Extract.v

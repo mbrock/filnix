@@ -18,7 +18,8 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile
   Amd64AuditDerefRun Amd64AuditDerefInfer Amd64AuditDerefGrant
   Amd64AuditWriteLayout Amd64AuditWritePermission Amd64AuditWriteEffects
   Amd64AuditWriteRun Amd64AuditWritePair Amd64AuditSelected Amd64AuditContracts
-  Amd64AuditContractReport Amd64AuditContractSafety Amd64AuditContractIndexed.
+  Amd64AuditContractReport Amd64AuditContractSafety Amd64AuditContractIndexed
+  Amd64AuditAllocCompiler.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -151,6 +152,11 @@ Proof.
   - destruct Caller as (Layout & Poll & Handler). exfalso.
     exact (proj2 (local_no_index _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       Control Checked Layout Poll Handler Seen At Decode) Write).
+  - destruct Caller as (Layout & Poll & Runtime).
+    destruct (proj2 (Entry _ _ _ Layout Poll Runtime _ _ _ Seen) _ _ _ At)
+      as (actual & Typed & Direct & _).
+    rewrite Decode in Typed. injection Typed as <-.
+    exfalso. exact (proj2 (Direct addr index) Write).
 Qed.
 
 (** ## The compiler report

@@ -132,6 +132,7 @@ let contract_fields f = function
   | FollowInputs -> {|,"contract":"follow"|}
   | StoreInputs -> {|,"contract":"store"|}
   | LocalInputs -> {|,"contract":"local"|}
+  | AllocationInputs -> {|,"contract":"allocation"|}
   | StackInputs ->
       let word (d, part) =
         let name = match part with AddressWord -> "address" | LowerWord -> "lower" in

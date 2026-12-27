@@ -177,6 +177,29 @@ def main():
     ]
     print("Local accesses and heap pointer stores have independent contracts.")
 
+    # Keep the requested size dynamic. The first store checks the extent.
+    # The following load can reuse that permission.
+    allocate = b"""func(make_word, export, l, [param(l, tmp(n))], [
+        block(start, [], [
+            let(tmp(p), p, alloc(8), [tmp(n)]),
+            store(l, const(23), tmp(p)),
+            let(tmp(x), l, load(l), [tmp(p)])
+        ], ret(tmp(x)))
+    ]).
+    """
+    for alignment, helper in [(b"8", "filc_allocate"), (b"64", "filc_allocate_with_alignment")]:
+        one = allocate.replace(b"alloc(8)", b"alloc(" + alignment + b")")
+        refused(one, 4, "calling-convention", "call " + helper + "@PLT")
+        report = accepted(one, "combined", contracts=True)
+        assert [e["contract"] for e in report["entries"]] == ["allocation"]
+        assert [s["reason"] for s in report["accesses"]] == ["check", "reused"]
+    two = allocate.replace(b"store(l, const(23)", b"""let(tmp(q), p, alloc(64), [tmp(n)]),
+            store(l, const(27), tmp(q)),
+            store(l, const(23)""")
+    assert invoke("compile-allocated", two, "combined").stdout
+    refused(two, 4, "calling-convention", contracts=True)
+    print("Both allocator helpers pass individually. A second allocation is refused.")
+
     # The first function succeeds by itself. Reject the entire file
     # when the next function contains unmodeled inline assembly.
     fixed = (HERE.parents[2] / "tests" / "filc" / "asm-fixed.ir").read_bytes()

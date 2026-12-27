@@ -6,7 +6,8 @@
     also supply valid [[capability|capabilities]] in the
     shadow array. A pointer store can use a separate
     contract for preallocated arrays and the marking
-    barrier.
+    barrier. A procedure that allocates can instead
+    request a fresh object from the runtime.
 
     We first try the ordinary audit. Only a function that
     fails it can require an extra contract. The assembly
@@ -21,7 +22,7 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile Amd64Po
   Amd64AuditSafety Amd64AuditSelected Amd64AuditShadowABI Amd64AuditShadowCompiler
   Amd64AuditIncomingCompiler Amd64AuditPointerRun Amd64AuditPointerCompiler
   Amd64AuditPointerSelected Amd64AuditDerefInfer Amd64AuditWriteRun Amd64AuditWriteCompiler
-  Amd64AuditLocal Amd64AuditLocalCompiler.
+  Amd64AuditLocal Amd64AuditLocalCompiler Amd64AuditAlloc Amd64AuditAllocCompiler.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -39,12 +40,14 @@ Inductive entry_contract :=
 | ShadowInputs
 | FollowInputs
 | StoreInputs
-| LocalInputs.
+| LocalInputs
+| AllocationInputs.
 
 Definition contract_helpers c :=
   match c with
   | StoreInputs => write_helpers
   | LocalInputs => local_helpers
+  | AllocationInputs => allocation_helpers
   | _ => [poll_helper]
   end.
 
@@ -60,6 +63,7 @@ Definition check_contract rounds c :=
   | FollowInputs => inferred_entry rounds
   | StoreInputs => write_entry rounds
   | LocalInputs => Amd64AuditLocalCompiler.local_entry rounds
+  | AllocationInputs => allocation_entry rounds
   end.
 
 Definition common_checks helpers rounds spec code :=
@@ -108,7 +112,7 @@ Definition accepts_entry rounds p c :=
   common_checks (contract_helpers c) rounds (entry_spec p) (entry_code p) &&
   check_contract rounds c p.
 
-Definition additional_contracts := [LocalInputs; StoreInputs].
+Definition additional_contracts := [LocalInputs; StoreInputs; AllocationInputs].
 
 Definition choose_contract rounds p : entry_contract + procedure_issue :=
   match read_contract rounds p with
@@ -251,6 +255,7 @@ Definition entry_safe c sy f spec lines :=
   | FollowInputs => procedure_inferred a lines entry (context spec)
   | StoreInputs => write_safe a lines entry
   | LocalInputs => local_safe_entry sy f spec lines
+  | AllocationInputs => allocation_safe_entry sy f spec lines
   end.
 
 Theorem contract_sound rounds outputs item p c sy :
@@ -272,4 +277,5 @@ Proof.
   - exact (inferred_entry_sound _ _ Checked).
   - exact (proj2 (write_control_sound _ _ _ _ Compiled Checked)).
   - exact (proj2 (local_control_sound _ _ _ _ _ Compiled Spec Checked)).
+  - exact (proj2 (allocation_control_sound _ _ _ _ _ Compiled Spec Checked)).
 Qed.
