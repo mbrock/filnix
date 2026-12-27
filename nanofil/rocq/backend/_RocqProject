@@ -624,4 +624,7 @@ Amd64CursorBranch.v
 Amd64CursorLoopEntry.v
 Amd64CursorLoopReturn.v
 Amd64CursorLoopExamples.v
+Amd64PressureFamily.v
+Amd64PressureCertificate.v
+Amd64PressureLocations.v
 Extract.v
