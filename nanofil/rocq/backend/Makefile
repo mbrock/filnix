@@ -68,7 +68,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64NativeTransfer Amd64AtomicAttempt Amd64NativeAtomic Amd64StackAtomic \
   Amd64StackOperand Amd64NativeTransferStack Amd64NativeStack Amd64NativeRenew \
   Amd64NativeReadBack Amd64NativeReuseSetup Amd64NativeReuse Amd64NativeReusePlan \
-  Amd64NativeReuseSites
+  Amd64NativeReuseSites Amd64NativeReusePolicy Amd64NativeReuseTransfer \
+  Amd64PointerReadAttemptState Amd64PointerReadAttemptStep Amd64PointerReadAttemptEntry \
+  Amd64PointerReadAttempt Amd64NativeReuseFlight Amd64NativeReusePointer \
+  Amd64NativeReuseReads Amd64PointerReadAttemptExamples Amd64NativeReuseReadTransfer
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

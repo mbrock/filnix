@@ -288,4 +288,15 @@ Amd64NativeReuseSetup.v
 Amd64NativeReuse.v
 Amd64NativeReusePlan.v
 Amd64NativeReuseSites.v
+Amd64NativeReusePolicy.v
+Amd64NativeReuseTransfer.v
+Amd64PointerReadAttemptState.v
+Amd64PointerReadAttemptStep.v
+Amd64PointerReadAttemptEntry.v
+Amd64PointerReadAttempt.v
+Amd64NativeReuseFlight.v
+Amd64NativeReusePointer.v
+Amd64NativeReuseReads.v
+Amd64PointerReadAttemptExamples.v
+Amd64NativeReuseReadTransfer.v
 Extract.v
