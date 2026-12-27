@@ -7,8 +7,8 @@ OPT = $(shell awk '/\.v$$/' ../opt/_RocqProject | sed 's|^|../opt/|')
 
 all: nanofil-frontend
 
-audit-proofs: words CAudit.vo CAuditExamples.vo
-	sh ../backend/closed.sh --namespace Frontend "CAudit CAuditExamples" $(FLAGS)
+audit-proofs: words CAudit.vo CAuditExamples.vo CAuditComparison.vo
+	sh ../backend/closed.sh --namespace Frontend "CAudit CAuditExamples CAuditComparison" $(FLAGS)
 
 words:
 	@if grep -nwE 'Admitted|Axiom|Axioms|Parameter|Conjecture' $(SOURCES) $(OPT); then \

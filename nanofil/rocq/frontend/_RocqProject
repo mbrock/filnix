@@ -22,4 +22,5 @@ CLower.v
 CLayouts.v
 CAudit.v
 CAuditExamples.v
+CAuditComparison.v
 Extract.v
