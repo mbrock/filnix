@@ -77,6 +77,22 @@ Definition indexed_move (write : bool) (d : lit) (b i r : string) (s : machine)
   | _, _ => None
   end.
 
+(** An indexed [lea] computes a sum without reading the memory
+    at that address. An [add] with a spilled index reads eight
+    bytes from the frame and updates the arithmetic flags. *)
+Definition memory_add (h : havoc) (d : lit) (b r : string) (s : machine) : flow_result :=
+  match memory_operand (OMem d b), sized_register S64 (reg r) with
+  | Some a, Some x =>
+      let p := effective_address a s in
+      if accessible S64 p s then
+        let lhs := get_reg S64 x s in
+        let rhs := read_at S64 (bytes s) p in
+        let t := set_reg S64 x (binary_value BAdd S64 lhs rhs) s in
+        Some (None, set_flags h (binary_flags BAdd S64 lhs rhs) t, [])
+      else None
+  | _, _ => None
+  end.
+
 (** The marking flag lives at a symbol whose address the code gets
     from the global offset table. A call to an atomic helper also
     records the address of the source location in the frame. *)
@@ -113,6 +129,12 @@ Definition extra_step (rt : linkage) (h : havoc) (l : line) (s : machine) : flow
       immediate_store suffix n d b s
   | Ins "mov" (Some "q") [OMemIndex d b i; OReg r] => indexed_move false d b i r s
   | Ins "mov" (Some "q") [OReg r; OMemIndex d b i] => indexed_move true d b i r s
+  | Ins "add" (Some "q") [OMem d b; OReg r] => memory_add h d b r s
+  | Ins "lea" (Some "q") [OMemIndex d b i; OReg r] =>
+      match indexed_address d b i s, sized_register S64 (reg r) with
+      | Some a, Some x => Some (None, set_reg S64 x a s, [])
+      | _, _ => None
+      end
   | Ins "lea" (Some "q") [OMem d b; OReg r] =>
       match memory_operand (OMem d b), sized_register S64 (reg r) with
       | Some a, Some x => Some (None, set_reg S64 x (effective_address a s) s, [])

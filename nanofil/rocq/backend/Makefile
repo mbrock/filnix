@@ -28,7 +28,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AllocatedReload Amd64AllocatedPublish Amd64AllocatedReused \
   Amd64AllocatedPointerStore Amd64AllocatedAtomicLoad Amd64AllocatedExamples \
   Amd64BlockNames Amd64AllocatedAtomicStore Amd64AllocatedState Amd64AllocatedLayout \
-  Amd64AllocatedSpill Amd64Survives Amd64FlightAdd Amd64FlightPair Amd64AllocatedOrigin \
+  Amd64AllocatedSpill Amd64Survives Amd64FlightAdd Amd64FlightIndex Amd64FlightPair Amd64AllocatedOrigin \
   Amd64PanicLink Amd64Poll Amd64Lowering Amd64AllocatedPool \
   Amd64AllocatedFrame Amd64AllocatedDefs \
   Amd64ProofSources Amd64ProofMaps Amd64ProofPrefix Amd64AllocatedFailure \
@@ -42,7 +42,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64FlightStoreExamples Amd64AllocatedPoints Amd64AllocatedCoverage \
   Amd64AllocatedActive Amd64AllocatedActiveExample Amd64AllocatedAfter \
   Amd64AllocatedAfterExample Amd64SelectedAccess Amd64ReuseCursor Amd64ReuseReach \
-  Amd64ReservedNames Amd64AllocatedClasses
+  Amd64ReservedNames Amd64AllocatedClasses Amd64FlightIndexExamples \
+  Amd64ReuseReachExamples
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

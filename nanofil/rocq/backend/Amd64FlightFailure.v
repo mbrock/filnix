@@ -1,5 +1,6 @@
 (** A function can add an offset to a pointer and check the
-    result without saving that address anywhere. The failure
+    result without saving that address anywhere.
+    A constant or a live integer can supply the offset. The failure
     reporter must receive the computed address, including any
     wrap at the word boundary, and the original [[lower]] bound.
     We follow the failing branch in the allocated function. *)
@@ -9,7 +10,8 @@ From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Backend Require Import Text Asm Plan Abi Layout EmitInst Emit Regs Amd64Word Amd64Memory
   Amd64Machine Amd64Frame Amd64Layout Amd64Checks Amd64Flight Amd64Access Amd64Flow
   Amd64Reload Amd64Origin Amd64IR Amd64Failure Amd64Labels Amd64AllocatedHome
-  Amd64Survives Amd64AllocatedOrigin Amd64AllocatedFailure Amd64FlightAdd Amd64FlightPair.
+  Amd64Survives Amd64AllocatedOrigin Amd64AllocatedFailure Amd64FlightAdd
+  Amd64FlightIndex Amd64FlightPair.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -20,13 +22,14 @@ Local Open Scope Z_scope.
     The IR first binds the new pointer. Its second step tests
     that pointer and traps before it can bind the proof name. *)
 
-Lemma flight_rejected ge cfg b rest j e m p d delta q a c n rights al why :
-  lookup p e = Some (WPtr (mkPtr a c)) -> supported_check n al ->
+Lemma flight_rejected ge cfg b rest j e m p d offset delta q a c n rights al why :
+  lookup p e = Some (WPtr (mkPtr a c)) -> offset_value e offset delta -> supported_check n al ->
   access_res m (raw_address a delta) c n rights al = Some (RTrap why) ->
-  two_steps ge (at_code cfg b (flight_add p d delta :: flight_test d q n rights al :: rest)
+  two_steps ge (at_code cfg b (offset_flight p d offset :: flight_test d q n rights al :: rest)
     j e m) = Done (Trap why).
 Proof.
-  intros Env N Stop. unfold two_steps. rewrite (flight_add_step _ _ _ _ _ _ _ _ _ _ _ _ Env).
+  intros Env Value N Stop. unfold two_steps.
+  rewrite (offset_step _ _ _ _ _ _ _ _ _ _ _ _ _ Env Value).
   set (addr := raw_address a delta).
   set (e' := put d (WPtr (mkPtr addr c)) e).
   assert (Input : test_inputs e' d d None addr c).
@@ -43,10 +46,10 @@ Qed.
     its instructions but preserves the kind that selects the
     handler. *)
 
-Theorem allocated_rejected_flight sy f pl code b i p d delta n rights al ac :
+Theorem allocated_rejected_flight sy f pl code b i p d offset n rights al ac :
   let k := mkKind n (rights_write rights) al in
   let pi := PInst (FFused (aligned_check None n rights al) ac) in
-  let ei := EFlightFused i (i+1) d Add (flight_add_args p delta) (LowerOf (Tmp p)) k ac in
+  let ei := EFlightFused i (i+1) d Add (offset_args p offset) (LowerOf (Tmp p)) k ac in
   let eb := selected_block pl b in
   function_code_allocated sy f pl = Some code -> unique_labels code = true ->
   locals_sized pl -> In b (pl_blocks pl) -> In pi (pb_insts b) ->
@@ -55,17 +58,17 @@ Theorem allocated_rejected_flight sy f pl code b i p d delta n rights al ac :
     let cx := rc_cx rc in
     let lines := reinst_lines rc (eb_label eb) ei ++ suffix in
     code = pre ++ lines /\
-    forall rt hs s thread origin descriptor m a base c why,
+    forall rt hs s thread origin descriptor m a base c delta why,
       let addr := raw_address a delta in
-      frame_encodable cx -> frame_placed cx s ->
+      frame_encodable cx -> frame_placed cx s -> offset_home rc s offset delta ->
       allocated_pointer rc s p a base -> heap_operand cx s m addr n base c None ->
       access_res m addr c n rights al = Some (RTrap why) ->
       (rc_framed rc = false ->
         thread_slot cx s thread /\ call_origin rt cx origin /\ top_access cx s thread) ->
       failure_origin rt cx k descriptor ->
       (forall ge cfg label rest j e q,
-        lookup p e = Some (WPtr (mkPtr a c)) ->
-        two_steps ge (at_code cfg label (flight_add p d delta ::
+        lookup p e = Some (WPtr (mkPtr a c)) -> offset_value e offset delta ->
+        two_steps ge (at_code cfg label (offset_flight p d offset ::
           flight_test d q n rights al :: rest) j e m) = Done (Trap why)) /\
       exists call, reaches_reporter rt hs lines None s call /\
         panic_result rc s call addr base thread origin descriptor.
@@ -77,17 +80,18 @@ Proof.
   destruct (Layout Size) as [L O].
   exists rc, pre, (gap ++ rcheck_fail_block rc k ++ tail).
   intros cx lines. split; [exact Eq|].
-  intros rt hs s thread origin descriptor m a base c why addr E F [Ptr Root] Obj
+  intros rt hs s thread origin descriptor m a base c delta why addr E F Index [Ptr Root] Obj
     TrapHandler Thread Link. split.
-  - intros ge cfg label rest j e q Env. now apply flight_rejected with (a := a) (c := c).
-  - set (add := rflight_addr_into rc Add (flight_add_args p delta) None "rax").
+  - intros ge cfg label rest j e q Env Value.
+    now apply flight_rejected with (a := a) (c := c) (delta := delta).
+  - set (add := rflight_addr_into rc Add (offset_args p offset) None "rax").
     set (test := flight_check rc p n rights al).
     set (body := rraw_access rc (eb_label eb) (decimal (i+1)) ac).
     assert (Code : reinst_lines rc (eb_label eb) ei = (add ++ test) ++ body).
     { unfold add, test, flight_check, body, ei. cbn [reinst_lines]. now rewrite !app_assoc. }
     rewrite Code, <- app_assoc in Skip. unfold avoids in Skip.
     rewrite forallb_app, andb_true_iff in Skip.
-    destruct (flight_add_address rt hs rc s p a delta L E F Ptr)
+    destruct (flight_offset_address rt hs rc s p a offset delta L E F Ptr Index)
       as [mid [Start [A [Bytes Keep]]]].
     destruct (flight_checked_span rc (advance hs add) s mid m p addr base c n rights al
       N L E F Root Obj Keep Bytes A) as [u [Next [B' [X [Y Exit]]]]].

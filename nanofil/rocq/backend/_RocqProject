@@ -133,6 +133,7 @@ Amd64AllocatedLayout.v
 Amd64AllocatedSpill.v
 Amd64Survives.v
 Amd64FlightAdd.v
+Amd64FlightIndex.v
 Amd64FlightPair.v
 Amd64AllocatedOrigin.v
 Amd64PanicLink.v
@@ -187,4 +188,6 @@ Amd64ReuseCursor.v
 Amd64ReuseReach.v
 Amd64ReservedNames.v
 Amd64AllocatedClasses.v
+Amd64FlightIndexExamples.v
+Amd64ReuseReachExamples.v
 Extract.v
