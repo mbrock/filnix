@@ -92,7 +92,7 @@ Local Lemma barrier_branches rt hs done s lower marking :
   exists t, run_flow rt hs (barrier_tests done) s =
     Some ((if needed then None else Some done), t, []) /\
     bytes t = bytes s /\ mapped t = mapped s /\ regs t RBP = regs s RBP /\
-    get_reg S64 RSI t = lower.
+    get_reg S64 RSI t = lower /\ (forall g, g <> RAX -> regs t g = regs s g).
 Proof.
   intros needed L Symbol.
   destruct (barrier_test rt (hs O) s) as [u [Test [Z [B [M R]]]]].
@@ -102,7 +102,7 @@ Proof.
   unfold run_flow, barrier_tests, needed. cbn [forward]. rewrite Test, record_empty, J, Z, L.
   destruct (lower =? 0) eqn:Zero.
   - exists u. split; [reflexivity|]. rewrite B, M, R.
-    unfold get_reg. now rewrite R.
+    unfold get_reg. rewrite R. repeat split; assumption.
   - apply Z.eqb_neq in Zero. destruct (Symbol Zero) as [Address [Range Access]].
     set (w := set_reg S64 RAX marking u).
     assert (A : get_reg S64 RAX w = marking).
@@ -119,7 +119,8 @@ Proof.
       destruct (read_at S32 (bytes s) marking =? 0); reflexivity.
     + unfold get_reg. rewrite Bytes, Map, Reg. unfold w.
       rewrite bytes_set_reg, mapped_set_reg, !regs_set_reg_other by discriminate.
-      rewrite B, M, R. repeat split. exact L.
+      rewrite B, M, R. repeat split; [exact L|].
+      intros g H. now rewrite regs_set_reg_other, R by assumption.
 Qed.
 
 (** ## Passing arguments to the helper
@@ -167,11 +168,12 @@ Qed.
 (** The code calls the barrier once exactly when both tests succeed.
     The helper contract applies to that call alone. It can describe
     a change in the collector's state independently of the tests. *)
-Theorem lower_barrier_correct rt cx b index s v a addr lower marking thread
+Theorem lower_barrier_correct rt cx b index s v a lower marking thread
     (P : machine -> Prop) hs :
   let needed := negb (lower =? 0) && negb (read_at S32 (bytes s) marking =? 0) in
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
-  stored_pointer cx s v addr lower ->
+  0 <= lower < size_modulus S64 ->
+  run_check hs (lower_load cx v "rsi") s = Some (None,set_reg S64 RSI lower s) ->
   (lower <> 0 -> symbol_address rt marking_symbol = Some marking /\
                  0 <= marking < size_modulus S64 /\ accessible S32 marking s = true) ->
   (needed = true -> thread_slot cx s thread) ->
@@ -182,21 +184,22 @@ Theorem lower_barrier_correct rt cx b index s v a addr lower marking thread
   exists t trace,
     run_flow rt hs (pointer_store_effect cx b index v a LowerBarrier) s =
       Some (None, t, trace) /\
+    saved_through rt trace s t /\
     if needed then
       P t /\ exists call, trace = [(barrier_helper, call)] /\
         get_reg S64 RDI call = thread /\ get_reg S64 RSI call = lower
     else trace = [] /\ bytes t = bytes s /\ mapped t = mapped s /\ regs t RBP = regs s RBP.
 Proof.
-  intros needed L E F V Symbol Thread Helper.
+  intros needed L E F Range Root Symbol Thread Helper.
   set (done := local_label cx b index "nobarrier").
   set (u := set_reg S64 RSI lower s).
   assert (I : get_reg S64 RSI u = lower).
   { unfold u. rewrite get_set_reg_same by reflexivity.
-    apply wrap_small. exact (proj2 (stored_pointer_range _ _ _ _ _ V)). }
-  pose proof (checked_flow rt _ _ _ _ (stored_lower_load cx s v addr lower hs L E F V)) as Load.
+    now apply wrap_small. }
+  pose proof (checked_flow rt _ _ _ _ Root) as Load.
   fold u in Load.
   destruct (barrier_branches rt (advance hs (lower_load cx v "rsi")) done u lower marking I Symbol)
-    as [w [Tests [B [M [R Lower]]]]].
+    as [w [Tests [B [M [R [Lower Keep]]]]]].
   change (bytes u) with (bytes s) in B, Tests. fold needed in Tests.
   change (mapped u) with (mapped s) in M. change (regs u RBP) with (regs s RBP) in R.
   change (pointer_store_effect cx b index v a LowerBarrier) with
@@ -215,6 +218,13 @@ Proof.
     destruct (Helper eq_refl call B M R Arg1 Arg2) as [t [H Q]].
     exists t, [(barrier_helper, call)]. split.
     + apply barrier_called; try assumption. exact (frame_placed_preserved cx s w F R M).
-    + split; [exact Q|]. exists call. auto.
-  - exists w, []. split; [apply barrier_skipped|]. auto.
+    + split.
+      * intros g X _ I' J ABI.
+        rewrite (ABI barrier_helper call t (or_introl eq_refl) H).
+        unfold call. rewrite regs_set_reg_other, Keep by assumption.
+        unfold u. now rewrite regs_set_reg_other by assumption.
+      * split; [exact Q|]. exists call. auto.
+  - exists w, []. split; [apply barrier_skipped|]. split; [|auto].
+    intros g X _ I' _ _. rewrite Keep by assumption.
+    unfold u. now rewrite regs_set_reg_other by assumption.
 Qed.

@@ -28,7 +28,7 @@ Local Open Scope Z_scope.
 Definition atomic_load_symbol := "filc_load_ptr_atomic_with_manual_tracking_outline".
 Definition atomic_store_symbol := "filc_store_ptr_atomic_outline".
 
-Local Lemma helper_call rt hs name s ret :
+Lemma helper_call rt hs name s ret :
   call_helper rt name s = Some ret ->
   run_flow rt hs [ins0 "call" [plt name]] s = Some (None, ret, [(name,s)]).
 Proof.
@@ -63,13 +63,13 @@ Lemma atomic_load_setup rt hs cx s a base origin :
   frame_encodable cx -> frame_placed cx s -> origin_layout cx ->
   call_origin rt cx origin -> get_reg S64 RAX s = a -> get_reg S64 RCX s = base ->
   exists call, run_flow rt hs (atomic_load_setup_lines cx) s = Some (None, call, []) /\
-    atomic_load_args cx s a base origin call.
+    atomic_load_args cx s a base origin call /\ saved_through rt [] s call.
 Proof.
   intros E F O C <- <-.
   set (u := set_reg S64 RSI (get_reg S64 RCX s)
               (set_reg S64 RDI (get_reg S64 RAX s) s)).
   pose proof (frame_placed_preserved cx s u F eq_refl eq_refl) as U.
-  exists (with_origin cx u origin). split.
+  exists (with_origin cx u origin). split; [|split].
   - unfold atomic_load_setup_lines.
     eapply flow_continue with (t := u) (events := []) (more := []).
     + reflexivity.
@@ -82,6 +82,8 @@ Proof.
       * unfold with_origin, u. rewrite get_reg_set_bytes, get_set_reg_other by discriminate.
         rewrite get_set_reg_same by reflexivity. apply wrap_small, get_reg_range.
       * exact (with_origin_saved rt cx u origin C).
+  - intros g A D I J _. unfold with_origin, u. rewrite regs_set_bytes.
+    now rewrite !regs_set_reg_other by assumption.
 Qed.
 
 (** Once the helper returns, the backend saves its result without
@@ -133,7 +135,7 @@ Theorem raw_atomic_load_correct rt hs cx b index s p a base origin d off root :
 Proof.
   intros L E F O C A B P Q N.
   destruct (atomic_load_setup rt hs cx s a base origin E F O C A B)
-    as [call [Run Args]].
+    as [call [Run [Args _]]].
   exists call. split; [exact Args|]. intros ret Return Frame.
   set (invoke := [ins0 "call" [plt atomic_load_symbol]]).
   set (after := advance (advance hs (atomic_load_setup_lines cx)) invoke).

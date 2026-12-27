@@ -34,6 +34,24 @@ Definition no_helpers := mkLinkage (fun _ => None) (fun _ _ => None).
 Definition calls := list (string * machine).
 Definition flow_result := option (option string * machine * calls).
 
+(** A register outside the scratch set survives a store's preparation
+    if the helpers actually called preserve it. This condition is
+    vacuous for a path that calls neither helper. *)
+Definition saved_through (rt : linkage) (trace : calls) (s t : machine) :=
+  forall g, g <> RAX -> g <> RDX -> g <> RSI -> g <> RDI ->
+    (forall f call ret, In (f,call) trace -> call_helper rt f call = Some ret ->
+                        regs ret g = regs call g) ->
+    regs t g = regs s g.
+
+Lemma saved_through_app rt first second s u t :
+  saved_through rt first s u -> saved_through rt second u t ->
+  saved_through rt (first ++ second) s t.
+Proof.
+  intros X Y g A D I J Keep. transitivity (regs u g).
+  - apply Y; try assumption. intros f call ret InTrace H. apply (Keep f call ret); [apply in_or_app; now right|exact H].
+  - apply X; try assumption. intros f call ret InTrace H. apply (Keep f call ret); [apply in_or_app; now left|exact H].
+Qed.
+
 (** An indexed operand adds a byte offset to a base. The processor
     cannot use the stack pointer as the index in this addressing mode. *)
 Definition indexed_address (d : lit) (b i : string) (s : machine) : option Z :=

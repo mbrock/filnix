@@ -115,4 +115,10 @@ Amd64AllocatedHome.v
 Amd64AllocatedCheck.v
 Amd64AllocatedPair.v
 Amd64AllocatedConst.v
+Amd64Callee.v
+Amd64AllocatedLoad.v
+Amd64AllocatedStore.v
+Amd64AllocatedPointerLoad.v
+Amd64AllocatedReload.v
+Amd64AllocatedPublish.v
 Extract.v

@@ -169,7 +169,7 @@ Theorem ensure_correct rt hs cx b index v a s base thread off (P : machine -> Pr
   exists mid aux t trace,
     run_flow rt hs (pointer_store_effect cx b index v a AuxEnsure) s =
       Some (None, t, trace) /\
-    0 <= aux < size_modulus S64 /\
+    saved_through rt trace s t /\ 0 <= aux < size_modulus S64 /\
     bytes t = write_at S64 (bytes mid) (slot_address off mid) aux /\
     mapped t = mapped mid /\ regs t RBP = regs mid RBP /\
     (if old =? 0
@@ -204,15 +204,22 @@ Proof.
     exists ret, (get_reg S64 RAX ret), (save_aux w off), [(ensure_helper, call)].
     split.
     + exact (ensure_call rt _ cx u base thread _ off ret L E Placed Cu R Tu A H Fret).
-    + split; [apply get_reg_range|]. split.
-      * unfold save_aux, w. rewrite bytes_set_bytes, get_set_reg_same by reflexivity.
-        rewrite wrap_small by apply get_reg_range. reflexivity.
-      * split; [reflexivity|]. split; [reflexivity|]. split; [exact Post|].
-        split; [reflexivity|]. exists call. auto.
+    + split.
+      * intros g _ D' I J ABI.
+        unfold save_aux, w. rewrite regs_set_bytes, regs_set_reg_other by assumption.
+        rewrite (ABI ensure_helper call ret (or_introl eq_refl) H).
+        unfold call, ensure_site. now rewrite !regs_set_reg_other, Keep by assumption.
+      * split; [apply get_reg_range|]. split.
+        -- unfold save_aux, w. rewrite bytes_set_bytes, get_set_reg_same by reflexivity.
+           rewrite wrap_small by apply get_reg_range. reflexivity.
+        -- split; [reflexivity|]. split; [reflexivity|]. split; [exact Post|].
+           split; [reflexivity|]. exists call. auto.
   - exists s, old, (save_aux u off), [].
     split.
     + exact (ensure_skip rt _ cx u _ off thread L E Placed A Tu).
-    + split; [rewrite <- D; apply get_reg_range|]. split.
-      * unfold save_aux, slot_address. now rewrite bytes_set_bytes, D, B, U.
-      * split; [exact Map|]. split; [exact U|]. repeat split.
+    + split.
+      * intros g _ D' I _ _. exact (Keep g D' I).
+      * split; [rewrite <- D; apply get_reg_range|]. split.
+        -- unfold save_aux, slot_address. now rewrite bytes_set_bytes, D, B, U.
+        -- split; [exact Map|]. split; [exact U|]. repeat split.
 Qed.

@@ -63,6 +63,36 @@ Proof.
   now rewrite C, S.
 Qed.
 
+(** Once the six registers are ready, the two moves are independent
+    of the locations from which the code reloaded the operands. *)
+Lemma publish_after_reload rt hs reload s a base aux addr lower :
+  (exists u, run_check hs reload s = Some (None, u) /\
+    reload_result s u a base aux addr lower) ->
+  accessible S64 a s = true -> accessible S64 (aux + (a - base)) s = true ->
+  0 <= aux + (a - base) < size_modulus S64 ->
+  exists t,
+    run_flow rt hs (reload ++ [ins "mov" "q" [reg "rsi"; mem_index 0 "rdx" "r8"];
+                               ins "mov" "q" [reg "r9"; mem 0 "rax"]]) s = Some (None, t, []) /\
+    bytes t = write_at S64 (write_at S64 (bytes s) (aux + (a - base)) lower) a addr /\
+    mapped t = mapped s /\
+    (forall r, r <> RAX -> r <> RCX -> r <> RDX -> r <> R8 -> r <> RSI -> r <> R9 ->
+       regs t r = regs s r).
+Proof.
+  intros [u [Run [A [_ [D [I [L [X [B [M Keep]]]]]]]]]] Data Shadow Range.
+  assert (U : accessible S64 (aux + (a - base)) u = true).
+  { unfold accessible. now rewrite M. }
+  set (w := set_bytes (write_at S64 (bytes u) (aux + (a - base)) lower) u).
+  assert (W : accessible S64 a w = true).
+  { unfold accessible, w. now rewrite mapped_set_bytes, M. }
+  rewrite run_flow_app, (checked_flow rt _ _ _ _ Run), record_empty.
+  cbn [forward].
+  rewrite (lower_write_step rt _ _ _ _ _ D I L U Range), record_empty. fold w.
+  rewrite (address_write_step rt _ w a addr A X W).
+  eexists. split; [reflexivity|]. split.
+  - unfold w. now rewrite !bytes_set_bytes, B.
+  - split; [exact M|exact Keep].
+Qed.
+
 (** Once the barrier has returned, the remaining instructions need no
     further runtime calls. The resulting byte map records both writes
     in program order even if the caller has yet to prove that the two
@@ -81,22 +111,9 @@ Theorem publish_correct rt cx b index s p a base aux v addr lower hs :
     (forall r, r <> RAX -> r <> RCX -> r <> RDX -> r <> R8 -> r <> RSI -> r <> R9 ->
        regs t r = regs s r).
 Proof.
-  intros Layout E F P Aux V Data Shadow Range.
-  destruct (rooted_reload_correct cx b index s p a base aux v addr lower hs
-              Layout E F P Aux V)
-    as [u [Run [A [_ [D [I [L [X [B [M Keep]]]]]]]]]].
-  assert (U : accessible S64 (aux + (a - base)) u = true).
-  { unfold accessible. now rewrite M. }
-  set (w := set_bytes (write_at S64 (bytes u) (aux + (a - base)) lower) u).
-  assert (W : accessible S64 a w = true).
-  { unfold accessible, w. now rewrite mapped_set_bytes, M. }
-  cbn [flat_map]. rewrite run_flow_app, (checked_flow rt _ _ _ _ Run), record_empty.
-  cbn [pointer_store_effect app forward].
-  rewrite (lower_write_step rt _ _ _ _ _ D I L U Range), record_empty. fold w.
-  rewrite (address_write_step rt _ w a addr A X W).
-  eexists. split; [reflexivity|]. split.
-  - unfold w. now rewrite !bytes_set_bytes, B.
-  - split; [exact M|exact Keep].
+  intros Layout E F P Aux V.
+  exact (publish_after_reload rt hs _ s a base aux addr lower
+           (rooted_reload_correct cx b index s p a base aux v addr lower hs Layout E F P Aux V)).
 Qed.
 
 (** When the two words occupy separate bytes, the second store leaves

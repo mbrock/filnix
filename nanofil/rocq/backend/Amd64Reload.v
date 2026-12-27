@@ -193,6 +193,80 @@ Proof.
   apply (stored_address_load _ _ _ _ _ _ Layout E U V).
 Qed.
 
+(** Both emitters use the same six registers for the writes.
+    The destination occupies two registers, the shadow address uses
+    two more, and the remaining pair holds the value to store. *)
+Definition reload_result s t a base aux addr lower :=
+    get_reg S64 RAX t = a /\ get_reg S64 RCX t = base /\ get_reg S64 RDX t = aux /\
+    get_reg S64 R8 t = wrap S64 (a - base) /\
+    get_reg S64 RSI t = lower /\ get_reg S64 R9 t = addr /\
+    bytes t = bytes s /\ mapped t = mapped s /\
+    (forall r, r <> RAX -> r <> RCX -> r <> RDX -> r <> R8 -> r <> RSI -> r <> R9 ->
+       regs t r = regs s r).
+
+(** The two emitters differ in how they fetch the destination and
+    the source. Between those loads they recover the saved array
+    address and compute the offset with the same instructions. *)
+Lemma rooted_reload_after_load cx s a base aux addr lower hs destination source :
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  saved_aux cx s aux ->
+  0 <= addr < size_modulus S64 /\ 0 <= lower < size_modulus S64 ->
+  (exists u, run_check hs destination s = Some (None, u) /\
+    get_reg S64 RAX u = a /\ get_reg S64 RCX u = base /\
+    bytes u = bytes s /\ mapped u = mapped s /\
+    (forall r, r <> RAX -> r <> RCX -> regs u r = regs s r)) ->
+  (forall y h, frame_placed cx y -> bytes y = bytes s ->
+    (forall r, r <> RAX -> r <> RCX -> r <> RDX -> r <> R8 -> regs y r = regs s r) ->
+    run_check h source y = Some (None, set_reg S64 R9 addr (set_reg S64 RSI lower y))) ->
+  exists t, run_check hs (destination ++ slot_load cx KAux "rdx" ++
+      [ins "mov" "q" [reg "rax"; reg "r8"]; ins "sub" "q" [reg "rcx"; reg "r8"]] ++
+      source) s = Some (None, t) /\ reload_result s t a base aux addr lower.
+Proof.
+  intros L E F Aux [Addr Lower] [u [Run [A [B [Bytes [Map Reg]]]]]] Source.
+  assert (BP : regs u RBP = regs s RBP) by (apply Reg; discriminate).
+  pose proof (frame_placed_preserved cx s u F BP Map) as U.
+  assert (D : saved_aux cx u aux).
+  { unfold saved_aux, slot_address. now rewrite BP, Bytes. }
+  assert (Range : 0 <= aux < size_modulus S64).
+  { destruct D as [off [_ <-]]. apply read_at_range. }
+  set (w := set_reg S64 RDX aux u).
+  assert (Aw : get_reg S64 RAX w = a) by exact A.
+  assert (Bw : get_reg S64 RCX w = base) by exact B.
+  rewrite run_check_app, Run, run_check_app.
+  rewrite (saved_aux_load _ _ _ _ L E U D). fold w.
+  rewrite run_check_app.
+  match goal with
+  | |- context [run_check ?h [ins "mov" "q" _; _] w] =>
+      destruct (reload_offset w a base h Aw Bw)
+        as [y [Offset [Diff [Keep [Mem M]]]]]
+  end.
+  rewrite Offset.
+  assert (Kept : forall r, r <> RAX -> r <> RCX -> r <> RDX -> r <> R8 ->
+                    regs y r = regs s r).
+  { intros r X C D' R. rewrite Keep by assumption.
+    unfold w. rewrite regs_set_reg_other by assumption. now apply Reg. }
+  assert (Y : regs y RBP = regs s RBP) by (apply Kept; discriminate).
+  assert (Ym : bytes y = bytes s) by (rewrite Mem; exact Bytes).
+  assert (Yp : mapped y = mapped s) by (rewrite M; exact Map).
+  pose proof (frame_placed_preserved cx s y F Y Yp) as Fy.
+  rewrite (Source y _ Fy Ym Kept).
+  eexists. split; [reflexivity|]. repeat split.
+  - rewrite !get_set_reg_other by discriminate.
+    unfold get_reg. rewrite Keep by discriminate. exact A.
+  - rewrite !get_set_reg_other by discriminate.
+    unfold get_reg. rewrite Keep by discriminate. exact B.
+  - rewrite !get_set_reg_other by discriminate.
+    unfold get_reg. rewrite Keep by discriminate.
+    unfold w. rewrite regs_set_reg_64, wrap_wrap. apply wrap_small, Range.
+  - exact Diff.
+  - rewrite get_set_reg_other by discriminate.
+    rewrite get_set_reg_same by reflexivity. apply wrap_small, Lower.
+  - rewrite get_set_reg_same by reflexivity. apply wrap_small, Addr.
+  - exact Ym.
+  - exact Yp.
+  - intros r X C D' R I N. rewrite !regs_set_reg_other by assumption. now apply Kept.
+Qed.
+
 (** The reload starts with the post-call frame. All six registers
     needed by the two writes come from that frame or the constant.
     No memory changes during this sequence. *)
@@ -210,51 +284,13 @@ Theorem rooted_reload_correct cx b index s p a base aux v addr lower hs :
     (forall r, r <> RAX -> r <> RCX -> r <> RDX -> r <> R8 -> r <> RSI -> r <> R9 ->
        regs t r = regs s r).
 Proof.
-  intros L E F P Aux V.
-  destruct (flight_load_correct cx s p a base hs L E F P)
-    as [u [Run [A [B [Bytes [Map Reg]]]]]].
-  assert (BP : regs u RBP = regs s RBP) by (apply Reg; discriminate).
-  pose proof (frame_placed_preserved cx s u F BP Map) as U.
-  assert (D : saved_aux cx u aux).
-  { unfold saved_aux, slot_address. now rewrite BP, Bytes. }
-  assert (Range : 0 <= aux < size_modulus S64).
-  { destruct D as [off [_ <-]]. apply read_at_range. }
-  set (w := set_reg S64 RDX aux u).
-  assert (Aw : get_reg S64 RAX w = a) by exact A.
-  assert (Bw : get_reg S64 RCX w = base) by exact B.
-  cbn [pointer_store_effect]. rewrite run_check_app, Run, run_check_app.
-  rewrite (saved_aux_load _ _ _ _ L E U D). fold w.
-  rewrite run_check_app.
-  match goal with
-  | |- context [run_check ?h [ins "mov" "q" _; _] w] =>
-      destruct (reload_offset w a base h Aw Bw)
-        as [y [Offset [Diff [Keep [Mem M]]]]]
-  end.
-  rewrite Offset.
-  assert (Y : regs y RBP = regs s RBP).
-  { rewrite Keep by discriminate. exact BP. }
-  assert (Ym : bytes y = bytes s) by (rewrite Mem; exact Bytes).
-  assert (Yp : mapped y = mapped s) by (rewrite M; exact Map).
-  pose proof (frame_placed_preserved cx s y F Y Yp) as Fy.
-  pose proof (stored_pointer_preserved cx s y v addr lower Y Ym V) as Vy.
-  rewrite (reload_value _ _ _ _ _ _ L E Fy Vy).
-  destruct (stored_pointer_range _ _ _ _ _ V) as [Addr Lower].
-  eexists. split; [reflexivity|]. repeat split.
-  - rewrite !get_set_reg_other by discriminate.
-    unfold get_reg. rewrite Keep by discriminate. exact A.
-  - rewrite !get_set_reg_other by discriminate.
-    unfold get_reg. rewrite Keep by discriminate. exact B.
-  - rewrite !get_set_reg_other by discriminate.
-    unfold get_reg. rewrite Keep by discriminate.
-    unfold w. rewrite regs_set_reg_64, wrap_wrap. apply wrap_small, Range.
-  - exact Diff.
-  - rewrite get_set_reg_other by discriminate.
-    rewrite get_set_reg_same by reflexivity. apply wrap_small, Lower.
-  - rewrite get_set_reg_same by reflexivity. apply wrap_small, Addr.
-  - exact Ym.
-  - exact Yp.
-  - intros r X C D' R I N. rewrite !regs_set_reg_other, Keep by assumption.
-    unfold w. rewrite regs_set_reg_other by assumption. now apply Reg.
+  intros Layout E F P Aux V.
+  apply (rooted_reload_after_load cx s a base aux addr lower hs
+           (flight_load cx (Tmp p)) (lower_load cx v "rsi" ++ load cx v L "r9")
+           Layout E F Aux (stored_pointer_range _ _ _ _ _ V)).
+  - now apply flight_load_correct.
+  - intros y h Fy B G. apply reload_value; try assumption.
+    eapply stored_pointer_preserved; [apply G; discriminate|exact B|exact V].
 Qed.
 
 (** ## Saving the auxiliary pointer

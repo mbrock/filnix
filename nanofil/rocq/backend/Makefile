@@ -23,7 +23,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64StoreWitness Amd64Labels Amd64AllocatedLabels Amd64Pair Amd64AtomicPair \
   Amd64RoundTrip Amd64RoundTripWitness Amd64ReusedEvidence Amd64Reused Amd64ReusedExamples \
   Amd64EncodeLabels Amd64Covering Amd64IntegerPair Amd64ReusedCheck Amd64PointerSpan \
-  Amd64AllocatedHome Amd64AllocatedCheck Amd64AllocatedPair Amd64AllocatedConst
+  Amd64AllocatedHome Amd64AllocatedCheck Amd64AllocatedPair Amd64AllocatedConst \
+  Amd64Callee Amd64AllocatedLoad Amd64AllocatedStore Amd64AllocatedPointerLoad \
+  Amd64AllocatedReload Amd64AllocatedPublish
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
