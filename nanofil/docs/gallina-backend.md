@@ -54,6 +54,23 @@ cover the Pizlonator and [check reuse](../rocq/backend/ChecksProof.v).
 Proving that the generated machine code preserves the meaning of the C
 program remains open.
 
+The [fast validator](../rocq/theories/core/ValidFast.v) gives the same
+answer as the reference validator on every module, including malformed
+and unsupported inputs. The combined pass can
+[skip the second validation](../rocq/backend/ChecksProof.v) if each
+raw access still has its own check and the input contains no checks
+introduced by optimization. Otherwise the compiler checks the result
+again.
+
+The [AMD64 check proofs](../rocq/backend/Amd64Checks.v) follow the
+emitted instructions up to the failure branch or the end of the check.
+They assume the address and lower bound are in their registers and the
+object header agrees with the IR memory. They cover positive sizes below
+2³¹ bytes and alignments of 1, 2, 4 or 8 bytes. A null lower bound fails
+before the first header read. When the validator justifies reusing an earlier
+bound, a half check makes the same decision as a full IR check even if
+the program has freed the object since the earlier check.
+
 The frontend and backend tests compare the extracted compiler's output
 byte for byte with the Prolog implementation on fixtures. Package checks
 also build with the extracted compiler in the `gallina` configuration,
@@ -580,8 +597,8 @@ single definitions taken from that count. `valid_fast_eq` proves
 definition the proofs and the gates read, and the compiler runs
 `valid_fast`. On SQLite, pizlonation and validation went from 24.8 s
 to 17.2 s and the whole compile from 41 s to 33 s, with the same
-text printed. The two `lookup`s are next; the blocks' own rules are
-4.0 s of what is left and the reuse forms' stage about 5.
+text printed. At that point the blocks' own rules took another 4.0 s
+and the stage that checks reuse took about 5 s.
 
 *Numbered temporaries gain nothing.* A pass that numbered a
 function's temporaries and gave the plans integer names was written
@@ -1695,7 +1712,7 @@ becomes statable.
   behaves as its IR does. The second theorem compares the frame with
   the IR only for temporaries that hold integers, so it says nothing
   about a slot that holds a pointer or the capability of a pointer.
-  The machine model has no branches or calls. The theorem is told
+  The division proof covers straight-line code. The theorem is told
   which temporaries are live, and nothing yet connects that set to
   the liveness analysis that assigns the slots. It also assumes that
   the frame is at most 2^31 bytes long.
@@ -1763,7 +1780,10 @@ otherwise.
    version, stays the later goal. *Agreed, with the equality at the
    top:* the campaign's file proves `valid_fast md = valid md`, the
    compiler runs `valid_fast`, and `valid_func` and its proofs do
-   not change. `single_definitions` is done; the `lookup`s are not.
+   not change. The fast validator now indexes temporary classes and
+   single definitions. It uses the latter index to collect renewal
+   sources and getters. It skips the backward scan for scheduled
+   checks when the function contains no `CheckAhead`.
 7. **What M8 does about the C++ build's speed.** M6's C++ prints the
    right bytes at 5 to 7.5 times the OCaml build's time, against a
    target of 2. That matters only in M8: on a single function the
