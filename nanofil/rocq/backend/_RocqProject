@@ -204,4 +204,10 @@ Amd64HalfReachExamples.v
 Amd64GimsoExamples.v
 Amd64SharedLowers.v
 Amd64SharedExamples.v
+Amd64Compiled.v
+Amd64CompiledExamples.v
+Amd64FlightGuard.v
+Amd64FlightGuardExamples.v
+Amd64CompiledSetup.v
+Amd64CompiledSetupExamples.v
 Extract.v
