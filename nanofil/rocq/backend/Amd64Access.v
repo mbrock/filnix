@@ -1,12 +1,13 @@
 (** Fil-C keeps an address and its [[capability]] in separate slots.
-    The emitted code reloads the pair, checks it, then uses the address
-    without an intervening call. A failed check must skip that last
-    step, even when the address points to unmapped memory.
+    The emitted code reloads the pair and checks it before starting
+    the load or store. A failed check must skip the access, even
+    when the address points to unmapped memory.
 
     We start with the IR's memory and a machine that holds the object's
     header and data. We derive which bytes the processor can touch
-    from the check's verdict. The same argument applies when the
-    [[validator]] lets the compiler omit one comparison. *)
+    from the check's verdict. Even when the [[validator]] lets the
+    compiler omit a bounds comparison, the check must still reject
+    a misaligned pointer. *)
 
 From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory.
@@ -29,9 +30,9 @@ Definition payload (cx : ctx) (s : machine) (m : Memory.mem) (base : Z) (r : reg
 
 (** The address can be far outside the object when a check fails.
     A successful check puts every byte of the operand inside it. *)
-Lemma access_bounds m base ro r a n rights :
+Lemma access_bounds m base ro r a n rights al :
   object_region base (m_regions m) = Some r ->
-  access_res m a (object_cap base ro) n rights 1 = Some ok ->
+  access_res m a (object_cap base ro) n rights al = Some ok ->
   base <= a /\ a + n <= r_end r.
 Proof.
   intros R H. destruct ro; unfold access_res, cap_access_res, object_cap in H;
@@ -66,10 +67,12 @@ Qed.
     A [[half_check|half check]] uses the validator's distance test and
     a successful earlier access. The object can have died since then. *)
 
-Definition scalar_check (side : option bound) n rights :=
+(** A pointer access needs eight-byte alignment. An integer load
+    or store can use the same check with byte alignment. *)
+Definition aligned_check (side : option bound) n rights al :=
   match side with
-  | None => Check 0 n rights 1
-  | Some b => HalfCheck b 0 n rights 1
+  | None => Check 0 n rights al
+  | Some b => HalfCheck b 0 n rights al
   end.
 
 Definition prior_access side m a c n : Prop :=
@@ -108,16 +111,16 @@ Proof.
   - rewrite B. assumption.
 Qed.
 
-(** We choose the bound test only after fixing the size and rights
-    of the following memory instruction. *)
-Lemma scalar_decides cx u m a base r ro side n rights :
+(** Both forms of the bounds check use the size, rights and
+    alignment of the following memory instruction. *)
+Lemma aligned_decides cx u m a base r ro side n rights al :
   get_reg S64 RAX u = a -> header_at u base r ro ->
   object_region base (m_regions m) = Some r ->
-  supported_check n 1 -> prior_access side m a (object_cap base ro) n ->
-  let k := mkKind n (rights_write rights) 1 in
+  supported_check n al -> prior_access side m a (object_cap base ro) n ->
+  let k := mkKind n (rights_write rights) al in
   exists pass,
-    access_decision (access_res m a (object_cap base ro) n rights 1) = Some pass /\
-    decides (heap_check cx (scalar_check side n rights) k) u (check_fail_label cx k) pass.
+    access_decision (access_res m a (object_cap base ro) n rights al) = Some pass /\
+    decides (heap_check cx (aligned_check side n rights al) k) u (check_fail_label cx k) pass.
 Proof.
   intros <- H R N P k. destruct side as [b|].
   - destruct P as [before [old [span [prior [align [delta [A [F [S [E [D [L K]]]]]]]]]]]].
@@ -135,15 +138,76 @@ Definition scratch_only (s t : machine) :=
   mapped t = mapped s /\
   forall g, g <> RAX -> g <> RCX -> g <> RDX -> regs t g = regs s g.
 
-Definition prefix_lines cx p side n rights :=
+Definition prefix_lines_aligned cx p side n rights al :=
   flight_load cx (Tmp p) ++
-  heap_check cx (scalar_check side n rights) (mkKind n (rights_write rights) 1).
+  heap_check cx (aligned_check side n rights al) (mkKind n (rights_write rights) al).
 
-Definition failure_label cx n rights :=
-  check_fail_label cx (mkKind n (rights_write rights) 1).
+Definition failure_label_aligned cx n rights al :=
+  check_fail_label cx (mkKind n (rights_write rights) al).
 
-(** When a check traps, the jump leaves the data and the destination
-    slot untouched. The failure block determines the diagnostic later. *)
+(** A successful check leaves the address and lower bound in their
+    registers for the access that follows. When it traps, the jump
+    leaves the data and the destination slot untouched. The failure
+    block determines the diagnostic later. *)
+Theorem checked_prefix_aligned cx s m p a base c side z rights al hs :
+  let n := Z.of_nat (size_bytes z) in
+  supported_check n al ->
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  pointer_slot cx s p a base -> heap_operand cx s m a n base c side ->
+  exists t, scratch_only s t /\ bytes t = bytes s /\ get_reg S64 RAX t = a /\
+    get_reg S64 RCX t = base /\
+    match access_res m a c n rights al with
+    | Some (RVal _) =>
+        run_check hs (prefix_lines_aligned cx p side n rights al) s = Some (None, t) /\
+        ready cx t m a z
+    | Some (RTrap _) =>
+        run_check hs (prefix_lines_aligned cx p side n rights al) s =
+          Some (Some (failure_label_aligned cx n rights al), t)
+    | _ => False
+    end.
+Proof.
+  intros n N L E F P O.
+  destruct (flight_load_correct cx s p a base hs L E F P)
+    as [u [Run [A [B [D [M G]]]]]].
+  unfold prefix_lines_aligned. rewrite !run_check_app, Run.
+  set (next := fun i => hs (List.length (flight_load cx (Tmp p)) + i)%nat).
+  assert (Kept : forall t, check_keeps u t ->
+      scratch_only s t /\ bytes t = bytes s /\ get_reg S64 RAX t = a /\
+      get_reg S64 RCX t = base).
+  { intros t [T [U V]]. split.
+    - split; [now rewrite U|]. intros g X Y Z. now rewrite V, G by assumption.
+    - split; [now rewrite T|]. split; unfold get_reg; rewrite V by discriminate; assumption. }
+  destruct O as [|base r ro side H R Payload Prior].
+  - destruct (null_check_fails cx (mkKind n (rights_write rights) al) u B next)
+      as [t [J K]].
+    destruct (Kept t K) as [S [T [V W]]].
+    exists t. exact (conj S (conj T (conj V (conj W J)))).
+  - destruct (aligned_decides cx u m a base r ro side n rights al A
+      (header_reloaded _ _ _ _ _ D M B H) R N Prior) as [pass [C Dec]].
+    destruct (Dec next) as [t [J K]].
+    destruct (Kept t K) as [S [T [V W]]]. exists t.
+    split; [exact S|]. split; [exact T|]. split; [exact V|]. split; [exact W|].
+    destruct (access_res m a (object_cap base ro) n rights al)
+      as [[[]|why|why]|] eqn:Acc; try discriminate C;
+      injection C as <-.
+    + split; [exact J|]. apply (payload_ready cx t m base r).
+      * unfold payload. rewrite T, (proj1 S), (proj2 S RBP) by discriminate. exact Payload.
+      * exact (access_bounds _ _ _ _ _ _ _ _ R Acc).
+    + exact J.
+Qed.
+
+(** Integer accesses with byte alignment cannot fail their alignment
+    test. Their proofs only need the address in `%rax` after the
+    check, since the instruction never uses the lower bound. *)
+Definition scalar_check side n rights := aligned_check side n rights 1.
+
+(** Unfolding the scalar prefix exposes the two lists of lines
+    that the proofs of [inst_lines] join to the access. *)
+Definition prefix_lines cx p side n rights :=
+  Eval cbv beta delta [prefix_lines_aligned] in prefix_lines_aligned cx p side n rights 1.
+
+Definition failure_label cx n rights := failure_label_aligned cx n rights 1.
+
 Theorem checked_prefix cx s m p a base c side z rights hs :
   let n := Z.of_nat (size_bytes z) in
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
@@ -160,32 +224,10 @@ Theorem checked_prefix cx s m p a base c side z rights hs :
     end.
 Proof.
   intros n L E F P O.
-  destruct (flight_load_correct cx s p a base hs L E F P)
-    as [u [Run [A [B [D [M G]]]]]].
-  unfold prefix_lines. rewrite !run_check_app, Run.
-  set (next := fun i => hs (List.length (flight_load cx (Tmp p)) + i)%nat).
-  assert (Kept : forall t, check_keeps u t ->
-      scratch_only s t /\ bytes t = bytes s /\ get_reg S64 RAX t = a).
-  { intros t [T [U V]]. split.
-    - split; [now rewrite U|]. intros g X Y Z. now rewrite V, G by assumption.
-    - split; [now rewrite T|]. unfold get_reg. rewrite V by discriminate. exact A. }
-  destruct O as [|base r ro side H R Payload Prior].
-  - destruct (null_check_fails cx (mkKind n (rights_write rights) 1) u B next)
-      as [t [J K]].
-    destruct (Kept t K) as [S [T V]]. exists t. exact (conj S (conj T (conj V J))).
-  - assert (N : supported_check n 1) by (split; [destruct z; cbv; easy|auto]).
-    destruct (scalar_decides cx u m a base r ro side n rights A
-      (header_reloaded _ _ _ _ _ D M B H) R N Prior) as [pass [C Dec]].
-    destruct (Dec next) as [t [J K]].
-    destruct (Kept t K) as [S [T V]]. exists t. split; [exact S|].
-    split; [exact T|]. split; [exact V|].
-    destruct (access_res m a (object_cap base ro) n rights 1)
-      as [[[]|why|why]|] eqn:Acc; try discriminate C;
-      injection C as <-.
-    + split; [exact J|]. apply (payload_ready cx t m base r).
-      * unfold payload. rewrite T, (proj1 S), (proj2 S RBP) by discriminate. exact Payload.
-      * exact (access_bounds _ _ _ _ _ _ _ R Acc).
-    + exact J.
+  assert (N : supported_check n 1) by (split; [destruct z; cbv; easy|auto]).
+  destruct (checked_prefix_aligned cx s m p a base c side z rights 1 hs N L E F P O)
+    as [t [S [T [A [_ J]]]]].
+  exists t. exact (conj S (conj T (conj A J))).
 Qed.
 
 (** ## Finding the pair in the IR
@@ -194,12 +236,15 @@ Qed.
     that names its proof. For a half check an extra argument names
     the earlier proof that justified dropping a comparison. *)
 
-Definition scalar_test p q earlier side n rights :=
-  Let q A (scalar_check side n rights)
+Definition aligned_test p q earlier side n rights al :=
+  Let q A (aligned_check side n rights al)
     (match side with
      | None => Tmp p :: nil
      | Some _ => Tmp earlier :: Tmp p :: nil
      end).
+
+Definition scalar_test p q earlier side n rights :=
+  aligned_test p q earlier side n rights 1.
 
 (** For either kind of check, the fusion pass consumes the load
     and records the pointer that supplied its address. *)
@@ -210,7 +255,7 @@ Lemma fuse_scalar_load p q earlier side z d k t rest :
   Some (FFused (scalar_check side n Read) (ALoad d k t 0 (AtValue (Tmp p))), true).
 Proof.
   intro n. destruct side;
-    cbn [Fuse.fused_inst scalar_test scalar_check Fuse.proven_access];
+    cbn [Fuse.fused_inst scalar_test aligned_test aligned_check Fuse.proven_access];
     unfold name_eqb; rewrite term_eqb_refl; destruct k, z; reflexivity.
 Qed.
 
@@ -223,6 +268,33 @@ Lemma fuse_scalar_store p q earlier side z w v rest :
   Some (FFused (scalar_check side n Write) (AStore w 0 v (AtValue (Tmp p))), true).
 Proof.
   intro n. destruct side;
-    cbn [Fuse.fused_inst scalar_test scalar_check Fuse.proven_access];
+    cbn [Fuse.fused_inst scalar_test aligned_test aligned_check Fuse.proven_access];
     unfold name_eqb; rewrite term_eqb_refl; destruct z; reflexivity.
+Qed.
+
+(** The check that precedes a pointer load covers one aligned
+    pointer. Fusion preserves the choice between the ordinary
+    heap protocol and the atomic helper. *)
+Lemma fuse_pointer_load p q earlier side d es rest :
+  es = load_effects \/ es = Validate.atomic_load_effects ->
+  Fuse.fused_inst (aligned_test p q earlier side 8 Read 8)
+    (Let d P (RawLoadPointer 0 es) (Tmp q :: nil) :: rest) =
+  Some (FFused (aligned_check side 8 Read 8) (ALoadPointer d 0 es (AtValue (Tmp p))), true).
+Proof.
+  intros [-> | ->]; destruct side;
+    cbn [Fuse.fused_inst aligned_test aligned_check Fuse.proven_access];
+    unfold name_eqb; rewrite term_eqb_refl; reflexivity.
+Qed.
+
+(** The store keeps the pointer value and all the steps that
+    update the object's [[aux]] data or call the atomic helper. *)
+Lemma fuse_pointer_store p q earlier side v es rest :
+  es = Validate.store_effects \/ es = Validate.atomic_store_effects ->
+  Fuse.fused_inst (aligned_test p q earlier side 8 Write 8)
+    (RawStorePointer 0 v (Tmp q) es :: rest) =
+  Some (FFused (aligned_check side 8 Write 8) (AStorePointer 0 v (AtValue (Tmp p)) es), true).
+Proof.
+  intros [-> | ->]; destruct side;
+    cbn [Fuse.fused_inst aligned_test aligned_check Fuse.proven_access];
+    unfold name_eqb; rewrite term_eqb_refl; reflexivity.
 Qed.

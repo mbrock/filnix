@@ -73,4 +73,7 @@ Amd64RawStore.v
 Amd64Access.v
 Amd64Fused.v
 Amd64AccessExamples.v
+Amd64Flow.v
+Amd64PointerCheck.v
+Amd64Reload.v
 Extract.v

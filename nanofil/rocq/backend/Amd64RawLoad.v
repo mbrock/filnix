@@ -8,7 +8,7 @@ From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory.
 From Nanofil Require Ops.
 From Backend Require Import Asm Plan Layout EmitOps EmitInst Amd64Word
-  Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Frame Amd64Checks.
+  Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Frame Amd64Checks Amd64Flight.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -79,18 +79,7 @@ Lemma save_rax cx d off s hs :
       (write_at S64 (bytes s) (slot_address off s) (get_reg S64 RAX s)) s).
 Proof.
   intros Layout Enc Slot Frame.
-  unfold slot_store, with_slot. rewrite Slot.
-  assert (I : decode_line (ins "mov" "q" [reg "rax"; mem (-off) "rbp"]) =
-              Some (IStore S64 RAX (slot_operand off))).
-  { change (decode_move S64 (reg "rax") (mem (-off) "rbp") =
-            Some (IStore S64 RAX (slot_operand off))).
-    unfold decode_move. rewrite (slot_operand_decodes cx _ _ Layout Enc Slot).
-    reflexivity. }
-  cbn [run_check check_step ins]. rewrite I.
-  cbn [step].
-  rewrite (slot_effective_address cx _ _ _ Layout Frame Slot),
-          (slot_accessible cx _ _ S64 s Layout Frame Slot).
-  reflexivity.
+  exact (slot_store_word cx s (KTmp d) off "rax" RAX hs Layout Enc Frame Slot eq_refl).
 Qed.
 
 (** The first move uses the old value of `%rax` as its address

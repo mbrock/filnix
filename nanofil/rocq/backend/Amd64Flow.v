@@ -1,0 +1,304 @@
+(** A pointer access can jump over several instructions and resume at
+    a local label. For example, when an object has no [[aux]] array,
+    the code skips the shadow load and supplies a null [[lower]].
+    The access check can also jump out to the failure block.
+
+    We follow forward jumps within one emitted instruction. A target
+    that does not occur in the remaining lines is an exit. The result
+    records that exit, the machine state and the calls to the runtime
+    in execution order. Each call records the state just before it. *)
+
+From Stdlib Require Import String Ascii ZArith List Bool Lia.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Checks.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+(** ## Runtime calls and additional operands
+
+    A linked program has addresses for external data and implementations
+    of the runtime helpers. We take both as inputs so that a proof must
+    state what it needs from a helper, including what survives a call. *)
+
+(** The linker resolves a symbol to its address. A helper takes the
+    machine at the call site and returns the state after the call.
+    A missing symbol or a call that does not return gives no result. *)
+Record linkage := mkLinkage {
+  symbol_address : string -> option Z;
+  call_helper : string -> machine -> option machine
+}.
+
+Definition no_helpers := mkLinkage (fun _ => None) (fun _ _ => None).
+Definition calls := list (string * machine).
+Definition flow_result := option (option string * machine * calls).
+
+(** An indexed operand adds a byte offset to a base. The processor
+    cannot use the stack pointer as the index in this addressing mode. *)
+Definition indexed_address (d : lit) (b i : string) (s : machine) : option Z :=
+  match memory_operand (OMem d b), sized_register S64 (reg i) with
+  | Some a, Some x =>
+      if gpr_eqb x RSP then None
+      else Some (wrap S64 (effective_address a s + get_reg S64 x s))
+  | _, _ => None
+  end.
+
+(** The two moves through a shadow array check the mapping at the
+    computed address. A load reads its index before it overwrites the
+    destination, even when both names denote the same register. *)
+Definition indexed_move (write : bool) (d : lit) (b i r : string) (s : machine)
+    : flow_result :=
+  match indexed_address d b i s, sized_register S64 (reg r) with
+  | Some a, Some x =>
+      if accessible S64 a s then
+        let t := if write then set_bytes (write_at S64 (bytes s) a (get_reg S64 x s)) s
+                 else set_reg S64 x (read_at S64 (bytes s) a) s in
+        Some (None, t, [])
+      else None
+  | _, _ => None
+  end.
+
+(** The marking flag lives at a symbol whose address the code gets
+    from the global offset table. A call to an atomic helper also
+    records the address of the source location in the frame. *)
+Definition symbolic_address (rt : linkage) (name dst : string) (s : machine)
+    : flow_result :=
+  match symbol_address rt name, sized_register S64 (reg dst) with
+  | Some a, Some x => Some (None, set_reg S64 x a s, [])
+  | _, _ => None
+  end.
+
+(** These forms extend the straight-line and check instructions.
+    An unknown line, a mismatched operand or an unmapped read or
+    write stops the execution. *)
+Definition extra_step (rt : linkage) (h : havoc) (l : line) (s : machine) : flow_result :=
+  match l with
+  | Label (LSym _) => Some (None, s, [])
+  | Ins "jmp" None [OSym (ELit (LSym dst))] => Some (Some dst, s, [])
+  | Ins "mov" (Some "q") [OMemIndex d b i; OReg r] => indexed_move false d b i r s
+  | Ins "mov" (Some "q") [OReg r; OMemIndex d b i] => indexed_move true d b i r s
+  | Ins "lea" (Some "q") [OMem d b; OReg r] =>
+      match memory_operand (OMem d b), sized_register S64 (reg r) with
+      | Some a, Some x => Some (None, set_reg S64 x (effective_address a s) s, [])
+      | _, _ => None
+      end
+  | Ins "lea" (Some "q") [ORip (ELit (LSym name)); OReg r]
+  | Ins "mov" (Some "q") [OGotpcrel (LSym name); OReg r] => symbolic_address rt name r s
+  | Ins "cmp" (Some "l") [OImm (ELit (LInt n)); OMem d b] =>
+      match memory_operand (OMem d b) with
+      | Some a =>
+          let p := effective_address a s in
+          if immediate_fits S32 n && accessible S32 p s then
+            Some (None, set_flags h (binary_flags BCmp S32 (read_at S32 (bytes s) p)
+                                       (wrap S32 n)) s, [])
+          else None
+      | None => None
+      end
+  | Ins "call" None [OPlt (LSym name)] =>
+      match call_helper rt name s with
+      | Some t => Some (None, t, [(name,s)])
+      | None => None
+      end
+  | _ => None
+  end.
+
+Definition flow_step rt h l s :=
+  match check_step h l s with
+  | Some (target, t) => Some (target, t, [])
+  | None => extra_step rt h l s
+  end.
+
+(** ## Forward branches
+
+    A pending target skips instructions until the matching label.
+    Each line has its own independent choice of undefined flags,
+    indexed by its position, including the lines a branch skips. *)
+
+Definition seek (target : string) (l : line) :=
+  match l with
+  | Label (LSym name) => if String.eqb name target then None else Some target
+  | _ => Some target
+  end.
+
+Definition record_calls (before : calls) (out : flow_result) : flow_result :=
+  match out with
+  | Some (label, t, after) => Some (label, t, before ++ after)
+  | None => None
+  end.
+
+Fixpoint forward (rt : linkage) (hs : nat -> havoc) (ls : list line)
+    (target : option string) (s : machine) : flow_result :=
+  match ls with
+  | [] => Some (target, s, [])
+  | l :: rest =>
+      let next := forward rt (fun i => hs (S i)) rest in
+      match target with
+      | Some name => next (seek name l) s
+      | None =>
+          match flow_step rt (hs O) l s with
+          | Some (dst, t, trace) => record_calls trace (next dst t)
+          | None => None
+          end
+      end
+  end.
+
+Definition run_flow rt hs ls s := forward rt hs ls None s.
+
+(** Starting later in a list gives the suffix the same choices of
+    flags it had in the entire list. *)
+Definition advance (hs : nat -> havoc) (ls : list line) :=
+  fun i => hs (List.length ls + i)%nat.
+
+Lemma record_empty out : record_calls [] out = out.
+Proof. destruct out as [[[label t] trace]|]; reflexivity. Qed.
+
+Lemma record_append xs ys out :
+  record_calls xs (record_calls ys out) = record_calls (xs ++ ys) out.
+Proof.
+  destruct out as [[[label t] trace]|]; [cbn [record_calls]; now rewrite app_assoc|reflexivity].
+Qed.
+
+(** Splitting a sequence at an arbitrary point preserves both
+    pending branches and the order of the runtime calls. *)
+Lemma forward_app rt hs xs ys target s :
+  forward rt hs (xs ++ ys) target s =
+  match forward rt hs xs target s with
+  | Some (dst, t, trace) => record_calls trace (forward rt (advance hs xs) ys dst t)
+  | None => None
+  end.
+Proof.
+  revert hs target s. induction xs as [|l xs IH]; intros hs target s.
+  - cbn [app forward]. now rewrite record_empty.
+  - cbn [app forward]. destruct target as [name|].
+    + apply IH.
+    + destruct (flow_step rt (hs O) l s) as [[[dst t] trace]|]; [|reflexivity].
+      rewrite IH. destruct (forward rt (fun i => hs (S i)) xs dst t)
+        as [[[jump u] rest]|]; [apply record_append|reflexivity].
+Qed.
+
+Lemma run_flow_app rt hs xs ys s :
+  run_flow rt hs (xs ++ ys) s =
+  match run_flow rt hs xs s with
+  | Some (dst, t, trace) => record_calls trace (forward rt (advance hs xs) ys dst t)
+  | None => None
+  end.
+Proof. apply forward_app. Qed.
+
+(** A sequence that falls through a check executes unchanged in the
+    larger model, with no helper calls. *)
+Lemma checked_flow rt hs ls s t :
+  run_check hs ls s = Some (None,t) ->
+  run_flow rt hs ls s = Some (None,t,[]).
+Proof.
+  unfold run_flow. revert hs s. induction ls as [|l ls IH]; intros hs s H.
+  - now injection H as ->.
+  - cbn [run_check] in H. cbn [forward]. unfold flow_step.
+    destruct (check_step (hs O) l s) as [[[dst|] u]|] eqn:E;
+      try discriminate H.
+    rewrite record_empty. now apply IH.
+Qed.
+
+(** A jump can skip a suffix if none of its labels defines the
+    target. This is how an access check reaches a failure block
+    outside the fused instruction. *)
+Definition avoids dst ls :=
+  forallb (fun l => match l with
+                    | Label (LSym name) => negb (String.eqb name dst)
+                    | _ => true
+                    end) ls.
+
+Lemma forward_avoids rt hs ls dst s :
+  avoids dst ls = true ->
+  forward rt hs ls (Some dst) s = Some (Some dst,s,[]).
+Proof.
+  unfold avoids. revert hs. induction ls as [|l ls IH]; intros hs H.
+  - reflexivity.
+  - apply andb_true_iff in H as [Head Tail]. cbn [forward].
+    assert (K : seek dst l = Some dst).
+    { destruct l as [[]| | |]; try reflexivity.
+      apply negb_true_iff in Head. unfold seek. now rewrite Head. }
+    rewrite K. now apply IH.
+Qed.
+
+Lemma checked_exit rt hs ls s t dst :
+  run_check hs ls s = Some (Some dst,t) ->
+  avoids dst ls = true ->
+  run_flow rt hs ls s = Some (Some dst,t,[]).
+Proof.
+  unfold run_flow. revert hs s. induction ls as [|l ls IH]; intros hs s H A.
+  - discriminate.
+  - cbn [run_check] in H. apply andb_true_iff in A as [_ Tail].
+    cbn [forward]. unfold flow_step.
+    destruct (check_step (hs O) l s) as [[[name|] u]|] eqn:E; try discriminate H;
+      rewrite record_empty.
+    + injection H as -> ->. now apply forward_avoids.
+    + now apply IH.
+Qed.
+
+(** Two segments that execute in succession contribute their calls
+    in the same order as their lines. *)
+Lemma flow_continue rt hs xs ys s t u events more dst :
+  run_flow rt hs xs s = Some (None,t,events) ->
+  run_flow rt (advance hs xs) ys t = Some (dst,u,more) ->
+  run_flow rt hs (xs ++ ys) s = Some (dst,u,events ++ more).
+Proof.
+  intros X Y. rewrite run_flow_app, X. unfold run_flow in Y. now rewrite Y.
+Qed.
+
+Lemma flow_exit rt hs xs ys s t events dst :
+  run_flow rt hs xs s = Some (Some dst,t,events) ->
+  avoids dst ys = true ->
+  run_flow rt hs (xs ++ ys) s = Some (Some dst,t,events).
+Proof.
+  intros X Y. rewrite run_flow_app, X, forward_avoids by exact Y.
+  cbn [record_calls]. now rewrite app_nil_r.
+Qed.
+
+(** ## Local labels
+
+    The emitter prefixes a local label with the function, block and
+    instruction index. Two branches in the same instruction can
+    therefore compare the final tags alone. *)
+
+Lemma label_prefix prefix x y :
+  String.eqb (String.append prefix x) (String.append prefix y) = String.eqb x y.
+Proof.
+  induction prefix as [|c prefix IH]; [reflexivity|].
+  cbn [String.append String.eqb]. now rewrite Ascii.eqb_refl.
+Qed.
+
+Lemma local_label_eqb cx b index x y :
+  String.eqb (local_label cx b index x) (local_label cx b index y) = String.eqb x y.
+Proof. unfold local_label. now repeat rewrite label_prefix. Qed.
+
+(** Failure labels end with the alignment. The local labels of a
+    pointer access end in a letter, regardless of the block name. *)
+Fixpoint last_char (s : string) :=
+  match s with
+  | EmptyString => None
+  | String c rest =>
+      match last_char rest with None => Some c | Some x => Some x end
+  end.
+
+Lemma last_char_append s t c :
+  last_char t = Some c -> last_char (String.append s t) = Some c.
+Proof.
+  intro H. induction s as [|x s IH]; [exact H|].
+  cbn [String.append last_char]. now rewrite IH.
+Qed.
+
+Lemma local_not_failure cx b index tag write c :
+  last_char tag = Some c -> c <> "8"%char ->
+  String.eqb (local_label cx b index tag)
+    (check_fail_label cx (mkKind 8 write 8)) = false.
+Proof.
+  intros Last Diff. apply String.eqb_neq. intro H.
+  assert (End : last_char (local_label cx b index tag) = Some c).
+  { unfold local_label. repeat apply last_char_append. exact Last. }
+  rewrite H in End.
+  assert (Digit : last_char (check_fail_label cx (mkKind 8 write 8)) = Some "8"%char).
+  { unfold check_fail_label. do 2 apply last_char_append.
+    destruct write; reflexivity. }
+  congruence.
+Qed.
