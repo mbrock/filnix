@@ -119,7 +119,11 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AuditDecodedRange Amd64AuditPointerSpill Amd64AuditLoadedGuard Amd64AuditLoadedRead \
   Amd64AuditPointerSelected Amd64AuditPointerSafety Amd64AuditContracts \
   Amd64AuditContractReport Amd64AuditContractExamples Amd64AuditContractSafety \
-  Amd64AuditOptimized Amd64AuditDerefPlan Amd64AuditDerefCheck Amd64AuditDerefRun \
+  Amd64AuditOptimized \
+  Amd64FipStack Amd64FipPush Amd64FipFacts Amd64FipCheck \
+  Amd64FipModel Amd64FipVisits Amd64FipSafety Amd64FipCatalogue \
+  Amd64FipCompiler Amd64FipRun Amd64FipExamples Amd64FipCaller \
+  Amd64AuditDerefPlan Amd64AuditDerefCheck Amd64AuditDerefRun \
   Amd64AuditDerefCompiler Amd64AuditDerefInfer Amd64AuditDerefExamples \
   Amd64AuditDerefCaller Amd64AuditDerefAuthority Amd64AuditBlocked Amd64AuditDerefRuns \
   Amd64AuditGuardArrival Amd64AuditDerefDecision Amd64AuditDerefGrant \
