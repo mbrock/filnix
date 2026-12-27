@@ -134,4 +134,13 @@ Amd64AllocatedSpill.v
 Amd64Survives.v
 Amd64FlightAdd.v
 Amd64FlightPair.v
+Amd64AllocatedOrigin.v
+Amd64PanicLink.v
+Amd64Poll.v
+Amd64AllocatedPool.v
+Amd64AllocatedFrame.v
+Amd64AllocatedDefs.v
+Amd64ProofSources.v
+Amd64ProofMaps.v
+Amd64ProofPrefix.v
 Extract.v

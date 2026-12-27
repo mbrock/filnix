@@ -7,7 +7,8 @@
 From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Maps Cfg.
 From Backend Require Import Text Asm Plan Abi Layout EmitInst Emit Regs RegsProof
-  Amd64Access Amd64Callee Amd64AllocatedState.
+  Amd64Access Amd64Callee Amd64AllocatedState Amd64Frame Amd64Layout
+  Amd64AllocatedLayout.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -169,26 +170,45 @@ Proof. unfold share_param_lowers. destruct (fold_left _ _ _); reflexivity. Qed.
 
 Definition entry_plan f p := share_param_lowers (map snd (body_params f)) p.
 
-(** A body that reaches a call always has a linked frame. Its
-    context assigns callee-saved registers to the operands that
-    the call might otherwise clobber. *)
-Theorem allocated_body_survives sy f p code :
+(** Both entry sequences use the same registers and offsets. The
+    choice to link the frame changes only the flag in the context. *)
+Definition context_selection sy f p rc :=
+  let '(tm,cm,names,_) := number_func_blocks (fn_blocks f)
+    (number_params (body_params f) (nm_empty, ZMap.empty class, [], O)) in
+  let ebs := allocated_blocks p in
+  let bm := number_eblocks_labels ebs O nm_empty in
+  let params := names_to_tids tm (map snd (body_params f)) in
+  exists rm, allocate_regs cm (nm_find FrameSlots.va_snapshot tm) params
+               (eblocks_to_r_acc tm bm O ebs []) = Some rm /\
+    let built := build_rctx (entry_plan f p) (rev' names) cm rm in
+    rc = mkRCtx (rc_cx built) (rc_reg built) (rc_class built) (rc_saves built)
+                (rc_framed rc) sy.
+
+Theorem allocated_body_choice sy f p code :
   function_code_allocated sy f p = Some code ->
   exists rc pre gap post,
+    context_selection sy f p rc /\
     code = pre ++ rentry_lines rc (entry_plan f p) ++
            reblocks_lines_acc rc (allocated_blocks p) [] ++ gap ++
            flat_map (rcheck_fail_block rc) (access_check_kinds (pl_blocks p)) ++ post /\
+    (locals_sized p -> slots_laid_out (rc_cx rc) /\ origin_layout (rc_cx rc)) /\
     reads_survive rc (allocated_blocks p) /\
     ((forall ctx, lines_reach_safepoint (reblocks_lines_acc ctx (allocated_blocks p) []) = true)
       -> rc_framed rc = true).
 Proof.
   pose proof (function_numbered f) as Numbered.
   unfold function_code_allocated. cbn zeta.
-  destruct (number_func_blocks _ _) as [[[tm cm] names] count].
+  destruct (number_func_blocks _ _) as [[[tm cm] names] count] eqn:Number.
   destruct Numbered as [_ [_ [_ Lookup]]].
   rewrite blocks_shared. fold (allocated_blocks p).
   destruct (allocate_regs _ _ _ _) as [rm|] eqn:Allocated; [|discriminate].
   destruct (if lines_reach_safepoint _ then _ else _) as [rc body] eqn:Choice.
+  assert (Layout : locals_sized p -> slots_laid_out (rc_cx rc) /\ origin_layout (rc_cx rc)).
+  { intro Locals.
+    assert (Sized : locals_sized (entry_plan f p)).
+    { unfold entry_plan, share_param_lowers. destruct (fold_left _ _ _); exact Locals. }
+    pose proof (allocated_frame_layout _ (rev' names) cm rm Sized) as Parts.
+    destruct (lines_reach_safepoint _) in Choice; injection Choice as <- _; exact Parts. }
   assert (Pick : rc_reg rc = build_name_reg_map (rev' names) O rm nm_empty /\
                  body = reblocks_lines_acc rc (allocated_blocks p) []).
   { destruct (lines_reach_safepoint _) in Choice; injection Choice as <- <-;
@@ -203,6 +223,9 @@ Proof.
   assert (Reads : reads_survive rc (allocated_blocks p)).
   { exact (numbered_reads_survive _ _ _ _ _ _ _ _ (Lookup rm) Reg
              (allocate_regs_valid _ _ _ _ _ Allocated)). }
+  assert (Selected : context_selection sy f p rc).
+  { unfold context_selection. rewrite Number. exists rm. split; [exact Allocated|].
+    destruct (lines_reach_safepoint _) in Choice; injection Choice as <- _; reflexivity. }
   exists rc. rewrite !app_assoc.
   match goal with
   | |- context [?start ++ rentry_lines rc _] => exists start; generalize start
@@ -212,7 +235,29 @@ Proof.
   | |- context [((_ ++ ?exit) ++ ?restore) ++ flat_map (rcheck_fail_block rc) _] =>
       exists (exit ++ restore)
   end.
-  rewrite <- !app_assoc. eexists. split; [reflexivity|now split].
+  rewrite <- !app_assoc. eexists. split; [exact Selected|].
+  split; [reflexivity|]. split; [exact Layout|now split].
+Qed.
+
+(** A body that reaches a call always has a linked frame. Its
+    context assigns callee-saved registers to the operands that
+    the call might otherwise clobber. When the plan gives each
+    local a nonnegative size, the same context also keeps the
+    slots above the origin. *)
+Theorem allocated_body_survives sy f p code :
+  function_code_allocated sy f p = Some code ->
+  exists rc pre gap post,
+    code = pre ++ rentry_lines rc (entry_plan f p) ++
+           reblocks_lines_acc rc (allocated_blocks p) [] ++ gap ++
+           flat_map (rcheck_fail_block rc) (access_check_kinds (pl_blocks p)) ++ post /\
+    (locals_sized p -> slots_laid_out (rc_cx rc) /\ origin_layout (rc_cx rc)) /\
+    reads_survive rc (allocated_blocks p) /\
+    ((forall ctx, lines_reach_safepoint (reblocks_lines_acc ctx (allocated_blocks p) []) = true)
+      -> rc_framed rc = true).
+Proof.
+  intro Compiled.
+  destruct (allocated_body_choice _ _ _ _ Compiled) as [rc [pre [gap [post [_ Body]]]]].
+  exists rc, pre, gap, post. exact Body.
 Qed.
 
 (** The line emitter accumulates instructions and blocks in reverse
@@ -358,12 +403,14 @@ Theorem allocated_instruction_survives sy f p code b pi :
   exists rc i pre mid post,
     code = pre ++ rentry_lines rc (entry_plan f p) ++ mid ++
            reinst_lines rc (pb_label b) (EPlain i pi) ++ post /\
+    (locals_sized p -> slots_laid_out (rc_cx rc) /\ origin_layout (rc_cx rc)) /\
     (forall x, In x (pinst_uses pi) -> survives_call rc x) /\
     ((forall ctx, lines_reach_safepoint (reinst_lines ctx (pb_label b) (EPlain i pi)) = true)
       -> rc_framed rc = true).
 Proof.
   intros Run Block Inst Call.
-  destruct (allocated_body_survives _ _ _ _ Run) as [rc [start [gap [end_ [-> [Reads Frame]]]]]].
+  destruct (allocated_body_survives _ _ _ _ Run)
+    as [rc [start [gap [end_ [-> [Layout [Reads Frame]]]]]]].
   set (reads := plan_read_counts_acc (pl_blocks p) nm_empty).
   destruct (kept_block_instruction reads b pi Call Inst) as [i [Label At]].
   pose proof (selected_block_in p b Block) as B.
@@ -371,7 +418,7 @@ Proof.
   exists rc, i, start, pre, (post ++ gap ++
     flat_map (rcheck_fail_block rc) (access_check_kinds (pl_blocks p)) ++ end_). split.
   - unfold reads in Label. rewrite Label in Body. rewrite Body. now rewrite !app_assoc.
-  - split; [intros x Use; exact (Reads _ _ x B At Call Use)|].
+  - split; [exact Layout|]. split; [intros x Use; exact (Reads _ _ x B At Call Use)|].
     intro Calls. apply Frame. intro ctx.
     destruct (emitted_instruction ctx _ [] _ _ B At) as [left [right Eq]].
     unfold reads in Label. rewrite Label in Eq. rewrite Eq.
@@ -404,7 +451,7 @@ Qed.
 
 (** The selected prologue links a frame. The store can reload the
     destination and the value from preserved registers or spills.
-    The two facts concern the same context and the exact instruction
+    These guarantees concern the same context and the exact instruction
     sequence that occurs in the function. *)
 Theorem allocated_pointer_store_survives sy f p code b side n rights al off v dest effects :
   let pi := PInst (FFused (aligned_check side n rights al)
@@ -415,12 +462,13 @@ Theorem allocated_pointer_store_survives sy f p code b side n rights al off v de
   exists rc i pre mid post,
     code = pre ++ rentry_lines rc (entry_plan f p) ++ mid ++
            reinst_lines rc (pb_label b) (EPlain i pi) ++ post /\
+    (locals_sized p -> slots_laid_out (rc_cx rc) /\ origin_layout (rc_cx rc)) /\
     rc_framed rc = true /\ survives_call rc dest /\ source_survives_call rc v.
 Proof.
   intros pi Run Block Inst Calls.
   destruct (allocated_instruction_survives sy f p code b pi Run Block Inst eq_refl)
-    as [rc [i [pre [mid [post [Eq [Saved Frame]]]]]]].
-  exists rc, i, pre, mid, post. split; [exact Eq|]. split.
+    as [rc [i [pre [mid [post [Eq [Layout [Saved Frame]]]]]]]].
+  exists rc, i, pre, mid, post. split; [exact Eq|]. split; [exact Layout|]. split.
   - apply Frame. intro ctx. now apply pointer_store_calls.
   - split.
     + apply Saved. unfold pi. cbn [pinst_uses finst_uses access_uses].
