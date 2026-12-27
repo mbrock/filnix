@@ -703,7 +703,7 @@ Proof.
     inversion Hstep; subst; clear Hstep.
     eexists; split;
       [unfold step, effective_address, accessible;
-       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine];
+       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine mkMachine];
        rewrite Hsp, Em; reflexivity
       | split; [intro r0; simpl; apply reg_set32_agrees_amd64 | reflexivity]].
   - (* IMov32 root *)
@@ -714,7 +714,7 @@ Proof.
     inversion Hstep; subst; clear Hstep.
     eexists; split;
       [unfold step, effective_address, accessible;
-       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine];
+       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine mkMachine];
        rewrite Hr15, Em; reflexivity
       | split; [intro r0; simpl; apply reg_set32_agrees_amd64 | reflexivity]].
   - (* IAlu32 Add imm *)
@@ -791,7 +791,7 @@ Proof.
     rewrite <- eval_cond_agrees_amd64.
     destruct (gpr_eqb r0 RAX); [| reflexivity].
     unfold merge_reg; rewrite (wrap_small S64 (st_regs s RAX)) by exact (Hwf RAX).
-    pose proof (Hwf RAX) as Hrax; unfold to_amd64_machine in Hrax; cbn [regs] in Hrax.
+    pose proof (Hwf RAX) as Hrax; unfold to_amd64_machine in Hrax; cbn [regs mkMachine] in Hrax.
     pose proof (Z.mod_pos_bound (st_regs s RAX) 256 ltac:(lia)) as Hm.
     pose proof (Z.div_mod (st_regs s RAX) 256 ltac:(lia)) as Hdm.
     unfold wrap; replace (size_modulus S8) with 256 by reflexivity.
@@ -812,7 +812,7 @@ Proof.
     inversion Hstep; subst; clear Hstep.
     eexists; split;
       [unfold step, effective_address, accessible;
-       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine];
+       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine mkMachine];
        rewrite Hsp, Em; reflexivity
       | split; reflexivity].
   - (* IStoreRoot32 reg *)
@@ -822,7 +822,7 @@ Proof.
     inversion Hstep; subst; clear Hstep.
     eexists; split;
       [unfold step, effective_address, accessible;
-       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine];
+       cbn [size_bytes address_base address_displacement bytes mapped to_amd64_machine mkMachine];
        rewrite Hr15, Em; reflexivity
       | split; reflexivity].
   - (* IMovR14Rdi *)
