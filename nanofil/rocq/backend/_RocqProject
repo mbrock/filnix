@@ -234,4 +234,9 @@ Amd64PointerCasPair.v
 Amd64CmpXchgExamples.v
 Amd64CmpXchgReached.v
 Amd64PointerCasExamples.v
+Amd64CmpXchgFlight.v
+Amd64PointerCasWitness.v
+Amd64ProcedureLoop.v
+Amd64ProcedureLoopExamples.v
+Amd64ProcedureFlow.v
 Extract.v

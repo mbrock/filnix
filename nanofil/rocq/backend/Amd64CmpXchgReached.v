@@ -1,8 +1,9 @@
 (** A running frame identifies the checked [[cas|compare-and-exchange]]
     in its source block. We recover the integer width from validation
     and the result's home from the allocator. We then execute the
-    corresponding lines in the compiled function when the selector
-    keeps the pointer calculation separate from the check. *)
+    corresponding lines in the compiled function. The machine
+    either reloads the checked pointer or computes its address
+    from the inputs of a fused pointer calculation. *)
 
 From Stdlib Require Import List ZArith Bool.
 From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Walk Runtime Single Chain.
@@ -11,7 +12,8 @@ From Backend Require Import Asm Plan Abi Layout Regs EmitInst Amd64Word Amd64Mem
   Amd64Machine Amd64Frame Amd64Checks Amd64Access Amd64Flow Amd64IR Amd64Pair
   Amd64Lowering Amd64AllocatedHome Amd64AllocatedLoad Amd64AllocatedState
   Amd64AllocatedChoice Amd64AllocatedClasses Amd64AllocatedDestination Amd64Survives
-  Amd64SelectedAccess Amd64ReachedInteger Amd64CmpXchg Amd64CmpXchgPair.
+  Amd64SelectedAccess Amd64CheckedSlice Amd64HalfReach Amd64ReachedInteger
+  Amd64Guarded Amd64FlightGuard Amd64CmpXchg Amd64CmpXchgPair Amd64CmpXchgFlight.
 From Backend Require Fuse.
 Import ListNotations.
 Import InterpHull.P.I.RM.
@@ -66,8 +68,10 @@ Qed.
 
     We compare the next two interpreter steps with the exact
     instruction sequence inside the allocated function. The
-    machine must carry the pointer and the frame at this point.
-    Only the successful path needs values for the two inputs. *)
+    interpreter has already computed the address. For a reload
+    or a fused copy, addition or subtraction, [setup_inputs]
+    describes the homes the machine needs to obtain that address.
+    Other expressions can supply the effect of their setup directly. *)
 
 Theorem reached_integer_cas md globals main args initial m fuel s0 cfg s l rest j
     p q earlier side n rights al d t k expect new sy pl code :
@@ -80,15 +84,18 @@ Theorem reached_integer_cas md globals main args initial m fuel s0 cfg s l rest 
   checked_module md -> In (IFunc main) md -> call_frame main args = Some initial ->
   InterpRuntime.ready s0 m -> mreachable ge (mkConfig initial [] m fuel,s0) (cfg,s) ->
   fr_doomed fr = None -> fr_at fr = Exec l (test :: raw :: rest) j ->
-  t <> CasP -> requires_separate (plan_reads pl) p side ac ->
+  t <> CasP ->
   lower_function sy (fr_fn fr) = Some pl -> function_code_allocated sy (fr_fn fr) pl = Some code ->
-  at_reached_access sy cfg pl code l side n rights al ac (fun rc lines =>
+  exists b, In b (fn_blocks (fr_fn fr)) /\ b_label b = l /\
+  at_access sy (fr_fn fr) pl code b side n rights al ac (fun rc ei lines =>
     let cx := rc_cx rc in
     let mem := c_mem cfg in
-    exists loc z, key_pm_loc rc (KTmp d) = Some loc /\ integer_cas t k = Some z /\
+    exists loc z setup, key_pm_loc rc (KTmp d) = Some loc /\ integer_cas t k = Some z /\
+    lines = (setup ++ guard_lines cx side n rights al) ++ rraw_cas rc t k d expect new /\
     forall rt hs u a base c live ev nv,
       lookup p e = Some (WPtr (mkPtr a c)) ->
-      frame_encodable cx -> frame_placed cx u -> allocated_pointer rc u p a base ->
+      frame_encodable cx -> frame_placed cx u ->
+      (setup_inputs rc u p ei a base \/ setup_run rt hs setup u a base) ->
       heap_operand cx u mem a n base c None ->
       let e' := put q (WPtr (mkPtr a c)) e in
       (access_res mem a c n rights al = Some ok ->
@@ -100,42 +107,42 @@ Theorem reached_integer_cas md globals main args initial m fuel s0 cfg s l rest 
       let val := cas_value t k old in
       let out := put d (WInt val) e' in
       let mem' := if hit then store_bytes mem a size nv else mem in
-      let data := cas_bytes_after z (bytes u) a hit nv in
       agree (access_res mem a c n rights al) (two_steps ge cfg)
         (run_flow rt hs lines u) u (failure_label_aligned cx n rights al)
         (at_code cfg l rest j out mem')
-        (fun v trace => trace = [] /\ flags v ZF = hit /\ mapped v = mapped u /\
-           home_written rc (set_bytes data u) v d loc val /\
-           allocated_represents rc (allocated_after rc live d) out v /\
-           read_at z (bytes v) a = (if hit then wrap z nv else old) /\
-           (forall x, x < regs u RBP - cx_size cx \/ regs u RBP <= x ->
-              bytes u x = m_bytes mem x -> bytes v x = m_bytes mem' x) /\
-           forall g, g <> RAX -> g <> RCX -> g <> RDX -> outside_register g loc ->
-             regs v g = regs u g)).
+        (cas_observation rc live u mem d loc z a nv old hit val out mem')).
 Proof.
-  intros ge fr e test raw ac Md Main Call Ready Run Clear At Int Separate Lower Emit.
+  intros ge fr e test raw ac Md Main Call Ready Run Clear At Int Lower Emit.
   assert (Select : Fuse.proven_access Fuse.Heap raw q (AtValue (Tmp p)) = Some ac).
   { cbn [raw Fuse.proven_access]. unfold name_eqb. rewrite term_eqb_refl. destruct k; reflexivity. }
   destruct (reached_position md globals main args initial m fuel s0 cfg s l _ j
-    Md Main Call Ready Run At) as [Fn [b [pos [Block [_ [Here _]]]]]].
+    Md Main Call Ready Run At) as [Fn [b [pos [Block [Label [Here _]]]]]].
   assert (Member : In raw (b_insts b)).
   { rewrite <- (firstn_skipn pos (b_insts b)). apply in_or_app. right.
     rewrite Here. right. now left. }
   destruct (validated_cas_width _ _ _ _ _ _ _ _ _ (proj1 Md) Fn Block Member Int) as [K [z Width]].
-  refine (reached_separate md globals main args initial m fuel s0 cfg s l rest j
-    p q earlier side n rights al raw ac (Validate.XCas t) Write sy pl code _
-    Md Main Call Ready Run Clear At _ Select eq_refl eq_refl Separate Lower Emit _).
+  exists b. split; [exact Block|]. split; [exact Label|].
+  refine (proj2 (proj2 (checked_slice sy md (fr_fn fr) pl code b pos raw rest p q earlier
+    side n rights al ac (Validate.XCas t) Write _ Md Fn Block Here _ Select eq_refl Lower Emit _))).
   - destruct k; reflexivity.
-  - intros rc i Context _ Slots N Cover Inputs cx mem.
+  - intros rc body ei Context Slots _ N Cover Choice cx mem. rewrite Label.
+    destruct (selected_setup rc l _ _ _ p side n rights al ac eq_refl Choice)
+      as [setup [i [Lines Setup]]].
     destruct (selected_integer_destination _ _ _ _ _ _ _ _ _ _ (proj1 Md) Fn Lower
                 Context Block Member K) as [_ [loc [Home Class]]].
-    exists loc, z. split; [exact Home|]. split; [exact Width|].
+    exists loc, z, setup. split; [exact Home|]. split; [exact Width|]. split; [exact Lines|].
     intros rt hs u a base c live ev nv Ptr E F P Heap e' Good.
-    destruct (Inputs u a base c Ptr Heap) as [Env Operand].
-    refine (Amd64ReachedInteger.current_pair ge cfg l rest j p q earlier side n rights al
-      raw ac rt hs rc i u _ _ _ _ _ Clear At N Select eq_refl _).
-    refine (allocated_cas_pair ge cfg l rest j e mem p q earlier side d rt hs rc i u
-      a base c live loc t k z expect new ev nv n rights al Width N Cover Env Slots E F P Operand _).
+    destruct (reached_test_inputs md globals main args initial m fuel s0 cfg s l p q earlier
+      side n rights al (raw :: rest) j a c cx u base Md Main Call Ready Run Clear At Ptr Heap)
+      as [Env Operand].
+    assert (Go : setup_run rt hs setup u a base).
+    { destruct P as [Homes|Direct]; [exact (Setup rt hs u a base Slots E F Homes)|exact Direct]. }
+    rewrite Lines.
+    pose proof (setup_cas_correct ge cfg l rest j e mem p q earlier side d rt hs rc setup u
+      a base c live loc t k z expect new ev nv n rights al Width N Cover Env Slots E F Go Operand)
+      as Agree.
+    cbv zeta in Agree. fold test raw in Agree. unfold mem, e, fr in Agree.
+    rewrite (current_code cfg _ _ _ Clear At) in Agree. apply Agree.
     intro Pass. destruct (Good Pass) as [Rep [X [Y [V New]]]].
     exact (conj Rep (conj X (conj Y (conj V (conj New (conj Home Class)))))).
 Qed.

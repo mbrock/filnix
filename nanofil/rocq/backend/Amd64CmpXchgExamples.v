@@ -122,3 +122,58 @@ Example exchange_bad_operands h :
   flow_step no_helpers h (ins "lock cmpxchg" "b" [reg "cx"; mem (-8) "rbp"]) s = None /\
   flow_step no_helpers h (ins "lock cmpxchg" "l" [reg "ecx"; reg "edx"]) s = None.
 Proof. vm_compute. repeat split. Qed.
+
+(** ## A fused address calculation
+
+    Adding eight to the incoming pointer reaches the last word
+    of the object. The selector combines that addition with the
+    check and the exchange. The replacement needs an immediate
+    wider than 32 bits. *)
+
+Module IndexedExchange.
+Import IRNotation.
+
+Definition exchange_last :=
+  ir_fn{ "export" "exchange_last"(P %"p") -> (RClass L) {
+    @"entry":
+      %"v" = %"p" +p #8;
+      %"r" : A = (Check 0 8 Write 8) %"v";
+      %"y" : L = (RawCas CasL 0) %"r", #8721, #4294967297
+      => ret %"y"
+  } }.
+
+End IndexedExchange.
+Import IndexedExchange.
+
+Local Definition last_choice :=
+  EFlightFused 0 1 (TAtom "v") Add [FAddress (Tmp (TAtom "p")); FValue (Const 8)]
+    (LowerOf (Tmp (TAtom "p"))) (mkKind 8 true 8)
+    (ACas (TAtom "y") L CasL 0 (AtValue (Tmp (TAtom "v"))) (Const 8721) (Const 4294967297)).
+
+Local Definition last_context :=
+  let slots := nm_of_list [(key_term (KLower (KTmp (TAtom "p"))),40)] in
+  let cx := mkCtx "exchange_last" slots nm_empty 64 56 nm_empty in
+  let homes := nm_of_list [(TAtom "p",HR10); (TAtom "y",HR10)] in
+  mkRCtx cx homes nm_empty [] false (module_symbols [IFunc exchange_last]).
+
+Local Definition last_lines := reinst_lines last_context (TAtom "entry") last_choice.
+
+Example exchange_last_code :
+  Validate.valid [IFunc exchange_last] = Some true /\
+  block_choices exchange_last = [[last_choice]] /\
+  exists pre post,
+    allocated_function exchange_last =
+      Some (pre ++ [label (block_label (rc_cx last_context) (TAtom "entry"))] ++
+            last_lines ++ post).
+Proof.
+  split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
+  set (code := match allocated_function exchange_last with Some ls => ls | _ => [] end).
+  exists (firstn 13 code), (skipn (14 + List.length last_lines) code).
+  vm_compute. reflexivity.
+Qed.
+
+Example exchange_last_result ge cfg hs :
+  let native := observe_native hs last_lines indexed_input in
+  observe_ir ge cfg exchange_last [(TAtom "p",WPtr (mkPtr 8192 (Obj 8192)))] = native /\
+  native = Some (Some (WInt (34 * 256 + 17)),2 ^ 32 + 1).
+Proof. vm_compute. split; reflexivity. Qed.
