@@ -249,4 +249,10 @@ Amd64LoopOperand.v
 Amd64LoopOperandStep.v
 Amd64LoopAccess.v
 Amd64ProcedureLoopIR.v
+Amd64CompiledTrace.v
+Amd64LoopPointerEntry.v
+Amd64LoopPointerVisit.v
+Amd64LoopPointerPath.v
+Amd64LoopPointerLoad.v
+Amd64LoopPointerExamples.v
 Extract.v
