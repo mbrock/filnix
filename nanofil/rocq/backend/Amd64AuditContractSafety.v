@@ -26,6 +26,8 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile
   Amd64AuditPointerCompiler Amd64AuditPointerSafety Amd64AuditShadowLayout
   Amd64AuditShadowAttempt Amd64AuditShadowRun Amd64AuditShadowABI
   Amd64AuditShadowRoots Amd64AuditDerefGrant Amd64AuditDerefSafety
+  Amd64AuditWriteLayout Amd64AuditWritePermission Amd64AuditWriteSafety Amd64AuditWriteRun
+  Amd64AuditLocal Amd64AuditLocalCompiler
   Amd64AuditContracts Amd64AuditContractReport.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -38,7 +40,10 @@ Local Open Scope Z_scope.
     The shadow contract also requires storage for metadata
     reads and a helper that preserves those bytes. When
     the function follows a pointer, the stored lower
-    words must also denote genuine capabilities. *)
+    words must also denote genuine capabilities. A pointer
+    store needs an isolated array and a contract for the
+    marking barrier. Local objects require stack alignment
+    and contracts for the failure handlers. *)
 
 Definition contract_caller c f a w rt :=
   match c with
@@ -53,26 +58,31 @@ Definition contract_caller c f a w rt :=
       well_placed a w /\ poll_contract a w rt /\
       exists storage, shadow_layout a w storage /\ shadow_poll w storage rt /\
         shadow_roots w storage
+  | StoreInputs => well_placed a w /\
+      exists storage, store_layout a w storage /\ store_runtime a w storage rt
+  | LocalInputs => well_placed a w /\ poll_contract a w rt /\ reporter_contract a w rt
   end.
 
 Definition return_bytes w v :=
   forall x, sp w <= x < sp w + 8 -> bytes v x = bytes (initial w) x.
 
-Definition contract_grant c sy f a w p n need alignment :=
+Definition contract_grant c sy f a w rt code pc p n need alignment :=
   granted_by_argument sy f a w p n need alignment \/
   match c with
   | StackInputs => stack_grant sy f w p n need alignment
   | FollowInputs => dereference_grant sy f a w p n need alignment
+  | StoreInputs => store_marking_grant a w rt code pc p n need alignment
+  | LocalInputs => local_grant sy f a w p n alignment
   | RegisterInputs | ShadowInputs => False
   end.
 
-Definition contract_operand c sy f a w v op :=
+Definition contract_operand c sy f a w rt code pc v op :=
   forall addr n need, touches op = Operand addr n need ->
     let p := effective_address addr v in
     0 < n /\ 0 <= p /\ p + n <= size_modulus S64 /\
     (need = Write -> p + n <= sp w \/ sp w + 8 <= p) /\
     (area_of addr = Payload ->
-      contract_grant c sy f a w p n need (alignment_of op)).
+      contract_grant c sy f a w rt code pc p n need (alignment_of op)).
 
 Definition contract_safe_entry c sy f spec code :=
   forall w rt hs, contract_caller c f (bounds spec) w rt ->
@@ -80,7 +90,7 @@ Definition contract_safe_entry c sy f spec code :=
     return_bytes w v /\
     forall name suffix os, nth_error code pc = Some (Ins name suffix os) ->
     exists op, audit_decode (Ins name suffix os) = Some op /\
-      contract_operand c sy f (bounds spec) w v op /\
+      contract_operand c sy f (bounds spec) w rt code pc v op /\
       forall act t, procedure_step rt (hs tick pc) (Ins name suffix os) v = Some (act,t) ->
         instruction_effect v t op /\ return_bytes w t /\
         forall target, act = Stop (Returned target) -> pointer_return w target t.
@@ -97,13 +107,13 @@ Qed.
     by the call. A load from an extra argument slot has
     its own range proof and can never be a write. *)
 
-Lemma ordinary_operand c sy f a w v op :
+Lemma ordinary_operand c sy f a w rt code pc v op :
   well_placed a w ->
   (forall addr n need, touches op = Operand addr n need ->
     let p := effective_address addr v in
     allowed a w p n need /\
     (area_of addr = Payload -> granted_by_argument sy f a w p n need (alignment_of op))) ->
-  contract_operand c sy f a w v op.
+  contract_operand c sy f a w rt code pc v op.
 Proof.
   intros Layout Each addr n need Touch p.
   destruct (Each _ _ _ Touch) as [Allowed Grant].
@@ -114,10 +124,10 @@ Proof.
   - intro User. left. exact (Grant User).
 Qed.
 
-Lemma stacked_operand sy f a w v op :
+Lemma stacked_operand sy f a w rt code pc v op :
   pointer_layout (pointer_offsets f) (argument_offsets f) a w ->
   parameter_access sy f a w v op ->
-  contract_operand StackInputs sy f a w v op.
+  contract_operand StackInputs sy f a w rt code pc v op.
 Proof.
   intros Layout [_ Each] addr n need Touch p.
   destruct (Each _ _ _ Touch) as (Width & Begin & End & Permission & Grant).
@@ -136,7 +146,7 @@ Proof.
   split; [exact (keep_return _ _ _ _ Intact)|]. intros name suffix os At.
   destruct (Every _ _ _ At) as (op & Decode & Permissions & Step).
   exists op. split; [exact Decode|]. split.
-  - exact (ordinary_operand _ _ _ _ _ _ _ Layout Permissions).
+  - exact (ordinary_operand _ _ _ _ _ _ _ _ _ _ Layout Permissions).
   - intros act t Run. destruct (Step _ _ Run) as (Effect & Kept & Return).
     split; [exact Effect|]. split; [exact (keep_return _ _ _ _ Kept)|].
     intros target Stop. exact (actual_return _ _ _ _ (Return _ Stop)).
@@ -151,7 +161,7 @@ Proof.
   split; [exact (keep_return _ _ _ _ Intact)|]. intros name suffix os At.
   destruct (Every _ _ _ At) as (op & Decode & Permissions & Step).
   exists op. split; [exact Decode|]. split.
-  - exact (stacked_operand _ _ _ _ _ _ Layout Permissions).
+  - exact (stacked_operand _ _ _ _ _ _ _ _ _ Layout Permissions).
   - intros act t Run. destruct (Step _ _ Run) as (Effect & Kept & _ & Return).
     exact (conj Effect (conj (keep_return _ _ _ _ Kept) Return)).
 Qed.
@@ -163,16 +173,16 @@ Qed.
     other reads the lower bound inside a box. Neither can
     write, and neither uses a payload address. *)
 
-Lemma metadata_safe sy f rt h a w storage part l v :
+Lemma metadata_safe sy f rt h a w storage part l v code pc :
   metadata_attempt rt h a w storage part l v ->
   exists op, audit_decode l = Some op /\
-    contract_operand ShadowInputs sy f a w v op /\
+    contract_operand ShadowInputs sy f a w rt code pc v op /\
     forall act t, procedure_step rt h l v = Some (act,t) ->
       instruction_effect v t op /\ bytes t = bytes v.
 Proof.
   intros (Part & -> & _ & Begin & End & _ & _ & Read).
   assert (Op : exists op, audit_decode (read_instruction part) = Some op /\
-      contract_operand ShadowInputs sy f a w v op).
+      contract_operand ShadowInputs sy f a w rt code pc v op).
   { destruct Part as [->| ->].
     - exists (IndexedLoad (mkAddress RDX 0) RSI RSI).
       split; [reflexivity|]. intros addr n need Touch. discriminate.
@@ -209,12 +219,40 @@ Proof.
     + intros act t Step. destruct (After _ _ Step) as (Effect & Kept & _).
       split; [exact Effect|]. split; [exact (keep_return _ _ _ _ Kept)|].
       intros target ->. exact (actual_return _ _ _ _ (Return _ _ Step)).
-  - destruct (metadata_safe sy f _ _ _ _ _ _ _ _ Attempt) as (op & Decode & Access & After).
+  - destruct (metadata_safe sy f _ _ _ _ _ _ _ _ code pc Attempt) as (op & Decode & Access & After).
     exists op. split; [exact Decode|]. split; [exact Access|].
     intros act t Step. destruct (After _ _ Step) as [Effect Same].
     split; [exact Effect|]. split.
     + intros x Range. rewrite Same. exact (keep_return _ _ _ _ Intact _ Range).
     + intros target ->. exact (actual_return _ _ _ _ (Return _ _ Step)).
+Qed.
+
+(** ## Local objects
+
+    The procedure can use a scratch register to reach a
+    local object. The object occupies part of the private
+    stack, so the same separation proof protects the return
+    address for local and heap stores. *)
+
+Lemma local_safe sy f spec code :
+  local_safe_entry sy f spec code ->
+  contract_safe_entry LocalInputs sy f spec code.
+Proof.
+  intros Safe w rt hs (Layout & Poll & Handler) tick pc v Seen.
+  destruct (Safe _ _ _ Layout Poll Handler _ _ _ Seen) as [Intact Every].
+  split; [exact (keep_return _ _ _ _ Intact)|]. intros name suffix os At.
+  destruct (Every _ _ _ At) as (op & Decode & Permissions & Step).
+  exists op. split; [exact Decode|]. split.
+  - intros addr n need Foot p.
+    destruct (Permissions _ _ _ Foot) as [Allowed Grant].
+    pose proof (operand_positive _ _ _ _ Foot) as Width.
+    destruct (in_address_space _ _ _ _ _ Layout Width Allowed) as [Lo Hi].
+    split; [exact Width|]. split; [exact Lo|]. split; [exact Hi|]. split.
+    + intros ->. exact (allowed_write_return _ _ _ _ Layout Allowed).
+    + exact Grant.
+  - intros act t Run. destruct (Step _ _ Run) as (Effect & Kept & Return).
+    split; [exact Effect|]. split; [exact (keep_return _ _ _ _ Kept)|].
+    intros target Stop. exact (actual_return _ _ _ _ (Return _ Stop)).
 Qed.
 
 (** ## Every accepted procedure
@@ -235,6 +273,16 @@ Proof.
   - intros w rt hs (Layout & Poll & storage & Metadata & Stable & Roots).
     exact (inferred_entry_permissions _ _ _ _ Spec Checked
       _ _ _ Layout Poll _ Metadata Stable Roots).
+  - intros w rt hs (Layout & storage & Metadata & Runtime) tick pc v Seen.
+    destruct (Checked _ _ _ _ Layout Metadata Runtime _ _ _ Seen) as [Intact Every].
+    split; [exact (keep_return _ _ _ _ Intact)|]. intros name suffix os At.
+    destruct (Every _ _ _ At) as (op & stack & Decode & Permit & _ & Step).
+    exists op. split; [exact Decode|]. split.
+    + exact (store_operand_sound _ _ _ _ _ _ _ _ _ _ _ Spec Layout Metadata Runtime Permit).
+    + intros act t Run. destruct (Step _ _ Run) as (Effect & Kept & Return).
+      split; [exact Effect|]. split; [exact (keep_return _ _ _ _ Kept)|].
+      intros target Stop. exact (actual_return _ _ _ _ (Return _ Stop)).
+  - exact (local_safe _ _ _ _ Checked).
 Qed.
 
 Definition contract_guarantee md outputs cs :=
@@ -292,7 +340,7 @@ Corollary contract_payload_permission c sy f spec code w rt hs tick pc v
   nth_error code pc = Some (Ins name suffix os) ->
   audit_decode (Ins name suffix os) = Some op ->
   touches op = Operand addr n need -> area_of addr = Payload ->
-  contract_grant c sy f (bounds spec) w (effective_address addr v) n need (alignment_of op).
+  contract_grant c sy f (bounds spec) w rt code pc (effective_address addr v) n need (alignment_of op).
 Proof.
   intros Safe Caller Seen At Decode Touch User.
   destruct (Safe _ _ _ Caller _ _ _ Seen) as [_ Every].

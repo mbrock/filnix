@@ -155,6 +155,28 @@ def main():
     ]
     print("The fourth function follows a pointer through an authorized shadow slot.")
 
+    # The first two functions use distinct arrays for local data and
+    # lower bounds. The third needs a writable shadow array in the heap.
+    stores = b"""func(use_local, export, w, [param(p, tmp(ptr)), param(w, tmp(x))], [
+        block(start, [], [local_alloc(buf, 13), local_store(w, tmp(x), buf, 8),
+            local_load(tmp(y), w, sw, buf, 8)], ret(tmp(y)))
+    ]).
+    func(use_pair, export, p, [param(p, tmp(ptr))], [
+        block(start, [], [local_alloc(buf, 13), local_store(p, tmp(ptr), buf, 0),
+            local_load(tmp(y), p, p, buf, 0)], ret(tmp(y)))
+    ]).
+    func(put, export, void, [param(p, tmp(p)), param(p, tmp(q))], [
+        block(entry, [], [store(p, tmp(q), tmp(p))], ret)
+    ]).
+    """
+    refused(stores, 4, "calling-convention", "filc_optimized_stack_access_check_fail")
+    report = accepted(stores, "combined", contracts=True)
+    assert [e["contract"] for e in report["entries"]] == ["local", "local", "store"]
+    assert [(s["item"], s["reason"]) for s in report["accesses"]] == [
+        (0, "local"), (0, "local"), (1, "local"), (1, "local"), (2, "check")
+    ]
+    print("Local accesses and heap pointer stores have independent contracts.")
+
     # The first function succeeds by itself. Reject the entire file
     # when the next function contains unmodeled inline assembly.
     fixed = (HERE.parents[2] / "tests" / "filc" / "asm-fixed.ir").read_bytes()

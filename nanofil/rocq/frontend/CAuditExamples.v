@@ -11,7 +11,7 @@ From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Maps Syntax.
 From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Amd64StaticUsesReport
   Amd64AuditCompiler Amd64AuditContracts Amd64AuditContractReport
-  Amd64AuditContractSafety.
+  Amd64AuditContractSafety Amd64AuditWriteContract.
 From Opt Require Import Opt.
 From Frontend Require Import CLowerState CAudit.
 Import ListNotations.
@@ -81,6 +81,57 @@ Example two_objects :
   checked_sites (audit_text true follow) =
     Some ([Some FollowInputs],[("check",14);("check",46)]).
 Proof. vm_compute. now split. Qed.
+
+(** A pointer assignment loads its array from the
+    header. The store contract supplies that array
+    and the collector's marking flag. Without this
+    contract the compiler withholds the assembly. *)
+Definition store_text (clear : bool) :=
+  if clear then "void clear(long **p) { *p = 0; }"
+  else "void put(long **p, long *q) { *p = q; }".
+
+Example pointer_store_contract clear :
+  audit_text false (store_text clear) = NeedsContract 0 StoreInputs /\
+  checked_sites (audit_text true (store_text clear)) =
+    Some ([Some StoreInputs],[("check",if clear then 21 else 24)]).
+Proof. destruct clear; vm_compute; now split. Qed.
+
+Theorem pointer_store_safe clear :
+  exists md outputs,
+    audit_text true (store_text clear) = Audited md outputs [Some StoreInputs] /\
+    contract_guarantee md outputs [Some StoreInputs].
+Proof. exact (checked_source_safe _ _ _ _ (proj2 (pointer_store_contract clear))). Qed.
+
+(** For either source file we recover both destinations
+    of each indexed store and the pointer arguments that
+    supplied its capability words. *)
+Theorem pointer_store_pairs clear :
+  exists md outputs,
+    audit_text true (store_text clear) = Audited md outputs [Some StoreInputs] /\
+    indexed_write_contracts md outputs [Some StoreInputs].
+Proof.
+  destruct (pointer_store_safe clear) as (md & outputs & Accepted & _).
+  exists md,outputs. split; [exact Accepted|].
+  exact (audited_indexed_writes _ _ _ _ _ _ _ _ _ _ _ Accepted).
+Qed.
+
+(** Taking the address of an array element for the overflow
+    builtin leaves a real local store and load after optimization.
+    The local contract also covers the failure calls. *)
+Definition local_text :=
+  "int local(int x) { int r[2]; int n = 0; __builtin_add_overflow(x, 3, &r[n++]); return r[n-1]; }".
+
+Example checked_local :
+  audit_text false local_text = NeedsContract 0 LocalInputs /\
+  checked_sites (audit_text true local_text) =
+    Some ([Some LocalInputs],[("local",30);("local",50)]).
+Proof. vm_compute. now split. Qed.
+
+Theorem local_array_safe :
+  exists md outputs,
+    audit_text true local_text = Audited md outputs [Some LocalInputs] /\
+    contract_guarantee md outputs [Some LocalInputs].
+Proof. exact (checked_source_safe _ _ _ _ (proj2 checked_local)). Qed.
 
 (** The assembler would see a symbol version directive
     after the last function. The audited compiler refuses

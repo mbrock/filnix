@@ -123,7 +123,14 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AuditDerefCompiler Amd64AuditDerefInfer Amd64AuditDerefExamples \
   Amd64AuditDerefCaller Amd64AuditDerefAuthority Amd64AuditBlocked Amd64AuditDerefRuns \
   Amd64AuditGuardArrival Amd64AuditDerefDecision Amd64AuditDerefGrant \
-  Amd64AuditDerefSafety Amd64AuditIndexed Amd64AuditIsolation Amd64AuditContractIndexed
+  Amd64AuditDerefSafety Amd64AuditIndexed Amd64AuditIsolation Amd64AuditContractIndexed \
+  Amd64AuditLocal Amd64AuditLocalCall Amd64AuditLocalInit Amd64AuditLocalStep \
+  Amd64AuditLocalRun Amd64AuditLocalCompiler Amd64AuditLocalSource Amd64AuditLocalFrame \
+  Amd64AuditLocalExamples Amd64AuditWriteLayout Amd64AuditWritePrefix \
+  Amd64AuditWriteTracker Amd64AuditWriteTrackStep Amd64AuditWritePermission \
+  Amd64AuditWriteEffects Amd64AuditWriteRun Amd64AuditWritePair Amd64AuditWriteCompiler \
+  Amd64AuditWriteSafety Amd64AuditWriteExamples Amd64AuditWriteCaller Amd64AuditWriteRuns \
+  Amd64AuditWriteContract
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

@@ -58,7 +58,7 @@ Definition checked_entries md outputs cs :=
     nth_error cs item = Some (Some c) /\
     function_interface (module_symbols md) f = Some spec /\
     nth_error outputs item = Some [code] /\
-    selected_control outputs item (SelectedEntry f spec code (output_lines outputs)) /\
+    selected_control_for (contract_helpers c) outputs item (SelectedEntry f spec code (output_lines outputs)) /\
     entry_safe c (module_symbols md) f spec (output_lines outputs).
 
 Record contract_program md outputs cs : Prop := {
@@ -87,7 +87,7 @@ Proof.
   - intros item f At.
     destruct (audited_contract _ _ _ _ _ _ Accepted At)
       as (spec & code & c & Choice & Selected).
-    destruct (select_entry_sound _ _ _ _ _ _ Selected) as (Position & Control & Good).
+    destruct (select_entry_for_sound _ _ _ _ _ _ _ Selected) as (Position & Control & Good).
     exists spec,code,c. destruct Position as (_ & Lines & Interface & _).
     split; [exact Choice|]. split; [exact Interface|]. split; [exact Lines|].
     split; [exact Control|].

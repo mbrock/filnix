@@ -14,7 +14,9 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile Amd64Co
   Amd64AuditPointerRun Amd64AuditShadowLayout Amd64AuditShadowABI
   Amd64AuditShadowRoots Amd64AuditDerefInfer Amd64AuditIndexed
   Amd64AuditContracts Amd64AuditContractReport Amd64AuditContractSafety
-  Amd64AuditIsolation.
+  Amd64AuditCheck Amd64AuditLocal Amd64AuditLocalStep Amd64AuditLocalRun
+  Amd64AuditLocalCompiler
+  Amd64AuditWritePermission Amd64AuditWriteRun Amd64AuditIsolation.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -47,8 +49,34 @@ Proof.
   rewrite Flags, At. exact (Local _ _ _ Layout Poll _ _ _ Here).
 Qed.
 
+(** A scratch register can address a local array, but
+    the local contract never authorizes an indexed operand. *)
+Lemma local_no_index rounds outputs item p w rt hs tick pc v name suffix os op addr index :
+  selected_control_for local_helpers outputs item p ->
+  Amd64AuditLocalCompiler.local_entry rounds p = true ->
+  well_placed (bounds (entry_spec p)) w ->
+  poll_contract (bounds (entry_spec p)) w rt ->
+  reporter_contract (bounds (entry_spec p)) w rt ->
+  arrives rt hs (symbol (entry_spec p)) (entry_file p) (initial w) tick pc v ->
+  nth_error (entry_file p) pc = Some (Ins name suffix os) ->
+  audit_decode (Ins name suffix os) = Some op ->
+  touches op <> IndexedRead addr index /\ touches op <> IndexedWrite addr index.
+Proof.
+  intros Control Checked Layout Poll Handler Seen At Decode.
+  destruct (control_arrival_for _ _ _ _ _ _ _ _ _ _ Control Seen)
+    as (choices & off & Here & _ & Line).
+  rewrite Line in At. unfold Amd64AuditLocalCompiler.local_entry in Checked.
+  destruct (local_attempt _ _ _ _ _ _ _ _ _ _ _ _ _ _ Layout Poll Handler Checked Here At)
+    as (pre & actual & post & _ & Typed & _ & Reason).
+  rewrite Decode in Typed. injection Typed as <-.
+  destruct Reason as [k stack All [_ Allowed] _ | -> _ _ | -> _ _ | -> _ |
+    address width access d Mode AtAddr Lo Hi Grant Init _]; try (split; discriminate).
+  - split; intro Bad; rewrite Bad in Allowed; contradiction.
+  - rewrite Mode. split; discriminate.
+Qed.
+
 Lemma indexed_contract_sound rounds outputs item p c sy :
-  selected_control outputs item p ->
+  selected_control_for (contract_helpers c) outputs item p ->
   function_interface sy (entry_function p) = Some (entry_spec p) ->
   check_contract rounds c p = true ->
   indexed_contract c sy (entry_function p) (entry_spec p) (entry_file p).
@@ -73,6 +101,15 @@ Proof.
     split; [exact Metadata|]. split; [exact Stable|].
     exact (inferred_indexed_visits _ _ _ _ _ _ _ _ Spec Entry Layout Poll Metadata Stable Roots
       _ _ _ Seen _ _ _ _ _ _ At Decode Read).
+  - destruct Caller as (Layout & storage & Metadata & Runtime).
+    destruct (proj2 (Entry _ _ _ _ Layout Metadata Runtime _ _ _ Seen) _ _ _ At)
+      as (actual & stack & Typed & Permit & _).
+    rewrite Decode in Typed. injection Typed as <-.
+    destruct Permit as [[_ Basic]|[_ [(-> & _)|[(-> & _)|(-> & _)]]]]; try discriminate Read.
+    rewrite Read in Basic. contradiction.
+  - destruct Caller as (Layout & Poll & Handler). exfalso.
+    exact (proj1 (local_no_index _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      Control Checked Layout Poll Handler Seen At Decode) Read).
 Qed.
 
 (** ## The compiler result
@@ -95,7 +132,7 @@ Proof.
   intros Checked item f At.
   destruct (audited_contract _ _ _ _ _ _ Checked At)
     as (spec & code & c & Choice & Selected).
-  destruct (select_entry_sound _ _ _ _ _ _ Selected)
+  destruct (select_entry_for_sound _ _ _ _ _ _ _ Selected)
     as ((_ & _ & Spec & _) & Control & Good).
   exists spec,c. exact (conj Choice (conj Spec
     (indexed_contract_sound _ _ _ _ _ _ Control Spec Good))).
@@ -135,7 +172,7 @@ Proof.
   destruct (audited_contract _ _ _ _ _ _ Checked At)
     as (spec & code & c & Choice & Selected).
   rewrite Register in Choice. injection Choice as <-.
-  destruct (select_entry_sound _ _ _ _ _ _ Selected)
+  destruct (select_entry_for_sound _ _ _ _ _ _ _ Selected)
     as ((_ & _ & Spec & _) & Control & Good).
   exists spec. split; [exact Spec|]. apply procedure_isolation, abi_safe.
   exact (register_control_abi _ _ _ _ Control Good).

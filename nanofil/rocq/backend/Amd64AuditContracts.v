@@ -4,7 +4,9 @@
     which memory the proof needs at each typed entry.
     If the function follows a pointer, the caller must
     also supply valid [[capability|capabilities]] in the
-    shadow array.
+    shadow array. A pointer store can use a separate
+    contract for preallocated arrays and the marking
+    barrier.
 
     We first try the ordinary audit. Only a function that
     fails it can require an extra contract. The assembly
@@ -18,7 +20,8 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile Amd64Po
   Amd64AuditCompiler Amd64AuditProcedureExplain Amd64AuditCompilerExplain
   Amd64AuditSafety Amd64AuditSelected Amd64AuditShadowABI Amd64AuditShadowCompiler
   Amd64AuditIncomingCompiler Amd64AuditPointerRun Amd64AuditPointerCompiler
-  Amd64AuditPointerSelected Amd64AuditDerefInfer.
+  Amd64AuditPointerSelected Amd64AuditDerefInfer Amd64AuditWriteRun Amd64AuditWriteCompiler
+  Amd64AuditLocal Amd64AuditLocalCompiler.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -26,14 +29,24 @@ Local Open Scope nat_scope.
 (** ## The contract at an entry
 
     A contract names a proved way to check the instructions
-    of a procedure. Every choice must also pass the same
-    checks for labels, branch targets and x87 stack depth. *)
+    of a procedure. We check the labels, branch targets
+    and x87 stack depth using the list of helpers that
+    the contract admits. *)
 
 Inductive entry_contract :=
 | RegisterInputs
 | StackInputs
 | ShadowInputs
-| FollowInputs.
+| FollowInputs
+| StoreInputs
+| LocalInputs.
+
+Definition contract_helpers c :=
+  match c with
+  | StoreInputs => write_helpers
+  | LocalInputs => local_helpers
+  | _ => [poll_helper]
+  end.
 
 Definition register_entry rounds p :=
   let spec := entry_spec p in
@@ -45,20 +58,22 @@ Definition check_contract rounds c :=
   | StackInputs => pointer_entry rounds
   | ShadowInputs => shadow_entry rounds
   | FollowInputs => inferred_entry rounds
+  | StoreInputs => write_entry rounds
+  | LocalInputs => Amd64AuditLocalCompiler.local_entry rounds
   end.
 
-Definition common_checks rounds spec code :=
+Definition common_checks helpers rounds spec code :=
   let entry := symbol spec in
   unique_labels code && checked_targets code entry &&
-  audit_x87 rounds 1 [poll_helper] code entry.
+  audit_x87 rounds 1 helpers code entry.
 
-Definition choose_contract rounds p : entry_contract + procedure_issue :=
+Definition read_contract rounds p : entry_contract + procedure_issue :=
   let spec := entry_spec p in
   let code := entry_code p in
   match diagnose_procedure rounds spec code with
   | None => inl RegisterInputs
   | Some why =>
-      if common_checks rounds spec code then
+      if common_checks [poll_helper] rounds spec code then
         if pointer_entry rounds p then inl StackInputs
         else if shadow_entry rounds p then inl ShadowInputs
         else if inferred_entry rounds p then inl FollowInputs
@@ -66,32 +81,63 @@ Definition choose_contract rounds p : entry_contract + procedure_issue :=
       else inr why
   end.
 
-Lemma chosen_contract rounds p c :
-  choose_contract rounds p = inl c ->
-  common_checks rounds (entry_spec p) (entry_code p) = true /\
+Lemma read_contract_chosen rounds p c :
+  read_contract rounds p = inl c ->
+  common_checks (contract_helpers c) rounds (entry_spec p) (entry_code p) = true /\
   check_contract rounds c p = true.
 Proof.
-  unfold choose_contract. destruct (diagnose_procedure _ _ _) as [why|] eqn:Basic.
-  - destruct (common_checks _ _ _) eqn:Checks; [|discriminate].
+  unfold read_contract. destruct (diagnose_procedure _ _ _) as [why|] eqn:Basic.
+  - destruct (common_checks _ _ _ _) eqn:Checks; [|discriminate].
     destruct (pointer_entry _ _) eqn:Stack.
-    + intro Found. injection Found as <-. exact (conj eq_refl Stack).
+    + intro Found. injection Found as <-. exact (conj Checks Stack).
     + destruct (shadow_entry _ _) eqn:Shadow.
-      * intro Found. injection Found as <-. exact (conj eq_refl Shadow).
+      * intro Found. injection Found as <-. exact (conj Checks Shadow).
       * destruct (inferred_entry _ _) eqn:Follow; [|discriminate].
-        intro Found. injection Found as <-. exact (conj eq_refl Follow).
+        intro Found. injection Found as <-. exact (conj Checks Follow).
   - intro Found. injection Found as <-.
     apply diagnose_procedure_spec in Basic.
     unfold check_procedure in Basic. rewrite !andb_true_iff in Basic.
     destruct Basic as (((Labels & Targets) & Registers) & Floating).
     split; [|exact Registers]. unfold common_checks.
-    now rewrite Labels, Targets, Floating.
+    cbn [contract_helpers]. now rewrite Labels, Targets, Floating.
+Qed.
+
+(** The remaining contracts admit different runtime calls.
+    Check each candidate with its own list of helpers. *)
+Definition accepts_entry rounds p c :=
+  common_checks (contract_helpers c) rounds (entry_spec p) (entry_code p) &&
+  check_contract rounds c p.
+
+Definition additional_contracts := [LocalInputs; StoreInputs].
+
+Definition choose_contract rounds p : entry_contract + procedure_issue :=
+  match read_contract rounds p with
+  | inl c => inl c
+  | inr why =>
+      match find (accepts_entry rounds p) additional_contracts with
+      | Some c => inl c
+      | None => inr why
+      end
+  end.
+
+Lemma chosen_contract rounds p c :
+  choose_contract rounds p = inl c ->
+  common_checks (contract_helpers c) rounds (entry_spec p) (entry_code p) = true /\
+  check_contract rounds c p = true.
+Proof.
+  unfold choose_contract. destruct (read_contract _ _) as [old|why] eqn:First.
+  - intro Found. injection Found as <-. exact (read_contract_chosen _ _ _ First).
+  - destruct (find _ _) as [extra|] eqn:Search; [|discriminate].
+    intro Found. injection Found as <-.
+    apply find_some in Search as [_ Test].
+    exact (proj1 (andb_true_iff _ _) Test).
 Qed.
 
 Lemma register_priority rounds p :
   check_procedure rounds (entry_spec p) (entry_code p) = true ->
   choose_contract rounds p = inl RegisterInputs.
 Proof.
-  intro Basic. unfold choose_contract. rewrite <- diagnose_procedure_spec in Basic.
+  intro Basic. unfold choose_contract, read_contract. rewrite <- diagnose_procedure_spec in Basic.
   now rewrite Basic.
 Qed.
 
@@ -177,7 +223,7 @@ Theorem audited_contract rounds md outputs cs k f :
   nth_error md k = Some (IFunc f) ->
   exists spec code c,
     nth_error cs k = Some (Some c) /\
-    select_entry rounds (check_contract rounds c) md outputs k =
+    select_entry_for (contract_helpers c) rounds (check_contract rounds c) md outputs k =
       Some (SelectedEntry f spec code (output_lines outputs)).
 Proof.
   unfold audit_contracts. destruct (unique_labels _) eqn:Global; [|discriminate].
@@ -189,8 +235,8 @@ Proof.
   destruct (chosen_contract _ _ _ Chosen) as (Common & Good).
   unfold common_checks in Common. rewrite !andb_true_iff in Common.
   destruct Common as ((_ & Targets) & Floating).
-  unfold select_entry. rewrite At, Piece, Spec.
-  unfold test_entry. cbn [entry_file entry_code entry_spec] in *.
+  unfold select_entry_for. rewrite At, Piece, Spec.
+  unfold test_entry_for. cbn [entry_file entry_code entry_spec] in *.
   now rewrite Global, Targets, Floating, Good.
 Qed.
 
@@ -203,10 +249,12 @@ Definition entry_safe c sy f spec lines :=
       procedure_pointers (pointer_offsets f) (argument_offsets f) a lines entry
   | ShadowInputs => shadow_procedure_abi a lines entry
   | FollowInputs => procedure_inferred a lines entry (context spec)
+  | StoreInputs => write_safe a lines entry
+  | LocalInputs => local_safe_entry sy f spec lines
   end.
 
 Theorem contract_sound rounds outputs item p c sy :
-  selected_control outputs item p ->
+  selected_control_for (contract_helpers c) outputs item p ->
   function_interface sy (entry_function p) = Some (entry_spec p) ->
   check_contract rounds c p = true ->
   entry_safe c sy (entry_function p) (entry_spec p) (entry_file p).
@@ -222,4 +270,6 @@ Proof.
   - exact (proj2 (pointer_control_sound _ _ _ _ Compiled Checked)).
   - exact (proj2 (shadow_control_sound _ _ _ _ Compiled Checked)).
   - exact (inferred_entry_sound _ _ Checked).
+  - exact (proj2 (write_control_sound _ _ _ _ Compiled Checked)).
+  - exact (proj2 (local_control_sound _ _ _ _ _ Compiled Spec Checked)).
 Qed.

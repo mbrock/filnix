@@ -15,7 +15,7 @@ From Nanofil Require Import Term Maps Syntax.
 From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile
   Amd64Compiled Amd64AuditCompiler Amd64AuditCompilerExplain Amd64AuditContracts
   Amd64AuditContractReport Amd64AuditContractSafety Amd64AuditOptimized
-  Amd64AuditInterface Amd64AuditIsolation Amd64AuditContractIndexed.
+  Amd64AuditInterface Amd64AuditIsolation Amd64AuditContractIndexed Amd64AuditWriteContract.
 From Opt Require Import Opt.
 From Frontend Require Import CAst CLex CParse CTypeAst CLowerState CLowerAsm CLower.
 Import ListNotations.
@@ -229,4 +229,17 @@ Proof.
   intro Success.
   destruct (audited_source _ _ _ _ _ _ _ _ _ _ _ Success) as (_ & _ & Program & _).
   exact (indexed_program _ _ _ Program).
+Qed.
+
+(** A pointer assignment writes the lower word into a
+    shadow array before it stores the address. We locate
+    both instructions and identify the arguments that
+    authorize the writes, even when either store faults. *)
+Theorem audited_indexed_writes opts levels rounds mode allow c23 file input md outputs cs :
+  audit_chars opts levels rounds mode allow c23 file input = Audited md outputs cs ->
+  indexed_write_contracts md outputs cs.
+Proof.
+  intro Success.
+  destruct (audited_source _ _ _ _ _ _ _ _ _ _ _ Success) as (_ & _ & Program & _).
+  exact (indexed_write_program _ _ _ Program).
 Qed.

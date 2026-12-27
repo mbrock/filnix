@@ -33,23 +33,28 @@ Record selected_entry := SelectedEntry {
   entry_file : list line
 }.
 
-Definition test_entry rounds (test : selected_entry -> bool) p :=
+(** Calls can require different contracts on the x87 stack.
+    We use the specified set of helpers for this entry. *)
+Definition test_entry_for helpers rounds (test : selected_entry -> bool) p :=
   let code := entry_code p in
   let entry := symbol (entry_spec p) in
   unique_labels (entry_file p) && checked_targets code entry &&
-  audit_x87 rounds 1 [poll_helper] code entry && test p.
+  audit_x87 rounds 1 helpers code entry && test p.
 
-Definition select_entry rounds test md outputs item :=
+Definition select_entry_for helpers rounds test md outputs item :=
   match nth_error md item, nth_error outputs item with
   | Some (IFunc f), Some [code] =>
       match function_interface (module_symbols md) f with
       | Some spec =>
           let p := SelectedEntry f spec code (output_lines outputs) in
-          if test_entry rounds test p then Some p else None
+          if test_entry_for helpers rounds test p then Some p else None
       | None => None
       end
   | _, _ => None
   end.
+
+Definition test_entry := test_entry_for [poll_helper].
+Definition select_entry := select_entry_for [poll_helper].
 
 Definition selected_at md outputs item p :=
   nth_error md item = Some (IFunc (entry_function p)) /\
@@ -57,18 +62,23 @@ Definition selected_at md outputs item p :=
   function_interface (module_symbols md) (entry_function p) = Some (entry_spec p) /\
   entry_file p = output_lines outputs.
 
-Lemma select_entry_at rounds test md outputs item p :
-  select_entry rounds test md outputs item = Some p ->
-  selected_at md outputs item p /\ test_entry rounds test p = true.
+Lemma select_entry_for_at helpers rounds test md outputs item p :
+  select_entry_for helpers rounds test md outputs item = Some p ->
+  selected_at md outputs item p /\ test_entry_for helpers rounds test p = true.
 Proof.
-  unfold select_entry. destruct (nth_error md item) as [it|] eqn:Item; [|discriminate].
+  unfold select_entry_for. destruct (nth_error md item) as [it|] eqn:Item; [|discriminate].
   destruct it; try discriminate.
   destruct (nth_error outputs item) as [[|code [|extra more]]|] eqn:Piece; try discriminate.
   destruct (function_interface _ _) as [spec|] eqn:Spec; [|discriminate].
-  destruct (test_entry _ _ _) eqn:Checked; [|discriminate].
+  destruct (test_entry_for _ _ _ _) eqn:Checked; [|discriminate].
   intro Found. injection Found as <-. split; [|exact Checked].
   exact (conj Item (conj Piece (conj Spec eq_refl))).
 Qed.
+
+Lemma select_entry_at rounds test md outputs item p :
+  select_entry rounds test md outputs item = Some p ->
+  selected_at md outputs item p /\ test_entry rounds test p = true.
+Proof. exact (select_entry_for_at [poll_helper] _ _ _ _ _ _). Qed.
 
 (** ## Execution in the complete file
 
@@ -77,7 +87,7 @@ Qed.
     We reuse that table to prove that execution stays
     within the selected piece. *)
 
-Definition selected_control outputs item p :=
+Definition selected_control_for helpers outputs item p :=
   let entry := symbol (entry_spec p) in
   let code := entry_code p in
   let before := lines_before outputs item in
@@ -85,17 +95,19 @@ Definition selected_control outputs item p :=
   entry_file p = before ++ code ++ after /\
   unique_labels (entry_file p) = true /\ checked_targets code entry = true /\
   piece_confined before code after entry /\ piece_runs before code after entry /\
-  procedure_x87 1 [poll_helper] code entry /\
-  procedure_x87 1 [poll_helper] (entry_file p) entry.
+  procedure_x87 1 helpers code entry /\
+  procedure_x87 1 helpers (entry_file p) entry.
 
-Theorem select_entry_sound rounds test md outputs item p :
-  select_entry rounds test md outputs item = Some p ->
-  selected_at md outputs item p /\ selected_control outputs item p /\ test p = true.
+Definition selected_control := selected_control_for [poll_helper].
+
+Theorem select_entry_for_sound helpers rounds test md outputs item p :
+  select_entry_for helpers rounds test md outputs item = Some p ->
+  selected_at md outputs item p /\ selected_control_for helpers outputs item p /\ test p = true.
 Proof.
-  intro Found. destruct (select_entry_at _ _ _ _ _ _ Found) as (At & Checked).
-  split; [exact At|]. unfold test_entry in Checked. rewrite !andb_true_iff in Checked.
+  intro Found. destruct (select_entry_for_at _ _ _ _ _ _ _ Found) as (At & Checked).
+  split; [exact At|]. unfold test_entry_for in Checked. rewrite !andb_true_iff in Checked.
   destruct Checked as (((Unique & Targets) & Floating) & Good).
-  split; [|exact Good]. unfold selected_control.
+  split; [|exact Good]. unfold selected_control_for.
   destruct At as (_ & Piece & _ & Whole).
   rewrite (output_slice _ _ _ Piece) in Whole.
   split; [exact Whole|]. split; [exact Unique|]. split; [exact Targets|].
@@ -106,6 +118,11 @@ Proof.
   split; [exact Local|]. split; [exact (checked_piece_runs _ _ _ _ _ _ _ _ Unique Valid)|].
   exact (conj Stack (piece_x87 _ _ _ _ _ _ Local Stack)).
 Qed.
+
+Theorem select_entry_sound rounds test md outputs item p :
+  select_entry rounds test md outputs item = Some p ->
+  selected_at md outputs item p /\ selected_control outputs item p /\ test p = true.
+Proof. exact (select_entry_for_sound [poll_helper] _ _ _ _ _ _). Qed.
 
 (** ## Identifying the compiler result
 
@@ -168,8 +185,8 @@ Proof. exact (inspect_selected_sound _ _ _ _ _ _ _ (or_intror eq_refl)). Qed.
     its position in the procedure. The choice of undefined
     flags at those two positions is identical. *)
 
-Lemma control_arrival outputs item p rt hs s n pc v :
-  selected_control outputs item p ->
+Lemma control_arrival_for helpers outputs item p rt hs s n pc v :
+  selected_control_for helpers outputs item p ->
   arrives rt hs (symbol (entry_spec p)) (entry_file p) s n pc v ->
   exists choices off,
     arrives rt choices (symbol (entry_spec p)) (entry_code p) s n off v /\
@@ -180,6 +197,14 @@ Proof.
   destruct (Confined _ _ _ _ _ _ Seen) as (off & -> & Inside & Here).
   eexists _,off. split; [exact Here|]. split; [reflexivity|now apply piece_line].
 Qed.
+
+Lemma control_arrival outputs item p rt hs s n pc v :
+  selected_control outputs item p ->
+  arrives rt hs (symbol (entry_spec p)) (entry_file p) s n pc v ->
+  exists choices off,
+    arrives rt choices (symbol (entry_spec p)) (entry_code p) s n off v /\
+    hs n pc = choices n off /\ nth_error (entry_file p) pc = nth_error (entry_code p) off.
+Proof. exact (control_arrival_for [poll_helper] _ _ _ _ _ _ _ _ _). Qed.
 
 Lemma selected_arrival mode source item result p rt hs s n pc v :
   selected_program mode source item result p ->

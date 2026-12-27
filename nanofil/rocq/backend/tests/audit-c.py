@@ -34,6 +34,8 @@ EXTENDED = """long copy_extended(const long double *src, long double *dst) {
 """
 SHADOW = "long *fetch(long **p) { return *p; }\n"
 FOLLOW = "long follow(long **p) { return **p; }\n"
+CLEAR = "void clear(long **p) { *p = 0; }\n"
+PUT = "void put(long **p, long *q) { *p = q; }\n"
 LOOKUP = "long lookup(long *p, unsigned long i) { return p[i]; }\n"
 MIXED = """long read_one(const long *p) { return *p; }
 unsigned identify(unsigned n) {
@@ -163,13 +165,34 @@ def main():
         denied(follow, "needs-contract", "item 0")
         pointer, _ = accepted(follow, "pizlonatedFIP1066_follow", ["check", "check"],
                               "-O", contract="follow")
+        clear = example("clear", CLEAR)
+        put = example("put", PUT)
+        denied(clear, "needs-contract", "item 0")
+        denied(put, "needs-contract", "item 0")
+        clear_code, _ = accepted(clear, "pizlonatedFIP1065_clear", ["check"], "-O", contract="store")
+        put_code, _ = accepted(put, "pizlonatedFIP12769_put", ["check"], "-O", contract="store")
         lookup = example("lookup", LOOKUP)
         for flags, scale in (([], b"imulq $8"), (["-O"], b"shlq $3")):
             array, _ = accepted(lookup, "pizlonatedFIP2529_lookup", ["check"], *flags)
             assert scale in array
-            code = array + pointer
+            code = array + pointer + clear_code + put_code
             cases = "lookup past before direct boxed missing empty other short unaligned freed wrap"
+            cases += " store mark clear store-short store-readonly store-freed store-unaligned"
             execute(work, "audit-pointer", code, cases)
+
+        fixtures = HERE.parents[2] / "tests" / "c"
+        overflow = fixtures / "overflow.c"
+        # A late refusal must withhold the four ordinary functions too.
+        original = denied(overflow, "needs-contract", "item 4")
+        code = invoke(overflow, "-O", "--audited", "--contracts").stdout
+        assert code == original
+        report = json.loads(invoke(overflow, "-O", "--audit-report", "--contracts").stdout)
+        assert [e["contract"] for e in report["entries"]] == ["registers"] * 4 + ["local"]
+        assert [(a["item"], a["reason"]) for a in report["accesses"]] == [(4, "local")] * 2
+        unreachable = fixtures / "unreachable.c"
+        denied(unreachable, "needs-contract", "item 0")
+        fatal, _ = accepted(unreachable, "pizlonatedFIP135_reachable", [], "-O", contract="local")
+        execute(work, "audit-local", code + fatal, "return error")
 
         # The first procedure passes. The unmodeled instruction in the
         # second procedure must prevent printing even the first one.

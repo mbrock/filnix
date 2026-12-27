@@ -19,6 +19,7 @@ let
       ../tests
       ../rocq/frontend/tests
       ../rocq/backend/tests/audit-c.py
+      ../rocq/backend/tests/audit-local.c
       ../rocq/backend/tests/audit-output.c
       ../rocq/backend/tests/audit-pointer.c
       ../rocq/backend/tests/gimso.c
