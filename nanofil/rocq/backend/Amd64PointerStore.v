@@ -124,5 +124,5 @@ Proof.
       * split; [exact Cap|]. exists r. split; [exact Region|].
         eapply store_result_kept; eassumption.
   - exists u, []. split; [|auto]. apply flow_exit; [exact H|].
-    apply avoids_raw_access. split; [cbv; easy|auto].
+    apply avoids_raw_access.
 Qed.

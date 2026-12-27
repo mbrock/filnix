@@ -7,9 +7,10 @@
     a form this port does not have yet, the code holds a [todo] line,
     which is not an instruction. The driver emits no function that
     has one. *)
-From Stdlib Require Import String ZArith List Bool.
+From Stdlib Require Import Ascii String ZArith List Bool.
 From Nanofil Require Import Term Syntax Maps.
 From Backend Require Import Text Asm Plan PlanTerm.
+From Backend Require IrText.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -128,8 +129,23 @@ Record ctx : Type := mkCtx {
   cx_locals : nmap local_slot; (* each named local, by its name *)
   cx_size : Z; (* the bytes `sub`tracted from `%rsp` *)
   cx_base : Z;
-  cx_phis : nmap (list phi) (* each block's phis, by its label *)
+  cx_blocks : nmap (Z * list phi) (* block numbers and phis, by IR name *)
 }.
+
+(** Edges need the target's [[phi]] nodes. The same table records
+    the target's position in the plan, so even a name containing
+    assembler punctuation has a unique spelling in this function. *)
+Fixpoint block_table (bs : list pblock) (i : Z) (m : nmap (Z * list phi)) :=
+  match bs with
+  | [] => m
+  | b :: rest => block_table rest (i + 1) (nm_add (pb_label b) (i, pb_phis b) m)
+  end.
+
+Definition block_phis cx l :=
+  match nm_find l (cx_blocks cx) with
+  | Some (_, phis) => Some phis
+  | None => None
+  end.
 
 (** As `plain_slot/3`: place one payload key after off bytes. *)
 Definition plain_slot (st : nmap Z * nmap local_slot * Z) (k : key)
@@ -165,7 +181,7 @@ Definition plan_ctx (p : plan) : ctx :=
                           end)
               (fr_aliases fr) slots2 in
   mkCtx (name_text (pl_name p)) slots locals (round16 base) base
-        (nm_of_list (map (fun b => (pb_label b, pb_phis b)) (pl_blocks p))).
+        (block_table (pl_blocks p) 0 nm_empty).
 
 (** As `ctx_slot/3`. *)
 Definition slot (cx : ctx) (k : key) : option Z := nm_find (key_term k) (cx_slots cx).
@@ -187,7 +203,46 @@ Definition slot_store (cx : ctx) (r : string) (k : key) : list line :=
 Definition slot_load (cx : ctx) (k : key) (r : string) : list line :=
   with_slot cx k (fun off => [ins "mov" "q" [mem (- off) "rbp"; reg r]]).
 
-(** ## Labels *)
+(** ## Labels
+
+    A block name and a label that the compiler introduces must
+    never identify the same instruction. For example, a block
+    named ".fail.8.0.8" would otherwise give a pointer check two
+    possible targets for its failure branch. *)
+
+(** The inliner joins components of a block name with a single
+    dot. We keep that spelling and reserve a double dot for
+    compiler labels. The first and last components must be nonempty. *)
+Fixpoint plain_tail (s : string) : bool :=
+  match s with
+  | EmptyString => true
+  | String c rest =>
+      if Ascii.eqb c "."%char then
+        match rest with
+        | EmptyString => false
+        | String h tail => IrText.is_alnum (Ascii.nat_of_ascii h) && plain_tail tail
+        end
+      else IrText.is_alnum (Ascii.nat_of_ascii c) && plain_tail rest
+  end.
+
+Definition plain_block (l : name) : option string :=
+  match l with
+  | TAtom (String h rest as s) =>
+      if IrText.is_alnum (Ascii.nat_of_ascii h) && plain_tail rest then Some s else None
+  | _ => None
+  end.
+
+(** The validator resolves every edge to a block in the table.
+    The fallback keeps emission total on incomplete plans. *)
+Definition block_component (cx : ctx) (l : name) : string :=
+  match plain_block l with
+  | Some s => s
+  | None =>
+      match nm_find l (cx_blocks cx) with
+      | Some (i, _) => "$" ++ decimal i
+      | None => "$missing"
+      end
+  end.
 
 (** As `special_label/3`: a label shared by the whole function. *)
 Definition special_label (cx : ctx) (tag : string) : string :=
@@ -195,12 +250,12 @@ Definition special_label (cx : ctx) (tag : string) : string :=
 
 (** As `block_label/3`. *)
 Definition block_label (cx : ctx) (l : name) : string :=
-  ".L" ++ cx_name cx ++ "." ++ name_text l.
+  ".L" ++ cx_name cx ++ "." ++ block_component cx l.
 
 (** As `local_label/5`: a label inside the code of the instruction
     index of a block, or of its jump. *)
 Definition local_label (cx : ctx) (block : name) (index tag : string) : string :=
-  ".L" ++ cx_name cx ++ "." ++ name_text block ++ ".." ++ index ++ "." ++ tag.
+  ".L" ++ cx_name cx ++ "." ++ block_component cx block ++ ".." ++ index ++ "." ++ tag.
 
 (** As `origin_label/3`: the frame's origin, which is `c` at calls
     and `n` at pollchecks and checks. *)

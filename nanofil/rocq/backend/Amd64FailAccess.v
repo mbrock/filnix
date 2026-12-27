@@ -9,7 +9,7 @@
     label before the shared failure blocks. The proof covers both
     full checks and [[half_check|half checks]]. *)
 
-From Stdlib Require Import Ascii String ZArith List Bool.
+From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Values Memory.
 From Backend Require Import Text Asm Plan Layout EmitOps EmitInst Emit
   Amd64Word Amd64Memory Amd64Machine Amd64Frame Amd64Checks Amd64Flight
@@ -21,9 +21,9 @@ Local Open Scope Z_scope.
 
 (** ## Skipping the access
 
-    A failure label ends in the alignment of the access, a decimal
-    digit. A local label in the pointer protocol ends in a letter.
-    The rest of the access instructions have no labels. *)
+    The first character after the function prefix distinguishes
+    each block from the shared failure labels. The local branches
+    within a block keep that first character. *)
 
 Local Lemma avoids_both dst xs ys :
   avoids dst (xs ++ ys) = avoids dst xs && avoids dst ys.
@@ -54,54 +54,24 @@ Local Lemma avoids_result dst cx d :
   avoids dst (flight_store cx d) = true.
 Proof. unfold flight_store. now rewrite avoids_both, !avoids_save. Qed.
 
-(** The local tags end in the letters e, r and x. *)
-Local Lemma distinct_tag cx b i n w al tag c :
-  supported_check n al -> last_char tag = Some c ->
-  c = "e"%char \/ c = "r"%char \/ c = "x"%char ->
-  String.eqb (local_label cx b i tag) (check_fail_label cx (mkKind n w al)) = false.
-Proof.
-  intros [_ Align] Tag Letter. apply String.eqb_neq. intro H.
-  assert (End : last_char (local_label cx b i tag) = Some c).
-  { unfold local_label. repeat apply last_char_append. exact Tag. }
-  rewrite H in End.
-  assert (Digit : last_char (check_fail_label cx (mkKind n w al)) =
-                    Some (if al =? 1 then "1"%char else if al =? 2 then "2"%char
-                          else if al =? 4 then "4"%char else "8"%char)).
-  { unfold check_fail_label, kind_text. repeat apply last_char_append.
-    destruct Align as [-> | [-> | [-> | ->]]]; reflexivity. }
-  rewrite Digit in End. destruct Align as [-> | [-> | [-> | ->]]];
-    destruct Letter as [-> | [-> | ->]]; discriminate.
-Qed.
-
 (** The load skips the branch that would supply a null lower and
     the label that follows the lookup in a box. *)
 Local Lemma avoids_load_effect cx b i n w al e :
-  supported_check n al ->
-  let dst := check_fail_label cx (mkKind n w al) in
-  avoids dst (pointer_load_effect cx b i e) = true.
+  avoids (check_fail_label cx (mkKind n w al)) (pointer_load_effect cx b i e) = true.
 Proof.
-  intros N dst. destruct e; try reflexivity.
-  pose proof (distinct_tag cx b i n w al "nolower" "r" N eq_refl (or_intror (or_introl eq_refl))) as R.
-  pose proof (distinct_tag cx b i n w al "have" "e" N eq_refl (or_introl eq_refl)) as E.
-  unfold dst. cbn [pointer_load_effect avoids label forallb ins ins0]. now rewrite R, E.
+  destruct e; try reflexivity.
+  cbn [pointer_load_effect avoids label forallb ins ins0]. now rewrite !local_not_failure.
 Qed.
 
 (** A store skips the joins after auxiliary allocation and after the
     write barrier. In particular neither helper can run on a trap. *)
 Local Lemma avoids_store_effect cx b i n w al v p e :
-  supported_check n al ->
-  let dst := check_fail_label cx (mkKind n w al) in
-  avoids dst (pointer_store_effect cx b i v p e) = true.
+  avoids (check_fail_label cx (mkKind n w al)) (pointer_store_effect cx b i v p e) = true.
 Proof.
-  intros N dst. destruct e; cbn [pointer_store_effect]; try reflexivity;
+  destruct e; cbn [pointer_store_effect]; try reflexivity;
     rewrite !avoids_both, ?avoids_slot_load, ?avoids_save, ?avoids_lower,
-            ?avoids_value, ?avoids_operands; try reflexivity.
-  - pose proof (distinct_tag cx b i n w al "haveaux" "x" N eq_refl
-                  (or_intror (or_intror eq_refl))) as X.
-    unfold dst. cbn [avoids label forallb ins ins0]. now rewrite X.
-  - pose proof (distinct_tag cx b i n w al "nobarrier" "r" N eq_refl
-                  (or_intror (or_introl eq_refl))) as R.
-    unfold dst. cbn [avoids label forallb ins ins0]. now rewrite R.
+            ?avoids_value, ?avoids_operands; try reflexivity;
+    cbn [avoids label forallb ins ins0]; now rewrite local_not_failure.
 Qed.
 
 (** Scalar loads and stores introduce no local labels. This also
@@ -141,18 +111,17 @@ Qed.
 (** A branch out of the check skips the entire access, including
     any instructions that would otherwise read unmapped memory. *)
 Lemma avoids_raw_access cx b i n w al ac :
-  supported_check n al ->
   avoids (check_fail_label cx (mkKind n w al)) (raw_access cx b i ac) = true.
 Proof.
-  intro N. destruct ac as [d k t off p|z off v p|d off es p|off v [p|x delta] es|
+  destruct ac as [d k t off p|z off v p|d off es p|off v [p|x delta] es|
                            p|d k t off p e n']; cbn [raw_access]; try reflexivity.
   - apply avoids_load.
   - apply avoids_store.
   - rewrite avoids_both, avoids_result, andb_true_r.
     induction es as [|e es IH]; [reflexivity|]. cbn [flat_map].
-    now rewrite avoids_both, (avoids_load_effect cx b i n w al e N), IH.
+    now rewrite avoids_both, avoids_load_effect, IH.
   - induction es as [|e es IH]; [reflexivity|]. cbn [flat_map].
-    now rewrite avoids_both, (avoids_store_effect cx b i n w al v p e N), IH.
+    now rewrite avoids_both, avoids_store_effect, IH.
   - apply avoids_cas.
 Qed.
 

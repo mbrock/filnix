@@ -175,7 +175,7 @@ Definition phi_write (cx : ctx) (ph : phi) : list line :=
 (** As `edge_moves//4`: the parallel copy of the target's phis, then
     the pollcheck if the target asks for one. *)
 Definition edge_moves (cx : ctx) (from : name) (t : target) (tag : string) : list line :=
-  let phis := match nm_find (edge_label t) (cx_phis cx) with Some phis => phis | None => [] end in
+  let phis := match block_phis cx (edge_label t) with Some phis => phis | None => [] end in
   flat_map (phi_read cx from) phis
   ++ flat_map (phi_write cx) phis
   ++ match t with Poll _ => pollcheck cx from tag | To _ => [] end.
@@ -390,7 +390,7 @@ Definition integer_immediate (half : bool) (n : Z) : option Z :=
 Definition plain_edge (cx : ctx) (t : target) : bool :=
   match t with
   | Poll _ => false
-  | To l => match nm_find l (cx_phis cx) with Some [] => true | _ => false end
+  | To l => match block_phis cx l with Some [] => true | _ => false end
   end.
 
 (** Whether the edge goes to the next block. *)

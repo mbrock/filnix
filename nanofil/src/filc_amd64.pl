@@ -1,30 +1,26 @@
-/*  The Fil-C backend for x86-64: filc_abi.pl lowers checked functions
-    to frame, call and entry products; this module places their words
-    and emits asm.pl lines whose GNU as text links with code clang builds
-    for filnix staging Fil-C 0.687. Checked pointer-memory emission remains
-    here, as does global-data serialization and getter initialization.
-
-    Every rule is chosen to be easy to check, not fast; docs/m3.md has
-    them in full.
+/*  This module emits x86-64 assembly for checked Fil-C functions.
+    The calling convention in filc_abi.pl determines which words the
+    caller and the callee exchange. We place those words in registers
+    and stack slots and emit the lines that asm.pl prints for GNU as.
+    The resulting objects link with code that clang builds for filnix
+    staging Fil-C 0.687. See docs/m3.md for the calling convention.
 
     ## The frame
 
-    Each temporary has an 8-byte slot below %rbp, except a check's
-    proof, which stays in %rax:%rcx for the access fused with it. A `p`
-    temporary's slot holds its address; its lower lives in a `lowers[]`
-    entry of the function's filc_frame, which the prologue pushes on
-    `thread->top_frame` and every return and exception exit pops.
-    Values are never kept in registers across a call or safepoint, so
-    every live capability is always in a slot the GC scans. The prologue
-    zeroes `lowers[]`, so the GC sees no stale lowers. Under
-    `--registers=temps` and `pointers` (amd64_regs.pl; pointers is the -O
-    default), scalar `w`/`l` homes, and under pointers a pointer's address
-    word, may live in registers: rbx and r12-r15 across calls, and r10
-    and r11 too otherwise. A lower never does, so every live capability
-    stays in the frame record the GC scans. The register checker refuses
-    any home that overlaps that record or a local object. setjmp
-    functions and `--registers=stack` (plain's default) keep every home
-    in the frame.
+    In stack mode each temporary has an 8-byte slot below %rbp. A
+    check fused with its access leaves the pointer in %rax:%rcx.
+    The slot of a `p` temporary holds its address. Its lower lives
+    in the `lowers[]` array of the function's filc_frame. The prologue
+    clears that array and pushes the frame on `thread->top_frame`.
+    Both normal and exceptional exits pop it.
+
+    In `--registers=temps` mode amd64_regs.pl can place scalar `w`
+    and `l` values in registers. In `--registers=pointers` mode, the
+    default at -O, it can also place a pointer's address there.
+    Values that survive a call can use rbx and r12 through r15.
+    Other values can also use r10 and r11. Every live lower stays
+    in the frame record that the GC scans. The register checker
+    rejects homes that overlap that record or a local object.
 
     Temporaries whose closed live intervals are disjoint share a slot
     (frame_slots.pl). A function that calls setjmp is the exception:
@@ -49,15 +45,16 @@
 
     ## Instructions
 
-    - The IR must be checked (ir.pl, pizlonate.pl): each check comes
-      right before the raw access or call it covers, and the two are
-      emitted as one instruction, `fused(Check, Access)`: the check's
-      sequence, then the operation. Function identity checks come from
-      `check_function`, not from inferring that an indirect call needs one.
-      A later scalar access that reuses a heap proof (docs/m7.md) is
-      `reused(Access)`: the access at the checked pointer, reloaded from
-      its slot, plus the access's offset (a related pointer's distance),
-      without a check.
+    - The emitter expects checked IR from ir.pl and pizlonate.pl.
+      It joins a check with the operation immediately after it
+      as `fused(Check, Access)`. The IR instruction `check_function`
+      supplies the identity check for an indirect call.
+    - A later access can reuse an earlier heap check. For
+      `reused(Access)` we reload the checked pointer and add the
+      offset of the access. See docs/m7.md for the reuse rules.
+    - A block name can look like a check's failure label. We reserve
+      a double dot for compiler labels and use the block's position
+      in the plan for names that would make the spelling ambiguous.
     - Pointer loads and stores go through the object's aux array; a
       pointer store ensures the aux array and runs the store barrier.
     - `flight` supplies its address calculation and lower source
@@ -560,14 +557,19 @@ lower_slot(FrameBase, Key, Slots0-I0, Slots-I) :-
    Ctx = ctx(Fn, Size, FrameBase, Labels, Selection) is the context of function
    Name, where Fn = f(Name, Ret, Slots, Blocks) is the context amd64's
    load//4 and compute_op//4 take. Labels maps each block label to its
-   phis, so an edge finds them without searching Blocks. */
+   position and phis, so an edge finds both without searching Blocks. */
 function_ctx(Name, Ret, Slots, Blocks, Size, FrameBase, sel(Imm, B0), Ctx) :-
-    findall(Label-Phis, member(block(Label, Phis, _, _), Blocks), LabelBlocks),
+    block_table(Blocks, 0, LabelBlocks),
     list_to_assoc(LabelBlocks, Labels),
     ( B0 = choices(B, Copies) -> true ; B = B0, Copies = call ),
     branch_selection(B, Blocks, Branches),
     Ctx = ctx(f(Name, Ret, Slots, Blocks), Size, FrameBase, Labels,
               sel(Imm, Branches, Copies)).
+
+block_table([], _, []).
+block_table([block(Label, Phis, _, _)|Bs], I, [Label-info(I, Phis)|Entries]) :-
+    J is I + 1,
+    block_table(Bs, J, Entries).
 
 ctx_fn(ctx(Fn, _, _, _, _), Fn).
 
@@ -611,15 +613,38 @@ special_label(Ctx, Tag, A) :-
     ctx_name(Ctx, Name),
     label_atom(['.L', Name, '..', Tag], A).
 
+% A dot separates parts of a local label. A block named '.fail.8.0.8'
+% must not define the target of an access check. Give any name outside
+% the ordinary alphabet a dollar sign and its position in the plan.
+block_component(_, Label, Label) :-
+    atom(Label), atom_codes(Label, [C|Cs]),
+    block_code(C), block_tail(Cs), !.
+block_component(Ctx, Label, Part) :-
+    ctx_labels(Ctx, Labels),
+    get_assoc(Label, Labels, info(I, _)),
+    atomic_list_concat(['$', I], Part).
+
+% The inliner uses a single dot between nonempty components.
+block_tail([]).
+block_tail([0'.,C|Cs]) :- !, block_code(C), block_tail(Cs).
+block_tail([C|Cs]) :- block_code(C), block_tail(Cs).
+
+block_code(C) :- C >= 0'a, C =< 0'z, !.
+block_code(C) :- C >= 0'A, C =< 0'Z, !.
+block_code(C) :- C >= 0'0, C =< 0'9, !.
+block_code(0'_).
+
 % The label of the block named Label.
 block_label(Ctx, Label, A) :-
     ctx_name(Ctx, Name),
-    label_atom(['.L', Name, '.', Label], A).
+    block_component(Ctx, Label, Part),
+    label_atom(['.L', Name, '.', Part], A).
 
 % A label inside the code of instruction Index (or a jump) in Block.
 local_label(Ctx, Block, Index, Tag, A) :-
     ctx_name(Ctx, Name),
-    label_atom(['.L', Name, '.', Block, '..', Index, '.', Tag], A).
+    block_component(Ctx, Block, Part),
+    label_atom(['.L', Name, '.', Part, '..', Index, '.', Tag], A).
 
 % label_atom(+Parts, -A): A is the parts' text, as format's ~w writes
 % them; atomic_list_concat/2 is several times faster than format/3,
@@ -1496,7 +1521,7 @@ edge(From, Target, Tag, Ctx) -->
 edge_moves(From, Target, Tag, Ctx) -->
     { edge_label(Target, To),
       ctx_labels(Ctx, Labels),
-      get_assoc(To, Labels, Phis),
+      get_assoc(To, Labels, info(_, Phis)),
       phrase((phi_reads(Phis, From, Ctx), phi_writes(Phis, Ctx)), Copy),
       (   maplist(copy_line, Copy) -> true
       ;   throw(nanofil_error('a phi copy contains a possible safepoint'))
@@ -1603,7 +1628,7 @@ selected_branch(CC, True, False, From, Next, Ctx) -->
 plain_edge(Target, Ctx) :-
     Target \= poll(_),
     ctx_labels(Ctx, Labels),
-    get_assoc(Target, Labels, []).
+    get_assoc(Target, Labels, info(_, [])).
 
 % The edge's code without its jump when it goes to the next block.
 selected_edge(From, Target, Tag, Next, Ctx) -->

@@ -3,7 +3,7 @@
     instructions that assemble this pair and save it in the frame.
     A failed [[check]] must skip even the first shadow read. *)
 
-From Stdlib Require Import Ascii String ZArith List Bool Lia.
+From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory.
 From Nanofil Require Ops Semantics.
 From Backend Require Import Text Asm Plan Layout EmitInst Amd64Word Amd64Memory
@@ -143,10 +143,7 @@ Proof.
   cbn [raw_access load_effects flat_map pointer_load_effect].
   unfold flight_store, slot_store, with_slot, avoids, failure_label_aligned.
   cbn [aux_of_lower app forallb label ins ins0 rights_write andb].
-  rewrite (local_not_failure cx b index "nolower" false "r"%char)
-    by (reflexivity || discriminate).
-  rewrite (local_not_failure cx b index "have" false "e"%char)
-    by (reflexivity || discriminate).
+  rewrite !local_not_failure.
   destruct (slot cx (KTmp d)), (slot cx (KLower (KTmp d))); reflexivity.
 Qed.
 

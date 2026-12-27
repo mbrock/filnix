@@ -26,7 +26,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AllocatedHome Amd64AllocatedCheck Amd64AllocatedPair Amd64AllocatedConst \
   Amd64Callee Amd64AllocatedLoad Amd64AllocatedStore Amd64AllocatedPointerLoad \
   Amd64AllocatedReload Amd64AllocatedPublish Amd64AllocatedReused \
-  Amd64AllocatedPointerStore Amd64AllocatedAtomicLoad Amd64AllocatedExamples
+  Amd64AllocatedPointerStore Amd64AllocatedAtomicLoad Amd64AllocatedExamples \
+  Amd64BlockNames
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

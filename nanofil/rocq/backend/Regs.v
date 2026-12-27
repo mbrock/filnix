@@ -1779,12 +1779,6 @@ Fixpoint add_alias_slots (als : list (key * key)) (slots2 m : nmap Z) : nmap Z :
       add_alias_slots als' slots2 m'
   end.
 
-Fixpoint build_pblocks_phis_map (bs : list pblock) (m : nmap (list phi)) : nmap (list phi) :=
-  match bs with
-  | [] => m
-  | b :: bs' => build_pblocks_phis_map bs' (nm_add (pb_label b) (pb_phis b) m)
-  end.
-
 (** Whether the allocated code keeps the key [k] in the frame: a
     temporary only when it has no register home in [nreg], a phi's
     shadow never (edges are parallel moves here), anything else always. *)
@@ -1822,8 +1816,8 @@ Definition build_rctx (p : plan) (names : list name) (cmap : ZMap.t class)
   let base := plain_bytes + sixteen + eight * Zlength (fr_roots fr) in
   let '(slots2, _) := fold_left (lower_slot base) (fr_roots fr) (slots1, 0) in
   let slots := add_alias_slots (fr_aliases fr) slots2 slots2 in
-  let phis_map := build_pblocks_phis_map (pl_blocks p) nm_empty in
-  let cx := mkCtx (name_text (pl_name p)) slots locals (round16 base) base phis_map in
+  let blocks := block_table (pl_blocks p) 0 nm_empty in
+  let cx := mkCtx (name_text (pl_name p)) slots locals (round16 base) base blocks in
   mkRCtx cx (build_name_reg_map names O rm nm_empty)
          (build_name_class_map names O cmap nm_empty) saves true
          (mkSymbols nm_empty nm_empty nm_empty).
@@ -2167,7 +2161,7 @@ Definition rpollcheck (cx : ctx) (block : name) (tag : string) : list line :=
 
 Definition redge_moves (rc : rctx) (from : name) (t : target) (tag : string) : list line :=
   let cx := rc_cx rc in
-  let phis := match nm_find (edge_label t) (cx_phis cx) with Some ps => ps | None => [] end in
+  let phis := match block_phis cx (edge_label t) with Some ps => ps | None => [] end in
   let moves :=
     match build_phi_pmoves_acc rc from phis [] with
     | Some ms => compile_pmoves ms

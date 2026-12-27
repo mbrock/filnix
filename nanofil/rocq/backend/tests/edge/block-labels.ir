@@ -1,0 +1,13 @@
+% The first two successors have the old spellings of a check failure
+% and of a branch in the pointer load. A user name starting with a
+% dollar sign must also stay distinct from a generated block number.
+func(block_labels, local, p, [param(p, tmp(p))], [
+    block(entry, [], [let(tmp(v), p, load(p), [tmp(p)])], goto('.fail.8.0.8')),
+    block('.fail.8.0.8', [], [], goto('entry..0.have')),
+    block('entry..0.have', [], [], goto('$1')),
+    block('$1', [], [], goto('7')),
+    block('7', [], [], goto(7)),
+    block(7, [], [], goto('i1_1.start')),
+    block('i1_1.start', [], [], goto('end.')),
+    block('end.', [], [], ret(tmp(v)))
+]).

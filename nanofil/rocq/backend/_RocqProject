@@ -11,6 +11,7 @@ Liveness.v
 FrameSlots.v
 Abi.v
 PlanTerm.v
+IrText.v
 Layout.v
 EmitOps.v
 EmitInst.v
@@ -52,7 +53,6 @@ Copy.v
 Escape.v
 Promote.v
 Compile.v
-IrText.v
 Encode.v
 Elf.v
 Amd64Word.v
@@ -125,4 +125,5 @@ Amd64AllocatedReused.v
 Amd64AllocatedPointerStore.v
 Amd64AllocatedAtomicLoad.v
 Amd64AllocatedExamples.v
+Amd64BlockNames.v
 Extract.v

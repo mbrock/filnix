@@ -307,33 +307,37 @@ Lemma local_label_eqb cx b index x y :
   String.eqb (local_label cx b index x) (local_label cx b index y) = String.eqb x y.
 Proof. unfold local_label. now repeat rewrite label_prefix. Qed.
 
-(** Failure labels end with the alignment. The local labels of a
-    pointer access end in a letter, regardless of the block name. *)
-Fixpoint last_char (s : string) :=
-  match s with
-  | EmptyString => None
-  | String c rest =>
-      match last_char rest with None => Some c | Some x => Some x end
-  end.
-
-Lemma last_char_append s t c :
-  last_char t = Some c -> last_char (String.append s t) = Some c.
+(** A shared label has an extra dot after the function name.
+    Every block starts with a letter, digit, underscore or dollar
+    sign. This distinction holds for all the local branches the
+    emitter might add to a block. *)
+Lemma block_component_head cx b :
+  exists c rest, block_component cx b = String c rest /\ c <> "."%char.
 Proof.
-  intro H. induction s as [|x s IH]; [exact H|].
-  cbn [String.append last_char]. now rewrite IH.
+  unfold block_component. destruct (plain_block b) as [s|] eqn:E.
+  - destruct b as [|a| | ]; try discriminate.
+    destruct a as [|c rest]; [discriminate|].
+    cbn [plain_block] in E.
+    destruct (IrText.is_alnum (nat_of_ascii c)) eqn:H; [|discriminate].
+    cbn [andb] in E. destruct (plain_tail rest); [|discriminate].
+    injection E as <-. exists c, rest. split; [reflexivity|].
+    intros ->. discriminate.
+  - destruct (Maps.nm_find b (cx_blocks cx)) as [[i phis]|];
+      eexists; eexists; split; [reflexivity|discriminate|reflexivity|discriminate].
 Qed.
 
-Lemma local_not_failure cx b index tag write c :
-  last_char tag = Some c -> c <> "8"%char ->
-  String.eqb (local_label cx b index tag)
-    (check_fail_label cx (mkKind 8 write 8)) = false.
+Lemma block_not_failure cx b k :
+  String.eqb (block_label cx b) (check_fail_label cx k) = false.
 Proof.
-  intros Last Diff. apply String.eqb_neq. intro H.
-  assert (End : last_char (local_label cx b index tag) = Some c).
-  { unfold local_label. repeat apply last_char_append. exact Last. }
-  rewrite H in End.
-  assert (Digit : last_char (check_fail_label cx (mkKind 8 write 8)) = Some "8"%char).
-  { unfold check_fail_label. do 2 apply last_char_append.
-    destruct write; reflexivity. }
-  congruence.
+  destruct (block_component_head cx b) as [c [rest [E Diff]]].
+  unfold block_label, check_fail_label. rewrite E. repeat rewrite label_prefix.
+  apply String.eqb_neq. intro H. apply Diff. now injection H.
+Qed.
+
+Lemma local_not_failure cx b index tag k :
+  String.eqb (local_label cx b index tag) (check_fail_label cx k) = false.
+Proof.
+  destruct (block_component_head cx b) as [c [rest [E Diff]]].
+  unfold local_label, check_fail_label. rewrite E. repeat rewrite label_prefix.
+  apply String.eqb_neq. intro H. apply Diff. now injection H.
 Qed.

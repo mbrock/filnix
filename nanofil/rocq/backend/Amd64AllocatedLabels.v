@@ -79,12 +79,12 @@ Proof.
   apply allocated_label_present. exact (check_kind_present _ _ _ _ B I K).
 Qed.
 
-(** ## A collision between two different names
+(** ## A block named for a failure
 
     A function reads a pointer and continues in a block whose name
     we vary. The two IR blocks have different names in both cases.
-    Only one choice collides with the label of the failure block
-    that the compiler introduces. *)
+    One name contains all the punctuation of the label the
+    compiler introduces for a failed check. *)
 
 Import IRNotation.
 
@@ -118,9 +118,9 @@ Example ordinary_label :
   label_results "done" = Some (true, true).
 Proof. vm_compute. split; reflexivity. Qed.
 
-(** The validator also accepts the second name. The two emitters
-    both produce duplicate labels, which the certificate rejects. *)
-Example colliding_label :
+(** Both emitters use the block number for the second name.
+    The label of the failure block remains unique. *)
+Example failure_shaped_label :
   Validate.valid [IFunc (label_example ".fail.8.0.8")] = Some true /\
-  label_results ".fail.8.0.8" = Some (false, false).
+  label_results ".fail.8.0.8" = Some (true, true).
 Proof. vm_compute. split; reflexivity. Qed.

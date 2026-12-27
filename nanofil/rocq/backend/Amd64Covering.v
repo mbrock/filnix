@@ -128,5 +128,5 @@ Proof.
            prefix _ a base c z n rights al out m' post N Size Env
            (slot_address_exact _ _ _ _ _ Ptr) (operand_prior _ _ _ _ _ _ _ _ Obj)
            (checked_span cx s m p a base c side n rights al hs N L E F Ptr Obj)
-           (avoids_prefix _ _ _ _ _ _ _ N) (avoids_raw_access _ _ _ _ _ _ _ N) Good).
+           (avoids_prefix _ _ _ _ _ _ _ N) (avoids_raw_access _ _ _ _ _ _ _) Good).
 Qed.

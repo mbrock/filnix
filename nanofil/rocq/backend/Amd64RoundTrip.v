@@ -104,7 +104,7 @@ Proof.
   rewrite Code. unfold avoids at 1. rewrite forallb_app.
   apply andb_true_iff. split.
   - apply avoids_pointer_prefix.
-  - apply avoids_raw_access. split; [cbv; easy|auto].
+  - apply avoids_raw_access.
 Qed.
 
 (** The entire trace consists of the store's helper calls. On
