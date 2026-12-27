@@ -155,4 +155,9 @@ Amd64ReusedPlan.v
 Amd64ReusedFunction.v
 Amd64Walkthrough.v
 Amd64ReusedStack.v
+Amd64AllocatedAhead.v
+Amd64Deferred.v
+Amd64AheadExamples.v
+Amd64AllocatedCollision.v
+Amd64AllocatedReuseSlot.v
 Extract.v

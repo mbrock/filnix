@@ -184,58 +184,69 @@ Definition prepared_pair rt hs cx b i s first raw rest single proofs :=
   | _ => None
   end.
 
-Lemma prepare_schedule rt hs cx b i s p q n rights al own raw rest single proofs :
+Lemma prepared_schedule p q n rights al own raw rest :
   Validate.raw_access raw <> None ->
-  prepared_pair rt hs cx b i s (scheduled_test p q n rights al own) raw rest single proofs =
-  emitted_pair rt hs cx b i s (aligned_test p q q None n rights al) raw rest single proofs.
+  Fuse.prepared_insts (scheduled_test p q n rights al own :: raw :: rest) =
+    aligned_test p q q None n rights al :: raw :: Fuse.prepared_insts rest.
 Proof.
   intro Raw.
   assert (Kept : Fuse.prepared_insts (raw :: rest) = raw :: Fuse.prepared_insts rest).
   { destruct raw as [d cls o args| | | | | | | | | | ]; try reflexivity;
       try (exfalso; apply Raw; reflexivity).
     destruct o; try (exfalso; apply Raw; reflexivity); destruct cls; reflexivity. }
-  unfold prepared_pair.
-  change (Fuse.prepared_insts (scheduled_test p q n rights al own :: raw :: rest))
-    with (aligned_test p q q None n rights al :: Fuse.prepared_insts (raw :: rest)).
-  rewrite Kept. reflexivity.
+  change (aligned_test p q q None n rights al :: Fuse.prepared_insts (raw :: rest) =
+          aligned_test p q q None n rights al :: raw :: Fuse.prepared_insts rest).
+  now rewrite Kept.
+Qed.
+
+Lemma prepare_schedule rt hs cx b i s p q n rights al own raw rest single proofs :
+  Validate.raw_access raw <> None ->
+  prepared_pair rt hs cx b i s (scheduled_test p q n rights al own) raw rest single proofs =
+  emitted_pair rt hs cx b i s (aligned_test p q q None n rights al) raw rest single proofs.
+Proof.
+  intro Raw. unfold prepared_pair. rewrite prepared_schedule by exact Raw. reflexivity.
 Qed.
 
 (** The successful path has the same two IR steps, machine state
     and call trace as a full check. On either failure path the
     native branch skips the access without changing any bytes.
     A deferred trap leaves the next IR instruction pending. *)
-Theorem scheduled_pair ge cfg b rest j e m p q n rights al own raw rt hs cx i s
-    a c out m' post :
+Definition scheduled_agreement ge cfg b rest j e m p q n rights al own raw a c
+    (native : flow_result) s failure out m' (post : machine -> calls -> Prop) :=
+  let check := scheduled_test p q n rights al own in
+  let start := at_code cfg b (check :: raw :: rest) j e m in
+  match access_res m a c n rights al with
+  | Some (RVal _) =>
+      two_steps ge start = Next (at_code cfg b rest j out m') /\
+      exists t trace, native = Some (None,t,trace) /\ post t trace
+  | Some (RTrap why) =>
+      (match access_res m a c own rights al with
+       | Some (RVal _) =>
+           why = OutOfBounds /\
+           step ge start = Next (deferred_code cfg b (raw :: rest) j
+             (put q (WPtr (mkPtr a c)) e) m why)
+       | Some (RTrap reason) =>
+           (reason = why \/ why = OutOfBounds) /\ step ge start = Done (Trap reason)
+       | _ => False
+       end) /\
+      exists t, native = Some (Some failure,t,[]) /\
+        bytes t = bytes s /\ scratch_only s t
+  | _ => False
+  end.
+
+(** Once we know how the emitted code handles a full check, the
+    comparison with a scheduled check depends only on the IR. *)
+Lemma schedule_agree ge cfg b rest j e m p q n rights al own raw a c native s
+    failure out m' post :
   lookup p e = Some (WPtr (mkPtr a c)) -> raw_address a 0 = a ->
-  0 < own < n -> Validate.raw_access raw <> None ->
-  pair_agrees ge cfg b rest j e m (aligned_test p q q None n rights al) raw rt hs cx i s
-    (access_res m a c n rights al) (failure_label_aligned cx n rights al) out m' post ->
-  forall single proofs,
-    let check := scheduled_test p q n rights al own in
-    let start := at_code cfg b (check :: raw :: rest) j e m in
-    let native := prepared_pair rt hs cx b i s check raw rest single proofs in
-    match access_res m a c n rights al with
-    | Some (RVal _) =>
-        two_steps ge start = Next (at_code cfg b rest j out m') /\
-        exists t trace, native = Some (None,t,trace) /\ post t trace
-    | Some (RTrap why) =>
-        (match access_res m a c own rights al with
-         | Some (RVal _) =>
-             why = OutOfBounds /\
-             step ge start = Next (deferred_code cfg b (raw :: rest) j
-               (put q (WPtr (mkPtr a c)) e) m why)
-         | Some (RTrap reason) =>
-             (reason = why \/ why = OutOfBounds) /\ step ge start = Done (Trap reason)
-         | _ => False
-         end) /\
-        exists t, native = Some (Some (failure_label_aligned cx n rights al),t,[]) /\
-          bytes t = bytes s /\ scratch_only s t
-    | _ => False
-    end.
+  0 < own < n ->
+  agree (access_res m a c n rights al)
+    (two_steps ge (at_code cfg b (aligned_test p q q None n rights al :: raw :: rest) j e m))
+    native s failure (at_code cfg b rest j out m') post ->
+  scheduled_agreement ge cfg b rest j e m p q n rights al own raw a c native s
+    failure out m' post.
 Proof.
-  intros P W N Raw Pair single proofs check start native.
-  unfold native, start, check. rewrite prepare_schedule by exact Raw.
-  specialize (Pair single proofs). unfold agree in Pair.
+  intros P W N Pair. unfold scheduled_agreement. unfold agree in Pair.
   pose proof (scheduled_step ge cfg b (raw :: rest) j e m p q a c n rights al own
     P W ltac:(lia)) as Ahead.
   destruct (access_res m a c n rights al) as [[[]|why|why]|] eqn:Whole; try contradiction.
@@ -244,6 +255,21 @@ Proof.
     rewrite (test_step ge cfg b (raw :: rest) j e m p q q None a c n rights al ok
       (conj P I) W ltac:(lia) I Whole) in IR. exact IR.
   - exact (conj Ahead (proj2 Pair)).
+Qed.
+
+Theorem scheduled_pair ge cfg b rest j e m p q n rights al own raw rt hs cx i s
+    a c out m' post :
+  lookup p e = Some (WPtr (mkPtr a c)) -> raw_address a 0 = a ->
+  0 < own < n -> Validate.raw_access raw <> None ->
+  pair_agrees ge cfg b rest j e m (aligned_test p q q None n rights al) raw rt hs cx i s
+    (access_res m a c n rights al) (failure_label_aligned cx n rights al) out m' post ->
+  forall single proofs,
+    scheduled_agreement ge cfg b rest j e m p q n rights al own raw a c
+      (prepared_pair rt hs cx b i s (scheduled_test p q n rights al own) raw rest single proofs)
+      s (failure_label_aligned cx n rights al) out m' post.
+Proof.
+  intros P W N Raw Pair single proofs. rewrite prepare_schedule by exact Raw.
+  now apply schedule_agree.
 Qed.
 
 (** Once the whole span has passed, a later instruction can reuse
