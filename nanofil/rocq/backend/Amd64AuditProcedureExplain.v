@@ -11,7 +11,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64ProcedureLoop
   Amd64Labels Amd64ControlTargets Amd64Poll Amd64AuditWorld Amd64AuditState
   Amd64AuditClaims Amd64AuditDecode Amd64AuditSpans Amd64AuditRegisters
-  Amd64AuditCheck Amd64AuditControl Amd64AuditRun Amd64AuditABI Amd64AuditABIRun
+  Amd64AuditCheck Amd64AuditDirect Amd64AuditControl Amd64AuditRun Amd64AuditABI Amd64AuditABIRun
   Amd64AuditInterface Amd64AuditX87 Amd64AuditCompiler
   Amd64AuditDiagnostic Amd64AuditRefusal.
 Import ListNotations.
@@ -47,7 +47,7 @@ Inductive abi_refusal :=
 
 Definition abi_explanation a code cx pre pc op :=
   if check_saves pre op then
-    option_map NoPermission (explain_permission a (learn a code pc cx pre) op)
+    option_map NoPermission (explain_check a code pc cx (learn a code pc cx pre) op)
   else Some (Unrestored (missing_saves pre)).
 
 Lemma abi_explanation_spec a code cx pre pc op :
@@ -56,10 +56,10 @@ Lemma abi_explanation_spec a code cx pre pc op :
 Proof.
   unfold abi_explanation, abi_transfer, with_saves, audit_transfer.
   destruct (check_saves pre op); [|split; [discriminate|intros (? & Bad); discriminate]].
-  pose proof (permission_explained a (learn a code pc cx pre) op) as Decision.
-  destruct (explain_permission _ _ _) as [why|] eqn:Reason.
+  pose proof (check_explained a code pc cx (learn a code pc cx pre) op) as Decision.
+  destruct (explain_check _ _ _ _ _ _) as [why|] eqn:Reason.
   - split; [discriminate|]. intros (post & Accepted).
-    destruct (permission _ _ _) as [stack|] eqn:Permitted; [|discriminate].
+    destruct (check_permission _ _ _ _ _ _) as [stack|] eqn:Permitted; [|discriminate].
     exfalso. pose proof (proj2 Decision (ex_intro _ stack eq_refl)). discriminate.
   - destruct (proj1 Decision eq_refl) as (stack & Permitted).
     rewrite Permitted. split; [eexists|]; reflexivity.
@@ -70,7 +70,7 @@ Lemma unrestored_nonempty a code cx pre pc op regs :
   op = Return /\ regs = missing_saves pre /\ regs <> [].
 Proof.
   unfold abi_explanation. destruct (check_saves pre op) eqn:Saved.
-  - destruct (explain_permission _ _ _); discriminate.
+  - destruct (explain_check _ _ _ _ _ _); discriminate.
   - intro Found. injection Found as <-. destruct op; try discriminate.
     split; [reflexivity|]. split; [reflexivity|]. rewrite saves_complete. cbn [check_saves] in Saved. congruence.
 Qed.

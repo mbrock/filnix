@@ -18,7 +18,7 @@ From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine
   Amd64AuditSpans Amd64AuditEffect Amd64AuditDecode
   Amd64AuditAccess Amd64AuditRegisters
   Amd64AuditPermit Amd64AuditTransfer Amd64AuditEffectProof Amd64AuditWords Amd64Poll
-  Amd64AuditCheck Amd64AuditControl Amd64AuditDecodeProof.
+  Amd64AuditCheck Amd64AuditDirect Amd64AuditControl Amd64AuditDecodeProof.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -33,7 +33,7 @@ Local Open Scope Z_scope.
 
 Definition audit_transfer a code cx pc pre op :=
   let k := learn a code pc cx pre in
-  option_map (fun stack => propagate op stack k) (permission a k op).
+  option_map (fun stack => propagate op stack k) (check_permission a code pc cx k op).
 
 Definition check_table a code entry cx :=
   check_control code entry starts weaker (audit_transfer a code cx).
@@ -44,6 +44,24 @@ Definition propose rounds a code entry cx :=
 Definition audit rounds a code entry cx :=
   check_table a code entry cx (propose rounds a code entry cx).
 
+Lemma approved_step_from a w rt hs entry code cx n pc v pre op post s :
+  well_placed a w ->
+  arrives rt hs entry code s n pc v ->
+  holds_all a w pre v ->
+  audit_transfer a code cx pc pre op = Some post ->
+  exists stack k, holds_all a w k v /\
+    permitted a w v op stack /\ post = propagate op stack k.
+Proof.
+  intros Layout Seen Before Accepted.
+  pose proof (learn_sound_from _ _ _ _ _ _ _ _ _ cx _ _ Layout Seen Before) as Known.
+  unfold audit_transfer in Accepted. cbv zeta in Accepted.
+  destruct (check_permission a code pc cx (learn a code pc cx pre) op) as [stack|] eqn:Test;
+    [|discriminate].
+  injection Accepted as <-.
+  exists stack,(learn a code pc cx pre).
+  exact (conj Known (conj (check_permission_sound _ _ _ _ _ _ _ _ _ _ _ _ _ _ Layout Seen Known Test) eq_refl)).
+Qed.
+
 Lemma approved_step a w rt hs entry code cx n pc v pre op post :
   well_placed a w ->
   arrives rt hs entry code (initial w) n pc v ->
@@ -52,14 +70,7 @@ Lemma approved_step a w rt hs entry code cx n pc v pre op post :
   exists stack k, holds_all a w k v /\
     permitted a w v op stack /\ post = propagate op stack k.
 Proof.
-  intros Layout Seen Before Accepted.
-  pose proof (learn_sound _ _ _ _ _ _ _ _ _ cx _ Layout Seen Before) as Known.
-  unfold audit_transfer in Accepted. cbv zeta in Accepted.
-  destruct (permission a (learn a code pc cx pre) op) as [stack|] eqn:Test;
-    [|discriminate].
-  injection Accepted as <-.
-  exists stack,(learn a code pc cx pre).
-  exact (conj Known (conj (permission_sound _ _ _ _ _ _ Layout Known Test) eq_refl)).
+  exact (approved_step_from a w rt hs entry code cx n pc v pre op post (initial w)).
 Qed.
 
 Theorem edge_safe a w rt hs entry code cx :

@@ -108,7 +108,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AuditTwoRootsExamples Amd64AuditArguments Amd64AuditIncoming Amd64AuditIncomingRun \
   Amd64AuditIncomingCompiler Amd64AuditIncomingExamples Amd64AuditShadowSpan \
   Amd64AuditShadowLayout Amd64AuditShadowWord Amd64AuditShadowAttempt \
-  Amd64AuditShadowMatch Amd64AuditShadowSelect Amd64AuditShadowRun Amd64AuditShadowABI
+  Amd64AuditShadowMatch Amd64AuditShadowSelect Amd64AuditShadowRun Amd64AuditShadowABI \
+  Amd64AuditDirect Amd64AuditDirectExamples Amd64AuditIncomingCaller Amd64AuditSelected \
+  Amd64AuditShadowCompiler Amd64AuditShadowExamples
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

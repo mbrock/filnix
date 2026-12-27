@@ -78,6 +78,10 @@ def main():
     [store] = count["accesses"]
     assert (store["block"], store["instruction"], store["pc"]) == (1, 1, 24)
     assert store["lines"][37 - 24] == "\tmovq %rbx, (%rax)\n"
+    [lookup] = accepted(HERE / "audit-lookup.ir", "combined")["accesses"]
+    assert (lookup["reason"], lookup["pc"]) == ("check", 15)
+    assert lookup["lines"][0] == "\tleaq (%r10,%r11), %rax\n"
+    assert lookup["lines"][11] == "\tmovq (%rax), %r10\n"
     x87 = accepted(extended, "combined")
     assert [s["reason"] for s in x87["accesses"]] == [
         "check", "check", "check", "check", "reused", "check"

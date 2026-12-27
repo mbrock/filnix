@@ -437,4 +437,10 @@ Amd64AuditShadowMatch.v
 Amd64AuditShadowSelect.v
 Amd64AuditShadowRun.v
 Amd64AuditShadowABI.v
+Amd64AuditDirect.v
+Amd64AuditDirectExamples.v
+Amd64AuditIncomingCaller.v
+Amd64AuditSelected.v
+Amd64AuditShadowCompiler.v
+Amd64AuditShadowExamples.v
 Extract.v

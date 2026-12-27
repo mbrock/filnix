@@ -15,7 +15,7 @@ From Nanofil Require Import Syntax.
 From Backend Require Import Asm Layout Amd64Word Amd64Machine Amd64Step Amd64AuditDecode
   Amd64AuditState Amd64AuditWorld Amd64AuditClaims Amd64AuditRegisters
   Amd64AuditAccess Amd64AuditSpans Amd64AuditEffect Amd64AuditPermit
-  Amd64AuditCheck Amd64AuditRun Amd64AuditDiagnostic Amd64AuditExplain.
+  Amd64AuditCheck Amd64AuditDirect Amd64AuditRun Amd64AuditDiagnostic Amd64AuditExplain.
 Import ListNotations.
 Local Open Scope list_scope.
 
@@ -77,6 +77,21 @@ Proof.
   split; [discriminate|intros (? & Bad); discriminate].
 Qed.
 
+Definition explain_check a code pc cx k op :=
+  if immediate_permission a code pc cx k op then None
+  else explain_permission a k op.
+
+Lemma check_explained a code pc cx k op :
+  explain_check a code pc cx k op = None <->
+  exists stack, check_permission a code pc cx k op = Some stack.
+Proof.
+  unfold explain_check, check_permission.
+  destruct (immediate_permission _ _ _ _ _ _).
+  - destruct (permission _ _ _); split; eauto.
+  - rewrite permission_explained.
+    destruct (permission _ _ _); reflexivity.
+Qed.
+
 (** Every reported claim fails at least one of the
     conditions needed to cover this payload operand. *)
 Lemma no_covering_span a k op start width need al available :
@@ -133,7 +148,7 @@ Proof.
   intro Found. unfold audit_refusal. unfold audit_diagnostic in Found. rewrite Found.
   destruct (diagnose_first_line _ _ _ _ _ _ _ _ Found) as (pre & Slot & Issue & _).
   destruct (line_explained _ _ _ _ _ _ _ Issue) as (l & op & At & Decoded & Failed).
-  unfold explain_at. rewrite Slot, At, Decoded. unfold audit_transfer in Failed.
+  unfold explain_at. rewrite Slot, At, Decoded. unfold audit_transfer, check_permission in Failed.
   destruct (explain_permission _ _ _) as [why|] eqn:Decision.
   - exists why. reflexivity.
   - apply permission_explained in Decision as (stack & Permit).

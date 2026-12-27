@@ -1,0 +1,4 @@
+func(lookup, export, l, [param(p, tmp(ptr)), param(l, tmp(index))], [
+    block(entry, [], [let(tmp(x), p, add, [tmp(ptr), tmp(index)]),
+        let(tmp(v), l, load(l), [tmp(x)])], ret(tmp(v)))
+]).

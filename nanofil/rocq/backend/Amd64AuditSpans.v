@@ -181,9 +181,9 @@ Definition learn a code pc cx k :=
   | None => k
   end.
 
-Theorem learn_sound a w rt hs entry code n pc v cx k :
+Theorem learn_sound_from a w rt hs entry code n pc v cx k s :
   well_placed a w ->
-  arrives rt hs entry code (initial w) n pc v ->
+  arrives rt hs entry code s n pc v ->
   holds_all a w k v ->
   holds_all a w (learn a code pc cx k) v.
 Proof.
@@ -205,3 +205,10 @@ Proof.
       (proj1 (proj1 (guard_before_spec _ _ _ _) Checked))
       (guard_before_sound _ _ _ _ _ _ _ _ _ _ Checked Seen)).
 Qed.
+
+Theorem learn_sound a w rt hs entry code n pc v cx k :
+  well_placed a w ->
+  arrives rt hs entry code (initial w) n pc v ->
+  holds_all a w k v ->
+  holds_all a w (learn a code pc cx k) v.
+Proof. exact (learn_sound_from a w rt hs entry code n pc v cx k (initial w)). Qed.
