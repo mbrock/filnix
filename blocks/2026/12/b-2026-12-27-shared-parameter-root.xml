@@ -1,0 +1,12 @@
+<block id="b-2026-12-27-shared-parameter-root" kind="finding" actor="Codex" created="2026-12-27T18:31:10Z">
+  <title>Reassigning a derived pointer could change a parameter’s lower bound</title>
+  <about path="nanofil/rocq/backend/Regs.v" symbol="shared_flights"/>
+  <about path="nanofil/rocq/backend/Amd64SharedLowers.v"/>
+  <about path="nanofil/rocq/backend/Amd64SharedExamples.v"/>
+  <tag name="nanofil"/>
+  <p>Derive <c>d</c> from <c>p + 8</c>, load another pointer into <c>d</c> and return <c>p</c>. The Gallina allocator could give the two pointers one <concept ref="root">root</concept>. The load then replaced the lower bound returned with the original address.</p>
+  <p>The validator permits several definitions of a temporary. The allocator now counts definitions of both names before it shares a slot. The regression also covers reassignment of the parameter while the derived pointer stays live.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>When the allocator redirects a flight’s root, its donor is a pointer parameter and each name has a single definition.</p>
+  </claim>
+</block>

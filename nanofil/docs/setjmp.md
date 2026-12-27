@@ -6,11 +6,15 @@
 let(tmp(D), w, setjmp(Kind), [Buf, SaveMask])
 ```
 
-`Kind` is `setjmp`, `'_setjmp'`, or `sigsetjmp`. The operation has its
-own `op_kind`, `setjmp`, takes `[p,w]`, returns `w`, and is valid only in
-Fil-C mode. `SaveMask` must be `const(0)` for the first two kinds. IR text
-writes the term as it is, for example
-`let(tmp(r), w, setjmp(sigsetjmp), [tmp(buf), tmp(mask)])`.
+`Kind` selects `setjmp`, `'_setjmp'` or `sigsetjmp`. The operation
+takes a pointer and a word and returns a word. Only the Fil-C backend
+accepts it. The first two kinds require `const(0)` as the mask. For
+example, the IR for a call to `sigsetjmp` can take the mask from a
+temporary.
+
+```prolog
+let(tmp(r), w, setjmp(sigsetjmp), [tmp(buf), tmp(mask)])
+```
 
 The C frontend recognizes resolved direct function symbols after ordinary
 argument checking/conversion, including symbol renames. Taking a setjmp
@@ -23,6 +27,13 @@ the result 0. The stored pointer's address is `Buf`'s own, so like the
 jmpbuf it is not null, and `free` through it traps. They do not model a second return, so a longjmp stays an
 external call the interpreter cannot run and the model is stuck on.
 The longjmp family uses ordinary Fil-C calls.
+
+The backend uses the destination `D` to name the slot that holds the
+saved buffer. Distinct setjmp sites in a function must use distinct
+destinations. Both backends refuse a plan that would let two sites
+name the same slot. The [Rocq proof](../rocq/backend/Amd64Setjmp.v)
+derives this property from successful lowering. Calling the same site
+again can still replace that site’s snapshot.
 
 ## Frame and snapshot design
 

@@ -9,6 +9,12 @@ bad index but can never perform an unchecked access.
 
 ## Start
 
+- [Does nanofil prove GIMSO?](https://filnix.org/gimso/) compares two
+  executions of a bounds check and explains what Rocq proves about the
+  IR and the AMD64 instructions.
+- [What does it take to store one pointer?](https://filnix.org/checked-access/)
+  follows a pointer through a store and a load. You can turn on marking
+  and see what the compiler saves across a call to the collector.
 - [The nanofil compiler in Rocq](gallina-backend.md) shows how to build
   the native compiler and inspect the IR and assembly for a loop.
 - [The playground](https://filnix.org/nanofil/play/#sum) compiles the same

@@ -1,0 +1,13 @@
+<block id="b-2026-12-27-gimso-guards" kind="milestone" actor="Codex" created="2026-12-27T18:31:10Z">
+  <title>Rocq follows a bad pointer from a half check to the AMD64 failure reporter</title>
+  <about path="nanofil/rocq/backend/Amd64Compiled.v" symbol="compiled_guards"/>
+  <about path="nanofil/rocq/backend/Amd64ProcedureExamples.v"/>
+  <about path="nanofil/docs/gallina-backend.md"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>A read at <c>p + 8</c> succeeds even when <c>p</c> points into the object’s header. The next read at <c>p</c> still needs a lower-bound test. Remove the comparison and jump and the processor reads the header. The bytes are mapped.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>When the register-allocating compiler produces all its assembly pieces, Rocq identifies the validated IR and rules out unchecked IR steps from a ready call. At a supported full or half check it also finds the guard in the emitted function. Given the right pointer words and header, the guard skips a forbidden access.</p>
+  </claim>
+  <p>The <a href="https://filnix.org/gimso/">two-load example</a> runs from function entry to return or failure. For whole native programs we still need to prove that control flow brings the right state to every guard.</p>
+</block>

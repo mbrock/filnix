@@ -1,9 +1,21 @@
 # The formal campaign: checked IR, certificates, and Rocq
 
-November 2026. This extends [campaign.md](campaign.md), which states
-nanofil's foundation; read that first. The campaign below is a plan,
-and each campaign ends with a note in `docs/` that says what it found;
-the table below says what is built.
+Nanofil checks the intermediate representation (IR) it is about to
+compile. A validated program can still trap on a bad pointer. The
+[IR soundness proof](../rocq/theories/soundness/Soundness.v) rules
+out a worse outcome, an access that proceeds without permission.
+The theorem starts at a valid call with a ready runtime.
+
+[Does nanofil prove GIMSO?](https://filnix.org/gimso/) follows that
+argument into the ordinary Fil-C backend. Rocq
+[finds guards in the compiler output](../rocq/backend/Amd64Compiled.v)
+and proves how they execute given matching pointers and headers.
+The [scope of the AMD64 proofs](gallina-backend.md) describes the
+additional hypotheses for loads, stores and runtime calls. Proving
+that all native executions maintain these hypotheses remains open.
+
+The plan below extends [campaign.md](campaign.md). We began it in
+November 2026 and record the results of each campaign in this guide.
 
 The [live GNU Hello campaign](hello-glibc.md) proves compiled glibc
 bodies. It trusts contracts for calls into the runtime at the
@@ -64,7 +76,7 @@ package in Filnix rather than only what nanofil compiles.
 | 0 | Measure which checks survive `-O --checks=combined` | [docs/residual.md](residual.md) | measured: 10,353 Lua data-check sites, 24.49% flag-only renewals; cycle costs estimated from native benchmark calibration; spatial-certificate pilot before ownership |
 | 1 | The core model in Rocq, agreeing with the interpreter | Gallina syntax, semantics, `valid` | under way: syntax, memory and small-step semantics in `nanofil/rocq/`, agreeing with `interp:run/5` on every core-subset run line, and `valid` for functions, data and aliases, agreeing with `ir:valid_module/1` on every core-subset mutant of the corpus and of tests/gen.pl's Fil-C modules, both under every `--checks` mode with and without `-O`, and of the tests/c/prog programs with aliases and weak, thread-local or constructor data; floats (`Ieee.v`) and variadics are in the subset, so every corpus run line is compared and all of Lua 5.4.7's functions decode into it; `setjmp` is in the subset too, so ldo.c's `luaD_rawrunprotected` is judged by `valid`, while its second return is not modelled and a run stops at the setjmp, with Lua's state-free functions run by the gate ([rocq.md](rocq.md)); tests/gen.pl's Fil-C modules now reach `renew_if`, `limit` with `check_limit`, and `renew_hull`, with frees and traps; found and fixed: a renew of a freed variadic snapshot was `unchecked(span)`, now a trap as native renew gives; dominance now transcribes cfg.pl's `cfg_idoms/2` and `dom_intervals/3`, so the validator judges Lua's lvm.c; the model's runtime is Campaign 2's module type; the three data findings are decided (data items have the header's shapes, a call of data traps, names are unique) |
 | 2 | The runtime as one page of axioms, each probed natively | `docs/runtime-axioms.md` | first version: [runtime-axioms.md](runtime-axioms.md) and `Module Type Runtime` in `nanofil/rocq/theories/core/Runtime.v`, eleven axioms read against staging `18b6663`, each with a native test in tests/c/prog/axiom-*.c (the eighth, `address_space`, from Campaign 3's coverage lemma; the ninth and tenth, `free_keeps_ids` and `free_checked`, from Campaign 3's theorem; the eleventh, `free_succeeds`, from Campaign 7's program logic, test axiom-free-succeeds.c); the interpreter's instance proves them all, and three readiness obligations without a native test (the third, `freed_bounds`, from Campaign 3's half check); Campaign 3's machine runs over any instance; since 2026-11 the safepoint axiom is the collector's alone, `collector_live` (no region changes at a safepoint; test axiom-collector-live.c), with `safepoint_lifetime` and `rooting` lemmas from it, because a handler or thread that frees is the program's code |
-| 3 | Soundness of checking: the validator's theorem | `valid_no_unchecked`, no admits | started: [Machine.v](../rocq/theories/soundness/Machine.v) runs the steps over any `Runtime` and proves `ready` an invariant of every run, and every step a `step_rel` step or a safepoint action; [Coverage.v](../rocq/theories/soundness/Coverage.v) proves the coverage lemma, given `objects_fit` (its proof needs only objects ending at or below 2^64; the axiom says 2^48, native's bound, which `hull_covered` needs: mbrock's decision); the interpreter broke that (`rocq/tests/huge-object.ir`, a valid module run unchecked), and now traps where native Fil-C refuses an allocation, with the runtime axiom `address_space` supplying the hypothesis in every state of a run that starts ready; a valid module's initial data has no size limit, so the theorem takes "the run starts ready" as a hypothesis (mbrock's decision; starting the heap above the data is the planned fix); [Evidence.v](../rocq/theories/soundness/Evidence.v) proves the evidence pass sound instruction by instruction and across an edge; [Persistence.v](../rocq/theories/soundness/Persistence.v) carries it over whole runs: in every state of a run, a frame that is not doomed runs no raw access or raw call to `unchecked` except by `hull_covered`, using that the runtime changes no region at a safepoint the pass keeps facts across (`spares`; the pass keeps facts across three such; once a hypothesis, now a lemma for every runtime, `spares_any` from `collector_live`); [Dominance.v](../rocq/theories/soundness/Dominance.v) proves the validator's dominator intervals sound for every function (a run enters only blocks with an interval, and dominance holds across each edge), which the reuse forms' single-definition chains rest on; [Interval.v](../rocq/theories/soundness/Interval.v) proves the offset intervals `offset_interval/8` answers sound, wherever the names they walk hold their definitions; [Sites.v](../rocq/theories/soundness/Sites.v) proves that a single definition's operands are not defined again where it dominates; [Identity.v](../rocq/theories/soundness/Identity.v) proves that no run loses an object, since the runtime's free keeps identities (the axiom `free_keeps_ids`, first a hypothesis), so a check that passed passes again or traps; [Single.v](../rocq/theories/soundness/Single.v) proves that in every frame of every run each single definition whose site dominates the point replays, its operands unchanged and its memory persisting; [Chain.v](../rocq/theories/soundness/Chain.v) reads guard chains and pointer distances off it and proves the first reuse form: along every run, an access `hull_covered` accepts gives no `unchecked` (`interp_access_checked`, closed), with the evidence invariant now carrying that the live facts' pointers dominate the point (Dominance.v's `dom_meet`, from the nearest-common-ancestor property of `cfg_idoms/2`); [Renew.v](../rocq/theories/soundness/Renew.v) proves the next three: along every run, no renew, renew over a hull or half check the pass accepts gives `unchecked` (`interp_reuse_checked`, closed), with `address_space` now saying objects start at or above 0 and a readiness obligation that freed objects are empty (`freed_bounds`); [Guard.v](../rocq/theories/soundness/Guard.v) proves `renew_if` and `check_limit` the same way (`interp_guard_checked`, closed), with no new hypothesis; planning `check_ahead`'s doomed frame found a valid module the interpreter ran to `unchecked(ahead)`, a check whose start wrapped onto the need's end modulo 2^64, now refused (`near_offset/1` of K + Lo in `ahead_insts/8` and the pass, [rocq.md](rocq.md), "A need past 2^64"); [Ahead.v](../rocq/theories/soundness/Ahead.v) reads the pass's needs back as facts at each point and proves its one sweep computes them; [Doomed.v](../rocq/theories/soundness/Doomed.v) proves that along every run a frame a `check_ahead` doomed never steps to `unchecked` (`interp_doomed_checked`, closed), carrying the validator's need as facts at the frame's point; [Soundness.v](../rocq/theories/soundness/Soundness.v) assembles `valid_no_unchecked`: along every run of a checked module that starts ready, no step is `unchecked` (`interp_valid_no_unchecked`, closed, a plain instance), with no runtime hypothesis beyond the ready start (`spares` was one while the safepoint stood for signal handlers too, mbrock's decision; since 2026-11-09 every runtime meets it by `spares_any` and the statements drop it; a handler a program installs could still free a checked object at a pointer store's aux exit, a constraint on verifying handlers), the axioms `free_keeps_ids` and `free_checked` (each with a native test), and external calls other than `free` stuck until Campaign 4's contracts |
+| 3 | Soundness of checking: the validator's theorem | `valid_no_unchecked`, no admits | Rocq checks the theorem. [Machine.v](../rocq/theories/soundness/Machine.v) runs the steps over any `Runtime` and proves `ready` an invariant of every run, and every step a `step_rel` step or a safepoint action; [Coverage.v](../rocq/theories/soundness/Coverage.v) proves the coverage lemma, given `objects_fit` (its proof needs only objects ending at or below 2^64; the axiom says 2^48, native's bound, which `hull_covered` needs: mbrock's decision); the interpreter broke that (`rocq/tests/huge-object.ir`, a valid module run unchecked), and now traps where native Fil-C refuses an allocation, with the runtime axiom `address_space` supplying the hypothesis in every state of a run that starts ready; a valid module's initial data has no size limit, so the theorem takes "the run starts ready" as a hypothesis (mbrock's decision; starting the heap above the data is the planned fix); [Evidence.v](../rocq/theories/soundness/Evidence.v) proves the evidence pass sound instruction by instruction and across an edge; [Persistence.v](../rocq/theories/soundness/Persistence.v) carries it over whole runs: in every state of a run, a frame that is not doomed runs no raw access or raw call to `unchecked` except by `hull_covered`, using that the runtime changes no region at a safepoint the pass keeps facts across (`spares`; the pass keeps facts across three such; once a hypothesis, now a lemma for every runtime, `spares_any` from `collector_live`); [Dominance.v](../rocq/theories/soundness/Dominance.v) proves the validator's dominator intervals sound for every function (a run enters only blocks with an interval, and dominance holds across each edge), which the reuse forms' single-definition chains rest on; [Interval.v](../rocq/theories/soundness/Interval.v) proves the offset intervals `offset_interval/8` answers sound, wherever the names they walk hold their definitions; [Sites.v](../rocq/theories/soundness/Sites.v) proves that a single definition's operands are not defined again where it dominates; [Identity.v](../rocq/theories/soundness/Identity.v) proves that no run loses an object, since the runtime's free keeps identities (the axiom `free_keeps_ids`, first a hypothesis), so a check that passed passes again or traps; [Single.v](../rocq/theories/soundness/Single.v) proves that in every frame of every run each single definition whose site dominates the point replays, its operands unchanged and its memory persisting; [Chain.v](../rocq/theories/soundness/Chain.v) reads guard chains and pointer distances off it and proves the first reuse form: along every run, an access `hull_covered` accepts gives no `unchecked` (`interp_access_checked`, closed), with the evidence invariant now carrying that the live facts' pointers dominate the point (Dominance.v's `dom_meet`, from the nearest-common-ancestor property of `cfg_idoms/2`); [Renew.v](../rocq/theories/soundness/Renew.v) proves the next three: along every run, no renew, renew over a hull or half check the pass accepts gives `unchecked` (`interp_reuse_checked`, closed), with `address_space` now saying objects start at or above 0 and a readiness obligation that freed objects are empty (`freed_bounds`); [Guard.v](../rocq/theories/soundness/Guard.v) proves `renew_if` and `check_limit` the same way (`interp_guard_checked`, closed), with no new hypothesis; planning `check_ahead`'s doomed frame found a valid module the interpreter ran to `unchecked(ahead)`, a check whose start wrapped onto the need's end modulo 2^64, now refused (`near_offset/1` of K + Lo in `ahead_insts/8` and the pass, [rocq.md](rocq.md), "A need past 2^64"); [Ahead.v](../rocq/theories/soundness/Ahead.v) reads the pass's needs back as facts at each point and proves its one sweep computes them; [Doomed.v](../rocq/theories/soundness/Doomed.v) proves that along every run a frame a `check_ahead` doomed never steps to `unchecked` (`interp_doomed_checked`, closed), carrying the validator's need as facts at the frame's point; [Soundness.v](../rocq/theories/soundness/Soundness.v) assembles `valid_no_unchecked`: along every run of a checked module that starts ready, no step is `unchecked` (`interp_valid_no_unchecked`, closed, a plain instance), with no runtime hypothesis beyond the ready start (`spares` was one while the safepoint stood for signal handlers too, mbrock's decision; since 2026-11-09 every runtime meets it by `spares_any` and the statements drop it; a handler a program installs could still free a checked object at a pointer store's aux exit, a constraint on verifying handlers), the axioms `free_keeps_ids` and `free_checked` (each with a native test), and external calls other than `free` stuck until Campaign 4's contracts |
 | 4 | Observations, refinement, and external calls | a trace semantics; `opt:refines/2` as trace inclusion | [ExternalCalls.v](../rocq/theories/external/ExternalCalls.v) defines the contract and effect relations. [ExternalMachine.v](../rocq/theories/external/ExternalMachine.v) adds direct-call transitions and proves that labelled runs preserve readiness, identities, and Campaign 3's invariants. Native trace coverage and refinement remain open. |
 | 5 | Static discharge by certificate | `discharged(Cert)`, `discharge_ok`, a Prolog finder | not started |
 | 6 | Integration with Filnix and the playground | the `nanofil-check` gate | not started |
@@ -72,43 +84,34 @@ package in Filnix rather than only what nanofil compiles.
 
 ## The claims, kept apart
 
-[campaign.md](campaign.md) already separates three claims; the formal
-work keeps that separation, attacks them in this order, and adds a
-fourth, about one program rather than about nanofil.
+A guarantee for every validated program and a proof about one
+particular program answer different questions. Consider a call that
+reads an array at the index its caller supplies. The general theorem
+allows the call to trap. A proof that the call always succeeds needs
+an argument about the index.
 
-| Claim | Statement | Status today | This campaign |
-| --- | --- | --- | --- |
-| Soundness of checking ([campaign.md](campaign.md)'s checked-IR safety) | Every execution of a validated checked module, under the runtime axioms and environment contracts, avoids `unchecked(Reason)`; its traps are the whole story | `ir:valid_module/1` in Prolog, differential tests, bounded symbolic search | The central theorem, machine-checked (Campaign 3) |
-| Transformation correctness | A pass's output refines its input's observations | `opt:refines/2`, ad hoc; `check_reuse:reuse_refines/2` and its kin per check pass | A trace semantics and refinement relation (Campaign 4); certificates for static discharge (Campaign 5) |
-| Implementation correctness | Native lowering and the runtime realize the IR semantics | `amd64_regs_check.pl`, native difftests, snapshot gates | Out of scope for proof; strengthened by a native trace oracle only |
-| Trap-freedom of a program ("never panics") | No Fil-C check of one pinned program ever fails, on any input its entry contract allows | nothing beyond tests: a test that passes shows one run did not panic | Per program, on the first three claims (Campaign 7) |
+| Claim | What the proof must show | Current evidence |
+| --- | --- | --- |
+| Soundness of checking | A run of a validated checked module from a ready state avoids `Unchecked`. | [Campaign 3](../rocq/theories/soundness/Soundness.v) proves this for the IR. |
+| Transformation correctness | The output of a pass refines its input’s observations. | Individual passes have [proofs](../rocq/backend/ChecksProof.v) and differential tests. Whole-pipeline refinement remains open. |
+| Implementation correctness | Native execution implements the IR semantics. | Rocq covers [specific AMD64 instruction sequences](../rocq/backend/Amd64Gimso.v). Whole programs and the runtime remain open. |
+| Trap freedom | A given program cannot panic on any input its entry contract allows. | The [GNU Hello proof](hello-glibc.md) works over the linked IR and its runtime contracts. |
 
-The first claim is quantified over programs and says nothing about
-whether any of them panics: a module that reads past an array is valid
-and traps, and soundness of checking says only that it traps rather
-than running on unchecked. The fourth is the converse question asked of
-one program, and is false of many valid ones.
+The central safety theorem concerns checked Fil-C IR. It includes
+integer and pointer operations, checks and raw accesses, flights,
+polls, calls and frees. The validator tracks earlier checks across
+`renew`, `renew_hull` and `half_check`. It also handles a conditional
+renewal after `span_test`, a `check_limit` after `limit`, and the early
+failure that `check_ahead` can schedule.
 
-In scope: filc mode, the checked stage, the integer and pointer classes,
-`check`, the `raw_*` accesses, `flight`, `poll`, `call` and `free`, and
-the reuse vocabulary: `renew`,
-`renew_hull(Lo, Hi, Rights, Align)`,
-`half_check(Bound, Lo, Hi, Rights, Align)`, `span_test(Lo, Hi)` with
-`renew_if(Lo, Hi, Rights, Align)`, `limit` with
-`check_limit(Lo, Hi, Rights, Align)`, and
-`check_ahead(Lo, Hi, Rights, Align, AHi)`. Since added: the float
-classes `s`, `d` and `x`, with [ieee.pl](../src/ieee.pl) transcribed as
-Ieee.v, variadic functions (`va_args`, `va_arg`), `touch`, `raw_cas`
-(2026-11-11), and
-`setjmp`: its validation is ir.pl's (a zero SaveMask but for
-`sigsetjmp`, no locals, and no reuse form in its function), but the
-second return is not modelled, so its step is stuck as the
-interpreter's is and no theorem follows a `longjmp`. Deferred: vectors,
-the unchecked `cas` and the other atomics, `asm_fixed`, plain mode.
+The IR model also includes the floating-point classes `s`, `d` and `x`,
+variadic arguments, `touch` and `raw_cas`. A [setjmp](setjmp.md) has
+only its first return in this model. The theorem does not follow a
+`longjmp` back into a function.
 
-The theorem is always relative. Its hypotheses are the runtime axioms
-(Campaign 2) and the libc contracts (Campaign 4), and every certificate
-names which it relies on.
+The generic soundness proof uses the runtime interface in Campaign 2.
+The interpreter provides a concrete instance. Proofs about external
+calls additionally need the relevant contracts.
 
 ## Architecture
 

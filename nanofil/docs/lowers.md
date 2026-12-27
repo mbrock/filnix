@@ -128,10 +128,11 @@ two derivations):
   fused pointer load cannot hide a second definition.
 - Functions with setjmp share nothing.
 
-**Why sharing is sound.** Take D derived from root R. nanofil's
-validated IR is strict SSA in reachable blocks
-(`ir:definitions_dominate/3`), and every name on the chain from D to R
-has one definition, so R's definition dominates D's. Then whenever D is
+**Why sharing is sound.** Take D derived from root R. The validator
+requires a definition that dominates each reachable use. It allows
+a temporary to have several definitions. The sharing rule separately
+requires one definition of each name on the chain from D to R.
+Together these facts imply that R's definition dominates D's. Then whenever D is
 live, the last execution of R's definition is the one D was derived
 from: a path from D's definition to a use of D that ran R's definition
 again would give a path from the entry to that use that avoids D's
@@ -166,6 +167,27 @@ from its entry, and no lower enters a register home. The flight rule
 cannot fire in the default mode: a flight and its donor are both
 touched at the flight, so their closed intervals overlap and they have
 different entries; the snapshot confirms it.
+
+## What the Gallina allocator shares
+
+The [Gallina allocator](../rocq/backend/Regs.v) can give a flight the
+root of a pointer parameter it derives from. It counts definitions of
+both names, including parameters, phi nodes and call results. The
+[proof](../rocq/backend/Amd64SharedLowers.v) shows that a redirected
+root belongs to a parameter and that neither name can be reassigned.
+
+For example, derive `d` from `p + 8`, assign an atomic pointer load
+back to `d` and return `p`. If the two use the same root, storing the
+new lower bound of `d` can change the capability returned with `p`.
+The [regression examples](../rocq/backend/Amd64SharedExamples.v)
+cover a second definition of either name.
+
+A leaf that cannot reach a safepoint can leave the frame unlinked
+until an access fails. The [failure path](../rocq/backend/Amd64PanicLink.v)
+publishes the parent link and origin for the reporter. This path
+assumes that the reporter terminates without a safepoint and does
+not scan the frame as a set of initialized roots. The proof ends at
+the call to the reporter.
 
 ## The checker
 

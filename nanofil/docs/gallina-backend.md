@@ -62,30 +62,93 @@ raw access still has its own check and the input contains no checks
 introduced by optimization. Otherwise the compiler checks the result
 again.
 
-The [AMD64 check proofs](../rocq/backend/Amd64Checks.v) follow the
-emitted instructions up to the failure branch or the end of the check.
-They assume the address and lower bound are in their registers and the
-object header agrees with the IR memory. They cover positive sizes below
-2³¹ bytes and alignments of 1, 2, 4 or 8 bytes. A null lower bound fails
-before the first header read. When the validator justifies reusing an earlier
-bound, a half check makes the same decision as a full IR check even if
-the program has freed the object since the earlier check.
+The validator also reserves the temporary names `hidden(va_snapshot)`,
+`hidden(setjmp_buf(D))` and `hidden(doomed)` for the variadic snapshot,
+saved jump buffers and pending traps. These names can arrive through
+binary IR. The [examples](../rocq/backend/Amd64ReservedNames.v) check
+the binary round trip and rejection at validation.
 
-The [fused access proofs](../rocq/backend/Amd64Fused.v) start with a
-pointer in the frame and follow a full or half check through the
-integer load or store that uses it. They cover accesses of 1, 2, 4
-and 8 bytes at offset zero with byte alignment. A load writes the IR
-result to its destination slot. A store writes the same low bytes as
-the IR and preserves the live integer slots. When the check fails,
-the code jumps to the failure block without changing any bytes.
+## What the assembly proofs cover
 
-These proofs assume a [mapped frame](../rocq/backend/Amd64Frame.v)
-and [object data](../rocq/backend/Amd64Access.v) that agree with the
-IR and occupy separate storage. They cover the assembly lines of one
-fused instruction. Pointer values in heap memory have a separate
-protocol for their shadow capabilities. That protocol and the failure
-block's diagnosis remain open. The [executable examples](../rocq/backend/Amd64AccessExamples.v)
-include a signed load from the last mapped byte of an object.
+The [compiler theorem](../rocq/backend/Amd64Compiled.v) starts with
+either register-allocating entry point. The compiler builds the
+assembly a piece at a time. If every piece succeeds, Rocq identifies
+the final IR, shows that it passes validation and relates its functions
+to their output pieces. From any ready call, no reachable IR step can
+end in `Unchecked`. A checked trap is a legitimate result.
+
+Suppose a reachable frame has no pending deferred trap and its next
+two instructions check a pointer temporary and use that check at
+offset zero. For functions on the register-allocated path, Rocq finds
+the full or half check in the emitted code. The allocator can
+[reload the pointer or compute its address](../rocq/backend/Amd64CompiledSetup.v)
+as part of the same instruction sequence. Offset zero refers to the
+displacement from that address. The address itself can include an index.
+
+The [guard proof](../rocq/backend/Amd64Guarded.v) starts with the
+address and lower bound in registers and a header that represents the
+IR object. A null lower bound fails before the first header read.
+A successful guard authorizes the operation’s address, width, rights
+and alignment. A failed guard skips the access even if the bytes
+are mapped. The proof permits arbitrary replacements for the skipped
+instructions that do not define the failure label. It needs no
+assumption that a rejected address points to accessible data.
+
+The [integer proofs](../rocq/backend/Amd64ReachedInteger.v) follow the
+load or store through the compiler’s register and stack assignments.
+The [pointer proofs](../rocq/backend/Amd64ReachedPointer.v) also cover
+the separate array of lower bounds. They state what the runtime must
+do when the array is missing, marking is active or the operation is
+atomic. The [pointer walkthrough](https://filnix.org/checked-access/)
+lets you step through the ordinary store and load. A separate argument
+[recovers the earlier check](../rocq/backend/Amd64ReuseReach.v) for a
+reused proof and [follows the access](../rocq/backend/Amd64ReusedFunction.v)
+at a signed offset.
+
+These results describe AMD64 instructions in an executable model.
+The load and store proofs require a matching frame, live values and
+object data. We still need to show that native control flow maintains
+them across whole programs. The runtime, collector, concurrent
+interleavings, assembler and linker remain outside this argument.
+The [ELF isolation proof](sfi.md) covers a different compiler.
+
+## Run a half check on x86-64
+
+The [two-load example](https://filnix.org/gimso/#call) starts with
+unchecked IR. Combined mode inserts a full check for an eight-byte
+load at `p + 8` and a half check for the load at `p`. The
+[procedure runner](../rocq/backend/Amd64ProcedureExamples.v) follows
+the emitted lines from function entry to return, the access reporter
+or a stack alarm. You can compile the same input and run it on Linux
+with the system C compiler.
+
+```sh
+out=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-backend.backendBuild)
+backend="$out/bin/nanofil-backend"
+tests=nanofil/rocq/backend/tests
+"$backend" compile-allocated --checks=combined "$tests/read-back.ir"
+BACKEND="$backend" bash "$tests/gimso.sh"
+```
+
+With no `--checks` argument, `compile-allocated` uses the reference
+checks. A dash in place of the file name reads IR text from standard
+input. The test links the combined output with a C driver that supplies
+a thread, an object and a failure reporter. It prints addresses relative
+to the example’s base of 8192. The call at 8192 returns 37. The call at
+8184 reports 8184 on the second check. The call at 8200 reports 8208 on
+the first one. The reporter checks the saved frame link, the argument’s
+lower bound and the access descriptor.
+
+In a Rocq development shell, you can reproduce the observations on both
+pages. The first command also compares the assembly from Rocq with the
+extracted compiler’s output, allowing the driver’s final GNU stack note.
+
+```sh
+python3 nanofil/rocq/scripts/gimso-traces.py --check --backend "$backend"
+python3 nanofil/rocq/scripts/access-traces.py --check
+```
+
+## Differential tests
 
 The frontend and backend tests compare the extracted compiler's output
 byte for byte with the Prolog implementation on fixtures. Package checks

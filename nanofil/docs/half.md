@@ -17,6 +17,21 @@ This contract does the same without moving any check. A check whose
 object was checked before tests only the bound that earlier check does
 not establish. It still traps at the same access with the same text.
 
+## Why the remaining comparison matters
+
+Suppose an object occupies bytes 8192 through 8207. An eight-byte
+read at `p + 8` succeeds for both `p = 8192` and `p = 8184`. That
+rules out an overrun at the far end for a second read at `p`. The
+second address can still lie inside the object’s header.
+
+[Compare the two executions](https://filnix.org/gimso/) of the AMD64
+lower-bound test. The [proof](../rocq/backend/Amd64HalfReach.v)
+gets the earlier evidence from a reachable IR state. The
+[counterexample](../rocq/backend/Amd64GimsoExamples.v) removes the
+comparison and jump. The altered code passes the free and alignment
+tests and reads a word from the header. The bytes are mapped, so
+the processor cannot catch the error for us.
+
 ## The facts
 
 Let C1 be a passed heap check of P1 over [Lo1, Hi1) with proof Q1. Let C
