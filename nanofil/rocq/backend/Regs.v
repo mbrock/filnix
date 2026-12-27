@@ -11,12 +11,12 @@
     the same bounds checks, including the subtraction borrow test for
     small upper bounds that Prolog's local selection omits.
 
-    Pointer lowers stay in their `lowers[]` frame roots so the
-    collector scans every live [[capability]] at every safepoint; a
-    flight off a pointer parameter whose root no other temporary
-    shares reads its lower from that parameter's root instead of a
-    copy ([share_param_lowers]), and
-    temporaries live across any returning call take only callee-saved
+    Pointer lowers stay in the frame's [[root]] slots so the
+    collector scans every live [[capability]] at every safepoint.
+    A [[flight]] can use its parameter's root when both names
+    have single definitions and the parameter has a dedicated slot.
+
+    Temporaries live across any returning call take only callee-saved
     registers (`%rbx`, `%r12`–`%r15`), saved after the stack check and
     restored before every `leave`. A module's direct calls of its local
     functions take a private entry that receives two more words in
@@ -3491,28 +3491,38 @@ Definition runreachable_block (rc : rctx) (bs : list pblock) : list line :=
 
 (** ## Lowers shared with parameters
 
-    A flight that offsets a pointer parameter, such as the arena of a
-    λANF function, has the parameter's lower, and the plan gives it a
-    lower slot of its own, so every such flight copies the lower from
-    one root slot to another. A parameter is written once, at the
-    entry, so when no other temporary shares its pool slot, that slot
-    holds the parameter's lower for the whole function, and the
-    flight can read its lower there. [share_param_lowers] points the
-    flight's lower at that slot, which is still one of the roots the
-    collector scans, and the flight's emission then copies nothing
-    ([shared_lower]). *)
+    A [[flight]] that offsets a pointer parameter can take its
+    [[lower]] from the parameter's [[root]] slot. The emitter then
+    needs no copy. We must check that neither the parameter nor
+    the flight result has another definition. Otherwise a later
+    assignment to one could change the lower of the other. *)
 
-(** The flights of [bs] whose lower is that of one of [params], each
-    with that parameter. *)
-Fixpoint flight_param_lowers_acc (params : list name) (pis : list pinst)
+(** Collect the flights that take their lower from a parameter.
+    We inspect the original instructions so that we can count
+    definitions before lowering rewrites calls and fuses loads. *)
+Fixpoint flight_param_lowers_acc (params : list name) (ins : list inst)
                                  (acc : list (name * name)) : list (name * name) :=
-  match pis with
+  match ins with
   | [] => acc
-  | PInst (FPlain (Flight d _ _ (LowerOf (Tmp q)))) :: pis' =>
+  | Flight d _ _ (LowerOf (Tmp q)) :: rest =>
       if existsb (name_eqb q) params && negb (name_eqb q d)
-      then flight_param_lowers_acc params pis' ((d, q) :: acc)
-      else flight_param_lowers_acc params pis' acc
-  | _ :: pis' => flight_param_lowers_acc params pis' acc
+      then flight_param_lowers_acc params rest ((d, q) :: acc)
+      else flight_param_lowers_acc params rest acc
+  | _ :: rest => flight_param_lowers_acc params rest acc
+  end.
+
+(** Only functions with candidates need the count. The same
+    table that guards proof reuse counts parameters, [[phi]]s and
+    all the results of each instruction. *)
+Definition shared_flights (f : func) : list (name * name) :=
+  let params := map snd (fn_params f) in
+  let fps := fold_left (fun acc b => flight_param_lowers_acc params (b_insts b) acc)
+                       (fn_blocks f) [] in
+  match fps with
+  | [] => []
+  | _ =>
+      let multi := counted (defined_names (fn_params f) (fn_blocks f)) in
+      filter (fun fp => negb (multiple multi (fst fp) || multiple multi (snd fp))) fps
   end.
 
 Definition key_eqb (a b : key) : bool := term_eqb (key_term a) (key_term b).
@@ -3541,11 +3551,10 @@ Definition share_aliases (fps : list (name * name)) (als : list (key * key)) : l
          | _ => a
          end) als.
 
-(** The plan [p] of a function with the parameters [params], its
-    flights' lowers shared with their parameters where that is sound. *)
-Definition share_param_lowers (params : list name) (p : plan) : plan :=
-  let fps := fold_left (fun acc b => flight_param_lowers_acc params (pb_insts b) acc)
-                       (pl_blocks p) [] in
+(** The plan keeps a flight's lower in its parameter's slot only
+    when the parameter originally has that slot to itself. *)
+Definition share_param_lowers (f : func) (p : plan) : plan :=
+  let fps := shared_flights f in
   match fps with
   | [] => p
   | _ =>
@@ -3560,7 +3569,7 @@ Definition share_param_lowers (params : list name) (p : plan) : plan :=
     returning `None` if [valid_alloc] rejects the assignment. *)
 Definition function_code_allocated (sy : symbols) (f : func) (p0 : plan) : option (list line) :=
   let bparams := body_params f in
-  let p := share_param_lowers (map snd bparams) p0 in
+  let p := share_param_lowers f p0 in
   let '(tmap, cmap, rev_names, _) :=
     number_func_blocks (fn_blocks f)
       (number_params bparams (nm_empty, ZMap.empty class, [], O)) in

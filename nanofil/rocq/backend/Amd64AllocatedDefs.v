@@ -199,12 +199,12 @@ Qed.
 (** A client need only identify the live indices in the allocator's
     class table and exclude proof classes. Lowering then supplies
     the name and the actual register or spill offset of each one. *)
-Theorem live_homes sy f p params rm live :
+Theorem live_homes sy f p rm live :
   lower_function sy f = Some p ->
   let '(_,cm,rev_names,_) := number_func_blocks (fn_blocks f)
     (number_params (body_params f) (nm_empty, ZMap.empty class, [], O)) in
   let names := rev' rev_names in
-  let rc := build_rctx (share_param_lowers params p) names cm rm in
+  let rc := build_rctx (share_param_lowers f p) names cm rm in
   (forall i, In i live -> exists k, zmap_find_nat i cm = Some k /\ proof_class k = false) ->
   Amd64AllocatedState.numbered_homes rc names rm
     (Amd64AllocatedSpill.computed_slot_of rc names) live.
@@ -212,7 +212,7 @@ Proof.
   intro Lower.
   destruct (fused_blocks (fn_params f) (fn_blocks f)) as [bs|] eqn:Fused.
   2: unfold lower_function in Lower; rewrite Fused in Lower; discriminate.
-  pose proof (lowered_homes sy f bs p params rm live Fused Lower) as Homes.
+  pose proof (lowered_homes sy f bs p rm live Fused Lower) as Homes.
   pose proof (Amd64AllocatedState.function_numbered f) as Numbered.
   pose proof (classified_function f) as Table.
   destruct (number_func_blocks _ _) as [[[tm cm] ns] count].

@@ -113,31 +113,31 @@ Qed.
 
 (** Sharing the lower bound of a parameter can change the alias
     of a root. It leaves every payload slot and alias intact. *)
-Lemma shared_spill params p n :
+Lemma shared_spill f p n :
   spill_declared (pl_frame p) n ->
-  spill_declared (pl_frame (share_param_lowers params p)) n.
+  spill_declared (pl_frame (share_param_lowers f p)) n.
 Proof.
-  unfold share_param_lowers. destruct (fold_left _ _ _); [auto|].
+  unfold share_param_lowers. destruct (shared_flights _); [auto|].
   intros [Direct|[pool [i [Alias Plain]]]].
   - now left.
   - right. exists pool,i. split; [|exact Plain].
     apply in_map_iff. exists (KTmp n, KStorage pool i). auto.
 Qed.
 
-Theorem lowered_homes sy f bs p params rm live :
+Theorem lowered_homes sy f bs p rm live :
   fused_blocks (fn_params f) (fn_blocks f) = Some bs ->
   lower_function sy f = Some p ->
   let '(tm,cm,rev_names,count) := number_func_blocks (fn_blocks f)
     (number_params (body_params f) (nm_empty, ZMap.empty class, [], O)) in
   let names := rev' rev_names in
-  let rc := build_rctx (share_param_lowers params p) names cm rm in
+  let rc := build_rctx (share_param_lowers f p) names cm rm in
   (forall i, In i live -> (i < count)%nat) ->
   (forall i n, In i live -> nm_find n tm = Some i ->
      zmap_find_nat i rm = None ->
      In n (map fst (frame_temps (body_params f) bs))) ->
   numbered_homes rc names rm (computed_slot_of rc names) live.
 Proof.
-  intros Fused Lower. pose proof (computed_homes f (share_param_lowers params p) rm live) as Homes.
+  intros Fused Lower. pose proof (computed_homes f (share_param_lowers f p) rm live) as Homes.
   destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
   intros names rc Range Kept. apply Homes; [exact Range|].
   intros i n Live Number Spill. apply shared_spill.

@@ -95,7 +95,7 @@ Proof.
     destruct (all_some _ _) in Lower; [|discriminate].
     destruct (public_object _) in Lower; [|discriminate].
     injection Lower as <-. exact (storage_sources _ _ _ _ _ _ _ Together Fused Storage). }
-  unfold entry_plan, share_param_lowers. destruct (fold_left _ _ _); [exact Base|].
+  unfold entry_plan, share_param_lowers. destruct (shared_flights _); [exact Base|].
   intros n m src N M A B. apply shared_source in A, B. exact (Base _ _ _ N M A B).
 Qed.
 
@@ -129,7 +129,7 @@ Theorem overlapping_spills sy f plan x rm ds after :
 Proof.
   intros Lower Locals.
   pose proof (function_numbered f) as Numbered.
-  pose proof (live_homes sy f plan (map snd (body_params f)) rm (ds ++ after) Lower) as Homes.
+  pose proof (live_homes sy f plan rm (ds ++ after) Lower) as Homes.
   destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
   destruct Numbered as [_ [_ [Lookup _]]].
   intros names rc live Values Together d i Def Here Other SpillD SpillI Same.
@@ -138,7 +138,7 @@ Proof.
   destruct (spill_location _ _ _ _ _ (Homes Values) D SpillD) as [n [AtN SlotN]].
   destruct (spill_location _ _ _ _ _ (Homes Values) I SpillI) as [m [AtM SlotM]].
   assert (Sized : locals_sized (entry_plan f plan)).
-  { unfold entry_plan, share_param_lowers. destruct (fold_left _ _ _); exact Locals. }
+  { unfold entry_plan, share_param_lowers. destruct (shared_flights _); exact Locals. }
   fold names (entry_plan f plan) rc in SlotN, SlotM. rewrite Same in SlotN.
   destruct (allocated_offset_source _ names cm rm _ _ _ Sized SlotN SlotM) as [src [N M]].
   assert (Equal : n = m).
@@ -165,7 +165,7 @@ Theorem selected_spills sy f plan rc :
 Proof.
   intros Lower Locals Selected. unfold context_selection in Selected.
   pose proof (overlapping_spills sy f plan) as Spills.
-  pose proof (live_homes sy f plan (map snd (body_params f))) as Homes.
+  pose proof (live_homes sy f plan) as Homes.
   destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
   destruct Selected as [rm [Allocated Choice]].
   intros names. exists rm. split.

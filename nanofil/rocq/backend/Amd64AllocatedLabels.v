@@ -32,11 +32,11 @@ Qed.
 
 (** Sharing roots changes the slots of some pointer temporaries.
     It leaves the blocks that supply the failure kinds alone. *)
-Local Lemma shared_blocks params p :
-  pl_blocks (share_param_lowers params p) = pl_blocks p.
+Local Lemma shared_blocks f p :
+  pl_blocks (share_param_lowers f p) = pl_blocks p.
 Proof.
   unfold share_param_lowers.
-  destruct (fold_left _ _ _); reflexivity.
+  destruct (shared_flights _); reflexivity.
 Qed.
 
 (** The function contains a group of shared failure blocks for the

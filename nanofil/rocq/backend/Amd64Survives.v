@@ -164,11 +164,11 @@ Qed.
 Definition allocated_blocks p :=
   build_eblocks_acc (plan_read_counts_acc (pl_blocks p) nm_empty) (pl_blocks p) [].
 
-Local Lemma blocks_shared params p :
-  pl_blocks (share_param_lowers params p) = pl_blocks p.
-Proof. unfold share_param_lowers. destruct (fold_left _ _ _); reflexivity. Qed.
+Local Lemma blocks_shared f p :
+  pl_blocks (share_param_lowers f p) = pl_blocks p.
+Proof. unfold share_param_lowers. destruct (shared_flights _); reflexivity. Qed.
 
-Definition entry_plan f p := share_param_lowers (map snd (body_params f)) p.
+Definition entry_plan f p := share_param_lowers f p.
 
 (** Both entry sequences use the same registers and offsets. The
     choice to link the frame changes only the flag in the context. *)
@@ -206,7 +206,7 @@ Proof.
   assert (Layout : locals_sized p -> slots_laid_out (rc_cx rc) /\ origin_layout (rc_cx rc)).
   { intro Locals.
     assert (Sized : locals_sized (entry_plan f p)).
-    { unfold entry_plan, share_param_lowers. destruct (fold_left _ _ _); exact Locals. }
+    { unfold entry_plan, share_param_lowers. destruct (shared_flights _); exact Locals. }
     pose proof (allocated_frame_layout _ (rev' names) cm rm Sized) as Parts.
     destruct (lines_reach_safepoint _) in Choice; injection Choice as <- _; exact Parts. }
   assert (Pick : rc_reg rc = build_name_reg_map (rev' names) O rm nm_empty /\

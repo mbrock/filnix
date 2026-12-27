@@ -202,4 +202,6 @@ Amd64Gimso.v
 Amd64ReachedPointer.v
 Amd64HalfReachExamples.v
 Amd64GimsoExamples.v
+Amd64SharedLowers.v
+Amd64SharedExamples.v
 Extract.v

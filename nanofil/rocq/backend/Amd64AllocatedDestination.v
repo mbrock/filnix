@@ -202,7 +202,7 @@ Proof.
     destruct (public_object _) in Lower; [|discriminate].
     injection Lower as <-. refine (frame_root _ _ _ _ _ _ _ _ _ Frame).
     exact (fused_pointer _ _ _ _ Valid Fn Def Fused). }
-  unfold entry_plan, share_param_lowers. destruct (fold_left _ _ _);
+  unfold entry_plan, share_param_lowers. destruct (shared_flights _);
     [exact Base|apply shared_root; exact Base].
 Qed.
 
@@ -308,7 +308,7 @@ Proof.
   pose proof (selected_root _ _ _ _ _ Valid Fn Lower Def) as Rooted.
   assert (Sized : Amd64Layout.locals_sized (entry_plan f plan)).
   { pose proof (validated_locals _ _ _ _ Valid Fn Lower) as Locals.
-    unfold entry_plan, share_param_lowers. destruct (fold_left _ _ _); exact Locals. }
+    unfold entry_plan, share_param_lowers. destruct (shared_flights _); exact Locals. }
   pose proof (function_numbered f) as Numbered.
   pose proof (validated_value_index _ _ _ _ Valid Fn Def eq_refl) as Value.
   unfold context_selection in Selected.

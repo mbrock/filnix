@@ -72,7 +72,7 @@ Lemma selected_homes sy f p rc :
   context_selection sy f p rc -> accepted_homes f p rc.
 Proof.
   intros Lower Selected. unfold context_selection in Selected.
-  pose proof (live_homes sy f p (map snd (body_params f))) as Homes.
+  pose proof (live_homes sy f p) as Homes.
   unfold accepted_homes.
   destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
   destruct Selected as [rm [Allocated Choice]]. exists rm.
