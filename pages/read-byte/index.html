@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Did the compiler read the right byte? · Filnix</title>
+<meta name="description" content="Change the load in a small AMD64 function. Compare what Rocq proves about permission, the value returned and the memory operations used to get it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../assembly-audit/audit.css">
+<link rel="stylesheet" href="byte.css">
+<script src="runs.js" defer></script>
+<script src="byte.js" defer></script>
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">A byte load</span></nav>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64ByteLowering.html#byte_lowering">Compiler theorem</a></span>
+</div></div>
+<main class="page-frame audit read-byte">
+<article>
+  <h1>Did the compiler read the right byte?</h1>
+  <p class="lead">This function stores eight bytes at <code>p</code> and reads one of them back. Nanofil removes the check on the load because the store already established permission for the whole word.</p>
+  <p>Reading byte seven is just as safe as reading byte three. It gives the wrong answer here. For this family of functions, we can prove that the compiler stays in bounds and reads the byte the program asked for.</p>
+  <figure id="trial" hidden>
+    <div class="program">
+      <strong>The program asks for byte three.</strong>
+      <pre><code>store64(p, 0x12345678)
+return load8(p + 3)</code></pre>
+    </div>
+    <fieldset id="addresses">
+      <legend>Which byte should the assembly read?</legend>
+      <div id="bytes"></div>
+      <p class="hint">The top row gives offsets from <code>p</code>. The bottom row shows the stored bytes in hexadecimal, low byte first.</p>
+    </fieldset>
+    <fieldset id="edits">
+      <legend>Or try a different edit with the original offset.</legend>
+      <div class="options">
+        <label><input type="radio" name="version" value="alternate"> Swap registers</label>
+        <label><input type="radio" name="version" value="literal"> Change the store</label>
+        <label><input type="radio" name="version" value="extra"> Read twice</label>
+        <label><input type="radio" name="version" value="header"> Read the header too</label>
+      </div>
+    </fieldset>
+    <div id="outcome" aria-live="polite" aria-atomic="true">
+      <div class="verdicts">
+        <div><span>Safety check</span><strong id="safety"></strong></div>
+        <div><span>Accesses and result</span><strong id="agreement"></strong></div>
+        <div><span>This run returns</span><strong id="answer"></strong></div>
+      </div>
+      <p id="reason"></p>
+      <ol id="events" aria-label="Data accesses in order"></ol>
+    </div>
+    <details>
+      <summary>See which AMD64 instructions changed</summary>
+      <p>These are the relevant lines of the function. We highlight the edits. The comparison and failure paths stay the same.</p>
+      <pre id="listing"></pre>
+    </details>
+  </figure>
+  <noscript><p>Enable JavaScript to try the edits. The original code passes both checks and returns 18. Reading offset seven passes only the safety check and returns zero.</p></noscript>
+  <p>Rocq <a href="../nanofil/rocq/rocq-backend-Amd64ReadbackRuns.html#observe_byte">ran these instructions</a> for one caller. Its object occupies addresses 8192 through 8207 and <code>p</code> is 8200. The checks cover every caller that meets the entry conditions. Offset −1 happens to work here. Another caller could pass the very start of its object. At offset eight, this run <a href="../nanofil/rocq/rocq-backend-Amd64ReadbackRuns.html#outside_stuck">stops at the load</a>.</p>
+
+  <h2>Why compare the reads?</h2>
+  <p>Try reading the header too. The extra load lands at address 8191, just outside the object. That byte is mapped. The machine reads it, throws the value away, returns 18 and leaves the right word in memory. Rocq <a href="../nanofil/rocq/rocq-backend-Amd64ReadbackRuns.html#header_is_unsafe">proves the violation</a> by showing that execution reaches the load and the caller’s capability cannot authorize it.</p>
+  <p>Reading byte three twice also returns 18. Both reads have permission. This time only the second checker objects. It requires the <a href="../nanofil/rocq/rocq-backend-Amd64ByteAgreement.html#byte_agreement">exact sequence</a> of data accesses on return. It can accept <a href="../nanofil/rocq/rocq-backend-Amd64ReadbackAlternate.html#reallocation_preserves">a different register allocation</a> that keeps that sequence.</p>
+
+  <h2>What did we prove about the compiler?</h2>
+  <p>The <a href="../nanofil/rocq/rocq-backend-Amd64ByteSource.html#byte_source">input</a> is a function in Nanofil’s intermediate representation (IR). It stores an integer in one block and reads a byte in the next. The examples above fix the integer and the requested offset. The <a href="../nanofil/rocq/rocq-backend-Amd64ByteLowering.html#byte_lowering">compiler theorem</a> covers every integer and every offset in the word.</p>
+  <p>First we proved what follows when <a href="../nanofil/rocq/rocq-backend-Amd64ByteAgreement.html#validated_byte_return">a candidate passes</a>. Then we proved that the ordinary compiler <a href="../nanofil/rocq/rocq-backend-Amd64ReadbackByte.html#byte_result_checked">always produces code that passes</a> for these inputs. The compiler can omit both audits for this family. The runtime still checks the pointer before the store.</p>
+  <p>With a valid caller, an initialized stack and thread record, and the runtime contract, the proof separates three outcomes.</p>
+  <dl class="questions">
+    <div><dt>The pointer has permission and the word is mapped.</dt><dd>The machine stores the low 64 bits, reads the requested byte and returns the <a href="../nanofil/rocq/rocq-backend-Amd64ByteLowering.html#byte_returns_iff">same value as the IR</a>. It preserves the other object bytes.</dd></div>
+    <div><dt>The pointer lacks permission.</dt><dd>The machine reaches the failure path before it tries to touch any object data. It reports the failure if the runtime resolves the two symbols the reporter needs.</dd></div>
+    <div><dt>The pointer has permission but a byte is missing.</dt><dd>The machine <a href="../nanofil/rocq/rocq-backend-Amd64ByteFault.html#faulting_store">stops at the store</a>. It leaves every object byte unchanged.</dd></div>
+  </dl>
+  <p>These proofs cover modeled AMD64 instructions for a <a href="../nanofil/rocq/rocq-backend-Amd64ByteOpenLowering.html#byte_lowering_in_module">particular function</a>, including when it sits in a larger module. General control flow, calls between functions, C source semantics and linked binaries remain separate questions.</p>
+  <p>See <a href="../nanofil/docs/lowering.html">how the two proofs fit together</a> or <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/read-byte-traces.py">recompute the examples</a>. The replay script asks Rocq for both verdicts, the instructions and the results. It can also compare the full listing with the extracted compiler.</p>
+</article>
+</main>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>Both byte loads are safe. Only one reads the requested byte.</title>
+  <rect width="720" height="720" fill="#192529"/>
+  <defs>
+    <g id="bytes" stroke="#69847c" stroke-width="2" fill="none">
+      <path d="M56 0H664V92H56Z M132 0V92M208 0V92M284 0V92M360 0V92M436 0V92M512 0V92M588 0V92"/>
+    </g>
+    <g id="digits" font-family="DM Mono, monospace" font-size="41" text-anchor="middle" fill="#fffae8">
+      <text x="94" y="61">78</text><text x="170" y="61">56</text><text x="246" y="61">34</text><text x="322" y="61">12</text>
+      <text x="398" y="61">00</text><text x="474" y="61">00</text><text x="550" y="61">00</text><text x="626" y="61">00</text>
+    </g>
+  </defs>
+  <g font-family="DM Mono, monospace" font-size="49" fill="#fffae8">
+    <text x="54" y="108">load8(p + <tspan fill="#b7ebdb">3</tspan>)</text>
+    <text x="54" y="434">load8(p + <tspan fill="#ffdf95">7</tspan>)</text>
+  </g>
+  <use href="#bytes" y="150"/><use href="#digits" y="150"/>
+  <use href="#bytes" y="476"/><use href="#digits" y="476"/>
+  <rect x="284" y="150" width="76" height="92" fill="#b7ebdb"/>
+  <rect x="588" y="476" width="76" height="92" fill="#ffdf95"/>
+  <g font-family="DM Mono, monospace" font-size="41" text-anchor="middle" fill="#192529">
+    <text x="322" y="211">12</text><text x="626" y="537">00</text>
+  </g>
+  <g font-family="Public Sans, sans-serif" font-size="41" font-weight="570">
+    <text x="54" y="311" fill="#b7ebdb">The function returns 18.</text>
+    <text x="54" y="637" fill="#ffdf95">The function returns 0.</text>
+  </g>
+</svg>
