@@ -104,4 +104,6 @@ Amd64AtomicPair.v
 Amd64RoundTrip.v
 Amd64RoundTripWitness.v
 Amd64ReusedEvidence.v
+Amd64Reused.v
+Amd64ReusedExamples.v
 Extract.v
