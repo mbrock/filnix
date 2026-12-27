@@ -121,4 +121,8 @@ Amd64AllocatedStore.v
 Amd64AllocatedPointerLoad.v
 Amd64AllocatedReload.v
 Amd64AllocatedPublish.v
+Amd64AllocatedReused.v
+Amd64AllocatedPointerStore.v
+Amd64AllocatedAtomicLoad.v
+Amd64AllocatedExamples.v
 Extract.v

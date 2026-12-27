@@ -215,6 +215,38 @@ Proof.
            (slot (rc_cx rc) (KLower (KTmp d))); reflexivity.
 Qed.
 
+(** The same shadow lookup serves a freshly checked pointer and
+    a later access at an offset. In both cases the address register
+    already contains the address of the field. *)
+Theorem allocated_raw_pointer_load rt hs rc b index s u m p a base d l root symbols :
+  let cx := rc_cx rc in
+  slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
+  pointer_destination rc d l root -> 16 <= base < 2 ^ 48 ->
+  shadow_at s base a (native_lower symbols (aux_at m a)) ->
+  scratch_only s u -> bytes u = bytes s ->
+  get_reg S64 RAX u = a -> get_reg S64 RCX u = base -> ready cx u m a S64 ->
+  exists t, run_flow rt hs (rraw_access rc b index
+      (ALoadPointer d 0 load_effects (AtValue (Tmp p)))) u = Some (None,t,[]) /\
+    allocated_load_result rc s t d l root (load_bytes m a 8) (native_lower symbols (aux_at m a)).
+Proof.
+  intros cx L E F Dest Range Shadow [M G] B A C Ready.
+  set (effects := flat_map (pointer_load_effect cx b index) load_effects).
+  destruct (load_effects_correct rt hs cx b index u m a base _
+    A C Range Ready (shadow_kept _ _ _ _ _ B M Shadow))
+    as [v [Load [X [Y [Bytes [Map Reg]]]]]].
+  assert (BP : regs v RBP = regs s RBP) by (rewrite Reg, G by discriminate; reflexivity).
+  pose proof (frame_placed_preserved cx s v F BP (eq_trans Map M)) as Placed.
+  destruct (allocated_flight_store rc v d l root (advance hs effects) L E Placed Dest)
+    as [t [Save Result]].
+  exists t. split.
+  - exact (flow_continue rt hs effects (rflight_store rc d) u v t [] [] None
+            Load (checked_flow _ _ _ _ _ Save)).
+  - rewrite X, Y in Result.
+    refine (allocated_load_result_kept _ _ v _ _ _ _ _ _
+      (eq_trans Bytes B) (eq_trans Map M) BP _ Result).
+    intro r. rewrite Reg, G by (destruct r; discriminate). reflexivity.
+Qed.
+
 (** The next IR environment binds the destination to the primary
     word and its shadow capability. In the native machine, the
     address goes to its allocated home and the lower to its root. *)
@@ -247,21 +279,9 @@ Proof.
       as [Pass [_ Range]]. split.
     + exact (load_pointer_step ge cfg b rest j e m q a c d load_effects (loaded_ptr m a)
                (allocated_address_exact _ _ _ _ _ Ptr) Pass eq_refl).
-    + intros u [M G] B A C Ready.
-      set (next := advance hs (allocated_prefix rc p side n rights al)).
-      set (effects := flat_map (pointer_load_effect cx b (decimal i)) load_effects).
-      destruct (load_effects_correct rt next cx b (decimal i) u m a base _
-        A C Range Ready (shadow_kept _ _ _ _ _ B M Shadow))
-        as [v [Load [X [Y [Bytes [Map Reg]]]]]].
-      assert (BP : regs v RBP = regs s RBP) by (rewrite Reg, G by discriminate; reflexivity).
-      pose proof (frame_placed_preserved cx s v F BP (eq_trans Map M)) as Placed.
-      destruct (allocated_flight_store rc v d l root (advance next effects) L E Placed Dest)
-        as [t [Save Result]].
-      exists t, []. split.
-      * exact (flow_continue rt next effects (rflight_store rc d) u v t [] [] None
-                Load (checked_flow _ _ _ _ _ Save)).
-      * split; [reflexivity|]. rewrite X, Y in Result.
-        refine (allocated_load_result_kept _ _ v _ _ _ _ _ _
-          (eq_trans Bytes B) (eq_trans Map M) BP _ Result).
-        intro r. rewrite Reg, G by (destruct r; discriminate). reflexivity.
+    + intros u Keep B A C Ready.
+      destruct (allocated_raw_pointer_load rt (advance hs (allocated_prefix rc p side n rights al))
+        rc b (decimal i) s u m p a base d l root symbols L E F Dest Range Shadow Keep B A C Ready)
+        as [t [Run Result]].
+      exists t, []. exact (conj Run (conj eq_refl Result)).
 Qed.

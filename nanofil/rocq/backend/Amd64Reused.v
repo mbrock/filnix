@@ -147,6 +147,29 @@ Local Lemma load_span t k z :
   Validate.access_size_align (Validate.XLoad t) = (Z.of_nat (size_bytes z),1).
 Proof. destruct t as [| | | |[]], k; intro H; inversion H; reflexivity. Qed.
 
+Lemma reused_load_step ge fr m pp q d k t delta z :
+  let src := Let d k (RawLoad t delta) [Tmp q] in
+  let a := raw_address (ptr_addr pp) delta in
+  let v := loaded_integer t k (load_bytes m a (Z.of_nat (size_bytes z))) in
+  let e := Semantics.fr_env fr in
+  integer_load t k = Some z ->
+  lookup q e = Some (WPtr pp) -> reuse_evidence m pp src q ->
+  Runtime.objects_fit (m_regions m) ->
+  access_res m a (ptr_cap pp) (Z.of_nat (size_bytes z)) Read 1 = Some ok /\
+  Semantics.inst_step ge fr m src =
+    Some (Semantics.IContinue (put d (WInt v) e) (Semantics.fr_locals fr) m).
+Proof.
+  intros src a v e W Q Evidence Fit.
+  pose proof (reused_access_ok m pp src q (Validate.XLoad t) delta Read
+    Fit eq_refl Evidence) as Pass.
+  rewrite (load_span _ _ _ W) in Pass. cbn [fst snd] in Pass. fold a in Pass.
+  split; [exact Pass|].
+  pose proof (integer_load_ok _ _ _ _ _ _ W Pass) as Load.
+  unfold src. rewrite Machine.inst_step_let by reflexivity.
+  cbn -[Ops.int_load_res raw_address]. unfold e in Q. rewrite Q.
+  cbn -[Ops.int_load_res raw_address]. fold a. rewrite Load. reflexivity.
+Qed.
+
 (** The destination holds the integer after sign extension or
     zero extension to the requested class. *)
 Theorem reused_load_correct rt hs cx b i single pr rest ge fr live s m p pp base
@@ -171,37 +194,55 @@ Theorem reused_load_correct rt hs cx b i single pr rest ge fr live s m p pp base
 Proof.
   intros src op a v e Fuse W Q Evidence Fit Object L E F Rep Dest Ptr.
   apply fuse_reused_load in Fuse as [_ Bound].
-  pose proof (reused_access_ok m pp src q (Validate.XLoad t) delta Read
-    Fit eq_refl Evidence) as Pass.
-  rewrite (load_span _ _ _ W) in Pass. cbn [fst snd] in Pass. fold a in Pass.
-  split.
-  - pose proof (integer_load_ok _ _ _ _ _ _ W Pass) as Load.
-    unfold src. rewrite Machine.inst_step_let by reflexivity.
-    cbn -[Ops.int_load_res raw_address]. unfold e in Q. rewrite Q.
-    cbn -[Ops.int_load_res raw_address]. fold a. rewrite Load. reflexivity.
-  - destruct (reused_address hs cx s p (ptr_addr pp) base false delta L E F Ptr Bound)
-      as [mid [Run [A [_ [B Keep]]]]]. fold a in A.
-    destruct (prefix_frame cx live e s mid L F Rep Keep B) as [Frame R].
-    destruct (reused_ready cx s mid m pp base a z Read 1 Object Keep B Pass)
-      as [Acc [_ Data]]. rewrite <- A in Acc.
-    set (xs := reused_prefix cx p false delta). fold xs in Run.
-    destruct (raw_load_correct cx live e d off t k z mid (advance hs xs)
-      W L E Dest Frame R Acc) as [u [Load [Result [Bytes [Map [Reg Others]]]]]].
-    exists u. split.
-    + assert (Code : inst_lines cx b i (PInst op) = xs ++ raw_load cx t k d).
-      { unfold xs, reused_prefix. rewrite <- app_assoc. reflexivity. }
-      rewrite Code. apply checked_flow. rewrite run_check_app, Run. exact Load.
-    + split.
-      * eapply scratch_after; [exact Keep|exact Map|]. intros. now apply Others.
-      * rewrite A, Data in Result, Reg, Bytes. rewrite B in Bytes.
-        unfold slot_address in Bytes. rewrite (proj2 Keep RBP) in Bytes by discriminate.
-        exact (conj Result (conj Reg Bytes)).
+  destruct (reused_load_step ge fr m pp q d k t delta z W Q Evidence Fit) as [Pass IR].
+  fold a in Pass. split; [exact IR|].
+  destruct (reused_address hs cx s p (ptr_addr pp) base false delta L E F Ptr Bound)
+    as [mid [Run [A [_ [B Keep]]]]]. fold a in A.
+  destruct (prefix_frame cx live e s mid L F Rep Keep B) as [Frame R].
+  destruct (reused_ready cx s mid m pp base a z Read 1 Object Keep B Pass)
+    as [Acc [_ Data]]. rewrite <- A in Acc.
+  set (xs := reused_prefix cx p false delta). fold xs in Run.
+  destruct (raw_load_correct cx live e d off t k z mid (advance hs xs)
+    W L E Dest Frame R Acc) as [u [Load [Result [Bytes [Map [Reg Others]]]]]].
+  exists u. split.
+  - assert (Code : inst_lines cx b i (PInst op) = xs ++ raw_load cx t k d).
+    { unfold xs, reused_prefix. rewrite <- app_assoc. reflexivity. }
+    rewrite Code. apply checked_flow. rewrite run_check_app, Run. exact Load.
+  - split.
+    + eapply scratch_after; [exact Keep|exact Map|]. intros. now apply Others.
+    + rewrite A, Data in Result, Reg, Bytes. rewrite B in Bytes.
+      unfold slot_address in Bytes. rewrite (proj2 Keep RBP) in Bytes by discriminate.
+      exact (conj Result (conj Reg Bytes)).
 Qed.
 
 Local Lemma store_span w z :
   integer_store_size w = Some z ->
   Validate.access_size_align (Validate.XWidth w) = (Z.of_nat (size_bytes z),1).
 Proof. destruct w; intro H; inversion H; reflexivity. Qed.
+
+Lemma reused_store_step ge fr m pp q w delta v val k z :
+  let src := RawStore w delta v (Tmp q) in
+  let a := raw_address (ptr_addr pp) delta in
+  let m' := store_bytes m a (Z.of_nat (size_bytes z)) val in
+  let e := Semantics.fr_env fr in
+  integer_store_size w = Some z -> Semantics.width_value_class w = Some k ->
+  Semantics.value_x ge e k v = Some (WInt val) ->
+  lookup q e = Some (WPtr pp) -> reuse_evidence m pp src q ->
+  Runtime.objects_fit (m_regions m) ->
+  access_res m a (ptr_cap pp) (Z.of_nat (size_bytes z)) Write 1 = Some ok /\
+  Semantics.inst_step ge fr m src =
+    Some (Semantics.IContinue e (Semantics.fr_locals fr) m').
+Proof.
+  intros src a m' e W K Value Q Evidence Fit.
+  pose proof (reused_access_ok m pp src q (Validate.XWidth w) delta Write
+    Fit eq_refl Evidence) as Pass.
+  rewrite (store_span _ _ W) in Pass. cbn [fst snd] in Pass. fold a in Pass.
+  split; [exact Pass|].
+  pose proof (integer_store_result _ _ _ _ _ val _ W Pass) as Store.
+  unfold src. cbn [Semantics.inst_step]. rewrite K. fold e. rewrite Value.
+  cbn [Semantics.value_x]. rewrite Q. cbn -[Ops.store_res raw_address].
+  fold a. rewrite Store. reflexivity.
+Qed.
 
 (** The store has write permission at the adjusted address. It
     leaves the frame intact and preserves agreement on every
@@ -230,32 +271,26 @@ Theorem reused_store_correct rt hs cx b i single pr rest ge fr live s m p pp bas
 Proof.
   intros src op a m' e Fuse W K Q Evidence Fit Object L E F Rep Placed Live Value Ptr.
   apply fuse_reused_store in Fuse as [_ Bound].
-  pose proof (reused_access_ok m pp src q (Validate.XWidth w) delta Write
-    Fit eq_refl Evidence) as Pass.
-  rewrite (store_span _ _ W) in Pass. cbn [fst snd] in Pass. fold a in Pass.
-  split.
-  - pose proof (integer_store_result _ _ _ _ _ val _ W Pass) as Store.
-    unfold src. cbn [Semantics.inst_step]. rewrite K. fold e. rewrite Value.
-    cbn [Semantics.value_x]. rewrite Q. cbn -[Ops.store_res raw_address].
-    fold a. rewrite Store. reflexivity.
-  - destruct (reused_address hs cx s p (ptr_addr pp) base false delta L E F Ptr Bound)
-      as [mid [Run [A [_ [B Keep]]]]]. fold a in A.
-    destruct (prefix_frame cx live e s mid L F Rep Keep B) as [Frame R].
-    destruct (reused_ready cx s mid m pp base a z Write 1 Object Keep B Pass)
-      as [Acc [Apart _]]. rewrite <- A in Acc, Apart.
-    rewrite (integer_store_bytes _ _ W) in Apart.
-    set (xs := reused_prefix cx p false delta). fold xs in Run.
-    destruct (raw_store_correct cx ge live e w z k v val mid (advance hs xs)
-      W K L E Placed Live Value Frame R Acc Apart)
-      as [u [Store [Bytes [Map [Others Result]]]]].
-    exists u. split.
-    + assert (Code : inst_lines cx b i (PInst op) = xs ++ raw_store cx w v).
-      { unfold xs, reused_prefix. rewrite <- app_assoc. reflexivity. }
-      rewrite Code. apply checked_flow. rewrite run_check_app, Run. exact Store.
-    + split.
-      * eapply scratch_after; [exact Keep|exact Map|]. intros. now apply Others.
-      * rewrite A, B in Bytes. split; [exact Result|]. split; [|exact Bytes].
-        exact (store_agreement _ _ _ _ _ _ Bytes).
+  destruct (reused_store_step ge fr m pp q w delta v val k z W K Value Q Evidence Fit) as [Pass IR].
+  fold a in Pass. split; [exact IR|].
+  destruct (reused_address hs cx s p (ptr_addr pp) base false delta L E F Ptr Bound)
+    as [mid [Run [A [_ [B Keep]]]]]. fold a in A.
+  destruct (prefix_frame cx live e s mid L F Rep Keep B) as [Frame R].
+  destruct (reused_ready cx s mid m pp base a z Write 1 Object Keep B Pass)
+    as [Acc [Apart _]]. rewrite <- A in Acc, Apart.
+  rewrite (integer_store_bytes _ _ W) in Apart.
+  set (xs := reused_prefix cx p false delta). fold xs in Run.
+  destruct (raw_store_correct cx ge live e w z k v val mid (advance hs xs)
+    W K L E Placed Live Value Frame R Acc Apart)
+    as [u [Store [Bytes [Map [Others Result]]]]].
+  exists u. split.
+  - assert (Code : inst_lines cx b i (PInst op) = xs ++ raw_store cx w v).
+    { unfold xs, reused_prefix. rewrite <- app_assoc. reflexivity. }
+    rewrite Code. apply checked_flow. rewrite run_check_app, Run. exact Store.
+  - split.
+    + eapply scratch_after; [exact Keep|exact Map|]. intros. now apply Others.
+    + rewrite A, B in Bytes. split; [exact Result|]. split; [|exact Bytes].
+      exact (store_agreement _ _ _ _ _ _ Bytes).
 Qed.
 
 (** ## Reused pointer loads
@@ -264,6 +299,27 @@ Qed.
     the adjusted address. The result includes the address in the
     primary word and the [[capability]] at that same offset in
     [[aux]]. The protocol makes no call. *)
+
+Lemma reused_pointer_load_step ge fr m pp q d delta :
+  let src := Let d P (RawLoadPointer delta load_effects) [Tmp q] in
+  let a := raw_address (ptr_addr pp) delta in
+  let x := loaded_ptr m a in
+  let e := Semantics.fr_env fr in
+  lookup q e = Some (WPtr pp) -> reuse_evidence m pp src q ->
+  Runtime.objects_fit (m_regions m) ->
+  access_res m a (ptr_cap pp) 8 Read 8 = Some ok /\
+  Semantics.inst_step ge fr m src =
+    Some (Semantics.IContinue (put d (WPtr x) e) (Semantics.fr_locals fr) m).
+Proof.
+  intros src a x e Q Evidence Fit.
+  assert (Pass : access_res m a (ptr_cap pp) 8 Read 8 = Some ok).
+  { exact (reused_access_ok m pp src q Validate.XPtr delta Read Fit eq_refl Evidence). }
+  split; [exact Pass|].
+  unfold src. rewrite Machine.inst_step_let by reflexivity.
+  cbn -[access_res Ops.pointer_load_effects raw_address]. unfold e in Q. rewrite Q.
+  cbn -[access_res Ops.pointer_load_effects raw_address]. fold a. rewrite Pass.
+  reflexivity.
+Qed.
 
 Theorem reused_pointer_load_correct rt hs cx b i single pr rest ge fr s m p pp base
     q d delta off root symbols :
@@ -286,33 +342,28 @@ Theorem reused_pointer_load_correct rt hs cx b i single pr rest ge fr s m p pp b
 Proof.
   intros src op a x e Fuse Q Evidence Fit Object L E F D R N Ptr Range Shadow.
   apply fuse_reused_pointer_load in Fuse as [_ Bound].
-  assert (Pass : access_res m a (ptr_cap pp) 8 Read 8 = Some ok).
-  { exact (reused_access_ok m pp src q Validate.XPtr delta Read Fit eq_refl Evidence). }
-  split.
-  - unfold src. rewrite Machine.inst_step_let by reflexivity.
-    cbn -[access_res Ops.pointer_load_effects raw_address]. unfold e in Q. rewrite Q.
-    cbn -[access_res Ops.pointer_load_effects raw_address]. fold a. rewrite Pass.
-    reflexivity.
-  - destruct (reused_address hs cx s p (ptr_addr pp) base true delta L E F Ptr Bound)
-      as [mid [Run [A [C [B Keep]]]]]. fold a in A.
-    pose proof (reused_ready cx s mid m pp base a S64 Read 8 Object Keep B Pass) as Ready.
-    destruct Keep as [M G].
-    assert (BP : regs mid RBP = regs s RBP) by (apply G; discriminate).
-    pose proof (frame_placed_preserved _ _ _ F BP M) as Frame.
-    pose proof (shadow_kept s mid _ _ _ B M Shadow) as Entry.
-    set (xs := reused_prefix cx p true delta).
-    set (ys := raw_access cx b (decimal i)
-      (ALoadPointer d 0 load_effects (AtValue (Tmp p)))).
-    destruct (raw_pointer_load_correct rt (advance hs xs) cx b (decimal i) mid m
-      a base p d off root symbols L E Frame D R N A (C eq_refl) Range Ready Entry)
-      as [u [Load [Pair X Y Bytes Map Reg]]].
-    exists u. split.
-    + assert (Code : inst_lines cx b i (PInst op) = xs ++ ys).
-      { unfold xs, reused_prefix. rewrite <- app_assoc. reflexivity. }
-      rewrite Code. exact (flow_continue rt hs xs ys s mid u [] [] None
-        (checked_flow _ _ _ _ _ Run) Load).
-    + unfold x. constructor; try assumption.
-      * unfold flight_bytes, slot_address in Bytes. now rewrite B, BP in Bytes.
-      * now rewrite Map.
-      * intros g X' Y' D' I. now rewrite Reg, G by assumption.
+  destruct (reused_pointer_load_step ge fr m pp q d delta Q Evidence Fit) as [Pass IR].
+  fold a in Pass. split; [exact IR|].
+  destruct (reused_address hs cx s p (ptr_addr pp) base true delta L E F Ptr Bound)
+    as [mid [Run [A [C [B Keep]]]]]. fold a in A.
+  pose proof (reused_ready cx s mid m pp base a S64 Read 8 Object Keep B Pass) as Ready.
+  destruct Keep as [M G].
+  assert (BP : regs mid RBP = regs s RBP) by (apply G; discriminate).
+  pose proof (frame_placed_preserved _ _ _ F BP M) as Frame.
+  pose proof (shadow_kept s mid _ _ _ B M Shadow) as Entry.
+  set (xs := reused_prefix cx p true delta).
+  set (ys := raw_access cx b (decimal i)
+    (ALoadPointer d 0 load_effects (AtValue (Tmp p)))).
+  destruct (raw_pointer_load_correct rt (advance hs xs) cx b (decimal i) mid m
+    a base p d off root symbols L E Frame D R N A (C eq_refl) Range Ready Entry)
+    as [u [Load [Pair X Y Bytes Map Reg]]].
+  exists u. split.
+  - assert (Code : inst_lines cx b i (PInst op) = xs ++ ys).
+    { unfold xs, reused_prefix. rewrite <- app_assoc. reflexivity. }
+    rewrite Code. exact (flow_continue rt hs xs ys s mid u [] [] None
+      (checked_flow _ _ _ _ _ Run) Load).
+  - unfold x. constructor; try assumption.
+    + unfold flight_bytes, slot_address in Bytes. now rewrite B, BP in Bytes.
+    + now rewrite Map.
+    + intros g X' Y' D' I. now rewrite Reg, G by assumption.
 Qed.
