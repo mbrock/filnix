@@ -353,14 +353,15 @@ from the compiler in `ports/upstream.json`; see [docs/upstream-updates.md](docs/
 
 ## Status
 
-A continuous build campaign tries to build all of nixpkgs with Fil-C. Its live
-dashboard is at <https://nix.swa.sh/>. The current campaign builds the
-nixos-26.05 package set (14,647 attributes) with Fil-C `eb534be`.
+You can [try any Nixpkgs attribute](docs/porting.md#try-a-package-outside-the-ports-list)
+through `pkgsFilc`. Wget, Lynx, qrencode and OptiPNG built without
+Filnix-specific recipes. The [interpreter examples](docs/porting.md#bundle-an-interpreter-with-extensions)
+show how to select native extensions and get their Fil-C dependencies.
 
-Many blocked packages wait on the same few shared dependencies, so fixing one
-of those can unblock a large group at once. The dashboard's Blockers tab ranks
-failures by how many packages they block, and links each result to its logs,
-test evidence and dependency graph.
+The [campaign records](https://filnix.org/#campaigns) show which targets
+Nix built, which were already in the store and which failed or timed out
+at specific revisions. [Campaigns](docs/campaigns.md) explains how we
+choose the targets and what a successful result means.
 
 ## Binary cache
 

@@ -280,3 +280,32 @@ figure { margin: 0 }
   #runs select { display: block; margin: .25em 0 0 }
   .matrix { grid-template-columns: repeat(22, 1fr) }
 }
+
+.qr { width: 116%; align-self: start; margin-top: -.5em }
+.qr img { width: 100%; height: auto; display: block; mix-blend-mode: multiply; image-rendering: pixelated }
+.experiment > div:first-of-type { padding-left: 6% }
+@media (max-width: 760px) {
+  .experiment > div:first-of-type { padding: 0 }
+  .experiment h3 { padding-left: 0; padding-right: 4.2em; min-height: 3.2em }
+  .qr { grid-area: 1 / 1; justify-self: end; width: 5.2em; margin-right: -.5em; z-index: 1 }
+}
+
+.languages { background: #e2f1e9 }
+.languages .page-frame { padding-block: clamp(44px, 5vw, 84px) }
+.languages p { font-size: inherit; line-height: 1.48 }
+.languages .page-frame > p { max-width: 70ch; margin-block: 1.7em }
+.languages .pair { align-items: center }
+.languages svg { display: block; width: 100%; max-height: 18em }
+.languages text { font: 610 22px var(--display-font); fill: var(--ink) }
+.languages .wires { fill: none; stroke: #397675; stroke-width: 2.5; stroke-linejoin: round }
+.languages figcaption { text-align: center; margin-inline: auto; font-size: .88em; max-width: 44ch }
+.bundles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.8em 5% }
+.bundles > div { border-top: 1px solid #13293a36; padding-top: 1.25em; display: flex; flex-direction: column }
+.bundles h3 { margin-bottom: .35em }
+.bundles pre { margin-top: auto }
+@media (max-width: 950px) {
+  .languages figure { max-width: 580px; margin-inline: auto }
+}
+@media (max-width: 760px) {
+  .bundles { grid-template-columns: minmax(0, 1fr) }
+}

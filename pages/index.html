@@ -40,6 +40,7 @@
       <p>Filnix builds packages from Nixpkgs with <a href="https://fil-c.org/">Fil-C</a>,
         Filip Pizlo’s memory-safe implementation of C and C++.
         You can <a href="#packages">run one package</a>,
+        <a href="#extensions">build a web service</a>,
         <a href="#porting">port software with an agent</a> or boot a
         whole NixOS userland.</p>
       <p>A pointer can keep its address and lose permission to write there.
@@ -195,6 +196,30 @@
     </div>
     <pre><code><b>nix shell</b> github:mbrock/filnix#pkgsFilc.sqlite -c sqlite3 :memory: <em>'select sqlite_version();'</em></code></pre>
   </div>
+  <div class="recipe experiment">
+    <a class="qr" href="docs/porting.html"><img src="guide.png" width="111" height="111"
+      alt="QR code for the package guide, made by qrencode and OptiPNG"></a>
+    <div>
+      <h3>Try an unlisted package</h3>
+      <p><code>pkgsFilc</code> lets you try any Nixpkgs attribute.
+        In a Filnix checkout, replace <code>qrencode</code> with the
+        package you want and see how far the build gets.</p>
+      <p>We also used <a href="docs/porting.html#try-a-package-outside-the-ports-list">Wget and Lynx</a>
+        to fetch and read the package guide. Neither needed a Filnix recipe.
+        Wget uses libidn2, which pulls in libunistring. That library
+        built unchanged too.</p>
+    </div>
+    <div>
+      <pre><code><b>nix build</b> -L .#pkgsFilc.qrencode
+<b>nix shell</b> .#pkgsFilc.qrencode .#pkgsFilc.optipng
+qrencode -o guide.png --foreground=13293a https://filnix.org/docs/porting.html
+optipng -quiet guide.png</code></pre>
+      <p>These commands made the QR code on this page. Both tools built
+        without a Filnix patch or recipe of their own. They picked up
+        the existing Fil-C builds of libpng and zlib.
+        If a dependency fails, <a href="#porting">an agent can start there</a>.</p>
+    </div>
+  </div>
   <div class="recipe">
     <svg viewBox="0 0 80 80" aria-hidden="true">
       <use href="#box" x="3" y="25"/>
@@ -240,6 +265,99 @@
         In the <a href="docs/nixos-userland.html">boot test</a>,
         systemd, D-Bus, OpenSSH and the login shell all loaded it. The kernel, bootloader and
         <a href="docs/nixos.html">explicit exceptions</a> stay native.</p>
+    </div>
+  </div>
+</section>
+<section class="languages" id="extensions">
+  <div class="page-frame">
+    <h2>Native extensions in a web service</h2>
+    <div class="pair">
+      <div>
+        <p>A chart service written in Python can spend much of its time in C.
+          A single <code>import cairo</code> brings a graphics library,
+          a font engine and an image encoder into the server process.</p>
+        <pre><code>pkgsFilc.python3.<b>withPackages</b> (ps: [
+  ps.pycairo
+])</code></pre>
+        <p>Ask Nix for the extension. It builds the interpreter, the extension
+          and the C libraries they need with Fil-C. We used this environment
+          to write a PNG and checked which libraries Python loaded.</p>
+      </div>
+      <figure>
+        <svg text-anchor="middle" viewBox="0 0 576 310" role="img" aria-label="Python loads Pycairo, which links to Cairo. Cairo links to Pixman, FreeType and libpng. Libpng links to zlib.">
+          <path class="wires" d="M92 52H444V273M444 79Q444 127 396 127H120Q92 127 92 155V180M266 180V155Q266 127 294 127"/>
+          <g transform="translate(92 52)">
+            <use href="#box" x="-18" y="-20" class="gold"/>
+            <text y="46">Python</text>
+          </g>
+          <g transform="translate(266 52)">
+            <use href="#box" x="-18" y="-20" class="gold"/>
+            <text y="46">Pycairo</text>
+          </g>
+          <g transform="translate(444 52)">
+            <use href="#box" x="-18" y="-20"/>
+            <text x="34" y="7" text-anchor="start">Cairo</text>
+          </g>
+          <g transform="translate(92 180)">
+            <use href="#box" x="-18" y="-20"/>
+            <text y="46">Pixman</text>
+          </g>
+          <g transform="translate(266 180)">
+            <use href="#box" x="-18" y="-20"/>
+            <text y="46">FreeType</text>
+          </g>
+          <g transform="translate(444 180)">
+            <use href="#box" x="-18" y="-20"/>
+            <text x="34" y="7" text-anchor="start">libpng</text>
+          </g>
+          <g transform="translate(444 273)">
+            <use href="#box" x="-18" y="-20"/>
+            <text x="34" y="7" text-anchor="start">zlib</text>
+          </g>
+        </svg>
+        <figcaption>These are some of the libraries in the Python process.
+          Each uses the Fil-C runtime.</figcaption>
+      </figure>
+    </div>
+    <p>For an existing service, start with the modules it already imports.
+      Rebuild native extensions from source in the same package set.
+      Native binaries from the old environment use an incompatible ABI.
+      Then <a href="docs/porting.html#bundle-an-interpreter-with-extensions">test a real request</a>
+      and check for dependencies that still need a port.</p>
+    <div class="bundles">
+      <div>
+        <h3>Ruby and SQLite</h3>
+        <p>We ran a query through the <code>sqlite3</code> gem.
+          Both its native extension and the SQLite library used Fil-C.</p>
+        <pre><code>pkgsFilc.ruby.<b>withPackages</b> (gems: [
+  gems.sqlite3
+])</code></pre>
+      </div>
+      <div>
+        <h3>Perl and XML</h3>
+        <p>We read an order ID with XPath. Perl loaded the XS module
+          for <code>XML::LibXML</code> and the libxml2 parser behind it.</p>
+        <pre><code>pkgsFilc.perl.<b>withPackages</b> (ps: [
+  ps.XMLLibXML
+])</code></pre>
+      </div>
+      <div>
+        <h3>PHP and GD</h3>
+        <p>The <a href="docs/php-extensions.html">PHP distribution</a> already includes GD.
+          We used it to write a PNG. You can also select GD in a custom build.</p>
+        <pre><code>pkgsFilc.php.<b>withExtensions</b> (
+  { all, ... }: [ all.gd ]
+)</code></pre>
+      </div>
+      <div>
+        <h3>Lua and LPeg</h3>
+        <p>The <a href="nix/demo.html">Lua demo</a> pairs a pattern matcher with
+          filesystem access. Nix resolved this selection. We haven’t
+          tested the resulting modules.</p>
+        <pre><code>pkgsFilc.lua5.<b>withPackages</b> (ps: [
+  ps.lpeg ps.luafilesystem
+])</code></pre>
+      </div>
     </div>
   </div>
 </section>
