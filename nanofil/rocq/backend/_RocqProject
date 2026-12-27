@@ -564,4 +564,5 @@ Amd64CursorByteTransfer.v
 Amd64Readback.v
 Amd64ReadbackCheck.v
 Amd64LocationPermission.v
+Amd64CursorPressure.v
 Extract.v
