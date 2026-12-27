@@ -365,4 +365,14 @@ Amd64StaticUsesDisjoint.v
 Amd64CompiledMemory.v
 Amd64ProcedureExtended.v
 Amd64ProcedureExtendedIR.v
+Amd64AuditState.v
+Amd64AuditFacts.v
+Amd64AuditTransfer.v
+Amd64AuditLines.v
+Amd64AuditGuard.v
+Amd64AuditFindGuard.v
+Amd64AuditWorld.v
+Amd64AuditDecode.v
+Amd64AuditEffect.v
+Amd64AuditClaims.v
 Extract.v
