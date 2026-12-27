@@ -1,0 +1,103 @@
+:root {
+  --ink: #13293a;
+  --paper: #fffbf3;
+  --accent: #993b24;
+  --gutter: clamp(20px, 6.5vw, 108px);
+  --workspace-max: 1660px;
+}
+.library, .opening { color: var(--paper); background: var(--ink); border: none }
+.library-frame { padding-block: 1.65rem; display: flex; justify-content: space-between }
+.library h1 { font-size: 30px; letter-spacing: -.05em }
+.library h1 a { display: flex; align-items: center; gap: .38em }
+.library h1 a::before {
+  content: "";
+  width: .96em;
+  aspect-ratio: 1;
+  background: conic-gradient(from 180deg, #38959e 0 33.33%, #98ebd0 0 66.66%, #ffbe66 0);
+  clip-path: polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);
+}
+.doors { margin: 0; gap: clamp(14px, 2.45vw, 42px) }
+.door { padding-inline: 0; font-size: 1rem }
+.door:hover, .door:focus-visible { color: #ffcb82; background: transparent }
+.home { font-size: clamp(18px, 1.42vw, 24px); line-height: 1.5 }
+.home p { text-align: left; hyphens: none; text-wrap: pretty }
+.split > div > p, .parts p, .shelf .page-frame > p, .updates > p { font-size: inherit; line-height: 1.48 }
+.home h2, .home h3 { margin: 0 0 .6em }
+.home h2 { font-size: clamp(32px, 3.5vw, 58px) }
+.home h3 { font-size: 1.27em; letter-spacing: -.036em }
+.home a { font-weight: 630; text-underline-offset: .17em }
+.split, .parts, .shelf .page-frame, .updates { padding-block: clamp(52px, 6vw, 100px) }
+.split, .chapters, .parts, .columns { display: grid; gap: 5%; align-items: start }
+.split {
+  grid-template-columns: 44fr 51fr;
+  align-items: center;
+  font-size: clamp(19px, 1.64vw, 29px);
+  padding-top: 1.8vw;
+}
+.split h1 { margin: 0 0 .45em; font-size: clamp(45px, 5.85vw, 96px); line-height: 1.06 }
+.split a { color: #98ebd0 }
+.split p:last-child { margin-bottom: 0; font-size: .85em }
+figure { margin: 0 }
+.memory { --focus: #ffc46c; text-align: center; min-width: 0 }
+.memory svg { display: block; width: 100%; max-height: 49svh; margin-bottom: 1em }
+.slot text, .indices {
+  text-anchor: middle;
+  dominant-baseline: central;
+  font: 500 26px var(--mono-font);
+  fill: #d3fff2;
+}
+.slot text { fill: var(--ink); font-size: 43px; transform: translate(10px,-5px) skewY(-26.565deg) }
+.chosen {
+  --top: #ffcf82;
+  --left: #e48547;
+  --right: #b94a28;
+  transform: translateY(-30px);
+}
+.pointer { fill: var(--focus); transform: translate(320px,110px) }
+.past { --focus: #ff9e7e }
+@media (prefers-reduced-motion: no-preference) {
+  .slot, .indices text, .pointer { transition: transform .18s ease-out }
+}
+.memory figcaption { font-size: clamp(16px, 1.25vw, 22px); line-height: 1.5 }
+.memory code { color: inherit; display: block; font-size: 1em }
+.memory label:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1em;
+  margin: .4em 0;
+}
+.memory input { width: 48%; height: 32px; accent-color: var(--focus); cursor: pointer }
+.memory output { color: var(--focus); font-weight: 600 }
+.parts, .chapters { grid-template-columns: repeat(3,minmax(0,1fr)) }
+.parts h2 { font-size: clamp(28px, 2.65vw, 44px) }
+.parts a { display: block; margin-top: .25em }
+.shelf { background: #f3ead9 }
+.shelf .page-frame > p, .updates > p { max-width: 65ch }
+.chapters { gap: 2%; margin-top: 2.1em }
+.chapters a { color: var(--ink) }
+.chapters a:hover { color: var(--accent); text-decoration: none }
+.chapters h3 { margin-bottom: .28em }
+.chapters p { font-size: .95em; margin: 0; font-weight: 420; max-width: 34ch }
+.chapters figure { margin-bottom: 1em; background: #e8dabe; border-radius: 12px; overflow: hidden }
+.chapters canvas { display: block; width: 100%; aspect-ratio: 3/2 }
+.chapters + .chapters a { border-top: 1px solid #13293a40; padding-top: 1.4em }
+.columns { margin-top: 2em; grid-template-columns: 1fr 1fr; overflow-wrap: anywhere }
+.columns > div { min-width: 0 }
+@media (max-width: 950px) {
+  .split { grid-template-columns: 1fr 1fr }
+  .split h1 { font-size: 5.9vw }
+  .parts { grid-template-columns: 1fr; gap: 2em }
+  .parts a { display: inline-block; margin-right: .9em }
+  .parts p { margin-bottom: .6em }
+}
+@media (max-width: 760px) {
+  .library-frame { align-items: start; flex-direction: column; padding-block: 1.3em }
+  .doors { width: 100%; justify-content: space-between; gap: 0 }
+  .door { font-size: clamp(12px, 3.55vw, 17px) }
+  .split, .chapters, .columns { grid-template-columns: 1fr; gap: 2em }
+  .split h1 { font-size: min(12vw, 64px) }
+  .split { padding-top: 1em; gap: 1.3em }
+  .split p:last-child { font-size: .8em }
+  .memory svg { margin-bottom: .5em }
+}

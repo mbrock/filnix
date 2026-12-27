@@ -9,65 +9,167 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="home.css">
+<script defer src="home.js"></script>
+<script type="module" src="course/paint.js"></script>
 </head>
 <body>
 <header class="library"><!-- the site's band: packages/site/chrome.py --></header>
-<div class="status"><div class="page-frame status-frame">
-  <nav class="crumbs" aria-label="Breadcrumb"><span class="crumb current">Home</span></nav>
-  <span class="status-right"><a href="https://github.com/mbrock/filnix">mbrock/filnix</a></span>
-</div></div>
-<main class="page-frame reading home">
-<h1>What is Filnix?</h1>
-
-<p>Filnix is an experimental repository for building Linux software with <a href="https://fil-c.org/">Fil-C</a>, Filip Pizlo's memory-safe implementation of C and C++. It also holds nanofil, a small compiler for Fil-C, and a Rocq development that proves properties of nanofil's output and of real C programs.</p>
-
-<p>Everything is in one repository, <a href="https://github.com/mbrock/filnix">mbrock/filnix</a>, and has three parts.</p>
-
-<h2>Nixpkgs and NixOS on Fil-C</h2>
-
-<p>A Nix overlay and stdenv compile ordinary C and C++ packages from Nixpkgs with Fil-C, including Fil-C's userland glibc, OpenSSH, PHP, BIND, SQLite and Lua. A NixOS module builds a whole bootable system the same way. In these programs an out-of-bounds access or a use after free stops the program with a Fil-C panic instead of corrupting memory.</p>
-
-<ul>
-  <li><a href="filc-nixos/">Fil-C NixOS and finix</a> describes the module, what stays native and what it costs.</li>
-  <li><a href="fil-bind/">Fil-BIND</a> and <a href="php-on-filc/">PHP on Fil-C</a> describe two ported servers and their performance.</li>
-  <li><a href="docs/">The documentation</a> covers installing the results, maintaining the toolchain, individual ports and the build campaigns.</li>
-</ul>
-
-<h2>nanofil</h2>
-
-<p>nanofil is a C compiler written in SWI-Prolog. It emits x86-64 code for the Fil-C runtime, and its objects link with those of filcc, the clang-based Fil-C compiler. nanofil writes each of Fil-C's capability checks as an explicit instruction in a small intermediate representation, so check elimination and register allocation can be inspected, tested and checked by a validator. Its back end is being rewritten in Rocq and extracted, and a second design compiles extracted Rocq programs themselves to Fil-C.</p>
-
-<ul>
-  <li><a href="nanofil/guide.html">A guide to nanofil</a> follows one C function through every stage of the compiler.</li>
-  <li><a href="nanofil/filc.html">How Fil-C works</a> explains capabilities, the garbage collector and safepoints, the parts of Fil-C that nanofil reproduces.</li>
-  <li><a href="nanofil/lambda-anf.html">λANF on nanofil IR</a> is the design for compiling extracted Rocq programs.</li>
-  <li><a href="nanofil/play/">The playground</a> runs nanofil in the browser and shows the IR and assembly it produces for C you type.</li>
-</ul>
-
-<h2>Proofs in Rocq</h2>
-
-<p>The Rocq development defines a small-step semantics for nanofil's IR, a validator proved sound (a module it accepts never makes an unchecked memory access), and an Iris separation logic over the same machine. It is used to prove that particular programs never panic. Small loops over arrays and heap buffers are proved outright. Programs that call libc are proved against a contract for each libc function, and Fil-C's own glibc functions, such as strlen and strcmp, are being proved to meet those contracts. The current target is GNU Hello.</p>
-
-<ul>
-  <li><a href="nanofil/formal.html">The formal campaign</a> states each claim and records what has been proved.</li>
-  <li><a href="nanofil/iris.html">How Iris works</a> introduces separation logic and Iris, and how nanofil's machine is an Iris language.</li>
-  <li><a href="nanofil/docs/zsys.html">Contracts at the zsys_ boundary</a> explores compiling Fil-C's glibc to nanofil IR, so that only the runtime's system-call entry points need trusted contracts.</li>
-  <li><a href="nanofil/docs/hello-glibc.html">Proving GNU Hello over userland glibc</a> collects sixteen concrete surprises in glibc and Fil-C that turned up while verifying the real C library code.</li>
-</ul>
-
-<h2>This site</h2>
-
-<p>This site is built from the repository. It renders the documentation, the <a href="nix/">Nix</a>, <a href="nanofil/src.html">Prolog</a> and <a href="nanofil/rocq/">Rocq</a> sources (drawn from their syntax trees, with each name linked to its definition), and the <a href="explainers/">explainers</a>, which each describe one change or one system. The <a href="stream/">stream</a> is a dated list of short entries in which mbrock and the Amp threads working in the repository record what they found and finished. Each document shows when it was written and last changed, taken from the git history.</p>
-
-<h2>Recent work</h2>
-
+<main class="home">
+<section class="opening">
+  <div class="page-frame split">
+    <div>
+      <h1>What is Filnix?</h1>
+      <p>Filnix builds Linux software with <a href="https://fil-c.org/">Fil-C</a>,
+        Filip Pizlo’s memory-safe implementation of C and C++. It also includes
+        a small compiler called nanofil and proofs about C programs in Rocq.</p>
+      <p>Fil-C keeps track of which object a pointer belongs to. In this example,
+        the array holds four integers. Move the index to 4 to see what happens
+        when a program tries to read past the last one.</p>
+      <p><a href="nanofil/filc.html">How Fil-C works</a> ·
+        <a href="https://github.com/mbrock/filnix">Source on GitHub</a></p>
+    </div>
+    <figure class="memory">
+      <svg viewBox="0 -50 640 510" role="img"
+           aria-label="Four consecutive integers with a dotted outline one past the end">
+        <defs>
+          <pattern id="grid" width="104" height="52" patternUnits="userSpaceOnUse">
+            <path d="M0 26 52 0 104 26 52 52Z" fill="none" stroke="#a2e3dc" opacity=".21"/>
+          </pattern>
+          <linearGradient id="top" x2="0" y2="1">
+            <stop stop-color="#abf4dc"/><stop offset="1" stop-color="#53c6be"/>
+          </linearGradient>
+          <g id="cell" stroke="#11283a" stroke-width="2.5" stroke-linejoin="round">
+            <path d="M-104 0 0 52V140L-104 88Z" fill="var(--left,#268c98)"/>
+            <path d="M104 0 0 52V140L104 88Z" fill="var(--right,#176276)"/>
+            <path d="M-104 0 0 -52 104 0 0 52Z" fill="var(--top,url(#top))"/>
+            <path d="M-98 5 0 54 98 5" stroke="white" opacity=".38" fill="none"/>
+          </g>
+        </defs>
+        <rect y="-50" width="640" height="510" fill="url(#grid)" opacity=".55"/>
+        <g transform="translate(528 98)" fill="none" stroke="#ff9e7e"
+           stroke-width="2" stroke-dasharray="7 6">
+          <path d="M-104 0 0 -52 104 0 0 52ZM104 0V88L0 140V52"/>
+        </g>
+        <g transform="translate(424 150)">
+          <g class="slot"><use href="#cell"/><text>13</text></g>
+        </g>
+        <g transform="translate(320 202)">
+          <g class="slot chosen"><use href="#cell"/><text>8</text></g>
+        </g>
+        <g transform="translate(216 254)">
+          <g class="slot"><use href="#cell"/><text>5</text></g>
+        </g>
+        <g transform="translate(112 306)">
+          <g class="slot"><use href="#cell"/><text>3</text></g>
+        </g>
+        <g transform="matrix(1 -.5 0 1 164 382)" class="indices">
+          <text>a[0]</text><text x="104">a[1]</text><text class="chosen" x="208">a[2]</text>
+          <text x="312">a[3]</text><text x="416" fill="#ffae96">a[4]</text>
+        </g>
+        <path class="pointer" d="M-15 -19H15L0 0Z"/>
+      </svg>
+      <figcaption>
+        <code>int a[4] = {3, 5, 8, 13};</code>
+        <label hidden>Index <input id="index" type="range" min="0" max="4" value="2"></label>
+        <output for="index">Reading a[2] returns 8.</output>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+<section class="page-frame parts">
+  <div>
+    <h2>NixOS on Fil-C</h2>
+    <p>A Nix overlay builds packages from Nixpkgs with Fil-C.
+      A NixOS module uses them to build a bootable system. The ports
+      include glibc, OpenSSH, SQLite and Lua.</p>
+    <a href="filc-nixos/">Fil-C NixOS and finix</a>
+    <a href="fil-bind/">Fil-BIND</a>
+    <a href="php-on-filc/">PHP on Fil-C</a>
+    <a href="docs/">Installation and package builds</a>
+  </div>
+  <div>
+    <h2>nanofil</h2>
+    <p>This C compiler uses SWI-Prolog to generate x86-64 code for the
+      Fil-C runtime. Its intermediate language makes pointer checks
+      explicit. The playground shows the checks and the assembly.</p>
+    <a href="nanofil/play/">Compiler playground</a>
+    <a href="nanofil/guide.html">A guide to nanofil</a>
+    <a href="nanofil/lambda-anf.html">λANF on nanofil IR</a>
+    <a href="nanofil/src.html">Prolog source</a>
+  </div>
+  <div>
+    <h2>Proofs in Rocq</h2>
+    <p>A proof in Rocq shows that every module the validator accepts
+      checks its memory accesses.
+      Separate proofs show that particular programs never panic.</p>
+    <a href="nanofil/formal.html">The formal campaign</a>
+    <a href="nanofil/iris.html">How Iris works</a>
+    <a href="nanofil/docs/zsys.html">Contracts at the zsys_ boundary</a>
+    <a href="nanofil/rocq/">Rocq source</a>
+  </div>
+</section>
+<section class="shelf">
+  <div class="page-frame">
+    <h2>Library</h2>
+    <p>The illustrated course <a href="course/">Who checks the checker?</a>
+      follows the history of proof from ancient Greece to computer programs
+      that check other programs. Each chapter pairs an experiment with a
+      theorem proved in Rocq.</p>
+    <div class="chapters">
+      <a href="course/the-wheel/">
+        <figure data-scene="course/the-wheel/randa.js"><canvas aria-hidden="true"></canvas></figure>
+        <h3>The wheel</h3>
+        <p>Can two people settle an argument by calculating?</p>
+      </a>
+      <a href="course/the-tape/">
+        <figure data-scene="course/the-tape/meadow.js"><canvas aria-hidden="true"></canvas></figure>
+        <h3>The tape</h3>
+        <p>What does it mean to follow a rule?</p>
+      </a>
+      <a href="course/is-it-proved/">
+        <figure data-scene="course/is-it-proved/gate.js"><canvas aria-hidden="true"></canvas></figure>
+        <h3>Is it proved?</h3>
+        <p>When can we trust a proof that nobody has read?</p>
+      </a>
+    </div>
+    <div class="chapters">
+      <a href="nanofil/docs/hello-glibc.html">
+        <h3>Proving GNU Hello</h3>
+        <p>What does a proof of Hello depend on inside glibc?</p>
+      </a>
+      <a href="glibc-memcmp-noalloc/">
+        <h3>Eight allocations</h3>
+        <p>Why did a call to <code>memcmp</code> allocate memory?</p>
+      </a>
+      <a href="frame-coloring-o0/">
+        <h3>Stack frames</h3>
+        <p>How can a compiler tell when two variables can share a slot?</p>
+      </a>
+    </div>
+  </div>
+</section>
+<section class="page-frame updates">
+  <h2>Recent work</h2>
+  <p>The <a href="stream/">stream</a> records changes as they happen.
+    The site links names in the <a href="nix/">Nix</a>,
+    <a href="nanofil/src.html">Prolog</a> and <a href="nanofil/rocq/">Rocq</a>
+    sources to their definitions.</p>
+  <div class="columns">
+  <div>
+  <h3>From the stream</h3>
 <div data-stream="latest"><p class="small">Nothing posted yet.</p></div>
 <p class="small more"><a href="stream/">The whole stream</a> · <a href="stream/feed.xml">Atom feed</a></p>
 
-<h3>Documents changed recently</h3>
+</div>
+  <div>
+  <h3>Documents changed recently</h3>
 <!-- history.py fills this from git: the documents written and changed most recently. -->
 <div data-history="recent"><p class="small">The site was built without its git history; see <a href="https://github.com/mbrock/filnix/commits/main">the commit log</a>.</p></div>
 <p class="small more"><a href="docs/">All documents</a> · <a href="nanofil/">nanofil's documents</a> · <a href="https://github.com/mbrock/filnix/commits/main">Commits</a></p>
+  </div>
+  </div>
+</section>
 </main>
 </body>
 </html>
