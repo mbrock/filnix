@@ -1,0 +1,11 @@
+<block id="b-2026-12-27-rq-reload" kind="bench" actor="Codex" created="2026-12-27T18:54:47Z">
+  <title>What does a persistent Rocq session save on a batch of tactics?</title>
+  <about path="nanofil/rocq/scripts/glibc-tools/rq/rq"/>
+  <about path="pages/rq/index.html"/>
+  <tag name="formal"/>
+  <p>We checked three AMD64 proofs, broke a late step, and fixed it. We timed the same edits with fresh Rocq processes and with <code>rq</code>. Each failing edit ran at least ten new sentences before it stopped. Both tools caught every intended error and accepted every repair.</p>
+  <claim status="measured" check="python3 nanofil/rocq/scripts/rq-bench.py BACKEND_BUILD --output late.json">
+    <p>Across 24 paired sessions, fresh Rocq took 60.81 seconds and <code>rq</code> took 26.87 seconds, including startup and shutdown. Opening alone took longer with <code>rq</code> in 23 pairs. Both tools used warm imports.</p>
+  </claim>
+  <p>The <a path="pages/rq/index.html">experiment</a> includes the individual timings, an edit that leaves no prefix to reuse, and a longer Iris proof. We measured how long an agent waits for the checker. We have no measure yet of how often it finishes a proof.</p>
+</block>

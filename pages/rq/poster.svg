@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>Fresh Rocq takes 60.81 seconds and rq takes 26.87 seconds across the same sessions.</title>
+  <rect width="720" height="720" fill="#f3efe5"/>
+  <g font-family="Public Sans, sans-serif" font-size="54" font-weight="600">
+    <g fill="#832c42">
+      <text x="54" y="146">Fresh Rocq</text>
+      <text x="664" y="146" text-anchor="end">60.81 s</text>
+      <rect x="54" y="186" width="610" height="89"/>
+    </g>
+    <g fill="#005756">
+      <text x="54" y="406" font-family="DM Mono, monospace">rq</text>
+      <text x="664" y="406" text-anchor="end">26.87 s</text>
+      <rect x="54" y="446" width="270" height="89"/>
+    </g>
+  </g>
+  <path d="M259 185V276 M460 185V276 M269 445V536 M286 445V536 M301 445V536" stroke="#f3efe5" stroke-width="4"/>
+  <path d="M54 609H664" stroke="#bab5aa" stroke-width="2"/>
+  <path d="M54 595V623 M255 595V623 M455 595V623 M656 595V623" stroke="#777265" stroke-width="3"/>
+</svg>

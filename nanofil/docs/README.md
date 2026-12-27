@@ -42,6 +42,8 @@ bad index but can never perform an unchecked access.
 
 ## The formal campaign
 
+- [How much time does rq save?](https://filnix.org/rq/) compares
+  persistent sessions with fresh checks of the same proof edits.
 - [The formal campaign](formal.md): checks removed only where a
   machine-checked proof says they cannot fire; the plan, campaign by
   campaign, and what is built.

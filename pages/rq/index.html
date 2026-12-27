@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How much time does rq save? · Filnix</title>
+<meta name="description" content="Compare fresh Rocq checks with a persistent rq session on the same edits to three AMD64 proofs and one Iris proof. Explore the timings and reproduce the trials.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="rq.css">
+<script src="rq.js" defer></script>
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">rq</span></nav>
+  <span class="status-right"><a href="trials.csv" download aria-label="Download trial data">CSV</a></span>
+</div></div>
+<main class="page-frame rq">
+<article>
+  <h1>How much time does rq save?</h1>
+  <p class="lead">We timed the same edits to three of nanofil’s AMD64 proofs. Fresh Rocq processes took <strong>60.81 seconds</strong> in total. Persistent <code>rq</code> sessions took <strong>26.87 seconds</strong>, including startup and shutdown. Opening a file just once was usually faster with fresh Rocq.</p>
+  <p>Suppose an agent writes a dozen tactics at once. The last one fails. To check a fix, Rocq needs the state just before that tactic. One way to get there is to start Rocq again and check the whole file up to that point. The <a href="https://github.com/mbrock/filnix/tree/main/nanofil/rocq/scripts/glibc-tools/rq">rq command</a> keeps a Rocq process alive. When you change the file, it restores the last state before the edit and checks the rest.</p>
+
+  <figure id="plot" hidden>
+    <div class="controls">
+      <fieldset>
+        <legend>What should we time?</legend>
+        <div class="phases">
+          <label><input type="radio" name="phase" value="open"><span>Open</span></label>
+          <label><input type="radio" name="phase" value="batch_error"><span>Find error</span></label>
+          <label><input type="radio" name="phase" value="repair"><span>Check fix</span></label>
+          <label><input type="radio" name="phase" value="total" checked><span>Whole session</span></label>
+        </div>
+      </fieldset>
+      <label id="control"><input type="checkbox" id="early"> Also edit the first sentence when introducing the error</label>
+    </div>
+    <div id="times"></div>
+    <figcaption id="reading" aria-live="polite"></figcaption>
+    <details>
+      <summary>Show the paired times</summary>
+      <p>Each row gives the elapsed seconds for the selected part of a session. The last column says which tool went first.</p>
+      <div id="observations"></div>
+    </details>
+  </figure>
+
+  <h2>Which work did we avoid?</h2>
+  <p>We ran eight pairs of sessions on each file. We started with a complete proof. Then we renamed a variable at the start of the final proof and broke one of its last steps. Finally we fixed the step and checked through <code>Qed.</code> Both tools accepted the original, caught the intended error and accepted the repair in every trial.</p>
+  <p>In <a href="../nanofil/rocq/rocq-backend-Amd64Checks.html"><code>Amd64Checks.v</code></a>, the worker reused 518 sentences and checked 24 more before the error. On the repair it reused 542 and checked three. Those two reloads took a median of 67 and 64 milliseconds. The fresh checks took 1.18 and 1.19 seconds.</p>
+  <p>The other two files cover <a href="../nanofil/rocq/rocq-backend-Amd64Compiled.html">compilation</a> and <a href="../nanofil/rocq/rocq-backend-Amd64ReusedFunction.html">an access that reuses a check</a>. Their failing edits ran 10 and 11 sentences before the error. Across all three files, <code>rq</code> took longer to open in 23 of the 24 pairs. It was faster on all 48 reloads.</p>
+  <p>Try <strong>Find error</strong>, then select <strong>Also edit the first sentence</strong>. In this second experiment we added a local definition before the imports. The worker reused zero sentences. The ratio of total fresh time to total reload time fell from <strong>11.75× to 1.15×</strong> for that edit. The next edit again changed only the broken step.</p>
+
+  <h2>Does it help on a longer batch of Iris tactics?</h2>
+  <p>We tried a different edit in <a href="../nanofil/rocq/rocq-glibc-getopt-GetoptClamp.html#wp_getopt_clamp">a proof about GNU getopt</a>. Each reload kept 66 sentences. In the successful version it checked 25 more sentences, including the end of the proof. In the failing version it checked 17 and then tried to apply the wrong part of the postcondition. All three commands found the same error at line 136.</p>
+  <table class="iris">
+    <caption>Median elapsed time over six trials per edit</caption>
+    <thead><tr><th scope="col">Command</th><th scope="col">Successful</th><th scope="col">Failing</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><code>rocq c -vok</code></th><td>4.011 s</td><td>3.212 s</td></tr>
+      <tr><th scope="row"><code>rq verify</code></th><td>4.528 s</td><td>3.686 s</td></tr>
+      <tr><th scope="row"><code>rq reload</code></th><td>1.821 s</td><td>1.150 s</td></tr>
+    </tbody>
+  </table>
+  <p>Opening the original file took 4.384 seconds. We then alternated successful and failing edits in one session. We paired each reload with a fresh <code>rq verify</code>, which also checks for stale imports. We timed direct Rocq runs separately against the same compiled interfaces. Direct Rocq took 2.20 times as long as a reload for a successful batch and 2.79 times as long for a failing one.</p>
+
+  <h2>Does this make an agent better at proving things?</h2>
+  <p>These trials measure how long an agent waits for an answer once it has chosen an edit. They say nothing about how many attempts it needs, how many tokens it spends or which proofs it finishes. If an agent gets a whole file right on the first attempt, there is no reload to speed up. A change to an imported file can also force the worker to restart.</p>
+  <p>To measure one of your own sessions, run <code>rq stats R1</code> before you stop it. The command summarizes the replies that the worker has already saved on your machine. It reports errors, sentences checked and reused, and worker time. The timings on this page include the client as well. After editing a file, use <code>rq verify</code> on the saved file and run the project’s build to check its dependencies.</p>
+
+  <h2 id="reproduce">How to repeat the measurements</h2>
+  <p>We used Rocq 9.3.0 and OCaml 5.5.2 on Linux with an AMD Ryzen 9 7950X3D. Other jobs shared the machine. The <a href="trials.csv" download>trial data</a> give wall seconds for each invocation, including command startup and replies. The timer excludes writing the file and choosing edits. Both tools used warm imports.</p>
+  <p>The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/rq-bench.py">backend script</a> uses the same full <code>.vo</code> imports for both processes. It rotates file order and alternates which tool goes first, omitting a warmup pair per file. It counts shutdown in the session totals. The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/rq-bench-iris.py">Iris script</a> warms the <code>.vos</code> cache, opens a single worker and times the edits. Neither script charges for building imports.</p>
+  <p>Run these commands from a Filnix checkout. For the published timings we used the <a href="https://github.com/mbrock/filnix/tree/bb4077c4a266dcf762bfbcc18894ace065cb610f/nanofil/rocq/backend">backend at bb4077c4</a> and the <a href="https://github.com/mbrock/filnix/tree/433230d50feca792edebeb00050983a27749094d/nanofil/rocq/glibc">glibc tree at 433230d5</a>. The scripts check that the edits still hit the intended proof steps.</p>
+  <pre><code>. nanofil/rocq/scripts/glibc-tools/env.sh
+s=nanofil/rocq/scripts
+out=$(nix build --no-link --print-out-paths \
+  .#checks.x86_64-linux.nanofil-backend.backendBuild)
+python3 "$s/rq-bench.py" "$out" --output late.json
+python3 "$s/rq-bench.py" "$out" --early --output early.json
+python3 "$s/rq-bench-iris.py" --output iris.json
+python3 "$s/rq-bench-results.py" late.json early.json iris.json &gt; trials.csv</code></pre>
+</article>
+</main>
+</body>
+</html>
