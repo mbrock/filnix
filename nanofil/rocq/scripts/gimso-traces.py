@@ -4,9 +4,8 @@ import argparse
 import ast
 import json
 from pathlib import Path
-import subprocess
 
-from assembly_traces import ROCQ, assembly, evaluate
+from assembly_traces import ROCQ, assembly, compiled_traces, evaluate
 
 OUTPUT = ROCQ.parents[1] / "pages/gimso/traces.js"
 
@@ -60,26 +59,13 @@ def compute():
 
 def procedure(backend):
     cases = [(8192, 2048), (8184, 2048), (8200, 2048), (8192, 4032)]
-    # Ask for bytes so that quotes in .section and .string survive the printer.
-    code = """Eval vm_compute in (map (fun l =>
-      map Ascii.nat_of_ascii (String.list_ascii_of_string (String.concat "" (line_parts l []))))
-      read_back_code)."""
-    raw, *runs = evaluate("Amd64ProcedureExamples.v", [
-        code, *(f"Eval vm_compute in (read_back_trace {p} {limit})." for p, limit in cases)
-    ])
-    emitted = b"".join(bytes(row) for row in ast.literal_eval(raw.replace("%nat", "").replace(";", ",")))
-    if backend:
-        ir = ROCQ / "backend/tests/read-back.ir"
-        actual = subprocess.check_output([backend, "compile-allocated", "--checks=combined", ir])
-        if actual != emitted + b'\t.section .note.GNU-stack,"",@progbits\n':
-            raise ValueError(f"{backend} disagrees with Rocq on {ir}")
-        print(f"All {len(emitted.splitlines())} assembly lines match the extracted compiler")
-    lines = [line.strip() for line in emitted.decode().splitlines()]
+    queries = [f"Eval vm_compute in (read_back_trace {p} {limit})." for p, limit in cases]
+    lines, runs = compiled_traces("Amd64ProcedureExamples.v", "read_back_code", queries,
+                                  backend, "read-back.ir")
     if lines[4] != "pizlonatedFIP1066_read_back:" or lines[53] != "ud2":
         raise ValueError("The procedure moved. Check the listing.")
     traces = []
-    for i, raw in enumerate(runs):
-        events = ast.literal_eval(raw.replace(";", ","))
+    for i, events in enumerate(runs):
         offsets = [event[0] for event in events]
         if offsets[0] != 5 or offsets[-1] != (36, 52, 52, 9)[i] or offsets != sorted(set(offsets)):
             raise ValueError("Unexpected control flow in the procedure")

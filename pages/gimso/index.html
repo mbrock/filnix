@@ -17,7 +17,7 @@
 <header class="library"></header>
 <div class="status"><div class="page-frame status-frame">
   <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">GIMSO</span></nav>
-  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64Compiled.html#compiled_guards">Theorem</a></span>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64CompiledAccess.html#compiled_accesses">Theorem</a></span>
 </div></div>
 <main class="page-frame gimso">
 <article>
@@ -56,12 +56,13 @@
   <p>The processor could read the header. Those bytes are mapped. <strong>Remove comparison and jump</strong> in the diagram and select <strong>Result</strong>. The two remaining tests pass, and the altered code reads zero from the header. Rocq proves both <a href="../nanofil/rocq/rocq-backend-Amd64GimsoExamples.html#guard_denies_header">why the original skips the load</a> and <a href="../nanofil/rocq/rocq-backend-Amd64GimsoExamples.html#missing_lower_rejected">why the altered code fails the specification</a>.</p>
 
   <h2 id="theorem">What did we prove about the compiler?</h2>
-  <p>Start with a module that nanofil’s register-allocating backend compiles successfully. The compiler produces its assembly a piece at a time, so success here includes evaluating every piece. The <a href="../nanofil/rocq/rocq-backend-Amd64Compiled.html#compiled_guards">compiler theorem</a> identifies the final intermediate representation (IR) and proves that it passes validation. Its <a href="../nanofil/rocq/rocq-backend-Amd64Compiled.html#safe_runs">execution guarantee</a> has two parts.</p>
+  <p>Start with a module that nanofil’s register-allocating backend compiles successfully. The compiler produces its assembly a piece at a time, so success here includes evaluating every piece. The <a href="../nanofil/rocq/rocq-backend-Amd64CompiledAccess.html#compiled_accesses">compiler theorem</a> identifies the final intermediate representation (IR) and proves that it passes validation. We can now ask three questions about a run of that IR.</p>
   <ol>
-    <li><strong>In the IR</strong>, start at a valid call with a ready runtime. <a href="../nanofil/rocq/rocq-theories-soundness-Soundness.html#interp_valid_no_unchecked">No reachable step can finish with <code>Unchecked</code></a>. That outcome signals a memory operation the checks failed to justify. A checked failure such as <code>Trap OutOfBounds</code> is allowed. The compiler can reuse a check while its evidence still holds.</li>
-    <li><strong>In the assembly</strong>, take a full or half check of a pointer held in a temporary, paired with a heap operation at offset zero in a reachable IR frame. For a function using register allocation, Rocq locates the corresponding guard in that function’s output. Give it the pointer’s address in <code>%rax</code>, its lower bound in <code>%rcx</code> and a matching object header when the pointer has an object. It makes the same decision as the IR check.</li>
+    <li><strong>Can an access slip through?</strong> Start at a valid call with a ready runtime. <a href="../nanofil/rocq/rocq-theories-soundness-Soundness.html#interp_valid_no_unchecked">No reachable step can finish with <code>Unchecked</code></a>. That outcome signals a memory operation the checks failed to justify. A checked failure such as <code>Trap OutOfBounds</code> is allowed. The compiler can reuse a check while its evidence still holds.</li>
+    <li><strong>What gives the access permission?</strong> Consider any raw load, store or compare-and-swap in a reached frame with no deferred trap. Rocq <a href="../nanofil/rocq/rocq-backend-Amd64CompiledAccess.html#authorized_runs">recovers the pointer and the permission</a> for those bytes and locates the corresponding instructions in the output. This includes functions that use the stack because they call <code>setjmp</code>. The compiler either pairs the access with its check or reuses evidence from an earlier check.</li>
+    <li><strong>What does the processor do?</strong> Take a full or half check of a pointer held in a temporary, paired with a heap operation at offset zero in a reachable IR frame. For a function using register allocation, the <a href="../nanofil/rocq/rocq-backend-Amd64Compiled.html#safe_runs">guard proof</a> follows the emitted instructions. Give it the pointer’s address in <code>%rax</code>, its lower bound in <code>%rcx</code> and a matching object header when the pointer has an object. The guard makes the same decision as the IR check.</li>
   </ol>
-  <p>The second claim goes beyond comparing final memory. A read could leave memory unchanged. On the rejection path, the proof shows that we can <a href="../nanofil/rocq/rocq-backend-Amd64Gimso.html#denied_skips_access">replace the skipped instructions</a> with anything that doesn’t define the failure label, even a helper call. The branch still takes us to the same place with the same machine state and no calls. On fallthrough, <a href="../nanofil/rocq/rocq-backend-Amd64Gimso.html#fallthrough_authorized">the IR permits the exact operand</a> at the address in the register, with the required width, rights and alignment.</p>
+  <p>The guard proof goes beyond comparing final memory. A read could leave memory unchanged. On the rejection path, the proof shows that we can <a href="../nanofil/rocq/rocq-backend-Amd64Gimso.html#denied_skips_access">replace the skipped instructions</a> with anything that doesn’t define the failure label, even a helper call. The branch still takes us to the same place with the same machine state and no calls. On fallthrough, <a href="../nanofil/rocq/rocq-backend-Amd64Gimso.html#fallthrough_authorized">the IR permits the exact operand</a> at the address in the register, with the required width, rights and alignment.</p>
   <p>“At offset zero” describes the raw instruction’s displacement from the checked address. That address can already include an index. The first read in the example adds eight before the check. The theorem covers frames where the IR has no pending deferred trap. A <a href="../nanofil/rocq/rocq-backend-Amd64Deferred.html#scheduled_forced_trap">separate proof</a> explains when a scheduled check can branch early.</p>
 
   <h2 id="call">What happens in a complete call?</h2>
@@ -87,6 +88,14 @@
     </details>
   </figure>
   <p>With <code>p = 8184</code>, the second check fails. With <code>p = 8200</code>, the first check rejects <code>8208</code> before either load. In both cases the failure path links a frame so the reporter can find the function and the pointer’s lower bound. If the stack has no space for that frame, the prologue stops the call before it tests the pointer.</p>
+  <h2 id="addresses">What about all the other addresses?</h2>
+  <p>The <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureAgreement.html#compiled_read_back">proof for this function</a> covers every 64-bit value of <code>p</code>. We fix the object, the caller’s state apart from that address, the stack limit of 2048 and the linkage. The <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureAgreement.html#checked_reads_from_rax">trace proof</a> checks the address immediately before each payload load. It allows every choice of undefined flags.</p>
+  <dl class="evidence cases">
+    <div><dt><code>p = 8192</code></dt><dd>Both reads succeed. The function returns 37, just as the checked IR does.</dd></div>
+    <div><dt><code>8184 ≤ p &lt; 8192</code></dt><dd>The first read succeeds, even when it straddles the two words. The second check reports <code>p</code>. The machine has read a single eight-byte value from the object.</dd></div>
+    <div><dt>Every other address</dt><dd>The first check reports <code>p&#160;+&#160;8</code> after 64-bit wraparound. The function has read no payload bytes. For the largest unsigned address the addition produces 7.</dd></div>
+  </dl>
+  <p>In both failure cases the <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureIR.html#read_back_ir">final IR</a> traps for the same reason. The assembly passes the rejected address, the lower bound and a descriptor for an eight-byte read to the reporter.</p>
   <p>We can also <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/backend/tests/gimso.sh">run the compiled function on x86-64</a>. A small C driver supplies a test object and checks the result, failure arguments and frame link. The test substitutes its own reporter for the runtime’s.</p>
 
   <h2 id="native">How far can we follow the native instructions?</h2>
@@ -106,7 +115,7 @@
     </div>
     <div>
       <dt>Reused checks</dt>
-      <dd>When a raw access has no adjacent guard, the <a href="../nanofil/rocq/rocq-backend-Amd64ReuseReach.html#reached_reuse_site">execution history</a> supplies evidence from an earlier check. Separate proofs cover <a href="../nanofil/rocq/rocq-backend-Amd64ReusedFunction.html">loads and stores using that evidence</a> at signed offsets.</dd>
+      <dd>When a raw access has no adjacent guard, the <a href="../nanofil/rocq/rocq-backend-Amd64ReuseReach.html#reached_reuse_site">execution history</a> supplies evidence from an earlier check. In a <a href="../nanofil/rocq/rocq-backend-Amd64RawAuthorityExamples.html#compiled_reused_byte">two-block example</a>, a store writes a word and a load reads byte three without repeating the check. Both the IR and the assembly return 18.</dd>
     </div>
     <div>
       <dt>Failure handling</dt>
@@ -116,7 +125,7 @@
 
   <h2 id="scope">Is this a verified C compiler?</h2>
   <p>We don’t have an end-to-end theorem from a C source program to a running binary. The <a href="../nanofil/docs/gallina-backend.html">Gallina frontend</a> and its tests don’t supply a formal semantics of C. Several <a href="../nanofil/rocq/rocq-opt-OptAluProof.html">middle-end transformations</a> have their own proofs. Final validation establishes a safety property even if a transformation changed the answer a program computes.</p>
-  <p>The next native obligation is to show that execution reaches each guard with the right pointer, header, frame and live values, across branches, calls and returns. The theorem above starts from an IR execution and identifies code in its output. It does not show that every native execution follows that path. Functions with <code>setjmp</code> use a different backend path. We also need to account for the rest of the instructions, runtime and collector implementations, concurrency, encoding and linking. The <a href="../nanofil/docs/sfi.html">proof about ELF bytes</a> concerns a separate compiler that confines code to an arena.</p>
+  <p>The next native obligation is to show that execution reaches each guard with the right pointer, header, frame and live values, across branches, calls and returns. The theorem above starts from an IR execution and identifies code in its output. It does not show that every native execution follows that path. We can locate the stack instructions in functions with <code>setjmp</code>. We have no proof of a second return through <code>longjmp</code>. We also need to account for the rest of the instructions, runtime and collector implementations, concurrency, encoding and linking. The <a href="../nanofil/docs/sfi.html">proof about ELF bytes</a> concerns a separate compiler that confines code to an arena.</p>
 
   <h2>Why not prove the program safe directly?</h2>
   <p>That would give us a different and valuable result. To prove this function never traps, a caller would have to establish that both words are readable. The compiler guarantee also applies to the caller that gets it wrong. We can use that guarantee for many programs, including IR supplied by a <a href="../nanofil/docs/jit.html">JIT compiler</a>. We can then invest in a stronger <a href="../nanofil/docs/hello-glibc.html">program-specific proof</a> where the program must keep running.</p>

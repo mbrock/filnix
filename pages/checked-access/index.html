@@ -103,6 +103,23 @@
   <p>Start in bounds with no shadow array and marking enabled. The first helper supplies an array. The second tells the collector about the lower bound we are going to store. Turn each option on and off to see which instructions disappear from the run.</p>
   <p>In these traces the helpers overwrite scratch registers with <code>3</code>, except where a helper returns a value. Watch the compiler save the array address on the stack, then reload it and the operands before it writes either word. The <a href="../nanofil/rocq/rocq-backend-Amd64RoundTripWitness.html#sample_round_trip">round-trip proof</a> allows every scratch-register choice in the model.</p>
 
+  <h2 id="dereference">Can we use the pointer we read back?</h2>
+  <p>A second example <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureRoundTrip.html#unchecked_trip">starts with three unchecked operations</a>. A function stores a pointer, loads a pointer from a slot its caller supplies, then reads an integer through the result. The caller can give it the same slot twice.</p>
+  <figure id="transfers" hidden>
+    <label for="scenario">Call to <code>round_trip</code></label>
+    <select id="scenario">
+      <option>Existing shadow array</option>
+      <option selected>Allocate and mark</option>
+      <option>Store past the end</option>
+      <option>Load from a misaligned slot</option>
+      <option>Store a pointer with no capability</option>
+    </select>
+    <div id="trip-result" aria-live="polite"></div>
+    <div id="transfer-list"></div>
+    <figcaption id="trip-caption"></figcaption>
+  </figure>
+  <p>Try <strong>Store a pointer with no capability</strong>. The function can store and reload the address 24584. The shadow slot holds zero, so the final guard stops the dereference. The object at that address still contains 95. Knowing where the data lives doesn’t give us permission to read it.</p>
+  <p>These are <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureTripTrace.html#trip_order">traces of the compiled function</a> from entry to return or the failure reporter. The list shows the object and shadow transfers in order. It leaves out stack, thread and header traffic. Rocq <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureTripIR.html#trip_agrees">compares each call with the final IR</a>, including both objects’ payload words, shadow capabilities and the result or trap. A <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/backend/tests/round-trip.sh">native test</a> runs the same cases with C stubs for the runtime helpers.</p>
   <h2>What did Rocq check?</h2>
   <p>The <a href="../nanofil/rocq/rocq-backend-Amd64Walkthrough.html#walkthrough">walkthrough</a> runs each prefix of the assembly that nanofil emits for this store and load. The slider replays the resulting observations. Labels and instructions that a branch skips take no steps. A highlighted word or register changed at this step.</p>
   <p>Rocq proves that the <a href="../nanofil/rocq/rocq-backend-Amd64Walkthrough.html#walkthrough_result">successful runs recover both words</a> in registers and in the destination slots. It also checks <a href="../nanofil/rocq/rocq-backend-Amd64Walkthrough.html#walkthrough_rejected">which words stay unchanged on rejection</a>. The <a href="../nanofil/rocq/rocq-backend-Amd64RoundTrip.html#pointer_round_trip_correct">general theorem</a> states what must hold about memory, the frame and the runtime helpers. It reasons about one thread executing assembly in a model. The implementations of the helpers and the translation to machine bytes remain outside this proof.</p>

@@ -180,3 +180,45 @@
   choose(true);
   byId("player").hidden = false;
 })();
+
+// These are the payload and shadow moves from a different, complete function.
+(() => {
+  const panel = document.getElementById("transfers");
+  const scenario = document.getElementById("scenario");
+  const list = document.getElementById("transfer-list");
+  const labels = ["Store lower", "Store address", "Load lower", "Load address", "Read integer"];
+  const fmt = (name, value) => {
+    const node = document.createElement(name);
+    node.textContent = value;
+    return node;
+  };
+  function render() {
+    const trial = pointerCalls[scenario.selectedIndex];
+    const end = trial.bad ? "The guard rejects " + trial.bad[0] + " with lower bound " + trial.bad[1] + "."
+      : "The function returns " + trial.result + ".";
+    panel.classList.toggle("failure", Boolean(trial.bad));
+    document.getElementById("trip-result").textContent = end;
+    list.replaceChildren();
+    for (const [j, label] of labels.entries()) {
+      const row = document.createElement("div");
+      row.appendChild(fmt("span", label));
+      const data = trial.moves[j];
+      if (data) {
+        const [index, write, address, word, instruction] = data;
+        row.appendChild(fmt("code", index + "  " + instruction));
+        row.appendChild(fmt("b", write ? word + " to " + address : word + " from " + address));
+      } else {
+        row.appendChild(fmt("span", "Skipped"));
+        row.className = "skipped";
+      }
+      list.appendChild(row);
+    }
+    const calls = trial.calls.length ? "The runtime model installs the shadow array and runs the marking barrier."
+      : "The function needs neither an array allocation nor a marking barrier on this path.";
+    document.getElementById("trip-caption").textContent = calls + " The model executes " + trial.steps +
+      " instructions. Line numbers start at zero in this function’s assembly.";
+  }
+  scenario.addEventListener("change", render);
+  render();
+  panel.hidden = false;
+})();

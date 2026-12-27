@@ -8,8 +8,10 @@ The theorem starts at a valid call with a ready runtime.
 
 [Does nanofil prove GIMSO?](https://filnix.org/gimso/) follows that
 argument into the ordinary Fil-C backend. Rocq
-[finds guards in the compiler output](../rocq/backend/Amd64Compiled.v)
-and proves how they execute given matching pointers and headers.
+[locates the instructions for each raw access](../rocq/backend/Amd64CompiledAccess.v)
+reached in a frame without a deferred trap. It also proves how
+[full and half guards](../rocq/backend/Amd64Compiled.v) execute given
+matching pointers and headers.
 The [scope of the AMD64 proofs](gallina-backend.md) describes the
 additional hypotheses for loads, stores and runtime calls. Proving
 that all native executions maintain these hypotheses remains open.

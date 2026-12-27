@@ -197,3 +197,48 @@ main.access {
   #stops button { flex-basis: 30%; }
   #count { font-size: .68rem; }
 }
+
+#transfers {
+  padding: 1rem;
+  background: #fcfbf7;
+  border: 1px solid #c9c4ba;
+  border-radius: .4rem;
+  font-size: .88rem;
+}
+#transfers label { font-weight: 650; display: block; margin-bottom: .35rem; }
+#scenario {
+  width: 100%;
+  padding: .5rem;
+  font: inherit;
+  color: #192529;
+  border: 1px solid #8a928e;
+  border-radius: .2rem;
+  background: #fff;
+}
+#trip-result {
+  background: #d3efe5;
+  color: #084e4d;
+  font-weight: 650;
+  padding: .65rem;
+  margin: .55rem 0;
+}
+#transfers.failure #trip-result { color: #933048; background: #ffdfdc; }
+#transfer-list > div {
+  display: grid;
+  grid-template-columns: 7rem 1fr auto;
+  gap: .35rem;
+  font-size: .8rem;
+  align-items: baseline;
+  padding: .48rem .08rem;
+  border-bottom: 1px solid #d5d0c8;
+}
+#transfer-list b { text-align: right; font-weight: 560; }
+#transfer-list code { white-space: pre; font-size: .72rem; color: #384447; }
+#transfer-list .skipped { color: #646766; grid-template-columns: 1fr auto; }
+#transfers figcaption { text-align: left; }
+@media (max-width: 46rem) {
+  #transfer-list > div { grid-template-columns: 1fr auto; gap: .15rem; }
+  #transfer-list code { grid-area: 2 / 1 / 3 / 3; }
+  #transfers { padding: .72rem; }
+  #scenario { padding-inline: .2rem; font-size: .8rem; }
+}
