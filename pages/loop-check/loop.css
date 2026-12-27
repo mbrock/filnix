@@ -1,0 +1,173 @@
+#loop {
+  --pass: #0c625b;
+  --halt: #8b2d42;
+  --coal: #192529;
+  --edge: #c9c4ba;
+  --pad: clamp(.85rem, 2.4vw, 1.4rem);
+  margin: 1.5rem 0;
+  background: #fcfbf7;
+  border: 1px solid var(--edge);
+  border-radius: .4rem;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+#loop * { box-sizing: border-box; }
+#loop :is(button,input,select,summary,.scroll):focus-visible {
+  outline: 3px solid #166dc0;
+  outline-offset: -3px;
+}
+#loop :is(button,select,summary,label,input) { cursor: pointer; }
+#loop :is(button,select) { color: inherit; font: inherit; }
+#loop :is(button,label) { touch-action: manipulation; }
+#loop code { font: 400 .95em/1.35 var(--mono-font); color: inherit; background: none; padding: 0; }
+.starting, #counts, #counts > div, #counts label, .writes {
+  display: flex;
+  align-items: center;
+}
+.starting {
+  padding: .8rem var(--pad);
+  gap: .55rem;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+#counts { padding: 0; border: 0; margin: 0; min-width: 0; }
+#counts legend { float: left; padding: 0 .6rem 0 0; font-size: .94rem; font-weight: 650; }
+#counts label {
+  justify-content: center;
+  font-weight: 700;
+  min-width: 2.5rem;
+  min-height: 2.4rem;
+  background: white;
+  border: 1px solid var(--edge);
+  position: relative;
+}
+#counts label + label { margin-left: -1px; }
+#counts input { position: absolute; inset: 0; appearance: none; width: 100%; height: 100%; margin: 0; }
+#counts label:has(:checked) { background: var(--coal); color: #fff; }
+#counts label:focus-within { z-index: 1; }
+#counts input:focus-visible { outline-color: #379fe4; }
+.stages {
+  display: grid;
+  grid-template-columns: repeat(5,1fr);
+  border-block: 1px solid var(--edge);
+}
+#loop .stages button {
+  appearance: none;
+  border: 0;
+  background: #f0ede7;
+  font-size: .95rem;
+  font-weight: 680;
+  min-height: 3rem;
+  line-height: 1.2;
+  padding: .5rem .3rem;
+}
+#loop .stages button + button { border-left: 1px solid var(--edge); }
+#loop .stages button:disabled { color: #776d67; background: #fcfbf7; cursor: default; }
+#loop .stages button:not(:disabled):hover, #counts label:not(:has(:checked)):hover { background: #e2dccf; }
+#loop .stages button[aria-pressed=true] { background: var(--coal); color: #fff; }
+#loop .stages button[aria-pressed=true]:hover { background: #243f48; }
+.columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  color: var(--coal);
+}
+.columns section {
+  --tone: var(--pass);
+  --light: #d3efe5;
+  margin: 0;
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 5;
+  padding: var(--pad) var(--pad) 0;
+  min-width: 0;
+}
+.columns section + section { border-left: 1px solid var(--edge); }
+.columns section.readonly { --tone: var(--halt); --light: #fbe0db; }
+#loop h3 { margin: 0 0 1rem; text-wrap: balance; font-size: 1.12rem; }
+.memory {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: .35rem;
+  margin-bottom: .95rem;
+  text-align: center;
+}
+.memory > div { background: #ebe7de; padding: .65rem .16rem .55rem; }
+.memory > div:first-child { color: var(--tone); background: var(--light); }
+.memory strong { display: block; font-size: 2.15rem; line-height: 1.45; }
+.memory span, .writes span { font-size: .9rem; font-weight: 600; }
+#loop .memory code { font-size: .86rem; }
+.writes { gap: .4rem; flex-wrap: wrap; }
+.writes span { margin-right: .25rem; }
+#loop .writes code {
+  display: grid;
+  place-content: center;
+  height: 2rem;
+  width: 2rem;
+  border: 1px dashed #9a9284;
+  font-size: 1rem;
+}
+#loop .writes code.stored { border: 1px solid var(--coal); background: var(--coal); color: white; }
+#loop .columns p { margin: .85rem 0; color: var(--tone); font-weight: 680; line-height: 1.32; text-align: left; }
+.line {
+  background: var(--coal);
+  color: #fff;
+  padding: .8rem var(--pad) 1rem;
+  margin-inline: calc(-1 * var(--pad));
+  overflow-wrap: anywhere;
+}
+.line span { display: block; margin-bottom: .32rem; font-size: .85rem; color: #d8d6ca; }
+#loop .line code { white-space: normal; color: var(--light); font-size: .92rem; }
+#loop figcaption, #loop summary, #loop details p, #loop details label {
+  margin: 0;
+  padding: .95rem var(--pad);
+  color: inherit;
+  line-height: 1.45;
+  text-align: left;
+}
+#loop figcaption { font-size: 1rem; }
+#loop summary { font-weight: 600; border-top: 1px solid var(--rule); }
+#loop details :is(label,p) { padding-top: 0; font-size: .94rem; display: block; }
+#loop select { padding: .35rem; background: white; border: 1px solid var(--edge); }
+#loop .scroll { max-height: 20rem; overflow: auto; overscroll-behavior: contain; }
+#loop table { width: 100%; font: .81rem/1.38 var(--mono-font); border-collapse: collapse; margin: 0; }
+#loop th { font: 650 .85rem/1.3 var(--prose-font); position: sticky; top: 0; background: #ebe7de; }
+#loop :is(td, th) { padding: .38rem .5rem; border-bottom: 1px solid var(--rule); text-align: right; white-space: nowrap; }
+#loop :is(td, th):nth-child(3) { text-align: left; }
+#loop .change { background: #fff2ce; }
+#loop tbody tr:last-child { background: var(--coal); color: white; }
+.gimso pre.listing {
+  max-width: 42rem;
+  margin: 1.4rem auto;
+  border-left: .21rem solid #806e45;
+  background: #f7f5ef;
+  padding: 1rem;
+  line-height: 1.75;
+  overflow-x: auto;
+  font-size: clamp(.74rem, 2.65vw, .98rem);
+}
+@media (max-width: 38rem) {
+  #loop { margin-inline: calc(.5rem - var(--gutter)); --pad: clamp(.5rem, 2.5vw, .8rem); }
+  #loop h3 { font-size: .98rem; margin-bottom: .65rem; }
+  #loop .stages button { font-size: .82rem; padding-inline: .12rem; }
+  .memory span, .writes span { font-size: .79rem; }
+  .memory strong { font-size: 1.68rem; }
+  #loop .memory code { font-size: .78rem; }
+  #loop .columns p { font-size: .91rem; }
+  .writes { gap: .2rem; }
+  #loop .writes code { width: 1.45rem; height: 1.55rem; font-size: .87rem; }
+  #loop .line code { font-size: .77rem; }
+  .line span { font-size: .75rem; }
+  #loop .line { line-height: 1.1; }
+  #loop .starting { padding-block: .6rem; }
+  #operation { display: none; }
+  #counts { width: 100%; justify-content: space-between; }
+  #counts label { min-width: 2.8rem; }
+  #loop figcaption { font-size: .95rem; }
+}
+@media (max-width: 24rem) {
+  .memory { gap: .21rem; }
+  .memory span { display: block; font-size: .74rem; line-height: 1.25; min-height: 2.5em; }
+  .memory > div { padding: .4rem .1rem; }
+  .writes span { width: 100%; }
+  #loop .starting legend { font-size: .88rem; }
+}

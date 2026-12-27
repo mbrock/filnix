@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why check the same pointer twice? · Filnix</title>
+<meta name="description" content="Follow two executions of one AMD64 loop. A runtime poll changes the object’s permissions between two stores. See why Rocq can prove the second store never happens.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../gimso/gimso.css">
+<link rel="stylesheet" href="loop.css">
+<script src="traces.js" defer></script>
+<script src="loop.js" defer></script>
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Loop checks</span></nav>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopPoll.html#protect_denies_next">Proof</a></span>
+</div></div>
+<main class="page-frame gimso">
+<article>
+  <h1>Why check the same pointer twice?</h1>
+  <p class="answer">A loop stores 3, then 2, then 1 at the same address. The first store succeeds. Why would the second one fail?</p>
+  <p>Fil-C gives the runtime a chance to do work when the loop jumps back. The code checks a byte in the current thread to see whether the runtime has requested a <a href="../nanofil/concept-poll.html">poll</a>. In one run the byte stays clear. In the other, we give the poll handler a job. It makes the object read-only.</p>
+
+  <figure id="loop" hidden>
+    <div class="starting">
+      <fieldset id="counts">
+        <legend>Starting count</legend>
+        <div>
+          <label><input type="radio" name="count" value="1">1</label>
+          <label><input type="radio" name="count" value="2">2</label>
+          <label><input type="radio" name="count" value="3" checked>3</label>
+        </div>
+      </fieldset>
+      <code id="operation"></code>
+    </div>
+    <div class="stages" role="group" aria-label="Execution point">
+      <button type="button">First check</button>
+      <button type="button">First store</button>
+      <button type="button">Poll</button>
+      <button type="button" aria-pressed="true">Next check</button>
+      <button type="button">Finish</button>
+    </div>
+    <div class="columns" id="runs" aria-live="polite" aria-atomic="true"></div>
+    <figcaption id="caption"></figcaption>
+    <details id="listing">
+      <summary>Inspect the executed instructions</summary>
+      <p>Each row gives the event number, the line in the emitted assembly, and the header byte and first object word after the instruction. Numbering starts at zero. Labels take up lines but leave no events.</p>
+      <label>Execution <select id="which"><option>No poll request</option><option selected>Requested poll</option></select></label>
+      <div class="scroll" tabindex="0" role="region" aria-label="Instructions through this point">
+        <table>
+          <thead><tr><th>Event</th><th>Line</th><th>Instruction</th><th>Flags byte</th><th>Word</th></tr></thead>
+          <tbody id="steps"></tbody>
+        </table>
+      </div>
+    </details>
+  </figure>
+  <noscript><p>In the first run the loop stores 3, 2 and 1, then returns 1. In the second it stores 3. The next check rejects the write and the reporter sees 3 still in memory.</p></noscript>
+
+  <h2>Which instruction makes the difference?</h2>
+  <p>The pointer has two words. The address in <code>%rax</code> tells the store where to write. The lower bound in <code>%rcx</code> tells the check where to find the object header. Both words hold 8192 here. The upper bound is 8208, so the eight bytes starting at 8192 fit comfortably.</p>
+  <pre class="listing"><code>35   testb $6, -2(%rcx)
+36   jnz   .Lcount_down..fail.8.1.1
+37   movq  %rbx, (%rax)</code></pre>
+  <p>Line 35 reads a byte two places below the lower bound. The mask 6 selects the read-only bit (2) and the free bit (4). If either is set, line 36 branches to the failure handler. Otherwise line 37 writes the counter. The poll changes the byte at 8190 from 0 to 2. Neither the pointer nor its bounds have moved.</p>
+  <p>With a starting count of 1, the function returns immediately after its first store and decrement. It never needs the back edge, so even a pending request can’t make it run the poll handler. Try that case above.</p>
+
+  <h2>What does the proof cover?</h2>
+  <p>Nanofil compiles the <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/backend/tests/count-down.ir">input IR</a> with the combined check optimizations and register allocation. Rocq runs the assembly from its entry label. The model fixes the call frame, the thread and the live object. It allows each instruction to make fresh choices for undefined processor flags.</p>
+  <dl class="evidence">
+    <div><dt>With a clear poll</dt><dd>For every 64-bit starting count, <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopIR.html#compiled_repeat_agreement">the IR and the machine</a> return 1 and write the same values in order. For <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopIRGuard.html#count_event_guard">every native store</a>, the proof finds its IR check, permission and the actual guard that ran on that visit.</dd></div>
+    <div><dt>With a requested poll</dt><dd>We supply a <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopPoll.html#protect">model callback</a> that sets the read-only bit. It can overwrite the caller-saved registers and flags. If the count differs from 1, the machine <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopPoll.html#protect_denies_next">reports the failed check</a> with exactly one store behind it. The <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopPoll.html#one_never_polls">one-iteration case</a> returns normally.</dd></div>
+    <div><dt>With a later fault</dt><dd>Remove one byte of the return address from the stack. The function can no longer return, but <a href="../nanofil/rocq/rocq-backend-Amd64LoopTraceExamples.html#later_fault">all three stores still ran</a>. We can inspect any finite part of an execution without assuming that it finishes.</dd></div>
+  </dl>
+  <p>What if the counter starts at zero? The loop subtracts one <em>after</em> storing. The first subtraction wraps to 2⁶⁴ − 1. With no poll request it takes <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopCount.html#store_count">2⁶⁴ stores</a> to finish. Rocq proves this by induction. We leave that input out of the CPU test.</p>
+
+  <h2>Can we run the same code on a processor?</h2>
+  <p>The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/backend/tests/count-down.c">C driver</a> links against the assembly and supplies a thread, an object and the helper functions. It checks the stored word, the bytes around it, the frame link and the arguments to the reporter. It also tries an unaligned write, the last legal write and the first one beyond the end.</p>
+  <p>The driver and the model deliberately change an object’s permissions during a poll to exercise the check. The result concerns this callback. It leaves open how the production runtime manages the heap across calls. That distinction matters for <a href="../gimso/">the larger memory safety question</a>.</p>
+  <p class="source">The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/loop-traces.py">trace generator</a> uses <a href="../rq/">rq</a> to evaluate the two runs in Rocq. It picks zero for unspecified flags and caller-saved register results and compares the assembly with the extracted compiler when given its executable.</p>
+</article>
+</main>
+</body>
+</html>

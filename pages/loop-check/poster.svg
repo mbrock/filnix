@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>The loop writes three times with a clear poll and once before a change of permission.</title>
+  <rect width="720" height="720" fill="#192529"/>
+  <g font-family="DM Mono, monospace" fill="#fffae8">
+    <text x="58" y="106" font-size="54">testb $6,</text>
+    <text x="382" y="106" font-size="54" fill="#c6eddd">-2(%rcx)</text>
+    <path d="M58 156H662" stroke="#667974" stroke-width="2"/>
+    <g font-family="Public Sans, sans-serif" font-weight="600" font-size="39">
+      <text x="59" y="228">No poll request</text>
+      <text x="59" y="480">Requested poll</text>
+    </g>
+    <path d="M60 264H232V392H60ZM274 264H446V392H274ZM488 264H660V392H488ZM60 516H232V644H60Z" fill="#c6eddd"/>
+    <g fill="#0b4640" text-anchor="middle" font-size="78">
+      <text x="146" y="355">3</text>
+      <text x="360" y="355">2</text>
+      <text x="574" y="355">1</text>
+      <text x="146" y="607">3</text>
+    </g>
+    <path d="M276 518H658V642H276Z" stroke="#ffb6b4" stroke-width="4" fill="none"/>
+    <text font-family="Public Sans, sans-serif" font-weight="600" text-anchor="middle" font-size="47" fill="#ffd7cf" x="467" y="598">Read-only</text>
+  </g>
+</svg>
