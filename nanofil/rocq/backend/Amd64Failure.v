@@ -146,34 +146,54 @@ Proof.
   repeat rewrite label_prefix in E. apply String.eqb_eq in E. now rewrite E.
 Qed.
 
-(** The first matching block moves the two words and loads the
-    origin address. These three instructions leave memory intact. *)
+(** Both emitters pass the checked pointer and the origin to the
+    reporter in the same three registers. A function without a
+    linked frame links it before these moves. *)
+Definition reporter_lines cx k :=
+  [ins "mov" "q" [reg "rax"; reg "rdi"];
+   ins "mov" "q" [reg "rcx"; reg "rsi"];
+   ins "lea" "q" [rip (check_origin_label (cx_name cx) k); reg "rdx"];
+   ins0 "call" [plt "filc_optimized_access_check_fail"];
+   ins0 "ud2" []].
+
+Lemma reporter_moves rt hs cx k s origin tail :
+  failure_origin rt cx k origin ->
+  reaches_reporter rt hs (reporter_lines cx k ++ tail) None s (reporter_state s origin).
+Proof.
+  intros [Link _].
+  exists [ins "mov" "q" [reg "rax"; reg "rdi"];
+          ins "mov" "q" [reg "rcx"; reg "rsi"];
+          ins "lea" "q" [rip (check_origin_label (cx_name cx) k); reg "rdx"]], tail.
+  split; [reflexivity|].
+  set (u := set_reg S64 RDI (get_reg S64 RAX s) s).
+  set (v := set_reg S64 RSI (get_reg S64 RCX s) u).
+  assert (Load : flow_step rt (hs 2%nat)
+      (ins "lea" "q" [rip (check_origin_label (cx_name cx) k); reg "rdx"]) v =
+      Some (None, reporter_state s origin, [])).
+  { change (symbolic_address rt (check_origin_label (cx_name cx) k) "rdx" v =
+            Some (None, reporter_state s origin, [])).
+    unfold symbolic_address. rewrite Link. reflexivity. }
+  cbn [forward].
+  assert (A : flow_step rt (hs 0%nat) (ins "mov" "q" [reg "rax"; reg "rdi"]) s =
+              Some (None, u, [])) by reflexivity.
+  assert (B : flow_step rt (hs 1%nat) (ins "mov" "q" [reg "rcx"; reg "rsi"]) u =
+              Some (None, v, [])) by reflexivity.
+  now rewrite A, B, Load.
+Qed.
+
 Local Lemma matching_block rt hs cx x k s origin tail :
   String.eqb (check_fail_label cx x) (check_fail_label cx k) = true ->
   failure_origin rt cx k origin ->
   reaches_reporter rt hs (check_fail_block cx x ++ tail)
     (Some (check_fail_label cx k)) s (reporter_state s origin).
 Proof.
-  intros E [Link _]. unfold check_fail_block.
-  exists [label (check_fail_label cx x);
-          ins "mov" "q" [reg "rax"; reg "rdi"];
-          ins "mov" "q" [reg "rcx"; reg "rsi"];
-          ins "lea" "q" [rip (check_origin_label (cx_name cx) x); reg "rdx"]], tail.
-  split; [reflexivity|].
-  set (u := set_reg S64 RDI (get_reg S64 RAX s) s).
-  set (v := set_reg S64 RSI (get_reg S64 RCX s) u).
-  assert (Load : flow_step rt (hs 3%nat)
-      (ins "lea" "q" [rip (check_origin_label (cx_name cx) x); reg "rdx"]) v =
-      Some (None, reporter_state s origin, [])).
-  { change (symbolic_address rt (check_origin_label (cx_name cx) x) "rdx" v =
-            Some (None, reporter_state s origin, [])).
-    unfold symbolic_address. rewrite (matching_origin _ _ _ E), Link. reflexivity. }
-  cbn [forward seek label]. rewrite E.
-  assert (A : flow_step rt (hs 1%nat) (ins "mov" "q" [reg "rax"; reg "rdi"]) s =
-              Some (None, u, [])) by reflexivity.
-  assert (B : flow_step rt (hs 2%nat) (ins "mov" "q" [reg "rcx"; reg "rsi"]) u =
-              Some (None, v, [])) by reflexivity.
-  now rewrite A, B, Load.
+  intros E Link.
+  change (reaches_reporter rt hs
+    ([label (check_fail_label cx x)] ++ reporter_lines cx x ++ tail)
+    (Some (check_fail_label cx k)) s (reporter_state s origin)).
+  eapply reporter_continue with (dst := None) (t := s).
+  - cbn [forward seek label]. now rewrite E.
+  - apply reporter_moves. unfold failure_origin. now rewrite (matching_origin _ _ _ E).
 Qed.
 
 (** The scan placed the desired kind somewhere in the list. A
