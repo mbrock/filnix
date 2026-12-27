@@ -239,4 +239,7 @@ Amd64PointerCasWitness.v
 Amd64ProcedureLoop.v
 Amd64ProcedureLoopExamples.v
 Amd64ProcedureFlow.v
+Amd64PointerCasReached.v
+Amd64ProcedureGuard.v
+Amd64ProcedureCompiled.v
 Extract.v
