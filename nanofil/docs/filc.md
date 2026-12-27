@@ -2,7 +2,9 @@
 
 Fil-C is a memory-safe implementation of C and C++. It compiles existing programs with few or no changes: OpenSSH, CPython, curl, SQLite, Emacs and [hundreds more](https://fil-c.org/programs_that_work). It guarantees that no access reaches memory the pointer was not given, however buggy or hostile the code. A program that breaks that rule stops with a Fil-C panic; it is never quietly corrupted. Fil-C is Filip Pizlo's work: a fork of clang 20 with one new LLVM pass, a runtime library, and a concurrent garbage collector.
 
-This page explains how those parts fit together. Each idea links to its page in the [concept index](concepts/), and each section cites Fil-C's own documentation on [fil-c.org](https://fil-c.org/documentation) and its source. The shaded notes say where nanofil meets the same idea. nanofil is a second, small compiler for the same target, written in Prolog ([the guide](guide.md)), with a Rocq model that proves its checks are enough ([the formal campaign](formal.md)).
+Fil-C's compiler inserts memory checks in an LLVM pass called [FilPizlonator](https://fil-c.org/compiler). Filnix uses this compiler to build packages from Nixpkgs. Our own C compiler, [nanofil](gallina-backend.md), implements the same pointer rules in Gallina, the language of Rocq. We test it against a [reference compiler](guide.md) written in Prolog.
+
+The shaded notes compare nanofil with upstream Fil-C. Each idea links to its page in the [concept index](concepts/), and each section cites Fil-C's [documentation](https://fil-c.org/documentation) and source.
 
 ## The promise
 

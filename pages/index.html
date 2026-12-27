@@ -5,20 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Filnix</title>
 <link rel="canonical" href="https://filnix.org/">
-<meta name="description" content="Run a Fil-C package, port software with an agent or boot a NixOS userland. Explore the build campaigns and nanofil, a C compiler written in Rocq.">
+<meta name="description" content="See how Fil-C stops a write after free. Run a Nix package, build a web service with native extensions or boot a NixOS userland with Fil-C.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Filnix">
 <meta property="og:url" content="https://filnix.org/">
-<meta property="og:title" content="Filnix — Fil-C, Nix and a C compiler in Rocq">
-<meta property="og:description" content="Run a Fil-C package, port software with an agent or boot a NixOS userland. Explore the build campaigns and nanofil, a C compiler written in Rocq.">
+<meta property="og:title" content="Filnix — Fil-C for Nixpkgs and NixOS">
+<meta property="og:description" content="See how Fil-C stops a write after free. Run a Nix package, build a web service with native extensions or boot a NixOS userland with Fil-C.">
 <meta property="og:image" content="https://filnix.org/share.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Filnix. Pointers a and p point into the same 16-byte allocation. The second integer holds 42 after a checked write through p.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Filnix — Fil-C, Nix and a C compiler in Rocq">
-<meta name="twitter:description" content="Run a Fil-C package, port software with an agent or boot a NixOS userland. Explore the build campaigns and nanofil, a C compiler written in Rocq.">
+<meta name="twitter:title" content="Filnix — Fil-C for Nixpkgs and NixOS">
+<meta name="twitter:description" content="See how Fil-C stops a write after free. Run a Nix package, build a web service with native extensions or boot a NixOS userland with Fil-C.">
 <meta name="twitter:image" content="https://filnix.org/share.jpg">
 <meta name="twitter:image:alt" content="Filnix. Pointers a and p point into the same 16-byte allocation. The second integer holds 42 after a checked write through p.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -43,10 +43,10 @@
         <a href="#extensions">build a web service</a>,
         <a href="#porting">port software with an agent</a> or boot a
         whole NixOS userland.</p>
-      <p>A pointer can keep its address and lose permission to write there.
-        During <a href="nanofil/docs/pizlonation.html">pizlonation</a>,
-        our C compiler <a href="nanofil/">nanofil</a> inserts checks that
-        stop the write.</p>
+      <p>Fil-C calls its guarantee <a href="https://fil-c.org/gimso">GIMSO</a>,
+        short for “garbage in, memory safety out.” Its compiler inserts
+        checks so even a buggy program can’t read past the end of an
+        allocation or write to freed memory.</p>
       <p><a href="nanofil/filc.html">How Fil-C works</a> ·
         <a href="#campaigns">Build campaigns</a> ·
         <a href="https://github.com/mbrock/filnix">GitHub</a></p>
@@ -146,9 +146,9 @@
       <figcaption>
         <div class="captions" aria-live="off">
           <span><code>calloc</code> gives us four integers. <code>p</code> points to the second one.</span>
-          <span>Pizlonation adds a check before each write. Can <code>p</code> still write all four bytes?</span>
+          <span>The Fil-C compiler adds two checks. Each asks whether <code>p</code> can write four bytes.</span>
           <span>The first check passes. The program writes <code>42</code> into the second integer.</span>
-          <span><code>free(a)</code> shrinks the block’s bounds to zero. The address in <code>p</code> hasn’t changed.</span>
+          <span><code>free(a)</code> revokes access to the whole block. The address in <code>p</code> stays the same.</span>
           <span><strong>Fil-C panics.</strong> The second check catches the use-after-free before <code>99</code> can overwrite <code>42</code>.</span>
         </div>
         <div class="controls">
@@ -446,11 +446,12 @@ optipng -quiet guide.png</code></pre>
 <section class="page-frame parts">
   <div>
     <h2>nanofil</h2>
-    <p>We write nanofil in Gallina, the language of Rocq. For a read like
-      <code>a[i]</code>, the compiler inserts a bounds check, decides which values to keep
-      in registers and emits x86-64 assembly for the Fil-C runtime.</p>
+    <p>Our C compiler, nanofil, uses the same pointer rules as Fil-C.
+      We write it in Gallina, the language of Rocq. It emits x86-64
+      assembly for the Fil-C runtime.</p>
     <a href="nanofil/">Inside nanofil</a>
     <a href="nanofil/docs/gallina-backend.html">The compiler in Rocq</a>
+    <a href="nanofil/docs/pizlonation.html">How pizlonation inserts checks</a>
     <a href="nanofil/play/#sum">Compile an array loop</a>
     <a href="nanofil/rocq/rocq-backend-Regs.html">Register allocation in Gallina</a>
   </div>
