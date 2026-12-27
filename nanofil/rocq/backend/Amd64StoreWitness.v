@@ -60,7 +60,7 @@ Proof.
   - intros x X. change (4096 - 80 <= x < 4096) in X.
     assert (M : ((4016 <=? x) && (x <? 4096)) = true).
     { rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia. }
-    unfold sample_state, pointer_state. cbn [mapped]. now rewrite M.
+    unfold sample_state, pointer_state. cbn [mapped mkMachine]. now rewrite M.
 Qed.
 
 (** The two pointer operands have independent address and root slots. *)
@@ -263,7 +263,7 @@ Proof.
   injection H as <-. rewrite bytes_set_reg, bytes_set_bytes, B, Arg.
   transitivity (read_at S32 (bytes s) 20480).
   - apply read_at_agree. intros i I. apply install_aux_outside. lia.
-  - unfold s, sample_state, pointer_state. cbn [bytes]. apply read_write_at_same.
+  - unfold s, sample_state, pointer_state. cbn [bytes mkMachine]. apply read_write_at_same.
 Qed.
 
 Lemma sample_trace present mark trace :
@@ -277,7 +277,7 @@ Proof.
   { destruct present.
     - change (first = [] /\ observed = bytes (sample_state true mark)) in Before.
       destruct Before as [-> ->]. split; [reflexivity|].
-      unfold sample_state, pointer_state. cbn [bytes]. apply read_write_at_same.
+      unfold sample_state, pointer_state. cbn [bytes mkMachine]. apply read_write_at_same.
     - change (exists call ret, first = [(ensure_helper, call)] /\
                  ensure_arguments (sample_state false mark) call 32768 8192 /\
                  call_helper pointer_runtime ensure_helper call = Some ret /\

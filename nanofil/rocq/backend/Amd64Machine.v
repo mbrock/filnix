@@ -15,9 +15,9 @@
 
     A program also reads and writes memory, so the state holds the
     content of every byte and the set of addresses that the program
-    may access. The state has no instruction pointer yet, because the
-    theorems so far are about sequences of instructions without
-    jumps. *)
+    may access. Transfers of extended precision values also use
+    the x87 stack. The runners track the instruction position
+    separately. *)
 
 From Stdlib Require Import ZArith Bool Lia.
 From Backend Require Import Amd64Word Amd64Memory.
@@ -56,19 +56,29 @@ Definition gpr_eqb (r r' : gpr) : bool := gpr_index r =? gpr_index r'.
     parity, auxiliary carry, zero, sign and overflow. *)
 Inductive flag : Type := CF | PF | AF | ZF | SF | OF.
 
-(** A [machine] is the integer state of the processor. The field
+(** A [machine] records the state of the processor. The field
     [regs] gives the 64-bit content of each register, and the field
     [flags] gives the value of each arithmetic flag. The field [bytes]
     gives the content of memory at each address. The field [mapped]
     says which addresses the program may access, and an access to any
     other address is a fault. No instruction of the model changes the
-    field [mapped]. *)
-Record machine : Type := mkMachine {
+    field [mapped]. The [x87] list holds the raw 80-bit words
+    with the top of the stack first. The transfer instructions
+    check the capacity of eight entries. *)
+Record machine : Type := mkMachineX87 {
   regs : gpr -> Z;
   flags : flag -> bool;
   bytes : byte_map;
-  mapped : Z -> bool
+  mapped : Z -> bool;
+  x87 : list Z
 }.
+
+(** The ordinary entry state has an empty x87 stack. A caller
+    with outstanding values can supply the stack explicitly. *)
+Definition mkMachine r f b m := mkMachineX87 r f b m nil.
+
+Definition set_x87 stack s :=
+  mkMachineX87 (regs s) (flags s) (bytes s) (mapped s) stack.
 
 (** ## Reading and writing a part of a register
 
@@ -96,17 +106,18 @@ Definition merge_reg (z : size) (old v : Z) : Z :=
     register r at the given size. It leaves every other register,
     every flag and the memory as they were. *)
 Definition set_reg (z : size) (r : gpr) (v : Z) (s : machine) : machine :=
-  mkMachine
+  mkMachineX87
     (fun r' => if gpr_eqb r' r then merge_reg z (regs s r) v else regs s r')
     (flags s)
     (bytes s)
-    (mapped s).
+    (mapped s)
+    (x87 s).
 
 (** The function [set_bytes] replaces the content of memory with the
     byte map b. It leaves the registers, the flags and the set of
     mapped addresses as they were. *)
 Definition set_bytes (b : byte_map) (s : machine) : machine :=
-  mkMachine (regs s) (flags s) b (mapped s).
+  mkMachineX87 (regs s) (flags s) b (mapped s) (x87 s).
 
 (** ## Flag effects and undefined flags
 
@@ -137,7 +148,7 @@ Definition havoc : Type := flag -> bool.
     flag, taking the value of each undefined flag from the havoc h. It
     leaves the registers and the memory as they were. *)
 Definition set_flags (h : havoc) (e : flag -> flag_effect) (s : machine) : machine :=
-  mkMachine
+  mkMachineX87
     (regs s)
     (fun f =>
        match e f with
@@ -146,7 +157,8 @@ Definition set_flags (h : havoc) (e : flag -> flag_effect) (s : machine) : machi
        | Undefined => h f
        end)
     (bytes s)
-    (mapped s).
+    (mapped s)
+    (x87 s).
 
 (** ## Well-formed states
 
@@ -368,6 +380,18 @@ Lemma mapped_set_bytes (b : byte_map) (s : machine) :
 Proof.
   reflexivity.
 Qed.
+
+(** Integer instructions can operate between the push and pop
+    of a long double. Their primitive updates leave the stack
+    unchanged. *)
+Lemma x87_set_reg z r v s : x87 (set_reg z r v s) = x87 s.
+Proof. reflexivity. Qed.
+
+Lemma x87_set_flags h e s : x87 (set_flags h e s) = x87 s.
+Proof. reflexivity. Qed.
+
+Lemma x87_set_bytes b s : x87 (set_bytes b s) = x87 s.
+Proof. reflexivity. Qed.
 
 (** ## Facts about well-formed states
 

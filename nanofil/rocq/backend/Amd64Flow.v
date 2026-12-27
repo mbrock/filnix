@@ -148,6 +148,40 @@ Definition locked_exchange (h : havoc) (suffix r : string) (d : lit) (b : string
   | _, _ => None
   end.
 
+(** ## Extended precision transfers
+
+    The emitted [fldt] and [fstpt] instructions move ten bytes
+    between memory and the x87 stack. We model ordinary transfers
+    of raw bits. Floating-point arithmetic, exceptions and tag
+    handling lie outside these operations. *)
+
+Definition x87_mapped p s := all_mapped 10 (mapped s) p.
+Definition x87_room (stack : list Z) := Nat.ltb (List.length stack) 8.
+
+(** A load needs one free entry. A store needs a top word and
+    at most seven other entries. This also rejects an oversized
+    initial stack supplied by a caller. *)
+Definition x87_transfer (write : bool) p s :=
+  if x87_mapped p s then
+    if write then
+      match x87 s with
+      | word :: tail =>
+          if x87_room tail then
+            Some (set_x87 tail (set_bytes (write_bytes 10 (bytes s) p word) s))
+          else None
+      | [] => None
+      end
+    else if x87_room (x87 s) then
+      Some (set_x87 (read_bytes 10 (bytes s) p :: x87 s) s)
+    else None
+  else None.
+
+Definition x87_move (write : bool) (d : lit) (b : string) s :=
+  match memory_operand (OMem d b) with
+  | Some addr => x87_transfer write (effective_address addr s) s
+  | None => None
+  end.
+
 (** These forms extend the straight-line and check instructions.
     An unknown line, a mismatched operand or an unmapped read or
     write stops the execution. *)
@@ -185,6 +219,16 @@ Definition extra_step (rt : linkage) (h : havoc) (l : line) (s : machine) : flow
       end
   | Ins "lock cmpxchg" (Some suffix) [OReg r; OMem d b] =>
       locked_exchange h suffix r d b s
+  | Ins "fld" (Some "t") [OMem d b] =>
+      match x87_move false d b s with
+      | Some t => Some (None, t, [])
+      | None => None
+      end
+  | Ins "fstp" (Some "t") [OMem d b] =>
+      match x87_move true d b s with
+      | Some t => Some (None, t, [])
+      | None => None
+      end
   | Ins "call" None [OPlt (LSym name)] =>
       match call_helper rt name s with
       | Some t => Some (None, t, [(name,s)])

@@ -144,8 +144,8 @@ End Projection.
     know it is in range. Keeping the original value here lets
     us compute the rest of the state with a symbolic address. *)
 Definition raw_reg r v s :=
-  mkMachine (fun x => if gpr_eqb x r then v else regs s x)
-    (flags s) (bytes s) (mapped s).
+  mkMachineX87 (fun x => if gpr_eqb x r then v else regs s x)
+    (flags s) (bytes s) (mapped s) (x87 s).
 
 Lemma move_raw src dst v s :
   regs s src = v -> 0 <= v < size_modulus S64 ->

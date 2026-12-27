@@ -197,8 +197,8 @@ Qed.
     instruction still wraps. *)
 
 Local Definition raw_reg r v s :=
-  mkMachine (fun x => if gpr_eqb x r then v else regs s x)
-    (flags s) (bytes s) (mapped s).
+  mkMachineX87 (fun x => if gpr_eqb x r then v else regs s x)
+    (flags s) (bytes s) (mapped s) (x87 s).
 
 Local Lemma write_raw r v s :
   0 <= v < size_modulus S64 -> set_reg S64 r v s = raw_reg r v s.

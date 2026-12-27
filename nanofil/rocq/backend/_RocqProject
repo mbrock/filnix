@@ -338,4 +338,13 @@ Amd64StaticUsesMap.v
 Amd64StaticUsesMappedX87.v
 Amd64StaticUsesMappedReuse.v
 Amd64NativeLoopHeapExamples.v
+Amd64X87.v
+Amd64StaticUsesMappedKind.v
+Amd64StaticUsesMappedHeap.v
+Amd64StaticUsesMappedLocal.v
+Amd64StaticUsesMapped.v
+Amd64ControlTargets.v
+Amd64ControlEntry.v
+Amd64ControlPointer.v
+Amd64ControlExamples.v
 Extract.v

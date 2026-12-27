@@ -141,7 +141,7 @@ Proof.
     unfold atomic_pair, atomic_shadow, outside_word, accessible.
     rewrite !mapped_set_reg, !mapped_set_bytes, !regs_set_reg_other, !regs_set_bytes,
       !bytes_set_reg, !bytes_set_bytes by discriminate.
-    cbn [clobber_scratch regs mapped]. rewrite BP, M, B.
+    cbn [clobber_scratch mkMachine regs mapped]. rewrite BP, M, B.
     clear BP M B Args. destruct hit; vm_compute; repeat split; try discriminate; right; discriminate.
 Qed.
 

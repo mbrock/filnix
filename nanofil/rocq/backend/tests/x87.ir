@@ -1,0 +1,18 @@
+func(copy_extended, export, l, [param(p, tmp(src)), param(p, tmp(dst))], [
+    block(entry, [], [
+        let(tmp(x), x, load(x), [tmp(src)]),
+        store(x, tmp(x), tmp(dst))
+    ], ret(const(37)))
+]).
+func(set_extended, export, l, [param(p, tmp(dst))], [
+    block(entry, [], [
+        store(x, const(912079796962771052435336), tmp(dst))
+    ], ret(const(59)))
+]).
+func(reuse_extended, export, l, [param(p, tmp(src)), param(p, tmp(dst))], [
+    block(entry, [], [
+        store(x, const(912079796962771052435336), tmp(src)),
+        let(tmp(x), x, load(x), [tmp(src)]),
+        store(x, tmp(x), tmp(dst))
+    ], ret(const(71)))
+]).

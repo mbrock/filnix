@@ -32,8 +32,8 @@ Local Open Scope Z_scope.
 
 Definition without_arguments s :=
   let sp := get_reg S64 RSP s in
-  mkMachine (regs s) (flags s) (bytes s)
-    (fun p => mapped s p && ((p <? sp - 16) || (sp <=? p))).
+  mkMachineX87 (regs s) (flags s) (bytes s)
+    (fun p => mapped s p && ((p <? sp - 16) || (sp <=? p))) (x87 s).
 
 Local Lemma checked_location cx s u m a :
   scratch_only s u -> bytes u = bytes s -> get_reg S64 RAX u = a ->
