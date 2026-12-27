@@ -1,7 +1,7 @@
-(** A byte offset can come from an integer temporary. When
-    both operands live in registers, the allocator uses a single
-    indexed [lea]. Otherwise it loads the pointer into the
-    accumulator and adds the index from its register or spill.
+(** A byte offset can come from an integer temporary. To add
+    two registers, the allocator uses a single indexed [lea].
+    Otherwise it loads the pointer into the accumulator and
+    adds or subtracts the index from its register or spill.
     The [[check]] will use the sum and the original lower bound. *)
 
 From Stdlib Require Import String ZArith List Bool.
@@ -97,63 +97,73 @@ Qed.
 
 (** ## Reading a spilled operand
 
-    When either operand spills, the addition can read its second
-    operand directly from a register or a frame slot. A memory
-    operand needs both a representable displacement and eight
-    mapped bytes. The arithmetic result is the same in both cases. *)
+    Both addition and subtraction can read an index directly
+    from a register or a frame slot. A memory operand needs
+    a representable displacement and eight mapped bytes. *)
 
-Local Lemma direct_add rt hs rc s idx a delta :
+Local Lemma direct_index (subtract : bool) rt hs rc s idx a delta :
   let cx := rc_cx rc in
+  let mnemonic := if subtract then "sub" else "add" in
+  let op := if subtract then BSub else BAdd in
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
   get_reg S64 RAX s = a -> allocated_word rc s idx (wrap S64 delta) ->
   exists arg t, direct_src_operand rc false (Tmp idx) = Some arg /\
-    run_flow rt hs [ins "add" "q" [arg; reg "rax"]] s = Some (None,t,[]) /\
-    get_reg S64 RAX t = raw_address a delta /\ bytes t = bytes s /\ scratch_only s t.
+    run_flow rt hs [ins mnemonic "q" [arg; reg "rax"]] s = Some (None,t,[]) /\
+    get_reg S64 RAX t = raw_address a (if subtract then -delta else delta) /\
+    bytes t = bytes s /\ scratch_only s t.
 Proof.
-  intros cx L E F <- [l [Loc V]].
+  intros cx mnemonic op L E F <- [l [Loc V]].
   set (lhs := get_reg S64 RAX s). set (rhs := wrap S64 delta).
-  set (t := set_flags (hs O) (binary_flags BAdd S64 lhs rhs)
-    (set_reg S64 RAX (binary_value BAdd S64 lhs rhs) s)).
-  assert (Result : get_reg S64 RAX t = raw_address lhs delta /\
+  set (t := set_flags (hs O) (binary_flags op S64 lhs rhs)
+    (set_reg S64 RAX (binary_value op S64 lhs rhs) s)).
+  assert (Result : get_reg S64 RAX t = raw_address lhs (if subtract then -delta else delta) /\
                    bytes t = bytes s /\ scratch_only s t).
   { unfold t. rewrite get_reg_set_flags, get_set_reg_same by reflexivity.
     split.
-    - cbn [binary_value]. unfold rhs. now rewrite wrap_wrap, wrap_add_r.
+    - unfold op, rhs. destruct subtract; cbn [binary_value]; rewrite wrap_wrap.
+      + now rewrite wrap_sub_r.
+      + now rewrite wrap_add_r.
     - repeat split. intros. now rewrite regs_set_flags, regs_set_reg_other. }
   pose proof (home_cases _ _ _ Loc) as H. cbn [direct_src_operand].
   destruct l as [r|off|]; [| |contradiction].
   - exists (reg (hreg64 r)), t. split; [now rewrite H|]. split; [|exact Result].
     apply checked_flow.
-    assert (D : decode_line (ins "add" "q" [reg (hreg64 r); reg "rax"]) =
-                  Some (IBinary BAdd S64 (SReg (home_register r)) RAX))
-      by (destruct r; reflexivity).
-    cbn [run_check check_step ins]. rewrite D. unfold t, rhs. rewrite <- V. reflexivity.
+    assert (D : decode_line (ins mnemonic "q" [reg (hreg64 r); reg "rax"]) =
+                  Some (IBinary op S64 (SReg (home_register r)) RAX))
+      by (unfold mnemonic, op; destruct subtract, r; reflexivity).
+    cbn [run_check check_step ins]. rewrite D. unfold t, rhs. rewrite <- V.
+    unfold op, mnemonic. destruct subtract; reflexivity.
   - destruct H as [Spill Slot].
     exists (mem (-off) "rbp"), t. split; [now rewrite Spill, Slot|]. split; [|exact Result].
-    assert (Step : flow_step rt (hs O) (ins "add" "q" [mem (-off) "rbp"; reg "rax"]) s =
-      memory_add (hs O) (LInt (-off)) "rbp" "rax" s) by reflexivity.
+    assert (Step : flow_step rt (hs O) (ins mnemonic "q" [mem (-off) "rbp"; reg "rax"]) s =
+      memory_arithmetic op (hs O) (LInt (-off)) "rbp" "rax" s)
+      by (unfold op, mnemonic; destruct subtract; reflexivity).
     pose proof (slot_operand_decodes _ _ _ L E Slot) as Dec. unfold mem in Dec.
-    unfold memory_add in Step. rewrite Dec, (slot_effective_address _ _ _ _ L F Slot),
+    unfold memory_arithmetic in Step. rewrite Dec, (slot_effective_address _ _ _ _ L F Slot),
       (slot_accessible _ _ _ S64 _ L F Slot) in Step.
     unfold run_flow. cbn [forward]. rewrite Step. unfold t, rhs. rewrite <- V. reflexivity.
 Qed.
 
-Local Lemma index_with_move rt hs rc s p a idx delta :
+Lemma accumulator_move rc p :
+  rload_into rc (Tmp p) false "rax" "eax" = rload rc (Tmp p) L "a".
+Proof.
+  cbn [rload_into rload]. destruct (nm_find p (rc_reg rc)) as [[]|]; reflexivity.
+Qed.
+
+Lemma index_with_move (subtract : bool) rt hs rc s p a idx delta :
   let cx := rc_cx rc in
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
   allocated_word rc s p a -> allocated_word rc s idx (wrap S64 delta) ->
   exists t, run_flow rt hs
-      (ralu_comm_into rc "add" false (Tmp p) (Tmp idx) None "rax" "eax") s =
-    Some (None,t,[]) /\ get_reg S64 RAX t = raw_address a delta /\
+      (if subtract then rsub_into rc false (Tmp p) (Tmp idx) None "rax" "eax"
+       else ralu_comm_into rc "add" false (Tmp p) (Tmp idx) None "rax" "eax") s =
+    Some (None,t,[]) /\ get_reg S64 RAX t = raw_address a (if subtract then -delta else delta) /\
     bytes t = bytes s /\ scratch_only s t.
 Proof.
   intros cx L E F Ptr Index. set (u := set_reg S64 RAX a s).
   set (move := rload_into rc (Tmp p) false "rax" "eax").
   assert (Load : run_flow rt hs move s = Some (None,u,[])).
-  { replace move with (rload rc (Tmp p) Syntax.L "a").
-    - apply checked_flow. now apply allocated_address_load.
-    - unfold move. cbn [rload_into rload]. destruct (nm_find p (rc_reg rc)) as [[]|];
-        reflexivity. }
+  { unfold move. rewrite accumulator_move. apply checked_flow. now apply allocated_address_load. }
   assert (Kept : allocated_word rc u idx (wrap S64 delta)).
   { refine (allocated_word_preserved rc s u idx _ L eq_refl _ _ Index).
     - intros []; reflexivity.
@@ -162,11 +172,11 @@ Proof.
   assert (A : get_reg S64 RAX u = a).
   { unfold u. rewrite get_set_reg_same by reflexivity.
     apply wrap_small. exact (allocated_word_range _ _ _ _ Ptr). }
-  destruct (direct_add rt (advance hs move) rc u idx a delta L E Placed A Kept)
+  destruct (direct_index subtract rt (advance hs move) rc u idx a delta L E Placed A Kept)
     as [arg [t [Select [Run [Value [B Keep]]]]]].
   exists t. split.
-  - unfold ralu_comm_into. cbn [andb]. rewrite Select.
-    exact (flow_continue rt hs move _ s u t [] [] None Load Run).
+  - destruct subtract; unfold ralu_comm_into, rsub_into; cbn [andb]; rewrite Select;
+      exact (flow_continue rt hs move _ s u t [] [] None Load Run).
   - split; [exact Value|]. split; [exact B|]. apply (scratch_trans _ u _); [|exact Keep].
     split; [reflexivity|]. intros. now apply regs_set_reg_other.
 Qed.
@@ -183,7 +193,7 @@ Theorem flight_index_address rt hs rc s p a idx delta :
     get_reg S64 RAX t = raw_address a delta /\ bytes t = bytes s /\ scratch_only s t.
 Proof.
   intros cx L E F Ptr Index.
-  pose proof (index_with_move rt hs rc s p a idx delta L E F Ptr Index) as Move.
+  pose proof (index_with_move false rt hs rc s p a idx delta L E F Ptr Index) as Move.
   cbn [rflight_addr_into radd_into offset_args flight_arg_val].
   destruct (nm_find p (rc_reg rc)) as [r|] eqn:R; [|exact Move].
   destruct (nm_find idx (rc_reg rc)) as [i|] eqn:I; [|exact Move].

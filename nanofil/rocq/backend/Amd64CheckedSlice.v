@@ -3,7 +3,7 @@
     lines. We locate the lines for the access and keep the allocation
     that gave those lines their meaning.
 
-    The allocator sometimes folds a pointer addition into the check.
+    The allocator sometimes folds a pointer calculation into the check.
     In that case the lines implement three steps of the IR. When the
     allocator keeps the calculation separate, the lines implement
     just the check and the raw access. *)
@@ -14,7 +14,7 @@ From Nanofil Require Validate.
 From Backend Require Import Asm Plan Layout Abi Regs EmitInst Amd64Machine Amd64Frame
   Amd64Layout Amd64Checks Amd64Access Amd64Flow Amd64IR Amd64Pair Amd64Covering
   Amd64ReusedCheck Amd64Survives Amd64AllocatedChoice Amd64AllocatedSlice
-  Amd64FlightIndex Amd64FlightPair Amd64SelectedAccess.
+  Amd64FlightIndex Amd64FlightSub Amd64FlightPair Amd64SelectedAccess.
 From Backend Require Fuse.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -74,21 +74,21 @@ Proof.
   exact (Prove _ _ _ Context Slots Origin Span Cover Choice).
 Qed.
 
-(** ## Fused additions
+(** ## Fused pointer calculations
 
-    The execution theorem for a pointer addition runs the selector
+    The execution theorem for a pointer calculation runs the selector
     on the three IR instructions. Once we know its decision, we can
     state that theorem directly about the lines in the function. *)
 
-Lemma selected_add ge cfg b rest j e m src p offset q n rights al raw ac
+Lemma selected_form ge cfg b rest j e m src p form q n rights al raw ac
     rt hs rc reads i s verdict failure out m' post :
   single_flight_use reads p -> supported_check n al ->
   Fuse.proven_access Fuse.Heap raw q (AtValue (Tmp p)) = Some ac ->
   Fuse.access_offset ac = 0 -> access_place ac = AtValue (Tmp p) ->
   access_call ac = RCallNone ->
-  let flight := offset_flight src p offset in
+  let flight := form_flight src p form in
   let test := flight_test p q n rights al in
-  let ei := EFlightFused i (i+1) p Add (offset_args src offset) (LowerOf (Tmp src))
+  let ei := EFlightFused i (i+1) p (form_op form) (form_args src form) (LowerOf (Tmp src))
               (mkKind n (rights_write rights) al) ac in
   flight_agrees ge cfg b rest j e m flight test raw rt hs rc reads i s
     verdict failure out m' post ->
@@ -98,7 +98,7 @@ Proof.
   intros Once Span Select Zero Place Call flight test ei Triple.
   specialize (Triple nm_empty Fuse.proofs_empty Fuse.proofs_empty).
   unfold flight, test in Triple.
-  rewrite (select_offset_flight _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  rewrite (select_form_flight _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     Once Span Select Zero Place Call) in Triple.
   exact Triple.
 Qed.
