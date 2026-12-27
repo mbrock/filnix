@@ -330,6 +330,7 @@ day(Iso, Day) :-
 
 one(Out, B) :-
     atom_concat(B.id, '.html', File), directory_file_path(Out, File, Path),
+    github(G), atom_concat(G, B.file, Src),
     findall(R, ( block(R), R.reply == B.id ), Rs0), predsort(oldest_first, Rs0, Rs),
     write_page(Path, (
         head(B.title, '../'),
@@ -338,8 +339,7 @@ one(Out, B) :-
         "<main class=\"page-frame reading stream one\">\n",
         el(ol, "stream-list", card('../', self, B)),
         ( { Rs == [] } -> [] ; el(h2, none, "Replies"), el(ol, "stream-list replies", seq(Rs, card('../', ''))) ),
-        "</main>\n</body>\n</html>\n" )),
-    github(G), atom_concat(G, B.file, Src).
+        "</main>\n</body>\n</html>\n" )).
 
 oldest_first(O, A, B) :- newest_first(O0, A, B), ( O0 == (<) -> O = (>) ; O = (<) ).
 
@@ -405,7 +405,7 @@ page_of(P, Page) :- atom_concat('nanofil/src/', F, P), file_name_extension(M, pl
     atomic_list_concat(['nanofil/', M, '.html'], Page).
 page_of(P, Page) :- file_name_extension(B, v, P), atom_concat('nanofil/', R, B), !,
     atomic_list_concat(Parts, '/', R), atomic_list_concat(Parts, '-', D),
-    atomic_list_concat(['nanofil/rocq/rocq-', D, '.html'], Page).
+    atomic_list_concat(['nanofil/rocq/', D, '.html'], Page).
 page_of(P, Page) :- file_name_extension(B, nix, P), !,
     atomic_list_concat(Parts, '/', B), atomic_list_concat(Parts, '-', D),
     atomic_list_concat(['nix/', D, '.html'], Page).
