@@ -597,4 +597,5 @@ Amd64ByteDenial.v
 Amd64ReadbackAlternate.v
 Amd64ByteFault.v
 Amd64ReadbackRuns.v
+Amd64ByteLowering.v
 Extract.v
