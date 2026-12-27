@@ -14,9 +14,11 @@ enforces that rule?
   has permission, even in a loop that never returns. This assumes a
   proper call frame, accurate metadata and a runtime that respects
   the caller's permissions.
-- **We want to accept more programs.** Allocation and calls between
-  functions still stop the checker in many cases. Proving that the
-  compiler also preserves the program's behavior is a separate goal.
+- **Does ordinary lowering preserve safety?** Our [next experiment](lowering.md)
+  asks whether the compiler can carry the reason for removing a
+  check all the way to the machine instruction. We want a proof
+  that covers every successful compilation in a small family,
+  even when the extra assembly checker never runs.
 
 [Does nanofil prove GIMSO?](https://filnix.org/gimso/) shows a case
 where deleting one comparison would let a function read an object

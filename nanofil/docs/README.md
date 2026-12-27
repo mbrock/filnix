@@ -49,6 +49,9 @@ that pass its checks.
 
 ## The formal campaign
 
+- [Who remembers why the load is safe?](lowering.md) follows one
+  missing check through register allocation. We explain what the
+  assembly checker taught us and which proof we want to try next.
 - [How much time does rq save?](https://filnix.org/rq/) compares
   persistent sessions with fresh checks of the same proof edits.
   The [agent trials](https://filnix.org/rq/#agents) include every

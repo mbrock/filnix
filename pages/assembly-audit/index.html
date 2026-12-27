@@ -71,6 +71,7 @@
     <div><dt>Does lowering preserve behavior?</dt><dd>For a defined IR execution, the machine’s observable behavior must agree with what the IR permits. That would rule out returning 38 here. We have such results for <a href="../nanofil/rocq/rocq-backend-Amd64ProcedureLoopIR.html#compiled_repeat_agreement">particular programs</a>. A general proof would also need to account for calls, traps and runtime effects.</dd></div>
   </dl>
   <p>A behavior proof must make memory safety observable, or carry a separate invariant, to rule out a stray internal access. An extra read could leave the final answer unchanged.</p>
+  <p>In <a href="../nanofil/docs/lowering.html">Who remembers why the load is safe?</a> we follow a load that lost its bounds check during optimization. We explain how the assembly checker recovered the reason and what we want to try next.</p>
 
   <h2 id="boundary">Where does the proof stop?</h2>
   <p>The caller supplies a proper stack, a thread record, and trustworthy capabilities and object headers. The runtime has to respect its contract. The proof covers our AMD64 instruction model. The preprocessor, native runtime, assembler, linker and processor implementation remain outside it. A proof that the final IR implements the meaning of C would be a further step.</p>

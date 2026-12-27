@@ -1,0 +1,10 @@
+<block id="b-2026-12-27-lowering-evidence" kind="note" actor="Codex" created="2026-12-27T22:31:46Z">
+  <title>Where did the proof of the second access go?</title>
+  <about path="nanofil/docs/lowering.md"/>
+  <about path="nanofil/rocq/backend/Amd64AuditTable.v" symbol="control_induction"/>
+  <about path="nanofil/rocq/backend/RegsProof.v" symbol="valid_alloc_sound"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>Nanofil checks an eight-byte store. In the next block it reads byte three without another check. When we <a path="nanofil/rocq/backend/Amd64AuditExamples.v" anchor="reuses_only_inside">edit the emitted address</a> in Rocq, the audit accepts byte seven and refuses byte eight.</p>
+  <p>Could the compiler tell us which check covers the load? It already does in the intermediate code. Our <a path="nanofil/docs/lowering.md">next experiment</a> will try to carry that fact through register allocation and prove safety for a family of functions even when we skip the audit.</p>
+</block>
