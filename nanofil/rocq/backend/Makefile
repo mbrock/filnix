@@ -47,7 +47,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64HalfReach Amd64ReachedInteger Amd64Gimso Amd64ReachedPointer Amd64HalfReachExamples \
   Amd64GimsoExamples Amd64SharedLowers Amd64SharedExamples Amd64Compiled \
   Amd64CompiledExamples Amd64FlightGuard Amd64FlightGuardExamples Amd64CompiledSetup \
-  Amd64CompiledSetupExamples Amd64Procedure Amd64ProcedureExamples
+  Amd64CompiledSetupExamples Amd64Procedure Amd64ProcedureExamples Amd64ProcedureIR \
+  Amd64ProcedureRoundTrip
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

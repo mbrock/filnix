@@ -212,4 +212,6 @@ Amd64CompiledSetup.v
 Amd64CompiledSetupExamples.v
 Amd64Procedure.v
 Amd64ProcedureExamples.v
+Amd64ProcedureIR.v
+Amd64ProcedureRoundTrip.v
 Extract.v

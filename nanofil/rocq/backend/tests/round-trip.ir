@@ -1,0 +1,7 @@
+func(round_trip, export, l, [param(p, tmp(dst)), param(p, tmp(v)), param(p, tmp(slot))], [
+    block(entry, [], [
+        store(p, tmp(v), tmp(dst)),
+        let(tmp(back), p, load(p), [tmp(slot)]),
+        let(tmp(answer), l, load(l), [tmp(back)])
+    ], ret(tmp(answer)))
+]).

@@ -1,13 +1,15 @@
 (** We follow the instructions of an AMD64 procedure from
     its entry label to a return or a failure handler. This
     runner covers forward branches and the stack operations
-    used by a leaf function. Each result records the lines
+    used by the examples. Each result records the lines
     that ran and the state after each instruction.
 
-    The machine stops at the runtime boundary. A call to the
-    access reporter records the state just before the call
-    would push a return address. A stack alarm records the
-    state at the jump. We do not execute either handler. *)
+    A call to the access reporter records the state just before
+    the call would push a return address. A stack alarm records
+    the state at the jump. We do not execute either handler.
+    For other calls through the procedure linkage table the
+    runtime model maps the named helper and its input state
+    to the state after return. *)
 
 From Stdlib Require Import String ZArith List Bool Lia.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine
@@ -70,13 +72,25 @@ Definition procedure_step (rt : linkage) (h : havoc) (l : line) (s : machine)
       else None
   | Ins "call" None [OPlt (LSym name)] =>
       if String.eqb name "filc_optimized_access_check_fail"
-      then Some (Stop AccessFailure, s) else None
+      then Some (Stop AccessFailure, s)
+      else option_map (fun t => (Continue None,t)) (call_helper rt name s)
   | _ =>
       match flow_step rt h l s with
       | Some (dst,t,[]) => Some (Continue dst,t)
       | _ => None
       end
   end.
+
+(** The access reporter always stops the run. Every other
+    direct PLT call needs a return state from the runtime model. *)
+Lemma procedure_helper rt h name s :
+  name <> "filc_optimized_access_check_fail" ->
+  procedure_step rt h (ins0 "call" [plt name]) s =
+    option_map (fun t => (Continue None,t)) (call_helper rt name s).
+Proof.
+  intro Other. cbn [procedure_step ins0 plt].
+  now rewrite (proj2 (String.eqb_neq _ _) Other).
+Qed.
 
 (** ## Forward execution
 
