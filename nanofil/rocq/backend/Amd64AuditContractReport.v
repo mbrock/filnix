@@ -65,7 +65,8 @@ Record contract_program md outputs cs : Prop := {
   contract_memory : memory_guarantees md outputs;
   contract_labels : NoDup (symbolic_labels (output_lines outputs));
   contract_complete : forall l, In l (output_lines outputs) -> is_todo l = false;
-  contract_entries : checked_entries md outputs cs
+  contract_entries : checked_entries md outputs cs;
+  contract_checked : exists rounds, audit_contracts rounds md outputs = inl cs
 }.
 
 Lemma contract_program_sound rounds md outputs cs :
@@ -78,7 +79,7 @@ Proof.
   unfold audit_contracts in Checks.
   destruct (unique_labels _) eqn:Global; [|discriminate].
   destruct (existsb _ _) eqn:Ready; [discriminate|].
-  constructor; [exact Memory|now apply unique_labels_spec| |].
+  constructor; [exact Memory|now apply unique_labels_spec| | |].
   - intros l Member. destruct (is_todo l) eqn:Todo; [|reflexivity].
     assert (Bad : existsb is_todo (output_lines outputs) = true).
     { apply existsb_exists. exists l. now split. }
@@ -91,6 +92,7 @@ Proof.
     split; [exact Choice|]. split; [exact Interface|]. split; [exact Lines|].
     split; [exact Control|].
     exact (contract_sound _ _ _ _ _ _ Control Interface Good).
+  - now exists rounds.
 Qed.
 
 (** ## Memory safety from a compiler invocation

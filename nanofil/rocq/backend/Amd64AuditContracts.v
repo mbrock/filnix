@@ -2,6 +2,9 @@
     stack. A function that reads a pointer from an object
     can also consult a shadow array. We tell the caller
     which memory the proof needs at each typed entry.
+    If the function follows a pointer, the caller must
+    also supply valid [[capability|capabilities]] in the
+    shadow array.
 
     We first try the ordinary audit. Only a function that
     fails it can require an extra contract. The assembly
@@ -15,7 +18,7 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile Amd64Po
   Amd64AuditCompiler Amd64AuditProcedureExplain Amd64AuditCompilerExplain
   Amd64AuditSafety Amd64AuditSelected Amd64AuditShadowABI Amd64AuditShadowCompiler
   Amd64AuditIncomingCompiler Amd64AuditPointerRun Amd64AuditPointerCompiler
-  Amd64AuditPointerSelected.
+  Amd64AuditPointerSelected Amd64AuditDerefInfer.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -29,7 +32,8 @@ Local Open Scope nat_scope.
 Inductive entry_contract :=
 | RegisterInputs
 | StackInputs
-| ShadowInputs.
+| ShadowInputs
+| FollowInputs.
 
 Definition register_entry rounds p :=
   let spec := entry_spec p in
@@ -40,6 +44,7 @@ Definition check_contract rounds c :=
   | RegisterInputs => register_entry rounds
   | StackInputs => pointer_entry rounds
   | ShadowInputs => shadow_entry rounds
+  | FollowInputs => inferred_entry rounds
   end.
 
 Definition common_checks rounds spec code :=
@@ -56,6 +61,7 @@ Definition choose_contract rounds p : entry_contract + procedure_issue :=
       if common_checks rounds spec code then
         if pointer_entry rounds p then inl StackInputs
         else if shadow_entry rounds p then inl ShadowInputs
+        else if inferred_entry rounds p then inl FollowInputs
         else inr why
       else inr why
   end.
@@ -69,8 +75,10 @@ Proof.
   - destruct (common_checks _ _ _) eqn:Checks; [|discriminate].
     destruct (pointer_entry _ _) eqn:Stack.
     + intro Found. injection Found as <-. exact (conj eq_refl Stack).
-    + destruct (shadow_entry _ _) eqn:Shadow; [|discriminate].
-      intro Found. injection Found as <-. exact (conj eq_refl Shadow).
+    + destruct (shadow_entry _ _) eqn:Shadow.
+      * intro Found. injection Found as <-. exact (conj eq_refl Shadow).
+      * destruct (inferred_entry _ _) eqn:Follow; [|discriminate].
+        intro Found. injection Found as <-. exact (conj eq_refl Follow).
   - intro Found. injection Found as <-.
     apply diagnose_procedure_spec in Basic.
     unfold check_procedure in Basic. rewrite !andb_true_iff in Basic.
@@ -194,6 +202,7 @@ Definition entry_safe c sy f spec lines :=
   | StackInputs =>
       procedure_pointers (pointer_offsets f) (argument_offsets f) a lines entry
   | ShadowInputs => shadow_procedure_abi a lines entry
+  | FollowInputs => procedure_inferred a lines entry (context spec)
   end.
 
 Theorem contract_sound rounds outputs item p c sy :
@@ -212,4 +221,5 @@ Proof.
     rewrite Flags, At. exact (Local _ _ _ Layout Poll _ _ _ Here).
   - exact (proj2 (pointer_control_sound _ _ _ _ Compiled Checked)).
   - exact (proj2 (shadow_control_sound _ _ _ _ Compiled Checked)).
+  - exact (inferred_entry_sound _ _ Checked).
 Qed.

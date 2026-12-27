@@ -1,12 +1,13 @@
 (** Each accepted procedure tells its caller which inputs
     it needs. What safety guarantee can the caller rely on
-    across all three contracts?
+    across the different contracts?
 
     No attempted store may overlap the return word. Every
-    payload access needs the [[capability]] of a declared
-    pointer parameter. Its lower bound can come from an
-    argument register or, under the stack contract, from
-    the exact slot assigned to that parameter.
+    payload access needs a [[capability]]. A pointer
+    parameter can supply it in a register or a stack
+    slot. If the function follows a pointer, the proof
+    identifies the earlier slot read that gave it the
+    next capability.
 
     We prove both properties at the instruction, even if a
     byte is missing and execution stops there. On return
@@ -24,6 +25,7 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile
   Amd64AuditPointerArguments Amd64AuditPointerView Amd64AuditPointerRun
   Amd64AuditPointerCompiler Amd64AuditPointerSafety Amd64AuditShadowLayout
   Amd64AuditShadowAttempt Amd64AuditShadowRun Amd64AuditShadowABI
+  Amd64AuditShadowRoots Amd64AuditDerefGrant Amd64AuditDerefSafety
   Amd64AuditContracts Amd64AuditContractReport.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -34,7 +36,9 @@ Local Open Scope Z_scope.
     The register contract uses the ordinary memory layout.
     The stack contract protects the extra argument words.
     The shadow contract also requires storage for metadata
-    reads and a helper that preserves those bytes. *)
+    reads and a helper that preserves those bytes. When
+    the function follows a pointer, the stored lower
+    words must also denote genuine capabilities. *)
 
 Definition contract_caller c f a w rt :=
   match c with
@@ -45,6 +49,10 @@ Definition contract_caller c f a w rt :=
   | ShadowInputs =>
       well_placed a w /\ poll_contract a w rt /\
       exists storage, shadow_layout a w storage /\ shadow_poll w storage rt
+  | FollowInputs =>
+      well_placed a w /\ poll_contract a w rt /\
+      exists storage, shadow_layout a w storage /\ shadow_poll w storage rt /\
+        shadow_roots w storage
   end.
 
 Definition return_bytes w v :=
@@ -52,7 +60,11 @@ Definition return_bytes w v :=
 
 Definition contract_grant c sy f a w p n need alignment :=
   granted_by_argument sy f a w p n need alignment \/
-  (c = StackInputs /\ stack_grant sy f w p n need alignment).
+  match c with
+  | StackInputs => stack_grant sy f w p n need alignment
+  | FollowInputs => dereference_grant sy f a w p n need alignment
+  | RegisterInputs | ShadowInputs => False
+  end.
 
 Definition contract_operand c sy f a w v op :=
   forall addr n need, touches op = Operand addr n need ->
@@ -112,7 +124,7 @@ Proof.
   split; [exact Width|]. split; [exact Begin|]. split; [exact End|]. split.
   - intros ->. destruct Permission as [Allowed| [Impossible _]]; [|discriminate].
     exact (allowed_write_return _ _ _ _ (placed_call _ _ _ Layout) Allowed).
-  - intro User. destruct (Grant User) as [Reg|Stack]; [now left|right; now split].
+  - intro User. destruct (Grant User) as [Reg|Stack]; [now left|now right].
 Qed.
 
 Lemma register_safe sy f spec code :
@@ -220,6 +232,9 @@ Proof.
   - exact (register_safe _ _ _ _ Checked).
   - exact (stack_safe _ _ _ _ (pointer_entry_permissions _ _ _ _ Spec Checked)).
   - exact (shadow_safe _ _ _ _ Spec Checked).
+  - intros w rt hs (Layout & Poll & storage & Metadata & Stable & Roots).
+    exact (inferred_entry_permissions _ _ _ _ Spec Checked
+      _ _ _ Layout Poll _ Metadata Stable Roots).
 Qed.
 
 Definition contract_guarantee md outputs cs :=

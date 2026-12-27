@@ -33,6 +33,8 @@ EXTENDED = """long copy_extended(const long double *src, long double *dst) {
 }
 """
 SHADOW = "long *fetch(long **p) { return *p; }\n"
+FOLLOW = "long follow(long **p) { return **p; }\n"
+LOOKUP = "long lookup(long *p, unsigned long i) { return p[i]; }\n"
 MIXED = """long read_one(const long *p) { return *p; }
 unsigned identify(unsigned n) {
     unsigned a, b, c, d;
@@ -157,6 +159,17 @@ def main():
         assert info["pointer_words"] == [
             {"offset": 8, "part": "address"}, {"offset": 16, "part": "lower"}]
         accepted(shadow, "pizlonatedFIP1073_fetch", ["check"], "-O", contract="shadow")
+        follow = example("follow", FOLLOW)
+        denied(follow, "needs-contract", "item 0")
+        pointer, _ = accepted(follow, "pizlonatedFIP1066_follow", ["check", "check"],
+                              "-O", contract="follow")
+        lookup = example("lookup", LOOKUP)
+        for flags, scale in (([], b"imulq $8"), (["-O"], b"shlq $3")):
+            array, _ = accepted(lookup, "pizlonatedFIP2529_lookup", ["check"], *flags)
+            assert scale in array
+            code = array + pointer
+            cases = "lookup past before direct boxed missing empty other short unaligned freed wrap"
+            execute(work, "audit-pointer", code, cases)
 
         # The first procedure passes. The unmodeled instruction in the
         # second procedure must prevent printing even the first one.

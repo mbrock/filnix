@@ -122,6 +122,21 @@ def main():
     assert not invoke("compile-allocated", mixed, None, 2, contracts=True).stdout
     print("The caller sees the contract and incoming pointer words at each typed entry.")
 
+    follow = b"""func(follow, export, l, [param(p, tmp(p))], [
+        block(entry, [], [let(tmp(q), p, load(p), [tmp(p)]),
+            let(tmp(y), l, load(l), [tmp(q)])], ret(tmp(y)))
+    ]).
+    """
+    refused(follow, 4, "unproved-index", "item 0,", "pc 33")
+    report = accepted(mixed + follow, "combined", contracts=True)
+    assert [entry["contract"] for entry in report["entries"]] == [
+        "registers", "stack", "shadow", "follow"
+    ]
+    assert [(s["reason"], s["pc"]) for s in report["accesses"] if s["item"] == 3] == [
+        ("check", 14), ("check", 46)
+    ]
+    print("The fourth function follows a pointer through an authorized shadow slot.")
+
     # The first function succeeds by itself. Reject the entire file
     # when the next function contains unmodeled inline assembly.
     fixed = (HERE.parents[2] / "tests" / "filc" / "asm-fixed.ir").read_bytes()

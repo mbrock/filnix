@@ -129,6 +129,7 @@ let json_list render xs = "[" ^ String.concat "," (List.map render xs) ^ "]"
 let contract_fields f = function
   | RegisterInputs -> {|,"contract":"registers"|}
   | ShadowInputs -> {|,"contract":"shadow"|}
+  | FollowInputs -> {|,"contract":"follow"|}
   | StackInputs ->
       let word (d, part) =
         let name = match part with AddressWord -> "address" | LowerWord -> "lower" in

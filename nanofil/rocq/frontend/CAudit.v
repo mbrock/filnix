@@ -1,6 +1,7 @@
 (** A programmer can ask Nanofil for assembly whose memory
     accesses have passed a final audit. We start with the
-    tokens of a C translation unit. Parsing, lowering and
+    characters of a preprocessed file or the tokens
+    of a C translation unit. Parsing, lowering and
     optimization can all fail. We release the assembly only
     when every function passes the audit.
 
@@ -13,7 +14,8 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax.
 From Backend Require Import Asm Plan Abi Layout Emit Regs Checks Compile
   Amd64Compiled Amd64AuditCompiler Amd64AuditCompilerExplain Amd64AuditContracts
-  Amd64AuditContractReport Amd64AuditContractSafety Amd64AuditOptimized.
+  Amd64AuditContractReport Amd64AuditContractSafety Amd64AuditOptimized
+  Amd64AuditInterface Amd64AuditIsolation Amd64AuditContractIndexed.
 From Opt Require Import Opt.
 From Frontend Require Import CAst CLex CParse CTypeAst CLowerState CLowerAsm CLower.
 Import ListNotations.
@@ -58,11 +60,13 @@ Lemma basic_contracts cs start :
   extra_contract start cs = None ->
   forall item c, nth_error cs item = Some (Some c) -> c = RegisterInputs.
 Proof.
-  revert start. induction cs as [|[[| | ]|] rest IH]; intros start Basic item c At;
-    try discriminate Basic; destruct item; try discriminate At.
-  - now injection At as <-.
-  - exact (IH _ Basic _ _ At).
-  - exact (IH _ Basic _ _ At).
+  revert start. induction cs as [|[head|] rest IH]; intros start Basic item c At.
+  - destruct item; discriminate At.
+  - destruct head; try discriminate Basic.
+    destruct item.
+    + now injection At as <-.
+    + exact (IH _ Basic _ _ At).
+  - destruct item; [discriminate At|exact (IH _ Basic _ _ At)].
 Qed.
 
 (** ## From C tokens to the backend
@@ -181,4 +185,48 @@ Proof.
   intro Success.
   destruct (audited_translation _ _ _ _ _ _ _ _ _ Success) as [Translation Safe].
   split; [|exact Safe]. exists tokens. exact (conj eq_refl Translation).
+Qed.
+
+(** ## Protecting a caller's other objects
+
+    The caller may pass an arbitrary address, even one
+    inside an object it intends to keep private. Under
+    the basic contract, no instruction's memory operand
+    can reach an object unless the caller also passes a
+    capability for it. A read-only capability cannot
+    authorize a store. *)
+
+Theorem token_isolation opts levels rounds mode input md outputs cs item f :
+  audit_tokens opts levels rounds mode false input = Audited md outputs cs ->
+  nth_error md item = Some (IFunc f) ->
+  exists spec, function_interface (module_symbols md) f = Some spec /\
+    isolates (bounds spec) (output_lines outputs) (symbol spec).
+Proof.
+  intros Success At.
+  destruct (audited_translation _ _ _ _ _ _ _ _ _ Success) as (_ & Basic & Program & _).
+  destruct (contract_entries _ _ _ Program _ _ At) as (spec & code & c & Choice & _).
+  destruct (Basic _ _ Choice) as [Bad| ->]; [discriminate|].
+  exact (register_isolation _ _ _ _ _ Program At Choice).
+Qed.
+
+Theorem audited_isolation opts levels rounds mode c23 file input md outputs cs item f :
+  audit_chars opts levels rounds mode false c23 file input = Audited md outputs cs ->
+  nth_error md item = Some (IFunc f) ->
+  exists spec, function_interface (module_symbols md) f = Some spec /\
+    isolates (bounds spec) (output_lines outputs) (symbol spec).
+Proof.
+  unfold audit_chars. destruct (lex_chars file input); [|discriminate].
+  apply token_isolation.
+Qed.
+
+(** A pointer load can also read a shadow array with an
+    indexed instruction. The array and the exact slot must
+    belong to a pointer the function has permission to load. *)
+Theorem audited_indexed_reads opts levels rounds mode allow c23 file input md outputs cs :
+  audit_chars opts levels rounds mode allow c23 file input = Audited md outputs cs ->
+  indexed_contracts md outputs cs.
+Proof.
+  intro Success.
+  destruct (audited_source _ _ _ _ _ _ _ _ _ _ _ Success) as (_ & _ & Program & _).
+  exact (indexed_program _ _ _ Program).
 Qed.

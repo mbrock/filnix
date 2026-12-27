@@ -69,6 +69,19 @@ Example fifth_argument :
     Some ([Some StackInputs],[("check",19);("reused",33)]).
 Proof. vm_compute. now split. Qed.
 
+(** The first load reads the pointer at p. The
+    second load needs the capability that the first
+    one obtained from shadow memory. The ordinary
+    contract does not grant that second access. *)
+Definition follow :=
+  "long follow(long **p) { return **p; }".
+
+Example two_objects :
+  audit_text false follow = NeedsContract 0 FollowInputs /\
+  checked_sites (audit_text true follow) =
+    Some ([Some FollowInputs],[("check",14);("check",46)]).
+Proof. vm_compute. now split. Qed.
+
 (** The assembler would see a symbol version directive
     after the last function. The audited compiler refuses
     that extra text even when the function passes. *)

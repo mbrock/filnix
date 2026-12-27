@@ -118,7 +118,11 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AuditDecodedRange Amd64AuditPointerSpill Amd64AuditLoadedGuard Amd64AuditLoadedRead \
   Amd64AuditPointerSelected Amd64AuditPointerSafety Amd64AuditContracts \
   Amd64AuditContractReport Amd64AuditContractExamples Amd64AuditContractSafety \
-  Amd64AuditOptimized
+  Amd64AuditOptimized Amd64AuditDerefPlan Amd64AuditDerefCheck Amd64AuditDerefRun \
+  Amd64AuditDerefCompiler Amd64AuditDerefInfer Amd64AuditDerefExamples \
+  Amd64AuditDerefCaller Amd64AuditDerefAuthority Amd64AuditBlocked Amd64AuditDerefRuns \
+  Amd64AuditGuardArrival Amd64AuditDerefDecision Amd64AuditDerefGrant \
+  Amd64AuditDerefSafety Amd64AuditIndexed Amd64AuditIsolation Amd64AuditContractIndexed
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
