@@ -229,7 +229,8 @@ Definition set_condition (op : string) : option condition :=
     A line of the backend is a mnemonic, an optional suffix and a list
     of operands in AT&T order, with the destination last. This section
     reads a line by its shape: a suffixed line with two operands or
-    with one, and an unsuffixed line with one operand or with none. *)
+    with one, a product with three operands or an unsuffixed
+    line with one operand or with none. *)
 
 (** The function [decode_move] reads the two operands of a `mov`. A
     memory operand on the left makes the line a load, and a memory
@@ -269,6 +270,42 @@ Definition decode_wide_move (z : size) (a d : operand) : option instr :=
   | _, _, _ => None
   end.
 
+(** The emitter uses an unsigned byte for a logical shift.
+    The destination selects either 32-bit or 64-bit arithmetic. *)
+Definition decode_shift (to_left : bool) (z : size) (a d : operand) :=
+  match z, a, sized_register z d with
+  | (S32 | S64), OImm (ELit (LInt n)), Some r =>
+      if (0 <=? n) && (n <? 256) then Some (IShift to_left z n r) else None
+  | _,_,_ => None
+  end.
+
+(** The immediate product takes a register source. A 64-bit
+    product sign-extends the encoded 32-bit immediate. *)
+Definition decode_product (op : string) (z : size) (a b d : operand) :=
+  match z, a, sized_register z b, sized_register z d with
+  | (S32 | S64), OImm (ELit (LInt n)), Some src, Some dst =>
+      if String.eqb op "imul" && immediate_fits z n
+      then Some (IMulImm z n src dst) else None
+  | _,_,_,_ => None
+  end.
+
+(** The narrow address calculation takes a 64-bit base
+    register. It writes the low 32 bits of the sum. *)
+Definition decode_lea32 z a d :=
+  match z, memory_operand a, sized_register S32 d with
+  | S32, Some addr, Some dst => Some (ILea32 addr dst)
+  | _,_,_ => None
+  end.
+
+(** The integer selector moves a 64-bit register when
+    the condition holds. A memory source would require
+    a read even when the condition fails. *)
+Definition decode_cmov c z a d :=
+  match z, sized_register S64 a, sized_register S64 d with
+  | S64, Some src, Some dst => Some (ICmov c src dst)
+  | _,_,_ => None
+  end.
+
 (** The function [decode_two] reads a suffixed instruction with a
     source and a destination: a move, a binary operation or an
     extending move. For a memory source the mnemonic determines how
@@ -276,6 +313,10 @@ Definition decode_wide_move (z : size) (a d : operand) : option instr :=
 Definition decode_two (op : string) (z : size) (a d : operand) : option instr :=
   if String.eqb op "mov" then decode_move z a d
   else if String.eqb op "movabs" then decode_wide_move z a d
+  else if String.eqb op "shr" then decode_shift false z a d
+  else if String.eqb op "shl" then decode_shift true z a d
+  else if String.eqb op "lea" then decode_lea32 z a d
+  else if String.eqb op "cmovne" then decode_cmov CondNE z a d
   else
     match binary_named op, extension_named op with
     | Some o, _ =>
@@ -336,6 +377,7 @@ Definition decode_line (l : line) : option instr :=
   match l with
   | Ins op (Some suffix) os =>
       match suffix_size suffix, os with
+      | Some z, [a; b; d] => decode_product op z a b d
       | Some z, [a; d] => decode_two op z a d
       | Some z, [d] => decode_one op z d
       | _, _ => None

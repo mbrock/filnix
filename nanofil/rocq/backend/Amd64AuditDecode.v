@@ -123,7 +123,7 @@ Definition register_moves := ["mov";"movzb";"movsb";"movzw";"movsw";"movsl"].
 
 Definition audit_arithmetic name :=
   existsb (String.eqb name)
-    (register_moves ++ ["movabs";"add";"sub";"and";"or";"xor";"cmp";"test"]).
+    (register_moves ++ ["movabs";"add";"sub";"and";"or";"xor";"cmp";"test";"shl";"shr";"cmovne"]).
 
 (** A register can receive a value, a computed address or a
     linked symbol. Extending moves read the width of the source.
@@ -140,6 +140,8 @@ Definition audit_to_register name suffix src dst :=
         | Some a, Some r => Some (Lea a r)
         | _, _ => None
         end
+      else if String.eqb name "lea" && String.eqb suffix "l" then
+        audit_plain name suffix src (OReg dst)
       else None
   | OMemIndex d b i =>
       match memory_operand (OMem d b), sized_register S64 (OReg i),
@@ -203,6 +205,7 @@ Definition audit_one name suffix arg :=
     helpers that can return. *)
 Definition audit_target name arg :=
   match arg with
+  | OReg r => option_map Ordinary (decode_bare name [OReg r])
   | OPlt (LSym sym) =>
       if String.eqb name "call" then
         Some (if String.eqb sym "filc_optimized_access_check_fail" then Fail else Invoke sym)
@@ -221,8 +224,14 @@ Definition audit_decode (l : line) : option opcode :=
       else if String.eqb name "ret" then Some Return else None
   | Ins name None [arg] => audit_target name arg
   | Ins name (Some suffix) [arg] => audit_one name suffix arg
-  | Ins name (Some suffix) [src;OReg dst] => audit_to_register name suffix src dst
-  | Ins name (Some suffix) [src;OMem d b] => audit_to_memory name suffix src d b
+  | Ins name (Some suffix) [_;_;_] =>
+      if String.eqb name "imul" then option_map Ordinary (decode_line l) else None
+  | Ins name (Some suffix) [src;dst] =>
+      match dst with
+      | OReg r => audit_to_register name suffix src r
+      | OMem d b => audit_to_memory name suffix src d b
+      | _ => None
+      end
   | _ => None
   end.
 

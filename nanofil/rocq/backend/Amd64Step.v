@@ -11,7 +11,8 @@
     the other members of the same families: moves and extending moves,
     loads and stores through a base register, two-operand arithmetic and
     logic, negation and complement, `setcc`, sign extension of the
-    accumulator, and division.
+    accumulator, immediate shifts and products, address
+    calculations and division.
 
     An instruction form outside the model does not execute as a
     no-operation. The function [step] returns the fault [Unmodeled]
@@ -101,8 +102,16 @@ Inductive instr : Type :=
   (* `setcc`: writes 1 or 0 to the low byte of d *)
 | IExtend (z : size)
   (* `cltd`, `cqto`: fills the z part of `%rdx` with the sign of the z part of `%rax` *)
-| IDivide (sg : bool) (z : size) (c : gpr).
+| IDivide (sg : bool) (z : size) (c : gpr)
   (* `idiv` when sg holds and `div` otherwise: divides `%rdx`:`%rax` by the z part of c *)
+| IShift (left : bool) (z : size) (count : Z) (d : gpr)
+  (* A logical shift reads and updates the destination. *)
+| IMulImm (z : size) (n : Z) (src d : gpr)
+  (* A signed product reads the source before writing its low half. *)
+| ILea32 (a : address) (d : gpr)
+  (* The address calculation does not access memory. *)
+| ICmov (c : condition) (src d : gpr).
+  (* A conditional move selects between two 64-bit registers. *)
 
 (** ## Outcomes
 
@@ -263,6 +272,32 @@ Definition binary_writes (o : binary) : bool :=
   | BAdd | BSub | BAnd | BOr | BXor => true
   end.
 
+(** A logical shift uses only the low five count bits
+    for a 32-bit operand and the low six for a 64-bit one.
+    A masked count of zero keeps every flag. For a nonzero
+    count, the last bit shifted out becomes the carry flag.
+    Only a one-bit shift defines overflow. *)
+Definition shift_flags (left : bool) z x count result (f : flag) :=
+  let carry := Z.testbit x (if left then size_bits z - count else count - 1) in
+  if count =? 0 then Keep else
+  match f with
+  | CF => Defined carry
+  | OF =>
+      if count =? 1 then
+        Defined (if left then xorb (sign_bit z result) carry else sign_bit z x)
+      else Undefined
+  | _ => logic_flags z result f
+  end.
+
+(** The signed product sets carry and overflow together.
+    Both flags report whether the full product fits in the
+    destination. The remaining flags are undefined. *)
+Definition imul_flags z product (f : flag) :=
+  match f with
+  | CF | OF => Defined (negb (fits_signed z product))
+  | _ => Undefined
+  end.
+
 (** The function [step] executes the instruction i in the state s,
     taking the value of every flag that i leaves undefined from the
     havoc h. An extending move whose source is not narrower than its
@@ -332,6 +367,25 @@ Definition step (h : havoc) (i : instr) (s : machine) : outcome :=
           | None => Fault DivideError
           end
       end
+  | IShift to_left z n d =>
+      match z with
+      | S32 | S64 =>
+          let x := get_reg z d s in
+          let count := n mod size_bits z in
+          let v := if to_left then wrap z (Z.shiftl x count) else Z.shiftr x count in
+          Next (set_flags h (shift_flags to_left z x count v) (set_reg z d v s))
+      | _ => Fault Unmodeled
+      end
+  | IMulImm z n src d =>
+      match z with
+      | S32 | S64 =>
+          let product := signed_at z (get_reg z src s) * signed_at z n in
+          Next (set_flags h (imul_flags z product) (set_reg z d product s))
+      | _ => Fault Unmodeled
+      end
+  | ILea32 a d => Next (set_reg S32 d (effective_address a s) s)
+  | ICmov c src d =>
+      Next (if condition_holds c (flags s) then set_reg S64 d (get_reg S64 src s) s else s)
   end.
 
 (** ## Sequences
@@ -514,7 +568,8 @@ Qed.
 Definition writes (i : instr) : list gpr :=
   match i with
   | IMov _ _ d | ILoad _ _ d | IMovzx _ _ _ d | IMovsx _ _ _ d | IUnary _ _ d
-  | ILoadExt _ _ _ _ d | ISet _ d => [d]
+  | ILoadExt _ _ _ _ d | ISet _ d | IShift _ _ _ d | IMulImm _ _ _ d | ILea32 _ d
+  | ICmov _ _ d => [d]
   | IStore _ _ _ => []
   | IBinary o _ _ d => if binary_writes o then [d] else []
   | IExtend _ => [RDX]

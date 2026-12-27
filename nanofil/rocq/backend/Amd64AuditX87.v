@@ -191,6 +191,10 @@ Proof.
   - destruct z; try discriminate; unchanged_word_stack.
   - destruct z; try discriminate;
       destruct (divide_words _ _ _ _ _); try discriminate; unchanged_word_stack.
+  - destruct z; try discriminate; unchanged_word_stack.
+  - destruct z; try discriminate; unchanged_word_stack.
+  - unchanged_word_stack.
+  - destruct (condition_holds _ _); unchanged_word_stack.
 Qed.
 
 Local Ltac keep_stack Known Depth Step :=

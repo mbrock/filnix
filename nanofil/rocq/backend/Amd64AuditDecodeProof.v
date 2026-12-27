@@ -98,8 +98,14 @@ Proof.
       cbn [register_moves In] in Occurs.
       repeat destruct Occurs as [<-|Occurs]; try contradiction.
       all: intros [] rt h s; repeat split.
-    + destruct (String.eqb name "lea" && String.eqb suffix "q") eqn:Lea;
-        [|intros op H; discriminate H].
+    + destruct (String.eqb name "lea" && String.eqb suffix "q") eqn:Lea.
+      2: { destruct (String.eqb name "lea" && String.eqb suffix "l") eqn:Narrow;
+             [|intros op H; discriminate H].
+           apply andb_true_iff in Narrow as [A B]. apply String.eqb_eq in A as ->.
+           apply String.eqb_eq in B as ->. intros op H rt h s.
+           unfold audit_plain in H. cbn [procedure_step]. unfold flow_step.
+           cbn [check_step]. destruct (decode_line _) as [i|] eqn:Dec; [|discriminate].
+           injection H as <-. cbn [audit_step extra_step]. destruct (step h i s); reflexivity. }
       apply andb_true_iff in Lea as [A B]. apply String.eqb_eq in A as ->.
       apply String.eqb_eq in B as ->. intro op.
       destruct (memory_operand _) as [a|] eqn:Addr; [|discriminate].
@@ -253,11 +259,36 @@ Proof.
   end.
 Qed.
 
+(** A conditional byte move always begins with the letter
+    [s]. Knowing that letter rules out the special forms of
+    control transfer in the procedure runner. *)
+Local Lemma set_name name c :
+  set_condition name = Some c -> exists tail, name = String "s"%char tail.
+Proof.
+  unfold set_condition. destruct name as [|ch tail]; [discriminate|].
+  cbn [String.prefix].
+  destruct (ascii_dec "s"%char ch) as [<-|]; [|discriminate].
+  intros _. now exists tail.
+Qed.
+
+Local Lemma set_sound name r :
+  agrees (Ins name None [OReg r]) (option_map Ordinary (decode_bare name [OReg r])).
+Proof.
+  intros op. cbn [decode_bare].
+  destruct (set_condition name) as [c|] eqn:Name; [|discriminate].
+  destruct (sized_register S8 (OReg r)) as [reg|] eqn:Reg; [|discriminate].
+  intro H. injection H as <-. intros rt h s.
+  destruct (set_name _ _ Name) as [tail ->].
+  cbn [procedure_step]. unfold flow_step. cbn [check_step decode_line decode_bare].
+  now rewrite Name,Reg.
+Qed.
+
 Local Lemma target_sound name arg :
   agrees (Ins name None [arg]) (audit_target name arg).
 Proof.
   destruct arg as [| | | | | | |[n|sym]| | |[[n|target]|x y]| ]; cbn [audit_target];
     try solve [intros op H; discriminate H].
+  - apply set_sound.
   - destruct (String.eqb name "call") eqn:Call.
     + apply String.eqb_eq in Call as ->. intros op H. injection H as <-.
       intros rt h s. cbn [procedure_step].
@@ -280,9 +311,15 @@ Proof.
   destruct l as [| |name [suffix|] args|]; try discriminate.
   - destruct args as [|src [|dst rest]]; [discriminate| |].
     + intro H. exact (one_sound _ _ _ _ H rt h s).
-    + destruct dst, rest; try discriminate.
-      * intro H. exact (to_register_sound _ _ _ _ _ H rt h s).
-      * intro H. exact (to_memory_sound _ _ _ _ _ _ H rt h s).
+    + destruct rest as [|third [|extra rest]]; try discriminate.
+      * destruct dst; try discriminate.
+        -- intro H. exact (to_register_sound _ _ _ _ _ H rt h s).
+        -- intro H. exact (to_memory_sound _ _ _ _ _ _ H rt h s).
+      * cbn [audit_decode]. destruct (String.eqb name "imul") eqn:Name; [|discriminate].
+        apply String.eqb_eq in Name as ->.
+        destruct (decode_line _) as [i|] eqn:Dec; [|discriminate].
+        intro H. injection H as <-. cbn [procedure_step]. unfold flow_step. cbn [check_step].
+        rewrite Dec. cbn [audit_step extra_step]. destruct (step h i s); reflexivity.
   - destruct args as [|arg [|extra rest]]; [| |discriminate].
     + cbn [audit_decode]. destruct (String.eqb name "leave") eqn:Leave.
       * apply String.eqb_eq in Leave as ->. intro H. injection H as <-. reflexivity.

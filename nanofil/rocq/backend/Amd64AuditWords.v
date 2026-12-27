@@ -55,7 +55,7 @@ Lemma store_origin_sound s v t a op addr d width :
 Proof.
   intros Valid Stored Touch At o Wide Known. rewrite <- At.
   destruct op as [i| | | | | | | | | | | | | | | |]; try discriminate Known.
-  - destruct i as [| | |z src target| | | | | | |]; try discriminate Known.
+  - destruct i as [| | |z src target| | | | | | | | | | |]; try discriminate Known.
     destruct z; try discriminate Known. injection Touch as <- _.
     exact (eq_trans Stored (holds_reg _ _ _ Valid src o Known)).
   - injection Touch as <- _.

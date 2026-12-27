@@ -80,6 +80,10 @@ Proof.
   - destruct z; try discriminate; register_step.
   - destruct z; try discriminate;
       destruct (divide_words _ _ _ _ _); try discriminate; register_step.
+  - destruct z; try discriminate; register_step.
+  - destruct z; try discriminate; register_step.
+  - register_step.
+  - destruct (condition_holds _ _); register_step.
 Qed.
 
 (** ## The procedure instructions

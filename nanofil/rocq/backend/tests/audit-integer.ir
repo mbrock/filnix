@@ -1,0 +1,27 @@
+% A scaled index reaches the load with no known arithmetic origin.
+% The emitted checks must cover the address that the addition produced.
+func(scaled_shift, export, l, [param(p, tmp(ptr)), param(l, tmp(index))], [
+    block(entry, [], [
+        let(tmp(offset), l, shl, [tmp(index), const(3)]),
+        let(tmp(x), p, add, [tmp(ptr), tmp(offset)]),
+        let(tmp(v), l, load(l), [tmp(x)])
+    ], ret(tmp(v)))
+]).
+func(scaled_product, export, l, [param(p, tmp(ptr)), param(l, tmp(index))], [
+    block(entry, [], [
+        let(tmp(offset), l, mul, [tmp(index), const(8)]),
+        let(tmp(x), p, add, [tmp(ptr), tmp(offset)]),
+        let(tmp(v), l, load(l), [tmp(x)])
+    ], ret(tmp(v)))
+]).
+func(compare_parts, export, w, [param(l, tmp(x)), param(w, tmp(y))], [
+    block(entry, [], [
+        let(tmp(hi), l, shr, [tmp(x), const(32)]),
+        let(tmp(a), w, copy, [tmp(hi)]),
+        let(tmp(b), w, shr, [tmp(y), const(8)]),
+        let(tmp(c), w, mul, [tmp(b), const(3)]),
+        let(tmp(d), w, add, [tmp(a), const(1)]),
+        let(tmp(less), w, cmp(slt, w), [tmp(c), tmp(d)]),
+        let(tmp(v), w, select, [tmp(less), tmp(a), tmp(b)])
+    ], ret(tmp(v)))
+]).

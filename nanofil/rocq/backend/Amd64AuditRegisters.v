@@ -136,7 +136,7 @@ Local Lemma tracked_result_sound h i v t a s depth dst value :
   forall o, value = Some o -> get_reg S64 dst t = word_of s o.
 Proof.
   intros Valid Step Inside Limit Tracked.
-  destruct i as [z src r|z addr r| | | | |op z src r| | | |]; try discriminate Tracked.
+  destruct i as [z src r|z addr r| | | | |op z src r| | | | | | | |]; try discriminate Tracked.
   - destruct z,src; try discriminate Tracked. injection Tracked as <- <-.
     split; [reflexivity|]. intros o Known. injection Step as <-.
     rewrite get_set_reg_same by reflexivity. cbn [source_value].
@@ -314,7 +314,7 @@ Local Lemma tracked_nonload i a b :
   tracked_result i a = tracked_result i b.
 Proof.
   intros NotLoad Equal.
-  destruct i as [z src r|z addr r| | | | |op z src r| | | |]; try reflexivity.
+  destruct i as [z src r|z addr r| | | | |op z src r| | | | | | | |]; try reflexivity.
   - destruct z,src; cbn [tracked_result]; now try rewrite Equal.
   - destruct z; try reflexivity. exact (False_rect _ (NotLoad addr r eq_refl)).
   - destruct op; try reflexivity; destruct z,src; cbn [tracked_result]; now try rewrite Equal.

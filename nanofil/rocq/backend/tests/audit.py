@@ -92,6 +92,19 @@ def main():
     assert x87["entries"][2]["capability_registers"] == ["%rcx", "%r9"]
     print("Assembly matches ordinary output and access maps match emitted lines.")
 
+    integers = HERE / "audit-integer.ir"
+    branches = HERE.parents[2] / "tests" / "filc" / "branches.ir"
+    for mode in ("reference", "combined"):
+        assert len(accepted(branches, mode)["entries"]) == 4
+        report = accepted(integers, mode)
+        assert [site["reason"] for site in report["accesses"]] == ["check", "check"]
+        lines = invoke("compile-audited", integers, mode).stdout.splitlines()
+        names = {line.split()[0] for line in lines if line.strip()}
+        assert {b"shlq", b"shrq", b"shrl", b"imull", b"imulq", b"leal", b"setl", b"cmovneq"} <= names
+    dynamic = integers.read_bytes().replace(b"tmp(index), const(3)", b"tmp(index), tmp(index)")
+    refused(dynamic, 4, "unsupported-instruction", "shlq %cl")
+    print("Both scaled loads need a check and the unmodeled variable shift is refused.")
+
     mixed = (HERE / "audit-lookup.ir").read_bytes() + (HERE / "audit-inputs.ir").read_bytes()
     refused(mixed, 4, "outside-frame", "item 1,", "pc 15")
     report = accepted(mixed, "combined", contracts=True)
