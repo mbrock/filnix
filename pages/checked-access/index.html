@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What does it take to store one pointer? · Filnix</title>
+<meta name="description" content="Step through nanofil’s AMD64 instructions for a checked store and load. Rocq computes the registers, memory words and calls at each step.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="access.css">
+<script src="traces.js" defer></script>
+<script src="trace.js" defer></script>
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">A checked pointer store</span></nav>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64Walkthrough.html">Rocq source</a></span>
+</div></div>
+<main class="page-frame access">
+<h1>What does it take to store one pointer?</h1>
+<p class="intro">In nanofil, <code>*p = v</code> writes the lower bound of <code>v</code> to a shadow array, then its address to the object. We’ve stopped between the writes. <strong>Step forward</strong> to finish the store and follow the load that reads it back.</p>
+
+<noscript><p>JavaScript lets you step through the recorded executions. You can also read <a href="#explanation">how the two writes work</a> below.</p></noscript>
+<section id="player" aria-label="Recorded AMD64 execution" hidden>
+  <div class="setup">
+    <label class="picker">Destination
+      <select id="destination">
+        <option value="InBounds">In bounds</option>
+        <option value="PastEnd">One past the end</option>
+        <option value="Misaligned">Misaligned</option>
+        <option value="NoLower">No lower bound</option>
+        <option value="ReadOnly">Read-only object</option>
+        <option value="AfterFree">After free</option>
+      </select>
+    </label>
+    <div class="options">
+      <label><input id="present" type="checkbox"> Shadow already exists</label>
+      <label><input id="marking" type="checkbox" checked> GC is marking</label>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="buttons">
+      <button id="restart" title="Return to the initial state">Start</button>
+      <button id="back" title="One instruction back">Back</button>
+      <button id="next" title="One instruction forward">Step <span aria-hidden="true">→</span></button>
+    </div>
+    <input type="range" id="position" min="0" value="0" aria-label="Executed instructions">
+    <output id="count" for="position"></output>
+  </div>
+  <div id="stops" role="group" aria-label="Jump to a point in this run"></div>
+  <div class="explanation" aria-live="polite" aria-atomic="true">
+    <h2 id="stage"></h2>
+    <p id="note"></p>
+    <code id="current"></code>
+  </div>
+
+  <div class="view">
+    <div class="memory">
+      <div class="inputs"><span>Destination <code id="ptr"></code></span><span id="bounds"></span></div>
+      <table class="words">
+        <caption class="sr-only">Pointer words after the selected instruction</caption>
+        <thead><tr><th></th><th scope="col">Address</th><th scope="col">Lower bound</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Value <code>v</code></th><td id="vAddr"></td><td id="vLower"></td></tr>
+          <tr class="heap"><th scope="row">Memory</th>
+            <td id="primary"><span></span><small>at 8200</small></td>
+            <td id="shadow"><span></span><small></small></td></tr>
+          <tr><th scope="row">Load result</th>
+            <td id="outAddr"><span></span><small>at 4072</small></td>
+            <td id="outLower"><span></span><small>at 4048</small></td></tr>
+        </tbody>
+      </table>
+      <div class="call-area">
+        <h3>Runtime calls</h3>
+        <ol id="calls"></ol>
+      </div>
+    </div>
+    <div class="machine">
+      <div class="machine-title"><h3>Emitted AMD64</h3><span id="line"></span></div>
+      <div id="listing" role="list" aria-label="Nearby assembly lines"></div>
+      <dl id="registers" aria-label="Scratch registers"></dl>
+    </div>
+  </div>
+</section>
+<div class="reading" id="explanation">
+  <h2>Why are the two words so far apart?</h2>
+  <p>The destination object starts at <code>8192</code> and has room for two eight-byte pointers. The second one starts at <code>8200</code>. Adding another eight bytes per pointer for its lower bound would change the layout that C expects. Instead, the object header points to a parallel array. The compiler uses the same offset in both places.</p>
+  <figure>
+    <img src="offset.svg" width="640" height="226" alt="The second word of the object at 8192 is at 8200. The second word of its shadow array at 12288 is at 12296. Both use an offset of eight bytes.">
+    <figcaption>After the store, the two highlighted words describe the same pointer. Its address is eight bytes into a different object, whose lower bound is 24576.</figcaption>
+  </figure>
+  <p>Look at lines 42 and 43. There is a moment when the shadow entry is new and the address is old. This example uses an ordinary store. A reader racing with it could see mismatched words. Nanofil uses a <a href="../nanofil/rocq/rocq-backend-Amd64AtomicPair.html">different path for atomic operations</a>.</p>
+
+  <h2>What could stop the store?</h2>
+  <p>Try <strong>One past the end</strong>. The check subtracts the access width from the upper bound. The last legal start is <code>8208 − 8 = 8200</code>. An address of <code>8208</code> fails the unsigned comparison on line 11. Now try <strong>After free</strong>. The upper bound has fallen to <code>8192</code>, so the same comparison rejects the original address.</p>
+  <p>With a <strong>read-only object</strong>, the address still fits. The test on the header flags turns the write away. The misaligned address passes both tests and fails on its low three bits. Each rejected run ends at the branch to the failure handler, before either helper runs or either word changes.</p>
+
+  <h2>What survives a call?</h2>
+  <p>Start in bounds with no shadow array and marking enabled. The first helper supplies an array. The second tells the collector about the lower bound we are going to store. Turn each option on and off to see which instructions disappear from the run.</p>
+  <p>In these traces the helpers overwrite scratch registers with <code>3</code>, except where a helper returns a value. Watch the compiler save the array address on the stack, then reload it and the operands before it writes either word. The <a href="../nanofil/rocq/rocq-backend-Amd64RoundTripWitness.html#sample_round_trip">round-trip proof</a> allows every scratch-register choice in the model.</p>
+
+  <h2>What did Rocq check?</h2>
+  <p>The <a href="../nanofil/rocq/rocq-backend-Amd64Walkthrough.html#walkthrough">walkthrough</a> runs each prefix of the assembly that nanofil emits for this store and load. The slider replays the resulting observations. Labels and instructions that a branch skips take no steps. A highlighted word or register changed at this step.</p>
+  <p>Rocq proves that the <a href="../nanofil/rocq/rocq-backend-Amd64Walkthrough.html#walkthrough_result">successful runs recover both words</a> in registers and in the destination slots. It also checks <a href="../nanofil/rocq/rocq-backend-Amd64Walkthrough.html#walkthrough_rejected">which words stay unchanged on rejection</a>. The <a href="../nanofil/rocq/rocq-backend-Amd64RoundTrip.html#pointer_round_trip_correct">general theorem</a> states what must hold about memory, the frame and the runtime helpers. It reasons about one thread executing assembly in a model. The implementations of the helpers and the translation to machine bytes remain outside this proof.</p>
+  <p>For the connection to the IR, see <a href="../nanofil/rocq/rocq-backend-Amd64Pair.html#pointer_store_pair">how the compiler fuses a check with a store</a> and <a href="../nanofil/rocq/rocq-backend-Amd64AllocatedFailure.html#allocated_rejected_access">how a failed check reaches the reporter</a>.</p>
+</div>
+</main>
+</body>
+</html>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>A pointer has two words.</title>
+  <rect width="720" height="720" fill="#192529"/>
+  <g font-family="DM Mono, monospace">
+    <text x="60" y="134" font-size="78" fill="#fff">*p = v;</text>
+    <path d="M57 192H663" stroke="#5d696b" stroke-width="2"/>
+    <g font-size="44" fill="#eff3ed">
+      <text x="60" y="278">movq %rsi,</text><text x="60" y="338">(%rdx,%r8)</text>
+      <text x="60" y="503">movq %r9,</text><text x="60" y="563">(%rax)</text>
+    </g>
+    <rect x="419" y="238" width="244" height="124" rx="8" fill="#bcf2dc"/>
+    <rect x="419" y="463" width="244" height="124" rx="8" fill="none" stroke="#bcf2dc" stroke-width="4"/>
+    <g font-size="60" text-anchor="middle">
+      <text x="541" y="320" fill="#192529">24576</text>
+      <text x="541" y="545" fill="#bcf2dc">24584</text>
+    </g>
+  </g>
+  <g font-family="Public Sans, Helvetica, Arial, sans-serif" font-size="32" fill="#f3f1e8" text-anchor="middle">
+    <text x="541" y="408">Lower bound</text>
+    <text x="541" y="633">Address</text>
+  </g>
+</svg>

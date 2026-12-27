@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="226" viewBox="0 0 640 226" role="img" aria-labelledby="title description">
+  <title id="title">One offset selects both words.</title>
+  <desc id="description">At offset eight the object holds 24584 and the shadow holds 24576.</desc>
+  <defs>
+    <pattern id="stripes" width="10" height="10" patternUnits="userSpaceOnUse">
+      <path d="M0 10 10 0" stroke="#ded8ce" stroke-width="2"/>
+    </pattern>
+    <g id="row">
+      <rect x="138" width="211" height="54" rx="3" fill="url(#stripes)" stroke="#d4cfc5"/>
+      <rect x="357" width="267" height="54" rx="3" fill="#bcf2dc" stroke="#08625f" stroke-width="2"/>
+    </g>
+  </defs>
+  <rect width="640" height="226" rx="5" fill="#fcfbf8"/>
+  <use href="#row" y="46"/>
+  <use href="#row" y="146"/>
+  <g font-family="Public Sans, Helvetica, Arial, sans-serif" font-weight="700" font-size="21" fill="#192529">
+    <text x="20" y="80">Object</text>
+    <text x="20" y="180">Shadow</text>
+  </g>
+  <g font-family="DM Mono, monospace" font-size="21" fill="#485756">
+    <text x="138" y="34">8192</text><text x="357" y="34">8192 + 8 = 8200</text>
+    <text x="138" y="134">12288</text><text x="357" y="134">12288 + 8 = 12296</text>
+    <g fill="#064e4b" font-size="28" text-anchor="middle">
+      <text x="490" y="82">24584</text>
+      <text x="490" y="182">24576</text>
+    </g>
+  </g>
+</svg>
