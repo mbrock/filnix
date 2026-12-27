@@ -409,6 +409,7 @@ Amd64AuditX87.v
 Amd64AuditX87Examples.v
 Amd64AuditInteger.v
 Amd64AuditScale.v
+Amd64AuditArithmetic.v
 Amd64AuditCompiler.v
 Amd64AuditExplain.v
 Amd64AuditExplainExamples.v

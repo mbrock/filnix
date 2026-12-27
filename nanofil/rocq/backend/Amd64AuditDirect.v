@@ -85,7 +85,7 @@ Proof.
   intros Layout Seen Known Convention Test.
   split; [exact (convention_sound _ _ _ _ _ Layout Known Convention)|].
   unfold direct_check in Test.
-  destruct (touches op) as [|addr width need| |]; try discriminate.
+  destruct (touches op) as [|addr width need| | |]; try discriminate.
   destruct (known_reg (words k) RCX) as [[root d]|] eqn:Lower; [|discriminate].
   destruct ((d =? 0) && supplied a root) eqn:Root; [|discriminate].
   rewrite andb_true_iff, Z.eqb_eq, supplied_spec in Root. destruct Root as [-> Root].

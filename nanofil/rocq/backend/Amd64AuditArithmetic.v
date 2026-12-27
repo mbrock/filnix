@@ -1,0 +1,115 @@
+(** A register allocator can spill a word and later add
+    it directly from the frame. The arithmetic instruction
+    now needs the same permission to read eight bytes as
+    an explicit load. A missing byte stops execution.
+
+    We also check the integer instructions used to select
+    branches and switch cases. Their results can affect
+    a subsequent address or whether control reaches it. *)
+
+From Stdlib Require Import List String Bool ZArith.
+From Nanofil Require Import Maps Syntax.
+From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Flow Amd64Procedure Amd64AuditWorld Amd64AuditDecode
+  Amd64AuditDecodeProof Amd64AuditEffect Amd64AuditABIRun.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+(** ## Arithmetic with a spilled word
+
+    The procedure runner reads the old destination and
+    the word at the effective address. The result replaces
+    the destination and all of memory stays unchanged. *)
+
+Theorem spilled_arithmetic rt h l s subtract addr dst :
+  audit_decode l = Some (Ordinary (IReadArithmetic subtract addr dst)) ->
+  procedure_step rt h l s =
+    let p := effective_address addr s in
+    if accessible S64 p s then
+      let x := get_reg S64 dst s in
+      let y := read_at S64 (bytes s) p in
+      let op := if subtract then BSub else BAdd in
+      Some (Continue None, set_flags h (binary_flags op S64 x y)
+        (set_reg S64 dst (binary_value op S64 x y) s))
+    else None.
+Proof.
+  intro Decode. rewrite (audit_decode_sound rt h _ _ s Decode).
+  cbn [audit_step step]. destruct (accessible _ _ _); reflexivity.
+Qed.
+
+Theorem spilled_frame rt h l s t act subtract addr dst :
+  audit_decode l = Some (Ordinary (IReadArithmetic subtract addr dst)) ->
+  procedure_step rt h l s = Some (act,t) ->
+  accessible S64 (effective_address addr s) s = true /\
+  act = Continue None /\ bytes t = bytes s /\ mapped t = mapped s /\ x87 t = x87 s /\
+  forall r, r <> dst -> regs t r = regs s r.
+Proof.
+  intro Decode. rewrite (spilled_arithmetic rt h _ _ _ _ _ Decode).
+  cbv zeta. destruct (accessible _ _ _) eqn:Ok; [|discriminate].
+  intro Step. injection Step as <- <-. repeat split.
+  intros r Different. rewrite regs_set_flags, regs_set_reg_other by assumption. reflexivity.
+Qed.
+
+Example spilled_lines :
+  audit_decode (ins "add" "q" [mem (-8) "rbp";reg "rbx"]) =
+    Some (Ordinary (IReadArithmetic false (mkAddress RBP (-8)) RBX)) /\
+  audit_decode (ins "sub" "q" [mem (-8) "rbp";reg "rbx"]) =
+    Some (Ordinary (IReadArithmetic true (mkAddress RBP (-8)) RBX)) /\
+  (forall subtract a d,
+    touches (Ordinary (IReadArithmetic subtract a d)) = Operand a 8 Read).
+Proof. vm_compute. repeat split. Qed.
+
+(** ## Frame boundaries
+
+    The prologue reserves two words below the saved frame
+    pointer. The caller also grants read access to the
+    return word. A read one byte beyond either boundary
+    must fail. *)
+
+Local Definition read_spill name offset :=
+  audit_abi 2 (CallBounds 24 [])
+    [Label (LSym "start");ins "push" "q" [reg "rbp"];
+     ins "mov" "q" [reg "rsp";reg "rbp"];
+     ins "sub" "q" [imm 16;reg "rsp"];
+     ins "mov" "q" [reg "rdx";mem (-8) "rbp"];
+     ins name "q" [mem offset "rbp";reg "rax"];
+     ins0 "leave" [];ins0 "ret" []] "start"
+    (mkCtx "frame" nm_empty nm_empty 0 0 nm_empty).
+
+Example spill_limits :
+  map (read_spill "add") [-17;-16;-8;8;9] = [false;true;true;true;false] /\
+  map (read_spill "sub") [-17;-16;-8;8;9] = [false;true;true;true;false].
+Proof. vm_compute. split; reflexivity. Qed.
+
+(** ## Integer operand sizes
+
+    A register product and a signed shift use the width
+    of the destination. An indexed address uses two full
+    registers before truncating to the low 32 bits. *)
+
+Example arithmetic_lines :
+  map audit_decode
+    [ins "sar" "l" [imm 1;reg "r10d"];ins "imul" "q" [reg "rcx";reg "r10"];
+     ins "lea" "l" [OMemIndex (LInt 0) "r13" "rbx";reg "r10d"];
+     ins "neg" "l" [reg "edx"];ins0 "cltd" [];ins "idiv" "l" [reg "ecx"]] =
+  map (fun i => Some (Ordinary i))
+    [ISar S32 1 R10; IMulReg S64 RCX R10; ILeaIndex32 (mkAddress R13 0) RBX R10;
+     IUnary UNeg S32 RDX; IExtend S32; IDivide true S32 RCX].
+Proof. vm_compute. reflexivity. Qed.
+
+Example refused_arithmetic :
+  map audit_decode
+    [ins "sar" "q" [imm 256;reg "rax"];ins "sar" "l" [imm 1;reg "rax"];
+     ins "imul" "l" [reg "rax";reg "eax"];ins "imul" "q" [mem 0 "rcx";reg "rax"];
+     ins "lea" "l" [OMemIndex (LInt 0) "rax" "rsp";reg "eax"];
+     ins "lea" "l" [OMemIndex (LInt 0) "eax" "rcx";reg "eax"];
+     ins "add" "l" [mem 0 "rax";reg "ebx"];ins "sub" "q" [reg "rax";mem 0 "rbx"];
+     ins "neg" "q" [mem 0 "rax"];ins "idiv" "l" [mem 0 "rax"]] = repeat None 10.
+Proof. vm_compute. reflexivity. Qed.
+
+Example division_by_zero rt h :
+  procedure_step rt h (ins "idiv" "l" [reg "ecx"])
+    (mkMachine (fun _ => 0) (fun _ => false) (fun _ => 0) (fun _ => false)) = None.
+Proof. reflexivity. Qed.

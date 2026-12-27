@@ -49,7 +49,7 @@ Definition refusal_at a k kind start width need alignment :=
 Definition explain_permission a k op : option refusal :=
   if convention k op then
     match touches op with
-    | IndexedRead a index => Some (UnprovedIndex a index)
+    | IndexedRead a index | IndexedWrite a index => Some (UnprovedIndex a index)
     | Operand addr width need =>
         let kind := area_of addr in
         let al := alignment_of op in
@@ -70,8 +70,8 @@ Lemma permission_explained a k op :
 Proof.
   unfold explain_permission, permission, check_operand.
   destruct (convention k op); [|split; [discriminate|intros (? & Bad); discriminate]].
-  destruct (touches op) as [|addr width need| |]; try solve [split; auto; eauto].
-  2: split; [discriminate|intros (? & Bad); discriminate].
+  destruct (touches op) as [|addr width need| | |]; try solve [split; auto; eauto].
+  2,3: split; [discriminate|intros (? & Bad); discriminate].
   destruct (address_origin _ _) as [start|]; [|split; [discriminate|intros (? & Bad); discriminate]].
   destruct (allow_origin _ _ _ _ _ _ _); [split; eauto|].
   split; [discriminate|intros (? & Bad); discriminate].
@@ -103,7 +103,7 @@ Lemma no_covering_span a k op start width need al available :
     forall c, In c available -> covers start width need al c = false.
 Proof.
   unfold explain_permission. destruct (convention k op); [|discriminate].
-  destruct (touches op) as [|addr n r| |] eqn:Touch; try discriminate.
+  destruct (touches op) as [|addr n r| | |] eqn:Touch; try discriminate.
   destruct (address_origin _ _) as [[reg d]|] eqn:OriginAt; [|discriminate].
   destruct (allow_origin _ _ _ _ _ _ _) eqn:Allow; [discriminate|].
   destruct (area_of addr) eqn:Area; try discriminate.

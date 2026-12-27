@@ -95,7 +95,7 @@ Definition isolated_operand a w v op :=
   | Operand addr n need =>
       forall b obj, object_region b (m_regions (objects w)) = Some obj ->
       excluded a w b need -> misses b obj (effective_address addr v) n
-  | IndexedRead _ _ => False
+  | IndexedRead _ _ | IndexedWrite _ _ => False
   | Registers | Helper _ => True
   end.
 
@@ -118,7 +118,7 @@ Proof.
   intros name suffix os At.
   destruct (Every _ _ _ At) as (op & stack & Decode & [_ Permit] & Before & After).
   exists op. split; [exact Decode|]. split.
-  - unfold isolated_operand. destruct (touches op) as [|addr width need|fn|addr index] eqn:Touch;
+  - unfold isolated_operand. destruct (touches op) as [|addr width need|fn|addr index|addr index] eqn:Touch;
       try exact I; try exact Permit.
     intros b obj. exact (operand_misses _ _ _ _ _ b obj Layout (proj1 (Before _ _ _ eq_refl))).
   - intros act t Step. exact (intact_protected _ _ _ (proj1 (proj2 (After _ _ Step)))).

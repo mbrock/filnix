@@ -110,8 +110,16 @@ Inductive instr : Type :=
   (* A signed product reads the source before writing its low half. *)
 | ILea32 (a : address) (d : gpr)
   (* The address calculation does not access memory. *)
-| ICmov (c : condition) (src d : gpr).
+| ICmov (c : condition) (src d : gpr)
   (* A conditional move selects between two 64-bit registers. *)
+| ISar (z : size) (count : Z) (d : gpr)
+  (* An arithmetic right shift fills vacated positions with the sign bit. *)
+| IMulReg (z : size) (src d : gpr)
+  (* The old destination supplies one of the two factors. *)
+| ILeaIndex32 (a : address) (index d : gpr)
+  (* The index and base are full words and the result is a doubleword. *)
+| IReadArithmetic (subtract : bool) (a : address) (d : gpr).
+  (* A 64-bit add or subtract reads the source word before writing a register. *)
 
 (** ## Outcomes
 
@@ -289,6 +297,15 @@ Definition shift_flags (left : bool) z x count result (f : flag) :=
   | _ => logic_flags z result f
   end.
 
+(** A one-bit arithmetic right shift preserves the sign
+    and clears overflow. All other flags follow the logic
+    of a right shift with the same result and carry. *)
+Definition sar_flags z x count result (f : flag) :=
+  match f with
+  | OF => if count =? 1 then Defined false else shift_flags false z x count result f
+  | _ => shift_flags false z x count result f
+  end.
+
 (** The signed product sets carry and overflow together.
     Both flags report whether the full product fits in the
     destination. The remaining flags are undefined. *)
@@ -386,6 +403,32 @@ Definition step (h : havoc) (i : instr) (s : machine) : outcome :=
   | ILea32 a d => Next (set_reg S32 d (effective_address a s) s)
   | ICmov c src d =>
       Next (if condition_holds c (flags s) then set_reg S64 d (get_reg S64 src s) s else s)
+  | ISar z n d =>
+      match z with
+      | S32 | S64 =>
+          let x := get_reg z d s in
+          let count := n mod size_bits z in
+          let v := wrap z (Z.shiftr (signed_at z x) count) in
+          Next (set_flags h (sar_flags z x count v) (set_reg z d v s))
+      | _ => Fault Unmodeled
+      end
+  | IMulReg z src d =>
+      match z with
+      | S32 | S64 =>
+          let product := signed_at z (get_reg z src s) * signed_at z (get_reg z d s) in
+          Next (set_flags h (imul_flags z product) (set_reg z d product s))
+      | _ => Fault Unmodeled
+      end
+  | ILeaIndex32 a index d =>
+      Next (set_reg S32 d (effective_address a s + get_reg S64 index s) s)
+  | IReadArithmetic subtract a d =>
+      let p := effective_address a s in
+      if accessible S64 p s then
+        let op := if subtract then BSub else BAdd in
+        let x := get_reg S64 d s in
+        let y := read_at S64 (bytes s) p in
+        Next (set_flags h (binary_flags op S64 x y) (set_reg S64 d (binary_value op S64 x y) s))
+      else Fault MemoryFault
   end.
 
 (** ## Sequences
@@ -569,7 +612,8 @@ Definition writes (i : instr) : list gpr :=
   match i with
   | IMov _ _ d | ILoad _ _ d | IMovzx _ _ _ d | IMovsx _ _ _ d | IUnary _ _ d
   | ILoadExt _ _ _ _ d | ISet _ d | IShift _ _ _ d | IMulImm _ _ _ d | ILea32 _ d
-  | ICmov _ _ d => [d]
+  | ICmov _ _ d | ISar _ _ d | IMulReg _ _ d
+  | ILeaIndex32 _ _ d | IReadArithmetic _ _ d => [d]
   | IStore _ _ _ => []
   | IBinary o _ _ d => if binary_writes o then [d] else []
   | IExtend _ => [RDX]

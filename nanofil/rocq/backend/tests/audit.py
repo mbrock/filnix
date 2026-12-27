@@ -62,7 +62,25 @@ def refused(source, status, reason, *details, contracts=False):
         assert part in issue["message"], issue
 
 
+def arithmetic():
+    # The loop spills its step and reads it directly with an add.
+    loop = (HERE / "regs/select.ir").read_bytes().split(b"run(capped_sum,", 1)[0]
+    source = loop + (HERE / "audit-arithmetic.ir").read_bytes()
+    for mode in ("reference", "combined"):
+        report = accepted(source, mode)
+        assert len(report["entries"]) == 4
+        assert [(a["item"], a["reason"]) for a in report["accesses"]] == [
+            (1, "check"), (2, "check")
+        ]
+        lines = invoke("compile-audited", source, mode).stdout.splitlines()
+        assert b"	addq -8(%rbp), %rbx" in lines
+        names = {line.split()[0] for line in lines if line.strip()}
+        assert {b"sarl", b"imulq", b"negl", b"cltd", b"idivl"} <= names
+    print("The loop reads a spill and both computed array addresses reach full checks.")
+
+
 def main():
+    arithmetic()
     read = HERE / "read-back.ir"
     loop = HERE / "count-down.ir"
     extended = HERE / "x87.ir"

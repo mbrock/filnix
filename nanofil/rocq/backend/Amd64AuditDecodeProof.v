@@ -49,6 +49,16 @@ Local Definition ordinary_line l :=
       end /\
     extra_step rt h l s = None.
 
+Local Lemma decoded_ordinary l :
+  ordinary_line l -> agrees l (option_map Ordinary (decode_line l)).
+Proof.
+  intros Plain op. destruct (decode_line l) as [i|] eqn:Dec; [|discriminate].
+  intro H. injection H as <-. intros rt h s.
+  destruct (Plain rt h s) as (Procedure & Check & Extra).
+  rewrite Procedure. unfold flow_step. rewrite Check, Dec, Extra.
+  cbn [audit_step]. destruct (step h i s); reflexivity.
+Qed.
+
 Local Lemma ordinary_sound name suffix src dst :
   (forall z, ordinary_line (Ins name (Some (spelling z)) [src;dst])) ->
   agrees (Ins name (Some suffix) [src;dst]) (audit_plain name suffix src dst).
@@ -85,10 +95,33 @@ Qed.
     in a [lea] uses the same base and displacement but never
     reads memory. Its symbolic form consults the linker. *)
 
+(** A spilled operand contributes a real eight-byte
+    read. Failure of its mapping check leaves no successor
+    in either interpreter. *)
+Local Lemma memory_binary_sound name suffix d b dst :
+  ((String.eqb name "add" || String.eqb name "sub") && String.eqb suffix "q") = true ->
+  agrees (Ins name (Some suffix) [OMem d b;OReg dst])
+    (match memory_operand (OMem d b), sized_register S64 (OReg dst) with
+     | Some a, Some r => Some (Ordinary (IReadArithmetic (String.eqb name "sub") a r))
+     | _,_ => None
+     end).
+Proof.
+  intros Names op. apply andb_true_iff in Names as [Names Width].
+  apply String.eqb_eq in Width as ->.
+  destruct (memory_operand _) as [addr|] eqn:Addr; [|discriminate].
+  destruct (sized_register _ _) as [r|] eqn:Reg; [|discriminate].
+  intro H. injection H as <-. intros rt h s.
+  apply orb_true_iff in Names as [H|H]; apply String.eqb_eq in H as ->;
+    cbn [procedure_step]; unfold flow_step; cbn [check_step];
+    change (decode_line _) with (@None instr); cbn [extra_step audit_step step];
+    unfold memory_add, memory_arithmetic, Layout.reg;
+    rewrite Addr, Reg; destruct (accessible _ _ _); reflexivity.
+Qed.
+
 Local Lemma to_register_sound name suffix src dst :
   agrees (Ins name (Some suffix) [src;OReg dst]) (audit_to_register name suffix src dst).
 Proof.
-  destruct src as [e|r|d b|d b i| |[[n|sym]|x y]| | | | | | ]; cbn [audit_to_register];
+  destruct src as [e|r|d b|d b i| |[[n|sym]|x y]|[n|sym]| | | | | ]; cbn [audit_to_register];
     try solve [intros op H; discriminate H].
   1,2: destruct (audit_arithmetic name) eqn:Names;
     [apply arithmetic_sound; [exact Names|exact I]|intros op H; discriminate H].
@@ -99,13 +132,12 @@ Proof.
       repeat destruct Occurs as [<-|Occurs]; try contradiction.
       all: intros [] rt h s; repeat split.
     + destruct (String.eqb name "lea" && String.eqb suffix "q") eqn:Lea.
-      2: { destruct (String.eqb name "lea" && String.eqb suffix "l") eqn:Narrow;
-             [|intros op H; discriminate H].
-           apply andb_true_iff in Narrow as [A B]. apply String.eqb_eq in A as ->.
-           apply String.eqb_eq in B as ->. intros op H rt h s.
-           unfold audit_plain in H. cbn [procedure_step]. unfold flow_step.
-           cbn [check_step]. destruct (decode_line _) as [i|] eqn:Dec; [|discriminate].
-           injection H as <-. cbn [audit_step extra_step]. destruct (step h i s); reflexivity. }
+      2: { destruct (String.eqb name "lea" && String.eqb suffix "l") eqn:Narrow.
+           - apply andb_true_iff in Narrow as [A B]. apply String.eqb_eq in A as ->.
+             apply String.eqb_eq in B as ->. apply decoded_ordinary. intros. repeat split.
+           - destruct ((String.eqb name "add" || String.eqb name "sub") &&
+                       String.eqb suffix "q") eqn:Op;
+               [now apply memory_binary_sound|intros op H; discriminate H]. }
       apply andb_true_iff in Lea as [A B]. apply String.eqb_eq in A as ->.
       apply String.eqb_eq in B as ->. intro op.
       destruct (memory_operand _) as [a|] eqn:Addr; [|discriminate].
@@ -114,7 +146,10 @@ Proof.
       cbn [procedure_step]. unfold flow_step. cbn [check_step].
       change (decode_line _) with (@None instr). cbn [extra_step].
       unfold Layout.reg. now rewrite Addr, Reg.
-  - intro op.
+  - destruct (String.eqb name "lea" && String.eqb suffix "l") eqn:Narrow.
+    1: { apply andb_true_iff in Narrow as [A B]. apply String.eqb_eq in A as ->.
+         apply String.eqb_eq in B as ->. apply decoded_ordinary. intros. repeat split. }
+    intro op.
     destruct (memory_operand _) as [addr|] eqn:Base; [|discriminate].
     destruct (sized_register _ (OReg i)) as [x|] eqn:Index; [|discriminate].
     destruct (sized_register _ (OReg dst)) as [r|] eqn:Dst; [|discriminate].
@@ -142,6 +177,36 @@ Proof.
     change (decode_line _) with (@None instr). cbn [extra_step audit_step].
     unfold symbolic_address, Layout.reg. rewrite Reg.
     destruct (symbol_address _ _); reflexivity.
+  - destruct (String.eqb name "mov" && String.eqb suffix "q") eqn:Move;
+      [|intros op H; discriminate H].
+    apply andb_true_iff in Move as [A B]. apply String.eqb_eq in A as ->.
+    apply String.eqb_eq in B as ->. intro op.
+    destruct (sized_register _ _) as [g|] eqn:Reg; [|discriminate].
+    intro H. injection H as <-. intros rt h s.
+    cbn [procedure_step]. unfold flow_step. cbn [check_step].
+    change (decode_line _) with (@None instr). cbn [extra_step audit_step].
+    unfold symbolic_address, Layout.reg. rewrite Reg.
+    destruct (symbol_address _ _); reflexivity.
+Qed.
+
+Local Lemma indexed_store_sound name suffix src d b i :
+  agrees (Ins name (Some suffix) [src;OMemIndex d b i])
+    (audit_indexed_store name suffix src d b i).
+Proof.
+  unfold audit_indexed_store. destruct src; try solve [intros op H; discriminate H].
+  intro op. destruct (memory_operand _) as [a|] eqn:Base; [|discriminate].
+  destruct (sized_register _ (OReg i)) as [x|] eqn:Index; [|discriminate].
+  destruct (sized_register _ (OReg r)) as [q|] eqn:Reg; [|discriminate].
+  destruct (_ && _) eqn:Enabled; [|discriminate].
+  rewrite !andb_true_iff, !String.eqb_eq, negb_true_iff in Enabled.
+  destruct Enabled as [[-> ->] Stack]. intro H. injection H as <-. intros rt h s.
+  cbn [procedure_step]. unfold flow_step. cbn [check_step].
+  assert (No : decode_line (Ins "mov" (Some "q") [OReg r; OMemIndex d b i]) = None).
+  { change (decode_move S64 (OReg r) (OMemIndex d b i) = None).
+    unfold decode_move. cbn [memory_operand sized_source]. rewrite Reg. reflexivity. }
+  rewrite No. cbn [extra_step audit_step].
+  unfold indexed_move, indexed_address, Layout.reg, indexed_target.
+  rewrite Base, Index, Stack, Reg. destruct (accessible _ _ _); reflexivity.
 Qed.
 
 Local Lemma immediate_sound suffix n d b z a :
@@ -182,8 +247,14 @@ Proof.
     destruct (String.eqb name "mov") eqn:Move.
     + apply String.eqb_eq in Move as ->. intros op H. injection H as <-.
       exact (immediate_sound _ _ _ _ _ _ Width Addr).
-    + destruct (String.eqb name "test" && String.eqb suffix "b") eqn:Test;
-        [|intros op H; discriminate H].
+    + destruct (String.eqb name "test" && String.eqb suffix "b") eqn:Test.
+      2: { destruct (String.eqb name "cmp" && String.eqb suffix "l" && Z.eqb n 0)
+             eqn:Compare; [|intros op H; discriminate H].
+           rewrite !andb_true_iff, !String.eqb_eq, Z.eqb_eq in Compare.
+           destruct Compare as [[-> ->] ->]. intros op H. injection H as <-. intros rt h s.
+           cbn [procedure_step]. unfold flow_step. cbn [check_step].
+           change (decode_line _) with (@None instr). cbn [extra_step audit_step].
+           rewrite Addr. destruct (accessible S32 _ _); reflexivity. }
       apply andb_true_iff in Test as [A B]. apply String.eqb_eq in A as ->.
       apply String.eqb_eq in B as ->. intros op H. injection H as <-. intros rt h s.
       cbn [procedure_step]. unfold flow_step. cbn [check_step extra_step audit_step].
@@ -223,8 +294,12 @@ Local Lemma one_sound name suffix arg :
   agrees (Ins name (Some suffix) [arg]) (audit_one name suffix arg).
 Proof.
   destruct arg as [|r|d b| | | | | | | | | ]; cbn [audit_one]; try solve [intros op H; discriminate H].
-  - destruct (String.eqb name "push" && String.eqb suffix "q" && String.eqb r "rbp") eqn:Push;
-      [|intros op H; discriminate H].
+  - destruct (String.eqb name "push" && String.eqb suffix "q" && String.eqb r "rbp") eqn:Push.
+    2: { destruct (existsb _ _) eqn:Unary; [|intros op H; discriminate H].
+         apply existsb_exists in Unary as (op & Occurs & Same).
+         apply String.eqb_eq in Same as ->. apply decoded_ordinary.
+         cbn [In] in Occurs. repeat destruct Occurs as [<-|Occurs]; try contradiction.
+         all: intros; repeat split. }
     apply andb_true_iff in Push as [H C]. apply andb_true_iff in H as [A B].
     apply String.eqb_eq in A as ->. apply String.eqb_eq in B as ->.
     apply String.eqb_eq in C as ->. intros op H. injection H as <-. reflexivity.
@@ -315,6 +390,7 @@ Proof.
       * destruct dst; try discriminate.
         -- intro H. exact (to_register_sound _ _ _ _ _ H rt h s).
         -- intro H. exact (to_memory_sound _ _ _ _ _ _ H rt h s).
+        -- intro H. exact (indexed_store_sound _ _ _ _ _ _ _ H rt h s).
       * cbn [audit_decode]. destruct (String.eqb name "imul") eqn:Name; [|discriminate].
         apply String.eqb_eq in Name as ->.
         destruct (decode_line _) as [i|] eqn:Dec; [|discriminate].
@@ -325,7 +401,14 @@ Proof.
       * apply String.eqb_eq in Leave as ->. intro H. injection H as <-. reflexivity.
       * destruct (String.eqb name "ret") eqn:Ret.
         -- apply String.eqb_eq in Ret as ->. intro H. injection H as <-. reflexivity.
-        -- destruct (String.eqb name "ud2") eqn:TrapOp; [|discriminate].
-           apply String.eqb_eq in TrapOp as ->. intro H. injection H as <-. reflexivity.
+        -- destruct (String.eqb name "ud2") eqn:TrapOp.
+           1: { apply String.eqb_eq in TrapOp as ->. intro H. injection H as <-. reflexivity. }
+           cbn [decode_bare].
+           destruct (String.eqb name "cwtd") eqn:W.
+           1: { apply String.eqb_eq in W as ->. intro H. injection H as <-. reflexivity. }
+           destruct (String.eqb name "cltd") eqn:L.
+           1: { apply String.eqb_eq in L as ->. intro H. injection H as <-. reflexivity. }
+           destruct (String.eqb name "cqto") eqn:Q; [|discriminate].
+           apply String.eqb_eq in Q as ->. intro H. injection H as <-. reflexivity.
     + intro H. exact (target_sound _ _ _ H rt h s).
 Qed.

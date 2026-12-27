@@ -42,7 +42,7 @@ VALUES = (0, 1, 2, 3, 7, 128, 255, (1 << 31) - 1, 1 << 31,
 def instructions():
     """Pair each assembly instruction with its backend line and defined flags."""
     for bits, suffix, src, dst in [(32, "l", "ecx", "eax"), (64, "q", "rcx", "rax")]:
-        for op in ("shl", "shr"):
+        for op in ("shl", "shr", "sar"):
             for n in range(256):
                 count = n % bits
                 defined = ALL if count == 0 else CF | PF | ZF | SF
@@ -50,11 +50,19 @@ def instructions():
                     defined |= OF
                 yield (f"{op}{suffix} ${n}, %{dst}",
                        f'ins "{op}" "{suffix}" [imm {n}; reg "{dst}"]', defined)
+        yield (f"imul{suffix} %{src}, %{dst}",
+               f'ins "imul" "{suffix}" [reg "{src}"; reg "{dst}"]', CF | OF)
+        for op in ("neg", "not"):
+            yield f"{op}{suffix} %{dst}", f'ins "{op}" "{suffix}" [reg "{dst}"]', ALL
         for n in PRODUCTS + ((2147483648, 4294967295) if bits == 32 else ()):
             yield (f"imul{suffix} ${n}, %{src}, %{dst}",
                    f'ins "imul" "{suffix}" [imm ({n}); reg "{src}"; reg "{dst}"]', CF | OF)
     for n in (-2147483648, -128, -1, 0, 1, 127, 2147483647):
         yield (f"leal {n}(%rcx), %eax", f'ins "lea" "l" [mem ({n}) "rcx"; reg "eax"]', ALL)
+        yield (f"leal {n}(%rcx,%rcx), %eax",
+               f'ins "lea" "l" [OMemIndex (LInt ({n})) "rcx" "rcx"; reg "eax"]', ALL)
+    for op in ("add", "sub"):
+        yield f"{op}q -16(%rsp), %rax", f'ins "{op}" "q" [mem (-16) "rsp"; reg "rax"]', ALL
     yield "cmovneq %rcx, %rax", 'ins "cmovne" "q" [reg "rcx"; reg "rax"]', ALL
     for cc in "l le b e ne a be ae ge g s ns o no p np".split():
         yield f"set{cc} %al", f'ins0 "set{cc}" [reg "al"]', ALL
@@ -68,6 +76,7 @@ class Result(ctypes.Structure):
 
 def assemble(directory, probes):
     # Distinct inputs expose an accidental swap of source and destination.
+    # The red zone below the flags scratch word holds a spilled operand.
     # Only arithmetic flags and the reserved second bit are set on entry.
     source = directory / "Host.S"
     library = directory / "Host.so"
@@ -79,6 +88,7 @@ probe_{index}:
     movq %rdi, %rax
     movq %rdi, %rcx
     notq %rcx
+    movq %rcx, -16(%rsp)
     pushq %rsi
     popfq
     {asm}
@@ -92,7 +102,7 @@ probe_{index}:
 
 
 PRELUDE = """From Stdlib Require Import List String Bool ZArith.
-From Backend Require Import Asm Plan Layout Amd64Word Amd64Machine Amd64Flow
+From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64AuditDecode.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -104,8 +114,10 @@ Definition read_flag bits (f : flag) :=
 
 Definition matches (l : line) mask (a : Z*Z*Z*Z) :=
   let '(x,fin,observed,fout) := a in
-  let registers r := match r with RAX => x | RCX => 2^64-1-x | _ => 0 end in
-  let s := mkMachine registers (read_flag fin) (fun _ => 0) (fun _ => false) in
+  let source := 2^64-1-x in
+  let registers r := match r with RAX => x | RCX => source | RSP => 4096 | _ => 0 end in
+  let memory := write_at S64 (fun _ => 0) 4080 source in
+  let s := mkMachine registers (read_flag fin) memory (fun a => (4080 <=? a) && (a <? 4088)) in
   let run h :=
     match procedure_step (mkLinkage (fun _ => None) (fun _ _ => None)) (fun _ => h) l s with
     | Some (Continue None,t) =>

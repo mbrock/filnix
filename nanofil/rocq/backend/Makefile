@@ -101,6 +101,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AuditExamples Amd64AuditLast Amd64AuditABI Amd64AuditABIRun Amd64AuditOperand \
   Amd64AuditOperandProof Amd64AuditOperandExamples Amd64AuditABIExamples \
   Amd64AuditInterface Amd64AuditDiagnostic Amd64AuditX87 Amd64AuditX87Examples Amd64AuditInteger Amd64AuditScale \
+  Amd64AuditArithmetic \
   Amd64AuditCompiler Amd64AuditExplain Amd64AuditExplainExamples Amd64AuditRefusal \
   Amd64AuditRefusalExamples Amd64AuditProcedureExplain Amd64AuditCompilerExplain \
   Amd64AuditCompilerExplainExamples Amd64AuditBytes Amd64AuditCount Amd64AuditCountRuns \

@@ -105,6 +105,8 @@ Proof.
       injection D as <-. inversion Move.
     + destruct (String.eqb op "shr"); [unfold decode_shift in D; register_only D Move|].
       destruct (String.eqb op "shl"); [unfold decode_shift in D; register_only D Move|].
+      destruct (String.eqb op "sar"); [unfold decode_shift in D; register_only D Move|].
+      destruct (String.eqb op "imul"); [unfold decode_factors in D; register_only D Move|].
       destruct (String.eqb op "lea"); [unfold decode_lea32 in D; register_only D Move|].
       destruct (String.eqb op "cmovne"); [unfold decode_cmov in D; register_only D Move|].
       destruct (binary_named op).

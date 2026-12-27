@@ -21,13 +21,15 @@ Inductive footprint :=
 | Registers
 | Operand (addr : address) (width : Z) (need : rights)
 | Helper (name : string)
-| IndexedRead (a : address) (index : gpr).
+| IndexedRead (a : address) (index : gpr)
+| IndexedWrite (a : address) (index : gpr).
 
 Definition operand_size z := Z.of_nat (size_bytes z).
 
 Definition ordinary_footprint i :=
   match i with
   | ILoad z a _ | ILoadExt _ z _ a _ => Operand a (operand_size z) Read
+  | IReadArithmetic _ a _ => Operand a (operand_size S64) Read
   | IStore z _ a => Operand a (operand_size z) Write
   | _ => Registers
   end.
@@ -44,6 +46,8 @@ Definition touches op :=
   | Immediate z _ a | Exchange z _ a => Operand a (operand_size z) Write
   | Extended write a => Operand a 10 (if write then Write else Read)
   | IndexedLoad a index _ => IndexedRead a index
+  | IndexedStore a index _ => IndexedWrite a index
+  | CompareZero a => Operand a 4 Read
   | Overflow | Fail | Trap | Jump _ _ | Lea _ _ | Rip _ _ | IndexedLea _ _ _ => Registers
   end.
 
@@ -63,6 +67,10 @@ Definition instruction_effect v t op :=
   | Helper _ => True
   | IndexedRead a index =>
       accessible S64 (indexed_target a index v) v = true /\ mapped t = mapped v /\ bytes t = bytes v
+  | IndexedWrite a index =>
+      let p := indexed_target a index v in
+      accessible S64 p v = true /\ mapped t = mapped v /\
+      forall x, x < p \/ p + 8 <= x -> bytes t x = bytes v x
   end.
 
 Lemma operand_positive op addr width need :

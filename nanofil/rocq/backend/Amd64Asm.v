@@ -270,12 +270,12 @@ Definition decode_wide_move (z : size) (a d : operand) : option instr :=
   | _, _, _ => None
   end.
 
-(** The emitter uses an unsigned byte for a logical shift.
+(** The emitter uses an unsigned byte for a shift count.
     The destination selects either 32-bit or 64-bit arithmetic. *)
-Definition decode_shift (to_left : bool) (z : size) (a d : operand) :=
+Definition decode_shift (shift : size -> Z -> gpr -> instr) (z : size) (a d : operand) :=
   match z, a, sized_register z d with
   | (S32 | S64), OImm (ELit (LInt n)), Some r =>
-      if (0 <=? n) && (n <? 256) then Some (IShift to_left z n r) else None
+      if (0 <=? n) && (n <? 256) then Some (shift z n r) else None
   | _,_,_ => None
   end.
 
@@ -289,12 +289,34 @@ Definition decode_product (op : string) (z : size) (a b d : operand) :=
   | _,_,_,_ => None
   end.
 
-(** The narrow address calculation takes a 64-bit base
-    register. It writes the low 32 bits of the sum. *)
-Definition decode_lea32 z a d :=
-  match z, memory_operand a, sized_register S32 d with
-  | S32, Some addr, Some dst => Some (ILea32 addr dst)
+(** The two-register product reads the old destination. *)
+Definition decode_factors z a d :=
+  match z, sized_register z a, sized_register z d with
+  | (S32 | S64), Some src, Some dst => Some (IMulReg z src dst)
   | _,_,_ => None
+  end.
+
+(** The narrow address calculation takes a 64-bit base
+    and an optional index. The index cannot be the stack
+    pointer. The destination receives the low 32 bits. *)
+Definition decode_lea32 z a d :=
+  match z, sized_register S32 d with
+  | S32, Some dst =>
+      match a with
+      | OMemIndex disp b i =>
+          match memory_operand (OMem disp b), sized_register S64 (OReg i) with
+          | Some addr, Some x =>
+              if gpr_eqb x RSP then None else Some (ILeaIndex32 addr x dst)
+          | _,_ => None
+          end
+      | OMem disp b =>
+          match memory_operand (OMem disp b) with
+          | Some addr => Some (ILea32 addr dst)
+          | None => None
+          end
+      | _ => None
+      end
+  | _,_ => None
   end.
 
 (** The integer selector moves a 64-bit register when
@@ -313,8 +335,10 @@ Definition decode_cmov c z a d :=
 Definition decode_two (op : string) (z : size) (a d : operand) : option instr :=
   if String.eqb op "mov" then decode_move z a d
   else if String.eqb op "movabs" then decode_wide_move z a d
-  else if String.eqb op "shr" then decode_shift false z a d
-  else if String.eqb op "shl" then decode_shift true z a d
+  else if String.eqb op "shr" then decode_shift (IShift false) z a d
+  else if String.eqb op "shl" then decode_shift (IShift true) z a d
+  else if String.eqb op "sar" then decode_shift ISar z a d
+  else if String.eqb op "imul" then decode_factors z a d
   else if String.eqb op "lea" then decode_lea32 z a d
   else if String.eqb op "cmovne" then decode_cmov CondNE z a d
   else
@@ -494,8 +518,8 @@ Example decode_wide_displacement :
   decode_line (Ins "mov" (Some "q") [OMem (LInt 2147483648) "rbp"; OReg "rax"]) = None.
 Proof. reflexivity. Qed.
 
-(** An indexed memory operand is refused, because the model has no
-    index register. *)
+(** An indexed memory transfer belongs to the procedure
+    runner. The integer decoder alone must refuse it. *)
 Example decode_indexed :
   decode_line (Ins "mov" (Some "q") [OMemIndex (LInt 0) "rax" "rcx"; OReg "rdx"]) = None.
 Proof. reflexivity. Qed.
@@ -510,7 +534,13 @@ Example decode_wide_immediate :
   decode_line (Ins "mov" (Some "q") [OImm (ELit (LInt 4294967296)); OReg "rax"]) = None.
 Proof. reflexivity. Qed.
 
+(** The two-register product reads both factors. *)
+Example decode_product_register :
+  decode_line (Ins "imul" (Some "l") [OReg "ecx"; OReg "eax"]) =
+    Some (IMulReg S32 RCX RAX).
+Proof. reflexivity. Qed.
+
 (** A mnemonic outside the model is refused. *)
 Example decode_unknown :
-  decode_line (Ins "imul" (Some "l") [OReg "ecx"; OReg "eax"]) = None.
+  decode_line (Ins "rol" (Some "l") [OReg "cl"; OReg "eax"]) = None.
 Proof. reflexivity. Qed.

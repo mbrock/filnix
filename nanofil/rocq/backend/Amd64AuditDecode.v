@@ -33,11 +33,13 @@ Inductive opcode : Type :=
 | Extended (write : bool) (a : address)
 | IndexedLoad (a : address) (index dst : gpr)
 | IndexedLea (a : address) (index dst : gpr)
-| Trap.
+| Trap
+| IndexedStore (a : address) (index src : gpr)
+| CompareZero (a : address).
 
 (** A shadow load often overwrites its own index register.
-    Both instructions compute the sum before updating the
-    destination. Only the load touches memory. *)
+    We compute the sum before updating the destination.
+    The indexed store uses the same address calculation. *)
 Definition indexed_target a index s :=
   wrap S64 (effective_address a s + get_reg S64 index s).
 
@@ -109,6 +111,17 @@ Definition audit_step (rt : linkage) (h : havoc) (op : opcode) (s : machine)
       else None
   | IndexedLea a index dst =>
       Some (Continue None,set_reg S64 dst (indexed_target a index s) s)
+  | IndexedStore a index src =>
+      let p := indexed_target a index s in
+      if accessible S64 p s then
+        Some (Continue None,set_bytes (write_at S64 (bytes s) p (get_reg S64 src s)) s)
+      else None
+  | CompareZero a =>
+      let p := effective_address a s in
+      if accessible S32 p s then
+        Some (Continue None,set_flags h
+          (binary_flags BCmp S32 (read_at S32 (bytes s) p) 0) s)
+      else None
   end.
 
 (** ## Decoding a procedure
@@ -125,12 +138,13 @@ Definition register_moves := ["mov";"movzb";"movsb";"movzw";"movsw";"movsl"].
 
 Definition audit_arithmetic name :=
   existsb (String.eqb name)
-    (register_moves ++ ["movabs";"add";"sub";"and";"or";"xor";"cmp";"test";"shl";"shr";"cmovne"]).
+    (register_moves ++ ["movabs";"add";"sub";"and";"or";"xor";"cmp";"test";"shl";"shr";"sar";"imul";"cmovne"]).
 
 (** A register can receive a value, a computed address or a
     linked symbol. Extending moves read the width of the source.
-    A memory source in an arithmetic instruction
-    is outside this decoder. *)
+    The allocator can add or subtract a spilled word
+    without first moving it to a register. Such a line
+    must account for the read of the entire word. *)
 Definition audit_to_register name suffix src dst :=
   match src with
   | OReg _ | OImm _ =>
@@ -144,9 +158,16 @@ Definition audit_to_register name suffix src dst :=
         end
       else if String.eqb name "lea" && String.eqb suffix "l" then
         audit_plain name suffix src (OReg dst)
+      else if (String.eqb name "add" || String.eqb name "sub") && String.eqb suffix "q" then
+        match memory_operand (OMem d b), sized_register S64 (OReg dst) with
+        | Some a, Some r => Some (Ordinary (IReadArithmetic (String.eqb name "sub") a r))
+        | _,_ => None
+        end
       else None
   | OMemIndex d b i =>
-      match memory_operand (OMem d b), sized_register S64 (OReg i),
+      if String.eqb name "lea" && String.eqb suffix "l" then
+        audit_plain name suffix src (OReg dst)
+      else match memory_operand (OMem d b), sized_register S64 (OReg i),
             sized_register S64 (OReg dst) with
       | Some a, Some x, Some r =>
           if gpr_eqb x RSP then None
@@ -159,6 +180,9 @@ Definition audit_to_register name suffix src dst :=
       end
   | ORip (ELit (LSym sym)) =>
       if String.eqb name "lea" && String.eqb suffix "q"
+      then option_map (Rip sym) (sized_register S64 (OReg dst)) else None
+  | OGotpcrel (LSym sym) =>
+      if String.eqb name "mov" && String.eqb suffix "q"
       then option_map (Rip sym) (sized_register S64 (OReg dst)) else None
   | _ => None
   end.
@@ -181,6 +205,8 @@ Definition audit_to_memory name suffix src d b :=
           if immediate_fits z n then
             if String.eqb name "mov" then Some (Immediate z n a)
             else if String.eqb name "test" && String.eqb suffix "b" then Some (TestByte n a)
+            else if String.eqb name "cmp" && String.eqb suffix "l" && Z.eqb n 0
+                 then Some (CompareZero a)
             else None
           else None
       | _ => None
@@ -188,11 +214,30 @@ Definition audit_to_memory name suffix src d b :=
   | _, _ => None
   end.
 
+(** The shadow slot selected by a store depends on
+    both an array register and an offset register.
+    The index cannot be the stack pointer. *)
+Definition audit_indexed_store name suffix src d b i :=
+  match src with
+  | OReg r =>
+      match memory_operand (OMem d b), sized_register S64 (OReg i),
+            sized_register S64 (OReg r) with
+      | Some a, Some x, Some source =>
+          if String.eqb name "mov" && String.eqb suffix "q" && negb (gpr_eqb x RSP)
+          then Some (IndexedStore a x source) else None
+      | _,_,_ => None
+      end
+  | _ => None
+  end.
+
 Definition audit_one name suffix arg :=
   match arg with
   | OReg r =>
       if String.eqb name "push" && String.eqb suffix "q" && String.eqb r "rbp"
-      then Some Push else None
+      then Some Push
+      else if existsb (String.eqb name) ["neg";"not";"idiv";"div"]
+      then option_map Ordinary (decode_line (Ins name (Some suffix) [OReg r]))
+      else None
   | OMem d b =>
       if String.eqb suffix "t" then
         if String.eqb name "fld" then option_map (Extended false) (memory_operand (OMem d b))
@@ -224,7 +269,8 @@ Definition audit_decode (l : line) : option opcode :=
   | Ins name None [] =>
       if String.eqb name "leave" then Some Leave
       else if String.eqb name "ret" then Some Return
-      else if String.eqb name "ud2" then Some Trap else None
+      else if String.eqb name "ud2" then Some Trap
+      else option_map Ordinary (decode_bare name [])
   | Ins name None [arg] => audit_target name arg
   | Ins name (Some suffix) [arg] => audit_one name suffix arg
   | Ins name (Some suffix) [_;_;_] =>
@@ -233,6 +279,7 @@ Definition audit_decode (l : line) : option opcode :=
       match dst with
       | OReg r => audit_to_register name suffix src r
       | OMem d b => audit_to_memory name suffix src d b
+      | OMemIndex d b i => audit_indexed_store name suffix src d b i
       | _ => None
       end
   | _ => None

@@ -58,7 +58,7 @@ Definition update_registers op a :=
   | Lea addr dst => remember_reg a dst (address_origin a addr)
   | Rip _ dst | IndexedLoad _ _ dst | IndexedLea _ _ dst => forget a [dst]
   | Exchange _ _ _ => forget a [RAX]
-  | Overflow | Fail | Trap | Jump _ _ | CompareStack _ _ | TestByte _ _
+  | Overflow | Fail | Trap | IndexedStore _ _ _ | CompareZero _ | Jump _ _ | CompareStack _ _ | TestByte _ _
   | Immediate _ _ _ | Extended _ _ => a
   end.
 
@@ -136,7 +136,7 @@ Local Lemma tracked_result_sound h i v t a s depth dst value :
   forall o, value = Some o -> get_reg S64 dst t = word_of s o.
 Proof.
   intros Valid Step Inside Limit Tracked.
-  destruct i as [z src r|z addr r| | | | |op z src r| | | | | | | |]; try discriminate Tracked.
+  destruct i as [z src r|z addr r| | | | |op z src r| | | | | | | | | | | |]; try discriminate Tracked.
   - destruct z,src; try discriminate Tracked. injection Tracked as <- <-.
     split; [reflexivity|]. intros o Known. injection Step as <-.
     rewrite get_set_reg_same by reflexivity. cbn [source_value].
@@ -239,7 +239,7 @@ Theorem register_effect rt h op v act t a s depth :
 Proof.
   intros Valid Step NoCall Inside Limit.
   destruct op as [i| | | | | |name|cc label|src addr|n addr|addr dst|name dst|
-                  z n addr|z src addr|write addr|addr index dst|addr index dst|]; cbn [audit_step] in Step.
+                  z n addr|z src addr|write addr|addr index dst|addr index dst| |addr index src|addr]; cbn [audit_step] in Step.
   - destruct (step h i v) as [u|fault] eqn:Run; [|discriminate].
     injection Step as _ <-. exact (ordinary_register_effect _ _ _ _ _ _ _ Valid Run Inside Limit).
   - destruct (accessible _ _ _); [|discriminate]. injection Step as _ <-.
@@ -278,6 +278,10 @@ Proof.
     apply (forgotten_regs _ _ _ _ _ Valid). apply changed_one.
   - injection Step as _ <-. apply (forgotten_regs _ _ _ _ _ Valid). apply changed_one.
   - discriminate.
+  - destruct (accessible _ _ _); [|discriminate]. injection Step as _ <-.
+    exact (holds_reg _ _ _ Valid).
+  - destruct (accessible _ _ _); [|discriminate]. injection Step as _ <-.
+    exact (holds_reg _ _ _ Valid).
 Qed.
 
 (** A helper can return arbitrary words in the caller-saved
@@ -315,7 +319,7 @@ Local Lemma tracked_nonload i a b :
   tracked_result i a = tracked_result i b.
 Proof.
   intros NotLoad Equal.
-  destruct i as [z src r|z addr r| | | | |op z src r| | | | | | | |]; try reflexivity.
+  destruct i as [z src r|z addr r| | | | |op z src r| | | | | | | | | | | |]; try reflexivity.
   - destruct z,src; cbn [tracked_result]; now try rewrite Equal.
   - destruct z; try reflexivity. exact (False_rect _ (NotLoad addr r eq_refl)).
   - destruct op; try reflexivity; destruct z,src; cbn [tracked_result]; now try rewrite Equal.
@@ -327,7 +331,7 @@ Theorem update_registers_nonload op a b :
   forall r, known_reg (update_registers op a) r = known_reg (update_registers op b) r.
 Proof.
   intros NotLoad Equal r.
-  destruct op as [i| | | | | | | | | | | | | | | | |];
+  destruct op as [i| | | | | | | | | | | | | | | | | | |];
     cbn [update_registers remember_reg forget known_reg]; try unfold address_origin;
     try solve [now rewrite !Equal].
   assert (Other : forall addr dst, i <> ILoad S64 addr dst).

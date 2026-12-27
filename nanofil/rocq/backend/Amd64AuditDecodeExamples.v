@@ -118,6 +118,22 @@ Example decoded_indices :
   audit_decode (ins "lea" "q" [operand "rsp";reg "rax"]) = None.
 Proof. vm_compute. repeat split. Qed.
 
+(** A pointer store can consult the collector's marking flag
+    and write a word to the shadow array. We require the
+    register widths and the immediate used by these lines. *)
+Example decoded_shadow_store :
+  let operand i := OMemIndex (LInt 0) "rdx" i in
+  let marking := "filc_current_marking_state" in
+  audit_decode (ins "mov" "q" [gotpcrel marking;reg "rax"]) = Some (Rip marking RAX) /\
+  audit_decode (ins "cmp" "l" [imm 0;mem 0 "rax"]) = Some (CompareZero (mkAddress RAX 0)) /\
+  audit_decode (ins "mov" "q" [reg "rsi";operand "r8"]) =
+    Some (IndexedStore (mkAddress RDX 0) R8 RSI) /\
+  audit_decode (ins "mov" "q" [reg "rsi";operand "rsp"]) = None /\
+  audit_decode (ins "mov" "q" [reg "esi";operand "r8"]) = None /\
+  audit_decode (ins "mov" "l" [reg "esi";operand "r8"]) = None /\
+  audit_decode (ins "cmp" "l" [imm 1;mem 0 "rax"]) = None.
+Proof. vm_compute. repeat split. Qed.
+
 Local Definition nine_bytes :=
   mkMachine (fun _ => 8192) (fun _ => false) (write_at S64 zero_bytes 8192 37)
     (fun p => (8192 <=? p) && (p <? 8201)).

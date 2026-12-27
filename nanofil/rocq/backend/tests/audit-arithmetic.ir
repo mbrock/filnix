@@ -1,0 +1,25 @@
+% The first index comes from a signed shift, the second from
+% a product of two register values. Both loads need full checks.
+func(signed_word, export, l, [param(p, tmp(ptr)), param(w, tmp(index))], [
+    block(entry, [], [
+        let(tmp(half), w, sar, [tmp(index), const(1)]),
+        let(tmp(signed), l, ext(sw), [tmp(half)]),
+        let(tmp(offset), l, shl, [tmp(signed), const(3)]),
+        let(tmp(x), p, add, [tmp(ptr), tmp(offset)]),
+        let(tmp(v), l, load(l), [tmp(x)])
+    ], ret(tmp(v)))
+]).
+func(stride_word, export, l, [param(p, tmp(ptr)), param(l, tmp(index)), param(l, tmp(step))], [
+    block(entry, [], [
+        let(tmp(word), l, mul, [tmp(index), tmp(step)]),
+        let(tmp(offset), l, shl, [tmp(word), const(3)]),
+        let(tmp(x), p, add, [tmp(ptr), tmp(offset)]),
+        let(tmp(v), l, load(l), [tmp(x)])
+    ], ret(tmp(v)))
+]).
+func(quotient, export, w, [param(w, tmp(n)), param(w, tmp(d))], [
+    block(entry, [], [
+        let(tmp(x), w, neg, [tmp(n)]),
+        let(tmp(q), w, div, [tmp(x), tmp(d)])
+    ], ret(tmp(q)))
+]).

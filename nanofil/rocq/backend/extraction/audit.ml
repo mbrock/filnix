@@ -30,7 +30,7 @@ let permission = function
     | WrongConvention (Invoke name) -> "calling-convention", sprintf "unsupported or ill-prepared call to %S" name
     | WrongConvention _ -> "calling-convention", "cannot establish the calling convention"
     | UnprovedIndex (addr, index) ->
-        "unproved-index", sprintf "cannot establish permission for indexed load through %s and %s"
+        "unproved-index", sprintf "cannot establish permission for indexed access through %s and %s"
           (reg addr.address_base) (reg index)
     | LostOrigin (kind, addr, n, need) ->
         "lost-origin", sprintf "unknown origin of %s for %s %s"

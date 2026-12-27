@@ -195,6 +195,10 @@ Proof.
   - destruct z; try discriminate; unchanged_word_stack.
   - unchanged_word_stack.
   - destruct (condition_holds _ _); unchanged_word_stack.
+  - destruct z; try discriminate; unchanged_word_stack.
+  - destruct z; try discriminate; unchanged_word_stack.
+  - unchanged_word_stack.
+  - destruct (accessible _ _ _); [unchanged_word_stack|discriminate].
 Qed.
 
 Local Ltac keep_stack Known Depth Step :=
@@ -216,7 +220,7 @@ Local Lemma depth_step s budget helpers rt h pc k op next v act t :
 Proof.
   intros Contract Known Depth Step.
   destruct op as [i| | | | | |name|cc target|r a|n a|a r|name r|
-                  z n a|z r a|write a|a index dst|a index dst|]; cbn [x87_depth] in Depth; cbn [audit_step] in Step.
+                  z n a|z r a|write a|a index dst|a index dst| |a index src|a]; cbn [x87_depth] in Depth; cbn [audit_step] in Step.
   - destruct (step _ _ _) as [u|] eqn:Run; [|discriminate].
     injection Depth as <-. injection Step as <- <-. split; [|discriminate].
     exact (same_prefix _ _ _ _ _ Known (ordinary_stack _ _ _ _ Run)).
@@ -245,6 +249,8 @@ Proof.
   - destruct (accessible _ _ _); [keep_stack Known Depth Step|discriminate].
   - keep_stack Known Depth Step.
   - discriminate.
+  - destruct (accessible _ _ _); [keep_stack Known Depth Step|discriminate].
+  - destruct (accessible _ _ _); [keep_stack Known Depth Step|discriminate].
 Qed.
 
 (** ## Every reachable instruction

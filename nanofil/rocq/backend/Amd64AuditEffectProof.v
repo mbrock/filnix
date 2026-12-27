@@ -84,6 +84,11 @@ Proof.
   - destruct z; try discriminate; register_step.
   - register_step.
   - destruct (condition_holds _ _); register_step.
+  - destruct z; try discriminate; register_step.
+  - destruct z; try discriminate; register_step.
+  - register_step.
+  - destruct (accessible _ _ _) eqn:Map; [|discriminate].
+    intro H. injection H as _ <-. apply read_effect; [exact Map|reflexivity|reflexivity].
 Qed.
 
 (** ## The procedure instructions
@@ -158,6 +163,10 @@ Proof.
     repeat split.
   - register_step.
   - discriminate.
+  - destruct (accessible _ _ _) eqn:Map; [|discriminate]. intro H. injection H as _ <-.
+    split; [reflexivity|]. split; [reflexivity|]. apply write_bytes_outside.
+  - destruct (accessible _ _ _) eqn:Map; [|discriminate]. intro H. injection H as _ <-.
+    split; [exact Map|]. now split.
 Qed.
 
 (** The mapping obligation follows from a successful step.
