@@ -41,9 +41,10 @@
     against a local symbol names the symbol's section instead, except
     a GOT or TLS one.
 
-    When this file has no encoding for a line, [encode_lines] gives the
-    line's text instead of an object, and the caller treats the module
-    as outside the compiler. *)
+    The encoder rejects a second definition of a symbolic label before
+    it can replace the first address in the table. It reports the name
+    of the repeated label. For a line it cannot encode, it reports the
+    text of the line. *)
 
 From Stdlib Require Import String ZArith List Ascii Bool.
 From Nanofil Require Import Maps.
@@ -1136,13 +1137,19 @@ Section EncodeLines.
 Variable regs : smap reg.
 Variable forms : smap form.
 
-(** One line, or the text of the line it cannot take. *)
+(** A declaration may precede a label. Only an earlier label sets
+    the section in [s_def], and changing sections keeps that field. *)
 Definition step (st : pstate) (l : line) : pstate + string :=
   match l with
   | Label (LSym s) =>
-      inl (add_item (upd_sym st s (fun y => mksym (s_glob y) (s_weak y) (s_hidden y) (s_type y) (s_size y)
-                                                  (s_set y) (Some (c_name (p_cur st))) (s_tls y)))
-                    (ILabel s) (c_data (p_cur st)))
+      let y := get_sym st s in
+      match s_def y with
+      | Some _ => inr ("duplicate label " ++ s)%string
+      | None =>
+          let y' := mksym (s_glob y) (s_weak y) (s_hidden y) (s_type y) (s_size y)
+                          (s_set y) (Some (c_name (p_cur st))) (s_tls y) in
+          inl (add_item (put_sym st s y') (ILabel s) (c_data (p_cur st)))
+      end
   | Label _ => inr (line_text l)
   | Fixed m => inl (add_item st (IBytes (fixed_bytes m) []) false)
   | Ins op suffix os =>
@@ -1635,8 +1642,8 @@ Definition note_refs (syms : smap sym) (its : list item) : smap sym :=
                | _ => m
                end) its syms.
 
-(** The object GNU as makes of [ls], or the text of a line it has no
-    encoding for here; [rest_first] pads code as GNU as 2.46 does. *)
+(** The encoder returns an object or a diagnostic. The [rest_first]
+    option pads code as GNU as 2.46 does. *)
 Definition encode_lines (rest_first : bool) (ls : list line) : obj + string :=
   let st0 := mkps (new_sec SText) [] sm_empty false in
   match steps st0 ls with

@@ -106,4 +106,5 @@ Amd64RoundTripWitness.v
 Amd64ReusedEvidence.v
 Amd64Reused.v
 Amd64ReusedExamples.v
+Amd64EncodeLabels.v
 Extract.v
