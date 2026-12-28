@@ -935,4 +935,7 @@ Amd64RelayRenew.v
 Amd64RelaySecond.v
 Amd64RelayNarrow.v
 Amd64RelayFinal.v
+Amd64RelayFuse.v
+Amd64RelayLive.v
+Amd64RelayTouches.v
 Extract.v
