@@ -1137,4 +1137,5 @@ SelectTotal.v
 SelectNames.v
 SelectFragment.v
 SelectCopy.v
+SelectMoves.v
 Extract.v

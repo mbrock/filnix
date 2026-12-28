@@ -122,7 +122,9 @@ Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :
 Module FileCall.
 
 Definition ready md c := ready md (call_label c) (call_function c) (call_arguments c)
-  (call_memory c) (call_machine c).
+  (call_memory c) (call_machine c) /\
+  Forall2 (fun p x => word_at_class (fst p) x = Some x)
+    (fn_params (call_function c)) (call_arguments c).
 
 Definition owned c m v p n (r : rights) :=
   let s := call_machine c in
@@ -157,7 +159,7 @@ Lemma borrowed_word md c i : FileCall.ready md c -> In (LocStack i) (inputs (cal
   let s := call_machine c in let a := stack s + 8 + 8*i in
   (forall v, FileCall.owned c (call_memory c) v a 8 Read) /\ ~ FileCall.owned c (call_memory c) s a 8 Write.
 Proof.
-  intros (_ & spec & w & _ & _ & Mem & Initial & _ & _ & Inputs & _) Here s a.
+  intros [(_ & spec & w & _ & _ & Mem & Initial & _ & _ & Inputs & _) _] Here s a.
   split.
   - intro v. right. right. left. split; [reflexivity|]. exists i. split; [exact Here|].
     unfold a, s. lia.

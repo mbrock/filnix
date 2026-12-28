@@ -3,7 +3,7 @@
     where they occur. Placement then supplies the address at which
     the compiler actually emitted them. *)
 
-From Stdlib Require Import List String Arith Lia.
+From Stdlib Require Import List String Arith Relations Lia.
 From Nanofil Require Import Syntax Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64ProcedureLoop
   Amd64LoopGuard Amd64AuditCompiler Located Gimso SelectRep SelectLayout Amd64File SelectFile.
@@ -64,26 +64,27 @@ Section Bridge.
 Context {rt : linkage} {code : list line} (addrs : addresses rt code)
   (hs : nat -> nat -> havoc) (c : function_call) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
-  (post : option string -> lconfig -> machine -> Prop) (last : nat).
+  (post : option string -> lconfig -> machine -> Prop) (last : nat) (start : lconfig).
 
-Hypothesis exit_at : forall dst l v j, post dst l v ->
+Hypothesis exit_at : forall dst l v j, lreachable ge lo start l -> post dst l v ->
   (match dst with None => j = last | Some name => label_pc code name = Some j end) ->
   cut j = true /\ rep c l j v.
 
-Lemma placed_segment lines pc l u : placed_at code pc lines -> pc + List.length lines = last ->
+Lemma placed_segment lines pc l u : lreachable ge lo start l ->
+  placed_at code pc lines -> pc + List.length lines = last ->
   (forall j, pc < j < last -> cut j = false) -> fragment addrs c ge lo post lines pc l u ->
   segment FileCall.owned FileCall.result addrs hs ge lo cut rep c
     (match lines with [] => cut pc | _ => false end) l pc u.
 Proof.
-  revert pc l u. induction lines as [|line tail IH]; intros pc l u Here Size Interior Run.
-  - destruct (exit_at None l u pc Run ltac:(cbn in Size |- *; lia)) as [Cut State].
+  revert pc l u. induction lines as [|line tail IH]; intros pc l u Path Here Size Interior Run.
+  - destruct (exit_at None l u pc Path Run ltac:(cbn in Size |- *; lia)) as [Cut State].
     rewrite Cut. now apply leaf.
   - pose proof (Here O line eq_refl) as At. rewrite Nat.add_0_r in At.
-    assert (More : forall l' v, fragment addrs c ge lo post tail (S pc) l' v ->
+    assert (More : forall l' v, lreachable ge lo start l' -> fragment addrs c ge lo post tail (S pc) l' v ->
       segment FileCall.owned FileCall.result addrs hs ge lo cut rep c (cut (S pc)) l' (S pc) v).
-    { intros l' v Next. cbn [List.length] in Size.
+    { intros l' v Path' Next. cbn [List.length] in Size.
       replace (cut (S pc)) with (match tail with [] => cut (S pc) | _ => false end).
-      - apply IH; [|lia|intros; apply Interior; lia|exact Next].
+      - apply IH; [exact Path'| |lia|intros; apply Interior; lia|exact Next].
         intros k a Pos. rewrite Nat.add_succ_l, <- Nat.add_succ_r. exact (Here (S k) _ Pos).
       - destruct tail; [reflexivity|]. symmetry. apply Interior. cbn in Size. lia. }
     destruct line as [[|name]| |op suf args|]; try contradiction.
@@ -92,27 +93,29 @@ Proof.
       specialize (Step h). destruct (file_step addrs h pc (Ins op suf args) u) as [[[j|why] v]|];
         [|exact Step|contradiction].
       destruct Step as (l' & Reach & [[-> Next]|(name & Target & End)]); exists l'; split; try assumption.
-      * now apply More.
-      * destruct (exit_at (Some name) l' v j End Target) as [Cut State]. rewrite Cut. now apply leaf.
+      * apply More; [eapply rt_trans; eassumption|exact Next].
+      * destruct (exit_at (Some name) l' v j (rt_trans _ _ _ _ _ Path Reach) End Target) as [Cut State].
+        rewrite Cut. now apply leaf.
 Qed.
 End Bridge.
 
 (** Placement supplies the actual instructions. The caller connects
     each permitted successor to the corresponding cut in the file. *)
-Theorem position_segment md c rt hs ge lo outputs index f pl rc first pc lines u successor
+Theorem position_segment md c rt hs ge lo outputs index f pl rc start first pc lines u successor
     cut rep (addrs : addresses rt (output_lines outputs)) :
   listing outputs index f pl rc ->
   position outputs index f pl rc (lf_at (lc_frame first)) pc lines -> lines <> [] ->
-  represents md (call_machine c) first u -> implements md c addrs ge lo lines first u successor ->
+  lreachable ge lo start first -> represents md (call_machine c) first u ->
+  implements md c addrs ge lo lines first u successor ->
   (forall j, pc < j < pc + List.length lines -> cut j = false) ->
-  (forall dst l v j, successor dst l -> represents md (call_machine c) l v ->
+  (forall dst l v j, lreachable ge lo start l -> successor dst l -> represents md (call_machine c) l v ->
     (match dst with None => j = pc + List.length lines | Some name => label_pc (output_lines outputs) name = Some j end) ->
     cut j = true /\ rep c l j v) ->
   segment FileCall.owned FileCall.result addrs hs ge lo cut rep c false first pc u.
 Proof.
-  intros Listing Pos Nonempty Rep Impl Interior Exit.
+  intros Listing Pos Nonempty Path Rep Impl Interior Exit.
   pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
   specialize (Impl Rep). destruct lines as [|x xs]; [contradiction|].
-  refine (placed_segment addrs hs c ge lo cut rep _ _ _ _ _ _ _ Here eq_refl Interior (Impl pc Here)).
-  intros dst l v j [Next State]. now apply Exit.
+  refine (placed_segment addrs hs c ge lo cut rep _ _ start _ _ _ _ _ Path Here eq_refl Interior (Impl pc Here)).
+  intros dst l v j Reach [Next State]. now apply Exit.
 Qed.

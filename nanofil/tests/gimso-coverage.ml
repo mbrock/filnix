@@ -121,16 +121,17 @@ let measure dir =
                 let rc = Option.get (allocated_context sy f pl) in
                 List.iter (fun b -> List.iter (fun ei ->
                   inc "plain einst";
-                  (* Count the shapes of register_copy and coalesced_copy.
-                     The proofs also need live operand facts at the cut. *)
+                  (* The copy proofs also need live operand and frame facts at the cut. *)
                   match ei with
+                  | EPlain (_, PInst (FPlain (Let (_, (W | L), Copy, [Const _])))) ->
+                      inc "immediate copies"
                   | EPlain (_, PInst (FPlain (Let (d, ((W | L) as k), Copy, [Tmp src])))) ->
                       inc "plain integer tmp copies";
                       (match nm_find src rc.rc_reg, nm_find d rc.rc_reg with
                        | Some _, Some _ ->
                            if reinst_lines rc b.eb_label ei = [] then inc "coalesced copies"
                            else inc (if k = W then "register W" else "register L")
-                       | _ -> ())
+                       | _ -> inc "slot copies")
                   | _ -> ()) b.eb_insts) (allocated_blocks pl))
               else all_plain := false;
               let call r = r = "Call" || r = "RawCall" in
@@ -179,7 +180,8 @@ let () =
   print_endline "Complete functions include getters and generic entries, regardless of reachability.";
   Printf.printf "%-32s %10s %10s %10s %10s %10s %10s\n" "" "corpus" "hello" "zlib" "Lua" "SQLite" "total";
   List.iter row ["modules"; "functions"; "plain"; "plain modules"];
-  List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L"];
+  List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L";
+    "slot copies"; "immediate copies"];
   List.iter (fun r -> row r; row ("only " ^ r)) reasons;
   List.iter row (["either call"; "only calls"; "any Global"] @ patterns @
     ["lost"; "instructions"; "decoded"; "steppable"; "complete functions";
