@@ -3,7 +3,8 @@
 Nanofil can remove a bounds check and still explain why the AMD64
 load has permission. We can check one compilation, or prove that
 every compilation in a family passes the check. We have done the
-latter for [record updates](#how-many-stores-can-share-a-check)
+latter for [ordinary stores](#who-inserts-the-checks),
+[record updates](#how-many-stores-can-share-a-check)
 and [copies within a buffer](#what-can-change-under-one-certificate).
 For the copies we also [prove what the code does](#which-bytes-does-the-copy-write),
 including where it stops if a byte is missing.
@@ -122,6 +123,43 @@ for the relay function by computation. We then let the number of
 instructions vary. That made us prove what the register allocator
 does, how each store uses the earlier check and where every branch
 lands.
+
+## Who inserts the checks?
+
+Start with a function that writes eight bytes at `p`. It sets
+`a = p + d`, writes a byte at `a`, writes another word at `p`
+and finally writes two bytes at `a`. There are no checks in
+[the input](../rocq/backend/Amd64Overlay.v#ordinary_source).
+The compiler [inserts a check at every store](../rocq/backend/Amd64OverlayInsert.v#ordinary_insert).
+
+What happens when we change the offset by one?
+
+| Offset | Bytes the last store needs | What happens in combined mode |
+| --- | --- | --- |
+| Six | 6 and 7 | The first check covers both bytes. |
+| Seven | 7 and 8 | The first check fixes the lower bound. The compiler tests the upper bound again. |
+
+[Rocq checks the example](../rocq/backend/Amd64OverlayCompiler.v#last_halfword_crosses).
+Notice why the optimizer cannot simply reject seven. The caller
+might have passed a much larger buffer. Only the runtime knows
+where that allocation ends.
+
+The [general theorem](../rocq/backend/Amd64OverlayCompiler.v#ordinary_store_lowering)
+lets the function write any number of integer literals after the
+first word. The first change uses `a`. Later stores use either
+pointer and can write one, two, four or eight bytes. In every
+optimizing check mode the compiler redirects all the stores
+to the first check exactly when they all fit in that word.
+
+When they fit, we also [prove safety of the actual output](../rocq/backend/Amd64OverlayCompiler.v#ordinary_stores_safe).
+The optimizer [uses the offset](../rocq/backend/Amd64OverlayReuse.v#reused_stores)
+to redirect each access to the first check.
+
+Even the now unused addition matters. The [allocator](../rocq/backend/Amd64OverlayAllocate.v#over_allocate)
+puts its result to `%r11` while the remaining stores still need `p`
+in `%r10`. The [assembly certificate](../rocq/backend/Amd64OverlayCertificate.v#overlays_certified)
+accounts for that write. The two-check case at seven falls
+outside this native theorem.
 
 ## How many stores can share a check?
 

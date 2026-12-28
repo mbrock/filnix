@@ -14,7 +14,13 @@ enforces that rule?
   has permission, even in a loop that never returns. This assumes a
   proper call frame, accurate metadata and a runtime that respects
   the caller's permissions.
-- **Ordinary lowering preserves safety for a small family.** Take
+- **The compiler can insert checks and prove one is enough.**
+  Start with ordinary IR that writes a word, derives a second
+  pointer and writes integer fields through the two pointers.
+  [Rocq proves when a single check suffices](lowering.md#who-inserts-the-checks)
+  across all optimizing check modes. When every store fits the
+  word, the proof reaches the [emitted assembly](../rocq/backend/Amd64OverlayCompiler.v#ordinary_store_lowering).
+- **For a byte reader we also prove the result.** Take
   a two-block IR function that stores a word and reads one of its
   bytes. For every integer and byte offset in that word, we
   [prove that the compiler emits safe code](../rocq/backend/Amd64ByteLowering.v#byte_lowering).

@@ -1,0 +1,16 @@
+<block id="b-2026-12-28-nanofil-ordinary-stores" kind="milestone" actor="Codex" created="2026-12-28T03:25:22Z">
+  <title>Rocq proves when ordinary stores compile to one check</title>
+  <about path="nanofil/rocq/backend/Amd64OverlayCompiler.v"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>We started with a function that writes a word, derives a second
+  pointer and writes integer fields through the two pointers. The
+  input has no bounds checks. Nanofil inserts a check for each store.</p>
+  <p>We proved that every optimizing check mode redirects all the
+  stores to the first check exactly when they fit in the word. In
+  that case the compiler produces a complete assembly listing and
+  the safety checker accepts the certificate we build for it.</p>
+  <p>A two-byte store at offset six fits. At seven, combined mode
+  keeps a test of the upper bound. The ninth byte might still
+  belong to the same allocation.</p>
+</block>

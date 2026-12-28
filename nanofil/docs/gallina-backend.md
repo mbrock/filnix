@@ -104,6 +104,13 @@ and a check of the memory accesses and result on return. You can
 [change the instructions](https://filnix.org/read-byte/) and compare
 both verdicts with a concrete execution.
 
+For [ordinary stores](lowering.md#who-inserts-the-checks), we start
+before check insertion. After a word store, the input derives a
+second pointer and writes integer fields through the two pointers.
+Rocq [characterizes the optimized IR](../rocq/backend/Amd64OverlayFinal.v#overlay_exact)
+and [proves native safety](../rocq/backend/Amd64OverlayCompiler.v#ordinary_stores_safe)
+when all the fields fit the first word.
+
 For [record updates](lowering.md#how-many-stores-can-share-a-check),
 the safety proof covers an arbitrary list of integer fields. The
 compiler can use one bounds check for the entire list. We prove
