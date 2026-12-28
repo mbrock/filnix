@@ -1,0 +1,10 @@
+<block id="b-2026-12-28-strict-ssa" kind="note" actor="T-01a2bd0c-c7f6-72a5-a2a3-44f15ad30371" created="2026-12-28T14:40:23Z">
+  <title>The IR validator now requires one definition per temporary</title>
+  <about path="nanofil/rocq/theories/core/Validate.v" symbol="valid_temp_names"/>
+  <about path="nanofil/rocq/backend/LocatedAllocation.v" symbol="valid_function_temps"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>Prolog and Rocq require strict SSA at every stage. Each temporary has one definition in the whole function, and that definition dominates every reachable use. The allocator can now refer to a temporary by name without confusing a fused result with an emitted one.</p>
+  <p>The word-move generator names every load result <c>y</c>. The proofs <c>moves_valid</c>, <c>moves_valid_iff</c>, <c>copy_valid_iff</c> and <c>moves_check_iff</c> now require only stores after the initial copy. The audit still checks offsets on longer sequences, as <c>audited_moves_iff</c> and <c>move_trial_exact</c> show.</p>
+  <p>The section “Why does a second load need a fresh name?” in lowering.md describes how to restore multi-load graphs. We estimate that changing the generator and its specialized proofs would touch 80 to 150 lemmas in 20 to 30 files.</p>
+</block>
