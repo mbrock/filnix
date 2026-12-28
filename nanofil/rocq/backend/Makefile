@@ -164,7 +164,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64CursorVisitExamples Amd64CursorFileVisit Amd64CursorConvergence Amd64PressureIR \
   Amd64PressureReadback Amd64PressureSlot Amd64PressureTests Amd64PressureAgreement \
   Amd64CursorHullFault Amd64CursorWitnesses Amd64CursorWitnessOrigin \
-  Amd64CursorWitnessSafety Amd64CursorWitnessExamples
+  Amd64CursorWitnessSafety Amd64CursorWitnessExamples Amd64CursorLoopSpacing \
+  Amd64CursorLoopCount Amd64CursorLoopTrace Amd64CursorLoopDenied Amd64FipHistory
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

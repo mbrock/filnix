@@ -642,4 +642,9 @@ Amd64CursorWitnesses.v
 Amd64CursorWitnessOrigin.v
 Amd64CursorWitnessSafety.v
 Amd64CursorWitnessExamples.v
+Amd64CursorLoopSpacing.v
+Amd64CursorLoopCount.v
+Amd64CursorLoopTrace.v
+Amd64CursorLoopDenied.v
+Amd64FipHistory.v
 Extract.v
