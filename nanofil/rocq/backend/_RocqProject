@@ -750,4 +750,7 @@ Amd64Patch.v
 Amd64PatchValid.v
 Amd64PatchFuse.v
 Amd64EmitRanges.v
+Amd64PatchPlan.v
+Amd64PatchBlocks.v
+Amd64PatchLive.v
 Extract.v
