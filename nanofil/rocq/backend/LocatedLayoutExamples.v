@@ -45,7 +45,7 @@ Proof.
   - assert (~ scratch_home (HGhost n low)) by (intros (? & E & _); discriminate). tauto.
 Qed.
 
-(** Direct calls and getters become lists of actions. Other plain instructions
+(** Direct calls, getters and local initializers become lists of actions. Other plain instructions
     stay intact or disappear when nobody reads the result. In all
     three cases the layout predicts when the call can clobber a register. *)
 Lemma direct_call sy payload reads i pi :
@@ -56,6 +56,7 @@ Lemma direct_call sy payload reads i pi :
 Proof.
   destruct i as [d k o args| | | |r callee args| | | | | |]; intros Plain Emit Lower;
     try discriminate; try (injection Lower as <-; split; [left|]; reflexivity).
+  all: try solve [injection Lower as <-; split; [right; right; split; [reflexivity|split; [reflexivity|apply incl_refl]]|reflexivity]].
   2: { destruct callee; try discriminate. pose proof (LocatedAbi.direct_preserves _ _ _ _ _ _ _ Lower) as H.
        split; [right; right; exact H|exact (proj1 (proj2 H))]. }
   cbn in Plain. apply andb_true_iff in Plain as [Args Op].

@@ -158,7 +158,7 @@ Definition plain_inst (i : inst) : bool :=
   | Let _ k o args =>
       (forallb plain_value args || match o, k, args with Copy, P, [Global _] => true | _, _, _ => false end) &&
       match o with
-      | VaArgs | VaArg | Setjmp _ | CheckLocal _ _ _ _ _ => false
+      | VaArgs | VaArg | Setjmp _ => false
       | _ => true
       end
   | Flight _ _ args lower =>
@@ -168,7 +168,7 @@ Definition plain_inst (i : inst) : bool :=
   | RawStorePointer _ v a _ => plain_value v && plain_value a
   | Call _ (Global _) args => forallb (fun a => plain_value (Validate.arg_value a)) args
   | RawCall _ callee args => plain_value callee && forallb (fun a => plain_value (Validate.arg_value a)) args
-  | Touch _ | Loc _ _ | Fence => true
+  | LocalAlloc _ _ | Touch _ | Loc _ _ | Fence => true
   | _ => false
   end.
 

@@ -79,7 +79,7 @@ Record reflects_event pm i e : Prop := {
 
 Definition access_event a := Event (fun n => In n (access_uses a)) (map fst (access_defs a)) (access_call a).
 
-Lemma access_event_ok pm i q p a : suitable pm i -> proven_access Heap i q p = Some a ->
+Lemma access_event_ok pm st i q p a : suitable pm i -> proven_access st i q p = Some a ->
   reflects_event pm i (access_event a).
 Proof.
   intros [_ Proof] E. unfold proven_access in E.
@@ -152,7 +152,7 @@ Proof.
   end; try discriminate; injection E as <- <-; try solve [apply alone; now apply plain_event_ok].
   all: inversion Tail as [|j tail First _]; subst; try solve [destruct First as [Bad _]; discriminate].
   all: try solve [now apply dispatch_group].
-  all: eapply together; [reflexivity|reflexivity|auto|reflexivity| |exact (access_event_ok _ _ _ _ _ First Access)].
+  all: eapply together; [reflexivity|reflexivity|auto|reflexivity| |exact (access_event_ok _ _ _ _ _ _ First Access)].
   all: intros z hr R [Read|Bad]; try contradiction;
     apply (place_read _ _ _ (proven_place _ _ _ _ Access)); try exact Read.
   all: destruct Read as [Same|Read]; [exfalso; apply (Proof _ eq_refl _ _ R); now left|exact Read].
@@ -167,7 +167,7 @@ Proof.
   end.
   - destruct (_ && _) in E; [|discriminate].
     destruct (proven_access Heap i q (AtValue p)) as [a|] eqn:Access; [|discriminate].
-    injection E as <- <-. apply alone. exact (access_event_ok _ _ _ _ _ Good Access).
+    injection E as <- <-. apply alone. exact (access_event_ok _ _ _ _ _ _ Good Access).
   - now apply direct_group.
 Qed.
 
