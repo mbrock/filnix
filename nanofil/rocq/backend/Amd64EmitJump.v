@@ -81,3 +81,36 @@ Proof.
   intros a code table. split; [apply explain_local; reflexivity|].
   split; [apply explain_local; reflexivity|]. split; reflexivity.
 Qed.
+
+(** ## Two routes into a loop
+
+    The first trip reaches the label by falling
+    through from the move. Later trips jump past
+    that label. Both routes need the original value
+    of RDX at the loop header. *)
+
+Definition falls_from l :=
+  [Fragment "enter" starts [l] [Some starts] [];
+   jump_fragment ("head","head")].
+
+Example fallthrough_checked a cx :
+  let fs := falls_from (ins "mov" "q" [reg "rdx";reg "rdx"]) in
+  abi_table a (graph_code [] fs []) "enter" cx (graph_table frag_rows [] fs []) = true.
+Proof.
+  intro fs. eapply layout_checked; [reflexivity| | | |].
+  - exists (Fragment "enter" starts [ins "mov" "q" [reg "rdx";reg "rdx"]] [Some starts] []).
+    split; [now left|now split].
+  - intros f [<-|[<-|[]]]; split; try reflexivity.
+    all: intros g [<-|[<-|[]]]; now split.
+  - intros f [<-|[<-|[]]]; split; [discriminate|reflexivity|discriminate|reflexivity].
+  - split.
+    + intros table Edges pc At. apply segment_next. eapply explain_less; [apply explain_local; reflexivity|reflexivity].
+    + split; [|exact I]. intros table Edges pc At.
+      apply segment_jump. apply (Edges (jump_fragment ("head","head"))). right; now left.
+Qed.
+
+Example fallthrough_loses_argument cx :
+  let fs := falls_from clobber in
+  abi_table (CallBounds 72 [RCX]) (graph_code [] fs []) "enter" cx
+    (graph_table frag_rows [] fs []) = false.
+Proof. reflexivity. Qed.

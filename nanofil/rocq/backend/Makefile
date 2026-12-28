@@ -220,7 +220,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64CopyEvidence Amd64CopySites Amd64CopyValid Amd64CopyFuse Amd64EmitSort \
   Amd64CopyLive Amd64CopyTouches Amd64CopySlots Amd64CopyPlan Amd64CopyBlocks \
   Amd64CopyRegisters Amd64CopyWeights Amd64CopyIntervals Amd64CopyAllocate Amd64CopyBody \
-  Amd64CopyCode
+  Amd64CopyCode Amd64EmitBranch
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

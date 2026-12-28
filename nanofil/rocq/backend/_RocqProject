@@ -892,4 +892,5 @@ Amd64CopyIntervals.v
 Amd64CopyAllocate.v
 Amd64CopyBody.v
 Amd64CopyCode.v
+Amd64EmitBranch.v
 Extract.v

@@ -30,8 +30,11 @@ Record labeled_fragment := Fragment {
 
 Definition fragment_code f := label (frag_name f) :: frag_body f ++ frag_gap f.
 
+(** A fallthrough executes the label. A jump starts
+    on the next line. We assign the same
+    facts to both positions so either route can enter. *)
 Definition fragment_rows (supply : labeled_fragment -> list (option knowledge)) f :=
-  None :: supply f ++ blanks (frag_gap f).
+  Some (frag_start f) :: supply f ++ blanks (frag_gap f).
 
 Definition graph_code prefix fs tail :=
   prefix ++ flat_map fragment_code fs ++ tail.
@@ -101,7 +104,7 @@ Proof.
     { destruct Member as [->|Later]; [now rewrite String.eqb_refl in Match|exact Later]. }
     unfold fragment_code, fragment_rows at 1.
     rewrite (edge_skip _ _ (label (frag_name f) :: frag_body f ++ frag_gap f)
-      (None :: supply f ++ blanks (frag_gap f))).
+      (Some (frag_start f) :: supply f ++ blanks (frag_gap f))).
     + apply IH; [intros g InG; apply Sizes|intros g InG; apply Fresh|assumption]; now right.
     + cbn [skips_label forallb label seek]. rewrite Match. exact Skip.
     + cbn [List.length]. now rewrite !length_app, blanks_length, Length.

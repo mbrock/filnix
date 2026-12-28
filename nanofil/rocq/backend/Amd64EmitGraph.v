@@ -32,10 +32,55 @@ Proof.
   - eapply IH; eassumption.
 Qed.
 
-Definition proves_fragment a code cx fs f :=
+Definition proves_toward a code cx fs f out :=
   forall table, graph_edges code table fs ->
   forall pc, placed code pc (fragment_code f) ->
-  segment a code cx table (S pc) (frag_start f) (frag_body f) (frag_rows f) None.
+  segment a code cx table (S pc) (frag_start f) (frag_body f) (frag_rows f) out.
+
+Definition proves_fragment a code cx fs f := proves_toward a code cx fs f None.
+
+(** When a fragment has a gap or comes last, its
+    proof must close every path. Otherwise a final
+    fallthrough can supply the facts at the next
+    label. *)
+Definition fallthrough f after :=
+  match frag_gap f, after with
+  | [], g :: _ => Some (frag_start g)
+  | _, _ => None
+  end.
+
+Fixpoint proves_layout a code cx fs parts :=
+  match parts with
+  | [] => True
+  | f :: after =>
+      proves_toward a code cx fs f (fallthrough f after) /\
+      proves_layout a code cx fs after
+  end.
+
+Lemma closed_fragment a code cx fs f out :
+  proves_fragment a code cx fs f -> proves_toward a code cx fs f out.
+Proof.
+  intros Proved table Links pc At.
+  destruct (Proved table Links pc At) as [Length Good].
+  split; [exact Length|]. intros Code Rows _. exact (Good Code Rows I).
+Qed.
+
+Lemma closed_layout a code cx fs parts :
+  (forall f, In f parts -> proves_fragment a code cx fs f) ->
+  proves_layout a code cx fs parts.
+Proof.
+  induction parts as [|f parts IH]; intro All; [exact I|].
+  split; [apply closed_fragment, All; now left|].
+  apply IH. intros g Found. apply All. now right.
+Qed.
+
+Lemma layout_member a code cx fs parts f :
+  proves_layout a code cx fs parts -> In f parts ->
+  exists out, proves_toward a code cx fs f out.
+Proof.
+  induction parts as [|g parts IH]; [contradiction|].
+  intros [First Rest] [<-|Member]; [eexists; exact First|now apply IH].
+Qed.
 
 Definition opens_fragment f :=
   frag_body f <> [] /\ hd_error (frag_rows f) = Some (Some (frag_start f)).
@@ -51,7 +96,7 @@ Theorem completed_links a code cx prefix fs tail :
   code = graph_code prefix fs tail ->
   unshadowed prefix fs ->
   (forall f, In f fs -> opens_fragment f) ->
-  (forall f, In f fs -> proves_fragment a code cx fs f) ->
+  proves_layout a code cx fs fs ->
   graph_edges code (graph_table frag_rows prefix fs tail) fs.
 Proof.
   intros -> Names Open Local. apply links_of_fragments; [exact Names|].
@@ -59,36 +104,66 @@ Proof.
   intros f Member. split; [|exact (proj2 (Open f Member))].
   destruct (fragment_placement fragment_code fs f _ _ Member
     (placed_slice prefix _ tail)) as [pc At].
-  exact (proj1 (Local _ Member _ Links pc At)).
+  destruct (layout_member _ _ _ _ _ f Local Member) as [out Run].
+  exact (proj1 (Run _ Links pc At)).
 Qed.
 
 
 (** ## Checking all rows
 
-    The rows for a label and its trailing gap are
-    empty. All the work happens in the segment between
-    them. Even a branch to another fragment must pass
-    the ordinary check on the row it reaches. *)
+    The label has an identity transfer. We check that
+    row and the body of the fragment together. A gap
+    has no active rows, and its presence rules out
+    fallthrough from the body. *)
 
-Lemma fragment_checked a code cx fs table f pc :
-  proves_fragment a code cx fs f ->
+Lemma label_segment a code cx table pc name k :
+  segment a code cx table pc k [label name] [Some k] (Some k).
+Proof.
+  apply segment_next. exists k. split; [reflexivity|apply self_edge].
+Qed.
+
+Lemma join_next table pc f after :
+  List.length (frag_rows f) = List.length (frag_body f) ->
+  placed table (pc + List.length (fragment_rows frag_rows f))
+    (flat_map (fragment_rows frag_rows) after) ->
+  joins table (S pc + List.length (frag_body f)) (fallthrough f after).
+Proof.
+  intro Size. unfold fragment_rows, fallthrough.
+  destruct (frag_gap f) as [|l gap]; [|intros; exact I].
+  destruct after as [|g after]; [intros; exact I|].
+  cbn [flat_map app placed List.length]. intros [First _].
+  unfold joins, checked_edge. rewrite <- Size. cbn [Nat.add].
+  cbn [blanks] in First. rewrite Nat.add_succ_r, app_nil_r in First. now rewrite First, self_edge.
+Qed.
+
+Lemma fragment_checked a code cx fs table f after pc :
+  proves_toward a code cx fs f (fallthrough f after) ->
   graph_edges code table fs ->
   placed code pc (fragment_code f) ->
   placed table pc (fragment_rows frag_rows f) ->
+  placed table (pc + List.length (fragment_rows frag_rows f))
+    (flat_map (fragment_rows frag_rows) after) ->
   List.length (fragment_rows frag_rows f) = List.length (fragment_code f) /\
   check_rows code weaker (abi_transfer a code cx) table pc (fragment_rows frag_rows f) = true.
 Proof.
-  intros Proved Edges At Rows.
-  destruct (Proved table Edges pc At) as [Size Run].
-  unfold fragment_code, fragment_rows. cbn [List.length check_rows].
+  intros Proved Edges At Rows More.
+  pose proof (Proved table Edges pc At) as Body.
+  pose proof (segment_cons _ _ _ _ _ _ _ _ _ _ _
+    (label_segment a code cx table pc (frag_name f) (frag_start f)) Body) as [_ Run].
+  pose proof (proj1 Body) as Size.
+  unfold fragment_code, fragment_rows. cbn [List.length].
   rewrite !length_app, blanks_length, Size. split; [reflexivity|].
-  destruct At as [_ At]. apply placed_append in At as [Body _].
-  destruct Rows as [_ Rows]. apply placed_append in Rows as [Here _].
-  rewrite fragment_split, blanks_checked, (proj2 (Run Body Here I)). reflexivity.
+  change (check_rows code weaker (abi_transfer a code cx) table pc ((Some (frag_start f) :: frag_rows f) ++ blanks (frag_gap f)) = true).
+  rewrite fragment_split, blanks_checked, andb_true_r.
+  change (placed code pc ((label (frag_name f) :: frag_body f) ++ frag_gap f)) in At.
+  change (placed table pc ((Some (frag_start f) :: frag_rows f) ++ blanks (frag_gap f))) in Rows.
+  apply placed_append in At as [Here _]. apply placed_append in Rows as [These _].
+  refine (proj2 (Run Here These _)).
+  cbn [List.length]. rewrite Nat.add_succ_r. apply (join_next _ _ _ after Size More).
 Qed.
 
 Lemma fragments_checked a code cx fs table parts pc :
-  (forall f, In f parts -> proves_fragment a code cx fs f) ->
+  proves_layout a code cx fs parts ->
   graph_edges code table fs ->
   placed code pc (flat_map fragment_code parts) ->
   placed table pc (flat_map (fragment_rows frag_rows) parts) ->
@@ -102,19 +177,20 @@ Proof.
   - cbn [flat_map] in At,Rows.
     apply placed_append in At as [Head Rest].
     apply placed_append in Rows as [Here More].
-    destruct (fragment_checked _ _ _ _ _ _ _ (Proved f (or_introl eq_refl)) Edges Head Here)
+    destruct Proved as [First Later].
+    destruct (fragment_checked _ _ _ _ _ _ _ _ First Edges Head Here More)
       as [Length Checked].
     rewrite Length in More.
-    destruct (IH _ (fun g H => Proved g (or_intror H)) Edges Rest More) as [Size Tail].
+    destruct (IH _ Later Edges Rest More) as [Size Tail].
     cbn [flat_map]. now rewrite !length_app, fragment_split, Length, Size, Checked, Tail.
 Qed.
 
-Theorem graph_checked a code entry cx prefix fs tail :
+Theorem layout_checked a code entry cx prefix fs tail :
   code = graph_code prefix fs tail ->
   (exists f, In f fs /\ frag_name f = entry /\ frag_start f = starts) ->
   unshadowed prefix fs ->
   (forall f, In f fs -> opens_fragment f) ->
-  (forall f, In f fs -> proves_fragment a code cx fs f) ->
+  proves_layout a code cx fs fs ->
   abi_table a code entry cx (graph_table frag_rows prefix fs tail) = true.
 Proof.
   intros Layout (f & Member & <- & Start) Names Open Local.
@@ -130,4 +206,20 @@ Proof.
   rewrite !fragment_split, !blanks_checked, !blanks_length. cbn [andb Nat.add].
   rewrite Checked, Layout. unfold graph_code.
   now rewrite !length_app, !blanks_length, Size, Nat.eqb_refl.
+Qed.
+
+
+(** A graph whose fragments all end with explicit
+    transfers or a halt needs no fallthrough proofs. *)
+Theorem graph_checked a code entry cx prefix fs tail :
+  code = graph_code prefix fs tail ->
+  (exists f, In f fs /\ frag_name f = entry /\ frag_start f = starts) ->
+  unshadowed prefix fs ->
+  (forall f, In f fs -> opens_fragment f) ->
+  (forall f, In f fs -> proves_fragment a code cx fs f) ->
+  abi_table a code entry cx (graph_table frag_rows prefix fs tail) = true.
+Proof.
+  intros Layout Entry Names Open Local.
+  eapply layout_checked; [exact Layout|exact Entry|exact Names|exact Open|].
+  now apply closed_layout.
 Qed.
