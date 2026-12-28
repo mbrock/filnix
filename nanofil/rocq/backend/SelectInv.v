@@ -8,24 +8,9 @@ From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps.
 From Backend Require Import Asm Plan Regs Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver.
-From Backend Require SelectRuntime.
+From Backend Require SelectRuntime SelectHomes.
 Import ListNotations.
 Local Open Scope nat_scope.
-
-(** The initial environment binds only parameters. Each remaining
-    register or spill already has bits in the incoming machine. We
-    choose those bits for the located store so a prologue need not
-    initialize a temporary before its first definition. *)
-Definition incoming_store (s : machine) : store := fun h => CWord (WInt
-  (match h with
-   | HReg r => get_reg S64 (home_register r) s
-   | HSlot d => contents s s d
-   | HGhost _ _ => 0%Z
-   end)).
-
-Definition seeded pm (e : env) (st : store) s := forall h,
-  (forall n k, In (n,k) (pm_temps pm) -> occupies pm n k h -> lookup n e = None) ->
-  st h = incoming_store s h.
 
 Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (list line)))
@@ -56,7 +41,7 @@ Definition frame_ready l :=
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving fr st pc : call_frame (call_function c) (call_arguments c) = Some fr ->
     loaded (lo_place lo (call_function c)) (fr_env fr) st ->
-    seeded (lo_place lo (call_function c)) (fr_env fr) st (call_machine c) ->
+    st = SelectHomes.initial_store rt (Abi.module_symbols md) c (fr_env fr) ->
     label_pc (output_lines outputs) (call_label c) = Some pc ->
     phase c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c)
 | running l pc u : frame_ready l -> represents md (call_machine c) l u -> phase c l pc u
@@ -78,7 +63,7 @@ Lemma seed_at c pc fr st x : SelectRuntime.ready w md c -> returns_outside a c -
   label_pc (output_lines outputs) (call_label c) = Some pc ->
   call_frame (call_function c) (call_arguments c) = Some fr ->
   loaded (lo_place lo (call_function c)) (fr_env fr) st ->
-  seeded (lo_place lo (call_function c)) (fr_env fr) st (call_machine c) ->
+  st = SelectHomes.initial_store rt (Abi.module_symbols md) c (fr_env fr) ->
   pc = start outputs x -> site outputs md x (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc ->
   cuts outputs md pc = true /\ rep outputs md inv c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c).
 Proof.

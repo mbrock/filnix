@@ -1,0 +1,329 @@
+(** At entry two names can already share a register. Only a bound
+    parameter claims its contents. If no parameter claims a home,
+    the located store takes the bits that the prologue leaves there. *)
+From Stdlib Require Import String List Bool ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome
+  Amd64AuditWorld Located Gimso SelectRep SelectInstall Amd64Flow Amd64ProcedureLoop Amd64Labels
+  Amd64Survives Amd64StaticUsesLines Amd64EmitListing Amd64EmitSetup Amd64AuditInterface
+  Amd64File Amd64Compiled Amd64AuditCompiler LocatedAllocation SelectEntry SelectMoves SelectNames.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Definition same_home h g := match h,g with
+  | HReg r,HReg q => hreg_eqb r q
+  | HSlot d,HSlot e => d =? e
+  | HGhost n b,HGhost m a => name_eqb n m && Bool.eqb b a
+  | _,_ => false end.
+
+Lemma same_home_eq h g : same_home h g = true -> h = g.
+Proof.
+  destruct h as [r|d|n b],g as [q|e|m a]; cbn [same_home]; try discriminate.
+  - destruct r,q; discriminate || reflexivity.
+  - intros H%Z.eqb_eq. now subst.
+  - rewrite andb_true_iff,name_eqb_true,Bool.eqb_true_iff. now intros [-> ->].
+Qed.
+
+Definition physical im h := match h with
+  | HReg r => registers im (home_register r)
+  | HSlot d => slots im d
+  | HGhost _ _ => Zero end.
+
+Definition claims pm (src : list (name * argument)) h (nk : name * class) :=
+  let '(n,k) := nk in match lookup n src with
+  | None => false
+  | Some _ => same_home h (pm_home pm n) || match k with P => same_home h (pm_lower pm n) | _ => false end end.
+
+Definition owner pm src h := find (claims pm src h) (pm_temps pm).
+Definition assigned pm src h n lower := match owner pm src h with
+  | Some (m,_) => name_eqb n m && Bool.eqb (same_home h (pm_home pm m)) (negb lower)
+  | None => false end.
+
+Definition take_cell arg (primary : bool) (x : Values.word) := match x,arg with
+  | WPtr p,_ => if primary then CWord (WInt (ptr_addr p)) else CCap (ptr_cap p)
+  | WInt i,Some (Integer W _) => CNarrow i
+  | _,_ => CWord x end.
+
+Definition seed rt c im pm src (e : env) : store := fun h =>
+  let bits := CWord (WInt (value_of rt c (physical im h))) in
+  match owner pm src h with
+  | None => bits
+  | Some (n,_) => match lookup n e with
+    | Some x => take_cell (lookup n src) (same_home h (pm_home pm n)) x
+    | None => bits end end.
+
+Lemma assigned_seed rt c im pm src e h n lower x : assigned pm src h n lower = true -> lookup n e = Some x ->
+  seed rt c im pm src e h = take_cell (lookup n src) (negb lower) x.
+Proof.
+  unfold assigned,seed. destruct (owner _ _ _) as [[m k]|]; [|discriminate].
+  rewrite andb_true_iff,name_eqb_true,Bool.eqb_true_iff. intros [-> Eq] Read. now rewrite Read,Eq.
+Qed.
+
+Lemma claimed pm src h n k : owner pm src h = Some (n,k) ->
+  In (n,k) (pm_temps pm) /\ occupies pm n k h /\ exists arg, lookup n src = Some arg.
+Proof.
+  unfold owner. intros H%find_some. destruct H as [InT Test]. unfold claims in Test.
+  destruct (lookup n src) as [arg|]; [|discriminate]. split; [assumption|]. split; [|now exists arg].
+  apply orb_true_iff in Test as [Eq|Eq]; [left; now apply same_home_eq|].
+  destruct k; try discriminate. right. split; [reflexivity|now apply same_home_eq].
+Qed.
+
+Lemma unbound rt c im pm src e h :
+  (forall n k, In (n,k) (pm_temps pm) -> occupies pm n k h -> lookup n e = None) ->
+  forall cap, seed rt c im pm src e h <> CCap cap.
+Proof.
+  intros Free cap. unfold seed. destruct (owner _ _ _) as [[n k]|] eqn:E; [|discriminate].
+  destruct (claimed _ _ _ _ _ E) as (InT & Occ & _). rewrite (Free _ _ InT Occ). discriminate.
+Qed.
+
+(** A parameter claims its primary home and, for a pointer, a second
+    home for its [[lower]]. A ghost needs the IR value alone. *)
+Definition delivered im h loc := match h with
+  | HGhost _ _ => true
+  | _ => match from_location loc with
+         | None => false | Some s => same_source (physical im h) s end end.
+
+(** An incoming W may keep the high bits of a register or pass
+    through a move that clears them. Both paths preserve the low half. *)
+Fixpoint full_source s := match s with Low t => full_source t | _ => s end.
+Definition delivered_half im h loc := match h with
+  | HGhost _ _ => true
+  | _ => match from_location loc with
+         | None => false | Some s => same_source (full_source (physical im h)) s end end.
+
+Definition check_parameter im pm src roots n k :=
+  let h := pm_home pm n in let low := pm_lower pm n in
+  match lookup n src with
+  | None => true
+  | Some arg => assigned pm src h n false && match k,arg with
+    | W,Integer W loc => delivered_half im h loc
+    | L,Integer L loc => delivered im h loc
+    | P,Pointer addr lower => delivered im h addr && assigned pm src low n true &&
+        delivered im low lower && lower_ok roots lower
+    | _,_ => false end end.
+
+Definition parameters im pm src roots := forallb (fun nk => check_parameter im pm src roots (fst nk) (snd nk)) (pm_temps pm).
+
+Section Binding.
+Context (rt : Amd64Flow.linkage) (c : function_call) (im : image) (pm : placement) (src : list (name * argument))
+  (e : env) (w : world) (bounds : call_bounds).
+Let st := seed rt c im pm src e.
+Hypothesis Init : initial w = call_machine c.
+Hypothesis Well : well_placed bounds w.
+Hypothesis Pair : paired w src e.
+Hypothesis Test : parameters im pm src (root_registers bounds) = true.
+
+Definition encoded h := match h with HGhost _ _ => True | _ =>
+  encodes (objects w) (read_only w) (st h) (value_of rt c (physical im h)) end.
+
+Lemma delivered_value h loc x : delivered im h loc = true -> incoming w loc = Some x ->
+  st h = CWord (WInt x) -> encoded h.
+Proof.
+  intros Sent Inp Cell. destruct h; [| |exact I]; cbn [delivered] in Sent;
+    destruct (from_location loc) as [s|] eqn:S; try discriminate;
+    rewrite (location_value rt c w loc s Init S) in Inp; injection Inp as <-;
+    apply same_source_eq in Sent; unfold encoded; rewrite Cell,Sent; reflexivity.
+Qed.
+
+Lemma low_source s : wrap S32 (value_of rt c (full_source s)) = wrap S32 (value_of rt c s).
+Proof. induction s; try reflexivity. cbn [full_source value_of]. now rewrite wrap_wrap. Qed.
+
+Lemma delivered_narrow h loc x : delivered_half im h loc = true -> option_map (wrap S32) (incoming w loc) = Some x ->
+  st h = CNarrow x -> encoded h.
+Proof.
+  intros Sent Inp Cell. destruct h; [| |exact I]; cbn [delivered_half] in Sent;
+    destruct (from_location loc) as [s|] eqn:S; try discriminate;
+    rewrite (location_value rt c w loc s Init S) in Inp; injection Inp as <-;
+    apply same_source_eq in Sent; unfold encoded; rewrite Cell, <- Sent,low_source; reflexivity.
+Qed.
+
+Lemma delivered_root h loc cap : delivered im h loc = true -> lower_ok (root_registers bounds) loc = true ->
+  incoming_cap w loc cap -> st h = CCap cap -> encoded h.
+Proof.
+  intros Sent Root Inp Cell. destruct h; [| |exact I]; cbn [delivered] in Sent;
+    destruct (from_location loc) as [s|] eqn:S; try discriminate;
+    apply same_source_eq in Sent; unfold encoded; rewrite Cell,Sent;
+    exact (lower_value rt c w bounds loc s cap Init Well S Root Inp).
+Qed.
+
+Lemma parameter_correct n k x : In (n,k) (pm_temps pm) -> lookup n e = Some x ->
+  read_temp pm st n k = Some x /\ forall h, occupies pm n k h -> encoded h.
+Proof.
+  intros Member Read. pose proof Test as T. unfold parameters in T.
+  apply forallb_forall with (x:=(n,k)) in T; [|assumption]. unfold check_parameter in T. cbn [fst snd] in T.
+  pose proof (Pair n) as A. rewrite Read in A. destruct (lookup n src) as [arg|] eqn:S; [|contradiction].
+  apply andb_true_iff in T as [Claim Check].
+  pose proof (assigned_seed rt c im _ _ _ _ _ _ _ Claim Read) as Cell. fold st in Cell.
+  rewrite S in Cell. destruct arg as [kind loc|addr low].
+  - destruct k,kind; try discriminate; destruct x; try contradiction; split; try (cbn [read_temp]; now rewrite Cell).
+    + intros h [->|[Bad _]]; [eapply delivered_narrow; eassumption|discriminate].
+    + intros h [->|[Bad _]]; [eapply delivered_value; eassumption|discriminate].
+  - destruct k; try discriminate. destruct x as [|p|]; try contradiction. destruct A as [Addr Cap].
+    rewrite !andb_true_iff in Check. destruct Check as [[[D Lower] Lw] Root].
+    pose proof (assigned_seed rt c im _ _ _ _ _ _ _ Lower Read) as Other. fold st in Other.
+    split; [cbn [read_temp]; rewrite Cell,Other; now destruct p|].
+    intros h [->|[_ ->]]; [eapply delivered_value|eapply delivered_root]; eassumption.
+Qed.
+
+Theorem seed_loaded : loaded pm e st.
+Proof. intros n k x Member Read. exact (proj1 (parameter_correct n k x Member Read)). Qed.
+
+Lemma encoded_home h : encoded h.
+Proof.
+  destruct (owner pm src h) as [[n k]|] eqn:E.
+  - destruct (claimed _ _ _ _ _ E) as (InT & Occ & arg & Found).
+    pose proof (Pair n) as A. rewrite Found in A. destruct (lookup n e) as [x|] eqn:X; [|contradiction].
+    exact (proj2 (parameter_correct n k x InT X) h Occ).
+  - unfold encoded,st,seed. rewrite E. destruct h; easy.
+Qed.
+
+Theorem seed_homes rc u : agrees rt rc c im u ->
+  (forall n k h, In (n,k) (pm_temps pm) -> occupies pm n k h ->
+    match h with HGhost _ _ => True | _ => (k = P \/ k = W \/ k = L) /\
+      match h with HSlot d => 8 <= d <= depth rc /\ d mod 8 = 0 | _ => True end end) ->
+  homes pm rc (call_machine c) (objects w) (read_only w) st u.
+Proof.
+  intros A Valid n k h Member Occ. specialize (Valid _ _ _ Member Occ). pose proof (encoded_home h) as Enc.
+  destruct h as [r|d|]; [| |exact I]; split; [tauto| |tauto|].
+  - rewrite (regs_at _ _ _ _ _ A (home_register r) ltac:(destruct r; reflexivity)). exact Enc.
+  - destruct Valid as [_ [D Align]]. split; [exact D|]. split; [exact Align|].
+    rewrite (slot_at _ _ _ _ _ A d ltac:(lia) Align). exact Enc.
+Qed.
+End Binding.
+
+(** ## Keeping spills clear of saved words
+
+    The current frame can grow beyond the thread slot. A spill must
+    miss the words used by the epilogue and the frame link that the
+    collector follows. *)
+Definition apart d q := (d + 8 <=? q) || (q + 8 <=? d).
+Definition spare rc d := slot_test rc d && fits_signed S32 (-d) &&
+  match slot (rc_cx rc) KThread with Some q => apart d q | None => false end &&
+  forallb (fun rd => apart d (snd rd)) (rc_saves rc) &&
+  (negb (rc_framed rc) || apart d (cx_base (rc_cx rc))).
+
+Definition free_home rc k h := match h with
+  | HGhost _ _ => true
+  | _ => match k with W | L | P => true | _ => false end &&
+      match h with HSlot d => spare rc d | _ => true end end.
+
+Definition free_homes rc pm := forallb (fun nk => let '(n,k) := nk in
+  free_home rc k (pm_home pm n) && match k with
+  | P => free_home rc P (pm_lower pm n) | _ => true end) (pm_temps pm).
+
+Lemma free_at rc pm n k h : free_homes rc pm = true -> In (n,k) (pm_temps pm) ->
+  occupies pm n k h -> free_home rc k h = true.
+Proof.
+  unfold free_homes. intros T Member Occ. apply forallb_forall with (x:=(n,k)) in T; [|assumption].
+  apply andb_true_iff in T as [Primary Lower]. destruct Occ as [->|[-> ->]]; assumption.
+Qed.
+
+Definition stack_words f := snd (fst (typed_locations (Abi.fast_params (fn_params f)) Registers)).
+
+Theorem spare_ok rc c w roots u d : spare rc d = true -> 0 <= stack_words (call_function c) ->
+  call_machine c = initial w -> caller (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
+  slot_ok rc (call_machine c) u d.
+Proof.
+  unfold spare,slot_test,apart. destruct (slot _ _) as [q|] eqn:Slot; [|now rewrite !andb_false_r].
+  rewrite !andb_true_iff,!orb_true_iff,negb_true_iff,!Z.leb_le,Z.eqb_eq.
+  intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & _ & Room & _ & Apart & Mapped) Map.
+  pose proof (stack_extent _ _ Layout) as Extent. cbn [stack_depth] in Extent,Room,Mapped.
+  unfold stack_words in Words. constructor; try assumption; try lia.
+  - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
+  - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
+  - apply all_mapped_spec. intros i I. change (0 <= i < 8) in I. unfold at_slot. rewrite Map.
+    + rewrite Machine. apply Mapped. left. change (Amd64AuditWorld.sp w - (depth rc + 8 + 16) <=
+        Amd64AuditWorld.sp w - 8 - d + i < Amd64AuditWorld.sp w + 8). lia.
+    + left. rewrite Machine. unfold stack. fold (Amd64AuditWorld.sp w). lia.
+  - intros p x Saved. unfold saved in Saved. rewrite Slot in Saved. unfold at_slot in *.
+    assert (Sep : tls (call_machine c) + 24 <= stack (call_machine c) - (depth rc + 8 + 16) \/
+      stack (call_machine c) + 8 <= tls (call_machine c)) by (rewrite Machine; exact (distinct_areas _ _ Layout)).
+    destruct Saved as [[-> _]|[[-> _]|[(a & Eq & -> & _)|[(r & a & InS & -> & _)|Last]]]]; try lia.
+    + injection Eq as <-. lia.
+    + apply forallb_forall with (x:=(r,a)) in Saves; [|assumption]. cbn [snd] in Saves.
+      rewrite orb_true_iff,!Z.leb_le in Saves. lia.
+    + destruct (rc_framed rc); [destruct Last as [[-> _]|[-> _]]|destruct Last as [-> _]]; intuition discriminate || lia.
+Qed.
+
+(** ## Checking the prologue
+
+    The first five instructions open the frame and check the stack
+    limit. The rest install the argument homes and saved words. Each
+    origin address must name a label in the function's own listing. *)
+Definition args_of f := sources (fn_params f) (inputs f) [].
+Definition bindings f xs := fold_left (fun e px => put (snd (fst px)) (snd px) e)
+  (combine (fn_params f) xs) ([] : env).
+Definition transfers f pl rc := skipn 5 (rentry_lines rc (entry_plan f pl)).
+Definition final_image f pl rc := compute rc f (symbolic_labels (allocated_tail f pl rc)) start_image (transfers f pl rc).
+Definition checked_image f pl rc := match final_image f pl rc with
+  | Some im => saved_image rc im && parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl)
+  | None => false end.
+
+Definition initial_store rt sy c e : store :=
+  let f := call_function c in let fallback : store := fun _ => CWord (WInt 0) in
+  match Abi.lower_function sy f with
+  | Some pl => match allocated_context sy f pl with
+    | Some rc => match final_image f pl rc with
+      | Some im => seed rt c im (allocated_placement f pl rc) (args_of f) e
+      | None => fallback end
+    | None => fallback end
+  | None => fallback end.
+
+Lemma label_defined code name : In name (symbolic_labels code) -> exists pc, label_pc code name = Some pc.
+Proof.
+  induction code as [|l rest IH]; [contradiction|]. cbn [label_pc].
+  destruct (seek name l) eqn:E; [|now exists 1%nat].
+  intros InL. assert (In name (symbolic_labels rest)).
+  { destruct l as [sym| | |]; try exact InL. destruct sym; try exact InL.
+    destruct InL as [->|Here]; [cbn [seek] in E; now rewrite String.eqb_refl in E|exact Here]. }
+  destruct (IH H) as [pc At]. rewrite At. now exists (S pc).
+Qed.
+
+Lemma linked_tail md os rt (a : addresses rt (output_lines os)) f pl rc :
+  force_pieces (module_code_allocated md) = Some os -> In (IFunc f) md -> setjmp_func f = false ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p.
+Proof.
+  intros Built Member Plain P R name Here. assert (In name (symbolic_labels (output_lines os))).
+  { rewrite (file_names _ _ _ _ Built). apply in_or_app. left. apply in_flat_map. exists (IFunc f).
+    split; [assumption|]. cbn [item_names]. rewrite P,Plain,R. apply in_or_app. right. apply in_or_app. now right. }
+  destruct (label_defined _ _ H) as [pc At]. exists (address_of a pc). exact (linked _ _ a _ _ At).
+Qed.
+
+Lemma image_range rc c w roots : initial w = call_machine c ->
+  well_placed (CallBounds (depth rc + 8 + 16) roots) w ->
+  let s := call_machine c in depth rc + 24 <= stack s /\ stack s + 8 <= size_modulus S64 /\
+  tls s + 24 <= size_modulus S64 /\ (tls s + 24 <= stack s - depth rc - 24 \/ stack s + 8 <= tls s).
+Proof.
+  intros Init Well. rewrite <- Init. pose proof (stack_extent _ _ Well) as Extent.
+  pose proof (distinct_areas _ _ Well) as Sep. cbn [stack_depth] in Extent,Sep.
+  unfold stack,tls. fold (Amd64AuditWorld.sp w) (Amd64AuditWorld.thread w).
+  split; [lia|]. split; [exact (stack_top _ _ Well)|]. split; [exact (thread_top _ _ Well)|lia].
+Qed.
+
+Theorem install_image rt rc c f pl im w u : call_function c = f -> initial w = call_machine c ->
+  0 <= depth rc -> well_placed (bounds (from_plan pl (rc_cx rc))) w ->
+  arguments w (fn_params f) (call_arguments c) (inputs f) ->
+  (forall i, In (LocStack i) (inputs f) -> let p := stack (call_machine c) + 8 + 8*i in
+    0 <= i /\ p+8 <= size_modulus S64 /\ forall x, p <= x < p+8 -> ~ reserved (call_machine c) x) ->
+  (forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
+  free_homes rc (allocated_placement f pl rc) = true -> final_image f pl rc = Some im ->
+  saved_image rc im = true -> parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true ->
+  opened rc (call_machine c) u ->
+  let st := seed rt c im (allocated_placement f pl rc) (args_of f) (bindings f (call_arguments c)) in
+  installs rt rc c (fun v => frame rc (call_machine c) v /\
+    homes (allocated_placement f pl rc) rc (call_machine c) (objects w) (read_only w) st v) (transfers f pl rc) u.
+Proof.
+  intros Fn Init Pos Well Args Stack Names Free Run Saved Params Open st.
+  pose proof (image_range rc c w (incoming_registers pl) Init Well) as Range.
+  rewrite <- Fn in Stack. refine (compute_correct rt rc c Pos Range Stack _ _ start_image im u _ Names _ _ _).
+  - rewrite Fn. exact Run.
+  - eapply opened_agrees; eassumption.
+  - intros v A. split.
+    + destruct Range as (Low & High & _ & Sep). exact (proj2 (saved_correct rt rc c im Saved Low High Sep) v A).
+    + apply (seed_homes rt c im _ _ _ _ _ Init Well (sources_correct _ _ _ _ [] [] Args (fun _ => I)) Params rc v A).
+      intros n k h Member Occ. pose proof (free_at _ _ _ _ _ Free Member Occ) as T.
+      destruct h; [| |exact I]; cbn [free_home] in T; apply andb_true_iff in T as [Kind Spare];
+        split; try solve [destruct k; try discriminate; auto].
+      unfold spare,slot_test in Spare. rewrite !andb_true_iff,!Z.leb_le,Z.eqb_eq in Spare. tauto.
+Qed.
