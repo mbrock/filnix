@@ -323,7 +323,12 @@ Definition relocated v t i :=
   array <> 0 /\ word_at v (b + off) = 0 /\ word_at v (array + off) = 0 /\
   word_at t (b + off) = a /\ word_at t (array + off) = lw.
 
+(** The relocation helper calls ordinary data getters with a null
+    [[origin]] (filc_runtime.c, lines 6959–6960). They leave the outer
+    origin in place throughout the batch. A relocation that invokes an
+    indirect function resolver or user callback falls outside this rule. *)
 Definition relocation_effect v t := thread_call 0 (Some (top v + 8)) v t /\
+  word_at t (top v + 8) = word_at v (top v + 8) /\
   (forall K, survives w K history (loans "filc_execute_constant_relocations" v) (word_at v (top v + 8)) v t) /\
   (forall i, 0 <= i < reg64_at v RCX -> relocated v t i) /\
   transition view (fun s u g g' => coherent s g /\ coherent u g' /\
@@ -473,10 +478,14 @@ Definition allowed_stop name v (why : stop_reason) :=
     constant function does not establish a reachable helper call. *)
 Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_data : data_links w rt;
+  (** Begin installs the passed origin only when it is nonzero
+      (filc_runtime.c, lines 6726–6727). A nested getter therefore
+      keeps the origin that its caller installed. *)
   start_ok : contract rt (valid_call w) begin_name (fun v t =>
     thread_call 0 (Some (top v + 8)) v t /\ transition view started v t /\
-    forall K, survives w K history (loans begin_name v)
-      (if reg64_at v RSI =? 0 then word_at v (top v + 8) else reg64_at v RSI) v t);
+    let origin := if reg64_at v RSI =? 0 then word_at v (top v + 8) else reg64_at v RSI in
+    (top v <> 0 -> word_at t (top v + 8) = origin) /\
+    forall K, survives w K history (loans begin_name v) origin v t);
   end_ok : contract rt (valid_call w) end_name (fun v t =>
     thread_call 0 None v t /\ transition view ended v t /\ unchanged end_name v t);
   promote_ok : contract rt (valid_call w) "filc_promote_args_to_heap" promote;
@@ -575,11 +584,14 @@ Definition site_helpers := [begin_name; end_name; poll_helper;
   "filc_thread_ensure_cc_outline_buffer_slow"; "filc_object_ensure_aux_ptr_outline";
   "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"].
 
-(** An aligned stack alone cannot authorize an arbitrary call. We
-    require an actual external call in this file, reached from this
-    entry. Selection still owes the operands and roots of each effect. *)
+(** A getter runs without another limit check. Its return address and
+    saved RBX occupy the caller's sixteen scratch bytes. The runtime
+    must accept the three initializer calls there. It owns the helper's
+    own return slot: [external_plt] invokes the contract without a third
+    push in the file machine. Other calls must stay above the limit. *)
 Definition site s name v :=
-  limit s <= stack v <= stack s /\ stack v mod 16 = 0 /\
+  (if (String.eqb name begin_name || String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool
+   then limit s - 16 else limit s) <= stack v <= stack s /\ stack v mod 16 = 0 /\
   (reg64_at v RDI = tls s \/ reporter name \/
    In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
   (reporter name \/ partial name \/ In name site_helpers).

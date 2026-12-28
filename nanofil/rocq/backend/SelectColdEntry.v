@@ -79,14 +79,24 @@ Defined.
 Definition c := mkFunctionCall (symbol spec) f [] initialized cold.
 Definition code := Eval vm_compute in output_lines Getter.outputs.
 Definition pair := Cache 16 data_base.
-Definition model := {| valid_call := fun name _ => name = begin_name; borrows := fun _ _ _ => True;
+Definition relocate := "filc_execute_constant_relocations".
+Definition model := {| valid_call := fun name v => name = begin_name \/ (name = relocate /\ reg64_at v RCX = 0);
+  borrows := fun _ _ _ => True;
   represents_memory := fun _ m => m = initialized; lock_state := fun _ _ => released;
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None |}.
 Definition addr pc := match pc with
   | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => 4096 + Z.of_nat pc end.
+(** Begin can also return when the object is already published and
+    the requested origin is already installed. The empty relocation
+    batch returns without touching the caller's frame. *)
+Definition installed v :=
+  let g := begin_pair v in let p := address g in let b := payload_base g in
+  accessible S64 p v && accessible S64 (p+8) v && (word_at v p =? b) && (word_at v (p+8) =? b) &&
+  init_completed v && ((reg64_at v RSI =? 0) || (word_at v (top v+8) =? reg64_at v RSI)).
 Definition runtime := mkLinkage (fun name => option_map addr (label_pc code name))
-  (fun _ _ => None) (fun _ _ => Some Exhausted).
+  (fun name v => if String.eqb name relocate || (String.eqb name begin_name && installed v)
+    then Some v else None) (fun _ _ => Some Exhausted).
 
 Lemma entry n g flag : data_cache model n = Some (g,flag) -> n = node /\ g = pair /\ flag = false.
 Proof.
@@ -96,11 +106,36 @@ Qed.
 
 Example cold_honest : honest model runtime.
 Proof.
+  assert (Empty : forall v, coherent v released).
+  { intro v. split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor]. }
   constructor; try (unfold contract; intros; discriminate).
   - intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
+  - intros v t _ Call. change ((if installed v then Some v else None) = Some t) in Call.
+    destruct (installed v) eqn:Ok; [|discriminate]. injection Call as E. subst t.
+    unfold installed in Ok. rewrite !andb_true_iff, orb_true_iff, !Z.eqb_eq in Ok.
+    destruct Ok as [[[[[Map Map'] Left] Right] Done] Origin].
+    split; [split; [constructor; unfold Amd64AuditTransfer.kept_regs; auto|reflexivity]|]. split.
+    + split; [apply Empty|]. split; [apply Empty|]. right. split.
+      * rewrite <- owner_branch. congruence.
+      * split; [reflexivity|]. left. unfold published,cache_pair. auto.
+    + split.
+      * intros _. destruct (Z.eqb_spec (reg64_at v RSI) 0); intuition.
+      * intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+  - intros v t [Bad|[_ Count]] Call; [discriminate|]. injection Call as E. subst t.
+    split; [split; [constructor; unfold Amd64AuditTransfer.kept_regs; auto|reflexivity]|]. split; [reflexivity|]. split.
+    + intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+    + split; [intros; lia|]. split; [apply Empty|]. split; [apply Empty|]. split; [reflexivity|apply incl_refl].
+  - intros name Report v t [Eq|[Eq _]]; subst name; unfold reporter in Report; simpl in Report; intuition discriminate.
+  - intros name Partial v t [Eq|[Eq _]]; subst name; unfold partial,partial_helpers in Partial; simpl in Partial; intuition discriminate.
+  - intros u name v t Valid _ Call. unfold runtime,call_helper in Call.
+    match type of Call with context [if ?b then _ else _] => destruct b end; [|discriminate]. injection Call as E. subst t.
+    split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|].
+    destruct Valid as [->|[-> _]].
+    + intros. split; reflexivity.
+    + intros K m ro arrays _ _ Data Heap. exists K,ro,arrays. auto.
   - intros name v _ _ _. exists Exhausted. reflexivity.
-  - intros name v why Eq _ Stop. change (name = begin_name) in Eq. subst name.
-    injection Stop as E. subst why. now right.
+  - intros name v why Valid _ Stop. injection Stop as E. subst why.
+    destruct Valid as [->|[-> _]]; now right.
 Qed.
 
 (** The same history rules out a zero-filled IR object. Writing the
@@ -108,6 +143,26 @@ Qed.
     two words that the interpreter assigned at startup. *)
 Definition relocated_node := set_bytes (write_at S64 (write_at S64 (bytes cold) data_base data_base)
   96 data_base) cold.
+
+(** A published pair lets begin return. We exercise both a passed
+    origin and a null origin with a real frame at address 280. The
+    relocation helper sees that same frame with an empty batch. *)
+Definition warm origin := set_reg S64 RSI origin (set_reg S64 RDX 16 (set_reg S64 RCX (data_base-16)
+  (set_bytes (write_at S64 (write_at S64 (write_at S64 (write_at S64 (bytes relocated_node)
+    16 data_base) 24 data_base) 144 280) 288 4250) relocated_node))).
+
+Example returning_origins :
+  (forall origin, origin = 0 \/ origin = 4250 -> let v := warm origin in
+    top v = 280 /\ word_at v (top v + 8) = 4250 /\ valid_call model begin_name v /\
+    call_helper runtime begin_name v = Some v) /\
+  let v := set_reg S64 RCX 0 (warm 0) in
+  valid_call model relocate v /\ call_helper runtime relocate v = Some v /\ word_at v (top v + 8) = 4250.
+Proof.
+  split.
+  - intros origin [->| ->]; repeat split; now left.
+  - split; [right; split; reflexivity|split; reflexivity].
+Qed.
+
 Theorem history_words v m : represents_memory model v m ->
   word_at relocated_node data_base = read_at S64 (m_bytes m) data_base /\
   aux_at m data_base = Obj (word_at relocated_node 96).
@@ -127,10 +182,11 @@ Lemma no_return rt v : honest model rt -> begin_pair v = pair -> word_at v 16 = 
   call_helper rt begin_name v = None.
 Proof.
   intros H Pair Zero. destruct (call_helper rt begin_name v) as [t|] eqn:Call; [|reflexivity].
-  pose proof (begin_branch model rt v t H eq_refl Call) as Branch.
+  assert (Valid : valid_call model begin_name v) by now left.
+  pose proof (begin_branch model rt v t H Valid Call) as Branch.
   cbn [model lock_state] in Branch. rewrite Pair in Branch. destruct (init_completed t); [|discriminate].
   destruct Branch as (_ & _ & Hit). destruct (Hit eq_refl) as (_ & _ & Left & _).
-  destruct (borrowed_ok _ _ H c begin_name v t eq_refl I Call) as (_ & _ & _ & _ & Keep).
+  destruct (borrowed_ok _ _ H c begin_name v t Valid I Call) as (_ & _ & _ & _ & Keep).
   assert (Same : word_at t 16 = word_at v 16).
   { apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
     exact (proj1 (Keep node pair false eq_refl (16+i) ltac:(change (16 <= 16+i < 16+16); lia))). }
@@ -252,7 +308,7 @@ Proof.
     apply forallb_forall with (x:=pc) in Sites; [|rewrite in_app_iff, !in_seq; lia].
     change (nth_error code pc = Some l) in Here. rewrite Here in Sites. apply andb_true_iff in Sites as [D F].
     destruct Actual as [[Local Form]|[arg [Decode _]]].
-    + change (local_call code l = None) in Local. rewrite Local,Form in F. now apply String.eqb_eq.
+    + change (local_call code l = None) in Local. rewrite Local,Form in F. left. now apply String.eqb_eq.
     + change (file_decode code l = Some (Extra (Indirect arg))) in Decode. rewrite Decode in D. discriminate.
 Qed.
 
@@ -291,9 +347,12 @@ Definition quiet (_ : nat) (_ : nat) : havoc := fun _ => false.
 Definition request v := begin_pair v = pair /\ cache_pair v pair 0 /\
   site cold begin_name v /\ lock_state model (bytes v) (reg64_at v RDI) = released.
 
-Lemma exhausted v : file_step link (quiet 0 38) 38 (ins0 "call" [plt begin_name]) v =
+Lemma exhausted v : request v -> file_step link (quiet 0 38) 38 (ins0 "call" [plt begin_name]) v =
   Some (Halt (RuntimeStop begin_name Exhausted),v).
-Proof. reflexivity. Qed.
+Proof.
+  intros (Pair & (_ & _ & Zero & _) & _). rewrite external_plt by (reflexivity || discriminate).
+  unfold helper_result. rewrite (no_return _ _ cold_honest Pair Zero). reflexivity.
+Qed.
 
 Fixpoint reaches_request (n pc : nat) (v : machine) : Prop :=
   match n with
