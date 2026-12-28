@@ -4279,6 +4279,22 @@ in
     ];
   }
 
+  {
+    rtkit = for pkgs.rtkit [
+      # rtkit limits its user to 3 processes/threads (RLIMIT_NPROC), and a
+      # Fil-C process always has the runtime's threads as well, so its canary
+      # thread could not start; it then joined the thread it never made,
+      # which Fil-C stops (when GDM's greeter started it). 128 still caps it.
+      (use (o: {
+        postPatch = (o.postPatch or "") + ''
+          substituteInPlace rtkit-daemon.c --replace-fail \
+            '.name = "RLIMIT_NPROC",    .value =  3 }' \
+            '.name = "RLIMIT_NPROC",    .value =  128 }'
+        '';
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
