@@ -995,4 +995,5 @@ Amd64WordBudget.v
 Amd64AuditArrival.v
 Amd64EmitArrival.v
 Amd64EmitStack.v
+Amd64EmitHomes.v
 Extract.v
