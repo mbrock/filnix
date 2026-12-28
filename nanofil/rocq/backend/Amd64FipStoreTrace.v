@@ -24,16 +24,17 @@ Local Open Scope nat_scope.
 
 Definition store_chain area file rt link n p w pc callee offset value :=
   let x := setter_address (initial w) offset in
-  exists u i s t,
+  exists u i s t wide,
     visiting file rt link n p w pc u /\
     accessible S64 (push_at u) u = true /\
     execution (image file) rt link n (profile_name callee) (pushed u (link pc))
       (wrap S64 (link pc)) t /\
     reached (image file) rt link (S n) (profile_name p) (initial w)
       (profile_name callee) (pushed u (link pc)) i s /\
-    local_opcode (body_lines file) i = Some (put_word value) /\
+    local_opcode (body_lines file) i = Some (put_word wide value) /\
+    (wide = true -> get_reg S64 RDX s = wrap S64 value) /\
     get_reg S64 RAX s = x /\
-    bytes t = write_at S64 (bytes s) x (signed_at S32 value) /\
+    bytes t = write_at S64 (bytes s) x (stored_bits wide value) /\
     visiting file rt link n p w (S pc) t /\
     rooted_resumed area (profile_bounds p) w u t /\
     posted_word (profile_bounds p) w x value t.
@@ -59,16 +60,17 @@ Proof.
   { constructor; [exact (active_file _ _ _ _ _ _ _ Active)|exact (proj1 (profile_found _ _ _ Choice))
       |exact (nested_space _ _ _ _ _ _ _ _ _ _ May)|exact (nested_poll _ _ _ _ _ _ _ _ _ _ May)]. }
   destruct (execution_store_exit _ _ _ _ _ _ _ _ _ _ _ _ Child Choice Summary Returned)
-    as (_ & i & s & Written & Line & AtWord & Effect).
+    as (_ & i & s & wide & Written & Line & Ready & AtWord & Effect).
   change (setter_address (initial (child w u (link pc))) offset) with (setter_address u offset)
     in AtWord, Effect.
   rewrite Address in AtWord, Effect, Posted.
-  exists u,i,s,t. split; [exact Prior|]. split; [exact Mapped|]. split; [exact Returned|].
+  exists u,i,s,t,wide. split; [exact Prior|]. split; [exact Mapped|]. split; [exact Returned|].
   split.
   - unfold call_site in Site. destruct (nth_error _ _) as [l|] eqn:Here; [|discriminate].
     eapply InCallee; [exact Prior|exact Here|exact Site|exact Mapped|].
     exact (AtLevel _ _ _ _ _ _ _ _ Written).
-  - exact (conj Line (conj AtWord (conj Effect (conj Seen (conj Resume Posted))))).
+  - split; [exact Line|]. split; [exact Ready|].
+    exact (conj AtWord (conj Effect (conj Seen (conj Resume Posted)))).
 Qed.
 
 (** ## The complete result
@@ -81,12 +83,12 @@ Qed.
 Definition paired_result sy f area file rt link n p w pc count callee offset value dst target t :=
   let x := setter_address (initial w) offset in
   profile_result area p w target t /\
-  get_reg S64 RDX t = wrap S64 (signed_at S32 value) /\
+  get_reg S64 RDX t = wrap S64 value /\
   granted_by_argument sy f (profile_bounds p) w x 8 Write 1 /\
   granted_by_argument sy f (profile_bounds p) w x 8 Read 1 /\
   store_chain area file rt link n p w pc callee offset value /\
   exists u, visiting file rt link n p w (S pc + count) u /\
-    read_at S64 (bytes u) x = wrap S64 (signed_at S32 value) /\
+    read_at S64 (bytes u) x = wrap S64 value /\
     loaded_from rt (body_lines file) (S pc + count) u dst x value.
 
 Theorem paired_execution sy f rounds area n file rt link p w keep pc count tail
@@ -109,7 +111,8 @@ Proof.
   - destruct Active as [Accepted _ Layout Poll].
     exact (profile_execution _ _ _ _ _ _ _ _ _ _ Accepted Selected Layout Poll Done).
   - split; [exact Exact|]. split.
-    + destruct Chain as (s & i & z & r & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & WriteOk & _).
+    + destruct (posted_at_input _ _ _ _ _ _ _ _ _ _ _ _ _ Active Setter Forward Prior)
+        as (_ & _ & WriteOk & _).
       exact (argument_permission _ _ _ _ _ _ _ _ Spec WriteOk).
     + split; [exact (argument_permission _ _ _ _ _ _ _ _ Spec Read)|].
       split; [exact Chain|]. exists u. exact (conj Load (conj Word Event)).

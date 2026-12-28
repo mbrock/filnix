@@ -181,7 +181,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64ReleaseOriginal Amd64ReleaseModel Amd64ReleaseCall Amd64ReleaseHistory \
   Amd64ReleaseTransfer Amd64ReleaseAfter Amd64ReleaseRun Amd64ReleaseSafety \
   Amd64ReleaseFile Amd64ReleaseCompiler Amd64ReleaseExamples Amd64ReleaseSuffix \
-  Amd64ReleaseContinuation Amd64ReleaseSuffixFile Amd64ReleaseDisjoint
+  Amd64ReleaseContinuation Amd64ReleaseSuffixFile Amd64ReleaseDisjoint Amd64FipLiteral \
+  Amd64FipInferAt Amd64FipLiteralTable Amd64FipLiteralResult
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

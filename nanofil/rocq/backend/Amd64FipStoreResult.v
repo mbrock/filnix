@@ -126,7 +126,7 @@ Lemma after_reload rounds area n file rt link p w pc count v callee offset value
   calls_setter rounds file pc callee offset value ->
   reads_setter rounds file p pc count offset dst = true ->
   visiting file rt link n p w (S (S pc + count)) v ->
-  get_reg S64 dst v = wrap S64 (signed_at S32 value) /\
+  get_reg S64 dst v = wrap S64 value /\
   exists u, visiting file rt link n p w (S pc + count) u.
 Proof.
   intros Active Setter Read Seen. pose proof Read as Check.
@@ -177,11 +177,11 @@ Theorem setter_return rounds area n file rt link p w keep pc count tail callee o
   calls_setter rounds file pc callee offset value ->
   returns_word rounds file p keep pc count tail offset dst = true ->
   execution (image file) rt link (S n) (profile_name p) (initial w) target t ->
-  get_reg S64 RDX t = wrap S64 (signed_at S32 value) /\
+  get_reg S64 RDX t = wrap S64 value /\
   let x := setter_address (initial w) offset in
   admitted_payload (profile_bounds p) w x 8 Read 1 /\
   exists u, visiting file rt link n p w (S pc + count) u /\
-    read_at S64 (bytes u) x = wrap S64 (signed_at S32 value) /\
+    read_at S64 (bytes u) x = wrap S64 value /\
     loaded_from rt (body_lines file) (S pc + count) u dst x value.
 Proof.
   intros Active Setter Test Done. unfold returns_word in Test. cbv zeta in Test.

@@ -713,4 +713,8 @@ Amd64ReleaseSuffix.v
 Amd64ReleaseContinuation.v
 Amd64ReleaseSuffixFile.v
 Amd64ReleaseDisjoint.v
+Amd64FipLiteral.v
+Amd64FipInferAt.v
+Amd64FipLiteralTable.v
+Amd64FipLiteralResult.v
 Extract.v

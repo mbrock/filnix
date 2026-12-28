@@ -129,7 +129,7 @@ Definition loaded_from rt ls pc v dst x value :=
     effective_address addr v = x /\
     forall h, exists t,
       procedure_step rt h (Ins name suffix args) v = Some (Continue None,t) /\
-      get_reg S64 dst t = wrap S64 (signed_at S32 value).
+      get_reg S64 dst t = wrap S64 value.
 
 Theorem setter_read rounds area n file rt link p w pc count v callee offset value dst :
   activation rounds area n file rt p w ->
@@ -138,7 +138,7 @@ Theorem setter_read rounds area n file rt link p w pc count v callee offset valu
   visiting file rt link n p w (S pc + count) v ->
   let x := setter_address (initial w) offset in
   admitted_payload (profile_bounds p) w x 8 Read 1 /\
-  read_at S64 (bytes v) x = wrap S64 (signed_at S32 value) /\
+  read_at S64 (bytes v) x = wrap S64 value /\
   loaded_from rt (body_lines file) (S pc + count) v dst x value.
 Proof.
   intros Active Setter Check Seen x. unfold reads_setter in Check.
