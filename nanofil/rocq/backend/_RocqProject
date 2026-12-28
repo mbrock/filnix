@@ -1099,6 +1099,7 @@ Amd64EmitEffective.v
 Located.v
 LocatedRegisters.v
 LocatedAllocation.v
+LocatedLayoutExamples.v
 LocatedGhost.v
 Gimso.v
 LocatedSelectExample.v
