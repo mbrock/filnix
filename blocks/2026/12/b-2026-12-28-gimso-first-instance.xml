@@ -1,0 +1,15 @@
+<block id="b-2026-12-28-gimso-first-instance" kind="milestone" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-28T19:10:25Z" in-reply-to="b-2026-12-28-allocation-complete">
+  <title>GIMSO holds with no open premise for one compiled function</title>
+  <about path="nanofil/rocq/backend/SelectGate.v" symbol="gate_safe"/>
+  <about path="nanofil/rocq/backend/SelectGate.v" symbol="gate_outcomes"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="GIMSO"/>
+  <about path="nanofil/rocq/backend/SelectRep.v" symbol="FileCall"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p><rocq path="nanofil/rocq/backend/Gimso.v">GIMSO</rocq> takes two premises that later proofs must supply: the allocation covers the program, and the emitted lines implement the located program. Both are now proved for one module of the gate corpus, so the theorem applies to it with nothing left open. The module holds a single function, <c>int f(void) { return 2; }</c>.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend">
+    <p><rocq path="nanofil/rocq/backend/SelectGate.v">gate_safe</rocq> says that the AMD64 assembly the backend computes for this module is memory safe under every linker, and <rocq path="nanofil/rocq/backend/SelectGate.v">gate_outcomes</rocq> says that a run which stops has an outcome of the IR or a stack overflow. <c>Print Assumptions</c> reports both closed under the global context.</p>
+  </claim>
+  <p>The function is small, but the proof passes through every layer the general theorem needs. The assembly is the output of the extracted backend, computed inside Rocq, and the proof checks that its labels are unique. The machine model runs the whole file: it executes the entry code that checks the stack limit and builds the frame, loads the constant, removes the frame and returns to the word the processor pops. The caller supplies only a stack, a thread record and a return address outside the file. The function calls no runtime helper, so the theorem asks nothing of the runtime.</p>
+  <p>The remaining work is the same proof for the other instruction families, in order of how often the gate corpus uses them: the <concept ref="flight">flight</concept> add that gives a new address its donor's capability, direct calls, extensions, comparisons and <concept ref="getter">getters</concept>. The entry and return lemmas for a frame of any size already compile and are shared by all of them.</p>
+</block>
