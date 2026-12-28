@@ -112,6 +112,21 @@ Definition fam_copy x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (L as k) Copy [src])))) => copy_ok x d k src
   | _ => false end.
 
+(** A copy disappears only when the two names already hold the same
+    word. We check the declared widths as well as the register because
+    a word copy from a long register may need to clear its high bits. *)
+Definition shared_register x d src := match pm_home (placement_of x) d, pm_home (placement_of x) src with
+  | HReg r, HReg s => hreg_eqb r s
+  | _, _ => false end.
+
+Definition silent_copy x d k src := has_temp x d k && has_temp x src k && shared_register x d src &&
+  match emitted x with [] => true | _ => false end.
+
+Definition fam_silent x := match action x with
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (W as k) Copy [Tmp src]))))
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (L as k) Copy [Tmp src])))) => silent_copy x d k src
+  | _ => false end.
+
 Definition simple_edge x eb t tag :=
   match find_block (edge_label t) (fn_blocks (fn x)), redge_moves (context x) (eb_label eb) t tag with
   | Some (mkBlock _ [] _ _), [] => true
@@ -125,7 +140,7 @@ Definition fam_jump x := match action x with
   | _ => false end.
 
 Definition family x := fam_entry x || fam_return x || fam_flight x || fam_copy x || fam_jump x ||
-  SelectCompare.fam_compare x || SelectExtend.fam_extend x.
+  SelectCompare.fam_compare x || SelectExtend.fam_extend x || fam_silent x.
 
 Lemma entry_spec f pl rc : entry_ok f pl rc = true ->
   exists b bs, fn_params f = [] /\ fn_blocks f = b :: bs /\ b_phis b = [] /\ local_objects f = [] /\
@@ -939,8 +954,98 @@ Proof.
     + apply running; auto.
 Qed.
 
+(** ## Advancing without a machine instruction
+
+    Several copies at the same address can rename the same word.
+    Each removes one instruction from the current block. An erased
+    jump ends the chain because the processor crosses a label there. *)
+Definition remaining l := match lf_at (lc_frame l) with
+  | Exec _ xs _ => List.length xs | _ => O end.
+
+Lemma silent_spec x : fam_silent x = true -> exists n eb k idx d (half : bool) src,
+  let cls := if half then W else L in
+  action x = Instruction n eb k (EPlain idx (PInst (FPlain (Let d cls Copy [Tmp src])))) /\
+  silent_copy x d cls src = true.
+Proof.
+  unfold fam_silent. repeat match goal with |- context [match ?t with _ => _ end] =>
+    destruct t eqn:?; try discriminate end; intro Test; do 5 eexists; [exists true|exists false].
+  all: eexists; split; [reflexivity|exact Test].
+Qed.
+
+Lemma silent_step x c l pc u : site os md x l pc -> rel c l pc u -> fam_silent x = true ->
+  exists y next, lreachable ge lo l next /\ site os md y next pc /\ rel c next pc u /\
+    (remaining next < remaining l)%nat.
+Proof.
+  intros (X & Fn & List & Match) Inv Ok.
+  destruct (silent_spec x Ok) as (n & eb & k & idx & d & half & src & Act & Test).
+  unfold silent_copy in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
+  destruct (emitted x) eqn:Lines; [|discriminate].
+  assert (No : resumes os x = []) by (unfold resumes; now rewrite Lines).
+  unfold matches in Match. rewrite Act in Match. pose proof Inv as [Ready Outside Origin Path Back Phase].
+  destruct Phase as [fr st pc Fr _ _ _|l pc u Control State|l pc u r z Resume _ _].
+  - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
+    injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _).
+  - destruct l as [[f st locals doom pt] cs m fuel]. pose proof Control as (Doom & Locals & Callers & Neg & _).
+    cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at] in Fn,Match,Doom,Locals,Callers.
+    subst f doom cs. destruct pt as [|name [pred|]|]; try contradiction.
+    destruct Match as [[-> At]|[Bad _]]; [|rewrite No in Bad; contradiction].
+    destruct At as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & Form).
+    set (cls := if half then W else L) in *. set (i := Let d cls Copy [Tmp src]) in *.
+    assert (Src : source g = [i]) by (unfold i,cls; destruct half; exact Form).
+    rewrite Src in Point. injection Point as -> -> ->.
+    assert (Al : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (rewrite <- app_assoc; exact Aligned).
+    destruct (suffix_site os md x X List n b eb (pre ++ [g]) post B E Al) as (_ & locs & rest & Parts & Skip & Next).
+    rewrite <- app_assoc in Parts. cbn [app] in Parts. rewrite Parts in *.
+    rewrite flat_map_app,Prefix in Next. cbn [flat_map] in Next. rewrite Pick,app_nil_r,flat_map_app in Next.
+    unfold emitted in Lines. rewrite Act in Lines. cbn [flat_map] in Next. rewrite Lines,!app_nil_r in Next.
+    destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
+    assert (Pm : lo_place lo (fn x) = placement_of x).
+    { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
+    destruct (temp_at _ _ _ X D) as [DI DK]. destruct (temp_at _ _ _ X S) as [SI _].
+    unfold shared_register in Share. destruct (pm_home _ d) as [r| |] eqn:Dst; try discriminate.
+    destruct (pm_home _ src) as [s| |] eqn:From; try discriminate.
+    assert (Same : r = s) by (destruct r,s; discriminate || reflexivity). subst s.
+    set (here := at_inst (fn x) st locals (b_label b) (i :: locs ++ rest) (b_jump b) m fuel).
+    set (last := at_inst (fn x) st locals (b_label b) rest (b_jump b) m fuel).
+    pose proof (Typed _ here Ready Path) as Reads.
+    assert (Input : word_input x cls (Tmp src) = true) by (unfold word_input,register_input; now rewrite From,S).
+    destruct (input_at x c st locals (b_label b) (i :: locs ++ rest) (b_jump b) m fuel u half (Tmp src) X Input
+      ltac:(intros t off Eq _ Home; injection Eq as Eq; subst t; congruence)
+      ltac:(intros t Eq; injection Eq as Eq; subst t; now left) State Reads) as (z & [Lookup _] & _).
+    rewrite <- Pm in DI,DK,SI,Dst,From. destruct (Reads src cls (or_introl eq_refl) SI) as (v & Value & Read & Canon).
+    change (lookup src (view (lo_place lo (fn x)) st) = Some v) in Value. rewrite Lookup in Value. injection Value as <-.
+    assert (Steps : lreachable ge lo here last).
+    { eapply rt_trans; [apply rt_step|exact (skip_locations ge lo _ st locals [] _ locs rest _ m fuel Skip)].
+      eapply copy_step with (x:=z); [unfold cls; destruct half; auto| |exact DI|exact DK| |intros h _; reflexivity].
+      - cbn [value_x]. now rewrite Lookup.
+      - change (read_temp (lo_place lo (fn x)) st src cls = Some (WInt z)) in Read.
+        unfold cls in *. destruct half; cbn [read_temp] in Read |- *; now rewrite Dst, <- From. }
+    assert (Site : exists y, site os md y last (start os x)) by (unfold start; rewrite Act; now apply Next).
+    destruct Site as [y Site]. exists y,last. split; [exact Steps|]. split; [exact Site|]. split.
+    + constructor; try assumption.
+      * destruct Path as (z0 & init & first & Zneg & Start & Reach). exists z0,init,first.
+        split; [exact Zneg|]. split; [exact Start|eapply rt_trans; eassumption].
+      * apply running; [repeat split; auto; discriminate|exact State].
+    + cbn [remaining last at_inst lf_at lc_frame List.length]. rewrite length_app. lia.
+  - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction.
+    destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ X)|rewrite No in Bad; contradiction].
+Qed.
+
+Definition settled c l pc u := rel c l pc u /\ exists x, site os md x l pc /\ fam_silent x = false.
+
+Lemma run_silent c l pc u : rep os md rel c l pc u ->
+  exists next, lreachable ge lo l next /\ rep os md settled c next pc u.
+Proof.
+  intros [[x Site] Inv].
+  destruct (normalize_until os md ge lo pc (fun t => rel c t pc u) remaining (fun y => fam_silent y = false)
+    ltac:(intro y; destruct (Bool.bool_dec (fam_silent y) false); auto)
+    ltac:(intros y t At State H; apply (silent_step y c t pc u At State); apply not_false_is_true; exact H)
+    x l Site Inv) as (y & next & Steps & At & State & Done).
+  exists next. split; [exact Steps|]. split; [now exists y|]. split; [exact State|now exists y].
+Qed.
+
 Theorem simulation : plain_module md -> no_dropped_reads md ->
-  family_sound family (SelectRuntime.ready w) FileCall.owned FileCall.result md os a hs ge rel.
+  family_sound family (SelectRuntime.ready w) FileCall.owned FileCall.result md os a hs ge settled.
 Proof.
   intros Plain Keep. constructor.
   - intros c pc Ready Outside At.
@@ -951,9 +1056,13 @@ Proof.
     set (st := incoming_store (call_machine c)).
     assert (Load : loaded (lo_place lo (call_function c)) (fr_env fr) st) by (intros ? ? ? ? H; discriminate).
     exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
-    refine (seed_at w md os a ge c pc fr st _ Ready Outside At Frame Load (fun _ _ => eq_refl) Start _).
-    split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs.
-  - intros x c l pc u H Site Cut Machine Inv. unfold family in H. rewrite !orb_true_iff in H.
+    assert (Site : site os md (Item i (call_function c) pl rc Entry) (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc).
+    { split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs. }
+    destruct (seed_at w md os a ge c pc fr st _ Ready Outside At Frame Load (fun _ _ => eq_refl) Start Site)
+      as (Cut & Point & State). split; [exact Cut|]. split; [exact Point|]. split; [exact State|]. eexists. split; [exact Site|reflexivity].
+  - intros _x c l pc u _ _ Cut Machine [Inv [x [Site Active]]].
+    eapply settle_segment with (before:=rep os md rel); [intros last j v _; apply run_silent|].
+    pose proof (checked family md x All (proj1 Site)) as H. unfold family in H. rewrite Active,orb_false_r,!orb_true_iff in H.
     destruct H as [[[[[[H|H]|H]|H]|H]|H]|H].
     + exact (entry_run x c l pc u H Site Cut Machine Inv).
     + exact (return_run x c l pc u H Site Cut Machine Inv).
@@ -971,7 +1080,7 @@ End Simulation.
 Theorem sound w md : SelectDriver.sound family (SelectRuntime.honest w) (SelectRuntime.ready w)
   FileCall.owned FileCall.result md.
 Proof.
-  intros os rt a hs ge Valid (Plain & Reads & All) Built Unique Env _. exists (inv w md os a ge).
+  intros os rt a hs ge Valid (Plain & Reads & All) Built Unique Env _. exists (settled w md os a ge).
   apply simulation; try assumption. intros c l Ready (fuel & init & first & Neg & Start & Reach).
   exact (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
     (proj1 (proj1 (SelectRuntime.ready_file _ _ _ Ready))) Start
@@ -1012,6 +1121,11 @@ Proof. vm_compute. reflexivity. Qed.
 
 Example register_return : existsb fam_return (items [IFunc ExampleCopy.cp]) = true.
 Proof. vm_compute. reflexivity. Qed.
+
+Example silent_chain : let file := [IFunc ir_fn{ "export" "chain"() -> (RClass W) {
+  @"start": %"x" : W = Copy #42; %"y" : W = Copy %"x"; %"z" : W = Copy %"y" => ret %"z"
+} }] in List.length (filter fam_silent (items file)) = 2%nat /\ all_in_family family file = true.
+Proof. vm_compute. now split. Qed.
 
 Example copy_covered : all_in_family family [IFunc ir_fn{ "export" "copy"() -> (RClass W) {
   @"start": %"d" : W = Copy #42 => ret %"d"

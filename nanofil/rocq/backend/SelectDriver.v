@@ -234,23 +234,30 @@ Definition visible x pc := window x pc <> [] \/
     that group supplies the located transition and preserves the
     caller's invariant. The driver chains those transitions at one
     machine address until a line or a terminator takes over. *)
+Lemma normalize_until md ge lo pc (ok : lconfig -> Prop) (rank : lconfig -> nat)
+    (done : plan_item -> Prop) (decide : forall x, done x \/ ~ done x)
+    (advance : forall x l, site md x l pc -> ok l -> ~ done x ->
+      exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ rank next < rank l)
+    x l : site md x l pc -> ok l ->
+  exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ done y.
+Proof.
+  remember (rank l) as bound. revert x l Heqbound. induction bound using lt_wf_ind.
+  intros x l Eq Site State. destruct (decide x) as [Done|Empty].
+  - exists x,l. split; [apply rt_refl|auto].
+  - destruct (advance x l Site State Empty) as (y & next & Step & Here & State' & Smaller).
+    destruct (H (rank next) ltac:(lia) y next eq_refl Here State') as (z & last & Path & End).
+    exists z,last. split; [eapply rt_trans; eassumption|exact End].
+Qed.
+
 Lemma normalize md ge lo pc (ok : lconfig -> Prop) (rank : lconfig -> nat)
     (advance : forall x l, site md x l pc -> ok l -> ~ visible x pc ->
       exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ rank next < rank l)
     x l : site md x l pc -> ok l ->
   exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ visible y pc.
 Proof.
-  remember (rank l) as bound. revert x l Heqbound. induction bound using lt_wf_ind.
-  intros x l Eq Site State. destruct (window x pc) as [|line rest] eqn:Lines.
-  - assert (Dec : visible x pc \/ ~ visible x pc).
-    { unfold visible. rewrite Lines. destruct (action x); try tauto.
-      destruct (Nat.eq_dec (S pc) (start x)); tauto. }
-    destruct Dec as [Done|Empty].
-    + exists x,l. split; [apply rt_refl|auto].
-    + destruct (advance x l Site State Empty) as (y & next & Step & Here & State' & Smaller).
-      destruct (H (rank next) ltac:(lia) y next eq_refl Here State') as (z & last & Path & End).
-      exists z,last. split; [eapply rt_trans; eassumption|exact End].
-  - exists x,l. split; [apply rt_refl|]. split; [exact Site|]. split; [exact State|]. left. congruence.
+  refine (normalize_until md ge lo pc ok rank (fun y => visible y pc) _ advance x l).
+  intro y. unfold visible. destruct (window y pc); [|left; left; discriminate].
+  destruct (action y); try tauto. destruct (Nat.eq_dec (S pc) (start y)); tauto.
 Qed.
 
 (** The located return has already run when the caller resumes. At
@@ -283,6 +290,35 @@ Record family_sound md outputs {rt} (a : addresses rt (output_lines outputs)) hs
     amd64_reaches a c pc u -> inv c l pc u ->
     segment owned result a hs ge (layout_of md) (cuts outputs md) (rep outputs md inv) c false l pc u
 }.
+
+(** A silent instruction cannot start a segment because the processor
+    has no line to execute for it. Instead we append its located steps
+    to the incoming transition. The root still executes the same line. *)
+Lemma settle_segment {rt code} (a : addresses rt code) hs ge lo cut before after c l pc u :
+  (forall last j v, cut j = true -> before c last j v ->
+    exists next, lreachable ge lo last next /\ after c next j v) ->
+  segment owned result a hs ge lo cut before c false l pc u ->
+  segment owned result a hs ge lo cut after c false l pc u.
+Proof.
+  intros Advance Tree.
+  assert (Lift : forall stop last j v, segment owned result a hs ge lo cut before c stop last j v ->
+    (stop = true -> cut j = true) -> exists next, (stop = false -> next = last) /\
+      lreachable ge lo last next /\ segment owned result a hs ge lo cut after c stop next j v).
+  { fix IH 5. intros stop last j v T.
+    destruct T as [last j v R|last mid j v name At Path Tail|last j v op suf args At Permit Next Halt Progress]; intro C.
+    - destruct (Advance last j v (C eq_refl) R) as (next & Step & End).
+      exists next. split; [discriminate|]. split; [exact Step|now apply leaf].
+    - destruct (IH _ _ _ _ Tail (fun H => H)) as (next & _ & Step & End).
+      exists last. split; [auto|]. split; [apply rt_refl|].
+      eapply cross_label; [exact At|eapply rt_trans; eassumption|exact End].
+    - exists last. split; [auto|]. split; [apply rt_refl|].
+      eapply execute; [exact At|exact Permit| |exact Halt|exact Progress].
+      intros tick dst t Go. destruct (Next tick dst t Go) as (mid & Path & Tail).
+      destruct (IH _ _ _ _ Tail (fun H => H)) as (next & _ & Step & End).
+      exists next. split; [eapply rt_trans; eassumption|exact End]. }
+  destruct (Lift _ _ _ _ Tree ltac:(discriminate)) as (next & Same & _ & End).
+  now rewrite <- (Same eq_refl).
+Qed.
 
 (** A runtime helper accepts only calls that the processor can reach.
     We extend the schedule that reached the current instruction with
