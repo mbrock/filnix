@@ -126,6 +126,8 @@ let measure dir =
                    | EJumpPlain (PJump (JGoto t)) when direct t "j" -> inc "direct goto"
                    | EJumpPlain (PJump (JBranch (_, t, f))) when direct t "t" && direct f "f" ->
                        inc "direct branch"
+                   | EJumpPlain (PReturnValue (RClass (W | L), _, Registers))
+                     when not rc.rc_framed && rc.rc_saves = [] -> inc "leaf scalar return"
                    | _ -> ());
                   List.iter (fun ei ->
                   inc "plain einst";
@@ -191,7 +193,8 @@ let () =
   Printf.printf "%-32s %10s %10s %10s %10s %10s %10s\n" "" "corpus" "hello" "zlib" "Lua" "SQLite" "total";
   List.iter row ["modules"; "functions"; "plain"; "plain modules"];
   List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L";
-    "slot copies"; "immediate copies"; "variable shifts"; "plain ejump"; "direct goto"; "direct branch"];
+    "slot copies"; "immediate copies"; "variable shifts"; "plain ejump"; "direct goto"; "direct branch";
+    "leaf scalar return"];
   List.iter (fun r -> row r; row ("only " ^ r)) reasons;
   List.iter row (["either call"; "only calls"; "any Global"] @ patterns @
     ["lost"; "instructions"; "decoded"; "steppable"; "complete functions";
