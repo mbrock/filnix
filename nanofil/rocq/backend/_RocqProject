@@ -828,4 +828,5 @@ Amd64TwinValid.v
 Amd64EmitHalf.v
 Amd64TwinFuse.v
 Amd64TwinPlan.v
+Amd64TwinBlocks.v
 Extract.v
