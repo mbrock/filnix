@@ -249,10 +249,12 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64EmitAgreement Amd64EmitFunction Amd64WordEmitter Amd64WordCompiler \
   Amd64WordRecognize Amd64WordProduce Amd64WordExamples Amd64WordModule
 
+REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells
+
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
 
-PROOFS = OrderProof.vo RegsProof.vo NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo)
+PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo)
 
 all: nanofil-backend RegsProof.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 
@@ -271,7 +273,7 @@ define closed
 $(if $(word 13,$(2)),$(call closed,$(1),$(wordlist 13,$(words $(2)),$(2))))
 endef
 
-$(eval $(call closed,regs,OrderProof RegsProof))
+$(eval $(call closed,regs,$(REGS)))
 $(eval $(call closed,pizlonate,$(PIZLONATE)))
 # Each validator proof traverses a large part of the IR semantics.
 # Give these checks separate jobs.

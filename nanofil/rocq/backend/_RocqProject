@@ -30,6 +30,9 @@ NfbProof.v
 NfbTotal.v
 OrderProof.v
 Pizlonate.v
+LivenessRounds.v
+LivenessSweep.v
+LivenessCells.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
