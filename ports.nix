@@ -4380,6 +4380,17 @@ in
     ];
   }
 
+  # A packaged app's python3Packages argument takes its build tools from the
+  # build machine's default Python, whose build backends (setuptools,
+  # poetry-core) the Fil-C Python cannot import. Give them the Fil-C set,
+  # as yt-dlp's port does.
+  {
+    humblebundle-downloader = for pkgs.humblebundle-downloader [
+      (arg { inherit (final) python3Packages; })
+    ];
+    trash-cli = for pkgs.trash-cli [ (arg { inherit (final) python3Packages; }) ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
