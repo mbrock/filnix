@@ -766,4 +766,5 @@ Amd64EmitLiteral.v
 Amd64PatchStore.v
 Amd64EmitPair.v
 Amd64PatchPath.v
+Amd64PatchCertificate.v
 Extract.v
