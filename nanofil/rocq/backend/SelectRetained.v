@@ -35,6 +35,20 @@ Record retained_on w md c l v K ro arrays : Prop := {
 
 Definition retained w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays.
 
+(** The current instruction families keep the same object set across
+    a poll. We can therefore remember the origin of every lower still
+    in the active store, even when its name has died. *)
+Definition lowers K m (st : store) := forall h cap, st h = CCap cap -> consumed K m cap.
+
+Definition resident w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
+  lowers K (lc_mem l) (lf_store (lc_frame l)).
+
+Lemma lower_read K m st pm n p : lowers K m st -> read_temp pm st n P = Some (WPtr p) -> consumed K m (ptr_cap p).
+Proof.
+  intros All Read. unfold read_temp in Read. destruct (st (pm_home pm n)) as [[a| |]| |]; try discriminate.
+  destruct (st (pm_lower pm n)) as [| |cap] eqn:Cell; try discriminate. injection Read as <-. exact (All _ _ Cell).
+Qed.
+
 (** ## Entry arguments supply the first roots
 
     An unbound name can share a home with a parameter. A [[capability]]
@@ -85,11 +99,20 @@ Theorem retained_entry w md c fr st fuel : SelectRuntime.ready w md c ->
   loaded pm (fr_env fr) st ->
   (forall h, (forall n k, In (n,k) (pm_temps pm) -> occupies pm n k h -> lookup n (fr_env fr) = None) ->
     forall d, st h <> CCap d) ->
-  retained w md c (mkLConfig (placed fr st) [] (call_memory c) fuel) (call_machine c).
+  resident w md c (mkLConfig (placed fr st) [] (call_memory c) fuel) (call_machine c).
 Proof.
   intros Ready Frame pm Load Seed.
   destruct (file_ready _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine & (_ & Heap & _ & Apart & _) & _)] _].
-  exists (fun _ => True), (read_only u), (arrays_of (call_machine c)). constructor.
+  assert (All : lowers (fun _ => True) (call_memory c) st).
+  { intros h cap Cell. destruct (initial_roots _ _ _ Ready) as (_ & _ & K & ro & _ & _ & Args & _).
+    assert (Has : forall b, cap = Obj b \/ cap = Ro b ->
+      exists obj, object_region b (m_regions (call_memory c)) = Some obj /\ True).
+    { intros b Eq. destruct (object_region b _) eqn:ObjAt; [eauto|]. exfalso.
+      eapply entry_cap; [exact Load|exact Seed|exact Cell|]. intros q ptr Lookup E.
+      specialize (Args ptr (bound_argument _ _ _ _ _ Frame Lookup)). rewrite E in Args.
+      destruct Eq as [->| ->]; destruct Args as [obj [Found _]]; congruence. }
+    destruct cap; try exact I; apply Has; auto. }
+  exists (fun _ => True), (read_only u), (arrays_of (call_machine c)). split; [constructor|exact All].
   - exact (initial_history _ _ _ Ready).
   - exact (initial_generation _ _ _ Ready).
   - exact (initial_caches _ _ _ Ready).
@@ -98,21 +121,7 @@ Proof.
     intro Range. apply Inside. apply Apart. unfold reserved. lia.
   - apply (proj2 (initial_data _ _ _ Ready) _ (arrays_of (call_machine c))).
     rewrite Mem, Machine. now apply heap_on_all.
-  - intros lf [<-|[]] n p Need Read. cbn [lc_frame lf_fn lf_store placed lc_mem] in *.
-    unfold read_temp in Read. destruct (st (pm_home (lo_place (layout_of md) (fr_fn fr)) n)) as [[a| |]| |]; try discriminate.
-    destruct (st (pm_lower (lo_place (layout_of md) (fr_fn fr)) n)) as [| |cap] eqn:Cell; try discriminate. injection Read as <-.
-    cbn [ptr_cap]. destruct (initial_roots _ _ _ Ready) as (_ & _ & K & ro & _ & _ & Args & _).
-    assert (Fn : fr_fn fr = call_function c).
-    { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|].
-      destruct (fn_blocks _); [discriminate|]. injection Frame as <-. reflexivity. }
-    rewrite Fn in Cell.
-    assert (Has : forall b, cap = Obj b \/ cap = Ro b ->
-      exists obj, object_region b (m_regions (call_memory c)) = Some obj /\ True).
-    { intros b Eq. destruct (object_region b _) eqn:ObjAt; [eauto|]. exfalso.
-      eapply entry_cap; [exact Load|exact Seed|exact Cell|]. intros q ptr Lookup E.
-      specialize (Args ptr (bound_argument _ _ _ _ _ Frame Lookup)). rewrite E in Args.
-      destruct Eq as [->| ->]; destruct Args as [obj [Found _]]; congruence. }
-    destruct cap; try exact I; apply Has; auto.
+  - intros lf [<-|[]] n p Need Read. exact (lower_read _ _ _ _ _ _ All Read).
 Qed.
 
 (** ## Private writes leave the retained objects alone

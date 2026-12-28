@@ -343,7 +343,7 @@ Proof.
   { destruct Kind as [-> | ->]; destruct (lf_at _) as [|name [pred|]|]; try contradiction;
       split; [exact (proj1 Match)|eauto|exact (proj1 Match)|eauto]. }
   destruct Start as [Start [name Entered]].
-  destruct Inv as [Ready Outside Origin Path Map Phase].
+  destruct Inv as [Ready Outside Origin Path Map Phase Roots].
   destruct Phase as [fr st pc v0 Fr Load Seed (other & Other & Same & Before)|l pc u (_ & _ & _ & _ & Block) State|l pc u r d Resume _ _].
   2: { now elim (Block name None Entered). }
   2: { subst pc. now elim (fresh_cut _ X). }
@@ -401,7 +401,10 @@ Proof.
          + constructor; try assumption.
            * intros p _. now rewrite (proj1 (proj2 (proj1 Setup))).
            * apply arriving; try assumption; [now rewrite F,(call_start _ _ _ _ _ FileReady F Blocks Locals Var)|].
-             exists y. split; [exact Y|]. split; [reflexivity|now exists rs]. }
+             exists y. split; [exact Y|]. split; [reflexivity|now exists rs].
+           * destruct Setup as [(Bytes & M & _) _]. eapply private_roots; [exact Ready|exact Roots|].
+             split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
+             split; [exact M|intros; split; congruence]. }
        specialize (Bridge Exit _ _ _ _ (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
        pose proof (entry_nonempty x (or_introl eq_refl)) as NE. rewrite Code in NE.
        destruct (shim f pl rc); [inversion NE|exact Bridge]. }
@@ -460,13 +463,16 @@ Proof.
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts os md) (rep os md rel)
     (fun dst last v => dst = None /\ last = next /\ exists prev, post prev v) (S (List.length (head os i f pl rc))) l _ lines
     (start os x) l v0 (rt_refl _ _ _) Here _ _ _).
-  - intros dst last v j Reach [-> [-> (prev & _ & M & _ & Active)]] Dst.
+  - intros dst last v j Reach [-> [-> (prev & _ & M & Safe & Active)]] Dst.
     change (j = S (List.length (head os i f pl rc))) in Dst. subst j.
     split; [exact End|]. split; [now apply Site|]. constructor; try assumption.
     + destruct Path as (fuel & init & first & Neg & Starts & Prev). exists fuel,init,first.
       split; [exact Neg|]. split; [exact Starts|eapply rt_trans; eassumption].
     + intros p _. now rewrite M.
     + apply running; [repeat split; intros; discriminate || reflexivity|now split].
+    + destruct Setup as [(Bytes & M0 & _) _]. eapply private_roots; [exact Ready|exact Roots|].
+      split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
+      split; [congruence|intros p Ex; split; [rewrite Bytes; apply Safe; lia|congruence]].
   - unfold lines. rewrite length_app. cbn [List.length]. lia.
   - intros j Range. destruct (Nat.eq_dec j (List.length (head os i f pl rc))) as [->|Ne].
     + eapply prologue_label; [exact Built|exact PublicItem|exact Blocks|rewrite <- BodyEntry; exact NoCall].
@@ -686,7 +692,7 @@ Lemma fallthrough x c l pc u n eb k op i : action x = Instruction n eb k op -> p
   site os md x l pc -> rel c l pc u ->
   (forall st locals b rest j m fuel, let curr := at_inst (fn x) st locals b (i::rest) j m fuel in
     rel c curr (start os x) u -> represents md (call_machine c) curr u -> located_operands lo curr ->
-    implements md c a ge lo (reinst_lines (context x) b op) curr u
+    private_impl md c a ge lo (reinst_lines (context x) b op) curr u
       (fun dst next => dst = None /\ exists last, next = at_inst (fn x) last locals b rest j m fuel)) ->
   run c false l pc u.
 Proof.
@@ -712,14 +718,14 @@ Proof.
     set (successor := fun (dst : option target) last => dst = None /\ exists s,
       last = at_inst (fn x) s locals (b_label b) rest (b_jump b) m fuel).
     assert (Code : emitted x = reinst_lines (context x) (b_label b) op) by (unfold emitted; now rewrite Act,(proj1 Aligned)).
-    refine (run_position w md os a ge hs x c here _ u (emitted x) successor Site Inv Pos Nonempty State _ Keep
+    refine (run_position w md os a ge hs x c here _ u (emitted x) successor Site Inv Pos Nonempty State _
       (straight _ _ X eq_refl No) _).
     + pose proof (Local st locals (b_label b) (locs ++ rest) (b_jump b) m fuel Inv State (Typed _ _ Ready Path) Back State) as Impl.
       rewrite <- Code in Impl. intros _ _ end_at. unfold plain_lines in Plain.
       destruct (emitted x) as [|line tail]; [contradiction|]. intros j Placed.
       eapply settle; [exact Plain|discriminate| |exact (Impl j Placed)].
-      intros dst last v [[-> [s ->]] Rep]. exists (at_inst (fn x) s locals (b_label b) rest (b_jump b) m fuel).
-      split; [now apply skip_locations|]. split; [split; [reflexivity|now exists s]|exact Rep].
+      intros dst last v [[[-> [s ->]] Rep] Effect]. exists (at_inst (fn x) s locals (b_label b) rest (b_jump b) m fuel).
+      split; [now apply skip_locations|]. split; [split; [split; [reflexivity|now exists s]|exact Rep]|exact Effect].
     + intros dst last j Reach [-> [s ->]] Dst. unfold destination in Dst. subst j.
       unfold start,emitted. rewrite Act. split; [exact Cut|]. split; [now apply Next|].
       split; [reflexivity|]. split; [exact Locals|]. split; [reflexivity|]. split; [exact NegFuel|intros; discriminate].
@@ -876,7 +882,8 @@ Lemma landing x eb t tag st locals m fuel : In x (items md) ->
     label_pc (output_lines os) (edge_name (context x) t) = Some pc /\
     lreachable ge lo (enter_at (fn x) st locals (eb_label eb) t m fuel) next /\
     cuts os md pc = true /\ (exists y, site os md y next pc) /\ frame_ready next /\
-    forall s u, represents md s (enter_at (fn x) st locals (eb_label eb) t m fuel) u -> represents md s next u.
+    (forall s u, represents md s (enter_at (fn x) st locals (eb_label eb) t m fuel) u -> represents md s next u) /\
+    forall s l u v, private_effect s l u (enter_at (fn x) st locals (eb_label eb) t m fuel) v -> private_effect s l u next v.
 Proof.
   intros X Listed Test Neg Locals. unfold simple_edge in Test.
   destruct (find_block _ _) as [b|] eqn:Found; [|discriminate].
@@ -893,7 +900,7 @@ Proof.
     + apply step_next. cbn -[find_block view]. rewrite (proj2 (Z.eqb_neq fuel 0) ltac:(lia)),Found.
       cbn -[view]. now rewrite Phis,Insts.
     + cbn -[find_block view]. rewrite Found. cbn -[view]. rewrite Phis. apply writes_same.
-  - split; [exact Cut|]. split; [now apply Site|]. split; [|auto].
+  - split; [exact Cut|]. split; [now apply Site|]. split; [|split; auto].
     split; [reflexivity|]. split; [exact Locals|]. split; [reflexivity|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
 Qed.
 
@@ -949,9 +956,13 @@ Proof.
   destruct (jump_start x c l pc u n eb (JGoto t) Act Jump I Site Inv)
     as (st & locals & xs & m & fuel & b & gs & -> & -> & Neg & Locals & State & Empty & E & Aligned & Here).
   destruct (landing x eb t "j" st locals m fuel X Listed Simple Neg Locals)
-    as (Moves & dst & next & Label & Enter & Boundary & Next & Frame & New).
+    as (Moves & dst & next & Label & Enter & Boundary & Next & Frame & New & Effect).
   pose proof (skip_locations ge lo (fn x) st locals [] (eb_label eb) xs [] (JGoto t) m fuel Empty) as Skip.
-  rewrite app_nil_r in Skip. destruct Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _].
+  rewrite app_nil_r in Skip. destruct Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots].
+  assert (After : SelectRetained.resident w md c next u).
+  { eapply private_roots; [exact Ready|exact Roots|apply Effect].
+    split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
+    split; [reflexivity|intros; split; reflexivity]. }
   pose proof (direct_goto md c a ge lo (context x) (fn x) st locals (eb_label eb) t (following (lowered x) n)
     m fuel u Moves (ex_intro _ dst Label) Map State) as Impl.
   unfold emitted in Here. rewrite Act,Jump in Here. unfold rejump_lines,rpjump_lines,rselected_edge,redge in Here,Impl.
@@ -1003,7 +1014,7 @@ Proof.
   destruct (landing x eb t "t" st locals m fuel X Listed Yes Neg Locals) as (T & jt & lt & LabelT & LandT).
   destruct (landing x eb f "f" st locals m fuel X Listed No Neg Locals) as (F & jf & lf & LabelF & LandF).
   pose proof (skip_locations ge lo (fn x) st locals [] (eb_label eb) xs [] (JBranch src t f) m fuel Empty) as Skip.
-  rewrite app_nil_r in Skip. pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _].
+  rewrite app_nil_r in Skip. pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots].
   destruct (input_at x c st locals (eb_label eb) [] (JBranch src t f) m fuel u true src X Input
     (fun v off _ InT Home => free_slot _ _ _ _ _ _ _ _ X Inv eq_refl eq_refl InT (or_introl (eq_sym Home)))
     ltac:(intros v ->; now left) State (Typed c _ Ready ltac:(exists z,init,first; split; [exact Zneg|];
@@ -1016,22 +1027,25 @@ Proof.
   set (chosen := if zero then f else t).
   set (done := fun dst next v => dst = branch_exit (context x) t f (following (lowered x) n) zero /\
     exists j, label_pc (output_lines os) (edge_name (context x) chosen) = Some j /\ cuts os md j = true /\
-      (exists y, site os md y next j) /\ frame_ready next /\ represents md (call_machine c) next v).
+      (exists y, site os md y next j) /\ frame_ready next /\ represents md (call_machine c) next v /\
+      SelectRetained.resident w md c next v).
   assert (Run : fragment a c ge lo done (emitted x) (start os x)
       (at_inst (fn x) st locals (eb_label eb) xs (JBranch src t f) m fuel) u).
   { unfold plain_lines in Plain. destruct (emitted x) as [|line tail]; [contradiction|].
     eapply settle; [exact Plain|discriminate| |exact (Impl _ Here)].
-    intros dst last v [[D ->] Rep]. unfold done,chosen. destruct zero.
-    - destruct LandF as (Steps & Boundary & Next & Frame & New). exists lf. split; [exact Steps|].
-      split; [exact D|]. exists jf. auto 8.
-    - destruct LandT as (Steps & Boundary & Next & Frame & New). exists lt. split; [exact Steps|].
-      split; [exact D|]. exists jt. auto 8. }
+    intros dst last v [[[D ->] Rep] Eff]. unfold done,chosen. destruct zero.
+    - destruct LandF as (Steps & Boundary & Next & Frame & New & Effect). exists lf. split; [exact Steps|].
+      split; [exact D|]. exists jf. refine (conj LabelF (conj Boundary (conj Next (conj Frame (conj (New _ _ Rep) _))))).
+      eapply private_roots; [exact Ready|exact Roots|now apply Effect].
+    - destruct LandT as (Steps & Boundary & Next & Frame & New & Effect). exists lt. split; [exact Steps|].
+      split; [exact D|]. exists jt. refine (conj LabelT (conj Boundary (conj Next (conj Frame (conj (New _ _ Rep) _))))).
+      eapply private_roots; [exact Ready|exact Roots|now apply Effect]. }
   pose proof (fragment_frame FileCall.owned FileCall.result a c ge lo _ _ _ _ _ _ Keep Map Run) as Framed.
   assert (Root : match emitted x with [] => cuts os md (start os x) | _ => false end = false)
     by (destruct (emitted x); [contradiction|reflexivity]).
   rewrite <- Root. refine (placed_continuation FileCall.owned FileCall.result a hs c ge lo (cuts os md)
     (rep os md rel) _ (finish os x) first _ _ _ _ _ Path Here eq_refl (straight _ _ X eq_refl NoCalls) Framed).
-  intros dst last v j Reach [[-> (target & Label & Boundary & Next & Frame & New)] Back] Dst.
+  intros dst last v j Reach [[-> (target & Label & Boundary & Next & Frame & New & After)] Back] Dst.
   assert (End : run c (cuts os md target) last target v).
   { rewrite Boundary. apply leaf. split; [exact Next|]. constructor; try assumption.
     - now exists z,init,first.
@@ -1065,7 +1079,7 @@ Proof.
     as (st & locals & xs & m & fuel & b & gs & -> & -> & Neg & Locals & State & Empty & E & Aligned & Here).
   destruct (SelectPhi.target_site os md Unique x dst target X Listed Found)
     as (j & locs & rest & Label & Boundary & Insts & Skip & Next).
-  destruct Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _].
+  destruct Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots].
   set (curr := at_inst (fn x) st locals (eb_label eb) xs (JGoto (To dst)) m fuel).
   set (entry := enter_at (fn x) st locals (eb_label eb) (To dst) m fuel).
   assert (Goto : lreachable ge lo curr entry).
@@ -1090,6 +1104,10 @@ Proof.
   - unfold backed. rewrite (proj1 (proj2 Same)). exact Map.
   - apply running; [|exact New]. split; [reflexivity|]. split; [exact Locals|]. split; [reflexivity|].
     split; [change (fuel-1 < 0); lia|intros; discriminate].
+  - eapply private_roots; [exact Ready|exact Roots|]. split; [reflexivity|]. split; [reflexivity|]. split.
+    + change (inherits st last). intros h cap Cell. exists h. unfold last,SelectPhi.after_moves in Cell.
+      destruct h; try assumption. destruct (RegsProof.find_pmove_dst _ _) as [mv|]; [destruct (pmv_half mv); discriminate|assumption].
+    + destruct Same as (Bytes & M & _). split; [exact M|intros; split; congruence].
 Qed.
 
 (** ## Advancing without a machine instruction
@@ -1199,6 +1217,9 @@ Proof.
       * destruct Path as (z0 & init & first & Zneg & Start & Reach). exists z0,init,first.
         split; [exact Zneg|]. split; [exact Start|eapply rt_trans; eassumption].
       * apply running; [repeat split; auto; discriminate|exact State].
+      * eapply private_roots; [exact Ready|exact roots|].
+        split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At'; now exists h|].
+        split; [reflexivity|intros; split; reflexivity].
     + cbn [remaining last at_inst lf_at lc_frame List.length]. rewrite length_app. lia.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction.
     destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ X)|rewrite No in Bad; contradiction].

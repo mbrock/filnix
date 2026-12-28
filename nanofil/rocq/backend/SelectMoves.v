@@ -259,13 +259,16 @@ Qed.
 
 Lemma replace_cell st h x : exists st', changes st st' h /\ st' h = x.
 Proof.
-  assert (Dec : forall a b : home, {a = b} + {a <> b}).
-  { assert (Names : forall n m : name, {n = m} + {n <> m}).
-    { intros n m. destruct (name_eqb n m) eqn:E; [left; now apply name_eqb_true|right; now apply name_eqb_false]. }
-    decide equality; first [apply Names|apply Z.eq_dec|apply Bool.bool_dec|decide equality]. }
-  exists (fun q => if Dec q h then x else st q). split.
-  - intros q Ne. destruct (Dec q h); congruence.
-  - destruct (Dec h h); congruence.
+  exists (fun q => if home_dec q h then x else st q). split.
+  - intros q Ne. destruct (home_dec q h); congruence.
+  - destruct (home_dec h h); congruence.
+Qed.
+
+Lemma private_slot rc s u d x : slot_ok rc s u d ->
+  SelectRuntime.private_change s u (set_bytes (write_at S64 (bytes u) (at_slot s d) x) u).
+Proof.
+  intros [Range _ _ _ Limit _ _] p Outside. split; [|reflexivity].
+  apply write_bytes_outside. cbn. unfold at_slot in *. lia.
 Qed.
 
 (** A register destination takes one instruction. A spilled destination
@@ -324,7 +327,7 @@ Theorem memory_copy md c {rt code} (addrs : addresses rt code) ge pl rc idx f st
   input_word half rc s u (view pm st) src x -> output_home pm rc s u d ->
   (forall n r, src = Tmp n -> nm_find d (rc_reg rc) = Some r -> nm_find n (rc_reg rc) = None) ->
   let i := Let d k Copy [src] in
-  implements md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+  private_impl md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
     (at_inst f st locals b (i::rest) j m fuel) u
     (fun dst l => dst = None /\ exists st', l = at_inst f st' locals b rest j m fuel).
 Proof.
@@ -351,8 +354,11 @@ Proof.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
   change (body pm rc s m ro (arrays_of s) st u) in Body.
   pose proof (proj1 (body_frame _ _ _ _ _ _ _ _ Body)) as BP.
-  assert (Finish : forall v, body pm rc s m ro (arrays_of s) st' v -> post None after v).
-  { intros v New. split; [split; [reflexivity|now exists st']|].
+  assert (Finish : forall v, mapped v = mapped u -> SelectRuntime.private_change s u v ->
+    body pm rc s m ro (arrays_of s) st' v -> post None after v).
+  { intros v Map Private New. split.
+    2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|auto]. }
+    split; [split; [reflexivity|now exists st']|].
     split; [reflexivity|]. exists pl, rc, ro. auto. }
   unfold output_home in Output. destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest.
   - destruct Output as [Home Saved]. rewrite Home in Other, Cell.
@@ -364,7 +370,7 @@ Proof.
       eapply reload; [exact Slot|exact BP|destruct r; reflexivity|destruct r; reflexivity]. }
     destruct (rload_into rc src half (hreg64 r) (hreg32 r)) eqn:E.
     + destruct Load as (? & ? & ? & Bad & _). discriminate.
-    + intros pc Here. eapply complete_move; [exact Load|exact Reach|]. apply Finish.
+    + intros pc Here. eapply complete_move; [exact Load|exact Reach|]. apply Finish; [reflexivity|intros; split; reflexivity|].
       eapply register_write; [exact Body|exact Other|rewrite Cell; apply Width|exact Saved].
   - destruct Output as (off & At & Home & Slot). rewrite Home in Other, Cell.
     assert (Nonempty : rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d) <> []).
@@ -372,7 +378,7 @@ Proof.
     assert (Done : forall pc, fragment addrs c ge lo post
       (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc before u).
     { intro pc. apply (spill_moves addrs c ge lo rc u _ src x half d off before post pc Input BP At Slot).
-      exists after. split; [exact Reach|]. apply Finish.
+      exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot)|].
       apply spill with (st:=st); [apply scratch_body; auto|exact Other| |exact (slot_range _ _ _ _ Slot)|
         exact (slot_align _ _ _ _ Slot)|exact (slot_clear _ _ _ _ Slot)].
       change (encodes m ro (st' (HSlot off)) (wrap S64 y)). rewrite Cell. apply Width. }

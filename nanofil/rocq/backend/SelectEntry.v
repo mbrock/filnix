@@ -264,18 +264,18 @@ Definition entry_state f st b cs m fuel :=
 
 (** A callee may write the thread link even when it has no stack
     arguments. All other writes stay below the return address. *)
-Definition untouched s v := forall p, stack s <= p -> p < tls s + 16 \/ tls s + 24 <= p ->
+Definition untouched s v := forall p, p < limit s - 16 \/ stack s <= p -> p < tls s + 16 \/ tls s + 24 <= p ->
   bytes v p = bytes s p.
 
 Lemma preserve_caller rt rc c done lines u : installs rt rc c done lines u ->
-  let s := call_machine c in untouched s u ->
+  let s := call_machine c in limit s - 16 <= at_slot s (depth rc) -> untouched s u ->
   installs rt rc c (fun v => done v /\ untouched s v) lines u.
 Proof.
-  intros Steps. induction Steps; intros s Keep.
+  intros Steps. induction Steps; intros s Low Keep.
   - constructor; auto.
   - eapply copy_in; [exact H|now apply IHSteps].
   - eapply read_in; [exact H|exact H0|now apply IHSteps].
-  - eapply save_in; [exact H|exact H0|]. apply IHSteps. intros p High Apart.
+  - eapply save_in; [exact H|exact H0|]. apply IHSteps; [exact Low|]. intros p High Apart.
     transitivity (bytes u p); [apply write_bytes_outside|exact (Keep p High Apart)].
     unfold writable, area in *. unfold s in *. cbn. lia.
   - eapply link_in; [exact H|now apply IHSteps].
@@ -317,9 +317,11 @@ Proof.
   destruct Base as (Bytes & MapPre & SP & BP & DI).
   assert (Push : bytes u = pushed s) by (rewrite (opened_bytes _ _ _ Open); unfold pushed,stack; now rewrite Bytes,SP,BP).
   assert (Mapped : mapped u = mapped s) by now rewrite (opened_map _ _ _ Open),MapPre.
+  assert (Low : limit s - 16 <= at_slot s (depth rc)).
+  { destruct Call as (_ & _ & Room & _). rewrite Size in Room. rewrite Machine. unfold at_slot,stack. fold (sp w). lia. }
   assert (Keep : untouched s u).
-  { intros p High _. rewrite Push. unfold pushed. apply write_bytes_outside. cbn. lia. }
-  apply preserve_caller in Moves; [|exact Keep].
+  { intros p High _. rewrite Push. unfold pushed. apply write_bytes_outside. cbn. unfold at_slot in Low. lia. }
+  apply preserve_caller in Moves; [|exact Low|exact Keep].
   apply (incoming_steps a c ge lo l w rc (bounds spec) Machine Call Size Inputs _ _ _ _ _ Moves).
   - split; [exact Mapped|]. change (heap (objects w) (read_only w) (arrays_of s) u). rewrite Machine in Push,Mapped |- *.
     destruct Call as (_ & Data & Room & Space & _). rewrite Size in Room.

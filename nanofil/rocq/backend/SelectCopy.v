@@ -106,7 +106,7 @@ Theorem register_copy md c {rt code} (addrs : addresses rt code) ge pl rc idx f 
   pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   lookup src (view pm st) = Some (WInt (integer_bits k (get_reg S64 (home_register a) u))) ->
   let i := Let d k Copy [Tmp src] in
-  implements md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+  private_impl md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
     (at_inst f st locals b (i::rest) j m fuel) u
     (fun dst l => dst = None /\ exists st', l = at_inst f st' locals b rest j m fuel).
 Proof.
@@ -138,7 +138,10 @@ Proof.
       * exact Unique.
       * change (read_temp pm st' d k = Some (WInt x)). unfold k. destruct half; unfold read_temp; now rewrite Home, Cell.
       * change (changes st st' (pm_home pm d)). now rewrite Home.
-    + left. split; [reflexivity|]. split; [split; [reflexivity|now exists st']|].
+    + left. split; [reflexivity|]. split.
+      2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
+           split; [reflexivity|intros; split; reflexivity]. }
+      split; [split; [reflexivity|now exists st']|].
       split; [reflexivity|]. exists pl, rc, ro. split; [exact Plan|]. split; [exact Context|].
       refine (register_write pm rc (call_machine c) m ro _ st u st' r x Body Other _ Saved).
       rewrite Cell. apply integer_write. unfold k,x,z,get_reg. destruct half; apply wrap_wrap.

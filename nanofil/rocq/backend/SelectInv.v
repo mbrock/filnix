@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps.
 From Backend Require Import Asm Plan Regs Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver.
-From Backend Require SelectRuntime SelectHomes SelectInstall.
+From Backend Require SelectRuntime SelectHomes SelectInstall SelectRetained.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -59,8 +59,27 @@ Record inv c l pc u : Prop := {
   origin : exists entry, label_pc (output_lines outputs) (call_label c) = Some entry;
   path : reached c l;
   mapping : backed c u;
-  state : phase c l pc u
+  state : phase c l pc u;
+  roots : SelectRetained.resident w md c l u
 }.
+
+(** A private write leaves the heap and the suspended frames alone.
+    For the active frame we trace each remaining lower to a home
+    that already supplied it before the fragment ran. *)
+Lemma private_roots c l u next v : SelectRuntime.ready w md c ->
+  SelectRetained.resident w md c l u -> private_effect (call_machine c) l u next v ->
+  SelectRetained.resident w md c next v.
+Proof.
+  intros Ready (K & ro & arrays & Old & Cells) (Mem & Callers & Origin & Map & Private).
+  destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Old Map Private)
+    as [Hist Locks Caches Heap Data Demand].
+  assert (All : SelectRetained.lowers K (lc_mem next) (lf_store (lc_frame next))).
+  { intros h cap At. rewrite Mem. destruct (Origin _ _ At) as [q Q]. exact (Cells _ _ Q). }
+  exists K,ro,arrays. split; [constructor; try rewrite Mem; try assumption|exact All].
+  intros fr [<-|Caller] n p Need Read.
+  - exact (SelectRetained.lower_read _ _ _ _ _ _ All Read).
+  - rewrite Callers in Caller. rewrite Mem. exact (Demand fr (or_intror Caller) n p Need Read).
+Qed.
 
 (** The first cut precedes the prologue. The entry item executes
     [SelectEntry.prologue] and establishes the first running frame. *)
@@ -81,6 +100,11 @@ Proof.
       split; [lia|]. split; [exists fr,st; auto|apply rt_refl].
     + intros p _. reflexivity.
     + apply arriving; try assumption. exists x. split; [exact (proj1 Site)|]. split; [assumption|now rewrite Kind].
+    + apply SelectRetained.retained_entry; try assumption.
+      rewrite Seed. unfold SelectHomes.initial_store,lo,layout_of. cbn [allocated_layout lo_place].
+      unfold function_placement. destruct (Abi.lower_function _ _) as [pl|]; [|discriminate].
+      destruct (allocated_context _ _ _) as [rc|]; [|discriminate].
+      destruct (SelectHomes.final_image _ _ _); [apply SelectHomes.unbound|discriminate].
 Qed.
 
 Section Families.
@@ -97,22 +121,26 @@ Lemma run_position x c l pc u lines successor :
   site outputs md x l pc -> inv c l pc u ->
   position outputs (index x) (fn x) (lowered x) (context x) (lf_at (lc_frame l)) pc lines ->
   lines <> [] -> represents md (call_machine c) l u ->
-  implements md c a ge lo lines l u successor -> keeps a (backed c) lines ->
+  private_impl md c a ge lo lines l u successor ->
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   (forall dst next j, lreachable ge lo l next -> successor dst next ->
     destination (output_lines outputs) (pc + List.length lines) dst j ->
     cuts outputs md j = true /\ (exists y, site outputs md y next j) /\ frame_ready next) ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
-  intros (_ & _ & Listing & _) [Ready Outside Origin (fuel & initial & first & Neg & Start & Path) Map _]
-    Pos Nonempty State Impl Keep Interior Exit.
-  refine (position_segment_with FileCall.owned FileCall.result md c rt hs ge lo outputs _ _ _ _ l l pc lines u
-    successor _ _ a (backed c) Listing Pos Nonempty (rt_refl _ _ _) Map State Impl Keep Map Interior _).
-  intros dst next v j Reach Next Rep Back Dst.
+  intros (_ & _ & Listing & _) [Ready Outside Origin (fuel & initial & first & Neg & Start & Path) Map _ Roots]
+    Pos Nonempty State Impl Interior Exit.
+  pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
+  specialize (Impl Map State). destruct lines as [|line lines]; [contradiction|].
+  refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
+    _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
+  intros dst next v j Reach [[Next Rep] Effect] Dst.
   destruct (Exit dst next j Reach Next Dst) as (Cut & Site & Frame).
   split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
   - exists fuel,initial,first. split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
+  - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
   - now apply running.
+  - eapply private_roots; eassumption.
 Qed.
 End Families.
 End File.

@@ -4,7 +4,8 @@
     the compiler actually emitted them. *)
 
 From Stdlib Require Import List String Arith Relations Lia ZArith.
-From Nanofil Require Import Syntax Memory Semantics.
+From Nanofil Require Import Term Syntax Memory Semantics Dominance.
+From Backend Require SelectRuntime.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop
   Amd64LoopGuard Amd64AuditCompiler Located Gimso SelectRep SelectLayout Amd64File SelectFile.
 Import ListNotations.
@@ -171,3 +172,36 @@ End Contracts.
 Notation fragment := (fragment_with FileCall.owned FileCall.result).
 Notation implements := (implements_with FileCall.owned FileCall.result).
 Definition position_segment := position_segment_with FileCall.owned FileCall.result.
+
+(** A spill may change a private slot. An integer write can discard
+    a [[capability]], and pointer arithmetic can copy one to another
+    slot. Neither operation introduces a new capability. *)
+Definition inherits (st last : store) := forall h cap, last h = CCap cap -> exists src, st src = CCap cap.
+
+Lemma home_dec (a b : home) : {a = b} + {a <> b}.
+Proof.
+  assert (Names : forall n m : name, {n = m} + {n <> m}).
+  { intros n m. destruct (name_eqb n m) eqn:E; [left; now apply name_eqb_true|right; now apply name_eqb_false]. }
+  decide equality; first [apply Names|apply Z.eq_dec|apply Bool.bool_dec|decide equality].
+Qed.
+
+Lemma integer_inherits st last h k x : changes st last h -> last h = integer_cell k x -> inherits st last.
+Proof.
+  intros Other Cell q cap At. destruct (home_dec q h) as [->|Ne].
+  - rewrite Cell in At. destruct k; discriminate.
+  - exists q. now rewrite <- Other.
+Qed.
+
+Definition private_effect s l u next v :=
+  lc_mem next = lc_mem l /\ lc_callers next = lc_callers l /\
+  inherits (lf_store (lc_frame l)) (lf_store (lc_frame next)) /\
+  mapped v = mapped u /\ SelectRuntime.private_change s u v.
+
+Definition private_impl md c {rt code} (a : addresses rt code) ge lo lines l u successor :=
+  backed c u -> represents md (call_machine c) l u ->
+  let end_at := fun dst l' v => (successor dst l' /\ represents md (call_machine c) l' v) /\
+    private_effect (call_machine c) l u l' v in
+  match lines with
+  | [] => exists l', lreachable ge lo l l' /\ end_at None l' u
+  | _ => forall pc, placed_at code pc lines -> fragment a c ge lo end_at lines pc l u
+  end.

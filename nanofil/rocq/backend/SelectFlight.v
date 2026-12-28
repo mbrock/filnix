@@ -105,6 +105,7 @@ Lemma copy_root {rt code} (a : addresses rt code) c ge lo post pc l pm rc m ro s
   (forall mid v, changes st mid (HSlot dest) -> mid (HSlot dest) = CCap cap ->
     body pm rc s m ro (arrays_of s) mid v ->
     get_reg S64 (home_register src) v = get_reg S64 (home_register src) u ->
+    mapped v = mapped u -> SelectRuntime.private_change s u v ->
     fragment a c ge lo post [line] (S (S pc)) l v) ->
   fragment a c ge lo post [ins "mov" "q" [Layout.mem (-from) "rbp";reg "rcx"];
     ins "mov" "q" [reg "rcx";Layout.mem (-dest) "rbp"];line] pc l u.
@@ -130,6 +131,7 @@ Proof.
     unfold s. rewrite Cell, Wide. exact Root.
   - change (get_reg S64 (home_register src) t = get_reg S64 (home_register src) u).
     unfold t. apply get_set_reg_other. destruct src; discriminate.
+  - exact (private_slot _ _ _ _ (contents s u from) Dest).
 Qed.
 
 (** The source and destination addresses occupy registers. The lower
@@ -150,7 +152,7 @@ Theorem immediate_flight md c {rt code} (a : addresses rt code) ge pl rc idx f s
   read_temp pm st p P = Some (WPtr (mkPtr x cap)) ->
   integer_immediate false delta = Some iv -> (iv =? 0) = false ->
   let i := flight_add p d delta in
-  implements md c a ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+  private_impl md c a ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
     (at_inst f st locals b (i::rest) j m fuel) u
     (fun target l => target = None /\ exists last, l = at_inst f last locals b rest j m fuel).
 Proof.
@@ -178,8 +180,9 @@ Proof.
   destruct Addr as [_ Addr]. rewrite Bits in Addr.
   assert (Finish : forall pc mid v, changes st mid (HSlot dest) -> mid (HSlot dest) = CCap cap ->
     body pm rc s m ro (arrays_of s) mid v -> get_reg S64 (home_register src) v = get_reg S64 (home_register src) u ->
+    mapped v = mapped u -> SelectRuntime.private_change s u v ->
     fragment a c ge lo post [offset_line src dst iv] pc before v).
-  { intros pc mid v Other Cell New Same.
+  { intros pc mid v Other Cell New Same Map Private.
     destruct (replace_cell mid (HReg dst) (CWord (WInt (raw_address x delta)))) as (last & Keep & Word).
     set (after := at_inst f last locals b rest j m fuel).
     assert (Reach : lreachable ge lo before after).
@@ -190,11 +193,17 @@ Proof.
         unfold read_temp. rewrite Address, Result, Word, Keep, Cell by discriminate. reflexivity. }
     assert (Written : body pm rc s m ro (arrays_of s) last (set_reg S64 (home_register dst) (raw_address x delta) v)).
     { eapply register_write; [exact New|exact Keep|rewrite Word; apply wrap_wrap|exact Saved]. }
+    assert (Origin : inherits st last).
+    { intros h c' At. destruct (integer_inherits _ _ _ L _ Keep Word h c' At) as [q Q].
+      destruct (home_dec q (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists q; now rewrite <- Other]. }
     eapply offset_step; [exact Imm|rewrite Same; exact Addr|exact Reach| |].
-    all: intros; split; [split; [reflexivity|now exists last]|split; [reflexivity|exists pl,rc,ro; auto using flags_body]]. }
+    all: intros; split; [split; [split; [reflexivity|now exists last]|split; [reflexivity|exists pl,rc,ro; auto using flags_body]]|
+      split; [reflexivity|]; split; [reflexivity|]; split; [exact Origin|exact (conj Map Private)]]. }
   destruct (shared_lower cx (LowerOf (Tmp p)) d) eqn:Share; intros pc Here.
   - unfold shared_lower in Share. rewrite From, Dest in Share. apply andb_true_iff in Share.
-    destruct Share as [_ Eq]. apply Z.eqb_eq in Eq. subst dest. apply (Finish pc st); auto. now intros h _.
+    destruct Share as [_ Eq]. apply Z.eqb_eq in Eq. subst dest. apply (Finish pc st); auto.
+    + now intros h _.
+    + intros; split; reflexivity.
   - destruct (Slots eq_refl) as [Access Write].
     pose proof (body_homes _ _ _ _ _ _ _ _ Body p P _ PIn (or_intror (conj eq_refl (eq_sym Lower)))) as Cap.
     destruct Cap as (_ & _ & _ & Cap). rewrite Root in Cap.

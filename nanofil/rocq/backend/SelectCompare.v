@@ -101,13 +101,6 @@ Proof.
     rewrite (audit_decode_sound _ _ _ _ _ Decode). cbn [audit_step]. now rewrite Step.
 Qed.
 
-Lemma register_keeps c lines : (forall line, In line lines -> exists effect, register_line line effect) ->
-  keeps a (backed c) lines.
-Proof.
-  intros All line Member h pc op u j v Back _ Step.
-  destruct (All _ Member) as (effect & _ & Run). destruct (Run h pc u) as [Go Map].
-  rewrite Go in Step. injection Step as _ <-. unfold backed. rewrite Map. exact Back.
-Qed.
 End Register.
 
 Definition cursor f st locals cs b rest j m fuel :=
@@ -123,14 +116,15 @@ Lemma write_result md c ge f pl rc st locals cs b locs rest j m fuel d k o args 
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   (k = W \/ k = L) -> In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
-  represents md (call_machine c) l u -> bytes v = bytes u ->
+  represents md (call_machine c) l u -> bytes v = bytes u -> mapped v = mapped u ->
   (forall s ro, body pm rc s m ro (arrays_of s) st u -> body pm rc s m ro (arrays_of s) st v) ->
   wrap (integer_size k) x = x -> inst_step ge (frame_of lo (lc_frame l)) m i =
     Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
-  exists next, lreachable ge lo l next /\ after_let f locals cs b rest j m fuel None next /\
-    represents md (call_machine c) next (set_reg S64 (home_register r) x v).
+  exists next, lreachable ge lo l next /\ (after_let f locals cs b rest j m fuel None next /\
+    represents md (call_machine c) next (set_reg S64 (home_register r) x v)) /\
+    private_effect (call_machine c) l u next (set_reg S64 (home_register r) x v).
 Proof.
-  intros sy lo pm i l Skip Plan Context Width Member Unique Home Saved Rep Bytes Preserve Range Eval.
+  intros sy lo pm i l Skip Plan Context Width Member Unique Home Saved Rep Bytes Map Preserve Range Eval.
   destruct (replace_cell st (HReg r) (integer_cell k x)) as (st' & Other & Cell).
   exists (cursor f st' locals cs b rest j m fuel). split.
   - eapply rt_trans; [|exact (skip_locations ge lo f st' locals cs b locs rest j m fuel Skip)].
@@ -150,7 +144,10 @@ Proof.
         -- apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
       * intros h Free. apply Other. rewrite <- Home. intro Alias.
         exact (Free d k Member (or_introl (or_introl eq_refl)) (or_introl Alias)).
-  - split; [split; [reflexivity|now exists st']|].
+  - split.
+    2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
+         split; [exact Map|intros p _; exact (conj (f_equal (fun b => b p) Bytes) (f_equal (fun b => b p) Map))]. }
+    split; [split; [reflexivity|now exists st']|].
     assert (Update : forall s, active md s l u -> active md s (cursor f st' locals cs b rest j m fuel)
       (set_reg S64 (home_register r) x v)).
     { intros s (p & ctx & ro & P & C & Body).
@@ -242,7 +239,7 @@ Theorem compare_register md c {rt code} (a : addresses rt code) ge pl rc idx f s
     value_x ge (view pm st) (int_class half) (Tmp t) = Some (WInt (get_reg (width half) (home_register r) u))) ->
   let i := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
   let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-  lines <> [] /\ keeps a (backed c) lines /\ implements md c a ge lo lines
+  lines <> [] /\ private_impl md c a ge lo lines
     (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm Plan Context Skip Code Left Right Dest Member Unique Home Saved Input i lines.
@@ -267,8 +264,7 @@ Proof.
   assert (Move : register_line a extend (fun _ v => set_reg S32 (home_register dest) (get_reg S8 RAX v) v)).
   { apply ordinary_register with (i:=IMovzx S8 S32 RAX (home_register dest)); try reflexivity.
     destruct dest; reflexivity. }
-  rewrite Lines. split; [discriminate|]. split.
-  - apply register_keeps. intros line [<-|[<-|[<-|[]]]]; eexists; eassumption.
+  rewrite Lines. split; [discriminate|].
   - intros _ Rep post pc _. split; [apply CmpLine|]. intro h. rewrite (proj1 (proj2 CmpLine h pc u)).
     eexists. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [apply SetLine|].
     intro h'. rewrite (proj1 (proj2 SetLine h' (S pc) (compare h u))).
@@ -288,7 +284,7 @@ Proof.
       unfold i,pm,z in *. destruct half; cbn -[value_x view cond_bit lo_place source_value get_reg] in X,Y,Bit |- *;
         rewrite X,Y; cbn -[cond_bit source_value get_reg]; rewrite Bit; reflexivity. }
     destruct (write_result md c ge f pl rc st locals cs b locs rest j m fuel d W _ _ u v dest bit Skip Plan Context
-      (or_introl eq_refl) Member Unique Home Saved Rep eq_refl
+      (or_introl eq_refl) Member Unique Home Saved Rep eq_refl eq_refl
       (fun s ro Body => low_byte _ _ _ _ _ _ _ _ _ (flags_body _ _ _ _ _ _ _ _ _ _ Body))
       (wrap_small S32 bit ltac:(cbn; lia)) Eval) as (next & Path & End).
     exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
@@ -339,7 +335,7 @@ Lemma integer_sites accept : validated md -> plain_module md -> no_dropped_reads
     (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs md x = []) -> let_sites accept.
 Proof.
   intros V Plain Keep Built Typed Form x c l pc u ord eb off idx d k o args Act Ok (X & Fn & List & Match) Cut
-    [Ready Outside Origin Path Map Phase] f rc pm.
+    [Ready Outside Origin Path Map Phase _] f rc pm.
   destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as (Kind & Args & Empty).
   unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start outputs x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) (lf_at (lc_frame l))).
@@ -412,7 +408,7 @@ Lemma run_let hs accept : let_sites accept ->
     (forall t, In (Tmp t) args -> forall r, nm_find t (rc_reg rc) = Some r ->
       value_x ge (view pm st) (operand_class o k) (Tmp t) = Some (WInt (get_reg (integer_size (operand_class o k)) (home_register r) u))) ->
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-    lines <> [] /\ keeps a (backed c) lines /\ implements md c a ge lo lines
+    lines <> [] /\ private_impl md c a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
   run_family w md outputs a ge hs (let_family accept).
 Proof.
@@ -424,8 +420,8 @@ Proof.
     (st & locals & cs & locs & rest & j & m & fuel & -> & Skip & Rep & Plan & Context & Member & Unique & Home & Input & Pos & Interior & Exit).
   unfold emitted in Pos,Interior,Exit. rewrite Act in Pos,Interior,Exit.
   destruct (Local c _ _ idx _ st locals cs (eb_label eb) locs rest j m fuel _ _ _ _ u Skip Ok Plan Context Member Unique Home Input)
-    as (Nonempty & Keep & Impl).
-  exact (run_position w md outputs a ge hs x c _ pc u _ _ Site Inv Pos Nonempty Rep Impl Keep Interior Exit).
+    as (Nonempty & Impl).
+  exact (run_position w md outputs a ge hs x c _ pc u _ _ Site Inv Pos Nonempty Rep Impl Interior Exit).
 Qed.
 
 Lemma compare_form x ord eb off idx d k o args :

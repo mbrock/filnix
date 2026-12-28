@@ -115,6 +115,7 @@ Qed.
 Lemma test_word pc l u name r tail :
   audit_decode (ins "test" "l" [reg name; reg name]) = Some (Ordinary (IBinary BTest S32 (SReg r) r)) ->
   (forall v, flags v ZF = (get_reg S32 r u =? 0) ->
+    bytes v = bytes u -> mapped v = mapped u ->
     (forall md s, represents md s l u -> represents md s l v) ->
     fragment addrs c ge lo post tail (S pc) l v) ->
   fragment addrs c ge lo post (ins "test" "l" [reg name; reg name] :: tail) pc l u.
@@ -129,7 +130,7 @@ Proof.
     { unfold file_step. cbn [ins local_call helper_form is_ret extra_decode].
       unfold ins in Decode. now rewrite (audit_decode_sound _ _ _ _ _ Decode). }
     rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-    apply Continue.
+    apply Continue; try reflexivity.
     + change ((Z.land (get_reg S32 r u) (get_reg S32 r u) =? 0) = (get_reg S32 r u =? 0)).
       now rewrite Z.land_diag.
     + intros md s. assert (Keep : forall entry, active md entry l u -> active md entry l v).
@@ -153,7 +154,7 @@ Theorem direct_branch md c {rt code} (addrs : addresses rt code) ge lo rc f st l
   (exists j, label_pc code (edge_name rc other) = Some j) ->
   input_word true rc (call_machine c) u (view (lo_place lo f) st) src x ->
   let zero := wrap S32 x =? 0 in let j := JBranch src t other in
-  implements md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump j)))
+  private_impl md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump j)))
     (at_inst f st locals b xs j m fuel) u
     (fun dst l => dst = branch_exit rc t other next zero /\
       l = enter_at f st locals b (if zero then other else t) m fuel).
@@ -171,27 +172,30 @@ Proof.
     unfold zero. destruct (wrap S32 x =? 0); [destruct other|destruct t]; reflexivity. }
   set (tail := rselected_branch rc Ne t other b next).
   assert (Test : forall pc v name r, represents md (call_machine c) first v ->
+      bytes v = bytes u -> mapped v = mapped u ->
       get_reg S32 r v = wrap S32 x ->
       audit_decode (ins "test" "l" [reg name; reg name]) = Some (Ordinary (IBinary BTest S32 (SReg r) r)) ->
       fragment addrs c ge lo post (ins "test" "l" [reg name;reg name] :: tail) pc first v).
-  { intros pc v name r State Bits Decode. eapply test_word; [exact Decode|].
-    intros w Flag Preserve. eapply choose_edge; [exact T|exact F|exact Yes|exact No|exact Reach|].
-    rewrite Flag, Bits. split; [split; reflexivity|exact (Preserve _ _ State)]. }
+  { intros pc v name r State B M Bits Decode. eapply test_word; [exact Decode|].
+    intros w Flag Bw Mw Preserve. eapply choose_edge; [exact T|exact F|exact Yes|exact No|exact Reach|].
+    rewrite Flag, Bits. split; [split; [split; reflexivity|exact (Preserve _ _ State)]|].
+    split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
+    split; [congruence|intros; split; congruence]. }
   assert (Scratch : forall pc, fragment addrs c ge lo post
       (rload_into rc src true "rax" "eax" ++ ins "test" "l" [reg "eax";reg "eax"] :: tail) pc first u).
   { intro pc. destruct Rep as (Empty & pl & ctx & ro & Plan & Ctx & State).
     pose proof (proj1 (body_frame _ _ _ _ _ _ _ _ State)) as BP.
     destruct (scratch_load addrs c lo rc u _ src x true first Input BP) as (op & suf & args & -> & Safe & Step).
     split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|].
-    left. split; [reflexivity|]. apply Test with (r:=RAX).
+    left. split; [reflexivity|]. apply Test with (r:=RAX); try reflexivity.
     - split; [exact Empty|]. exists pl,ctx,ro. split; [exact Plan|]. split; [exact Ctx|]. apply scratch_body; auto.
     - rewrite get_set_reg_same by easy. apply wrap_wrap.
-    - reflexivity. }
+    }
   unfold j, rejump_lines, rpjump_lines. destruct src as [n|v|]; [| |contradiction].
   2: { rewrite <- app_assoc. change (rload rc (Const v) W "a") with (rload_into rc (Const v) true "rax" "eax").
        destruct (rload_into rc (Const v) true "rax" "eax"); intros pc Here; exact (Scratch pc). }
   unfold rload_into in Scratch. destruct (nm_find n (rc_reg rc)) as [r|] eqn:At.
-  - destruct Input as [_ Loc]. rewrite At in Loc. intros pc Here. apply Test with (r:=home_register r).
+  - destruct Input as [_ Loc]. rewrite At in Loc. intros pc Here. apply Test with (r:=home_register r); try reflexivity.
     + exact Rep.
     + rewrite Loc. unfold get_reg. symmetry. apply wrap_narrower. easy.
     + destruct r; reflexivity.
