@@ -156,7 +156,7 @@ Definition word_input x k src := register_input x k src || match src with
   | _ => false end.
 
 Definition copy_ok x d k src := has_temp x d k && (writes_reg x d || spilled x d) &&
-  word_input x k src && plain_lines x.
+  (word_input x k src || (class_eqb k W && word_input x L src)) && plain_lines x.
 
 Definition fam_copy x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (W as k) Copy [src]))))
@@ -554,9 +554,9 @@ Proof.
   pose proof (fun z => integer_read _ _ m ro _ _ _ z Kind Read) as Decode.
   destruct (pm_home _ _) as [r|d|] eqn:Home; try discriminate.
   - specialize (Decode (get_reg S64 (home_register r) u) (proj2 Homes)). subst v.
-    eexists. split; [exact Lookup|]. now rewrite (reg_at _ _ _ Home).
+    eexists. split; [intro; apply integer_operand; exact Lookup|]. now rewrite (reg_at _ _ _ Home).
   - specialize (Decode (contents (call_machine c) u d) (proj2 (proj2 (proj2 Homes)))). subst v.
-    eexists. split; [exact Lookup|]. destruct (spill_at _ _ _ Home) as [No Place]. rewrite No.
+    eexists. split; [intro; apply integer_operand; exact Lookup|]. destruct (spill_at _ _ _ Home) as [No Place]. rewrite No.
     exists d. split; [exact Place|]. split; [exact (Slot n d eq_refl Member Home)|reflexivity].
 Qed.
 
@@ -848,9 +848,16 @@ Proof.
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
   destruct (temp_at _ _ _ X Dest) as [DI DK].
-  destruct (input_at x c st locals b (Let d (if half then W else L) Copy [src] :: rest) j m fuel u half src X Input
+  assert (Source : exists small : bool, (small = half \/ (small = false /\ half = true)) /\
+    word_input x (if small then W else L) src = true).
+  { apply orb_true_iff in Input as [Input|Input]; [exists half; auto|].
+    apply andb_true_iff in Input as [Narrow Long]. destruct half; [exists false; auto|discriminate]. }
+  destruct Source as (small & Width & Source).
+  destruct (input_at x c st locals b (Let d (if half then W else L) Copy [src] :: rest) j m fuel u small src X Source
     (fun t off _ InT Home => free_slot _ _ _ _ _ _ _ _ X Current eq_refl eq_refl InT (or_introl (eq_sym Home)))
-    ltac:(intros v ->; now left) State Reads) as [z Value].
+    ltac:(intros v ->; now left) State Reads) as [z Raw].
+  assert (Value : input_word half (context x) (call_machine c) u (view (lo_place lo (fn x)) st) src z).
+  { destruct Width as [->|[-> ->]]; [exact Raw|now apply narrow_input]. }
   assert (Out : output_home (placement_of x) (context x) (call_machine c) u d).
   { apply orb_true_iff in Write as [Reg|Slot].
     - now destruct (dest_reg x d (call_machine c) u Reg) as (? & _ & Out).
@@ -864,8 +871,9 @@ Proof.
   destruct (nm_find t (rc_reg (context x))) as [s|] eqn:Src; [|apply Move; congruence].
   unfold output_home in Out. rewrite Dst in Out. destruct Out as [Home Saved].
   unfold input_word in Value. rewrite Src in Value. destruct Value as [Lookup ->].
-  refine (register_copy md c a ge _ _ idx _ st locals b rest j m fuel d half t u s r Plan Ctx Src Dst _ DI DK Home Saved Lookup).
-  destruct (_ && _)%bool eqn:Erased; [|reflexivity]. unfold plain_lines,emitted in Plain. rewrite Act in Plain.
+  refine (register_copy md c a ge _ _ idx _ st locals b rest j m fuel d half t u s r Plan Ctx Src Dst _ DI DK Home Saved (Lookup ge)).
+  destruct (String.eqb (hreg64 s) (hreg64 r) && (negb half || temp_is_w (context x) t)) eqn:Erased; [|reflexivity].
+  unfold plain_lines,emitted in Plain. rewrite Act in Plain.
   destruct half; unfold reinst_lines,rpinst_lines,rlet_lines in Plain; rewrite Dst in Plain;
     unfold rint_op_into,rload_into in Plain; rewrite Src in Plain; cbn [class_half] in Plain; rewrite Erased in Plain; discriminate.
 Qed.
@@ -1203,12 +1211,15 @@ Proof.
       destruct (input_at x c st locals (b_label b) (i :: locs ++ rest) (b_jump b) m fuel u half (Tmp src) X Input
         ltac:(intros t off Eq _ Home; injection Eq as Eq; subst t; congruence)
         ltac:(intros t Eq; injection Eq as Eq; subst t; now left) State Reads) as [raw [Lookup _]].
-      set (z := integer_bits cls raw).
-      change (lookup src (view (lo_place lo (fn x)) st) = Some (WInt z)) in Lookup.
+      set (z := wrap (width half) raw).
+      specialize (Lookup ge).
       rewrite <- Pm in DI,DK,SI,Dst,From. destruct (Reads src cls (or_introl eq_refl) SI) as (v & Value & Read & Canon).
-      change (lookup src (view (lo_place lo (fn x)) st) = Some v) in Value. rewrite Lookup in Value. injection Value as <-.
+      change (lookup src (view (lo_place lo (fn x)) st) = Some v) in Value.
+      assert (Eq : v = WInt z).
+      { unfold value_x in Lookup. rewrite Value in Lookup. change (word_at_class cls v = Some (WInt z)) in Lookup. congruence. }
+      subst v.
       eapply copy_step with (x:=z); [unfold cls; destruct half; auto| |exact DI|exact DK| |intros h _; reflexivity].
-      - cbn [value_x]. now rewrite Lookup.
+      - exact Lookup.
       - change (read_temp (lo_place lo (fn x)) st src cls = Some (WInt z)) in Read.
         unfold cls in *. destruct half; cbn [read_temp] in Read |- *; now rewrite Dst, <- From. }
     assert (Site : exists y, site os md y last (start os x)) by (unfold start; rewrite Act; now apply Next).
@@ -1358,6 +1369,11 @@ Example copy_covered : all_in_family family [IFunc ir_fn{ "export" "copy"() -> (
   @"start": %"d" : W = Copy #42 => ret %"d"
 } }] = true.
 Proof. vm_compute. reflexivity. Qed.
+
+Example narrowing_copy : let file := [IFunc ir_fn{ "local" "low"(L %"x") -> (RClass W) {
+  @"start": %"d" : W = Copy %"x" => ret %"d"
+} }] in existsb fam_copy (items file) = true /\ all_in_family family file = true.
+Proof. vm_compute. now split. Qed.
 
 Example jump_covered : all_in_family family [IFunc ir_fn{ "export" "again"() -> RVoid {
   @"loop": => goto "loop"

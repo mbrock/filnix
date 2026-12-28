@@ -104,7 +104,7 @@ Theorem register_copy md c {rt code} (addrs : addresses rt code) ge pl rc idx f 
   (String.eqb (hreg64 a) (hreg64 r) && (negb half || temp_is_w rc src))%bool = false ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
-  lookup src (view pm st) = Some (WInt (integer_bits k (get_reg S64 (home_register a) u))) ->
+  value_x ge (view pm st) k (Tmp src) = Some (WInt (wrap z (get_reg S64 (home_register a) u))) ->
   let i := Let d k Copy [Tmp src] in
   private_impl md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
     (at_inst f st locals b (i::rest) j m fuel) u
@@ -132,7 +132,7 @@ Proof.
     + apply rt_step. apply copy_step with (x:=x).
       * unfold k. destruct half; auto.
       * change (value_x ge (view pm st) k (Tmp src) = Some (WInt x)).
-        unfold k. rewrite (integer_operand ge _ _ half _ Input).
+        rewrite Input.
         unfold get_reg,x,z. now rewrite wrap_narrower by (destruct half; cbn; lia).
       * exact Member.
       * exact Unique.

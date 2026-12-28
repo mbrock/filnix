@@ -238,7 +238,7 @@ Qed.
 Definition input_word (half : bool) rc s u e src x := match src with
   | Const n => x = n
   | Global _ => False
-  | Tmp n => lookup n e = Some (WInt (integer_bits (if half then W else L) x)) /\
+  | Tmp n => (forall ge, value_x ge e (if half then W else L) (Tmp n) = Some (WInt (wrap (width half) x))) /\
       match nm_find n (rc_reg rc) with
       | Some a => x = get_reg S64 (home_register a) u
       | None => exists d, slot (rc_cx rc) (KTmp n) = Some d /\ slot_ok rc s u d /\ x = contents s u d
@@ -253,8 +253,19 @@ Definition output_home pm rc s u d := match nm_find d (rc_reg rc) with
 Lemma input_value rc s u ge e src x (half : bool) : input_word half rc s u e src x ->
   value_x ge e (if half then W else L) src = Some (WInt (wrap (width half) x)).
 Proof.
-  destruct src as [n|v|]; [intros [Read _]; now apply integer_operand|intros ->|contradiction].
+  destruct src as [n|v|]; [intros [Read _]; apply Read|intros ->|contradiction].
   destruct half; reflexivity.
+Qed.
+
+(** A long operand supplies all 64 bits. The IR and a 32-bit move
+    both discard its high half before writing the destination. *)
+Lemma narrow_input rc s u e src x : input_word false rc s u e src x -> input_word true rc s u e src x.
+Proof.
+  destruct src as [n| |]; [|auto|auto]. intros [Read Place]. split; [|exact Place].
+  intro ge. specialize (Read ge). unfold value_x in *. destruct (lookup n e) as [[i| |]|]; try discriminate.
+  change (Some (WInt (wrap S64 i)) = Some (WInt (wrap S64 x))) in Read. injection Read as E.
+  change (Some (WInt (wrap S32 i)) = Some (WInt (wrap S32 x))).
+  now rewrite <- (wrap_narrower S32 S64 i), E, wrap_narrower by (cbn; lia).
 Qed.
 
 Lemma replace_cell st h x : exists st', changes st st' h /\ st' h = x.
