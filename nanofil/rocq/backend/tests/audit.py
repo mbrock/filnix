@@ -290,6 +290,17 @@ def certified_graph():
         assert any(row["reason"] == "renew" for row in optimized["accesses"]), mode
     print("Renewals in optimized IR retain their source names and certify as full native checks.")
 
+    # The loop tests the upper bound. Its other bound was checked
+    # before the header, including on the path through the poll.
+    widen = HERE / "certified-half.ir"
+    for mode in ("half", "combined", "extended"):
+        optimized, _ = certified(widen, mode)
+        [access] = optimized["accesses"]
+        assert (access["block"], access["reason"]) == (1, "upper")
+        assert "\tcmpq %rcx, %rax\n" not in access["lines"]
+        assert "\tcmpq %rdx, %rax\n" in access["lines"]
+    print("The certified loop keeps its earlier bound across a polling backedge.")
+
     def outside(source, reason, item=None, status=4):
         for replay in (False, True):
             output = invoke("compile-certified", source, "reuse", status, recheck=replay)

@@ -22,6 +22,7 @@ Local Open Scope Z_scope.
 Definition prepared_opcode p i :=
   match i with
   | Let _ A (Check 0 _ _ _) [Tmp x] => name_eqb x p
+  | Let _ A (HalfCheck _ 0 _ _ _) [Tmp _;Tmp x] => name_eqb x p
   | Touch _ | Let _ L (RawLoad LdL _) [Tmp _] | RawStore Wl _ _ (Tmp _) => true
   | _ => false
   end.
@@ -38,6 +39,9 @@ Proof.
     + destruct lo; try discriminate.
       destruct args as [|[x| |] [|a rest]]; try discriminate.
       intro Eq. apply term_eqb_eq in Eq. subst. apply full_word.
+    + destruct lo; try discriminate.
+      destruct args as [|[earlier| |] [|[x| |] [|a rest]]]; try discriminate.
+      intro Eq. apply term_eqb_eq in Eq. subst. apply half_word.
   - destruct w; try discriminate. destruct a; try discriminate. intros. constructor.
 Qed.
 
@@ -49,9 +53,10 @@ Proof.
     + rewrite Eq. destruct lo; try discriminate.
       destruct args as [|[x| |] [|a rest]]; try discriminate.
       intro Name. apply term_eqb_eq in Name. subst x.
-      inversion Kind; subst; apply (TestWord _ _ n r al); exact Eq.
-  - intro Inst. destruct Inst as [q n r al o args Full| | |]; try reflexivity.
-    unfold expands in Full. rewrite Full. apply term_eqb_refl.
+      inversion Kind; subst; apply (TestWord _ _ n r al _ _ None); exact Eq.
+  - intro Inst. destruct Inst as [q n r al o args origin Test| | |]; try reflexivity.
+    rewrite (prepared_test _ _ _ _ _ _ _ Test).
+    destruct origin as [[bd earlier]|]; apply term_eqb_refl.
 Qed.
 
 

@@ -92,16 +92,16 @@ Qed.
 
     Each lowered block keeps the original label and the
     jump targets. The facts at that label come from the IR
-    validator. The postcondition describes what the block
+    validator and the checks that dominate it. The postcondition describes what the block
     must supply on each of its outgoing edges. *)
 
 Definition word_block md f p b pb :=
-  let table := entries md f in
+  let table := native_facts md f in
   pb_label pb = b_label b /\ pb_phis pb = [] /\
   pb_jump pb = lower_jump RVoid Registers (b_jump b) /\
   exists ins, pb_insts pb = map PInst ins /\
-    forall root addr, exists out, carries table b out /\ word_rules f p root addr
-      (word_spans root addr (facts_at table (b_label b)))
+    forall root addr, exists out, passes_claims table b out /\ word_rules f p root addr
+      (word_spans root addr (table (b_label b)))
       ins (word_spans root addr out).
 
 Lemma word_lowered md f p sy payload reads b pb :
@@ -146,14 +146,14 @@ Proof.
 Qed.
 
 Definition selected_block md f p pl b eb :=
-  let table := entries md f in
+  let table := native_facts md f in
   eb_label eb = b_label b /\ eb_phis eb = [] /\
   eb_jump eb = EJumpPlain (lower_jump RVoid Registers (b_jump b)) /\
   exists ins,
     eb_insts eb = select_words 0 ins /\
     (exists pb, In pb (pl_blocks pl) /\ pb_label pb = b_label b /\ pb_insts pb = map PInst ins) /\
-    forall root addr, exists out, carries table b out /\ word_rules f p root addr
-      (word_spans root addr (facts_at table (b_label b)))
+    forall root addr, exists out, passes_claims table b out /\ word_rules f p root addr
+      (word_spans root addr (table (b_label b)))
       ins (word_spans root addr out).
 
 Lemma selected_from_plan md f p pl b pb reads :

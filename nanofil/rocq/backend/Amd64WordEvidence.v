@@ -8,7 +8,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validate
   Evidence Walk Sites Single Invariant.
 From Nanofil Require Dominance.
-From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
+From Backend Require Import Amd64EmitHistory Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness Amd64WordSubset
   Amd64Machine Amd64AuditState Amd64AuditFacts Amd64AuditClaims Amd64AuditAccess
   Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64ReusedEvidence Amd64ProofMaps Amd64Checks.
@@ -38,8 +38,8 @@ Proof.
   intros Sub Sources fa Here.
   destruct (Sources fa Here) as (b & i & Block & Inst & Def).
   pose proof (supported_member _ _ _ _ Sub Block Inst) as Ok.
-  destruct Ok as [q n r al o args Full| | |]; try discriminate.
-  rewrite (expansion_fact _ _ _ _ _ _ _ Full) in Def. injection Def as <-. now split.
+  destruct Ok as [q n r al o args origin Test| | |]; try discriminate.
+  rewrite (test_fact _ _ _ _ _ _ _ Test) in Def. injection Def as <-. now split.
 Qed.
 
 Lemma word_spans_incl root addr live more :
@@ -155,15 +155,68 @@ Definition add_span root addr n r al cs := Span root (Origin addr 0) n r al :: c
 
 Definition after_word root addr cs fi :=
   match fi with
-  | FFused (Check _ n r al) _ => add_span root addr n r al cs
+  | FFused (Check _ n r al | HalfCheck _ _ n r al) _ => add_span root addr n r al cs
   | _ => cs
   end.
 
+(** ## The comparison omitted by a half check
+
+    A full bounds check needs no help. A partial
+    check needs a range on the same pointer with
+    a strong enough lower or upper bound. The
+    validator supplies the proof name. We recover
+    its origin before fusion drops it. *)
+
+Definition prior_bound root addr side n cs :=
+  match side with
+  | None => True
+  | Some bd => exists old rights alignment,
+      In (Span root (Origin addr 0) old rights alignment) cs /\
+      half_known bd 0 n 0 0 old = true
+  end.
+
+Lemma sourced_history f b pre :
+  In b (fn_blocks f) -> incl pre (b_insts b) ->
+  sourced f (history_at f (b_label b) pre).
+Proof.
+  intros Member Part fa Here.
+  apply in_app_or in Here as [Earlier|Local].
+  - unfold inherited in Earlier. destruct (uses_halves f); [|contradiction].
+    apply recorded_spec in Earlier as (i & Here & Def).
+    apply (previous_spec f (b_label b)) in Here as (a & Block & Inst & _).
+    now exists a, i.
+  - apply recorded_spec in Local as (i & Here & Def).
+    exists b, i. auto.
+Qed.
+
+Lemma history_for md f p b pre origin q n r al i rest live tail after root addr cs :
+  valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  In b (fn_blocks f) -> b_insts b = pre ++ i :: rest ->
+  prepares origin q (Tmp p) n r al i ->
+  checked_inst_rest (fn_src md f) i rest live = Some (tail,after) ->
+  incl (word_spans root addr (history_at f (b_label b) pre)) cs ->
+  prior_bound root addr (test_bound origin) n cs.
+Proof.
+  intros Valid Fn Sub Member Body Test Step History.
+  destruct origin as [[bd earlier]|]; [|exact I].
+  cbn [prepares] in Test. subst i.
+  destruct (half_history _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Valid Fn Member Body Step)
+    as (fa & d & Here & _ & Distance & Known).
+  assert (Part : incl pre (b_insts b)) by (rewrite Body; apply incl_appl, incl_refl).
+  destruct (word_facts _ _ _ Sub (sourced_history _ _ _ Member Part) _ Here) as [Ptr Lo].
+  rewrite Ptr in Distance. rewrite Lo in Known.
+  destruct (self_distance (s_once (fn_src md f)) p) as [Absent|Zero]; [congruence|].
+  rewrite Zero in Distance. injection Distance as <-.
+  exists (f_hi fa), (f_r fa), (f_al fa). split; [|exact Known].
+  apply History. exact (in_map (word_span root addr) _ _ Here).
+Qed.
+
 Inductive word_rule f p root addr cs : finst -> Prop :=
-| CheckData n r al a :
+| CheckData side n r al a :
     supported_check n al -> Fuse.access_offset a = 0 ->
     (a = ATouch (at_pointer p) \/ word_data f p addr (add_span root addr n r al cs) a) ->
-    word_rule f p root addr cs (FFused (Check 0 n r al) a)
+    prior_bound root addr side n cs ->
+    word_rule f p root addr cs (FFused (test_opcode side n r al) a)
 | UseData a :
     word_data f p addr cs a -> -2147483648 <= Fuse.access_offset a <= 2147483647 ->
     word_rule f p root addr cs (FReused a).
@@ -257,7 +310,7 @@ Proof.
   intros [[Pos Bound] Alignment]. split; [lia|tauto].
 Qed.
 
-Lemma paired_rule md f p b s q n r al i rest live tail after a root addr cs :
+Lemma paired_rule md f p b s q n r al i rest live tail after a root addr cs side :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> In i (b_insts b) ->
   incl (word_spans root addr live) cs ->
@@ -265,16 +318,17 @@ Lemma paired_rule md f p b s q n r al i rest live tail after a root addr cs :
   Fuse.emitted_check (Check 0 n r al) = true ->
   Fuse.proven_access Fuse.Heap i q (at_pointer p) = Some a ->
   Fuse.access_offset a = 0 ->
-  tail = rest /\ word_rule f p root addr cs (FFused (Check 0 n r al) a) /\
+  prior_bound root addr side n cs ->
+  tail = rest /\ word_rule f p root addr cs (FFused (test_opcode side n r al) a) /\
     incl (word_spans root addr after) (add_span root addr n r al cs).
 Proof.
-  intros Valid Fn Sub Block Inst Have Step Size Access Zero.
+  intros Valid Fn Sub Block Inst Have Step Size Access Zero Prior.
   cbn [checked_inst_rest negb] in Step.
   destruct (proof_use i q 0 n r al) eqn:Checked; [|discriminate].
   injection Step as <- <-. split; [reflexivity|]. split.
-  - constructor; [exact (supported_size _ _ _ Size)|exact Zero|].
-    destruct (supported_member _ _ _ _ Sub Block Inst) as [d m right align o args Full| | |].
-    { rewrite <- (prepared_access _ _ _ _), Full in Access. discriminate. }
+  - constructor; [exact (supported_size _ _ _ Size)|exact Zero| |exact Prior].
+    destruct (supported_member _ _ _ _ Sub Block Inst) as [d m right align o args origin Test| | |].
+    { rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate. }
     { left. cbn [Fuse.proven_access] in Access.
       destruct (name_eqb _ _) in Access; [|discriminate]. now injection Access as <-. }
     all: right; unfold proof_use in Checked; apply andb_true_iff in Checked as [Cover _].
@@ -300,98 +354,149 @@ Qed.
     After each step the native claims cover every fact
     still live in the validator. *)
 
-Lemma word_step md f p b s i rest live tail after pr acc code root addr cs :
+
+Lemma after_test_word root addr cs side n r al a :
+  after_word root addr cs (FFused (test_opcode side n r al) a) = add_span root addr n r al cs.
+Proof. now destruct side. Qed.
+
+Lemma consumer_fact p i q a :
+  supported_inst p i -> Fuse.proven_access Fuse.Heap i q (at_pointer p) = Some a ->
+  check_fact i = None.
+Proof.
+  intros Supported Access. destruct Supported as [d n r al o args origin Test| | |]; try reflexivity.
+  rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate.
+Qed.
+
+Lemma word_step md f p b pre i rest live tail after pr acc code root addr cs :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
-  In b (fn_blocks f) -> incl (i :: rest) (b_insts b) ->
+  In b (fn_blocks f) -> b_insts b = pre ++ i :: rest ->
   sourced f live -> local_agrees pr live -> incl (word_spans root addr live) cs ->
-  checked_inst_rest s i rest live = Some (tail,after) ->
+  incl (word_spans root addr (history_at f (b_label b) pre)) cs ->
+  checked_inst_rest (fn_src md f) i rest live = Some (tail,after) ->
   Fuse.fused_insts (single_table f) (Fuse.prepared_insts (i :: rest)) pr acc = Some code ->
-  exists fi,
+  exists fi pre',
+    b_insts b = pre' ++ tail /\
     word_rule f p root addr cs fi /\
     incl (word_spans root addr after) (after_word root addr cs fi) /\
+    incl (word_spans root addr (history_at f (b_label b) pre')) (after_word root addr cs fi) /\
     Fuse.fused_insts (single_table f) (Fuse.prepared_insts tail)
       (after_inst (prepare_check i) fi pr) (fi :: acc) = Some code.
 Proof.
-  intros Valid Fn Sub Block Part Sources Agree Have Step Run.
+  intros Valid Fn Sub Block Body Sources Agree Have History Step Run.
+  assert (Part : incl (i :: rest) (b_insts b)) by (rewrite Body; apply incl_appr, incl_refl).
   pose proof (Part _ (or_introl eq_refl)) as Inst.
+  pose proof (supported_member _ _ _ _ Sub Block Inst) as Supported.
   destruct (Validate.raw_access i) as [[[[q x] off] need]|] eqn:Raw.
   - destruct (emitted_operand _ _ _ _ _ _ _ _ _ _ Raw Run)
       as (v & a & Found & Access & Selected & Next).
-    pose proof (reuse_displacement _ _ _ _ _ _ _ _ _ _ _
-      (supported_member _ _ _ _ Sub Block Inst) Raw Access Selected) as Range.
+    pose proof (reuse_displacement _ _ _ _ _ _ _ _ _ _ _ Supported Raw Access Selected) as Range.
     destruct (reuse_rule _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       Valid Fn Sub Block Inst Sources Agree Have Step Raw Found Access Range) as (-> & Rule & Keep).
-    exists (FReused a). split; [exact Rule|]. split; [exact Keep|].
-    destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ [] Raw) as [_ [Same _]].
-    now rewrite Same.
-  - pose proof (supported_member _ _ _ _ Sub Block Inst) as Supported.
-    rewrite (word_cons _ _ _ Supported) in Run.
-    destruct Supported as [q n r al o args Full|q| |]; try discriminate Raw; [|discriminate Step].
-    pose proof (expanded_step _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      (validated_inst _ _ _ _ Valid Fn Block Inst) Full Step) as Checked.
+    exists (FReused a), (pre ++ [i]). split; [now rewrite Body, <- app_assoc|].
+    split; [exact Rule|]. split; [exact Keep|]. split.
+    + rewrite history_same; [exact History|].
+      destruct (word_raw _ _ _ Supported Raw) as [(d & disp & a0 & ->)|(disp & val & a0 & ->)];
+        reflexivity.
+    + destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ [] Raw) as [_ [Same _]].
+      now rewrite Same.
+  - rewrite (word_cons _ _ _ Supported) in Run.
+    destruct Supported as [q n r al o args origin Test|q| |]; try discriminate Raw; [|discriminate Step].
+    pose proof (history_for _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      Valid Fn Sub Block Body Test Step History) as Prior.
+    pose proof (validated_test _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (validated_inst _ _ _ _ Valid Fn Block Inst) Test Step) as Checked.
     destruct rest as [|j rest]; [discriminate Checked|].
     pose proof (Part j (or_intror (or_introl eq_refl))) as Seen.
-    unfold expands in Full.
-    rewrite Full, (word_cons _ _ _ (supported_member _ _ _ _ Sub Block Seen)), fused_cons in Run.
-    unfold Fuse.fused_step in Run.
-    cbn [Fuse.reusable Fuse.fused_inst] in Run.
-    rewrite prepared_access in Run.
+    pose proof (supported_member _ _ _ _ Sub Block Seen) as Consumer.
+    rewrite (word_cons _ _ _ Consumer), fused_cons, (fused_test _ _ _ _ _ _ _ _ _ _ _ Test) in Run.
+    unfold test_result in Run.
     destruct (Fuse.proven_access _ _ _ _) as [a|] eqn:Access; [|discriminate].
-    destruct (Fuse.emitted_check _ && _) eqn:Test; [|discriminate].
-    apply andb_true_iff in Test as [Size Zero]. apply Z.eqb_eq in Zero.
-    destruct (paired_rule _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      Valid Fn Sub Block Seen Have Checked Size Access Zero) as (-> & Rule & Keep).
-    exists (FFused (Check 0 n r al) a). split; [exact Rule|]. split; [exact Keep|].
-    unfold prepare_check. now rewrite Full.
+    destruct (Fuse.emitted_check _ && _) eqn:Encode; [|discriminate].
+    apply andb_true_iff in Encode as [Size Zero]. apply Z.eqb_eq in Zero.
+    destruct (paired_rule _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      Valid Fn Sub Block Seen Have Checked Size Access Zero Prior) as (-> & Rule & Keep).
+    exists (FFused (test_opcode (test_bound origin) n r al) a), (pre ++ [Let q A o args;j]).
+    split; [now rewrite Body, <- app_assoc|]. split; [exact Rule|].
+    rewrite after_test_word. split; [exact Keep|]. split; [|exact Run].
+    rewrite (history_next _ _ _ _ _ _ (test_fact _ _ _ _ _ _ _ Test)
+      (consumer_fact _ _ _ _ Consumer Access)).
+    unfold word_spans. rewrite map_app. apply incl_app.
+    + intros claim Here. right. now apply History.
+    + intros claim [<-|[]]. now left.
 Qed.
 
 
-Lemma fused_suffix md f p b s code root addr fuel ins live out pr acc cs :
+Lemma fused_suffix md f p b pre code root addr fuel ins live out pr acc cs :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
-  In b (fn_blocks f) -> incl ins (b_insts b) ->
+  In b (fn_blocks f) -> b_insts b = pre ++ ins ->
   sourced f live -> local_agrees pr live -> incl (word_spans root addr live) cs ->
-  checked_insts s fuel ins live = Some out ->
+  incl (word_spans root addr (history_at f (b_label b) pre)) cs ->
+  checked_insts (fn_src md f) fuel ins live = Some out ->
   Fuse.fused_insts (single_table f) (Fuse.prepared_insts ins) pr acc = Some code ->
-  exists rest, code = rev acc ++ rest /\ word_rules f p root addr cs rest (word_spans root addr out).
+  exists rest, code = rev acc ++ rest /\
+    word_rules f p root addr cs rest (word_spans root addr (out ++ history_at f (b_label b) (b_insts b))).
 Proof.
-  intros Valid Fn Sub Block. revert ins live pr acc cs.
-  induction fuel as [|fuel IH]; intros [|i ins] live pr acc cs Part Sources Agree Have Pass Run.
+  intros Valid Fn Sub Block. revert pre ins live pr acc cs.
+  induction fuel as [|fuel IH]; intros pre [|i ins] live pr acc cs Body Sources Agree Have History Pass Run.
   all: try solve [discriminate Pass].
   all: try solve [
     injection Pass as <-; injection Run as <-; exists [];
-    split; [unfold rev'; rewrite <- rev_alt, app_nil_r; reflexivity|exact Have]].
+    split; [unfold rev'; rewrite <- rev_alt, app_nil_r; reflexivity|];
+    rewrite app_nil_r in Body; subst pre; unfold word_spans; rewrite map_app;
+    apply incl_app; [exact Have|exact History]].
   cbn [checked_insts] in Pass.
   destruct (checked_inst_rest _ _ _ _) as [[tail after]|] eqn:Step; [|discriminate].
-  destruct (word_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Valid Fn Sub Block Part
-    Sources Agree Have Step Run) as (fi & Rule & Keep & Next).
-  assert (Later : incl tail (b_insts b)).
-  { intros x Here. apply Part. right.
-    destruct (proj1 (pass_live_after _ _ _ _ _ _ Step)) as [<-|[a ->]]; [exact Here|now right]. }
-  pose proof (source_step _ _ _ _ _ _ _ _ Block (Part _ (or_introl eq_refl)) Sources Step) as Fresh.
-  destruct (IH _ _ _ _ _ Later Fresh (local_agrees_step _ _ _ _ _ _ _ fi Agree Step)
-    Keep Pass Next) as (rest & Done & Rules).
+  destruct (word_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Valid Fn Sub Block Body
+    Sources Agree Have History Step Run) as (fi & pre' & Later & Rule & Keep & Past & Next).
+  assert (Member : In i (b_insts b)) by (rewrite Body; apply in_or_app; right; now left).
+  pose proof (source_step _ _ _ _ _ _ _ _ Block Member Sources Step) as Fresh.
+  destruct (IH _ _ _ _ _ _ Later Fresh (local_agrees_step _ _ _ _ _ _ _ fi Agree Step)
+    Keep Past Pass Next) as (rest & Done & Rules).
   exists (fi :: rest). split; [|exact (conj Rule Rules)].
   rewrite Done. cbn [rev]. now rewrite <- app_assoc.
 Qed.
+
+(** The validator forgets its live permissions on a
+    poll edge. The native poll contract preserves
+    the earlier bounds used by partial checks. We
+    carry those bounds separately from live permissions. *)
+Definition native_facts md f :=
+  let facts := entries md f in
+  let prior := inherited f in
+  fun l => facts_at facts l ++ prior l.
+
+Definition passes_claims (table : name -> list fact) b out :=
+  forall t, In t (jump_targets (b_jump b)) -> incl (table (edge_label t)) out.
 
 Theorem fused_word_rules md f p b code root addr :
   valid md = Some true -> In (IFunc f) md -> supported_function p f -> In b (fn_blocks f) ->
   Fuse.fused_insts (single_table f) (Fuse.prepared_insts (b_insts b))
     Fuse.proofs_empty [] = Some code ->
-  let table := entries md f in
-  exists out, carries table b out /\
-    word_rules f p root addr (word_spans root addr (facts_at table (b_label b)))
+  let table := native_facts md f in
+  exists out, passes_claims table b out /\
+    word_rules f p root addr (word_spans root addr (table (b_label b)))
       code (word_spans root addr out).
 Proof.
   intros Valid Fn Sub Block Run table.
   pose proof (proj2 (validated_entries _ _ _ Valid Fn Sub)) as Blocks.
   apply Forall_forall with (x := b) in Blocks; [|exact Block].
   destruct Blocks as (Sources & out & [fuel Pass] & Edges).
-  exists out. split; [exact Edges|].
-  assert (Agree : local_agrees Fuse.proofs_empty (facts_at table (b_label b))).
-  { intros fa v _ Hit. cbn [Fuse.proofs_empty Fuse.by_q] in Hit.
-    now rewrite nm_find_empty in Hit. }
-  destruct (fused_suffix _ _ _ _ _ _ root addr _ _ _ _ _ _ _ Valid Fn Sub Block
-    (incl_refl _) Sources Agree (incl_refl _) Pass Run) as (rest & Eq & Rules).
-  cbn [rev app] in Eq. now subst code.
+  exists (out ++ history_at f (b_label b) (b_insts b)). split.
+  - intros t Target. apply incl_app.
+    + specialize (Edges t Target). apply incl_appl.
+      destruct (is_poll t); [|exact Edges].
+      intros fa Here. exact (False_ind _ (Edges fa Here)).
+    + apply incl_appr. exact (inherited_edge _ _ _ _ Valid Fn Block Target).
+  - assert (Agree : local_agrees Fuse.proofs_empty (facts_at (entries md f) (b_label b))).
+    { intros fa v _ Hit. cbn [Fuse.proofs_empty Fuse.by_q] in Hit.
+      now rewrite nm_find_empty in Hit. }
+    assert (Have : incl (word_spans root addr (facts_at (entries md f) (b_label b)))
+                        (word_spans root addr (table (b_label b)))).
+    { apply word_spans_incl, incl_appl, incl_refl. }
+    assert (History : incl (word_spans root addr (history_at f (b_label b) []))
+                           (word_spans root addr (table (b_label b)))).
+    { rewrite history_start. apply word_spans_incl, incl_appr, incl_refl. }
+    destruct (fused_suffix _ _ _ _ [] _ root addr _ (b_insts b) _ _ _ _ _ Valid Fn Sub Block
+      eq_refl Sources Agree Have History Pass Run) as (rest & Eq & Rules).
+    cbn [rev app] in Eq. now subst code.
 Qed.

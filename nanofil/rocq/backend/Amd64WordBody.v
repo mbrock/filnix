@@ -36,23 +36,30 @@ Local Open Scope Z_scope.
 Definition site_rows rc p keep cs fi :=
   match fi with
   | FFused (Check _ size r al) ac =>
-      test_rows rc p cs size r al ++ data_rows rc p keep (word_claims cs size r al) ac
+      test_rows rc p cs None size r al ++ data_rows rc p keep (word_claims cs size r al) ac
+  | FFused (HalfCheck bd _ size r al) ac =>
+      test_rows rc p cs (Some bd) size r al ++ data_rows rc p keep (word_claims cs size r al) ac
   | FReused ac =>
       reused_rows rc p cs (Fuse.access_offset ac) ++ data_rows rc p keep cs ac
   | _ => []
   end.
 
+Lemma site_test_rows rc p keep cs side size r al ac :
+  site_rows rc p keep cs (FFused (test_opcode side size r al) ac) =
+  test_rows rc p cs side size r al ++ data_rows rc p keep (word_claims cs size r al) ac.
+Proof. now destruct side. Qed.
+
 Definition guarded_site code table rc fi :=
   forall kind, inst_check_kind (PInst fi) = Some kind -> handler_edge code table rc kind.
 
-Lemma emitted_check rc b i p size r al ac cs f :
+Lemma emitted_check rc b i p side size r al ac cs f :
   (ac = ATouch (at_pointer p) \/ word_data f p RDX cs ac) ->
-  reinst_lines rc b (EPlain i (PInst (FFused (Check 0 size r al) ac))) =
-    (rflight_load rc (Tmp p) ++ guard_lines (rc_cx rc) None size r al) ++
+  reinst_lines rc b (EPlain i (PInst (FFused (test_opcode side size r al) ac))) =
+    (rflight_load rc (Tmp p) ++ guard_lines (rc_cx rc) side size r al) ++
     rraw_access rc b (Text.decimal i) ac.
 Proof.
   intro Form. rewrite <- app_assoc.
-  destruct Form as [->|Data]; [reflexivity|]. now destruct Data.
+  destruct Form as [->|Data]; [now destruct side|]. now destruct side, Data.
 Qed.
 
 Lemma emitted_reuse rc b i p ac cs f :
@@ -87,8 +94,8 @@ Lemma site_instructions rc b i f p cs fi :
   word_rule f p RCX RDX cs fi ->
   Forall instruction_only (reinst_lines rc b (EPlain i (PInst fi))).
 Proof.
-  intro Rule. destruct Rule as [size r al ac Limit Zero Form|ac Data Range].
-  - rewrite (emitted_check _ _ _ _ _ _ _ _ _ _ Form).
+  intro Rule. destruct Rule as [side size r al ac Limit Zero Form Prior|ac Data Range].
+  - rewrite (emitted_check _ _ _ _ side _ _ _ _ _ _ Form).
     unfold rflight_load. rewrite !Forall_app. split.
     + split; [split; [apply temporary_instructions|]|apply guard_instructions].
       cbn [rlower_load lower_load]. unfold slot_load, with_slot.
@@ -113,13 +120,14 @@ Proof.
   intros Placed Root Rule Live Guards.
   constructor.
   - exact (site_instructions _ _ _ _ _ _ _ Rule).
-  - destruct Rule; [apply self_edge|].
+  - destruct Rule; [rewrite site_test_rows; apply self_edge|].
     cbn [site_rows]. unfold reused_rows. destruct (nm_find p (rc_reg rc)); apply self_edge.
   - intro pc.
-    destruct Rule as [size r al ac Limit Zero Form|ac Data Range].
-    + rewrite (emitted_check _ _ _ _ _ _ _ _ _ _ Form).
-      cbn [site_rows after_word]. eapply arrival_join.
-      * exact (check_address _ _ _ _ _ _ _ _ _ _ _ _ Placed Root Limit (Guards _ eq_refl)).
+    destruct Rule as [side size r al ac Limit Zero Form Prior|ac Data Range].
+    + rewrite (emitted_check _ _ _ _ side _ _ _ _ _ _ Form).
+      rewrite site_test_rows, after_test_word. eapply arrival_join.
+      * eapply (check_address _ _ _ _ _ _ _ _ _ _ _ _ _ Placed Root Limit Prior).
+        apply Guards. now destruct side.
       * apply ordinary_segment. exact (after_check _ _ _ _ _ _ _ _ _ _ _ _ _ Placed Zero Form Live).
     + rewrite (emitted_reuse _ _ _ _ _ _ _ Data).
       cbn [site_rows after_word]. eapply arrival_join; apply ordinary_segment.
@@ -215,8 +223,9 @@ Qed.
     A block can have more permissions at its end than
     its successors require. The certificate keeps the
     union of the successor requirements. Each entry
-    uses the live facts that validation computed at
-    that label. *)
+    uses the live facts from validation and, when the
+    function uses half checks, the earlier bounds
+    available on every incoming path. *)
 
 Record body_context := BodyContext {
   block_claims : name -> list claim;
@@ -225,9 +234,9 @@ Record body_context := BodyContext {
 }.
 
 Definition body_context_for md f p pl tm rm :=
-  let facts := entries md f in
+  let facts := native_facts md f in
   BodyContext
-    (fun l => word_spans RCX RDX (facts_at facts l))
+    (fun l => word_spans RCX RDX (facts l))
     (fun l => retain rm (pointer_number tm p) (header_live pl tm rm l))
     (fun eb => live_at_jump tm rm p (jump_live pl tm rm eb)).
 
@@ -255,17 +264,14 @@ Qed.
 
 Lemma required_claims md f p pl tm rm b eb out :
   selected_block md f p pl b eb ->
-  carries (entries md f) b out ->
+  passes_claims (native_facts md f) b out ->
   incl (jump_claims (body_context_for md f p pl tm rm) eb) (word_spans RCX RDX out).
 Proof.
   intros Selected Carries c Here.
   apply in_flat_map in Here as (t & Edge & Use).
   rewrite (selected_targets _ _ _ _ _ _ Selected) in Edge.
   specialize (Carries t Edge).
-  assert (Kept : incl (facts_at (entries md f) (edge_label t)) out).
-  { destruct (Validate.is_poll t); [|exact Carries].
-    intros fact Found. exact (False_rect _ (Carries _ Found)). }
-  exact (word_spans_incl _ _ _ _ Kept c Use).
+  exact (word_spans_incl _ _ _ _ Carries c Use).
 Qed.
 
 
@@ -295,7 +301,7 @@ Proof.
   unfold instruction_rows, jump_input. rewrite Body.
   cbn [bc body_context_for keep_at_jump].
   assert (Entry : block_claims bc (eb_label eb) =
-    word_spans RCX RDX (facts_at (entries md f) (b_label b))) by now rewrite Label.
+    word_spans RCX RDX (native_facts md f (b_label b))) by now rewrite Label.
   rewrite Entry.
   eapply sequence_enter.
   - eapply sequence_weaken; [exact Done|].

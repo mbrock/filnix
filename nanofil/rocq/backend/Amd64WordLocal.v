@@ -142,7 +142,7 @@ Lemma lookup_table md f p b pre pr i :
   local_table p pre (before_inst i pr).
 Proof.
   intros Valid Fn Sub Member Part Here Table Access.
-  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args Full|q|d off q|off v q].
+  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d off q|off v q].
   - exfalso. apply (Access q). now exists o,args.
   - exact Table.
   - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
@@ -159,7 +159,7 @@ Lemma finish_access md f p b pre pr i fi :
 Proof.
   intros Valid Fn Sub Member Part Here Table Access [_ Defs].
   rewrite Defs. apply local_unchanged; [|exact Access].
-  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args Full|q|d off q|off v q].
+  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d off q|off v q].
   - exfalso. apply (Access q). now exists o,args.
   - exact Table.
   - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table

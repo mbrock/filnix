@@ -68,14 +68,14 @@ Proof.
     apply (fuse_group _ _ _ _ _ _ _ _ _ _ All First Next).
     intros pr' acc' Updated. refine (IH _ _ _ _ _ _ Fresh Updated Checked).
     rewrite Body, <- app_assoc. reflexivity.
-  - destruct (Forall_inv All) as [q n r al o args Full|q| |]; try discriminate.
-    pose proof (expanded_step _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      (validated_inst _ _ _ _ Valid Fn Member At) Full Step) as CheckedPair.
+  - destruct (Forall_inv All) as [q n r al o args origin Test|q| |]; try discriminate.
+    pose proof (validated_test _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (validated_inst _ _ _ _ Valid Fn Member At) Test Step) as CheckedPair.
     destruct rest as [|j rest]; [discriminate CheckedPair|].
     cbn [checked_inst_rest negb] in CheckedPair.
     destruct (proof_use _ _ _ _ _ _) eqn:Use; [|discriminate].
     injection CheckedPair as <- <-.
-    destruct (pair_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ Valid Fn Sub Member Body Full Table Use)
+    destruct (pair_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Valid Fn Sub Member Body Test Table Use)
       as [First Next].
     cbn [fits_from]. rewrite <- and_assoc.
     apply (fuse_group _ _ _ _ _ _ _ _ _ _ All First Next).

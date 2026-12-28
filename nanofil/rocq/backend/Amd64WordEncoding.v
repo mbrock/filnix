@@ -32,7 +32,7 @@ Definition zero_consumer rest :=
 
 Definition fits_instruction f pre i rest :=
   match Fuse.prepared_check i with
-  | Let _ A (Check _ n _ al) _ => supported_check n al /\ zero_consumer rest
+  | Let _ A (Check _ n _ al | HalfCheck _ _ n _ al) _ => supported_check n al /\ zero_consumer rest
   | _ =>
       match Validate.raw_access i with
       | Some (q,_,off,_) =>
@@ -69,9 +69,9 @@ Proof.
   destruct (fact_of_in _ _ _ Found) as [Here Name].
   destruct (Sources fa Here) as (b & j & Member & At & Test).
   exists b. split; [exact Member|]. exists j. split; [exact At|].
-  destruct (supported_member _ _ _ _ Sub Member At) as [d n r al o args Full| | |];
+  destruct (supported_member _ _ _ _ Sub Member At) as [d n r al o args origin Input| | |];
     try discriminate.
-  rewrite (expansion_fact _ _ _ _ _ _ _ Full) in Test.
+  rewrite (test_fact _ _ _ _ _ _ _ Input) in Test.
   injection Test as <-. cbn [f_q] in Name. subst d. now exists o,args.
 Qed.
 
@@ -165,9 +165,9 @@ Lemma paired_consumer p q n r al i rest :
     fits_instruction f pre i rest.
 Proof.
   intros Sub Use.
-  destruct Sub as [d m right align o args Full|d|dest disp d|disp v d].
+  destruct Sub as [d m right align o args origin Input|d|dest disp d|disp v d].
   { unfold proof_use, covered_access in Use.
-    rewrite (expanded_raw _ _ _ _ _ _ _ Full) in Use. discriminate. }
+    rewrite (test_raw _ _ _ _ _ _ _ Input) in Use. discriminate. }
   all: split; [intros dst (o & args & Eq); discriminate|].
   1: { cbn [proof_use] in Use. apply term_eqb_eq in Use. subst d.
     split; [|now intros]. cbn [Fuse.proven_access]. rewrite name_eqb_refl. eexists. now split. }
@@ -181,10 +181,18 @@ Proof.
 Qed.
 
 
-Theorem pair_step md f p b pre pr q n r al o args i rest :
+Lemma fits_test f pre origin q p n r al i rest :
+  prepares origin q p n r al i ->
+  (fits_instruction f pre i rest <-> supported_check n al /\ zero_consumer rest).
+Proof.
+  intro Input. unfold fits_instruction. rewrite (prepared_test _ _ _ _ _ _ _ Input).
+  now destruct origin as [[bd earlier]|].
+Qed.
+
+Theorem pair_step md f p b pre pr q n r al o args i rest origin :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> b_insts b = pre ++ Let q A o args :: i :: rest ->
-  expands q (Tmp p) 0 n r al (Let q A o args) ->
+  prepares origin q (Tmp p) n r al (Let q A o args) ->
   local_table p pre pr -> proof_use i q 0 n r al = true ->
   let lead := pre ++ [Let q A o args] in
   (possible f pr (Let q A o args) (i :: rest) <->
@@ -192,7 +200,7 @@ Theorem pair_step md f p b pre pr q n r al o args i rest :
     fits_instruction f lead i rest) /\
   advances f p pr (Let q A o args) (i :: rest) (lead ++ [i]) rest.
 Proof.
-  intros Valid Fn Sub Member Body Full Table Use lead. unfold expands in Full.
+  intros Valid Fn Sub Member Body Input Table Use lead.
   assert (At : In i (b_insts b)) by (rewrite Body; apply in_or_app; right; right; now left).
   assert (Here : In (Let q A o args) (b_insts b)) by
     (rewrite Body; apply in_or_app; right; now left).
@@ -201,12 +209,12 @@ Proof.
     (Access & (a & Found & Zero) & First).
   assert (Step : selects (single_table f) pr (Let q A o args) (i :: rest) =
     if Fuse.emitted_check (Check 0 n r al) && (Fuse.access_offset a =? 0)
-    then Some (FFused (Check 0 n r al) a,true) else None).
-  { unfold selects, Fuse.fused_step. rewrite Full, (word_cons _ _ _ Inst).
-    cbn [Fuse.reusable Fuse.fused_inst]. rewrite prepared_access.
-    unfold at_pointer in Found. now rewrite Found. }
+    then Some (FFused (test_opcode (test_bound origin) n r al) a,true) else None).
+  { unfold selects. cbn zeta.
+    rewrite (word_cons _ _ _ Inst), (fused_test _ _ _ _ _ _ _ _ _ _ _ Input).
+    unfold test_result. unfold at_pointer in Found. now rewrite Found. }
   split.
-  - unfold possible. rewrite Step. unfold fits_instruction at 1. rewrite Full.
+  - unfold possible. rewrite Step, (fits_test _ _ _ _ _ _ _ _ _ _ Input).
     assert (Tested : tested q lead).
     { unfold lead. apply tested_step. right. now exists o,args. }
     destruct (Fuse.emitted_check _ && _) eqn:Test.
@@ -220,7 +228,9 @@ Proof.
     assert (Part : incl lead (b_insts b)).
     { unfold lead. rewrite Body. apply incl_app; [apply incl_appl, incl_refl|].
       intros x [<-|[]]. apply in_or_app. right. now left. }
-    rewrite Full. exact (finish_access _ _ _ _ _ _ _ (FFused (Check 0 n r al) a) Valid Fn Sub Member Part At
+    rewrite (test_update _ _ _ _ _ _ _ _ _ Input).
+    exact (finish_access _ _ _ _ _ _ _ (FFused (test_opcode (test_bound origin) n r al) a)
+      Valid Fn Sub Member Part At
       (local_check _ _ _ _ _ _ _ _ _ Valid Fn Sub Member Here Table) Access
       (access_data _ _ _ _ _ Inst Found)).
 Qed.

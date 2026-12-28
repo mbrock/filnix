@@ -209,27 +209,28 @@ Qed.
     A successful check leaves the address in RAX and
     supplies the checked interval to the continuation.
     This interval becomes part of the row even when
-    the IR requests only a check. *)
+    the IR requests only a check. For a [[half_check|half check]],
+    the earlier interval justifies the omitted comparison. *)
 
 Definition word_claims cs n r al := add_span RCX RDX n r al cs.
 
-Definition test_rows rc p cs size r al :=
-  flight_rows rc p cs ++ guard_rows (at_check rc p cs) RCX (rc_cx rc) None size r al.
+Definition test_rows rc p cs side size r al :=
+  flight_rows rc p cs ++ guard_rows (at_check rc p cs) RCX (rc_cx rc) side size r al.
 
 Definition handler_edge code table rc kind :=
   checked_edge weaker table (frame_state rc)
     (label_pc code (check_fail_label (rc_cx rc) kind)) = true.
 
-Theorem check_address a rc n f p code table pc cs size r al :
+Theorem check_address a rc n f p code table pc cs side size r al :
   placed_words a rc n f p -> supplied a RCX = true ->
-  supported_check size al ->
+  supported_check size al -> prior_bound RCX RDX side size cs ->
   handler_edge code table rc (mkKind size (rights_write r) al) ->
   arrival_segment a code (rc_cx rc) table pc (word_state rc p true cs)
-    (rflight_load rc (Tmp p) ++ guard_lines (rc_cx rc) None size r al)
-    (test_rows rc p cs size r al)
+    (rflight_load rc (Tmp p) ++ guard_lines (rc_cx rc) side size r al)
+    (test_rows rc p cs side size r al)
     (Some (at_address rc p (word_claims cs size r al) 0)).
 Proof.
-  intros Placed Root Check Handler.
+  intros Placed Root Check Prior Handler.
   pose proof (placed_homes _ _ _ _ _ Placed) as Layout.
   assert (ToHandler : weaker (at_check rc p cs) (frame_state rc) = true).
   { eapply weaken_again; [apply release_lower|].
@@ -237,10 +238,14 @@ Proof.
   unfold test_rows. eapply arrival_join.
   - apply ordinary_segment. exact (load_pair _ _ _ _ _ _ _ _ _ Placed).
   - eapply arrival_weaken.
-    + eapply (arrival_guard _ _ _ _ _ _ RCX (Origin RDX 0) None size r al);
-        [exact Check|exact Root|apply track_own| | |reflexivity|].
+    + eapply (arrival_guard _ _ _ _ _ _ RCX (Origin RDX 0) side size r al);
+        [exact Check|exact Root|apply track_own| | | |].
       * unfold at_check. rewrite track_other by discriminate. apply address_rax.
       * unfold at_check. rewrite track_other by discriminate. apply address_rdx.
+      * destruct side as [bd|]; [|reflexivity].
+        destruct Prior as (old & rights & alignment & Here & Known).
+        eapply (prior_justifies _ _ _ _ 0 _ old rights alignment);
+          [exact Here|exact Known].
       * exact (stronger_edge _ _ _ _ ToHandler Handler).
     + exact (release_lower _ _ (word_claims cs size r al)).
 Qed.

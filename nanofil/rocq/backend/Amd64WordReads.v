@@ -47,7 +47,7 @@ Lemma read_origin f p root addr cs fi n :
   word_rule f p root addr cs fi -> In n (finst_uses fi) ->
   n = p \/ (scalar f n /\ In n (payload_reads fi)).
 Proof.
-  intros Rule Here. destruct Rule as [k r al a Size Zero [Touch|Data]|a Data Range].
+  intros Rule Here. destruct Rule as [side k r al a Size Zero [Touch|Data] Prior|a Data Range].
   - subst a. destruct Here as [<-|[]]. now left.
   - exact (data_reads _ _ _ _ _ _ Data Here).
   - exact (data_reads _ _ _ _ _ _ Data Here).
@@ -60,8 +60,8 @@ Lemma access_data p i q place a :
   supported_inst p i -> Fuse.proven_access Fuse.Heap i q place = Some a ->
   incl (access_value_uses a) (inst_uses i) /\ access_defs a = inst_temp_defs i.
 Proof.
-  intros Sub Access. destruct Sub as [d n r al o args Full| | |v0 v proof].
-  { rewrite <- (prepared_access _ _ _ _), Full in Access. discriminate. }
+  intros Sub Access. destruct Sub as [d n r al o args origin Test| | |v0 v proof].
+  { rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate. }
   all: cbn [Fuse.proven_access] in Access.
   all: destruct (name_eqb _ _) eqn:Same; [|discriminate]; injection Access as <-;
     split; try reflexivity.
@@ -120,10 +120,8 @@ Proof.
   intros Sub Reuse Step. unfold Fuse.fused_step in Step.
   destruct (Fuse.reusable i) as [[q off]|] eqn:Found; [|contradiction].
   assert (Plain : Fuse.fused_inst i rest = None).
-  { destruct Sub as [d n r al o args Full| | |]; try discriminate Found; try reflexivity.
-    destruct (expanded_input _ _ _ _ _ _ _ Full) as [Eq|Kind].
-    - rewrite Eq in Found. discriminate.
-    - inversion Kind; subst; discriminate. }
+  { destruct Sub as [d n r al o args origin Test| | |]; try discriminate Found; try reflexivity.
+    rewrite (test_reuse _ _ _ _ _ _ _ Test) in Found. discriminate. }
   destruct (nm_find q (Fuse.by_q pr)) as [v|]; [|destruct (nm_find q single) as [v|]].
   3: rewrite Plain in Step; discriminate.
   all: destruct ((_ <=? off) && (off <=? _)); [|discriminate].
@@ -147,12 +145,11 @@ Proof.
     rewrite Same in Step, Reuse.
     destruct (reused_data _ _ _ _ _ _ _ Supported ltac:(congruence) Step) as [Data ->].
     exists [],x. split; [reflexivity|]. split; [|exact Data]. intros n _ (i & [] & _).
-  - destruct Supported as [q n r al o args Full|q| |]; try discriminate.
-    unfold expands in Full. rewrite Full in Step.
-    destruct rest as [|i rest]; [discriminate|].
-    rewrite (word_cons _ _ _ (Forall_inv Tail)) in Step.
-    unfold Fuse.fused_step in Step. cbn [Fuse.reusable Fuse.fused_inst] in Step.
-    rewrite prepared_access in Step.
+  - destruct Supported as [q n r al o args origin Test|q| |]; try discriminate.
+    destruct rest as [|i rest].
+    { rewrite (test_without_consumer _ _ _ _ _ _ _ _ _ Test) in Step. discriminate. }
+    rewrite (word_cons _ _ _ (Forall_inv Tail)), (fused_test _ _ _ _ _ _ _ _ _ _ _ Test) in Step.
+    unfold test_result in Step.
     destruct (Fuse.proven_access _ _ _ _) as [a|] eqn:Access; [|discriminate].
     destruct (Fuse.emitted_check _ && _); [|discriminate]. injection Step as <- <-.
     exists [Let q A o args],i. split; [reflexivity|].

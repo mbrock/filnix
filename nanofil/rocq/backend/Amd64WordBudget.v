@@ -42,7 +42,7 @@ Lemma word_result_list f p root addr cs ins out :
 Proof.
   revert cs. induction ins as [|fi ins IH]; intros cs Rules; [constructor|].
   destruct Rules as [Rule Tail]. constructor; [|exact (IH _ Tail)].
-  destruct Rule as [n r al a Size Zero [Touch|Data]|a Data Range].
+  destruct Rule as [side n r al a Size Zero [Touch|Data] Prior|a Data Range].
   - subst. constructor.
   - destruct Data; repeat constructor.
   - destruct Data; repeat constructor.

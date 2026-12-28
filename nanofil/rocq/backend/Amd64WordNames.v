@@ -180,9 +180,14 @@ Proof.
       * intros [Known|[SingleQ (i & MemberI & Here)]]; [now left|].
         right. exists i. now repeat split.
     + intros i u Here. destruct (supported_member _ _ _ _ Sub Member Here)
-        as [d n r al o args Full|d|d off x|off v x];
+        as [d n r al o args origin Test|d|d off x|off v x];
         try solve [split; [intro H; now left|intros [H|[_ (op & vs & Eq)]]; [exact H|discriminate]]].
-      * unfold expands in Full. rewrite Full. cbn beta iota zeta. rewrite Single. destruct (Fuse.multiple count d) eqn:Many.
+      * rewrite (prepared_test _ _ _ _ _ _ _ Test).
+        enough (present q (if Fuse.multiple count d then u
+          else if Fuse.multiple count p then u else nm_add d (Tmp p) u) <->
+          present q u \/ defined_once f q /\ tests_name q (Let d A o args))
+          as Same by (destruct origin as [[bd earlier]|]; exact Same).
+        rewrite Single. destruct (Fuse.multiple count d) eqn:Many.
         -- split; [intro H; now left|]. intros [Known|[Once (op & vs & Eq)]].
            ++ exact Known.
            ++ injection Eq as -> _ _. apply source_counts in Once. unfold count in Many. congruence.

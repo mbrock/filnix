@@ -25,7 +25,7 @@ Local Open Scope Z_scope.
     label index outside the functions that read them. *)
 
 Definition shared_context md f p pl tm rm :=
-  let facts := entries md f in
+  let facts := native_facts md f in
   let labels := block_numbers pl in
   let live := reg_sets rm (numbered_blocks pl tm) in
   let save := retain rm (pointer_number tm p) in
@@ -40,7 +40,7 @@ Definition shared_context md f p pl tm rm :=
     | None => []
     end in
   BodyContext
-    (fun l => word_spans RCX RDX (facts_at facts l))
+    (fun l => word_spans RCX RDX (facts l))
     (fun l => save (live_in l))
     (fun eb => save (names_to_tids tm (ejump_uses (eb_jump eb)) ++ live_out (eb_label eb))).
 

@@ -1,0 +1,7 @@
+func(widen, export, void, [param(p, tmp(ptr)), param(l, tmp(n))], [
+    block(enter, [], [access(read, tmp(ptr), 4, 1)], goto(use)),
+    block(use, [], [
+        store(l, tmp(n), tmp(ptr))
+    ], branch(tmp(n), use, done)),
+    block(done, [], [], ret)
+]).

@@ -10,7 +10,7 @@ From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validat
 From Nanofil Require Dominance.
 From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness.
-From Backend Require Export Amd64EmitExpand.
+From Backend Require Export Amd64EmitTest.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -22,24 +22,33 @@ Local Open Scope Z_scope.
     It can move words through arbitrary temporaries, branch
     on a temporary, poll or return. Each check chooses its
     own proof name, width, rights and alignment.
-    We admit any check that the backend prepares
-    as a full check on that pointer. *)
+    We admit both full checks and [[half_check|half checks]]
+    on that pointer. A half check can name a proof
+    made in another block. *)
 
 Inductive supported_inst (p : name) : inst -> Prop :=
-| TestWord q n r al o args :
-    expands q (Tmp p) 0 n r al (Let q A o args) -> supported_inst p (Let q A o args)
+| TestWord q n r al o args origin :
+    prepares origin q (Tmp p) n r al (Let q A o args) -> supported_inst p (Let q A o args)
 | TestOnly q : supported_inst p (Touch q)
 | ReadWord d off q : supported_inst p (Let d L (RawLoad LdL off) [Tmp q])
 | WriteWord off v q : supported_inst p (RawStore Wl off v (Tmp q)).
 
 Lemma full_word p q n r al : supported_inst p (Let q A (Check 0 n r al) [Tmp p]).
-Proof. exact (TestWord p q n r al (Check 0 n r al) [Tmp p] eq_refl). Qed.
+Proof. exact (TestWord p q n r al (Check 0 n r al) [Tmp p] None eq_refl). Qed.
+
+Lemma half_word p q n r al side earlier :
+  supported_inst p (Let q A (HalfCheck side 0 n r al) [Tmp earlier;Tmp p]).
+Proof.
+  exact (TestWord p q n r al (HalfCheck side 0 n r al) [Tmp earlier;Tmp p]
+    (Some (side,earlier)) eq_refl).
+Qed.
 
 Lemma prepared_word p i :
   supported_inst p i -> supported_inst p (Fuse.prepared_check i).
 Proof.
-  intro Inst. destruct Inst as [q n r al o args Full| | |]; try solve [constructor].
-  unfold expands in Full. rewrite Full. apply full_word.
+  intro Inst. destruct Inst as [q n r al o args origin Test| | |]; try solve [constructor].
+  rewrite (prepared_test _ _ _ _ _ _ _ Test).
+  destruct origin as [[bd earlier]|]; [apply half_word|apply full_word].
 Qed.
 
 Lemma word_cons p i rest :
@@ -60,8 +69,8 @@ Lemma word_raw p i raw :
   (exists d off q, i = Let d L (RawLoad LdL off) [Tmp q]) \/
     (exists off v q, i = RawStore Wl off v (Tmp q)).
 Proof.
-  intros Sub Access. destruct Sub as [q n r al o args Full|q|d off q|off v q].
-  - rewrite (expanded_raw _ _ _ _ _ _ _ Full) in Access. discriminate.
+  intros Sub Access. destruct Sub as [q n r al o args origin Test|q|d off q|off v q].
+  - rewrite (test_raw _ _ _ _ _ _ _ Test) in Access. discriminate.
   - discriminate.
   - left. now exists d,off,q.
   - right. now exists off,v,q.
@@ -107,10 +116,8 @@ Proof.
     induction Body as [|i ins Ok Rest More]; [reflexivity|].
     cbn [existsb]. now rewrite (No i Ok), More. }
   split.
-  - apply Clean. intros i H. destruct H as [q n r al o args Full| | |]; try reflexivity.
-    destruct (expanded_input _ _ _ _ _ _ _ Full) as [Eq|Kind].
-    + injection Eq as -> ->. reflexivity.
-    + inversion Kind; reflexivity.
+  - apply Clean. intros i H. destruct H as [q n r al o args origin Test| | |]; try reflexivity.
+    exact (proj2 (test_stage _ _ _ _ _ _ _ Test)).
   - assert (Fixed : variadic_func f = false).
     { unfold variadic_func. rewrite Ret. cbn [orb]. apply Clean. intros i H. now destruct H. }
     split; [exact Fixed|]. unfold body_params. now rewrite Fixed.
@@ -131,10 +138,8 @@ Proof.
   assert (Checked : checked_inst i = true).
   { assert (In i (b_insts b)) by (rewrite Body; now left).
     pose proof (supported_member _ _ _ _ Sub Member H) as Ok.
-    destruct Ok as [q n r al o args Full| | |]; try reflexivity.
-    destruct (expanded_input _ _ _ _ _ _ _ Full) as [Eq|Kind].
-    - injection Eq as -> ->. reflexivity.
-    - inversion Kind; reflexivity. }
+    destruct Ok as [q n r al o args origin Test| | |]; try reflexivity.
+    exact (proj1 (test_stage _ _ _ _ _ _ _ Test)). }
   assert (Yes : module_checked md = true).
   { apply existsb_exists. exists (IFunc f). split; [exact Fn|].
     apply existsb_exists. exists b. split; [exact Member|].

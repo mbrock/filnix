@@ -58,7 +58,8 @@ Proof.
   pose proof (proj1 (validated_entries _ _ _ Valid Fn Sub) _ _ First) as Empty.
   rewrite First in Blocks. inversion Blocks as [|? eb ? rest Pair _]; subst.
   exists eb,rest. split; [reflexivity|]. rewrite (proj1 Pair).
-  cbn [body_context_for block_claims]. now rewrite Empty.
+  cbn [body_context_for block_claims]. unfold native_facts.
+  now rewrite Empty, (inherited_entry _ _ _ _ Valid Fn First).
 Qed.
 
 Lemma selected_jump md f p pl rc b eb :
