@@ -9,6 +9,7 @@ From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machi
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64File Amd64Checks
   Amd64NativeHeap Amd64GetterCold Located Gimso SelectTerms SelectRep SelectFile
   SelectDriver SelectRuntime SelectRetained SelectPoll SelectGetter.
+From Backend Require SelectExternal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -19,15 +20,16 @@ Theorem helper_line w md {rt code} (a : addresses rt code) hs ge lo cut rep c l 
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
-  label_pc code name = None -> ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
+  SelectExternal.runtime_name name = true -> ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
   represents_memory w v (lc_mem l) -> coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
   (forall why, allowed_stop name v why -> finished FileCall.result ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
     borrowed_storage w c name v t -> amd64_reaches a c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
-  intros run Ready H Comp Out Reach Here External Ordinary Site Hist Lock Stop Return.
-  destruct (call_loan _ _ _ a _ _ _ _ Ready H Comp Out Reach Here External Hist Site Lock) as [Valid Loan].
+  intros run Ready H Comp Out Reach Here Runtime Ordinary Site Hist Lock Stop Return.
+  pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
+  destruct (call_loan _ _ _ a _ _ _ _ Ready H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
   assert (Other : name <> "filc_optimized_access_check_fail") by (intro E; apply Ordinary; subst; unfold reporter; simpl; auto).
   assert (No : reporter_reason name = None).
   { unfold reporter_reason. repeat match goal with |- context [if String.eqb name ?s then _ else _] =>

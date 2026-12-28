@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64EmitStack Amd64File
   Amd64Poll Amd64Checks Amd64AuditRegisters Amd64AuditTransfer Located LocatedAllocation Gimso SelectTerms SelectRep
   SelectFile SelectDriver SelectRuntime SelectRuntimePoll SelectRetained SelectStack.
+From Backend Require SelectExternal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -78,14 +79,14 @@ Local Ltac at_line k := let H := fresh in let P := match goal with P : placed_at
 (** The located machine loses scratch homes as it enters the target.
     Both continuations can take that step once the machine knows which
     values the helper left in those homes. *)
-Theorem poll_interval w pc cx block tag d u loc origin :
+Theorem poll_interval w md pc cx block tag d u loc origin :
   let thread := tls (call_machine c) in
   let saved := effective_address (mkAddress RBP (-d)) u in
   let done := local_label cx block tag "poll" in
   let finish := (pc + List.length (rpollcheck cx block tag))%nat in
   honest w rt -> amd64_reaches a c pc u -> placed_at code pc (rpollcheck cx block tag) ->
   (forall j, (pc < j < finish)%nat -> cut j = false) -> label_pc code done = Some finish ->
-  label_pc code poll_helper = None -> slot cx KThread = Some d ->
+  compiles_to_amd64 md code -> slot cx KThread = Some d ->
   fits_signed S32 (-d) = true -> fits_signed S32 (eight - cx_base cx) = true ->
   FileCall.owned c (lc_mem l) u saved 8 Read -> accessible S64 saved u = true ->
   word_at u saved = thread -> thread + thread_state < size_modulus S64 ->
@@ -104,7 +105,8 @@ Theorem poll_interval w pc cx block tag d u loc origin :
         exists next, lreachable ge lo l next /\ run (cut finish) next finish (restore cx t origin))) ->
   run false l pc u.
 Proof.
-  intros thread saved done finish Honest Reach Here Inside Target External Slot Fit Disp Safe Map Word Range State Fast Slow.
+  intros thread saved done finish Honest Reach Here Inside Target Comp Slot Fit Disp Safe Map Word Range State Fast Slow.
+  pose proof (SelectExternal.compiled_external md code poll_helper Comp eq_refl) as External.
   unfold finish, rpollcheck, slot_load, with_slot in *. rewrite Slot in Here, Inside, Target, Fast, Slow.
   cbn [app origin_store List.length] in Here, Inside, Target, Fast, Slow.
   replace (pc + 8)%nat with (S (S (S (S (S (S (S (S pc)))))))) in * by lia.
@@ -177,10 +179,11 @@ Qed.
 Lemma call_loan w md c {rt code} (a : addresses rt code) pc name v m :
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
-  label_pc code name = None -> represents_memory w v m -> SelectRuntime.site (call_machine c) name v ->
+  SelectExternal.runtime_name name = true -> represents_memory w v m -> SelectRuntime.site (call_machine c) name v ->
   coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
 Proof.
-  intros Ready H Comp Out Reach Here External Hist Site Lock.
+  intros Ready H Comp Out Reach Here Runtime Hist Site Lock.
+  pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
   eapply (accepts_site _ _ _ Ready); try eassumption. left. split; [exact External|reflexivity].
 Qed.
 
@@ -241,7 +244,7 @@ Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
   let cx := rc_cx rc in let p := top v + 8 in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt poll_helper]) ->
-  label_pc code poll_helper = None -> limit s <= stack v <= stack s -> stack v mod 16 = 0 ->
+  limit s <= stack v <= stack s -> stack v mod 16 = 0 ->
   chain md s (lc_callers l) entry v links -> protected pm rc entry v ->
   homes pm rc entry st v -> frame rc entry v ->
   retained_on w md c l v K ro arrays -> rooted w K v (reg64_at v RSI) (lc_mem l) -> backed c v ->
@@ -255,12 +258,12 @@ Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
     retained_on w md c l u K ro arrays /\ backed c u /\ chain md s (lc_callers l) entry u links /\
     homes pm rc entry (after_poll st u) u /\ frame rc entry u.
 Proof.
-  intros cx p Ready H Comp Out Reach Here External Range Align Chain Protect Homes Frame State Roots Map Addr Lo Hi Sep Access.
+  intros cx p Ready H Comp Out Reach Here Range Align Chain Protect Homes Frame State Roots Map Addr Lo Hi Sep Access.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Bound & _ & TLS).
   assert (Thread : reg64_at v RDI = tls s) by (rewrite <- TLS; exact (proj1 Protect)).
   assert (Site : SelectRuntime.site s poll_helper v).
   { split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. right. right. left. reflexivity. }
-  destruct (call_loan _ _ _ a _ _ _ _ Ready H Comp Out Reach Here External
+  destruct (call_loan _ _ _ a _ _ _ _ Ready H Comp Out Reach Here eq_refl
     (history_at _ _ _ _ _ _ _ _ State) Site (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
   split; [exact Valid|]. intros t Call u.
   destruct (poll_return _ _ _ _ _ _ _ _ _ _ H Valid Loan Call State Roots Map) as (Conv & Next & Maps & Keep).
@@ -312,7 +315,7 @@ Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c l 
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
   amd64_reaches a c pc u -> placed_at code pc (rpollcheck cx block tag) ->
   (forall j, (pc < j < finish)%nat -> cut j = false) -> label_pc code (local_label cx block tag "poll") = Some finish ->
-  label_pc code poll_helper = None -> slot cx KThread = Some d ->
+  slot cx KThread = Some d ->
   fits_signed S32 (-d) = true -> fits_signed S32 (eight - cx_base cx) = true ->
   FileCall.owned c (lc_mem l) u saved 8 Read -> accessible S64 saved u = true ->
   word_at u saved = thread -> thread + thread_state < size_modulus S64 ->
@@ -331,9 +334,9 @@ Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c l 
     (st' = st \/ st' = after_poll st v) -> exists next, lreachable ge lo l next /\ run (cut finish) next finish v) ->
   run false l pc u.
 Proof.
-  intros s cx thread saved finish run Ready H Comp Out Reach Here Inside Target External Slot Fit Disp Safe Map Word Range State
+  intros s cx thread saved finish run Ready H Comp Out Reach Here Inside Target Slot Fit Disp Safe Map Word Range State
     Chain Homes Frame Retained Back Slow Next.
-  eapply (poll_interval a hs ge lo cut rep result c l w pc cx block tag d u loc origin); try eassumption.
+  eapply (poll_interval a hs ge lo cut rep result c l w md pc cx block tag d u loc origin); try eassumption.
   - intros h _ Arrive. destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (Home & Fr & _).
     apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|now left].
     eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity.
@@ -344,7 +347,7 @@ Proof.
     { apply Here. unfold rpollcheck, slot_load, with_slot. rewrite Slot. reflexivity. }
     assert (Keep : retained_on w md c l v K ro arrays).
     { eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity. }
-    destruct (slow_poll a w md c _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call External Bounds Align
+    destruct (slow_poll a w md c _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call Bounds Align
       (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Home Fr Keep Roots Back Address Low High Sep Access) as [Valid Return].
     split; [exact Valid|]. intros t E p. destruct (Return t E) as (Eq & WriteOK & Access' & Ret & Maps & Chain' & Home' & Fr').
     unfold p. fold cx in Eq. rewrite Eq. split; [exact WriteOK|]. split; [exact Access'|]. intro Arrive.
