@@ -246,11 +246,24 @@ Definition allocation_sound (md : module) (lo : layout) : Prop :=
     ge_module ge = md -> In (IFunc f) md ->
     starts lo f xs m fuel c0 l0 -> refines ge lo c0 l0.
 
-(** The allocation theorem to prove. A validated module of plain
-    functions runs the same from the homes the compiler chose as from
-    the IR's environments. *)
+(** A name has one home for the whole function. If fusion removes
+    only its last definition, the located step still writes that home
+    and can destroy another live value. We therefore count definitions
+    before and after fusion. A name may disappear entirely or keep all
+    its definitions, including repeated ones. Functions that fall back
+    to ghost homes need no restriction. *)
+Definition fully_materialized (md : module) : Prop :=
+  forall f pl rc, In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
+    allocated_context (module_symbols md) f pl = Some rc ->
+    let emitted := materialized f (allocated_blocks pl) in
+    forall n, In n emitted ->
+      List.length (filter (name_eqb n) emitted) =
+      List.length (filter (name_eqb n) (map fst (function_temps f))).
+
+(** The first allocation theorem covers plain functions whose
+    definitions agree on whether they need a machine home. *)
 Definition allocation_statement : Prop :=
-  forall md, Validate.valid md = Some true -> plain_module md ->
+  forall md, Validate.valid md = Some true -> plain_module md -> fully_materialized md ->
     allocation_sound md (allocated_layout (module_symbols md)).
 
 (** ## A layout with nothing to prove
