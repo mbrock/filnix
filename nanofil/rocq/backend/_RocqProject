@@ -1132,6 +1132,7 @@ SelectFile.v
 SelectFileExample.v
 SelectFailures.v
 SelectTotal.v
+SelectNames.v
 SelectFragment.v
 SelectCopy.v
 Extract.v
