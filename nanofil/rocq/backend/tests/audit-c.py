@@ -17,6 +17,9 @@ READ = """long read_back(const long *p) {
     return p[0];
 }
 """
+SETTER = """void set_value(long *p) { *p = 1234; }
+long read_after(long *p) { set_value(p); return *p; }
+"""
 LOOP = """unsigned long count_down(unsigned long *p, unsigned long n) {
     do { *p = n; } while (--n);
     return *p;
@@ -104,6 +107,33 @@ def execute(work, name, asm, cases):
         subprocess.run([binary, case], check=True, timeout=10)
 
 
+def checked_call(src):
+    expected = None
+    for command in ("cc-asm", "pp-cc-asm"):
+        for flags in ([], ["-O"]):
+            def run(*options, status=0):
+                return invoke(src, "--checks=combined", *flags, *options, status=status,
+                              command=command).stdout
+
+            ordinary = run("--allocated")
+            assert ordinary and run("--audited", "--calls") == ordinary
+            if expected is not None:
+                assert ordinary == expected
+            expected = ordinary
+            report = json.loads(run("--audit-report", "--calls"))
+            assert report["accepted"] and report["scope"] == "direct-calls"
+            assert report["call_stride"] == 72 and report["returns_lower"] == []
+            assert [e["entry"] for e in report["entries"]] == [
+                "pizlonatedFIP1065_set_value", "pizlonatedFIP1066_read_after"]
+            assert all(e["capability_registers"] == ["%rcx"] for e in report["entries"])
+            assert [(s["item"], s["pc"], s["reason"]) for s in report["accesses"]] == [
+                (0, 14, "check"), (1, 28, "check")]
+            assert not run("--audited", "--contracts", status=4)
+    for options in [("--calls",), ("--audited", "--contracts", "--calls")]:
+        assert not invoke(src, *options, status=2).stdout
+    return expected
+
+
 def main():
     with tempfile.TemporaryDirectory() as td:
         work = Path(td)
@@ -127,6 +157,10 @@ def main():
         assert reference != code
         accepted(read, entry, ["check", "check"], "-O", "--checks=reference", command="cc-asm")
         execute(work, "gimso", code, "8192 8184 8200")
+
+        setter = example("setter", SETTER)
+        execute(work, "audit-setter", checked_call(setter),
+                "first last below across missing readonly")
 
         loop = example("loop", LOOP)
         code, _ = accepted(loop, "pizlonatedFIP2529_count_down", ["check", "reused"], "-O")
@@ -202,8 +236,11 @@ def main():
         version = example("version", VERSION)
         assert b".symver pizlonated_identity," in denied(version, "file-assembly")
         denied(version, "file-assembly", None, "--contracts")
+        denied(version, "file-assembly", None, "--calls")
+        denied(mixed, "direct-calls", None, "--calls")
         bad = invoke(example("broken", "long broken(\n"), "-O", "--audited", status=1)
         assert not bad.stdout and bad.stderr
+        assert not invoke(work / "broken.c", "--audited", "--calls", status=1).stdout
         print("Checked the typed entries, access maps, caller contracts and whole-file refusals.")
 
 

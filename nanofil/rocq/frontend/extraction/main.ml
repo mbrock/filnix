@@ -545,6 +545,18 @@ let audited_asm json = function
       if json then Audit.report ~contracts:cs md
       else List.iter (List.iter (line_writer ())) outputs
 
+let checked_calls json = function
+  | CallInputFailed message -> audited_asm json (TranslationFailed message)
+  | CallFileAssembly -> audited_asm json FileAssembly
+  | CallsUnconfirmed -> Audit.fail json
+      (4, "direct-calls", "cannot certify all entries under the direct call contract")
+  | CallsAudited (md, outputs, file) ->
+      if json then (
+        let returns_lower = List.filter_map
+          (fun p -> if p.gives_lower then Some p.inputs.symbol else None) file.profiles in
+        Audit.report ~calls:(required_stride file, returns_lower) md)
+      else List.iter (List.iter (line_writer ())) outputs
+
 let parse_attrs_arg s =
   if s = "" then []
   else
@@ -561,7 +573,7 @@ let () =
   let c23 = ref false in
   let no_profile = ref false in
   let asm_mode = ref None in
-  let audited = ref false and audit_report = ref false and contracts = ref false in
+  let audited = ref false and audit_report = ref false and contracts = ref false and calls = ref false in
   let opt_enabled = ref false in
   let opt_level_str = ref None in
   let inline_str = ref None in
@@ -585,6 +597,7 @@ let () =
     else if arg = "--audited" then audited := true
     else if arg = "--audit-report" then audit_report := true
     else if arg = "--contracts" then contracts := true
+    else if arg = "--calls" then calls := true
     else if arg = "-O" then opt_enabled := true
     else if String.length arg > 6 && String.sub arg 0 6 = "--opt=" then (
       opt_enabled := true;
@@ -642,9 +655,9 @@ let () =
   let audit = !audited || !audit_report in
   let args = List.rev !pos in
   let assembly = match args with [("cc-asm" | "pp-cc-asm"); _] -> true | _ -> false in
-  if (!audited && !audit_report) || (!contracts && not audit) ||
+  if (!audited && !audit_report) || (!contracts && !calls) || ((!contracts || !calls) && not audit) ||
      (audit && (not assembly || (!asm_mode <> None && !asm_mode <> Some `Allocated))) then (
-    prerr_endline "usage: nanofil-frontend [--audited | --audit-report] [--contracts] [--checks=NAME] [-O] (cc-asm | pp-cc-asm) FILE";
+    prerr_endline "usage: nanofil-frontend [--audited | --audit-report] [--contracts | --calls] [--checks=NAME] [-O] (cc-asm | pp-cc-asm) FILE";
     exit 2);
   let levels attrs =
     build_opt_level ~opt_enabled:!opt_enabled ~opt_level_str:!opt_level_str
@@ -653,6 +666,8 @@ let () =
   let emit_tokens phase = function
     | CErr message when audit -> Audit.fail !audit_report (1, "translation-failed", message)
     | CErr message -> Printf.eprintf "%s error: %s\n" phase message; exit 1
+    | COk tokens when !calls ->
+        checked_calls !audit_report (calls_tokens (lower_opts_from_env ()) levels rounds checks tokens)
     | COk tokens when audit ->
         audited_asm !audit_report
           (audit_tokens (lower_opts_from_env ()) levels rounds checks !contracts tokens)
@@ -861,6 +876,9 @@ let () =
               Printf.eprintf "parse error: %s\n" m;
               exit 1
           | COk items -> emit_layouts_module items))
+  | [ "cc-asm"; file ] when !calls ->
+      checked_calls !audit_report
+        (calls_chars (lower_opts_from_env ()) levels rounds checks !c23 file (read_file_bytes file))
   | [ "cc-asm"; file ] when audit ->
       audited_asm !audit_report
         (audit_chars (lower_opts_from_env ()) levels rounds checks !contracts
@@ -1034,7 +1052,7 @@ let () =
         "Gallina-OCaml pp+parse: %d ok, %d err | %d tokens, %d items | %.1f ms (profile %.1f ms)\n"
         !ok !err !total_toks !total_items dt dprof
   | _ ->
-      prerr_endline "usage: nanofil-frontend [--audited | --audit-report] [--contracts] [-O] (cc-asm | pp-cc-asm) FILE";
+      prerr_endline "usage: nanofil-frontend [--audited | --audit-report] [--contracts | --calls] [-O] (cc-asm | pp-cc-asm) FILE";
       prerr_endline
         "usage: nanofil-frontend [--c23] [--no-profile] [--clang PATH] [-I DIR] [-D NAME[=VAL]] (lex | parse | pp | pp-parse | ieee-batch | typecheck | pp-typecheck | bench | pp-only-bench | pp-bench) FILE...";
       exit 2

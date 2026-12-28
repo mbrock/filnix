@@ -21,7 +21,9 @@ CLowerBuiltins.v
 CLower.v
 CLayouts.v
 CAudit.v
+CAuditCalls.v
 CAuditExamples.v
+CAuditCallExamples.v
 CAuditStore.v
 CAuditComparison.v
 Extract.v

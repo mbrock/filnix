@@ -88,39 +88,62 @@ Definition choose_ir (level : option opt_level) source :=
 Definition optimized (level : option opt_level) :=
   match level with Some _ => true | None => false end.
 
-Definition check_translation opts
-    (levels : list (string * string) -> option opt_level)
-    rounds mode allow items :=
+(** Both assembly audits use the same path from the C
+    input to the optimizer's output. A file with extra
+    assembly cannot supply unchecked entry points. *)
+Inductive audit_input :=
+| InputFailed (message : string)
+| InputAssembly
+| InputIR (passes : bool) (source : term).
+
+Definition prepare_translation opts
+    (levels : list (string * string) -> option opt_level) items :=
   match c_module_opts opts items with
-  | TErr err => TranslationFailed (l_tr_msg unknown_loc err)
+  | TErr err => InputFailed (l_tr_msg unknown_loc err)
   | TOk result =>
       match c_toplevel_asm items with
-      | TErr err => TranslationFailed (l_tr_msg unknown_loc err)
-      | TOk (_ :: _) => FileAssembly
+      | TErr err => InputFailed (l_tr_msg unknown_loc err)
+      | TOk (_ :: _) => InputAssembly
       | TOk [] =>
           let level := levels (cm_attrs result) in
           match choose_ir level (source_ir result) with
-          | None => TranslationFailed "optimizer failed"
-          | Some source => release allow (audit_ir (optimized level) rounds mode source)
+          | None => InputFailed "optimizer failed"
+          | Some source => InputIR (optimized level) source
           end
       end
   end.
 
-Definition audit_tokens opts levels rounds mode allow tokens :=
+Definition prepare_tokens opts levels tokens :=
   match c_parse tokens with
-  | CErr message => TranslationFailed message
-  | COk items => check_translation opts levels rounds mode allow items
+  | CErr message => InputFailed message
+  | COk items => prepare_translation opts levels items
   end.
 
 (** The driver can hand us the bytes of a preprocessed
     source file. In C23 mode it also classifies the new
     keywords before parsing. *)
-Definition audit_chars opts levels rounds mode allow (c23 : bool) file input :=
+Definition prepare_chars opts levels (c23 : bool) file input :=
   match lex_chars file input with
-  | CErr message => TranslationFailed message
+  | CErr message => InputFailed message
   | COk tokens =>
-      audit_tokens opts levels rounds mode allow (if c23 then c23_tokens tokens else tokens)
+      prepare_tokens opts levels (if c23 then c23_tokens tokens else tokens)
   end.
+
+Definition check_prepared rounds mode allow input :=
+  match input with
+  | InputFailed message => TranslationFailed message
+  | InputAssembly => FileAssembly
+  | InputIR passes source => release allow (audit_ir passes rounds mode source)
+  end.
+
+Definition check_translation opts levels rounds mode allow items :=
+  check_prepared rounds mode allow (prepare_translation opts levels items).
+
+Definition audit_tokens opts levels rounds mode allow tokens :=
+  check_prepared rounds mode allow (prepare_tokens opts levels tokens).
+
+Definition audit_chars opts levels rounds mode allow c23 file input :=
+  check_prepared rounds mode allow (prepare_chars opts levels c23 file input).
 
 (** ## The safety statement
 
@@ -156,22 +179,37 @@ Definition ordinary_translation opts levels mode tokens md outputs :=
     allocate_ir (optimized level) mode source = Pieces (module_code_allocated md) /\
     force_pieces (module_code_allocated md) = Some outputs.
 
+(** A backend that checks the selected IR can reuse the
+    same source correspondence. Its success must establish
+    the exact compiler pieces and complete output. *)
+Lemma prepared_translation opts levels mode tokens passes ir md outputs :
+  prepare_tokens opts levels tokens = InputIR passes ir ->
+  allocate_ir passes mode ir = Pieces (module_code_allocated md) ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  ordinary_translation opts levels mode tokens md outputs.
+Proof.
+  unfold prepare_tokens, prepare_translation.
+  destruct (c_parse tokens) as [items|] eqn:Parse; [|discriminate].
+  destruct (c_module_opts opts items) as [result|] eqn:Lower; [|discriminate].
+  destruct (c_toplevel_asm items) as [[|line rest]|] eqn:Asm; try discriminate.
+  destruct (choose_ir _ _) as [source|] eqn:IR; [|discriminate].
+  intro Ready. injection Ready as <- <-. intros Build Forced.
+  exists items,result,source.
+  exact (conj Parse (conj Lower (conj Asm (conj IR (conj Build Forced))))).
+Qed.
+
 Theorem audited_translation opts levels rounds mode allow tokens md outputs cs :
   audit_tokens opts levels rounds mode allow tokens = Audited md outputs cs ->
   ordinary_translation opts levels mode tokens md outputs /\
   approved allow cs /\ contract_program md outputs cs /\ contract_guarantee md outputs cs.
 Proof.
-  unfold audit_tokens, check_translation.
-  destruct (c_parse tokens) as [items|] eqn:Parse; [|discriminate].
-  destruct (c_module_opts opts items) as [result|] eqn:Lower; [|discriminate].
-  destruct (c_toplevel_asm items) as [[|line rest]|] eqn:Asm; try discriminate.
-  destruct (choose_ir _ _) as [source|] eqn:IR; [|discriminate].
+  unfold audit_tokens. destruct (prepare_tokens _ _ _) as [message| |passes source] eqn:Ready;
+    try discriminate.
   intro Success.
   destruct (released _ _ _ _ _ Success) as (Accepted & Choice).
   destruct (audited_ir_safe _ _ _ _ _ _ _ Accepted) as (Build & Forced & Proof & Safe).
   split; [|exact (conj Choice (conj Proof Safe))].
-  exists items,result,source.
-  exact (conj Parse (conj Lower (conj Asm (conj IR (conj Build Forced))))).
+  exact (prepared_translation _ _ _ _ _ _ _ _ Ready Build Forced).
 Qed.
 
 Theorem audited_source opts levels rounds mode allow c23 file input md outputs cs :
@@ -180,7 +218,7 @@ Theorem audited_source opts levels rounds mode allow c23 file input md outputs c
     ordinary_translation opts levels mode (if c23 then c23_tokens tokens else tokens) md outputs) /\
   approved allow cs /\ contract_program md outputs cs /\ contract_guarantee md outputs cs.
 Proof.
-  unfold audit_chars.
+  unfold audit_chars, prepare_chars.
   destruct (lex_chars file input) as [tokens|] eqn:Lex; [|discriminate].
   intro Success.
   destruct (audited_translation _ _ _ _ _ _ _ _ _ Success) as [Translation Safe].
@@ -215,7 +253,7 @@ Theorem audited_isolation opts levels rounds mode c23 file input md outputs cs i
   exists spec, function_interface (module_symbols md) f = Some spec /\
     isolates (bounds spec) (output_lines outputs) (symbol spec).
 Proof.
-  unfold audit_chars. destruct (lex_chars file input); [|discriminate].
+  unfold audit_chars, prepare_chars. destruct (lex_chars file input); [|discriminate].
   apply token_isolation.
 Qed.
 

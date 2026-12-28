@@ -22,6 +22,7 @@ let
       ../rocq/backend/tests/audit-local.c
       ../rocq/backend/tests/audit-output.c
       ../rocq/backend/tests/audit-pointer.c
+      ../rocq/backend/tests/audit-setter.c
       ../rocq/backend/tests/gimso.c
       ../rocq/backend/tests/count-down.c
       ../web/rocq/rocq_syntax.pl

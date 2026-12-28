@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 NANOFIL = HERE.parents[2]
 FRONT = ["-O", "--allocated"]
 REPLAY = ["--checks=combined", "-"]
+POLICIES = ("registers", "contracts", "calls")
 CONTRACTS = {"registers", "stack", "shadow", "follow", "store", "local", "allocation"}
 
 
@@ -60,8 +61,8 @@ def measure(path, frontend, backend, direct):
             detail["message"] = result.stderr.decode(errors="replace").strip()[:300]
         return detail
 
-    def audit(ordinary, command, contracts, *, replay):
-        option = ["--contracts"] if contracts else []
+    def audit(ordinary, command, policy, *, replay):
+        option = [] if policy == "registers" else ["--" + policy]
         compiled = command(False, option)
         report = command(True, option)
         status = compiled.returncode
@@ -91,14 +92,18 @@ def measure(path, frontend, backend, direct):
         entries, sites = issue["entries"], issue["accesses"]
         require(all((e["entry"] + ":\n").encode() in compiled.stdout for e in entries),
                 "reported typed entry is missing from assembly")
-        if contracts:
+        if policy == "calls":
+            require(issue["scope"] == "direct-calls" and issue["call_stride"] >= 0,
+                    "missing direct-call scope")
+            require(set(issue["returns_lower"]) <= {e["entry"] for e in entries},
+                    "unknown entry returning a capability")
+        if policy == "contracts":
             require(all(e.get("contract") in CONTRACTS for e in entries),
                     "missing caller contract")
         return dict(exit=0, entries=entries, accesses=Counter(a["reason"] for a in sites))
 
-    def both(ordinary, command, *, replay):
-        results = {key: audit(ordinary, command, option, replay=replay)
-                   for key, option in (("registers", False), ("contracts", True))}
+    def compare(ordinary, command, *, replay):
+        results = {key: audit(ordinary, command, key, replay=replay) for key in POLICIES}
         if results["registers"]["exit"] == 0:
             require(results["contracts"]["exit"] == 0, "contracts lost an accepted file")
             require(all(e["contract"] == "registers" for e in results["contracts"]["entries"]),
@@ -115,7 +120,7 @@ def measure(path, frontend, backend, direct):
         def from_c(report, options):
             return run(frontend, *FRONT, "--audit-report" if report else "--audited",
                        *options, "pp-cc-asm", path)
-        result["direct"] = both(asm, from_c, replay=False)
+        result["direct"] = compare(asm, from_c, replay=False)
     if ir.returncode == 0:
         # Keep every context record and declaration exactly as printed.
         result["ir"]["items"] = Counter(m.decode() for m in
@@ -127,7 +132,7 @@ def measure(path, frontend, backend, direct):
             return run(backend, "audit-report" if report else "compile-audited",
                        *options, *REPLAY, data=ir.stdout)
         result["allocated"] = outcome(ordinary)
-        result["replay"] = both(ordinary, from_ir, replay=True)
+        result["replay"] = compare(ordinary, from_ir, replay=True)
         if not asm.returncode and not ordinary.returncode:
             result["same_assembly"] = asm.stdout == ordinary.stdout
     return result
@@ -185,7 +190,7 @@ def main():
                    same=sum(r.get("same_assembly") is True for r in rows),
                    different=sum(r.get("same_assembly") is False for r in rows))
     for route in (["replay"] if args.replay_only else ["direct", "replay"]):
-        summary[route] = {p: summarize(rows, route, p) for p in ("registers", "contracts")}
+        summary[route] = {p: summarize(rows, route, p) for p in POLICIES}
     print(json.dumps(summary, indent=2, sort_keys=True))
     if args.json:
         data = dict(manifest_sha256=manifest, tools=tools, options=options, summary=summary, rows=rows)
