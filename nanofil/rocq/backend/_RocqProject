@@ -1019,4 +1019,5 @@ Amd64EmitJumpRoute.v
 Amd64WordControl.v
 Amd64EmitBlocks.v
 Amd64EmitNames.v
+Amd64EmitAgreement.v
 Extract.v
