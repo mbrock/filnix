@@ -68,11 +68,11 @@ Local Definition memory_move i :=
   | _ => False
   end.
 
-(** The integer selector uses register sources for its
-    conditional moves. We rule these out along with shifts,
-    immediate products and address calculations before
-    considering moves and extending loads. *)
-Local Ltac register_only D Move :=
+(** A product can also read a memory word. It still has
+    a different constructor from a move. We rule out
+    each such instruction before considering moves and
+    extending loads. *)
+Local Ltac exclude_move D Move :=
   repeat lazymatch type of D with
   | (match ?x with _ => _ end) = _ => destruct x; try discriminate D
   | (if ?b then _ else _) = _ => destruct b; try discriminate D
@@ -103,15 +103,14 @@ Proof.
         try discriminate.
       destruct (sized_register S64 dst), (wide_immediate_fits n); try discriminate.
       injection D as <-. inversion Move.
-    + destruct (String.eqb op "shr"); [unfold decode_shift in D; register_only D Move|].
-      destruct (String.eqb op "shl"); [unfold decode_shift in D; register_only D Move|].
-      destruct (String.eqb op "sar"); [unfold decode_shift in D; register_only D Move|].
-      destruct (String.eqb op "imul"); [unfold decode_factors in D; register_only D Move|].
-      destruct (String.eqb op "lea"); [unfold decode_lea32 in D; register_only D Move|].
-      destruct (String.eqb op "cmovne"); [unfold decode_cmov in D; register_only D Move|].
+    + destruct (String.eqb op "shr"); [unfold decode_shift in D; exclude_move D Move|].
+      destruct (String.eqb op "shl"); [unfold decode_shift in D; exclude_move D Move|].
+      destruct (String.eqb op "sar"); [unfold decode_shift in D; exclude_move D Move|].
+      destruct (String.eqb op "imul"); [unfold decode_factors in D; exclude_move D Move|].
+      destruct (String.eqb op "lea"); [unfold decode_lea32 in D; exclude_move D Move|].
+      destruct (String.eqb op "cmovne"); [unfold decode_cmov in D; exclude_move D Move|].
       destruct (binary_named op).
-      * destruct (sized_source w src), (sized_register w dst); try discriminate.
-        injection D as <-. inversion Move.
+      * exclude_move D Move.
       * destruct (extension_named op) as [[sx z]|] eqn:Ext; try discriminate.
         destruct (sized_register z src), (sized_register w dst) eqn:Reg; try discriminate.
         -- injection D as <-. destruct sx; inversion Move.
@@ -130,7 +129,7 @@ Proof.
       destruct (String.eqb op "idiv"), (String.eqb op "div"), (unary_named op);
         try discriminate; injection D as <-; inversion Move.
     + eapply two_operand_move; eassumption.
-    + destruct rest; try discriminate. unfold decode_product in D. register_only D Move.
+    + destruct rest; try discriminate. unfold decode_product in D. exclude_move D Move.
   - cbn [decode_line] in D. unfold decode_bare in D.
     destruct args as [|dst [|extra rest]]; try discriminate.
     + destruct (String.eqb op "cwtd"), (String.eqb op "cltd"), (String.eqb op "cqto");

@@ -167,9 +167,9 @@ Definition audit_arithmetic name :=
 
 (** A register can receive a value, a computed address or a
     linked symbol. Extending moves read the width of the source.
-    The allocator can add or subtract a spilled word
-    without first moving it to a register. Such a line
-    must account for the read of the entire word. *)
+    The allocator can compute directly with a spilled
+    word. Such a line must account for the read of
+    the entire operand. *)
 Definition audit_to_register name suffix src dst :=
   match src with
   | OReg _ | OImm _ =>
@@ -188,6 +188,9 @@ Definition audit_to_register name suffix src dst :=
         | Some a, Some r => Some (Ordinary (IReadArithmetic (String.eqb name "sub") a r))
         | _,_ => None
         end
+      else if (String.eqb name "add" || String.eqb name "sub") && String.eqb suffix "l"
+              || existsb (String.eqb name) ["and";"or";"xor";"imul"]
+           then audit_plain name suffix src (OReg dst)
       else if String.eqb name "cmp" && String.eqb suffix "l" then compare_operand S32 d b dst
       else if String.eqb name "cmp" && String.eqb suffix "q" then compare_operand S64 d b dst
       else None

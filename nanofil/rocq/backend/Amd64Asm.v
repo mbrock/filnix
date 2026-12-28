@@ -279,21 +279,44 @@ Definition decode_shift (shift : size -> Z -> gpr -> instr) (z : size) (a d : op
   | _,_,_ => None
   end.
 
-(** The immediate product takes a register source. A 64-bit
-    product sign-extends the encoded 32-bit immediate. *)
+(** Both product forms accept a register or a memory
+    word as their source. A 64-bit product sign-extends
+    its encoded 32-bit immediate. *)
 Definition decode_product (op : string) (z : size) (a b d : operand) :=
-  match z, a, sized_register z b, sized_register z d with
-  | (S32 | S64), OImm (ELit (LInt n)), Some src, Some dst =>
-      if String.eqb op "imul" && immediate_fits z n
-      then Some (IMulImm z n src dst) else None
-  | _,_,_,_ => None
+  match z, a, sized_register z d with
+  | (S32 | S64), OImm (ELit (LInt n)), Some dst =>
+      if String.eqb op "imul" && immediate_fits z n then
+        match sized_register z b, memory_operand b with
+        | Some src, _ => Some (IMulImm z n src dst)
+        | None, Some addr => Some (IReadOp z (MMul (Some n)) addr dst)
+        | _,_ => None
+        end
+      else None
+  | _,_,_ => None
   end.
 
-(** The two-register product reads the old destination. *)
 Definition decode_factors z a d :=
-  match z, sized_register z a, sized_register z d with
-  | (S32 | S64), Some src, Some dst => Some (IMulReg z src dst)
-  | _,_,_ => None
+  match z, sized_register z d with
+  | (S32 | S64), Some dst =>
+      match sized_register z a, memory_operand a with
+      | Some src, _ => Some (IMulReg z src dst)
+      | None, Some addr => Some (IReadOp z (MMul None) addr dst)
+      | _,_ => None
+      end
+  | _,_ => None
+  end.
+
+(** The flow interpreter already handles 64-bit addition
+    and subtraction from memory. Here we decode their
+    narrow forms and both widths of the bitwise operators. *)
+Definition read_binary z op :=
+  match z, op with
+  | S32, BAdd => Some MAdd
+  | S32, BSub => Some MSub
+  | (S32 | S64), BAnd => Some MAnd
+  | (S32 | S64), BOr => Some MOr
+  | (S32 | S64), BXor => Some MXor
+  | _,_ => None
   end.
 
 (** The narrow address calculation takes a 64-bit base
@@ -346,6 +369,11 @@ Definition decode_two (op : string) (z : size) (a d : operand) : option instr :=
     | Some o, _ =>
         match sized_source z a, sized_register z d with
         | Some x, Some r => Some (IBinary o z x r)
+        | None, _ =>
+            match read_binary z o, memory_operand a, sized_register z d with
+            | Some calc, Some p, Some r => Some (IReadOp z calc p r)
+            | _,_,_ => None
+            end
         | _, _ => None
         end
     | None, Some (sx, za) =>

@@ -23,6 +23,23 @@ Local Open Scope Z_scope.
     the word at the effective address. The result replaces
     the destination and all of memory stays unchanged. *)
 
+(** A spilled operand contributes the same read as a
+    separate load at its width. This is true on a fault,
+    before there is a result to inspect. *)
+Theorem read_operation_step rt h l s z op addr dst :
+  audit_decode l = Some (Ordinary (IReadOp z op addr dst)) ->
+  touches (Ordinary (IReadOp z op addr dst)) = Operand addr (operand_size z) Read /\
+  procedure_step rt h l s =
+    let p := effective_address addr s in
+    if accessible z p s then
+      let result := read_result op z (get_reg z dst s) (read_at z (bytes s) p) in
+      Some (Continue None, set_flags h (snd result) (set_reg z dst (fst result) s))
+    else None.
+Proof.
+  intro Decode. split; [reflexivity|]. rewrite (audit_decode_sound rt h _ _ s Decode).
+  cbn [audit_step step]. destruct (accessible _ _ _); reflexivity.
+Qed.
+
 Theorem spilled_arithmetic rt h l s subtract addr dst :
   audit_decode l = Some (Ordinary (IReadArithmetic subtract addr dst)) ->
   procedure_step rt h l s =
@@ -36,7 +53,7 @@ Theorem spilled_arithmetic rt h l s subtract addr dst :
     else None.
 Proof.
   intro Decode. rewrite (audit_decode_sound rt h _ _ s Decode).
-  cbn [audit_step step]. destruct (accessible _ _ _); reflexivity.
+  cbn [audit_step step IReadArithmetic]. destruct (accessible _ _ _); destruct subtract; reflexivity.
 Qed.
 
 Theorem spilled_frame rt h l s t act subtract addr dst :
@@ -120,6 +137,30 @@ Example comparison_direction rt h :
   procedure_step rt h (ins "cmp" "q" [mem (-8) "rbp";reg "rbx"]) four_bytes = None.
 Proof. repeat split. Qed.
 
+(** The narrow product uses the four mapped bytes.
+    A full word at the same address would cross the end
+    of the mapping. The old destination is the factor
+    only in the two-operand form. *)
+Example product_direction rt h :
+  match procedure_step rt h (ins "imul" "l" [mem (-8) "rbp";reg "ebx"]) four_bytes,
+        procedure_step rt h (ins "imul" "l" [imm (-1);mem (-8) "rbp";reg "ebx"]) four_bytes with
+  | Some (Continue None,t), Some (Continue None,u) =>
+      get_reg S64 RBX t = 56 /\ get_reg S64 RBX u = 4294967288
+  | _, _ => False
+  end /\
+  procedure_step rt h (ins "imul" "q" [mem (-8) "rbp";reg "rbx"]) four_bytes = None /\
+  procedure_step rt h (ins "imul" "q" [imm 0;mem (-8) "rbp";reg "rbx"]) four_bytes = None.
+Proof. repeat split. Qed.
+
+Example read_lines :
+  map audit_decode
+    [ins "sub" "l" [mem 0 "rbp";reg "ebx"];ins "add" "l" [mem 0 "rbp";reg "ebx"];
+     ins "and" "l" [mem 0 "rbp";reg "ebx"];ins "or" "l" [mem 0 "rbp";reg "ebx"];
+     ins "xor" "l" [mem 0 "rbp";reg "ebx"]] =
+    map (fun o => Some (Ordinary (IReadOp S32 o (mkAddress RBP 0) RBX)))
+        [MSub;MAdd;MAnd;MOr;MXor].
+Proof. reflexivity. Qed.
+
 (** ## Frame boundaries
 
     The prologue reserves two words below the saved frame
@@ -162,10 +203,10 @@ Proof. vm_compute. reflexivity. Qed.
 Example refused_arithmetic :
   map audit_decode
     [ins "sar" "q" [imm 256;reg "rax"];ins "sar" "l" [imm 1;reg "rax"];
-     ins "imul" "l" [reg "rax";reg "eax"];ins "imul" "q" [mem 0 "rcx";reg "rax"];
+     ins "imul" "l" [reg "rax";reg "eax"];ins "imul" "q" [mem 0 "ecx";reg "rax"];
      ins "lea" "l" [OMemIndex (LInt 0) "rax" "rsp";reg "eax"];
      ins "lea" "l" [OMemIndex (LInt 0) "eax" "rcx";reg "eax"];
-     ins "add" "l" [mem 0 "rax";reg "ebx"];ins "sub" "q" [reg "rax";mem 0 "rbx"];
+     ins "add" "l" [mem 0 "rax";reg "rbx"];ins "sub" "q" [reg "rax";mem 0 "rbx"];
      ins "neg" "q" [mem 0 "rax"];ins "idiv" "l" [mem 0 "rax"]] = repeat None 10.
 Proof. vm_compute. reflexivity. Qed.
 

@@ -63,7 +63,15 @@ Example integer_lines :
     [IShift false S32 8 RBX; IShift false S64 32 R10;
      IShift true S64 3 R11; IMulImm S32 3 R10 R10; IMulImm S64 8 R11 R11;
      ILea32 (mkAddress R12 1) R10; ISet CondL RAX].
-Proof. vm_compute. reflexivity. Qed.
+Proof. reflexivity. Qed.
+
+(** Multiplication can read at the old destination
+    before writing the new product. The audit must
+    count that memory operand. *)
+Example product_at_destination :
+  option_map touches (audit_decode (ins "imul" "l" [imm 3;mem 0 "r10";reg "r10d"])) =
+    Some (Operand (mkAddress R10 0) 4 Syntax.Read).
+Proof. reflexivity. Qed.
 
 Example refused_integer_lines :
   map audit_decode
@@ -71,13 +79,13 @@ Example refused_integer_lines :
      ins "shl" "q" [imm (-1);reg "rax"];
      ins "shr" "q" [imm 32;reg "r10d"];
      ins "shl" "q" [imm 3;mem 8 "r11"];
-     ins "imul" "l" [imm 3;mem 0 "r10";reg "r10d"];
+     ins "imul" "l" [imm 3;mem 0 "r10d";reg "r10d"];
      ins "imul" "q" [imm 2147483648;reg "r11";reg "r11"];
      ins "imul" "l" [imm 3;reg "eax";reg "rax"];
      ins "lea" "l" [mem 1 "r12d";reg "r10d"];
      ins "lea" "l" [mem 2147483648 "r12";reg "r10d"];
      ins0 "setl" [reg "eax"]; ins0 "setl" [mem 0 "rax"]] = repeat None 11.
-Proof. vm_compute. reflexivity. Qed.
+Proof. reflexivity. Qed.
 
 (** ## Values and flags
 

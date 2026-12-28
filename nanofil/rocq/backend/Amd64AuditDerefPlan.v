@@ -41,10 +41,13 @@ Proof. decide equality; [apply Z.eq_dec|apply register_dec]. Defined.
 Local Definition condition_dec (x y : condition) : {x = y} + {x <> y}.
 Proof. decide equality. Defined.
 
+Local Definition read_operation_dec (x y : read_operation) : {x = y} + {x <> y}.
+Proof. decide equality. decide equality. apply Z.eq_dec. Defined.
+
 Local Definition instruction_dec (x y : instr) : {x = y} + {x <> y}.
 Proof.
   decide equality; first [apply register_dec|apply width_dec|apply address_dec|
-                           apply source_dec|apply condition_dec|apply Z.eq_dec|decide equality].
+                           apply source_dec|apply read_operation_dec|apply condition_dec|apply Z.eq_dec|decide equality].
 Defined.
 
 Local Definition comparison_dec (x y : comparison) : {x = y} + {x <> y}.

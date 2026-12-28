@@ -78,6 +78,13 @@ Inductive condition : Type :=
 | CondO | CondNO (* the overflow flag set, clear *)
 | CondP | CondNP. (* the parity flag set, clear *)
 
+(** A memory operand supplies the right argument to
+    arithmetic and logic. The three-operand product
+    multiplies the memory word by its immediate instead
+    of reading the old destination. *)
+Inductive read_operation : Type :=
+| MAdd | MSub | MAnd | MOr | MXor | MMul (factor : option Z).
+
 (** An [instr] is one integer instruction in typed form. The operand
     order in each constructor is the AT&T order of Asm.v: sources
     first and the destination last. *)
@@ -118,8 +125,11 @@ Inductive instr : Type :=
   (* The old destination supplies one of the two factors. *)
 | ILeaIndex32 (a : address) (index d : gpr)
   (* The index and base are full words and the result is a doubleword. *)
-| IReadArithmetic (subtract : bool) (a : address) (d : gpr).
-  (* A 64-bit add or subtract reads the source word before writing a register. *)
+| IReadOp (z : size) (o : read_operation) (a : address) (d : gpr).
+  (* The source is in memory and only the destination register changes. *)
+
+Definition IReadArithmetic (subtract : bool) :=
+  IReadOp S64 (if subtract then MSub else MAdd).
 
 (** ## Outcomes
 
@@ -315,6 +325,24 @@ Definition imul_flags z product (f : flag) :=
   | _ => Undefined
   end.
 
+(** The read and register forms use the same arithmetic
+    and flag functions. The old destination can also
+    serve as the base of the memory operand. Both reads
+    therefore precede the register update. *)
+Definition read_result o z x y :=
+  let alu op := (binary_value op z x y, binary_flags op z x y) in
+  match o with
+  | MAdd => alu BAdd
+  | MSub => alu BSub
+  | MAnd => alu BAnd
+  | MOr => alu BOr
+  | MXor => alu BXor
+  | MMul factor =>
+      let n := match factor with Some n => n | None => x end in
+      let product := signed_at z y * signed_at z n in
+      (product, imul_flags z product)
+  end.
+
 (** The function [step] executes the instruction i in the state s,
     taking the value of every flag that i leaves undefined from the
     havoc h. An extending move whose source is not narrower than its
@@ -421,13 +449,11 @@ Definition step (h : havoc) (i : instr) (s : machine) : outcome :=
       end
   | ILeaIndex32 a index d =>
       Next (set_reg S32 d (effective_address a s + get_reg S64 index s) s)
-  | IReadArithmetic subtract a d =>
+  | IReadOp z op a d =>
       let p := effective_address a s in
-      if accessible S64 p s then
-        let op := if subtract then BSub else BAdd in
-        let x := get_reg S64 d s in
-        let y := read_at S64 (bytes s) p in
-        Next (set_flags h (binary_flags op S64 x y) (set_reg S64 d (binary_value op S64 x y) s))
+      if accessible z p s then
+        let result := read_result op z (get_reg z d s) (read_at z (bytes s) p) in
+        Next (set_flags h (snd result) (set_reg z d (fst result) s))
       else Fault MemoryFault
   end.
 
@@ -613,7 +639,7 @@ Definition writes (i : instr) : list gpr :=
   | IMov _ _ d | ILoad _ _ d | IMovzx _ _ _ d | IMovsx _ _ _ d | IUnary _ _ d
   | ILoadExt _ _ _ _ d | ISet _ d | IShift _ _ _ d | IMulImm _ _ _ d | ILea32 _ d
   | ICmov _ _ d | ISar _ _ d | IMulReg _ _ d
-  | ILeaIndex32 _ _ d | IReadArithmetic _ _ d => [d]
+  | ILeaIndex32 _ _ d | IReadOp _ _ _ d => [d]
   | IStore _ _ _ => []
   | IBinary o _ _ d => if binary_writes o then [d] else []
   | IExtend _ => [RDX]

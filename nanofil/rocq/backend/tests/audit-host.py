@@ -54,15 +54,21 @@ def instructions():
                f'ins "imul" "{suffix}" [reg "{src}"; reg "{dst}"]', CF | OF)
         for op in ("neg", "not"):
             yield f"{op}{suffix} %{dst}", f'ins "{op}" "{suffix}" [reg "{dst}"]', ALL
-        for n in PRODUCTS + ((2147483648, 4294967295) if bits == 32 else ()):
+        factors = PRODUCTS + ((2147483648, 4294967295) if bits == 32 else ())
+        for n in factors:
             yield (f"imul{suffix} ${n}, %{src}, %{dst}",
                    f'ins "imul" "{suffix}" [imm ({n}); reg "{src}"; reg "{dst}"]', CF | OF)
+        for op in ("add", "sub", "and", "or", "xor", "imul"):
+            flags = {"add": ALL, "sub": ALL, "imul": CF | OF}.get(op, ALL ^ AF)
+            yield (f"{op}{suffix} -16(%rsp), %{dst}",
+                   f'ins "{op}" "{suffix}" [mem (-16) "rsp"; reg "{dst}"]', flags)
+        for n in factors:
+            yield (f"imul{suffix} ${n}, -16(%rsp), %{dst}",
+                   f'ins "imul" "{suffix}" [imm ({n}); mem (-16) "rsp"; reg "{dst}"]', CF | OF)
     for n in (-2147483648, -128, -1, 0, 1, 127, 2147483647):
         yield (f"leal {n}(%rcx), %eax", f'ins "lea" "l" [mem ({n}) "rcx"; reg "eax"]', ALL)
         yield (f"leal {n}(%rcx,%rcx), %eax",
                f'ins "lea" "l" [OMemIndex (LInt ({n})) "rcx" "rcx"; reg "eax"]', ALL)
-    for op in ("add", "sub"):
-        yield f"{op}q -16(%rsp), %rax", f'ins "{op}" "q" [mem (-16) "rsp"; reg "rax"]', ALL
     yield "cmovneq %rcx, %rax", 'ins "cmovne" "q" [reg "rcx"; reg "rax"]', ALL
     for cc in "l le b e ne a be ae ge g s ns o no p np".split():
         yield f"set{cc} %al", f'ins0 "set{cc}" [reg "al"]', ALL

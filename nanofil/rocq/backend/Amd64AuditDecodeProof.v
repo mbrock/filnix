@@ -113,9 +113,26 @@ Proof.
   intro H. injection H as <-. intros rt h s.
   apply orb_true_iff in Names as [H|H]; apply String.eqb_eq in H as ->;
     cbn [procedure_step]; unfold flow_step; cbn [check_step];
-    change (decode_line _) with (@None instr); cbn [extra_step audit_step step];
+    change (decode_line _) with (@None instr); cbn [extra_step audit_step step IReadArithmetic];
     unfold memory_add, memory_arithmetic, Layout.reg;
     rewrite Addr, Reg; destruct (accessible _ _ _); reflexivity.
+Qed.
+
+Local Lemma read_operator_sound name suffix d b dst :
+  ((String.eqb name "add" || String.eqb name "sub") && String.eqb suffix "l"
+    || existsb (String.eqb name) ["and";"or";"xor";"imul"]) = true ->
+  agrees (Ins name (Some suffix) [OMem d b;OReg dst])
+    (audit_plain name suffix (OMem d b) (OReg dst)).
+Proof.
+  intro Names. apply orb_true_iff in Names as [Narrow|Other].
+  - apply andb_true_iff in Narrow as [Name Width].
+    apply String.eqb_eq in Width as ->.
+    apply orb_true_iff in Name as [Name|Name]; apply String.eqb_eq in Name as ->;
+      apply decoded_ordinary; intros; repeat split.
+  - apply existsb_exists in Other as (op & Occurs & Same).
+    apply String.eqb_eq in Same as ->. apply ordinary_sound.
+    cbn [In] in Occurs. repeat destruct Occurs as [<-|Occurs]; try contradiction.
+    all: intros [] rt h s; repeat split.
 Qed.
 
 Local Lemma compare_operand_sound z d b dst :
@@ -153,6 +170,9 @@ Proof.
              apply String.eqb_eq in B as ->. apply decoded_ordinary. intros. repeat split.
            - destruct ((String.eqb name "add" || String.eqb name "sub") &&
                        String.eqb suffix "q") eqn:Op; [now apply memory_binary_sound|].
+             destruct ((String.eqb name "add" || String.eqb name "sub") && String.eqb suffix "l"
+               || existsb (String.eqb name) ["and";"or";"xor";"imul"]) eqn:Read;
+               [now apply read_operator_sound|].
              destruct (String.eqb name "cmp" && String.eqb suffix "l") eqn:C32.
              + apply andb_true_iff in C32 as [A B]. apply String.eqb_eq in A as ->.
                apply String.eqb_eq in B as ->. exact (compare_operand_sound S32 d b dst (or_introl eq_refl)).

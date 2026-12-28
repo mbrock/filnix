@@ -29,7 +29,7 @@ Definition operand_size z := Z.of_nat (size_bytes z).
 Definition ordinary_footprint i :=
   match i with
   | ILoad z a _ | ILoadExt _ z _ a _ => Operand a (operand_size z) Read
-  | IReadArithmetic _ a _ => Operand a (operand_size S64) Read
+  | IReadOp z _ a _ => Operand a (operand_size z) Read
   | IStore z _ a => Operand a (operand_size z) Write
   | _ => Registers
   end.
