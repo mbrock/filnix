@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why can the last store skip its check? · Filnix</title>
+<meta name="description" content="Follow two checks through a Nanofil loop. Change a register and see why a memory-safe program can still produce the wrong byte.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../assembly-audit/audit.css">
+<link rel="stylesheet" href="../copy-loop/loop.css">
+<link rel="stylesheet" href="relay.css">
+<script src="runs.js" defer></script>
+<script src="relay.js" defer></script>
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Relay loop</span></nav>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64RelayEndToEnd.html#ordinary_relay_corresponds">Compiler theorem</a></span>
+</div></div>
+<main class="page-frame audit loop relay">
+<article>
+  <h1>Why can the last store skip its check?</h1>
+  <p class="lead">Read eight letters at <code>p</code>. Write them one place to the right, at <code>p + 1</code>. Then write the same letters back at <code>p</code>. We checked that we could read at <code>p</code>. When did we check that we could write there?</p>
+  <p>Each check answers part of the question. The read proves that all eight bytes at <code>p</code> belong to the object. The first store proves that the <em>same object</em> is writable. Together those facts justify the last store. To see whether it also writes the right value, we compare the assembly with a reference loop that checks every access.</p>
+
+  <figure id="experiment" hidden aria-label="Three accesses and their two checks">
+    <fieldset id="edits">
+      <legend>Try one trip through the loop.</legend>
+      <div class="options">
+        <label><input type="radio" name="run" value="original" checked>Run the original</label>
+        <label><input type="radio" name="run" value="counter">Store the counter</label>
+        <label><input type="radio" name="run" value="write">Leave eight bytes</label>
+        <label><input type="radio" name="run" value="read">Leave seven bytes</label>
+      </div>
+    </fieldset>
+    <div class="instruction">
+      <code id="address"></code>
+      <strong id="outcome"></strong>
+    </div>
+    <table class="letters">
+      <caption id="caption"></caption>
+      <thead><tr id="offsets"><th scope="col">Offset</th></tr></thead>
+      <tbody id="states"></tbody>
+    </table>
+    <div id="verdict" aria-live="polite" aria-atomic="true">
+      <div class="findings"><strong id="safety"></strong><strong id="agreement"></strong></div>
+      <p id="reason"></p>
+    </div>
+    <details>
+      <summary>Show the instructions that led to this result</summary>
+      <p>These are the instructions in the body up to the last store or the branch to the failure handler. The object starts at 8192 and ends just before 8208. The last address where a whole word fits is 8200.</p>
+      <table class="steps">
+        <thead><tr><th scope="col">AMD64</th><th scope="col">What happens?</th></tr></thead>
+        <tbody id="instructions"></tbody>
+      </table>
+    </details>
+  </figure>
+
+  <h2>Why does the first store need only half a bounds check?</h2>
+  <p>After the read, we know that <code>p</code> lies at or above the start of the object. Moving one byte to the right keeps us above that lower bound. We also know there is room for eight bytes at <code>p</code>, so adding one cannot wrap around to zero.</p>
+  <p>We still need to check the other end. Try leaving exactly eight bytes. The read fits but the shifted store would write one byte past the end. The machine <a href="../nanofil/rocq/rocq-backend-Amd64RelayDenied.html#run_relay_write_denied">reports the shifted address</a> before it writes anything. With seven bytes left, the first check stops the read itself.</p>
+  <p>Even when there is room, the store must test whether it can write. The <a href="../nanofil/rocq/rocq-backend-Amd64AuditWriteAccess.html#spans_allow_sound">rule that combines permissions</a> requires the same capability for both accesses. A different object’s write permission would tell us nothing about this one.</p>
+
+  <h2>What if the compiler uses the wrong register?</h2>
+  <p>The machine keeps the eight letters in <code>%r10</code> and the loop count in <code>%r12</code>. Try storing the count on the first write. The last store restores the original letters, hiding almost the entire mistake. The ninth byte gives it away.</p>
+  <p>Rocq <a href="../nanofil/rocq/rocq-backend-Amd64RelayExample.html#safe_wrong_value">proves that the edit is safe and violates preservation</a>. Checking just the sequence of addresses would miss the error. The preservation proof also compares every byte in every object.</p>
+
+  <h2>What have we proved for the compiler?</h2>
+  <p>The <a href="../nanofil/rocq/rocq-backend-Amd64Relay.html#relay_source">input loop</a> can use any signed 32-bit displacement and repeat the store at either address in any order. The count is an unsigned word. The loop decrements it after each trip, so starting at zero takes a full turn through the counter’s range.</p>
+  <dl class="questions">
+    <div><dt>Are the optimized checks enough?</dt><dd>In the combined, hull, getter and extended modes, the <a href="../nanofil/rocq/rocq-backend-Amd64RelayEndToEnd.html#optimization_preserves_relay">optimized intermediate representation (IR) agrees with the IR that checks every access</a>. Even when the interpreter runs out of fuel, the same stores have taken effect.</dd></div>
+    <div><dt>Does the machine stay within its permissions?</dt><dd>The <a href="../nanofil/rocq/rocq-backend-Amd64RelayCertificate.html#relay_loops_certified">compiler produces an accepted certificate</a> for every loop in the family. The safety result covers attempted accesses, including a <a href="../nanofil/rocq/rocq-backend-Amd64RelayFault.html#relay_store_fault">store blocked by missing storage</a>.</dd></div>
+    <div><dt>Does it produce the right bytes?</dt><dd>For a <a href="../nanofil/rocq/rocq-backend-Amd64RelayPreservation.html#relay_caller">caller that supplies the stack, mapped objects, metadata and runtime support</a>, the <a href="../nanofil/rocq/rocq-backend-Amd64RelayPreservation.html#ordinary_relay_preserves">native run matches the reference result</a>. This comparison assumes that the initial bytes agree and that the poll helper leaves them alone between trips.</dd></div>
+  </dl>
+  <p>The proof starts at unchecked Nanofil IR and ends at modeled AMD64 instructions. It leaves out the C frontend, machine encoding and the runtime implementation. <a href="../copy-loop/">Try a helper that changes a byte</a> to see why the runtime assumption matters.</p>
+  <p>The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/relay-loop-traces.py">trace generator</a> uses <code>rq</code> to replay the <a href="../nanofil/rocq/rocq-backend-Amd64RelayExample.html#letters_one">Rocq examples</a>. You can compare the listing with the compiler output for the <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/backend/tests/audit-relay.ir">unchecked loop</a>.</p>
+</article>
+</main>
+</body>
+</html>

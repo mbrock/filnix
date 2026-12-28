@@ -153,6 +153,17 @@ handles any two distinct register homes for the pointer and the
 temporary. The [trace](https://filnix.org/copy-loop/) shows a poll
 that changes the result without changing any address.
 
+A [relay loop](lowering.md#why-can-the-last-store-skip-its-check)
+reads a word, writes it at a second address and can repeat
+the store at either address. We [prove that the optimized IR
+and the reference IR agree](../rocq/backend/Amd64RelayEndToEnd.v#optimization_preserves_relay)
+at every nonnegative interpreter fuel budget. The [same table
+generator](../rocq/backend/Amd64RelayCertificate.v#certify_relay)
+covers full checks and checks of one bound. At displacement zero
+the IR can reuse both bounds, but the emitter still produces a
+full write check. [Replay the first trip](https://filnix.org/relay-loop/)
+to see when a store can dispense with a check entirely.
+
 ## Try the audit
 
 The following function stores a word and reads it back. Run these

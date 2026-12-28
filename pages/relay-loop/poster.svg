@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>One read and one write justify a store back at the original address.</title>
+  <rect width="720" height="720" fill="#192d31"/>
+  <defs>
+    <path id="cells" d="M0 0H612V94H0Z M68 0V94M136 0V94M204 0V94M272 0V94M340 0V94M408 0V94M476 0V94M544 0V94" stroke="#192d31" stroke-width="4" fill="none"/>
+  </defs>
+  <g font-family="Public Sans, sans-serif" font-weight="600" font-size="35" fill="#fffae9">
+    <text x="54" y="106">Read at p</text>
+    <text x="54" y="311">Write at p + 1</text>
+    <text x="54" y="516">Write at p</text>
+  </g>
+  <path d="M54 134h612v94H54z M54 339h612v94H54z M54 544h612v94H54z" fill="#f3f0e2"/>
+  <path d="M54 134h544v94H54z M54 544h544v94H54z" fill="#90dbca"/>
+  <path d="M122 339h544v94H122z M54 625h544v13H54z" fill="#ffcd75"/>
+  <use href="#cells" x="54" y="134"/>
+  <use href="#cells" x="54" y="339"/>
+  <use href="#cells" x="54" y="544"/>
+  <g font-family="DM Mono, monospace" font-size="48" fill="#192d31" text-anchor="middle">
+    <text x="88 156 224 292 360 428 496 564 632" y="197">ABCDEFGH.</text>
+    <text x="88 156 224 292 360 428 496 564 632" y="402">AABCDEFGH</text>
+    <text x="88 156 224 292 360 428 496 564 632" y="607">ABCDEFGHH</text>
+  </g>
+</svg>

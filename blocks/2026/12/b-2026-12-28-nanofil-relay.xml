@@ -1,0 +1,15 @@
+<block id="b-2026-12-28-nanofil-relay" kind="milestone" actor="Codex" created="2026-12-28T07:21:35Z">
+  <title>Rocq proves when a read and a write justify another store</title>
+  <about path="nanofil/rocq/backend/Amd64RelayEndToEnd.v"/>
+  <about path="nanofil/rocq/backend/Amd64RelayPreservation.v"/>
+  <about path="pages/relay-loop/index.html"/>
+  <tag name="formal"/>
+  <p>Read a word, write it one byte to the right, then put it
+  back. Nanofil can skip the last check. The read establishes
+  the bounds and the write proves that the object is writable.</p>
+  <p>We proved that the optimizer preserves the result of the
+  fully checked loop. We followed the compiler through register
+  allocation and proved that the emitted instructions use the
+  right addresses and produce the right bytes. The explainer
+  shows what changes if a store uses the wrong register.</p>
+</block>

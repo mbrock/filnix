@@ -1,0 +1,22 @@
+.relay .options label { line-height: 1.25; }
+.relay .instruction code { font-size: clamp(.92rem, 3.1vw, 1.16rem); }
+.relay .letters td.loaded { background: #d7eee5; color: #0e4b40; }
+.relay .letters td.shifted { background: #fae3a8; color: #603701; }
+.relay .letters td.restored {
+  background: #d7eee5;
+  box-shadow: inset 0 -4px #eebf58;
+  color: #0e4b40;
+}
+.relay .letters :is(td.outside,td.blocked) {
+  background: #fce2df;
+  color: var(--fail);
+  font-weight: 580;
+}
+.relay .letters th:first-child { white-space: nowrap; }
+.relay #experiment { scroll-margin-block-start: 4rem; }
+.relay .steps td code { background: transparent; padding: 0; }
+@media (max-width: 500px) {
+  .relay .options label { font-size: .82rem; padding: .48rem .34rem; }
+  .relay .letters th:first-child { width: 4.7rem; }
+  .relay .letters th { font-size: .77rem; }
+}

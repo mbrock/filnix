@@ -14,6 +14,15 @@ enforces that rule?
   has permission, even in a loop that never returns. This assumes a
   proper call frame, accurate metadata and a runtime that respects
   the caller's permissions.
+- **One loop proof starts before check insertion.**
+  Read a word at `p`, write it at `p + d` and write it again
+  any number of times at either address. For four optimization
+  modes the [ordinary compiler](../rocq/backend/Amd64RelayEndToEnd.v#ordinary_relay_corresponds)
+  preserves the fully checked IR result and emits assembly with
+  an accepted certificate. With mapped objects, matching bytes
+  and a runtime that leaves the data alone, the [native execution](../rocq/backend/Amd64RelayPreservation.v#ordinary_relay_preserves)
+  agrees on every object byte. [Change one register](https://filnix.org/relay-loop/)
+  to separate memory safety from this stronger result.
 - **The compiler can insert checks and prove one is enough.**
   Start with ordinary IR that writes a word, derives a second
   pointer and writes integer fields through the two pointers.

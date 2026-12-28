@@ -13,6 +13,11 @@ including where it stops if a byte is missing. We can
 [put those copies in a loop](#what-must-still-be-true-on-the-second-trip)
 and prove memory safety across a call to the runtime.
 
+For a loop that [reads a word and writes it through two pointers](#why-can-the-last-store-skip-its-check),
+we can start before check insertion. We prove that the optimized
+loop agrees with the version that checks every operation. We then
+follow the emitted instructions all the way to a return or trap.
+
 [Try changing the load](https://filnix.org/read-byte/). The most
 interesting edit reads a byte from the object header, throws the
 value away and returns the right answer. It even leaves the right
@@ -451,6 +456,47 @@ the compiler puts its own saves and reloads. That [lets us run
 whole sequences](../rocq/backend/Amd64EmitPrivate.v#private_walk)
 of stack and thread operations without assuming their individual
 addresses. The helper's own operations lie outside this trace.
+
+## Why can the last store skip its check?
+
+Read a word at `p`. Write the value at `p + 1`. Then write
+it back at `p`. Before optimization the compiler inserts a
+full check before each operation. In the [emitted loop](https://filnix.org/relay-loop/)
+the read has a full check, the first store checks one bound
+and the flags, and the second store has no check at all.
+
+The last store needs two facts. The read told us that eight
+bytes at `p` lie inside the object. The first store told us
+that the object is writable. The [assembly checker](../rocq/backend/Amd64AuditWriteAccess.v#spans_allow_sound)
+can combine these facts because the capability is the same.
+A write through an unrelated capability would be of no use.
+
+We can ask how the compiler got there. The [input loop](../rocq/backend/Amd64Relay.v#relay_source)
+has no checks. It can add any signed 32-bit displacement and
+repeat stores at either address in any order. The proof covers
+the combined, hull, getter and extended modes.
+
+| Question | What the proof establishes |
+| --- | --- |
+| Did the optimizer change the result? | The [two interpreters agree](../rocq/backend/Amd64RelayEndToEnd.v#optimization_preserves_relay) on traps, returns and memory, even at a budget that cuts the loop short. |
+| Does the compiler produce a safe listing? | [Validation and the loop shape](../rocq/backend/Amd64RelayCertificate.v#relay_loops_certified) suffice. The proof derives the register homes and the missing bound, constructs the table and proves that the checker accepts it. |
+| Which operation stops first? | A [failed read check](../rocq/backend/Amd64RelayDenied.v#run_relay_read_denied) stops before the load. A failed write check can follow a successful load. A permitted but [unmapped word](../rocq/backend/Amd64RelayFault.v#relay_store_fault) can stop the machine before the next instruction. |
+| Did the machine write the right bytes? | The [preservation theorem](../rocq/backend/Amd64RelayPreservation.v#ordinary_relay_preserves) compares the result with the fully checked IR, including every object byte and the order of the machine's attempts. |
+
+The [caller](../rocq/backend/Amd64RelayPreservation.v#relay_caller)
+supplies mapped data, a usable stack and thread record, accurate
+metadata and the required symbols. The initial bytes agree with
+the IR. The poll helper must return when needed and leave the
+object data alone. The [safety proof](../rocq/backend/Amd64RelayCertificate.v#relay_loops_safe)
+has weaker requirements. For example, an access still needs
+permission when a byte is missing.
+
+Change the first store to write the loop count. The machine
+visits the same addresses in the same order. For the input
+`ABCDEFGH.` with count one, the last store hides the error
+except in the ninth byte. Rocq [proves the edit safe and
+refutes preservation](../rocq/backend/Amd64RelayExample.v#safe_wrong_value).
+This is why we compare the bytes as well as the attempted accesses.
 
 ## What the two-block compiler theorem covers
 

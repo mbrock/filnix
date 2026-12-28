@@ -75,6 +75,7 @@
     <div><dt>Which bytes does the caller get back?</dt><dd>If the initial bytes agree and the helper leaves object data alone, <a href="../nanofil/rocq/rocq-backend-Amd64CopyTrips.html#run_copy_mapped">every object byte agrees with the IR on return</a>. The helper’s own memory operations lie outside the trace of the compiled function.</dd></div>
   </dl>
   <p>The proof uses a caller with a valid layout and accurate object metadata. Progress also needs a usable frame and thread record, the required linker symbols and a returning poll helper when the loop needs one. The theorem covers this family of checked IR functions and the typed assembly model. The C frontend, machine encoding and runtime implementation remain outside it.</p>
+  <p>What if the optimizer splits the job between two checks? <a href="../relay-loop/">Follow a read and two writes</a> to see why the last store can skip its own check.</p>
   <p>The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/copy-loop-traces.py">trace generator</a> asks <code>rq</code> to replay the <a href="../nanofil/rocq/rocq-backend-Amd64CopyExample.html#shift_slow">Rocq examples</a>. Read <a href="../nanofil/docs/lowering.html#what-must-still-be-true-on-the-second-trip">how the proof follows the loop</a> or return to <a href="../gimso/">the larger memory safety question</a>.</p>
 </article>
 </main>
