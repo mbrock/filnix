@@ -1,0 +1,23 @@
+<block id="b-2026-12-28-outside-call-boundary" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-28T20:11:34Z">
+  <title>The core IR cannot resume after an unresolved call</title>
+  <about path="nanofil/rocq/theories/core/Semantics.v"/>
+  <about path="nanofil/rocq/theories/external/ExternalMachine.v"/>
+  <about path="nanofil/rocq/backend/Gimso.v"/>
+  <tag name="formal"/>
+  <p>Consider <c>void f(void) { g(); }</c> with no definition of <c>g</c> in the program. The validator accepts the IR, but Rocq evaluates the call to <code>Stuck "instruction"</code>. Even if the native callee returns immediately, GIMSO has no core IR step that resumes the caller. The core handles <c>free</c> and <c>zgc_free</c> specially.</p>
+  <p>Of 5,828 functions in the gate sets, 3,441 have neither kind of call in the table. Linking each program's IR before validation and lowering would bring that count to 4,005. The two call columns overlap because 382 functions call both another module and code outside the program.</p>
+  <table>
+    <thead><tr><th>Set</th><th>Functions</th><th>Another module</th><th>Outside the program</th><th>Both</th><th>Neither after linking</th></tr></thead>
+    <tbody>
+      <tr><td>Corpus</td><td>1,892</td><td>0</td><td>629</td><td>0</td><td>1,263</td></tr>
+      <tr><td>Hello</td><td>178</td><td>56</td><td>84</td><td>37</td><td>94</td></tr>
+      <tr><td>zlib</td><td>137</td><td>46</td><td>48</td><td>31</td><td>89</td></tr>
+      <tr><td>Lua</td><td>770</td><td>561</td><td>142</td><td>118</td><td>628</td></tr>
+      <tr><td>SQLite</td><td>2,851</td><td>283</td><td>920</td><td>196</td><td>1,931</td></tr>
+      <tr><td>Total</td><td>5,828</td><td>946</td><td>1,823</td><td>382</td><td>4,005</td></tr>
+    </tbody>
+  </table>
+  <p>We counted each function once per column, treating each corpus test and each package as a separate program. We matched public symbols, including data getters and getters in shared thunks the function calls directly. We excluded runtime helpers and reporters. The count does not follow indirect targets or chains of callees, so it cannot establish that a whole run stays inside the program.</p>
+  <p>Concatenating separately emitted assembly does not in general give the backend's emission for the combined program. Two callers of the same missing <c>g</c> each emitted a thunk named <code>pizlonatedFI1_g</code>. The combined module emitted it once. When the module also defines <c>g</c>, the compiler can call the implementation directly.</p>
+  <p>For the remaining calls, the labelled machine in <code>ExternalMachine.v</code> looks up a contract and can resume the caller with new memory and result words. GIMSO currently uses core IR reachability. It would have to follow those labelled steps to account for a returning <concept ref="external-call">external call</concept>.</p>
+</block>
