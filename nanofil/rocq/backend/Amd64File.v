@@ -10,7 +10,7 @@
 
 From Stdlib Require Import List String ZArith Bool.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
-  Amd64Step Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Amd64AuditDecodeProof.
+  Amd64Step Amd64Asm Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Amd64AuditDecodeProof.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -72,6 +72,19 @@ Definition processor_fault h l s : option (action * machine) :=
   | _ => None
   end.
 
+(** The procedure audit recognizes only the frame layouts it checks.
+    The file runner must also follow the registers that the allocator
+    saves across calls. We decode their widths before execution. *)
+Inductive extra_opcode := PopReg (dst : gpr) | PushReg (src : gpr).
+
+Definition extra_decode l :=
+  match l with
+  | Ins "pop" (Some "q") [OReg dst] => option_map PopReg (sized_register S64 (OReg dst))
+  | Ins "push" (Some "q") [OReg src] =>
+      if String.eqb src "rbp" then None else option_map PushReg (sized_register S64 (OReg src))
+  | _ => None
+  end.
+
 Section File.
 Context {rt : linkage} {code : list line} (addrs : addresses rt code).
 
@@ -85,6 +98,24 @@ Proof.
   congruence.
 Qed.
 
+(** A pop increments the stack pointer before assigning the destination.
+    When the destination is the stack pointer itself, the saved word wins. *)
+Definition extra_step pc op s : option (action * machine) :=
+  match op with
+  | PopReg dst =>
+      let sp := get_reg S64 RSP s in
+      if accessible S64 sp s then
+        let saved := read_at S64 (bytes s) sp in
+        Some (Go (S pc), set_reg S64 dst saved (set_reg S64 RSP (sp + 8) s))
+      else None
+  | PushReg src =>
+      let sp := wrap S64 (get_reg S64 RSP s - 8) in
+      if accessible S64 sp s then
+        let saved := write_at S64 (bytes s) sp (get_reg S64 src s) in
+        Some (Go (S pc), set_reg S64 RSP sp (set_bytes saved s))
+      else None
+  end.
+
 Definition file_step (h : havoc) pc l s : option (action * machine) :=
   match local_call code l with
   | Some dst =>
@@ -93,7 +124,9 @@ Definition file_step (h : havoc) pc l s : option (action * machine) :=
         let saved := write_at S64 (bytes s) sp (address_of addrs (S pc)) in
         Some (Go dst, set_reg S64 RSP sp (set_bytes saved s))
       else None
-  | None =>
+  | None => match extra_decode l with
+    | Some op => extra_step pc op s
+    | None =>
       let r := procedure_step rt h (helper_form l) s in
       if is_ret l then
         match r with
@@ -108,15 +141,17 @@ Definition file_step (h : havoc) pc l s : option (action * machine) :=
            | Some _ => advance_file code pc r
            | None => processor_fault h l s
            end
+    end
   end.
 
 (** For every line already handled by the procedure model, except
     local calls and returns, we can reuse its instruction proof. *)
 Lemma ordinary_step h pc l s : local_call code l = None -> is_ret l = false ->
+  extra_decode l = None ->
   (procedure_step rt h (helper_form l) s = None -> processor_fault h l s = None) ->
   file_step h pc l s = advance_file code pc (procedure_step rt h (helper_form l) s).
 Proof.
-  intros Call Ret NoFault. unfold file_step. rewrite Call, Ret.
+  intros Call Ret Extra NoFault. unfold file_step. rewrite Call, Extra, Ret.
   destruct (procedure_step rt h (helper_form l) s); [reflexivity|now apply NoFault].
 Qed.
 
@@ -126,7 +161,7 @@ Proof. reflexivity. Qed.
 Example divide_zero h pc s : get_reg S64 RCX s = 0 ->
   file_step h pc (ins "div" "q" [reg "rcx"]) s = Some (Halt DivisionFault,s).
 Proof.
-  intro Zero. unfold file_step, ins. cbn [local_call helper_form is_ret].
+  intro Zero. unfold file_step, ins. cbn [local_call helper_form is_ret extra_decode].
   rewrite (audit_decode_sound rt h (Ins "div" (Some "q") [reg "rcx"])
     (Ordinary (IDivide false S64 RCX)) s eq_refl).
   unfold processor_fault.
@@ -149,20 +184,33 @@ End File.
 (** We keep the procedure decoder for ordinary lines. A direct call
     has its own opcode because it pushes a return address rather than
     the frame pointer. We audit that push even on an unmapped stack. *)
-Inductive file_opcode := Basic (o : opcode) | Direct (dst : nat).
+Inductive file_opcode := Basic (o : opcode) | Direct (dst : nat) | Extra (op : extra_opcode).
 
 Definition file_decode code l :=
   match local_call code l with
   | Some dst => Some (Direct dst)
-  | None => option_map Basic (audit_decode (helper_form l))
+  | None => match extra_decode l with
+            | Some op => Some (Extra op)
+            | None => option_map Basic (audit_decode (helper_form l))
+            end
   end.
+
+Lemma extra_decoded {rt code} (addrs : addresses rt code) h pc l op s :
+  file_decode code l = Some (Extra op) -> file_step addrs h pc l s = extra_step pc op s.
+Proof.
+  unfold file_decode, file_step. destruct (local_call code l); [discriminate|].
+  destruct (extra_decode l).
+  - intro E. injection E as E. now subst.
+  - destruct (audit_decode (helper_form l)); discriminate.
+Qed.
 
 (** The two indexed moves transfer a full word. In particular, an
     access to the [[aux]] array needs permission for all eight bytes
     at the indexed address, even if the base alone is in bounds. *)
 Definition attempted o u :=
   match o with
-  | Direct _ => Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)
+  | Extra (PopReg _) => Some (get_reg S64 RSP u, 8, Syntax.Read)
+  | Direct _ | Extra (PushReg _) => Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)
   | Basic op =>
       match touches op with
       | Operand addr n need => Some (effective_address addr u, n, need)
@@ -197,4 +245,25 @@ Proof.
   change (Some (Some (wrap S64 (get_reg S64 RSP u + 0), 8, Syntax.Read)) =
     Some (Some (get_reg S64 RSP u, 8, Syntax.Read))).
   rewrite Z.add_0_r, wrap_small by apply get_reg_range. reflexivity.
+Qed.
+
+Lemma pop_progress {rt code} (addrs : addresses rt code) h pc l dst s :
+  file_decode code l = Some (Extra (PopReg dst)) ->
+  accessible S64 (get_reg S64 RSP s) s = true ->
+  exists v, file_step addrs h pc l s = Some (Go (S pc),v) /\ bytes v = bytes s.
+Proof.
+  intros D M. rewrite (extra_decoded addrs h pc l _ s D). cbn [extra_step].
+  rewrite M. eexists. split; reflexivity.
+Qed.
+
+Lemma push_progress {rt code} (addrs : addresses rt code) h pc l src s :
+  file_decode code l = Some (Extra (PushReg src)) ->
+  let sp := wrap S64 (get_reg S64 RSP s - 8) in
+  accessible S64 sp s = true ->
+  exists v, file_step addrs h pc l s = Some (Go (S pc),v) /\
+    forall q, q < sp \/ sp + 8 <= q -> bytes v q = bytes s q.
+Proof.
+  intros D sp M. rewrite (extra_decoded addrs h pc l _ s D). cbn [extra_step].
+  fold sp. rewrite M. eexists. split; [reflexivity|].
+  intros q Outside. apply write_bytes_outside. exact Outside.
 Qed.
