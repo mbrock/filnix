@@ -777,4 +777,5 @@ Amd64MovesPlan.v
 Amd64MovesBlocks.v
 Amd64MovesLive.v
 Amd64MovesAllocate.v
+Amd64MovesCode.v
 Extract.v
