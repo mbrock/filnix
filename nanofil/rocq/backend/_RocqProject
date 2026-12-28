@@ -40,6 +40,7 @@ RegsLiveFixed.v
 RegsLivePaths.v
 RegsColorChoice.v
 RegsColorSafe.v
+RegsCandidates.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
