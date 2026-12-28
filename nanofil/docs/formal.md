@@ -11,11 +11,12 @@ enforces that rule?
 - **The ordinary compiler preserves memory safety for a set of instructions.**
   A function can check a buffer, load and store words, branch and
   loop. The [rule applies to every block](lowering.md#what-can-i-change-without-changing-the-proof).
-  For every supported function in validated IR, the
-  [assembly the compiler returns](../rocq/backend/Amd64WordCompiler.v#ordinary_safe)
-  respects the caller’s permissions. The [whole-file proof](../rocq/backend/Amd64WordModule.v#compiled_native)
-  requires distinct labels. The compiler can still decline a function.
-- **The audited C compiler gives a guarantee for a smaller set of programs.**
+  For validated IR that meets the [encoding and naming rules](lowering.md#when-must-the-compiler-produce-code),
+  Rocq proves that the backend [produces the whole assembly file](../rocq/backend/Amd64WordFile.v#word_file_safe)
+  and that every fast entry respects the caller’s permissions.
+  This proof covers one pointer argument and 64-bit loads and stores.
+  It allows loops and joins without phi nodes.
+- **The audited C compiler can check an individual compilation.**
   If the [extra check](../rocq/backend/Amd64AuditSafety.v) accepts the
   assembly, every modeled memory access from a typed function entry
   has permission, even in a loop that never returns. This assumes a

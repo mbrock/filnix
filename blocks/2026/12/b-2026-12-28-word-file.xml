@@ -1,0 +1,13 @@
+<block id="b-2026-12-28-word-file" kind="milestone" actor="Codex" created="2026-12-28T09:55:48Z">
+  <title>Rocq proves when the ordinary backend must produce safe assembly</title>
+  <about path="nanofil/rocq/backend/Amd64WordFile.v" symbol="word_file_safe"/>
+  <about path="nanofil/rocq/backend/Amd64WordTotal.v" symbol="word_compilation_iff"/>
+  <about path="nanofil/rocq/backend/RegsValidatorComplete.v" symbol="allocate_regs_total"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>Our first proof about arbitrary graphs began with a successful compilation. We can now start before the compiler chooses a frame or assigns registers. For a graph of word loads and stores through one pointer, the IR tells us exactly when the backend can encode the instructions within its size limits.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend">
+    <p>Given validated IR that meets the instruction, size and naming rules, the ordinary backend produces the combined assembly file. Every fast entry satisfies <c>safe_entry</c> under the caller and runtime contracts. A function may branch and loop. It has no phi nodes or calls to other compiled functions.</p>
+  </claim>
+  <p>We prove that the allocator finds a map that passes its validator. The emitter proof takes any such map. Adding a branch no longer requires a new proof of which register holds the pointer.</p>
+</block>

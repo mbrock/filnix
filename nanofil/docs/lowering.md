@@ -1,9 +1,10 @@
 # Who remembers why the load is safe?
 
 Nanofil can remove a bounds check and still explain why the AMD64
-load has permission. For functions that read and write words through
-one pointer, Rocq proves that [every successful compilation produces
-safe assembly](../rocq/backend/Amd64WordCompiler.v#ordinary_safe).
+load has permission. For functions that move words through one
+pointer, we can tell from the [final IR](../rocq/backend/Amd64WordPipeline.v#word_file_test)
+when the ordinary compiler must produce safe assembly. Rocq
+[proves this for the whole file](../rocq/backend/Amd64WordFile.v#word_file_safe).
 You can change the branches, loops and register assignments without
 writing another proof.
 
@@ -35,30 +36,72 @@ on a temporary, jump, poll and return. It can have any control flow
 the validator accepts. It has no phi nodes. A [size bound](../rocq/backend/Amd64WordBudget.v#fits_budget)
 keeps the stack offsets encodable.
 
-The proof uses three facts that the compiler already knows.
+## When must the compiler produce code?
 
-1. The [IR validator](../rocq/backend/Amd64WordSubset.v#validated_entries)
-   tells us which checks justify accesses at the start of each block.
-2. The [register validator](../rocq/backend/Amd64EmitAllocation.v#allocation_agrees)
-   tells us how long a live pointer can stay in a location. We prove
-   the result for [every accepted assignment](../rocq/backend/Amd64WordEmitter.v#accepted_map_safe).
-3. The [emitter](../rocq/backend/Amd64WordProduce.v#explain_listing)
-   can produce the same assembly with a table of facts at each
-   instruction. We [prove the table passes](../rocq/backend/Amd64WordProduce.v#explained_safety).
-   The ordinary compiler can skip this extra work.
+Validation checks whether the IR has permission for each access.
+The emitter has to encode that access too. For example, the IR can
+[require sixteen-byte alignment](../rocq/backend/Amd64WordExamples.v#aligned_declined).
+The native check supports alignments of one, two, four or eight bytes.
 
-The [whole-file theorem](../rocq/backend/Amd64WordModule.v#compiled_native)
-covers every check optimization mode. Inspect the final IR after
-optimization. For each supported function, start at its typed entry
-in the combined assembly file. With distinct symbolic labels, a
-[proper call frame](../rocq/backend/Amd64AuditWorld.v#well_placed)
+We now know [exactly when lowering succeeds](../rocq/backend/Amd64WordTotal.v#word_compilation_iff)
+for a validated function in this instruction set within the frame
+and [block count](../rocq/backend/RegsLiveTotal.v#within_rounds) limits.
+We can [test these conditions](../rocq/backend/Amd64WordDecide.v#can_compile)
+before allocating a single register.
+
+- The checked length is positive and fits a signed 32-bit immediate.
+  Its alignment must be one the emitter supports.
+- A check pairs with the next access at offset zero or with a
+  `Touch` that consumes the check without reading memory. A later
+  access can use a signed 32-bit displacement.
+- A raw access can name a check made earlier in the block. To use
+  a check from another block, the emitter needs a single definition
+  of that proof name. [Moving the use across an edge](../rocq/backend/Amd64WordTotalExamples.v#repeated_across_blocks)
+  can make valid IR impossible to encode.
+
+What about registers? Two proofs divide the work. The
+[allocator theorem](../rocq/backend/RegsValidatorComplete.v#allocate_regs_total)
+shows that the allocator finds a map that passes its validator.
+The [emitter theorem](../rocq/backend/Amd64WordEmitter.v#accepted_map_safe)
+works for every map the validator accepts. The [connection](../rocq/backend/Amd64EmitSupply.v#lowered_allocation)
+uses dominance in the source to show that every temporary the
+machine needs on entry comes from a parameter. It accounts for
+instructions that the emitter combines.
+
+The [compiler theorem](../rocq/backend/Amd64WordTotal.v#ordinary_total)
+produces a plan, frame, allocation, assembly, calling interface
+and a table of facts at each instruction. We [prove the checker
+accepts](../rocq/backend/Amd64WordCertificate.v#words_certified).
+The ordinary compiler can skip building and checking that table.
+The runtime bounds checks still run.
+
+## Can one function capture a jump in another?
+
+The AMD64 model finds the first matching label in the file. The
+IR treats the number seven and the name `"7"` as distinct. The
+[printer gives them the same spelling](../rocq/backend/Amd64WordFileExamples.v#same_entry).
+
+For the [whole-file theorem](../rocq/backend/Amd64WordFile.v#file_explanations)
+we require global definitions to use atoms without dots. Function
+names also leave the prefix `pizlonated` to the data emitter.
+[These conditions](../rocq/backend/Amd64EmitGlobals.v#clear_globals)
+and validation keep earlier definitions from capturing labels.
+We can enter either function in [a file that also contains data and
+an alias](../rocq/backend/Amd64WordFileExamples.v#mixed_safe).
+
+We can [start before check insertion](../rocq/backend/Amd64WordPipeline.v#unchecked_file_safe)
+with well-formed unchecked IR. In any optimization mode, if check
+insertion and rewriting produce final IR that passes the source
+test, the driver produces all the pieces. For a function in a mixed
+file outside this set, the [earlier result](../rocq/backend/Amd64WordModule.v#compiled_native)
+still applies when compilation succeeds and the assembly labels
+are distinct.
+
+Starting at a typed entry with a [proper call frame](../rocq/backend/Amd64AuditWorld.v#well_placed)
 and a [runtime that respects the frame and permissions](../rocq/backend/Amd64AuditCheck.v#poll_contract),
 every attempted memory access has permission, even one that faults.
 The proof covers the modeled instructions. The assembler, linker and
 processor remain outside it.
-
-Two limits matter. A [valid check for 16-byte alignment](../rocq/backend/Amd64WordExamples.v#aligned_declined)
-can still make compilation fail.
 
 A safe load can read the wrong byte. [Try changing the load](https://filnix.org/read-byte/) or
 [change a register in a loop](https://filnix.org/relay-loop/).
@@ -163,18 +206,26 @@ that grants the failure handler the permission from the success path.
 
 ### What would let us skip the audit?
 
-Our [target in Rocq](../rocq/backend/Amd64EmitSafety.v#certifies)
+Our [contract in Rocq](../rocq/backend/Amd64EmitSafety.v#certifies_by)
 starts with `valid md = Some true` and a description of the IR
-we support. For every function in that module we must produce the
-plan, allocation, assembly, calling interface and certificate, and
-prove the checker accepts. The [safety theorem](../rocq/backend/Amd64EmitSafety.v#certified_safe)
+we support. We must produce the compiler's ordinary output and
+a certificate that passes a sound checker. The [safety theorem](../rocq/backend/Amd64EmitSafety.v#certified_safe_by)
 then applies under the usual caller and runtime assumptions.
 
-We first [met that target](../rocq/backend/Amd64EmitGuardExample.v#relay_certified)
-for the relay function by computation. We then let the number of
-instructions vary. That made us prove what the register allocator
-does, how each store uses the earlier check and where every branch
-lands.
+We first [met the target](../rocq/backend/Amd64EmitGuardExample.v#relay_certified)
+for one function by computation. Then we let the number of
+instructions vary. Each new loop still needed a proof of which
+registers the allocator selected.
+
+The [instruction rule](../rocq/backend/Amd64WordSubset.v#supported_inst)
+lets the graph vary too. We use the [facts at block entry](../rocq/backend/Amd64WordSubset.v#validated_entries)
+and [liveness](../rocq/backend/Amd64EmitAllocation.v#allocation_agrees)
+to tell the checker what must be true before each line.
+
+If a check ends a block, we can [learn its result on the edge](../rocq/backend/Amd64AuditArrival.v#arrive_with)
+into the next label. In the [branching loop](../rocq/backend/Amd64WordFileExamples.v#permission_before_label)
+that one change lets the checker accept the original code. It
+still rejects the out-of-range store.
 
 ## Who inserts the checks?
 
