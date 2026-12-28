@@ -14,6 +14,7 @@ From Backend Require Import SelectInstall SelectHomes Amd64NativeHeap.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight LocatedCuts.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU
   SelectTyped SelectBranch SelectGoto SelectPhi.
+From Backend Require SelectRoutes SelectFused EmitOps Amd64EmitFusion.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -216,9 +217,31 @@ Definition fam_phi x := match action x with
     | _ => false end
   | _ => false end.
 
+Definition checked_edge x eb t tag := simple_edge x eb t tag || match t with
+  | To l => match find_block l (fn_blocks (fn x)) with
+    | Some b => let pm := placement_of x in let rc := context x in let p := eb_label eb in
+        SelectPhi.complete pm rc p (b_phis b) &&
+        SelectGoto.checked_moves (SelectPhi.moves_for pm rc p (b_phis b)) (redge_moves rc p t tag)
+    | None => false end
+  | _ => false end.
+
+Definition fused_ok x n eb cc half q y t f :=
+  match EmitOps.cond_code cc, nm_find q (rc_reg (context x)), SelectCompare.rhs (context x) half y with
+  | Some _,Some _,Some _ => let k := SelectCompare.int_class half in
+      SelectFused.hidden_result (placement_of x) (fn_blocks (fn x)) n && integer_source x k (Tmp q) &&
+      integer_source x k y && checked_edge x eb t "t" && checked_edge x eb f "f" && SelectFused.no_calls x
+  | _,_,_ => false end.
+
+Definition fam_fused x := match action x with
+  | Terminator n eb => match eb_jump eb with
+    | EJumpCmp cc W (Tmp q) y t f => fused_ok x n eb cc true q y t f
+    | EJumpCmp cc L (Tmp q) y t f => fused_ok x n eb cc false q y t f
+    | _ => false end
+  | _ => false end.
+
 Definition family x := fam_entry x || fam_return x || fam_flight x || fam_copy x || fam_jump x || fam_branch x || fam_phi x ||
   SelectCompare.fam_compare x || SelectExtend.fam_extend x || SelectArith.fam_add x || SelectALU.fam_alu x ||
-  SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || fam_silent x.
+  SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || fam_fused x || fam_silent x.
 
 (** ## Entering the first block
 
@@ -307,7 +330,7 @@ Proof.
   assert (Ok : entry_ok f pl rc = true).
   { pose proof (checked _ _ _ All X) as H. unfold family in H. cbn [fam_entry fam_return fam_flight fam_copy fam_jump
       SelectCompare.fam_compare SelectExtend.fam_extend SelectArith.fam_add SelectALU.fam_alu SelectCount.fam_shift
-      SelectMemoryALU.fam_spill SelectCompare.let_family action fn lowered context] in H.
+      SelectMemoryALU.fam_spill fam_fused SelectCompare.let_family action fn lowered context] in H.
     now rewrite !orb_false_r in H. }
   assert (Symbols : symbol_lines (entry_plan f pl) (rc_cx rc) = symbol_lines pl (rc_cx rc)).
   { unfold entry_plan,share_param_lowers. destruct (shared_flights f); reflexivity. }
@@ -1196,6 +1219,149 @@ Proof.
   unfold edge_name in Label. rewrite Label in Target. injection Target as Eq. subst target.
   eapply skip_label; eassumption.
 Qed.
+
+(** A direct arm uses the original store. A scheduled arm first
+    changes the homes of its phi results. Both arms hand control to
+    the first instruction after the target label. *)
+Lemma checked_arm x eb t tag base stop next c curr pc u :
+  In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) -> checked_edge x eb t tag = true ->
+  rel c curr pc u -> (forall j, (base < j < stop)%nat -> cuts os md j = false) ->
+  (forall j, label_pc (output_lines os) (edge_name (context x) t) = Some j -> to_next t next = true ->
+    cuts os md stop = false /\ nth_error (output_lines os) stop = Some (label (edge_name (context x) t)) /\ j = S stop) ->
+  exists j, label_pc (output_lines os) (edge_name (context x) t) = Some j /\
+    forall st locals m fuel v, let entry := enter_at (fn x) st locals (eb_label eb) t m fuel in
+    fuel < 0 -> (local_objects (fn x) = [] -> locals = []) -> lreachable ge lo curr entry ->
+    represents md (call_machine c) entry v -> private_effect (call_machine c) curr u entry v ->
+    SelectRoutes.arm a hs ge lo (cuts os md) (rep os md rel) c entry base stop v
+      (redge_moves (context x) (eb_label eb) t tag) (edge_name (context x) t) j (to_next t next).
+Proof.
+  intros X Listed Ok [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots] Inside Fall.
+  assert (Reached : forall e, lreachable ge lo curr e -> reached md ge c e).
+  { intros e Steps. exists z,init,first. split; [exact Zneg|]. split; [exact Start|]. eapply rt_trans; eassumption. }
+  apply orb_true_iff in Ok as [Simple|Moves].
+  - pose proof Simple as Check. unfold simple_edge in Check. destruct (find_block _ _) as [b|] eqn:Found; [|discriminate].
+    destruct (SelectPhi.target_site os md Unique x _ b X Listed Found) as (j & _ & _ & Label & _).
+    exists j. split; [exact Label|]. intros st locals m fuel v entry Neg Objects Reach State Effect.
+    destruct (landing x eb t tag st locals m fuel X Listed Simple Neg Objects)
+      as (Empty & dst & out & D & Steps & Cut & Site & Frame & New & Keep).
+    change (label_pc (output_lines os) (edge_name (context x) t) = Some j) in Label. rewrite Label in D. injection D as <-.
+    specialize (Steps c Ready (Reached entry Reach)).
+    assert (Done : run c (cuts os md j) out j v).
+    { rewrite Cut. apply leaf. split; [exact Site|]. constructor; try assumption.
+      - apply Reached. eapply rt_trans; eassumption.
+      - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
+      - apply running; [exact Frame|now apply New].
+      - eapply private_roots; [exact Ready|exact Roots|now apply Keep]. }
+    rewrite Empty. split; [exact Label|]. split; [intro; now exists out|].
+    intros k skip Begin Taken Here Bound. rewrite Nat.add_0_r in Bound. exists entry. split; [apply rt_refl|].
+    destruct skip.
+    + destruct (Fall j Label (Taken eq_refl)) as (Open & At & Eq). subst k j. rewrite Open. eapply cross_label; eassumption.
+    + rewrite (Inside k ltac:(lia)). destruct (SelectRoutes.placed_cons _ _ _ _ Here) as [At _].
+      eapply line_rule; [exact At| |].
+      * exists (Basic (Amd64AuditDecode.Jump None (edge_name (context x) t))). split; [reflexivity|].
+        intros p size need Touch. rewrite file_attempted_basic in Touch. discriminate.
+      * intro h. assert (GoTo : file_step a h k (ins0 "jmp" [sym (edge_name (context x) t)]) v = Some (Go j,v)).
+        { change (option_map (fun dst => (Go dst,v)) (label_pc (output_lines os) (edge_name (context x) t)) = Some (Go j,v)).
+          now rewrite Label. }
+        unfold ins0 in GoTo. rewrite GoTo. now exists out.
+  - destruct t as [dst|]; [|discriminate]. destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
+    apply andb_true_iff in Moves as [Complete Check].
+    destruct (SelectPhi.target_site os md Unique x dst target X Listed Found)
+      as (j & locs & rest & Label & Boundary & Insts & Skip & Next).
+    exists j. split; [exact Label|]. intros st locals m fuel v entry Neg Objects Reach State Effect.
+    eapply SelectRoutes.move_arm; [exact Label|exact Check|exact Inside|apply Fall; exact Label|].
+    intros last Same Sim. unfold SelectGoto.checked_moves in Check. apply andb_true_iff in Check as [Check _].
+    apply andb_true_iff in Check as [Independent _].
+    destruct (SelectPhi.phi_enter w md ge c x st locals (eb_label eb) dst m fuel target v last Valid SimpleModule ReadsKept Environment
+      Ready X Neg Found Complete Independent (Reached entry Reach) State Same Sim) as [Enter New].
+    set (after := SelectPhi.after_moves st v (SelectPhi.moves_for (placement_of x) (context x) (eb_label eb) (b_phis target))).
+    set (out := at_inst (fn x) after locals dst rest (b_jump target) m (fuel-1)).
+    assert (Steps : lreachable ge lo entry out).
+    { eapply rt_trans; [exact Enter|]. rewrite Insts. now apply skip_locations. }
+    exists out. split; [exact Steps|]. rewrite Boundary. apply leaf. split; [now apply Next|]. constructor; try assumption.
+    + apply Reached. eapply rt_trans; eassumption.
+    + unfold backed. rewrite (proj1 (proj2 Same)),(proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
+    + apply running; [|exact New]. split; [reflexivity|]. split; [exact Objects|]. split; [reflexivity|].
+      split; [change (fuel-1 < 0); lia|intros; discriminate].
+    + eapply private_roots; [exact Ready|exact Roots|]. destruct Effect as (Mem & CS & Inh & M & Private).
+      split; [exact Mem|]. split; [exact CS|]. split.
+      * intros h cap Cell. apply (Inh h cap). change (after h = CCap cap) in Cell. unfold after,SelectPhi.after_moves in Cell.
+        destruct h; try assumption. destruct (RegsProof.find_pmove_dst _ _) as [mv|]; [destruct (pmv_half mv); discriminate|assumption].
+      * destruct Same as (Bytes & M' & _). split; [congruence|]. intros addr Limit. rewrite Bytes,M'. now apply Private.
+Qed.
+
+Lemma fused_form x : fam_fused x = true -> exists n eb cc half q y t f,
+  action x = Terminator n eb /\ eb_jump eb = EJumpCmp cc (SelectCompare.int_class half) (Tmp q) y t f /\
+  fused_ok x n eb cc half q y t f = true.
+Proof.
+  unfold fam_fused. destruct (action x) as [| | |n eb|]; try discriminate.
+  destruct (eb_jump eb) as [|cc k src y t f|] eqn:Jump; try discriminate.
+  destruct k,src; try discriminate; intro Ok; [exists n,eb,cc,true|exists n,eb,cc,false].
+  all: do 4 eexists; split; [reflexivity|]; split; [exact Jump|exact Ok].
+Qed.
+
+(** The comparison reads both operands before the edge can overwrite
+    either register. The chosen arm receives the ghost result together
+    with the unchanged physical homes. *)
+Theorem fused_run : run_family w md os a ge hs fam_fused.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & Fn & Listed & _).
+  destruct (fused_form _ Ok) as (n & eb & cc & half & q & y & t & f & Act & Jump & Check).
+  unfold fused_ok in Check. destruct (EmitOps.cond_code cc) as [suffix|] eqn:Cond; [|discriminate].
+  destruct (nm_find q _) as [left|] eqn:Left; [|discriminate].
+  destruct (SelectCompare.rhs _ _ _) as [[op src]|] eqn:Right; [|discriminate].
+  rewrite !andb_true_iff in Check. destruct Check as [[[[[Hidden A] B] Yes] No] Calls].
+  destruct (SelectFused.fused_site _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Jump Site Hidden)
+    as (b & gs & d & xs & -> & E & Aligned & Here & Point & Prepared & Ghost & Member).
+  pose proof Inv as [Ready _ _ Reach _ Phase _]. inversion Phase as [fr st pc' u' Frame Load Seed _|l' pc' u' Control State|l' pc' u' r z Resume _ _]; subst.
+  - unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function c)); [discriminate|].
+    injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func (call_function c)); discriminate.
+  - destruct l as [[func st locals doom pt] cs m fuel]. destruct Control as (Doom & Objects & Callers & Neg & _).
+    cbn [lc_frame lc_callers lf_fn lf_at lf_locals lf_doomed] in Fn,Doom,Objects,Callers,Point. subst func doom pt cs.
+    set (cur := at_inst (fn x) st locals (eb_label eb) xs (JBranch (Tmp d) t f) m fuel) in *.
+    destruct (item_facts _ _ X) as (At & _ & Plan & Context & _).
+    assert (Pm : lo_place lo (fn x) = placement_of x).
+    { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Context. }
+    set (k := SelectCompare.int_class half) in *.
+    set (i := Let d W (Cmp cc k) [Tmp q;y]).
+    destruct (SelectFused.skip_prefix ge lo (fn x) st locals (lc_callers cur) (eb_label eb) xs (JBranch (Tmp d) t f)
+      m fuel d W _ _ (or_introl eq_refl) Prepared) as (locs & Empty & Skip).
+    set (atcmp := at_inst (fn x) st locals (eb_label eb) (i::locs) (JBranch (Tmp d) t f) m fuel).
+    assert (Reads : located_operands lo atcmp).
+    { apply (Typed c _ Ready). destruct Reach as (z & init & first & N & Start & Path).
+      exists z,init,first. split; [exact N|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact Skip]. }
+    assert (Input : forall r, In (Tmp r) [Tmp q;y] -> forall reg, nm_find r (rc_reg (context x)) = Some reg ->
+      value_x ge (view (lo_place lo (fn x)) st) k (Tmp r) = Some (WInt (get_reg (width half) (home_register reg) u))).
+    { intros r Use reg Find. assert (Arg : integer_source x k (Tmp r) = true).
+      { destruct Use as [Eq|[Eq|[]]]; [now rewrite <- Eq|now rewrite <- Eq]. }
+      destruct (integer_at x c st locals (eb_label eb) (i::locs) (JBranch (Tmp d) t f) m fuel u half (Tmp r) X Arg
+        (fun v kind off InT Home => free_slot _ _ _ _ _ _ _ _ X Inv eq_refl eq_refl InT (or_introl (eq_sym Home)))
+        ltac:(intros v Eq; injection Eq as <-; apply Amd64EmitFusion.value_names; exact Use) State Reads) as (word & Read & Place).
+      rewrite Find in Place. subst word. unfold k,SelectCompare.int_class. rewrite (Read ge).
+      unfold get_reg. rewrite wrap_narrower by (destruct half; cbn; lia). reflexivity. }
+    set (prefix := rcompare_flags (context x) k (Tmp q) y).
+    assert (Len : List.length prefix = 1%nat) by (eapply SelectFused.compare_length; eassumption).
+    assert (Code : emitted x = prefix ++ rselected_branch (context x) cc t f (eb_label eb) (following (lowered x) n))
+      by (unfold emitted; now rewrite Act,Jump).
+    pose proof (SelectFused.branch_window os md x n eb b gs prefix cc suffix t f Built Unique X Listed Act E Aligned Calls Code
+      ltac:(intro Nil; rewrite Nil in Len; discriminate) Cond) as Window.
+    rewrite Len,Nat.add_1_r in Window. destruct Window as (Open & Inside & Fall).
+    destruct (checked_arm x eb t "t" _ _ _ _ _ _ _ X Listed Yes Inv Inside (Fall t)) as (jt & T & TrueArm).
+    destruct (checked_arm x eb f "f" _ _ _ _ _ _ _ X Listed No Inv Inside (Fall f)) as (jf & F & FalseArm).
+    destruct State as (_ & pl & rc & P & C & Body).
+    change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P. rewrite Plan in P. injection P as <-.
+    change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some rc) in C. rewrite Context in C. injection C as <-.
+    rewrite Code in Here. rewrite <- Pm in Member,Ghost.
+    assert (Names : NoDup (map fst (pm_temps (lo_place lo (fn x))))) by
+      (rewrite Pm; exact (valid_function_temps _ _ Valid (nth_error_In _ _ At))).
+    eapply (SelectFused.compare_route md c a hs ge _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ half cc suffix q y u left op src _ jt jf _
+      Skip Unique Empty Cond Left Right Names Member Ghost Body Input Here Open T F).
+    + intros take last v target Steps New Keep Bytes Map. destruct take; [apply (TrueArm last locals m fuel v Neg Objects Steps)|
+        apply (FalseArm last locals m fuel v Neg Objects Steps)].
+      all: try (split; [reflexivity|]; exists (lowered x),(context x); exact (conj Plan (conj Context New))).
+      all: split; [reflexivity|]; split; [reflexivity|]; split; [exact Keep|]; split; [exact Map|intros; split; congruence].
+  - now elim (fresh_cut _ X).
+Qed.
 End Direct.
 
 Theorem phi_run : plain_module md -> no_dropped_reads md -> program_environment md ge ->
@@ -1398,7 +1564,7 @@ Proof.
   - intros _x c l pc u _ _ Cut Machine [Inv [x [Site Active]]].
     eapply settle_segment with (before:=rep os md rel); [intros last j v _; apply run_silent|].
     pose proof (checked family md x All (proj1 Site)) as H. unfold family in H. rewrite Active,orb_false_r,!orb_true_iff in H.
-    destruct H as [[[[[[[[[[[[H|H]|H]|H]|H]|H]|H]|H]|H]|H]|H]|H]|H].
+    destruct H as [[[[[[[[[[[[[H|H]|H]|H]|H]|H]|H]|H]|H]|H]|H]|H]|H]|H].
     + exact (entry_run x c l pc u H Site Cut Machine Inv).
     + exact (return_run x c l pc u H Site Cut Machine Inv).
     + exact (flight_run x c l pc u H Site Cut Machine Inv).
@@ -1412,6 +1578,7 @@ Proof.
     + exact (SelectALU.run_alu w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectCount.run_shift w md os a ge hs Valid Plain Keep Built Typed free_slot x c l pc u H Site Cut Machine Inv).
     + exact (SelectMemoryALU.run_spill w md os a ge hs Valid Plain Keep Built Typed free_slot x c l pc u H Site Cut Machine Inv).
+    + exact (fused_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
 Qed.
 End Simulation.
 
@@ -1571,6 +1738,34 @@ Proof.
   - vm_compute. reflexivity.
   - exact (proj2 diamond_covered).
   - exists diamond_output. vm_compute. now repeat split.
+Qed.
+
+(** Both arms of this signed comparison assign a different constant.
+    The conditional jump must resolve a label inside the terminator
+    before the chosen move can run. *)
+Definition fork := [IFunc ir_fn{ "export" "fork"(L %"x") -> (RClass W) {
+  @"start": %"bit" : W = (Cmp Slt L) %"x", #3 => br %"bit" ? "yes" : "no";
+  @"yes" [%"a" : W = phi("start" => #7)]: => ret %"a";
+  @"no" [%"b" : W = phi("start" => #11)]: => ret %"b"
+} }].
+
+Example fork_covered : validated fork /\ List.length (filter fam_fused (items fork)) = 1%nat /\ covered family fork.
+Proof.
+  split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity].
+    intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ B.
+    destruct B as [<-|[<-|[<-|[]]]]; [intros [<-|[]]; exact I|intros []|intros []].
+Qed.
+
+Definition fork_output := Eval vm_compute in
+  match force_pieces (module_code_allocated fork) with Some os => os | None => [] end.
+
+Example fork_safe w :
+  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned fork (output_lines fork_output).
+Proof.
+  apply safe; [exact (proj1 fork_covered)|exact (proj2 (proj2 fork_covered))|].
+  exists fork_output. vm_compute. now repeat split.
 Qed.
 
 (** The first block emits no jump. Crossing the next label must

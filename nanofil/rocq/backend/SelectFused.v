@@ -9,8 +9,9 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
   Amd64Labels Amd64File Amd64AllocatedHome Amd64StaticUsesLines Amd64Survives Located LocatedAllocation
   LocatedTyped LocatedNeed Gimso SelectRep SelectFile SelectCompare SelectJump SelectFragment
-  SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler.
-From Backend Require LocatedLive LocatedCuts LocatedBranch Amd64EmitFusion.
+  SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
+  SelectBranch Amd64Compiled.
+From Backend Require LocatedLive LocatedCuts.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -84,13 +85,13 @@ Qed.
     advance the located branch before the conditional jump so that
     both arms can start their moves from a block entry. *)
 Lemma compare_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel
-    half cc suffix n y u left op src next jt jf :
+    half cc suffix n y u left op src next jt jf initial :
   let lo := layout_of md in let pm := lo_place lo fn in
   let i := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
   let l := cursor fn st locals cs b (i::locs) (JBranch (Tmp d) t f) m fuel in
   let lines := rselected_branch rc cc t f b next in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
+  lreachable ge lo initial l -> unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
   nm_find n (rc_reg rc) = Some left -> rhs rc half y = Some (op,src) ->
   NoDup (map fst (pm_temps pm)) -> In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false ->
   body pm rc s st u ->
@@ -99,14 +100,14 @@ Lemma compare_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s
   placed_at code pc (rcompare_flags rc (int_class half) (Tmp n) y ++ lines) -> cut (S pc) = false ->
   label_pc code (edge_name rc t) = Some jt -> label_pc code (edge_name rc f) = Some jf ->
   (forall (take : bool) last v, let target := if take then t else f in
-    lreachable ge lo l (dst target last) -> body pm rc s last v -> inherits st last ->
+    lreachable ge lo initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
     arm a hs ge lo cut inv c (dst target last) (S pc) (S pc + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
       (if take then jt else jf) (to_next target next)) ->
-  segment FileCall.owned FileCall.result a hs ge lo cut inv c false l pc u.
+  segment FileCall.owned FileCall.result a hs ge lo cut inv c false initial pc u.
 Proof.
-  intros lo pm i l lines dst Unique Skip Code Left Right Names Member Ghost Body Input Here Open T F End.
+  intros lo pm i l lines dst Prefix Unique Skip Code Left Right Names Member Ghost Body Input Here Open T F End.
   destruct (direct_rhs rc half y op src ge (view pm st) u Right
     (fun q Eq => Input q (or_intror (or_introl Eq)))) as (Direct & Y & Decode).
   set (cmp := ins "cmp" (class_suffix half) [op;reg (hreg_at left half)]).
@@ -133,8 +134,8 @@ Proof.
   destruct (hidden_let md ge fn st locals cs b locs [] _ m fuel d W _ _ _ rc s u Skip (or_introl eq_refl)
     Names Member Ghost Body Eval) as (last & Path & Read & New & Keep).
   rewrite app_nil_r in Path.
-  assert (Reach : lreachable ge lo l (dst (if take then t else f) last)).
-  { eapply rt_trans; [exact Path|]. now apply branch_bit. }
+  assert (Reach : lreachable ge lo initial (dst (if take then t else f) last)).
+  { eapply rt_trans; [exact Prefix|]. eapply rt_trans; [exact Path|]. now apply branch_bit. }
   exists (dst (if take then t else f) last). split; [exact Reach|].
   specialize (End take last (compare h u) Reach (flags_body _ _ _ _ _ _ _ New) Keep eq_refl eq_refl).
   eapply route; [exact Unique|exact Code|exact Tail|exact T|exact F| |];
@@ -180,4 +181,63 @@ Proof.
       apply andb_true_iff in Check as [Eq Check]. apply name_eqb_true in Eq. subst q. split; [reflexivity|].
       apply existsb_exists in Check as ([r kind] & Member & Test). apply andb_true_iff in Test as [R J].
       cbn [fst snd] in R,J. apply name_eqb_true in R. subst r. destruct kind; try discriminate; exact Member.
+Qed.
+
+(** The conditional jump follows the comparison inside one window.
+    Neither the jump nor the moves may introduce a return address.
+    The last move can fall through the next block's label. *)
+Definition no_calls x := forallb (fun l => match helper_form l with
+  | Ins "call" None [OPlt (LSym _)] => false | _ => true end) (emitted x).
+
+Lemma no_returns os md x : no_calls x = true -> resumes os md x = [].
+Proof.
+  intros Check.
+  destruct (resumes os md x) as [|j rest] eqn:Eq; [reflexivity|].
+  assert (Member : In j (resumes os md x)) by (rewrite Eq; now left).
+  apply numbered_in in Member as (i & l & At & Hit). unfold no_calls in Check.
+  apply forallb_forall with (x:=l) in Check; [|now apply nth_error_In in At].
+  unfold plan_call,local_call in Hit. destruct (helper_form l) as [| |op [suf|] args|]; try contradiction.
+  all: repeat match type of Check with context [match ?v with _ => _ end] => is_var v; destruct v; try discriminate; try contradiction end.
+Qed.
+
+Lemma branch_window os md x n eb b gs prefix cc suffix t f :
+  let next := following (lowered x) n in let rc := context x in
+  let lines := rselected_branch rc cc t f (eb_label eb) next in
+  let pc := (start os x + List.length prefix)%nat in let stop := (pc + List.length lines)%nat in
+  force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  In x (items md) -> listing os (index x) (fn x) (lowered x) rc -> action x = Terminator n eb ->
+  nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
+  no_calls x = true -> emitted x = prefix ++ lines -> prefix <> [] -> cond_code cc = Some suffix ->
+  cuts os md pc = false /\ (forall j, (pc < j < stop)%nat -> cuts os md j = false) /\
+  forall target j, label_pc (output_lines os) (edge_name rc target) = Some j -> to_next target next = true ->
+    cuts os md stop = false /\ nth_error (output_lines os) stop = Some (label (edge_name rc target)) /\ j = S stop.
+Proof.
+  intros next rc lines pc stop Built Unique X Listed Act E Aligned Check Code Nonempty Cond.
+  assert (End : stop = finish os x) by (unfold stop,pc,finish; rewrite Code,length_app; lia).
+  assert (First : (start os x < pc)%nat) by (unfold pc; destruct prefix; [contradiction|cbn; lia]).
+  assert (Last : (pc < stop)%nat).
+  { assert (Neg : exists s, cond_code (negated cc) = Some s) by (destruct cc; try discriminate; eexists; reflexivity).
+    destruct Neg as [s Neg]. unfold stop,lines,rselected_branch,jump_if. rewrite Cond,Neg.
+    destruct (redge_moves _ _ _ _), (redge_moves _ _ _ _), (to_next t next); cbn [andb app List.length]; lia. }
+  pose proof (no_returns os md x Check) as No.
+  assert (Open : forall j, (start os x < j < stop)%nat -> cuts os md j = false).
+  { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
+    unfold window. rewrite No,Nat.sub_diag. now rewrite End in Range. }
+  split; [apply Open; lia|]. split; [intros; apply Open; lia|]. intros target j Label Fall. rewrite End.
+  split; [apply (next_label os md x n eb target Built X Act E Fall); [unfold finish in End; intro Nil; rewrite Nil in End; cbn in End; lia|exact No]|].
+  pose proof (SelectEdges.fallthrough _ _ _ _ _ Listed n b eb gs target Unique E Aligned Fall) as Edge.
+  pose proof Aligned as (Name & _ & _ & Body & _).
+  unfold jump_pc,group_lines,SelectLayout.jump_lines in Edge. rewrite length_app, <- Body,Name in Edge.
+  cbn [List.length] in Edge. rewrite Nat.add_succ_r in Edge. destruct Edge as [At Target].
+  unfold finish,start,emitted. rewrite Act. split; [exact At|]. unfold edge_name in Label.
+  rewrite Label in Target. now injection Target.
+Qed.
+
+Lemma compare_length rc half n y left op src :
+  nm_find n (rc_reg rc) = Some left -> rhs rc half y = Some (op,src) ->
+  List.length (rcompare_flags rc (int_class half) (Tmp n) y) = 1%nat.
+Proof.
+  intros Left Right. destruct half; cbn [int_class rcompare_flags]; rewrite Left; unfold rcompare_with_reg;
+    destruct y; cbn [rhs direct_src_operand] in Right |- *; try discriminate;
+    match type of Right with context [option_map _ ?v] => destruct v end; discriminate || reflexivity.
 Qed.
