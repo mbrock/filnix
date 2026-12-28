@@ -1103,6 +1103,7 @@ LocatedLayoutExamples.v
 LocatedLive.v
 LocatedNeed.v
 LocatedCuts.v
+LocatedEdges.v
 DroppedLimit.v
 LocatedGhost.v
 Gimso.v
