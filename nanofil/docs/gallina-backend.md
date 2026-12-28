@@ -104,6 +104,12 @@ and a check of the memory accesses and result on return. You can
 [change the instructions](https://filnix.org/read-byte/) and compare
 both verdicts with a concrete execution.
 
+For [record updates](lowering.md#how-many-stores-can-share-a-check),
+the safety proof covers an arbitrary list of integer fields. The
+compiler can use one bounds check for the entire list. We prove
+that [lowering and certificate generation succeed](../rocq/backend/Amd64PatchCertificate.v#patches_certified)
+from the validated IR and its shape alone.
+
 ## Try the audit
 
 The following function stores a word and reads it back. Run these

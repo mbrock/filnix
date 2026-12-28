@@ -1,0 +1,13 @@
+<block id="b-2026-12-28-nanofil-overlapping-stores" kind="milestone" actor="Codex" created="2026-12-28T02:08:47Z">
+  <title>One native bounds check can cover any number of integer stores</title>
+  <about path="nanofil/rocq/backend/Amd64PatchCertificate.v"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>We proved that the ordinary AMD64 backend emits safe code for a
+  family of validated IR functions that update a record. The stores
+  can overlap. The proof derives the register assignment, constructs
+  a certificate for both paths and proves that the checker accepts it.</p>
+  <p>We widened a byte store at the end of the record. The checker
+  refused it. Changing just the byte value passed, as a safety proof
+  allows.</p>
+</block>

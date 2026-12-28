@@ -2,8 +2,8 @@
 
 Nanofil can remove a bounds check and still explain why the AMD64
 load has permission. We can check one compilation, or prove that
-every compilation in a family passes the check. We now have a way
-to [combine the two in one function](#can-the-emitter-supply-the-proof).
+every compilation in a family passes the check. We have done the
+latter for [a function with any number of stores](#how-many-stores-can-share-a-check).
 
 [Try changing the load](https://filnix.org/read-byte/). The most
 interesting edit reads a byte from the object header, throws the
@@ -114,25 +114,63 @@ plan, allocation, assembly, calling interface and certificate, and
 prove the checker accepts. The [safety theorem](../rocq/backend/Amd64EmitSafety.v#certified_safe)
 then applies under the usual caller and runtime assumptions.
 
-We [met that target](../rocq/backend/Amd64EmitGuardExample.v#relay_certified)
-for the one relay function by computation. The next experiment
-is to vary the number of word accesses and the allocator’s choices.
-The input class must describe IR alone. It cannot require a successful
-audit, a particular register assignment or an existing permission.
+We first [met that target](../rocq/backend/Amd64EmitGuardExample.v#relay_certified)
+for the relay function by computation. We then let the number of
+instructions vary. That made us prove what the register allocator
+does, how each store uses the earlier check and where every branch
+lands.
 
-The general proof has three jobs.
+## How many stores can share a check?
 
-1. Use IR validation to identify the check that covers each access.
-   Show how the emitted guard establishes the corresponding span.
-2. Use the emitter and [allocation proof](../rocq/backend/RegsProof.v#valid_alloc_sound)
-   to locate each live value and justify the selected instruction.
-   The allocator can spill a value. We have to handle its stack slot
-   or prove why that case cannot arise for the chosen inputs.
-3. Prove that the facts leaving each instruction justify the next
-   one, including every incoming edge at a join. Close the entry,
-   failure and return paths without asking the caller for any table rows.
+Consider a function that fills in a record. It checks a span at
+`p`, writes an eight-byte word there, then writes integer fields
+at constant offsets. The fields can overlap. What happens if
+the last field starts seven bytes into an eight-byte span?
 
-The production compiler still uses its existing audit when requested.
+| Last store | What the IR validator decides |
+| --- | --- |
+| Write a byte at offset seven | The byte fits. |
+| Write two bytes at offset seven | The second byte falls outside the span. |
+| Write two bytes at offset six | Both bytes fit, even if an earlier store wrote them. |
+
+[Rocq proves this rule exactly](../rocq/backend/Amd64PatchValid.v#patch_valid_iff).
+The first word and every field must fit. The function can write any
+list of one-, two-, four- and eight-byte integer literals. The
+[input family](../rocq/backend/Amd64Patch.v#patches) limits the span
+to the largest positive signed 32-bit immediate. A
+[larger check can pass validation](../rocq/backend/Amd64PatchFuse.v#patch_immediate_limit)
+and still fail to compile.
+
+What does [the compiler theorem](../rocq/backend/Amd64PatchCertificate.v#patches_certified)
+add? For every valid input in this family, the ordinary backend
+succeeds and emits assembly for which we can build a complete
+certificate. The [entry theorem](../rocq/backend/Amd64PatchCertificate.v#patches_safe)
+covers every attempted access, including a store whose bytes a
+later store overwrites. It assumes the usual caller layout and
+runtime contract. The pointer can still have a bad address.
+
+Three details make the result useful beyond this example.
+
+1. The proof [derives the choice of `%r10`](../rocq/backend/Amd64PatchAllocate.v#pointer_allocate).
+   [Allocation soundness](../rocq/backend/Amd64PatchLive.v#pointer_reads_agree)
+   tells us what each read means once we have the assignment.
+2. The [guard](../rocq/backend/Amd64EmitBounds.v#full_segment) establishes
+   permission to read the header before it establishes permission
+   to write the payload. A large literal can put a
+   [move](../rocq/backend/Amd64EmitLiteral.v#literal_segment) between
+   the last branch and the first store. The permission survives it.
+3. The [producer](../rocq/backend/Amd64PatchCertificate.v#explain_patch)
+   uses the selected instructions and homes. The
+   [checker](../rocq/backend/Amd64EmitValidate.v#explanation_sound)
+   needs no reason to trust the producer. It checks each edge
+   against the actual listing, including the branches to the
+   [failure handler](../rocq/backend/Amd64PatchPath.v#patch_failure_pc).
+
+The [mutation tests](../rocq/backend/Amd64PatchTests.v#patch_mutations)
+show the limit of this guarantee. Widening the last store past
+the end fails the audit. Changing the value it writes can pass.
+The certificate producer runs in Rocq. The production compiler
+still uses its existing audit when requested.
 
 ## What the compiler theorem covers
 

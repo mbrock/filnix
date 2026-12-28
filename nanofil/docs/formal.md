@@ -20,12 +20,13 @@ enforces that rule?
   [prove that the compiler emits safe code](../rocq/backend/Amd64ByteLowering.v#byte_lowering).
   We also prove which byte it reads, what it returns and when it
   traps or faults. The proof uses the audit. The compiler can skip it.
-- **A check can justify later native accesses.** For a
-  [three-block function](lowering.md#can-the-emitter-supply-the-proof),
-  we generate a complete certificate from the typed entry. The
-  first store establishes permission for the later loads and store.
-  Proving that every validated function compiles to safe assembly
-  remains open.
+- **One check can cover any number of stores.** For a
+  [family of record updates](lowering.md#how-many-stores-can-share-a-check),
+  IR validation suffices to prove that compilation succeeds and
+  [the emitted assembly is safe](../rocq/backend/Amd64PatchCertificate.v#patches_safe).
+  The proof derives the register assignment and constructs a
+  certificate for both success and failure. General lowering
+  of validated functions remains open.
 - **The IR can explain a missing check.** The optional
   [IR hints](lowering.md#where-the-ir-helps) let the backend carry
   the validator’s reasoning through register allocation. The checker
