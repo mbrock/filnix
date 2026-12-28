@@ -973,4 +973,5 @@ Amd64RelayBranch.v
 Amd64RelayData.v
 Amd64RelayTrips.v
 Amd64RelayFault.v
+Amd64RelayDenied.v
 Extract.v

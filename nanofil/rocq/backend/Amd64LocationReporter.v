@@ -111,10 +111,13 @@ Qed.
     from the spill slot. The final moves put the address,
     the lower word and the check record in call order. *)
 
-Definition byte_report_arguments w descriptor t :=
-  get_reg S64 RDI t = get_reg S64 RDX (initial w) /\
-  get_reg S64 RSI t = get_reg S64 RCX (initial w) /\
+Definition reported_pointer addr root descriptor t :=
+  get_reg S64 RDI t = addr /\
+  get_reg S64 RSI t = root /\
   get_reg S64 RDX t = wrap S64 descriptor.
+
+Definition byte_report_arguments w :=
+  reported_pointer (get_reg S64 RDX (initial w)) (get_reg S64 RCX (initial w)).
 
 Lemma link_access w s :
   well_placed byte_bounds w -> byte_ready w ->
@@ -127,6 +130,27 @@ Proof.
   rewrite Thread, wrap_small by lia. apply (thread_mapped _ _ _ Ready Map); lia.
 Qed.
 
+Lemma report_pointer addr root rt hs tick pc v descriptor_name descriptor :
+  get_reg S64 RAX v = addr ->
+  get_reg S64 RCX v = root ->
+  symbol_address rt descriptor_name = Some descriptor ->
+  exists t, advances rt hs tick pc
+    [Ordinary (IMov S64 (SReg RAX) RDI);
+     Ordinary (IMov S64 (SReg RCX) RSI);
+     Rip descriptor_name RDX] v t /\ reported_pointer addr root descriptor t.
+Proof.
+  intros Addr Root Descriptor.
+  eapply advance_cons; [reflexivity|]. eapply advance_cons; [reflexivity|].
+  eapply advance_cons; [cbn [audit_step]; rewrite Descriptor; reflexivity|].
+  eexists. split; [reflexivity|]. unfold reported_pointer. repeat split.
+  - rewrite !get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity.
+    cbn [source_value]. rewrite wrap_small by apply get_reg_range. exact Addr.
+  - rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity.
+    cbn [source_value]. rewrite get_set_reg_other by discriminate.
+    rewrite wrap_small by apply get_reg_range. exact Root.
+  - apply get_set_reg_same. reflexivity.
+Qed.
+
 Lemma report_moves w rt hs tick pc v descriptor_name descriptor :
   get_reg S64 RAX v = get_reg S64 RDX (initial w) ->
   get_reg S64 RCX v = get_reg S64 RCX (initial w) ->
@@ -136,16 +160,8 @@ Lemma report_moves w rt hs tick pc v descriptor_name descriptor :
      Ordinary (IMov S64 (SReg RCX) RSI);
      Rip descriptor_name RDX] v t /\ byte_report_arguments w descriptor t.
 Proof.
-  intros Addr Root Descriptor.
-  eapply advance_cons; [reflexivity|]. eapply advance_cons; [reflexivity|].
-  eapply advance_cons; [cbn [audit_step]; rewrite Descriptor; reflexivity|].
-  eexists. split; [reflexivity|]. unfold byte_report_arguments. repeat split.
-  - rewrite !get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity.
-    cbn [source_value]. rewrite wrap_small by apply get_reg_range. exact Addr.
-  - rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity.
-    cbn [source_value]. rewrite get_set_reg_other by discriminate.
-    rewrite wrap_small by apply get_reg_range. exact Root.
-  - apply get_set_reg_same. reflexivity.
+  exact (report_pointer (get_reg S64 RDX (initial w)) (get_reg S64 RCX (initial w))
+    rt hs tick pc v descriptor_name descriptor).
 Qed.
 
 Lemma report_sequence w rt hs tick pc v depth origin_name descriptor_name origin descriptor :

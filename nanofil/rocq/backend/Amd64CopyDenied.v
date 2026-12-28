@@ -28,10 +28,12 @@ Local Open Scope Z_scope.
 
 Definition copy_descriptor n := check_origin_label (cx_name copy_cx) (patch_kind n).
 
-Definition copy_report_ops n :=
+Definition access_report_ops name :=
   [Ordinary (IMov S64 (SReg RAX) RDI);
    Ordinary (IMov S64 (SReg RCX) RSI);
-   Rip (copy_descriptor n) RDX].
+   Rip name RDX].
+
+Definition copy_report_ops n := access_report_ops (copy_descriptor n).
 
 Lemma copy_report_at n ms :
   let pc := (turn_pc ms + 32)%nat in
@@ -43,41 +45,61 @@ Proof.
   - unfold pc. rewrite <- Nat.add_assoc, line_suffix. reflexivity.
 Qed.
 
-Definition copy_denied n code w rt hs :=
-  forall descriptor, symbol_address rt (copy_descriptor n) = Some descriptor ->
+(** We retain the history before the failed
+    check. The reporter consumes the actual
+    checked pointer, which can differ from
+    the original argument. *)
+Definition reported_failure code w rt hs name addr events :=
+  forall descriptor, symbol_address rt name = Some descriptor ->
     exists t tr,
       completes rt hs copy_entry code (initial w) AccessFailure t tr /\
-      byte_report_arguments w descriptor t /\ same_payload w t /\
-      payload_trace code (initial w) tr = [] /\
-      ordered_attempts rt hs copy_entry code (initial w) [].
+      reported_pointer addr (root_word w RCX) descriptor t /\ same_payload w t /\
+      payload_trace code (initial w) tr = events /\
+      ordered_attempts rt hs copy_entry code (initial w) events.
+
+Lemma run_report a code w rt hs name addr events tick pc v :
+  prepared_call a code copy_entry w rt ->
+  unique_labels code = true -> label_pc code copy_entry = Some 5%nat ->
+  walk rt hs code 0 5 (initial w) events tick pc v ->
+  same_payload w v -> get_reg S64 RAX v = addr -> get_reg S64 RCX v = root_word w RCX ->
+  decoded_at code pc (access_report_ops name) ->
+  nth_error code (pc + List.length (access_report_ops name)) = Some report_call ->
+  reported_failure code w rt hs name addr events.
+Proof.
+  intros Call Unique Entry Path Bytes Addr Root Decode Stop descriptor Descriptor.
+  pose proof (walk_arrives _ _ _ _ _ _ _ _ _ _ _ _ Path
+    (ArriveEntry rt hs copy_entry code (initial w) 5 Entry)) as Seen.
+  destruct (report_pointer addr (root_word w RCX) rt hs tick pc v _ _ Addr Root Descriptor)
+    as (t & Run & Args).
+  assert (Aux : Forall (fun op => auxiliary op = true) (access_report_ops name)) by repeat constructor.
+  destruct (prepared_walk _ _ _ _ _ _ _ _ _ _ _ Call Seen Decode Aux Run) as [End Same].
+  destruct (walk_stop _ _ _ _ _ _ _ _ _ _ _ Fail AccessFailure t
+    (walk_after Path End) Stop eq_refl eq_refl eq_refl)
+    as (fuel & tr & Result & Events).
+  assert (Finished : completes rt hs copy_entry code (initial w) AccessFailure t tr).
+  { apply run_completes with fuel. unfold run_loop. now rewrite Unique, Entry. }
+  exists t,tr. split; [exact Finished|]. split; [exact Args|]. split.
+  - exact (payload_then _ _ _ _ Bytes Same).
+  - split; [exact Events|]. rewrite <- Events. exact (proj2 (proj2 (proj2 Finished))).
+Qed.
+
+Definition copy_denied n code w rt hs :=
+  reported_failure code w rt hs (copy_descriptor n) (buffer_base w) [].
 
 Theorem run_copy_denied n ms w rt hs why :
   checked_copy n ms w rt -> copy_linked rt ->
   buffer_check n w = Some (RTrap why) ->
   copy_denied n (copy_listing n ms) w rt hs.
 Proof.
-  intros Checked Linked Denied descriptor Descriptor.
+  intros Checked Linked Denied.
   pose proof (copy_begin n ms w rt hs) as Begin.
   destruct (copy_enter _ _ _ _ hs Checked Linked) as (u & Start & Bytes & _).
   assert (Decision : access_decision (buffer_check n w) = Some false) by now rewrite Denied.
   destruct (copy_test _ _ _ _ _ _ _ _ Checked
     (walk_arrives _ _ _ _ _ _ _ _ _ _ _ _ Start Begin) Decision)
     as (k & v & Test & Data & _ & _ & Addr & Root).
-  pose proof (walk_before Start Test) as Path.
-  pose proof (walk_arrives _ _ _ _ _ _ _ _ _ _ _ _ Path Begin) as Seen.
-  destruct (report_moves w rt hs k (turn_pc ms + 32) v _ _ Addr Root Descriptor)
-    as (t & Run & Args).
   destruct (copy_report_at n ms) as [Decode Stop].
-  assert (Aux : Forall (fun op => auxiliary op = true) (copy_report_ops n)) by repeat constructor.
-  destruct (prepared_walk _ _ _ _ _ _ _ _ _ _ _ (copy_prepared _ _ _ _ Checked)
-    Seen Decode Aux Run) as [End Same].
-  destruct (walk_stop _ _ _ _ _ _ _ _ _ _ _ Fail AccessFailure t
-    (walk_before Path End) Stop eq_refl eq_refl eq_refl)
-    as (fuel & tr & Result & Events).
-  assert (Finished : completes rt hs copy_entry (copy_listing n ms) (initial w) AccessFailure t tr).
-  { apply run_completes with fuel. unfold run_loop.
-    now rewrite copy_unique, (proj1 (copy_at_front n ms)). }
-  exists t,tr. split; [exact Finished|]. split; [exact Args|]. split.
-  - exact (payload_then _ _ _ _ (payload_then _ _ _ _ Bytes Data) Same).
-  - split; [exact Events|]. rewrite <- Events. exact (proj2 (proj2 (proj2 Finished))).
+  exact (run_report _ _ _ _ _ (copy_descriptor n) _ _ _ _ _ (copy_prepared _ _ _ _ Checked)
+    (copy_unique n ms) (proj1 (copy_at_front n ms)) (walk_before Start Test)
+    (payload_then _ _ _ _ Bytes Data) Addr Root Decode Stop).
 Qed.
