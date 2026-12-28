@@ -1,0 +1,129 @@
+(** The address and the [[lower]] meet in RAX and RCX before a
+    heap check. A [[flight]] can add a displacement while moving
+    the address, without ever writing the intermediate pointer. *)
+
+From Stdlib Require Import List String ZArith Bool Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AuditDecodeProof
+  Amd64AuditEffect Amd64AllocatedHome Amd64StaticUsesLines Amd64EmitStack Amd64FlightAdd
+  Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt Amd64File Located LocatedAllocation Gimso SelectRep SelectFile
+  SelectFragment SelectMoves SelectLet Amd64Checks.
+From Backend Require RegsProof.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Definition address_lines rc p delta := match delta with
+  | None => rload rc (Tmp p) L "a"
+  | Some d => rflight_addr_into rc Add (flight_add_args p d) None "rax"
+  end.
+
+Definition displacement (delta : option Z) := match delta with Some d => d | None => 0 end.
+
+Section Setup.
+Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
+
+(** With zero displacement the allocator emits a move. Otherwise
+    the effective address instruction adds the signed immediate. *)
+Lemma address_move rc u p src delta iv :
+  nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
+  let x := get_reg S64 (home_register src) u in
+  moves a c lo l u (address_lines rc p delta) (set_reg S64 RAX (raw_address x (displacement delta)) u).
+Proof.
+  intros Reg Imm x.
+  assert (Copy : moves a c lo l u [ins "mov" "q" [reg (hreg64 src);reg "rax"]]
+    (set_reg S64 RAX (wrap S64 x) u)) by exact (to_scratch a c lo l u false src).
+  assert (Sum : wrap S64 (x + iv) = raw_address x (displacement delta))
+    by exact (RegsProof.imm32_add_mod_sound false x _ _ Imm).
+  rewrite <- Sum. destruct delta as [delta|].
+  2: { cbn [address_lines rload class_half]. rewrite Reg. injection Imm as <-. now rewrite Z.add_0_r. }
+  cbn [displacement] in Imm. cbn [address_lines rflight_addr_into flight_add_args flight_arg_val radd_into].
+  rewrite Reg,Imm. destruct (Z.eqb_spec iv 0) as [->|NZ].
+  - cbn [rload_into]. rewrite Reg,Z.add_0_r. now destruct src.
+  - assert (NotA : String.eqb (hreg64 src) "rax" = false) by (destruct src; reflexivity).
+    rewrite NotA. assert (Fits : fits_signed S32 iv = true).
+    { unfold integer_immediate in Imm. destruct ((_ <=? _) && (_ <=? _)) eqn:B; [|discriminate].
+      apply fits_signed_iff. change (- two31 <= iv < two31). injection Imm as <-.
+      rewrite andb_true_iff, !Z.leb_le in B. lia. }
+    set (addr := mkAddress (home_register src) iv).
+    assert (Decode : audit_decode (ins "lea" "q" [Layout.mem iv (hreg64 src);reg "rax"]) = Some (Lea addr RAX)).
+    { unfold addr. destruct src; lazy -[fits_signed]; now rewrite Fits. }
+    eexists _,_,_. split; [reflexivity|]. split.
+    + exists (Basic (Lea addr RAX)). split.
+      * unfold file_decode. cbn [local_call extra_decode helper_form]. exact (f_equal (option_map Basic) Decode).
+      * intros q n r T. rewrite file_attempted_basic in T. discriminate.
+    + intros h pc. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
+      rewrite (audit_decode_sound rt h _ _ _ Decode). reflexivity.
+Qed.
+
+(** The lower comes from a root slot in the active frame. Its
+    permission still refers to the stack that the caller lent. *)
+Lemma lower_move rc p off u : slot (rc_cx rc) (KLower (KTmp p)) = Some off ->
+  slot_access rc c (lc_mem l) u off S64 Read ->
+  moves a c lo l u (rlower_load rc (Tmp p) "rcx")
+    (set_reg S64 RCX (read_at S64 (bytes u) (get_reg S64 RBP u - off)) u).
+Proof.
+  intros Slot [Ok [_ [Addr [Access Own]]]]. unfold rlower_load, lower_load, slot_load, with_slot. rewrite Slot.
+  eapply decoded_move with (i:=ILoad S64 (mkAddress RBP (-off)) RCX); [auto| | |].
+  - apply decode_stack_load; [exact (slot_disp _ _ _ _ Ok)|reflexivity].
+  - intros q n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
+    rewrite Addr in Touch. now injection Touch as <- <- <-.
+  - intro h. cbn [Amd64Step.step]. now rewrite Addr,Access.
+Qed.
+
+(** The first two instructions only fill scratch registers. The
+    located program can therefore stay at its original pointer use
+    until the check chooses between the payload and the reporter. *)
+Lemma setup_segment rc p src delta iv off u hs ge cut rep pc tail next :
+  nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
+  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c (lc_mem l) u off S64 Read ->
+  let lines := address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx" ++ tail in
+  let x := raw_address (get_reg S64 (home_register src) u) (displacement delta) in
+  let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
+  let v := set_reg S64 RCX lw (set_reg S64 RAX x u) in
+  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  lreachable ge lo l next -> placed_at code pc lines -> tail <> [] ->
+  (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
+  (List.length lines = S (S (List.length tail)) -> placed_at code (S (S pc)) tail ->
+    get_reg S64 RAX v = x -> get_reg S64 RCX v = lw -> run false next (S (S pc)) v) ->
+  run false l pc u.
+Proof.
+  intros Reg Imm Slot Access lines x lw v run Path Here Nonempty Inside Next.
+  set (mid := set_reg S64 RAX x u).
+  assert (BP : get_reg S64 RBP mid = get_reg S64 RBP u) by reflexivity.
+  pose proof (slot_access_after _ _ _ _ mid _ _ _ Access eq_refl eq_refl BP) as Later.
+  destruct (address_move rc u p src delta iv Reg Imm) as (op & suf & args & A & Permit & First).
+  destruct (lower_move _ _ _ _ Slot Later) as (op' & suf' & args' & B & Allow & Second).
+  unfold lines in Here,Next,Inside. rewrite A,B in Here,Next,Inside. cbn [app] in Here,Inside.
+  assert (Pos : (0 < List.length tail)%nat) by (destruct tail; [contradiction|cbn; lia]).
+  cbn [List.length] in Inside.
+  assert (One : cut (S pc) = false) by (apply Inside; lia).
+  assert (Two : cut (S (S pc)) = false) by (apply Inside; lia).
+  destruct (placed_tail _ _ _ _ Here) as [At Rest]. destruct (placed_tail _ _ _ _ Rest) as [At' Tail].
+  eapply line_rule; [exact At|exact Permit|]. intro h. rewrite First. exists l. split; [apply rt_refl|].
+  rewrite One. eapply line_rule; [exact At'|exact Allow|]. intro h'. rewrite Second.
+  exists next. split; [exact Path|]. rewrite Two. apply Next; [reflexivity|exact Tail| |].
+  - unfold v. rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by easy.
+    unfold x, raw_address. apply wrap_wrap.
+  - unfold v. rewrite get_set_reg_same by easy. apply wrap_small,read_at_range.
+Qed.
+End Setup.
+
+(** A guard can clobber RDX and the flags. No allocated home or
+    saved register uses RDX, and all the frame bytes remain intact. *)
+Lemma checked_body pm rc s st u v : check_keeps u v -> body pm rc s st u -> body pm rc s st v.
+Proof.
+  intros [Bytes [_ Reg]] [Homes (BP & SP & Thread & Saved & Words)].
+  assert (Same : forall r, r <> RDX -> get_reg S64 r v = get_reg S64 r u).
+  { intros r Ne. unfold get_reg. now rewrite Reg. }
+  constructor.
+  - intros n k h InT Occ. specialize (Homes _ _ _ InT Occ). destruct h as [r|d|]; [| |exact I].
+    + rewrite Same; [exact Homes|destruct r; discriminate].
+    + unfold contents. rewrite Bytes. exact Homes.
+  - unfold frame, stack. rewrite !Same by discriminate. split; [exact BP|]. split; [exact SP|].
+    split; [exact Thread|]. split.
+    + intros r CS Miss. rewrite Same; [now apply Saved|destruct r; discriminate].
+    + intros addr x Word. rewrite Bytes. now apply Words.
+Qed.

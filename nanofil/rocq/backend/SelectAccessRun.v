@@ -1,0 +1,77 @@
+(** The machine evaluates a pointer and checks it before it touches
+    the payload. A failed [[check]] stops in the shared reporter.
+    A successful check leaves the address in RAX for the access. *)
+
+From Stdlib Require Import List String ZArith Bool Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
+  Amd64File Amd64NativeHeap Amd64Checks Amd64Guarded Amd64AllocatedHome Located
+  SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment Emit
+  Amd64Compiled Amd64StaticUsesLines Amd64Survives Amd64Labels Amd64AuditCompiler
+  Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectReport SelectGuard
+  SelectAccessSetup SelectMoves SelectLet.
+From Backend Require Amd64NativeReuseSetup.
+Import ListNotations.
+Local Open Scope list_scope.
+Local Open Scope nat_scope.
+
+Definition checked_lines rc p delta n r al tail :=
+  address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx"%string ++
+  guard_lines (rc_cx rc) None n r al ++ tail.
+
+Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+    w c first l u K ro arrays p src off delta iv cap n r al pc tail :
+  force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  In x (items md) -> rc_framed (context x) = true ->
+  In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
+  let rc := context x in let cut := cuts os md in
+  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let addr := raw_address (get_reg S64 (home_register src) u) (displacement delta) in
+  let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
+  let lines := checked_lines rc p delta n r al tail in
+  let answer := access_res (lc_mem l) addr cap n r al in
+  retained_on w md c l u K ro arrays -> native_root (lc_mem l) ro lw cap -> (cap = CNone \/ K lw) ->
+  nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
+  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c (lc_mem first) u off S64 Read ->
+  lreachable ge lo first l ->
+  supported_check n al -> tail <> [] -> placed_at (output_lines os) pc lines ->
+  (forall j, pc < j < pc + List.length lines -> cut j = false) ->
+  (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
+    lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why)) ->
+  (forall j t, answer = Some ok -> placed_at (output_lines os) j tail ->
+    j + List.length tail = pc + List.length lines -> bytes t = bytes u -> mapped t = mapped u ->
+    get_reg S64 RAX t = addr -> get_reg S64 RCX t = lw ->
+    (forall pm s st, body pm rc s st u -> body pm rc s st t) -> run false l j t) ->
+  run false first pc u.
+Proof.
+  intros Built Unique X Frame Kind rc cut run addr lw lines answer H Root Live Reg Imm Slot Access Start N Nonempty Here Inside Fail Pass.
+  set (guard := guard_lines (rc_cx rc) None n r al).
+  refine (setup_segment a c lo first rc p src delta iv off u hs ge cut rep pc (guard ++ tail) l
+    Reg Imm Slot Access Start Here _ Inside _); [discriminate|].
+  intros Len Placed A B. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
+  set (v := set_reg S64 RCX lw (set_reg S64 RAX addr u)).
+  change (get_reg S64 RAX v = addr) in A. change (get_reg S64 RCX v = lw) in B.
+  change (List.length lines = S (S (List.length (guard ++ tail)))) in Len. rewrite length_app in Len.
+  rewrite <- B in Root,Live. unfold answer in Pass,Fail. rewrite <- A in Pass,Fail.
+  refine (guard_segment a c lo l hs ge cut rep w md u K ro arrays v cap (rc_cx rc) n r al _
+    H eq_refl eq_refl Root Live N Guard _ _ _).
+  - intros j Bounds. apply Inside. fold guard in Bounds. lia.
+  - intros t Keep Ok. fold guard. rewrite Inside by (assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]); lia).
+    pose proof Keep as (Bytes & Map & Regs).
+    apply Pass; [exact Ok|exact Payload|lia|exact Bytes|exact Map| | |].
+    + unfold get_reg in *. now rewrite Regs by discriminate.
+    + unfold get_reg in *. now rewrite Regs by discriminate.
+    + intros pm s st Body. apply (checked_body _ _ _ _ _ _ Keep).
+      apply scratch_body; [apply scratch_body; auto|auto].
+  - intros t why Keep Bad. destruct (Fail why Bad) as (last & Path & Mem & Final).
+    destruct Keep as (Bytes & Map & Regs).
+    assert (Same : forall r, r <> RDX -> get_reg S64 r t = get_reg S64 r v).
+    { intros z Ne. unfold get_reg. now rewrite Regs. }
+    refine (failure_segment os md x a hs ge lo rep w c l last u t K ro arrays cap n r al why
+      Built Unique X Frame Kind H Map _ _ _ N _ Path Mem Final).
+    + intros q Out. now rewrite Bytes,Map.
+    + rewrite Same by discriminate. exact Root.
+    + rewrite Same by discriminate. exact Live.
+    + rewrite Same by discriminate. exact Bad.
+Qed.
