@@ -4401,6 +4401,45 @@ in
     ];
   }
 
+  {
+    cockpit =
+      let
+        sysroot = pkgs.lib.getDev final.stdenv.cc.libc;
+      in
+      for pkgs.cockpit [
+        # Its python3Packages argument would give it the build machine's
+        # Python, so its bridge landed in python3.14/site-packages while the
+        # fixups and wrapper use the Fil-C 3.12.
+        (arg { inherit (final) python3Packages; })
+        (use (o: {
+          preConfigure = (o.preConfigure or "") + "export PYTHON=${final.python3.interpreter}\n";
+          # Nixpkgs strips and forbids references to the C library's headers;
+          # in Fil-C they are in the sysroot that also holds the dynamic
+          # loader, which every Fil-C program needs
+          fixupPhase = builtins.replaceStrings [ "-t ${sysroot} " ] [ "" ] o.fixupPhase;
+          disallowedRequisites = pkgs.lib.filter (p: toString p != toString sysroot) o.disallowedRequisites;
+          # It runs gdbus-codegen, which it expects from the target GLib; the
+          # build-side GLib's emits code for Fil-C
+          nativeBuildInputs = o.nativeBuildInputs ++ [ (pkgs.lib.getDev final.buildPackages.glib) ];
+          # GType is a pointer in Fil-C: set the signal flag bit with zorptr,
+          # which keeps its capability, as the GTK and mutter ports do
+          postPatch = (o.postPatch or "") + ''
+            sed -i -e '1i #include <stdfil.h>' \
+              -e 's/COCKPIT_TYPE_WEB_REQUEST | G_SIGNAL_TYPE_STATIC_SCOPE/zorptr (COCKPIT_TYPE_WEB_REQUEST, (uintptr_t) G_SIGNAL_TYPE_STATIC_SCOPE)/' \
+              src/ws/cockpitwebserver.c
+            grep -q 'zorptr (COCKPIT_TYPE_WEB_REQUEST' src/ws/cockpitwebserver.c
+          '';
+          # Nixpkgs lists PAM and libsystemd only as build tools, which works
+          # natively but not cross-compiled, where they must be target
+          # libraries
+          buildInputs = o.buildInputs ++ [
+            final.pam
+            final.systemdLibs
+          ];
+        }))
+      ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
