@@ -33,6 +33,8 @@ Pizlonate.v
 LivenessRounds.v
 LivenessSweep.v
 LivenessCells.v
+RegsLiveSets.v
+RegsLiveTotal.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
