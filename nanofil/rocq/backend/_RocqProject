@@ -1020,4 +1020,5 @@ Amd64WordControl.v
 Amd64EmitBlocks.v
 Amd64EmitNames.v
 Amd64EmitAgreement.v
+Amd64EmitFunction.v
 Extract.v
