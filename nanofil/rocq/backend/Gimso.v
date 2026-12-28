@@ -101,12 +101,12 @@ Definition recognised (assembly : list line) (pc : nat) : Prop :=
 (** The instruction at a line [amd64_attempts] an access when its memory
     operand names those bytes in the current state. The attempt
     counts even when the instruction would fault. *)
-Definition amd64_attempts (assembly : list line) (pc : nat) (state : machine)
-    (access : memory_access) : Prop :=
+Definition amd64_attempts {runtime assembly} (addrs : line_addresses runtime assembly)
+    (pc : nat) (state : machine) (access : memory_access) : Prop :=
   exists op suffix args effect,
     nth_error assembly pc = Some (Ins op suffix args) /\
     file_decode assembly (Ins op suffix args) = Some effect /\
-    attempted effect state = Some (access_address access, access_size access, access_rights access).
+    file_attempted addrs effect state (access_address access) (access_size access) (access_rights access).
 
 (** The IR [ir_reaches] a configuration when its own semantics steps
     there from the same call. *)
@@ -217,7 +217,7 @@ Definition memory_safe (program : module) (assembly : list line) : Prop :=
     amd64_reaches addrs call pc state ->
     recognised assembly pc /\ amd64_can_step addrs pc state /\
     exists ir, ir_reaches environment call ir /\
-      forall access, amd64_attempts assembly pc state access ->
+      forall access, amd64_attempts addrs pc state access ->
         owns call ir state access \/ capability_permits ir access.
 
 (** Take any validated program in the covered set, however wrong its

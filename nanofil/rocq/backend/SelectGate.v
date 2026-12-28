@@ -176,6 +176,7 @@ Local Ltac run w :=
       lazymatch dec with Some (Basic ?base) =>
         apply (line_rule _ _ a hs ge lo cuts rep (call w) l pc u op z args eq_refl);
         [exists (Basic base); split; [reflexivity|]; intros addr n need Touch;
+          rewrite file_attempted_basic in Touch;
           first [discriminate Touch | injection Touch as <- <- <-; left; unfold FileCall.owned;
             cbn [call call_machine]; unfold stack,tls; simplify w;
             first [left; intuition (try discriminate; lia) | right; left; intuition (try discriminate; lia)]]|

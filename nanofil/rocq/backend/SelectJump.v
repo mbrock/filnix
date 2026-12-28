@@ -23,7 +23,8 @@ Lemma jump_line {rt code} (addrs : addresses rt code) c ge lo post pc l u name l
   fragment addrs c ge lo post [ins0 "jmp" [sym name]] pc l u.
 Proof.
   intros [j Label] Reach End. split.
-  - exists (Basic (Jump None name)). split; [reflexivity|intros; discriminate].
+  - exists (Basic (Jump None name)). split; [reflexivity|].
+    intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. assert (Step : file_step addrs h pc (ins0 "jmp" [sym name]) u = Some (Go j,u)).
     { change (option_map (fun next => (Go next,u)) (label_pc code name) = Some (Go j,u)). now rewrite Label. }
     rewrite Step. exists last. split; [exact Reach|]. right. now exists name.
@@ -82,7 +83,8 @@ Proof.
     by (destruct zero; reflexivity).
   split.
   - exists (Basic (Jump (Some (if zero then CondE else CondNE)) name)).
-    split; [destruct zero; reflexivity|intros; discriminate].
+    split; [destruct zero; reflexivity|].
+    intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. unfold ins0 in Run. rewrite Run. destruct (Bool.eqb (flags u ZF) zero).
     + exists last. split; [tauto|]. right. exists name. tauto.
     + exists last. split; [exact Reach|]. now left.
@@ -121,7 +123,7 @@ Proof.
   - exists (Basic (Ordinary (IBinary BTest S32 (SReg r) r))). split.
     + change (option_map Basic (audit_decode (ins "test" "l" [reg name; reg name])) =
         Some (Basic (Ordinary (IBinary BTest S32 (SReg r) r)))). now rewrite Decode.
-    + intros; discriminate.
+    + intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. set (v := set_flags h (binary_flags BTest S32 (get_reg S32 r u) (get_reg S32 r u)) u).
     assert (Step : file_step addrs h pc (ins "test" "l" [reg name; reg name]) u = Some (Go (S pc),v)).
     { unfold file_step. cbn [ins local_call helper_form is_ret extra_decode].

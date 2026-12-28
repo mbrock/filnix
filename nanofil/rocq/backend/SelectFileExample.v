@@ -223,6 +223,7 @@ Local Ltac run :=
       lazymatch dec with Some ?o =>
         apply (line_rule own res ad hs ge lo cuts rep c l pc u op z args eq_refl);
         [exists o; split; [reflexivity|]; intros addr n need Touch;
+          first [rewrite file_attempted_basic in Touch | rewrite file_attempted_direct in Touch];
           first [discriminate Touch | injection Touch as <- <- <-; access]|
          let h := fresh "h" in intro h;
          lazymatch op with

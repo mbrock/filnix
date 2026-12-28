@@ -49,6 +49,7 @@ Lemma leave_file pc u :
 Proof.
   intros BP Link RA Saved Word v Done. split.
   - exists (Basic Leave). split; [reflexivity|]. intros p n r Touch.
+    rewrite file_attempted_basic in Touch.
     change (Some (wrap S64 (get_reg S64 RBP u + 0),8,Read) = Some (p,n,r)) in Touch.
     rewrite Z.add_0_r in Touch. unfold get_reg in Touch. rewrite wrap_wrap in Touch.
     injection Touch as <- <- <-. left. left. fold (get_reg S64 RBP u). fold s. rewrite BP.
@@ -62,6 +63,7 @@ Proof.
     { unfold v,stack. rewrite get_set_reg_same by easy. apply wrap_wrap. }
     split.
     + exists (Basic Return). split; [reflexivity|]. intros p n r Touch.
+      rewrite file_attempted_basic in Touch.
       change (Some (wrap S64 (stack v + 0),8,Read) = Some (p,n,r)) in Touch.
       rewrite SP, Z.add_0_r in Touch. unfold stack,get_reg in Touch. rewrite wrap_wrap in Touch.
       injection Touch as <- <- <-. left. left. fold (get_reg S64 RSP s). fold (stack s). fold s.
@@ -106,7 +108,8 @@ Lemma success_flag ge post pc u tail :
   fragment addrs c ge lo post (ins "xor" "l" [reg "eax"; reg "eax"] :: tail) pc l u.
 Proof.
   intro Rest. split.
-  - exists (Basic (Ordinary (IBinary BXor S32 (SReg RAX) RAX))). split; [reflexivity|intros; discriminate].
+  - exists (Basic (Ordinary (IBinary BXor S32 (SReg RAX) RAX))). split; [reflexivity|].
+    intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. assert (Run : file_step addrs h pc (ins "xor" "l" [reg "eax";reg "eax"]) u = Some (Go (S pc),cleared h u)).
     { unfold cleared. rewrite <- (Z.lxor_nilpotent (get_reg S32 RAX u)) at 1. reflexivity. }
     rewrite Run. exists l. split; [apply rt_refl|]. left. split; [reflexivity|apply Rest].

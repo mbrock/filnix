@@ -32,7 +32,7 @@ Fixpoint fragment (lines : list line) pc l u : Prop :=
   match lines with
   | [] => post None l u
   | Label (LSym _) :: tail => fragment tail (S pc) l u
-  | (Ins _ _ _ as line) :: tail => permitted FileCall.owned (code:=code) lo c l u line /\
+  | (Ins _ _ _ as line) :: tail => permitted FileCall.owned addrs lo c l u line /\
       forall h, match file_step addrs h pc line u with
       | Some (Go j,v) => exists l', lreachable ge lo l l' /\
           ((j = S pc /\ fragment tail j l' v) \/

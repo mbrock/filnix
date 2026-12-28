@@ -120,7 +120,8 @@ Proof.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
   split.
-  - eexists. split; [exact (proj1 (move_step addrs pc (fun _ => false) half a r u))|intros; discriminate].
+  - eexists. split; [exact (proj1 (move_step addrs pc (fun _ => false) half a r u))|].
+    intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. rewrite (proj2 (move_step addrs pc h half a r u)).
     set (x := get_reg z (home_register a) u).
     set (st' := fun h => match h with HReg q => if hreg_eqb q r then CWord (WInt x) else st h | _ => st h end).

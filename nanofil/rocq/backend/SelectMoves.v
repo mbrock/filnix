@@ -54,7 +54,7 @@ Section Moves.
 Context {rt code} (addrs : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
 
 Definition moves u lines v := exists op suf args, lines = [Ins op suf args] /\
-  permitted FileCall.owned (code:=code) lo c l u (Ins op suf args) /\
+  permitted FileCall.owned addrs lo c l u (Ins op suf args) /\
   forall h pc, file_step addrs h pc (Ins op suf args) u = Some (Go (S pc),v).
 
 Lemma decoded_move u v op suf args i : (op = "mov" \/ op = "movabs") ->
@@ -70,7 +70,7 @@ Proof.
   split.
   - exists (Basic (Ordinary i)). split.
     + unfold file_decode. now rewrite Call, Extra, Normal, Decode.
-    + intros p n r Touch. left. now apply Access.
+    + intros p n r Touch. rewrite file_attempted_basic in Touch. left. now apply Access.
   - intros h pc. unfold file_step.
     rewrite Call, Extra, Ret, Normal.
     rewrite (audit_decode_sound _ _ _ _ _ Decode). cbn [audit_step]. now rewrite Run.

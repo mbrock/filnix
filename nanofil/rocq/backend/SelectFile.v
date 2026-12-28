@@ -21,7 +21,7 @@ Context (ready : function_call -> Prop)
     own storage can justify a local call or return. *)
 Definition permitted s l u line :=
   exists o, file_decode code line = Some o /\
-    forall p n need, attempted o u = Some (p,n,need) ->
+    forall p n need, file_attempted addrs o u p n need ->
       let lf := lc_frame l in
       owned s (lc_mem l) u p n need \/
       (local_call code line = None /\ is_ret line = false /\
