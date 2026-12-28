@@ -986,4 +986,5 @@ Amd64EmitLiveness.v
 Amd64WordSubset.v
 Amd64WordEvidence.v
 Amd64WordSelection.v
+Amd64EmitEdges.v
 Extract.v
