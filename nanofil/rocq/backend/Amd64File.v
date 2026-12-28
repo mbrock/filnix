@@ -11,7 +11,7 @@ From Stdlib Require Import List String ZArith Bool Lia.
 From Backend Require Amd64AuditEffectProof.
 From Nanofil Require Memory.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
-  Amd64Step Amd64Asm Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Amd64AuditDecodeProof.
+  Amd64Step Amd64Asm Amd64Xmm Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Amd64AuditDecodeProof.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -111,7 +111,8 @@ Inductive extra_opcode :=
 | Payload (name : string) (dst : gpr)
 | Indirect (a : address)
 | Report (reason : Memory.reason)
-| ShiftCL (kind : shift_kind) (half : bool) (dst : gpr).
+| ShiftCL (kind : shift_kind) (half : bool) (dst : gpr)
+| Scalar (op : xmm_op).
 
 Definition decode_cl kind suffix src dst :=
   match src, suffix_size suffix with
@@ -142,6 +143,8 @@ Definition extra_decode l :=
   | Ins "call" (Some "q") [OInd (OMem d b)] => option_map Indirect (memory_operand (OMem d b))
   | Ins "call" None [OSym (ELit (LSym name))] | Ins "call" None [OPlt (LSym name)] =>
       option_map Report (reporter_reason name)
+  | Ins "mov" _ _ | Ins "movabs" _ _ | Ins "lea" _ _ => None
+  | Ins op suffix [OReg src; OReg dst] => option_map Scalar (xmm_decode op suffix src dst)
   | _ => None
   end.
 
@@ -195,6 +198,7 @@ Definition enter_local pc dst s :=
     When the destination is the stack pointer itself, the saved word wins. *)
 Definition extra_step h pc op s : option (action * machine) :=
   match op with
+  | Scalar i => Some (Go (S pc), xmm_step i s)
   | ShiftCL kind half dst =>
       match step h (counted_shift kind half dst s) s with
       | Next v => Some (Go (S pc),v)
@@ -334,6 +338,7 @@ Qed.
 Definition attempted o u :=
   match o with
   | Extra (Indirect a) => Some (effective_address a u, 8, Syntax.Read)
+  | Extra (Scalar _) => None
   | Extra (LoadLinked _ _ _) | Extra (Payload _ _) | Extra (Report _) | Extra (ShiftCL _ _ _) => None
   | Extra (PopReg _) => Some (get_reg S64 RSP u, 8, Syntax.Read)
   | Direct _ | Extra (PushReg _) => Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)
@@ -504,6 +509,17 @@ Proof.
   destruct kind, half; eexists; repeat split; reflexivity.
 Qed.
 
+(** These register forms always advance one line without attempting a
+    memory access, including when a conversion produces an indefinite value. *)
+Lemma scalar_progress {rt code} (addrs : addresses rt code) h pc l i s :
+  file_decode code l = Some (Extra (Scalar i)) ->
+  file_step addrs h pc l s = Some (Go (S pc), xmm_step i s) /\
+  attempted (Extra (Scalar i)) s = None /\ bytes (xmm_step i s) = bytes s.
+Proof.
+  intro D. rewrite (extra_decoded addrs h pc l _ s D).
+  split; [reflexivity|]. split; [reflexivity|]. exact (proj1 (xmm_frame i s)).
+Qed.
+
 Local Lemma changed_word b p x q :
   write_at S64 b p x q <> b q -> p <= q < p + 8.
 Proof.
@@ -547,6 +563,7 @@ Proof.
   - intros E. inversion E. subst. now intros H.
   - destruct (shift_progress addrs h pc l _ _ _ s D) as [out [NextShift [_ Same]]].
     rewrite NextShift. intros E. inversion E. subst. rewrite Same. now intros H.
+  - intros E. inversion E. subst. rewrite (proj1 (xmm_frame _ _)). now intros H.
 Qed.
 
 (** A runtime helper can change the caller's mappings and bytes under
@@ -611,6 +628,8 @@ Proof.
         -- eapply changed_word. exact Changed.
       * intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].
       * destruct kind, half; intro E; inversion E; subst; intros _; split; try reflexivity; now intros q H.
+      * intro E. inversion E. subst. intros _. destruct (xmm_frame op u) as [B M].
+        split; [exact M|]. rewrite B. congruence.
     + destruct (audit_decode (helper_form l)) as [i|] eqn:Decode; [|discriminate].
       intro D. injection D as D. subst op. rewrite (audit_decode_sound rt h _ _ u Decode).
       destruct (audit_step rt h i u) as [[a t]|] eqn:Run.

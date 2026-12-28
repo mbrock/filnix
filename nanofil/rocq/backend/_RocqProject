@@ -87,6 +87,7 @@ Amd64Memory.v
 Amd64Machine.v
 Amd64Step.v
 Amd64Asm.v
+Amd64Xmm.v
 Amd64Total.v
 Amd64DivisionCode.v
 Amd64Division.v
