@@ -1,0 +1,305 @@
+(** The fast entry saves the caller's frame pointer and checks the
+    stack limit before it writes the frame. The limit belongs to the
+    thread record, so the first push must leave that record intact. *)
+
+From Stdlib Require Import List String ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode
+  Amd64AuditDecodeProof Amd64AuditEffect Amd64AllocatedHome Amd64StaticUsesLines
+  Amd64AuditInterface Amd64AuditWorld Amd64AuditCompiler Amd64Survives Amd64Compiled
+  Amd64File Located LocatedAllocation Gimso SelectHeap SelectRep SelectFile SelectFragment
+  SelectLayout SelectMoves.
+From Backend Require Amd64EmitSetup.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Definition pushed s := write_at S64 (bytes s) (stack s - 8) (get_reg S64 RBP s).
+
+Record opened rc s u : Prop := {
+  opened_bytes : bytes u = pushed s;
+  opened_map : mapped u = mapped s;
+  opened_bp : get_reg S64 RBP u = stack s - 8;
+  opened_sp : stack u = at_slot s (depth rc);
+  opened_regs : forall r, r <> RBP -> r <> RSP -> get_reg S64 r u = get_reg S64 r s
+}.
+
+Local Ltac simplify w :=
+  unfold effective_address; cbn [bytes mapped set_bytes set_flags set_reg address_base address_displacement];
+  repeat first [rewrite get_set_reg_other by congruence | rewrite get_reg_set_flags |
+    rewrite get_reg_set_bytes | rewrite get_set_reg_same by easy | rewrite wrap_wrap];
+  fold (sp w) (thread w); change (operand_size S64) with 8;
+  repeat match goal with |- context [wrap S64 ?p] =>
+    rewrite (wrap_small S64 p) by (first [apply get_reg_range | apply read_at_range | lia]) end.
+
+Section Entry.
+Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig).
+
+Local Ltac run w op :=
+  lazymatch goal with |- fragment _ _ _ _ _ (Ins ?name ?z ?args :: _) ?pc _ ?u =>
+    split;
+    [exists (Basic op); split; [reflexivity|]; intros addr n need Touch;
+      rewrite file_attempted_basic in Touch;
+      first [discriminate Touch | injection Touch as <- <- <-; left; unfold FileCall.owned;
+        match goal with H : call_machine c = initial w |- _ => rewrite H end; unfold stack,tls; simplify w;
+        first [left; intuition (try discriminate; lia) | right; left; intuition (try discriminate; lia)]]|
+     let h := fresh "h" in intro h; unfold file_step; cbn [local_call extra_decode helper_form is_ret];
+     rewrite (audit_decode_sound rt h (Ins name z args) op u eq_refl);
+     cbn [audit_step Amd64Step.step source_value binary_writes binary_value compare_size compare_flags];
+     try match goal with |- context [if accessible ?sz ?p ?v then _ else _] =>
+       let M := fresh "Mapped" in assert (M : accessible sz p v = true) by
+         (apply all_mapped_spec; intros i Hi; change (0 <= i < 8) in Hi; simplify w;
+          match goal with H : forall p, _ -> mapped (initial w) p = true |- _ => apply H; lia end);
+       rewrite M; clear M end;
+     cbn [advance_file next_pc resume_pc option_map]]
+  end.
+
+Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|].
+
+Lemma setup rc bounds w post tail pc : call_machine c = initial w -> caller bounds w ->
+  stack_depth bounds = depth rc + 8 + 16 -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
+  (forall u, opened rc (initial w) u -> fragment a c ge lo post tail (5 + pc) l u) ->
+  fragment a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l (initial w).
+Proof.
+  intros Initial (Layout & _ & Room & _ & _ & Map) Size Positive Fits Rest.
+  pose proof (stack_extent _ _ Layout) as Range. pose proof (stack_top _ _ Layout).
+  pose proof (thread_top _ _ Layout). pose proof (distinct_areas _ _ Layout) as Apart.
+  rewrite Size in Range, Room, Map, Apart.
+  assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
+  unfold Amd64EmitSetup.setup_lines,ins,ins0. cbn [app]. fold (depth rc).
+  run w Push. stay. simplify w.
+  run w (Ordinary (IMov S64 (SReg RSP) RBP)). stay. simplify w.
+  pose proof (Amd64EmitSetup.decode_reservation _ Fits) as Decode.
+  assert (File : file_decode code (ins "sub" "q" [imm (depth rc);reg "rsp"]) =
+    Some (Basic (Ordinary (IBinary BSub S64 (SImm (depth rc)) RSP)))).
+  { change (file_decode code (ins "sub" "q" [imm (depth rc);reg "rsp"])) with
+      (option_map Basic (audit_decode (ins "sub" "q" [imm (depth rc);reg "rsp"])) ).
+    now rewrite Decode. }
+  split; [eexists; split; [exact File|intros p n r T; rewrite file_attempted_basic in T; discriminate]|]. intro hsub.
+  unfold file_step. cbn [local_call extra_decode helper_form is_ret].
+  rewrite (audit_decode_sound rt hsub _ _ _ Decode). cbn [audit_step Amd64Step.step source_value
+    binary_writes binary_value advance_file next_pc resume_pc option_map]. stay. simplify w.
+  let op := eval vm_compute in (audit_decode (ins "cmp" "q" [reg "rsp";mem thread_stack_limit "rdi"])) in
+  lazymatch op with Some ?base => run w base end. stay. simplify w.
+  run w Overflow.
+  match goal with |- context [if ?condition then _ else _] => assert (Safe : condition = false) end.
+  { unfold condition_holds. erewrite flags_set_flags_defined by reflexivity. simplify w.
+    rewrite Z.add_0_r, read_write_at_apart by (cbn; lia).
+    apply Bool.negb_false_iff, Z.ltb_lt. unfold limit,tls in Room. fold (thread w) in Room. lia. }
+  rewrite Safe. cbn [advance_file next_pc resume_pc option_map]. stay. apply Rest.
+  constructor; try reflexivity; unfold stack,at_slot; intros; simplify w; try reflexivity; lia.
+Qed.
+End Entry.
+
+(** ## The incoming words
+
+    The allocator saves registers with stores, not pushes. It can
+    then use those registers for arguments. We calculate the register
+    and byte updates in order, so a later write to a shared slot
+    supersedes the earlier one. *)
+
+Definition area rc s p n := at_slot s (depth rc) <= p /\ p + n <= stack s.
+
+Definition writable rc s p := area rc s p 8 \/ p = tls s + 16.
+
+Definition readable rc c p n := let s := call_machine c in
+  area rc s p n \/ (p = tls s + 16 /\ n = 8) \/
+  exists i, In (LocStack i) (inputs (call_function c)) /\ p = stack s + 8 + 8*i /\ n <= 8.
+
+(** The shape records only the updates that follow the stack test.
+    The decoder checks each spelling. The proof below supplies all
+    permissions, mapping checks and instruction steps. *)
+Inductive installs (rt : linkage) (rc : rctx) (c : function_call) (done : machine -> Prop)
+    : list line -> machine -> Prop :=
+| installed u : done u -> installs rt rc c done [] u
+| copy_in u suf args z src dst tail :
+    audit_decode (ins "mov" suf args) = Some (Ordinary (IMov z (SReg src) dst)) ->
+    installs rt rc c done tail (set_reg z dst (get_reg z src u) u) ->
+    installs rt rc c done (ins "mov" suf args :: tail) u
+| read_in u suf args z addr dst tail :
+    audit_decode (ins "mov" suf args) = Some (Ordinary (ILoad z addr dst)) ->
+    readable rc c (effective_address addr u) (operand_size z) ->
+    installs rt rc c done tail (set_reg z dst (read_at z (bytes u) (effective_address addr u)) u) ->
+    installs rt rc c done (ins "mov" suf args :: tail) u
+| save_in u args src addr tail :
+    audit_decode (ins "mov" "q" args) = Some (Ordinary (IStore S64 src addr)) ->
+    writable rc (call_machine c) (effective_address addr u) ->
+    installs rt rc c done tail (set_bytes (write_at S64 (bytes u) (effective_address addr u) (get_reg S64 src u)) u) ->
+    installs rt rc c done (ins "mov" "q" args :: tail) u
+| link_in u args addr tail :
+    audit_decode (ins "lea" "q" args) = Some (Lea addr RAX) ->
+    installs rt rc c done tail (set_reg S64 RAX (effective_address addr u) u) ->
+    installs rt rc c done (ins "lea" "q" args :: tail) u
+| origin_in u args name p tail :
+    audit_decode (ins "lea" "q" args) = Some (Rip name RAX) -> symbol_address rt name = Some p ->
+    installs rt rc c done tail (set_reg S64 RAX p u) ->
+    installs rt rc c done (ins "lea" "q" args :: tail) u
+| zero_in u tail :
+    (forall h, installs rt rc c done tail (set_flags h (binary_flags BXor S32 (get_reg S32 RAX u)
+      (get_reg S32 RAX u)) (set_reg S32 RAX 0 u))) ->
+    installs rt rc c done (ins "xor" "l" [reg "eax";reg "eax"] :: tail) u.
+
+Section Transfers.
+Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig)
+  (w : world) (rc : rctx) (bound : call_bounds).
+Let s := call_machine c.
+Hypothesis Initial : s = initial w.
+Hypothesis Call : caller bound w.
+Hypothesis Size : stack_depth bound = depth rc + 8 + 16.
+Hypothesis Inputs : stack_inputs (call_function c) w.
+
+Lemma transfer_access u z p r : mapped u = mapped s ->
+  (match r with Read => readable rc c p (operand_size z) | Write => z = S64 /\ writable rc s p end) ->
+  FileCall.owned c (lc_mem l) u p (operand_size z) r /\ accessible z p u = true.
+Proof.
+  intros Map Allowed. destruct Call as (_ & _ & Room & _ & _ & Back).
+  rewrite Size in Back,Room. unfold accessible. rewrite Map,Initial.
+  unfold FileCall.owned. fold s. unfold readable,writable,area,at_slot in Allowed. fold s in Allowed.
+  rewrite Initial in Allowed |- *. unfold stack,tls in Allowed |- *. fold (sp w) (thread w) in Allowed |- *.
+  destruct r.
+  - destruct Allowed as [H|[[-> N]|(i & Inp & -> & N)]].
+    + split; [left; intuition (try discriminate; lia)|]. apply all_mapped_spec. intros i R. apply Back.
+      unfold operand_size in H. lia.
+    + split; [right; left; intuition (try discriminate; lia)|]. apply all_mapped_spec. intros i R. apply Back.
+      unfold operand_size in N. lia.
+    + split; [right; right; left; split; [reflexivity|exists i; split; [exact Inp|lia]]|].
+      apply all_mapped_spec. intros j R. destruct (Inputs i Inp) as (_ & _ & Word).
+      apply Word. unfold operand_size in N. lia.
+  - destruct Allowed as [-> [H| ->]]; change (operand_size S64) with 8;
+      split; [left; intuition lia| |right; left; intuition lia|]; apply all_mapped_spec; intros i R;
+      change (0 <= i < 8) in R; apply Back; lia.
+Qed.
+
+Definition intact u := mapped u = mapped s /\ heap (objects w) (read_only w) (arrays_of s) u.
+
+Lemma transfer_preserves u p x : intact u -> writable rc s p ->
+  intact (set_bytes (write_at S64 (bytes u) p x) u).
+Proof.
+  intros [Map Heap] Range. split; [exact Map|]. apply (heap_outside _ _ _ _ _ Heap); [reflexivity|].
+  intros q Inside. cbn [bytes set_bytes]. apply write_bytes_outside. cbn.
+  destruct (Z_lt_ge_dec q p); [now left|]. right. destruct (Z_le_gt_dec (p+8) q); [assumption|].
+  destruct Call as (_ & _ & Room & Space & _). rewrite Size in Room. exfalso. apply Inside.
+  rewrite Initial in Range |- *. apply Space. unfold writable,area,at_slot in Range.
+  unfold reserved,stack,tls in *. fold (sp w) (thread w) in *. lia.
+Qed.
+
+Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|].
+Local Ltac keep_registers IH Keep End :=
+  apply IH; [split; [exact (proj1 Keep)|apply (heap_outside _ _ _ _ _ (proj2 Keep)); reflexivity]|exact End].
+
+Lemma incoming_steps done lines u (post : option string -> lconfig -> machine -> Prop) pc : installs rt rc c done lines u -> intact u ->
+  (forall v, done v -> intact v -> post None l v) -> fragment a c ge lo post lines pc l u.
+Proof.
+  intros Steps. revert pc. induction Steps; intros pc Keep End.
+  - now apply End.
+  - destruct (decoded_move a c lo l u (set_reg z dst (get_reg z src u) u) "mov" suf args _ (or_introl eq_refl) H
+      ltac:(intros; discriminate) (fun _ => eq_refl)) as (op & z' & xs & Eq & Safe & Step).
+    injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay. keep_registers IHSteps Keep End.
+  - destruct (transfer_access u z _ Read (proj1 Keep) H0) as [Own Mapped].
+    destruct (decoded_move a c lo l u (set_reg z dst (read_at z (bytes u) (effective_address addr u)) u)
+      "mov" suf args _ (or_introl eq_refl) H
+      ltac:(intros p n r E; injection E as <- <- <-; exact Own)
+      ltac:(intro h; cbn [Amd64Step.step]; now rewrite Mapped)) as (op & z' & xs & Eq & Safe & Step).
+    injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay. keep_registers IHSteps Keep End.
+  - destruct (transfer_access u S64 _ Write (proj1 Keep) (conj eq_refl H0)) as [Own Mapped].
+    destruct (decoded_move a c lo l u (set_bytes (write_at S64 (bytes u) (effective_address addr u) (get_reg S64 src u)) u)
+      "mov" "q" args _ (or_introl eq_refl) H
+      ltac:(intros p n r E; injection E as <- <- <-; exact Own)
+      ltac:(intro h; cbn [Amd64Step.step]; now rewrite Mapped)) as (op & z' & xs & Eq & Safe & Step).
+    injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay.
+    apply IHSteps; [now apply transfer_preserves|exact End].
+  - split.
+    + exists (Basic (Lea addr RAX)). split; [unfold file_decode; cbn [ins local_call extra_decode helper_form]; now rewrite H|].
+      intros p n r T. rewrite file_attempted_basic in T. discriminate.
+    + intro h. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
+      rewrite (audit_decode_sound rt h _ _ _ H). cbn [audit_step advance_file next_pc resume_pc option_map].
+      stay. keep_registers IHSteps Keep End.
+  - split.
+    + exists (Basic (Rip name RAX)). split; [unfold file_decode; cbn [ins local_call extra_decode helper_form]; now rewrite H|].
+      intros q n r T. rewrite file_attempted_basic in T. discriminate.
+    + intro h. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
+      rewrite (audit_decode_sound rt h _ _ _ H). cbn [audit_step]. rewrite H0.
+      cbn [advance_file next_pc resume_pc option_map]. stay. keep_registers IHSteps Keep End.
+  - split.
+    + exists (Basic (Ordinary (IBinary BXor S32 (SReg RAX) RAX))). split; [reflexivity|].
+      intros p n r T. rewrite file_attempted_basic in T. discriminate.
+    + intro h. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
+      rewrite (audit_decode_sound rt h (ins "xor" "l" [reg "eax";reg "eax"])
+        (Ordinary (IBinary BXor S32 (SReg RAX) RAX)) u eq_refl).
+      cbn [audit_step Amd64Step.step source_value binary_writes binary_value advance_file next_pc resume_pc option_map].
+      rewrite Z.lxor_nilpotent. stay. keep_registers (H0 h) Keep End.
+Qed.
+End Transfers.
+
+(** ## The first block
+
+    A register argument of class W has only 32 significant bits. A
+    move to a register clears the high half, but a direct spill saves
+    all 64 bits. We ask for a canonical incoming word only in that case. *)
+
+Definition spill_width rc f w := forall d r x,
+  In (Wf W (SrcSlot (KTmp d)), LocReg r) (combine (Abi.fast_params (fn_params f)) (inputs f)) ->
+  nm_find d (rc_reg rc) = None -> incoming w (LocReg r) = Some x -> wrap S32 x = x.
+
+(** This condition concerns the offsets of saved words alone. The
+    frame link and the origin occupy separate eight-byte words. *)
+Definition saved_layout rc s := forall p x, saved rc s p x ->
+  (at_slot s (depth rc) <= p /\ p + 8 <= stack s + 8 \/ p = tls s + 16) /\
+  (rc_framed rc = true -> p + 8 <= at_slot s (cx_base (rc_cx rc)) + 8 \/
+    at_slot s (cx_base (rc_cx rc)) + 16 <= p).
+
+Definition entry_state f st b m fuel := mkLConfig (mkLFrame f st [] None (Enter (b_label b) None)) [] m fuel.
+
+(** The shape proof checks the destinations of the actual emitted
+    moves. It needs no permission, heap preservation or processor
+    progress premise. The initial store must also load the parameters. *)
+Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge index f pl rc b bs
+    st fuel pc tail spec :
+  let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
+  let l := entry_state f st b (call_memory c) fuel in
+  FileCall.ready md c -> call_function c = f ->
+  function_interface sy f = Some spec -> Abi.lower_function sy f = Some pl ->
+  allocated_context sy f pl = Some rc -> listing outputs index f pl rc -> fn_blocks f = b :: bs ->
+  stack_depth (bounds spec) = depth rc + 8 + 16 -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
+  saved_layout rc s ->
+  rentry_lines rc (entry_plan f pl) = Amd64EmitSetup.setup_lines rc ++ tail ->
+  (forall w, initial w = s -> caller (bounds spec) w -> arguments w (fn_params f) (call_arguments c) (inputs f) ->
+     spill_width rc f w) ->
+  (forall w u, initial w = s -> objects w = call_memory c -> caller (bounds spec) w ->
+    arguments w (fn_params f) (call_arguments c) (inputs f) -> spill_width rc f w -> opened rc s u ->
+    installs rt rc c (fun v => frame rc s v /\ homes (lo_place lo f) rc s (objects w) (read_only w) st v) tail u) ->
+  let end_pc := List.length (head outputs index f pl rc) in
+  nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
+  position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
+  fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ represents md s l v)
+    (rentry_lines rc (entry_plan f pl)) pc l s.
+Proof.
+  intros sy lo s l [(_ & spec' & w & Spec & _ & Mem & Machine & Call & _ & Inputs & Args) _]
+    Fn Interface Plan Context Listing Blocks Size Pos Fits Saved Lines Width Moves end_pc.
+  rewrite Fn in Spec,Args. change (function_interface sy f = Some spec') in Spec.
+  rewrite Interface in Spec. injection Spec as <-. change (s = initial w) in Machine.
+  destruct (prologue_end outputs index f pl rc Listing (lower_aligned sy f pl Plan) b bs Blocks)
+    as [Label Point]. split; [exact Label|]. split; [exact Point|].
+  rewrite Lines, Machine.
+  apply (setup a c ge lo l rc (bounds spec) w _ _ pc Machine Call Size Pos Fits).
+  intros u Open. assert (Start : opened rc s u) by now rewrite Machine.
+  specialize (Moves w u (eq_sym Machine) (eq_sym Mem) Call Args (Width w (eq_sym Machine) Call Args) Start).
+  apply (incoming_steps a c ge lo l w rc (bounds spec) Machine Call Size Inputs _ _ _ _ _ Moves).
+  - split; [exact (opened_map _ _ _ Start)|]. change (heap (objects w) (read_only w) (arrays_of s) u). rewrite Machine.
+    destruct Call as (_ & Data & Room & Space & _). rewrite Size in Room.
+    apply (heap_outside _ _ _ _ _ Data); [exact (opened_map _ _ _ Open)|].
+    intros p Inside. rewrite (opened_bytes _ _ _ Open). unfold pushed. apply write_bytes_outside. cbn.
+    destruct (Z_lt_ge_dec p (sp w - 8)); [now left|]. right. unfold stack. fold (sp w).
+    destruct (Z_le_gt_dec (sp w) p); [lia|]. exfalso. apply Inside,Space. left. unfold stack. fold (sp w). lia.
+  - intros v [Frame Homes] [Map Heap]. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
+    try rewrite <- Machine.
+    split; [reflexivity|]. exists pl,rc,(read_only w). split; [exact Plan|]. split; [exact Context|].
+    change (body (lo_place lo f) rc s (call_memory c) (read_only w) (arrays_of s) st v). rewrite Mem.
+    destruct Call as (_ & _ & Room & Space & _). rewrite Size in Room.
+    assert (Clear : forall p, (at_slot s (depth rc) <= p < stack s + 8 \/ tls s <= p < tls s + 24) ->
+      outside (objects w) (arrays_of s) p).
+    { rewrite Machine. intros p R. apply Space. unfold reserved,at_slot,stack in *. fold (sp w) in *. lia. }
+    constructor; try assumption. intros p x At i R. apply Clear. destruct (proj1 (Saved p x At)); lia.
+Qed.

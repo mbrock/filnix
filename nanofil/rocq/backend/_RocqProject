@@ -1141,5 +1141,6 @@ SelectMoves.v
 SelectShift.v
 SelectJump.v
 SelectReturn.v
+SelectEntry.v
 SelectGate.v
 Extract.v
