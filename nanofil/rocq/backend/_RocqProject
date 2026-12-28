@@ -1176,6 +1176,7 @@ SelectOperands.v
 SelectLet.v
 SelectCompare.v
 SelectExtend.v
+SelectArith.v
 SelectGoto.v
 SelectPhi.v
 Extract.v
