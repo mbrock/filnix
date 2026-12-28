@@ -1077,4 +1077,5 @@ Amd64WordFile.v
 Amd64WordCertificate.v
 Amd64WordPipeline.v
 Amd64WordFileExamples.v
+Amd64Prepare.v
 Extract.v
