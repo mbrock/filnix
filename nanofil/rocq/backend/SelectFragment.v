@@ -195,7 +195,7 @@ Qed.
 Definition private_effect s l u next v :=
   lc_mem next = lc_mem l /\ lc_callers next = lc_callers l /\
   inherits (lf_store (lc_frame l)) (lf_store (lc_frame next)) /\
-  mapped v = mapped u /\ SelectRuntime.private_change s u v.
+  mapped v = mapped u /\ SelectRep.private_change s u v.
 
 Definition private_impl md c {rt code} (a : addresses rt code) ge lo lines l u successor :=
   backed c u -> represents md (call_machine c) l u ->

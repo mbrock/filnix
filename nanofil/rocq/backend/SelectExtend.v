@@ -86,7 +86,7 @@ Proof.
       Some (IContinue (put d (WInt x) (view pm st)) locals m)).
     { unfold i,k,pm in *. destruct half; cbn -[value_x view lo_place] in Input |- *; rewrite Input; reflexivity. }
     destruct (write_result md c ge f pl rc st locals cs b locs rest j m fuel d k (Ext t) [Tmp n] u u dst x Skip Plan Context
-      ltac:(destruct half; auto) Member Unique Home Saved Rep eq_refl eq_refl (fun _ _ H => H)
+      ltac:(destruct half; auto) Member Unique Home Saved Rep eq_refl eq_refl (fun _ H => H)
       ltac:(unfold k, x; destruct half; apply wrap_wrap) Eval) as (next & Path & End).
     exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
 Qed.

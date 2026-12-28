@@ -73,11 +73,11 @@ Proof.
   intros Ready (K & ro & arrays & Old & Cells) (Mem & Callers & Origin & Map & Private).
   destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Old Map Private)
     as [Hist Locks Caches Heap Data Demand].
-  assert (All : SelectRetained.lowers K (lc_mem next) (lf_store (lc_frame next))).
+  assert (All : SelectRetained.lowers K (lc_mem next) ro (lf_store (lc_frame next))).
   { intros h cap At. rewrite Mem. destruct (Origin _ _ At) as [q Q]. exact (Cells _ _ Q). }
   exists K,ro,arrays. split; [constructor; try rewrite Mem; try assumption|exact All].
   intros fr [<-|Caller] n p Need Read.
-  - exact (SelectRetained.lower_read _ _ _ _ _ _ All Read).
+  - exact (SelectRetained.lower_read _ _ _ _ _ _ _ All Read).
   - rewrite Callers in Caller. rewrite Mem. exact (Demand fr (or_intror Caller) n p Need Read).
 Qed.
 

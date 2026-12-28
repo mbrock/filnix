@@ -164,8 +164,8 @@ Proof.
   injection Dest as ->. split; [|exact Saved]. exists d,k. split; [|auto]. apply in_map_iff. now exists (Phi d k pairs).
 Qed.
 
-Lemma phi_input ge pm rc s m ro st u k v src : NoDup (map fst (pm_temps pm)) ->
-  homes pm rc s m ro st u -> (k = W \/ k = L) -> input pm k v = Some src ->
+Lemma phi_input ge pm rc s st u k v src : NoDup (map fst (pm_temps pm)) ->
+  homes pm rc s st u -> (k = W \/ k = L) -> input pm k v = Some src ->
   (forall n, v = Tmp n -> lookup n (view pm st) <> None) ->
   value_x ge (view pm st) k v = Some (WInt (eval_pm_src (fun _ => 0) (pm_mach_env (snapshot u)) (class_eqb k W) src)).
 Proof.
@@ -177,13 +177,13 @@ Proof.
   { rewrite <- X. symmetry. apply view_read; [exact (in_map fst _ _ T)|].
     intros j J. now rewrite (unique_class _ n j k Unique J T). }
   pose proof (proj2 (Homes n k (HReg r) T (or_introl (eq_sym H)))) as Enc.
-  rewrite <- H in Enc. rewrite (integer_read pm st m ro n k x _ K Read Enc) in X.
+  rewrite <- H in Enc. rewrite (integer_read pm st n k x _ K Read Enc) in X.
   destruct K as [->| ->]; [exact (integer_operand ge _ n true _ X)|exact (integer_operand ge _ n false _ X)].
 Qed.
 
-Lemma phi_writes ge pm rc s m ro st u p ps :
+Lemma phi_writes ge pm rc s st u p ps :
   let ms := moves_for pm rc p ps in
-  NoDup (map fst (pm_temps pm)) -> homes pm rc s m ro st u -> complete pm rc p ps = true ->
+  NoDup (map fst (pm_temps pm)) -> homes pm rc s st u -> complete pm rc p ps = true ->
   independent ms = true ->
   (forall d k pairs n, In (Phi d k pairs) ps -> lookup p pairs = Some (Tmp n) -> lookup n (view pm st) <> None) ->
   exists e, phis_env ge ps (Some p) (view pm st) = Some e /\
@@ -210,14 +210,13 @@ Qed.
 
 (** A register permutation leaves the heap and stack alone. The
     destination check also protects every unsaved callee register. *)
-Lemma phi_body pm rc s m ro arrays st u p ps v :
+Lemma phi_body pm rc s st u p ps v :
   let ms := moves_for pm rc p ps in
-  body pm rc s m ro arrays st u -> unchanged u v ->
+  body pm rc s st u -> unchanged u v ->
   (forall r, get_reg S64 (home_register r) v = simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r)) ->
-  body pm rc s m ro arrays (after_moves st u ms) v.
+  body pm rc s (after_moves st u ms) v.
 Proof.
-  intros ms [Heap Homes (BP & SP & TP & Rest & Words) Space Saved] (Bytes & Map & Base & Stack) Sim. constructor.
-  - apply (heap_outside _ _ _ u); [exact Heap|exact Map|now rewrite Bytes].
+  intros ms [Homes (BP & SP & TP & Rest & Words)] (Bytes & Map & Base & Stack) Sim. constructor.
   - intros n k h T H. specialize (Homes n k h T H). destruct h as [r|d|]; [|unfold contents; now rewrite Bytes|exact I].
     split; [exact (proj1 Homes)|]. rewrite Sim. unfold after_moves,simul_pmoves.
     destruct (find_pmove_dst _ _) as [mv|]; [|exact (proj2 Homes)].
@@ -225,8 +224,6 @@ Proof.
   - split; [congruence|]. split; [congruence|]. split; [exact TP|]. split; [|now rewrite Bytes].
     intros r CS Miss. rewrite Sim. unfold simul_pmoves. destruct (find_pmove_dst _ _) as [mv|] eqn:E; [|now apply Rest].
     destruct (proj2 (move_origin _ _ _ _ _ _ E) CS) as [off H]. now elim (Miss off).
-  - exact Space.
-  - exact Saved.
 Qed.
 
 (** We can enter a block as soon as all the edge moves finish. The
@@ -244,15 +241,15 @@ Theorem phi_enter w md ge c x st locals p l m fuel b u v :
   let next := at_inst f (after_moves st u ms) locals l (b_insts b) (b_jump b) m (fuel-1) in
   lreachable ge (layout_of md) (enter_at f st locals p (To l) m fuel) next /\ represents md (call_machine c) next v.
 Proof.
-  intros f rc pm ms V Plain Reads Env Ready X Neg Found All Check Reach (_ & pl & r & ro & Plan & Ctx & Body) Same Sim next.
+  intros f rc pm ms V Plain Reads Env Ready X Neg Found All Check Reach (_ & pl & r & Plan & Ctx & Body) Same Sim next.
   destruct (item_facts _ _ X) as (At & _ & P & R & _). fold f in P,R,At. fold rc in R.
   change (lower_function (module_symbols md) f = Some pl) in Plan. rewrite P in Plan. injection Plan as <-.
   change (allocated_context (module_symbols md) f (lowered x) = Some r) in Ctx. rewrite R in Ctx. injection Ctx as <-.
   assert (Home : function_placement (module_symbols md) f = pm) by (unfold function_placement; now rewrite P,R).
-  change (body (function_placement (module_symbols md) f) rc (call_machine c) m ro (arrays_of (call_machine c)) st u) in Body.
+  change (body (function_placement (module_symbols md) f) rc (call_machine c) st u) in Body.
   rewrite Home in Body.
   assert (Unique : NoDup (map fst (pm_temps pm))) by (apply (valid_function_temps md f V); eapply nth_error_In; exact At).
-  destruct (phi_writes ge pm rc _ _ _ _ _ p _ Unique (body_homes _ _ _ _ _ _ _ _ Body) All Check) as (e & Phis & Writes).
+  destruct (phi_writes ge pm rc _ _ _ p _ Unique (body_homes _ _ _ _ _ Body) All Check) as (e & Phis & Writes).
   - intros d k pairs n Member Pair. rewrite <- Home. exact (phi_read w md ge c f st locals l p m fuel b d k pairs n
       V Plain Reads Env Ready Reach Found Member Pair).
   - split.
@@ -262,9 +259,9 @@ Proof.
       * apply step_next. cbn -[find_block view phis_env function_placement].
         rewrite (proj2 (Z.eqb_neq fuel 0) ltac:(lia)),Found. cbn -[view phis_env function_placement]. now rewrite Home,Phis.
       * cbn -[find_block view function_placement]. rewrite Found. cbn -[view function_placement]. now rewrite Home.
-    + split; [reflexivity|]. exists (lowered x),rc,ro. split; [exact P|]. split; [exact R|].
-      change (body (function_placement (module_symbols md) f) rc (call_machine c) m ro (arrays_of (call_machine c)) (after_moves st u ms) v).
-      rewrite Home. exact (phi_body pm rc _ _ _ _ st u p (b_phis b) v Body Same Sim).
+    + split; [reflexivity|]. exists (lowered x),rc. split; [exact P|]. split; [exact R|].
+      change (body (function_placement (module_symbols md) f) rc (call_machine c) (after_moves st u ms) v).
+      rewrite Home. exact (phi_body pm rc _ st u p (b_phis b) v Body Same Sim).
 Qed.
 
 (** ## The last line of an edge

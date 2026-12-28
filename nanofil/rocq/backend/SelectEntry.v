@@ -74,9 +74,9 @@ Lemma setup rc bounds w post tail pc pre : call_machine c = initial w -> caller 
   (forall u, opened rc pre u -> fragment a c ge lo post tail (5 + pc) l u) ->
   fragment a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l pre.
 Proof.
-  intros Initial (Layout & _ & Room & _ & _ & Map) Size Positive Fits (Bytes & M & SP & BP & DI) Rest.
-  pose proof (stack_extent _ _ Layout) as Range. pose proof (stack_top _ _ Layout).
-  pose proof (thread_top _ _ Layout). pose proof (distinct_areas _ _ Layout) as Apart.
+  intros Initial (Layout & _ & Room & _ & Map) Size Positive Fits (Bytes & M & SP & BP & DI) Rest.
+  pose proof (call_extent _ _ Layout) as Range. pose proof (call_top _ _ Layout).
+  pose proof (call_thread_top _ _ Layout). pose proof (call_apart _ _ Layout) as Apart.
   rewrite Size in Range, Room, Map, Apart.
   assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
   unfold Amd64EmitSetup.setup_lines,ins,ins0. cbn [app]. fold (depth rc).
@@ -165,7 +165,7 @@ Lemma transfer_access u z p r : mapped u = mapped s ->
   (match r with Read => readable rc c p (operand_size z) | Write => z = S64 /\ writable rc s p end) ->
   FileCall.owned c (lc_mem l) u p (operand_size z) r /\ accessible z p u = true.
 Proof.
-  intros Map Allowed. destruct Call as (_ & _ & Room & _ & _ & Back).
+  intros Map Allowed. destruct Call as (_ & _ & Room & _ & Back).
   rewrite Size in Back,Room. unfold accessible. rewrite Map,Initial.
   unfold FileCall.owned. fold s. unfold readable,writable,area,at_slot in Allowed. fold s in Allowed.
   rewrite Initial in Allowed |- *. unfold stack,tls in Allowed |- *. fold (sp w) (thread w) in Allowed |- *.
@@ -183,58 +183,44 @@ Proof.
       change (0 <= i < 8) in R; apply Back; lia.
 Qed.
 
-Definition intact u := mapped u = mapped s /\ heap (objects w) (read_only w) (arrays_of s) u.
-
-Lemma transfer_preserves u p x : intact u -> writable rc s p ->
-  intact (set_bytes (write_at S64 (bytes u) p x) u).
-Proof.
-  intros [Map Heap] Range. split; [exact Map|]. apply (heap_outside _ _ _ _ _ Heap); [reflexivity|].
-  intros q Inside. cbn [bytes set_bytes]. apply write_bytes_outside. cbn.
-  destruct (Z_lt_ge_dec q p); [now left|]. right. destruct (Z_le_gt_dec (p+8) q); [assumption|].
-  destruct Call as (_ & _ & Room & Space & _). rewrite Size in Room. exfalso. apply Inside.
-  rewrite Initial in Range |- *. apply Space. unfold writable,area,at_slot in Range.
-  unfold reserved,stack,tls in *. fold (sp w) (thread w) in *. lia.
-Qed.
 
 Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|].
-Local Ltac keep_registers IH Keep End :=
-  apply IH; [split; [exact (proj1 Keep)|apply (heap_outside _ _ _ _ _ (proj2 Keep)); reflexivity]|exact End].
 
-Lemma incoming_steps done lines u (post : option target -> lconfig -> machine -> Prop) pc : installs rt rc c done lines u -> intact u ->
-  (forall v, done v -> intact v -> post None l v) -> fragment a c ge lo post lines pc l u.
+Lemma incoming_steps done lines u (post : option target -> lconfig -> machine -> Prop) pc : installs rt rc c done lines u -> mapped u = mapped s ->
+  (forall v, done v -> mapped v = mapped s -> post None l v) -> fragment a c ge lo post lines pc l u.
 Proof.
   intros Steps. revert pc. induction Steps; intros pc Keep End.
   - now apply End.
   - destruct (decoded_move a c lo l u (set_reg z dst (get_reg z src u) u) "mov" suf args _ (or_introl eq_refl) H
       ltac:(intros; discriminate) (fun _ => eq_refl)) as (op & z' & xs & Eq & Safe & Step).
-    injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay. keep_registers IHSteps Keep End.
-  - destruct (transfer_access u z _ Read (proj1 Keep) H0) as [Own Mapped].
+    injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay. apply IHSteps; [exact Keep|exact End].
+  - destruct (transfer_access u z _ Read Keep H0) as [Own Mapped].
     destruct (decoded_move a c lo l u (set_reg z dst (read_at z (bytes u) (effective_address addr u)) u)
       "mov" suf args _ (or_introl eq_refl) H
       ltac:(intros p n r E; injection E as <- <- <-; exact Own)
       ltac:(intro h; cbn [Amd64Step.step]; now rewrite Mapped)) as (op & z' & xs & Eq & Safe & Step).
-    injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay. keep_registers IHSteps Keep End.
-  - destruct (transfer_access u S64 _ Write (proj1 Keep) (conj eq_refl H0)) as [Own Mapped].
+    injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay. apply IHSteps; [exact Keep|exact End].
+  - destruct (transfer_access u S64 _ Write Keep (conj eq_refl H0)) as [Own Mapped].
     destruct (decoded_move a c lo l u (set_bytes (write_at S64 (bytes u) (effective_address addr u) (get_reg S64 src u)) u)
       "mov" "q" args _ (or_introl eq_refl) H
       ltac:(intros p n r E; injection E as <- <- <-; exact Own)
       ltac:(intro h; cbn [Amd64Step.step]; now rewrite Mapped)) as (op & z' & xs & Eq & Safe & Step).
     injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay.
-    apply IHSteps; [now apply transfer_preserves|exact End].
+    apply IHSteps; [exact Keep|exact End].
   - split.
     + exists (Basic (Lea addr RAX)). split.
       { unfold file_decode. rewrite (audited_lea_excludes_extra _ _ H). cbn [ins local_call helper_form]. now rewrite H. }
       intros p n r T. rewrite file_attempted_basic in T. discriminate.
     + intro h. unfold file_step. rewrite (audited_lea_excludes_extra _ _ H). cbn [ins local_call helper_form is_ret].
       rewrite (audit_decode_sound rt h _ _ _ H). cbn [audit_step advance_file next_pc resume_pc option_map].
-      stay. keep_registers IHSteps Keep End.
+      stay. apply IHSteps; [exact Keep|exact End].
   - split.
     + exists (Basic (Rip name RAX)). split.
       { unfold file_decode. rewrite (audited_lea_excludes_extra _ _ H). cbn [ins local_call helper_form]. now rewrite H. }
       intros q n r T. rewrite file_attempted_basic in T. discriminate.
     + intro h. unfold file_step. rewrite (audited_lea_excludes_extra _ _ H). cbn [ins local_call helper_form is_ret].
       rewrite (audit_decode_sound rt h _ _ _ H). cbn [audit_step]. rewrite H0.
-      cbn [advance_file next_pc resume_pc option_map]. stay. keep_registers IHSteps Keep End.
+      cbn [advance_file next_pc resume_pc option_map]. stay. apply IHSteps; [exact Keep|exact End].
   - split.
     + exists (Basic (Ordinary (IBinary BXor S32 (SReg RAX) RAX))). split; [reflexivity|].
       intros p n r T. rewrite file_attempted_basic in T. discriminate.
@@ -242,7 +228,7 @@ Proof.
       rewrite (audit_decode_sound rt h (ins "xor" "l" [reg "eax";reg "eax"])
         (Ordinary (IBinary BXor S32 (SReg RAX) RAX)) u eq_refl).
       cbn [audit_step Amd64Step.step source_value binary_writes binary_value advance_file next_pc resume_pc option_map].
-      rewrite Z.lxor_nilpotent. stay. keep_registers (H0 h) Keep End.
+      rewrite Z.lxor_nilpotent. stay. apply (H0 h); [exact Keep|exact End].
 Qed.
 End Transfers.
 
@@ -298,7 +284,7 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
   rentry_lines rc (entry_plan f pl) = Amd64EmitSetup.setup_lines rc ++ tail ->
   (forall w u, initial w = s -> objects w = call_memory c -> caller (bounds spec) w ->
     arguments w (fn_params f) (call_arguments c) (inputs f) -> opened rc pre u ->
-    installs rt rc c (fun v => frame rc s v /\ homes (lo_place lo f) rc s (objects w) (read_only w) st v) tail u) ->
+    installs rt rc c (fun v => frame rc s v /\ homes (lo_place lo f) rc s st v) tail u) ->
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
   position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
@@ -323,19 +309,9 @@ Proof.
   { intros p High _. rewrite Push. unfold pushed. apply write_bytes_outside. cbn. unfold at_slot in Low. lia. }
   apply preserve_caller in Moves; [|exact Low|exact Keep].
   apply (incoming_steps a c ge lo l w rc (bounds spec) Machine Call Size Inputs _ _ _ _ _ Moves).
-  - split; [exact Mapped|]. change (heap (objects w) (read_only w) (arrays_of s) u). rewrite Machine in Push,Mapped |- *.
-    destruct Call as (_ & Data & Room & Space & _). rewrite Size in Room.
-    apply (heap_outside _ _ _ _ _ Data); [exact Mapped|].
-    intros p Inside. rewrite Push. unfold pushed. apply write_bytes_outside. cbn.
-    destruct (Z_lt_ge_dec p (sp w - 8)); [now left|]. right. unfold stack. fold (sp w).
-    destruct (Z_le_gt_dec (sp w) p); [lia|]. exfalso. apply Inside,Space. left. unfold stack. fold (sp w). lia.
-  - intros v [[Frame Homes] Private] [Map Heap]. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
+  - exact Mapped.
+  - intros v [[Frame Homes] Private] Map. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
     try rewrite <- Machine.
-    split; [exact Private|]. exists pl,rc,(read_only w). split; [exact Plan|]. split; [exact Context|].
-    change (body (lo_place lo f) rc s (call_memory c) (read_only w) (arrays_of s) st v). rewrite Mem.
-    destruct Call as (_ & _ & Room & Space & _). rewrite Size in Room.
-    assert (Clear : forall p, (at_slot s (depth rc) <= p < stack s + 8 \/ tls s <= p < tls s + 24) ->
-      outside (objects w) (arrays_of s) p).
-    { rewrite Machine. intros p R. apply Space. unfold reserved,at_slot,stack in *. fold (sp w) in *. lia. }
-    constructor; try assumption. intros p x At i R. apply Clear. destruct (proj1 (Saved p x At)); lia.
+    split; [exact Private|]. exists pl,rc. split; [exact Plan|]. split; [exact Context|].
+    constructor; assumption.
 Qed.

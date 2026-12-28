@@ -155,17 +155,6 @@ Proof.
 Qed.
 End Path.
 
-(** The header at 48 fixes the permission of the cached pointer.
-    This rules out a different read-only map for the same bytes. *)
-Lemma initial_hit ro arrays : heap_on (fun _ => True) memory ro arrays state ->
-  cache_state model (fun _ => True) memory ro state.
-Proof.
-  intros Heap n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->).
-  pose proof (readonly_flag _ _ _ _ (headers_on _ _ _ _ _ Heap 64 obj I eq_refl)) as RO.
-  change (false = ro 64) in RO. split; [reflexivity|]. split; [reflexivity|].
-  intros _ _. repeat split; [symmetry; exact RO|exists obj; easy].
-Qed.
-
 Lemma only_object b r : object_region b (m_regions memory) = Some r -> b = 64 /\ r = obj.
 Proof.
   cbn [memory m_regions object_region obj r_base]. destruct (Z.eqb_spec 64 b); intuition congruence.
@@ -196,29 +185,25 @@ Proof.
       * vm_compute. easy.
       * vm_compute. easy.
       * left. vm_compute. easy.
-      * intros b r Found. destruct (only_object _ _ Found) as [-> ->]. left. vm_compute. easy.
-      * intros b r Found. destruct (only_object _ _ Found) as [-> ->]. left. vm_compute. easy.
-      * exact (disjoint _ _ _ _ initial_heap).
-      * intros b r Found. destruct (only_object _ _ Found) as [-> ->]. vm_compute. easy.
-      * exact (headers _ _ _ _ initial_heap).
       * intros r Bad. contradiction.
-    + split; [exact initial_heap|]. split; [vm_compute; easy|]. split.
-      * intros x Range b r Found. destruct (only_object _ _ Found) as [-> ->].
+    + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
+      assert (Clear : forall x, reserved state x -> outside memory (arrays_of state) x).
+      { intros x Range b r Found. destruct (only_object _ _ Found) as [-> ->].
         change (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24) in Range.
-        split; [right; change (80 <= x); lia|intros [Bad _]; apply Bad; reflexivity].
-      * split; [left; vm_compute; easy|reflexivity].
+        split; [right; change (80 <= x); lia|intros [Bad _]; apply Bad; reflexivity]. }
+      exists (fun _ => True). split.
+      * intros t Map Change. apply heap_on_all. apply (heap_outside _ _ _ _ _ initial_heap Map).
+        intros x Inside. eapply proj1. apply Change. intro Range. apply Inside,Clear.
+        change (176 - 16 <= x < 328 \/ 128+16 <= x < 128+24) in Range.
+        change (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24). lia.
+      * split; [intros x Range b r _; apply Clear; exact Range|].
+        split; [apply no_frames; [reflexivity|]|exact (proj1 (proj2 (proj2 published_hit)))].
+        intros b r _ Found. destruct (only_object _ _ Found) as [-> ->].
+        exact (registered model _ _ _ _ key (Cache 16 64) false eq_refl (proj1 (proj2 (proj2 (proj2 published_hit))))).
   - reflexivity.
   - intro x. change (0 <= 0 < 256). lia.
-  - split; [exists []; reflexivity|].
-    assert (Empty : forall p o, linked_frame state (saved_origin state) p o -> False).
-    { intros p o Link. induction Link; [apply H; reflexivity|assumption]. }
-    split; [intros p o Link; contradiction (Empty p o Link)|].
-    exists (fun _ => False), (fun _ => false). split; [intros b r Bad; contradiction|].
-    split; [constructor; intros; contradiction|]. split; [intros p Bad; contradiction|].
-    intros b (p & o & Link & _). contradiction (Empty p o Link).
-  - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
-  - intros cache Bad. contradiction.
-  - split; [|exact initial_hit]. split; [|exact (proj2 (proj1 published_hit))].
+  - reflexivity.
+  - split; [|exact (proj2 (proj1 published_hit))].
     intros n lk align items link flags [Bad|[Eq|[]]] Flags; [discriminate|].
     inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
   - intros v t m Hist _. split; [exact Hist|reflexivity].

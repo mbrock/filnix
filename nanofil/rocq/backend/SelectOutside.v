@@ -153,7 +153,7 @@ Definition honest_outside (rt : Amd64Flow.linkage) :=
     authorized spec xs globals m u -> R.ready s m -> reflects v s u ->
     represents_memory w v m -> heap_on K m ro (arrays_of v) v ->
     (forall b, anchor globals v b -> b <> 0 -> K b /\ exists obj, object_region b (m_regions m) = Some obj) ->
-    (forall b, K b -> traced K v (saved_origin v) m b \/ supplied xs globals m (Obj b) \/ supplied xs globals m (Ro b)) ->
+    (forall b, K b -> traced w K v (saved_origin v) m b \/ supplied xs globals m (Obj b) \/ supplied xs globals m (Ro b)) ->
     supported ch (contract_returns spec) ->
     inputs_at ch K m ro v (site_args site) xs -> tls v = tls (call_machine outer) ->
     backed outer v -> fits outer frames v -> apart frames m v -> call_helper rt symbol v = Some t ->

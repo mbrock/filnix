@@ -39,8 +39,8 @@ Proof.
       ltac:(change (0 <= 32); lia) eq_refl ltac:(repeat split)).
     intros u Open. set (addr := mkAddress RBP (-8)).
     assert (Addr : effective_address addr u = sp w - 16).
-    { pose proof (stack_extent _ _ (proj1 Call)) as Range. change (8 <= 56 <= sp w) in Range.
-      pose proof (stack_top _ _ (proj1 Call)). unfold effective_address,addr.
+    { pose proof (call_extent _ _ (proj1 Call)) as Range. change (8 <= 56 <= sp w) in Range.
+      pose proof (call_top _ _ (proj1 Call)). unfold effective_address,addr.
       cbn [address_base address_displacement]. rewrite (opened_bp _ _ _ Open).
       unfold stack. fold (sp w). rewrite wrap_small by lia. lia. }
     assert (Map : mapped u = mapped (call_machine c)) by (rewrite Initial; exact (opened_map _ _ _ Open)).
@@ -98,20 +98,22 @@ Inductive invariant : function_call -> lconfig -> machine -> Prop :=
 | incoming w : returns_outside a (call w) -> caller (bounds spec) w ->
     invariant (call w) (entry (objects w)) (initial w)
 | outgoing w u : returns_outside a (call w) -> caller (bounds spec) w ->
-    represents md (initial w) (returning (objects w)) u -> backed (call w) u ->
+    (represents md (initial w) (returning (objects w)) u /\
+      exists K ro arrays, private_heap (initial w) K (objects w) ro arrays u) -> backed (call w) u ->
     invariant (call w) (returning (objects w)) u.
 
 Lemma constant_step w u : returns_outside a (call w) -> caller (bounds spec) w ->
-  represents md (initial w) (returning (objects w)) u -> backed (call w) u ->
+  (represents md (initial w) (returning (objects w)) u /\
+      exists K ro arrays, private_heap (initial w) K (objects w) ro arrays u) -> backed (call w) u ->
   segment FileCall.owned FileCall.result a hs ge lo (SelectDriver.cuts outputs md)
     (SelectDriver.rep outputs md (fun c l _ => invariant c l)) (call w) false (returning (objects w)) 12 u.
 Proof.
-  intros Ready Caller State M.
+  intros Ready Caller [State Heap] M.
   refine (position_segment md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
     (fun _ _ => False) _ _ a (fun _ => True) listed (placed_return _) _ (enter ge _) M State _ _ I _ _).
   - discriminate.
   - refine (scalar_return md (call w) a ge lo rc f st (TAtom "start") (objects w) (-2) u (Const 2) 2 false []
-      _ _ eq_refl Ready eq_refl (rt_refl _ _ _)).
+      _ _ eq_refl Ready eq_refl (rt_refl _ _ _) Heap).
     + exists pl. exact (conj plan_ok context_ok).
     + assert (Image : exists im, SelectInstall.saved_image rc im = true).
       { assert (Ok : SelectHomes.checked_image f pl rc = true) by reflexivity.

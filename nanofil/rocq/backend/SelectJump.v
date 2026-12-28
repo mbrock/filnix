@@ -134,10 +134,10 @@ Proof.
     + change ((Z.land (get_reg S32 r u) (get_reg S32 r u) =? 0) = (get_reg S32 r u =? 0)).
       now rewrite Z.land_diag.
     + intros md s. assert (Keep : forall entry, active md entry l u -> active md entry l v).
-      { intros entry (pl & rc & ro & Plan & Ctx & State).
-        exists pl,rc,ro. split; [exact Plan|]. split; [exact Ctx|].
-        destruct State as [Heap Homes Frame Space Saved]. constructor; try assumption.
-        apply (heap_outside _ _ _ u); auto. }
+      { intros entry (pl & rc & Plan & Ctx & State).
+        exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+        destruct State as [Homes Frame]. constructor; try assumption.
+        }
       unfold represents. destruct (lc_callers l); [intros [E A]; split; [exact E|auto]|].
       intros (entry & links & Chain & A). exists entry,links. split; [eapply chain_bytes; eauto|auto].
 Qed.
@@ -183,12 +183,12 @@ Proof.
     split; [congruence|intros; split; congruence]. }
   assert (Scratch : forall pc, fragment addrs c ge lo post
       (rload_into rc src true "rax" "eax" ++ ins "test" "l" [reg "eax";reg "eax"] :: tail) pc first u).
-  { intro pc. destruct Rep as (Empty & pl & ctx & ro & Plan & Ctx & State).
-    pose proof (proj1 (body_frame _ _ _ _ _ _ _ _ State)) as BP.
+  { intro pc. destruct Rep as (Empty & pl & ctx & Plan & Ctx & State).
+    pose proof (proj1 (body_frame _ _ _ _ _ State)) as BP.
     destruct (scratch_load addrs c lo rc u _ src x true first Input BP) as (op & suf & args & -> & Safe & Step).
     split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|].
     left. split; [reflexivity|]. apply Test with (r:=RAX); try reflexivity.
-    - split; [exact Empty|]. exists pl,ctx,ro. split; [exact Plan|]. split; [exact Ctx|]. apply scratch_body; auto.
+    - split; [exact Empty|]. exists pl,ctx. split; [exact Plan|]. split; [exact Ctx|]. apply scratch_body; auto.
     - rewrite get_set_reg_same by easy. apply wrap_wrap.
     }
   unfold j, rejump_lines, rpjump_lines. destruct src as [n|v|]; [| |contradiction].

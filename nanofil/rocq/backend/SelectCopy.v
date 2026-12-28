@@ -116,7 +116,7 @@ Proof.
   { unfold i, k. destruct half; unfold reinst_lines, rpinst_lines, rlet_lines;
       rewrite Dst; unfold rint_op_into, rload_into; rewrite Src; cbn [class_half] in *;
       rewrite Move; reflexivity. }
-  rewrite Lines. intros _ (_ & pl' & rc' & ro & Plan' & Context' & Body) end_at pc Here.
+  rewrite Lines. intros _ (_ & pl' & rc' & Plan' & Context' & Body) end_at pc Here.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
   split.
@@ -142,8 +142,8 @@ Proof.
       2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
            split; [reflexivity|intros; split; reflexivity]. }
       split; [split; [reflexivity|now exists st']|].
-      split; [reflexivity|]. exists pl, rc, ro. split; [exact Plan|]. split; [exact Context|].
-      refine (register_write pm rc (call_machine c) m ro _ st u st' r x Body Other _ Saved).
+      split; [reflexivity|]. exists pl, rc. split; [exact Plan|]. split; [exact Context|].
+      refine (register_write pm rc (call_machine c) st u st' r x Body Other _ Saved).
       rewrite Cell. apply integer_write. unfold k,x,z,get_reg. destruct half; apply wrap_wrap.
 Qed.
 
@@ -194,10 +194,9 @@ Proof.
   destruct (allocated_context sy cp pl) as [rc|] eqn:Context; [|contradiction].
   destruct (allocated_blocks pl) as [|eb [|e more]]; try contradiction.
   destruct Shape as (_ & _ & Link & Saves & Size & ThreadSlot).
-  split; [reflexivity|]. exists pl,rc,(fun _ => false). split; [exact Plan|]. split; [exact Context|].
-  change (body pm rc entry memory (fun _ => false) (arrays_of entry) cells current).
+  split; [reflexivity|]. exists pl,rc. split; [exact Plan|]. split; [exact Context|].
+  change (body pm rc entry cells current).
   destruct copy_homes as (Temps & Src & Dst). constructor.
-  - constructor; intros; discriminate.
   - unfold homes. rewrite Temps. intros n k h [Eq|[Eq|[]]] Here; injection Eq as <- <-;
       destruct Here as [->|[Bad _]]; try discriminate Bad.
     + rewrite Src. split; [auto|reflexivity].
@@ -207,8 +206,6 @@ Proof.
     + unfold saved. rewrite ThreadSlot, Saves, Link.
       intros a x [[-> ->]|[[-> ->]|[(d & Eq & -> & ->)|[(r & d & [] & _)|[-> ->]]]]];
         try injection Eq as <-; reflexivity.
-  - intros a _ b obj Bad. discriminate.
-  - intros a x _ i _ b obj Bad. discriminate.
 Qed.
 
 (** The empty fragment leaves 4294967297 in R10. The located copy

@@ -117,7 +117,7 @@ Lemma write_result md c ge f pl rc st locals cs b locs rest j m fuel d k o args 
   (k = W \/ k = L) -> In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   represents md (call_machine c) l u -> bytes v = bytes u -> mapped v = mapped u ->
-  (forall s ro, body pm rc s m ro (arrays_of s) st u -> body pm rc s m ro (arrays_of s) st v) ->
+  (forall s, body pm rc s st u -> body pm rc s st v) ->
   wrap (integer_size k) x = x -> inst_step ge (frame_of lo (lc_frame l)) m i =
     Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   exists next, lreachable ge lo l next /\ (after_let f locals cs b rest j m fuel None next /\
@@ -150,11 +150,11 @@ Proof.
     split; [split; [reflexivity|now exists st']|].
     assert (Update : forall s, active md s l u -> active md s (cursor f st' locals cs b rest j m fuel)
       (set_reg S64 (home_register r) x v)).
-    { intros s (p & ctx & ro & P & C & Body).
+    { intros s (p & ctx & P & C & Body).
       change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
       change (allocated_context sy f pl = Some ctx) in C. rewrite Context in C. injection C as <-.
-      exists pl,rc,ro. split; [exact Plan|]. split; [exact Context|].
-      refine (register_write pm rc s m ro _ st v st' r x (Preserve s ro Body) Other _ Saved).
+      exists pl,rc. split; [exact Plan|]. split; [exact Context|].
+      refine (register_write pm rc s st v st' r x (Preserve s Body) Other _ Saved).
       rewrite Cell. apply integer_write; exact Range. }
     destruct cs; [split; [reflexivity|apply Update; exact (proj2 Rep)]|].
     destruct Rep as (s & links & Chain & Active). exists s,links. split; [|now apply Update].
@@ -216,8 +216,8 @@ Qed.
 
 Definition flag_bit cc u := if condition_holds (test_for cc) (flags u) then 1 else 0.
 
-Lemma low_byte pm rc s m ro arrays st u bit : body pm rc s m ro arrays st u ->
-  body pm rc s m ro arrays st (set_reg S8 RAX bit u).
+Lemma low_byte pm rc s st u bit : body pm rc s st u ->
+  body pm rc s st (set_reg S8 RAX bit u).
 Proof.
   intro Body. replace (set_reg S8 RAX bit u) with
     (set_reg S64 RAX (merge_reg S8 (regs u RAX) bit) u).
@@ -285,7 +285,7 @@ Proof.
         rewrite X,Y; cbn -[cond_bit source_value get_reg]; rewrite Bit; reflexivity. }
     destruct (write_result md c ge f pl rc st locals cs b locs rest j m fuel d W _ _ u v dest bit Skip Plan Context
       (or_introl eq_refl) Member Unique Home Saved Rep eq_refl eq_refl
-      (fun s ro Body => low_byte _ _ _ _ _ _ _ _ _ (flags_body _ _ _ _ _ _ _ _ _ _ Body))
+      (fun s Body => low_byte _ _ _ _ _ _ (flags_body _ _ _ _ _ _ _ Body))
       (wrap_small S32 bit ltac:(cbn; lia)) Eval) as (next & Path & End).
     exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
 Qed.

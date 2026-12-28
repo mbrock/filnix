@@ -240,18 +240,18 @@ Qed.
 (** The return sequence leaves the two result registers alone. The
     caller sees the old frame link even when the callee published a
     frame for the collector. *)
-Lemma epilogue pc last o ro : returns_outside a c -> frame rc s u ->
+Lemma epilogue pc last o K ro arrays : returns_outside a c -> frame rc s u ->
   lreachable ge lo l last -> lfinal ge lo last o ->
-  heap (lc_mem last) ro (arrays_of s) u ->
-  (forall p, tls s <= p < tls s + 24 -> outside (lc_mem last) (arrays_of s) p) ->
+  private_heap s K (lc_mem last) ro arrays u ->
   match o with
   | RetVoid => True
   | Ret (WInt x) => get_reg S64 RDX u = x
   | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\ native_root (lc_mem last) ro (get_reg S64 RCX u) (ptr_cap p)
+      /\ (ptr_cap p = CNone \/ K (get_reg S64 RCX u))
   | _ => False end ->
   fragment a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
-  intros External Frame Path Final Heap Space Result. apply unlink; [exact Frame|].
+  intros External Frame Path Final Heap Result. apply unlink; [exact Frame|].
   intros j v Map Same Top BP D C Registers. destruct Frame as (_ & _ & _ & Rest & Words).
   pose proof (exit_nonneg _ _ _ Area). pose proof (exit_limit _ _ _ Area).
   assert (Keep : forall p, at_slot s (depth rc) <= p <= stack s ->
@@ -270,16 +270,16 @@ Proof.
     + fold s. rewrite B,Keep by (unfold at_slot; lia). apply Words. left; auto.
     + exists last,o. split; [exact Path|]. split; [exact Final|].
       split; [destruct o; contradiction || exact I|]. split.
-      * exists ro,(arrays_of s). split.
-        -- apply (heap_outside _ _ _ u _ Heap); [exact (eq_trans M Map)|].
-           intros p Inside. change (bytes t p = bytes u p). rewrite B. apply Same.
-           destruct (Z_lt_ge_dec p (tls s + 16)); [now left|]. right.
-           destruct (Z_le_gt_dec (tls s + 24) p); [assumption|]. exfalso. apply Inside, Space. lia.
+      * exists K,ro,arrays. split.
+        -- apply Heap; [exact (eq_trans M Map)|]. intros p Outside. split.
+           ++ change (bytes t p = bytes u p). rewrite B. apply Same. lia.
+           ++ change (mapped t p = mapped u p). now rewrite M,Map.
         -- change (get_reg S64 RAX t = 0) in A. change (get_reg S64 RDX t = get_reg S64 RDX v) in X.
            change (get_reg S64 RCX t = get_reg S64 RCX v) in Y.
            destruct o; try contradiction; [destruct x; try contradiction|exact A];
-             split; [exact A| |exact A|];
-             repeat rewrite get_set_reg_other by discriminate; now rewrite X,D,?Y,?C.
+             split; [exact A| |exact A|]; repeat rewrite get_set_reg_other by discriminate; rewrite X,D.
+           ++ exact Result.
+           ++ rewrite Y,C. split; [exact (proj1 Result)|left; exact (proj2 Result)].
       * split; [reflexivity|]. split; [unfold stack at 1; now rewrite get_set_reg_same by easy|].
         split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
         split; [intros r CS; specialize (Saved r CS); destruct r; exact Saved|].
@@ -294,19 +294,19 @@ Theorem void_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
   exit_area rc s u -> returns_outside addrs c ->
   lreachable ge lo (at_inst f st [] b prefix JRetVoid m fuel) (at_inst f st [] b [] JRetVoid m fuel) ->
+  (exists K ro arrays, private_heap s K m ro arrays u) ->
   implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers)))
     (at_inst f st [] b prefix JRetVoid m fuel) u (fun _ _ => False).
 Proof.
-  intros s sy (pl & Plan & Ctx) Area External Path _ (_ & p & r & ro & P & R & State) post.
+  intros s sy (pl & Plan & Ctx) Area External Path (K & ro & arrays & Heap) _ (_ & p & r & P & R & State) post.
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
-  destruct State as [Heap Homes Frame Space Saved].
+  destruct State as [Homes Frame].
   unfold rejump_lines,rpjump_lines. destruct (rframe_pop rc ++ rsuccess rc Plan.Registers) eqn:E.
   { apply app_eq_nil in E as [_ Bad]. discriminate. }
   intros pc Here. rewrite <- E.
-  refine (epilogue addrs c ge lo post _ rc u Area pc _ RetVoid ro External Frame Path _ Heap _ I).
-  - exists st. split; [apply loses_same|reflexivity].
-  - intros p H. apply Space. now right.
+  refine (epilogue addrs c ge lo post _ rc u Area pc _ RetVoid K ro arrays External Frame Path _ Heap I).
+  exists st. split; [apply loses_same|reflexivity].
 Qed.
 
 Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u src x (half : bool) prefix :
@@ -316,10 +316,11 @@ Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b
   exit_area rc s u -> fn_ret f = RClass k -> returns_outside addrs c ->
   input_word half rc s u (view pm st) src x ->
   lreachable ge lo (at_inst f st [] b prefix (JRet src) m fuel) (at_inst f st [] b [] (JRet src) m fuel) ->
+  (exists K ro arrays, private_heap s K m ro arrays u) ->
   implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)))
     (at_inst f st [] b prefix (JRet src) m fuel) u (fun _ _ => False).
 Proof.
-  intros s k sy pm (pl & Plan & Ctx) Area RetType External Input Path.
+  intros s k sy pm (pl & Plan & Ctx) Area RetType External Input Path (K & ro & arrays & Heap).
   set (l := at_inst f st [] b [] (JRet src) m fuel).
   set (y := wrap (width half) x).
   assert (Final : lfinal ge lo l (Ret (WInt y))).
@@ -327,10 +328,10 @@ Proof.
     change (Semantics.step ge (mkConfig (Semantics.mkFrame f (view pm st) [] None (Exec b [] (JRet src))) [] m fuel) =
       Done (Ret (WInt y))). cbn -[value_x view]. rewrite RetType. unfold k. cbn -[value_x view].
     rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity. }
-  intros _ (_ & pl' & rc' & ro & Plan' & Ctx' & State) post.
+  intros _ (_ & pl' & rc' & Plan' & Ctx' & State) post.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Ctx'. rewrite Ctx in Ctx'. injection Ctx' as <-.
-  destruct State as [Heap Homes (BP & SP & TP & Rest & Words) Space Saved].
+  destruct State as [Homes (BP & SP & TP & Rest & Words)].
   change (get_reg S64 RBP u = stack s - 8) in BP.
   assert (Lines : rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) =
     rload rc src k "d" ++ rframe_pop rc ++ rsuccess rc Plan.Registers).
@@ -339,11 +340,9 @@ Proof.
     as (op & suf & args & Load & Safe & Step).
   unfold k. rewrite Load. intros pc Here. split; [exact Safe|]. intro h. rewrite Step.
   exists l. split; [exact Path|]. left. split; [reflexivity|].
-  refine (epilogue addrs c ge lo post l rc (set_reg S64 RDX y u) _ _ l _ ro External _ (rt_refl _ _ _) Final _ _ _).
+  refine (epilogue addrs c ge lo post l rc (set_reg S64 RDX y u) _ _ l _ K ro arrays External _ (rt_refl _ _ _) Final Heap _).
   - destruct Area. constructor; assumption.
   - split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Rest r CS Miss). destruct r; exact Rest.
-  - apply (heap_outside _ _ _ u); auto.
-  - intros p H. apply Space. now right.
   - change (wrap S64 (wrap S64 y) = y). rewrite wrap_wrap. apply wrap_wider. destruct half; cbn; lia.
 Qed.

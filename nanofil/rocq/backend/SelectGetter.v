@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Emit EmitData Amd64Word Amd64Memory Amd64
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache
   Amd64GetterCold Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile
-  SelectFragment SelectReturn SelectCall SelectDriver SelectStack.
+  SelectFragment SelectReturn SelectCall SelectDriver SelectStack Amd64Labels Amd64AuditCompiler Amd64Compiled SelectWindows.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -104,7 +104,7 @@ Theorem data_addresses md rt ge w c n lk align items linkage flags :
     lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (payload_base g) (has_readonly flags))).
 Proof.
   intros Env H Ready Member Flags.
-  destruct (proj1 (proj1 (initial_data _ _ _ Ready)) _ _ _ _ _ _ Member Flags) as [g Entry].
+  destruct (proj1 (initial_data _ _ _ Ready) _ _ _ _ _ _ Member Flags) as [g Entry].
   destruct (linked_data _ _ H _ _ _ Entry) as (_ & _ & Address & _).
   exists g. split; [exact Entry|].
   pose proof (linked_global _ _ _ Env _ _ _ _ _ _ _ Member Flags Address) as Global.
@@ -253,23 +253,67 @@ Proof.
   end. repeat rewrite <- app_assoc. reflexivity.
 Qed.
 
+(** The data item contributes one piece to the file. Its getter
+    starts after the cache reservation, and even the return lies
+    strictly inside that piece, where the driver has no cuts. *)
+Theorem getter_position outputs md i n lk align items linkage flags :
+  let code := output_lines outputs in let d := LocalData (name_text n) (has_readonly flags) align items in
+  force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
+  nth_error md i = Some (IData n lk align items) -> linkage_flags lk = Some (linkage,flags) ->
+  exists dst, label_pc code (local_getter d) = Some dst /\ placed_at code dst (warm_lines d) /\
+    (forall j, (dst <= j < dst + 7)%nat -> cuts outputs md j = false) /\
+    exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
+      Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list.
+Proof.
+  intros code d Built Unique At Flags.
+  assert (Piece : nth_error (Regs.module_code_allocated md) i =
+    Some (Regs.item_piece_allocated (Abi.module_symbols md) (IData n lk align items))).
+  { unfold Regs.module_code_allocated. rewrite nth_error_app1, nth_error_map.
+    - rewrite At. reflexivity.
+    - rewrite length_map. apply nth_error_Some. rewrite At. discriminate. }
+  destruct (Amd64Compiled.piece_at _ _ _ _ Built Piece) as (lines & Eq & Here).
+  change (Some [data_lines n lk align items] = Some lines) in Eq. injection Eq as E. subst lines.
+  assert (Ordinary : data_lines n lk align items = data_object n lk align items) by (destruct lk; try discriminate; reflexivity).
+  destruct (getter_emission n lk align items _ _ Flags) as (pre & middle & tail & Emit).
+  fold d in Emit. rewrite Ordinary, Emit in Here.
+  destruct (nth_error_split _ _ Here) as (lefts & rights & Split & Len).
+  set (cache := [section_line SBss; p2align 4; label (local_cache d); zero 16]).
+  set (before := (output_lines lefts ++ pre ++ cache ++ middle)%list).
+  assert (File : code = (before ++ label (local_getter d) :: warm_lines d ++ tail ++ output_lines rights)%list).
+  { unfold code, before, cache, output_lines. rewrite Split, !concat_app. cbn [List.concat].
+    rewrite !concat_app. cbn [List.concat]. now rewrite app_nil_r, <- !app_assoc. }
+  exists (S (List.length before)). split; [exact (label_pc_at _ _ _ _ Unique File)|]. split.
+  - pose proof (placed_in_piece (before ++ [label (local_getter d)])%list (warm_lines d)
+      (tail ++ output_lines rights)%list) as Place.
+    rewrite length_app, <- app_assoc, Nat.add_1_r in Place. rewrite File. exact Place.
+  - split.
+    + intros j Range. eapply data_interior; [exact Built|exact At|].
+      unfold file_offset, before, cache, output_lines in Range |- *. rewrite Split, <- Len, !firstn_app, firstn_all.
+      rewrite (@firstn_all2 _ (S (List.length lefts)) lefts) by lia.
+      rewrite Nat.sub_diag, Nat.sub_succ_l by lia. rewrite Nat.sub_diag.
+      cbn [firstn]. rewrite app_nil_r, !concat_app. cbn [List.concat]. rewrite !concat_app. cbn [List.concat].
+      rewrite !length_app. rewrite !length_app in Range. cbn [List.length] in Range |- *.
+      rewrite length_app. change (List.length (warm_lines d)) with 7%nat. lia.
+    + exists (output_lines lefts ++ pre)%list, (middle ++ label (local_getter d) :: warm_lines d ++ tail ++ output_lines rights)%list.
+      rewrite File. unfold before, cache. now rewrite <- !app_assoc.
+Qed.
+
 (** The caller receives the global and its lower in RAX and RDX.
     The only write was the return address below its stack pointer.
     No frame root is needed because a hit never calls the runtime. *)
-Theorem fam_getter {rt code} (a : addresses rt code) c ge lo hs cut rep l pc dst u target
+Theorem fam_getter {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u target
     w md K ro arrays n lk align items linkage flags :
+  let code := output_lines outputs in let cut := cuts outputs md in
   let s := call_machine c in let d := LocalData (name_text n) (has_readonly flags) align items in
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
   In (IData n lk align items) md -> linkage_flags lk = Some (linkage,flags) ->
   retained_on w md c l u K ro arrays -> backed c u -> amd64_reaches a c pc u ->
   (target = sym (local_getter d) \/ target = plt (local_getter d)) ->
-  nth_error code pc = Some (ins0 "call" [target]) -> label_pc code (local_getter d) = Some dst ->
+  nth_error code pc = Some (ins0 "call" [target]) ->
   (S pc < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
-  accessible S64 (stack u - 8) u = true -> placed_at code dst (warm_lines d) ->
-  (forall j, (dst <= j < dst + 7)%nat -> cut j = false) ->
-  (exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
-    Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list) ->
+  accessible S64 (stack u - 8) u = true ->
   (forall g, data_cache w n = Some (g,has_readonly flags) -> word_at u (address g) <> 0 /\ word_at u (address g+8) <> 0) ->
   (forall v b, lookup n (ge_globals ge) = Some (mkPtr b (object_cap b (has_readonly flags))) ->
     K b -> native_root (lc_mem l) ro b (object_cap b (has_readonly flags)) ->
@@ -279,7 +323,10 @@ Theorem fam_getter {rt code} (a : addresses rt code) c ge lo hs cut rep l pc dst
     (forall r, r <> RAX -> r <> RDX -> r <> RSP -> reg64_at v r = reg64_at u r) ->
     run (cut (S pc)) l (S pc) v) -> run false l pc u.
 Proof.
-  intros s d run Env H Ready Member Flags State Back Reach Target Here Label Bound Range Low Map Placed Interior Defined Hit Next.
+  intros code cut s d run Built Unique Env H Ready Member Flags State Back Reach Target Here Bound Range Low Map Hit Next.
+  destruct (In_nth_error _ _ Member) as [i At].
+  destruct (getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Placed & Interior & Defined).
+  fold cut in Interior.
   destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Global).
   destruct (Hit g Entry) as [Left Right].
   destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H State Entry Left Right) as (Warm & Kept & Root).
@@ -293,7 +340,7 @@ Proof.
   { intros x Outside. split; [apply Written; lia|reflexivity]. }
   assert (Warm' : warm_cache d rt (address g) b v).
   { eapply warm_stable; [exact Warm|reflexivity|]. intros x R. apply Written.
-    pose proof (proj2 (proj2 (proj1 (initial_data _ _ _ Ready)) _ _ _ Entry x R)) as Apart.
+    pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry x R)) as Apart.
     unfold reserved in Apart. fold s in Apart. lia. }
   eapply (getter_call a c ge lo hs cut rep FileCall.result l pc _ dst u target Target Here Label Bound Reach Range Low Map).
   intros _ Word. rewrite Interior by lia.

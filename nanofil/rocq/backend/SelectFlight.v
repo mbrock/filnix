@@ -40,11 +40,10 @@ Proof.
       unfold occupies in Free. rewrite Address, Lower by tauto. reflexivity.
 Qed.
 
-Lemma flags_body pm rc s m ro arrays st u h eff : body pm rc s m ro arrays st u ->
-  body pm rc s m ro arrays st (set_flags h eff u).
+Lemma flags_body pm rc s st u h eff : body pm rc s st u ->
+  body pm rc s st (set_flags h eff u).
 Proof.
-  intros [Heap Homes Frame Space Saved]. constructor; try assumption.
-  apply (heap_outside _ _ _ u); auto.
+  intros [Homes Frame]. constructor; try assumption.
 Qed.
 
 (** The signed immediate and the source literal denote the same
@@ -98,20 +97,20 @@ Qed.
 (** The two moves copy a root between stack slots. The address
     register survives both moves, so the final instruction still sees
     the original address even when it overwrites that register. *)
-Lemma copy_root {rt code} (a : addresses rt code) c ge lo post pc l pm rc m ro st u from dest cap src line :
+Lemma copy_root {rt code} (a : addresses rt code) c ge lo post pc l pm rc st u from dest cap src line :
   let s := call_machine c in
-  body pm rc s m ro (arrays_of s) st u ->
-  encodes m ro (CCap cap) (contents s u from) -> slot_ok rc s u from -> slot_ok rc s u dest ->
+  body pm rc s st u ->
+  encodes (CCap cap) (contents s u from) -> slot_ok rc s u from -> slot_ok rc s u dest ->
   (forall mid v, changes st mid (HSlot dest) -> mid (HSlot dest) = CCap cap ->
-    body pm rc s m ro (arrays_of s) mid v ->
+    body pm rc s mid v ->
     get_reg S64 (home_register src) v = get_reg S64 (home_register src) u ->
-    mapped v = mapped u -> SelectRuntime.private_change s u v ->
+    mapped v = mapped u -> SelectRep.private_change s u v ->
     fragment a c ge lo post [line] (S (S pc)) l v) ->
   fragment a c ge lo post [ins "mov" "q" [Layout.mem (-from) "rbp";reg "rcx"];
     ins "mov" "q" [reg "rcx";Layout.mem (-dest) "rbp"];line] pc l u.
 Proof.
   intros s Body Root From Dest Continue.
-  pose proof (proj1 (body_frame _ _ _ _ _ _ _ _ Body)) as BP.
+  pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
   pose proof (reload a c lo l rc u from false "rcx" "ecx" RCX From BP eq_refl eq_refl) as Load.
   assert (Wide : wrap S64 (contents s u from) = contents s u from) by (apply wrap_small, read_at_range).
   cbn [width class_suffix] in Load. unfold s in Wide. rewrite Wide in Load.
@@ -172,15 +171,15 @@ Proof.
     cbn [rflight_addr_into flight_add_args flight_arg_val radd_into rlower_load lower_load].
     unfold slot_load, slot_store, with_slot. fold cx. rewrite From, Dest, Src, Imm, NZ. unfold offset_line.
     destruct (String.eqb (hreg64 src) (hreg64 dst)); reflexivity. }
-  rewrite Lines. intros _ (_ & pl' & rc' & ro & Plan' & Context' & Body) post.
+  rewrite Lines. intros _ (_ & pl' & rc' & Plan' & Context' & Body) post.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
-  change (body pm rc s m ro (arrays_of s) st u) in Body.
-  pose proof (body_homes _ _ _ _ _ _ _ _ Body p P _ PIn (or_introl (eq_sym Home))) as Addr.
+  change (body pm rc s st u) in Body.
+  pose proof (body_homes _ _ _ _ _ Body p P _ PIn (or_introl (eq_sym Home))) as Addr.
   destruct Addr as [_ Addr]. rewrite Bits in Addr.
   assert (Finish : forall pc mid v, changes st mid (HSlot dest) -> mid (HSlot dest) = CCap cap ->
-    body pm rc s m ro (arrays_of s) mid v -> get_reg S64 (home_register src) v = get_reg S64 (home_register src) u ->
-    mapped v = mapped u -> SelectRuntime.private_change s u v ->
+    body pm rc s mid v -> get_reg S64 (home_register src) v = get_reg S64 (home_register src) u ->
+    mapped v = mapped u -> SelectRep.private_change s u v ->
     fragment a c ge lo post [offset_line src dst iv] pc before v).
   { intros pc mid v Other Cell New Same Map Private.
     destruct (replace_cell mid (HReg dst) (CWord (WInt (raw_address x delta)))) as (last & Keep & Word).
@@ -191,13 +190,13 @@ Proof.
       - now rewrite <- Address in Keep.
       - change (read_temp pm last d P = Some (WPtr (mkPtr (raw_address x delta) cap))).
         unfold read_temp. rewrite Address, Result, Word, Keep, Cell by discriminate. reflexivity. }
-    assert (Written : body pm rc s m ro (arrays_of s) last (set_reg S64 (home_register dst) (raw_address x delta) v)).
+    assert (Written : body pm rc s last (set_reg S64 (home_register dst) (raw_address x delta) v)).
     { eapply register_write; [exact New|exact Keep|rewrite Word; apply wrap_wrap|exact Saved]. }
     assert (Origin : inherits st last).
     { intros h c' At. destruct (integer_inherits _ _ _ L _ Keep Word h c' At) as [q Q].
       destruct (home_dec q (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists q; now rewrite <- Other]. }
     eapply offset_step; [exact Imm|rewrite Same; exact Addr|exact Reach| |].
-    all: intros; split; [split; [split; [reflexivity|now exists last]|split; [reflexivity|exists pl,rc,ro; auto using flags_body]]|
+    all: intros; split; [split; [split; [reflexivity|now exists last]|split; [reflexivity|exists pl,rc; auto using flags_body]]|
       split; [reflexivity|]; split; [reflexivity|]; split; [exact Origin|exact (conj Map Private)]]. }
   destruct (shared_lower cx (LowerOf (Tmp p)) d) eqn:Share; intros pc Here.
   - unfold shared_lower in Share. rewrite From, Dest in Share. apply andb_true_iff in Share.
@@ -205,7 +204,7 @@ Proof.
     + now intros h _.
     + intros; split; reflexivity.
   - destruct (Slots eq_refl) as [Access Write].
-    pose proof (body_homes _ _ _ _ _ _ _ _ Body p P _ PIn (or_intror (conj eq_refl (eq_sym Lower)))) as Cap.
+    pose proof (body_homes _ _ _ _ _ Body p P _ PIn (or_intror (conj eq_refl (eq_sym Lower)))) as Cap.
     destruct Cap as (_ & _ & _ & Cap). rewrite Root in Cap.
     eapply copy_root; [exact Body|exact Cap|exact Access|exact Write|apply Finish].
 Qed.

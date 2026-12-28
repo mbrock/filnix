@@ -56,30 +56,26 @@ Proof.
     cbn [allocated_layout lo_return]; unfold scratch_home; eexists; split; simpl; auto.
 Qed.
 
-(** The caller needs the new heap only to interpret its old roots.
-    This statement does not require unchanged payloads, shadow words,
-    or a fixed set of objects. *)
-Theorem resume_frame f pl rc s m ro arrays st u v m' ro' :
+(** The suspended frame remembers physical words. The retained heap
+    separately justifies the capabilities those words represent. *)
+Theorem resume_frame f pl rc s st u v :
   let pm := allocated_placement f pl rc in
-  body pm rc s m ro arrays st u -> intact rc s u v ->
+  body pm rc s st u -> intact rc s u v ->
   get_reg S64 RBP v = get_reg S64 RBP u -> stack v = stack u -> top_link s v = top_link s u ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) u) ->
-  (forall lw cap, native_root m ro lw cap -> native_root m' ro' lw cap) ->
-  homes pm rc s m' ro' (refresh st v) v /\ frame rc s v.
+  homes pm rc s (refresh st v) v /\ frame rc s v.
 Proof.
-  intros pm [_ Homes (BP & SP & Thread & Regs & Words) _ _] Keep Base Stack Link Saved Roots.
-  assert (Cell : forall c x, encodes m ro c x -> encodes m' ro' c x).
-  { intros [w|i|cap] x; [destruct w; trivial|trivial|apply Roots]. }
+  intros pm [Homes (BP & SP & Thread & Regs & Words)] Keep Base Stack Link Saved.
   assert (Word : forall a, private_word rc s a -> read_at S64 (bytes v) a = read_at S64 (bytes u) a).
   { intros a Private. apply read_at_agree. exact (Keep a Private). }
   split.
   - intros n k h Member Here. specialize (Homes n k h Member Here).
     destruct h as [r|d|]; [| |exact I].
     + destruct Homes as [Kind Value]. split; [exact Kind|].
-      destruct r; try reflexivity; rewrite Saved by (simpl; tauto); now apply Cell.
+      destruct r; try reflexivity; rewrite Saved by (simpl; tauto); exact Value.
     + destruct Homes as (Kind & Range & Align & Value).
       split; [exact Kind|]. split; [exact Range|]. split; [exact Align|].
-      unfold contents. rewrite Word; [now apply Cell|].
+      unfold contents. rewrite Word; [exact Value|].
       destruct (home_slot _ _ _ _ _ _ Here) as [key Slot]. left. now exists key,d.
   - unfold frame. rewrite Base, Stack. split; [exact BP|]. split; [exact SP|]. split; [exact Thread|].
     split; [intros r CS Missing; rewrite Saved by assumption; now apply Regs|].
@@ -155,9 +151,9 @@ Qed.
 Theorem chain_links md outer cs entry v links : chain md outer cs entry v links ->
   linked_prefix v (top_link outer outer) (top_link entry entry) links.
 Proof.
-  intro Chain. induction Chain as [v|lf pd cs parent before u addr v links m pl rc ro sy f
+  intro Chain. induction Chain as [v|lf pd cs parent before u addr v links pl rc sy f
     Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [reflexivity|].
-  pose proof (body_frame _ _ _ _ _ _ _ _ Body) as Frame.
+  pose proof (body_frame _ _ _ _ _ Body) as Frame.
   rewrite (frame_top _ _ _ Frame) in Top.
   assert (Thread : tls (push_address u addr) = tls parent) by (now rewrite pushed_tls).
   unfold top_link at 2. rewrite Thread. fold (top_link parent (push_address u addr)). rewrite Top.

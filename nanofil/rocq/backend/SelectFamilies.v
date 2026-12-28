@@ -418,7 +418,7 @@ Proof.
   assert (Moves : forall w u, initial w = call_machine c -> objects w = call_memory c ->
     caller (bounds (from_plan pl (rc_cx rc))) w -> arguments w (fn_params f) (call_arguments c) (inputs f) ->
     opened rc v0 u -> installs rt rc c (fun v => frame rc (call_machine c) v /\
-      homes (lo_place lo f) rc (call_machine c) (objects w) (read_only w) st v) (transfers f pl rc) u).
+      homes (lo_place lo f) rc (call_machine c) st v) (transfers f pl rc) u).
   { intros w' u Init Mem [Placed _] Args Open. rewrite Seed,Pm.
     refine (install_image rt rc c f pl im w' u rs v0 F Init Pos Placed Args _
       (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Image Saved Params Shim Setup Open).
@@ -518,7 +518,7 @@ Lemma input_at x c st locals b rest j m fuel u (half : bool) src :
   represents md (call_machine c) l u -> located_operands lo l ->
   exists z, input_word half (context x) (call_machine c) u (view (lo_place lo (fn x)) st) src z.
 Proof.
-  intros l k X Input Slot Use (_ & pl & rc & ro & Plan & Ctx & Body) Reads.
+  intros l k X Input Slot Use (_ & pl & rc & Plan & Ctx & Body) Reads.
   destruct src as [n|z|]; [|exists z; reflexivity|discriminate].
   destruct (item_facts _ _ X) as (_ & _ & P & R & _).
   change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in Plan. rewrite P in Plan. injection Plan as <-.
@@ -535,11 +535,11 @@ Proof.
   assert (At : lo_place lo (fn x) = placement_of x) by exact Pm.
   specialize (Reads n k (Use n eq_refl)). cbn [at_inst lc_frame lf_fn lf_store] in Reads. rewrite At in Reads |- *.
   destruct (Reads Member) as (v & Lookup & Read & _).
-  pose proof (body_homes _ _ _ _ _ _ _ _ Body) as Homes.
+  pose proof (body_homes _ _ _ _ _ Body) as Homes.
   cbn [l at_inst lc_frame lf_fn lf_store] in Homes. rewrite Pm in Homes.
   specialize (Homes n k _ Member (or_introl eq_refl)).
   assert (Kind : k = W \/ k = L) by (unfold k; destruct half; auto).
-  pose proof (fun z => integer_read _ _ m ro _ _ _ z Kind Read) as Decode.
+  pose proof (fun z => integer_read _ _ _ _ _ z Kind Read) as Decode.
   destruct (pm_home _ _) as [r|d|] eqn:Home; try discriminate.
   - specialize (Decode (get_reg S64 (home_register r) u) (proj2 Homes)). subst v.
     eexists. split; [intro; apply integer_operand; exact Lookup|]. now rewrite (reg_at _ _ _ Home).
@@ -578,7 +578,7 @@ Qed.
     The return proof skips those locations before the IR finishes. *)
 Theorem return_run : run_family w md os a ge hs fam_return.
 Proof.
-  intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Map Phase].
+  intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Map Phase Roots].
   destruct (exit_spec x Ok) as (n & eb & q & Act & Jump & Form & Local).
   unfold matches in Match. rewrite Act in Match.
   destruct Phase as [fr st pc u Fr Load Seed _|l pc u Control State|l pc u r d Resume _ _].
@@ -627,10 +627,13 @@ Proof.
         + destruct half; cbn [rret_value rload class_half]; unfold load_const_reg;
             repeat match goal with |- context [if ?t then _ else _] => destruct t end; split;
             try discriminate; apply (exit_lines _ (S (start os x))). }
+    destruct Roots as (K & ro & arrays & Kept & _).
+    assert (Heap : exists K ro arrays, private_heap (call_machine c) K m ro arrays u).
+    { exists K,ro,arrays. exact (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept). }
     refine (stop_segment c _ u x X (proj1 Lines) (proj2 Lines) Here Map State _). rewrite Code.
     destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|(half & src & -> & Ret & RetType & Input)].
     + rewrite Void in Skip |- *. exact (void_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u xs
-        (ex_intro _ _ (conj P R)) Area Outside Skip).
+        (ex_intro _ _ (conj P R)) Area Outside Skip Heap).
     + rewrite Ret in Path,Skip |- *.
       assert (Live : reached md ge c (at_inst (fn x) st [] (b_label b) [] (JRet src) m fuel)).
       { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
@@ -639,7 +642,7 @@ Proof.
         ltac:(unfold word_input; now rewrite Input) ltac:(intros v d Eq _ Home; subst src; unfold register_input in Input; rewrite Home in Input; discriminate)
         ltac:(intros v ->; now left) State (Typed _ _ Ready Live)) as [z Value].
       exact (scalar_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u src z half xs
-        (ex_intro _ _ (conj P R)) Area RetType Outside Value Skip).
+        (ex_intro _ _ (conj P R)) Area RetType Outside Value Skip Heap).
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
 Qed.
 

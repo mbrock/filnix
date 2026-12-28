@@ -71,17 +71,17 @@ Lemma read_register md f pl rc st locals b i rest j m fuel s u eb idx n t r ge k
   represents md s l u -> located_operands (layout_of md) l -> nm_find n (rc_reg rc) = Some r ->
   value_x ge (view pm st) k (Tmp n) = Some (WInt (get_reg (integer_size k) (home_register r) u)).
 Proof.
-  intros l pm V Plain Keep M P C Block Inst Use Def Compatible (_ & p & ctx & ro & Plan & Context & Body) Reads Reg.
+  intros l pm V Plain Keep M P C Block Inst Use Def Compatible (_ & p & ctx & Plan & Context & Body) Reads Reg.
   assert (Kind : t = W \/ t = L) by (unfold readable_as in Compatible; tauto).
   pose proof (operand_materialized _ _ _ _ _ _ _ _ _ Plain Keep M P C Block Inst Use Def
     ltac:(destruct Kind as [->| ->]; reflexivity)) as Kept.
   pose proof (integer_home _ _ _ _ _ _ _ V M P C Def Kind Kept Reg) as Home.
   assert (Member : In (n,t) (pm_temps pm)) by (unfold pm,layout_of; rewrite allocated_inventory; exact Def).
   destruct (Reads n t Use Member) as (v & Lookup & Read & _).
-  pose proof (body_homes _ _ _ _ _ _ _ _ Body n t (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits].
+  pose proof (body_homes _ _ _ _ _ Body n t (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits].
   change (read_temp pm st n t = Some v) in Read. change (pm_home pm n = HReg r) in Home.
-  change (encodes m ro (st (HReg r)) (get_reg S64 (home_register r) u)) in Bits.
-  rewrite <- Home in Bits. pose proof (integer_read _ _ _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.
+  change (encodes (st (HReg r)) (get_reg S64 (home_register r) u)) in Bits.
+  rewrite <- Home in Bits. pose proof (integer_read _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.
   change (lookup n (view pm st) = Some (WInt (integer_bits t (get_reg S64 (home_register r) u)))) in Lookup.
   unfold value_x. rewrite Lookup. set (x := regs u (home_register r)).
   destruct Compatible as [[-> ->]|[-> [->| ->]]].

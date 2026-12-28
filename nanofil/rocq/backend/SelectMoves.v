@@ -191,11 +191,11 @@ Definition bits s u h := match h with
   | HGhost _ _ => 0
   end.
 
-Lemma live_integer l n k rc s u ro arrays :
+Lemma live_integer l n k rc s u :
   let lf := lc_frame l in let pm := lo_place lo (lf_fn lf) in let h := pm_home pm n in
   lreachable ge lo start l -> In n (next_uses (lf_at lf)) -> In (n,k) (pm_temps pm) ->
   (k = W \/ k = L) -> (forall a b, h <> HGhost a b) ->
-  body pm rc s (lc_mem l) ro arrays (lf_store lf) u ->
+  body pm rc s (lf_store lf) u ->
   let i := integer_bits k (bits s u h) in
   lookup n (view pm (lf_store lf)) = Some (WInt i) /\
   lf_store lf h = integer_cell k i /\ word_at_class k (WInt i) = Some (WInt i).
@@ -203,11 +203,11 @@ Proof.
   intros lf pm h Path Use Member Kind Physical Body.
   destruct (operand_canonical _ Path _ _ Use Member) as (x & Lookup & Read & Canonical).
   change (read_temp pm (lf_store lf) n k = Some x) in Read.
-  pose proof (body_homes _ _ _ _ _ _ _ _ Body n k h Member (or_introl eq_refl)) as Home.
-  assert (Encoded : encodes (lc_mem l) ro (lf_store lf h) (bits s u h)).
+  pose proof (body_homes _ _ _ _ _ Body n k h Member (or_introl eq_refl)) as Home.
+  assert (Encoded : encodes (lf_store lf h) (bits s u h)).
   { destruct h as [r|d|a b]; [exact (proj2 Home)|exact (proj2 (proj2 (proj2 Home)))|].
     exact (False_rect _ (Physical a b eq_refl)). }
-  pose proof (integer_read _ _ _ _ _ _ _ _ Kind Read Encoded) as E. subst x.
+  pose proof (integer_read _ _ _ _ _ _ Kind Read Encoded) as E. subst x.
   split; [exact Lookup|]. split; [|exact Canonical].
   unfold h in Read |- *. destruct Kind as [->| ->]; unfold read_temp in Read;
     destruct (lf_store lf (pm_home pm n)); cbn [integer_cell]; congruence.
@@ -216,18 +216,15 @@ End Operands.
 
 (** Neither RAX nor RCX stores a temporary between instructions. The
     intermediate move preserves all homes, including the source slot. *)
-Lemma scratch_body pm rc s m ro arrays st u x reg : body pm rc s m ro arrays st u ->
-  (reg = RAX \/ reg = RCX) -> body pm rc s m ro arrays st (set_reg S64 reg x u).
+Lemma scratch_body pm rc s st u x reg : body pm rc s st u ->
+  (reg = RAX \/ reg = RCX) -> body pm rc s st (set_reg S64 reg x u).
 Proof.
-  intros [Heap Homes (BP & SP & TP & Rest & Words) Space Saved] Scratch. constructor.
-  - apply (heap_outside _ _ _ u); auto.
+  intros [Homes (BP & SP & TP & Rest & Words)] Scratch. constructor.
   - intros n k h Member Here. specialize (Homes _ _ _ Member Here).
     destruct h as [r| |]; try exact Homes. rewrite get_set_reg_other; [exact Homes|destruct Scratch as [->| ->],r; discriminate].
   - split; [rewrite get_set_reg_other; [exact BP|destruct Scratch; congruence]|].
     split; [unfold stack; rewrite get_set_reg_other; [exact SP|destruct Scratch; congruence]|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. rewrite get_set_reg_other; [now apply Rest|destruct Scratch as [->| ->],r; discriminate].
-  - exact Space.
-  - exact Saved.
 Qed.
 
 (** ## Source and destination choices
@@ -276,7 +273,7 @@ Proof.
 Qed.
 
 Lemma private_slot rc s u d x : slot_ok rc s u d ->
-  SelectRuntime.private_change s u (set_bytes (write_at S64 (bytes u) (at_slot s d) x) u).
+  SelectRep.private_change s u (set_bytes (write_at S64 (bytes u) (at_slot s d) x) u).
 Proof.
   intros [Range _ _ _ Limit _ _] p Outside. split; [|reflexivity].
   apply write_bytes_outside. cbn. unfold at_slot in *. lia.
@@ -351,8 +348,8 @@ Proof.
   { apply rt_step. apply copy_step with (x:=y); [unfold k; destruct half; auto| |exact Member|exact Unique| |exact Other].
     - exact (input_value _ _ _ ge _ _ _ half Input).
     - change (read_temp pm st' d k = Some (WInt y)). unfold k. destruct half; unfold read_temp; now rewrite Cell. }
-  assert (Width : forall ro, encodes m ro (integer_cell k y) (wrap S64 y)).
-  { intro ro. apply integer_write. unfold k,y. destruct half; apply wrap_wrap. }
+  assert (Width : encodes (integer_cell k y) (wrap S64 y)).
+  { apply integer_write. unfold k,y. destruct half; apply wrap_wrap. }
   assert (Lines : reinst_lines rc b (EPlain idx (PInst (FPlain i))) =
     match nm_find d (rc_reg rc) with
     | Some r => rload_into rc src half (hreg64 r) (hreg32 r)
@@ -360,17 +357,17 @@ Proof.
     end).
   { unfold i,k. destruct half; unfold reinst_lines, rpinst_lines, rlet_lines;
       destruct (nm_find d (rc_reg rc)); reflexivity. }
-  rewrite Lines. intros _ (_ & pl' & rc' & ro & Plan' & Context' & Body) post.
+  rewrite Lines. intros _ (_ & pl' & rc' & Plan' & Context' & Body) post.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
-  change (body pm rc s m ro (arrays_of s) st u) in Body.
-  pose proof (proj1 (body_frame _ _ _ _ _ _ _ _ Body)) as BP.
-  assert (Finish : forall v, mapped v = mapped u -> SelectRuntime.private_change s u v ->
-    body pm rc s m ro (arrays_of s) st' v -> post None after v).
+  change (body pm rc s st u) in Body.
+  pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
+  assert (Finish : forall v, mapped v = mapped u -> SelectRep.private_change s u v ->
+    body pm rc s st' v -> post None after v).
   { intros v Map Private New. split.
     2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|auto]. }
     split; [split; [reflexivity|now exists st']|].
-    split; [reflexivity|]. exists pl, rc, ro. auto. }
+    split; [reflexivity|]. exists pl, rc. auto. }
   unfold output_home in Output. destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest.
   - destruct Output as [Home Saved]. rewrite Home in Other, Cell.
     assert (Load : moves addrs c lo before u (rload_into rc src half (hreg64 r) (hreg32 r))
@@ -392,7 +389,7 @@ Proof.
       exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot)|].
       apply spill with (st:=st); [apply scratch_body; auto|exact Other| |exact (slot_range _ _ _ _ Slot)|
         exact (slot_align _ _ _ _ Slot)|exact (slot_clear _ _ _ _ Slot)].
-      change (encodes m ro (st' (HSlot off)) (wrap S64 y)). rewrite Cell. apply Width. }
+      change (encodes (st' (HSlot off)) (wrap S64 y)). rewrite Cell. apply Width. }
     destruct (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d));
       [contradiction|intros; apply Done].
 Qed.

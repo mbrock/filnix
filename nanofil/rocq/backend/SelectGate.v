@@ -91,13 +91,12 @@ Lemma established w u : caller (bounds spec) w ->
   get_reg S64 RBP u = sp w - 8 -> stack u = sp w - 40 ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) u =
     get_reg S64 (home_register r) (initial w)) ->
-  represents md (initial w) (returning (objects w)) u.
+  represents md (initial w) (returning (objects w)) u /\
+  exists K ro arrays, private_heap (initial w) K (objects w) ro arrays u.
 Proof.
-  intros (Layout & Data & Room & Space & _) Bytes Map BP SP Rest.
+  intros (Layout & (K & Data & _) & Room & _) Bytes Map BP SP Rest.
   change (limit (initial w) < sp w - 56 + 16) in Room.
-  change (forall x, (limit (initial w) - 16 <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
-    outside (objects w) (arrays_of (initial w)) x) in Space.
-  pose proof (distinct_areas _ _ Layout) as Apart.
+  pose proof (call_apart _ _ Layout) as Apart.
   change (thread w + 24 <= sp w - 56 \/ sp w + 8 <= thread w) in Apart.
   assert (Locations : forall p x, saved rc (initial w) p x ->
     (p = sp w /\ x = read_at S64 (bytes (initial w)) (sp w)) \/
@@ -107,13 +106,14 @@ Proof.
       [left; exact H|right; left; exact H| |exact (False_rect _ H)|right; right; right; exact H].
     change (Some 8 = Some d) in D. injection D as <-. right. right. left.
     split; [change (sp w - 8 - 8 = sp w - 16); lia|reflexivity]. }
-  split; [reflexivity|]. exists pl,rc,(read_only w). split; [exact plan_ok|]. split; [exact context_ok|].
+  split.
+  2: { exists K,(read_only w),(arrays_of (initial w)). intros t M Change.
+       apply Data; [congruence|]. intros p Outside. split; [|now rewrite M,Map].
+       rewrite (proj1 (Change p Outside)),Bytes. unfold pushed,write_at.
+       unfold stack in Outside. fold (sp w) in Outside.
+       repeat rewrite write_bytes_outside by (cbn; lia). reflexivity. }
+  split; [reflexivity|]. exists pl,rc. split; [exact plan_ok|]. split; [exact context_ok|].
   constructor.
-  - apply (heap_outside _ _ _ _ _ Data Map). intros p Inside.
-    assert (Away : p < sp w - 16 \/ sp w <= p).
-    { destruct (Z_lt_ge_dec p (sp w - 16)); [now left|]. destruct (Z_le_gt_dec (sp w) p);
-        [now right|]. exfalso. apply Inside, Space. lia. }
-    rewrite Bytes. unfold pushed,write_at. repeat rewrite write_bytes_outside by (cbn; lia). reflexivity.
   - intros n k h H. exact (False_rect _ H).
   - split; [exact BP|]. split; [change (stack u = sp w - 8 - 32); lia|].
     split; [now exists 8|]. split; [intros; now apply Rest|].
@@ -121,9 +121,6 @@ Proof.
     destruct (Locations _ _ At) as [[-> ->]|[[-> ->]|[[-> ->]|[-> ->]]]];
       repeat rewrite read_write_at_apart by (cbn; lia); try reflexivity;
       rewrite read_write_at_same; apply wrap_small, get_reg_range.
-  - intros p H. change (sp w - 8 - 32 <= p < sp w + 8 \/ thread w <= p < thread w + 24) in H.
-    apply Space. lia.
-  - intros p x At i R. apply Space. destruct (Locations _ _ At) as [H|[H|[H|H]]]; lia.
 Qed.
 
 (** ## The compiler theorem for this module

@@ -11,7 +11,7 @@ From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64AuditDecode Amd64AuditEffect Amd64AuditSafety Amd64Compiled Amd64AuditCompiler
   Amd64Memory Amd64NativeHeap Amd64Checks Amd64Guarded Amd64ProcedureFlow
   Amd64AuditGuardArrival Amd64AuditDecodeProof Amd64Survives Amd64StaticUsesLines
-  Located LocatedAllocation SelectProcedure SelectSegments SelectLayout SelectHeap SelectRep LocatedSelectExample.
+  Located LocatedAllocation SelectProcedure SelectSegments SelectLayout SelectHeap SelectFootprint SelectRep LocatedSelectExample.
 From Backend Require Abi Regs Amd64Step Plan Amd64AuditInterface.
 Import ListNotations Source.
 Local Open Scope string_scope.
@@ -96,9 +96,11 @@ Local Ltac bounds_of w Call :=
   let Layout := fresh "Layout" in pose proof (proj1 Call) as Layout;
   let Limit := fresh "Limit" in pose proof (proj1 (proj2 (proj2 Call))) as Limit;
   unfold limit, tls in Limit; fold (thread w) in Limit;
-  let Range := fresh "Range" in pose proof (stack_extent _ _ Layout) as Range;
-  cbn [stack_depth limits] in Range, Limit; pose proof (stack_top _ _ Layout);
-  pose proof (thread_top _ _ Layout); pose proof (distinct_areas _ _ Layout) as Apart;
+  let Range := fresh "Range" in first [pose proof (stack_extent _ _ Layout) as Range|pose proof (call_extent _ _ Layout) as Range];
+  cbn [stack_depth limits] in Range, Limit; first [pose proof (stack_top _ _ Layout)|pose proof (call_top _ _ Layout)];
+  let Apart := fresh "Apart" in
+  first [pose proof (thread_top _ _ Layout); pose proof (distinct_areas _ _ Layout) as Apart|
+    pose proof (call_thread_top _ _ Layout); pose proof (call_apart _ _ Layout) as Apart];
   cbn [stack_depth limits] in Apart;
   assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
 
@@ -237,7 +239,7 @@ Inductive invariant : machine -> lconfig -> machine -> Prop :=
 | at_call w : caller (CallBounds 56 []) w -> invariant (initial w) (begin_call (objects w)) (initial w)
 | at_loop s m fuel prev u : fuel < 0 -> invariant s (looping m fuel prev) u.
 
-Theorem spin_selected rt hs ge : selected (ready program) owned result rt hs ge placement assembly.
+Theorem spin_selected rt hs ge : selected (entry_for caller program) owned result rt hs ge placement assembly.
 Proof.
   apply (compose _ _ _ _ _ _ _ _ cuts site invariant).
   - intros s l pc u (_ & Site & Rep). apply tree_segment. destruct Rep as [w Ready|s m fuel prev u Neg].
@@ -307,12 +309,12 @@ Proof.
 Qed.
 
 Inductive fetch_inv : machine -> lconfig -> machine -> Prop :=
-| before_frame w : caller limits w -> fetch_inv (initial w) (start w) (initial w)
-| before_guard w u : caller limits w -> heap_intact w u ->
+| before_frame w : audit_caller limits w -> fetch_inv (initial w) (start w) (initial w)
+| before_guard w u : audit_caller limits w -> heap_intact w u ->
     get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
     get_reg S64 R10 u = root_word w RDX -> read_at S64 (bytes u) (sp w - 32) = root_word w RCX ->
     fetch_inv (initial w) (checking w) u
-| before_return w u x : caller limits w -> heap_intact w u ->
+| before_return w u x : audit_caller limits w -> heap_intact w u ->
     get_reg S64 RBP u = sp w - 8 -> get_reg S64 R10 u = x ->
     fetch_inv (initial w) (after w 2 x) u.
 
@@ -320,7 +322,7 @@ Section Fetch.
 Context (rt : linkage) (ge : genv).
 Local Abbreviation proof_at w := (tree rt ge lo code fetch_cuts fetch_site fetch_inv (initial w) false).
 
-Lemma setup w : caller limits w -> proof_at w (start w) 5 (initial w).
+Lemma setup w : audit_caller limits w -> proof_at w (start w) 5 (initial w).
 Proof.
   intro Layout. bounds_of w Layout. prologue w 48. do 2 advance w.
   run_line ltac:(frame_access w). fall. exists (checking w). split; [apply enter_check|].
@@ -342,22 +344,22 @@ Proof.
     rewrite read_write_at_same. unfold root_word, get_reg. now rewrite wrap_wrap.
 Qed.
 
-Lemma epilogue w u x : caller limits w -> heap_intact w u ->
+Lemma epilogue w u x : audit_caller limits w -> heap_intact w u ->
   get_reg S64 RBP u = sp w - 8 -> get_reg S64 R10 u = x -> proof_at w (after w 2 x) 28 u.
 Proof.
   intros Layout (ro & Data & _) Frame Value. bounds_of w Layout. do 3 advance w.
   run_line ltac:(frame_access w).
   exists (after w 2 x), (Ret (WInt x)). split; [apply rt_refl|].
   split; [apply returned_ir; rewrite <- Value; apply get_reg_range|]. split; [exact I|].
-  exists ro, (arrays_of (initial w)). split.
-  - apply (heap_outside _ _ _ u); auto.
+  exists (fun _ => True),ro, (arrays_of (initial w)). split.
+  - apply heap_on_all. apply (heap_outside _ _ _ u); auto.
   - split.
     + repeat rewrite get_set_reg_other by discriminate. rewrite get_reg_set_flags, get_64_set_32.
       rewrite Z.lxor_nilpotent. reflexivity.
     + simplify_regs. rewrite <- Value. unfold get_reg. now rewrite wrap_wrap.
 Qed.
 
-Lemma load_word w u : caller limits w -> heap_intact w u ->
+Lemma load_word w u : audit_caller limits w -> heap_intact w u ->
   get_reg S64 RBP u = sp w - 8 -> get_reg S64 RAX u = root_word w RDX ->
   verdict w = Some ok -> proof_at w (checking w) 27 u.
 Proof.
@@ -379,7 +381,7 @@ Proof.
     rewrite get_set_reg_same by easy. rewrite Address. now rewrite wrap_small by apply read_at_range.
 Qed.
 
-Lemma reporter w u : caller limits w -> heap_intact w u ->
+Lemma reporter w u : audit_caller limits w -> heap_intact w u ->
   get_reg S64 RAX u = root_word w RDX -> get_reg S64 RCX u = root_word w RCX ->
   get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
   (exists reason, verdict w = Some (RTrap reason)) -> proof_at w (checking w) 37 u.
@@ -502,7 +504,7 @@ Proof.
     exists guard, pass. split; [now left|]. split; [now apply whole_safe|now split].
 Qed.
 
-Lemma guard_start w u : caller limits w -> heap_intact w u ->
+Lemma guard_start w u : audit_caller limits w -> heap_intact w u ->
   get_reg S64 RAX u = root_word w RDX -> get_reg S64 RCX u = root_word w RCX ->
   get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
   proof_at w (checking w) 16 u.
@@ -533,7 +535,7 @@ Proof.
       * now exists reason.
 Qed.
 
-Lemma fused w u : caller limits w -> heap_intact w u ->
+Lemma fused w u : audit_caller limits w -> heap_intact w u ->
   get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
   get_reg S64 R10 u = root_word w RDX -> read_at S64 (bytes u) (sp w - 32) = root_word w RCX ->
   proof_at w (checking w) 14 u.
@@ -548,7 +550,7 @@ Proof.
   - simplify_regs. exact Frame.
 Qed.
 
-Theorem fetch_by_segments hs : selected (ready md) owned result rt hs ge lo code.
+Theorem fetch_by_segments hs : selected (entry_for audit_caller md) owned result rt hs ge lo code.
 Proof.
   apply (compose _ _ _ _ _ _ _ _ fetch_cuts fetch_site fetch_inv).
   - intros s l pc u (_ & Site & Rep). apply tree_segment. destruct Rep.

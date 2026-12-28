@@ -64,18 +64,41 @@ Definition traced_slot v origin b :=
   exists i, 0 <= i < count 16 - count 36 - count 40 /\
     accessible S64 (p + 16 + 8*i) v = true /\ word_at v (p + 16 + 8*i) = b.
 
-Inductive traced (K : Z -> Prop) v origin m : Z -> Prop :=
-| direct b : traced_slot v origin b -> traced K v origin m b
-| through_shadow b obj a d target : traced K v origin m b -> K b ->
+From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File Amd64Procedure.
+Record cache := Cache { address : Z; payload_base : Z }.
+Definition cache_pair v c x := accessible S64 (address c) v = true /\
+  accessible S64 (address c + 8) v = true /\
+  word_at v (address c) = x /\ word_at v (address c + 8) = x.
+Definition published v c := cache_pair v c (payload_base c).
+
+(** We index the current generation by its owning thread. An empty
+    stack of unfinished initializers means this thread holds no lock.
+    The pending list also includes initializers that have finished. *)
+Record generation := Generation { active : list cache; pending : list cache }.
+Definition generations := byte_map -> Z -> generation.
+Record world := World {
+  valid_call : string -> machine -> Prop;
+  borrows : function_call -> string -> machine -> Prop;
+  represents_memory : machine -> Memory.mem -> Prop;
+  lock_state : generations;
+  getter_pair : Z -> Z * Z;
+  data_cache : name -> option (cache * bool)
+}.
+Inductive traced (w : world) (K : Z -> Prop) v origin m : Z -> Prop :=
+| direct b : traced_slot v origin b -> traced w K v origin m b
+| registered n g flag : data_cache w n = Some (g,flag) -> published v g ->
+    traced w K v origin m (payload_base g)
+| through_shadow b obj a d target : traced w K v origin m b -> K b ->
     object_region b (m_regions m) = Some obj -> pointer_position b obj a ->
     (aux_at m a = Obj d \/ aux_at m a = Ro d) ->
-    object_region d (m_regions m) = Some target -> r_life target = Live -> traced K v origin m d.
+    object_region d (m_regions m) = Some target -> r_life target = Live -> traced w K v origin m d.
 
 (** A direct frame root keeps even a freed object. The collector may
-    redirect a heap edge to the free singleton instead. We need not
-    rely on additional roots in native frames or registered globals. *)
-Definition rooted (K : Z -> Prop) v origin m :=
-  forall b obj, K b -> object_region b (m_regions m) = Some obj -> traced K v origin m b.
+    redirect a heap edge to the free singleton instead. We rely on
+    the runtime to scan registered globals and use a published pair
+    as evidence of registration. A region in the IR alone cannot suffice. *)
+Definition rooted w (K : Z -> Prop) v origin m :=
+  forall b obj, K b -> object_region b (m_regions m) = Some obj -> traced w K v origin m b.
 
 (** A live home with an original lower needs its object even after
     free. A redirected shadow instead supplies [singleton_at] through
@@ -91,27 +114,17 @@ Definition consumed (K : Z -> Prop) m c := match c with
     shared parameter slots. [classify_slots] and [slots_sound] control
     sharing, but the ghost fallback in [lower_home] alone proves
     nothing about the words the collector will see. *)
-Definition roots_at_exit K lo l v origin (inputs : list cap) :=
-  rooted K v origin (lc_mem l) /\ Forall (consumed K (lc_mem l)) inputs /\
+Definition roots_at_exit w K lo l v origin (inputs : list cap) :=
+  rooted w K v origin (lc_mem l) /\ Forall (consumed K (lc_mem l)) inputs /\
   forall fr, In fr (lc_frame l :: map fst (lc_callers l)) ->
     forall n p, needed (lf_fn fr) (lf_at fr) n ->
       read_temp (lo_place lo (lf_fn fr)) (lf_store fr) n P = Some (WPtr p) ->
       consumed K (lc_mem l) (ptr_cap p).
 
-From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File Amd64Procedure.
 From Backend Require LocatedMemory.
 
-(** A spill can change the borrowed stack or the thread's frame link.
-    Neither write may affect an object, even the singleton that the
-    collector substitutes for a freed object. *)
-Definition private_change s v t := forall a,
-  ~ (limit s - 16 <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
-  bytes t a = bytes v a /\ mapped t a = mapped v a.
-
-Definition private_heap s K m ro arrays v := forall t, mapped t = mapped v ->
-  private_change s v t -> heap_on K m ro arrays t.
-
 Section Footprint.
+Variable w : world.
 Variable K : Z -> Prop.
 Variable history : machine -> Memory.mem -> Prop.
 Variable loan : function_call -> Prop.
@@ -127,7 +140,7 @@ Definition keeps_heap v t m ro arrays K' m' ro' arrays' := heap_on K' m' ro' arr
     handshake. These contracts describe an isolated mutator: a callback
     that changes user memory needs its own IR transition. *)
 Definition survives origin v t := forall m ro arrays,
-  history v m -> rooted K v origin m -> heap_on K m ro arrays v ->
+  history v m -> rooted w K v origin m -> heap_on K m ro arrays v ->
   history t m /\ keeps_heap v t m ro arrays K m ro arrays.
 
 Definition poll_effect v t := thread_call 0 (Some (top v + 8)) v t /\
@@ -137,7 +150,7 @@ Definition poll_effect v t := thread_call 0 (Some (top v + 8)) v t /\
     memory. The barrier runs before the caller writes either word. *)
 Definition ensure_effect v t := thread_call 0 None v t /\
   forall m ro arrays obj, let b := reg64_at v RSI + 16 in
-  history v m -> rooted K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v -> K b ->
+  history v m -> rooted w K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v -> K b ->
   object_region b (m_regions m) = Some obj -> r_life obj = Live ->
   reg64_at t RAX <> 0 /\ history t m /\
   keeps_heap v t m ro arrays K m ro (fun d => if d =? b then reg64_at t RAX else arrays d).
@@ -148,7 +161,7 @@ Definition ensure_effect v t := thread_call 0 None v t /\
     the call, not just the bytes of the retained objects. *)
 Definition allocation_effect (aligned : bool) v t :=
   thread_call 0 None v t /\ forall m ro arrays, history v m ->
-  rooted K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v ->
+  rooted w K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v ->
   let q := heap_req (if aligned then reg64_at v RDX else 8) (reg64_at v RSI) in
   let base := reg64_at t RAX + 16 in
   reg64_at v RSI <= max_allocation_size /\ fresh m q base /\ history t (allocated m q base) /\
@@ -162,16 +175,6 @@ End Footprint.
     published. The owner keeps the lock through nested calls. The last
     end publishes every pending pair, including those of nested getters. *)
 
-Record cache := Cache { address : Z; payload_base : Z }.
-Definition cache_pair v c x := accessible S64 (address c) v = true /\
-  accessible S64 (address c + 8) v = true /\
-  word_at v (address c) = x /\ word_at v (address c + 8) = x.
-Definition published v c := cache_pair v c (payload_base c).
-
-(** We index the current generation by its owning thread. An empty
-    stack of unfinished initializers means this thread holds no lock.
-    The pending list also includes initializers that have finished. *)
-Record generation := Generation { active : list cache; pending : list cache }.
 Definition released := Generation [] [].
 Definition coherent v g := NoDup (map address (pending g)) /\
   incl (active g) (pending g) /\ (active g = [] -> pending g = []) /\
@@ -196,7 +199,6 @@ Definition ended v t g g' := coherent v g /\ coherent t g' /\
 (** Both names use one interpretation of the native lock and pending
     map. It depends on memory, so changing an argument register cannot
     manufacture or discard ownership. *)
-Definition generations := byte_map -> Z -> generation.
 Definition transition (view : generations) (step : machine -> machine -> generation -> generation -> Prop) v t :=
   step v t (view (bytes v) (reg64_at v RDI)) (view (bytes t) (reg64_at v RDI)).
 
@@ -256,14 +258,6 @@ Qed.
 Definition caches_apart s g := forall a, In a (pending g) ->
   forall x, address a <= x < address a + 16 -> ~ reserved s x.
 
-Record world := World {
-  valid_call : string -> machine -> Prop;
-  borrows : function_call -> string -> machine -> Prop;
-  represents_memory : machine -> Memory.mem -> Prop;
-  lock_state : generations;
-  getter_pair : Z -> Z * Z;
-  data_cache : name -> option (cache * bool)
-}.
 
 (** The linker and the IR environment must name the same payload.
     Only ordinary data definitions emit a cache. Thread-local data,
@@ -291,7 +285,9 @@ Definition cache_state w (K : Z -> Prop) m (ro : Z -> bool) v :=
 
 (** An outermost end can publish several objects together. Nested
     getters run during relocation. The caller must recover its old
-    footprint plus the objects that the newly visible pairs name. *)
+    footprint plus the objects that the newly visible pairs name.
+    As in [survives], we assume an isolated mutator. In particular,
+    no other thread publishes a pair during the begin call. *)
 Definition cache_effect w c helper v t :=
   if (String.eqb helper end_name || String.eqb helper "filc_execute_constant_relocations")%bool then
     forall K m ro arrays, represents_memory w v m -> represents_memory w t m ->
@@ -328,7 +324,7 @@ Definition relocated v t i :=
   word_at t (b + off) = a /\ word_at t (array + off) = lw.
 
 Definition relocation_effect v t := thread_call 0 (Some (top v + 8)) v t /\
-  (forall K, survives K history (loans "filc_execute_constant_relocations" v) (word_at v (top v + 8)) v t) /\
+  (forall K, survives w K history (loans "filc_execute_constant_relocations" v) (word_at v (top v + 8)) v t) /\
   (forall i, 0 <= i < reg64_at v RCX -> relocated v t i) /\
   transition view (fun s u g g' => coherent s g /\ coherent u g' /\
     active g' = active g /\ incl (pending g) (pending g')) v t.
@@ -479,7 +475,7 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_data : data_links w rt;
   start_ok : contract rt (valid_call w) begin_name (fun v t =>
     thread_call 0 (Some (top v + 8)) v t /\ transition view started v t /\
-    forall K, survives K history (loans begin_name v)
+    forall K, survives w K history (loans begin_name v)
       (if reg64_at v RSI =? 0 then word_at v (top v + 8) else reg64_at v RSI) v t);
   end_ok : contract rt (valid_call w) end_name (fun v t =>
     thread_call 0 None v t /\ transition view ended v t /\ unchanged end_name v t);
@@ -489,18 +485,18 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   return_ok : contract rt (valid_call w) "filc_prepare_to_return_with_data" return_data;
   growth_ok : contract rt (valid_call w) "filc_thread_ensure_cc_outline_buffer_slow" growth;
   poll_ok : forall K, contract rt (valid_call w) poll_helper
-    (fun v => poll_effect K history (loans poll_helper v) v);
+    (fun v => poll_effect w K history (loans poll_helper v) v);
   ensure_ok : forall K, contract rt (valid_call w) "filc_object_ensure_aux_ptr_outline"
-    (fun v => ensure_effect K history (loans "filc_object_ensure_aux_ptr_outline" v) v);
+    (fun v => ensure_effect w K history (loans "filc_object_ensure_aux_ptr_outline" v) v);
   barrier_ok : contract rt (valid_call w) "filc_store_barrier_for_lower_slow"
     (fun v t => thread_call 0 None v t /\ forall K,
-      survives K history (loans "filc_store_barrier_for_lower_slow" v) (word_at v (top v + 8)) v t);
+      survives w K history (loans "filc_store_barrier_for_lower_slow" v) (word_at v (top v + 8)) v t);
   (** Both contracts assume that the allocator never returns the same base twice in a run,
       although the real Fil-C allocator [reuses addresses after collection](https://filnix.org/stream/b-2026-12-28-allocation-address-reuse.html). *)
   allocate_ok : forall K, contract rt (valid_call w) "filc_allocate"
-    (fun v => allocation_effect K history (loans "filc_allocate" v) false v);
+    (fun v => allocation_effect w K history (loans "filc_allocate" v) false v);
   aligned_ok : forall K, contract rt (valid_call w) "filc_allocate_with_alignment"
-    (fun v => allocation_effect K history (loans "filc_allocate_with_alignment" v) true v);
+    (fun v => allocation_effect w K history (loans "filc_allocate_with_alignment" v) true v);
   stops : forall name, reporter name -> contract rt (valid_call w) name (fun _ _ => False);
   partial_ok : forall name, partial name -> contract rt (valid_call w) name
     (fun v t => kept_regs v t caller_saved);
@@ -547,7 +543,7 @@ Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
 (** A pointer argument can be the last reference to an object that the
     caller needs. The caller must keep that object in its traced set
     until the callee takes responsibility for the argument. *)
-Definition caller_roots s m args :=
+Definition caller_roots w K ro s m args :=
   (exists links, linked_prefix s 0 (top s) links) /\
   (forall p o, linked_frame s (saved_origin s) p o ->
     accessible S64 p s = true /\ accessible S64 (p+8) s = true /\ o <> 0 /\
@@ -556,10 +552,22 @@ Definition caller_roots s m args :=
     accessible S32 (info+16) s = true /\ accessible S32 (info+36) s = true /\
     accessible S32 (info+40) s = true /\ count 36 + count 40 <= count 16 /\
     forall i, 0 <= i < count 16 - count 36 - count 40 -> accessible S64 (p+16+8*i) s = true) /\
-  exists K ro, rooted K s (saved_origin s) m /\ heap_on K m ro (arrays_of s) s /\
-    (forall p, In (WPtr p) args -> consumed K m (ptr_cap p)) /\
+  rooted w K s (saved_origin s) m /\
+    (forall p, In (WPtr p) args -> consumed K m (ptr_cap p) /\ exists lw, native_root m ro lw (ptr_cap p)) /\
     forall b, traced_slot s (saved_origin s) b -> b <> 0 ->
       K b /\ exists obj, object_region b (m_regions m) = Some obj.
+
+(** Without a linked frame or arguments, only registered globals
+    and their descendants can supply roots. *)
+Lemma no_frames w K ro s m : top s = 0 -> rooted w K s (saved_origin s) m -> caller_roots w K ro s m [].
+Proof.
+  intros Zero Roots. split; [now exists []|].
+  assert (Empty : forall p o, linked_frame s (saved_origin s) p o -> False).
+  { intros p o Link. induction Link; [contradiction|assumption]. }
+  split; [intros p o Link; contradiction (Empty p o Link)|].
+  split; [exact Roots|]. split; [intros p Bad; contradiction|].
+  intros b (p & o & Link & _). contradiction (Empty p o Link).
+Qed.
 
 Definition site_helpers := [begin_name; end_name; poll_helper;
   "filc_promote_args_to_heap"; "filc_execute_constant_relocations";
@@ -576,26 +584,20 @@ Definition site s name v :=
    In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
   (reporter name \/ partial name \/ In name site_helpers).
 
-(** This entry condition describes an initial call. [FileCall.ready]
-    requires the complete heap. After a collection a caller may have
-    only [heap_on] for its retained objects. The stage two export
-    adapter must weaken this premise before it can handle reentry. *)
+(** The caller retains its arguments and published globals. An
+    untouched global can already have a region in the IR without
+    occupying any of the retained machine storage. *)
 Record ready (w : world) md c : Prop := {
-  file_ready : FileCall.ready md c;
+  initial_call : FileCall.ready_for (fun K ro =>
+    caller_roots w K ro (call_machine c) (call_memory c) (call_arguments c) /\
+    cache_state w K (call_memory c) ro (call_machine c)) md c;
   initial_history : represents_memory w (call_machine c) (call_memory c);
   (** A load needs a byte bound even at addresses outside the objects
       that the runtime currently represents. *)
   initial_bytes : LocatedMemory.canonical_memory (call_memory c);
-  initial_roots : caller_roots (call_machine c) (call_memory c) (call_arguments c);
-  initial_generation : coherent (call_machine c)
-    (lock_state w (bytes (call_machine c)) (tls (call_machine c)));
-  (** A pending getter publishes into static storage. A cache in a
-      borrowed stack slot could instead be overwritten by a spill. *)
-  initial_caches : forall cache, In cache (pending (lock_state w (bytes (call_machine c)) (tls (call_machine c)))) ->
-    forall x, address cache <= x < address cache + 16 -> ~ reserved (call_machine c) x;
-  initial_data : data_tables w md c /\ forall ro arrays,
-    heap_on (fun _ => True) (call_memory c) ro arrays (call_machine c) ->
-    cache_state w (fun _ => True) (call_memory c) ro (call_machine c);
+  (** This theorem excludes a call made from inside a global initializer. *)
+  initial_generation : lock_state w (bytes (call_machine c)) (tls (call_machine c)) = released;
+  initial_data : data_tables w md c;
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
@@ -611,7 +613,13 @@ Record ready (w : world) md c : Prop := {
 }.
 
 Lemma ready_file w md c : ready w md c -> FileCall.ready md c.
-Proof. exact (file_ready w md c). Qed.
+Proof.
+  intro Ready. destruct (initial_call _ _ _ Ready) as
+    [(Member & spec & u & Spec & Label & Mem & State & (Place & (K & Heap & Space & _) & Rest) & Args) Typed].
+  split; [|exact Typed]. split; [exact Member|]. exists spec,u.
+  refine (conj Spec (conj Label (conj Mem (conj State (conj _ Args))))).
+  split; [exact Place|]. split; [exists K; auto|exact Rest].
+Qed.
 
 (** ## A runtime that never collects
 
@@ -722,7 +730,7 @@ Proof.
 Qed.
 
 Lemma arena_reserve K aligned v t : (aligned = true -> reg64_at v RDX = 16) ->
-  reserve v = Some t -> allocation_effect K arena_history (fun c => above_arena (call_machine c)) aligned v t.
+  reserve v = Some t -> allocation_effect arena_world K arena_history (fun c => above_arena (call_machine c)) aligned v t.
 Proof.
   intros Align. unfold reserve. destruct (_ && _) eqn:Test; [|discriminate].
   rewrite !Bool.andb_true_iff, Bool.orb_true_iff, !Z.eqb_eq, !Z.leb_le in Test.
@@ -839,12 +847,12 @@ Proof.
   destruct (allocate_ok _ _ arena_honest (fun _ => False) arena_start first (or_intror (or_introl eq_refl)) eq_refl) as [_ A].
   assert (Init : heap_on (fun _ => False) empty (fun _ => false) (fun _ => 0) arena_start).
   { apply arena_heap; [exact Start|auto]. }
-  assert (NoRoots : rooted (fun _ => False) arena_start (word_at arena_start (top arena_start + 8)) empty).
+  assert (NoRoots : rooted arena_world (fun _ => False) arena_start (word_at arena_start (top arena_start + 8)) empty).
   { intros b obj F. contradiction. }
   destruct (A _ _ _ Start NoRoots Init) as (_ & _ & First & H & _).
   destruct (aligned_ok _ _ arena_honest (fun b => False \/ b = 64) first last
     (or_intror (or_intror (or_introl eq_refl))) eq_refl) as [_ B].
-  assert (Roots : rooted (fun b => False \/ b = 64) first (word_at first (top first + 8)) one).
+  assert (Roots : rooted arena_world (fun b => False \/ b = 64) first (word_at first (top first + 8)) one).
   { intros b obj [F|E] _; [contradiction|]. subst b. now apply direct. }
   assert (Last : arena_history last two).
   { exact (proj1 (proj2 (proj2 (B _ _ _ First Roots H)))). }
@@ -943,26 +951,14 @@ Proof.
       * vm_compute. easy.
       * vm_compute. easy.
       * left. vm_compute. easy.
-      * intros b obj. discriminate.
-      * intros b obj. discriminate.
-      * intros b obj d other. discriminate.
-      * intros b obj. discriminate.
-      * intros b obj. discriminate.
       * intros r Bad. contradiction.
-    + split; [constructor; intros; discriminate|]. split; [vm_compute; easy|].
-      split; [intros x R b obj; discriminate|]. split; [left; vm_compute; easy|reflexivity].
+    + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
+      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|intros n g flag; discriminate].
   - exact Hist.
   - intro x. change (0 <= m_bytes m x < 256). rewrite (proj1 (arena_empty _ _ Hist x)). lia.
-  - split; [exists []; reflexivity|].
-    assert (Empty : forall p o, linked_frame s (saved_origin s) p o -> False).
-    { intros p o Link. induction Link; [apply H; reflexivity|assumption]. }
-    split; [intros p o Link; contradiction (Empty p o Link)|].
-    exists (fun _ => False), (fun _ => false). split; [intros b obj Bad; contradiction|].
-    split; [constructor; intros; contradiction|]. split; [intros p Bad; contradiction|].
-    intros b (p & o & Link & _). contradiction (Empty p o Link).
-  - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
-  - intros cache Bad. contradiction.
-  - split; [split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate]|intros; discriminate].
+  - reflexivity.
+  - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
     change (above_arena s). unfold above_arena. lia.
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.

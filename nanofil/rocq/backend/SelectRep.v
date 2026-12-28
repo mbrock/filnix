@@ -7,7 +7,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Asm Amd64Procedure Amd64AllocatedHome Amd64StaticUsesLines Amd64NativeHeap
-  Amd64AuditWorld Amd64AuditInterface Amd64Aux SelectHeap.
+  Amd64AuditWorld Amd64AuditInterface Amd64Aux SelectHeap SelectFootprint.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Located LocatedAllocation Gimso.
 Import ListNotations.
@@ -31,11 +31,39 @@ Definition backing bounds w :=
   forall x, (sp w - stack_depth bounds <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
     mapped (initial w) x = true.
 
-Definition caller bounds w := well_placed bounds w /\
-  heap (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
+(** A spill must preserve even the singleton that the collector
+    substitutes for a freed object. We include unchanged memory as
+    the special case in which the callee writes nothing. *)
+Definition private_change s v t := forall a,
+  ~ (limit s - 16 <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
+  bytes t a = bytes v a /\ mapped t a = mapped v a.
+
+Definition private_heap s K m ro arrays v := forall t, mapped t = mapped v ->
+  private_change s v t -> heap_on K m ro arrays t.
+
+(** A previous activation can leave a dead stack region in the IR
+    table. We check the stack bounds and incoming registers here.
+    Only retained objects need headers and space away from the stack. *)
+Record placed_call a w : Prop := {
+  call_extent : 8 <= stack_depth a <= sp w;
+  call_top : sp w + 8 <= size_modulus S64;
+  call_thread_top : thread w + 24 <= size_modulus S64;
+  call_apart : thread w + 24 <= sp w - stack_depth a \/ sp w + 8 <= thread w;
+  call_roots : forall r, In r (root_registers a) ->
+    native_root (objects w) (read_only w) (root_word w r) (authority w r)
+}.
+
+(** The caller chooses one footprint. The runtime checks its roots
+    and published caches against that same choice through [accept]. *)
+Definition caller_for (accept : (Z -> Prop) -> (Z -> bool) -> Prop) bounds w := placed_call bounds w /\
+  (exists K, private_heap (initial w) K (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
+    (forall x, reserved (initial w) x -> forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
+      (x < b - 16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
+    accept K (read_only w)) /\
   limit (initial w) < sp w - stack_depth bounds + 16 /\
-  (forall x, reserved (initial w) x -> outside (objects w) (arrays_of (initial w)) x) /\
   backing bounds w.
+
+Definition caller := caller_for (fun _ _ => True).
 
 Definition incoming w loc :=
   match loc with
@@ -76,11 +104,13 @@ Definition stack_inputs f w := forall i, In (LocStack i) (inputs f) ->
   let a := sp w + 8 + 8*i in
   0 <= i /\ a + 8 <= size_modulus S64 /\
   forall x, a <= x < a + 8 -> mapped (initial w) x = true /\
-    ~ reserved (initial w) x /\ outside (objects w) (arrays_of (initial w)) x.
+    ~ reserved (initial w) x /\ forall K ro arrays, heap_on K (objects w) ro arrays (initial w) ->
+      forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
+        ~ in_array (arrays_of (initial w)) b obj x.
 
-Definition ready md label f xs m s := In (IFunc f) md /\
+Definition entry_for (convention : call_bounds -> world -> Prop) md label f xs m s := In (IFunc f) md /\
   exists spec w, function_interface (Abi.module_symbols md) f = Some spec /\
-    label = symbol spec /\ m = objects w /\ s = initial w /\ caller (bounds spec) w /\
+    label = symbol spec /\ m = objects w /\ s = initial w /\ convention (bounds spec) w /\
     variadic_func f = false /\ stack_inputs f w /\ arguments w (fn_params f) xs (inputs f).
 
 (** The permission predicate receives no function or program. The
@@ -100,14 +130,14 @@ Definition owned (s : machine) (m : mem) (p n : Z) (r : rights) :=
     current stop does not expose the descriptor's contents, so the
     relation asks for a check that produces the exact IR reason. *)
 Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :=
-  exists ro arrays, heap m ro arrays v /\
+  exists K ro arrays, heap_on K m ro arrays v /\
   match why, o with
   | Returned _, Ret (WInt x) => get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x
   | Returned _, Ret (WPtr p) => get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = ptr_addr p /\
-      native_root m ro (get_reg S64 RCX v) (ptr_cap p)
+      lower_on K m ro v (get_reg S64 RCX v) (ptr_cap p)
   | Returned _, RetVoid => get_reg S64 RAX v = 0
   | AccessFailure, Semantics.Trap reason =>
-      exists c n r al, native_root m ro (get_reg S64 RSI v) c /\
+      exists c n r al, lower_on K m ro v (get_reg S64 RSI v) c /\
         Amd64Checks.supported_check n al /\
         access_res m (get_reg S64 RDI v) c n r al = Some (RTrap reason)
   | _, _ => False
@@ -121,10 +151,12 @@ Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :
     determines the stack limit and the thread record. *)
 Module FileCall.
 
-Definition ready md c := ready md (call_label c) (call_function c) (call_arguments c)
+Definition ready_for accept md c := entry_for (caller_for accept) md (call_label c) (call_function c) (call_arguments c)
   (call_memory c) (call_machine c) /\
   Forall2 (fun p x => word_at_class (fst p) x = Some x)
     (fn_params (call_function c)) (call_arguments c).
+
+Definition ready := ready_for (fun _ _ => True).
 
 Definition owned c m v p n (r : rights) :=
   let s := call_machine c in
@@ -133,6 +165,7 @@ Definition owned c m v p n (r : rights) :=
   (r = Read /\ exists i, In (LocStack i) (inputs (call_function c)) /\
     stack s + 8 + 8*i <= p /\ p+n <= stack s + 16 + 8*i) \/
   exists b obj, object_region b (m_regions m) = Some obj /\
+    (exists K ro arrays, heap_on K m ro arrays v /\ K b) /\
     ((r = Read /\ b - 16 <= p /\ p+n <= b) \/
      (arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-b))).
 
@@ -168,11 +201,11 @@ Proof.
     destruct (Word a ltac:(lia)) as (_ & Apart & Clear).
     unfold FileCall.owned. rewrite Mem, Initial. unfold s in *. rewrite Initial in *.
     unfold reserved in Apart. unfold sp in At. unfold stack in *.
-    intros [(_ & Hi & _)|[(Lo & Hi & _)|[ [Bad _] |(b & obj & Found & Kind)]]].
+    intros [(_ & Hi & _)|[(Lo & Hi & _)|[ [Bad _] |(b & obj & Found & (K & ro & arrays & Heap & Kept) & Kind)]]].
     + lia.
     + apply Apart. right. lia.
     + discriminate.
-    + destruct (Clear _ _ Found) as [_ Away]. destruct Kind as [[Bad _]|(Live & Lo & Hi)].
+    + pose proof (Clear _ _ _ Heap b obj Kept Found) as Away. destruct Kind as [[Bad _]|(Live & Lo & Hi)].
       * discriminate.
       * apply Away. split; [exact Live|lia].
 Qed.
@@ -184,15 +217,27 @@ Qed.
     exclude limits, floating point classes and unsplit pointers from
     physical homes until their representations have separate rules. *)
 
-Definition encodes m ro (c : cell) x :=
+Definition encodes (c : cell) x :=
   match c with
   | CWord (WInt i) => x = i
   | CNarrow i => wrap S32 x = i
-  | CCap cap => native_root m ro x cap
+  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = b | _ => False end
   | _ => False
   end.
 
-Example wide_spill m ro : encodes m ro (CNarrow 1) 4294967297.
+(** An object and its read-only view have the same physical lower.
+    The retained heap determines which view the program can use. *)
+Lemma root_bits m ro lw cap : native_root m ro lw cap -> encodes (CCap cap) lw.
+Proof. intros [|b obj Found]; [reflexivity|]. unfold Amd64Checks.object_cap. destruct (ro b); reflexivity. Qed.
+
+Lemma encoded_root m ro lw cap : encodes (CCap cap) lw ->
+  (exists x, native_root m ro x cap) -> native_root m ro lw cap.
+Proof.
+  intros Bits [x Root]. pose proof (root_bits _ _ _ _ Root) as Other.
+  destruct cap; cbn [encodes] in *; contradiction || congruence.
+Qed.
+
+Example wide_spill : encodes (CNarrow 1) 4294967297.
 Proof. reflexivity. Qed.
 
 Example narrow_not_long pm st n i : st (pm_home pm n) = CNarrow i ->
@@ -213,16 +258,16 @@ Proof.
   exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S32 x)).
 Qed.
 
-Lemma integer_read pm st m ro n k v x : (k = W \/ k = L) ->
-  read_temp pm st n k = Some v -> encodes m ro (st (pm_home pm n)) x ->
+Lemma integer_read pm st n k v x : (k = W \/ k = L) ->
+  read_temp pm st n k = Some v -> encodes (st (pm_home pm n)) x ->
   v = WInt (integer_bits k x).
 Proof.
   intros [->| ->]; unfold read_temp; destruct (st _) as [[i| |]|i|];
     try discriminate; cbn [encodes integer_bits]; intros [= <-] E; try contradiction; now rewrite E.
 Qed.
 
-Lemma integer_write m ro k x : wrap (match k with W => S32 | _ => S64 end) x = x ->
-  encodes m ro (integer_cell k x) (wrap S64 x).
+Lemma integer_write k x : wrap (match k with W => S32 | _ => S64 end) x = x ->
+  encodes (integer_cell k x) (wrap S64 x).
 Proof.
   destruct k; cbn [encodes integer_cell]; try trivial.
   now rewrite wrap_narrower by (cbn; lia).
@@ -232,13 +277,13 @@ Definition at_slot s off := stack s - 8 - off.
 Definition contents s v off := read_at S64 (bytes v) (at_slot s off).
 Definition depth rc := cx_size (rc_cx rc).
 
-Definition homes pm rc s m ro (st : store) v :=
+Definition homes pm rc s (st : store) v :=
   forall n k h, In (n,k) (pm_temps pm) -> occupies pm n k h ->
     match h with
     | HGhost _ _ => True
-    | HReg r => (k = P \/ k = W \/ k = L) /\ encodes m ro (st h) (get_reg S64 (home_register r) v)
+    | HReg r => (k = P \/ k = W \/ k = L) /\ encodes (st h) (get_reg S64 (home_register r) v)
     | HSlot d => (k = P \/ k = W \/ k = L) /\ 8 <= d <= depth rc /\ d mod 8 = 0 /\
-        encodes m ro (st h) (contents s v d)
+        encodes (st h) (contents s v d)
     end.
 
 (** The prologue saves the thread pointer in its own slot. The body
@@ -264,13 +309,9 @@ Definition frame rc s v := get_reg S64 RBP v = stack s - 8 /\
 (** Each function measures slot offsets from its own entry stack.
     Polls must preserve the live roots in each frame, even when the
     helper destroys scratch registers. *)
-Record body pm rc s m ro arrays st v : Prop := {
-  body_heap : heap m ro arrays v;
-  body_homes : homes pm rc s m ro st v;
-  body_frame : frame rc s v;
-  body_space : forall a, (at_slot s (depth rc) <= a < stack s + 8 \/ tls s <= a < tls s + 24) ->
-    outside m arrays a;
-  saved_space : forall a x, saved rc s a x -> forall i, 0 <= i < 8 -> outside m arrays (a+i)
+Record body pm rc s st v : Prop := {
+  body_homes : homes pm rc s st v;
+  body_frame : frame rc s v
 }.
 
 (** A call pushes the linker's address of the instruction that
@@ -299,11 +340,11 @@ Definition intact rc s before v := forall a, private_word rc s a ->
     below the caller's frame may disappear when the caller resumes. *)
 Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list Z -> Prop :=
 | chain_nil v : chain md outer [] outer v []
-| chain_cons lf pd cs parent before u addr v links m pl rc ro :
+| chain_cons lf pd cs parent before u addr v links pl rc :
     let sy := Abi.module_symbols md in let f := lf_fn lf in
     chain md outer cs parent v links ->
     Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-    body (function_placement sy f) rc parent m ro (arrays_of parent) (lf_store lf) before ->
+    body (function_placement sy f) rc parent (lf_store lf) before ->
     8 <= stack u <= stack before -> stack before <= stack parent -> tls u = tls parent ->
     limit (push_address u addr) = limit parent ->
     top_link parent (push_address u addr) = top_link parent before ->
@@ -326,9 +367,9 @@ Qed.
 Definition active md s l v :=
   let sy := Abi.module_symbols md in
   let f := lf_fn (lc_frame l) in
-  exists pl rc ro,
+  exists pl rc,
     Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc /\
-    body (function_placement sy f) rc s (lc_mem l) ro (arrays_of s) (lf_store (lc_frame l)) v.
+    body (function_placement sy f) rc s (lf_store (lc_frame l)) v.
 
 (** A helper can map new heap pages. It must preserve the mapping
     of the outer stack, its borrowed arguments and the thread record. *)
@@ -353,14 +394,13 @@ Definition represents md s l v :=
 
 Definition changes (st st' : store) target := forall h, h <> target -> st' h = st h.
 
-Lemma register_write pm rc s m ro arrays st v st' r x :
-  body pm rc s m ro arrays st v -> changes st st' (HReg r) ->
-  encodes m ro (st' (HReg r)) (wrap S64 x) ->
+Lemma register_write pm rc s st v st' r x :
+  body pm rc s st v -> changes st st' (HReg r) ->
+  encodes (st' (HReg r)) (wrap S64 x) ->
   (In r callee_saved_hregs -> exists d, In (r,d) (rc_saves rc)) ->
-  body pm rc s m ro arrays st' (set_reg S64 (home_register r) x v).
+  body pm rc s st' (set_reg S64 (home_register r) x v).
 Proof.
-  intros [Heap Homes (BP & SP & TP & Rest & Words) Space Saved] Other Value Used. constructor.
-  - apply (heap_outside _ _ _ v); auto.
+  intros [Homes (BP & SP & TP & Rest & Words)] Other Value Used. constructor.
   - intros n k h Member Here. specialize (Homes _ _ _ Member Here).
     destruct h as [q|d|]; [|rewrite Other by discriminate; exact Homes|exact I].
     destruct Homes as [Class Old]. split; [exact Class|].
@@ -373,8 +413,6 @@ Proof.
     split; [exact TP|]. split; [|exact Words]. intros q CS NotSaved.
     rewrite get_set_reg_other; [now apply Rest|]. intro E. apply home_register_injective in E.
     subst q. destruct (Used CS) as [d Save]. exact (NotSaved d Save).
-  - exact Space.
-  - exact Saved.
 Qed.
 
 Lemma frame_store rc s v z a x : frame rc s v ->
@@ -386,17 +424,13 @@ Proof.
   intros p y At. cbn [bytes set_bytes]. rewrite read_write_at_apart; [now apply Words|exact (Away p y At)].
 Qed.
 
-Lemma spill pm rc s m ro arrays st v st' d x :
-  body pm rc s m ro arrays st v -> changes st st' (HSlot d) ->
-  encodes m ro (st' (HSlot d)) (wrap S64 x) -> 8 <= d <= depth rc -> d mod 8 = 0 ->
+Lemma spill pm rc s st v st' d x :
+  body pm rc s st v -> changes st st' (HSlot d) ->
+  encodes (st' (HSlot d)) (wrap S64 x) -> 8 <= d <= depth rc -> d mod 8 = 0 ->
   (forall p y, saved rc s p y -> p+8 <= at_slot s d \/ at_slot s d + 8 <= p) ->
-  body pm rc s m ro arrays st' (set_bytes (write_at S64 (bytes v) (at_slot s d) x) v).
+  body pm rc s st' (set_bytes (write_at S64 (bytes v) (at_slot s d) x) v).
 Proof.
-  intros [Heap Homes Frame Space Saved] Other Value Range Aligned Away. constructor.
-  - apply (heap_outside _ _ _ v _ Heap); [reflexivity|]. intros a Inside. apply write_bytes_outside.
-    cbn. destruct (Z_lt_ge_dec a (at_slot s d)); [now left|]. right.
-    destruct (Z_le_gt_dec (at_slot s d + 8) a); [assumption|]. exfalso. apply Inside, Space.
-    left. unfold at_slot in *. lia.
+  intros [Homes Frame] Other Value Range Aligned Away. constructor.
   - intros n k h Member Here. specialize (Homes _ _ _ Member Here).
     destruct h as [r|e|]; [rewrite Other by discriminate; exact Homes| |exact I].
     destruct Homes as (Class & Extent & Align & Old). split; [exact Class|].
@@ -407,36 +441,29 @@ Proof.
       cbn. unfold at_slot. pose proof (Z.div_mod d 8 ltac:(lia)).
       pose proof (Z.div_mod e 8 ltac:(lia)). lia.
   - apply frame_store; assumption.
-  - exact Space.
-  - exact Saved.
 Qed.
 
-Lemma stored_cell m ro a n x c b : encodes m ro c b -> encodes (store_bytes m a n x) ro c b.
-Proof.
-  destruct c; [destruct x0; trivial|trivial|]. apply same_region_root. reflexivity.
-Qed.
 
 Lemma payload_store pm rc s m ro arrays st v lw c a z al x :
-  body pm rc s m ro arrays st v -> native_root m ro lw c ->
+  (forall p, at_slot s (depth rc) <= p < stack s + 8 -> outside m arrays p) ->
+  (forall p y, saved rc s p y -> forall i, 0 <= i < 8 -> outside m arrays (p+i)) ->
+  body pm rc s st v -> native_root m ro lw c ->
   access_res m a c (Z.of_nat (size_bytes z)) Write al = Some ok ->
-  body pm rc s (store_bytes m a (Z.of_nat (size_bytes z)) x) ro arrays st
+  body pm rc s st
     (set_bytes (write_at z (bytes v) a x) v).
 Proof.
-  intros [Heap Homes Frame Space Saved] Root Pass.
+  intros Space Saved [Homes Frame] Root Pass.
   destruct (checked_range _ _ _ _ _ _ _ _ Root Pass) as (obj & Found & Lo & Hi).
   assert (Away : forall p, (forall i, 0 <= i < 8 -> outside m arrays (p+i)) ->
     p + 8 <= a \/ a + Z.of_nat (size_bytes z) <= p).
   { intros p Clear. pose proof (Clear 0 ltac:(lia) _ _ Found) as [First _].
     pose proof (Clear 7 ltac:(lia) _ _ Found) as [Last _]. lia. }
   constructor.
-  - exact (proj2 (scalar_store _ _ _ _ _ _ _ _ _ x Heap Root Pass)).
   - intros n k h Member Here. specialize (Homes _ _ _ Member Here).
-    destruct h as [r|d|]; [split; [exact (proj1 Homes)|apply stored_cell; exact (proj2 Homes)]| |exact I].
+    destruct h as [r|d|]; [split; [exact (proj1 Homes)|exact (proj2 Homes)]| |exact I].
     destruct Homes as (Class & Extent & Align & Old). split; [exact Class|].
-    split; [exact Extent|]. split; [exact Align|]. apply stored_cell. unfold contents.
+    split; [exact Extent|]. split; [exact Align|]. unfold contents.
     cbn [bytes set_bytes]. rewrite read_write_at_apart; [exact Old|].
-    apply Away. intros i R. apply Space. left. unfold at_slot. lia.
+    apply Away. intros i R. apply Space. unfold at_slot. lia.
   - apply frame_store; [exact Frame|]. intros p y At. apply Away. exact (Saved p y At).
-  - exact Space.
-  - exact Saved.
 Qed.

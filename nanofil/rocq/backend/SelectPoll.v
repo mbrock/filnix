@@ -187,7 +187,7 @@ Qed.
 Lemma poll_return w md c l K ro arrays rt v t :
   honest w rt -> valid_call w poll_helper v -> borrows w c poll_helper v ->
   call_helper rt poll_helper v = Some t -> retained_on w md c l v K ro arrays ->
-  rooted K v (reg64_at v RSI) (lc_mem l) -> backed c v ->
+  rooted w K v (reg64_at v RSI) (lc_mem l) -> backed c v ->
   thread_call 0 (Some (top v + 8)) v t /\ retained_on w md c l t K ro arrays /\ backed c t /\
   (forall x, stack v <= x < stack (call_machine c) + 8 -> limit (call_machine c) <= stack v ->
     top v + 16 <= x -> ~ (tls (call_machine c) <= x < tls (call_machine c) + 24) -> bytes t x = bytes v x).
@@ -243,8 +243,8 @@ Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt poll_helper]) ->
   label_pc code poll_helper = None -> limit s <= stack v <= stack s -> stack v mod 16 = 0 ->
   chain md s (lc_callers l) entry v links -> protected pm rc entry v ->
-  homes pm rc entry (lc_mem l) ro st v -> frame rc entry v ->
-  retained_on w md c l v K ro arrays -> rooted K v (reg64_at v RSI) (lc_mem l) -> backed c v ->
+  homes pm rc entry st v -> frame rc entry v ->
+  retained_on w md c l v K ro arrays -> rooted w K v (reg64_at v RSI) (lc_mem l) -> backed c v ->
   effective_address (mkAddress RBP (eight - cx_base cx)) v = p ->
   stack v <= p -> p + 8 <= stack entry -> (stack s + 8 <= tls s \/ tls s + 24 <= stack v) ->
   accessible S64 p s = true ->
@@ -253,7 +253,7 @@ Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
     effective_address (mkAddress RBP (eight - cx_base cx)) t = p /\
     FileCall.owned c (lc_mem l) (set_reg S64 RAX origin t) p 8 Write /\ accessible S64 p t = true /\
     retained_on w md c l u K ro arrays /\ backed c u /\ chain md s (lc_callers l) entry u links /\
-    homes pm rc entry (lc_mem l) ro (after_poll st u) u /\ frame rc entry u.
+    homes pm rc entry (after_poll st u) u /\ frame rc entry u.
 Proof.
   intros cx p Ready H Comp Out Reach Here External Range Align Chain Protect Homes Frame State Roots Map Addr Lo Hi Sep Access.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Bound & _ & TLS).
@@ -272,7 +272,7 @@ Proof.
     + eapply retained_change; [exact Ready|exact Next|reflexivity|].
       intros x Outside. split; [|reflexivity]. unfold u, restore. rewrite Eq. apply write_bytes_outside.
       fold s in Outside. change (x < p \/ p + 8 <= x). lia.
-    + split; [exact Maps|]. split; [|now apply (poll_frame _ _ _ _ _ _ v)].
+    + split; [exact Maps|]. split; [|now apply (poll_frame _ _ _ _ v)].
       eapply suspended_bytes; [exact Chain|]. intros x R. unfold u, restore. rewrite Eq.
       transitivity (bytes t x).
       * apply write_bytes_outside. change (x < p \/ p + 8 <= x). lia.
@@ -282,16 +282,16 @@ End Slow.
 
 (** The flag test and the origin load touch neither a home nor a
     saved register. The fast path needs no roots or helper contract. *)
-Lemma setup_frame pm rc entry m ro st u h thread loc :
-  homes pm rc entry m ro st u -> frame rc entry u ->
+Lemma setup_frame pm rc entry st u h thread loc :
+  homes pm rc entry st u -> frame rc entry u ->
   let v := tested u thread h in
-  homes pm rc entry m ro st v /\ frame rc entry v /\
-  homes pm rc entry m ro st (set_reg S64 RSI loc v) /\ frame rc entry (set_reg S64 RSI loc v).
+  homes pm rc entry st v /\ frame rc entry v /\
+  homes pm rc entry st (set_reg S64 RSI loc v) /\ frame rc entry (set_reg S64 RSI loc v).
 Proof.
   intros Homes (BP & SP & Slot & Callee & Words) v.
   assert (Preserved : forall t, bytes t = bytes u -> stack t = stack u -> get_reg S64 RBP t = get_reg S64 RBP u ->
     (forall r, get_reg S64 (Amd64AllocatedHome.home_register r) t = get_reg S64 (Amd64AllocatedHome.home_register r) u) ->
-    homes pm rc entry m ro st t /\ frame rc entry t).
+    homes pm rc entry st t /\ frame rc entry t).
   { intros t B S P R. split.
     - intros n k h' Member At. specialize (Homes n k h' Member At).
       destruct h'; [now rewrite R|unfold contents; now rewrite B|exact I].
@@ -317,29 +317,29 @@ Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c l 
   FileCall.owned c (lc_mem l) u saved 8 Read -> accessible S64 saved u = true ->
   word_at u saved = thread -> thread + thread_state < size_modulus S64 ->
   accessible S8 (thread + thread_state) u = true ->
-  chain md s (lc_callers l) entry u links -> homes pm rc entry (lc_mem l) ro st u -> frame rc entry u ->
+  chain md s (lc_callers l) entry u links -> homes pm rc entry st u -> frame rc entry u ->
   retained_on w md c l u K ro arrays -> backed c u ->
   (poll_clear u thread = false ->
     symbol_address rt (origin_label (cx_name cx) "n") = Some loc /\
     symbol_address rt (origin_label (cx_name cx) "c") = Some origin /\
     forall h, let v := set_reg S64 RSI loc (tested u thread h) in let p := top v + 8 in
     limit s <= stack v <= stack s /\ stack v mod 16 = 0 /\ protected pm rc entry v /\
-    rooted K v (reg64_at v RSI) (lc_mem l) /\ effective_address (mkAddress RBP (eight - cx_base cx)) v = p /\
+    rooted w K v (reg64_at v RSI) (lc_mem l) /\ effective_address (mkAddress RBP (eight - cx_base cx)) v = p /\
     stack v <= p /\ p + 8 <= stack entry /\ (stack s + 8 <= tls s \/ tls s + 24 <= stack v) /\ accessible S64 p s = true) ->
   (forall v st', amd64_reaches a c finish v -> retained_on w md c l v K ro arrays -> backed c v ->
-    chain md s (lc_callers l) entry v links -> homes pm rc entry (lc_mem l) ro st' v -> frame rc entry v ->
+    chain md s (lc_callers l) entry v links -> homes pm rc entry st' v -> frame rc entry v ->
     (st' = st \/ st' = after_poll st v) -> exists next, lreachable ge lo l next /\ run (cut finish) next finish v) ->
   run false l pc u.
 Proof.
   intros s cx thread saved finish run Ready H Comp Out Reach Here Inside Target External Slot Fit Disp Safe Map Word Range State
     Chain Homes Frame Retained Back Slow Next.
   eapply (poll_interval a hs ge lo cut rep result c l w pc cx block tag d u loc origin); try eassumption.
-  - intros h _ Arrive. destruct (setup_frame _ _ _ _ _ _ _ h thread loc Homes Frame) as (Home & Fr & _).
+  - intros h _ Arrive. destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (Home & Fr & _).
     apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|now left].
     eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity.
   - intros Clear. destruct (Slow Clear) as (Normal & Catch & Inputs). split; [exact Normal|]. split; [exact Catch|].
     intros h v At. destruct (Inputs h) as (Bounds & Align & Protect & Roots & Address & Low & High & Sep & Access).
-    destruct (setup_frame _ _ _ _ _ _ _ h thread loc Homes Frame) as (_ & _ & Home & Fr).
+    destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (_ & _ & Home & Fr).
     assert (Call : nth_error code (pc+4)%nat = Some (ins0 "call" [plt poll_helper])).
     { apply Here. unfold rpollcheck, slot_load, with_slot. rewrite Slot. reflexivity. }
     assert (Keep : retained_on w md c l v K ro arrays).

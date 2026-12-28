@@ -99,26 +99,14 @@ Proof.
       * vm_compute. easy.
       * vm_compute. easy.
       * left. vm_compute. easy.
-      * intros b obj. discriminate.
-      * intros b obj. discriminate.
-      * intros b obj d other. discriminate.
-      * intros b obj. discriminate.
-      * intros b obj. discriminate.
       * intros r Bad. contradiction.
-    + split; [constructor; intros; discriminate|]. split; [vm_compute; easy|].
-      split; [intros x R b obj; discriminate|]. split; [left; vm_compute; easy|reflexivity].
+    + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
+      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|intros n g flag; discriminate].
   - exact Hist.
   - exact (initial_bytes _ _ _ arena_ready).
-  - split; [exists []; reflexivity|].
-    assert (Empty : forall p o, linked_frame s (saved_origin s) p o -> False).
-    { intros p o Link. induction Link; [apply H; reflexivity|assumption]. }
-    split; [intros p o Link; contradiction (Empty p o Link)|].
-    exists (fun _ => False), (fun _ => false). split; [intros b obj Bad; contradiction|].
-    split; [constructor; intros; contradiction|]. split; [intros p Bad; contradiction|].
-    intros b (p & o & Link & _). contradiction (Empty p o Link).
-  - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
-  - intros cache Bad. contradiction.
-  - split; [split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate]|intros; discriminate].
+  - reflexivity.
+  - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].
   - intros rt listing a pc l name v mem _ (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).

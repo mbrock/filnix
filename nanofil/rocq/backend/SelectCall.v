@@ -203,10 +203,10 @@ Definition suspended md outer cs parent before rest rc entry v :=
   get_reg S64 RBP entry = get_reg S64 RBP before /\
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) entry = get_reg S64 (home_register r) before).
 
-Theorem push_frame md outer cs parent before links lf pd m pl rc ro u addr :
+Theorem push_frame md outer cs parent before links lf pd pl rc u addr :
   let sy := Abi.module_symbols md in let f := lf_fn lf in let entry := push_address u addr in
   chain md outer cs parent before links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  body (function_placement sy f) rc parent m ro (arrays_of parent) (lf_store lf) before ->
+  body (function_placement sy f) rc parent (lf_store lf) before ->
   8 <= stack before <= stack parent -> stack u = stack before -> tls u = tls parent ->
   bytes u = bytes before -> get_reg S64 RBP u = get_reg S64 RBP before ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) u = get_reg S64 (home_register r) before) ->
@@ -229,7 +229,7 @@ Proof.
   split.
   - split; [exact Parents|]. split; [exact Private|]. split; [unfold entry; now rewrite pushed_tls|].
     split; [exact Top|]. split; [exact BP|]. intros r CS. specialize (Regs r CS). destruct r; exact Regs.
-  - eapply chain_cons with (before:=before) (m:=m) (ro:=ro) (pl:=pl) (parent:=parent); try eassumption; try lia.
+  - eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia.
     unfold limit at 1. rewrite pushed_tls, TLS, <- Limit. apply read_at_agree. intros i Hi. change (0 <= i < 8) in Hi. apply Same. lia.
 Qed.
 
@@ -247,7 +247,7 @@ Qed.
     caller can therefore use the prologue proof with that environment
     and the actual list of suspended frames. *)
 Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st locals b rest j cs m fuel
-    res name sig dst src x (half : bool) g param first bs init pl rc ro u links d index :
+    res name sig dst src x (half : bool) g param first bs init pl rc u links d index :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let private := private_callee rc name in
   let target := if private then private_label (name_text name) else impl_symbol sig (name_text name) in
@@ -255,7 +255,7 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
   let saved := mkLFrame f st locals None (Exec b rest j) in let callers := (saved,mkPending res None)::cs in
   let resume := continuation private (S pc) in
   chain md outer cs s u links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  body (lo_place lo f) rc s m ro (arrays_of s) st u -> input_word half rc s u (view (lo_place lo f) st) src x ->
+  body (lo_place lo f) rc s st u -> input_word half rc s u (view (lo_place lo f) st) src x ->
   find_fn ge name = Some (Defined g) -> fn_params g = [(k,param)] -> fn_blocks g = first::bs -> variadic_func g = false ->
   loaded (lo_place lo g) (put param (WInt y) []) init ->
   slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
@@ -281,7 +281,7 @@ Proof.
     direct_lines rc private [Wf k (SrcVal k src)] target).
   { unfold raction_lines,target,private. destruct (private_callee rc name); reflexivity. }
   rewrite Lines. eapply one_argument with (next:=entry_state g init first callers m fuel) (half:=half);
-    [exact Input|exact Slot|exact Fits|exact (body_frame _ _ _ _ _ _ _ _ State)|exact Low|exact Floor|exact D|
+    [exact Input|exact Slot|exact Fits|exact (body_frame _ _ _ _ _ State)|exact Low|exact Floor|exact D|
      exact Map|exact Label|exact Bound|exact Range|exact Room|exact Push| |].
   - apply rt_step. eapply suspend with (g:=g) (xs:=[WInt y])
       (fr:=Semantics.mkFrame g (put param (WInt y) []) (map (fun xs => (fst xs,None)) (local_objects g)) None
@@ -289,13 +289,13 @@ Proof.
     + cbn [map_option arg_x]. unfold k. rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity.
     + unfold call_frame. now rewrite Params,Blocks,Fixed.
   - intro h. split; [reflexivity|]. split; [reflexivity|]. split; [now apply saved_address|]. split.
-    { destruct (body_frame _ _ _ _ _ _ _ _ State) as (BP & SP & _).
+    { destruct (body_frame _ _ _ _ _ State) as (BP & SP & _).
       rewrite pushed_stack by (destruct private; exact (proj1 Range)).
       destruct private; change (wrap S64 (stack u - 8 + 8) = get_reg S64 RBP u - depth rc);
         replace (stack u - 8 + 8) with (stack u) by lia; rewrite wrap_small by apply get_reg_range;
         now rewrite BP,SP. }
     split.
-    + eapply push_frame with (before:=u) (m:=m) (ro:=ro) (pl:=pl); try eassumption;
+    + eapply push_frame with (before:=u) (pl:=pl); try eassumption;
         try solve [destruct private; reflexivity].
       * destruct private; change (get_reg S64 RDI (set_reg S64 RDI (tls s) (set_reg S64 RDX y u)) = tls s);
           rewrite get_set_reg_same by easy; apply wrap_wrap.
@@ -345,25 +345,24 @@ Qed.
 (** The callee restores the registers it received at entry. The
     caller first removes any outgoing stack arguments. At that point
     the saved frame supplies the other half of each register equality. *)
-Theorem pop_frame md outer lf cs entry v parent rest pl rc m ro before u m' ro' :
+Theorem pop_frame md outer lf cs entry v parent rest pl rc before u :
   let sy := Abi.module_symbols md in let f := lf_fn lf in let pm := function_placement sy f in
   suspended md outer cs parent before rest rc entry u -> bytes v = bytes u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  body pm rc parent m ro (arrays_of parent) (lf_store lf) before ->
+  body pm rc parent (lf_store lf) before ->
   get_reg S64 RBP v = get_reg S64 RBP entry -> top_link entry v = top_link entry entry ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) entry) ->
   stack v = get_reg S64 RBP v - depth rc ->
-  (forall lw cap, native_root m ro lw cap -> native_root m' ro' lw cap) ->
-  chain md outer cs parent v rest /\ homes pm rc parent m' ro' (refresh (lf_store lf) v) v /\ frame rc parent v.
+  chain md outer cs parent v rest /\ homes pm rc parent (refresh (lf_store lf) v) v /\ frame rc parent v.
 Proof.
-  intros sy f pm (Tail & Private & TLS & Link & Base & Saved) Bytes Plan Ctx State BP Top Regs SP Roots.
+  intros sy f pm (Tail & Private & TLS & Link & Base & Saved) Bytes Plan Ctx State BP Top Regs SP.
   split; [eapply chain_bytes; eassumption|].
   assert (Place : pm = allocated_placement f pl rc) by (unfold pm,function_placement; now rewrite Plan,Ctx).
   rewrite Place in State |- *.
-  eapply resume_frame; [exact State| | | | | |exact Roots].
+  eapply resume_frame; [exact State| | | | | ].
   - unfold SelectRep.intact. now rewrite Bytes.
   - rewrite BP. exact Base.
-  - destruct (body_frame _ _ _ _ _ _ _ _ State) as (OldBP & OldSP & _).
+  - destruct (body_frame _ _ _ _ _ State) as (OldBP & OldSP & _).
     now rewrite SP,BP,OldSP,Base,OldBP.
   - unfold top_link in Top. rewrite TLS in Top. now rewrite <- Link.
   - intros r CS. rewrite Regs by exact CS. now apply Saved.
@@ -410,7 +409,7 @@ Definition pending_register md c rc d l v :=
   get_reg S64 RAX v = 0 /\ exists r, nm_find d (rc_reg rc) = Some r /\
     forall h, represents md (call_machine c) l (set_reg S64 (home_register r) x (tested h v)).
 
-Theorem bind_register md c ge v parent links pl rc ro
+Theorem bind_register md c ge v parent links pl rc
     f st locals b src lf cs m m' fuel d r :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo (lf_fn lf) in
   let half := temp_is_w rc d in let k := if half then W else L in
@@ -418,7 +417,7 @@ Theorem bind_register md c ge v parent links pl rc ro
     ((lf,mkPending (CResult d k) None)::cs) m fuel in
   chain md (call_machine c) cs parent v links -> Abi.lower_function sy (lf_fn lf) = Some pl ->
   allocated_context sy (lf_fn lf) pl = Some rc ->
-  body pm rc parent m' ro (arrays_of parent) (refresh (lf_store lf) v) v ->
+  body pm rc parent (refresh (lf_store lf) v) v ->
   fn_ret f = RClass k -> value_x ge (view (lo_place lo f) st) k src = Some (WInt (get_reg S64 RDX v)) ->
   invalidate_locals locals m = Some m' -> get_reg S64 RAX v = 0 ->
   nm_find d (rc_reg rc) = Some r -> pm_home pm d = HReg r ->
@@ -440,8 +439,8 @@ Proof.
   - split; [exact Clear|]. exists r. split; [exact Dest|]. intro h.
     set (u := set_reg S64 (home_register r) x (tested h v)).
     assert (Active : active md parent (mkLConfig (with_store lf st') cs m' fuel) u).
-    { exists pl,rc,ro. split; [exact Plan|]. split; [exact Ctx|].
-      refine (register_write pm rc parent m' ro _ _ (tested h v) st' r x (flags_body _ _ _ _ _ _ _ _ _ _ Body) Other _ Saved).
+    { exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+      refine (register_write pm rc parent _ (tested h v) st' r x (flags_body _ _ _ _ _ _ _ Body) Other _ Saved).
       rewrite Cell. apply integer_write. unfold k,x,get_reg. destruct half; apply wrap_wrap. }
     destruct cs as [|hd tl].
     + inversion Chain; subst. now split.
@@ -520,12 +519,10 @@ Proof.
       * rewrite Stack. exact RA.
 Qed.
 
-(** The caller may resume with a different heap. The callee must
-    preserve the meaning of saved roots and keep the caller's frame
-    separate from objects and shadow arrays. The epilogue changes
-    neither the heap bytes nor their mappings. *)
+(** The callee restores the caller's physical homes before binding
+    the result register. The retained state accounts for heap effects. *)
 Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resume f st locals b src
-    lf cs m m' fuel rc u links x pl caller d r parent old ro before rest ro' :
+    lf cs m m' fuel rc u links x pl caller d r parent before rest :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let pm := lo_place lo (lf_fn lf) in let half := temp_is_w caller d in let k := if half then W else L in
   let pd := mkPending (CResult d k) None in
@@ -539,27 +536,22 @@ Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resum
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)) ->
   suspended md (call_machine outer) cs parent before rest caller s u ->
-  body pm caller parent old ro (arrays_of parent) (lf_store lf) before ->
-  heap m' ro' (arrays_of parent) u ->
-  (forall lw cap, native_root old ro lw cap -> native_root m' ro' lw cap) ->
-  (forall p, outside old (arrays_of parent) p -> outside m' (arrays_of parent) p) ->
+  body pm caller parent (lf_store lf) before ->
   fragment a c ge lo (fun dst next v => dst = Some (Resume resume) /\
     (exists st', next = mkLConfig (with_store lf st') cs m' fuel) /\ pending_register md outer caller d next v)
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc
     (mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) u.
 Proof.
   intros sy lo s pm half k pd Chain Frame Leaf Saves Ret Input Room Link RA Bound Address Stack Plan Ctx Free Dest Home
-    Member Unique Saved Suspended State Heap Roots Space.
+    Member Unique Saved Suspended State.
   eapply return_scalar with (half:=half); [exact Chain|exact Frame|exact Leaf|exact Saves|exact Ret|exact Input|
     exact Room|exact Link|exact RA|exact Bound|exact Address|].
   intros v (Tail & Bytes & Map & Clear & Value & SP & BP & Top & Regs).
-  destruct (pop_frame md (call_machine outer) lf cs s v parent rest pl caller old ro before u m' ro'
-    Suspended Bytes Plan Ctx State BP Top Regs ltac:(now rewrite SP,BP) Roots) as (Parents & Homes & Frame').
-  assert (Body : body pm caller parent m' ro' (arrays_of parent) (refresh (lf_store lf) v) v).
-  { constructor; [eapply heap_outside; [exact Heap|exact Map|now rewrite Bytes]|exact Homes|exact Frame'| |].
-    - intros p Range. apply Space. exact (body_space _ _ _ _ _ _ _ _ State p Range).
-    - intros p y Word i Range. apply Space. exact (saved_space _ _ _ _ _ _ _ _ State p y Word i Range). }
-  destruct (bind_register md outer ge v parent rest pl caller ro' f st locals b src lf cs m m' fuel d r
+  destruct (pop_frame md (call_machine outer) lf cs s v parent rest pl caller before u
+    Suspended Bytes Plan Ctx State BP Top Regs ltac:(now rewrite SP,BP)) as (Parents & Homes & Frame').
+  assert (Body : body pm caller parent (refresh (lf_store lf) v) v).
+  { constructor; assumption. }
+  destruct (bind_register md outer ge v parent rest pl caller f st locals b src lf cs m m' fuel d r
     Parents Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved) as (st' & Step & Pending).
   eexists. split; [exact Step|]. split; [reflexivity|]. split; [now exists st'|exact Pending].
 Qed.

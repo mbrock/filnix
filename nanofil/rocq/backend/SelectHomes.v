@@ -109,12 +109,12 @@ Context (rt : Amd64Flow.linkage) (c : function_call) (im : image) (pm : placemen
   (e : env) (w : world) (bounds : call_bounds).
 Let st := seed rt c im pm src e.
 Hypothesis Init : initial w = call_machine c.
-Hypothesis Well : well_placed bounds w.
+Hypothesis Well : placed_call bounds w.
 Hypothesis Pair : paired w src e.
 Hypothesis Test : parameters im pm src (root_registers bounds) = true.
 
 Definition encoded h := match h with HGhost _ _ => True | _ =>
-  encodes (objects w) (read_only w) (st h) (value_of rt c (physical im h)) end.
+  encodes (st h) (value_of rt c (physical im h)) end.
 
 Lemma delivered_value h loc x : delivered im h loc = true -> incoming w loc = Some x ->
   st h = CWord (WInt x) -> encoded h.
@@ -181,7 +181,7 @@ Theorem seed_homes rc u : agrees rt rc c im u ->
   (forall n k h, In (n,k) (pm_temps pm) -> occupies pm n k h ->
     match h with HGhost _ _ => True | _ => (k = P \/ k = W \/ k = L) /\
       match h with HSlot d => 8 <= d <= depth rc /\ d mod 8 = 0 | _ => True end end) ->
-  homes pm rc (call_machine c) (objects w) (read_only w) st u.
+  homes pm rc (call_machine c) st u.
 Proof.
   intros A Valid n k h Member Occ. specialize (Valid _ _ _ Member Occ). pose proof (encoded_home h) as Enc.
   destruct h as [r|d|]; [| |exact I]; split; [tauto| |tauto|].
@@ -226,8 +226,8 @@ Theorem spare_ok rc c w roots u d : spare rc d = true -> 0 <= stack_words (call_
 Proof.
   unfold spare,slot_test,apart. destruct (slot _ _) as [q|] eqn:Slot; [|now rewrite !andb_false_r].
   rewrite !andb_true_iff,!orb_true_iff,negb_true_iff,!Z.leb_le,Z.eqb_eq.
-  intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & _ & Room & _ & Apart & Mapped) Map.
-  pose proof (stack_extent _ _ Layout) as Extent. cbn [stack_depth] in Extent,Room,Mapped.
+  intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & _ & Room & Apart & Mapped) Map.
+  pose proof (call_extent _ _ Layout) as Extent. cbn [stack_depth] in Extent,Room,Mapped.
   unfold stack_words in Words. constructor; try assumption; try lia.
   - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
   - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
@@ -237,7 +237,7 @@ Proof.
     + left. rewrite Machine. unfold stack. fold (Amd64AuditWorld.sp w). lia.
   - intros p x Saved. unfold saved in Saved. rewrite Slot in Saved. unfold at_slot in *.
     assert (Sep : tls (call_machine c) + 24 <= stack (call_machine c) - (depth rc + 8 + 16) \/
-      stack (call_machine c) + 8 <= tls (call_machine c)) by (rewrite Machine; exact (distinct_areas _ _ Layout)).
+      stack (call_machine c) + 8 <= tls (call_machine c)) by (rewrite Machine; exact (call_apart _ _ Layout)).
     destruct Saved as [[-> _]|[[-> _]|[(a & Eq & -> & _)|[(r & a & InS & -> & _)|Last]]]]; try lia.
     + injection Eq as <-. lia.
     + apply forallb_forall with (x:=(r,a)) in Saves; [|assumption]. cbn [snd] in Saves.
@@ -293,14 +293,14 @@ Proof.
 Qed.
 
 Lemma image_range rc c w roots : initial w = call_machine c ->
-  well_placed (CallBounds (depth rc + 8 + 16) roots) w ->
+  placed_call (CallBounds (depth rc + 8 + 16) roots) w ->
   let s := call_machine c in depth rc + 24 <= stack s /\ stack s + 8 <= size_modulus S64 /\
   tls s + 24 <= size_modulus S64 /\ (tls s + 24 <= stack s - depth rc - 24 \/ stack s + 8 <= tls s).
 Proof.
-  intros Init Well. rewrite <- Init. pose proof (stack_extent _ _ Well) as Extent.
-  pose proof (distinct_areas _ _ Well) as Sep. cbn [stack_depth] in Extent,Sep.
+  intros Init Well. rewrite <- Init. pose proof (call_extent _ _ Well) as Extent.
+  pose proof (call_apart _ _ Well) as Sep. cbn [stack_depth] in Extent,Sep.
   unfold stack,tls. fold (Amd64AuditWorld.sp w) (Amd64AuditWorld.thread w).
-  split; [lia|]. split; [exact (stack_top _ _ Well)|]. split; [exact (thread_top _ _ Well)|lia].
+  split; [lia|]. split; [exact (call_top _ _ Well)|]. split; [exact (call_thread_top _ _ Well)|lia].
 Qed.
 
 (** The prologue certificate locates every saved register. The
@@ -310,7 +310,7 @@ Lemma exit_image rc c w roots u im : 0 <= depth rc -> fits_signed S32 (depth rc)
   call_machine c = initial w -> caller (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
   exit_area rc (call_machine c) u.
 Proof.
-  intros Nonneg Fit Image Words Machine (Layout & _ & Room & _ & _ & Mapped) Map.
+  intros Nonneg Fit Image Words Machine (Layout & _ & Room & _ & Mapped) Map.
   pose proof (image_range rc c w roots (eq_sym Machine) Layout) as (Low & High & Thread & Apart).
   change (limit (initial w) < stack (initial w) - (depth rc + 8 + 16) + 16) in Room.
   unfold saved_image in Image. destruct (slot _ _) as [d|] eqn:Slot; [|now rewrite !andb_false_r in Image].
@@ -330,7 +330,7 @@ Proof.
 Qed.
 
 Theorem install_image rt rc c f pl im w u rs pre : call_function c = f -> initial w = call_machine c ->
-  0 <= depth rc -> well_placed (bounds (from_plan pl (rc_cx rc))) w ->
+  0 <= depth rc -> placed_call (bounds (from_plan pl (rc_cx rc))) w ->
   arguments w (fn_params f) (call_arguments c) (inputs f) ->
   (forall i, In (LocStack i) (inputs f) -> let p := stack (call_machine c) + 8 + 8*i in
     0 <= i /\ p+8 <= size_modulus S64 /\ forall x, p <= x < p+8 -> ~ reserved (call_machine c) x) ->
@@ -340,7 +340,7 @@ Theorem install_image rt rc c f pl im w u rs pre : call_function c = f -> initia
   shim_regs f Original (shim f pl rc) = Some rs -> before_setup rt c rs pre -> opened rc pre u ->
   let st := seed rt c im (allocated_placement f pl rc) (args_of f) (bindings f (call_arguments c)) in
   installs rt rc c (fun v => frame rc (call_machine c) v /\
-    homes (allocated_placement f pl rc) rc (call_machine c) (objects w) (read_only w) st v) (transfers f pl rc) u.
+    homes (allocated_placement f pl rc) rc (call_machine c) st v) (transfers f pl rc) u.
 Proof.
   intros Fn Init Pos Well Args Stack Names Free Run Saved Params Shim Before Open st.
   pose proof (image_range rc c w (incoming_registers pl) Init Well) as Range.
