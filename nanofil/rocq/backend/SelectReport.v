@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
   Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks Located SelectRep SelectFile Gimso EmitInst
   SelectRetained SelectScalar SelectFragment Emit Amd64Compiled Amd64StaticUsesLines Amd64Survives
-  Amd64Labels Amd64AuditCompiler Amd64EmitListing SelectLayout SelectDriver SelectWindows.
+  Amd64Labels Amd64AuditCompiler Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectExternal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -148,7 +148,6 @@ End Tail.
 Theorem failure_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c l last v u K ro arrays cap n r al why :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  label_pc (output_lines os) "filc_optimized_access_check_fail" = None ->
   In x (items md) -> rc_framed (context x) = true ->
   let k := mkKind n (rights_write r) al in In k (access_check_kinds (pl_blocks (lowered x))) ->
   retained_on w md c l v K ro arrays -> mapped u = mapped v -> private_change (call_machine c) v u ->
@@ -158,7 +157,7 @@ Theorem failure_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   exists pc, label_pc (output_lines os) (check_fail_label (rc_cx (context x)) k) = Some pc /\
     segment FileCall.owned FileCall.result a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
 Proof.
-  intros Built Unique External X Frame k Kind H Map Private Root Live Check Fail Path Mem Final.
+  intros Built Unique X Frame k Kind H Map Private Root Live Check Fail Path Mem Final.
   destruct (report_position os md x Built X k Unique Frame Kind) as (pc & d & Target & Label & Here & No).
   exists pc. split; [exact Target|]. rewrite (No pc ltac:(cbn [report_lines List.length]; lia)).
   pose proof (linked _ _ a _ _ Label) as Addr.
@@ -166,7 +165,7 @@ Proof.
     (fun _ _ _ => False) _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl _ _).
   - intros until j. contradiction.
   - intros j Bounds. apply No. lia.
-  - eapply report_run; [exact External|exact Addr|]. intros t Bytes M A B.
+  - eapply report_run; [now apply (runtime_external md _ _ Built)|exact Addr|]. intros t Bytes M A B.
     exists last,(Semantics.Trap why). split; [exact Path|]. split; [exact Final|]. split; [exact I|].
     rewrite Mem. eapply reported_failure; [exact H|exact Root|exact Live|exact Check|exact Fail|congruence| |exact A|exact B].
     intros p Out. rewrite Bytes,M. apply Private. exact Out.
