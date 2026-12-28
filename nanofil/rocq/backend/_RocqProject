@@ -1189,6 +1189,8 @@ SelectLoad.v
 SelectStoreHeap.v
 SelectStoreLine.v
 SelectStoreFrame.v
+SelectStoreForm.v
+SelectStoreResult.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v

@@ -1,0 +1,62 @@
+(** A scalar store can use the same [[check]] as a load only if it
+    grants write access. We accept a register source and recover the
+    proof name that the raw store reads from the original block. *)
+
+From Stdlib Require Import List ZArith Bool Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
+  Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawStore Amd64AuditEffect Amd64Guarded
+  Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
+  SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectLoadForm.
+Import ListNotations.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Lemma store_source raw q p w d : proven_access Heap raw q (AtValue p) = Some (AStore w 0 (Tmp d) (AtValue p)) ->
+  raw = RawStore w 0 (Tmp d) (Tmp q).
+Proof.
+  unfold proven_access. intro E. repeat match type of E with
+  | (if name_eqb ?x ?y then _ else _) = _ => destruct (name_eqb x y) eqn:Same
+  | (match ?v with _ => _ end) = _ => destruct v
+  end; try discriminate; injection E; intros; apply term_eqb_eq in Same; subst; reflexivity.
+Qed.
+
+Definition store_ok x p ptr delta n al d w :=
+  let rc := context x in
+  match integer_store_size w, Semantics.width_value_class w, nm_find p (rc_reg rc), nm_find d (rc_reg rc),
+    slot (rc_cx rc) (KLower (KTmp p)), integer_immediate false (displacement delta) with
+  | Some z, Some k, Some _, Some _, Some _, Some _ =>
+    rc_framed rc && has_kind x n Write al && (operand_size z <=? n) &&
+    temp x p P && kept x p && temp x d k && kept x d &&
+    match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
+  | _,_,_,_,_,_ => false end.
+
+Definition store_item x e := match e with
+  | EPlain _ (PInst (FFused (Check 0 n Write al) (AStore w 0 (Tmp d) (AtValue (Tmp p))))) =>
+      store_ok x p p None n al d w
+  | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue (Const delta)] (LowerOf (Tmp base)) ck
+      (AStore w 0 (Tmp d) (AtValue (Tmp use))) =>
+      name_eqb p base && name_eqb ptr use && ck_write ck &&
+      store_ok x p ptr (Some delta) (ck_size ck) (ck_align ck) d w
+  | _ => false end.
+
+Definition fam_store := access_family store_item.
+
+Lemma store_shape x e : store_item x e = true -> exists p ptr delta n al d w,
+  store_ok x p ptr delta n al d w = true /\
+  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta n Write al (rraw_store (context x) w (Tmp d))) /\
+  forall xs, selected_chunk xs e -> exists q, xs = prefix p ptr delta ++
+    [Let q A (Check 0 n Write al) [Tmp ptr]; RawStore w 0 (Tmp d) (Tmp q)] /\ Amd64Checks.supported_check n al.
+Proof.
+  unfold store_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
+  all: try match goal with ck : check_kind |- _ => destruct ck as [width [] alignment]; cbn [ck_size ck_write ck_align] end.
+  all: try (rewrite !andb_true_iff, !name_eqb_true; intros [[[-> ->] WriteOK] Good]; try discriminate WriteOK).
+  all: try intro Good.
+  all: lazymatch type of Good with store_ok _ ?p ?ptr ?delta ?n ?al ?d ?w = true =>
+    exists p,ptr,delta,n,al,d,w; split; [exact Good|]; split;
+    [intro b; try reflexivity; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
+    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) n Write al
+      (AStore w 0 (Tmp d) (AtValue (Tmp ptr))) Pick eq_refl ltac:(repeat split; try congruence))
+      as (q & raw & Eq & Access & Size & _); rewrite (store_source _ _ _ _ _ Access) in Eq; now exists q
+  end.
+Qed.

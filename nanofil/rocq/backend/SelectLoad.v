@@ -60,7 +60,7 @@ Theorem load_run : validated md -> force_pieces (module_code_allocated md) = Som
   reserved_slots w md os a ge -> run_family w md os a ge hs fam_load.
 Proof.
   intros Valid Built Labels Typed Slots x c l pc u Ok Site Cut _ Inv.
-  destruct (load_site os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
+  destruct (access_site load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct (load_shape x e Test) as (p & ptr & delta & n & rights & al & d & k & t & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
@@ -80,7 +80,7 @@ Proof.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
     destruct (original_interval _ _ _ _ _ _ _ Aligned Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & Src & Size).
-    destruct (load_interval _ _ _ _ _ _ _ _ _ _ _ All Src) as (lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail).
+    destruct (access_interval _ _ _ _ _ _ _ _ _ All Src) as (lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail).
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
     assert (Q : In (q,A) (function_temps (fn x))).

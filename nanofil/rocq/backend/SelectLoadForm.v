@@ -40,12 +40,14 @@ Definition load_item x e := match e with
       load_ok x p ptr (Some delta) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | _ => false end.
 
-Definition fam_load x := match action x with
-  | Instruction ord _ _ e => load_item x e &&
+Definition access_family (test : plan_item -> einst -> bool) x := match action x with
+  | Instruction ord _ _ e => test x e &&
     match nth_error (fn_blocks (fn x)) ord with
     | Some b => forallb original_check (b_insts b) && forallb no_local (emitted x)
     | None => false end
   | _ => false end.
+
+Definition fam_load := access_family load_item.
 
 Definition prefix p ptr delta := match delta with
   | None => [] | Some z => [flight_add p ptr z] end.
@@ -71,11 +73,11 @@ Proof.
   end.
 Qed.
 
-Lemma load_site os md x : fam_load x = true -> exists ord eb off e,
-  action x = Instruction ord eb off e /\ load_item x e = true /\ resumes os md x = [] /\
+Lemma access_site test os md x : access_family test x = true -> exists ord eb off e,
+  action x = Instruction ord eb off e /\ test x e = true /\ resumes os md x = [] /\
   forall b, nth_error (fn_blocks (fn x)) ord = Some b -> forallb original_check (b_insts b) = true.
 Proof.
-  unfold fam_load. destruct (action x); try discriminate. rewrite andb_true_iff. intros [Test Block].
+  unfold access_family. destruct (action x); try discriminate. rewrite andb_true_iff. intros [Test Block].
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Block as [All No].
   do 4 eexists. split; [reflexivity|]. split; [exact Test|]. split; [|intros b' E; congruence].
   apply no_resumes. apply Forall_forall. intros l L. apply forallb_forall with (x:=l) in No; [|exact L].
@@ -84,14 +86,14 @@ Proof.
 Qed.
 
 (** Location annotations can precede each instruction and can also
-    follow the raw load before the next group begins. *)
-Lemma load_interval xs p ptr delta q n r al d k t :
-  let check := Let q A (Check 0 n r al) [Tmp ptr] in let raw := Let d k (RawLoad t 0) [Tmp q] in
+    follow the raw access before the next group begins. *)
+Lemma access_interval xs p ptr delta q n r al raw :
+  let check := Let q A (Check 0 n r al) [Tmp ptr] in
   forallb original_check xs = true -> prepared_insts xs = prefix p ptr delta ++ [check;raw] ->
   exists lead gap locs trail, xs = lead ++ prefix_code p ptr delta gap (check :: locs ++ raw :: trail) /\
     prepared_insts lead = [] /\ prepared_insts gap = [] /\ prepared_insts locs = [] /\ prepared_insts trail = [].
 Proof.
-  intros check raw All Src. destruct delta as [z|]; cbn [prefix app] in Src.
+  intros check All Src. destruct delta as [z|]; cbn [prefix app] in Src.
   - destruct (original_head _ _ _ All Src) as (lead & ys & -> & L & A1 & S1).
     destruct (original_head _ _ _ A1 S1) as (gap & zs & -> & G & A2 & S2).
     destruct (original_head _ _ _ A2 S2) as (locs & trail & -> & H & _ & T).
