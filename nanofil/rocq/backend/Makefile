@@ -187,7 +187,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64GetterColdABI Amd64GetterColdRun Amd64GetterColdMemory Amd64GetterColdResume \
   Amd64GetterExecution Amd64GetterSetup Amd64GetterSetupCompiler Amd64GetterSetupCaller \
   Amd64FrameProgress Amd64PressurePath Amd64PressureEntry Amd64EmitTable Amd64EmitLinear \
-  Amd64EmitReuse Amd64EmitStable Amd64EmitWords Amd64EmitBlock Amd64EmitLimits
+  Amd64EmitReuse Amd64EmitStable Amd64EmitWords Amd64EmitBlock Amd64EmitLimits \
+  Amd64EmitSafety Amd64EmitExamples
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

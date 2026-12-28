@@ -741,4 +741,6 @@ Amd64EmitStable.v
 Amd64EmitWords.v
 Amd64EmitBlock.v
 Amd64EmitLimits.v
+Amd64EmitSafety.v
+Amd64EmitExamples.v
 Extract.v
