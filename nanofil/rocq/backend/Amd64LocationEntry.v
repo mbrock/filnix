@@ -26,19 +26,42 @@ Local Open Scope Z_scope.
     The frame extends downwards from that pointer.
     The first word of the thread record gives the limit. *)
 
+(** The prologue reserves all but sixteen bytes of the frame.
+    The caller maps the whole region, including the return
+    address. The stack limit applies to the reserved part. *)
+
+Record frame_ready depth w : Prop := {
+  stack_present : forall x, sp w - depth <= x < sp w + 8 -> mapped (initial w) x = true;
+  thread_present : forall x, thread w <= x < thread w + 24 -> mapped (initial w) x = true;
+  limit_below : read_at S64 (bytes (initial w)) (thread w) < sp w - depth + 16
+}.
+
 Record byte_ready w : Prop := {
   byte_stack : forall x, sp w - 72 <= x < sp w + 8 -> mapped (initial w) x = true;
   byte_thread : forall x, thread w <= x < thread w + 24 -> mapped (initial w) x = true;
   byte_limit : read_at S64 (bytes (initial w)) (thread w) < sp w - 56
 }.
 
+Lemma byte_frame_ready w : byte_ready w -> frame_ready 72 w.
+Proof.
+  intros [Stack Thread Limit]. split; [exact Stack|exact Thread|].
+  replace (sp w - 72 + 16) with (sp w - 56) by lia. exact Limit.
+Qed.
+
+Lemma stack_word_mapped depth w s p :
+  frame_ready depth w -> mapped s = mapped (initial w) ->
+  sp w - depth <= p -> p <= sp w -> accessible S64 p s = true.
+Proof.
+  intros Ready Map Lo Hi. unfold accessible. rewrite Map.
+  apply all_mapped_spec. intros i Range. change (0 <= i < 8) in Range.
+  apply (stack_present _ _ Ready). lia.
+Qed.
+
 Lemma frame_mapped w s p :
   byte_ready w -> mapped s = mapped (initial w) ->
   sp w - 72 <= p -> p <= sp w -> accessible S64 p s = true.
 Proof.
-  intros Ready Map Lo Hi. unfold accessible. rewrite Map.
-  apply all_mapped_spec. intros i Range. change (0 <= i < 8) in Range.
-  apply (byte_stack _ Ready). lia.
+  intro Ready. exact (stack_word_mapped _ _ _ _ (byte_frame_ready _ Ready)).
 Qed.
 
 Lemma thread_mapped w s p :
@@ -124,14 +147,14 @@ Proof.
   intro Layout. split; [exact (proj2 (stack_extent _ _ Layout))|exact (stack_top _ _ Layout)].
 Qed.
 
-Lemma byte_limit_saved w :
-  well_placed byte_bounds w -> byte_ready w ->
+Lemma limit_saved a w :
+  well_placed a w -> frame_ready (stack_depth a) w ->
   read_at S64 (write_at S64 (bytes (initial w)) (sp w - 8)
-    (get_reg S64 RBP (initial w))) (thread w) < sp w - 56.
+    (get_reg S64 RBP (initial w))) (thread w) < sp w - stack_depth a + 16.
 Proof.
-  intros Layout Ready. rewrite read_write_at_apart; [exact (byte_limit _ Ready)|].
+  intros Layout Ready. rewrite read_write_at_apart; [exact (limit_below _ _ Ready)|].
   pose proof (distinct_areas _ _ Layout) as Apart.
-  change (stack_depth byte_bounds) with 72 in Apart.
+  pose proof (stack_extent _ _ Layout).
   change (Z.of_nat (size_bytes S64)) with 8. lia.
 Qed.
 
@@ -178,14 +201,27 @@ Proof.
   intros Step (t & Path & Post). exists t. split; [now exists u|exact Post].
 Qed.
 
-Theorem byte_prologue_runs w rt hs :
-  well_placed byte_bounds w -> byte_ready w ->
-  exists v, advances rt hs 0 5 byte_prologue_ops (initial w) v /\ byte_frame w v.
+(** The subtraction leaves two machine words below
+    the current stack pointer. The push already took
+    one word, so the immediate is the total depth
+    minus three words. *)
+
+Definition enter_frame_ops depth :=
+  [Push; Ordinary (IMov S64 (SReg RSP) RBP);
+   Ordinary (IBinary BSub S64 (SImm (depth - 24)) RSP);
+   CompareStack RSP (mkAddress RDI 0); Overflow].
+
+Theorem enter_frame_runs a w rt hs pc :
+  well_placed a w -> frame_ready (stack_depth a) w -> 24 <= stack_depth a ->
+  exists v, advances rt hs 0 pc (enter_frame_ops (stack_depth a)) (initial w) v /\
+    byte_frame w v.
 Proof.
-  intros Layout Ready. destruct (byte_stack_range _ Layout) as (Lo & Hi).
+  intros Layout Ready Depth.
+  pose proof (proj2 (stack_extent _ _ Layout)) as Lo.
+  pose proof (stack_top _ _ Layout) as Hi.
   assert (PushOk : accessible S64 (wrap S64 (get_reg S64 RSP (initial w) - 8)) (initial w) = true).
-  { fold (sp w). rewrite wrap_small by lia. apply (frame_mapped _ _ _ Ready eq_refl); lia. }
-  unfold byte_prologue_ops.
+  { fold (sp w). rewrite wrap_small by lia. apply (stack_word_mapped _ _ _ _ Ready eq_refl); lia. }
+  unfold enter_frame_ops.
   eapply advance_cons; [cbn [audit_step]; rewrite PushOk; reflexivity|].
   eapply advance_cons; [reflexivity|].
   eapply advance_cons; [reflexivity|].
@@ -198,28 +234,57 @@ Proof.
     rewrite get_set_reg_other by discriminate.
     rewrite !get_set_reg_same by reflexivity.
     fold (sp w). repeat rewrite wrap_wrap. apply wrap_small. lia. }
-  assert (SP : get_reg S64 RSP u = sp w - 56).
+  assert (SP : get_reg S64 RSP u = sp w - stack_depth a + 16).
   { unfold u. cbn [binary_writes source_value binary_value]. rewrite get_reg_set_flags.
     rewrite get_set_reg_same by reflexivity.
     rewrite get_set_reg_other by discriminate.
     rewrite get_set_reg_same by reflexivity.
     fold (sp w). repeat rewrite wrap_wrap.
-    change (wrap S64 48) with 48. rewrite (wrap_small S64 (sp w - 8)), wrap_small by lia. lia. }
+    rewrite (wrap_small S64 (stack_depth a - 24)) by lia.
+    rewrite (wrap_small S64 (sp w - 8)), wrap_small by lia. lia. }
   assert (Base : effective_address (mkAddress RDI 0) u = thread w).
   { change (wrap S64 (thread w + 0) = thread w).
     rewrite Z.add_0_r. apply wrap_small, get_reg_range. }
   assert (Limit : read_at S64 (bytes u) (effective_address (mkAddress RDI 0) u) <
                   get_reg S64 RSP u).
   { rewrite SP, Base. change (read_at S64 (write_at S64 (bytes (initial w))
-      (wrap S64 (sp w - 8)) (get_reg S64 RBP (initial w))) (thread w) < sp w - 56).
-    rewrite wrap_small by lia. exact (byte_limit_saved _ Layout Ready). }
+      (wrap S64 (sp w - 8)) (get_reg S64 RBP (initial w))) (thread w) < sp w - stack_depth a + 16).
+    rewrite wrap_small by lia. exact (limit_saved _ _ Layout Ready). }
   assert (Map : accessible S64 (effective_address (mkAddress RDI 0) u) u = true).
-  { rewrite Base. apply (thread_mapped _ _ _ Ready eq_refl); lia. }
-  destruct (below_limit rt (hs 3%nat 8%nat) _ Limit Map)
+  { rewrite Base. unfold accessible.
+    apply all_mapped_spec. intros i I. change (0 <= i < 8) in I.
+    apply (thread_present _ _ Ready). lia. }
+  destruct (below_limit rt (hs 3%nat (S (S (S pc)))) _ Limit Map)
     as (v & Compare & ContinueAt & Kept & Same).
   eapply advance_cons; [exact Compare|]. eapply advance_cons; [apply ContinueAt|].
 
-  assert (Frame : byte_frame w v) by (split; [exact Kept|now rewrite Same]).
+  eexists. split; [reflexivity|]. split; [exact Kept|now rewrite Same].
+Qed.
+
+Lemma advance_prefix rt hs tick pc ops v u more (P : machine -> Prop) :
+  advances rt hs tick pc ops v u ->
+  (exists t, advances rt hs (tick + List.length ops) (pc + List.length ops) more u t /\ P t) ->
+  exists t, advances rt hs tick pc (ops ++ more) v t /\ P t.
+Proof.
+  revert tick pc v. induction ops as [|op ops IH]; intros tick pc v Path Rest.
+  - cbn [advances] in Path. subst u.
+    cbn [List.length] in Rest. now rewrite !Nat.add_0_r in Rest.
+  - destruct Path as (x & Step & Tail).
+    cbn [List.length] in Rest. rewrite !Nat.add_succ_r, <- !Nat.add_succ_l in Rest.
+    exact (advance_cons _ _ _ _ _ _ _ _ _ Step (IH _ _ _ Tail Rest)).
+Qed.
+
+Theorem byte_prologue_runs w rt hs :
+  well_placed byte_bounds w -> byte_ready w ->
+  exists v, advances rt hs 0 5 byte_prologue_ops (initial w) v /\ byte_frame w v.
+Proof.
+  intros Layout Ready.
+  destruct (enter_frame_runs _ _ rt hs 5 Layout (byte_frame_ready _ Ready) ltac:(vm_compute; congruence))
+    as (v & Start & Frame).
+  refine (advance_prefix _ _ _ _ _ _ _
+    [Ordinary (IStore S64 RDI (mkAddress RBP (-8)));
+     Ordinary (IMov S64 (SReg RDX) R10);
+     Ordinary (IStore S64 RCX (mkAddress RBP (-32)))] (byte_frame w) Start _).
   eapply advance_cons; [cbn [audit_step step];
     rewrite (frame_slot_mapped _ _ (-8) Layout Ready Frame ltac:(lia)); reflexivity|].
   eapply advance_cons; [reflexivity|].

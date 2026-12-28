@@ -731,4 +731,7 @@ Amd64GetterExecution.v
 Amd64GetterSetup.v
 Amd64GetterSetupCompiler.v
 Amd64GetterSetupCaller.v
+Amd64FrameProgress.v
+Amd64PressurePath.v
+Amd64PressureEntry.v
 Extract.v

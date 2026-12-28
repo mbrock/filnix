@@ -41,16 +41,20 @@ Proof.
 Qed.
 
 
-Lemma materialize_store form d rt hs s tick v :
-  0 <= d < 8 -> fits_store form = true ->
-  arrives rt hs byte_entry (byte_template form d) s tick 27 v ->
+Definition literal_store_pc form pc :=
+  match form with ShortStore _ => pc | WideStore _ => S pc end.
+
+Lemma materialize_store form code pc rt hs s tick v :
+  fits_store form = true ->
+  nth_error code pc = hd_error (store_lines form) ->
+  arrives rt hs byte_entry code s tick pc v ->
   exists k t, (tick <= k <= S tick)%nat /\
-    arrives rt hs byte_entry (byte_template form d) s k (byte_store_pc form) t.
+    arrives rt hs byte_entry code s k (literal_store_pc form pc) t.
 Proof.
-  intros Range Fits Seen. destruct form as [i|i].
+  intros Fits Position Seen. destruct form as [i|i].
   - exists tick,v. split; [lia|exact Seen].
   - destruct (store_decode _ Fits) as (name & suffix & args & Here & Decode).
-    rewrite <- (store_position _ _ Range) in Here.
+    rewrite <- Position in Here.
     exists (S tick), (set_reg S64 RDX (wrap S64 i) v). split; [lia|].
     refine (ArriveNext _ _ _ _ _ _ _ _ _ _ _ None _ _ Seen Here _ eq_refl).
     rewrite (audit_decode_sound _ _ _ _ _ Decode). reflexivity.
@@ -59,17 +63,17 @@ Qed.
 Definition argument_result w :=
   access_res (objects w) (get_reg S64 RDX (initial w)) (authority w RCX) 8 Write 1.
 
-Lemma byte_decides n d w rt hs tick u :
-  0 <= d < 8 -> well_placed byte_bounds w -> poll_contract byte_bounds w rt ->
-  arrives rt hs byte_entry (byte_template (choose_store n) d) (initial w) tick 16 u ->
+Lemma argument_guard a w u :
+  In RCX (root_registers a) ->
+  well_placed a w -> intact a w u ->
+  get_reg S64 RAX u = get_reg S64 RDX (initial w) ->
+  get_reg S64 RCX u = get_reg S64 RCX (initial w) ->
   exists pass, access_decision (argument_result w) = Some pass /\
     decides byte_guard u (failure_label_aligned byte_context 8 Write 1) pass.
 Proof.
-  intros Range Layout Poll Seen.
-  destruct (byte_guard_inputs _ _ _ _ _ _ _ Range Layout Poll Seen) as (Addr & Lower & _).
-  pose proof (proj1 (byte_abi _ _ Range _ _ _ Layout Poll _ _ _ Seen)) as Intact.
+  intros Root Layout Intact Addr Lower.
   pose proof (headers_at_operand _ _ _ _ _ _ (intact_headers _ _ _ Layout Intact)
-    (entry_roots _ _ Layout RCX (or_introl eq_refl)) eq_refl eq_refl Lower) as Input.
+    (entry_roots _ _ Layout RCX Root) eq_refl eq_refl Lower) as Input.
   refine (guard_decides byte_context u _ _ _ _ None 8 Write 1 _ Input Addr Lower I).
   unfold supported_check. lia.
 Qed.
@@ -82,6 +86,29 @@ Qed.
     the label lookup in the actual file, including the
     failure block after the return. *)
 
+Lemma branch_to_literal form code first failure store w rt hs tick u :
+  fits_store form = true ->
+  nth_error code (first + 11) = hd_error (store_lines form) ->
+  literal_store_pc form (first + 11)%nat = store ->
+  placed_at code first byte_guard ->
+  label_pc code (failure_label_aligned byte_context 8 Write 1) = Some failure ->
+  arrives rt hs byte_entry code (initial w) tick first u ->
+  (exists pass, access_decision (argument_result w) = Some pass /\
+    decides byte_guard u (failure_label_aligned byte_context 8 Write 1) pass) ->
+  exists pass k v, access_decision (argument_result w) = Some pass /\
+    (tick < k <= tick + 12)%nat /\
+    arrives rt hs byte_entry code (initial w) k (if pass then store else failure) v.
+Proof.
+  intros Fits Position <- Here Label Seen (pass & Answer & Decision).
+  destruct (guard_arrives _ _ _ _ _ _ _ _ byte_context None 8 Write 1 _ _ _
+    Seen Here Decision Label) as (j & t & _ & Count & At).
+  change (List.length (guard_lines byte_context None 8 Write 1)) with 11%nat in *.
+  destruct pass.
+  - destruct (materialize_store _ _ _ _ _ _ _ _ Fits Position At) as (k & v & Len & Last).
+    exists true,k,v. split; [exact Answer|]. split; [lia|exact Last].
+  - exists false,j,t. split; [exact Answer|]. split; [lia|exact At].
+Qed.
+
 Theorem byte_branch n d w rt hs tick u :
   let form := choose_store n in
   0 <= d < 8 -> well_placed byte_bounds w -> poll_contract byte_bounds w rt ->
@@ -92,15 +119,13 @@ Theorem byte_branch n d w rt hs tick u :
       (if pass then byte_store_pc form else byte_failure_pc form) v.
 Proof.
   intros form Range Layout Poll Seen.
-  destruct (byte_decides n d _ _ _ _ _ Range Layout Poll Seen) as (pass & Answer & Decision).
   destruct (byte_guard_site form d Range) as (Here & Label).
-  destruct (guard_arrives _ _ _ _ _ _ _ _ byte_context None 8 Write 1 _ _ _
-    Seen Here Decision Label) as (j & t & _ & Count & At).
-  change (List.length (guard_lines byte_context None 8 Write 1)) with 11%nat in *.
-  destruct pass.
-  - destruct (materialize_store _ _ _ _ _ _ _ Range (store_fits n) At) as (k & v & Len & Last).
-    exists true,k,v. split; [exact Answer|]. split; [lia|exact Last].
-  - exists false,j,t. split; [exact Answer|]. split; [lia|exact At].
+  destruct (byte_guard_inputs _ _ _ _ _ _ _ Range Layout Poll Seen) as (Addr & Lower & _).
+  pose proof (proj1 (byte_abi _ _ Range _ _ _ Layout Poll _ _ _ Seen)) as Intact.
+  refine (branch_to_literal form _ 16 _ _ w _ _ _ _ (store_fits n)
+    (store_position form d Range) _ Here Label Seen
+    (argument_guard byte_bounds _ _ (or_introl eq_refl) Layout Intact Addr Lower)).
+  destruct form; reflexivity.
 Qed.
 
 Theorem byte_rejected n d w rt hs reason :
