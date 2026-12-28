@@ -1105,6 +1105,7 @@ LocatedNeed.v
 LocatedCuts.v
 LocatedEdges.v
 LocatedGraph.v
+LocatedScan.v
 DroppedLimit.v
 LocatedGhost.v
 Gimso.v
