@@ -822,4 +822,5 @@ Amd64OverlayAllocate.v
 Amd64OverlayCode.v
 Amd64OverlayTable.v
 Amd64OverlayCertificate.v
+Amd64OverlayCompiler.v
 Extract.v
