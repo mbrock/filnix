@@ -1065,4 +1065,6 @@ Amd64WordLocal.v
 Amd64WordEncoding.v
 Amd64WordFusion.v
 Amd64WordTotal.v
+Amd64WordDecide.v
+Amd64WordTotalExamples.v
 Extract.v
