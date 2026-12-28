@@ -149,6 +149,14 @@ elif [ $# -eq 0 ]; then
   mapfile -t files < <(cd "$root" && find nanofil -name '*.v' -not -path '*/_build/*' | sort)
   set -- "${files[@]/#/$root/}"
 fi
+# The push check passes a newline-separated subset of rocq/backend/*.v.
+# An empty diff still checks the fixtures. Without a selection, local and
+# scheduled builds keep every file. Make runs the reprints in parallel.
+if [[ -v BACKEND_REPRINTS ]]; then
+  mapfile -t files < <(printf '%s' "$BACKEND_REPRINTS")
+  set -- "${files[@]}"
+  echo "Selected $# backend reprints with -j$jobs"
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

@@ -20,6 +20,9 @@ on:
     branches: [main]
     paths:
       - "nanofil/rocq/backend/**"
+      - nanofil/web/rocq/rocq_syntax.pl
+      - nanofil/web/rocq/tests/reprint.pl
+      - nanofil/web/rocq/tests/parse.sh
       - nanofil/nix/backend.nix
       - nanofil/nix/backend-build.nix
       - nanofil/nix/rocq-packages.nix
@@ -53,6 +56,7 @@ defaults:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: nanofil-backend-${{ github.ref }}-${{ github.event_name == 'push' && 'quick' || 'full' }}
@@ -76,11 +80,31 @@ jobs:
         builders =
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: cachix/install-nix-action@v31
       - name: Require cached staging toolchain, never rebuild LLVM here
         run: |
           python3 nanofil/tests/watch.py --label 'Staging cache preflight' -- \
             python3 scripts/ci-cache-check.py packages.x86_64-linux.filcc-staging
+      - name: Select backend reprints since the last green run
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nanofil-backend.yml/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty') || base=
+          if [[ -z $base ]] || ! git fetch --no-tags --depth=1 origin "$base"; then
+            base=HEAD^
+          fi
+          echo "Comparing backend sources to $base"
+          if git diff --quiet "$base" HEAD -- nanofil/web/rocq/rocq_syntax.pl nanofil/web/rocq/tests/{parse.sh,reprint.pl}; then
+            git diff --no-renames --name-only --diff-filter=AMT "$base" HEAD -- ':(glob)nanofil/rocq/backend/*.v' \
+              | sed 's|^nanofil/||' > "$RUNNER_TEMP/backend-reprints"
+            wc -l "$RUNNER_TEMP/backend-reprints"
+          else
+            echo 'Reprinting the whole backend because the parser or printer changed.'
+          fi
       - name: Build and compare
         # A job timeout cancels the upload too. Bound this step separately
         # even if the watchdog or the log pipe stops making progress.
@@ -95,16 +119,22 @@ jobs:
             # run on 2026-12-28 compiled 1,123 files and then hit the limit.
             label=nanofil-backend warn=1500 limit=3300
             target=(".#checks.x86_64-linux.nanofil-backend")
+            if [[ $GITHUB_EVENT_NAME == push && -f $RUNNER_TEMP/backend-reprints ]]; then
+              # Include the selection in the check's store key, never in the proof objects.
+              target=(--impure --expr '(builtins.getFlake (toString ./.)).checks.x86_64-linux.nanofil-backend.overrideAttrs (_: {
+                BACKEND_REPRINTS = builtins.readFile (builtins.getEnv "RUNNER_TEMP" + "/backend-reprints");
+              })')
+            fi
           else
             label="nanofil-backend-full part $PART of 4" warn=1800 limit=3300
             target=(--impure --expr "(builtins.getFlake (toString ./.)).lib.x86_64-linux.nanofil-backend-check { full = true; part = $PART; }")
           fi
-          # Keep verbose Nix output in the artifact. Only send the watchdog's
-          # progress to the runner, and give it a minute to finish cleanup.
+          # Keep verbose Nix output in the artifact. Timestamp the start of
+          # comparisons and the parser verdict in the runner log too.
           timeout --verbose --kill-after=10s 56m \
             python3 nanofil/tests/watch.py --label "$label" --warn-after "$warn" --timeout "$limit" -- \
               nix build -L --no-link --cores 4 "${target[@]}" 2>&1 | tee -a nanofil-backend.log | \
-            grep --line-buffered '^@@nanofil-progress '
+            grep --line-buffered -E '^@@nanofil-progress |^building .*nanofil-backend\.drv|^nanofil-backend> (Selected |build and reprint |@@nanofil-progress .*label=backend parse/typecheck )'
       - name: Record completed proofs
         if: always()
         timeout-minutes: 1
