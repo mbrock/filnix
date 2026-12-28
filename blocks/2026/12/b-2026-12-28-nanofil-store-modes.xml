@@ -1,0 +1,18 @@
+<block id="b-2026-12-28-nanofil-store-modes" kind="milestone" actor="Codex" created="2026-12-28T04:37:44Z">
+  <title>Rocq proves safety for stores to two addresses in every check mode</title>
+  <about path="nanofil/rocq/backend/Amd64WriteCompiler.v"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>Two overlapping word stores can touch twelve bytes. The
+  scheduler can test all twelve before the first store. Reference
+  mode checks each store separately.</p>
+  <p>We proved that the compiler emits safe assembly for both
+  choices and for every other check mode. The proof starts
+  with unchecked IR and covers any number of later word stores
+  at either address. The displacement can be any signed 32-bit
+  integer.</p>
+  <p>The compiler proposes the facts that must hold at each
+  label. We proved that checking the incoming edges and the
+  instructions in each block suffices for the whole graph. The
+  proof also works on backedges.</p>
+</block>

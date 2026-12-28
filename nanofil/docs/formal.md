@@ -24,9 +24,9 @@ enforces that rule?
   `p`, another at `p + d`, then any number at either address. A
   [second check](lowering.md#which-bound-can-the-compiler-omit)
   can use the first one to skip a comparison. We [prove safety
-  through emission](../rocq/backend/Amd64TwinCompiler.v#word_pair_lowering)
-  for every signed 32-bit displacement and every check mode
-  except reference and scheduling.
+  through emission](../rocq/backend/Amd64WriteCompiler.v#all_word_pairs_lowering)
+  for every signed 32-bit displacement and every check mode.
+  The proof includes [fresh and widened checks](lowering.md#what-if-the-optimizer-widens-a-check).
 - **For a byte reader we also prove the result.** Take
   a two-block IR function that stores a word and reads one of its
   bytes. For every integer and byte offset in that word, we

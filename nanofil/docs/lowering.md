@@ -191,19 +191,48 @@ If the program finishes with `p` early, the addition can overwrite
 it. The certificate [reads those choices](../rocq/backend/Amd64TwinCertificate.v#certify_twin)
 from the compiler.
 
-The [compiler theorem](../rocq/backend/Amd64TwinCompiler.v#word_pair_lowering)
-starts with ordinary unchecked IR. The stores write arbitrary
-integer literals. The two words may overlap, coincide or lie far
-apart. The compiler emits a complete listing, and the checker
-[accepts that listing](../rocq/backend/Amd64TwinTrials.v#writes_checked).
+The [compiler theorem](../rocq/backend/Amd64WriteCompiler.v#all_word_pairs_lowering)
+starts with ordinary unchecked IR and covers **every check mode**.
+The stores write arbitrary integer literals. The two words may
+overlap, coincide or lie far apart. The displacement must fit in
+a signed 32-bit integer.
+
+The compiler emits a complete listing, and the checker
+[accepts that listing](../rocq/backend/Amd64WriteCompiler.v#all_word_pairs_checked).
 Every attempted payload access from the typed entry has permission
 under the caller and runtime assumptions. This theorem concerns
 safety. It does not say which value wins where the words overlap.
 
-The theorem covers every check mode except reference and scheduling.
-Reference mode can keep a check at every store. Scheduling can
-widen a check. We [run both cases](../rocq/backend/Amd64TwinTrials.v#limits_of_two_checks)
-to show where this certificate producer stops.
+## What if the optimizer widens a check?
+
+Return to the stores at `p` and `p + 4`. Together they occupy
+twelve bytes. Suppose we keep alternating between those addresses.
+Here is what three check modes do with the same input.
+
+| Mode | What does the compiler check? |
+| --- | --- |
+| Reference | It checks eight bytes at every store. |
+| Combined | It checks the first word, then the upper bound and flags for the second. Later stores reuse those checks. |
+| Scheduling | It checks twelve bytes up front and renews permission for the second word. Later stores reuse those checks. |
+
+The [scheduled check](../rocq/backend/Amd64WriteTests.v#scheduled_two_widths)
+can reject the very first store if the object ends after byte seven.
+The first store still writes only eight bytes. The compiler has
+moved a test for a later access ahead of it. This is one reason to
+distinguish safety from the timing of a failure.
+
+The compiler [reads the check widths](../rocq/backend/Amd64WriteCertificate.v#explain_full)
+from the selected instructions. The checker verifies each guard and
+follows its branches to the actual handler. We can [check all the
+destinations at once](../rocq/backend/Amd64EmitGraph.v#graph_checked).
+Each label states which facts its block needs on entry. Every
+incoming branch has to justify those facts, even on a backedge.
+
+We [ran the compiler in every mode](../rocq/backend/Amd64WriteTests.v#across_all_modes)
+and [changed individual instructions](../rocq/backend/Amd64WriteTests.v#width_mutations).
+The checker refuses a shorter check when the certificate still
+claims the original width. It also refuses a branch to a missing
+handler.
 
 ## How many stores can share a check?
 

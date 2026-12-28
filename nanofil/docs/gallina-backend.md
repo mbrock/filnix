@@ -113,10 +113,11 @@ when all the fields fit the first word.
 
 When we write [a second word](lowering.md#which-bound-can-the-compiler-omit)
 at a signed 32-bit displacement, we can prove safety even if the
-words overlap only in part. The [compiler proof](../rocq/backend/Amd64TwinCompiler.v#word_pair_lowering)
-covers any number of further word stores through either pointer,
-in every check mode except reference and scheduling. We [test the
-listing](../rocq/backend/Amd64EmitTrial.v#check_compilation)
+words overlap only in part. The [compiler proof](../rocq/backend/Amd64WriteCompiler.v#all_word_pairs_lowering)
+covers any number of further word stores through either pointer
+in every check mode. The [certificate producer](../rocq/backend/Amd64WriteCertificate.v#certify_full)
+reads the widths that the optimizer chose. We [check the actual
+listing](../rocq/backend/Amd64WriteTests.v#across_all_modes)
 returned by the allocated compiler on the original unchecked IR.
 
 For [record updates](lowering.md#how-many-stores-can-share-a-check),
