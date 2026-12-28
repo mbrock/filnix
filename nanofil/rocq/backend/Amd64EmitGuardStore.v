@@ -30,7 +30,7 @@ Definition guarded_store_rows k root start cx side n al sz x :=
   guard_rows k root cx side n Write al ++
     write_rows k (grant k (Span root start n Write al)) sz x.
 
-Theorem guarded_store a code cx table pc k root src d side n al sz x :
+Lemma guarded_store_placed a code cx table pc k root src d side n al sz x :
   supported_check n al ->
   (width_bytes (field_width sz) <= n)%Z ->
   supplied a root = true ->
@@ -79,4 +79,29 @@ Lemma guarded_store_size k root start cx side n al sz x :
 Proof.
   unfold guarded_store_rows, guarded_store_lines.
   now rewrite !length_app, write_rows_size, guard_rows_size.
+Qed.
+
+
+(** The proof of a segment receives the position of its
+    own instructions. This lets a caller append a guard
+    and a store anywhere in a longer certified sequence. *)
+Theorem guarded_store a code cx table pc k root src d side n al sz x :
+  supported_check n al ->
+  (width_bytes (field_width sz) <= n)%Z ->
+  supplied a root = true ->
+  known_reg (words k) RCX = Some (Origin root 0) ->
+  known_reg (words k) RAX = Some (Origin src d) ->
+  known_reg (words k) RDX = None ->
+  justifies k root (Origin src d) (GuardTest side n Write al) = true ->
+  checked_edge weaker table k (label_pc code (check_fail_label cx (mkKind n true al))) = true ->
+  segment a code cx table pc k (guarded_store_lines cx side n al sz x)
+    (guarded_store_rows k root (Origin src d) cx side n al sz x)
+    (Some (grant k (Span root (Origin src d) n Write al))).
+Proof.
+  intros Supported Size Supplied Base Address Scratch Prior Handler.
+  split; [apply guarded_store_size|].
+  intro Here. pose proof Here as Part. unfold guarded_store_lines in Part.
+  apply placed_append in Part as [Guard _].
+  exact (proj2 (guarded_store_placed _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    Supported Size Supplied Base Address Scratch Prior Guard Handler) Here).
 Qed.

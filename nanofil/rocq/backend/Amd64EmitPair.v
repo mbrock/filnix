@@ -107,3 +107,36 @@ Proof.
     intros [Miss Tail]. destruct (seek target l); [|discriminate].
     now rewrite (IH Tail).
 Qed.
+
+
+(** ## Reading the size from the proof of the body
+
+    The proof of a segment already gives one row per
+    line. If it works for any table that accepts the
+    failure edge, the size follows by putting the
+    handler's entry facts at the target. We then apply
+    the same proof to the actual table. *)
+
+Lemma edge_witness k pc :
+  exists table, checked_edge weaker table k (Some pc) = true.
+Proof.
+  exists (repeat (Some k) (S pc)). unfold checked_edge.
+  rewrite nth_error_repeat by lia. apply self_edge.
+Qed.
+
+Theorem pair_from_segments a code cx entry fail prefix body gap handler tail rows more need :
+  code = prefix ++ body ++ gap ++ handler ++ tail ->
+  label_pc code entry = Some (List.length prefix) ->
+  let target := List.length prefix + List.length body + List.length gap in
+  label_pc code fail = Some target ->
+  (forall table, segment a code cx table target need handler more None) ->
+  (forall table, checked_edge weaker table need (label_pc code fail) = true ->
+    segment a code cx table (List.length prefix) starts body rows None) ->
+  abi_table a code entry cx (pair_rows prefix rows gap more tail) = true.
+Proof.
+  intros Layout Entry target Label Back Front.
+  destruct (edge_witness need target) as (sample & Accept).
+  rewrite <- Label in Accept.
+  exact (pair_checked _ _ _ _ _ _ _ _ _ _ _ _ _ Layout Entry Label
+    (proj1 (Front _ Accept)) (Back _) (Front _)).
+Qed.

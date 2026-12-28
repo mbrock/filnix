@@ -54,7 +54,7 @@ Proof.
   { induction fs as [|[sz d v] fs IH]; [reflexivity|].
     cbn [flat_map]. rewrite !length_app, IH.
     destruct sz; try reflexivity.
-    cbn [field_rows field_lines field_store field_kind field_value store_rows List.length].
+    cbn [field_rows field_lines field_store field_kind field_value store_rows write_rows List.length].
     now destruct (choose_store v). }
   unfold main_rows, patch_main. rewrite !length_app, Fields.
   now destruct form.

@@ -841,4 +841,5 @@ Amd64TwinCode.v
 Amd64TwinEntry.v
 Amd64TwinDistance.v
 Amd64EmitGuardStore.v
+Amd64TwinStores.v
 Extract.v
