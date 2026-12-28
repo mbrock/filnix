@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which bytes did the compiler copy? · Filnix</title>
+<meta name="description" content="Replay a verified copy in nanofil. Compare the IR and x86-64 memory byte by byte, change a load into a store or stop at the first missing byte.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../assembly-audit/audit.css">
+<link rel="stylesheet" href="moves.css">
+<script src="runs.js" defer></script>
+<script src="moves.js" defer></script>
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Word moves</span></nav>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64MovesLowering.html#word_moves_lowering">Proof</a></span>
+</div></div>
+<main class="page-frame audit copies">
+<article>
+  <h1>Which bytes did the compiler copy?</h1>
+  <p class="lead">Copy the first eight bytes of a buffer one place to the right. Now read the second half. Its first byte used to be <strong>8</strong>. What value will the processor find there?</p>
+  <p>Nanofil checks the whole buffer once. Step through the loads and stores that follow. Compare the intermediate representation (IR) with the x86-64 instructions that the compiler emitted.</p>
+  <figure id="replay" hidden aria-label="Replay of the buffer copy">
+    <fieldset id="cases">
+      <legend>Choose a run</legend>
+      <label><input type="radio" name="run" value="original" checked>Original</label>
+      <label><input type="radio" name="run" value="edited">Change the load</label>
+      <label><input type="radio" name="run" value="fault">Unmap byte 12</label>
+      <label><input type="radio" name="run" value="denied">Move the pointer</label>
+    </fieldset>
+    <div class="steps" role="group" aria-label="Access at each offset"></div>
+    <div class="instructions">
+      <div>
+        <span id="counter"></span>
+        <strong id="action"></strong>
+      </div>
+      <pre><code id="assembly"></code></pre>
+    </div>
+    <div class="memory">
+      <div class="memory-legend">
+        <strong>Buffer</strong>
+        <span id="range"></span>
+      </div>
+      <div class="grid" role="table" aria-label="Values at each buffer offset">
+        <div role="row" id="offsets"><span role="columnheader">Offset</span></div>
+        <div role="row" id="reference"><span role="rowheader">IR</span></div>
+        <div role="row" id="native"><span role="rowheader">AMD64</span></div>
+      </div>
+      <div id="words">
+        <div><span>IR temporary</span><code id="ir-word"></code></div>
+        <div><span>Register <code>%r11</code></span><code id="register"></code></div>
+      </div>
+    </div>
+    <div class="scrub">
+      <button type="button" id="prev">Previous</button>
+      <span id="comparison"></span>
+      <button type="button" id="next">Next</button>
+    </div>
+    <figcaption aria-live="polite" aria-atomic="true" id="explain"></figcaption>
+  </figure>
+  <p>Each number is one byte, in decimal. The register shows its least significant byte first, the way x86-64 stores it in memory. Rocq <a href="../nanofil/rocq/rocq-backend-Amd64MovesExample.html#slide_return">runs the assembly</a> and <a href="../nanofil/rocq/rocq-backend-Amd64MovesExample.html#slide_ir">checks the final bytes</a>. The replay reads those computations and the intermediate states from a file.</p>
+  <h2>Why does the second load start with 7?</h2>
+  <p>The first store writes offsets 1 through 8. The byte at offset 8 now holds the last byte of the first word. The load at offset 8 sees that change and the store at offset 0 copies it back. The last load and store carry that same 7 from offset 8 to offset 14.</p>
+  <p>Try <strong>Change the load</strong>. The edited assembly replaces the first load with a store. The register happens to contain zeros on entry. Now bytes 0 and 14 both finish at zero. Both programs return normally. Both pass the <a href="../nanofil/rocq/rocq-backend-Amd64MovesExample.html#edit_safe">same safety check</a>, since the caller granted permission to write those bytes. Rocq also <a href="../nanofil/rocq/rocq-backend-Amd64MovesExample.html#safe_without_correspondence">proves that the edited program gets the copy wrong</a>.</p>
+  <h2>Which failures can the machine report?</h2>
+  <dl class="questions">
+    <div>
+      <dt>Move the pointer one byte to the right.</dt>
+      <dd>The requested sixteen bytes would extend beyond the object. The <a href="../nanofil/rocq/rocq-backend-Amd64BufferReport.html#buffer_failure_run">failure path</a> passes the rejected address, the lower bound and the check descriptor to the runtime. It touches no object data.</dd>
+    </div>
+    <div>
+      <dt>Leave byte 12 unmapped.</dt>
+      <dd>The object still grants permission. The first store succeeds. The machine <a href="../nanofil/rocq/rocq-backend-Amd64MovesFault.html#moves_fault">stops at the next load</a> because it cannot read the whole word. The previous store stays in memory. The failed load counts as an attempt, even though it never enters the list of completed instructions.</dd>
+    </div>
+  </dl>
+  <h2>How much of this did we prove?</h2>
+  <p>The <a href="../nanofil/rocq/rocq-backend-Amd64MovesLowering.html#word_moves_lowering">compiler theorem</a> covers a family of checked IR functions. Each takes one pointer, checks a writable span, copies a word and then performs any number of word loads and stores. Each store uses the latest load. Offsets can overlap and need no alignment. The span has to fit in the guard’s signed 32-bit immediate.</p>
+  <p>For every valid input in that family, the ordinary register allocator and emitter <a href="../nanofil/rocq/rocq-backend-Amd64BufferModule.html#certified_output">produce a complete module</a>. We construct a table of facts and prove that the assembly checker accepts it. This establishes permission at every attempted access. We then follow the data to prove the order of the accesses and the contents of every object byte on return.</p>
+  <p>The proof assumes a caller that follows the calling convention, accurate object metadata and a runtime that respects its contract. Progress needs a usable frame and thread record. Comparing the bytes needs matching initial data. Calling the reporter needs the two diagnostic symbols. The proof ends at the modeled assembly instructions. It leaves the assembler, machine encoding and runtime implementation outside its scope.</p>
+  <p>Read <a href="../nanofil/docs/lowering.html#what-can-change-under-one-certificate">how the allocator and the checker work together</a>, or go back to <a href="../gimso/">the larger memory safety question</a>. The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/word-moves-traces.py">trace generator</a> uses <code>rq</code> to evaluate the examples.</p>
+</article>
+</main>
+</body>
+</html>

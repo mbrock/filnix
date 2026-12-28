@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>The first store changes the first byte the next load reads.</title>
+  <rect width="720" height="720" fill="#192b2e"/>
+  <defs>
+    <path id="cells" d="M56 0H664V92H56Z M132 0V92M208 0V92M284 0V92M360 0V92M436 0V92M512 0V92M588 0V92"
+      stroke="#8da79e" stroke-width="2" fill="none"/>
+  </defs>
+  <g font-family="DM Mono, monospace" fill="#fffdf3">
+    <text font-size="46" x="56" y="115">store64(p + 1, y)</text>
+    <text font-size="46" x="56" y="493">y = load64(p + 8)</text>
+    <rect x="588" y="163" width="76" height="92" fill="#6a4b1f"/>
+    <rect x="56" y="541" width="76" height="92" fill="#6a4b1f"/>
+    <use href="#cells" y="163"/><use href="#cells" y="541"/>
+    <g font-size="43" text-anchor="middle">
+      <text x="94" y="224">0</text>
+      <text x="170" y="224">1</text>
+      <text x="246" y="224">2</text>
+      <text x="322" y="224">3</text>
+      <text x="398" y="224">4</text>
+      <text x="474" y="224">5</text>
+      <text x="550" y="224">6</text>
+      <text x="626" y="224" fill="#ffda85">7</text>
+      <text x="94" y="602" fill="#ffda85">7</text>
+      <text x="170" y="602">9</text>
+      <text x="246" y="602">10</text>
+      <text x="322" y="602">11</text>
+      <text x="398" y="602">12</text>
+      <text x="474" y="602">13</text>
+      <text x="550" y="602">14</text>
+      <text x="626" y="602">15</text>
+    </g>
+    <path d="M626 256V320Q626 349 597 349H122Q94 349 94 377V411 M70 386L94 411L118 386" fill="none" stroke="#ffda85" stroke-width="6"/>
+    <text font-size="35" x="360" y="325" text-anchor="middle" fill="#ffda85">p + 8</text>
+  </g>
+</svg>

@@ -1,0 +1,15 @@
+<block id="b-2026-12-28-nanofil-copy-behavior" kind="milestone" actor="Codex" created="2026-12-28T02:56:48Z">
+  <title>Rocq proves which bytes an overlapping copy writes</title>
+  <about path="nanofil/rocq/backend/Amd64MovesLowering.v"/>
+  <about path="nanofil/rocq/backend/Amd64MovesExample.v"/>
+  <about path="pages/word-moves/index.html"/>
+  <tag name="formal"/>
+  <p>We proved that the AMD64 backend preserves the behavior of
+  validated word copies in a checked buffer. The proof follows
+  an arbitrary sequence of loads and stores, including the first
+  attempted access to an unmapped byte.</p>
+  <p>In the replay we change the first load to a store. Both
+  versions pass the same safety check. Rocq proves that the
+  edit breaks correspondence with the IR and shows where the
+  wrong values end up.</p>
+</block>

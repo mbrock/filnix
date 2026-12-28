@@ -26,8 +26,10 @@ enforces that rule?
   [write integer fields](../rocq/backend/Amd64PatchCertificate.v#patches_safe)
   or [copy words within a buffer](../rocq/backend/Amd64MovesCertificate.v#word_moves_safe).
   The proofs derive the register assignments and cover both exits.
-  The [copy example](lowering.md#what-can-change-under-one-certificate)
-  shows exactly which addresses the certificate fixes. General
+  For copies we also [prove the order of attempted accesses and
+  the final bytes](../rocq/backend/Amd64MovesLowering.v#word_moves_lowering).
+  [Replay an overlapping copy](https://filnix.org/word-moves/) to see
+  why the safety check alone cannot promise that result. General
   lowering of validated functions remains open.
 - **The IR can explain a missing check.** The optional
   [IR hints](lowering.md#where-the-ir-helps) let the backend carry

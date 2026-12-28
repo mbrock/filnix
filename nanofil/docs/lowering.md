@@ -5,6 +5,8 @@ load has permission. We can check one compilation, or prove that
 every compilation in a family passes the check. We have done the
 latter for [record updates](#how-many-stores-can-share-a-check)
 and [copies within a buffer](#what-can-change-under-one-certificate).
+For the copies we also [prove what the code does](#which-bytes-does-the-copy-write),
+including where it stops if a byte is missing.
 
 [Try changing the load](https://filnix.org/read-byte/). The most
 interesting edit reads a byte from the object header, throws the
@@ -217,8 +219,8 @@ Now keep the certificate and edit the assembly.
 These [edits](../rocq/backend/Amd64MovesTests.v#changed_operands)
 illustrate a general [result about the rows](../rocq/backend/Amd64MovesReflect.v#audited_moves_iff).
 For this family, agreement on the offsets and IR validation suffice.
-The rows leave the data in `%r11` unspecified. We need a separate
-argument to show that the machine copies the intended bytes.
+The rows leave the data in `%r11` unspecified. Rocq
+[proves that a safe edit breaks the copy](../rocq/backend/Amd64MovesExample.v#safe_without_correspondence).
 
 What if the IR was invalid to begin with? For every encodable
 input in this family, the [checker gives exactly the IR validator’s
@@ -227,7 +229,41 @@ For example, the compiler can emit a store at offset nine, but
 the checker rejects it. A displacement outside the signed 32-bit
 range fails [during emission](../rocq/backend/Amd64MovesExact.v#moves_plan_exact).
 
-## What the compiler theorem covers
+## Which bytes does the copy write?
+
+[Step through the example](https://filnix.org/word-moves/). Byte
+eight starts with the value 8. The first store changes it to 7.
+The next load starts at offset eight and sees 7. By the time the
+function returns, that value appears at offsets zero and fourteen.
+
+The [lowering theorem](../rocq/backend/Amd64MovesLowering.v#word_moves_lowering)
+starts with validation and the shape of the checked IR. It gives
+us the [full module output](../rocq/backend/Amd64BufferModule.v#certified_output),
+an accepted certificate and a proof of native safety. The checker
+does useful work in the execution proof too. Its
+[row at the guard](../rocq/backend/Amd64BufferEntry.v#buffer_enter)
+identifies the caller’s pointer after a spill and reload.
+
+For each move we relate the register to the IR temporary and
+[compare every object byte](../rocq/backend/Amd64BufferImage.v#payload_image).
+After a store the comparison holds for the new memory. A later
+load can overlap earlier stores without any special case.
+
+| What the caller provides | What the machine does |
+| --- | --- |
+| The check grants access, and all the words are mapped. | The function [returns normally](../rocq/backend/Amd64MovesRun.v#moves_return). Every object byte agrees with the final IR memory. |
+| The check grants access, but a word is missing a byte. | The machine [stops at the first missing word](../rocq/backend/Amd64MovesFault.v#moves_fault). Earlier stores remain visible. |
+| The check denies access. | The [reporter](../rocq/backend/Amd64BufferReport.v#buffer_failure_run) receives the original pointer and the check descriptor. No instruction has attempted to access the buffer. |
+
+These executions assume the usual calling convention, object
+metadata and runtime contract, with a usable stack and thread
+record. Success needs the same initial object bytes on both sides.
+The failure path needs the linker to supply the two diagnostic
+symbols. The [attempt theorem](../rocq/backend/Amd64EmitAttempts.v#ordered_attempts)
+counts an operand before we know whether the instruction finishes.
+The model executes typed assembly and stops at the runtime boundary.
+
+## What the two-block compiler theorem covers
 
 We start with a two-block IR function before instrumentation.
 The compiler inserts checks, optimizes them in combined mode,

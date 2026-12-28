@@ -116,6 +116,11 @@ and [when the checker accepts](../rocq/backend/Amd64MovesExact.v#moves_check_iff
 One guard can cover arbitrarily many loads and stores at different
 offsets. The proof allows unaligned and overlapping words.
 
+The [execution theorem](../rocq/backend/Amd64MovesLowering.v#moves_lowering)
+then relates the native accesses and final contents of every object
+to the checked IR. [Step through the copy](https://filnix.org/word-moves/)
+to see what happens if one byte is unmapped.
+
 ## Try the audit
 
 The following function stores a word and reads it back. Run these
@@ -489,6 +494,11 @@ python3 nanofil/rocq/scripts/gimso-traces.py --check --backend "$backend"
 python3 nanofil/rocq/scripts/access-traces.py --check --backend "$backend"
 python3 nanofil/rocq/scripts/loop-traces.py --check --backend "$backend"
 ```
+
+The [word copy](https://filnix.org/word-moves/) starts at checked
+IR. Run `python3 nanofil/rocq/scripts/word-moves-traces.py --check`
+to replay the IR and the machine in Rocq and compare the results
+with the page.
 
 ## Differential tests
 
