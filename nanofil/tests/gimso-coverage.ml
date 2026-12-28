@@ -119,10 +119,20 @@ let measure dir =
                 inc "plain";
                 let pl = Option.get (lower_function sy f) in
                 let rc = Option.get (allocated_context sy f pl) in
-                List.iter (fun b -> List.iter (fun ei ->
+                List.iter (fun b ->
+                  let direct t tag = redge_moves rc b.eb_label t tag = [] in
+                  inc "plain ejump";
+                  (match b.eb_jump with
+                   | EJumpPlain (PJump (JGoto t)) when direct t "j" -> inc "direct goto"
+                   | EJumpPlain (PJump (JBranch (_, t, f))) when direct t "t" && direct f "f" ->
+                       inc "direct branch"
+                   | _ -> ());
+                  List.iter (fun ei ->
                   inc "plain einst";
                   (* The copy proofs also need live operand and frame facts at the cut. *)
                   match ei with
+                  | EPlain (_, PInst (FPlain (Let (_, (W | L), (Shl | Shr | Sar), [_; Tmp _])))) ->
+                      inc "variable shifts"
                   | EPlain (_, PInst (FPlain (Let (_, (W | L), Copy, [Const _])))) ->
                       inc "immediate copies"
                   | EPlain (_, PInst (FPlain (Let (d, ((W | L) as k), Copy, [Tmp src])))) ->
@@ -181,7 +191,7 @@ let () =
   Printf.printf "%-32s %10s %10s %10s %10s %10s %10s\n" "" "corpus" "hello" "zlib" "Lua" "SQLite" "total";
   List.iter row ["modules"; "functions"; "plain"; "plain modules"];
   List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L";
-    "slot copies"; "immediate copies"];
+    "slot copies"; "immediate copies"; "variable shifts"; "plain ejump"; "direct goto"; "direct branch"];
   List.iter (fun r -> row r; row ("only " ^ r)) reasons;
   List.iter row (["either call"; "only calls"; "any Global"] @ patterns @
     ["lost"; "instructions"; "decoded"; "steppable"; "complete functions";

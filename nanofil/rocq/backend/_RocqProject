@@ -1138,4 +1138,6 @@ SelectNames.v
 SelectFragment.v
 SelectCopy.v
 SelectMoves.v
+SelectShift.v
+SelectJump.v
 Extract.v
