@@ -1171,6 +1171,7 @@ SelectScalar.v
 SelectInv.v
 SelectFamilies.v
 SelectWindows.v
+SelectReport.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v
