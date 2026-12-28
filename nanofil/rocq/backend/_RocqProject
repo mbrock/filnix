@@ -932,4 +932,7 @@ Amd64RelayHull.v
 Amd64RelayReuse.v
 Amd64RelayIndex.v
 Amd64RelayRenew.v
+Amd64RelaySecond.v
+Amd64RelayNarrow.v
+Amd64RelayFinal.v
 Extract.v
