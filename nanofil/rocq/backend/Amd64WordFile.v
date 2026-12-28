@@ -55,7 +55,7 @@ Proof.
   pose proof (assigned_words _ _ _ _ _ _ _ Body) as Assigned.
   rewrite <- Name, <- (table_name _ _ _ _ _ _ Assigned).
   eapply listing_labels.
-  - exact (word_function_layout _ _ _ _ _ _ _ _ Ready).
+  - exact (word_function_layout _ _ _ _ _ _ _ Ready).
   - exact (ordinary_frame _ _ _ _ _ _ _ Body).
   - exact (word_function_proofs _ _ _ _ _ _ _ _ Ready).
   - apply tail_labels.

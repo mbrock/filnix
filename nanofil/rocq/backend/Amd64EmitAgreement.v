@@ -16,7 +16,8 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64AuditOperand Amd64EmitSpan Amd64AuditArrival Amd64EmitBounds Amd64EmitHalf Amd64EmitPair Amd64EmitLinks
   Amd64EmitGraph Amd64EmitArrival Amd64EmitSequence Amd64EmitLayout
   Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof Amd64EmitHomes Amd64EmitSetup Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64EmitRestore Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitJump Amd64EmitDestination Amd64EmitConditional Amd64EmitJumpRoute
-  Amd64Survives Amd64StaticUsesLines Amd64EmitBlock Amd64EmitSafety Amd64EmitBlocks Amd64BlockNames Amd64EmitNames.
+  Amd64Survives Amd64StaticUsesLines Amd64EmitBlock Amd64EmitSafety Amd64EmitInline Amd64EmitBlocks Amd64BlockNames Amd64EmitNames Text.
+From Backend Require PizlonatePollProof.
 From Nanofil Require Walk.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -37,12 +38,33 @@ Proof.
     now rewrite <- Eq, term_eqb_refl in Diff.
 Qed.
 
+Definition local_requirement gen eb index tag k :=
+  (jump_index index /\ k = local_input (eb_jump eb) (before_jump gen eb) (starts_block gen) index) \/
+  exists i, index = decimal i /\ In (Mark i tag k) (produce_insts gen eb).
+
+(** A local label comes from either the final jump
+    or a numbered instruction in the body. The latter
+    can use a separate state for each tag. *)
+Lemma local_agreement gen eb index tag k k' :
+  indexed_by (Z.le 0) (produce_insts gen eb) ->
+  local_requirement gen eb index tag k -> local_requirement gen eb index tag k' -> k = k'.
+Proof.
+  intros Indexed [ [Jump ->] | (i & -> & First)].
+  - intros [[_ ->]|(j & Eq & Second)]; [reflexivity|].
+    rewrite Eq in Jump. contradiction (jump_not_decimal _ Jump).
+  - intros [[Jump _]|(j & Eq & Second)]; [contradiction (jump_not_decimal _ Jump)|].
+    destruct (Indexed _ _ _ First) as [Pos Single].
+    destruct (Indexed _ _ _ Second) as [Bound _].
+    pose proof (PizlonatePollProof.decimal_injective _ _ Pos Bound Eq) as Same.
+    subst j. now apply Single.
+Qed.
+
 Definition block_description rc gen eb f :=
   (frag_name f = block_label (rc_cx rc) (eb_label eb) /\
    frag_start f = starts_block gen (eb_label eb)) \/
-  exists index tag, jump_index index /\
+  exists index tag, local_index index /\
     frag_name f = local_label (rc_cx rc) (eb_label eb) index tag /\
-    frag_start f = local_input (eb_jump eb) (before_jump gen eb) (starts_block gen) index.
+    local_requirement gen eb index tag (frag_start f).
 
 Lemma describe_label rc gen ebs f :
   (forall eb, In eb ebs -> simple_jump rc (eb_jump eb)) ->
@@ -52,8 +74,14 @@ Proof.
   intros All Here. destruct (node_origin _ _ _ _ Here) as (eb & rest & Member & Place).
   exists eb. split; [exact Member|]. destruct Place as [<-|Local].
   - left. now split.
-  - right. exact (jump_locals rc (eb_label eb) (following rest) (eb_jump eb)
-      (before_jump gen eb) (starts_block gen) f (All _ Member) Local).
+  - right. unfold block_route in Local.
+    destruct (inline_label _ _ _ _ _ Local) as [Exit|(i & tag & k & Part & Name & Start)].
+    + destruct (jump_locals rc (eb_label eb) (following rest) (eb_jump eb)
+        (before_jump gen eb) (starts_block gen) f (All _ Member) Exit)
+        as (index & tag & Jump & Name & Start).
+      exists index,tag. split; [now left|]. split; [exact Name|left; now split].
+    + exists (decimal i),tag. split; [right; now exists i|]. split; [exact Name|].
+      right. exists i. now rewrite Start.
 Qed.
 
 (** ## Names in the block table
@@ -67,6 +95,8 @@ Record named_graph rc gen pl : Prop := {
   planned_names : cx_blocks (rc_cx rc) = block_table (pl_blocks pl) 0 nm_empty;
   placed_names : map eb_label (allocated_blocks pl) = map pb_label (pl_blocks pl);
   distinct_blocks : no_dups (map eb_label (allocated_blocks pl)) = true;
+  indexed_instructions : forall eb, In eb (allocated_blocks pl) ->
+    indexed_by (Z.le 0) (produce_insts gen eb);
   described : forall f, In f (block_nodes rc gen (allocated_blocks pl)) ->
     exists eb, In eb (allocated_blocks pl) /\ block_description rc gen eb f
 }.
@@ -89,13 +119,14 @@ Proof.
   pose proof (planned_label _ _ _ _ Names C) as InC.
   destruct Left as [[Label State]|(i & t & Index & Label & State)],
     Right as [[Other Goal]|(j & u & Tag & Other & Goal)];
-    rewrite Label, Other in Same; rewrite State, Goal.
-  - now rewrite (block_labels_injective _ _ _ _ Table InB InC Same).
+    rewrite Label, Other in Same.
+  - rewrite State, Goal. now rewrite (block_labels_injective _ _ _ _ Table InB InC Same).
   - exfalso. exact (block_not_local _ _ _ _ _ Same).
   - exfalso. exact (block_not_local _ _ _ _ _ (eq_sym Same)).
-  - destruct (local_labels_identify _ _ _ _ _ _ _ _ Table InB InC Index Tag Same)
-      as [Block ->].
-    now rewrite (same_block_name _ _ _ (distinct_blocks _ _ _ Names) B C Block).
+  - destruct (indexed_labels_identify _ _ _ _ _ _ _ _ Table InB InC Index Tag Same)
+      as [Block [-> ->]].
+    pose proof (same_block_name _ _ _ (distinct_blocks _ _ _ Names) B C Block) as Equal.
+    subst c. exact (local_agreement _ _ _ _ _ _ (indexed_instructions _ _ _ Names _ B) State Goal).
 Qed.
 
 

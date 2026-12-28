@@ -22,7 +22,7 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64EmitEdges Amd64EmitLiveness Amd64EmitAllocation Amd64Survives Amd64AuditInterface
   Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract Amd64WordState
   Amd64WordBudget Amd64WordBody Amd64WordIncoming Amd64StaticUsesLines Amd64AllocatedCollision
-  Amd64WordControl Amd64EmitBlock Amd64EmitBlocks Amd64EmitAgreement Amd64EmitListing
+  Amd64WordControl Amd64EmitInline Amd64EmitBlock Amd64EmitBlocks Amd64EmitAgreement Amd64EmitListing
   Amd64EmitFunction Amd64AuditSafety.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -39,18 +39,34 @@ Local Open Scope Z_scope.
     to decide what to emit. *)
 
 Definition word_producer rc p bc :=
-  BlockProducer (block_input rc p bc) (jump_input rc p bc) (instruction_rows rc p bc).
+  BlockProducer (block_input rc p bc) (jump_input rc p bc) (instruction_parts rc p bc).
 
 Definition emitted_rows md f p pl rc tm rm :=
   let init := entry_plan f pl in
   let gen := word_producer rc p (body_context_for md f p pl tm rm) in
   function_table rc gen pl init (entry_rows rc p f init).
 
-Lemma word_function_layout md f p pl rc tm rm gen :
+Lemma word_body_layout md f p pl rc tm rm bc eb :
+  ready_body md f p pl rc tm rm -> In eb (allocated_blocks pl) ->
+  let gen := word_producer rc p bc in
+  body_matches rc gen eb /\ indexed_by (Z.le 0) (produce_insts gen eb).
+Proof.
+  intros Ready Member gen.
+  destruct (paired_source _ _ _ _ (chosen_blocks _ _ _ _ _ _ _ Ready) Member)
+    as (b & _ & _ & _ & _ & ins & Body & _).
+  unfold gen, body_matches, block_instructions, word_producer.
+  cbn [produce_insts]. unfold instruction_parts. rewrite Body. apply body_listing.
+Qed.
+
+Lemma word_function_layout md f p pl rc tm rm :
   ready_blocks md f p pl rc tm rm ->
+  let gen := word_producer rc p (body_context_for md f p pl tm rm) in
   function_layout rc gen pl (entry_plan f pl).
 Proof.
-  intro Ready.
+  intros Ready gen.
+  pose proof (word_body_layout md f p pl rc tm rm (body_context_for md f p pl tm rm))
+    as Bodies.
+  pose proof (checked_body _ _ _ _ _ _ _ Ready) as Body.
   pose proof (entry_convention _ _ _ _ _ _ _ Ready) as Form.
   pose proof (assigned_words _ _ _ _ _ _ _ (checked_body _ _ _ _ _ _ _ Ready)) as Assigned.
   pose proof (standard_jump _ _ _ _ _ _ _ Ready) as Exits.
@@ -59,10 +75,12 @@ Proof.
     + exact (table_blocks _ _ _ _ _ _ Assigned).
     + exact (plan_labels _ _ _ _ _ _ _ Ready).
     + exact (unique_labels _ _ _ _ _ _ _ Ready).
+    + intros eb Member. exact (proj2 (Bodies eb Body Member)).
     + intros s Member. exact (describe_label _ _ _ _ Exits Member).
   - exact (word_shim _ _ _ Form).
   - exact (proj1 (proj2 Form)).
   - exact (empty_edges _ _ _ _ _ _ _ Ready).
+  - intros eb Member. exact (proj1 (Bodies eb Body Member)).
   - exact Exits.
 Qed.
 
@@ -122,7 +140,7 @@ Proof.
     Valid Fn Sub Fits Lower Numbers Alloc) as Ready.
   unfold emitted_rows.
   exact (function_checked _ _ _ _ _ _
-    (word_function_layout _ _ _ _ _ _ _ _ Ready)
+    (word_function_layout _ _ _ _ _ _ _ Ready)
     (ordinary_frame _ _ _ _ _ _ _ (checked_body _ _ _ _ _ _ _ Ready))
     (word_function_proofs _ _ _ _ _ _ _ _ Ready)).
 Qed.

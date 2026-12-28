@@ -1,8 +1,9 @@
 (** We assemble the certificate in the order that
     the register emitter lays out the blocks. A
-    block proof supplies rows for the instructions
-    between its label and its jump. We generate the
-    rows for the jump using the actual next block. *)
+    block proof supplies rows and local labels for
+    the instructions between its label and its jump.
+    We generate the rows for the jump using the
+    actual next block. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Validate.
@@ -17,7 +18,7 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64AuditOperand Amd64EmitSpan Amd64AuditArrival Amd64EmitBounds Amd64EmitHalf Amd64EmitPair Amd64EmitLinks
   Amd64EmitGraph Amd64EmitArrival Amd64EmitSequence Amd64EmitLayout
   Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof Amd64EmitHomes Amd64EmitSetup Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64EmitRestore Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitJump Amd64EmitDestination Amd64EmitConditional Amd64EmitJumpRoute
-  Amd64StaticUsesLines Amd64EmitBlock Amd64EmitSafety.
+  Amd64StaticUsesLines Amd64EmitBlock Amd64EmitSafety Amd64EmitInline.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -27,11 +28,11 @@ Local Open Scope Z_scope.
 Record block_producer := BlockProducer {
   starts_block : name -> knowledge;
   before_jump : eblock -> knowledge;
-  produce_insts : eblock -> list (option knowledge)
+  produce_insts : eblock -> list inline_part
 }.
 
 Definition block_route rc gen eb next :=
-  before_route (block_instructions rc eb) (produce_insts gen eb)
+  prepend_parts (rc_cx rc) (eb_label eb) (produce_insts gen eb)
     (jump_route rc (eb_label eb) next (eb_jump eb) (before_jump gen eb) (starts_block gen)).
 
 Definition labeled_block rc gen eb rest :=
@@ -51,22 +52,30 @@ Fixpoint block_nodes rc gen ebs :=
     label gives the required state of the block, even
     when its entire body falls through. *)
 
+Definition body_matches rc gen eb :=
+  inline_code (rc_cx rc) (eb_label eb) (produce_insts gen eb) = block_instructions rc eb.
+
 Lemma labeled_code rc gen eb rest :
+  body_matches rc gen eb ->
   no_phis (rc_cx rc) -> simple_jump rc (eb_jump eb) ->
   flat_map fragment_code (labeled_block rc gen eb rest) = emitted_block rc eb rest.
 Proof.
-  intros Empty Simple. unfold labeled_block, block_route.
-  now rewrite label_route_code, before_code, jump_code.
+  intros Body Empty Simple. unfold labeled_block, block_route, body_matches in *.
+  now rewrite label_route_code, prepend_code, Body, jump_code.
 Qed.
 
 Lemma block_listing rc gen ebs :
+  (forall eb, In eb ebs -> body_matches rc gen eb) ->
   no_phis (rc_cx rc) ->
   (forall eb, In eb ebs -> simple_jump rc (eb_jump eb)) ->
   flat_map fragment_code (block_nodes rc gen ebs) = reblocks_lines_acc rc ebs [].
 Proof.
-  intros Empty. induction ebs as [|eb rest IH]; [reflexivity|]. intro All.
-  cbn [block_nodes]. rewrite flat_map_app, emitted_cons, labeled_code; [|exact Empty|apply All; now left].
-  rewrite IH; [reflexivity|]. intros b Here. apply All. now right.
+  induction ebs as [|eb rest IH]; [reflexivity|]. intros Bodies Empty All.
+  cbn [block_nodes]. rewrite flat_map_app, emitted_cons, labeled_code;
+    [|apply Bodies; now left|exact Empty|apply All; now left].
+  rewrite IH; [reflexivity| |exact Empty|].
+  - intros b Here. apply Bodies. now right.
+  - intros b Here. apply All. now right.
 Qed.
 
 Lemma first_block_start rc gen eb rest out :
@@ -106,8 +115,8 @@ Qed.
     no assumption about the direction of an edge. *)
 
 Definition block_proofs a code table rc gen eb :=
-  sequence_ok a code (rc_cx rc) table (starts_block gen (eb_label eb))
-    (block_instructions rc eb) (produce_insts gen eb) (Some (before_jump gen eb)) /\
+  inline_ok a code (rc_cx rc) table (eb_label eb) (starts_block gen (eb_label eb))
+    (produce_insts gen eb) (before_jump gen eb) /\
   forall next out,
     (forall l, next = Some l -> out = Some (starts_block gen l)) ->
     let r := jump_route rc (eb_label eb) next (eb_jump eb) (before_jump gen eb) (starts_block gen) in
@@ -121,10 +130,12 @@ Lemma labeled_checked a code table rc gen eb rest out :
     (next_start (block_nodes rc gen rest) out).
 Proof.
   intros [Body Exit] Links. unfold labeled_block, block_route. apply route_checked.
-  eapply route_before; [exact Body|]. apply Exit.
-  - intros l Same. destruct rest as [|b rest]; [discriminate|].
-    injection Same as <-. reflexivity.
-  - intros g Here. apply Links. now right.
+  apply Body.
+  - intros f Here. apply Links. now right.
+  - apply Exit.
+    + intros l Same. destruct rest as [|b rest]; [discriminate|].
+      injection Same as <-. reflexivity.
+    + intros g Here. apply Links. right. now apply remaining_labels.
 Qed.
 
 Lemma graph_append code table fs gs :

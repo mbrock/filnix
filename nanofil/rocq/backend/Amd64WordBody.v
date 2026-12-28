@@ -20,7 +20,7 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64EmitHomes Amd64EmitEdges Amd64EmitLiveness Amd64EmitAllocation
   Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract Amd64WordState
   Amd64EmitLiteral Amd64EmitWordStep Amd64WordAddress Amd64EmitIntegerStore Amd64WordData Amd64Survives Amd64AllocatedCollision
-  Amd64WordBudget Amd64AuditInterface Amd64EmitSequence.
+  Amd64WordBudget Amd64AuditInterface Amd64EmitSequence Amd64EmitInline.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -102,17 +102,24 @@ Proof.
     destruct (Fuse.access_offset ac =? 0); repeat constructor.
 Qed.
 
+Definition site_parts rc p b i keep cs fi :=
+  [Steps (reinst_lines rc b (EPlain i (PInst fi))) (site_rows rc p keep cs fi)].
+
+Lemma site_listing rc p b i keep cs fi :
+  let body := site_parts rc p b i keep cs fi in
+  inline_code (rc_cx rc) b body = reinst_lines rc b (EPlain i (PInst fi)) /\
+  indexed_by (eq i) body.
+Proof. split; [apply app_nil_r|apply steps_indexed]. Qed.
+
 Theorem certified_site a rc n f p code table b i cs keep fi :
   placed_words a rc n f p -> supplied a RCX = true ->
   word_rule f p RCX RDX cs fi ->
   preserves_address rc p keep fi ->
   guarded_site code table rc fi ->
-  sequence_ok a code (rc_cx rc) table (word_state rc p true cs)
-    (reinst_lines rc b (EPlain i (PInst fi))) (site_rows rc p keep cs fi)
-    (Some (word_state rc p keep (after_word RCX RDX cs fi))).
+  inline_ok a code (rc_cx rc) table b (word_state rc p true cs)
+    (site_parts rc p b i keep cs fi) (word_state rc p keep (after_word RCX RDX cs fi)).
 Proof.
-  intros Placed Root Rule Live Guards.
-  constructor.
+  intros Placed Root Rule Live Guards. apply inline_steps. constructor.
   - exact (site_instructions _ _ _ _ _ _ _ Rule).
   - destruct Rule; [rewrite site_test_rows; apply self_edge|].
     cbn [site_rows]. unfold reused_rows. destruct (nm_find p (rc_reg rc)); apply self_edge.
@@ -140,12 +147,12 @@ Qed.
 Definition before_body (at_jump : bool) (es : list einst) :=
   match es with [] => at_jump | _ => true end.
 
-Fixpoint certify_body rc p at_jump cs es :=
+Fixpoint certify_body rc p b at_jump cs es :=
   match es with
   | [] => []
-  | EPlain _ (PInst fi) :: tail =>
-      site_rows rc p (before_body at_jump tail) cs fi ++
-      certify_body rc p at_jump (after_word RCX RDX cs fi) tail
+  | EPlain i (PInst fi) :: tail =>
+      site_parts rc p b i (before_body at_jump tail) cs fi ++
+      certify_body rc p b at_jump (after_word RCX RDX cs fi) tail
   | _ => []
   end.
 
@@ -164,6 +171,22 @@ Proof.
       rewrite !rev_append_rev, !rev_app_distr, !rev_involutive. now rewrite app_assoc. }
   cbn [reinsts_lines_acc]. rewrite Acc, rev_append_rev, rev_app_distr, rev_involutive.
   reflexivity.
+Qed.
+
+Lemma body_listing rc p b keep cs i ins :
+  let es := select_words i ins in
+  let body := certify_body rc p b keep cs es in
+  inline_code (rc_cx rc) b body = reinsts_lines_acc rc b es [] /\
+  indexed_by (Z.le i) body.
+Proof.
+  revert i cs. induction ins as [|fi rest IH]; intros i cs es body.
+  - split; [reflexivity|intros j tag k Member; contradiction].
+  - destruct (IH (i + 1) (after_word RCX RDX cs fi)) as [Tail Later].
+    destruct (site_listing rc p b i (before_body keep (select_words (i + 1) rest)) cs fi)
+      as [Head This].
+    unfold body, es. cbn [select_words certify_body]. split.
+    + unfold inline_code in *. rewrite flat_map_app, Head, Tail, emitted_head. reflexivity.
+    + exact (indexed_cons _ _ _ This Later).
 Qed.
 
 Definition live_at_jump tm rm p last := retain rm (pointer_number tm p) last.
@@ -189,23 +212,22 @@ Theorem certified_body a rc n f p pl tm rm code table b last i cs ins out :
   let keep := live_at_jump tm rm p last in
   separate_writes rm (map (number_site tm) es) last ->
   body_handlers code table rc es ->
-  sequence_ok a code (rc_cx rc) table (word_state rc p (before_body keep es) cs)
-    (reinsts_lines_acc rc b es []) (certify_body rc p keep cs es)
-    (Some (word_state rc p keep out)).
+  inline_ok a code (rc_cx rc) table b (word_state rc p (before_body keep es) cs)
+    (certify_body rc p b keep cs es) (word_state rc p keep out).
 Proof.
   intros Active Assigned Root.
   pose proof (ready_layout _ _ _ _ _ _ Assigned) as Layout.
   assert (Placed : placed_words a rc n f p) by now split.
   revert i cs. induction ins as [|fi rest IH]; intros i cs Rules es keep Writes Handlers.
-  - eapply sequence_weaken; [apply sequence_nil|].
+  - eapply inline_weaken; [apply inline_nil|].
     apply (smaller_state f); [exact Layout|trivial|exact Rules].
   - destruct Rules as [Head Tail].
     destruct (word_liveness _ _ _ _ _ _ _ _ _ _ _ _ _ Assigned Head Writes)
       as (_ & Protect & Later).
     fold select_words in Protect, Later.
     rewrite (body_demand _ _ _ _ _ _ _ _ _ _ _ Assigned Tail Later) in Protect.
-    unfold es in *. cbn [select_words certify_body]. rewrite emitted_head.
-    eapply sequence_join.
+    unfold es in *. cbn [select_words certify_body].
+    eapply inline_join.
     + exact (certified_site _ _ _ _ _ _ _ _ _ _ _ _
         Placed Root Head Protect (Handlers i fi (or_introl eq_refl))).
     + eapply IH; [exact Tail|exact Later|]. intros j next Member. apply (Handlers j). now right.
@@ -243,8 +265,8 @@ Definition block_input rc p bc l :=
 Definition jump_input rc p bc eb :=
   word_state rc p (keep_at_jump bc eb) (jump_claims bc eb).
 
-Definition instruction_rows rc p bc eb :=
-  certify_body rc p (keep_at_jump bc eb) (block_claims bc (eb_label eb)) (eb_insts eb).
+Definition instruction_parts rc p bc eb :=
+  certify_body rc p (eb_label eb) (keep_at_jump bc eb) (block_claims bc (eb_label eb)) (eb_insts eb).
 
 Definition all_handlers code table rc pl :=
   forall kind, In kind (access_check_kinds (pl_blocks pl)) -> handler_edge code table rc kind.
@@ -276,9 +298,8 @@ Theorem selected_body md f p pl rc tm rm n a code table b eb :
   supplied a RCX = true -> all_handlers code table rc pl ->
   In eb (allocated_blocks pl) -> selected_block md f p pl b eb ->
   let bc := body_context_for md f p pl tm rm in
-  sequence_ok a code (rc_cx rc) table (block_input rc p bc (eb_label eb))
-    (reinsts_lines_acc rc (eb_label eb) (eb_insts eb) []) (instruction_rows rc p bc eb)
-    (Some (jump_input rc p bc eb)).
+  inline_ok a code (rc_cx rc) table (eb_label eb) (block_input rc p bc (eb_label eb))
+    (instruction_parts rc p bc eb) (jump_input rc p bc eb).
 Proof.
   intros Active Assigned Root Handlers Member Selected bc.
   pose proof (ready_layout _ _ _ _ _ _ Assigned) as Layout.
@@ -294,13 +315,13 @@ Proof.
   rewrite Body in Writes, Safe.
   pose proof (certified_body _ _ _ _ _ _ _ _ code table (eb_label eb) _ _ _ _ _
     Active Assigned Root List Writes Safe) as Done.
-  unfold instruction_rows, jump_input. rewrite Body.
+  unfold instruction_parts, jump_input. rewrite Body.
   cbn [bc body_context_for keep_at_jump].
   assert (Entry : block_claims bc (eb_label eb) =
     word_spans RCX RDX (native_facts md f (b_label b))) by now rewrite Label.
   rewrite Entry.
-  eapply sequence_enter.
-  - eapply sequence_weaken; [exact Done|].
+  eapply inline_enter.
+  - eapply inline_weaken; [exact Done|].
     apply (smaller_state f); [exact Layout|trivial|exact (Requirements _ OriginBlock Carries)].
   - unfold block_input. apply (smaller_state f); [exact Layout| |rewrite Entry; apply incl_refl].
     rewrite <- (body_demand _ _ _ _ _ _ _ _ _ _ _ Assigned List Writes).
@@ -359,9 +380,8 @@ Theorem all_bodies md f p pl rc tm rm code table :
   all_handlers code table rc pl ->
   let bc := body_context_for md f p pl tm rm in
   forall eb, In eb (allocated_blocks pl) ->
-  sequence_ok (word_bounds_for pl rc) code (rc_cx rc) table
-    (block_input rc p bc (eb_label eb)) (reinsts_lines_acc rc (eb_label eb) (eb_insts eb) [])
-    (instruction_rows rc p bc eb) (Some (jump_input rc p bc eb)).
+  inline_ok (word_bounds_for pl rc) code (rc_cx rc) table (eb_label eb)
+    (block_input rc p bc (eb_label eb)) (instruction_parts rc p bc eb) (jump_input rc p bc eb).
 Proof.
   intros [Assigned Active Root Blocks] Handlers bc eb Member.
   destruct (paired_source _ _ _ _ Blocks Member) as (b & _ & Selected).

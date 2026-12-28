@@ -106,6 +106,7 @@ Record function_layout rc gen pl init : Prop := {
   direct_entry : empty_shim init;
   register_result : pl_return init = Plan.Registers;
   plain_edges : no_phis (rc_cx rc);
+  matches_instructions : forall eb, In eb (allocated_blocks pl) -> body_matches rc gen eb;
   supported_exits : forall eb, In eb (allocated_blocks pl) -> simple_jump rc (eb_jump eb)
 }.
 
@@ -116,9 +117,9 @@ Theorem function_listing rc gen f pl rows :
     graph_code (entry_prefix rc init) (function_nodes rc gen pl init rows)
       (trailing_lines rc pl init).
 Proof.
-  intros init [_ Shim Ret Plain Exits]. unfold allocated_listing, graph_code, function_nodes.
+  intros init [_ Shim Ret Plain Bodies Exits]. unfold allocated_listing, graph_code, function_nodes.
   rewrite (entry_listing _ _ _ rows Shim), (tail_listing _ _ _ Ret), !flat_map_app,
-    (block_listing _ _ _ Plain Exits). now rewrite <- !app_assoc.
+    (block_listing _ _ _ Bodies Plain Exits). now rewrite <- !app_assoc.
 Qed.
 
 
