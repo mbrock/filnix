@@ -1,0 +1,102 @@
+(** The selector accepts integer loads with a register for the
+    pointer and another or the same register for the result. The
+    [[lower]] must have a root slot, and a folded pointer must have
+    no physical home. *)
+
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
+  Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawLoad Amd64AuditEffect Amd64Guarded
+  Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
+  SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives.
+Import ListNotations.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Definition kept x n := has_home (function_temps (fn x)) (materialized (fn x) (allocated_blocks (lowered x))) n.
+Definition temp x n k := existsb (fun nk => name_eqb n (fst nk) && class_eqb k (snd nk)) (function_temps (fn x)).
+Definition has_kind x n r al := existsb (fun k => (ck_size k =? n) && Bool.eqb (ck_write k) (rights_write r) &&
+  (ck_align k =? al)) (access_check_kinds (pl_blocks (lowered x))).
+Definition no_local line := match helper_form line with
+  | Ins "call" None [OPlt (LSym _)] => false
+  | _ => true end.
+
+Definition load_ok x p ptr delta n r al d k t :=
+  let rc := context x in
+  match integer_load t k, nm_find p (rc_reg rc), nm_find d (rc_reg rc),
+    slot (rc_cx rc) (KLower (KTmp p)), integer_immediate false (displacement delta) with
+  | Some z, Some _, Some _, Some _, Some _ =>
+    rc_framed rc && has_kind x n r al && (operand_size z <=? n) &&
+    temp x p P && kept x p && temp x d k && kept x d &&
+    match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
+  | _,_,_,_,_ => false end.
+
+Definition load_item x e := match e with
+  | EPlain _ (PInst (FFused (Check 0 n r al) (ALoad d k t 0 (AtValue (Tmp p))))) =>
+      load_ok x p p None n r al d k t
+  | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue (Const delta)] (LowerOf (Tmp base)) ck
+      (ALoad d k t 0 (AtValue (Tmp use))) =>
+      name_eqb p base && name_eqb ptr use &&
+      load_ok x p ptr (Some delta) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
+  | _ => false end.
+
+Definition fam_load x := match action x with
+  | Instruction ord _ _ e => load_item x e &&
+    match nth_error (fn_blocks (fn x)) ord with
+    | Some b => forallb original_check (b_insts b) && forallb no_local (emitted x)
+    | None => false end
+  | _ => false end.
+
+Definition prefix p ptr delta := match delta with
+  | None => [] | Some z => [flight_add p ptr z] end.
+
+(** The two shapes give the same address setup and payload, once
+    we account for the displacement in the folded case. *)
+Lemma load_shape x e : load_item x e = true -> exists p ptr delta n r al d k t,
+  load_ok x p ptr delta n r al d k t = true /\
+  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta n r al (rraw_load (context x) t k d)) /\
+  forall xs, selected_chunk xs e -> exists q, xs = prefix p ptr delta ++
+    [Let q A (Check 0 n r al) [Tmp ptr]; Let d k (RawLoad t 0) [Tmp q]] /\ Amd64Checks.supported_check n al.
+Proof.
+  unfold load_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
+  all: try match goal with ck : check_kind |- _ => destruct ck as [width [] alignment]; cbn [ck_size ck_write ck_align] end.
+  all: try (rewrite !andb_true_iff, !name_eqb_true; intros [[-> ->] Good]).
+  all: try intro Good.
+  all: match type of Good with load_ok _ ?p ?ptr ?delta ?n ?r ?al ?d ?k ?t = true =>
+    exists p,ptr,delta,n,r,al,d,k,t; split; [exact Good|]; split;
+    [intro b; try reflexivity; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
+    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) n r al
+      (ALoad d k t 0 (AtValue (Tmp ptr))) Pick eq_refl ltac:(repeat split; try congruence))
+      as (q & raw & Eq & Access & Size & _); rewrite (load_source _ _ _ _ _ _ Access) in Eq; now exists q
+  end.
+Qed.
+
+Lemma load_site os md x : fam_load x = true -> exists ord eb off e,
+  action x = Instruction ord eb off e /\ load_item x e = true /\ resumes os md x = [] /\
+  forall b, nth_error (fn_blocks (fn x)) ord = Some b -> forallb original_check (b_insts b) = true.
+Proof.
+  unfold fam_load. destruct (action x); try discriminate. rewrite andb_true_iff. intros [Test Block].
+  destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Block as [All No].
+  do 4 eexists. split; [reflexivity|]. split; [exact Test|]. split; [|intros b' E; congruence].
+  apply no_resumes. apply Forall_forall. intros l L. apply forallb_forall with (x:=l) in No; [|exact L].
+  unfold no_local in No. unfold local_call.
+  repeat match type of No with (match ?v with _ => _ end) = _ => destruct v; try reflexivity; try discriminate end.
+Qed.
+
+(** Location annotations can precede each instruction and can also
+    follow the raw load before the next group begins. *)
+Lemma load_interval xs p ptr delta q n r al d k t :
+  let check := Let q A (Check 0 n r al) [Tmp ptr] in let raw := Let d k (RawLoad t 0) [Tmp q] in
+  forallb original_check xs = true -> prepared_insts xs = prefix p ptr delta ++ [check;raw] ->
+  exists lead gap locs trail, xs = lead ++ prefix_code p ptr delta gap (check :: locs ++ raw :: trail) /\
+    prepared_insts lead = [] /\ prepared_insts gap = [] /\ prepared_insts locs = [] /\ prepared_insts trail = [].
+Proof.
+  intros check raw All Src. destruct delta as [z|]; cbn [prefix app] in Src.
+  - destruct (original_head _ _ _ All Src) as (lead & ys & -> & L & A1 & S1).
+    destruct (original_head _ _ _ A1 S1) as (gap & zs & -> & G & A2 & S2).
+    destruct (original_head _ _ _ A2 S2) as (locs & trail & -> & H & _ & T).
+    exists lead,gap,locs,trail. auto.
+  - destruct (original_head _ _ _ All Src) as (lead & ys & -> & L & A1 & S1).
+    destruct (original_head _ _ _ A1 S1) as (locs & trail & -> & H & _ & T).
+    exists lead,[],locs,trail. auto.
+Qed.

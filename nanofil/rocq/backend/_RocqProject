@@ -1184,6 +1184,8 @@ SelectAccessRun.v
 SelectAccessPath.v
 SelectLoadResult.v
 SelectLoadSegment.v
+SelectLoadForm.v
+SelectLoad.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v
