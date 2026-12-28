@@ -37,7 +37,7 @@ Definition profile_safe_line area file rt link p w pc v n l :=
 
 Definition protected_visit area file rt link p w inside u pc v :=
   intact_frame area (profile_bounds p) w v /\
-  exists active n, select_profile file inside = Some active /\
+  exists active n, select_target file inside = Some active /\
     forwards (profile_bounds p) (profile_bounds active) w (enter w u) /\
     rooted_stack area (profile_bounds active) (S n) (enter w u) /\
     intact_frame area (profile_bounds active) (enter w u) v /\
@@ -56,10 +56,10 @@ Proof.
   intros Checked Found Layout Poll Seen.
   assert (Base : enter w (initial w) = w) by (destruct w; reflexivity).
   rewrite <- Base in Layout, Poll.
-  destruct (profile_reached _ _ _ _ _ _ _ _ _ _ _ _ Checked Seen p w Found Layout Poll)
+  destruct (profile_reached _ _ _ _ _ _ _ _ _ _ _ _ Checked Seen p w (typed_target _ _ _ Found) Layout Poll)
     as (Parent & active & n & Selected & Pass & Space & Valid & Lift & Past & k & Row & Facts).
   rewrite Base in Parent, Pass, Lift.
-  pose proof (proj1 (profile_found _ _ _ Selected)) as Present.
+  pose proof (proj1 (target_found _ _ _ Selected)) as Present.
   split; [exact Parent|]. exists active,n. split; [exact Selected|]. split; [exact Pass|].
   split; [exact Space|]. split; [exact (conj (proj1 (proj1 Facts)) (proj2 Facts))|].
   split; [exact Lift|]. intros name suffix args At. unfold profile_safe_line.

@@ -56,6 +56,7 @@ Proof.
   unfold call_site in Site. destruct (nth_error _ _) as [l|] eqn:At; [|discriminate].
   destruct (profile_invocation _ _ _ _ _ _ _ _ _ _ _ (link pc) _
     Accepted Present Layout Poll Facts Row At Site) as (body & May & _).
+  apply typed_target in Choice.
   rewrite (selected_callee _ _ _ _ _ _ _ _ _ _ May) in Choice. now injection Choice as ->.
 Qed.
 
@@ -86,7 +87,8 @@ Proof.
   destruct Setter as [Site [Choice Summary]].
   pose proof (nested_space _ _ _ _ _ _ _ _ _ _ May) as Space.
   pose proof (nested_poll _ _ _ _ _ _ _ _ _ _ May) as Valid.
-  pose proof (profile_execution_contract _ _ _ _ _ _ Checked w _ _ _ _ _ Choice Space Valid Returned)
+  pose proof (profile_execution_contract _ _ _ _ _ _ Checked w _ _ _ _ _
+    (typed_target _ _ _ Choice) Space Valid Returned)
     as Result.
   pose proof (proj2 (profile_resume _ _ _ _ _ _ _ _ _ _ _ _ Layout May Result)) as Resume.
   exists v. split; [exact Prior|]. split; [exact Mapped|]. split; [exact Returned|].

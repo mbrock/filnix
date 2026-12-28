@@ -116,6 +116,15 @@ def calls_and_getters():
                                entry="pizlonatedFIP135_" + name, stack_bytes=88,
                                getter="pizlonated_g", object="pizlonatedDO_g",
                                cache=".LpizlonatedGP_g", readonly=False)
+    # Local calls use the private label, including the pointer-returning one.
+    private = source.read_bytes().replace(b"set_value, export", b"set_value, local")
+    private = private.replace(b"shift, export", b"shift, local")
+    ordinary = invoke("compile-allocated", private, "combined").stdout
+    for name in (b"set_value", b"shift"):
+        assert b"call .L" + name + b"..direct\n" in ordinary
+    assert invoke("compile-audited", private, "combined", calls=True).stdout == ordinary
+    local = json.loads(invoke("audit-report", private, "combined", calls=True).stdout)
+    assert local["returns_lower"] == ["pizlonatedFIP1073_shift"]
     missing = source.read_bytes().replace(b"global(set_value)", b"global(missing)")
     refused(missing, 4, "direct-calls", calls=True)
     refused(getter, 4, "direct-calls", calls=True)

@@ -22,7 +22,7 @@ Local Open Scope nat_scope.
     applies before we test whether the word is mapped. *)
 
 Record can_call area n file rt p w v name address callee : Prop := {
-  selected_callee : select_profile file name = Some callee;
+  selected_callee : select_target file name = Some callee;
   prepared_frame : prepared (stack_depth (profile_bounds p)) w v;
   permitted_push : allowed (profile_bounds p) w (push_at v) 8 Write;
   push_range : (floor area <= push_at v /\ push_at v + 8 <= ceiling area)%Z;
@@ -44,7 +44,7 @@ Proof.
   destruct (profile_call _ _ _ _ _ _ _ Control Row At Direct)
     as (callee & Found & Valid & Next).
   destruct (ready_inputs_sound _ _ _ _ _ _ _ address Layout Facts Valid) as [Ready Pass].
-  destruct (profile_frame _ _ _ _ Checked (proj1 (profile_found _ _ _ Found)))
+  destruct (profile_frame _ _ _ _ Checked (proj1 (target_found _ _ _ Found)))
     as (Size & Align & _).
   destruct (push_location _ _ _ _ _ (proj1 Layout) Ready) as (_ & Lo & Hi & _).
   exists callee. split; [|exact Next].
@@ -81,7 +81,7 @@ Definition profile_result area p w target t :=
   returned_lower (profile_bounds p) (gives_lower p) w t.
 
 Definition profile_contract area n file rt w (calls : returns) :=
-  forall name p s target t, select_profile file name = Some p ->
+  forall name p s target t, select_target file name = Some p ->
     rooted_stack area (profile_bounds p) n (enter w s) -> stack_poll area (enter w s) rt ->
     calls name s target t -> profile_result area p (enter w s) target t.
 

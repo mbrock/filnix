@@ -5,6 +5,7 @@
     result. A callee always starts with fresh register facts. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
+From Backend Require Regs.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Labels
   Amd64Procedure Amd64ProcedureLoop Amd64AuditWorld Amd64AuditClaims
   Amd64AuditDecode Amd64AuditABIRun Amd64AuditInterface Amd64AuditTable
@@ -60,6 +61,41 @@ Proof.
   intro Same. now injection Same as ->.
 Qed.
 
+(** ## Private labels
+
+    Direct calls to a local function use its private label.
+    If the typed entry loads arguments from the stack before
+    that label, a direct call skips those loads. We accept the
+    private label only when it immediately follows the typed
+    label in this file. *)
+
+Definition private_alias file name p :=
+  if String.eqb name (Regs.private_label (cx_name (context (inputs p)))) then
+    match label_pc (body_lines file) (profile_name p), label_pc (body_lines file) name with
+    | Some i, Some j => Nat.eqb (S i) j
+    | _, _ => false
+    end
+  else false.
+
+Definition select_target file name :=
+  match select_profile file name with
+  | Some p => Some p
+  | None => find (private_alias file name) (profiles file)
+  end.
+
+Lemma typed_target file name p :
+  select_profile file name = Some p -> select_target file name = Some p.
+Proof. unfold select_target. now intros ->. Qed.
+
+Lemma target_found file name p :
+  select_target file name = Some p ->
+  In p (profiles file) /\ (name = profile_name p \/ private_alias file name p = true).
+Proof.
+  unfold select_target. destruct (select_profile file name) as [q|] eqn:Selected.
+  - intros Same. injection Same as ->. apply profile_found in Selected. tauto.
+  - intros Found. apply find_some in Found. tauto.
+Qed.
+
 (** ## Checking profiles
 
     We inspect the original file at every call site.
@@ -70,7 +106,7 @@ Qed.
 Definition profile_step file p pc k op :=
   match call_site (image file) pc with
   | Some name =>
-      match select_profile file name with
+      match select_target file name with
       | Some callee =>
           if ready_inputs (profile_bounds p) (profile_bounds callee) k
           then Some (resumed_facts (profile_bounds p) (gives_lower callee) k)
@@ -127,7 +163,7 @@ Definition profile_next rounds file p :=
 Lemma profile_call rounds file p pc k l name :
   profile_control rounds file p = true -> profile_row rounds file p pc k ->
   nth_error (body_lines file) pc = Some l -> direct_target l = Some name ->
-  exists callee, select_profile file name = Some callee /\
+  exists callee, select_target file name = Some callee /\
     ready_inputs (profile_bounds p) (profile_bounds callee) k = true /\
     profile_next rounds file p (resumed_facts (profile_bounds p) (gives_lower callee) k) (S pc).
 Proof.
@@ -135,7 +171,7 @@ Proof.
   destruct (path_call _ _ _ _ _ _ Control _ _ _ _ Row At Direct) as (post & Accepted & Next).
   unfold profile_step, call_site in Accepted. cbn [image code] in Accepted.
   rewrite At, Direct in Accepted.
-  destruct (select_profile file name) as [callee|]; [|discriminate].
+  destruct (select_target file name) as [callee|]; [|discriminate].
   destruct (ready_inputs _ _ _) eqn:Ready; [|discriminate]. injection Accepted as <-.
   exists callee. exact (conj eq_refl (conj Ready Next)).
 Qed.

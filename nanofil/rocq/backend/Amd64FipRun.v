@@ -22,12 +22,19 @@ Local Open Scope nat_scope.
 
 Definition runner := string -> machine -> option (Z * machine).
 
-Fixpoint run_body fuel file rt (link : continuation) h (invoke : runner) pc v :=
+(** We can replace the evaluator at a given line with a
+    simpler expression. This helps when an operand is a
+    variable. The replacement must agree with the machine
+    semantics on every state at that line. *)
+
+Definition evaluator := nat -> line -> machine -> option (procedure_action * machine).
+
+Fixpoint run_body_with (eval : evaluator) fuel file (link : continuation) (invoke : runner) pc v :=
   match fuel with
   | O => None
   | S k =>
       match nth_error (code file) pc with
-      | Some (Label (LSym _)) => run_body k file rt link h invoke (S pc) v
+      | Some (Label (LSym _)) => run_body_with eval k file link invoke (S pc) v
       | Some (Ins name suffix args as l) =>
           match direct_target l with
           | Some target =>
@@ -35,16 +42,16 @@ Fixpoint run_body fuel file rt (link : continuation) h (invoke : runner) pc v :=
                 match invoke target (pushed v (link pc)) with
                 | Some (addr,t) =>
                     if Z.eqb addr (wrap S64 (link pc))
-                    then run_body k file rt link h invoke (S pc) t
+                    then run_body_with eval k file link invoke (S pc) t
                     else None
                 | None => None
                 end
               else None
           | None =>
-              match procedure_step rt h l v with
+              match eval pc l v with
               | Some (Continue dst,t) =>
                   match next_pc (code file) pc dst with
-                  | Some next => run_body k file rt link h invoke next t
+                  | Some next => run_body_with eval k file link invoke next t
                   | None => None
                   end
               | Some (Stop (Returned addr),t) => Some (addr,t)
@@ -55,6 +62,29 @@ Fixpoint run_body fuel file rt (link : continuation) h (invoke : runner) pc v :=
       end
   end.
 
+Definition run_body fuel file rt link h :=
+  run_body_with (fun _ => procedure_step rt h) fuel file link.
+
+Definition agree_at file (f g : evaluator) :=
+  forall pc l v, nth_error (code file) pc = Some l -> f pc l v = g pc l v.
+
+Lemma run_body_agree file link f g (a b : runner) :
+  agree_at file f g -> (forall name s, a name s = b name s) ->
+  forall fuel pc v, run_body_with f fuel file link a pc v = run_body_with g fuel file link b pc v.
+Proof.
+  intros Same Calls fuel. induction fuel as [|k IH]; intros pc v; [reflexivity|].
+  cbn [run_body_with].
+  destruct (nth_error _ _) as [[[|symbol]| |name suffix args|]|] eqn:At; try reflexivity.
+  - apply IH.
+  - destruct (direct_target _) as [callee|].
+    + destruct (accessible _ _ _); [|reflexivity].
+      rewrite Calls. destruct (b _ _) as [[target t]|]; [|reflexivity].
+      destruct (Z.eqb _ _); [apply IH|reflexivity].
+    + rewrite (Same _ _ _ At).
+      destruct (g _ _ _) as [[[dst|why] t]|]; try reflexivity.
+      destruct (next_pc _ _ _); [apply IH|reflexivity].
+Qed.
+
 Lemma run_body_sound file rt link h invoke (calls : returns) start s target t :
   (forall name u addr r, invoke name u = Some (addr,r) -> calls name u addr r) ->
   forall fuel pc v, visits file rt link calls start s pc v ->
@@ -62,7 +92,7 @@ Lemma run_body_sound file rt link h invoke (calls : returns) start s target t :
   finishes file rt link calls start s target t.
 Proof.
   intros Calls fuel. induction fuel as [|k IH]; intros pc v Seen Run; [discriminate|].
-  cbn [run_body] in Run.
+  cbn [run_body run_body_with] in Run.
   destruct (nth_error _ _) as [[[|symbol]| |name suffix args|]|] eqn:At; try discriminate.
   - eapply IH; [eapply VisitLabel; eassumption|exact Run].
   - destruct (direct_target _) as [callee|] eqn:Direct.
@@ -86,15 +116,28 @@ Qed.
     parent keeps its own remaining instruction budget and
     can issue another call after the child returns. *)
 
-Fixpoint run_file fuel file rt link h height : runner :=
+Fixpoint run_file_with eval fuel file link height : runner :=
   match height with
   | O => fun _ _ => None
   | S n => fun name s =>
       match label_pc (code file) name with
-      | Some pc => run_body fuel file rt link h (run_file fuel file rt link h n) pc s
+      | Some pc => run_body_with eval fuel file link (run_file_with eval fuel file link n) pc s
       | None => None
       end
   end.
+
+Definition run_file fuel file rt link h :=
+  run_file_with (fun _ => procedure_step rt h) fuel file link.
+
+Theorem run_file_agree fuel file link f g :
+  agree_at file f g ->
+  forall height name s,
+    run_file_with f fuel file link height name s = run_file_with g fuel file link height name s.
+Proof.
+  intro Same. induction height as [|n IH]; intros name s; [reflexivity|].
+  cbn [run_file_with]. destruct (label_pc _ _); [|reflexivity].
+  now apply run_body_agree.
+Qed.
 
 Theorem run_file_sound fuel file rt link h height :
   forall start s target t,
@@ -102,7 +145,7 @@ Theorem run_file_sound fuel file rt link h height :
     execution file rt link height start s target t.
 Proof.
   induction height as [|n IH]; intros start s target t Run; [discriminate|].
-  cbn [run_file] in Run.
+  cbn [run_file run_file_with] in Run.
   destruct (label_pc _ _) as [pc|] eqn:Entry; [|discriminate].
   apply (run_body_sound file rt link h _ _ start s target t IH fuel pc s); [now constructor|exact Run].
 Qed.

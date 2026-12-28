@@ -11,7 +11,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine
   Amd64Flow Amd64Procedure Amd64AuditWorld Amd64AuditClaims Amd64AuditRun
   Amd64FipStack Amd64FipPush Amd64FipFacts Amd64FipCheck Amd64FipModel
-  Amd64FipRoots Amd64FipProfiles Amd64FipPositions.
+  Amd64FipRoots Amd64FipProfiles Amd64FipAlias Amd64FipPositions.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -29,9 +29,9 @@ Proof.
   intro Checked. induction n as [|n IH].
   - intros w name p s target t _ _ _ [].
   - intros w name p s target t Found Layout Poll Done.
-    destruct (profile_found _ _ _ Found) as [Present ->].
+    pose proof (proj1 (target_found _ _ _ Found)) as Present.
     exact (profile_finishes _ _ _ _ _ _ _ _ _ _ _ Checked Present Layout Poll
-      (IH (enter w s)) Done).
+      (IH (enter w s)) (target_finishes _ _ _ _ _ _ _ _ _ Found Done)).
 Qed.
 
 Theorem profile_execution rounds area height file p rt link w target t :
@@ -44,7 +44,8 @@ Proof.
   intros Checked Found Layout Poll Done.
   assert (Base : enter w (initial w) = w) by (destruct w; reflexivity).
   rewrite <- Base in Layout, Poll |- *.
-  exact (profile_execution_contract _ _ _ _ _ _ Checked w _ _ (initial w) _ _ Found Layout Poll Done).
+  exact (profile_execution_contract _ _ _ _ _ _ Checked w _ _ (initial w) _ _
+    (typed_target _ _ _ Found) Layout Poll Done).
 Qed.
 
 (** ## The caller's memory
@@ -99,10 +100,10 @@ Qed.
 Theorem profile_reached rounds area file rt link height start s inside u pc v :
   checked_profiles rounds (stride area) file = true ->
   reached (image file) rt link height start s inside u pc v ->
-  forall p w, select_profile file start = Some p ->
+  forall p w, select_target file start = Some p ->
   rooted_stack area (profile_bounds p) height (enter w s) -> stack_poll area (enter w s) rt ->
   intact_frame area (profile_bounds p) (enter w s) v /\
-  exists active n, select_profile file inside = Some active /\
+  exists active n, select_target file inside = Some active /\
     forwards (profile_bounds p) (profile_bounds active) (enter w s) (enter w u) /\
     rooted_stack area (profile_bounds active) (S n) (enter w u) /\
     stack_poll area (enter w u) rt /\
@@ -114,7 +115,8 @@ Proof.
   induction Visit as [n start s pc v Seen|
     n start s pc v l name inside u next t Seen At Direct Mapped Inner IH].
   - intros p w Found Layout Poll.
-    destruct (profile_found _ _ _ Found) as [Present Eq]. rewrite Eq in Seen.
+    pose proof (proj1 (target_found _ _ _ Found)) as Present.
+    apply (target_visits _ _ _ _ _ _ _ _ _ Found) in Seen.
     pose proof (profile_visits _ _ _ _ _ _ _ _ _ Checked Present Layout Poll
       (profile_execution_contract _ _ _ _ _ _ Checked _) _ _ Seen) as Position.
     split.
@@ -123,7 +125,8 @@ Proof.
     + exists p,n. split; [exact Found|]. split; [|exact (conj Layout (conj Poll (conj (fun t H => H) Position)))].
       intros r Root. now split.
   - intros p w Found Layout Poll.
-    destruct (profile_found _ _ _ Found) as [Present Eq]. rewrite Eq in Seen.
+    pose proof (proj1 (target_found _ _ _ Found)) as Present.
+    apply (target_visits _ _ _ _ _ _ _ _ _ Found) in Seen.
     destruct (profile_visits _ _ _ _ _ _ _ _ _ Checked Present Layout Poll
       (profile_execution_contract _ _ _ _ _ _ Checked _) _ _ Seen) as (_ & k & Row & Facts).
     destruct (profile_invocation _ _ _ _ _ _ _ _ _ _ _ (link pc) _
