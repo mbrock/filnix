@@ -1130,4 +1130,6 @@ SelectSegmentsExample.v
 Amd64File.v
 SelectFile.v
 SelectFileExample.v
+SelectFragment.v
+SelectCopy.v
 Extract.v

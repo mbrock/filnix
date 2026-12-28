@@ -69,6 +69,7 @@ let measure dir =
   Sys.readdir dir |> Array.iter (fun file -> if Filename.check_suffix file ".terms" then (
     let text = In_channel.with_open_bin (Filename.concat dir file) In_channel.input_all in
     let md = Option.get (decode_module (Option.get (reader text ()))) in
+    let sy = module_symbols md in
     inc "modules";
     let all_plain = ref true and eligible = ref 0 in
     let rec pieces items = function
@@ -79,7 +80,24 @@ let measure dir =
           | IFunc f :: tail, [ls] ->
               inc "functions";
               let why = exclusions f and lost = dropped f and rejects = lines ls in
-              if why = [] then inc "plain" else all_plain := false;
+              if why = [] then (
+                inc "plain";
+                let pl = Option.get (lower_function sy f) in
+                let rc = Option.get (allocated_context sy f pl) in
+                List.iter (fun b -> List.iter (fun ei ->
+                  inc "plain einst";
+                  (* Count the shapes of register_copy and coalesced_copy.
+                     The proofs also need live operand facts at the cut. *)
+                  match ei with
+                  | EPlain (_, PInst (FPlain (Let (d, ((W | L) as k), Copy, [Tmp src])))) ->
+                      inc "plain integer tmp copies";
+                      (match nm_find src rc.rc_reg, nm_find d rc.rc_reg with
+                       | Some _, Some _ ->
+                           if reinst_lines rc b.eb_label ei = [] then inc "coalesced copies"
+                           else inc (if k = W then "register W" else "register L")
+                       | _ -> ())
+                  | _ -> ()) b.eb_insts) (allocated_blocks pl))
+              else all_plain := false;
               let call r = r = "Call" || r = "RawCall" in
               if List.exists call why then inc "either call";
               if why <> [] && List.for_all call why then inc "only calls";
@@ -123,6 +141,7 @@ let () =
     List.iter (fun t -> Printf.printf " %10d" (count t k)) sets; print_newline () in
   Printf.printf "%-32s %10s %10s %10s %10s %10s %10s\n" "" "corpus" "hello" "zlib" "Lua" "SQLite" "total";
   List.iter row ["modules"; "functions"; "plain"; "plain modules"];
+  List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L"];
   List.iter (fun r -> row r; row ("only " ^ r)) reasons;
   List.iter row (["either call"; "only calls"; "any Global"] @ patterns @
     ["lost"; "instructions"; "decoded"; "plain+reads"; "implementation only"; "ceiling"; "ceiling in plain modules"]);

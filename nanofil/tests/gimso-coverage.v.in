@@ -18,4 +18,5 @@ Defined.
 Set Extraction Output Directory "extraction".
 Extraction "nanofil_backend.ml" decode_module plain_function plain_block plain_inst
   plain_value variadic_func retains Fuse.fused_blocks auxiliary_reads
-  module_code_allocated audit_decode fixed_name.
+  module_code_allocated audit_decode fixed_name Amd64Survives.allocated_blocks
+  Amd64StaticUsesLines.allocated_context Regs.reinst_lines.

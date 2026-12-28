@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Asm Amd64Procedure Amd64AllocatedHome Amd64StaticUsesLines Amd64NativeHeap
   Amd64AuditWorld Amd64AuditInterface Amd64Aux SelectHeap.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Located LocatedAllocation.
+From Backend Require Import Located LocatedAllocation Gimso.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -112,6 +112,68 @@ Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :
         access_res m (get_reg S64 RDI v) c n r al = Some (RTrap reason)
   | _, _ => False
   end.
+
+(** ## Whole-file calls
+
+    The entry signature tells us which stack words the caller lends
+    to the callee. A barrier can install an [[aux]] array after entry,
+    so we read its address from the current header. The caller still
+    determines the stack limit and the thread record. *)
+Module FileCall.
+
+Definition ready md c := ready md (call_label c) (call_function c) (call_arguments c)
+  (call_memory c) (call_machine c).
+
+Definition owned c m v p n (r : rights) :=
+  let s := call_machine c in
+  (limit s - 16 <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
+  (tls s <= p /\ p + n <= tls s + 24 /\ (r = Write -> p = tls s + 16 /\ n = 8)) \/
+  (r = Read /\ exists i, In (LocStack i) (inputs (call_function c)) /\
+    stack s + 8 + 8*i <= p /\ p+n <= stack s + 16 + 8*i) \/
+  exists b obj, object_region b (m_regions m) = Some obj /\
+    ((r = Read /\ b - 16 <= p /\ p+n <= b) \/
+     (arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-b))).
+
+(** A normal return restores the caller's registers and frame link.
+    An access reporter never returns. The IR has no stack overflow
+    outcome, so the machine may stop at the entry check. *)
+Definition result c why v o m :=
+  let s := call_machine c in
+  match why with
+  | StackOverflow => True
+  | AccessFailure => result why v o m
+  | Returned target => result why v o m /\
+      target = read_at S64 (bytes s) (stack s) /\ stack v = wrap S64 (stack s + 8) /\
+      get_reg S64 RBP v = get_reg S64 RBP s /\
+      (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) /\
+      read_at S64 (bytes v) (tls s + 16) = read_at S64 (bytes s) (tls s + 16)
+  end.
+
+End FileCall.
+
+(** The entry conditions separate the borrowed word from every
+    writable area. The read remains valid after a register move. *)
+Lemma borrowed_word md c i : FileCall.ready md c -> In (LocStack i) (inputs (call_function c)) ->
+  let s := call_machine c in let a := stack s + 8 + 8*i in
+  (forall v, FileCall.owned c (call_memory c) v a 8 Read) /\ ~ FileCall.owned c (call_memory c) s a 8 Write.
+Proof.
+  intros (_ & spec & w & _ & _ & Mem & Initial & _ & _ & Inputs & _) Here s a.
+  split.
+  - intro v. right. right. left. split; [reflexivity|]. exists i. split; [exact Here|].
+    unfold a, s. lia.
+  - destruct (Inputs i Here) as (Index & _ & Word).
+    assert (At : a = sp w + 8 + 8*i) by (unfold a, s; now rewrite Initial).
+    destruct (Word a ltac:(lia)) as (_ & Apart & Clear).
+    unfold FileCall.owned. rewrite Mem, Initial. unfold s in *. rewrite Initial in *.
+    unfold reserved in Apart. unfold sp in At. unfold stack in *.
+    intros [(_ & Hi & _)|[(Lo & Hi & _)|[ [Bad _] |(b & obj & Found & Kind)]]].
+    + lia.
+    + apply Apart. right. lia.
+    + discriminate.
+    + destruct (Clear _ _ Found) as [_ Away]. destruct Kind as [[Bad _]|(Live & Lo & Hi)].
+      * discriminate.
+      * apply Away. split; [exact Live|lia].
+Qed.
 
 (** ## The body invariant
 
