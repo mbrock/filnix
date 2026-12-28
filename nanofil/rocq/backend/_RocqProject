@@ -938,4 +938,6 @@ Amd64RelayFinal.v
 Amd64RelayFuse.v
 Amd64RelayLive.v
 Amd64RelayTouches.v
+Amd64RelayPlan.v
+Amd64RelayReads.v
 Extract.v
