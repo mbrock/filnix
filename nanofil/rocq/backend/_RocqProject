@@ -1014,4 +1014,5 @@ Amd64EmitFailure.v
 Amd64EmitPoll.v
 Amd64EmitRoute.v
 Amd64EmitDestination.v
+Amd64EmitConditional.v
 Extract.v
