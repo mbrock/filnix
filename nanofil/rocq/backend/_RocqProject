@@ -917,4 +917,6 @@ Amd64EmitBranchWalk.v
 Amd64CopyCountdown.v
 Amd64CopyPoll.v
 Amd64CopyReturn.v
+Amd64CopyTrips.v
+Amd64CopyLowering.v
 Extract.v
