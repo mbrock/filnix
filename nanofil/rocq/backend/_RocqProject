@@ -851,4 +851,6 @@ Amd64TwinNarrow.v
 Amd64TwinFinal.v
 Amd64EmitChoice.v
 Amd64TwinCompiler.v
+Amd64EmitTrial.v
+Amd64TwinTrials.v
 Extract.v
