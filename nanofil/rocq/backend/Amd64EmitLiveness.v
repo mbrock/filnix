@@ -40,7 +40,7 @@ Theorem register_inputs_separate cm params bs rm :
 Proof.
   intros Wf Nonempty Pass.
   destruct bs as [|b bs]; [contradiction|].
-  set (need := cfg_trace_need (b :: bs) O []).
+  set (need := @cfg_trace_need Z (b :: bs) O []).
   assert (Path : cfg_trace_valid (b :: bs) O [] (map arbitrary_result (rb_insts b)))
     by apply arbitrary_results.
   rewrite <- (register_inputs _ _ _ _ need) in Pass.
@@ -110,8 +110,7 @@ Proof.
   { clear Check. induction ins; [exact I|]. split.
     - intros d t _ _ Diff _ _ Eq. apply Diff. symmetry. now apply Nat2Z.inj.
     - now apply IHins. }
-  destruct (check_rinsts_rev_sound _ _ _ _ _ _ _ (fun _ => 0%Z)
-    (mkMach (fun _ => 0%Z) (fun _ => 0%Z)) Sorted Check (arbitrary_results _) Included Slots)
+  destruct (check_rinsts_rev_sound _ _ _ _ _ _ _ Sorted Check (arbitrary_results _) Included Slots)
     as (_ & Need & _).
   exact Need.
 Qed.

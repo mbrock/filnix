@@ -117,7 +117,7 @@ Qed.
 Theorem pointer_reads_agree count slots trace values ms :
   insts_exec_wf (repeat use_pointer (S count)) trace ->
   ms_reg ms HR10 = values O ->
-  insts_reads_agree home_pointer slots (repeat use_pointer (S count)) trace values ms.
+  @insts_reads_agree Z home_pointer slots (repeat use_pointer (S count)) trace values ms.
 Proof.
   intros Run Entry.
   eapply register_reads_agree; [exact (pointer_valid count)| |exact Run|].

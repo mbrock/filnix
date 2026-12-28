@@ -288,7 +288,7 @@ Qed.
 Theorem twin_reads_agree first side ws slots trace values mach :
   insts_exec_wf (twin_requests side ws) trace ->
   ms_reg mach (argument_register first side ws) = values 0 ->
-  insts_reads_agree (twin_homes first side ws) slots (twin_requests side ws) trace values mach.
+  @insts_reads_agree Z (twin_homes first side ws) slots (twin_requests side ws) trace values mach.
 Proof.
   intros Run Entry.
   eapply register_reads_agree; [exact (twin_alloc_valid first side ws)|apply twin_assigned|exact Run|].

@@ -54,7 +54,7 @@ Proof.
   rewrite Forall_forall. intros All Found. apply All. now apply nth_error_In in Found.
 Qed.
 
-Lemma assigned_trace rm slots bs bi tr :
+Lemma assigned_trace rm slots bs bi (tr : list (@cfg_edge_step Z)) :
   Forall (block_assigned rm) bs ->
   cfg_trace_slot_ok rm slots bs bi tr /\
   all_assigned rm (cfg_trace_need bs bi tr).
@@ -78,7 +78,8 @@ Proof.
       intros [J|[U|[Later _]]]; [now apply Jump|now apply (Uses bi)|now apply Need].
 Qed.
 
-Theorem cfg_register_reads_agree cm params bs rm slots tr exit_ies values mach :
+Theorem cfg_register_reads_agree cm params bs rm slots (tr : list (@cfg_edge_step Z))
+    exit_ies values (mach : @mach_state Z) :
   rblocks_wf bs ->
   valid_alloc cm params bs rm = true ->
   Forall (block_assigned rm) bs ->
@@ -97,7 +98,8 @@ Qed.
     The trace consists of just the instructions. *)
 Definition returning_block ins := [mkRBlock 0 [] [] ins []].
 
-Theorem register_reads_agree cm params rm slots ins trace values mach :
+Theorem register_reads_agree cm params rm slots ins (trace : list (@inst_exec Z))
+    values (mach : @mach_state Z) :
   valid_alloc cm params (returning_block ins) rm = true ->
   Forall (in_registers rm) ins ->
   insts_exec_wf ins trace ->

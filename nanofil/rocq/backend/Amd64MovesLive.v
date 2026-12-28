@@ -130,7 +130,7 @@ Qed.
 Theorem moves_reads_agree s d ms slots trace values mach :
   insts_exec_wf (move_operands (moves s d ms)) trace ->
   ms_reg mach HR10 = values 0 ->
-  insts_reads_agree move_homes slots (move_operands (moves s d ms)) trace values mach.
+  @insts_reads_agree Z move_homes slots (move_operands (moves s d ms)) trace values mach.
 Proof.
   intros Run Entry.
   eapply register_reads_agree; [exact (moves_alloc_valid s d ms)| |exact Run|].

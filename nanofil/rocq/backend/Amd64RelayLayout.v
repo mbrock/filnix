@@ -122,7 +122,7 @@ Theorem relay_all_reads d ws slots tr exit_ies values mach :
   let rm := relay_map d ws in
   cfg_trace_valid blocks 0 tr exit_ies ->
   state_agrees rm slots [0%nat;1%nat] values mach ->
-  cfg_trace_agrees rm slots blocks 0 tr exit_ies values mach.
+  @cfg_trace_agrees Z rm slots blocks 0 tr exit_ies values mach.
 Proof.
   intros [_ Shape]. rewrite relay_selected. unfold relay_map.
   destruct (relay_inline d ws) eqn:Inline.

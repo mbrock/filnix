@@ -202,7 +202,7 @@ Proof.
   unfold valid_alloc. unfold rm_dom_map in Same. now rewrite Same.
 Qed.
 
-Lemma allocation_agrees cm params bs rm slots tr last ms :
+Lemma allocation_agrees cm params bs rm slots (tr : list (@cfg_edge_step Z)) last ms :
   rblocks_wf bs -> valid_alloc cm params bs rm = true ->
   cfg_trace_valid bs 0 tr last -> cfg_trace_slot_ok rm slots bs 0 tr ->
   (forall t, In t (cfg_trace_need bs 0 tr) -> zmap_find_nat t rm <> None -> In t params) /\
@@ -225,7 +225,7 @@ Qed.
     abstract execution. They let us test which registers a
     path can overwrite. The actual frame can share slots and
     requires its own argument. *)
-Lemma numbered_slots rm bs pos tr :
+Lemma numbered_slots rm bs pos (tr : list (@cfg_edge_step Z)) :
   cfg_trace_slot_ok rm Z.of_nat bs pos tr.
 Proof.
   assert (Distinct : forall ds live, unmapped_slot_ok rm Z.of_nat ds live).
@@ -257,13 +257,13 @@ Definition assigned_context sy f pl names cm rm framed :=
   mkRCtx (rc_cx built) (rc_reg built) (rc_class built) (rc_saves built) framed sy.
 
 Definition register_paths rm bs :=
-  forall tr last ms, cfg_trace_valid bs 0 tr last ->
+  forall (tr : list (@cfg_edge_step Z)) last ms, cfg_trace_valid bs 0 tr last ->
     cfg_trace_agrees rm Z.of_nat bs 0 tr last (read_mach rm Z.of_nat ms) ms.
 
 Record allocation_facts f pl rc tm cm names rm : Prop := {
   checked_map : valid_alloc cm (parameters f tm) (numbered_blocks pl tm) rm = true;
   checked_paths : register_paths rm (numbered_blocks pl tm);
-  checked_inputs : forall tr last t,
+  checked_inputs : forall (tr : list (@cfg_edge_step Z)) last t,
     cfg_trace_valid (numbered_blocks pl tm) 0 tr last ->
     In t (cfg_trace_need (numbered_blocks pl tm) 0 tr) ->
     zmap_find_nat t rm <> None -> In t (parameters f tm);

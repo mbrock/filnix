@@ -52,7 +52,7 @@ Theorem relay_allocation d side ws :
     let blocks := relay_rblocks ws in
     cfg_trace_valid blocks 0 tr exit_ies ->
     state_agrees rm slots [0;1] values mach ->
-    cfg_trace_agrees rm slots blocks 0 tr exit_ies values mach.
+    @cfg_trace_agrees Z rm slots blocks 0 tr exit_ies values mach.
 Proof.
   intro Split. exists (relay_choice ws). split; [now apply relay_accepted|].
   intros slots tr exit_ies values mach. apply relay_reads_agree.

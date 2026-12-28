@@ -85,7 +85,7 @@ Qed.
 Theorem over_reads_agree count slots trace values mach :
   insts_exec_wf (over_operands count) trace ->
   ms_reg mach HR10 = values 0 ->
-  insts_reads_agree move_homes slots (over_operands count) trace values mach.
+  @insts_reads_agree Z move_homes slots (over_operands count) trace values mach.
 Proof.
   intros Run Entry.
   eapply register_reads_agree; [exact (over_allocation_valid count)| |exact Run|].

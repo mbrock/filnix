@@ -207,7 +207,7 @@ Theorem copy_reads_agree short s d ms slots tr exit_ies values mach :
   let blocks := copy_rblocks (moves s d ms) in
   cfg_trace_valid blocks 0 tr exit_ies ->
   state_agrees (copy_homes short) slots [0;1] values mach ->
-  cfg_trace_agrees (copy_homes short) slots blocks 0 tr exit_ies values mach.
+  @cfg_trace_agrees Z (copy_homes short) slots blocks 0 tr exit_ies values mach.
 Proof.
   apply (cfg_register_reads_agree copy_cm [0;1]).
   - repeat constructor.

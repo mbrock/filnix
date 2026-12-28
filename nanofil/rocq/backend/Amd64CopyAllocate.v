@@ -69,7 +69,7 @@ Theorem copy_allocation n s d ms :
     let blocks := copy_rblocks (moves s d ms) in
     cfg_trace_valid blocks 0 tr exit_ies ->
     state_agrees rm slots [0;1] values mach ->
-    cfg_trace_agrees rm slots blocks 0 tr exit_ies values mach.
+    @cfg_trace_agrees Z rm slots blocks 0 tr exit_ies values mach.
 Proof.
   exists (copy_choice ms). split; [apply copy_accepted|].
   intros slots tr exit_ies values mach. apply copy_reads_agree.

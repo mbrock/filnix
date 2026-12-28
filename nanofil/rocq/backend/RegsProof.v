@@ -17,9 +17,9 @@
        [check_rblocks_trace_sound], [rblock_liveness_sound],
        [check_rinsts_rev_sound], [check_rinst_multi_sound],
        [eblocks_to_r_wf]): [state_agrees] relates live temporaries to
-       hardware registers and shared physical frame slots (`Z -> Z`
-       indexed by `slot_of`, allowing expired spill-slot reuse as in
-       [ex_shared_spill_slot] and [ex_valid_alloc_loop]). Whenever
+       hardware registers and shared physical frame slots. Registers
+       and slots hold values of any type. The allocator can reuse a
+       slot once its occupant dies, as in [ex_shared_spill_slot]. Whenever
        [valid_alloc] accepts `(cmap, param_tids, rbs, rm)` on a
        well-formed [rblock] CFG, every mapped temporary has class `W`,
        `L` or `P`, no two mapped parameters share a hardware register,
@@ -748,19 +748,26 @@ Proof.
   split; [exact Hwf | intro z; rewrite Hiff; simpl; tauto].
 Qed.
 
-(** ## 2. Live register and shared-slot state preservation *)
+(** ## 2. Live register and shared-slot state preservation
+
+    The allocator chooses where a [[temporary]] lives without inspecting
+    its value. We use the same proof for integer words and for cells
+    that can also hold a [[capability]]. *)
+
+Section Allocation.
+Context {V : Type}.
 
 (** Register file and physical stack-frame slots (indexed by frame
     offset `Z`, which disjoint lifetimes in FrameSlots.v may share). *)
 Record mach_state : Type := mkMach {
-  ms_reg : hreg -> Z;
-  ms_slot : Z -> Z
+  ms_reg : hreg -> V;
+  ms_slot : Z -> V
 }.
 
 (** Read temporary `t` from its assigned [hreg] in `rm` or from its
     physical frame slot `slot_of t`. *)
 Definition read_mach (rm : ZMap.t hreg) (slot_of : nat -> Z)
-                     (ms : mach_state) (t : nat) : Z :=
+                     (ms : mach_state) (t : nat) : V :=
   match zmap_find_nat t rm with
   | Some r => ms_reg ms r
   | None => ms_slot ms (slot_of t)
@@ -769,7 +776,7 @@ Definition read_mach (rm : ZMap.t hreg) (slot_of : nat -> Z)
 (** Write value `v` to temporary `t`'s assigned [hreg] in `rm` or to
     its physical frame slot `slot_of t`. *)
 Definition write_mach (rm : ZMap.t hreg) (slot_of : nat -> Z)
-                      (ms : mach_state) (t : nat) (v : Z) : mach_state :=
+                      (ms : mach_state) (t : nat) (v : V) : mach_state :=
   match zmap_find_nat t rm with
   | Some r => mkMach (fun r' => if hreg_eqb r' r then v else ms_reg ms r') (ms_slot ms)
   | None => mkMach (ms_reg ms) (fun off => if Z.eqb off (slot_of t) then v else ms_slot ms off)
@@ -778,7 +785,7 @@ Definition write_mach (rm : ZMap.t hreg) (slot_of : nat -> Z)
 (** Write a list of destinations `ds` and values `vs` sequentially to
     registers and physical frame slots. *)
 Fixpoint write_mach_list (rm : ZMap.t hreg) (slot_of : nat -> Z)
-                         (ms : mach_state) (ds : list nat) (vs : list Z)
+                         (ms : mach_state) (ds : list nat) (vs : list V)
   : mach_state :=
   match ds, vs with
   | d :: ds', v :: vs' => write_mach_list rm slot_of (write_mach rm slot_of ms d v) ds' vs'
@@ -787,7 +794,7 @@ Fixpoint write_mach_list (rm : ZMap.t hreg) (slot_of : nat -> Z)
 
 (** Write a list of destinations `ds` and values `vs` to the abstract
     temporary environment `tenv`. *)
-Fixpoint write_abs_list (tenv : nat -> Z) (ds : list nat) (vs : list Z) : nat -> Z :=
+Fixpoint write_abs_list (tenv : nat -> V) (ds : list nat) (vs : list V) : nat -> V :=
   match ds, vs with
   | d :: ds', v :: vs' =>
       write_abs_list (fun t => if Nat.eqb t d then v else tenv t) ds' vs'
@@ -797,31 +804,15 @@ Fixpoint write_abs_list (tenv : nat -> Z) (ds : list nat) (vs : list Z) : nat ->
 (** A call clobbers caller-saved registers (`%r10`, `%r11`) with
     arbitrary values `arb` while preserving callee-saved registers and
     physical stack slots. *)
-Definition clobber_call (arb : hreg -> Z) (ms : mach_state) : mach_state :=
+Definition clobber_call (arb : hreg -> V) (ms : mach_state) : mach_state :=
   mkMach (fun r => if hreg_callee_saved r then ms_reg ms r else arb r) (ms_slot ms).
 
 (** Live-only state agreement: every temporary `t` in `live` reads as
     `tenv t` in `ms` under `rm` and `slot_of`. Dead temporaries need
     not retain their values in shared physical slots. *)
 Definition state_agrees (rm : ZMap.t hreg) (slot_of : nat -> Z) (live : list nat)
-                        (tenv : nat -> Z) (ms : mach_state) : Prop :=
+                        (tenv : nat -> V) (ms : mach_state) : Prop :=
   forall t, In t live -> read_mach rm slot_of ms t = tenv t.
-
-(** Witness that dead unmapped `0` (abstract value `1`) and live
-    unmapped `1` (abstract value `2`) can share physical frame offset
-    `16` while satisfying [state_agrees] on `[1]`. *)
-Definition ex_shared_slot_of (_ : nat) : Z := 16.
-Definition ex_shared_tenv (t : nat) : Z := if Nat.eqb t 0%nat then 1 else 2.
-Definition ex_shared_ms : mach_state :=
-  mkMach (fun _ => 0) (fun off => if Z.eqb off 16 then 2 else 0).
-
-(** Shared physical spill slots satisfy [state_agrees] once an earlier
-    occupant is dead. *)
-Example ex_shared_spill_slot :
-  state_agrees (ZMap.empty hreg) ex_shared_slot_of [1%nat] ex_shared_tenv ex_shared_ms.
-Proof.
-  intros t [<- | []]. reflexivity.
-Qed.
 
 (** [hreg_in_list] reflects list membership [In]. *)
 Lemma hreg_in_list_spec : forall r rs,
@@ -940,7 +931,7 @@ Definition live_without (d : nat) (live : list nat) : list nat :=
   filter (fun t => negb (Nat.eqb t d)) live.
 
 (** Update `tenv` at temporary `d` to `v`. *)
-Definition tenv_set (tenv : nat -> Z) (d : nat) (v : Z) (t : nat) : Z :=
+Definition tenv_set (tenv : nat -> V) (d : nat) (v : V) (t : nat) : V :=
   if Nat.eqb t d then v else tenv t.
 
 (** Writing temporary `d` preserves every other temporary `t <> d` in
@@ -1023,14 +1014,14 @@ Definition call_pre_ok (rm : ZMap.t hreg) (call : rcall) (live_before : list nat
   end.
 
 (** Machine state after any helper call that precedes operand reads. *)
-Definition pre_call_state (call : rcall) (arb : hreg -> Z) (ms : mach_state) : mach_state :=
+Definition pre_call_state (call : rcall) (arb : hreg -> V) (ms : mach_state) : mach_state :=
   match call with
   | RCallDuringReads => clobber_call arb ms
   | _ => ms
   end.
 
 (** Machine state after any call that follows operand reads. *)
-Definition post_call_state (call : rcall) (arb : hreg -> Z) (ms : mach_state) : mach_state :=
+Definition post_call_state (call : rcall) (arb : hreg -> V) (ms : mach_state) : mach_state :=
   match call with
   | RCallNone => ms
   | RCallAfterReads | RCallDuringReads => clobber_call arb ms
@@ -1242,17 +1233,17 @@ Qed.
 (** Abstract execution parameters for one [rinst] (pure/helper evaluation
     `ie_eval` and caller-saved clobber witnesses `ie_arb1`, `ie_arb2`). *)
 Record inst_exec : Type := mkInstExec {
-  ie_eval : list Z -> list Z;
-  ie_arb1 : hreg -> Z;
-  ie_arb2 : hreg -> Z
+  ie_eval : list V -> list V;
+  ie_arb1 : hreg -> V;
+  ie_arb2 : hreg -> V
 }.
 
-(** `ie` produces one output word per destination in `ri_defs ri`. *)
+(** The instruction produces one value for each destination in [ri_defs]. *)
 Definition inst_exec_wf (ri : rinst) (ie : inst_exec) : Prop :=
   forall xs, length (ie_eval ie xs) = length (ri_defs ri).
 
 (** Abstract temporary-environment transition for `ri` under `ie`. *)
-Definition abs_step_rinst (ri : rinst) (ie : inst_exec) (tenv : nat -> Z) : nat -> Z :=
+Definition abs_step_rinst (ri : rinst) (ie : inst_exec) (tenv : nat -> V) : nat -> V :=
   write_abs_list tenv (ri_defs ri) (ie_eval ie (map tenv (ri_uses ri))).
 
 (** Machine state at the point `ri` reads its operands. *)
@@ -1270,20 +1261,21 @@ Definition mach_step_rinst (rm : ZMap.t hreg) (slot_of : nat -> Z)
 
 (** Single multi-definition instruction step discharged directly from
     [check_rinsts_rev] acceptance on `Some (rm_dom_map rm)`. *)
-Theorem check_rinst_multi_sound : forall rm slot_of ri ie live_after live_before need_after tenv ms,
+Theorem check_rinst_multi_sound : forall rm slot_of ri ie live_after live_before need_after,
   pts_wf O live_after ->
   check_rinsts_rev rm (Some (rm_dom_map rm)) [ri] live_after = Some live_before ->
   inst_exec_wf ri ie ->
   mapped_incl rm need_after live_after ->
   unmapped_slot_ok rm slot_of (ri_defs ri) need_after ->
-  state_agrees rm slot_of (ri_uses ri ++ live_without_list (ri_defs ri) need_after) tenv ms ->
   pts_wf O live_before /\
   mapped_incl rm (ri_uses ri ++ live_without_list (ri_defs ri) need_after) live_before /\
-  map (read_mach rm slot_of (mach_pre_rinst ri ie ms)) (ri_uses ri) = map tenv (ri_uses ri) /\
-  state_agrees rm slot_of need_after (abs_step_rinst ri ie tenv) (mach_step_rinst rm slot_of ri ie ms).
+  (forall tenv ms,
+     state_agrees rm slot_of (ri_uses ri ++ live_without_list (ri_defs ri) need_after) tenv ms ->
+     map (read_mach rm slot_of (mach_pre_rinst ri ie ms)) (ri_uses ri) = map tenv (ri_uses ri) /\
+     state_agrees rm slot_of need_after (abs_step_rinst ri ie tenv) (mach_step_rinst rm slot_of ri ie ms)).
 Proof.
-  intros rm slot_of ri ie live_after live_before need_after tenv ms
-         Hwf_la Hchk Hiewf Hincl_after Hus Hagree.
+  intros rm slot_of ri ie live_after live_before need_after
+         Hwf_la Hchk Hiewf Hincl_after Hus.
   cbn [check_rinsts_rev] in Hchk. cbv zeta in Hchk.
   set (ds := nset_of_list (filter_keep_acc (Some (rm_dom_map rm)) (ri_defs ri) [])) in *.
   set (us := nset_of_list (filter_keep_acc (Some (rm_dom_map rm)) (ri_uses ri) [])) in *.
@@ -1318,6 +1310,7 @@ Proof.
     - right. apply Hin_us, filter_keep_dom_iff. split; [exact Hu | exact Hnn].
     - left. exact (Hincl_mid t Hnn Hm). }
   split; [exact Hwf_bef | split; [exact Hincl_bef |]].
+  intros tenv ms Hagree.
   assert (Hagree_pre : state_agrees rm slot_of need_before tenv (mach_pre_rinst ri ie ms)).
   { unfold mach_pre_rinst, pre_call_state.
     destruct (ri_call ri) eqn:Erc; try exact Hagree.
@@ -1369,7 +1362,7 @@ Fixpoint insts_exec_wf (ris : list rinst) (ies : list inst_exec) : Prop :=
   end.
 
 (** Abstract block-body execution over `ris`. *)
-Fixpoint run_insts_abs (ris : list rinst) (ies : list inst_exec) (tenv : nat -> Z) : nat -> Z :=
+Fixpoint run_insts_abs (ris : list rinst) (ies : list inst_exec) (tenv : nat -> V) : nat -> V :=
   match ris, ies with
   | ri :: ris', ie :: ies' => run_insts_abs ris' ies' (abs_step_rinst ri ie tenv)
   | _, _ => tenv
@@ -1388,7 +1381,7 @@ Fixpoint run_insts_mach (rm : ZMap.t hreg) (slot_of : nat -> Z)
     `mach_state` and `tenv`. *)
 Fixpoint insts_reads_agree (rm : ZMap.t hreg) (slot_of : nat -> Z)
                            (ris : list rinst) (ies : list inst_exec)
-                           (tenv : nat -> Z) (ms : mach_state) : Prop :=
+                           (tenv : nat -> V) (ms : mach_state) : Prop :=
   match ris, ies with
   | [], [] => True
   | ri :: ris', ie :: ies' =>
@@ -1401,7 +1394,7 @@ Fixpoint insts_reads_agree (rm : ZMap.t hreg) (slot_of : nat -> Z)
 (** Forward simulation of [check_rinsts_rev] across a full block body
     `ris` with simultaneous multi-definitions, caller-saved call clobbers
     and shared physical frame slots. *)
-Theorem check_rinsts_rev_sound : forall ris ies rm slot_of live_end live0 need_end tenv0 ms0,
+Theorem check_rinsts_rev_sound : forall ris ies rm slot_of live_end live0 need_end,
   pts_wf O live_end ->
   check_rinsts_rev rm (Some (rm_dom_map rm)) (rev' ris) live_end = Some live0 ->
   insts_exec_wf ris ies ->
@@ -1409,35 +1402,30 @@ Theorem check_rinsts_rev_sound : forall ris ies rm slot_of live_end live0 need_e
   insts_slot_ok rm slot_of ris need_end ->
   pts_wf O live0 /\
   mapped_incl rm (insts_need ris need_end) live0 /\
-  (state_agrees rm slot_of (insts_need ris need_end) tenv0 ms0 ->
+  (forall tenv0 ms0, state_agrees rm slot_of (insts_need ris need_end) tenv0 ms0 ->
    insts_reads_agree rm slot_of ris ies tenv0 ms0 /\
    state_agrees rm slot_of need_end (run_insts_abs ris ies tenv0)
                 (run_insts_mach rm slot_of ris ies ms0)).
 Proof.
-  induction ris as [|ri ris' IH]; intros [|ie ies'] rm slot_of live_end live0 need_end tenv0 ms0
+  induction ris as [|ri ris' IH]; intros [|ie ies'] rm slot_of live_end live0 need_end
     Hwf_end Hchk Hiewf Hincl Hus; simpl in Hiewf; try contradiction.
   - simpl in Hchk. injection Hchk as <-.
-    split; [exact Hwf_end | split; [exact Hincl | intro Hag; split; [exact I | exact Hag]]].
+    split; [exact Hwf_end | split; [exact Hincl | intros tenv0 ms0 Hag; split; [exact I | exact Hag]]].
   - destruct Hiewf as [Hie Hies']. destruct Hus as [Hus1 Hus'].
     unfold rev' in Hchk. rewrite <- rev_alt in Hchk. simpl in Hchk.
     destruct (check_rinsts_rev_app_some rm (Some (rm_dom_map rm)) (rev ris') [ri] live_end live0 Hchk)
       as [live_mid [Erest Hchk1]].
     rewrite rev_alt in Erest; fold (rev' ris') in Erest.
     destruct (IH ies' rm slot_of live_end live_mid need_end
-                 (abs_step_rinst ri ie tenv0) (mach_step_rinst rm slot_of ri ie ms0)
                  Hwf_end Erest Hies' Hincl Hus')
       as [Hwf_mid [Hincl_mid Hrun_rest]].
-    (* Derive pts_wf O live0 and mapped_incl without needing state_agrees yet *)
     destruct (check_rinst_multi_sound rm slot_of ri ie live_mid live0 (insts_need ris' need_end)
-                (fun _ => 0) (mkMach (fun _ => 0) (fun _ => 0))
-                Hwf_mid Hchk1 Hie Hincl_mid Hus1 (fun _ _ => ltac:(unfold read_mach; destruct (zmap_find_nat _ rm); reflexivity)))
-      as [Hwf0 [Hincl0 _]].
+                Hwf_mid Hchk1 Hie Hincl_mid Hus1)
+      as [Hwf0 [Hincl0 Hstep]].
     split; [exact Hwf0 | split; [exact Hincl0 |]].
-    intro Hag0.
-    destruct (check_rinst_multi_sound rm slot_of ri ie live_mid live0 (insts_need ris' need_end)
-                tenv0 ms0 Hwf_mid Hchk1 Hie Hincl_mid Hus1 Hag0)
-      as [_ [_ [Hargs Hag_mid]]].
-    destruct (Hrun_rest Hag_mid) as [Hreads' Hag_end].
+    intros tenv0 ms0 Hag0.
+    destruct (Hstep tenv0 ms0 Hag0) as [Hargs Hag_mid].
+    destruct (Hrun_rest _ _ Hag_mid) as [Hreads' Hag_end].
     simpl. split; [split; [exact Hargs | exact Hreads'] | exact Hag_end].
 Qed.
 
@@ -2143,8 +2131,8 @@ Fixpoint phi_edge_uses_raw (bi : nat) (phis : list (nat * list (nat * option nat
 
 (** Evaluate simultaneous phi right-hand sides on edge from `bi`, using
     `cval idx` for non-temporary (constant or global) incoming values. *)
-Fixpoint eval_phis_abs (bi : nat) (cval : nat -> Z) (tenv : nat -> Z)
-                       (idx : nat) (phis : list (nat * list (nat * option nat))) : list Z :=
+Fixpoint eval_phis_abs (bi : nat) (cval : nat -> V) (tenv : nat -> V)
+                       (idx : nat) (phis : list (nat * list (nat * option nat))) : list V :=
   match phis with
   | [] => []
   | (_, ps) :: phis' =>
@@ -2156,14 +2144,14 @@ Fixpoint eval_phis_abs (bi : nat) (cval : nat -> Z) (tenv : nat -> Z)
   end.
 
 (** Abstract simultaneous phi update on edge from `bi`. *)
-Definition step_phis_abs (bi : nat) (cval : nat -> Z) (tenv : nat -> Z)
-                         (phis : list (nat * list (nat * option nat))) : nat -> Z :=
+Definition step_phis_abs (bi : nat) (cval : nat -> V) (tenv : nat -> V)
+                         (phis : list (nat * list (nat * option nat))) : nat -> V :=
   write_abs_list tenv (phi_defs_raw phis) (eval_phis_abs bi cval tenv O phis).
 
 (** Machine state after simultaneous phi moves and optional slow-path `Poll` clobber. *)
 Definition step_edge_mach (rm : ZMap.t hreg) (slot_of : nat -> Z)
-                          (bi : nat) (is_poll : bool) (cval : nat -> Z)
-                          (poll_arb : hreg -> Z) (ms : mach_state)
+                          (bi : nat) (is_poll : bool) (cval : nat -> V)
+                          (poll_arb : hreg -> V) (ms : mach_state)
                           (phis : list (nat * list (nat * option nat))) : mach_state :=
   let ms_phi :=
     write_mach_list rm slot_of ms (phi_defs_raw phis)
@@ -2194,8 +2182,8 @@ Record cfg_edge_step : Type := mkEdgeStep {
   ces_ies      : list inst_exec;
   ces_succ     : nat;
   ces_poll     : bool;
-  ces_phi_cval : nat -> Z;
-  ces_poll_arb : hreg -> Z
+  ces_phi_cval : nat -> V;
+  ces_poll_arb : hreg -> V
 }.
 
 (** Structural validity of a multi-block execution trace `(tr, exit_ies)`
@@ -2270,7 +2258,7 @@ Fixpoint cfg_trace_slot_ok (rm : ZMap.t hreg) (slot_of : nat -> Z)
 Fixpoint cfg_trace_agrees (rm : ZMap.t hreg) (slot_of : nat -> Z)
                           (rbs : list rblock) (bi : nat)
                           (tr : list cfg_edge_step) (exit_ies : list inst_exec)
-                          (tenv : nat -> Z) (ms : mach_state) : Prop :=
+                          (tenv : nat -> V) (ms : mach_state) : Prop :=
   match tr with
   | [] =>
       match nth_error rbs bi with
@@ -2477,9 +2465,8 @@ Proof.
     assert (Hincl_end : mapped_incl rm (rb_jump_uses rb) (nset_union (nset_at (rb_idx rb) live_out) juses)).
     { intros t Hnn Ht. apply Hin_lend. right. apply Hin_ju, filter_keep_dom_iff. split; assumption. }
     destruct (check_rinsts_rev_sound (rb_insts rb) exit_ies rm slot_of _ lap (rb_jump_uses rb)
-                (fun _ => 0) (mkMach (fun _ => 0) (fun _ => 0))
                 Hwf_lend Erev Hval Hincl_end Hus)
-      as [_ [Hincl0 _]].
+      as [_ [Hincl0 Hrun]].
     destruct (nset_union_spec (nset_at bi live_in) (rblock_phi_defs_acc dom (rb_phis rb) [])
                 (Hwf_lin bi) (proj1 (rblock_phi_defs_spec dom (rb_phis rb) [])))
       as [_ Hin_hdr].
@@ -2487,10 +2474,7 @@ Proof.
     + intros t Hnn Ht. apply Hin_hdr. rewrite <- Hrb_idx.
       destruct (Hlap_hdr t (Hincl0 t Hnn Ht)); [right | left]; assumption.
     + intros tenv ms Hag.
-      destruct (check_rinsts_rev_sound (rb_insts rb) exit_ies rm slot_of _ lap (rb_jump_uses rb)
-                  tenv ms Hwf_lend Erev Hval Hincl_end Hus)
-        as [_ [_ Hrun]].
-      destruct (Hrun Hag) as [Hrd Hag_end].
+      destruct (Hrun tenv ms Hag) as [Hrd Hag_end].
       split; [exact Hrd | apply map_ext_in; intros u Hu; exact (Hag_end u Hu)].
   - set (dom := Some (rm_dom_map rm)) in *.
     set (rbm := build_rb_map rbs (ZMap.empty rblock)) in *.
@@ -2549,9 +2533,8 @@ Proof.
         + apply (proj2 (rblock_phi_defs_spec dom (rb_phis srb) [])) in Hpdef_s.
           destruct Hpdef_s as [[] | [Hmp _]]; contradiction. }
     destruct (check_rinsts_rev_sound (rb_insts rb) (ces_ies es) rm slot_of _ lap exit_need
-                (fun _ => 0) (mkMach (fun _ => 0) (fun _ => 0))
                 Hwf_lend Erev Hiewf Hincl_exit Hus_insts)
-      as [_ [Hincl0 _]].
+      as [_ [Hincl0 Hrun]].
     destruct (nset_union_spec (nset_at bi live_in) (rblock_phi_defs_acc dom (rb_phis rb) [])
                 (Hwf_lin bi) (proj1 (rblock_phi_defs_spec dom (rb_phis rb) [])))
       as [_ Hin_hdr].
@@ -2559,10 +2542,7 @@ Proof.
     + intros t Hnn Ht. apply Hin_hdr. rewrite <- Hrb_idx.
       destruct (Hlap_hdr t (Hincl0 t Hnn Ht)); [right | left]; assumption.
     + intros tenv ms Hag.
-      destruct (check_rinsts_rev_sound (rb_insts rb) (ces_ies es) rm slot_of _ lap exit_need
-                  tenv ms Hwf_lend Erev Hiewf Hincl_exit Hus_insts)
-        as [_ [_ Hrun]].
-      destruct (Hrun Hag) as [Hrd Hag_end].
+      destruct (Hrun tenv ms Hag) as [Hrd Hag_end].
       set (tenv_end := run_insts_abs (rb_insts rb) (ces_ies es) tenv) in *.
       set (ms_end := run_insts_mach rm slot_of (rb_insts rb) (ces_ies es) ms) in *.
       split; [exact Hrd | split].
@@ -2702,6 +2682,21 @@ Proof.
       split; [exact Hnd_ps | split; [exact Hall_in_params |]].
       intros tenv0 ms0 Hag0.
       apply Hrun. intros t Ht. exact (Hag0 t (Hall_in_params t Ht)).
+Qed.
+
+End Allocation.
+
+(** Two spilled temporaries share frame offset 16. Only the second
+    temporary is live, so the slot need only hold its value. *)
+Definition ex_shared_slot_of (_ : nat) : Z := 16.
+Definition ex_shared_tenv (t : nat) : Z := if Nat.eqb t 0%nat then 1 else 2.
+Definition ex_shared_ms : @mach_state Z :=
+  mkMach (fun _ => 0) (fun off => if Z.eqb off 16 then 2 else 0).
+
+Example ex_shared_spill_slot :
+  state_agrees (ZMap.empty hreg) ex_shared_slot_of [1%nat] ex_shared_tenv ex_shared_ms.
+Proof.
+  intros t [<- | []]. reflexivity.
 Qed.
 
 (** ## 3. Soundness of 3-address `lea` and immediate selection *)

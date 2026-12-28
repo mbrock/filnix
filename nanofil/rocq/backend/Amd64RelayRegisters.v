@@ -165,7 +165,7 @@ Theorem relay_reads_agree pr ws slots tr exit_ies values mach :
   let blocks := relay_rblocks ws in
   cfg_trace_valid blocks 0 tr exit_ies ->
   state_agrees (relay_homes pr) slots [0;1] values mach ->
-  cfg_trace_agrees (relay_homes pr) slots blocks 0 tr exit_ies values mach.
+  @cfg_trace_agrees Z (relay_homes pr) slots blocks 0 tr exit_ies values mach.
 Proof.
   apply (cfg_register_reads_agree relay_cm [0;1]).
   - repeat constructor.

@@ -1097,6 +1097,7 @@ Amd64EmitArguments.v
 Amd64EmitResult.v
 Amd64EmitEffective.v
 Located.v
+LocatedRegisters.v
 LocatedAllocation.v
 Gimso.v
 Extract.v
