@@ -240,18 +240,19 @@ Qed.
 (** The return sequence leaves the two result registers alone. The
     caller sees the old frame link even when the callee published a
     frame for the collector. *)
-Lemma epilogue pc last o K ro arrays : returns_outside a c -> frame rc s u ->
-  lreachable ge lo l last -> lfinal ge lo last o ->
-  private_heap s K (lc_mem last) ro arrays u ->
-  match o with
-  | RetVoid => True
-  | Ret (WInt x) => get_reg S64 RDX u = x
-  | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\ native_root (lc_mem last) ro (get_reg S64 RCX u) (ptr_cap p)
-      /\ (ptr_cap p = CNone \/ K (get_reg S64 RCX u))
-  | _ => False end ->
+Lemma unwind pc : frame rc s u ->
+  (forall k t, mapped t = mapped u ->
+    (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes t p = bytes u p) ->
+    top_link s t = top_link s s -> get_reg S64 RBP t = stack s - 8 ->
+    accessible S64 (stack s - 8) t = true -> accessible S64 (stack s) t = true ->
+    read_at S64 (bytes t) (stack s - 8) = get_reg S64 RBP s ->
+    read_at S64 (bytes t) (stack s) = caller_pc s -> get_reg S64 RAX t = 0 ->
+    get_reg S64 RDX t = get_reg S64 RDX u -> get_reg S64 RCX t = get_reg S64 RCX u ->
+    (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) s) ->
+    fragment a c ge lo post leave_ret k l t) ->
   fragment a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
-  intros External Frame Path Final Heap Result. apply unlink; [exact Frame|].
+  intros Frame End. apply unlink; [exact Frame|].
   intros j v Map Same Top BP D C Registers. destruct Frame as (_ & _ & _ & Rest & Words).
   pose proof (exit_nonneg _ _ _ Area). pose proof (exit_limit _ _ _ Area).
   assert (Keep : forall p, at_slot s (depth rc) <= p <= stack s ->
@@ -265,27 +266,115 @@ Proof.
   - intros k t M B P A X Y Saved. change (bytes t = bytes v) in B. change (mapped t = mapped v) in M.
     assert (Back : forall p, at_slot s (depth rc) <= p <= stack s -> accessible S64 p t = true).
     { intros p R. unfold accessible. rewrite M,Map. apply (exit_map _ _ _ Area p (or_introl R)). }
-    apply leave_file; [exact External|fold s; unfold at_slot in *; lia|exact P|apply Back; fold s; unfold at_slot; lia|apply Back; fold s; unfold at_slot; lia| | |].
-    + fold s. rewrite B,Keep by (unfold at_slot; lia). apply Words. right; left; auto.
-    + fold s. rewrite B,Keep by (unfold at_slot; lia). apply Words. left; auto.
-    + exists last,o. split; [exact Path|]. split; [exact Final|].
+    apply End; [congruence|now rewrite B|unfold top_link; now rewrite B|exact P|apply Back; unfold at_slot; lia|
+      apply Back; unfold at_slot; lia| | |exact A|now rewrite <- D|now rewrite <- C|exact Saved].
+    + rewrite B,Keep by (unfold at_slot; lia). apply Words. right; left; auto.
+    + rewrite B,Keep by (unfold at_slot; lia). apply Words. left; auto.
+Qed.
+
+Lemma epilogue pc last o K ro arrays : returns_outside a c -> frame rc s u ->
+  lreachable ge lo l last -> lfinal ge lo last o ->
+  private_heap s K (lc_mem last) ro arrays u ->
+  match o with
+  | RetVoid => True
+  | Ret (WInt x) => get_reg S64 RDX u = x
+  | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\ native_root (lc_mem last) ro (get_reg S64 RCX u) (ptr_cap p)
+      /\ (ptr_cap p = CNone \/ K (get_reg S64 RCX u))
+  | _ => False end ->
+  fragment a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
+Proof.
+  intros External Frame Path Final Heap Result. apply unwind; [exact Frame|].
+  intros k t Map Same Top BP Link RA Old Word A X Y Saved.
+  pose proof (exit_nonneg _ _ _ Area). pose proof (exit_limit _ _ _ Area).
+  apply leave_file; [exact External|fold s; unfold at_slot in *; lia|exact BP|exact Link|exact RA|exact Old|exact Word|].
+  exists last,o. split; [exact Path|]. split; [exact Final|].
       split; [destruct o; contradiction || exact I|]. split.
       * exists K,ro,arrays. split.
-        -- apply Heap; [exact (eq_trans M Map)|]. intros p Outside. split.
-           ++ change (bytes t p = bytes u p). rewrite B. apply Same. lia.
-           ++ change (mapped t p = mapped u p). now rewrite M,Map.
-        -- change (get_reg S64 RAX t = 0) in A. change (get_reg S64 RDX t = get_reg S64 RDX v) in X.
-           change (get_reg S64 RCX t = get_reg S64 RCX v) in Y.
-           destruct o; try contradiction; [destruct x; try contradiction|exact A];
-             split; [exact A| |exact A|]; repeat rewrite get_set_reg_other by discriminate; rewrite X,D.
+        -- apply Heap; [exact Map|]. intros p Outside. split; [apply Same; lia|exact (f_equal (fun f => f p) Map)].
+        -- destruct o; try contradiction; [destruct x; try contradiction|exact A];
+             split; [exact A| |exact A|];
+             repeat rewrite get_set_reg_other by discriminate; rewrite X,?Y.
            ++ exact Result.
-           ++ rewrite Y,C. split; [exact (proj1 Result)|left; exact (proj2 Result)].
+           ++ split; [exact (proj1 Result)|left; exact (proj2 Result)].
       * split; [reflexivity|]. split; [unfold stack at 1; now rewrite get_set_reg_same by easy|].
         split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
         split; [intros r CS; specialize (Saved r CS); destruct r; exact Saved|].
-        change (top_link s t = top_link s s). unfold top_link. now rewrite B.
+        exact Top.
 Qed.
 End Restore.
+
+(** ## Returning a pointer
+
+    A pointer result uses RDX for the address and RCX for the
+    [[lower]]. The address can come from a register or a spill.
+    The lower always comes from a slot unless the pointer is a literal. *)
+Definition pair_input rc s u src x lw := match src with
+  | Const z => x = z /\ lw = 0
+  | Global _ => False
+  | Tmp n =>
+      (match nm_find n (rc_reg rc) with
+       | Some r => x = get_reg S64 (home_register r) u
+       | None => exists d, slot (rc_cx rc) (KTmp n) = Some d /\ 8 <= d <= depth rc /\ x = contents s u d
+       end) /\ exists d, slot (rc_cx rc) (KLower (KTmp n)) = Some d /\ 8 <= d <= depth rc /\ lw = contents s u d
+  end.
+
+Lemma pair_loads {rt code} (a : addresses rt code) c lo rc u l src x lw :
+  let s := call_machine c in let v := set_reg S64 RDX (wrap S64 x) u in
+  exit_area rc s u -> get_reg S64 RBP u = stack s - 8 -> pair_input rc s u src x lw ->
+  moves a c lo l u (rload rc src L "d") v /\
+  moves a c lo l v (rlower_load rc src "rcx") (set_reg S64 RCX lw v).
+Proof.
+  intros s v Area BP Input. destruct src as [n|z|]; [| |contradiction].
+  - destruct Input as [Address (d & Slot & Range & Lower)]. split.
+    + cbn [rload class_half]. destruct (nm_find _ _) as [r|].
+      * unfold v. rewrite Address. eapply decoded_move with (i:=IMov S64 (SReg (home_register r)) RDX);
+          [auto|destruct r; reflexivity|intros; discriminate|].
+        intro h. unfold get_reg. now rewrite wrap_wrap.
+      * destruct Address as (off & Home & Extent & Addr). unfold with_slot,v. rewrite Home,Addr.
+        rewrite wrap_small by apply read_at_range.
+        exact (read_saved a c lo l rc u Area u off "rdx" RDX _ Extent eq_refl BP eq_refl eq_refl).
+    + unfold rlower_load,lower_load,slot_load,with_slot. rewrite Slot.
+      exact (read_saved a c lo l rc u Area v d "rcx" RCX lw Range eq_refl BP eq_refl (eq_sym Lower)).
+  - destruct Input as [-> ->]. split.
+    + exact (constant a c lo l u z false "rdx" "edx" RDX eq_refl eq_refl).
+    + eapply decoded_move with (i:=IMov S64 (SImm 0) RCX); [auto|reflexivity|intros; discriminate|reflexivity].
+Qed.
+
+(** Both moves complete before the epilogue reads the frame link.
+    The second move can skip any source locations before the return. *)
+Lemma pair_exit md c {rt code} (a : addresses rt code) ge lo rc f st b m fuel u src x lw cap prefix K ro arrays :
+  let s := call_machine c in let pm := lo_place lo f in
+  let first := at_inst f st [] b prefix (JRet src) m fuel in
+  let last := at_inst f st [] b [] (JRet src) m fuel in
+  exit_area rc s u -> frame rc s u -> fn_ret f = RClass P ->
+  pair_input rc s u src x lw -> value_x ge (view pm st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) ->
+  lreachable ge lo first last ->
+  returns_outside a c -> private_heap s K m ro arrays u -> native_root m ro lw cap -> (cap = CNone \/ K lw) ->
+  implements md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)))
+    first u (fun _ _ => False).
+Proof.
+  intros s pm first last Area Frame RetType Input Value Path External Heap Root Kept _ _ post.
+  destruct (pair_loads a c lo rc u first src x lw Area (proj1 Frame) Input)
+    as [(op & suf & args & Load & Safe & Step) (op' & suf' & args' & Lower & Safe' & Step')].
+  cbn [rejump_lines rpjump_lines rret_value]. rewrite Load,Lower. intros pc Here.
+  split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|]. left. split; [reflexivity|].
+  split; [exact Safe'|]. intro h'. rewrite Step'. exists last. split; [exact Path|]. left. split; [reflexivity|].
+  refine (epilogue a c ge lo post last rc (set_reg S64 RCX lw (set_reg S64 RDX (wrap S64 x) u)) _ _ last (Ret (WPtr (mkPtr (wrap S64 x) cap))) K ro arrays
+    External _ (rt_refl _ _ _) _ Heap _).
+  - destruct Area. constructor; assumption.
+  - destruct Frame as (BP & SP & TP & Regs & Words).
+    split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
+    intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
+  - exists st. split; [apply loses_same|].
+    change (Semantics.step ge (mkConfig (Semantics.mkFrame f (view pm st) [] None (Exec b [] (JRet src))) [] m fuel) =
+      Done (Ret (WPtr (mkPtr (wrap S64 x) cap)))). cbn -[value_x view]. rewrite RetType.
+    cbn -[value_x view]. now rewrite Value.
+  - split; [rewrite get_set_reg_other by discriminate; rewrite get_set_reg_same by easy; apply wrap_wrap|].
+    rewrite get_set_reg_same by easy. assert (Wide : wrap S64 lw = lw).
+    { destruct src; [|destruct Input as [_ ->]; reflexivity|contradiction].
+      destruct Input as [_ (off & _ & _ & ->)]. apply wrap_small,read_at_range. }
+    rewrite Wide. exact (conj Root Kept).
+Qed.
 
 (** A void return has no move into RDX. The instruction that clears
     the exception flag can also step past erased source locations. *)
