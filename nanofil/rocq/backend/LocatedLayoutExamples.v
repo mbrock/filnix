@@ -45,7 +45,7 @@ Proof.
   - assert (~ scratch_home (HGhost n low)) by (intros (? & E & _); discriminate). tauto.
 Qed.
 
-(** A direct call becomes a list of actions. Other plain instructions
+(** Direct calls and getters become lists of actions. Other plain instructions
     stay intact or disappear when nobody reads the result. In all
     three cases the layout predicts when the call can clobber a register. *)
 Lemma direct_call sy payload reads i pi :
@@ -63,6 +63,7 @@ Proof.
     try (injection Lower as <-; split; [left|]; reflexivity).
   all: destruct args as [|x [|y xs]]; try (injection Lower as <-; split; [left|]; reflexivity).
   all: destruct x; try discriminate; try (injection Lower as <-; split; [left|]; reflexivity).
+  all: try solve [injection Lower as <-; split; [right; right; split; [reflexivity|split; [reflexivity|apply incl_refl]]|reflexivity]].
   all: cbn in Lower; destruct (nm_mem d reads); try discriminate;
     injection Lower as <-; split; auto.
 Qed.

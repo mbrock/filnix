@@ -122,6 +122,7 @@ Definition scratch_home (h : home) : Prop :=
 Definition inst_call (i : inst) : rcall :=
   match i with
   | Let _ _ (Alloc _) _ => RCallAfterReads
+  | Let _ P Copy [Global _] => RCallAfterReads
   | Let _ _ (RawLoadPointer _ es) _ =>
       if existsb is_atomic_read es then RCallAfterReads else RCallNone
   | Let _ _ (RawCas CasP _) _ => RCallDuringReads
@@ -144,6 +145,8 @@ Definition allocated_layout (sy : symbols) : layout :=
     ABI actions read argument words and write result channels, but
     they introduce no new IR [[temporary]]. *)
 
+(** A global symbol can name a direct callee or the target of a
+    [[getter]]. It cannot supply a pointer word on its own. *)
 Definition plain_value (v : value) : bool :=
   match v with
   | Global _ => false
@@ -152,8 +155,8 @@ Definition plain_value (v : value) : bool :=
 
 Definition plain_inst (i : inst) : bool :=
   match i with
-  | Let _ _ o args =>
-      forallb plain_value args &&
+  | Let _ k o args =>
+      (forallb plain_value args || match o, k, args with Copy, P, [Global _] => true | _, _, _ => false end) &&
       match o with
       | VaArgs | VaArg | Setjmp _ | CheckLocal _ _ _ _ _ => false
       | _ => true
