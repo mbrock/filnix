@@ -106,8 +106,17 @@ let family inc rc =
     | FReused a -> "reuse + " ^ transfer a
     | FCall _ -> "call"
     | FPlain (Let (d, k, op, args)) -> operation "" d (cls k) op args
-    | FPlain (Flight (d, op, args, _)) -> operation "flight " d "P" op
-        (List.map (function FAddress v | FValue v -> v) args)
+    | FPlain (Flight (d, op, args, lower)) ->
+        (match op, args, lower with
+         | Add, [FAddress (Tmp p); FValue (Const n)], LowerOf (Tmp q)
+           when p = q && home p = "R" && home d = "R" ->
+             let prefix = if shared_lower rc.rc_cx lower d then "shared" else "moved" in
+             let form = match integer_immediate false n with
+               | None -> "wide" | Some v when Big_int_Z.sign_big_int v = 0 -> "zero"
+               | Some _ -> if nm_find p rc.rc_reg = nm_find d rc.rc_reg then "add" else "lea" in
+             inc ("flight " ^ prefix ^ " " ^ form)
+         | _ -> ());
+        operation "flight " d "P" op (List.map (function FAddress v | FValue v -> v) args)
     | FPlain Fence -> "fence" | FPlain (AsmFixed _) -> "fixed asm"
     | FPlain _ -> failwith "unclassified plain instruction"
 
@@ -317,6 +326,8 @@ let () =
   histogram "inst " (Some "plain einst"); histogram "jump " (Some "plain ejump"); row "poll edges";
   print_endline "\nOperand shapes (R register, S slot, I immediate, G global; inputs > result):";
   histogram "shape " None;
+  print_endline "\nFlight add RI>R with the address operand's lower, by lower transfer and address instruction:";
+  histogram "flight " None;
   print_endline "\nABI actions, argument/result words and machine instructions by section:";
   List.iter (fun p -> histogram p None) ["action "; "word "; "machine "];
   print_endline "\nSmallest copy/branch/leaf return candidates (sites, module items, lines, name, file):";
