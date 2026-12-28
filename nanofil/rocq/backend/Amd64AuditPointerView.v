@@ -29,12 +29,12 @@ Definition pointer_inputs ps (args : list Z) :=
 
 Definition input_table ps w :=
   let s := initial w in
-  mkMachineX87
+  mkMachineState
     (fun r => match named_slot ps r with
               | Some (d,_) => read_at S64 (bytes s) (sp w + d)
               | None => regs s r
               end)
-    (flags s) (bytes s) (mapped s) (x87 s).
+    (flags s) (bytes s) (mapped s) (x87 s) (xmm_bits s).
 
 Definition pointer_view ps w :=
   World (input_table ps w) (objects w) (read_only w) (authority w).

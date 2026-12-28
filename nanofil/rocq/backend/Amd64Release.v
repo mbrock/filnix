@@ -86,7 +86,7 @@ Record release_result e v t : Prop := {
 Definition released_world w e t :=
   let old := enlarged_world w e in
   let base := initial old in
-  World (mkMachineX87 (regs base) (flags t) (bytes t) (mapped t) (x87 t))
+  World (mkMachineState (regs base) (flags t) (bytes t) (mapped t) (x87 t) (xmm_bits t))
     (released_heap w e) (read_only old) (authority old).
 
 (** A returning helper must reject a second release.

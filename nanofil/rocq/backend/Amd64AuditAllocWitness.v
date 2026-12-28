@@ -69,8 +69,8 @@ Definition new_byte v x :=
   else bytes v x.
 
 Definition new_block v :=
-  set_reg S64 RAX 8176 (mkMachineX87 (regs v) (flags v) (new_byte v)
-    (fun x => new_area x || mapped v x) (x87 v)).
+  set_reg S64 RAX 8176 (mkMachineState (regs v) (flags v) (new_byte v)
+    (fun x => new_area x || mapped v x) (x87 v) (xmm_bits v)).
 
 Definition make_word_runtime :=
   mkLinkage (fun name =>

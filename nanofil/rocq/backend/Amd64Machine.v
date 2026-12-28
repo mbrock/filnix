@@ -56,6 +56,13 @@ Definition gpr_eqb (r r' : gpr) : bool := gpr_index r =? gpr_index r'.
     parity, auxiliary carry, zero, sign and overflow. *)
 Inductive flag : Type := CF | PF | AF | ZF | SF | OF.
 
+(** The scalar instructions that the compiler emits can observe only
+    the low 64 bits of each of the sixteen XMM registers. We keep
+    their bit patterns separate from the general-purpose registers. *)
+Inductive xmm_index :=
+| XMM0 | XMM1 | XMM2 | XMM3 | XMM4 | XMM5 | XMM6 | XMM7
+| XMM8 | XMM9 | XMM10 | XMM11 | XMM12 | XMM13 | XMM14 | XMM15.
+
 (** A [machine] records the state of the processor. The field
     [regs] gives the 64-bit content of each register, and the field
     [flags] gives the value of each arithmetic flag. The field [bytes]
@@ -65,20 +72,23 @@ Inductive flag : Type := CF | PF | AF | ZF | SF | OF.
     field [mapped]. The [x87] list holds the raw 80-bit words
     with the top of the stack first. The transfer instructions
     check the capacity of eight entries. *)
-Record machine : Type := mkMachineX87 {
+Record machine : Type := mkMachineState {
   regs : gpr -> Z;
   flags : flag -> bool;
   bytes : byte_map;
   mapped : Z -> bool;
-  x87 : list Z
+  x87 : list Z;
+  xmm_bits : xmm_index -> Z
 }.
 
 (** The ordinary entry state has an empty x87 stack. A caller
-    with outstanding values can supply the stack explicitly. *)
-Definition mkMachine r f b m := mkMachineX87 r f b m nil.
+    with outstanding values can supply the stack explicitly. Both
+    initializers start the XMM registers at zero. *)
+Definition mkMachineX87 r f b m stack := mkMachineState r f b m stack (fun _ => 0).
+Definition mkMachine r f b m := mkMachineState r f b m nil (fun _ => 0).
 
 Definition set_x87 stack s :=
-  mkMachineX87 (regs s) (flags s) (bytes s) (mapped s) stack.
+  mkMachineState (regs s) (flags s) (bytes s) (mapped s) stack (xmm_bits s).
 
 (** ## Reading and writing a part of a register
 
@@ -106,18 +116,18 @@ Definition merge_reg (z : size) (old v : Z) : Z :=
     register r at the given size. It leaves every other register,
     every flag and the memory as they were. *)
 Definition set_reg (z : size) (r : gpr) (v : Z) (s : machine) : machine :=
-  mkMachineX87
+  mkMachineState
     (fun r' => if gpr_eqb r' r then merge_reg z (regs s r) v else regs s r')
     (flags s)
     (bytes s)
     (mapped s)
-    (x87 s).
+    (x87 s) (xmm_bits s).
 
 (** The function [set_bytes] replaces the content of memory with the
     byte map b. It leaves the registers, the flags and the set of
     mapped addresses as they were. *)
 Definition set_bytes (b : byte_map) (s : machine) : machine :=
-  mkMachineX87 (regs s) (flags s) b (mapped s) (x87 s).
+  mkMachineState (regs s) (flags s) b (mapped s) (x87 s) (xmm_bits s).
 
 (** ## Flag effects and undefined flags
 
@@ -148,7 +158,7 @@ Definition havoc : Type := flag -> bool.
     flag, taking the value of each undefined flag from the havoc h. It
     leaves the registers and the memory as they were. *)
 Definition set_flags (h : havoc) (e : flag -> flag_effect) (s : machine) : machine :=
-  mkMachineX87
+  mkMachineState
     (regs s)
     (fun f =>
        match e f with
@@ -158,7 +168,7 @@ Definition set_flags (h : havoc) (e : flag -> flag_effect) (s : machine) : machi
        end)
     (bytes s)
     (mapped s)
-    (x87 s).
+    (x87 s) (xmm_bits s).
 
 (** ## Well-formed states
 

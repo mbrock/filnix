@@ -121,9 +121,9 @@ Definition enlarged_heap w e :=
 Definition enlarged_bounds a := CallBounds (stack_depth a) (RAX :: root_registers a).
 Definition enlarged_initial w e :=
   let t := after_alloc e in
-  mkMachineX87
+  mkMachineState
     (fun r => if gpr_eqb r RAX then allocation_base e else regs (initial w) r)
-    (flags t) (bytes t) (mapped t) (x87 t).
+    (flags t) (bytes t) (mapped t) (x87 t) (xmm_bits t).
 Definition enlarged_world w e :=
   World (enlarged_initial w e) (enlarged_heap w e)
     (fun b => if b =? allocation_base e then false else read_only w b)

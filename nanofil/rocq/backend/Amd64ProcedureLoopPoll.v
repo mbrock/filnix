@@ -39,8 +39,8 @@ Definition protect s :=
     | RSP | RBP | RBX | R12 | R13 | R14 | R15 => regs s g
     | _ => wrap S64 (volatile g)
     end in
-  mkMachineX87 saved returned_flags
-    (write_at S8 b 8190 (Z.lor (read_at S8 b 8190) 2)) (mapped s) (x87 s).
+  mkMachineState saved returned_flags
+    (write_at S8 b 8190 (Z.lor (read_at S8 b 8190) 2)) (mapped s) (x87 s) (xmm_bits s).
 
 Lemma protect_only_header s a :
   a <> 8190 -> bytes (protect s) a = bytes s a.
