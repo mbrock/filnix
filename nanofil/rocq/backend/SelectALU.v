@@ -213,7 +213,7 @@ Definition select_calc o args := match o,args with
   | _,_ => None end.
 
 Definition direct_case t x dst src := match src with
-  | SReg r => negb (gpr_eqb r (home_register dst))
+  | SReg _ => match t with Opposite => false | _ => true end
   | SImm iv => match t with Minus => hreg_eqb x dst && negb (iv =? 0) | _ => true end end.
 
 Definition alu_ok rc d k o args := match k,select_calc o args with
@@ -249,6 +249,59 @@ Lemma calc_emitted rc b idx d half t n y dst : nm_find d (rc_reg rc) = Some dst 
     calc_lines rc half t n y dst.
 Proof. intro D. destruct t,half; unfold reinst_lines,rpinst_lines,rlet_lines; rewrite D; reflexivity. Qed.
 
+(** When the destination holds the second operand, subtraction saves
+    that operand in RCX. A commutative operation swaps its operands
+    unless both already occupy the destination. *)
+Lemma alias_sequence {rt code} (a : addresses rt code) rc half t n m x dst u :
+  nm_find n (rc_reg rc) = Some x -> nm_find m (rc_reg rc) = Some dst -> t <> Opposite ->
+  let z := width half in let r := home_register dst in
+  let v := answer t z (get_reg z (home_register x) u) (get_reg z r u) in
+  let lines := calc_lines rc half t n (Tmp m) dst in
+  lines <> [] /\ sequence a lines u (delivered u r v).
+Proof.
+  intros X Y Binary z r v lines.
+  assert (Save : (t = Minus \/ dst = x) -> lines <> [] /\ sequence a lines u (delivered u r v)).
+  { intro Case. assert (E : lines = ins "mov" (class_suffix half) [reg (hreg_at dst half);reg (reg_name "c" half)] ::
+      rload_into rc (Tmp n) half (hreg64 dst) (hreg32 dst) ++
+      [ins (mnemonic t) (class_suffix half) (final_args t (reg (reg_name "c" half)) (hreg_at dst half))]).
+    { unfold lines,calc_lines. destruct Case as [->| <-]; destruct half; try destruct t; try contradiction;
+        cbv beta iota zeta delta [rint_op_into operation operands int_class class_half rmul_into rsub_into ralu_comm_into val_uses_hreg rload];
+        rewrite ?X,?Y,?RegsProof.hreg_eqb_refl; cbn [andb negb]; rewrite ?Y,?RegsProof.hreg_eqb_refl; reflexivity. }
+    rewrite E. split; [discriminate|]. split; [reflexivity|].
+    exists (fun _ s => set_reg z RCX (get_reg z r s) s). split.
+    - apply ordinary_register with (i:=IMov z (SReg r) RCX); try reflexivity; destruct half,dst; reflexivity.
+    - intro h. apply (move_first a _ _ _ _ _ _ _ _ X). intros mid (B & M & O) Left Other.
+      apply (direct_line a t half (SReg RCX) dst (reg (reg_name "c" half))).
+      + destruct t,half,dst; reflexivity.
+      + intros h' eff. assert (Keep : unchanged u mid r).
+        { split; [exact B|]. split; [exact M|]. intros s Obs Ne. rewrite O by assumption.
+          apply get_set_reg_other. destruct Obs as [->|[->|[g ->]]]; try discriminate. destruct g; discriminate. }
+        cbn [source_value]. rewrite Left,Other by (destruct dst; discriminate).
+        rewrite get_set_reg_other by (destruct x; discriminate). fold z.
+        rewrite get_set_reg_same by easy. rewrite (wrap_small _ _ (get_reg_range _ _ _)).
+        pose proof (delivered_flags half r mid u h' eff v Keep) as Done.
+        unfold v,z in Done. rewrite answer_range in Done by apply wrap_wrap. exact Done. }
+  destruct (hreg_eqb dst x) eqn:Ne; [apply Save; right; now apply RegsProof.hreg_eqb_spec|].
+  assert (Swap : t <> Minus \/ t = Minus) by (destruct t; auto; left; discriminate).
+  destruct Swap as [Comm|Sub]; [|now apply Save; left].
+  assert (E : lines = rload_into rc (Tmp m) half (hreg64 dst) (hreg32 dst) ++
+    [ins (mnemonic t) (class_suffix half) (final_args t (reg (hreg_at x half)) (hreg_at dst half))]).
+  { unfold lines,calc_lines. destruct t,half; try contradiction;
+      cbv beta iota zeta delta [rint_op_into operation operands int_class class_half rmul_into ralu_comm_into val_uses_hreg direct_src_operand];
+      rewrite Y,X,RegsProof.hreg_eqb_refl,Ne; cbn [andb negb]; rewrite X,Ne; reflexivity. }
+  rewrite E. split; [intro Eq; apply app_eq_nil in Eq; discriminate (proj2 Eq)|].
+  apply (move_first a _ _ _ _ _ _ _ _ Y). intros mid Keep Left Other.
+  apply (direct_line a t half (SReg (home_register x)) dst (reg (hreg_at x half))).
+  - pose proof (allocated_spelling x half) as A. pose proof (allocated_spelling dst half) as B.
+    destruct t,half; unfold hreg_at,alu_size in A,B;
+      lazy -[register hreg32 hreg64 home_register]; rewrite ?A,B; reflexivity.
+  - intros h eff. cbn [source_value]. rewrite Left,Other by (destruct x,dst; discriminate).
+    pose proof (delivered_flags half r mid u h eff v Keep) as Done.
+    unfold v,z in Done. rewrite answer_range in Done by apply wrap_wrap.
+    unfold r in *. destruct t; try contradiction; cbn [answer];
+      first [rewrite Z.land_comm | rewrite Z.lor_comm | rewrite Z.lxor_comm | rewrite Z.mul_comm]; exact Done.
+Qed.
+
 Lemma calc_sequence {rt code} (a : addresses rt code) rc half t n y x dst arg src u :
   nm_find n (rc_reg rc) = Some x -> rhs rc half y = Some (arg,src) -> direct_case t x dst src = true ->
   let z := width half in let r := home_register dst in let v := answer t z (get_reg z (home_register x) u) (source_value z src u) in
@@ -256,25 +309,26 @@ Lemma calc_sequence {rt code} (a : addresses rt code) rc half t n y x dst arg sr
   lines <> [] /\ sequence a lines u (delivered u r v).
 Proof.
   intros X Y Case z r v lines.
-  assert (Direct : lines = rload_into rc (Tmp n) half (hreg64 dst) (hreg32 dst) ++
+  assert (Direct : src <> SReg r -> lines = rload_into rc (Tmp n) half (hreg64 dst) (hreg32 dst) ++
       [ins (mnemonic t) (class_suffix half) (final_args t arg (hreg_at dst half))] ->
     audit_decode (ins (mnemonic t) (class_suffix half) (final_args t arg (hreg_at dst half))) =
       Some (Ordinary (instruction_for t z src r)) ->
     lines <> [] /\ sequence a lines u (delivered u r v)).
-  { intros E Decode. rewrite E. split; [intro Eq; apply app_eq_nil in Eq; discriminate (proj2 Eq)|].
+  { intros Different E Decode. rewrite E. split; [intro Eq; apply app_eq_nil in Eq; discriminate (proj2 Eq)|].
     apply (move_first a _ _ _ _ _ _ _ _ X). intros mid Keep Left Other.
     apply (direct_line a t half src dst arg Decode). intros h eff.
     assert (Right : source_value z src mid = source_value z src u).
-    { destruct src as [iv|q]; [reflexivity|]. apply Other. intro Eq. subst q.
-      unfold direct_case in Case. rewrite gpr_eqb_refl in Case. discriminate. }
+    { destruct src as [iv|q]; [reflexivity|]. apply Other. intro Eq. subst q. now apply Different. }
     fold z r. fold z r in Left. rewrite Left,Right.
     pose proof (delivered_flags half r mid u h eff v Keep) as Done.
     unfold v,z in Done. rewrite answer_range in Done by (destruct src; apply wrap_wrap).
     exact Done. }
   unfold rhs in Y. destruct y as [m|i|]; try discriminate.
   - destruct (nm_find m _) as [q|] eqn:Q; try discriminate. injection Y as <- <-.
-    assert (Ne : hreg_eqb dst q = false) by (destruct dst,q; discriminate || reflexivity).
-    apply Direct.
+    destruct (hreg_eqb dst q) eqn:Ne.
+    { apply RegsProof.hreg_eqb_spec in Ne. subst q. apply (alias_sequence a _ _ _ _ _ _ _ _ X Q).
+      intro Eq. subst t. discriminate. }
+    apply Direct; [unfold r; destruct dst,q; discriminate| |].
     + unfold lines,calc_lines. destruct t,half;
         cbv beta iota zeta delta [rint_op_into operation operands int_class class_half rmul_into rsub_into ralu_comm_into val_uses_hreg direct_src_operand];
         rewrite ?Q,?Ne; cbn [andb]; rewrite ?Q,?Ne; reflexivity.
@@ -310,7 +364,7 @@ Proof.
       - intro h. pose proof (delivered_flags half r u u h (imul_flags z p) p ltac:(unfold unchanged; auto)) as Done.
         unfold p,z in Done. rewrite product_bits in Done. cbn [answer source_value].
         unfold wrap. rewrite Z.mul_mod_idemp_r by (pose proof (size_modulus_pos (width half)); lia). exact Done. }
-    all: apply Direct;
+    all: apply Direct; [discriminate| |];
       [unfold lines,calc_lines; destruct half;
        cbv beta iota zeta delta [rint_op_into operation operands int_class class_half ralu_comm_into val_uses_hreg direct_src_operand];
        cbn [andb]; rewrite ?I; reflexivity|unfold z,r; pose proof (displacement_fits half _ Fit) as Fits;
@@ -370,16 +424,18 @@ Qed.
 Module AluExample.
 Import IRNotation.
 Definition program := [IFunc ir_fn{ "export" "mix"(L %"x", L %"y") -> (RClass W) {
-  @"entry": %"a" : L = Sub %"x", %"y";
+  @"entry": %"rhs" : L = Neg %"y";
+            %"a" : L = Sub %"x", %"rhs";
             %"b" : L = Neg %"a";
             %"c" : L = Mul %"b", #17;
             %"d" : W = And %"c", #255;
             %"e" : W = Or %"d", #512;
-            %"f" : W = Xor %"e", #4294967295 => ret %"f"
+            %"f" : W = Xor %"e", #4294967295;
+            %"square" : W = Mul %"f", %"f" => ret %"square"
 } }].
 End AluExample.
 
 Example selected_alu : Validate.valid AluExample.program = Some true /\
   match force_pieces (module_code_allocated AluExample.program) with Some _ => True | None => False end /\
-  List.length (filter fam_alu (items AluExample.program)) = 6%nat.
+  List.length (filter fam_alu (items AluExample.program)) = 8%nat.
 Proof. vm_compute. repeat split. Qed.
