@@ -5,7 +5,7 @@ From Backend Require SelectDriver SelectFamilies.
 (* Test a function at its original module index, with its original symbols.
    Dropping its neighbours can change how the compiler lowers a call. *)
 Definition family_sites sy i it :=
-  option_map (List.map (fun x => (SelectDriver.action x, SelectFamilies.family x)))
+  option_map (List.map (fun x => (x, SelectFamilies.family x)))
     (SelectDriver.items_of sy i it).
 Definition family_module := SelectDriver.all_in_family SelectFamilies.family.
 

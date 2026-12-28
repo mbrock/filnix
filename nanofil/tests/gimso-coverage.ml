@@ -141,6 +141,52 @@ let terminator inc rc b =
 
 let candidates = ref []
 
+(* The extracted family decides admission. Attribute every failed guard,
+   since removing one restriction may still leave another at the same site. *)
+let selection inc (x, ok) =
+  let f = x.fn and pl = x.lowered and rc = x.context in
+  let tally kind = inc ((if ok then "accepted " else "excluded ") ^ kind) in
+  let frame add =
+    if rc.rc_saves <> [] then add "callee saves";
+    if rc.rc_framed then add "linked frame";
+    if depth rc <> Big_int_Z.big_int_of_int 32 then add "depth not 32";
+    if slot rc.rc_cx KThread <> Some (Big_int_Z.big_int_of_int 8) then add "thread slot";
+    if local_objects f <> [] then add "local objects" in
+  match x.action0 with
+  | Entry ->
+      tally "entries";
+      if not ok then (
+        let add why = inc ("entry: " ^ why) in
+        frame add;
+        if variadic_func f then add "variadic";
+        if has_private_entry pl then add "private entry";
+        if pl.pl_return <> Registers then add "result buffer";
+        (match f.fn_blocks with [] -> add "no block" | b::_ when b.b_phis <> [] -> add "phis" | _ -> ());
+        if f.fn_params <> [] || pl.pl_incoming <> [] then (
+          let (locs, _), _ = typed_locations pl.pl_incoming pl.pl_return in
+          add (if List.exists (function LocStack _ -> true | _ -> false) locs
+               then "stack arguments" else "register arguments"));
+        if not (free_homes rc (allocated_placement f pl rc)) then add "temporary homes")
+  | PrivateEntry -> tally "private entries"
+  | BlockEntry _ -> tally "block entries"
+  | Instruction (_, _, _, op) -> tally ("op " ^ family ignore rc op)
+  | Terminator (_, {eb_jump = EJumpPlain (PJump _); _}) -> tally "other jumps"
+  | Terminator (_, {eb_jump = EJumpPlain p; _}) ->
+      tally "returns";
+      if not ok then (
+        let add why = inc ("return: " ^ why) in
+        frame add;
+        if not (exit_ok x p) then add (match p with
+          | PReturnValue (RClass P, _, _) -> "pointer result"
+          | PReturnValue (_, _, Buffer _) | PReturnBuffer _ -> "result buffer"
+          | PReturnValue (RClass (W | L), Tmp n, _) ->
+              (match (placement_of x).pm_home n with
+               | HSlot _ -> "spill" | HGhost _ -> "ghost" | HReg _ -> "register class")
+          | PReturnValue (RClass k, _, _) -> cls k ^ " result"
+          | PReturnVoid _ -> "void protocol"
+          | _ -> "aggregate result"))
+  | Terminator _ -> tally "other jumps"
+
 let classes = ["reporter"; "runtime"; "other module"; "outside"]
 let runtime name = String.starts_with ~prefix:"filc_" name
 let measure index dir =
@@ -230,14 +276,7 @@ let measure index dir =
            | None -> inc "no driver plan"
            | Some sites ->
                if List.for_all snd sites then (incr members; inc "own items in family");
-               List.iter (fun (action, ok) ->
-                 let tally kind = inc ((if ok then "accepted " else "excluded ") ^ kind) in
-                 match action with
-                 | Entry -> tally "entries"
-                 | PrivateEntry -> tally "private entries"
-                 | Terminator (_, {eb_jump = EJumpPlain (PJump _); _}) -> ()
-                 | Terminator (_, {eb_jump = EJumpPlain _; _}) -> tally "returns"
-                 | _ -> ()) sites)
+               List.iter (selection inc) sites)
       | _ -> ()) md;
     let rec pieces items = function
       | [] -> assert (items = [])
@@ -339,7 +378,7 @@ let measure index dir =
         let key = prefix ^ " functions" in
         Hashtbl.replace stats key (count stats key + !functions) in
       record "covered";
-      if !functions = 0 then inc "covered empty of functions";
+      inc (if !functions = 0 then "covered without functions" else "covered with functions");
       if !complete then (
         record "GIMSO";
         if not !indirect then record "GIMSO no indirect"));
@@ -365,11 +404,12 @@ let () =
   print_endline "Covered counts whole modules accepted by SelectDriver.covered SelectFamilies.family.";
   print_endline "GIMSO also requires every emitted piece to step and no known outside calls.";
   print_endline "Indirect targets are unknown. The no indirect rows exclude even generic adapters.";
-  List.iter row ["covered modules"; "covered empty of functions"; "covered functions";
+  List.iter row ["covered modules"; "covered with functions"; "covered without functions"; "covered functions";
     "GIMSO modules"; "GIMSO functions"; "GIMSO no indirect modules"; "GIMSO no indirect functions"];
   print_endline "Per-function and per-site counts are not a theorem. Functions without plans have no sites.";
-  List.iter row ["own items in family"; "no driver plan"; "accepted entries"; "excluded entries";
-    "accepted private entries"; "excluded private entries"; "accepted returns"; "excluded returns"];
+  List.iter row ["own items in family"; "no driver plan"];
+  let sites kind = row ("accepted " ^ kind); row ("excluded " ^ kind) in
+  List.iter sites ["entries"; "private entries"; "returns"; "block entries"; "other jumps"];
   List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L";
     "slot copies"; "immediate copies"; "variable shifts"; "plain ejump"; "direct goto"; "direct branch";
     "leaf scalar return"];
@@ -387,6 +427,12 @@ let () =
     List.iter row keys;
     Option.iter (fun key -> List.iter (fun t ->
       assert (List.fold_left (fun n k -> n + count t k) 0 keys = count t key)) sets) expected in
+  print_endline "\nA rejected site can fail several guards. Argument rows distinguish any stack use from registers alone.";
+  histogram "entry: " None; histogram "return: " None;
+  print_endline "\nSelection by instruction family:";
+  List.iter (fun k -> sites k) (List.sort_uniq compare (List.concat_map (fun prefix ->
+    List.map (fun k -> String.sub k (String.length prefix) (String.length k - String.length prefix))
+      (ranked (prefix ^ "op ") total)) ["accepted "; "excluded "]));
   print_endline "\nPlain functions: one inst per einst and one jump per ejump. Moves include polls.";
   histogram "inst " (Some "plain einst"); histogram "jump " (Some "plain ejump"); row "poll edges";
   print_endline "\nOperand shapes (R register, S slot, I immediate, G global; inputs > result):";
