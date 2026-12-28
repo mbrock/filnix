@@ -773,4 +773,6 @@ Amd64WordMoves.v
 Amd64MovesValid.v
 Amd64MovesFuse.v
 Amd64EmitOrder.v
+Amd64MovesPlan.v
+Amd64MovesBlocks.v
 Extract.v
