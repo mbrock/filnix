@@ -432,3 +432,201 @@ Record ready (w : world) md c : Prop := {
 
 Lemma ready_file w md c : ready w md c -> FileCall.ready md c.
 Proof. exact (file_ready w md c). Qed.
+
+(** ## A runtime that never collects
+
+    We can test the allocation contracts without assuming a collector.
+    Two preinitialized slots hold sixteen bytes each. The byte at address
+    eight names the next payload, and 128 marks exhaustion. *)
+
+Section Arena.
+Local Open Scope bool_scope.
+
+Definition arena_byte x := if x =? 48 then 80 else if x =? 80 then 112 else 0.
+Definition slot_base b := b = 64 \/ b = 96.
+Definition slot_object b := mkRegion b (b+16) Heap Live.
+Definition cursor v := bytes v 8.
+
+(** Every object sits behind the cursor, even if the caller no longer
+    retains it. The history leaves the stack and thread above the arena
+    unconstrained. *)
+Record arena_history v m : Prop := {
+  arena_storage : forall x, 48 <= x < 112 -> bytes v x = arena_byte x /\ mapped v x = true;
+  arena_empty : forall x, m_bytes m x = 0 /\ m_aux m x = CNone;
+  arena_used : forall b obj, object_region b (m_regions m) = Some obj ->
+    slot_base b /\ b < cursor v /\ obj = slot_object b
+}.
+
+Definition arena_world := World (fun _ _ => True) arena_history (fun _ _ => released) (fun _ => (0,0)).
+Definition bump v b := set_reg S64 RAX (b-16)
+  (set_bytes (fun x => if x =? 8 then b+32 else bytes v x) v).
+Definition reserve v :=
+  if ((cursor v =? 64) || (cursor v =? 96)) && (reg64_at v RSI =? 16) &&
+     (128 <=? reg64_at v RSP) && (128 <=? reg64_at v RDI)
+  then Some (bump v (cursor v)) else None.
+
+(** The poll returns immediately. Other than the two allocation calls,
+    the remaining helpers have no normal return in this model. *)
+Definition arena_link := mkLinkage (fun _ => None) (fun name v =>
+  if String.eqb name poll_helper then Some v else
+  if String.eqb name "filc_allocate" then reserve v else
+  if String.eqb name "filc_allocate_with_alignment" then
+    if reg64_at v RDX =? 16 then reserve v else None
+  else None).
+
+Lemma arena_slot v m b : arena_history v m -> slot_base b ->
+  header_at (set_reg S64 RCX b v) b (slot_object b) false /\
+  accessible S64 (b-8) v = true /\ aux_address (bytes v) b = 0.
+Proof.
+  intros [Store _ _] Slot.
+  assert (Read : forall z a, 48 <= a -> a + Z.of_nat (size_bytes z) <= 112 ->
+    read_at z (bytes v) a = read_at z arena_byte a).
+  { intros z a Lo Hi. apply read_at_agree. intros i Bound. apply Store. lia. }
+  assert (Map : forall z a, 48 <= a -> a + Z.of_nat (size_bytes z) <= 112 -> accessible z a v = true).
+  { intros z a Lo Hi. apply all_mapped_spec. intros i Bound. apply Store. lia. }
+  destruct Slot as [E|E]; subst b; unfold aux_address; split; [constructor|split|constructor|split];
+    cbn [bytes mapped set_reg r_life slot_object]; try reflexivity; try discriminate;
+    try (apply Map; vm_compute; easy); try (rewrite Read; vm_compute; easy); vm_compute; easy.
+Qed.
+
+(** An old retained header fixes the caller's read-only bit and its
+    auxiliary address. New slots start writable with no auxiliary array. *)
+Lemma arena_heap v m (K : Z -> Prop) ro arrays : arena_history v m ->
+  (forall b obj, K b -> object_region b (m_regions m) = Some obj -> ro b = false /\ arrays b = 0) ->
+  heap_on K m ro arrays v.
+Proof.
+  intros Hist Maps. pose proof (arena_used _ _ Hist) as Used.
+  constructor.
+  2: { intros b obj d other _ _ F G Ne. destruct (Used b obj F) as (Slot & _ & E).
+       destruct (Used d other G) as (Other & _ & Eq). subst. destruct Slot, Other; cbn [slot_object r_end]; lia. }
+  all: intros b obj Keep Found; destruct (Used b obj Found) as (Slot & _ & E);
+    destruct (Maps b obj Keep Found) as [RO Arr].
+  - rewrite RO, E. exact (proj1 (arena_slot v m b Hist Slot)).
+  - subst obj. intros x Range. cbn [slot_object r_end] in Range.
+    assert (Inside : 48 <= x < 112) by (destruct Slot; lia).
+    rewrite (proj1 (arena_empty _ _ Hist x)), (proj1 (arena_storage _ _ Hist x Inside)).
+    unfold arena_byte. destruct (Z.eqb_spec x 48), (Z.eqb_spec x 80); destruct Slot; lia.
+  - subst obj. intros x Range. cbn [slot_object r_end] in Range. apply (arena_storage _ _ Hist). destruct Slot; lia.
+  - rewrite Arr. exact (proj2 (arena_slot v m b Hist Slot)).
+  - intros x [Nonzero _]. contradiction.
+  - intros a _. rewrite Arr. exact (proj2 (arena_empty _ _ Hist a)).
+Qed.
+
+Lemma bump_call v b : 128 <= reg64_at v RSP -> 128 <= reg64_at v RDI ->
+  thread_call 0 None v (bump v b).
+Proof.
+  intros Stack Thread.
+  assert (Same : forall a, 128 <= a -> word_at (bump v b) a = word_at v a).
+  { intros a Hi. apply read_at_agree. intros i Range. cbn [bump set_reg set_bytes bytes].
+    destruct (Z.eqb_spec (a+i) 8); [lia|reflexivity]. }
+  split.
+  - constructor.
+    + intros r Outside. destruct r; try reflexivity. exfalso. apply Outside. now left.
+    + intros a [Lo _]. split; [apply Same; lia|reflexivity].
+  - apply Same. unfold thread_top_frame. lia.
+Qed.
+
+Lemma arena_reserve K aligned v t : (aligned = true -> reg64_at v RDX = 16) ->
+  reserve v = Some t -> allocation_effect K arena_history aligned v t.
+Proof.
+  intros Align. unfold reserve. destruct (_ && _) eqn:Test; [|discriminate].
+  rewrite !Bool.andb_true_iff, Bool.orb_true_iff, !Z.eqb_eq, !Z.leb_le in Test.
+  destruct Test as (((Slot & Size) & Stack) & Thread). intro E. injection E as E. subst t.
+  split; [now apply bump_call|]. intros m ro arrays Hist _ Old.
+  assert (Base : reg64_at (bump v (cursor v)) RAX + 16 = cursor v).
+  { destruct Slot as [E|E]; rewrite E; reflexivity. }
+  rewrite Base, Size. assert (Req : heap_req (if aligned then reg64_at v RDX else 8) 16 = mkReq 16 16 Heap).
+  { destruct aligned; [rewrite Align by reflexivity|]; reflexivity. }
+  rewrite Req. pose proof (arena_used _ _ Hist) as Used.
+  split; [vm_compute; easy|]. split.
+  - unfold fresh. cbn [req_align req_extent]. repeat split; try (destruct Slot as [E|E]; rewrite E; vm_compute; easy).
+    + destruct (object_region (cursor v) (m_regions m)) eqn:F; [|reflexivity].
+      destruct (Used _ _ F) as (_ & Lt & _). lia.
+    + intros b obj F. destruct (Used _ _ F) as (Other & Lt & Eq). subst obj.
+      cbn [slot_object r_end]. destruct Slot, Other; lia.
+    + apply (arena_empty _ _ Hist).
+    + apply (arena_empty _ _ Hist).
+  - assert (Next : arena_history (bump v (cursor v)) (allocated m (mkReq 16 16 Heap) (cursor v))).
+    { constructor.
+      - intros x Range. cbn [bump bytes mapped set_reg set_bytes].
+        destruct (Z.eqb_spec x 8); [lia|now apply (arena_storage _ _ Hist)].
+      - exact (arena_empty _ _ Hist).
+      - intros b obj. cbn [allocated m_regions object_region r_base].
+        change (cursor (bump v (cursor v))) with (cursor v + 32).
+        destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne].
+        + subst b. intro F. injection F as F. subst obj. split; [exact Slot|]. split; [lia|reflexivity].
+        + intro F. destruct (Used _ _ F) as (Other & Lt & Eq). auto with zarith. }
+    split; [exact Next|]. apply arena_heap; [exact Next|].
+    intros b obj Keep. cbn [allocated m_regions object_region r_base]. rewrite (Z.eqb_sym b (cursor v)).
+    destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne]; [auto|].
+    intro F. destruct Keep as [Keep|Eq]; [|congruence].
+    destruct (Used _ _ F) as (Other & _ & Eq). subst obj.
+    destruct (arena_slot _ _ _ Hist Other) as [Header [_ Array]].
+    pose proof (headers_on _ _ _ _ _ Old _ _ Keep F) as OldHeader.
+    destruct (array_on _ _ _ _ _ Old _ _ Keep F) as [_ A].
+    split; [rewrite <- (readonly_flag _ _ _ _ OldHeader); exact (readonly_flag _ _ _ _ Header)|congruence].
+Qed.
+
+Theorem arena_honest : honest arena_world arena_link.
+Proof.
+  constructor; try (unfold contract; intros; discriminate).
+  - intros v _. exists v. reflexivity.
+  - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
+    split.
+    + split; [constructor; unfold kept_regs; auto|reflexivity].
+    + intros m ro arrays Hist _ Heap. auto.
+  - intros K v t _ Call. apply arena_reserve; [discriminate|exact Call].
+  - intros K v t _ Call. change ((if reg64_at v RDX =? 16 then reserve v else None) = Some t) in Call.
+    destruct (Z.eqb_spec (reg64_at v RDX) 16); [now apply arena_reserve|discriminate].
+  - intros name Report v t _ Call. unfold reporter in Report.
+    repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
+  - intros name Partial v t _ Call. unfold partial in Partial.
+    repeat destruct Partial as [E|Partial]; try contradiction; subst name; discriminate.
+Qed.
+
+(** The caller keeps its first result at frame offset sixteen while it
+    requests the second object. We check the root and both payloads so
+    the allocation obligations cannot hold merely because a call fails. *)
+Definition arena_start := mkMachine
+  (fun r => match r with RSP => 320 | RDI => 128 | RSI | RDX => 16 | _ => 0 end)
+  (fun _ => false)
+  (fun x => if x =? 8 then 64 else if x <? 128 then arena_byte x else
+    match x with 144 => 160 | 168 => 200 | 176 => 64 |
+    200 => 224 | 240 => 1 | _ => arena_byte x end) (fun _ => true).
+
+Example arena_run :
+  let first := bump arena_start 64 in let last := bump first 96 in
+  let empty := mkMem (fun _ => 0) [] (fun _ => CNone) in
+  let one := allocated empty (heap_req 8 16) 64 in let two := allocated one (heap_req 16 16) 96 in
+  arena_history arena_start empty /\
+  call_helper arena_link "filc_allocate" arena_start = Some first /\ reg64_at first RAX + 16 = 64 /\
+  call_helper arena_link poll_helper first = Some first /\
+  traced_slot first (word_at first (top first + 8)) 64 /\
+  call_helper arena_link "filc_allocate_with_alignment" first = Some last /\ reg64_at last RAX + 16 = 96 /\
+  call_helper arena_link "filc_allocate" last = None /\ arena_history last two /\
+  heap_on slot_base two (fun _ => false) (fun _ => 0) last.
+Proof.
+  intros first last empty one two.
+  assert (Start : arena_history arena_start empty).
+  { constructor; [|intros; split; reflexivity|discriminate].
+    intros x Range. split; [|reflexivity]. cbn [arena_start mkMachine bytes].
+    destruct (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
+  assert (Root : traced_slot first (word_at first (top first + 8)) 64).
+  { exists (top first), (word_at first (top first + 8)).
+    split; [apply current; vm_compute; easy|]. split; [vm_compute; easy|]. exists 0. vm_compute. easy. }
+  destruct (allocate_ok _ _ arena_honest (fun _ => False) arena_start first I eq_refl) as [_ A].
+  assert (Init : heap_on (fun _ => False) empty (fun _ => false) (fun _ => 0) arena_start).
+  { apply arena_heap; [exact Start|auto]. }
+  assert (NoRoots : rooted (fun _ => False) arena_start (word_at arena_start (top arena_start + 8)) empty).
+  { intros b obj F. contradiction. }
+  destruct (A _ _ _ Start NoRoots Init) as (_ & _ & First & H).
+  destruct (aligned_ok _ _ arena_honest (fun b => False \/ b = 64) first last I eq_refl) as [_ B].
+  assert (Roots : rooted (fun b => False \/ b = 64) first (word_at first (top first + 8)) one).
+  { intros b obj [F|E] _; [contradiction|]. subst b. now apply direct. }
+  assert (Last : arena_history last two).
+  { exact (proj1 (proj2 (proj2 (B _ _ _ First Roots H)))). }
+  split; [exact Start|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+  split; [exact Root|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+  split; [exact Last|]. apply arena_heap; [exact Last|auto].
+Qed.
+End Arena.
