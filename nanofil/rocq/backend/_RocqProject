@@ -988,4 +988,5 @@ Amd64WordEvidence.v
 Amd64WordSelection.v
 Amd64EmitEdges.v
 Amd64EmitPools.v
+Amd64EmitFrame.v
 Extract.v
