@@ -47,7 +47,7 @@ Lemma span_word k root start src off need :
   covers_word k src off need.
 Proof.
   intros Member At. exists start. split; [exact At|].
-  exists (Span root start 8 Write 1). split; [exact Member|].
+  apply direct_span, existsb_exists. exists (Span root start 8 Write 1). split; [exact Member|].
   destruct start as [r d]. cbn [covers]. rewrite gpr_eqb_refl, !Z.leb_refl.
   rewrite Z.sub_diag. now destruct need.
 Qed.
@@ -143,8 +143,8 @@ Proof.
   assert (OriginAt : address_origin (words next) (mkAddress RAX 0) = Some start).
   { change (offset_origin (known_reg (words next) RAX) 0 = Some start).
     unfold next. now rewrite offset_zero, (proj1 (learning_preserves _ _ _ _ _)). }
-  assert (Covered : existsb (covers start 8 Write 1) (claims next) = true).
-  { apply existsb_exists. exists (Span root start 8 Write 1). split; [exact Have|].
+  assert (Covered : spans_allow start 8 Write 1 (claims next) = true).
+  { apply direct_span, existsb_exists. exists (Span root start 8 Write 1). split; [exact Have|].
     destruct start. cbn [covers]. now rewrite gpr_eqb_refl, !Z.leb_refl, Z.sub_diag. }
   assert (Permit : permission a next (store_op value) = Some None).
   { enough (Ok :

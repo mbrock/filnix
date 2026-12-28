@@ -92,14 +92,15 @@ Proof.
     destruct (permission _ _ _); reflexivity.
 Qed.
 
-(** Every reported claim fails at least one of the
-    conditions needed to cover this payload operand. *)
+(** Neither a single claim nor the combination of bounds
+    and write permission covers this payload operand. *)
 Lemma no_covering_span a k op start width need al available :
   explain_permission a k op = Some (NoCoveringSpan start width need al available) ->
   exists addr,
     touches op = Operand addr width need /\ area_of addr = Payload /\
     address_origin (words k) addr = Some start /\
     al = alignment_of op /\ available = claims k /\
+    spans_allow start width need al available = false /\
     forall c, In c available -> covers start width need al c = false.
 Proof.
   unfold explain_permission. destruct (convention k op); [|discriminate].
@@ -110,11 +111,13 @@ Proof.
   intro Reason. injection Reason as <- <- <- <- <-. exists addr.
   split; [reflexivity|]. split; [exact Area|]. split; [exact OriginAt|].
   split; [reflexivity|]. split; [reflexivity|].
-  cbn [allow_origin] in Allow. destruct (existsb _ _) eqn:Any in Allow; [discriminate|].
+  cbn [allow_origin] in Allow.
+  destruct (spans_allow _ _ _ _ _) eqn:Any in Allow; [discriminate|].
+  split; [exact Any|].
   intros c Member. apply Bool.not_true_is_false. intro Covered.
   assert (SomeClaim : existsb (covers (Origin reg d) n r (alignment_of op)) (claims k) = true).
   { apply existsb_exists. exists c. auto. }
-  congruence.
+  apply direct_span in SomeClaim. congruence.
 Qed.
 
 (** ## The transfer at the reported line

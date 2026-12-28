@@ -83,7 +83,7 @@ Proof.
     end = Some None).
   rewrite offset_zero. unfold byte_covered.
   destruct (byte_origin pre d) as [[r off]|]; [|discriminate].
-  intro Covered. cbn [allow_origin propagate claims]. now rewrite Covered.
+  intro Covered. apply direct_span in Covered. cbn [allow_origin propagate claims]. now rewrite Covered.
 Qed.
 
 Local Lemma address_valid a w rt hs entry code pc pre d :

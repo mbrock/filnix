@@ -51,7 +51,8 @@ Proof.
     change ((-2147483648 <=? displacement m) && (displacement m <? 2147483648) = true)%Z.
     rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia.
   - exists (Origin RDX (displacement m)). rewrite Address.
-    split; [reflexivity|]. exists (write_span n). split; [exact Permission|].
+    split; [reflexivity|]. apply direct_span, existsb_exists.
+    exists (write_span n). split; [exact Permission|].
     destruct Good as [Lo Hi]. cbn [write_span covers]. rewrite !Z.mod_1_r.
     destruct (direction m); rewrite !andb_true_iff, !Z.leb_le; intuition lia.
   - split; [exact Scratch|]. intro. now apply Volatile.

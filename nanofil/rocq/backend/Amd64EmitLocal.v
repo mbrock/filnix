@@ -59,8 +59,8 @@ Proof.
   - destruct need; cbn [allow_header]; [|discriminate].
     destruct (known_root (claims small) r) eqn:Known; [|discriminate].
     unfold known_root in *. rewrite (keep_witness _ _ _ More Known). trivial.
-  - destruct (existsb _ (claims small)) eqn:Found; [|discriminate].
-    rewrite (keep_witness _ _ _ More Found). trivial.
+  - destruct (spans_allow _ _ _ _ (claims small)) eqn:Found; [|discriminate].
+    rewrite (spans_allow_more _ _ _ _ _ _ More Found). trivial.
 Qed.
 
 Lemma permit_more a small large op stack :

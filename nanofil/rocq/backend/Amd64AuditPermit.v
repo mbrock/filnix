@@ -16,6 +16,7 @@ From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine
   Amd64AuditClaims Amd64NativeRenew Amd64AuditFindGuard Amd64LoopAttempt
   Amd64AuditSpans Amd64AuditEffect Amd64AuditDecode
   Amd64AuditAccess Amd64AuditRegisters.
+From Backend Require Export Amd64AuditWriteAccess.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -73,7 +74,7 @@ Definition allow_origin a k area start width need alignment : option (option Z) 
   | Header =>
       if allow_header k r d width need then Some None else None
   | Payload =>
-      if existsb (covers start width need alignment) (claims k) then Some None else None
+      if spans_allow start width need alignment (claims k) then Some None else None
   end.
 
 Definition check_operand a k op addr n need :=
@@ -150,10 +151,8 @@ Proof.
     destruct HeaderTest as (((Known & Lo) & Positive) & Hi).
     split; [exact (header_allowed _ _ _ _ _ _ Layout Claims Known Lo Positive Hi)|].
     split; discriminate.
-  - destruct (existsb _ _) eqn:Found; [|discriminate]. injection Test as <-.
-    apply existsb_exists in Found as (c & Member & Check).
-    rewrite Forall_forall in Claims.
-    pose proof (covers_sound _ _ _ _ _ _ _ Layout (Claims _ Member) Check) as PayloadOk.
+  - destruct (spans_allow _ _ _ _ _) eqn:Found; [|discriminate]. injection Test as <-.
+    pose proof (spans_allow_sound _ _ _ _ _ _ _ Layout Claims Found) as PayloadOk.
     split; [eapply payload_allowed; exact PayloadOk|]. split; [auto|].
     intros _. exact (payload_apart _ _ _ _ _ _ Layout PayloadOk).
 Qed.

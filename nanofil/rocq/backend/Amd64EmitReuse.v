@@ -95,7 +95,7 @@ Qed.
 
 Definition covers_word k src off need :=
   exists start, offset_origin (known_reg (words k) (home_register src)) off = Some start /\
-    exists c, In c (claims k) /\ covers start 8 need 1 c = true.
+    spans_allow start 8 need 1 (claims k) = true.
 
 Definition after_address a code cx pc k src off :=
   propagate (address_op src off) None (learn a code pc cx k).
@@ -105,7 +105,7 @@ Lemma reuse_permission a code cx pc k src off need home :
   permission a (learn a code (S pc) cx (after_address a code cx pc k src off))
     (data_op need home) = Some None.
 Proof.
-  intros (start & Address & c & Member & Span).
+  intros (start & Address & Span).
   destruct (learning_preserves a code pc cx k) as [First Keep].
   set (mid := after_address a code cx pc k src off).
   destruct (learning_preserves a code (S pc) cx mid) as [Second More].
@@ -115,8 +115,8 @@ Proof.
     change (offset_origin (offset_origin
       (known_reg (words (learn a code pc cx k)) (home_register src)) off) 0 = Some start).
     now rewrite offset_zero, First. }
-  assert (Covered : existsb (covers start 8 need 1) (claims facts) = true).
-  { apply existsb_exists. exists c. split; [apply More, Keep|]; assumption. }
+  assert (Covered : spans_allow start 8 need 1 (claims facts) = true).
+  { eapply spans_allow_more; [|exact Span]. intros c Member. apply More, Keep. exact Member. }
   enough (Permit :
     (match address_origin (words facts) (mkAddress RAX 0) with
      | Some p => allow_origin a facts Payload p 8 need 1

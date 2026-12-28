@@ -22,8 +22,8 @@ Local Open Scope Z_scope.
 Local Open Scope nat_scope.
 
 Definition authorized_rax k width need :=
-  exists start c, known_reg (words k) RAX = Some start /\
-    In c (claims k) /\ covers start width need 1 c = true.
+  exists start, known_reg (words k) RAX = Some start /\
+    spans_allow start width need 1 (claims k) = true.
 
 Lemma rax_permission a k op width need :
   convention k op = true ->
@@ -32,9 +32,7 @@ Lemma rax_permission a k op width need :
   authorized_rax k width need ->
   permission a k op = Some None.
 Proof.
-  intros Conv Touch Align (start & c & Address & Member & Span).
-  assert (Accept : existsb (covers start width need 1) (claims k) = true).
-  { apply existsb_exists. now exists c. }
+  intros Conv Touch Align (start & Address & Accept).
   unfold permission. rewrite Conv, Touch. unfold check_operand, address_origin.
   cbn [address_base address_displacement]. rewrite offset_zero, Address, Align.
   destruct start. cbn [area_of allow_origin]. now rewrite Accept.
@@ -48,8 +46,9 @@ Lemma span_interval k root src lo n al d width r need :
   authorized_rax k width need.
 Proof.
   intros Address Member (Lo & Hi & Pos) Rights.
-  exists (Origin src d), (Span root (Origin src lo) n r al).
-  split; [exact Address|]. split; [assumption|].
+  exists (Origin src d). split; [exact Address|].
+  apply direct_span, existsb_exists. exists (Span root (Origin src lo) n r al).
+  split; [exact Member|].
   cbn [covers]. rewrite gpr_eqb_refl, !Z.mod_1_r, Rights.
   rewrite !andb_true_iff, !Z.leb_le, !Z.ltb_lt. intuition lia.
 Qed.

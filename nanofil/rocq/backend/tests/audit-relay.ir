@@ -1,0 +1,12 @@
+func(copy_loop, export, void, [param(p, tmp(p)), param(l, tmp(count))], [
+    block(entry, [], [], goto(loop)),
+    block(loop, [phi(tmp(i), l, [entry-tmp(count), loop-tmp(next)])], [
+        let(tmp(y), l, load(l), [tmp(p)]),
+        let(tmp(a), p, add, [tmp(p), const(1)]),
+        store(l, tmp(y), tmp(a)),
+        store(l, tmp(y), tmp(p)),
+        let(tmp(next), l, sub, [tmp(i), const(1)]),
+        let(tmp(more), w, cmp(ne, l), [tmp(next), const(0)])
+    ], branch(tmp(more), loop, exit)),
+    block(exit, [], [], ret)
+]).

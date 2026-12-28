@@ -152,7 +152,7 @@ Proof.
           - vm_compute. reflexivity.
           - reflexivity.
           - exists (Origin RDX 0). split; [vm_compute; reflexivity|].
-            exists (Span RCX (Origin RDX 0) 8 Write 1).
+            apply direct_span, existsb_exists. exists (Span RCX (Origin RDX 0) 8 Write 1).
             split; [vm_compute; now left|destruct need; reflexivity].
           - split; [|intro]; vm_compute; reflexivity. }
         constructor; [exact (Pair 0%Z Read)|].

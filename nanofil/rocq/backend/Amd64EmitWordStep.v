@@ -53,8 +53,7 @@ Lemma middle_authorized k src off need :
   covers_word k src off need ->
   authorized_rax (word_middle k src off) 8 need.
 Proof.
-  intros (o & Here & c & Member & Span).
-  exists o,c. split; [exact Here|now split].
+  intros (o & Here & Span). exists o. split; [exact Here|exact Span].
 Qed.
 
 Lemma middle_explained a code cx pc pre k src off :

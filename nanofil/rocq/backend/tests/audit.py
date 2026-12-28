@@ -234,12 +234,28 @@ def ir_hints():
     print("Both branch targets use checked IR hints. Refusal still withholds the entire module.")
 
 
+def relay():
+    # The last store takes its bounds from the read and its write
+    # permission from a different address through the same capability.
+    source = (HERE / "audit-relay.ir").read_bytes()
+    for delta, side in ((1, "upper"), (-1, "lower")):
+        shifted = source.replace(b"p), const(1)", f"p), const({delta})".encode())
+        report = accepted(shifted, "combined")
+        assert [(a["block"], a["instruction"], a["reason"]) for a in report["accesses"]] == [
+            (1, 1, "check"), (1, 4, side), (1, 5, "reused")
+        ]
+        [last] = report["accesses"][2:]
+        assert last["lines"] == ["\tleaq (%rbx), %rax\n", "\tmovq %r10, (%rax)\n"]
+    print("The last store uses bounds and write permission from separate checks.")
+
+
 def main():
     calls_and_getters()
     allocation_witnesses()
     known_branch()
     ir_hints()
     arithmetic()
+    relay()
     read = HERE / "read-back.ir"
     loop = HERE / "count-down.ir"
     extended = HERE / "x87.ir"
