@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditCompiler
   Amd64AllocatedHome Amd64StaticUsesLines Amd64File Located Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectFlight SelectDriver SelectInv SelectCompare
-  Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet Amd64EmitEffective Amd64EmitStack.
+  Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet Amd64EmitEffective Amd64EmitStack SelectSpill.
 From Backend Require RegsProof Amd64EmitOperand.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -38,13 +38,13 @@ Definition sum_line half dst x y lines :=
     local_call code (Ins op (Some suf) args) = None /\
     register_line a (Ins op (Some suf) args) effect /\
     forall h u, let z := width half in
-      let v := set_reg S64 (home_register dst) (wrap z (get_reg z (home_register x) u + source_value z y u)) u in
+      let v := set_reg S64 (target_reg dst) (wrap z (get_reg z (home_register x) u + source_value z y u)) u in
       effect h u = v \/ exists flags, effect h u = set_flags h flags v.
 
 Lemma inplace half dst arg src :
   audit_decode (ins "add" (class_suffix half) [arg;reg (hreg_at dst half)]) =
     Some (Ordinary (IBinary BAdd (width half) src (home_register dst))) ->
-  sum_line half dst dst src [ins "add" (class_suffix half) [arg;reg (hreg_at dst half)]].
+  sum_line half (Some dst) dst src [ins "add" (class_suffix half) [arg;reg (hreg_at dst half)]].
 Proof.
   intro Decode. set (z := width half). set (r := home_register dst).
   exists "add",(class_suffix half),[arg;reg (hreg_at dst half)],
@@ -59,23 +59,25 @@ Qed.
 Lemma low_sum x y : wrap S32 (wrap S64 x + y) = wrap S32 (x + y).
 Proof. rewrite <- (wrap_add_l S32 (wrap S64 x)), wrap_narrower, wrap_add_l by (cbn; lia). reflexivity. Qed.
 
+Definition destination dst (half : bool) := if half then target_low dst else target_full dst.
+
 Lemma addr_line half dst x iv : fits_signed S32 iv = true ->
-  sum_line half dst x (SImm iv) [ins "lea" (class_suffix half) [Layout.mem iv (hreg64 x);reg (hreg_at dst half)]].
+  sum_line half dst x (SImm iv) [ins "lea" (class_suffix half) [Layout.mem iv (hreg64 x);reg (destination dst half)]].
 Proof.
   intro Fits. set (addr := mkAddress (home_register x) iv).
-  exists "lea",(class_suffix half),[Layout.mem iv (hreg64 x);reg (hreg_at dst half)],
-    (fun _ u => set_reg (width half) (home_register dst) (effective_address addr u) u).
+  exists "lea",(class_suffix half),[Layout.mem iv (hreg64 x);reg (destination dst half)],
+    (fun _ u => set_reg (width half) (target_reg dst) (effective_address addr u) u).
   split; [reflexivity|]. split; [reflexivity|]. split.
   - destruct half.
-    + apply ordinary_register with (i:=ILea32 addr (home_register dst)); try reflexivity.
-      unfold addr. destruct x,dst; lazy -[fits_signed]; now rewrite Fits.
-    + assert (D : audit_decode (ins "lea" "q" [Layout.mem iv (hreg64 x);reg (hreg64 dst)]) =
-        Some (Lea addr (home_register dst))).
-      { unfold addr. destruct x,dst; lazy -[fits_signed]; now rewrite Fits. }
-      change (audit_decode (Ins "lea" (Some (class_suffix false)) [Layout.mem iv (hreg64 x);reg (hreg_at dst false)]) =
-        Some (Lea addr (home_register dst))) in D.
+    + apply ordinary_register with (i:=ILea32 addr (target_reg dst)); try reflexivity.
+      unfold addr. destruct dst as [r|]; [destruct r|]; destruct x; lazy -[fits_signed]; now rewrite Fits.
+    + assert (D : audit_decode (ins "lea" "q" [Layout.mem iv (hreg64 x);reg (target_full dst)]) =
+        Some (Lea addr (target_reg dst))).
+      { unfold addr. destruct dst as [r|]; [destruct r|]; destruct x; lazy -[fits_signed]; now rewrite Fits. }
+      change (audit_decode (Ins "lea" (Some (class_suffix false)) [Layout.mem iv (hreg64 x);reg (destination dst false)]) =
+        Some (Lea addr (target_reg dst))) in D.
       split.
-      * intros. exists (Basic (Lea addr (home_register dst))). split.
+      * intros. exists (Basic (Lea addr (target_reg dst))). split.
         -- unfold file_decode. cbn [ins local_call extra_decode helper_form]. now rewrite D.
         -- intros p n need T. rewrite file_attempted_basic in T. discriminate.
       * intros h pc u. split; [|reflexivity]. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
@@ -87,25 +89,26 @@ Qed.
 
 Lemma index_line half dst x y :
   sum_line half dst x (SReg (home_register y)) [ins "lea" (class_suffix half)
-    [mem_index 0 (hreg64 x) (hreg64 y);reg (hreg_at dst half)]].
+    [mem_index 0 (hreg64 x) (hreg64 y);reg (destination dst half)]].
 Proof.
   set (addr := mkAddress (home_register x) 0).
-  exists "lea",(class_suffix half),[mem_index 0 (hreg64 x) (hreg64 y);reg (hreg_at dst half)],
-    (fun _ u => set_reg (width half) (home_register dst)
+  exists "lea",(class_suffix half),[mem_index 0 (hreg64 x) (hreg64 y);reg (destination dst half)],
+    (fun _ u => set_reg (width half) (target_reg dst)
       (if half then effective_address addr u + get_reg S64 (home_register y) u else indexed_target addr (home_register y) u) u).
   split; [reflexivity|]. split; [reflexivity|]. split.
   - pose proof (home_spelling x) as X. pose proof (home_spelling y) as Y. unfold spells in X,Y.
     destruct half.
-    + apply ordinary_register with (i:=ILeaIndex32 addr (home_register y) (home_register dst)); try reflexivity.
-      unfold addr. lazy -[register gpr_eqb hreg64 hreg32 home_register].
-      now rewrite X,Y,Amd64EmitOperand.low_spelling,index_ok.
+    + apply ordinary_register with (i:=ILeaIndex32 addr (home_register y) (target_reg dst)); try reflexivity.
+      assert (D : register (target_low dst) = Some (S32,target_reg dst)) by (destruct dst as [r|]; [destruct r|]; reflexivity).
+      unfold addr. lazy -[register gpr_eqb hreg64 target_low target_reg home_register].
+      now rewrite X,Y,D,index_ok.
     + assert (D : audit_decode (Ins "lea" (Some (class_suffix false))
-        [mem_index 0 (hreg64 x) (hreg64 y);reg (hreg_at dst false)]) =
-        Some (IndexedLea addr (home_register y) (home_register dst))).
-      { pose proof (home_spelling dst) as D. unfold spells in D.
-        unfold addr. lazy -[register gpr_eqb hreg64 home_register]. now rewrite X,Y,D,index_ok. }
+        [mem_index 0 (hreg64 x) (hreg64 y);reg (destination dst false)]) =
+        Some (IndexedLea addr (home_register y) (target_reg dst))).
+      { assert (D : register (target_full dst) = Some (S64,target_reg dst)) by (destruct dst as [r|]; [destruct r|]; reflexivity).
+        unfold addr. lazy -[register gpr_eqb hreg64 target_full target_reg home_register]. now rewrite X,Y,D,index_ok. }
       split.
-      * intros. exists (Basic (IndexedLea addr (home_register y) (home_register dst))). split.
+      * intros. exists (Basic (IndexedLea addr (home_register y) (target_reg dst))). split.
         -- unfold file_decode. cbn [ins local_call extra_decode helper_form]. now rewrite D.
         -- intros p n need T. rewrite file_attempted_basic in T. discriminate.
       * intros h pc u. split; [|reflexivity]. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
@@ -120,7 +123,7 @@ Qed.
 Lemma add_lines rc d b idx half n y x dst arg src :
   nm_find n (rc_reg rc) = Some x -> nm_find d (rc_reg rc) = Some dst ->
   rhs rc half y = Some (arg,src) -> (match src with SImm iv => negb (iv =? 0) | _ => true end) = true ->
-  sum_line half dst x src (reinst_lines rc b (EPlain idx (PInst (FPlain (Let d (int_class half) Add [Tmp n;y]))))).
+  sum_line half (Some dst) x src (reinst_lines rc b (EPlain idx (PInst (FPlain (Let d (int_class half) Add [Tmp n;y]))))).
 Proof.
   intros X D Y Nonzero.
   replace (reinst_lines _ _ _) with (radd_into rc half (Tmp n) y (Some dst) (hreg64 dst) (hreg32 dst))

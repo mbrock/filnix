@@ -1200,6 +1200,7 @@ SelectScratch.v
 SelectCount.v
 SelectDivide.v
 SelectMemoryALU.v
+SelectThree.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v

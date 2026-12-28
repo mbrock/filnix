@@ -67,19 +67,21 @@ Definition check_rhs rc half t x y dst right :=
       | Some iv => direct (imm iv) (SImm iv) | None => false end
   end.
 
-Definition accepts rc d half t x y := has_location rc d &&
+Definition accepts (check : rctx -> bool -> math -> value -> value -> option hreg -> input -> input -> bool)
+  rc d half t x y := has_location rc d &&
   match locate rc x,locate rc y with
-  | Some _,Some right_src => check_rhs rc half t x y (nm_find d (rc_reg rc)) right_src
+  | Some left_src,Some right_src => check rc half t x y (nm_find d (rc_reg rc)) left_src right_src
   | _,_ => false end.
-Definition spill_ok rc d k o args := match k,math_op o with
+Definition spill_ok check rc d k o args := match k,math_op o with
   | (W|L),Some t => let half := match k with W => true | _ => false end in
     match t,args with
-    | Calc Opposite,[x] => accepts rc d half t x (Const 0)
+    | Calc Opposite,[x] => accepts check rc d half t x (Const 0)
     | Calc Opposite,_ => false
-    | _,[x;y] => accepts rc d half t x y
+    | _,[x;y] => accepts check rc d half t x y
     | _,_ => false end
   | _,_ => false end.
-Definition fam_spill := let_family spill_ok.
+Definition direct rc half t x y dst (_ : input) := check_rhs rc half t x y dst.
+Definition fam_spill := let_family (spill_ok direct).
 
 Lemma check_sound rc half t x y dst args i : check_line rc half t x y dst args i = true ->
   core rc half t x y dst = rload_into rc x half (target_full dst) (target_low dst) ++ [ending t half dst args] /\
@@ -160,15 +162,15 @@ Proof.
 Qed.
 End Run.
 
-Lemma spill_shape rc d k o args : spill_ok rc d k o args = true ->
+Lemma spill_shape check rc d k o args : spill_ok check rc d k o args = true ->
   exists half t x y lhs rhs, k = int_class half /\ o = operator t /\ args = arguments t x y /\
     (t = Calc Opposite -> y = Const 0) /\ has_location rc d = true /\ locate rc x = Some lhs /\
-    locate rc y = Some rhs /\ check_rhs rc half t x y (nm_find d (rc_reg rc)) rhs = true.
+    locate rc y = Some rhs /\ check rc half t x y (nm_find d (rc_reg rc)) lhs rhs = true.
 Proof.
   unfold spill_ok. destruct (math_op o) as [t|] eqn:Op; [|destruct k; discriminate].
   assert (o = operator t) as -> by (destruct o; inversion Op; reflexivity).
   intro Accepted. assert (Shape : exists half x y, k = int_class half /\ args = arguments t x y /\
-    (t = Calc Opposite -> y = Const 0) /\ accepts rc d half t x y = true).
+    (t = Calc Opposite -> y = Const 0) /\ accepts check rc d half t x y = true).
   2: { destruct Shape as (half & x & y & -> & -> & Unary & Ok). unfold accepts in Ok.
        apply andb_true_iff in Ok as [Home Ok]. destruct (locate rc x) as [p|] eqn:X; try discriminate.
        destruct (locate rc y) as [q|] eqn:Y; try discriminate. exists half,t,x,y,p,q. auto 10. }
@@ -204,36 +206,53 @@ Proof.
     end; repeat constructor.
 Qed.
 
-Theorem run_spill w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Lemma run_arithmetic w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs check :
+  (forall rc half t x y dst p q, check rc half t x y dst p q = true ->
+    core rc half t x y dst <> [] /\ Forall (fun line => local_call (output_lines outputs) line = None) (core rc half t x y dst)) ->
+  (forall c lo l rc half t x y dst p q u, locate rc x = Some p -> locate rc y = Some q ->
+    (t = Calc Opposite -> y = Const 0) -> allowed rc c (lc_mem l) u (width half) p ->
+    allowed rc c (lc_mem l) u (width half) q -> check rc half t x y dst p q = true ->
+    trace a c lo l (core rc half t x y dst) u (delivered u (target_reg dst)
+      (result_of t (width half) (read_input (width half) p u) (read_input (width half) q u)))) ->
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs fam_spill.
+  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs (let_family (spill_ok check)).
 Proof.
-  intros V Plain Keep Built Typed Slots. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed Slots).
+  intros Form Run V Plain Keep Built Typed Slots. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed Slots).
   - intros item ord eb off idx d k o args Act Ok.
-    destruct (spill_shape _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & _ & _ & _ & _ & Check).
+    destruct (spill_shape check _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & _ & _ & _ & _ & Check).
     split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,spill_lines. apply Forall_app. split.
-    + exact (proj2 (spill_form _ _ _ _ _ _ _ _ Check)).
+    + exact (proj2 (Form _ _ _ _ _ _ _ _ Check)).
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
   - intros c pl rc idx f st locals b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
-    destruct (spill_shape _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & Unary & Loc & X & Y & Check).
+    destruct (spill_shape check _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & Unary & Loc & X & Y & Check).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
     destruct (operand_value rc x p ge pm st c m u half X) as [Left A].
     { intros n ->. destruct t as [|[]],half; (eapply Input; [reflexivity|now left|exact K]). }
     destruct (operand_value rc y q ge pm st c m u half Y) as [Right B].
     { intros n ->. destruct t as [|[]],half; try (specialize (Unary eq_refl); discriminate);
         (eapply Input; [reflexivity|right; now left|exact K]). }
-    pose proof (proj1 (spill_form (output_lines outputs) _ _ _ _ _ _ _ Check)) as Nonempty.
+    pose proof (proj1 (Form _ _ _ _ _ _ _ _ Check)) as Nonempty.
     cbn zeta. rewrite spill_lines. split; [intro E; apply app_eq_nil in E; exact (Nonempty (proj1 E))|].
     refine (finish_trace md c a ge pl rc f st locals b locs rest j m fuel d (int_class half) _ _ u _ _
       Skip Plan Context K Member Unique (Home Loc) _ _ Nonempty
-      (spill_trace a c lo (cursor f st locals [] b (Let d (int_class half) (operator t) (arguments t x y)::locs ++ rest) j m fuel)
+      (Run c lo (cursor f st locals [] b (Let d (int_class half) (operator t) (arguments t x y)::locs ++ rest) j m fuel)
         rc half t x y _ p q u X Y Unary Left Right Check)).
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity).
       apply result_range; apply input_range.
     + unfold pm,lo in *. destruct t as [|[]],half;
         cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,?B; reflexivity.
+Qed.
+
+Theorem run_spill w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs fam_spill.
+Proof.
+  apply (run_arithmetic w md outputs a ge hs direct (fun rc half t x y dst _ q =>
+    spill_form _ rc half t x y dst q) (spill_trace a)).
 Qed.
 
 Module SpillExample.
