@@ -41,6 +41,8 @@ RegsLivePaths.v
 RegsColorChoice.v
 RegsColorSafe.v
 RegsCandidates.v
+RegsIntervalPoints.v
+RegsIntervalScan.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
