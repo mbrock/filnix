@@ -202,7 +202,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64BufferReport Amd64BufferImage Amd64MoveWalk Amd64MovesRun Amd64EmitAttempts \
   Amd64MovesFault Amd64BufferModule Amd64MovesLowering Amd64BufferExample \
   Amd64MovesExample Amd64Overlay Amd64OverlayValid Amd64OverlayInsert Amd64OverlayPrepare \
-  Amd64OverlayPipeline
+  Amd64OverlayPipeline Amd64OverlayNames Amd64OverlayReuse
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

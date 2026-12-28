@@ -808,4 +808,6 @@ Amd64OverlayValid.v
 Amd64OverlayInsert.v
 Amd64OverlayPrepare.v
 Amd64OverlayPipeline.v
+Amd64OverlayNames.v
+Amd64OverlayReuse.v
 Extract.v
