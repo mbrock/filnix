@@ -905,4 +905,9 @@ Amd64CopyIR.v
 Amd64EmitPrepared.v
 Amd64EmitPrivate.v
 Amd64EmitResume.v
+Amd64CopyCaller.v
+Amd64CopyPositions.v
+Amd64CopyStart.v
+Amd64CopyBranch.v
+Amd64CopyDenied.v
 Extract.v

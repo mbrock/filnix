@@ -47,8 +47,8 @@ Proof.
   end.
 Qed.
 
-Lemma guard_quiet n :
-  0 < n < 2 ^ 31 -> Forall quiet_line (buffer_guard n).
+Lemma buffer_guard_quiet cx n :
+  0 < n < 2 ^ 31 -> Forall quiet_line (access_check cx (patch_kind n)).
 Proof.
   intro Size. repeat constructor; intro v; try reflexivity.
   assert (Decode : audit_decode (ins "sub" "q" [imm n; reg "rdx"]) =
@@ -62,6 +62,25 @@ Proof.
 Qed.
 
 
+Lemma guard_quiet n :
+  0 < n < 2 ^ 31 -> Forall quiet_line (buffer_guard n).
+Proof. exact (buffer_guard_quiet patch_cx n). Qed.
+
+Lemma buffer_guard_decides a cx n w u :
+  0 < n < 2 ^ 31 -> well_placed a w -> In RCX (root_registers a) ->
+  intact a w u ->
+  get_reg S64 RAX u = buffer_base w ->
+  get_reg S64 RCX u = root_word w RCX ->
+  exists pass, access_decision (buffer_check n w) = Some pass /\
+    decides (access_check cx (patch_kind n)) u (check_fail_label cx (patch_kind n)) pass.
+Proof.
+  intros Size Layout Root Safe Addr Lower.
+  pose proof (headers_at_operand _ _ _ _ _ _ (intact_headers _ _ _ Layout Safe)
+    (entry_roots _ _ Layout RCX Root) eq_refl eq_refl Lower) as Input.
+  refine (guard_decides cx u _ _ _ _ None n Write 1 _ Input Addr Lower I).
+  unfold supported_check. lia.
+Qed.
+
 Lemma buffer_decides n w u :
   0 < n < 2 ^ 31 -> well_placed patch_bounds_abi w ->
   holds_all patch_bounds_abi w patch_ready u ->
@@ -69,12 +88,8 @@ Lemma buffer_decides n w u :
     decides (buffer_guard n) u (patch_failure n) pass.
 Proof.
   intros Size Layout Known.
-  pose proof (known_input _ _ _ _ RAX RDX Known eq_refl) as Addr.
-  pose proof (known_input _ _ _ _ RCX RCX Known eq_refl) as Lower.
-  pose proof (headers_at_operand _ _ _ _ _ _ (intact_headers _ _ _ Layout (proj1 Known))
-    (entry_roots _ _ Layout RCX (or_introl eq_refl)) eq_refl eq_refl Lower) as Input.
-  refine (guard_decides patch_cx u _ _ _ _ None n Write 1 _ Input Addr Lower I).
-  unfold supported_check. lia.
+  exact (buffer_guard_decides _ patch_cx _ _ _ Size Layout (or_introl eq_refl) (proj1 Known)
+    (known_input _ _ _ _ RAX RDX Known eq_refl) (known_input _ _ _ _ RCX RCX Known eq_refl)).
 Qed.
 
 Lemma ready_registers w u v :
