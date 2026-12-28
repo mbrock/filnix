@@ -307,6 +307,55 @@ writes three words and reads all three back. The report names the
 `allocation` contract and shows one check followed by five uses
 of the same permission.
 
+### Can the compiler supply the proof?
+
+Yes. The ordinary backend can produce a table of facts that
+justifies its own output. For [these instructions](lowering.md#what-can-i-change-without-changing-the-proof)
+Rocq proves that the table will pass. The test runs on the final
+IR after the selected check optimizations.
+
+Try a loop that checks a four-byte read before an eight-byte
+store. Each trip [needs only the upper bound](lowering.md#why-does-the-loop-test-only-one-bound)
+and the object flags. Run these commands from the repository root.
+
+```sh
+out=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-backend.backendBuild)
+backend="$out/bin/nanofil-backend"
+work=$(mktemp -d)
+tests=nanofil/rocq/backend/tests
+ir="$tests/certified-half.ir"
+"$backend" audit-report --checks=combined "$ir" || test "$?" = 4
+"$backend" certify-report --recheck --checks=combined "$ir"
+"$backend" compile-allocated --checks=combined "$ir" > "$work/ordinary.s"
+"$backend" compile-certified --checks=combined "$ir" > "$work/certified.s"
+cmp "$work/ordinary.s" "$work/certified.s"
+```
+
+The first report says `no-covering-span`. The second shows
+`"reason":"upper"` at the store. With `--recheck` the compiler
+builds the table and runs the checker on its assembly. Without
+the flag it can skip both steps. Rocq proves that
+[replay leaves the decision unchanged](../rocq/backend/Amd64WordReport.v#recheck_no_change)
+and that [success gives the ordinary assembly and memory safety](../rocq/backend/Amd64WordReport.v#report_words_safe)
+under the caller and runtime contracts. The runtime checks still run.
+
+If a function falls outside the proof, `compile-certified`
+returns status 4 and prints no assembly. The report gives the
+first failing item, counting from zero and including data and
+declarations. Try `"$tests/certified-graph.ir"` for a file
+with a branch, a join, a polling loop and spills.
+
+```sh
+python3 "$tests/certified-coverage.py" --backend "$backend" --json "$work/certified.json"
+python3 "$tests/certified-coverage.py" --emit 3 > "$work/example.ir"
+```
+
+The first command compares the ordinary and certified compilers
+with and without replay. It reports generated graphs and existing
+IR fixtures separately. The generator chooses instructions in
+the proof. The fixtures include invalid IR and instructions
+outside the proof.
+
 ### How much code does the checker accept?
 
 Run these surveys from the repository root with the two compilers

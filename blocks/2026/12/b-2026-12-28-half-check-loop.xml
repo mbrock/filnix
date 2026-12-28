@@ -1,0 +1,12 @@
+<block id="b-2026-12-28-half-check-loop" kind="milestone" actor="Codex" created="2026-12-28T10:29:47Z">
+  <title>The compiler can explain a missing comparison at a loop header</title>
+  <about path="nanofil/rocq/backend/Amd64EmitPast.v" symbol="half_history"/>
+  <about path="nanofil/rocq/backend/Amd64WordReport.v" symbol="report_words_safe"/>
+  <about path="nanofil/docs/gallina-backend.md"/>
+  <tag name="formal"/>
+  <p>A loop stores eight bytes through a pointer that passed a four-byte read check. Each trip tests the upper bound and object flags. The assembly audit loses track of the lower bound. The compiler can recover it from the proof name in the IR.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend">
+    <p>The proof for graphs of word loads and stores now covers partial checks. It accounts for every incoming edge, including the edge back from a runtime poll under its contract.</p>
+  </claim>
+  <p>Try <c>certify-report --recheck --checks=combined</c> on <c>nanofil/rocq/backend/tests/certified-half.ir</c>. Rocq proves that replaying the table leaves the compiler’s decision unchanged.</p>
+</block>

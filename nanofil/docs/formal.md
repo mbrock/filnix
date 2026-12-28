@@ -16,6 +16,8 @@ enforces that rule?
   and that every fast entry respects the caller’s permissions.
   This proof covers one pointer argument and 64-bit loads and stores.
   It allows loops and joins without phi nodes.
+  [Try the compiler on a loop](gallina-backend.md#can-the-compiler-supply-the-proof)
+  where an earlier check saves a comparison on every trip.
 - **The audited C compiler can check an individual compilation.**
   If the [extra check](../rocq/backend/Amd64AuditSafety.v) accepts the
   assembly, every modeled memory access from a typed function entry

@@ -17,8 +17,8 @@ eight. The value there decides whether to go round again.
 
 Why can the load at the join skip its check? Both paths entered with
 permission for the same buffer. Both kept the address available.
-A runtime poll on the way back to the top costs us that permission.
-Every path through the loop must establish it again.
+The IR validator drops this permission at the poll on the way
+back to the top. In this example each trip establishes it again.
 
 | Change | What happens? |
 | --- | --- |
@@ -35,6 +35,35 @@ at the pointer, consume a check, load or store 64-bit words, branch
 on a temporary, jump, poll and return. It can have any control flow
 the validator accepts. It has no phi nodes. A [size bound](../rocq/backend/Amd64WordBudget.v#fits_budget)
 keeps the stack offsets encodable.
+
+## Why does the loop test only one bound?
+
+Before a loop, check that we may read four bytes at `p`. Inside
+the loop, store eight bytes at `p`. The first check tells us that
+`p` starts inside the object. It tells us nothing about byte seven
+or whether the object takes writes. Each trip tests the upper
+bound and the flags for a freed or read-only object.
+
+How can the compiler leave out the lower comparison even on a
+trip through the runtime poll? The IR validator clears the list
+of permissions a raw access can use directly. A **half check**
+can still name a check made earlier on every path. We
+[follow that name](../rocq/backend/Amd64EmitPast.v#half_history)
+through the graph before the emitter erases it. The
+[native proof](../rocq/backend/Amd64WordAddress.v#check_address)
+uses the earlier range to justify just the missing comparison.
+It assumes a returning poll respects the
+[runtime contract](../rocq/backend/Amd64AuditCheck.v#poll_contract).
+
+[Try both checks on the same loop](gallina-backend.md#can-the-compiler-supply-the-proof).
+The standalone audit loses track of the range at the loop header.
+The compiler supplies it in the table for the header. The checker
+verifies the edge from the first check and the edge back from the
+poll. That covers any number of trips.
+
+A `Renew` in the optimized IR works differently. The emitter
+[expands it](../rocq/backend/Amd64EmitExpand.v) into a full bounds
+check. We account for the comparisons that actually run.
 
 ## When must the compiler produce code?
 
