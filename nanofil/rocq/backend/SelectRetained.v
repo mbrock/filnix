@@ -30,6 +30,7 @@ Record retained_on w md c l v K ro arrays : Prop := {
   caches_at : caches_apart (call_machine c) (lock_state w (bytes v) (tls (call_machine c)));
   objects_at : private_heap (call_machine c) K (lc_mem l) ro arrays v;
   data_at : cache_state w K (lc_mem l) ro v;
+  metadata_at : metadata_apart w K (lc_mem l) arrays;
   needed_at : demands K md l
 }.
 
@@ -104,7 +105,7 @@ Theorem retained_entry w md c fr st fuel : SelectRuntime.ready w md c ->
 Proof.
   intros Ready Frame pm Load Seed.
   destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine &
-    (_ & (K & Heap & _ & (_ & _ & _ & Args & _) & Data) & _) & _)] _].
+    (_ & (K & Heap & _ & (_ & _ & _ & Args & _) & Data & _ & Meta) & _) & _)] _].
   assert (All : lowers K (call_memory c) (read_only u) st).
   { intros h cap Cell.
     set (test := fun x => match x with WPtr p => cap_eqb (ptr_cap p) cap | _ => false end).
@@ -127,6 +128,7 @@ Proof.
   - rewrite (initial_generation _ _ _ Ready). intros g Bad. contradiction.
   - cbn [lc_mem]. now rewrite Machine,Mem.
   - exact Data.
+  - exact Meta.
   - intros lf [<-|[]] n p Need Read. exact (lower_read _ _ _ _ _ _ _ All Read).
 Qed.
 
@@ -162,7 +164,7 @@ Lemma retained_change w md c l v t K ro arrays : SelectRuntime.ready w md c ->
   retained_on w md c l v K ro arrays -> mapped t = mapped v -> private_change (call_machine c) v t ->
   retained_on w md c l t K ro arrays.
 Proof.
-  intros Ready [Hist Lock Apart Heap Data Demand] Map Change.
+  intros Ready [Hist Lock Apart Heap Data Meta Demand] Map Change.
   destruct (private_stable _ _ _ Ready _ _ _ Hist Change) as [Next Eq].
   constructor; try assumption.
   - rewrite Eq. destruct Lock as (Unique & Active & Empty & Pending).

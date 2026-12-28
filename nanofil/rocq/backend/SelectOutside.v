@@ -132,7 +132,7 @@ Variable w : SelectRuntime.world.
 (** A callee may sever the last heap edge to a target. We keep direct
     roots and registered globals across the call, without demanding that
     every object reachable before the call still has a path afterwards. *)
-Definition anchor globals v b := traced_slot v (saved_origin v) b \/
+Definition anchor globals v b := traced_slot w v (saved_origin v) b \/
   exists p, In p globals /\ (ptr_cap p = Obj b \/ ptr_cap p = Ro b).
 
 Definition supported ch ty := match ch, ty with

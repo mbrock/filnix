@@ -61,7 +61,7 @@ Lemma first_owner w rt c v t n g flag : honest w rt -> valid_call w begin_name v
   lock_state w (bytes v) (reg64_at v RDI) = released ->
   init_completed t = false /\ lock_state w (bytes t) (reg64_at v RDI) = Generation [g] [g].
 Proof.
-  intros H Valid (_ & _ & _ & _ & Keep) Call Entry Pair Cold Free.
+  intros H Valid (_ & _ & _ & _ & _ & _ & Keep) Call Entry Pair Cold Free.
   pose proof (begin_branch _ _ _ _ H Valid Call) as Branch. cbv zeta in Branch. rewrite Free,Pair in Branch.
   destruct (init_completed t); [|now split].
   destruct Branch as (_ & _ & Hit). destruct (Hit eq_refl) as (_ & _ & Left & Right).
@@ -84,10 +84,10 @@ Lemma begin_return w md rt c l v t K ro arrays :
 Proof.
   intros H Valid Loan Call State Roots Frame.
   destruct (start_ok _ _ H v t Valid Call) as (Conv & _ & Origin & Survive).
-  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Locks & _ & Caches).
+  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Locks & _ & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
-  destruct State as [Hist Lock Apart Private Data Need].
-  destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & Stable).
+  destruct State as [Hist Lock Apart Private Data Meta Need].
+  destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & _ & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split; [exact (Origin Frame)|].
   constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)].
@@ -109,7 +109,7 @@ Proof.
   destruct (relocations_ok _ _ H v t Valid Call) as (Conv & Origin & Survive & _ & _ & _ & Active & _).
   split; [exact Conv|]. split; [exact Origin|]. split; [exact Active|].
   destruct (Survive K _ _ _ (history_at _ _ _ _ _ _ _ _ State) Roots (retained_heap _ _ _ _ _ _ _ _ State))
-    as (Hist & _ & Stable).
+    as (Hist & _ & _ & Stable).
   eapply publication; [exact State|exact (borrowed_ok _ _ H _ _ _ _ Valid Loan Call)|now right|exact Hist|].
   exact (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State)).
 Qed.
@@ -134,7 +134,7 @@ Proof.
   split; [exact Conv|]. split; [exact (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word))|].
   split; [exact Free|]. split; [exact Hit|].
   destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State))
-    as (Hist & _ & Stable).
+    as (Hist & _ & _ & Stable).
   destruct (publication _ _ _ _ _ _ _ _ _ _ State (borrowed_ok _ _ H _ _ _ _ Valid Loan Call)
     (or_introl eq_refl) Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).
   exists K',ro',arr. split; [exact More|]. split; [exact Next|].

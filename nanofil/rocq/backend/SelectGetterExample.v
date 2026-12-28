@@ -201,9 +201,21 @@ Proof.
         change (176 - 16 <= x < 328 \/ 128+16 <= x < 128+24) in Range.
         change (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24). lia.
       * split; [intros x Range b r _; apply Clear; exact Range|].
-        split; [apply no_frames; [reflexivity|]|exact (proj1 (proj2 (proj2 published_hit)))].
-        intros b r _ Found. destruct (only_object _ _ Found) as [-> ->].
-        exact (registered model _ _ _ _ key (Cache 16 64) false eq_refl (proj1 (proj2 (proj2 (proj2 published_hit))))).
+        split.
+        { apply no_frames; [reflexivity|]. intros b r _ Found. destruct (only_object _ _ Found) as [-> ->].
+          exact (registered model _ _ _ _ key (Cache 16 64) false eq_refl (proj1 (proj2 (proj2 (proj2 published_hit))))). }
+        split; [exact (proj1 (proj2 (proj2 published_hit)))|].
+        assert (High : forall x, metadata model x -> 512 <= x).
+        { intros x (o & info & (key' & [E|[E|[]]]) & Range); injection E as A B C; subst; unfold sample_address in *; lia. }
+        split.
+        { split.
+          - intros fn [E|[Bad|[]]] which Kind; [|discriminate]. injection E as Eq. subst fn.
+            destruct Kind as [<-|[<-|[]]]; eexists; eexists; [left|right; left]; reflexivity.
+          - split; [intros o info (key' & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
+            intros x Meta. split; [reflexivity|]. specialize (High x Meta).
+            change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia. }
+        intros x Meta b r _ Found. destruct (only_object _ _ Found) as [-> ->]. specialize (High x Meta).
+        split; [right; change (80 <= x); lia|intros [Bad _]; apply Bad; reflexivity].
   - reflexivity.
   - intro x. change (0 <= 0 < 256). lia.
   - reflexivity.
@@ -231,15 +243,16 @@ Qed.
     The linker must assign the cache and the header the addresses
     that the caller used when it initialized memory. Every other line
     gets a distinct address above the stack. *)
-Definition addr pc := if Nat.eqb pc 130 then 16 else if Nat.eqb pc 123 then 48 else 4096 + Z.of_nat pc.
-Definition index_of x := if x =? 16 then 130%nat else if x =? 48 then 123%nat else Z.to_nat (x-4096).
+Definition addr pc := if Nat.eqb pc 130 then 16 else if Nat.eqb pc 123 then 48 else sample_address pc.
+Definition index_of x := if x =? 16 then 130%nat else if x =? 48 then 123%nat else Z.to_nat ((x-4096)/256).
 Definition rt := mkLinkage (fun name => option_map addr (label_pc code name))
   (call_helper runtime) (helper_stop runtime).
 
 Lemma inverse pc : index_of (addr pc) = pc.
 Proof.
   unfold addr. destruct (Nat.eqb_spec pc 130), (Nat.eqb_spec pc 123); try subst pc; try reflexivity.
-  unfold index_of. destruct (Z.eqb_spec (4096 + Z.of_nat pc) 16), (Z.eqb_spec (4096 + Z.of_nat pc) 48); lia.
+  unfold index_of. rewrite sample_inverse. destruct (Z.eqb_spec (sample_address pc) 16),
+    (Z.eqb_spec (sample_address pc) 48); unfold sample_address in *; lia.
 Qed.
 
 Definition link : addresses rt code.
@@ -247,7 +260,7 @@ Proof.
   refine (Build_addresses rt code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. change (pc < 158)%nat in Bound. change (0 <= addr pc < 18446744073709551616).
-    unfold addr. destruct (Nat.eqb pc 130), (Nat.eqb pc 123); lia.
+    unfold addr,sample_address. destruct (Nat.eqb pc 130), (Nat.eqb pc 123); lia.
   - intros x pc. split.
     + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff, Nat.ltb_lt, Z.eqb_eq in Test.
       intro Eq. injection Eq as E. now subst pc.
@@ -260,6 +273,7 @@ Lemma linked_runtime : honest model rt.
 Proof.
   constructor; try (unfold contract; intros; discriminate).
   - intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
+  - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - exact (poll_ok _ _ warm_runtime).
   - intros name Report v t Eq. change (name = poll_helper) in Eq. subst name.
     repeat destruct Report as [Bad|Report]; try discriminate. contradiction.

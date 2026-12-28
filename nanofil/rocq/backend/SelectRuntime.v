@@ -49,20 +49,11 @@ Definition contract (rt : Amd64Flow.linkage) (valid : string -> machine -> Prop)
     We follow the parent links, using the incoming origin for the
     top frame and the saved origins for the others. *)
 
-Inductive linked_frame v origin : Z -> Z -> Prop :=
-| current : top v <> 0 -> linked_frame v origin (top v) origin
-| parent p o : linked_frame v origin p o -> word_at v p <> 0 ->
-    linked_frame v origin (word_at v p) (word_at v (word_at v p + 8)).
-
-(** The function origin counts the lower words and two suffixes.
-    Stack auxiliary entries point to counted arrays, not heap objects.
-    We use only ordinary entries before both suffixes as witnesses. *)
-Definition traced_slot v origin b :=
-  exists p o, linked_frame v origin p o /\ o <> 0 /\
-  let info := word_at v o in
-  let count off := read_at S32 (bytes v) (info + off) in
-  exists i, 0 <= i < count 16 - count 36 - count 40 /\
-    accessible S64 (p + 16 + 8*i) v = true /\ word_at v (p + 16 + 8*i) = b.
+Inductive frame_chain v head origin : Z -> Z -> Prop :=
+| current : head <> 0 -> frame_chain v head origin head origin
+| parent p o : frame_chain v head origin p o -> word_at v p <> 0 ->
+    frame_chain v head origin (word_at v p) (word_at v (word_at v p + 8)).
+Definition linked_frame v := frame_chain v (top v).
 
 From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File Amd64Procedure.
 Record cache := Cache { address : Z; payload_base : Z }.
@@ -82,10 +73,44 @@ Record world := World {
   represents_memory : machine -> Memory.mem -> Prop;
   lock_state : generations;
   getter_pair : Z -> Z * Z;
-  data_cache : name -> option (cache * bool)
+  data_cache : name -> option (cache * bool);
+  origin_table : list (option (string * string) * Z * Z)
 }.
+
+(** The linker names both origins of each compiled function. An outer
+    caller can supply an anonymous record from another file. Only the
+    pointer and the three counts enter the collector's slot calculation. *)
+Definition listed w o info := exists key, In (key,o,info) (origin_table w).
+Definition metadata w x := exists o info, listed w o info /\
+  (o <= x < o+8 \/ info+16 <= x < info+20 \/ info+36 <= x < info+44).
+Definition metadata_apart w (K : Z -> Prop) m arrays := forall x, metadata w x ->
+  forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    (x < b-16 \/ Z.max b (r_end obj) <= x) /\ ~ SelectHeap.in_array arrays b obj x.
+
+Definition origin_links w rt := forall n which o info,
+  In (Some (n,which),o,info) (origin_table w) ->
+  symbol_address rt (origin_label n which) = Some o /\
+  symbol_address rt (".L" ++ n ++ "..forigin_" ++ which)%string = Some info.
+
+Definition origin_tables w md s :=
+  (forall f, In (IFunc f) md -> forall which, In which ["c";"n"] ->
+    exists o info, In (Some (name_text (fn_name f),which),o,info) (origin_table w)) /\
+  (forall o info, listed w o info -> o <> 0 /\ word_at s o = info) /\
+  forall x, metadata w x -> mapped s x = true /\ ~ reserved s x.
+
+(** The function origin counts the lower words and two suffixes.
+    Stack auxiliary entries point to counted arrays, not heap objects.
+    We use only ordinary entries before both suffixes as witnesses. *)
+Definition ordinary v info i :=
+  let count off := read_at S32 (bytes v) (info + off) in
+  0 <= i < count 16 - count 36 - count 40.
+Definition traced_slot w v origin b :=
+  exists p o, linked_frame v origin p o /\ o <> 0 /\ listed w o (word_at v o) /\
+  exists i, ordinary v (word_at v o) i /\
+    accessible S64 (p + 16 + 8*i) v = true /\ word_at v (p + 16 + 8*i) = b.
+
 Inductive traced (w : world) (K : Z -> Prop) v origin m : Z -> Prop :=
-| direct b : traced_slot v origin b -> traced w K v origin m b
+| direct b : traced_slot w v origin b -> traced w K v origin m b
 | registered n g flag : data_cache w n = Some (g,flag) -> published v g ->
     traced w K v origin m (payload_base g)
 | through_shadow b obj a d target : traced w K v origin m b -> K b ->
@@ -133,6 +158,7 @@ Variable loan : function_call -> Prop.
     It must choose them outside the caller's private storage so that
     the next spill still preserves the heap. *)
 Definition keeps_heap v t m ro arrays K' m' ro' arrays' := heap_on K' m' ro' arrays' t /\
+  (metadata_apart w K m arrays -> metadata_apart w K' m' arrays') /\
   forall c, loan c -> private_heap (call_machine c) K m ro arrays v ->
     private_heap (call_machine c) K' m' ro' arrays' t.
 
@@ -291,10 +317,10 @@ Definition cache_state w (K : Z -> Prop) m (ro : Z -> bool) v :=
 Definition cache_effect w c helper v t :=
   if (String.eqb helper end_name || String.eqb helper "filc_execute_constant_relocations")%bool then
     forall K m ro arrays, represents_memory w v m -> represents_memory w t m ->
-      cache_state w K m ro v -> private_heap (call_machine c) K m ro arrays t ->
+      cache_state w K m ro v -> private_heap (call_machine c) K m ro arrays t -> metadata_apart w K m arrays ->
       exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
         (forall b, K b -> K' b /\ ro' b = ro b) /\ cache_state w K' m ro' t /\
-        private_heap (call_machine c) K' m ro' arrays' t
+        private_heap (call_machine c) K' m ro' arrays' t /\ metadata_apart w K' m arrays'
   else forall n g flag, data_cache w n = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
     bytes t x = bytes v x /\ mapped t x = mapped v x.
 
@@ -306,7 +332,7 @@ Local Abbreviation view := (lock_state w).
 Definition loans name v c := borrows w c name v.
 
 Definition unchanged name v t := forall K m ro arrays, history v m -> heap_on K m ro arrays v ->
-  history t m /\ keeps_heap K (loans name v) v t m ro arrays K m ro arrays.
+  history t m /\ keeps_heap w K (loans name v) v t m ro arrays K m ro arrays.
 
 (** A relocation names a getter directly or adds a displacement to
     its raw address. Nested getters can extend the pending list but
@@ -364,7 +390,7 @@ Definition promote v t := thread_call 0 None v t /\
     (forall i x, nth_error xs i = Some x -> packet_word K m ro v i x) ->
     let q := heap_req 16 size in let next := snapshot_values xs b (allocated m q b) in
     fresh m q b /\ history t next /\ exists array,
-    keeps_heap K (loans "filc_promote_args_to_heap" v) v t m ro arrays (fun x => K x \/ x = b) next
+    keeps_heap w K (loans "filc_promote_args_to_heap" v) v t m ro arrays (fun x => K x \/ x = b) next
       (fun x => if x =? b then true else ro x) (fun x => if x =? b then array else arrays x).
 
 (** The variadic helper advances the raw cursor alone. RDX gives
@@ -377,7 +403,7 @@ Definition advance_cursor v t := convention 0 (Some (reg64_at v RDI)) v t /\
   let a := align_up (load_bytes m (ptr_addr p) 8) (Z.max 8 (reg64_at v RCX)) in
   reg64_at t RAX = a /\ reg64_at t RDX = (if arrays b =? 0 then 0 else arrays b + (a-b)) /\
   exists x next, va_arg_res k p m = Some (RVal x,next) /\ history t next /\
-    keeps_heap K (loans "filc_get_next_ptr_bytes_for_va_arg" v) v t m ro arrays K next ro arrays.
+    keeps_heap w K (loans "filc_get_next_ptr_bytes_for_va_arg" v) v t m ro arrays K next ro arrays.
 
 (** A return packet takes the available suffix of the source object.
     The unboxed case copies the raw words and their parallel lowers. *)
@@ -433,6 +459,20 @@ Definition private_byte name v x :=
   | _ => True
   end.
 
+(** The collector neither moves objects nor rewrites the suspended
+    frames of an isolated mutator. We follow the caller's thread even
+    when RDI holds a cursor. The top origin alone can change at an
+    origin-writing helper. Its contract specifies the new value. *)
+Definition same_word v t a := word_at t a = word_at v a /\ accessible S64 a t = accessible S64 a v.
+Definition frame_storage c name v t :=
+  let head := word_at v (tls (call_machine c) + thread_top_frame) in
+  forall origin p o, frame_chain v head origin p o -> stack v <= p ->
+    same_word v t p /\
+    (p <> head \/ hole_at name v <> Some (head+8) -> same_word v t (p+8)) /\
+    (listed w o (word_at v o) -> forall i, ordinary v (word_at v o) i -> same_word v t (p+16+8*i)).
+
+Definition metadata_kept v t := forall x, metadata w x -> bytes t x = bytes v x /\ mapped t x = mapped v x.
+
 (** A native callee owns scratch space below its arguments, never
     the private words that restore its callers. A single mutator
     runs here, so only initialization and nested getters can change
@@ -443,6 +483,7 @@ Definition borrowed_storage c name v t :=
   (forall x, lent c x -> ~ (tls s <= x < tls s + 24) -> private_byte name v x -> bytes t x = bytes v x) /\
   (coherent v g -> caches_apart s g -> coherent t g' /\ caches_apart s g') /\
   (~ In name [begin_name; end_name; "filc_execute_constant_relocations"] -> g' = g) /\
+  metadata_kept v t /\ frame_storage c name v t /\
   cache_effect w c name v t.
 
 (** A relocation calls getters, which can in turn begin initialization
@@ -478,6 +519,7 @@ Definition allowed_stop name v (why : stop_reason) :=
     constant function does not establish a reachable helper call. *)
 Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_data : data_links w rt;
+  linked_origins : origin_links w rt;
   (** Begin installs the passed origin only when it is nonzero
       (filc_runtime.c, lines 6726–6727). A nested getter therefore
       keeps the origin that its caller installed. *)
@@ -556,14 +598,14 @@ Definition caller_roots w K ro s m args :=
   (exists links, linked_prefix s 0 (top s) links) /\
   (forall p o, linked_frame s (saved_origin s) p o ->
     accessible S64 p s = true /\ accessible S64 (p+8) s = true /\ o <> 0 /\
-    accessible S64 o s = true /\
+    accessible S64 o s = true /\ listed w o (word_at s o) /\ stack s + 8 <= p /\
     let info := word_at s o in let count off := read_at S32 (bytes s) (info+off) in
     accessible S32 (info+16) s = true /\ accessible S32 (info+36) s = true /\
     accessible S32 (info+40) s = true /\ count 36 + count 40 <= count 16 /\
     forall i, 0 <= i < count 16 - count 36 - count 40 -> accessible S64 (p+16+8*i) s = true) /\
   rooted w K s (saved_origin s) m /\
     (forall p, In (WPtr p) args -> consumed K m (ptr_cap p) /\ exists lw, native_root m ro lw (ptr_cap p)) /\
-    forall b, traced_slot s (saved_origin s) b -> b <> 0 ->
+    forall b, traced_slot w s (saved_origin s) b -> b <> 0 ->
       K b /\ exists obj, object_region b (m_regions m) = Some obj.
 
 (** Without a linked frame or arguments, only registered globals
@@ -602,7 +644,8 @@ Definition site s name v :=
 Record ready (w : world) md c : Prop := {
   initial_call : FileCall.ready_for (fun K ro =>
     caller_roots w K ro (call_machine c) (call_memory c) (call_arguments c) /\
-    cache_state w K (call_memory c) ro (call_machine c)) md c;
+    cache_state w K (call_memory c) ro (call_machine c) /\
+    origin_tables w md (call_machine c) /\ metadata_apart w K (call_memory c) (arrays_of (call_machine c))) md c;
   initial_history : represents_memory w (call_machine c) (call_memory c);
   (** A load needs a byte bound even at addresses outside the objects
       that the runtime currently represents. *)
@@ -623,6 +666,22 @@ Record ready (w : world) md c : Prop := {
     represents_memory w v m -> site (call_machine c) name v ->
     coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v
 }.
+
+Lemma initial_origins w md c : ready w md c -> origin_tables w md (call_machine c).
+Proof.
+  intro Ready. destruct (initial_call _ _ _ Ready) as
+    [[_ (spec & u & _ & _ & _ & _ & (_ & (K & _ & _ & _ & _ & Tables & _) & _) & _)] _]. exact Tables.
+Qed.
+
+Theorem linked_origin w md c rt f which : ready w md c -> honest w rt ->
+  In (IFunc f) md -> In which ["c";"n"] ->
+  let n := name_text (fn_name f) in exists o info, listed w o info /\
+    symbol_address rt (origin_label n which) = Some o /\
+    symbol_address rt (".L" ++ n ++ "..forigin_" ++ which)%string = Some info.
+Proof.
+  intros Ready H Member Kind n. destruct (proj1 (initial_origins _ _ _ Ready) f Member which Kind) as (o & info & Entry).
+  exists o,info. split; [now exists (Some (n,which))|exact (linked_origins _ _ H _ _ _ _ Entry)].
+Qed.
 
 Lemma ready_file w md c : ready w md c -> FileCall.ready md c.
 Proof.
@@ -660,8 +719,40 @@ Record arena_history v m : Prop := {
 Definition arena_valid name (_ : machine) :=
   name = poll_helper \/ name = "filc_allocate" \/ name = "filc_allocate_with_alignment" \/ reporter name.
 Definition above_arena s := 128 <= limit s /\ 128 <= tls s.
+(** The examples place successive lines 256 bytes apart so that
+    the data under adjacent labels cannot overlap. The anonymous
+    origin at 1536 belongs to a caller with one ordinary slot. *)
+Definition sample_address pc := 4096 + 256 * Z.of_nat pc.
+Lemma sample_inverse pc : Z.to_nat ((sample_address pc-4096)/256) = pc.
+Proof.
+  unfold sample_address. replace (4096 + 256 * Z.of_nat pc - 4096) with (Z.of_nat pc * 256) by lia.
+  now rewrite Z.div_mul, Nat2Z.id by lia.
+Qed.
+Definition sample_origins (n : string) pc :=
+  [(Some (n,"c"),sample_address pc,sample_address (pc-11));
+   (Some (n,"n"),sample_address (pc+15),sample_address (pc+4))].
+Definition arena_origins := [(None,1536,1792); (Some ("f","c"),512,1024); (Some ("f","n"),768,1280)] ++
+  sample_origins "spin" 95.
+Definition sample_byte x := match x with
+  | 513 => 4 | 769 => 5 | 1537 => 7 | 1808 => 1
+  | 28417 => 100 | 32257 => 115 | 29953 => 106 | 33793 => 121
+  | 43521 => 159 | 47361 => 174 | _ => arena_byte x end.
+Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
+  fold_right (fun (row : option (string * string) * Z * Z) next =>
+  let '(key,o,info) := row in match key with
+  | Some (n,which) => if String.eqb s (origin_label n which) then Some o else
+    if String.eqb s (".L" ++ n ++ "..forigin_" ++ which)%string then Some info else next
+  | None => next end) (@None Z) table.
+
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
-  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None).
+  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins.
+
+Lemma arena_meta x : metadata arena_world x -> 512 <= x.
+Proof.
+  intros (o & info & (key & Entry) & Range).
+  change (In (key,o,info) arena_origins) in Entry.
+  destruct Entry as [E|[E|[E|[E|[E|[]]]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
+Qed.
 
 Lemma arena_private s v t m : above_arena s -> arena_history v m -> private_change s v t -> arena_history t m.
 Proof.
@@ -687,7 +778,7 @@ Definition arena_runtime symbols := mkLinkage symbols (fun name v =>
   else None) (fun name _ =>
     if String.eqb name "filc_allocate" || String.eqb name "filc_allocate_with_alignment"
     then Some Exhausted else None).
-Definition arena_link := arena_runtime (fun _ => None).
+Definition arena_link := arena_runtime (sample_symbol arena_origins).
 
 Lemma arena_slot v m b : arena_history v m -> slot_base b ->
   header_at (set_reg S64 RCX b v) b (slot_object b) false /\
@@ -775,7 +866,13 @@ Proof.
       arena_history u (allocated m (mkReq 16 16 Heap) (cursor v)) ->
       heap_on (fun x => K x \/ x = cursor v) (allocated m (mkReq 16 16 Heap) (cursor v))
         (fun x => if x =? cursor v then false else ro x) (fun x => if x =? cursor v then 0 else arrays x) u).
-    { split; [now apply All|]. intros c Above _ u _ Change. apply All. eapply arena_private; eassumption. }
+    { split; [now apply All|]. split.
+      - intros Apart x Meta b obj Keep Found. pose proof (arena_meta _ Meta) as High.
+        cbn [allocated m_regions object_region r_base] in Found. unfold SelectHeap.in_array. rewrite (Z.eqb_sym b (cursor v)).
+        destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne].
+        + injection Found as E. subst obj. split; [right; cbn [r_end]; destruct Slot; lia|intros [Bad _]; contradiction].
+        + destruct Keep as [Keep|Eq]; [|congruence]. exact (Apart x Meta b obj Keep Found).
+      - intros c Above _ u _ Change. apply All. eapply arena_private; eassumption. }
     intros u Store. apply arena_heap; [exact Store|].
     intros b obj Keep. cbn [allocated m_regions object_region r_base]. rewrite (Z.eqb_sym b (cursor v)).
     destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne]; [auto|].
@@ -787,9 +884,10 @@ Proof.
     split; [rewrite <- (readonly_flag _ _ _ _ OldHeader); exact (readonly_flag _ _ _ _ Header)|congruence].
 Qed.
 
-Theorem arena_honest_with symbols : honest arena_world (arena_runtime symbols).
+Theorem arena_honest_with symbols : origin_links arena_world (arena_runtime symbols) ->
+  honest arena_world (arena_runtime symbols).
 Proof.
-  constructor; try (unfold contract; intros; discriminate).
+  intro Links. constructor; try (unfold contract; intros; discriminate); try exact Links.
   - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
     split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
@@ -802,18 +900,30 @@ Proof.
   - intros name Partial v t _ Call. unfold partial in Partial.
     repeat destruct Partial as [E|Partial]; try contradiction; subst name; discriminate.
   - intros c name v t _ [Lim Th] Call.
-    assert (Effect : t = v \/ t = bump v (cursor v)).
+    assert (Effect : t = v \/ (t = bump v (cursor v) /\ 128 <= stack v)).
     { cbn [arena_runtime call_helper] in Call. unfold reserve in Call.
-      repeat match type of Call with context [if ?test then _ else _] => destruct test end;
-        try discriminate; injection Call as Eq; auto. }
-    split; [destruct Effect; subst t; reflexivity|]. split.
-    + intros x Range _ _. destruct Effect; subst t; [reflexivity|].
+      repeat match type of Call with context [if ?test then _ else _] => destruct test eqn:? end;
+        try discriminate; injection Call as Eq; try (left; congruence).
+      all: right; split; [congruence|]; change (128 <= reg64_at v RSP);
+        match goal with Test : (_ && _)%bool = true |- _ => rewrite !Bool.andb_true_iff, !Z.leb_le in Test; tauto end. }
+    split; [destruct Effect as [->|[-> _]]; reflexivity|]. split.
+    + intros x Range _ _. destruct Effect as [->|[-> _]]; [reflexivity|].
       cbn [bump bytes set_reg set_bytes]. unfold lent in Range.
       destruct (Z.eqb_spec x 8); [lia|reflexivity].
     + split; [intros _ Apart; split; [|exact Apart]|].
       * split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
-      * split; [reflexivity|]. unfold cache_effect. destruct (_ || _)%bool; [|intros; discriminate].
-        intros K m ro arrays Hist Next _ Old. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|exact Old].
+      * split; [reflexivity|]. split.
+        { intros x Meta. pose proof (arena_meta _ Meta). destruct Effect as [->|[-> _]]; [auto|].
+          cbn [bump bytes mapped set_reg set_bytes]. destruct (Z.eqb_spec x 8); [lia|auto]. }
+        split.
+        { intros origin p o Link Bound. assert (Same : forall a, p <= a -> same_word v t a).
+          { intros a Lo. destruct Effect as [->|[-> High]]; [split; reflexivity|].
+            split; [|reflexivity]. apply read_at_agree. intros i R. cbn in R.
+            cbn [bump bytes set_reg set_bytes]. destruct (Z.eqb_spec (a+i) 8); [lia|reflexivity]. }
+          split; [apply Same; lia|]. split; [intro; apply Same; lia|].
+          intros _ i [Lo _]. apply Same. lia. }
+        unfold cache_effect. destruct (_ || _)%bool; [|intros; discriminate].
+        intros K m ro arrays Hist Next _ Old Meta. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|auto].
   - intros name v [E|[E|[E|Report]]] Ordinary Failed; try contradiction;
       subst name; [discriminate|exists Exhausted; reflexivity|exists Exhausted; reflexivity].
   - intros name v why [E|[E|[E|Report]]] Failed Stop.
@@ -824,7 +934,10 @@ Proof.
 Qed.
 
 Theorem arena_honest : honest arena_world arena_link.
-Proof. apply arena_honest_with. Qed.
+Proof.
+  apply arena_honest_with. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
+    [discriminate| | | |]; inversion E; subst; split; reflexivity.
+Qed.
 
 (** The caller keeps its first result at frame offset sixteen while it
     requests the second object. We check the root and both payloads so
@@ -833,8 +946,7 @@ Definition arena_start := mkMachine
   (fun r => match r with RSP => 320 | RDI => 128 | RSI | RDX => 16 | _ => 0 end)
   (fun _ => false)
   (fun x => if x =? 8 then 64 else if x <? 128 then arena_byte x else
-    match x with 144 => 160 | 168 => 200 | 176 => 64 |
-    200 => 224 | 240 => 1 | _ => arena_byte x end) (fun _ => true).
+    match x with 144 => 160 | 169 => 6 | 176 => 64 | _ => sample_byte x end) (fun _ => true).
 
 Example arena_run :
   let first := bump arena_start 64 in let last := bump first 96 in
@@ -843,7 +955,7 @@ Example arena_run :
   arena_history arena_start empty /\
   call_helper arena_link "filc_allocate" arena_start = Some first /\ reg64_at first RAX + 16 = 64 /\
   call_helper arena_link poll_helper first = Some first /\
-  traced_slot first (word_at first (top first + 8)) 64 /\
+  traced_slot arena_world first (word_at first (top first + 8)) 64 /\
   call_helper arena_link "filc_allocate_with_alignment" first = Some last /\ reg64_at last RAX + 16 = 96 /\
   call_helper arena_link "filc_allocate" last = None /\ arena_history last two /\
   heap_on slot_base two (fun _ => false) (fun _ => 0) last.
@@ -853,9 +965,10 @@ Proof.
   { constructor; [|intros; split; reflexivity|discriminate].
     intros x Range. split; [|reflexivity]. cbn [arena_start mkMachine bytes].
     destruct (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
-  assert (Root : traced_slot first (word_at first (top first + 8)) 64).
+  assert (Root : traced_slot arena_world first (word_at first (top first + 8)) 64).
   { exists (top first), (word_at first (top first + 8)).
-    split; [apply current; vm_compute; easy|]. split; [vm_compute; easy|]. exists 0. vm_compute. easy. }
+    split; [apply current; vm_compute; easy|]. split; [vm_compute; easy|].
+    split; [exists None; now left|]. exists 0. vm_compute. easy. }
   destruct (allocate_ok _ _ arena_honest (fun _ => False) arena_start first (or_intror (or_introl eq_refl)) eq_refl) as [_ A].
   assert (Init : heap_on (fun _ => False) empty (fun _ => false) (fun _ => 0) arena_start).
   { apply arena_heap; [exact Start|auto]. }
@@ -887,7 +1000,8 @@ Import IRNotation.
 Definition f := ir_fn{ "export" "f"() -> (RClass L) { @"start": => ret #2 } }.
 Definition md := [IFunc f].
 Definition s := mkMachine (fun r => match r with RSP => 328 | RDI => 128 | _ => 0 end)
-  (fun _ => false) (fun x => if x =? 128 then 176 else if x =? 8 then 64 else arena_byte x)
+  (fun _ => false) (fun x => if x =? 128 then 176 else if x =? 8 then 64 else
+    if x <? 128 then arena_byte x else sample_byte x)
   (fun _ => true).
 Definition m := mkMem (fun _ => 0) [] (fun _ => CNone).
 Definition spec : interface.
@@ -951,7 +1065,7 @@ Proof.
   assert (Hist : arena_history s m).
   { constructor; [|intros; split; reflexivity|discriminate].
     intros x Range. split; [|reflexivity]. cbn [s mkMachine bytes].
-    destruct (Z.eqb_spec x 128), (Z.eqb_spec x 8); try lia; reflexivity. }
+    destruct (Z.eqb_spec x 128), (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
   constructor.
   - split; [|split; [constructor|]].
     2: { intros g i [E|[]] Found. injection E as <-.
@@ -970,7 +1084,13 @@ Proof.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|intros n g flag; discriminate].
+      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      split; [intros n g flag; discriminate|]. split; [|intros x Meta b obj Bad; contradiction].
+      split; [intros fn [E|[]] which [<-|[<-|[]]]; injection E as Eq; subst fn; eexists; eexists; simpl; eauto|].
+      split.
+      * intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy.
+      * intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
+        change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
   - intro x. change (0 <= m_bytes m x < 256). rewrite (proj1 (arena_empty _ _ Hist x)). lia.
   - reflexivity.
@@ -1004,8 +1124,13 @@ Proof.
   - split; [reflexivity|]. split.
     + intros x _ _ (_ & Apart & _). change (x < 288 \/ 296 <= x) in Apart.
       unfold t. cbn [bytes set_bytes]. destruct (Z.eqb_spec x 288); [lia|reflexivity].
-    + split; [intros _ Apart; split; [|exact Apart]|split; [reflexivity|intros; discriminate]].
-      split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
+    + split; [intros _ Apart; split; [|exact Apart]|].
+      * split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
+      * split; [reflexivity|]. split.
+        { intros x Meta. pose proof (arena_meta _ Meta). unfold t. cbn [bytes mapped set_bytes].
+          destruct (Z.eqb_spec x 288); [lia|auto]. }
+        split; [|intros; discriminate]. intros origin p o Link. exfalso.
+        induction Link; [apply H; reflexivity|assumption].
 Qed.
 
 Example arena_loan : borrows arena_world c "filc_allocate" arena_start /\
@@ -1030,10 +1155,10 @@ Definition caller := mkFunctionCall (call_label ArenaEntry.c) ArenaEntry.f [] me
 Definition table n := if name_eqb n key then Some (Cache 16 64,false) else None.
 Definition model := {| valid_call := fun name _ => name = poll_helper; borrows := fun _ _ _ => True;
   represents_memory := fun _ m => m = memory; lock_state := fun _ _ => released;
-  getter_pair := fun _ => (64,64); data_cache := table |}.
+  getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 101 |}.
 Definition runtime := mkLinkage (fun name =>
   if String.eqb name ".LpizlonatedGP_g" then Some 16 else
-  if String.eqb name "pizlonatedDO_g" then Some 48 else None)
+  if String.eqb name "pizlonatedDO_g" then Some 48 else sample_symbol (origin_table model) name)
   (fun name v => if String.eqb name poll_helper then Some v else None) (fun _ _ => None).
 End PublishedData.
 
@@ -1070,7 +1195,9 @@ Proof.
           destruct (Z.eqb_spec 64 b) as [<-|]; [|discriminate]; injection Found as E; subst r.
         -- constructor; vm_compute; easy.
         -- intros x Range. change (64 <= x < 80) in Range. split; [|change (0 <= 0 < 256); lia].
-           change ((if (x =? 16) || (x =? 24) then 64 else if x =? 128 then 176 else if x =? 8 then 64 else arena_byte x) = 0).
+           change ((if (x =? 16) || (x =? 24) then 64 else if x =? 128 then 176 else if x =? 8 then 64 else
+             if x <? 128 then arena_byte x else sample_byte x) = 0).
+           destruct (Z.ltb_spec x 128); [|lia].
            unfold arena_byte. repeat match goal with |- context [x =? ?z] => destruct (Z.eqb_spec x z); [lia|] end. reflexivity.
         -- reflexivity.
         -- split; reflexivity.
@@ -1084,6 +1211,7 @@ Example warm_runtime : honest model runtime.
 Proof.
   constructor; try (unfold contract; intros; discriminate).
   - exact (proj1 (proj2 published_hit)).
+  - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - intros K v t _ Call. injection Call as E. subst t. split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
     + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
@@ -1093,7 +1221,8 @@ Proof.
     repeat destruct Partial as [Bad|Partial]; try discriminate. contradiction.
   - intros c name v t Eq _ Call. change (name = poll_helper) in Eq. subst name.
     injection Call as E. subst t. split; [auto|]. split; [auto|]. split; [auto|].
-    split; [auto|]. intros n g flag Entry x Range. split; reflexivity.
+    split; [auto|]. split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|].
+    intros n g flag Entry x Range. split; reflexivity.
   - intros name v Eq. change (name = poll_helper) in Eq. subst name. discriminate.
 Qed.
 End PublishedProof.

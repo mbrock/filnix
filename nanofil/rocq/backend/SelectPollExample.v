@@ -31,7 +31,10 @@ Proof.
   let value := eval vm_compute in (function_interface (module_symbols program) spin) in
   lazymatch value with Some ?x => exact x end.
 Defined.
-Definition s := set_bytes (fun x => if x =? 136 then 2 else bytes ArenaEntry.s x) ArenaEntry.s.
+(** The suspended caller starts at 384, above the entry return
+    address at 328. Its sole lower slot holds a null pointer. *)
+Definition s := set_bytes (fun x => if x =? 136 then 2 else if x =? 144 then 128 else
+  if x =? 145 then 1 else if x =? 393 then 6 else bytes ArenaEntry.s x) ArenaEntry.s.
 Definition c := mkFunctionCall (symbol spec) spin [] ArenaEntry.m s.
 
 Example validated : Validate.valid program = Some true.
@@ -80,13 +83,29 @@ Proof.
       * unfold runtime_stop in Go. destruct (helper_stop _ _ _); discriminate.
 Qed.
 
+Lemma outer_frame : caller_roots arena_world (fun _ => False) (fun _ => false) s ArenaEntry.m [].
+Proof.
+  assert (Only : forall p o, linked_frame s (saved_origin s) p o -> p = 384 /\ o = 1536).
+  { intros p o Link. induction Link as [Top|p o Link [-> _] Nonzero]; [split; reflexivity|].
+    exfalso. apply Nonzero. reflexivity. }
+  split; [exists [384]; vm_compute; easy|]. split.
+  - intros p o Link. destruct (Only _ _ Link) as [-> ->].
+    split; [reflexivity|]. split; [reflexivity|]. split; [discriminate|]. split; [reflexivity|].
+    split; [exists None; now left|]. split; [change (328+8 <= 384); lia|].
+    split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
+  - split; [intros b obj Bad; contradiction|]. split; [intros p Bad; contradiction|].
+    intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
+    destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
+    assert (i = 0) by lia. subst i. exfalso. apply Nonzero. now rewrite <- Word.
+Qed.
+
 Lemma loop_ready : ready arena_world program c.
 Proof.
   assert (Above : above_arena s) by (vm_compute; easy).
   assert (Hist : arena_history s ArenaEntry.m).
   { constructor; [|intros; split; reflexivity|discriminate].
     intros x Range. unfold s. cbn [set_bytes bytes mapped].
-    destruct (Z.eqb_spec x 136); [lia|].
+    repeat match goal with |- context [if x =? ?y then _ else _] => destruct (Z.eqb_spec x y); [lia|] end.
     exact (arena_storage _ _ (initial_history _ _ _ arena_ready) x Range). }
   constructor.
   - split; [|split; [constructor|]].
@@ -106,7 +125,14 @@ Proof.
       * intros r Bad. contradiction.
     + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
-      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|intros n g flag; discriminate].
+      split; [intros; contradiction|]. split; [exact outer_frame|].
+      split; [intros n g flag; discriminate|]. split; [|intros x Meta b obj Bad; contradiction].
+      split.
+      * intros fn [E|[]] which Kind. injection E as Eq. subst fn.
+        destruct Kind as [<-|[<-|[]]]; eexists; eexists; do 3 right; [left|right; left]; reflexivity.
+      * split; [intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy|].
+        intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
+        change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
   - exact (initial_bytes _ _ _ arena_ready).
   - reflexivity.
@@ -133,20 +159,21 @@ Qed.
     stack. The runner takes one fixed choice for undefined flags and
     stops before the helper, so the proof can inspect its arguments. *)
 
-Definition addr pc := 4096 + Z.of_nat pc.
-Definition rt := arena_runtime (fun name => option_map addr (label_pc code name)).
+Definition index_of x := Z.to_nat ((x-4096)/256).
+Definition rt := arena_runtime (fun name => match label_pc code name with
+  | Some pc => Some (sample_address pc) | None => sample_symbol arena_origins name end).
 Definition link : addresses rt code.
 Proof.
-  refine (Build_addresses rt code addr (fun x =>
-    if (4096 <=? x) && (x <? 4096 + Z.of_nat (List.length code)) then Some (Z.to_nat (x-4096)) else None)
+  refine (Build_addresses rt code sample_address (fun x =>
+    if Nat.ltb (index_of x) (List.length code) && (sample_address (index_of x) =? x) then Some (index_of x) else None)
     _ _ (fun _ => None) _ _).
-  - intros pc Bound. unfold addr. vm_compute in Bound. change (0 <= 4096 + Z.of_nat pc < 18446744073709551616). lia.
-  - intros x pc. unfold addr. destruct (_ && _) eqn:Test.
-    + rewrite andb_true_iff, Z.leb_le, Z.ltb_lt in Test. split; [intro E; injection E as E; lia|].
-      intros Range. f_equal. lia.
-    + rewrite andb_false_iff, Z.leb_gt, Z.ltb_ge in Test. split; [discriminate|lia].
+  - intros pc Bound. vm_compute in Bound. change (0 <= 4096 + 256 * Z.of_nat pc < 18446744073709551616). lia.
+  - intros x pc. split.
+    + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff, Nat.ltb_lt, Z.eqb_eq in Test.
+      intro Eq. injection Eq as E. now subst pc.
+    + intros [Bound <-]. unfold index_of. rewrite sample_inverse, Z.eqb_refl. apply Nat.ltb_lt in Bound. now rewrite Bound.
   - discriminate.
-  - intros name pc At. change (option_map addr (label_pc code name) = Some (addr pc)). now rewrite At.
+  - intros name pc At. cbn [rt arena_runtime symbol_address]. now rewrite At.
 Defined.
 
 Definition quiet (_ : nat) (_ : nat) : havoc := fun _ => false.
@@ -178,17 +205,23 @@ Qed.
 Theorem reached_loan : ready arena_world program c /\ honest arena_world rt /\
   exists v, amd64_reaches link c 23 v /\ nth_error code 23 = Some (ins0 "call" [plt poll_helper]) /\
     top v = 288 /\ valid_call arena_world poll_helper v /\ borrows arena_world c poll_helper v /\
-    call_helper rt poll_helper v = Some v /\ borrowed_storage arena_world c poll_helper v v.
+    call_helper rt poll_helper v = Some v /\ borrowed_storage arena_world c poll_helper v v /\
+    linked_frame v (reg64_at v RSI) 384 1536 /\
+    forall t, borrowed_storage arena_world c poll_helper v t ->
+      same_word v t 384 /\ same_word v t 392 /\ same_word v t 400.
 Proof.
-  assert (H : honest arena_world rt) by apply arena_honest_with.
+  assert (H : honest arena_world rt).
+  { apply arena_honest_with. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
+      [discriminate| | | |]; inversion E; subst; split; reflexivity. }
   split; [exact loop_ready|]. split; [exact H|].
   assert (Trace : match run 18 5 s with
     | Some (pc,v) => pc = 23%nat /\ stack v = 288 /\ tls v = 128 /\ top v = 288 /\
+        word_at v 288 = 384 /\ word_at v 392 = 1536 /\ word_at v 1536 = 1792 /\ ordinary v 1792 0 /\
         mapped v = (fun _ => true) /\
         forallb (fun i => bytes v (Z.of_nat i) =? arena_byte (Z.of_nat i)) (seq 48 64) = true
     | None => False end) by (vm_compute; easy).
   destruct (run 18 5 s) as [[pc v]|] eqn:Run; [|contradiction].
-  destruct Trace as (E & Stack & Thread & Top & Map & Bytes). subst pc.
+  destruct Trace as (E & Stack & Thread & Top & Parent & Saved & Info & Slot & Map & Bytes). subst pc.
   assert (Reach : amd64_reaches link c 23 v).
   { eapply run_reaches with (tick:=O); [apply at_entry; reflexivity|exact Run]. }
   assert (Hist : arena_history v ArenaEntry.m).
@@ -204,5 +237,16 @@ Proof.
     ArenaEntry.m H compiled eq_refl Reach eq_refl (or_introl (conj eq_refl eq_refl)) Hist Site Lock) as [Valid Loan].
   exists v. split; [exact Reach|]. split; [reflexivity|]. split; [exact Top|].
   split; [exact Valid|]. split; [exact Loan|]. split; [reflexivity|].
-  exact (borrowed_ok _ _ H _ _ _ _ Valid Loan eq_refl).
+  split; [exact (borrowed_ok _ _ H _ _ _ _ Valid Loan eq_refl)|].
+  assert (Link : linked_frame v (reg64_at v RSI) 384 1536).
+  { assert (Head : linked_frame v (reg64_at v RSI) (top v) (reg64_at v RSI)) by (apply current; lia).
+    assert (Next : word_at v (top v) <> 0) by (rewrite Top,Parent; discriminate).
+    pose proof (parent _ _ _ _ _ Head Next) as Link. unfold linked_frame. rewrite Top,Parent in Link.
+    change (frame_chain v 288 (reg64_at v RSI) 384 (word_at v 392)) in Link.
+    rewrite Saved in Link. now rewrite Top. }
+  split; [exact Link|]. intros t (_ & _ & _ & _ & _ & Frames & _).
+  unfold frame_storage in Frames. change (tls (call_machine c)) with 128 in Frames.
+  rewrite <- Thread in Frames. destruct (Frames _ _ _ Link ltac:(lia)) as (Next & Origin & Lower).
+  split; [exact Next|]. split; [apply Origin; left; change (384 <> top v); lia|].
+  rewrite Info in Lower. apply (Lower ltac:(exists None; now left) 0 Slot).
 Qed.

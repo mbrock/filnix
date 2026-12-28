@@ -84,9 +84,10 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   borrows := fun _ _ _ => True;
   represents_memory := fun _ m => m = initialized; lock_state := fun _ _ => released;
   getter_pair := fun _ => (data_base,data_base);
-  data_cache := fun n => if name_eqb n node then Some (pair,false) else None |}.
+  data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
+  origin_table := sample_origins "address" 154 |}.
 Definition addr pc := match pc with
-  | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => 4096 + Z.of_nat pc end.
+  | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => sample_address pc end.
 (** Begin can also return when the object is already published and
     the requested origin is already installed. The empty relocation
     batch returns without touching the caller's frame. *)
@@ -110,6 +111,7 @@ Proof.
   { intro v. split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor]. }
   constructor; try (unfold contract; intros; discriminate).
   - intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
+  - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - intros v t _ Call. change ((if installed v then Some v else None) = Some t) in Call.
     destruct (installed v) eqn:Ok; [|discriminate]. injection Call as E. subst t.
     unfold installed in Ok. rewrite !andb_true_iff, orb_true_iff, !Z.eqb_eq in Ok.
@@ -130,9 +132,10 @@ Proof.
   - intros u name v t Valid _ Call. unfold runtime,call_helper in Call.
     match type of Call with context [if ?b then _ else _] => destruct b end; [|discriminate]. injection Call as E. subst t.
     split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|].
+    split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|].
     destruct Valid as [->|[-> _]].
     + intros. split; reflexivity.
-    + intros K m ro arrays _ _ Data Heap. exists K,ro,arrays. auto.
+    + intros K m ro arrays _ _ Data Heap Meta. exists K,ro,arrays. auto 7.
   - intros name v _ _ _. exists Exhausted. reflexivity.
   - intros name v why Valid _ Stop. injection Stop as E. subst why.
     destruct Valid as [->|[-> _]]; now right.
@@ -149,14 +152,14 @@ Definition relocated_node := set_bytes (write_at S64 (write_at S64 (bytes cold) 
     relocation helper sees that same frame with an empty batch. *)
 Definition warm origin := set_reg S64 RSI origin (set_reg S64 RDX 16 (set_reg S64 RCX (data_base-16)
   (set_bytes (write_at S64 (write_at S64 (write_at S64 (write_at S64 (bytes relocated_node)
-    16 data_base) 24 data_base) 144 280) 288 4250) relocated_node))).
+    16 data_base) 24 data_base) 144 280) 288 43520) relocated_node))).
 
 Example returning_origins :
-  (forall origin, origin = 0 \/ origin = 4250 -> let v := warm origin in
-    top v = 280 /\ word_at v (top v + 8) = 4250 /\ valid_call model begin_name v /\
+  (forall origin, origin = 0 \/ origin = 43520 -> let v := warm origin in
+    top v = 280 /\ word_at v (top v + 8) = 43520 /\ valid_call model begin_name v /\
     call_helper runtime begin_name v = Some v) /\
   let v := set_reg S64 RCX 0 (warm 0) in
-  valid_call model relocate v /\ call_helper runtime relocate v = Some v /\ word_at v (top v + 8) = 4250.
+  valid_call model relocate v /\ call_helper runtime relocate v = Some v /\ word_at v (top v + 8) = 43520.
 Proof.
   split.
   - intros origin [->| ->]; repeat split; now left.
@@ -186,7 +189,7 @@ Proof.
   pose proof (begin_branch model rt v t H Valid Call) as Branch.
   cbn [model lock_state] in Branch. rewrite Pair in Branch. destruct (init_completed t); [|discriminate].
   destruct Branch as (_ & _ & Hit). destruct (Hit eq_refl) as (_ & _ & Left & _).
-  destruct (borrowed_ok _ _ H c begin_name v t Valid I Call) as (_ & _ & _ & _ & Keep).
+  destruct (borrowed_ok _ _ H c begin_name v t Valid I Call) as (_ & _ & _ & _ & _ & _ & Keep).
   assert (Same : word_at t 16 = word_at v 16).
   { apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
     exact (proj1 (Keep node pair false eq_refl (16+i) ltac:(change (16 <= 16+i < 16+16); lia))). }
@@ -282,8 +285,16 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
-      intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->).
-      split; [reflexivity|]. split; [reflexivity|]. intro Bad. exfalso. apply Bad. reflexivity.
+      split.
+      { intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->).
+        split; [reflexivity|]. split; [reflexivity|]. intro Bad. exfalso. apply Bad. reflexivity. }
+      split; [|intros x Meta b obj Bad; contradiction]. split.
+      * intros fn [Bad|[E|[]]] which Kind; [discriminate|]. injection E as Eq. subst fn.
+        destruct Kind as [<-|[<-|[]]]; eexists; eexists; [left|right; left]; reflexivity.
+      * split; [intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
+        intros x (o & info & (key & Entry) & Range). split; [reflexivity|].
+        change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)).
+        destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
   - reflexivity.
   - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
       [mkRegion 65536 65544 GlobalData Live] (fun _ => CNone)) data_base 8 data_base)).
@@ -319,14 +330,15 @@ Qed.
     the slow path passes to the runtime. *)
 
 Definition index_of x := if x =? data_base-16 then 4%nat else if x =? 16 then 11%nat
-  else if x =? 96 then 14%nat else Z.to_nat (x-4096).
+  else if x =? 96 then 14%nat else Z.to_nat ((x-4096)/256).
 Lemma inverse pc : (pc < List.length code)%nat -> index_of (addr pc) = pc.
 Proof.
   intro Bound. change (pc < 173)%nat in Bound.
   destruct (Nat.eq_dec pc 4), (Nat.eq_dec pc 11), (Nat.eq_dec pc 14); try subst pc; try reflexivity.
-  assert (Ordinary : addr pc = 4096 + Z.of_nat pc).
+  assert (Ordinary : addr pc = sample_address pc).
   { unfold addr. do 15 (destruct pc; [reflexivity || lia|]). reflexivity. }
-  rewrite Ordinary. unfold index_of, data_base. repeat match goal with |- context [if ?x =? ?y then _ else _] => destruct (Z.eqb_spec x y) end; lia.
+  rewrite Ordinary. unfold index_of, data_base. rewrite sample_inverse. unfold sample_address.
+  repeat match goal with |- context [if ?x =? ?y then _ else _] => destruct (Z.eqb_spec x y) end; lia.
 Qed.
 
 Definition link : addresses runtime code.
@@ -334,7 +346,7 @@ Proof.
   refine (Build_addresses runtime code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. change (pc < 173)%nat in Bound. change (0 <= addr pc < 18446744073709551616).
-    unfold addr,data_base. do 15 (destruct pc; [cbn; lia|]). lia.
+    unfold addr,data_base,sample_address. do 15 (destruct pc; [cbn; lia|]). lia.
   - intros x pc. split.
     + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff, Nat.ltb_lt, Z.eqb_eq in Test.
       intro Eq. injection Eq as E. now subst pc.

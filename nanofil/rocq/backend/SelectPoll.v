@@ -194,10 +194,10 @@ Lemma poll_return w md c l K ro arrays rt v t :
 Proof.
   intros H Valid Loan Call State Roots Map.
   destruct (poll_ok _ _ H K v t Valid Call) as [Conv Survive].
-  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & Caches).
+  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
-  destruct State as [Hist Lock Apart Private Data Need].
-  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & Stable).
+  destruct State as [Hist Lock Apart Private Data Meta Need].
+  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & _ & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split.
   { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)]. }

@@ -73,7 +73,7 @@ Lemma private_roots c l u next v : SelectRuntime.ready w md c ->
 Proof.
   intros Ready (K & ro & arrays & Old & Cells) (Mem & Callers & Origin & Map & Private).
   destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Old Map Private)
-    as [Hist Locks Caches Heap Data Demand].
+    as [Hist Locks Caches Heap Data Meta Demand].
   assert (All : SelectRetained.lowers K (lc_mem next) ro (lf_store (lc_frame next))).
   { intros h cap At. rewrite Mem. destruct (Origin _ _ At) as [q Q]. exact (Cells _ _ Q). }
   exists K,ro,arrays. split; [constructor; try rewrite Mem; try assumption|exact All].
@@ -144,7 +144,7 @@ Proof.
     + unfold backed. now rewrite Same.
     + exact (resuming c _ _ _ caller d Suffix Pending Point).
     + destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Roots Same Private)
-        as [Hist Locks Caches Heap Data Demand].
+        as [Hist Locks Caches Heap Data Meta Demand].
       assert (All : SelectRetained.lowers K m ro st').
       { intros h cap At. destruct (Inherit _ _ At) as [q Q]. exact (Cells _ _ Q). }
       exists K,ro,arrays. split; [constructor; try assumption|exact All].
