@@ -253,7 +253,8 @@ REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveS
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
   RegsCandidates RegsIntervalPoints RegsIntervalScan RegsColorCheck RegsIntervalBody \
   RegsIntervalEdges RegsIntervalBlock RegsIntervals RegsIntervalsCheck \
-  RegsValidatorComplete RegsSupply Amd64EmitScope Amd64EmitReads Amd64EmitSupply
+  RegsValidatorComplete RegsSupply Amd64EmitScope Amd64EmitReads Amd64EmitSupply \
+  Amd64WordReads Amd64WordAllocation
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
