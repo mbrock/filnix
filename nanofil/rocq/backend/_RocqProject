@@ -838,4 +838,6 @@ Amd64TwinAllocate.v
 Amd64TwinLayout.v
 Amd64TwinBody.v
 Amd64TwinCode.v
+Amd64TwinEntry.v
+Amd64TwinDistance.v
 Extract.v
