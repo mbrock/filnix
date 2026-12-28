@@ -1150,4 +1150,5 @@ SelectReturn.v
 SelectEntry.v
 SelectGate.v
 SelectDriver.v
+SelectDriverExample.v
 Extract.v
