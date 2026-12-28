@@ -98,7 +98,7 @@ Qed.
 Definition word_block md f p b pb :=
   let table := native_facts md f in
   pb_label pb = b_label b /\ pb_phis pb = [] /\
-  pb_jump pb = lower_jump RVoid Registers (b_jump b) /\
+  pb_jump pb = lower_jump (fn_ret f) Registers (b_jump b) /\
   exists ins, pb_insts pb = map PInst ins /\
     forall root addr, exists out, passes_claims table b out /\ word_rules f p root addr
       (word_spans root addr (table (b_label b)))
@@ -112,7 +112,7 @@ Proof.
   intros Valid Fn Sub Block (Label & Phis & Jump & ins & Fused & Lower).
   destruct (fused_word_rules _ _ _ _ _ RCX RDX Valid Fn Sub Block Fused)
     as (out & Edges & Rules).
-  destruct Sub as [Args [Ret Blocks]]. rewrite Ret in Jump.
+  destruct Sub as [Args [Ret Blocks]].
   pose proof Blocks as All. apply Forall_forall with (x := b) in All; [|exact Block].
   destruct All as [Empty _].
   split; [exact Label|]. split; [now rewrite Phis|]. split; [exact Jump|].
@@ -130,7 +130,7 @@ Lemma word_plan md f p sy pl :
 Proof.
   intros Valid Fn Sub Lower.
   destruct (lowered_blocks _ _ _ Lower) as (payload & reads & Protocol & Pairs).
-  rewrite (proj1 (proj2 Sub)) in Protocol.
+  rewrite (word_protocol _ _ Sub) in Protocol.
   assert (Ret : pl_return pl = Registers) by now injection Protocol.
   split; [exact Ret|]. rewrite Ret in Pairs.
   enough (forall bs pbs,
@@ -148,7 +148,7 @@ Qed.
 Definition selected_block md f p pl b eb :=
   let table := native_facts md f in
   eb_label eb = b_label b /\ eb_phis eb = [] /\
-  eb_jump eb = EJumpPlain (lower_jump RVoid Registers (b_jump b)) /\
+  eb_jump eb = EJumpPlain (lower_jump (fn_ret f) Registers (b_jump b)) /\
   exists ins,
     eb_insts eb = select_words 0 ins /\
     (exists pb, In pb (pl_blocks pl) /\ pb_label pb = b_label b /\ pb_insts pb = map PInst ins) /\

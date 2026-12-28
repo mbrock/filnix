@@ -32,9 +32,9 @@ Proof.
   apply filter_In in Here as [_ Class]. now apply negb_true_iff in Class.
 Qed.
 
-Lemma lower_word_blocks sy payload reads fs :
+Lemma lower_word_blocks sy payload reads r fs :
   Forall word_frame_block fs ->
-  exists pbs, all_some (lower_block sy payload RVoid Registers reads) fs = Some pbs.
+  exists pbs, all_some (lower_block sy payload r Registers reads) fs = Some pbs.
 Proof.
   intro Blocks. apply collect_total. intros b Member.
   apply Forall_forall with (x := b) in Blocks; [|exact Member]. destruct Blocks as [_ Body].
@@ -51,7 +51,7 @@ Lemma word_signature p f :
   (exists obj, public_object f = Some obj).
 Proof.
   intro Sub. pose proof (proj1 (proj2 (supported_convention _ _ Sub))) as Fixed.
-  unfold public_object. rewrite Fixed, (proj1 (proj2 Sub)).
+  unfold public_object. rewrite Fixed. destruct (proj1 (proj2 Sub)) as [->|[->| ->]];
   destruct (proj1 Sub) as [->|[x ->]]; split; eexists; reflexivity.
 Qed.
 
@@ -64,9 +64,8 @@ Proof.
   pose proof (word_frame_blocks _ _ _ _ Valid Fn Sub Fused) as Blocks.
   destruct (validated_frame _ _ _ Registers Valid Fn Small Fused (no_sites _ Blocks)
     (word_storage _ _ _ Sub Blocks)) as (frame & Built).
-  destruct (lower_word_blocks sy (snd (fst frame)) (auxiliary_reads fs) _ Blocks) as (pbs & Code).
+  destruct (lower_word_blocks sy (snd (fst frame)) (auxiliary_reads fs) (fn_ret f) _ Blocks) as (pbs & Code).
   destruct (word_signature _ _ Sub) as [[sig Signature] [obj Public]].
-  unfold lower_function. rewrite Fused, Signature, (proj1 (proj2 Sub)), Public.
-  change (return_protocol RVoid) with (Some Registers).
+  unfold lower_function. rewrite Fused, Signature, (word_protocol _ _ Sub), Public.
   cbn beta iota zeta. rewrite Built. cbn beta iota zeta. rewrite Code. eexists. reflexivity.
 Qed.

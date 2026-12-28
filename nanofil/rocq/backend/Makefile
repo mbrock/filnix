@@ -247,7 +247,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64WordData Amd64WordBody Amd64EmitSequence Amd64EmitLayout Amd64EmitSetup \
   Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64WordIncoming Amd64EmitRestore \
   Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitDestination \
-  Amd64EmitConditional Amd64EmitJumpRoute Amd64WordControl Amd64EmitBlocks Amd64EmitNames \
+  Amd64EmitConditional Amd64EmitOperand Amd64EmitJumpRoute Amd64WordControl Amd64EmitBlocks Amd64EmitNames \
   Amd64EmitAgreement Amd64EmitFunction Amd64WordEmitter Amd64WordCompiler \
   Amd64WordRecognize Amd64WordProduce Amd64WordExamples Amd64WordModule
 
@@ -262,7 +262,7 @@ REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveS
   Amd64WordPieces Amd64EmitSymbols Amd64EmitGraphLabels Amd64EmitObjectLabels \
   Amd64EmitDataLabels Amd64EmitGlobals Amd64WordFile Amd64WordCertificate \
   Amd64WordPipeline Amd64WordFileExamples Amd64Prepare Amd64WordCoverage Amd64WordRecheck \
-  Amd64WordReport Amd64EmitOperand
+  Amd64WordReport
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

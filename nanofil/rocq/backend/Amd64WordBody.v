@@ -253,7 +253,9 @@ Lemma selected_targets md f p pl b eb :
   selected_block md f p pl b eb ->
   ejump_targets (eb_jump eb) = Validate.jump_targets (b_jump b).
 Proof.
-  intros (_ & _ & Jump & _). rewrite Jump. destruct (b_jump b); reflexivity.
+  intros (_ & _ & Jump & _). rewrite Jump. destruct (b_jump b); try reflexivity.
+  all: destruct (fn_ret f); try reflexivity.
+  cbn [lower_jump]. destruct (existsb returned_float ks); reflexivity.
 Qed.
 
 Lemma required_claims md f p pl tm rm b eb out :

@@ -322,6 +322,22 @@ def certified_graph():
         assert b"(%rbp), %edx" in output
     print("Signed and unsigned payload accesses certify at all integer widths, including spills.")
 
+    # A conditional can read a literal. Return one of the loaded
+    # integers or a literal covering each immediate encoding.
+    returns = []
+    for kind, width in (("l", "l"), ("w", "sw")):
+        for index, value in enumerate((0, -173, 2**31 - 1, 2**31, -(2**62), 2**63 - 1)):
+            returns.append(f"""func(test_{kind}{index}, export, {kind}, [param(p, tmp(ptr))], [
+                block(a, [], [], branch(const({value}), b, c)),
+                block(b, [], [let(tmp(result), {kind}, load({width}), [tmp(ptr)])], ret(tmp(result))),
+                block(c, [], [], ret(const({value})))
+            ]).""")
+    integers = "\n".join(returns).encode()
+    report, output = certified(integers, "combined")
+    assert len(report["accesses"]) == len(returns)
+    assert b"movabsq $" in output and b"testl %eax, %eax" in output
+    print("Both integer return classes accept literal and allocated operands.")
+
     def outside(source, reason, item=None, status=4):
         for replay in (False, True):
             output = invoke("compile-certified", source, "reuse", status, recheck=replay)
@@ -337,6 +353,7 @@ def certified_graph():
     outside(save.replace(b"store(l, tmp(n), tmp(ptr))", b"access(write, tmp(ptr), 8, 16)"),
             "word-encoding", 0)
     outside(b"this is not IR", "invalid-ir", status=1)
+    outside(integers.replace(b'ret(tmp(result))', b'ret(tmp(ptr))'), 'invalid-ir', status=1)
     outside(save + save, "invalid-ir", status=1)
     outside(b"", "unsupported-ir", status=3)
     for command in ["compile-certified", "certify-report"]:

@@ -19,6 +19,7 @@ Local Open Scope Z_scope.
 (** ## The instruction set
 
     A function takes a pointer and an optional integer.
+    It can return an integer or no value.
     It can load a byte, a halfword or a 32-bit or 64-bit
     integer. A signed or unsigned load extends the result
     to its destination class. Stores can use the same
@@ -83,7 +84,7 @@ Qed.
 
 Definition supported_jump j :=
   match j with
-  | JGoto _ | JBranch (Tmp _) _ _ | JRetVoid => True
+  | JGoto _ | JBranch _ _ _ | JRet _ | JRetVoid => True
   | _ => False
   end.
 
@@ -93,9 +94,16 @@ Definition supported_block p b :=
 Definition word_parameters (p : name) ps :=
   ps = [(P,p)] \/ exists n, ps = [(P,p);(L,n)].
 
+Definition word_return r :=
+  r = RVoid \/ r = RClass W \/ r = RClass L.
+
 Definition supported_function p f :=
-  word_parameters p (fn_params f) /\ fn_ret f = RVoid /\
+  word_parameters p (fn_params f) /\ word_return (fn_ret f) /\
   Forall (supported_block p) (fn_blocks f).
+
+Lemma word_protocol p f :
+  supported_function p f -> return_protocol (fn_ret f) = Some Registers.
+Proof. intros [_ [[->|[->| ->]] _]]; reflexivity. Qed.
 
 Definition word_functions (md : Syntax.module) :=
   forall f, In (IFunc f) md -> exists p, supported_function p f.
@@ -124,7 +132,8 @@ Proof.
   - apply Clean. intros i H. destruct H as [q n r al o args origin Test| | |]; try reflexivity.
     exact (proj2 (test_stage _ _ _ _ _ _ _ Test)).
   - assert (Fixed : variadic_func f = false).
-    { unfold variadic_func. rewrite Ret. cbn [orb]. apply Clean. intros i H. destruct H; try reflexivity. now destruct k. }
+    { unfold variadic_func. destruct Ret as [->|[->| ->]]; cbn [orb]; apply Clean.
+      all: intros i H; destruct H; try reflexivity; now destruct k. }
     split; [exact Fixed|]. unfold body_params. now rewrite Fixed.
 Qed.
 
@@ -376,15 +385,37 @@ Proof.
   all: apply andb_true_iff in Good as [Use _]; eapply scalar_use; [|exact Use]; auto.
 Qed.
 
-Lemma scalar_branch md f p b x yes no :
-  valid md = Some true -> In (IFunc f) md -> supported_function p f ->
-  In b (fn_blocks f) -> b_jump b = JBranch (Tmp x) yes no -> scalar f x.
+Lemma validated_terminator md f b :
+  valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
+  valid_jump f (temp_defs f) (b_jump b) = true.
 Proof.
-  intros Valid Fn Sub Member Branch.
+  intros Valid Fn Member.
   pose proof (proj2 (proj2 (validated_blocks _ _ Valid Fn)) b Member) as Good.
   unfold valid_block in Good. apply andb_true_iff in Good as [Good _].
-  apply andb_true_iff in Good as [_ Jump]. rewrite Branch in Jump.
+  now apply andb_true_iff in Good as [_ Jump].
+Qed.
+
+Lemma scalar_branch md f b v yes no :
+  valid md = Some true -> In (IFunc f) md ->
+  In b (fn_blocks f) -> b_jump b = JBranch v yes no -> scalar_operand f v.
+Proof.
+  intros Valid Fn Member Branch.
+  pose proof (validated_terminator _ _ _ Valid Fn Member) as Jump.
+  rewrite Branch in Jump.
   unfold valid_jump in Jump. apply andb_true_iff in Jump as [Jump _].
   apply andb_true_iff in Jump as [Use _].
-  exact (scalar_use f (Tmp x) W (or_introl eq_refl) Use).
+  exact (scalar_use f v W (or_introl eq_refl) Use).
+Qed.
+
+Lemma scalar_return md f p b v :
+  valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  In b (fn_blocks f) -> b_jump b = JRet v ->
+  exists k, fn_ret f = RClass k /\ (k = W \/ k = L) /\ scalar_operand f v.
+Proof.
+  intros Valid Fn Sub Member Return.
+  pose proof (validated_terminator _ _ _ Valid Fn Member) as Jump.
+  rewrite Return in Jump. unfold valid_jump in Jump.
+  destruct (proj1 (proj2 Sub)) as [Ret|[Ret|Ret]]; rewrite Ret in Jump; [discriminate| |].
+  - exists W. split; [exact Ret|]. split; [now left|exact (scalar_use _ _ _ (or_introl eq_refl) Jump)].
+  - exists L. split; [exact Ret|]. split; [now right|exact (scalar_use _ _ _ (or_intror eq_refl) Jump)].
 Qed.

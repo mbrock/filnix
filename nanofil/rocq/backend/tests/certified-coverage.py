@@ -2,7 +2,8 @@
 """Compare source certificates, replay and ordinary lowering.
 
 Use --emit N to reproduce a generated module. Add --mixed-widths to
-exercise 1, 2, 4 and 8 byte operands together. These inputs deliberately
+exercise 1, 2, 4 and 8 byte operands together. Add --returns to
+vary result types and branch on literals as well as temporaries. These inputs deliberately
 exercise the supported instructions on different graphs. The audit corpus
 is a separate sample of actual IR tests and includes invalid inputs.
 """
@@ -20,10 +21,11 @@ HERE = Path(__file__).resolve().parent
 MODES = "reference reuse renew guard hoist schedule half forward combined hull getter extended".split()
 
 
-def generate(seed, mixed_widths=False):
+def generate(seed, mixed_widths=False, returns=False):
     rng = random.Random(277192 + seed)
 
     def function(index):
+        result = rng.choice(("w", "l", "void")) if returns else "void"
         count = rng.randint(2, 15)
         labels = [f"bb{i}" for i in range(count)]
         # Entry never has predecessors. Targets can include a block
@@ -56,13 +58,19 @@ def generate(seed, mixed_widths=False):
                     lines.append(f"access({rights}, tmp(p), {size}, {align})")
             if i == count - 1:
                 jump = "ret"
+                if result != "void":
+                    literals = [f"const({rng.randint(-2**63, 2**63 - 1)})"]
+                    options = longs if result == "l" else values
+                    jump = f"ret({rng.choice(options + literals)})"
             elif rng.choice((True, True, False)) and len(targets) > 1:
                 lhs, rhs = rng.sample(targets, 2)
+                if returns:
+                    values.append(f"const({rng.randint(-2**63, 2**63 - 1)})")
                 jump = f"branch({rng.choice(values)}, {lhs}, {rhs})"
             else:
                 jump = f"goto({rng.choice(targets)})"
             blocks.append(f"block({name}, [], [{', '.join(lines)}], {jump})")
-        signature = f"func(entry{index}, export, void, [param(p, tmp(p)), param(l, tmp(n))], "
+        signature = f"func(entry{index}, export, {result}, [param(p, tmp(p)), param(l, tmp(n))], "
         return signature + "[\n    " + ",\n    ".join(blocks) + "\n]).\n"
 
     return "".join(function(i) for i in range(rng.choice((1, 1, 1, 1, 2, 3)))).encode()
@@ -101,16 +109,17 @@ def main():
     parser.add_argument("--backend", default=os.environ.get("BACKEND", HERE.parent / "nanofil-backend"))
     parser.add_argument("--emit", type=int, help="print one generated file and stop")
     parser.add_argument("--mixed-widths", action="store_true", help="mix all integer memory operand sizes")
+    parser.add_argument("--returns", action="store_true", help="mix integer returns and literal branches")
     parser.add_argument("--count", type=int, default=64)
     parser.add_argument("--mode", choices=MODES, action="append")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     if args.emit is not None:
-        sys.stdout.buffer.write(generate(args.emit, args.mixed_widths))
+        sys.stdout.buffer.write(generate(args.emit, args.mixed_widths, args.returns))
         return
     if args.count < 1:
         parser.error("--count must be positive")
-    samples = {f"seed {seed}": generate(seed, args.mixed_widths) for seed in range(args.count)}
+    samples = {f"seed {seed}": generate(seed, args.mixed_widths, args.returns) for seed in range(args.count)}
     paths = (HERE / "audit-corpus.txt").read_text().splitlines()
     corpus = {name: (HERE.parents[2] / name).read_bytes() for name in paths}
     results = {}

@@ -65,7 +65,7 @@ Qed.
 
 Definition word_jump j :=
   match j with
-  | JGoto _ | JBranch (Tmp _) _ _ | JRetVoid => true
+  | JGoto _ | JBranch _ _ _ | JRet _ | JRetVoid => true
   | _ => false
   end.
 
@@ -97,13 +97,23 @@ Qed.
 
     The initial pointer argument determines which
     temporary all checks must inspect. One more argument
-    can supply a word to store or test in a branch. *)
+    can supply a word to store or test in a branch.
+    We admit any integer result in a single register. *)
+
+Definition word_return_test r :=
+  match r with RVoid | RClass W | RClass L => true | _ => false end.
+
+Lemma word_return_spec r : word_return_test r = true <-> word_return r.
+Proof.
+  unfold word_return. destruct r; try destruct k; cbn [word_return_test]; intuition discriminate.
+Qed.
 
 Definition native_word f :=
-  match fn_params f, fn_ret f with
-  | [(P,p)], RVoid | [(P,p);(L,_)], RVoid =>
-      (word_budget f <=? 2147483647) && forallb (word_block_ok p) (fn_blocks f)
-  | _, _ => false
+  match fn_params f with
+  | [(P,p)] | [(P,p);(L,_)] =>
+      (word_budget f <=? 2147483647) &&
+        (word_return_test (fn_ret f) && forallb (word_block_ok p) (fn_blocks f))
+  | _ => false
   end.
 
 Theorem native_word_spec f : native_word f = true <-> supported_native f.
@@ -112,15 +122,13 @@ Proof.
   split.
   - destruct (fn_params f) as [|[k p] ps]; [discriminate|].
     destruct k; try discriminate. destruct ps as [|[k x] tail].
-    + destruct (fn_ret f); try discriminate. rewrite andb_true_iff, Z.leb_le,
-        (reflect_list _ _ _ (word_block_ok_spec p)).
-      intros [Fits Blocks]. split; [exact Fits|]. exists p. split; [now left|auto].
+    + rewrite !andb_true_iff, Z.leb_le, word_return_spec, (reflect_list _ _ _ (word_block_ok_spec p)).
+      intros [Fits Body]. split; [exact Fits|]. exists p. split; [now left|exact Body].
     + destruct k; try discriminate. destruct tail; try discriminate.
-      destruct (fn_ret f); try discriminate. rewrite andb_true_iff, Z.leb_le,
-        (reflect_list _ _ _ (word_block_ok_spec p)).
-      intros [Fits Blocks]. split; [exact Fits|]. exists p. split; [right; now exists x|auto].
-  - intros [Fits [p [Params [Ret Blocks]]]]. rewrite Ret.
-    destruct Params as [->|[x ->]]; rewrite andb_true_iff, Z.leb_le,
+      rewrite !andb_true_iff, Z.leb_le, word_return_spec, (reflect_list _ _ _ (word_block_ok_spec p)).
+      intros [Fits Body]. split; [exact Fits|]. exists p. split; [right; now exists x|exact Body].
+  - intros [Fits [p [Params Body]]].
+    destruct Params as [->|[x ->]]; rewrite !andb_true_iff, Z.leb_le, word_return_spec,
       (reflect_list _ _ _ (word_block_ok_spec p)); auto.
 Qed.
 

@@ -16,7 +16,7 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64Checks Amd64Guarded Amd64LoopGuard Amd64AuditGuard Amd64AuditFindGuard
   Amd64AuditOperand Amd64EmitSpan Amd64AuditArrival Amd64EmitBounds Amd64EmitHalf Amd64EmitPair Amd64EmitLinks
   Amd64EmitGraph Amd64EmitArrival Amd64EmitSequence Amd64EmitLayout
-  Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof Amd64EmitHomes Amd64EmitSetup Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64EmitRestore Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitJump Amd64EmitDestination Amd64EmitConditional Amd64EmitJumpRoute
+  Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof Amd64EmitHomes Amd64EmitSetup Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64EmitRestore Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitJump Amd64EmitDestination Amd64EmitConditional Amd64EmitOperand Amd64EmitJumpRoute
   Amd64EmitEdges Amd64EmitLiveness Amd64EmitAllocation Amd64Survives Amd64AuditInterface
   Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract Amd64WordState
   Amd64WordBudget Amd64WordBody Amd64WordIncoming Amd64StaticUsesLines Amd64AllocatedCollision.
@@ -62,6 +62,12 @@ Proof.
   now rewrite Empty, (inherited_entry _ _ _ _ Valid Fn First).
 Qed.
 
+Lemma placed_operand f p rc v :
+  word_layout f p rc -> scalar_operand f v -> has_operand rc v.
+Proof.
+  intros Layout Use. destruct v as [x| |]; [exact (scalar_home _ _ _ Layout x Use)|exact I|contradiction].
+Qed.
+
 Lemma selected_jump md f p pl rc b eb :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   word_layout f p rc ->
@@ -71,9 +77,12 @@ Proof.
   pose proof (proj2 (proj2 Sub)) as Blocks.
   apply Forall_forall with (x := b) in Blocks; [|exact Member].
   destruct Blocks as [_ [_ Supported]]. rewrite Jump.
-  destruct (b_jump b) eqn:Op; try contradiction; try constructor.
-  destruct v as [x| |]; try contradiction. constructor.
-  exact (scalar_home _ _ _ Layout _ (scalar_branch _ _ _ _ _ _ _ Valid Fn Sub Member Op)).
+  destruct (b_jump b) as [t|v yes no|v| | |] eqn:Op; try contradiction.
+  - constructor.
+  - apply SimpleBranch. exact (placed_operand _ _ _ _ Layout (scalar_branch _ _ _ _ _ _ Valid Fn Member Op)).
+  - destruct (scalar_return _ _ _ _ _ Valid Fn Sub Member Op) as (k & Ret & Kind & Value).
+    rewrite Ret. apply SimpleValue; [exact Kind|exact (placed_operand _ _ _ _ Layout Value)].
+  - constructor.
 Qed.
 
 Theorem validated_blocks_ready md f p sy pl tm cm ns count rm framed :

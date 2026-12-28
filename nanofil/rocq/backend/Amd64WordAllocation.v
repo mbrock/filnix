@@ -24,17 +24,23 @@ Local Open Scope Z_scope.
 Lemma word_jump_reads md f p b :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> supported_jump (b_jump b) ->
-  let j := EJumpPlain (lower_jump RVoid Registers (b_jump b)) in
+  let j := EJumpPlain (lower_jump (fn_ret f) Registers (b_jump b)) in
   ejump_targets j = jump_targets (b_jump b) /\
   (reachable_block f b -> forall n, In n (ejump_uses j) -> seen f b (b_insts b) n).
 Proof.
   intros Valid Fn Sub Member Supported.
-  destruct (b_jump b) as [t|v yes no| | | |] eqn:Jump; try contradiction.
+  destruct (b_jump b) as [t|v yes no|v| | |] eqn:Jump; try contradiction.
   all: try solve [split; [reflexivity|intros Reach n Use; contradiction]].
-  destruct v as [x| |]; try contradiction. split; [reflexivity|].
-  intros Reach n [<-|[]]. apply (before_jump _ _ _ _ Valid Fn Member Reach).
-  - rewrite Jump. now left.
-  - exact (scalar_data _ _ _ Valid Fn (scalar_branch _ _ _ _ _ _ _ Valid Fn Sub Member Jump)).
+  - pose proof (scalar_branch _ _ _ _ _ _ Valid Fn Member Jump) as Value.
+    split; [reflexivity|]. destruct v as [x| |]; try contradiction.
+    intros Reach n [<-|[]]. apply (before_jump _ _ _ _ Valid Fn Member Reach).
+    + rewrite Jump. now left.
+    + exact (scalar_data _ _ _ Valid Fn Value).
+  - destruct (scalar_return _ _ _ _ _ Valid Fn Sub Member Jump) as (k & Ret & _ & Value).
+    rewrite Ret. split; [reflexivity|]. destruct v as [x| |]; try contradiction.
+    intros Reach n [<-|[]]. apply (before_jump _ _ _ _ Valid Fn Member Reach).
+    + rewrite Jump. now left.
+    + exact (scalar_data _ _ _ Valid Fn Value).
 Qed.
 
 Lemma word_selected_reads md f p sy payload aux reads tm b pb :
@@ -50,7 +56,7 @@ Proof.
     as (out & _ & Rules).
   pose proof (plan_words _ _ _ _ _ _ _ _ _ _ _ Rules Lower) as Plan.
   rewrite (word_block_selected _ _ _ _ _ _ _ _ _ Rules Plan).
-  rewrite Jump, (proj1 (proj2 Sub)), Phis, Label.
+  rewrite Jump, Phis, Label.
   destruct (word_jump_reads _ _ _ _ Valid Fn Sub Member Supported) as [Targets Uses].
   constructor; cbn [eb_label eb_phis eb_jump eb_insts].
   - reflexivity.

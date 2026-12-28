@@ -174,7 +174,7 @@ Proof.
   intros Valid Fn Sub. unfold lower_function.
   destruct (fused_blocks _ _) as [bs|] eqn:Fused; [|discriminate].
   destruct (signature _ _) as [sig|]; [|discriminate].
-  rewrite (proj1 (proj2 Sub)). change (return_protocol RVoid) with (Some Registers). cbn.
+  rewrite (word_protocol _ _ Sub). cbn.
   destruct (frame_of _ _ bs _) as [[[fr payload] count]|] eqn:Frame; [|discriminate].
   destruct (all_some _ _) as [blocks|]; [|discriminate].
   destruct (public_object _) as [obj|]; [|discriminate].
