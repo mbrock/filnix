@@ -977,4 +977,6 @@ Amd64RelayDenied.v
 Amd64RelayLowering.v
 Amd64CountedFuel.v
 Amd64RelayBaseline.v
+Amd64RelayReference.v
+Amd64RelayEndToEnd.v
 Extract.v
