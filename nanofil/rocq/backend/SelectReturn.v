@@ -118,13 +118,13 @@ Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b
   let sy := Abi.module_symbols md in let pm := lo_place lo f in
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
   rc_framed rc = false -> rc_saves rc = [] -> fn_ret f = RClass k ->
-  line_at addrs (caller_pc s) = None -> limit s <= stack s ->
+  FileCall.ready addrs md c -> limit s <= stack s ->
   accessible S64 (stack s - 8) u = true -> accessible S64 (stack s) u = true ->
   input_word rc s u (view pm st) src x ->
   implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)))
     (at_inst f st [] b [] (JRet src) m fuel) u (fun _ _ => False).
 Proof.
-  intros s k sy pm (pl & Plan & Ctx) Leaf Saves RetType External Room Link RA Input.
+  intros s k sy pm (pl & Plan & Ctx) Leaf Saves RetType [_ External] Room Link RA Input.
   set (l := at_inst f st [] b [] (JRet src) m fuel).
   set (y := wrap (width half) x).
   assert (Final : lfinal ge lo l (Ret (WInt y))).

@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AuditWorld Amd64AuditInterface Amd64Aux SelectHeap.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Located LocatedAllocation Gimso.
+From Backend Require Amd64File.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -121,10 +122,16 @@ Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :
     determines the stack limit and the thread record. *)
 Module FileCall.
 
-Definition ready md c := ready md (call_label c) (call_function c) (call_arguments c)
+Definition abi md c := ready md (call_label c) (call_function c) (call_arguments c)
   (call_memory c) (call_machine c) /\
   Forall2 (fun p x => word_at_class (fst p) x = Some x)
     (fn_params (call_function c)) (call_arguments c).
+
+(** The outermost call returns to its external caller. If the saved
+    word names a line in the file, the processor resumes there instead. *)
+Definition ready {runtime assembly} (addrs : line_addresses runtime assembly) md c :=
+  abi md c /\ let s := call_machine c in
+    Amd64File.line_at addrs (read_at S64 (bytes s) (stack s)) = None.
 
 Definition owned c m v p n (r : rights) :=
   let s := call_machine c in
@@ -155,7 +162,7 @@ End FileCall.
 
 (** The entry conditions separate the borrowed word from every
     writable area. The read remains valid after a register move. *)
-Lemma borrowed_word md c i : FileCall.ready md c -> In (LocStack i) (inputs (call_function c)) ->
+Lemma borrowed_word md c i : FileCall.abi md c -> In (LocStack i) (inputs (call_function c)) ->
   let s := call_machine c in let a := stack s + 8 + 8*i in
   (forall v, FileCall.owned c (call_memory c) v a 8 Read) /\ ~ FileCall.owned c (call_memory c) s a 8 Write.
 Proof.
