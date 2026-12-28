@@ -156,7 +156,7 @@ Proof.
     destruct (read_origin _ _ _ _ _ _ _ Rule Use) as [->|[Scalar Payload]].
     + split.
       * exact (typed_data _ _ _ _ Valid Fn (pointer_def _ _ Sub) eq_refl).
-      * left. left. destruct Sub as [[->|[x ->]] _]; now left.
+      * left. left. destruct Sub as [(tail0 & -> & _) _]. now left.
     + pose proof (scalar_data _ _ _ Valid Fn Scalar) as Data.
       rewrite app_assoc in Body.
       apply (seen_earlier _ _ _ lead _); [|exact (Skip _ Data)].

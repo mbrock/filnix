@@ -105,7 +105,9 @@ Proof.
   intros Params Blocks. unfold values_of. apply forallb_filter_id.
   rewrite forallb_forall, <- Forall_forall.
   unfold frame_temps. rewrite Forall_app. split.
-  - destruct Params as [->|[n ->]]; repeat constructor.
+  - destruct Params as (tail & -> & Args & _).
+    constructor; [reflexivity|]. induction Args as [|[k x] tail Kind _ IH]; [constructor|].
+    constructor; [|exact IH]. destruct Kind as [Kind|Kind]; cbn [fst] in Kind; now subst k.
   - induction Blocks as [|b tail [Empty Results] Rest IH]; [constructor|].
     cbn [flat_map]. rewrite Empty. cbn [map app]. apply Forall_app. split; [|exact IH].
     induction Results as [|fi ins Value More Next]; [constructor|].

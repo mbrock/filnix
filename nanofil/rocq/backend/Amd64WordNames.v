@@ -100,13 +100,13 @@ Proof.
       (Amd64AllocatedClasses.classes_ok _ _ Valid Fn) (pointer_def _ _ Sub) (Part _ Here)) as Class.
     subst k. contradiction. }
   rewrite (Empty (flat_map _ (fn_blocks f))).
-  - rewrite app_nil_r. destruct (proj1 Sub) as [->|[x Args]].
-    + cbn [map filter fst snd]. rewrite term_eqb_refl. reflexivity.
-    + assert (Distinct : name_eqb p x = false).
-      { destruct (name_eqb p x) eqn:Same; [|reflexivity]. apply term_eqb_eq in Same.
-        assert (Value : scalar f x) by (left; apply parameter_def; rewrite Args; right; now left).
-        contradict Same. exact (not_eq_sym (scalar_different _ _ _ _ Valid Fn Sub Value)). }
-      rewrite Args. cbn [map filter fst snd]. now rewrite term_eqb_refl, Distinct.
+  - rewrite app_nil_r. destruct (proj1 Sub) as (tail & Args & Kinds & _).
+    rewrite Args. cbn [map filter fst snd]. rewrite term_eqb_refl.
+    rewrite Empty; [reflexivity| |].
+    + intros z Here. apply in_or_app. left. rewrite Args. now right.
+    + intro Def. apply in_map_iff in Def as ([k x] & Eq & Here).
+      injection Eq as SameX SameK. subst x k. apply Forall_forall with (x := (P,p)) in Kinds; [|exact Here].
+      destruct Kinds; discriminate.
   - intros z Here. apply in_or_app. now right.
   - intro Here. apply in_flat_map in Here as (b & Member & Def).
     exact (body_pointer_free _ _ Sub _ Member Def).

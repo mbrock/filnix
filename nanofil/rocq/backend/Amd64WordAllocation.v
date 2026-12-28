@@ -151,7 +151,7 @@ Proof.
   set (e := explain_map md sy f p pl tm cm ns rm).
   assert (Produced : explain md sy f = Some e).
   { unfold explain. rewrite Test, Lower. unfold explain_plan. rewrite Numbers, Choice.
-    destruct (proj1 Sub) as [->|[x ->]]; reflexivity. }
+    destruct (proj1 Sub) as (tail & -> & _); reflexivity. }
   destruct (explain_checked _ _ _ _ Valid Fn Produced) as (Emit & Spec & PassTable).
   exists tm,cm,ns,count,rm,rc,e.
   split; [exact Numbers|]. split; [exact Choice|]. split; [exact Pass|]. split; [exact Built|].

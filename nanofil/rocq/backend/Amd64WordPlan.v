@@ -53,8 +53,13 @@ Lemma word_signature p f :
   (exists obj, public_object f = Some obj).
 Proof.
   intro Sub. pose proof (proj1 (proj2 (supported_convention _ _ Sub))) as Fixed.
-  unfold public_object. rewrite Fixed. destruct (proj1 (proj2 Sub)) as [->|[->| ->]];
-  destruct (proj1 Sub) as [->|[x ->]]; split; eexists; reflexivity.
+  unfold public_object. rewrite Fixed. destruct (proj1 Sub) as (tail & Args & Kinds & _).
+  destruct (parameter_digits _ Kinds) as (ds & Digits).
+  rewrite Args. assert (Code : exists sig, signature (fn_ret f) (map fst ((P,p) :: tail)) = Some sig).
+  { unfold signature, word_codes. destruct (proj1 (proj2 Sub)) as [->|[->| ->]].
+    all: cbn [map fst class_digit ret_kinds all_some]; rewrite Digits; eexists; reflexivity. }
+  split; [exact Code|]. destruct Code as (sig & Code). rewrite Code.
+  destruct (proj1 (proj2 Sub)) as [->|[->| ->]]; eexists; reflexivity.
 Qed.
 
 Theorem fused_plan md f p sy fs :

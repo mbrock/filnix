@@ -1,8 +1,8 @@
 (** We prove that the argument moves establish the
     pointer representation for the selected body.
     RDX carries the address and RCX carries its
-    lower bound. If a third word arrives in R8, its
-    destination must preserve the pointer. *)
+    lower bound. Integer arguments in R8 and R9
+    must preserve both words of the pointer. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory.
@@ -19,6 +19,7 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof Amd64EmitHomes Amd64EmitSetup Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize
   Amd64EmitEdges Amd64EmitLiveness Amd64EmitAllocation Amd64Survives Amd64AuditInterface
   Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract Amd64WordState Amd64WordBody.
+From Backend Require Import Amd64EmitOperand Amd64WordProbe.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -105,46 +106,18 @@ Proof.
 Qed.
 
 
-(** ## Moving the optional integer parameter
+(** ## Moving the integer parameters
 
-    The second parameter may never be read. Its
-    incoming move still executes. The register
-    validator separates the two homes at entry,
-    including this case. *)
-
-Lemma receive_integer a code table rc n f p x :
-  placed_words a rc n f p -> In (L,x) (fn_params f) ->
-  let k := word_state rc p true [] in
-  sequence_ok a code (rc_cx rc) table k (rstore_key rc "r8" (KTmp x)) [Some k] (Some k).
-Proof.
-  intros [Active Layout] Param k.
-  assert (Value : scalar f x) by (left; exact (parameter_def _ _ _ Param)).
-  pose proof (scalar_home _ _ _ Layout _ Value) as Home.
-  pose proof (scalar_input _ _ _ Layout _ Param) as Full.
-  unfold usable_home in Home. cbn [rstore_key].
-  destruct (nm_find x (rc_reg rc)) as [h|] eqn:Place.
-  - rewrite Full. apply sequence_one; [exact I|]. intro pc.
-    eapply segment_weaken.
-    + exact (full_move a code (rc_cx rc) table pc k "r8" _ R8 _ eq_refl (home_spelling h)).
-    + apply drop_register. apply written_scalar; [exact Home|].
-      intros _. exact (input_register _ _ _ Layout _ Param _ Place).
-  - destruct Home as (d & At & Valid). unfold slot_store, with_slot. rewrite At.
-    apply sequence_one; [exact I|]. intro pc.
-    exact (scratch_write a code (rc_cx rc) table pc k _ "r8" R8 (in_frame _ _ _ _)
-      (active_range _ _ _ _ Active (proj1 Valid)) eq_refl
-      (scalar_clear _ _ _ _ _ _ _ _ Layout (active_ready _ _ _ Active) Value At Valid)).
-Qed.
-
-Definition extra_argument (ps : list (class * name)) :=
-  match ps with _ :: (_,x) :: _ => Some x | _ => None end.
+    A later parameter may never be read. Its incoming
+    move still executes. The register validator
+    separates its home from the pointer even in
+    this case. *)
 
 Definition argument_lines rc p ps :=
-  pointer_lines rc p ++
-  match extra_argument ps with Some x => rstore_key rc "r8" (KTmp x) | None => [] end.
+  pointer_lines rc p ++ integer_moves rc after_pointer (tl ps).
 
 Definition argument_rows rc p ps :=
-  pointer_rows rc p ++
-  match extra_argument ps with Some _ => [Some (word_state rc p true [])] | None => [] end.
+  pointer_rows rc p ++ incoming_rows (word_state rc p true []) (tl ps).
 
 Theorem receive_arguments a code table rc n f p :
   placed_words a rc n f p -> word_parameters p (fn_params f) ->
@@ -153,8 +126,18 @@ Theorem receive_arguments a code table rc n f p :
 Proof.
   intros Placed Params. unfold argument_lines, argument_rows.
   eapply sequence_join; [exact (receive_pointer _ _ _ _ _ _ _ Placed)|].
-  destruct Params as [->|[x Ps]]; [apply sequence_nil|].
-  rewrite Ps. apply (receive_integer _ _ _ _ _ _ _ x Placed). rewrite Ps. right. now left.
+  destruct Params as (tail & Shape & Fit). rewrite Shape. cbn [tl].
+  eapply checked_integers; [exact (placed_activation _ _ _ _ _ Placed)|apply in_frame|
+    exact after_pointer_registers|exact Fit|].
+  intros c x Here. pose proof (proj1 Fit) as Args.
+  apply Forall_forall with (x := (c,x)) in Args; [|exact Here].
+  assert (Member : In (c,x) (fn_params f)) by (rewrite Shape; now right).
+  assert (Scalar : scalar f x).
+  { pose proof (parameter_def _ _ _ Member) as Typed. unfold integer_argument in Args.
+    cbn [fst] in Args. destruct Args as [->| ->]; unfold scalar; auto. }
+  apply (scalar_destination _ _ _ _ _ _ _ _ Placed Scalar).
+  intros _. apply (input_register _ _ _ (placed_homes _ _ _ _ _ Placed) x Scalar).
+  exact (in_map snd _ _ Member).
 Qed.
 
 
@@ -165,16 +148,6 @@ Qed.
     case. Both entry paths therefore reach the same
     moves after the frame is ready. *)
 
-Definition argument_acc rc p acc :=
-  rev_append (slot_store (rc_cx rc) "rcx" (KLower (KTmp p)))
-    (rev_append (rstore_key rc "rdx" (KTmp p)) acc).
-
-Lemma reverse_move {A} (xs acc : list A) :
-  rev' (rev_append xs acc) = rev' acc ++ xs.
-Proof.
-  unfold rev'. rewrite <- !rev_alt, rev_append_rev, rev_app_distr, rev_involutive. reflexivity.
-Qed.
-
 Lemma argument_moves rc p ps :
   word_parameters p ps ->
   let ws := fast_params ps in
@@ -184,17 +157,7 @@ Lemma argument_moves rc p ps :
   rpublic_incoming_acc rc ws ls [] = argument_lines rc p ps /\
   rtyped_incoming_acc rc false ws ls [] = argument_lines rc p ps.
 Proof.
-  intros [->|[x ->]].
-  - split; [reflexivity|]. split; [reflexivity|].
-    assert (Moves : rev' (argument_acc rc p []) = argument_lines rc p [(P,p)]).
-    { unfold argument_acc, argument_lines. rewrite !reverse_move. cbn [extra_argument].
-      now rewrite app_nil_r. }
-    now split.
-  - split; [reflexivity|]. split; [reflexivity|].
-    assert (Moves : rev' (rev_append (rstore_key rc "r8" (KTmp x)) (argument_acc rc p [])) =
-      argument_lines rc p [(P,p);(L,x)]).
-    { unfold argument_acc, argument_lines. now rewrite !reverse_move. }
-    now split.
+  intros (tail & -> & Fit). exact (pointer_prologue rc p _ Fit).
 Qed.
 
 
@@ -214,13 +177,14 @@ Proof.
     exact (conj (proj1 Sub) (conj Ret Incoming)).
 Qed.
 
-Lemma word_shim p f pl :
+Lemma word_shim (rc : rctx) p f pl :
   word_entry p f pl ->
   let '(ls,_,_) := typed_locations (pl_incoming pl) (pl_return pl) in
   private_shim_acc (pl_incoming pl) ls [] = [].
 Proof.
   intros [Params [Ret Ws]]. rewrite Ret, Ws.
-  now destruct Params as [->|[x ->]].
+  pose proof (argument_moves rc _ _ Params) as Moves.
+  cbv zeta in Moves. destruct (typed_locations _ _) as [[ls _] _]. exact (proj1 Moves).
 Qed.
 
 Lemma incoming_lines rc p f pl :

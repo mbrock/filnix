@@ -148,8 +148,8 @@ Proof.
   apply native_word_spec in Test as [_ [p Sub]].
   cbn [item_code_allocated]. rewrite (proj1 (supported_convention _ _ Sub)).
   destruct (lower_function sy f) as [pl|].
-  - destruct (proj1 Sub) as [->|[x ->]]; apply explain_plan_listing.
-  - now destruct (proj1 Sub) as [->|[x ->]].
+  - destruct (proj1 Sub) as (tail & -> & _); apply explain_plan_listing.
+  - now destruct (proj1 Sub) as (tail & -> & _).
 Qed.
 
 Lemma explain_plan_eq md sy f p pl rc rows :
@@ -163,7 +163,7 @@ Proof.
   destruct (numbering f) as [[[tm cm] ns] count].
   destruct (choose_registers f pl tm cm) as [rm|]; [|discriminate].
   injection Built as <-. cbn [option_map]. unfold explain_map. rewrite shared_rows_eq.
-  destruct Params as [One|[x One]]; rewrite One in Produced; now injection Produced as <-.
+  destruct Params as (tail & One & _); rewrite One in Produced; now injection Produced as <-.
 Qed.
 
 Theorem explain_checked md sy f e :
@@ -183,7 +183,7 @@ Proof.
   rewrite Lower in Produced.
   pose proof (explain_plan_eq _ _ _ _ _ _ _ (proj1 Sub) Built Rows) as Same.
   assert (Result : explain_plan md sy f p pl = Some e).
-  { destruct (proj1 Sub) as [One|[n One]]; now rewrite One in Produced. }
+  { destruct (proj1 Sub) as (tail & One & _); now rewrite One in Produced. }
   rewrite Same in Result. injection Result as <-.
   rewrite Spec. unfold function_interface, selected_emitter in Spec.
   rewrite Lower, (proj1 (supported_convention _ _ Sub)),

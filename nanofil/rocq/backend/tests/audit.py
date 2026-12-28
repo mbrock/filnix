@@ -338,6 +338,24 @@ def certified_graph():
     assert b"movabsq $" in output and b"testl %eax, %eax" in output
     print("Both integer return classes accept literal and allocated operands.")
 
+    # Exercise every pairing of the two integer argument registers.
+    # Preserve the pointer through the prologue even if y is unused.
+    functions = []
+    for linkage in ("export", "local"):
+        for left in ("w", "l"):
+            for right in ("w", "l"):
+                second = f", store({right}, tmp(y), tmp(ptr))" if linkage == "export" else ""
+                functions.append(f"""func(test_{linkage}_{left}_{right}, {linkage}, {left},
+                    [param(p, tmp(ptr)), param({left}, tmp(x)), param({right}, tmp(y))], [
+                    block(a, [], [store({left}, tmp(x), tmp(ptr)){second}], ret(tmp(x)))
+                ]).""")
+    arguments = "\n".join(functions).encode()
+    review, lines = certified(arguments, "reuse")
+    assert len(review["entries"]) == len(functions)
+    for move in (b"movl %r8d,", b"movl %r9d,", b"movq %r8,", b"movq %r9,"):
+        assert move in lines
+    print("Both integer argument registers accept either integer width at public and local entries.")
+
     # Two local branches per live test. The gap in the instruction
     # numbers matters. One test is used only in a successor block.
     probe = b"""func(boundaries, export, w, [param(p, tmp(ptr))], [

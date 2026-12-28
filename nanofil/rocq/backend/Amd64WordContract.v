@@ -42,10 +42,9 @@ Record word_layout f p rc : Prop := {
   lower_valid : temporary_slot rc (lower_offset rc p);
   lower_only : forall n, slot (rc_cx rc) (KTmp n) <> Some (lower_offset rc p);
   scalar_home : forall n, scalar f n -> usable_home rc n;
-  scalar_input : forall n, In (L,n) (fn_params f) -> temp_is_w rc n = false;
   scalar_slot : forall n d, scalar f n ->
     slot (rc_cx rc) (KTmp n) = Some d -> slot (rc_cx rc) (KTmp p) <> Some d;
-  input_register : forall n, In (L,n) (fn_params f) -> apart rc p n
+  input_register : forall n, scalar f n -> In n (map snd (fn_params f)) -> apart rc p n
 }.
 
 Definition pointer_number tm p :=
@@ -80,7 +79,7 @@ Qed.
 Lemma pointer_parameter p f :
   supported_function p f -> In (P,p) (fn_params f).
 Proof.
-  intros [[Only|[n More]] _]; [rewrite Only|rewrite More]; now left.
+  intros [(tail & -> & _) _]. now left.
 Qed.
 
 (** ## The contract for an accepted allocation
@@ -124,23 +123,25 @@ Proof.
     + intros n [Long|Short].
       * exact (proj2 (Home n L Long eq_refl)).
       * exact (proj2 (Home n W Short eq_refl)).
-    + intros n Param. destruct (Home n L (parameter_def _ _ _ Param) eq_refl) as [Class Ready].
-      unfold temp_is_w. now rewrite Class.
     + intros n d [Long|Short].
       * exact (Sep n d Long).
       * exact (different_pools _ _ _ _ (rev' ns) cm rm _ _ _ _ d Valid Fn Lower
           Short Pointer ltac:(discriminate)).
-    + intros n Input r. pose proof (parameter_def _ _ _ Input) as Scalar.
-      destruct (Located n L Scalar eq_refl) as (i & Id & _).
+    + intros n Scalar Input r.
+      assert (Number : exists i, nm_find n tm = Some i).
+      { destruct Scalar as [Long|Short].
+        - destruct (Located n L Long eq_refl) as (i & Id & _). now exists i.
+        - destruct (Located n W Short eq_refl) as (i & Id & _). now exists i. }
+      destruct Number as (i & Id).
       rewrite (Reg _ _ Numbers Id), (Reg _ _ Numbers Offset).
       eapply (parameter_registers _ _ _ _ _ _ _ _ _ Valid Fn Lower Numbers Pass n p i ip r).
       * rewrite (proj2 (proj2 (supported_convention _ _ Sub))).
-        apply in_map_iff. exists (L,n). auto.
+        exact Input.
       * rewrite (proj2 (proj2 (supported_convention _ _ Sub))).
         apply in_map_iff. exists (P,p). split; [reflexivity|now apply pointer_parameter].
       * exact Id.
       * exact Offset.
-      * exact (scalar_different _ _ _ _ Valid Fn Sub (or_introl Scalar)).
+      * exact (scalar_different _ _ _ _ Valid Fn Sub Scalar).
   - exact Frame.
   - intros n i Found. exact (Reg n i Numbers Found).
   - now rewrite Index.

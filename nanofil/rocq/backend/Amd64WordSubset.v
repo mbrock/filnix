@@ -10,7 +10,7 @@ From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validat
 From Nanofil Require Dominance.
 From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness.
-From Backend Require Export Amd64EmitTest Amd64EmitIntegerLoad.
+From Backend Require Export Amd64EmitTest Amd64EmitIntegerLoad Amd64EmitArguments.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
 
 (** ## The instruction set
 
-    A function takes a pointer and an optional integer.
+    A function takes a pointer and up to two integers.
     It can return an integer or no value.
     It can load a byte, a halfword or a 32-bit or 64-bit
     integer. A signed or unsigned load extends the result
@@ -122,7 +122,7 @@ Definition supported_block p b :=
   b_phis b = [] /\ Forall (supported_inst p) (b_insts b) /\ supported_jump (b_jump b).
 
 Definition word_parameters (p : name) ps :=
-  ps = [(P,p)] \/ exists n, ps = [(P,p);(L,n)].
+  exists tail, ps = (P,p) :: tail /\ integer_parameters after_pointer tail.
 
 Definition word_return r :=
   r = RVoid \/ r = RClass W \/ r = RClass L.
@@ -370,7 +370,7 @@ Qed.
 
 Lemma pointer_def f p : supported_function p f -> In (p,P) (temp_defs f).
 Proof.
-  intros [[Params|[n Params]] _]; apply parameter_def; rewrite Params; now left.
+  intros [(tail & Shape & _) _]. apply parameter_def. rewrite Shape. now left.
 Qed.
 
 Lemma scalar_different md f p n :

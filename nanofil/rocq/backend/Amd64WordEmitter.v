@@ -79,7 +79,7 @@ Proof.
     + exact (unique_labels _ _ _ _ _ _ _ Ready).
     + intros eb Member. exact (proj2 (Bodies eb Body Member)).
     + intros s Member. exact (describe_label _ _ _ _ Exits Member).
-  - exact (word_shim _ _ _ Form).
+  - exact (word_shim rc _ _ _ Form).
   - exact (proj1 (proj2 Form)).
   - exact (empty_edges _ _ _ _ _ _ _ Ready).
   - intros eb Member. exact (proj1 (Bodies eb Body Member)).

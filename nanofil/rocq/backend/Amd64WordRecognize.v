@@ -102,8 +102,8 @@ Qed.
 (** ## The whole function
 
     The initial pointer argument determines which
-    temporary all checks must inspect. One more argument
-    can supply a word to store or test in a branch.
+    temporary all checks must inspect. The next two
+    registers can supply integers for stores and branches.
     We admit any integer result in a single register. *)
 
 Definition word_return_test r :=
@@ -116,9 +116,10 @@ Qed.
 
 Definition native_word f :=
   match fn_params f with
-  | [(P,p)] | [(P,p);(L,_)] =>
-      (word_budget f <=? 2147483647) &&
-        (word_return_test (fn_ret f) && forallb (word_block_ok p) (fn_blocks f))
+  | (P,p) :: tail =>
+      integer_parameter_test after_pointer tail &&
+      ((word_budget f <=? 2147483647) &&
+        (word_return_test (fn_ret f) && forallb (word_block_ok p) (fn_blocks f)))
   | _ => false
   end.
 
@@ -127,15 +128,14 @@ Proof.
   unfold native_word, supported_native, fits_budget, supported_function.
   split.
   - destruct (fn_params f) as [|[k p] ps]; [discriminate|].
-    destruct k; try discriminate. destruct ps as [|[k x] tail].
-    + rewrite !andb_true_iff, Z.leb_le, word_return_spec, (reflect_list _ _ _ (word_block_ok_spec p)).
-      intros [Fits Body]. split; [exact Fits|]. exists p. split; [now left|exact Body].
-    + destruct k; try discriminate. destruct tail; try discriminate.
-      rewrite !andb_true_iff, Z.leb_le, word_return_spec, (reflect_list _ _ _ (word_block_ok_spec p)).
-      intros [Fits Body]. split; [exact Fits|]. exists p. split; [right; now exists x|exact Body].
-  - intros [Fits [p [Params Body]]].
-    destruct Params as [->|[x ->]]; rewrite !andb_true_iff, Z.leb_le, word_return_spec,
-      (reflect_list _ _ _ (word_block_ok_spec p)); auto.
+    destruct k; try discriminate.
+    rewrite !andb_true_iff, integer_parameter_spec, Z.leb_le, word_return_spec,
+      (reflect_list _ _ _ (word_block_ok_spec p)).
+    intros [Args [Fits Body]]. split; [exact Fits|]. exists p.
+    split; [now exists ps|exact Body].
+  - intros [Fits [p [(tail & -> & Args) Body]]].
+    rewrite !andb_true_iff, integer_parameter_spec, Z.leb_le, word_return_spec,
+      (reflect_list _ _ _ (word_block_ok_spec p)). auto.
 Qed.
 
 Definition recognized_item it :=

@@ -390,7 +390,9 @@ Proof.
   intros Valid Fn Sub Lower. unfold incoming_registers.
   rewrite (lowered_words _ _ _ Lower), (proj2 (proj2 (supported_convention _ _ Sub))),
     (proj1 (word_plan _ _ _ _ _ Valid Fn Sub Lower)).
-  destruct (proj1 Sub) as [->|[x ->]]; reflexivity.
+  destruct (proj1 Sub) as (tail & -> & Fit). pose proof (input_capabilities p _ Fit) as Caps.
+  cbv zeta in Caps. unfold pointer_params in Caps.
+  destruct (typed_locations _ _) as [[ls _] _]. exact Caps.
 Qed.
 
 Definition word_bounds_for pl rc := bounds (from_plan pl (rc_cx rc)).

@@ -55,7 +55,7 @@ Lemma certificate_produced md f p pl rc tm cm ns count rm :
   certify md f pl rc = Some (emitted_rows md f p pl rc tm rm).
 Proof.
   intros Params Numbers Chosen. unfold certify. rewrite Numbers, Chosen.
-  now destruct Params as [->|[x ->]].
+  now destruct Params as (tail & -> & _).
 Qed.
 
 Lemma chosen_registers sy f pl rc :
