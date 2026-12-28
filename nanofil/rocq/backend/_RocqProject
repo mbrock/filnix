@@ -823,4 +823,6 @@ Amd64OverlayCode.v
 Amd64OverlayTable.v
 Amd64OverlayCertificate.v
 Amd64OverlayCompiler.v
+Amd64TwinWords.v
+Amd64TwinValid.v
 Extract.v

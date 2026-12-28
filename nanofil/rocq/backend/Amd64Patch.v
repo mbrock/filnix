@@ -140,9 +140,9 @@ Qed.
     no facts. The first store must fit in the checked range
     before any later store can reuse that fact. *)
 
-Lemma validated_evidence md f :
+Lemma validated_sources md f :
   valid md = Some true -> module_checked md = true -> In (IFunc f) md ->
-  exists s, evidence_pass s f = true.
+  exists doms, evidence_pass (stage_sources md f doms) f = true.
 Proof.
   unfold valid. intros Valid Stage Member.
   destruct (existsb _ md); [discriminate|]. injection Valid as Items.
@@ -150,10 +150,19 @@ Proof.
   apply forallb_forall with (x := IFunc f) in Items; [|exact Member].
   change (valid_func md f = true) in Items. unfold valid_func in Items.
   destruct (fn_blocks f) as [|b bs]; [discriminate|].
-  destruct (Cfg.block_intervals (b :: bs)); [|discriminate].
+  destruct (Cfg.block_intervals (b :: bs)) as [doms|]; [|discriminate].
   apply andb_true_iff in Items as [_ Pass]. rewrite Stage in Pass.
   cbn [negb orb] in Pass. unfold stage_func in Pass.
   apply andb_true_iff in Pass as [Pass _]. apply andb_true_iff in Pass as [Pass _].
+  exists doms. exact Pass.
+Qed.
+
+Lemma validated_evidence md f :
+  valid md = Some true -> module_checked md = true -> In (IFunc f) md ->
+  exists s, evidence_pass s f = true.
+Proof.
+  intros Valid Stage Member.
+  destruct (validated_sources _ _ Valid Stage Member) as (doms & Pass).
   eexists. exact Pass.
 Qed.
 
