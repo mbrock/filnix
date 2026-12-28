@@ -1191,8 +1191,9 @@ SelectCompare.v
 SelectExtend.v
 SelectArith.v
 SelectALU.v
-SelectCount.v
 SelectSpill.v
+SelectScratch.v
+SelectCount.v
 SelectMemoryALU.v
 SelectGoto.v
 SelectPhi.v

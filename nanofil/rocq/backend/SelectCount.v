@@ -9,7 +9,8 @@ From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Machine Amd64Step
   Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AuditCompiler Amd64AllocatedHome
   Amd64StaticUsesLines Amd64File Located Gimso SelectRep SelectFile SelectFragment SelectMoves
-  SelectDriver SelectInv SelectCompare Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet SelectALU.
+  SelectDriver SelectInv SelectCompare Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet SelectALU
+  SelectSpill SelectScratch.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -57,22 +58,24 @@ Proof.
     rewrite ?Z.shiftl_mul_pow2, ?Z.shiftr_div_pow2 by lia; eexists; reflexivity.
 Qed.
 
+Definition target_name (half : bool) dst := if half then target_low dst else target_full dst.
+
 Lemma immediate_shift {rt code} (a : addresses rt code) kind half dst n : 0 <= n < 256 ->
-  register_line a (ins (shift_name kind) (class_suffix half) [imm n;reg (hreg_at dst half)])
-    (shift_effect kind half n (home_register dst)).
+  register_line a (ins (shift_name kind) (class_suffix half) [imm n;reg (target_name half dst)])
+    (shift_effect kind half n (target_reg dst)).
 Proof.
   intro N. assert (Fit : (0 <=? n) && (n <? 256) = true) by (rewrite andb_true_iff,Z.leb_le,Z.ltb_lt; lia).
   apply andb_true_iff in Fit as [Lo Hi].
-  apply ordinary_register with (i:=shifting kind half n (home_register dst));
-    destruct kind,half; try reflexivity; destruct dst; lazy -[Z.leb Z.ltb]; now rewrite Lo,Hi.
+  apply ordinary_register with (i:=shifting kind half n (target_reg dst));
+    destruct kind,half; try reflexivity; destruct dst as [r|]; try destruct r; lazy -[Z.leb Z.ltb]; now rewrite Lo,Hi.
 Qed.
 
 Lemma cl_shift {rt code} (a : addresses rt code) kind half dst :
-  register_line a (ins (shift_name kind) (class_suffix half) [reg "cl";reg (hreg_at dst half)])
-    (fun h u => shift_effect kind half (get_reg S8 RCX u) (home_register dst) h u).
+  register_line a (ins (shift_name kind) (class_suffix half) [reg "cl";reg (target_name half dst)])
+    (fun h u => shift_effect kind half (get_reg S8 RCX u) (target_reg dst) h u).
 Proof.
-  assert (D : file_decode code (ins (shift_name kind) (class_suffix half) [reg "cl";reg (hreg_at dst half)]) =
-    Some (Extra (ShiftCL kind half (home_register dst)))) by (destruct kind,half,dst; reflexivity).
+  assert (D : file_decode code (ins (shift_name kind) (class_suffix half) [reg "cl";reg (target_name half dst)]) =
+    Some (Extra (ShiftCL kind half (target_reg dst)))) by (destruct kind,half,dst as [r|]; try destruct r; reflexivity).
   split.
   - intros. eexists. split; [exact D|]. intros p n need T. discriminate.
   - intros h pc u. rewrite (extra_decoded a _ _ _ _ _ D). destruct kind,half; split; reflexivity.
@@ -80,31 +83,6 @@ Qed.
 
 Definition chosen_shift o := match o with
   | Shl => Some ShiftLeft | Shr => Some ShiftRight | Sar => Some ShiftSigned | _ => None end.
-Definition count_source rc half y := match y with
-  | Tmp n => option_map (fun r => SReg (home_register r)) (nm_find n (rc_reg rc))
-  | Const i => if count half i =? 0 then None else Some (SImm i)
-  | _ => None end.
-Definition shift_ok rc d k o args := match k,chosen_shift o,args with
-  | (W|L),Some _,[Tmp n;y] =>
-    match nm_find n (rc_reg rc), nm_find d (rc_reg rc), count_source rc (match k with W => true | _ => false end) y with
-    | Some _,Some _,Some _ => true | _,_,_ => false end
-  | _,_,_ => false end.
-Definition fam_shift := let_family shift_ok.
-
-Lemma shift_shape rc d k o args : shift_ok rc d k o args = true ->
-  exists half kind n y x dst src, k = int_class half /\ o = shift_op kind /\ args = [Tmp n;y] /\
-    nm_find n (rc_reg rc) = Some x /\ nm_find d (rc_reg rc) = Some dst /\ count_source rc half y = Some src.
-Proof.
-  unfold shift_ok. destruct (chosen_shift o) as [kind|] eqn:S; [|destruct k; discriminate].
-  assert (o = shift_op kind) by (destruct o; try discriminate; injection S as <-; reflexivity). subst o.
-  destruct k; try discriminate; destruct args as [|[n| |] [|y [|]]]; try discriminate;
-    destruct (nm_find n _) as [x|] eqn:X; try discriminate; destruct (nm_find d _) as [dst|]; try discriminate.
-  - destruct (count_source rc true y) as [src|] eqn:C; [|discriminate].
-    intros _. exists true,kind,n,y,x,dst,src. repeat split; assumption.
-  - destruct (count_source rc false y) as [src|] eqn:C; [|discriminate].
-    intros _. exists false,kind,n,y,x,dst,src. repeat split; assumption.
-Qed.
-
 Lemma shifted_result kind half dst h u v n : unchanged u v dst ->
   delivered u dst (shifted kind half (get_reg (width half) dst v) (count half n))
     (shift_effect kind half n dst h v).
@@ -115,46 +93,89 @@ Proof.
   rewrite shift_range in Done by (apply wrap_wrap || apply count_small). exact Done.
 Qed.
 
-Lemma shift_sequence {rt code} (a : addresses rt code) rc b idx d half kind n y x dst src u :
-  nm_find n (rc_reg rc) = Some x -> nm_find d (rc_reg rc) = Some dst -> count_source rc half y = Some src ->
-  let z := width half in let r := home_register dst in
-  let lines := reinst_lines rc b (EPlain idx (PInst (FPlain (Let d (int_class half) (shift_op kind) [Tmp n;y])))) in
-  lines <> [] /\ sequence a lines u (delivered u r
-    (shifted kind half (get_reg z (home_register x) u) (count half (source_value S32 src u)))).
+Definition active_count half y := match y with Const i => negb (count half i =? 0) | _ => true end.
+Definition shift_ok rc d k o args := match k,chosen_shift o,args with
+  | (W|L),Some _,[x;y] => has_location rc d &&
+    match locate rc x,locate rc y with
+    | Some _,Some _ => active_count (match k with W => true | _ => false end) y
+    | _,_ => false end
+  | _,_,_ => false end.
+Definition fam_shift := let_family shift_ok.
+
+Lemma shift_shape rc d k o args : shift_ok rc d k o args = true ->
+  exists half kind x y p q, k = int_class half /\ o = shift_op kind /\ args = [x;y] /\
+    has_location rc d = true /\ locate rc x = Some p /\ locate rc y = Some q /\ active_count half y = true.
 Proof.
-  intros X D Y z r lines.
-  assert (E : lines = rshift_into rc (shift_name kind) half (Tmp n) y (hreg64 dst) (hreg32 dst))
-    by (unfold lines,reinst_lines,rpinst_lines,rlet_lines; destruct kind,half; rewrite D; reflexivity).
-  rewrite E. unfold count_source in Y. destruct y as [m|i|]; try discriminate.
-  - destruct (nm_find m _) as [q|] eqn:Q; try discriminate. injection Y as <-.
-    unfold rshift_into,rload. cbn [class_half]. rewrite Q. split; [discriminate|].
-    split; [reflexivity|]. exists (fun _ v => set_reg S32 RCX (get_reg S32 (home_register q) v) v). split.
-    + apply ordinary_register with (i:=IMov S32 (SReg (home_register q)) RCX); try reflexivity. destruct q; reflexivity.
-    + intro h. apply (move_first a _ _ _ _ _ _ _ _ X). intros v (B & M & O) Left Other.
-      split; [destruct kind; reflexivity|]. eexists. split; [exact (cl_shift a kind half dst)|]. intro h'.
-      assert (Keep : unchanged u v r).
-      { split; [exact B|]. split; [exact M|]. intros s Obs Ne. rewrite O by assumption.
-        apply get_set_reg_other. destruct Obs as [->|[->|[g ->]]]; try discriminate. destruct g; discriminate. }
-      pose proof (shifted_result kind half r h' u v (get_reg S8 RCX v) Keep) as Done.
-      assert (Low : count half (get_reg S8 RCX v) = count half (get_reg S32 (home_register q) u)).
-      { replace (get_reg S8 RCX v) with (wrap S8 (get_reg z RCX v)) by
-          (unfold get_reg,z; rewrite wrap_narrower by (destruct half; cbn; lia); reflexivity).
-        unfold z. rewrite Other by (destruct dst; discriminate).
-        unfold get_reg at 1. rewrite wrap_narrower by (destruct half; cbn; lia).
-        change (count half (get_reg S8 RCX (set_reg S32 RCX (get_reg S32 (home_register q) u) u)) =
-          count half (get_reg S32 (home_register q) u)).
-        rewrite get_set_reg_same by (cbn; lia). apply count_mask. }
-      unfold r in Done. rewrite Left,Low,get_set_reg_other in Done by (destruct x; discriminate). exact Done.
-  - destruct (count half i =? 0) eqn:Nz; try discriminate. injection Y as <-.
-    unfold rshift_into.
+  unfold shift_ok. destruct (chosen_shift o) as [kind|] eqn:S; [|destruct k; discriminate].
+  assert (o = shift_op kind) by (destruct o; try discriminate; injection S as <-; reflexivity). subst o.
+  destruct k; try discriminate; destruct args as [|x [|y [|]]]; try discriminate;
+    rewrite andb_true_iff; intros [Home Ok]; destruct (locate rc x) as [p|] eqn:X; try discriminate;
+    destruct (locate rc y) as [q|] eqn:Y; try discriminate.
+  - exists true,kind,x,y,p,q. repeat split; assumption.
+  - exists false,kind,x,y,p,q. repeat split; assumption.
+Qed.
+
+Definition shift_core rc kind half x y dst := rshift_into rc (shift_name kind) half x y (target_full dst) (target_low dst).
+
+Lemma shift_lines rc b idx d half kind x y :
+  let dst := nm_find d (rc_reg rc) in
+  reinst_lines rc b (EPlain idx (PInst (FPlain (Let d (int_class half) (shift_op kind) [x;y])))) =
+    shift_core rc kind half x y dst ++ write_back rc d dst.
+Proof.
+  cbn zeta. unfold reinst_lines,rpinst_lines,rlet_lines. destruct (nm_find d _) as [r|];
+    [rewrite app_nil_r|]; destruct kind,half; reflexivity.
+Qed.
+
+Lemma shift_trace {rt code} (a : addresses rt code) c lo l rc kind half x y p q dst u :
+  locate rc x = Some p -> locate rc y = Some q -> active_count half y = true ->
+  allowed rc c (lc_mem l) u (width half) p -> allowed rc c (lc_mem l) u S32 q ->
+  let z := width half in let r := target_reg dst in let lines := shift_core rc kind half x y dst in
+  lines <> [] /\ trace a c lo l lines u (delivered u r
+    (shifted kind half (read_input z p u) (count half (read_input S32 q u)))).
+Proof.
+  intros X Y Active Left Right z r lines. unfold lines,shift_core,rshift_into.
+  destruct y as [m|i|]; try discriminate.
+  - pose proof (stage_operand a c lo l rc (Tmp m) q true "c" RCX u Y Right (or_intror (conj eq_refl eq_refl))) as Stage.
+    split; [intro E; apply app_eq_nil in E as [_ E]; apply app_eq_nil in E; discriminate (proj2 E)|].
+    eapply trace_app with (mid:=eq (set_reg S64 RCX (read_input S32 q u) u)); [eapply trace_move; [exact Stage|reflexivity]|].
+    intros mid <-. destruct (after_stage rc c (lc_mem l) u z p RCX (read_input S32 q u) (or_intror eq_refl) Left) as [Access Same].
+    eapply trace_app; [exact (load_first a c lo l rc x p half dst _ X Access)|]. intros v [(B & M & O) [Value Other]].
+    apply trace_register. split; [destruct kind; reflexivity|]. eexists. split; [exact (cl_shift a kind half dst)|]. intro h.
+    assert (Keep : unchanged u v r).
+    { split; [exact B|]. split; [exact M|]. intros s Obs Ne. rewrite O by assumption.
+      apply get_set_reg_other. destruct Obs as [->|[->|[g ->]]]; try discriminate. destruct g; discriminate. }
+    pose proof (shifted_result kind half r h u v (get_reg S8 RCX v) Keep) as Done.
+    assert (Low : count half (get_reg S8 RCX v) = count half (read_input S32 q u)).
+    { replace (get_reg S8 RCX v) with (wrap S8 (get_reg z RCX v)) by
+        (unfold get_reg,z; rewrite wrap_narrower by (destruct half; cbn; lia); reflexivity).
+      unfold z. rewrite Other by (destruct dst as [s|]; [destruct s|]; discriminate).
+      rewrite get_set_reg_same,wrap_narrower by (destruct half; cbn; lia). apply count_mask. }
+    unfold r in Done. unfold z in Same. now rewrite Value,Same,Low in Done.
+  - injection Y as <-. unfold active_count in Active. apply negb_true_iff in Active.
     replace (i mod (if half then 32 else 64)) with (count half i) by (destruct half; reflexivity).
-    rewrite Nz. split; [intro Eq; apply app_eq_nil in Eq; discriminate (proj2 Eq)|].
-    apply (move_first a _ _ _ _ _ _ _ _ X). intros v Keep Left Other.
+    rewrite Active. split; [intro E; apply app_eq_nil in E; discriminate (proj2 E)|].
+    eapply trace_app; [exact (load_first a c lo l rc x p half dst u X Left)|]. intros v [Keep [Value _]].
     assert (Fit : 0 <= count half i < 256) by (pose proof (count_small half i); destruct half; cbn [width size_bits] in *; lia).
-    split; [destruct kind; reflexivity|]. eexists. split; [exact (immediate_shift a kind half dst _ Fit)|]. intro h.
+    apply trace_register. split; [destruct kind; reflexivity|]. eexists. split; [exact (immediate_shift a kind half dst _ Fit)|]. intro h.
     pose proof (shifted_result kind half _ h u v (count half i) Keep) as Done.
     assert (Twice : count half (count half i) = count half i) by (apply Z.mod_small,count_small).
-    rewrite Left,Twice in Done. cbn [source_value]. rewrite (proj2 (count_mask half i)). exact Done.
+    rewrite Value,Twice in Done. cbn [read_input]. rewrite (proj2 (count_mask half i)). exact Done.
+Qed.
+
+Lemma shift_form code rc kind half x y dst : Forall (fun line => local_call code line = None)
+  (shift_core rc kind half x y dst).
+Proof.
+  assert (Load : Forall (fun line => local_call code line = None)
+    (rload_into rc x half (target_full dst) (target_low dst))).
+  { unfold rload_into,load_const_reg,with_slot. destruct x; repeat match goal with
+    | |- context [if ?b then _ else _] => destruct b
+    | |- context [match nm_find ?n ?m with _ => _ end] => destruct (nm_find n m)
+    | |- context [match slot ?cx ?key with _ => _ end] => destruct (slot cx key)
+    end; repeat constructor. }
+  unfold shift_core,rshift_into. destruct y; repeat rewrite Forall_app.
+  - split; [apply (stage_form _ _ _ true)|]. split; [exact Load|destruct kind; repeat constructor].
+  - split; [exact Load|]. destruct (_ =? _); destruct kind; repeat constructor.
+  - split; [apply (stage_form _ _ _ true)|]. split; [exact Load|destruct kind; repeat constructor].
 Qed.
 
 Theorem run_shift w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
@@ -165,33 +186,28 @@ Theorem run_shift w md outputs {rt} (a : addresses rt (output_lines outputs)) ge
 Proof.
   intros V Plain Keep Built Typed Slots. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed Slots).
   - intros item ord eb off idx d k o args Act Ok.
-    destruct (shift_shape _ _ _ _ _ Ok) as (half & kind & n & y & x & dst & src & -> & -> & -> & X & D & Y).
-    split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act.
-    exact (sequence_no_calls a _ _ _ (proj2 (shift_sequence a _ (eb_label eb) idx _ _ kind _ _ _ _ _
-      (mkMachine (fun _ => 0) (fun _ => false) (fun _ => 0) (fun _ => false)) X D Y))).
+    destruct (shift_shape _ _ _ _ _ Ok) as (half & kind & x & y & p & q & -> & -> & -> & _).
+    split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,shift_lines. apply Forall_app. split.
+    + apply shift_form.
+    + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
   - intros c pl rc idx f st locals b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
-    destruct (shift_shape _ _ _ _ _ Ok) as (half & kind & n & y & x & dst & src & -> & -> & -> & X & D & Y).
-    specialize (Home ltac:(unfold has_location; now rewrite D)). unfold integer_destination in Home. rewrite D in Home.
-    destruct Home as [Place Saved].
+    destruct (shift_shape _ _ _ _ _ Ok) as (half & kind & x & y & p & q & -> & -> & -> & Loc & X & Y & Active).
     specialize (Input [int_class half;W]).
     assert (Classes : op_arg_classes (shift_op kind) (int_class half) = Some [int_class half;W]) by (destruct kind; reflexivity).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
-    pose proof (Input n _ Classes (or_introl eq_refl) K ltac:(unfold has_location; now rewrite X)) as Left.
-    unfold integer_input in Left. rewrite X in Left.
-    assert (Right : value_x ge (view pm st) W y = Some (WInt (source_value S32 src u))).
-    { unfold count_source in Y. destruct y as [q|i|]; try discriminate.
-      - destruct (nm_find q _) as [r|] eqn:R; try discriminate. injection Y as <-.
-        specialize (Input q W Classes (or_intror (or_introl eq_refl)) (or_introl eq_refl)
-          ltac:(unfold has_location; now rewrite R)). unfold integer_input in Input. now rewrite R in Input.
-      - destruct (count half i =? 0); try discriminate. injection Y as <-. reflexivity. }
-    destruct (shift_sequence a _ b idx _ _ kind _ _ _ _ _ u X D Y) as [Nonempty Seq].
-    split; [exact Nonempty|].
-    refine (finish_sequence a md c ge pl rc f st locals [] b locs rest j m fuel d (int_class half) _ _ u dst _ _
-      Skip Plan Context K Member Unique Place Saved _ _ Nonempty Seq).
+    destruct (operand_value rc x p ge pm st c m u half X) as [Left A].
+    { intros n E. subst x. exact (Input n _ Classes (or_introl eq_refl) K). }
+    destruct (operand_value rc y q ge pm st c m u true Y) as [Right B].
+    { intros n E. subst y. exact (Input n W Classes (or_intror (or_introl eq_refl)) (or_introl eq_refl)). }
+    destruct (shift_trace a c lo (cursor f st locals [] b (Let d (int_class half) (shift_op kind) [x;y]::locs ++ rest) j m fuel)
+      rc kind half x y p q (nm_find d (rc_reg rc)) u X Y Active Left Right) as [Nonempty Run].
+    cbn zeta. rewrite shift_lines. split; [intro E; apply app_eq_nil in E; exact (Nonempty (proj1 E))|].
+    refine (finish_trace md c a ge pl rc f st locals b locs rest j m fuel d (int_class half) _ _ u _ _
+      Skip Plan Context K Member Unique (Home Loc) _ _ Nonempty Run).
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity).
-      apply shift_range; [apply wrap_wrap|apply count_small].
+      apply shift_range; [apply input_range|apply count_small].
     + unfold pm,lo in *. destruct kind,half;
-        cbn -[value_x view lo_place get_reg source_value] in Left,Right |- *; rewrite Left,Right; reflexivity.
+        cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,B; reflexivity.
 Qed.
 
 Module CountExample.
@@ -199,11 +215,27 @@ Import IRNotation.
 Definition program := [IFunc ir_fn{ "export" "shift"(L %"x", W %"n") -> (RClass W) {
   @"entry": %"a" : L = Sar %"x", %"n";
             %"b" : L = Shr %"a", #67;
-            %"c" : W = Shl %"b", %"b" => ret %"c"
+            %"c" : W = Shl %"b", %"b";
+            %"d" : W = Sar %"x", #5;
+            %"e" : W = Shr %"x", #7;
+            %"f" : W = Shl #1, %"n";
+            %"g" : W = Shl %"n", #11;
+            %"h" : W = Shl %"n", #12;
+            %"i" : W = Shl %"n", #13;
+            %"j" : W = Shl %"n", #14;
+            %"k" : W = Shl %"n", #15;
+            %"s" : W = Shr %"c", %"d";
+            %"t" : W = Shr %"s", %"e";
+            %"u" : W = Shr %"t", %"f";
+            %"v" : W = Shr %"u", %"g";
+            %"w" : W = Shr %"v", %"h";
+            %"p" : W = Shr %"w", %"i";
+            %"q" : W = Shr %"p", %"j";
+            %"r" : W = Shr %"q", %"k" => ret %"r"
 } }].
 End CountExample.
 
 Example selected_shifts : Validate.valid CountExample.program = Some true /\
   match force_pieces (module_code_allocated CountExample.program) with Some _ => True | None => False end /\
-  List.length (filter fam_shift (items CountExample.program)) = 3%nat.
+  List.length (filter fam_shift (items CountExample.program)) = 19%nat.
 Proof. vm_compute. repeat split. Qed.
