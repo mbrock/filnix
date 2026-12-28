@@ -1124,6 +1124,7 @@ SelectHeap.v
 SelectRep.v
 LocatedSlots.v
 LocatedCoverage.v
+LocatedTyped.v
 LocatedSelectExample.v
 SelectSegments.v
 SelectLayout.v

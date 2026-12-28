@@ -1,0 +1,183 @@
+(** The allocator can erase a copy when both names share a register.
+    A 32-bit copy also clears the high bits, so erasing it requires
+    a fact about the source value. We can transfer that fact from the
+    IR to a live [[temporary]], but an indirect call can violate it. *)
+
+From Stdlib Require Import String List Bool ZArith Relations.
+From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
+From Nanofil Require Validate IRNotation.
+From Backend Require Import Abi Regs Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts LocatedCoverage.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+(** A [[class]] determines the width of a bit pattern. A pointer or
+    check carries a pointer word, and a [[limit]] can occupy class L
+    without representing an integer. *)
+Definition canonical (k : class) (x : word) : Prop :=
+  match k, x with
+  | (W | Single), WInt n => 0 <= n < 2 ^ 32
+  | (L | Double), WInt n => 0 <= n < 2 ^ 64
+  | Extended, WInt n => 0 <= n < 2 ^ 80
+  | L, WLimit _ _ | (P | A | F), WPtr _ => True
+  | _, _ => False
+  end.
+
+Lemma canonical_at_class k x : canonical k x -> word_at_class k x = Some x.
+Proof.
+  destruct k, x; try contradiction; try reflexivity; intro Range;
+    unfold word_at_class; rewrite Z.mod_small by exact Range; reflexivity.
+Qed.
+
+(** Extra variadic arguments have no declared parameter class. *)
+Definition canonical_args (f : func) (xs : list word) :=
+  Forall2 canonical (map fst (fn_params f)) (firstn (List.length (fn_params f)) xs).
+
+(** The simulation needs the IR fact only at the current instruction.
+    A suspended caller needs it when execution resumes, after the
+    return has supplied the new bindings. *)
+Definition typed_operands (md : module) (fr : frame) :=
+  In (IFunc (fr_fn fr)) md /\
+  forall n k, In n (next_uses (fr_at fr)) -> In (n,k) (function_temps (fr_fn fr)) ->
+    exists x, lookup n (fr_env fr) = Some x /\ canonical k x.
+
+Definition located_operands (lo : layout) (l : lconfig) :=
+  let lf := lc_frame l in let pm := lo_place lo (lf_fn lf) in
+  forall n k, In n (next_uses (lf_at lf)) -> In (n,k) (pm_temps pm) ->
+    exists x, lookup n (view pm (lf_store lf)) = Some x /\
+      read_temp pm (lf_store lf) n k = Some x /\ word_at_class k x = Some x.
+
+Theorem operand_canonical md ge f xs m fuel c0 start :
+  let lo := allocated_layout (module_symbols md) in
+  Validate.valid md = Some true -> plain_module md -> no_dropped_reads md ->
+  ge_module ge = md -> In (IFunc f) md -> starts lo f xs m fuel c0 start ->
+  (forall c, reachable ge c0 c -> typed_operands md (c_frame c)) ->
+  forall l, lreachable ge lo start l -> located_operands lo l.
+Proof.
+  intros lo V Plain Reads G M Start Typed l Reach.
+  destruct (allocated_sound md V Plain Reads ge f xs m fuel c0 start G M Start l Reach)
+    as (c & Steps & (Same & _ & _ & _ & Equal) & _).
+  destruct Same as (Fn & _ & _ & At). destruct (Typed c Steps) as [Member Bound].
+  rewrite Fn in Member, Bound. rewrite At in Bound.
+  intros n k Use K. pose proof K as Class. unfold lo in Class. rewrite allocated_inventory in Class.
+  destruct (Bound n k Use Class) as (x & Lookup & Form).
+  specialize (Equal _ n (loses_same _ _) Use). rewrite Lookup in Equal.
+  exists x. split; [exact Equal|]. split; [|now apply canonical_at_class].
+  rewrite <- Equal. symmetry. apply view_read.
+  - exact (in_map fst _ _ K).
+  - intros j J. assert (j = k) by (eapply unique_class; [|exact J|exact K];
+      unfold lo; rewrite allocated_inventory; exact (valid_function_temps _ _ V Member)).
+    now subst j.
+Qed.
+
+(** ## An indirect call passes all 64 bits
+
+    The generic calling convention passes an integer word unchanged
+    from L to W. The callee binds that whole word to its parameter.
+    Its first copy reads the low 32 bits, even when both names have
+    the same register. *)
+Module WideArgument.
+Import IRNotation.
+Definition cp := ir_fn{ "export" "cp"(W %"x") -> (RClass W) {
+  @"entry": %"d" : W = Copy %"x" => ret %"d"
+} }.
+Definition send := ir_fn{ "export" "send"(P %"p") -> (RClass W) {
+  @"entry": %"q" : F = CheckFunction %"p";
+    rawcall %"r" : W = %"q" (L #4294967297) => ret %"r"
+} }.
+Definition program := [IFunc send; IFunc cp].
+Definition lo := allocated_layout (module_symbols program).
+Definition target_ptr := mkPtr 16 (Fn (TAtom "cp")).
+Definition ge := mkGenv program [(TAtom "cp",target_ptr)] (fun _ _ => None).
+Definition memory := mkMem (fun _ => 0) [] (fun _ => CNone).
+Definition args := [WPtr target_ptr].
+Definition entry := mkFrame send [(TAtom "p",WPtr target_ptr)] [] None (Enter (TAtom "entry") None).
+Definition initial := mkConfig entry [] memory 2.
+Definition next c := match step ge c with Next d => d | _ => c end.
+Definition copy_state := next (next (next (next initial))).
+End WideArgument.
+Import WideArgument.
+
+Example accepted : Validate.valid program = Some true /\ plain_module program /\
+  no_dropped_reads program /\ canonical_args send args /\ call_frame send args = Some entry.
+Proof.
+  split; [vm_compute; reflexivity|]. split.
+  - intros f [E|[E|[]]]; injection E as <-; reflexivity.
+  - split.
+    + intros f pl rc bs b i [E|[E|[]]] _ _ _; injection E as <-;
+        intros [<-|[]] H; cbn in H; repeat destruct H as [<-|H]; try contradiction; exact I.
+    + split; [constructor; [exact I|constructor]|reflexivity].
+Qed.
+
+Example ir_high_bits : reachable ge initial copy_state /\
+  lookup (TAtom "x") (fr_env (c_frame copy_state)) = Some (WInt 4294967297) /\
+  ~ typed_operands program (c_frame copy_state).
+Proof.
+  split.
+  - eapply rt_trans with (y:=next initial); [apply rt_step, step_next; reflexivity|].
+    eapply rt_trans with (y:=next (next initial)); [apply rt_step, step_next; reflexivity|].
+    eapply rt_trans with (y:=next (next (next initial))); [apply rt_step, step_next; reflexivity|].
+    apply rt_step, step_next. reflexivity.
+  - split; [reflexivity|]. intros [_ T].
+    destruct (T (TAtom "x") W (or_introl eq_refl) (or_introl eq_refl)) as (x & X & C).
+    vm_compute in X. injection X as <-. apply canonical_at_class in C. discriminate.
+Qed.
+
+(** The caller holds the address in RBX and its capability in a slot.
+    We can start with the checked pointer already in its ghost home.
+    The callee then receives the full argument in R10. *)
+Local Definition caller_store : Located.store := fun h => match h with
+  | HReg HRbx => CWord (WInt 16)
+  | HSlot _ => CCap (Fn (TAtom "cp"))
+  | HGhost _ _ => CWord (WPtr target_ptr)
+  | _ => CWord (WInt 0)
+  end.
+Local Definition callee_store : Located.store := fun _ => CWord (WInt 4294967297).
+Local Definition start := mkLConfig (placed entry caller_store) [] memory 2.
+Local Definition local_next l :=
+  let c := next (config_of lo l) in
+  mkLConfig (placed (c_frame c) (lf_store (lc_frame l))) (lc_callers l) (c_mem c) (c_fuel c).
+Local Definition dispatch := local_next (local_next start).
+Local Definition saved := mkLFrame send caller_store [] None (Exec (TAtom "entry") [] (JRet (Tmp (TAtom "r")))).
+Local Definition result := mkPending (CResult (TAtom "r") W) None.
+Local Definition called := mkConfig (mkFrame cp [(TAtom "x",WInt 4294967297)] [] None (Enter (TAtom "entry") None))
+  [(frame_of lo saved,result)] memory 1.
+Local Definition callee := mkLConfig (placed (c_frame called) callee_store) [(saved,result)] memory 1.
+Import IRNotation.
+Local Definition at_copy := mkLConfig (mkLFrame cp callee_store [] None
+  (Exec (TAtom "entry") [ir{ %"d" : W = Copy %"x" }] (JRet (Tmp (TAtom "d"))))) [(saved,result)] memory 0.
+
+Example located_high_bits : starts lo send args memory 2 initial start /\
+  lreachable ge lo start at_copy /\ ~ located_operands lo at_copy.
+Proof.
+  split.
+  - exists entry, caller_store. split; [reflexivity|]. split; [|auto].
+    intros n k x K X. vm_compute in K. destruct K as [K|[K|[K|[]]]]; injection K as <- <-;
+      vm_compute in X; try discriminate; now injection X as <-.
+  - split.
+    + eapply rt_trans with (y:=local_next start); [apply rt_step|].
+      * eapply lstep_local with (c':=next (config_of lo start)) (s0:=caller_store)
+          (s1:=caller_store) (s2:=caller_store); try apply loses_same; try reflexivity.
+        -- apply step_next. reflexivity.
+        -- apply writes_same.
+      * eapply rt_trans with (y:=dispatch); [apply rt_step|].
+        -- eapply lstep_local with (c':=next (config_of lo (local_next start))) (s0:=caller_store)
+             (s1:=caller_store) (s2:=caller_store); try apply loses_same; try reflexivity.
+           ++ apply step_next. reflexivity.
+           ++ split; [|reflexivity]. intros n k K _. vm_compute in K.
+              destruct K as [K|[K|[K|[]]]]; injection K as <- <-; reflexivity.
+        -- eapply rt_trans with (y:=callee); apply rt_step.
+           ++ eapply lstep_call with (c':=called) (s0:=caller_store) (suspended:=frame_of lo saved).
+              ** apply loses_same.
+              ** apply step_next. vm_compute. reflexivity.
+              ** vm_compute. reflexivity.
+              ** intros n k x K X. vm_compute in K. destruct K as [K|[K|[]]]; injection K as <- <-;
+                   vm_compute in X; try discriminate; now injection X as <-.
+           ++ eapply lstep_local with (c':=config_of lo at_copy) (s0:=callee_store)
+                (s1:=callee_store) (s2:=callee_store); try apply loses_same; try reflexivity.
+              ** apply step_next. vm_compute. reflexivity.
+              ** apply writes_same.
+    + intro T. specialize (T (TAtom "x") W). unfold lo in T. rewrite allocated_inventory in T.
+      destruct (T (or_introl eq_refl) (or_introl eq_refl)) as (x & _ & X & C).
+      vm_compute in X. injection X as <-. discriminate.
+Qed.
