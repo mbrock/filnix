@@ -24,14 +24,6 @@ Definition demands K md l := forall fr, In fr (lc_frame l :: map fst (lc_callers
     read_temp (lo_place (layout_of md) (lf_fn fr)) (lf_store fr) n P = Some (WPtr p) ->
     consumed K (lc_mem l) (ptr_cap p).
 
-(** A spill must miss even the header of a redirected free singleton.
-    We express separation by varying all private bytes at once. *)
-Definition private_heap s K m ro arrays v := forall t, mapped t = mapped v ->
-  private_change s v t -> heap_on K m ro arrays t.
-
-Definition caches_apart s g := forall a, In a (pending g) ->
-  forall x, address a <= x < address a + 16 -> ~ reserved s x.
-
 Record retained_on w md c l v K ro arrays : Prop := {
   history_at : represents_memory w v (lc_mem l);
   locks_at : coherent v (lock_state w (bytes v) (tls (call_machine c)));

@@ -98,7 +98,7 @@ Proof.
     + rewrite ordinary_step; try reflexivity; try exact External;
         change (helper_form (ins0 "call" [plt poll_helper])) with (ins0 "call" [plt poll_helper]);
         rewrite procedure_helper by discriminate; rewrite Call; solve [reflexivity|discriminate].
-    + destruct (Preserve m ro arrays Memory Roots Heap) as [Next Kept].
+    + destruct (Preserve m ro arrays Memory Roots Heap) as (Next & Kept & _).
       split; [exact Next|]. split; [exact Kept|]. now apply (poll_frame _ _ _ _ _ _ v).
 Qed.
 

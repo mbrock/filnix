@@ -1,0 +1,10 @@
+<block id="b-2026-12-28-gimso-helper-contracts" kind="note" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-28T21:41:48Z">
+  <title>What GIMSO assumes when assembly calls a runtime helper</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v" symbol="honest"/>
+  <about path="nanofil/rocq/backend/Amd64File.v"/>
+  <tag name="formal"/>
+  <p>At a valid call, a helper must return or give the machine a reason to stop. A missing implementation gives neither, so the machine gets stuck. The proof assumes that a poll, a write barrier, the end of global initialization and the initial call to <c>_setjmp</c> return. It does not prove that the C runtime makes progress.</p>
+  <p>Each helper has its own possible failures. For example, an allocator can exhaust memory, but a poll cannot claim exhaustion. A failed access check still needs a matching IR trap. The validator caps allocation alignment at 4096 bytes, so a validated allocation cannot reach the heap's alignment panic above 262144 bytes.</p>
+  <p>The old rule that a helper preserves every stack word was false. The helper for <c>va_arg</c> advances a cursor that can live in the caller's frame. The new rule leaves room for that write. It protects the private words that restore callers and keeps their stack, incoming arguments and thread record mapped.</p>
+  <p>We assume one mutator and no signal handler that changes the initialization lock. Pending caches must stay clear of borrowed storage. A collector or allocator must leave retained objects, their headers and auxiliary arrays safe from the next spill, even when the collector redirects a freed pointer. The allocation proof still assumes that the allocator never reuses an address.</p>
+</block>

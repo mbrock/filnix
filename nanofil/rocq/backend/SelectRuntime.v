@@ -98,15 +98,37 @@ Definition roots_at_exit K lo l v origin (inputs : list cap) :=
       read_temp (lo_place lo (lf_fn fr)) (lf_store fr) n P = Some (WPtr p) ->
       consumed K (lc_mem l) (ptr_cap p).
 
+From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File.
+From Backend Require LocatedMemory.
+
+(** A spill can change the borrowed stack or the thread's frame link.
+    Neither write may affect an object, even the singleton that the
+    collector substitutes for a freed object. *)
+Definition private_change s v t := forall a,
+  ~ (limit s - 16 <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
+  bytes t a = bytes v a /\ mapped t a = mapped v a.
+
+Definition private_heap s K m ro arrays v := forall t, mapped t = mapped v ->
+  private_change s v t -> heap_on K m ro arrays t.
+
 Section Footprint.
 Variable K : Z -> Prop.
 Variable history : machine -> Memory.mem -> Prop.
+Variable loan : function_call -> Prop.
+
+(** A helper may acquire pages for a header or an [[aux]] array.
+    It must choose them outside the caller's private storage so that
+    the next spill still preserves the heap. *)
+Definition keeps_heap v t m ro arrays K' m' ro' arrays' := heap_on K' m' ro' arrays' t /\
+  forall c, loan c -> private_heap (call_machine c) K m ro arrays v ->
+    private_heap (call_machine c) K' m' ro' arrays' t.
 
 (** The caller supplies the frame and the origin in effect at the
     handshake. These contracts describe an isolated mutator: a callback
     that changes user memory needs its own IR transition. *)
 Definition survives origin v t := forall m ro arrays,
-  history v m -> rooted K v origin m -> heap_on K m ro arrays v -> history t m /\ heap_on K m ro arrays t.
+  history v m -> rooted K v origin m -> heap_on K m ro arrays v ->
+  history t m /\ keeps_heap v t m ro arrays K m ro arrays.
 
 Definition poll_effect v t := thread_call 0 (Some (top v + 8)) v t /\
   survives (reg64_at v RSI) v t.
@@ -117,7 +139,8 @@ Definition ensure_effect v t := thread_call 0 None v t /\
   forall m ro arrays obj, let b := reg64_at v RSI + 16 in
   history v m -> rooted K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v -> K b ->
   object_region b (m_regions m) = Some obj -> r_life obj = Live ->
-  reg64_at t RAX <> 0 /\ history t m /\ heap_on K m ro (fun d => if d =? b then reg64_at t RAX else arrays d) t.
+  reg64_at t RAX <> 0 /\ history t m /\
+  keeps_heap v t m ro arrays K m ro (fun d => if d =? b then reg64_at t RAX else arrays d).
 
 (** The allocator returns a header. [fresh] requires a base unused in
     the whole IR history, even after collection. The real allocator can
@@ -129,8 +152,8 @@ Definition allocation_effect (aligned : bool) v t :=
   let q := heap_req (if aligned then reg64_at v RDX else 8) (reg64_at v RSI) in
   let base := reg64_at t RAX + 16 in
   reg64_at v RSI <= max_allocation_size /\ fresh m q base /\ history t (allocated m q base) /\
-  heap_on (fun x => K x \/ x = base) (allocated m q base) (fun x => if x =? base then false else ro x)
-    (fun x => if x =? base then 0 else arrays x) t.
+  keeps_heap v t m ro arrays (fun x => K x \/ x = base) (allocated m q base)
+    (fun x => if x =? base then false else ro x) (fun x => if x =? base then 0 else arrays x).
 End Footprint.
 
 (** ## A generation of global initializers
@@ -230,8 +253,12 @@ Qed.
     the meaning of a linked getter address. These are input obligations,
     not existential witnesses the runtime may choose after a call. *)
 
+Definition caches_apart s g := forall a, In a (pending g) ->
+  forall x, address a <= x < address a + 16 -> ~ reserved s x.
+
 Record world := World {
   valid_call : string -> machine -> Prop;
+  borrows : function_call -> string -> machine -> Prop;
   represents_memory : machine -> Memory.mem -> Prop;
   lock_state : generations;
   getter_pair : Z -> Z * Z
@@ -242,8 +269,10 @@ Variable w : world.
 Local Abbreviation history := (represents_memory w).
 Local Abbreviation view := (lock_state w).
 
-Definition unchanged v t := forall K m ro arrays, history v m -> heap_on K m ro arrays v ->
-  history t m /\ heap_on K m ro arrays t.
+Definition loans name v c := borrows w c name v.
+
+Definition unchanged name v t := forall K m ro arrays, history v m -> heap_on K m ro arrays v ->
+  history t m /\ keeps_heap K (loans name v) v t m ro arrays K m ro arrays.
 
 (** A relocation names a getter directly or adds a displacement to
     its raw address. Nested getters can extend the pending list but
@@ -261,7 +290,7 @@ Definition relocated v t i :=
   word_at t (b + off) = a /\ word_at t (array + off) = lw.
 
 Definition relocation_effect v t := thread_call 0 (Some (top v + 8)) v t /\
-  (forall K, survives K history (word_at v (top v + 8)) v t) /\
+  (forall K, survives K history (loans "filc_execute_constant_relocations" v) (word_at v (top v + 8)) v t) /\
   (forall i, 0 <= i < reg64_at v RCX -> relocated v t i) /\
   transition view (fun s u g g' => coherent s g /\ coherent u g' /\
     active g' = active g /\ incl (pending g) (pending g')) v t.
@@ -272,7 +301,7 @@ Definition packet v thread off (shadow : bool) :=
   if off <? 256 then thread + (if shadow then thread_cc_inline_aux_buffer else thread_cc_inline_buffer) + off
   else word_at v (thread + (if shadow then thread_cc_outline_aux_buffer else thread_cc_outline_buffer)) + off - 256.
 
-Definition growth v t := thread_call 0 None v t /\ unchanged v t /\
+Definition growth v t := thread_call 0 None v t /\ unchanged "filc_thread_ensure_cc_outline_buffer_slow" v t /\
   let th := reg64_at v RDI in let size := word_at t (th + thread_cc_outline_size) in
   reg64_at v RSI <= size /\ forall i shadow, 0 <= i < size ->
     let a := packet t th (256+i) shadow in mapped t a = true /\ bytes t a = 0.
@@ -290,29 +319,30 @@ Definition packet_word K m ro v i x :=
     Unlike ordinary allocation it returns a read-only payload pair. *)
 Definition promote v t := thread_call 0 None v t /\
   let size := reg64_at v RSI in let b := reg64_at t RAX in
-  reg64_at t RDX = b /\ if size =? 0 then b = 0 /\ unchanged v t else
+  reg64_at t RDX = b /\ if size =? 0 then b = 0 /\ unchanged "filc_promote_args_to_heap" v t else
   forall K m ro arrays xs, history v m -> heap_on K m ro arrays v ->
     size = 8 * Z.of_nat (List.length xs) ->
     (forall i x, nth_error xs i = Some x -> packet_word K m ro v i x) ->
     let q := heap_req 16 size in let next := snapshot_values xs b (allocated m q b) in
     fresh m q b /\ history t next /\ exists array,
-    heap_on (fun x => K x \/ x = b) next (fun x => if x =? b then true else ro x)
-      (fun x => if x =? b then array else arrays x) t.
+    keeps_heap K (loans "filc_promote_args_to_heap" v) v t m ro arrays (fun x => K x \/ x = b) next
+      (fun x => if x =? b then true else ro x) (fun x => if x =? b then array else arrays x).
 
 (** The variadic helper advances the raw cursor alone. RDX gives
     the address of the shadow slot, not the lower stored there. *)
-Definition advance_cursor v t := convention 0 None v t /\
+Definition advance_cursor v t := convention 0 (Some (reg64_at v RDI)) v t /\
   forall K m ro arrays p k b, history v m -> heap_on K m ro arrays v ->
   ptr_addr p = reg64_at v RDI -> lower_on K m ro v (reg64_at v RSI) (ptr_cap p) ->
   va_cell k = Some (reg64_at v RDX,reg64_at v RCX) ->
   aux_at m (ptr_addr p) = object_cap b (ro b) -> K b ->
   let a := align_up (load_bytes m (ptr_addr p) 8) (Z.max 8 (reg64_at v RCX)) in
   reg64_at t RAX = a /\ reg64_at t RDX = (if arrays b =? 0 then 0 else arrays b + (a-b)) /\
-  exists x next, va_arg_res k p m = Some (RVal x,next) /\ history t next /\ heap_on K next ro arrays t.
+  exists x next, va_arg_res k p m = Some (RVal x,next) /\ history t next /\
+    keeps_heap K (loans "filc_get_next_ptr_bytes_for_va_arg" v) v t m ro arrays K next ro arrays.
 
 (** A return packet takes the available suffix of the source object.
     The unboxed case copies the raw words and their parallel lowers. *)
-Definition return_data v t := thread_call 0 None v t /\ unchanged v t /\
+Definition return_data v t := thread_call 0 None v t /\ unchanged "filc_prepare_to_return_with_data" v t /\
   let a := reg64_at v RSI in let b := reg64_at v RDX in let count := reg64_at t RAX in
   if a =? 0 then count = 0 else
   count = (word_at v (b-16) - a) mod 2^64 /\
@@ -341,30 +371,129 @@ Definition partial_helpers := ["filc_allocate_thread_local"; "filc_allocate_thre
   "filc_defer_or_run_global_ctor"; "filc_run_global_dtor"].
 Definition partial name := In name partial_helpers.
 
+(** A helper may install an origin, advance a cursor or fill the
+    hidden jump buffer slot. The atomic helpers and callbacks can
+    also write through user pointers, so selection must show that
+    the bytes it needs lie outside the IR objects in those cases. *)
+Definition hole_at name v :=
+  match name with
+  | "filc_pollcheck_slow" | "filc_global_initialization_start" | "filc_execute_constant_relocations" =>
+      Some (top v + 8)
+  | "filc_get_next_ptr_bytes_for_va_arg" => Some (reg64_at v RDI)
+  | "filc_jmp_buf_recreate" => Some (reg64_at v RSI)
+  | _ => None
+  end.
+
+Definition private_byte name v x :=
+  stack v + (if String.eqb name "filc_strong_cas_ptr_with_manual_tracking" then 16 else 0) <= x /\
+  (match hole_at name v with Some a => x < a \/ a + 8 <= x | None => True end) /\
+  match name with
+  | "filc_store_ptr_atomic_outline" | "filc_strong_cas_ptr_with_manual_tracking"
+  | "filc_defer_or_run_global_ctor" | "filc_run_global_dtor" =>
+      exists m, history v m /\ SelectHeap.outside m (arrays_of v) x
+  | _ => True
+  end.
+
+(** A native callee owns scratch space below its arguments, never
+    the private words that restore its callers. A single mutator
+    runs here, so only initialization and nested getters can change
+    the lock. A signal handler that ran a getter would break this rule. *)
+Definition borrowed_storage c name v t :=
+  let s := call_machine c in let g := view (bytes v) (tls s) in let g' := view (bytes t) (tls s) in
+  (forall x, lent c x -> mapped t x = mapped v x) /\
+  (forall x, lent c x -> ~ (tls s <= x < tls s + 24) -> private_byte name v x -> bytes t x = bytes v x) /\
+  (coherent v g -> caches_apart s g -> coherent t g' /\ caches_apart s g') /\
+  (~ In name [begin_name; end_name; "filc_execute_constant_relocations"] -> g' = g).
+
+(** A relocation calls getters, which can in turn begin initialization
+    or allocate space for pointers. The other rows follow the allocation,
+    check and callback paths in filc_runtime.c, lines 2275–2380, 2650–2859,
+    3106–3177, 3351–3364, 6406–6525, 6716–7157 and 8141–8215.
+    The validator caps Alloc alignment at 4096 bytes (Validate.v,
+    lines 358–359, 412 and 700), so validated Alloc cannot reach the
+    heap's alignment panic above 262144 bytes. *)
+Definition allowed_stop name v (why : stop_reason) :=
+  match name with
+  | "filc_allocate" | "filc_promote_args_to_heap" =>
+      why = Exhausted \/ (why = SizePanic /\ max_allocation_size < reg64_at v RSI)
+  | "filc_allocate_with_alignment" | "filc_allocate_thread_local" | "filc_allocate_thread_local_with_ptrs" =>
+      why = Exhausted \/ (why = SizePanic /\ max_allocation_size < reg64_at v RSI) \/
+      (why = AlignmentPanic /\ 262144 < reg64_at v RDX)
+  | "filc_global_initialization_start" | "filc_execute_constant_relocations" =>
+      why = BeginOverflow \/ why = Exhausted
+  | "filc_object_ensure_aux_ptr_outline" | "filc_thread_ensure_cc_outline_buffer_slow"
+  | "filc_prepare_to_return_with_data" | "filc_jmp_buf_recreate" => why = Exhausted
+  | "filc_load_ptr_atomic_with_manual_tracking_outline" | "filc_get_next_ptr_bytes_for_va_arg" =>
+      exists lw diagnostic, why = FailedCheck lw diagnostic
+  | "filc_store_ptr_atomic_outline" | "filc_strong_cas_ptr_with_manual_tracking" =>
+      why = Exhausted \/ exists lw diagnostic, why = FailedCheck lw diagnostic
+  | "filc_defer_or_run_global_ctor" | "filc_run_global_dtor" => why = CallbackExit \/ why = Exhausted
+  | _ => False
+  end.
+
+(** We assume progress for the initial setjmp return, the handshake,
+    the barrier and the release of the lock (filc_runtime.c, lines 1867,
+    2398–2445 and 6850–6857). The model does not prove that the C code
+    returns. The arena exercises a loan at an allocation, but its
+    constant function does not establish a reachable helper call. *)
 Record honest (rt : Amd64Flow.linkage) : Prop := {
   start_ok : contract rt (valid_call w) begin_name (fun v t =>
     thread_call 0 (Some (top v + 8)) v t /\ transition view started v t /\
-    forall K, survives K history (if reg64_at v RSI =? 0 then word_at v (top v + 8) else reg64_at v RSI) v t);
+    forall K, survives K history (loans begin_name v)
+      (if reg64_at v RSI =? 0 then word_at v (top v + 8) else reg64_at v RSI) v t);
   end_ok : contract rt (valid_call w) end_name (fun v t =>
-    thread_call 0 None v t /\ transition view ended v t /\ unchanged v t);
+    thread_call 0 None v t /\ transition view ended v t /\ unchanged end_name v t);
   promote_ok : contract rt (valid_call w) "filc_promote_args_to_heap" promote;
   relocations_ok : contract rt (valid_call w) "filc_execute_constant_relocations" relocation_effect;
   cursor_ok : contract rt (valid_call w) "filc_get_next_ptr_bytes_for_va_arg" advance_cursor;
   return_ok : contract rt (valid_call w) "filc_prepare_to_return_with_data" return_data;
   growth_ok : contract rt (valid_call w) "filc_thread_ensure_cc_outline_buffer_slow" growth;
-  poll_returns : forall v, valid_call w poll_helper v -> exists t, call_helper rt poll_helper v = Some t;
-  poll_ok : forall K, contract rt (valid_call w) poll_helper (poll_effect K history);
-  ensure_ok : forall K, contract rt (valid_call w) "filc_object_ensure_aux_ptr_outline" (ensure_effect K history);
+  poll_ok : forall K, contract rt (valid_call w) poll_helper
+    (fun v => poll_effect K history (loans poll_helper v) v);
+  ensure_ok : forall K, contract rt (valid_call w) "filc_object_ensure_aux_ptr_outline"
+    (fun v => ensure_effect K history (loans "filc_object_ensure_aux_ptr_outline" v) v);
   barrier_ok : contract rt (valid_call w) "filc_store_barrier_for_lower_slow"
-    (fun v t => thread_call 0 None v t /\ forall K, survives K history (word_at v (top v + 8)) v t);
+    (fun v t => thread_call 0 None v t /\ forall K,
+      survives K history (loans "filc_store_barrier_for_lower_slow" v) (word_at v (top v + 8)) v t);
   (** Both contracts assume that the allocator never returns the same base twice in a run,
       although the real Fil-C allocator [reuses addresses after collection](https://filnix.org/stream/b-2026-12-28-allocation-address-reuse.html). *)
-  allocate_ok : forall K, contract rt (valid_call w) "filc_allocate" (allocation_effect K history false);
-  aligned_ok : forall K, contract rt (valid_call w) "filc_allocate_with_alignment" (allocation_effect K history true);
+  allocate_ok : forall K, contract rt (valid_call w) "filc_allocate"
+    (fun v => allocation_effect K history (loans "filc_allocate" v) false v);
+  aligned_ok : forall K, contract rt (valid_call w) "filc_allocate_with_alignment"
+    (fun v => allocation_effect K history (loans "filc_allocate_with_alignment" v) true v);
   stops : forall name, reporter name -> contract rt (valid_call w) name (fun _ _ => False);
   partial_ok : forall name, partial name -> contract rt (valid_call w) name
-    (convention (if String.eqb name "filc_strong_cas_ptr_with_manual_tracking" then 16 else 0) None)
+    (fun v t => kept_regs v t caller_saved);
+  borrowed_ok : forall c name v t, valid_call w name v -> borrows w c name v ->
+    call_helper rt name v = Some t -> borrowed_storage c name v t;
+  (** The file machine treats missing evidence as a stuck call. Reporters
+      already have their own terminal rules. *)
+  total : forall name v, valid_call w name v -> ~ reporter name -> call_helper rt name v = None ->
+    exists why, helper_stop rt name v = Some why;
+  stop_ok : forall name v why, valid_call w name v -> call_helper rt name v = None ->
+    helper_stop rt name v = Some why -> allowed_stop name v why
 }.
+
+Lemma must_return rt (H : honest rt) name v : valid_call w name v -> ~ reporter name ->
+  (forall why, ~ allowed_stop name v why) -> exists t, call_helper rt name v = Some t.
+Proof.
+  intros Valid Ordinary Never. destruct (call_helper rt name v) eqn:E; [eauto|].
+  destruct (total _ H name v Valid Ordinary E) as [why Stop].
+  contradiction (Never why (stop_ok _ H name v why Valid E Stop)).
+Qed.
+
+Lemma poll_returns rt (H : honest rt) v : valid_call w poll_helper v -> exists t, call_helper rt poll_helper v = Some t.
+Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl; intuition discriminate|easy]. Qed.
+
+Lemma barrier_returns rt (H : honest rt) v : valid_call w "filc_store_barrier_for_lower_slow" v ->
+  exists t, call_helper rt "filc_store_barrier_for_lower_slow" v = Some t.
+Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl; intuition discriminate|easy]. Qed.
+
+Lemma end_returns rt (H : honest rt) v : valid_call w end_name v -> exists t, call_helper rt end_name v = Some t.
+Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl; intuition discriminate|easy]. Qed.
+
+Lemma setjmp_returns rt (H : honest rt) v : valid_call w "_setjmp" v -> exists t, call_helper rt "_setjmp" v = Some t.
+Proof. intro Valid. apply (must_return rt H _ _ Valid); [unfold reporter; simpl; intuition discriminate|easy]. Qed.
 End Calls.
 
 (** ## Entry from an external caller
@@ -372,9 +501,6 @@ End Calls.
     The caller lends us an existing chain of [[frame|frames]]. Its
     youngest frame uses its saved origin until our prologue links a
     new frame. A null link ends the chain without an origin read. *)
-
-From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File.
-From Backend Require LocatedMemory.
 
 Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
 
@@ -394,14 +520,6 @@ Definition caller_roots s m args :=
     (forall p, In (WPtr p) args -> consumed K m (ptr_cap p)) /\
     forall b, traced_slot s (saved_origin s) b -> b <> 0 ->
       K b /\ exists obj, object_region b (m_regions m) = Some obj.
-
-(** Selection must show that the caller's private writes leave the
-    runtime's account of memory and the initialization lock alone.
-    The thread's frame link is the only thread word in this rule.
-    A user store that changes IR memory needs its own update rule. *)
-Definition private_change s v t := forall a,
-  ~ (limit s - 16 <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
-  bytes t a = bytes v a /\ mapped t a = mapped v a.
 
 Definition site_helpers := [begin_name; end_name; poll_helper;
   "filc_promote_args_to_heap"; "filc_execute_constant_relocations";
@@ -446,7 +564,7 @@ Record ready (w : world) md c : Prop := {
         let p := effective_address a v in accessible S64 p v = true /\
         line_at addrs (word_at v p) = None /\ external_at addrs (word_at v p) = Some name)) ->
     represents_memory w v m -> site (call_machine c) name v ->
-    coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v
+    coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v
 }.
 
 Lemma ready_file w md c : ready w md c -> FileCall.ready md c.
@@ -476,7 +594,18 @@ Record arena_history v m : Prop := {
     slot_base b /\ b < cursor v /\ obj = slot_object b
 }.
 
-Definition arena_world := World (fun _ _ => True) arena_history (fun _ _ => released) (fun _ => (0,0)).
+Definition arena_valid name (_ : machine) :=
+  name = poll_helper \/ name = "filc_allocate" \/ name = "filc_allocate_with_alignment" \/ reporter name.
+Definition above_arena s := 128 <= limit s /\ 128 <= tls s.
+Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
+  arena_history (fun _ _ => released) (fun _ => (0,0)).
+
+Lemma arena_private s v t m : above_arena s -> arena_history v m -> private_change s v t -> arena_history t m.
+Proof.
+  intros [Lim Th] [Store Zero Used] Change. constructor; [|exact Zero|].
+  - intros x Inside. destruct (Change x ltac:(lia)) as [B M]. rewrite B, M. now apply Store.
+  - unfold cursor in *. rewrite (proj1 (Change 8 ltac:(lia))). exact Used.
+Qed.
 Definition bump v b := set_reg S64 RAX (b-16)
   (set_bytes (fun x => if x =? 8 then b+32 else bytes v x) v).
 Definition reserve v :=
@@ -484,14 +613,18 @@ Definition reserve v :=
      (128 <=? reg64_at v RSP) && (128 <=? reg64_at v RDI)
   then Some (bump v (cursor v)) else None.
 
-(** The poll returns immediately. Other than the two allocation calls,
-    the remaining helpers have no normal return in this model. *)
-Definition arena_link := mkLinkage (fun _ => None) (fun name v =>
+(** The arena has only two slots of one size and alignment. A request
+    that cannot use one exhausts this allocator. Unsupported names
+    supply neither a return nor a stop. *)
+Definition arena_runtime symbols := mkLinkage symbols (fun name v =>
   if String.eqb name poll_helper then Some v else
   if String.eqb name "filc_allocate" then reserve v else
   if String.eqb name "filc_allocate_with_alignment" then
     if reg64_at v RDX =? 16 then reserve v else None
-  else None) (fun _ _ => None).
+  else None) (fun name _ =>
+    if String.eqb name "filc_allocate" || String.eqb name "filc_allocate_with_alignment"
+    then Some Exhausted else None).
+Definition arena_link := arena_runtime (fun _ => None).
 
 Lemma arena_slot v m b : arena_history v m -> slot_base b ->
   header_at (set_reg S64 RCX b v) b (slot_object b) false /\
@@ -546,7 +679,7 @@ Proof.
 Qed.
 
 Lemma arena_reserve K aligned v t : (aligned = true -> reg64_at v RDX = 16) ->
-  reserve v = Some t -> allocation_effect K arena_history aligned v t.
+  reserve v = Some t -> allocation_effect K arena_history (fun c => above_arena (call_machine c)) aligned v t.
 Proof.
   intros Align. unfold reserve. destruct (_ && _) eqn:Test; [|discriminate].
   rewrite !Bool.andb_true_iff, Bool.orb_true_iff, !Z.eqb_eq, !Z.leb_le in Test.
@@ -575,7 +708,12 @@ Proof.
         destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne].
         + subst b. intro F. injection F as F. subst obj. split; [exact Slot|]. split; [lia|reflexivity].
         + intro F. destruct (Used _ _ F) as (Other & Lt & Eq). auto with zarith. }
-    split; [exact Next|]. apply arena_heap; [exact Next|].
+    split; [exact Next|]. unfold keeps_heap. enough (All : forall u,
+      arena_history u (allocated m (mkReq 16 16 Heap) (cursor v)) ->
+      heap_on (fun x => K x \/ x = cursor v) (allocated m (mkReq 16 16 Heap) (cursor v))
+        (fun x => if x =? cursor v then false else ro x) (fun x => if x =? cursor v then 0 else arrays x) u).
+    { split; [now apply All|]. intros c Above _ u _ Change. apply All. eapply arena_private; eassumption. }
+    intros u Store. apply arena_heap; [exact Store|].
     intros b obj Keep. cbn [allocated m_regions object_region r_base]. rewrite (Z.eqb_sym b (cursor v)).
     destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne]; [auto|].
     intro F. destruct Keep as [Keep|Eq]; [|congruence].
@@ -586,14 +724,13 @@ Proof.
     split; [rewrite <- (readonly_flag _ _ _ _ OldHeader); exact (readonly_flag _ _ _ _ Header)|congruence].
 Qed.
 
-Theorem arena_honest : honest arena_world arena_link.
+Theorem arena_honest_with symbols : honest arena_world (arena_runtime symbols).
 Proof.
   constructor; try (unfold contract; intros; discriminate).
-  - intros v _. exists v. reflexivity.
   - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
     split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
-    + intros m ro arrays Hist _ Heap. auto.
+    + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
   - intros K v t _ Call. apply arena_reserve; [discriminate|exact Call].
   - intros K v t _ Call. change ((if reg64_at v RDX =? 16 then reserve v else None) = Some t) in Call.
     destruct (Z.eqb_spec (reg64_at v RDX) 16); [now apply arena_reserve|discriminate].
@@ -601,7 +738,28 @@ Proof.
     repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
   - intros name Partial v t _ Call. unfold partial in Partial.
     repeat destruct Partial as [E|Partial]; try contradiction; subst name; discriminate.
+  - intros c name v t _ [Lim Th] Call.
+    assert (Effect : t = v \/ t = bump v (cursor v)).
+    { cbn [arena_runtime call_helper] in Call. unfold reserve in Call.
+      repeat match type of Call with context [if ?test then _ else _] => destruct test end;
+        try discriminate; injection Call as Eq; auto. }
+    split; [destruct Effect; subst t; reflexivity|]. split.
+    + intros x Range _ _. destruct Effect; subst t; [reflexivity|].
+      cbn [bump bytes set_reg set_bytes]. unfold lent in Range.
+      destruct (Z.eqb_spec x 8); [lia|reflexivity].
+    + split; [intros _ Apart; split; [|exact Apart]|reflexivity].
+      split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
+  - intros name v [E|[E|[E|Report]]] Ordinary Failed; try contradiction;
+      subst name; [discriminate|exists Exhausted; reflexivity|exists Exhausted; reflexivity].
+  - intros name v why [E|[E|[E|Report]]] Failed Stop.
+    + subst name. discriminate.
+    + subst name. injection Stop as Eq. now left.
+    + subst name. injection Stop as Eq. now left.
+    + unfold reporter in Report. repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
 Qed.
+
+Theorem arena_honest : honest arena_world arena_link.
+Proof. apply arena_honest_with. Qed.
 
 (** The caller keeps its first result at frame offset sixteen while it
     requests the second object. We check the root and both payloads so
@@ -633,13 +791,14 @@ Proof.
   assert (Root : traced_slot first (word_at first (top first + 8)) 64).
   { exists (top first), (word_at first (top first + 8)).
     split; [apply current; vm_compute; easy|]. split; [vm_compute; easy|]. exists 0. vm_compute. easy. }
-  destruct (allocate_ok _ _ arena_honest (fun _ => False) arena_start first I eq_refl) as [_ A].
+  destruct (allocate_ok _ _ arena_honest (fun _ => False) arena_start first (or_intror (or_introl eq_refl)) eq_refl) as [_ A].
   assert (Init : heap_on (fun _ => False) empty (fun _ => false) (fun _ => 0) arena_start).
   { apply arena_heap; [exact Start|auto]. }
   assert (NoRoots : rooted (fun _ => False) arena_start (word_at arena_start (top arena_start + 8)) empty).
   { intros b obj F. contradiction. }
-  destruct (A _ _ _ Start NoRoots Init) as (_ & _ & First & H).
-  destruct (aligned_ok _ _ arena_honest (fun b => False \/ b = 64) first last I eq_refl) as [_ B].
+  destruct (A _ _ _ Start NoRoots Init) as (_ & _ & First & H & _).
+  destruct (aligned_ok _ _ arena_honest (fun b => False \/ b = 64) first last
+    (or_intror (or_intror (or_introl eq_refl))) eq_refl) as [_ B].
   assert (Roots : rooted (fun b => False \/ b = 64) first (word_at first (top first + 8)) one).
   { intros b obj [F|E] _; [contradiction|]. subst b. now apply direct. }
   assert (Last : arena_history last two).
@@ -672,10 +831,53 @@ Proof.
   lazymatch value with Some ?x => exact x end.
 Defined.
 Definition c := mkFunctionCall (symbol spec) f [] m s.
+Definition listing := Eval vm_compute in
+  match Amd64Compiled.force_pieces (Regs.module_code_allocated md) with
+  | Some out => Amd64AuditCompiler.output_lines out | None => [] end.
+
+(** The generic adapter contains an indirect call. The fast entry
+    returns before that adapter, whatever flags the processor chooses.
+    We check the bound along the actual instructions up to the return. *)
+Section Prefix.
+Context {rt} (a : addresses rt listing).
+Fixpoint prefix (fuel pc : nat) (v : machine) : Prop :=
+  match fuel with
+  | O => False
+  | S n => (pc <= 15)%nat /\ if Nat.eqb pc 15 then word_at v (stack v) = 0 else
+    match nth_error listing pc with
+    | Some (Label _) => prefix n (S pc) v
+    | Some l => forall h, match file_step a h pc l v with
+      | Some (Go j,t) => prefix n j t
+      | _ => True end
+    | None => False end
+  end.
+End Prefix.
 End ArenaEntry.
 
 Section Entry.
 Import ArenaEntry.
+
+Lemma fast_only {rt} (a : addresses rt listing) pc v :
+  returns_outside a c -> amd64_reaches a c pc v -> (pc <= 15)%nat.
+Proof.
+  intros Outside (hs & tick & Reach).
+  assert (Path : exists fuel, prefix a fuel pc v).
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+    - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc.
+      exists 11%nat. vm_compute. repeat constructor.
+    - destruct fuel; [contradiction|]. cbn [prefix] in IH.
+      destruct (Nat.eqb_spec pc 15); [subst pc; discriminate|].
+      rewrite Here in IH. exists fuel. exact (proj2 IH).
+    - destruct fuel; [contradiction|]. cbn [prefix] in IH.
+      destruct (Nat.eqb_spec pc 15).
+      + subst pc. injection Here as E F G. subst op suf args. destruct IH as [_ Return].
+        change (line_at a 0 = None) in Outside.
+        cbn [file_step local_call helper_form extra_decode is_ret Amd64Procedure.procedure_step] in Go.
+        destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
+        unfold word_at, stack in Return. rewrite Return, Outside in Go. discriminate.
+      + rewrite Here in IH. specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. now exists fuel. }
+  destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
+Qed.
 
 Example arena_ready : ready arena_world md c.
 Proof.
@@ -715,11 +917,41 @@ Proof.
     intros b (p & o & Link & _). contradiction (Empty p o Link).
   - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
   - intros cache Bad. contradiction.
-  - intros v t mem [Store Zero Used] Change. split; [|reflexivity].
-    change (private_change s v t) in Change. unfold private_change in Change. rewrite Lim, SP, Th in Change.
-    constructor; [|exact Zero|].
-    + intros x Inside. destruct (Change x ltac:(lia)) as [B M]. rewrite B, M. now apply Store.
-    + unfold cursor in *. rewrite (proj1 (Change 8 ltac:(lia))). exact Used.
-  - intros. exact I.
+  - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
+    change (above_arena s). unfold above_arena. lia.
+  - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
+    assert (Code : code = listing).
+    { rewrite Eq. change (Amd64AuditCompiler.output_lines outputs =
+        match Amd64Compiled.force_pieces (Regs.module_code_allocated md) with
+        | Some out => Amd64AuditCompiler.output_lines out | None => [] end). now rewrite Build. }
+    clear Eq. subst code. pose proof (fast_only addrs pc v Outside Reach) as Bound.
+    do 16 (destruct pc as [|pc]; [injection Here as E; subst l;
+      destruct Actual as [[_ Form]|[a [Decode _]]]; discriminate|]). lia.
 Qed.
+(** A caller keeps its cursor at address 288 between RSP and RBP.
+    Advancing it by eight changes the old stack word but satisfies
+    both frame clauses. This example tests the footprint alone. *)
+Example stack_cursor :
+  let v := mkMachine (fun r => match r with RSP => 256 | RBP => 320 | RDI => 288 | _ => 0 end)
+    (fun _ => false) (fun x => if x =? 288 then 80 else 0) (fun _ => true) in
+  let t := set_bytes (fun x => if x =? 288 then 88 else bytes v x) v in
+  stack_word v 0 None 288 /\ word_at t 288 = word_at v 288 + 8 /\
+  convention 0 (Some (reg64_at v RDI)) v t /\ borrowed_storage arena_world c "filc_get_next_ptr_bytes_for_va_arg" v t.
+Proof.
+  intros v t. split; [vm_compute; easy|]. split; [reflexivity|]. split.
+  - constructor; [intros r _; reflexivity|]. intros a (_ & _ & Apart). split; [|reflexivity].
+    change (a + 8 <= 288 \/ 296 <= a) in Apart. apply read_at_agree. intros i Range.
+    change (0 <= i < 8) in Range. unfold t. cbn [bytes set_bytes].
+    destruct (Z.eqb_spec (a+i) 288); [lia|reflexivity].
+  - split; [reflexivity|]. split.
+    + intros x _ _ (_ & Apart & _). change (x < 288 \/ 296 <= x) in Apart.
+      unfold t. cbn [bytes set_bytes]. destruct (Z.eqb_spec x 288); [lia|reflexivity].
+    + split; [intros _ Apart; split; [|exact Apart]|reflexivity].
+      split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
+Qed.
+
+Example arena_loan : borrows arena_world c "filc_allocate" arena_start /\
+  valid_call arena_world "filc_allocate" arena_start /\
+  call_helper arena_link "filc_allocate" arena_start = Some (bump arena_start 64).
+Proof. split; [vm_compute; easy|]. split; [right; now left|reflexivity]. Qed.
 End Entry.
