@@ -896,4 +896,7 @@ Amd64EmitBranch.v
 Amd64CopyEntry.v
 Amd64CopyBackedge.v
 Amd64CopyGuard.v
+Amd64CopyGraph.v
+Amd64CopyCertificate.v
+Amd64CopyTests.v
 Extract.v
