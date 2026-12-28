@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import traceback
 import urllib.error
 import urllib.request
@@ -27,6 +28,7 @@ import urllib.request
 CACHES = ("https://filc.cachix.org", "https://cache.nixos.org")
 R2_CACHE = "https://cache.filnix.org"
 STORE = "/nix/store/"
+RETRIES = 3
 
 
 def nix(*args):
@@ -49,17 +51,26 @@ def narinfo(cache, path):
 
     Reads the narinfo over HTTP rather than with nix path-info: newer Nix
     fails a whole path-info query when one path is missing, and every Nix
-    remembers a missing narinfo for an hour."""
+    remembers a missing narinfo for an hour. A timeout, a dropped
+    connection or a server error is retried, since one slow read among
+    thousands otherwise fails the whole check."""
     name = path.removeprefix(STORE)
-    try:
-        request = urllib.request.Request(f"{cache}/{name.split('-', 1)[0]}.narinfo",
-                                         headers={"User-Agent": "filnix-ci-cache-check"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            text = response.read().decode()
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return None
-        raise
+    request = urllib.request.Request(f"{cache}/{name.split('-', 1)[0]}.narinfo",
+                                     headers={"User-Agent": "filnix-ci-cache-check"})
+    for attempt in range(RETRIES + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                text = response.read().decode()
+            break
+        except urllib.error.HTTPError as error:
+            if error.code == 404:
+                return None
+            if error.code < 500 and error.code != 429 or attempt == RETRIES:
+                raise
+        except (TimeoutError, urllib.error.URLError, ConnectionError):
+            if attempt == RETRIES:
+                raise
+        time.sleep(2 ** attempt)
     for line in text.splitlines():
         if line.startswith("References:"):
             return [STORE + ref for ref in line.split()[1:]]
