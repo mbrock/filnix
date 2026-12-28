@@ -748,4 +748,6 @@ Amd64EmitGuard.v
 Amd64EmitGuardExample.v
 Amd64Patch.v
 Amd64PatchValid.v
+Amd64PatchFuse.v
+Amd64EmitRanges.v
 Extract.v

@@ -64,6 +64,20 @@ Proof.
   now rewrite Scan, nm_find_empty.
 Qed.
 
+(** A scan in either direction finds a point for every name
+    with an explicit use or definition. The point it records
+    may come from an earlier group in the same scan. *)
+Lemma touched_lookup skip n x ts :
+  touched n x ts -> exists v, nm_find n (first_touches skip ts) = Some v.
+Proof.
+  intros [ns [Here InGroup]]. rewrite scan.
+  destruct (find _ _) as [[t v]|] eqn:Found; [now exists v|].
+  apply find_none with (x := (TouchPlain ns,x)) in Found; [|exact Here].
+  assert (Has : existsb (name_eqb n) ns = true).
+  { apply existsb_exists. exists n. split; [exact InGroup|apply term_eqb_refl]. }
+  cbn [mentions fst] in Found. congruence.
+Qed.
+
 Local Lemma scan_bound (R : Z -> Z -> Prop) skip n x ts v :
   (forall z, R z z) ->
   StronglySorted (fun t u : touch * Z => R (snd t) (snd u)) ts ->
