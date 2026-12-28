@@ -50,3 +50,48 @@ Lemma listing_from_context sy f pl rc :
   allocated_context sy f pl = Some rc ->
   function_code_allocated sy f pl = Some (allocated_listing f pl rc).
 Proof. intro Built. now rewrite allocation_listing, Built. Qed.
+
+(** ## The body and handlers
+
+    The emitter accumulates lines in reverse order.
+    We expose the ordinary sequence of instructions,
+    followed by the jump that can depend on the next
+    block. The handler for a failed check depends only
+    on the current frame and the kind of check. *)
+
+Lemma block_contents rc b bs :
+  emitted_block rc b bs =
+    label (block_label (rc_cx rc) (eb_label b)) ::
+    flat_map (reinst_lines rc (eb_label b)) (eb_insts b) ++
+    rejump_lines rc (eb_label b) (option_map eb_label (hd_error bs)) (eb_jump b).
+Proof.
+  unfold emitted_block. rewrite Amd64Survives.instruction_lines.
+  destruct bs; reflexivity.
+Qed.
+
+Lemma failure_symbols cx regs classes saves framed sy other k :
+  rcheck_fail_block (mkRCtx cx regs classes saves framed sy) k =
+  rcheck_fail_block (mkRCtx cx regs classes saves framed other) k.
+Proof. reflexivity. Qed.
+
+(** The emitted metadata can depend on the plan through
+    the signature, object, frame and check kinds. The
+    following equality separates the call and trap
+    cases from functions with just check failures. *)
+Lemma checked_tail f pl rc kinds impl :
+  entry_plan f pl = pl ->
+  pl_return pl = Registers ->
+  access_check_kinds (pl_blocks pl) = kinds ->
+  has_dispatch (pl_blocks pl) = false ->
+  has_unreachable (pl_blocks pl) = false ->
+  impl_symbol (pl_sig pl) (cx_name (rc_cx rc)) = impl ->
+  let cx := rc_cx rc in
+  allocated_tail f pl rc =
+  (label (special_label cx "exc") :: rexc_exit_lines rc Registers) ++
+  flat_map (rcheck_fail_block rc) kinds ++
+  [Dir (DSize (LSym impl))] ++ function_object_lines cx pl impl ++ origins cx pl kinds.
+Proof.
+  intros Plan Return Kinds Dispatch Ends Symbol cx.
+  unfold allocated_tail, not_function_block, runreachable_block, unreachable_message.
+  now rewrite Plan, Return, Kinds, Dispatch, Ends, Symbol, app_nil_r.
+Qed.

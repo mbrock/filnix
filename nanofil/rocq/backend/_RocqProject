@@ -890,4 +890,6 @@ Amd64CopyRegisters.v
 Amd64CopyWeights.v
 Amd64CopyIntervals.v
 Amd64CopyAllocate.v
+Amd64CopyBody.v
+Amd64CopyCode.v
 Extract.v
