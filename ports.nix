@@ -3261,6 +3261,11 @@ in
   (for pkgs.e2fsprogs [
     (arg { withFuse = false; })
     (skipTests "requires special setup")
+    # libext2fs's red-black tree packs each node's color into the low bit of
+    # its parent pointer, kept as an integer, which loses the pointer's
+    # capability: mkfs.ext4 trapped on the first insert (NixOS formats VM
+    # disk images with it).
+    (patch ./patches/e2fsprogs-rbtree-split-parent-color.patch)
   ])
 
   (for pkgs.sqlite [

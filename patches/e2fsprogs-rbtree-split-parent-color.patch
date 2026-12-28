@@ -1,0 +1,63 @@
+--- a/lib/ext2fs/rbtree.c
++++ b/lib/ext2fs/rbtree.c
+@@ -253,7 +253,8 @@
+ 			ext2fs_rb_set_parent(old->rb_right, node);
+ 		}
+ 
+-		node->rb_parent_color = old->rb_parent_color;
++		node->rb_parent = old->rb_parent;
++		node->rb_color = old->rb_color;
+ 		node->rb_left = old->rb_left;
+ 		ext2fs_rb_set_parent(old->rb_left, node);
+ 
+--- a/lib/ext2fs/rbtree.h
++++ b/lib/ext2fs/rbtree.h
+@@ -105,7 +105,10 @@
+ 
+ struct rb_node
+ {
+-	uintptr_t  rb_parent_color;
++	/* Fil-C: a pointer kept in an integer loses its capability, so the
++	 * parent and the color are separate rather than packed together. */
++	struct rb_node *rb_parent;
++	uintptr_t  rb_color;
+ #define	RB_RED		0
+ #define	RB_BLACK	1
+ 	struct rb_node *rb_right;
+@@ -119,20 +122,20 @@
+ };
+ 
+ 
+-#define ext2fs_rb_parent(r)   ((struct rb_node *)((r)->rb_parent_color & ~3))
+-#define ext2fs_rb_color(r)   ((r)->rb_parent_color & 1)
++#define ext2fs_rb_parent(r)   ((r)->rb_parent)
++#define ext2fs_rb_color(r)   ((r)->rb_color & 1)
+ #define ext2fs_rb_is_red(r)   (!ext2fs_rb_color(r))
+ #define ext2fs_rb_is_black(r) ext2fs_rb_color(r)
+-#define ext2fs_rb_set_red(r)  do { (r)->rb_parent_color &= ~1; } while (0)
+-#define ext2fs_rb_set_black(r)  do { (r)->rb_parent_color |= 1; } while (0)
++#define ext2fs_rb_set_red(r)  do { (r)->rb_color &= ~1; } while (0)
++#define ext2fs_rb_set_black(r)  do { (r)->rb_color |= 1; } while (0)
+ 
+ static inline void ext2fs_rb_set_parent(struct rb_node *rb, struct rb_node *p)
+ {
+-	rb->rb_parent_color = (rb->rb_parent_color & 3) | (uintptr_t)p;
++	rb->rb_parent = p;
+ }
+ static inline void ext2fs_rb_set_color(struct rb_node *rb, int color)
+ {
+-	rb->rb_parent_color = (rb->rb_parent_color & ~1) | color;
++	rb->rb_color = (rb->rb_color & ~1) | color;
+ }
+ 
+ #define RB_ROOT	(struct rb_root) { NULL, }
+@@ -170,7 +173,8 @@
+ 				     struct rb_node * parent,
+ 				     struct rb_node ** rb_link)
+ {
+-	node->rb_parent_color = (uintptr_t)parent;
++	node->rb_parent = parent;
++	node->rb_color = RB_RED;
+ 	node->rb_left = node->rb_right = NULL;
+ 
+ 	*rb_link = node;
