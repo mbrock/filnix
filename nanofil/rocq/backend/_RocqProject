@@ -35,6 +35,8 @@ LivenessSweep.v
 LivenessCells.v
 RegsLiveSets.v
 RegsLiveTotal.v
+RegsGenKill.v
+RegsLiveFixed.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
