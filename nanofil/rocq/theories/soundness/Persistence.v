@@ -306,7 +306,7 @@ Lemma alloc_inv : forall ge md c q k s base s',
 Proof.
   intros ge md c q k s base s' Hr Hs He Hal [(Hin & Hpos & Hpt) Hcall]. unfold inv in *. simpl in *.
   destruct (step_fresh_kept _ _ _ _ Hs) as [Halign _].
-  destruct (R.fresh_allocation _ _ _ _ _ Hr Halign He Hal) as [(Hb0 & _) _].
+  destruct (R.fresh_allocation _ _ _ _ _ Hr Halign He Hal) as [([Hb0 _] & _) _].
   destruct (fr_at (c_frame c)) as [xs l | l from | l [|i rest] j] eqn:Ha.
   - destruct (step_snapshot_fresh _ _ _ _ _ _ Ha Hs base) as (Hc & Hf & Hl & Hd & Ha').
     rewrite Hc. split; [|exact Hcall]. split; [rewrite Hf; exact Hin|].

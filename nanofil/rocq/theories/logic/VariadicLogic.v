@@ -362,7 +362,7 @@ Proof using SafepointStable0.
     iDestruct "Hσ" as (h) "[Hh %Hσ]". destruct Hσ as (Hag & Hd & Hr & Hw).
     cbn [ls_mem ls_rt ls_world] in Hag, Hd, Hr, Hw.
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal Hex Ha) as [Hf Hr_alloc].
-    pose proof Hf as (Hpos & Hmod & _ & Hn & _).
+    pose proof Hf as ([Hpos _] & Hmod & _ & Hn & _).
     assert (Hd_alloc : live_disjoint (allocated m q base)) by exact (live_disjoint_allocated _ _ _ Hd Hf Hex).
     assert (Hr' : R.ready s' (snapshot_values xs base (allocated m q base))).
     { apply (R.ready_kept _ _ _ Hr_alloc). exact (snapshot_alloc_kept xs m base). }

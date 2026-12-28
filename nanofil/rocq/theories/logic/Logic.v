@@ -1345,7 +1345,7 @@ Proof using SafepointStable0.
     iDestruct "Hσ" as (h) "[Hh %Hσ]". destruct Hσ as (Hag & Hd & Hr & Hw).
     cbn [ls_mem ls_rt ls_world] in Hag, Hd, Hr, Hw.
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal Hex Ha) as [Hf Hr'].
-    pose proof Hf as (Hpos & Hmod & _ & Hn & _).
+    pose proof Hf as ([Hpos _] & Hmod & _ & Hn & _).
     iMod (pts_alloc h (obj_ps base q) with "Hh") as "[Hh Hps]".
     { apply obj_ps_nodup. }
     { intros l' v Hin. destruct (h !! l') as [v'|] eqn:E; [|reflexivity]. exfalso.

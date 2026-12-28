@@ -335,12 +335,13 @@ Record alloc_req : Type := mkReq {
 
 (** A base address satisfies [fresh] for an allocation request in a
     memory state when it can serve as the address and [[identity]] of
-    the new object. Specifically, the base must be positive, aligned to
+    the new object. Even an empty object needs a representable address.
+    The base must be positive, aligned to
     [req_align], unregistered in [m_regions], disjoint from the current
     bounds of every existing object, bounded by `2 ^ 64`, and backed by
     zero bytes and [CNone] capability slots across its entire extent. *)
 Definition fresh (m : mem) (q : alloc_req) (base : Z) : Prop :=
-  0 < base /\
+  0 < base < 2 ^ 64 /\
   base mod req_align q = 0 /\
   base + req_extent q <= 2 ^ 64 /\
   object_region base (m_regions m) = None /\

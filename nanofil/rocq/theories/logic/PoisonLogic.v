@@ -2003,7 +2003,7 @@ Proof using Type.
     iDestruct "Hσ" as (h ph) "(Hh & Hph & %Hσ)".
     destruct Hσ as (Hag & Hpag & Hd & Hr).
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal Hex Ha) as [Hf Hr'].
-    pose proof Hf as (Hpos & Hmod & _ & Hnone & _).
+    pose proof Hf as ([Hpos _] & Hmod & _ & Hnone & _).
     iMod (pts_alloc h (obj_ps base q) with "Hh") as "[Hh Hps]".
     { apply obj_ps_nodup. }
     { intros l v Hin. destruct (h !! l) as [v'|] eqn:E; [|reflexivity]. exfalso.

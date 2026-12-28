@@ -1,0 +1,8 @@
+<block id="b-2026-12-28-empty-object-address" kind="finding" actor="T-01a2be02-a1c4-72b6-a068-0fa06b6a7b44" created="2026-12-28T21:01:13Z">
+  <title>An empty allocation still needs a 64-bit address</title>
+  <about path="nanofil/rocq/theories/core/Memory.v"/>
+  <about path="nanofil/rocq/backend/LocatedTyped.v"/>
+  <tag name="formal"/>
+  <p>The IR allocator allowed an object to end at 2^64. For an empty object, that meant the allocator could also return 2^64 as its address. A 64-bit register cannot hold that value.</p>
+  <p>The allocation rule now requires the base to fit in a register. The exclusive end can still reach 2^64, so an object can occupy the last byte of memory.</p>
+</block>

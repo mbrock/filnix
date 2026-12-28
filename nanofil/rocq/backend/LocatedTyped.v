@@ -4,7 +4,7 @@
     IR to a live [[temporary]]. An indirect call illustrates why the
     callee must bind each argument at the parameter's width. *)
 
-From Stdlib Require Import String List Bool ZArith Relations.
+From Stdlib Require Import String List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Nanofil Require Validate IRNotation.
 From Backend Require Import Abi Regs Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts LocatedCoverage.
@@ -192,4 +192,31 @@ Proof.
     + intros n k [<-|[]] K. unfold lo in K. rewrite allocated_inventory in K.
       destruct K as [K|[K|[]]]; [injection K as <-|discriminate].
       exists (WInt 1). repeat split; reflexivity.
+Qed.
+
+(** ## An empty object still needs an address
+
+    The end of an empty allocation equals its base. Bounding the end
+    alone would let the allocator choose the first address past the
+    64-bit address space. *)
+Module EmptyObject.
+Import IRNotation.
+Definition f := ir_fn{ "export" "f"() -> (RClass P) {
+  @"entry": %"p" : P = (Alloc 8) #0 => ret %"p"
+} }.
+Definition ge := mkGenv [IFunc f] [] (fun _ _ => None).
+Definition initial := mkConfig (mkFrame f [] [] None (Enter (TAtom "entry") None))
+  [] (mkMem (fun _ => 0) [] (fun _ => CNone)) 1.
+Definition at_alloc := match step ge initial with Next c => c | _ => initial end.
+End EmptyObject.
+
+Example empty_address : Validate.valid [IFunc EmptyObject.f] = Some true /\
+  step EmptyObject.ge EmptyObject.initial = Next EmptyObject.at_alloc /\
+  forall c, step_rel EmptyObject.ge EmptyObject.at_alloc c ->
+    lookup (TAtom "p") (fr_env (c_frame c)) <> Some (WPtr (mkPtr (2^64) (Obj (2^64)))).
+Proof.
+  split; [vm_compute; reflexivity|]. split; [reflexivity|]. intros c S.
+  inversion S as [a b NextStep|a q k base AllocStep FreshBase]; subst; [discriminate|].
+  vm_compute in AllocStep. injection AllocStep as <- <-.
+  destruct FreshBase as [[_ Bound] _]. intro Bad. injection Bad as E. lia.
 Qed.
