@@ -40,9 +40,9 @@ def corpus():
     return paths, digest(json.dumps(hashes, sort_keys=True).encode())
 
 
-def measure(backend, path, mode, repetitions, contracts, hints):
+def measure(backend, path, mode, repetitions, audit):
     def run(command):
-        options = ["--contracts"] if contracts else (["--ir-hints"] if hints else [])
+        options = [audit] if audit else []
         extra = [] if command == "compile-allocated" else options
         try:
             return subprocess.run([backend, command, *MODES[mode], *extra, path], cwd=NANOFIL,
@@ -75,12 +75,17 @@ def measure(backend, path, mode, repetitions, contracts, hints):
         row.update(assembly_sha256=digest(checked.stdout), bytes=len(checked.stdout),
                    entries=[entry["entry"] for entry in info["entries"]],
                    accesses=Counter(site["reason"] for site in info["accesses"]))
-        if hints:
+        if audit == "--ir-hints":
             row["hinted_items"] = info["hinted_items"]
             indices = [entry["item"] for entry in info["entries"]]
             require(row["hinted_items"] == [i for i in indices if i in row["hinted_items"]],
                     "hinted items are not a subsequence of the procedure indices")
-        if contracts:
+        if audit == "--calls":
+            require(info["scope"] == "direct-calls", "expected a direct call report")
+            depths = [entry["stack_bytes"] for entry in info["entries"]]
+            require(info["call_stride"] == max([24, *depths]), "unexpected stack reservation")
+            row.update(call_stride=info["call_stride"], returns_lower=info["returns_lower"])
+        if audit == "--contracts":
             row["contracts"] = [entry["contract"] for entry in info["entries"]]
     else:
         require(not checked.stdout, "audit refusal emitted partial assembly")
@@ -90,6 +95,14 @@ def measure(backend, path, mode, repetitions, contracts, hints):
         row.update(reason=info["reason"], message=info["message"])
         if plain.returncode and plain.stdout:
             row["allocator_partial_bytes"] = len(plain.stdout)
+
+    if info.get("allocation_entries"):
+        require(audit == "--contracts", "unexpected allocation evidence")
+        certified = {(e["item"], e["entry"]) for e in info["allocation_entries"]}
+        sites = info["allocation_witnesses"]
+        require(all((w["item"], w["entry"]) in certified for w in sites),
+                "allocation witness belongs to another function")
+        row.update(allocation_entries=info["allocation_entries"], allocation_witnesses=sites)
 
     # The untimed checks above warm both commands. Alternate their order.
     if repetitions:
@@ -131,7 +144,7 @@ def summarize(rows):
 def compare(old, new):
     if old["corpus_sha256"] != new["corpus_sha256"]:
         raise SystemExit("Cannot compare surveys with different input contents or paths")
-    if old.get("contracts", False) != new["contracts"]:
+    if any(old.get(k, False) != new[k] for k in ("contracts", "calls")):
         raise SystemExit("Cannot compare surveys with different caller contracts")
     losses = 0
     for mode in MODES:
@@ -150,8 +163,10 @@ def main():
     parser.add_argument("--json", type=Path, help="write the summaries and per-file evidence")
     parser.add_argument("--compare", type=Path, help="fail if a previous success no longer compiles")
     audit = parser.add_mutually_exclusive_group()
-    audit.add_argument("--ir-hints", action="store_true", help="check the IR range hints on refusal")
-    audit.add_argument("--contracts", action="store_true", help="allow the extra caller contracts")
+    for flag, text in [("--ir-hints", "check the IR range hints on refusal"),
+                       ("--contracts", "allow the extra caller contracts"),
+                       ("--calls", "check the direct call contract")]:
+        audit.add_argument(flag, dest="audit", action="store_const", const=flag, help=text)
     parser.add_argument("--timings", type=int, default=0, metavar="N",
                         help="also measure N fresh CLI processes per file and command")
     args = parser.parse_args()
@@ -163,11 +178,12 @@ def main():
     backend = args.backend.resolve(strict=True)
     paths, fingerprint = corpus()
     print(f"IR files {len(paths)}  corpus SHA256 {fingerprint}", flush=True)
-    data = dict(corpus_sha256=fingerprint, backend_sha256=digest(backend.read_bytes()), contracts=args.contracts,
-                ir_hints=args.ir_hints, repetitions=args.timings, summary={}, cases={})
+    data = dict(corpus_sha256=fingerprint, backend_sha256=digest(backend.read_bytes()),
+                contracts=args.audit == "--contracts", ir_hints=args.audit == "--ir-hints",
+                calls=args.audit == "--calls", repetitions=args.timings, summary={}, cases={})
     print("mode       suite          files invalid outside allocated refused accepted programs entries bytes")
     for mode in MODES:
-        rows = [measure(backend, path, mode, args.timings, args.contracts, args.ir_hints) for path in paths]
+        rows = [measure(backend, path, mode, args.timings, args.audit) for path in paths]
         data["cases"][mode] = rows
         summary = data["summary"][mode] = {}
         for suite, prefix in [("nanofil/tests", "tests/"), ("backend/tests", "rocq/"), ("all", "")]:
@@ -178,9 +194,12 @@ def main():
         print("  accepted_files", *[row["path"] for row in rows if row["audited"] == 0])
         for key in ("first_refusals", "first_instructions", "access_reasons"):
             print(f"  {key}", *[f"{k}={v}" for k, v in summary["all"][key].most_common()])
-        if args.ir_hints:
+        if data["ir_hints"]:
             print("  hinted_items", *[(r["path"], r["hinted_items"]) for r in rows if r.get("hinted_items")])
-        if args.contracts:
+        if data["contracts"]:
+            for row in rows:
+                if row.get("allocation_entries"):
+                    print("  allocation_entries", row["path"], row["allocation_entries"])
             print("  contracts", *[f"{k}={v}" for k, v in summary["all"]["contracts"].most_common()])
         if args.timings:
             for status, label in [(0, "accepted"), (4, "refused")]:

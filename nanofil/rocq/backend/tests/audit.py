@@ -10,12 +10,16 @@ BACKEND = os.getenv("BACKEND", str(HERE.parent / "nanofil-backend"))
 MODES = "reference reuse renew guard hoist schedule half forward combined hull getter extended"
 
 
-def invoke(command, source, mode=None, status=0, *, contracts=False, hints=False):
+def invoke(command, source, mode=None, status=0, *, contracts=False, hints=False, calls=False, getter=None):
     args = [BACKEND, command]
     if contracts:
         args.append("--contracts")
     if hints:
         args.append("--ir-hints")
+    if calls:
+        args.append("--calls")
+    if getter is not None:
+        args.append("--warm-getter=" + getter)
     if mode is not None:
         args.append("--checks=" + mode)
     args.append("-" if isinstance(source, bytes) else str(source))
@@ -28,12 +32,12 @@ def invoke(command, source, mode=None, status=0, *, contracts=False, hints=False
     return run
 
 
-def accepted(source, mode, *, contracts=False, hints=False):
+def accepted(source, mode, **audit):
     assembly = invoke("compile-allocated", source, mode).stdout
     data = source if isinstance(source, bytes) else source.read_bytes()
-    checked = invoke("compile-audited", data, mode, contracts=contracts, hints=hints).stdout
+    checked = invoke("compile-audited", data, mode, **audit).stdout
     assert assembly == checked and assembly, (source, mode)
-    report = json.loads(invoke("audit-report", source, mode, contracts=contracts, hints=hints).stdout)
+    report = json.loads(invoke("audit-report", source, mode, **audit).stdout)
     assert report["accepted"]
     # Each selected function starts a fresh assembly piece. In these
     # fixtures a line is one rendered instruction, label or directive.
@@ -54,10 +58,10 @@ def accepted(source, mode, *, contracts=False, hints=False):
     return report
 
 
-def refused(source, status, reason, *details, contracts=False, hints=False):
-    result = invoke("compile-audited", source, "combined", status, contracts=contracts, hints=hints)
+def refused(source, status, reason, *details, **audit):
+    result = invoke("compile-audited", source, "combined", status, **audit)
     assert not result.stdout, "the compiler printed part of a refused file"
-    issue = json.loads(invoke("audit-report", source, "combined", status, contracts=contracts, hints=hints).stdout)
+    issue = json.loads(invoke("audit-report", source, "combined", status, **audit).stdout)
     assert issue["accepted"] is False and issue["reason"] == reason, issue
     assert ("[" + reason + "] " + issue["message"]).encode() in result.stderr
     for part in details:
@@ -94,6 +98,37 @@ def arithmetic():
             assert [e["contract"] for e in report["entries"]] == contracts
             assert compare in invoke("compile-allocated", path, mode).stdout
     print("The checker reads both widths of a spilled comparison operand.")
+
+
+def calls_and_getters():
+    source = HERE / "audit-calls.ir"
+    getter = HERE.parents[2] / "tests" / "filc" / "check-range.ir"
+    refused(source, 4, "unsupported-instruction", "call pizlonatedFIP1065_set_value")
+    for mode in ("reference", "combined"):
+        report = accepted(source, mode, calls=True)
+        assert report["scope"] == "direct-calls"
+        assert report["call_stride"] == max(e["stack_bytes"] for e in report["entries"]) == 72
+        assert report["returns_lower"] == ["pizlonatedFIP1073_shift"]
+        assert [e["capability_registers"] for e in report["entries"]] == [["%rcx"]] * 4
+        for item, name in [(1, "wide"), (2, "narrow")]:
+            one = json.loads(invoke("audit-report", getter, mode, getter=f"0,{item}").stdout)
+            assert one == dict(accepted=True, scope="warm-getter", data=0, item=item,
+                               entry="pizlonatedFIP135_" + name, stack_bytes=88,
+                               getter="pizlonated_g", object="pizlonatedDO_g",
+                               cache=".LpizlonatedGP_g", readonly=False)
+    missing = source.read_bytes().replace(b"global(set_value)", b"global(missing)")
+    refused(missing, 4, "direct-calls", calls=True)
+    refused(getter, 4, "direct-calls", calls=True)
+    for indices in ("0,0", "1,2", "0,3"):
+        bad = invoke("audit-report", getter, "combined", 4, getter=indices)
+        assert json.loads(bad.stdout)["reason"] == "warm-getter"
+    for indices in ("0", "1,2,3", "0,-1", "0,", "a,1", "9" * 50 + ",2"):
+        assert not invoke("audit-report", getter, status=2, getter=indices).stdout
+    for cmd in ("compile-audited", "compile-allocated"):
+        assert not invoke(cmd, getter, status=2, getter="0,1").stdout
+        assert not invoke(cmd, getter, status=2, calls=True, contracts=True).stdout
+    assert not invoke("compile-allocated", source, status=2, calls=True).stdout
+    print("The caller retains its lower word. A single getter check cannot release a file.")
 
 
 def allocation_witnesses():
@@ -191,6 +226,7 @@ def ir_hints():
 
 
 def main():
+    calls_and_getters()
     allocation_witnesses()
     known_branch()
     ir_hints()

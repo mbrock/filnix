@@ -1,0 +1,24 @@
+% set_value changes the object before read_after reads it.
+% shift returns a pointer. follow reads through the returned capability.
+func(set_value, export, void, [param(p, tmp(v0))], [
+    block(start, [], [
+        store(l, const(1234), tmp(v0))
+    ], ret)
+]).
+func(read_after, export, l, [param(p, tmp(v0))], [
+    block(start, [], [
+        call(void, global(set_value), [arg(p, tmp(v0))]),
+        let(tmp(v4), l, load(l), [tmp(v0)])
+    ], ret(tmp(v4)))
+]).
+func(shift, export, p, [param(p, tmp(v0))], [
+    block(start, [], [
+        let(tmp(v3), p, add, [tmp(v0), const(8)])
+    ], ret(tmp(v3)))
+]).
+func(follow, export, l, [param(p, tmp(v0))], [
+    block(start, [], [
+        call(result(tmp(v3), p), global(shift), [arg(p, tmp(v0))]),
+        let(tmp(v4), l, load(l), [tmp(v3)])
+    ], ret(tmp(v4)))
+]).

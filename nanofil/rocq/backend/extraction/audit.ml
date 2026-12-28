@@ -149,7 +149,7 @@ let allocation_fields = function
       sprintf {|,"allocation_entries":%s,"allocation_witnesses":%s|}
         (json_list entry entries) (json_list Fun.id rows)
 
-let report ?contracts ?hints ?allocations md =
+let report ?contracts ?hints ?allocations ?calls md =
   let sy = module_symbols md in
   let contracts = Option.map Array.of_list contracts in
   let entry i = function
@@ -171,8 +171,14 @@ let report ?contracts ?hints ?allocations md =
     | Some (sites, rows) ->
         sprintf {|,"hinted_items":%s,"witnesses":%s|}
           (json_list string_of_int sites) (json_list Fun.id rows) in
-  printf "{\"accepted\":true,\"entries\":%s,\"accesses\":%s%s%s}\n"
-    (json_list Fun.id entries) (json_list row (proof_map md)) extra (allocation_fields allocations)
+  let direct = match calls with
+    | None -> ""
+    | Some (stride, returns_lower) ->
+        sprintf {|,"scope":"direct-calls","call_stride":%s,"returns_lower":%s|}
+          (z stride) (json_list quote returns_lower) in
+  printf "{\"accepted\":true,\"entries\":%s,\"accesses\":%s%s%s%s}\n"
+    (json_list Fun.id entries) (json_list row (proof_map md))
+    extra (allocation_fields allocations) direct
 
 let fail ?allocations json (status, key, message) =
   if json then

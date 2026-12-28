@@ -680,4 +680,12 @@ Amd64AllocCursorDetails.v
 Amd64AllocCursorDetailExamples.v
 Amd64AllocCursorCaller.v
 Amd64AllocCursorRun.v
+Amd64GetterWorld.v
+Amd64GetterCheck.v
+Amd64GetterVisits.v
+Amd64GetterSafety.v
+Amd64GetterCompiler.v
+Amd64GetterExamples.v
+Amd64GetterCaller.v
+Amd64CallReport.v
 Extract.v

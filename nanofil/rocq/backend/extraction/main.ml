@@ -568,20 +568,40 @@ let print_allocation w =
     (quote (match w.site_need with Read -> "read" | Write -> "write"))
     (z w.site_alignment)
 
+(* The getter check is local to one entry and requires the cache to
+   have been initialized. It never authorizes emitting the file. *)
+let print_getter data item program =
+  let open Audit in
+  let d = program.getter_data and proc = program.getter_proc in
+  Printf.printf
+    ({|{"accepted":true,"scope":"warm-getter","data":%d,"item":%d,"entry":%s,|} ^^
+     {|"stack_bytes":%s,"getter":%s,"object":%s,"cache":%s,"readonly":%b}|} ^^ "\n")
+    data item (quote proc.entry) (z proc.depth) (quote (local_getter d))
+    (quote (local_object d)) (quote (local_cache d)) d.local_readonly
+
 (* Bound the search for facts at joins. The checker validates the
    resulting table independently of the search and the number of passes. *)
 let audited_file audit json checks f =
   let rounds = 8 in
-  let accept ?contracts ?hinted_items ?allocations md outputs =
+  let accept ?contracts ?hinted_items ?allocations ?calls md outputs =
     if json then
       let hints = Option.map (fun sites ->
         let rows = timed lower_s (fun () -> report_witnesses rounds md outputs sites) in
         (sites, List.map print_witness rows)) hinted_items in
-      Audit.report ?contracts ?hints ?allocations md
+      Audit.report ?contracts ?hints ?allocations ?calls md
     else print_pieces (List.map (fun ls () -> Some ls) outputs) in
-  match timed parse_s (fun () -> read_text (file_text ~dash_stdin:true f)) with
-  | None -> Audit.refuse json (CompilerRefused "the IR text is not read")
-  | Some m when audit = `Contracts ->
+  match timed parse_s (fun () -> read_text (file_text ~dash_stdin:true f)), audit with
+  | None, _ -> Audit.refuse json (CompilerRefused "the IR text is not read")
+  | Some m, `Calls ->
+      (match timed lower_s (fun () -> report_calls rounds checks m) with
+       | Unavailable why -> Audit.refuse json why
+       | Unconfirmed -> Audit.fail json
+           (4, "direct-calls", "cannot certify all entries under the direct call contract")
+       | Confirmed ((md, outputs), file) ->
+           let returns_lower = List.filter_map
+             (fun p -> if p.gives_lower then Some p.inputs.symbol else None) file.profiles in
+           accept ~calls:(required_stride file, returns_lower) md outputs)
+  | Some m, `Contracts ->
       let (result, entries), rows = timed lower_s (fun () ->
         if json then compile_alloc_details rounds checks m
         else (compile_alloc_contracts rounds checks m, [])) in
@@ -589,16 +609,22 @@ let audited_file audit json checks f =
       (match result with
        | RejectedContracts why -> Audit.refuse ~allocations json why
        | AcceptedContracts (md, outputs, cs) -> accept ~contracts:cs ~allocations md outputs)
-  | Some m when audit = `Hints ->
+  | Some m, `Hints ->
       let result, sites = timed lower_s (fun () ->
         compile_cursor_report_with_sites rounds checks m) in
       (match result with
        | RejectedAssembly why -> Audit.refuse json why
        | AcceptedAssembly (md, outputs) -> accept ~hinted_items:sites md outputs)
-  | Some m ->
-      match timed lower_s (fun () -> compile_report rounds checks m) with
-      | RejectedAssembly why -> Audit.refuse json why
-      | AcceptedAssembly (md, outputs) -> accept md outputs
+  | Some m, `Getter (data, item) ->
+      (match timed lower_s (fun () -> report_getter rounds checks m data item) with
+       | Unavailable why -> Audit.refuse true why
+       | Unconfirmed -> Audit.fail true
+           (4, "warm-getter", "cannot certify this entry with the selected global")
+       | Confirmed program -> print_getter data item program)
+  | Some m, `Standard ->
+      (match timed lower_s (fun () -> compile_report rounds checks m) with
+       | RejectedAssembly why -> Audit.refuse json why
+       | AcceptedAssembly (md, outputs) -> accept md outputs)
 
 (* `object FILE.ir`, `object-promoted` and `object-allocated`: the
    compiler as `compile` and the others, then the object Encode.v
@@ -1173,9 +1199,16 @@ let big_minor_heap () = Gc.set { (Gc.get ()) with Gc.minor_heap_size = 4 * 1024 
 let allocated_command command options f =
   let invalid () =
     prerr_endline ("usage: nanofil-backend " ^ command ^
-      (if command = "compile-allocated" then "" else " [--contracts | --ir-hints]") ^
+      (match command with
+       | "compile-allocated" -> ""
+       | "audit-report" -> " [--contracts | --ir-hints | --calls | --warm-getter=DATA,ITEM]"
+       | _ -> " [--contracts | --ir-hints | --calls]") ^
       " [--checks=NAME] FILE.ir|-");
     exit 2 in
+  let getter = "--warm-getter=" in
+  let index s =
+    if s = "" || not (String.for_all (function '0'..'9' -> true | _ -> false) s) then invalid ();
+    match int_of_string_opt s with Some i when i >= 0 -> i | _ -> invalid () in
   let rec parse audit mode = function
     | [] ->
         let checks = Option.value ~default:CMReference mode in
@@ -1185,12 +1218,21 @@ let allocated_command command options f =
     | ("--contracts" | "--ir-hints" as flag) :: rest
         when command <> "compile-allocated" && audit = `Standard ->
         parse (if flag = "--contracts" then `Contracts else `Hints) mode rest
+    | "--calls" :: rest when command <> "compile-allocated" && audit = `Standard ->
+        parse `Calls mode rest
+    | opt :: rest when command = "audit-report" && audit = `Standard &&
+                       String.starts_with ~prefix:getter opt ->
+        let n = String.length getter in
+        (match String.split_on_char ',' (String.sub opt n (String.length opt - n)) with
+         | [data; item] -> parse (`Getter (index data, index item)) mode rest
+         | _ -> invalid ())
     | opt :: rest when Option.is_none mode && String.starts_with ~prefix:checks_prefix opt ->
         let n = String.length checks_prefix in
         let checks = checks_mode (String.sub opt n (String.length opt - n)) in
         parse audit (Some checks) rest
     | _ -> invalid () in
-  if checks_arg f || f = "--contracts" || f = "--ir-hints" then invalid ();
+  if checks_arg f || f = "--contracts" || f = "--ir-hints" || f = "--calls" ||
+     String.starts_with ~prefix:getter f then invalid ();
   parse `Standard None options
 
 let () =
@@ -1244,6 +1286,6 @@ let () =
       big_minor_heap (); nfb_read (List.tl (List.tl (Array.to_list Sys.argv)))
   | _ ->
       prerr_endline
-        "usage: nanofil-backend compile FILE.ir, compile-promoted FILE.ir, compile-allocated [--checks=NAME] FILE.ir|-, (compile-audited | audit-report) [--contracts | --ir-hints] [--checks=NAME] FILE.ir|-, compile-nfb FILE.nfb, or [abi | emit | module | compile-terms | nfb PREFIX | \
+        "usage: nanofil-backend compile FILE.ir, compile-promoted FILE.ir, compile-allocated [--checks=NAME] FILE.ir|-, (compile-audited | audit-report) [--contracts | --ir-hints | --calls] [--checks=NAME] FILE.ir|-, audit-report --warm-getter=DATA,ITEM [--checks=NAME] FILE.ir|-, compile-nfb FILE.nfb, or [abi | emit | module | compile-terms | nfb PREFIX | \
          pizlonate | promote] <TERMS, or read FILE.ir... <TERMS, or nfb-read FILE.nfb...";
       exit 2
