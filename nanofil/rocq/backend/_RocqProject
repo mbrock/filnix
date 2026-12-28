@@ -1023,4 +1023,5 @@ Amd64EmitAgreement.v
 Amd64EmitFunction.v
 Amd64WordEmitter.v
 Amd64WordCompiler.v
+Amd64WordRecognize.v
 Extract.v
