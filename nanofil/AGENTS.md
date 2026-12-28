@@ -81,8 +81,10 @@ theory and its importers), `nanofil-rocq-parse` for changes to
 Then push with `scripts/ship` (nanofil-only pushes skip the cache gate)
 and keep working. After the push, CI runs `checks.nanofil-smoke`
 (.github/workflows/nanofil.yml, only for compiler/check inputs), with
-separate narrowly triggered docs, backend, quick Rocq, Gate, glibc and
-site checks. The full compiler suite, full backend/Crane, browser sweeps
+separate narrowly triggered docs, backend, quick Rocq, Gate and
+site checks. The glibc proof check is paused: nothing compiles
+`rocq/glibc` after a push, and the Nanofil glibc workflow runs only
+with `workflow_dispatch`. The full compiler suite, full backend/Crane, browser sweeps
 and distribution checks run twice daily or on demand; the deliberate
 Rocq mutation campaign stays opt-in. If one of your runs goes red, fix
 it forward. To see the whole compiler check on a branch before pushing,
@@ -167,12 +169,14 @@ these steps in this order and keep the slow ones out of the loop:
 3. When a file is done, check every saved proof with
    `$rq verify DIR/FILE.v`. This runs Rocq in `-vok` mode against the
    current interfaces of that file's imports.
-4. After verifying the saved files, push with `scripts/ship`. CI checks
-   their importers by compiling the complete glibc tree against full
-   objects. Your subscription reports a red run so you can fix it forward.
+4. After verifying the saved files, push with `scripts/ship`. CI does
+   not compile the glibc tree while that check is paused, so verify the
+   importers of an interface you changed with `rq verify` before pushing.
 
 Keep these out of the loop. The whole gate (`nix build
-.#checks.x86_64-linux.nanofil-glibc`) is CI's job. `make` and `build.sh`
+.#checks.x86_64-linux.nanofil-glibc`) takes hours; run it on swa or
+start the Nanofil glibc workflow by hand when you need the whole tree
+checked. `make` and `build.sh`
 have no early cutoff, so after an edit to a widely imported file they
 recompile every importer: one proof edit in `GlibcEnv.v` rebuilt 201
 files in 6 min 45 s. Do not sit in `sleep` loops waiting on a build;

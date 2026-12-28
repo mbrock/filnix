@@ -1,49 +1,10 @@
 # Each glibc check builds a complete tree against the compiled Nanofil model.
 name: Nanofil glibc
 
+# The glibc proofs are not being worked on, and each run occupies a 16-core
+# runner for up to three hours, so nothing starts this workflow automatically.
+# Start it by hand to check the tree.
 on:
-  push:
-    branches: [main]
-    paths:
-      - flake.nix
-      - flake.lock
-      - "nanofil/rocq/glibc/**"
-      - "nanofil/rocq/theories/**"
-      - nanofil/nix/glibc.nix
-      - "nanofil/nix/glibc/**"
-      - nanofil/nix/hello-glibc.nix
-      - nanofil/nix/rocq.nix
-      - nanofil/nix/rocq-packages.nix
-      - nanofil/rocq/scripts/kernel-flags.py
-      - nanofil/tests/kernel_flags_test.py
-      - "nanofil/survey/glibc/capture.nix"
-      - "nanofil/survey/glibc/mixed.nix"
-      - "nanofil/survey/glibc/regress.nix"
-      - "nanofil/survey/glibc/patches/**"
-      - "nanofil/survey/glibc/regress/**"
-      - "nanofil/survey/glibc/run/mem16.c"
-      - nanofil/tests/watch.py
-      - nanofil/tests/rocq_time.py
-      - nanofil/tests/rocq_time_test.py
-      - nanofil/tests/assumption_scan.py
-      - nanofil/tests/test_scan.py
-      - nanofil/tests/rocq_totals.py
-      - nanofil/tests/rocq_totals_test.py
-      - nanofil/tests/rocq_interface_test.py
-      - nanofil/tests/rocq_interface.py
-      - nanofil/tests/proof_arch_check.py
-      - nanofil/tests/proof_arch_check_test.py
-      - nanofil/tests/hello_premises.py
-      - nanofil/web/rocq/rocq_syntax.pl
-      - nanofil/web/rocq/tests/parse.sh
-      - nanofil/web/rocq/tests/reprint.pl
-      - toolchain.nix
-      - "toolchain/**"
-      - "compiler/**"
-      - "runtime/**"
-      - .github/workflows/nanofil-glibc.yml
-  schedule:
-    - cron: "17 5,17 * * *"
   workflow_dispatch:
 
 defaults:
@@ -53,10 +14,8 @@ defaults:
 permissions:
   contents: read
 
-# The push check and the scheduled or manual abstract check run independently.
-# Give each push its own group so a busy main checks every revision.
 concurrency:
-  group: nanofil-glibc-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'full' }}
+  group: nanofil-glibc-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -67,7 +26,6 @@ env:
 
 jobs:
   glibc:
-    if: github.event_name != 'schedule'
     runs-on: nscloud-ubuntu-22.04-amd64-16x32
     timeout-minutes: 180
     steps:
@@ -129,7 +87,6 @@ jobs:
 
   # Compile the runtime-general proofs with only the runtime signature available.
   abstract:
-    if: github.event_name != 'push'
     runs-on: nscloud-ubuntu-22.04-amd64-16x32
     timeout-minutes: 180
     steps:

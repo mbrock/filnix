@@ -20,7 +20,7 @@ nanofil/rocq/scripts/glibc-tools/one.sh /tmp/glibc libio/LibioPutsNl.v -time
 
 Run `rq verify DIR/FILE.v` after saving a glibc proof. Rocq builds its imports as native interfaces and checks every proof in the selected file. To edit the model, set `PE_THEORIES=1` when sourcing `env.sh` and pass `--tree "$PE_MODEL"` to `rq verify`.
 
-CI builds the glibc sources together against full objects. To reproduce the sealed check, run `nix build -L .#checks.x86_64-linux.nanofil-glibc`. The result contains the compiled tree under `glibc/` and the per-file logs under `sentence-timings/`. A new source must be visible to Git for Nix to include it.
+The Nanofil glibc workflow builds the glibc sources together against full objects. It runs only when someone starts it by hand. To reproduce its sealed check, run `nix build -L .#checks.x86_64-linux.nanofil-glibc`. The result contains the compiled tree under `glibc/` and the per-file logs under `sentence-timings/`. A new source must be visible to Git for Nix to include it.
 
 ## Work in a proof session
 
@@ -100,7 +100,7 @@ The [generator guide](../glibc-code/README.md) describes captured code fixtures 
 
 ## Check the runtime boundary
 
-The push check compiles every glibc proof with a sealed runtime. Twice daily, the abstract check compiles the same tree against the runtime signature, omitting Hello’s interpreter-specific corollary.
+The sealed check compiles every glibc proof with a sealed runtime. The abstract check compiles the same tree against the runtime signature, omitting Hello’s interpreter-specific corollary. Both are jobs of the Nanofil glibc workflow, which runs only when someone starts it by hand.
 
 `abstract-general.sh TREE OUT` checks an existing source copy with an abstract runtime. Its input has the sealed `Fix.v` binding, and every file must compile. `abstract-general-test.sh` exercises that script on small trees.
 
