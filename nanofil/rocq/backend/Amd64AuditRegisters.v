@@ -58,7 +58,7 @@ Definition update_registers op a :=
   | Lea addr dst => remember_reg a dst (address_origin a addr)
   | Rip _ dst | IndexedLoad _ _ dst | IndexedLea _ _ dst => forget a [dst]
   | Exchange _ _ _ => forget a [RAX]
-  | Overflow | Fail | Trap | IndexedStore _ _ _ | CompareZero _ | Jump _ _ | CompareStack _ _ | TestByte _ _
+  | Overflow | Fail | Trap | IndexedStore _ _ _ | CompareZero _ | Jump _ _ | CompareMemory _ _ | TestByte _ _
   | Immediate _ _ _ | Extended _ _ => a
   end.
 

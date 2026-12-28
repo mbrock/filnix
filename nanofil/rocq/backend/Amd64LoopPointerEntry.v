@@ -61,6 +61,7 @@ Proof.
     | indexed_move _ _ _ _ _ _ = _ => unfold indexed_move in H
     | memory_add _ _ _ _ _ = _ => unfold memory_add in H
     | memory_arithmetic _ _ _ _ _ _ = _ => unfold memory_arithmetic in H
+    | memory_compare _ _ _ _ _ _ = _ => unfold memory_compare in H
     | symbolic_address _ _ _ _ = _ => unfold symbolic_address in H
     | locked_exchange _ _ _ _ _ _ = _ => unfold locked_exchange in H
     | match ?x with _ => _ end = _ => destruct x

@@ -146,7 +146,7 @@ Proof.
   - intro. exact I.
   - register_step.
   - destruct (accessible _ _ _) eqn:Map; [|discriminate]. intro H. injection H as _ <-.
-    split; [exact Map|]. now split.
+    eapply read_effect; [exact Map|reflexivity|reflexivity].
   - destruct (Amd64Asm.immediate_fits _ _ && accessible _ _ _) eqn:Valid; [|discriminate].
     apply andb_true_iff in Valid as [_ Map]. intro H. injection H as _ <-.
     split; [exact Map|]. now split.

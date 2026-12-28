@@ -47,10 +47,13 @@ Proof.
                            apply source_dec|apply condition_dec|apply Z.eq_dec|decide equality].
 Defined.
 
+Local Definition comparison_dec (x y : comparison) : {x = y} + {x <> y}.
+Proof. decide equality; first [apply register_dec | apply width_dec]. Defined.
+
 Definition opcode_dec (x y : opcode) : {x = y} + {x <> y}.
 Proof.
   decide equality; first [apply register_dec|apply width_dec|apply address_dec|
-    apply instruction_dec|apply string_dec|apply Z.eq_dec|apply bool_dec|
+    apply comparison_dec|apply instruction_dec|apply string_dec|apply Z.eq_dec|apply bool_dec|
     decide equality; apply condition_dec].
 Defined.
 

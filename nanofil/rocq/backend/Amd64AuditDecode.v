@@ -19,12 +19,29 @@ Local Open Scope Z_scope.
     and memory operations that the procedure runner handles
     around those instructions. *)
 
+(** The stack limit test compares a register against
+    a word in memory. An instruction that compares
+    against a spilled value uses the operands in the
+    other order. Both forms leave the register alone. *)
+Inductive comparison :=
+| MemoryLeft (r : gpr)
+| RegisterLeft (z : size) (r : gpr).
+
+Definition compare_size side :=
+  match side with MemoryLeft _ => S64 | RegisterLeft z _ => z end.
+
+Definition compare_flags side x s :=
+  match side with
+  | MemoryLeft r => binary_flags BCmp S64 x (get_reg S64 r s)
+  | RegisterLeft z r => binary_flags BCmp z (get_reg z r s) x
+  end.
+
 Inductive opcode : Type :=
 | Ordinary (i : instr)
 | Push | Leave | Return
 | Overflow | Fail | Invoke (name : string)
 | Jump (cc : option condition) (target : string)
-| CompareStack (r : gpr) (a : address)
+| CompareMemory (side : comparison) (a : address)
 | TestByte (n : Z) (a : address)
 | Lea (a : address) (r : gpr)
 | Rip (name : string) (r : gpr)
@@ -36,6 +53,14 @@ Inductive opcode : Type :=
 | Trap
 | IndexedStore (a : address) (index src : gpr)
 | CompareZero (a : address).
+
+Definition CompareStack r := CompareMemory (MemoryLeft r).
+
+Definition compare_operand z d b dst :=
+  match memory_operand (OMem d b), sized_register z (OReg dst) with
+  | Some a, Some r => Some (CompareMemory (RegisterLeft z r) a)
+  | _, _ => None
+  end.
 
 (** A shadow load often overwrites its own index register.
     We compute the sum before updating the destination.
@@ -79,11 +104,11 @@ Definition audit_step (rt : linkage) (h : havoc) (op : opcode) (s : machine)
   | Jump cc target =>
       let taken := match cc with Some c => condition_holds c (flags s) | None => true end in
       Some (Continue (if taken then Some target else None),s)
-  | CompareStack r a =>
+  | CompareMemory side a =>
       let p := effective_address a s in
-      if accessible S64 p s then
-        Some (Continue None,set_flags h
-          (binary_flags BCmp S64 (read_at S64 (bytes s) p) (get_reg S64 r s)) s)
+      let z := compare_size side in
+      if accessible z p s then
+        Some (Continue None,set_flags h (compare_flags side (read_at z (bytes s) p) s) s)
       else None
   | TestByte n a =>
       let p := effective_address a s in
@@ -163,6 +188,8 @@ Definition audit_to_register name suffix src dst :=
         | Some a, Some r => Some (Ordinary (IReadArithmetic (String.eqb name "sub") a r))
         | _,_ => None
         end
+      else if String.eqb name "cmp" && String.eqb suffix "l" then compare_operand S32 d b dst
+      else if String.eqb name "cmp" && String.eqb suffix "q" then compare_operand S64 d b dst
       else None
   | OMemIndex d b i =>
       if String.eqb name "lea" && String.eqb suffix "l" then

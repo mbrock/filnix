@@ -76,7 +76,7 @@ Definition falls_through op :=
       end
   | Immediate z n _ => immediate_fits z n
   | TestByte n _ => immediate_fits S8 n
-  | Push | Leave | CompareStack _ _ | Lea _ _ | Exchange _ _ _ | CompareZero _
+  | Push | Leave | CompareMemory _ _ | Lea _ _ | Exchange _ _ _ | CompareZero _
   | IndexedLea _ _ _ | IndexedLoad _ _ _ | IndexedStore _ _ _ => true
   | _ => false
   end.

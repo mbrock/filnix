@@ -118,6 +118,22 @@ Proof.
     rewrite Addr, Reg; destruct (accessible _ _ _); reflexivity.
 Qed.
 
+Local Lemma compare_operand_sound z d b dst :
+  (z = S32 \/ z = S64) ->
+  agrees (Ins "cmp" (Some (spelling z)) [OMem d b;OReg dst])
+    (compare_operand z d b dst).
+Proof.
+  intros Size op. unfold compare_operand.
+  destruct (memory_operand _) as [addr|] eqn:Addr; [|discriminate].
+  destruct (sized_register _ _) as [r|] eqn:Reg; [|discriminate].
+  intro H. injection H as <-. intros rt h s.
+  destruct Size as [-> | ->]; cbn [spelling procedure_step]; unfold flow_step;
+    cbn [check_step]; change (decode_line _) with (@None instr);
+    cbn [extra_step audit_step compare_size compare_flags];
+    unfold memory_compare, Layout.reg; rewrite Addr, Reg;
+    destruct (accessible _ _ _); reflexivity.
+Qed.
+
 Local Lemma to_register_sound name suffix src dst :
   agrees (Ins name (Some suffix) [src;OReg dst]) (audit_to_register name suffix src dst).
 Proof.
@@ -136,8 +152,14 @@ Proof.
            - apply andb_true_iff in Narrow as [A B]. apply String.eqb_eq in A as ->.
              apply String.eqb_eq in B as ->. apply decoded_ordinary. intros. repeat split.
            - destruct ((String.eqb name "add" || String.eqb name "sub") &&
-                       String.eqb suffix "q") eqn:Op;
-               [now apply memory_binary_sound|intros op H; discriminate H]. }
+                       String.eqb suffix "q") eqn:Op; [now apply memory_binary_sound|].
+             destruct (String.eqb name "cmp" && String.eqb suffix "l") eqn:C32.
+             + apply andb_true_iff in C32 as [A B]. apply String.eqb_eq in A as ->.
+               apply String.eqb_eq in B as ->. exact (compare_operand_sound S32 d b dst (or_introl eq_refl)).
+             + destruct (String.eqb name "cmp" && String.eqb suffix "q") eqn:C64;
+                 [|intros op H; discriminate H].
+               apply andb_true_iff in C64 as [A B]. apply String.eqb_eq in A as ->.
+               apply String.eqb_eq in B as ->. exact (compare_operand_sound S64 d b dst (or_intror eq_refl)). }
       apply andb_true_iff in Lea as [A B]. apply String.eqb_eq in A as ->.
       apply String.eqb_eq in B as ->. intro op.
       destruct (memory_operand _) as [a|] eqn:Addr; [|discriminate].

@@ -95,6 +95,22 @@ Definition memory_arithmetic (op : binary) (h : havoc) (d : lit) (b r : string) 
 
 Definition memory_add := memory_arithmetic BAdd.
 
+(** A comparison with a memory source subtracts the
+    memory word from the register. It only updates
+    flags. A narrow comparison reads exactly four
+    bytes and preserves the high half of the register. *)
+Definition memory_compare (z : size) (h : havoc) (d : lit) (b r : string) (s : machine) : flow_result :=
+  match memory_operand (OMem d b), sized_register z (reg r) with
+  | Some a, Some x =>
+      let p := effective_address a s in
+      if accessible z p s then
+        let lhs := get_reg z x s in
+        let rhs := read_at z (bytes s) p in
+        Some (None, set_flags h (binary_flags BCmp z lhs rhs) s, [])
+      else None
+  | _, _ => None
+  end.
+
 (** The marking flag lives at a symbol whose address the code gets
     from the global offset table. A call to an atomic helper also
     records the address of the source location in the frame. *)
@@ -195,6 +211,8 @@ Definition extra_step (rt : linkage) (h : havoc) (l : line) (s : machine) : flow
   | Ins "mov" (Some "q") [OReg r; OMemIndex d b i] => indexed_move true d b i r s
   | Ins "add" (Some "q") [OMem d b; OReg r] => memory_add h d b r s
   | Ins "sub" (Some "q") [OMem d b; OReg r] => memory_arithmetic BSub h d b r s
+  | Ins "cmp" (Some "q") [OMem d b; OReg r] => memory_compare S64 h d b r s
+  | Ins "cmp" (Some "l") [OMem d b; OReg r] => memory_compare S32 h d b r s
   | Ins "lea" (Some "q") [OMemIndex d b i; OReg r] =>
       match indexed_address d b i s, sized_register S64 (reg r) with
       | Some a, Some x => Some (None, set_reg S64 x a s, [])

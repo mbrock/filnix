@@ -80,6 +80,21 @@ def arithmetic():
         assert {b"sarl", b"imulq", b"negl", b"cltd", b"idivl"} <= names
     print("The loop reads a spill and both computed array addresses reach full checks.")
 
+    # Each file uses a comparison that reads a spilled operand.
+    # Check every function in the file, including the allocating ones.
+    cases = [
+        (HERE / "regs/select.ir", b"cmpq -8(%rbp), %r15",
+         ["registers", "registers", "stack", "allocation"]),
+        (HERE.parents[2] / "tests" / "filc" / "shadows.ir", b"cmpl -8(%rbp), %ebx",
+         ["allocation", "registers", "registers", "allocation"]),
+    ]
+    for path, compare, contracts in cases:
+        for mode in ("reference", "combined"):
+            report = accepted(path, mode, contracts=True)
+            assert [e["contract"] for e in report["entries"]] == contracts
+            assert compare in invoke("compile-allocated", path, mode).stdout
+    print("The checker reads both widths of a spilled comparison operand.")
+
 
 def ir_hints():
     # The two stores check disjoint parts of the same object. The

@@ -61,6 +61,65 @@ Example spilled_lines :
     touches (Ordinary (IReadArithmetic subtract a d)) = Operand a 8 Read).
 Proof. vm_compute. repeat split. Qed.
 
+(** ## Comparisons that read memory
+
+    The condition codes record the difference in operand
+    order. The register keeps every bit, even when the
+    comparison only looks at its low half. *)
+
+Theorem comparison_step rt h l s z a r :
+  audit_decode l = Some (CompareMemory (RegisterLeft z r) a) ->
+  procedure_step rt h l s =
+    let p := effective_address a s in
+    if accessible z p s then
+      Some (Continue None, set_flags h
+        (binary_flags BCmp z (get_reg z r s) (read_at z (bytes s) p)) s)
+    else None.
+Proof.
+  intro Decode. now rewrite (audit_decode_sound rt h _ _ s Decode).
+Qed.
+
+Theorem comparison_frame rt h l s a side act t :
+  audit_decode l = Some (CompareMemory side a) ->
+  procedure_step rt h l s = Some (act,t) ->
+  accessible (compare_size side) (effective_address a s) s = true /\
+  act = Continue None /\ regs t = regs s /\ bytes t = bytes s /\
+  mapped t = mapped s /\ x87 t = x87 s.
+Proof.
+  intro Decode. rewrite (audit_decode_sound rt h _ _ s Decode).
+  cbn [audit_step]. destruct (accessible _ _ _); [|discriminate].
+  intro Step. injection Step as <- <-. repeat split.
+Qed.
+
+Example comparison_lines :
+  audit_decode (ins "cmp" "l" [mem (-8) "rbp";reg "ebx"]) =
+    Some (CompareMemory (RegisterLeft S32 RBX) (mkAddress RBP (-8))) /\
+  audit_decode (ins "cmp" "q" [mem (-16) "rcx";reg "rax"]) =
+    Some (CompareMemory (RegisterLeft S64 RAX) (mkAddress RCX (-16))) /\
+  audit_decode (ins "cmp" "q" [mem (-8) "rbp";reg "ebx"]) = None /\
+  audit_decode (ins "cmp" "l" [mem (-8) "rbp";reg "rbx"]) = None /\
+  (forall z a r, touches (CompareMemory (RegisterLeft z r) a) =
+    Operand a (operand_size z) Read).
+Proof. vm_compute. repeat split. Qed.
+
+(** The register contains seven in its low half, and
+    memory contains eight. Only four bytes are mapped.
+    The narrow comparison takes the unsigned below branch.
+    A wide comparison at the same address faults. *)
+Local Definition four_bytes :=
+  mkMachine (fun r => match r with RBP => 256 | _ => 4294967303 end)
+    (fun _ => false) (fun p => if p =? 248 then 8 else 0)
+    (fun p => (248 <=? p) && (p <? 252)).
+
+Example comparison_direction rt h :
+  match procedure_step rt h (ins "cmp" "l" [mem (-8) "rbp";reg "ebx"]) four_bytes with
+  | Some (Continue None,t) =>
+      condition_holds CondB (flags t) = true /\ get_reg S64 RBX t = 4294967303
+  | _ => False
+  end /\
+  procedure_step rt h (ins "cmp" "q" [mem (-8) "rbp";reg "rbx"]) four_bytes = None.
+Proof. repeat split. Qed.
+
 (** ## Frame boundaries
 
     The prologue reserves two words below the saved frame
@@ -80,8 +139,9 @@ Local Definition read_spill name offset :=
 
 Example spill_limits :
   map (read_spill "add") [-17;-16;-8;8;9] = [false;true;true;true;false] /\
-  map (read_spill "sub") [-17;-16;-8;8;9] = [false;true;true;true;false].
-Proof. vm_compute. split; reflexivity. Qed.
+  map (read_spill "sub") [-17;-16;-8;8;9] = [false;true;true;true;false] /\
+  map (read_spill "cmp") [-17;-16;-8;8;9] = [false;true;true;true;false].
+Proof. vm_compute. repeat split. Qed.
 
 (** ## Integer operand sizes
 

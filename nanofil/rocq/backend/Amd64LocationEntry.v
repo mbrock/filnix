@@ -155,7 +155,7 @@ Lemma below_limit rt h s :
     (forall h', audit_step rt h' Overflow t = Some (Continue None,t)) /\
     mapped t = mapped s /\ get_reg S64 RBP t = get_reg S64 RBP s.
 Proof.
-  intros Less Valid. cbn [audit_step]. rewrite Valid.
+  intros Less Valid. cbn [audit_step CompareStack compare_size compare_flags]. rewrite Valid.
   eexists. split; [reflexivity|]. split; [|now split].
   intro h'. cbn [condition_holds].
   cbn [flags set_flags binary_flags arith_flags].
