@@ -11,7 +11,7 @@ From Backend Require Import Abi Regs Located LocatedAllocation LocatedLive Locat
   SelectCopy SelectJump Amd64Flow Amd64ProcedureLoop Amd64AuditCompiler Amd64Labels SelectWindows SelectLayout
   SelectEdges Amd64StaticUsesLines Amd64Survives Amd64Compiled Asm Emit Amd64File Amd64Procedure
   Amd64AuditDecode Amd64LoopGuard SelectFile SelectBranch Fuse.
-From Backend Require LocatedMemory LocatedResult LocatedBindings SelectRuntime.
+From Backend Require LocatedMemory LocatedResult LocatedBindings SelectRuntime SelectHomes.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope list_scope.
@@ -27,6 +27,7 @@ Qed.
 Lemma incoming_present w md ge c fr fuel state : validated md -> program_environment md ge ->
   SelectRuntime.ready w md c -> call_frame (call_function c) (call_arguments c) = Some fr ->
   reachable ge (mkConfig fr [] (call_memory c) fuel) state ->
+  LocatedBindings.bindings (fr_fn (c_frame state)) (fr_env (c_frame state)) /\
   exists D, LocatedLive.ready (fr_fn (c_frame state)) D (fr_at (c_frame state)) /\ LocatedBindings.present (fr_env (c_frame state)) D.
 Proof.
   intros V [G Env] Ready Frame Path.
@@ -44,7 +45,7 @@ Proof.
     - split; [eapply LocatedMemory.memory_step|eapply LocatedBindings.state_step]; eassumption.
     - auto.
     - destruct (IHPath1 Init Mem) as [Bytes State]. now apply IHPath2. }
-  exact (proj2 (proj2 (proj2 (proj2 End)))).
+  exact (proj2 (proj2 (proj2 End))).
 Qed.
 
 Theorem phi_read w md ge c f st locals l p m fuel b d k pairs n :
@@ -52,7 +53,8 @@ Theorem phi_read w md ge c f st locals l p m fuel b d k pairs n :
   SelectRuntime.ready w md c ->
   reached md ge c (mkLConfig (mkLFrame f st locals None (Enter l (Some p))) [] m fuel) ->
   find_block l (fn_blocks f) = Some b -> In (Phi d k pairs) (b_phis b) -> lookup p pairs = Some (Tmp n) ->
-  lookup n (view (lo_place (layout_of md) f) st) <> None.
+  exists x, lookup n (view (lo_place (layout_of md) f) st) = Some x /\
+    forall j, In (n,j) (function_temps f) -> word_at_class j x = Some x.
 Proof.
   intros V Plain Reads [G Env] Ready (z & init & first & _ & (fr & s & Frame & Load & -> & ->) & Path) B Phi Src.
   assert (Layout : live_layout md (layout_of md) needed).
@@ -66,10 +68,13 @@ Proof.
   destruct (LocatedLive.run needed lo ge _ _ _ _ _ _ _ Layout V M Frame Path _ (rt_refl _ _ _)
     (LocatedLive.initial needed lo _ _ (call_arguments c,call_arguments c) _ _ [] [] (call_memory c) z
       Layout V M Frame Load (empty_stack _ _))) as (state & Run & Link).
-  destruct (incoming_present w _ ge c fr z state V (conj eq_refl Env) Ready Frame Run) as (D & R & Present).
-  inversion Link; subst. cbn [fr_fn fr_at fr_env c_frame] in R,Present.
+  destruct (incoming_present w _ ge c fr z state V (conj eq_refl Env) Ready Frame Run) as (Bound & D & R & Present).
+  inversion Link; subst. cbn [fr_fn fr_at fr_env c_frame] in Bound,R,Present.
   match goal with A : agree _ _ _ |- _ => rewrite <- (A n) end.
-  - apply Present. eapply incoming_name; eassumption.
+  - specialize (Present n (incoming_name _ _ _ _ _ _ _ _ _ R B Phi Src)).
+    destruct (lookup n _) as [x|] eqn:Read; [|contradiction]. exists x. split; [reflexivity|].
+    intros j Member. specialize (Bound n j x Member Read). apply canonical_at_class.
+    destruct j,x; first [exact Bound|exact I].
   - split; [eapply incoming_name; eassumption|eapply LocatedNeed.source; eassumption].
 Qed.
 
@@ -144,6 +149,47 @@ Proof.
     rewrite lookup_put_name in Same. destruct (name_eqb n d) eqn:Eq.
     + apply name_eqb_true in Eq. subst n. left. rewrite Same. now apply Read.
     + right. split; [|exact Same]. apply name_eqb_false in Eq. intros [Bad|Bad]; [now elim Eq|contradiction].
+Qed.
+
+(** When a [[phi]] keeps the same homes, the old store already
+    implements the new binding. We require the same class because
+    narrowing an L to a W changes the cell even in the same register.
+    A pointer must also keep its capability home. *)
+Definition coalesced pm p ph := let '(Phi d k pairs) := ph in
+  match lookup p pairs with
+  | Some (Tmp n) =>
+      existsb (fun nk => name_eqb n (fst nk) && class_eqb k (snd nk)) (pm_temps pm) &&
+      existsb (fun nk => name_eqb d (fst nk) && class_eqb k (snd nk)) (pm_temps pm) &&
+      SelectHomes.same_home (pm_home pm d) (pm_home pm n) &&
+      match k with P => SelectHomes.same_home (pm_lower pm d) (pm_lower pm n) | _ => true end
+  | _ => false end.
+
+Lemma silent_phis w md ge c f st locals l p m fuel b :
+  let pm := lo_place (layout_of md) f in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> In (IFunc f) md ->
+  reached md ge c (mkLConfig (mkLFrame f st locals None (Enter l (Some p))) [] m fuel) ->
+  find_block l (fn_blocks f) = Some b -> forallb (coalesced pm p) (b_phis b) = true ->
+  exists e, phis_env ge (b_phis b) (Some p) (view pm st) = Some e /\
+    writes pm (map Single.phi_name (b_phis b)) (view pm st) e st st.
+Proof.
+  intros pm V Plain Reads Env Ready M Reach Found All.
+  assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,layout_of; apply allocated_inventory).
+  assert (Unique : NoDup (map fst (pm_temps pm))) by (rewrite Inventory; exact (valid_function_temps md f V M)).
+  destruct (bind_all ge pm st st p (b_phis b)) as (e & End & Bound).
+  - intros d k pairs Member. apply forallb_forall with (x:=Phi d k pairs) in All; [|exact Member].
+    unfold coalesced in All. destruct (lookup p pairs) as [[n| |]|] eqn:Pair; try discriminate.
+    rewrite !andb_true_iff in All. destruct All as [[[Src Dst] Home] Lower].
+    apply member_class in Src,Dst. apply SelectHomes.same_home_eq in Home.
+    destruct (phi_read w md ge c f st locals l p m fuel b d k pairs n V Plain Reads Env Ready Reach Found Member Pair)
+      as (x & Read & Class). fold pm in Read. exists (Tmp n),x. split; [reflexivity|]. split.
+    + cbn [value_x]. rewrite Read. apply Class. now rewrite <- Inventory.
+    + intros j J. rewrite (unique_class _ d j k Unique J Dst), <- Read.
+      rewrite (view_read pm st n (read_temp pm st n k) (in_map fst _ _ Src)
+        ltac:(intros q Q; now rewrite (unique_class _ n q k Unique Q Src))).
+      unfold read_temp. rewrite Home. destruct k; try reflexivity. apply SelectHomes.same_home_eq in Lower. now rewrite Lower.
+  - exists e. split; [exact End|]. split; [|reflexivity].
+    intros n k T Write. destruct (Bound n k T) as [R|[Miss Same]]; tauto.
 Qed.
 
 Definition result_bits u mv := eval_pm_src (fun _ => 0) (pm_mach_env (snapshot u)) (pmv_half mv) (pmv_src mv).
@@ -250,8 +296,9 @@ Proof.
   rewrite Home in Body.
   assert (Unique : NoDup (map fst (pm_temps pm))) by (apply (valid_function_temps md f V); eapply nth_error_In; exact At).
   destruct (phi_writes ge pm rc _ _ _ p _ Unique (body_homes _ _ _ _ _ Body) All Check) as (e & Phis & Writes).
-  - intros d k pairs n Member Pair. rewrite <- Home. exact (phi_read w md ge c f st locals l p m fuel b d k pairs n
-      V Plain Reads Env Ready Reach Found Member Pair).
+  - intros d k pairs n Member Pair. rewrite <- Home. destruct (phi_read w md ge c f st locals l p m fuel b d k pairs n
+      V Plain Reads Env Ready Reach Found Member Pair) as (word & Read & _).
+    change (lookup n (view (lo_place (layout_of md) f) st) <> None). rewrite Read. discriminate.
   - split.
     + apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=after_moves st u ms)
         (c':=mkConfig (Semantics.mkFrame f e locals None (Exec l (b_insts b) (b_jump b))) [] m (fuel-1));

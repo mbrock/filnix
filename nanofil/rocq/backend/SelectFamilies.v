@@ -184,7 +184,7 @@ Definition fam_silent x := match action x with
 
 Definition simple_edge x eb t tag :=
   match find_block (edge_label t) (fn_blocks (fn x)), redge_moves (context x) (eb_label eb) t tag with
-  | Some (mkBlock _ [] _ _), [] => true
+  | Some b, [] => forallb (SelectPhi.coalesced (placement_of x) (eb_label eb)) (b_phis b)
   | _,_ => false end.
 
 Definition fam_jump x := match action x with
@@ -787,7 +787,7 @@ Qed.
 
 Lemma settle c lines pc l u (post done : option target -> lconfig -> machine -> Prop) :
   forallb plain_line lines = true -> lines <> [] ->
-  (forall dst last v, post dst last v -> exists next, lreachable ge lo last next /\ done dst next v) ->
+  (forall dst last v, lreachable ge lo l last -> post dst last v -> exists next, lreachable ge lo last next /\ done dst next v) ->
   fragment a c ge lo post lines pc l u -> fragment a c ge lo done lines pc l u.
 Proof.
   revert pc l u. induction lines as [|line tail IH]; intros pc l u Test Nonempty End Run; [contradiction|].
@@ -797,10 +797,11 @@ Proof.
     [|exact Run|contradiction].
   destruct Run as (last & Reach & [[-> Rest]|(dst & At & Final)]).
   - destruct tail as [|t ts].
-    + destruct (End None last v Rest) as (next & Path & Ready). exists next.
+    + destruct (End None last v Reach Rest) as (next & Path & Ready). exists next.
       split; [eapply rt_trans; eassumption|left; auto].
-    + exists last. split; [exact Reach|]. left. split; [reflexivity|now apply IH].
-  - destruct (End _ _ _ Final) as (next & Path & Ready). exists next.
+    + exists last. split; [exact Reach|]. left. split; [reflexivity|].
+      apply IH; [exact More|discriminate| |exact Rest]. intros dst final w' Path. apply End. eapply rt_trans; eassumption.
+  - destruct (End _ _ _ Reach Final) as (next & Path & Ready). exists next.
     split; [eapply rt_trans; eassumption|right; now exists dst].
 Qed.
 
@@ -841,7 +842,7 @@ Proof.
       rewrite <- Code in Impl. intros _ _ end_at. unfold plain_lines in Plain.
       destruct (emitted x) as [|line tail]; [contradiction|]. intros j Placed.
       eapply settle; [exact Plain|discriminate| |exact (Impl j Placed)].
-      intros dst last v [[[-> [s ->]] Rep] Effect]. exists (at_inst (fn x) s locals (b_label b) rest (b_jump b) m fuel).
+      intros dst last v _ [[[-> [s ->]] Rep] Effect]. exists (at_inst (fn x) s locals (b_label b) rest (b_jump b) m fuel).
       split; [now apply skip_locations|]. split; [split; [split; [reflexivity|now exists s]|exact Rep]|exact Effect].
     + intros dst last j Reach [-> [s ->]] Dst. unfold destination in Dst. subst j.
       unfold start,emitted. rewrite Act. split; [exact Cut|]. split; [now apply Next|].
@@ -983,34 +984,44 @@ Qed.
 
 (** ## Passing control to another block
 
-    An edge without a [[phi]] assignment preserves every home. The
+    An edge with only coalesced [[phi]] assignments preserves every home. The
     jump takes the located entry step and skips source locations so
     the next cut already points at an executable instruction. *)
+Section Direct.
+Hypothesis SimpleModule : plain_module md.
+Hypothesis ReadsKept : no_dropped_reads md.
+Hypothesis Environment : program_environment md ge.
+
 Lemma landing x eb t tag st locals m fuel : In x (items md) ->
   listing os (index x) (fn x) (lowered x) (context x) -> simple_edge x eb t tag = true ->
   fuel < 0 -> (local_objects (fn x) = [] -> locals = []) ->
   redge_moves (context x) (eb_label eb) t tag = [] /\ exists pc next,
     label_pc (output_lines os) (edge_name (context x) t) = Some pc /\
-    lreachable ge lo (enter_at (fn x) st locals (eb_label eb) t m fuel) next /\
+    (forall c, SelectRuntime.ready w md c -> reached md ge c (enter_at (fn x) st locals (eb_label eb) t m fuel) ->
+      lreachable ge lo (enter_at (fn x) st locals (eb_label eb) t m fuel) next) /\
     cuts os md pc = true /\ (exists y, site os md y next pc) /\ frame_ready next /\
     (forall s u, represents md s (enter_at (fn x) st locals (eb_label eb) t m fuel) u -> represents md s next u) /\
     forall s l u v, private_effect s l u (enter_at (fn x) st locals (eb_label eb) t m fuel) v -> private_effect s l u next v.
 Proof.
   intros X Listed Test Neg Locals. unfold simple_edge in Test.
   destruct (find_block _ _) as [b|] eqn:Found; [|discriminate].
-  assert (Phis : b_phis b = [] /\ redge_moves (context x) (eb_label eb) t tag = []).
-  { destruct b as [? [|] ? ?]; try discriminate. destruct (redge_moves _ _ _ _); discriminate || now split. }
-  destruct Phis as [Phis Moves]. split; [exact Moves|].
+  destruct (redge_moves _ _ _ _); [|discriminate]. split; [reflexivity|].
   destruct (SelectPhi.target_site os md Unique x _ b X Listed Found) as (pc & locs & rest & Label & Cut & Insts & Empty & Site).
   exists pc,(at_inst (fn x) st locals (edge_label t) rest (b_jump b) m (fuel-1)).
   split; [exact Label|]. split.
-  - eapply rt_trans; [apply rt_step|exact (skip_locations ge lo _ st locals [] _ locs rest _ m (fuel-1) Empty)].
+  - intros c Ready Reach. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _).
+    assert (Home : lo_place lo (fn x) = placement_of x).
+    { change (function_placement (Abi.module_symbols md) (fn x) = placement_of x). unfold function_placement. now rewrite Plan,Ctx. }
+    rewrite <- Home in Test.
+    destruct (SelectPhi.silent_phis w md ge c (fn x) st locals (edge_label t) (eb_label eb) m fuel b
+      Valid SimpleModule ReadsKept Environment Ready (nth_error_In _ _ At) Reach Found Test) as (e & Phis & Writes).
+    eapply rt_trans; [apply rt_step|exact (skip_locations ge lo _ st locals [] _ locs rest _ m (fuel-1) Empty)].
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
-      (c':=config_of lo (at_inst (fn x) st locals (edge_label t) (locs ++ rest) (b_jump b) m (fuel-1)));
+      (c':=mkConfig (Semantics.mkFrame (fn x) e locals None (Exec (edge_label t) (locs ++ rest) (b_jump b))) [] m (fuel-1));
       try apply loses_same; try reflexivity.
-    + apply step_next. cbn -[find_block view]. rewrite (proj2 (Z.eqb_neq fuel 0) ltac:(lia)),Found.
-      cbn -[view]. now rewrite Phis,Insts.
-    + cbn -[find_block view]. rewrite Found. cbn -[view]. rewrite Phis. apply writes_same.
+    + apply step_next. cbn -[find_block view phis_env lo_place]. rewrite (proj2 (Z.eqb_neq fuel 0) ltac:(lia)),Found.
+      cbn -[view phis_env lo_place]. unfold lo. now rewrite Phis,Insts.
+    + cbn -[find_block view]. rewrite Found. exact Writes.
   - split; [exact Cut|]. split; [now apply Site|]. split; [|split; auto].
     split; [reflexivity|]. split; [exact Locals|]. split; [reflexivity|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
 Qed.
@@ -1070,6 +1081,12 @@ Proof.
     as (Moves & dst & next & Label & Enter & Boundary & Next & Frame & New & Effect).
   pose proof (skip_locations ge lo (fn x) st locals [] (eb_label eb) xs [] (JGoto t) m fuel Empty) as Skip.
   rewrite app_nil_r in Skip. destruct Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots].
+  assert (Continue : lreachable ge lo (at_inst (fn x) st locals (eb_label eb) [] (JGoto t) m fuel)
+    (enter_at (fn x) st locals (eb_label eb) t m fuel) ->
+    lreachable ge lo (at_inst (fn x) st locals (eb_label eb) xs (JGoto t) m fuel) next).
+  { intro Jumped. eapply rt_trans; [exact Skip|]. eapply rt_trans; [exact Jumped|]. apply (Enter c Ready).
+    exists z,init,first. split; [exact Zneg|]. split; [exact Start|].
+    eapply rt_trans; [exact Path|]. eapply rt_trans; eassumption. }
   assert (After : SelectRetained.resident w md c next u).
   { eapply private_roots; [exact Ready|exact Roots|apply Effect].
     split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
@@ -1086,8 +1103,7 @@ Proof.
     unfold rejump_lines,rpjump_lines,rselected_edge in Edge. fold (following (lowered x) n) in Edge.
     rewrite Fall,Moves,Nat.add_0_r in Edge. destruct Edge as [At Target].
     unfold edge_name in Label. rewrite Label in Target. injection Target as Eq. subst dst.
-    assert (Steps : lreachable ge lo (at_inst (fn x) st locals (eb_label eb) xs (JGoto t) m fuel) next)
-      by (eapply rt_trans; [exact Skip|eapply rt_trans; eassumption]).
+    pose proof (Continue Reach) as Steps.
     unfold start. rewrite Act. eapply cross_label; [exact At|exact Steps|].
     replace (cuts os md _) with true by (symmetry; exact Boundary).
     apply leaf. split; [exact Next|]. constructor; try assumption.
@@ -1103,8 +1119,7 @@ Proof.
     { change (option_map (fun j => (Go j,u)) (label_pc (output_lines os) (edge_name (context x) t)) = Some (Go dst,u)). now rewrite Label. }
     unfold edge_name in Go. rewrite Go in Step. unfold ins0 in Go. rewrite Go.
     destruct Step as (last & Reach & [[_ [[Bad _] _]]|(name & _ & [[_ ->] Rep])]); [discriminate|].
-    assert (Steps : lreachable ge lo (at_inst (fn x) st locals (eb_label eb) xs (JGoto t) m fuel) next)
-      by (eapply rt_trans; [exact Skip|eapply rt_trans; eassumption]).
+    pose proof (Continue Reach) as Steps.
     exists next. split; [exact Steps|]. rewrite Boundary. apply leaf. split; [exact Next|]. constructor; try assumption.
     + exists z,init,first. split; [exact Zneg|]. split; [exact Start|eapply rt_trans; eassumption].
     + apply running; auto.
@@ -1144,11 +1159,14 @@ Proof.
       (at_inst (fn x) st locals (eb_label eb) xs (JBranch src t f) m fuel) u).
   { unfold plain_lines in Plain. destruct (emitted x) as [|line tail]; [contradiction|].
     eapply settle; [exact Plain|discriminate| |exact (Impl _ Here)].
-    intros dst last v [[[D ->] Rep] Eff]. unfold done,chosen. destruct zero.
-    - destruct LandF as (Steps & Boundary & Next & Frame & New & Effect). exists lf. split; [exact Steps|].
+    intros dst last v Taken [[[D ->] Rep] Eff].
+    assert (Reached : reached md ge c (enter_at (fn x) st locals (eb_label eb) chosen m fuel)).
+    { exists z,init,first. split; [exact Zneg|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact Taken]. }
+    unfold done,chosen in *. destruct zero.
+    - destruct LandF as (Steps & Boundary & Next & Frame & New & Effect). exists lf. split; [exact (Steps c Ready Reached)|].
       split; [exact D|]. exists jf. refine (conj LabelF (conj Boundary (conj Next (conj Frame (conj (New _ _ Rep) _))))).
       eapply private_roots; [exact Ready|exact Roots|now apply Effect].
-    - destruct LandT as (Steps & Boundary & Next & Frame & New & Effect). exists lt. split; [exact Steps|].
+    - destruct LandT as (Steps & Boundary & Next & Frame & New & Effect). exists lt. split; [exact (Steps c Ready Reached)|].
       split; [exact D|]. exists jt. refine (conj LabelT (conj Boundary (conj Next (conj Frame (conj (New _ _ Rep) _))))).
       eapply private_roots; [exact Ready|exact Roots|now apply Effect]. }
   pose proof (fragment_frame FileCall.owned FileCall.result a c ge lo _ _ _ _ _ _ Keep Map Run) as Framed.
@@ -1175,6 +1193,7 @@ Proof.
   unfold edge_name in Label. rewrite Label in Target. injection Target as Eq. subst target.
   eapply skip_label; eassumption.
 Qed.
+End Direct.
 
 Theorem phi_run : plain_module md -> no_dropped_reads md -> program_environment md ge ->
   run_family w md os a ge hs fam_phi.
@@ -1381,8 +1400,8 @@ Proof.
     + exact (return_run x c l pc u H Site Cut Machine Inv).
     + exact (flight_run x c l pc u H Site Cut Machine Inv).
     + exact (copy_run x c l pc u H Site Cut Machine Inv).
-    + exact (jump_run x c l pc u H Site Cut Machine Inv).
-    + exact (branch_run x c l pc u H Site Cut Machine Inv).
+    + exact (jump_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
+    + exact (branch_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (phi_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (SelectCompare.run_compare w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectExtend.run_extend w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
@@ -1497,6 +1516,15 @@ Example jump_covered : all_in_family family [IFunc ir_fn{ "export" "again"() -> 
   @"loop": => goto "loop"
 } }] = true.
 Proof. vm_compute. reflexivity. Qed.
+
+(** The incoming parameter already occupies the result register.
+    Neither the jump nor the binding emits an instruction. *)
+Example coalesced_jump : let file := [IFunc ir_fn{ "export" "pass"(W %"x") -> (RClass W) {
+  @"start": => goto "join";
+  @"join" [%"y" : W = phi("start" => %"x")]: => ret %"y"
+} }] in existsb (fun x => match action x, emitted x with
+    | Terminator _ _, [] => fam_jump x | _,_ => false end) (items file) = true /\ all_in_family family file = true.
+Proof. vm_compute. now split. Qed.
 
 Example branch_covered : all_in_family family [IFunc ir_fn{ "export" "choose"() -> (RClass W) {
   @"start": %"x" : W = Copy #7 => br %"x" ? "yes" : "no";
