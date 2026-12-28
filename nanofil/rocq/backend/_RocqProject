@@ -869,4 +869,5 @@ Amd64WriteCode.v
 Amd64EmitLinks.v
 Amd64EmitGraph.v
 Amd64EmitJump.v
+Amd64WriteHandlers.v
 Extract.v
