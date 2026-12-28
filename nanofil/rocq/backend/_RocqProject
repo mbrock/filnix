@@ -1118,6 +1118,7 @@ LocatedFrameDemand.v
 DroppedLimit.v
 LocatedGhost.v
 Gimso.v
+SelectHeap.v
 LocatedSelectExample.v
 LocatedSlots.v
 LocatedCoverage.v
