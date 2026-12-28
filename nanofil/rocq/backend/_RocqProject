@@ -1162,6 +1162,7 @@ SelectDriver.v
 SelectTyped.v
 SelectDriverExample.v
 SelectRetained.v
+SelectScalar.v
 SelectInv.v
 SelectFamilies.v
 SelectWindows.v
