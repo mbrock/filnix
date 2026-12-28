@@ -445,7 +445,7 @@ Proof.
   destruct Phase as [fr st pc Frame Load Seed At|l pc u Control State|l pc u rc d Resume _].
   - now apply begin_run.
   - exact (finish_run x c l pc u Site Inv Control State).
-  - exact (False_rect _ (no_resume md os All Built pc Resume)).
+  - destruct Resume as (y & InY & Here & _). exfalso. apply (no_resume md os All Built pc). now exists y.
 Qed.
 
 Theorem simulation : family_sound family (SelectRuntime.ready w) FileCall.owned FileCall.result md os a hs ge rel.

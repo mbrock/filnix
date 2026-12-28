@@ -34,6 +34,11 @@ Let lo := layout_of md.
 
 Definition resume_at pc := exists x, In x (items md) /\ In pc (resumes outputs x).
 
+(** A pending result needs at least one more line in the call item.
+    A return directly to the next item must already supply its homes. *)
+Definition resume_suffix pc := exists x, In x (items md) /\ In pc (resumes outputs x) /\
+  pc < start outputs x + List.length (emitted x).
+
 (** A located run remembers its start so that an instruction can use
     typing facts about reachable operands. A suspended caller must
     have a continuation in the file. *)
@@ -57,7 +62,7 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
     label_pc (output_lines outputs) (call_label c) = Some pc ->
     phase c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c)
 | running l pc u : frame_ready l -> represents md (call_machine c) l u -> phase c l pc u
-| resuming l pc u rc d : resume_at pc -> pending_register md c rc d l u -> phase c l pc u.
+| resuming l pc u rc d : resume_suffix pc -> pending_register md c rc d l u -> phase c l pc u.
 
 Record inv c l pc u : Prop := {
   prepared : SelectRuntime.ready w md c;
