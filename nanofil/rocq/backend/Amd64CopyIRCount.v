@@ -9,7 +9,7 @@ From Stdlib Require Import List String Bool ZArith Lia Relations.Relation_Operat
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Ops Semantics Coverage Validate.
 From Backend Require Import Amd64Word Amd64Memory Amd64ByteIRSteps
   Amd64WordMoves Amd64MovesIR Amd64MovesFuse Amd64CopyLoop Amd64CopyFuse
-  Amd64CursorLoopVisits Amd64CopyIRStep.
+  Amd64CursorLoopVisits Amd64CopyIRStep Amd64Relay.
 From Nanofil Require Import IRNotation.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -102,14 +102,14 @@ Qed.
     subtraction when we come back from the loop.
     The return block has no [[phi]] to evaluate. *)
 
-Definition at_trip n s d ms fuel e memory :=
-  trip_config (copy_loop n s d ms) fuel e memory (move_insts n s d ms ++ copy_count).
+Definition counted_body ins fuel e memory :=
+  trip_config (relay_loop ins) fuel e memory (ins ++ copy_count).
 
-Lemma enter_again ge n s d ms fuel e memory p i next :
+Lemma counted_again ge ins fuel e memory p i next :
   starts_trip e p i -> 0 <= next < size_modulus S64 -> 0 < fuel ->
   exists e', starts_trip e' p next /\
-    step ge (after_turn (copy_loop n s d ms) fuel (flag_env e next) memory (TAtom "loop")) =
-      Next (at_trip n s d ms (fuel - 1) e' memory).
+    step ge (after_turn (relay_loop ins) fuel (flag_env e next) memory (TAtom "loop")) =
+      Next (counted_body ins (fuel - 1) e' memory).
 Proof.
   intros [Base _] Range More.
   exists (put (TAtom "i") (WInt next) (flag_env e next)). split.
@@ -122,16 +122,35 @@ Proof.
     now rewrite (Z.mod_small next 18446744073709551616 Range).
 Qed.
 
-Lemma finish_exit ge n s d ms fuel e memory memory' result :
+Lemma counted_exit ge ins fuel e memory memory' result :
   0 < fuel ->
-  (returns_from ge (after_turn (copy_loop n s d ms) fuel e memory (TAtom "exit")) memory' result <->
+  (returns_from ge (after_turn (relay_loop ins) fuel e memory (TAtom "exit")) memory' result <->
      memory' = memory /\ result = RetVoid).
 Proof.
   intro More.
-  set (f := copy_loop n s d ms).
+  set (f := relay_loop ins).
   set (c := mkConfig (mkFrame f e [] None (Exec (TAtom "exit") [] JRetVoid))
     [] memory (fuel - 1)).
   assert (Go : step ge (after_turn f fuel e memory (TAtom "exit")) = Next c).
   { cbn -[Z.eqb]. now rewrite (proj2 (Z.eqb_neq fuel 0) ltac:(lia)). }
   rewrite (returns_after _ _ _ _ _ Go). apply returns_now. reflexivity.
 Qed.
+
+
+(** The earlier copy loop is the special case that
+    uses one checked span for every move. *)
+
+Definition at_trip n s d ms := counted_body (move_insts n s d ms).
+
+Lemma enter_again ge n s d ms fuel e memory p i next :
+  starts_trip e p i -> 0 <= next < size_modulus S64 -> 0 < fuel ->
+  exists e', starts_trip e' p next /\
+    step ge (after_turn (copy_loop n s d ms) fuel (flag_env e next) memory (TAtom "loop")) =
+      Next (at_trip n s d ms (fuel - 1) e' memory).
+Proof. exact (counted_again ge (move_insts n s d ms) fuel e memory p i next). Qed.
+
+Lemma finish_exit ge n s d ms fuel e memory memory' result :
+  0 < fuel ->
+  (returns_from ge (after_turn (copy_loop n s d ms) fuel e memory (TAtom "exit")) memory' result <->
+     memory' = memory /\ result = RetVoid).
+Proof. exact (counted_exit ge (move_insts n s d ms) fuel e memory memory' result). Qed.

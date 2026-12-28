@@ -960,4 +960,5 @@ Amd64RelayGraph.v
 Amd64RelayCertificate.v
 Amd64RelayCompiler.v
 Amd64RelayTests.v
+Amd64CountedIR.v
 Extract.v
