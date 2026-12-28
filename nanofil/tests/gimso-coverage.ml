@@ -203,19 +203,42 @@ let measure index dir =
       | Dir (DType (LSym name, LSym "function")) when
           Hashtbl.mem public name && Hashtbl.mem labels name -> Hashtbl.replace exports name ()
       | _ -> ()))) outputs;
+    let complete = ref true and indirect = ref false in
     let decode l =
       let code = match l with
         | Ins ("call", None, [OSym (ELit (LSym name)) | OPlt (LSym name)]) ->
             Option.value ~default:[] (Hashtbl.find_opt labels name)
         | _ -> [] in
       let op = file_decode code l in
-      op, (match op with
+      let rule = match op with
         | None -> false
         | Some (Basic (Invoke name)) -> List.mem name known_helpers
         | Some (Basic (Ordinary i)) -> modeled i
         | Some (Basic (Jump (None, name))) -> Hashtbl.mem labels name
-        | Some _ -> true) in
+        | Some (Extra (Indirect _)) -> indirect := true; true
+        | Some _ -> true in
+      (* This includes shared thunks and data getters. Every named call
+         without a local target or a runtime contract fails the rule. *)
+      if not rule then complete := false;
+      op, rule in
     let all_plain = ref true and eligible = ref 0 in
+    let functions = ref 0 and members = ref 0 and retained = ref true in
+    List.iteri (fun i it -> match it with
+      | IFunc _ ->
+          incr functions;
+          (match family_sites sy i it with
+           | None -> inc "no driver plan"
+           | Some sites ->
+               if List.for_all snd sites then (incr members; inc "own items in family");
+               List.iter (fun (action, ok) ->
+                 let tally kind = inc ((if ok then "accepted " else "excluded ") ^ kind) in
+                 match action with
+                 | Entry -> tally "entries"
+                 | PrivateEntry -> tally "private entries"
+                 | Terminator (_, {eb_jump = EJumpPlain (PJump _); _}) -> ()
+                 | Terminator (_, {eb_jump = EJumpPlain _; _}) -> tally "returns"
+                 | _ -> ()) sites)
+      | _ -> ()) md;
     let rec pieces items = function
       | [] -> assert (items = [])
       | code :: rest ->
@@ -289,7 +312,7 @@ let measure index dir =
               List.iter inc why;
               (match why with [r] -> inc ("only " ^ r) | _ -> ());
               List.iter inc lost;
-              if lost <> [] then inc "lost";
+              if lost <> [] then (retained := false; inc "lost");
               if why = [] && lost = [] then (
                 inc "plain+reads";
                 List.iter (fun k -> inc ("blocked " ^ k)) rejects;
@@ -308,6 +331,18 @@ let measure index dir =
           | _ -> List.iter (fun ls -> ignore (lines decode ls)) code;
                  pieces (if items = [] then [] else List.tl items) rest in
     pieces md outputs;
+    (* A failed site rules out the module. Run the extracted whole-file
+       check only on candidates so it need not replan all of SQLite. *)
+    if !all_plain && !retained && !members = !functions && family_module md then (
+      let record prefix =
+        inc (prefix ^ " modules");
+        let key = prefix ^ " functions" in
+        Hashtbl.replace stats key (count stats key + !functions) in
+      record "covered";
+      if !functions = 0 then inc "covered empty of functions";
+      if !complete then (
+        record "GIMSO";
+        if not !indirect then record "GIMSO no indirect"));
     if !all_plain then (inc "plain modules";
       Hashtbl.replace stats "ceiling in plain modules" (count stats "ceiling in plain modules" + !eligible))));
   (* Delay classification until later modules have supplied their exports. *)
@@ -327,6 +362,14 @@ let () =
   print_endline "Complete functions include getters and generic entries, regardless of reachability.";
   Printf.printf "%-32s %10s %10s %10s %10s %10s %10s\n" "" "corpus" "hello" "zlib" "Lua" "SQLite" "total";
   List.iter row ["modules"; "functions"; "plain"; "plain modules"];
+  print_endline "Covered counts whole modules accepted by SelectDriver.covered SelectFamilies.family.";
+  print_endline "GIMSO also requires every emitted piece to step and no known outside calls.";
+  print_endline "Indirect targets are unknown. The no indirect rows exclude even generic adapters.";
+  List.iter row ["covered modules"; "covered empty of functions"; "covered functions";
+    "GIMSO modules"; "GIMSO functions"; "GIMSO no indirect modules"; "GIMSO no indirect functions"];
+  print_endline "Per-function and per-site counts are not a theorem. Functions without plans have no sites.";
+  List.iter row ["own items in family"; "no driver plan"; "accepted entries"; "excluded entries";
+    "accepted private entries"; "excluded private entries"; "accepted returns"; "excluded returns"];
   List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L";
     "slot copies"; "immediate copies"; "variable shifts"; "plain ejump"; "direct goto"; "direct branch";
     "leaf scalar return"];
