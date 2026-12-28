@@ -44,14 +44,14 @@ Definition reached c l := exists fuel initial first,
   (fuel < 0)%Z /\ starts lo (call_function c) (call_arguments c) (call_memory c) fuel initial first /\
   lreachable ge lo first l.
 
-(** At entry without a predecessor the machine still owes the frame
-    setup. The leaf families run only in the outer frame and carry
-    no deferred failure. *)
+(** A prologue or jump takes the located block entry step before
+    handing control to the next item. Negative fuel stays negative
+    when the step subtracts one. *)
 Definition frame_ready l :=
   let fr := lc_frame l in let f := lf_fn fr in
   lf_doomed fr = None /\ (local_objects f = [] -> lf_locals fr = []) /\
   lc_callers l = [] /\
-  (forall name, lf_at fr <> Enter name None).
+  (lc_fuel l < 0)%Z /\ (forall name pred, lf_at fr <> Enter name pred).
 
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving fr st pc : call_frame (call_function c) (call_arguments c) = Some fr ->
@@ -60,7 +60,8 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
     label_pc (output_lines outputs) (call_label c) = Some pc ->
     phase c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c)
 | running l pc u : frame_ready l -> represents md (call_machine c) l u -> phase c l pc u
-| resuming l pc u rc d : resume_suffix pc -> pending_register md c rc d l u -> phase c l pc u.
+| resuming l pc u rc d : resume_suffix pc -> pending_register md c rc d l u ->
+    (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> phase c l pc u.
 
 Record inv c l pc u : Prop := {
   prepared : SelectRuntime.ready w md c;

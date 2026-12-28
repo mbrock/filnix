@@ -352,12 +352,12 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  destruct Phase as [fr st pc Frame Load Seed Label|l pc u Control Rep|l pc u r z Resume _].
+  destruct Phase as [fr st pc Frame Load Seed Label|l pc u Control Rep|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
     injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.
   - subst pc. subst f rc pm. destruct l as [[f st locals doom pt] cs m fuel].
-    destruct Control as (Doom & Objects & Callers & _).
+    destruct Control as (Doom & Objects & Callers & Neg & _).
     cbn [lc_frame lc_callers lf_fn lf_at lf_locals lf_doomed] in Fn,Doom,Objects,Callers,Site. subst f doom cs.
     pose proof (instruction_position outputs _ _ _ _ _ _ Act Site) as Pos.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & Shape).
@@ -403,7 +403,7 @@ Proof.
               unfold window. rewrite Empty,Nat.sub_diag. exact Range.
            ++ intros dst next j _ [-> [st' ->]] Dest. cbn [destination] in Dest. subst j. rewrite End.
               split; [exact Cut'|]. split; [apply Site'; [reflexivity|now rewrite Name]|].
-              split; [reflexivity|]. split; [exact Objects|]. split; [reflexivity|discriminate].
+              split; [reflexivity|]. split; [exact Objects|]. split; [reflexivity|]. split; [exact Neg|discriminate].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound outputs _ _ R).
     destruct (file_apart outputs md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
