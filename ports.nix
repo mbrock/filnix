@@ -4350,6 +4350,26 @@ in
     ];
   }
 
+  {
+    rrdtool = for pkgs.rrdtool [
+      # Its configure looks for a plain `pkg-config`; a cross build has only
+      # the target-prefixed one. Its docs need nroff and pod2man on the build
+      # machine. Its Perl bindings would be built with the build machine's
+      # Perl, so leave them out (rrdcached and the tools are C).
+      (use (o: {
+        preConfigure = (o.preConfigure or "") + ''
+          export PKGCONFIG=$PKG_CONFIG
+        '';
+        nativeBuildInputs = o.nativeBuildInputs ++ [
+          final.buildPackages.groff
+          final.buildPackages.perl
+        ];
+        configureFlags = (o.configureFlags or [ ]) ++ [ "--disable-perl" ];
+        postInstall = "";
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
