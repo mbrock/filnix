@@ -1,0 +1,79 @@
+(** A register instruction can read a narrower word than the one
+    its source defines. We recover the declared class before asking
+    the located machine for the register's bits. *)
+
+From Stdlib Require Import List Bool ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance.
+From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Machine
+  Amd64AllocatedState Amd64AllocatedHome Amd64StaticUsesLines Amd64Survives
+  Located LocatedAllocation LocatedNeed LocatedTyped Gimso SelectRep SelectDriver SelectOperands.
+From Backend Require RegsProof LocatedLive LocatedCuts.
+Import ListNotations.
+
+Lemma saved_destination sy f pl rc d r : allocated_context sy f pl = Some rc ->
+  nm_find d (rc_reg rc) = Some r -> In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc).
+Proof.
+  pose proof (function_numbered f) as Num. unfold allocated_context. cbn zeta.
+  destruct (number_func_blocks _ _) as [[[tm cm] names] count] eqn:N.
+  destruct Num as [_ [_ [_ Get]]]. destruct (allocate_regs _ _ _ _) as [rm|] eqn:Alloc; [|discriminate].
+  injection 1 as <-. cbn [rc_reg rc_saves]. rewrite build_rctx_regs. unfold rev'. rewrite <- rev_alt.
+  intros Reg Saved. destruct (Get rm d r Reg) as (t & _ & At).
+  assert (CS : hreg_callee_saved r = true) by (destruct Saved as [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity).
+  pose proof (RegsProof.build_rctx_used_callee_saved (entry_plan f pl) (rev names) cm rm t r At CS) as H.
+  apply in_map_iff in H as ([s off] & Eq & H). cbn in Eq. subst s. now exists off.
+Qed.
+
+Lemma integer_home md f pl rc n k r : validated md -> In (IFunc f) md ->
+  lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
+  In (n,k) (function_temps f) -> (k = W \/ k = L) -> In n (materialized f (allocated_blocks pl)) ->
+  nm_find n (rc_reg rc) = Some r -> pm_home (lo_place (layout_of md) f) n = HReg r.
+Proof.
+  intros V M P C D Kind Kept Reg. change (pm_home (function_placement (module_symbols md) f) n = HReg r).
+  unfold function_placement. rewrite P,C. cbn [allocated_placement pm_home]. unfold temp_home,has_home.
+  assert (Present : existsb (name_eqb n) (materialized f (allocated_blocks pl)) = true).
+  { apply existsb_exists. exists n. split; [exact Kept|now apply name_eqb_true]. }
+  rewrite Present. destruct (lookup n (function_temps f)) as [t|] eqn:E.
+  - destruct (lookup_some_in _ _ _ _ E) as (x & Eq & I). apply name_eqb_true in Eq. subst x.
+    pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V M) I D) as ->.
+    destruct Kind as [->| ->]; cbn [key_pm_loc]; now rewrite Reg.
+  - cbn [key_pm_loc]. now rewrite Reg.
+Qed.
+
+(** A word operand may name a long temporary. The validator rejects
+    the reverse conversion and all pointer and proof operands. *)
+Lemma integer_use f n k : (k = W \/ k = L) -> valid_use (temp_defs f) k (Tmp n) = true ->
+  exists t, In (n,t) (function_temps f) /\ (t = W \/ t = L).
+Proof.
+  intros Kind. unfold valid_use. destruct (lookup _ _) as [t|] eqn:E; [|discriminate].
+  intro Ok. exists t. split; [|destruct Kind as [->| ->]; destruct t; try discriminate; auto].
+  destruct (lookup_some_in _ _ _ _ E) as (x & Eq & I). apply name_eqb_true in Eq. subst x.
+  unfold temp_defs in I. unfold function_temps,body_params. destruct (variadic_func f); [|exact I].
+  rewrite map_app, <- app_assoc. apply in_app_iff in I. repeat rewrite in_app_iff. tauto.
+Qed.
+
+Definition integer_args md d k o args := forall f, valid_inst md (temp_defs f) (Let d k o args) = true ->
+  forall n, In (Tmp n) args -> exists t, In (n,t) (function_temps f) /\ (t = W \/ t = L).
+
+Lemma read_register md f pl rc st locals b i rest j m fuel s u eb idx n t r :
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (i::rest) j)) [] m fuel in
+  let pm := lo_place (layout_of md) f in
+  validated md -> plain_module md -> no_dropped_reads md -> In (IFunc f) md ->
+  lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
+  In eb (allocated_blocks pl) -> In (EPlain idx (PInst (FPlain i))) (eb_insts eb) ->
+  In n (inst_uses i) -> In (n,t) (function_temps f) -> (t = W \/ t = L) ->
+  represents md s l u -> located_operands (layout_of md) l -> nm_find n (rc_reg rc) = Some r ->
+  lookup n (view pm st) = Some (WInt (get_reg S64 (home_register r) u)).
+Proof.
+  intros l pm V Plain Keep M P C Block Inst Use Def Kind (_ & p & ctx & ro & Plan & Context & Body) Reads Reg.
+  pose proof (operand_materialized _ _ _ _ _ _ _ _ _ Plain Keep M P C Block Inst Use Def
+    ltac:(destruct Kind as [->| ->]; reflexivity)) as Kept.
+  pose proof (integer_home _ _ _ _ _ _ _ V M P C Def Kind Kept Reg) as Home.
+  assert (Member : In (n,t) (pm_temps pm)) by (unfold pm,layout_of; rewrite allocated_inventory; exact Def).
+  destruct (Reads n t Use Member) as (v & Lookup & Read & _).
+  pose proof (body_homes _ _ _ _ _ _ _ _ Body n t (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits].
+  change (read_temp pm st n t = Some v) in Read. change (pm_home pm n = HReg r) in Home.
+  change (encodes m ro (st (HReg r)) (get_reg S64 (home_register r) u)) in Bits.
+  unfold read_temp in Read. destruct Kind as [->| ->]; rewrite Home in Read;
+    destruct (st (HReg r)) as [[z| |]|]; try contradiction; try discriminate;
+    injection Read as <-; rewrite Bits; exact Lookup.
+Qed.

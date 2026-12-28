@@ -1159,4 +1159,7 @@ SelectInv.v
 SelectFamilies.v
 SelectWindows.v
 SelectOperands.v
+SelectLet.v
+SelectCompare.v
+SelectExtend.v
 Extract.v
