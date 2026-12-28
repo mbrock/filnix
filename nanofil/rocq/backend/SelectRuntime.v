@@ -373,10 +373,14 @@ End Calls.
     new frame. A null link ends the chain without an origin read. *)
 
 From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File.
+From Backend Require LocatedMemory.
 
 Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
 
-Definition caller_roots s m :=
+(** A pointer argument can be the last reference to an object that the
+    caller needs. The caller must keep that object in its traced set
+    until the callee takes responsibility for the argument. *)
+Definition caller_roots s m args :=
   (exists links, linked_prefix s 0 (top s) links) /\
   (forall p o, linked_frame s (saved_origin s) p o ->
     accessible S64 p s = true /\ accessible S64 (p+8) s = true /\ o <> 0 /\
@@ -386,6 +390,7 @@ Definition caller_roots s m :=
     accessible S32 (info+40) s = true /\ count 36 + count 40 <= count 16 /\
     forall i, 0 <= i < count 16 - count 36 - count 40 -> accessible S64 (p+16+8*i) s = true) /\
   exists K ro, rooted K s (saved_origin s) m /\ heap_on K m ro (arrays_of s) s /\
+    (forall p, In (WPtr p) args -> consumed K m (ptr_cap p)) /\
     forall b, traced_slot s (saved_origin s) b -> b <> 0 ->
       K b /\ exists obj, object_region b (m_regions m) = Some obj.
 
@@ -410,12 +415,23 @@ Definition site s name v :=
     "filc_thread_ensure_cc_outline_buffer_slow"; "filc_object_ensure_aux_ptr_outline";
     "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"]).
 
+(** This entry condition describes an initial call. [FileCall.ready]
+    requires the complete heap. After a collection a caller may have
+    only [heap_on] for its retained objects. The stage two export
+    adapter must weaken this premise before it can handle reentry. *)
 Record ready (w : world) md c : Prop := {
   file_ready : FileCall.ready md c;
   initial_history : represents_memory w (call_machine c) (call_memory c);
-  initial_roots : caller_roots (call_machine c) (call_memory c);
+  (** A load needs a byte bound even at addresses outside the objects
+      that the runtime currently represents. *)
+  initial_bytes : LocatedMemory.canonical_memory (call_memory c);
+  initial_roots : caller_roots (call_machine c) (call_memory c) (call_arguments c);
   initial_generation : coherent (call_machine c)
     (lock_state w (bytes (call_machine c)) (tls (call_machine c)));
+  (** A pending getter publishes into static storage. A cache in a
+      borrowed stack slot could instead be overwritten by a spill. *)
+  initial_caches : forall cache, In cache (pending (lock_state w (bytes (call_machine c)) (tls (call_machine c)))) ->
+    forall x, address cache <= x < address cache + 16 -> ~ reserved (call_machine c) x;
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
@@ -630,3 +646,77 @@ Proof.
   split; [exact Last|]. apply arena_heap; [exact Last|auto].
 Qed.
 End Arena.
+
+(** ## Entering a compiled function
+
+    The allocator example starts inside a function with a published
+    root. At entry the caller instead supplies an empty stack of roots
+    and a stack limit that leaves the arena and thread record separate. *)
+
+From Nanofil Require IRNotation.
+From Backend Require Import Amd64AuditInterface Amd64AuditWorld SelectHeap.
+Module ArenaEntry.
+Import IRNotation.
+Definition f := ir_fn{ "export" "f"() -> (RClass L) { @"start": => ret #2 } }.
+Definition md := [IFunc f].
+Definition s := mkMachine (fun r => match r with RSP => 328 | RDI => 128 | _ => 0 end)
+  (fun _ => false) (fun x => if x =? 128 then 176 else if x =? 8 then 64 else arena_byte x)
+  (fun _ => true).
+Definition m := mkMem (fun _ => 0) [] (fun _ => CNone).
+Definition spec : interface.
+Proof.
+  let value := eval vm_compute in (function_interface (module_symbols md) f) in
+  lazymatch value with Some ?x => exact x end.
+Defined.
+Definition c := mkFunctionCall (symbol spec) f [] m s.
+End ArenaEntry.
+
+Section Entry.
+Import ArenaEntry.
+
+Example arena_ready : ready arena_world md c.
+Proof.
+  assert (Range : limit s = 176 /\ stack s = 328 /\ tls s = 128) by (vm_compute; easy).
+  destruct Range as (Lim & SP & Th).
+  assert (Hist : arena_history s m).
+  { constructor; [|intros; split; reflexivity|discriminate].
+    intros x Range. split; [|reflexivity]. cbn [s mkMachine bytes].
+    destruct (Z.eqb_spec x 128), (Z.eqb_spec x 8); try lia; reflexivity. }
+  constructor.
+  - split; [|constructor]. split; [now left|].
+    exists spec, (Amd64AuditWorld.World s m (fun _ => false) (fun _ => CNone)).
+    split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+    split; [|split; [reflexivity|split; [intros i Member; contradiction|exact I]]].
+    split.
+    + constructor.
+      * vm_compute. easy.
+      * vm_compute. easy.
+      * vm_compute. easy.
+      * left. vm_compute. easy.
+      * intros b obj. discriminate.
+      * intros b obj. discriminate.
+      * intros b obj d other. discriminate.
+      * intros b obj. discriminate.
+      * intros b obj. discriminate.
+      * intros r Bad. contradiction.
+    + split; [constructor; intros; discriminate|]. split; [vm_compute; easy|].
+      split; [intros x R b obj; discriminate|]. split; [left; vm_compute; easy|reflexivity].
+  - exact Hist.
+  - intro x. change (0 <= m_bytes m x < 256). rewrite (proj1 (arena_empty _ _ Hist x)). lia.
+  - split; [exists []; reflexivity|].
+    assert (Empty : forall p o, linked_frame s (saved_origin s) p o -> False).
+    { intros p o Link. induction Link; [apply H; reflexivity|assumption]. }
+    split; [intros p o Link; contradiction (Empty p o Link)|].
+    exists (fun _ => False), (fun _ => false). split; [intros b obj Bad; contradiction|].
+    split; [constructor; intros; contradiction|]. split; [intros p Bad; contradiction|].
+    intros b (p & o & Link & _). contradiction (Empty p o Link).
+  - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
+  - intros cache Bad. contradiction.
+  - intros v t mem [Store Zero Used] Change. split; [|reflexivity].
+    change (private_change s v t) in Change. unfold private_change in Change. rewrite Lim, SP, Th in Change.
+    constructor; [|exact Zero|].
+    + intros x Inside. destruct (Change x ltac:(lia)) as [B M]. rewrite B, M. now apply Store.
+    + unfold cursor in *. rewrite (proj1 (Change 8 ltac:(lia))). exact Used.
+  - intros. exact I.
+Qed.
+End Entry.
