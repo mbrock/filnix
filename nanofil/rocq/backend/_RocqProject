@@ -845,4 +845,5 @@ Amd64TwinStores.v
 Amd64TwinTable.v
 Amd64TwinCertificate.v
 Amd64TwinTests.v
+Amd64TwinReuse.v
 Extract.v

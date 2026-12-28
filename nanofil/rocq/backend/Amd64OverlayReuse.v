@@ -79,12 +79,12 @@ Lemma no_predecessor mode once i :
   covering mode once [] 0 0 8 Write 1 i = None.
 Proof. destruct mode; reflexivity. Qed.
 
-Theorem reused_stores mode once rep x d es :
-  Forall (contained d) es ->
+Lemma reused_prefix mode once rep x d es :
   reused_insts mode once rep (over_names x d es) state_empty (checked_stores x d es) =
-    (over_insts x d (map (written_field d) es),[first_fact]).
+    let '(rest, facts) :=
+      reused_insts mode once rep (over_names x d es) first_state (inserted 1 es)
+    in (over_insts x d [] ++ rest, facts).
 Proof.
-  intro Good.
   cbn [checked_stores app flight reused_insts].
   change (reuse_access mode (RawStore Wl 0 (Const x) (Tmp (TAtom "chk0")))
     (TAtom "chk0")) with true. cbn beta iota zeta.
@@ -98,6 +98,17 @@ Proof.
   match goal with
   | |- context[reused_insts _ _ _ _ ?st _] => change st with first_state
   end.
+  destruct (reused_insts mode once rep (over_names x d es) first_state (inserted 1 es)).
+  reflexivity.
+Qed.
+
+Theorem reused_stores mode once rep x d es :
+  Forall (contained d) es ->
+  reused_insts mode once rep (over_names x d es) state_empty (checked_stores x d es) =
+    (over_insts x d (map (written_field d) es),[first_fact]).
+Proof.
+  intro Good.
+  rewrite reused_prefix.
   rewrite (reuse_changes mode once rep x d es 1 es ltac:(lia) ltac:(lia) Good).
   reflexivity.
 Qed.
