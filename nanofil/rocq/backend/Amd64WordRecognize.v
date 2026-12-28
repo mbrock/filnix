@@ -23,6 +23,7 @@ Definition prepared_opcode p i :=
   match i with
   | Let _ A (Check 0 _ _ _) [Tmp x] => name_eqb x p
   | Let _ A (HalfCheck _ 0 _ _ _) [Tmp _;Tmp x] => name_eqb x p
+  | Let _ W (SpanTest _ _) [Tmp x] => name_eqb x p
   | Touch _ => true
   | Let _ k (RawLoad t _) [Tmp _] => reads_integer t k
   | RawStore w _ _ (Tmp _) => writes_integer w
@@ -37,6 +38,8 @@ Proof.
   - destruct k; try discriminate; destruct o; try discriminate.
     all: try solve [destruct args as [|[x| |] [|a rest]]; try discriminate;
       intro Int; apply ReadWord; exact Int].
+    + destruct args as [|[x| |] [|a rest]]; try discriminate.
+      intro Eq. apply term_eqb_eq in Eq. subst. constructor.
     + destruct lo; try discriminate.
       destruct args as [|[x| |] [|a rest]]; try discriminate.
       intro Eq. apply term_eqb_eq in Eq. subst. apply full_word.
@@ -55,9 +58,10 @@ Proof.
       destruct args as [|[x| |] [|a rest]]; try discriminate.
       intro Name. apply term_eqb_eq in Name. subst x.
       inversion Kind; subst; apply (TestWord _ _ n r al _ _ None); exact Eq.
-  - intro Inst. destruct Inst as [q n r al o args origin Test| |d k t off q Int|w off v q Int]; try reflexivity.
+  - intro Inst. destruct Inst as [q n r al o args origin Test| |d k t off q Int|w off v q Int| ]; try reflexivity.
     2: { destruct (integer_class _ _ Int) as [->| ->]; exact Int. }
     2: exact Int.
+    2: apply term_eqb_refl.
     rewrite (prepared_test _ _ _ _ _ _ _ Test).
     destruct origin as [[bd earlier]|]; apply term_eqb_refl.
 Qed.

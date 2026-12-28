@@ -53,9 +53,11 @@ Lemma word_body_layout md f p pl rc tm rm bc eb :
 Proof.
   intros Ready Member gen.
   destruct (paired_source _ _ _ _ (chosen_blocks _ _ _ _ _ _ _ Ready) Member)
-    as (b & _ & _ & _ & _ & ins & Body & _).
+    as (b & _ & _ & _ & _ & ins & Body & _ & Rules).
+  destruct (Rules RCX RDX) as (out & _ & List).
   unfold gen, body_matches, block_instructions, word_producer.
-  cbn [produce_insts]. unfold instruction_parts. rewrite Body. apply body_listing.
+  cbn [produce_insts]. unfold instruction_parts. rewrite Body.
+  exact (body_listing _ _ _ _ _ _ _ _ _ _ List).
 Qed.
 
 Lemma word_function_layout md f p pl rc tm rm :

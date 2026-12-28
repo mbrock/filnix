@@ -1090,4 +1090,5 @@ Amd64Prepare.v
 Amd64WordCoverage.v
 Amd64WordRecheck.v
 Amd64WordReport.v
+Amd64WordProbe.v
 Extract.v

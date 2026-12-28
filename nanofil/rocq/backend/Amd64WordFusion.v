@@ -68,7 +68,19 @@ Proof.
     apply (fuse_group _ _ _ _ _ _ _ _ _ _ All First Next).
     intros pr' acc' Updated. refine (IH _ _ _ _ _ _ Fresh Updated Checked).
     rewrite Body, <- app_assoc. reflexivity.
-  - destruct (Forall_inv All) as [q n r al o args origin Test|q| |]; try discriminate.
+  - destruct (Forall_inv All) as [q n r al o args origin Test|q| | |d lo hi]; try discriminate.
+    2: { injection Step as <- <-.
+         assert (Part : incl pre (b_insts b)) by (rewrite Body; apply incl_appl, incl_refl).
+         assert (Access : consumer (Let d W (SpanTest lo hi) [Tmp p]))
+           by (intros dst (op & args & Eq); discriminate).
+         pose proof (lookup_table _ _ _ _ _ _ _ Valid Fn Sub Member Part At Table Access) as Before.
+         cbn [fits_from]. eapply fuse_group; [exact All| | |].
+         - split; [intros _; exact I|intros _; eexists; exists false; reflexivity].
+         - intros fi take Selected. injection Selected as <- <-. split; [reflexivity|].
+           eapply (finish_access _ _ _ _ _ _ _ (FPlain (Let d W (SpanTest lo hi) [Tmp p]))
+             Valid Fn Sub Member Part At Before Access). split; [intros x H; contradiction|reflexivity].
+         - intros pr' acc' Updated. refine (IH _ _ _ _ _ _ Fresh Updated Checked).
+           rewrite Body, <- app_assoc. reflexivity. }
     pose proof (validated_test _ _ _ _ _ _ _ _ _ _ _ _ _ _
       (validated_inst _ _ _ _ Valid Fn Member At) Test Step) as CheckedPair.
     destruct rest as [|j rest]; [discriminate CheckedPair|].

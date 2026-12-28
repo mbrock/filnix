@@ -23,17 +23,14 @@ Local Open Scope Z_scope.
 (** ## What fusion can introduce
 
     A block in this fragment contains only checks and
-    accesses after fusion. It cannot reserve a local
+    accesses and span tests after fusion. It cannot reserve a local
     object or a setjmp buffer. Its results are ordinary
     words, so they occur in the list of values that
     fusion preserves. *)
 
 Definition word_result fi :=
-  match fi with
-  | FFused _ _ | FReused _ =>
-      Forall (fun d => proof_class (snd d) = false) (finst_defs fi)
-  | _ => False
-  end.
+  (exists f p root addr cs, word_rule f p root addr cs fi) /\
+  Forall (fun d => proof_class (snd d) = false) (finst_defs fi).
 
 Definition word_frame_block b := fb_phis b = [] /\ Forall word_result (fb_insts b).
 
@@ -42,7 +39,9 @@ Lemma word_result_list f p root addr cs ins out :
 Proof.
   revert cs. induction ins as [|fi ins IH]; intros cs Rules; [constructor|].
   destruct Rules as [Rule Tail]. constructor; [|exact (IH _ Tail)].
-  destruct Rule as [side n r al a Size Zero [Touch|Data] Prior|a Data Range].
+  split; [now exists f,p,root,addr,cs|].
+  destruct Rule as [side n r al a Size Zero [Touch|Data] Prior|a Data Range|d lo hi Def].
+  4: repeat constructor.
   1: { subst. constructor. }
   all: destruct Data as [d k t off Int _ _|w v off Int _ _];
     try solve [repeat constructor].
@@ -74,20 +73,19 @@ Qed.
 
 
 Lemma frame_blocks_empty {A} (collect : finst -> list A) (bs : list fblock) :
-  (forall c a, collect (FFused c a) = []) ->
-  (forall a, collect (FReused a) = []) ->
+  (forall f p root addr cs fi, word_rule f p root addr cs fi -> collect fi = []) ->
   Forall word_frame_block bs ->
   flat_map (fun b => flat_map collect (fb_insts b)) bs = [].
 Proof.
-  intros Fused Reused Blocks. induction Blocks as [|b tail [_ Small] More IH]; [reflexivity|].
+  intros Empty Blocks. induction Blocks as [|b tail [_ Small] More IH]; [reflexivity|].
   cbn [flat_map]. rewrite IH, app_nil_r.
   induction Small as [|fi ins Result Rest Next]; [reflexivity|].
   cbn [flat_map]. rewrite Next, app_nil_r.
-  destruct fi; try contradiction; [apply Fused|apply Reused].
+  destruct Result as [(f & p & root & addr & cs & Rule) _]. exact (Empty _ _ _ _ _ _ Rule).
 Qed.
 
 Lemma no_sites bs : Forall word_frame_block bs -> setjmp_sites bs = [].
-Proof. unfold setjmp_sites. apply frame_blocks_empty; reflexivity. Qed.
+Proof. unfold setjmp_sites. apply frame_blocks_empty. intros f p root addr cs fi Rule. now destruct Rule. Qed.
 
 Lemma no_shadows bs :
   Forall word_frame_block bs -> flat_map (fun b => map phi_dest (fb_phis b)) bs = [].
@@ -109,7 +107,7 @@ Proof.
     induction Results as [|fi ins Value More Next]; [constructor|].
     cbn [flat_map]. apply Forall_app. split; [|exact Next].
     assert (Ordinary : Forall (fun d => proof_class (snd d) = false) (finst_defs fi)).
-    { destruct fi; try contradiction; exact Value. }
+    { exact (proj2 Value). }
     rewrite Forall_forall in *. intros d Here. now rewrite (Ordinary d Here).
 Qed.
 
@@ -154,7 +152,9 @@ Proof.
   intro Done. injection Done as <- _ _.
   match goal with
   | |- context[flat_map (fun b => flat_map ?collect (fb_insts b)) bs] =>
-      rewrite (frame_blocks_empty collect bs (fun _ _ => eq_refl) (fun _ => eq_refl) Blocks)
+      assert (Empty : forall g x root addr cs fi, word_rule g x root addr cs fi -> collect fi = [])
+        by (intros g x root addr cs fi Rule; now destruct Rule);
+      rewrite (frame_blocks_empty collect bs Empty Blocks)
   end.
   - cbn [fr_plain fr_roots map app sort msort merge_runs fold_left dedup flat_map].
     split.

@@ -43,19 +43,26 @@ Proof.
     + exact (scalar_data _ _ _ Valid Fn Value).
 Qed.
 
-Lemma word_selected_reads md f p sy payload aux reads tm b pb :
+Lemma word_jump_inputs r j :
+  word_return r ->
+  ejump_uses (EJumpPlain (lower_jump r Registers j)) = jump_uses j.
+Proof. intros [->|[->| ->]]; destruct j; reflexivity. Qed.
+
+Lemma word_selected_reads md f p sy payload fs reads tm b pb :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
-  In b (fn_blocks f) -> block_lowered sy f Registers payload aux b pb ->
-  lowers_reads f tm b (build_eblock reads pb).
+  Fuse.fused_blocks (fn_params f) (fn_blocks f) = Some fs ->
+  In b (fn_blocks f) -> block_lowered sy f Registers payload (auxiliary_reads fs) b pb ->
+  lowers_reads (still_read fs) f tm b (build_eblock reads pb).
 Proof.
-  intros Valid Fn Sub Member [Label [Phis [Jump [ins [Fused Lower]]]]].
+  intros Valid Fn Sub Built Member [Label [Phis [Jump [ins [Fused Lower]]]]].
   pose proof (proj2 (proj2 Sub)) as Blocks.
   apply Forall_forall with (x := b) in Blocks; [|exact Member].
   destruct Blocks as [Empty [All Supported]].
   destruct (fused_word_rules _ _ _ _ _ RCX RDX Valid Fn Sub Member Fused)
     as (out & _ & Rules).
-  pose proof (plan_words _ _ _ _ _ _ _ _ _ _ _ Rules Lower) as Plan.
-  rewrite (word_block_selected _ _ _ _ _ _ _ _ _ Rules Plan).
+  pose proof (fused_member_block _ _ _ _ Built Member Fused) as Block.
+  destruct (plan_words _ _ _ _ _ _ _ _ _ _ _ Rules Lower) as [Plan Planned].
+  rewrite (word_block_selected _ _ _ _ _ _ _ _ _ Planned eq_refl).
   rewrite Jump, Phis, Label.
   destruct (word_jump_reads _ _ _ _ Valid Fn Sub Member Supported) as [Targets Uses].
   constructor; cbn [eb_label eb_phis eb_jump eb_insts].
@@ -63,27 +70,33 @@ Proof.
   - exact Empty.
   - exact Empty.
   - rewrite Targets. apply incl_refl.
-  - intro Reach. split; [exact (Uses Reach)|].
-    exact (fused_reads _ _ _ _ _ _ _ tm _ [] _ _ _ [] _ 0 Valid Fn Sub Member Reach
-      eq_refl All Fused Rules).
+  - intro Reach. split.
+    + intros n Use. split; [|exact (Uses Reach n Use)].
+      apply in_flat_map. eexists. split; [exact Block|]. apply in_or_app. left.
+      change (In n (ejump_uses (EJumpPlain (lower_jump (fn_ret f) Registers (b_jump b))))) in Use.
+      rewrite (word_jump_inputs _ _ (proj1 (proj2 Sub))) in Use. exact Use.
+    + rewrite Plan.
+      exact (fused_reads _ _ _ _ _ _ _ tm _ [] _ _ _ [] _ 0 _ _ Valid Fn Sub Member Reach
+        eq_refl All Fused Rules Block (incl_refl _)).
 Qed.
 
 
 Lemma word_read_pairs md f p sy pl tm :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   lower_function sy f = Some pl ->
-  Forall2 (lowers_reads f tm) (fn_blocks f) (allocated_blocks pl).
+  exists fs, Forall2 (lowers_reads (still_read fs) f tm) (fn_blocks f) (allocated_blocks pl).
 Proof.
   intros Valid Fn Sub Lower.
-  destruct (lowered_blocks _ _ _ Lower) as (payload & aux & Protocol & Pairs).
+  destruct (lowering_source _ _ _ Lower) as (payload & fs & Built & Protocol & Pairs).
+  exists fs.
   rewrite (proj1 (word_plan _ _ _ _ _ Valid Fn Sub Lower)) in Pairs.
   rewrite allocated_blocks_map. set (reads := plan_read_counts_acc _ _).
-  enough (forall bs pbs, Forall2 (block_lowered sy f Registers payload aux) bs pbs ->
-    incl bs (fn_blocks f) -> Forall2 (lowers_reads f tm) bs (map (build_eblock reads) pbs))
+  enough (forall bs pbs, Forall2 (block_lowered sy f Registers payload (auxiliary_reads fs)) bs pbs ->
+    incl bs (fn_blocks f) -> Forall2 (lowers_reads (still_read fs) f tm) bs (map (build_eblock reads) pbs))
     as All by (apply All; [exact Pairs|apply incl_refl]).
   intros bs pbs Walk. induction Walk as [|b pb bs pbs Head Tail IH]; intro Part; [constructor|].
   constructor.
-  - exact (word_selected_reads _ _ _ _ _ _ _ _ _ _ Valid Fn Sub (Part _ (or_introl eq_refl)) Head).
+  - exact (word_selected_reads _ _ _ _ _ _ _ _ _ _ Valid Fn Sub Built (Part _ (or_introl eq_refl)) Head).
   - apply IH. intros x Member. apply Part. now right.
 Qed.
 
@@ -95,9 +108,9 @@ Theorem word_allocation md f p sy pl tm cm ns count :
     valid_alloc cm (parameters f tm) (numbered_blocks pl tm) rm = true.
 Proof.
   intros Valid Fn Sub Small Lower Numbers. unfold choose_registers.
-  exact (lowered_allocation _ _ _ _ _ _ _ _ _ Valid Fn Small
-    (proj2 (proj2 (supported_convention _ _ Sub))) Lower Numbers
-    (word_read_pairs _ _ _ _ _ _ Valid Fn Sub Lower)).
+  destruct (word_read_pairs _ _ _ _ _ tm Valid Fn Sub Lower) as [fs Pairs].
+  exact (lowered_allocation _ _ _ _ _ _ _ _ _ _ Valid Fn Small
+    (proj2 (proj2 (supported_convention _ _ Sub))) Lower Numbers Pairs).
 Qed.
 
 

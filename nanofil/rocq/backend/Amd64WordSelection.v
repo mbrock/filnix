@@ -22,44 +22,78 @@ Local Open Scope Z_scope.
     The backend can combine a pointer [[flight]] with an
     access or a comparison with a branch. The word subset
     contains neither producer. Each access survives as an
-    individual instruction in the selected block. *)
+    individual instruction in the selected block.
+    A span test survives only when some use remains
+    after fusion. The emitter retains its position
+    even when its instruction list is empty. *)
+
+Definition planned_word (aux : nmap unit) fi :=
+  match fi with
+  | FPlain (Let d W (SpanTest _ _) [_]) =>
+      if nm_mem d aux then PInst fi else PAbi []
+  | _ => PInst fi
+  end.
+
+Inductive plan_rule f p root addr cs : pinst -> Prop :=
+| Present fi : word_rule f p root addr cs fi -> plan_rule f p root addr cs (PInst fi)
+| Omitted : plan_rule f p root addr cs (PAbi []).
+
+Definition after_plan root addr cs pi :=
+  match pi with PInst fi => after_word root addr cs fi | _ => cs end.
+
+Fixpoint plan_rules f p root addr cs ins out : Prop :=
+  match ins with
+  | [] => incl out cs
+  | pi :: tail => plan_rule f p root addr cs pi /\
+      plan_rules f p root addr (after_plan root addr cs pi) tail out
+  end.
 
 Fixpoint select_words i ins :=
   match ins with
   | [] => []
-  | fi :: tail => EPlain i (PInst fi) :: select_words (i + 1) tail
+  | pi :: tail => EPlain i pi :: select_words (i + 1) tail
   end.
 
 Lemma plan_words f p root addr cs ins out sy payload reads pis :
   word_rules f p root addr cs ins out ->
-  all_some (lower_inst sy payload reads) ins = Some pis -> pis = map PInst ins.
+  all_some (lower_inst sy payload reads) ins = Some pis ->
+  pis = map (planned_word reads) ins /\ plan_rules f p root addr cs pis out.
 Proof.
   revert cs pis. induction ins as [|fi rest IH]; intros cs pis Rules Plan.
-  - now injection Plan as <-.
+  - injection Plan as <-. now split.
   - destruct Rules as [Head Tail]. cbn [all_some] in Plan.
-    assert (Plain : lower_inst sy payload reads fi = Some (PInst fi)) by now destruct Head.
+    assert (Plain : lower_inst sy payload reads fi = Some (planned_word reads fi)).
+    { destruct Head; try reflexivity. cbn [lower_inst planned_word]. now destruct (nm_mem _ _). }
     rewrite Plain in Plan.
     destruct (all_some _ _) as [after|] eqn:Step in Plan; [|discriminate].
-    injection Plan as <-. cbn [map]. f_equal. exact (IH _ _ Tail Step).
+    injection Plan as <-.
+    destruct (IH _ _ Tail Step) as [Eq Next]. split; [now rewrite Eq|].
+    assert (Choice : (planned_word reads fi = PInst fi) \/
+      (planned_word reads fi = PAbi [] /\ after_word root addr cs fi = cs)).
+    { destruct Head; try solve [now left]. cbn [planned_word].
+      destruct (nm_mem _ _); [now left|right; now split]. }
+    destruct Choice as [->|[-> Same]].
+    + split; [now constructor|exact Next].
+    + rewrite Same in Next. split; [constructor|exact Next].
 Qed.
 
 Lemma selected_words f p root addr cs ins out reads i acc :
-  word_rules f p root addr cs ins out ->
-  build_einsts_rev reads i (map PInst ins) acc = rev (select_words i ins) ++ acc.
+  plan_rules f p root addr cs ins out ->
+  build_einsts_rev reads i (ins) acc = rev (select_words i ins) ++ acc.
 Proof.
   revert i acc cs. induction ins as [|fi rest IH]; intros i acc cs Rules; [reflexivity|].
   destruct Rules as [Head Tail]. destruct rest as [|next rest]; [reflexivity|].
   cbn [map build_einsts_rev].
-  assert (No : try_fuse_flight reads i (PInst fi) (i+1) (PInst next) = None)
-    by now destruct Head.
+  assert (No : try_fuse_flight reads i fi (i+1) next = None)
+    by (destruct Head as [x H|]; [now destruct H|reflexivity]).
   rewrite No. cbn [select_words rev]. rewrite <- app_assoc.
-  exact (IH (i+1) (EPlain i (PInst fi) :: acc) _ Tail).
+  exact (IH (i+1) (EPlain i fi :: acc) _ Tail).
 Qed.
 
 Lemma last_word f p root addr cs ins out i ei tail :
-  word_rules f p root addr cs ins out ->
+  plan_rules f p root addr cs ins out ->
   rev (select_words i ins) = ei :: tail ->
-  exists k fi before, ei = EPlain k (PInst fi) /\ word_rule f p root addr before fi.
+  exists k fi before, ei = EPlain k fi /\ plan_rule f p root addr before fi.
 Proof.
   revert i cs ei tail. induction ins as [|fi rest IH]; intros i cs ei tail Rules Eq;
     [discriminate|].
@@ -70,7 +104,7 @@ Proof.
 Qed.
 
 Lemma word_block_selected f p root addr cs ins out reads pb :
-  word_rules f p root addr cs ins out -> pb_insts pb = map PInst ins ->
+  plan_rules f p root addr cs ins out -> pb_insts pb = ins ->
   build_eblock reads pb =
     mkEBlock (pb_label pb) (pb_phis pb) (select_words 0 ins) (EJumpPlain (pb_jump pb)).
 Proof.
@@ -84,7 +118,7 @@ Proof.
     rewrite <- Forward.
     destruct (pb_jump pb) as [j| | | | | |]; try reflexivity.
     destruct j as [|v| | | |]; try reflexivity. destruct v; try reflexivity.
-    now destruct Rule.
+    destruct Rule as [x H|]; [now destruct H|reflexivity].
 Qed.
 
 
@@ -99,10 +133,9 @@ Definition word_block md f p b pb :=
   let table := native_facts md f in
   pb_label pb = b_label b /\ pb_phis pb = [] /\
   pb_jump pb = lower_jump (fn_ret f) Registers (b_jump b) /\
-  exists ins, pb_insts pb = map PInst ins /\
-    forall root addr, exists out, passes_claims table b out /\ word_rules f p root addr
+  forall root addr, exists out, passes_claims table b out /\ plan_rules f p root addr
       (word_spans root addr (table (b_label b)))
-      ins (word_spans root addr out).
+      (pb_insts pb) (word_spans root addr out).
 
 Lemma word_lowered md f p sy payload reads b pb :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
@@ -110,16 +143,14 @@ Lemma word_lowered md f p sy payload reads b pb :
   word_block md f p b pb.
 Proof.
   intros Valid Fn Sub Block (Label & Phis & Jump & ins & Fused & Lower).
-  destruct (fused_word_rules _ _ _ _ _ RCX RDX Valid Fn Sub Block Fused)
-    as (out & Edges & Rules).
   destruct Sub as [Args [Ret Blocks]].
   pose proof Blocks as All. apply Forall_forall with (x := b) in All; [|exact Block].
   destruct All as [Empty _].
   split; [exact Label|]. split; [now rewrite Phis|]. split; [exact Jump|].
-  exists ins. split; [exact (plan_words _ _ _ _ _ _ _ _ _ _ _ Rules Lower)|].
   intros root addr.
-  exact (fused_word_rules _ _ _ _ _ root addr Valid Fn (conj Args (conj Ret Blocks))
-    Block Fused).
+  destruct (fused_word_rules _ _ _ _ _ root addr Valid Fn (conj Args (conj Ret Blocks))
+    Block Fused) as (after & Passed & Steps).
+  exists after. split; [exact Passed|]. exact (proj2 (plan_words _ _ _ _ _ _ _ _ _ _ _ Steps Lower)).
 Qed.
 
 
@@ -151,8 +182,8 @@ Definition selected_block md f p pl b eb :=
   eb_jump eb = EJumpPlain (lower_jump (fn_ret f) Registers (b_jump b)) /\
   exists ins,
     eb_insts eb = select_words 0 ins /\
-    (exists pb, In pb (pl_blocks pl) /\ pb_label pb = b_label b /\ pb_insts pb = map PInst ins) /\
-    forall root addr, exists out, passes_claims table b out /\ word_rules f p root addr
+    (exists pb, In pb (pl_blocks pl) /\ pb_label pb = b_label b /\ pb_insts pb = ins) /\
+    forall root addr, exists out, passes_claims table b out /\ plan_rules f p root addr
       (word_spans root addr (table (b_label b)))
       ins (word_spans root addr out).
 
@@ -160,11 +191,11 @@ Lemma selected_from_plan md f p pl b pb reads :
   In pb (pl_blocks pl) -> word_block md f p b pb ->
   selected_block md f p pl b (build_eblock reads pb).
 Proof.
-  intros Part (Label & Phis & Jump & ins & Body & Rules).
+  intros Part (Label & Phis & Jump & Rules).
   destruct (Rules RCX RDX) as (out & _ & Legal).
-  rewrite (word_block_selected _ _ _ _ _ _ _ _ _ Legal Body).
+  rewrite (word_block_selected _ _ _ _ _ _ _ _ _ Legal eq_refl).
   split; [exact Label|]. split; [exact Phis|]. split; [now rewrite Jump|].
-  exists ins. split; [reflexivity|]. split; [|exact Rules].
+  exists (pb_insts pb). split; [reflexivity|]. split; [|exact Rules].
   exists pb. auto.
 Qed.
 
@@ -200,9 +231,9 @@ Lemma selected_handler md f p pl b eb i q k :
   In k (access_check_kinds (pl_blocks pl)).
 Proof.
   intros (_ & _ & _ & ins & Body & (pb & Member & _ & Plan) & _) Site Kind.
-  eapply plan_handler; [exact Member| |exact Kind]. rewrite Plan. apply in_map.
+  eapply plan_handler; [exact Member| |exact Kind]. rewrite Plan.
   rewrite Body in Site.
-  assert (Kept : forall ins j, In (EPlain i (PInst q)) (select_words j ins) -> In q ins).
+  assert (Kept : forall ins j, In (EPlain i (PInst q)) (select_words j ins) -> In (PInst q) ins).
   { induction ins0 as [|fi rest IH]; intros j At; [contradiction|].
     destruct At as [Eq|Later].
     - left. now injection Eq.

@@ -69,10 +69,16 @@ Definition block_lowered sy f ret payload reads b pb :=
     fused_insts single (prepared_insts (b_insts b)) proofs_empty [] = Some ins /\
     all_some (lower_inst sy payload reads) ins = Some (pb_insts pb).
 
-Lemma lowered_blocks sy f pl :
+(** A plan determines a common table of reads across
+    all the fused blocks. Keeping this table in the
+    conclusion lets us justify the instructions that
+    lowering erases. *)
+Lemma lowering_source sy f pl :
   lower_function sy f = Some pl ->
-  exists payload reads, return_protocol (fn_ret f) = Some (pl_return pl) /\
-    Forall2 (block_lowered sy f (pl_return pl) payload reads) (fn_blocks f) (pl_blocks pl).
+  exists payload fs, fused_blocks (fn_params f) (fn_blocks f) = Some fs /\
+    return_protocol (fn_ret f) = Some (pl_return pl) /\
+    Forall2 (block_lowered sy f (pl_return pl) payload (auxiliary_reads fs))
+      (fn_blocks f) (pl_blocks pl).
 Proof.
   unfold lower_function. intro Done.
   destruct (fused_blocks _ _) as [fs|] eqn:Fused; [|discriminate].
@@ -81,7 +87,7 @@ Proof.
   destruct (frame_of _ _ _ _) as [fr|]; [|discriminate].
   destruct (all_some _ _) as [bs|] eqn:Lower; [|discriminate].
   destruct (public_object _); [|discriminate]. injection Done as <-.
-  exists (snd (fst fr)), (auxiliary_reads fs). split; [reflexivity|].
+  exists (snd (fst fr)),fs. split; [reflexivity|]. split; [reflexivity|].
   cbn [pl_blocks pl_return]. unfold fused_blocks in Fused.
   unfold block_lowered.
   set (single := single_proofs _ _) in *.
@@ -102,6 +108,31 @@ Proof.
     + exact (IH _ _ eq_refl Blocks).
 Qed.
 
+
+Lemma lowered_blocks sy f pl :
+  lower_function sy f = Some pl ->
+  exists payload reads, return_protocol (fn_ret f) = Some (pl_return pl) /\
+    Forall2 (block_lowered sy f (pl_return pl) payload reads) (fn_blocks f) (pl_blocks pl).
+Proof.
+  intro Lower. destruct (lowering_source _ _ _ Lower) as (payload & fs & _ & Proof).
+  exists payload,(auxiliary_reads fs). exact Proof.
+Qed.
+
+Lemma fused_member_block f fs b ins :
+  fused_blocks (fn_params f) (fn_blocks f) = Some fs -> In b (fn_blocks f) ->
+  fused_insts (single_proofs (fn_params f) (map prepared_block (fn_blocks f)))
+    (prepared_insts (b_insts b)) proofs_empty [] = Some ins ->
+  In (mkFBlock (b_label b) (b_phis b) ins (b_jump b)) fs.
+Proof.
+  unfold fused_blocks. set (single := single_proofs _ _). clearbody single.
+  revert fs. induction (fn_blocks f) as [|first rest IH]; intros fs Fused Here Code; [contradiction|].
+  cbn [map all_some prepared_block b_label b_phis b_insts b_jump] in Fused.
+  destruct (fused_insts single (prepared_insts (b_insts first)) proofs_empty []) as [xs|] eqn:Start; [|discriminate].
+  destruct (all_some _ _) as [tail|] eqn:More; [|discriminate].
+  injection Fused as <-. destruct Here as [<-|Here].
+  - rewrite Start in Code. injection Code as ->. now left.
+  - right. exact (IH _ eq_refl Here Code).
+Qed.
 
 Lemma allocated_blocks_map pl :
   allocated_blocks pl =

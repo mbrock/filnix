@@ -338,6 +338,51 @@ def certified_graph():
     assert b"movabsq $" in output and b"testl %eax, %eax" in output
     print("Both integer return classes accept literal and allocated operands.")
 
+    # Two local branches per live test. The gap in the instruction
+    # numbers matters. One test is used only in a successor block.
+    probe = b"""func(boundaries, export, w, [param(p, tmp(ptr))], [
+        block(first, [], [
+            let(tmp(gone), w, span_test(-7, 42), [tmp(ptr)]),
+            let(tmp(wide), w, span_test(-4294967296, 4294967296), [tmp(ptr)]),
+            let(tmp(also_gone), w, span_test(-8, 8), [tmp(ptr)]),
+            let(tmp(near), w, span_test(-1, 1), [tmp(ptr)])
+        ], branch(tmp(near), yes, no)),
+        block(yes, [], [], ret(tmp(wide))),
+        block(no, [], [], ret(const(0)))
+    ])."""
+    inspected, result = certified(probe, "reference")
+    assert inspected["accesses"] == []
+    for mark in (0, 1):
+        for index in range(4):
+            label = f".Lboundaries.first..{index}.span{mark}:".encode()
+            assert result.count(label) == index % 2
+    assert b"movabsq $4294967296, %rsi" in result
+    assert result.count(b"cmpq -16(%rcx), %rax") == 2
+
+    # All the Boolean results must survive until the first branch.
+    # This forces the emitter to save some in stack slots.
+    tests = [f"let(tmp(g{i}), w, span_test({-i}, {i+1}), [tmp(p)])" for i in range(15)]
+    branches = [f"block(b{i}, [], [], branch(tmp(g{i}), b{i+1}, end))" for i in range(15)]
+    pressure = f"""func(pressure, export, w, [param(p, tmp(p))], [
+        block(first, [], [{', '.join(tests)}], goto(b0)), {', '.join(branches)},
+        block(b15, [], [], ret(const(1))), block(end, [], [], ret(const(0)))
+    ])."""
+    _, result = certified(pressure.encode(), "reference")
+    assert b"movq %rax, -" in result and result.count(b".span1:") == len(tests)
+
+    # Guard inserts a span test. Fusion restores a full check in
+    # the loop so the test loses its only reader and emits no code.
+    loop = b"""func(repeat_store, export, void, [param(p, tmp(ptr)),param(l, tmp(n))], [
+        block(a, [], [], goto(b)),
+        block(b, [], [store(l, tmp(n), tmp(ptr))], branch(tmp(n), b, c)),
+        block(c, [], [], ret)
+    ])."""
+    reviewed, output = certified(loop, "guard")
+    [access] = reviewed["accesses"]
+    assert access["reason"] == "renew_if", access
+    assert b".span0" not in output and b"movq -16(%rcx), %rdx" in output
+    print("Certificates follow live and omitted span tests, including spills and uses across edges.")
+
     def outside(source, reason, item=None, status=4):
         for replay in (False, True):
             output = invoke("compile-certified", source, "reuse", status, recheck=replay)
@@ -354,6 +399,10 @@ def certified_graph():
             "word-encoding", 0)
     outside(b"this is not IR", "invalid-ir", status=1)
     outside(integers.replace(b'ret(tmp(result))', b'ret(tmp(ptr))'), 'invalid-ir', status=1)
+    # A Boolean range result never serves as a permission for a payload load.
+    outside(probe.replace(
+        b"block(yes, [], []", b"block(yes, [], [let(tmp(z), w, raw_load(ub, 0), [tmp(near)])]"),
+        "invalid-ir", status=1)
     outside(save + save, "invalid-ir", status=1)
     outside(b"", "unsupported-ir", status=3)
     for command in ["compile-certified", "certify-report"]:

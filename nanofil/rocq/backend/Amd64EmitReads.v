@@ -24,11 +24,15 @@ Definition phi_name b n :=
 Definition seen f b pre n :=
   data_name f n /\ (enters_block f b n \/ phi_name b n \/ defined_by pre n).
 
-Definition available_id f b tm pre (t : nat) :=
-  exists n, nm_find n tm = Some t /\ seen f b pre n.
+(** The emitter may have erased a definition that
+    has no remaining uses. We carry a predicate
+    on the names that the selected code can still
+    read, including at a jump or on another block. *)
+Definition available_id (used : name -> Prop) f b tm pre (t : nat) :=
+  exists n, nm_find n tm = Some t /\ used n /\ seen f b pre n.
 
-Definition available_set f b tm pre xs :=
-  forall t, In t xs -> available_id f b tm pre t.
+Definition available_set used f b tm pre xs :=
+  forall t, In t xs -> available_id used f b tm pre t.
 
 Lemma typed_data md f n k :
   valid md = Some true -> In (IFunc f) md ->
@@ -109,16 +113,16 @@ Proof.
   - exfalso. apply Miss. now exists i.
 Qed.
 
-Definition reads_preserved f b tm pre ins code :=
-  forall live, available_set f b tm (pre ++ ins) live ->
-    available_set f b tm pre (insts_need (map (number_site tm) code) live).
+Definition reads_preserved used f b tm pre ins code :=
+  forall live, available_set used f b tm (pre ++ ins) live ->
+    available_set used f b tm pre (insts_need (map (number_site tm) code) live).
 
-Definition maps_group f b pre group ei :=
-  (forall n, In n (einst_uses ei) -> seen f b pre n) /\
-  (forall n, data_name f n -> defined_by group n -> In n (einst_defs ei)).
+Definition maps_group (used : name -> Prop) f b pre group ei :=
+  (forall n, In n (einst_uses ei) -> used n /\ seen f b pre n) /\
+  (forall n, used n -> data_name f n -> defined_by group n -> In n (einst_defs ei)).
 
-Lemma group_reads f b tm pre group ei :
-  maps_group f b pre group ei -> reads_preserved f b tm pre group [ei].
+Lemma group_reads used f b tm pre group ei :
+  maps_group used f b pre group ei -> reads_preserved used f b tm pre group [ei].
 Proof.
   intros [Reads Definitions] live Later t Used.
   cbn [map insts_need number_site Amd64AllocatedAfter.number_instruction ri_uses ri_defs] in Used.
@@ -126,46 +130,46 @@ Proof.
   - apply numbered_names in Input as (n & Here & Number).
     exists n. split; [exact Number|now apply Reads].
   - apply live_without_list_in in Through as [Live Missing].
-    destruct (Later t Live) as (n & Number & Seen). exists n. split; [exact Number|].
+    destruct (Later t Live) as (n & Number & Needed & Seen). exists n. split; [exact Number|]. split; [exact Needed|].
     apply (seen_earlier _ _ _ _ _ Seen). intro Def.
     apply Missing, numbered_names. exists n. split; [|exact Number].
-    exact (Definitions _ (proj1 Seen) Def).
+    exact (Definitions _ Needed (proj1 Seen) Def).
 Qed.
 
-Lemma no_reads f b tm pre : reads_preserved f b tm pre [] [].
+Lemma no_reads used f b tm pre : reads_preserved used f b tm pre [] [].
 Proof. unfold reads_preserved. rewrite app_nil_r. now intros. Qed.
 
-Lemma more_reads f b tm pre group tail ei code :
-  maps_group f b pre group ei ->
-  reads_preserved f b tm (pre ++ group) tail code ->
-  reads_preserved f b tm pre (group ++ tail) (ei :: code).
+Lemma more_reads used f b tm pre group tail ei code :
+  maps_group used f b pre group ei ->
+  reads_preserved used f b tm (pre ++ group) tail code ->
+  reads_preserved used f b tm pre (group ++ tail) (ei :: code).
 Proof.
   intros Head More live Later. rewrite app_assoc in Later.
-  exact (group_reads _ _ tm _ _ _ Head _ (More live Later)).
+  exact (group_reads _ _ _ tm _ _ _ Head _ (More live Later)).
 Qed.
 
-Definition reads_block f b tm eb :=
-  (forall n, In n (ejump_uses (eb_jump eb)) -> seen f b (b_insts b) n) /\
-  reads_preserved f b tm [] (b_insts b) (eb_insts eb).
+Definition reads_block (used : name -> Prop) f b tm eb :=
+  (forall n, In n (ejump_uses (eb_jump eb)) -> used n /\ seen f b (b_insts b) n) /\
+  reads_preserved used f b tm [] (b_insts b) (eb_insts eb).
 
-Definition incoming_id f b tm (t : nat) :=
-  exists n, nm_find n tm = Some t /\ data_name f n /\ enters_block f b n.
+Definition incoming_id (used : name -> Prop) f b tm (t : nat) :=
+  exists n, nm_find n tm = Some t /\ used n /\ data_name f n /\ enters_block f b n.
 
-Lemma block_input f b pl tm eb rb t extra :
-  numbers_block pl tm eb rb -> b_phis b = [] -> reads_block f b tm eb ->
-  available_set f b tm (b_insts b) extra ->
+Lemma block_input used f b pl tm eb rb t extra :
+  numbers_block pl tm eb rb -> b_phis b = [] -> reads_block used f b tm eb ->
+  available_set used f b tm (b_insts b) extra ->
   In t (insts_need (rb_insts rb) (rb_jump_uses rb ++ extra)) ->
-  incoming_id f b tm t.
+  incoming_id used f b tm t.
 Proof.
   intros [_ _ Body _ Jump _] Empty [Uses Read] Extra Need.
   rewrite Body, Jump in Need.
-  assert (Last : available_set f b tm (b_insts b)
+  assert (Last : available_set used f b tm (b_insts b)
     (names_to_tids tm (ejump_uses (eb_jump eb)) ++ extra)).
   { intros u Here. apply in_app_or in Here as [End|More]; [|now apply Extra].
     apply numbered_names in End as (n & Here & Number).
     exists n. split; [exact Number|now apply Uses]. }
-  destruct (Read _ Last _ Need) as (n & Number & Data & Prior).
-  exists n. split; [exact Number|]. split; [exact Data|].
+  destruct (Read _ Last _ Need) as (n & Number & Needed & Data & Prior).
+  exists n. split; [exact Number|]. split; [exact Needed|]. split; [exact Data|].
   destruct Prior as [Known|[(k & pairs & Phi)|(i & [] & _)]]; [exact Known|].
   now rewrite Empty in Phi.
 Qed.

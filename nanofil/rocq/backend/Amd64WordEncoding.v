@@ -69,7 +69,7 @@ Proof.
   destruct (fact_of_in _ _ _ Found) as [Here Name].
   destruct (Sources fa Here) as (b & j & Member & At & Test).
   exists b. split; [exact Member|]. exists j. split; [exact At|].
-  destruct (supported_member _ _ _ _ Sub Member At) as [d n r al o args origin Input| |d k t off0 x0 Int| ];
+  destruct (supported_member _ _ _ _ Sub Member At) as [d n r al o args origin Input| |d k t off0 x0 Int| | ];
     try discriminate.
   2: destruct k; discriminate.
   rewrite (test_fact _ _ _ _ _ _ _ Input) in Test.
@@ -180,7 +180,8 @@ Lemma paired_consumer p q n r al i rest :
     fits_instruction f pre i rest.
 Proof.
   intros Sub Use.
-  destruct Sub as [d m right align o args origin Input|d|dest k t disp d Int|w disp v d Int].
+  destruct Sub as [d m right align o args origin Input|d|dest k t disp d Int|w disp v d Int| ].
+  5: discriminate Use.
   { unfold proof_use, covered_access in Use.
     rewrite (test_raw _ _ _ _ _ _ _ Input) in Use. discriminate. }
   2: destruct (integer_class _ _ Int) as [->| ->].

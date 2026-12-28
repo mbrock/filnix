@@ -27,7 +27,8 @@ Local Open Scope Z_scope.
     own proof name, width, rights and alignment.
     We admit both full checks and [[half_check|half checks]]
     on that pointer. A half check can name a proof
-    made in another block. *)
+    made in another block. A span test produces
+    a Boolean result and grants no access. *)
 
 Inductive supported_inst (p : name) : inst -> Prop :=
 | TestWord q n r al o args origin :
@@ -36,7 +37,9 @@ Inductive supported_inst (p : name) : inst -> Prop :=
 | ReadWord d k t off q :
     reads_integer t k = true -> supported_inst p (Let d k (RawLoad t off) [Tmp q])
 | WriteWord w off v q :
-    writes_integer w = true -> supported_inst p (RawStore w off v (Tmp q)).
+    writes_integer w = true -> supported_inst p (RawStore w off v (Tmp q))
+| ProbeWord d lo hi :
+    supported_inst p (Let d W (SpanTest lo hi) [Tmp p]).
 
 Lemma full_word p q n r al : supported_inst p (Let q A (Check 0 n r al) [Tmp p]).
 Proof. exact (TestWord p q n r al (Check 0 n r al) [Tmp p] None eq_refl). Qed.
@@ -51,7 +54,7 @@ Qed.
 Lemma prepared_word p i :
   supported_inst p i -> supported_inst p (Fuse.prepared_check i).
 Proof.
-  intro Inst. destruct Inst as [q n r al o args origin Test| |d k t off q Int| ]; try solve [constructor; assumption].
+  intro Inst. destruct Inst as [q n r al o args origin Test| |d k t off q Int| | ]; try solve [constructor; assumption].
   - rewrite (prepared_test _ _ _ _ _ _ _ Test).
     destruct origin as [[bd earlier]|]; [apply half_word|apply full_word].
   - destruct (integer_class _ _ Int) as [->| ->]; constructor; exact Int.
@@ -75,11 +78,12 @@ Lemma word_raw p i raw :
   (exists d k t off q, reads_integer t k = true /\ i = Let d k (RawLoad t off) [Tmp q]) \/
     (exists w off v q, writes_integer w = true /\ i = RawStore w off v (Tmp q)).
 Proof.
-  intros Sub Access. destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int].
+  intros Sub Access. destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int| ].
   - rewrite (test_raw _ _ _ _ _ _ _ Test) in Access. discriminate.
   - discriminate.
   - left. now exists d,k,t,off,q.
   - right. now exists w,off,v,q.
+  - discriminate.
 Qed.
 
 Definition supported_jump j :=
@@ -129,7 +133,7 @@ Proof.
     induction Body as [|i ins Ok Rest More]; [reflexivity|].
     cbn [existsb]. now rewrite (No i Ok), More. }
   split.
-  - apply Clean. intros i H. destruct H as [q n r al o args origin Test| | |]; try reflexivity.
+  - apply Clean. intros i H. destruct H as [q n r al o args origin Test| | | |]; try reflexivity.
     exact (proj2 (test_stage _ _ _ _ _ _ _ Test)).
   - assert (Fixed : variadic_func f = false).
     { unfold variadic_func. destruct Ret as [->|[->| ->]]; cbn [orb]; apply Clean.
@@ -152,7 +156,7 @@ Proof.
   assert (Checked : checked_inst i = true).
   { assert (In i (b_insts b)) by (rewrite Body; now left).
     pose proof (supported_member _ _ _ _ Sub Member H) as Ok.
-    destruct Ok as [q n r al o args origin Test| | |]; try reflexivity.
+    destruct Ok as [q n r al o args origin Test| | | |]; try reflexivity.
     exact (proj1 (test_stage _ _ _ _ _ _ _ Test)). }
   assert (Yes : module_checked md = true).
   { apply existsb_exists. exists (IFunc f). split; [exact Fn|].
@@ -351,18 +355,23 @@ Proof.
   - discriminate (Amd64AllocatedClasses.unique_class _ _ _ _ Typed (pointer_def _ _ Sub) Short).
 Qed.
 
-Lemma load_scalar f b d k t off q :
-  reads_integer t k = true ->
-  In b (fn_blocks f) -> In (Let d k (RawLoad t off) [Tmp q]) (b_insts b) ->
+Lemma defined_scalar f b d k o vs :
+  (k = W \/ k = L) -> In b (fn_blocks f) -> In (Let d k o vs) (b_insts b) ->
   scalar f d.
 Proof.
-  intros Int Block Inst.
+  intros Kind Block Inst.
   enough (In (d,k) (temp_defs f)) as Def by
-    (destruct (integer_class _ _ Int) as [->| ->]; unfold scalar; auto).
+    (destruct Kind as [->| ->]; unfold scalar; auto).
   unfold temp_defs. apply in_or_app. right.
   apply in_flat_map. exists b. split; [exact Block|]. apply in_or_app. right.
   apply in_flat_map. eexists. split; [exact Inst|now left].
 Qed.
+
+Lemma load_scalar f b d k t off q :
+  reads_integer t k = true ->
+  In b (fn_blocks f) -> In (Let d k (RawLoad t off) [Tmp q]) (b_insts b) ->
+  scalar f d.
+Proof. intro Int. exact (defined_scalar _ _ _ _ _ _ (integer_class _ _ Int)). Qed.
 
 Lemma scalar_use f v k :
   (k = W \/ k = L) -> valid_use (temp_defs f) k v = true -> scalar_operand f v.

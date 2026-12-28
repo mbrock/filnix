@@ -177,7 +177,7 @@ Lemma word_operands f p root addr cs fi :
   word_rule f p root addr cs fi ->
   In p (finst_uses fi) /\ Forall (scalar f) (map fst (finst_defs fi)).
 Proof.
-  intro Rule. destruct Rule as [side n r al a Size Zero [Touch|Data] Prior|a Data Range].
+  intro Rule. destruct Rule as [side n r al a Size Zero [Touch|Data] Prior|a Data Range|d lo hi Def].
   - subst a. split; [now left|constructor].
   - destruct Data as [d k t off Int Def Allow|w v off Int Val Allow].
     + split; [now left|]. constructor; [exact Def|constructor].
@@ -185,6 +185,7 @@ Proof.
   - destruct Data as [d k t off Int Def Allow|w v off Int Val Allow].
     + split; [now left|]. constructor; [exact Def|constructor].
     + split; [apply in_or_app; right; now left|constructor].
+  - split; [now left|]. constructor; [exact Def|constructor].
 Qed.
 
 Theorem word_liveness f p pl rc tm rm root addr cs fi i last es :

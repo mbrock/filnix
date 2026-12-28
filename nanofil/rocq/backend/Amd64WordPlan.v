@@ -41,7 +41,9 @@ Proof.
   assert (Instructions : exists pis, all_some (lower_inst sy payload reads) (fb_insts b) = Some pis).
   { apply collect_total. intros i Here.
     apply Forall_forall with (x := i) in Body; [|exact Here].
-    destruct i; try contradiction; eexists; reflexivity. }
+    destruct Body as [(f & p & root & addr & cs & Rule) _].
+    destruct Rule; try solve [eexists; reflexivity].
+    cbn [lower_inst]. destruct (nm_mem _ _); eexists; reflexivity. }
   destruct Instructions as [pis Built]. unfold lower_block. rewrite Built. eexists. reflexivity.
 Qed.
 

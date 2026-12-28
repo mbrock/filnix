@@ -143,12 +143,14 @@ Lemma lookup_table md f p b pre pr i :
   local_table p pre (before_inst i pr).
 Proof.
   intros Valid Fn Sub Member Part Here Table Access.
-  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d k t off q Int|w off v q Int].
+  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d k t off q Int|w off v q Int|d lo hi].
   - exfalso. apply (Access q). now exists o,args.
   - exact Table.
   - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
       (load_scalar _ _ _ _ _ _ _ Int Member Here)).
   - exact Table.
+  - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
+      (defined_scalar _ _ _ _ _ _ (or_introl eq_refl) Member Here)).
 Qed.
 
 Lemma finish_access md f p b pre pr i fi :
@@ -160,12 +162,14 @@ Lemma finish_access md f p b pre pr i fi :
 Proof.
   intros Valid Fn Sub Member Part Here Table Access [_ Defs].
   rewrite Defs. apply local_unchanged; [|exact Access].
-  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d k t off q Int|w off v q Int].
+  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d k t off q Int|w off v q Int|d lo hi].
   - exfalso. apply (Access q). now exists o,args.
   - exact Table.
   - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
       (load_scalar _ _ _ _ _ _ _ Int Member Here)).
   - exact Table.
+  - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
+      (defined_scalar _ _ _ _ _ _ (or_introl eq_refl) Member Here)).
 Qed.
 
 Theorem can_reuse md f p q pr pre :

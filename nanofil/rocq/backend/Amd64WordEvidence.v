@@ -38,7 +38,7 @@ Proof.
   intros Sub Sources fa Here.
   destruct (Sources fa Here) as (b & i & Block & Inst & Def).
   pose proof (supported_member _ _ _ _ Sub Block Inst) as Ok.
-  destruct Ok as [q n r al o args origin Test| |d k t off a Int| ]; try discriminate.
+  destruct Ok as [q n r al o args origin Test| |d k t off a Int| | ]; try discriminate.
   2: destruct k; discriminate.
   rewrite (test_fact _ _ _ _ _ _ _ Test) in Def. injection Def as <-. now split.
 Qed.
@@ -222,7 +222,9 @@ Inductive word_rule f p root addr cs : finst -> Prop :=
     word_rule f p root addr cs (FFused (test_opcode side n r al) a)
 | UseData a :
     word_data f p addr cs a -> -2147483648 <= Fuse.access_offset a <= 2147483647 ->
-    word_rule f p root addr cs (FReused a).
+    word_rule f p root addr cs (FReused a)
+| ProbeData d lo hi :
+    scalar f d -> word_rule f p root addr cs (FPlain (Let d W (SpanTest lo hi) [Tmp p])).
 
 Fixpoint word_rules f p root addr cs ins out : Prop :=
   match ins with
@@ -363,7 +365,8 @@ Proof.
   destruct (proof_use i q 0 n r al) eqn:Checked; [|discriminate].
   injection Step as <- <-. split; [reflexivity|]. split.
   - constructor; [exact (supported_size _ _ _ Size)|exact Zero| |exact Prior].
-    destruct (supported_member _ _ _ _ Sub Block Inst) as [d m right align o args origin Test| | |].
+    destruct (supported_member _ _ _ _ Sub Block Inst) as [d m right align o args origin Test| | | | ].
+    5: discriminate Access.
     { rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate. }
     { left. cbn [Fuse.proven_access] in Access.
       destruct (name_eqb _ _) in Access; [|discriminate]. now injection Access as <-. }
@@ -393,7 +396,7 @@ Lemma consumer_fact p i q a :
   supported_inst p i -> Fuse.proven_access Fuse.Heap i q (at_pointer p) = Some a ->
   check_fact i = None.
 Proof.
-  intros Supported Access. destruct Supported as [d n r al o args origin Test| |d k t off x Int| ]; try reflexivity.
+  intros Supported Access. destruct Supported as [d n r al o args origin Test| |d k t off x Int| | ]; try reflexivity.
   2: now destruct k.
   rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate.
 Qed.
@@ -431,7 +434,18 @@ Proof.
     + destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ [] Raw) as [_ [Same _]].
       now rewrite Same.
   - rewrite (word_cons _ _ _ Supported) in Run.
-    destruct Supported as [q n r al o args origin Test|q| |]; try discriminate Raw; [|discriminate Step].
+    destruct Supported as [q n r al o args origin Test|q| | |d lo hi]; try discriminate Raw.
+    2: discriminate Step.
+    2: { cbn [checked_inst_rest] in Step. injection Step as <- <-.
+         rewrite fused_cons in Run.
+         set (i := Let d W (SpanTest lo hi) [Tmp p]).
+         exists (FPlain i), (pre ++ [i]). split; [now rewrite Body, <- app_assoc|].
+         split.
+         - apply ProbeData. exact (defined_scalar _ _ _ _ _ _ (or_introl eq_refl) Block Inst).
+         - split.
+           + apply incl_tran with (m := word_spans root addr live); [|exact Have].
+             apply word_spans_incl. exact (evidence_after_incl _ _).
+           + split; [rewrite history_same; [exact History|reflexivity]|exact Run]. }
     pose proof (history_for _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       Valid Fn Sub Block Body Test Step History) as Prior.
     pose proof (validated_test _ _ _ _ _ _ _ _ _ _ _ _ _ _

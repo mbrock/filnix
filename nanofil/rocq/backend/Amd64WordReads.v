@@ -15,6 +15,7 @@ From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64Proof
   Layout EmitInst Emit Amd64Survives Amd64AllocatedCollision Amd64WordEvidence Amd64EmitKinds
   Amd64WordSelection Amd64EmitEdges Amd64EmitScope Amd64EmitReads Amd64EmitSupply.
 From Backend Require Import Amd64FullCheck.
+From Backend Require Amd64FullCheckSemantics.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -47,10 +48,11 @@ Lemma read_origin f p root addr cs fi n :
   word_rule f p root addr cs fi -> In n (finst_uses fi) ->
   n = p \/ (scalar f n /\ In n (payload_reads fi)).
 Proof.
-  intros Rule Here. destruct Rule as [side k r al a Size Zero [Touch|Data] Prior|a Data Range].
+  intros Rule Here. destruct Rule as [side k r al a Size Zero [Touch|Data] Prior|a Data Range|d lo hi Def].
   - subst a. destruct Here as [<-|[]]. now left.
   - exact (data_reads _ _ _ _ _ _ Data Here).
   - exact (data_reads _ _ _ _ _ _ Data Here).
+  - destruct Here as [<-|[]]. now left.
 Qed.
 
 Definition same_data i fi :=
@@ -60,7 +62,8 @@ Lemma access_data p i q place a :
   supported_inst p i -> Fuse.proven_access Fuse.Heap i q place = Some a ->
   incl (access_value_uses a) (inst_uses i) /\ access_defs a = inst_temp_defs i.
 Proof.
-  intros Sub Access. destruct Sub as [d n r al o args origin Test| |d k t off x Int|w v0 v proof Int].
+  intros Sub Access. destruct Sub as [d n r al o args origin Test| |d k t off x Int|w v0 v proof Int| ].
+  5: discriminate Access.
   { rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate. }
   2: destruct (integer_class _ _ Int) as [->| ->].
   all: cbn [Fuse.proven_access] in Access.
@@ -94,15 +97,55 @@ Proof.
   - exact (typed_data _ _ _ _ Valid Fn Short eq_refl).
 Qed.
 
-Lemma group_maps md f p b pre lead i tail fi root addr cs idx :
+(** ## Dead results after fusion
+
+    We retain the names used anywhere in the fused
+    graph. This includes uses on edges and at jumps.
+    The emitter can erase a span test precisely when
+    its result has no such use. *)
+
+Definition still_read fs n := In n (flat_map Abi.fused_reads fs).
+
+Lemma reads_here fs fb fi :
+  In fb fs -> In fi (Fuse.fb_insts fb) ->
+  forall n, In n (finst_uses fi) -> still_read fs n.
+Proof.
+  intros Member Site n Read. apply in_flat_map. exists fb. split; [exact Member|].
+  apply in_or_app. right. apply in_or_app. right. apply in_flat_map. now exists fi.
+Qed.
+
+Lemma kept_or_dead fs fb f p root addr cs fi :
+  In fb fs -> In fi (Fuse.fb_insts fb) -> word_rule f p root addr cs fi ->
+  let pi := planned_word (auxiliary_reads fs) fi in
+  pi = PInst fi \/ (pi = PAbi [] /\ forall n, In n (map fst (finst_defs fi)) -> ~still_read fs n).
+Proof.
+  intros Member Site Rule. destruct Rule as [| |d lo hi Def]; try solve [now left].
+  cbn [planned_word]. destruct (nm_mem d (auxiliary_reads fs)) eqn:Used; [now left|].
+  right. split; [reflexivity|]. intros n [<-|[]] Read.
+  apply (Amd64FullCheckSemantics.auxiliary_reads_exact _ _ _ _ Member Site
+    (Amd64FullCheckSemantics.CapturedSpan _ _ _ _)) in Read. congruence.
+Qed.
+
+Lemma group_maps md f p b pre lead i tail fi root addr cs idx fs fb :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> reachable_block f b ->
   b_insts b = pre ++ lead ++ i :: tail ->
   invisible_to_data f lead -> same_data i fi -> word_rule f p root addr cs fi ->
-  maps_group f b pre (lead ++ [i]) (EPlain idx (PInst fi)).
+  In fb fs -> In fi (Fuse.fb_insts fb) ->
+  maps_group (still_read fs) f b pre (lead ++ [i]) (EPlain idx (planned_word (auxiliary_reads fs) fi)).
 Proof.
-  intros Valid Fn Sub Member Reach Body Skip [Uses Defs] Rule. split.
-  - intros n Use. destruct (read_origin _ _ _ _ _ _ _ Rule Use) as [->|[Scalar Payload]].
+  intros Valid Fn Sub Member Reach Body Skip [Uses Defs] Rule Block Site.
+  assert (Kept : forall n, still_read fs n -> data_name f n ->
+    defined_by (lead ++ [i]) n -> In n (map fst (finst_defs fi))).
+  { intros n Read Data (x & Here & Def). apply in_app_or in Here as [Early|[<-|[]]].
+    - exfalso. apply (Skip n Data). now exists x.
+    - now rewrite Defs. }
+  destruct (kept_or_dead _ _ _ _ _ _ _ _ Block Site Rule) as [->|[-> Dead]].
+  2: { split; [intros n Use; contradiction|]. intros n Read Data Source.
+       exfalso. exact (Dead _ (Kept n Read Data Source) Read). }
+  split; [|exact Kept].
+  - intros n Use. split; [exact (reads_here _ _ _ Block Site n Use)|].
+    destruct (read_origin _ _ _ _ _ _ _ Rule Use) as [->|[Scalar Payload]].
     + split.
       * exact (typed_data _ _ _ _ Valid Fn (pointer_def _ _ Sub) eq_refl).
       * left. left. destruct Sub as [[->|[x ->]] _]; now left.
@@ -110,9 +153,6 @@ Proof.
       rewrite app_assoc in Body.
       apply (seen_earlier _ _ _ lead _); [|exact (Skip _ Data)].
       exact (before_instruction _ _ _ _ _ _ _ Valid Fn Member Reach Body (Uses n Payload) Data).
-  - intros n Data (x & Here & Def). apply in_app_or in Here as [Early|[<-|[]]].
-    + exfalso. apply (Skip n Data). now exists x.
-    + cbn [einst_defs pinst_defs]. now rewrite Defs.
 Qed.
 
 (** ## Grouping at the point of selection
@@ -128,7 +168,7 @@ Proof.
   intros Sub Reuse Step. unfold Fuse.fused_step in Step.
   destruct (Fuse.reusable i) as [[q off]|] eqn:Found; [|contradiction].
   assert (Plain : Fuse.fused_inst i rest = None).
-  { destruct Sub as [d n r al o args origin Test| | |]; try discriminate Found; try reflexivity.
+  { destruct Sub as [d n r al o args origin Test| | | | ]; try discriminate Found; try reflexivity.
     - rewrite (test_reuse _ _ _ _ _ _ _ Test) in Found. discriminate.
     - now destruct k. }
   destruct (nm_find q (Fuse.by_q pr)) as [v|]; [|destruct (nm_find q single) as [v|]].
@@ -154,7 +194,7 @@ Proof.
     rewrite Same in Step, Reuse.
     destruct (reused_data _ _ _ _ _ _ _ Supported ltac:(congruence) Step) as [Data ->].
     exists [],x. split; [reflexivity|]. split; [|exact Data]. intros n _ (i & [] & _).
-  - destruct Supported as [q n r al o args origin Test|q| |]; try discriminate.
+  - destruct Supported as [q n r al o args origin Test|q| | |d lo hi]; try discriminate.
     destruct rest as [|i rest].
     { rewrite (test_without_consumer _ _ _ _ _ _ _ _ _ Test) in Step. discriminate. }
     rewrite (word_cons _ _ _ (Forall_inv Tail)), (fused_test _ _ _ _ _ _ _ _ _ _ _ Test) in Step.
@@ -165,6 +205,9 @@ Proof.
     split; [exact (proof_only _ _ _ _ _ _ Valid Fn Member Here)|].
     exact (access_data _ _ _ _ _ (Forall_inv Tail) Access).
     destruct k; discriminate Reuse.
+    injection Step as <- <-. exists [],(Let d W (SpanTest lo hi) [Tmp p]).
+    split; [reflexivity|]. split; [intros n _ (i & [] & _)|].
+    split; [intros n Use; contradiction|reflexivity].
 Qed.
 
 Lemma finished_suffix single ins pr acc code :
@@ -184,16 +227,18 @@ Proof.
     exists (head :: suffix). rewrite Eq. cbn [rev]. now rewrite <- app_assoc.
 Qed.
 
-Lemma fused_reads md f p b root addr out tm code pre ins single pr acc cs idx :
+Lemma fused_reads md f p b root addr out tm code pre ins single pr acc cs idx fs fb :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> reachable_block f b ->
   b_insts b = pre ++ ins -> Forall (supported_inst p) ins ->
   Fuse.fused_insts single (Fuse.prepared_insts ins) pr acc = Some (rev acc ++ code) ->
   word_rules f p root addr cs code out ->
-  reads_preserved f b tm pre ins (select_words idx code).
+  In fb fs -> incl code (Fuse.fb_insts fb) ->
+  reads_preserved (still_read fs) f b tm pre ins
+    (select_words idx (map (planned_word (auxiliary_reads fs)) code)).
 Proof.
   intros Valid Fn Sub Member Reach. revert pre ins pr acc cs idx.
-  induction code as [|fi rest IH]; intros pre [|x ins] pr acc cs idx Body All Run Rules.
+  induction code as [|fi rest IH]; intros pre [|x ins] pr acc cs idx Body All Run Rules Block Sites.
   - apply no_reads.
   - rewrite (word_cons _ _ _ (Forall_inv All)), fused_cons in Run.
     destruct (Fuse.fused_step _ _ _ _) as [[head take]|]; [|discriminate].
@@ -212,13 +257,14 @@ Proof.
       as (lead & i & Shape & Skip & Data).
     destruct Rules as [Rule Rules].
     rewrite Shape in Body.
-    pose proof (group_maps _ _ _ _ _ _ _ _ _ _ _ _ idx Valid Fn Sub Member Reach
-      Body Skip Data Rule) as Group.
+    pose proof (group_maps _ _ _ _ _ _ _ _ _ _ _ _ idx _ _ Valid Fn Sub Member Reach
+      Body Skip Data Rule Block (Sites _ (or_introl eq_refl))) as Group.
     rewrite Shape. change (i :: remaining take ins) with ([i] ++ remaining take ins).
-    rewrite app_assoc. cbn [select_words]. apply (more_reads _ _ _ _ _ _ _ _ Group).
-    eapply (IH _ _ _ (fi :: acc) (after_word root addr cs fi) _); [| | |exact Rules].
+    rewrite app_assoc. cbn [map select_words]. apply (more_reads _ _ _ _ _ _ _ _ _ Group).
+    eapply (IH _ _ _ (fi :: acc) (after_word root addr cs fi) _); [| | |exact Rules|exact Block|].
     + rewrite Body. now rewrite <- !app_assoc.
     + pose proof (Forall_inv_tail All) as More. destruct take; [|exact More].
       destruct ins; [constructor|exact (Forall_inv_tail More)].
     + rewrite (word_tail _ _ _ (Forall_inv_tail All)) in Run. cbn [rev]. rewrite <- app_assoc. exact Run.
+    + intros y Y. apply Sites. now right.
 Qed.
