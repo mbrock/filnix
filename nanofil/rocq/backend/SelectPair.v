@@ -290,3 +290,101 @@ Proof.
   unfold window. rewrite (no_returns _ _ _ Calls),Nat.sub_diag. cbn [find skipn].
   rewrite Code,length_app,Len. unfold pc in *. lia.
 Qed.
+
+(** The two result names survive only in the located store. We check
+    their homes separately because the first result may be wider
+    than the comparison that consumes it. *)
+Definition pair_ok pm rc q k o args half y :=
+  SelectHomes.same_home (pm_home pm q) (HGhost q false) && declares pm q k &&
+  prefix_ok pm rc k o args && source_ok pm rc half y.
+
+Lemma checked_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b xs d t f m fuel
+    half cc suffix n y u op src next jt jf k o args :
+  let lo := layout_of md in let pm := lo_place lo fn in
+  let jump := JBranch (Tmp d) t f in let initial := cursor fn st locals cs b xs jump m fuel in
+  let prefix := rint_op_into rc o k args None "rax" "eax" in
+  let lines := rselected_branch rc cc t f b next in let branch := S (pc + List.length prefix)%nat in
+  let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
+  pair_ok pm rc n k o args half y = true -> unique_labels code = true ->
+  prepared_insts xs = [Let n k o args; Let d W (Cmp cc (int_class half)) [Tmp n;y]] ->
+  cond_code cc = Some suffix -> rhs rc half y = Some (op,src) -> NoDup (map fst (pm_temps pm)) ->
+  In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
+  (forall l, lreachable ge lo initial l -> located_operands lo l) ->
+  placed_at code pc (prefix ++ compare_lines rc half n y None ++ lines) ->
+  (forall j, (pc < j <= branch)%nat -> cut j = false) ->
+  label_pc code (edge_name rc t) = Some jt -> label_pc code (edge_name rc f) = Some jf ->
+  (forall (take : bool) last v, let target := if take then t else f in
+    lreachable ge lo initial (dst target last) -> body pm rc s last v -> inherits st last ->
+    bytes v = bytes u -> mapped v = mapped u ->
+    arm a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
+      (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
+      (if take then jt else jf) (to_next target next)) ->
+  segment FileCall.owned FileCall.result a hs ge lo cut inv c false initial pc u.
+Proof.
+  intros lo pm jump initial prefix lines branch dst Ok Unique Pair Cond Right Names D Hidden Body Typed Here Open T F End.
+  unfold pair_ok in Ok. rewrite !andb_true_iff in Ok. destruct Ok as [[[Ghost N] Check] Y].
+  apply SelectHomes.same_home_eq in Ghost. apply SelectPhi.member_class in N.
+  assert (Width : k = W \/ k = L) by (destruct k; auto; discriminate).
+  destruct (pair_point _ _ _ _ _ _ _ _ _ Width Pair) as (pre & mid & tail & Eq & Before & Mid & Empty).
+  set (cmp := Let d W (Cmp cc (int_class half)) [Tmp n;y]). set (rest := mid ++ cmp::tail).
+  assert (Skip : lreachable ge lo initial (cursor fn st locals cs b (Let n k o args :: rest) jump m fuel)).
+  { unfold initial. rewrite Eq. now apply skip_locations. }
+  destruct (prefix_run a c ge lo initial rc fn st locals cs b rest jump m fuel n u s k o args Check Body eq_refl
+    (Typed _ Skip)) as (value & Eval & Trace).
+  refine (pair_route md c a hs ge cut inv pc rc s fn st locals cs b mid tail d t f m fuel half cc suffix n y u op src next jt jf
+    initial k o args value Skip Unique Mid Empty Cond Right Width Names N Ghost D Hidden Body Eval Trace _ Here Open T F End).
+  intros last v Reach Rep q EqY r Find. subst y.
+  destruct (source_read lo rc s ge fn last locals cs b d W _ [Tmp n;Tmp q] tail jump m fuel v half _ Y
+    (or_intror (or_introl eq_refl)) Rep (Typed _ Reach)) as (p & Loc & _ & Read).
+  unfold locate in Loc. rewrite Find in Loc. now injection Loc as <-.
+Qed.
+
+(** The two arms use the same checks as a branch that fuses only
+    the comparison. The caller supplies those checks so that a new
+    edge schedule can serve both kinds of branch. *)
+Section Check.
+Variable edge : plan_item -> eblock -> Syntax.target -> string -> bool.
+Definition accepts_pair x n eb q k o args cc half y t f :=
+  let pm := allocated_placement (fn x) (lowered x) (context x) in
+  match cond_code cc,rhs (context x) half y with
+  | Some _,Some _ => hidden_result pm (fn_blocks (fn x)) n && pair_ok pm (context x) q k o args half y &&
+      edge x eb t "t" && edge x eb f "f" && no_calls x
+  | _,_ => false end.
+
+Definition fam_pair x := match action x with
+  | Terminator n eb => match eb_jump eb with
+    | EJumpLetCmp q k o args cc W y t f => accepts_pair x n eb q k o args cc true y t f
+    | EJumpLetCmp q k o args cc L y t f => accepts_pair x n eb q k o args cc false y t f
+    | _ => false end
+  | _ => false end.
+
+Lemma pair_form x : fam_pair x = true -> exists n eb q k o args cc half y t f,
+  action x = Terminator n eb /\ eb_jump eb = EJumpLetCmp q k o args cc (int_class half) y t f /\
+  accepts_pair x n eb q k o args cc half y t f = true.
+Proof.
+  unfold fam_pair. destruct (action x) as [| | |n eb|]; try discriminate.
+  destruct (eb_jump eb) as [| |q k o args cc h y t f] eqn:Jump; try discriminate.
+  destruct h; try discriminate; intro Ok; [exists n,eb,q,k,o,args,cc,true|exists n,eb,q,k,o,args,cc,false].
+  all: exists y,t,f; split; [reflexivity|]; split; [exact Jump|exact Ok].
+Qed.
+End Check.
+
+From Nanofil Require IRNotation.
+Import IRNotation.
+
+(** Both functions branch on zero. The first one must use the full
+    pointer address, while the second compares only the masked word. *)
+Definition pointer_branch := [IFunc ir_fn{ "export" "is_null"(P %"p") -> (RClass W) {
+  @"start": %"x" : L = Ptoi %"p"; %"test" : W = (Cmp Eq L) %"x", #0 => br %"test" ? "yes" : "no";
+  @"yes": => ret #1;
+  @"no": => ret #0
+} }].
+Definition mask_branch := [IFunc ir_fn{ "export" "masked"(W %"p") -> (RClass W) {
+  @"start": %"x" : W = And %"p", #7; %"test" : W = (Cmp Eq W) %"x", #0 => br %"test" ? "yes" : "no";
+  @"yes": => ret #1;
+  @"no": => ret #0
+} }].
+
+Example recognized : forall md, md = pointer_branch \/ md = mask_branch ->
+  validated md /\ existsb (fam_pair (fun _ _ _ _ => true)) (items md) = true.
+Proof. intros md [->| ->]; vm_compute; easy. Qed.
