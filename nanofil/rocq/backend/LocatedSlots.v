@@ -5,7 +5,7 @@
     a spilled address or scalar. *)
 
 From Stdlib Require Import List Bool ZArith Lia Sorting.Sorted.
-From Nanofil Require Import Term Maps Syntax Cfg Validate Semantics Dominance.
+From Nanofil Require Import Term Maps Syntax Cfg Validate Semantics Dominance Walk.
 From Backend Require Import OrderNames OrderOperations LivenessNames LivenessCells
   LivenessRounds LivenessSweep LivenessTotal.
 From Backend Require OrderProof CheckGuardProof.
@@ -13,7 +13,8 @@ From Backend Require Import Order Plan Fuse Liveness FrameSlots Abi Layout Regs
   Amd64Layout Amd64Lowering Amd64Survives Amd64StaticUsesLines
   Amd64AllocatedDestination Amd64AllocatedOffsets Amd64AllocatedOverlap
   Amd64AllocatedTouches Amd64AllocatedPoints Amd64AllocatedCoverage
-  Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts.
+  Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts LocatedGraph
+  LocatedStages LocatedFrameDemand LocatedSharedCaps.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -297,7 +298,7 @@ Proof.
   cbn [fst snd] in *. intros E B. injection E as <- <-.
   rewrite (Stable eq_refl _ (traversal_member _ g _ B)),
     (proj2 (equation_spec bs (cfg_succs g) (fb_label b) _ Good)).
-  unfold demand, inputs. rewrite (by_label _ block_gen_kill _ Unique B).
+  unfold LivenessNames.demand, inputs. rewrite (by_label _ block_gen_kill _ Unique B).
   destruct (block_gen_kill b) as [gen kill]. cbn [fst snd].
   unfold names_at at 1. rewrite (by_label _ _ _ Unique B).
   rewrite <- (proj2 (names_out _ _ (fb_label b) (successors (cfg_succs g) (fb_label b))
@@ -462,4 +463,323 @@ Proof.
   - exfalso. exact (root_excludes_payload _ _ _ _ _ _ _ V M (Plain f M) L (slot_context _ _ _ _ C) J D N).
   - exfalso. exact (root_excludes_payload _ _ _ _ _ _ _ V M (Plain f M) L (slot_context _ _ _ _ C) K N D).
   - auto.
+Qed.
+
+(** ## Uses on incoming edges
+
+    A predecessor must keep a value until its jump if the successor
+    needs it on entry or a phi reads it on that edge. The frame
+    solver records the latter uses by successor and then by predecessor. *)
+
+Lemma pair_names (ps : list (name * name)) p n : In (p,n) ps ->
+  let m := fold_left (fun m e => nm_add (fst e) (snd e :: names_at m (fst e)) m) ps nm_empty in
+  In n (names_at m p).
+Proof.
+  enough (forall m, In (p,n) ps \/ In n (names_at m p) ->
+    In n (names_at (fold_left (fun m e => nm_add (fst e) (snd e :: names_at m (fst e)) m) ps m) p))
+    as Add by (intro H; apply Add; now left).
+  induction ps as [|[a x] ps IH]; intros m H; [now destruct H|].
+  cbn [fold_left fst snd]. apply IH. destruct H as [[Eq|Tail]|Old]; [|now left|].
+  - injection Eq as -> ->. right. unfold names_at. rewrite nm_find_add, term_eqb_refl. now left.
+  - right. unfold names_at. rewrite nm_find_add. destruct (name_eqb p a) eqn:E; [|exact Old].
+    apply term_eqb_eq in E. subst a. now right.
+Qed.
+
+Lemma grouped_names (f : name -> list name) xs p : In p xs ->
+  nm_find p (fold_left (fun m a => nm_add a (f a) m) xs nm_empty) = Some (f p).
+Proof.
+  enough (forall m, In p xs \/ nm_find p m = Some (f p) ->
+    nm_find p (fold_left (fun m a => nm_add a (f a) m) xs m) = Some (f p))
+    as Add by (intro H; apply Add; now left).
+  induction xs as [|a xs IH]; intros m H; [now destruct H|].
+  cbn [fold_left]. apply IH. rewrite nm_find_add. destruct (name_eqb p a) eqn:E.
+  - apply term_eqb_eq in E. subst a. now right.
+  - destruct H as [[<-|H]|H]; auto. now rewrite term_eqb_refl in E.
+Qed.
+
+Lemma phi_edge_member b p n d k pairs : In (Phi d k pairs) (fb_phis b) ->
+  lookup p pairs = Some (Tmp n) -> In n (names_at (block_edge_uses b) p).
+Proof.
+  intros PhiDef Read. destruct (lookup_some_in _ _ _ _ Read) as (a & E & Pair).
+  apply term_eqb_eq in E. subst a. unfold block_edge_uses.
+  match goal with |- context[nsort (map fst ?ps)] =>
+    assert (H : In (p,n) ps) end.
+  { apply in_flat_map. exists (Phi d k pairs). split; [exact PhiDef|].
+    apply in_flat_map. exists (p,Tmp n). split; [exact Pair|now left]. }
+  unfold names_at at 1. rewrite (grouped_names (fun a => nsort (names_at _ a)) _ p).
+  - apply names_present. now apply pair_names.
+  - apply names_present. exact (in_map fst _ _ H).
+Qed.
+
+Lemma phi_table bs b : no_dups (map fb_label bs) = true -> In b bs -> fb_phis b <> [] ->
+  nm_find (fb_label b) (phi_edge_uses bs) = Some (block_edge_uses b).
+Proof.
+  unfold phi_edge_uses. generalize (@nm_empty (nmap (list name))).
+  induction bs as [|a bs IH]; intros m Unique B Ph; [contradiction|].
+  cbn [map no_dups] in Unique. apply andb_true_iff in Unique as [Fresh U].
+  cbn [fold_left]. destruct B as [<-|B]; [|now apply IH].
+  destruct (fb_phis a) eqn:A; [contradiction|].
+  apply negb_true_iff in Fresh. clear IH U A Ph.
+  remember (nm_add (fb_label a) (block_edge_uses a) m) as start.
+  assert (Hit : nm_find (fb_label a) start = Some (block_edge_uses a)).
+  { subst start. now rewrite nm_find_add, term_eqb_refl. }
+  clear Heqstart. revert start Hit Fresh. induction bs as [|b bs IH]; intros start Hit Fresh; auto.
+  cbn [map Validate.mem] in Fresh. apply orb_false_iff in Fresh as [Other Tail].
+  cbn [fold_left]. apply IH; [|exact Tail].
+  destruct (fb_phis b); [exact Hit|]. now rewrite nm_find_add, Other.
+Qed.
+
+Lemma frame_exit bs lin lout b n :
+  no_dups (map fb_label bs) = true -> temp_liveness bs = Some (lin,lout) -> In b bs ->
+  coming (phi_edge_uses bs) lin (fb_label b) (jump_succs (fb_jump b)) n ->
+  In n (names_at lout (fb_label b)).
+Proof.
+  intro Unique. unfold temp_liveness. fold (graph_blocks bs).
+  destruct (func_cfg _) as [g|] eqn:Graph; [|discriminate].
+  fold (reached (cfg_rpo g)) (traversal g bs) (inputs bs). rewrite name_rounds.
+  pose proof (sorted_rounds bs (cfg_succs g) (traversal g bs) 40) as Good.
+  destruct (iterate _ _ _) as [m changed]. destruct changed; [discriminate|].
+  cbn [fst snd] in *. intros E B Incoming. injection E as <- <-.
+  unfold names_at at 1. rewrite (by_label _ _ _ Unique B).
+  rewrite (cfg_ok_succs _ _ (proj1 (func_cfg_ok _ _ Graph))).
+  pose (a := mkBlock (fb_label b) [] [] (fb_jump b)).
+  assert (Edge : nm_find (fb_label b) (block_succs (graph_blocks bs)) = Some (jump_succs (fb_jump b))).
+  { apply (block_succs_find _ a).
+    - unfold graph_blocks. now rewrite map_map.
+    - apply in_map_iff. now exists b. }
+  rewrite Edge. apply (proj2 (names_out _ _ _ _ (edges_valid bs) Good)). exact Incoming.
+Qed.
+
+(** ## Demand inside a fused block
+
+    The frame solver scans instructions forward to collect reads that
+    precede a definition. We run the demand argument backwards. At
+    each step the solver has either recorded the read already or has
+    yet to see a definition that could hide it. *)
+
+Definition pending ev n (need : Prop) := In n (ev_gen ev) \/
+  (nm_mem n (ev_defined ev) = false /\ ~ In n (ev_kill ev) /\ need).
+
+Lemma pending_uses ns ev n last : pending ev n (In n ns \/ last) ->
+  pending (fold_left use_event ns ev) n last.
+Proof.
+  revert ev. induction ns as [|a ns IH]; intros ev H.
+  - unfold pending in *. cbn [fold_left In] in *. tauto.
+  - apply IH. unfold use_event, pending in *. cbn [In] in H.
+    destruct (nm_mem a (ev_defined ev)) eqn:E.
+    + destruct H as [G|(Free & Old & [[->|Use]|Tail])]; try tauto. congruence.
+    + cbn [ev_gen ev_defined ev_kill In]. tauto.
+Qed.
+
+Lemma pending_defs {A} (key : A -> name) xs ev n last :
+  pending ev n (last /\ ~ In n (map key xs)) ->
+  pending (fold_left (fun e a => def_event e (key a)) xs ev) n last.
+Proof.
+  revert ev. induction xs as [|a xs IH]; intros ev H.
+  - unfold pending in *. cbn [fold_left] in *. tauto.
+  - apply IH. unfold pending in *. cbn [map In def_event ev_gen ev_defined ev_kill] in *.
+    rewrite nm_mem_add, orb_false_iff. destruct (name_eqb n (key a)) eqn:E; [|tauto].
+    apply term_eqb_eq in E. subst n. tauto.
+Qed.
+
+Lemma pending_body ins ev n jump out :
+  pending ev n (FD ins (In n jump \/ out) n) ->
+  pending (fold_left use_event jump
+    (fold_left (fun e i => fold_left (fun a d => def_event a (fst d))
+      (finst_defs i) (fold_left use_event (finst_uses i) e)) ins ev)) n out.
+Proof.
+  revert ev. induction ins as [|i ins IH]; intros ev H; [now apply pending_uses|].
+  apply IH. apply (pending_defs fst). now apply pending_uses.
+Qed.
+
+Definition end_read lout b n := In n (jump_uses (fb_jump b)) \/ In n (names_at lout (fb_label b)).
+
+Lemma live_before_phis bs lin lout b n : no_dups (map fb_label bs) = true ->
+  temp_liveness bs = Some (lin,lout) -> In b bs ->
+  FD (fb_insts b) (end_read lout b n) n ->
+  ~ In n (map Single.phi_name (fb_phis b)) -> In n (names_at lin (fb_label b)).
+Proof.
+  intros U Live B Need Old. rewrite (frame_equation _ _ _ _ _ U Live B).
+  unfold block_gen_kill. cbn [fst snd]. rewrite !names_present.
+  assert (Initial : pending (mkEvents nm_empty [] []) n
+    (FD (fb_insts b) (end_read lout b n) n /\ ~ In n (map Single.phi_name (fb_phis b)))).
+  { right. unfold nm_mem. cbn [ev_defined ev_kill In]. rewrite nm_find_empty. auto. }
+  apply (pending_defs Single.phi_name) in Initial.
+  assert (Ph : forall ps ev,
+    fold_left (fun e p => match p with Phi d _ _ => def_event e d end) ps ev =
+    fold_left (fun e p => def_event e (Single.phi_name p)) ps ev).
+  { induction ps as [|[d k args] ps IH]; intro ev; [reflexivity|apply IH]. }
+  rewrite Ph. unfold end_read in Initial. apply pending_body in Initial. unfold pending in Initial. tauto.
+Qed.
+
+Lemma past_definition pre rest n last : FD rest last n ->
+  FD (pre ++ rest) last n \/
+  exists left i right, pre = left ++ i :: right /\ In n (map fst (finst_defs i)).
+Proof.
+  intro Need. induction pre as [|i pre IH]; [now left|].
+  destruct IH as [Earlier|(xs & j & ys & E & D)].
+  - destruct (in_dec decide_name n (map fst (finst_defs i))) as [Def|Old].
+    + right. exists [],i,pre. auto.
+    + left. right. auto.
+  - right. exists (i::xs),j,ys. now rewrite E.
+Qed.
+
+Lemma future_read rest n last : FD rest last n ->
+  last \/ exists left i right, rest = left ++ i :: right /\ In n (finst_uses i).
+Proof.
+  induction rest as [|i rest IH]; [now left|]. intros [Use|[Later _]].
+  - right. exists [],i,rest. auto.
+  - destruct (IH Later) as [End|(xs & j & ys & E & U)]; [now left|].
+    right. exists (i::xs),j,ys. now rewrite E.
+Qed.
+
+(** The point after a prefix is the point of its last instruction,
+    or the phi point if the prefix is empty. A demand in the suffix
+    supplies the right endpoint. Looking back through the prefix
+    finds a definition or carries the demand to the block entry. *)
+Theorem suffix_cut bs lin lout b n pre rest :
+  no_dups (map fb_label bs) = true -> temp_liveness bs = Some (lin,lout) -> In b bs ->
+  fb_insts b = pre ++ rest -> FD rest (end_read lout b n) n ->
+  at_cut lin lout b n (Zlength pre).
+Proof.
+  intros U Live B Split Need.
+  assert (Bounds : 0 <= Zlength pre <= exit_delta b).
+  { unfold exit_delta. rewrite Split, !Zlength_correct, length_app. lia. }
+  split; [exact Bounds|]. split.
+  - destruct (past_definition pre _ _ _ Need) as [All|(xs & i & ys & E & Def)].
+    + destruct (in_dec decide_name n (map Single.phi_name (fb_phis b))) as [Ph|Old].
+      * right. exists 0. split; [left; auto|lia].
+      * left. eapply live_before_phis; [exact U|exact Live|exact B|now rewrite Split|exact Old].
+    + right. exists (1 + Zlength xs). split.
+      * right. right. exists xs,i,(ys ++ rest). rewrite Split, E, <- app_assoc. auto.
+      * rewrite E, !Zlength_correct, length_app. cbn [length]. lia.
+  - destruct (future_read _ _ _ Need) as [[Jump|Out]|(xs & i & ys & E & Use)].
+    + right. exists (exit_delta b). split; [right; left; auto|lia].
+    + now left.
+    + right. exists (1 + Zlength (pre ++ xs)). split.
+      * right. right. exists (pre ++ xs),i,ys. rewrite Split, E, app_assoc. auto.
+      * rewrite !Zlength_correct, length_app. lia.
+Qed.
+
+(** ## Following a needed name across blocks
+
+    The IR names a block by its label and an instruction by the
+    suffix that starts there. Fusion preserves the label, so we can
+    use the frame's exit set directly at the end of each IR suffix. *)
+
+Lemma fused_member f bs b : fused_blocks (fn_params f) (fn_blocks f) = Some bs ->
+  In b (fn_blocks f) -> exists fis, fuses f b fis /\
+    In (mkFBlock (b_label b) (b_phis b) fis (b_jump b)) bs.
+Proof.
+  unfold fused_blocks, fuses. intros F B.
+  destruct (all_some_in _ _ _ _ F (in_map prepared_block _ _ B)) as (fb & Eq & Member).
+  cbn [prepared_block b_label b_phis b_insts b_jump] in Eq.
+  destruct (fused_insts _ _ _ _) as [fis|] eqn:E; [|discriminate].
+  injection Eq as <-. exists fis. auto.
+Qed.
+
+Section Frame.
+Context (md : module) (f : func) (pl : plan) (rc : rctx) (bs : list fblock)
+  (lin lout : nmap (list name)) (V : valid md = Some true) (Plain : plain_module md)
+  (Reads : no_dropped_reads md) (M : In (IFunc f) md)
+  (L : lower_function (module_symbols md) f = Some pl)
+  (C : allocated_context (module_symbols md) f pl = Some rc)
+  (F : fused_blocks (fn_params f) (fn_blocks f) = Some bs)
+  (Live : temp_liveness bs = Some (lin,lout)).
+
+Local Lemma source_here b : In b (fn_blocks f) -> source_block md f pl rc bs b.
+Proof. intro B. repeat split; assumption. Qed.
+
+Lemma unique_frame_labels : no_dups (map fb_label bs) = true.
+Proof.
+  rewrite (frame_labels _ _ _ F). destruct (facts _ _ V M) as (a & rest & _ & _ & U & _). exact U.
+Qed.
+
+Definition frame_follows pt n :=
+  match pt with
+  | Snapshot _ _ => True
+  | Enter l from => forall p b target, from = Some p -> find_block p (fn_blocks f) = Some b ->
+      In target (jump_targets (b_jump b)) -> edge_label target = l -> In n (names_at lout p)
+  | Exec l xs j => demand xs (In n (jump_uses j) \/ In n (names_at lout l)) n
+  end.
+
+Lemma predecessor_read l target p pred b n : find_block p (fn_blocks f) = Some pred ->
+  In target (jump_targets (b_jump pred)) -> edge_label target = l ->
+  find_block l (fn_blocks f) = Some b -> keep f pl n ->
+  ((exists d k pairs, In (Phi d k pairs) (b_phis b) /\ lookup p pairs = Some (Tmp n)) \/
+   (frame_follows (Exec l (b_insts b) (b_jump b)) n /\ ~ In n (map Single.phi_name (b_phis b)))) ->
+  In n (names_at lout p).
+Proof.
+  intros Pred Target Dest Find K Use.
+  destruct (find_block_in _ _ _ Pred) as [I E]. destruct (find_block_in _ _ _ Find) as [J G].
+  rewrite <- G in *. subst p. destruct (fused_member _ _ _ F I) as (xs & _ & P).
+  destruct (fused_member _ _ _ F J) as (ys & Fuse & B).
+  apply (frame_exit _ _ _ _ _ unique_frame_labels Live P). exists (b_label b). split.
+  - cbn [fb_jump]. rewrite <- Dest. destruct (b_jump pred); cbn in Target |- *; intuition congruence.
+  - destruct Use as [(d & k & pairs & Def & Read)|[Next Old]].
+    + right. unfold LivenessNames.edge_set.
+      assert (Nonempty : b_phis b <> []) by (intro H; rewrite H in Def; contradiction).
+      pose proof (phi_table _ _ unique_frame_labels B Nonempty) as Table.
+      cbn [fb_label] in Table. rewrite Table. eapply phi_edge_member; [exact Def|exact Read].
+    + left. apply (live_before_phis _ _ _ _ _ unique_frame_labels Live B); [|exact Old].
+      exact (fused_demand _ _ _ _ _ _ _ _ _ V Plain Reads (source_here _ J) Fuse K Next).
+Qed.
+
+Lemma needed_in_frame pt n : keep f pl n -> needed f pt n -> frame_follows pt n.
+Proof.
+  intros K Need. induction Need as [pt n U|l p b d k pairs n Find Def Src| |D pt dst ds n R Path Need IH Old].
+  - destruct pt as [| |l [|i rest] j]; try contradiction; [now left|left; now left].
+  - intros q pred target E P T Lbl. injection E as <-. eapply predecessor_read; eauto 8.
+  - left. right. reflexivity.
+  - specialize (IH K). destruct Path.
+    + exact I.
+    + intros p pred target E P T Lbl. eapply predecessor_read; eauto.
+    + right. auto.
+    + right. inversion R; subst. eapply IH; eauto.
+Qed.
+
+Lemma write_cut dst n d : coexist f dst n d -> keep f pl n -> keep f pl d ->
+  exists b q, In b bs /\ block_point b d q /\ at_cut lin lout b n q.
+Proof.
+  intros (Dom & pt & ds & Ready & Path & Need & Old & Def) N D.
+  pose proof (needed_in_frame _ _ N Need) as Next.
+  destruct Path as [|l from b Find|l i rest j|]; [| | |contradiction].
+  - specialize (Plain f M). apply andb_true_iff in Plain as [No _].
+    apply negb_true_iff in No. inversion Ready; congruence.
+  - destruct (find_block_in _ _ _ Find) as [I E]. subst l.
+    destruct (fused_member _ _ _ F I) as (xs & Fuse & B).
+    eexists. exists 0. split; [exact B|]. split; [left; auto|].
+    apply (suffix_cut _ _ _ _ _ [] xs unique_frame_labels Live B eq_refl).
+    exact (fused_demand _ _ _ _ _ _ _ _ _ V Plain Reads (source_here _ I) Fuse N Next).
+  - inversion Ready as [| |b k xs Find Reach Tail Bound Scope]; subst.
+    pose proof (proj1 (find_block_in _ _ _ Find)) as I.
+    destruct (fused_member _ _ _ F I) as (fis & Fuse & B).
+    assert (Body : b_insts b = firstn k (b_insts b) ++ i :: rest)
+      by (rewrite <- Tail; symmetry; apply firstn_skipn).
+    destruct (fused_write md f pl rc bs b fis _ n d _ _ _ V Plain Reads
+      (source_here _ I) Fuse N D Body Next Old Def) as (pre & fi & post & Eq & Write & Later).
+    eexists. exists (Zlength (pre ++ [fi])). split; [exact B|]. split.
+    + right. right. exists pre,fi,post. split; [exact Eq|]. split; [|now left].
+      rewrite !Zlength_correct, length_app. cbn [length]. lia.
+    + apply (suffix_cut _ _ _ _ _ _ post unique_frame_labels Live B); [|exact Later].
+      rewrite <- app_assoc. exact Eq.
+Qed.
+End Frame.
+
+Theorem frame_writes md : valid md = Some true -> plain_module md -> no_dropped_reads md ->
+  covers_frame_writes md.
+Proof.
+  intros V Plain Reads f pl rc bs lin lout dst n d M L C F Live.
+  exact (write_cut _ _ _ _ _ _ _ V Plain Reads M L C F Live dst n d).
+Qed.
+
+Theorem slots_sound md : valid md = Some true -> plain_module md -> no_dropped_reads md -> slot_aliases md.
+Proof.
+  intros V Plain Reads. exact (slot_aliases_from_cuts _ V Plain (frame_writes _ V Plain Reads)).
+Qed.
+
+Theorem frame_overlap_sound md : valid md = Some true -> plain_module md -> no_dropped_reads md ->
+  frame_overlap md.
+Proof.
+  intros V Plain Reads f pl rc dst n d. exact (coexist_overlap _ _ _ _ _ _ _ V (frame_writes _ V Plain Reads)).
 Qed.
