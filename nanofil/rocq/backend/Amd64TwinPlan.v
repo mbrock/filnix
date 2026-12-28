@@ -18,7 +18,7 @@ Lemma twin_layout x d y side ws :
   frame_of [] patch_params (twin_fblocks x d y side ws) Registers =
     Some (over_frame,over_payload,0).
 Proof.
-  apply (derived_layout x d (twin_guard side y :: map twin_reuse ws)).
+  apply (derived_layout 8 x d (twin_guard side y :: map twin_reuse ws)).
   constructor; [now split|]. induction ws; constructor; [now split|assumption].
 Qed.
 

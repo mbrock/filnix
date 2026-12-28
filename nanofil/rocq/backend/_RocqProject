@@ -856,4 +856,6 @@ Amd64TwinTrials.v
 Amd64ScheduleLayout.v
 Amd64WriteChecks.v
 Amd64WriteSchedule.v
+Amd64WriteFuse.v
+Amd64WritePlan.v
 Extract.v

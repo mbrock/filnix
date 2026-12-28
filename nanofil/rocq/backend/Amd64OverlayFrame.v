@@ -39,14 +39,15 @@ Definition first_points ns :=
 
 (** The first store and pointer addition already force
     both slots. No choice of later instructions can
-    separate the two ranges. *)
-Definition derived_body x d tail := patch_check 8 x :: FPlain (flight d) :: tail.
-Definition derived_blocks x d tail :=
-  [mkFBlock (TAtom "entry") [] (derived_body x d tail) JRetVoid].
+    separate the two ranges. Widening the first check
+    leaves all the same temporaries in use. *)
+Definition derived_body n x d tail := patch_check n x :: FPlain (flight d) :: tail.
+Definition derived_blocks n x d tail :=
+  [mkFBlock (TAtom "entry") [] (derived_body n x d tail) JRetVoid].
 
-Lemma derived_points x d tail lin lout :
+Lemma derived_points n x d tail lin lout :
   exists ns rest,
-    rev' (touch_log patch_params (derived_blocks x d tail) lin lout) = first_points ns ++ rest.
+    rev' (touch_log patch_params (derived_blocks n x d tail) lin lout) = first_points ns ++ rest.
 Proof.
   set (ns := nsubtract (names_at lin (TAtom "entry")) []).
   destruct (touch_extension tail 4 (rev (first_points ns)))
@@ -63,8 +64,8 @@ Proof.
 Qed.
 
 
-Lemma derived_endpoints x d tail lin lout :
-  let ts := touch_log patch_params (derived_blocks x d tail) lin lout in
+Lemma derived_endpoints n x d tail lin lout :
+  let ts := touch_log patch_params (derived_blocks n x d tail) lin lout in
   exists a b c,
     nm_find (TAtom "p") (first_touches false (rev' ts)) = Some 0 /\
     nm_find (TAtom "p") (first_touches true ts) = Some b /\
@@ -72,7 +73,7 @@ Lemma derived_endpoints x d tail lin lout :
     nm_find (TAtom "a") (first_touches true ts) = Some c /\
     0 < a <= 3 /\ 3 <= b.
 Proof.
-  intro ts. destruct (derived_points x d tail lin lout) as (ns & rest & Start). fold ts in Start.
+  intro ts. destruct (derived_points n x d tail lin lout) as (ns & rest & Start). fold ts in Start.
   assert (P : touched (TAtom "p") 3 ts).
   { exists [TAtom "p";TAtom "p"]. split; [|now left].
     apply in_rev. rewrite rev_alt. fold (rev' ts). rewrite Start.
@@ -130,17 +131,17 @@ Proof.
   rewrite (proj2 (Z.ltb_ge _ _) Overlap). reflexivity.
 Qed.
 
-Lemma derived_slots x d tail :
-  temp_slots patch_params (derived_blocks x d tail) [(TAtom "a",P);(TAtom "p",P)] =
+Lemma derived_slots n x d tail :
+  temp_slots patch_params (derived_blocks n x d tail) [(TAtom "a",P);(TAtom "p",P)] =
     Some over_slots.
 Proof.
-  destruct (returning_liveness (TAtom "entry") [] (derived_body x d tail)
+  destruct (returning_liveness (TAtom "entry") [] (derived_body n x d tail)
     JRetVoid eq_refl) as (lin & lout & Live).
-  fold (derived_blocks x d tail) in Live.
-  destruct (derived_endpoints x d tail lin lout) as (a & b & c & P0 & P1 & A0 & A1 & S & E).
+  fold (derived_blocks n x d tail) in Live.
+  destruct (derived_endpoints n x d tail lin lout) as (a & b & c & P0 & P1 & A0 & A1 & S & E).
   unfold temp_slots,temp_ranges. rewrite Live.
   cbn [all_some fst snd].
-  fold (touch_log patch_params (derived_blocks x d tail) lin lout).
+  fold (touch_log patch_params (derived_blocks n x d tail) lin lout).
   rewrite P0,P1,A0,A1.
   exact (f_equal (@Some slots) (overlapping_pointers a b c ltac:(lia))).
 Qed.
@@ -159,13 +160,13 @@ Definition no_new_storage i :=
   finst_defs i = [] /\
   match i with FPlain (LocalAlloc _ _) => False | _ => True end.
 
-Lemma derived_layout x d tail :
+Lemma derived_layout n x d tail :
   Forall no_new_storage tail ->
-  frame_of [] patch_params (derived_blocks x d tail) Registers =
+  frame_of [] patch_params (derived_blocks n x d tail) Registers =
     Some (over_frame,over_payload,0).
 Proof.
   intro Plain.
-  assert (Temps : frame_temps patch_params (derived_blocks x d tail) =
+  assert (Temps : frame_temps patch_params (derived_blocks n x d tail) =
                   [(TAtom "p",P);(TAtom "a",P)]).
   { unfold frame_temps.
     cbn [derived_blocks patch_params map flat_map derived_body patch_check
@@ -174,7 +175,7 @@ Proof.
     { induction Plain as [|i tail [Nil _] _ IH]; [reflexivity|].
       cbn [flat_map]. now rewrite Nil, IH. }
     now rewrite Empty. }
-  unfold frame_of. fold (frame_temps patch_params (derived_blocks x d tail)). rewrite Temps.
+  unfold frame_of. fold (frame_temps patch_params (derived_blocks n x d tail)). rewrite Temps.
   change (sort temp_compare [(TAtom "p",P);(TAtom "a",P)]) with
     ([(TAtom "a",P);(TAtom "p",P)]).
   unfold temp_storage. rewrite derived_slots.
@@ -187,7 +188,7 @@ Lemma over_layout x d fs :
   frame_of [] patch_params (over_fblocks x d fs) Registers =
     Some (over_frame,over_payload,0).
 Proof.
-  apply (derived_layout x d (map field_reuse fs)).
+  apply (derived_layout 8 x d (map field_reuse fs)).
   induction fs; constructor; [now split|assumption].
 Qed.
 
