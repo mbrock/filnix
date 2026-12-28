@@ -1,0 +1,165 @@
+--- a/configure.ac
++++ b/configure.ac
+@@ -21,6 +21,7 @@
+ AC_CONFIG_SRCDIR([libusb/core.c])
+ AC_CONFIG_MACRO_DIR([m4])
+ AC_PROG_CC
++AM_PROG_AS
+ AC_PROG_CXX
+ AC_C_INLINE
+ AM_INIT_AUTOMAKE
+--- a/libusb/Makefile.am
++++ b/libusb/Makefile.am
+@@ -19,7 +19,7 @@
+ OS_DARWIN_SRC = os/darwin_usb.h os/darwin_usb.c
+ OS_HAIKU_SRC = os/haiku_usb.h os/haiku_usb_backend.cpp \
+ 	       os/haiku_pollfs.cpp os/haiku_usb_raw.h os/haiku_usb_raw.cpp
+-OS_LINUX_SRC = os/linux_usbfs.h os/linux_usbfs.c
++OS_LINUX_SRC = os/linux_usbfs.h os/linux_usbfs.c os/linux_filc_ioctl.S
+ OS_EMSCRIPTEN_SRC = os/emscripten_webusb.cpp
+ OS_NETBSD_SRC = os/netbsd_usb.c
+ OS_NULL_SRC = os/null_usb.c
+--- /dev/null
++++ b/libusb/os/linux_filc_ioctl.S
+@@ -0,0 +1,20 @@
++/* long libusb_filc_raw_ioctl(long fd, unsigned long request, void *arg)
++ * Returns the kernel's result: -errno on failure. */
++	.text
++	.globl	libusb_filc_raw_ioctl
++	.hidden	libusb_filc_raw_ioctl
++	.type	libusb_filc_raw_ioctl, @function
++libusb_filc_raw_ioctl:
++#if defined(__x86_64__)
++	movl	$16, %eax	/* the arguments are already in place */
++	syscall
++	ret
++#elif defined(__aarch64__)
++	mov	x8, #29
++	svc	#0
++	ret
++#else
++#error "unsupported architecture"
++#endif
++	.size	libusb_filc_raw_ioctl, .-libusb_filc_raw_ioctl
++	.section	.note.GNU-stack,"",@progbits
+--- a/libusb/os/linux_usbfs.c
++++ b/libusb/os/linux_usbfs.c
+@@ -32,6 +32,7 @@
+ #include <fcntl.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <stdfil.h>
+ #include <sys/ioctl.h>
+ #include <sys/mman.h>
+ #include <sys/utsname.h>
+@@ -1915,6 +1916,65 @@
+ 	free(priv->sysfs_dir);
+ }
+ 
++/* usbfs keeps the address of a submitted URB: it writes the results there when
++ * the URB is reaped, returns that address, and finds the URB to discard by it.
++ * Fil-C's ioctl() passes the kernel a temporary copy of the argument, so the
++ * results were lost and the address was the copy's. Make these ioctls with the
++ * URB's own address instead (libusb_filc_raw_ioctl is in
++ * linux_filc_ioctl.S). */
++
++/* Turns the address of a reaped URB back into its pointer. Holds submitted
++ * URBs until they are freed. */
++static zexact_ptrtable *submitted_urbs;
++
++__attribute__((constructor)) static void init_submitted_urbs(void)
++{
++	submitted_urbs = zexact_ptrtable_new();
++}
++
++static int urb_ioctl(int fd, unsigned long request, void *arg)
++{
++	long r = (long)zunsafe_call("libusb_filc_raw_ioctl", (long)fd, request, arg);
++
++	if (r < 0) {
++		errno = (int)-r;
++		return -1;
++	}
++	return (int)r;
++}
++
++static int submit_urb(int fd, struct usbfs_urb *urb)
++{
++	/* The kernel writes to these unchecked. */
++	zcheck(urb, sizeof(*urb));
++	if (urb->type == USBFS_URB_TYPE_ISO) {
++		size_t length = 0;
++		int i;
++
++		zcheck(urb, sizeof(*urb) +
++			(size_t)urb->number_of_packets * sizeof(urb->iso_frame_desc[0]));
++		for (i = 0; i < urb->number_of_packets; i++)
++			length += urb->iso_frame_desc[i].length;
++		zcheck(urb->buffer, length);
++	} else {
++		zcheck(urb->buffer, (size_t)urb->buffer_length);
++	}
++
++	/* Before the ioctl, as another thread may reap it at once. */
++	zexact_ptrtable_encode(submitted_urbs, urb);
++	return urb_ioctl(fd, IOCTL_USBFS_SUBMITURB, urb);
++}
++
++static int reap_urb(int fd, struct usbfs_urb **urb)
++{
++	size_t address = 0;
++	int r = urb_ioctl(fd, IOCTL_USBFS_REAPURBNDELAY, &address);
++
++	if (r == 0)
++		*urb = zexact_ptrtable_decode(submitted_urbs, address);
++	return r;
++}
++
+ /* URBs are discarded in reverse order of submission to avoid races. */
+ static int discard_urbs(struct usbi_transfer *itransfer, int first, int last_plus_one)
+ {
+@@ -1932,7 +1992,7 @@
+ 		else
+ 			urb = &tpriv->urbs[i];
+ 
+-		if (ioctl(hpriv->fd, IOCTL_USBFS_DISCARDURB, urb) == 0)
++		if (urb_ioctl(hpriv->fd, IOCTL_USBFS_DISCARDURB, urb) == 0)
+ 			continue;
+ 
+ 		if (errno == EINVAL) {
+@@ -2080,7 +2140,7 @@
+ 		    (transfer->flags & LIBUSB_TRANSFER_ADD_ZERO_PACKET))
+ 			urb->flags |= USBFS_URB_ZERO_PACKET;
+ 
+-		r = ioctl(hpriv->fd, IOCTL_USBFS_SUBMITURB, urb);
++		r = submit_urb(hpriv->fd, urb);
+ 		if (r == 0)
+ 			continue;
+ 
+@@ -2231,7 +2291,7 @@
+ 
+ 	/* submit URBs */
+ 	for (i = 0; i < num_urbs; i++) {
+-		int r = ioctl(hpriv->fd, IOCTL_USBFS_SUBMITURB, urbs[i]);
++		int r = submit_urb(hpriv->fd, urbs[i]);
+ 
+ 		if (r == 0)
+ 			continue;
+@@ -2311,7 +2371,7 @@
+ 	urb->buffer = transfer->buffer;
+ 	urb->buffer_length = transfer->length;
+ 
+-	r = ioctl(hpriv->fd, IOCTL_USBFS_SUBMITURB, urb);
++	r = submit_urb(hpriv->fd, urb);
+ 	if (r < 0) {
+ 		free(urb);
+ 		tpriv->urbs = NULL;
+@@ -2725,7 +2785,7 @@
+ 	struct usbi_transfer *itransfer;
+ 	struct libusb_transfer *transfer;
+ 
+-	r = ioctl(hpriv->fd, IOCTL_USBFS_REAPURBNDELAY, &urb);
++	r = reap_urb(hpriv->fd, &urb);
+ 	if (r < 0) {
+ 		if (errno == EAGAIN)
+ 			return 1;

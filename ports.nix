@@ -1738,6 +1738,18 @@ in
     (removeMakeFlag "ZLIB_NG=1")
   ])
 
+  # usbfs keeps the address of a submitted URB until it is reaped, but Fil-C's
+  # ioctl() passes a temporary copy, so the first transfer of any libusb
+  # program trapped (pcscd's ccid driver, for one). The patch makes those ioctls
+  # from an assembly stub, which zunsafe_call needs -yolo-assembler for.
+  # Named, because its pname is libusb.
+  {
+    libusb1 = for pkgs.libusb1 [
+      (patch ./patches/libusb-usbfs-urb-address.patch)
+      (addCFlag "-yolo-assembler")
+    ];
+  }
+
   (for pkgs.nghttp2 [
     (src "1.71.0" "sha256-wPVRIdiGUOS5InrsKM669mTSQXymD+cL4PjTiCn1IRY=" (
       v:
