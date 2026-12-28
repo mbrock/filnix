@@ -1114,9 +1114,11 @@ LocatedPrepare.v
 LocatedFuse.v
 LocatedAbi.v
 LocatedTransfer.v
+LocatedFrameDemand.v
 DroppedLimit.v
 LocatedGhost.v
 Gimso.v
 LocatedSelectExample.v
 LocatedSlots.v
+LocatedCoverage.v
 Extract.v
