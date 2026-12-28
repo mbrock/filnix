@@ -1929,11 +1929,13 @@ local_address(_, _, _, A, P) -->
 % inst//4, for tmp(D) =K Op Args with Op of Kind. Integer instructions go
 % to amd64:compute_op//5; the pointer ones are by K, or (copy at p) by
 % the operand.
-kind_inst(Kind,K,Op,Args,D,_,_,Ctx) -->
-    { x87_op(Kind, K, Op) }, !, x87_inst(Op, K, Args, D, Ctx).
+kind_inst(Kind,K,Op,Args,D,I,B,Ctx) -->
+    { x87_op(Kind, K, Op) }, !, x87_inst(Op, K, Args, D, Ctx, B, I).
 kind_inst(float_convert,K,Op,Args,D,_,_,Ctx) --> integer_inst(Op,K,Args,D,Ctx).
-kind_inst(float_to_int,K,Op,Args,D,_,_,Ctx) --> integer_inst(Op,K,Args,D,Ctx).
-kind_inst(int_to_float,K,Op,Args,D,_,_,Ctx) --> integer_inst(Op,K,Args,D,Ctx).
+kind_inst(Kind,K,Op,[X],D,I,B,Ctx) -->
+    { memberchk(Kind, [float_to_int, int_to_float]), ctx_fn(Ctx, Fn),
+      local_label(Ctx, B, I, small, Small), local_label(Ctx, B, I, converted, Done) },
+    convert_op(Op, K, X, Fn, Small, Done), reg_slot_store(rax, tmp(D), Ctx).
 kind_inst(cast,K,Op,Args,D,_,_,Ctx) --> integer_inst(Op,K,Args,D,Ctx).
 kind_inst(additive, K, Op, Args, D, _, _, Ctx) -->
     additive_inst(K, Op, Args, D, Ctx).
@@ -2082,60 +2084,61 @@ x87_op(cmp, _, cmp(_, x)).
 x87_op(float_convert, _, truncx).
 x87_op(float_to_int, _, Op) :- memberchk(Op, [xtosi, xtoui]).
 
-% x87_inst(+Op, +K, +Args, +D, +Ctx)//: tmp(D) =K Op Args, with x87.
+% x87_inst(+Op, +K, +Args, +D, +Ctx, +Block, +Index)//: tmp(D) =K Op Args, with x87.
 % Operands go in reverse, so %st is the first and %st(1) the second.
-x87_inst(Op, x, [A, B], D, Ctx) -->
+x87_inst(Op, x, [A, B], D, Ctx, _, _) -->
     { memberchk(Op-I, [add-fadd, sub-fsub, mul-fmul, div-fdiv]) }, !,
     x87_push(B, Ctx), x87_push(A, Ctx),
     [ins(I, none, [reg('st(1)'), reg(st)])],
     x87_pop(D, Ctx), [ins(fstp, none, [reg('st(0)')])].
-x87_inst(neg, x, [A], D, Ctx) --> !,
+x87_inst(neg, x, [A], D, Ctx, _, _) --> !,
     x87_push(A, Ctx), [ins(fchs, none, [])], x87_pop(D, Ctx).
-x87_inst(sqrt, x, [A], D, Ctx) --> !,
+x87_inst(sqrt, x, [A], D, Ctx, _, _) --> !,
     x87_push(A, Ctx), [ins(fsqrt, none, [])], x87_pop(D, Ctx).
-x87_inst(copy, x, [A], D, Ctx) --> !,
+x87_inst(copy, x, [A], D, Ctx, _, _) --> !,
     x87_push(A, Ctx), x87_pop(D, Ctx).
-x87_inst(cmp(Cond, x), w, [A, B], D, Ctx) --> !,
+x87_inst(cmp(Cond, x), w, [A, B], D, Ctx, _, _) --> !,
     x87_push(B, Ctx), x87_push(A, Ctx),
     [ins(fucomip, none, [reg('st(1)'), reg(st)]),
      ins(fstp, none, [reg('st(0)')])],
     float_condition(Cond),
     [ins(movzb, l, [reg(al), reg(eax)])],
     reg_slot_store(rax, tmp(D), Ctx).
-x87_inst(ext(F), x, [A], D, Ctx) --> !,
+x87_inst(ext(F), x, [A], D, Ctx, _, _) --> !,
     x87_push_float(F, A, Ctx), x87_pop(D, Ctx).
-x87_inst(truncx, K, [A], D, Ctx) --> !,
+x87_inst(truncx, K, [A], D, Ctx, _, _) --> !,
     { x87_suffix(K, S, Mov), ( Mov == l -> R = eax ; R = rax ) },
     x87_push(A, Ctx),
     [ins(fstp, S, [mem(-8, rsp)]), ins(mov, Mov, [mem(-8, rsp), reg(R)])],
     reg_slot_store(rax, tmp(D), Ctx).
-x87_inst(xtosi, K, [A], D, Ctx) --> !,
+x87_inst(xtosi, K, [A], D, Ctx, _, _) --> !,
     x87_push(A, Ctx), x87_fisttp(K, D, Ctx).
-x87_inst(xtoui, w, [A], D, Ctx) --> !,
+x87_inst(xtoui, w, [A], D, Ctx, _, _) --> !,
     x87_push(A, Ctx), x87_fisttp(w, D, Ctx).
 % Above 2^63, subtract 2^63, convert, and restore bit 63, as SSE2's
-% unsigned qword conversion does (amd64:float_integer//4).
-x87_inst(xtoui, l, [A], D, Ctx) --> !,
+% unsigned qword conversion does (amd64:float_integer//6).
+x87_inst(xtoui, l, [A], D, Ctx, B, I) --> !,
+    { local_label(Ctx, B, I, small, Small), local_label(Ctx, B, I, converted, Done) },
     x87_push(A, Ctx),
     [ins(mov, l, [imm(1593835520), mem(-12, rsp)]),
      ins(fld, s, [mem(-12, rsp)]),
      ins(fucomip, none, [reg('st(1)'), reg(st)]),
-     ins(ja, none, [sym('1f')]),
+     ins(ja, none, [sym(Small)]),
      ins(fsub, s, [mem(-12, rsp)]),
      ins(fisttp, ll, [mem(-8, rsp)]),
      ins(mov, q, [mem(-8, rsp), reg(rax)]),
      ins(btc, q, [imm(63), reg(rax)]),
-     ins(jmp, none, [sym('2f')]),
-     label('1'),
+     ins(jmp, none, [sym(Done)]),
+     label(Small),
      ins(fisttp, ll, [mem(-8, rsp)]),
      ins(mov, q, [mem(-8, rsp), reg(rax)]),
-     label('2')],
+     label(Done)],
     reg_slot_store(rax, tmp(D), Ctx).
-x87_inst(Op, x, [A], D, Ctx) -->
+x87_inst(Op, x, [A], D, Ctx, B, I) -->
     { memberchk(Op, [swtof, uwtof, sltof, ultof]), ctx_fn(Ctx, Fn) },
     x87_int_source(Op, A, Fn),
     [ins(mov, q, [reg(rax), mem(-8, rsp)]), ins(fild, ll, [mem(-8, rsp)])],
-    x87_unsigned_fix(Op),
+    x87_unsigned_fix(Op, Ctx, B, I),
     x87_pop(D, Ctx).
 
 % The integer operand in %rax, extended to 64 bits as Op reads it.
@@ -2146,11 +2149,12 @@ x87_int_source(ultof, A, Fn) --> load(A, l, a, Fn).
 
 % fildll read an unsigned l with bit 63 set as negative: add 2^64,
 % exactly, since the 64-bit significand holds every such sum.
-x87_unsigned_fix(ultof) --> !,
-    [ins(test, q, [reg(rax), reg(rax)]), ins(jns, none, [sym('1f')]),
+x87_unsigned_fix(ultof, Ctx, B, I) --> !,
+    { local_label(Ctx, B, I, small, Small) },
+    [ins(test, q, [reg(rax), reg(rax)]), ins(jns, none, [sym(Small)]),
      ins(mov, l, [imm(1602224128), mem(-12, rsp)]),
-     ins(fadd, s, [mem(-12, rsp)]), label('1')].
-x87_unsigned_fix(_) --> [].
+     ins(fadd, s, [mem(-12, rsp)]), label(Small)].
+x87_unsigned_fix(_, _, _, _) --> [].
 
 % Truncate %st toward zero into tmp(D) of class K and pop it.
 x87_fisttp(K, D, Ctx) -->

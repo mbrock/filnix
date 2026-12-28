@@ -2444,7 +2444,7 @@ Definition rdivision (rc : rctx) (sg : signedness) (rem_flag : bool) (k : class)
 Definition rfloat_load (rc : rctx) (v : value) (k : class) (x : string) : list line :=
   if sse_class k then rload rc v k "a" ++ to_xmm k "a" x else todo "float class".
 
-Definition rfloat_op (rc : rctx) (o : op) (k : class) (args : list value) : list line :=
+Definition rfloat_op (site : string -> string) (rc : rctx) (o : op) (k : class) (args : list value) : list line :=
   let cx := rc_cx rc in
   match o, args with
   | (Add | Sub | Mul | Div), [x; y] =>
@@ -2495,13 +2495,13 @@ Definition rfloat_op (rc : rctx) (o : op) (k : class) (args : list value) : list
       end
   | Cast, [x] => rload rc x k "a"
   | FloatToInt f sg, [x] =>
-      if sse_class f then rfloat_load rc x f "xmm0" ++ float_integer cx sg f k
+      if sse_class f then rfloat_load rc x f "xmm0" ++ float_integer site cx sg f k
       else todo "float op"
   | IntToFloat ik sg, [x] =>
       match ik with
       | W | L =>
           if sse_class k
-          then rload rc x ik "a" ++ integer_float sg ik k ++ from_xmm k "xmm0" "a"
+          then rload rc x ik "a" ++ integer_float site sg ik k ++ from_xmm k "xmm0" "a"
           else todo "float class"
       | _ => todo "float op"
       end
@@ -2530,7 +2530,7 @@ Definition rx87_int_source (rc : rctx) (o : op) (a : value) : list line :=
   | _ => todo "x87 integer source"
   end.
 
-Definition rx87_inst (rc : rctx) (o : op) (k : class) (args : list value) (d : name)
+Definition rx87_inst (site : string -> string) (rc : rctx) (o : op) (k : class) (args : list value) (d : name)
   : list line :=
   let cx := rc_cx rc in
   match o, k, args with
@@ -2568,21 +2568,21 @@ Definition rx87_inst (rc : rctx) (o : op) (k : class) (args : list value) (d : n
       ++ [ins "mov" "l" [imm single_two63; mem (-12) "rsp"];
           ins "fld" "s" [mem (-12) "rsp"];
           ins0 "fucomip" [reg "st(1)"; reg "st"];
-          ins0 "ja" [sym "1f"];
+          ins0 "ja" [sym (site "small")];
           ins "fsub" "s" [mem (-12) "rsp"];
           ins "fisttp" "ll" [mem (-8) "rsp"];
           ins "mov" "q" [mem (-8) "rsp"; reg "rax"];
           ins "btc" "q" [imm sixty_three; reg "rax"];
-          ins0 "jmp" [sym "2f"];
-          label "1";
+          ins0 "jmp" [sym (site "converted")];
+          label (site "small");
           ins "fisttp" "ll" [mem (-8) "rsp"];
           ins "mov" "q" [mem (-8) "rsp"; reg "rax"];
-          label "2"]
+          label (site "converted")]
       ++ rstore_key rc "rax" (KTmp d)
   | IntToFloat (W | L) _, Extended, [a] =>
       rx87_int_source rc o a
       ++ [ins "mov" "q" [reg "rax"; mem (-8) "rsp"]; ins "fild" "ll" [mem (-8) "rsp"]]
-      ++ x87_unsigned_fix o
+      ++ x87_unsigned_fix site o
       ++ x87_pop cx d
   | _, _, _ => todo "x87 op"
   end.
@@ -2616,7 +2616,7 @@ Definition rint_op_into (rc : rctx) (o : op) (k : class) (args : list value)
       | Ext t, [x] => rext_into rc t k x dst64 dst32
       | Cmp c ck, [x; y] =>
           if sse_class ck then
-            rfloat_op rc o k args
+            rfloat_op (fun tag => tag) rc o k args
             ++ (if String.eqb dst64 "rax" then [] else [ins "mov" "l" [reg "eax"; reg dst32]])
           else
             match cond_code c with
@@ -2670,8 +2670,9 @@ Definition rspan_test_lines (rc : rctx) (b : name) (index : string) (lo hi : Z)
 Definition rlet_lines (rc : rctx) (b : name) (index : string) (d : name) (k : class)
                       (o : op) (args : list value) : list line :=
   let cx := rc_cx rc in
-  if x87_op o k then rx87_inst rc o k args d
-  else if float_compute o k then rfloat_op rc o k args ++ rstore_key rc "rax" (KTmp d)
+  let site := local_label cx b index in
+  if x87_op o k then rx87_inst site rc o k args d
+  else if float_compute o k then rfloat_op site rc o k args ++ rstore_key rc "rax" (KTmp d)
   else
     match o with
     | Alloc align =>

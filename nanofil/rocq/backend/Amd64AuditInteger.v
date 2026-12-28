@@ -154,8 +154,8 @@ Proof. vm_compute. repeat split. Qed.
 Definition select_test := ins "test" "l" [reg "edx";reg "edx"].
 Definition select_move := ins "cmovne" "q" [reg "rcx";reg "rax"].
 
-Lemma stack_select cx k c x y :
-  EmitOps.compute_op cx Syntax.Select k [c;x;y] =
+Lemma stack_select site cx k c x y :
+  EmitOps.compute_at site cx Syntax.Select k [c;x;y] =
   load cx y k "a" ++ load cx x k "c" ++ load cx c Syntax.W "d" ++
   [select_test;select_move].
 Proof. reflexivity. Qed.

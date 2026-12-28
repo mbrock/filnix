@@ -99,8 +99,9 @@ Qed.
 Definition module_names md :=
   let sy := module_symbols md in flat_map (item_names sy) md ++ thunk_names sy md.
 
-(** We use the same name map as the assembler model. Numeric labels
-    never enter the list because jumps resolve them by direction. *)
+(** The assembler model checks every symbolic label by spelling.
+    [block_names] includes both branches of an unsigned conversion
+    through the lines that [reinst_lines] emits. *)
 Definition names_apart md := unique_labels (map label (module_names md)).
 
 Theorem names_exact md outputs : force_pieces (module_code_allocated md) = Some outputs ->

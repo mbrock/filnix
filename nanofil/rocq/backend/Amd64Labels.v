@@ -22,8 +22,8 @@ Local Open Scope Z_scope.
 
     The execution model resolves jumps by the spelling of the
     symbolic label. We use a [[name-map|name map]] to collect those
-    spellings in one walk over the lines, ignoring numeric labels
-    just as [seek] does. *)
+    spellings in one walk over the lines. A string of digits also
+    counts as a name when the emitter represents it with [LSym]. *)
 
 Fixpoint fresh_labels (seen : nmap unit) (xs : list line) : bool :=
   match xs with

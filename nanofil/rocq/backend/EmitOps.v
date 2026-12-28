@@ -404,12 +404,12 @@ Definition single_two63 : Z := 1593835520.
 Definition double_two63 : Z := 4890909195324358656.
 Definition sixty_three : Z := 63.
 
-(** As `float_integer//4`: the float of the class f in `%xmm0` to an
-    integer of the class k in `%rax`, signed or unsigned by sg. An
+(** The compiler converts the float in `%xmm0` to an integer in `%rax`.
+    Each instruction names its own direct path and continuation. An
     unsigned `w` is the low half of the signed `l`. SSE2 has no
     unsigned `l` conversion: a float of 2^63 or more has 2^63
     subtracted, is converted, and gets bit 63 back. *)
-Definition float_integer (cx : ctx) (sg : signedness) (f k : class) : list line :=
+Definition float_integer (site : string -> string) (cx : ctx) (sg : signedness) (f k : class) : list line :=
   match sg, k with
   | Signed, _ => truncate_float f k
   | Unsigned, W => truncate_float f L ++ [ins "mov" "l" [reg "eax"; reg "eax"]]
@@ -419,13 +419,13 @@ Definition float_integer (cx : ctx) (sg : signedness) (f k : class) : list line 
           let bits := match f with Single => single_two63 | _ => double_two63 end in
           float_load cx (Const bits) f "xmm1"
           ++ [ins0 cmp [reg "xmm1"; reg "xmm0"];
-              ins0 "jb" [sym "1f"];
+              ins0 "jb" [sym (site "small")];
               ins "sub" s [reg "xmm1"; reg "xmm0"]]
           ++ truncate_float f L
           ++ [ins "btc" "q" [imm sixty_three; reg "rax"];
-              ins0 "jmp" [sym "2f"];
-              label "1"]
-          ++ truncate_float f L ++ [label "2"]
+              ins0 "jmp" [sym (site "converted")];
+              label (site "small")]
+          ++ truncate_float f L ++ [label (site "converted")]
       | _, _ => todo "float class"
       end
   | Unsigned, _ => todo "unsigned conversion class"
@@ -440,12 +440,11 @@ Definition convert_integer (k f : class) : list line :=
   | _, _ => todo "convert class"
   end.
 
-(** As `integer_float//3`: the integer of the class k in `%rax`,
-    signed or unsigned by sg, to the nearest float of the class f in
+(** The compiler rounds the integer in `%rax` to the nearest float in
     `%xmm0`. An unsigned `w` converts as the `l` it is. An unsigned
     `l` with bit 63 set is halved, keeping its low bit as a sticky
     bit, converted and doubled, which rounds correctly. *)
-Definition integer_float (sg : signedness) (k f : class) : list line :=
+Definition integer_float (site : string -> string) (sg : signedness) (k f : class) : list line :=
   match sg, k with
   | Signed, _ => convert_integer k f
   | Unsigned, W => convert_integer L f
@@ -453,16 +452,16 @@ Definition integer_float (sg : signedness) (k f : class) : list line :=
       match float_suffix f with
       | Some s =>
           [ins "test" "q" [reg "rax"; reg "rax"];
-           ins0 "jns" [sym "1f"];
+           ins0 "jns" [sym (site "small")];
            ins "mov" "q" [reg "rax"; reg "rcx"];
            ins "and" "l" [imm 1; reg "ecx"];
            ins "shr" "q" [imm 1; reg "rax"];
            ins "or" "q" [reg "rcx"; reg "rax"]]
           ++ convert_integer L f
           ++ [ins "add" s [reg "xmm0"; reg "xmm0"];
-              ins0 "jmp" [sym "2f"];
-              label "1"]
-          ++ convert_integer L f ++ [label "2"]
+              ins0 "jmp" [sym (site "converted")];
+              label (site "small")]
+          ++ convert_integer L f ++ [label (site "converted")]
       | None => todo "float class"
       end
   | Unsigned, _ => todo "unsigned conversion class"
@@ -481,7 +480,7 @@ Definition integer_float (sg : signedness) (k f : class) : list line :=
     - A cast is its operand's bits, read at the class k.
     - A float becomes an integer by [float_integer] and an integer
       a float by [integer_float]. *)
-Definition float_op (cx : ctx) (o : op) (k : class) (args : list value) : list line :=
+Definition float_op (site : string -> string) (cx : ctx) (o : op) (k : class) (args : list value) : list line :=
   match o, args with
   | (Add | Sub | Mul | Div), [x; y] =>
       match float_arith o, float_suffix k with
@@ -531,13 +530,13 @@ Definition float_op (cx : ctx) (o : op) (k : class) (args : list value) : list l
       end
   | Cast, [x] => load cx x k "a"
   | FloatToInt f sg, [x] =>
-      if sse_class f then float_load cx x f "xmm0" ++ float_integer cx sg f k
+      if sse_class f then float_load cx x f "xmm0" ++ float_integer site cx sg f k
       else todo "float op"
   | IntToFloat ik sg, [x] =>
       match ik with
       | W | L =>
           if sse_class k
-          then load cx x ik "a" ++ integer_float sg ik k ++ from_xmm k "xmm0" "a"
+          then load cx x ik "a" ++ integer_float site sg ik k ++ from_xmm k "xmm0" "a"
           else todo "float class"
       | _ => todo "float op"
       end
@@ -551,8 +550,8 @@ Definition float_op (cx : ctx) (o : op) (k : class) (args : list value) : list l
     op ([float_compute]) is [float_op]'s; the others are the integer
     clauses, one each. The `load(Type)` clause has no op here: it is
     [load_insn] after the load of the address into `%rax`. *)
-Definition compute_op (cx : ctx) (o : op) (k : class) (args : list value) : list line :=
-  if float_compute o k then float_op cx o k args
+Definition compute_at (site : string -> string) (cx : ctx) (o : op) (k : class) (args : list value) : list line :=
+  if float_compute o k then float_op site cx o k args
   else
     match o, args with
     | Copy, [x] => load cx x k "a"
@@ -669,16 +668,16 @@ Definition x87_int_source (cx : ctx) (o : op) (a : value) : list line :=
 (** 2^64 as the bits of an `s`. *)
 Definition single_two64 : Z := 1602224128.
 
-(** As `x87_unsigned_fix//1`: `fildll` read an unsigned `l` with bit
-    63 set as negative; `ultof` adds 2^64 to it, exactly. *)
-Definition x87_unsigned_fix (o : op) : list line :=
+(** The instruction `fildll` reads an unsigned `l` with bit 63 set as
+    negative. The conversion adds 2^64 to it exactly. *)
+Definition x87_unsigned_fix (site : string -> string) (o : op) : list line :=
   match o with
   | IntToFloat L Unsigned =>
       [ins "test" "q" [reg "rax"; reg "rax"];
-       ins0 "jns" [sym "1f"];
+       ins0 "jns" [sym (site "small")];
        ins "mov" "l" [imm single_two64; mem (-12) "rsp"];
        ins "fadd" "s" [mem (-12) "rsp"];
-       label "1"]
+       label (site "small")]
   | _ => []
   end.
 
@@ -692,8 +691,8 @@ Definition x87_arith (o : op) : option string :=
   | _ => None
   end.
 
-(** As `x87_inst//5`: the code of the temporary d as the op o at the
-    class k on args, with x87. Operands are pushed in reverse, so
+(** The x87 instructions compute the value of the temporary.
+    The compiler pushes operands in reverse order, so
     `%st` is the first and `%st(1)` the second.
 
     - Arithmetic, a negation, a square root and a copy leave an `x`
@@ -705,7 +704,7 @@ Definition x87_arith (o : op) : option string :=
       `l` of 2^63 or more has 2^63 subtracted and bit 63 restored.
     - `swtof`, `uwtof`, `sltof` and `ultof` at `x` load the integer
       as 64 bits. *)
-Definition x87_inst (cx : ctx) (o : op) (k : class) (args : list value) (d : name)
+Definition x87_at (site : string -> string) (cx : ctx) (o : op) (k : class) (args : list value) (d : name)
   : list line :=
   match o, k, args with
   | (Add | Sub | Mul | Div), Extended, [a; b] =>
@@ -742,30 +741,32 @@ Definition x87_inst (cx : ctx) (o : op) (k : class) (args : list value) (d : nam
       ++ [ins "mov" "l" [imm single_two63; mem (-12) "rsp"];
           ins "fld" "s" [mem (-12) "rsp"];
           ins0 "fucomip" [reg "st(1)"; reg "st"];
-          ins0 "ja" [sym "1f"];
+          ins0 "ja" [sym (site "small")];
           ins "fsub" "s" [mem (-12) "rsp"];
           ins "fisttp" "ll" [mem (-8) "rsp"];
           ins "mov" "q" [mem (-8) "rsp"; reg "rax"];
           ins "btc" "q" [imm sixty_three; reg "rax"];
-          ins0 "jmp" [sym "2f"];
-          label "1";
+          ins0 "jmp" [sym (site "converted")];
+          label (site "small");
           ins "fisttp" "ll" [mem (-8) "rsp"];
           ins "mov" "q" [mem (-8) "rsp"; reg "rax"];
-          label "2"]
+          label (site "converted")]
       ++ slot_store cx "rax" (KTmp d)
   | IntToFloat (W | L) _, Extended, [a] =>
       x87_int_source cx o a
       ++ [ins "mov" "q" [reg "rax"; mem (-8) "rsp"]; ins "fild" "ll" [mem (-8) "rsp"]]
-      ++ x87_unsigned_fix o
+      ++ x87_unsigned_fix site o
       ++ x87_pop cx d
   | _, _, _ => todo "x87 op"
   end.
 
 (** ## Examples
 
-    Each states that a definition gives the very lines the Prolog
-    compiler gave. The lines are copied from its output, not from the
-    code above. *)
+    Each example checks the instructions for one operation. We use
+    the label tags themselves as names because each listing stands alone. *)
+
+Definition compute_op := compute_at (fun tag => tag).
+Definition x87_inst := x87_at (fun tag => tag).
 
 (** The temporary of the name s. *)
 Definition ex_tmp (s : string) : value := Tmp (TAtom s).
@@ -1633,10 +1634,10 @@ Example flt_t40 :
   compute_op flt_cx (FloatToInt Single Unsigned) L [ex_tmp "a"]
   = [ins "mov" "l" [mem (-32) "rbp"; reg "eax"]; ins0 "movd" [reg "eax"; reg "xmm0"];
      ins "mov" "l" [imm 1593835520; reg "eax"]; ins0 "movd" [reg "eax"; reg "xmm1"];
-     ins0 "ucomiss" [reg "xmm1"; reg "xmm0"]; ins0 "jb" [sym "1f"];
+     ins0 "ucomiss" [reg "xmm1"; reg "xmm0"]; ins0 "jb" [sym "small"];
      ins "sub" "ss" [reg "xmm1"; reg "xmm0"]; ins "cvttss2si" "q" [reg "xmm0"; reg "rax"];
-     ins "btc" "q" [imm 63; reg "rax"]; ins0 "jmp" [sym "2f"]; label "1";
-     ins "cvttss2si" "q" [reg "xmm0"; reg "rax"]; label "2"].
+     ins "btc" "q" [imm 63; reg "rax"]; ins0 "jmp" [sym "converted"]; label "small";
+     ins "cvttss2si" "q" [reg "xmm0"; reg "rax"]; label "converted"].
 Proof. reflexivity. Qed.
 
 (* let(tmp(t41), l, dtosi, [tmp(c)]) *)
@@ -1651,10 +1652,10 @@ Example flt_t42 :
   compute_op flt_cx (FloatToInt Double Unsigned) L [ex_tmp "c"]
   = [ins "mov" "q" [mem (-40) "rbp"; reg "rax"]; ins0 "movq" [reg "rax"; reg "xmm0"];
      ins "movabs" "q" [imm 4890909195324358656; reg "rax"]; ins0 "movq" [reg "rax"; reg "xmm1"];
-     ins0 "ucomisd" [reg "xmm1"; reg "xmm0"]; ins0 "jb" [sym "1f"];
+     ins0 "ucomisd" [reg "xmm1"; reg "xmm0"]; ins0 "jb" [sym "small"];
      ins "sub" "sd" [reg "xmm1"; reg "xmm0"]; ins "cvttsd2si" "q" [reg "xmm0"; reg "rax"];
-     ins "btc" "q" [imm 63; reg "rax"]; ins0 "jmp" [sym "2f"]; label "1";
-     ins "cvttsd2si" "q" [reg "xmm0"; reg "rax"]; label "2"].
+     ins "btc" "q" [imm 63; reg "rax"]; ins0 "jmp" [sym "converted"]; label "small";
+     ins "cvttsd2si" "q" [reg "xmm0"; reg "rax"]; label "converted"].
 Proof. reflexivity. Qed.
 
 (* let(tmp(t43), s, swtof, [tmp(i)]) *)
@@ -1682,10 +1683,10 @@ Proof. reflexivity. Qed.
 Example flt_t46 :
   compute_op flt_cx (IntToFloat L Unsigned) Single [ex_tmp "j"]
   = [ins "mov" "q" [mem (-24) "rbp"; reg "rax"]; ins "test" "q" [reg "rax"; reg "rax"];
-     ins0 "jns" [sym "1f"]; ins "mov" "q" [reg "rax"; reg "rcx"]; ins "and" "l" [imm 1; reg "ecx"];
+     ins0 "jns" [sym "small"]; ins "mov" "q" [reg "rax"; reg "rcx"]; ins "and" "l" [imm 1; reg "ecx"];
      ins "shr" "q" [imm 1; reg "rax"]; ins "or" "q" [reg "rcx"; reg "rax"];
      ins "cvtsi2ss" "q" [reg "rax"; reg "xmm0"]; ins "add" "ss" [reg "xmm0"; reg "xmm0"];
-     ins0 "jmp" [sym "2f"]; label "1"; ins "cvtsi2ss" "q" [reg "rax"; reg "xmm0"]; label "2";
+     ins0 "jmp" [sym "converted"]; label "small"; ins "cvtsi2ss" "q" [reg "rax"; reg "xmm0"]; label "converted";
      ins0 "movd" [reg "xmm0"; reg "eax"]].
 Proof. reflexivity. Qed.
 
@@ -1714,10 +1715,10 @@ Proof. reflexivity. Qed.
 Example flt_t50 :
   compute_op flt_cx (IntToFloat L Unsigned) Double [ex_tmp "j"]
   = [ins "mov" "q" [mem (-24) "rbp"; reg "rax"]; ins "test" "q" [reg "rax"; reg "rax"];
-     ins0 "jns" [sym "1f"]; ins "mov" "q" [reg "rax"; reg "rcx"]; ins "and" "l" [imm 1; reg "ecx"];
+     ins0 "jns" [sym "small"]; ins "mov" "q" [reg "rax"; reg "rcx"]; ins "and" "l" [imm 1; reg "ecx"];
      ins "shr" "q" [imm 1; reg "rax"]; ins "or" "q" [reg "rcx"; reg "rax"];
      ins "cvtsi2sd" "q" [reg "rax"; reg "xmm0"]; ins "add" "sd" [reg "xmm0"; reg "xmm0"];
-     ins0 "jmp" [sym "2f"]; label "1"; ins "cvtsi2sd" "q" [reg "rax"; reg "xmm0"]; label "2";
+     ins0 "jmp" [sym "converted"]; label "small"; ins "cvtsi2sd" "q" [reg "rax"; reg "xmm0"]; label "converted";
      ins0 "movq" [reg "xmm0"; reg "rax"]].
 Proof. reflexivity. Qed.
 
@@ -2050,11 +2051,11 @@ Proof. reflexivity. Qed.
 Example x87_t22 :
   x87_inst (x87_cx "t22" 8) (FloatToInt Extended Unsigned) L [ex_tmp "x"] (TAtom "t22")
   = [ins "fld" "t" [mem (-56) "rbp"]; ins "mov" "l" [imm 1593835520; mem (-12) "rsp"];
-     ins "fld" "s" [mem (-12) "rsp"]; ins0 "fucomip" [reg "st(1)"; reg "st"]; ins0 "ja" [sym "1f"];
+     ins "fld" "s" [mem (-12) "rsp"]; ins0 "fucomip" [reg "st(1)"; reg "st"]; ins0 "ja" [sym "small"];
      ins "fsub" "s" [mem (-12) "rsp"]; ins "fisttp" "ll" [mem (-8) "rsp"];
      ins "mov" "q" [mem (-8) "rsp"; reg "rax"]; ins "btc" "q" [imm 63; reg "rax"];
-     ins0 "jmp" [sym "2f"]; label "1"; ins "fisttp" "ll" [mem (-8) "rsp"];
-     ins "mov" "q" [mem (-8) "rsp"; reg "rax"]; label "2";
+     ins0 "jmp" [sym "converted"]; label "small"; ins "fisttp" "ll" [mem (-8) "rsp"];
+     ins "mov" "q" [mem (-8) "rsp"; reg "rax"]; label "converted";
      ins "mov" "q" [reg "rax"; mem (-8) "rbp"]].
 Proof. reflexivity. Qed.
 
@@ -2086,8 +2087,8 @@ Example x87_t26 :
   x87_inst (x87_cx "t26" 72) (IntToFloat L Unsigned) Extended [ex_tmp "c"] (TAtom "t26")
   = [ins "mov" "q" [mem (-24) "rbp"; reg "rax"]; ins "mov" "q" [reg "rax"; mem (-8) "rsp"];
      ins "fild" "ll" [mem (-8) "rsp"]; ins "test" "q" [reg "rax"; reg "rax"];
-     ins0 "jns" [sym "1f"]; ins "mov" "l" [imm 1602224128; mem (-12) "rsp"];
-     ins "fadd" "s" [mem (-12) "rsp"]; label "1"; ins "fstp" "t" [mem (-72) "rbp"]].
+     ins0 "jns" [sym "small"]; ins "mov" "l" [imm 1602224128; mem (-12) "rsp"];
+     ins "fadd" "s" [mem (-12) "rsp"]; label "small"; ins "fstp" "t" [mem (-72) "rbp"]].
 Proof. reflexivity. Qed.
 
 (* let(tmp(t27), x, add, [tmp(x), const(302222231531620438900736)]) *)

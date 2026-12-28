@@ -98,7 +98,7 @@ Lemma let_lines_division (cx : ctx) (b : name) (index : string) (sg : signedness
 Proof.
   intro Hk. destruct k; try discriminate; destruct sg, remainder;
     cbn [division_op let_lines x87_op]; unfold integer_inst;
-    cbn [compute_op float_compute sse_class];
+    cbn [compute_at float_compute sse_class];
     rewrite division_split with (z := z) by exact Hk;
     repeat rewrite app_assoc; reflexivity.
 Qed.

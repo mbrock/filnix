@@ -53,7 +53,7 @@
                   asm_fixed_inputs//2, asm_fixed_out_reg/2,
                   store_reg//3, store_insn/3, reg_name/3, load_insn/3, ext_insn/3,
                   cond_code/2, integer_immediate/3,
-                  att_suffix/2, float_class/1,
+                  att_suffix/2, float_class/1, convert_op//6,
                   to_xmm//3, from_xmm//3, bank_locations/5,
                   float_condition//1]).
 
@@ -295,6 +295,13 @@ insts([Inst|Insts], Ctx) -->
     insts(Insts, Ctx).
 
 % inst(+Inst, +Ctx)//: the code for one instruction.
+inst(let(tmp(D), Class, Op, [X]), Ctx) -->
+    { ( float_to_int(Op, _, _) ; int_to_float(Op, _, _) ),
+      Ctx = f(Fn, _, _, _),
+      format(atom(Small), '.L~w..~w.small', [Fn, D]),
+      format(atom(Done), '.L~w..~w.converted', [Fn, D]) }, !,
+    convert_op(Op, Class, X, Ctx, Small, Done),
+    store_reg(rax, tmp(D), Ctx).
 inst(let(D, Class, Op, Args), Ctx) -->
     compute_op(Op, Class, Args, Ctx),
     store_reg(rax, D, Ctx).
@@ -799,12 +806,16 @@ float_op(sqrt, K, [X], Ctx) -->
     float_load(X, K, xmm0, Ctx),
     [ins(I, none, [reg(xmm0),reg(xmm0)])], from_xmm(K, xmm0, a).
 float_op(cast, K, [X], Ctx) --> load(X, K, a, Ctx).
-float_op(Op, K, [X], Ctx) -->
+%! convert_op(+Op, +Class, +X, +Ctx, +Small, +Done)// is semidet.
+%
+%  The caller supplies the names of the direct conversion and the
+%  continuation so that two unsigned conversions never share a label.
+convert_op(Op, K, X, Ctx, Small, Done) -->
     { float_to_int(Op, F, Sign) },
-    float_load(X, F, xmm0, Ctx), float_integer(Sign, F, K, Ctx).
-float_op(Op, F, [X], Ctx) -->
+    float_load(X, F, xmm0, Ctx), float_integer(Sign, F, K, Ctx, Small, Done).
+convert_op(Op, F, X, Ctx, Small, Done) -->
     { int_to_float(Op, K, Sign) },
-    load(X, K, a, Ctx), integer_float(Sign, K, F), from_xmm(F, xmm0, a).
+    load(X, K, a, Ctx), integer_float(Sign, K, F, Small, Done), from_xmm(F, xmm0, a).
 
 float_compare(s, ucomiss). float_compare(d, ucomisd).
 %! float_condition(+Cond)// is semidet.
@@ -831,34 +842,33 @@ truncate_float(F, K) -->
     { float_suffix(F, S), atom_concat(cvtt, S, P), atom_concat(P, '2si', Op),
       att_suffix(K, W), reg_name(a, K, R) },
     [ins(Op,W,[reg(xmm0),reg(R)])].
-float_integer(signed, F, K, _) --> truncate_float(F, K).
-float_integer(unsigned, F, w, _) -->
+float_integer(signed, F, K, _, _, _) --> truncate_float(F, K).
+float_integer(unsigned, F, w, _, _, _) -->
     truncate_float(F, l), [ins(mov,l,[reg(eax),reg(eax)])].
 % SSE2 has no unsigned qword conversion. Subtract 2^63 in the high
 % half, convert the now signed-representable value, then restore bit 63.
-% Numeric labels are local to each sequence, including repeated calls.
-float_integer(unsigned, F, l, Ctx) -->
+float_integer(unsigned, F, l, Ctx, Small, Done) -->
     { ( F == s -> Bits = 1593835520 ; Bits = 4890909195324358656 ),
       float_compare(F, Cmp), float_suffix(F,S) },
     float_load(const(Bits), F, xmm1, Ctx),
-    [ins(Cmp,none,[reg(xmm1),reg(xmm0)]),ins(jb,none,[sym('1f')]),
+    [ins(Cmp,none,[reg(xmm1),reg(xmm0)]),ins(jb,none,[sym(Small)]),
      ins(sub,S,[reg(xmm1),reg(xmm0)])],
     truncate_float(F,l),
-    [ins(btc,q,[imm(63),reg(rax)]),ins(jmp,none,[sym('2f')]),label('1')],
-    truncate_float(F,l), [label('2')].
+    [ins(btc,q,[imm(63),reg(rax)]),ins(jmp,none,[sym(Done)]),label(Small)],
+    truncate_float(F,l), [label(Done)].
 
 convert_integer(K, F) -->
     { float_suffix(F,S), atom_concat(cvtsi2,S,Op), att_suffix(K,W), reg_name(a,K,R) },
     [ins(Op,W,[reg(R),reg(xmm0)])].
-integer_float(signed, K, F) --> convert_integer(K,F).
-integer_float(unsigned, w, F) --> convert_integer(l,F).
+integer_float(signed, K, F, _, _) --> convert_integer(K,F).
+integer_float(unsigned, w, F, _, _) --> convert_integer(l,F).
 % Preserve a sticky low bit before halving; converting then doubling is
 % correctly rounded even above 2^63, unlike subtract/convert/add.
-integer_float(unsigned, l, F) -->
+integer_float(unsigned, l, F, Small, Done) -->
     { float_suffix(F,S) },
-    [ins(test,q,[reg(rax),reg(rax)]),ins(jns,none,[sym('1f')]),
+    [ins(test,q,[reg(rax),reg(rax)]),ins(jns,none,[sym(Small)]),
      ins(mov,q,[reg(rax),reg(rcx)]),ins(and,l,[imm(1),reg(ecx)]),
      ins(shr,q,[imm(1),reg(rax)]),ins(or,q,[reg(rcx),reg(rax)])],
     convert_integer(l,F),
-    [ins(add,S,[reg(xmm0),reg(xmm0)]),ins(jmp,none,[sym('2f')]),label('1')],
-    convert_integer(l,F), [label('2')].
+    [ins(add,S,[reg(xmm0),reg(xmm0)]),ins(jmp,none,[sym(Done)]),label(Small)],
+    convert_integer(l,F), [label(Done)].

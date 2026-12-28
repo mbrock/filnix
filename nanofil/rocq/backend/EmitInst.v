@@ -346,9 +346,9 @@ Definition local_raw_access (cx : ctx) (b : name) (index : string) (a : access)
 
 (** As `integer_inst//5`: the op's value in `%rax`, then into the
     temporary d. *)
-Definition integer_inst (cx : ctx) (o : op) (k : class) (args : list value) (d : name)
+Definition integer_inst (site : string -> string) (cx : ctx) (o : op) (k : class) (args : list value) (d : name)
   : list line :=
-  compute_op cx o k args ++ slot_store cx "rax" (KTmp d).
+  compute_at site cx o k args ++ slot_store cx "rax" (KTmp d).
 
 Definition int32_min : Z := -2147483648.
 Definition int32_max : Z := 2147483647.
@@ -387,18 +387,19 @@ Definition span_test_lines (cx : ctx) (b : name) (index : string) (lo hi : Z) (p
     at the instruction index of the block b. *)
 Definition let_lines (cx : ctx) (b : name) (index : string) (d : name) (k : class) (o : op)
                      (args : list value) : list line :=
-  if x87_op o k then x87_inst cx o k args d
+  let site := local_label cx b index in
+  if x87_op o k then x87_at site cx o k args d
   else
     match o with
     | Add | Sub | Copy =>
         match k with
-        | W | L | Single | Double => integer_inst cx o k args d
+        | W | L | Single | Double => integer_inst site cx o k args d
         | _ => todo "class"
         end
     | Mul | Div | Udiv | Rem | Urem | And | Or | Xor | Sar | Shr | Shl | Neg | Select
     | Cmp _ _ | Ext _ | ExtF _ | Truncd | Truncx | FloatToInt _ _ | IntToFloat _ _ | Cast
     | Sqrt =>
-        integer_inst cx o k args d
+        integer_inst site cx o k args d
     | Ptoi =>
         match k, args with
         | L, [p] => load cx p L "a" ++ slot_store cx "rax" (KTmp d)
