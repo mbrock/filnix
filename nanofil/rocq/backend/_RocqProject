@@ -1196,6 +1196,7 @@ SelectALU.v
 SelectSpill.v
 SelectScratch.v
 SelectCount.v
+SelectDivide.v
 SelectMemoryALU.v
 SelectGoto.v
 SelectPhi.v
