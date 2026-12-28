@@ -97,11 +97,13 @@ Proof.
     + intros offset o Here. exact Here.
 Qed.
 
-Definition store_rows k sz v :=
+Definition write_rows pre k sz v :=
   match sz with
-  | LongField => literal_rows k k (choose_store v)
-  | _ => [Some k]
+  | LongField => literal_rows pre k (choose_store v)
+  | _ => [Some pre]
   end.
+
+Definition store_rows k sz v := write_rows k k sz v.
 
 Lemma byte_fits v : immediate_fits S8 (v mod 256) = true.
 Proof.
@@ -123,26 +125,33 @@ Proof.
   change (-2147483648 <= (v + 2147483648) mod 4294967296 - 2147483648 < 4294967296)%Z. lia.
 Qed.
 
+Lemma write_after a code cx table pc pre k sz v :
+  extends_claims k (learn a code pc cx pre) ->
+  known_reg (words k) RDX = None ->
+  authorized_rax k (width_bytes (field_width sz)) Write ->
+  segment a code cx table pc pre (field_store sz v) (write_rows pre k sz v) (Some k).
+Proof.
+  intros Learn Scratch Permit. destruct sz.
+  - eapply (immediate_segment _ _ _ _ _ _ _ _ S8 (v mod 256)).
+    + lazy -[immediate_fits Z.modulo]. now rewrite byte_fits.
+    + exact Learn.
+    + exact Permit.
+  - eapply (immediate_segment _ _ _ _ _ _ _ _ S16 (v mod 65536)).
+    + lazy -[immediate_fits Z.modulo]. now rewrite half_fits.
+    + exact Learn.
+    + exact Permit.
+  - eapply (immediate_segment _ _ _ _ _ _ _ _ S32 ((v + Emit.two31) mod two32 - Emit.two31)).
+    + lazy -[immediate_fits Emit.two31 two32 Z.add Z.modulo Z.sub]. now rewrite int_fits.
+    + exact Learn.
+    + exact Permit.
+  - apply literal_segment; [apply store_fits|exact Learn|assumption|exact Permit].
+Qed.
+
 Lemma write_segment a code cx table pc k sz v :
   known_reg (words k) RDX = None ->
   authorized_rax k (width_bytes (field_width sz)) Write ->
   segment a code cx table pc k (field_store sz v) (store_rows k sz v) (Some k).
-Proof.
-  intros Scratch Permit. destruct sz.
-  - eapply (immediate_segment _ _ _ _ _ _ _ _ S8 (v mod 256)).
-    + lazy -[immediate_fits Z.modulo]. now rewrite byte_fits.
-    + apply learned_extends.
-    + exact Permit.
-  - eapply (immediate_segment _ _ _ _ _ _ _ _ S16 (v mod 65536)).
-    + lazy -[immediate_fits Z.modulo]. now rewrite half_fits.
-    + apply learned_extends.
-    + exact Permit.
-  - eapply (immediate_segment _ _ _ _ _ _ _ _ S32 ((v + Emit.two31) mod two32 - Emit.two31)).
-    + lazy -[immediate_fits Emit.two31 two32 Z.add Z.modulo Z.sub]. now rewrite int_fits.
-    + apply learned_extends.
-    + exact Permit.
-  - apply literal_segment; [apply store_fits|apply learned_extends|assumption|exact Permit].
-Qed.
+Proof. apply write_after, learned_extends. Qed.
 
 Definition field_rows n f :=
   Some (between_fields n) ::
