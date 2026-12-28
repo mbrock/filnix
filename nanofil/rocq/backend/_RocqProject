@@ -43,6 +43,8 @@ RegsColorSafe.v
 RegsCandidates.v
 RegsIntervalPoints.v
 RegsIntervalScan.v
+RegsColorCheck.v
+RegsIntervalBody.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
