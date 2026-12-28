@@ -175,13 +175,17 @@ Qed.
 Lemma hit_ready : ready model md c.
 Proof.
   constructor.
-  - split; [|constructor]. split; [now left|].
+  - split; [|split; [constructor|]].
+    2: { intros g i [E|[E|[]]] Found; [injection E as <-|discriminate].
+         change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
+    split; [now left|].
     exists spec, (Amd64AuditWorld.World state memory (fun _ => false) (fun _ => CNone)).
     split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
     split; [|split; [reflexivity|split; [intros i Member; contradiction|exact I]]].
     split.
     + constructor.
       * vm_compute. easy.
+      * reflexivity.
       * vm_compute. easy.
       * vm_compute. easy.
       * left. vm_compute. easy.

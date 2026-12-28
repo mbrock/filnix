@@ -208,13 +208,17 @@ End Path.
 Theorem cold_ready : SelectRuntime.ready model Getter.program c.
 Proof.
   constructor.
-  - split; [|constructor]. split; [right; now left|].
+  - split; [|split; [constructor|]].
+    2: { intros g i [E|[E|[]]] Found; [discriminate|injection E as <-].
+         change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
+    split; [right; now left|].
     exists spec, (Amd64AuditWorld.World cold initialized (fun _ => false) (fun _ => CNone)).
     split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
     split; [|split; [reflexivity|split; [intros i Member; contradiction|exact I]]].
     split.
     + constructor.
       * vm_compute. easy.
+      * reflexivity.
       * vm_compute. easy.
       * vm_compute. easy.
       * left. vm_compute. easy.

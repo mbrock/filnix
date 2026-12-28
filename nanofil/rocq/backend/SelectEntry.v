@@ -77,7 +77,7 @@ Proof.
   intros Initial (Layout & _ & Room & _ & Map) Size Positive Fits (Bytes & M & SP & BP & DI) Rest.
   pose proof (call_extent _ _ Layout) as Range. pose proof (call_top _ _ Layout).
   pose proof (call_thread_top _ _ Layout). pose proof (call_apart _ _ Layout) as Apart.
-  rewrite Size in Range, Room, Map, Apart.
+  rewrite Size in Range, Room, Apart.
   assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
   unfold Amd64EmitSetup.setup_lines,ins,ins0. cbn [app]. fold (depth rc).
   run w Push. stay. simplify w.
@@ -166,7 +166,7 @@ Lemma transfer_access u z p r : mapped u = mapped s ->
   FileCall.owned c (lc_mem l) u p (operand_size z) r /\ accessible z p u = true.
 Proof.
   intros Map Allowed. destruct Call as (_ & _ & Room & _ & Back).
-  rewrite Size in Back,Room. unfold accessible. rewrite Map,Initial.
+  rewrite Size in Room. unfold accessible. rewrite Map,Initial.
   unfold FileCall.owned. fold s. unfold readable,writable,area,at_slot in Allowed. fold s in Allowed.
   rewrite Initial in Allowed |- *. unfold stack,tls in Allowed |- *. fold (sp w) (thread w) in Allowed |- *.
   destruct r.

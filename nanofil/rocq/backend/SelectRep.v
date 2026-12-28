@@ -26,9 +26,12 @@ Definition arrays_of s := aux_address (bytes s).
 
 Definition reserved s x := limit s - 16 <= x < stack s + 8 \/ tls s <= x < tls s + 24.
 
-Definition backing bounds w :=
+(** The single-procedure audit maps one frame. A whole file can
+    call another function, so it maps down to the stack limit and
+    includes the two words that a call and a push can write there. *)
+Definition backing low w :=
   (thread w + 24 <= limit (initial w) - 16 \/ sp w + 8 <= thread w) /\
-  forall x, (sp w - stack_depth bounds <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
+  forall x, (low <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
     mapped (initial w) x = true.
 
 (** A spill must preserve even the singleton that the collector
@@ -46,6 +49,7 @@ Definition private_heap s K m ro arrays v := forall t, mapped t = mapped v ->
     Only retained objects need headers and space away from the stack. *)
 Record placed_call a w : Prop := {
   call_extent : 8 <= stack_depth a <= sp w;
+  call_aligned : sp w mod 16 = 8;
   call_top : sp w + 8 <= size_modulus S64;
   call_thread_top : thread w + 24 <= size_modulus S64;
   call_apart : thread w + 24 <= sp w - stack_depth a \/ sp w + 8 <= thread w;
@@ -61,7 +65,7 @@ Definition caller_for (accept : (Z -> Prop) -> (Z -> bool) -> Prop) bounds w := 
       (x < b - 16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
     accept K (read_only w)) /\
   limit (initial w) < sp w - stack_depth bounds + 16 /\
-  backing bounds w.
+  backing (limit (initial w) - 16) w.
 
 Definition caller := caller_for (fun _ _ => True).
 
@@ -151,10 +155,16 @@ Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :
     determines the stack limit and the thread record. *)
 Module FileCall.
 
+(** The callee subtracts its frame size from RSP before it checks
+    the stack limit. The call and the saved frame pointer have already
+    taken sixteen bytes. The interface counts the frame plus 24 bytes,
+    so even a call at the limit cannot wrap that subtraction. *)
 Definition ready_for accept md c := entry_for (caller_for accept) md (call_label c) (call_function c) (call_arguments c)
   (call_memory c) (call_machine c) /\
   Forall2 (fun p x => word_at_class (fst p) x = Some x)
-    (fn_params (call_function c)) (call_arguments c).
+    (fn_params (call_function c)) (call_arguments c) /\
+  forall f spec, In (IFunc f) md -> function_interface (Abi.module_symbols md) f = Some spec ->
+    stack_depth (bounds spec) <= limit (call_machine c).
 
 Definition ready := ready_for (fun _ _ => True).
 

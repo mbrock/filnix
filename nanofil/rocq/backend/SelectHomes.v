@@ -232,7 +232,7 @@ Proof.
   - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
   - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
   - apply all_mapped_spec. intros i I. change (0 <= i < 8) in I. unfold at_slot. rewrite Map.
-    + rewrite Machine. apply Mapped. left. change (Amd64AuditWorld.sp w - (depth rc + 8 + 16) <=
+    + rewrite Machine. apply Mapped. left. change (limit (initial w) - 16 <=
         Amd64AuditWorld.sp w - 8 - d + i < Amd64AuditWorld.sp w + 8). lia.
     + left. rewrite Machine. unfold stack. fold (Amd64AuditWorld.sp w). lia.
   - intros p x Saved. unfold saved in Saved. rewrite Slot in Saved. unfold at_slot in *.
@@ -320,7 +320,7 @@ Proof.
   - unfold at_slot. lia.
   - intros p Range. apply all_mapped_spec. intros i I. change (0 <= i < 8) in I.
     unfold at_slot in Range. rewrite Machine in Range. unfold stack_words in Words. rewrite Map.
-    + rewrite Machine. apply Mapped. change (stack (initial w) - (depth rc + 8 + 16) <= p+i < stack (initial w)+8 \/
+    + rewrite Machine. apply Mapped. change (limit (initial w) - 16 <= p+i < stack (initial w)+8 \/
         tls (initial w) <= p+i < tls (initial w)+24). lia.
     + unfold lent. rewrite Machine. lia.
   - intros r off Member. apply forallb_forall with (x:=(r,off)) in Saves; [|exact Member].

@@ -71,7 +71,7 @@ Definition audit_caller bounds w := well_placed bounds w /\
   heap (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
   limit (initial w) < sp w - stack_depth bounds + 16 /\
   (forall x, reserved (initial w) x -> outside (objects w) (arrays_of (initial w)) x) /\
-  backing bounds w.
+  backing (sp w - stack_depth bounds) w.
 
 (** The caller supplies any address bits in RDX. The audit world
     relates RCX to an object or a null capability and relates the

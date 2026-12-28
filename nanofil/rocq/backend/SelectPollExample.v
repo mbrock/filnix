@@ -89,13 +89,17 @@ Proof.
     destruct (Z.eqb_spec x 136); [lia|].
     exact (arena_storage _ _ (initial_history _ _ _ arena_ready) x Range). }
   constructor.
-  - split; [|constructor]. split; [now left|].
+  - split; [|split; [constructor|]].
+    2: { intros g i [E|[]] Found. injection E as <-.
+         change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
+    split; [now left|].
     exists spec, (Amd64AuditWorld.World s ArenaEntry.m (fun _ => false) (fun _ => CNone)).
     split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
     split; [|split; [reflexivity|split; [intros i Member; contradiction|exact I]]].
     split.
     + constructor.
       * vm_compute. easy.
+      * reflexivity.
       * vm_compute. easy.
       * vm_compute. easy.
       * left. vm_compute. easy.

@@ -85,7 +85,7 @@ Lemma call_start md c f b bs : FileCall.ready md c -> call_function c = f -> fn_
   local_objects f = [] -> variadic_func f = false ->
   call_frame f (call_arguments c) = Some (Semantics.mkFrame f (bindings f (call_arguments c)) [] None (Enter (b_label b) None)).
 Proof.
-  intros [_ Args] F Blocks Locals Var. rewrite F in Args. apply Forall2_length in Args.
+  intros [_ [Args _]] F Blocks Locals Var. rewrite F in Args. apply Forall2_length in Args.
   unfold call_frame. rewrite Blocks,Locals,Var,Args,Nat.ltb_irrefl,firstn_all. reflexivity.
 Qed.
 Definition fam_entry x := match action x with
