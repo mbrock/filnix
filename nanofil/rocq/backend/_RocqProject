@@ -942,4 +942,6 @@ Amd64RelayPlan.v
 Amd64RelayReads.v
 Amd64RelayBlocks.v
 Amd64RelayWeights.v
+Amd64RelayRegisters.v
+Amd64RelayIntervals.v
 Extract.v
