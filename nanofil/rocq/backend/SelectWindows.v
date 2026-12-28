@@ -518,12 +518,12 @@ Proof.
   rewrite (proj1 (proj2 (proj2 Aligned))). exact Here.
 Qed.
 
-Lemma public_label outputs md i f pl rc b bs : force_pieces (module_code_allocated md) = Some outputs ->
+Lemma prologue_label outputs md i f pl rc b bs : force_pieces (module_code_allocated md) = Some outputs ->
   In (Item i f pl rc Entry) (items md) -> fn_blocks f = b :: bs ->
-  has_private_entry (entry_plan f pl) = false -> resumes outputs (Item i f pl rc Entry) = [] ->
+  resumes outputs (Item i f pl rc (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry)) = [] ->
   cuts outputs md (length (head outputs i f pl rc)) = false.
 Proof.
-  intros Built X Blocks Public NoCall. destruct (item_facts _ _ X) as (At & Plain & P & R & _).
+  intros Built X Blocks NoCall. destruct (item_facts _ _ X) as (At & Plain & P & R & _).
   cbn [index fn lowered context] in At,Plain,P,R. set (pc := length (head outputs i f pl rc)).
   assert (First : nth_error (fn_blocks f) 0 = Some b) by now rewrite Blocks.
   destruct (block_groups _ _ _ _ (lower_aligned _ _ _ P) First) as (eb & gs & E & _).
@@ -533,9 +533,12 @@ Proof.
   destruct (file_bound _ _ _ _ _ _ _ Built At Plain P R T) as [_ Upper].
   unfold finish in Upper. cbn [start index fn lowered context action] in Upper.
   unfold before_block in Upper. cbn [preceding_blocks] in Upper. rewrite app_nil_r in Upper. fold pc in Upper.
-  assert (Lower : start outputs (Item i f pl rc Entry) < pc).
-  { unfold pc,head,allocated_head. cbn [start index fn lowered context action]. cbn zeta. rewrite Public, !length_app.
+  assert (Private : start outputs (Item i f pl rc PrivateEntry) < pc).
+  { unfold pc,head. change (allocated_head f pl rc) with (symbol_lines (entry_plan f pl) (rc_cx rc) ++
+      shim f pl rc ++ rentry_lines rc (entry_plan f pl)). cbn [start index fn lowered context action]. rewrite !length_app.
     unfold rentry_lines. cbn zeta. rewrite !length_app. cbn [length]. lia. }
+  assert (Lower : start outputs (Item i f pl rc Entry) < pc).
+  { cbn [start index fn lowered context action] in Private |- *. rewrite !length_app in Private. rewrite length_app. lia. }
   destruct (cuts outputs md pc) eqn:Cut; [|reflexivity]. apply existsb_exists in Cut as (y & Y & Here).
   apply existsb_exists in Here as (k & Point & Eq). apply Nat.eqb_eq in Eq. subst k.
   assert (Bounds : start outputs y <= pc <= finish outputs y).
@@ -545,9 +548,15 @@ Proof.
   destruct (Nat.lt_trichotomy i j) as [Lt|[<-|Gt]].
   - pose proof (file_mono outputs (S i) j Lt). lia.
   - rewrite At in Bt. injection Bt as <-. rewrite P in Q. injection Q as <-. rewrite R in S'. injection S' as <-.
-    unfold function_items in Y. cbn zeta in Y. rewrite Public in Y. destruct Y as [<-|Y].
-    + rewrite NoCall in Point. destruct Point as [Eq|[]]. lia.
-    + apply numbered_in in Y as (n & block & _ & Y).
+    unfold function_items in Y. cbn zeta in Y. destruct Y as [<-|Y].
+    + destruct (has_private_entry (entry_plan f pl)) eqn:H.
+      * unfold finish in Bounds. cbn [start emitted index fn lowered context action] in Bounds,Private.
+        rewrite H,!length_app in Bounds. rewrite !length_app in Private. lia.
+      * rewrite NoCall in Point. destruct Point as [Eq|[]]. lia.
+    + apply in_app_iff in Y as [Y|Y].
+      { destruct (has_private_entry (entry_plan f pl)); [destruct Y as [<-|[]]|contradiction].
+        rewrite NoCall in Point. destruct Point as [Eq|[]]. lia. }
+      apply numbered_in in Y as (n & block & _ & Y).
       assert (After : pc <= length (before_block outputs i f pl rc n)) by (unfold before_block; rewrite length_app; unfold pc; lia).
       apply in_app_iff in Y as [Lab|More].
       * destruct (targeted _ _); [destruct Lab as [<-|[]]|contradiction]. cbn [start index fn lowered context action Nat.add] in Bounds. lia.

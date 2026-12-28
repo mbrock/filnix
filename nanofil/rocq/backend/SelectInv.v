@@ -42,7 +42,6 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving fr st pc : call_frame (call_function c) (call_arguments c) = Some fr ->
     loaded (lo_place lo (call_function c)) (fr_env fr) st ->
     st = SelectHomes.initial_store rt (Abi.module_symbols md) c (fr_env fr) ->
-    label_pc (output_lines outputs) (call_label c) = Some pc ->
     phase c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c)
 | running l pc u : frame_ready l -> represents md (call_machine c) l u -> phase c l pc u
 | resuming l pc u rc d : resume_suffix pc -> pending_register md c rc d l u ->
