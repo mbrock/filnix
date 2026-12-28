@@ -223,7 +223,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64CopyCode Amd64EmitBranch Amd64CopyEntry Amd64CopyBackedge Amd64CopyGuard \
   Amd64CopyGraph Amd64CopyCertificate Amd64CopyTests Amd64CopyIRStep Amd64CopyIRCount \
   Amd64CopyIR Amd64EmitPrepared Amd64EmitPrivate Amd64EmitResume Amd64CopyCaller \
-  Amd64CopyPositions Amd64CopyStart Amd64CopyBranch Amd64CopyDenied Amd64MoveRegisters
+  Amd64CopyPositions Amd64CopyStart Amd64CopyBranch Amd64CopyDenied Amd64MoveRegisters \
+  Amd64CopyData Amd64CopyFault
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
