@@ -784,4 +784,6 @@ Amd64EmitBuffer.v
 Amd64MovesSupport.v
 Amd64MovesCertificate.v
 Amd64MovesReflect.v
+Amd64MovesExact.v
+Amd64MovesTests.v
 Extract.v
