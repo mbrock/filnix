@@ -152,12 +152,13 @@ Definition shared_register x d src := match pm_home (placement_of x) d, pm_home 
   | HReg r, HReg s => hreg_eqb r s
   | _, _ => false end.
 
-Definition silent_copy x d k src := has_temp x d k && has_temp x src k && shared_register x d src &&
+Definition silent_word x d k src input := has_temp x d k && has_temp x src input && shared_register x d src &&
   match emitted x with [] => true | _ => false end.
 
 Definition fam_silent x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (W as k) Copy [Tmp src]))))
-  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (L as k) Copy [Tmp src])))) => silent_copy x d k src
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (L as k) Copy [Tmp src])))) => silent_word x d k src k
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d L Ptoi [Tmp src])))) => silent_word x d L src P
   | _ => false end.
 
 Definition simple_edge x eb t tag :=
@@ -1050,19 +1051,47 @@ Qed.
 
 (** ## Advancing without a machine instruction
 
-    Several copies at the same address can rename the same word.
+    A copy or a pointer conversion can rename a word in place.
     Each removes one instruction from the current block. An erased
     jump ends the chain because the processor crosses a label there. *)
 Definition remaining l := match lf_at (lc_frame l) with
   | Exec _ xs _ => List.length xs | _ => O end.
 
-Lemma silent_spec x : fam_silent x = true -> exists n eb k idx d (half : bool) src,
-  let cls := if half then W else L in
-  action x = Instruction n eb k (EPlain idx (PInst (FPlain (Let d cls Copy [Tmp src])))) /\
-  silent_copy x d cls src = true.
+(** The pointer's primary cell already holds the address as an integer.
+    The IR binds a new name, but neither the address nor its separate
+    capability cell changes. The same store therefore witnesses the write. *)
+Lemma ptoi_step f st locals b rest j m fuel d src :
+  let pm := lo_place lo f in
+  In (d,L) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = L) ->
+  pm_home pm d = pm_home pm src ->
+  (exists v, lookup src (view pm st) = Some v /\ read_temp pm st src P = Some v) ->
+  lstep ge lo (at_inst f st locals b (Let d L Ptoi [Tmp src] :: rest) j m fuel)
+              (at_inst f st locals b rest j m fuel).
+Proof.
+  intros pm Member Kind Home (v & Value & Read).
+  cbn [read_temp] in Read. destruct (st (pm_home pm src)) as [word| |] eqn:Cell; try discriminate.
+  destruct word as [addr| |]; try discriminate. destruct (st (pm_lower pm src)); try discriminate.
+  injection Read as <-.
+  eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+    (c':=mkConfig (Semantics.mkFrame f (put d (WInt addr) (view pm st)) locals None (Exec b rest j)) [] m fuel);
+    try apply loses_same; try reflexivity.
+  - apply step_next. unfold pm in Value. cbn -[value_x view lo_place]. cbn [value_x]. now rewrite Value.
+  - change (writes pm [d] (view pm st) (put d (WInt addr) (view pm st)) st st).
+    split; [|intros; reflexivity]. intros n t InT Write. rewrite lookup_put_name in *.
+    destruct (name_eqb n d) eqn:Eq.
+    + apply name_eqb_true in Eq. subst n. rewrite (Kind t InT). cbn [read_temp]. now rewrite Home,Cell.
+    + apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
+Qed.
+
+Lemma silent_spec x : fam_silent x = true -> exists n eb k idx d (width : option bool) src,
+  let cls := match width with Some true => W | _ => L end in
+  let op := match width with Some _ => Copy | None => Ptoi end in
+  action x = Instruction n eb k (EPlain idx (PInst (FPlain (Let d cls op [Tmp src])))) /\
+  silent_word x d cls src (match width with Some _ => cls | None => P end) = true.
 Proof.
   unfold fam_silent. repeat match goal with |- context [match ?t with _ => _ end] =>
-    destruct t eqn:?; try discriminate end; intro Test; do 5 eexists; [exists true|exists false].
+    destruct t eqn:?; try discriminate end; intro Test; do 5 eexists;
+    [exists (Some true)|exists (Some false)|exists None].
   all: eexists; split; [reflexivity|exact Test].
 Qed.
 
@@ -1071,8 +1100,8 @@ Lemma silent_step x c l pc u : site os md x l pc -> rel c l pc u -> fam_silent x
     (remaining next < remaining l)%nat.
 Proof.
   intros (X & Fn & List & Match) Inv Ok.
-  destruct (silent_spec x Ok) as (n & eb & k & idx & d & half & src & Act & Test).
-  unfold silent_copy in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
+  destruct (silent_spec x Ok) as (n & eb & k & idx & d & width & src & Act & Test).
+  unfold silent_word in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
   destruct (emitted x) eqn:Lines; [|discriminate].
   assert (No : resumes os x = []) by (unfold resumes; now rewrite Lines).
   unfold matches in Match. rewrite Act in Match. pose proof Inv as [Ready Outside Origin Path Back Phase].
@@ -1084,8 +1113,9 @@ Proof.
     subst f doom cs. destruct pt as [|name [pred|]|]; try contradiction.
     destruct Match as [[-> At]|[Bad _]]; [|rewrite No in Bad; contradiction].
     destruct At as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & Form).
-    set (cls := if half then W else L) in *. set (i := Let d cls Copy [Tmp src]) in *.
-    assert (Src : source g = [i]) by (unfold i,cls; destruct half; exact Form).
+    set (cls := match width with Some true => W | _ => L end) in *.
+    set (i := Let d cls (match width with Some _ => Copy | None => Ptoi end) [Tmp src]) in *.
+    assert (Src : source g = [i]) by (unfold i,cls; destruct width as [[]|]; exact Form).
     rewrite Src in Point. injection Point as -> -> ->.
     assert (Al : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (rewrite <- app_assoc; exact Aligned).
     destruct (suffix_site os md x X List n b eb (pre ++ [g]) post B E Al) as (_ & locs & rest & Parts & Skip & Next).
@@ -1102,16 +1132,20 @@ Proof.
     set (here := at_inst (fn x) st locals (b_label b) (i :: locs ++ rest) (b_jump b) m fuel).
     set (last := at_inst (fn x) st locals (b_label b) rest (b_jump b) m fuel).
     pose proof (Typed _ here Ready Path) as Reads.
-    assert (Input : word_input x cls (Tmp src) = true) by (unfold word_input,register_input; now rewrite From,S).
-    destruct (input_at x c st locals (b_label b) (i :: locs ++ rest) (b_jump b) m fuel u half (Tmp src) X Input
-      ltac:(intros t off Eq _ Home; injection Eq as Eq; subst t; congruence)
-      ltac:(intros t Eq; injection Eq as Eq; subst t; now left) State Reads) as [raw [Lookup _]].
-    set (z := integer_bits cls raw).
-    change (lookup src (view (lo_place lo (fn x)) st) = Some (WInt z)) in Lookup.
-    rewrite <- Pm in DI,DK,SI,Dst,From. destruct (Reads src cls (or_introl eq_refl) SI) as (v & Value & Read & Canon).
-    change (lookup src (view (lo_place lo (fn x)) st) = Some v) in Value. rewrite Lookup in Value. injection Value as <-.
     assert (Steps : lreachable ge lo here last).
     { eapply rt_trans; [apply rt_step|exact (skip_locations ge lo _ st locals [] _ locs rest _ m fuel Skip)].
+      destruct width as [half|].
+      2: { rewrite <- Pm in DI,DK,SI,Dst,From.
+           destruct (Reads src P (or_introl eq_refl) SI) as (v & Value & Read & _).
+           eapply ptoi_step; [exact DI|exact DK|congruence|exists v; now split]. }
+      assert (Input : word_input x cls (Tmp src) = true) by (unfold word_input,register_input; now rewrite From,S).
+      destruct (input_at x c st locals (b_label b) (i :: locs ++ rest) (b_jump b) m fuel u half (Tmp src) X Input
+        ltac:(intros t off Eq _ Home; injection Eq as Eq; subst t; congruence)
+        ltac:(intros t Eq; injection Eq as Eq; subst t; now left) State Reads) as [raw [Lookup _]].
+      set (z := integer_bits cls raw).
+      change (lookup src (view (lo_place lo (fn x)) st) = Some (WInt z)) in Lookup.
+      rewrite <- Pm in DI,DK,SI,Dst,From. destruct (Reads src cls (or_introl eq_refl) SI) as (v & Value & Read & Canon).
+      change (lookup src (view (lo_place lo (fn x)) st) = Some v) in Value. rewrite Lookup in Value. injection Value as <-.
       eapply copy_step with (x:=z); [unfold cls; destruct half; auto| |exact DI|exact DK| |intros h _; reflexivity].
       - cbn [value_x]. now rewrite Lookup.
       - change (read_temp (lo_place lo (fn x)) st src cls = Some (WInt z)) in Read.
@@ -1239,6 +1273,11 @@ Example void_covered : all_in_family family [IFunc ir_fn{ "export" "done"() -> R
 Proof. vm_compute. reflexivity. Qed.
 
 Example register_return : existsb fam_return (items [IFunc ExampleCopy.cp]) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Example silent_address : let file := [IFunc ir_fn{ "export" "address"(P %"p") -> (RClass L) {
+  @"start": %"x" : L = Ptoi %"p" => ret %"x"
+} }] in existsb fam_silent (items file) = true.
 Proof. vm_compute. reflexivity. Qed.
 
 Example silent_chain : let file := [IFunc ir_fn{ "export" "chain"() -> (RClass W) {
