@@ -1006,4 +1006,5 @@ Amd64EmitLayout.v
 Amd64EmitSetup.v
 Amd64EmitSaves.v
 Amd64EmitHeader.v
+Amd64EmitInitialize.v
 Extract.v
