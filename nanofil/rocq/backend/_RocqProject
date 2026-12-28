@@ -1058,4 +1058,6 @@ Amd64EmitReads.v
 Amd64EmitSupply.v
 Amd64WordReads.v
 Amd64WordAllocation.v
+Amd64EmitStorage.v
+Amd64WordPlan.v
 Extract.v

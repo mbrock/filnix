@@ -255,7 +255,7 @@ REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveS
   RegsIntervalEdges RegsIntervalBlock RegsIntervals RegsIntervalsCheck \
   RegsValidatorComplete RegsSupply Amd64EmitScope Amd64EmitReads Amd64EmitSupply \
   Amd64WordReads Amd64WordAllocation OrderLaws OrderNames OrderOperations LivenessNames \
-  LivenessTotal
+  LivenessTotal Amd64EmitStorage Amd64WordPlan
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
