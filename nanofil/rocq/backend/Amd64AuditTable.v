@@ -195,6 +195,48 @@ Definition transfer_preserves {A : Type} rt hs entry code s
     audit_step rt (hs n pc) op v = Some (Continue dst,t) ->
     P post t.
 
+(** An edge may use facts that follow from arrival at its
+    destination. We give the comparison proof the actual
+    visit and table lookup so that it can justify such a
+    fact from the preceding instructions. *)
+Theorem control_induction_at {A : Type} rt hs entry code s (start : A)
+    weaker transfer table (P : A -> machine -> Prop) :
+  (forall h l op v, audit_decode l = Some op ->
+    procedure_step rt h l v = audit_step rt h op v) ->
+  check_control code entry start weaker transfer table = true ->
+  P start s ->
+  (forall n pc a b v, arrives rt hs entry code s n pc v ->
+    nth_error table pc = Some (Some b) -> P a v -> weaker a b = true -> P b v) ->
+  transfer_preserves rt hs entry code s transfer P ->
+  forall n pc v, arrives rt hs entry code s n pc v ->
+  exists pre, nth_error table pc = Some (Some pre) /\ P pre v /\
+    certified_line code weaker transfer table pc pre = true.
+Proof.
+  intros Decoded Checked Initial Weak Preserved.
+  assert (Enter : forall post pc v n, arrives rt hs entry code s n pc v -> P post v ->
+    checked_edge weaker table post (Some pc) = true ->
+    exists pre, nth_error table pc = Some (Some pre) /\ P pre v /\
+      certified_line code weaker transfer table pc pre = true).
+  { intros post pc v n Visit Holds Edge. destruct (edge_accepted _ _ _ _ Edge) as (pre & At & Fits).
+    exists pre. split; [exact At|]. split; [exact (Weak _ _ _ _ _ Visit At Holds Fits)|].
+    exact (certified_at _ _ _ _ _ _ _ _ Checked At). }
+  intros n pc v Visit. pose proof Visit as Current. induction Visit as
+    [pc Entry|n pc u name Visit IH At|n pc u name suffix args dst v next Visit IH At Step Next].
+  - eapply (Enter start); [exact Current|exact Initial|]. unfold check_control in Checked.
+    rewrite Entry, !andb_true_iff in Checked. exact (proj2 (proj1 Checked)).
+  - destruct (IH Visit) as (pre & _ & Holds & Certified). eapply (Enter pre); [exact Current|exact Holds|].
+    exact (certified_label _ _ _ _ _ _ _ Certified At).
+  - destruct (IH Visit) as (pre & _ & Holds & Certified).
+    destruct (certified_instruction _ _ _ _ _ _ _ _ _ Certified At)
+      as (op & post & Decode & Transfer & Edges).
+    rewrite (Decoded _ _ _ _ Decode) in Step.
+    eapply (Enter post); [exact Current| |].
+    + exact (Preserved _ _ _ _ _ _ _ _ _ Visit At Decode Holds Transfer Step).
+    + rewrite <- Next. apply Edges. exact (continues_to _ _ _ _ _ _ Step).
+Qed.
+
+(** A comparison that only forgets facts needs no information
+    about the destination. *)
 Theorem control_induction {A : Type} rt hs entry code s (start : A)
     weaker transfer table (P : A -> machine -> Prop) :
   (forall h l op v, audit_decode l = Some op ->
@@ -208,24 +250,6 @@ Theorem control_induction {A : Type} rt hs entry code s (start : A)
     certified_line code weaker transfer table pc pre = true.
 Proof.
   intros Decoded Checked Initial Weak Preserved.
-  assert (Enter : forall post pc v, P post v ->
-    checked_edge weaker table post (Some pc) = true ->
-    exists pre, nth_error table pc = Some (Some pre) /\ P pre v /\
-      certified_line code weaker transfer table pc pre = true).
-  { intros post pc v Holds Edge. destruct (edge_accepted _ _ _ _ Edge) as (pre & At & Fits).
-    exists pre. split; [exact At|]. split; [exact (Weak _ _ _ Holds Fits)|].
-    exact (certified_at _ _ _ _ _ _ _ _ Checked At). }
-  intros n pc v Visit. induction Visit as
-    [pc Entry|n pc u name Visit IH At|n pc u name suffix args dst v next Visit IH At Step Next].
-  - apply (Enter start); [exact Initial|]. unfold check_control in Checked.
-    rewrite Entry, !andb_true_iff in Checked. exact (proj2 (proj1 Checked)).
-  - destruct IH as (pre & _ & Holds & Certified). apply (Enter pre); [exact Holds|].
-    exact (certified_label _ _ _ _ _ _ _ Certified At).
-  - destruct IH as (pre & _ & Holds & Certified).
-    destruct (certified_instruction _ _ _ _ _ _ _ _ _ Certified At)
-      as (op & post & Decode & Transfer & Edges).
-    rewrite (Decoded _ _ _ _ Decode) in Step.
-    apply (Enter post).
-    + exact (Preserved _ _ _ _ _ _ _ _ _ Visit At Decode Holds Transfer Step).
-    + rewrite <- Next. apply Edges. exact (continues_to _ _ _ _ _ _ Step).
+  eapply control_induction_at; [exact Decoded|exact Checked|exact Initial| |exact Preserved].
+  intros n pc a b v _ _ Holds Edge. exact (Weak _ _ _ Holds Edge).
 Qed.
