@@ -4,7 +4,7 @@
     counter distinguishes these states from ordinary instructions. *)
 
 From Stdlib Require Import List Bool ZArith Relations Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps.
 From Backend Require Import Asm Plan Regs Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver.
@@ -126,3 +126,42 @@ Proof.
 Qed.
 End Families.
 End File.
+
+(** The outermost function determines how much stack the caller
+    supplied at entry. Calls put a frame in front of that function,
+    and returns remove only the front frame. *)
+Definition outer_function c := fold_left (fun _ fp => fr_fn (fst fp)) (c_callers c) (fr_fn (c_frame c)).
+
+Lemma outer_step ge c t : step_rel ge c t -> outer_function t = outer_function c.
+Proof.
+  unfold outer_function. intro Step. destruct Step as [c t H|c q k base H _];
+    destruct (fr_at (c_frame c)) as [xs l|l from|l [|i rest] j] eqn:E.
+  - destruct (step_snapshot _ _ _ _ _ E H) as [-> [-> _]]. reflexivity.
+  - destruct (step_enter _ _ _ _ _ E H) as (b & e & _ & _ & ->). reflexivity.
+  - unfold step in H. rewrite E in H. unfold jump_step,edge_step in H. cases H; unstuck H.
+    all: try (injection H as H); try (subst t; reflexivity).
+    all: destruct (return_step_next _ _ _ H) as (fr & pd & cs & e & m & -> & ->); reflexivity.
+  - destruct (step_exec_cons _ _ _ _ _ _ _ E H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & _ & _ & Next).
+    destruct (inst_next_next _ _ _ _ _ _ _ Next) as [(e & ls & m & _ & ->)|(f & xs & pd & fr & _ & _ & ->)]; reflexivity.
+  - destruct (step_snapshot_fresh _ _ _ _ _ _ E H base) as [-> [-> _]]. reflexivity.
+  - now elim (step_enter_fresh _ _ _ _ _ _ E H).
+  - unfold step in H. rewrite E in H. now elim (jump_step_not_fresh _ _ _ _ _ _ H).
+  - destruct (step_exec_cons _ _ _ _ _ _ _ E H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & _ & _ & Next).
+    destruct (inst_next_fresh _ _ _ _ _ _ _ _ Next) as (k0 & _ & K). rewrite K. destruct (k0 base) as [[e ls] m]. reflexivity.
+Qed.
+
+Lemma outer_reachable ge lo l t : lreachable ge lo l t ->
+  outer_function (config_of lo t) = outer_function (config_of lo l).
+Proof.
+  induction 1 as [l t Step| |l t u _ IH _ IH']; [|reflexivity|now rewrite IH', IH].
+  destruct Step; match goal with S : step_rel _ _ _, E : c_callers _ = _ |- _ =>
+    pose proof (outer_step _ _ _ S) as Eq; unfold outer_function in *; rewrite E in Eq; exact Eq end.
+Qed.
+
+Theorem outer_active ge lo f xs m fuel init first l : starts lo f xs m fuel init first ->
+  lreachable ge lo first l -> lc_callers l = [] -> lf_fn (lc_frame l) = f.
+Proof.
+  intros (fr & st & Frame & _ & _ & ->) Run Empty. pose proof (outer_reachable _ _ _ _ Run) as Eq.
+  unfold outer_function,config_of in Eq. rewrite Empty in Eq. unfold call_frame in Frame.
+  destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks f); [discriminate|]. injection Frame as <-. exact Eq.
+Qed.

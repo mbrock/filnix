@@ -4,9 +4,9 @@
     predicting the order of the stores. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
-From Nanofil Require Import Term Syntax Semantics.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
-  Amd64Step Amd64Flow Amd64AuditDecode Amd64AuditEffect Amd64AllocatedHome Amd64AuditWorld
+  Amd64Step Amd64Asm Amd64Flow Amd64AuditDecode Amd64AuditEffect Amd64AllocatedHome Amd64AuditWorld
   Located Gimso SelectRep SelectEntry.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -288,3 +288,155 @@ Proof.
         destruct Z. constructor; assumption.
 Qed.
 End Machine.
+
+(** ## Checking the saved words
+
+    A return restores the caller from the saved words. The checker
+    requires each such word to retain its source and keeps the origin
+    field separate so a later call can update it. *)
+Fixpoint same_source x y := match x,y with
+  | Original r,Original q => gpr_eqb r q
+  | OldSlot d,OldSlot e | Address d,Address e => d =? e
+  | OldTop,OldTop | Zero,Zero => true
+  | Origin a,Origin b => String.eqb a b
+  | Low a,Low b => same_source a b
+  | _,_ => false end.
+
+Lemma same_source_eq x y : same_source x y = true -> x = y.
+Proof.
+  revert y. induction x; destruct y; cbn [same_source]; try discriminate; try reflexivity;
+    rewrite ?gpr_eqb_eq,?Z.eqb_eq,?String.eqb_eq; intros; f_equal; auto.
+Qed.
+
+Definition saved_slot rc im d r := slot_test rc d && same_source (slots im d) (Original r) &&
+  (negb (rc_framed rc) || (d + 16 <=? cx_base (rc_cx rc)) || (cx_base (rc_cx rc) <=? d)).
+
+Definition saved_image rc im :=
+  same_source (slots im (-8)) (OldSlot (-8)) && same_source (slots im 0) (Original RBP) &&
+  match slot (rc_cx rc) KThread with Some d => saved_slot rc im d RDI | None => false end &&
+  forallb (fun rd => saved_slot rc im (snd rd) (home_register (fst rd))) (rc_saves rc) &&
+  forallb (fun r => existsb (fun rd => hreg_eqb r (fst rd)) (rc_saves rc) ||
+    same_source (registers im (home_register r)) (Original (home_register r))) callee_saved_hregs &&
+  (if rc_framed rc then let base := cx_base (rc_cx rc) in
+     (16 <=? base) && slot_test rc base && same_source (slots im base) OldTop && same_source (link im) (Address base)
+   else same_source (link im) OldTop).
+
+Lemma saved_slot_spec rc im d r : saved_slot rc im d r = true ->
+  8 <= d <= depth rc /\ d mod 8 = 0 /\ slots im d = Original r /\
+  (rc_framed rc = true -> d + 16 <= cx_base (rc_cx rc) \/ cx_base (rc_cx rc) <= d).
+Proof.
+  unfold saved_slot,slot_test. rewrite !andb_true_iff,!orb_true_iff,negb_true_iff,!Z.leb_le,Z.eqb_eq.
+  intros [[[[Lo Hi] Align] Src] Apart]. apply same_source_eq in Src. intuition congruence.
+Qed.
+
+Theorem saved_correct rt rc c im : saved_image rc im = true ->
+  let s := call_machine c in
+  depth rc + 24 <= stack s -> stack s + 8 <= size_modulus S64 ->
+  (tls s + 24 <= stack s - depth rc - 24 \/ stack s + 8 <= tls s) ->
+  saved_layout rc s /\ forall u, agrees rt rc c im u -> frame rc s u.
+Proof.
+  unfold saved_image. destruct (slot _ _) as [d|] eqn:Slot; [|now rewrite !andb_false_r].
+  intros Test Range High Apart. set (s := call_machine c) in *. rewrite !andb_true_iff in Test. destruct Test as [[[[[RA BP] Thread] Saves] Regs] Link].
+  apply same_source_eq in RA,BP. apply saved_slot_spec in Thread as (D & Al & T & Diff).
+  assert (Base : rc_framed rc = true -> 16 <= cx_base (rc_cx rc) <= depth rc).
+  { intro F. rewrite F in Link. unfold slot_test in Link. rewrite !andb_true_iff,!Z.leb_le in Link. lia. }
+  split.
+  - intros p x Saved. unfold saved in Saved. rewrite Slot in Saved. unfold at_slot in *.
+    destruct Saved as [[-> _]|[[-> _]|[(q & Eq & -> & _)|[(r & q & Member & -> & _)|L]]]]; try (split; [left; lia|intro F; specialize (Base F); lia]).
+    + injection Eq as <-. split; [left; lia|intro F; specialize (Diff F); lia].
+    + apply forallb_forall with (x:=(r,q)) in Saves; [|exact Member]. apply saved_slot_spec in Saves.
+      cbn [snd] in Saves. split; [left; lia|intro F; destruct Saves as (_ & _ & _ & Sep); specialize (Sep F); lia].
+    + destruct (rc_framed rc); cbn zeta in L; [specialize (Base eq_refl); destruct L as [[-> _]|[-> _]]|destruct L as [-> _]].
+      all: split; [lia|intros; lia || discriminate].
+  - intros u A. split; [exact (bp _ _ _ _ _ A)|]. split; [exact (sp _ _ _ _ _ A)|]. split; [now exists d|]. split.
+    + intros r CS NotSaved. apply forallb_forall with (x:=r) in Regs; [|exact CS]. apply orb_true_iff in Regs as [Found|R].
+      * apply existsb_exists in Found as ([q off] & Member & Eq). assert (r = q) by (destruct r,q; discriminate || reflexivity).
+        subst q. now elim (NotSaved off).
+      * apply same_source_eq in R. rewrite (regs_at _ _ _ _ _ A (home_register r) ltac:(destruct r; reflexivity)),R. reflexivity.
+    + intros p x Saved. unfold saved in Saved. rewrite Slot in Saved.
+      pose proof (slot_at _ _ _ _ _ A) as M. pose proof (top_at _ _ _ _ _ A) as L.
+      destruct Saved as [[-> ->]|[[-> ->]|[(q & Eq & -> & ->)|[(r & q & Member & -> & ->)|Last]]]].
+      * specialize (M (-8) ltac:(lia) eq_refl). rewrite RA in M. cbn [value_of] in M. unfold contents,at_slot in M.
+        now replace (stack (call_machine c) - 8 - -8) with (stack s) in M by (unfold s; lia).
+      * specialize (M 0 ltac:(lia) eq_refl). rewrite BP in M. unfold contents,at_slot in M. now rewrite Z.sub_0_r in M.
+      * injection Eq as <-. specialize (M d ltac:(lia) Al). now rewrite T in M.
+      * apply forallb_forall with (x:=(r,q)) in Saves; [|exact Member]. apply saved_slot_spec in Saves as (Q & Align & Src & _).
+        cbn [snd fst] in Q,Align,Src. specialize (M q ltac:(lia) Align). now rewrite Src in M.
+      * destruct (rc_framed rc) eqn:F.
+        -- unfold slot_test in Link. rewrite !andb_true_iff,!Z.leb_le,Z.eqb_eq in Link.
+           destruct Link as [[[Lo [[_ Hi] Align]] Prev] Top]. apply same_source_eq in Prev,Top.
+           destruct Last as [[-> ->]|[-> ->]].
+           ++ specialize (M _ ltac:(split; [|exact Hi]; lia) Align). now rewrite Prev in M.
+           ++ rewrite Top in L. cbn [value_of] in L. rewrite wrap_small in L by (unfold at_slot; fold s; lia). exact L.
+        -- destruct Last as [-> ->]. apply same_source_eq in Link. now rewrite Link in L.
+Qed.
+Local Open Scope Z_scope.
+
+(** ## Binding the parameters
+
+    The IR binds a name to each argument. We run the same sequence
+    of bindings with the argument locations, so that even a repeated
+    name selects the same argument on both sides. *)
+Inductive argument := Integer (k : class) (loc : location) | Pointer (addr lower : location).
+Fixpoint sources (ps : list (class * name)) ls (acc : list (name * argument)) :=
+  match ps, ls with
+  | (P,n)::rest, addr::lower::tail => sources rest tail (put n (Pointer addr lower) acc)
+  | (k,n)::rest, loc::tail => sources rest tail (put n (Integer k loc) acc)
+  | _,_ => acc end.
+
+Definition describes w arg x := match arg,x with
+  | Integer L loc, WInt v => incoming w loc = Some v
+  | Integer W loc, WInt v => option_map (wrap S32) (incoming w loc) = Some v
+  | Pointer addr lower, WPtr p => incoming w addr = Some (ptr_addr p) /\ incoming_cap w lower (ptr_cap p)
+  | _,_ => False end.
+
+Definition paired w src e := forall n, match lookup n src,lookup n e with
+  | None,None => True | Some arg,Some x => describes w arg x | _,_ => False end.
+
+Lemma paired_put w src e n arg x : paired w src e -> describes w arg x -> paired w (put n arg src) (put n x e).
+Proof. intros Old New m. rewrite !lookup_put_name. destruct (name_eqb m n); [exact New|exact (Old m)]. Qed.
+
+Lemma sources_correct w ps xs ls src e : arguments w ps xs ls -> paired w src e ->
+  paired w (sources ps ls src) (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine ps xs) e).
+Proof.
+  revert xs ls src e. induction ps as [|[k n] ps IH]; intros [|x xs] ls src e H Old;
+    try contradiction; try solve [destruct k; contradiction]; [now destruct ls|].
+  destruct k,x,ls as [|loc ls]; try contradiction.
+  - apply IH; [exact (proj2 H)|apply paired_put; [assumption|exact (proj1 H)]].
+  - apply IH; [exact (proj2 H)|apply paired_put; [assumption|exact (proj1 H)]].
+  - destruct ls; [contradiction|]. destruct H as (A & B & R). apply IH; [exact R|apply paired_put; [assumption|exact (conj A B)]].
+Qed.
+
+Definition from_location loc := match loc with
+  | LocReg short => option_map Original (sized_register S64 (reg (reg64 short)))
+  | LocStack i => Some (OldSlot (-(16 + 8*i)))
+  | LocXmm _ => None end.
+
+Lemma location_value rt c w loc src : initial w = call_machine c -> from_location loc = Some src ->
+  incoming w loc = Some (value_of rt c src).
+Proof.
+  intros Init. destruct loc; cbn [from_location incoming]; try discriminate.
+  - destruct (sized_register _ _); [|discriminate]. intros [= <-]. unfold root_word. now rewrite Init.
+  - intros [= <-]. change (incoming w (LocStack i) = Some (contents (call_machine c) (call_machine c) (-(16 + 8*i)))).
+    cbn [incoming].
+    unfold contents,at_slot,Amd64AuditWorld.sp,stack. rewrite Init. f_equal. f_equal. lia.
+Qed.
+
+Definition lower_ok roots loc := match from_location loc with
+  | Some (Original r) => existsb (gpr_eqb r) roots
+  | Some (OldSlot _) => true
+  | _ => false end.
+
+Lemma lower_value rt c w bounds loc src cap : initial w = call_machine c -> well_placed bounds w ->
+  from_location loc = Some src -> lower_ok (root_registers bounds) loc = true -> incoming_cap w loc cap ->
+  encodes (objects w) (read_only w) (CCap cap) (value_of rt c src).
+Proof.
+  intros Init Well. unfold lower_ok. destruct loc as [short|x|i]; cbn [from_location incoming_cap]; try discriminate.
+  - destruct (sized_register _ _) as [r|]; [|discriminate]. intros [= <-] Test ->.
+    apply existsb_exists in Test as (q & Member & Eq). apply gpr_eqb_eq in Eq as <-.
+    cbn [value_of]. rewrite <- Init. exact (entry_roots _ _ Well _ Member).
+  - intros [= <-] _ Root. change (encodes (objects w) (read_only w) (CCap cap)
+      (contents (call_machine c) (call_machine c) (-(16 + 8*i)))).
+    unfold contents,at_slot,stack. rewrite <- Init. fold (Amd64AuditWorld.sp w).
+    now replace (Amd64AuditWorld.sp w - 8 - - (16 + 8*i)) with (Amd64AuditWorld.sp w + 8 + 8*i) by lia.
+Qed.
