@@ -144,7 +144,9 @@ Definition plain_inst (i : inst) : bool :=
       | VaArgs | VaArg | Setjmp _ | CheckLocal _ _ _ _ _ => false
       | _ => true
       end
-  | Flight _ _ args _ => forallb plain_value (map Validate.flight_arg_value args)
+  | Flight _ _ args lower =>
+      forallb plain_value (map Validate.flight_arg_value args) &&
+      match lower with LowerNone => true | LowerOf v => plain_value v end
   | RawStore _ _ v a => plain_value v && plain_value a
   | RawStorePointer _ v a _ => plain_value v && plain_value a
   | Touch _ | Loc _ _ | Fence => true

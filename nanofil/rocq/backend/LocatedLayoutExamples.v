@@ -237,15 +237,15 @@ Example fused_call_timing :
                   [RCallNone; RCallAfterReads; RCallDuringReads]).
 Proof. vm_compute. repeat split. Qed.
 
-(** The test for a plain flight checks the address operands alone.
-    A global can slip through as the source of the lower, although
-    the validator rejects this function before emission. *)
+(** A flight can take its capability from a different operand than
+    its address. Both the plain function test and the validator reject
+    this global source, for which the emitter has no implementation. *)
 Example global_lower :
   let f := ir_fn{ "export" "badlower"(L %"a") -> (RClass P) {
     @"entry": (Flight (TAtom "d") Copy [FValue (Tmp (TAtom "a"))]
                         (LowerOf (Global (TAtom "g")))) => ret %"d"
   } } in
-  plain_function f = true /\ Validate.valid [IFunc f] = Some false /\
+  plain_function f = false /\ Validate.valid [IFunc f] = Some false /\
   existsb (fun l => match l with
                     | Ins "todo" None [OSym (ELit (LSym "lower of a global"))] => true
                     | _ => false end) (listing f) = true.
