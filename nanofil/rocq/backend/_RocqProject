@@ -873,4 +873,6 @@ Amd64WriteHandlers.v
 Amd64WriteRepeat.v
 Amd64WriteTable.v
 Amd64WriteCertificate.v
+Amd64WriteCompiler.v
+Amd64WriteTests.v
 Extract.v
