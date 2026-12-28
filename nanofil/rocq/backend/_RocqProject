@@ -753,4 +753,6 @@ Amd64EmitRanges.v
 Amd64PatchPlan.v
 Amd64PatchBlocks.v
 Amd64PatchLive.v
+Amd64PatchAllocate.v
+Amd64PatchBody.v
 Extract.v
