@@ -476,11 +476,13 @@ Qed.
 
 Theorem resume_register md {rt code} (a : addresses rt code) c ge lo pc v rc d l :
   pending_register md c rc d l v ->
-  fragment a c ge lo (fun dst next u => dst = None /\ next = l /\ represents md (call_machine c) l u)
+  fragment a c ge lo (fun dst next u => dst = None /\ next = l /\ represents md (call_machine c) l u /\
+    private_effect (call_machine c) l v next u)
     (rfast_result rc Plan.Registers (ChSlots [KTmp d])) pc l v.
 Proof.
   intros [Clear (r & Dest & Done)]. eapply result_register with (next:=l);
-    [exact Clear|exact Dest|apply rt_refl|]. intro h. split; [reflexivity|]. split; [reflexivity|apply Done].
+    [exact Clear|exact Dest|apply rt_refl|]. intro h. split; [reflexivity|]. split; [reflexivity|].
+  split; [apply Done|]. repeat split; try reflexivity. intros q cap At. now exists q.
 Qed.
 
 (** Unlike the outer return, a nested return must reach a particular

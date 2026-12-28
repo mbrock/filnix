@@ -203,6 +203,29 @@ Proof.
     Map Roots Cells Suffix Point Site Here Interior Whole).
 Qed.
 
+(** The caller tests the exception flag and copies RDX into the
+    result register. The IR took its return step at the preceding
+    cut, so the three instructions leave the located frame alone. *)
+Lemma finish_register c l pc u rc d :
+  let lines := rfast_result rc Plan.Registers (ChSlots [KTmp d]) in
+  let last := pc + List.length lines in
+  inv c l pc u -> pending_register md c rc d l u -> frame_ready l ->
+  Amd64LoopGuard.placed_at (output_lines outputs) pc lines ->
+  (forall j, pc < j < last -> cuts outputs md j = false) ->
+  cuts outputs md last = true -> (exists x, site outputs md x l last) ->
+  segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+Proof.
+  intros lines last [Ready External Origin Path Map _ Roots] Pending Frame Here Interior Cut Site.
+  pose proof (resume_register md a c ge lo pc u rc d l Pending) as Run.
+  refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
+    _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
+  intros dst next v j _ (-> & -> & Body & Effect) Dst. change (j = last) in Dst. subst j.
+  split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
+  - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
+  - now apply running.
+  - eapply private_roots; eassumption.
+Qed.
+
 Definition run_family (fam : plan_item -> bool) := forall x c l pc u,
   fam x = true -> site outputs md x l pc -> cuts outputs md pc = true -> amd64_reaches a c pc u -> inv c l pc u ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
