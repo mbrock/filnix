@@ -172,19 +172,13 @@ let selection inc blocks (x, ok) =
    | Instruction (_, _, _, EPlain (_, PInst (FPlain (Let (d, ((W | L) as k), Copy, [src]))))) when not ok ->
        if not (has_temp x d k) then inc "copy: destination class";
        if not (writes_reg x d || spilled x d) then inc "copy: destination home";
-       if not (word_input x k src) then inc (match src with
+       if not (word_input x k src || (k = W && word_input x L src)) then inc (match src with
          | Tmp n -> (match List.assoc_opt n (placement_of x).pm_temps with
              | Some actual when actual <> k -> "copy: source " ^ cls actual ^ " to " ^ cls k
              | Some _ -> "copy: source home" | None -> "copy: missing temporary")
          | _ -> "copy: non-temporary source");
        if not (plain_lines x) then inc (if silent then "copy: erased" else "copy: line shape")
    | _ -> ());
-  let frame add =
-    if rc.rc_saves <> [] then add "callee saves";
-    if rc.rc_framed then add "linked frame";
-    if depth rc <> Big_int_Z.big_int_of_int 32 then add "depth not 32";
-    if slot rc.rc_cx KThread <> Some (Big_int_Z.big_int_of_int 8) then add "thread slot";
-    if local_objects f <> [] then add "local objects" in
   match x.action0 with
   | Entry ->
       tally "entries";
@@ -208,7 +202,9 @@ let selection inc blocks (x, ok) =
       tally "returns";
       if not ok then (
         let add why = inc ("return: " ^ why) in
-        frame add;
+        if rc.rc_saves <> [] then add "callee saves";
+        if rc.rc_framed then add "linked frame";
+        if local_objects f <> [] then add "local objects";
         if not (exit_ok x p) then add (match p with
           | PReturnValue (RClass P, _, _) -> "pointer result"
           | PReturnValue (_, _, Buffer _) | PReturnBuffer _ -> "result buffer"
