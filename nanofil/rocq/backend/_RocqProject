@@ -796,4 +796,5 @@ Amd64BufferExit.v
 Amd64BufferReport.v
 Amd64BufferImage.v
 Amd64MoveWalk.v
+Amd64MovesRun.v
 Extract.v
