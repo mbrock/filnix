@@ -1,0 +1,14 @@
+<block id="b-2026-12-28-retained-entry" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-28T22:56:48Z">
+  <title>A cold global has an IR value before its getter runs</title>
+  <about path="nanofil/rocq/backend/SelectRep.v"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/backend/SelectColdEntry.v"/>
+  <tag name="formal"/>
+  <p>Consider a global pointer called <code>node</code> that points to itself. The IR interpreter writes its address and its <concept ref="capability">capability</concept> before the first instruction. The assembly reserves two zero words, one for the address and one for its shadow. The first getter arranges to fill them in.</p>
+  <p>Our old rule required the machine to represent every IR object byte for byte at entry and on return. It ruled out this call before the getter could run. It also ruled out a call after the collector reclaimed storage for an object whose region the IR still remembers.</p>
+  <p>The caller now chooses one set of retained objects. The heap, the arguments, the caller's roots and the published caches must agree on that set. Only its objects need machine storage separate from the frame. On return we check the retained heap and the result against the same choice of return footprint. A region alone no longer grants access to its header or auxiliary array through <code>FileCall.owned</code>. A current heap representation must retain the object.</p>
+  <p>Why can a published global count as a root? In the pinned runtime, <code>filc_runtime.c</code> lines 6786–6790 register the global before lines 6840–6857 publish the pointer at the outermost end. The collector calls <code>filc_mark_global_roots</code> at <code>fugc.c</code> line 698. That routine puts the registered objects on the mark stack at <code>filc_runtime_inlines.h</code> lines 582–589.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>The cold call satisfies <code>ready</code> with an empty retained set. Its compiled getter reaches the initialization helper with both cache words zero. This example runtime stops there for lack of space. Its history accepts the interpreter's self-pointer and rejects a zero-filled IR node, even though the machine image is still cold.</p>
+  </claim>
+</block>

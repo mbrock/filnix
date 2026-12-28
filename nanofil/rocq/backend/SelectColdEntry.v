@@ -1,0 +1,321 @@
+(** The IR initializes a self-pointer before the first instruction.
+    The assembly leaves both words zero until the first [[getter]]
+    runs. A caller that already represents every IR byte cannot enter
+    with that assembly image. *)
+
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics Run.
+From Nanofil Require Validate.
+From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine
+  Amd64Checks Amd64NativeHeap Amd64Published Amd64Aux SelectTerms SelectHeap SelectRep
+  Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64File Amd64GetterCold
+  Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Abi Regs Gimso
+  SelectFootprint SelectRuntime SelectDriverExample SelectGetter.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+(** The interpreter assigns the first object address 65536. We
+    use the same address in the link so the disagreement cannot
+    come from choosing different addresses for the two machines. *)
+Definition node := TAtom "node".
+Definition initialized :=
+  match initial_memory Getter.program with Some (_,m) => m | None => empty_mem end.
+
+Example self_reference : Validate.valid Getter.program = Some true /\
+  (exists globals, initial_memory Getter.program = Some (globals,initialized) /\
+    lookup node globals = Some (mkPtr data_base (Obj data_base))) /\
+  read_at S64 (m_bytes initialized) data_base = data_base /\ aux_at initialized data_base = Obj data_base.
+Proof. split; [vm_compute; reflexivity|]. split; [eexists; split; reflexivity|split; reflexivity]. Qed.
+
+(** The array starts at 96. The header already contains the end
+    address and both global flags. Neither the payload nor the
+    shadow contains the self-pointer yet. *)
+Definition cold := set_bytes (write_at S64 (write_at S64 (bytes ArenaEntry.s) (data_base-16) (data_base+8))
+  (data_base-8) (96 + aux_bits [FlGlobal; FlGlobalAux])) ArenaEntry.s.
+
+Example cold_image : cache_pair cold (Cache 16 data_base) 0 /\
+  word_at cold data_base = 0 /\ arrays_of cold data_base = 96 /\ word_at cold 96 = 0 /\
+  represents_headers initialized (fun _ => false) cold.
+Proof.
+  split; [repeat split|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+  intros b obj Found. change (object_region b [mkRegion 65536 65544 GlobalData Live] = Some obj) in Found.
+  cbn [object_region r_base] in Found. destruct (Z.eqb_spec 65536 b) as [<-|]; [|discriminate].
+  injection Found as E. subst obj. constructor; vm_compute; easy.
+Qed.
+
+(** Even choosing different permissions or a different auxiliary
+    layout cannot repair the primary word. The contradiction uses
+    only the eight bytes that the relocation will write. *)
+Theorem node_needs_relocation K ro arrays v :
+  heap_on K initialized ro arrays v -> K data_base -> word_at v data_base = data_base.
+Proof.
+  intros Heap Kept. rewrite <- (proj1 (proj2 (proj2 self_reference))) at 2.
+  apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
+  apply (proj1 (payload_on _ _ _ _ _ Heap data_base (mkRegion 65536 65544 GlobalData Live) Kept
+    eq_refl (data_base + i) ltac:(change (65536 <= 65536+i < 65544); lia))).
+Qed.
+
+Theorem cold_excluded ro arrays : ~ heap initialized ro arrays cold.
+Proof.
+  intro Heap.
+  pose proof (node_needs_relocation _ _ _ _ (heap_on_all _ _ _ _ Heap) I) as Nonzero.
+  discriminate.
+Qed.
+
+(** ## A cold call
+
+    The runtime remembers the IR initializer even when no object has
+    reached the cache. This small runtime runs out of space at the
+    first request to begin initialization. *)
+
+Definition f := Eval vm_compute in match nth_error Getter.program 1 with
+  | Some (IFunc fn) => fn | _ => ArenaEntry.f end.
+Definition spec : interface.
+Proof.
+  let value := eval vm_compute in (function_interface (module_symbols Getter.program) f) in
+  lazymatch value with Some ?x => exact x end.
+Defined.
+Definition c := mkFunctionCall (symbol spec) f [] initialized cold.
+Definition code := Eval vm_compute in output_lines Getter.outputs.
+Definition pair := Cache 16 data_base.
+Definition model := {| valid_call := fun name _ => name = begin_name; borrows := fun _ _ _ => True;
+  represents_memory := fun _ m => m = initialized; lock_state := fun _ _ => released;
+  getter_pair := fun _ => (data_base,data_base);
+  data_cache := fun n => if name_eqb n node then Some (pair,false) else None |}.
+Definition addr pc := match pc with
+  | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => 4096 + Z.of_nat pc end.
+Definition runtime := mkLinkage (fun name => option_map addr (label_pc code name))
+  (fun _ _ => None) (fun _ _ => Some Exhausted).
+
+Lemma entry n g flag : data_cache model n = Some (g,flag) -> n = node /\ g = pair /\ flag = false.
+Proof.
+  unfold model, data_cache. destruct (name_eqb n node) eqn:E; [|discriminate].
+  intro Eq. injection Eq as A B. apply term_eqb_eq in E. auto.
+Qed.
+
+Example cold_honest : honest model runtime.
+Proof.
+  constructor; try (unfold contract; intros; discriminate).
+  - intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
+  - intros name v _ _ _. exists Exhausted. reflexivity.
+  - intros name v why Eq _ Stop. change (name = begin_name) in Eq. subst name.
+    injection Stop as E. subst why. now right.
+Qed.
+
+(** The same history rules out a zero-filled IR object. Writing the
+    relocated address and lower into the cold image instead gives the
+    two words that the interpreter assigned at startup. *)
+Definition relocated_node := set_bytes (write_at S64 (write_at S64 (bytes cold) data_base data_base)
+  96 data_base) cold.
+Theorem history_words v m : represents_memory model v m ->
+  word_at relocated_node data_base = read_at S64 (m_bytes m) data_base /\
+  aux_at m data_base = Obj (word_at relocated_node 96).
+Proof. intro Hist. change (m = initialized) in Hist. subst m. split; reflexivity. Qed.
+
+Example zero_rejected u : read_at S64 (m_bytes (call_memory u)) data_base = 0 ->
+  ~ SelectRuntime.ready model Getter.program u.
+Proof.
+  intros Zero R. destruct (history_words _ _ (initial_history _ _ _ R)) as [Primary _].
+  rewrite Zero in Primary. discriminate.
+Qed.
+
+(** The entry contract quantifies over every honest linkage. In
+    this world, begin cannot acquire the lock because its view stays
+    empty. It cannot return a hit either, since it preserves the cache. *)
+Lemma no_return rt v : honest model rt -> begin_pair v = pair -> word_at v 16 = 0 ->
+  call_helper rt begin_name v = None.
+Proof.
+  intros H Pair Zero. destruct (call_helper rt begin_name v) as [t|] eqn:Call; [|reflexivity].
+  pose proof (begin_branch model rt v t H eq_refl Call) as Branch.
+  cbn [model lock_state] in Branch. rewrite Pair in Branch. destruct (init_completed t); [|discriminate].
+  destruct Branch as (_ & _ & Hit). destruct (Hit eq_refl) as (_ & _ & Left & _).
+  destruct (borrowed_ok _ _ H c begin_name v t eq_refl I Call) as (_ & _ & _ & _ & Keep).
+  assert (Same : word_at t 16 = word_at v 16).
+  { apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
+    exact (proj1 (Keep node pair false eq_refl (16+i) ltac:(change (16 <= 16+i < 16+16); lia))). }
+  change (word_at t 16 = data_base) in Left. rewrite Same,Zero in Left. discriminate.
+Qed.
+
+(** The call at line 75 reaches the getter at line 26. Its first
+    zero test skips directly to the slow path and its call at line 38. *)
+Definition inside pc := (58 <= pc <= 75 \/ 26 <= pc <= 38)%nat.
+Section Path.
+Context {rt} (a : addresses rt code).
+Fixpoint path (fuel pc : nat) (v : machine) : Prop :=
+  match fuel with
+  | O => False
+  | S n => inside pc /\ match nth_error code pc with
+    | Some (Label _) => path n (S pc) v
+    | Some l => forall h, match file_step a h pc l v with
+      | Some (Go j,t) => path n j t | _ => True end
+    | None => False end
+  end.
+
+Lemma instruction n pc v op suf args : inside pc -> nth_error code pc = Some (Ins op suf args) ->
+  (forall h, match file_step a h pc (Ins op suf args) v with
+    | Some (Go j,t) => path n j t | _ => True end) -> path (S n) pc v.
+Proof. intros I At Step. split; [exact I|]. now rewrite At. Qed.
+
+Local Ltac advance :=
+  eapply instruction; [unfold inside; lia|reflexivity|intro];
+  match goal with |- context [file_step _ _ _ _ ?v] => let u := fresh "u" in set (u := v) end.
+
+Local Ltac load_symbol E :=
+  cbn [file_step local_call helper_form extra_decode is_ret procedure_step];
+  match goal with |- context [flow_step ?r _ (Ins _ _ [ORip (ELit (LSym ?name)); OReg ?dst]) ?u] =>
+    change (flow_step r _ _ u) with (symbolic_address r name dst u) end;
+  unfold symbolic_address; rewrite E.
+
+Lemma skip_label n v : path n 73 v -> path (S n) 72 v.
+Proof. intro Rest. split; [unfold inside; lia|exact Rest]. Qed.
+
+Lemma start_path : honest model rt -> path 27 58 cold.
+Proof.
+  intro H. pose proof (linked _ _ a ".Laddress..origin_c" 154 eq_refl) as Origin.
+  destruct (linked_data _ _ H node pair false eq_refl) as (First & Second & Object & _).
+  change (linked_word rt ".LpizlonatedGP_node" 0 = Some 16) in First.
+  change (linked_word rt ".LpizlonatedGP_node" 8 = Some 24) in Second.
+  change (symbol_address rt "pizlonatedDO_node" = Some (data_base - 16)) in Object.
+  assert (GP : symbol_address rt ".LpizlonatedGP_node" = Some 16).
+  { unfold linked_word in First. destruct (symbol_address rt ".LpizlonatedGP_node") as [p|]; [|discriminate].
+    match type of First with context [if ?b then _ else _] => destruct b end; [|discriminate]. rewrite Z.add_0_r in First. exact First. }
+  do 11 advance. load_symbol Origin. do 3 advance. apply skip_label.
+  do 2 advance. load_symbol Origin. advance.
+  advance. change (file_step a h16 26 _ u16) with (Amd64File.extra_step a h16 26 (LoadLinked ".LpizlonatedGP_node" 0 RAX) u16). unfold Amd64File.extra_step. rewrite First.
+  advance. change (file_step a h17 27 _ u17) with (Amd64File.extra_step a h17 27 (LoadLinked ".LpizlonatedGP_node" 8 RDX) u17). unfold Amd64File.extra_step. rewrite Second.
+  do 5 advance. load_symbol GP. advance. load_symbol Object.
+  advance. rewrite (external_plt a _ 38 begin_name _ eq_refl ltac:(discriminate)).
+  unfold helper_result. rewrite (no_return rt u24 H eq_refl eq_refl). unfold runtime_stop.
+  destruct (helper_stop _ _ _); exact I.
+Qed.
+
+Lemma cold_only pc v : honest model rt -> amd64_reaches a c pc v -> inside pc.
+Proof.
+  intros H (hs & tick & Reach).
+  assert (Path : exists fuel, path fuel pc v).
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+    - change (Some 58%nat = Some pc) in Start. injection Start as E. subst pc. exists 27%nat. now apply start_path.
+    - destruct fuel; [contradiction|]. cbn [path] in IH. rewrite Here in IH. exists fuel. exact (proj2 IH).
+    - destruct fuel; [contradiction|]. cbn [path] in IH. rewrite Here in IH.
+      destruct IH as [_ Step]. specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel. }
+  destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
+Qed.
+End Path.
+
+(** The footprint is empty. The global already has a region in the
+    interpreter, but neither its payload nor its shadow is a root. *)
+Theorem cold_ready : SelectRuntime.ready model Getter.program c.
+Proof.
+  constructor.
+  - split; [|constructor]. split; [right; now left|].
+    exists spec, (Amd64AuditWorld.World cold initialized (fun _ => false) (fun _ => CNone)).
+    split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+    split; [|split; [reflexivity|split; [intros i Member; contradiction|exact I]]].
+    split.
+    + constructor.
+      * vm_compute. easy.
+      * vm_compute. easy.
+      * vm_compute. easy.
+      * left. vm_compute. easy.
+      * intros r Bad. contradiction.
+    + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
+      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->).
+      split; [reflexivity|]. split; [reflexivity|]. intro Bad. exfalso. apply Bad. reflexivity.
+  - reflexivity.
+  - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
+      [mkRegion 65536 65544 GlobalData Live] (fun _ => CNone)) data_base 8 data_base)).
+    apply LocatedMemory.store_bound. intro x. change (0 <= 0 < 256). lia.
+  - reflexivity.
+  - split.
+    + intros n lk align items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
+      inversion Eq. subst. injection Flags as X Y. subst. exists pair. reflexivity.
+    + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
+      change (16 <= x < 16 + 16 -> ~ (176 - 16 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
+        ~ (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
+  - intros v t m Hist _. split; [exact Hist|reflexivity].
+  - intros rt listing a pc l name v m H (out & Build & Eq & _) _ Reach Here Actual _ _ _.
+    assert (Compiled : force_pieces (module_code_allocated Getter.program) = Some Getter.outputs) by (vm_compute; reflexivity).
+    rewrite Compiled in Build. injection Build as E. subst out listing.
+    split; [|exact I]. pose proof (cold_only a pc v H Reach) as Bound. unfold inside in Bound.
+    assert (Sites : forallb (fun i => match nth_error code i with
+      | Some line => match file_decode code line with Some (Extra (Indirect _)) => false | _ => true end &&
+        match local_call code line, helper_form line with
+        | None, Ins "call" None [OPlt (LSym n)] => String.eqb n begin_name | _, _ => true end
+      | None => false end) (seq 58 18 ++ seq 26 13)%list = true) by (vm_compute; reflexivity).
+    apply forallb_forall with (x:=pc) in Sites; [|rewrite in_app_iff, !in_seq; lia].
+    change (nth_error code pc = Some l) in Here. rewrite Here in Sites. apply andb_true_iff in Sites as [D F].
+    destruct Actual as [[Local Form]|[arg [Decode _]]].
+    + change (local_call code l = None) in Local. rewrite Local,Form in F. now apply String.eqb_eq.
+    + change (file_decode code l = Some (Extra (Indirect arg))) in Decode. rewrite Decode in D. discriminate.
+Qed.
+
+(** ## The first request
+
+    We assign the three data labels the addresses used by the cold
+    image. A concrete execution can then check the arguments that
+    the slow path passes to the runtime. *)
+
+Definition index_of x := if x =? data_base-16 then 4%nat else if x =? 16 then 11%nat
+  else if x =? 96 then 14%nat else Z.to_nat (x-4096).
+Lemma inverse pc : (pc < List.length code)%nat -> index_of (addr pc) = pc.
+Proof.
+  intro Bound. change (pc < 173)%nat in Bound.
+  destruct (Nat.eq_dec pc 4), (Nat.eq_dec pc 11), (Nat.eq_dec pc 14); try subst pc; try reflexivity.
+  assert (Ordinary : addr pc = 4096 + Z.of_nat pc).
+  { unfold addr. do 15 (destruct pc; [reflexivity || lia|]). reflexivity. }
+  rewrite Ordinary. unfold index_of, data_base. repeat match goal with |- context [if ?x =? ?y then _ else _] => destruct (Z.eqb_spec x y) end; lia.
+Qed.
+
+Definition link : addresses runtime code.
+Proof.
+  refine (Build_addresses runtime code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
+    (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
+  - intros pc Bound. change (pc < 173)%nat in Bound. change (0 <= addr pc < 18446744073709551616).
+    unfold addr,data_base. do 15 (destruct pc; [cbn; lia|]). lia.
+  - intros x pc. split.
+    + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff, Nat.ltb_lt, Z.eqb_eq in Test.
+      intro Eq. injection Eq as E. now subst pc.
+    + intros [Bound <-]. rewrite (inverse pc Bound), Z.eqb_refl. apply Nat.ltb_lt in Bound. now rewrite Bound.
+  - discriminate.
+  - intros name pc At. change (option_map addr (label_pc code name) = Some (addr pc)). now rewrite At.
+Defined.
+
+Definition quiet (_ : nat) (_ : nat) : havoc := fun _ => false.
+Definition request v := begin_pair v = pair /\ cache_pair v pair 0 /\
+  site cold begin_name v /\ lock_state model (bytes v) (reg64_at v RDI) = released.
+
+Lemma exhausted v : file_step link (quiet 0 38) 38 (ins0 "call" [plt begin_name]) v =
+  Some (Halt (RuntimeStop begin_name Exhausted),v).
+Proof. reflexivity. Qed.
+
+Fixpoint reaches_request (n pc : nat) (v : machine) : Prop :=
+  match n with
+  | O => pc = 38%nat /\ request v
+  | S k => match nth_error code pc with
+    | Some (Label (LSym _)) => reaches_request k (S pc) v
+    | Some (Ins op suf args) => match file_step link (quiet O pc) pc (Ins op suf args) v with
+      | Some (Go j,t) => reaches_request k j t | _ => False end
+    | _ => False end
+  end.
+
+Theorem reached_begin : SelectRuntime.ready model Getter.program c /\ honest model runtime /\
+  returns_outside link c /\ nth_error code 38 = Some (ins0 "call" [plt begin_name]) /\
+  exists v, amd64_reaches link c 38 v /\ request v.
+Proof.
+  split; [exact cold_ready|]. split; [exact cold_honest|]. split; [reflexivity|]. split; [reflexivity|].
+  enough (forall n pc u tick, reaches_request n pc u -> arrives link quiet (call_label c) cold tick pc u ->
+    exists v, amd64_reaches link c 38 v /\ request v) as Run.
+  { apply (Run 26%nat 58%nat cold O); [|apply at_entry; reflexivity].
+    vm_compute. repeat split; try easy; [now left|right; right; now left]. }
+  induction n as [|n IH]; intros pc u tick Path Start.
+  - destruct Path as [-> End]. exists u. split; [now exists quiet,tick|exact End].
+  - cbn [reaches_request] in Path.
+    destruct (nth_error code pc) as [l|] eqn:Here; [|contradiction].
+    destruct l as [label|fixed|op suf args|dir]; try contradiction.
+    + destruct label; try contradiction. eapply IH; [exact Path|]. eapply at_label; eassumption.
+    + destruct (file_step _ _ _ _ _) as [[ [dst|why] t]|] eqn:Go; try contradiction.
+      eapply IH; [exact Path|]. eapply at_next; eassumption.
+Qed.

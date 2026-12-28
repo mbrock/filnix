@@ -1166,6 +1166,7 @@ SelectRetained.v
 SelectPoll.v
 SelectGetter.v
 SelectGetterExample.v
+SelectColdEntry.v
 SelectScalar.v
 SelectInv.v
 SelectFamilies.v
