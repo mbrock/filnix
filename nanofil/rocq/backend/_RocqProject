@@ -1164,6 +1164,7 @@ SelectRetained.v
 SelectInv.v
 SelectFamilies.v
 SelectWindows.v
+SelectBranch.v
 SelectOperands.v
 SelectLet.v
 SelectCompare.v

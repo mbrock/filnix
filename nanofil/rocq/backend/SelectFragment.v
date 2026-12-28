@@ -77,19 +77,19 @@ Context {rt : linkage} {code : list line} (addrs : addresses rt code)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (post : option target -> lconfig -> machine -> Prop) (last : nat) (start : lconfig).
 
-Hypothesis exit_at : forall dst l v j, lreachable ge lo start l -> post dst l v ->
-  destination code last dst j ->
-  cut j = true /\ rep c l j v.
-
-Lemma placed_segment lines pc l u : lreachable ge lo start l ->
+(** A branch can fall through to a label just before the cut.
+    Its continuation crosses that label before restoring the invariant. *)
+Lemma placed_continuation
+  (exit_at : forall dst l v j, lreachable ge lo start l -> post dst l v ->
+    destination code last dst j -> segment owned result addrs hs ge lo cut rep c (cut j) l j v)
+  lines pc l u : lreachable ge lo start l ->
   placed_at code pc lines -> pc + List.length lines = last ->
   (forall j, pc < j < last -> cut j = false) -> fragment_with addrs c ge lo post lines pc l u ->
   segment owned result addrs hs ge lo cut rep c
     (match lines with [] => cut pc | _ => false end) l pc u.
 Proof.
   revert pc l u. induction lines as [|line tail IH]; intros pc l u Path Here Size Interior Run.
-  - destruct (exit_at None l u pc Path Run ltac:(cbn in Size |- *; lia)) as [Cut State].
-    rewrite Cut. now apply leaf.
+  - exact (exit_at None l u pc Path Run ltac:(cbn in Size |- *; lia)).
   - pose proof (Here O line eq_refl) as At. rewrite Nat.add_0_r in At.
     assert (More : forall l' v, lreachable ge lo start l' -> fragment_with addrs c ge lo post tail (S pc) l' v ->
       segment owned result addrs hs ge lo cut rep c (cut (S pc)) l' (S pc) v).
@@ -105,8 +105,20 @@ Proof.
         [|exact Step|contradiction].
       destruct Step as (l' & Reach & [[-> Next]|(name & Target & End)]); exists l'; split; try assumption.
       * apply More; [eapply rt_trans; eassumption|exact Next].
-      * destruct (exit_at (Some name) l' v j (rt_trans _ _ _ _ _ Path Reach) End Target) as [Cut State].
-        rewrite Cut. now apply leaf.
+      * exact (exit_at (Some name) l' v j (rt_trans _ _ _ _ _ Path Reach) End Target).
+Qed.
+
+Lemma placed_segment
+  (exit_at : forall dst l v j, lreachable ge lo start l -> post dst l v ->
+    destination code last dst j -> cut j = true /\ rep c l j v)
+  lines pc l u : lreachable ge lo start l ->
+  placed_at code pc lines -> pc + List.length lines = last ->
+  (forall j, pc < j < last -> cut j = false) -> fragment_with addrs c ge lo post lines pc l u ->
+  segment owned result addrs hs ge lo cut rep c
+    (match lines with [] => cut pc | _ => false end) l pc u.
+Proof.
+  apply placed_continuation. intros dst next v j Path End Target.
+  destruct (exit_at dst next v j Path End Target) as [Cut State]. rewrite Cut. now apply leaf.
 Qed.
 End Bridge.
 

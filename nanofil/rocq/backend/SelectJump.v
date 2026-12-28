@@ -145,22 +145,24 @@ End Edges.
 (** A slot or a constant first moves into EAX. A register operand
     goes straight to the test. In both cases the IR reads a word,
     even when the original argument occupies a long register. *)
-Theorem direct_branch md c {rt code} (addrs : addresses rt code) ge lo rc f st locals b t other next m fuel u src x :
+Theorem direct_branch md c {rt code} (addrs : addresses rt code) ge lo rc f st locals b xs t other next m fuel u src x :
+  lreachable ge lo (at_inst f st locals b xs (JBranch src t other) m fuel)
+    (at_inst f st locals b [] (JBranch src t other) m fuel) ->
   redge_moves rc b t "t" = [] -> redge_moves rc b other "f" = [] ->
   (exists j, label_pc code (edge_name rc t) = Some j) ->
   (exists j, label_pc code (edge_name rc other) = Some j) ->
   input_word rc (call_machine c) u (view (lo_place lo f) st) src x ->
   let zero := wrap S32 x =? 0 in let j := JBranch src t other in
   implements md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump j)))
-    (at_inst f st locals b [] j m fuel) u
+    (at_inst f st locals b xs j m fuel) u
     (fun dst l => dst = branch_exit rc t other next zero /\
       l = enter_at f st locals b (if zero then other else t) m fuel).
 Proof.
-  intros T F Yes No Input zero j _ Rep post.
-  set (first := at_inst f st locals b [] j m fuel).
+  intros Skip T F Yes No Input zero j _ Rep post.
+  set (first := at_inst f st locals b xs j m fuel).
   set (last := enter_at f st locals b (if zero then other else t) m fuel).
   assert (Reach : lreachable ge lo first last).
-  { apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+  { eapply rt_trans; [exact Skip|]. apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view (lo_place lo f) st) locals None
         (Enter (edge_label (if zero then other else t)) (Some b))) [] m fuel);
       try apply loses_same; try reflexivity; [|apply writes_same].
