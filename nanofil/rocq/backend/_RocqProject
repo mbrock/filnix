@@ -708,4 +708,9 @@ Amd64ReleaseRun.v
 Amd64ReleaseSafety.v
 Amd64ReleaseFile.v
 Amd64ReleaseCompiler.v
+Amd64ReleaseExamples.v
+Amd64ReleaseSuffix.v
+Amd64ReleaseContinuation.v
+Amd64ReleaseSuffixFile.v
+Amd64ReleaseDisjoint.v
 Extract.v
