@@ -63,7 +63,7 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
@@ -86,14 +86,16 @@ jobs:
         run: |
           set -o pipefail
           if [ "$PART" = 0 ]; then
-            label=nanofil-backend warn=600 limit=1800
+            # The proof tree outgrew thirty minutes on a hosted runner: a
+            # run on 2026-12-28 compiled 1,123 files and then hit the limit.
+            label=nanofil-backend warn=1500 limit=3300
             target=(".#checks.x86_64-linux.nanofil-backend")
           else
             label="nanofil-backend-full part $PART of 4" warn=1800 limit=3300
             target=(--impure --expr "(builtins.getFlake (toString ./.)).lib.x86_64-linux.nanofil-backend-check { full = true; part = $PART; }")
           fi
           python3 nanofil/tests/watch.py --label "$label" --warn-after "$warn" --timeout "$limit" -- \
-            nix build -L --no-link --cores 2 "${target[@]}" 2>&1 | tee nanofil-backend.log
+            nix build -L --no-link --cores 4 "${target[@]}" 2>&1 | tee nanofil-backend.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
