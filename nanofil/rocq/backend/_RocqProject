@@ -910,4 +910,5 @@ Amd64CopyPositions.v
 Amd64CopyStart.v
 Amd64CopyBranch.v
 Amd64CopyDenied.v
+Amd64MoveRegisters.v
 Extract.v

@@ -62,11 +62,11 @@ Proof.
   now rewrite Split.
 Qed.
 
-Lemma move_fault_step rt h w m v :
+Lemma home_fault_step tmp rt h w m v :
   mapped v = mapped (initial w) ->
   get_reg S64 RAX v = move_address w m ->
   move_missing w m ->
-  audit_step rt h (data_op (direction m) HR11) v = None.
+  audit_step rt h (data_op (direction m) tmp) v = None.
 Proof.
   intros Map Addr Missing.
   assert (Absent : accessible S64 (move_address w m) v = false).
@@ -75,6 +75,13 @@ Proof.
     now rewrite base_operand, Addr, Absent.
 Qed.
 
+
+Lemma move_fault_step rt h w m v :
+  mapped v = mapped (initial w) ->
+  get_reg S64 RAX v = move_address w m ->
+  move_missing w m ->
+  audit_step rt h (data_op (direction m) HR11) v = None.
+Proof. exact (home_fault_step HR11 rt h w m v). Qed.
 
 (** ## Execution to the missing word
 
