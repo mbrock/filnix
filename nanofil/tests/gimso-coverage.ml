@@ -137,15 +137,71 @@ let terminator inc rc b =
     | [] when kind = "unreachable" -> ""
     | [] -> (if rc.rc_framed then " frame" else " leaf") ^ (if rc.rc_saves = [] then "" else " restores")
     | _ -> if List.exists Fun.id moves then " moves" else " direct" in
-  inc ("jump " ^ kind ^ suffix)
+  inc ("jump " ^ kind ^ suffix);
+  if List.exists (function Poll _ -> true | To _ -> false) edges then kind ^ " poll"
+  else kind ^ suffix
 
 let candidates = ref []
 
+(* Keep the rejected items of a function separate from those of its
+   neighbours. A module needs the union, even for functions with no misses. *)
+module Kinds = Set.Make(String)
+let blockers = ref []
+let module_blocks = ref []
+
+let report_blockers () =
+  let groups = Hashtbl.create 1024 in
+  List.iter (function
+    | _, Some kinds -> let key = Kinds.elements kinds in Hashtbl.replace groups key (1 + count groups key)
+    | _, None -> ()) !blockers;
+  let own = count total "own items in family" and covered = count total "covered functions" in
+  assert (List.length !blockers = count total "functions" - covered);
+  assert (count groups [] = own - covered);
+  Hashtbl.remove groups [];
+  let sets = Hashtbl.to_seq groups |> List.of_seq
+    |> List.sort (fun (a,n) (b,m) -> compare (m,a) (n,b)) in
+  let frequency = Hashtbl.create 128 in
+  List.iter (fun (ks,n) -> List.iter (fun k -> Hashtbl.replace frequency k (count frequency k + n)) ks) sets;
+  assert (List.fold_left (fun sum (_,n) -> sum + n) own sets + count total "no driver plan" = count total "functions");
+  Printf.printf "\nOutside covered modules: %d functions pass individually; %d have no driver plan. Both are excluded from nonempty sets.\n"
+    (own - covered) (count total "no driver plan");
+  print_endline "Only blocker | Any occurrence | Rejected kind";
+  Hashtbl.to_seq_keys frequency |> List.of_seq
+  |> List.sort (fun a b -> compare (count groups [b],count frequency b,a) (count groups [a],count frequency a,b))
+  |> List.iter (fun k -> Printf.printf "%d | %d | %s\n" (count groups [k]) (count frequency k) k);
+  print_endline "\nFunctions | Ten most common nonempty blocker sets";
+  List.take 10 sets |> List.iter (fun (ks,n) -> Printf.printf "%d | %s\n" n (String.concat ", " ks));
+  print_endline "\nGreedy order maximizes newly passing individual functions, breaking ties by frequency then name.";
+  print_endline "The module column applies the same order without relaxing allocation or planning. These are projections, not proofs.";
+  print_endline "Gain | Individual functions | Functions in covered modules | Kind";
+  Printf.printf "0 | %d | %d | baseline\n" own covered;
+  let rec greedy landed passing remaining =
+    let gains = Hashtbl.create 128 in
+    List.iter (fun (ks,n) -> match ks with
+      | [k] -> Hashtbl.replace gains k (n + count gains k)
+      | _ -> ()) remaining;
+    let choices = Hashtbl.to_seq_keys frequency |> Seq.filter (fun k -> not (Kinds.mem k landed))
+      |> List.of_seq |> List.sort (fun a b -> compare (count gains b,count frequency b,a) (count gains a,count frequency a,b)) in
+    match choices with
+    | [] -> assert (remaining = [])
+    | k::_ ->
+        let gain = count gains k and landed = Kinds.add k landed in
+        let modules = List.fold_left (fun acc (ks,n) -> if Kinds.subset ks landed then acc+n else acc) 0 !module_blocks in
+        Printf.printf "%d | %d | %d | %s\n" gain (passing+gain) modules k;
+        greedy landed (passing+gain) (List.filter_map (fun (ks,n) ->
+          match List.filter ((<>) k) ks with [] -> None | rest -> Some (rest,n)) remaining) in
+  greedy Kinds.empty own sets;
+  print_endline "\nDataset/module:index:function | Rejected item kinds outside covered modules";
+  List.sort compare !blockers |> List.iter (fun (name,ks) -> Printf.printf "%s | %s\n" name (match ks with
+    | None -> "no driver plan" | Some ks when Kinds.is_empty ks -> "none (module only)"
+    | Some ks -> String.concat ", " (Kinds.elements ks)))
+
 (* The extracted family decides admission. Attribute every failed guard,
    since removing one restriction may still leave another at the same site. *)
-let selection inc blocks (x, ok) =
+let selection inc blocks rejected (x, ok) =
   let f = x.fn and pl = x.lowered and rc = x.context in
   let tally kind = inc ((if ok then "accepted " else "excluded ") ^ kind) in
+  let block kind = if not ok then rejected := Kinds.add kind !rejected in
   (* SelectDriver.emitted rebuilds the allocated blocks at each terminator.
      Look up the following label in the same array throughout the function. *)
   let silent = match x.action0 with
@@ -181,6 +237,7 @@ let selection inc blocks (x, ok) =
    | _ -> ());
   match x.action0 with
   | Entry ->
+      block "entry";
       tally "entries";
       if not ok then (
         let add why = inc ("entry: " ^ why) in
@@ -192,12 +249,14 @@ let selection inc blocks (x, ok) =
         if Big_int_Z.sign_big_int (stack_words f) < 0 then add "negative stack words";
         if not (free_homes rc (allocated_placement f pl rc)) then add "temporary homes";
         if not (checked_image f pl rc) then add "prologue image")
-  | PrivateEntry -> tally "private entries"
-  | BlockEntry _ -> tally "block entries"
-  | Instruction (_, _, _, op) -> tally ("op " ^ family ignore rc op)
-  | Terminator (_, {eb_jump = EJumpPlain (PJump (JGoto _)); _}) -> tally "other jumps"; tally "gotos"
-  | Terminator (_, {eb_jump = EJumpPlain (PJump (JBranch _)); _}) -> tally "other jumps"; tally "plain branches"
-  | Terminator (_, {eb_jump = EJumpPlain (PJump _); _}) -> tally "other jumps"
+  | PrivateEntry -> block "private entry"; tally "private entries"
+  | BlockEntry _ -> block "block entry"; tally "block entries"
+  | Instruction (_, _, _, op) -> let k = family ignore rc op in block k; tally ("op " ^ k)
+  | Terminator (_, ({eb_jump = EJumpPlain (PJump _) | EJumpCmp _ | EJumpLetCmp _; _} as b)) ->
+      if not ok then block (terminator ignore rc b);
+      tally "other jumps";
+      (match b.eb_jump with EJumpPlain (PJump (JGoto _)) -> tally "gotos"
+       | EJumpPlain (PJump (JBranch _)) -> tally "plain branches" | _ -> ())
   | Terminator (_, {eb_jump = EJumpPlain p; _}) ->
       tally "returns";
       if not ok then (
@@ -205,6 +264,7 @@ let selection inc blocks (x, ok) =
         let result = match f.fn_ret with
           | RClass k -> cls k | RVoid -> "void" | RData -> "data"
           | RTuple ks -> String.concat "+" (List.map cls ks) in
+        block (match f.fn_ret with RTuple _ -> "tuple return" | RClass P -> "pointer return" | _ -> result ^ " return");
         let source = function
           | Const _ -> "const" | Global _ -> "global"
           | Tmp n ->
@@ -230,7 +290,6 @@ let selection inc blocks (x, ok) =
           | PReturnValue (RClass k, _, _) -> cls k ^ " result"
           | PReturnVoid _ -> "void protocol"
           | _ -> "aggregate result"))
-  | Terminator _ -> tally "other jumps"
 
 let classes = ["reporter"; "runtime"; "other module"; "outside"]
 let runtime name = String.starts_with ~prefix:"filc_" name
@@ -314,16 +373,22 @@ let measure index dir =
       op, rule in
     let all_plain = ref true and eligible = ref 0 in
     let functions = ref 0 and members = ref 0 and retained = ref true in
+    let local = ref [] in
     List.iteri (fun i it -> match it with
-      | IFunc _ ->
+      | IFunc f ->
           incr functions;
-          (match family_sites sy i it with
-           | None -> inc "no driver plan"
+          let name = Printf.sprintf "%s/%s:%d:%s" (List.nth ["corpus";"hello";"zlib";"Lua";"SQLite"] index) file i (name_text f.fn_name) in
+          let misses = match family_sites sy i it with
+           | None -> inc "no driver plan"; None
            | Some sites ->
                if List.for_all snd sites then (incr members; inc "own items in family");
                let entry, _ = List.hd sites in
                let blocks = Array.of_list (allocated_blocks entry.lowered) in
-               List.iter (selection inc blocks) sites)
+               let rejected = ref Kinds.empty in
+               List.iter (selection inc blocks rejected) sites;
+               assert (Kinds.is_empty !rejected = List.for_all snd sites);
+               Some !rejected in
+          local := (name,misses) :: !local
       | _ -> ()) md;
     let rec pieces items = function
       | [] -> assert (items = [])
@@ -354,7 +419,7 @@ let measure index dir =
                   | Ins _ | Fixed _ -> inc ("machine " ^ !section)
                   | _ -> ()) ls;
                 List.iter (fun b ->
-                  terminator inc rc b;
+                  ignore (terminator inc rc b);
                   incr sites;
                   let direct t tag = redge_moves rc b.eb_label t tag = [] in
                   inc "plain ejump";
@@ -417,6 +482,9 @@ let measure index dir =
           | _ -> List.iter (fun ls -> ignore (lines decode ls)) code;
                  pieces (if items = [] then [] else List.tl items) rest in
     pieces md outputs;
+    let can_select = !all_plain && !retained && List.for_all (fun (_,ks) -> Option.is_some ks) !local in
+    if can_select then module_blocks := (List.fold_left (fun acc (_,ks) -> Kinds.union acc (Option.get ks))
+      Kinds.empty !local, !functions) :: !module_blocks;
     (* A failed site rules out the module. Run the extracted whole-file
        check only on candidates so it need not replan all of SQLite. *)
     if !all_plain && !retained && !members = !functions && family_module md then (
@@ -428,7 +496,8 @@ let measure index dir =
       inc (if !functions = 0 then "covered without functions" else "covered with functions");
       if !complete then (
         record "GIMSO";
-        if not !indirect then record "GIMSO no indirect"));
+        if not !indirect then record "GIMSO no indirect"))
+    else blockers := List.rev_append !local !blockers;
     if !all_plain then (inc "plain modules";
       Hashtbl.replace stats "ceiling in plain modules" (count stats "ceiling in plain modules" + !eligible))));
   (* Delay classification until later modules have supplied their exports. *)
@@ -509,4 +578,5 @@ let () =
       Hashtbl.replace t (kind ^ " calls") (List.fold_left (fun n k -> n + count t k) 0 keys)) sets;
     row (kind ^ " calls"); row (kind ^ " names")) classes;
   List.iter (fun kind -> List.iter (fun key -> Printf.printf "%10d  %s\n" (count total key) key)
-    (ranked (kind ^ ": ") total)) classes
+    (ranked (kind ^ ": ") total)) classes;
+  report_blockers ()
