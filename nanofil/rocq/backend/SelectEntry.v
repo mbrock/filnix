@@ -252,15 +252,37 @@ Definition saved_layout rc s := forall p x, saved rc s p x ->
   (rc_framed rc = true -> p + 8 <= at_slot s (cx_base (rc_cx rc)) + 8 \/
     at_slot s (cx_base (rc_cx rc)) + 16 <= p).
 
-Definition entry_state f st b m fuel := mkLConfig (mkLFrame f st [] None (Enter (b_label b) None)) [] m fuel.
+Definition entry_state f st b cs m fuel :=
+  mkLConfig (mkLFrame f st (map (fun xs => (fst xs,None)) (local_objects f)) None (Enter (b_label b) None)) cs m fuel.
+
+(** A callee may write the thread link even when it has no stack
+    arguments. All other writes stay below the return address. *)
+Definition untouched s v := forall p, stack s <= p -> p < tls s + 16 \/ tls s + 24 <= p ->
+  bytes v p = bytes s p.
+
+Lemma preserve_caller rt rc c done lines u : installs rt rc c done lines u ->
+  let s := call_machine c in untouched s u ->
+  installs rt rc c (fun v => done v /\ untouched s v) lines u.
+Proof.
+  intros Steps. induction Steps; intros s Keep.
+  - constructor; auto.
+  - eapply copy_in; [exact H|now apply IHSteps].
+  - eapply read_in; [exact H|exact H0|now apply IHSteps].
+  - eapply save_in; [exact H|exact H0|]. apply IHSteps. intros p High Apart.
+    transitivity (bytes u p); [apply write_bytes_outside|exact (Keep p High Apart)].
+    unfold writable, area in *. unfold s in *. cbn. lia.
+  - eapply link_in; [exact H|now apply IHSteps].
+  - eapply origin_in; [exact H|exact H0|now apply IHSteps].
+  - apply zero_in. intro h. now apply H0.
+Qed.
 
 (** The shape proof checks the destinations of the actual emitted
     moves. It needs no permission, heap preservation or processor
     progress premise. The initial store must also load the parameters. *)
 Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge index f pl rc b bs
-    st fuel pc tail spec :
+    st cs fuel pc tail spec :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
-  let l := entry_state f st b (call_memory c) fuel in
+  let l := entry_state f st b cs (call_memory c) fuel in
   FileCall.ready md c -> call_function c = f ->
   function_interface sy f = Some spec -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> listing outputs index f pl rc -> fn_blocks f = b :: bs ->
@@ -275,7 +297,7 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
   position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
-  fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ represents md s l v)
+  fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\ active md s l v)
     (rentry_lines rc (entry_plan f pl)) pc l s.
 Proof.
   intros sy lo s l [(_ & spec' & w & Spec & _ & Mem & Machine & Call & _ & Inputs & Args) _]
@@ -288,6 +310,9 @@ Proof.
   apply (setup a c ge lo l rc (bounds spec) w _ _ pc Machine Call Size Pos Fits).
   intros u Open. assert (Start : opened rc s u) by now rewrite Machine.
   specialize (Moves w u (eq_sym Machine) (eq_sym Mem) Call Args (Width w (eq_sym Machine) Call Args) Start).
+  assert (Keep : untouched s u).
+  { intros p High _. rewrite (opened_bytes _ _ _ Start). unfold pushed. apply write_bytes_outside. cbn. lia. }
+  apply preserve_caller in Moves; [|exact Keep].
   apply (incoming_steps a c ge lo l w rc (bounds spec) Machine Call Size Inputs _ _ _ _ _ Moves).
   - split; [exact (opened_map _ _ _ Start)|]. change (heap (objects w) (read_only w) (arrays_of s) u). rewrite Machine.
     destruct Call as (_ & Data & Room & Space & _). rewrite Size in Room.
@@ -295,9 +320,9 @@ Proof.
     intros p Inside. rewrite (opened_bytes _ _ _ Open). unfold pushed. apply write_bytes_outside. cbn.
     destruct (Z_lt_ge_dec p (sp w - 8)); [now left|]. right. unfold stack. fold (sp w).
     destruct (Z_le_gt_dec (sp w) p); [lia|]. exfalso. apply Inside,Space. left. unfold stack. fold (sp w). lia.
-  - intros v [Frame Homes] [Map Heap]. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
+  - intros v [[Frame Homes] Private] [Map Heap]. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
     try rewrite <- Machine.
-    split; [reflexivity|]. exists pl,rc,(read_only w). split; [exact Plan|]. split; [exact Context|].
+    split; [exact Private|]. exists pl,rc,(read_only w). split; [exact Plan|]. split; [exact Context|].
     change (body (lo_place lo f) rc s (call_memory c) (read_only w) (arrays_of s) st v). rewrite Mem.
     destruct Call as (_ & _ & Room & Space & _). rewrite Size in Room.
     assert (Clear : forall p, (at_slot s (depth rc) <= p < stack s + 8 \/ tls s <= p < tls s + 24) ->

@@ -115,9 +115,9 @@ Definition borrowed outer inner := inner = outer \/
     limit (call_machine inner) - 16 <= stack (call_machine inner) + 8 + 8*i /\
     stack (call_machine inner) + 16 + 8*i <= stack (call_machine outer).
 
-Theorem local_owned md outer inner cs v links m p n r :
+Theorem local_owned md outer inner cs v links m u p n r :
   chain md (call_machine outer) cs (call_machine inner) v links -> borrowed outer inner ->
-  FileCall.owned inner m v p n r -> FileCall.owned outer m v p n r.
+  FileCall.owned inner m u p n r -> FileCall.owned outer m u p n r.
 Proof.
   intros Chain [->|Args]; [trivial|]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (SP & Limit & TLS).
   unfold FileCall.owned. intros [Stack|[Thread|[[Read (i & InArg & Lo & Hi)]|Heap]]].

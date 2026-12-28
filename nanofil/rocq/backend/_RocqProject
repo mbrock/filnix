@@ -1148,6 +1148,7 @@ SelectShift.v
 SelectJump.v
 SelectReturn.v
 SelectEntry.v
+SelectCall.v
 SelectGate.v
 SelectDriver.v
 SelectDriverExample.v
