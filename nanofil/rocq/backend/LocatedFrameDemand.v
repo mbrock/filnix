@@ -31,17 +31,17 @@ Proof.
   cbn [key_pm_loc probe rc_reg]. now rewrite nm_find_add, name_eqb_refl.
 Qed.
 
-Lemma proof_absent f pl n : NoDup (map fst (function_temps f)) -> keep f pl n ->
-  ~ In (n,A) (function_temps f).
+Lemma proof_absent f pl n kind : NoDup (map fst (function_temps f)) -> keep f pl n ->
+  (kind = A \/ kind = F) -> ~ In (n,kind) (function_temps f).
 Proof.
-  unfold keep, has_home. generalize (function_temps f). intros xs U Home I.
-  assert (K : lookup n xs = Some A).
+  unfold keep, has_home. generalize (function_temps f). intros xs U Home Proof I.
+  assert (K : lookup n xs = Some kind).
   { clear Home. induction xs as [|[x k] xs IH]; [contradiction|].
     inversion U as [|? ? Fresh Tail]. cbn [lookup]. destruct I as [E|I].
     - injection E as -> ->. now rewrite name_eqb_refl.
     - destruct (name_eqb n x) eqn:Eq; [|now apply IH]. apply term_eqb_eq in Eq. subst x.
       exfalso. apply Fresh. rewrite <- Eq. exact (in_map fst _ _ I). }
-  rewrite K, andb_false_r in Home. discriminate.
+  destruct Proof as [->| ->]; rewrite K, andb_false_r in Home; discriminate.
 Qed.
 
 Definition survives_write fis last n d := exists left fi right,
@@ -49,7 +49,7 @@ Definition survives_write fis last n d := exists left fi right,
 
 Record follows_body xs fis last n : Prop := {
   entry_demand : demand xs last n -> FD fis last n;
-  written_demand : forall d pre i rest, ~ In (d,A) (inst_temp_defs i) ->
+  written_demand : forall d pre i rest, (forall k, k = A \/ k = F -> ~ In (d,k) (inst_temp_defs i)) ->
     xs = pre ++ i :: rest -> demand rest last n -> ~ In n (outputs_of i) ->
     In d (outputs_of i) -> survives_write fis last n d
 }.
@@ -80,7 +80,7 @@ Proof.
   1,2: constructor; [auto|intros d [|x pre] j rest Value Eq; discriminate].
   inversion Good as [|first tail I T]; subst. cbn [fused_insts] in Done.
   destruct (fused_step _ _ _ _) as [[fi take]|] eqn:Step in Done; [|discriminate].
-  destruct (step_group _ _ _ _ _ _ _ I T Step) as [Reflect|j tail d Eq Def Silent Read Reflect].
+  destruct (step_group _ _ _ _ _ _ _ I T Step) as [Reflect|j tail d k Eq Def Proof Silent Read Reflect].
   - destruct (IH rest _ (fi::acc) ltac:(lia) T Done) as (code & E & S).
     exists (fi::code). split; [rewrite E; cbn [rev]; now rewrite <- app_assoc|].
     exact (one_more _ _ _ _ _ _ _ Home Reflect S).
@@ -91,7 +91,7 @@ Proof.
     + intros [Use|[Next _]]; [left; exact (Read _ _ Home Use)|now apply Entry].
     + intros x [|y pre] a rest Value Eq Next Old D.
       * injection Eq as <- <-. unfold outputs_of in D. rewrite Def in D, Value.
-        destruct D as [<-|[]]. exfalso. apply Value. now left.
+        destruct D as [<-|[]]. exfalso. apply (Value _ Proof). now left.
       * injection Eq as _ Eq. exact (Write _ _ _ _ Value Eq Next Old D).
 Qed.
 
@@ -144,8 +144,8 @@ Proof.
   assert (Sub : incl rest (b_insts b)) by (rewrite Eq; intros x X; apply in_or_app; right; now right).
   specialize (W d (prepared_insts pre) (prepared_check i) (prepared_insts rest)).
   apply W.
-  - rewrite Amd64EmitExpand.prepared_definitions. intro H. destruct Src as (M & _ & _ & _ & B).
-    apply (proof_absent _ _ _ (valid_function_temps _ _ V M) D). unfold function_temps.
+  - rewrite Amd64EmitExpand.prepared_definitions. intros k Proof H. destruct Src as (M & _ & _ & _ & B).
+    apply (proof_absent _ _ _ _ (valid_function_temps _ _ V M) D Proof). unfold function_temps.
     apply in_or_app. right. apply in_flat_map. exists b. split; [exact B|].
     apply in_or_app. right. apply in_flat_map. exists i. split; [rewrite Eq; apply in_or_app; right; now left|exact H].
   - rewrite Eq. unfold prepared_insts at 1. rewrite flat_map_app. fold (prepared_insts (i :: rest)).

@@ -164,6 +164,7 @@ Definition plain_inst (i : inst) : bool :=
   | RawStore _ _ v a => plain_value v && plain_value a
   | RawStorePointer _ v a _ => plain_value v && plain_value a
   | Call _ (Global _) args => forallb (fun a => plain_value (Validate.arg_value a)) args
+  | RawCall _ callee args => plain_value callee && forallb (fun a => plain_value (Validate.arg_value a)) args
   | Touch _ | Loc _ _ | Fence => true
   | _ => false
   end.

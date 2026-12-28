@@ -27,20 +27,19 @@ Proof.
   destruct Kind; cbn in Plain |- *; now rewrite ?andb_true_r in *.
 Qed.
 
-(** A checked call would have to consume a raw call from the rest
-    of the block. No plain block contains such an instruction. *)
+(** Only an instruction that survives fusion unchanged can still
+    lose a read during ABI lowering. *)
 Definition covered_fused reads fi :=
   match fi with
   | FPlain i => covered reads i
-  | FCall _ _ _ => False
   | _ => True
   end.
 
 Lemma step_covered reads single pr i rest fi take :
-  covered reads i -> (forall j, In j rest -> covered reads j) ->
+  covered reads i ->
   fused_step single pr i rest = Some (fi,take) -> covered_fused reads fi.
 Proof.
-  intros First Tail. unfold fused_step. intro Step.
+  intros First. unfold fused_step. intro Step.
   match type of Step with
   | (match ?found with _ => _ end) = _ => destruct found as [[[q offset] p]|]
   end.
@@ -51,7 +50,6 @@ Proof.
     repeat match type of Step with
     | (match ?v with _ => _ end) = _ => destruct v
     end; try discriminate; injection Step as <- <-; try exact First; try exact I.
-    destruct (Tail _ (or_introl eq_refl)) as [Plain _]. discriminate.
 Qed.
 
 (** Fusion advances by one instruction or two. The accumulator
@@ -73,7 +71,7 @@ Proof.
     + destruct take, rest; cbn [remaining tl length] in *; lia.
     + intros j J. apply Tail. destruct take; [destruct rest; [contradiction|right; exact J]|exact J].
     + intros fi [<-|Old]; [|now apply Acc].
-      eapply step_covered; [apply All; now left|exact Tail|exact Step].
+      eapply step_covered; [apply All; now left|exact Step].
 Qed.
 
 (** Each pointer argument supplies two words, but both words read
@@ -130,6 +128,23 @@ Proof.
     split; [rewrite (fast_defs _ _ _ Result); destruct r; reflexivity|split; [reflexivity|apply fast_reads]].
 Qed.
 
+(** Dispatch can choose either calling convention. The allocator
+    counts the function pointer and the fast argument words even
+    when it also counts the converted cells of the generic packet. *)
+Lemma dispatch_preserves sy payload reads r p args pi :
+  lower_inst sy payload reads (FCall r p args) = Some pi -> preserves (FCall r p args) pi.
+Proof.
+  cbn [lower_inst]. destruct (call_signature _ _) as [sig|]; [|discriminate].
+  destruct (fast_result r) as [[ret ch]|] eqn:Result; [|discriminate].
+  injection 1 as <-. unfold preserves.
+  cbn [pinst_defs pinst_uses actions_defs_acc actions_uses_acc action_defs action_uses fst snd rev_append].
+  unfold rev'. rewrite <- !rev_alt, !rev_involutive, (fast_defs _ _ _ Result).
+  split; [destruct r; reflexivity|]. split; [reflexivity|].
+  cbn [finst_uses value_temps flat_map]. apply incl_app.
+  - apply incl_appl. rewrite app_nil_r. apply incl_refl.
+  - apply incl_appr. apply incl_appl. apply fast_reads.
+Qed.
+
 Local Ltac unchanged E :=
   left; injection E as <-; split; [reflexivity|split; [reflexivity|apply incl_refl]].
 
@@ -139,7 +154,8 @@ Lemma lower_covered sy payload reads fi pi :
   covered_fused reads fi -> lower_inst sy payload reads fi = Some pi ->
   preserves fi pi \/ (pi = PAbi [] /\ finst_uses fi = [] /\ helper (fused_event fi) = RCallNone).
 Proof.
-  destruct fi as [i| | |]; intros Good Lower; try contradiction; try (unchanged Lower).
+  destruct fi as [i| | |]; intros Good Lower; try (unchanged Lower).
+  2: left; exact (dispatch_preserves _ _ _ _ _ _ _ Lower).
   destruct Good as [Plain Keep].
   destruct i as [d k o args| | | |r callee args| | | | | |]; try discriminate; try (unchanged Lower).
   2: destruct callee; try discriminate; left; exact (direct_preserves _ _ _ _ _ _ _ Lower).

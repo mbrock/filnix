@@ -13,21 +13,23 @@ Local Open Scope list_scope.
 Definition proof_operand i :=
   match i with
   | Let _ _ (RawLoad _ _ | RawLoadPointer _ _ | RawCas _ _ | HalfCheck _ _ _ _ _) (Tmp q :: _)
-  | RawStore _ _ _ (Tmp q) | RawStorePointer _ _ (Tmp q) _ | Touch q => Some q
+  | RawStore _ _ _ (Tmp q) | RawStorePointer _ _ (Tmp q) _ | Touch q
+  | RawCall _ (Tmp q) _ => Some q
   | _ => None
   end.
 
 Lemma proof_input md types i q : valid_inst md types i = true -> proof_operand i = Some q ->
-  valid_use types A (Tmp q) = true.
+  valid_use types A (Tmp q) = true \/ valid_use types F (Tmp q) = true.
 Proof.
   intros V H. destruct i; try discriminate.
   - destruct o; try discriminate; destruct args as [|[x| |] rest]; try discriminate;
       injection H as ->; destruct k; cbn [valid_inst op_arg_classes combine forallb fst snd] in V;
       repeat rewrite andb_true_iff in V; tauto.
-  - destruct a; try discriminate. injection H as ->. cbn [valid_inst] in V.
+  - left. destruct a; try discriminate. injection H as ->. cbn [valid_inst] in V.
     destruct (width_value_ok _) in V; [now apply andb_true_iff in V as [_ V]|discriminate].
-  - destruct a; try discriminate. injection H as ->. now apply andb_true_iff in V as [_ V].
-  - injection H as ->. exact V.
+  - left. destruct a; try discriminate. injection H as ->. now apply andb_true_iff in V as [_ V].
+  - right. destruct callee; try discriminate. injection H as ->. now apply andb_true_iff in V as [V _].
+  - injection H as ->. now left.
 Qed.
 
 Lemma prepared_operand i : proof_operand (prepared_check i) = proof_operand i /\
@@ -60,10 +62,10 @@ Proof.
   - intros q Q n r R [<-|[]]. rewrite Eq in Q.
     apply forallb_forall with (x:=j) in Insts; [|exact J].
     pose proof (proof_input _ _ _ _ Insts Q) as T. cbn [valid_use] in T.
-    assert (K : lookup q (temp_defs f) = Some A).
-    { destruct (lookup q _) as [[]|]; try discriminate; reflexivity. }
     cbn [allocated_placement pm_home] in R. unfold temp_home, has_home, function_temps, body_params in R.
-    rewrite Va in R. unfold temp_defs in K. rewrite K, andb_false_r in R. discriminate.
+    rewrite Va in R. fold (temp_defs f) in R.
+    destruct (lookup q (temp_defs f)) as [[]|]; destruct T; try discriminate;
+      rewrite andb_false_r in R; discriminate.
 Qed.
 
 (** An access has the same destination and calls the same helper
@@ -119,9 +121,25 @@ Qed.
     recover both instructions once we know that result has no home. *)
 Inductive group pm i rest fi : bool -> Prop :=
 | alone : reflects_event pm i (fused_event fi) -> group pm i rest fi false
-| together j tail d : rest = j :: tail -> inst_temp_defs i = [(d,A)] -> inst_call i = RCallNone ->
+| together j tail d k : rest = j :: tail -> inst_temp_defs i = [(d,k)] -> (k = A \/ k = F) ->
+    inst_call i = RCallNone ->
     (forall n r, pm_home pm n = HReg r -> uses i n -> reads_name (fused_event fi) n) ->
     reflects_event pm j (fused_event fi) -> group pm i rest fi true.
+
+(** Dispatch reads the function pointer from the check and all the
+    arguments from the raw call. It drops only the check's proof. *)
+Lemma dispatch_group pm d p r n args rest : suitable pm (RawCall r (Tmp n) args) ->
+  group pm (Let d F CheckFunction [p]) (RawCall r (Tmp n) args :: rest) (FCall r p args) true.
+Proof.
+  intros [_ Drop]. eapply together; [reflexivity|reflexivity|auto|reflexivity| |].
+  - intros z hr R [Read|Bad]; [|contradiction].
+    cbn [inst_uses fused_event reads_name finst_uses value_temps flat_map] in Read |- *.
+    rewrite app_nil_r in Read. apply in_or_app. now left.
+  - constructor; [reflexivity|reflexivity|]. intros z hr R [[Same|Args]|Bad].
+    + exfalso. apply (Drop _ eq_refl _ _ R). now left.
+    + cbn [fused_event reads_name finst_uses value_temps flat_map]. apply in_or_app. now right.
+    + contradiction.
+Qed.
 
 Lemma direct_group pm i rest fi take : suitable pm i -> Forall (suitable pm) rest ->
   fused_inst i rest = Some (fi,take) -> group pm i rest fi take.
@@ -133,7 +151,8 @@ Proof.
   | (match ?v with _ => _ end) = _ => destruct v
   end; try discriminate; injection E as <- <-; try solve [apply alone; now apply plain_event_ok].
   all: inversion Tail as [|j tail First _]; subst; try solve [destruct First as [Bad _]; discriminate].
-  all: eapply together; [reflexivity|reflexivity|reflexivity| |exact (access_event_ok _ _ _ _ _ First Access)].
+  all: try solve [now apply dispatch_group].
+  all: eapply together; [reflexivity|reflexivity|auto|reflexivity| |exact (access_event_ok _ _ _ _ _ First Access)].
   all: intros z hr R [Read|Bad]; try contradiction;
     apply (place_read _ _ _ (proven_place _ _ _ _ Access)); try exact Read.
   all: destruct Read as [Same|Read]; [exfalso; apply (Proof _ eq_refl _ _ R); now left|exact Read].
@@ -207,7 +226,7 @@ Proof.
   1,2: exists []; split; [reflexivity|auto].
   inversion Good as [|first tail I T]; subst. cbn [fused_insts] in Done.
   destruct (fused_step _ _ _ _) as [[fi take]|] eqn:Step in Done; [|discriminate].
-  destruct (step_group _ _ _ _ _ _ _ I T Step) as [Reflect|j tail d Eq Def Silent Read Reflect].
+  destruct (step_group _ _ _ _ _ _ _ I T Step) as [Reflect|j tail d k Eq Def _ Silent Read Reflect].
   - destruct (IH rest _ (fi::acc) ltac:(lia) T Done) as (code & E & S).
     exists (fi::code). split; [rewrite E; cbn [rev]; now rewrite <- app_assoc|].
     exact (prepend_event _ _ _ _ _ Reflect S).
