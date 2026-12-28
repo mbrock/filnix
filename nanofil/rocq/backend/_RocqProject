@@ -834,4 +834,6 @@ Amd64TwinLive.v
 Amd64TwinWeights.v
 Amd64TwinIntervals.v
 Amd64TwinAllocate.v
+Amd64TwinLayout.v
+Amd64TwinBody.v
 Extract.v
