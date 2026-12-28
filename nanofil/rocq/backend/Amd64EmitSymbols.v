@@ -41,28 +41,43 @@ Proof.
     apply andb_true_iff in Right as [_ Right]. destruct (IH _ Left Right Eq) as [-> ->]. now split.
 Qed.
 
-Lemma no_underscore_digit d s :
-  excludes "_"%char s = true -> excludes "_"%char (digit d ++ s) = true.
+Lemma excludes_append c x y :
+  excludes c x = true -> excludes c y = true -> excludes c (x ++ y) = true.
 Proof.
-  intro Tail. destruct d as [|[|[|[|[|[|[|[|[|[|[|d]]]]]]]]]]]; exact Tail.
+  induction x as [|a x IH]; [auto|].
+  cbn [excludes String.append]. rewrite !andb_true_iff. intuition.
 Qed.
 
-Lemma no_underscore_digits fuel n acc :
-  excludes "_"%char acc = true -> excludes "_"%char (digits fuel n acc) = true.
+Definition nondecimal c := forallb (excludes c) ("-" :: "?" :: digit_texts).
+
+Lemma decimal_digit c d : nondecimal c = true -> excludes c (digit d) = true.
 Proof.
-  revert n acc. induction fuel as [|fuel IH]; intros n acc Read; [exact Read|].
+  unfold nondecimal. rewrite forallb_forall. intro Safe.
+  apply Safe. right. unfold digit. destruct (Nat.lt_ge_cases d (List.length digit_texts)) as [Lt|Ge].
+  - right. now apply nth_In.
+  - rewrite nth_overflow by exact Ge. now left.
+Qed.
+
+Lemma decimal_digits c fuel n acc :
+  nondecimal c = true -> excludes c acc = true -> excludes c (digits fuel n acc) = true.
+Proof.
+  intro Safe. revert n acc. induction fuel as [|fuel IH]; intros n acc Read; [exact Read|].
   cbn [digits]. destruct (Z.div_eucl n ten) as [q r]. destruct (q =? 0).
-  - now apply no_underscore_digit.
-  - now apply IH, no_underscore_digit.
+  - apply excludes_append; [now apply decimal_digit|exact Read].
+  - apply IH, excludes_append; [now apply decimal_digit|exact Read].
+Qed.
+
+Theorem decimal_excludes c n : nondecimal c = true -> excludes c (decimal n) = true.
+Proof.
+  intro Safe. unfold decimal. destruct (n <? 0).
+  - apply excludes_append.
+    + unfold nondecimal in Safe. rewrite forallb_forall in Safe. apply Safe. now left.
+    + apply decimal_digits; [exact Safe|reflexivity].
+  - apply decimal_digits; [exact Safe|reflexivity].
 Qed.
 
 Lemma signature_field sig : excludes "_"%char (decimal sig) = true.
-Proof.
-  unfold decimal. destruct (sig <? 0).
-  - change (excludes "_"%char (digits (digits_fuel (-sig)) (-sig) "") = true).
-    apply no_underscore_digits. reflexivity.
-  - apply no_underscore_digits. reflexivity.
-Qed.
+Proof. apply decimal_excludes. reflexivity. Qed.
 
 (** ## The owner of a label
 

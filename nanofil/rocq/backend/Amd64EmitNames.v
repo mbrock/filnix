@@ -7,7 +7,7 @@
 
 From Stdlib Require Import List String Ascii Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax.
-From Backend Require Import Text Plan Layout Regs Amd64Flow Amd64BlockNames Amd64EmitJumpRoute.
+From Backend Require Import Text Plan Layout Regs Amd64Flow Amd64BlockNames Amd64EmitJumpRoute Amd64EmitSymbols.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -124,10 +124,43 @@ Proof.
   rewrite (proj1 (reads_block cx b)), (proj2 (reads_block cx c)) in Same. discriminate.
 Qed.
 
-Lemma jump_index_unique i t j u :
-  jump_index i -> jump_index j -> i ++ "." ++ t = j ++ "." ++ u -> i = j.
+(** ## Reading the local index
+
+    The emitter uses a decimal instruction number
+    inside a block. It uses a short word instead
+    for the final jump. The two sets of names are
+    disjoint and neither uses a dot. *)
+
+Definition local_index s := jump_index s \/ exists i, s = decimal i.
+
+Lemma jump_not_decimal i : ~jump_index (decimal i).
 Proof.
-  intros [->|[->|[-> | ->]]] [->|[->|[-> | ->]]]; intros; try reflexivity; discriminate.
+  pose proof (decimal_excludes "j"%char i eq_refl) as J.
+  pose proof (decimal_excludes "t"%char i eq_refl) as T.
+  pose proof (decimal_excludes "f"%char i eq_refl) as F.
+  intros [Eq|[Eq|[Eq|Eq]]]; rewrite Eq in J, T, F; discriminate.
+Qed.
+
+Lemma index_excludes i : local_index i -> excludes "."%char i = true.
+Proof.
+  intros [[->|[->|[->| ->]]]|[n ->]]; try reflexivity.
+  apply decimal_excludes. reflexivity.
+Qed.
+
+Theorem indexed_labels_identify cx bs b c i t j u :
+  cx_blocks cx = block_table bs 0 nm_empty ->
+  In b (map pb_label bs) -> In c (map pb_label bs) ->
+  local_index i -> local_index j ->
+  local_label cx b i t = local_label cx c j u ->
+  b = c /\ i = j /\ t = u.
+Proof.
+  intros Table B C I J. unfold local_label. intro Same.
+  repeat apply cancel_label in Same.
+  apply (f_equal split_component) in Same.
+  rewrite (proj2 (reads_block cx b)), (proj2 (reads_block cx c)) in Same.
+  injection Same as Head Rest. split.
+  - exact (block_component_injective _ _ _ _ Table B C Head).
+  - exact (split_fields _ _ _ t u (index_excludes _ I) (index_excludes _ J) Rest).
 Qed.
 
 Theorem local_labels_identify cx bs b c i t j u :
@@ -137,13 +170,9 @@ Theorem local_labels_identify cx bs b c i t j u :
   local_label cx b i t = local_label cx c j u ->
   b = c /\ i = j.
 Proof.
-  intros Table B C I J. unfold local_label. intro Same.
-  repeat apply cancel_label in Same.
-  apply (f_equal split_component) in Same.
-  rewrite (proj2 (reads_block cx b)), (proj2 (reads_block cx c)) in Same.
-  injection Same as Head Rest. split.
-  - exact (block_component_injective _ _ _ _ Table B C Head).
-  - exact (jump_index_unique i t j u I J Rest).
+  intros Table B C I J Same.
+  destruct (indexed_labels_identify _ _ _ _ _ _ _ _ Table B C
+    (or_introl I) (or_introl J) Same) as [-> [-> _]]. now split.
 Qed.
 
 

@@ -1046,12 +1046,14 @@ Amd64EmitExit.v
 Amd64EmitFailure.v
 Amd64EmitPoll.v
 Amd64EmitRoute.v
+Amd64EmitInline.v
 Amd64EmitDestination.v
 Amd64EmitConditional.v
 Amd64EmitOperand.v
 Amd64EmitJumpRoute.v
 Amd64WordControl.v
 Amd64EmitBlocks.v
+Amd64EmitSymbols.v
 Amd64EmitNames.v
 Amd64EmitAgreement.v
 Amd64EmitFunction.v
@@ -1075,7 +1077,6 @@ Amd64WordTotal.v
 Amd64WordDecide.v
 Amd64WordTotalExamples.v
 Amd64WordPieces.v
-Amd64EmitSymbols.v
 Amd64EmitGraphLabels.v
 Amd64EmitObjectLabels.v
 Amd64EmitDataLabels.v
