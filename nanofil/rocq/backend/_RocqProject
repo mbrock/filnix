@@ -814,4 +814,7 @@ Amd64OverlayRenew.v
 Amd64OverlayNarrow.v
 Amd64OverlaySchedule.v
 Amd64OverlayFinal.v
+Amd64OverlayFuse.v
+Amd64OverlayFrame.v
+Amd64OverlayBlocks.v
 Extract.v
