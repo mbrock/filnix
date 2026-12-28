@@ -382,6 +382,7 @@ Qed.
 Definition source_shape op xs := match op with
   | EPlain _ (PInst (FPlain (Let d (W as k) o args)))
   | EPlain _ (PInst (FPlain (Let d (L as k) o args))) => xs = [Let d k o args]
+  | EPlain _ (PInst (FPlain (Flight d o args lw))) => xs = [Flight d o args lw]
   | _ => True end.
 
 Lemma chunk_source xs op : real_head xs -> selected_chunk (prepared_insts xs) op ->
@@ -390,7 +391,14 @@ Proof.
   intros Head Pick. destruct op as [idx pi|]; try solve [exists xs,[]; now rewrite app_nil_r].
   destruct pi as [fi|]; try solve [exists xs,[]; now rewrite app_nil_r].
   destruct fi as [i| | |]; try solve [exists xs,[]; now rewrite app_nil_r].
-  destruct i as [d k o args| | | | | | | | | |]; try solve [exists xs,[]; now rewrite app_nil_r].
+  destruct i as [d k o args|d o args lw| | | | | | | | |]; try solve [exists xs,[]; now rewrite app_nil_r].
+  2: { pose proof (plain_chunk _ _ _ Pick) as E. destruct xs as [|i xs]; [discriminate|].
+       assert (Step : prepared_insts (i::xs) = prepared_check i :: prepared_insts xs)
+         by (destruct i; try contradiction; reflexivity).
+       rewrite Step in E. injection E as First Rest. exists [i],xs. split; [reflexivity|]. split; [exact Rest|].
+       unfold prepared_check in First. repeat match type of First with
+       | (match ?v with _ => _ end) = _ => destruct v
+       end; try discriminate; injection First as <- <- <- <-; reflexivity. }
   destruct k; try solve [exists xs,[]; now rewrite app_nil_r].
   all: match type of Pick with context [Let _ ?kind _ _] =>
     destruct (single_source _ d kind o args Head ltac:(auto) (plain_chunk _ _ _ Pick)) as (tail & -> & Empty);

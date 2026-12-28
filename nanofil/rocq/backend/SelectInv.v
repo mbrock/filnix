@@ -96,7 +96,7 @@ Section Families.
 Context (hs : nat -> nat -> havoc).
 
 Definition run_family (fam : plan_item -> bool) := forall x c l pc u,
-  fam x = true -> site outputs md x l pc -> cuts outputs md pc = true -> inv c l pc u ->
+  fam x = true -> site outputs md x l pc -> cuts outputs md pc = true -> amd64_reaches a c pc u -> inv c l pc u ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 
 (** A local proof supplies the successor point and its position.

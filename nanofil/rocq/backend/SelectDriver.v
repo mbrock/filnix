@@ -185,6 +185,7 @@ Definition instruction_at x n eb k op pt := exists b pre g post,
   match op with
   | EPlain _ (PInst (FPlain (Let d (W as k) o args))) => source g = [Let d k o args]
   | EPlain _ (PInst (FPlain (Let d (L as k) o args))) => source g = [Let d k o args]
+  | EPlain _ (PInst (FPlain (Flight d o args lw))) => source g = [Flight d o args lw]
   | _ => True end.
 
 (** The block entry remembers which branch selected its phi inputs.
@@ -279,8 +280,40 @@ Record family_sound md outputs {rt} (a : addresses rt (output_lines outputs)) hs
       loaded (lo_place (layout_of md) (call_function c)) (fr_env fr) st /\ cuts outputs md pc = true /\
       rep outputs md inv c (mkLConfig (placed fr st) [] (call_memory c) fuel) pc (call_machine c);
   run_item : forall x c l pc u, family x = true -> site outputs md x l pc -> cuts outputs md pc = true ->
-    inv c l pc u -> segment owned result a hs ge (layout_of md) (cuts outputs md) (rep outputs md inv) c false l pc u
+    amd64_reaches a c pc u -> inv c l pc u ->
+    segment owned result a hs ge (layout_of md) (cuts outputs md) (rep outputs md inv) c false l pc u
 }.
+
+(** A runtime helper accepts only calls that the processor can reach.
+    We extend the schedule that reached the current instruction with
+    the choice of flags for this step. The earlier choices stay fixed. *)
+Lemma reaches_step {rt code} (a : addresses rt code) c pc u op suf args h j v :
+  amd64_reaches a c pc u -> nth_error code pc = Some (Ins op suf args) ->
+  file_step a h pc (Ins op suf args) u = Some (Go j,v) -> amd64_reaches a c j v.
+Proof.
+  intros (hs & tick & Run) Here Step.
+  set (choices := fun n p => if Nat.ltb n tick then hs n p else h).
+  exists choices,(S tick). eapply at_next; [|exact Here|].
+  - eapply same_prefix; [exact Run|]. intros n p Lt. unfold choices. now rewrite (proj2 (Nat.ltb_lt n tick) Lt).
+  - unfold choices. now rewrite Nat.ltb_irrefl.
+Qed.
+
+(** The item proof already supplies a finite tree of steps. Following
+    it once lifts machine reachability to every leaf, so individual
+    families only need to carry it as far as their helper calls. *)
+Lemma reached_segment {rt code} (a : addresses rt code) hs ge lo cut state c stop l pc u :
+  segment owned result a hs ge lo cut state c stop l pc u -> amd64_reaches a c pc u ->
+  segment owned result a hs ge lo cut (fun c l pc u => state c l pc u /\ amd64_reaches a c pc u) c stop l pc u.
+Proof.
+  revert stop l pc u. fix IH 5. intros stop l pc u Tree.
+  destruct Tree as [l pc u R|l pc u name At Tail|l pc u op suf args At Permit Next Halt Progress]; intro Reach.
+  - apply leaf. now split.
+  - eapply skip_label; [exact At|]. apply (IH _ _ _ _ Tail). destruct Reach as (flags & tick & Run).
+    exists flags,tick. eapply at_label; eassumption.
+  - eapply execute; [exact At|exact Permit| |exact Halt|exact Progress].
+    intros tick j v Step. destruct (Next tick j v Step) as (next & Path & More).
+    exists next. split; [exact Path|]. apply (IH _ _ _ _ More). eapply reaches_step; eassumption.
+Qed.
 
 Definition covered md := plain_module md /\ no_dropped_reads md /\ all_in_family family md = true.
 
@@ -295,10 +328,15 @@ Theorem driver md (proofs : sound md) assembly rt (a : line_addresses rt assembl
 Proof.
   intros Valid Covered (outputs & Built & -> & Unique) Env Honest.
   destruct (proofs outputs rt a hs ge Valid Covered Built Unique Env Honest) as (inv & Seed & Run).
-  constructor. apply (compose _ _ _ _ _ _ _ (cuts outputs md) (rep outputs md inv)).
-  - intros c l pc u Cut [[x Site] State]. apply (Run x c l pc u); try assumption.
+  constructor. apply (compose _ _ _ _ _ _ _ (cuts outputs md)
+    (fun c l pc u => rep outputs md inv c l pc u /\ amd64_reaches a c pc u)).
+  - intros c l pc u Cut [[[x Site] State] Reach]. apply reached_segment; [|exact Reach].
+    apply (Run x c l pc u); try assumption.
     exact (checked family md x (proj2 (proj2 Covered)) (proj1 Site)).
-  - intros c pc [Ready Outside]. exact (Seed c pc Ready Outside).
+  - intros c pc [Ready Outside] At.
+    destruct (Seed c pc Ready Outside At) as (fr & st & fuel & Frame & Neg & Load & Cut & R).
+    exists fr,st,fuel. split; [exact Frame|]. split; [exact Neg|]. split; [exact Load|].
+    split; [exact Cut|]. split; [exact R|]. exists hs,0. now apply at_entry.
 Qed.
 
 Theorem safe (proofs : forall md, sound md) md code : validated md -> covered md -> compiles_to_amd64 md code ->

@@ -143,7 +143,7 @@ Proof.
     split; [vm_compute; reflexivity|]. split; [|exact (incoming w Outside Call)].
     exists first. split; [rewrite gate_items; now left|]. split; [reflexivity|]. split; [exact listed|].
     split; [reflexivity|]. now exists first_block, [].
-  - intros x c l pc u _ (Member & _ & _ & Pos) _ State.
+  - intros x c l pc u _ (Member & _ & _ & Pos) _ _ State.
     rewrite gate_items in Member. destruct State as [w Ready Call|w u Ready Call State M].
     + destruct Member as [<-|[<-|[]]]; [|contradiction]. destruct Pos as [-> _].
       refine (open_frame a hs ge lo _ _ (call w) _ (returning (objects w)) w ".Lf.start"
@@ -266,7 +266,7 @@ Proof.
     split; [vm_compute; reflexivity|]. split; [|exact (conj eq_refl (at_call w Call))].
     exists begin2. split; [rewrite loop_items; now left|]. split; [reflexivity|]. split; [exact loop_listed|].
     split; [reflexivity|]. eexists. eexists. split; reflexivity.
-  - intros x c l pc u _ (Member & _ & _ & Pos) Cut [Fn State]. rewrite loop_items in Member.
+  - intros x c l pc u _ (Member & _ & _ & Pos) Cut _ [Fn State]. rewrite loop_items in Member.
     remember (call_machine c) as s eqn:Initial in State. destruct State as [w Call|s m fuel prev u Neg].
     + destruct Member as [<-|[<-|[<-|[<-|[]]]]]; try contradiction. destruct Pos as [-> _].
       refine (open_frame a hs ge placement _ _ c _ (looping (objects w) (-2) (TAtom "entry")) w ".Lspin.entry"

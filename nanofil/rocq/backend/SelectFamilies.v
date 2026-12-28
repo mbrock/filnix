@@ -263,7 +263,7 @@ Qed.
 
 Theorem entry_run : run_family w md os a ge hs fam_entry.
 Proof.
-  intros [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut Inv.
+  intros [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
   destruct act; try discriminate. change (entry_ok f pl rc = true) in Ok.
   destruct (item_facts _ _ X) as (_ & Plain & P & R & _).
   cbn [index fn lowered context] in Fn,List,Plain,P,R.
@@ -420,7 +420,7 @@ Qed.
     The first result move takes those steps before the epilogue runs. *)
 Theorem return_run : run_family w md os a ge hs fam_return.
 Proof.
-  intros x c l pc u Ok (X & Fn & List & Match) Cut [Ready Outside [entry At] Path Map Phase].
+  intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Map Phase].
   destruct (exit_spec x Ok) as (n & eb & q & Act & Jump & Form & Local & Leaf).
   unfold matches in Match. rewrite Act in Match.
   destruct Phase as [fr st pc Fr Load Seed Label|l pc u Control State|l pc u r d Resume _].
@@ -496,9 +496,9 @@ Proof.
     exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
     refine (seed_at w md os a ge c pc fr st _ Ready Outside At Frame Load (fun _ _ => eq_refl) Start _).
     split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs.
-  - intros x c l pc u H Site Cut Inv. apply orb_true_iff in H as [H|H].
-    + exact (entry_run x c l pc u H Site Cut Inv).
-    + exact (return_run x c l pc u H Site Cut Inv).
+  - intros x c l pc u H Site Cut Reach Inv. apply orb_true_iff in H as [H|H].
+    + exact (entry_run x c l pc u H Site Cut Reach Inv).
+    + exact (return_run x c l pc u H Site Cut Reach Inv).
 Qed.
 End Simulation.
 
