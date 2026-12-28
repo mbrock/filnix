@@ -4257,6 +4257,28 @@ in
     ];
   }
 
+  {
+    avahi = for pkgs.avahi [
+      # avahi-daemon writes its process title over argv[0] and on through
+      # the argv and environ strings after it, assuming they are one block.
+      # In Fil-C each is its own object, so the write trapped at startup.
+      # Keep the title within argv[0] (it is truncated there; prctl still
+      # sets the name). It also passes the name to prctl cast to an integer,
+      # which loses the pointer's capability; prctl is variadic, so pass the
+      # pointer.
+      (use (o: {
+        postPatch = (o.postPatch or "") + ''
+          substituteInPlace avahi-daemon/setproctitle.c --replace-fail \
+            'argv_size = endptr - argv_buffer[0];' \
+            'argv_size = strlen(argv_buffer[0]) + 1; (void) endptr;' \
+            --replace-fail \
+            'prctl(PR_SET_NAME, (unsigned long) name, 0, 0, 0);' \
+            'prctl(PR_SET_NAME, name, 0, 0, 0);'
+        '';
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
