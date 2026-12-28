@@ -247,7 +247,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitDestination \
   Amd64EmitConditional Amd64EmitJumpRoute Amd64WordControl Amd64EmitBlocks Amd64EmitNames \
   Amd64EmitAgreement Amd64EmitFunction Amd64WordEmitter Amd64WordCompiler \
-  Amd64WordRecognize Amd64WordProduce Amd64WordExamples
+  Amd64WordRecognize Amd64WordProduce Amd64WordExamples Amd64WordModule
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
