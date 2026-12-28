@@ -25,7 +25,7 @@ Definition unchanged u v dst := bytes v = bytes u /\ mapped v = mapped u /\
 Definition delivered u dst x v := unchanged u v dst /\ get_reg S64 dst v = x.
 
 Lemma replace_machine md s l u v dst x : delivered u dst x v -> wrap S64 x = x ->
-  represents md s l (set_reg S64 dst x u) -> represents md s l v.
+  active md s l (set_reg S64 dst x u) -> active md s l v.
 Proof.
   intros [[Bytes [_ Other]] Value] Small.
   assert (Same : forall r, observed r -> get_reg S64 r v = get_reg S64 r (set_reg S64 dst x u)).
@@ -43,9 +43,7 @@ Proof.
       split; [exact BP|]. split; [exact SP|]. split; [exact Thread|]. split.
       + intros r CS Miss. rewrite Same by (unfold observed; eauto). now apply Saved.
       + rewrite Bytes. exact Words. }
-  unfold represents. destruct (lc_callers l).
-  - intros [E A]. split; [exact E|now apply Update].
-  - intros (t & links & Chain & A). exists t,links. split; [eapply chain_bytes; [exact Chain|exact Bytes]|now apply Update].
+  apply Update.
 Qed.
 
 Section Sequence.
@@ -81,7 +79,7 @@ Proof.
   eapply IH. apply (More (fun _ => false)).
 Qed.
 
-Lemma finish_sequence md c ge pl rc f st locals cs b locs rest j m fuel d k o args u dst x lines :
+Lemma finish_sequence md c entry ge pl rc f st locals cs b locs rest j m fuel d k o args u dst x lines :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
   let i := Let d k o args in let l := cursor f st locals cs b (i::locs ++ rest) j m fuel in
   prepared_insts locs = [] -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -90,19 +88,19 @@ Lemma finish_sequence md c ge pl rc f st locals cs b locs rest j m fuel d k o ar
   wrap (integer_size k) x = x -> inst_step ge (frame_of lo (lc_frame l)) m i =
     Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   lines <> [] -> sequence lines u (delivered u (home_register dst) x) ->
-  private_impl md c a ge lo lines l u (after_let f locals cs b rest j m fuel).
+  private_impl md c entry a ge lo lines l u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm i l Skip P C K M U H S Range Eval Nonempty Seq _ Rep post.
   destruct lines as [|head tail]; [contradiction|]. intros pc _.
   eapply sequence_fragment; [exact Nonempty|exact Seq|]. intros v Done.
-  destruct (write_result md c ge f pl rc st locals cs b locs rest j m fuel d k o args u u dst x
+  destruct (write_result md entry ge f pl rc st locals cs b locs rest j m fuel d k o args u u dst x
     Skip P C K M U H S Rep eq_refl eq_refl (fun _ B => B) Range Eval)
-    as (next & Path & [End State] & Mem & Callers & Roots & _).
+    as (next & Path & [End State] & Mem & Callers & Roots & _ & Fn & _).
   exists next. split; [exact Path|]. split.
   - split; [exact End|]. eapply replace_machine; [exact Done| |exact State].
     rewrite <- (proj2 Done). apply wrap_wrap.
   - destruct Done as [[Bytes [Map _]] _]. split; [exact Mem|]. split; [exact Callers|].
-    split; [exact Roots|]. split; [exact Map|]. intros p _. now rewrite Bytes,Map.
+    split; [exact Roots|]. split; [exact Map|]. split; [exact Fn|intros p _; exact (f_equal (fun b => b p) Bytes)].
 Qed.
 
 Lemma move_first rc half n x dst tail u post : nm_find n (rc_reg rc) = Some x ->
@@ -283,7 +281,7 @@ Proof.
         unfold v,z in Done. rewrite answer_range in Done by apply wrap_wrap. exact Done. }
   destruct (hreg_eqb dst x) eqn:Ne; [apply Save; right; now apply RegsProof.hreg_eqb_spec|].
   assert (Swap : t <> Minus \/ t = Minus) by (destruct t; auto; left; discriminate).
-  destruct Swap as [Comm|Sub]; [|now apply Save; left].
+  destruct Swap as [Comm|Sub]; [|apply Save; now left].
   assert (E : lines = rload_into rc (Tmp m) half (hreg64 dst) (hreg32 dst) ++
     [ins (mnemonic t) (class_suffix half) (final_args t (reg (hreg_at x half)) (hreg_at dst half))]).
   { unfold lines,calc_lines. destruct t,half; try contradiction;
@@ -350,8 +348,8 @@ Proof.
       * intros h eff. pose proof (delivered_flags half r u u h eff v ltac:(unfold unchanged; auto)) as Done.
         unfold v,z in Done. cbn [answer] in Done. now rewrite wrap_wrap in Done. }
     4: { unfold lines,calc_lines,v,z,r. replace (rint_op_into _ _ _ _ _ _ _) with
-        [ins "imul" (class_suffix half) [imm iv;reg (hreg_at x half);reg (hreg_at dst half)]]
-        by (destruct half; cbv beta iota zeta delta [operation operands int_class rint_op_into class_half rmul_into]; rewrite I,X; reflexivity).
+        ([ins "imul" (class_suffix half) [imm iv;reg (hreg_at x half);reg (hreg_at dst half)]]).
+        2: { destruct half; cbv beta iota zeta delta [operation operands int_class rint_op_into class_half rmul_into]; rewrite I,X; reflexivity. }
       split; [discriminate|]. split; [reflexivity|].
       set (p := signed_at z (get_reg z (home_register x) u) * signed_at z iv).
       exists (fun h w => let q := signed_at z (get_reg z (home_register x) w) * signed_at z iv in
@@ -404,7 +402,7 @@ Proof.
     unfold emitted. rewrite Act,(calc_emitted _ _ _ _ _ _ _ _ _ D).
     exact (sequence_no_calls a _ _ _ (proj2 (calc_sequence a _ _ _ _ _ _ _ _ _
       (mkMachine (fun _ => 0) (fun _ => false) (fun _ => 0) (fun _ => false)) X Y Case))).
-  - intros c pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
+  - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
     destruct (alu_shape _ _ _ _ _ Ok) as (half & t & n & y & x & dst & arg & src & -> & -> & -> & Unary & X & D & Y & Case).
     destruct (Home dst D) as [Place Saved].
     replace (operand_class (operation t) (int_class half)) with (int_class half) in Input by (destruct t,half; reflexivity).
@@ -414,7 +412,7 @@ Proof.
     { intros q Eq. apply Input. destruct t; try (right; now left). specialize (Unary eq_refl). congruence. }
     destruct (calc_sequence a _ _ _ _ _ _ _ _ _ u X Y Case) as [Nonempty Seq].
     cbn zeta. rewrite (calc_emitted _ _ _ _ _ _ _ _ _ D). split; [exact Nonempty|].
-    refine (finish_sequence a md c ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u dst _ _
+    refine (finish_sequence a md c entry ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u dst _ _
       Skip Plan Context ltac:(destruct half; auto) Member Unique Place Saved _ _ Nonempty Seq).
     + destruct half; apply answer_range; destruct src; apply wrap_wrap.
     + unfold pm,lo in *. destruct t,half;

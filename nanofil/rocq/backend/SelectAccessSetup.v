@@ -60,12 +60,12 @@ Qed.
 
 (** The lower comes from a root slot in the active frame. Its
     permission still refers to the stack that the caller lent. *)
-Lemma lower_move rc p off u : slot (rc_cx rc) (KLower (KTmp p)) = Some off ->
-  slot_access rc c (lc_mem l) u off S64 Read ->
+Lemma lower_move entry rc p off u : slot (rc_cx rc) (KLower (KTmp p)) = Some off ->
+  slot_access rc c entry (lc_mem l) u off S64 Read ->
   moves a c lo l u (rlower_load rc (Tmp p) "rcx")
     (set_reg S64 RCX (read_at S64 (bytes u) (get_reg S64 RBP u - off)) u).
 Proof.
-  intros Slot [Ok [_ [Addr [Access Own]]]]. unfold rlower_load, lower_load, slot_load, with_slot. rewrite Slot.
+  intros Slot [[_ Ok] [_ [Addr [Access Own]]]]. unfold rlower_load, lower_load, slot_load, with_slot. rewrite Slot.
   eapply decoded_move with (i:=ILoad S64 (mkAddress RBP (-off)) RCX); [auto| | |].
   - apply decode_stack_load; [exact (slot_disp _ _ _ _ Ok)|reflexivity].
   - intros q n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
@@ -76,9 +76,9 @@ Qed.
 (** The first two instructions only fill scratch registers. The
     located program can therefore stay at its original pointer use
     until the check chooses between the payload and the reporter. *)
-Lemma setup_segment rc p src delta iv off u hs ge cut rep pc tail next :
+Lemma setup_segment entry rc p src delta iv off u hs ge cut rep pc tail next :
   nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
-  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c (lc_mem l) u off S64 Read ->
+  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem l) u off S64 Read ->
   let lines := address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx" ++ tail in
   let x := raw_address (get_reg S64 (home_register src) u) (displacement delta) in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
@@ -93,9 +93,9 @@ Proof.
   intros Reg Imm Slot Access lines x lw v run Path Here Nonempty Inside Next.
   set (mid := set_reg S64 RAX x u).
   assert (BP : get_reg S64 RBP mid = get_reg S64 RBP u) by reflexivity.
-  pose proof (slot_access_after _ _ _ _ mid _ _ _ Access eq_refl eq_refl BP) as Later.
+  pose proof (slot_access_after _ _ _ _ _ mid _ _ _ Access eq_refl eq_refl BP) as Later.
   destruct (address_move rc u p src delta iv Reg Imm) as (op & suf & args & A & Permit & First).
-  destruct (lower_move _ _ _ _ Slot Later) as (op' & suf' & args' & B & Allow & Second).
+  destruct (lower_move _ _ _ _ _ Slot Later) as (op' & suf' & args' & B & Allow & Second).
   unfold lines in Here,Next,Inside. rewrite A,B in Here,Next,Inside. cbn [app] in Here,Inside.
   assert (Pos : (0 < List.length tail)%nat) by (destruct tail; [contradiction|cbn; lia]).
   cbn [List.length] in Inside.

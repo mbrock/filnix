@@ -62,12 +62,12 @@ Proof.
   - exists l. split; [apply rt_refl|]. left. split; [reflexivity|now apply IH].
 Qed.
 
-Lemma read_slot rc off half full low r u : slot_access rc c (lc_mem l) u off (width half) Read ->
+Lemma read_slot rc entry off half full low r u : slot_access rc c entry (lc_mem l) u off (width half) Read ->
   spells full r -> register low = Some (S32,r) ->
   moves a c lo l u [ins "mov" (class_suffix half) [Layout.mem (-off) "rbp";reg (if half then low else full)]]
     (set_reg (width half) r (read_at (width half) (bytes u) (get_reg S64 RBP u - off)) u).
 Proof.
-  intros (Slot & _ & Addr & Access & Own) Full Low. pose proof (slot_disp _ _ _ _ Slot) as Fit.
+  intros ([_ Slot] & _ & Addr & Access & Own) Full Low. pose proof (slot_disp _ _ _ _ Slot) as Fit.
   eapply decoded_move with (i:=ILoad (width half) (mkAddress RBP (-off)) r); [auto| | |].
   - destruct half; [now apply decode_stack_read32|now apply decode_stack_load].
   - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
@@ -75,11 +75,11 @@ Proof.
   - intro h. cbn [Amd64Step.step]. now rewrite Addr,Access.
 Qed.
 
-Lemma store_result rc off u : slot_access rc c (lc_mem l) u off S64 Write ->
+Lemma store_result rc entry off u : slot_access rc c entry (lc_mem l) u off S64 Write ->
   moves a c lo l u [ins "mov" "q" [reg "rax";Layout.mem (-off) "rbp"]]
     (set_bytes (write_at S64 (bytes u) (get_reg S64 RBP u - off) (get_reg S64 RAX u)) u).
 Proof.
-  intros (Slot & _ & Addr & Access & Own).
+  intros ([_ Slot] & _ & Addr & Access & Own).
   eapply decoded_move; [auto|exact (decode_stack_store _ "rax" RAX (slot_disp _ _ _ _ Slot) eq_refl)| |].
   - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
     rewrite Addr in Touch. injection Touch as <- <- <-. exact Own.
@@ -108,38 +108,38 @@ Qed.
 (** A result in RAX still needs its final store. The arithmetic has
     preserved the base pointer, so the store uses the same address
     that the frame certificate authorized at the start. *)
-Lemma finish_trace md c {rt code} (a : addresses rt code) ge pl rc f st locals b locs rest j m fuel d k o args u x lines :
+Lemma finish_trace md c entry {rt code} (a : addresses rt code) ge pl rc f st locals cs b locs rest j m fuel d k o args u x lines :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
-  let i := Let d k o args in let l := cursor f st locals [] b (i::locs ++ rest) j m fuel in
+  let i := Let d k o args in let l := cursor f st locals cs b (i::locs ++ rest) j m fuel in
   let dst := nm_find d (rc_reg rc) in
   prepared_insts locs = [] -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   (k = W \/ k = L) -> In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
-  integer_destination pm rc c m u d -> wrap (integer_size k) x = x ->
+  integer_destination pm rc c entry m u d -> wrap (integer_size k) x = x ->
   inst_step ge (frame_of lo (lc_frame l)) m i = Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   lines <> [] -> trace a c lo l lines u (delivered u (target_reg dst) x) ->
-  private_impl md c a ge lo (lines ++ write_back rc d dst) l u (after_let f locals [] b rest j m fuel).
+  private_impl md c entry a ge lo (lines ++ write_back rc d dst) l u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm i l dst Skip P C K M U Home Range Eval Nonempty Run _ Rep post.
   unfold integer_destination in Home. fold dst in Home. destruct lines as [|head tail]; [contradiction|].
   intros pc _. destruct dst as [r|].
   - cbn [write_back]. rewrite app_nil_r. destruct Home as [Place Saved].
     eapply trace_fragment; [exact Nonempty|exact Run|]. intros v Done.
-    destruct (write_result md c ge f pl rc st locals [] b locs rest j m fuel d k o args u u r x
+    destruct (write_result md entry ge f pl rc st locals cs b locs rest j m fuel d k o args u u r x
       Skip P C K M U Place Saved Rep eq_refl eq_refl (fun _ B => B) Range Eval)
-      as (next & Path & [End State] & Mem & Callers & Roots & _).
+      as (next & Path & [End State] & Mem & Callers & Roots & _ & Fn & _).
     exists next. split; [exact Path|]. split.
     + split; [exact End|]. eapply replace_machine; [exact Done| |exact State].
       rewrite <- (proj2 Done). apply wrap_wrap.
     + destruct Done as [[Bytes [Map _]] _]. split; [exact Mem|]. split; [exact Callers|].
-      split; [exact Roots|]. split; [exact Map|]. intros p _. now rewrite Bytes,Map.
+      split; [exact Roots|]. split; [exact Map|]. split; [exact Fn|intros p _; exact (f_equal (fun b => b p) Bytes)].
   - destruct Home as (off & Slot & Place & Access). unfold write_back,slot_store,with_slot. rewrite Slot.
     eapply trace_fragment with (post:=fun w => exists next, lreachable ge lo l next /\ post None next w);
       [discriminate| |auto].
     eapply trace_app; [exact Run|]. intros v [Keep Value]. destruct Keep as (Bytes & Map & Other).
     assert (BP : get_reg S64 RBP v = get_reg S64 RBP u) by (apply Other; [now left|discriminate]).
-    pose proof (store_result a c lo l rc off v (slot_access_after rc c m u v off S64 Write Access Bytes Map BP)) as Store.
+    pose proof (store_result a c lo l rc entry off v (slot_access_after rc c entry m u v off S64 Write Access Bytes Map BP)) as Store.
     cbn [target_reg] in Value. rewrite BP,Value in Store. eapply trace_move; [exact Store|].
-    exact (write_slot_result md c ge f pl rc st locals b locs rest j m fuel d k o args u v off x
+    exact (write_slot_result md c entry ge f pl rc st locals cs b locs rest j m fuel d k o args u v off x
       Skip P C K M U Place Access Rep Bytes Map (fun s => preserve_body _ _ s _ _ _ (conj Bytes (conj Map Other))) Range Eval).
 Qed.
 
@@ -155,13 +155,13 @@ Definition read_input z src u := match src with
   | FromSlot off => read_at z (bytes u) (get_reg S64 RBP u - off)
   | Literal n => wrap z n end.
 Definition allowed rc c m u z src := match src with
-  | FromSlot off => slot_access rc c m u off z Read | _ => True end.
+  | FromSlot off => exists entry, slot_access rc c entry m u off z Read | _ => True end.
 
 Lemma input_range z src u : wrap z (read_input z src u) = read_input z src u.
 Proof. destruct src; [apply wrap_wrap|apply wrap_small,read_at_range|apply wrap_wrap]. Qed.
 
-Lemma operand_value rc arg src ge pm st c m u half : locate rc arg = Some src ->
-  (forall n, arg = Tmp n -> has_location rc n = true -> integer_input ge pm rc c m st u n (int_class half)) ->
+Lemma operand_value rc arg src ge pm st c entry m u half : locate rc arg = Some src ->
+  (forall n, arg = Tmp n -> has_location rc n = true -> integer_input ge pm rc c entry m st u n (int_class half)) ->
   allowed rc c m u (width half) src /\ value_x ge (view pm st) (int_class half) arg =
     Some (WInt (read_input (width half) src u)).
 Proof.
@@ -170,7 +170,7 @@ Proof.
     replace (integer_size (int_class half)) with (width half) in Input by (destruct half; reflexivity).
     destruct (nm_find n _) as [r|]; [injection Eq as <-; split; [exact I|exact (Input eq_refl)]|].
     destruct (slot _ _) as [off|]; try discriminate. injection Eq as <-.
-    destruct (Input eq_refl) as (addr & E & _ & Access & Value). injection E as <-. now split.
+    destruct (Input eq_refl) as (addr & E & _ & Access & Value). injection E as <-. split; [now exists entry|exact Value].
   - injection Eq as <-. split; [easy|destruct half; reflexivity].
 Qed.
 
@@ -201,7 +201,7 @@ Proof.
         destruct half; unfold hreg_at,alu_size in Src; lazy -[register hreg32 hreg64 target_full target_low home_register r];
           now rewrite Src,?Full,?Low.
     + unfold with_slot. destruct (slot _ _) as [off|]; try discriminate. injection E as <-.
-      eapply trace_move; [exact (read_slot a c lo l rc off half _ _ r u Access Full Low)|].
+      destruct Access as [entry Access]. eapply trace_move; [exact (read_slot a c lo l rc entry off half _ _ r u Access Full Low)|].
       apply WriteReg. apply wrap_small,read_at_range.
   - injection E as <-. eapply trace_move; [exact (constant a c lo l u i half _ _ r Full Low)|].
     rewrite <- zero_upper. apply WriteReg. apply wrap_wrap.

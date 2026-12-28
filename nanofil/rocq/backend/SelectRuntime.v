@@ -591,6 +591,11 @@ End Calls.
 
 Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
 
+(** The thread record must miss the caller's frame link, saved origin and ordinary root slots. *)
+Definition frame_apart s p info :=
+  (p+16 <= tls s \/ tls s+24 <= p) /\
+  forall i, ordinary s info i -> p+24+8*i <= tls s \/ tls s+24 <= p+16+8*i.
+
 (** A pointer argument can be the last reference to an object that the
     caller needs. The caller must keep that object in its traced set
     until the callee takes responsibility for the argument. *)
@@ -600,6 +605,7 @@ Definition caller_roots w K ro s m args :=
     accessible S64 p s = true /\ accessible S64 (p+8) s = true /\ o <> 0 /\
     accessible S64 o s = true /\ listed w o (word_at s o) /\ stack s + 8 <= p /\
     let info := word_at s o in let count off := read_at S32 (bytes s) (info+off) in
+    frame_apart s p info /\
     accessible S32 (info+16) s = true /\ accessible S32 (info+36) s = true /\
     accessible S32 (info+40) s = true /\ count 36 + count 40 <= count 16 /\
     forall i, 0 <= i < count 16 - count 36 - count 40 -> accessible S64 (p+16+8*i) s = true) /\

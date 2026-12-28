@@ -68,7 +68,7 @@ Qed.
 
 Lemma multiply half dst src n iv u : integer_immediate half n = Some iv ->
   match src with FromSlot off => fits_signed S32 (-off) = true | FromReg _ => True | _ => False end ->
-  (forall off, src = FromSlot off -> exists rc, slot_access rc c (lc_mem l) u off (width half) Read) ->
+  (forall off, src = FromSlot off -> exists rc entry, slot_access rc c entry (lc_mem l) u off (width half) Read) ->
   let z := width half in let arg := match src with FromReg r => reg (hreg_at r half)
     | FromSlot off => Layout.mem (-off) "rbp" | Literal k => imm k end in
   trace a c lo l [ending (Calc Product) half dst [imm iv;arg;reg (destination dst half)]] u
@@ -87,7 +87,7 @@ Proof.
         unfold alu_size in Fit; lazy -[immediate_fits]; now rewrite Fit.
     + intros; discriminate.
     + intro h. eexists. split; [destruct half; reflexivity|apply Done].
-  - destruct (Access off eq_refl) as (rc & _ & _ & Addr & Readable & Own).
+  - destruct (Access off eq_refl) as (rc & entry & _ & _ & Addr & Readable & Own).
     eapply last_step with (i:=IReadOp z (MMul (Some iv)) (mkAddress RBP (-off)) (target_reg dst)).
     + split; [reflexivity|]. unfold arg,z. destruct dst as [s|]; [destruct s|]; destruct half;
         unfold alu_size in Fit; lazy -[immediate_fits fits_signed Z.opp]; now rewrite Fit,Src.
@@ -101,7 +101,7 @@ Theorem run_three w md outputs {rt} (a : addresses rt (output_lines outputs)) ge
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs fam_three.
+  run_family w md outputs a ge hs fam_three.
 Proof.
   apply (run_arithmetic w md outputs a ge hs three).
   - intros rc half t x y dst p q Check. destruct (matching_line _ _ _ _ _ _ _ _ Check) as (line & E & ->).

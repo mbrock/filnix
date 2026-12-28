@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Do
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Machine
   Amd64AllocatedState Amd64AllocatedHome Amd64StaticUsesLines Amd64Survives
   Located LocatedAllocation LocatedNeed LocatedTyped Gimso SelectRep SelectDriver SelectOperands
-  Amd64Step Amd64Memory Amd64AuditEffect SelectMoves.
+  Amd64Step Amd64Memory Amd64AuditEffect SelectMoves SelectFragment.
 From Backend Require RegsProof LocatedLive LocatedCuts.
 Import ListNotations.
 
@@ -69,48 +69,48 @@ Definition has_location rc n := match nm_find n (rc_reg rc) with
 
 Local Open Scope Z_scope.
 
-Definition slot_access rc c m u off z need :=
+Definition slot_access rc c s m u off z need :=
   let addr := get_reg S64 RBP u - off in
-  slot_ok rc (call_machine c) u off /\ at_slot (call_machine c) off = addr /\
+  (within c s /\ slot_ok rc s u off) /\ at_slot s off = addr /\
   effective_address (mkAddress RBP (-off)) u = addr /\ accessible z addr u = true /\
   FileCall.owned c m u addr (operand_size z) need.
 
-Lemma slot_accessible rc c m u off z need : slot_ok rc (call_machine c) u off ->
-  get_reg S64 RBP u = stack (call_machine c) - 8 -> slot_access rc c m u off z need.
+Lemma slot_accessible rc c s m u off z need : within c s -> slot_ok rc s u off ->
+  get_reg S64 RBP u = stack s - 8 -> slot_access rc c s m u off z need.
 Proof.
-  intros Slot BP. unfold slot_access. rewrite (slot_pointer _ _ _ _ Slot BP),BP. split; [exact Slot|].
+  intros [Upper Lower] Slot BP. unfold slot_access. rewrite (slot_pointer _ _ _ _ Slot BP),BP. split; [now split|].
   split; [reflexivity|]. split; [reflexivity|]. split.
   - eapply all_mapped_prefix; [|exact (slot_backed _ _ _ _ Slot)]. destruct z; cbn; lia.
-  - left. split; [exact (slot_limit _ _ _ _ Slot)|]. pose proof (slot_range _ _ _ _ Slot).
+  - left. pose proof (slot_limit _ _ _ _ Slot). unfold at_slot in *. split; [lia|]. pose proof (slot_range _ _ _ _ Slot).
     assert (operand_size z <= 8) by (destruct z; vm_compute; discriminate). lia.
 Qed.
 
 (** Moving an operand through a scratch register leaves the spill
     address and its mapping intact. The frame bounds alone justify
     the access, independently of what the slot contains. *)
-Lemma slot_access_after rc c m u v off z need : slot_access rc c m u off z need ->
+Lemma slot_access_after rc c s m u v off z need : slot_access rc c s m u off z need ->
   bytes v = bytes u -> mapped v = mapped u -> get_reg S64 RBP v = get_reg S64 RBP u ->
-  slot_access rc c m v off z need.
+  slot_access rc c s m v off z need.
 Proof.
-  intros [Slot [Addr _]] _ Map BP. apply slot_accessible.
+  intros [[Bounds Slot] [Addr _]] _ Map BP. apply slot_accessible; [exact Bounds| |].
   - destruct Slot. constructor; try assumption. unfold accessible. now rewrite Map.
   - unfold at_slot in Addr. lia.
 Qed.
 
-Definition integer_destination pm rc c m u d := match nm_find d (rc_reg rc) with
+Definition integer_destination pm rc c s m u d := match nm_find d (rc_reg rc) with
   | Some r => pm_home pm d = HReg r /\ (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc))
   | None => exists off, slot (rc_cx rc) (KTmp d) = Some off /\ pm_home pm d = HSlot off /\
-      slot_access rc c m u off S64 Write end.
+      slot_access rc c s m u off S64 Write end.
 
-Definition integer_input ge pm rc c m st u n k :=
+Definition integer_input ge pm rc c s m st u n k :=
   let z := integer_size k in let value := value_x ge (view pm st) k (Tmp n) in
   match nm_find n (rc_reg rc) with
   | Some r => value = Some (WInt (get_reg z (home_register r) u))
   | None => exists off, slot (rc_cx rc) (KTmp n) = Some off /\ pm_home pm n = HSlot off /\
-      slot_access rc c m u off z Read /\ value = Some (WInt (read_at z (bytes u) (get_reg S64 RBP u - off))) end.
+      slot_access rc c s m u off z Read /\ value = Some (WInt (read_at z (bytes u) (get_reg S64 RBP u - off))) end.
 
-Definition free_slots pm rc c u := forall n t off, In (n,t) (pm_temps pm) -> pm_home pm n = HSlot off ->
-  slot_ok rc (call_machine c) u off.
+Definition free_slots pm rc s u := forall n t off, In (n,t) (pm_temps pm) -> pm_home pm n = HSlot off ->
+  slot_ok rc s u off.
 
 (** A shift reads its count at class W even when it shifts a long.
     Pairing the arguments with their classes also handles a temporary
@@ -133,17 +133,17 @@ Proof.
   - destruct (IH js More Rest) as [Use Bound]. split; [now right|exact Bound].
 Qed.
 
-Lemma read_home md f pl rc st locals b i rest j m fuel c u eb idx n t ge k :
-  let l := mkLConfig (mkLFrame f st locals None (Exec b (i::rest) j)) [] m fuel in
+Lemma read_home md f pl rc st locals cs b i rest j m fuel c s u eb idx n t ge k :
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (i::rest) j)) cs m fuel in
   let pm := lo_place (layout_of md) f in
   validated md -> plain_module md -> no_dropped_reads md -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   In eb (allocated_blocks pl) -> In (EPlain idx (PInst (FPlain i))) (eb_insts eb) ->
   In n (inst_uses i) -> In (n,t) (function_temps f) -> readable_as t k ->
-  represents md (call_machine c) l u -> located_operands (layout_of md) l ->
-  has_location rc n = true -> (nm_find n (rc_reg rc) = None -> free_slots pm rc c u) -> integer_input ge pm rc c m st u n k.
+  within c s -> active md s l u -> located_operands (layout_of md) l ->
+  has_location rc n = true -> (nm_find n (rc_reg rc) = None -> free_slots pm rc s u) -> integer_input ge pm rc c s m st u n k.
 Proof.
-  intros l pm V Plain Keep M P C Block Inst Use Def Compatible (_ & p & ctx & Plan & Context & Body) Reads Loc Free.
+  intros l pm V Plain Keep M P C Block Inst Use Def Compatible Bounds (p & ctx & Plan & Context & Body) Reads Loc Free.
   assert (Kind : t = W \/ t = L) by (unfold readable_as in Compatible; tauto).
   pose proof (operand_materialized _ _ _ _ _ _ _ _ _ Plain Keep M P C Block Inst Use Def
     ltac:(destruct Kind as [->| ->]; reflexivity)) as Kept.
@@ -157,15 +157,15 @@ Proof.
     change (lower_function (module_symbols md) f = Some p) in Plan. rewrite P in Plan. injection Plan as <-.
     change (allocated_context (module_symbols md) f pl = Some ctx) in Context. rewrite C in Context. injection Context as <-.
     pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
-    split; [apply slot_accessible; [exact (Free eq_refl n t off Member Home)|exact BP]|].
+    split; [apply slot_accessible; [exact Bounds|exact (Free eq_refl n t off Member Home)|exact BP]|].
     pose proof (body_homes _ _ _ _ _ Body n t (HSlot off) Member (or_introl (eq_sym Home))) as (_ & _ & _ & Bits).
-    change (encodes (st (HSlot off)) (contents (call_machine c) u off)) in Bits. rewrite <- Home in Bits.
+    change (encodes (st (HSlot off)) (contents s u off)) in Bits. rewrite <- Home in Bits.
     pose proof (integer_read _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.
-    change (lookup n (view pm st) = Some (WInt (integer_bits t (contents (call_machine c) u off)))) in Lookup.
+    change (lookup n (view pm st) = Some (WInt (integer_bits t (contents s u off)))) in Lookup.
     unfold value_x. rewrite Lookup,BP. unfold contents,at_slot.
     rewrite (read_at_narrower (integer_size k) S64) by (destruct k; cbn; lia).
     destruct Compatible as [[-> ->]|[-> [->| ->]]]; try reflexivity.
-    set (x := read_at S64 (bytes u) (stack (call_machine c) - 8 - off)).
+    set (x := read_at S64 (bytes u) (stack s - 8 - off)).
     change (Some (WInt (wrap S32 (wrap S32 x))) = Some (WInt (wrap S32 x))). now rewrite wrap_wrap. }
   pose proof (body_homes _ _ _ _ _ Body n t (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits].
   change (encodes (st (HReg r)) (get_reg S64 (home_register r) u)) in Bits.

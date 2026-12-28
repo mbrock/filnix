@@ -192,15 +192,20 @@ Proof.
   - exists q. now rewrite <- Other.
 Qed.
 
+Definition local_bytes s u v := forall p,
+  (p < limit s - 16 \/ stack s - 8 <= p)%Z -> bytes v p = bytes u p.
+
+Definition within c s := (stack s <= stack (call_machine c))%Z /\ limit s = limit (call_machine c).
+
 Definition private_effect s l u next v :=
   lc_mem next = lc_mem l /\ lc_callers next = lc_callers l /\
   inherits (lf_store (lc_frame l)) (lf_store (lc_frame next)) /\
-  mapped v = mapped u /\ SelectRep.private_change s u v.
+  mapped v = mapped u /\ lf_fn (lc_frame next) = lf_fn (lc_frame l) /\ local_bytes s u v.
 
-Definition private_impl md c {rt code} (a : addresses rt code) ge lo lines l u successor :=
-  backed c u -> represents md (call_machine c) l u ->
-  let end_at := fun dst l' v => (successor dst l' /\ represents md (call_machine c) l' v) /\
-    private_effect (call_machine c) l u l' v in
+Definition private_impl md c s {rt code} (a : addresses rt code) ge lo lines l u successor :=
+  within c s -> active md s l u ->
+  let end_at := fun dst l' v => (successor dst l' /\ active md s l' v) /\
+    private_effect s l u l' v in
   match lines with
   | [] => exists l', lreachable ge lo l l' /\ end_at None l' u
   | _ => forall pc, placed_at code pc lines -> fragment a c ge lo end_at lines pc l u

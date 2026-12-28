@@ -60,7 +60,7 @@ Qed.
 
 (** The move advances one located instruction. The destination may
     be the source register, since the read precedes the write. *)
-Theorem extend_register md c {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b locs rest j m fuel
+Theorem extend_register md c entry {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b locs rest j m fuel
     d half t n u src dst op suf to_a :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in let k := int_class half in
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -69,7 +69,7 @@ Theorem extend_register md c {rt code} (a : addresses rt code) ge pl rc idx f st
   (In dst callee_saved_hregs -> exists off, In (dst,off) (rc_saves rc)) ->
   value_x ge (view pm st) W (Tmp n) = Some (WInt (get_reg S32 (home_register src) u)) ->
   let i := Let d k (Ext t) [Tmp n] in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-  lines <> [] /\ private_impl md c a ge lo lines
+  lines <> [] /\ private_impl md c entry a ge lo lines
     (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm k Plan Context Skip Form Src Dst Member Unique Home Saved Input i lines.
@@ -85,7 +85,7 @@ Proof.
     assert (Eval : inst_step ge (frame_of lo (mkLFrame f st locals None (Exec b (i::locs ++ rest) j))) m i =
       Some (IContinue (put d (WInt x) (view pm st)) locals m)).
     { unfold i,k,pm in *. destruct half; cbn -[value_x view lo_place] in Input |- *; rewrite Input; reflexivity. }
-    destruct (write_result md c ge f pl rc st locals cs b locs rest j m fuel d k (Ext t) [Tmp n] u u dst x Skip Plan Context
+    destruct (write_result md entry ge f pl rc st locals cs b locs rest j m fuel d k (Ext t) [Tmp n] u u dst x Skip Plan Context
       ltac:(destruct half; auto) Member Unique Home Saved Rep eq_refl eq_refl (fun _ H => H)
       ltac:(unfold k, x; destruct half; apply wrap_wrap) Eval) as (next & Path & End).
     exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
@@ -117,7 +117,7 @@ Theorem run_extend w md outputs {rt} (a : addresses rt (output_lines outputs)) g
 Proof.
   intros V Plain Keep Built Typed. apply run_let;
     [exact (integer_sites w md outputs a ge _ V Plain Keep Built Typed (extend_form md outputs))|].
-  intros c pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
+  intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
   unfold extend_ok in Ok. destruct o; try discriminate. destruct args as [|[n| |] [|]]; try discriminate.
   match goal with |- context [Ext ?t] => rename t into narrow_type end.
   destruct k; try discriminate;
@@ -126,8 +126,8 @@ Proof.
     destruct (nm_find n (rc_reg rc)) as [src|] eqn:Src; try discriminate;
     destruct (nm_find d (rc_reg rc)) as [dst|] eqn:Dst; try discriminate;
     destruct (Home dst eq_refl) as [Place Saved]; specialize (Input n (or_introl eq_refl) src Src).
-  - exact (extend_register md c a ge pl rc idx f st locals cs b locs rest j m fuel d true narrow_type n u src dst op suf to_a
+  - exact (extend_register md c entry a ge pl rc idx f st locals cs b locs rest j m fuel d true narrow_type n u src dst op suf to_a
       Plan Context Skip Form Src Dst Member Unique Place Saved Input).
-  - exact (extend_register md c a ge pl rc idx f st locals cs b locs rest j m fuel d false narrow_type n u src dst op suf to_a
+  - exact (extend_register md c entry a ge pl rc idx f st locals cs b locs rest j m fuel d false narrow_type n u src dst op suf to_a
       Plan Context Skip Form Src Dst Member Unique Place Saved Input).
 Qed.

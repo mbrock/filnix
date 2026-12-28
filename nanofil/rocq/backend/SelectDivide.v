@@ -128,7 +128,7 @@ Proof.
         -- split; [exact Bytes|]. split; [exact Map|]. intros g Obs Ne. rewrite get_set_reg_other by assumption.
            apply Other; [exact Obs|]. destruct Obs as [->|[->|[h ->]]]; try discriminate. destruct h; discriminate.
         -- cbn [target_reg]. now rewrite get_set_reg_same by easy.
-    + split; [now split; [|split]|]. unfold get_reg. cbn [target_reg]. now rewrite Value.
+    + split; [exact (conj Bytes (conj Map Other))|]. unfold get_reg. cbn [target_reg]. now rewrite Value.
 Qed.
 
 (** Both operands reach scratch registers before the first divide
@@ -161,9 +161,9 @@ Theorem run_divide w md outputs {rt} (a : addresses rt (output_lines outputs)) g
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs fam_divide.
+  run_family w md outputs a ge hs fam_divide.
 Proof.
-  intros V Plain Keep Built Typed Slots. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed Slots).
+  intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
     destruct (divide_shape _ _ _ _ _ Ok) as (half & sg & rem & x & y & p & q & -> & -> & -> & _).
     split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,divide_lines.
@@ -171,21 +171,21 @@ Proof.
     + destruct sg,rem,half; repeat constructor.
     + destruct (nm_find d _); repeat constructor.
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
-  - intros c pl rc idx f st locals b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
+  - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
     destruct (divide_shape _ _ _ _ _ Ok) as (half & sg & rem & x & y & p & q & -> & -> & -> & Loc & X & Y).
     specialize (Input [int_class half;int_class half]).
     assert (Classes : op_arg_classes (division_op sg rem) (int_class half) = Some [int_class half;int_class half])
       by (destruct sg,rem,half; reflexivity).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
-    destruct (operand_value rc x p ge pm st c m u half X) as [Left A].
+    destruct (operand_value rc x p ge pm st c entry m u half X) as [Left A].
     { intros n E. subst x. exact (Input n _ Classes (or_introl eq_refl) K). }
-    destruct (operand_value rc y q ge pm st c m u half Y) as [Right B].
+    destruct (operand_value rc y q ge pm st c entry m u half Y) as [Right B].
     { intros n E. subst y. exact (Input n _ Classes (or_intror (or_introl eq_refl)) K). }
-    destruct (divide_trace a c lo (cursor f st locals [] b (Let d (int_class half) (division_op sg rem) [x;y]::locs ++ rest) j m fuel)
+    destruct (divide_trace a c lo (cursor f st locals cs b (Let d (int_class half) (division_op sg rem) [x;y]::locs ++ rest) j m fuel)
       rc sg rem half x y p q (nm_find d (rc_reg rc)) u X Y Left Right) as [Nonempty Run].
     cbn zeta. rewrite divide_lines. split; [intro E; apply app_eq_nil in E; exact (Nonempty (proj1 E))|].
     destruct (division_value sg rem half p q u) as [Eval Small].
-    refine (finish_trace md c a ge pl rc f st locals b locs rest j m fuel d (int_class half) _ _ u _ _
+    refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u _ _
       Skip Plan Context K Member Unique (Home Loc) _ _ Nonempty Run).
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity). exact Small.
     + unfold pm,lo in *. destruct sg,rem,half;

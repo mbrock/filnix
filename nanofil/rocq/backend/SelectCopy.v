@@ -14,22 +14,22 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition at_inst f st locals b rest j m fuel :=
-  mkLConfig (mkLFrame f st locals None (Exec b rest j)) [] m fuel.
+Definition at_inst f st locals cs b rest j m fuel :=
+  mkLConfig (mkLFrame f st locals None (Exec b rest j)) cs m fuel.
 
 (** A copy writes only the destination binding. When two names share
     its register, the located store already has the new value. *)
-Lemma copy_step ge lo f st st' locals b rest j m fuel d k src x :
+Lemma copy_step ge lo f st st' locals cs b rest j m fuel d k src x :
   let pm := lo_place lo f in
   (k = W \/ k = L) -> value_x ge (view pm st) k src = Some (WInt x) ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   read_temp pm st' d k = Some (WInt x) -> changes st st' (pm_home pm d) ->
-  lstep ge lo (at_inst f st locals b (Let d k Copy [src] :: rest) j m fuel)
-              (at_inst f st' locals b rest j m fuel).
+  lstep ge lo (at_inst f st locals cs b (Let d k Copy [src] :: rest) j m fuel)
+              (at_inst f st' locals cs b rest j m fuel).
 Proof.
   intros pm Width Value Member Unique Read Other.
   eapply lstep_local with (s0 := st) (s1 := st) (s2 := st')
-    (c' := mkConfig (Semantics.mkFrame f (put d (WInt x) (view pm st)) locals None (Exec b rest j)) [] m fuel);
+    (c' := mkConfig (Semantics.mkFrame f (put d (WInt x) (view pm st)) locals None (Exec b rest j)) (callers_of lo cs) m fuel);
     try apply loses_same; try reflexivity.
   - apply step_next. unfold pm in Value. destruct Width as [->| ->];
       cbn -[value_x view]; rewrite Value; reflexivity.
@@ -41,7 +41,7 @@ Proof.
     + apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
 Qed.
 
-Theorem coalesced_copy md c {rt code} (addrs : addresses rt code) ge rc idx f st locals b rest j m fuel d k src x u r :
+Theorem coalesced_copy md c {rt code} (addrs : addresses rt code) ge rc idx f st locals cs b rest j m fuel d k src x u r :
   let lo := allocated_layout (Abi.module_symbols md) in
   let pm := lo_place lo f in
   (k = L \/ k = W /\ temp_is_w rc src = true) ->
@@ -51,15 +51,15 @@ Theorem coalesced_copy md c {rt code} (addrs : addresses rt code) ge rc idx f st
   pm_home pm src = pm_home pm d -> st (pm_home pm src) = integer_cell k x ->
   let i := Let d k Copy [Tmp src] in
   implements md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
-    (at_inst f st locals b (i::rest) j m fuel) u
-    (fun dst l => dst = None /\ l = at_inst f st locals b rest j m fuel).
+    (at_inst f st locals cs b (i::rest) j m fuel) u
+    (fun dst l => dst = None /\ l = at_inst f st locals cs b rest j m fuel).
 Proof.
   intros lo pm Width Src Dst Member Unique Value Shared Cell i.
   assert (Empty : reinst_lines rc b (EPlain idx (PInst (FPlain i))) = []).
   { unfold i. destruct Width as [->|[-> Half]]; unfold reinst_lines, rpinst_lines, rlet_lines;
       rewrite Dst; unfold rint_op_into, rload_into; rewrite Src, String.eqb_refl;
       try rewrite Half; reflexivity. }
-  rewrite Empty. intros _ Rep. exists (at_inst f st locals b rest j m fuel). split.
+  rewrite Empty. intros _ Rep. exists (at_inst f st locals cs b rest j m fuel). split.
   - apply rt_step. eapply copy_step; [tauto|exact Value|exact Member|exact Unique| |intros h Ne; reflexivity].
     change (read_temp pm st d k = Some (WInt x)). rewrite Shared in Cell.
     destruct Width as [->|[-> _]]; unfold read_temp; now rewrite Cell.
@@ -95,7 +95,7 @@ Proof.
     now rewrite Eq.
 Qed.
 
-Theorem register_copy md c {rt code} (addrs : addresses rt code) ge pl rc idx f st locals b rest j m fuel
+Theorem register_copy md c s {rt code} (addrs : addresses rt code) ge pl rc idx f st locals cs b rest j m fuel
     d (half : bool) src u a r :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo f in
   let k := if half then W else L in let z := if half then S32 else S64 in
@@ -106,9 +106,9 @@ Theorem register_copy md c {rt code} (addrs : addresses rt code) ge pl rc idx f 
   pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   value_x ge (view pm st) k (Tmp src) = Some (WInt (wrap z (get_reg S64 (home_register a) u))) ->
   let i := Let d k Copy [Tmp src] in
-  private_impl md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
-    (at_inst f st locals b (i::rest) j m fuel) u
-    (fun dst l => dst = None /\ exists st', l = at_inst f st' locals b rest j m fuel).
+  private_impl md c s addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+    (at_inst f st locals cs b (i::rest) j m fuel) u
+    (fun dst l => dst = None /\ exists st', l = at_inst f st' locals cs b rest j m fuel).
 Proof.
   intros sy lo pm k z Plan Context Src Dst Move Member Unique Home Saved Input i.
   assert (Lines : reinst_lines rc b (EPlain idx (PInst (FPlain i))) =
@@ -116,7 +116,7 @@ Proof.
   { unfold i, k. destruct half; unfold reinst_lines, rpinst_lines, rlet_lines;
       rewrite Dst; unfold rint_op_into, rload_into; rewrite Src; cbn [class_half] in *;
       rewrite Move; reflexivity. }
-  rewrite Lines. intros _ (_ & pl' & rc' & Plan' & Context' & Body) end_at pc Here.
+  rewrite Lines. intros _ (pl' & rc' & Plan' & Context' & Body) end_at pc Here.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
   split.
@@ -128,7 +128,7 @@ Proof.
     assert (Other : changes st st' (HReg r)).
     { intros [q| |] Ne; try reflexivity. destruct q,r; try reflexivity; congruence. }
     assert (Cell : st' (HReg r) = integer_cell k x) by (unfold st'; destruct r; reflexivity).
-    exists (at_inst f st' locals b rest j m fuel). split.
+    exists (at_inst f st' locals cs b rest j m fuel). split.
     + apply rt_step. apply copy_step with (x:=x).
       * unfold k. destruct half; auto.
       * change (value_x ge (view pm st) k (Tmp src) = Some (WInt x)).
@@ -140,10 +140,10 @@ Proof.
       * change (changes st st' (pm_home pm d)). now rewrite Home.
     + left. split; [reflexivity|]. split.
       2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
-           split; [reflexivity|intros; split; reflexivity]. }
+           split; [reflexivity|split; [reflexivity|intros p Outside; reflexivity]]. }
       split; [split; [reflexivity|now exists st']|].
-      split; [reflexivity|]. exists pl, rc. split; [exact Plan|]. split; [exact Context|].
-      refine (register_write pm rc (call_machine c) st u st' r x Body Other _ Saved).
+      exists pl, rc. split; [exact Plan|]. split; [exact Context|].
+      refine (register_write pm rc s st u st' r x Body Other _ Saved).
       rewrite Cell. apply integer_write. unfold k,x,z,get_reg. destruct half; apply wrap_wrap.
 Qed.
 
@@ -187,7 +187,7 @@ Lemma copy_homes : pm_temps pm = [(source,W);(dest,W)] /\
 Proof. vm_compute. auto. Qed.
 
 Example high_bits_allowed : represents [IFunc cp] entry
-  (at_inst cp cells [] (TAtom "entry") [instruction] (JRet (Tmp dest)) memory (-2)) current.
+  (at_inst cp cells [] [] (TAtom "entry") [instruction] (JRet (Tmp dest)) memory (-2)) current.
 Proof.
   destruct erased as [_ Shape].
   destruct (Abi.lower_function sy cp) as [pl|] eqn:Plan; [|contradiction].
@@ -210,8 +210,8 @@ Qed.
 
 (** The empty fragment leaves 4294967297 in R10. The located copy
     reads one and writes one, so the same machine represents its result. *)
-Local Definition at_copy := at_inst cp cells [] (TAtom "entry") [instruction] (JRet (Tmp dest)) memory (-2).
-Local Definition at_return := at_inst cp cells [] (TAtom "entry") [] (JRet (Tmp dest)) memory (-2).
+Local Definition at_copy := at_inst cp cells [] [] (TAtom "entry") [instruction] (JRet (Tmp dest)) memory (-2).
+Local Definition at_return := at_inst cp cells [] [] (TAtom "entry") [] (JRet (Tmp dest)) memory (-2).
 Local Definition layout_cp := allocated_layout sy.
 
 Example erased_implemented ge {rt code} (addrs : addresses rt code) c :

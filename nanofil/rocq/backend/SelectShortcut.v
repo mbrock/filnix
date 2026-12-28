@@ -49,7 +49,7 @@ Theorem run_shortcut w md outputs {rt} (a : addresses rt (output_lines outputs))
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs fam_shortcut.
+  run_family w md outputs a ge hs fam_shortcut.
 Proof.
   apply (run_arithmetic w md outputs a ge hs shortcut).
   - intros rc half t x y dst p q Check. unfold shortcut in Check.
@@ -66,9 +66,9 @@ Proof.
       end; repeat constructor.
   - intros c lo l rc half t x y dst p q u X Y _ Left Right Check. unfold shortcut in Check.
     destruct t as [|[]],p as [r|off|n],q as [s|addr|m]; try discriminate.
-    1-3: apply andb_true_iff in Check as [Zero Check]; apply Z.eqb_eq in Zero;
+    all: try (apply andb_true_iff in Check as [Zero Check]; apply Z.eqb_eq in Zero;
       destruct (same_lines _ _) as [Eq|]; try discriminate; rewrite Eq; cbn [result_of answer read_input];
-      rewrite Zero,?Z.add_0_r,?Z.add_0_l,?Z.sub_0_r; unfold get_reg; rewrite wrap_wrap; apply copy_trace.
+      rewrite Zero,?Z.add_0_r,?Z.add_0_l,?Z.sub_0_r; unfold get_reg; rewrite wrap_wrap; apply copy_trace).
     destruct (integer_immediate half n) as [iv|] eqn:Imm; [|discriminate].
     destruct (same_lines _ _) as [Eq|]; [|discriminate]. rewrite Eq.
     eapply trace_app; [exact (load_first a c lo l rc y (Literal m) half dst u Y Right)|].

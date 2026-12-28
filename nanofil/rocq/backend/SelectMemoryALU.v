@@ -144,7 +144,7 @@ Proof.
     destruct Keep as (Bytes & Map & Other).
     assert (BP : get_reg S64 RBP v = get_reg S64 RBP u).
     { apply Other; [now left|destruct dst as [s|]; [destruct s|]; discriminate]. }
-    destruct (slot_access_after rc c (lc_mem l) u v off z Read Right Bytes Map BP) as (_ & _ & Addr & Access & Own).
+    destruct Right as [entry Right]. destruct (slot_access_after rc c entry (lc_mem l) u v off z Read Right Bytes Map BP) as (_ & _ & Addr & Access & Own).
     eapply last_step; [exact D| |].
     + intros addr n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
       rewrite Addr in Touch. injection Touch as <- <- <-. exact Own.
@@ -217,27 +217,27 @@ Lemma run_arithmetic w md outputs {rt} (a : addresses rt (output_lines outputs))
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs (let_family (spill_ok check)).
+  run_family w md outputs a ge hs (let_family (spill_ok check)).
 Proof.
-  intros Form Run V Plain Keep Built Typed Slots. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed Slots).
+  intros Form Run V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
     destruct (spill_shape check _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & _ & _ & _ & _ & Check).
     split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,spill_lines. apply Forall_app. split.
     + exact (proj2 (Form _ _ _ _ _ _ _ _ Check)).
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
-  - intros c pl rc idx f st locals b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
+  - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
     destruct (spill_shape check _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & Unary & Loc & X & Y & Check).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
-    destruct (operand_value rc x p ge pm st c m u half X) as [Left A].
+    destruct (operand_value rc x p ge pm st c entry m u half X) as [Left A].
     { intros n ->. destruct t as [|[]],half; (eapply Input; [reflexivity|now left|exact K]). }
-    destruct (operand_value rc y q ge pm st c m u half Y) as [Right B].
+    destruct (operand_value rc y q ge pm st c entry m u half Y) as [Right B].
     { intros n ->. destruct t as [|[]],half; try (specialize (Unary eq_refl); discriminate);
         (eapply Input; [reflexivity|right; now left|exact K]). }
     pose proof (proj1 (Form _ _ _ _ _ _ _ _ Check)) as Nonempty.
     cbn zeta. rewrite spill_lines. split; [intro E; apply app_eq_nil in E; exact (Nonempty (proj1 E))|].
-    refine (finish_trace md c a ge pl rc f st locals b locs rest j m fuel d (int_class half) _ _ u _ _
+    refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u _ _
       Skip Plan Context K Member Unique (Home Loc) _ _ Nonempty
-      (Run c lo (cursor f st locals [] b (Let d (int_class half) (operator t) (arguments t x y)::locs ++ rest) j m fuel)
+      (Run c lo (cursor f st locals cs b (Let d (int_class half) (operator t) (arguments t x y)::locs ++ rest) j m fuel)
         rc half t x y _ p q u X Y Unary Left Right Check)).
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity).
       apply result_range; apply input_range.
@@ -249,7 +249,7 @@ Theorem run_spill w md outputs {rt} (a : addresses rt (output_lines outputs)) ge
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs fam_spill.
+  run_family w md outputs a ge hs fam_spill.
 Proof.
   apply (run_arithmetic w md outputs a ge hs direct (fun rc half t x y dst _ q =>
     spill_form _ rc half t x y dst q) (spill_trace a)).

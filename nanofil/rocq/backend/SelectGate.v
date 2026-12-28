@@ -55,7 +55,7 @@ Proof. vm_compute. reflexivity. Qed.
 
 Definition st : store := fun _ => CWord (WInt 0).
 Definition entry m := mkLConfig (mkLFrame f st [] None (Enter (TAtom "start") None)) [] m (-1).
-Definition returning m := at_inst f st [] (TAtom "start") [] (JRet (Const 2)) m (-2).
+Definition returning m := at_inst f st [] [] (TAtom "start") [] (JRet (Const 2)) m (-2).
 Definition lines := rejump_lines rc (TAtom "start") None
   (EJumpPlain (PReturnValue (RClass L) (Const 2) Plan.Registers)).
 

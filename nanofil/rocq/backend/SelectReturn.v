@@ -97,7 +97,7 @@ Proof.
     intro h. unfold get_reg. rewrite wrap_narrower by (destruct half; cbn; lia).
     rewrite <- zero_upper. reflexivity.
   - destruct Loc as (off & At & Slot & ->). unfold with_slot. rewrite At.
-    exact (reload addrs c lo l rc u off half "rdx" "edx" RDX Slot BP eq_refl eq_refl).
+    exact (reload addrs c lo l (call_machine c) (conj (Z.le_refl _) eq_refl) rc u off half "rdx" "edx" RDX Slot BP eq_refl eq_refl).
 Qed.
 
 Definition cleared h u := set_flags h (binary_flags BXor S32 (get_reg S32 RAX u) (get_reg S32 RAX u))
@@ -344,8 +344,8 @@ Qed.
     The second move can skip any source locations before the return. *)
 Lemma pair_exit md c {rt code} (a : addresses rt code) ge lo rc f st b m fuel u src x lw cap prefix K ro arrays :
   let s := call_machine c in let pm := lo_place lo f in
-  let first := at_inst f st [] b prefix (JRet src) m fuel in
-  let last := at_inst f st [] b [] (JRet src) m fuel in
+  let first := at_inst f st [] [] b prefix (JRet src) m fuel in
+  let last := at_inst f st [] [] b [] (JRet src) m fuel in
   exit_area rc s u -> frame rc s u -> fn_ret f = RClass P ->
   pair_input rc s u src x lw -> value_x ge (view pm st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) ->
   lreachable ge lo first last ->
@@ -382,10 +382,10 @@ Theorem void_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m
   let s := call_machine c in let sy := Abi.module_symbols md in
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
   exit_area rc s u -> returns_outside addrs c ->
-  lreachable ge lo (at_inst f st [] b prefix JRetVoid m fuel) (at_inst f st [] b [] JRetVoid m fuel) ->
+  lreachable ge lo (at_inst f st [] [] b prefix JRetVoid m fuel) (at_inst f st [] [] b [] JRetVoid m fuel) ->
   (exists K ro arrays, private_heap s K m ro arrays u) ->
   implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers)))
-    (at_inst f st [] b prefix JRetVoid m fuel) u (fun _ _ => False).
+    (at_inst f st [] [] b prefix JRetVoid m fuel) u (fun _ _ => False).
 Proof.
   intros s sy (pl & Plan & Ctx) Area External Path (K & ro & arrays & Heap) _ (_ & p & r & P & R & State) post.
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -404,13 +404,13 @@ Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
   exit_area rc s u -> fn_ret f = RClass k -> returns_outside addrs c ->
   input_word half rc s u (view pm st) src x ->
-  lreachable ge lo (at_inst f st [] b prefix (JRet src) m fuel) (at_inst f st [] b [] (JRet src) m fuel) ->
+  lreachable ge lo (at_inst f st [] [] b prefix (JRet src) m fuel) (at_inst f st [] [] b [] (JRet src) m fuel) ->
   (exists K ro arrays, private_heap s K m ro arrays u) ->
   implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)))
-    (at_inst f st [] b prefix (JRet src) m fuel) u (fun _ _ => False).
+    (at_inst f st [] [] b prefix (JRet src) m fuel) u (fun _ _ => False).
 Proof.
   intros s k sy pm (pl & Plan & Ctx) Area RetType External Input Path (K & ro & arrays & Heap).
-  set (l := at_inst f st [] b [] (JRet src) m fuel).
+  set (l := at_inst f st [] [] b [] (JRet src) m fuel).
   set (y := wrap (width half) x).
   assert (Final : lfinal ge lo l (Ret (WInt y))).
   { exists st. split; [apply loses_same|].
@@ -425,7 +425,7 @@ Proof.
   assert (Lines : rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) =
     rload rc src k "d" ++ rframe_pop rc ++ rsuccess rc Plan.Registers).
   { unfold k. destruct half; reflexivity. }
-  rewrite Lines. destruct (return_load addrs c lo (at_inst f st [] b prefix (JRet src) m fuel) rc u _ src x half Input BP)
+  rewrite Lines. destruct (return_load addrs c lo (at_inst f st [] [] b prefix (JRet src) m fuel) rc u _ src x half Input BP)
     as (op & suf & args & Load & Safe & Step).
   unfold k. rewrite Load. intros pc Here. split; [exact Safe|]. intro h. rewrite Step.
   exists l. split; [exact Path|]. left. split; [reflexivity|].

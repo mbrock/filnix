@@ -92,6 +92,7 @@ Proof.
   - intros p o Link. destruct (Only _ _ Link) as [-> ->].
     split; [reflexivity|]. split; [reflexivity|]. split; [discriminate|]. split; [reflexivity|].
     split; [exists None; now left|]. split; [change (328+8 <= 384); lia|].
+    split; [split; [right; change (128+24 <= 384); lia|intros i I; change (0 <= i < 1) in I; right; change (128+24 <= 384+16+8*i); lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|]. split; [intros p Bad; contradiction|].
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.

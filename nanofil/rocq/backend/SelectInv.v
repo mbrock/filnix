@@ -5,14 +5,70 @@
 
 From Stdlib Require Import List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps.
-From Backend Require Import Asm Plan Regs Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
+From Backend Require Import Asm Amd64Step Plan Regs Amd64Memory Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver
   SelectStack SelectReturn SelectMoves.
 From Backend Require SelectRuntime SelectHomes SelectInstall SelectRetained.
 Import ListNotations.
-Local Open Scope nat_scope.
+Local Open Scope Z_scope.
 
+(** Only cuts require an active frame. A getter may temporarily put
+    its stack pointer sixteen bytes below the limit inside a segment.
+    The caller's return word and every older frame lie above the
+    private slots that a local instruction can change. *)
+Definition callers_linked w outer s u :=
+  let head := top_link s s in
+  forall p o, SelectRuntime.frame_chain u head (SelectRuntime.word_at u (head+8)) p o ->
+    stack s + 8 <= p /\ (p+16 <= tls s \/ tls s+24 <= p) /\ SelectRuntime.listed w o (SelectRuntime.word_at u o) /\
+    (p+16 <= stack outer \/ SelectRuntime.linked_frame outer (SelectRuntime.saved_origin outer) p o).
+
+Lemma higher_chain md outer cs s u ls v : chain md outer cs s u ls ->
+  (forall p, stack s <= p -> bytes v p = bytes u p) -> chain md outer cs s v ls.
+Proof.
+  intro Chain. induction Chain as [u|lf pd cs parent before t addr u ls pl rc sy f
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [constructor|].
+  rewrite pushed_stack by lia. intro Same. eapply chain_cons; try eassumption.
+  - apply IH. intros. apply Same. lia.
+  - intros p Word i I. specialize (Keep p Word i I). specialize (Bounds p Word). rewrite Same by lia. exact Keep.
+  - intros x X. rewrite Same by lia. now apply Args.
+Qed.
+
+Lemma keep_links w md c s u v : SelectRuntime.ready w md c ->
+  callers_linked w (call_machine c) s u -> private_change (call_machine c) u v ->
+  (forall p, stack s + 8 <= p -> p < tls s+16 \/ tls s+24 <= p -> bytes v p = bytes u p) -> callers_linked w (call_machine c) s v.
+Proof.
+  intros Ready Old Private Same. unfold callers_linked in *. set (head := top_link s s) in *.
+  assert (Word : forall p, stack s + 8 <= p -> (p+8 <= tls s \/ tls s+24 <= p) -> SelectRuntime.word_at v p = SelectRuntime.word_at u p).
+  { intros p H Away. apply read_at_agree. intros i I. cbn in I. apply Same; lia. }
+  assert (Lift : forall p o, SelectRuntime.frame_chain v head (SelectRuntime.word_at v (head+8)) p o ->
+    SelectRuntime.frame_chain u head (SelectRuntime.word_at u (head+8)) p o).
+  { intros p o C. induction C as [Nonzero|p o C IH Nonzero].
+    - pose proof (SelectRuntime.current u head (SelectRuntime.word_at u (head+8)) Nonzero) as First.
+      rewrite Word by (destruct (Old _ _ First) as (Hi & Sep & _); lia). exact First.
+    - destruct (Old _ _ IH) as (Hi & Sep & _). rewrite Word in Nonzero by lia.
+      pose proof (SelectRuntime.parent _ _ _ _ _ IH Nonzero) as Next.
+      destruct (Old _ _ Next) as (Hi2 & Sep2 & _). rewrite (Word p Hi ltac:(lia)),Word by lia. exact Next. }
+  intros p o C. destruct (Old _ _ (Lift _ _ C)) as (Above & Sep & Listed & Node). split; [exact Above|]. split; [exact Sep|]. split; [|exact Node].
+  replace (SelectRuntime.word_at v o) with (SelectRuntime.word_at u o); [exact Listed|].
+  symmetry. apply read_at_agree. intros i I. cbn in I. apply Private.
+  assert (Meta : SelectRuntime.metadata w (o+i)) by (exists o,(SelectRuntime.word_at u o); split; [exact Listed|left; lia]).
+  pose proof (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) (o+i) Meta) as [_ Away].
+  unfold reserved in Away. lia.
+Qed.
+
+Lemma outer_links w md c : SelectRuntime.ready w md c -> callers_linked w (call_machine c) (call_machine c) (call_machine c).
+Proof.
+  intro Ready. destruct (SelectRuntime.initial_call _ _ _ Ready) as
+    [[_ (spec & world & _ & _ & _ & _ & (_ & (K & _ & _ & (_ & Links & _) & _) & _) & _)] _].
+  set (s := call_machine c) in *. intros p o C.
+  change (SelectRuntime.frame_chain s (SelectRuntime.top s) (SelectRuntime.word_at s (SelectRuntime.top s+8)) p o) in C.
+  unfold SelectRuntime.saved_origin in Links. destruct (SelectRuntime.top s =? 0) eqn:E.
+  - apply Z.eqb_eq in E. exfalso. clear Links. induction C; auto.
+  - destruct (Links p o C) as (_ & _ & _ & _ & Listed & Above & [Sep _] & _). split; [exact Above|]. split; [exact Sep|]. split; [exact Listed|]. right. unfold SelectRuntime.saved_origin. now rewrite E.
+Qed.
+
+Local Open Scope nat_scope.
 Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines outputs)) (ge : genv).
@@ -36,9 +92,70 @@ Definition reached c l := exists fuel initial first,
 Definition frame_ready l :=
   let fr := lc_frame l in let f := lf_fn fr in
   lf_doomed fr = None /\ (local_objects f = [] -> lf_locals fr = []) /\
-  lc_callers l = [] /\
   (lc_fuel l < 0)%Z /\ (forall name pred, lf_at fr <> Enter name pred).
 
+(** The call instruction determines the return address and the home
+    of the result. The caller's store supplies the [[lower]] words
+    that must still name retained objects when execution resumes. *)
+Definition saved_continuation inner lf cs m fuel caller d resume :=
+  let sy := Abi.module_symbols md in let s := call_machine inner in
+  let pm := lo_place lo (lf_fn lf) in let k := if temp_is_w caller d then W else L in
+  resume_suffix resume /\ (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) /\
+  (forall name pred, lf_at lf <> Enter name pred) /\
+  resume < List.length (output_lines outputs) /\ caller_pc s = address_of a resume /\
+  wrap S64 (stack s + 8) = (get_reg S64 RBP s - depth caller)%Z /\
+  exists pl r, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
+    nm_find d (rc_reg caller) = Some r /\ pm_home pm d = HReg r /\
+    In (d,k) (pm_temps pm) /\ (forall t, In (d,t) (pm_temps pm) -> t = k) /\
+    (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)).
+
+Definition returns_to c s f cs := match cs with
+  | [] => s = call_machine c
+  | (lf,pd)::rest => exists inner caller d resume,
+      let k := if temp_is_w caller d then W else L in
+      s = call_machine inner /\ borrowed c inner /\
+      (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
+      pd = mkPending (CResult d k) None /\ fn_ret f = RClass k /\
+      forall m fuel, saved_continuation inner lf rest m fuel caller d resume
+  end.
+
+Record active_frame c s l u : Prop := {
+  here : active md s l u;
+  area : forall pl rc, Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+    allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc -> exit_area rc s u;
+  slots : forall pl rc n k d, let f := lf_fn (lc_frame l) in let pm := allocated_placement f pl rc in
+    Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+    allocated_context (Abi.module_symbols md) f pl = Some rc ->
+    In (n,k) (pm_temps pm) -> occupies pm n k (HSlot d) -> slot_ok rc s u d;
+  suspended_at : exists ls, chain md (call_machine c) (lc_callers l) s u ls;
+  links : callers_linked w (call_machine c) s u;
+  continuation : returns_to c s (lf_fn (lc_frame l)) (lc_callers l)
+}.
+
+Lemma bounds_at c s l u : active_frame c s l u -> within c s.
+Proof.
+  intros [_ _ _ [ls Chain] _ _]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (A & B & _). now split.
+Qed.
+
+Lemma outer_change c s u v : within c s -> mapped v = mapped u -> local_bytes s u v ->
+  private_change (call_machine c) u v.
+Proof. intros [Hi Lo] Map Bytes p Away. split; [apply Bytes; lia|now rewrite Map]. Qed.
+
+Lemma keep_frame c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u ->
+  active md s next v -> private_effect s l u next v -> active_frame c s next v.
+Proof.
+  intros Ready State Active (_ & CS & _ & Map & Fn & Bytes).
+  pose proof (bounds_at _ _ _ _ State) as Bounds.
+  destruct State as [_ Area Slots [ls Chain] Links Cont]. constructor; try assumption.
+  - rewrite Fn. intros pl rc P C. destruct (Area pl rc P C) as [A B D E F G Access H I].
+    constructor; try assumption. intros p Hx. unfold accessible. rewrite Map. now apply Access.
+  - rewrite Fn. intros pl rc n k d f pm P C InT Occ. destruct (Slots pl rc n k d P C InT Occ).
+    constructor; try assumption. unfold accessible. now rewrite Map.
+  - rewrite CS. exists ls. eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
+  - eapply keep_links; [exact Ready|exact Links|now apply (outer_change c s)|].
+    intros. apply Bytes. lia.
+  - now rewrite Fn,CS.
+Qed.
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving fr st pc u : call_frame (call_function c) (call_arguments c) = Some fr ->
     loaded (lo_place lo (call_function c)) (fr_env fr) st ->
@@ -50,7 +167,7 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
           (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt c rs u
       | _ => False end) ->
     phase c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc u
-| running l pc u : frame_ready l -> represents md (call_machine c) l u -> phase c l pc u
+| running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> phase c l pc u
 | resuming l pc u rc d : resume_suffix pc -> pending_register md c rc d l u ->
     (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> phase c l pc u.
 
@@ -67,20 +184,33 @@ Record inv c l pc u : Prop := {
 (** A private write leaves the heap and the suspended frames alone.
     For the active frame we trace each remaining lower to a home
     that already supplied it before the fragment ran. *)
-Lemma private_roots c l u next v : SelectRuntime.ready w md c ->
-  SelectRetained.resident w md c l u -> private_effect (call_machine c) l u next v ->
+Lemma change_roots c l u next v : SelectRuntime.ready w md c ->
+  SelectRetained.resident w md c l u -> (lc_mem next = lc_mem l /\ lc_callers next = lc_callers l /\ inherits (lf_store (lc_frame l)) (lf_store (lc_frame next)) /\ mapped v = mapped u /\ private_change (call_machine c) u v) ->
   SelectRetained.resident w md c next v.
 Proof.
-  intros Ready (K & ro & arrays & Old & Cells) (Mem & Callers & Origin & Map & Private).
+  intros Ready (K & ro & arrays & Old & Cells & Parents & Free) (Mem & Callers & Origin & Map & Private).
   destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Old Map Private)
     as [Hist Locks Caches Heap Data Meta Demand].
   assert (All : SelectRetained.lowers K (lc_mem next) ro (lf_store (lc_frame next))).
   { intros h cap At. rewrite Mem. destruct (Origin _ _ At) as [q Q]. exact (Cells _ _ Q). }
-  exists K,ro,arrays. split; [constructor; try rewrite Mem; try assumption|exact All].
+  exists K,ro,arrays. split; [constructor; try rewrite Mem; try assumption|].
+  2: { split; [exact All|]. split; [now rewrite Mem,Callers|].
+       exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Old) Private)) Free). }
   intros fr [<-|Caller] n p Need Read.
   - exact (SelectRetained.lower_read _ _ _ _ _ _ _ All Read).
   - rewrite Callers in Caller. rewrite Mem. exact (Demand fr (or_intror Caller) n p Need Read).
 Qed.
+
+Lemma private_roots c s l u next v : SelectRuntime.ready w md c -> within c s ->
+  SelectRetained.resident w md c l u -> private_effect s l u next v -> SelectRetained.resident w md c next v.
+Proof.
+  intros Ready Bounds Roots (Mem & CS & Inh & Map & Fn & Bytes). eapply change_roots; [exact Ready|exact Roots|].
+  exact (conj Mem (conj CS (conj Inh (conj Map (outer_change _ _ _ _ Bounds Map Bytes))))).
+Qed.
+
+Lemma generation_released c l pc u : inv c l pc u ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released.
+Proof. intros [_ _ _ _ _ _ (K & ro & arrays & _ & _ & _ & Free)]. exact Free. Qed.
 
 (** The first cut precedes the prologue. The entry item executes
     [SelectEntry.prologue] and establishes the first running frame. *)
@@ -120,7 +250,9 @@ Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d K ro ar
   SelectRuntime.ready w md c -> returns_outside a c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
-  SelectRetained.lowers K m ro (lf_store lf) -> resume_suffix resume ->
+  (forall f p, In (f,p) ((lf,pd)::cs) -> SelectRetained.lowers K m ro (lf_store f)) ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  resume_suffix resume ->
   (forall name pred, lf_at lf <> Enter name pred) ->
   (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) ->
   Amd64LoopGuard.placed_at (output_lines outputs) pc (line :: tail) ->
@@ -131,7 +263,7 @@ Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d K ro ar
     (line :: tail) pc l u ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
-  intros l Ready External Origin (n & init & first & Neg & Start & Path) Map Roots Cells Suffix Point
+  intros l Ready External Origin (n & init & first & Neg & Start & Path) Map Roots Parents Free Suffix Point
     (x & Site) Here Interior Run.
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
     _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Run).
@@ -146,41 +278,30 @@ Proof.
     + destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Roots Same Private)
         as [Hist Locks Caches Heap Data Meta Demand].
       assert (All : SelectRetained.lowers K m ro st').
-      { intros h cap At. destruct (Inherit _ _ At) as [q Q]. exact (Cells _ _ Q). }
-      exists K,ro,arrays. split; [constructor; try assumption|exact All].
+      { intros h cap At. destruct (Inherit _ _ At) as [q Q]. exact (Parents lf pd (or_introl eq_refl) _ _ Q). }
+      exists K,ro,arrays. split; [constructor; try assumption|].
+      2: { split; [exact All|]. split; [intros f p I; exact (Parents f p (or_intror I))|].
+           exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Roots) Private)) Free). }
       intros f [<-|Parent] n' p Need Read.
       * exact (SelectRetained.lower_read _ _ _ _ _ _ _ All Read).
       * exact (Demand f (or_intror (or_intror Parent)) n' p Need Read).
 Qed.
 
-(** The call instruction determines the return address and the home
-    of the result. The caller's store supplies the [[lower]] words
-    that must still name retained objects when execution resumes. *)
-Definition saved_continuation inner lf cs m fuel caller d resume K ro :=
-  let sy := Abi.module_symbols md in let s := call_machine inner in
-  let pm := lo_place lo (lf_fn lf) in let k := if temp_is_w caller d then W else L in
-  resume_suffix resume /\ (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) /\
-  (forall name pred, lf_at lf <> Enter name pred) /\
-  SelectRetained.lowers K m ro (lf_store lf) /\
-  resume < List.length (output_lines outputs) /\ caller_pc s = address_of a resume /\
-  wrap S64 (stack s + 8) = (get_reg S64 RBP s - depth caller)%Z /\
-  exists pl r, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
-    nm_find d (rc_reg caller) = Some r /\ pm_home pm d = HReg r /\
-    In (d,k) (pm_temps pm) /\ (forall t, In (d,t) (pm_temps pm) -> t = k) /\
-    (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)).
-
 (** The callee pops the numeric address and takes the IR return step
     at the same time. The next cut belongs to the caller, although
     the machine has yet to move RDX into the result's home. *)
-Theorem nested_return c inner pc u resume f st b src lf cs m fuel caller d rc links x K ro arrays :
+Theorem nested_return c inner pc u resume f st b src prefix lf cs m fuel caller d rc links x K ro arrays :
   let s := call_machine inner in let half := temp_is_w caller d in let k := if half then W else L in
-  let pd := mkPending (CResult d k) None in let fr := mkLFrame f st [] None (Exec b [] (JRet src)) in
+  let pd := mkPending (CResult d k) None in let fr := mkLFrame f st [] None (Exec b prefix (JRet src)) in
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) in
+  lreachable ge lo l (mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) ->
   SelectRuntime.ready w md c -> returns_outside a c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
-  saved_continuation inner lf cs m fuel caller d resume K ro ->
+  (forall f p, In (f,p) ((lf,pd)::cs) -> SelectRetained.lowers K m ro (lf_store f)) ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  saved_continuation inner lf cs m fuel caller d resume ->
   chain md (call_machine c) ((lf,pd)::cs) s u links -> borrowed c inner ->
   frame rc s u -> exit_area rc s u -> (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z ->
   fn_ret f = RClass k -> input_word half rc s u (view (lo_place lo f) st) src x ->
@@ -188,11 +309,11 @@ Theorem nested_return c inner pc u resume f st b src lf cs m fuel caller d rc li
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
-  intros s half k pd fr l lines Ready External Origin Path Map Roots
-    (Suffix & Site & Point & Cells & Bound & Address & Stack & pl & r & Plan & Ctx & Dest & Home & Member & Unique & Saved)
+  intros s half k pd fr l lines Skip Ready External Origin Path Map Roots Parents Free
+    (Suffix & Site & Point & Bound & Address & Stack & pl & r & Plan & Ctx & Dest & Home & Member & Unique & Saved)
     Chain Borrow Frame Area Apart Ret Input Here Interior.
-  pose proof (return_register md c a inner ge pc resume f st [] b src lf cs m m fuel rc u links x pl caller d r
-    Chain Frame Area Apart Ret Input Bound Address Stack Plan Ctx eq_refl Dest Home Member Unique Saved) as Run.
+  pose proof (return_register md c a inner ge pc resume f st [] b src l lf cs m m fuel rc u links x pl caller d r
+    Skip Chain Frame Area Apart Ret Input Bound Address Stack Plan Ctx eq_refl Dest Home Member Unique Saved) as Run.
   pose proof (nested_fragment md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   assert (Nonempty : lines <> []).
@@ -200,7 +321,7 @@ Proof.
       intro Empty; apply app_eq_nil in Empty as [_ Empty]; apply app_eq_nil in Empty as [_ Empty]; discriminate. }
   destruct lines; [contradiction|].
   exact (resume_segment c pc u _ _ resume fr lf pd cs m fuel caller d K ro arrays Ready External Origin Path
-    Map Roots Cells Suffix Point Site Here Interior Whole).
+    Map Roots Parents Free Suffix Point Site Here Interior Whole).
 Qed.
 
 (** The caller tests the exception flag and copies RDX into the
@@ -210,20 +331,21 @@ Lemma finish_register c l pc u rc d :
   let lines := rfast_result rc Plan.Registers (ChSlots [KTmp d]) in
   let last := pc + List.length lines in
   inv c l pc u -> pending_register md c rc d l u -> frame_ready l ->
+  (forall v, represents md (call_machine c) l v -> private_effect (call_machine c) l u l v -> exists s, active_frame c s l v) ->
   Amd64LoopGuard.placed_at (output_lines outputs) pc lines ->
   (forall j, pc < j < last -> cuts outputs md j = false) ->
   cuts outputs md last = true -> (exists x, site outputs md x l last) ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
-  intros lines last [Ready External Origin Path Map _ Roots] Pending Frame Here Interior Cut Site.
+  intros lines last [Ready External Origin Path Map _ Roots] Pending Frame Restore Here Interior Cut Site.
   pose proof (resume_register md a c ge lo pc u rc d l Pending) as Run.
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
     _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
   intros dst next v j _ (-> & -> & Body & Effect) Dst. change (j = last) in Dst. subst j.
   split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
-  - now apply running.
-  - eapply private_roots; eassumption.
+  - apply running; auto.
+  - eapply private_roots; [exact Ready|split; [apply Z.le_refl|reflexivity]|exact Roots|exact Effect].
 Qed.
 
 Definition run_family (fam : plan_item -> bool) := forall x c l pc u,
@@ -233,11 +355,11 @@ Definition run_family (fam : plan_item -> bool) := forall x c l pc u,
 (** A local proof supplies the successor point and its position.
     The bridge carries reachability and the caller's mappings across
     all the lines, including the last jump. *)
-Lemma run_position x c l pc u lines successor :
+Lemma run_position x c s l pc u lines successor :
   site outputs md x l pc -> inv c l pc u ->
   position outputs (index x) (fn x) (lowered x) (context x) (lf_at (lc_frame l)) pc lines ->
-  lines <> [] -> represents md (call_machine c) l u ->
-  private_impl md c a ge lo lines l u successor ->
+  lines <> [] -> active_frame c s l u ->
+  private_impl md c s a ge lo lines l u successor ->
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   (forall dst next j, lreachable ge lo l next -> successor dst next ->
     destination (output_lines outputs) (pc + List.length lines) dst j ->
@@ -247,7 +369,7 @@ Proof.
   intros (_ & _ & Listing & _) [Ready Outside Origin (fuel & initial & first & Neg & Start & Path) Map _ Roots]
     Pos Nonempty State Impl Interior Exit.
   pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
-  specialize (Impl Map State). destruct lines as [|line lines]; [contradiction|].
+  specialize (Impl (bounds_at _ _ _ _ State) (here _ _ _ _ State)). destruct lines as [|line lines]; [contradiction|].
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
     _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
   intros dst next v j Reach [[Next Rep] Effect] Dst.
@@ -255,47 +377,8 @@ Proof.
   split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
   - exists fuel,initial,first. split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
-  - now apply running.
-  - eapply private_roots; eassumption.
+  - apply running; [exact Frame|exists s; eapply keep_frame; eassumption].
+  - eapply private_roots; [exact Ready|exact (bounds_at _ _ _ _ State)|exact Roots|exact Effect].
 Qed.
 End Families.
 End File.
-
-(** The outermost function determines how much stack the caller
-    supplied at entry. Calls put a frame in front of that function,
-    and returns remove only the front frame. *)
-Definition outer_function c := fold_left (fun _ fp => fr_fn (fst fp)) (c_callers c) (fr_fn (c_frame c)).
-
-Lemma outer_step ge c t : step_rel ge c t -> outer_function t = outer_function c.
-Proof.
-  unfold outer_function. intro Step. destruct Step as [c t H|c q k base H _];
-    destruct (fr_at (c_frame c)) as [xs l|l from|l [|i rest] j] eqn:E.
-  - destruct (step_snapshot _ _ _ _ _ E H) as [-> [-> _]]. reflexivity.
-  - destruct (step_enter _ _ _ _ _ E H) as (b & e & _ & _ & ->). reflexivity.
-  - unfold step in H. rewrite E in H. unfold jump_step,edge_step in H. cases H; unstuck H.
-    all: try (injection H as H); try (subst t; reflexivity).
-    all: destruct (return_step_next _ _ _ H) as (fr & pd & cs & e & m & -> & ->); reflexivity.
-  - destruct (step_exec_cons _ _ _ _ _ _ _ E H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & _ & _ & Next).
-    destruct (inst_next_next _ _ _ _ _ _ _ Next) as [(e & ls & m & _ & ->)|(f & xs & pd & fr & _ & _ & ->)]; reflexivity.
-  - destruct (step_snapshot_fresh _ _ _ _ _ _ E H base) as [-> [-> _]]. reflexivity.
-  - now elim (step_enter_fresh _ _ _ _ _ _ E H).
-  - unfold step in H. rewrite E in H. now elim (jump_step_not_fresh _ _ _ _ _ _ H).
-  - destruct (step_exec_cons _ _ _ _ _ _ _ E H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & _ & _ & Next).
-    destruct (inst_next_fresh _ _ _ _ _ _ _ _ Next) as (k0 & _ & K). rewrite K. destruct (k0 base) as [[e ls] m]. reflexivity.
-Qed.
-
-Lemma outer_reachable ge lo l t : lreachable ge lo l t ->
-  outer_function (config_of lo t) = outer_function (config_of lo l).
-Proof.
-  induction 1 as [l t Step| |l t u _ IH _ IH']; [|reflexivity|now rewrite IH', IH].
-  destruct Step; match goal with S : step_rel _ _ _, E : c_callers _ = _ |- _ =>
-    pose proof (outer_step _ _ _ S) as Eq; unfold outer_function in *; rewrite E in Eq; exact Eq end.
-Qed.
-
-Theorem outer_active ge lo f xs m fuel init first l : starts lo f xs m fuel init first ->
-  lreachable ge lo first l -> lc_callers l = [] -> lf_fn (lc_frame l) = f.
-Proof.
-  intros (fr & st & Frame & _ & _ & ->) Run Empty. pose proof (outer_reachable _ _ _ _ Run) as Eq.
-  unfold outer_function,config_of in Eq. rewrite Empty in Eq. unfold call_frame in Frame.
-  destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks f); [discriminate|]. injection Frame as <-. exact Eq.
-Qed.

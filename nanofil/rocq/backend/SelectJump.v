@@ -13,8 +13,8 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition enter_at f st locals b t m fuel :=
-  mkLConfig (mkLFrame f st locals None (Enter (edge_label t) (Some b))) [] m fuel.
+Definition enter_at f st locals cs b t m fuel :=
+  mkLConfig (mkLFrame f st locals None (Enter (edge_label t) (Some b))) cs m fuel.
 
 Definition edge_name rc t := block_label (rc_cx rc) (edge_label t).
 
@@ -33,23 +33,23 @@ Qed.
 (** The located jump records the predecessor even when the emitter
     drops the instruction. The next block will use that predecessor
     to choose the appropriate phi operands. *)
-Theorem direct_goto md c {rt code} (addrs : addresses rt code) ge lo rc f st locals b t next m fuel u :
+Theorem direct_goto md c {rt code} (addrs : addresses rt code) ge lo rc f st locals cs b t next m fuel u :
   redge_moves rc b t "j" = [] -> (exists j, label_pc code (edge_name rc t) = Some j) ->
   implements md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump (JGoto t))))
-    (at_inst f st locals b [] (JGoto t) m fuel) u
+    (at_inst f st locals cs b [] (JGoto t) m fuel) u
     (fun dst l => dst = (if to_next t next then None else Some (Named (edge_name rc t))) /\
-                  l = enter_at f st locals b t m fuel).
+                  l = enter_at f st locals cs b t m fuel).
 Proof.
   intros Plain Label _ Rep.
-  assert (Reach : lreachable ge lo (at_inst f st locals b [] (JGoto t) m fuel)
-                                    (enter_at f st locals b t m fuel)).
+  assert (Reach : lreachable ge lo (at_inst f st locals cs b [] (JGoto t) m fuel)
+                                    (enter_at f st locals cs b t m fuel)).
   { apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view (lo_place lo f) st) locals None
-                         (Enter (edge_label t) (Some b))) [] m fuel);
+                         (Enter (edge_label t) (Some b))) (callers_of lo cs) m fuel);
       try apply loses_same; try reflexivity; [apply step_next; destruct t; reflexivity|apply writes_same]. }
   unfold rejump_lines, rpjump_lines, rselected_edge, redge. rewrite Plain.
   destruct (to_next t next).
-  - exists (enter_at f st locals b t m fuel). split; [exact Reach|]. split; [auto|exact Rep].
+  - exists (enter_at f st locals cs b t m fuel). split; [exact Reach|]. split; [auto|exact Rep].
   - intros pc Here. eapply jump_line; [exact Label|exact Reach|]. split; [auto|exact Rep].
 Qed.
 
@@ -116,7 +116,7 @@ Lemma test_word pc l u name r tail :
   audit_decode (ins "test" "l" [reg name; reg name]) = Some (Ordinary (IBinary BTest S32 (SReg r) r)) ->
   (forall v, flags v ZF = (get_reg S32 r u =? 0) ->
     bytes v = bytes u -> mapped v = mapped u ->
-    (forall md s, represents md s l u -> represents md s l v) ->
+    (forall md s, active md s l u -> active md s l v) ->
     fragment addrs c ge lo post tail (S pc) l v) ->
   fragment addrs c ge lo post (ins "test" "l" [reg name; reg name] :: tail) pc l u.
 Proof.
@@ -138,40 +138,39 @@ Proof.
         exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
         destruct State as [Homes Frame]. constructor; try assumption.
         }
-      unfold represents. destruct (lc_callers l); [intros [E A]; split; [exact E|auto]|].
-      intros (entry & links & Chain & A). exists entry,links. split; [eapply chain_bytes; eauto|auto].
+      exact (Keep s).
 Qed.
 End Edges.
 
 (** A slot or a constant first moves into EAX. A register operand
     goes straight to the test. In both cases the IR reads a word,
     even when the original argument occupies a long register. *)
-Theorem direct_branch md c {rt code} (addrs : addresses rt code) ge lo rc f st locals b xs t other next m fuel u src x :
-  lreachable ge lo (at_inst f st locals b xs (JBranch src t other) m fuel)
-    (at_inst f st locals b [] (JBranch src t other) m fuel) ->
+Theorem direct_branch md c s {rt code} (addrs : addresses rt code) ge lo rc f st locals cs b xs t other next m fuel u src x :
+  lreachable ge lo (at_inst f st locals cs b xs (JBranch src t other) m fuel)
+    (at_inst f st locals cs b [] (JBranch src t other) m fuel) ->
   redge_moves rc b t "t" = [] -> redge_moves rc b other "f" = [] ->
   (exists j, label_pc code (edge_name rc t) = Some j) ->
   (exists j, label_pc code (edge_name rc other) = Some j) ->
-  input_word true rc (call_machine c) u (view (lo_place lo f) st) src x ->
+  input_word true rc s u (view (lo_place lo f) st) src x ->
   let zero := wrap S32 x =? 0 in let j := JBranch src t other in
-  private_impl md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump j)))
-    (at_inst f st locals b xs j m fuel) u
+  private_impl md c s addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump j)))
+    (at_inst f st locals cs b xs j m fuel) u
     (fun dst l => dst = branch_exit rc t other next zero /\
-      l = enter_at f st locals b (if zero then other else t) m fuel).
+      l = enter_at f st locals cs b (if zero then other else t) m fuel).
 Proof.
-  intros Skip T F Yes No Input zero j _ Rep post.
-  set (first := at_inst f st locals b xs j m fuel).
-  set (last := enter_at f st locals b (if zero then other else t) m fuel).
+  intros Skip T F Yes No Input zero j Bounds Rep post.
+  set (first := at_inst f st locals cs b xs j m fuel).
+  set (last := enter_at f st locals cs b (if zero then other else t) m fuel).
   assert (Reach : lreachable ge lo first last).
   { eapply rt_trans; [exact Skip|]. apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view (lo_place lo f) st) locals None
-        (Enter (edge_label (if zero then other else t)) (Some b))) [] m fuel);
+        (Enter (edge_label (if zero then other else t)) (Some b))) (callers_of lo cs) m fuel);
       try apply loses_same; try reflexivity; [|apply writes_same].
     apply step_next. pose proof (input_value _ _ _ ge _ _ _ true Input) as Value.
     cbn [width] in Value. unfold j. cbn -[value_x view edge_step]. rewrite Value.
     unfold zero. destruct (wrap S32 x =? 0); [destruct other|destruct t]; reflexivity. }
   set (tail := rselected_branch rc Ne t other b next).
-  assert (Test : forall pc v name r, represents md (call_machine c) first v ->
+  assert (Test : forall pc v name r, active md s first v ->
       bytes v = bytes u -> mapped v = mapped u ->
       get_reg S32 r v = wrap S32 x ->
       audit_decode (ins "test" "l" [reg name; reg name]) = Some (Ordinary (IBinary BTest S32 (SReg r) r)) ->
@@ -180,15 +179,15 @@ Proof.
     intros w Flag Bw Mw Preserve. eapply choose_edge; [exact T|exact F|exact Yes|exact No|exact Reach|].
     rewrite Flag, Bits. split; [split; [split; reflexivity|exact (Preserve _ _ State)]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
-    split; [congruence|intros; split; congruence]. }
+    split; [congruence|split; [reflexivity|intros p Outside; congruence]]. }
   assert (Scratch : forall pc, fragment addrs c ge lo post
       (rload_into rc src true "rax" "eax" ++ ins "test" "l" [reg "eax";reg "eax"] :: tail) pc first u).
-  { intro pc. destruct Rep as (Empty & pl & ctx & Plan & Ctx & State).
+  { intro pc. destruct Rep as (pl & ctx & Plan & Ctx & State).
     pose proof (proj1 (body_frame _ _ _ _ _ State)) as BP.
-    destruct (scratch_load addrs c lo rc u _ src x true first Input BP) as (op & suf & args & -> & Safe & Step).
+    destruct (scratch_load addrs c lo s Bounds rc u _ src x true first Input BP) as (op & suf & args & -> & Safe & Step).
     split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|].
     left. split; [reflexivity|]. apply Test with (r:=RAX); try reflexivity.
-    - split; [exact Empty|]. exists pl,ctx. split; [exact Plan|]. split; [exact Ctx|]. apply scratch_body; auto.
+    - exists pl,ctx. split; [exact Plan|]. split; [exact Ctx|]. apply scratch_body; auto.
     - rewrite get_set_reg_same by easy. apply wrap_wrap.
     }
   unfold j, rejump_lines, rpjump_lines. destruct src as [n|v|]; [| |contradiction].

@@ -48,10 +48,10 @@ Proof.
   exact (proj2 (proj2 (proj2 End))).
 Qed.
 
-Theorem phi_read w md ge c f st locals l p m fuel b d k pairs n :
+Theorem phi_read w md ge c f st locals cs l p m fuel b d k pairs n :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c ->
-  reached md ge c (mkLConfig (mkLFrame f st locals None (Enter l (Some p))) [] m fuel) ->
+  reached md ge c (mkLConfig (mkLFrame f st locals None (Enter l (Some p))) cs m fuel) ->
   find_block l (fn_blocks f) = Some b -> In (Phi d k pairs) (b_phis b) -> lookup p pairs = Some (Tmp n) ->
   exists x, lookup n (view (lo_place (layout_of md) f) st) = Some x /\
     forall j, In (n,j) (function_temps f) -> word_at_class j x = Some x.
@@ -164,11 +164,11 @@ Definition coalesced pm p ph := let '(Phi d k pairs) := ph in
       match k with P => SelectHomes.same_home (pm_lower pm d) (pm_lower pm n) | _ => true end
   | _ => false end.
 
-Lemma silent_phis w md ge c f st locals l p m fuel b :
+Lemma silent_phis w md ge c f st locals cs l p m fuel b :
   let pm := lo_place (layout_of md) f in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> In (IFunc f) md ->
-  reached md ge c (mkLConfig (mkLFrame f st locals None (Enter l (Some p))) [] m fuel) ->
+  reached md ge c (mkLConfig (mkLFrame f st locals None (Enter l (Some p))) cs m fuel) ->
   find_block l (fn_blocks f) = Some b -> forallb (coalesced pm p) (b_phis b) = true ->
   exists e, phis_env ge (b_phis b) (Some p) (view pm st) = Some e /\
     writes pm (map Single.phi_name (b_phis b)) (view pm st) e st st.
@@ -181,7 +181,7 @@ Proof.
     unfold coalesced in All. destruct (lookup p pairs) as [[n| |]|] eqn:Pair; try discriminate.
     rewrite !andb_true_iff in All. destruct All as [[[Src Dst] Home] Lower].
     apply member_class in Src,Dst. apply SelectHomes.same_home_eq in Home.
-    destruct (phi_read w md ge c f st locals l p m fuel b d k pairs n V Plain Reads Env Ready Reach Found Member Pair)
+    destruct (phi_read w md ge c f st locals cs l p m fuel b d k pairs n V Plain Reads Env Ready Reach Found Member Pair)
       as (x & Read & Class). fold pm in Read. exists (Tmp n),x. split; [reflexivity|]. split.
     + cbn [value_x]. rewrite Read. apply Class. now rewrite <- Inventory.
     + intros j J. rewrite (unique_class _ d j k Unique J Dst), <- Read.
@@ -275,39 +275,39 @@ Qed.
 (** We can enter a block as soon as all the edge moves finish. The
     same proof applies when the compiler emits a jump and when it
     places the destination immediately after its predecessor. *)
-Theorem phi_enter w md ge c x st locals p l m fuel b u v :
+Theorem phi_enter w md ge c entry x st locals cs p l m fuel b u v :
   let f := fn x in let rc := context x in let pm := allocated_placement f (lowered x) rc in
   let ms := moves_for pm rc p (b_phis b) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> In x (items md) -> fuel < 0 -> find_block l (fn_blocks f) = Some b ->
   complete pm rc p (b_phis b) = true -> independent ms = true ->
-  reached md ge c (enter_at f st locals p (To l) m fuel) ->
-  represents md (call_machine c) (enter_at f st locals p (To l) m fuel) u -> unchanged u v ->
+  reached md ge c (enter_at f st locals cs p (To l) m fuel) ->
+  active md entry (enter_at f st locals cs p (To l) m fuel) u -> unchanged u v ->
   (forall r, get_reg S64 (home_register r) v = simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r)) ->
-  let next := at_inst f (after_moves st u ms) locals l (b_insts b) (b_jump b) m (fuel-1) in
-  lreachable ge (layout_of md) (enter_at f st locals p (To l) m fuel) next /\ represents md (call_machine c) next v.
+  let next := at_inst f (after_moves st u ms) locals cs l (b_insts b) (b_jump b) m (fuel-1) in
+  lreachable ge (layout_of md) (enter_at f st locals cs p (To l) m fuel) next /\ active md entry next v.
 Proof.
-  intros f rc pm ms V Plain Reads Env Ready X Neg Found All Check Reach (_ & pl & r & Plan & Ctx & Body) Same Sim next.
+  intros f rc pm ms V Plain Reads Env Ready X Neg Found All Check Reach (pl & r & Plan & Ctx & Body) Same Sim next.
   destruct (item_facts _ _ X) as (At & _ & P & R & _). fold f in P,R,At. fold rc in R.
   change (lower_function (module_symbols md) f = Some pl) in Plan. rewrite P in Plan. injection Plan as <-.
   change (allocated_context (module_symbols md) f (lowered x) = Some r) in Ctx. rewrite R in Ctx. injection Ctx as <-.
   assert (Home : function_placement (module_symbols md) f = pm) by (unfold function_placement; now rewrite P,R).
-  change (body (function_placement (module_symbols md) f) rc (call_machine c) st u) in Body.
+  change (body (function_placement (module_symbols md) f) rc entry st u) in Body.
   rewrite Home in Body.
   assert (Unique : NoDup (map fst (pm_temps pm))) by (apply (valid_function_temps md f V); eapply nth_error_In; exact At).
   destruct (phi_writes ge pm rc _ _ _ p _ Unique (body_homes _ _ _ _ _ Body) All Check) as (e & Phis & Writes).
-  - intros d k pairs n Member Pair. rewrite <- Home. destruct (phi_read w md ge c f st locals l p m fuel b d k pairs n
+  - intros d k pairs n Member Pair. rewrite <- Home. destruct (phi_read w md ge c f st locals cs l p m fuel b d k pairs n
       V Plain Reads Env Ready Reach Found Member Pair) as (word & Read & _).
     change (lookup n (view (lo_place (layout_of md) f) st) <> None). rewrite Read. discriminate.
   - split.
     + apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=after_moves st u ms)
-        (c':=mkConfig (Semantics.mkFrame f e locals None (Exec l (b_insts b) (b_jump b))) [] m (fuel-1));
+        (c':=mkConfig (Semantics.mkFrame f e locals None (Exec l (b_insts b) (b_jump b))) (callers_of (layout_of md) cs) m (fuel-1));
         try apply loses_same; try reflexivity.
       * apply step_next. cbn -[find_block view phis_env function_placement].
         rewrite (proj2 (Z.eqb_neq fuel 0) ltac:(lia)),Found. cbn -[view phis_env function_placement]. now rewrite Home,Phis.
       * cbn -[find_block view function_placement]. rewrite Found. cbn -[view function_placement]. now rewrite Home.
-    + split; [reflexivity|]. exists (lowered x),rc. split; [exact P|]. split; [exact R|].
-      change (body (function_placement (module_symbols md) f) rc (call_machine c) (after_moves st u ms) v).
+    + exists (lowered x),rc. split; [exact P|]. split; [exact R|].
+      change (body (function_placement (module_symbols md) f) rc entry (after_moves st u ms) v).
       rewrite Home. exact (phi_body pm rc _ st u p (b_phis b) v Body Same Sim).
 Qed.
 
@@ -324,7 +324,7 @@ Lemma target_site x l b : In x (items md) -> listing os (index x) (fn x) (lowere
   find_block l (fn_blocks (fn x)) = Some b ->
   exists pc locs rest, label_pc (output_lines os) (block_label (rc_cx (context x)) l) = Some pc /\
     cuts os md pc = true /\ b_insts b = locs ++ rest /\ prepared_insts locs = [] /\
-    forall st locals m fuel, exists y, site os md y (at_inst (fn x) st locals l rest (b_jump b) m fuel) pc.
+    forall st locals cs m fuel, exists y, site os md y (at_inst (fn x) st locals cs l rest (b_jump b) m fuel) pc.
 Proof.
   intros X Listed Found.
   assert (Name : In b (fn_blocks (fn x)) /\ b_label b = l).

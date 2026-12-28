@@ -26,7 +26,7 @@ Proof.
     + injection E as <-. rewrite input_range. eapply decoded_move with (i:=IMov (width half) (SReg (home_register q)) r);
         [auto|destruct Scratch as [[-> ->]|[-> ->]],half,q; reflexivity|intros; discriminate|reflexivity].
     + unfold with_slot. destruct (slot _ _) as [off|]; try discriminate. injection E as <-. rewrite input_range.
-      exact (read_slot a c lo l rc off half _ _ r u Access Full Low).
+      destruct Access as [entry Access]. exact (read_slot a c lo l rc entry off half _ _ r u Access Full Low).
   - injection E as <-. exact (constant a c lo l u i half _ _ r Full Low).
 Qed.
 
@@ -37,7 +37,7 @@ Proof.
   - split; [easy|]. apply get_set_reg_other. destruct Scratch as [->| ->],q; discriminate.
   - assert (BP : get_reg S64 RBP (set_reg S64 r x u) = get_reg S64 RBP u)
       by (apply get_set_reg_other; destruct Scratch; congruence).
-    split; [exact (slot_access_after rc c m u (set_reg S64 r x u) off z Read Access eq_refl eq_refl BP)|now rewrite BP].
+    split; [destruct Access as [entry Access]; exists entry; exact (slot_access_after rc c entry m u (set_reg S64 r x u) off z Read Access eq_refl eq_refl BP)|now rewrite BP].
 Qed.
 
 Lemma stage_form code rc arg half name :

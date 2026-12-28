@@ -530,10 +530,11 @@ Qed.
 (** The scalar move loads the result before the collector link
     changes. The callee can then restore every saved register without
     disturbing RDX. *)
-Theorem return_scalar {rt code} (a : addresses rt code) c ge lo pc resume f st locals b src
+Theorem return_scalar {rt code} (a : addresses rt code) c ge lo pc resume f st locals b src first
     lf pd cs m fuel rc u x (half : bool) (post : option target -> lconfig -> machine -> Prop) :
   let s := call_machine c in let k := if half then W else L in let pm := lo_place lo f in
   let l := mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
+  lreachable ge lo first l ->
   frame rc s u -> exit_area rc s u -> input_word half rc s u (view pm st) src x ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
   (forall v, (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
@@ -544,15 +545,15 @@ Theorem return_scalar {rt code} (a : addresses rt code) c ge lo pc resume f st l
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     exists next, lstep ge lo l next /\ post (Some (Resume resume)) next v) ->
   fragment a c ge lo post
-    (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc l u.
+    (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc first u.
 Proof.
-  intros s k pm l (BP & SP & TP & Regs & Words) Area Input Bound Address Finish.
+  intros s k pm l Skip (BP & SP & TP & Regs & Words) Area Input Bound Address Finish.
   assert (Lines : rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) =
     rload rc src k "d" ++ rframe_pop rc ++ rsuccess rc Plan.Registers).
   { unfold k. destruct half; reflexivity. }
-  destruct (return_load a c lo l rc u _ src x half Input BP) as (op & suf & args & Load & Safe & Step).
+  destruct (return_load a c lo first rc u _ src x half Input BP) as (op & suf & args & Load & Safe & Step).
   rewrite Lines. fold k in Load. rewrite Load. split; [exact Safe|]. intro h. rewrite Step.
-  exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
+  exists l. split; [exact Skip|]. left. split; [reflexivity|].
   eapply numeric_exit; [| |exact Bound|exact Address|].
   - split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
@@ -565,11 +566,12 @@ Qed.
 
 (** The callee restores the caller's physical homes before binding
     the result register. The retained state accounts for heap effects. *)
-Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resume f st locals b src
+Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resume f st locals b src first
     lf cs m m' fuel rc u links x pl caller d r :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let pm := lo_place lo (lf_fn lf) in let half := temp_is_w caller d in let k := if half then W else L in
   let pd := mkPending (CResult d k) None in
+  lreachable ge lo first (mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) ->
   chain md (call_machine outer) ((lf,pd)::cs) s u links -> frame rc s u -> exit_area rc s u ->
   (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) ->
   fn_ret f = RClass k -> input_word half rc s u (view (lo_place lo f) st) src x ->
@@ -583,12 +585,12 @@ Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resum
     (exists st', next = mkLConfig (with_store lf st') cs m' fuel /\ inherits (lf_store lf) st') /\
     mapped v = mapped u /\ private_change (call_machine outer) u v /\ pending_register md outer caller d next v)
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc
-    (mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) u.
+    first u.
 Proof.
-  intros sy lo s pm half k pd Chain Frame Area Apart Ret Input Bound Address Stack Plan Ctx Free Dest Home
+  intros sy lo s pm half k pd Skip Chain Frame Area Apart Ret Input Bound Address Stack Plan Ctx Free Dest Home
     Member Unique Saved.
   destruct (recover_frame _ _ _ _ _ _ _ _ _ _ Chain Plan Ctx) as (parent & before & rest & Suspended & State).
-  eapply return_scalar with (half:=half); [exact Frame|exact Area|exact Input|exact Bound|exact Address|].
+  eapply return_scalar with (half:=half); [exact Skip|exact Frame|exact Area|exact Input|exact Bound|exact Address|].
   intros v (Bytes & Map & Clear & Value & SP & BP & Top & Regs).
   fold s in Bytes.
   destruct (pop_frame md (call_machine outer) lf cs s v parent rest pl caller before u

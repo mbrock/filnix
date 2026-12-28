@@ -57,9 +57,9 @@ Let lo := layout_of md.
 Theorem load_run : validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  reserved_slots w md os a ge -> run_family w md os a ge hs fam_load.
+  run_family w md os a ge hs fam_load.
 Proof.
-  intros Valid Built Labels Typed Slots x c l pc u Ok Site Cut _ Inv.
+  intros Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct (load_shape x e Test) as (p & ptr & delta & n & rights & al & d & k & t & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
@@ -68,13 +68,14 @@ Proof.
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
   pose proof Inv as [Ready Outside Origin Path Map Phase Roots].
-  destruct Phase as [fr st pc u Frame Load Seed _|l pc u Control Rep|l pc u r z Resume _ _].
+  destruct Phase as [fr st pc u Frame Load Seed _|l pc u Control [entry Active]|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function c)); [discriminate|].
     injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.
   - subst pc. destruct l as [[f st locals doom pt] cs m fuel].
-    destruct Control as (Doom & Objects & Callers & Neg & _).
-    cbn [lc_frame lc_callers lf_fn lf_at lf_locals lf_doomed] in Fn,Doom,Objects,Callers,Site. subst f doom.
+    destruct Control as (Doom & Objects & Neg & _).
+    cbn [lc_frame lc_callers lf_fn lf_at lf_locals lf_doomed] in Fn,Doom,Objects,Site. subst f doom.
+    pose proof (here _ _ _ _ _ _ _ _ Active) as Rep. pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
@@ -142,19 +143,19 @@ Proof.
     { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Path|now apply skip_locations]. }
     rewrite <- Inventory in PI,DI,Q.
     pose proof (Typed _ _ Ready Reach p P Use PI) as Operand.
-    assert (Body : body pm (context x) (call_machine c) st u).
-    { pose proof Rep as R. unfold represents in R. cbn [lc_callers] in R. rewrite Callers in R. destruct R as (_ & pl & rc & Plan' & Ctx' & Body).
+    assert (Body : body pm (context x) entry st u).
+    { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
     destruct (read_pointer pm _ _ st u p src slotP PI HP LP Body Operand) as (cap & Input & Lower & Bits).
-    assert (Access : slot_access (context x) c m u slotP S64 Read).
-    { apply slot_accessible; [|exact (proj1 (body_frame _ _ _ _ _ Body))].
-      eapply (Slots _ _ _ _ _ p P slotP X Inv eq_refl Callers); rewrite <- Pm; [exact PI|now right]. }
+    assert (Access : slot_access (context x) c entry m u slotP S64 Read).
+    { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
     assert (U : forall n k j, In (n,k) (pm_temps pm) -> In (n,j) (pm_temps pm) -> j = k).
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
-    refine (load_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
+    refine (load_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta iv cap n rights al (start os x)
       ptr q d t k z dst Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
@@ -164,8 +165,8 @@ Proof.
     + constructor; try assumption.
       * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply rt_trans; eassumption].
       * unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
-      * apply running; [|exact State]. split; [reflexivity|]. split; [exact Objects|].
-        split; [exact Callers|]. split; [exact Neg|discriminate].
+      * apply running; [|exists entry; eapply keep_frame; eassumption]. split; [reflexivity|]. split; [exact Objects|].
+        split; [exact Neg|discriminate].
       * eapply private_roots; eassumption.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.

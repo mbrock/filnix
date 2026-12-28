@@ -182,27 +182,27 @@ Theorem run_shift w md outputs {rt} (a : addresses rt (output_lines outputs)) ge
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  reserved_slots w md outputs a ge -> run_family w md outputs a ge hs fam_shift.
+  run_family w md outputs a ge hs fam_shift.
 Proof.
-  intros V Plain Keep Built Typed Slots. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed Slots).
+  intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
     destruct (shift_shape _ _ _ _ _ Ok) as (half & kind & x & y & p & q & -> & -> & -> & _).
     split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,shift_lines. apply Forall_app. split.
     + apply shift_form.
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
-  - intros c pl rc idx f st locals b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
+  - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
     destruct (shift_shape _ _ _ _ _ Ok) as (half & kind & x & y & p & q & -> & -> & -> & Loc & X & Y & Active).
     specialize (Input [int_class half;W]).
     assert (Classes : op_arg_classes (shift_op kind) (int_class half) = Some [int_class half;W]) by (destruct kind; reflexivity).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
-    destruct (operand_value rc x p ge pm st c m u half X) as [Left A].
+    destruct (operand_value rc x p ge pm st c entry m u half X) as [Left A].
     { intros n E. subst x. exact (Input n _ Classes (or_introl eq_refl) K). }
-    destruct (operand_value rc y q ge pm st c m u true Y) as [Right B].
+    destruct (operand_value rc y q ge pm st c entry m u true Y) as [Right B].
     { intros n E. subst y. exact (Input n W Classes (or_intror (or_introl eq_refl)) (or_introl eq_refl)). }
-    destruct (shift_trace a c lo (cursor f st locals [] b (Let d (int_class half) (shift_op kind) [x;y]::locs ++ rest) j m fuel)
+    destruct (shift_trace a c lo (cursor f st locals cs b (Let d (int_class half) (shift_op kind) [x;y]::locs ++ rest) j m fuel)
       rc kind half x y p q (nm_find d (rc_reg rc)) u X Y Active Left Right) as [Nonempty Run].
     cbn zeta. rewrite shift_lines. split; [intro E; apply app_eq_nil in E; exact (Nonempty (proj1 E))|].
-    refine (finish_trace md c a ge pl rc f st locals b locs rest j m fuel d (int_class half) _ _ u _ _
+    refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u _ _
       Skip Plan Context K Member Unique (Home Loc) _ _ Nonempty Run).
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity).
       apply shift_range; [apply input_range|apply count_small].

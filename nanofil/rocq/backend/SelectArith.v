@@ -179,7 +179,7 @@ Proof.
         eapply integer_use; [|exact A| |exact B| |exact A| |exact B]; unfold operand_class; cbn; auto.
     + destruct (add_lines a _ _ (eb_label eb) idx _ _ _ _ _ _ _ X D Y Nz) as (op & suf & operands & effect & Lines & No & _).
       unfold resumes,emitted. rewrite Act,Lines. unfold numbered,plan_call. now rewrite No.
-  - intros c pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
+  - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
     destruct (add_shape _ _ _ _ _ Ok) as (half & n & y & x & dst & arg & src & -> & -> & -> & X & D & Y & Nz).
     destruct (add_lines a _ _ b idx _ _ _ _ _ _ _ X D Y Nz) as (op & suf & operands & effect & Lines & _ & Line & Run).
     cbn zeta. rewrite Lines. split; [discriminate|]. intros _ Rep post pc _. split; [apply Line|].
@@ -200,7 +200,7 @@ Proof.
       (forall s, body pm rc s st u -> body pm rc s st t) -> exists next,
       lreachable ge lo (cursor f st locals cs b (i::locs ++ rest) j m fuel) next /\
       post None next (set_reg S64 (home_register dst) v t)).
-    { intros t Bytes Map Body. exact (write_result md c ge f pl rc st locals cs b locs rest j m fuel d (int_class half)
+    { intros t Bytes Map Body. exact (write_result md entry ge f pl rc st locals cs b locs rest j m fuel d (int_class half)
         Add [Tmp n;y] u t dst v Skip Plan Context ltac:(destruct half; auto) Member Unique Place Saved Rep Bytes Map Body
         ltac:(unfold v; destruct half; apply wrap_wrap) Eval). }
     destruct (Run h u) as [->|[eff ->]].

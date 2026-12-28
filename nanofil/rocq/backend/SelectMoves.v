@@ -124,12 +124,12 @@ Qed.
 
 (** A reload reads four or eight bytes. Either width fits in the
     same mapped slot. The upper half of a four-byte result is zero. *)
-Lemma reload rc u d half full low r : slot_ok rc (call_machine c) u d ->
-  get_reg S64 RBP u = stack (call_machine c) - 8 -> spells full r -> register low = Some (S32,r) ->
+Lemma reload s (Bounds : within c s) rc u d half full low r : slot_ok rc s u d ->
+  get_reg S64 RBP u = stack s - 8 -> spells full r -> register low = Some (S32,r) ->
   moves u [ins "mov" (class_suffix half) [Layout.mem (-d) "rbp";reg (if half then low else full)]]
-    (set_reg S64 r (wrap (width half) (contents (call_machine c) u d)) u).
+    (set_reg S64 r (wrap (width half) (contents s u d)) u).
 Proof.
-  intros Slot BP Full Low. pose proof (slot_pointer _ _ _ _ Slot BP) as Addr.
+  destruct Bounds as [Upper Lower]. intros Slot BP Full Low. pose proof (slot_pointer _ _ _ _ Slot BP) as Addr.
   pose proof (slot_disp _ _ _ _ Slot) as Fit.
   eapply decoded_move with (i:=ILoad (width half) (mkAddress RBP (-d)) r); [auto| | |].
   - destruct half; [now apply decode_stack_read32|now apply decode_stack_load].
@@ -137,19 +137,19 @@ Proof.
     rewrite Addr in Touch. injection Touch as <- <- <-. left.
     destruct Slot as [Range Align Disp LowAddr Limit Backed Clear].
     assert (Bound : operand_size (width half) <= 8) by (destruct half; vm_compute; discriminate).
-    unfold at_slot in *. split; [exact Limit|]. split; [lia|discriminate].
+    unfold at_slot in *. split; [lia|]. split; [lia|discriminate].
   - intro h. cbn [Amd64Step.step]. rewrite Addr, (slot_mapped _ _ _ _ half Slot).
     rewrite (read_at_narrower _ S64) by (destruct half; cbn; lia). now rewrite zero_upper.
 Qed.
 
 (** A store writes all eight bytes, including the zero high bits of
     a narrow result. The address still uses the original frame base. *)
-Lemma save_slot rc u d name src : spells name src -> slot_ok rc (call_machine c) u d ->
-  get_reg S64 RBP u = stack (call_machine c) - 8 ->
+Lemma save_slot s (Bounds : within c s) rc u d name src : spells name src -> slot_ok rc s u d ->
+  get_reg S64 RBP u = stack s - 8 ->
   moves u [ins "mov" "q" [reg name;Layout.mem (-d) "rbp"]]
-    (set_bytes (write_at S64 (bytes u) (at_slot (call_machine c) d) (get_reg S64 src u)) u).
+    (set_bytes (write_at S64 (bytes u) (at_slot s d) (get_reg S64 src u)) u).
 Proof.
-  intros Src Slot BP. pose proof (slot_pointer _ _ _ _ Slot BP) as Addr.
+  destruct Bounds as [Upper Lower]. intros Src Slot BP. pose proof (slot_pointer _ _ _ _ Slot BP) as Addr.
   eapply decoded_move; [auto|exact (decode_stack_store _ name src (slot_disp _ _ _ _ Slot) Src)| |].
   - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
     rewrite Addr in Touch. injection Touch as <- <- <-. left.
@@ -273,9 +273,9 @@ Proof.
 Qed.
 
 Lemma private_slot rc s u d x : slot_ok rc s u d ->
-  SelectRep.private_change s u (set_bytes (write_at S64 (bytes u) (at_slot s d) x) u).
+  local_bytes s u (set_bytes (write_at S64 (bytes u) (at_slot s d) x) u).
 Proof.
-  intros [Range _ _ _ Limit _ _] p Outside. split; [|reflexivity].
+  intros [Range _ _ _ Limit _ _] p Outside.
   apply write_bytes_outside. cbn. unfold at_slot in *. lia.
 Qed.
 
@@ -291,8 +291,8 @@ Proof.
   split; [exact Safe|]. intro h. rewrite Step. exists l'. split; [exact Reach|]. now left.
 Qed.
 
-Lemma scratch_load rc u e src x half l : input_word half rc (call_machine c) u e src x ->
-  get_reg S64 RBP u = stack (call_machine c) - 8 ->
+Lemma scratch_load s (Bounds : within c s) rc u e src x half l : input_word half rc s u e src x ->
+  get_reg S64 RBP u = stack s - 8 ->
   moves addrs c lo l u (rload_into rc src half "rax" "eax") (set_reg S64 RAX (wrap (width half) x) u).
 Proof.
   intros Input BP. destruct src as [n|v|]; [|unfold input_word in Input; subst; now apply constant|contradiction].
@@ -300,22 +300,22 @@ Proof.
   - subst x. assert (Ne : String.eqb (hreg64 a) "rax" = false) by (destruct a; reflexivity).
     rewrite Ne. apply to_scratch.
   - destruct Loc as (d & At & Slot & ->). unfold with_slot. rewrite At.
-    exact (reload addrs c lo l rc u d half "rax" "eax" RAX Slot BP eq_refl eq_refl).
+    exact (reload addrs c lo l s Bounds rc u d half "rax" "eax" RAX Slot BP eq_refl eq_refl).
 Qed.
 
-Lemma spill_moves rc u e src x half d off l post pc :
-  input_word half rc (call_machine c) u e src x -> get_reg S64 RBP u = stack (call_machine c) - 8 ->
-  slot (rc_cx rc) (KTmp d) = Some off -> slot_ok rc (call_machine c) u off ->
+Lemma spill_moves s (Bounds : within c s) rc u e src x half d off l post pc :
+  input_word half rc s u e src x -> get_reg S64 RBP u = stack s - 8 ->
+  slot (rc_cx rc) (KTmp d) = Some off -> slot_ok rc s u off ->
   let y := wrap (width half) x in let t := set_reg S64 RAX y u in
-  let v := set_bytes (write_at S64 (bytes t) (at_slot (call_machine c) off) y) t in
+  let v := set_bytes (write_at S64 (bytes t) (at_slot s off) y) t in
   (exists l', lreachable ge lo l l' /\ post None l' v) ->
   fragment addrs c ge lo post (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc l u.
 Proof.
   intros Input BP At Slot y t v (l' & Reach & Done).
-  destruct (scratch_load _ _ _ _ _ half l Input BP) as (op & suf & args & -> & Safe & Step).
+  destruct (scratch_load s Bounds _ _ _ _ _ half l Input BP) as (op & suf & args & -> & Safe & Step).
   split; [exact Safe|]. intro h. rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-  assert (Slot' : slot_ok rc (call_machine c) t off) by (destruct Slot; constructor; assumption).
-  pose proof (save_slot addrs c lo l rc t off "rax" RAX eq_refl Slot' BP) as Store.
+  assert (Slot' : slot_ok rc s t off) by (destruct Slot; constructor; assumption).
+  pose proof (save_slot addrs c lo l s Bounds rc t off "rax" RAX eq_refl Slot' BP) as Store.
   assert (Value : get_reg S64 RAX t = y).
   { unfold t, y. rewrite get_set_reg_same by easy. apply wrap_wider. destruct half; cbn; lia. }
   rewrite Value in Store. unfold slot_store, with_slot. rewrite At. eapply complete_move; eassumption.
@@ -326,24 +326,24 @@ End Transfer.
     [coalesced_copy]. All other scalar copies either read an immediate
     or involve a slot. When both homes are slots, the input can even
     come from the slot that the last line overwrites. *)
-Theorem memory_copy md c {rt code} (addrs : addresses rt code) ge pl rc idx f st locals b rest j m fuel
+Theorem memory_copy md c s {rt code} (addrs : addresses rt code) ge pl rc idx f st locals cs b rest j m fuel
     d (half : bool) src u x :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo f in
-  let k := if half then W else L in let s := call_machine c in
+  let k := if half then W else L in
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   input_word half rc s u (view pm st) src x -> output_home pm rc s u d ->
   (forall n r, src = Tmp n -> nm_find d (rc_reg rc) = Some r -> nm_find n (rc_reg rc) = None) ->
   let i := Let d k Copy [src] in
-  private_impl md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
-    (at_inst f st locals b (i::rest) j m fuel) u
-    (fun dst l => dst = None /\ exists st', l = at_inst f st' locals b rest j m fuel).
+  private_impl md c s addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+    (at_inst f st locals cs b (i::rest) j m fuel) u
+    (fun dst l => dst = None /\ exists st', l = at_inst f st' locals cs b rest j m fuel).
 Proof.
-  intros sy lo pm k s Plan Context Member Unique Input Output Source i.
-  set (before := at_inst f st locals b (i::rest) j m fuel).
+  intros sy lo pm k Plan Context Member Unique Input Output Source i.
+  set (before := at_inst f st locals cs b (i::rest) j m fuel).
   set (y := wrap (width half) x).
   destruct (replace_cell st (pm_home pm d) (integer_cell k y)) as (st' & Other & Cell).
-  set (after := at_inst f st' locals b rest j m fuel).
+  set (after := at_inst f st' locals cs b rest j m fuel).
   assert (Reach : lreachable ge lo before after).
   { apply rt_step. apply copy_step with (x:=y); [unfold k; destruct half; auto| |exact Member|exact Unique| |exact Other].
     - exact (input_value _ _ _ ge _ _ _ half Input).
@@ -357,17 +357,17 @@ Proof.
     end).
   { unfold i,k. destruct half; unfold reinst_lines, rpinst_lines, rlet_lines;
       destruct (nm_find d (rc_reg rc)); reflexivity. }
-  rewrite Lines. intros _ (_ & pl' & rc' & Plan' & Context' & Body) post.
+  rewrite Lines. intros Bounds (pl' & rc' & Plan' & Context' & Body) post.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
   change (body pm rc s st u) in Body.
   pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
-  assert (Finish : forall v, mapped v = mapped u -> SelectRep.private_change s u v ->
+  assert (Finish : forall v, mapped v = mapped u -> local_bytes s u v ->
     body pm rc s st' v -> post None after v).
   { intros v Map Private New. split.
     2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|auto]. }
     split; [split; [reflexivity|now exists st']|].
-    split; [reflexivity|]. exists pl, rc. auto. }
+    exists pl, rc. auto. }
   unfold output_home in Output. destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest.
   - destruct Output as [Home Saved]. rewrite Home in Other, Cell.
     assert (Load : moves addrs c lo before u (rload_into rc src half (hreg64 r) (hreg32 r))
@@ -375,17 +375,17 @@ Proof.
     { unfold y. destruct src as [n|v|]; [|unfold input_word in Input; subst x; apply constant; destruct r; reflexivity|contradiction].
       destruct Input as [_ Loc]. specialize (Source n r eq_refl eq_refl). rewrite Source in Loc.
       destruct Loc as (off & At & Slot & ->). unfold rload_into, with_slot. rewrite Source, At.
-      eapply reload; [exact Slot|exact BP|destruct r; reflexivity|destruct r; reflexivity]. }
+      eapply reload; [exact Bounds|exact Slot|exact BP|destruct r; reflexivity|destruct r; reflexivity]. }
     destruct (rload_into rc src half (hreg64 r) (hreg32 r)) eqn:E.
     + destruct Load as (? & ? & ? & Bad & _). discriminate.
-    + intros pc Here. eapply complete_move; [exact Load|exact Reach|]. apply Finish; [reflexivity|intros; split; reflexivity|].
+    + intros pc Here. eapply complete_move; [exact Load|exact Reach|]. apply Finish; [reflexivity|intros p Outside; reflexivity|].
       eapply register_write; [exact Body|exact Other|rewrite Cell; apply Width|exact Saved].
   - destruct Output as (off & At & Home & Slot). rewrite Home in Other, Cell.
     assert (Nonempty : rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d) <> []).
     { intro E. apply app_eq_nil in E. unfold slot_store, with_slot in E. rewrite At in E. discriminate (proj2 E). }
     assert (Done : forall pc, fragment addrs c ge lo post
       (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc before u).
-    { intro pc. apply (spill_moves addrs c ge lo rc u _ src x half d off before post pc Input BP At Slot).
+    { intro pc. apply (spill_moves addrs c ge lo s Bounds rc u _ src x half d off before post pc Input BP At Slot).
       exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot)|].
       apply spill with (st:=st); [apply scratch_body; auto|exact Other| |exact (slot_range _ _ _ _ Slot)|
         exact (slot_align _ _ _ _ Slot)|exact (slot_clear _ _ _ _ Slot)].

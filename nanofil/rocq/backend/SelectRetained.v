@@ -43,7 +43,9 @@ Definition lowers K m ro (st : store) := forall h cap, st h = CCap cap ->
   consumed K m cap /\ exists lw, native_root m ro lw cap.
 
 Definition resident w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
-  lowers K (lc_mem l) ro (lf_store (lc_frame l)).
+  lowers K (lc_mem l) ro (lf_store (lc_frame l)) /\
+  (forall lf pd, In (lf,pd) (lc_callers l) -> lowers K (lc_mem l) ro (lf_store lf)) /\
+  lock_state w (bytes v) (tls (call_machine c)) = released.
 
 Lemma lower_read K m ro st pm n p : lowers K m ro st -> read_temp pm st n P = Some (WPtr p) -> consumed K m (ptr_cap p).
 Proof.
@@ -121,7 +123,7 @@ Proof.
     { destruct (ptr_cap p), cap; cbn in E; try discriminate; try reflexivity;
         (apply Z.eqb_eq in E || apply name_eqb_true in E); congruence. }
     now rewrite <- Eq. }
-  exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|exact All].
+  exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|split; [exact All|split; [intros lf pd Bad; inversion Bad|exact (initial_generation _ _ _ Ready)]]].
   - exact (initial_history _ _ _ Ready).
   - rewrite (initial_generation _ _ _ Ready). split; [constructor|].
     split; [intros x Bad; contradiction|]. split; [auto|constructor].
