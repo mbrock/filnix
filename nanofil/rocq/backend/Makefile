@@ -257,7 +257,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64WordTotalExamples Amd64WordPieces Amd64EmitGraphLabels Amd64EmitObjectLabels \
   Amd64EmitDataLabels Amd64EmitGlobals Amd64WordFile Amd64WordCertificate \
   Amd64WordPipeline Amd64WordFileExamples Amd64Prepare Amd64WordCoverage Amd64WordRecheck \
-  Amd64WordReport Amd64WordProbe Amd64EmitFusion
+  Amd64WordReport Amd64WordProbe Amd64EmitFusion Amd64EmitLimitUses
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

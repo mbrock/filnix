@@ -1092,4 +1092,5 @@ Amd64WordRecheck.v
 Amd64WordReport.v
 Amd64WordProbe.v
 Amd64EmitFusion.v
+Amd64EmitLimitUses.v
 Extract.v
