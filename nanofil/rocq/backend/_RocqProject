@@ -1108,6 +1108,7 @@ LocatedGraph.v
 LocatedScan.v
 LocatedBranch.v
 LocatedFlight.v
+LocatedStages.v
 DroppedLimit.v
 LocatedGhost.v
 Gimso.v
