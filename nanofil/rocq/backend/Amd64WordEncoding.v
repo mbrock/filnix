@@ -69,8 +69,9 @@ Proof.
   destruct (fact_of_in _ _ _ Found) as [Here Name].
   destruct (Sources fa Here) as (b & j & Member & At & Test).
   exists b. split; [exact Member|]. exists j. split; [exact At|].
-  destruct (supported_member _ _ _ _ Sub Member At) as [d n r al o args origin Input| | |];
+  destruct (supported_member _ _ _ _ Sub Member At) as [d n r al o args origin Input| |d k t off0 x0 Int| ];
     try discriminate.
+  2: destruct k; discriminate.
   rewrite (test_fact _ _ _ _ _ _ _ Input) in Test.
   injection Test as <-. cbn [f_q] in Name. subst d. now exists o,args.
 Qed.
@@ -78,6 +79,22 @@ Qed.
 Definition selects single pr i rest :=
   let prepared := Fuse.prepared_check i in
   Fuse.fused_step single (before_inst prepared pr) prepared (Fuse.prepared_insts rest).
+
+Lemma raw_info p i q x off need :
+  supported_inst p i -> Validate.raw_access i = Some (q,x,off,need) ->
+  consumer i /\ Fuse.reusable i = Some (q,off) /\
+  (forall f pre rest, fits_instruction f pre i rest <->
+    -2147483648 <= off <= 2147483647 /\ (tested q pre \/ defined_once f q)) /\
+  forall fi pr, after_inst (Fuse.prepared_check i) fi pr =
+    fold_left (fun table d => Fuse.proofs_kill (fst d) table) (finst_defs fi) (before_inst i pr).
+Proof.
+  intros Sub Raw.
+  destruct (word_raw _ _ _ Sub Raw) as
+    [(d & k & t & disp & a & Int & ->)|(w & disp & val & a & Int & ->)].
+  1: destruct (integer_class _ _ Int) as [->| ->].
+  all: injection Raw as <- <- <- <-; split; [intros dst (op & args & Eq); discriminate|].
+  all: split; [reflexivity|]; split; intros; reflexivity.
+Qed.
 
 Lemma raw_selected p single pr i rest q x off need :
   supported_inst p i -> Validate.raw_access i = Some (q,x,off,need) ->
@@ -89,15 +106,15 @@ Proof.
   destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ (Fuse.prepared_insts rest) Raw)
     as [_ [Same [Skip _]]]. unfold prepare_check in Same. rewrite Same. split.
   - intros (fi & take & Step).
-    assert (Found : Fuse.reusable i = Some (q,off)).
-    { destruct (word_raw _ _ _ Sub Raw) as [(d & disp & a & ->)|(disp & val & a & ->)]; injection Raw as <- <- <- <-; reflexivity. }
+    destruct (raw_info _ _ _ _ _ _ Sub Raw) as (_ & Found & _).
     unfold Fuse.fused_step in Step. rewrite Found, Skip in Step.
     unfold proof_operand.
     destruct (nm_find q (Fuse.by_q (before_inst i pr))) as [v|];
       [|destruct (nm_find q single) as [v|]]; try discriminate.
     all: destruct ((_ <=? off) && (off <=? _)) eqn:Bounds; [|discriminate].
     all: split; [rewrite andb_true_iff, !Z.leb_le in Bounds; exact Bounds|now exists v].
-  - intros [Bounds [v Lookup]]. destruct (word_raw _ _ _ Sub Raw) as [(d & disp & a & ->)|(disp & val & a & ->)].
+  - intros [Bounds [v Lookup]]. destruct (word_raw _ _ _ Sub Raw) as
+      [(d & k & t & disp & a & Int & ->)|(w & disp & val & a & Int & ->)].
     all: injection Raw as <- <- <- <-.
     + eexists. exists false. eapply fuse_reused_load. exact (conj Lookup Bounds).
     + eexists. exists false. eapply fuse_reused_store. exact (conj Lookup Bounds).
@@ -122,21 +139,19 @@ Proof.
   assert (At : In i (b_insts b)) by (rewrite Body; apply in_or_app; right; now left).
   pose proof (supported_member _ _ _ _ Sub Member At) as Inst.
   assert (Part : incl pre (b_insts b)) by (rewrite Body; apply incl_appl, incl_refl).
-  assert (Access : consumer i).
-  { destruct (word_raw _ _ _ Inst Raw) as [(d & disp & a & ->)|(disp & val & a & ->)]; intros dst (o & args & Eq); discriminate. }
+  destruct (raw_info _ _ _ _ _ _ Inst Raw) as (Access & Use & Fits & Update).
   pose proof (lookup_table _ _ _ _ _ _ _ Valid Fn Sub Member Part At Table Access) as Before.
   split.
   - unfold possible. rewrite (raw_selected _ _ _ _ _ _ _ _ _ Inst Raw).
     rewrite (can_reuse _ _ _ _ _ _ Valid Fn Sub Before Source).
-    destruct (word_raw _ _ _ Inst Raw) as [(d & disp & a & ->)|(disp & val & a & ->)]; injection Raw as <- <- <- <-; reflexivity.
+    symmetry. apply Fits.
   - intros fi take Step.
-    assert (Uses : Fuse.reusable i <> None).
-    { destruct (word_raw _ _ _ Inst Raw) as [(d & disp & a & ->)|(disp & val & a & ->)]; discriminate. }
+    assert (Uses : Fuse.reusable i <> None) by congruence.
     destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ [] Raw) as [_ [Same _]].
     unfold prepare_check in Same. unfold selects in Step. rewrite Same in Step.
     destruct (reused_data _ _ _ _ _ _ _ Inst Uses Step) as [Data ->]. split; [reflexivity|].
     pose proof (finish_access _ _ _ _ _ _ _ _ Valid Fn Sub Member Part At Before Access Data) as Next.
-    destruct (word_raw _ _ _ Inst Raw) as [(d & disp & a & ->)|(disp & val & a & ->)]; exact Next.
+    now rewrite Update.
 Qed.
 
 
@@ -165,13 +180,15 @@ Lemma paired_consumer p q n r al i rest :
     fits_instruction f pre i rest.
 Proof.
   intros Sub Use.
-  destruct Sub as [d m right align o args origin Input|d|dest disp d|disp v d].
+  destruct Sub as [d m right align o args origin Input|d|dest k t disp d Int|w disp v d Int].
   { unfold proof_use, covered_access in Use.
     rewrite (test_raw _ _ _ _ _ _ _ Input) in Use. discriminate. }
+  2: destruct (integer_class _ _ Int) as [->| ->].
   all: split; [intros dst (o & args & Eq); discriminate|].
   1: { cbn [proof_use] in Use. apply term_eqb_eq in Use. subst d.
     split; [|now intros]. cbn [Fuse.proven_access]. rewrite name_eqb_refl. eexists. now split. }
-  all: cbn [proof_use covered_access Validate.raw_access access_size_align] in Use;
+  all: cbn [proof_use covered_access Validate.raw_access] in Use;
+    destruct (access_size_align _) as [bytes align] eqn:Size;
     repeat rewrite andb_true_iff in Use;
     destruct Use as [[[[[[Same _] _] _] _] _] _];
     apply term_eqb_eq in Same; subst d; split.

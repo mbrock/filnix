@@ -34,7 +34,7 @@ Proof.
   destruct v as [x| |]; try contradiction. split; [reflexivity|].
   intros Reach n [<-|[]]. apply (before_jump _ _ _ _ Valid Fn Member Reach).
   - rewrite Jump. now left.
-  - exact (typed_data _ _ _ _ Valid Fn (scalar_branch _ _ _ _ _ _ _ Valid Fn Sub Member Jump) eq_refl).
+  - exact (scalar_data _ _ _ Valid Fn (scalar_branch _ _ _ _ _ _ _ Valid Fn Sub Member Jump)).
 Qed.
 
 Lemma word_selected_reads md f p sy payload aux reads tm b pb :

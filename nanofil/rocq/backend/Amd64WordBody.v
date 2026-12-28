@@ -19,7 +19,7 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof
   Amd64EmitHomes Amd64EmitEdges Amd64EmitLiveness Amd64EmitAllocation
   Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract Amd64WordState
-  Amd64EmitLiteral Amd64EmitWordStep Amd64WordAddress Amd64WordData Amd64Survives Amd64AllocatedCollision
+  Amd64EmitLiteral Amd64EmitWordStep Amd64WordAddress Amd64EmitIntegerStore Amd64WordData Amd64Survives Amd64AllocatedCollision
   Amd64WordBudget Amd64AuditInterface Amd64EmitSequence.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -79,15 +79,9 @@ Lemma data_instructions rc b index f p cs ac :
   word_data f p RDX cs ac ->
   Forall instruction_only (rraw_access rc b index ac).
 Proof.
-  intro Data. destruct Data as [d off _ _|v off _ _].
-  - cbn [rraw_access rraw_load load_op]. unfold slot_store, with_slot.
-    destruct (nm_find d (rc_reg rc)); [|destruct (slot (rc_cx rc) (KTmp d))]; repeat constructor.
-  - cbn [rraw_access]. destruct v as [x|x|g].
-    + cbn [rraw_store width_value_class width_suffix].
-      destruct (nm_find x (rc_reg rc)); [repeat constructor|].
-      apply Forall_app. split; [apply temporary_instructions|repeat constructor].
-    + rewrite literal_lines. destruct (Amd64ByteFamily.choose_store x); repeat constructor.
-    + repeat constructor.
+  intro Data. destruct Data as [d k t off Int _ _|w v off Int _ _].
+  - exact (load_instructions _ _ _ _ Int).
+  - exact (Amd64EmitIntegerStore.store_instructions _ _ _ Int).
 Qed.
 
 Lemma site_instructions rc b i f p cs fi :

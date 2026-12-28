@@ -41,7 +41,8 @@ Record word_layout f p rc : Prop := {
   lower_at : slot (rc_cx rc) (KLower (KTmp p)) = Some (lower_offset rc p);
   lower_valid : temporary_slot rc (lower_offset rc p);
   lower_only : forall n, slot (rc_cx rc) (KTmp n) <> Some (lower_offset rc p);
-  scalar_home : forall n, scalar f n -> full_home rc n;
+  scalar_home : forall n, scalar f n -> usable_home rc n;
+  scalar_input : forall n, In (L,n) (fn_params f) -> temp_is_w rc n = false;
   scalar_slot : forall n d, scalar f n ->
     slot (rc_cx rc) (KTmp n) = Some d -> slot (rc_cx rc) (KTmp p) <> Some d;
   input_register : forall n, In (L,n) (fn_params f) -> apart rc p n
@@ -120,9 +121,15 @@ Proof.
     + now rewrite Off.
     + rewrite Off. eapply (slot_usable rc _ (KLower (KTmp p))); [exact Frame|discriminate|exact At].
     + rewrite Off. exact Other.
-    + intros n Scalar. destruct (Home n L Scalar eq_refl) as [Class Ready].
-      split; [exact Ready|]. unfold temp_is_w. now rewrite Class.
-    + exact Sep.
+    + intros n [Long|Short].
+      * exact (proj2 (Home n L Long eq_refl)).
+      * exact (proj2 (Home n W Short eq_refl)).
+    + intros n Param. destruct (Home n L (parameter_def _ _ _ Param) eq_refl) as [Class Ready].
+      unfold temp_is_w. now rewrite Class.
+    + intros n d [Long|Short].
+      * exact (Sep n d Long).
+      * exact (different_pools _ _ _ _ (rev' ns) cm rm _ _ _ _ d Valid Fn Lower
+          Short Pointer ltac:(discriminate)).
     + intros n Input r. pose proof (parameter_def _ _ _ Input) as Scalar.
       destruct (Located n L Scalar eq_refl) as (i & Id & _).
       rewrite (Reg _ _ Numbers Id), (Reg _ _ Numbers Offset).
@@ -133,13 +140,16 @@ Proof.
         apply in_map_iff. exists (P,p). split; [reflexivity|now apply pointer_parameter].
       * exact Id.
       * exact Offset.
-      * exact (scalar_different _ _ _ _ Valid Fn Sub Scalar).
+      * exact (scalar_different _ _ _ _ Valid Fn Sub (or_introl Scalar)).
   - exact Frame.
   - intros n i Found. exact (Reg n i Numbers Found).
   - now rewrite Index.
-  - intros n Scalar. destruct (Located n L Scalar eq_refl) as (i & Id & At & _).
-    exists i. split; [exact Id|]. rewrite Index. intro Eq. subst i.
-    apply (scalar_different _ _ _ _ Valid Fn Sub Scalar). congruence.
+  - intros n Scalar. pose proof (scalar_different _ _ _ _ Valid Fn Sub Scalar) as Ne.
+    destruct Scalar as [Long|Short].
+    + destruct (Located n L Long eq_refl) as (i & Id & At & _).
+      exists i. split; [exact Id|]. rewrite Index. congruence.
+    + destruct (Located n W Short eq_refl) as (i & Id & At & _).
+      exists i. split; [exact Id|]. rewrite Index. congruence.
   - intros eb Member. destruct (word_labels _ _ _ _ _ Valid Fn Sub Lower) as (_ & _ & Unique & _).
     destruct (paired_source _ _ _ _ (word_selection _ _ _ _ _ Valid Fn Sub Lower) Member)
       as (b & _ & _ & Empty & _).
@@ -169,10 +179,10 @@ Lemma word_operands f p root addr cs fi :
 Proof.
   intro Rule. destruct Rule as [side n r al a Size Zero [Touch|Data] Prior|a Data Range].
   - subst a. split; [now left|constructor].
-  - destruct Data as [d off Def Allow|v off Val Allow].
+  - destruct Data as [d k t off Int Def Allow|w v off Int Val Allow].
     + split; [now left|]. constructor; [exact Def|constructor].
     + split; [apply in_or_app; right; now left|constructor].
-  - destruct Data as [d off Def Allow|v off Val Allow].
+  - destruct Data as [d k t off Int Def Allow|w v off Int Val Allow].
     + split; [now left|]. constructor; [exact Def|constructor].
     + split; [apply in_or_app; right; now left|constructor].
 Qed.

@@ -43,9 +43,10 @@ Proof.
   revert cs. induction ins as [|fi ins IH]; intros cs Rules; [constructor|].
   destruct Rules as [Rule Tail]. constructor; [|exact (IH _ Tail)].
   destruct Rule as [side n r al a Size Zero [Touch|Data] Prior|a Data Range].
-  - subst. constructor.
-  - destruct Data; repeat constructor.
-  - destruct Data; repeat constructor.
+  1: { subst. constructor. }
+  all: destruct Data as [d k t off Int _ _|w v off Int _ _];
+    try solve [repeat constructor].
+  all: destruct (integer_class _ _ Int) as [->| ->]; repeat constructor.
 Qed.
 
 Lemma word_frame_blocks md f p bs :

@@ -37,7 +37,7 @@ Lemma data_reads f p addr cs a n :
   word_data f p addr cs a -> In n (access_uses a) ->
   n = p \/ (scalar f n /\ In n (access_value_uses a)).
 Proof.
-  intros Data Here. destruct Data as [d off Def Allow|v off Val Allow].
+  intros Data Here. destruct Data as [d k t off Int Def Allow|w v off Int Val Allow].
   - destruct Here as [<-|[]]. now left.
   - apply in_app_or in Here as [Use|[<-|[]]]; [|now left].
     right. split; [exact (stored_data _ _ _ Val Use)|exact Use].
@@ -60,14 +60,14 @@ Lemma access_data p i q place a :
   supported_inst p i -> Fuse.proven_access Fuse.Heap i q place = Some a ->
   incl (access_value_uses a) (inst_uses i) /\ access_defs a = inst_temp_defs i.
 Proof.
-  intros Sub Access. destruct Sub as [d n r al o args origin Test| | |v0 v proof].
+  intros Sub Access. destruct Sub as [d n r al o args origin Test| |d k t off x Int|w v0 v proof Int].
   { rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate. }
+  2: destruct (integer_class _ _ Int) as [->| ->].
   all: cbn [Fuse.proven_access] in Access.
   all: destruct (name_eqb _ _) eqn:Same; [|discriminate]; injection Access as <-;
     split; try reflexivity.
-  - intros n Here. contradiction.
-  - intros n Here. contradiction.
-  - intros n Here. destruct v; try contradiction. destruct Here as [<-|[]]. now left.
+  all: intros n Here; try contradiction.
+  destruct v; try contradiction. destruct Here as [<-|[]]. now left.
 Qed.
 
 Lemma proof_only md f b q o args :
@@ -86,6 +86,14 @@ Qed.
 Definition invisible_to_data f lead :=
   forall x, data_name f x -> ~ defined_by lead x.
 
+Lemma scalar_data md f n :
+  valid md = Some true -> In (IFunc f) md -> scalar f n -> data_name f n.
+Proof.
+  intros Valid Fn [Long|Short].
+  - exact (typed_data _ _ _ _ Valid Fn Long eq_refl).
+  - exact (typed_data _ _ _ _ Valid Fn Short eq_refl).
+Qed.
+
 Lemma group_maps md f p b pre lead i tail fi root addr cs idx :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> reachable_block f b ->
@@ -98,7 +106,7 @@ Proof.
     + split.
       * exact (typed_data _ _ _ _ Valid Fn (pointer_def _ _ Sub) eq_refl).
       * left. left. destruct Sub as [[->|[x ->]] _]; now left.
-    + pose proof (typed_data _ _ _ _ Valid Fn Scalar eq_refl) as Data.
+    + pose proof (scalar_data _ _ _ Valid Fn Scalar) as Data.
       rewrite app_assoc in Body.
       apply (seen_earlier _ _ _ lead _); [|exact (Skip _ Data)].
       exact (before_instruction _ _ _ _ _ _ _ Valid Fn Member Reach Body (Uses n Payload) Data).
@@ -121,7 +129,8 @@ Proof.
   destruct (Fuse.reusable i) as [[q off]|] eqn:Found; [|contradiction].
   assert (Plain : Fuse.fused_inst i rest = None).
   { destruct Sub as [d n r al o args origin Test| | |]; try discriminate Found; try reflexivity.
-    rewrite (test_reuse _ _ _ _ _ _ _ Test) in Found. discriminate. }
+    - rewrite (test_reuse _ _ _ _ _ _ _ Test) in Found. discriminate.
+    - now destruct k. }
   destruct (nm_find q (Fuse.by_q pr)) as [v|]; [|destruct (nm_find q single) as [v|]].
   3: rewrite Plain in Step; discriminate.
   all: destruct ((_ <=? off) && (off <=? _)); [|discriminate].
@@ -155,6 +164,7 @@ Proof.
     exists [Let q A o args],i. split; [reflexivity|].
     split; [exact (proof_only _ _ _ _ _ _ Valid Fn Member Here)|].
     exact (access_data _ _ _ _ _ (Forall_inv Tail) Access).
+    destruct k; discriminate Reuse.
 Qed.
 
 Lemma finished_suffix single ins pr acc code :

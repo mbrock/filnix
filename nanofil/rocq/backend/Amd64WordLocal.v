@@ -66,9 +66,10 @@ Lemma separate_test md f d q :
   valid md = Some true -> In (IFunc f) md -> scalar f d -> anywhere f q -> q <> d.
 Proof.
   intros Valid Fn Scalar Test ->.
-  pose proof (Amd64AllocatedClasses.unique_class _ _ _ _
-    (Amd64AllocatedClasses.classes_ok _ _ Valid Fn) (tested_class _ _ Test) Scalar).
-  discriminate.
+  pose proof (Amd64AllocatedClasses.classes_ok _ _ Valid Fn) as Typed.
+  destruct Scalar as [Long|Short].
+  - discriminate (Amd64AllocatedClasses.unique_class _ _ _ _ Typed (tested_class _ _ Test) Long).
+  - discriminate (Amd64AllocatedClasses.unique_class _ _ _ _ Typed (tested_class _ _ Test) Short).
 Qed.
 
 Lemma local_scalar md f p b pre pr d :
@@ -142,11 +143,11 @@ Lemma lookup_table md f p b pre pr i :
   local_table p pre (before_inst i pr).
 Proof.
   intros Valid Fn Sub Member Part Here Table Access.
-  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d off q|off v q].
+  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d k t off q Int|w off v q Int].
   - exfalso. apply (Access q). now exists o,args.
   - exact Table.
   - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
-      (load_scalar _ _ _ _ _ Member Here)).
+      (load_scalar _ _ _ _ _ _ _ Int Member Here)).
   - exact Table.
 Qed.
 
@@ -159,11 +160,11 @@ Lemma finish_access md f p b pre pr i fi :
 Proof.
   intros Valid Fn Sub Member Part Here Table Access [_ Defs].
   rewrite Defs. apply local_unchanged; [|exact Access].
-  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d off q|off v q].
+  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args origin Test|q|d k t off q Int|w off v q Int].
   - exfalso. apply (Access q). now exists o,args.
   - exact Table.
   - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
-      (load_scalar _ _ _ _ _ Member Here)).
+      (load_scalar _ _ _ _ _ _ _ Int Member Here)).
   - exact Table.
 Qed.
 

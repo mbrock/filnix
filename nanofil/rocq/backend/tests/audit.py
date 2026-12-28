@@ -301,6 +301,27 @@ def certified_graph():
         assert "\tcmpq %rdx, %rax\n" in access["lines"]
     print("The certified loop keeps its earlier bound across a polling backedge.")
 
+    # Keep every temporary live until all loads have executed. This
+    # exercises register and stack destinations, including byte loads
+    # extended to both integer classes and a narrow spill reload.
+    lines = []
+    stores = []
+    for kind in ("w", "l"):
+        for width in ("sb", "ub", "sh", "uh", "sw", "uw"):
+            x = f"tmp({kind}{width})"
+            lines.append(f"let({x}, {kind}, load({width}), [tmp(p)])")
+            stores.append(f"store({width[1]}, {x}, tmp(p))")
+    stores.extend(f"store({w}, const(-123456789012), tmp(p))" for w in "bhwl")
+    body = ", ".join(lines + stores)
+    widths = f"func(sizes, export, void, [param(p, tmp(p))], [block(start, [], [{body}], ret)])."
+    for mode in ("reference", "reuse", "half", "combined"):
+        narrow, output = certified(widths.encode(), mode)
+        assert len(narrow["accesses"]) == len(lines) + len(stores)
+        for move in (b"movsbl", b"movsbq", b"movswl", b"movswq", b"movslq", b"movzbl", b"movzwl"):
+            assert move + b" (%rax)," in output
+        assert b"(%rbp), %edx" in output
+    print("Signed and unsigned payload accesses certify at all integer widths, including spills.")
+
     def outside(source, reason, item=None, status=4):
         for replay in (False, True):
             output = invoke("compile-certified", source, "reuse", status, recheck=replay)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Compare source certificates, replay and ordinary lowering.
 
-Use --emit N to reproduce a generated module. These inputs deliberately
+Use --emit N to reproduce a generated module. Add --mixed-widths to
+exercise 1, 2, 4 and 8 byte operands together. These inputs deliberately
 exercise the supported instructions on different graphs. The audit corpus
 is a separate sample of actual IR tests and includes invalid inputs.
 """
@@ -19,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 MODES = "reference reuse renew guard hoist schedule half forward combined hull getter extended".split()
 
 
-def generate(seed):
+def generate(seed, mixed_widths=False):
     rng = random.Random(277192 + seed)
 
     def function(index):
@@ -31,16 +32,23 @@ def generate(seed):
         blocks = []
         for i, name in enumerate(labels):
             values = ["tmp(n)"]
+            longs = values.copy()
             lines = []
             for j in range(rng.randint(0, 7) if i else rng.randint(1, 3)):
                 x = f"tmp(z{i}z{j})"
                 ins = rng.randrange(8)
                 if ins < 3:
-                    lines.append(f"let({x}, l, load(l), [tmp(p)])")
+                    load = rng.choice(("l", "sb", "ub", "sh", "uh", "sw", "uw")) if mixed_widths else "l"
+                    kind = "l" if load == "l" else rng.choice(("w", "l"))
+                    lines.append(f"let({x}, {kind}, load({load}), [tmp(p)])")
                     values.append(x)
+                    if kind == "l":
+                        longs.append(x)
                 elif ins < 7:
-                    v = rng.choice(values + [f"const({rng.randint(-2**62, 2**62 - 1)})"])
-                    lines.append(f"store(l, {v}, tmp(p))")
+                    width = rng.choice(("b", "h", "w", "l")) if mixed_widths else "l"
+                    operands = longs if width == "l" else values
+                    v = rng.choice(operands + [f"const({rng.randint(-2**62, 2**62 - 1)})"])
+                    lines.append(f"store({width}, {v}, tmp(p))")
                 else:
                     rights = rng.choice(["write", "read"])
                     size = rng.choice((1, 2, 4, 8, 16, 24, 64))
@@ -92,16 +100,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--backend", default=os.environ.get("BACKEND", HERE.parent / "nanofil-backend"))
     parser.add_argument("--emit", type=int, help="print one generated file and stop")
+    parser.add_argument("--mixed-widths", action="store_true", help="mix all integer memory operand sizes")
     parser.add_argument("--count", type=int, default=64)
     parser.add_argument("--mode", choices=MODES, action="append")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
     if args.emit is not None:
-        sys.stdout.buffer.write(generate(args.emit))
+        sys.stdout.buffer.write(generate(args.emit, args.mixed_widths))
         return
     if args.count < 1:
         parser.error("--count must be positive")
-    samples = {f"seed {seed}": generate(seed) for seed in range(args.count)}
+    samples = {f"seed {seed}": generate(seed, args.mixed_widths) for seed in range(args.count)}
     paths = (HERE / "audit-corpus.txt").read_text().splitlines()
     corpus = {name: (HERE.parents[2] / name).read_bytes() for name in paths}
     results = {}

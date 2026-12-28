@@ -73,7 +73,7 @@ Proof.
   destruct Blocks as [_ [_ Supported]]. rewrite Jump.
   destruct (b_jump b) eqn:Op; try contradiction; try constructor.
   destruct v as [x| |]; try contradiction. constructor.
-  exact (proj1 (scalar_home _ _ _ Layout _ (scalar_branch _ _ _ _ _ _ _ Valid Fn Sub Member Op))).
+  exact (scalar_home _ _ _ Layout _ (scalar_branch _ _ _ _ _ _ _ Valid Fn Sub Member Op)).
 Qed.
 
 Theorem validated_blocks_ready md f p sy pl tm cm ns count rm framed :

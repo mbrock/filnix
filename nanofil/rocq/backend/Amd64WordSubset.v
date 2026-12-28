@@ -10,7 +10,7 @@ From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validat
 From Nanofil Require Dominance.
 From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness.
-From Backend Require Export Amd64EmitTest.
+From Backend Require Export Amd64EmitTest Amd64EmitIntegerLoad.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -19,8 +19,10 @@ Local Open Scope Z_scope.
 (** ## The instruction set
 
     A function takes a pointer and an optional integer.
-    It can move words through arbitrary temporaries, branch
-    on a temporary, poll or return. Each check chooses its
+    It can load a byte, a halfword or a 32-bit or 64-bit
+    integer. A signed or unsigned load extends the result
+    to its destination class. Stores can use the same
+    widths. Each check chooses its
     own proof name, width, rights and alignment.
     We admit both full checks and [[half_check|half checks]]
     on that pointer. A half check can name a proof
@@ -30,8 +32,10 @@ Inductive supported_inst (p : name) : inst -> Prop :=
 | TestWord q n r al o args origin :
     prepares origin q (Tmp p) n r al (Let q A o args) -> supported_inst p (Let q A o args)
 | TestOnly q : supported_inst p (Touch q)
-| ReadWord d off q : supported_inst p (Let d L (RawLoad LdL off) [Tmp q])
-| WriteWord off v q : supported_inst p (RawStore Wl off v (Tmp q)).
+| ReadWord d k t off q :
+    reads_integer t k = true -> supported_inst p (Let d k (RawLoad t off) [Tmp q])
+| WriteWord w off v q :
+    writes_integer w = true -> supported_inst p (RawStore w off v (Tmp q)).
 
 Lemma full_word p q n r al : supported_inst p (Let q A (Check 0 n r al) [Tmp p]).
 Proof. exact (TestWord p q n r al (Check 0 n r al) [Tmp p] None eq_refl). Qed.
@@ -46,9 +50,10 @@ Qed.
 Lemma prepared_word p i :
   supported_inst p i -> supported_inst p (Fuse.prepared_check i).
 Proof.
-  intro Inst. destruct Inst as [q n r al o args origin Test| | |]; try solve [constructor].
-  rewrite (prepared_test _ _ _ _ _ _ _ Test).
-  destruct origin as [[bd earlier]|]; [apply half_word|apply full_word].
+  intro Inst. destruct Inst as [q n r al o args origin Test| |d k t off q Int| ]; try solve [constructor; assumption].
+  - rewrite (prepared_test _ _ _ _ _ _ _ Test).
+    destruct origin as [[bd earlier]|]; [apply half_word|apply full_word].
+  - destruct (integer_class _ _ Int) as [->| ->]; constructor; exact Int.
 Qed.
 
 Lemma word_cons p i rest :
@@ -66,14 +71,14 @@ Qed.
 
 Lemma word_raw p i raw :
   supported_inst p i -> Validate.raw_access i = Some raw ->
-  (exists d off q, i = Let d L (RawLoad LdL off) [Tmp q]) \/
-    (exists off v q, i = RawStore Wl off v (Tmp q)).
+  (exists d k t off q, reads_integer t k = true /\ i = Let d k (RawLoad t off) [Tmp q]) \/
+    (exists w off v q, writes_integer w = true /\ i = RawStore w off v (Tmp q)).
 Proof.
-  intros Sub Access. destruct Sub as [q n r al o args origin Test|q|d off q|off v q].
+  intros Sub Access. destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int].
   - rewrite (test_raw _ _ _ _ _ _ _ Test) in Access. discriminate.
   - discriminate.
-  - left. now exists d,off,q.
-  - right. now exists off,v,q.
+  - left. now exists d,k,t,off,q.
+  - right. now exists w,off,v,q.
 Qed.
 
 Definition supported_jump j :=
@@ -119,7 +124,7 @@ Proof.
   - apply Clean. intros i H. destruct H as [q n r al o args origin Test| | |]; try reflexivity.
     exact (proj2 (test_stage _ _ _ _ _ _ _ Test)).
   - assert (Fixed : variadic_func f = false).
-    { unfold variadic_func. rewrite Ret. cbn [orb]. apply Clean. intros i H. now destruct H. }
+    { unfold variadic_func. rewrite Ret. cbn [orb]. apply Clean. intros i H. destruct H; try reflexivity. now destruct k. }
     split; [exact Fixed|]. unfold body_params. now rewrite Fixed.
 Qed.
 
@@ -306,12 +311,12 @@ Qed.
 
 (** ## Values that need homes
 
-    The condition of a branch can use the low half of
-    a long integer. The instruction set defines no short
-    integers, so the allocator sees every such operand as
-    a long integer. *)
+    A branch or a narrow store can use the low part
+    of a long integer. Either integer class therefore
+    provides a suitable home. Both classes use a
+    different spill pool from the pointer. *)
 
-Definition scalar f n := In (n,L) (temp_defs f).
+Definition scalar f n := In (n,L) (temp_defs f) \/ In (n,W) (temp_defs f).
 
 Definition scalar_operand f v :=
   match v with Tmp n => scalar f n | Const _ => True | Global _ => False end.
@@ -332,43 +337,43 @@ Lemma scalar_different md f p n :
 Proof.
   intros Valid Fn Sub Value ->.
   pose proof (Amd64AllocatedClasses.classes_ok _ _ Valid Fn) as Typed.
-  pose proof (Amd64AllocatedClasses.unique_class _ _ _ _ Typed (pointer_def _ _ Sub) Value).
-  discriminate.
+  destruct Value as [Long|Short].
+  - discriminate (Amd64AllocatedClasses.unique_class _ _ _ _ Typed (pointer_def _ _ Sub) Long).
+  - discriminate (Amd64AllocatedClasses.unique_class _ _ _ _ Typed (pointer_def _ _ Sub) Short).
 Qed.
 
-Lemma load_scalar f b d off q :
-  In b (fn_blocks f) -> In (Let d L (RawLoad LdL off) [Tmp q]) (b_insts b) ->
+Lemma load_scalar f b d k t off q :
+  reads_integer t k = true ->
+  In b (fn_blocks f) -> In (Let d k (RawLoad t off) [Tmp q]) (b_insts b) ->
   scalar f d.
 Proof.
-  intros Block Inst. unfold scalar, temp_defs. apply in_or_app. right.
+  intros Int Block Inst.
+  enough (In (d,k) (temp_defs f)) as Def by
+    (destruct (integer_class _ _ Int) as [->| ->]; unfold scalar; auto).
+  unfold temp_defs. apply in_or_app. right.
   apply in_flat_map. exists b. split; [exact Block|]. apply in_or_app. right.
   apply in_flat_map. eexists. split; [exact Inst|now left].
 Qed.
 
-Lemma scalar_store md f b off v q :
-  valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
-  In (RawStore Wl off v (Tmp q)) (b_insts b) -> scalar_operand f v.
+Lemma scalar_use f v k :
+  (k = W \/ k = L) -> valid_use (temp_defs f) k v = true -> scalar_operand f v.
 Proof.
-  intros Valid Fn Block Inst. pose proof (validated_inst _ _ _ _ Valid Fn Block Inst) as Good.
-  change (valid_use (temp_defs f) L v && valid_use (temp_defs f) A (Tmp q) = true) in Good.
-  apply andb_true_iff in Good as [Use _]. destruct v as [n|z|g]; [|exact I|discriminate].
-  unfold valid_use in Use. destruct (lookup n (temp_defs f)) as [k|] eqn:Found; [|discriminate].
-  destruct k; try discriminate. destruct (Dominance.lookup_some_in _ _ _ _ Found) as (x & Eq & Def).
-  apply term_eqb_eq in Eq. now subst x.
+  intros Kind Use. destruct v as [n|z|g]; [|exact I|destruct Kind as [->| ->]; discriminate].
+  unfold valid_use in Use. destruct (lookup n (temp_defs f)) as [c|] eqn:Found; [|discriminate].
+  destruct (Dominance.lookup_some_in _ _ _ _ Found) as (x & Eq & Def).
+  apply term_eqb_eq in Eq. subst x. cbn [scalar_operand]. unfold scalar.
+  destruct Kind as [->| ->]; destruct c; try discriminate; auto.
 Qed.
 
-Lemma no_short_values f p x :
-  supported_function p f -> ~ In (x,W) (temp_defs f).
+Lemma scalar_store md f b w off v q :
+  valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
+  In (RawStore w off v (Tmp q)) (b_insts b) ->
+  writes_integer w = true -> scalar_operand f v.
 Proof.
-  intros [Params [_ Blocks]] Def. apply in_app_or in Def as [Param|Body].
-  - destruct Params as [Eq|[n Eq]]; rewrite Eq in Param;
-      cbn [map In fst snd] in Param; intuition discriminate.
-  - apply in_flat_map in Body as (b & Member & Body).
-    apply Forall_forall with (x := b) in Blocks; [|exact Member].
-    destruct Blocks as [NoPhi [Insts _]]. rewrite NoPhi in Body. cbn [map app] in Body.
-    apply in_flat_map in Body as (i & At & Def).
-    apply Forall_forall with (x := i) in Insts; [|exact At].
-    destruct Insts; cbn [inst_temp_defs In] in Def; intuition discriminate.
+  intros Valid Fn Block Inst Int.
+  pose proof (validated_inst _ _ _ _ Valid Fn Block Inst) as Good.
+  destruct w; try discriminate Int; cbn [valid_inst width_value_ok] in Good.
+  all: apply andb_true_iff in Good as [Use _]; eapply scalar_use; [|exact Use]; auto.
 Qed.
 
 Lemma scalar_branch md f p b x yes no :
@@ -381,9 +386,5 @@ Proof.
   apply andb_true_iff in Good as [_ Jump]. rewrite Branch in Jump.
   unfold valid_jump in Jump. apply andb_true_iff in Jump as [Jump _].
   apply andb_true_iff in Jump as [Use _].
-  unfold valid_use in Use. destruct (lookup x (temp_defs f)) as [k|] eqn:Found; [|discriminate].
-  destruct (Dominance.lookup_some_in _ _ _ _ Found) as (d & Eq & Def).
-  apply term_eqb_eq in Eq. subst d. destruct k; try discriminate.
-  - exfalso. exact (no_short_values _ _ _ Sub Def).
-  - exact Def.
+  exact (scalar_use f (Tmp x) W (or_introl eq_refl) Use).
 Qed.

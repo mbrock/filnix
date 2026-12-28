@@ -80,7 +80,8 @@ Proof.
   destruct Blocks as [Empty [All _]]. rewrite Empty. cbn [map app].
   intro Def. apply in_flat_map in Def as (i & Here & Typed).
   apply Forall_forall with (x := i) in All; [|exact Here].
-  destruct All; cbn [inst_temp_defs In] in Typed; intuition discriminate.
+  destruct All as [| |d k t off q Int| ]; cbn [inst_temp_defs In] in Typed; try solve [intuition discriminate].
+  destruct (integer_class _ _ Int) as [->| ->]; intuition discriminate.
 Qed.
 
 
@@ -102,7 +103,7 @@ Proof.
     + cbn [map filter fst snd]. rewrite term_eqb_refl. reflexivity.
     + assert (Distinct : name_eqb p x = false).
       { destruct (name_eqb p x) eqn:Same; [|reflexivity]. apply term_eqb_eq in Same.
-        assert (Value : scalar f x) by (apply parameter_def; rewrite Args; right; now left).
+        assert (Value : scalar f x) by (left; apply parameter_def; rewrite Args; right; now left).
         contradict Same. exact (not_eq_sym (scalar_different _ _ _ _ Valid Fn Sub Value)). }
       rewrite Args. cbn [map filter fst snd]. now rewrite term_eqb_refl, Distinct.
   - intros z Here. apply in_or_app. now right.
@@ -180,8 +181,9 @@ Proof.
       * intros [Known|[SingleQ (i & MemberI & Here)]]; [now left|].
         right. exists i. now repeat split.
     + intros i u Here. destruct (supported_member _ _ _ _ Sub Member Here)
-        as [d n r al o args origin Test|d|d off x|off v x];
-        try solve [split; [intro H; now left|intros [H|[_ (op & vs & Eq)]]; [exact H|discriminate]]].
+        as [d n r al o args origin Test|d|d k t off x Int|w off v x Int].
+      3: destruct (integer_class _ _ Int) as [->| ->].
+      all: try solve [split; [intro H; now left|intros [H|[_ (op & vs & Eq)]]; [exact H|discriminate]]].
       * rewrite (prepared_test _ _ _ _ _ _ _ Test).
         enough (present q (if Fuse.multiple count d then u
           else if Fuse.multiple count p then u else nm_add d (Tmp p) u) <->

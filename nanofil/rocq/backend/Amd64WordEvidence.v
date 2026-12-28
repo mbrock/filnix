@@ -38,7 +38,8 @@ Proof.
   intros Sub Sources fa Here.
   destruct (Sources fa Here) as (b & i & Block & Inst & Def).
   pose proof (supported_member _ _ _ _ Sub Block Inst) as Ok.
-  destruct Ok as [q n r al o args origin Test| | |]; try discriminate.
+  destruct Ok as [q n r al o args origin Test| |d k t off a Int| ]; try discriminate.
+  2: destruct k; discriminate.
   rewrite (test_fact _ _ _ _ _ _ _ Test) in Def. injection Def as <-. now split.
 Qed.
 
@@ -144,12 +145,14 @@ Qed.
 Definition at_pointer p := AtValue (Tmp p).
 
 Inductive word_data f p addr cs : access -> Prop :=
-| LoadData d off :
-    scalar f d -> spans_allow (Origin addr off) 8 Read 1 cs = true ->
-    word_data f p addr cs (ALoad d L LdL off (at_pointer p))
-| StoreData v off :
-    scalar_operand f v -> spans_allow (Origin addr off) 8 Write 1 cs = true ->
-    word_data f p addr cs (AStore Wl off v (at_pointer p)).
+| LoadData d k t off :
+    reads_integer t k = true -> scalar f d ->
+    spans_allow (Origin addr off) (access_bytes (XLoad t)) Read 1 cs = true ->
+    word_data f p addr cs (ALoad d k t off (at_pointer p))
+| StoreData w v off :
+    writes_integer w = true -> scalar_operand f v ->
+    spans_allow (Origin addr off) (width_bytes w) Write 1 cs = true ->
+    word_data f p addr cs (AStore w off v (at_pointer p)).
 
 Definition add_span root addr n r al cs := Span root (Origin addr 0) n r al :: cs.
 
@@ -231,10 +234,20 @@ Fixpoint word_rules f p root addr cs ins out : Prop :=
 
 Lemma word_width p i q x off need :
   supported_inst p i -> Validate.raw_access i = Some (q,x,off,need) ->
-  access_size_align x = (8,1).
+  access_size_align x = (access_bytes x,1) /\ 0 < access_bytes x.
 Proof.
-  intros Ok Raw. destruct (word_raw _ _ _ Ok Raw) as [(d & disp & a0 & ->)|(disp & val & a0 & ->)].
-  all: injection Raw as <- <- <- <-; reflexivity.
+  intros Ok Raw. destruct (word_raw _ _ _ Ok Raw) as [(d & k & t & disp & a0 & Int & ->)|(w & disp & val & a0 & Int & ->)].
+  all: injection Raw as <- <- <- <-.
+  - exact (integer_read_size _ _ Int).
+  - unfold access_bytes. rewrite (proj1 (integer_write_size _ Int)).
+    split; [reflexivity|exact (proj2 (integer_write_size _ Int))].
+Qed.
+
+Lemma proven_load d k t off q st place :
+  Fuse.proven_access st (Let d k (RawLoad t off) [Tmp q]) q place =
+    Some (ALoad d k t off place).
+Proof.
+  destruct k; cbn [Fuse.proven_access]; now rewrite name_eqb_refl.
 Qed.
 
 Lemma word_operand md f p b i q x off need addr cs a :
@@ -242,15 +255,17 @@ Lemma word_operand md f p b i q x off need addr cs a :
   In b (fn_blocks f) -> In i (b_insts b) ->
   Validate.raw_access i = Some (q,x,off,need) ->
   Fuse.proven_access Fuse.Heap i q (at_pointer p) = Some a ->
-  spans_allow (Origin addr off) 8 need 1 cs = true ->
+  spans_allow (Origin addr off) (access_bytes x) need 1 cs = true ->
   word_data f p addr cs a.
 Proof.
   intros Valid Fn Sub Block Inst Raw Access Allowed.
-  destruct (word_raw _ _ _ (supported_member _ _ _ _ Sub Block Inst) Raw) as [(d & disp & a0 & ->)|(disp & val & a0 & ->)].
-  all: injection Raw as <- <- <- <-; cbn [Fuse.proven_access] in Access;
-    rewrite name_eqb_refl in Access; injection Access as <-.
-  - constructor; [|exact Allowed]. exact (load_scalar _ _ _ _ _ Block Inst).
-  - constructor; [|exact Allowed]. exact (scalar_store _ _ _ _ _ _ Valid Fn Block Inst).
+  destruct (word_raw _ _ _ (supported_member _ _ _ _ Sub Block Inst) Raw) as [(d & k & t & disp & a0 & Int & ->)|(w & disp & val & a0 & Int & ->)].
+  all: injection Raw as <- <- <- <-.
+  all: first [rewrite proven_load in Access|cbn [Fuse.proven_access] in Access; rewrite name_eqb_refl in Access].
+  all: injection Access as <-.
+  - constructor; [exact Int| |exact Allowed]. exact (load_scalar _ _ _ _ _ _ _ Int Block Inst).
+  - unfold access_bytes in Allowed. rewrite (proj1 (integer_write_size _ Int)) in Allowed.
+    constructor; [exact Int| |exact Allowed]. exact (scalar_store _ _ _ _ _ _ _ Valid Fn Block Inst Int).
 Qed.
 
 (** A reused access becomes a displacement in an LEA
@@ -262,9 +277,10 @@ Lemma reuse_displacement single pr p i rest q x off need v a :
   Fuse.fused_step single pr i rest = Some (FReused a,false) ->
   -2147483648 <= Fuse.access_offset a <= 2147483647.
 Proof.
-  intros Sub Raw Access Step. destruct (word_raw _ _ _ Sub Raw) as [(d & disp & a0 & ->)|(disp & val & a0 & ->)].
-  all: injection Raw as <- <- <- <-; cbn [Fuse.proven_access] in Access;
-    rewrite name_eqb_refl in Access; injection Access as <-.
+  intros Sub Raw Access Step. destruct (word_raw _ _ _ Sub Raw) as [(d & k & t & disp & a0 & Int & ->)|(w & disp & val & a0 & Int & ->)].
+  all: injection Raw as <- <- <- <-.
+  all: first [rewrite proven_load in Access|cbn [Fuse.proven_access] in Access; rewrite name_eqb_refl in Access].
+  all: injection Access as <-.
   - apply fuse_reused_load in Step. exact (proj2 Step).
   - apply fuse_reused_store in Step. exact (proj2 Step).
 Qed.
@@ -286,7 +302,7 @@ Proof.
   destruct (generic_rest_shape _ _ _ _ _ _ Step) as (Tail & Next & Lookup).
   destruct (Lookup _ _ _ _ Raw) as (fa & Found & Test).
   pose proof (word_facts _ _ _ Sub Sources) as Words.
-  pose proof (word_width _ _ _ _ _ _ (supported_member _ _ _ _ Sub Block Inst) Raw) as Width.
+  destruct (word_width _ _ _ _ _ _ (supported_member _ _ _ _ Sub Block Inst) Raw) as [Width Positive].
   pose proof (proj1 (fact_of_in _ _ _ Found)) as Here.
   destruct (Words _ Here) as [Ptr Lo].
   rewrite <- (operand_agrees _ _ _ _ _ _ _ Sources Agree Found Selected), Ptr in Access.
@@ -295,8 +311,8 @@ Proof.
       exact Raw|exact Access|].
     apply (spans_allow_more _ _ _ _ _ _ Have).
     destruct Test as [Direct|Hull].
-    + eapply direct_word; [exact Here|exact Lo|exact Raw|exact Width|lia|exact Direct].
-    + rewrite Ptr in Hull. eapply hull_word; [exact Words|exact Raw|exact Width|lia|exact Hull].
+    + eapply direct_word; [exact Here|exact Lo|exact Raw|exact Width|exact Positive|exact Direct].
+    + rewrite Ptr in Hull. eapply hull_word; [exact Words|exact Raw|exact Width|exact Positive|exact Hull].
   - eapply incl_tran; [|exact Have]. apply word_spans_incl.
     destruct Next as [->|(d & g & Eq & _)]; [exact (evidence_after_incl _ _)|].
     subst i. discriminate.
@@ -308,6 +324,26 @@ Lemma supported_size n r al :
 Proof.
   cbn [Fuse.emitted_check]. rewrite !andb_true_iff, !orb_true_iff, !Z.eqb_eq, Z.ltb_lt, Z.leb_le.
   intros [[Pos Bound] Alignment]. split; [lia|tauto].
+Qed.
+
+Lemma paired_data md f p b i q q' x off need n r al a root addr cs :
+  valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  In b (fn_blocks f) -> In i (b_insts b) ->
+  Validate.raw_access i = Some (q',x,off,need) ->
+  covered_access i q 0 n r al = true ->
+  Fuse.proven_access Fuse.Heap i q (at_pointer p) = Some a ->
+  word_data f p addr (add_span root addr n r al cs) a.
+Proof.
+  intros Valid Fn Sub Block Inst Raw Cover Access.
+  destruct (word_width _ _ _ _ _ _ (supported_member _ _ _ _ Sub Block Inst) Raw)
+    as [Width Positive].
+  unfold covered_access in Cover. rewrite Raw, Width in Cover.
+  rewrite !andb_true_iff, !Z.leb_le in Cover.
+  destruct Cover as [[[[[Same Low] High] _] _] Right].
+  apply term_eqb_eq in Same. subst q'.
+  eapply word_operand; [exact Valid|exact Fn|exact Sub|exact Block|exact Inst|exact Raw|exact Access|].
+  apply direct_span, existsb_exists. exists (Span root (Origin addr 0) n r al).
+  split; [now left|apply word_covers; [exact Low|exact High|exact Positive|exact Right]].
 Qed.
 
 Lemma paired_rule md f p b s q n r al i rest live tail after a root addr cs side :
@@ -332,14 +368,8 @@ Proof.
     { left. cbn [Fuse.proven_access] in Access.
       destruct (name_eqb _ _) in Access; [|discriminate]. now injection Access as <-. }
     all: right; unfold proof_use in Checked; apply andb_true_iff in Checked as [Cover _].
-    all: unfold covered_access in Cover; cbn [Validate.raw_access access_size_align width_bytes] in Cover;
-      rewrite !andb_true_iff, !Z.leb_le in Cover;
-      destruct Cover as [[[[[Same Low] High] _] _] Right];
-      apply term_eqb_eq in Same; subst;
-      eapply word_operand; [exact Valid|exact Fn|exact Sub|exact Block|exact Inst|
-        reflexivity|exact Access|].
-    all: apply direct_span, existsb_exists; exists (Span root (Origin addr 0) n r al);
-      split; [now left|apply word_covers; [exact Low|exact High|lia|exact Right]].
+    all: eapply paired_data;
+      [exact Valid|exact Fn|exact Sub|exact Block|exact Inst|reflexivity|exact Cover|exact Access].
   - unfold after_check. intros c Here.
     apply in_map_iff in Here as (fa & <- & Present).
     apply evidence_after_incl in Present. destruct Present as [<-|Old]; [now left|].
@@ -363,7 +393,8 @@ Lemma consumer_fact p i q a :
   supported_inst p i -> Fuse.proven_access Fuse.Heap i q (at_pointer p) = Some a ->
   check_fact i = None.
 Proof.
-  intros Supported Access. destruct Supported as [d n r al o args origin Test| | |]; try reflexivity.
+  intros Supported Access. destruct Supported as [d n r al o args origin Test| |d k t off x Int| ]; try reflexivity.
+  2: now destruct k.
   rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate.
 Qed.
 
@@ -395,8 +426,8 @@ Proof.
     exists (FReused a), (pre ++ [i]). split; [now rewrite Body, <- app_assoc|].
     split; [exact Rule|]. split; [exact Keep|]. split.
     + rewrite history_same; [exact History|].
-      destruct (word_raw _ _ _ Supported Raw) as [(d & disp & a0 & ->)|(disp & val & a0 & ->)];
-        reflexivity.
+      destruct (word_raw _ _ _ Supported Raw) as [(d & k & t & disp & a0 & Int & ->)|(w & disp & val & a0 & Int & ->)];
+        [now destruct k|reflexivity].
     + destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ [] Raw) as [_ [Same _]].
       now rewrite Same.
   - rewrite (word_cons _ _ _ Supported) in Run.

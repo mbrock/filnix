@@ -118,8 +118,9 @@ Lemma receive_integer a code table rc n f p x :
   sequence_ok a code (rc_cx rc) table k (rstore_key rc "r8" (KTmp x)) [Some k] (Some k).
 Proof.
   intros [Active Layout] Param k.
-  pose proof (parameter_def _ _ _ Param) as Value.
-  destruct (scalar_home _ _ _ Layout _ Value) as [Home Full].
+  assert (Value : scalar f x) by (left; exact (parameter_def _ _ _ Param)).
+  pose proof (scalar_home _ _ _ Layout _ Value) as Home.
+  pose proof (scalar_input _ _ _ Layout _ Param) as Full.
   unfold usable_home in Home. cbn [rstore_key].
   destruct (nm_find x (rc_reg rc)) as [h|] eqn:Place.
   - rewrite Full. apply sequence_one; [exact I|]. intro pc.
