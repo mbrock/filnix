@@ -1,0 +1,73 @@
+Use the per-object allocator for syntax trees too. Fil-C collects the
+objects once the compiler drops its references to them.
+
+--- a/src/front/ast.h
++++ b/src/front/ast.h
+@@ -500,8 +500,5 @@
+ inline AstArena ast_arena;
+ inline void* ast_alloc(usize size, usize align) {
+-    usize p = (ast_arena.cur + align - 1) & ~(align - 1);
+-    if (p + size > ast_arena.end) return ast_arena.refill(size, align);
+-    ast_arena.cur = p + size;
+-    return reinterpret_cast<void*>(p);
++    return arena().alloc(size, align);
+ }
+ void release_ast();
+
+Fil-C can put address-taken locals on the heap. Measure the stack itself.
+Leave crash reporting to Fil-C, which does not support sigaltstack.
+
+--- a/src/support/common.h
++++ b/src/support/common.h
+@@ -4,2 +4,3 @@
+ #pragma once
++#include <stdfil.h>
+ #include <setjmp.h>
+@@ -214,6 +215,5 @@
+ [[noreturn]] void stack_overflow(SrcLoc loc);
+ [[gnu::always_inline]] inline bool stack_low() {
+-    char probe = 0;
+-    return reinterpret_cast<uptr>(&probe) < stack_floor;
++    return reinterpret_cast<uptr>(zstack_pointer()) < stack_floor;
+ }
+ void set_stack_floor(usize stack_size_left);
+--- a/src/support/support.cpp
++++ b/src/support/support.cpp
+@@ -135,5 +135,4 @@
+ void* pool_worker(void*) {
+     set_stack_floor(worker_stack);
+-    alternate_signal_stack();
+     Pool& p = pool();
+     std::unique_lock<Mutex> lock(p.mu);
+@@ -488,7 +487,6 @@
+ thread_local uptr stack_floor = 0;
+ void set_stack_floor(usize stack_size) {
+-    char probe = 0;
+     usize reserve = min(usize{4} << 20, stack_size / 2);
+-    uptr at = reinterpret_cast<uptr>(&probe);
++    uptr at = reinterpret_cast<uptr>(zstack_pointer());
+     stack_floor = stack_size > reserve && at > stack_size ? at - (stack_size - reserve) : 0;
+ }
+--- a/src/driver/main.cpp
++++ b/src/driver/main.cpp
+@@ -3555,5 +3555,5 @@
+ }
+ static void catch_crashes(const Vec<const char*>& inputs) {
+-#if !defined(__SANITIZE_ADDRESS__)
++#if !defined(__SANITIZE_ADDRESS__) && !defined(__FILC__)
+     String s = "ftlc: internal compiler error (signal ";
+     crash_at = s.size();
+
+The immediate and the callee share a union. An integer copy drops the
+callee's capability when the inliner clones a call.
+
+--- a/src/ir/cfg.cpp
++++ b/src/ir/cfg.cpp
+@@ -120,5 +120,6 @@
+     std::memcpy(static_cast<void*>(c), static_cast<const void*>(i), head);
+     c->dead = false;
+-    c->imm = i->imm;
++    if (i->op == Op::Call) c->callee = i->callee;
++    else c->imm = i->imm;
+     return c;
+ }

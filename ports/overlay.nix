@@ -16,6 +16,12 @@ let
 in
 portDSL.makeOverlay portList final prev
 // pkgs.lib.optionalAttrs prev.stdenv.hostPlatform.isFilc {
+  ftlc = (final.callPackage ../packages/ftlc.nix { }).overrideAttrs {
+    # The slab and arena allocators reconstruct pointers from integer addresses.
+    NIX_CFLAGS_COMPILE = "-DFTLC_SYSTEM_MALLOC -DFTLC_ASAN_ARENA";
+    patches = [ ./patch/ftlc.patch ];
+  };
+
   # libunwind's unwinder is hand-written assembly without SaRCAsm
   # annotations, and cannot follow Fil-C frames anyway. Packages that check
   # availability (GStreamer, strace, ...) then build without it.
