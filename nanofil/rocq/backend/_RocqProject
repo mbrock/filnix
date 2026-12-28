@@ -1072,4 +1072,6 @@ Amd64EmitSymbols.v
 Amd64EmitGraphLabels.v
 Amd64EmitObjectLabels.v
 Amd64EmitDataLabels.v
+Amd64EmitGlobals.v
+Amd64WordFile.v
 Extract.v
