@@ -35,7 +35,7 @@ Definition sample_linkage :=
   mkLinkage (fun name =>
     if String.eqb name buffer_origin then Some 12288
     else if String.eqb name (buffer_descriptor 16) then Some 12352
-    else None) (fun _ _ => None).
+    else None) (fun _ _ => None) no_stops.
 
 Definition sample_flags (_ _ : nat) : havoc := fun _ => false.
 

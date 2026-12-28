@@ -116,7 +116,7 @@ Definition exchange_runtime :=
     | ".Lexchange..chk.8.1.8" => Some 49216
     | _ => None
     end)
-    (fun name s => if String.eqb name cas_symbol then Some (boxed_exchange s) else None).
+    (fun name s => if String.eqb name cas_symbol then Some (boxed_exchange s) else None) no_stops.
 
 Definition run_exchange hs :=
   run_procedure exchange_runtime hs "pizlonatedFIP141521_exchange" exchange_code.

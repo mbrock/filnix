@@ -128,7 +128,7 @@ Proof. apply count_layout; reflexivity. Qed.
 
 Definition returning_poll :=
   mkLinkage (symbol_address count_linkage)
-    (fun name s => if String.eqb name poll_helper then Some s else None).
+    (fun name s => if String.eqb name poll_helper then Some s else None) no_stops.
 
 Definition poll_identity rt :=
   forall v t, call_helper rt poll_helper v = Some t -> t = v.

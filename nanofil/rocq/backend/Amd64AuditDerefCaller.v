@@ -193,7 +193,7 @@ Definition follow_runtime :=
     | ".Lfollow..chk.8.0.1" => Some 49216
     | ".Lfollow..chk.8.0.8" => Some 49248
     | _ => None
-    end) (fun _ _ => None).
+    end) (fun _ _ => None) no_stops.
 
 Lemma follow_contract form dead address hole :
   poll_contract follow_bounds (follow_world form dead address hole) follow_runtime /\

@@ -95,7 +95,7 @@ Definition write_runtime :=
          let b := write_at S64 (bytes call) dst (get_reg S64 RCX call) in
          let b := write_at S64 b shadow (get_reg S64 R8 call) in
          Some (set_bytes b (clobber_scratch call))
-       else call_helper pointer_runtime name call).
+       else call_helper pointer_runtime name call) no_stops.
 
 Definition run_write atomic :=
   run_flow write_runtime (fun _ _ => true) (write_segment atomic) (incoming_store atomic).

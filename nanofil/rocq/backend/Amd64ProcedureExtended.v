@@ -60,7 +60,7 @@ Definition extended_linkage :=
     | ".Lcopy_extended..chk.10.0.8" => Some 49408
     | ".Lcopy_extended..chk.10.1.8" => Some 49440
     | _ => None
-    end) (fun _ _ => None).
+    end) (fun _ _ => None) no_stops.
 
 (** ## The two objects
 

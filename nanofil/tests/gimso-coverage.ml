@@ -146,6 +146,21 @@ let candidates = ref []
 let selection inc (x, ok) =
   let f = x.fn and pl = x.lowered and rc = x.context in
   let tally kind = inc ((if ok then "accepted " else "excluded ") ^ kind) in
+  if emitted x = [] then (
+    let kind = match x.action0 with
+      | Entry -> "entry" | PrivateEntry -> "private entry" | BlockEntry _ -> "block entry"
+      | Instruction (_, _, _, op) -> family ignore rc op
+      | Terminator (_, {eb_jump = EJumpPlain (PJump (JGoto _)); _}) -> "goto"
+      | Terminator _ -> "other terminator" in
+    inc ("zero lines: " ^ kind);
+    if ok then inc ("accepted zero lines: " ^ kind));
+  (match x.action0 with
+   | Instruction (_, _, _, EPlain (_, PInst (FPlain (Let (d, ((W | L) as k), Copy, [src]))))) when not ok ->
+       if not (has_temp x d k) then inc "copy: destination class";
+       if not (writes_reg x d || spilled x d) then inc "copy: destination home";
+       if not (word_input x k src) then inc "copy: source";
+       if not (plain_lines x) then inc (if emitted x = [] then "copy: erased" else "copy: line shape")
+   | _ -> ());
   let frame add =
     if rc.rc_saves <> [] then add "callee saves";
     if rc.rc_framed then add "linked frame";
@@ -396,7 +411,7 @@ let () =
   let row k = Printf.printf "%-32s" k;
     List.iter (fun t -> Printf.printf " %10d" (count t k)) sets; print_newline () in
   print_endline "Steppable counts instruction rules, assuming mapped operands and linked data.";
-  print_endline "Reporters halt. Other external calls require a named audit contract.";
+  print_endline "Reporters halt. Named audit and selection helpers can return or stop under their contracts.";
   print_endline "The runtime and any helpers rows assume additional contracts for those calls.";
   print_endline "Complete functions include getters and generic entries, regardless of reachability.";
   Printf.printf "%-32s %10s %10s %10s %10s %10s %10s\n" "" "corpus" "hello" "zlib" "Lua" "SQLite" "total";
@@ -429,6 +444,8 @@ let () =
       assert (List.fold_left (fun n k -> n + count t k) 0 keys = count t key)) sets) expected in
   print_endline "\nA rejected site can fail several guards. Argument rows distinguish any stack use from registers alone.";
   histogram "entry: " None; histogram "return: " None;
+  histogram "copy: " None;
+  List.iter (fun key -> row key; row ("accepted " ^ key)) (ranked "zero lines: " total);
   print_endline "\nSelection by instruction family:";
   List.iter (fun k -> sites k) (List.sort_uniq compare (List.concat_map (fun prefix ->
     List.map (fun k -> String.sub k (String.length prefix) (String.length k - String.length prefix))
@@ -447,7 +464,7 @@ let () =
   List.iter row (ranked "reject " total);
   List.iter row (ranked "no rule " total);
   List.iter row (top "blocked " total);
-  print_endline "\nCalls outside the named audit contracts (distinct names per class):";
+  print_endline "\nReporters and calls outside the named contracts (distinct names per class):";
   List.iter (fun kind ->
     List.iter (fun t ->
       let keys = ranked (kind ^ ": ") t in

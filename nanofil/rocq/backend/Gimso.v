@@ -286,15 +286,20 @@ Definition ir_outcome environment call why state :=
   | InvalidOpcode => exists m, ir_finishes environment call Unreachable m
   | DivisionFault => False
   | Reporter reason => exists m, ir_finishes environment call (Semantics.Trap reason) m
+  | RuntimeStop _ stop => exists m reason, ir_finishes environment call (Semantics.Trap reason) m /\
+      runtime_trap m state stop reason
   end.
 
-(** Every stop from a prepared call must represent an outcome of that
-    call in the IR unless the processor ran out of stack or faulted on division. *)
+(** The IR has no processor faults or limits on runtime storage.
+    It also lacks exits from callbacks. Apart from division faults,
+    stack overflow, runtime memory exhaustion, requests above the heap's
+    maximum alignment and callback exits,
+    every machine stop must match an outcome of the IR call. *)
 Definition preserves_outcomes program assembly :=
   forall runtime (addrs : line_addresses runtime assembly) environment call why state,
     honest runtime -> environment_of program environment -> prepared program addrs call ->
     amd64_stops addrs call why state ->
-    ir_outcome environment call why state \/ processor_exception why.
+    ir_outcome environment call why state \/ processor_exception why \/ runtime_exception why state.
 
 Theorem partial_correctness : forall program assembly,
   validated program -> covered program -> compiles_to_amd64 program assembly ->
@@ -316,13 +321,16 @@ Proof.
     destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 Module) Member Start last
       (rt_trans _ _ _ _ _ Prefix Tail)) as (ir & Reach & (_ & _ & Mem & _) & Final).
     exists fr, fuel, ir. repeat split; try assumption. exact (Final _ Done). }
-  destruct why as [reason| | |reason].
-  - destruct reason; [| |right; left; reflexivity].
+  destruct why as [reason| | |reason|name stop].
+  - destruct reason; [| |right; left; left; reflexivity].
     all: destruct Ended as (last & o & Tail & Done & Exit & Result).
     all: left; exists o, (lc_mem last); split; [exact (Finish _ _ Tail Done)|now split].
   - destruct Ended as (last & Tail & Done). left. exists (lc_mem last). exact (Finish _ _ Tail Done).
-  - right. right. reflexivity.
+  - right. left. right. reflexivity.
   - destruct Ended as (last & Tail & Done). left. exists (lc_mem last). exact (Finish _ _ Tail Done).
+  - destruct Ended as [Exempt|(last & reason & Tail & Done & Match)].
+    + right. right. exact Exempt.
+    + left. exists (lc_mem last), reason. split; [exact (Finish _ _ Tail Done)|exact Match].
 Qed.
 
 End Gimso.

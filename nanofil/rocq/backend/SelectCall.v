@@ -596,7 +596,8 @@ Proof.
     + destruct (accessible _ _ _); [|discriminate]. destruct (line_at _ _).
       * unfold enter_local. destruct (_ && _); discriminate.
       * destruct (external_at _ _) as [name|]; [|discriminate]. destruct (reporter_reason name); [discriminate|].
-        cbn [procedure_step ins0 plt]. destruct (String.eqb _ _); [|destruct (call_helper _ _ _)]; discriminate.
+        destruct (String.eqb _ _); [discriminate|]. unfold helper_result.
+        destruct (call_helper _ _ _); [discriminate|]. unfold runtime_stop. destruct (helper_stop _ _ _); discriminate.
     + discriminate.
     + destruct (Amd64Step.step _ _ _); discriminate.
     + discriminate.
@@ -612,8 +613,9 @@ Proof.
         | context [option_map _ ?o] => destruct o; cbn [option_map] in Step
         | context [match Amd64Step.step ?h ?i ?s with _ => _ end] => destruct (Amd64Step.step h i s)
         end; discriminate.
-      * unfold processor_fault. destruct (audit_decode line) as [i|]; [destruct i|]; try discriminate.
-        destruct (Amd64Step.step _ _ _) as [|fault]; [|destruct fault]; discriminate.
+      * unfold procedure_failure. rewrite D. destruct o; try discriminate.
+        -- destruct (Amd64Step.step _ _ _) as [|fault]; [|destruct fault]; discriminate.
+        -- unfold runtime_stop. destruct (helper_stop _ _ _); discriminate.
 Qed.
 
 Theorem nested_fragment md outer inner cs entry links {rt code} (a : addresses rt code) ge lo post lines pc l u resume :
@@ -633,7 +635,7 @@ Proof.
     + destruct Step as (next & Path & [[-> More]|Exit]); exists next; split; try assumption.
       * left. split; [reflexivity|now apply IH].
       * now right.
-    + destruct why as [[addr| |]| | |]; try exact Step.
+    + destruct why as [[addr| |]| | | |]; try exact Step.
       destruct Step as (last & outcome & _ & _ & _ & _ & Eq & _).
       pose proof (returned_outside _ _ _ _ _ _ _ _ Decode (fun E => Check _ (or_introl eq_refl) (eq_trans Decode (f_equal Some E))) Run) as Outside.
       unfold caller_pc in Local. congruence.

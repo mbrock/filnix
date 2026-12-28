@@ -98,7 +98,7 @@ Local Definition old_flags f :=
 
 Local Definition computes h l x expected (P : machine -> Prop) :=
   let s := mkMachine (fun _ => x) old_flags (fun _ => 0) (fun _ => false) in
-  match procedure_step (mkLinkage (fun _ => None) (fun _ _ => None)) h l s with
+  match procedure_step no_helpers h l s with
   | Some (Continue None,t) => get_reg S64 RAX t = expected /\ P t
   | _ => False
   end.

@@ -42,7 +42,7 @@ Definition runtime :=
   mkLinkage (fun symbol =>
     if String.eqb symbol ".Lfib..origin_c" then Some 16384
     else if String.eqb symbol ".Lsum..origin_c" then Some 16448
-    else None) (fun _ _ => None).
+    else None) (fun _ _ => None) no_stops.
 
 Definition link pc := 24576 + Z.of_nat pc.
 

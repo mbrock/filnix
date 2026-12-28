@@ -37,7 +37,7 @@ Definition relay_names name :=
   else letter_names name.
 
 Definition relay_runtime :=
-  mkLinkage relay_names (fun name v => if String.eqb name poll_helper then Some v else None).
+  mkLinkage relay_names (fun name v => if String.eqb name poll_helper then Some v else None) no_stops.
 
 Lemma letters_caller count p slow :
   relay_caller (letters count p slow 0) relay_runtime.

@@ -9,6 +9,7 @@
     in execution order. Each call records the state just before it. *)
 
 From Stdlib Require Import String Ascii ZArith List Bool Lia.
+From Nanofil Require Memory.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks.
 Import ListNotations.
@@ -22,15 +23,22 @@ Local Open Scope Z_scope.
     of the runtime helpers. We take both as inputs so that a proof must
     state what it needs from a helper, including what survives a call. *)
 
-(** The linker resolves a symbol to its address. A helper takes the
-    machine at the call site and returns the state after the call.
-    A missing symbol or a call that does not return gives no result. *)
+(** A helper can stop the program instead of returning to the caller.
+    A failed check records the lower word and, when available, the IR
+    diagnosis. A missing diagnosis denotes a pointer to freed storage. *)
+Inductive stop_reason := Exhausted | SizePanic | AlignmentPanic | BeginOverflow
+| FailedCheck (lower : Z) (diagnostic : option Memory.reason) | CallbackExit.
+
+(** The file runner consults [helper_stop] only when [call_helper]
+    has no successor. A missing contract supplies neither result. *)
 Record linkage := mkLinkage {
   symbol_address : string -> option Z;
-  call_helper : string -> machine -> option machine
+  call_helper : string -> machine -> option machine;
+  helper_stop : string -> machine -> option stop_reason
 }.
 
-Definition no_helpers := mkLinkage (fun _ => None) (fun _ _ => None).
+Definition no_stops (_ : string) (_ : machine) : option stop_reason := None.
+Definition no_helpers := mkLinkage (fun _ => None) (fun _ _ => None) no_stops.
 Definition calls := list (string * machine).
 Definition flow_result := option (option string * machine * calls).
 

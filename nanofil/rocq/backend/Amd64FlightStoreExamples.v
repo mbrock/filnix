@@ -78,7 +78,7 @@ Definition second_runtime :=
          let shadow := read_at S64 (bytes call) (base - 8) + (dst - base) in
          let s := set_reg S64 RAX (read_at S64 (bytes call) dst) (clobber_scratch call) in
          Some (set_reg S64 RDX (read_at S64 (bytes call) shadow) s)
-       else call_helper write_runtime name call).
+       else call_helper write_runtime name call) no_stops.
 
 Definition run_second f atomic p :=
   match allocated_function f with

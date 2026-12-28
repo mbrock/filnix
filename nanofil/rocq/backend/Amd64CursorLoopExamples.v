@@ -89,7 +89,7 @@ Definition three_linkage :=
     else if String.eqb label ".Lread_repeat..origin_n" then Some 12352
     else if String.eqb label ".Lread_repeat..chk.8.1.1" then Some 12416
     else None)
-    (fun name v => if String.eqb name poll_helper then Some (change_byte v) else None).
+    (fun name v => if String.eqb name poll_helper then Some (change_byte v) else None) no_stops.
 
 Lemma three_helper slow p :
   poll_contract repeat_byte_bounds (three_world slow p) three_linkage /\

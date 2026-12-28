@@ -44,7 +44,7 @@ Definition difference_world x y :=
     (mkMem (fun _ => 0) [] (fun _ => CNone))
     (fun _ => false) (fun _ => CNone).
 
-Definition difference_linkage := mkLinkage (fun _ => None) (fun _ _ => None).
+Definition difference_linkage := no_helpers.
 
 Lemma difference_layout x y : well_placed difference_bounds (difference_world x y).
 Proof.

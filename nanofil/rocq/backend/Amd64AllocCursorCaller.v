@@ -63,7 +63,7 @@ Definition widths_runtime :=
     if String.eqb name ".Lwidths..origin_c" then Some 12288 else None)
     (fun name v =>
       if String.eqb name alloc_plain && (get_reg S64 RSI v =? 16)
-      then Some (new_block v) else None).
+      then Some (new_block v) else None) no_stops.
 
 Lemma widths_poll a w : poll_contract a w widths_runtime.
 Proof. intros v t Thread Call. discriminate. Qed.

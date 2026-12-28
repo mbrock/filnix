@@ -175,7 +175,7 @@ Definition write_clobber v :=
 
 Definition write_linkage :=
   mkLinkage (fun label => if String.eqb label marking_symbol then Some 28672 else Some 49152)
-    (fun name v => if String.eqb name barrier_helper then Some (write_clobber v) else None).
+    (fun name v => if String.eqb name barrier_helper then Some (write_clobber v) else None) no_stops.
 
 Lemma marking_separate dst src mark hole x :
   28672 <= x < 28676 -> ~shadow_byte (write_world dst src mark hole) write_storage x.

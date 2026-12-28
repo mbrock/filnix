@@ -40,7 +40,7 @@ Definition count_linkage :=
     if String.eqb name ".Lcount_down..origin_c" then Some 12288
     else if String.eqb name ".Lcount_down..origin_n" then Some 12320
     else if String.eqb name ".Lcount_down..chk.8.1.1" then Some 12352
-    else None) (fun _ _ => None).
+    else None) (fun _ _ => None) no_stops.
 Definition count_run fuel hs p :=
   run_loop fuel count_linkage hs count_entry count_code (read_back_machine p 2048).
 

@@ -87,7 +87,7 @@ Definition trip_runtime :=
     | ".Lround_trip..chk.8.0.8" => Some 49248
     | ".Lround_trip..chk.8.0.1" => Some 49280
     | _ => symbol_address pointer_runtime name
-    end) (call_helper pointer_runtime).
+    end) (call_helper pointer_runtime) (helper_stop pointer_runtime).
 
 Definition run_trip hs s :=
   run_procedure trip_runtime hs "pizlonatedFIP141514_round_trip" trip_code s.

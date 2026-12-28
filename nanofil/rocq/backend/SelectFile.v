@@ -5,10 +5,36 @@
 
 From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure
+From Backend Require SelectFootprint.
+From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation SelectTerms Amd64File.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+(** On x86-64, filc_runtime.h:4029 limits allocation alignment to half
+    a heap chunk, or 262144 bytes. [Validate.alloc_align] caps [Alloc]
+    at 4096 bytes, so a correctly lowered validated allocation cannot
+    exceed this limit. The IR semantics impose no stack limit at function
+    entry and have no callback exit. Allocation produces [Fresh],
+    whereas [final] requires [Done]. Only the separate runner reports
+    [OutOfMemory] when its allocator refuses a request. *)
+Definition runtime_exception why v :=
+  match why with
+  | RuntimeStop _ (Exhausted | BeginOverflow | CallbackExit) => True
+  | RuntimeStop _ AlignmentPanic => 262144 < get_reg S64 RDX v
+  | _ => False
+  end.
+
+(** A check can report a freed pointer after the collector redirects
+    its [[lower]]. The IR still sees the original object. *)
+Definition runtime_trap m v (stop : stop_reason) (why : Memory.reason) :=
+  match stop with
+  | SizePanic => why = TooBig
+  | AlignmentPanic => why = Misaligned
+  | FailedCheck lw diagnostic => exists ro c, SelectFootprint.trap_matches m ro v lw c why
+      (match diagnostic with Some r => SelectFootprint.Classified r | None => SelectFootprint.PointerToFree end)
+  | _ => False
+  end.
 
 Section File.
 Context (ready : function_call -> Prop)
@@ -37,6 +63,9 @@ Definition finished s l why v :=
   | Procedure StackOverflow | DivisionFault => True
   | InvalidOpcode => exists last, lreachable ge lo l last /\ lfinal ge lo last Unreachable
   | Reporter reason => exists last, lreachable ge lo l last /\ lfinal ge lo last (Semantics.Trap reason)
+  | RuntimeStop name stop => runtime_exception (RuntimeStop name stop) v \/
+      exists last reason, lreachable ge lo l last /\ lfinal ge lo last (Semantics.Trap reason) /\
+        runtime_trap (lc_mem last) v stop reason
   | Procedure reason => exists last o, lreachable ge lo l last /\ lfinal ge lo last o /\
       same_exit reason o /\ result s reason v o (lc_mem last)
   end.
@@ -50,7 +79,7 @@ Record selected : Type := {
       sel_rep s (mkLConfig (placed fr st) [] (call_memory s) fuel) pc (call_machine s);
   sel_label : forall s l pc u name,
     sel_rep s l pc u -> nth_error code pc = Some (Label (LSym name)) ->
-    sel_rep s l (S pc) u;
+    exists next, lreachable ge lo l next /\ sel_rep s next (S pc) u;
   sel_step : forall s l tick pc u op suffix args v next,
     sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
     file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Go next,v) ->
@@ -78,7 +107,8 @@ Proof.
     exists fr, st, fuel, (mkLConfig (placed fr st) [] (call_memory s) fuel).
     repeat split; try assumption. apply rt_refl.
   - destruct IHPath as (fr & st & fuel & l & F & N & L & Reach & R).
-    exists fr, st, fuel, l. repeat split; try assumption. eapply sel_label; eassumption.
+    destruct (sel_label sel _ _ _ _ _ R H) as (next & More & Rep).
+    exists fr, st, fuel, next. repeat split; try assumption. eapply rt_trans; eassumption.
   - destruct IHPath as (fr & st & fuel & l & F & N & L & Reach & R).
     destruct (sel_step sel _ _ _ _ _ _ _ _ _ _ R H H0) as (l' & More & R').
     exists fr, st, fuel, l'. repeat split; try assumption. eapply rt_trans; eassumption.
@@ -94,8 +124,8 @@ Context (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine ->
 Local Unset Elimination Schemes.
 Inductive segment (s : function_call) : bool -> lconfig -> nat -> machine -> Prop :=
 | leaf l pc u : rep s l pc u -> segment s true l pc u
-| skip_label l pc u name : nth_error code pc = Some (Label (LSym name)) ->
-    segment s (cut (S pc)) l (S pc) u -> segment s false l pc u
+| cross_label l next pc u name : nth_error code pc = Some (Label (LSym name)) ->
+    lreachable ge lo l next -> segment s (cut (S pc)) next (S pc) u -> segment s false l pc u
 | execute l pc u op suffix args : nth_error code pc = Some (Ins op suffix args) ->
     permitted s l u (Ins op suffix args) ->
     (forall tick next v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Go next,v) ->
@@ -104,6 +134,12 @@ Inductive segment (s : function_call) : bool -> lconfig -> nat -> machine -> Pro
       finished s l why v) ->
     (forall tick, exists act v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (act,v)) ->
     segment s false l pc u.
+
+(** A label can stand for a jump that the compiler erased. When no
+    IR step is needed, the located configuration stays the same. *)
+Lemma skip_label s l pc u name : nth_error code pc = Some (Label (LSym name)) ->
+  segment s (cut (S pc)) l (S pc) u -> segment s false l pc u.
+Proof. intros At Tail. eapply cross_label; [exact At|apply rt_refl|exact Tail]. Qed.
 
 (** A local proof can compute the step once for both continuations. *)
 Lemma line_rule s l pc u op suffix args : nth_error code pc = Some (Ins op suffix args) ->
@@ -144,7 +180,8 @@ Proof.
   - intros s pc Ready At.
     destruct (entry_proof _ _ Ready At) as (fr & st & fuel & F & N & L & C & R).
     exists fr, st, fuel. repeat split; try assumption. now apply local_proofs.
-  - intros s l pc u name T At. inversion T; subst; try congruence. now apply restart.
+  - intros s l pc u name T At. inversion T as [|i next j v n Here Reach Tail|]; subst; try congruence.
+    exists next. split; [exact Reach|now apply restart].
   - intros s l tick pc u op suffix args v next T At GoTo.
     inversion T as [| |a i t o z xs Here Access Step End Progress]; subst; try congruence.
     rewrite At in Here. injection Here as <- <- <-.

@@ -53,7 +53,7 @@ Definition pointer_world split p :=
   World (pointer_machine split p) half_memory writable_objects
     (fun r => if gpr_eqb r (root_for split) then Obj 8192 else CNone).
 
-Definition pointer_linkage := mkLinkage (fun _ => Some 49152) (fun _ _ => None).
+Definition pointer_linkage := mkLinkage (fun _ => Some 49152) (fun _ _ => None) no_stops.
 Definition pointer_flags : nat -> nat -> havoc := fun _ _ _ => false.
 
 Lemma actual_arguments split p :

@@ -78,7 +78,7 @@ func(follow, export, l, [param(p, tmp(v0))], [
 ".
 
 Definition pair_area := StackArea 3800 4112 72.
-Definition pair_rt := mkLinkage (fun label => Some 12288) (fun _ _ => None).
+Definition pair_rt := mkLinkage (fun label => Some 12288) (fun _ _ => None) no_stops.
 Definition pair_link pc := 24576 + Z.of_nat pc.
 Definition pair_flags : havoc := fun _ => false.
 

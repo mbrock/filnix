@@ -63,7 +63,7 @@ Definition range_symbol name :=
   else if String.eqb name ".Lnarrow..chk.8.0.1" then Some 16576
   else None.
 
-Definition range_runtime := mkLinkage range_symbol (fun _ _ => None).
+Definition range_runtime := mkLinkage range_symbol (fun _ _ => None) no_stops.
 Definition range_link pc := 24576 + Z.of_nat pc.
 
 Lemma range_object offset old b obj :

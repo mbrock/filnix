@@ -38,7 +38,7 @@ Definition byte_linkage :=
   mkLinkage (fun name =>
     if String.eqb name ".Lread_byte..origin_c" then Some 12288
     else if String.eqb name ".Lread_byte..chk.8.1.1" then Some 12352
-    else None) (fun _ _ => None).
+    else None) (fun _ _ => None) no_stops.
 
 Definition byte_machine data p :=
   let s := read_back_machine p 2048 in

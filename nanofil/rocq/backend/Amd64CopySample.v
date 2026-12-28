@@ -114,7 +114,7 @@ Definition poll_letters (edit : bool) v :=
 
 Definition letter_runtime edit :=
   mkLinkage letter_names (fun name v =>
-    if String.eqb name poll_helper then Some (poll_letters edit v) else None).
+    if String.eqb name poll_helper then Some (poll_letters edit v) else None) no_stops.
 
 Lemma letters_linked edit : copy_linked (letter_runtime edit).
 Proof. now exists 12288. Qed.

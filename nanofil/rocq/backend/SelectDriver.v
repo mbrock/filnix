@@ -306,9 +306,9 @@ Lemma reached_segment {rt code} (a : addresses rt code) hs ge lo cut state c sto
   segment owned result a hs ge lo cut (fun c l pc u => state c l pc u /\ amd64_reaches a c pc u) c stop l pc u.
 Proof.
   revert stop l pc u. fix IH 5. intros stop l pc u Tree.
-  destruct Tree as [l pc u R|l pc u name At Tail|l pc u op suf args At Permit Next Halt Progress]; intro Reach.
+  destruct Tree as [l pc u R|l next pc u name At Path Tail|l pc u op suf args At Permit Next Halt Progress]; intro Reach.
   - apply leaf. now split.
-  - eapply skip_label; [exact At|]. apply (IH _ _ _ _ Tail). destruct Reach as (flags & tick & Run).
+  - eapply cross_label; [exact At|exact Path|]. apply (IH _ _ _ _ Tail). destruct Reach as (flags & tick & Run).
     exists flags,tick. eapply at_label; eassumption.
   - eapply execute; [exact At|exact Permit| |exact Halt|exact Progress].
     intros tick j v Step. destruct (Next tick j v Step) as (next & Path & More).

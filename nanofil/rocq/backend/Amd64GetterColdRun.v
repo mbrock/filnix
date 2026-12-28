@@ -40,7 +40,7 @@ Definition cold_runtime (publish : bool) :=
          Some (set_reg S64 RAX (if publish then 1 else 0) v)
        else if String.eqb name end_name && (get_reg S64 RDI v =? 6144) &&
                (get_reg S64 RSP v + 16 <=? 12288)
-            then Some (publish_words v) else None).
+            then Some (publish_words v) else None) no_stops.
 
 Lemma cold_model_frame publish name v t :
   call_helper (cold_runtime publish) name v = Some t -> helper_frame v t.

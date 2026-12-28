@@ -335,10 +335,11 @@ Definition reporter name := In name ["filc_optimized_stack_access_check_fail"; "
     Atomic loads, stores and CAS need tagged boxes because [shadow_word]
     assumes even lowers. TLS allocation needs the thread's root vector.
     Jump buffers need saved frame identities and a second return rule. *)
-Definition partial name := In name ["filc_allocate_thread_local"; "filc_allocate_thread_local_with_ptrs";
+Definition partial_helpers := ["filc_allocate_thread_local"; "filc_allocate_thread_local_with_ptrs";
   "filc_jmp_buf_recreate"; "_setjmp"; "filc_load_ptr_atomic_with_manual_tracking_outline";
   "filc_store_ptr_atomic_outline"; "filc_strong_cas_ptr_with_manual_tracking";
   "filc_defer_or_run_global_ctor"; "filc_run_global_dtor"].
+Definition partial name := In name partial_helpers.
 
 Record honest (rt : Amd64Flow.linkage) : Prop := {
   start_ok : contract rt (valid_call w) begin_name (fun v t =>
@@ -402,6 +403,12 @@ Definition private_change s v t := forall a,
   ~ (limit s - 16 <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
   bytes t a = bytes v a /\ mapped t a = mapped v a.
 
+Definition site_helpers := [begin_name; end_name; poll_helper;
+  "filc_promote_args_to_heap"; "filc_execute_constant_relocations";
+  "filc_get_next_ptr_bytes_for_va_arg"; "filc_prepare_to_return_with_data";
+  "filc_thread_ensure_cc_outline_buffer_slow"; "filc_object_ensure_aux_ptr_outline";
+  "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"].
+
 (** An aligned stack alone cannot authorize an arbitrary call. We
     require an actual external call in this file, reached from this
     entry. Selection still owes the operands and roots of each effect. *)
@@ -409,11 +416,7 @@ Definition site s name v :=
   limit s <= stack v <= stack s /\ stack v mod 16 = 0 /\
   (reg64_at v RDI = tls s \/ reporter name \/
    In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
-  (reporter name \/ partial name \/ In name [begin_name; end_name; poll_helper;
-    "filc_promote_args_to_heap"; "filc_execute_constant_relocations";
-    "filc_get_next_ptr_bytes_for_va_arg"; "filc_prepare_to_return_with_data";
-    "filc_thread_ensure_cc_outline_buffer_slow"; "filc_object_ensure_aux_ptr_outline";
-    "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"]).
+  (reporter name \/ partial name \/ In name site_helpers).
 
 (** This entry condition describes an initial call. [FileCall.ready]
     requires the complete heap. After a collection a caller may have
@@ -488,7 +491,7 @@ Definition arena_link := mkLinkage (fun _ => None) (fun name v =>
   if String.eqb name "filc_allocate" then reserve v else
   if String.eqb name "filc_allocate_with_alignment" then
     if reg64_at v RDX =? 16 then reserve v else None
-  else None).
+  else None) (fun _ _ => None).
 
 Lemma arena_slot v m b : arena_history v m -> slot_base b ->
   header_at (set_reg S64 RCX b v) b (slot_object b) false /\

@@ -244,7 +244,7 @@ Proof. intros Lower Emit. unfold emitted_byte_code. rewrite Lower, Emit. reflexi
     example. The procedure must return without calling a helper. *)
 Definition byte_executes hs code :=
   let entry := "pizlonatedFIP1066_read_byte" in
-  let rt := mkLinkage (fun _ => None) (fun _ _ => None) in
+  let rt := no_helpers in
   let start := read_back_machine 8192 2048 in
   nth_error code 27 = Some (ins "mov" "q" [OImm (ELit (LInt 305419896));mem 0 "rax"]) /\
   nth_error code 30 = Some (ins "lea" "q" [mem 3 "r10";reg "rax"]) /\

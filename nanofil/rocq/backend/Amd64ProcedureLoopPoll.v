@@ -54,7 +54,7 @@ Qed.
 Definition poll_linkage :=
   mkLinkage (symbol_address count_linkage)
     (fun name s => if String.eqb name poll_helper && accessible S8 8190 s
-                   then Some (protect s) else None).
+                   then Some (protect s) else None) no_stops.
 
 Definition run_protected hs n :=
   run_loop 63 poll_linkage hs repeat_entry repeat_code (requested n).

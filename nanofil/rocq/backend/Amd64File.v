@@ -38,7 +38,7 @@ Arguments line_at {_ _} _ _.
 Arguments external_at {_ _} _ _.
 
 Inductive file_exit := Procedure (why : procedure_exit) | InvalidOpcode | DivisionFault
-| Reporter (reason : Memory.reason).
+| Reporter (reason : Memory.reason) | RuntimeStop (name : string) (why : stop_reason).
 Inductive action := Go (pc : nat) | Halt (why : file_exit).
 
 (** The generic entry and its caller report short argument and result
@@ -73,11 +73,24 @@ Definition advance_file code pc (r : option (procedure_action * machine)) :=
   | None => None
   end.
 
+(** A missing return can mean that the helper stopped the program or
+    that the linkage has no rule for this call. Only the former gives
+    the machine a terminal step. *)
+Definition runtime_stop rt name s :=
+  option_map (fun why => (Halt (RuntimeStop name why),s)) (helper_stop rt name s).
+
+Definition helper_result rt pc name s :=
+  match call_helper rt name s with
+  | Some v => Some (Go (S pc),v)
+  | None => runtime_stop rt name s
+  end.
+
 (** The procedure runner reports no successor for both a processor
-    exception and an unsupported instruction. Only an explicit trap or
-    a divide error in the arithmetic model justifies a processor halt. *)
-Definition processor_fault h l s : option (action * machine) :=
+    exception and an unsupported instruction. We recognize a runtime
+    stop only at a call for which the procedure found no return. *)
+Definition procedure_failure rt h l s : option (action * machine) :=
   match audit_decode l with
+  | Some (Invoke name) => runtime_stop rt name s
   | Some Trap => Some (Halt InvalidOpcode,s)
   | Some (Ordinary i) =>
       match step h i s with
@@ -238,7 +251,9 @@ Definition extra_step h pc op s : option (action * machine) :=
             | Some name =>
                 match reporter_reason name with
                 | Some why => Some (Halt (Reporter why),s)
-                | None => advance_file code pc (procedure_step rt h (ins0 "call" [plt name]) s)
+                | None => if String.eqb name "filc_optimized_access_check_fail"
+                          then Some (Halt (Procedure AccessFailure),s)
+                          else helper_result rt pc name s
                 end
             | None => None
             end
@@ -267,7 +282,7 @@ Definition file_step (h : havoc) (pc : nat) (l : line) (s : machine) : option (a
         end
       else match r with
            | Some _ => advance_file code pc r
-           | None => processor_fault h l s
+           | None => procedure_failure rt h (helper_form l) s
            end
     end
   end.
@@ -276,7 +291,7 @@ Definition file_step (h : havoc) (pc : nat) (l : line) (s : machine) : option (a
     local calls and returns, we can reuse its instruction proof. *)
 Lemma ordinary_step h pc l s : local_call code l = None -> is_ret l = false ->
   extra_decode l = None ->
-  (procedure_step rt h (helper_form l) s = None -> processor_fault h l s = None) ->
+  (procedure_step rt h (helper_form l) s = None -> procedure_failure rt h (helper_form l) s = None) ->
   file_step h pc l s = advance_file code pc (procedure_step rt h (helper_form l) s).
 Proof.
   intros Call Ret Extra NoFault. unfold file_step. rewrite Call, Extra, Ret.
@@ -292,7 +307,7 @@ Proof.
   intro Zero. unfold file_step, ins. cbn [local_call helper_form is_ret extra_decode].
   rewrite (audit_decode_sound rt h (Ins "div" (Some "q") [reg "rcx"])
     (Ordinary (IDivide false S64 RCX)) s eq_refl).
-  unfold processor_fault.
+  unfold procedure_failure.
   change (audit_decode (Ins "div" (Some "q") [reg "rcx"])) with (Some (Ordinary (IDivide false S64 RCX))).
   cbn [audit_step step]. rewrite Zero. reflexivity.
 Qed.
@@ -469,14 +484,31 @@ Lemma indirect_external {rt code} (addrs : addresses rt code) h pc l a s name :
     match reporter_reason name with
     | Some why => Some (Halt (Reporter why),s)
     | None => if String.eqb name "filc_optimized_access_check_fail" then Some (Halt (Procedure AccessFailure),s)
-              else option_map (fun v => (Go (S pc),v)) (call_helper rt name s)
+              else helper_result rt pc name s
     end.
 Proof.
   intros D p target Read Outside Link. rewrite (extra_decoded addrs h pc l _ s D).
-  cbn [extra_step]. fold p target. rewrite Read, Outside, Link. cbn [procedure_step ins0 plt].
-  destruct (reporter_reason name); [reflexivity|].
-  destruct (String.eqb name "filc_optimized_access_check_fail"); [reflexivity|].
-  destruct (call_helper rt name s); reflexivity.
+  cbn [extra_step]. fold p target. now rewrite Read, Outside, Link.
+Qed.
+
+Lemma external_plt {rt code} (addrs : addresses rt code) h pc name s :
+  label_pc code name = None -> name <> "filc_optimized_access_check_fail" ->
+  file_step addrs h pc (ins0 "call" [plt name]) s =
+    match reporter_reason name with
+    | Some why => Some (Halt (Reporter why),s)
+    | None => helper_result rt pc name s
+    end.
+Proof.
+  intros Outside Other. unfold file_step. cbn [ins0 local_call helper_form plt extra_decode is_ret].
+  destruct (reporter_reason name); [now rewrite Outside|].
+  rewrite Outside, (procedure_helper rt h name s Other).
+  unfold helper_result. destruct (call_helper rt name s); [reflexivity|].
+  apply String.eqb_neq in Other.
+  change (procedure_failure rt h (ins0 "call" [plt name]) s = runtime_stop rt name s).
+  unfold procedure_failure.
+  change (audit_decode (ins0 "call" [plt name])) with
+    (Some (if String.eqb name "filc_optimized_access_check_fail" then Fail else Invoke name)).
+  now rewrite Other.
 Qed.
 
 Lemma external_symbol {rt code} (addrs : addresses rt code) h pc name s :
@@ -484,14 +516,9 @@ Lemma external_symbol {rt code} (addrs : addresses rt code) h pc name s :
   file_step addrs h pc (ins0 "call" [sym name]) s =
     match reporter_reason name with
     | Some why => Some (Halt (Reporter why),s)
-    | None => option_map (fun v => (Go (S pc),v)) (call_helper rt name s)
+    | None => helper_result rt pc name s
     end.
-Proof.
-  intros Outside Other. unfold file_step. cbn [ins0 sym local_call helper_form plt extra_decode is_ret].
-  destruct (reporter_reason name); [now rewrite Outside|].
-  rewrite Outside, (procedure_helper rt h name s Other).
-  destruct (call_helper rt name s); reflexivity.
-Qed.
+Proof. apply (external_plt addrs h pc name s). Qed.
 
 Lemma reporter_stop {rt code} (addrs : addresses rt code) h pc l why s :
   file_decode code l = Some (Extra (Report why)) ->
@@ -556,10 +583,12 @@ Proof.
       * eapply changed_word. exact Changed.
     + destruct (external_at _ _) as [name|] eqn:Link; [|discriminate].
       destruct (reporter_reason name); [intros E; inversion E; subst; now intros H|].
-      cbn [procedure_step ins0 plt]. destruct (String.eqb _ _).
+      destruct (String.eqb _ _).
       * intros E. inversion E. subst. now intros H.
-      * destruct (call_helper _ _ _) eqn:Call; [|discriminate]. intros E. inversion E. subst.
-        intros _. right. exists a, name. split; [reflexivity|]. now split.
+      * unfold helper_result. destruct (call_helper _ _ _) eqn:Call.
+        -- intros E. inversion E. subst. intros _. right. exists a, name. split; [reflexivity|]. now split.
+        -- unfold runtime_stop. destruct (helper_stop _ _ _); [|discriminate].
+           intros E. inversion E. subst. now intros H.
   - intros E. inversion E. subst. now intros H.
   - destruct (shift_progress addrs h pc l _ _ _ s D) as [out [NextShift [_ Same]]].
     rewrite NextShift. intros E. inversion E. subst. rewrite Same. now intros H.
@@ -639,8 +668,8 @@ Proof.
             inversion E; reflexivity. }
         subst v.
         apply basic_writes; [exact Internal|]. exact (Amd64AuditEffectProof.audit_effect _ _ _ _ _ _ Run).
-      * destruct (is_ret l); [discriminate|]. unfold processor_fault.
-        destruct (audit_decode l) as [o|]; [|discriminate]. destruct o; try discriminate.
+      * destruct (is_ret l); [discriminate|]. unfold procedure_failure. rewrite Decode.
+        destruct i; try discriminate; try solve [intros _ Internal; contradiction].
         -- destruct (step _ _ _) as [t|[]]; try discriminate. intro E. inversion E. subst.
            intros _. split; [reflexivity|now intros q H].
         -- intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].

@@ -80,7 +80,7 @@ Definition make_word_runtime :=
       if (get_reg S64 RSI v =? 8) &&
          (String.eqb name alloc_plain ||
           (String.eqb name alloc_aligned && (get_reg S64 RDX v =? 64)))
-      then Some (new_block v) else None).
+      then Some (new_block v) else None) no_stops.
 
 Lemma make_word_poll a w : poll_contract a w make_word_runtime.
 Proof.

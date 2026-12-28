@@ -115,7 +115,7 @@ Definition pointer_runtime :=
            Some (set_reg S64 RAX 12288 (set_bytes b (clobber_scratch s)))
        | "filc_store_barrier_for_lower_slow" => Some (clobber_scratch s)
        | _ => None
-       end).
+       end) no_stops.
 
 (** Observe the header, the address in the object, the lower bound in
     the array and each call's two arguments in execution order. *)

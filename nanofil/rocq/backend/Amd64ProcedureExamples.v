@@ -34,7 +34,7 @@ Definition read_back_linkage :=
   mkLinkage (fun name =>
     if String.eqb name ".Lread_back..origin_c" then Some 12288
     else if String.eqb name ".Lread_back..chk.8.0.1" then Some 12352
-    else None) (fun _ _ => None).
+    else None) (fun _ _ => None) no_stops.
 
 Definition read_back_bytes limit :=
   let heap := write_at S64 half_data 8176 8208 in

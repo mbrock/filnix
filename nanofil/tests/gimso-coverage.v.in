@@ -1,6 +1,6 @@
 From Nanofil Require Import Syntax.
 From Backend Require Import LocatedAllocation Amd64AuditDecode Amd64File Amd64AuditContracts.
-From Backend Require SelectDriver SelectFamilies.
+From Backend Require SelectDriver SelectFamilies SelectRuntime.
 
 (* Test a function at its original module index, with its original symbols.
    Dropping its neighbours can change how the compiler lowers a call. *)
@@ -9,10 +9,11 @@ Definition family_sites sy i it :=
     (SelectDriver.items_of sy i it).
 Definition family_module := SelectDriver.all_in_family SelectFamilies.family.
 
-(* The gate has no concrete runtime. Count returning helpers only when
-   an entry contract names them. The access reporter has its own halt. *)
-Definition known_helpers := List.flat_map contract_helpers
-  (RegisterInputs :: additional_contracts).
+(* A named runtime contract can supply a return or a terminal step.
+   The gate has no concrete runtime to choose between them. *)
+Definition known_helpers := List.app SelectRuntime.site_helpers
+  (List.app SelectRuntime.partial_helpers (List.flat_map contract_helpers
+    (RegisterInputs :: additional_contracts))).
 
 (* Only Unmodeled rules out every state. Its guards inspect widths,
    never values. A memory fault can change with the mapping, and the

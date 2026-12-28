@@ -51,7 +51,7 @@ Definition save_runtime :=
       if String.eqb name ".Lsave_pointer..origin_c" then Some 12288
       else if String.eqb name ".Lsave_pointer..chk.8.1.8" then Some 12352
       else None)
-    (fun _ _ => None).
+    (fun _ _ => None) no_stops.
 
 Definition save_initial :=
   let stack := write_at S64 (fun _ => 0) 4104 16384 in

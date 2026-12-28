@@ -125,7 +125,7 @@ Definition matches (l : line) mask (a : Z*Z*Z*Z) :=
   let memory := write_at S64 (fun _ => 0) 4080 source in
   let s := mkMachine registers (read_flag fin) memory (fun a => (4080 <=? a) && (a <? 4088)) in
   let run h :=
-    match procedure_step (mkLinkage (fun _ => None) (fun _ _ => None)) (fun _ => h) l s with
+    match procedure_step no_helpers (fun _ => h) l s with
     | Some (Continue None,t) =>
       (get_reg S64 RAX t =? observed) &&
       forallb (fun f => Bool.eqb (flags t f) (if read_flag mask f then read_flag fout f else h))
