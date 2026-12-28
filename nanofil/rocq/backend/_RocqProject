@@ -746,4 +746,6 @@ Amd64EmitExamples.v
 Amd64EmitPath.v
 Amd64EmitGuard.v
 Amd64EmitGuardExample.v
+Amd64Patch.v
+Amd64PatchValid.v
 Extract.v
