@@ -858,4 +858,7 @@ Amd64WriteChecks.v
 Amd64WriteSchedule.v
 Amd64WriteFuse.v
 Amd64WritePlan.v
+Amd64WriteNumbers.v
+Amd64WriteClasses.v
+Amd64WriteBlocks.v
 Extract.v
