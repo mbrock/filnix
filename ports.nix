@@ -1772,7 +1772,17 @@ in
         done
       '';
     })
-    (arg { withFIDO = false; })
+    # Security keys: libfido2 also looks for keys behind smart-card readers,
+    # through pcsclite, whose libpcsclite.so.1 forwards each call to the real
+    # library it dlopens. Under Fil-C the dlsym came back with the forwarder
+    # itself, which its guard missed, so SCardEstablishContext called itself
+    # until Fil-C stopped it (in ssh-sk-helper). USB keys need no
+    # pcsclite; only OpenSSH's libfido2 goes without, as systemd links
+    # libfido2 too.
+    (arg {
+      withFIDO = true;
+      libfido2 = final.libfido2.override { withPcsclite = false; };
+    })
   ])
 
   # Cross autoconf can't run its malloc(0) test and assumes the worst,
