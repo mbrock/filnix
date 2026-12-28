@@ -971,4 +971,6 @@ Amd64RelayPrepared.v
 Amd64RelayStart.v
 Amd64RelayBranch.v
 Amd64RelayData.v
+Amd64RelayTrips.v
+Amd64RelayFault.v
 Extract.v
