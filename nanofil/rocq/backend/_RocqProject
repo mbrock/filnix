@@ -983,4 +983,5 @@ Amd64RelayPreservation.v
 Amd64RelayExample.v
 Amd64EmitAllocation.v
 Amd64EmitLiveness.v
+Amd64WordSubset.v
 Extract.v

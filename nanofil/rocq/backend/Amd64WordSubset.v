@@ -1,0 +1,338 @@
+(** We describe the input to a lowering theorem by the
+    instructions that a function may use. A function can
+    have any number of blocks. The [[validator]] decides
+    which checks justify its loads and stores, including
+    uses across edges. *)
+
+From Stdlib Require Import List String Bool ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validate
+  Evidence Walk Sites Single Invariant.
+From Nanofil Require Dominance.
+From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
+  Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+(** ## The instruction set
+
+    A function takes a pointer and an optional integer.
+    It can move words through arbitrary temporaries, branch
+    on a temporary, poll or return. Each check chooses its
+    own proof name, width, rights and alignment. *)
+
+Inductive supported_inst (p : name) : inst -> Prop :=
+| TestWord q n r al : supported_inst p (Let q A (Check 0 n r al) [Tmp p])
+| TestOnly q : supported_inst p (Touch q)
+| ReadWord d off q : supported_inst p (Let d L (RawLoad LdL off) [Tmp q])
+| WriteWord off v q : supported_inst p (RawStore Wl off v (Tmp q)).
+
+Definition supported_jump j :=
+  match j with
+  | JGoto _ | JBranch (Tmp _) _ _ | JRetVoid => True
+  | _ => False
+  end.
+
+Definition supported_block p b :=
+  b_phis b = [] /\ Forall (supported_inst p) (b_insts b) /\ supported_jump (b_jump b).
+
+Definition word_parameters (p : name) ps :=
+  ps = [(P,p)] \/ exists n, ps = [(P,p);(L,n)].
+
+Definition supported_function p f :=
+  word_parameters p (fn_params f) /\ fn_ret f = RVoid /\
+  Forall (supported_block p) (fn_blocks f).
+
+Definition word_functions (md : Syntax.module) :=
+  forall f, In (IFunc f) md -> exists p, supported_function p f.
+
+Lemma supported_member p f b i :
+  supported_function p f -> In b (fn_blocks f) -> In i (b_insts b) -> supported_inst p i.
+Proof.
+  intros [_ [_ Blocks]] Member At.
+  apply Forall_forall with (x := b) in Blocks; [|exact Member].
+  destruct Blocks as [_ [Body _]]. now apply Forall_forall with (x := i) in Body.
+Qed.
+
+Lemma supported_convention p f :
+  supported_function p f ->
+  setjmp_func f = false /\ variadic_func f = false /\ body_params f = fn_params f.
+Proof.
+  intro Sub. destruct Sub as [Params [Ret Blocks]].
+  assert (Clean : forall test : inst -> bool,
+    (forall i, supported_inst p i -> test i = false) ->
+    existsb (fun b => existsb test (b_insts b)) (fn_blocks f) = false).
+  { intros test No. induction Blocks as [|b bs [_ [Body _]] Blocks IH]; [reflexivity|].
+    cbn [existsb]. rewrite IH, orb_false_r.
+    induction Body as [|i ins Ok Rest More]; [reflexivity|].
+    cbn [existsb]. now rewrite (No i Ok), More. }
+  split.
+  - apply Clean. intros i H. now destruct H.
+  - assert (Fixed : variadic_func f = false).
+    { unfold variadic_func. rewrite Ret. cbn [orb]. apply Clean. intros i H. now destruct H. }
+    split; [exact Fixed|]. unfold body_params. now rewrite Fixed.
+Qed.
+
+(** ## The validator's tables
+
+    We recover the exit table even if the whole module
+    contains no checked instruction. In that case the
+    instruction predicate forces every body to be empty. *)
+
+Lemma unchecked_empty md f p :
+  module_checked md = false -> In (IFunc f) md -> supported_function p f ->
+  Forall (fun b => b_insts b = []) (fn_blocks f).
+Proof.
+  intros Stage Fn Sub. rewrite Forall_forall. intros b Member.
+  destruct (b_insts b) as [|i ins] eqn:Body; [reflexivity|].
+  assert (Checked : checked_inst i = true).
+  { assert (In i (b_insts b)) by (rewrite Body; now left).
+    pose proof (supported_member _ _ _ _ Sub Member H) as Ok. now destruct Ok. }
+  assert (Yes : module_checked md = true).
+  { apply existsb_exists. exists (IFunc f). split; [exact Fn|].
+    apply existsb_exists. exists b. split; [exact Member|].
+    rewrite Body. cbn [existsb]. now rewrite Checked. }
+  congruence.
+Qed.
+
+
+Lemma validated_blocks md f :
+  valid md = Some true -> In (IFunc f) md ->
+  no_dups (map b_label (fn_blocks f)) = true /\
+  (forall b bs, fn_blocks f = b :: bs -> incoming (fn_blocks f) (b_label b) = []) /\
+  (forall b, In b (fn_blocks f) -> valid_block md f (temp_defs f) b = true).
+Proof.
+  intros Valid Fn. pose proof (validated_function _ _ Valid Fn) as Good.
+  unfold valid_func in Good. destruct (fn_blocks f) as [|b bs]; [discriminate|].
+  destruct (block_intervals (b :: bs)); [|discriminate].
+  repeat rewrite andb_true_iff in Good.
+  destruct Good as [[[[[[[[_ Unique] _] NoEdge] _] _] _] Blocks] _].
+  split; [exact Unique|]. split.
+  - intros e tail Eq. injection Eq as <- <-. apply incoming_nil. now apply negb_true_iff.
+  - now rewrite forallb_forall in Blocks.
+Qed.
+
+Lemma validated_exits md f p :
+  valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  exists exits, pass_exits (fn_src md f) f = Some exits.
+Proof.
+  intros Valid Fn Sub. destruct (module_checked md) eqn:Stage.
+  - exact (proj2 (proj2 (module_func md f (conj Valid Stage) Fn))).
+  - pose proof (unchecked_empty _ _ _ Stage Fn Sub) as Empty.
+    unfold pass_exits. generalize (@nil (name * list fact)).
+    induction Empty as [|b bs None All IH]; intro ex; [now exists ex|].
+    cbn [fold_left]. rewrite pass_block_some, None. cbn [checked_insts].
+    apply IH.
+Qed.
+
+(** The producer records the input to each block in the same
+    order as the pass. It must use the partial table at this
+    point because a later predecessor still contributes an
+    empty fact set. *)
+Fixpoint entry_table s f bs ex :=
+  match bs with
+  | [] => []
+  | b :: rest =>
+      (b_label b, entry_live f ex b) ::
+      match pass_block s f (Some ex) b with
+      | Some next => entry_table s f rest next
+      | None => []
+      end
+  end.
+
+Definition entries md f := entry_table (fn_src md f) f (fn_blocks f) [].
+
+Definition facts_at table l :=
+  match lookup l table with Some fs => fs | None => @nil fact end.
+
+Lemma entry_table_at s f bs ex exits :
+  fold_left (pass_block s f) bs (Some ex) = Some exits ->
+  no_dups (map b_label bs) = true ->
+  (forall b, In b bs -> lookup (b_label b) ex = None) ->
+  forall b, In b bs ->
+  exists prior out,
+    (forall n v, lookup n prior = Some v -> lookup n exits = Some v) /\
+    facts_at (entry_table s f bs ex) (b_label b) = entry_live f prior b /\
+    lookup (b_label b) exits = Some out /\
+    walks s (b_insts b) (entry_live f prior b) out.
+Proof.
+  revert ex. induction bs as [|a bs IH]; intros ex Pass Unique Fresh b Member; [contradiction|].
+  cbn [map no_dups] in Unique. apply andb_true_iff in Unique as [New Unique].
+  apply negb_true_iff in New.
+  assert (Later : forall y, In y bs -> name_eqb (b_label a) (b_label y) = false).
+  { intros y Y. apply (mem_false _ _ New). now apply in_map. }
+  cbn [fold_left] in Pass. cbn [entry_table]. rewrite pass_block_some in Pass |- *.
+  destruct (checked_insts _ _ _ (entry_live f ex a)) as [out|] eqn:Step;
+    [|rewrite pass_fold_none in Pass; discriminate].
+  unfold facts_at. cbn [lookup].
+  destruct Member as [<-|Member].
+  - exists ex,out. rewrite name_eqb_refl. split.
+    + intros n v Hit. rewrite (pass_fold_keeps _ _ _ _ _ _ Pass).
+      * rewrite lookup_put. destruct (name_eqb n (b_label a)) eqn:Same; [|exact Hit].
+        apply term_eqb_eq in Same. subst n. rewrite Fresh in Hit by now left. discriminate.
+      * intros y Y. destruct (name_eqb n (b_label y)) eqn:Same; [|reflexivity].
+        apply term_eqb_eq in Same. subst n. rewrite Fresh in Hit by now right. discriminate.
+    + split; [reflexivity|]. split; [|eexists; exact Step].
+      now rewrite (pass_fold_keeps _ _ _ _ _ _ Pass Later), lookup_put, name_eqb_refl.
+  - rewrite name_eqb_sym, (Later b Member). apply (IH _ Pass Unique); [|exact Member].
+    intros y Y. rewrite lookup_put, name_eqb_sym, (Later y Y). apply Fresh. now right.
+Qed.
+
+
+Definition carries table b out :=
+  forall t, In t (jump_targets (b_jump b)) ->
+    incl (facts_at table (edge_label t)) (if is_poll t then [] else out).
+
+Definition evidence_for s f table b :=
+  let entry := facts_at table (b_label b) in
+  sourced f entry /\
+  exists out, walks s (b_insts b) entry out /\ carries table b out.
+
+Lemma validated_successor md f b t :
+  valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
+  In t (jump_targets (b_jump b)) ->
+  exists next, In next (fn_blocks f) /\ b_label next = edge_label t.
+Proof.
+  intros Valid Fn Member Edge.
+  pose proof (proj2 (proj2 (validated_blocks _ _ Valid Fn)) b Member) as Good.
+  unfold valid_block in Good. apply andb_true_iff in Good as [Good _].
+  apply andb_true_iff in Good as [_ Jump].
+  assert (Hit : Validate.mem (edge_label t) (labels f) = true).
+  { unfold valid_jump in Jump. destruct (b_jump b); try contradiction.
+    - destruct Edge as [<-|[]]. exact Jump.
+    - repeat rewrite andb_true_iff in Jump. destruct Edge as [<-|[<-|[]]]; tauto. }
+  apply existsb_exists in Hit as (l & Seen & Same). apply term_eqb_eq in Same.
+  apply in_map_iff in Seen as (next & Name & InFn). exists next. split; congruence.
+Qed.
+
+Lemma entry_empty f ex b :
+  incoming (fn_blocks f) (b_label b) = [] -> entry_live f ex b = [].
+Proof.
+  intro NoEdges. apply (proj1 (length_zero_iff_nil _)).
+  destruct (entry_live f ex b) as [|fa fs] eqn:Facts; [reflexivity|].
+  assert (In fa (entry_live f ex b)) as Here by (rewrite Facts; now left).
+  apply entry_kill_in in Here as [Meet _]. rewrite NoEdges in Meet. contradiction.
+Qed.
+
+(** At a join we use the intersection recorded by the pass.
+    Every incoming edge supplies those facts. At a poll the
+    intersection must be empty, even on a backedge. *)
+Theorem validated_entries md f p :
+  valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  let table := entries md f in
+  (forall b bs, fn_blocks f = b :: bs -> facts_at table (b_label b) = []) /\
+  Forall (evidence_for (fn_src md f) f table) (fn_blocks f).
+Proof.
+  intros Valid Fn Sub table.
+  destruct (validated_blocks _ _ Valid Fn) as (Distinct & First & _).
+  destruct (validated_exits _ _ _ Valid Fn Sub) as (exits & Pass).
+  pose proof (entry_table_at (fn_src md f) f (fn_blocks f) [] exits Pass Distinct
+    (fun _ _ => eq_refl)) as At. fold (entries md f) in At. fold table in At.
+  split.
+  - intros b bs Start.
+    assert (Member : In b (fn_blocks f)) by (rewrite Start; now left).
+    destruct (At b Member) as (prior & out & _ & Entry & _).
+    rewrite Entry. apply entry_empty. exact (First _ _ Start).
+  - rewrite Forall_forall. intros b Member.
+    destruct (At b Member) as (prior & out & Subset & Entry & Exit & Walk).
+    unfold evidence_for. rewrite Entry. split.
+    + apply entry_sources. intros l fs Hit.
+      exact (exit_sources _ _ _ Pass _ _ (Subset _ _ Hit)).
+    + exists out. split; [exact Walk|]. intros t Edge fa Here.
+      destruct (validated_successor _ _ _ _ Valid Fn Member Edge) as (next & Next & Name).
+      destruct (At next Next) as (prefix & result & Kept & Facts & _).
+      rewrite <- Name, Facts in Here. unfold entry_live in Here.
+      apply entry_kill_in in Here as [Meet _]. rewrite Name in Meet.
+      pose proof (evidence_meet_in _ _ _ Meet
+        (in_map (edge_set prefix) _ _ (incoming_in _ _ _ Member Edge))) as From.
+      unfold edge_set in From. cbn [fst snd] in From.
+      destruct (is_poll t); [exact From|].
+      destruct (lookup (b_label b) prefix) as [fs|] eqn:Hit; [|contradiction].
+      apply Kept in Hit. rewrite Exit in Hit. now injection Hit as <-.
+Qed.
+
+
+(** ## Values that need homes
+
+    The condition of a branch can use the low half of
+    a long integer. The instruction set defines no short
+    integers, so the allocator sees every such operand as
+    a long integer. *)
+
+Definition scalar f n := In (n,L) (temp_defs f).
+
+Definition scalar_operand f v :=
+  match v with Tmp n => scalar f n | Const _ => True | Global _ => False end.
+
+Lemma parameter_def f p k : In (k,p) (fn_params f) -> In (p,k) (temp_defs f).
+Proof.
+  intro Param. apply in_or_app. left. apply in_map_iff. exists (k,p). now split.
+Qed.
+
+Lemma pointer_def f p : supported_function p f -> In (p,P) (temp_defs f).
+Proof.
+  intros [[Params|[n Params]] _]; apply parameter_def; rewrite Params; now left.
+Qed.
+
+Lemma scalar_different md f p n :
+  valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  scalar f n -> n <> p.
+Proof.
+  intros Valid Fn Sub Value ->.
+  pose proof (Amd64AllocatedClasses.classes_ok _ _ Valid Fn) as Typed.
+  pose proof (Amd64AllocatedClasses.unique_class _ _ _ _ Typed (pointer_def _ _ Sub) Value).
+  discriminate.
+Qed.
+
+Lemma load_scalar f b d off q :
+  In b (fn_blocks f) -> In (Let d L (RawLoad LdL off) [Tmp q]) (b_insts b) ->
+  scalar f d.
+Proof.
+  intros Block Inst. unfold scalar, temp_defs. apply in_or_app. right.
+  apply in_flat_map. exists b. split; [exact Block|]. apply in_or_app. right.
+  apply in_flat_map. eexists. split; [exact Inst|now left].
+Qed.
+
+Lemma scalar_store md f b off v q :
+  valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
+  In (RawStore Wl off v (Tmp q)) (b_insts b) -> scalar_operand f v.
+Proof.
+  intros Valid Fn Block Inst. pose proof (validated_inst _ _ _ _ Valid Fn Block Inst) as Good.
+  change (valid_use (temp_defs f) L v && valid_use (temp_defs f) A (Tmp q) = true) in Good.
+  apply andb_true_iff in Good as [Use _]. destruct v as [n|z|g]; [|exact I|discriminate].
+  unfold valid_use in Use. destruct (lookup n (temp_defs f)) as [k|] eqn:Found; [|discriminate].
+  destruct k; try discriminate. destruct (Dominance.lookup_some_in _ _ _ _ Found) as (x & Eq & Def).
+  apply term_eqb_eq in Eq. now subst x.
+Qed.
+
+Lemma no_short_values f p x :
+  supported_function p f -> ~ In (x,W) (temp_defs f).
+Proof.
+  intros [Params [_ Blocks]] Def. apply in_app_or in Def as [Param|Body].
+  - destruct Params as [Eq|[n Eq]]; rewrite Eq in Param;
+      cbn [map In fst snd] in Param; intuition discriminate.
+  - apply in_flat_map in Body as (b & Member & Body).
+    apply Forall_forall with (x := b) in Blocks; [|exact Member].
+    destruct Blocks as [NoPhi [Insts _]]. rewrite NoPhi in Body. cbn [map app] in Body.
+    apply in_flat_map in Body as (i & At & Def).
+    apply Forall_forall with (x := i) in Insts; [|exact At].
+    destruct Insts; cbn [inst_temp_defs In] in Def; intuition discriminate.
+Qed.
+
+Lemma scalar_branch md f p b x yes no :
+  valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  In b (fn_blocks f) -> b_jump b = JBranch (Tmp x) yes no -> scalar f x.
+Proof.
+  intros Valid Fn Sub Member Branch.
+  pose proof (proj2 (proj2 (validated_blocks _ _ Valid Fn)) b Member) as Good.
+  unfold valid_block in Good. apply andb_true_iff in Good as [Good _].
+  apply andb_true_iff in Good as [_ Jump]. rewrite Branch in Jump.
+  unfold valid_jump in Jump. apply andb_true_iff in Jump as [Jump _].
+  apply andb_true_iff in Jump as [Use _].
+  unfold valid_use in Use. destruct (lookup x (temp_defs f)) as [k|] eqn:Found; [|discriminate].
+  destruct (Dominance.lookup_some_in _ _ _ _ Found) as (d & Eq & Def).
+  apply term_eqb_eq in Eq. subst d. destruct k; try discriminate.
+  - exfalso. exact (no_short_values _ _ _ Sub Def).
+  - exact Def.
+Qed.
