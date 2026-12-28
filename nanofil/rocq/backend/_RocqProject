@@ -957,4 +957,6 @@ Amd64RelayGuard.v
 Amd64RelayStores.v
 Amd64EmitTargets.v
 Amd64RelayGraph.v
+Amd64RelayCertificate.v
+Amd64RelayCompiler.v
 Extract.v
