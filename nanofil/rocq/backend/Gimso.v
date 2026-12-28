@@ -175,16 +175,108 @@ Qed.
 
 End Selection.
 
+(** ## The words of the theorem
+
+    [[gimso|GIMSO]] is a statement about a C function that some caller
+    invokes in a running process. The definitions in this section name
+    the things that statement talks about: the program and its
+    assembly, the call, the states that the processor and the IR reach
+    from that call, and a memory access with the [[capability]] that
+    permits it. Each definition is short, so that the theorem below
+    can be read without the machinery of its proof. *)
+
+(** A program is [validated] when the [[validator]] accepts it. Every
+    program that [[pizlonate|pizlonation]] and the check passes
+    produce is validated, whatever C source it came from. *)
+Definition validated (program : module) : Prop :=
+  Validate.valid program = Some true.
+
+(** The backend [compiles] a program to the lines of AMD64 assembly
+    that it prints. *)
+Definition compiles (program : module) (code : list line) : Prop :=
+  exists outputs,
+    Amd64Compiled.force_pieces (Regs.module_code_allocated program) = Some outputs /\
+    code = Amd64AuditCompiler.output_lines outputs.
+
+(** An environment places the globals of a program in memory. *)
+Definition environment_of (program : module) (environment : genv) : Prop :=
+  ge_module environment = program.
+
+(** A call has two descriptions of one moment. The IR sees a function,
+    its arguments and the memory. The processor sees the label it
+    jumps to and the contents of its registers and memory. *)
+Record function_call : Type := mkFunctionCall {
+  call_label : string;
+  call_function : func;
+  call_arguments : list word;
+  call_memory : mem;
+  call_machine : machine
+}.
+
+(** A memory access is a range of bytes and what the instruction does
+    to them. *)
+Record memory_access : Type := mkMemoryAccess {
+  access_address : Z;
+  access_size : Z;
+  access_rights : rights
+}.
+
+(** The processor [machine_reaches] a line of the code in some state
+    when it can arrive there from the call by executing instructions.
+    The runtime's helpers may leave anything they like in the
+    registers that the calling convention lets them destroy. *)
+Definition machine_reaches (runtime : Amd64Flow.linkage) (code : list line)
+    (call : function_call) (pc : nat) (state : machine) : Prop :=
+  exists clobbers tick,
+    arrives runtime clobbers (call_label call) code (call_machine call) tick pc state.
+
+(** The instruction at a line is [recognised] when the audit knows
+    which memory it touches. *)
+Definition recognised (code : list line) (pc : nat) : Prop :=
+  forall op suffix args, nth_error code pc = Some (Ins op suffix args) ->
+    exists effect, audit_decode (Ins op suffix args) = Some effect.
+
+(** The instruction at a line [attempts] an access when its memory
+    operand names those bytes in the current state. The attempt
+    counts even when the instruction would fault. *)
+Definition attempts (code : list line) (pc : nat) (state : machine)
+    (access : memory_access) : Prop :=
+  exists op suffix args effect operand,
+    nth_error code pc = Some (Ins op suffix args) /\
+    audit_decode (Ins op suffix args) = Some effect /\
+    touches effect = Operand operand (access_size access) (access_rights access) /\
+    access_address access = Amd64Step.effective_address operand state.
+
+(** The IR [ir_reaches] a configuration when its own semantics steps
+    there from the same call. *)
+Definition ir_reaches (environment : genv) (call : function_call) (ir : config) : Prop :=
+  exists frame fuel,
+    call_frame (call_function call) (call_arguments call) = Some frame /\
+    reachable environment (mkConfig frame [] (call_memory call) fuel) ir.
+
+(** A [[capability]] permits an access when the instruction that the
+    IR is about to execute reads a pointer whose capability grants
+    those bytes with those rights. *)
+Definition capability_permits (ir : config) (access : memory_access) : Prop :=
+  access_through (fr_env (c_frame ir)) (c_mem ir) (next_uses (fr_at (c_frame ir)))
+                 (access_address access) (access_size access) (access_rights access).
+
 (** ## Garbage in, memory safety out
 
     The theorem takes validated IR. The earlier theorems
     [PizlonateProof.pizlonate_module_valid] and
     [ChecksProof.checks_module_preserves_valid] produce validated IR
     from any well-formed input in every check mode, so the C source
-    and the optimizer are outside the premises. [covered] is the set
-    of modules the campaign has reached. The work is to widen it to
-    every module the backend compiles and to discharge the three
-    hypotheses for it. *)
+    and the optimizer are outside the premises.
+
+    Four notions are parameters, because the campaign has not fixed
+    them yet. The set [covered] holds the programs the proof has
+    reached, and the work is to widen it to every program the backend
+    compiles. A runtime is [honest] when its helpers keep their
+    contracts. A call is [ready] when the caller followed the Fil-C
+    calling convention. The compiled code [owned] some bytes without
+    needing a capability: its stack frame, the thread record, the
+    object headers and the shadow words. *)
 
 Section Gimso.
 
@@ -193,53 +285,93 @@ Context (covered : module -> Prop)
         (ready : module -> string -> func -> list word -> mem -> machine -> Prop)
         (owned : machine -> mem -> Z -> Z -> rights -> Prop).
 
-Let layout_of md := allocated_layout (Abi.module_symbols md).
-Let compiled md outputs :=
-  Amd64Compiled.force_pieces (Regs.module_code_allocated md) = Some outputs.
+(** A call is [prepared] when it names a function of the program and
+    the caller made the processor ready for it. *)
+Definition prepared (program : module) (call : function_call) : Prop :=
+  In (IFunc (call_function call)) program /\
+  ready program (call_label call) (call_function call) (call_arguments call)
+        (call_memory call) (call_machine call).
 
-(** The backend produces assembly for every covered module. *)
-Hypothesis compiles : forall md,
-  Validate.valid md = Some true -> covered md -> exists outputs, compiled md outputs.
+(** The compiled code [owns] an access when the bytes lie in storage
+    that belongs to the code itself at this point of the run. *)
+Definition owns (call : function_call) (ir : config) (access : memory_access) : Prop :=
+  owned (call_machine call) (c_mem ir)
+        (access_address access) (access_size access) (access_rights access).
+
+Let layout_of program := allocated_layout (Abi.module_symbols program).
+
+(** The three hypotheses are the open work. The backend produces
+    assembly for every covered program. *)
+Hypothesis backend_total : forall program,
+  validated program -> covered program -> exists code, compiles program code.
 
 (** The compiler's homes are a sound allocation. *)
-Hypothesis allocation : forall md,
-  Validate.valid md = Some true -> covered md -> allocation_sound md (layout_of md).
+Hypothesis allocation : forall program,
+  validated program -> covered program -> allocation_sound program (layout_of program).
 
 (** The emitted lines implement the located program under a runtime
     that keeps its contracts. *)
-Hypothesis selection : forall md outputs rt hs ge,
-  Validate.valid md = Some true -> covered md -> compiled md outputs ->
-  ge_module ge = md -> honest rt ->
-  inhabited (selected (ready md) owned rt hs ge (layout_of md)
-                      (Amd64AuditCompiler.output_lines outputs)).
+Hypothesis selection : forall program code runtime clobbers environment,
+  validated program -> covered program -> compiles program code ->
+  environment_of program environment -> honest runtime ->
+  inhabited (selected (ready program) owned runtime clobbers environment
+                      (layout_of program) code).
 
-Theorem GIMSO md :
-  Validate.valid md = Some true -> covered md ->
-  exists outputs, compiled md outputs /\
-  let code := Amd64AuditCompiler.output_lines outputs in
-  forall rt hs ge entry f xs m s tick pc v op suffix args,
-    honest rt -> ge_module ge = md -> In (IFunc f) md ->
-    ready md entry f xs m s ->
-    arrives rt hs entry code s tick pc v ->
-    nth_error code pc = Some (Ins op suffix args) ->
-    exists fr fuel c,
-      call_frame f xs = Some fr /\
-      reachable ge (mkConfig fr [] m fuel) c /\
-      exists o, audit_decode (Ins op suffix args) = Some o /\
-        forall addr n need, touches o = Operand addr n need ->
-          let p := Amd64Step.effective_address addr v in
-          owned s (c_mem c) p n need \/
-          access_through (fr_env (c_frame c)) (c_mem c)
-                         (next_uses (fr_at (c_frame c))) p n need.
+(** Assembly is [memory_safe] for a program when no run of it reaches
+    an access that nothing justifies. Let an honest runtime and a
+    prepared call run the assembly to any line. Then the IR reaches a
+    configuration from the same call such that every access the
+    processor attempts at that line is in storage the code owns, or
+    is permitted by a capability that the IR instruction reads. *)
+Definition memory_safe (program : module) (code : list line) : Prop :=
+  forall runtime environment call pc state,
+    honest runtime -> environment_of program environment -> prepared program call ->
+    machine_reaches runtime code call pc state ->
+    recognised code pc /\
+    exists ir, ir_reaches environment call ir /\
+      forall access, attempts code pc state access ->
+        owns call ir access \/ capability_permits ir access.
+
+(** Garbage in, memory safety out. Take any validated program,
+    however wrong its C source was. The backend compiles it, and the
+    assembly it prints is memory safe. *)
+Theorem GIMSO : forall program,
+  validated program -> covered program ->
+  exists code, compiles program code /\ memory_safe program code.
 Proof.
-  intros Valid Covered.
-  destruct (compiles md Valid Covered) as (outputs & Built).
-  exists outputs. split; [exact Built|].
-  intros code rt hs ge entry f xs m s tick pc v op suffix args Honest Module Member Ready Run At.
-  destruct (selection md outputs rt hs ge Valid Covered Built Module Honest) as [sel].
-  exact (attempts_authorized (ready md) owned rt hs ge (layout_of md) code sel md
-           entry f xs m s tick pc v op suffix args
-           (allocation md Valid Covered) Module Member Ready Run At).
+  intros program Valid Covered.
+  destruct (backend_total program Valid Covered) as (code & Built).
+  exists code. split; [exact Built|].
+  intros runtime environment call pc state Honest Module (Member & Ready) (clobbers & tick & Run).
+  destruct (selection program code runtime clobbers environment
+              Valid Covered Built Module Honest) as [sel].
+  pose proof (attempts_authorized (ready program) owned runtime clobbers environment
+                (layout_of program) code sel program
+                (call_label call) (call_function call) (call_arguments call)
+                (call_memory call) (call_machine call) tick pc state) as Authorized.
+  split.
+  - intros op suffix args At.
+    destruct (Authorized op suffix args (allocation program Valid Covered)
+                Module Member Ready Run At) as (_ & _ & _ & _ & _ & effect & Decode & _).
+    exists effect. exact Decode.
+  - destruct (machine_refines (ready program) owned runtime clobbers environment
+                (layout_of program) code sel program
+                (call_label call) (call_function call) (call_arguments call)
+                (call_memory call) (call_machine call) tick pc state
+                (allocation program Valid Covered) Module Member Ready Run)
+      as (frame & fuel & ir & l & Frame & Reach & Match & Rep).
+    exists ir. split; [exists frame, fuel; split; [exact Frame|exact Reach]|].
+    intros access (op & suffix & args & effect & operand & At & Decode & Touch & Address).
+    destruct (sel_access _ _ _ _ _ _ _ sel _ _ _ _ _ _ _ Rep At)
+      as (effect' & Decode' & Operands).
+    rewrite Decode in Decode'. injection Decode' as <-.
+    destruct Match as ((_ & _ & _ & Point) & _ & Mem & _ & Reads).
+    unfold owns, capability_permits. rewrite Address.
+    destruct (Operands _ _ _ Touch) as [Own|(q & a & cap & Used & Value & Allowed)].
+    + left. rewrite Mem. exact Own.
+    + right. exists q, a, cap. rewrite Mem, Point.
+      split; [exact Used|]. split; [|exact Allowed].
+      rewrite <- (Reads _ q (loses_same _ _) Used). exact Value.
 Qed.
 
 End Gimso.
