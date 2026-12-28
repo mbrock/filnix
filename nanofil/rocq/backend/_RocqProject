@@ -1096,4 +1096,7 @@ Amd64EmitLimitUses.v
 Amd64EmitArguments.v
 Amd64EmitResult.v
 Amd64EmitEffective.v
+Located.v
+LocatedAllocation.v
+Gimso.v
 Extract.v

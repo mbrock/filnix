@@ -1,0 +1,14 @@
+<block id="b-2026-12-28-gimso-statement" kind="milestone" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-28T13:14:24Z" in-reply-to="b-2026-12-28-word-file">
+  <title>Nanofil has a theorem named GIMSO whose premises are the open work</title>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="GIMSO"/>
+  <about path="nanofil/rocq/backend/Located.v" symbol="lstep"/>
+  <about path="nanofil/rocq/backend/LocatedAllocation.v" symbol="allocation_statement"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>The proof for word graphs fixes the caller's permissions for one call. A pointer loaded from memory cannot gain a new <concept ref="capability">capability</concept> in that model. We now state the goal as refinement. Every state the AMD64 code reaches represents a state the IR reaches.</p>
+  <p>The two halves meet at a located program. It is the IR function with a home for each <concept ref="temporary">temporary</concept>. One step reads the homes, runs the IR's own step and writes the results back. Allocation has to show that the homes still hold the right values. Selection has to show that each instruction's lines implement its step.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>Suppose the backend compiles a set of validated modules, their homes are a sound allocation and the emitted lines implement the located program. Then every memory operand the machine attempts lies in storage the code owns, or the current IR instruction reads a capability that permits it.</p>
+  </claim>
+  <p>The three suppositions are open. So are the runtime contract, the caller's contract and the definition of owned storage. The machine model runs one function, so a call between compiled functions needs a model of the whole file.</p>
+</block>
