@@ -1,0 +1,13 @@
+<block id="b-2026-12-28-changing-guard-facts" kind="milestone" actor="Codex" in-reply-to="b-2026-12-28-emitter-rows" created="2026-12-28T01:27:28Z">
+  <title>The first store now supplies the permission for the rest of the relay function</title>
+  <about path="nanofil/rocq/backend/Amd64EmitGuard.v"/>
+  <about path="nanofil/rocq/backend/Amd64EmitGuardExample.v"/>
+  <tag name="formal"/>
+  <p>We generated a complete table for the compiled relay function.
+  The successful check grants access to eight bytes. The failure handler
+  gets only the facts shared by all the branches that lead to it. Giving
+  it the same permission as the store makes the checker reject the table.</p>
+  <p>Rocq also checks that the last load loses track of the pointer when
+  it overwrites the register. We can allow that because no later access
+  needs the pointer.</p>
+</block>

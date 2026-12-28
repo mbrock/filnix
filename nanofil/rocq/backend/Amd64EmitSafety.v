@@ -8,7 +8,7 @@
     we traverse the emitter's list of blocks. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
-From Nanofil Require Import Term Maps Syntax.
+From Nanofil Require Import Term Maps Syntax Validate.
 From Backend Require Import Asm Plan Abi Layout Emit Regs Text Amd64Machine Amd64Flow
   Amd64ProcedureLoop Amd64AuditDecode Amd64AuditClaims Amd64AuditTable
   Amd64AuditABIRun Amd64AuditInterface Amd64AuditSafety
@@ -120,4 +120,40 @@ Proof.
   apply (plan_checks _ _ _ _ _ _ _ _ Plan).
   - rewrite Layout. apply placed_slice.
   - change (placed table base body). rewrite <- Head. apply placed_slice.
+Qed.
+
+(** ## The target for a class of inputs
+
+    A class describes the shape of the input IR. The
+    compiler must produce the function, and the producer
+    must supply a table that passes the ordinary audit.
+    This leaves no premises about homes, spans or edges
+    for the caller to prove. *)
+
+Definition certifies (family : Syntax.module -> Prop)
+    (produce : Syntax.module -> func -> plan -> rctx -> list line -> interface -> option (list (option knowledge))) :=
+  forall md, valid md = Some true -> family md ->
+  forall f, In (IFunc f) md ->
+  let sy := module_symbols md in
+  exists pl rc code it table,
+    lower_function sy f = Some pl /\
+    allocated_context sy f pl = Some rc /\
+    function_code_allocated sy f pl = Some code /\
+    item_code_allocated sy (IFunc f) = Some code /\
+    function_interface sy f = Some it /\
+    produce md f pl rc code it = Some table /\
+    abi_table (bounds it) code (symbol it) (context it) table = true.
+
+Theorem certified_safe family produce :
+  certifies family produce ->
+  forall md, valid md = Some true -> family md ->
+  forall f, In (IFunc f) md ->
+  let sy := module_symbols md in
+  exists code it, item_code_allocated sy (IFunc f) = Some code /\
+    function_interface sy f = Some it /\ safe_entry sy f it code.
+Proof.
+  intros Certified md Valid Shape f Member sy.
+  destruct (Certified md Valid Shape f Member) as (pl & rc & code & it & table & _ & _ & _ & Item & Spec & _ & Pass).
+  exists code,it. split; [exact Item|]. split; [exact Spec|].
+  exact (entry_permissions _ _ _ _ Spec (abi_table_sound _ _ _ _ _ Pass)).
 Qed.

@@ -68,43 +68,71 @@ has three blocks. The first stores 19 through a pointer. The middle
 one reads the word and stores it back. The last reads it again and
 returns. The optimizer keeps only the first bounds check.
 
-| Block | Where the proof comes from |
+Our [first proof](../rocq/backend/Amd64EmitExamples.v#relay_safe)
+let the assembly audit supply the facts around the middle block.
+The [block rule](../rocq/backend/Amd64EmitBlock.v#certify_goto_block)
+handles a sequence of word loads and stores in registers and a direct jump or
+fallthrough without moves. It needs one set of facts that survives
+the whole block. That makes two everyday operations awkward.
+A check adds a fact. A load can destroy one.
+
+### What changes when the check succeeds?
+
+We now [generate the table](../rocq/backend/Amd64EmitGuardExample.v#two_paths)
+from the typed entry without assuming any permission to access
+object data. Each instruction receives the facts its predecessor
+left behind. Each branch to the failure handler carries the facts
+available at that branch. The handler gets only what all those
+branches have in common.
+
+| Point in the function | What the checker knows |
 | --- | --- |
-| Entry | The assembly audit establishes permission to write eight bytes. |
-| Middle | The emitter supplies rows for the load and store. A general proof shows why the checker accepts them. |
-| Exit | The audit checks the last load and the return with the facts the middle block leaves behind. |
+| Before the first store | The address in `%rax` came from the caller. The capability in `%rcx` is nonzero. |
+| At the store | The checker recognizes the completed guard and establishes permission to write eight bytes. |
+| In the middle block | The load and store can reuse that permission through `%r10`. |
+| After the last load | The result has overwritten `%r10`. We can no longer use it as the original address. |
+| In the failure handler | The first branch could have found a null capability. The handler cannot assume the store had permission. |
 
-Rocq [proves the compiled function safe](../rocq/backend/Amd64EmitExamples.v#relay_safe)
-under the ordinary caller and runtime assumptions. The middle
-[block rule](../rocq/backend/Amd64EmitBlock.v#certify_goto_block)
-works for any length of sequence. Each operation must reuse a
-permission for a 64-bit load or store. The operands live in
-registers. Each load must preserve the facts the block relies on.
-The block ends in a direct jump or fallthrough that needs no moves
-between registers or stack slots.
+Rocq [checks these changes](../rocq/backend/Amd64EmitGuardExample.v#distinct_facts).
+We can [derive permission for a word](../rocq/backend/Amd64EmitGuard.v#guard_covers_word)
+from the guard and its operands. The [sequence proof](../rocq/backend/Amd64EmitGuard.v#guard_then_words)
+carries it through the store and subsequent accesses to that word.
 
-We also [made the middle block loop](../rocq/backend/Amd64EmitExamples.v#backedge_and_mutations).
-With the same facts on entry, the checker accepts the back edge.
-Moving the load one byte forward puts its last byte outside the
-checked word. Loading into the pointer register destroys the
-address needed by the store. The checker rejects both changes,
-even when we regenerate the table from the changed code.
+This explains why register reuse can be safe at the last load
+and wrong one instruction earlier. In our [loop test](../rocq/backend/Amd64EmitExamples.v#backedge_and_mutations),
+loading into the pointer register destroys the address needed by
+the next store. The checker refuses the loop. It also [rejects a
+table](../rocq/backend/Amd64EmitGuardExample.v#rejected_changes)
+that grants the failure handler the permission from the success path.
 
 ### What would let us skip the audit?
 
-The [composition theorem](../rocq/backend/Amd64EmitSafety.v#allocated_safe)
-applies to the ordinary allocated emitter. It leaves obligations
-for the entry, each block, its outgoing edges and the rest of the
-listing. The experiment discharges them for one function. The
-production compiler still uses its existing audit when requested.
+Our [target in Rocq](../rocq/backend/Amd64EmitSafety.v#certifies)
+starts with `valid md = Some true` and a description of the IR
+we support. For every function in that module we must produce the
+plan, allocation, assembly, calling interface and certificate, and
+prove the checker accepts. The [safety theorem](../rocq/backend/Amd64EmitSafety.v#certified_safe)
+then applies under the usual caller and runtime assumptions.
 
-Our next test is to generate the rows for the first store as well.
-We want a proof that a successful check supplies exactly the
-permission the next block needs, and that failure cannot reach
-the store. Then we can vary the number of accesses, the allocation
-and the order of the blocks without writing a new table for each
-function. A useful milestone is a theorem for that whole class
-with no assumption that the checker accepts any part of the output.
+We [met that target](../rocq/backend/Amd64EmitGuardExample.v#relay_certified)
+for the one relay function by computation. The next experiment
+is to vary the number of word accesses and the allocator’s choices.
+The input class must describe IR alone. It cannot require a successful
+audit, a particular register assignment or an existing permission.
+
+The general proof has three jobs.
+
+1. Use IR validation to identify the check that covers each access.
+   Show how the emitted guard establishes the corresponding span.
+2. Use the emitter and [allocation proof](../rocq/backend/RegsProof.v#valid_alloc_sound)
+   to locate each live value and justify the selected instruction.
+   The allocator can spill a value. We have to handle its stack slot
+   or prove why that case cannot arise for the chosen inputs.
+3. Prove that the facts leaving each instruction justify the next
+   one, including every incoming edge at a join. Close the entry,
+   failure and return paths without asking the caller for any table rows.
+
+The production compiler still uses its existing audit when requested.
 
 ## What the compiler theorem covers
 

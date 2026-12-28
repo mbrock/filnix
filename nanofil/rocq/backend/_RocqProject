@@ -743,4 +743,7 @@ Amd64EmitBlock.v
 Amd64EmitLimits.v
 Amd64EmitSafety.v
 Amd64EmitExamples.v
+Amd64EmitPath.v
+Amd64EmitGuard.v
+Amd64EmitGuardExample.v
 Extract.v
