@@ -1190,6 +1190,7 @@ SelectArith.v
 SelectALU.v
 SelectCount.v
 SelectSpill.v
+SelectMemoryALU.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v
