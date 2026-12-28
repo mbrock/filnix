@@ -1103,6 +1103,7 @@ LocatedLayoutExamples.v
 LocatedLive.v
 LocatedNeed.v
 LocatedCuts.v
+LocatedSharedCaps.v
 LocatedEdges.v
 LocatedGraph.v
 LocatedScan.v
