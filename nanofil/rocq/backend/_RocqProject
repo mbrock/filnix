@@ -930,4 +930,6 @@ Amd64RelayNames.v
 Amd64RelayDistance.v
 Amd64RelayHull.v
 Amd64RelayReuse.v
+Amd64RelayIndex.v
+Amd64RelayRenew.v
 Extract.v
