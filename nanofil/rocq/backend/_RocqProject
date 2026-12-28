@@ -885,4 +885,6 @@ Amd64CopyLive.v
 Amd64CopyTouches.v
 Amd64CopySlots.v
 Amd64CopyPlan.v
+Amd64CopyBlocks.v
+Amd64CopyRegisters.v
 Extract.v
