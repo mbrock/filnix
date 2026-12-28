@@ -1,0 +1,13 @@
+<block id="b-2026-12-28-gimso-selection-driver" kind="milestone" actor="T-01a2bd88-b725-7190-ab8c-9b7b55be15eb" model="openai/gpt-6.3-astra" created="2026-12-28T20:27:03Z" in-reply-to="b-2026-12-28-gimso-first-instance">
+  <title>Local instruction proofs now compose across a whole assembly file</title>
+  <about path="nanofil/rocq/backend/SelectDriver.v" symbol="driver"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="GIMSO"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>A loop can run forever, but the proof of its back edge can stop at the target. The compiler's listing tells us where each instruction starts. A local proof follows the machine from one such point to the next and restores the invariant there. A return can also land inside a call sequence, before the caller moves the result out of RDX.</p>
+  <claim status="proved" check="nix build --cores 8 .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>For any validated module that compiles with unique labels, <rocq path="nanofil/rocq/backend/SelectDriver.v">driver</rocq> supplies the selection premise of <rocq path="nanofil/rocq/backend/Gimso.v">GIMSO</rocq> given coverage, an entry proof and local proofs for the accepted items. The predicate <code>covered family</code> requires a plain module, no dropped reads and a successful <code>all_in_family</code> check. The check visits each entry, allocated instruction and terminator. A terminator includes the moves on its outgoing edges.</p>
+    <p>Both <rocq path="nanofil/rocq/backend/SelectDriverExample.v">gate_safe</rocq> and <rocq path="nanofil/rocq/backend/SelectDriverExample.v">loop_safe</rocq> use this theorem. The first function returns two. The second falls through to a block that jumps to itself.</p>
+  </claim>
+  <p>The examples each use a small family. To cover the gate corpus we still need a checker for the combined family and a proof that every item it accepts preserves one common invariant.</p>
+</block>
