@@ -79,7 +79,7 @@ Qed.
 Lemma upper_read a code cx pc k root :
   known_reg (words k) RCX = Some (Origin root 0) ->
   known_reg (words k) RDX = None ->
-  In (Nonzero root) (claims k) ->
+  known_root (claims k) root = true ->
   explains a code cx pc k (ins "mov" "q" [mem (-16) "rcx"; reg "rdx"]) k [None].
 Proof.
   intros Lower Scratch Known.
@@ -89,8 +89,7 @@ Proof.
               (mkAddress RCX (-16)) 8 Read = Some None).
     unfold check_operand, address_origin. cbn [address_base address_displacement].
     rewrite Lower.
-    pose proof (claim_root_known _ _ Known) as Root.
-    cbn [offset_origin area_of allow_origin allow_header]. now rewrite Root.
+    cbn [offset_origin area_of allow_origin allow_header]. now rewrite Known.
   - intros. now apply remember_other.
 Qed.
 
@@ -113,16 +112,15 @@ Qed.
 Lemma test_flags a code cx pc k root mask :
   immediate_fits S8 mask = true ->
   known_reg (words k) RCX = Some (Origin root 0) ->
-  In (Nonzero root) (claims k) ->
+  known_root (claims k) root = true ->
   explains a code cx pc k (ins "test" "b" [imm mask; mem (-2) "rcx"]) k [None].
 Proof.
   intros Fits Lower Known.
-  pose proof (claim_root_known _ _ Known) as Root.
   set (op := TestByte mask (mkAddress RCX (-2))).
   assert (Permit : permission a k op = Some None).
   { change (check_operand a k op (mkAddress RCX (-2)) 1 Read = Some None).
     unfold check_operand, address_origin. cbn [address_base address_displacement].
-    rewrite Lower. cbn [offset_origin area_of allow_origin allow_header]. now rewrite Root. }
+    rewrite Lower. cbn [offset_origin area_of allow_origin allow_header]. now rewrite Known. }
   eapply (explain_instruction _ _ _ _ _ _ _ op).
   - unfold op. lazy -[immediate_fits]. now rewrite Fits.
   - apply learned_extends.
@@ -181,7 +179,7 @@ Lemma upper_segment a code cx table pc k root fail kind :
   (0 < ck_size kind < 2 ^ 31)%Z ->
   known_reg (words k) RCX = Some (Origin root 0) ->
   known_reg (words k) RDX = None ->
-  In (Nonzero root) (claims k) ->
+  known_root (claims k) root = true ->
   checked_edge weaker table k (label_pc code fail) = true ->
   segment a code cx table pc k (upper_check kind fail)
     (repeat (Some k) (List.length (upper_check kind fail))) (Some k).
@@ -252,7 +250,7 @@ Proof.
     + exact (lower_segment _ _ _ _ _ _ _ _ Test Supplied Lower Handler).
     + eapply segment_join with (mid := post).
       * apply (upper_segment _ _ _ _ _ _ root); [exact (proj1 Supported)|exact Lower|
-          exact Scratch|now left|exact Branch].
+          exact Scratch|apply claim_root_known; now left|exact Branch].
       * apply alignment_segment; [exact (proj2 Supported)|exact Branch].
   - intros start Address. apply grant_full; [|exact Supplied|exact Lower|exact Address].
     apply guard_before_spec. split; [exact Supported|]. exists pc. now split.
