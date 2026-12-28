@@ -4,10 +4,11 @@
     counter distinguishes these states from ordinary instructions. *)
 
 From Stdlib Require Import List Bool ZArith Relations Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps.
 From Backend Require Import Asm Plan Regs Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
-  SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver.
+  SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver
+  SelectStack SelectReturn SelectMoves.
 From Backend Require SelectRuntime SelectHomes SelectInstall SelectRetained.
 Import ListNotations.
 Local Open Scope nat_scope.
@@ -109,6 +110,98 @@ Qed.
 
 Section Families.
 Context (hs : nat -> nat -> havoc).
+
+(** At a numeric return the IR has already assigned the result, but
+    the machine still holds it in RDX. The caller's saved store supplies
+    every lower that survives the assignment. The remaining callers
+    keep their demands on the same retained objects. *)
+Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d K ro arrays :
+  let l := mkLConfig fr ((lf,pd)::cs) m fuel in
+  SelectRuntime.ready w md c -> returns_outside a c ->
+  (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
+  reached c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
+  SelectRetained.lowers K m ro (lf_store lf) -> resume_suffix resume ->
+  (forall name pred, lf_at lf <> Enter name pred) ->
+  (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) ->
+  Amd64LoopGuard.placed_at (output_lines outputs) pc (line :: tail) ->
+  (forall j, pc < j < pc + List.length (line :: tail) -> cuts outputs md j = false) ->
+  fragment a c ge lo (fun dst next v => dst = Some (Resume resume) /\
+    (exists st', next = mkLConfig (with_store lf st') cs m fuel /\ inherits (lf_store lf) st') /\
+    mapped v = mapped u /\ private_change (call_machine c) u v /\ pending_register md c caller d next v)
+    (line :: tail) pc l u ->
+  segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+Proof.
+  intros l Ready External Origin (n & init & first & Neg & Start & Path) Map Roots Cells Suffix Point
+    (x & Site) Here Interior Run.
+  refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
+    _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Run).
+  intros dst next v j Reach (-> & (st' & -> & Inherit) & Same & Private & Pending) Dst.
+  change (j = resume) in Dst. subst j. split.
+  - destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
+    apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl].
+  - split; [now exists x|]. constructor; try assumption.
+    + exists n,init,first. split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
+    + unfold backed. now rewrite Same.
+    + exact (resuming c _ _ _ caller d Suffix Pending Point).
+    + destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Roots Same Private)
+        as [Hist Locks Caches Heap Data Demand].
+      assert (All : SelectRetained.lowers K m ro st').
+      { intros h cap At. destruct (Inherit _ _ At) as [q Q]. exact (Cells _ _ Q). }
+      exists K,ro,arrays. split; [constructor; try assumption|exact All].
+      intros f [<-|Parent] n' p Need Read.
+      * exact (SelectRetained.lower_read _ _ _ _ _ _ _ All Read).
+      * exact (Demand f (or_intror (or_intror Parent)) n' p Need Read).
+Qed.
+
+(** The call instruction determines the return address and the home
+    of the result. The caller's store supplies the [[lower]] words
+    that must still name retained objects when execution resumes. *)
+Definition saved_continuation inner lf cs m fuel caller d resume K ro :=
+  let sy := Abi.module_symbols md in let s := call_machine inner in
+  let pm := lo_place lo (lf_fn lf) in let k := if temp_is_w caller d then W else L in
+  resume_suffix resume /\ (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) /\
+  (forall name pred, lf_at lf <> Enter name pred) /\
+  SelectRetained.lowers K m ro (lf_store lf) /\
+  resume < List.length (output_lines outputs) /\ caller_pc s = address_of a resume /\
+  wrap S64 (stack s + 8) = (get_reg S64 RBP s - depth caller)%Z /\
+  exists pl r, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
+    nm_find d (rc_reg caller) = Some r /\ pm_home pm d = HReg r /\
+    In (d,k) (pm_temps pm) /\ (forall t, In (d,t) (pm_temps pm) -> t = k) /\
+    (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)).
+
+(** The callee pops the numeric address and takes the IR return step
+    at the same time. The next cut belongs to the caller, although
+    the machine has yet to move RDX into the result's home. *)
+Theorem nested_return c inner pc u resume f st b src lf cs m fuel caller d rc links x K ro arrays :
+  let s := call_machine inner in let half := temp_is_w caller d in let k := if half then W else L in
+  let pd := mkPending (CResult d k) None in let fr := mkLFrame f st [] None (Exec b [] (JRet src)) in
+  let l := mkLConfig fr ((lf,pd)::cs) m fuel in
+  let lines := rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) in
+  SelectRuntime.ready w md c -> returns_outside a c ->
+  (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
+  reached c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
+  saved_continuation inner lf cs m fuel caller d resume K ro ->
+  chain md (call_machine c) ((lf,pd)::cs) s u links -> borrowed c inner ->
+  frame rc s u -> exit_area rc s u -> (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z ->
+  fn_ret f = RClass k -> input_word half rc s u (view (lo_place lo f) st) src x ->
+  Amd64LoopGuard.placed_at (output_lines outputs) pc lines ->
+  (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
+  segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+Proof.
+  intros s half k pd fr l lines Ready External Origin Path Map Roots
+    (Suffix & Site & Point & Cells & Bound & Address & Stack & pl & r & Plan & Ctx & Dest & Home & Member & Unique & Saved)
+    Chain Borrow Frame Area Apart Ret Input Here Interior.
+  pose proof (return_register md c a inner ge pc resume f st [] b src lf cs m m fuel rc u links x pl caller d r
+    Chain Frame Area Apart Ret Input Bound Address Stack Plan Ctx eq_refl Dest Home Member Unique Saved) as Run.
+  pose proof (nested_fragment md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
+    ltac:(apply (resolve _ _ a); auto) Run) as Whole.
+  assert (Nonempty : lines <> []).
+  { unfold lines,k,half. destruct (temp_is_w _ _); cbn [rejump_lines rpjump_lines rret_value];
+      intro Empty; apply app_eq_nil in Empty as [_ Empty]; apply app_eq_nil in Empty as [_ Empty]; discriminate. }
+  destruct lines; [contradiction|].
+  exact (resume_segment c pc u _ _ resume fr lf pd cs m fuel caller d K ro arrays Ready External Origin Path
+    Map Roots Cells Suffix Point Site Here Interior Whole).
+Qed.
 
 Definition run_family (fam : plan_item -> bool) := forall x c l pc u,
   fam x = true -> site outputs md x l pc -> cuts outputs md pc = true -> amd64_reaches a c pc u -> inv c l pc u ->
