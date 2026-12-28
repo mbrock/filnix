@@ -962,7 +962,7 @@ Theorem sound w md : typed_calls w md -> SelectDriver.sound family (SelectRuntim
 Proof.
   intros Typing os rt a hs ge Valid (Plain & Reads & All) Built Unique Env _. exists (inv w md os a ge).
   apply simulation; try assumption. intros c l Ready (fuel & init & first & Neg & Start & Reach).
-  exact (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads Env
+  exact (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
     (proj1 (proj1 (SelectRuntime.ready_file _ _ _ Ready))) Start
     (Typing ge c fuel init first Env Ready Neg Start) l Reach).
 Qed.

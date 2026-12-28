@@ -25,7 +25,7 @@ From Backend Require Abi Regs Amd64Compiled Amd64AuditCompiler.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require Validate.
 From Backend Require Import Located LocatedAllocation.
-From Backend Require LocatedCoverage SelectTotal SelectNames.
+From Backend Require LocatedCoverage LocatedMemory SelectTotal SelectNames.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -54,9 +54,10 @@ Definition compiles_to_amd64 (program : module) (assembly : list line) : Prop :=
     Amd64Compiled.force_pieces (Regs.module_code_allocated program) = Some outputs /\
     assembly = Amd64AuditCompiler.output_lines outputs /\ unique_labels assembly = true.
 
-(** An environment places the globals of a program in memory. *)
+(** The linker places the program's globals at 64-bit addresses.
+    The runtime keeps each memory byte in range when it frees an object. *)
 Definition environment_of (program : module) (environment : genv) : Prop :=
-  ge_module environment = program.
+  ge_module environment = program /\ LocatedMemory.canonical_environment environment.
 
 (** The assembler and linker choose the addresses of the assembly lines. *)
 Definition line_addresses runtime assembly := addresses runtime assembly.
@@ -261,7 +262,7 @@ Proof.
       (call_memory call) fuel (mkConfig fr [] (call_memory call) fuel)
       (mkLConfig (placed fr st) [] (call_memory call) fuel)).
     { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
-    destruct (allocation program Valid Covered environment _ _ _ _ _ _ Module Member Start l Prefix)
+    destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 Module) Member Start l Prefix)
       as (ir & Reach & Match & _).
     exists ir. split; [exists fr, fuel; now split|].
     intros access (op & suffix & args & effect & At & Decode & Touch).
@@ -312,7 +313,7 @@ Proof.
       (call_memory call) fuel (mkConfig fr [] (call_memory call) fuel)
       (mkLConfig (placed fr st) [] (call_memory call) fuel)).
     { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
-    destruct (allocation program Valid Covered environment _ _ _ _ _ _ Module Member Start last
+    destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 Module) Member Start last
       (rt_trans _ _ _ _ _ Prefix Tail)) as (ir & Reach & (_ & _ & Mem & _) & Final).
     exists fr, fuel, ir. repeat split; try assumption. exact (Final _ Done). }
   destruct why as [reason| | |reason].
