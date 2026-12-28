@@ -4317,6 +4317,21 @@ in
     ];
   }
 
+  {
+    accountsservice = for pkgs.accountsservice [
+      # Nixpkgs' patch refusing user changes without mutableUsers adds a bare
+      # `return;` to D-Bus handlers that return gboolean (an error in this
+      # clang, garbage natively). TRUE: the error already answered the call.
+      (use (o: {
+        postPatch = (o.postPatch or "") + ''
+          sed -i '/without users.mutableUsers");/{n;s/^\( *\)return;$/\1return TRUE;/}' \
+            src/daemon.c src/user.c
+          ! grep -A1 'without users.mutableUsers");' src/daemon.c src/user.c | grep -q 'return;'
+        '';
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
