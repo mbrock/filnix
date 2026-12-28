@@ -1087,4 +1087,5 @@ Amd64Prepare.v
 Amd64WordCoverage.v
 Amd64WordRecheck.v
 Amd64WordReport.v
+Amd64EmitOperand.v
 Extract.v

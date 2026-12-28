@@ -262,7 +262,7 @@ REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveS
   Amd64WordPieces Amd64EmitSymbols Amd64EmitGraphLabels Amd64EmitObjectLabels \
   Amd64EmitDataLabels Amd64EmitGlobals Amd64WordFile Amd64WordCertificate \
   Amd64WordPipeline Amd64WordFileExamples Amd64Prepare Amd64WordCoverage Amd64WordRecheck \
-  Amd64WordReport
+  Amd64WordReport Amd64EmitOperand
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
