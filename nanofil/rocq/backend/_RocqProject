@@ -1174,4 +1174,5 @@ SelectLet.v
 SelectCompare.v
 SelectExtend.v
 SelectGoto.v
+SelectPhi.v
 Extract.v
