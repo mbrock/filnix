@@ -803,4 +803,7 @@ Amd64BufferModule.v
 Amd64MovesLowering.v
 Amd64BufferExample.v
 Amd64MovesExample.v
+Amd64Overlay.v
+Amd64OverlayValid.v
+Amd64OverlayInsert.v
 Extract.v
