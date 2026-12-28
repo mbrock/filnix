@@ -277,9 +277,10 @@ REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveS
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
 
-PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo)
+# SelectOutside states a contract. It has no theorems for closed.sh yet.
+PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) SelectOutside.vo
 
-all: nanofil-backend RegsProof.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
+all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 
 # No Admitted and no axioms, in any backend file.
 words:
