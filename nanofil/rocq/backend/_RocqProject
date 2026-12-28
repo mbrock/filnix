@@ -902,4 +902,7 @@ Amd64CopyTests.v
 Amd64CopyIRStep.v
 Amd64CopyIRCount.v
 Amd64CopyIR.v
+Amd64EmitPrepared.v
+Amd64EmitPrivate.v
+Amd64EmitResume.v
 Extract.v
