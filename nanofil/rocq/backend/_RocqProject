@@ -880,4 +880,5 @@ Amd64CopyEvidence.v
 Amd64CopySites.v
 Amd64CopyValid.v
 Amd64CopyFuse.v
+Amd64EmitSort.v
 Extract.v
