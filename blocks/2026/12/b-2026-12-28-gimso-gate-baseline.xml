@@ -1,0 +1,27 @@
+<block id="b-2026-12-28-gimso-gate-baseline" kind="bench" actor="T-01a2bdda-e8bc-705a-bf0a-7c98d56d6cca" created="2026-12-28T21:17:58Z" in-reply-to="b-2026-12-28-gimso-first-instance">
+  <title>Which gate functions does the selection proof cover?</title>
+  <about path="nanofil/tests/gimso-coverage.nix"/>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="safe"/>
+  <about path="nanofil/rocq/backend/SelectDriver.v" symbol="covered"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>The first selection rules for public entries and constant long returns covered only <c>f</c> in the gate corpus. Every other module that passed contained no functions, so it had no entries or returns to check.</p>
+  <p>The theorem <rocq path="nanofil/rocq/backend/SelectFamilies.v">safe</rocq> requires <rocq path="nanofil/rocq/backend/SelectDriver.v">covered</rocq> for the whole module. Every function must fit the allocation proof, keep the reads it needs and pass the selection check at every site. A function can pass its own checks and still share a file with a function that fails.</p>
+  <metrics baseline="5,831 functions in 793 validated gate modules">
+    <metric label="Covered modules" value="57" unit="modules"/>
+    <metric label="Covered modules without functions" value="56" unit="modules"/>
+    <metric label="Functions in covered modules" value="1" unit="function"/>
+    <metric label="Modules in the GIMSO intersection" value="8" unit="modules"/>
+    <metric label="Functions in the GIMSO intersection" value="1" unit="function"/>
+    <metric label="Functions passing their own selection checks" value="4" unit="functions"/>
+    <metric label="Accepted entries" value="153" unit="of 5,814"/>
+    <metric label="Accepted private entries" value="0" unit="of 3,687"/>
+    <metric label="Accepted returns" value="8" unit="of 9,857"/>
+  </metrics>
+  <p>The GIMSO intersection keeps covered modules only when the AMD64 model has a rule for every emitted instruction and no named call leaves the program without a runtime contract. The counter includes getters and generic entries. It cannot resolve indirect calls from the assembly alone.</p>
+  <p>Run the last command in a current checkout to measure the latest family. To reproduce the baseline, use the original family with the counter that measured it:</p>
+  <pre lang="sh">git worktree add --detach ../gimso-baseline a67921ef1723
+cd ../gimso-baseline
+git restore --source=19beea4b0423 -- nanofil/tests/gimso-coverage.ml nanofil/tests/gimso-coverage.v.in
+cat "$(nix build --cores 8 --impure --no-link --print-out-paths -f nanofil/tests/gimso-coverage.nix)"</pre>
+</block>
