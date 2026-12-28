@@ -345,9 +345,12 @@ Hypothesis backend_total : forall program,
   validated program -> covered program ->
   exists assembly, compiles_to_amd64 program assembly.
 
-(** Allocation is proved for programs whose every instruction lowers
-    to one plan instruction and whose reads the backend keeps. This
-    hypothesis only bounds the covered set by that fragment. *)
+(** Allocation is proved for programs that the backend's allocator
+    checks one plan instruction at a time and whose reads the backend
+    keeps. Calls and the [[getter|getters]] of globals are inside
+    that fragment. Stack locals, variadic arguments and `setjmp` are
+    still outside it. This hypothesis only bounds the covered set by
+    that fragment. *)
 Hypothesis covered_allocates : forall program,
   covered program -> plain_module program /\ no_dropped_reads program.
 

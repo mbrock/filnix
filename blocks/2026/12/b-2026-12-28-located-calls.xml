@@ -1,0 +1,23 @@
+<block id="b-2026-12-28-located-calls" kind="milestone" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-28T17:45:56Z" in-reply-to="b-2026-12-28-gimso-coverage">
+  <title>Calls and global getters are inside the proved allocation fragment</title>
+  <about path="nanofil/rocq/backend/LocatedCoverage.v" symbol="allocated_sound"/>
+  <about path="nanofil/rocq/backend/LocatedAllocation.v" symbol="plain_inst"/>
+  <about path="nanofil/rocq/backend/LocatedAbi.v" symbol="abi_stage"/>
+  <about path="nanofil/rocq/backend/LocatedSharedCaps.v"/>
+  <about path="nanofil/tests/gimso-coverage.nix"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>The allocation half of <rocq path="nanofil/rocq/backend/Gimso.v">GIMSO</rocq> now covers direct calls, indirect calls and the <concept ref="getter">getters</concept> of globals. The statement of <rocq path="nanofil/rocq/backend/LocatedCoverage.v">allocated_sound</rocq> did not change, and neither did the located program's rules for a call and a return.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend">
+    <p>Take a validated module without variadic functions, stack locals or <c>setjmp</c>, in which the backend keeps every read. Each located run under the compiler's own layout, through any depth of calls and returns, reaches only configurations that match a configuration the IR reaches.</p>
+  </claim>
+  <metrics baseline="5,828 functions in 792 validated modules">
+    <metric label="plain functions before" value="1066" unit="functions"/>
+    <metric label="with direct calls" value="2639" unit="functions"/>
+    <metric label="with indirect calls" value="2846" unit="functions"/>
+    <metric label="with global getters" value="5165" unit="functions"/>
+    <metric label="modules in which every function is plain" value="654" unit="modules"/>
+  </metrics>
+  <p>A suspended caller keeps its homes while the callee runs and loses only the caller-saved registers. The proof shows that every name the caller needs after the call sits in a home the callee preserves. A direct call reads all of its arguments before control transfers, so the layout now says that it loses the scratch registers after its reads. An indirect call loses them during its reads, because the dispatch sequence runs first. Two pointers that share the slot of their <concept ref="capability">capability</concept> keep sharing it through nested calls.</p>
+  <p>The allocator checks a call as one plan instruction, so the argument and result moves of the calling convention introduce no temporaries that the layout would have to place. Most of the remaining 663 functions use stack locals or variadic arguments. No function that satisfies these premises decodes completely in the AMD64 model yet, so the machine model is now the limit on the theorem's reach.</p>
+</block>
