@@ -7,7 +7,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
 From Backend Require Import Asm Plan Fuse FrameSlots Abi Layout EmitInst Emit Regs
-  Amd64Survives Amd64StaticUsesLines Amd64EmitSafety Amd64ByteFamily
+  Amd64Survives Amd64StaticUsesLines Amd64EmitListing Amd64EmitSafety Amd64ByteFamily
   Amd64Patch Amd64PatchFuse Amd64PatchPlan Amd64PatchBlocks Amd64PatchBody Amd64PatchCode
   Amd64MovesLive Amd64Overlay Amd64OverlayFuse Amd64OverlayFrame
   Amd64OverlayBlocks Amd64OverlayAllocate
@@ -163,34 +163,43 @@ Definition over_listing form d fs :=
   store_lines form ++ calculate d :: flat_map field_lines fs ++
   patch_exit ++ patch_exception ++ over_handler ++ over_data.
 
+Lemma over_header_lines sy x d fs :
+  allocated_head (over_function x d fs) (over_plan x d fs) (over_rc sy false) ++
+  [label (block_label over_cx (TAtom "entry"))] ++ over_setup = over_header.
+Proof.
+  unfold allocated_head, entry_plan, share_param_lowers. rewrite over_shared.
+  unfold over_header. rewrite <- !app_assoc.
+  change (has_private_entry _) with false. cbn beta iota.
+  reflexivity.
+Qed.
+
+Lemma over_end_lines sy x d fs :
+  allocated_tail (over_function x d fs) (over_plan x d fs) (over_rc sy false) =
+    patch_exception ++ over_handler ++ over_data.
+Proof.
+  unfold allocated_tail.
+  cbn [over_plan pl_blocks]. rewrite over_kinds.
+  unfold not_function_block. rewrite over_dispatch.
+  unfold entry_plan, share_param_lowers. rewrite over_shared.
+  change (unreachable_message _ _) with (@nil line).
+  rewrite app_nil_r. cbn [over_plan pl_return pl_sig over_rc rc_cx flat_map].
+  change (impl_symbol 1065 (cx_name over_cx)) with patch_entry.
+  rewrite app_nil_r. change (runreachable_block _ _) with (@nil line).
+  rewrite app_assoc. change ([label (special_label over_cx "exc")] ++
+    rexc_exit_lines (over_rc sy false) Registers) with patch_exception.
+  reflexivity.
+Qed.
+
 Theorem over_emitted sy x d f fs :
   0 <= d < 8 ->
   function_code_allocated sy (over_function x d (f :: fs)) (over_plan x d (f :: fs)) =
   Some (over_listing (choose_store x) d (f :: fs)).
 Proof.
-  intro Range. unfold function_code_allocated.
-  rewrite over_numbers, over_params.
-  fold (entry_plan (over_function x d (f :: fs)) (over_plan x d (f :: fs))).
-  assert (Blocks : pl_blocks (entry_plan (over_function x d (f :: fs))
-    (over_plan x d (f :: fs))) = pl_blocks (over_plan x d (f :: fs))).
-  { unfold entry_plan, share_param_lowers. rewrite over_shared. reflexivity. }
-  rewrite Blocks.
-  fold (allocated_blocks (over_plan x d (f :: fs))).
-  rewrite over_selected, over_numbered.
-  change (nm_find va_snapshot over_tm) with (@None nat).
-  change (names_to_tids over_tm (map snd patch_params)) with [O].
-  cbn [List.length]. rewrite over_allocate, build_over. fold over_cx (over_rc sy true).
-  rewrite emit_over_body by exact Range. rewrite over_no_calls.
-  cbn [over_rc rc_reg rc_class rc_saves]. fold (over_rc sy false).
-  rewrite emit_over_body by exact Range.
-  cbn [over_plan pl_blocks]. rewrite over_kinds.
-  unfold not_function_block. rewrite over_dispatch.
-  unfold entry_plan, share_param_lowers. rewrite over_shared.
-  unfold over_listing, over_header, symbol_lines, over_body.
-  cbn [app flat_map]. rewrite <- !app_assoc.
-  rewrite (eq_refl : unreachable_message over_cx (over_pblocks x d (f :: fs)) = []),
-    !app_nil_r.
-  cbn [app]. rewrite <- !app_assoc. reflexivity.
+  intro Range. rewrite (listing_from_context _ _ _ _ (over_context sy _ _ _ _ Range)).
+  unfold allocated_listing. rewrite over_end_lines, over_selected, emit_over_body by exact Range.
+  unfold over_listing, over_body. rewrite <- (over_header_lines sy x d (f :: fs)).
+  rewrite <- !app_assoc. cbn [app]. rewrite <- !app_assoc.
+  cbn [app]. now rewrite <- !app_assoc.
 Qed.
 
 Theorem over_compiled sy x d w y fs :

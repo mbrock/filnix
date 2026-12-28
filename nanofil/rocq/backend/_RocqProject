@@ -734,6 +734,7 @@ Amd64GetterSetupCaller.v
 Amd64FrameProgress.v
 Amd64PressurePath.v
 Amd64PressureEntry.v
+Amd64EmitListing.v
 Amd64EmitTable.v
 Amd64EmitLinear.v
 Amd64EmitReuse.v
@@ -836,4 +837,5 @@ Amd64TwinIntervals.v
 Amd64TwinAllocate.v
 Amd64TwinLayout.v
 Amd64TwinBody.v
+Amd64TwinCode.v
 Extract.v

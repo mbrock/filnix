@@ -186,7 +186,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64FipAlias Amd64FipParity Amd64GetterCold Amd64GetterColdPath Amd64GetterColdVisit \
   Amd64GetterColdABI Amd64GetterColdRun Amd64GetterColdMemory Amd64GetterColdResume \
   Amd64GetterExecution Amd64GetterSetup Amd64GetterSetupCompiler Amd64GetterSetupCaller \
-  Amd64FrameProgress Amd64PressurePath Amd64PressureEntry Amd64EmitTable Amd64EmitLinear \
+  Amd64FrameProgress Amd64PressurePath Amd64PressureEntry Amd64EmitListing \
+  Amd64EmitTable Amd64EmitLinear \
   Amd64EmitReuse Amd64EmitStable Amd64EmitWords Amd64EmitBlock Amd64EmitLimits \
   Amd64EmitSafety Amd64EmitExamples Amd64EmitPath Amd64EmitLocal Amd64EmitChain \
   Amd64EmitSpan Amd64EmitGuard Amd64EmitGuardExample Amd64EmitRegisters \
@@ -208,7 +209,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64OverlayCode Amd64OverlayTable Amd64OverlayCertificate Amd64OverlayCompiler \
   Amd64TwinWords Amd64TwinValid Amd64EmitHalf Amd64TwinFuse Amd64TwinPlan Amd64TwinBlocks \
   Amd64TwinLive Amd64TwinWeights Amd64TwinIntervals Amd64TwinAllocate Amd64TwinLayout \
-  Amd64TwinBody
+  Amd64TwinBody Amd64TwinCode
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
