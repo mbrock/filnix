@@ -37,6 +37,7 @@ RegsLiveSets.v
 RegsLiveTotal.v
 RegsGenKill.v
 RegsLiveFixed.v
+RegsLivePaths.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
