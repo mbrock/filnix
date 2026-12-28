@@ -57,12 +57,12 @@ Qed.
 
 Lemma transfer_lines rc f names im ls last : compute rc f names im ls = Some last ->
   Forall (fun line => match line with Ins _ _ _ => True | _ => False end) ls /\
-  forall code base, numbered (fun pc l => match local_call code l with Some _ => [S pc] | None => [] end) base ls = [].
+  forall os md base, numbered (fun pc l => if plan_call os md l then [S pc] else []) base ls = [].
 Proof.
   revert im. induction ls as [|l ls IH]; intros im Run; [split; [constructor|reflexivity]|].
   cbn [compute] in Run. destruct (transfer _ _ _ _ _) as [mid|] eqn:Step; [|discriminate].
   destruct (IH mid Run) as [Forms NoneLeft]. destruct l as [| |op [suf|] args|]; try discriminate.
-  split; [now constructor|]. intros code base. cbn [transfer] in Step.
+  split; [now constructor|]. intros os md base. cbn [transfer] in Step.
   destruct (String.eqb op "mov") eqn:M; [apply String.eqb_eq in M as ->; apply NoneLeft|].
   destruct (String.eqb op "lea" && _) eqn:L; [apply andb_true_iff in L as [L _]; apply String.eqb_eq in L as ->; apply NoneLeft|].
   destruct (String.eqb op "xor" && _) eqn:X; [|discriminate]. apply andb_true_iff in X as [X _].
@@ -77,13 +77,13 @@ Proof.
 Qed.
 
 Lemma shim_no_calls f rs ls last : shim_regs f rs ls = Some last ->
-  forall code base, numbered (fun pc l => match local_call code l with Some _ => [S pc] | None => [] end) base ls = [].
+  forall os md base, numbered (fun pc l => if plan_call os md l then [S pc] else []) base ls = [].
 Proof.
-  revert rs. induction ls as [|line rest IH]; intros rs Run code base; [reflexivity|].
+  revert rs. induction ls as [|line rest IH]; intros rs Run os md base; [reflexivity|].
   destruct line as [[|name]| |op [suf|] args|]; try discriminate; [now apply (IH rs Run)|].
   cbn [shim_regs] in Run. destruct (_ && _) eqn:E; [|discriminate].
   apply andb_true_iff in E as [M _]. apply String.eqb_eq in M as ->.
-  destruct (shim_load _) as [[d r]|]; [|discriminate]. destruct (_ && _); [exact (IH _ Run code (S base))|discriminate].
+  destruct (shim_load _) as [[d r]|]; [|discriminate]. destruct (_ && _); [exact (IH _ Run os md (S base))|discriminate].
 Qed.
 
 Lemma call_start md c f b bs : FileCall.ready md c -> call_function c = f -> fn_blocks f = b :: bs ->
@@ -275,11 +275,11 @@ Hypothesis Unique : unique_labels (output_lines os) = true.
 
 Lemma fresh_cut x : In x (items md) -> ~ resume_suffix md os (start os x).
 Proof.
-  intros X (y & Y & Here & Bound). pose proof (resume_bound os _ _ Here) as Range.
+  intros X (y & Y & Here & Bound). pose proof (resume_bound os md _ _ Here) as Range.
   destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 
-Lemma straight x lines : In x (items md) -> emitted x = lines -> resumes os x = [] ->
+Lemma straight x lines : In x (items md) -> emitted x = lines -> resumes os md x = [] ->
   forall j, (start os x < j < start os x + List.length lines)%nat -> cuts os md j = false.
 Proof.
   intros X <- Empty j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
@@ -385,7 +385,7 @@ Proof.
        { destruct List as [tail File]. unfold head in File. change (allocated_head f pl rc) with
            (symbol_lines (entry_plan f pl) (rc_cx rc) ++ shim f pl rc ++ rentry_lines rc (entry_plan f pl)) in File.
          rewrite File, <- !app_assoc,app_assoc. apply placed_in_piece. }
-       assert (No : resumes os x = []) by (unfold resumes; rewrite Code; exact (shim_no_calls _ _ _ _ Shim _ _)).
+       assert (No : resumes os md x = []) by (unfold resumes; rewrite Code; exact (shim_no_calls _ _ _ _ Shim _ _ _)).
        pose proof Shim as S0. rewrite <- F in S0 at 1.
        set (l := mkLConfig (placed (Semantics.mkFrame f (bindings f (call_arguments c)) [] None (Enter (b_label b) None)) st) [] (call_memory c) (-1)).
        pose proof (shim_correct rt rc c a ge lo l world _ _ Original rs (start os x) (call_machine c) Machine Call eq_refl Stack
@@ -420,7 +420,7 @@ Proof.
   { unfold x. rewrite BodyEntry. destruct (has_private_entry _) eqn:H; cbn [emitted fn action lowered context]; now rewrite ?H,Lines. }
   pose proof Image as Compute. unfold final_image in Compute. rewrite Shim in Compute.
   destruct (transfer_lines _ _ _ _ _ _ Compute) as [Forms No].
-  assert (NoCall : resumes os x = []) by (unfold resumes; rewrite Code; apply No).
+  assert (NoCall : resumes os md x = []) by (unfold resumes; rewrite Code; apply No).
   assert (Pm : lo_place lo f = allocated_placement f pl rc).
   { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite P,R. }
   unfold initial_store in Seed. rewrite F,P,R,Image in Seed. cbn [fr_env] in Seed.
@@ -554,7 +554,7 @@ Proof.
     exists d. split; [exact Place|]. split; [exact (Slot n d eq_refl Member Home)|reflexivity].
 Qed.
 
-Lemma stop_segment c l u x : In x (items md) -> resumes os x = [] -> emitted x <> [] ->
+Lemma stop_segment c l u x : In x (items md) -> resumes os md x = [] -> emitted x <> [] ->
   placed_at (output_lines os) (start os x) (emitted x) -> backed c u -> represents md (call_machine c) l u ->
   implements md c a ge lo (emitted x) l u (fun _ _ => False) -> run c false l (start os x) u.
 Proof.
@@ -609,7 +609,7 @@ Proof.
     rewrite app_nil_r in Skip. specialize (Access 0 ltac:(lia)) as RA. rewrite Z.add_0_r in RA.
     assert (Code : emitted x = rejump_lines (context x) (b_label b) None (EJumpPlain q)).
     { unfold emitted. rewrite Act,Jump, <- Name. destruct (exit_jump _ _ _ _ _ J Form) as [[-> _]|(half & src & -> & _)]; reflexivity. }
-    assert (Lines : resumes os x = [] /\ emitted x <> []).
+    assert (Lines : resumes os md x = [] /\ emitted x <> []).
     { unfold resumes. rewrite Code. unfold rejump_lines,rpjump_lines,rframe_pop,rsuccess,rleave_ret.
       destruct (exit_jump _ _ _ _ _ J Form) as [[-> _]|(half & src & -> & _ & _ & Input)]; rewrite Frame,Saves.
       - split; [reflexivity|discriminate].
@@ -640,7 +640,7 @@ Qed.
     The next source instruction can have location annotations in
     front of it. The last machine instruction takes these extra
     located steps before handing control to the next cut. *)
-Lemma plain_facts x c : plain_lines x = true -> emitted x <> [] /\ resumes os x = [] /\
+Lemma plain_facts x c : plain_lines x = true -> emitted x <> [] /\ resumes os md x = [] /\
   keeps a (backed c) (emitted x).
 Proof.
   unfold plain_lines,resumes. generalize (start os x). destruct (emitted x) as [|line lines]; [discriminate|].
@@ -658,7 +658,7 @@ Proof.
   split.
   - clear Test. revert Facts base. generalize (line :: lines) as ls.
     induction ls as [|first rest IH]; intros Facts base; [reflexivity|]. cbn [numbered].
-    rewrite (proj1 (Facts first (or_introl eq_refl))). apply IH. intros; apply Facts; now right.
+    unfold plan_call. rewrite (proj1 (Facts first (or_introl eq_refl))). apply IH. intros; apply Facts; now right.
   - apply SelectCall.keeps_backing. intros l H h pc op u j v Back Decode Step Bad. exact (False_rect _ (Bad (proj2 (Facts _ H) op u Decode))).
 Qed.
 
@@ -1146,7 +1146,7 @@ Proof.
   destruct (silent_spec x Ok) as (n & eb & k & idx & d & width & src & Act & Test).
   unfold silent_word in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
   destruct (emitted x) eqn:Lines; [|discriminate].
-  assert (No : resumes os x = []) by (unfold resumes; now rewrite Lines).
+  assert (No : resumes os md x = []) by (unfold resumes; now rewrite Lines).
   unfold matches in Match. rewrite Act in Match. pose proof Inv as [Ready Outside Origin Path Back Phase].
   destruct Phase as [fr st pc u Fr _ _ _|l pc u Control State|l pc u r z Resume _ _].
   - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].

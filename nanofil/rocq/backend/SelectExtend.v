@@ -95,7 +95,7 @@ Qed.
 Lemma extend_form md outputs x ord eb off idx d k o args :
   action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
   extend_ok (context x) d k o args = true ->
-  (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs x = [].
+  (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs md x = [].
 Proof.
   intros Act Ok. unfold extend_ok in Ok. destruct o; try discriminate. destruct args as [|[n| |] [|]]; try discriminate.
   match type of Act with context [Ext ?t] => rename t into how end.

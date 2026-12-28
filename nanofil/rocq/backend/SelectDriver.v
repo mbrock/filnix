@@ -153,20 +153,28 @@ Definition emitted x :=
   | BlockEntry _ _ => []
   end.
 
-(** A local call saves the address just after the call instruction.
-    The caller may still have moves to run there before the next item. *)
-Definition resumes x := numbered (fun pc l =>
-  match local_call (output_lines outputs) l with Some _ => [S pc] | None => [] end)
+(** Only a call to a compiled IR function suspends the caller's
+    located frame. A data getter returns to the same IR instruction,
+    which still has to use the pointer that the getter fetched. *)
+Definition entry_at md pc := existsb (fun x => match action x with
+  | Entry | PrivateEntry => Nat.eqb pc (start x)
+  | _ => false end) (items md).
+
+Definition plan_call md l := match local_call (output_lines outputs) l with
+  | Some target => entry_at md target
+  | None => false end.
+
+Definition resumes md x := numbered (fun pc l => if plan_call md l then [S pc] else [])
   (start x) (emitted x).
 
-Definition cuts md pc := existsb (fun x => existsb (Nat.eqb pc) (start x :: resumes x)) (items md).
+Definition cuts md pc := existsb (fun x => existsb (Nat.eqb pc) (start x :: resumes md x)) (items md).
 
 (** A return address splits the item that contains the call. The
     prefix includes the call, and the suffix starts with the first
     instruction that the caller runs after the return. *)
-Definition window x pc :=
+Definition window md x pc :=
   let tail := skipn (pc - start x) (emitted x) in
-  match find (Nat.ltb pc) (resumes x) with
+  match find (Nat.ltb pc) (resumes md x) with
   | Some next => firstn (next - pc) tail
   | None => tail end.
 
@@ -191,7 +199,7 @@ Definition instruction_at x n eb k op pt := exists b pre g post,
 (** The block entry remembers which branch selected its phi inputs.
     Only the call item can own a return address, and its source point
     then follows the call rather than preceding it. *)
-Definition matches x pt pc :=
+Definition matches md x pt pc :=
   let pos := position outputs (index x) (fn x) (lowered x) (context x) pt in
   match action x, pt with
   | (Entry | PrivateEntry), Enter name None => pc = start x /\ exists b bs, fn_blocks (fn x) = b :: bs /\ b_label b = name
@@ -201,14 +209,14 @@ Definition matches x pt pc :=
         In t (jump_targets (b_jump b)) /\ edge_label t = name
   | Instruction n eb k op, Exec _ _ _ =>
       (pc = start x /\ instruction_at x n eb k op pt) \/
-      (In pc (resumes x) /\ point_at x n eb (firstn (S k) (eb_insts eb)) (skipn (S k) (eb_insts eb)) pt)
+      (In pc (resumes md x) /\ point_at x n eb (firstn (S k) (eb_insts eb)) (skipn (S k) (eb_insts eb)) pt)
   | Terminator n eb, Exec _ _ _ => pc = start x /\ point_at x n eb (eb_insts eb) [] pt
   | _,_ => False
   end.
 
 Definition site md x l pc := In x (items md) /\ lf_fn (lc_frame l) = fn x /\
   listing outputs (index x) (fn x) (lowered x) (context x) /\
-  matches x (lf_at (lc_frame l)) pc.
+  matches md x (lf_at (lc_frame l)) pc.
 
 (** The prefix of a group counts the same lines whether we split the
     source into intervals or count the allocator's instructions. *)
@@ -227,7 +235,7 @@ Qed.
 (** A label needs a machine step even when the edge preceding it
     emitted nothing. At the next line the same block entry can pay
     for the located phi step before the first instruction runs. *)
-Definition visible x pc := window x pc <> [] \/
+Definition visible md x pc := window md x pc <> [] \/
   match action x with Terminator _ _ => True | BlockEntry _ _ => S pc = start x | _ => False end.
 
 (** An erased group may still change the store. The local proof for
@@ -250,13 +258,13 @@ Proof.
 Qed.
 
 Lemma normalize md ge lo pc (ok : lconfig -> Prop) (rank : lconfig -> nat)
-    (advance : forall x l, site md x l pc -> ok l -> ~ visible x pc ->
+    (advance : forall x l, site md x l pc -> ok l -> ~ visible md x pc ->
       exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ rank next < rank l)
     x l : site md x l pc -> ok l ->
-  exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ visible y pc.
+  exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ visible md y pc.
 Proof.
-  refine (normalize_until md ge lo pc ok rank (fun y => visible y pc) _ advance x l).
-  intro y. unfold visible. destruct (window y pc); [|left; left; discriminate].
+  refine (normalize_until md ge lo pc ok rank (fun y => visible md y pc) _ advance x l).
+  intro y. unfold visible. destruct (window md y pc); [|left; left; discriminate].
   destruct (action y); try tauto. destruct (Nat.eq_dec (S pc) (start y)); tauto.
 Qed.
 

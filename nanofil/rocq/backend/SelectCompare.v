@@ -336,7 +336,7 @@ Lemma integer_sites accept : validated md -> plain_module md -> no_dropped_reads
   (forall x ord eb off idx d k o args,
     action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
     accept (context x) d k o args = true ->
-    (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs x = []) -> let_sites accept.
+    (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs md x = []) -> let_sites accept.
 Proof.
   intros V Plain Keep Built Typed Form x c l pc u ord eb off idx d k o args Act Ok (X & Fn & List & Match) Cut
     [Ready Outside Origin Path Map Phase] f rc pm.
@@ -398,7 +398,7 @@ Proof.
            ++ intros dst next j _ [-> [st' ->]] Dest. cbn [destination] in Dest. subst j. rewrite End.
               split; [exact Cut'|]. split; [apply Site'; [reflexivity|now rewrite Name]|].
               split; [reflexivity|]. split; [exact Objects|]. split; [reflexivity|]. split; [exact Neg|discriminate].
-  - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound outputs _ _ R).
+  - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound outputs md _ _ R).
     destruct (file_apart outputs md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 
@@ -431,7 +431,7 @@ Qed.
 Lemma compare_form x ord eb off idx d k o args :
   action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
   compare_ok (context x) d k o args = true ->
-  (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs x = [].
+  (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs md x = [].
 Proof.
   intros Act Ok. unfold compare_ok in Ok. destruct k; try discriminate. destruct o; try discriminate.
   destruct args as [|[n| |] [|y [|]]]; try discriminate.

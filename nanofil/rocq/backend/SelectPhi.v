@@ -309,7 +309,7 @@ Lemma edge_run x n eb b gs l ms j c curr u inv :
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
   SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (To l))) ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
-  placed_at (output_lines os) (start os x) (emitted x) -> resumes os x = [] -> emitted x <> [] ->
+  placed_at (output_lines os) (start os x) (emitted x) -> resumes os md x = [] -> emitted x <> [] ->
   checked_moves ms lines = true -> label_pc (output_lines os) (block_label (rc_cx (context x)) l) = Some j ->
   (forall v, unchanged u v -> (forall r, get_reg S64 (home_register r) v =
     simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r)) ->

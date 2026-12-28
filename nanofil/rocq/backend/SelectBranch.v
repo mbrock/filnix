@@ -15,7 +15,7 @@ Local Open Scope nat_scope.
 
 Lemma next_label os md x n eb t : force_pieces (module_code_allocated md) = Some os ->
   In x (items md) -> action x = Terminator n eb -> nth_error (allocated_blocks (lowered x)) n = Some eb ->
-  to_next t (following (lowered x) n) = true -> emitted x <> [] -> resumes os x = [] ->
+  to_next t (following (lowered x) n) = true -> emitted x <> [] -> resumes os md x = [] ->
   cuts os md (finish os x) = false.
 Proof.
   intros Built X Act E Fall Nonempty No. destruct x as [i f p r kind]. cbn [action lowered] in Act,E,Fall. subst kind.
@@ -34,7 +34,7 @@ Proof.
   destruct (cuts os md (finish os x)) eqn:Cut; [|reflexivity]. apply existsb_exists in Cut as (y & Y & Here).
   apply existsb_exists in Here as (k & Point & Eq). apply Nat.eqb_eq in Eq. subst k.
   assert (Same : start os y = finish os x).
-  { destruct Point as [<-|Resume]; [reflexivity|]. pose proof (resume_bound _ _ _ Resume).
+  { destruct Point as [<-|Resume]; [reflexivity|]. pose proof (resume_bound _ md _ _ Resume).
     destruct (file_apart _ _ _ _ Built X Y) as [<-|[A|A]]; [rewrite No in Resume; contradiction|lia|lia]. }
   destruct (file_bound _ _ _ _ _ _ _ Built At Plain P R Member) as [Low _].
   assert (High : finish os x < file_offset os (S i)).

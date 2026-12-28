@@ -318,7 +318,7 @@ Qed.
 
 (** The two-function example resumes inside the caller. The return
     word names the line after the call, even without a label there. *)
-Example numeric_resume : flat_map (resumes SelectFileExample.outputs) (items SelectFileExample.program) = [23%nat].
+Example numeric_resume : flat_map (resumes SelectFileExample.outputs SelectFileExample.program) (items SelectFileExample.program) = [23%nat].
 Proof. vm_compute. reflexivity. Qed.
 
 (** ## Coincident addresses
@@ -350,17 +350,40 @@ Definition invoke := Eval vm_compute in nth 1 (items recursive) first.
 Let eb := Eval vm_compute in nth 0 (allocated_blocks (lowered invoke)) SelectGate.emitted.
 Definition block0 := Eval vm_compute in nth 0 (fn_blocks recur) first_block.
 
-Example recursive_resume m : SelectDriver.start os invoke = 18 /\ resumes os invoke = [21] /\
-  List.length (window os invoke 18) = 3 /\ List.length (window os invoke 21) = 2 /\
+Example recursive_resume m : SelectDriver.start os invoke = 18 /\ resumes os recursive invoke = [21] /\
+  List.length (window os recursive invoke 18) = 3 /\ List.length (window os recursive invoke 21) = 2 /\
   SelectDriver.cuts os recursive 21 = true /\ SelectDriver.site os recursive invoke (mkLConfig parent [] m (-3)) 21.
 Proof.
   do 5 (split; [vm_compute; reflexivity|]). split; [vm_compute; right; now left|]. split; [reflexivity|].
-  split; [exists (skipn 29 (output_lines os)); vm_compute; reflexivity|]. right. split; [now left|].
+  split; [exists (skipn 29 (output_lines os)); vm_compute; reflexivity|]. right. split; [vm_compute; now left|].
   exists block0,[Group (b_insts block0) (eb_insts eb)],[]. repeat split; try constructor.
   - apply (single_interval (Abi.module_symbols recursive)); reflexivity.
   - constructor.
 Qed.
 End Resume.
+
+(** A global can contain a pointer to itself. Its getter is a local
+    call, but the instruction that requested the address still owns
+    the return line. The relocation table contributes no plan items. *)
+Module Getter.
+Import IRNotation.
+Definition program := [IData (TAtom "node") LLocal 8 [Sym (TAtom "node") 0];
+  IFunc ir_fn{ "export" "address"() -> (RClass P) {
+    @"start": %"p" : P = Copy $"node" => ret %"p"
+  } }].
+Definition outputs := Eval vm_compute in build program.
+Definition request := Eval vm_compute in nth 1 (items program) first.
+End Getter.
+
+Section GetterWindow.
+Import Getter.
+Example getter_window :
+  existsb (fun l => match local_call (output_lines outputs) l with Some _ => true | _ => false end)
+    (SelectDriver.emitted request) = true /\
+  resumes outputs program request = [] /\
+  window outputs program request (SelectDriver.start outputs request) = SelectDriver.emitted request.
+Proof. vm_compute. repeat split. Qed.
+End GetterWindow.
 
 Module Source.
 Import IRNotation.

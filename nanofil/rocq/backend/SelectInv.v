@@ -19,7 +19,7 @@ Let lo := layout_of md.
 
 (** A pending result needs at least one more line in the call item.
     A return directly to the next item must already supply its homes. *)
-Definition resume_suffix pc := exists x, In x (items md) /\ In pc (resumes outputs x) /\
+Definition resume_suffix pc := exists x, In x (items md) /\ In pc (resumes outputs md x) /\
   pc < start outputs x + List.length (emitted x).
 
 (** A located run remembers its start so that an instruction can use

@@ -1,15 +1,17 @@
 (** Two instructions can start at the same address when one disappears.
     No instruction may start inside the lines of another. We prove this
-    from the compiler's order of emission, then split each call at the
-    address where its caller resumes. *)
+    from the compiler's order of emission, then split calls to IR
+    functions at the address where the caller resumes. *)
 
-From Stdlib Require Import List Bool ZArith Relations Lia.
+From Stdlib Require Import String List Bool ZArith Relations Lia.
+From Backend Require EmitData.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64StaticUsesLines Amd64Survives
   Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation
   SelectLayout SelectEdges SelectFile Gimso SelectDriver Amd64EmitListing Amd64EmitSafety Fuse.
 Import ListNotations.
+Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
 Section Windows.
@@ -208,28 +210,82 @@ Qed.
     A call can add a cut inside an item. The return addresses occur
     in increasing order, so the first one after the current line
     bounds the lines that the local proof may execute. *)
-Lemma resume_bound x pc : In pc (resumes outputs x) -> at_pc x < pc <= finish x.
+Lemma resume_bound md x pc : In pc (resumes outputs md x) -> at_pc x < pc <= finish x.
 Proof.
   unfold resumes. rewrite numbered_in. intros (i & l & At & Here).
-  destruct (local_call _ l); [|contradiction]. destruct Here as [<-|[]].
+  destruct (plan_call _ _ l); [|contradiction]. destruct Here as [<-|[]].
   assert (i < length (emitted x)) by (apply nth_error_Some; congruence). unfold finish,at_pc. lia.
 Qed.
 
-Lemma resume_first pc j x : In j (resumes outputs x) -> pc < j ->
-  exists k, find (Nat.ltb pc) (resumes outputs x) = Some k /\ k <= j.
+(** A getter runs outside the caller's slice. Every line after the
+    first directive of its data definition lies strictly between two
+    file offsets. Neither an item nor a return cut can start there. *)
+Theorem data_interior md i n lk align data pc : force_pieces (module_code_allocated md) = Some outputs ->
+  nth_error md i = Some (IData n lk align data) -> file_offset i < pc < file_offset (S i) ->
+  cuts outputs md pc = false.
+Proof.
+  intros Built Data Range. destruct (cuts outputs md pc) eqn:Cut; [|reflexivity].
+  apply existsb_exists in Cut as (x & X & Here). apply existsb_exists in Here as (j & Point & Eq).
+  apply Nat.eqb_eq in Eq. subst j. apply item_origin in X as (k & f & p & r & At & Plain & Plan & Ctx & X).
+  pose proof (file_bound _ _ _ _ _ _ Built At Plain Plan Ctx X) as Bound.
+  assert (Inside : at_pc x <= pc <= finish x).
+  { destruct Point as [<-|Resume]; [unfold finish,at_pc; lia|pose proof (resume_bound md _ _ Resume); lia]. }
+  destruct (Nat.lt_trichotomy i k) as [Lt|[<-|Gt]]; [pose proof (file_mono (S i) k Lt); lia|congruence|].
+  pose proof (file_mono (S k) i Gt). lia.
+Qed.
+
+(** The getter returns inside the calling instruction without advancing
+    the IR. The segment proof can follow the call and return directly. *)
+Lemma data_call md i n lk align data line pc : force_pieces (module_code_allocated md) = Some outputs ->
+  nth_error md i = Some (IData n lk align data) -> file_offset i < pc < file_offset (S i) ->
+  local_call (output_lines outputs) line = Some pc -> plan_call outputs md line = false.
+Proof.
+  intros Built Data Range Call. unfold plan_call. rewrite Call.
+  pose proof (data_interior _ _ _ _ _ _ _ Built Data Range) as No.
+  destruct (entry_at outputs md pc) eqn:Entry; [|reflexivity].
+  apply existsb_exists in Entry as (x & X & Test).
+  assert (Start : Nat.eqb pc (start outputs x) = true) by (destruct (action x); discriminate || assumption).
+  assert (Cut : cuts outputs md pc = true).
+  { apply existsb_exists. exists x. split; [exact X|]. cbn [existsb]. now rewrite Start. }
+  congruence.
+Qed.
+
+(** A getter call cannot add a resume point. If it is the item's
+    last line, the next item can still start at the return address. *)
+Lemma no_resume md x k line : nth_error (emitted x) k = Some line -> plan_call outputs md line = false ->
+  ~ In (S (start outputs x + k)) (resumes outputs md x).
+Proof.
+  intros At No Here. apply numbered_in in Here as (i & l & Pick & Point).
+  destruct (plan_call _ _ l) eqn:Call; [|contradiction]. destruct Point as [Eq|[]].
+  assert (i = k) by lia. subst i. congruence.
+Qed.
+
+(** Even a cycle of global references makes just one runtime call
+    for the relocation table. The runtime contract accounts for nested
+    getters. No relocation expands the machine segment recursively
+    when the file leaves the helper external. *)
+Lemma relocation_calls rs obj table :
+  label_pc (output_lines outputs) "filc_execute_constant_relocations"%string = None ->
+  Forall (fun l => local_call (output_lines outputs) l = None) (EmitData.relocations_call rs obj table).
+Proof.
+  intro External. destruct rs; repeat constructor; exact External.
+Qed.
+
+Lemma resume_first md pc j x : In j (resumes outputs md x) -> pc < j ->
+  exists k, find (Nat.ltb pc) (resumes outputs md x) = Some k /\ k <= j.
 Proof.
   unfold resumes. generalize (start outputs x). generalize (emitted x). intro lines.
   induction lines as [|line ls IH]; intros base Here Lt; [contradiction|].
-  cbn [numbered] in Here |- *. destruct (local_call _ line); [|exact (IH _ Here Lt)].
+  cbn [numbered] in Here |- *. destruct (plan_call _ _ line); [|exact (IH _ Here Lt)].
   cbn [app find]. destruct (Nat.ltb pc (S base)) eqn:Test.
   - exists (S base). split; [reflexivity|]. destruct Here as [<-|More]; [lia|].
-    apply numbered_in in More as (i & v & _ & Pick). destruct (local_call _ v); [|contradiction].
+    apply numbered_in in More as (i & v & _ & Pick). destruct (plan_call _ _ v); [|contradiction].
     destruct Pick as [<-|[]]. lia.
   - apply Nat.ltb_ge in Test. destruct Here as [<-|More]; [lia|exact (IH _ More Lt)].
 Qed.
 
 Theorem window_interior md x pc j : force_pieces (module_code_allocated md) = Some outputs ->
-  In x (items md) -> start outputs x <= pc -> pc < j < pc + length (window outputs x pc) ->
+  In x (items md) -> start outputs x <= pc -> pc < j < pc + length (window outputs md x pc) ->
   cuts outputs md j = false.
 Proof.
   intros Built X Start Range. unfold window in Range. cbn zeta in Range.
@@ -238,14 +294,14 @@ Proof.
   destruct (cuts outputs md j) eqn:Cut; [|reflexivity]. apply existsb_exists in Cut as (y & Y & Here).
   apply existsb_exists in Here as (k & Point & Eq). apply Nat.eqb_eq in Eq. subst k.
   assert (Inside : at_pc y <= j <= finish y).
-  { destruct Point as [<-|Resume]; [unfold finish,at_pc; lia|pose proof (resume_bound _ _ Resume); lia]. }
+  { destruct Point as [<-|Resume]; [unfold finish,at_pc; lia|pose proof (resume_bound md _ _ Resume); lia]. }
   change (at_pc x <= pc) in Start. destruct (file_apart _ _ _ Built X Y) as [<-|Disjoint]; [|lia].
   destruct Point as [Eq|Resume]; [unfold at_pc in Start; lia|].
-  destruct (resume_first pc j x Resume ltac:(lia)) as (k & Found & Le).
+  destruct (resume_first md pc j x Resume ltac:(lia)) as (k & Found & Le).
   rewrite Found, length_firstn in Range. lia.
 Qed.
 
-Lemma cut_member md x pc : In x (items md) -> pc = start outputs x \/ In pc (resumes outputs x) ->
+Lemma cut_member md x pc : In x (items md) -> pc = start outputs x \/ In pc (resumes outputs md x) ->
   cuts outputs md pc = true.
 Proof.
   intros X Here. apply existsb_exists. exists x. split; [exact X|]. apply existsb_exists. exists pc.
@@ -253,13 +309,13 @@ Proof.
 Qed.
 
 Theorem window_end md x pc : In x (items md) -> start outputs x <= pc <= finish x ->
-  let last := pc + length (window outputs x pc) in
-  last = finish x \/ (In last (resumes outputs x) /\ cuts outputs md last = true).
+  let last := pc + length (window outputs md x pc) in
+  last = finish x \/ (In last (resumes outputs md x) /\ cuts outputs md last = true).
 Proof.
   intros X Bounds last. unfold last,window. cbn zeta. unfold finish,at_pc in *.
   destruct (find _ _) as [next|] eqn:F.
   - apply find_some in F as [Here Lt]. apply Nat.ltb_lt in Lt.
-    pose proof (resume_bound _ _ Here) as Range. unfold finish,at_pc in Range.
+    pose proof (resume_bound md _ _ Here) as Range. unfold finish,at_pc in Range.
     rewrite length_firstn, length_skipn, Nat.min_l by lia. replace (pc + (next - pc)) with next by lia.
     right. split; [exact Here|apply (cut_member md x); auto].
   - rewrite length_skipn. left. lia.
@@ -311,11 +367,11 @@ Qed.
     there. Normalization takes only located steps, except that the
     machine may also have to pass a pending label. *)
 Theorem window_exit md ge lo (ok : lconfig -> Prop) (rank : lconfig -> nat)
-    (advance : forall pc x l, site outputs md x l pc -> ok l -> ~ visible outputs x pc ->
+    (advance : forall pc x l, site outputs md x l pc -> ok l -> ~ visible outputs md x pc ->
       exists y next, lreachable ge lo l next /\ site outputs md y next pc /\ ok next /\ rank next < rank l)
     pc x l : site outputs md x l pc -> ok l ->
   exists j y next, (j = pc \/ (j = S pc /\ exists name, nth_error (output_lines outputs) pc = Some (label name))) /\
-    cuts outputs md j = true /\ lreachable ge lo l next /\ site outputs md y next j /\ ok next /\ visible outputs y j.
+    cuts outputs md j = true /\ lreachable ge lo l next /\ site outputs md y next j /\ ok next /\ visible outputs md y j.
 Proof.
   intros Site State. destruct (site_address md x l pc Site) as [Cut|(name & Label & Cut & Here)].
   - destruct (normalize outputs md ge lo pc ok rank (advance pc) x l Site State) as (y & next & End).
@@ -520,7 +576,7 @@ Qed.
 
 Lemma prologue_label outputs md i f pl rc b bs : force_pieces (module_code_allocated md) = Some outputs ->
   In (Item i f pl rc Entry) (items md) -> fn_blocks f = b :: bs ->
-  resumes outputs (Item i f pl rc (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry)) = [] ->
+  resumes outputs md (Item i f pl rc (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry)) = [] ->
   cuts outputs md (length (head outputs i f pl rc)) = false.
 Proof.
   intros Built X Blocks NoCall. destruct (item_facts _ _ X) as (At & Plain & P & R & _).
@@ -542,7 +598,7 @@ Proof.
   destruct (cuts outputs md pc) eqn:Cut; [|reflexivity]. apply existsb_exists in Cut as (y & Y & Here).
   apply existsb_exists in Here as (k & Point & Eq). apply Nat.eqb_eq in Eq. subst k.
   assert (Bounds : start outputs y <= pc <= finish outputs y).
-  { destruct Point as [<-|Resume]; [unfold finish; lia|pose proof (resume_bound _ _ _ Resume); lia]. }
+  { destruct Point as [<-|Resume]; [unfold finish; lia|pose proof (resume_bound _ md _ _ Resume); lia]. }
   apply item_origin in Y as (j & g & q & s & Bt & Plain' & Q & S' & Y).
   destruct (file_bound _ _ _ _ _ _ _ Built Bt Plain' Q S' Y) as [A B].
   destruct (Nat.lt_trichotomy i j) as [Lt|[<-|Gt]].
