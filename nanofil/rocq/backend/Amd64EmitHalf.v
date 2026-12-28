@@ -147,6 +147,17 @@ Definition guard_rows k root cx side n r al :=
   | Some b => half_rows k cx b n r al
   end.
 
+Lemma guard_rows_size k root cx side n r al :
+  List.length (guard_rows k root cx side n r al) =
+    List.length (guard_lines cx side n r al).
+Proof.
+  destruct side as [b|].
+  - apply repeat_length.
+  - change (guard_lines cx None n r al) with (access_check cx (mkKind n (rights_write r) al)).
+    cbn [guard_rows]. unfold full_rows, access_check.
+    rewrite !length_app, !repeat_length. reflexivity.
+Qed.
+
 Theorem guarded_segment a code cx table pc k root start side n r al :
   supported_check n al ->
   supplied a root = true ->

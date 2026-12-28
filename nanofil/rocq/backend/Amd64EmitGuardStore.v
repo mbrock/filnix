@@ -55,17 +55,6 @@ Proof.
 Qed.
 
 
-Lemma guard_rows_size k root cx side n r al :
-  List.length (guard_rows k root cx side n r al) =
-    List.length (guard_lines cx side n r al).
-Proof.
-  destruct side as [b|].
-  - apply repeat_length.
-  - change (guard_lines cx None n r al) with (access_check cx (mkKind n (rights_write r) al)).
-    cbn [guard_rows]. unfold full_rows, access_check.
-    rewrite !length_app, !repeat_length. reflexivity.
-Qed.
-
 Lemma write_rows_size pre k sz x :
   List.length (write_rows pre k sz x) = List.length (field_store sz x).
 Proof.
