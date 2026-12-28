@@ -68,18 +68,27 @@ Proof.
   - reflexivity.
 Qed.
 
-Lemma data_explained a code cx pc k need home :
+(** An access can draw on claims that only
+    become available at this instruction, for
+    example when a guard ends here. *)
+Lemma learned_data a code cx pc pre k need home :
+  extends_claims k (learn a code pc cx pre) ->
   authorized_rax k 8 need ->
-  explains a code cx pc k (data_line need home) (propagate (data_op need home) None k) [None].
+  explains a code cx pc pre (data_line need home)
+    (propagate (data_op need home) None k) [None].
 Proof.
-  intro Authorized.
+  intros Grant Authorized.
   assert (Permit : permission a k (data_op need home) = Some None).
   { eapply rax_permission; [| | |exact Authorized]; now destruct need, home. }
   replace [None] with (successors (data_op need home)) by now destruct need.
-  eapply (explain_instruction _ _ _ _ _ _ _ _ _ (decode_data need home)).
-  - apply learned_extends.
-  - unfold local_transfer. rewrite Permit. now destruct need.
+  eapply (explain_instruction _ _ _ _ _ _ _ _ _ (decode_data need home) Grant).
+  unfold local_transfer. rewrite Permit. now destruct need.
 Qed.
+
+Lemma data_explained a code cx pc k need home :
+  authorized_rax k 8 need ->
+  explains a code cx pc k (data_line need home) (propagate (data_op need home) None k) [None].
+Proof. intro Permit. apply learned_data; [apply learned_extends|exact Permit]. Qed.
 
 (** ## The boundary after a move
 
