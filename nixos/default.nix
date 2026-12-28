@@ -13,6 +13,7 @@
 }:
 {
   imports = [
+    (import ./native.nix { inherit filnix; })
     (import ../lib/filc-system.nix {
       inherit filnix;
       os = "nixos";
