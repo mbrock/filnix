@@ -1125,5 +1125,6 @@ LocatedCoverage.v
 LocatedSelectExample.v
 SelectSegments.v
 SelectLayout.v
+SelectEdges.v
 SelectSegmentsExample.v
 Extract.v
