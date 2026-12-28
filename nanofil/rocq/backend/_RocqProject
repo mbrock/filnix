@@ -1060,4 +1060,6 @@ Amd64WordReads.v
 Amd64WordAllocation.v
 Amd64EmitStorage.v
 Amd64WordPlan.v
+Amd64WordNames.v
+Amd64WordLocal.v
 Extract.v
