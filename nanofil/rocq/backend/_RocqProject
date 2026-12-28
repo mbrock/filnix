@@ -1012,4 +1012,5 @@ Amd64EmitRestore.v
 Amd64EmitExit.v
 Amd64EmitFailure.v
 Amd64EmitPoll.v
+Amd64EmitRoute.v
 Extract.v
