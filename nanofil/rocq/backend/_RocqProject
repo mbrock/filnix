@@ -647,4 +647,5 @@ Amd64CursorLoopCount.v
 Amd64CursorLoopTrace.v
 Amd64CursorLoopDenied.v
 Amd64FipHistory.v
+Amd64FipPermission.v
 Extract.v

@@ -66,14 +66,29 @@ Proof.
   apply InStack; cbn [stack_depth scalar_bounds]; intros; lia.
 Qed.
 
+Lemma rooted_push_location area a n w v :
+  reserved area (stack_depth a) n w -> prepared (stack_depth a) w v ->
+  allowed a w (push_at v) 8 Write.
+Proof.
+  intros Layout Ready. pose proof (frame_size _ _ _ _ Layout).
+  destruct (push_location _ _ _ _ _ Layout Ready) as [P _].
+  apply InStack; intros; lia.
+Qed.
+
+Lemma rooted_push_preserves area a n w v address :
+  rooted_stack area a n w -> prepared (stack_depth a) w v ->
+  preserves a w v (pushed v address).
+Proof.
+  intros [Layout Fit] Ready.
+  pose proof (rooted_push_location _ a _ _ _ Layout Ready) as Permission.
+  apply (preserves_write _ _ _ _ _ _ Fit Permission); [reflexivity|apply push_outside].
+Qed.
+
 Lemma push_preserves area depth n w v address :
   reserved area depth n w -> prepared depth w v ->
   preserves (scalar_bounds depth) w v (pushed v address).
 Proof.
-  intros Layout Ready.
-  destruct (push_location _ _ _ _ _ Layout Ready) as (_ & _ & _ & Permission).
-  apply (preserves_write _ _ _ _ _ _ (placed _ _ _ _ Layout) Permission);
-    [reflexivity|apply push_outside].
+  intros Layout. apply (rooted_push_preserves _ _ _ _ _ _ (scalar_stack _ _ _ _ Layout)).
 Qed.
 
 (** ## A callee gets a smaller budget
@@ -94,14 +109,13 @@ Proof.
   exact (Poll _ _ H).
 Qed.
 
-Theorem child_reserved area depth callee n w v address :
-  reserved area depth (S n) w -> prepared depth w v ->
-  intact (scalar_bounds depth) w v ->
+Theorem child_reserved_from area a callee n w v address :
+  rooted_stack area a (S n) w -> prepared (stack_depth a) w v ->
+  intact a w v ->
   24 <= callee <= stride area -> callee mod 16 = 8 ->
   reserved area callee n (child w v address).
 Proof.
-  intros Layout Ready Safe Size Align.
-  pose proof (placed _ _ _ _ Layout) as Parent.
+  intros [Layout Parent] Ready Safe Size Align.
   pose proof (push_thread _ _ _ address Ready) as Th.
   pose proof (push_stack w v address) as Stack.
   destruct (push_location _ _ _ _ _ Layout Ready) as (P & Lo & Hi & _).
@@ -127,10 +141,47 @@ Proof.
   - exact (objects_apart _ _ Parent).
   - exact (small_objects _ _ Parent).
   - exact (intact_headers _ _ _ Parent
-      (preserves_trans _ _ _ _ _ Safe (push_preserves _ _ _ _ _ address Layout Ready))).
+      (preserves_trans _ _ _ _ _ Safe (rooted_push_preserves _ a _ _ _ address (conj Layout Parent) Ready))).
   - intros r [].
 Qed.
 
+
+Theorem child_reserved area depth callee n w v address :
+  reserved area depth (S n) w -> prepared depth w v ->
+  intact (scalar_bounds depth) w v ->
+  24 <= callee <= stride area -> callee mod 16 = 8 ->
+  reserved area callee n (child w v address).
+Proof.
+  intros Layout. apply (child_reserved_from _ _ _ _ _ _ _ (scalar_stack _ _ _ _ Layout)).
+Qed.
+
+(** The callee may use a subset of the caller's roots.
+    Each lower word must come from the corresponding
+    incoming register. The address above it may change. *)
+
+Definition forwards a b w u :=
+  forall r, In r (root_registers b) ->
+    In r (root_registers a) /\ root_word u r = root_word w r.
+
+Lemma supply_roots a w :
+  well_placed (scalar_bounds (stack_depth a)) w ->
+  (forall r, In r (root_registers a) ->
+    native_root (objects w) (read_only w) (root_word w r) (authority w r)) ->
+  well_placed a w.
+Proof. intros [] Roots. constructor; assumption. Qed.
+
+Theorem rooted_child area a b n w v address :
+  rooted_stack area a (S n) w -> prepared (stack_depth a) w v ->
+  intact a w v -> forwards a b w (child w v address) ->
+  24 <= stack_depth b <= stride area -> stack_depth b mod 16 = 8 ->
+  rooted_stack area b n (child w v address).
+Proof.
+  intros Layout Ready Safe Pass Size Align.
+  pose proof (child_reserved_from _ _ _ _ _ _ address Layout Ready Safe Size Align) as Child.
+  split; [exact Child|]. apply supply_roots; [exact (placed _ _ _ _ Child)|].
+  intros r Input. destruct (Pass _ Input) as [Old Same]. rewrite Same.
+  exact (entry_roots _ _ (proj2 Layout) _ Old).
+Qed.
 
 (** ## Returning to the caller
 
@@ -146,12 +197,28 @@ Record resumed area depth w v t : Prop := {
     bytes t x = bytes v x
 }.
 
-Theorem resume_summary area depth n w v address callee target t :
-  reserved area depth n w -> prepared depth w v ->
-  call_result area callee (child w v address) target t ->
-  target = wrap S64 address /\ resumed area depth w v t.
+Record rooted_resumed area a w v t : Prop := {
+  rooted_registers : kept_regs v t caller_saved;
+  rooted_memory : preserves a w v t;
+  rooted_bytes : forall x, get_reg S64 RSP v <= x < ceiling area ->
+    bytes t x = bytes v x
+}.
+
+Lemma scalar_resumed area a w v t :
+  resumed area (stack_depth a) w v t -> rooted_resumed area a w v t.
 Proof.
-  intros Layout Ready [Result Older].
+  intros [Regs Mem Live]. constructor; [exact Regs| |exact Live].
+  destruct Mem as [Headers Back Heap]. constructor; [exact Headers|exact Back|].
+  intros b obj Found _. apply (Heap _ _ Found). intros r [].
+Qed.
+
+Theorem rooted_resume_summary area a n w v address callee target t :
+  rooted_stack area a n w -> prepared (stack_depth a) w v ->
+  (forall r, In r (root_registers callee) -> In r (root_registers a)) ->
+  rooted_result area callee (child w v address) target t ->
+  target = wrap S64 address /\ rooted_resumed area a w v t.
+Proof.
+  intros [Layout Fit] Ready Subset [Result Older].
   pose proof (push_stack w v address) as Stack.
   destruct (push_location _ _ _ _ _ Layout Ready) as (P & _ & _ & _).
   destruct Result as [Memory Return SP Registers].
@@ -164,17 +231,28 @@ Proof.
   - constructor; [| |exact Kept].
     + intros r Protected. destruct (gpr_eqb r RSP) eqn:Same.
       * apply gpr_eqb_eq in Same as ->. rewrite SP, Stack, P.
-        replace (sp w - depth + 8 + 8) with (get_reg S64 RSP v) by lia.
+        replace (sp w - stack_depth a + 8 + 8) with (get_reg S64 RSP v) by lia.
         apply wrap_small, get_reg_range.
       * assert (Diff : r <> RSP) by (intros ->; discriminate). rewrite Registers.
         -- unfold child, pushed. cbn [initial].
            rewrite get_set_reg_other by congruence. reflexivity.
         -- intros [Equal|Caller]; congruence.
-    + eapply preserves_trans; [exact (push_preserves _ _ _ _ _ address Layout Ready)|].
+    + eapply preserves_trans; [exact (rooted_push_preserves _ a _ _ _ address (conj Layout Fit) Ready)|].
       constructor.
       * exact (keep_headers _ _ _ _ Memory).
       * intros x Here. apply Older. pose proof (room_above _ _ _ _ Layout).
         pose proof (frame_size _ _ _ _ Layout). lia.
-      * intros b obj Found _. apply (keep_unwritable _ _ _ _ Memory _ _ Found).
-        intros r [].
+      * intros b obj Found Protected. apply (keep_unwritable _ _ _ _ Memory _ _ Found).
+        intros r Input. exact (Protected _ (Subset _ Input)).
+Qed.
+
+Theorem resume_summary area depth n w v address callee target t :
+  reserved area depth n w -> prepared depth w v ->
+  call_result area callee (child w v address) target t ->
+  target = wrap S64 address /\ resumed area depth w v t.
+Proof.
+  intros Layout Ready Done.
+  destruct (rooted_resume_summary _ _ _ _ _ address (scalar_bounds callee) _ _
+    (scalar_stack _ _ _ _ Layout) Ready (fun r H => H) Done) as [Target []].
+  split; [exact Target|]. constructor; assumption.
 Qed.

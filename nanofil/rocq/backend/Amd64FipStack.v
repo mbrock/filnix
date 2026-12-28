@@ -19,9 +19,10 @@ Local Open Scope Z_scope.
 
 (** ## Space for nested frames
 
-    Each procedure accepts scalar inputs and has no root for
-    a heap object. Its declared depth includes the saved base
-    pointer and sixteen scratch bytes below the live frame. *)
+    Each declared depth includes the saved base pointer and
+    sixteen scratch bytes below the live frame. We first
+    reserve space independently of the registers that carry
+    a [[capability]] into the procedure. *)
 
 Definition scalar_bounds depth := CallBounds depth [].
 Definition live_delta depth := 16 - depth.
@@ -55,8 +56,21 @@ Qed.
 Definition older area w v :=
   forall x, sp w <= x < ceiling area -> bytes v x = bytes (initial w) x.
 
-Definition call_result area depth w target t :=
-  restored (scalar_bounds depth) w target t /\ older area w t.
+(** A rooted procedure also has to justify every incoming
+    lower word against the same objects as its caller. The
+    scalar case makes this obligation trivial. *)
+
+Definition rooted_stack area a n w :=
+  reserved area (stack_depth a) n w /\ well_placed a w.
+
+Lemma scalar_stack area depth n w :
+  reserved area depth n w -> rooted_stack area (scalar_bounds depth) n w.
+Proof. intros Layout. split; [exact Layout|exact (placed _ _ _ _ Layout)]. Qed.
+
+Definition rooted_result area a w target t :=
+  restored a w target t /\ older area w t.
+
+Definition call_result area depth := rooted_result area (scalar_bounds depth).
 
 (** ## Polling within the stack interval
 
@@ -73,9 +87,9 @@ Definition stack_poll area w rt :=
     forall b obj, object_region b (m_regions (objects w)) = Some obj ->
       forall x, b <= x < r_end obj -> bytes t x = bytes v x.
 
-Theorem ordinary_poll area depth n w rt :
-  reserved area depth n w -> stack_poll area w rt ->
-  poll_contract (scalar_bounds depth) w rt.
+Theorem rooted_poll area a n w rt :
+  reserved area (stack_depth a) n w -> stack_poll area w rt ->
+  poll_contract a w rt.
 Proof.
   intros Layout Contract v t Thread Done.
   destruct (Contract _ _ Thread Done) as (Saved & Headers & Frame & Objects).
@@ -85,7 +99,27 @@ Proof.
   - constructor; [exact Headers| |].
     + intros x Range. apply Frame. lia.
     + intros b obj Found _. exact (Objects _ _ Found).
-  - cbn [scalar_bounds stack_depth]. intros x Range. apply Frame. lia.
+  - intros x Range. apply Frame. lia.
+Qed.
+
+Theorem ordinary_poll area depth n w rt :
+  reserved area depth n w -> stack_poll area w rt ->
+  poll_contract (scalar_bounds depth) w rt.
+Proof. apply (rooted_poll area (scalar_bounds depth) n w rt). Qed.
+
+Lemma rooted_protected area a n w rt x :
+  rooted_stack area a n w -> stack_poll area w rt ->
+  sp w <= x < ceiling area ->
+  outside_writes a w x /\ outside_poll w rt x.
+Proof.
+  intros [Layout Fit] Contract Bound.
+  pose proof (frame_floor _ _ _ _ Layout).
+  pose proof (frame_size _ _ _ _ Layout). split.
+  - apply caller_byte_outside; [exact Fit|].
+    split; [lia|]. split; [pose proof (thread_outside _ _ _ _ Layout); lia|].
+    intros r obj _ _ Found. pose proof (heap_outside _ _ _ _ Layout _ _ Found). lia.
+  - intros v t Thread Done. destruct (Contract _ _ Thread Done) as (_ & _ & Frame & _).
+    apply Frame. lia.
 Qed.
 
 Lemma older_protected area depth n w rt x :
@@ -93,12 +127,5 @@ Lemma older_protected area depth n w rt x :
   sp w <= x < ceiling area ->
   outside_writes (scalar_bounds depth) w x /\ outside_poll w rt x.
 Proof.
-  intros Layout Contract Bound.
-  pose proof (frame_floor _ _ _ _ Layout).
-  pose proof (frame_size _ _ _ _ Layout). split.
-  - apply caller_byte_outside; [exact (placed _ _ _ _ Layout)|].
-    split; [lia|]. split; [pose proof (thread_outside _ _ _ _ Layout); lia|].
-    intros r obj [].
-  - intros v t Thread Done. destruct (Contract _ _ Thread Done) as (_ & _ & Frame & _).
-    apply Frame. lia.
+  intros Layout. exact (rooted_protected _ _ _ _ _ _ (scalar_stack _ _ _ _ Layout)).
 Qed.

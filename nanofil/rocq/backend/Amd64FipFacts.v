@@ -19,8 +19,10 @@ Local Open Scope Z_scope.
     live stack pointer at each call site. The test compares
     their origins with the procedure's incoming registers. *)
 
-Definition established area depth w k v :=
-  holds_all (scalar_bounds depth) w k v /\ older area w v.
+Definition rooted_facts area a w k v :=
+  holds_all a w k v /\ older area w v.
+
+Definition established area depth := rooted_facts area (scalar_bounds depth).
 
 Definition ready_call depth k :=
   at_input k RDI 0 && at_input k RSP (live_delta depth).
@@ -31,19 +33,27 @@ Definition live_facts depth k :=
 
 Definition after_call depth k := Knowledge (forget (live_facts depth k) caller_saved) [].
 
+Lemma rooted_ready_call_sound area a n w k v :
+  rooted_stack area a n w ->
+  rooted_facts area a w k v -> ready_call (stack_depth a) k = true ->
+  prepared (stack_depth a) w v.
+Proof.
+  intros [Layout _] [[_ [Known _]] _] Check. apply andb_true_iff in Check as [Thread SP].
+  constructor; [exact (input_matches _ _ _ _ Known Thread)|].
+  unfold at_input in SP. apply has_origin_eq in SP.
+  rewrite (holds_reg _ _ _ Known _ _ SP).
+  change (wrap S64 (sp w + live_delta (stack_depth a)) = sp w + live_delta (stack_depth a)).
+  apply wrap_small. unfold live_delta. pose proof (frame_size _ _ _ _ Layout).
+  pose proof (room_above _ _ _ _ Layout). pose proof (frame_floor _ _ _ _ Layout).
+  pose proof (in_space _ _ _ _ Layout). lia.
+Qed.
+
 Lemma ready_call_sound area depth n w k v :
   reserved area depth n w ->
   established area depth w k v -> ready_call depth k = true ->
   prepared depth w v.
 Proof.
-  intros Layout [[_ [Known _]] _] Check. apply andb_true_iff in Check as [Thread SP].
-  constructor; [exact (input_matches _ _ _ _ Known Thread)|].
-  unfold at_input in SP. apply has_origin_eq in SP.
-  rewrite (holds_reg _ _ _ Known _ _ SP).
-  change (wrap S64 (sp w + live_delta depth) = sp w + live_delta depth).
-  apply wrap_small. unfold live_delta. pose proof (frame_size _ _ _ _ Layout).
-  pose proof (room_above _ _ _ _ Layout). pose proof (frame_floor _ _ _ _ Layout).
-  pose proof (in_space _ _ _ _ Layout). lia.
+  intros Layout. apply (rooted_ready_call_sound _ _ _ _ _ _ (scalar_stack _ _ _ _ Layout)).
 Qed.
 
 Lemma live_slot depth k d o :
@@ -51,12 +61,12 @@ Lemma live_slot depth k d o :
   In (d,o) (slots (words k)) /\ live_delta depth <= d.
 Proof. unfold live_facts. cbn [slots]. now rewrite filter_In, Z.leb_le. Qed.
 
-Theorem after_call_sound area depth n w k v t :
-  reserved area depth n w -> prepared depth w v ->
-  established area depth w k v -> resumed area depth w v t ->
-  established area depth w (after_call depth k) t.
+Theorem rooted_after_call_sound area a n w k v t :
+  rooted_stack area a n w -> prepared (stack_depth a) w v ->
+  rooted_facts area a w k v -> rooted_resumed area a w v t ->
+  rooted_facts area a w (after_call (stack_depth a) k) t.
 Proof.
-  intros Layout Ready [(Before & Known & Inside & _) Older] [Regs Restored Bytes].
+  intros [Layout _] Ready [(Before & Known & Inside & _) Older] [Regs Restored Bytes].
   pose proof (room_above _ _ _ _ Layout).
   pose proof (active_stack _ _ _ Ready) as Live.
   split.
@@ -66,13 +76,23 @@ Proof.
       * constructor; [exact (holds_reg _ _ _ Known)|].
         intros d o Valid. exact (holds_slot _ _ _ Known _ _ (proj1 (live_slot _ _ _ _ Valid))).
       * intros d o Valid i Bound. destruct (live_slot _ _ _ _ Valid) as [Member Lower].
-        specialize (Inside _ _ Member). cbn [scalar_bounds stack_depth] in Inside.
+        specialize (Inside _ _ Member).
         change (bytes t (sp w + d + i) = bytes v (sp w + d + i)).
         apply Bytes. lia.
     + split; [|constructor]. apply forget_inside.
       intros d o Valid. exact (Inside _ _ (proj1 (live_slot _ _ _ _ Valid))).
   - intros x Span. rewrite <- (Older _ Span).
     apply Bytes. pose proof (frame_size _ _ _ _ Layout). unfold live_delta in Live. lia.
+Qed.
+
+Theorem after_call_sound area depth n w k v t :
+  reserved area depth n w -> prepared depth w v ->
+  established area depth w k v -> resumed area depth w v t ->
+  established area depth w (after_call depth k) t.
+Proof.
+  intros Layout Ready Before Resume.
+  exact (rooted_after_call_sound _ _ _ _ _ _ _
+    (scalar_stack _ _ _ _ Layout) Ready Before (scalar_resumed _ (scalar_bounds depth) _ _ _ Resume)).
 Qed.
 
 (** ## Instructions inside an activation
