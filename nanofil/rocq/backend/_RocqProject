@@ -965,4 +965,5 @@ Amd64RelayPermission.v
 Amd64RelayIRStep.v
 Amd64RelayIR.v
 Amd64RelayCaller.v
+Amd64CountedNative.v
 Extract.v

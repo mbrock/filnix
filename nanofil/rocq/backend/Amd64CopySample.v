@@ -11,7 +11,7 @@ From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64NativeHeap Amd64NativeLoopHeapExamples Amd64AuditWorld Amd64AuditCount
   Amd64AuditCheck Amd64AuditArea Amd64LocationEntry Amd64PatchCode
   Amd64BufferCaller Amd64BufferReport Amd64BufferImage Amd64BufferExample Amd64Poll Amd64EmitResume
-  Amd64CopyCode Amd64CopyStart Amd64CopyDenied Amd64CopyPoll.
+  Amd64CopyCode Amd64CopyStart Amd64CopyDenied Amd64CountedNative Amd64CopyPoll.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.

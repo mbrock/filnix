@@ -19,57 +19,53 @@ From Backend Require Import Amd64AuditWorld Amd64AuditState Amd64AuditFacts
   Amd64EmitWalkABI Amd64Poll Amd64EmitPrepared Amd64EmitPrivate Amd64EmitAttempts.
 From Backend Require Import Amd64WordMoves Amd64CopyBody Amd64CopyCode Amd64CopyEntry
   Amd64CopyBackedge Amd64CopyPositions Amd64BufferCaller Amd64CopyCaller Amd64EmitResume
-  Amd64EmitBranchWalk Amd64CopyIRCount Amd64CopyStart Amd64CopyCountdown.
+  Amd64EmitBranchWalk Amd64CopyIRCount Amd64CountedNative Amd64CopyStart Amd64CopyCountdown.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition copy_location := ".Lcopy_loop..origin_n".
-Definition copy_resumes w rt :=
+Definition counted_resumes a w rt :=
   exists location, symbol_address rt copy_location = Some location /\
-    resumes_poll copy_bounds w rt location.
+    resumes_poll a w rt location.
 
-Definition copy_restore_ops :=
-  [Rip copy_origin RAX; Ordinary (IStore S64 RAX (mkAddress RBP (-56)))].
+Definition copy_resumes := counted_resumes copy_bounds.
 
-Lemma copy_reset n ms w rt hs tick v :
-  let pc := turn_pc ms in
-  checked_copy n ms w rt -> copy_seen n ms w rt hs tick (pc + 9) v ->
+Lemma counted_reset site w rt hs tick v :
+  let pc := counted_turn site in
+  counted_call site w rt -> counted_seen site w rt hs tick (pc + 9) v ->
   copy_linked rt ->
-  exists t, walk rt hs (copy_listing n ms) tick (pc + 9) v [] (tick + 2) (pc + 12) t /\
+  exists t, walk rt hs (counted_code site) tick (pc + 9) v [] (tick + 2) (pc + 12) t /\
     keeps_payload w v t /\ get_reg S64 R12 t = get_reg S64 R12 v.
 Proof.
   intros pc Checked Seen Linked.
-  assert (Restore : decoded_at (copy_listing n ms) (pc + 9) copy_restore_ops).
-  { apply decoded_suffix. reflexivity. }
-  assert (Private : Forall (private_op rt) copy_restore_ops).
+  pose proof (counted_offsets _ _ _ Checked) as Code.
+  pose proof (count_reset _ Code) as Restore. fold pc in Restore.
+  assert (Private : Forall (private_op rt) (restore_ops site)).
   { repeat constructor. exact Linked. }
-  destruct (private_walk _ _ _ _ _ _ _ _ _ _ (copy_prepared _ _ _ _ Checked)
+  destruct (private_walk _ _ _ _ _ _ _ _ _ _ (counted_prepared _ _ _ Checked)
     Seen Restore Private) as (t & Run & Same & Regs).
-  change (List.length copy_restore_ops) with 2%nat in Run. rewrite <- Nat.add_assoc in Run.
+  change (List.length (restore_ops site)) with 2%nat in Run. rewrite <- Nat.add_assoc in Run.
   exists t. split; [|exact (conj Same (Regs R12 eq_refl))].
-  assert (LabelAt : nth_error (copy_listing n ms) (pc + 11) = Some (Label (LSym copy_poll_target))).
-  { unfold pc. rewrite line_suffix. reflexivity. }
+  pose proof (count_join _ Code) as LabelAt. fold pc in LabelAt.
   replace (pc + 12)%nat with (S (pc + 11)) by lia.
   exact (walk_before Run (WalkLabel _ _ _ _ _ _ _ _ _ _ _ LabelAt (WalkHere _ _ _ _ _ _))).
 Qed.
 
-Lemma copy_helper n ms w rt hs tick v :
-  let pc := turn_pc ms in
-  checked_copy n ms w rt -> copy_seen n ms w rt hs tick (pc + 7) v ->
-  copy_resumes w rt ->
-  exists t, walk rt hs (copy_listing n ms) tick (pc + 7) v [] (tick + 2) (pc + 9) t /\
+Lemma counted_helper site w rt hs tick v :
+  let pc := counted_turn site in
+  counted_call site w rt -> counted_seen site w rt hs tick (pc + 7) v ->
+  counted_resumes (counted_bounds site) w rt ->
+  exists t, walk rt hs (counted_code site) tick (pc + 7) v [] (tick + 2) (pc + 9) t /\
     (quiet_poll w rt -> keeps_payload w v t) /\ get_reg S64 R12 t = get_reg S64 R12 v.
 Proof.
   intros pc Checked Seen (location & Linked & Resume).
-  assert (Op : decoded_at (copy_listing n ms) (pc + 7) [Rip copy_location RSI]).
-  { apply decoded_suffix. reflexivity. }
+  pose proof (counted_offsets _ _ _ Checked) as Code.
+  pose proof (count_argument _ Code) as Op. fold pc in Op.
   destruct (walk_rip rt hs _ tick _ v _ _ _ Op Linked) as (u & Step & Data & Arg & Other).
   replace (S (pc + 7)) with (pc + 8)%nat in Step by lia.
-  assert (At : nth_error (copy_listing n ms) (pc + 8) = Some (ins0 "call" [plt poll_helper])).
-  { unfold pc. rewrite line_suffix. reflexivity. }
-  destruct (walk_call _ _ _ _ _ _ _ _ _ _ _ (copy_prepared _ _ _ _ Checked)
+  pose proof (count_call _ Code) as At. fold pc in At.
+  destruct (walk_call _ _ _ _ _ _ _ _ _ _ _ (counted_prepared _ _ _ Checked)
     (walk_arrives _ _ _ _ _ _ _ _ _ _ _ _ Step Seen) At eq_refl Resume Arg)
     as (t & Call & Regs & Bytes).
   exists t. split.
@@ -88,11 +84,11 @@ Qed.
     count. The jump takes control back to the
     instructions that reload the pointer. *)
 
-Lemma copy_poll_join n ms w rt hs tick v :
-  let pc := turn_pc ms in
-  checked_copy n ms w rt -> copy_seen n ms w rt hs tick (flag_target ms v) v ->
-  copy_linked rt -> copy_resumes w rt ->
-  exists k t, walk rt hs (copy_listing n ms) tick (flag_target ms v) v [] k (pc + 12) t /\
+Lemma counted_poll_join site w rt hs tick v :
+  let pc := counted_turn site in
+  counted_call site w rt -> counted_seen site w rt hs tick (flag_target site v) v ->
+  copy_linked rt -> counted_resumes (counted_bounds site) w rt ->
+  exists k t, walk rt hs (counted_code site) tick (flag_target site v) v [] k (pc + 12) t /\
     (quiet_poll w rt -> keeps_payload w v t) /\ get_reg S64 R12 t = get_reg S64 R12 v /\
     (k = tick \/ k = (tick + 4)%nat).
 Proof.
@@ -100,9 +96,9 @@ Proof.
   unfold flag_target in Seen |- *. destruct (flags v ZF).
   - exists tick,v. split; [constructor|].
     split; [now intros _ x Cell|auto].
-  - destruct (copy_helper _ _ _ _ _ _ _ Checked Seen Resume)
+  - destruct (counted_helper _ _ _ _ _ _ Checked Seen Resume)
       as (u & Step & First & Value).
-    destruct (copy_reset _ _ _ _ _ _ _ Checked
+    destruct (counted_reset _ _ _ _ _ _ Checked
       (walk_arrives _ _ _ _ _ _ _ _ _ _ _ _ Step Seen) Linked)
       as (t & Run & Same & Count).
     exists (tick + 2 + 2)%nat,t. split; [exact (walk_before Step Run)|].
@@ -111,22 +107,22 @@ Proof.
     + split; [congruence|right;lia].
 Qed.
 
-Theorem copy_next_trip n ms w rt hs tick v :
-  let pc := turn_pc ms in
-  checked_copy n ms w rt -> copy_seen n ms w rt hs tick (pc + 3) v ->
-  copy_linked rt -> copy_resumes w rt ->
-  exists k t, walk rt hs (copy_listing n ms) tick (pc + 3) v [] k 24 t /\
+Theorem counted_next_trip site w rt hs tick v :
+  let pc := counted_turn site in
+  counted_call site w rt -> counted_seen site w rt hs tick (pc + 3) v ->
+  copy_linked rt -> counted_resumes (counted_bounds site) w rt ->
+  exists k t, walk rt hs (counted_code site) tick (pc + 3) v [] k (counted_head site) t /\
     (quiet_poll w rt -> keeps_payload w v t) /\ get_reg S64 R12 t = get_reg S64 R10 v /\
     (k = (tick + 5)%nat \/ k = (tick + 9)%nat).
 Proof.
   intros pc Checked Seen Linked Resume.
-  destruct (copy_poll_test _ _ _ _ _ _ _ Checked Seen) as (u & Test & First & Value).
-  destruct (copy_poll_join _ _ _ _ _ _ _ Checked
+  destruct (counted_poll_test _ _ _ _ _ _ Checked Seen) as (u & Test & First & Value).
+  destruct (counted_poll_join _ _ _ _ _ _ Checked
     (walk_arrives _ _ _ _ _ _ _ _ _ _ _ _ Test Seen) Linked Resume)
     as (k & t & Join & Same & Count & Time).
-  assert (To : decoded_at (copy_listing n ms) (pc + 12) [Jump None copy_loop_target]).
-  { apply decoded_suffix. reflexivity. }
-  pose proof (walk_jump rt hs _ k _ t _ _ To (proj2 (copy_at_front n ms))) as Back.
+  pose proof (counted_offsets _ _ _ Checked) as Code.
+  pose proof (count_jump _ Code) as To. fold pc in To.
+  pose proof (walk_jump rt hs _ k _ t _ _ To (count_head _ Code)) as Back.
   exists (S k),t. split; [exact (walk_before Test (walk_before Join Back))|].
   split.
   - intro Quiet. exact (payload_then _ _ _ _ First (Same Quiet)).
