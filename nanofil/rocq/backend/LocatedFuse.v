@@ -42,11 +42,11 @@ Qed.
 
 Definition suitable pm i := plain_inst i = true /\ forall q, proof_operand i = Some q -> unplaced pm [q].
 
-Lemma prepared_suitable md f pl rc fs b : valid md = Some true -> plain_module md ->
-  source_block md f pl rc fs b ->
+Lemma prepared_suitable md f pl rc b : valid md = Some true -> plain_module md ->
+  In (IFunc f) md -> In b (fn_blocks f) ->
   Forall (suitable (allocated_placement f pl rc)) (prepared_insts (b_insts b)).
 Proof.
-  intros V Plain (M & _ & _ & _ & B). specialize (Plain f M).
+  intros V Plain M B. specialize (Plain f M).
   apply andb_true_iff in Plain as [Va Blocks]. apply negb_true_iff in Va.
   apply forallb_forall with (x:=b) in Blocks; [|exact B].
   apply andb_true_iff in Blocks as [Blocks _]. apply andb_true_iff in Blocks as [_ Body].
@@ -119,7 +119,7 @@ Qed.
     recover both instructions once we know that result has no home. *)
 Inductive group pm i rest fi : bool -> Prop :=
 | alone : reflects_event pm i (fused_event fi) -> group pm i rest fi false
-| together j tail d : rest = j :: tail -> outputs_of i = [d] -> inst_call i = RCallNone ->
+| together j tail d : rest = j :: tail -> inst_temp_defs i = [(d,A)] -> inst_call i = RCallNone ->
     (forall n r, pm_home pm n = HReg r -> uses i n -> reads_name (fused_event fi) n) ->
     reflects_event pm j (fused_event fi) -> group pm i rest fi true.
 
@@ -214,12 +214,13 @@ Proof.
   - subst rest. inversion T as [|first rest J Tail]; subst. cbn [length] in Bound.
     destruct (IH tail _ (fi::acc) ltac:(lia) Tail Done) as (code & E & S).
     exists (fi::code). split; [rewrite E; cbn [rev]; now rewrite <- app_assoc|].
-    exact (prepend_check _ _ _ _ _ _ _ Def Silent Read Reflect S).
+    assert (D : outputs_of i = [d]) by (unfold outputs_of; now rewrite Def).
+    exact (prepend_check _ _ _ _ _ _ _ D Silent Read Reflect S).
 Qed.
 
 Theorem fusion_preserves_scan md : valid md = Some true -> plain_module md -> fuse_statement md.
 Proof.
-  intros V Plain f pl rc fs b fis Src Fuse.
-  destruct (fuse_body _ _ _ _ _ _ (prepared_suitable _ _ _ _ _ _ V Plain Src) Fuse) as (code & -> & S).
+  intros V Plain f pl rc fs b fis (M & _ & _ & _ & B) Fuse.
+  destruct (fuse_body _ _ _ _ _ _ (prepared_suitable _ _ pl rc _ V Plain M B) Fuse) as (code & -> & S).
   exact S.
 Qed.
