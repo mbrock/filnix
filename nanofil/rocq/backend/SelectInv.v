@@ -32,8 +32,6 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (li
   {rt : linkage} (a : addresses rt (output_lines outputs)) (ge : genv).
 Let lo := layout_of md.
 
-Definition resume_at pc := exists x, In x (items md) /\ In pc (resumes outputs x).
-
 (** A pending result needs at least one more line in the call item.
     A return directly to the next item must already supply its homes. *)
 Definition resume_suffix pc := exists x, In x (items md) /\ In pc (resumes outputs x) /\
@@ -47,12 +45,12 @@ Definition reached c l := exists fuel initial first,
   lreachable ge lo first l.
 
 (** At entry without a predecessor the machine still owes the frame
-    setup. Once the frame is open it carries no deferred failure, and
-    a suspended caller has a return address in the listing. *)
+    setup. The leaf families run only in the outer frame and carry
+    no deferred failure. *)
 Definition frame_ready l :=
   let fr := lc_frame l in let f := lf_fn fr in
   lf_doomed fr = None /\ (local_objects f = [] -> lf_locals fr = []) /\
-  (lc_callers l <> [] -> exists pc, resume_at pc) /\
+  lc_callers l = [] /\
   (forall name, lf_at fr <> Enter name None).
 
 Inductive phase c : lconfig -> nat -> machine -> Prop :=

@@ -111,8 +111,8 @@ Proof.
   refine (position_segment md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
     (fun _ _ => False) _ _ a (fun _ => True) listed (placed_return _) _ (enter ge _) M State _ _ I _ _).
   - discriminate.
-  - refine (scalar_return md (call w) a ge lo rc f st (TAtom "start") (objects w) (-2) u (Const 2) 2 false
-      _ eq_refl eq_refl eq_refl Ready _ _ _ eq_refl).
+  - refine (scalar_return md (call w) a ge lo rc f st (TAtom "start") (objects w) (-2) u (Const 2) 2 false []
+      _ eq_refl eq_refl eq_refl Ready _ _ _ eq_refl (rt_refl _ _ _)).
     + exists pl. exact (conj plan_ok context_ok).
     + change (limit (initial w) <= stack (initial w)). lia.
     + apply all_mapped_spec. intros i H. change (0 <= i < 8) in H. rewrite M.

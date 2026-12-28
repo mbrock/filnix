@@ -4,52 +4,77 @@
 
 From Stdlib Require Import List Bool String ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64Labels
   Amd64AuditInterface Amd64AuditOperand Amd64AuditWorld Amd64AuditCompiler Amd64Survives Amd64StaticUsesLines
   Amd64Compiled Amd64File Amd64EmitSetup Located LocatedAllocation Gimso SelectRep SelectFile
-  SelectLayout SelectFragment SelectCopy SelectMoves SelectReturn SelectEntry SelectDriver SelectInv.
+  SelectLayout SelectFragment SelectCopy SelectMoves SelectReturn SelectEntry SelectDriver SelectInv SelectWindows.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition block_of b z := mkBlock b [] [] (JRet (Const z)).
-Definition constant n b z := mkFunc n (TAtom "export") (RClass L) [] [block_of b z].
 Definition leaf_frame rc :=
   match rc_saves rc, slot (rc_cx rc) KThread with
   | [], Some d => negb (rc_framed rc) && Z.eqb (depth rc) 32 && Z.eqb d 8
   | _, _ => false end.
 
-Definition constants x := match fn x with
-  | mkFunc _ lk (RClass L) [] [mkBlock _ [] [] (JRet (Const _))] =>
-      term_eqb lk (TAtom "export") && leaf_frame (context x)
-  | _ => false end.
-
-Lemma recognize x : constants x = true -> exists n b z, fn x = constant n b z /\ leaf_frame (context x) = true.
-Proof.
-  unfold constants. destruct (fn x) as [n lk ret ps bs]. destruct ret as [k| | |]; try discriminate.
-  destruct k; try discriminate. destruct ps; try discriminate.
-  destruct bs as [|[b ph ins j] bs]; try discriminate. destruct ph; try discriminate.
-  destruct ins; try discriminate. destruct j; try discriminate. destruct v; try discriminate.
-  destruct bs; try discriminate. rewrite andb_true_iff.
-  intros [E Frame]. apply term_eqb_eq in E. subst lk. do 3 eexists. now split.
-Qed.
-
 Definition save_thread := ins "mov" "q" [reg "rdi"; Layout.mem (-8) "rbp"].
 Definition exit_lines rc b z := rejump_lines rc b None
   (EJumpPlain (PReturnValue (RClass L) (Const z) Plan.Registers)).
 
-Definition block_code b z := mkEBlock b [] [] (EJumpPlain (PReturnValue (RClass L) (Const z) Plan.Registers)).
+(** A spill must miss both words written by the prologue. The
+    remaining homes retain their incoming contents. *)
+Definition free_home rc k h := match h with
+  | HGhost _ _ => true
+  | _ => match k with W | L | P => true | _ => false end &&
+      match h with HSlot d => (16 <=? d) && (d <=? depth rc) && (d mod 8 =? 0) | _ => true end
+  end.
 
-Lemma shape sy n b z pl : Abi.lower_function sy (constant n b z) = Some pl ->
-  pl_linkage pl = TAtom "export" /\ pl_return pl = Plan.Registers /\ (pl_incoming pl = [] /\ pl_ret pl = RClass L) /\
-  allocated_blocks pl = [block_code b z] /\ entry_plan (constant n b z) pl = pl.
+Definition free_homes rc pm := forallb (fun nk => let '(n,k) := nk in
+  free_home rc k (pm_home pm n) && match k with
+  | P => free_home rc P (pm_lower pm n) | _ => true end) (pm_temps pm).
+
+Definition entry_ok f pl rc :=
+  match fn_params f, fn_blocks f, local_objects f, pl_return pl, pl_incoming pl with
+  | [], mkBlock _ [] _ _ :: _, [], Plan.Registers, [] =>
+      negb (has_private_entry pl) && negb (variadic_func f) && leaf_frame rc &&
+      free_homes rc (allocated_placement f pl rc)
+  | _,_,_,_,_ => false end.
+
+Definition fam_entry x := match action x with
+  | Entry => entry_ok (fn x) (lowered x) (context x)
+  | _ => false end.
+
+Definition fam_return x := match action x with
+  | Terminator _ eb => match eb_jump eb, fn_ret (fn x), local_objects (fn x) with
+    | EJumpPlain (PReturnValue (RClass L) (Const _) Plan.Registers), RClass L, [] => leaf_frame (context x)
+    | _,_,_ => false end
+  | _ => false end.
+
+Definition family x := fam_entry x || fam_return x.
+
+Lemma entry_spec f pl rc : entry_ok f pl rc = true ->
+  exists b bs, fn_params f = [] /\ fn_blocks f = b :: bs /\ b_phis b = [] /\ local_objects f = [] /\
+  pl_return pl = Plan.Registers /\ pl_incoming pl = [] /\ has_private_entry pl = false /\
+  variadic_func f = false /\ leaf_frame rc = true /\ free_homes rc (allocated_placement f pl rc) = true.
 Proof.
-  intro P. cbn in P. match type of P with context [Abi.frame_of ?s ?ps ?bs ?r] =>
-    destruct (Abi.frame_of s ps bs r) as [fr|]; [|discriminate] end.
-  injection P as <-. repeat split; reflexivity.
+  unfold entry_ok. destruct (fn_params f); [|discriminate].
+  destruct (fn_blocks f) as [|[n [|ph ps] ins j] bs]; try discriminate.
+  destruct (local_objects f), (pl_return pl), (pl_incoming pl); try discriminate.
+  rewrite !andb_true_iff,!negb_true_iff. intros [[[A B] C] D]. do 2 eexists. repeat split; assumption.
+Qed.
+
+Lemma public_plan f pl : fn_params f = [] -> entry_plan f pl = pl.
+Proof.
+  intro Params. unfold entry_plan,share_param_lowers,shared_flights. rewrite Params.
+  assert (No : forall xs, flight_param_lowers_acc [] xs [] = []).
+  { induction xs as [|i xs IH]; [reflexivity|]. destruct i; try exact IH.
+    match goal with h : flight_lower |- _ => destruct h as [|v]; [|destruct v]; exact IH end. }
+  assert (Empty : forall bs, fold_left (fun acc b => flight_param_lowers_acc [] (b_insts b) acc) bs [] = []).
+  { induction bs; [reflexivity|]. cbn [fold_left]. now rewrite No. }
+  cbn [map]. now rewrite Empty.
 Qed.
 
 Lemma leaf_ok rc : leaf_frame rc = true -> rc_framed rc = false /\ rc_saves rc = [] /\
@@ -58,181 +83,6 @@ Proof.
   unfold leaf_frame. destruct (rc_saves rc); [|discriminate]. destruct (slot _ _) as [d|]; [|discriminate].
   rewrite !andb_true_iff, negb_true_iff, !Z.eqb_eq. intros [[F D] ->]. auto.
 Qed.
-
-(** ## Finding the two cuts
-
-    The module may include other functions and data. We recover the
-    actual index of each item so that its line numbers include every
-    preceding piece of assembly. *)
-Local Open Scope nat_scope.
-
-Section Function.
-Context (sy : Abi.symbols) (n b : name) (z : Z) (pl : plan) (rc : rctx) (i : nat).
-Let f := constant n b z.
-Hypothesis Plan : Abi.lower_function sy f = Some pl.
-Hypothesis Leaf : leaf_frame rc = true.
-Let first := Item i f pl rc Entry.
-Let last := Item i f pl rc (Terminator 0 (block_code b z)).
-
-Lemma two_items : function_items i f pl rc = [first;last].
-Proof.
-  destruct (shape _ _ _ _ _ Plan) as (Link & _ & _ & Blocks & Ep). fold f in Ep.
-  unfold function_items. rewrite Ep,Blocks. unfold has_private_entry. rewrite Link. reflexivity.
-Qed.
-
-Lemma entry_code : rentry_lines rc (entry_plan f pl) = setup_lines rc ++ [save_thread].
-Proof.
-  destruct (shape _ _ _ _ _ Plan) as (Link & Ret & [Inputs _] & _ & Ep). fold f in Ep.
-  destruct (leaf_ok _ Leaf) as (Frame & Saves & _ & Slot).
-  unfold rentry_lines, has_private_entry, slot_store, with_slot. rewrite Ep,Link,Ret,Inputs,Frame,Saves,Slot. reflexivity.
-Qed.
-
-Lemma exit_code : exists op suf args, exit_lines rc b z =
-  [Ins op suf args; ins "xor" "l" [reg "eax";reg "eax"]; ins0 "leave" []; ins0 "ret" []] /\
-  (op = "mov" \/ op = "movabs").
-Proof.
-  destruct (leaf_ok _ Leaf) as (Frame & Saves & _).
-  unfold exit_lines, rejump_lines, rpjump_lines, rframe_pop, rsuccess, rleave_ret. rewrite Frame,Saves.
-  cbn [rret_value rload class_half]. unfold load_const_reg.
-  repeat match goal with |- context [if ?t then _ else _] => destruct t end;
-    (do 3 eexists; split; [reflexivity|auto]).
-Qed.
-
-Context (os : list (list (list line))).
-Let pre := output_lines (firstn i os) ++ symbol_lines pl (rc_cx rc).
-Lemma locations : start os first = List.length pre /\ start os last = List.length pre + 7 /\
-  emitted first = setup_lines rc ++ [save_thread] /\ emitted last = exit_lines rc b z.
-Proof.
-  destruct (shape _ _ _ _ _ Plan) as (Link & _ & _ & Blocks & Ep). fold f in Ep.
-  assert (Public : has_private_entry pl = false) by (unfold has_private_entry; now rewrite Link).
-  cbn [start emitted first last index fn lowered context action block_code eb_label eb_jump eb_insts].
-  unfold before_block,head,allocated_head,SelectEdges.following. rewrite entry_code,Ep,Public,Blocks.
-  split; [reflexivity|]. split; [|now split]. unfold pre. rewrite !length_app.
-  change (S (List.length (output_lines (firstn i os)) + (List.length (symbol_lines pl (rc_cx rc)) + 6) + 0) + 0 =
-    List.length (output_lines (firstn i os)) + List.length (symbol_lines pl (rc_cx rc)) + 7). lia.
-Qed.
-Let symbol_name := impl_symbol (pl_sig pl) (cx_name (rc_cx rc)).
-Let prefix := setup_lines rc ++ [save_thread; label (target_name rc (block_of b z))].
-
-Lemma layout : listing os i f pl rc ->
-  (exists before, pre = before ++ [label symbol_name]) /\
-  (exists tail, output_lines os = pre ++ prefix ++ tail) /\
-  position os i f pl rc (Exec b [] (JRet (Const z))) (List.length pre + 7) (exit_lines rc b z).
-Proof.
-  intros [tail File]. destruct (shape _ _ _ _ _ Plan) as (Link & Ret & [_ Class] & Blocks & Ep). fold f in Ep.
-  assert (Public : has_private_entry pl = false) by (unfold has_private_entry; now rewrite Link).
-  assert (Head : head os i f pl rc = pre ++ setup_lines rc ++ [save_thread]).
-  { unfold head,allocated_head,pre. rewrite entry_code,Ep,Public. now rewrite app_assoc. }
-  split.
-  - exists (output_lines (firstn i os) ++ [Dir (DSection SText); p2align 4] ++
-      linkage_globl (pl_linkage pl) symbol_name ++ [Dir (DType (LSym symbol_name) (LSym "function"))]).
-    unfold pre,symbol_lines. now rewrite <- !app_assoc.
-  - split.
-    + rewrite Head,Blocks,Amd64EmitSafety.emitted_cons, <- !app_assoc in File.
-      exists (exit_lines rc b z ++ [] ++ tail). exact File.
-    + assert (At : nth_error (allocated_blocks pl) 0 = Some (block_code b z)) by now rewrite Blocks.
-      assert (Aligned : aligned pl (block_of b z) (block_code b z) ([] ++ [])).
-      { unfold aligned. rewrite Ret,Class. repeat split; constructor. }
-      pose proof (executing os i f pl rc 0 (block_of b z) (block_code b z) [] [] eq_refl At Aligned) as Pos.
-      unfold before_block,jump_lines in Pos. rewrite Head,Blocks,!length_app in Pos.
-      replace (List.length pre + 7) with (List.length pre + (5 + 1) + 0 + 1) by lia. exact Pos.
-Qed.
-End Function.
-
-Definition family := constants.
-
-Section Program.
-Context (md : Syntax.module) (os : list (list (list line))).
-Let sy := Abi.module_symbols md.
-Hypothesis All : all_in_family family md = true.
-Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
-
-Lemma describe x : In x (items md) -> exists i n b z pl rc,
-  Abi.lower_function sy (constant n b z) = Some pl /\ allocated_context sy (constant n b z) pl = Some rc /\
-  leaf_frame rc = true /\ listing os i (constant n b z) pl rc /\
-  (x = Item i (constant n b z) pl rc Entry \/ x = Item i (constant n b z) pl rc (Terminator 0 (block_code b z))).
-Proof.
-  intro Member. apply item_origin in Member as (i & f & pl & rc & At & Plain & P & R & Part).
-  assert (EntryIn : In (Item i f pl rc Entry) (items md)).
-  { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
-  destruct (recognize _ (checked _ _ _ All EntryIn)) as (n & b & z & Eq & Leaf). cbn [fn] in Eq. subst f.
-  destruct (emitted_listing _ _ _ _ Built At Plain) as (p & r & Lower & Ctx & List).
-  rewrite P in Lower. injection Lower as <-. rewrite R in Ctx. injection Ctx as <-.
-  rewrite (two_items _ _ _ _ _ _ _ P) in Part. exists i,n,b,z,pl,rc.
-  repeat split; try assumption. destruct Part as [<-|[<-|[]]]; auto.
-Qed.
-
-Lemma boundaries x : In x (items md) -> resumes os x = [] /\
-  exists k name, start os x = S k /\ nth_error (output_lines os) k = Some (label name).
-Proof.
-  intro Member. destruct (describe _ Member) as (i & n & b & z & pl & rc & P & R & Leaf & List & Choice).
-  destruct (locations _ _ _ _ _ _ i P Leaf os) as (A & B & Enter & Exit).
-  destruct (layout _ _ _ _ _ _ i P Leaf os List) as ((before & Pre) & (tail & File) & _).
-  destruct Choice as [->| ->]; unfold resumes.
-  - rewrite Enter,A. split; [reflexivity|]. rewrite Pre in File |- *. rewrite length_app.
-    exists (List.length before), (impl_symbol (pl_sig pl) (cx_name (rc_cx rc))).
-    split; [cbn; lia|]. rewrite File, <- app_assoc, nth_error_app2 by lia. now rewrite Nat.sub_diag.
-  - destruct (exit_code b z rc Leaf) as (op & suf & args & Lines & Form). rewrite Exit, Lines,B.
-    split; [destruct Form as [->| ->]; reflexivity|].
-    exists (List.length (output_lines (firstn i os) ++ symbol_lines pl (rc_cx rc)) + 6),
-      (target_name rc (block_of b z)). split; [lia|].
-    rewrite File,nth_error_app2 by lia. rewrite Nat.add_sub_swap by lia. now rewrite Nat.sub_diag, Nat.add_0_l.
-Qed.
-
-Lemma no_resume pc : ~ resume_at md os pc.
-Proof. intros (x & InX & At). rewrite (proj1 (boundaries x InX)) in At. contradiction. Qed.
-
-Lemma interior pc ls : placed_at (output_lines os) pc ls ->
-  (forall k name, k + 1 < List.length ls -> nth_error ls k <> Some (label name)) ->
-  forall j, pc < j < pc + List.length ls -> cuts os md j = false.
-Proof.
-  intros Here Lines j Range. destruct (cuts os md j) eqn:C; [|reflexivity].
-  apply existsb_exists in C as (x & Member & C). destruct (boundaries _ Member) as (Empty & k & name & Start & At).
-  rewrite Empty,Start in C. cbn [existsb] in C. rewrite orb_false_r in C. apply Nat.eqb_eq in C. subst j.
-  exfalso. assert (H : k-pc < List.length ls) by lia. apply nth_error_Some in H.
-  destruct (nth_error ls (k-pc)) as [line|] eqn:E; [|contradiction].
-  specialize (Here _ _ E). replace (pc+(k-pc)) with k in Here by lia. rewrite At in Here.
-  injection Here as <-. exact (Lines (k-pc) name ltac:(lia) E).
-Qed.
-Hypothesis Unique : unique_labels (output_lines os) = true.
-
-Lemma initial_item c pc : FileCall.ready md c -> label_pc (output_lines os) (call_label c) = Some pc ->
-  exists i n b z pl rc world,
-    call_function c = constant n b z /\ call_machine c = initial world /\
-    caller (CallBounds 56 []) world /\
-    Abi.lower_function sy (constant n b z) = Some pl /\ allocated_context sy (constant n b z) pl = Some rc /\
-    leaf_frame rc = true /\ listing os i (constant n b z) pl rc /\
-    nth_error md i = Some (IFunc (constant n b z)) /\
-    pc = start os (Item i (constant n b z) pl rc Entry).
-Proof.
-  intros [(Member & spec & world & Spec & Name & Mem & Machine & Call & _) _] At.
-  apply In_nth_error in Member as [i Index].
-  unfold function_interface,selected_emitter in Spec.
-  destruct (Abi.lower_function _ _) as [pl|] eqn:P; [|discriminate].
-  assert (Plain : setjmp_func (call_function c) = false).
-  { unfold all_in_family,pieces in All. apply forallb_forall with (x:=items_of sy i (IFunc (call_function c))) in All.
-    - cbn [items_of] in All. now destruct (setjmp_func _).
-    - apply numbered_in. exists i,(IFunc (call_function c)). split; [exact Index|now left]. }
-  rewrite Plain in Spec. destruct (pl_return pl) eqn:Ret; [|discriminate].
-  destruct (allocated_context _ _ _) as [rc|] eqn:R; [|discriminate]. injection Spec as <-.
-  assert (EntryIn : In (Item i (call_function c) pl rc Entry) (items md)).
-  { apply item_origin. exists i,(call_function c),pl,rc. repeat split; try assumption. now left. }
-  destruct (recognize _ (checked _ _ _ All EntryIn)) as (n & b & z & Eq & Leaf). cbn [fn context] in Eq,Leaf.
-  rewrite Eq in P,R,EntryIn,Index,Plain.
-  destruct (emitted_listing _ _ _ _ Built Index Plain) as (p & r & Lower & Ctx & List).
-  rewrite P in Lower. injection Lower as <-. rewrite R in Ctx. injection Ctx as <-.
-  destruct (layout _ _ _ _ _ _ i P Leaf os List) as ((before & Pre) & (tail & File) & _).
-  rewrite Pre, <- app_assoc in File. pose proof (label_pc_at _ _ _ _ Unique File) as Label.
-  rewrite Name in At. change (label_pc (output_lines os) (impl_symbol (pl_sig pl) (cx_name (rc_cx rc))) = Some pc) in At.
-  exists i,n,b,z,pl,rc,world. split; [exact Eq|]. split; [exact Machine|]. split.
-  - destruct (shape _ _ _ _ _ P) as (_ & _ & [Inputs _] & _).
-    destruct (leaf_ok _ Leaf) as (_ & _ & Size & _). unfold depth in Size.
-    change (caller (bounds (from_plan pl (rc_cx rc))) world) in Call.
-    unfold from_plan,incoming_registers in Call. rewrite Size,Inputs,Ret in Call. exact Call.
-  - repeat split; try assumption. rewrite (proj1 (locations _ _ _ _ _ _ i P Leaf os)),Pre,length_app. cbn [List.length].
-    rewrite Label in At. injection At as <-. lia.
-Qed.
-End Program.
 
 (** ## Entering the first block
 
@@ -271,13 +121,14 @@ Proof.
   injection D as <-. right; right; left. unfold at_slot. split; [lia|reflexivity].
 Qed.
 
-Lemma install_thread rt c rc w pm st : leaf_frame rc = true -> pm_temps pm = [] ->
+Lemma install_thread rt c rc w pm st : leaf_frame rc = true -> free_homes rc pm = true ->
+  seeded pm [] st (call_machine c) ->
   initial w = call_machine c -> caller (CallBounds 56 []) w ->
   forall u, opened rc (call_machine c) u ->
   installs rt rc c (fun v => frame rc (call_machine c) v /\
     homes pm rc (call_machine c) (objects w) (read_only w) st v) [save_thread] u.
 Proof.
-  intros Leaf Temps Init (Layout & _) u Open. destruct (leaf_ok _ Leaf) as (_ & _ & Size & Slot).
+  intros Leaf Temps Seed Init (Layout & _) u Open. destruct (leaf_ok _ Leaf) as (_ & _ & Size & Slot).
   pose proof (stack_extent _ _ Layout) as Range. change (8 <= 56 <= sp w) in Range.
   pose proof (stack_top _ _ Layout) as High. pose proof (distinct_areas _ _ Layout) as Apart.
   change (thread w + 24 <= sp w - 56 \/ sp w + 8 <= thread w) in Apart.
@@ -296,21 +147,30 @@ Proof.
         destruct Saved as [[-> ->]|[[-> ->]|[[-> ->]|[-> ->]]]];
           repeat rewrite read_write_at_apart by (cbn; lia); try reflexivity;
           rewrite read_write_at_same; apply wrap_small, get_reg_range.
-    + intros n k h InT. rewrite Temps in InT. contradiction.
+    + intros n k h InT Occ. rewrite (Seed h) by reflexivity. rewrite <- Init.
+      unfold free_homes in Temps. apply forallb_forall with (x:=(n,k)) in Temps; [|exact InT].
+      apply andb_true_iff in Temps as [Primary Lower].
+      assert (Free : free_home rc k h = true) by (destruct Occ as [->|[-> ->]]; assumption).
+      destruct h as [r|d|]; [| |exact I]; cbn [free_home] in Free; apply andb_true_iff in Free as [Kind Place];
+        split; try solve [destruct k; try discriminate; auto].
+      * cbn [incoming_store encodes]. rewrite get_reg_set_bytes. apply Regs; destruct r; discriminate.
+      * rewrite !andb_true_iff,!Z.leb_le,Z.eqb_eq in Place. destruct Place as [[Lo Hi] Align].
+        split; [lia|]. split; [exact Align|]. cbn [incoming_store encodes]. unfold contents,at_slot.
+        cbn [bytes set_bytes]. rewrite Bytes. unfold pushed,stack. fold (sp w).
+        now repeat rewrite read_write_at_apart by (cbn; lia).
 Qed.
 
-Definition begin_at n b z st m := entry_state (constant n b z) st (block_of b z) [] m (-1).
-Definition end_at n b z st m := at_inst (constant n b z) st [] b [] (JRet (Const z)) m (-2).
-
-Lemma enter sy ge n b z pl rc st m : Abi.lower_function sy (constant n b z) = Some pl ->
-  allocated_context sy (constant n b z) pl = Some rc ->
-  lreachable ge (allocated_layout sy) (begin_at n b z st m) (end_at n b z st m).
+Lemma enter ge lo f st b bs m xs rest : fn_blocks f = b :: bs -> b_phis b = [] -> local_objects f = [] ->
+  b_insts b = xs ++ rest -> prepared_insts xs = [] ->
+  lreachable ge lo (entry_state f st b [] m (-1)) (at_inst f st [] (b_label b) rest (b_jump b) m (-2)).
 Proof.
-  intros P R. apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
-    (c':=config_of (allocated_layout sy) (end_at n b z st m)); try apply loses_same; try reflexivity.
-  - apply step_next. cbn -[view name_eqb]. rewrite Walk.name_eqb_refl. reflexivity.
-  - split; [|intros; reflexivity]. intros x k H. change (In (x,k) (pm_temps (function_placement sy (constant n b z)))) in H.
-    unfold function_placement in H. rewrite P,R in H. contradiction.
+  intros Blocks Phis Locals Insts Empty. eapply rt_trans; [apply rt_step|exact (skip_locations ge lo f st [] [] _ xs rest _ m (-2) Empty)].
+  unfold entry_state. rewrite Locals. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+    (c':=config_of lo (at_inst f st [] (b_label b) (xs ++ rest) (b_jump b) m (-2)));
+    try apply loses_same; try reflexivity.
+  - apply step_next. cbn -[view name_eqb]. rewrite Blocks. cbn -[view name_eqb].
+    rewrite Walk.name_eqb_refl,Phis,Insts. reflexivity.
+  - cbn -[view name_eqb]. rewrite Blocks. cbn -[view name_eqb]. rewrite Walk.name_eqb_refl,Phis. apply writes_same.
 Qed.
 
 Section Simulation.
@@ -324,144 +184,258 @@ Hypothesis All : all_in_family family md = true.
 Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
 Hypothesis Unique : unique_labels (output_lines os) = true.
 
-Lemma begin_run c pc fr st : SelectRuntime.ready w md c -> returns_outside a c ->
-  label_pc (output_lines os) (call_label c) = Some pc ->
-  call_frame (call_function c) (call_arguments c) = Some fr ->
-  run c false (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c).
+Lemma fresh_cut x : In x (items md) -> ~ resume_suffix md os (start os x).
 Proof.
-  intros Ready Outside At Fr. pose proof (SelectRuntime.ready_file _ _ _ Ready) as FileReady.
-  destruct (initial_item md os All Built Unique c pc FileReady At)
-    as (i & n & b & z & pl & rc & world & Fn & Machine & Call & P & R & Leaf & List & Member & Start).
-  rewrite Fn in Fr. injection Fr as <-.
-  set (f := constant n b z) in *.
-  set (l := begin_at n b z st (call_memory c)). set (next := end_at n b z st (call_memory c)).
-  destruct (shape _ _ _ _ _ P) as (_ & Ret & [Inputs _] & _).
+  intros X (y & Y & Here & Bound). pose proof (resume_bound os _ _ Here) as Range.
+  destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
+Qed.
+
+Lemma straight x lines : In x (items md) -> emitted x = lines -> resumes os x = [] ->
+  forall j, (start os x < j < start os x + List.length lines)%nat -> cuts os md j = false.
+Proof.
+  intros X <- Empty j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
+  unfold window. rewrite Empty,Nat.sub_diag. exact Range.
+Qed.
+
+Lemma initial_item c pc : FileCall.ready md c -> label_pc (output_lines os) (call_label c) = Some pc ->
+  exists i pl rc world, let f := call_function c in
+    call_machine c = initial world /\ caller (CallBounds 56 []) world /\
+    In (Item i f pl rc Entry) (items md) /\ listing os i f pl rc /\
+    entry_ok f pl rc = true /\ pc = start os (Item i f pl rc Entry).
+Proof.
+  intros [(Member & spec & world & Spec & Name & Mem & Machine & Call & _) _] At.
+  apply In_nth_error in Member as [i Index].
+  unfold function_interface,selected_emitter in Spec.
+  destruct (Abi.lower_function _ _) as [pl|] eqn:P; [|discriminate].
+  assert (Plain : setjmp_func (call_function c) = false).
+  { unfold all_in_family,pieces in All. apply forallb_forall with (x:=items_of sy i (IFunc (call_function c))) in All.
+    - cbn [items_of] in All. now destruct (setjmp_func _).
+    - apply numbered_in. exists i,(IFunc (call_function c)). split; [exact Index|now left]. }
+  rewrite Plain in Spec. destruct (pl_return pl) eqn:Ret; [|discriminate].
+  destruct (allocated_context _ _ _) as [rc|] eqn:R; [|discriminate]. injection Spec as <-.
+  set (f := call_function c) in *.
+  assert (X : In (Item i f pl rc Entry) (items md)).
+  { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
+  assert (Ok : entry_ok f pl rc = true).
+  { pose proof (checked _ _ _ All X) as H. change (entry_ok f pl rc || false = true) in H. now rewrite orb_false_r in H. }
+  destruct (entry_spec _ _ _ Ok) as (b & bs & Params & Blocks & _ & _ & _ & Inputs & Public & _ & Leaf & _).
+  destruct (emitted_listing _ _ _ _ Built Index Plain) as (p & r & Lower & Ctx & List).
+  rewrite P in Lower. injection Lower as <-. rewrite R in Ctx. injection Ctx as <-.
+  exists i,pl,rc,world. split; [exact Machine|]. split.
+  - destruct (leaf_ok _ Leaf) as (_ & _ & Size & _). unfold depth in Size.
+    change (caller (bounds (from_plan pl (rc_cx rc))) world) in Call.
+    unfold from_plan,incoming_registers in Call. rewrite Size,Inputs,Ret in Call. exact Call.
+  - split; [exact X|]. split; [exact List|]. split; [exact Ok|].
+    set (sym := impl_symbol (pl_sig pl) (cx_name (rc_cx rc))).
+    assert (Pre : exists before, output_lines (firstn i os) ++ symbol_lines pl (rc_cx rc) = before ++ [label sym]).
+    { exists (output_lines (firstn i os) ++ [Dir (DSection SText); p2align 4] ++
+        linkage_globl (pl_linkage pl) sym ++ [Dir (DType (LSym sym) (LSym "function"))]).
+      unfold symbol_lines,sym. now rewrite <- !app_assoc. }
+    destruct Pre as [before Pre]. destruct List as [tail File]. unfold head,allocated_head in File.
+    rewrite (public_plan _ _ Params),(app_assoc _ (symbol_lines _ _) _),Pre in File.
+    rewrite <- (app_assoc before), <- (app_assoc before) in File.
+    pose proof (label_pc_at _ _ _ _ Unique File) as Label. rewrite Name in At.
+    change (label_pc (output_lines os) sym = Some pc) in At. rewrite Label in At. injection At as <-.
+    cbn [start index fn lowered context action]. rewrite (public_plan _ _ Params),Pre,length_app. cbn [List.length]. lia.
+Qed.
+
+Lemma call_start f pl rc args : entry_ok f pl rc = true ->
+  exists b bs, fn_blocks f = b :: bs /\ call_frame f args =
+    Some (Semantics.mkFrame f [] [] None (Enter (b_label b) None)).
+Proof.
+  intro Ok. destruct (entry_spec _ _ _ Ok) as (b & bs & Params & Blocks & _ & Locals & _ & _ & _ & Var & _).
+  exists b,bs. split; [exact Blocks|]. unfold call_frame. rewrite Params,Blocks,Locals,Var. now destruct args.
+Qed.
+
+Theorem entry_run : run_family w md os a ge hs fam_entry.
+Proof.
+  intros [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut Inv.
+  destruct act; try discriminate. change (entry_ok f pl rc = true) in Ok.
+  destruct (item_facts _ _ X) as (_ & Plain & P & R & _).
+  cbn [index fn lowered context] in Fn,List,Plain,P,R.
+  destruct Inv as [Ready Outside Origin Path Map Phase].
+  destruct Phase as [fr st pc Fr Load Seed At|l pc u (_ & _ & _ & Block) State|l pc u r d Resume _].
+  2: { destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. now elim (Block name eq_refl). }
+  2: { destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X). }
+  assert (F : call_function c = f).
+  { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) as [|b bs]; [discriminate|].
+    injection Fr as <-. exact Fn. }
+  rewrite F in Fr,Seed. destruct (call_start _ _ _ (call_arguments c) Ok) as (b & bs & Blocks & Start).
+  rewrite Start in Fr. injection Fr as <-. destruct Match as [-> _].
+  destruct (entry_spec _ _ _ Ok) as (b' & bs' & Params & Blocks' & Phis & Locals & Ret & Inputs & Public & _ & Leaf & Temps).
+  rewrite Blocks in Blocks'. injection Blocks' as <- <-.
   destruct (leaf_ok _ Leaf) as (Frame & Saves & Size & Slot).
+  pose proof (SelectRuntime.ready_file _ _ _ Ready) as FileReady.
   assert (Spec : function_interface sy f = Some (from_plan pl (rc_cx rc))).
-  { unfold function_interface,selected_emitter. unfold sy in *. rewrite P,Ret,R. reflexivity. }
+  { unfold function_interface,selected_emitter,sy. rewrite P,Ret,Plain,R. reflexivity. }
   assert (Bounds : bounds (from_plan pl (rc_cx rc)) = CallBounds 56 []).
   { unfold from_plan,incoming_registers. unfold depth in Size. now rewrite Size,Inputs,Ret. }
   assert (Saved : saved_layout rc (call_machine c)).
   { intros p x H. split; [|congruence]. rewrite Size. unfold at_slot.
     destruct (saved_words _ _ _ _ Leaf H) as [[-> _]|[[-> _]|[[-> _]|[-> _]]]]; auto; left; lia. }
-  destruct (locations _ _ _ _ _ _ i P Leaf os) as (A & B & _). fold f in A,B. rewrite A in Start. subst pc.
-  set (pre := output_lines (firstn i os) ++ symbol_lines pl (rc_cx rc)) in *.
-  destruct (prologue md c a ge i f pl rc (block_of b z) [] st [] (-1) (List.length pre) [save_thread]
-    _ FileReady Fn Spec P R List eq_refl ltac:(rewrite Bounds,Size; reflexivity) ltac:(lia)
-    ltac:(rewrite Size; reflexivity) Saved (entry_code _ _ _ _ _ _ P Leaf)
-    ltac:(intros world' _ _ _ d r x H; contradiction)
+  pose proof (public_plan f pl Params) as Ep.
+  assert (Lines : rentry_lines rc (entry_plan f pl) = setup_lines rc ++ [save_thread]).
+  { unfold rentry_lines,slot_store,with_slot. rewrite Ep,Ret,Inputs,Frame,Saves,Slot,Public. reflexivity. }
+  set (x := Item i f pl rc Entry) in *.
+  assert (Code : emitted x = setup_lines rc ++ [save_thread]).
+  { cbn [x emitted fn action lowered context]. rewrite Ep,Public, <- Ep. exact Lines. }
+  assert (NoCall : resumes os x = []) by (unfold resumes; rewrite Code; reflexivity).
+  assert (Pm : lo_place lo f = allocated_placement f pl rc).
+  { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite P,R. }
+  change (seeded (lo_place lo f) [] st (call_machine c)) in Seed. rewrite Pm in Seed.
+  destruct (prologue md c a ge i f pl rc b bs st [] (-1) (start os x) [save_thread]
+    _ FileReady F Spec P R List Blocks ltac:(rewrite Bounds,Size; reflexivity) ltac:(lia)
+    ltac:(rewrite Size; reflexivity) Saved Lines
+    ltac:(intros world' _ _ _ d r v H; rewrite Params in H; contradiction)
     ltac:(intros world' u Init Mem Caller _ _ Open; rewrite Bounds in Caller;
-      eapply install_thread; [exact Leaf| |exact Init|exact Caller|exact Open];
-      change (pm_temps (function_placement sy f) = []); unfold function_placement,sy; now rewrite P,R))
-    as (_ & _ & Steps).
-  pose proof (entry_code _ _ _ _ _ _ P Leaf) as Lines. fold f in Lines. rewrite Lines in Steps.
-  destruct (layout _ _ _ _ _ _ i P Leaf os List) as (_ & (tail & File) & Pos).
-  set (lines := setup_lines rc ++ [save_thread; label (target_name rc (block_of b z))]).
-  assert (Here : placed_at (output_lines os) (List.length pre) lines) by (rewrite File; apply placed_in_piece).
+      unfold lo,layout_of in Pm;
+      rewrite Pm; exact (install_thread rt c rc world' _ st Leaf Temps Seed Init Caller u Open)))
+    as (Label & _ & Steps). rewrite Lines in Steps.
+  destruct (first_site os md i f pl rc b bs X List Blocks) as (End & locs & rest & Insts & Empty & Site).
+  set (l := entry_state f st b [] (call_memory c) (-1)).
+  set (next := at_inst f st [] (b_label b) rest (b_jump b) (call_memory c) (-2)).
+  set (lines := setup_lines rc ++ [save_thread; label (target_name rc b)]).
+  set (pre := output_lines (firstn i os) ++ symbol_lines (entry_plan f pl) (rc_cx rc)).
+  assert (Head : head os i f pl rc = pre ++ setup_lines rc ++ [save_thread]).
+  { unfold head,allocated_head,pre. rewrite Lines,Ep,Public. now rewrite app_assoc. }
+  assert (Here : placed_at (output_lines os) (start os x) lines).
+  { destruct List as [tail File]. rewrite File,nth_error_app2,Nat.sub_diag in Label by lia.
+    destruct (reblocks_lines_acc _ _ [] ++ tail) as [|line more] eqn:E; [discriminate|].
+    injection Label as ->. rewrite File,Head, <- app_assoc. exact (placed_in_piece pre lines more). }
+  assert (Len : List.length (head os i f pl rc) = (start os x + 6)%nat) by (rewrite Head,length_app; reflexivity).
   set (post := fun (last : lconfig) v => last = l /\ mapped v = mapped (call_machine c) /\
     untouched (call_machine c) v /\ active md (call_machine c) l v).
+  assert (Init : l = mkLConfig (placed (Semantics.mkFrame f [] [] None (Enter (b_label b) None)) st) [] (call_memory c) (-1))
+    by (unfold l,entry_state; now rewrite Locals).
+  rewrite <- Init in Path |- *.
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts os md) (rep os md rel)
-    (fun dst last v => dst = None /\ last = next /\ exists prev, post prev v) (List.length pre + 7)%nat l _ lines
-    (List.length pre) l (call_machine c) (rt_refl _ _ _) Here eq_refl _ _).
-  - intros dst last v j Path [-> [-> (prev & _ & Map & _ & Active)]] Dst.
-    change (j = List.length pre + 7)%nat in Dst. subst j.
-    set (y := Item i f pl rc (Terminator 0 (block_code b z))).
-    assert (InY : In y (items md)).
-    { apply item_origin. exists i,f,pl,rc. repeat split; try assumption.
-      unfold f. rewrite (two_items _ _ _ _ _ _ i P). right. now left. }
-    split.
-    + apply existsb_exists. exists y. split; [exact InY|]. apply existsb_exists. exists (start os y).
-      split; [now left|apply Nat.eqb_eq; symmetry; exact B].
-    + split.
-      * exists y. split; [exact InY|]. split; [reflexivity|]. split; [exact List|]. split; [symmetry; exact B|].
-        destruct (shape _ _ _ _ _ P) as (_ & _ & [_ Class] & Blocks & _).
-        exists (block_of b z),[],[]. split; [reflexivity|]. split.
-        -- cbn [y lowered]. now rewrite Blocks.
-        -- split; [cbn [y lowered]; unfold aligned; rewrite Ret,Class; repeat split; constructor|repeat split].
-      * constructor; try assumption.
-        -- now exists (List.length pre).
-        -- exists (-1), (mkConfig (Semantics.mkFrame f [] [] None (Enter b None)) [] (call_memory c) (-1)), l.
-           split; [lia|]. split; [|exact Path]. exists (Semantics.mkFrame f [] [] None (Enter b None)),st.
-           rewrite Fn. split; [now destruct (call_arguments c)|]. split; [intros ? ? ? ? H; discriminate|auto].
-        -- intros x _. now rewrite Map.
-        -- apply running; [|now split]. split; [reflexivity|]. split; [reflexivity|]. split; [intros H; now elim H|].
-           intros name. discriminate.
-  - apply (interior md os All Built _ _ Here). intros k name H.
-    change (k + 1 < 7)%nat in H. do 6 (destruct k; [discriminate|]). lia.
-  - apply (through_label a c ge lo post (setup_lines rc ++ [save_thread]));
-      [discriminate|repeat constructor| |exact Steps].
-    intros last v [-> _]. exact (enter _ ge _ _ _ _ _ _ _ P R).
+    (fun dst last v => dst = None /\ last = next /\ exists prev, post prev v) (start os x + 7)%nat l _ lines
+    (start os x) l (call_machine c) (rt_refl _ _ _) Here eq_refl _ _).
+  - intros dst last v j Reach [-> [-> (prev & _ & M & _ & Active)]] Dst.
+    change (j = start os x + 7)%nat in Dst. subst j.
+    replace (start os x + 7)%nat with (S (List.length (head os i f pl rc))) by lia.
+    split; [exact End|]. split; [now apply Site|]. constructor; try assumption.
+    + destruct Path as (fuel & init & first & Neg & Starts & Prev). exists fuel,init,first.
+      split; [exact Neg|]. split; [exact Starts|eapply rt_trans; eassumption].
+    + intros p _. now rewrite M.
+    + apply running; [repeat split; intros; discriminate|now split].
+  - intros j Range. destruct (Nat.eq_dec j (List.length (head os i f pl rc))) as [->|Ne].
+    + eapply public_label; [exact Built|exact X|exact Blocks|now rewrite Ep|exact NoCall].
+    + apply (straight _ _ X Code NoCall). change (start os x < j < start os x + 6)%nat. lia.
+  - apply (through_label a c ge lo post (setup_lines rc ++ [save_thread])); [discriminate|repeat constructor| |].
+    + intros last v [-> _]. exact (enter ge lo f st b bs _ locs rest Blocks Phis Locals Insts Empty).
+    + exact Steps.
 Qed.
 
-Lemma finish_run x c l pc u : site os md x l pc -> rel c l pc u -> frame_ready md os l ->
-  represents md (call_machine c) l u -> run c false l pc u.
+Lemma exit_spec x : fam_return x = true -> exists n eb z, action x = Terminator n eb /\
+  eb_jump eb = EJumpPlain (PReturnValue (RClass L) (Const z) Plan.Registers) /\
+  fn_ret (fn x) = RClass L /\ local_objects (fn x) = [] /\ leaf_frame (context x) = true.
 Proof.
-  intros (Member & Fn & Listing & Match) [Ready Outside [entry At] _ Map _] Control State.
-  destruct (initial_item md os All Built Unique c entry (SelectRuntime.ready_file _ _ _ Ready) At)
-    as (ii & nn & bb & zz & pp & rr & world & InitFn & Machine & (_ & _ & Room & _ & _ & Mapped) & _).
-  change (limit (initial world) < stack (initial world) - 56 + 16) in Room.
-  assert (Access : forall d, -8 <= d <= 0 -> accessible S64 (stack (call_machine c) + d) u = true).
-  { intros d D. apply all_mapped_spec. intros k K. change (0 <= k < 8) in K. rewrite Map.
-    - rewrite Machine. apply Mapped. left. change (sp world - 56 <= sp world + d + k < sp world + 8). lia.
-    - left. rewrite Machine,InitFn. change (limit (initial world) - 16 <= stack (initial world) + d + k <
-        stack (initial world) + 8 + 8*0). lia. }
-  destruct (describe md os All Built _ Member) as (i & n & b & z & pl & rc & P & R & Leaf & List & Choice).
-  destruct l as [[f st locals doom pt] cs m fuel]. cbn [lc_frame lf_at lf_fn] in Fn,Match. subst f.
-  destruct Control as (Doom & Locals & Callers & Block).
-  cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at] in Doom,Locals,Callers,Block. subst doom.
-  destruct cs; [|destruct (Callers ltac:(discriminate)) as [j J]; exact (False_rect _ (no_resume md os All Built j J))].
-  destruct Choice as [->| ->]; cbn [fn] in Locals;
-    destruct pt as [|name [pred|]|name rest jump]; try contradiction;
-    try solve [exfalso; exact (Block name eq_refl)].
-  specialize (Locals eq_refl). subst locals.
-  destruct Match as (Start & src & prefix & post & Src & _ & (_ & _ & Body & _) & _ & _ & Point).
-  injection Src as <-. cbn [block_of b_insts] in Body. rewrite flat_map_app, <- app_assoc in Body.
-  symmetry in Body. apply app_eq_nil in Body as [_ Empty]. rewrite Empty in Point. injection Point as -> -> ->.
-  rewrite (proj1 (proj2 (locations _ _ _ _ _ _ i P Leaf os))) in Start. subst pc.
-  destruct (layout _ _ _ _ _ _ i P Leaf os List) as (_ & _ & Pos).
-  set (pc := (List.length (output_lines (firstn i os) ++ symbol_lines pl (rc_cx rc)) + 7)%nat) in *.
-  destruct (leaf_ok _ Leaf) as (Frame & Saves & _).
-  set (last := at_inst (constant n b z) st [] b [] (JRet (Const z)) m fuel).
-  change (position os i (constant n b z) pl rc (Exec b [] (JRet (Const z))) pc (exit_lines rc b z)) in Pos.
-  destruct (exit_code b z rc Leaf) as (op & suf & args & Lines & _).
-  refine (position_segment md c rt hs ge lo os i (constant n b z) pl rc last last pc (exit_lines rc b z) u
-    (fun _ _ => False) _ _ a (fun _ => True) List Pos _ (rt_refl _ _ _) Map State _ _ I _ _).
-  - rewrite Lines. discriminate.
-  - refine (scalar_return md c a ge lo rc (constant n b z) st b m fuel u (Const z) z false
-      _ Frame Saves eq_refl Outside _ _ _ eq_refl).
-    + exists pl. auto.
-    + rewrite Machine. lia.
-    + exact (Access (-8) ltac:(lia)).
-    + specialize (Access 0 ltac:(lia)). now rewrite Z.add_0_r in Access.
-  - intros line _ h j opcode before k after _ _ _. exact I.
-  - apply (interior md os All Built _ _ (position_lines _ _ _ _ _ List _ _ _ Pos)). rewrite Lines.
-    intros k label H. change (k + 1 < 4)%nat in H. do 3 (destruct k; [discriminate|]). lia.
-  - intros dst next v j _ [].
+  unfold fam_return. repeat match goal with |- context [match ?t with _ => _ end] =>
+    destruct t eqn:?; try discriminate end. intros H. do 3 eexists. repeat split; eauto.
 Qed.
 
-Theorem constants_run : run_family w md os a ge hs constants.
+Lemma exit_jump r p j z : PReturnValue (RClass L) (Const z) Plan.Registers = Abi.lower_jump r p j ->
+  j = JRet (Const z).
 Proof.
-  intros x c l pc u _ Site Cut Inv. pose proof Inv as [Ready Outside _ _ _ Phase].
-  destruct Phase as [fr st pc Frame Load Seed At|l pc u Control State|l pc u rc d Resume _].
-  - now apply begin_run.
-  - exact (finish_run x c l pc u Site Inv Control State).
-  - destruct Resume as (y & InY & Here & _). exfalso. apply (no_resume md os All Built pc). now exists y.
+  destruct j; try discriminate; destruct r,p; cbn [Abi.lower_jump];
+    repeat match goal with |- context [if ?t then _ else _] => destruct t end; congruence.
+Qed.
+
+Lemma exit_lines_shape rc b z : leaf_frame rc = true -> exists op suf args, exit_lines rc b z =
+  [Ins op suf args; ins "xor" "l" [reg "eax";reg "eax"]; ins0 "leave" []; ins0 "ret" []] /\
+  (op = "mov" \/ op = "movabs").
+Proof.
+  intro Leaf. destruct (leaf_ok _ Leaf) as (Frame & Saves & _).
+  unfold exit_lines, rejump_lines, rpjump_lines, rframe_pop, rsuccess, rleave_ret. rewrite Frame,Saves.
+  cbn [rret_value rload class_half]. unfold load_const_reg.
+  repeat match goal with |- context [if ?t then _ else _] => destruct t end;
+    (do 3 eexists; split; [reflexivity|auto]).
+Qed.
+
+Lemma stop_segment c l u x : In x (items md) -> resumes os x = [] -> emitted x <> [] ->
+  placed_at (output_lines os) (start os x) (emitted x) -> backed c u -> represents md (call_machine c) l u ->
+  implements md c a ge lo (emitted x) l u (fun _ _ => False) -> run c false l (start os x) u.
+Proof.
+  intros X NoCall Nonempty Here Map State Impl. specialize (Impl Map State).
+  pose proof (straight _ _ X eq_refl NoCall) as Interior.
+  destruct (emitted x) as [|line lines]; [contradiction|].
+  refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts os md) (rep os md rel)
+    (fun _ last v => False /\ represents md (call_machine c) last v)
+    (start os x + List.length (line :: lines))%nat l _ (line :: lines) (start os x) l u (rt_refl _ _ _) Here eq_refl
+    Interior (Impl _ Here)). intros dst last v j Reach [Bad _]. contradiction.
+Qed.
+
+(** A terminator can follow any number of erased source locations.
+    The first result move takes those steps before the epilogue runs. *)
+Theorem return_run : run_family w md os a ge hs fam_return.
+Proof.
+  intros x c l pc u Ok (X & Fn & List & Match) Cut [Ready Outside [entry At] Path Map Phase].
+  destruct (exit_spec x Ok) as (n & eb & z & Act & Jump & RetType & Local & Leaf).
+  unfold matches in Match. rewrite Act in Match.
+  destruct Phase as [fr st pc Fr Load Seed Label|l pc u Control State|l pc u r d Resume _].
+  - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
+    injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _).
+  - destruct (initial_item c entry (SelectRuntime.ready_file _ _ _ Ready) At)
+      as (ii & pp & rr & world & Machine & (_ & _ & Room & _ & _ & Mapped) & _ & _ & Init & _).
+    destruct (entry_spec _ _ _ Init) as (b0 & bs & Params & _).
+    change (limit (initial world) < stack (initial world) - 56 + 16) in Room.
+    assert (Access : forall d, -8 <= d <= 0 -> accessible S64 (stack (call_machine c) + d) u = true).
+    { intros d D. apply all_mapped_spec. intros k K. change (0 <= k < 8) in K. rewrite Map.
+      - rewrite Machine. apply Mapped. left. change (sp world - 56 <= sp world + d + k < sp world + 8). lia.
+      - left. rewrite Machine,Params. change (limit (initial world) - 16 <= stack (initial world) + d + k <
+          stack (initial world) + 8 + 8*0). lia. }
+    destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Locals & Callers & _).
+    cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at] in Fn,Match,Doom,Locals,Callers.
+    subst f doom cs. specialize (Locals Local). subst locals. destruct pt as [|name [pred|]|]; try contradiction.
+    destruct Match as (-> & b & pre & post & B & E & Aligned & Prefix & Empty & Point).
+    injection Point as -> -> ->.
+    destruct (item_facts _ _ X) as (_ & _ & P & R & _).
+    pose proof Aligned as (Name & _ & _ & Body & _ & End & Groups).
+    unfold ending in End. rewrite Jump in End. destruct End as [J Tail]. apply exit_jump in J. rewrite J in *.
+    apply Forall_app in Groups as [_ Groups]. apply intervals_cover in Groups. rewrite Empty in Groups.
+    assert (Erased : prepared_insts (flat_map source post ++ residual b (pre ++ post)) = []).
+    { unfold prepared_insts in *. rewrite flat_map_app,Tail,app_nil_r. inversion Groups. reflexivity. }
+    pose proof (executing os (index x) (fn x) (lowered x) (context x) n b eb (pre ++ post) [] B E) as Pos.
+    rewrite app_nil_r in Pos. specialize (Pos Aligned). cbn [flat_map app] in Pos.
+    unfold group_lines,jump_lines in Pos. rewrite <- Body,Jump,J,length_app in Pos.
+    cbn [List.length] in Pos. rewrite Nat.add_succ_r in Pos.
+    set (lines := exit_lines (context x) (b_label b) z).
+    assert (Code : emitted x = lines) by (unfold emitted; rewrite Act,Jump, <- Name; reflexivity).
+    destruct (exit_lines_shape _ (b_label b) z Leaf) as (op & suf & args & Lines & Form). fold lines in Lines.
+    assert (NoCall : resumes os x = []) by (unfold resumes; rewrite Code,Lines; destruct Form as [->| ->]; reflexivity).
+    destruct (leaf_ok _ Leaf) as (Frame & Saves & _).
+    set (xs := flat_map source post ++ residual b (pre ++ post)) in *.
+    set (l := at_inst (fn x) st [] (b_label b) xs (JRet (Const z)) m fuel).
+    assert (Here : placed_at (output_lines os) (start os x) lines).
+    { unfold start. rewrite Act, <- Name. exact (position_lines _ _ _ _ _ List _ _ _ Pos). }
+    pose proof (skip_locations ge lo (fn x) st [] [] (b_label b) xs [] (JRet (Const z)) m fuel Erased) as Skip.
+    rewrite app_nil_r in Skip. specialize (Access 0 ltac:(lia)) as RA. rewrite Z.add_0_r in RA.
+    refine (stop_segment c l u x X NoCall _ _ Map State _); rewrite Code.
+    + rewrite Lines. discriminate.
+    + exact Here.
+    + exact (scalar_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u (Const z) z false xs
+        (ex_intro _ _ (conj P R)) Frame Saves RetType Outside ltac:(rewrite Machine; lia)
+        (Access (-8) ltac:(lia)) RA eq_refl Skip).
+  - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
 Qed.
 
 Theorem simulation : family_sound family (SelectRuntime.ready w) FileCall.owned FileCall.result md os a hs ge rel.
 Proof.
-  constructor; [|exact constants_run]. intros c pc Ready Outside At.
-  destruct (initial_item md os All Built Unique c pc (SelectRuntime.ready_file _ _ _ Ready) At)
-    as (i & n & b & z & pl & rc & world & Fn & _ & _ & P & R & Leaf & List & Index & Start).
-  set (fr := Semantics.mkFrame (constant n b z) [] [] None (Enter b None)).
-  set (st := incoming_store (call_machine c)).
-  assert (Frame : call_frame (call_function c) (call_arguments c) = Some fr) by (rewrite Fn; reflexivity).
-  assert (Load : loaded (lo_place lo (call_function c)) (fr_env fr) st) by (intros ? ? ? ? H; discriminate).
-  exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
-  refine (seed_at w md os a ge c pc fr st _ Ready Outside At Frame Load (fun _ _ => eq_refl) Start _).
-  split.
-  - apply item_origin. exists i,(constant n b z),pl,rc. repeat split; try assumption. now left.
-  - split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists (block_of b z),[].
+  constructor.
+  - intros c pc Ready Outside At.
+    destruct (initial_item c pc (SelectRuntime.ready_file _ _ _ Ready) At)
+      as (i & pl & rc & world & _ & _ & X & List & Ok & Start).
+    destruct (call_start _ _ _ (call_arguments c) Ok) as (b & bs & Blocks & Frame).
+    set (fr := Semantics.mkFrame (call_function c) [] [] None (Enter (b_label b) None)) in *.
+    set (st := incoming_store (call_machine c)).
+    assert (Load : loaded (lo_place lo (call_function c)) (fr_env fr) st) by (intros ? ? ? ? H; discriminate).
+    exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
+    refine (seed_at w md os a ge c pc fr st _ Ready Outside At Frame Load (fun _ _ => eq_refl) Start _).
+    split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs.
+  - intros x c l pc u H Site Cut Inv. apply orb_true_iff in H as [H|H].
+    + exact (entry_run x c l pc u H Site Cut Inv).
+    + exact (return_run x c l pc u H Site Cut Inv).
 Qed.
 End Simulation.
 
@@ -491,6 +465,9 @@ Proof.
   destruct (SelectGate.covered_allocates _ eq_refl) as [Plain Reads].
   split; [exact Plain|]. split; [exact Reads|]. vm_compute. reflexivity.
 Qed.
+
+Example spin_entry : existsb fam_entry (items SelectSegmentsExample.program) = true.
+Proof. vm_compute. reflexivity. Qed.
 
 Example rejects_loop : all_in_family family SelectSegmentsExample.program = false.
 Proof. vm_compute. reflexivity. Qed.

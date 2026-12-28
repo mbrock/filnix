@@ -116,7 +116,7 @@ Proof.
 Qed.
 End Scalar.
 
-Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u src x (half : bool) :
+Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u src x (half : bool) prefix :
   let s := call_machine c in let k := if half then W else L in
   let sy := Abi.module_symbols md in let pm := lo_place lo f in
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
@@ -124,10 +124,11 @@ Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b
   returns_outside addrs c -> limit s <= stack s ->
   accessible S64 (stack s - 8) u = true -> accessible S64 (stack s) u = true ->
   input_word rc s u (view pm st) src x ->
+  lreachable ge lo (at_inst f st [] b prefix (JRet src) m fuel) (at_inst f st [] b [] (JRet src) m fuel) ->
   implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)))
-    (at_inst f st [] b [] (JRet src) m fuel) u (fun _ _ => False).
+    (at_inst f st [] b prefix (JRet src) m fuel) u (fun _ _ => False).
 Proof.
-  intros s k sy pm (pl & Plan & Ctx) Leaf Saves RetType External Room Link RA Input.
+  intros s k sy pm (pl & Plan & Ctx) Leaf Saves RetType External Room Link RA Input Path.
   set (l := at_inst f st [] b [] (JRet src) m fuel).
   set (y := wrap (width half) x).
   assert (Final : lfinal ge lo l (Ret (WInt y))).
@@ -144,9 +145,10 @@ Proof.
     rload rc src k "d" ++ ins "xor" "l" [reg "eax";reg "eax"] :: leave_ret).
   { unfold k. destruct half; unfold rejump_lines, rpjump_lines, rframe_pop, rsuccess, rleave_ret;
       now rewrite Leaf, Saves. }
-  rewrite Lines. destruct (return_load addrs c lo l rc u _ src x half Input BP) as (op & suf & args & Load & Safe & Step).
+  rewrite Lines. destruct (return_load addrs c lo (at_inst f st [] b prefix (JRet src) m fuel) rc u _ src x half Input BP)
+    as (op & suf & args & Load & Safe & Step).
   unfold k. rewrite Load. intros pc Here. split; [exact Safe|]. intro h. rewrite Step.
-  exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. apply success_flag. intro h'.
+  exists l. split; [exact Path|]. left. split; [reflexivity|]. apply success_flag. intro h'.
   apply leave_file; [exact External|exact Room|exact BP|exact Link|exact RA| | |].
   - apply (Words (stack s - 8) (get_reg S64 RBP s)). right; left; auto.
   - apply (Words (stack s) (caller_pc s)). left; auto.
