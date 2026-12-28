@@ -80,44 +80,7 @@ Proof.
     + exfalso. apply Changed. reflexivity.
 Qed.
 
-Definition cuts pc := (Nat.eqb pc 5 || Nat.eqb pc 12)%bool.
 Definition call w := mkFunctionCall "pizlonatedFIP2_f" f [] (objects w) (initial w).
-Section Machine.
-Context {rt : linkage} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv).
-
-Inductive rep : function_call -> lconfig -> nat -> machine -> Prop :=
-| start w : returns_outside a (call w) -> caller (bounds spec) w ->
-    rep (call w) (entry (objects w)) 5 (initial w)
-| ready_return w u : returns_outside a (call w) -> caller (bounds spec) w ->
-    represents md (initial w) (returning (objects w)) u ->
-    backed (call w) u -> rep (call w) (returning (objects w)) 12 u.
-
-Lemma return_cut w u : returns_outside a (call w) -> caller (bounds spec) w ->
-  represents md (initial w) (returning (objects w)) u -> backed (call w) u ->
-  segment FileCall.owned FileCall.result a hs ge lo cuts rep (call w) false (returning (objects w)) 12 u.
-Proof.
-  intros Ready (_ & _ & Room & _ & _ & Map) State M.
-  destruct (emitted_listing md outputs 0 f compiled eq_refl eq_refl) as (p & r & P & R & Listing).
-  change (Abi.lower_function sy f = Some p) in P. rewrite plan_ok in P. injection P as <-.
-  change (allocated_context sy f pl = Some r) in R. rewrite context_ok in R. injection R as <-.
-  change (limit (initial w) < stack (initial w) - 56 + 16) in Room.
-  refine (position_segment md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
-    (fun _ _ => False) cuts rep a (fun _ => True) Listing (placed_return _) _ (enter ge _) M State _ _ I _ _).
-  - discriminate.
-  - refine (scalar_return md (call w) a ge lo rc f st (TAtom "start") (objects w) (-2) u (Const 2) 2 false
-      _ eq_refl eq_refl eq_refl Ready _ _ _ eq_refl).
-    + exists pl. exact (conj plan_ok context_ok).
-    + change (limit (initial w) <= stack (initial w)). lia.
-    + apply all_mapped_spec. intros i H. change (0 <= i < 8) in H. rewrite M.
-      * apply Map. left. change (sp w - 56 <= sp w - 8 + i < sp w + 8). lia.
-      * left. change (limit (initial w) - 16 <= stack (initial w) - 8 + i < stack (initial w) + 8 + 8*0). lia.
-    + apply all_mapped_spec. intros i H. change (0 <= i < 8) in H. rewrite M.
-      * apply Map. left. change (sp w - 56 <= sp w + i < sp w + 8). lia.
-      * left. change (limit (initial w) - 16 <= stack (initial w) + i < stack (initial w) + 8 + 8*0). lia.
-  - intros line _ h pc op before j after _ _ _. exact I.
-  - intros j H. apply Bool.orb_false_iff. split; apply Nat.eqb_neq; lia.
-  - intros dst l v j _ [].
-Qed.
 
 (** The prologue writes just two words. The caller reserves both
     words outside the heap and below the saved return address. *)
@@ -163,88 +126,6 @@ Proof.
   - intros p x At i R. apply Space. destruct (Locations _ _ At) as [H|[H|[H|H]]]; lia.
 Qed.
 
-Local Ltac simplify w :=
-  unfold effective_address; cbn [bytes mapped set_bytes set_flags set_reg address_base address_displacement];
-  repeat first [rewrite get_set_reg_other by discriminate | rewrite get_reg_set_flags |
-    rewrite get_reg_set_bytes | rewrite get_set_reg_same by easy | rewrite wrap_wrap];
-  fold (sp w) (thread w); change (operand_size S64) with 8;
-  repeat match goal with |- context [wrap S64 ?p] =>
-    rewrite (wrap_small S64 p) by (first [apply get_reg_range | apply read_at_range | lia]) end.
-
-Local Ltac run w :=
-  lazymatch goal with |- segment _ _ _ _ _ _ _ _ _ _ ?l ?pc ?u =>
-    let line := eval vm_compute in (nth_error code pc) in
-    lazymatch line with Some (Ins ?op ?z ?args) =>
-      let dec := eval vm_compute in (file_decode code (Ins op z args)) in
-      lazymatch dec with Some (Basic ?base) =>
-        apply (line_rule _ _ a hs ge lo cuts rep (call w) l pc u op z args eq_refl);
-        [exists (Basic base); split; [reflexivity|]; intros addr n need Touch;
-          rewrite file_attempted_basic in Touch;
-          first [discriminate Touch | injection Touch as <- <- <-; left; unfold FileCall.owned;
-            cbn [call call_machine]; unfold stack,tls; simplify w;
-            first [left; intuition (try discriminate; lia) | right; left; intuition (try discriminate; lia)]]|
-         let h := fresh "h" in intro h; unfold file_step; cbn [local_call extra_decode helper_form is_ret];
-         rewrite (audit_decode_sound rt h (Ins op z args) base u eq_refl);
-         cbn [audit_step Amd64Step.step source_value binary_writes binary_value compare_size compare_flags];
-         try match goal with |- context [if accessible ?sz ?p ?v then _ else _] =>
-           let M := fresh "Mapped" in assert (M : accessible sz p v = true) by
-             (apply all_mapped_spec; intros i Hi; change (0 <= i < 8) in Hi; simplify w;
-              match goal with H : forall p, _ -> mapped (initial w) p = true |- _ => apply H; lia end);
-           rewrite M; clear M end;
-         cbn [advance_file next_pc resume_pc option_map]]
-      end
-    end
-  end.
-
-Lemma prologue w : returns_outside a (call w) -> caller (bounds spec) w ->
-  segment FileCall.owned FileCall.result a hs ge lo cuts rep (call w) false (entry (objects w)) 5 (initial w).
-Proof.
-  intros Ready Call. pose proof Call as (Layout & _ & Room & _ & _ & Map).
-  pose proof (stack_extent _ _ Layout) as Range. change (8 <= 56 <= sp w) in Range.
-  pose proof (stack_top _ _ Layout). pose proof (thread_top _ _ Layout).
-  pose proof (distinct_areas _ _ Layout) as Apart.
-  change (thread w + 24 <= sp w - 56 \/ sp w + 8 <= thread w) in Apart.
-  change (limit (initial w) < sp w - 56 + 16) in Room.
-  change (forall p, (sp w - 56 <= p < sp w + 8 \/ thread w <= p < thread w + 24) ->
-    mapped (initial w) p = true) in Map.
-  assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
-  do 4 (run w; eexists; split; [apply rt_refl|]; simplify w).
-  run w. match goal with |- context [if ?c then _ else _] => assert (Safe : c = false) end.
-  { unfold condition_holds. erewrite flags_set_flags_defined by reflexivity. simplify w.
-    rewrite Z.add_0_r, read_write_at_apart by (cbn; lia).
-    apply Bool.negb_false_iff, Z.ltb_lt. change (read_at S64 (bytes (initial w)) (thread w) < sp w - 56 + 16) in Room. lia. }
-  rewrite Safe. cbn [advance_file next_pc resume_pc option_map]. eexists. split; [apply rt_refl|].
-  run w. exists (returning (objects w)). split; [apply enter|].
-  eapply skip_label with (name:=".Lf.start"); [reflexivity|]. apply leaf.
-  apply ready_return; [exact Ready|exact Call| |intros x _; reflexivity].
-  apply established; [exact Call| |reflexivity| | |].
-  - simplify w. replace (sp w - 8 + -8) with (sp w - 16) by lia. reflexivity.
-  - simplify w. reflexivity.
-  - unfold stack. simplify w. lia.
-  - intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity.
-Qed.
-
-(** Entry precedes the first IR position. Once the machine reaches
-    the block label, the position rule supplies the rest of the run. *)
-Theorem gate_selected : SelectFile.selected (fun c => FileCall.ready md c /\ returns_outside a c)
-  FileCall.owned FileCall.result a hs ge lo.
-Proof.
-  apply (compose _ _ _ _ _ _ _ cuts rep).
-  - intros c l pc u _ State. destruct State; [now apply prologue|now apply return_cut].
-  - intros [name fn args m s] pc Ready At.
-    pose proof Ready as [[[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _] _].
-    change (In (IFunc fn) [IFunc f]) in Member. destruct Member as [E|[]]. injection E as <-.
-    change (function_interface sy f = Some i) in Spec. rewrite interface_ok in Spec. injection Spec as <-.
-    change (name = "pizlonatedFIP2_f") in Name. change (m = objects w) in Mem.
-    change (s = initial w) in Machine. subst name m s.
-    destruct args; [|contradiction]. change (Some 5%nat = Some pc) in At. injection At as <-.
-    exists (Semantics.mkFrame f [] [] None (Enter (TAtom "start") None)), st, (-1).
-    split; [reflexivity|]. split; [lia|]. split.
-    + intros n k x _ H. discriminate.
-    + split; [reflexivity|exact (start w (proj2 Ready) Call)].
-Defined.
-End Machine.
-
 (** ## The compiler theorem for this module
 
     The only block has no instructions whose operands lowering could
@@ -263,26 +144,3 @@ Qed.
 
 Lemma builds : compiles_to_amd64 md code.
 Proof. exists outputs. split; [exact compiled|]. split; [reflexivity|vm_compute; reflexivity]. Qed.
-
-Lemma selection program assembly runtime (addrs : line_addresses runtime assembly) hs ge :
-  Gimso.validated program -> covered program -> compiles_to_amd64 program assembly ->
-  environment_of program ge -> honest runtime ->
-  inhabited (SelectFile.selected (fun c => FileCall.ready program c /\ returns_outside addrs c)
-    FileCall.owned FileCall.result
-    addrs hs ge (allocated_layout (Abi.module_symbols program))).
-Proof.
-  intros _ -> (os & Built & -> & _) _ _. rewrite compiled in Built. injection Built as <-.
-  constructor. exact (gate_selected addrs hs ge).
-Qed.
-
-Theorem gate_safe : memory_safe honest FileCall.ready FileCall.owned md code.
-Proof.
-  exact (GIMSO covered honest FileCall.ready FileCall.owned FileCall.result
-    covered_allocates selection md code validated eq_refl builds).
-Qed.
-
-Theorem gate_outcomes : preserves_outcomes honest FileCall.ready FileCall.result md code.
-Proof.
-  exact (partial_correctness covered honest FileCall.ready FileCall.owned FileCall.result
-    covered_allocates selection md code validated eq_refl builds).
-Qed.

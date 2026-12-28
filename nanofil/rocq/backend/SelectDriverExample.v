@@ -166,15 +166,29 @@ Proof.
 Qed.
 End Gate.
 
-Theorem gate_safe : memory_safe honest FileCall.ready FileCall.owned md code.
+Lemma gate_selection program assembly rt (a : line_addresses rt assembly) hs ge :
+  Gimso.validated program -> SelectGate.covered program -> compiles_to_amd64 program assembly ->
+  environment_of program ge -> honest rt ->
+  inhabited (SelectFile.selected (fun c => FileCall.ready program c /\ returns_outside a c)
+    FileCall.owned FileCall.result a hs ge (layout_of program)).
 Proof.
-  refine (GIMSO SelectGate.covered honest FileCall.ready FileCall.owned FileCall.result
-    covered_allocates _ md code SelectGate.validated eq_refl builds).
-  intros program assembly rt a hs ge V Eq Built Env Honest. unfold SelectGate.covered in Eq. subst program.
+  intros V Eq Built Env Honest. unfold SelectGate.covered in Eq. subst program.
   refine (driver constants honest FileCall.ready FileCall.owned FileCall.result md _ assembly rt a hs ge V _ Built Env Honest).
   - intros os runtime addr choices env _ _ Done _ _ _. rewrite compiled in Done. injection Done as <-.
     eexists. apply gate_family.
   - destruct (covered_allocates md eq_refl) as [P R]. refine (conj P (conj R _)). vm_compute. reflexivity.
+Qed.
+
+Theorem gate_safe : memory_safe honest FileCall.ready FileCall.owned md code.
+Proof.
+  exact (GIMSO SelectGate.covered honest FileCall.ready FileCall.owned FileCall.result
+    covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
+Qed.
+
+Theorem gate_outcomes : preserves_outcomes honest FileCall.ready FileCall.result md code.
+Proof.
+  exact (partial_correctness SelectGate.covered honest FileCall.ready FileCall.owned FileCall.result
+    covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
 Qed.
 
 (** ## A back edge
