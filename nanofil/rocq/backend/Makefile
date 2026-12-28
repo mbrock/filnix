@@ -217,7 +217,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64WriteLayout Amd64WriteBody Amd64WriteContext Amd64WriteKinds Amd64WriteCode \
   Amd64EmitLinks Amd64EmitGraph Amd64EmitJump Amd64WriteHandlers Amd64WriteRepeat \
   Amd64WriteTable Amd64WriteCertificate Amd64WriteCompiler Amd64WriteTests Amd64CopyLoop \
-  Amd64CopyEvidence Amd64CopySites Amd64CopyValid Amd64CopyFuse Amd64EmitSort
+  Amd64CopyEvidence Amd64CopySites Amd64CopyValid Amd64CopyFuse Amd64EmitSort \
+  Amd64CopyLive Amd64CopyTouches Amd64CopySlots Amd64CopyPlan
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

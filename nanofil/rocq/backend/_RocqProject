@@ -881,4 +881,8 @@ Amd64CopySites.v
 Amd64CopyValid.v
 Amd64CopyFuse.v
 Amd64EmitSort.v
+Amd64CopyLive.v
+Amd64CopyTouches.v
+Amd64CopySlots.v
+Amd64CopyPlan.v
 Extract.v
