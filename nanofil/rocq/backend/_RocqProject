@@ -861,4 +861,9 @@ Amd64WritePlan.v
 Amd64WriteNumbers.v
 Amd64WriteClasses.v
 Amd64WriteBlocks.v
+Amd64WriteLayout.v
+Amd64WriteBody.v
+Amd64WriteContext.v
+Amd64WriteKinds.v
+Amd64WriteCode.v
 Extract.v
