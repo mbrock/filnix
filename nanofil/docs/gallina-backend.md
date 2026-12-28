@@ -145,6 +145,14 @@ produces an accepted certificate](../rocq/backend/Amd64CopyCertificate.v#copy_ou
 for the full function. The [graph proof](../rocq/backend/Amd64EmitGraph.v#layout_checked)
 lets a jump and a fallthrough enter the same block.
 
+The [behavior theorem](../rocq/backend/Amd64CopyLowering.v#copy_loops_lowering)
+tracks the counter separately. The certificate supplies the
+pointer at each check and [justifies access to the frame](../rocq/backend/Amd64EmitPrepared.v#prepared_operand).
+The [same proof of word transfers](../rocq/backend/Amd64MoveRegisters.v#walk_home_moves)
+handles any two distinct register homes for the pointer and the
+temporary. The [trace](https://filnix.org/copy-loop/) shows a poll
+that changes the result without changing any address.
+
 ## Try the audit
 
 The following function stores a word and reads it back. Run these

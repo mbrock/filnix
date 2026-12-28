@@ -415,11 +415,42 @@ checked IR. It derives the register assignment, the assembly
 and the certificate. The [native safety theorem](../rocq/backend/Amd64CopyCertificate.v#copy_loops_safe)
 applies to every reached operand, even on a trip that faults.
 
-The distinction between safety and behavior shows up in one
-instruction. [Subtract two instead of one](../rocq/backend/Amd64CopyTests.v#safety_does_not_count).
+[Subtract two instead of one](../rocq/backend/Amd64CopyExample.v#safe_early_exit).
 With a starting count of two the edited code exits after the
-first copy. The same table passes. Both trips have permission,
-and the table makes no promise about the final count.
+first copy. Rocq proves that the same table passes and that
+the edited assembly fails to implement the loop.
+
+## Did the loop copy twice?
+
+[Compare the executions](https://filnix.org/copy-loop/).
+The [compiler theorem](../rocq/backend/Amd64CopyLowering.v#copy_loops_lowering)
+makes two predictions that the safety checker alone cannot make.
+
+- **Which accesses occur?** Each trip attempts the same sequence
+  of reads and writes at the same addresses. A rejected pointer
+  reaches the reporter before the first load. If a word lacks
+  storage, we know [which attempt stops the machine](../rocq/backend/Amd64CopyFault.v#run_copy_fault)
+  and which stores have already taken effect.
+- **Which bytes come back?** Suppose the initial bytes match the
+  IR and the poll helper leaves object data alone. On return
+  every object byte matches the final IR memory. A helper that
+  [writes X between trips](../rocq/backend/Amd64CopyExample.v#shift_slow_changed)
+  can change the letters to `XXABCDEFG` without changing the
+  addresses the compiled function uses.
+
+The [loop induction](../rocq/backend/Amd64CopyTrips.v#walk_trips)
+uses the value of the counter. Each trip subtracts one before
+testing for zero. An input of zero therefore means a full turn
+through the 64-bit counter. The proof covers that case without
+running all those steps.
+
+For progress we need storage for the frame and thread record,
+enough stack space, the symbols the linker supplies and a poll
+helper that returns when called. The certificate tells us where
+the compiler puts its own saves and reloads. That [lets us run
+whole sequences](../rocq/backend/Amd64EmitPrivate.v#private_walk)
+of stack and thread operations without assuming their individual
+addresses. The helper's own operations lie outside this trace.
 
 ## What the two-block compiler theorem covers
 

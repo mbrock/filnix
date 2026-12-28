@@ -47,8 +47,13 @@ enforces that rule?
   We [prove safety](../rocq/backend/Amd64CopyCertificate.v#copy_loops_safe)
   for any number of word moves in the body. The proof covers
   [both routes back to the check](lowering.md#what-must-still-be-true-on-the-second-trip),
-  including a call to the runtime. General lowering of validated
-  functions remains open.
+  including a call to the runtime. We also [prove the access
+  order](../rocq/backend/Amd64CopyLowering.v#copy_loops_lowering)
+  for every 64-bit count. On return the bytes match the IR when
+  they match at entry and the helper leaves them alone.
+  [Compare four runs](https://filnix.org/copy-loop/) to see why
+  that condition matters. General lowering of validated functions
+  remains open.
 - **The IR can explain a missing check.** The optional
   [IR hints](lowering.md#where-the-ir-helps) let the backend carry
   the validator’s reasoning through register allocation. The checker

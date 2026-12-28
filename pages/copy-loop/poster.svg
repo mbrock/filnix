@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>Two overlapping copies spread the first A into three positions.</title>
+  <rect width="720" height="720" fill="#efe9db"/>
+  <defs>
+    <path id="cells" d="M0 0H612V94H0Z M68 0V94M136 0V94M204 0V94M272 0V94M340 0V94M408 0V94M476 0V94M544 0V94" stroke="#1b4142" stroke-width="2" fill="none"/>
+  </defs>
+  <g font-family="Public Sans, sans-serif" font-weight="650" font-size="35" fill="#172b2d">
+    <text x="54" y="106">At entry</text>
+    <text x="54" y="311">After the first copy</text>
+    <text x="54" y="516">After the second copy</text>
+  </g>
+  <g fill="#194e48">
+    <rect x="54" y="134" width="68" height="94"/>
+    <rect x="54" y="339" width="136" height="94"/>
+    <rect x="54" y="544" width="204" height="94"/>
+  </g>
+  <use href="#cells" x="54" y="134"/>
+  <use href="#cells" x="54" y="339"/>
+  <use href="#cells" x="54" y="544"/>
+  <g font-family="DM Mono, monospace" fill="#172b2d" text-anchor="middle" font-size="54">
+    <text x="88 156 224 292 360 428 496 564 632" y="200"><tspan fill="#fffdf3">A</tspan>BCDEFGH.</text>
+    <text x="88 156 224 292 360 428 496 564 632" y="405"><tspan fill="#fffdf3">AA</tspan>BCDEFGH</text>
+    <text x="88 156 224 292 360 428 496 564 632" y="610"><tspan fill="#fffdf3">AAA</tspan>BCDEFG</text>
+  </g>
+</svg>

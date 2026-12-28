@@ -1,0 +1,72 @@
+.loop .options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .45rem;
+}
+.loop .options label { justify-content: start; padding: .5rem .55rem; font-size: .91rem; }
+.loop .instruction { padding-block: .72rem; }
+.loop .instruction code { font-size: clamp(1rem, 3.2vw, 1.25rem); }
+.loop .instruction strong { font-size: .97rem; }
+.loop table {
+  table-layout: fixed;
+  display: table;
+  width: calc(100% - var(--pad) * 2);
+  margin: 1.2rem var(--pad) .9rem;
+  font-variant-numeric: tabular-nums;
+  border-collapse: separate;
+  border-spacing: 3px;
+  overflow: visible;
+}
+.loop table :is(th,td) { border: 0; }
+.loop table th { font-size: .94rem; font-weight: 550; text-align: left; }
+.loop table thead th { font-size: .85rem; color: #485454; }
+.loop .letters caption { font-size: .9rem; text-align: left; padding-bottom: .35rem; }
+.loop .letters th { padding: .25rem 0; }
+.loop .letters th:first-child { width: 7.3rem; }
+.loop .letters th:not(:first-child) { text-align: center; }
+.loop .letters td {
+  text-align: center;
+  font: 400 clamp(1.05rem,3vw,1.34rem)/1.42 var(--mono-font);
+  padding: .27rem 0;
+  background: #f0f1ed;
+  color: #233233;
+}
+.loop .letters td[colspan] { font: inherit; font-size: .88rem; background: #f6f7f5; color: #4a5656; }
+.loop .letters .a { background: #d7eee5; color: #0e4b40; }
+.loop .letters .x { background: #fae3a8; color: #603701; }
+.loop .letters .diff { color: var(--fail); background: #fce2df; box-shadow: inset 0 -3px var(--fail); }
+.loop .letters .actual :is(td,th) { font-weight: 650; }
+.loop .letters .expected :is(td,th) { border-top: 5px solid white; }
+.loop .letters .expected td { background: white; box-shadow: inset 0 0 0 1px #bccac7; }
+#verdict { padding: 0 var(--pad) 1rem; }
+#verdict .findings { display: flex; flex-wrap: wrap; column-gap: .35em; }
+#verdict strong { font-size: 1.04rem; }
+#verdict p { margin: .4rem 0 0; font-size: .97rem; }
+#verdict .different { color: var(--fail); }
+#verdict .match { color: var(--pass); }
+.loop .steps { border-collapse: collapse; margin-block: .5rem 1rem; }
+.loop .steps :is(td,th) {
+  padding: .48rem .3rem;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+  font-size: .9rem;
+  text-align: left;
+}
+.loop .steps code { font: 400 .86rem/1.35 var(--mono-font); color: inherit; white-space: pre-wrap; }
+.loop .steps .picked td { background: #fae3a8; }
+@media (max-width: 760px) {
+  .loop .options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .loop .options label:last-child { grid-column: auto; }
+  .loop .letters th:first-child { width: 6rem; }
+}
+@media (max-width: 500px) {
+  .loop figure { --pad: .68rem; }
+  .loop .letters { border-spacing: 2px; margin-block: .85rem; }
+  .loop .letters th:first-child { width: 4.65rem; }
+  .loop .letters th { font-size: .8rem; }
+  .loop .letters caption { font-size: .81rem; }
+  .loop .letters td[colspan] { font-size: .75rem; }
+  .loop .steps :is(td,th,code) { font-size: .78rem; }
+  .loop .options label { font-size: .86rem; gap: .36rem; }
+  .loop .instruction strong { font-size: .92rem; }
+}

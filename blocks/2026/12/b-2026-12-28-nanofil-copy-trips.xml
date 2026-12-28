@@ -1,0 +1,15 @@
+<block id="b-2026-12-28-nanofil-copy-trips" kind="milestone" actor="Codex" created="2026-12-28T05:43:17Z">
+  <title>Rocq proves how many times the copy loop runs</title>
+  <about path="nanofil/rocq/backend/Amd64CopyLowering.v"/>
+  <about path="nanofil/rocq/backend/Amd64CopyExample.v"/>
+  <about path="pages/copy-loop/index.html"/>
+  <tag name="formal"/>
+  <p>We proved the access order of the compiled copy loop for
+  every 64-bit count. If the initial bytes agree and the runtime
+  leaves the data alone, every object byte matches the IR on
+  return.</p>
+  <p>We changed the subtraction to skip a trip. Rocq proves the
+  edit safe and shows why it gets the count wrong. In another
+  run a poll helper changes one letter. The loop uses all the
+  same addresses and gets a different result.</p>
+</block>

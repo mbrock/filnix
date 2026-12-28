@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Did the loop copy twice? · Filnix</title>
+<meta name="description" content="Compare four executions of a verified nanofil loop. An early exit and a runtime write change the result in different ways.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../assembly-audit/audit.css">
+<link rel="stylesheet" href="loop.css">
+<script src="runs.js" defer></script>
+<script src="loop.js" defer></script>
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Copy loop</span></nav>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Amd64CopyLowering.html#copy_loops_lowering">Compiler theorem</a></span>
+</div></div>
+<main class="page-frame audit loop">
+<article>
+  <h1>Did the loop copy twice?</h1>
+  <p class="lead">Start with <code>ABCDEFGH.</code> Copy the first eight bytes one place to the right. Do it again. How many times does the letter A appear in the result?</p>
+  <p>The first copy leaves two As. The second should leave three. Try changing the counter or letting the runtime write a letter between copies. All these runs pass the same assembly safety check.</p>
+
+  <figure id="experiment" hidden aria-label="Four executions of the copy loop">
+    <fieldset id="edits">
+      <legend>What happens after the first copy?</legend>
+      <div class="options">
+        <label><input type="radio" name="run" value="quiet" checked>Call the runtime</label>
+        <label><input type="radio" name="run" value="fast">Skip the call</label>
+        <label><input type="radio" name="run" value="changed">Let it write X</label>
+        <label><input type="radio" name="run" value="early">Subtract two</label>
+      </div>
+    </fieldset>
+    <div class="instruction">
+      <code id="decrement"></code>
+      <strong id="counter"></strong>
+    </div>
+    <table class="letters">
+      <caption>Each column shows one byte of the buffer.</caption>
+      <thead><tr id="offsets"><th scope="col">Offset</th></tr></thead>
+      <tbody id="states"></tbody>
+    </table>
+    <div id="verdict" aria-live="polite" aria-atomic="true">
+      <div class="findings"><strong id="accesses"></strong><strong id="agreement"></strong></div>
+      <p id="reason"></p>
+    </div>
+    <details>
+      <summary>Which instructions ran?</summary>
+      <p>The table shows selected machine states just after the listed instructions. The compiler keeps the counter in <code>%r12</code>. It uses <code>%r10</code> for the eight letters and then for the next count.</p>
+      <table class="steps">
+        <thead><tr><th scope="col">Instruction</th><th scope="col">Effect</th></tr></thead>
+        <tbody id="instructions"></tbody>
+      </table>
+    </details>
+  </figure>
+
+  <h2>Why does the checker accept an early exit?</h2>
+  <p>Each trip checks that the pointer grants write access to nine bytes. That covers the load at offsets zero through seven and the store at offsets one through eight. After each trip the processor subtracts one from the count. It exits when the result is zero.</p>
+  <p>Change that one to a two. Starting at two, the loop exits after a single copy. Every access still has permission. Rocq <a href="../nanofil/rocq/rocq-backend-Amd64CopyExample.html#safe_early_exit">proves both that the edit is safe and that it fails to implement the loop</a>. A proof that follows the counter catches the missing trip.</p>
+
+  <h2>What can the runtime change?</h2>
+  <p>On the way back to the check, the loop tests a flag in the thread record. The runtime can set that flag to request a call. We call this a <em>poll</em>. The helper must preserve the address, the count, the saved lower bound and the object headers.</p>
+  <p>It can still write to the buffer. Our <a href="../nanofil/rocq/rocq-backend-Amd64CopySample.html#letters_poll">second helper</a> changes the first A to X. The loop performs both copies at exactly the same addresses. The second copy reads the new X and writes it one place to the right. The result is <code>XXABCDEFG</code>.</p>
+
+  <h2>What does the compiler theorem promise?</h2>
+  <p>Start with a <a href="../nanofil/rocq/rocq-backend-Amd64CopyLoop.html#copy_loop">validated loop</a> that checks a writable span and copies a word. Each trip can contain any number of further word loads and stores, at any offsets the check covers. The check width must fit a positive signed 32-bit integer.</p>
+  <p>The <a href="../nanofil/rocq/rocq-backend-Amd64CopyLowering.html#copy_loops_lowering">proof</a> derives the register assignment, the assembly and its safety certificate. It compares the intermediate representation (IR) with the emitted AMD64 instructions for every 64-bit count. Since the loop tests the count <em>after</em> subtracting, an input of zero means 2<sup>64</sup> trips.</p>
+  <dl class="questions">
+    <div><dt>Which accesses can the function attempt?</dt><dd>A rejected pointer reaches the <a href="../nanofil/rocq/rocq-backend-Amd64CopyDenied.html#run_copy_denied">reporter</a> without touching the data. A permitted copy follows the IR access order. If a word lacks storage, the machine <a href="../nanofil/rocq/rocq-backend-Amd64CopyFault.html#run_copy_fault">stops at the first missing word</a>.</dd></div>
+    <div><dt>Which bytes does the caller get back?</dt><dd>If the initial bytes agree and the helper leaves object data alone, <a href="../nanofil/rocq/rocq-backend-Amd64CopyTrips.html#run_copy_mapped">every object byte agrees with the IR on return</a>. The helper’s own memory operations lie outside the trace of the compiled function.</dd></div>
+  </dl>
+  <p>The proof uses a caller with a valid layout and accurate object metadata. Progress also needs a usable frame and thread record, the required linker symbols and a returning poll helper when the loop needs one. The theorem covers this family of checked IR functions and the typed assembly model. The C frontend, machine encoding and runtime implementation remain outside it.</p>
+  <p>The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/copy-loop-traces.py">trace generator</a> asks <code>rq</code> to replay the <a href="../nanofil/rocq/rocq-backend-Amd64CopyExample.html#shift_slow">Rocq examples</a>. Read <a href="../nanofil/docs/lowering.html#what-must-still-be-true-on-the-second-trip">how the proof follows the loop</a> or return to <a href="../gimso/">the larger memory safety question</a>.</p>
+</article>
+</main>
+</body>
+</html>
