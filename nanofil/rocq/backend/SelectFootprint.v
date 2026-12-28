@@ -1,0 +1,176 @@
+(** The collector can reclaim an object that the IR still remembers.
+    We compare the machine with the IR only on a set of retained
+    objects. A [[capability]] in a retained object's shadow keeps its
+    live target reachable, but the collector can replace a freed target
+    with a shared empty object. *)
+
+From Stdlib Require Import ZArith Bool Lia List.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Plan Layout EmitInst Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Checks
+  Amd64NativeHeap Amd64Aux Amd64Published SelectHeap.
+Local Open Scope Z_scope.
+
+(** ## What a shadow word means
+
+    The collector leaves the raw pointer address alone. A shadow that
+    names a freed object may instead carry the [[lower]] of the runtime's
+    free singleton. Its upper bound equals its lower bound and its flags
+    say global, read-only and free. *)
+
+Definition singleton_at v lw :=
+  header_at (set_reg S64 RCX lw v) lw (mkRegion lw lw GlobalData Freed) true /\
+  accessible S64 (lw - 8) v = true /\ read_at S64 (bytes v) (lw - 8) = 7 * 2^48.
+
+Definition lower_on (K : Z -> Prop) m ro v lw c :=
+  (native_root m ro lw c /\ (c = CNone \/ K lw)) \/
+  exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
+    r_end obj = b /\ c = object_cap b (ro b) /\
+    ((lw = b /\ header_at (set_reg S64 RCX lw v) b obj (ro b)) \/ (lw <> b /\ singleton_at v lw)).
+
+(** Like [shadow_word], this relation assumes even lowers. Tagged
+    atomic boxes need a separate representation for the box and its pair. *)
+Definition shadow_on K m ro v array base a :=
+  if array =? 0 then aux_at m a = CNone
+  else let slot := array + (a - base) in
+       let lw := read_at S64 (bytes v) slot in
+       0 <= slot /\ slot + 8 <= size_modulus S64 /\ accessible S64 slot v = true /\
+       lw mod 2 = 0 /\ lower_on K m ro v lw (aux_at m a).
+
+(** Only retained objects claim machine storage. The IR region table
+    still supplies the lifetime of a capability whose lower changed. *)
+Record heap_on (K : Z -> Prop) m ro arrays v : Prop := {
+  headers_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    header_at (set_reg S64 RCX b v) b obj (ro b);
+  disjoint_on : forall b obj d other, K b -> K d ->
+    object_region b (m_regions m) = Some obj -> object_region d (m_regions m) = Some other ->
+    b <> d -> Z.max b (r_end obj) <= d - 16 \/ Z.max d (r_end other) <= b - 16;
+  payload_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    forall x, b <= x < r_end obj -> bytes v x = m_bytes m x /\ 0 <= m_bytes m x < 256;
+  mapped_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    forall x, b <= x < r_end obj -> mapped v x = true;
+  array_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    accessible S64 (b - 8) v = true /\ aux_address (bytes v) b = arrays b;
+  space_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    forall x, in_array arrays b obj x -> forall d other, K d ->
+      object_region d (m_regions m) = Some other ->
+      (x < d - 16 \/ Z.max d (r_end other) <= x) /\ (b <> d -> ~ in_array arrays d other x);
+  shadows_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    forall a, pointer_position b obj a -> shadow_on K m ro v (arrays b) b a
+}.
+
+(** The old relation suffices on the full footprint. The converse
+    needs exact shadow words because [heap] does not admit redirection. *)
+Theorem heap_on_all m ro arrays v : heap m ro arrays v -> heap_on (fun _ => True) m ro arrays v.
+Proof.
+  intros [Head Apart Data Map Array Space Shadow]. constructor.
+  - intros b obj _. apply Head.
+  - intros b obj d other _ _. apply Apart.
+  - intros b obj _. apply Data.
+  - intros b obj _. apply Map.
+  - intros b obj _. apply Array.
+  - intros b obj _ Found x Inside d other _. exact (Space b obj Found x Inside d other).
+  - intros b obj _ Found a Pos. specialize (Shadow b obj Found a Pos).
+    unfold shadow_on, shadow_word in *. destruct (arrays b =? 0); [exact Shadow|].
+    destruct Shadow as (Lo & Hi & Mapped & Even & Root).
+    exact (conj Lo (conj Hi (conj Mapped (conj Even (or_introl (conj Root (or_intror I))))))).
+Qed.
+
+(** ## Consuming a stale pointer
+
+    Both empty headers make every positive-width access fail. The IR
+    reports a bounds failure, while the native reporter tests the free
+    flag first. A second free can even change which check rejects it. *)
+
+Lemma empty_access m b obj ro a n r al : object_region b (m_regions m) = Some obj ->
+  r_end obj = b -> 0 < n -> access_res m a (object_cap b ro) n r al = Some (RTrap OutOfBounds).
+Proof.
+  intros Found End Positive. assert (Bad : ((b <=? a) && (a + n <=? b)) = false).
+  { apply andb_false_iff. rewrite !Z.leb_gt. lia. }
+  destruct ro; unfold access_res, cap_access_res, object_cap; now rewrite Found, End, Bad.
+Qed.
+
+(** We run the actual check with the physical lower. A one-region
+    memory lets [access_check_correct] read either empty header without
+    requiring the singleton to appear in the program's region table. *)
+Lemma empty_check cx v lw obj ro n r al : header_at v lw obj ro -> r_end obj = lw ->
+  supported_check n al -> let k := mkKind n (rights_write r) al in
+  decides (access_check cx k) v (check_fail_label cx k) false.
+Proof.
+  intros H End Supported k. set (o := mkRegion lw lw (r_kind obj) (r_life obj)).
+  assert (Header : header_at v lw o ro).
+  { destruct H. constructor; try assumption; [exact (eq_trans end_word End)|reflexivity]. }
+  set (m := mkMem (fun _ => 0) (o :: nil) (fun _ => CNone)).
+  assert (Found : object_region lw (m_regions m) = Some o).
+  { cbn [m m_regions object_region o r_base]. now rewrite Z.eqb_refl. }
+  destruct (access_check_correct cx v m lw o ro n r al Header Found Supported) as [pass [E Run]].
+  rewrite (empty_access m lw o ro _ n r al Found eq_refl (proj1 (proj1 Supported))) in E.
+  injection E as <-. exact Run.
+Qed.
+
+Lemma freed_function ge a b ro :
+  function_check_res ge (mkPtr a (object_cap b ro)) = Some (RTrap NotAFunction).
+Proof. now destruct ro. Qed.
+
+Lemma same_address a b d ro : pointer_address (WPtr (mkPtr a (object_cap b ro))) =
+  pointer_address (WPtr (mkPtr a (Ro d))).
+Proof. reflexivity. Qed.
+
+(** The checked free entry rejects a global object before testing for
+    a double free. Substituting the singleton thus changes the reason
+    when the address is the original nonzero base. *)
+Theorem free_disagrees m b d : b <> 0 ->
+  object_region b (m_regions m) = Some (mkRegion b b Heap Freed) ->
+  object_free_res b b m = Some (RTrap DoubleFree,m) /\
+  let physical := mkMem (m_bytes m) (mkRegion d d GlobalData Freed :: m_regions m) (m_aux m) in
+  object_free_res d b physical = Some (RTrap InvalidFree,physical).
+Proof.
+  intros Nonzero Found. unfold object_free_res. rewrite (proj2 (Z.eqb_neq _ _) Nonzero), Found.
+  cbn [object_region m_regions r_base]. rewrite !Z.eqb_refl. now split.
+Qed.
+
+(** A report describes a trap, never a successful return. We classify
+    ordinary reports by the IR reason, independent of the text printed
+    by the runtime. Only a redirected lower permits a different reason. *)
+Inductive report := Classified (why : reason) | PointerToFree | CannotFreeGlobal.
+
+Definition trap_matches m ro v lw c why diagnostic :=
+  diagnostic = Classified why \/
+  (exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
+    c = object_cap b (ro b) /\ lw <> b /\ singleton_at v lw /\
+    ((why = OutOfBounds /\ diagnostic = PointerToFree) \/
+     (why = DoubleFree /\ diagnostic = CannotFreeGlobal) \/
+     (why = InvalidFree /\ diagnostic = CannotFreeGlobal))).
+
+Lemma own_reason m ro v b why diagnostic :
+  trap_matches m ro v b (object_cap b (ro b)) why diagnostic -> diagnostic = Classified why.
+Proof.
+  intros [Eq|(d & obj & _ & _ & Same & Other & _)]; [exact Eq|].
+  unfold object_cap in Same. destruct (ro b), (ro d); congruence.
+Qed.
+
+Lemma null_free m b ro : cap_free_res (object_cap b ro) 0 m = Some (ok,m).
+Proof. now destruct ro. Qed.
+
+(** A positive-width access and both forms of invalid free are the
+    only exceptions to exact reporting. None can resume execution. *)
+Theorem redirected_reports m (ro : Z -> bool) v b d a n r al :
+  object_region b (m_regions m) = Some (mkRegion b b Heap Freed) ->
+  singleton_at v d -> d <> b -> 0 < n -> a <> 0 ->
+  let c := object_cap b (ro b) in let why := if a =? b then DoubleFree else InvalidFree in
+  access_res m a c n r al = Some (RTrap OutOfBounds) /\
+  trap_matches m ro v d c OutOfBounds PointerToFree /\
+  cap_free_res c a m = Some (RTrap why,m) /\ trap_matches m ro v d c why CannotFreeGlobal.
+Proof.
+  intros Found Single Different Positive Nonzero c why.
+  split; [exact (empty_access m b _ _ _ _ _ _ Found eq_refl Positive)|].
+  split.
+  - right. exists b, (mkRegion b b Heap Freed). split; [exact Found|].
+    split; [reflexivity|]. split; [reflexivity|]. split; [exact Different|]. split; [exact Single|].
+    left. now split.
+  - split.
+    + unfold c, why, object_cap. destruct (ro b); cbn [cap_free_res]; unfold object_free_res;
+        rewrite (proj2 (Z.eqb_neq _ _) Nonzero), Found; destruct (a =? b); reflexivity.
+    + right. exists b, (mkRegion b b Heap Freed). split; [exact Found|].
+      split; [reflexivity|]. split; [reflexivity|]. split; [exact Different|]. split; [exact Single|].
+      right. unfold why. destruct (a =? b); auto.
+Qed.

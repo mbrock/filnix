@@ -1121,6 +1121,7 @@ SelectTerms.v
 SelectProcedure.v
 Gimso.v
 SelectHeap.v
+SelectFootprint.v
 SelectRep.v
 SelectStack.v
 LocatedSlots.v
