@@ -43,16 +43,25 @@ Definition access_through (e : env) (m : mem) (uses : list name)
 
     Instruction selection has to relate each machine state to a
     located configuration. The relation is the proof's own invariant.
-    Two definitions are fixed from outside, because the final theorem
-    mentions them. The first says when a machine state is ready to
-    call a function with given arguments and memory. The second says
-    which bytes the compiled code owns: its frame, the thread record,
-    the object headers and the shadow words. *)
+    The caller supplies the entry convention, the storage the code
+    owns and the way the stopped machine represents the IR result
+    and its final memory. *)
+
+(** The processor can return or report a failed [[check]]. The IR
+    has no stack overflow outcome, so the entry convention must
+    provide enough stack. A missing machine step is not a stop. *)
+Definition same_exit (why : procedure_exit) (o : outcome) : Prop :=
+  match why, o with
+  | Returned _, (Ret _ | Rets _ | RetVoid | RetData _) => True
+  | AccessFailure, Trap _ => True
+  | _, _ => False
+  end.
 
 Section Selection.
 
 Context (ready : string -> func -> list word -> mem -> machine -> Prop)
         (owned : machine -> mem -> Z -> Z -> rights -> Prop)
+        (result : procedure_exit -> machine -> outcome -> mem -> Prop)
         (rt : Amd64Flow.linkage) (hs : nat -> nat -> havoc)
         (ge : genv) (lo : layout) (code : list line).
 
@@ -61,7 +70,12 @@ Context (ready : string -> func -> list word -> mem -> machine -> Prop)
     current machine state. The relation holds at entry, survives a
     label, and follows every instruction with zero or more located
     steps. At each instruction it accounts for the memory operand.
-    The entry uses a negative fuel, which the IR never exhausts. *)
+    The entry uses a negative fuel, which the IR never exhausts.
+
+    This is partial correctness. A machine that runs forever need
+    not match an infinite IR run. Once the machine stops, however,
+    the located program must finish, even if it took no steps while
+    the machine ran the body. *)
 Record selected : Type := mkSelected {
   sel_rep : machine -> lconfig -> nat -> machine -> Prop;
   sel_entry : forall entry f xs m s pc,
@@ -86,7 +100,12 @@ Record selected : Type := mkSelected {
         let lf := lc_frame l in
         owned s (lc_mem l) p n need \/
         access_through (view (lo_place lo (lf_fn lf)) (lf_store lf)) (lc_mem l)
-                       (next_uses (lf_at lf)) p n need
+                       (next_uses (lf_at lf)) p n need;
+  sel_stop : forall s l tick pc u op suffix args why v,
+    sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
+    procedure_step rt (hs tick pc) (Ins op suffix args) u = Some (Stop why, v) ->
+    exists last o, lreachable ge lo l last /\ lfinal ge lo last o /\
+      same_exit why o /\ result why v o (lc_mem last)
 }.
 
 (** ## Composing the halves
@@ -99,23 +118,23 @@ Lemma arrives_located (sel : selected) entry f xs m s tick pc v :
   ready entry f xs m s ->
   arrives rt hs entry code s tick pc v ->
   exists fr st fuel l,
-    call_frame f xs = Some fr /\ loaded (lo_place lo f) (fr_env fr) st /\
+    call_frame f xs = Some fr /\ fuel < 0 /\ loaded (lo_place lo f) (fr_env fr) st /\
     lreachable ge lo (mkLConfig (placed fr st) [] m fuel) l /\
     sel_rep sel s l pc v.
 Proof.
   intros Ready Run.
   induction Run as [pc Entry|n pc u name Prev IH At|n pc u op suffix args dst v next Prev IH At Go Next].
-  - destruct (sel_entry sel _ _ _ _ _ _ Ready Entry) as (fr & st & fuel & Frame & _ & Loaded & Rep).
+  - destruct (sel_entry sel _ _ _ _ _ _ Ready Entry) as (fr & st & fuel & Frame & Neg & Loaded & Rep).
     exists fr, st, fuel, (mkLConfig (placed fr st) [] m fuel).
-    split; [exact Frame|]. split; [exact Loaded|]. split; [apply rt_refl|exact Rep].
-  - destruct IH as (fr & st & fuel & l & Frame & Loaded & Reach & Rep).
+    split; [exact Frame|]. split; [exact Neg|]. split; [exact Loaded|]. split; [apply rt_refl|exact Rep].
+  - destruct IH as (fr & st & fuel & l & Frame & Neg & Loaded & Reach & Rep).
     exists fr, st, fuel, l.
-    split; [exact Frame|]. split; [exact Loaded|]. split; [exact Reach|].
+    split; [exact Frame|]. split; [exact Neg|]. split; [exact Loaded|]. split; [exact Reach|].
     exact (sel_label sel _ _ _ _ _ Rep At).
-  - destruct IH as (fr & st & fuel & l & Frame & Loaded & Reach & Rep).
+  - destruct IH as (fr & st & fuel & l & Frame & Neg & Loaded & Reach & Rep).
     destruct (sel_step sel _ _ _ _ _ _ _ _ _ _ _ Rep At Go Next) as (l' & More & Rep').
     exists fr, st, fuel, l'.
-    split; [exact Frame|]. split; [exact Loaded|]. split; [|exact Rep'].
+    split; [exact Frame|]. split; [exact Neg|]. split; [exact Loaded|]. split; [|exact Rep'].
     exact (rt_trans _ _ _ _ _ Reach More).
 Qed.
 
@@ -132,7 +151,7 @@ Theorem machine_refines (sel : selected) md entry f xs m s tick pc v :
 Proof.
   intros Sound Module Member Ready Run.
   destruct (arrives_located sel _ _ _ _ _ _ _ _ Ready Run)
-    as (fr & st & fuel & l & Frame & Loaded & Reach & Rep).
+    as (fr & st & fuel & l & Frame & _ & Loaded & Reach & Rep).
   assert (Start : starts lo f xs m fuel (mkConfig fr [] m fuel)
                     (mkLConfig (placed fr st) [] m fuel)).
   { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
@@ -230,6 +249,22 @@ Definition machine_reaches (runtime : Amd64Flow.linkage) (code : list line)
   exists clobbers tick,
     arrives runtime clobbers (call_label call) code (call_machine call) tick pc state.
 
+(** The last instruction runs with the same choices of undefined
+    flags as the prefix. The caller observes the state after it. *)
+Definition machine_stops runtime code (call : function_call) why state :=
+  exists clobbers tick pc u op suffix args,
+    arrives runtime clobbers (call_label call) code (call_machine call) tick pc u /\
+    nth_error code pc = Some (Ins op suffix args) /\
+    procedure_step runtime (clobbers tick pc) (Ins op suffix args) u = Some (Stop why, state).
+
+(** A finished call records the memory at the final IR configuration.
+    Negative fuel lets the call run without a block limit. *)
+Definition ir_finishes environment (call : function_call) o m :=
+  exists frame fuel ir,
+    call_frame (call_function call) (call_arguments call) = Some frame /\ fuel < 0 /\
+    reachable environment (mkConfig frame [] (call_memory call) fuel) ir /\
+    final environment ir o /\ c_mem ir = m.
+
 (** The instruction at a line is [recognised] when the audit knows
     which memory it touches. *)
 Definition recognised (code : list line) (pc : nat) : Prop :=
@@ -269,21 +304,23 @@ Definition capability_permits (ir : config) (access : memory_access) : Prop :=
     from any well-formed input in every check mode, so the C source
     and the optimizer are outside the premises.
 
-    Four notions are parameters, because the campaign has not fixed
+    Five notions are parameters, because the campaign has not fixed
     them yet. The set [covered] holds the programs the proof has
     reached, and the work is to widen it to every program the backend
     compiles. A runtime is [honest] when its helpers keep their
     contracts. A call is [ready] when the caller followed the Fil-C
     calling convention. The compiled code [owned] some bytes without
     needing a capability: its stack frame, the thread record, the
-    object headers and the shadow words. *)
+    object headers and the shadow words. The relation [result] says
+    how the final registers and bytes encode the IR outcome and memory. *)
 
 Section Gimso.
 
 Context (covered : module -> Prop)
         (honest : Amd64Flow.linkage -> Prop)
         (ready : module -> string -> func -> list word -> mem -> machine -> Prop)
-        (owned : machine -> mem -> Z -> Z -> rights -> Prop).
+        (owned : machine -> mem -> Z -> Z -> rights -> Prop)
+        (result : procedure_exit -> machine -> outcome -> mem -> Prop).
 
 (** A call is [prepared] when it names a function of the program and
     the caller made the processor ready for it. *)
@@ -314,7 +351,7 @@ Hypothesis allocation : forall program,
 Hypothesis selection : forall program code runtime clobbers environment,
   validated program -> covered program -> compiles program code ->
   environment_of program environment -> honest runtime ->
-  inhabited (selected (ready program) owned runtime clobbers environment
+  inhabited (selected (ready program) owned result runtime clobbers environment
                       (layout_of program) code).
 
 (** Assembly is [memory_safe] for a program when no run of it reaches
@@ -345,7 +382,7 @@ Proof.
   intros runtime environment call pc state Honest Module (Member & Ready) (clobbers & tick & Run).
   destruct (selection program code runtime clobbers environment
               Valid Covered Built Module Honest) as [sel].
-  pose proof (attempts_authorized (ready program) owned runtime clobbers environment
+  pose proof (attempts_authorized (ready program) owned result runtime clobbers environment
                 (layout_of program) code sel program
                 (call_label call) (call_function call) (call_arguments call)
                 (call_memory call) (call_machine call) tick pc state) as Authorized.
@@ -354,7 +391,7 @@ Proof.
     destruct (Authorized op suffix args (allocation program Valid Covered)
                 Module Member Ready Run At) as (_ & _ & _ & _ & _ & effect & Decode & _).
     exists effect. exact Decode.
-  - destruct (machine_refines (ready program) owned runtime clobbers environment
+  - destruct (machine_refines (ready program) owned result runtime clobbers environment
                 (layout_of program) code sel program
                 (call_label call) (call_function call) (call_arguments call)
                 (call_memory call) (call_machine call) tick pc state
@@ -362,7 +399,7 @@ Proof.
       as (frame & fuel & ir & l & Frame & Reach & Match & Rep).
     exists ir. split; [exists frame, fuel; split; [exact Frame|exact Reach]|].
     intros access (op & suffix & args & effect & operand & At & Decode & Touch & Address).
-    destruct (sel_access _ _ _ _ _ _ _ sel _ _ _ _ _ _ _ Rep At)
+    destruct (sel_access _ _ _ _ _ _ _ _ sel _ _ _ _ _ _ _ Rep At)
       as (effect' & Decode' & Operands).
     rewrite Decode in Decode'. injection Decode' as <-.
     destruct Match as ((_ & _ & _ & Point) & _ & Mem & _ & Reads).
@@ -372,6 +409,35 @@ Proof.
     + right. exists q, a, cap. rewrite Mem, Point.
       split; [exact Used|]. split; [|exact Allowed].
       rewrite <- (Reads _ q (loses_same _ _) Used). exact Value.
+Qed.
+
+(** Assembly preserves outcomes when each stop from a prepared call
+    represents a possible finish of that same call in the IR. *)
+Definition preserves_outcomes program code :=
+  forall runtime environment call why state,
+    honest runtime -> environment_of program environment -> prepared program call ->
+    machine_stops runtime code call why state ->
+    exists o m, ir_finishes environment call o m /\ same_exit why o /\ result why state o m.
+
+Theorem partial_correctness : forall program code,
+  validated program -> covered program -> compiles program code -> preserves_outcomes program code.
+Proof.
+  intros program code Valid Covered Built runtime environment call why state Honest Module
+    (Member & Ready) (hs & tick & pc & u & op & suffix & args & Run & At & StopAt).
+  destruct (selection program code runtime hs environment Valid Covered Built Module Honest) as [sel].
+  destruct (arrives_located _ _ _ _ _ _ _ _ sel _ _ _ _ _ _ _ _ Ready Run)
+    as (fr & st & fuel & l & Frame & Neg & Loaded & Prefix & Rep).
+  destruct (sel_stop _ _ _ _ _ _ _ _ sel _ _ tick _ _ _ _ _ _ _ Rep At StopAt)
+    as (last & o & Tail & Done & Exit & Result).
+  assert (Start : starts (layout_of program) (call_function call) (call_arguments call)
+    (call_memory call) fuel (mkConfig fr [] (call_memory call) fuel)
+    (mkLConfig (placed fr st) [] (call_memory call) fuel)).
+  { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
+  destruct (allocation program Valid Covered environment _ _ _ _ _ _ Module Member Start last
+    (rt_trans _ _ _ _ _ Prefix Tail)) as (ir & Reach & (_ & _ & Mem & _) & Finish).
+  exists o, (lc_mem last). split; [|now split]. exists fr, fuel, ir.
+  split; [exact Frame|]. split; [exact Neg|]. split; [exact Reach|].
+  split; [exact (Finish _ Done)|exact Mem].
 Qed.
 
 End Gimso.
