@@ -762,4 +762,6 @@ Amd64PatchCode.v
 Amd64EmitBounds.v
 Amd64EmitEnd.v
 Amd64PatchEntry.v
+Amd64EmitLiteral.v
+Amd64PatchStore.v
 Extract.v
