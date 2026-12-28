@@ -879,4 +879,5 @@ Amd64CopyLoop.v
 Amd64CopyEvidence.v
 Amd64CopySites.v
 Amd64CopyValid.v
+Amd64CopyFuse.v
 Extract.v

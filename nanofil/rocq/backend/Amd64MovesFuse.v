@@ -42,14 +42,22 @@ Proof.
     rewrite (proj2 (Z.leb_le _ _) Lo), (proj2 (Z.leb_le _ _) Hi); reflexivity.
 Qed.
 
-Lemma fuse_moves n ms single acc :
+(** The move sequence can end a block or precede more
+    instructions. Its last move leaves the same proof
+    available to the following instructions. *)
+
+Definition fuses_tail single rest tail :=
+  forall acc, fused_insts single rest span_proof acc = Some (rev acc ++ tail).
+
+Lemma fuse_moves_then n ms single acc rest tail :
+  fuses_tail single rest tail ->
   n <= 2147483647 -> Forall (fits_move n) ms ->
-  fused_insts single (map word_move ms) span_proof acc =
-    Some (rev acc ++ map move_reuse ms).
+  fused_insts single (map word_move ms ++ rest) span_proof acc =
+    Some (rev acc ++ map move_reuse ms ++ tail).
 Proof.
-  intros Size Good. revert acc. induction Good as [|m ms Fit Good IH]; intro acc.
-  - cbn [map fused_insts]. unfold rev'. now rewrite <- rev_alt, app_nil_r.
-  - cbn [map fused_insts].
+  intros After Size Good. revert acc. induction Good as [|m ms Fit Good IH]; intro acc.
+  - exact (After acc).
+  - cbn [map app fused_insts].
     assert (Kill : (match inst_def_first (word_move m) with
                     | Some d => proofs_kill d span_proof | None => span_proof
                     end) = span_proof) by now destruct m as [[] d].
@@ -61,15 +69,16 @@ Proof.
          rewrite IH; cbn [rev]; now rewrite <- app_assoc.
 Qed.
 
-Lemma fuse_touch n s d ms single :
+Lemma fuse_touch_then n s d ms single rest tail :
+  fuses_tail single rest tail ->
   8 <= n <= 2147483647 -> Forall (fits_move n) (moves s d ms) ->
-  fused_insts single (move_insts n s d ms) proofs_empty [] =
-    Some (move_fused n (moves s d ms)).
+  fused_insts single (move_insts n s d ms ++ rest) proofs_empty [] =
+    Some (move_fused n (moves s d ms) ++ tail).
 Proof.
-  intros [Lo Hi] Good.
+  intros After [Lo Hi] Good.
   assert (First : fused_step single proofs_empty
     (Let (TAtom "span") A (Check 0 n Write 1) [patch_pointer])
-    (Touch (TAtom "span") :: map word_move (moves s d ms)) =
+    (Touch (TAtom "span") :: map word_move (moves s d ms) ++ rest) =
       Some (move_check n,true)).
   { unfold fused_step.
     cbn [reusable fused_inst emitted_check proven_access].
@@ -77,7 +86,32 @@ Proof.
   cbn [move_insts app fused_insts inst_def_first inst_temp_defs].
   change (proofs_kill (TAtom "span") proofs_empty) with proofs_empty.
   unfold patch_pointer in First. rewrite First.
-  exact (fuse_moves n _ single [move_check n] Hi Good).
+  exact (fuse_moves_then n _ single [move_check n] _ _ After Hi Good).
+Qed.
+
+Lemma fuses_empty single : fuses_tail single [] [].
+Proof.
+  intro acc. cbn [fused_insts]. unfold rev'. now rewrite <- rev_alt, app_nil_r.
+Qed.
+
+Lemma fuse_moves n ms single acc :
+  n <= 2147483647 -> Forall (fits_move n) ms ->
+  fused_insts single (map word_move ms) span_proof acc =
+    Some (rev acc ++ map move_reuse ms).
+Proof.
+  intros Size Good.
+  pose proof (fuse_moves_then _ _ _ acc _ _ (fuses_empty single) Size Good) as All.
+  now rewrite !app_nil_r in All.
+Qed.
+
+Lemma fuse_touch n s d ms single :
+  8 <= n <= 2147483647 -> Forall (fits_move n) (moves s d ms) ->
+  fused_insts single (move_insts n s d ms) proofs_empty [] =
+    Some (move_fused n (moves s d ms)).
+Proof.
+  intros Size Good.
+  pose proof (fuse_touch_then _ _ _ _ _ _ _ (fuses_empty single) Size Good) as All.
+  now rewrite !app_nil_r in All.
 Qed.
 
 Theorem moves_fused n s d ms :
