@@ -1124,4 +1124,5 @@ LocatedSlots.v
 LocatedCoverage.v
 SelectSegments.v
 SelectLayout.v
+SelectSegmentsExample.v
 Extract.v
