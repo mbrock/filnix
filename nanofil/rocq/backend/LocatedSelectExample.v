@@ -12,7 +12,7 @@ From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64AuditDecode Amd64AuditEffect Amd64AuditInterface Amd64AuditSafety
   Amd64Compiled Amd64AuditCompiler Amd64WordPipeline Amd64Memory Amd64NativeHeap
   Amd64Checks Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Amd64AuditDecodeProof
-  Amd64WordFile Located LocatedAllocation Gimso SelectHeap SelectRep Amd64StaticUsesLines.
+  Amd64WordFile Located LocatedAllocation SelectProcedure SelectHeap SelectRep Amd64StaticUsesLines.
 From Backend Require Abi Regs Amd64Step Amd64CursorExamples Amd64HalfReachExamples Amd64AuditExamples LocatedCoverage.
 Import ListNotations.
 Local Open Scope string_scope.

@@ -1,0 +1,60 @@
+(** The processor and the IR describe the same call in different ways.
+    Selection relates their arguments, memory accesses and outcomes. *)
+
+From Stdlib Require Import List String ZArith.
+From Backend Require Import Amd64Machine Amd64Procedure.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Located LocatedAllocation.
+
+(** ## What an access needs
+
+    The IR performs a [[raw-access|raw access]] through a pointer or
+    a [[proof]] that the instruction names as an operand. A machine
+    operand in an object's payload is justified when one of those
+    operands carries a capability that permits the bytes. *)
+
+Definition access_through (e : env) (m : mem) (uses : list name)
+    (p n : Z) (need : rights) : Prop :=
+  exists q a c, In q uses /\ lookup q e = Some (WPtr (mkPtr a c)) /\
+    access_res m p c n need 1 = Some (RVal tt).
+
+(** Allocation preserves the pointer that justified the access because
+    the next instruction reads it. The proof needs no agreement about
+    temporaries that the instruction ignores. *)
+Lemma access_matches lo c l p n need : matches lo c l ->
+  access_through (view (lo_place lo (lf_fn (lc_frame l))) (lf_store (lc_frame l)))
+    (lc_mem l) (next_uses (lf_at (lc_frame l))) p n need ->
+  access_through (fr_env (c_frame c)) (c_mem c) (next_uses (fr_at (c_frame c))) p n need.
+Proof.
+  intros ((_ & _ & _ & Point) & _ & Mem & _ & Reads) (q & a & cap & Used & Value & Allowed).
+  exists q, a, cap. rewrite Mem, Point.
+  split; [exact Used|]. split; [|exact Allowed].
+  rewrite <- (Reads _ q (loses_same _ _) Used). exact Value.
+Qed.
+
+(** A return must match an IR return. A failed [[check]] must match a trap. *)
+Definition same_exit (why : procedure_exit) (o : outcome) : Prop :=
+  match why, o with
+  | Returned _, (Ret _ | Rets _ | RetVoid | RetData _) => True
+  | AccessFailure, Trap _ => True
+  | _, _ => False
+  end.
+
+(** A call has two descriptions of one moment. The IR sees a function,
+    its arguments and the memory. The processor sees the label it
+    jumps to and the contents of its registers and memory. *)
+Record function_call : Type := mkFunctionCall {
+  call_label : string;
+  call_function : func;
+  call_arguments : list word;
+  call_memory : mem;
+  call_machine : machine
+}.
+
+(** A memory access is a range of bytes and what the instruction does
+    to them. *)
+Record memory_access : Type := mkMemoryAccess {
+  access_address : Z;
+  access_size : Z;
+  access_rights : rights
+}.

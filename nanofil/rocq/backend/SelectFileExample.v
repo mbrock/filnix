@@ -8,7 +8,7 @@ From Nanofil Require IRNotation Validate.
 From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AuditEffect Amd64Compiled Amd64AuditCompiler Located LocatedAllocation
-  Gimso Amd64File SelectFile.
+  SelectTerms Amd64File SelectFile.
 From Backend Require Abi Regs Amd64Step.
 Import ListNotations.
 Local Open Scope string_scope.

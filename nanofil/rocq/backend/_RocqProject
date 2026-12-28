@@ -1117,6 +1117,8 @@ LocatedTransfer.v
 LocatedFrameDemand.v
 DroppedLimit.v
 LocatedGhost.v
+SelectTerms.v
+SelectProcedure.v
 Gimso.v
 SelectHeap.v
 SelectRep.v

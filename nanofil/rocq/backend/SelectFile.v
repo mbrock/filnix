@@ -6,7 +6,7 @@
 From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure
-  Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation Gimso Amd64File.
+  Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation SelectTerms Amd64File.
 Import ListNotations.
 Local Open Scope Z_scope.
 

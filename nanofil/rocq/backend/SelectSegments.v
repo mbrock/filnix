@@ -6,7 +6,7 @@
 From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure
-  Amd64ProcedureLoop Amd64LoopAttempt Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation Gimso.
+  Amd64ProcedureLoop Amd64LoopAttempt Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation SelectProcedure.
 From Backend Require Amd64Step.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -26,7 +26,7 @@ Context (ready : string -> func -> list word -> mem -> machine -> Prop)
 Definition boundary s l pc u := cut pc = true /\ point l pc /\ rep s l u.
 
 (** A prefix starts at the cut and excludes the next cut. As in
-    [Gimso.selected], each instruction must work at any tick of the
+    [SelectProcedure.selected], each instruction must work at any tick of the
     schedule. Labels leave both the machine and the located state alone. *)
 Inductive prefix (base : nat) (initial : machine) : nat -> machine -> Prop :=
 | prefix_here : prefix base initial base initial
