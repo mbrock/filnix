@@ -1,0 +1,117 @@
+(** The processor keeps a checked address in scratch registers, but
+    the located program binds a [[proof]] before it loads a word.
+    We put this binding in a ghost home and keep every physical
+    home unchanged. *)
+
+From Stdlib Require Import List ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
+From Backend Require Import Plan Layout Fuse Amd64Word Amd64Memory Amd64IR Amd64Access Amd64FlightAdd Amd64RawLoad
+  Located LocatedAllocation SelectRep SelectFragment SelectMoves SelectCompare SelectWindows.
+From Backend Require LocatedLive.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Definition only_ghosts (st last : store) :=
+  inherits st last /\ (forall r, last (HReg r) = st (HReg r)) /\
+  (forall d, last (HSlot d) = st (HSlot d)).
+
+Lemma ghost_body pm rc s st last u : only_ghosts st last -> body pm rc s st u -> body pm rc s last u.
+Proof.
+  intros (_ & Reg & Slot) [Homes Frame]. constructor; [|exact Frame].
+  intros x k h InT Occ. specialize (Homes x k h InT Occ).
+  destruct h; [now rewrite Reg|now rewrite Slot|exact I].
+Qed.
+
+(** A failed check leaves the proof unbound. A successful check
+    records the pointer, including its capability, in a single cell. *)
+Lemma check_binding ge lo f st locals cs b rest j m fuel p q x cap n r al result :
+  let pm := lo_place lo f in
+  let l := cursor f st locals cs b (Let q A (Check 0 n r al) [Tmp p] :: rest) j m fuel in
+  lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> raw_address x 0 = x -> 0 < n ->
+  In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
+  pm_home pm q = HGhost q false -> access_res m x cap n r al = Some result ->
+  match result with
+  | RVal _ => exists last, lstep ge lo l (cursor f last locals cs b rest j m fuel) /\
+      only_ghosts st last /\ lookup q (view pm last) = Some (WPtr (mkPtr x cap))
+  | RTrap why => lfinal ge lo l (Trap why)
+  | RUnchecked why => lfinal ge lo l (Unchecked why)
+  end.
+Proof.
+  intros pm l Input Exact Pos Member Unique Ghost Answer.
+  set (cfg := config_of lo l).
+  pose proof (test_step ge cfg b rest j (view pm st) m p q p None x cap n r al result
+    (conj Input I) Exact Pos I Answer) as Step.
+  destruct result as [[]|why|why]; [|exists st; split; [apply loses_same|exact Step]..].
+  set (ptr := WPtr (mkPtr x cap)).
+  destruct (replace_cell st (HGhost q false) (CWord ptr)) as (last & Other & Cell).
+  assert (Read : read_temp pm last q A = Some ptr) by (unfold read_temp; now rewrite Ghost,Cell).
+  exists last. split.
+  - eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
+      (c':=at_code cfg b rest j (put q ptr (view pm st)) m); try apply loses_same; try reflexivity.
+    + apply step_next. exact Step.
+    + change (writes pm [q] (view pm st) (put q ptr (view pm st)) st last). split.
+      * intros d k InT Write. rewrite lookup_put_name in *.
+        destruct (name_eqb d q) eqn:Eq.
+        -- apply name_eqb_true in Eq. subst d. now rewrite (Unique k InT).
+        -- apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
+      * intros h Free. apply Other. intros ->. apply (Free q A Member (or_introl (or_introl eq_refl))). now left.
+  - split.
+    + split; [|split; intros; apply Other; discriminate]. intros h c H.
+      destruct (home_dec h (HGhost q false)) as [->|Ne]; [congruence|]. exists h. now rewrite Other in H.
+    + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros k InT. now rewrite (Unique k InT).
+Qed.
+
+(** A folded [[flight]] has two ghost homes. It gets a new address
+    but copies the capability from its input, so the collector still
+    has a root for every capability in the new store. *)
+Lemma flight_binding ge lo f st locals cs b rest j m fuel p d delta x cap :
+  let pm := lo_place lo f in
+  lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
+  In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
+  pm_home pm d = HGhost d false -> pm_lower pm d = HGhost d true ->
+  exists last, lstep ge lo (cursor f st locals cs b (flight_add p d delta :: rest) j m fuel)
+    (cursor f last locals cs b rest j m fuel) /\ only_ghosts st last /\
+    lookup d (view pm last) = Some (WPtr (mkPtr (raw_address x delta) cap)).
+Proof.
+  intros pm Input Root Member Unique Home Lower.
+  set (y := raw_address x delta). set (ptr := WPtr (mkPtr y cap)).
+  destruct (replace_cell st (HGhost d true) (CCap cap)) as (mid & Other & Base).
+  destruct (replace_cell mid (HGhost d false) (CWord (WInt y))) as (last & Keep & Cell).
+  assert (Read : read_temp pm last d P = Some ptr).
+  { unfold read_temp. rewrite Home,Lower,Cell,Keep,Base by discriminate. reflexivity. }
+  exists last. split.
+  - set (cfg := config_of lo (cursor f st locals cs b rest j m fuel)).
+    eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
+      (c':=at_code cfg b rest j (put d ptr (view pm st)) m); try apply loses_same; try reflexivity.
+    + apply step_next. exact (flight_add_step ge cfg b rest j _ m p d delta x cap Input).
+    + change (writes pm [d] (view pm st) (put d ptr (view pm st)) st last). split.
+      * intros z k InT Write. rewrite lookup_put_name in *.
+        destruct (name_eqb z d) eqn:Eq.
+        -- apply name_eqb_true in Eq. subst z. now rewrite (Unique k InT).
+        -- apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
+      * intros h Free. specialize (Free d P Member (or_introl (or_introl eq_refl))).
+        unfold occupies in Free. rewrite Home,Lower in Free. rewrite Keep,Other by tauto. reflexivity.
+  - split.
+    + split; [|split; intros; now rewrite Keep,Other by discriminate]. intros h c H.
+      destruct (home_dec h (HGhost d false)) as [->|Ne]; [congruence|]. rewrite Keep in H by assumption.
+      destruct (home_dec h (HGhost d true)) as [->|Diff].
+      * exists (pm_lower pm p). congruence.
+      * exists h. now rewrite Other in H.
+    + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros k InT. now rewrite (Unique k InT).
+Qed.
+
+(** The raw load uses the proof's address. The access check may
+    cover a larger span, but only the bytes of the load contribute
+    to the integer that the destination receives. *)
+Lemma raw_result ge fr m q x cap t k z d :
+  lookup q (fr_env fr) = Some (WPtr (mkPtr x cap)) -> raw_address x 0 = x ->
+  integer_load t k = Some z -> access_res m x cap (Z.of_nat (size_bytes z)) Read 1 = Some ok ->
+  let val := loaded_integer t k (load_bytes m x (Z.of_nat (size_bytes z))) in
+  inst_step ge fr m (Let d k (RawLoad t 0) [Tmp q]) =
+    Some (IContinue (put d (WInt val) (fr_env fr)) (fr_locals fr) m).
+Proof.
+  intros Input Exact Width Pass val.
+  cbn [inst_step op_arg_classes map2_option value_x]. rewrite Input.
+  cbn [word_at_class op_res op_res_int ptr_addr ptr_cap].
+  rewrite Exact, (integer_load_ok _ _ _ _ _ _ Width Pass). destruct k; reflexivity.
+Qed.

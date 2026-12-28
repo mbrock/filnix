@@ -1176,6 +1176,8 @@ SelectWindows.v
 SelectReport.v
 SelectGuard.v
 SelectAccessSource.v
+SelectAccessStep.v
+SelectLoadLine.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v
