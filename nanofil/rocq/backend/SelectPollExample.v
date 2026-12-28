@@ -118,6 +118,7 @@ Proof.
     intros b (p & o & Link & _). contradiction (Empty p o Link).
   - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
   - intros cache Bad. contradiction.
+  - split; [split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate]|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].
   - intros rt listing a pc l name v mem _ (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).

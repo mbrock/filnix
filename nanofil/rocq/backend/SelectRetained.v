@@ -29,6 +29,7 @@ Record retained_on w md c l v K ro arrays : Prop := {
   locks_at : coherent v (lock_state w (bytes v) (tls (call_machine c)));
   caches_at : caches_apart (call_machine c) (lock_state w (bytes v) (tls (call_machine c)));
   objects_at : private_heap (call_machine c) K (lc_mem l) ro arrays v;
+  data_at : cache_state w K (lc_mem l) ro v;
   needed_at : demands K md l
 }.
 
@@ -95,6 +96,8 @@ Proof.
   - intros t Map Change. cbn [lc_mem]. rewrite Mem, Machine. rewrite Machine in Map, Change. apply heap_on_all.
     eapply heap_outside; [exact Heap|exact Map|]. intros x Inside. eapply proj1. apply Change.
     intro Range. apply Inside. apply Apart. unfold reserved. lia.
+  - apply (proj2 (initial_data _ _ _ Ready) _ (arrays_of (call_machine c))).
+    rewrite Mem, Machine. now apply heap_on_all.
   - intros lf [<-|[]] n p Need Read. cbn [lc_frame lf_fn lf_store placed lc_mem] in *.
     unfold read_temp in Read. destruct (st (pm_home (lo_place (layout_of md) (fr_fn fr)) n)) as [[a| |]| |]; try discriminate.
     destruct (st (pm_lower (lo_place (layout_of md) (fr_fn fr)) n)) as [| |cap] eqn:Cell; try discriminate. injection Read as <-.
@@ -122,11 +125,29 @@ Lemma retained_heap w md c l v K ro arrays : retained_on w md c l v K ro arrays 
   heap_on K (lc_mem l) ro arrays v.
 Proof. intros H. apply (objects_at _ _ _ _ _ _ _ _ H v eq_refl). intros x _. auto. Qed.
 
+(** A stack write or a returning helper can change bytes elsewhere.
+    Each cache test reads precisely eight bytes from its own half. *)
+Lemma cache_unchanged w K m ro v t : cache_state w K m ro v ->
+  (forall n g flag, data_cache w n = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
+    bytes t x = bytes v x /\ mapped t x = mapped v x) -> cache_state w K m ro t.
+Proof.
+  intros Old Keep n g flag Entry a b. specialize (Keep n g flag Entry). unfold a.
+  assert (Word : forall p, address g <= p -> p + 8 <= address g + 16 ->
+    word_at t p = word_at v p /\ accessible S64 p t = accessible S64 p v).
+  { intros p Lo Hi. split.
+    - apply read_at_agree. intros i R. cbn in R. apply (proj1 (Keep (p+i) ltac:(lia))).
+    - unfold accessible. apply Bool.eq_true_iff_eq. rewrite !all_mapped_spec.
+      split; intros M i R; specialize (M i R); cbn in R; rewrite (proj2 (Keep (p+i) ltac:(lia))) in *; exact M. }
+  destruct (Word (address g) ltac:(lia) ltac:(lia)) as [W M].
+  destruct (Word (address g+8) ltac:(lia) ltac:(lia)) as [W' M'].
+  rewrite M, M', W, W'. exact (Old _ _ _ Entry).
+Qed.
+
 Lemma retained_change w md c l v t K ro arrays : SelectRuntime.ready w md c ->
   retained_on w md c l v K ro arrays -> mapped t = mapped v -> private_change (call_machine c) v t ->
   retained_on w md c l t K ro arrays.
 Proof.
-  intros Ready [Hist Lock Apart Heap Demand] Map Change.
+  intros Ready [Hist Lock Apart Heap Data Demand] Map Change.
   destruct (private_stable _ _ _ Ready _ _ _ Hist Change) as [Next Eq].
   constructor; try assumption.
   - rewrite Eq. destruct Lock as (Unique & Active & Empty & Pending).
@@ -140,6 +161,9 @@ Proof.
   - now rewrite Eq.
   - intros u Mu Cu. apply Heap; [congruence|]. intros x Outside.
     destruct (Change x Outside), (Cu x Outside). split; congruence.
+  - apply (cache_unchanged _ _ _ _ v t Data). intros n g flag Entry x Range.
+    apply Change. intro Inside. apply (proj2 (proj2 (proj1 (initial_data _ _ _ Ready)) n g flag Entry x Range)).
+    unfold reserved. lia.
 Qed.
 
 (** This rule covers every internal instruction, including those that

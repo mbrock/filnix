@@ -98,7 +98,7 @@ Definition roots_at_exit K lo l v origin (inputs : list cap) :=
       read_temp (lo_place lo (lf_fn fr)) (lf_store fr) n P = Some (WPtr p) ->
       consumed K (lc_mem l) (ptr_cap p).
 
-From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File.
+From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File Amd64Procedure.
 From Backend Require LocatedMemory.
 
 (** A spill can change the borrowed stack or the thread's frame link.
@@ -261,8 +261,46 @@ Record world := World {
   borrows : function_call -> string -> machine -> Prop;
   represents_memory : machine -> Memory.mem -> Prop;
   lock_state : generations;
-  getter_pair : Z -> Z * Z
+  getter_pair : Z -> Z * Z;
+  data_cache : name -> option (cache * bool)
 }.
+
+(** The linker and the IR environment must name the same payload.
+    Only ordinary data definitions emit a cache. Thread-local data,
+    weak declarations and initialization entries use other protocols. *)
+Definition data_tables w md c :=
+  (forall n lk align items linkage flags, In (IData n lk align items) md ->
+    linkage_flags lk = Some (linkage,flags) -> exists g, data_cache w n = Some (g,has_readonly flags)) /\
+  forall n g ro, data_cache w n = Some (g,ro) ->
+    forall x, address g <= x < address g + 16 -> ~ lent c x /\ ~ reserved (call_machine c) x.
+
+Definition data_links w rt := forall n g ro, data_cache w n = Some (g,ro) ->
+  let gp := (".LpizlonatedGP_" ++ name_text n)%string in let b := payload_base g in
+  linked_word rt gp 0 = Some (address g) /\ linked_word rt gp 8 = Some (address g + 8) /\
+  symbol_address rt (data_object_symbol (name_text n)) = Some (b - 16) /\ 16 <= b < 2^48.
+
+(** A reader tests the words separately. A zero in either one sends
+    it to the slow path. Only a hit promises a retained live object. *)
+Definition cache_state w (K : Z -> Prop) m (ro : Z -> bool) v :=
+  forall n g flag, data_cache w n = Some (g,flag) ->
+  let a := address g in let b := payload_base g in
+  accessible S64 a v = true /\ accessible S64 (a+8) v = true /\
+  (word_at v a <> 0 -> word_at v (a+8) <> 0 ->
+    word_at v a = b /\ word_at v (a+8) = b /\ K b /\ ro b = flag /\
+    exists obj, object_region b (m_regions m) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live).
+
+(** An outermost end can publish several objects together. Nested
+    getters run during relocation. The caller must recover its old
+    footprint plus the objects that the newly visible pairs name. *)
+Definition cache_effect w c helper v t :=
+  if (String.eqb helper end_name || String.eqb helper "filc_execute_constant_relocations")%bool then
+    forall K m ro arrays, represents_memory w v m -> represents_memory w t m ->
+      cache_state w K m ro v -> private_heap (call_machine c) K m ro arrays t ->
+      exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
+        (forall b, K b -> K' b /\ ro' b = ro b) /\ cache_state w K' m ro' t /\
+        private_heap (call_machine c) K' m ro' arrays' t
+  else forall n g flag, data_cache w n = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
+    bytes t x = bytes v x /\ mapped t x = mapped v x.
 
 Section Calls.
 Variable w : world.
@@ -403,7 +441,8 @@ Definition borrowed_storage c name v t :=
   (forall x, lent c x -> mapped t x = mapped v x) /\
   (forall x, lent c x -> ~ (tls s <= x < tls s + 24) -> private_byte name v x -> bytes t x = bytes v x) /\
   (coherent v g -> caches_apart s g -> coherent t g' /\ caches_apart s g') /\
-  (~ In name [begin_name; end_name; "filc_execute_constant_relocations"] -> g' = g).
+  (~ In name [begin_name; end_name; "filc_execute_constant_relocations"] -> g' = g) /\
+  cache_effect w c name v t.
 
 (** A relocation calls getters, which can in turn begin initialization
     or allocate space for pointers. The other rows follow the allocation,
@@ -437,6 +476,7 @@ Definition allowed_stop name v (why : stop_reason) :=
     returns. The arena exercises a loan at an allocation, but its
     constant function does not establish a reachable helper call. *)
 Record honest (rt : Amd64Flow.linkage) : Prop := {
+  linked_data : data_links w rt;
   start_ok : contract rt (valid_call w) begin_name (fun v t =>
     thread_call 0 (Some (top v + 8)) v t /\ transition view started v t /\
     forall K, survives K history (loans begin_name v)
@@ -553,6 +593,9 @@ Record ready (w : world) md c : Prop := {
       borrowed stack slot could instead be overwritten by a spill. *)
   initial_caches : forall cache, In cache (pending (lock_state w (bytes (call_machine c)) (tls (call_machine c)))) ->
     forall x, address cache <= x < address cache + 16 -> ~ reserved (call_machine c) x;
+  initial_data : data_tables w md c /\ forall ro arrays,
+    heap_on (fun _ => True) (call_memory c) ro arrays (call_machine c) ->
+    cache_state w (fun _ => True) (call_memory c) ro (call_machine c);
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
@@ -598,7 +641,7 @@ Definition arena_valid name (_ : machine) :=
   name = poll_helper \/ name = "filc_allocate" \/ name = "filc_allocate_with_alignment" \/ reporter name.
 Definition above_arena s := 128 <= limit s /\ 128 <= tls s.
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
-  arena_history (fun _ _ => released) (fun _ => (0,0)).
+  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None).
 
 Lemma arena_private s v t m : above_arena s -> arena_history v m -> private_change s v t -> arena_history t m.
 Proof.
@@ -747,8 +790,10 @@ Proof.
     + intros x Range _ _. destruct Effect; subst t; [reflexivity|].
       cbn [bump bytes set_reg set_bytes]. unfold lent in Range.
       destruct (Z.eqb_spec x 8); [lia|reflexivity].
-    + split; [intros _ Apart; split; [|exact Apart]|reflexivity].
-      split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
+    + split; [intros _ Apart; split; [|exact Apart]|].
+      * split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
+      * split; [reflexivity|]. unfold cache_effect. destruct (_ || _)%bool; [|intros; discriminate].
+        intros K m ro arrays Hist Next _ Old. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|exact Old].
   - intros name v [E|[E|[E|Report]]] Ordinary Failed; try contradiction;
       subst name; [discriminate|exists Exhausted; reflexivity|exists Exhausted; reflexivity].
   - intros name v why [E|[E|[E|Report]]] Failed Stop.
@@ -917,6 +962,7 @@ Proof.
     intros b (p & o & Link & _). contradiction (Empty p o Link).
   - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
   - intros cache Bad. contradiction.
+  - split; [split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate]|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
     change (above_arena s). unfold above_arena. lia.
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
@@ -946,7 +992,7 @@ Proof.
   - split; [reflexivity|]. split.
     + intros x _ _ (_ & Apart & _). change (x < 288 \/ 296 <= x) in Apart.
       unfold t. cbn [bytes set_bytes]. destruct (Z.eqb_spec x 288); [lia|reflexivity].
-    + split; [intros _ Apart; split; [|exact Apart]|reflexivity].
+    + split; [intros _ Apart; split; [|exact Apart]|split; [reflexivity|intros; discriminate]].
       split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
 Qed.
 
@@ -955,3 +1001,87 @@ Example arena_loan : borrows arena_world c "filc_allocate" arena_start /\
   call_helper arena_link "filc_allocate" arena_start = Some (bump arena_start 64).
 Proof. split; [vm_compute; easy|]. split; [right; now left|reflexivity]. Qed.
 End Entry.
+
+(** ## A published global
+
+    The getter reads its two words at 16 and 24. Both name the
+    payload at 64, whose header at 48 records the end at 80.
+    The caller lends the runtime a disjoint stack and thread record. *)
+Module PublishedData.
+Local Open Scope bool_scope.
+Definition key := TAtom "g".
+Definition program := [IData key LLocal 16 [Zero 16]; IFunc ArenaEntry.f].
+Definition obj := mkRegion 64 80 GlobalData Live.
+Definition memory := mkMem (fun _ => 0) [obj] (fun _ => CNone).
+Definition state := set_bytes (fun x => if (x =? 16) || (x =? 24) then 64 else bytes ArenaEntry.s x) ArenaEntry.s.
+Definition caller := mkFunctionCall (call_label ArenaEntry.c) ArenaEntry.f [] memory state.
+Definition table n := if name_eqb n key then Some (Cache 16 64,false) else None.
+Definition model := {| valid_call := fun name _ => name = poll_helper; borrows := fun _ _ _ => True;
+  represents_memory := fun _ m => m = memory; lock_state := fun _ _ => released;
+  getter_pair := fun _ => (64,64); data_cache := table |}.
+Definition runtime := mkLinkage (fun name =>
+  if String.eqb name ".LpizlonatedGP_g" then Some 16 else
+  if String.eqb name "pizlonatedDO_g" then Some 48 else None)
+  (fun name v => if String.eqb name poll_helper then Some v else None) (fun _ _ => None).
+End PublishedData.
+
+Section PublishedProof.
+Import PublishedData.
+Local Open Scope bool_scope.
+
+Lemma published_entry n g flag : data_cache model n = Some (g,flag) -> n = key /\ g = Cache 16 64 /\ flag = false.
+Proof.
+  unfold model, data_cache, table. destruct (name_eqb n key) eqn:E; [|discriminate].
+  intro Eq. injection Eq as A B. apply term_eqb_eq in E. auto.
+Qed.
+
+Example published_hit : data_tables model program caller /\ data_links model runtime /\
+    cache_state model (fun _ => True) memory (fun _ => false) state /\
+    published state (Cache 16 64) /\ heap_on (fun _ => True) memory (fun _ => false) (fun _ => 0) state.
+Proof.
+  split.
+  - split.
+    + intros n lk a items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
+      inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
+    + intros n g flag Found x. destruct (published_entry _ _ _ Found) as (-> & -> & ->).
+      change (16 <= x < 16 + 16 -> ~ (176 - 16 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
+        ~ (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
+  - split.
+    + intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
+    + split.
+      * intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->).
+        split; [reflexivity|]. split; [reflexivity|]. intros _ _. repeat split. exists obj. easy.
+      * split; [repeat split|]. constructor.
+        2: { intros b r d other _ _ F G Ne. cbn [memory m_regions object_region obj r_base] in F,G.
+             destruct (Z.eqb_spec 64 b), (Z.eqb_spec 64 d); congruence. }
+        all: intros b r _ Found; cbn [memory m_regions object_region obj r_base] in Found;
+          destruct (Z.eqb_spec 64 b) as [<-|]; [|discriminate]; injection Found as E; subst r.
+        -- constructor; vm_compute; easy.
+        -- intros x Range. change (64 <= x < 80) in Range. split; [|change (0 <= 0 < 256); lia].
+           change ((if (x =? 16) || (x =? 24) then 64 else if x =? 128 then 176 else if x =? 8 then 64 else arena_byte x) = 0).
+           unfold arena_byte. repeat match goal with |- context [x =? ?z] => destruct (Z.eqb_spec x z); [lia|] end. reflexivity.
+        -- reflexivity.
+        -- split; reflexivity.
+        -- intros x [Bad _]. contradiction.
+        -- reflexivity.
+Qed.
+
+(** A returning poll leaves the two published words intact. This
+    runtime serves the warm getter only. It cannot initialize data. *)
+Example warm_runtime : honest model runtime.
+Proof.
+  constructor; try (unfold contract; intros; discriminate).
+  - exact (proj1 (proj2 published_hit)).
+  - intros K v t _ Call. injection Call as E. subst t. split.
+    + split; [constructor; unfold kept_regs; auto|reflexivity].
+    + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+  - intros name Report v t Eq. change (name = poll_helper) in Eq. subst name.
+    repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
+  - intros name Partial v t Eq. change (name = poll_helper) in Eq. subst name.
+    repeat destruct Partial as [Bad|Partial]; try discriminate. contradiction.
+  - intros c name v t Eq _ Call. change (name = poll_helper) in Eq. subst name.
+    injection Call as E. subst t. split; [auto|]. split; [auto|]. split; [auto|].
+    split; [auto|]. intros n g flag Entry x Range. split; reflexivity.
+  - intros name v Eq. change (name = poll_helper) in Eq. subst name. discriminate.
+Qed.
+End PublishedProof.
