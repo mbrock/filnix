@@ -162,7 +162,10 @@ let
       tests/par.sh rocq/backend/tests/encode.sh tests/filc/*.ir ${compile} ${promote} ${regs} | tee encode-2.46.log
     AS=${filcc}/bin/as python3 tests/watch.py --label "shared objects" -- \
       rocq/backend/tests/shared.sh tests/filc/*.ir | tee encode-shared.log
-    python3 tests/watch.py --label "backend parse/typecheck" -- bash web/rocq/tests/parse.sh rocq/backend/*.v
+    # The directory has passed 1,100 files, and reprinting them all takes
+    # about 200 s on swa and 300 s on a remote builder.
+    python3 tests/watch.py --label "backend parse/typecheck" --warn-after 300 --timeout 1800 -- \
+      bash web/rocq/tests/parse.sh rocq/backend/*.v
   '';
 in
 assert
