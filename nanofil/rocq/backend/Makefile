@@ -232,7 +232,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64RelayLive Amd64RelayTouches Amd64RelayPlan Amd64RelayReads Amd64RelayBlocks \
   Amd64RelayWeights Amd64RelayRegisters Amd64RelayIntervals Amd64EmitColor Amd64RelayColor \
   Amd64RelayAllocate Amd64RelayLayout Amd64RelayBody Amd64RelayCode Amd64EmitGuardWord \
-  Amd64RelayEntry Amd64RelayEvidence
+  Amd64RelayEntry Amd64RelayEvidence Amd64RelayGuard Amd64RelayStores
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

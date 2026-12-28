@@ -953,4 +953,6 @@ Amd64RelayCode.v
 Amd64EmitGuardWord.v
 Amd64RelayEntry.v
 Amd64RelayEvidence.v
+Amd64RelayGuard.v
+Amd64RelayStores.v
 Extract.v
