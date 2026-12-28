@@ -31,17 +31,22 @@ Definition byte_origin := ".Lread_byte..origin_c".
 Definition byte_descriptor := ".Lread_byte..chk.8.1.1".
 Definition byte_reporter := Ins "call" None [OPlt (LSym "filc_optimized_access_check_fail")].
 
-Definition byte_failure_ops :=
+(** The frame location and both symbol names come from the
+    emitter. Different functions share the same sequence of
+    memory operations and moves. *)
+Definition report_ops depth origin_name descriptor_name :=
   [Ordinary (ILoad S64 (mkAddress RBP (-8)) RSI);
    Ordinary (ILoad S64 (mkAddress RSI 16) RDX);
-   Ordinary (IStore S64 RDX (mkAddress RBP (-48)));
-   Rip byte_origin RDX;
-   Ordinary (IStore S64 RDX (mkAddress RBP (-40)));
-   Lea (mkAddress RBP (-48)) RDX;
+   Ordinary (IStore S64 RDX (mkAddress RBP (- depth)));
+   Rip origin_name RDX;
+   Ordinary (IStore S64 RDX (mkAddress RBP (8 - depth)));
+   Lea (mkAddress RBP (- depth)) RDX;
    Ordinary (IStore S64 RDX (mkAddress RSI 16));
    Ordinary (IMov S64 (SReg RAX) RDI);
    Ordinary (IMov S64 (SReg RCX) RSI);
-   Rip byte_descriptor RDX].
+   Rip descriptor_name RDX].
+
+Definition byte_failure_ops := report_ops 48 byte_origin byte_descriptor.
 
 Definition report_row form d :=
   match nth_error (byte_certificate form d) (byte_failure_pc form) with
@@ -122,14 +127,14 @@ Proof.
   rewrite Thread, wrap_small by lia. apply (thread_mapped _ _ _ Ready Map); lia.
 Qed.
 
-Lemma report_moves w rt hs tick pc v descriptor :
+Lemma report_moves w rt hs tick pc v descriptor_name descriptor :
   get_reg S64 RAX v = get_reg S64 RDX (initial w) ->
   get_reg S64 RCX v = get_reg S64 RCX (initial w) ->
-  symbol_address rt byte_descriptor = Some descriptor ->
+  symbol_address rt descriptor_name = Some descriptor ->
   exists t, advances rt hs tick pc
     [Ordinary (IMov S64 (SReg RAX) RDI);
      Ordinary (IMov S64 (SReg RCX) RSI);
-     Rip byte_descriptor RDX] v t /\ byte_report_arguments w descriptor t.
+     Rip descriptor_name RDX] v t /\ byte_report_arguments w descriptor t.
 Proof.
   intros Addr Root Descriptor.
   eapply advance_cons; [reflexivity|]. eapply advance_cons; [reflexivity|].
@@ -143,14 +148,15 @@ Proof.
   - apply get_set_reg_same. reflexivity.
 Qed.
 
-Lemma report_runs w rt hs tick pc v origin descriptor :
+Lemma report_sequence w rt hs tick pc v depth origin_name descriptor_name origin descriptor :
+  8 <= depth <= 64 ->
   well_placed byte_bounds w -> byte_ready w -> report_inputs w v ->
-  symbol_address rt byte_origin = Some origin ->
-  symbol_address rt byte_descriptor = Some descriptor ->
-  exists t, advances rt hs tick pc byte_failure_ops v t /\ byte_report_arguments w descriptor t.
+  symbol_address rt origin_name = Some origin ->
+  symbol_address rt descriptor_name = Some descriptor ->
+  exists t, advances rt hs tick pc (report_ops depth origin_name descriptor_name) v t /\ byte_report_arguments w descriptor t.
 Proof.
-  intros Layout Ready (Frame & Saved & Addr & Root) Origin Descriptor.
-  unfold byte_failure_ops.
+  intros Fits Layout Ready (Frame & Saved & Addr & Root) Origin Descriptor.
+  unfold report_ops.
   eapply advance_cons; [cbn [audit_step step];
     rewrite (frame_slot_mapped _ _ (-8) Layout Ready Frame ltac:(lia)); reflexivity|].
   match goal with
@@ -166,14 +172,14 @@ Proof.
   - cbn [audit_step step].
     match goal with
     | |- context [accessible _ _ ?state] =>
-        rewrite (frame_slot_mapped _ state (-48) Layout Ready Frame ltac:(lia))
+        rewrite (frame_slot_mapped _ state (- depth) Layout Ready Frame ltac:(lia))
     end. reflexivity.
   - eapply advance_cons; [cbn [audit_step]; rewrite Origin; reflexivity|].
     eapply advance_cons.
     + cbn [audit_step step].
       match goal with
       | |- context [accessible _ _ ?state] =>
-          rewrite (frame_slot_mapped _ state (-40) Layout Ready Frame ltac:(lia))
+          rewrite (frame_slot_mapped _ state (8 - depth) Layout Ready Frame ltac:(lia))
       end. reflexivity.
     + eapply advance_cons; [reflexivity|].
       eapply advance_cons.
@@ -184,6 +190,13 @@ Proof.
         end. reflexivity.
       * apply report_moves; [exact Addr|exact Root|exact Descriptor].
 Qed.
+
+Lemma report_runs w rt hs tick pc v origin descriptor :
+  well_placed byte_bounds w -> byte_ready w -> report_inputs w v ->
+  symbol_address rt byte_origin = Some origin ->
+  symbol_address rt byte_descriptor = Some descriptor ->
+  exists t, advances rt hs tick pc byte_failure_ops v t /\ byte_report_arguments w descriptor t.
+Proof. apply report_sequence. lia. Qed.
 
 (** ## The complete failed run
 
