@@ -4521,6 +4521,10 @@ in
           "--timeout-multiplier"
           "5"
         ];
+        # Nixpkgs runs the tests with ninja, which ignores mesonCheckFlags
+        installCheckPhase =
+          pkgs.lib.replaceStrings [ "ninjaCheckPhase" ] [ "mesonCheckPhase" ]
+            old.installCheckPhase;
       }))
     ];
   }
