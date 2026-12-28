@@ -179,7 +179,7 @@ Proof.
     destruct (scratch_load addrs c lo rc u _ src x true first Input BP) as (op & suf & args & -> & Safe & Step).
     split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|].
     left. split; [reflexivity|]. apply Test with (r:=RAX).
-    - split; [exact Empty|]. exists pl,ctx,ro. split; [exact Plan|]. split; [exact Ctx|]. now apply scratch_body.
+    - split; [exact Empty|]. exists pl,ctx,ro. split; [exact Plan|]. split; [exact Ctx|]. apply scratch_body; auto.
     - rewrite get_set_reg_same by easy. apply wrap_wrap.
     - reflexivity. }
   unfold j, rejump_lines, rpjump_lines. destruct src as [n|v|]; [| |contradiction].

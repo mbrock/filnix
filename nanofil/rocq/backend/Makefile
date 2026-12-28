@@ -264,7 +264,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   DroppedLimit LocatedGhost SelectTerms SelectProcedure Gimso SelectHeap SelectRep LocatedSlots LocatedCoverage LocatedSelectExample \
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
   SelectFailures SelectTotal SelectNames \
-  SelectFragment SelectCopy SelectMoves SelectShift SelectJump SelectReturn SelectEntry SelectGate
+  SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectGate
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

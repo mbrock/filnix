@@ -144,13 +144,13 @@ Qed.
 
 (** A store writes all eight bytes, including the zero high bits of
     a narrow result. The address still uses the original frame base. *)
-Lemma save_slot rc u d : slot_ok rc (call_machine c) u d ->
+Lemma save_slot rc u d name src : spells name src -> slot_ok rc (call_machine c) u d ->
   get_reg S64 RBP u = stack (call_machine c) - 8 ->
-  moves u [ins "mov" "q" [reg "rax";Layout.mem (-d) "rbp"]]
-    (set_bytes (write_at S64 (bytes u) (at_slot (call_machine c) d) (get_reg S64 RAX u)) u).
+  moves u [ins "mov" "q" [reg name;Layout.mem (-d) "rbp"]]
+    (set_bytes (write_at S64 (bytes u) (at_slot (call_machine c) d) (get_reg S64 src u)) u).
 Proof.
-  intros Slot BP. pose proof (slot_pointer _ _ _ _ Slot BP) as Addr.
-  eapply decoded_move; [auto|exact (decode_stack_store _ "rax" RAX (slot_disp _ _ _ _ Slot) eq_refl)| |].
+  intros Src Slot BP. pose proof (slot_pointer _ _ _ _ Slot BP) as Addr.
+  eapply decoded_move; [auto|exact (decode_stack_store _ name src (slot_disp _ _ _ _ Slot) Src)| |].
   - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
     rewrite Addr in Touch. injection Touch as <- <- <-. left.
     pose proof (slot_limit _ _ _ _ Slot). pose proof (slot_range _ _ _ _ Slot).
@@ -215,17 +215,18 @@ Proof.
 Qed.
 End Operands.
 
-(** RAX never stores a temporary between instructions. The intermediate
-    move therefore preserves all the homes, including the source slot. *)
-Lemma scratch_body pm rc s m ro arrays st u x : body pm rc s m ro arrays st u ->
-  body pm rc s m ro arrays st (set_reg S64 RAX x u).
+(** Neither RAX nor RCX stores a temporary between instructions. The
+    intermediate move preserves all homes, including the source slot. *)
+Lemma scratch_body pm rc s m ro arrays st u x reg : body pm rc s m ro arrays st u ->
+  (reg = RAX \/ reg = RCX) -> body pm rc s m ro arrays st (set_reg S64 reg x u).
 Proof.
-  intros [Heap Homes (BP & SP & TP & Rest & Words) Space Saved]. constructor.
+  intros [Heap Homes (BP & SP & TP & Rest & Words) Space Saved] Scratch. constructor.
   - apply (heap_outside _ _ _ u); auto.
   - intros n k h Member Here. specialize (Homes _ _ _ Member Here).
-    destruct h as [r| |]; try exact Homes. rewrite get_set_reg_other; [exact Homes|destruct r; discriminate].
-  - split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
-    intros r CS Miss. rewrite get_set_reg_other; [now apply Rest|destruct r; discriminate].
+    destruct h as [r| |]; try exact Homes. rewrite get_set_reg_other; [exact Homes|destruct Scratch as [->| ->],r; discriminate].
+  - split; [rewrite get_set_reg_other; [exact BP|destruct Scratch; congruence]|].
+    split; [unfold stack; rewrite get_set_reg_other; [exact SP|destruct Scratch; congruence]|]. split; [exact TP|]. split; [|exact Words].
+    intros r CS Miss. rewrite get_set_reg_other; [now apply Rest|destruct Scratch as [->| ->],r; discriminate].
   - exact Space.
   - exact Saved.
 Qed.
@@ -257,13 +258,13 @@ Proof.
     destruct half; reflexivity.
 Qed.
 
-Lemma replace_cell st h x : exists st', changes st st' h /\ st' h = CWord (WInt x).
+Lemma replace_cell st h x : exists st', changes st st' h /\ st' h = x.
 Proof.
   assert (Dec : forall a b : home, {a = b} + {a <> b}).
   { assert (Names : forall n m : name, {n = m} + {n <> m}).
     { intros n m. destruct (name_eqb n m) eqn:E; [left; now apply name_eqb_true|right; now apply name_eqb_false]. }
     decide equality; first [apply Names|apply Z.eq_dec|apply Bool.bool_dec|decide equality]. }
-  exists (fun q => if Dec q h then CWord (WInt x) else st q). split.
+  exists (fun q => if Dec q h then x else st q). split.
   - intros q Ne. destruct (Dec q h); congruence.
   - destruct (Dec h h); congruence.
 Qed.
@@ -304,7 +305,7 @@ Proof.
   destruct (scratch_load _ _ _ _ _ half l Input BP) as (op & suf & args & -> & Safe & Step).
   split; [exact Safe|]. intro h. rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
   assert (Slot' : slot_ok rc (call_machine c) t off) by (destruct Slot; constructor; assumption).
-  pose proof (save_slot addrs c lo l rc t off Slot' BP) as Store.
+  pose proof (save_slot addrs c lo l rc t off "rax" RAX eq_refl Slot' BP) as Store.
   assert (Value : get_reg S64 RAX t = y).
   { unfold t, y. rewrite get_set_reg_same by easy. apply wrap_wider. destruct half; cbn; lia. }
   rewrite Value in Store. unfold slot_store, with_slot. rewrite At. eapply complete_move; eassumption.
@@ -331,7 +332,7 @@ Proof.
   intros sy lo pm k s Plan Context Member Unique Input Output Source i.
   set (before := at_inst f st locals b (i::rest) j m fuel).
   set (y := wrap (width half) x).
-  destruct (replace_cell st (pm_home pm d) y) as (st' & Other & Cell).
+  destruct (replace_cell st (pm_home pm d) (CWord (WInt y))) as (st' & Other & Cell).
   set (after := at_inst f st' locals b rest j m fuel).
   assert (Reach : lreachable ge lo before after).
   { apply rt_step. apply copy_step with (x:=y); [unfold k; destruct half; auto| |exact Member|exact Unique| |exact Other].
@@ -372,7 +373,7 @@ Proof.
       (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc before u).
     { intro pc. apply (spill_moves addrs c ge lo rc u _ src x half d off before post pc Input BP At Slot).
       exists after. split; [exact Reach|]. apply Finish.
-      apply spill with (st:=st); [now apply scratch_body|exact Other| |exact (slot_range _ _ _ _ Slot)|
+      apply spill with (st:=st); [apply scratch_body; auto|exact Other| |exact (slot_range _ _ _ _ Slot)|
         exact (slot_align _ _ _ _ Slot)|exact (slot_clear _ _ _ _ Slot)].
       change (encodes m ro (st' (HSlot off)) (wrap S64 y)). now rewrite Cell, Wide. }
     destruct (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d));
