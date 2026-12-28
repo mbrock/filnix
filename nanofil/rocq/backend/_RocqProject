@@ -866,4 +866,7 @@ Amd64WriteBody.v
 Amd64WriteContext.v
 Amd64WriteKinds.v
 Amd64WriteCode.v
+Amd64EmitLinks.v
+Amd64EmitGraph.v
+Amd64EmitJump.v
 Extract.v
