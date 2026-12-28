@@ -175,7 +175,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64AllocCursorSite Amd64AllocCursorRows Amd64AllocCursorSites Amd64AllocCursorDetails \
   Amd64AllocCursorDetailExamples Amd64AllocCursorCaller Amd64AllocCursorRun \
   Amd64GetterWorld Amd64GetterCheck Amd64GetterVisits Amd64GetterSafety \
-  Amd64GetterCompiler Amd64GetterExamples Amd64GetterCaller Amd64CallReport
+  Amd64GetterCompiler Amd64GetterExamples Amd64GetterCaller Amd64CallReport \
+  Amd64FipEndpoint Amd64FipRegion Amd64FipStoreExit Amd64FipStoreCall Amd64FipStoreRead \
+  Amd64FipStoreResult Amd64FipStoreTrace Amd64FipStoreCases
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

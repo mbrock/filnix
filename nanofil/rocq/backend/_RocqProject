@@ -688,4 +688,12 @@ Amd64GetterCompiler.v
 Amd64GetterExamples.v
 Amd64GetterCaller.v
 Amd64CallReport.v
+Amd64FipEndpoint.v
+Amd64FipRegion.v
+Amd64FipStoreExit.v
+Amd64FipStoreCall.v
+Amd64FipStoreRead.v
+Amd64FipStoreResult.v
+Amd64FipStoreTrace.v
+Amd64FipStoreCases.v
 Extract.v
