@@ -44,15 +44,14 @@ Qed.
     value that the driver uses for unbounded execution. *)
 Theorem typed_call w md : validated md ->
   forall ge c fuel init first,
-  environment_of md ge -> SelectRuntime.ready w md c ->
-  canonical_environment ge -> canonical_memory (call_memory c) -> fuel < 0 ->
+  environment_of md ge -> SelectRuntime.ready w md c -> fuel < 0 ->
   starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first ->
   forall state, reachable ge init state -> typed_operands md (c_frame state).
 Proof.
-  intros V ge c fuel init first G Ready Env Mem _ Start.
+  intros V ge c fuel init first [G Env] Ready _ Start.
   destruct (SelectRuntime.ready_file _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & _ & Args) _].
   destruct (argument_bounds _ _ _ _ Args) as [Ptr A].
-  apply (typed_run md ge _ _ _ fuel init V (proj1 G) M Env Mem Ptr).
+  apply (typed_run md ge _ _ _ fuel init V G M Env (SelectRuntime.initial_bytes w md c Ready) Ptr).
   - unfold canonical_args. pose proof (Forall2_length A) as Len. rewrite length_map in Len.
     rewrite firstn_all2; [exact A|now rewrite Len].
   - destruct Start as (fr & st & F & _ & Init & _). now exists fr.
