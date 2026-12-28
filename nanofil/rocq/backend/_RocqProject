@@ -47,6 +47,8 @@ RegsColorCheck.v
 RegsIntervalBody.v
 RegsIntervalEdges.v
 RegsIntervalBlock.v
+RegsIntervals.v
+RegsIntervalsCheck.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
