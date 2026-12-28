@@ -122,15 +122,23 @@ Proof.
   - change (placed table base body). rewrite <- Head. apply placed_slice.
 Qed.
 
-(** ## The target for a class of inputs
+(** ## Certifying a class of inputs
 
-    A class describes the shape of the input IR. The
-    compiler must produce the function, and the producer
-    must supply a table that passes the ordinary audit.
-    This leaves no premises about homes, spans or edges
-    for the caller to prove. *)
+    A producer must supply a plan, an allocation,
+    the ordinary listing and a table that passes
+    the control checker. The checker may recognize
+    checks on the way into a label or use only the
+    facts that the previous instruction recorded.
+    Both variants establish the same calling
+    convention and memory policy. *)
 
-Definition certifies (family : Syntax.module -> Prop)
+Definition table_checker :=
+  Amd64AuditWorld.call_bounds -> list line -> string -> ctx -> list (option knowledge) -> bool.
+
+Definition checker_sound (check : table_checker) :=
+  forall a code entry cx table, check a code entry cx table = true -> procedure_abi a code entry.
+
+Definition certifies_by (check : table_checker) (family : Syntax.module -> Prop)
     (produce : Syntax.module -> func -> plan -> rctx -> list line -> interface -> option (list (option knowledge))) :=
   forall md, valid md = Some true -> family md ->
   forall f, In (IFunc f) md ->
@@ -142,7 +150,25 @@ Definition certifies (family : Syntax.module -> Prop)
     item_code_allocated sy (IFunc f) = Some code /\
     function_interface sy f = Some it /\
     produce md f pl rc code it = Some table /\
-    abi_table (bounds it) code (symbol it) (context it) table = true.
+    check (bounds it) code (symbol it) (context it) table = true.
+
+Theorem certified_safe_by check family produce :
+  checker_sound check -> certifies_by check family produce ->
+  forall md, valid md = Some true -> family md ->
+  forall f, In (IFunc f) md ->
+  let sy := module_symbols md in
+  exists code it, item_code_allocated sy (IFunc f) = Some code /\
+    function_interface sy f = Some it /\ safe_entry sy f it code.
+Proof.
+  intros Sound Certified md Valid Shape f Member sy.
+  destruct (Certified md Valid Shape f Member) as (pl & rc & code & it & table & _ & _ & _ & Item & Spec & _ & Pass).
+  exists code,it. split; [exact Item|]. split; [exact Spec|].
+  exact (entry_permissions _ _ _ _ Spec (Sound _ _ _ _ _ Pass)).
+Qed.
+
+(** An ordinary table compares the outgoing facts
+    directly with the requirements at the target. *)
+Definition certifies := certifies_by abi_table.
 
 Theorem certified_safe family produce :
   certifies family produce ->
@@ -152,8 +178,5 @@ Theorem certified_safe family produce :
   exists code it, item_code_allocated sy (IFunc f) = Some code /\
     function_interface sy f = Some it /\ safe_entry sy f it code.
 Proof.
-  intros Certified md Valid Shape f Member sy.
-  destruct (Certified md Valid Shape f Member) as (pl & rc & code & it & table & _ & _ & _ & Item & Spec & _ & Pass).
-  exists code,it. split; [exact Item|]. split; [exact Spec|].
-  exact (entry_permissions _ _ _ _ Spec (abi_table_sound _ _ _ _ _ Pass)).
+  exact (certified_safe_by _ family produce abi_table_sound).
 Qed.

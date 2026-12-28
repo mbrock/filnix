@@ -127,7 +127,7 @@ Lemma move_trial_exact n s d ms :
 Proof.
   unfold move_trial. rewrite move_output_exact.
   destruct (moves_encodable _ _) eqn:Encoded; [|reflexivity].
-  cbn [option_map]. unfold check_explanation. rewrite moves_interface_exact, Encoded.
+  cbn [option_map]. unfold check_explanation, check_explanation_by. rewrite moves_interface_exact, Encoded.
   set (xs := moves s d ms) in *.
   change (Some (abi_table patch_bounds_abi (move_listing n xs) patch_entry patch_cx
     (move_table n xs)) = valid (move_module n s d ms)).
