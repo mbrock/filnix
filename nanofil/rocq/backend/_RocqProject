@@ -990,4 +990,5 @@ Amd64EmitEdges.v
 Amd64EmitPools.v
 Amd64EmitFrame.v
 Amd64WordContract.v
+Amd64EmitBudget.v
 Extract.v
