@@ -755,4 +755,5 @@ Amd64PatchBlocks.v
 Amd64PatchLive.v
 Amd64PatchAllocate.v
 Amd64PatchBody.v
+Amd64PatchCode.v
 Extract.v
