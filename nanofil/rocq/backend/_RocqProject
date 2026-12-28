@@ -1173,6 +1173,7 @@ SelectInv.v
 SelectFamilies.v
 SelectWindows.v
 SelectReport.v
+SelectGuard.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v

@@ -1,0 +1,196 @@
+(** A [[check]] can jump to a reporter before it reaches the load.
+    We follow the processor one line at a time so that every header
+    read has permission at the point where it occurs. *)
+
+From Stdlib Require Import List String ZArith Bool Relations Lia.
+From Nanofil Require Import Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
+  Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks
+  Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Located SelectRep SelectFile
+  SelectFootprint SelectRetained SelectScalar Gimso.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope nat_scope.
+
+Section Guard.
+Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
+
+Definition guard_state v u := bytes u = bytes v /\ mapped u = mapped v /\
+  get_reg S64 RCX u = get_reg S64 RCX v.
+
+Definition safe_line v line := local_call code line = None /\ extra_decode line = None /\
+  is_ret line = false /\ helper_form line = line /\
+  forall u, guard_state v u -> permitted FileCall.owned a lo c l u line /\
+    forall h dst t, procedure_step rt h line u = Some (Continue dst,t) -> guard_state v t.
+
+Lemma decoded_guard v line op : local_call code line = None -> extra_decode line = None ->
+  is_ret line = false -> helper_form line = line -> audit_decode line = Some op ->
+  (forall u, guard_state v u -> forall p n r, attempted (Basic op) u = Some (p,n,r) ->
+    FileCall.owned c (lc_mem l) u p n r) ->
+  (forall u, guard_state v u -> forall h dst t, audit_step rt h op u = Some (Continue dst,t) -> guard_state v t) ->
+  safe_line v line.
+Proof.
+  intros Call Extra Ret Form Decode Access Keep. unfold safe_line. do 4 (split; [assumption|]).
+  intros u State. split.
+  - exists (Basic op). split; [unfold file_decode; now rewrite Call,Extra,Form,Decode|].
+    intros p n r A. rewrite file_attempted_basic in A. left. eapply Access; eassumption.
+  - intros h dst t Run. rewrite (audit_decode_sound _ _ _ _ _ Decode) in Run. eapply Keep; eassumption.
+Qed.
+
+Local Ltac guard_line :=
+  match goal with |- safe_line ?v ?line =>
+    let dec := eval vm_compute in (audit_decode line) in
+    lazymatch dec with Some ?op =>
+      apply (decoded_guard v line op); [reflexivity..|intros u State p n r Touch; first [discriminate Touch|injection Touch as <- <- <-]|
+        intros u State h dst t Step;
+        cbn [audit_step Amd64Step.step binary_writes] in Step;
+        try match type of Step with context [if ?b then _ else _] =>
+          destruct b; [|discriminate] end;
+        injection Step as _ <-; exact State]
+    end
+  end.
+
+(** No header read precedes the null branch. This prefix also handles
+    addresses below the base of the object. *)
+Lemma base_safe v target : Forall (safe_line v)
+    [ins "test" "q" [reg "rcx"; reg "rcx"]; ins0 "jz" [sym target];
+     ins "cmp" "q" [reg "rcx"; reg "rax"]; ins0 "jb" [sym target]].
+Proof. repeat apply Forall_cons; [guard_line..|constructor]. Qed.
+
+(** Subtracting the width from the upper bound changes only RDX
+    and the flags. The immediate must fit in a signed 32-bit field. *)
+Lemma subtract_safe v size : (0 < size < 2^31)%Z ->
+  safe_line v (ins "sub" "q" [imm size; reg "rdx"]).
+Proof.
+  intro Bound. apply (decoded_guard _ _ (Ordinary (IBinary BSub S64 (SImm size) RDX))); try reflexivity.
+  - assert (Fits : immediate_fits S64 size = true).
+    { change (fits_signed S32 size = true). rewrite fits_signed_iff.
+      change (-2147483648 <= size < 2147483648)%Z. lia. }
+    lazy -[immediate_fits]. now rewrite Fits.
+  - intros. discriminate.
+  - intros u State h dst t Step. injection Step as _ <-. exact State.
+Qed.
+
+(** The upper bound occupies eight bytes and the flags occupy one.
+    A write check reads both, but neither line writes the header. *)
+Lemma whole_safe w md v s K ro arrays cap cx size rights al :
+  retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
+  let lw := get_reg S64 RCX v in native_root (lc_mem l) ro lw cap ->
+  (cap = CNone \/ K lw) -> lw <> 0%Z -> supported_check size al ->
+  Forall (safe_line v) (guard_lines cx None size rights al).
+Proof.
+  intros H B M lw Root Live NZ [Width Align].
+  assert (Range : (16 <= lw < 2^48)%Z).
+  { destruct Root as [|b obj Found]; [contradiction|].
+    destruct Live as [Bad|Live]; [destruct (ro b); discriminate|].
+    exact (lower_range _ _ _ _ (headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) b obj Live Found)). }
+  assert (Header : forall u d z, guard_state v u -> (-16 <= d <= 0)%Z -> (d+z <= 0)%Z ->
+    FileCall.owned c (lc_mem l) u (effective_address (mkAddress RCX d) u) z Read).
+  { intros u d z [Bytes [Map Base]] Lo Hi. unfold effective_address. cbn [address_base address_displacement].
+    rewrite Base. fold lw.
+    apply (header_owned _ _ _ _ _ _ _ _ _ _ _ _ _ H Root Live NZ); try congruence.
+    all: rewrite wrap_small by (change (size_modulus S64) with (2^64)%Z; lia); lia. }
+  unfold guard_lines. cbn [Amd64Access.aligned_check heap_check]. unfold access_check.
+  generalize (check_fail_label cx (mkKind size (rights_write rights) al)). intro target.
+  apply Forall_app. split; [apply base_safe|]. apply Forall_app. split.
+  - unfold upper_check. apply Forall_app. split.
+    + cbn [ck_size]. repeat apply Forall_cons; [guard_line|now apply subtract_safe|guard_line..|constructor].
+      apply Header; [exact State|cbn; lia|cbn; lia].
+    + destruct rights; [constructor|]. cbn [write_check ck_write rights_write].
+      repeat apply Forall_cons; [guard_line..|constructor]. apply Header; [exact State|lia|lia].
+  - destruct Align as [->|[->|[->| ->]]]; cbn [ck_align align_check];
+      repeat first [apply Forall_nil | apply Forall_cons | guard_line].
+Qed.
+
+Context (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
+  (rep : function_call -> lconfig -> nat -> machine -> Prop).
+Let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c.
+
+(** Each line consumes its own choice of undefined flags. The remaining
+    choices may depend on the branch the processor took. *)
+Lemma check_tree v lines pc u : placed_at code pc lines ->
+  Forall instruction_only lines -> Forall shared_line lines -> Forall (safe_line v) lines ->
+  guard_state v u -> (forall j, pc < j < pc + List.length lines -> cut j = false) ->
+  (forall flags, exists dst t j, run_check flags lines u = Some (dst,t) /\
+    resume_pc code (pc + List.length lines) dst = Some j /\ run (cut j) l j t) ->
+  run (match lines with [] => cut pc | _ => false end) l pc u.
+Proof.
+  intros Here Inst. revert pc u Here.
+  induction Inst as [|line lines Inst Rest IH]; intros pc u Here Shared Safe State Interior Run.
+  - destruct (Run (fun _ _ => false)) as (dst & t & j & Eq & Next & Done).
+    injection Eq as <- <-. cbn [resume_pc List.length] in Next. rewrite Nat.add_0_r in Next.
+    now injection Next as <-.
+  - apply Forall_cons_iff in Shared as [Same More]. apply Forall_cons_iff in Safe as [One Later].
+    destruct One as (Call & Extra & Ret & Form & One). destruct (One _ State) as [Permit Keep].
+    destruct (placed_tail _ _ _ _ Here) as [At Tail]. destruct line as [| |op suf args|]; try contradiction.
+    eapply line_rule; [exact At|exact Permit|]. intro h.
+    unfold file_step. rewrite Call, Extra, Ret, Form.
+    destruct (check_step h (Ins op suf args) u) as [[[name|] t]|] eqn:Step.
+    + rewrite (arrived_check_step rt _ _ _ _ _ Same Step).
+      destruct (Run (fun _ => h)) as (dst & next & j & Eq & To & Done).
+      cbn [run_check] in Eq. rewrite Step in Eq. injection Eq as <- <-.
+      cbn [advance_file next_pc resume_pc] in *. rewrite To. exists l. split; [apply rt_refl|exact Done].
+    + pose proof (arrived_check_step rt _ _ _ _ _ Same Step) as Next. rewrite Next.
+      exists l. split; [apply rt_refl|]. specialize (IH (S pc) t Tail More Later (Keep _ _ _ Next)).
+      cbn [List.length] in Interior. rewrite Nat.add_succ_r in Interior.
+      assert (Go : run (match lines with [] => cut (S pc) | _ => false end) l (S pc) t).
+      { apply IH; [intros; apply Interior; lia|]. intro flags.
+        destruct (Run (fun i => match i with O => h | S k => flags k end)) as (d & s & j & Eq & To & Done).
+        cbn [run_check] in Eq. rewrite Step in Eq. exists d,s,j. split; [exact Eq|].
+        cbn [List.length] in To. rewrite Nat.add_succ_r in To. now split. }
+      destruct lines; [exact Go|]. rewrite Interior; [exact Go|cbn [List.length] in Interior |- *; lia].
+    + destruct (Run (fun _ => h)) as (d & s & j & Eq & _). cbn [run_check] in Eq. rewrite Step in Eq. discriminate.
+Qed.
+
+(** A null [[lower]] takes the first branch. We use just the prefix
+    in that case, since the remaining instructions would read an
+    object header that does not exist. *)
+Theorem guard_segment w md s K ro arrays v cap cx n r al pc :
+  retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
+  let lw := get_reg S64 RCX v in native_root (lc_mem l) ro lw cap ->
+  (cap = CNone \/ K lw) -> supported_check n al ->
+  let lines := guard_lines cx None n r al in
+  let target := check_fail_label cx (mkKind n (rights_write r) al) in
+  let answer := access_res (lc_mem l) (get_reg S64 RAX v) cap n r al in
+  let after := pc + List.length lines in
+  placed_at code pc lines -> (forall j, pc < j < after -> cut j = false) ->
+  (forall t, check_keeps v t -> answer = Some ok -> run (cut after) l after t) ->
+  (forall t why, check_keeps v t -> answer = Some (RTrap why) ->
+    exists j, label_pc code target = Some j /\ run (cut j) l j t) ->
+  run false l pc v.
+Proof.
+  intros H B M lw Root Live Width lines target answer after Here Inside Pass Fail.
+  assert (Body : exists body pass, (body = lines \/ body = firstn 4 lines /\ pass = false) /\
+    Forall (safe_line v) body /\ access_decision answer = Some pass /\ decides body v target pass).
+  { destruct (Z.eq_dec lw 0) as [Zero|NZ].
+    - exists (firstn 4 lines), false. split; [right; auto|]. split; [apply base_safe|]. split.
+      + unfold answer. revert Zero. destruct Root as [|b obj Found]; [reflexivity|].
+        destruct Live as [Bad|Live]; [destruct (ro b); discriminate|].
+        pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) b obj Live Found)). lia.
+      + pose proof (base_decides v target) as D. fold lw in D. rewrite Zero in D. exact D.
+    - destruct (retained_check _ _ _ _ _ _ _ cx v n r al (retained_heap _ _ _ _ _ _ _ _ H)
+        (or_introl (conj Root Live)) B M eq_refl Width) as (pass & Eq & D).
+      exists lines, pass. split; [now left|]. split; [|now split].
+      eapply whole_safe; eassumption. }
+  destruct Body as (body & pass & Shape & Safe & Eq & D).
+  assert (Prefix : exists rest, lines = body ++ rest).
+  { destruct Shape as [->|[-> _]]; [exists []; now rewrite app_nil_r|exists (skipn 4 lines); now rewrite firstn_skipn]. }
+  destruct Prefix as [rest Prefix].
+  assert (Part : forall P : line -> Prop, Forall P lines -> Forall P body).
+  { intros P All. rewrite Prefix in All. now apply Forall_app in All as [All _]. }
+  assert (Start : match body with [] => cut pc | _ => false end = false).
+  { destruct Shape as [->|[-> _]]; reflexivity. }
+  rewrite <- Start. apply (check_tree v body); [|apply Part, guard_instructions|apply Part, shared_guard|exact Safe|repeat split| |].
+  - intros i line At. apply Here. rewrite Prefix, nth_error_app1; [exact At|].
+    apply nth_error_Some. congruence.
+  - intros j Bounds. apply Inside. unfold after. rewrite Prefix, length_app. lia.
+  - intro flags. destruct (D flags) as (t & Exec & Keep).
+    destruct answer as [[[]|why|why]|] eqn:Result; try discriminate Eq; injection Eq as <-.
+    + destruct Shape as [->|[_ Bad]]; [|discriminate]. exists None,t,after.
+      split; [exact Exec|]. split; [reflexivity|now apply Pass].
+    + destruct (Fail t why Keep eq_refl) as (j & Label & Done).
+      exists (Some target),t,j. split; [exact Exec|now split].
+Qed.
+End Guard.
