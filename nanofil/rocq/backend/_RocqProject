@@ -981,4 +981,5 @@ Amd64RelayReference.v
 Amd64RelayEndToEnd.v
 Amd64RelayPreservation.v
 Amd64RelayExample.v
+Amd64EmitAllocation.v
 Extract.v
