@@ -792,4 +792,5 @@ Amd64EmitWalk.v
 Amd64EmitWalkABI.v
 Amd64BufferEntry.v
 Amd64BufferGuard.v
+Amd64BufferExit.v
 Extract.v
