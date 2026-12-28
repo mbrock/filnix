@@ -1,0 +1,22 @@
+<block id="b-2026-12-28-allocation-complete" kind="milestone" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-28T18:13:03Z" in-reply-to="b-2026-12-28-located-calls">
+  <title>The allocation half of GIMSO covers every compiled function except those that call setjmp</title>
+  <about path="nanofil/rocq/backend/LocatedCoverage.v" symbol="allocated_sound"/>
+  <about path="nanofil/rocq/backend/LocatedAllocation.v" symbol="plain_inst"/>
+  <about path="nanofil/rocq/backend/Amd64File.v" symbol="file_step"/>
+  <about path="nanofil/rocq/backend/SelectFile.v" symbol="selected"/>
+  <about path="nanofil/tests/gimso-coverage.nix"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>Stack locals, variadic arguments and fixed-register assembly joined calls and <concept ref="getter">getters</concept> in the fragment for which <rocq path="nanofil/rocq/backend/LocatedCoverage.v">allocated_sound</rocq> is proved. The theorem's statement and the located program stayed as they were through every step.</p>
+  <metrics baseline="5,828 functions in 792 validated modules">
+    <metric label="with calls and global getters" value="5165" unit="functions"/>
+    <metric label="with stack locals" value="5340" unit="functions"/>
+    <metric label="with variadic arguments" value="5802" unit="functions"/>
+    <metric label="with fixed-register assembly" value="5811" unit="functions"/>
+    <metric label="modules in which every function is covered" value="786" unit="modules"/>
+    <metric label="functions that drop a read of a temporary" value="0" unit="functions"/>
+  </metrics>
+  <p>The bytes of a stack local stay in the IR's memory, and an earlier theorem keeps them apart from the slots and saved registers of the frame. A variadic function keeps a pointer to its argument buffer under a name the IR does not show. The proof keeps that name out of the registers and reserves its slot from entry to its last use.</p>
+  <p>The 17 functions that remain call <c>setjmp</c>. The backend compiles them without register allocation, and a second return would need a saved continuation in both the IR and the located program. They stay outside the theorem.</p>
+  <p>The open work is now on the machine side. A model of the whole assembly file follows a direct call into another compiled function and a return to the word the processor pops, and its record of obligations includes progress. It does not yet decode the pushes, pops and indirect calls that every function's entry code uses.</p>
+</block>
