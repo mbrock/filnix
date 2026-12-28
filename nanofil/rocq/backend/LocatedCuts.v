@@ -128,3 +128,212 @@ Proof.
     unfold reg_sets. destruct (rblock_liveness _ _) as [[[ins outs] extra]|]; [|discriminate].
     apply andb_true_iff in Pass as [_ Pass]. exists ins, outs, extra. now split.
 Qed.
+
+(** ## What fusion must preserve
+
+    A helper can destroy registers before reading operands or after
+    reading them. A poll can destroy registers after writing the phi
+    results. In each case we need the number of the old or new value
+    in a set on which the allocator checked the calling convention. *)
+
+Inductive exposed (f : func) : name -> Prop :=
+| before_helper D l i rest j n : ready f D (Exec l (i::rest) j) ->
+    inst_call i = RCallDuringReads -> needed f (Exec l (i::rest) j) n -> exposed f n
+| across_helper D l i rest j n : ready f D (Exec l (i::rest) j) ->
+    inst_call i <> RCallNone -> needed f (Exec l rest j) n ->
+    ~ In n (map fst (inst_temp_defs i)) -> exposed f n
+| poll_edge D l from b n : ready f D (Enter l (Some from)) ->
+    find_block l (fn_blocks f) = Some b -> polls_into f from l = true ->
+    needed f (Exec l (b_insts b) (b_jump b)) n -> exposed f n.
+
+Definition coexist f dst n d := exists D pt ds,
+  ready f D pt /\ route f pt dst ds /\ needed f dst n /\ ~ In n ds /\ In d ds.
+
+(** Only names with register homes need a numbered witness. The
+    checker filters spills out of the sets, and a fused result may
+    have a number but no machine home at all. *)
+Definition covers_calls md := forall f pl rc tm rm ins outs extra n t r,
+  In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
+  allocated_context (module_symbols md) f pl = Some rc -> assignment f pl tm rm ->
+  reg_sets rm (numbered_blocks pl tm) = Some (ins,outs,extra) ->
+  exposed f n -> pm_home (allocated_placement f pl rc) n = HReg r -> nm_find n tm = Some t ->
+  exists ts, saved_cut rm (numbered_blocks pl tm) ins outs ts /\ In t ts.
+
+Definition covers_writes md := forall f pl rc tm rm ins outs extra dst n d t u r s,
+  In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
+  allocated_context (module_symbols md) f pl = Some rc -> assignment f pl tm rm ->
+  reg_sets rm (numbered_blocks pl tm) = Some (ins,outs,extra) -> coexist f dst n d ->
+  pm_home (allocated_placement f pl rc) n = HReg r -> pm_home (allocated_placement f pl rc) d = HReg s ->
+  nm_find n tm = Some t -> nm_find d tm = Some u ->
+  exists ts, write_cut rm (numbered_blocks pl tm) outs ts /\ In t ts /\ In u ts.
+
+Lemma register_home sy f n k r : occupies (function_placement sy f) n k (HReg r) ->
+  pm_home (function_placement sy f) n = HReg r.
+Proof.
+  intros [E|[_ E]]; [symmetry; exact E|]. unfold function_placement in E.
+  destruct (lower_function _ _) as [pl|]; [|discriminate].
+  destruct (allocated_context _ _ _) as [rc|]; [|discriminate].
+  cbn [allocated_placement pm_lower] in E. unfold lower_home in E.
+  destruct (has_home _ _ _); [destruct (slot _ _)|]; discriminate.
+Qed.
+
+Lemma exposed_spared md f n : valid md = Some true -> covers_calls md -> In (IFunc f) md ->
+  exposed f n -> spares (function_placement (module_symbols md) f) n scratch_home.
+Proof.
+  intros V Cover M X k K h O (r & -> & Scratch).
+  apply register_home in O. unfold function_placement in O.
+  destruct (lower_function _ _) as [pl|] eqn:L; [|discriminate].
+  destruct (allocated_context _ _ _) as [rc|] eqn:C; [|discriminate].
+  destruct (register_number _ _ _ _ C) as (tm & rm & A & _ & Get).
+  destruct (Get _ _ O) as (t & T & R).
+  destruct (checked_assignment _ _ _ _ _ _ A R) as (ins & outs & extra & Sets & Pass).
+  destruct (Cover _ _ _ _ _ _ _ _ _ _ _ M L C A Sets X O T) as (ts & Cut & Member).
+  pose proof (validated_numbering _ _ _ _ tm V M L) as Wf.
+  pose proof (saved_checked _ _ _ _ _ Wf Pass Cut) as Saved.
+  pose proof (all_callee_saved_spec _ _ _ _ Saved Member R) as Safe.
+  destruct Scratch as [<-|[<-|[]]]; discriminate.
+Qed.
+
+Lemma registers_separate md f dst n d r : covers_writes md -> In (IFunc f) md ->
+  coexist f dst n d ->
+  pm_home (function_placement (module_symbols md) f) n = HReg r ->
+  pm_home (function_placement (module_symbols md) f) d = HReg r -> False.
+Proof.
+  intros Cover M Both. unfold function_placement.
+  destruct (lower_function _ _) as [pl|] eqn:L; [|discriminate].
+  destruct (allocated_context _ _ _) as [rc|] eqn:C; [|discriminate].
+  intros N D. destruct (register_number _ _ _ _ C) as (tm & rm & A & Index & Get).
+  destruct (Get _ _ N) as (t & T & R). destruct (Get _ _ D) as (u & U & S).
+  destruct (checked_assignment _ _ _ _ _ _ A R) as (ins & outs & extra & Sets & Pass).
+  destruct (Cover _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ M L C A Sets Both N D T U) as (ts & Cut & I & J).
+  eapply no_dup_hregs_inj; [exact (write_checked _ _ _ _ _ Pass Cut)|exact I|exact J| |exact R|exact S].
+  intros ->. destruct Both as (? & ? & ? & _ & _ & _ & Old & Def).
+  apply Old. now rewrite (Index _ _ _ T U).
+Qed.
+
+(** ## The remaining frame obligation
+
+    Two different names cannot share a ghost cell. If the frame
+    gives them the same slot, the layout must explain the alias and
+    the IR history must justify the shared [[capability]]. *)
+
+Definition slot_aliases md := forall f dst n d k j off,
+  In (IFunc f) md -> coexist f dst n d ->
+  let pm := function_placement (module_symbols md) f in
+  In (n,k) (pm_temps pm) -> In (d,j) (pm_temps pm) ->
+  occupies pm n k (HSlot off) -> occupies pm d j (HSlot off) ->
+  pm_lower pm n = HSlot off /\ pm_lower pm d = HSlot off /\ k = P /\ j = P.
+
+Definition shared_values md := forall f dst n d off e,
+  In (IFunc f) md -> coexist f dst n d -> seen md f dst e ->
+  let pm := function_placement (module_symbols md) f in
+  In (n,P) (pm_temps pm) -> In (d,P) (pm_temps pm) ->
+  pm_lower pm n = HSlot off -> pm_lower pm d = HSlot off ->
+  exists a b c, lookup n e = Some (Values.WPtr (Values.mkPtr a c)) /\
+                lookup d e = Some (Values.WPtr (Values.mkPtr b c)).
+
+Lemma ghost_owner sy f n k x lower : occupies (function_placement sy f) n k (HGhost x lower) -> x = n.
+Proof.
+  unfold function_placement. destruct (lower_function _ _) as [pl|];
+    [destruct (allocated_context _ _ _) as [rc|]|]; intros [E|[_ E]]; try now injection E.
+  - cbn [allocated_placement pm_home] in E. unfold temp_home in E.
+    destruct (has_home _ _ _); [destruct (key_pm_loc _ _) as [[]|]|]; congruence.
+  - cbn [allocated_placement pm_lower] in E. unfold lower_home in E.
+    destruct (has_home _ _ _); [destruct (slot _ _)|]; congruence.
+Qed.
+
+Lemma unique_class (xs : list (name * class)) n k j :
+  NoDup (map fst xs) -> In (n,k) xs -> In (n,j) xs -> k = j.
+Proof.
+  induction xs as [|[x c] xs IH]; [contradiction|].
+  intros U. inversion U as [|? ? Fresh Tail]. cbn in Fresh.
+  intros [A|A] [B|B]; [congruence| | |now apply IH].
+  - injection A as -> ->. exfalso. apply Fresh. exact (in_map fst _ _ B).
+  - injection B as -> ->. exfalso. apply Fresh. exact (in_map fst _ _ A).
+Qed.
+
+Lemma writes_compatible md f dst n d e : NoDup (map fst (function_temps f)) ->
+  covers_writes md -> slot_aliases md -> shared_values md ->
+  In (IFunc f) md -> coexist f dst n d -> seen md f dst e ->
+  compatible (function_placement (module_symbols md) f) n d e.
+Proof.
+  intros Unique Cover Slots Values M Both Seen k j [r|off|x lower] K J N D.
+  - exfalso. exact (registers_separate _ _ _ _ _ _ Cover M Both
+      (register_home _ _ _ _ _ N) (register_home _ _ _ _ _ D)).
+  - destruct (Slots _ _ _ _ _ _ _ M Both K J N D) as (A & B & -> & ->).
+    split; [symmetry; exact A|]. split; [symmetry; exact B|]. split; [reflexivity|]. split.
+    + intros k' K'. eapply unique_class; [|exact K'|exact K].
+      rewrite <- (allocated_inventory (module_symbols md) f) in Unique. exact Unique.
+    + exact (Values _ _ _ _ _ _ M Both Seen K J A B).
+  - pose proof (ghost_owner _ _ _ _ _ _ N). pose proof (ghost_owner _ _ _ _ _ _ D).
+    destruct Both as (? & ? & ? & _ & _ & _ & Old & Def). exfalso. apply Old. congruence.
+Qed.
+
+(** ## Applying the simulation
+
+    The next three lemmas isolate the steps that can lose a home.
+    The final theorem leaves two questions about fusion and two about
+    frame slots. None of them mentions a located run. *)
+
+Section Allocation.
+Context (md : module) (V : valid md = Some true) (Calls : covers_calls md).
+Let lo := allocated_layout (module_symbols md).
+
+Lemma allocated_early f D pt n : In (IFunc f) md -> ready f D pt -> needed f pt n ->
+  spares (lo_place lo f) n (lost_before lo f pt).
+Proof.
+  intros M R Need k K h O. destruct pt as [| |l [|i rest] j]; try solve [intros []].
+  intros [Call Scratch]. eapply (exposed_spared _ _ _ V Calls M); [|exact K|exact O|exact Scratch].
+  eapply before_helper; eauto.
+Qed.
+
+Lemma allocated_poll f D pt dst ds n : In (IFunc f) md -> ready f D pt -> route f pt dst ds ->
+  needed f dst n -> spares (lo_place lo f) n (lost_after lo f pt).
+Proof.
+  intros M R Path Need k K h O. destruct Path as [|l [from|] b B| |]; try solve [intros []].
+  unfold lost_after. destruct (polls_into _ _ _) eqn:E; [|intros []].
+  exact (exposed_spared _ _ _ V Calls M (poll_edge _ _ _ _ _ _ R B E Need) k K h O).
+Qed.
+
+Context (SSA : forall f, In (IFunc f) md -> NoDup (map fst (function_temps f)))
+  (Writes : covers_writes md) (Slots : slot_aliases md) (Values : shared_values md).
+
+Lemma allocated_across f D pt dst ds n : In (IFunc f) md -> ready f D pt -> route f pt dst ds ->
+  needed f dst n -> ~ In n ds -> needed f pt n /\
+    spares (lo_place lo f) n (lost_during lo f pt) /\
+    (forall d e, In d ds -> seen md f dst e -> compatible (lo_place lo f) n d e).
+Proof.
+  intros M R Path Need Old. split; [eapply carry; eauto|]. split.
+  - intros k K h O. destruct Path; try solve [intros []].
+    intros [Call Scratch]. eapply (exposed_spared _ _ _ V Calls M); [|exact K|exact O|exact Scratch].
+    eapply across_helper; eauto.
+  - intros d e Def Seen. eapply writes_compatible;
+      [exact (SSA f M)|exact Writes|exact Slots|exact Values|exact M| |exact Seen].
+    exists D, pt, ds. auto.
+Qed.
+
+Theorem allocated_live : plain_module md -> live_layout md lo needed.
+Proof.
+  intros Plain. constructor.
+  - intros. apply allocated_inventory.
+  - intros. apply allocated_reads.
+  - exact allocated_early.
+  - exact allocated_poll.
+  - exact allocated_across.
+  - intros f D l i rest j n. exact (allocated_resume md f D l i rest j n Plain).
+Qed.
+End Allocation.
+
+(** The guards belong to the compiler lemmas that supply the four
+    facts. The simulation uses only their conclusions. *)
+Theorem allocation_from_cuts :
+  (forall md, valid md = Some true -> plain_module md -> fully_materialized md ->
+    no_dropped_reads md ->
+    (forall f, In (IFunc f) md -> NoDup (map fst (function_temps f))) /\
+    covers_calls md /\ covers_writes md /\ slot_aliases md /\ shared_values md) ->
+  allocation_statement.
+Proof.
+  intros Bridge md V Plain Full Reads.
+  destruct (Bridge md V Plain Full Reads) as (SSA & Calls & Writes & Slots & Values).
+  apply live_sound; [exact V|]. exists needed. now apply allocated_live.
+Qed.
