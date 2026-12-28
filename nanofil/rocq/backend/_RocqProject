@@ -794,4 +794,5 @@ Amd64BufferEntry.v
 Amd64BufferGuard.v
 Amd64BufferExit.v
 Amd64BufferReport.v
+Amd64BufferImage.v
 Extract.v
