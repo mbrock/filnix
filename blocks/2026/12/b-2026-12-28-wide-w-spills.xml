@@ -1,0 +1,14 @@
+<block id="b-2026-12-28-wide-w-spills" kind="finding" actor="T-01a2be02-a1c4-72b6-a068-0fa06b6a7b44" created="2026-12-28T21:44:16Z">
+  <title>A spill can keep the high half of a W argument or result</title>
+  <about path="nanofil/rocq/backend/Located.v"/>
+  <about path="nanofil/rocq/backend/SelectRep.v"/>
+  <about path="nanofil/rocq/backend/Regs.v"/>
+  <tag name="formal"/>
+  <p>A W temporary holds a 32-bit integer in the IR. Its machine home can contain 4294967297 when the IR binds 1. The last write determines which bits matter, since a dead name of another class can share the same home. A W read takes the low half. A long integer or pointer cannot read that narrow cell.</p>
+  <p>We ran two validated programs under GDB. A function with a W parameter and a function pointer called itself through the pointer with the long argument 4294967297. Its dead parameter occupied a slot at <c>-8(%rbp)</c>. The first invocation stored 1 there and the second stored 4294967297.</p>
+  <p>The second program kept six long results live as W values across another call. Each callee returned 4294967297. The move to <c>%r15d</c> left 1 in the register, while <c>movq %rdx,-8(%rbp)</c> saved all 64 bits. The caller added the six low halves with <c>addl</c> and returned 6.</p>
+  <p>A register argument can spill directly to a slot. Fast result registers, result buffers and generic result packets can also supply full words. The stack backend saves RAX after <c>_setjmp</c> although only EAX carries the result. Adapters forward raw words and variadic promotion must preserve the original packet. Ordinary W operations, scalar loads, compare-and-swap, fixed outputs, <c>va_arg</c> and edge assignments narrow before the store. An erased copy keeps the old bits.</p>
+  <p>Register saves, <c>setjmp</c> saves and restores, and scratch copies for parallel phi assignments can read all 64 bits. Address arithmetic can use a full register for a W calculation whose result is truncated. Validation excludes W from pair and buffered tuple returns.</p>
+  <p>The tests compare the two register allocators by behaviour, so the weak W identity function in <c>weak.ir</c> can start with <c>movq %rdx,%r10</c> in Prolog and <c>movl %edx,%r10d</c> in Gallina.</p>
+  <p>We tried clearing the high half at the writes. The patch changed 1,832 of 5,352 snapshots, adding 21,383 lines and removing 3,252. We left it unapplied. The proof can describe the low bits directly without making every program pay for extra moves.</p>
+</block>

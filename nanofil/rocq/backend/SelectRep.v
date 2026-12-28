@@ -187,9 +187,46 @@ Qed.
 Definition encodes m ro (c : cell) x :=
   match c with
   | CWord (WInt i) => x = i
+  | CNarrow i => wrap S32 x = i
   | CCap cap => native_root m ro x cap
   | _ => False
   end.
+
+Example wide_spill m ro : encodes m ro (CNarrow 1) 4294967297.
+Proof. reflexivity. Qed.
+
+Example narrow_not_long pm st n i : st (pm_home pm n) = CNarrow i ->
+  read_temp pm st n L = None.
+Proof. intro H. unfold read_temp. now rewrite H. Qed.
+
+(** The last writer determines which bits a home represents. A dead
+    alias of a different class cannot change that choice. *)
+Definition integer_cell k i := match k with W => CNarrow i | _ => CWord (WInt i) end.
+Definition integer_bits k x := match k with W => wrap S32 x | _ => x end.
+
+Lemma integer_operand ge e n (half : bool) x :
+  let k := if half then W else L in
+  lookup n e = Some (WInt (integer_bits k x)) ->
+  value_x ge e k (Tmp n) = Some (WInt (wrap (if half then S32 else S64) x)).
+Proof.
+  intros k Input. unfold value_x. rewrite Input. unfold k. destruct half; [|reflexivity].
+  exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S32 x)).
+Qed.
+
+Lemma integer_read pm st m ro n k v x : (k = W \/ k = L) ->
+  read_temp pm st n k = Some v -> encodes m ro (st (pm_home pm n)) x ->
+  v = WInt (integer_bits k x).
+Proof.
+  intros [->| ->]; unfold read_temp; destruct (st _) as [[i| |]|i|];
+    try discriminate; cbn [encodes integer_bits]; intros [= <-] E; try contradiction; now rewrite E.
+Qed.
+
+Lemma integer_write m ro k x : wrap (match k with W => S32 | _ => S64 end) x = x ->
+  encodes m ro (integer_cell k x) (wrap S64 x).
+Proof.
+  destruct k; cbn [encodes integer_cell]; try trivial.
+  now rewrite wrap_narrower by (cbn; lia).
+Qed.
 
 Definition at_slot s off := stack s - 8 - off.
 Definition contents s v off := read_at S64 (bytes v) (at_slot s off).
@@ -376,7 +413,7 @@ Qed.
 
 Lemma stored_cell m ro a n x c b : encodes m ro c b -> encodes (store_bytes m a n x) ro c b.
 Proof.
-  destruct c; [destruct x0; trivial|]. apply same_region_root. reflexivity.
+  destruct c; [destruct x0; trivial|trivial|]. apply same_region_root. reflexivity.
 Qed.
 
 Lemma payload_store pm rc s m ro arrays st v lw c a z al x :

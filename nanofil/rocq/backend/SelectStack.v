@@ -69,7 +69,7 @@ Theorem resume_frame f pl rc s m ro arrays st u v m' ro' :
 Proof.
   intros pm [_ Homes (BP & SP & Thread & Regs & Words) _ _] Keep Base Stack Link Saved Roots.
   assert (Cell : forall c x, encodes m ro c x -> encodes m' ro' c x).
-  { intros [w|cap] x; [destruct w; trivial|apply Roots]. }
+  { intros [w|i|cap] x; [destruct w; trivial|trivial|apply Roots]. }
   assert (Word : forall a, private_word rc s a -> read_at S64 (bytes v) a = read_at S64 (bytes u) a).
   { intros a Private. apply read_at_agree. exact (Keep a Private). }
   split.

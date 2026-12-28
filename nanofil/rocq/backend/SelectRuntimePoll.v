@@ -210,7 +210,7 @@ Proof.
     subst n. change (read_temp pass_pm st (TAtom "p") P = Some (WPtr p)) in Read.
     unfold read_temp in Read. rewrite Lower, Cell in Read.
     change (consumed (fun x => x = b) m (ptr_cap p)). clear - Read Found.
-    destruct (st (pm_home pass_pm (TAtom "p"))) as [[z|q|c size]|c]; try discriminate Read.
+    destruct (st (pm_home pass_pm (TAtom "p"))) as [[z|q|c size]| |c]; try discriminate Read.
     injection Read as E. subst p. cbn [ptr_cap]. unfold object_cap.
     destruct (ro b); exists obj; exact (conj Found eq_refl).
 Qed.

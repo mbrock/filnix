@@ -237,13 +237,9 @@ End Transfers.
 
 (** ## The first block
 
-    A register argument of class W has only 32 significant bits. A
-    move to a register clears the high half, but a direct spill saves
-    all 64 bits. We ask for a canonical incoming word only in that case. *)
-
-Definition spill_width rc f w := forall d r x,
-  In (Wf W (SrcSlot (KTmp d)), LocReg r) (combine (Abi.fast_params (fn_params f)) (inputs f)) ->
-  nm_find d (rc_reg rc) = None -> incoming w (LocReg r) = Some x -> wrap S32 x = x.
+    A move to a W register clears the high half, but a direct spill
+    saves all 64 bits. Both homes represent the same low 32 bits that
+    the caller supplies in [arguments]. *)
 
 (** This condition concerns the offsets of saved words alone. The
     frame link and the origin occupy separate eight-byte words. *)
@@ -289,10 +285,8 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
   stack_depth (bounds spec) = depth rc + 8 + 16 -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   saved_layout rc s ->
   rentry_lines rc (entry_plan f pl) = Amd64EmitSetup.setup_lines rc ++ tail ->
-  (forall w, initial w = s -> caller (bounds spec) w -> arguments w (fn_params f) (call_arguments c) (inputs f) ->
-     spill_width rc f w) ->
   (forall w u, initial w = s -> objects w = call_memory c -> caller (bounds spec) w ->
-    arguments w (fn_params f) (call_arguments c) (inputs f) -> spill_width rc f w -> opened rc s u ->
+    arguments w (fn_params f) (call_arguments c) (inputs f) -> opened rc s u ->
     installs rt rc c (fun v => frame rc s v /\ homes (lo_place lo f) rc s (objects w) (read_only w) st v) tail u) ->
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
@@ -301,7 +295,7 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
     (rentry_lines rc (entry_plan f pl)) pc l s.
 Proof.
   intros sy lo s l [(_ & spec' & w & Spec & _ & Mem & Machine & Call & _ & Inputs & Args) _]
-    Fn Interface Plan Context Listing Blocks Size Pos Fits Saved Lines Width Moves end_pc.
+    Fn Interface Plan Context Listing Blocks Size Pos Fits Saved Lines Moves end_pc.
   rewrite Fn in Spec,Args. change (function_interface sy f = Some spec') in Spec.
   rewrite Interface in Spec. injection Spec as <-. change (s = initial w) in Machine.
   destruct (prologue_end outputs index f pl rc Listing (lower_aligned sy f pl Plan) b bs Blocks)
@@ -309,7 +303,7 @@ Proof.
   rewrite Lines, Machine.
   apply (setup a c ge lo l rc (bounds spec) w _ _ pc Machine Call Size Pos Fits).
   intros u Open. assert (Start : opened rc s u) by now rewrite Machine.
-  specialize (Moves w u (eq_sym Machine) (eq_sym Mem) Call Args (Width w (eq_sym Machine) Call Args) Start).
+  specialize (Moves w u (eq_sym Machine) (eq_sym Mem) Call Args Start).
   assert (Keep : untouched s u).
   { intros p High _. rewrite (opened_bytes _ _ _ Start). unfold pushed. apply write_bytes_outside. cbn. lia. }
   apply preserve_caller in Moves; [|exact Keep].

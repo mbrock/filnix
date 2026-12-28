@@ -125,13 +125,13 @@ Lemma write_result md c ge f pl rc st locals cs b locs rest j m fuel d k o args 
   pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   represents md (call_machine c) l u -> bytes v = bytes u ->
   (forall s ro, body pm rc s m ro (arrays_of s) st u -> body pm rc s m ro (arrays_of s) st v) ->
-  wrap S64 x = x -> inst_step ge (frame_of lo (lc_frame l)) m i =
+  wrap (integer_size k) x = x -> inst_step ge (frame_of lo (lc_frame l)) m i =
     Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   exists next, lreachable ge lo l next /\ after_let f locals cs b rest j m fuel None next /\
     represents md (call_machine c) next (set_reg S64 (home_register r) x v).
 Proof.
   intros sy lo pm i l Skip Plan Context Width Member Unique Home Saved Rep Bytes Preserve Range Eval.
-  destruct (replace_cell st (HReg r) (CWord (WInt x))) as (st' & Other & Cell).
+  destruct (replace_cell st (HReg r) (integer_cell k x)) as (st' & Other & Cell).
   exists (cursor f st' locals cs b rest j m fuel). split.
   - eapply rt_trans; [|exact (skip_locations ge lo f st' locals cs b locs rest j m fuel Skip)].
     apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st')
@@ -158,7 +158,7 @@ Proof.
       change (allocated_context sy f pl = Some ctx) in C. rewrite Context in C. injection C as <-.
       exists pl,rc,ro. split; [exact Plan|]. split; [exact Context|].
       refine (register_write pm rc s m ro _ st v st' r x (Preserve s ro Body) Other _ Saved).
-      rewrite Cell. exact Range. }
+      rewrite Cell. apply integer_write; exact Range. }
     destruct cs; [split; [reflexivity|apply Update; exact (proj2 Rep)]|].
     destruct Rep as (s & links & Chain & Active). exists s,links. split; [|now apply Update].
     eapply chain_bytes; eassumption.
@@ -191,7 +191,7 @@ Definition fam_compare := let_family compare_ok.
 
 Lemma direct_rhs rc half y op src ge e u : rhs rc half y = Some (op,src) ->
   (forall n, y = Tmp n -> forall r, nm_find n (rc_reg rc) = Some r ->
-    lookup n e = Some (WInt (get_reg S64 (home_register r) u))) ->
+    value_x ge e (int_class half) (Tmp n) = Some (WInt (get_reg (width half) (home_register r) u))) ->
   direct_src_operand rc half y = Some op /\
   value_x ge e (int_class half) y = Some (WInt (source_value (width half) src u)) /\
   forall r, audit_decode (ins "cmp" (class_suffix half) [op;reg (hreg_at r half)]) =
@@ -200,10 +200,7 @@ Proof.
   unfold rhs, direct_src_operand. destruct y as [n|n|]; try discriminate.
   - destruct (nm_find n (rc_reg rc)) as [q|] eqn:Find; [|discriminate].
     intros Eq Input. injection Eq as <- <-. split; [reflexivity|]. split.
-    + unfold value_x. rewrite (Input n eq_refl q Find).
-      transitivity (Some (WInt (wrap (width half) (get_reg S64 (home_register q) u))));
-        [destruct half; reflexivity|].
-      unfold get_reg. rewrite wrap_narrower by (destruct half; cbn; lia). reflexivity.
+    + exact (Input n eq_refl q Find).
     + intro r. destruct half,q,r; reflexivity.
   - destruct (integer_immediate half n) as [iv|] eqn:Find; [|discriminate].
     intros Eq _. injection Eq as <- <-. split; [reflexivity|]. split.
@@ -242,7 +239,7 @@ Theorem compare_register md c {rt code} (a : addresses rt code) ge pl rc idx f s
   (forall t, In (d,t) (pm_temps pm) -> t = W) -> pm_home pm d = HReg dest ->
   (In dest callee_saved_hregs -> exists off, In (dest,off) (rc_saves rc)) ->
   (forall t, In (Tmp t) [Tmp n;y] -> forall r, nm_find t (rc_reg rc) = Some r ->
-    lookup t (view pm st) = Some (WInt (get_reg S64 (home_register r) u))) ->
+    value_x ge (view pm st) (int_class half) (Tmp t) = Some (WInt (get_reg (width half) (home_register r) u))) ->
   let i := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
   let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
   lines <> [] /\ keeps a (backed c) lines /\ implements md c a ge lo lines
@@ -285,10 +282,7 @@ Proof.
     rewrite Finish.
     assert (Eval : inst_step ge (frame_of lo (mkLFrame f st locals None (Exec b (i::locs ++ rest) j))) m i =
       Some (IContinue (put d (WInt bit) (view pm st)) locals m)).
-    { assert (X : value_x ge (view pm st) (int_class half) (Tmp n) = Some (WInt (get_reg z (home_register left) u))).
-      { unfold value_x. rewrite (Input n (or_introl eq_refl) left Left).
-        transitivity (Some (WInt (wrap z (get_reg S64 (home_register left) u)))); [destruct half; reflexivity|].
-        unfold get_reg. rewrite wrap_narrower by (unfold z; destruct half; cbn; lia). reflexivity. }
+    { pose proof (Input n (or_introl eq_refl) left Left) as X.
       assert (Bit : cond_bit cc (int_class half) (get_reg z (home_register left) u) (source_value z src u) = Some bit).
       { apply (compare_bit half cc suffix _ _ h u Code); [apply wrap_range|destruct src; apply wrap_range]. }
       unfold i,pm,z in *. destruct half; cbn -[value_x view cond_bit lo_place source_value get_reg] in X,Y,Bit |- *;
@@ -296,7 +290,7 @@ Proof.
     destruct (write_result md c ge f pl rc st locals cs b locs rest j m fuel d W _ _ u v dest bit Skip Plan Context
       (or_introl eq_refl) Member Unique Home Saved Rep eq_refl
       (fun s ro Body => low_byte _ _ _ _ _ _ _ _ _ (flags_body _ _ _ _ _ _ _ _ _ _ Body))
-      (wrap_small S64 bit ltac:(cbn; lia)) Eval) as (next & Path & End).
+      (wrap_small S32 bit ltac:(cbn; lia)) Eval) as (next & Path & End).
     exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
 Qed.
 
@@ -330,7 +324,7 @@ Definition let_sites accept := forall x c l pc u ord eb off idx d k o args,
     (forall r, nm_find d (rc_reg rc) = Some r -> pm_home pm d = HReg r /\
        (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc))) /\
     (forall t, In (Tmp t) args -> forall r, nm_find t (rc_reg rc) = Some r ->
-      lookup t (view pm st) = Some (WInt (get_reg S64 (home_register r) u))) /\
+      value_x ge (view pm st) (operand_class o k) (Tmp t) = Some (WInt (get_reg (integer_size (operand_class o k)) (home_register r) u))) /\
     boundaries x l pc (emitted x) (after_let f locals cs (eb_label eb) rest j m fuel).
 
 (** An instruction that emits no call can start only at its own cut.
@@ -416,7 +410,7 @@ Lemma run_let hs accept : let_sites accept ->
     (forall r, nm_find d (rc_reg rc) = Some r -> pm_home pm d = HReg r /\
        (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc))) ->
     (forall t, In (Tmp t) args -> forall r, nm_find t (rc_reg rc) = Some r ->
-      lookup t (view pm st) = Some (WInt (get_reg S64 (home_register r) u))) ->
+      value_x ge (view pm st) (operand_class o k) (Tmp t) = Some (WInt (get_reg (integer_size (operand_class o k)) (home_register r) u))) ->
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ keeps a (backed c) lines /\ implements md c a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->

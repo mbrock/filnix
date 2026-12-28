@@ -206,7 +206,7 @@ Local Definition caller_store : Located.store := fun h => match h with
   | HGhost _ _ => CWord (WPtr target_ptr)
   | _ => CWord (WInt 0)
   end.
-Local Definition callee_store : Located.store := fun _ => CWord (WInt 1).
+Local Definition callee_store : Located.store := fun _ => CNarrow 1.
 Local Definition start := mkLConfig (placed entry caller_store) [] memory 2.
 Local Definition local_next l :=
   let c := next (config_of lo l) in

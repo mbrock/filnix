@@ -41,30 +41,38 @@ Qed.
 
 (** A word operand may name a long temporary. The validator rejects
     the reverse conversion and all pointer and proof operands. *)
+Definition readable_as t k := (t = W /\ k = W) \/ (t = L /\ (k = W \/ k = L)).
+
 Lemma integer_use f n k : (k = W \/ k = L) -> valid_use (temp_defs f) k (Tmp n) = true ->
-  exists t, In (n,t) (function_temps f) /\ (t = W \/ t = L).
+  exists t, In (n,t) (function_temps f) /\ readable_as t k.
 Proof.
   intros Kind. unfold valid_use. destruct (lookup _ _) as [t|] eqn:E; [|discriminate].
-  intro Ok. exists t. split; [|destruct Kind as [->| ->]; destruct t; try discriminate; auto].
+  intro Ok. exists t. split; [|unfold readable_as; destruct Kind as [->| ->]; destruct t; try discriminate; auto].
   destruct (lookup_some_in _ _ _ _ E) as (x & Eq & I). apply name_eqb_true in Eq. subst x.
   unfold temp_defs in I. unfold function_temps,body_params. destruct (variadic_func f); [|exact I].
   rewrite map_app, <- app_assoc. apply in_app_iff in I. repeat rewrite in_app_iff. tauto.
 Qed.
 
-Definition integer_args md d k o args := forall f, valid_inst md (temp_defs f) (Let d k o args) = true ->
-  forall n, In (Tmp n) args -> exists t, In (n,t) (function_temps f) /\ (t = W \/ t = L).
+(** Comparisons read both inputs at the comparison width. Extensions
+    always start from a W operand, even when their result is long. *)
+Definition operand_class o k := match op_arg_classes o k with Some (t::_) => t | _ => k end.
+Definition integer_size k := match k with W => S32 | _ => S64 end.
 
-Lemma read_register md f pl rc st locals b i rest j m fuel s u eb idx n t r :
+Definition integer_args md d k o args := forall f, valid_inst md (temp_defs f) (Let d k o args) = true ->
+  forall n, In (Tmp n) args -> exists t, In (n,t) (function_temps f) /\ readable_as t (operand_class o k).
+
+Lemma read_register md f pl rc st locals b i rest j m fuel s u eb idx n t r ge k :
   let l := mkLConfig (mkLFrame f st locals None (Exec b (i::rest) j)) [] m fuel in
   let pm := lo_place (layout_of md) f in
   validated md -> plain_module md -> no_dropped_reads md -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   In eb (allocated_blocks pl) -> In (EPlain idx (PInst (FPlain i))) (eb_insts eb) ->
-  In n (inst_uses i) -> In (n,t) (function_temps f) -> (t = W \/ t = L) ->
+  In n (inst_uses i) -> In (n,t) (function_temps f) -> readable_as t k ->
   represents md s l u -> located_operands (layout_of md) l -> nm_find n (rc_reg rc) = Some r ->
-  lookup n (view pm st) = Some (WInt (get_reg S64 (home_register r) u)).
+  value_x ge (view pm st) k (Tmp n) = Some (WInt (get_reg (integer_size k) (home_register r) u)).
 Proof.
-  intros l pm V Plain Keep M P C Block Inst Use Def Kind (_ & p & ctx & ro & Plan & Context & Body) Reads Reg.
+  intros l pm V Plain Keep M P C Block Inst Use Def Compatible (_ & p & ctx & ro & Plan & Context & Body) Reads Reg.
+  assert (Kind : t = W \/ t = L) by (unfold readable_as in Compatible; tauto).
   pose proof (operand_materialized _ _ _ _ _ _ _ _ _ Plain Keep M P C Block Inst Use Def
     ltac:(destruct Kind as [->| ->]; reflexivity)) as Kept.
   pose proof (integer_home _ _ _ _ _ _ _ V M P C Def Kind Kept Reg) as Home.
@@ -73,7 +81,12 @@ Proof.
   pose proof (body_homes _ _ _ _ _ _ _ _ Body n t (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits].
   change (read_temp pm st n t = Some v) in Read. change (pm_home pm n = HReg r) in Home.
   change (encodes m ro (st (HReg r)) (get_reg S64 (home_register r) u)) in Bits.
-  unfold read_temp in Read. destruct Kind as [->| ->]; rewrite Home in Read;
-    destruct (st (HReg r)) as [[z| |]|]; try contradiction; try discriminate;
-    injection Read as <-; rewrite Bits; exact Lookup.
+  rewrite <- Home in Bits. pose proof (integer_read _ _ _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.
+  change (lookup n (view pm st) = Some (WInt (integer_bits t (get_reg S64 (home_register r) u)))) in Lookup.
+  unfold value_x. rewrite Lookup. set (x := regs u (home_register r)).
+  destruct Compatible as [[-> ->]|[-> [->| ->]]].
+  - change (Some (WInt (wrap S32 (wrap S32 (wrap S64 x)))) = Some (WInt (wrap S32 x))).
+    rewrite wrap_wrap, wrap_narrower by (cbn; lia). reflexivity.
+  - exact (f_equal (fun z => Some (WInt z)) (wrap_narrower S32 S64 x ltac:(cbn; lia))).
+  - exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S64 x)).
 Qed.

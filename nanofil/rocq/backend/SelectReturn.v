@@ -84,7 +84,7 @@ Context {rt code} (addrs : addresses rt code) (c : function_call) (lo : layout) 
 Let s := call_machine c.
 
 Lemma return_load rc u e src x (half : bool) :
-  input_word rc s u e src x -> get_reg S64 RBP u = stack s - 8 ->
+  input_word half rc s u e src x -> get_reg S64 RBP u = stack s - 8 ->
   moves addrs c lo l u (rload rc src (if half then W else L) "d")
     (set_reg S64 RDX (wrap (width half) x) u).
 Proof.
@@ -155,7 +155,7 @@ Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b
   rc_framed rc = false -> rc_saves rc = [] -> fn_ret f = RClass k ->
   returns_outside addrs c -> limit s <= stack s ->
   accessible S64 (stack s - 8) u = true -> accessible S64 (stack s) u = true ->
-  input_word rc s u (view pm st) src x ->
+  input_word half rc s u (view pm st) src x ->
   lreachable ge lo (at_inst f st [] b prefix (JRet src) m fuel) (at_inst f st [] b [] (JRet src) m fuel) ->
   implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)))
     (at_inst f st [] b prefix (JRet src) m fuel) u (fun _ _ => False).

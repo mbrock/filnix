@@ -47,6 +47,9 @@ Inductive home : Type :=
     an integer word, and its capability sits in a separate cell. *)
 Inductive cell : Type :=
 | CWord (x : word)
+(** A write of class W defines only the low 32 bits of the home.
+    Single precision floats do not use this representation. *)
+| CNarrow (i : Z)
 | CCap (c : cap).
 
 (** A [store] gives the content of every home of one function
@@ -64,12 +67,17 @@ Record placement : Type := mkPlacement {
 }.
 
 (** Reading a temporary of class `P` joins the integer in its address
-    home with the capability in its lower home. Reading any other
-    temporary returns the word in its home. The read fails when a
-    home holds the wrong kind of cell. *)
+    home with the capability in its lower home. Only a temporary of
+    class W can read a narrow cell, even when a dead temporary of
+    another class shares its home. *)
 Definition read_temp (pm : placement) (st : store) (n : name) (k : class)
   : option word :=
   match k with
+  | W =>
+      match st (pm_home pm n) with
+      | CNarrow i => Some (WInt i)
+      | _ => None
+      end
   | P =>
       match st (pm_home pm n), st (pm_lower pm n) with
       | CWord (WInt a), CCap c => Some (WPtr (mkPtr a c))
@@ -78,7 +86,7 @@ Definition read_temp (pm : placement) (st : store) (n : name) (k : class)
   | _ =>
       match st (pm_home pm n) with
       | CWord x => Some x
-      | CCap _ => None
+      | _ => None
       end
   end.
 

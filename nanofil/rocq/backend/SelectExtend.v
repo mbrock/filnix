@@ -67,7 +67,7 @@ Theorem extend_register md c {rt code} (a : addresses rt code) ge pl rc idx f st
   prepared_insts locs = [] -> ext_op t k = Some (op,suf,to_a) -> nm_find n (rc_reg rc) = Some src -> nm_find d (rc_reg rc) = Some dst ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) -> pm_home pm d = HReg dst ->
   (In dst callee_saved_hregs -> exists off, In (dst,off) (rc_saves rc)) ->
-  lookup n (view pm st) = Some (WInt (get_reg S64 (home_register src) u)) ->
+  value_x ge (view pm st) W (Tmp n) = Some (WInt (get_reg S32 (home_register src) u)) ->
   let i := Let d k (Ext t) [Tmp n] in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
   lines <> [] /\ keeps a (backed c) lines /\ implements md c a ge lo lines
     (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel).
@@ -85,14 +85,10 @@ Proof.
     set (x := wrap (width half) (extension t (get_reg S32 (home_register src) u))).
     assert (Eval : inst_step ge (frame_of lo (mkLFrame f st locals None (Exec b (i::locs ++ rest) j))) m i =
       Some (IContinue (put d (WInt x) (view pm st)) locals m)).
-    { assert (X : value_x ge (view pm st) W (Tmp n) = Some (WInt (get_reg S32 (home_register src) u))).
-      { unfold value_x. rewrite Input.
-        transitivity (Some (WInt (wrap S32 (get_reg S64 (home_register src) u)))); [reflexivity|].
-        unfold get_reg. rewrite wrap_narrower by (cbn; lia). reflexivity. }
-      unfold i,k,pm in *. destruct half; cbn -[value_x view lo_place] in X |- *; rewrite X; reflexivity. }
+    { unfold i,k,pm in *. destruct half; cbn -[value_x view lo_place] in Input |- *; rewrite Input; reflexivity. }
     destruct (write_result md c ge f pl rc st locals cs b locs rest j m fuel d k (Ext t) [Tmp n] u u dst x Skip Plan Context
       ltac:(destruct half; auto) Member Unique Home Saved Rep eq_refl (fun _ _ H => H)
-      (wrap_wider (width half) S64 _ ltac:(destruct half; cbn; lia)) Eval) as (next & Path & End).
+      ltac:(unfold k, x; destruct half; apply wrap_wrap) Eval) as (next & Path & End).
     exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
 Qed.
 

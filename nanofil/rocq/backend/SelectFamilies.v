@@ -383,8 +383,7 @@ Proof.
   destruct (prologue md c a ge i f pl rc b bs st [] (-1) (start os x) [save_thread]
     _ FileReady F Spec P R List Blocks ltac:(rewrite Bounds,Size; reflexivity) ltac:(lia)
     ltac:(rewrite Size; reflexivity) Saved Lines
-    ltac:(intros world' _ _ _ d r v H; rewrite Params in H; contradiction)
-    ltac:(intros world' u Init Mem Caller _ _ Open; rewrite Bounds in Caller;
+    ltac:(intros world' u Init Mem Caller _ Open; rewrite Bounds in Caller;
       unfold lo,layout_of in Pm;
       rewrite Pm; exact (install_thread rt c rc world' _ st Leaf Temps Seed Init Caller u Open)))
     as (Label & _ & Steps). rewrite Lines in Steps.
@@ -469,11 +468,10 @@ Lemma input_at x c st locals b rest j m fuel u (half : bool) src :
     slot_ok (context x) (call_machine c) u d) ->
   (forall n, src = Tmp n -> In n (next_uses (lf_at (lc_frame l)))) ->
   represents md (call_machine c) l u -> located_operands lo l ->
-  exists z, input_word (context x) (call_machine c) u (view (lo_place lo (fn x)) st) src z /\
-    (forall n, src = Tmp n -> wrap (width half) z = z).
+  exists z, input_word half (context x) (call_machine c) u (view (lo_place lo (fn x)) st) src z.
 Proof.
   intros l k X Input Slot Use (_ & pl & rc & ro & Plan & Ctx & Body) Reads.
-  destruct src as [n|z|]; [|exists z; split; [reflexivity|intros; discriminate]|discriminate].
+  destruct src as [n|z|]; [|exists z; reflexivity|discriminate].
   destruct (item_facts _ _ X) as (_ & _ & P & R & _).
   change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in Plan. rewrite P in Plan. injection Plan as <-.
   change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some rc) in Ctx.
@@ -488,19 +486,18 @@ Proof.
   change (located_operands lo (at_inst (fn x) st locals b rest j m fuel)) in Reads.
   assert (At : lo_place lo (fn x) = placement_of x) by exact Pm.
   specialize (Reads n k (Use n eq_refl)). cbn [at_inst lc_frame lf_fn lf_store] in Reads. rewrite At in Reads |- *.
-  destruct (Reads Member) as (v & Lookup & Read & Canon).
+  destruct (Reads Member) as (v & Lookup & Read & _).
   pose proof (body_homes _ _ _ _ _ _ _ _ Body) as Homes.
   cbn [l at_inst lc_frame lf_fn lf_store] in Homes. rewrite Pm in Homes.
   specialize (Homes n k _ Member (or_introl eq_refl)).
-  assert (Word : st (pm_home (placement_of x) n) = CWord v).
-  { destruct half; cbn [k read_temp] in Read; destruct (st _) as [word|]; congruence. }
-  rewrite Word in Homes. destruct (pm_home _ _) as [r|d|] eqn:Home; try discriminate;
-    destruct v as [z| |]; try solve [cbn [encodes] in Homes; tauto]; exists z; split.
-  - split; [exact Lookup|]. rewrite (reg_at _ _ _ Home). symmetry. exact (proj2 Homes).
-  - intros. destruct half; now injection Canon.
-  - split; [exact Lookup|]. destruct (spill_at _ _ _ Home) as [No Place]. rewrite No.
-    exists d. split; [exact Place|]. split; [exact (Slot n d eq_refl Member Home)|]. symmetry. tauto.
-  - intros. destruct half; now injection Canon.
+  assert (Kind : k = W \/ k = L) by (unfold k; destruct half; auto).
+  pose proof (fun z => integer_read _ _ m ro _ _ _ z Kind Read) as Decode.
+  destruct (pm_home _ _) as [r|d|] eqn:Home; try discriminate.
+  - specialize (Decode (get_reg S64 (home_register r) u) (proj2 Homes)). subst v.
+    eexists. split; [exact Lookup|]. now rewrite (reg_at _ _ _ Home).
+  - specialize (Decode (contents (call_machine c) u d) (proj2 (proj2 (proj2 Homes)))). subst v.
+    eexists. split; [exact Lookup|]. destruct (spill_at _ _ _ Home) as [No Place]. rewrite No.
+    exists d. split; [exact Place|]. split; [exact (Slot n d eq_refl Member Home)|reflexivity].
 Qed.
 
 Lemma stop_segment c l u x : In x (items md) -> resumes os x = [] -> emitted x <> [] ->
@@ -577,7 +574,7 @@ Proof.
         split; [exact Neg|]. split; [exact Start|eapply rt_trans; [exact Reach|exact Skip]]. }
       destruct (input_at x c st [] (b_label b) [] (JRet src) m fuel u half src X
         ltac:(unfold word_input; now rewrite Input) ltac:(intros v d Eq _ Home; subst src; unfold register_input in Input; rewrite Home in Input; discriminate)
-        ltac:(intros v ->; now left) State (Typed _ _ Ready Live)) as (z & Value & _).
+        ltac:(intros v ->; now left) State (Typed _ _ Ready Live)) as [z Value].
       exact (scalar_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u src z half xs
         (ex_intro _ _ (conj P R)) Frame Saves RetType Outside ltac:(rewrite Machine; lia)
         (Access (-8) ltac:(lia)) RA Value Skip).
@@ -770,8 +767,8 @@ Proof.
   specialize (Reads p P (or_introl eq_refl)). cbn [curr at_inst lc_frame lf_fn lf_store] in Reads. rewrite Pm in Reads.
   destruct (Reads PI) as (v & _ & Read & _).
   assert (Ptr : exists addr cap, v = WPtr (mkPtr addr cap)).
-  { unfold read_temp in Read. destruct (st (pm_home _ _)) as [[addr| |]|]; try discriminate.
-    destruct (st (pm_lower _ _)) as [|cap]; [discriminate|]. injection Read as <-. now exists addr,cap. }
+  { unfold read_temp in Read. destruct (st (pm_home _ _)) as [[addr| |]| |]; try discriminate.
+    destruct (st (pm_lower _ _)) as [| |cap]; try discriminate. injection Read as <-. now exists addr,cap. }
   destruct Ptr as (addr & cap & ->).
   refine (SelectFlight.immediate_flight md c a ge (lowered x) (context x) idx (fn x) st locals b rest j m fuel
     p d delta iv src dst from dest addr cap u Plan Ctx _ _ _ _ (reg_at _ _ _ Home) _ Dst _ SlotP _ SlotD _ _ _ Imm NZ).
@@ -807,7 +804,7 @@ Proof.
   destruct (temp_at _ _ _ X Dest) as [DI DK].
   destruct (input_at x c st locals b (Let d (if half then W else L) Copy [src] :: rest) j m fuel u half src X Input
     (fun t off _ InT Home => free_slot _ _ _ _ _ _ _ _ X Current InT (or_introl (eq_sym Home)))
-    ltac:(intros v ->; now left) State Reads) as (z & Value & _).
+    ltac:(intros v ->; now left) State Reads) as [z Value].
   assert (Out : output_home (placement_of x) (context x) (call_machine c) u d).
   { apply orb_true_iff in Write as [Reg|Slot].
     - now destruct (dest_reg x d (call_machine c) u Reg) as (? & _ & Out).
@@ -981,7 +978,7 @@ Proof.
   destruct (input_at x c st locals (eb_label eb) [] (JBranch src t f) m fuel u true src X Input
     (fun v off _ InT Home => free_slot _ _ _ _ _ _ _ _ X Inv InT (or_introl (eq_sym Home)))
     ltac:(intros v ->; now left) State (Typed c _ Ready ltac:(exists z,init,first; split; [exact Zneg|];
-      split; [exact Start|eapply rt_trans; eassumption]))) as (value & Word & _).
+      split; [exact Start|eapply rt_trans; eassumption]))) as [value Word].
   pose proof (direct_branch md c a ge lo (context x) (fn x) st locals (eb_label eb) xs t f
     (following (lowered x) n) m fuel u src value Skip T F (ex_intro _ jt LabelT) (ex_intro _ jf LabelF) Word Map State) as Impl.
   assert (Code : emitted x = rejump_lines (context x) (eb_label eb) (following (lowered x) n)
@@ -1082,7 +1079,9 @@ Proof.
     assert (Input : word_input x cls (Tmp src) = true) by (unfold word_input,register_input; now rewrite From,S).
     destruct (input_at x c st locals (b_label b) (i :: locs ++ rest) (b_jump b) m fuel u half (Tmp src) X Input
       ltac:(intros t off Eq _ Home; injection Eq as Eq; subst t; congruence)
-      ltac:(intros t Eq; injection Eq as Eq; subst t; now left) State Reads) as (z & [Lookup _] & _).
+      ltac:(intros t Eq; injection Eq as Eq; subst t; now left) State Reads) as [raw [Lookup _]].
+    set (z := integer_bits cls raw).
+    change (lookup src (view (lo_place lo (fn x)) st) = Some (WInt z)) in Lookup.
     rewrite <- Pm in DI,DK,SI,Dst,From. destruct (Reads src cls (or_introl eq_refl) SI) as (v & Value & Read & Canon).
     change (lookup src (view (lo_place lo (fn x)) st) = Some v) in Value. rewrite Lookup in Value. injection Value as <-.
     assert (Steps : lreachable ge lo here last).

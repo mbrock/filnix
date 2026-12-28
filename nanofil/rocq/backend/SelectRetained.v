@@ -72,7 +72,7 @@ Proof.
   specialize (Load n k x Member Found). exfalso. destruct At as [-> | [-> ->]].
   - destruct k; cbn [read_temp] in Load; rewrite Cell in Load; discriminate.
   - cbn [read_temp] in Load. rewrite Cell in Load.
-    destruct (st (pm_home pm n)) as [[a| |]|]; try discriminate.
+    destruct (st (pm_home pm n)) as [[a| |]| |]; try discriminate.
     injection Load as <-. exact (Missing _ _ Found eq_refl).
 Qed.
 
@@ -96,8 +96,8 @@ Proof.
     eapply heap_outside; [exact Heap|exact Map|]. intros x Inside. eapply proj1. apply Change.
     intro Range. apply Inside. apply Apart. unfold reserved. lia.
   - intros lf [<-|[]] n p Need Read. cbn [lc_frame lf_fn lf_store placed lc_mem] in *.
-    unfold read_temp in Read. destruct (st (pm_home (lo_place (layout_of md) (fr_fn fr)) n)) as [[a| |]|]; try discriminate.
-    destruct (st (pm_lower (lo_place (layout_of md) (fr_fn fr)) n)) as [|cap] eqn:Cell; [discriminate|]. injection Read as <-.
+    unfold read_temp in Read. destruct (st (pm_home (lo_place (layout_of md) (fr_fn fr)) n)) as [[a| |]| |]; try discriminate.
+    destruct (st (pm_lower (lo_place (layout_of md) (fr_fn fr)) n)) as [| |cap] eqn:Cell; try discriminate. injection Read as <-.
     cbn [ptr_cap]. destruct (initial_roots _ _ _ Ready) as (_ & _ & K & ro & _ & _ & Args & _).
     assert (Fn : fr_fn fr = call_function c).
     { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|].

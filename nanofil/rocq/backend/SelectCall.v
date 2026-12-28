@@ -150,7 +150,7 @@ Qed.
 
 Theorem one_argument pc rc d private name dst u l next e src x (half : bool) :
   let k := if half then W else L in let v := set_reg S64 RDX (wrap (width half) x) u in
-  input_word rc s u e src x -> slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
+  input_word half rc s u e src x -> slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
   frame rc s u -> 0 <= at_slot s d -> limit s - 16 <= at_slot s d -> 8 <= d ->
   accessible S64 (at_slot s d) u = true -> label_pc code name = Some dst ->
   let resume := continuation private (S pc) in
@@ -255,7 +255,7 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
   let saved := mkLFrame f st locals None (Exec b rest j) in let callers := (saved,mkPending res None)::cs in
   let resume := continuation private (S pc) in
   chain md outer cs s u links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  body (lo_place lo f) rc s m ro (arrays_of s) st u -> input_word rc s u (view (lo_place lo f) st) src x ->
+  body (lo_place lo f) rc s m ro (arrays_of s) st u -> input_word half rc s u (view (lo_place lo f) st) src x ->
   find_fn ge name = Some (Defined g) -> fn_params g = [(k,param)] -> fn_blocks g = first::bs -> variadic_func g = false ->
   loaded (lo_place lo g) (put param (WInt y) []) init ->
   slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
@@ -429,7 +429,7 @@ Theorem bind_register md c ge v parent links pl rc ro
 Proof.
   intros sy lo pm half k l Chain Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved.
   set (x := get_reg (width half) RDX v).
-  destruct (replace_cell (refresh (lf_store lf) v) (HReg r) (CWord (WInt x))) as (st' & Other & Cell).
+  destruct (replace_cell (refresh (lf_store lf) v) (HReg r) (integer_cell k x)) as (st' & Other & Cell).
   exists st'. split.
   - eapply bind_result with (v:=v) (y:=x); [exact Ret|exact Value|exact Free| |exact Member|exact Unique| |].
     + transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))).
@@ -442,7 +442,7 @@ Proof.
     assert (Active : active md parent (mkLConfig (with_store lf st') cs m' fuel) u).
     { exists pl,rc,ro. split; [exact Plan|]. split; [exact Ctx|].
       refine (register_write pm rc parent m' ro _ _ (tested h v) st' r x (flags_body _ _ _ _ _ _ _ _ _ _ Body) Other _ Saved).
-      rewrite Cell. change (wrap S64 x = x). unfold x,get_reg. apply wrap_wider. destruct half; cbn; lia. }
+      rewrite Cell. apply integer_write. unfold k,x,get_reg. destruct half; apply wrap_wrap. }
     destruct cs as [|hd tl].
     + inversion Chain; subst. now split.
     + exists parent,links. split; [eapply chain_bytes; [exact Chain|reflexivity]|exact Active].
@@ -465,7 +465,7 @@ Theorem return_scalar md outer {rt code} (a : addresses rt code) c ge lo pc resu
   let s := call_machine c in let k := if half then W else L in let pm := lo_place lo f in
   let l := mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   chain md outer ((lf,pd)::cs) s u links -> frame rc s u -> rc_framed rc = false -> rc_saves rc = [] ->
-  fn_ret f = RClass k -> input_word rc s u (view pm st) src x -> limit s <= stack s ->
+  fn_ret f = RClass k -> input_word half rc s u (view pm st) src x -> limit s <= stack s ->
   accessible S64 (stack s - 8) u = true -> accessible S64 (stack s) u = true ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
   (forall v, chain md outer ((lf,pd)::cs) s v links /\ bytes v = bytes u /\ mapped v = mapped u /\ get_reg S64 RAX v = 0 /\
@@ -530,7 +530,7 @@ Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resum
   let pm := lo_place lo (lf_fn lf) in let half := temp_is_w caller d in let k := if half then W else L in
   let pd := mkPending (CResult d k) None in
   chain md (call_machine outer) ((lf,pd)::cs) s u links -> frame rc s u -> rc_framed rc = false -> rc_saves rc = [] ->
-  fn_ret f = RClass k -> input_word rc s u (view (lo_place lo f) st) src x -> limit s <= stack s ->
+  fn_ret f = RClass k -> input_word half rc s u (view (lo_place lo f) st) src x -> limit s <= stack s ->
   accessible S64 (stack s - 8) u = true -> accessible S64 (stack s) u = true ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
   wrap S64 (stack s + 8) = get_reg S64 RBP s - depth caller ->

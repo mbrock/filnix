@@ -159,7 +159,7 @@ Proof.
   assert (Input : lookup p (view pm st) = Some (WPtr (mkPtr x cap))).
   { apply LocatedLive.view_read; [exact (in_map fst _ _ PIn)|]. intros k InT. now rewrite (PK k InT). }
   unfold read_temp in Read. rewrite Home, Lower in Read.
-  destruct (st (HReg src)) as [[y| |]|] eqn:Bits; try discriminate.
+  destruct (st (HReg src)) as [[y| |]| |] eqn:Bits; try discriminate.
   destruct (st (HSlot from)) eqn:Root; try discriminate. injection Read as -> ->.
   set (before := at_inst f st locals b (i::rest) j m fuel).
   assert (Lines : reinst_lines rc b (EPlain idx (PInst (FPlain i))) =

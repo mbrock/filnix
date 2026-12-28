@@ -359,7 +359,7 @@ Lemma incompatible_reads st :
   let pm := function_placement (module_symbols [IFunc collision]) collision in
   read_temp pm st (TAtom "c") W = Some (WInt 1) ->
   read_temp pm st (TAtom "b") L <> Some (WInt 42).
-Proof. vm_compute. congruence. Qed.
+Proof. vm_compute. destruct (st (HReg HR10)); discriminate. Qed.
 
 Example sum_collision :
   homes sum_branch = [in_reg "a" HR11; in_reg "c" HR10; in_reg "b" HR10;

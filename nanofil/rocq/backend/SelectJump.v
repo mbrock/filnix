@@ -151,7 +151,7 @@ Theorem direct_branch md c {rt code} (addrs : addresses rt code) ge lo rc f st l
   redge_moves rc b t "t" = [] -> redge_moves rc b other "f" = [] ->
   (exists j, label_pc code (edge_name rc t) = Some j) ->
   (exists j, label_pc code (edge_name rc other) = Some j) ->
-  input_word rc (call_machine c) u (view (lo_place lo f) st) src x ->
+  input_word true rc (call_machine c) u (view (lo_place lo f) st) src x ->
   let zero := wrap S32 x =? 0 in let j := JBranch src t other in
   implements md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump j)))
     (at_inst f st locals b xs j m fuel) u

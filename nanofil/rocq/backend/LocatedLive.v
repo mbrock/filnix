@@ -648,7 +648,7 @@ Qed.
 Lemma lower_read pm st n a c : read_temp pm st n P = Some (WPtr (mkPtr a c)) ->
   st (pm_lower pm n) = CCap c.
 Proof.
-  simpl. destruct (st (pm_home pm n)) as [[]|], (st (pm_lower pm n)); congruence.
+  simpl. destruct (st (pm_home pm n)) as [[]| |], (st (pm_lower pm n)); congruence.
 Qed.
 
 Lemma cell_dec (x y : cell) : {x = y} + {x <> y}.
