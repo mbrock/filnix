@@ -55,7 +55,10 @@ permissions:
 
 concurrency:
   group: nanofil-backend-${{ github.ref }}-${{ github.event_name == 'push' && 'quick' || 'full' }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  # A push every few minutes cancelled every run before it finished, so
+  # main had no completed backend result. A newer push now waits for the
+  # running check and replaces only the one still queued.
+  cancel-in-progress: false
 
 jobs:
   backend:
