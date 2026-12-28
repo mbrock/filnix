@@ -103,7 +103,7 @@ Inductive invariant : function_call -> lconfig -> machine -> Prop :=
 Lemma constant_step w u : returns_outside a (call w) -> caller (bounds spec) w ->
   represents md (initial w) (returning (objects w)) u -> backed (call w) u ->
   segment FileCall.owned FileCall.result a hs ge lo (SelectDriver.cuts outputs md)
-    (SelectDriver.rep outputs md invariant) (call w) false (returning (objects w)) 12 u.
+    (SelectDriver.rep outputs md (fun c l _ => invariant c l)) (call w) false (returning (objects w)) 12 u.
 Proof.
   intros Ready (_ & _ & Room & _ & _ & Map) State M.
   change (limit (initial w) < stack (initial w) - 56 + 16) in Room.
@@ -127,7 +127,8 @@ Proof.
   - intros dst l v j _ [].
 Qed.
 
-Lemma gate_family : family_sound constants FileCall.ready FileCall.owned FileCall.result md outputs a hs ge invariant.
+Lemma gate_family : family_sound constants FileCall.ready FileCall.owned FileCall.result md outputs a hs ge
+  (fun c l _ => invariant c l).
 Proof.
   constructor.
   - intros [name fn args m s] pc [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _] Outside At.
@@ -217,7 +218,7 @@ Proof.
   rewrite Context in R. now injection R as <-.
 Qed.
 
-Definition loop_inv c l u := call_function c = spin /\ SelectSegmentsExample.invariant (call_machine c) l u.
+Definition loop_inv c l (_ : nat) u := call_function c = spin /\ SelectSegmentsExample.invariant (call_machine c) l u.
 
 Lemma loop_site m fuel prev pc : pc = 12%nat \/ pc = 13%nat ->
   SelectDriver.site spin_outputs program (jump2 1) (looping m fuel prev) pc.

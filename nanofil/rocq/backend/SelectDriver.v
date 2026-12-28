@@ -17,6 +17,7 @@ Local Open Scope nat_scope.
     the emitter can omit a jump to that label. *)
 Inductive part :=
 | Entry
+| PrivateEntry
 | Instruction (ordinal : nat) (block_code : eblock) (offset : nat) (op : einst)
 | Terminator (ordinal : nat) (block_code : eblock).
 
@@ -32,7 +33,8 @@ Fixpoint numbered {A B : Type} (emit : nat -> A -> list B) n xs :=
 
 Definition function_items i f p r :=
   let make := Item i f p r in
-  make Entry :: numbered (fun n eb =>
+  make Entry :: (if has_private_entry (entry_plan f p) then [make PrivateEntry] else []) ++
+  numbered (fun n eb =>
     numbered (fun k op => [make (Instruction n eb k op)]) 0 (eb_insts eb) ++
     [make (Terminator n eb)]) 0 (allocated_blocks p).
 
@@ -69,21 +71,45 @@ Qed.
 Section Listing.
 Context (outputs : list (list (list line))).
 
+(** A direct call to a local function skips the public argument moves.
+    The private label immediately precedes the ordinary frame setup. *)
+Definition shim f p r :=
+  let ep := entry_plan f p in
+  if has_private_entry ep then
+    let '(ls, _, _) := typed_locations (pl_incoming ep) (pl_return ep) in
+    private_shim_acc (pl_incoming ep) ls [] ++ [label (private_label (cx_name (rc_cx r)))]
+  else [].
+
 Definition start x :=
   let i := index x in let f := fn x in let p := lowered x in let r := context x in
   let body := fun n eb prefix => S (List.length (before_block outputs i f p r n)) +
     List.length (flat_map (reinst_lines r (eb_label eb)) prefix) in
   match action x with
   | Entry => List.length (output_lines (firstn i outputs) ++ symbol_lines (entry_plan f p) (rc_cx r))
+  | PrivateEntry => List.length (output_lines (firstn i outputs) ++ symbol_lines (entry_plan f p) (rc_cx r) ++ shim f p r)
   | Instruction n eb k _ => body n eb (firstn k (eb_insts eb))
   | Terminator n eb => body n eb (eb_insts eb)
   end.
 
+Lemma private_target i f p r : listing outputs i f p r ->
+  Amd64Labels.unique_labels (output_lines outputs) = true -> has_private_entry (entry_plan f p) = true ->
+  label_pc (output_lines outputs) (private_label (cx_name (rc_cx r))) =
+    Some (start (Item i f p r PrivateEntry)).
+Proof.
+  intros [tail File] Unique Private. unfold head, allocated_head in File.
+  cbn [start index fn lowered context action]. unfold shim. cbn zeta in File |- *.
+  rewrite Private in File |- *.
+  destruct (typed_locations _ _) as [[ls n] m]. rewrite <- !app_assoc in File.
+  rewrite !app_assoc, length_app. cbn [List.length]. rewrite Nat.add_1_r.
+  eapply label_pc_at; [exact Unique|]. rewrite <- !app_assoc. exact File.
+Qed.
+
 Definition emitted x :=
   let r := context x in
+  let ep := entry_plan (fn x) (lowered x) in
   match action x with
-  | Entry => skipn (List.length (symbol_lines (entry_plan (fn x) (lowered x)) (rc_cx r)))
-      (allocated_head (fn x) (lowered x) r)
+  | Entry => if has_private_entry ep then shim (fn x) (lowered x) r else rentry_lines r ep
+  | PrivateEntry => rentry_lines r ep
   | Instruction _ eb _ op => reinst_lines r (eb_label eb) op
   | Terminator n eb => rejump_lines r (eb_label eb) (following (lowered x) n) (eb_jump eb)
   end.
@@ -103,8 +129,8 @@ Definition cuts md pc := existsb (fun x => existsb (Nat.eqb pc) (start x :: resu
 Definition matches x pt pc :=
   let pos := position outputs (index x) (fn x) (lowered x) (context x) pt in
   match action x, pt with
-  | Entry, Enter name None => pc = start x /\ exists b bs, fn_blocks (fn x) = b :: bs /\ b_label b = name
-  | Entry, _ | _, Snapshot _ _ => False
+  | (Entry | PrivateEntry), Enter name None => pc = start x /\ exists b bs, fn_blocks (fn x) = b :: bs /\ b_label b = name
+  | (Entry | PrivateEntry), _ | _, Snapshot _ _ => False
   | _, Enter _ None => False
   | _, Enter _ (Some _) => (pc = start x \/ S pc = start x) /\ pos (start x) []
   | _, Exec _ _ _ => (pc = start x /\ pos pc (emitted x)) \/
@@ -115,8 +141,11 @@ Definition site md x l pc := In x (items md) /\ lf_fn (lc_frame l) = fn x /\
   listing outputs (index x) (fn x) (lowered x) (context x) /\
   matches x (lf_at (lc_frame l)) pc.
 
-Definition rep md (inv : function_call -> lconfig -> machine -> Prop) c l pc u :=
-  (exists x, site md x l pc) /\ inv c l u.
+(** The located return has already run when the caller resumes. At
+    that address the result may still be in RDX. At the next item the
+    same located configuration needs the result in its assigned home. *)
+Definition rep md (inv : function_call -> lconfig -> nat -> machine -> Prop) c l pc u :=
+  (exists x, site md x l pc) /\ inv c l pc u.
 End Listing.
 
 (** ## From coverage to selection
@@ -133,13 +162,13 @@ Context (family : plan_item -> bool) (honest : linkage -> Prop)
 Definition layout_of md := allocated_layout (Abi.module_symbols md).
 
 Record family_sound md outputs {rt} (a : addresses rt (output_lines outputs)) hs ge
-    (inv : function_call -> lconfig -> machine -> Prop) : Prop := {
+    (inv : function_call -> lconfig -> nat -> machine -> Prop) : Prop := {
   seed : forall c pc, ready md c -> returns_outside a c -> label_pc (output_lines outputs) (call_label c) = Some pc ->
     exists fr st fuel, call_frame (call_function c) (call_arguments c) = Some fr /\ (fuel < 0)%Z /\
       loaded (lo_place (layout_of md) (call_function c)) (fr_env fr) st /\ cuts outputs md pc = true /\
       rep outputs md inv c (mkLConfig (placed fr st) [] (call_memory c) fuel) pc (call_machine c);
   run_item : forall x c l pc u, family x = true -> site outputs md x l pc -> cuts outputs md pc = true ->
-    inv c l u -> segment owned result a hs ge (layout_of md) (cuts outputs md) (rep outputs md inv) c false l pc u
+    inv c l pc u -> segment owned result a hs ge (layout_of md) (cuts outputs md) (rep outputs md inv) c false l pc u
 }.
 
 Definition covered md := plain_module md /\ no_dropped_reads md /\ all_in_family family md = true.
