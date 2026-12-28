@@ -1747,8 +1747,12 @@ in
   ])
 
   (for pkgs.openssh [
-    (pin "10.6p2" "sha256-muRIcgkM8vBrPPn/FH5/FvMJZxNAdj7S+ZJIOYrinVs=")
-    (patch ./ports/patch/openssh-10.6p2.patch)
+    (pin "10.7p1" "sha256-FvkQB64LlzC6+qLV8uzwheA+gV0sQoPDJbS/uyDRJGA=")
+    (skipPatch "openssh-auth-passwd-include-stdlib.patch") # Upstream in 10.7p1.
+    # The old GSSAPI key exchange extension conflicts with 10.7's monitor
+    # checks. Keep upstream GSSAPI authentication and omit that extension.
+    # The 10.7p1 tarball still says p2 in version.h. Fix both version banners.
+    (patch ./ports/patch/openssh-10.7p1.patch)
     (skipCheck "let's see")
     # preCheck preloads libredirect, whose dlsym(RTLD_NEXT, ...) interposition
     # cannot work under Fil-C; referencing it would still build it.
