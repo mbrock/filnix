@@ -899,4 +899,7 @@ Amd64CopyGuard.v
 Amd64CopyGraph.v
 Amd64CopyCertificate.v
 Amd64CopyTests.v
+Amd64CopyIRStep.v
+Amd64CopyIRCount.v
+Amd64CopyIR.v
 Extract.v
