@@ -1008,4 +1008,5 @@ Amd64EmitSaves.v
 Amd64EmitHeader.v
 Amd64EmitInitialize.v
 Amd64WordIncoming.v
+Amd64EmitRestore.v
 Extract.v
