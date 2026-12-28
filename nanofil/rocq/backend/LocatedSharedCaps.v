@@ -119,39 +119,44 @@ Proof.
   - unfold same_cap. rewrite Keep, (Keep q) by auto. apply Old; [split; eauto|destruct Live; tauto].
 Qed.
 
-(** With no suspended caller, a jump can continue only along one of
-    its outgoing edges. The edge changes no bindings. *)
-Lemma jump_edge ge c l j c' : c_callers c = [] -> jump_step ge c l j = Next c' ->
-  exists t, In t (Validate.jump_targets j) /\
-    c' = continue_at c (with_point (c_frame c) (Enter (edge_label t) (Some l))) (c_mem c) (c_fuel c).
+(** A suspended frame already points past the call. We record what
+    holds there once the return binds its results, for every outcome
+    that the caller accepts. *)
+Definition active_history md f pt e := In (IFunc f) md /\
+  exists D, ready f D pt /\ history f D e.
+
+Definition resumes md (fp : Semantics.frame * pending) :=
+  let fr := fst fp in forall o e, returned_env (pd_res (snd fp)) o (fr_env fr) = Some e ->
+    active_history md (fr_fn fr) (fr_at fr) e.
+
+Definition tracked md c := Forall (resumes md) (c_callers c) /\
+  active_history md (fr_fn (c_frame c)) (fr_at (c_frame c)) (fr_env (c_frame c)).
+
+Lemma entry_history md g xs fr : valid md = Some true -> plain_module md ->
+  In (IFunc g) md -> call_frame g xs = Some fr -> active_history md (fr_fn fr) (fr_at fr) (fr_env fr).
 Proof.
-  intros Empty H.
-  assert (Edge : forall t, In t (Validate.jump_targets j) -> edge_step c l t = Next c' ->
-    exists t, In t (Validate.jump_targets j) /\
-      c' = continue_at c (with_point (c_frame c) (Enter (edge_label t) (Some l))) (c_mem c) (c_fuel c)).
-  { intros t T E. exists t. split; auto. unfold edge_step in E.
-    destruct t, (fr_doomed (c_frame c)); congruence. }
-  unfold jump_step, return_step in H. rewrite Empty in H.
-  destruct j, (fr_doomed (c_frame c)); try discriminate;
-    repeat match type of H with
-    | context [if ?v then _ else _] => destruct v
-    | context [match ?v with _ => _ end] => destruct v
-    end; try discriminate.
-  all: eapply Edge; [|exact H]; simpl; auto.
+  intros V Plain M Frame. pose proof (Plain g M) as P.
+  apply andb_true_iff in P as [Va _]. apply negb_true_iff in Va.
+  unfold call_frame in Frame. destruct (Nat.ltb _ _); [discriminate|].
+  destruct (fn_blocks g) as [|b bs] eqn:B; [discriminate|]. rewrite Va in Frame. injection Frame as <-.
+  cbn [fr_fn fr_at]. split; [exact M|]. exists (fun n => In n (map snd (fn_params g))).
+  split; [eapply at_start; [exact V|exact M|exact B|intros; now apply in_map|congruence]|].
+  intros d q [_ (op & args & Only)] N. apply in_map_iff in N as (p & <- & I).
+  assert (In (snd p,DParam) (all_defs g)) as A by
+    (apply in_or_app; left; apply in_map_iff; exists p; auto).
+  pose proof (only_def _ _ _ _ Only A). discriminate.
 Qed.
 
-Definition tracked f c := c_callers c = [] /\ fr_fn (c_frame c) = f /\
-  exists D, ready f D (fr_at (c_frame c)) /\ history f D (fr_env (c_frame c)).
-
-Lemma track_step md f ge c c' : valid md = Some true -> In (IFunc f) md ->
-  plain_function f = true -> step_rel ge c c' -> tracked f c -> tracked f c'.
+Lemma track_step md ge c c' : valid md = Some true -> plain_module md -> ge_module ge = md ->
+  step_rel ge c c' -> tracked md c -> tracked md c'.
 Proof.
-  intros V M P Step (Empty & Fn & D & R & Old).
+  intros V PlainModule Module Step (Stack & M & D & R & Old).
+  pose proof (PlainModule _ M) as P. set (f := fr_fn (c_frame c)) in *.
   destruct (fr_at (c_frame c)) as [xs l|l from|l [|i rest] j] eqn:At.
   - inversion R as [xs' a bs A Va Params| |]. unfold plain_function in P. rewrite Va in P. discriminate.
   - inversion Step as [u v H|u q k base H Fresh]; subst u; [subst v|subst c'].
-    + destruct (step_enter _ _ _ _ _ At H) as (b & e & B & Phis & ->). rewrite Fn in B.
-      split; [exact Empty|]. split; [exact Fn|]. exists (extend D (map phi_name (b_phis b))).
+    + destruct (step_enter _ _ _ _ _ At H) as (b & e & B & Phis & ->).
+      split; [exact Stack|]. split; [exact M|]. exists (extend D (map phi_name (b_phis b))).
       split; [exact (route_ready _ _ _ _ _ _ V M R (header _ _ _ _ B))|].
       assert (Other : forall n x, definitions_of f n = [(n,x)] ->
         (forall ph, DPhi ph <> x) -> ~ In n (map phi_name (b_phis b))).
@@ -165,12 +170,14 @@ Proof.
       apply Old; [exact Copy|destruct Live; tauto].
     + exact (False_rect _ (step_enter_fresh _ _ _ _ _ _ At H)).
   - inversion Step as [u v H|u q k base H Fresh]; subst u; [subst v|subst c']; unfold step in H; rewrite At in H.
-    + destruct (jump_edge _ _ _ _ _ Empty H) as (t & T & ->). split; [exact Empty|]. split; [exact Fn|].
-      exists (extend D []). split; [exact (route_ready _ _ _ _ _ _ V M R (branch _ _ _ _ T))|].
-      intros d q Copy [N|[]]. exact (Old _ _ Copy N).
+    + destruct (InterpSingle.I.jump_step_next _ _ _ _ _ H) as [(t & T & ->)|(_ & o & Ret)].
+      * split; [exact Stack|]. split; [exact M|]. exists (extend D []).
+        split; [exact (route_ready _ _ _ _ _ _ V M R (branch _ _ _ _ (InterpSingle.I.taken_target_in _ _ _ _ T)))|].
+        intros d q Copy [N|[]]. exact (Old _ _ Copy N).
+      * destruct (return_step_env _ _ _ Ret) as (caller & pd & cs & out & e & S & Bind & ->).
+        rewrite S in Stack. inversion Stack as [|fp tail Resume Rest]. split; [exact Rest|exact (Resume _ _ Bind)].
     + exfalso. exact (jump_step_not_fresh _ _ _ _ _ _ H).
-  - pose proof (plain_at _ _ _ _ _ _ P R) as Plain.
-    pose proof (route_ready _ _ _ _ _ _ V M R (instr f l i rest j)) as NextR.
+  - pose proof (route_ready _ _ _ _ _ _ V M R (instr f l i rest j)) as NextR.
     assert (Here : exists b, In b (fn_blocks f) /\ In i (b_insts b)).
     { inversion R as [| |b k ins B Reach K Bound S]; subst.
       exists b. split; [exact (proj1 (find_block_in _ _ _ B))|].
@@ -179,8 +186,8 @@ Proof.
       destruct (step_exec_cons _ _ _ _ _ _ _ At H ltac:(discriminate) ltac:(discriminate))
         as (_ & out & od & X & Doom & NextStep);
       pose proof (continued _ _ _ _ _ _ Doom) as Cases.
-    + destruct (inst_next_next _ _ _ _ _ _ _ NextStep) as [(e & ls & m & E & ->)|(g & ys & pd & callee & E & _)].
-      * split; [exact Empty|]. split; [exact Fn|]. eexists. split; [exact NextR|].
+    + destruct (inst_next_next _ _ _ _ _ _ _ NextStep) as [(e & ls & m & E & ->)|(g & ys & pd & callee & E & Frame & ->)].
+      * split; [exact Stack|]. split; [exact M|]. eexists. split; [exact NextR|].
         eapply (history_inst _ _ ge _ (c_mem c) _ _ Old Here).
         -- destruct Cases as [<-|[(o & Bad)|(d & k & op & args & x & -> & Put)]]; try congruence.
            ++ rewrite E in X. eapply inst_step_env; eauto.
@@ -188,34 +195,33 @@ Proof.
         -- intros d op args q ->. destruct Cases as [<-|[(o & Bad)|(? & ? & ? & ? & ? & Bad & _)]]; try congruence.
            rewrite E in X. eauto.
       * destruct Cases as [<-|[(o & Bad)|(? & ? & ? & ? & ? & _ & Bad)]]; try congruence.
-        rewrite E in X. destruct (inst_step_call_pending _ _ _ _ _ _ _ X) as [(cl & args & ->)|(cl & args & ->)]; discriminate.
+        rewrite E in X. split.
+        -- constructor; [|exact Stack]. intros o e Bind. split; [exact M|]. eexists. split; [exact NextR|].
+           eapply (history_inst _ _ ge _ (c_mem c) _ _ Old Here);
+             destruct (inst_step_call_pending _ _ _ _ _ _ _ X) as [(cl & args & ->)|(cl & args & ->)];
+             try solve [intros; discriminate].
+           all: rewrite ?call_defs, ?raw_call_defs; intros n N; exact (returned_env_other _ _ _ _ _ Bind N).
+        -- eapply entry_history; [exact V|exact PlainModule| |exact Frame].
+           rewrite <- Module. exact (proj1 (inst_step_call_shape _ _ _ _ _ _ _ X)).
     + destruct (inst_next_fresh _ _ _ _ _ _ _ _ NextStep) as (h & E & Eq).
       destruct Cases as [<-|[(o & Bad)|(? & ? & ? & ? & ? & _ & Bad)]]; try congruence.
       rewrite E in X. pose proof (inst_step_fresh_env _ _ _ _ _ _ X base) as Keep.
-      rewrite Eq. destruct (h base) as [[e ls] m]. split; [exact Empty|]. split; [exact Fn|].
+      rewrite Eq. destruct (h base) as [[e ls] m]. split; [exact Stack|]. split; [exact M|].
       eexists. split; [exact NextR|]. eapply (history_inst _ _ ge _ (c_mem c) _ _ Old Here Keep).
       destruct (inst_step_fresh_shape _ _ _ _ _ _ X) as [(? & ? & ? & ? & -> & _)|(? & ? & -> & _)]; discriminate.
 Qed.
 
-(** Each environment in [seen] comes from a call with an empty stack.
-    Plain functions never push a caller, so the same function owns every step. *)
+(** Each run starts with an empty stack. Every call starts a new
+    history and every return restores the suspended caller's history. *)
 Theorem seen_history md f pt e : valid md = Some true -> plain_module md -> seen md f pt e ->
   exists D, ready f D pt /\ history f D e.
 Proof.
-  intros V Plain (ge & g & xs & fr & m & fuel & c & _ & M & Frame & Run & <- & <- & <-).
-  assert (Start : tracked g (mkConfig fr [] m fuel)).
-  { pose proof (Plain g M) as P. apply andb_true_iff in P as [Va _]. apply negb_true_iff in Va.
-    unfold call_frame in Frame. destruct (Nat.ltb _ _); [discriminate|].
-    destruct (fn_blocks g) as [|b bs] eqn:B; [discriminate|]. rewrite Va in Frame. injection Frame as <-.
-    split; [reflexivity|]. split; [reflexivity|]. exists (fun n => In n (map snd (fn_params g))).
-    split; [eapply at_start; [exact V|exact M|exact B|intros; now apply in_map|congruence]|].
-    intros d q [_ (op & args & Only)] N. apply in_map_iff in N as (p & <- & I).
-    assert (In (snd p,DParam) (all_defs g)) as A by
-      (apply in_or_app; left; apply in_map_iff; exists p; auto).
-    pose proof (only_def _ _ _ _ Only A). discriminate. }
-  assert (End : tracked g c).
+  intros V Plain (ge & g & xs & fr & m & fuel & c & Module & M & Frame & Run & <- & <- & <-).
+  assert (Start : tracked md (mkConfig fr [] m fuel)).
+  { split; [constructor|exact (entry_history _ _ _ _ V Plain M Frame)]. }
+  assert (End : tracked md c).
   { clear Frame. induction Run; eauto using track_step. }
-  destruct End as (_ & -> & H). exact H.
+  exact (proj2 (proj2 End)).
 Qed.
 
 (** The suffix at the destination determines how far execution has
