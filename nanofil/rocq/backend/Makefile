@@ -199,7 +199,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64EmitWordRun Amd64EmitBuffer Amd64MovesSupport Amd64MovesCertificate \
   Amd64MovesReflect Amd64MovesExact Amd64MovesTests Amd64MovesIR Amd64BufferCaller \
   Amd64EmitWalk Amd64EmitWalkABI Amd64BufferEntry Amd64BufferGuard Amd64BufferExit \
-  Amd64BufferReport Amd64BufferImage Amd64MoveWalk Amd64MovesRun
+  Amd64BufferReport Amd64BufferImage Amd64MoveWalk Amd64MovesRun Amd64EmitAttempts
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
