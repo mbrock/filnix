@@ -57,15 +57,3 @@ Proof.
   intros Use Phi Va Back pt n Need. induction Need; eauto.
   eapply Phi; eauto.
 Qed.
-
-(** The suffix in a ready frame starts at an instruction of its function. *)
-Lemma plain_at f D l i rest j : plain_function f = true ->
-  ready f D (Exec l (i :: rest) j) -> plain_inst i = true.
-Proof.
-  unfold plain_function. intros Plain R. apply andb_true_iff in Plain as [_ Blocks].
-  inversion R as [| |b k ins Find Reach Tail Bound Scope]; subst.
-  apply forallb_forall with (x:=b) in Blocks; [|exact (proj1 (find_block_in _ _ _ Find))].
-  unfold plain_block in Blocks. apply andb_true_iff in Blocks as [Body _].
-  apply andb_true_iff in Body as [_ Body]. apply forallb_forall with (x:=i) in Body; auto.
-  rewrite <- (firstn_skipn k (b_insts b)), Tail. apply in_or_app. right. now left.
-Qed.

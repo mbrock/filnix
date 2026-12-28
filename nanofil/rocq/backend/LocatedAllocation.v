@@ -123,6 +123,7 @@ Definition inst_call (i : inst) : rcall :=
   match i with
   | Let _ _ (Alloc _) _ => RCallAfterReads
   | Let _ P Copy [Global _] => RCallAfterReads
+  | Let _ _ VaArg [_] => RCallAfterReads
   | Let _ _ (RawLoadPointer _ es) _ =>
       if existsb is_atomic_read es then RCallAfterReads else RCallNone
   | Let _ _ (RawCas CasP _) _ => RCallDuringReads
@@ -158,7 +159,7 @@ Definition plain_inst (i : inst) : bool :=
   | Let _ k o args =>
       (forallb plain_value args || match o, k, args with Copy, P, [Global _] => true | _, _, _ => false end) &&
       match o with
-      | VaArgs | VaArg | Setjmp _ => false
+      | Setjmp _ => false
       | _ => true
       end
   | Flight _ _ args lower =>
@@ -185,7 +186,7 @@ Definition plain_block (b : block) : bool :=
   forallb plain_inst (b_insts b) && plain_jump (b_jump b).
 
 Definition plain_function (f : func) : bool :=
-  negb (variadic_func f) && forallb plain_block (fn_blocks f).
+  forallb plain_block (fn_blocks f).
 
 Definition plain_module (md : module) : Prop :=
   forall f, In (IFunc f) md -> plain_function f = true.

@@ -27,7 +27,7 @@ Theorem calls_covered : covers_calls md.
 Proof. exact (calls_from_blocks md V checked_blocks). Qed.
 
 Theorem writes_covered : covers_writes md.
-Proof. exact (writes_from_blocks md V Plain checked_blocks). Qed.
+Proof. exact (writes_from_blocks md V checked_blocks). Qed.
 End Coverage.
 
 (** Two pointers can share a [[capability]] slot on purpose. Overlap

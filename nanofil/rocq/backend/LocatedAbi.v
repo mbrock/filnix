@@ -146,7 +146,7 @@ Proof.
 Qed.
 
 Local Ltac unchanged E :=
-  left; injection E as <-; split; [reflexivity|split; [reflexivity|apply incl_refl]].
+  left; injection E as <-; split; [reflexivity|split; [reflexivity|apply incl_refl || apply incl_nil_l]].
 
 (** Lowering either preserves the scan or emits an empty action list.
     In the latter case the instruction reads no temporary and calls no helper. *)
@@ -206,7 +206,7 @@ Qed.
 Theorem abi_stage md : plain_module md -> no_dropped_reads md -> abi_statement md.
 Proof.
   intros Plain Guard f pl rc fs b fis payload pis (Fun & Plan & Context & Blocks & Site) Fused Lower.
-  specialize (Plain f Fun). apply andb_true_iff in Plain as [_ All].
+  pose proof (Plain f Fun) as All. unfold plain_function in All.
   apply forallb_forall with (x := b) in All; [|exact Site].
   apply andb_true_iff in All as [Body _]. apply andb_true_iff in Body as [_ Insts].
   eapply abi_scan; [|exact Lower].

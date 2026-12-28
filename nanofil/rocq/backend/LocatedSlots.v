@@ -11,7 +11,7 @@ From Backend Require Import OrderNames OrderOperations LivenessNames LivenessCel
 From Backend Require OrderProof CheckGuardProof.
 From Backend Require Import Order Plan Fuse Liveness FrameSlots Abi Layout Regs
   Amd64Layout Amd64Lowering Amd64Survives Amd64StaticUsesLines
-  Amd64AllocatedDestination Amd64AllocatedOffsets Amd64AllocatedOverlap
+  Amd64AllocatedDestination Amd64AllocatedOffsets Amd64AllocatedOverlap Amd64AllocatedDefs Amd64AllocatedFrame
   Amd64AllocatedTouches Amd64AllocatedPoints Amd64AllocatedCoverage
   Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts LocatedGraph
   LocatedStages LocatedFrameDemand LocatedSharedCaps.
@@ -44,20 +44,45 @@ Proof.
   destruct (slot _ _); cbn; congruence.
 Qed.
 
+(** The snapshot is absent from the source definitions, but the frame
+    pass sees it among the parameters. Fusion preserves all those
+    pointer definitions, including the hidden one. *)
+Lemma body_root md sy f pl d : valid md = Some true -> In (IFunc f) md ->
+  lower_function sy f = Some pl -> In (d,P) (function_temps f) ->
+  let fr := pl_frame (entry_plan f pl) in
+  Amd64AllocatedDestination.rooted (fr_roots fr) (fr_aliases fr) d.
+Proof.
+  intros V M L Def. unfold lower_function in L.
+  destruct (fused_blocks _ _) as [bs|] eqn:F; [|discriminate].
+  destruct (signature _ _) in L; [|discriminate]. destruct (return_protocol _) in L; [|discriminate].
+  destruct (Abi.frame_of _ _ _ _) as [[[fr payload] locals]|] eqn:Frame in L; [|discriminate].
+  destruct (all_some _ _) in L; [|discriminate]. destruct (public_object _) in L; [|discriminate].
+  injection L as <-. unfold entry_plan, share_param_lowers.
+  assert (Base : Amd64AllocatedDestination.rooted (fr_roots fr) (fr_aliases fr) d).
+  { refine (Amd64AllocatedDestination.frame_root _ _ _ _ _ _ _ _ _ Frame).
+    pose proof (fused_results_preserved _ (body_params f) _ _ F) as Kept.
+    change (values_of (function_temps f) = values_of (frame_temps (body_params f) bs)) in Kept.
+    assert (In (d,P) (values_of (function_temps f))) as Here by (apply filter_In; now split).
+    rewrite Kept in Here. apply filter_In in Here as [Here _]. split; [exact Here|].
+    intros k I Word. assert (In (d,k) (values_of (frame_temps (body_params f) bs))) as J
+      by (apply filter_In; split; [exact I|cbn [snd]; now rewrite Word]).
+    rewrite <- Kept in J. apply filter_In in J as [J _].
+    exact (unique_class _ _ _ _ (valid_function_temps _ _ V M) J Def). }
+  destruct (shared_flights _); [exact Base|now apply Amd64AllocatedDestination.shared_root].
+Qed.
+
 Lemma root_excludes_payload md f pl rc n d off :
-  valid md = Some true -> In (IFunc f) md -> plain_function f = true ->
+  valid md = Some true -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl ->
   context_selection (module_symbols md) f pl rc -> In (d,P) (function_temps f) ->
   HSlot off = pm_lower (allocated_placement f pl rc) d ->
   HSlot off = pm_home (allocated_placement f pl rc) n -> False.
 Proof.
-  intros V M Plain L C Def Root Addr. apply payload_slot in Addr.
-  apply andb_true_iff in Plain as [Nonvar _]. apply negb_true_iff in Nonvar.
-  unfold function_temps, body_params in Def. rewrite Nonvar in Def.
-  destruct (selected_pointer_root _ _ _ _ _ _ V M L C Def) as [_ (r & Slot & Apart)].
-  cbn [pm_lower allocated_placement] in Root. unfold lower_home in Root.
-  destruct (has_home _ _ _) in Root; [|discriminate]. rewrite Slot in Root.
-  injection Root as ->. exact (Apart n Addr).
+  intros V M L C Def Root Addr. apply payload_slot in Addr. symmetry in Root.
+  apply lower_slot_home in Root as [_ Root]. unfold context_selection in C.
+  destruct (number_func_blocks _ _) as [[[tm cm] ns] count]. destruct C as (rm & _ & Choice).
+  rewrite Choice in Addr, Root. exact (Amd64AllocatedDestination.address_apart _ (rev' ns) cm rm _ _ _
+    (Amd64EmitPools.entry_locals _ _ _ _ V M L) (body_root _ _ _ _ _ V M L Def) Addr Root).
 Qed.
 
 (** Only two payloads need an interval comparison. If both names
@@ -403,6 +428,7 @@ Definition covers_frame_writes md := forall f pl rc bs lin lout dst n d,
   temp_liveness bs = Some (lin,lout) -> coexist f dst n d ->
   let kept := materialized f (allocated_blocks pl) in
   has_home (function_temps f) kept n = true -> has_home (function_temps f) kept d = true ->
+  (variadic_func f = true -> n <> va_snapshot) -> (variadic_func f = true -> d <> va_snapshot) ->
   exists b q, In b bs /\ block_point b d q /\ at_cut lin lout b n q.
 
 Lemma frame_labels ps blocks bs : fused_blocks ps blocks = Some bs ->
@@ -423,6 +449,62 @@ Proof.
   cbn [pm_home allocated_placement]. unfold temp_home. destruct (has_home _ _ _); congruence.
 Qed.
 
+(** The frame pass records the snapshot at both ends of the function.
+    Any other temporary has a definition between those two points, so
+    its range overlaps the snapshot even if neither has an explicit use. *)
+Lemma snapshot_span ps bs lin lout n x : In (P,va_snapshot) ps ->
+  touched n x (touch_log ps bs lin lout) -> spans_point (touch_log ps bs lin lout) va_snapshot x.
+Proof.
+  intros Param (ns & T & _). pose proof (log_order ps bs lin lout) as Order.
+  assert (First : touched va_snapshot 0 (touch_log ps bs lin lout))
+    by (apply parameter_touch; apply in_map_iff; exists (P,va_snapshot); auto).
+  unfold touch_log in *. assert (Seen : existsb (fun p => class_eqb (fst p) P &&
+    name_eqb (snd p) va_snapshot) ps = true) by (apply existsb_exists; exists (P,va_snapshot); now split).
+  rewrite Seen in T, Order, First |- *.
+  set (r := block_touches bs lin lout [] 1 [(TouchPlain (map snd ps),0)]) in *.
+  exists 0, (fst r). split; [exact First|]. split; [exists [va_snapshot]; split; left; reflexivity|].
+  assert (Last : forall t, In t ((TouchPlain [va_snapshot],fst r)::snd r) -> snd t <= fst r).
+  { intros t [<-|I]; [reflexivity|]. inversion Order as [|? ? _ All]. now apply Forall_forall with (x:=t) in All. }
+  split; [|exact (Last _ T)]. destruct T as [Eq|T].
+  - injection Eq as _ E. destruct First as (ys & I & _). rewrite <- E. exact (Last _ I).
+  - assert (Nonneg : forall prev p acc, 0 <= p -> Forall (fun u : touch * Z => 0 <= snd u) acc ->
+        Forall (fun u => 0 <= snd u) (snd (block_touches bs lin lout prev p acc))).
+    { clear -lin lout. induction bs as [|b bs IH]; intros prev p acc Pos Good; [exact Good|].
+      cbn [block_touches]. apply IH; rewrite Amd64AllocatedPoints.advance_insts, Zlength_correct.
+      - lia.
+      - constructor; [cbn; lia|]. constructor; [cbn; lia|].
+        enough (forall ins q ts, 0 <= q -> Forall (fun u : touch * Z => 0 <= snd u) ts ->
+          Forall (fun u => 0 <= snd u) (snd (inst_touches ins q ts))) as H
+          by (apply H; [lia|repeat constructor; auto]).
+        induction ins as [|i ins Step]; intros q ts Q OK; [exact OK|].
+        cbn [inst_touches fold_left fst snd]. apply Step; [lia|repeat constructor; auto]. }
+    exact (proj1 (Forall_forall _ _) (Nonneg [] 1 [(TouchPlain (map snd ps),0)]
+      ltac:(lia) ltac:(constructor; [reflexivity|constructor])) _ T).
+Qed.
+
+Lemma snapshot_overlap f bs lin lout n d : variadic_func f = true ->
+  fused_blocks (fn_params f) (fn_blocks f) = Some bs -> temp_liveness bs = Some (lin,lout) ->
+  (n = va_snapshot \/ d = va_snapshot) -> exists x, overlap f x (fun a => a = n \/ a = d).
+Proof.
+  intros Va F Live Either.
+  assert (Param : In (P,va_snapshot) (body_params f)) by
+    (unfold body_params; rewrite Va; apply in_or_app; right; now left).
+  assert (Both : forall y, exists x, forall rs r, computed_ranges (body_params f) bs = Some rs ->
+    In r rs -> (rg_name r = va_snapshot \/ rg_name r = y) -> rg_start r <= x <= rg_stop r).
+  { intro y. destruct (in_dec decide_name y (map fst (frame_temps (body_params f) bs))) as [Y|Y].
+    - destruct (definition_touch _ _ _ Y) as (x & Point). exists x. intros rs r R I E.
+      eapply ranges_cover_point; [exact Live|exact R|exact I|]. destruct E as [->| ->].
+      + exact (snapshot_span _ _ _ _ _ _ Param (Point lin lout)).
+      + now apply spans_here.
+    - exists 0. intros rs r R I [E|E].
+      + eapply ranges_cover_point; [exact Live|exact R|exact I|]. rewrite E. apply spans_here, parameter_touch.
+        apply in_map_iff. exists (P,va_snapshot). auto.
+      + exfalso. apply Y. rewrite <- E. exact (proj1 (Amd64AllocatedCoverage.range_points _ _ _ _ R I)). }
+  destruct Either as [->| ->]; [destruct (Both d) as [x H]|destruct (Both n) as [x H]].
+  all: exists x; intros fs rs G _ R; rewrite F in G; injection G as <-; split;
+    [exact (ranges_ordered _ _ _ R)|intros r I E; apply (H rs r R I); tauto].
+Qed.
+
 Theorem coexist_overlap md f pl rc dst n d :
   valid md = Some true -> covers_frame_writes md -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl ->
@@ -437,7 +519,13 @@ Proof.
   destruct (temp_liveness bs) as [[lin lout]|] eqn:Live.
   2: { exists 0. intros fs rs F _ Ranges. rewrite Fused in F. injection F as <-.
        unfold temp_ranges in Ranges. rewrite Live in Ranges. discriminate. }
-  destruct (Cover _ _ _ _ _ _ _ _ _ M L C Fused Live Both N D) as (b & q & B & Write & Old).
+  assert (Cases : (variadic_func f = true /\ (n = va_snapshot \/ d = va_snapshot)) \/
+    (variadic_func f = true -> n <> va_snapshot /\ d <> va_snapshot)).
+  { destruct (variadic_func f); [|right; discriminate].
+    destruct (decide_name n va_snapshot), (decide_name d va_snapshot); auto. }
+  destruct Cases as [[Va Hidden]|Ordinary]; [exact (snapshot_overlap _ _ _ _ _ _ Va Fused Live Hidden)|].
+  destruct (Cover _ _ _ _ _ _ _ _ _ M L C Fused Live Both N D
+    (fun Va => proj1 (Ordinary Va)) (fun Va => proj2 (Ordinary Va))) as (b & q & B & Write & Old).
   destruct (facts _ _ V M) as (a & rest & _ & _ & Unique & _).
   rewrite <- (frame_labels _ _ _ Fused) in Unique.
   apply in_split in B as (pre & post & Split).
@@ -460,8 +548,8 @@ Proof.
       (payload_kept _ _ _ _ _ N) (payload_kept _ _ _ _ _ D)) as [x Span].
     pose proof (overlapping_payloads _ _ _ _ _ _ _ _ V M L (slot_context _ _ _ _ C) Span N D) as Eq.
     destruct Both as (? & ? & ? & _ & _ & _ & Old & Def). apply Old. now rewrite Eq.
-  - exfalso. exact (root_excludes_payload _ _ _ _ _ _ _ V M (Plain f M) L (slot_context _ _ _ _ C) J D N).
-  - exfalso. exact (root_excludes_payload _ _ _ _ _ _ _ V M (Plain f M) L (slot_context _ _ _ _ C) K N D).
+  - exfalso. exact (root_excludes_payload _ _ _ _ _ _ _ V M L (slot_context _ _ _ _ C) J D N).
+  - exfalso. exact (root_excludes_payload _ _ _ _ _ _ _ V M L (slot_context _ _ _ _ C) K N D).
   - auto.
 Qed.
 
@@ -725,13 +813,15 @@ Proof.
       exact (fused_demand _ _ _ _ _ _ _ _ _ V Plain Reads (source_here _ J) Fuse K Next).
 Qed.
 
-Lemma needed_in_frame pt n : keep f pl n -> needed f pt n -> frame_follows pt n.
+Lemma needed_in_frame pt n : keep f pl n -> needed f pt n ->
+  (variadic_func f = true -> n <> va_snapshot) -> forall E, ready f E pt -> frame_follows pt n.
 Proof.
-  intros K Need. induction Need as [pt n U|l p b d k pairs n Find Def Src| |D pt dst ds n R Path Need IH Old].
-  - destruct pt as [| |l [|i rest] j]; try contradiction; [now left|left; now left].
+  intros K Need. induction Need as [pt n U|l p b d k pairs n Find Def Src| |D pt dst ds n R Path Need IH Old];
+    intros Ordinary Env Ready.
+  - destruct pt as [| |l [|i rest] j]; try contradiction; now left.
   - intros q pred target E P T Lbl. injection E as <-. eapply predecessor_read; eauto 8.
-  - left. right. reflexivity.
-  - specialize (IH K). destruct Path.
+  - exfalso. exact (Ordinary (cursor_variadic _ _ _ _ _ _ _ Ready) eq_refl).
+  - specialize (IH K Ordinary _ (route_ready _ _ _ _ _ _ V M R Path)). destruct Path.
     + exact I.
     + intros p pred target E P T Lbl. eapply predecessor_read; eauto.
     + right. auto.
@@ -739,13 +829,13 @@ Proof.
 Qed.
 
 Lemma write_cut dst n d : coexist f dst n d -> keep f pl n -> keep f pl d ->
+  (variadic_func f = true -> n <> va_snapshot) -> (variadic_func f = true -> d <> va_snapshot) ->
   exists b q, In b bs /\ block_point b d q /\ at_cut lin lout b n q.
 Proof.
-  intros (Dom & pt & ds & Ready & Path & Need & Old & Def) N D.
-  pose proof (needed_in_frame _ _ N Need) as Next.
+  intros (Dom & pt & ds & Ready & Path & Need & Old & Def) N D OldName NewName.
+  pose proof (needed_in_frame _ _ N Need OldName _ (route_ready _ _ _ _ _ _ V M Ready Path)) as Next.
   destruct Path as [|l from b Find|l i rest j|]; [| | |contradiction].
-  - specialize (Plain f M). apply andb_true_iff in Plain as [No _].
-    apply negb_true_iff in No. inversion Ready; congruence.
+  - destruct Def as [<-|[]]. exfalso. apply NewName; [now inversion Ready|reflexivity].
   - destruct (find_block_in _ _ _ Find) as [I E]. subst l.
     destruct (fused_member _ _ _ F I) as (xs & Fuse & B).
     eexists. exists 0. split; [exact B|]. split; [left; auto|].

@@ -106,7 +106,7 @@ Proof.
   intros Sub Next. assert (Here : In i (b_insts b)) by (apply Sub; now left).
   specialize (IH ltac:(intros x X; apply Sub; now right)).
   rewrite Amd64ProofPrefix.prepared_cons. destruct (Amd64ProofPrefix.location i) eqn:Loc.
-  - destruct i; try discriminate. destruct Next as [[[]|[]]|[Next _]]. now apply IH.
+  - destruct i; try discriminate. destruct Next as [[]|[Next _]]. now apply IH.
   - destruct Next as [Use|[Next Old]].
     + left. exact (prepared_reads _ _ _ _ _ _ _ _ V M (Amd64Lowering.validated_inst _ _ _ _ V M B Here)
         (Reads _ _ _ _ _ _ M L C F B Here) (probe_home _ _ rc _ K) Use).

@@ -15,13 +15,12 @@ Local Open Scope list_scope.
     parameters and the local definitions. The validator reserves its
     name, so the extra entry cannot hide a proof. *)
 Lemma proof_unplaced md f pl rc n r : valid md = Some true -> In (IFunc f) md ->
-  valid_use (temp_defs f) A (Tmp n) = true ->
+  (valid_use (temp_defs f) A (Tmp n) = true \/ valid_use (temp_defs f) F (Tmp n) = true) ->
   pm_home (allocated_placement f pl rc) n <> HReg r.
 Proof.
   intros V Fn Use. cbn [valid_use] in Use.
-  destruct (lookup n (temp_defs f)) as [k|] eqn:Found; [|discriminate].
-  destruct k; try discriminate.
-  assert (Class : lookup n (function_temps f) = Some A).
+  destruct (lookup n (temp_defs f)) as [k|] eqn:Found; [|destruct Use; discriminate].
+  assert (Class : lookup n (function_temps f) = Some k).
   { unfold function_temps, body_params. destruct (variadic_func f); [|exact Found].
     destruct (lookup_some_in _ _ _ _ Found) as (x & Eq & Def).
     apply name_eqb_true in Eq. subst x.
@@ -31,7 +30,7 @@ Proof.
     destruct (name_eqb n FrameSlots.va_snapshot) eqn:Same; [|exact Found].
     apply name_eqb_true in Same. subst n. discriminate. }
   cbn [allocated_placement pm_home]. unfold temp_home, has_home.
-  rewrite Class, andb_false_r. discriminate.
+  rewrite Class. destruct k, Use; try discriminate; rewrite andb_false_r; discriminate.
 Qed.
 
 (** A guarded renewal and a limit check would discard an ordinary
@@ -45,12 +44,12 @@ Proof.
   destruct Kind; [exact Read| | |exact (False_rect _ Keep)|exact (False_rect _ Keep)].
   all: apply andb_true_iff in Typed as [_ Args]; apply andb_true_iff in Args as [_ Uses];
     cbn [forallb combine fst snd] in Uses; apply andb_true_iff in Uses as [First Rest].
-  - destruct Read as [[<-|Ptr]|[]]; [|now left].
-    exact (False_rect _ (proof_unplaced _ _ _ _ _ _ V Fn First Reg)).
+  - destruct Read as [<-|Ptr]; [|exact Ptr].
+    exact (False_rect _ (proof_unplaced _ _ _ _ _ _ V Fn (or_introl First) Reg)).
   - apply andb_true_iff in Rest as [Second _].
-    destruct Read as [[<-|[<-|Ptr]]|[]]; [| |now left].
-    + exact (False_rect _ (proof_unplaced _ _ _ _ _ _ V Fn First Reg)).
-    + exact (False_rect _ (proof_unplaced _ _ _ _ _ _ V Fn Second Reg)).
+    destruct Read as [<-|[<-|Ptr]]; [| |exact Ptr].
+    + exact (False_rect _ (proof_unplaced _ _ _ _ _ _ V Fn (or_introl First) Reg)).
+    + exact (False_rect _ (proof_unplaced _ _ _ _ _ _ V Fn (or_introl Second) Reg)).
 Qed.
 
 (** Preparation preserves the order of all results. At a discarded
@@ -71,7 +70,7 @@ Proof.
     destruct (Amd64ProofPrefix.location i) eqn:Loc.
     + destruct i; try discriminate. exists before. split; [|exact (IH before Tail Run)].
       constructor.
-      * intros n t N [[[]|[]]|[Next _]]. exact Next.
+      * intros n t N [[]|[Next _]]. exact Next.
       * intros n t N [[Call _]|[Call _]]; [discriminate|contradiction Call; reflexivity].
       * intros n t d u N D Next Old [].
     + destruct Run as (mid & Step & Rest). exists mid. split; [|exact (IH mid Tail Rest)].

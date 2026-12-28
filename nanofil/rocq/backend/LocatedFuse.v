@@ -6,7 +6,7 @@
 From Stdlib Require Import List Bool ZArith Lia Permutation.
 From Nanofil Require Import Term Maps Syntax Cfg Semantics Validate.
 From Backend Require Import Asm Plan Fuse Abi Layout EmitInst Regs Located LocatedAllocation LocatedLive
-  LocatedGraph LocatedScan LocatedBranch LocatedFlight LocatedStages.
+  LocatedGraph LocatedScan LocatedBranch LocatedFlight LocatedStages LocatedPrepare.
 Import ListNotations.
 Local Open Scope list_scope.
 
@@ -48,8 +48,7 @@ Lemma prepared_suitable md f pl rc b : valid md = Some true -> plain_module md -
   In (IFunc f) md -> In b (fn_blocks f) ->
   Forall (suitable (allocated_placement f pl rc)) (prepared_insts (b_insts b)).
 Proof.
-  intros V Plain M B. specialize (Plain f M).
-  apply andb_true_iff in Plain as [Va Blocks]. apply negb_true_iff in Va.
+  intros V Plain M B. pose proof (Plain f M) as Blocks. unfold plain_function in Blocks.
   apply forallb_forall with (x:=b) in Blocks; [|exact B].
   apply andb_true_iff in Blocks as [Blocks _]. apply andb_true_iff in Blocks as [_ Body].
   destruct (facts _ _ V M) as (first & bs & _ & _ & _ & _ & Valid).
@@ -61,11 +60,7 @@ Proof.
   - apply P. now apply forallb_forall with (x:=j) in Body.
   - intros q Q n r R [<-|[]]. rewrite Eq in Q.
     apply forallb_forall with (x:=j) in Insts; [|exact J].
-    pose proof (proof_input _ _ _ _ Insts Q) as T. cbn [valid_use] in T.
-    cbn [allocated_placement pm_home] in R. unfold temp_home, has_home, function_temps, body_params in R.
-    rewrite Va in R. fold (temp_defs f) in R.
-    destruct (lookup q (temp_defs f)) as [[]|]; destruct T; try discriminate;
-      rewrite andb_false_r in R; discriminate.
+    exact (proof_unplaced _ _ _ _ _ _ V M (proof_input _ _ _ _ Insts Q) R).
 Qed.
 
 (** An access has the same destination and calls the same helper
@@ -86,7 +81,7 @@ Proof.
   repeat match type of E with
   | (match ?v with _ => _ end) = _ => destruct v
   end; try discriminate; injection E as <-;
-    constructor; try reflexivity; intros z hr R [Read|Bad]; try contradiction.
+    constructor; try reflexivity; intros z hr R Read; unfold uses in Read.
   all: cbn [proof_operand] in Proof; specialize (Proof _ eq_refl _ _ R);
     cbn [inst_uses value_temps flat_map app reads_name access_event access_uses] in Read |- *;
     rewrite ?in_app_iff; cbn [In] in Read, Proof; try tauto.
@@ -98,9 +93,7 @@ Lemma plain_event_ok pm i : suitable pm i -> not_emitted i = false ->
 Proof.
   intros [Plain _] Emit. constructor; [reflexivity| |].
   - destruct i; try discriminate; try reflexivity. destruct o; try reflexivity; destruct k; discriminate.
-  - intros n r R [Read|Extra]; [exact Read|]. destruct i; try contradiction.
-    destruct k; try contradiction. destruct o; try contradiction.
-    cbn [plain_inst] in Plain. rewrite andb_false_r in Plain. discriminate.
+  - intros n r R Read. exact Read.
 Qed.
 
 Lemma place_read p a n : access_place a = AtValue p -> In n (value_temps [p]) -> In n (access_uses a).
@@ -132,13 +125,12 @@ Lemma dispatch_group pm d p r n args rest : suitable pm (RawCall r (Tmp n) args)
   group pm (Let d F CheckFunction [p]) (RawCall r (Tmp n) args :: rest) (FCall r p args) true.
 Proof.
   intros [_ Drop]. eapply together; [reflexivity|reflexivity|auto|reflexivity| |].
-  - intros z hr R [Read|Bad]; [|contradiction].
+  - intros z hr R Read. unfold uses in Read.
     cbn [inst_uses fused_event reads_name finst_uses value_temps flat_map] in Read |- *.
     rewrite app_nil_r in Read. apply in_or_app. now left.
-  - constructor; [reflexivity|reflexivity|]. intros z hr R [[Same|Args]|Bad].
+  - constructor; [reflexivity|reflexivity|]. intros z hr R [Same|Args].
     + exfalso. apply (Drop _ eq_refl _ _ R). now left.
     + cbn [fused_event reads_name finst_uses value_temps flat_map]. apply in_or_app. now right.
-    + contradiction.
 Qed.
 
 Lemma direct_group pm i rest fi take : suitable pm i -> Forall (suitable pm) rest ->
@@ -153,7 +145,7 @@ Proof.
   all: inversion Tail as [|j tail First _]; subst; try solve [destruct First as [Bad _]; discriminate].
   all: try solve [now apply dispatch_group].
   all: eapply together; [reflexivity|reflexivity|auto|reflexivity| |exact (access_event_ok _ _ _ _ _ _ First Access)].
-  all: intros z hr R [Read|Bad]; try contradiction;
+  all: intros z hr R Read; try contradiction;
     apply (place_read _ _ _ (proven_place _ _ _ _ Access)); try exact Read.
   all: destruct Read as [Same|Read]; [exfalso; apply (Proof _ eq_refl _ _ R); now left|exact Read].
 Qed.

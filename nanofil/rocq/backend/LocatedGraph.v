@@ -3,7 +3,8 @@
     fixed point at each edge. This works for loops as well as straight
     paths. The only local premise concerns one block at a time. *)
 
-From Stdlib Require Import List Bool ZArith.
+From Stdlib Require Import List Bool ZArith Permutation.
+From Backend Require RegsColorSafe CheckRenewProof.
 From Nanofil Require Import Term Maps Syntax Cfg Semantics Validate Walk Single.
 From Backend Require Import Asm Plan Abi Layout Regs RegsProof Amd64Survives
   Amd64StaticUsesLines Amd64AllocatedCollision Amd64EmitAllocation Amd64EmitLiveness
@@ -13,8 +14,7 @@ Local Open Scope list_scope.
 
 (** The exit predicate includes demands from successors. The first
     instruction adds its operands and kills its own results. *)
-Definition uses (i : inst) n := In n (inst_uses i) \/
-  match i with Let _ P VaArgs _ => n = va_snapshot | _ => False end.
+Definition uses (i : inst) n := In n (inst_uses i).
 Definition outputs_of i := map fst (inst_temp_defs i).
 Fixpoint demand (xs : list inst) (last : Prop) n : Prop :=
   match xs with
@@ -66,6 +66,40 @@ Proof.
   destruct (register_number _ _ _ _ C) as (tm' & rm' & (cm' & ns & k & N' & A') & _ & Get).
   rewrite N in N'. injection N' as <- <- <- <-. rewrite A in A'. injection A' as <-.
   destruct (Get _ _ R) as (u & U & H). rewrite T in U. injection U as <-. congruence.
+Qed.
+
+(** The allocator skips the hidden snapshot before sorting candidates.
+    Therefore the register scan needs only explicit operands. The frame
+    scan protects the hidden pointer for the whole invocation. *)
+Lemma snapshot_spilled cm v params bs rm : allocate_regs cm (Some v) params bs = Some rm ->
+  zmap_find_nat v rm = None.
+Proof.
+  assert (Skip : forall entries wm acc, ~ In v (map snd acc) ->
+    ~ In v (map snd (collect_eligible_weighted entries (Some v) wm acc))).
+  { induction entries as [|[z k] xs IH]; intros wm acc Absent; [exact Absent|].
+    cbn [collect_eligible_weighted]. destruct (eligible_class k && _) eqn:Test; [|now apply IH].
+    destruct (Z.gtb _ _); apply IH; auto. intros [Eq|Old]; [|contradiction].
+    apply andb_true_iff in Test as [_ Test]. cbn in Eq. rewrite Eq, (proj2 (nat_eqb_spec v v) eq_refl) in Test.
+    discriminate. }
+  assert (Take : forall cap xs km acc, ~ In v (map snd xs) -> ~ In v acc ->
+    ~ In v (snd (take_candidates_acc cap xs km acc))).
+  { induction cap as [|cap IH]; intros [|[w t] xs] km acc SkipList Old;
+      try solve [cbn [take_candidates_acc snd]; unfold rev'; now rewrite <- rev_alt, <- in_rev].
+    cbn [take_candidates_acc]. apply IH; cbn [map snd In] in *; tauto. }
+  unfold allocate_regs. cbn zeta. destruct (take_candidates_acc _ _ _ _) as [km ids] eqn:Pool.
+  assert (Absent : ~ In v ids).
+  { rewrite <- (f_equal (@snd _ _) Pool : snd _ = ids). apply Take; [|auto].
+    intro I. apply in_map_iff in I as [x [<- Here]].
+    apply (Permutation_in _ (CheckRenewProof.msort_perm _ _)) in Here.
+    eapply (Skip _ _ []); [simpl; tauto|exact (in_map snd _ _ Here)]. }
+  destruct ids as [|i ids]; [injection 1 as <-; reflexivity|].
+  destruct (rblock_liveness _ _) as [[[ins outs] across]|]; [|discriminate].
+  destruct (build_intervals_blocks _ _ _ _ _ _ _ _ _ _ _) as [[ivm calls] polls].
+  destruct (valid_alloc _ _ _ _); [|discriminate]. injection 1 as <-.
+  unfold zmap_find_nat. destruct (ZMap.find _ _) as [h|] eqn:Found; [|reflexivity].
+  destruct (RegsColorSafe.colored_candidate (i::ids) ivm calls polls
+    (collect_phi_partners bs (ZMap.empty (list nat))) _ _ Found) as (t & Eq & Here).
+  apply Nat2Z.inj in Eq. subst t. contradiction.
 Qed.
 
 Section Graph.
@@ -130,12 +164,19 @@ Proof.
     + exact (Across _ _ _ _ B Edge Live).
 Qed.
 
+Lemma explicit_number t : ~ placed_number pm tm va_snapshot t.
+Proof.
+  intros Reg. apply (Mapped _ _ Reg). destruct A as (cm & names & count & _ & Alloc).
+  change (placed_number pm tm FrameSlots.va_snapshot t) in Reg.
+  destruct Reg as [T _]. rewrite T in Alloc. exact (snapshot_spilled _ _ _ _ _ Alloc).
+Qed.
+
 Theorem demand_follows pt n t : placed_number pm tm n t -> needed f pt n -> follows pt n t.
 Proof.
   intros Reg Need. induction Need as [pt n U|l p b d k pairs n Find Def Src| |D pt dst ds n R Path Need IH Old].
-  - destruct pt as [| |l [|i rest] j]; try contradiction; [now left|left; now left].
+  - destruct pt as [| |l [|i rest] j]; try contradiction; now left.
   - intros q pred target E P T L. injection E as <-. eapply edge_out; eauto 8.
-  - left. right. reflexivity.
+  - exact (False_rect _ (explicit_number _ Reg)).
   - specialize (IH Reg). destruct Path.
     + exact I.
     + intros p pred target E P T L. eapply edge_out; eauto.
@@ -179,13 +220,13 @@ Proof.
       * now apply Amd64AllocatedCollision.union_keeps_live.
 Qed.
 
-Theorem graph_paired dst n d t u : plain_function f = true ->
+Theorem graph_paired dst n d t u :
   placed_number pm tm n t -> placed_number pm tm d u -> coexist f dst n d -> paired_at rm bs outs t u.
 Proof.
-  intros Plain N D (Dom & pt & ds & Ready & Path & Need & Old & Def).
+  intros N D (Dom & pt & ds & Ready & Path & Need & Old & Def).
   pose proof (demand_follows _ _ _ N Need) as Next.
   destruct Path as [|l from b Find|l i rest j|]; [| | |contradiction].
-  - apply andb_true_iff in Plain as [No _]. apply negb_true_iff in No. inversion Ready; congruence.
+  - destruct Def as [<-|[]]. exact (False_rect _ (explicit_number _ D)).
   - destruct (find_block_in _ _ _ Find) as [I E]. subst l.
     destruct (Blocks _ I) as (rb & start & Block). pose proof Block as [B _ Ph _ Run _].
     exists (nset_union start (phi_set rm rb)). split; [exact (phi_cut _ _ _ _ _ B Run)|].
@@ -220,14 +261,14 @@ Proof.
   exact (graph_saved _ _ _ _ _ _ _ _ A (validated_numbering _ _ _ _ _ V M L) Sets Map Blocks _ _ N X).
 Qed.
 
-Theorem writes_from_blocks md : valid md = Some true -> plain_module md -> blocks_statement md -> covers_writes md.
+Theorem writes_from_blocks md : valid md = Some true -> blocks_statement md -> covers_writes md.
 Proof.
-  intros V Plain Build f pl rc tm rm ins outs extra dst n d t u r s M L C A Sets Both H K T U.
+  intros V Build f pl rc tm rm ins outs extra dst n d t u r s M L C A Sets Both H K T U.
   assert (N : placed_number (allocated_placement f pl rc) tm n t) by (split; eauto).
   assert (D : placed_number (allocated_placement f pl rc) tm d u) by (split; eauto).
   pose proof (mapped_number _ _ _ _ _ _ C A) as Map.
   pose proof (Build _ _ _ _ _ _ _ _ M L C A Sets (ex_intro _ t (Map _ _ N))) as Blocks.
   rewrite (sets_function rm) in Sets.
   exact (graph_paired _ _ _ _ _ _ _ _ A (validated_numbering _ _ _ _ _ V M L) Sets Map Blocks
-    _ _ _ _ _ (Plain f M) N D Both).
+    _ _ _ _ _ N D Both).
 Qed.

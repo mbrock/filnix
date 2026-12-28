@@ -8,7 +8,6 @@ let patterns = ["SpanTest"; "Limit"; "RenewIf"; "CheckLimit"]
 let exclusions f =
   let why = ref [] in
   let add r = why := r :: !why in
-  if variadic_func f then add "variadic";
   List.iter (fun b ->
     if not (plain_block0 {b with b_insts = []}) then add "Global";
     List.iter (fun i -> if not (plain_inst i) then match i with

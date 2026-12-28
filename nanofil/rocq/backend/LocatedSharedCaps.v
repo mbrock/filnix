@@ -32,6 +32,15 @@ Proof.
     destruct S as [Va Dom]. split; intros; left; eauto.
 Qed.
 
+Lemma cursor_variadic f E l d args rest j :
+  ready f E (Exec l (Let d P VaArgs args :: rest) j) -> variadic_func f = true.
+Proof.
+  intros R. inversion R as [| |b k ins B Reach K Bound S]; subst.
+  apply orb_true_iff. right. apply existsb_exists. exists b.
+  split; [exact (proj1 (find_block_in _ _ _ B))|]. apply existsb_exists.
+  eexists. split; [exact (nth_error_In _ _ (proj1 (skipn_cons _ _ _ _ _ K)))|reflexivity].
+Qed.
+
 (** Following a demand backwards never crosses a definition of the demanded name. *)
 Lemma needed_ready md f pt n : valid md = Some true -> In (IFunc f) md ->
   plain_function f = true -> needed f pt n -> forall D, ready f D pt -> D n.
@@ -39,7 +48,8 @@ Proof.
   intros V M P Need. induction Need; intros E R.
   - eapply operands; eauto.
   - inversion R as [|? ? _ _ Inputs|]; subst. exact (Inputs b H p d k pairs n eq_refl H0 H1).
-  - pose proof (plain_at _ _ _ _ _ _ P R) as Bad. cbn in Bad. rewrite andb_false_r in Bad. discriminate.
+  - pose proof (cursor_variadic _ _ _ _ _ _ _ R) as Va.
+    inversion R as [| |b k ins B Reach K Bound S]; subst. exact (proj1 S Va).
   - destruct (IHNeed _ (route_ready _ _ _ _ _ _ V M R H0)); tauto.
 Qed.
 
@@ -132,19 +142,38 @@ Definition resumes md (fp : Semantics.frame * pending) :=
 Definition tracked md c := Forall (resumes md) (c_callers c) /\
   active_history md (fr_fn (c_frame c)) (fr_at (c_frame c)) (fr_env (c_frame c)).
 
+(** Neither a parameter nor the hidden argument snapshot can be a
+    flight result. Thus no copy needs a witness before the first block. *)
+Lemma initial_history md g e : valid md = Some true -> In (IFunc g) md ->
+  history g (fun n => In n (map snd (fn_params g)) \/ n = va_snapshot) e.
+Proof.
+  intros V M d q [_ (op & args & Only)] [N| ->].
+  - apply in_map_iff in N as (p & <- & I).
+    assert (In (snd p,DParam) (all_defs g)) as A by
+      (apply in_or_app; left; apply in_map_iff; exists p; auto).
+    pose proof (only_def _ _ _ _ Only A). discriminate.
+  - assert (In (va_snapshot,DInst (Flight va_snapshot op args (LowerOf (Tmp q))))
+        (definitions_of g va_snapshot)) as A by (rewrite Only; now left).
+    unfold definitions_of in A. apply filter_In in A as [A _].
+    apply in_app_iff in A as [A|A].
+    + apply in_map_iff in A as (p & E & _). discriminate.
+    + apply in_flat_map in A as (b & B & A). apply in_app_iff in A as [A|A].
+      * apply in_map_iff in A as ([x k ps] & E & _). discriminate.
+      * apply in_flat_map in A as (i & I & A). apply in_map_iff in A as ([x k] & E & X).
+        injection E as -> _. assert (In (va_snapshot,k) (temp_defs g)) as T.
+        { apply in_or_app. right. apply in_flat_map. exists b. split; auto. apply in_or_app.
+          right. apply in_flat_map. eauto. }
+        discriminate (Amd64AllocatedClasses.validated_name _ _ _ _ V M T).
+Qed.
+
 Lemma entry_history md g xs fr : valid md = Some true -> plain_module md ->
   In (IFunc g) md -> call_frame g xs = Some fr -> active_history md (fr_fn fr) (fr_at fr) (fr_env fr).
 Proof.
-  intros V Plain M Frame. pose proof (Plain g M) as P.
-  apply andb_true_iff in P as [Va _]. apply negb_true_iff in Va.
-  unfold call_frame in Frame. destruct (Nat.ltb _ _); [discriminate|].
-  destruct (fn_blocks g) as [|b bs] eqn:B; [discriminate|]. rewrite Va in Frame. injection Frame as <-.
-  cbn [fr_fn fr_at]. split; [exact M|]. exists (fun n => In n (map snd (fn_params g))).
-  split; [eapply at_start; [exact V|exact M|exact B|intros; now apply in_map|congruence]|].
-  intros d q [_ (op & args & Only)] N. apply in_map_iff in N as (p & <- & I).
-  assert (In (snd p,DParam) (all_defs g)) as A by
-    (apply in_or_app; left; apply in_map_iff; exists p; auto).
-  pose proof (only_def _ _ _ _ Only A). discriminate.
+  intros V Plain M Frame. unfold call_frame in Frame. destruct (Nat.ltb _ _); [discriminate|].
+  destruct (fn_blocks g) as [|b bs] eqn:B; [discriminate|]. injection Frame as <-.
+  cbn [fr_fn fr_at]. split; [exact M|]. eexists. split; [|exact (initial_history _ _ _ V M)].
+  destruct (variadic_func g) eqn:Va; [eapply snapshot_ready|eapply at_start];
+    eauto; intros; left; now apply in_map.
 Qed.
 
 Lemma track_step md ge c c' : valid md = Some true -> plain_module md -> ge_module ge = md ->
@@ -153,7 +182,12 @@ Proof.
   intros V PlainModule Module Step (Stack & M & D & R & Old).
   pose proof (PlainModule _ M) as P. set (f := fr_fn (c_frame c)) in *.
   destruct (fr_at (c_frame c)) as [xs l|l from|l [|i rest] j] eqn:At.
-  - inversion R as [xs' a bs A Va Params| |]. unfold plain_function in P. rewrite Va in P. discriminate.
+  - inversion Step as [u v H|u q k base H Fresh]; subst u; [subst v|subst c'].
+    1: destruct (step_snapshot _ _ _ _ _ At H) as (Callers & Fn & _ & _ & Next).
+    2: destruct (step_snapshot_fresh _ _ _ _ _ _ At H base) as (Callers & Fn & _ & _ & Next).
+    all: unfold tracked; rewrite Callers, Next, Fn; split; [exact Stack|]; split; [exact M|];
+      eexists; split; [|exact (initial_history _ _ _ V M)]; inversion R; subst;
+      eapply at_start; eauto; intros; left; now apply in_map.
   - inversion Step as [u v H|u q k base H Fresh]; subst u; [subst v|subst c'].
     + destruct (step_enter _ _ _ _ _ At H) as (b & e & B & Phis & ->).
       split; [exact Stack|]. split; [exact M|]. exists (extend D (map phi_name (b_phis b))).
@@ -230,7 +264,8 @@ Lemma written_ready f D E pt dst ds d : plain_function f = true ->
   ready f D pt -> route f pt dst ds -> In d ds -> ready f E dst -> E d.
 Proof.
   intros P R Path Def Next. destruct Path; [| | |contradiction].
-  - inversion R as [xs' a bs A Va Params| |]. unfold plain_function in P. rewrite Va in P. discriminate.
+  - destruct Def as [<-|[]]. inversion R as [xs' a bs A Va Params| |].
+    inversion Next as [|l' p Reach S Inp|]. exact (proj1 S Va).
   - inversion Next as [| |a k ins B Reach K Bound S]; subst.
     assert (a = b) by congruence. subst a.
     destruct (phi_defs_here _ _ (proj1 (find_block_in _ _ _ B)) _ Def) as (x & X).
