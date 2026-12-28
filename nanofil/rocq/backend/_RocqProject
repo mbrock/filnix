@@ -919,4 +919,6 @@ Amd64CopyPoll.v
 Amd64CopyReturn.v
 Amd64CopyTrips.v
 Amd64CopyLowering.v
+Amd64CopySample.v
+Amd64CopyExample.v
 Extract.v
