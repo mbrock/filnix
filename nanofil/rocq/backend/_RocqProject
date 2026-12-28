@@ -1110,6 +1110,7 @@ LocatedScan.v
 LocatedBranch.v
 LocatedFlight.v
 LocatedStages.v
+LocatedPrepare.v
 LocatedFuse.v
 LocatedAbi.v
 LocatedTransfer.v
