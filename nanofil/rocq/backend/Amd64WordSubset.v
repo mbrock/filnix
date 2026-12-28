@@ -10,6 +10,7 @@ From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validat
 From Nanofil Require Dominance.
 From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness.
+From Backend Require Export Amd64EmitExpand.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -20,13 +21,51 @@ Local Open Scope Z_scope.
     A function takes a pointer and an optional integer.
     It can move words through arbitrary temporaries, branch
     on a temporary, poll or return. Each check chooses its
-    own proof name, width, rights and alignment. *)
+    own proof name, width, rights and alignment.
+    We admit any check that the backend prepares
+    as a full check on that pointer. *)
 
 Inductive supported_inst (p : name) : inst -> Prop :=
-| TestWord q n r al : supported_inst p (Let q A (Check 0 n r al) [Tmp p])
+| TestWord q n r al o args :
+    expands q (Tmp p) 0 n r al (Let q A o args) -> supported_inst p (Let q A o args)
 | TestOnly q : supported_inst p (Touch q)
 | ReadWord d off q : supported_inst p (Let d L (RawLoad LdL off) [Tmp q])
 | WriteWord off v q : supported_inst p (RawStore Wl off v (Tmp q)).
+
+Lemma full_word p q n r al : supported_inst p (Let q A (Check 0 n r al) [Tmp p]).
+Proof. exact (TestWord p q n r al (Check 0 n r al) [Tmp p] eq_refl). Qed.
+
+Lemma prepared_word p i :
+  supported_inst p i -> supported_inst p (Fuse.prepared_check i).
+Proof.
+  intro Inst. destruct Inst as [q n r al o args Full| | |]; try solve [constructor].
+  unfold expands in Full. rewrite Full. apply full_word.
+Qed.
+
+Lemma word_cons p i rest :
+  supported_inst p i ->
+  Fuse.prepared_insts (i :: rest) = Fuse.prepared_check i :: Fuse.prepared_insts rest.
+Proof. intro Inst. now destruct Inst. Qed.
+
+Lemma word_tail p ins take :
+  Forall (supported_inst p) ins ->
+  remaining take (Fuse.prepared_insts ins) = Fuse.prepared_insts (remaining take ins).
+Proof.
+  intro All. destruct take; [|reflexivity]. destruct All; [reflexivity|].
+  now rewrite (word_cons _ _ _ H).
+Qed.
+
+Lemma word_raw p i raw :
+  supported_inst p i -> Validate.raw_access i = Some raw ->
+  (exists d off q, i = Let d L (RawLoad LdL off) [Tmp q]) \/
+    (exists off v q, i = RawStore Wl off v (Tmp q)).
+Proof.
+  intros Sub Access. destruct Sub as [q n r al o args Full|q|d off q|off v q].
+  - rewrite (expanded_raw _ _ _ _ _ _ _ Full) in Access. discriminate.
+  - discriminate.
+  - left. now exists d,off,q.
+  - right. now exists off,v,q.
+Qed.
 
 Definition supported_jump j :=
   match j with
@@ -68,7 +107,10 @@ Proof.
     induction Body as [|i ins Ok Rest More]; [reflexivity|].
     cbn [existsb]. now rewrite (No i Ok), More. }
   split.
-  - apply Clean. intros i H. now destruct H.
+  - apply Clean. intros i H. destruct H as [q n r al o args Full| | |]; try reflexivity.
+    destruct (expanded_input _ _ _ _ _ _ _ Full) as [Eq|Kind].
+    + injection Eq as -> ->. reflexivity.
+    + inversion Kind; reflexivity.
   - assert (Fixed : variadic_func f = false).
     { unfold variadic_func. rewrite Ret. cbn [orb]. apply Clean. intros i H. now destruct H. }
     split; [exact Fixed|]. unfold body_params. now rewrite Fixed.
@@ -88,7 +130,11 @@ Proof.
   destruct (b_insts b) as [|i ins] eqn:Body; [reflexivity|].
   assert (Checked : checked_inst i = true).
   { assert (In i (b_insts b)) by (rewrite Body; now left).
-    pose proof (supported_member _ _ _ _ Sub Member H) as Ok. now destruct Ok. }
+    pose proof (supported_member _ _ _ _ Sub Member H) as Ok.
+    destruct Ok as [q n r al o args Full| | |]; try reflexivity.
+    destruct (expanded_input _ _ _ _ _ _ _ Full) as [Eq|Kind].
+    - injection Eq as -> ->. reflexivity.
+    - inversion Kind; reflexivity. }
   assert (Yes : module_checked md = true).
   { apply existsb_exists. exists (IFunc f). split; [exact Fn|].
     apply existsb_exists. exists b. split; [exact Member|].

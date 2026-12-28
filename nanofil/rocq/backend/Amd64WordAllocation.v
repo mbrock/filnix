@@ -58,7 +58,6 @@ Proof.
   - exact Empty.
   - rewrite Targets. apply incl_refl.
   - intro Reach. split; [exact (Uses Reach)|].
-    rewrite (prepared_words _ _ All) in Fused.
     exact (fused_reads _ _ _ _ _ _ _ tm _ [] _ _ _ [] _ 0 Valid Fn Sub Member Reach
       eq_refl All Fused Rules).
 Qed.

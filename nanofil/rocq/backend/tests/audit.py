@@ -285,6 +285,10 @@ def certified_graph():
     reverse = assembly.split(b".Lreverse.start:\n")[1].split(b"\tleave")[0]
     assert b"movq %rax, -" in reverse and b"(%rbp), %rdx" in reverse
     print("Source certificates and replay emit ordinary code, including branches, polls and spills.")
+    for mode in ("renew", "schedule", "half", "forward", "combined", "hull", "getter", "extended"):
+        optimized, _ = certified(graph, mode)
+        assert any(row["reason"] == "renew" for row in optimized["accesses"]), mode
+    print("Renewals in optimized IR retain their source names and certify as full native checks.")
 
     def outside(source, reason, item=None, status=4):
         for replay in (False, True):

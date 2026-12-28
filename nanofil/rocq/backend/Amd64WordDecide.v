@@ -56,7 +56,7 @@ Proof.
 Qed.
 
 Definition fits_here many seen i rest :=
-  match i with
+  match Fuse.prepared_check i with
   | Let _ A (Check 0 n r al) _ => emitted_check (Check 0 n r al) && first_fits rest
   | _ =>
       match Validate.raw_access i with
@@ -67,7 +67,7 @@ Definition fits_here many seen i rest :=
 
 Definition record_test (seen : nmap unit) i :=
   match i with
-  | Let q A (Check _ _ _ _) _ => nm_add q tt seen
+  | Let q A _ _ => nm_add q tt seen
   | _ => seen
   end.
 
@@ -75,8 +75,9 @@ Lemma fits_here_spec p f pre seen i rest :
   records seen pre -> supported_inst p i ->
   (fits_here (counts f) seen i rest = true <-> fits_instruction f pre i rest).
 Proof.
-  intros Seen Sub. destruct Sub as [q n r al|q|d off q|off v q].
-  - cbn [fits_here fits_instruction]. now rewrite andb_true_iff, fitting_check, first_fits_spec.
+  intros Seen Sub. destruct Sub as [q n r al o args Full|q|d off q|off v q].
+  - unfold fits_here, fits_instruction. unfold expands in Full. rewrite Full.
+    now rewrite andb_true_iff, fitting_check, first_fits_spec.
   - easy.
   - apply reuse_spec. exact Seen.
   - apply reuse_spec. exact Seen.
@@ -86,12 +87,12 @@ Lemma record_spec p pre seen i :
   records seen pre -> supported_inst p i -> records (record_test seen i) (pre ++ [i]).
 Proof.
   intros Seen Sub a. rewrite tested_step.
-  destruct Sub as [q n r al|q|d off q|off v q]; cbn [record_test].
+  destruct Sub as [q n r al o args Full|q|d off q|off v q]; cbn [record_test].
   { rewrite Dominance.nm_mem_add_iff, (Seen a). split.
-    + intros [->|Old]; [right; now exists n,r,al,p|now left].
-    + intros [Old|(n' & r' & al' & p' & Eq)]; [now right|left; now injection Eq]. }
+    + intros [->|Old]; [right; now exists o,args|now left].
+    + intros [Old|(o' & args' & Eq)]; [now right|left; now injection Eq]. }
   all: rewrite (Seen a); split; [now left|].
-  all: intros [Known|(n & r & al & p' & Eq)]; [exact Known|discriminate].
+  all: intros [Known|(op & vs & Eq)]; [exact Known|discriminate].
 Qed.
 
 

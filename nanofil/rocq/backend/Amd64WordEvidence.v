@@ -38,7 +38,8 @@ Proof.
   intros Sub Sources fa Here.
   destruct (Sources fa Here) as (b & i & Block & Inst & Def).
   pose proof (supported_member _ _ _ _ Sub Block Inst) as Ok.
-  destruct Ok; try discriminate. injection Def as <-. now split.
+  destruct Ok as [q n r al o args Full| | |]; try discriminate.
+  rewrite (expansion_fact _ _ _ _ _ _ _ Full) in Def. injection Def as <-. now split.
 Qed.
 
 Lemma word_spans_incl root addr live more :
@@ -179,7 +180,8 @@ Lemma word_width p i q x off need :
   supported_inst p i -> Validate.raw_access i = Some (q,x,off,need) ->
   access_size_align x = (8,1).
 Proof.
-  intros Ok Raw. destruct Ok; try discriminate. all: injection Raw as <- <- <- <-; reflexivity.
+  intros Ok Raw. destruct (word_raw _ _ _ Ok Raw) as [(d & disp & a0 & ->)|(disp & val & a0 & ->)].
+  all: injection Raw as <- <- <- <-; reflexivity.
 Qed.
 
 Lemma word_operand md f p b i q x off need addr cs a :
@@ -191,7 +193,7 @@ Lemma word_operand md f p b i q x off need addr cs a :
   word_data f p addr cs a.
 Proof.
   intros Valid Fn Sub Block Inst Raw Access Allowed.
-  destruct (supported_member _ _ _ _ Sub Block Inst); try discriminate.
+  destruct (word_raw _ _ _ (supported_member _ _ _ _ Sub Block Inst) Raw) as [(d & disp & a0 & ->)|(disp & val & a0 & ->)].
   all: injection Raw as <- <- <- <-; cbn [Fuse.proven_access] in Access;
     rewrite name_eqb_refl in Access; injection Access as <-.
   - constructor; [|exact Allowed]. exact (load_scalar _ _ _ _ _ Block Inst).
@@ -207,7 +209,7 @@ Lemma reuse_displacement single pr p i rest q x off need v a :
   Fuse.fused_step single pr i rest = Some (FReused a,false) ->
   -2147483648 <= Fuse.access_offset a <= 2147483647.
 Proof.
-  intros Sub Raw Access Step. destruct Sub; try discriminate Raw.
+  intros Sub Raw Access Step. destruct (word_raw _ _ _ Sub Raw) as [(d & disp & a0 & ->)|(disp & val & a0 & ->)].
   all: injection Raw as <- <- <- <-; cbn [Fuse.proven_access] in Access;
     rewrite name_eqb_refl in Access; injection Access as <-.
   - apply fuse_reused_load in Step. exact (proj2 Step).
@@ -271,7 +273,8 @@ Proof.
   destruct (proof_use i q 0 n r al) eqn:Checked; [|discriminate].
   injection Step as <- <-. split; [reflexivity|]. split.
   - constructor; [exact (supported_size _ _ _ Size)|exact Zero|].
-    destruct (supported_member _ _ _ _ Sub Block Inst); [discriminate| | |].
+    destruct (supported_member _ _ _ _ Sub Block Inst) as [d m right align o args Full| | |].
+    { rewrite <- (prepared_access _ _ _ _), Full in Access. discriminate. }
     { left. cbn [Fuse.proven_access] in Access.
       destruct (name_eqb _ _) in Access; [|discriminate]. now injection Access as <-. }
     all: right; unfold proof_use in Checked; apply andb_true_iff in Checked as [Cover _].
@@ -321,23 +324,25 @@ Proof.
     exists (FReused a). split; [exact Rule|]. split; [exact Keep|].
     destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ [] Raw) as [_ [Same _]].
     now rewrite Same.
-  - destruct (supported_member _ _ _ _ Sub Block Inst) as [q n r al|q| |];
-      try discriminate Raw; [|discriminate Step].
-    destruct rest as [|j rest]; [discriminate Step|].
+  - pose proof (supported_member _ _ _ _ Sub Block Inst) as Supported.
+    rewrite (word_cons _ _ _ Supported) in Run.
+    destruct Supported as [q n r al o args Full|q| |]; try discriminate Raw; [|discriminate Step].
+    pose proof (expanded_step _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (validated_inst _ _ _ _ Valid Fn Block Inst) Full Step) as Checked.
+    destruct rest as [|j rest]; [discriminate Checked|].
     pose proof (Part j (or_intror (or_introl eq_refl))) as Seen.
-    assert (Kept : Fuse.prepared_insts (j :: rest) = j :: Fuse.prepared_insts rest).
-    { destruct (supported_member _ _ _ _ Sub Block Seen); reflexivity. }
-    rewrite prepared_cons in Run. cbn [location] in Run.
-    change (prepare_check (Let q A (Check 0 n r al) [Tmp p])) with
-      (Let q A (Check 0 n r al) [Tmp p]) in Run.
-    rewrite Kept, fused_cons in Run. unfold Fuse.fused_step in Run.
+    unfold expands in Full.
+    rewrite Full, (word_cons _ _ _ (supported_member _ _ _ _ Sub Block Seen)), fused_cons in Run.
+    unfold Fuse.fused_step in Run.
     cbn [Fuse.reusable Fuse.fused_inst] in Run.
+    rewrite prepared_access in Run.
     destruct (Fuse.proven_access _ _ _ _) as [a|] eqn:Access; [|discriminate].
     destruct (Fuse.emitted_check _ && _) eqn:Test; [|discriminate].
     apply andb_true_iff in Test as [Size Zero]. apply Z.eqb_eq in Zero.
     destruct (paired_rule _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      Valid Fn Sub Block Seen Have Step Size Access Zero) as (-> & Rule & Keep).
-    exists (FFused (Check 0 n r al) a). split; [exact Rule|]. split; [exact Keep|exact Run].
+      Valid Fn Sub Block Seen Have Checked Size Access Zero) as (-> & Rule & Keep).
+    exists (FFused (Check 0 n r al) a). split; [exact Rule|]. split; [exact Keep|].
+    unfold prepare_check. now rewrite Full.
 Qed.
 
 

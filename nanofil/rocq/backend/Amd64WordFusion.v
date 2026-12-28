@@ -20,26 +20,27 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Definition fuses f pr acc ins :=
-  exists code, Fuse.fused_insts (single_table f) ins pr acc = Some code.
+  exists code, Fuse.fused_insts (single_table f) (Fuse.prepared_insts ins) pr acc = Some code.
 
 Lemma fuse_group f p pr acc i rest pre' tail (ready later : Prop) :
+  Forall (supported_inst p) (i :: rest) ->
   (possible f pr i rest <-> ready) ->
   advances f p pr i rest pre' tail ->
   (forall pr' acc', local_table p pre' pr' -> (fuses f pr' acc' tail <-> later)) ->
   (fuses f pr acc (i :: rest) <-> ready /\ later).
 Proof.
-  intros First Next More. unfold fuses at 1. split.
-  - intros (code & Built). rewrite fused_cons in Built.
+  intros All First Next More. unfold fuses at 1. split.
+  - intros (code & Built). rewrite (word_cons _ _ _ (Forall_inv All)), fused_cons in Built.
     fold (selects (single_table f) pr i rest) in Built.
     destruct (selects _ _ _ _) as [[fi take]|] eqn:Step; [|discriminate].
     destruct (Next fi take Step) as [Suffix Table].
     split; [apply First; now exists fi,take|].
-    rewrite Suffix in Built. apply (proj1 (More _ (fi :: acc) Table)). now exists code.
+    rewrite (word_tail _ _ _ (Forall_inv_tail All)), Suffix in Built. apply (proj1 (More _ (fi :: acc) Table)). now exists code.
   - intros [Good Tail]. apply First in Good as (fi & take & Step).
     destruct (Next _ _ Step) as [Suffix Table].
     destruct (proj2 (More _ (fi :: acc) Table) Tail) as (code & Done).
-    exists code. rewrite fused_cons. fold (selects (single_table f) pr i rest).
-    now rewrite Step, Suffix.
+    exists code. rewrite (word_cons _ _ _ (Forall_inv All)), fused_cons. fold (selects (single_table f) pr i rest).
+    now rewrite Step, (word_tail _ _ _ (Forall_inv_tail All)), Suffix.
 Qed.
 
 Theorem validated_suffix md f p b s out fuel pre ins live pr acc :
@@ -56,23 +57,28 @@ Proof.
   cbn [checked_insts] in Checked.
   destruct (checked_inst_rest _ _ _ _) as [[tail after]|] eqn:Step; [|discriminate].
   assert (At : In i (b_insts b)) by (rewrite Body; apply in_or_app; right; now left).
+  assert (All : Forall (supported_inst p) (i :: rest)).
+  { rewrite Forall_forall. intros x Here. apply (supported_member _ _ _ _ Sub Member).
+    rewrite Body. apply in_or_app. now right. }
   pose proof (source_step _ _ _ _ _ _ _ _ Member At Sources Step) as Fresh.
   destruct (Validate.raw_access i) as [[[[q x] off] need]|] eqn:Raw.
   - destruct (proof_exists _ _ _ _ _ _ _ _ _ _ _ _ Sub Sources Step Raw) as [-> Origin].
     destruct (raw_step _ _ _ _ _ _ _ _ _ _ _ _ Valid Fn Sub Member Body Table Raw Origin)
       as [First Next].
-    apply (fuse_group _ _ _ _ _ _ _ _ _ _ First Next).
+    apply (fuse_group _ _ _ _ _ _ _ _ _ _ All First Next).
     intros pr' acc' Updated. refine (IH _ _ _ _ _ _ Fresh Updated Checked).
     rewrite Body, <- app_assoc. reflexivity.
-  - destruct (supported_member _ _ _ _ Sub Member At) as [q n r al|q| |]; try discriminate.
-    destruct rest as [|j rest]; [discriminate|].
-    cbn [checked_inst_rest negb] in Step.
+  - destruct (Forall_inv All) as [q n r al o args Full|q| |]; try discriminate.
+    pose proof (expanded_step _ _ _ _ _ _ _ _ _ _ _ _ _ _
+      (validated_inst _ _ _ _ Valid Fn Member At) Full Step) as CheckedPair.
+    destruct rest as [|j rest]; [discriminate CheckedPair|].
+    cbn [checked_inst_rest negb] in CheckedPair.
     destruct (proof_use _ _ _ _ _ _) eqn:Use; [|discriminate].
-    injection Step as <- <-.
-    destruct (pair_step _ _ _ _ _ _ _ _ _ _ _ _ Valid Fn Sub Member Body Table Use)
+    injection CheckedPair as <- <-.
+    destruct (pair_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ Valid Fn Sub Member Body Full Table Use)
       as [First Next].
     cbn [fits_from]. rewrite <- and_assoc.
-    apply (fuse_group _ _ _ _ _ _ _ _ _ _ First Next).
+    apply (fuse_group _ _ _ _ _ _ _ _ _ _ All First Next).
     intros pr' acc' Updated. refine (IH _ _ _ _ _ _ Fresh Updated Checked).
     rewrite Body, <- !app_assoc. reflexivity.
 Qed.
@@ -119,10 +125,14 @@ Theorem word_fusion_iff md f p :
 Proof.
   intros Valid Fn Sub.
   unfold Fuse.fused_blocks. fold (single_table f).
-  rewrite (unchanged_words _ _ Sub), all_produced.
+  rewrite all_produced.
   unfold fits_instructions. rewrite Forall_forall. split; intros All b Member.
-  - destruct (All _ Member) as (fb & Done). apply (validated_fusion _ _ _ _ Valid Fn Sub Member).
+  - destruct (All _ (in_map Fuse.prepared_block _ _ Member)) as (fb & Done).
+    apply (validated_fusion _ _ _ _ Valid Fn Sub Member).
+    cbn [Fuse.prepared_block b_insts] in Done.
     destruct (Fuse.fused_insts _ _ _ _) as [code|] eqn:Fused; [now exists code|discriminate].
-  - destruct (proj2 (validated_fusion _ _ _ _ Valid Fn Sub Member) (All _ Member)) as [code Run].
+  - apply in_map_iff in Member as (orig & <- & Member).
+    destruct (proj2 (validated_fusion _ _ _ _ Valid Fn Sub Member) (All _ Member)) as [code Run].
+    cbn [Fuse.prepared_block b_insts].
     rewrite Run. eexists. reflexivity.
 Qed.

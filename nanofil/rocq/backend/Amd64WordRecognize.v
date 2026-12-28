@@ -7,6 +7,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
 From Backend Require Import Amd64WordSubset Amd64WordBudget Amd64WordCompiler.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -18,26 +19,39 @@ Local Open Scope Z_scope.
     validator decides which proof names are available
     to the loads and stores that follow it. *)
 
-Definition word_inst p i :=
+Definition prepared_opcode p i :=
   match i with
   | Let _ A (Check 0 _ _ _) [Tmp x] => name_eqb x p
   | Touch _ | Let _ L (RawLoad LdL _) [Tmp _] | RawStore Wl _ _ (Tmp _) => true
   | _ => false
   end.
 
+Definition word_inst p i := prepared_opcode p (Fuse.prepared_check i).
+
+Lemma opcode_supported p i : prepared_opcode p i = true -> supported_inst p i.
+Proof.
+  destruct i; try discriminate; try solve [intros; constructor].
+  - destruct k; try discriminate; destruct o; try discriminate.
+    + destruct t; try discriminate.
+      destruct args as [|[x| |] [|a rest]]; try discriminate.
+      intros. constructor.
+    + destruct lo; try discriminate.
+      destruct args as [|[x| |] [|a rest]]; try discriminate.
+      intro Eq. apply term_eqb_eq in Eq. subst. apply full_word.
+  - destruct w; try discriminate. destruct a; try discriminate. intros. constructor.
+Qed.
+
 Lemma word_inst_spec p i : word_inst p i = true <-> supported_inst p i.
 Proof.
-  split.
-  - destruct i; try discriminate; try solve [intros; constructor].
-    + destruct k; try discriminate; destruct o; try discriminate.
-      * destruct t; try discriminate.
-        destruct args as [|[x| |] [|a rest]]; try discriminate.
-        intros. constructor.
-      * destruct lo; try discriminate.
-        destruct args as [|[x| |] [|a rest]]; try discriminate.
-        intro Eq. apply term_eqb_eq in Eq. subst. constructor.
-    + destruct w; try discriminate. destruct a; try discriminate. intros. constructor.
-  - intro Inst. destruct Inst; try reflexivity. apply term_eqb_refl.
+  unfold word_inst. split.
+  - destruct (prepared_cases i) as [->|(q & lo & n & r & al & args & Eq & Kind)].
+    + apply opcode_supported.
+    + rewrite Eq. destruct lo; try discriminate.
+      destruct args as [|[x| |] [|a rest]]; try discriminate.
+      intro Name. apply term_eqb_eq in Name. subst x.
+      inversion Kind; subst; apply (TestWord _ _ n r al); exact Eq.
+  - intro Inst. destruct Inst as [q n r al o args Full| | |]; try reflexivity.
+    unfold expands in Full. rewrite Full. apply term_eqb_refl.
 Qed.
 
 

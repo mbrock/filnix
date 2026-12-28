@@ -58,14 +58,16 @@ Proof.
   unfold tally. now rewrite nm_find_empty, Nat.add_0_r.
 Qed.
 
-Lemma unchanged_words f p :
-  supported_function p f -> map Fuse.prepared_block (fn_blocks f) = fn_blocks f.
+Lemma prepared_words p ins :
+  Forall (supported_inst p) ins -> Fuse.prepared_insts ins = map Fuse.prepared_check ins.
 Proof.
-  intros [_ [_ Blocks]].
-  induction Blocks as [|[l phis ins j] bs [_ [All _]] Tail IH]; [reflexivity|].
-  cbn [map]. unfold Fuse.prepared_block at 1. cbn [b_insts b_label b_phis b_jump] in All |- *.
-  now rewrite IH, (prepared_words _ _ All).
+  intro Sub. induction Sub as [|i rest Ok More IH]; [reflexivity|].
+  now rewrite (word_cons _ _ _ Ok), IH.
 Qed.
+
+Lemma mapped_scan {A B C : Type} (f : A -> B) (step : C -> B -> C) xs init :
+  fold_left step (map f xs) init = fold_left (fun m x => step m (f x)) xs init.
+Proof. revert init. induction xs; intro init; [reflexivity|apply IHxs]. Qed.
 
 Lemma body_pointer_free f p :
   supported_function p f ->
@@ -117,7 +119,7 @@ Qed.
     scalar name can be defined. *)
 
 Definition tests_name q i :=
-  exists n r al p, i = Let q A (Check 0 n r al) [Tmp p].
+  exists o args, i = Let q A o args.
 
 Definition tested q ins := exists i, In i ins /\ tests_name q i.
 Definition anywhere f q := exists b, In b (fn_blocks f) /\ tested q (b_insts b).
@@ -158,8 +160,7 @@ Theorem global_table md f p q :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   (present q (single_table f) <-> defined_once f q /\ anywhere f q).
 Proof.
-  intros Valid Fn Sub. unfold single_table. rewrite (unchanged_words _ _ Sub).
-  unfold Fuse.single_proofs.
+  intros Valid Fn Sub. unfold single_table, Fuse.single_proofs. rewrite block_names, mapped_scan.
   set (count := Fuse.counted _).
   assert (Single : Fuse.multiple count p = false).
   { apply source_counts. exact (pointer_once _ _ _ Valid Fn Sub). }
@@ -169,6 +170,9 @@ Proof.
       split; [exact SingleQ|now exists b].
     + intros [SingleQ (b & Member & Here)]. right. exists b. now repeat split.
   - intros b m Member.
+    pose proof (proj2 (proj2 Sub)) as Blocks.
+    apply Forall_forall with (x := b) in Blocks; [|exact Member].
+    cbn [Fuse.prepared_block b_insts]. rewrite (prepared_words _ _ (proj1 (proj2 Blocks))), mapped_scan.
     rewrite (present_fold _ _ _ _ (fun i => defined_once f q /\ tests_name q i)).
     + unfold tested. split.
       * intros [Known|(i & MemberI & SingleQ & Here)]; [now left|].
@@ -176,15 +180,15 @@ Proof.
       * intros [Known|[SingleQ (i & MemberI & Here)]]; [now left|].
         right. exists i. now repeat split.
     + intros i u Here. destruct (supported_member _ _ _ _ Sub Member Here)
-        as [d n r al|d|d off x|off v x];
-        try solve [split; [intro H; now left|intros [H|[_ (hi & rights & align & x0 & Eq)]]; [exact H|discriminate]]].
-      * cbn beta iota zeta. rewrite Single. destruct (Fuse.multiple count d) eqn:Many.
-        -- split; [intro H; now left|]. intros [Known|[Once (hi & rights & align & x & Eq)]].
+        as [d n r al o args Full|d|d off x|off v x];
+        try solve [split; [intro H; now left|intros [H|[_ (op & vs & Eq)]]; [exact H|discriminate]]].
+      * unfold expands in Full. rewrite Full. cbn beta iota zeta. rewrite Single. destruct (Fuse.multiple count d) eqn:Many.
+        -- split; [intro H; now left|]. intros [Known|[Once (op & vs & Eq)]].
            ++ exact Known.
-           ++ injection Eq as -> _ _ _ _. apply source_counts in Once. unfold count in Many. congruence.
+           ++ injection Eq as -> _ _. apply source_counts in Once. unfold count in Many. congruence.
         -- rewrite present_add. split.
            ++ intros [Known|Same]; [now left|]. subst d. right. split; [now apply source_counts|].
-              now exists n,r,al,p.
-           ++ intros [Known|[_ (hi & rights & align & x & Eq)]]; [now left|].
-              injection Eq as -> _ _ _ _. now right.
+              now exists o,args.
+           ++ intros [Known|[_ (op & vs & Eq)]]; [now left|].
+              injection Eq as -> _ _. now right.
 Qed.

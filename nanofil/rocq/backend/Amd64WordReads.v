@@ -14,6 +14,7 @@ From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64Proof
   Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64ReusedEvidence Amd64ProofMaps Amd64Checks
   Layout EmitInst Emit Amd64Survives Amd64AllocatedCollision Amd64WordEvidence Amd64EmitKinds
   Amd64WordSelection Amd64EmitEdges Amd64EmitScope Amd64EmitReads Amd64EmitSupply.
+From Backend Require Import Amd64FullCheck.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -59,7 +60,9 @@ Lemma access_data p i q place a :
   supported_inst p i -> Fuse.proven_access Fuse.Heap i q place = Some a ->
   incl (access_value_uses a) (inst_uses i) /\ access_defs a = inst_temp_defs i.
 Proof.
-  intros Sub Access. destruct Sub; cbn [Fuse.proven_access] in Access; try discriminate.
+  intros Sub Access. destruct Sub as [d n r al o args Full| | |v0 v proof].
+  { rewrite <- (prepared_access _ _ _ _), Full in Access. discriminate. }
+  all: cbn [Fuse.proven_access] in Access.
   all: destruct (name_eqb _ _) eqn:Same; [|discriminate]; injection Access as <-;
     split; try reflexivity.
   - intros n Here. contradiction.
@@ -67,10 +70,10 @@ Proof.
   - intros n Here. destruct v; try contradiction. destruct Here as [<-|[]]. now left.
 Qed.
 
-Lemma proof_only md f b q p n r al :
+Lemma proof_only md f b q o args :
   valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
-  In (Let q A (Check 0 n r al) [Tmp p]) (b_insts b) ->
-  forall x, data_name f x -> ~ defined_by [Let q A (Check 0 n r al) [Tmp p]] x.
+  In (Let q A o args) (b_insts b) ->
+  forall x, data_name f x -> ~ defined_by [Let q A o args] x.
 Proof.
   intros Valid Fn Member Here x Data (i & [<-|[]] & [<-|[]]).
   assert (Typed : In (q,A) (temp_defs f)).
@@ -104,13 +107,6 @@ Proof.
     + cbn [einst_defs pinst_defs]. now rewrite Defs.
 Qed.
 
-Lemma prepared_words p ins :
-  Forall (supported_inst p) ins -> Fuse.prepared_insts ins = ins.
-Proof.
-  intro Sub. induction Sub as [|i rest Ok More IH]; [reflexivity|].
-  rewrite prepared_cons, IH. now destruct Ok.
-Qed.
-
 (** ## Grouping at the point of selection
 
     We recover the group directly from a successful
@@ -124,7 +120,10 @@ Proof.
   intros Sub Reuse Step. unfold Fuse.fused_step in Step.
   destruct (Fuse.reusable i) as [[q off]|] eqn:Found; [|contradiction].
   assert (Plain : Fuse.fused_inst i rest = None).
-  { destruct Sub; try discriminate Found; reflexivity. }
+  { destruct Sub as [d n r al o args Full| | |]; try discriminate Found; try reflexivity.
+    destruct (expanded_input _ _ _ _ _ _ _ Full) as [Eq|Kind].
+    - rewrite Eq in Found. discriminate.
+    - inversion Kind; subst; discriminate. }
   destruct (nm_find q (Fuse.by_q pr)) as [v|]; [|destruct (nm_find q single) as [v|]].
   3: rewrite Plain in Step; discriminate.
   all: destruct ((_ <=? off) && (off <=? _)); [|discriminate].
@@ -136,22 +135,28 @@ Qed.
 Theorem selected_group md f p b x rest single pr fi take :
   valid md = Some true -> In (IFunc f) md -> In b (fn_blocks f) ->
   In x (b_insts b) -> Forall (supported_inst p) (x :: rest) ->
-  Fuse.fused_step single pr x rest = Some (fi,take) ->
+  Fuse.fused_step single pr (Fuse.prepared_check x) (Fuse.prepared_insts rest) = Some (fi,take) ->
   exists lead i, x :: rest = lead ++ i :: remaining take rest /\
     invisible_to_data f lead /\ same_data i fi.
 Proof.
   intros Valid Fn Member Here Sub Step.
   inversion Sub as [|a tail Supported Tail]; subst a tail.
-  destruct (Fuse.reusable x) eqn:Reuse.
-  - destruct (reused_data _ _ _ _ _ _ _ Supported ltac:(congruence) Step) as [Data ->].
+  destruct (Fuse.reusable (Fuse.prepared_check x)) eqn:Reuse.
+  - destruct (prepared_cases x) as [Same|(d & a & hi & r & al & args & Eq & Kind)].
+    2: rewrite Eq in Reuse; discriminate.
+    rewrite Same in Step, Reuse.
+    destruct (reused_data _ _ _ _ _ _ _ Supported ltac:(congruence) Step) as [Data ->].
     exists [],x. split; [reflexivity|]. split; [|exact Data]. intros n _ (i & [] & _).
-  - destruct Supported as [q n r al|q| |]; try discriminate.
+  - destruct Supported as [q n r al o args Full|q| |]; try discriminate.
+    unfold expands in Full. rewrite Full in Step.
     destruct rest as [|i rest]; [discriminate|].
+    rewrite (word_cons _ _ _ (Forall_inv Tail)) in Step.
     unfold Fuse.fused_step in Step. cbn [Fuse.reusable Fuse.fused_inst] in Step.
+    rewrite prepared_access in Step.
     destruct (Fuse.proven_access _ _ _ _) as [a|] eqn:Access; [|discriminate].
     destruct (Fuse.emitted_check _ && _); [|discriminate]. injection Step as <- <-.
-    exists [Let q A (Check 0 n r al) [Tmp p]],i. split; [reflexivity|].
-    split; [exact (proof_only _ _ _ _ _ _ _ _ Valid Fn Member Here)|].
+    exists [Let q A o args],i. split; [reflexivity|].
+    split; [exact (proof_only _ _ _ _ _ _ Valid Fn Member Here)|].
     exact (access_data _ _ _ _ _ (Forall_inv Tail) Access).
 Qed.
 
@@ -176,20 +181,20 @@ Lemma fused_reads md f p b root addr out tm code pre ins single pr acc cs idx :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> reachable_block f b ->
   b_insts b = pre ++ ins -> Forall (supported_inst p) ins ->
-  Fuse.fused_insts single ins pr acc = Some (rev acc ++ code) ->
+  Fuse.fused_insts single (Fuse.prepared_insts ins) pr acc = Some (rev acc ++ code) ->
   word_rules f p root addr cs code out ->
   reads_preserved f b tm pre ins (select_words idx code).
 Proof.
   intros Valid Fn Sub Member Reach. revert pre ins pr acc cs idx.
   induction code as [|fi rest IH]; intros pre [|x ins] pr acc cs idx Body All Run Rules.
   - apply no_reads.
-  - rewrite fused_cons in Run.
+  - rewrite (word_cons _ _ _ (Forall_inv All)), fused_cons in Run.
     destruct (Fuse.fused_step _ _ _ _) as [[head take]|]; [|discriminate].
     destruct (finished_suffix _ _ _ _ _ Run) as (suffix & Eq).
     cbn [rev] in Eq. rewrite <- app_assoc in Eq. apply app_inv_head in Eq. discriminate.
   - injection Run as Eq. unfold rev' in Eq. rewrite <- rev_alt in Eq.
     apply (f_equal (@List.length finst)) in Eq. rewrite length_app in Eq. cbn [List.length] in Eq. lia.
-  - rewrite fused_cons in Run.
+  - rewrite (word_cons _ _ _ (Forall_inv All)), fused_cons in Run.
     destruct (Fuse.fused_step _ _ _ _) as [[head take]|] eqn:Step; [|discriminate].
 
     destruct (finished_suffix _ _ _ _ _ Run) as (suffix & Eq).
@@ -208,5 +213,5 @@ Proof.
     + rewrite Body. now rewrite <- !app_assoc.
     + pose proof (Forall_inv_tail All) as More. destruct take; [|exact More].
       destruct ins; [constructor|exact (Forall_inv_tail More)].
-    + cbn [rev]. rewrite <- app_assoc. exact Run.
+    + rewrite (word_tail _ _ _ (Forall_inv_tail All)) in Run. cbn [rev]. rewrite <- app_assoc. exact Run.
 Qed.

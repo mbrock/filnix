@@ -58,7 +58,7 @@ Qed.
 Lemma tested_class f q :
   anywhere f q -> In (q,A) (temp_defs f).
 Proof.
-  intros (b & Member & i & Here & n & r & al & p & ->).
+  intros (b & Member & i & Here & op & vs & ->).
   exact (body_class _ _ _ _ _ Member Here (or_introl eq_refl)).
 Qed.
 
@@ -96,11 +96,11 @@ Proof.
     + exists i. split; [apply in_or_app; right; now left|exact New].
 Qed.
 
-Lemma local_check md f p b pre pr q n r al :
+Lemma local_check md f p b pre pr q o args :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
-  In b (fn_blocks f) -> In (Let q A (Check 0 n r al) [Tmp p]) (b_insts b) ->
+  In b (fn_blocks f) -> In (Let q A o args) (b_insts b) ->
   local_table p pre pr ->
-  local_table p (pre ++ [Let q A (Check 0 n r al) [Tmp p]])
+  local_table p (pre ++ [Let q A o args])
     (Fuse.proofs_add q (Tmp p) (Fuse.proofs_kill q pr)).
 Proof.
   intros Valid Fn Sub Member Here Table.
@@ -110,13 +110,13 @@ Proof.
   intros a v. cbn [Fuse.proofs_add Fuse.by_q]. rewrite nm_find_add, tested_step.
   destruct (name_eqb a q) eqn:Same.
   - apply term_eqb_eq in Same. subst a. split.
-    + intro Eq. injection Eq as <-. split; [right; now exists n,r,al,p|reflexivity].
+    + intro Eq. injection Eq as <-. split; [right; now exists o,args|reflexivity].
     + intros [_ ->]. reflexivity.
   - apply Dominance.name_eqb_false in Same. split.
     + intro Found. apply killed_lookup in Found as [_ Old]. apply Table in Old. tauto.
-    + intros [[Known|(hi & rights & align & x & Eq)] ->].
+    + intros [[Known|(op & vs & Eq)] ->].
       * apply keep_check; [exact Same|exact Other|apply Table; now split].
-      * injection Eq as -> _ _ _ _. contradiction.
+      * injection Eq as -> _ _. contradiction.
 Qed.
 
 Lemma local_unchanged p pre pr i :
@@ -142,8 +142,8 @@ Lemma lookup_table md f p b pre pr i :
   local_table p pre (before_inst i pr).
 Proof.
   intros Valid Fn Sub Member Part Here Table Access.
-  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al|q|d off q|off v q].
-  - exfalso. apply (Access q). now exists n,r,al,p.
+  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args Full|q|d off q|off v q].
+  - exfalso. apply (Access q). now exists o,args.
   - exact Table.
   - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
       (load_scalar _ _ _ _ _ Member Here)).
@@ -159,8 +159,8 @@ Lemma finish_access md f p b pre pr i fi :
 Proof.
   intros Valid Fn Sub Member Part Here Table Access [_ Defs].
   rewrite Defs. apply local_unchanged; [|exact Access].
-  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al|q|d off q|off v q].
-  - exfalso. apply (Access q). now exists n,r,al,p.
+  destruct (supported_member _ _ _ _ Sub Member Here) as [q n r al o args Full|q|d off q|off v q].
+  - exfalso. apply (Access q). now exists o,args.
   - exact Table.
   - exact (local_scalar _ _ _ _ _ _ _ Valid Fn Sub Member Part Table
       (load_scalar _ _ _ _ _ Member Here)).
