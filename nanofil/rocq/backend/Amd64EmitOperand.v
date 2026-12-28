@@ -192,3 +192,35 @@ Proof.
     + now apply single_stable.
   - apply single_stable. exact (load_constant _ _ _ _ _ z half _ _ _ Full Low Scratch).
 Qed.
+
+
+(** ## Writing an allocated result
+
+    A result may replace a register or a spill slot.
+    In both cases the destination must be absent
+    from the facts needed after this instruction.
+    The frame supplies room for a spilled word. *)
+
+Definition free_target rc x k :=
+  match nm_find x (rc_reg rc) with
+  | Some h => known_reg (words k) (home_register h) = None
+  | None => exists d, slot (rc_cx rc) (KTmp x) = Some d /\
+              frame_word (rc_cx rc) d /\ clear_word k d
+  end.
+
+Theorem save_integer a code table rc n k x src r :
+  active_frame a rc n -> base_known k -> free_target rc x k ->
+  spells src r -> register (reg32_of_full src) = Some (S32,r) ->
+  sequence_ok a code (rc_cx rc) table k (rstore_key rc src (KTmp x)) [Some k] (Some k).
+Proof.
+  intros Active Base Free Full Low.
+  unfold free_target in Free. cbn [rstore_key].
+  destruct (nm_find x (rc_reg rc)) as [h|].
+  - apply sequence_one; [exact I|]. intro pc. destruct (temp_is_w rc x).
+    + exact (scratch_move32 _ _ _ _ _ _ _ _ _ _ Low (low_spelling h) Free).
+    + exact (scratch_move _ _ _ _ _ _ _ _ _ _ Full (home_spelling h) Free).
+  - destruct Free as (d & At & Valid & Clear).
+    unfold slot_store, with_slot. rewrite At.
+    apply sequence_one; [exact I|]. intro pc.
+    exact (scratch_write _ _ _ _ _ _ _ _ _ Base (active_range _ _ _ _ Active Valid) Full Clear).
+Qed.

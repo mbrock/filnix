@@ -247,7 +247,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64WordData Amd64EmitSequence Amd64EmitLayout Amd64EmitSetup \
   Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64EmitRestore \
   Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitInline \
-  Amd64WordBody Amd64WordIncoming Amd64EmitDestination Amd64EmitConditional Amd64EmitOperand Amd64EmitJumpRoute \
+  Amd64EmitOperand Amd64EmitSpanTest Amd64WordBody Amd64WordIncoming \
+  Amd64EmitDestination Amd64EmitConditional Amd64EmitJumpRoute \
   Amd64WordControl Amd64EmitBlocks Amd64EmitSymbols Amd64EmitNames Amd64EmitAgreement \
   Amd64EmitFunction Amd64WordEmitter Amd64WordCompiler Amd64WordRecognize \
   Amd64WordProduce Amd64WordExamples Amd64WordModule Amd64EmitReads Amd64EmitSupply \
