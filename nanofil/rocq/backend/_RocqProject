@@ -1179,6 +1179,7 @@ SelectLet.v
 SelectCompare.v
 SelectExtend.v
 SelectArith.v
+SelectALU.v
 SelectGoto.v
 SelectPhi.v
 Extract.v
