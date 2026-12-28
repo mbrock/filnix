@@ -799,4 +799,5 @@ Amd64MoveWalk.v
 Amd64MovesRun.v
 Amd64EmitAttempts.v
 Amd64MovesFault.v
+Amd64BufferModule.v
 Extract.v
