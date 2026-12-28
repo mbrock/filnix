@@ -82,14 +82,14 @@ Qed.
 
 (** ## What each success contributes
 
-    The first check supplies a writable word at offset
-    zero. After the second, both words stay writable
-    through the remaining stores. We can then forget
+    Each check supplies a writable range at least as
+    wide as the word it guards. We remember the full
+    width of each range until the return. We forget
     the scratch address after each use. *)
 
-Definition word_at_offset d := Span RCX (Origin RDX d) 8 Write 1.
+Definition range_at_offset d n := Span RCX (Origin RDX d) n Write 1.
 
-Definition first_pass form := grant (before_first form) (word_at_offset 0).
+Definition first_pass form n := grant (before_first form) (range_at_offset 0 n).
 
 Definition after_sum form d ax :=
   let v := input_at 0 in
@@ -101,22 +101,22 @@ Definition after_sum form d ax :=
   | Separate Derived => address_facts form ax u v
   end.
 
-Definition before_second form d :=
-  Knowledge (after_sum form d (input_at d)) [word_at_offset 0].
+Definition before_second form d n :=
+  Knowledge (after_sum form d (input_at d)) [range_at_offset 0 n].
 
-Definition both_words form d ax :=
-  Knowledge (after_sum form d ax) [word_at_offset d; word_at_offset 0].
+Definition both_ranges form d n m ax :=
+  Knowledge (after_sum form d ax) [range_at_offset d m; range_at_offset 0 n].
 
 Lemma first_to_handler form :
   weaker (before_first form) (on_failure form) = true.
 Proof. now destruct form as [| |[]]. Qed.
 
-Lemma second_to_handler form d :
-  weaker (before_second form d) (on_failure form) = true.
+Lemma second_to_handler form d n :
+  weaker (before_second form d n) (on_failure form) = true.
 Proof. now destruct form as [| |[]]. Qed.
 
-Lemma forget_rax form d ax :
-  weaker (both_words form d ax) (both_words form d None) = true.
+Lemma forget_rax form d n m ax :
+  weaker (both_ranges form d n m ax) (both_ranges form d n m None) = true.
 Proof.
   apply knowledge_order. split; [split|apply incl_refl].
   - intros r o Here. destruct form as [| |[]],r; try discriminate; exact Here.
@@ -125,7 +125,7 @@ Qed.
 
 Definition twin_return_rows form := closing_rows (twin_bounds form) patch_done patch_leave.
 
-Lemma both_done form d : weaker (both_words form d None) patch_done = true.
+Lemma both_done form d n m : weaker (both_ranges form d n m None) patch_done = true.
 Proof. now destruct form as [| |[]]. Qed.
 
 Lemma twin_leave form code table pc :

@@ -28,14 +28,14 @@ Local Open Scope nat_scope.
 
 
 Definition twin_main form x d y side ws :=
-  twin_entry form ++ checked_write None x ++
-  second_setup form d ++ checked_write side y ++
+  twin_entry form ++ checked_write None 8 x ++
+  second_setup form d ++ checked_write side 8 y ++
   flat_map (twin_lines form) ws ++ patch_exit.
 
 Definition twin_rows form x d y side ws :=
-  prologue_rows form ++ initial_rows form x ++
-  setup_rows form d ++ second_rows form d side y ++
-  flat_map (selected_rows form d) ws ++ twin_return_rows form.
+  prologue_rows form ++ initial_rows form 8 x ++
+  setup_rows form d 8 ++ second_rows form d 8 8 side y ++
+  flat_map (selected_rows form d 8 8) ws ++ twin_return_rows form.
 
 Definition twin_tail form := ins0 "ud2" [] :: twin_data form.
 
@@ -75,8 +75,8 @@ Proof.
   unfold twin_lines. cbn [snd]. now destruct (choose_store x).
 Qed.
 
-Lemma check_skips_label side target x :
-  skips_label target (checked_write side x) = true.
+Lemma check_skips_label side target n x :
+  skips_label target (checked_write side n x) = true.
 Proof.
   unfold checked_write, guarded_store_lines. rewrite skips_app.
   cbn [field_store]. now destruct side as [[]|],(choose_store x).
@@ -121,10 +121,11 @@ Proof.
   intros Fits Known Kept Handler.
   unfold twin_main,twin_rows.
   eapply segment_join; [apply enters_first|].
-  eapply segment_join; [now apply first_write|].
+  eapply segment_join; [apply first_write; [lia|exact Handler]|].
   eapply segment_join; [now apply setup_segment|].
-  eapply segment_join; [now apply second_write|].
-  now apply stores_then_return.
+  eapply segment_join.
+  - apply second_write; [lia|now apply second_justified|exact Handler].
+  - apply stores_then_return; [lia|lia|exact Kept].
 Qed.
 
 Theorem twin_checked form x d y side ws :

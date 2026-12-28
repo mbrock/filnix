@@ -60,17 +60,17 @@ Definition put_in_rax form :=
   | _ => [select_address form Derived;reload_lower form]
   end.
 
-Definition after_addition form d :=
-  propagate (addition_op form d) None (first_pass form).
+Definition after_addition form d n :=
+  propagate (addition_op form d) None (first_pass form n).
 
-Definition setup_rows form d :=
-  Some (first_pass form) ::
-    local_rows (twin_bounds form) (after_addition form d) (put_in_rax form).
+Definition setup_rows form d n :=
+  Some (first_pass form n) ::
+    local_rows (twin_bounds form) (after_addition form d n) (put_in_rax form).
 
-Lemma addition_segment form d code table pc :
+Lemma addition_segment form d n code table pc :
   fits_signed S32 d = true ->
-  segment (twin_bounds form) code patch_cx table pc (first_pass form)
-    [addition form d] [Some (first_pass form)] (Some (after_addition form d)).
+  segment (twin_bounds form) code patch_cx table pc (first_pass form n)
+    [addition form d] [Some (first_pass form n)] (Some (after_addition form d n)).
 Proof.
   intro Fits. apply segment_next.
   replace ([None] : list (option string)) with (successors (addition_op form d))
@@ -79,9 +79,9 @@ Proof.
   now destruct form as [| |[]].
 Qed.
 
-Lemma reload_reaches form d :
-  reaches (twin_bounds form) (after_addition form d) (put_in_rax form)
-    (before_second form d) = true.
+Lemma reload_reaches form d n :
+  reaches (twin_bounds form) (after_addition form d n) (put_in_rax form)
+    (before_second form d n) = true.
 Proof.
   unfold reaches. destruct form as [| |[]].
   all: lazy -[weaker]; apply knowledge_order.
@@ -91,23 +91,23 @@ Proof.
 Qed.
 
 
-Theorem setup_segment form d code table pc :
+Theorem setup_segment form d n code table pc :
   (-2147483648 <= d <= 2147483647)%Z ->
-  segment (twin_bounds form) code patch_cx table pc (first_pass form)
-    (second_setup form d) (setup_rows form d) (Some (before_second form d)).
+  segment (twin_bounds form) code patch_cx table pc (first_pass form n)
+    (second_setup form d) (setup_rows form d n) (Some (before_second form d n)).
 Proof.
   intro Range.
   assert (Fits : fits_signed S32 d = true).
   { rewrite fits_signed_iff. change (-2147483648 <= d < 2147483648)%Z. lia. }
   replace (second_setup form d) with (addition form d :: put_in_rax form)
     by now destruct form as [| |[]].
-  eapply segment_cons; [exact (addition_segment _ _ _ _ _ Fits)|].
+  eapply segment_cons; [exact (addition_segment _ _ _ _ _ _ Fits)|].
   apply reaches_segment, reload_reaches.
 Qed.
 
 Lemma second_justified form d side :
   justified_second d side ->
-  justifies (before_second form d) RCX (Origin RDX d) (GuardTest side 8 Write 1) = true.
+  justifies (before_second form d 8) RCX (Origin RDX d) (GuardTest side 8 Write 1) = true.
 Proof.
   destruct side as [b|]; [|reflexivity].
   intro Known. eapply prior_justifies with (i := 0%Z) (rights := Write)
