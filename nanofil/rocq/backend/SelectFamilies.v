@@ -120,7 +120,7 @@ Definition simple_edge x eb t tag :=
 Definition fam_jump x := match action x with
   | BlockEntry _ _ => true
   | Terminator n eb => match eb_jump eb with
-    | EJumpPlain (PJump (JGoto t)) => simple_edge x eb t "j" && negb (to_next t (following (lowered x) n))
+    | EJumpPlain (PJump (JGoto t)) => simple_edge x eb t "j"
     | _ => false end
   | _ => false end.
 
@@ -896,7 +896,7 @@ Proof.
     - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. now elim (Block name (Some pred) eq_refl). }
   destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
   match type of Jump with context [PJump ?j] => destruct j as [t| | | | |] end; try discriminate.
-  rewrite andb_true_iff,negb_true_iff in Ok. destruct Ok as [Simple Explicit].
+  rename Ok into Simple.
   destruct (jump_start x c l pc u n eb (JGoto t) Act Jump I Site Inv)
     as (st & locals & xs & m & fuel & b & gs & -> & -> & Neg & Locals & State & Empty & E & Aligned & Here).
   destruct (landing x eb t "j" st locals m fuel X Listed Simple Neg Locals)
@@ -906,7 +906,23 @@ Proof.
   pose proof (direct_goto md c a ge lo (context x) (fn x) st locals (eb_label eb) t (following (lowered x) n)
     m fuel u Moves (ex_intro _ dst Label) Map State) as Impl.
   unfold emitted in Here. rewrite Act,Jump in Here. unfold rejump_lines,rpjump_lines,rselected_edge,redge in Here,Impl.
-  rewrite Explicit,Moves in Here,Impl. specialize (Impl _ Here).
+  rewrite Moves in Here,Impl. destruct (to_next t (following (lowered x) n)) eqn:Fall.
+  { destruct Impl as (last & Reach & [_ ->] & Rep).
+    pose proof (SelectEdges.fallthrough _ _ _ _ _ Listed n b eb gs t Unique E Aligned Fall) as Edge.
+    pose proof Aligned as (Name & _ & _ & Body & _).
+    unfold jump_pc,group_lines,jump_lines in Edge. rewrite length_app, <- Body,Name,Jump in Edge.
+    cbn [List.length] in Edge. rewrite Nat.add_succ_r in Edge.
+    unfold rejump_lines,rpjump_lines,rselected_edge in Edge. fold (following (lowered x) n) in Edge.
+    rewrite Fall,Moves,Nat.add_0_r in Edge. destruct Edge as [At Target].
+    unfold edge_name in Label. rewrite Label in Target. injection Target as Eq. subst dst.
+    assert (Steps : lreachable ge lo (at_inst (fn x) st locals (eb_label eb) xs (JGoto t) m fuel) next)
+      by (eapply rt_trans; [exact Skip|eapply rt_trans; eassumption]).
+    unfold start. rewrite Act. eapply cross_label; [exact At|exact Steps|].
+    replace (cuts os md _) with true by (symmetry; exact Boundary).
+    apply leaf. split; [exact Next|]. constructor; try assumption.
+    - exists z,init,first. split; [exact Zneg|]. split; [exact Start|eapply rt_trans; eassumption].
+    - apply running; auto. }
+  specialize (Impl _ Here).
   pose proof (Here O _ eq_refl) as At. rewrite Nat.add_0_r in At.
   destruct Impl as [Safe Step]. eapply line_rule; [exact At| |].
   - exists (Basic (Amd64AuditDecode.Jump None (edge_name (context x) t))). split; [reflexivity|].
@@ -985,7 +1001,7 @@ Qed.
 Example spin_entry : existsb fam_entry (items SelectSegmentsExample.program) = true.
 Proof. vm_compute. reflexivity. Qed.
 
-Example rejects_loop : all_in_family family SelectSegmentsExample.program = false.
+Example loop_covered : all_in_family family SelectSegmentsExample.program = true.
 Proof. vm_compute. reflexivity. Qed.
 
 Import IRNotation.
@@ -1006,6 +1022,33 @@ Example jump_covered : all_in_family family [IFunc ir_fn{ "export" "again"() -> 
   @"loop": => goto "loop"
 } }] = true.
 Proof. vm_compute. reflexivity. Qed.
+
+(** The first block emits no jump. Crossing the next label must
+    advance the located machine to the return in the second block. *)
+Definition empty_entry := [IFunc ir_fn{ "export" "fall"() -> RVoid {
+  @"entry": => goto "next";
+  @"next": => ret void
+} }].
+
+Example empty_entry_covered : covered family empty_entry.
+Proof.
+  split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity].
+    intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [B|[B|[]]]; subst b; intros [].
+Qed.
+
+Definition empty_output := Eval vm_compute in
+  match force_pieces (module_code_allocated empty_entry) with Some os => os | None => [] end.
+
+Example empty_entry_safe w :
+  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned empty_entry (output_lines empty_output).
+Proof.
+  apply safe.
+  - vm_compute. reflexivity.
+  - exact empty_entry_covered.
+  - exists empty_output. vm_compute. now repeat split.
+Qed.
 
 Example offset_accepted : existsb fam_flight (items [IFunc ir_fn{ "export" "offset"(P %"p") -> (RClass P) {
   @"start": %"q" = %"p" +p #8 => ret %"q"
