@@ -1063,4 +1063,6 @@ Amd64WordPlan.v
 Amd64WordNames.v
 Amd64WordLocal.v
 Amd64WordEncoding.v
+Amd64WordFusion.v
+Amd64WordTotal.v
 Extract.v
