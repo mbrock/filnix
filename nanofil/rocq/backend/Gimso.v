@@ -18,7 +18,8 @@
     calls, generic entries and global [[getter|getters]]. *)
 
 From Stdlib Require Import List ZArith Relations PeanoNat.
-From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64Labels Amd64File SelectFile.
+From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Flow
+  Amd64Procedure Amd64Labels Amd64File SelectFile.
 From Backend Require Export SelectTerms.
 From Backend Require Abi Regs Amd64Compiled Amd64AuditCompiler.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -59,6 +60,14 @@ Definition environment_of (program : module) (environment : genv) : Prop :=
 
 (** The assembler and linker choose the addresses of the assembly lines. *)
 Definition line_addresses runtime assembly := addresses runtime assembly.
+
+(** The caller of a prepared call lies outside the compiled file.
+    Otherwise the outermost return would resume execution at another
+    line instead of returning control to the caller. *)
+Definition returns_outside {runtime assembly} (addrs : line_addresses runtime assembly)
+    (call : function_call) : Prop :=
+  let s := call_machine call in
+  line_at addrs (read_at S64 (bytes s) (get_reg S64 RSP s)) = None.
 
 (** The processor [amd64_reaches] a line of the assembly in some state
     when it can arrive there from the call by executing instructions.
@@ -165,10 +174,11 @@ Context (covered : module -> Prop)
         (owned : function_call -> mem -> machine -> Z -> Z -> rights -> Prop)
         (result : function_call -> procedure_exit -> machine -> outcome -> mem -> Prop).
 
-(** A call is [prepared] when it names a function of the program and
-    the caller made the processor ready for it. *)
-Definition prepared (program : module) (call : function_call) : Prop :=
-  In (IFunc (call_function call)) program /\ ready program call.
+(** A prepared call names a function of the program. Its caller follows
+    the calling convention and supplies an external return address. *)
+Definition prepared (program : module) {runtime assembly} (addrs : line_addresses runtime assembly)
+    (call : function_call) : Prop :=
+  In (IFunc (call_function call)) program /\ ready program call /\ returns_outside addrs call.
 
 (** The compiled code [owns] an access when the bytes lie in storage
     that belongs to the code itself at this point of the run. *)
@@ -201,8 +211,8 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     clobbers environment,
   validated program -> covered program -> compiles_to_amd64 program assembly ->
   environment_of program environment -> honest runtime ->
-  inhabited (SelectFile.selected (ready program) owned result addrs clobbers environment
-               (layout_of program)).
+  inhabited (SelectFile.selected (fun call => ready program call /\ returns_outside addrs call)
+               owned result addrs clobbers environment (layout_of program)).
 
 (** AMD64 assembly is [memory_safe] for a program when no run of it
     reaches an access that nothing justifies. Let an honest runtime and a
@@ -213,7 +223,7 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     is permitted by a capability that the IR instruction reads. *)
 Definition memory_safe (program : module) (assembly : list line) : Prop :=
   forall runtime (addrs : line_addresses runtime assembly) environment call pc state,
-    honest runtime -> environment_of program environment -> prepared program call ->
+    honest runtime -> environment_of program environment -> prepared program addrs call ->
     amd64_reaches addrs call pc state ->
     recognised assembly pc /\ amd64_can_step addrs pc state /\
     exists ir, ir_reaches environment call ir /\
@@ -280,7 +290,7 @@ Definition ir_outcome environment call why state :=
     call in the IR unless the processor ran out of stack or faulted on division. *)
 Definition preserves_outcomes program assembly :=
   forall runtime (addrs : line_addresses runtime assembly) environment call why state,
-    honest runtime -> environment_of program environment -> prepared program call ->
+    honest runtime -> environment_of program environment -> prepared program addrs call ->
     amd64_stops addrs call why state ->
     ir_outcome environment call why state \/ processor_exception why.
 
