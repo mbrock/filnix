@@ -172,6 +172,20 @@ Definition attempted o u :=
       end
   end.
 
+(** An instruction can read a call target and then write a return
+    address. The caller must justify each range separately, using the
+    same linker that supplies the addresses for execution. *)
+Definition file_attempted {rt code} (addrs : addresses rt code) o u p n need : Prop :=
+  attempted o u = Some (p,n,need).
+
+Lemma file_attempted_basic {rt code} (addrs : addresses rt code) op u p n need :
+  file_attempted addrs (Basic op) u p n need <-> attempted (Basic op) u = Some (p,n,need).
+Proof. reflexivity. Qed.
+
+Lemma file_attempted_direct {rt code} (addrs : addresses rt code) dst u p n need :
+  file_attempted addrs (Direct dst) u p n need <-> attempted (Direct dst) u = Some (p,n,need).
+Proof. reflexivity. Qed.
+
 Lemma call_access code l dst u : local_call code l = Some dst ->
   option_map (fun o => attempted o u) (file_decode code l) =
     Some (Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)).
