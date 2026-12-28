@@ -1003,4 +1003,5 @@ Amd64WordData.v
 Amd64WordBody.v
 Amd64EmitSequence.v
 Amd64EmitLayout.v
+Amd64EmitSetup.v
 Extract.v
