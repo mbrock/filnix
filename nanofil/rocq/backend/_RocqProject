@@ -1011,4 +1011,5 @@ Amd64WordIncoming.v
 Amd64EmitRestore.v
 Amd64EmitExit.v
 Amd64EmitFailure.v
+Amd64EmitPoll.v
 Extract.v
