@@ -1169,4 +1169,5 @@ SelectOperands.v
 SelectLet.v
 SelectCompare.v
 SelectExtend.v
+SelectGoto.v
 Extract.v
