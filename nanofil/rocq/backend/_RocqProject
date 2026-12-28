@@ -875,4 +875,8 @@ Amd64WriteTable.v
 Amd64WriteCertificate.v
 Amd64WriteCompiler.v
 Amd64WriteTests.v
+Amd64CopyLoop.v
+Amd64CopyEvidence.v
+Amd64CopySites.v
+Amd64CopyValid.v
 Extract.v
