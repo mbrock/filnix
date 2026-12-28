@@ -82,10 +82,14 @@ jobs:
           python3 nanofil/tests/watch.py --label 'Staging cache preflight' -- \
             python3 scripts/ci-cache-check.py packages.x86_64-linux.filcc-staging
       - name: Build and compare
+        # A job timeout cancels the upload too. Bound this step separately
+        # even if the watchdog or the log pipe stops making progress.
+        timeout-minutes: 58
         env:
           PART: ${{ matrix.part }}
         run: |
           set -o pipefail
+          echo "$(date -u +%FT%TZ) backend part $PART on $GITHUB_SHA" | tee nanofil-backend.log
           if [ "$PART" = 0 ]; then
             # The proof tree outgrew thirty minutes on a hosted runner: a
             # run on 2026-12-28 compiled 1,123 files and then hit the limit.
@@ -95,13 +99,29 @@ jobs:
             label="nanofil-backend-full part $PART of 4" warn=1800 limit=3300
             target=(--impure --expr "(builtins.getFlake (toString ./.)).lib.x86_64-linux.nanofil-backend-check { full = true; part = $PART; }")
           fi
-          python3 nanofil/tests/watch.py --label "$label" --warn-after "$warn" --timeout "$limit" -- \
-            nix build -L --no-link --cores 4 "${target[@]}" 2>&1 | tee nanofil-backend.log
+          # Keep verbose Nix output in the artifact. Only send the watchdog's
+          # progress to the runner, and give it a minute to finish cleanup.
+          timeout --verbose --kill-after=10s 56m \
+            python3 nanofil/tests/watch.py --label "$label" --warn-after "$warn" --timeout "$limit" -- \
+              nix build -L --no-link --cores 4 "${target[@]}" 2>&1 | tee -a nanofil-backend.log | \
+            grep --line-buffered '^@@nanofil-progress '
+      - name: Record completed proofs
+        if: always()
+        timeout-minutes: 1
+        run: |
+          # Nix announces starts. Count finished objects from their timing
+          # files even if the aggregate derivation never wrote timings.log.
+          shopt -s nullglob
+          times=(/nix/store/*-nanofil-backend-*/time)
+          tail -n 15 nanofil-backend.log | cut -c1-500
+          echo "Completed backend objects: ${#times[@]}" | tee -a nanofil-backend.log
+          cat /dev/null "${times[@]}" | sort -k2,2nr | tee -a nanofil-backend.log | sed -n '1,15p'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: nanofil-backend-log-${{ matrix.part }}
           path: nanofil-backend.log
+          if-no-files-found: error
 
   crane:
     if: github.event_name != 'push'
