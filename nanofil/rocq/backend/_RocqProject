@@ -1122,6 +1122,7 @@ SelectProcedure.v
 Gimso.v
 SelectHeap.v
 SelectRep.v
+SelectStack.v
 LocatedSlots.v
 LocatedCoverage.v
 LocatedTyped.v

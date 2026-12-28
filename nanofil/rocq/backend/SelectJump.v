@@ -19,7 +19,7 @@ Definition enter_at f st locals b t m fuel :=
 Definition edge_name rc t := block_label (rc_cx rc) (edge_label t).
 
 Lemma jump_line {rt code} (addrs : addresses rt code) c ge lo post pc l u name last :
-  (exists j, label_pc code name = Some j) -> lreachable ge lo l last -> post (Some name) last u ->
+  (exists j, label_pc code name = Some j) -> lreachable ge lo l last -> post (Some (Named name)) last u ->
   fragment addrs c ge lo post [ins0 "jmp" [sym name]] pc l u.
 Proof.
   intros [j Label] Reach End. split.
@@ -27,7 +27,7 @@ Proof.
     intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. assert (Step : file_step addrs h pc (ins0 "jmp" [sym name]) u = Some (Go j,u)).
     { change (option_map (fun next => (Go next,u)) (label_pc code name) = Some (Go j,u)). now rewrite Label. }
-    rewrite Step. exists last. split; [exact Reach|]. right. now exists name.
+    rewrite Step. exists last. split; [exact Reach|]. right. exists (Named name). now split.
 Qed.
 
 (** The located jump records the predecessor even when the emitter
@@ -37,10 +37,10 @@ Theorem direct_goto md c {rt code} (addrs : addresses rt code) ge lo rc f st loc
   redge_moves rc b t "j" = [] -> (exists j, label_pc code (edge_name rc t) = Some j) ->
   implements md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump (JGoto t))))
     (at_inst f st locals b [] (JGoto t) m fuel) u
-    (fun dst l => dst = (if to_next t next then None else Some (edge_name rc t)) /\
+    (fun dst l => dst = (if to_next t next then None else Some (Named (edge_name rc t))) /\
                   l = enter_at f st locals b t m fuel).
 Proof.
-  intros Plain Label Rep.
+  intros Plain Label _ Rep.
   assert (Reach : lreachable ge lo (at_inst f st locals b [] (JGoto t) m fuel)
                                     (enter_at f st locals b t m fuel)).
   { apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
@@ -60,12 +60,12 @@ Qed.
     jumps to the false destination instead. *)
 Section Edges.
 Context {rt code} (addrs : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
-  (post : option string -> lconfig -> machine -> Prop).
+  (post : option target -> lconfig -> machine -> Prop).
 
 Lemma conditional_line pc l u name (zero : bool) tail last :
   (exists j, label_pc code name = Some j) ->
   lreachable ge lo l last ->
-  (if Bool.eqb (flags u ZF) zero then post (Some name) last u
+  (if Bool.eqb (flags u ZF) zero then post (Some (Named name)) last u
    else fragment addrs c ge lo post tail (S pc) last u) ->
   fragment addrs c ge lo post (jump_if (if zero then Eq else Ne) name ++ tail) pc l u.
 Proof.
@@ -86,14 +86,14 @@ Proof.
     split; [destruct zero; reflexivity|].
     intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. unfold ins0 in Run. rewrite Run. destruct (Bool.eqb (flags u ZF) zero).
-    + exists last. split; [tauto|]. right. exists name. tauto.
+    + exists last. split; [tauto|]. right. exists (Named name). now split.
     + exists last. split; [exact Reach|]. now left.
 Qed.
 
 Definition branch_exit rc t f next (zero : bool) :=
-  if to_next t next then (if zero then Some (edge_name rc f) else None)
-  else if zero then (if to_next f next then None else Some (edge_name rc f))
-       else Some (edge_name rc t).
+  if to_next t next then (if zero then Some (Named (edge_name rc f)) else None)
+  else if zero then (if to_next f next then None else Some (Named (edge_name rc f)))
+       else Some (Named (edge_name rc t)).
 
 Lemma choose_edge rc b next t f pc l u last :
   redge_moves rc b t "t" = [] -> redge_moves rc b f "f" = [] ->
@@ -132,10 +132,13 @@ Proof.
     apply Continue.
     + change ((Z.land (get_reg S32 r u) (get_reg S32 r u) =? 0) = (get_reg S32 r u =? 0)).
       now rewrite Z.land_diag.
-    + intros md s (Empty & pl & rc & ro & Plan & Ctx & State).
-      split; [exact Empty|]. exists pl,rc,ro. split; [exact Plan|]. split; [exact Ctx|].
-      destruct State as [Heap Homes Frame Space Saved]. constructor; try assumption.
-      apply (heap_outside _ _ _ u); auto.
+    + intros md s. assert (Keep : forall entry, active md entry l u -> active md entry l v).
+      { intros entry (pl & rc & ro & Plan & Ctx & State).
+        exists pl,rc,ro. split; [exact Plan|]. split; [exact Ctx|].
+        destruct State as [Heap Homes Frame Space Saved]. constructor; try assumption.
+        apply (heap_outside _ _ _ u); auto. }
+      unfold represents. destruct (lc_callers l); [intros [E A]; split; [exact E|auto]|].
+      intros (entry & links & Chain & A). exists entry,links. split; [eapply chain_bytes; eauto|auto].
 Qed.
 End Edges.
 
@@ -153,7 +156,7 @@ Theorem direct_branch md c {rt code} (addrs : addresses rt code) ge lo rc f st l
     (fun dst l => dst = branch_exit rc t other next zero /\
       l = enter_at f st locals b (if zero then other else t) m fuel).
 Proof.
-  intros T F Yes No Input zero j Rep post.
+  intros T F Yes No Input zero j _ Rep post.
   set (first := at_inst f st locals b [] j m fuel).
   set (last := enter_at f st locals b (if zero then other else t) m fuel).
   assert (Reach : lreachable ge lo first last).

@@ -55,7 +55,7 @@ Definition offset_line src dst iv :=
   else ins "lea" "q" [Layout.mem iv (hreg64 src);reg (hreg64 dst)].
 
 Lemma offset_step {rt code} (a : addresses rt code) c ge lo l pc u src dst delta iv x
-    (post : option string -> lconfig -> machine -> Prop) next :
+    (post : option target -> lconfig -> machine -> Prop) next :
   integer_immediate false delta = Some iv -> get_reg S64 (home_register src) u = x ->
   lreachable ge lo l next ->
   let v := set_reg S64 (home_register dst) (raw_address x delta) u in
@@ -170,7 +170,7 @@ Proof.
     cbn [rflight_addr_into flight_add_args flight_arg_val radd_into rlower_load lower_load].
     unfold slot_load, slot_store, with_slot. fold cx. rewrite From, Dest, Src, Imm, NZ. unfold offset_line.
     destruct (String.eqb (hreg64 src) (hreg64 dst)); reflexivity. }
-  rewrite Lines. intros (_ & pl' & rc' & ro & Plan' & Context' & Body) post.
+  rewrite Lines. intros _ (_ & pl' & rc' & ro & Plan' & Context' & Body) post.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
   change (body pm rc s m ro (arrays_of s) st u) in Body.

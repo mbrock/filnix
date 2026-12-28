@@ -189,7 +189,7 @@ Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|
 Local Ltac keep_registers IH Keep End :=
   apply IH; [split; [exact (proj1 Keep)|apply (heap_outside _ _ _ _ _ (proj2 Keep)); reflexivity]|exact End].
 
-Lemma incoming_steps done lines u (post : option string -> lconfig -> machine -> Prop) pc : installs rt rc c done lines u -> intact u ->
+Lemma incoming_steps done lines u (post : option target -> lconfig -> machine -> Prop) pc : installs rt rc c done lines u -> intact u ->
   (forall v, done v -> intact v -> post None l v) -> fragment a c ge lo post lines pc l u.
 Proof.
   intros Steps. revert pc. induction Steps; intros pc Keep End.

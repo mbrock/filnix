@@ -346,7 +346,7 @@ Proof.
     end).
   { unfold i,k. destruct half; unfold reinst_lines, rpinst_lines, rlet_lines;
       destruct (nm_find d (rc_reg rc)); reflexivity. }
-  rewrite Lines. intros (_ & pl' & rc' & ro & Plan' & Context' & Body) post.
+  rewrite Lines. intros _ (_ & pl' & rc' & ro & Plan' & Context' & Body) post.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
   change (body pm rc s m ro (arrays_of s) st u) in Body.

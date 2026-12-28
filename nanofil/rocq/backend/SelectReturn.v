@@ -31,7 +31,7 @@ Qed.
 
 Section Exit.
 Context {rt code} (addrs : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
-  (post : option string -> lconfig -> machine -> Prop) (l : lconfig).
+  (post : option target -> lconfig -> machine -> Prop) (l : lconfig).
 Let s := call_machine c.
 Hypothesis external : line_at addrs (caller_pc s) = None.
 Hypothesis room : limit s <= stack s.
@@ -135,7 +135,7 @@ Proof.
     change (Semantics.step ge (mkConfig (Semantics.mkFrame f (view pm st) [] None (Exec b [] (JRet src))) [] m fuel) =
       Done (Ret (WInt y))). cbn -[value_x view]. rewrite RetType. unfold k. cbn -[value_x view].
     rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity. }
-  intros (_ & pl' & rc' & ro & Plan' & Ctx' & State) post.
+  intros _ (_ & pl' & rc' & ro & Plan' & Ctx' & State) post.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Ctx'. rewrite Ctx in Ctx'. injection Ctx' as <-.
   destruct State as [Heap Homes (BP & SP & TP & Rest & Words) Space Saved].

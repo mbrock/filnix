@@ -224,9 +224,9 @@ Definition frame rc s v := get_reg S64 RBP v = stack s - 8 /\
     get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) /\
   forall a x, saved rc s a x -> read_at S64 (bytes v) a = x.
 
-(** Calls will need a chain of saved caller frames. Polls must
-    preserve the live roots in each frame, even when the helper
-    destroys scratch registers. For now only leaf frames participate. *)
+(** Each function measures slot offsets from its own entry stack.
+    Polls must preserve the live roots in each frame, even when the
+    helper destroys scratch registers. *)
 Record body pm rc s m ro arrays st v : Prop := {
   body_heap : heap m ro arrays v;
   body_homes : homes pm rc s m ro st v;
@@ -236,12 +236,77 @@ Record body pm rc s m ro arrays st v : Prop := {
   saved_space : forall a x, saved rc s a x -> forall i, 0 <= i < 8 -> outside m arrays (a+i)
 }.
 
-Definition represents md s l v :=
+(** A call pushes the linker's address of the instruction that
+    follows it. The suspended frame remembers the machine before
+    argument setup as well as the machine that executes the call. *)
+Definition push_address u addr :=
+  let p := wrap S64 (stack u - 8) in
+  set_reg S64 RSP p (set_bytes (write_at S64 (bytes u) p addr) u).
+
+Definition frame_link rc s := at_slot s (cx_base (rc_cx rc)).
+Definition top_link s v := read_at S64 (bytes v) (tls s + 16).
+
+(** A callee may write a caller's local object through a pointer.
+    Only the allocator's slots and the words that restore the frame
+    are private. The thread's top link changes during a nested call. *)
+Definition private_word rc s a :=
+  (exists key off, slot (rc_cx rc) key = Some off /\ a = at_slot s off) \/
+  (exists x, saved rc s a x /\ a <> tls s + 16) \/
+  (rc_framed rc = true /\ a = frame_link rc s + 8).
+
+Definition intact rc s before v := forall a, private_word rc s a ->
+  forall i, 0 <= i < 8 -> bytes v (a+i) = bytes before (a+i).
+
+(** The youngest caller comes first. Only functions with a linked
+    frame contribute a node to the collector's list. Argument words
+    below the caller's frame may disappear when the caller resumes. *)
+Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list Z -> Prop :=
+| chain_nil v : chain md outer [] outer v []
+| chain_cons lf pd cs parent before u addr v links m pl rc ro :
+    let sy := Abi.module_symbols md in let f := lf_fn lf in
+    chain md outer cs parent v links ->
+    Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+    body (function_placement sy f) rc parent m ro (arrays_of parent) (lf_store lf) before ->
+    8 <= stack u <= stack before -> stack before <= stack parent -> tls u = tls parent ->
+    limit (push_address u addr) = limit parent ->
+    top_link parent (push_address u addr) = top_link parent before ->
+    get_reg S64 RBP u = get_reg S64 RBP before ->
+    (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) u = get_reg S64 (home_register r) before) ->
+    intact rc parent before v ->
+    (forall x, stack u <= x < stack before -> bytes v x = bytes u x) ->
+    (forall a, private_word rc parent a -> stack before <= a /\ a <= stack parent) ->
+    (rc_framed rc = true -> frame_link rc parent <> 0 /\ frame_link rc parent <> tls parent + 16) ->
+    chain md outer ((lf,pd)::cs) (push_address u addr) v
+      (if rc_framed rc then frame_link rc parent :: links else links).
+
+Lemma chain_bytes md outer cs entry u links v : chain md outer cs entry u links ->
+  bytes v = bytes u -> chain md outer cs entry v links.
+Proof.
+  intros Chain. induction Chain; intro Eq; [constructor|].
+  eapply chain_cons; try eassumption; [auto|unfold intact; rewrite Eq; assumption|rewrite Eq; assumption].
+Qed.
+
+Definition active md s l v :=
   let sy := Abi.module_symbols md in
   let f := lf_fn (lc_frame l) in
-  lc_callers l = [] /\ exists pl rc ro,
+  exists pl rc ro,
     Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc /\
     body (function_placement sy f) rc s (lc_mem l) ro (arrays_of s) (lf_store (lc_frame l)) v.
+
+(** A helper can map new heap pages. It must preserve the mapping
+    of the outer stack, its borrowed arguments and the thread record. *)
+Definition lent c x :=
+  let s := call_machine c in
+  let words := snd (fst (typed_locations (Abi.fast_params (fn_params (call_function c))) Registers)) in
+  limit s - 16 <= x < stack s + 8 + 8*words \/ tls s <= x < tls s + 24.
+
+Definition backed c v := forall x, lent c x -> mapped v x = mapped (call_machine c) x.
+
+Definition represents md s l v :=
+  match lc_callers l with
+  | [] => lc_callers l = [] /\ active md s l v
+  | cs => exists entry links, chain md s cs entry v links /\ active md entry l v
+  end.
 
 (** ## Updating one location
 

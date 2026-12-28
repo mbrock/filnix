@@ -90,10 +90,10 @@ Inductive rep : function_call -> lconfig -> nat -> machine -> Prop :=
     rep (call w) (entry (objects w)) 5 (initial w)
 | ready_return w u : returns_outside a (call w) -> caller (bounds spec) w ->
     represents md (initial w) (returning (objects w)) u ->
-    mapped u = mapped (initial w) -> rep (call w) (returning (objects w)) 12 u.
+    backed (call w) u -> rep (call w) (returning (objects w)) 12 u.
 
 Lemma return_cut w u : returns_outside a (call w) -> caller (bounds spec) w ->
-  represents md (initial w) (returning (objects w)) u -> mapped u = mapped (initial w) ->
+  represents md (initial w) (returning (objects w)) u -> backed (call w) u ->
   segment FileCall.owned FileCall.result a hs ge lo cuts rep (call w) false (returning (objects w)) 12 u.
 Proof.
   intros Ready (_ & _ & Room & _ & _ & Map) State M.
@@ -102,16 +102,19 @@ Proof.
   change (allocated_context sy f pl = Some r) in R. rewrite context_ok in R. injection R as <-.
   change (limit (initial w) < stack (initial w) - 56 + 16) in Room.
   refine (position_segment md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
-    (fun _ _ => False) cuts rep a Listing (placed_return _) _ (enter ge _) State _ _ _).
+    (fun _ _ => False) cuts rep a (fun _ => True) Listing (placed_return _) _ (enter ge _) M State _ _ I _ _).
   - discriminate.
   - refine (scalar_return md (call w) a ge lo rc f st (TAtom "start") (objects w) (-2) u (Const 2) 2 false
       _ eq_refl eq_refl eq_refl Ready _ _ _ eq_refl).
     + exists pl. exact (conj plan_ok context_ok).
     + change (limit (initial w) <= stack (initial w)). lia.
-    + apply all_mapped_spec. intros i H. rewrite M. apply Map. change (0 <= i < 8) in H.
-      left. change (sp w - 56 <= sp w - 8 + i < sp w + 8). lia.
-    + apply all_mapped_spec. intros i H. rewrite M. apply Map. change (0 <= i < 8) in H.
-      left. change (sp w - 56 <= sp w + i < sp w + 8). lia.
+    + apply all_mapped_spec. intros i H. change (0 <= i < 8) in H. rewrite M.
+      * apply Map. left. change (sp w - 56 <= sp w - 8 + i < sp w + 8). lia.
+      * left. change (limit (initial w) - 16 <= stack (initial w) - 8 + i < stack (initial w) + 8 + 8*0). lia.
+    + apply all_mapped_spec. intros i H. change (0 <= i < 8) in H. rewrite M.
+      * apply Map. left. change (sp w - 56 <= sp w + i < sp w + 8). lia.
+      * left. change (limit (initial w) - 16 <= stack (initial w) + i < stack (initial w) + 8 + 8*0). lia.
+  - intros line _ h pc op before j after _ _ _. exact I.
   - intros j H. apply Bool.orb_false_iff. split; apply Nat.eqb_neq; lia.
   - intros dst l v j _ [].
 Qed.
@@ -213,7 +216,7 @@ Proof.
   rewrite Safe. cbn [advance_file next_pc resume_pc option_map]. eexists. split; [apply rt_refl|].
   run w. exists (returning (objects w)). split; [apply enter|].
   eapply skip_label with (name:=".Lf.start"); [reflexivity|]. apply leaf.
-  apply ready_return; [exact Ready|exact Call| |reflexivity].
+  apply ready_return; [exact Ready|exact Call| |intros x _; reflexivity].
   apply established; [exact Call| |reflexivity| | |].
   - simplify w. replace (sp w - 8 + -8) with (sp w - 16) by lia. reflexivity.
   - simplify w. reflexivity.

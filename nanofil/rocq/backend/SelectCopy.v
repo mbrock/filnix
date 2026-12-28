@@ -59,7 +59,7 @@ Proof.
   { unfold i. destruct Width as [->|[-> Half]]; unfold reinst_lines, rpinst_lines, rlet_lines;
       rewrite Dst; unfold rint_op_into, rload_into; rewrite Src, String.eqb_refl;
       try rewrite Half; reflexivity. }
-  rewrite Empty. intro Rep. exists (at_inst f st locals b rest j m fuel). split.
+  rewrite Empty. intros _ Rep. exists (at_inst f st locals b rest j m fuel). split.
   - apply rt_step. eapply copy_step; [tauto|exact Value|exact Member|exact Unique| |intros h Ne; reflexivity].
     change (read_temp pm st d k = Some (WInt x)). rewrite Shared in Cell.
     destruct Width as [->|[-> _]]; unfold read_temp; now rewrite Cell.
@@ -116,7 +116,7 @@ Proof.
   { unfold i, k. destruct half; unfold reinst_lines, rpinst_lines, rlet_lines;
       rewrite Dst; unfold rint_op_into, rload_into; rewrite Src; cbn [class_half] in *;
       rewrite Move; reflexivity. }
-  rewrite Lines. intros (_ & pl' & rc' & ro & Plan' & Context' & Body) end_at pc Here.
+  rewrite Lines. intros _ (_ & pl' & rc' & ro & Plan' & Context' & Body) end_at pc Here.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Context'. rewrite Context in Context'. injection Context' as <-.
   split.
@@ -287,7 +287,7 @@ Theorem erased_not_implemented ge {rt code} (addrs : addresses rt code) c : call
   ~ implements [IFunc cp] c addrs ge layout_cp [] at_copy current
     (fun dst l => dst = None /\ exists st, l = at_return st).
 Proof.
-  intros Entry Bad. unfold implements in Bad. rewrite Entry in Bad.
+  intros Entry Bad. specialize (Bad ltac:(intros x _; rewrite Entry; reflexivity)). rewrite Entry in Bad.
   destruct (Bad high_bits_allowed) as (l & Reach & (_ & st & Eq) & Rep).
   apply clos_rt_rt1n in Reach. inversion Reach; subst; [discriminate|].
   match goal with H : lstep _ _ _ _ |- _ => destruct (copy_result ge _ H) as (s & -> & Impossible) end.
