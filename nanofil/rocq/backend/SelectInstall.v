@@ -3,11 +3,11 @@
     instructions so the entry proof can check the final layout without
     predicting the order of the stores. *)
 
-From Stdlib Require Import List String Bool ZArith Lia.
+From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64AuditDecode Amd64AuditEffect Amd64AllocatedHome Amd64AuditWorld
-  Located Gimso SelectRep SelectEntry.
+  Located Gimso SelectRep SelectEntry SelectMoves SelectFragment Amd64ProcedureLoop Amd64File SelectFile.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -25,7 +25,7 @@ Record image := Image {
   link : word_source
 }.
 
-Definition start_image := Image Original (fun d => if d =? 0 then Original RBP else OldSlot d) OldTop.
+Definition start_image rs := Image rs (fun d => if d =? 0 then Original RBP else OldSlot d) OldTop.
 Definition put_reg im r src := Image (fun q => if gpr_eqb q r then src else registers im q) (slots im) (link im).
 Definition put_slot im d src := Image (registers im) (fun off => if off =? d then src else slots im off) (link im).
 Definition put_link im src := Image (registers im) (slots im) src.
@@ -68,12 +68,18 @@ Hypothesis Depth : 0 <= depth rc.
 Hypothesis Range : depth rc + 24 <= stack s /\ stack s + 8 <= size_modulus S64 /\
   tls s + 24 <= size_modulus S64 /\ (tls s + 24 <= stack s - depth rc - 24 \/ stack s + 8 <= tls s).
 
-Lemma opened_agrees u : opened rc s u -> agrees start_image u.
+Definition before_setup rs pre := same_base s pre /\
+  forall r, movable r = true -> get_reg S64 r pre = value_of (rs r).
+
+Lemma opened_agrees rs pre u : before_setup rs pre -> opened rc pre u -> agrees (start_image rs) u.
 Proof.
-  intros [Bytes Map BP SP Reg]. destruct Range as (Bot & High & Top & Apart).
+  intros [(B & M & StackEq & FrameEq & ThreadEq) Inputs] [Bytes Map BP SP Reg].
+  unfold pushed,at_slot,stack in Bytes,BP,SP. rewrite B,StackEq,FrameEq in Bytes. rewrite StackEq in BP,SP.
+  fold (stack s) in Bytes,BP,SP. change (bytes u = pushed s) in Bytes.
+  destruct Range as (Bot & High & Top & Apart).
   constructor; try assumption.
-  - apply Reg; discriminate.
-  - intros r Test. apply Reg; destruct r; discriminate.
+  - rewrite Reg by discriminate. exact ThreadEq.
+  - intros r Test. rewrite Reg by (destruct r; discriminate). now apply Inputs.
   - intros d Bounds Align. unfold contents. rewrite Bytes. unfold pushed. cbn [slots start_image].
     destruct (d =? 0) eqn:D.
     + apply Z.eqb_eq in D. subst d. unfold at_slot. rewrite Z.sub_0_r,read_write_at_same. apply wrap_small,get_reg_range.
@@ -136,6 +142,65 @@ Qed.
     link, which a later store may replace. *)
 Definition stack_arg f off := existsb (fun loc => match loc with
   | LocStack i => off =? 16 + 8*i | _ => false end) (inputs f).
+
+(** The public shim reads the stack before the push of RBP. Its
+    displacements are eight bytes smaller than the offsets that the
+    prologue uses for the same arguments. *)
+Definition shim_load args := match audit_decode (ins "mov" "q" args) with
+  | Some (Ordinary (ILoad S64 (mkAddress RSP d) r)) => Some (d,r)
+  | _ => None end.
+
+Fixpoint shim_regs f (rs : gpr -> word_source) lines := match lines with
+  | [] => Some rs
+  | Label (LSym _) :: tail => shim_regs f rs tail
+  | Ins op (Some suf) args :: tail =>
+      if String.eqb op "mov" && String.eqb suf "q" then match shim_load args with
+      | Some (d,r) => if movable r && stack_arg f (d+8)
+                      then shim_regs f (fun q => if gpr_eqb q r then OldSlot (-(d+8)) else rs q) tail
+                      else None
+      | None => None end else None
+  | _ => None end.
+
+Lemma shim_decode args d r : shim_load args = Some (d,r) ->
+  audit_decode (ins "mov" "q" args) = Some (Ordinary (ILoad S64 (mkAddress RSP d) r)).
+Proof.
+  unfold shim_load. repeat match goal with |- context [match ?x with _ => _ end] => destruct x; try discriminate end.
+  now intros [= -> ->].
+Qed.
+
+Lemma shim_correct {code} (a : addresses rt code) ge lo l w bound lines rs last pc u :
+  s = initial w -> caller bound w -> stack_depth bound = depth rc + 8 + 16 -> stack_inputs (call_function c) w ->
+  before_setup rs u -> shim_regs (call_function c) rs lines = Some last ->
+  fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ before_setup last v) lines pc l u.
+Proof.
+  clear Depth Range. intros Init Call Size Stack. revert rs pc u. induction lines as [|line tail IH]; intros rs pc u Before Test.
+  - injection Test as ->. split; [reflexivity|now split].
+  - destruct line as [[|name]| |op [suf|] args|]; try discriminate.
+    + now apply IH with rs.
+    + cbn [shim_regs] in Test. destruct (_ && _) eqn:E; [|discriminate].
+      rewrite andb_true_iff,!String.eqb_eq in E. destruct E as [-> ->].
+      destruct (shim_load args) as [[d r]|] eqn:D; [|discriminate]. apply shim_decode in D.
+      destruct (_ && _) eqn:K; [|discriminate]. apply andb_true_iff in K as [Mov Slot].
+      apply existsb_exists in Slot as ([reg|reg|i] & Inp & Eq); try discriminate. apply Z.eqb_eq in Eq.
+      destruct Before as [(Bytes & Map & SP & BP & DI) Regs].
+      assert (Addr : effective_address (mkAddress RSP d) u = stack s + 8 + 8*i).
+      { destruct (Stack i Inp) as (Pos & Hi & _). unfold effective_address. cbn [address_base address_displacement].
+        rewrite SP. fold (stack s). unfold Amd64AuditWorld.sp in Hi. rewrite <- Init in Hi. fold (stack s) in Hi.
+        pose proof (get_reg_range S64 RSP s). fold (stack s) in H. rewrite wrap_small; lia. }
+      destruct (transfer_access c l w rc bound Init Call Size Stack u S64 _ Read Map
+        ltac:(right; right; exists i; split; [exact Inp|split; [exact Addr|easy]])) as [Own Mapped].
+      destruct (decoded_move a c lo l u (set_reg S64 r (read_at S64 (bytes u) (effective_address (mkAddress RSP d) u)) u)
+        "mov" "q" args _ (or_introl eq_refl) D ltac:(intros p n req T; injection T as <- <- <-; exact Own)
+        ltac:(intro h; cbn [Amd64Step.step]; now rewrite Mapped)) as (op & z & xs & Line & Safe & Step).
+      injection Line as <- <- <-. split; [exact Safe|]. intro h. rewrite Step.
+      exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. eapply IH; [|exact Test].
+      split.
+      * unfold same_base. repeat split; try assumption; rewrite get_set_reg_other by (destruct r; discriminate); assumption.
+      * intros q Q. destruct (gpr_eqb q r) eqn:C.
+        -- apply gpr_eqb_eq in C as ->. rewrite get_set_reg_same by easy. rewrite wrap_small by apply read_at_range.
+           rewrite Bytes,Addr. cbn [value_of]. unfold contents,at_slot. f_equal. lia.
+        -- rewrite get_set_reg_other; [now apply Regs|intro E; subst; now rewrite gpr_eqb_refl in C].
+Qed.
 
 Definition read_source f im z addr := match addr with
   | mkAddress RDI off => if (off =? 16) && size_eqb z S64 then Some (link im) else None

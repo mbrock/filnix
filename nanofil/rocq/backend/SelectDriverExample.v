@@ -35,8 +35,8 @@ Proof.
     (fun dst last v => dst = None /\ rel c last 12%nat v) 12 l _ (prefix name) 5 l (initial w)
     (rt_refl _ _ _) Here eq_refl Interior _).
   - intros dst last v j _ [-> R] E. change (j = 12%nat) in E. subst j. now split.
-  - apply (setup a c ge lo l SelectGate.rc (CallBounds 56 []) w _ _ 5 Initial Call eq_refl
-      ltac:(change (0 <= 32); lia) eq_refl).
+  - apply (setup a c ge lo l SelectGate.rc (CallBounds 56 []) w _ _ 5 (initial w) Initial Call eq_refl
+      ltac:(change (0 <= 32); lia) eq_refl ltac:(repeat split)).
     intros u Open. set (addr := mkAddress RBP (-8)).
     assert (Addr : effective_address addr u = sp w - 16).
     { pose proof (stack_extent _ _ (proj1 Call)) as Range. change (8 <= 56 <= sp w) in Range.

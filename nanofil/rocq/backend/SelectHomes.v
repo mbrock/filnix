@@ -6,7 +6,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome
   Amd64AuditWorld Located Gimso SelectRep SelectInstall Amd64Flow Amd64ProcedureLoop Amd64Labels
   Amd64Survives Amd64StaticUsesLines Amd64EmitListing Amd64EmitSetup Amd64AuditInterface
-  Amd64File Amd64Compiled Amd64AuditCompiler LocatedAllocation SelectEntry SelectMoves SelectNames.
+  Amd64File Amd64Compiled Amd64AuditCompiler LocatedAllocation SelectEntry SelectMoves SelectNames SelectDriver.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -254,7 +254,9 @@ Definition args_of f := sources (fn_params f) (inputs f) [].
 Definition bindings f xs := fold_left (fun e px => put (snd (fst px)) (snd px) e)
   (combine (fn_params f) xs) ([] : env).
 Definition transfers f pl rc := skipn 5 (rentry_lines rc (entry_plan f pl)).
-Definition final_image f pl rc := compute rc f (symbolic_labels (allocated_tail f pl rc)) start_image (transfers f pl rc).
+Definition final_image f pl rc := match shim_regs f Original (shim f pl rc) with
+  | Some rs => compute rc f (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc)
+  | None => None end.
 Definition checked_image f pl rc := match final_image f pl rc with
   | Some im => saved_image rc im && parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl)
   | None => false end.
@@ -301,7 +303,7 @@ Proof.
   split; [lia|]. split; [exact (stack_top _ _ Well)|]. split; [exact (thread_top _ _ Well)|lia].
 Qed.
 
-Theorem install_image rt rc c f pl im w u : call_function c = f -> initial w = call_machine c ->
+Theorem install_image rt rc c f pl im w u rs pre : call_function c = f -> initial w = call_machine c ->
   0 <= depth rc -> well_placed (bounds (from_plan pl (rc_cx rc))) w ->
   arguments w (fn_params f) (call_arguments c) (inputs f) ->
   (forall i, In (LocStack i) (inputs f) -> let p := stack (call_machine c) + 8 + 8*i in
@@ -309,15 +311,15 @@ Theorem install_image rt rc c f pl im w u : call_function c = f -> initial w = c
   (forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
   free_homes rc (allocated_placement f pl rc) = true -> final_image f pl rc = Some im ->
   saved_image rc im = true -> parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true ->
-  opened rc (call_machine c) u ->
+  shim_regs f Original (shim f pl rc) = Some rs -> before_setup rt c rs pre -> opened rc pre u ->
   let st := seed rt c im (allocated_placement f pl rc) (args_of f) (bindings f (call_arguments c)) in
   installs rt rc c (fun v => frame rc (call_machine c) v /\
     homes (allocated_placement f pl rc) rc (call_machine c) (objects w) (read_only w) st v) (transfers f pl rc) u.
 Proof.
-  intros Fn Init Pos Well Args Stack Names Free Run Saved Params Open st.
+  intros Fn Init Pos Well Args Stack Names Free Run Saved Params Shim Before Open st.
   pose proof (image_range rc c w (incoming_registers pl) Init Well) as Range.
-  rewrite <- Fn in Stack. refine (compute_correct rt rc c Pos Range Stack _ _ start_image im u _ Names _ _ _).
-  - rewrite Fn. exact Run.
+  rewrite <- Fn in Stack. refine (compute_correct rt rc c Pos Range Stack _ _ (start_image rs) im u _ Names _ _ _).
+  - rewrite Fn. unfold final_image in Run. now rewrite Shim in Run.
   - eapply opened_agrees; eassumption.
   - intros v A. split.
     + destruct Range as (Low & High & _ & Sep). exact (proj2 (saved_correct rt rc c im Saved Low High Sep) v A).

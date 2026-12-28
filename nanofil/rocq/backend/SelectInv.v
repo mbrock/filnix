@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps.
 From Backend Require Import Asm Plan Regs Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver.
-From Backend Require SelectRuntime SelectHomes.
+From Backend Require SelectRuntime SelectHomes SelectInstall.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -39,10 +39,16 @@ Definition frame_ready l :=
   (lc_fuel l < 0)%Z /\ (forall name pred, lf_at fr <> Enter name pred).
 
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
-| arriving fr st pc : call_frame (call_function c) (call_arguments c) = Some fr ->
+| arriving fr st pc u : call_frame (call_function c) (call_arguments c) = Some fr ->
     loaded (lo_place lo (call_function c)) (fr_env fr) st ->
     st = SelectHomes.initial_store rt (Abi.module_symbols md) c (fr_env fr) ->
-    phase c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c)
+    (exists x, In x (items md) /\ pc = start outputs x /\
+      match action x with
+      | Entry => u = call_machine c
+      | PrivateEntry => exists rs, SelectInstall.shim_regs (fn x) SelectInstall.Original
+          (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt c rs u
+      | _ => False end) ->
+    phase c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc u
 | running l pc u : frame_ready l -> represents md (call_machine c) l u -> phase c l pc u
 | resuming l pc u rc d : resume_suffix pc -> pending_register md c rc d l u ->
     (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> phase c l pc u.
@@ -63,10 +69,10 @@ Lemma seed_at c pc fr st x : SelectRuntime.ready w md c -> returns_outside a c -
   call_frame (call_function c) (call_arguments c) = Some fr ->
   loaded (lo_place lo (call_function c)) (fr_env fr) st ->
   st = SelectHomes.initial_store rt (Abi.module_symbols md) c (fr_env fr) ->
-  pc = start outputs x -> site outputs md x (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc ->
+  action x = Entry -> pc = start outputs x -> site outputs md x (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc ->
   cuts outputs md pc = true /\ rep outputs md inv c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c).
 Proof.
-  intros Ready Outside At Frame Load Seed Start Site. split.
+  intros Ready Outside At Frame Load Seed Kind Start Site. split.
   - apply existsb_exists. exists x. split; [exact (proj1 Site)|]. apply existsb_exists. exists pc.
     split; [now left|apply Nat.eqb_refl].
   - split; [now exists x|]. constructor; try assumption.
@@ -74,7 +80,7 @@ Proof.
     + exists (-1)%Z, (mkConfig fr [] (call_memory c) (-1)), (mkLConfig (placed fr st) [] (call_memory c) (-1)).
       split; [lia|]. split; [exists fr,st; auto|apply rt_refl].
     + intros p _. reflexivity.
-    + now constructor.
+    + apply arriving; try assumption. exists x. split; [exact (proj1 Site)|]. split; [assumption|now rewrite Kind].
 Qed.
 
 Section Families.

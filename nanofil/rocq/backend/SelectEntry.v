@@ -18,6 +18,12 @@ Local Open Scope Z_scope.
 
 Definition pushed s := write_at S64 (bytes s) (stack s - 8) (get_reg S64 RBP s).
 
+(** A private shim can fill argument registers before the stack check.
+    The check still uses the caller's frame, thread and memory. *)
+Definition same_base s v := bytes v = bytes s /\ mapped v = mapped s /\
+  get_reg S64 RSP v = get_reg S64 RSP s /\ get_reg S64 RBP v = get_reg S64 RBP s /\
+  get_reg S64 RDI v = get_reg S64 RDI s.
+
 Record opened rc s u : Prop := {
   opened_bytes : bytes u = pushed s;
   opened_map : mapped u = mapped s;
@@ -30,6 +36,10 @@ Local Ltac simplify w :=
   unfold effective_address; cbn [bytes mapped set_bytes set_flags set_reg address_base address_displacement];
   repeat first [rewrite get_set_reg_other by congruence | rewrite get_reg_set_flags |
     rewrite get_reg_set_bytes | rewrite get_set_reg_same by easy | rewrite wrap_wrap];
+  repeat match goal with
+    | H : ?x = ?y |- _ => lazymatch y with
+      | bytes (initial w) => rewrite H | mapped (initial w) => rewrite H
+      | get_reg S64 _ (initial w) => rewrite H end end;
   fold (sp w) (thread w); change (operand_size S64) with 8;
   repeat match goal with |- context [wrap S64 ?p] =>
     rewrite (wrap_small S64 p) by (first [apply get_reg_range | apply read_at_range | lia]) end.
@@ -58,12 +68,13 @@ Local Ltac run w op :=
 
 Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|].
 
-Lemma setup rc bounds w post tail pc : call_machine c = initial w -> caller bounds w ->
+Lemma setup rc bounds w post tail pc pre : call_machine c = initial w -> caller bounds w ->
   stack_depth bounds = depth rc + 8 + 16 -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
-  (forall u, opened rc (initial w) u -> fragment a c ge lo post tail (5 + pc) l u) ->
-  fragment a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l (initial w).
+  same_base (initial w) pre ->
+  (forall u, opened rc pre u -> fragment a c ge lo post tail (5 + pc) l u) ->
+  fragment a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l pre.
 Proof.
-  intros Initial (Layout & _ & Room & _ & _ & Map) Size Positive Fits Rest.
+  intros Initial (Layout & _ & Room & _ & _ & Map) Size Positive Fits (Bytes & M & SP & BP & DI) Rest.
   pose proof (stack_extent _ _ Layout) as Range. pose proof (stack_top _ _ Layout).
   pose proof (thread_top _ _ Layout). pose proof (distinct_areas _ _ Layout) as Apart.
   rewrite Size in Range, Room, Map, Apart.
@@ -89,7 +100,7 @@ Proof.
     rewrite Z.add_0_r, read_write_at_apart by (cbn; lia).
     apply Bool.negb_false_iff, Z.ltb_lt. unfold limit,tls in Room. fold (thread w) in Room. lia. }
   rewrite Safe. cbn [advance_file next_pc resume_pc option_map]. stay. apply Rest.
-  constructor; try reflexivity; unfold stack,at_slot; intros; simplify w; try reflexivity; lia.
+  constructor; try reflexivity; unfold pushed,at_slot,stack; intros; simplify w; try reflexivity; lia.
 Qed.
 End Entry.
 
@@ -276,42 +287,44 @@ Qed.
     moves. It needs no permission, heap preservation or processor
     progress premise. The initial store must also load the parameters. *)
 Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge index f pl rc b bs
-    st cs fuel pc tail spec :
+    st cs fuel pc tail spec pre :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let l := entry_state f st b cs (call_memory c) fuel in
   FileCall.ready md c -> call_function c = f ->
   function_interface sy f = Some spec -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> listing outputs index f pl rc -> fn_blocks f = b :: bs ->
   stack_depth (bounds spec) = depth rc + 8 + 16 -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
-  saved_layout rc s ->
+  saved_layout rc s -> same_base s pre ->
   rentry_lines rc (entry_plan f pl) = Amd64EmitSetup.setup_lines rc ++ tail ->
   (forall w u, initial w = s -> objects w = call_memory c -> caller (bounds spec) w ->
-    arguments w (fn_params f) (call_arguments c) (inputs f) -> opened rc s u ->
+    arguments w (fn_params f) (call_arguments c) (inputs f) -> opened rc pre u ->
     installs rt rc c (fun v => frame rc s v /\ homes (lo_place lo f) rc s (objects w) (read_only w) st v) tail u) ->
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
   position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
   fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\ active md s l v)
-    (rentry_lines rc (entry_plan f pl)) pc l s.
+    (rentry_lines rc (entry_plan f pl)) pc l pre.
 Proof.
   intros sy lo s l [(_ & spec' & w & Spec & _ & Mem & Machine & Call & _ & Inputs & Args) _]
-    Fn Interface Plan Context Listing Blocks Size Pos Fits Saved Lines Moves end_pc.
+    Fn Interface Plan Context Listing Blocks Size Pos Fits Saved Base Lines Moves end_pc.
   rewrite Fn in Spec,Args. change (function_interface sy f = Some spec') in Spec.
   rewrite Interface in Spec. injection Spec as <-. change (s = initial w) in Machine.
   destruct (prologue_end outputs index f pl rc Listing (lower_aligned sy f pl Plan) b bs Blocks)
     as [Label Point]. split; [exact Label|]. split; [exact Point|].
   rewrite Lines, Machine.
-  apply (setup a c ge lo l rc (bounds spec) w _ _ pc Machine Call Size Pos Fits).
-  intros u Open. assert (Start : opened rc s u) by now rewrite Machine.
-  specialize (Moves w u (eq_sym Machine) (eq_sym Mem) Call Args Start).
+  apply (setup a c ge lo l rc (bounds spec) w _ _ pc pre Machine Call Size Pos Fits ltac:(now rewrite <- Machine)).
+  intros u Open. specialize (Moves w u (eq_sym Machine) (eq_sym Mem) Call Args Open).
+  destruct Base as (Bytes & MapPre & SP & BP & DI).
+  assert (Push : bytes u = pushed s) by (rewrite (opened_bytes _ _ _ Open); unfold pushed,stack; now rewrite Bytes,SP,BP).
+  assert (Mapped : mapped u = mapped s) by now rewrite (opened_map _ _ _ Open),MapPre.
   assert (Keep : untouched s u).
-  { intros p High _. rewrite (opened_bytes _ _ _ Start). unfold pushed. apply write_bytes_outside. cbn. lia. }
+  { intros p High _. rewrite Push. unfold pushed. apply write_bytes_outside. cbn. lia. }
   apply preserve_caller in Moves; [|exact Keep].
   apply (incoming_steps a c ge lo l w rc (bounds spec) Machine Call Size Inputs _ _ _ _ _ Moves).
-  - split; [exact (opened_map _ _ _ Start)|]. change (heap (objects w) (read_only w) (arrays_of s) u). rewrite Machine.
+  - split; [exact Mapped|]. change (heap (objects w) (read_only w) (arrays_of s) u). rewrite Machine in Push,Mapped |- *.
     destruct Call as (_ & Data & Room & Space & _). rewrite Size in Room.
-    apply (heap_outside _ _ _ _ _ Data); [exact (opened_map _ _ _ Open)|].
-    intros p Inside. rewrite (opened_bytes _ _ _ Open). unfold pushed. apply write_bytes_outside. cbn.
+    apply (heap_outside _ _ _ _ _ Data); [exact Mapped|].
+    intros p Inside. rewrite Push. unfold pushed. apply write_bytes_outside. cbn.
     destruct (Z_lt_ge_dec p (sp w - 8)); [now left|]. right. unfold stack. fold (sp w).
     destruct (Z_le_gt_dec (sp w) p); [lia|]. exfalso. apply Inside,Space. left. unfold stack. fold (sp w). lia.
   - intros v [[Frame Homes] Private] [Map Heap]. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
