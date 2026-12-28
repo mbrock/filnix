@@ -50,6 +50,7 @@ RegsIntervalBlock.v
 RegsIntervals.v
 RegsIntervalsCheck.v
 RegsValidatorComplete.v
+RegsSupply.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
