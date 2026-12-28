@@ -810,4 +810,8 @@ Amd64OverlayPrepare.v
 Amd64OverlayPipeline.v
 Amd64OverlayNames.v
 Amd64OverlayReuse.v
+Amd64OverlayRenew.v
+Amd64OverlayNarrow.v
+Amd64OverlaySchedule.v
+Amd64OverlayFinal.v
 Extract.v
