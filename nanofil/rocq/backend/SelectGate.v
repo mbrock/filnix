@@ -86,13 +86,13 @@ Section Machine.
 Context {rt : linkage} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv).
 
 Inductive rep : function_call -> lconfig -> nat -> machine -> Prop :=
-| start w : FileCall.ready a md (call w) -> caller (bounds spec) w ->
+| start w : returns_outside a (call w) -> caller (bounds spec) w ->
     rep (call w) (entry (objects w)) 5 (initial w)
-| ready_return w u : FileCall.ready a md (call w) -> caller (bounds spec) w ->
+| ready_return w u : returns_outside a (call w) -> caller (bounds spec) w ->
     represents md (initial w) (returning (objects w)) u ->
     mapped u = mapped (initial w) -> rep (call w) (returning (objects w)) 12 u.
 
-Lemma return_cut w u : FileCall.ready a md (call w) -> caller (bounds spec) w ->
+Lemma return_cut w u : returns_outside a (call w) -> caller (bounds spec) w ->
   represents md (initial w) (returning (objects w)) u -> mapped u = mapped (initial w) ->
   segment FileCall.owned FileCall.result a hs ge lo cuts rep (call w) false (returning (objects w)) 12 u.
 Proof.
@@ -193,7 +193,7 @@ Local Ltac run w :=
     end
   end.
 
-Lemma prologue w : FileCall.ready a md (call w) -> caller (bounds spec) w ->
+Lemma prologue w : returns_outside a (call w) -> caller (bounds spec) w ->
   segment FileCall.owned FileCall.result a hs ge lo cuts rep (call w) false (entry (objects w)) 5 (initial w).
 Proof.
   intros Ready Call. pose proof Call as (Layout & _ & Room & _ & _ & Map).
@@ -223,7 +223,8 @@ Qed.
 
 (** Entry precedes the first IR position. Once the machine reaches
     the block label, the position rule supplies the rest of the run. *)
-Theorem gate_selected : SelectFile.selected (FileCall.ready a md) FileCall.owned FileCall.result a hs ge lo.
+Theorem gate_selected : SelectFile.selected (fun c => FileCall.ready md c /\ returns_outside a c)
+  FileCall.owned FileCall.result a hs ge lo.
 Proof.
   apply (compose _ _ _ _ _ _ _ cuts rep).
   - intros c l pc u _ State. destruct State; [now apply prologue|now apply return_cut].
@@ -237,6 +238,48 @@ Proof.
     exists (Semantics.mkFrame f [] [] None (Enter (TAtom "start") None)), st, (-1).
     split; [reflexivity|]. split; [lia|]. split.
     + intros n k x _ H. discriminate.
-    + split; [reflexivity|exact (start w Ready Call)].
+    + split; [reflexivity|exact (start w (proj2 Ready) Call)].
 Defined.
 End Machine.
+
+(** ## The compiler theorem for this module
+
+    The only block has no instructions whose operands lowering could
+    drop. The function calls no helper, so we impose no condition on
+    the runtime. The caller still supplies the stack and thread record. *)
+
+Definition covered (program : Syntax.module) := program = md.
+Definition honest (_ : linkage) := True.
+
+Lemma covered_allocates program : covered program -> plain_module program /\ no_dropped_reads program.
+Proof.
+  intros ->. split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [B|[]]. subst b. intros [].
+Qed.
+
+Lemma builds : compiles_to_amd64 md code.
+Proof. exists outputs. split; [exact compiled|]. split; [reflexivity|vm_compute; reflexivity]. Qed.
+
+Lemma selection program assembly runtime (addrs : line_addresses runtime assembly) hs ge :
+  Gimso.validated program -> covered program -> compiles_to_amd64 program assembly ->
+  environment_of program ge -> honest runtime ->
+  inhabited (SelectFile.selected (fun c => FileCall.ready program c /\ returns_outside addrs c)
+    FileCall.owned FileCall.result
+    addrs hs ge (allocated_layout (Abi.module_symbols program))).
+Proof.
+  intros _ -> (os & Built & -> & _) _ _. rewrite compiled in Built. injection Built as <-.
+  constructor. exact (gate_selected addrs hs ge).
+Qed.
+
+Theorem gate_safe : memory_safe honest FileCall.ready FileCall.owned md code.
+Proof.
+  exact (GIMSO covered honest FileCall.ready FileCall.owned FileCall.result
+    covered_allocates selection md code validated eq_refl builds).
+Qed.
+
+Theorem gate_outcomes : preserves_outcomes honest FileCall.ready FileCall.result md code.
+Proof.
+  exact (partial_correctness covered honest FileCall.ready FileCall.owned FileCall.result
+    covered_allocates selection md code validated eq_refl builds).
+Qed.
