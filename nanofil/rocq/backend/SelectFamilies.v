@@ -442,7 +442,7 @@ Qed.
 Theorem constants_run : run_family w md os a ge hs constants.
 Proof.
   intros x c l pc u _ Site Cut Inv. pose proof Inv as [Ready Outside _ _ _ Phase].
-  destruct Phase as [fr st pc Frame Load At|l pc u Control State|l pc u rc d Resume _].
+  destruct Phase as [fr st pc Frame Load Seed At|l pc u Control State|l pc u rc d Resume _].
   - now apply begin_run.
   - exact (finish_run x c l pc u Site Inv Control State).
   - exact (False_rect _ (no_resume md os All Built pc Resume)).
@@ -454,11 +454,11 @@ Proof.
   destruct (initial_item md os All Built Unique c pc (SelectRuntime.ready_file _ _ _ Ready) At)
     as (i & n & b & z & pl & rc & world & Fn & _ & _ & P & R & Leaf & List & Index & Start).
   set (fr := Semantics.mkFrame (constant n b z) [] [] None (Enter b None)).
-  set (st := (fun _ => CWord (WInt 0)) : store).
+  set (st := incoming_store (call_machine c)).
   assert (Frame : call_frame (call_function c) (call_arguments c) = Some fr) by (rewrite Fn; reflexivity).
   assert (Load : loaded (lo_place lo (call_function c)) (fr_env fr) st) by (intros ? ? ? ? H; discriminate).
   exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
-  refine (seed_at w md os a ge c pc fr st _ Ready Outside At Frame Load Start _).
+  refine (seed_at w md os a ge c pc fr st _ Ready Outside At Frame Load (fun _ _ => eq_refl) Start _).
   split.
   - apply item_origin. exists i,(constant n b z),pl,rc. repeat split; try assumption. now left.
   - split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists (block_of b z),[].
