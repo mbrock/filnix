@@ -1015,4 +1015,5 @@ Amd64EmitPoll.v
 Amd64EmitRoute.v
 Amd64EmitDestination.v
 Amd64EmitConditional.v
+Amd64EmitJumpRoute.v
 Extract.v
