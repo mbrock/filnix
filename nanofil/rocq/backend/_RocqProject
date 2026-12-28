@@ -1210,4 +1210,5 @@ SelectPhi.v
 SelectRoutes.v
 SelectFused.v
 SelectPair.v
+SelectRoots.v
 Extract.v
