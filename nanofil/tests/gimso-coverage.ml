@@ -143,23 +143,41 @@ let candidates = ref []
 
 (* The extracted family decides admission. Attribute every failed guard,
    since removing one restriction may still leave another at the same site. *)
-let selection inc (x, ok) =
+let selection inc blocks (x, ok) =
   let f = x.fn and pl = x.lowered and rc = x.context in
   let tally kind = inc ((if ok then "accepted " else "excluded ") ^ kind) in
-  if emitted x = [] then (
+  (* SelectDriver.emitted rebuilds the allocated blocks at each terminator.
+     Look up the following label in the same array throughout the function. *)
+  let silent = match x.action0 with
+    | Terminator (n, b) ->
+        let next = if n + 1 = Array.length blocks then None else Some blocks.(n + 1).eb_label in
+        rejump_lines rc b.eb_label next b.eb_jump = []
+    | Instruction (_, b, _, op) -> reinst_lines rc b.eb_label op = []
+    | BlockEntry _ -> true
+    | Entry | PrivateEntry -> emitted x = [] in
+  if silent then (
     let kind = match x.action0 with
       | Entry -> "entry" | PrivateEntry -> "private entry" | BlockEntry _ -> "block entry"
       | Instruction (_, _, _, op) -> family ignore rc op
       | Terminator (_, {eb_jump = EJumpPlain (PJump (JGoto _)); _}) -> "goto"
       | Terminator _ -> "other terminator" in
     inc ("zero lines: " ^ kind);
+    (match x.action0 with
+     | Instruction (_, _, _, EPlain (_, PInst (FPlain (Let (d, L, Ptoi, [Tmp src])))))
+       when has_temp x src P && has_temp x d L && shared_register x d src ->
+         inc "erased P to L in same register"
+     | _ -> ());
     if ok then inc ("accepted zero lines: " ^ kind));
   (match x.action0 with
    | Instruction (_, _, _, EPlain (_, PInst (FPlain (Let (d, ((W | L) as k), Copy, [src]))))) when not ok ->
        if not (has_temp x d k) then inc "copy: destination class";
        if not (writes_reg x d || spilled x d) then inc "copy: destination home";
-       if not (word_input x k src) then inc "copy: source";
-       if not (plain_lines x) then inc (if emitted x = [] then "copy: erased" else "copy: line shape")
+       if not (word_input x k src) then inc (match src with
+         | Tmp n -> (match List.assoc_opt n (placement_of x).pm_temps with
+             | Some actual when actual <> k -> "copy: source " ^ cls actual ^ " to " ^ cls k
+             | Some _ -> "copy: source home" | None -> "copy: missing temporary")
+         | _ -> "copy: non-temporary source");
+       if not (plain_lines x) then inc (if silent then "copy: erased" else "copy: line shape")
    | _ -> ());
   let frame add =
     if rc.rc_saves <> [] then add "callee saves";
@@ -172,19 +190,19 @@ let selection inc (x, ok) =
       tally "entries";
       if not ok then (
         let add why = inc ("entry: " ^ why) in
-        frame add;
+        if local_objects f <> [] then add "local objects";
         if variadic_func f then add "variadic";
-        if has_private_entry pl then add "private entry";
         if pl.pl_return <> Registers then add "result buffer";
         (match f.fn_blocks with [] -> add "no block" | b::_ when b.b_phis <> [] -> add "phis" | _ -> ());
-        if f.fn_params <> [] || pl.pl_incoming <> [] then (
-          let (locs, _), _ = typed_locations pl.pl_incoming pl.pl_return in
-          add (if List.exists (function LocStack _ -> true | _ -> false) locs
-               then "stack arguments" else "register arguments"));
-        if not (free_homes rc (allocated_placement f pl rc)) then add "temporary homes")
+        if Big_int_Z.sign_big_int (depth rc) < 0 || not (fits_signed S32 (depth rc)) then add "frame depth";
+        if Big_int_Z.sign_big_int (stack_words f) < 0 then add "negative stack words";
+        if not (free_homes rc (allocated_placement f pl rc)) then add "temporary homes";
+        if not (checked_image f pl rc) then add "prologue image")
   | PrivateEntry -> tally "private entries"
   | BlockEntry _ -> tally "block entries"
   | Instruction (_, _, _, op) -> tally ("op " ^ family ignore rc op)
+  | Terminator (_, {eb_jump = EJumpPlain (PJump (JGoto _)); _}) -> tally "other jumps"; tally "gotos"
+  | Terminator (_, {eb_jump = EJumpPlain (PJump (JBranch _)); _}) -> tally "other jumps"; tally "plain branches"
   | Terminator (_, {eb_jump = EJumpPlain (PJump _); _}) -> tally "other jumps"
   | Terminator (_, {eb_jump = EJumpPlain p; _}) ->
       tally "returns";
@@ -291,7 +309,9 @@ let measure index dir =
            | None -> inc "no driver plan"
            | Some sites ->
                if List.for_all snd sites then (incr members; inc "own items in family");
-               List.iter (selection inc) sites)
+               let entry, _ = List.hd sites in
+               let blocks = Array.of_list (allocated_blocks entry.lowered) in
+               List.iter (selection inc blocks) sites)
       | _ -> ()) md;
     let rec pieces items = function
       | [] -> assert (items = [])
@@ -424,7 +444,8 @@ let () =
   print_endline "Per-function and per-site counts are not a theorem. Functions without plans have no sites.";
   List.iter row ["own items in family"; "no driver plan"];
   let sites kind = row ("accepted " ^ kind); row ("excluded " ^ kind) in
-  List.iter sites ["entries"; "private entries"; "returns"; "block entries"; "other jumps"];
+  List.iter sites ["entries"; "private entries"; "returns"; "block entries"; "other jumps";
+    "gotos"; "plain branches"];
   List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L";
     "slot copies"; "immediate copies"; "variable shifts"; "plain ejump"; "direct goto"; "direct branch";
     "leaf scalar return"];
@@ -442,10 +463,11 @@ let () =
     List.iter row keys;
     Option.iter (fun key -> List.iter (fun t ->
       assert (List.fold_left (fun n k -> n + count t k) 0 keys = count t key)) sets) expected in
-  print_endline "\nA rejected site can fail several guards. Argument rows distinguish any stack use from registers alone.";
+  print_endline "\nA rejected site can fail several guards.";
   histogram "entry: " None; histogram "return: " None;
   histogram "copy: " None;
   List.iter (fun key -> row key; row ("accepted " ^ key)) (ranked "zero lines: " total);
+  row "erased P to L in same register";
   print_endline "\nSelection by instruction family:";
   List.iter (fun k -> sites k) (List.sort_uniq compare (List.concat_map (fun prefix ->
     List.map (fun k -> String.sub k (String.length prefix) (String.length k - String.length prefix))
