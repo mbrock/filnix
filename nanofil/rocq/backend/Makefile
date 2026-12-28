@@ -268,7 +268,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectInstall SelectHomes SelectCall SelectGate \
   SelectDriver SelectTyped SelectDriverExample SelectRetained SelectPoll SelectGetter SelectGetterExample SelectColdEntry SelectHelper \
   SelectScalar SelectInv SelectFamilies SelectWindows SelectReport SelectGuard SelectAccessSource SelectBranch SelectOperands \
-  SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectGoto SelectPhi
+  SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectGoto SelectPhi SelectRoutes
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

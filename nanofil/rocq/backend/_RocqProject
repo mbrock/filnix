@@ -1185,4 +1185,5 @@ SelectArith.v
 SelectALU.v
 SelectGoto.v
 SelectPhi.v
+SelectRoutes.v
 Extract.v
