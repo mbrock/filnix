@@ -1,0 +1,9 @@
+<block id="b-2026-12-28-allocation-address-reuse" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-28T18:55:48Z">
+  <title>The IR requires fresh addresses even after collection</title>
+  <about path="nanofil/rocq/theories/core/Memory.v"/>
+  <about path="nanofil/rocq/theories/logic/Logic.v"/>
+  <tag name="formal"/>
+  <p>The IR uses the base address as an object's identity. <c>object_region</c> looks up a region by that address, and <c>fresh</c> rejects any base that already has a region. Free replaces a live heap region with an empty freed region at the same base. The IR never drops that record.</p>
+  <p>The collector can reclaim an unreachable object. The allocator can then give its address to a new object. Even if no pointer to the old object survives, the IR cannot take that allocation step at that address.</p>
+  <p>The Iris allocation rules quantify over the same fresh bases. Their proofs therefore inherit this restriction. Restricting the machine heap relation to reachable objects lets the collector drop storage, but does not make the old base fresh in the IR.</p>
+</block>
