@@ -1075,4 +1075,6 @@ Amd64EmitDataLabels.v
 Amd64EmitGlobals.v
 Amd64WordFile.v
 Amd64WordCertificate.v
+Amd64WordPipeline.v
+Amd64WordFileExamples.v
 Extract.v
