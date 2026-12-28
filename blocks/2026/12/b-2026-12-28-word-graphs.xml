@@ -1,0 +1,12 @@
+<block id="b-2026-12-28-word-graphs" kind="milestone" actor="Codex" created="2026-12-28T08:53:51Z">
+  <title>One native safety proof covers arbitrary graphs of word loads and stores</title>
+  <about path="nanofil/rocq/backend/Amd64WordCompiler.v" symbol="ordinary_safe"/>
+  <about path="nanofil/rocq/backend/Amd64WordModule.v" symbol="compiled_native"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>We used to prove which register the allocator would pick for each loop. Now the proof takes any assignment that passes register validation. It checks the instructions of each block and carries permission along every incoming edge.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend">
+    <p>For a supported function in validated IR, every listing the ordinary backend returns has an accepted certificate and satisfies <c>safe_entry</c>. In a combined file we require distinct labels. The function can branch and poll but cannot use phi nodes or call another compiled function.</p>
+  </claim>
+  <p>We tried the same graph with all inputs on the stack and with a different pair of registers. Both pass. Jumping over the check after a poll fails. A valid request for sixteen-byte alignment illustrates a separate limit. The backend can decline a function.</p>
+</block>

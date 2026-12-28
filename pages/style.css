@@ -102,6 +102,9 @@ a:hover { text-decoration: underline; }
 
 .status a { color: inherit; }
 
+/* Keep linked headings visible below the sticky bar. */
+.status ~ main :is(h1, h2, h3, h4, h5, h6)[id] { scroll-margin-top: 2.5rem; }
+
 .status-frame {
   position: relative;
   display: flex;

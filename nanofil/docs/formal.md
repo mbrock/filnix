@@ -8,12 +8,25 @@ enforces that rule?
   valid call with a ready runtime, [validated IR](../rocq/theories/soundness/Soundness.v)
   can trap but can never perform an unchecked access. The guarantee
   survives check optimization.
+- **The ordinary compiler preserves memory safety for a set of instructions.**
+  A function can check a buffer, load and store words, branch and
+  loop. The [rule applies to every block](lowering.md#what-can-i-change-without-changing-the-proof).
+  For every supported function in validated IR, the
+  [assembly the compiler returns](../rocq/backend/Amd64WordCompiler.v#ordinary_safe)
+  respects the caller’s permissions. The [whole-file proof](../rocq/backend/Amd64WordModule.v#compiled_native)
+  requires distinct labels. The compiler can still decline a function.
 - **The audited C compiler gives a guarantee for a smaller set of programs.**
   If the [extra check](../rocq/backend/Amd64AuditSafety.v) accepts the
   assembly, every modeled memory access from a typed function entry
   has permission, even in a loop that never returns. This assumes a
   proper call frame, accurate metadata and a runtime that respects
   the caller's permissions.
+
+## When do we also know the result?
+
+A memory-safe compiler could still choose the wrong byte to read.
+We can answer this stronger question for particular programs.
+
 - **One loop proof starts before check insertion.**
   Read a word at `p`, write it at `p + d` and write it again
   any number of times at either address. For four optimization

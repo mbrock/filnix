@@ -1,27 +1,70 @@
 # Who remembers why the load is safe?
 
 Nanofil can remove a bounds check and still explain why the AMD64
-load has permission. We can check one compilation, or prove that
-every compilation in a family passes the check. We have done this
-for [ordinary stores](#who-inserts-the-checks), including
-[overlapping words](#which-bound-can-the-compiler-omit), and for
-[record updates](#how-many-stores-can-share-a-check).
+load has permission. For functions that read and write words through
+one pointer, Rocq proves that [every successful compilation produces
+safe assembly](../rocq/backend/Amd64WordCompiler.v#ordinary_safe).
+You can change the branches, loops and register assignments without
+writing another proof.
 
-When a function [copies words within a buffer](#what-can-change-under-one-certificate),
-we also [prove what the code does](#which-bytes-does-the-copy-write),
-including where it stops if a byte is missing. We can
-[put those copies in a loop](#what-must-still-be-true-on-the-second-trip)
-and prove memory safety across a call to the runtime.
+## What can I change without changing the proof?
 
-For a loop that [reads a word and writes it through two pointers](#why-can-the-last-store-skip-its-check),
-we can start before check insertion. We prove that the optimized
-loop agrees with the version that checks every operation. We then
-follow the emitted instructions all the way to a return or trap.
+Start with a [function that checks 24 bytes](../rocq/backend/Amd64WordExamples.v#fork).
+One branch stores a word at offset eight. The other copies the first
+word to offset sixteen. The two paths meet at a load from offset
+eight. The value there decides whether to go round again.
 
-[Try changing the load](https://filnix.org/read-byte/). The most
-interesting edit reads a byte from the object header, throws the
-value away and returns the right answer. It even leaves the right
-word in memory. Rocq [proves the read is unauthorized](../rocq/backend/Amd64ReadbackRuns.v#header_is_unsafe).
+Why can the load at the join skip its check? Both paths entered with
+permission for the same buffer. Both kept the address available.
+A runtime poll on the way back to the top costs us that permission.
+Every path through the loop must establish it again.
+
+| Change | What happens? |
+| --- | --- |
+| Keep both inputs on the stack or choose different registers. | [Both assignments pass](../rocq/backend/Amd64WordExamples.v#all_spilled). |
+| Put the pointer and the branch condition in one register. | [Register validation fails](../rocq/backend/Amd64WordExamples.v#aliased). |
+| Keep the pointer in a register that the poll may overwrite. | [The allocator and the assembly checker both reject the assignment](../rocq/backend/Amd64WordExamples.v#poll_clobbers). |
+| Move the last store from offset sixteen to seventeen. | [The checker rejects the edited listing](../rocq/backend/Amd64WordExamples.v#store_outside). One byte would lie outside the checked range. |
+| Jump back past the check after polling. | [The proposed table fails](../rocq/backend/Amd64WordExamples.v#jumped_over_check). The backedge cannot supply the permission at the split. |
+
+The [source rule](../rocq/backend/Amd64WordSubset.v#supported_function)
+inspects each block. The function takes a pointer and an optional
+64-bit integer and returns no value. It can check a range starting
+at the pointer, consume a check, load or store 64-bit words, branch
+on a temporary, jump, poll and return. It can have any control flow
+the validator accepts. It has no phi nodes. A [size bound](../rocq/backend/Amd64WordBudget.v#fits_budget)
+keeps the stack offsets encodable.
+
+The proof uses three facts that the compiler already knows.
+
+1. The [IR validator](../rocq/backend/Amd64WordSubset.v#validated_entries)
+   tells us which checks justify accesses at the start of each block.
+2. The [register validator](../rocq/backend/Amd64EmitAllocation.v#allocation_agrees)
+   tells us how long a live pointer can stay in a location. We prove
+   the result for [every accepted assignment](../rocq/backend/Amd64WordEmitter.v#accepted_map_safe).
+3. The [emitter](../rocq/backend/Amd64WordProduce.v#explain_listing)
+   can produce the same assembly with a table of facts at each
+   instruction. We [prove the table passes](../rocq/backend/Amd64WordProduce.v#explained_safety).
+   The ordinary compiler can skip this extra work.
+
+The [whole-file theorem](../rocq/backend/Amd64WordModule.v#compiled_native)
+covers every check optimization mode. Inspect the final IR after
+optimization. For each supported function, start at its typed entry
+in the combined assembly file. With distinct symbolic labels, a
+[proper call frame](../rocq/backend/Amd64AuditWorld.v#well_placed)
+and a [runtime that respects the frame and permissions](../rocq/backend/Amd64AuditCheck.v#poll_contract),
+every attempted memory access has permission, even one that faults.
+The proof covers the modeled instructions. The assembler, linker and
+processor remain outside it.
+
+Two limits matter. A [valid check for 16-byte alignment](../rocq/backend/Amd64WordExamples.v#aligned_declined)
+can still make compilation fail.
+
+A safe load can read the wrong byte. [Try changing the load](https://filnix.org/read-byte/) or
+[change a register in a loop](https://filnix.org/relay-loop/).
+The proofs for [word copies](#which-bytes-does-the-copy-write) and
+[loops with two checks](#why-can-the-last-store-skip-its-check)
+also tell us what data those particular programs write.
 
 ## One check covers two accesses
 
@@ -52,7 +95,7 @@ decide what we want to prove and how often we want to prove it.
 
 | Question | Check one compilation | Prove once for the compiler |
 | --- | --- | --- |
-| May it read that byte? | Check the [permissions at each instruction](../rocq/backend/Amd64AuditSafety.v#audited_memory_safety). | Prove that [every output in the family passes](../rocq/backend/Amd64ByteSource.v#byte_source_safe). |
+| May it read that byte? | Check the [permissions at each instruction](../rocq/backend/Amd64AuditSafety.v#audited_memory_safety). | Prove that [the emitter supplies a passing table](../rocq/backend/Amd64WordCompiler.v#ordinary_checked) for the word instruction set. |
 | Did it read the requested byte? | Check the [accesses, stored word and result on return](../rocq/backend/Amd64ByteAgreement.v#validated_byte_return). | Prove [how the compiler’s output runs](../rocq/backend/Amd64ByteLowering.v#byte_lowering) for every literal and offset in the family. |
 
 The two columns share a proof. First we prove what follows if the
