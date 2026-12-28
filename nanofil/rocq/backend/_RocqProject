@@ -1117,4 +1117,5 @@ DroppedLimit.v
 LocatedGhost.v
 Gimso.v
 LocatedSelectExample.v
+LocatedSlots.v
 Extract.v
