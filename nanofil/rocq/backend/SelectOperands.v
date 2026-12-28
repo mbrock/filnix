@@ -280,17 +280,19 @@ Proof.
   now apply forallb_forall with (x:=i) in P.
 Qed.
 
-(** A surviving plain instruction can read a parameter, a [[phi]]
-    result or an instruction result. In each case the emitted function
-    still defines the operand, so placement cannot erase its home. *)
-Theorem operand_materialized md f pl rc eb idx i n k :
+(** A read in the fused program rules out removal by the ABI pass.
+    The caller shows separately that instruction selection preserves
+    the definition, whether the read survives or moves into a branch. *)
+Lemma read_materialized md f pl rc n k :
   plain_module md -> no_dropped_reads md -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  In eb (allocated_blocks pl) -> In (EPlain idx (PInst (FPlain i))) (eb_insts eb) ->
-  In n (inst_uses i) -> In (n,k) (function_temps f) -> proof_class k = false ->
-  In n (materialized f (allocated_blocks pl)).
+  In (n,k) (function_temps f) -> proof_class k = false ->
+  (forall fs payload, fused_blocks (fn_params f) (fn_blocks f) = Some fs ->
+    all_some (lower_block (module_symbols md) payload (fn_ret f) (pl_return pl) (auxiliary_reads fs)) fs = Some (pl_blocks pl) ->
+    In n (flat_map fused_reads fs) /\ (In n (flat_map before_defs (pl_blocks pl)) ->
+      In n (flat_map after_defs (allocated_blocks pl)))) -> In n (materialized f (allocated_blocks pl)).
 Proof.
-  intros Plain Keep Member Plan Context Block Inst Use Def Class.
+  intros Plain Keep Member Plan Context Def Class Evidence.
   assert (Origin : exists fs payload,
     fused_blocks (fn_params f) (fn_blocks f) = Some fs /\
     all_some (lower_block (module_symbols md) payload (fn_ret f) (pl_return pl) (auxiliary_reads fs)) fs = Some (pl_blocks pl)).
@@ -298,10 +300,7 @@ Proof.
     | (match ?v with _ => _ end) = _ => destruct v eqn:?
     end; try discriminate. injection Plan as <-. cbn [pl_blocks pl_return]. eauto. }
   destruct Origin as (fs & payload & Fuse & All).
-  assert (Read : In n (flat_map fused_reads fs)).
-  { rewrite allocated_blocks_map in Block. apply in_map_iff in Block as (pb & <- & B).
-    eapply source_read; [exact All|exact B| |exact Use].
-    exact (proj1 (block_bound n _ pb nm_empty) idx _ Inst). }
+  destruct (Evidence fs payload Fuse All) as [Read Retain].
   assert (Value : In (n,k) (Amd64AllocatedDefs.values_of (Amd64AllocatedDefs.original_temps (body_params f) (fn_blocks f)))).
   { apply filter_In. split; [exact Def|]. cbn [snd]. now rewrite Class. }
   rewrite (Amd64AllocatedDefs.fused_results_preserved _ _ _ _ Fuse) in Value.
@@ -318,9 +317,28 @@ Proof.
     + apply in_flat_map in Result as (fi & I & R). destruct (all_some_in _ _ _ _ Run I) as (p & L & J).
       pose proof (fused_plain _ _ _ _ _ Plain Keep Member Plan Context Fuse fb B fi I) as Good.
       assert (Survives : In n (flat_map after_defs (allocated_blocks pl))).
-      { eapply retained_definition; [exact Block|exact Inst|exact Use|].
+      { apply Retain.
         apply in_flat_map. eexists. split; [exact P|]. apply in_flat_map. exists p. split; [exact J|].
         eapply lowered_result; [exact B|exact I|exact Good|exact L|exact Read|]. apply in_map_iff. now exists (n,k). }
       apply in_flat_map in Survives as (b & Here & H). apply in_flat_map. exists b. split; [exact Here|].
       apply in_or_app. now right.
+Qed.
+
+(** A surviving plain instruction can read a parameter, a [[phi]]
+    result or an instruction result. In each case the emitted function
+    still defines the operand, so placement cannot erase its home. *)
+Theorem operand_materialized md f pl rc eb idx i n k :
+  plain_module md -> no_dropped_reads md -> In (IFunc f) md ->
+  lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
+  In eb (allocated_blocks pl) -> In (EPlain idx (PInst (FPlain i))) (eb_insts eb) ->
+  In n (inst_uses i) -> In (n,k) (function_temps f) -> proof_class k = false ->
+  In n (materialized f (allocated_blocks pl)).
+Proof.
+  intros Plain Keep Member Plan Context Block Inst Use Def Class.
+  apply (read_materialized _ _ _ _ _ _ Plain Keep Member Plan Context Def Class).
+  intros fs payload Fuse All. split.
+  - rewrite allocated_blocks_map in Block. apply in_map_iff in Block as (pb & <- & B).
+    eapply source_read; [exact All|exact B| |exact Use].
+    exact (proj1 (block_bound n _ pb nm_empty) idx _ Inst).
+  - eapply retained_definition; [exact Block|exact Inst|exact Use].
 Qed.
