@@ -1094,4 +1094,6 @@ Amd64WordProbe.v
 Amd64EmitFusion.v
 Amd64EmitLimitUses.v
 Amd64EmitArguments.v
+Amd64EmitResult.v
+Amd64EmitEffective.v
 Extract.v
