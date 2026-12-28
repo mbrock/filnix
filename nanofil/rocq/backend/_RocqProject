@@ -1067,4 +1067,5 @@ Amd64WordFusion.v
 Amd64WordTotal.v
 Amd64WordDecide.v
 Amd64WordTotalExamples.v
+Amd64WordPieces.v
 Extract.v
