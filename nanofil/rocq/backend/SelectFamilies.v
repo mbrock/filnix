@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Amd64Compiled Amd64File Amd64EmitSetup Amd64FlightAdd Amd64AuditDecode Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectLayout SelectEdges SelectFragment SelectCopy SelectMoves SelectJump SelectReturn SelectEntry SelectDriver SelectInv SelectWindows.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight LocatedCuts.
+From Backend Require SelectCompare SelectExtend.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -123,7 +124,8 @@ Definition fam_jump x := match action x with
     | _ => false end
   | _ => false end.
 
-Definition family x := fam_entry x || fam_return x || fam_flight x || fam_copy x || fam_jump x.
+Definition family x := fam_entry x || fam_return x || fam_flight x || fam_copy x || fam_jump x ||
+  SelectCompare.fam_compare x || SelectExtend.fam_extend x.
 
 Lemma entry_spec f pl rc : entry_ok f pl rc = true ->
   exists b bs, fn_params f = [] /\ fn_blocks f = b :: bs /\ b_phis b = [] /\ local_objects f = [] /\
@@ -287,7 +289,8 @@ Proof.
   assert (X : In (Item i f pl rc Entry) (items md)).
   { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
   assert (Ok : entry_ok f pl rc = true).
-  { pose proof (checked _ _ _ All X) as H. unfold family in H. cbn [fam_entry fam_return fam_flight fam_copy fam_jump action fn lowered context] in H.
+  { pose proof (checked _ _ _ All X) as H. unfold family in H. cbn [fam_entry fam_return fam_flight fam_copy fam_jump
+      SelectCompare.fam_compare SelectExtend.fam_extend SelectCompare.let_family action fn lowered context] in H.
     now rewrite !orb_false_r in H. }
   destruct (entry_spec _ _ _ Ok) as (b & bs & Params & Blocks & _ & _ & _ & Inputs & Public & _ & Leaf & _).
   destruct (emitted_listing _ _ _ _ Built Index Plain) as (p & r & Lower & Ctx & List).
@@ -684,7 +687,8 @@ Proof.
   destruct (item_facts _ _ X) as (Index & Plain & P & R & _).
   assert (Y : In (Item (index x) (fn x) (lowered x) (context x) Entry) (items md)).
   { apply item_origin. exists (index x),(fn x),(lowered x),(context x). repeat split; try assumption. now left. }
-  pose proof (checked _ _ _ All Y) as Ok. unfold family in Ok. cbn [fam_entry fam_return fam_flight fam_copy fam_jump action fn lowered context] in Ok.
+  pose proof (checked _ _ _ All Y) as Ok. unfold family in Ok. cbn [fam_entry fam_return fam_flight fam_copy fam_jump
+    SelectCompare.fam_compare SelectExtend.fam_extend SelectCompare.let_family action fn lowered context] in Ok.
   rewrite !orb_false_r in Ok. destruct (entry_spec _ _ _ Ok) as (b & bs & _ & _ & _ & _ & _ & _ & _ & _ & Leaf & Temps).
   fold (placement_of x) in Temps. unfold free_homes in Temps. apply forallb_forall with (x:=(n,k)) in Temps; [|exact InT].
   apply andb_true_iff in Temps as [Primary Lower].
@@ -919,9 +923,10 @@ Proof.
     + apply running; auto.
 Qed.
 
-Theorem simulation : family_sound family (SelectRuntime.ready w) FileCall.owned FileCall.result md os a hs ge rel.
+Theorem simulation : plain_module md -> no_dropped_reads md ->
+  family_sound family (SelectRuntime.ready w) FileCall.owned FileCall.result md os a hs ge rel.
 Proof.
-  constructor.
+  intros Plain Keep. constructor.
   - intros c pc Ready Outside At.
     destruct (initial_item c pc (SelectRuntime.ready_file _ _ _ Ready) At)
       as (i & pl & rc & world & _ & _ & X & List & Ok & Start).
@@ -932,12 +937,15 @@ Proof.
     exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
     refine (seed_at w md os a ge c pc fr st _ Ready Outside At Frame Load (fun _ _ => eq_refl) Start _).
     split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs.
-  - intros x c l pc u H Site Cut Machine Inv. unfold family in H. rewrite !orb_true_iff in H. destruct H as [[[[H|H]|H]|H]|H].
+  - intros x c l pc u H Site Cut Machine Inv. unfold family in H. rewrite !orb_true_iff in H.
+    destruct H as [[[[[[H|H]|H]|H]|H]|H]|H].
     + exact (entry_run x c l pc u H Site Cut Machine Inv).
     + exact (return_run x c l pc u H Site Cut Machine Inv).
     + exact (flight_run x c l pc u H Site Cut Machine Inv).
     + exact (copy_run x c l pc u H Site Cut Machine Inv).
     + exact (jump_run x c l pc u H Site Cut Machine Inv).
+    + exact (SelectCompare.run_compare w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectExtend.run_extend w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
 Qed.
 End Simulation.
 
