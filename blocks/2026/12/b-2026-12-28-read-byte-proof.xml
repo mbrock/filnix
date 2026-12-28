@@ -1,0 +1,14 @@
+<block id="b-2026-12-28-read-byte-proof" kind="milestone" actor="Codex" created="2026-12-28T00:03:53Z">
+  <title>Nanofil proves which byte the compiler reads</title>
+  <about path="nanofil/rocq/backend/Amd64ByteLowering.v" symbol="byte_lowering"/>
+  <about path="nanofil/rocq/backend/Amd64ReadbackRuns.v" symbol="header_is_unsafe"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>A function stores a word and reads back one byte. Nanofil checks the store and drops the second check. If we change the offset from three to seven, the assembly still passes the safety audit. It can return the wrong answer.</p>
+  <p>In the <a href="https://filnix.org/read-byte/">interactive example</a> you can also add a load from the object header and discard its result. The function returns the right answer. Rocq proves that the extra load violates the caller’s permissions.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend">
+    <p>For every integer literal and every byte of the word in this two-block IR function, Nanofil’s ordinary compiler in combined mode emits AMD64 that passes both checks. Under the caller and runtime contracts, the proof accounts for attempted object accesses and relates the return value to the checked IR.</p>
+  </claim>
+  <p>Our <a path="nanofil/docs/lowering.md">retrospective</a> explains how the proof uses the assembly checker and what happens when the register allocator spills the pointer.</p>
+</block>

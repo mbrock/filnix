@@ -14,16 +14,23 @@ enforces that rule?
   has permission, even in a loop that never returns. This assumes a
   proper call frame, accurate metadata and a runtime that respects
   the caller's permissions.
-- **Does ordinary lowering preserve safety?** Our [next experiment](lowering.md)
-  asks whether the compiler can carry the reason for removing a
-  check all the way to the machine instruction. We want a proof
-  that covers every successful compilation in a small family,
-  even when the extra assembly checker never runs.
+- **Ordinary lowering preserves safety for a small family.** Take
+  a two-block IR function that stores a word and reads one of its
+  bytes. For every integer and byte offset in that word, we
+  [prove that the compiler emits safe code](../rocq/backend/Amd64ByteLowering.v#byte_lowering).
+  We also prove which byte it reads, what it returns and when it
+  traps or faults. The proof uses the audit. The compiler can skip it.
+- **The IR can explain a missing check.** The optional
+  [IR hints](lowering.md#where-the-ir-helps) let the backend carry
+  the validator’s reasoning through register allocation. The checker
+  verifies each hint against facts that hold on every incoming path.
 
 [Does nanofil prove GIMSO?](https://filnix.org/gimso/) shows a case
 where deleting one comparison would let a function read an object
 header. [Can safe assembly give the wrong answer?](https://filnix.org/assembly-audit/)
-compares the checker with a proof of lowering. The
+compares the checker with a proof of lowering.
+[Did the compiler read the right byte?](https://filnix.org/read-byte/)
+shows how to prove both. The
 [backend guide](gallina-backend.md) explains how to run it.
 
 The plan below extends [campaign.md](campaign.md). We began it in

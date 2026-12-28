@@ -1,22 +1,25 @@
 # Who remembers why the load is safe?
 
-Nanofil knows exactly why it can remove a bounds check. Then it
-emits AMD64 instructions and we ask a second program to work out
-the reason again. What would it take to carry the proof through
-compilation?
+Nanofil can remove a bounds check and still explain why the AMD64
+load has permission. We tried two ways of doing it. We checked
+individual compilations, then proved that the ordinary compiler
+always passes the checks for a small family of functions.
 
-## How one check covers two accesses
+[Try changing the load](https://filnix.org/read-byte/). The most
+interesting edit reads a byte from the object header, throws the
+value away and returns the right answer. It even leaves the right
+word in memory. Rocq [proves the read is unauthorized](../rocq/backend/Amd64ReadbackRuns.v#header_is_unsafe).
 
-Our [`read_byte` example](../rocq/backend/Amd64RawAuthorityExamples.v#unchecked_byte)
-stores eight bytes at `p`. In the next block it reads the byte at
-`p + 3`. If we can write those eight bytes, we can read any one of
-them here. Nothing in between can revoke that permission.
+## One check covers two accesses
 
-In the compiler’s intermediate representation (IR), the
-[optimized load](../rocq/backend/Amd64RawAuthorityExamples.v#load_byte)
-names `chk0`, the store’s check, and gives the offset three.
-The [AMD64 code](../rocq/backend/Amd64ReuseAgreement.v#byte_instructions)
-adds three to the address in `%r10` and reads a byte there.
+Our [input](../rocq/backend/Amd64ByteSource.v#byte_source) stores eight
+bytes at `p`. The next block reads one byte at `p + d`. Nanofil
+checks the store. If we can write the word, we can read any one of
+its bytes here. Nothing in between can revoke that permission.
+
+In the compiler’s intermediate representation (IR), the optimized load
+names `chk0`, the store’s check. With the pointer in `%r10` and an
+offset of three, the AMD64 load looks like this.
 
 ```asm
 leaq 3(%r10), %rax
@@ -25,88 +28,147 @@ movzbl (%rax), %r10d
 
 The name `chk0` is gone. How do we know that `%r10` still holds the
 address we checked? Could a jump have brought us here without going
-through the check at all?
+through the check?
 
-Our optional assembly checker answers both questions for this function.
-We even [changed the displacement](../rocq/backend/Amd64AuditExamples.v#reuses_only_inside)
-in Rocq. The checker accepts seven, the last byte the store covered.
-It refuses eight and minus one. Look at what happens at seven.
-The [original program](../rocq/backend/Amd64ReuseAgreement.v#compiled_reuse_agreement)
-stores `0x0000000012345678` and reads back `0x12` on success.
-Byte seven holds zero. We changed the answer and kept the access safe.
+The [assembly audit](../rocq/backend/Amd64AuditRun.v#table_safe)
+answers both questions for this function. But it would also accept
+seven in place of three. Both bytes lie in the word. We need to
+decide what we want to prove and how often we want to prove it.
 
-## What we learned by working backwards
+## Four questions about the same load
 
-The [audit theorem](../rocq/backend/Amd64AuditSafety.v#audited_memory_safety)
-covers every modeled access from a typed entry in an accepted file,
-even an access that faults. Each must have permission. The
-[caller](../rocq/backend/Amd64AuditWorld.v#well_placed) supplies a proper
-stack, a thread record, genuine capabilities and accurate object
-headers. Permissions stay fixed. A [runtime poll](../rocq/backend/Amd64AuditCheck.v#poll_contract)
-must preserve the frame and protected memory.
+| Question | Check one compilation | Prove once for the compiler |
+| --- | --- | --- |
+| May it read that byte? | Check the [permissions at each instruction](../rocq/backend/Amd64AuditSafety.v#audited_memory_safety). | Prove that [every output in the family passes](../rocq/backend/Amd64ByteSource.v#byte_source_safe). |
+| Did it read the requested byte? | Check the [accesses, stored word and result on return](../rocq/backend/Amd64ByteAgreement.v#validated_byte_return). | Prove [how the compiler’s output runs](../rocq/backend/Amd64ByteLowering.v#byte_lowering) for every literal and offset in the family. |
 
-If the checker loses track of a pointer, it can refuse a safe
-function. As we get better at removing checks, we risk doing the
-hardest reasoning twice. Imagine proving an index stays in range for
-a whole loop, then having to discover the same relationship from
-comparisons and register moves.
+The two columns share a proof. First we prove what follows if the
+checker accepts some assembly and a table of facts. It makes no
+difference who wrote the assembly or found the facts. Then we
+construct tables for the [actual output](../rocq/backend/Amd64ByteCertificate.v#byte_checked)
+and prove that [the checker accepts them](../rocq/backend/Amd64ReadbackByte.v#byte_result_checked).
+The ordinary compiler can skip both audits for these inputs.
+It still emits the runtime check on the store.
 
-One design decision turned out to be especially useful. We split
-the checker in two. One part
-[proposes facts](../rocq/backend/Amd64AuditRun.v#propose) for each
-assembly line. The other checks that the facts hold on entry and
-survive every way of getting to the next line. The
-[induction proof](../rocq/backend/Amd64AuditTable.v#control_induction)
-works for different kinds of facts. **We can try supplying the
-compiler’s own facts and keep the proof about paths through the code.**
+The distinction between rows matters after a branch. If we accept
+a safe load of byte seven and its value controls a jump, we can no
+longer use the IR’s choice of branch to justify the next load.
+The safety audit checks both edges. A proof that follows just the
+IR path would have to show that the machine made the same choice.
 
-Our earlier [register allocation proof](../rocq/backend/RegsProof.v#valid_alloc_sound)
-gives us a starting point. On a valid trace of the allocator’s
-simplified machine, each live value agrees with its assigned register
-or stack slot, under the theorem’s layout and input conditions. We
-can already [read that machine](../rocq/backend/Amd64AllocatedState.v#allocator_view)
-out of AMD64 registers and stack bytes.
+## What the compiler theorem covers
 
-There’s a catch. A pointer has an address and a capability. We once
-got the address right and [returned the wrong lower bound](../rocq/backend/Amd64SharedExamples.v#repeated_flight_result).
+We start with a two-block IR function before instrumentation.
+The compiler inserts checks, optimizes them in combined mode,
+allocates registers and emits AMD64. The proof compares execution
+of the validated final IR with the emitted function. It covers
+every integer literal, including ones that require a separate
+instruction to load the constant, and every byte offset from zero
+through seven.
+
+The [caller](../rocq/backend/Amd64AuditWorld.v#well_placed) supplies
+a proper memory layout, accurate object headers and genuine
+capabilities. The address itself can have any bits. The runtime
+must respect its [contract](../rocq/backend/Amd64AuditCheck.v#poll_contract).
+Under those assumptions we prove the
+[order and addresses of attempted accesses](../rocq/backend/Amd64ByteAttempt.v#exact_attempts),
+even when the next instruction faults.
+
+With the stack and thread ready, the
+[machine returns a value](../rocq/backend/Amd64ByteLowering.v#byte_returns_iff)
+exactly when the IR returns that value and the word is mapped.
+On return the machine has written the right eight bytes and left
+the rest of the object data alone. A denied pointer reaches the
+failure path before any data access. The reporter needs its two
+symbols resolved. If the word has permission but a byte is missing,
+the machine [stops at the store](../rocq/backend/Amd64ByteFault.v#faulting_store).
+
+We can [locate the function in a larger module](../rocq/backend/Amd64ByteOpenLowering.v#byte_lowering_in_module).
+We still execute that function in isolation. This result leaves the
+C frontend, other control flow, linking and execution of encoded
+bytes outside the proof.
+
+## What survived the change of plan
+
+The first audit worked backwards from instructions. It
+[proposed facts](../rocq/backend/Amd64AuditRun.v#propose) for each line,
+then checked them on entry and along every incoming edge. We kept
+the [induction over control flow](../rocq/backend/Amd64AuditTable.v#control_induction).
+We can change where the facts come from. We can even
+[group instructions](../rocq/backend/Amd64SequenceExamples.v#one_row_for_two_lines)
+if we check their effects and rule out
+[jumps into the middle](../rocq/backend/Amd64SequenceExamples.v#back_edge_refused).
+
+Our earlier [allocation proof](../rocq/backend/RegsProof.v#valid_alloc_sound)
+relates live values to registers and stack slots in a simpler
+machine. The new [location proof](../rocq/backend/Amd64LocationAgreement.v#compiled_locations)
+uses that vocabulary to relate both words of a pointer to actual
+registers and stack bytes. This matters because we once got the
+address right and [returned the wrong lower bound](../rocq/backend/Amd64SharedExamples.v#repeated_flight_result).
 Two pointers shared a stack slot. Reassigning one changed the other’s
-capability. We fixed the allocator. The next proof needs to explain
-why both parts survive together.
+capability.
 
-## The next experiment
+We tested the same idea under pressure. We kept seven integers live
+across the jump, forcing the allocator to spill the pointer. The
+[IR executions agree](../rocq/backend/Amd64PressureIR.v#spilled_equivalent).
+We proved [safety of the emitted function](../rocq/backend/Amd64PressureCertificate.v#spilled_source_safe)
+and [where to find the pointer](../rocq/backend/Amd64PressureLocations.v#spilled_load_inputs)
+for the whole family. We also [compared the two layouts](../rocq/backend/Amd64PressureAgreement.v#spilling_preserves).
+When both executions return, they agree on the result, the sequence
+of object accesses and every byte of object data. The
+[proof for the larger frame](../rocq/backend/Amd64PressureAgreement.v#spilled_lowering)
+still leaves open when the machine returns.
 
-We already have a [proof for this particular function](../rocq/backend/Amd64NativeCaller.v#compiled_byte_capability).
-We want one proof for a family of functions. Lowering is the step
-that turns final IR into machine instructions. Here is the safety
-preservation theorem we want to try first.
+## Where the IR helps
 
-> Take any validated two-block function in the family below. If
-> ordinary lowering succeeds, every attempted memory access from
-> its typed entry has permission under the same caller and runtime
-> assumptions. The compiler need never run the extra audit.
+Consider a [function with two branches](../rocq/backend/Amd64CursorBranch.v#branch_source).
+It stores four bytes at `p` and another four at `p + 12`. Then
+it reads four bytes at `p + 4` or `p + 8`. Neither store covers
+either load. But the two checked ranges belong to the same object.
+The bytes in between belong to it too.
 
-1. **Define the family in IR.** Start with a checked eight-byte
-   integer store, a jump and a byte load that reuses the check.
-   Vary the stored value, the byte offset and the other live integer
-   values. Allow register moves and spills. Leave out calls and loops.
-2. **Prove what crosses the jump.** Start with arbitrary address bits
-   and a legitimate capability. Use the actual allocation to locate
-   the pointer and its saved lower bound. Prove that the store leaves
-   the object header intact and that the load uses the checked address
-   plus the IR offset. Derive these facts from entry, including every
-   intermediate memory access.
-3. **Try to break the argument.** Find inputs that keep the address
-   in a register and others that spill it to the stack. Then change
-   the emitted offset to eight, corrupt the saved lower bound before
-   the check or add a path around it. Identify which proof obligation
-   fails for each edit.
+The ordinary audit refuses the load. With
+[`--ir-hints`](gallina-backend.md#when-two-checks-cover-the-gap),
+the checker asks which ranges the IR validator used. It checks the
+[locations of the pointer words](../rocq/backend/Amd64CursorSuggest.v#rule_test)
+and the two permissions on the incoming paths. Only then can it use
+the [IR implication](../rocq/backend/Amd64CursorPermission.v#cursor_permission_local)
+to justify the machine operand. We can [change the displacement or
+bypass a guard](../rocq/backend/Amd64CursorHull.v#changed_address)
+and see the checker refuse the result.
 
-The experiment succeeds when Rocq proves the statement for the
-whole family without assuming that the audit accepts or that the
-registers already agree at the load.
+For this example we also prove [the actual addresses on both branches](../rocq/backend/Amd64CursorVisitExamples.v#branch_addresses).
+Every time the machine reaches one of those loads, its address is
+the corresponding offset from the incoming pointer. The
+[report](../rocq/backend/Amd64CursorWitnessSafety.v#accepted_witnesses)
+tells you which register holds that address and which input supplied
+the capability. Permission alone cannot promise that a page is mapped.
+We can [leave a hole](../rocq/backend/Amd64CursorHullFault.v#hole_between_stores)
+between the two stores. Both succeed and the load faults.
 
-We’ll start with the checker’s table of facts. If filling it in
-requires proving every instruction of a [bounds check](../rocq/backend/Amd64Gimso.v#fallthrough_authorized)
-all over again, we’ll try using the existing proof for that whole
-sequence in one step. Then we can tackle a join where two paths
-put the pointer in different places.
+A separate
+[example with a join and a loop](../rocq/backend/Amd64CursorConvergence.v#both_loads)
+carries that correspondence into a complete assembly listing.
+
+## What survives a call?
+
+A runtime call tests how much the proof really knows. Our
+[loop](../rocq/backend/Amd64CursorLoopReturn.v#loop_returns)
+can poll between trips. The helper must preserve the frame and
+object headers, but it may change writable data. A
+[returning example](../rocq/backend/Amd64CursorLoopExamples.v#three_slow)
+reads a different byte on each trip. The permission survives.
+The proof has to use the value in memory on that trip.
+
+We can [count every visit to the load](../rocq/backend/Amd64CursorLoopTrace.v#loop_counted_return)
+and relate the result to the last one. If the machine lacks permission
+for the initial store, [it never reaches the loop](../rocq/backend/Amd64CursorLoopDenied.v#loop_denied_trace).
+
+The next experiment is a call between two compiled functions.
+Can we pass a pointer, run the callee’s check, restore the caller’s
+frame and justify the next access? We want to see the saved return
+address, the changes allowed to object memory and the facts that
+survive the call. A useful negative test changes the saved lower
+word while leaving the address intact. We will measure progress on
+the [same input files](gallina-backend.md#how-much-code-does-the-checker-accept)
+as well as on examples built to exercise a particular rule.

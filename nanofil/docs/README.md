@@ -16,6 +16,9 @@ that pass its checks.
 - [Can safe assembly give the wrong answer?](https://filnix.org/assembly-audit/)
   compares a store of the wrong value with a store to the wrong address.
   Rocq runs both versions and shows which edit the checker rejects.
+- [Did the compiler read the right byte?](https://filnix.org/read-byte/)
+  shows a load that stays in bounds and gets the wrong answer. You
+  can also try a forbidden read that gets the answer right.
 - [What does it take to store one pointer?](https://filnix.org/checked-access/)
   follows a pointer through a store and a load. You can turn on marking
   and see what the compiler saves across a call to the collector.
@@ -50,8 +53,8 @@ that pass its checks.
 ## The formal campaign
 
 - [Who remembers why the load is safe?](lowering.md) follows one
-  missing check through register allocation. We explain what the
-  assembly checker taught us and which proof we want to try next.
+  missing check through register allocation. We explain how we used
+  the assembly checker to prove a theorem about the ordinary compiler.
 - [How much time does rq save?](https://filnix.org/rq/) compares
   persistent sessions with fresh checks of the same proof edits.
   The [agent trials](https://filnix.org/rq/#agents) include every

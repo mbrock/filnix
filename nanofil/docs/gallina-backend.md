@@ -97,9 +97,12 @@ compilation of safe IR in its scope. A proof that lowering preserves
 behavior would also have to explain why an IR store of 37 could never
 become a store of 38 that changes the result. You can
 [try this edit](https://filnix.org/assembly-audit/) and read the
-[Rocq comparison](../rocq/frontend/CAuditComparison.v). Our
-[next experiment](lowering.md) asks how to carry the reason for a
-removed bounds check through lowering.
+[Rocq comparison](../rocq/frontend/CAuditComparison.v).
+For a [family of two-block IR functions](lowering.md), we prove that
+the ordinary compiler produces code that passes both a safety check
+and a check of the memory accesses and result on return. You can
+[change the instructions](https://filnix.org/read-byte/) and compare
+both verdicts with a concrete execution.
 
 ## Try the audit
 
@@ -127,6 +130,57 @@ The [proof](../rocq/frontend/CAudit.v) starts at tokens for
 refuses files with extra assembly directives outside the checked
 output. An audit refusal returns status 4. The compiler prints no
 assembly for a refused file.
+
+### When two checks cover the gap
+
+The standalone backend accepts an optional `--ir-hints` flag on
+`compile-audited` and `audit-report`. Try it on a branch where the
+optimizer removes the checks on both loads.
+
+```sh
+out=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-backend.backendBuild)
+backend="$out/bin/nanofil-backend"
+work=$(mktemp -d)
+ir=nanofil/rocq/backend/tests/audit-branch.ir
+"$backend" audit-report --checks=combined "$ir" || test "$?" = 4
+"$backend" audit-report --ir-hints --checks=combined "$ir"
+"$backend" compile-allocated --checks=combined "$ir" > "$work/ordinary.s"
+"$backend" compile-audited --ir-hints --checks=combined "$ir" > "$work/checked.s"
+cmp "$work/ordinary.s" "$work/checked.s"
+```
+
+The first report refuses a load with `no-covering-span`. The two stores
+check opposite ends of a range. The IR validator records why
+the [intervening bytes](lowering.md#where-the-ir-helps) are covered.
+The second report accepts the file and lists item zero in `hinted_items`.
+Each number in that list indexes a function in the final IR module,
+counting data and declarations too. Those are exactly the functions
+that needed the extra check.
+
+The `witnesses` array explains individual operands. On one arm of
+the branch, the load at `file_pc` 46 reads four bytes through
+`%rax`. The address equals the entry value of `%rdx` plus eight.
+The entry value of `%rcx` supplies the capability. On the other
+arm the address uses the same input plus four. The register names
+in `input` and `lower` refer to the caller’s values even when the
+callee has since overwritten those registers.
+
+Both `file_pc` and the existing `accesses` field’s `pc` count from
+zero and include labels and directives. The first counts from the
+start of the whole assembly file. The second starts over at each
+function. The report may omit sites. For [every row it prints](../rocq/backend/Amd64CursorWitnessSafety.v#reported_witness_sound)
+in an accepted report, the proof identifies the source access and
+justifies the address, width, permission and alignment whenever
+execution reaches the machine operand. A missing page can still
+[fault](../rocq/backend/Amd64CursorHullFault.v#hole_between_stores).
+
+The [report theorem](../rocq/backend/Amd64CursorReport.v#accepted_cursor_memory_safety)
+gives the same memory safety guarantee under the same entry conditions
+as the ordinary audit. If the ordinary audit accepts the file, the
+[hinted audit](../rocq/backend/Amd64CursorReport.v#ordinary_preserved)
+accepts the same assembly and reports an empty list. Use `--ir-hints`
+and `--contracts` separately. The latter changes what the caller must
+guarantee.
 
 ### Which permissions does a caller supply?
 
