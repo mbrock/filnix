@@ -3,7 +3,8 @@
 Nanofil can remove a bounds check and still explain why the AMD64
 load has permission. We can check one compilation, or prove that
 every compilation in a family passes the check. We have done the
-latter for [a function with any number of stores](#how-many-stores-can-share-a-check).
+latter for [record updates](#how-many-stores-can-share-a-check)
+and [copies within a buffer](#what-can-change-under-one-certificate).
 
 [Try changing the load](https://filnix.org/read-byte/). The most
 interesting edit reads a byte from the object header, throws the
@@ -171,6 +172,60 @@ show the limit of this guarantee. Widening the last store past
 the end fails the audit. Changing the value it writes can pass.
 The certificate producer runs in Rocq. The production compiler
 still uses its existing audit when requested.
+
+## What can change under one certificate?
+
+Suppose we want to copy eight bytes in a sixteen-byte buffer.
+We read at offset zero and write at offset one. The two words
+overlap. The function can go on reading and writing words, in
+any order, using the last word it read for each store.
+
+The [IR function](../rocq/backend/Amd64WordMoves.v#move_function)
+checks the whole span for writing. Its `Touch` instruction consumes
+the proof without accessing the data. Here is the copy after
+the [emitted guard](../rocq/backend/Amd64EmitWordRun.v#guard_with_words).
+
+```asm
+leaq 0(%r10), %rax
+movq (%rax), %r11
+leaq 1(%r10), %rax
+movq %r11, (%rax)
+```
+
+Why two registers? At the store we still need the pointer in
+`%r10` and the value in `%r11`. We [prove where the live intervals
+overlap](../rocq/backend/Amd64MovesAllocate.v#move_overlap) and
+[which registers the allocator picks](../rocq/backend/Amd64MovesAllocate.v#moves_allocate).
+The [allocation theorem](../rocq/backend/Amd64MovesLive.v#moves_reads_agree)
+then relates each operand read to its unallocated counterpart.
+
+The safety theorem starts with [validated IR](../rocq/backend/Amd64MovesValid.v#moves_valid_iff)
+of this shape and an encodable check size. From those alone,
+Rocq proves that [the compiler succeeds and produces a certificate](../rocq/backend/Amd64MovesCertificate.v#moves_certified).
+Under the usual calling convention, [every attempted memory
+access has permission](../rocq/backend/Amd64MovesCertificate.v#word_moves_safe).
+A bad pointer can still take the failure path.
+
+Now keep the certificate and edit the assembly.
+
+| Edit | What happens |
+| --- | --- |
+| Read at offset one instead of zero | The address is safe, but it disagrees with the row. The checker refuses it. |
+| Load into `%r10` | The next address calculation loses the pointer. The checker refuses it. |
+| Write instead of reading at offset zero | The checker accepts. The guard permits both operations. |
+
+These [edits](../rocq/backend/Amd64MovesTests.v#changed_operands)
+illustrate a general [result about the rows](../rocq/backend/Amd64MovesReflect.v#audited_moves_iff).
+For this family, agreement on the offsets and IR validation suffice.
+The rows leave the data in `%r11` unspecified. We need a separate
+argument to show that the machine copies the intended bytes.
+
+What if the IR was invalid to begin with? For every encodable
+input in this family, the [checker gives exactly the IR validator’s
+answer](../rocq/backend/Amd64MovesExact.v#move_trial_exact).
+For example, the compiler can emit a store at offset nine, but
+the checker rejects it. A displacement outside the signed 32-bit
+range fails [during emission](../rocq/backend/Amd64MovesExact.v#moves_plan_exact).
 
 ## What the compiler theorem covers
 

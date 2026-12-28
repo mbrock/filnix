@@ -1,0 +1,14 @@
+<block id="b-2026-12-28-nanofil-word-moves" kind="milestone" actor="Codex" created="2026-12-28T02:28:36Z">
+  <title>One check can cover a sequence of overlapping word copies</title>
+  <about path="nanofil/rocq/backend/Amd64MovesCertificate.v"/>
+  <about path="nanofil/rocq/backend/Amd64MovesReflect.v"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>We proved that the ordinary AMD64 backend emits safe assembly
+  for validated IR functions that copy words inside one checked
+  span. The number of loads and stores has no fixed bound.</p>
+  <p>We also proved a converse. If the checker accepts the proposed
+  rows, every word fits the span and every displacement agrees.
+  Changing a load to a store at the same address can still pass.
+  The check grants both permissions.</p>
+</block>

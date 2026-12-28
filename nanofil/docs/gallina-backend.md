@@ -110,6 +110,12 @@ compiler can use one bounds check for the entire list. We prove
 that [lowering and certificate generation succeed](../rocq/backend/Amd64PatchCertificate.v#patches_certified)
 from the validated IR and its shape alone.
 
+For [word copies](lowering.md#what-can-change-under-one-certificate),
+we prove [which two registers the allocator chooses](../rocq/backend/Amd64MovesAllocate.v#moves_allocate)
+and [when the checker accepts](../rocq/backend/Amd64MovesExact.v#moves_check_iff).
+One guard can cover arbitrarily many loads and stores at different
+offsets. The proof allows unaligned and overlapping words.
+
 ## Try the audit
 
 The following function stores a word and reads it back. Run these

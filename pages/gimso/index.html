@@ -75,6 +75,10 @@
   <p>We proved that the <a href="../nanofil/docs/lowering.html#how-many-stores-can-share-a-check">ordinary backend</a> compiles every valid function in this family to safe assembly. The function can write any number of integer fields under one encodable check. The proof follows the address through register allocation and accounts for every store and every branch to the failure handler.</p>
   <p>Rocq <a href="../nanofil/rocq/rocq-backend-Amd64PatchCertificate.html#patches_certified">constructs a certificate</a> that the assembly checker accepts. That lets us skip the extra audit for this family. The compiled function still checks the pointer at run time.</p>
 
+  <h2 id="copies">Can a safe copy write the wrong bytes?</h2>
+  <p>Suppose we copy eight bytes one position to the right in a sixteen-byte buffer. The compiler keeps the pointer in <code>%r10</code> and the word in <code>%r11</code>. We <a href="../nanofil/rocq/rocq-backend-Amd64MovesCertificate.html#word_moves_safe">proved native safety</a> for every validated function of this form, with one encodable check and any number of later word loads and stores.</p>
+  <p>Change the load to a store. Now the code writes whatever was in <code>%r11</code>. The <a href="../nanofil/docs/lowering.html#what-can-change-under-one-certificate">same certificate still passes</a> because the guard granted permission to write there. To prove that the copy worked, we have to follow the data as well as the address.</p>
+
   <h2 id="theorem">What holds without the extra check?</h2>
   <p>Start with a module that nanofil’s register-allocating backend compiles successfully. The compiler produces its assembly a piece at a time, so success here includes evaluating every piece. The <a href="../nanofil/rocq/rocq-backend-Amd64NativeGuarantee.html#compiled_attempts">compiler theorem</a> identifies the final intermediate representation (IR) and proves that it passes validation. It connects runs of the IR to the emitted guards. It also tells us what the machine must check even when we have no IR run to compare it with.</p>
   <ol>
