@@ -806,4 +806,6 @@ Amd64MovesExample.v
 Amd64Overlay.v
 Amd64OverlayValid.v
 Amd64OverlayInsert.v
+Amd64OverlayPrepare.v
+Amd64OverlayPipeline.v
 Extract.v
