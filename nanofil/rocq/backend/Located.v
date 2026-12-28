@@ -8,7 +8,7 @@
     A located program is the IR function itself together with a
     placement of its names. The instructions keep their IR meaning.
     One step reads an environment from the homes, runs the IR's own
-    [step] on it and writes the changed temporaries back. The proof
+    [step] on it and writes the results back. The proof
     that register allocation is correct then needs no case analysis on
     instructions, and the proof that instruction selection is correct
     never mentions a name.
@@ -18,10 +18,10 @@
     represent these values, the object headers and the shadow memory
     belong to the instruction selection proofs. *)
 
-From Stdlib Require Import List String Bool ZArith Relations.
+From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Backend Require Import Regs.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Nanofil Require Validate.
+From Nanofil Require Validate Single.
 Import ListNotations.
 Local Open Scope list_scope.
 
@@ -123,15 +123,15 @@ Record layout : Type := mkLayout {
 Definition loses (lost : home -> Prop) (st st' : store) : Prop :=
   forall h, ~ lost h -> st' h = st h.
 
-(** The IR step turned the environment e into e'. The store
-    [writes] that change when every temporary with a new value reads
-    that value afterwards and every home that no such temporary
-    occupies is unchanged. *)
-Definition writes (pm : placement) (e e' : env) (st st' : store) : Prop :=
-  let changed n := lookup n e' <> lookup n e in
-  (forall n k, In (n, k) (pm_temps pm) -> changed n ->
+(** An instruction must write its result even when its home happened
+    to hold the right value before the instruction ran. A runtime
+    call in the meantime may have overwritten that register. We also
+    write any other name whose binding the IR step changed. *)
+Definition writes (pm : placement) (defs : list name) (e e' : env) (st st' : store) : Prop :=
+  let written n := In n defs \/ lookup n e' <> lookup n e in
+  (forall n k, In (n, k) (pm_temps pm) -> written n ->
      read_temp pm st' n k = lookup n e') /\
-  (forall h, (forall n k, In (n, k) (pm_temps pm) -> changed n ->
+  (forall h, (forall n k, In (n, k) (pm_temps pm) -> written n ->
                 ~ occupies pm n k h) ->
      st' h = st h).
 
@@ -240,6 +240,21 @@ Definition lost_after (lo : layout) (f : func) (pt : point) : home -> Prop :=
     current frame and loads the parameters of the callee. A return
     writes the results into the store of the caller. *)
 
+(** A local step binds the argument snapshot, the incoming block's
+    [[phi]] results or the current instruction's destinations. A call
+    instead leaves its destinations in the pending record until return. *)
+Definition point_defs (f : func) (pt : point) : list name :=
+  match pt with
+  | Snapshot _ _ => [va_snapshot]
+  | Enter l _ =>
+      match find_block l (fn_blocks f) with
+      | Some b => map Single.phi_name (b_phis b)
+      | None => []
+      end
+  | Exec _ (i :: _) _ => map fst (Validate.inst_temp_defs i)
+  | Exec _ [] _ => []
+  end.
+
 Inductive lstep (ge : genv) (lo : layout) : lconfig -> lconfig -> Prop :=
 | lstep_local lf callers m fuel s0 c' s1 s2 s3 :
     let f := lf_fn lf in
@@ -248,7 +263,7 @@ Inductive lstep (ge : genv) (lo : layout) : lconfig -> lconfig -> Prop :=
     step_rel ge (config_of lo (mkLConfig (with_store lf s0) callers m fuel)) c' ->
     c_callers c' = callers_of lo callers ->
     loses (lost_during lo f (lf_at lf)) s0 s1 ->
-    writes pm (view pm s0) (fr_env (c_frame c')) s1 s2 ->
+    writes pm (point_defs f (lf_at lf)) (view pm s0) (fr_env (c_frame c')) s1 s2 ->
     loses (lost_after lo f (lf_at lf)) s2 s3 ->
     lstep ge lo (mkLConfig lf callers m fuel)
           (mkLConfig (placed (c_frame c') s3) callers (c_mem c') (c_fuel c'))
@@ -267,7 +282,7 @@ Inductive lstep (ge : genv) (lo : layout) : lconfig -> lconfig -> Prop :=
     step_rel ge (config_of lo (mkLConfig lf ((caller, pd) :: callers) m fuel)) c' ->
     c_callers c' = callers_of lo callers ->
     loses (lo_return lo (lf_fn caller)) (lf_store caller) s1 ->
-    writes pm (view pm (lf_store caller)) (fr_env (c_frame c')) s1 s2 ->
+    writes pm (Single.result_names (pd_res pd)) (view pm (lf_store caller)) (fr_env (c_frame c')) s1 s2 ->
     lstep ge lo (mkLConfig lf ((caller, pd) :: callers) m fuel)
           (mkLConfig (placed (c_frame c') s2) callers (c_mem c') (c_fuel c')).
 
@@ -295,11 +310,44 @@ Proof. intros h _. reflexivity. Qed.
 Lemma loses_nothing st st' : loses nothing st st' -> forall h, st' h = st h.
 Proof. intros Same h. apply Same. intros []. Qed.
 
-Lemma writes_same pm e st : writes pm e e st st.
+Lemma writes_same pm e st : writes pm [] e e st st.
 Proof.
   split.
-  - intros n k _ Changed. now contradiction Changed.
+  - intros n k _ [[]|Changed]. now contradiction Changed.
   - reflexivity.
+Qed.
+
+(** Every destination reads its IR value immediately after the write,
+    regardless of what the step lost during execution. A subsequent
+    poll preserves that value if it spares the destination's homes. *)
+Lemma lstep_local_defined ge lo l l' :
+  lstep ge lo l l' -> lc_callers l' = lc_callers l ->
+  let lf := lc_frame l in
+  let f := lf_fn lf in
+  let pt := lf_at lf in
+  let pm := lo_place lo f in
+  exists s0 c' s2,
+    loses (lost_before lo f pt) (lf_store lf) s0 /\
+    step_rel ge (config_of lo (mkLConfig (with_store lf s0) (lc_callers l) (lc_mem l) (lc_fuel l))) c' /\
+    l' = mkLConfig (placed (c_frame c') (lf_store (lc_frame l'))) (lc_callers l) (c_mem c') (c_fuel c') /\
+    loses (lost_after lo f pt) s2 (lf_store (lc_frame l')) /\
+    forall n k, In (n,k) (pm_temps pm) -> In n (point_defs f pt) ->
+      read_temp pm s2 n k = lookup n (fr_env (c_frame c')) /\
+      ((forall h, occupies pm n k h -> ~ lost_after lo f pt h) ->
+        read_temp pm (lf_store (lc_frame l')) n k = lookup n (fr_env (c_frame c'))).
+Proof.
+  intros [lf callers m fuel s0 c' s1 s2 s3 f pm Before Step _ _ [Write _] After
+         |lf callers m fuel s0 c' suspended pd st f Before Step _ _
+         |lf caller pd callers m fuel c' s1 s2 pm Step _ _ _] Same.
+  2,3: apply (f_equal (@List.length _)) in Same; simpl in Same; lia.
+  exists s0, c', s2. split; [exact Before|]. split; [exact Step|]. split; [reflexivity|].
+  split; [exact After|]. intros n k I Def. specialize (Write n k I (or_introl Def)).
+  split; [exact Write|]. intros Safe. rewrite <- Write.
+  change (read_temp pm s3 n k = read_temp pm s2 n k).
+  change (forall h, occupies pm n k h -> ~ lost_after lo f (lf_at lf) h) in Safe.
+  pose proof (After _ (Safe _ (or_introl eq_refl))) as Addr.
+  destruct k; unfold read_temp; rewrite Addr; try reflexivity.
+  now rewrite (After _ (Safe _ (or_intror (conj eq_refl eq_refl)))).
 Qed.
 
 Lemma lstep_underneath ge lo l l' :

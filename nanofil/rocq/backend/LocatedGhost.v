@@ -516,7 +516,7 @@ End Eval.
 (** ## Reading the store after a step
 
     A name can occur several times in the list of definitions. When
-    that name changes, [writes] constrains every occurrence. Otherwise
+    the step writes that name, [writes] constrains every occurrence. Otherwise
     the two ghost cells for that name keep their contents. *)
 
 Local Abbreviation gv f st := (view (ghost_placement f) st).
@@ -563,14 +563,17 @@ Proof.
   repeat first [apply Names | apply Z.eq_dec | decide equality].
 Qed.
 
-Lemma written f D e v st st' : covered f D -> agree D e v ->
-  writes (ghost_placement f) (gv f st) v st st' -> agree D e (gv f st').
+Lemma written f D defs e v st st' : covered f D -> agree D e v ->
+  writes (ghost_placement f) defs (gv f st) v st st' -> agree D e (gv f st').
 Proof.
   intros C A [W Keep] n N. rewrite (A n N). symmetry.
+  destruct (Validate.mem n defs) eqn:Def.
+  { apply mem_in in Def. apply view_read; [auto|]. intros k I. apply W; auto. }
   destruct (answer_dec (lookup n v) (lookup n (gv f st))) as [Eq|Diff].
-  - rewrite Eq. apply view_kept. intros bit. apply Keep. intros a k _ Changed [E|[_ E]];
-      simpl in E; injection E as -> _; contradiction.
-  - apply view_read; [auto|]. intros k I. now apply W.
+  - assert (~ In n defs) by (rewrite <- mem_in; congruence).
+    rewrite Eq. apply view_kept. intros bit. apply Keep. intros a k _ Changed [E|[_ E]];
+      simpl in E; injection E as -> _; tauto.
+  - apply view_read; [auto|]. intros k I. apply W; auto.
 Qed.
 
 Lemma param_bound (ps : list (class * name)) (xs : list word) (e : env) n :
@@ -621,7 +624,7 @@ Proof. destruct pt as [| |l [|i rest] j]; intros H; apply view_same, loses_nothi
 
 Lemma local_write f pt st s1 s2 s3 D e v : covered f D -> agree D e v ->
   loses (lost_during ghost_layout f pt) st s1 ->
-  writes (ghost_placement f) (gv f st) v s1 s2 ->
+  writes (ghost_placement f) (point_defs f pt) (gv f st) v s1 s2 ->
   loses (lost_after ghost_layout f pt) s2 s3 -> agree D e (gv f s3).
 Proof.
   intros C A L W H.
@@ -666,7 +669,7 @@ Proof.
   - injection Callers as <- <-. eapply initial; eauto.
     rewrite (proj1 (call_frame_entry _ _ _ H0)) in Load. exact Load.
   - eapply linked; eauto.
-    change (writes (ghost_placement fn) (gv fn store0) v' s1 s2) in W.
+    change (writes (ghost_placement fn) (result_names (pd_res pd)) (gv fn store0) v' s1 s2) in W.
     rewrite <- (view_same fn store0 s1 (loses_nothing _ _ L)) in W. eapply written; eauto.
 Qed.
 
