@@ -922,4 +922,6 @@ Amd64CopyLowering.v
 Amd64CopySample.v
 Amd64CopyExample.v
 Amd64AuditWriteAccess.v
+Amd64Relay.v
+Amd64RelayValid.v
 Extract.v
