@@ -11,8 +11,8 @@ From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64AuditDecode Amd64AuditEffect Amd64AuditSafety Amd64Compiled Amd64AuditCompiler
   Amd64Memory Amd64NativeHeap Amd64Checks Amd64Guarded Amd64ProcedureFlow
   Amd64AuditGuardArrival Amd64AuditDecodeProof Amd64Survives Amd64StaticUsesLines
-  Located LocatedAllocation Gimso SelectSegments SelectLayout LocatedSelectExample.
-From Backend Require Abi Regs Amd64Step Plan.
+  Located LocatedAllocation Gimso SelectSegments SelectLayout SelectHeap SelectRep LocatedSelectExample.
+From Backend Require Abi Regs Amd64Step Plan Amd64AuditInterface.
 Import ListNotations Source.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -92,15 +92,18 @@ Local Ltac simplify_regs :=
   repeat first [rewrite get_set_reg_other by discriminate | rewrite get_reg_set_flags |
     rewrite get_reg_set_bytes | rewrite get_set_reg_same by easy | rewrite wrap_wrap].
 
-Local Ltac bounds_of w Layout :=
+Local Ltac bounds_of w Call :=
+  let Layout := fresh "Layout" in pose proof (proj1 Call) as Layout;
+  let Limit := fresh "Limit" in pose proof (proj1 (proj2 (proj2 Call))) as Limit;
+  unfold limit, tls in Limit; fold (thread w) in Limit;
   let Range := fresh "Range" in pose proof (stack_extent _ _ Layout) as Range;
-  change (8 <= 72 <= sp w) in Range; pose proof (stack_top _ _ Layout);
+  cbn [stack_depth limits] in Range, Limit; pose proof (stack_top _ _ Layout);
   pose proof (thread_top _ _ Layout); pose proof (distinct_areas _ _ Layout) as Apart;
   cbn [stack_depth limits] in Apart;
   assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
 
 Local Ltac frame_access w :=
-  left; unfold owned; cbv zeta; simplify_regs; fold (sp w) (thread w);
+  left; unfold owned, limit, stack, tls; cbv zeta; simplify_regs; fold (sp w) (thread w);
   cbn [stack_depth limits]; change (operand_size S64) with 8;
   try match goal with F : get_reg S64 RBP _ = _ |- _ => rewrite F end;
   try rewrite (wrap_small S64 (sp w - 8)) by lia;
@@ -227,21 +230,19 @@ Proof.
       * exfalso. apply Changed. reflexivity.
 Qed.
 
-Definition convention name f (xs : list word) m s := name = "pizlonatedFIP1_spin" /\ f = spin /\
-  xs = [] /\ exists w, caller w /\ m = objects w /\ s = initial w.
 Definition cuts pc := match pc with 5%nat | 13%nat => true | _ => false end.
 Definition site l pc := match lf_at (lc_frame l) with
   | Enter _ None => pc = 5%nat | _ => pc = 13%nat end.
 Inductive invariant : machine -> lconfig -> machine -> Prop :=
-| at_call w : caller w -> invariant (initial w) (begin_call (objects w)) (initial w)
+| at_call w : caller (CallBounds 56 []) w -> invariant (initial w) (begin_call (objects w)) (initial w)
 | at_loop s m fuel prev u : fuel < 0 -> invariant s (looping m fuel prev) u.
 
-Theorem spin_selected rt hs ge : selected convention owned result rt hs ge placement assembly.
+Theorem spin_selected rt hs ge : selected (ready program) owned result rt hs ge placement assembly.
 Proof.
   apply (compose _ _ _ _ _ _ _ _ cuts site invariant).
   - intros s l pc u (_ & Site & Rep). apply tree_segment. destruct Rep as [w Ready|s m fuel prev u Neg].
-    + change (pc = 5%nat) in Site. subst pc. destruct Ready as [Layout [_ Limit]].
-      bounds_of w Layout. prologue w 32. run_line ltac:(frame_access w). fall.
+    + change (pc = 5%nat) in Site. subst pc.
+      bounds_of w Ready. prologue w 32. run_line ltac:(frame_access w). fall.
       exists (looping (objects w) (-2) (TAtom "entry")). split.
       * apply iteration; [lia|now left].
       * do 2 run_line ltac:(fail). apply leaf. split; [reflexivity|]. split; [reflexivity|constructor; lia].
@@ -250,7 +251,12 @@ Proof.
       exists (looping m (fuel-1) (TAtom "loop")). split.
       * apply iteration; [lia|now right].
       * apply leaf. split; [reflexivity|]. split; [reflexivity|constructor; lia].
-  - intros name f xs m s pc (-> & -> & -> & w & Ready & -> & ->) Entry.
+  - intros name f xs m s pc ([Eq|[]] & i & w & Found & -> & -> & -> & Ready & _ & _ & Args) Entry.
+    injection Eq as <-. destruct xs; [|contradiction].
+    assert (Shape : option_map (fun j => (Amd64AuditInterface.symbol j, Amd64AuditInterface.bounds j))
+      (Amd64AuditInterface.function_interface (Abi.module_symbols program) spin) =
+      Some ("pizlonatedFIP1_spin", CallBounds 56 [])) by (vm_compute; reflexivity).
+    rewrite Found in Shape. injection Shape as Name Size. rewrite Size in Ready. rewrite Name in Entry.
     change (Some 5%nat = Some pc) in Entry. injection Entry as <-.
     exists (mkFrame spin [] [] None (Enter (TAtom "entry") None)), empty, (-1).
     split; [reflexivity|]. split; [lia|]. split; [intros n k x _ Bad; discriminate|].
@@ -301,12 +307,12 @@ Proof.
 Qed.
 
 Inductive fetch_inv : machine -> lconfig -> machine -> Prop :=
-| before_frame w : caller w -> fetch_inv (initial w) (start w) (initial w)
-| before_guard w u : well_placed limits w -> heap_intact w u ->
+| before_frame w : caller limits w -> fetch_inv (initial w) (start w) (initial w)
+| before_guard w u : caller limits w -> heap_intact w u ->
     get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
     get_reg S64 R10 u = root_word w RDX -> read_at S64 (bytes u) (sp w - 32) = root_word w RCX ->
     fetch_inv (initial w) (checking w) u
-| before_return w u x : well_placed limits w -> heap_intact w u ->
+| before_return w u x : caller limits w -> heap_intact w u ->
     get_reg S64 RBP u = sp w - 8 -> get_reg S64 R10 u = x ->
     fetch_inv (initial w) (after w 2 x) u.
 
@@ -314,14 +320,15 @@ Section Fetch.
 Context (rt : linkage) (ge : genv).
 Local Abbreviation proof_at w := (tree rt ge lo code fetch_cuts fetch_site fetch_inv (initial w) false).
 
-Lemma setup w : caller w -> proof_at w (start w) 5 (initial w).
+Lemma setup w : caller limits w -> proof_at w (start w) 5 (initial w).
 Proof.
-  intros [Layout [Data Limit]]. bounds_of w Layout. prologue w 48. do 2 advance w.
+  intro Layout. bounds_of w Layout. prologue w 48. do 2 advance w.
   run_line ltac:(frame_access w). fall. exists (checking w). split; [apply enter_check|].
   run_line ltac:(fail). apply leaf. split; [reflexivity|]. split; [exact (proj1 (fetch_positions w 0))|].
   apply before_guard; [exact Layout| | | | |].
   - apply (outside_heap w (initial w)); [exact Layout| |reflexivity|].
-    + split; [split; reflexivity|exact Data].
+    + exists (read_only w). split; [exact (proj1 (proj2 Layout))|].
+      exact (entry_roots _ _ (proj1 Layout) RCX (or_introl eq_refl)).
     + intros a Stack Area. simplify_regs. fold (sp w).
       rewrite (wrap_small S64 (sp w - 8)) by lia. unfold write_at.
       repeat rewrite wrap_small by lia. repeat rewrite write_bytes_outside by (cbn; lia). reflexivity.
@@ -335,27 +342,26 @@ Proof.
     rewrite read_write_at_same. unfold root_word, get_reg. now rewrite wrap_wrap.
 Qed.
 
-Lemma epilogue w u x : well_placed limits w -> heap_intact w u ->
+Lemma epilogue w u x : caller limits w -> heap_intact w u ->
   get_reg S64 RBP u = sp w - 8 -> get_reg S64 R10 u = x -> proof_at w (after w 2 x) 28 u.
 Proof.
-  intros Layout [Head Data] Frame Value. bounds_of w Layout. do 3 advance w.
+  intros Layout (ro & Data & _) Frame Value. bounds_of w Layout. do 3 advance w.
   run_line ltac:(frame_access w).
   exists (after w 2 x), (Ret (WInt x)). split; [apply rt_refl|].
   split; [apply returned_ir; rewrite <- Value; apply get_reg_range|]. split; [exact I|].
-  split; [exact Data|]. split.
-  - exists (read_only w). eapply headers_unchanged; [exact (entry_headers _ _ Layout)|exact Head].
+  exists ro, (arrays_of (initial w)). split.
+  - apply (heap_outside _ _ _ u); auto.
   - split.
     + repeat rewrite get_set_reg_other by discriminate. rewrite get_reg_set_flags, get_64_set_32.
       rewrite Z.lxor_nilpotent. reflexivity.
     + simplify_regs. rewrite <- Value. unfold get_reg. now rewrite wrap_wrap.
 Qed.
 
-Lemma load_word w u : well_placed limits w -> heap_intact w u ->
+Lemma load_word w u : caller limits w -> heap_intact w u ->
   get_reg S64 RBP u = sp w - 8 -> get_reg S64 RAX u = root_word w RDX ->
   verdict w = Some ok -> proof_at w (checking w) 27 u.
 Proof.
   intros Layout Heap Frame Addr Pass.
-  pose proof (entry_roots _ _ Layout RCX (or_introl eq_refl)) as Root.
   assert (Address : Amd64Step.effective_address (Amd64Step.mkAddress RAX 0) u = root_word w RDX).
   { unfold Amd64Step.effective_address. cbn [Amd64Step.address_base Amd64Step.address_displacement].
     rewrite Addr, Z.add_0_r. unfold root_word, get_reg. now rewrite wrap_wrap. }
@@ -365,19 +371,21 @@ Proof.
       rewrite pointer_home; reflexivity|exact (byte_alignment _ _ _ _ _ _ Pass)]).
   fall. set (x := read_at S64 (bytes u) (root_word w RDX)). exists (after w 2 x). split.
   - eapply rt_trans; apply rt_step; [now apply checked_ir|].
-    apply load_ir; [exact Pass|exact (payload_word _ _ _ _ _ _ Root Pass (proj2 Heap))].
+    apply load_ir; [exact Pass|]. destruct Heap as (ro & Data & Root).
+    symmetry. exact (proj2 (scalar_load _ _ _ _ _ _ _ S64 8 Data Root Pass)).
   - apply leaf. split; [reflexivity|]. split; [exact (proj2 (fetch_positions w x))|].
-    apply before_return; [exact Layout|exact Heap|now rewrite get_set_reg_other by discriminate|].
+    apply before_return; [exact Layout| |now rewrite get_set_reg_other by discriminate|].
+    { apply (outside_heap w u _ Layout Heap); reflexivity. }
     rewrite get_set_reg_same by easy. rewrite Address. now rewrite wrap_small by apply read_at_range.
 Qed.
 
-Lemma reporter w u : well_placed limits w -> heap_intact w u ->
+Lemma reporter w u : caller limits w -> heap_intact w u ->
   get_reg S64 RAX u = root_word w RDX -> get_reg S64 RCX u = root_word w RCX ->
   get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
   (exists reason, verdict w = Some (RTrap reason)) -> proof_at w (checking w) 37 u.
 Proof.
   intros Layout Heap Addr Base Frame Saved Fail. bounds_of w Layout. do 10 advance w.
-  run_line ltac:(fail). apply finish_ir; [exact Layout|]. split.
+  run_line ltac:(fail). apply finish_ir. split.
   - eapply outside_heap; [exact Layout|exact Heap|reflexivity|]. intros a Stack RecordArea.
     simplify_regs. rewrite Frame. replace (sp w - 8 + -8) with (sp w - 16) by lia.
     rewrite (wrap_small S64 (sp w - 16)) by lia. rewrite Saved.
@@ -465,7 +473,7 @@ Proof.
   pose proof (lower_range _ _ _ _ (entry_headers _ _ Layout _ _ Found)) as Range.
   let body := eval vm_compute in guard in change (Forall (guard_safe w) body).
   repeat apply Forall_cons; [guard_line..|constructor].
-  left. right. right. split; [reflexivity|]. split; [now exists obj|].
+  left. right. right. exists (root_word w RCX), obj. split; [exact Found|]. left. split; [reflexivity|].
   simplify_regs. rewrite Base. fold (root_word w RCX). change (operand_size S64) with 8.
   rewrite wrap_small by (change (size_modulus S64) with (2^64); lia). lia.
 Qed.
@@ -479,9 +487,8 @@ Lemma checked_body w u : well_placed limits w -> heap_intact w u ->
     Forall (guard_safe w) body /\ access_decision (verdict w) = Some pass /\
     decides body u (Amd64Access.failure_label_aligned cx 8 Read 8) pass.
 Proof.
-  intros Layout [Head Data] Addr Base.
-  pose proof (headers_unchanged _ _ _ _ (entry_headers _ _ Layout) Head) as Headers.
-  pose proof (entry_roots _ _ Layout RCX (or_introl eq_refl)) as Root.
+  intros Layout (mask & Data & Root) Addr Base.
+  pose proof (headers _ _ _ _ Data) as Headers.
   pose proof (headers_at_operand _ _ _ _ _ _ Headers Root eq_refl eq_refl Base) as Input.
   destruct (Z.eq_dec (root_word w RCX) 0) as [Zero|Nonzero].
   - exists prefix_guard, false. split; [right; auto|]. split; [apply prefix_safe|]. split.
@@ -495,13 +502,13 @@ Proof.
     exists guard, pass. split; [now left|]. split; [now apply whole_safe|now split].
 Qed.
 
-Lemma guard_start w u : well_placed limits w -> heap_intact w u ->
+Lemma guard_start w u : caller limits w -> heap_intact w u ->
   get_reg S64 RAX u = root_word w RDX -> get_reg S64 RCX u = root_word w RCX ->
   get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
   proof_at w (checking w) 16 u.
 Proof.
   intros Layout Heap Addr Base Frame Saved.
-  destruct (checked_body _ _ Layout Heap Addr Base) as (body & pass & Shape & Safe & Decision & Branch).
+  destruct (checked_body _ _ (proj1 Layout) Heap Addr Base) as (body & pass & Shape & Safe & Decision & Branch).
   assert (Part : forall P : line -> Prop, Forall P guard -> Forall P body).
   { intros P All. destruct Shape as [->|[-> _]]; [exact All|].
     unfold prefix_guard. rewrite <- (firstn_skipn 4 guard) in All. now apply Forall_app in All as [All _]. }
@@ -526,13 +533,14 @@ Proof.
       * now exists reason.
 Qed.
 
-Lemma fused w u : well_placed limits w -> heap_intact w u ->
+Lemma fused w u : caller limits w -> heap_intact w u ->
   get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
   get_reg S64 R10 u = root_word w RDX -> read_at S64 (bytes u) (sp w - 32) = root_word w RCX ->
   proof_at w (checking w) 14 u.
 Proof.
   intros Layout Heap Frame Saved Addr Base. bounds_of w Layout. do 2 advance w.
-  apply guard_start; [exact Layout|exact Heap| | | |exact Saved].
+  apply guard_start; [exact Layout| | | | |exact Saved].
+  - apply (outside_heap w u _ Layout Heap); reflexivity.
   - simplify_regs. rewrite Addr. unfold root_word, get_reg. now rewrite wrap_wrap.
   - simplify_regs. rewrite Frame. replace (sp w - 8 + -24) with (sp w - 32) by lia.
     rewrite (wrap_small S64 (sp w - 32)) by lia. rewrite Base. unfold root_word, get_reg.
@@ -540,14 +548,14 @@ Proof.
   - simplify_regs. exact Frame.
 Qed.
 
-Theorem fetch_by_segments hs : selected ready owned result rt hs ge lo code.
+Theorem fetch_by_segments hs : selected (ready md) owned result rt hs ge lo code.
 Proof.
   apply (compose _ _ _ _ _ _ _ _ fetch_cuts fetch_site fetch_inv).
   - intros s l pc u (_ & Site & Rep). apply tree_segment. destruct Rep.
     + change (pc = 5%nat) in Site. subst pc. now apply setup.
     + destruct Site as [-> _]. now apply fused.
     + destruct Site as [-> _]. now apply epilogue.
-  - intros name f xs m s pc (-> & -> & w & Ready & -> & -> & ->) Entry.
+  - intros name f xs m s pc. rewrite fetch_entry. intros (-> & -> & w & Ready & -> & -> & ->) Entry.
     change (Some 5%nat = Some pc) in Entry. injection Entry as <-.
     exists (first w), (homes w), (-1). split; [reflexivity|]. split; [lia|].
     split; [apply loaded_argument|]. split; [reflexivity|]. split; [reflexivity|now apply before_frame].

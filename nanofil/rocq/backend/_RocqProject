@@ -1119,9 +1119,10 @@ DroppedLimit.v
 LocatedGhost.v
 Gimso.v
 SelectHeap.v
-LocatedSelectExample.v
+SelectRep.v
 LocatedSlots.v
 LocatedCoverage.v
+LocatedSelectExample.v
 SelectSegments.v
 SelectLayout.v
 SelectSegmentsExample.v

@@ -12,8 +12,8 @@ From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64AuditDecode Amd64AuditEffect Amd64AuditInterface Amd64AuditSafety
   Amd64Compiled Amd64AuditCompiler Amd64WordPipeline Amd64Memory Amd64NativeHeap
   Amd64Checks Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Amd64AuditDecodeProof
-  Amd64WordFile Located LocatedAllocation Gimso.
-From Backend Require Abi Regs Amd64Step Amd64CursorExamples Amd64HalfReachExamples Amd64AuditExamples.
+  Amd64WordFile Located LocatedAllocation Gimso SelectHeap SelectRep Amd64StaticUsesLines.
+From Backend Require Abi Regs Amd64Step Amd64CursorExamples Amd64HalfReachExamples Amd64AuditExamples LocatedCoverage.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -51,7 +51,8 @@ Proof. vm_compute. reflexivity. Qed.
 (** The compiler determines the frame size and the register that
     carries the [[capability]]. We check both against the interface
     that the whole-file theorem supplies. *)
-Lemma audited : exists spec, bounds spec = limits /\ symbol spec = entry /\
+Lemma audited : exists spec, function_interface sy fetch = Some spec /\
+    bounds spec = limits /\ symbol spec = entry /\
     safe_entry sy fetch spec code.
 Proof.
   assert (Words : word_file md) by (apply word_file_test_spec; vm_compute; reflexivity).
@@ -70,43 +71,24 @@ Qed.
     processor reads, we also need agreement on the payload bytes. *)
 Definition argument w := WPtr (mkPtr (root_word w RDX) (authority w RCX)).
 
-Definition payload (m : mem) (b : byte_map) :=
-  forall base obj, object_region base (m_regions m) = Some obj ->
-    forall x, base <= x < r_end obj -> b x = m_bytes m x /\ 0 <= m_bytes m x < 256.
-
-(** The prologue pushes the old frame pointer and reserves 48 bytes.
-    Its stack limit test must pass because the IR has no stack alarm. *)
-Definition caller w := well_placed limits w /\ payload (objects w) (bytes (initial w)) /\
-  read_at S64 (bytes (initial w)) (thread w) < sp w - 56.
-
-Definition ready name f xs m s :=
-  name = entry /\ f = fetch /\ exists w, caller w /\
+Lemma fetch_entry name f xs m s : ready md name f xs m s <->
+  name = entry /\ f = fetch /\ exists w, caller limits w /\
     xs = [argument w] /\ m = objects w /\ s = initial w.
-
-(** The fast entry clears the exception flag and returns an integer
-    in RDX. The access reporter instead receives the offending address
-    and lower bound in RDI and RSI. Neither path changes any object. *)
-Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :=
-  payload m (bytes v) /\ (exists ro, represents_headers m ro v) /\
-  match why, o with
-  | Returned _, Ret (WInt x) => get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x
-  | AccessFailure, Semantics.Trap reason =>
-      exists c ro, represents_headers m ro v /\ native_root m ro (get_reg S64 RSI v) c /\
-        access_res m (get_reg S64 RDI v) c 8 Read 8 = Some (RTrap reason)
-  | _, _ => False
-  end.
-
-(** The code may save registers below the return address, update
-    the thread's frame link and read the argument's object header.
-    None of these permissions extends into the payload. *)
-Definition owned (s : machine) (m : mem) (p n : Z) (r : rights) :=
-  let sp0 := get_reg S64 RSP s in
-  let tp := get_reg S64 RDI s in
-  let base := get_reg S64 RCX s in
-  (sp0 - stack_depth limits <= p /\ p + n <= sp0 + 8 /\ (r = Write -> p + n <= sp0)) \/
-  (tp <= p /\ p + n <= tp + 24 /\ (r = Write -> p = tp + 16 /\ n = 8)) \/
-  (r = Read /\ (exists obj, object_region base (m_regions m) = Some obj) /\
-   base - 16 <= p /\ p + n <= base).
+Proof.
+  destruct audited as (spec & Found & Size & Label & _). unfold sy in Found. split.
+  - intros ([Eq|[]] & i & w & SomeI & -> & -> & -> & Call & _ & _ & Args).
+    injection Eq as <-. rewrite Found in SomeI. injection SomeI as <-. rewrite Size in Call.
+    split; [exact Label|]. split; [reflexivity|]. exists w. split; [exact Call|].
+    change (arguments w [(P,TAtom "p")] xs [Layout.LocReg "d";Layout.LocReg "c"]) in Args.
+    destruct xs as [|x tail]; [contradiction|]. destruct x as [|[a c]|]; try contradiction.
+    destruct tail; [|exact (False_rect _ (proj2 (proj2 Args)))].
+    change (Some (root_word w RDX) = Some a /\ c = authority w RCX /\ True) in Args.
+    destruct Args as (Addr & -> & _). injection Addr as <-. auto.
+  - intros (-> & -> & w & Call & -> & -> & ->). split; [now left|]. exists spec,w.
+    split; [exact Found|]. rewrite Label, Size. do 3 (split; [reflexivity|]).
+    split; [exact Call|]. split; [reflexivity|]. split; [|repeat split].
+    intros i [E|[E|[]]]; discriminate.
+Qed.
 
 (** The prologue copies RDX to R10 and RCX to the slot at -24(%rbp).
     The located call starts with these homes already filled. *)
@@ -169,16 +151,16 @@ Proof.
     unfold aligned_res; now rewrite Z.mod_1_r.
 Qed.
 
-Lemma permitted w p n r : allowed limits w p n r ->
+Lemma permitted w p n r : caller limits w -> allowed limits w p n r ->
   owned (initial w) (objects w) p n r \/
   access_through (view pm (homes w)) (objects w)
     (next_uses (lf_at (lc_frame (checking w)))) p n r.
 Proof.
-  intros [Low High WriteOK|Low High WriteOK|root obj ReadOnly [<-|[]] Found Low High
+  intros (_ & _ & Limit & _) [Low High WriteOK|Low High WriteOK|root obj ReadOnly [<-|[]] Found Low High
          |root obj al [<-|[]] Found Low High Granted].
-  - left. left. auto.
+  - left. left. split; [lia|auto].
   - left. right. left. auto.
-  - left. right. right. split; [exact ReadOnly|]. split; [now exists obj|auto].
+  - left. right. right. exists (root_word w RCX), obj. split; [exact Found|now left].
   - right. exists (TAtom "p"), (root_word w RDX), (authority w RCX).
     split; [now left|]. split.
     + unfold view, homes. rewrite temps. cbn [flat_map fst snd]. rewrite pointer_home. reflexivity.
@@ -362,8 +344,8 @@ Local Ltac advance :=
     end
   end.
 
-Definition heap_intact w t := same_headers (objects w) (initial w) t /\
-  payload (objects w) (bytes t).
+Definition heap_intact w t := exists ro, heap (objects w) ro (arrays_of (initial w)) t /\
+  native_root (objects w) ro (root_word w RCX) (authority w RCX).
 
 Definition matches_stop w why v := heap_intact w v /\
   match why with
@@ -377,7 +359,9 @@ Definition matches_stop w why v := heap_intact w v /\
 Lemma good_path rt w u : heap_intact w u -> get_reg S64 RAX u = root_word w RDX ->
   verdict w = Some ok -> ensures rt (matches_stop w) 27 u.
 Proof.
-  intros Heap Addr Pass. do 5 advance. split; [exact Heap|]. split; [exact Pass|].
+  intros (ro & Heap & Root) Addr Pass. do 5 advance. split.
+  { exists ro. split; [apply (heap_outside _ _ _ u); auto|exact Root]. }
+  split; [exact Pass|].
   split.
   - repeat rewrite get_set_reg_other by discriminate. rewrite get_reg_set_flags, get_64_set_32.
     rewrite Z.lxor_nilpotent. reflexivity.
@@ -390,21 +374,16 @@ Qed.
 
 (** The prologue and the failure reporter write only the frame and
     thread record. Their stores cannot change a header or payload. *)
-Lemma outside_heap w u v : well_placed limits w -> heap_intact w u ->
+Lemma outside_heap w u v : caller limits w -> heap_intact w u ->
   mapped v = mapped u ->
   (forall a, (a < sp w - 72 \/ sp w + 8 <= a) -> (a < thread w \/ thread w + 24 <= a) ->
     bytes v a = bytes u a) -> heap_intact w v.
 Proof.
-  intros Layout [[Map Head] Data] Same Away.
-  assert (Eq : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    forall a, b - 16 <= a < Z.max b (r_end obj) -> bytes v a = bytes u a).
-  { intros b obj Found a Range. pose proof (frames_apart _ _ Layout _ _ Found) as Frame.
-    cbn [limits stack_depth] in Frame. pose proof (threads_apart _ _ Layout _ _ Found).
-    apply Away; lia. }
-  split.
-  - split; [now rewrite Same|]. intros b obj Found a Range.
-    rewrite (Eq _ _ Found a) by lia. exact (Head _ _ Found _ Range).
-  - intros b obj Found a Range. rewrite (Eq _ _ Found a) by lia. exact (Data _ _ Found _ Range).
+  intros (_ & _ & Limit & Space & _) (ro & Heap & Root) Same Away.
+  exists ro. split; [|exact Root]. apply (heap_outside _ _ _ u v Heap Same).
+  intros a Inside. assert (Busy : ~ reserved (initial w) a) by (intro R; exact (Inside (Space a R))).
+  unfold reserved in Busy. change (~ (limit (initial w) - 16 <= a < sp w + 8 \/
+    thread w <= a < thread w + 24)) in Busy. cbn [stack_depth limits] in Limit. apply Away; lia.
 Qed.
 
 Local Ltac simplify_regs :=
@@ -420,14 +399,15 @@ Local Ltac limits_of w Layout :=
   cbn [stack_depth limits] in Apart;
   assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
 
-Lemma bad_path rt w u : well_placed limits w -> heap_intact w u ->
+Lemma bad_path rt w u : caller limits w -> heap_intact w u ->
   get_reg S64 RAX u = root_word w RDX -> get_reg S64 RCX u = root_word w RCX ->
   get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
   (exists reason, verdict w = Some (RTrap reason)) -> ensures rt (matches_stop w) 37 u.
 Proof.
-  intros Layout Heap Addr Base Frame Saved Fail. limits_of w Layout. do 11 advance.
+  intros Call Heap Addr Base Frame Saved Fail. pose proof (proj1 Call) as Layout.
+  limits_of w Layout. do 11 advance.
   split.
-  - eapply outside_heap; [exact Layout|exact Heap|reflexivity|]. intros a Stack RecordArea.
+  - eapply outside_heap; [exact Call|exact Heap|reflexivity|]. intros a Stack RecordArea.
     simplify_regs. rewrite Frame.
     replace (sp w - 8 + -8) with (sp w - 16) by lia.
     rewrite (wrap_small S64 (sp w - 16)) by lia. rewrite Saved.
@@ -442,14 +422,47 @@ Qed.
 
 Definition cx := Amd64AuditExamples.named_context "fetch".
 
-Lemma guard_path rt w u : well_placed limits w -> heap_intact w u ->
-  get_reg S64 RAX u = root_word w RDX -> get_reg S64 RCX u = root_word w RCX ->
-  get_reg S64 RBP u = sp w - 8 -> read_at S64 (bytes u) (sp w - 16) = thread w ->
+Lemma layout_shape : exists pl rc, Abi.lower_function sy fetch = Some pl /\
+  allocated_context sy fetch pl = Some rc /\ depth rc = 48 /\ Regs.rc_framed rc = false /\
+  Regs.rc_saves rc = [] /\ Layout.slot (Regs.rc_cx rc) Plan.KThread = Some 8.
+Proof.
+  destruct (Abi.lower_function sy fetch) as [pl|] eqn:Plan.
+  - destruct (allocated_context sy fetch pl) as [rc|] eqn:Ctx.
+    + exists pl,rc. split; [reflexivity|]. split; [exact Ctx|].
+      assert (Shape : option_map (fun r => (depth r, Regs.rc_framed r, Regs.rc_saves r,
+        Layout.slot (Regs.rc_cx r) Plan.KThread))
+        (match Abi.lower_function sy fetch with Some p => allocated_context sy fetch p | _ => None end)
+        = Some (48,false,[],Some 8)) by (vm_compute; reflexivity).
+      rewrite Plan, Ctx in Shape. injection Shape. auto.
+    + exfalso. assert (Present : match Abi.lower_function sy fetch with Some p =>
+        match allocated_context sy fetch p with Some _ => True | _ => False end | _ => False end)
+        by (vm_compute; exact I). now rewrite Plan, Ctx in Present.
+  - vm_compute in Plan. discriminate.
+Qed.
+
+Lemma guard_path rt w u : caller limits w -> represents md (initial w) (checking w) u ->
+  get_reg S64 RAX u = get_reg S64 R10 u -> get_reg S64 RCX u = root_word w RCX ->
+  SelectRep.contents (initial w) u 24 = root_word w RCX ->
   ensures rt (matches_stop w) 16 u.
 Proof.
-  intros Layout [Head Data] Addr Base Frame Saved.
-  pose proof (headers_unchanged _ _ _ _ (entry_headers _ _ Layout) Head) as Headers.
-  pose proof (entry_roots _ _ Layout RCX (or_introl eq_refl)) as Root.
+  intros Call (_ & pl & rc & ro & Plan & Ctx & Body) Copy Base Lower.
+  change (Abi.lower_function sy fetch = Some pl) in Plan.
+  change (allocated_context sy fetch pl = Some rc) in Ctx.
+  destruct layout_shape as (p & r & P1 & C1 & _ & _ & _ & ThreadSlot).
+  rewrite Plan in P1. injection P1 as <-. rewrite Ctx in C1. injection C1 as <-.
+  change (body pm rc (initial w) (objects w) ro (arrays_of (initial w)) (homes w) u) in Body.
+  destruct Body as [Data Homes (Frame & _ & _ & _ & Words) _ _].
+  assert (Here : In (TAtom "p",P) (pm_temps pm)) by (rewrite temps; now left).
+  assert (Addr : get_reg S64 RAX u = root_word w RDX).
+  { rewrite Copy. exact (proj2 (Homes _ _ (HReg Regs.HR10) Here (or_introl eq_refl))). }
+  assert (Root : native_root (objects w) ro (root_word w RCX) (authority w RCX)).
+  { rewrite <- Lower. exact (proj2 (proj2 (proj2
+      (Homes _ _ (HSlot 24) Here (or_intror (conj eq_refl eq_refl)))))). }
+  assert (Saved : read_at S64 (bytes u) (sp w - 16) = thread w).
+  { apply Words. right. right. left. exists 8. split; [exact ThreadSlot|].
+    split; [unfold at_slot; change (sp w - 16 = sp w - 8 - 8); lia|reflexivity]. }
+  pose proof (headers _ _ _ _ Data) as Headers.
+  clear Plan Ctx ThreadSlot Homes Here Words pl rc.
   pose proof (headers_at_operand _ _ _ _ _ _ Headers Root eq_refl eq_refl Base) as Input.
   destruct (guard_decides cx u _ _ _ _ None 8 Read 8 ltac:(unfold supported_check; lia)
     Input Addr Base I) as (pass & Decision & Branch). fold (verdict w) in Decision.
@@ -457,9 +470,10 @@ Proof.
   - exact (placed_in_piece (firstn 16 code) (guard_lines cx None 8 Read 8) (skipn 27 code)).
   - intro hs. destruct (Branch hs) as (t & Run & Bytes & Map & Reg).
     assert (Heap : heap_intact w t).
-    { apply (outside_heap w u t Layout (conj Head Data) Map). intros. now rewrite Bytes. }
+    { exists ro. split; [|exact Root]. apply (heap_outside _ _ _ u t Data Map).
+      intros x _. rewrite Bytes. reflexivity. }
     assert (Keep : forall r, r <> RDX -> get_reg S64 r t = get_reg S64 r u).
-    { intros r Ne. unfold get_reg. now rewrite Reg. }
+    { intros r Ne. unfold get_reg. rewrite Reg by exact Ne. reflexivity. }
     destruct (verdict w) as [[[]|reason|reason]|] eqn:Answer; try discriminate Decision;
       injection Decision as <-.
     + eexists _, t, 27%nat. split; [exact Run|]. split; [reflexivity|].
@@ -470,32 +484,90 @@ Proof.
       * now exists reason.
 Qed.
 
+(** The prologue establishes the shared invariant before the first
+    check. Its three stores save RBP, the thread and the lower. *)
+Definition saved_bytes w := write_at S64
+  (write_at S64 (write_at S64 (bytes (initial w)) (sp w - 8) (get_reg S64 RBP (initial w)))
+    (sp w - 16) (thread w)) (sp w - 32) (root_word w RCX).
+
+Lemma enter_body rt w u : caller limits w -> bytes u = saved_bytes w -> mapped u = mapped (initial w) ->
+  get_reg S64 RBP u = sp w - 8 -> get_reg S64 RSP u = sp w - 56 ->
+  (forall r, In r Regs.callee_saved_hregs -> get_reg S64 (Amd64AllocatedHome.home_register r) u =
+    get_reg S64 (Amd64AllocatedHome.home_register r) (initial w)) ->
+  get_reg S64 R10 u = root_word w RDX -> get_reg S64 RAX u = get_reg S64 R10 u ->
+  get_reg S64 RCX u = root_word w RCX -> ensures rt (matches_stop w) 16 u.
+Proof.
+  intros Call Bytes Map BP SP Rest Addr Copy Base.
+  destruct layout_shape as (pl & rc & Plan & Ctx & Size & Link & Saves & TP).
+  destruct Call as (Layout & Data & Limit & Space & Back). limits_of w Layout.
+  cbn [limits stack_depth] in Limit.
+  assert (Lower : SelectRep.contents (initial w) u 24 = root_word w RCX).
+  { unfold SelectRep.contents, at_slot. change (read_at S64 (bytes u) (sp w - 8 - 24) = root_word w RCX).
+    replace (sp w - 8 - 24) with (sp w - 32) by lia. rewrite Bytes.
+    unfold saved_bytes. rewrite read_write_at_same. apply wrap_small, get_reg_range. }
+  apply guard_path; [exact (conj Layout (conj Data (conj Limit (conj Space Back))))| |exact Copy|exact Base|exact Lower].
+  split; [reflexivity|]. exists pl,rc,(read_only w). split; [exact Plan|]. split; [exact Ctx|].
+  change (body pm rc (initial w) (objects w) (read_only w) (arrays_of (initial w)) (homes w) u).
+  change (forall x, (limit (initial w) - 16 <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
+    outside (objects w) (arrays_of (initial w)) x) in Space.
+  assert (Locations : forall a x, saved rc (initial w) a x ->
+    (a = sp w /\ x = read_at S64 (bytes (initial w)) (sp w)) \/
+    (a = sp w - 8 /\ x = get_reg S64 RBP (initial w)) \/ (a = sp w - 16 /\ x = thread w) \/
+    (a = thread w + 16 /\ x = read_at S64 (bytes (initial w)) (thread w + 16))).
+  { unfold saved. rewrite TP, Saves, Link. intros a x [H1|[H1|[(d & D & -> & ->)|[(r & d & [] & _)|H1]]]];
+      [left; exact H1|right; left; exact H1| |right; right; right; exact H1].
+    injection D as <-. right. right. left. split; [change (sp w - 8 - 8 = sp w - 16); lia|reflexivity]. }
+  clear Plan Ctx Saves Link pl.
+  constructor.
+  - apply (heap_outside _ _ _ _ _ Data Map). intros a Inside.
+    assert (Away : a < sp w - 32 \/ sp w <= a).
+    { destruct (Z_lt_ge_dec a (sp w - 32)); [now left|]. destruct (Z_le_gt_dec (sp w) a);
+        [now right|]. exfalso. apply Inside, Space. lia. }
+    rewrite Bytes. unfold saved_bytes, write_at. repeat rewrite write_bytes_outside by (cbn; lia). reflexivity.
+  - unfold SelectRep.homes. rewrite temps. intros n k h [E|[E|[E|[]]]] Hocc; injection E as <- <-;
+      destruct Hocc as [->|[Eq ->]]; try discriminate Eq.
+    + change ((P = P \/ P = W \/ P = L) /\ get_reg S64 R10 u = root_word w RDX). auto.
+    + change ((P = P \/ P = W \/ P = L) /\ 8 <= 24 <= depth rc /\ 24 mod 8 = 0 /\
+        native_root (objects w) (read_only w) (SelectRep.contents (initial w) u 24) (authority w RCX)).
+      rewrite Lower, Size. split; [auto|]. split; [lia|]. split; [reflexivity|].
+      exact (entry_roots _ _ Layout RCX (or_introl eq_refl)).
+    + exact I.
+    + rewrite value_home. split; [auto|exact Addr].
+  - split; [exact BP|]. split.
+    + rewrite Size. change (get_reg S64 RSP u = sp w - 8 - 48). lia.
+    + split; [now exists 8|]. split; [intros; now apply Rest|].
+      intros a x At. rewrite Bytes. unfold saved_bytes.
+      destruct (Locations _ _ At) as [[-> ->]|[[-> ->]|[[-> ->]|[-> ->]]]];
+        repeat rewrite read_write_at_apart by (cbn; lia); try reflexivity;
+        rewrite read_write_at_same; apply wrap_small, get_reg_range.
+  - rewrite Size. unfold at_slot, stack, tls. fold (sp w) (thread w). intros a R. apply Space. lia.
+  - intros a x At i R. apply Space. destruct (Locations _ _ At) as [H1|[H1|[H1|H1]]]; lia.
+Qed.
+
 (** The stack comparison reads the limit after the push. Separation
     from the thread record lets us use the caller's original limit. *)
-Lemma from_entry rt w : caller w -> ensures rt (matches_stop w) 5 (initial w).
+Lemma from_entry rt w : caller limits w -> ensures rt (matches_stop w) 5 (initial w).
 Proof.
-  intros [Layout [Data Limit]]. limits_of w Layout. do 5 advance.
+  intro Call. pose proof (proj1 Call) as Layout. pose proof (proj1 (proj2 (proj2 Call))) as Limit.
+  change (read_at S64 (bytes (initial w)) (thread w) < sp w - 72 + 16) in Limit.
+  limits_of w Layout. do 5 advance.
   match goal with |- context [if ?c then _ else _] => assert (Safe : c = false) end.
   { unfold Amd64Step.condition_holds. erewrite flags_set_flags_defined by reflexivity.
     simplify_regs. fold (sp w) (thread w). rewrite Z.add_0_r.
     repeat rewrite wrap_small by lia. rewrite read_write_at_apart by (cbn; lia).
     rewrite (wrap_small S64 48), wrap_small by lia. apply negb_false_iff, Z.ltb_lt. lia. }
   rewrite Safe. clear Safe. intros j E. injection E as <-. do 6 advance.
-  apply guard_path; [exact Layout| | | | |].
-  - apply (outside_heap w (initial w)); [exact Layout| |reflexivity|].
-    + split; [split; reflexivity|exact Data].
-    + intros a Stack Area. simplify_regs. fold (sp w).
-      rewrite (wrap_small S64 (sp w - 8)) by lia. unfold write_at.
-      repeat rewrite wrap_small by lia. repeat rewrite write_bytes_outside by (cbn; lia). reflexivity.
+  apply enter_body; [exact Call| |reflexivity| | | | | |].
+  - simplify_regs. fold (sp w). rewrite (wrap_small S64 (sp w - 8)) by lia.
+    repeat rewrite wrap_small by lia. replace (sp w - 8 + -8) with (sp w - 16) by lia.
+    replace (sp w - 8 + -24) with (sp w - 32) by lia. reflexivity.
+  - simplify_regs. fold (sp w). now rewrite wrap_small by lia.
+  - simplify_regs. fold (sp w). rewrite (wrap_small S64 (sp w - 8)), (wrap_small S64 48), wrap_small by lia. lia.
+  - intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity.
   - simplify_regs. unfold root_word, get_reg. now rewrite wrap_wrap.
+  - simplify_regs. reflexivity.
   - simplify_regs. fold (sp w). rewrite (wrap_small S64 (sp w - 8)) by lia.
     rewrite read_write_at_same. unfold root_word, get_reg. now repeat rewrite wrap_wrap.
-  - simplify_regs. fold (sp w). now rewrite wrap_small by lia.
-  - simplify_regs. fold (sp w) (thread w). rewrite (wrap_small S64 (sp w - 8)) by lia.
-    repeat rewrite wrap_small by lia.
-    rewrite read_write_at_apart by (cbn; lia).
-    replace (sp w - 8 + -8) with (sp w - 16) by lia. rewrite read_write_at_same.
-    now apply wrap_small.
 Qed.
 
 (** The selection rule quantifies over a fresh tick at every step.
@@ -520,86 +592,71 @@ Qed.
     when the machine loads through it. At a return we must take
     both located steps, since the check cannot itself return a word. *)
 
-Lemma from_arrival rt hs w tick pc u : caller w ->
-  arrives rt hs entry code (initial w) tick pc u -> ensures rt (matches_stop w) pc u.
-Proof.
-  intros Ready Run. induction Run as [pc At|n pc u name Run IH At|
-    n pc u op suffix args dst v next Run IH At Step Next].
-  - change (Some 5%nat = Some pc) in At. injection At as <-. now apply from_entry.
-  - intros why v End. apply IH. eapply finish_next with (h := hs n pc) (dst := None);
-      [exact At|reflexivity|reflexivity|exact End].
-  - intros why t End. apply IH. eapply finish_next; eassumption.
-Qed.
-
-Lemma payload_word m ro base c a b : native_root m ro base c ->
-  access_res m a c 8 Read 8 = Some ok -> payload m b ->
-  load_bytes m a 8 = read_at S64 b a.
-Proof.
-  intros [|lower obj Found] Pass Data; [discriminate|].
-  pose proof (Amd64Access.access_bounds _ _ _ _ _ _ _ _ Found Pass) as Bounds.
-  specialize (Data _ _ Found). symmetry. transitivity (read_at S64 (m_bytes m) a).
-  - apply read_at_agree. intros i Range. cbn in Range. apply Data. lia.
-  - apply (read_at_load_bytes S64). intros i Range. cbn in Range. apply Data. lia.
-Qed.
-
-Lemma finish_ir ge w why v : well_placed limits w -> matches_stop w why v ->
+Lemma finish_ir ge w why v : matches_stop w why v ->
   exists last o, lreachable ge lo (checking w) last /\ lfinal ge lo last o /\
     same_exit why o /\ result why v o (lc_mem last).
 Proof.
-  intros Layout [[Head Data] Answer].
-  pose proof (headers_unchanged _ _ _ _ (entry_headers _ _ Layout) Head) as Headers.
-  pose proof (entry_roots _ _ Layout RCX (or_introl eq_refl)) as Root.
+  intros [(ro & Data & Root) Answer].
   destruct why; [| |contradiction].
   - destruct Answer as (Pass & Clear & Word).
     set (x := read_at S64 (bytes v) (root_word w RDX)).
     exists (after w 2 x), (Ret (WInt x)). split.
     + eapply rt_trans; apply rt_step; [now apply checked_ir|].
-      apply load_ir; [exact Pass|exact (payload_word _ _ _ _ _ _ Root Pass Data)].
+      apply load_ir; [exact Pass|]. symmetry.
+      exact (proj2 (scalar_load _ _ _ _ _ _ _ S64 8 Data Root Pass)).
     + split; [apply returned_ir, read_at_range|]. split; [exact I|].
-      split; [exact Data|]. split; [now exists (read_only w)|now split].
+      exists ro,(arrays_of (initial w)). split; [exact Data|now split].
   - destruct Answer as ([reason Fail] & Addr & Base).
     exists (checking w), (Semantics.Trap reason). split; [apply rt_refl|]. split.
     + exists (homes w). split; [apply loses_same|].
       change (step ge (config_of lo (checking w)) = Done (Semantics.Trap reason)).
       now rewrite check_step_ir, Fail.
-    + split; [exact I|]. split; [exact Data|]. split; [now exists (read_only w)|].
-      exists (authority w RCX), (read_only w). rewrite Addr, Base. auto.
+    + split; [exact I|]. exists ro,(arrays_of (initial w)). split; [exact Data|].
+      exists (authority w RCX),8,Read,8. rewrite Addr, Base. split; [exact Root|].
+      split; [unfold supported_check; lia|exact Fail].
 Qed.
 
-Definition represents rt s l pc u :=
-  exists w schedule n, caller w /\ s = initial w /\
-    arrives rt schedule entry code s n pc u /\
+(** The audit uses the prefix to justify operands. The suffix carries
+    the return obligation forward from one line to the next, so the
+    stop rule need not replay the function. *)
+Definition fetch_rep rt s l pc u :=
+  exists w schedule n, caller limits w /\ s = initial w /\
+    arrives rt schedule entry code s n pc u /\ ensures rt (matches_stop w) pc u /\
     ((l = start w /\ pc = 5%nat /\ u = s) \/ l = checking w).
 
 Section Selection.
 Context (rt : linkage) (hs : nat -> nat -> havoc) (ge : genv).
 Hypothesis honest : forall w, well_placed limits w -> poll_contract limits w rt.
 
-Theorem fetch_selected : selected ready owned result rt hs ge lo code.
+Theorem fetch_selected : selected (ready md) owned result rt hs ge lo code.
 Proof.
-  refine {| sel_rep := represents rt |}.
-  - intros name f xs m s pc (-> & -> & w & Layout & -> & -> & ->) Entry.
+  refine {| sel_rep := fetch_rep rt |}.
+  - intros name f xs m s pc. rewrite fetch_entry. intros (-> & -> & w & Layout & -> & -> & ->) Entry.
     exists (first w), (homes w), (-1). split; [reflexivity|]. split; [lia|].
     split; [apply loaded_argument|]. exists w, hs, 0%nat.
     split; [exact Layout|]. split; [reflexivity|]. split; [now constructor|].
-    change (Some 5%nat = Some pc) in Entry. injection Entry as <-. left. auto.
-  - intros s l pc u name (w & sched & n & Layout & Init & Run & Phase) At.
+    change (Some 5%nat = Some pc) in Entry. injection Entry as <-. split; [now apply from_entry|left; auto].
+  - intros s l pc u name (w & sched & n & Layout & Init & Run & Tail & Phase) At.
     exists w, sched, n. split; [exact Layout|]. split; [exact Init|].
-    split; [eapply ArriveLabel; eassumption|].
+    split; [eapply ArriveLabel; eassumption|]. split.
+    { intros why v End. apply Tail. eapply finish_next with (h := hs n pc) (dst := None);
+        [exact At|reflexivity|reflexivity|exact End]. }
     destruct Phase as [(_ & -> & _)|Here]; [discriminate At|now right].
   - intros s l tick pc u op suffix args dst v next
-      (w & sched & n & Layout & Init & Run & Phase) At Step Next.
+      (w & sched & n & Layout & Init & Run & Tail & Phase) At Step Next.
     exists (checking w). split.
     + destruct Phase as [(-> & _)| ->]; [apply enter_check|apply rt_refl].
     + set (sched' := fun k => if Nat.eqb k n then hs tick else sched k).
       exists w, sched', (S n). split; [exact Layout|]. split; [exact Init|].
-      split; [|now right]. eapply ArriveNext with (dst := dst) (pc := pc) (u := u).
+      split; [|split; [intros why t End; apply Tail; eapply finish_next; eassumption|now right]].
+      eapply ArriveNext with (dst := dst) (pc := pc) (u := u).
       * eapply replay; [exact Run|]. intros k j Earlier. unfold sched'.
         rewrite (proj2 (Nat.eqb_neq k n) ltac:(lia)). reflexivity.
       * exact At.
       * unfold sched'. now rewrite Nat.eqb_refl.
       * exact Next.
-  - intros s l pc u op suffix args (w & sched & n & [Layout _] & -> & Run & Phase) At.
+  - intros s l pc u op suffix args (w & sched & n & Call & -> & Run & _ & Phase) At.
+    pose proof (proj1 Call) as Layout.
     destruct Phase as [(-> & -> & ->)| ->].
     + change (Some (Ins "push" (Some "q") [OReg "rbp"]) = Some (Ins op suffix args)) in At.
       injection At as <- <- <-. exists Push. split; [reflexivity|].
@@ -607,23 +664,24 @@ Proof.
       pose proof (stack_extent _ _ Layout) as Range. pose proof (stack_top _ _ Layout) as Top.
       change (8 <= 72 <= sp w) in Range.
       unfold Amd64Step.effective_address. cbn [Amd64Step.address_base Amd64Step.address_displacement
-        stack_depth limits]. fold (sp w). rewrite wrap_small; lia.
-    + destruct audited as (spec & Depth & Name & Safe).
+        stack_depth limits]. fold (sp w). unfold stack. fold (sp w).
+      pose proof (proj1 (proj2 (proj2 Call))) as Limit. cbn [limits stack_depth] in Limit.
+      rewrite wrap_small; lia.
+    + destruct audited as (spec & _ & Depth & Name & Safe).
       unfold safe_entry in Safe. rewrite Depth, Name in Safe.
       destruct (proj2 (Safe w rt sched Layout (honest w Layout) n pc u Run) _ _ _ At)
         as (o & Decode & Before & _).
       exists o. split; [exact Decode|]. intros addr width need Touch.
-      exact (permitted _ _ _ _ (proj1 (Before _ _ _ Touch))).
-  - intros s l tick pc u op suffix args why v (w & sched & n & Ready & -> & Run & Phase) At StopAt.
-    pose proof (from_arrival _ _ _ _ _ _ Ready Run why v
-      (finish_here _ _ _ _ _ _ _ At StopAt)) as Answer.
-    destruct (finish_ir ge w why v (proj1 Ready) Answer) as (last & o & Reach & End).
+      exact (permitted _ _ _ _ Call (proj1 (Before _ _ _ Touch))).
+  - intros s l tick pc u op suffix args why v (w & sched & n & _ & _ & _ & Tail & Phase) At StopAt.
+    pose proof (Tail why v (finish_here _ _ _ _ _ _ _ At StopAt)) as Answer.
+    destruct (finish_ir ge w why v Answer) as (last & o & Reach & End).
     exists last, o. split; [|exact End]. destruct Phase as [(-> & _)| ->]; [|exact Reach].
     exact (rt_trans _ _ _ _ _ (enter_check ge w) Reach).
 Defined.
 
 Corollary fetch_authorized xs m s tick pc u op suffix args :
-  allocation_sound md lo -> ge_module ge = md -> ready entry fetch xs m s ->
+  ge_module ge = md -> ready md entry fetch xs m s ->
   arrives rt hs entry code s tick pc u -> nth_error code pc = Some (Ins op suffix args) ->
   exists fr fuel c, call_frame fetch xs = Some fr /\
     reachable ge (mkConfig fr [] m fuel) c /\
@@ -633,7 +691,12 @@ Corollary fetch_authorized xs m s tick pc u op suffix args :
         owned s (c_mem c) p n need \/
         access_through (fr_env (c_frame c)) (c_mem c) (next_uses (fr_at (c_frame c))) p n need.
 Proof.
-  intros Sound Module. exact (attempts_authorized ready owned result rt hs ge lo code fetch_selected
+  assert (Sound : allocation_sound md lo).
+  { apply LocatedCoverage.allocated_sound; [exact validated| |].
+    - intros f [Eq|[]]. injection Eq as <-. reflexivity.
+    - intros f pl rc bs b i [Eq|[]] _ _ _ Block Inst. injection Eq as <-.
+      destruct Block as [<-|[]]. destruct Inst as [<-|[<-|[]]]; exact I. }
+  intros Module. exact (attempts_authorized (ready md) owned result rt hs ge lo code fetch_selected
     md entry fetch xs m s tick pc u op suffix args Sound Module (or_introl eq_refl)).
 Qed.
 End Selection.
@@ -644,32 +707,66 @@ Import Amd64CursorExamples.
 Definition example_world := World cursor_machine Amd64HalfReachExamples.half_memory
   (read_only cursor_world) (authority cursor_world).
 
+Lemma example_region base obj : object_region base (m_regions (objects example_world)) = Some obj ->
+  base = 8192 /\ obj = mkRegion 8192 8208 Heap Live.
+Proof.
+  cbn [example_world objects Amd64HalfReachExamples.half_memory m_regions object_region r_base].
+  destruct (8192 =? base) eqn:Eq; [|discriminate]. apply Z.eqb_eq in Eq. intro Found.
+  injection Found as <-. auto.
+Qed.
+
+Lemma example_caller : caller limits example_world.
+Proof.
+  assert (Layout : well_placed limits example_world).
+  { destruct (cursor_layout 72 ltac:(lia)) as [A B C D E F G H J K].
+    constructor; [exact A|exact B|exact C|exact D|exact E|exact F|exact G|exact H|exact J|].
+    intros r [<-|[]]. exact (RegionRoot (objects example_world) (read_only example_world)
+      8192 (mkRegion 8192 8208 Heap Live) eq_refl). }
+  assert (Null : arrays_of (initial example_world) 8192 = 0) by (vm_compute; reflexivity).
+  split; [exact Layout|]. split.
+  - constructor; [exact (entry_headers _ _ Layout)|exact (objects_apart _ _ Layout)| | | | |];
+      intros base obj Found; destruct (example_region _ _ Found) as [-> ->].
+    + intros x Range. cbn [r_end] in Range.
+      cbn [example_world initial objects Amd64HalfReachExamples.half_memory m_bytes].
+      change (bytes cursor_machine) with (Amd64ProcedureExamples.read_back_bytes 2048).
+      unfold Amd64ProcedureExamples.read_back_bytes, write_at.
+      repeat rewrite write_bytes_outside by (cbn; lia). split; [reflexivity|].
+      unfold Amd64HalfReachExamples.half_data. destruct (x =? 8192), (x =? 8200); lia.
+    + intros x Range. cbn [r_end] in Range.
+      change (((3968 <=? x) && (x <? 4112)) || Amd64ProcedureExamples.read_back_mapped x = true)%bool.
+      apply orb_true_iff. right. unfold Amd64ProcedureExamples.read_back_mapped.
+      apply orb_true_iff. right. apply andb_true_iff. split; [apply Z.leb_le|apply Z.ltb_lt]; lia.
+    + split; reflexivity.
+    + intros x [Nonzero _]. contradiction.
+    + intros a _. rewrite Null. reflexivity.
+  - split; [vm_compute; reflexivity|]. split.
+    + intros x Area b obj Found. destruct (example_region _ _ Found) as [-> ->].
+      change (2048 - 16 <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24) in Area.
+      split; [left; lia|intros [Nonzero _]; contradiction].
+    + split; [right; vm_compute; discriminate|]. intros x Area.
+      change (4104 - 72 <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24) in Area.
+      change (((3968 <=? x) && (x <? 4112)) || Amd64ProcedureExamples.read_back_mapped x = true)%bool.
+      apply orb_true_iff. destruct Area.
+      * left. apply andb_true_iff. split; [apply Z.leb_le|apply Z.ltb_lt]; lia.
+      * right. unfold Amd64ProcedureExamples.read_back_mapped. apply orb_true_iff. left.
+        apply orb_true_iff. right. apply andb_true_iff. split; [apply Z.leb_le|apply Z.ltb_lt]; lia.
+Qed.
+
 Example payload_attempt :
-  ready entry fetch [WPtr (mkPtr 8192 (Obj 8192))] (objects example_world) cursor_machine /\
+  ready md entry fetch [WPtr (mkPtr 8192 (Obj 8192))] (objects example_world) cursor_machine /\
   ~ owned cursor_machine (objects example_world) 8192 8 Read /\
   nth_error code 27 = Some (Ins "mov" (Some "q") [OMem (LInt 0) "rax"; OReg "r10"]) /\
   exists u, arrives no_helpers (fun _ _ _ => false) entry code cursor_machine 21 27 u /\
     Amd64Step.effective_address (Amd64Step.mkAddress RAX 0) u = 8192.
 Proof.
   split.
-  - split; [reflexivity|]. split; [reflexivity|]. exists example_world.
-    split; [|repeat split]. split.
-    + destruct (cursor_layout 72 ltac:(lia)) as [A B C D E F G H J K].
-      constructor; [exact A|exact B|exact C|exact D|exact E|exact F|exact G|exact H|exact J|].
-      intros r [<-|[]]. exact (RegionRoot (objects example_world) (read_only example_world)
-        8192 (mkRegion 8192 8208 Heap Live) eq_refl).
-    + split; [|vm_compute; reflexivity]. intros base obj Found x Range.
-      cbn [example_world objects Amd64HalfReachExamples.half_memory m_regions object_region r_base] in Found.
-      destruct (8192 =? base) eqn:Eq; [|discriminate]. apply Z.eqb_eq in Eq. subst base.
-      injection Found as <-. cbn [r_end] in Range.
-      cbn [example_world initial objects Amd64HalfReachExamples.half_memory m_bytes].
-      change (bytes cursor_machine) with (Amd64ProcedureExamples.read_back_bytes 2048).
-      unfold Amd64ProcedureExamples.read_back_bytes, write_at.
-      repeat rewrite write_bytes_outside by (cbn; lia). split; [reflexivity|].
-      unfold Amd64HalfReachExamples.half_data. destruct (x =? 8192), (x =? 8200); lia.
+  - apply fetch_entry. split; [reflexivity|]. split; [reflexivity|]. exists example_world.
+    split; [exact example_caller|repeat split].
   - split.
-    + unfold owned. cbv zeta. intros [(_ & Upper & _)|[(_ & Upper & _)|(_ & _ & _ & Upper)]];
-        vm_compute in Upper; contradiction.
+    + intros [(_ & Upper & _)|[(_ & Upper & _)|(b & obj & Found & Kind)]];
+        try (vm_compute in Upper; contradiction).
+      destruct (example_region _ _ Found) as [-> ->].
+      destruct Kind as [(_ & _ & High)|[Nonzero _]]; [lia|apply Nonzero; reflexivity].
     + split; [reflexivity|].
       set (tr := observe_at 24 no_helpers (fun _ _ _ => false) code 0 5 cursor_machine).
       exists (at_event cursor_machine tr 21). split; [|vm_compute; reflexivity].
@@ -677,4 +774,36 @@ Proof.
       destruct (nth_error tr 21) as [[pc out]|] eqn:At; [|discriminate].
       injection Seen as ->. eapply visit_arrives; [|exact At].
       exists 5%nat. split; [reflexivity|apply observe_at_path].
+Qed.
+
+(** ## A borrowed stack word
+
+    Two pointers fill the four argument registers. The next integer
+    lies just above the return address. The prologue reads it before
+    the first block, so the access rule needs the signature to grant
+    read permission on that word. *)
+
+Import IRNotation.
+Definition third := ir_fn{ "export" "third"(P %"a", P %"b", L %"c") -> (RClass L)
+  { @"entry": => ret %"c" } }.
+
+Example borrowed_load : Validate.valid [IFunc third] = Some true /\
+  In (Layout.LocStack 0) (inputs third) /\
+  match force_pieces (Regs.module_code_allocated [IFunc third]) with
+  | Some os => nth_error (output_lines os) 15 =
+      Some (Ins "mov" (Some "q") [OMem (LInt 16) "rbp"; OReg "r10"])
+  | None => False
+  end.
+Proof. vm_compute. intuition congruence. Qed.
+
+Lemma borrowed_not_owned w : stack_inputs third w ->
+  ~ owned (initial w) (objects w) (sp w + 8) 8 Read.
+Proof.
+  intro Inputs. assert (Arg : In (Layout.LocStack 0) (inputs third)) by (vm_compute; auto 6).
+  destruct (Inputs 0 Arg) as (_ & _ & Word).
+  destruct (Word (sp w + 8) ltac:(lia)) as (_ & Apart & Clear).
+  unfold reserved, stack in *. unfold owned, stack. unfold sp in *.
+  intros [(_ & Hi & _)|[(Lo & Hi & _)|(b & obj & Found & Kind)]]; [lia|apply Apart; right; lia|].
+  destruct (Clear _ _ Found) as [Header Array].
+  destruct Kind as [(_ & Lo & Hi)|(Nonzero & Lo & Hi)]; [lia|apply Array; split; [assumption|lia]].
 Qed.
