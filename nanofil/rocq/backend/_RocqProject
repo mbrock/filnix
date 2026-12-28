@@ -967,4 +967,6 @@ Amd64RelayIR.v
 Amd64RelayCaller.v
 Amd64CountedNative.v
 Amd64RelayPositions.v
+Amd64RelayPrepared.v
+Amd64RelayStart.v
 Extract.v
