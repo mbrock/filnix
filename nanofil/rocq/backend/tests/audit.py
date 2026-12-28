@@ -96,6 +96,35 @@ def arithmetic():
     print("The checker reads both widths of a spilled comparison operand.")
 
 
+def allocation_witnesses():
+    basic = HERE.parents[2] / "tests" / "filc" / "basic.ir"
+    widths = basic.read_bytes().split(b"run(oob,", 1)[0]
+    entry = "pizlonatedFIP135_widths"
+    checked = accepted(widths, "combined", contracts=True)
+    assert checked["allocation_entries"] == [dict(item=0, entry=entry)]
+    assert [entry["contract"] for entry in checked["entries"]] == ["allocation"]
+    rows = checked["allocation_witnesses"]
+    assert rows == [
+        dict(item=0, block=0, instruction=k, entry=entry, file_pc=pc,
+             operand="%rax", allocation_offset=off, width=w, need="read", alignment=1)
+        for k, pc, off, w in [(9, 73, 0, 1), (10, 75, 8, 8)]
+    ]
+    lines = invoke("compile-allocated", widths, "combined").stdout.splitlines()
+    assert [lines[r["file_pc"]].strip() for r in rows] == [
+        b"movsbq (%rax), %r10", b"movq (%rax), %r11"]
+    # The reference pass retains both checks and needs no extra facts.
+    plain = accepted(widths, "reference", contracts=True)
+    assert "allocation_entries" not in plain and "allocation_witnesses" not in plain
+    # A later refusal protects the entire output. The first entry
+    # still has a proof in the complete file that would be emitted.
+    partial = json.loads(invoke("audit-report", basic, "combined", 4, contracts=True).stdout)
+    assert partial["accepted"] is False
+    assert partial["allocation_entries"] == checked["allocation_entries"]
+    assert partial["allocation_witnesses"] == rows
+    assert not invoke("compile-audited", basic, "combined", 4, contracts=True).stdout
+    print("Both reads through the allocated payload carry evidence even on a later refusal.")
+
+
 def known_branch():
     # The integer is an address without a capability. A taken jump
     # stops execution before both the header and the object access.
@@ -162,6 +191,7 @@ def ir_hints():
 
 
 def main():
+    allocation_witnesses()
     known_branch()
     ir_hints()
     arithmetic()

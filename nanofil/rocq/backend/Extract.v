@@ -23,7 +23,7 @@ From Nanofil Require Import Term Maps Transport.
 From Backend Require Import Text Asm AsmTerm Order Abi PlanTerm Layout Emit EmitData EmitThunk
   EmitModule Regs Nfb Pizlonate HalfCheck CheckReuse CheckRenew CheckGuard CheckHoist Schedule Checks Promote Copy Compile IrText Encode Elf.
 From Backend Require Amd64Asm Amd64StaticUsesReport Amd64AuditReport Amd64AuditContractReport
-  Amd64CursorReport Amd64CursorWitnesses.
+  Amd64CursorReport Amd64CursorWitnesses Amd64AllocCursorDetails Amd64AllocCursorReport.
 
 (** The hash that picks a name's bucket becomes OCaml's string hash,
     as in the model's extraction (theories/core/Extract.v): a lookup
@@ -73,7 +73,8 @@ Extraction "nanofil_backend.ml" dline rev_lines_parts
   compile compile_promoted compile_allocated read_text
   function_lines data_lines alias_lines thunk_lines end_lines module_pieces module_lines is_todo first_todo
   encode_lines dump_parts so_image
-  Amd64AuditReport.compile_report Amd64AuditContractReport.compile_contracts
+  Amd64AuditReport.compile_report
+  Amd64AllocCursorReport.compile_alloc_contracts Amd64AllocCursorDetails.compile_alloc_details
   Amd64CursorReport.compile_cursor_report_with_sites Amd64CursorWitnesses.report_witnesses
   Amd64AuditPointerCompiler.pointer_offsets Amd64AuditIncomingCompiler.argument_offsets
   Amd64Asm.register_rows Amd64StaticUsesReport.proof_map.

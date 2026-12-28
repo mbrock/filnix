@@ -169,7 +169,11 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64FipPermission Amd64GetterLayout Amd64GetterCache Amd64GetterLeaf Amd64GetterCall \
   Amd64KnownBranch Amd64KnownBranchExamples Amd64FipRoots Amd64FipProfiles \
   Amd64FipPositions Amd64FipNested Amd64FipProtection Amd64FipDirectory Amd64FipChecked \
-  Amd64FipArguments Amd64FipStride Amd64FipPairs Amd64FipRefusals
+  Amd64FipArguments Amd64FipStride Amd64FipPairs Amd64FipRefusals Amd64CursorRoot \
+  Amd64AllocCursor Amd64AllocCursorEntry Amd64AllocCursorScan Amd64AllocCursorFile \
+  Amd64AllocCursorReport Amd64AllocCursorCompiler Amd64AllocCursorExamples \
+  Amd64AllocCursorSite Amd64AllocCursorRows Amd64AllocCursorSites Amd64AllocCursorDetails \
+  Amd64AllocCursorDetailExamples Amd64AllocCursorCaller Amd64AllocCursorRun
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

@@ -140,7 +140,16 @@ let contract_fields f = function
       sprintf {|,"contract":"stack","scalar_offsets":%s,"pointer_words":%s|}
         (json_list z (argument_offsets f)) (json_list word (pointer_offsets f))
 
-let report ?contracts ?hints md =
+(* A refused suffix can follow a certified entry. Keep the two
+   outcomes separate, and never print assembly for a refusal. *)
+let allocation_fields = function
+  | None | Some ([], _) -> ""
+  | Some (entries, rows) ->
+      let entry (i, name) = sprintf {|{"item":%d,"entry":%s}|} i (quote name) in
+      sprintf {|,"allocation_entries":%s,"allocation_witnesses":%s|}
+        (json_list entry entries) (json_list Fun.id rows)
+
+let report ?contracts ?hints ?allocations md =
   let sy = module_symbols md in
   let contracts = Option.map Array.of_list contracts in
   let entry i = function
@@ -162,13 +171,14 @@ let report ?contracts ?hints md =
     | Some (sites, rows) ->
         sprintf {|,"hinted_items":%s,"witnesses":%s|}
           (json_list string_of_int sites) (json_list Fun.id rows) in
-  printf "{\"accepted\":true,\"entries\":%s,\"accesses\":%s%s}\n"
-    (json_list Fun.id entries) (json_list row (proof_map md)) extra
+  printf "{\"accepted\":true,\"entries\":%s,\"accesses\":%s%s%s}\n"
+    (json_list Fun.id entries) (json_list row (proof_map md)) extra (allocation_fields allocations)
 
-let fail json (status, key, message) =
+let fail ?allocations json (status, key, message) =
   if json then
-    printf "{\"accepted\":false,\"reason\":%s,\"message\":%s}\n" (quote key) (quote message)
+    printf "{\"accepted\":false,\"reason\":%s,\"message\":%s%s}\n"
+      (quote key) (quote message) (allocation_fields allocations)
   else eprintf "nanofil-backend: audit [%s] %s\n" key message;
   exit status
 
-let refuse json why = fail json (issue why)
+let refuse ?allocations json why = fail ?allocations json (issue why)

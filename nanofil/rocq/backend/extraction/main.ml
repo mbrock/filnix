@@ -555,23 +555,40 @@ let print_witness w =
     (quote (match w.witness_need with Read -> "read" | Write -> "write"))
     (z w.witness_alignment)
 
+(* The base for this kind of witness is the allocated payload.
+   The allocator returns the header in RAX, which can later hold
+   the operand. The entry value of RAX plays no role. *)
+let print_allocation w =
+  let open Audit in
+  Printf.sprintf
+    ({|{"item":%d,"block":%d,"instruction":%d,"entry":%s,"file_pc":%d,|} ^^
+     {|"operand":%s,"allocation_offset":%s,"width":%s,"need":%s,"alignment":%s}|})
+    w.site_item w.site_block w.site_instruction (quote w.site_entry)
+    w.site_pc (quote (reg w.site_operand)) (z w.site_delta) (z w.site_width)
+    (quote (match w.site_need with Read -> "read" | Write -> "write"))
+    (z w.site_alignment)
+
 (* Bound the search for facts at joins. The checker validates the
    resulting table independently of the search and the number of passes. *)
 let audited_file audit json checks f =
   let rounds = 8 in
-  let accept ?contracts ?hinted_items md outputs =
+  let accept ?contracts ?hinted_items ?allocations md outputs =
     if json then
       let hints = Option.map (fun sites ->
         let rows = timed lower_s (fun () -> report_witnesses rounds md outputs sites) in
         (sites, List.map print_witness rows)) hinted_items in
-      Audit.report ?contracts ?hints md
+      Audit.report ?contracts ?hints ?allocations md
     else print_pieces (List.map (fun ls () -> Some ls) outputs) in
   match timed parse_s (fun () -> read_text (file_text ~dash_stdin:true f)) with
   | None -> Audit.refuse json (CompilerRefused "the IR text is not read")
   | Some m when audit = `Contracts ->
-      (match timed lower_s (fun () -> compile_contracts rounds checks m) with
-       | RejectedContracts why -> Audit.refuse json why
-       | AcceptedContracts (md, outputs, cs) -> accept ~contracts:cs md outputs)
+      let (result, entries), rows = timed lower_s (fun () ->
+        if json then compile_alloc_details rounds checks m
+        else (compile_alloc_contracts rounds checks m, [])) in
+      let allocations = (entries, List.map print_allocation rows) in
+      (match result with
+       | RejectedContracts why -> Audit.refuse ~allocations json why
+       | AcceptedContracts (md, outputs, cs) -> accept ~contracts:cs ~allocations md outputs)
   | Some m when audit = `Hints ->
       let result, sites = timed lower_s (fun () ->
         compile_cursor_report_with_sites rounds checks m) in
