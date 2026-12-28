@@ -4513,6 +4513,49 @@ in
     ];
   }
 
+  {
+    # Its meson runs argparse-manpage on powerprofilesctl with the build
+    # machine's Python, which imports gi. The Fil-C build inputs put Fil-C's
+    # gi on PYTHONPATH and Fil-C's typelibs on GI_TYPELIB_PATH, which that gi
+    # cannot use; its Python is a withPackages env with its own. Its tests
+    # (that Python driving Fil-C typelibs, umockdev's among them) are off.
+    power-profiles-daemon = for pkgs.power-profiles-daemon [
+      (use (old: {
+        preConfigure = (old.preConfigure or "") + ''
+          unset PYTHONPATH
+          filcTypelibPath=$GI_TYPELIB_PATH
+          unset GI_TYPELIB_PATH
+        '';
+        # Back for wrapGApp, which wraps powerprofilesctl with it (the build
+        # also runs that Python, for bash completion)
+        postInstall = (old.postInstall or "") + ''
+          export GI_TYPELIB_PATH=$filcTypelibPath
+        '';
+        mesonFlags = map (
+          f: if pkgs.lib.hasPrefix "-Dtests=" f then "-Dtests=false" else f
+        ) old.mesonFlags;
+        doCheck = false;
+      }))
+    ];
+    # Its self-test binary looks for the glibc loader (ld-linux), which a
+    # Fil-C build does not have
+    upower = for pkgs.upower [ (skipCheck "self-test looks for ld-linux") ];
+    # Fil-C's libc does not declare vfork; fork does the same here
+    ydotool = for pkgs.ydotool [
+      (use (old: {
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace Daemon/ydotoold.c --replace-fail 'vfork()' 'fork()'
+        '';
+      }))
+    ];
+    # Its Makefile builds with make's default `cc`, which a cross build lacks
+    moreutils = for pkgs.moreutils [
+      (use (old: {
+        makeFlags = (old.makeFlags or [ ]) ++ [ "CC=${final.stdenv.cc.targetPrefix}cc" ];
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
