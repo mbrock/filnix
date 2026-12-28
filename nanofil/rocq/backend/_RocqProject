@@ -1190,4 +1190,5 @@ SelectSpill.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v
+SelectFused.v
 Extract.v
