@@ -1202,4 +1202,5 @@ SelectGoto.v
 SelectPhi.v
 SelectRoutes.v
 SelectFused.v
+SelectPair.v
 Extract.v
