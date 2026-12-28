@@ -778,4 +778,6 @@ Amd64MovesBlocks.v
 Amd64MovesLive.v
 Amd64MovesAllocate.v
 Amd64MovesCode.v
+Amd64EmitWordStep.v
+Amd64EmitWordRun.v
 Extract.v
