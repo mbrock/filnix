@@ -96,6 +96,23 @@ def arithmetic():
     print("The checker reads both widths of a spilled comparison operand.")
 
 
+def known_branch():
+    # The integer is an address without a capability. A taken jump
+    # stops execution before both the header and the object access.
+    for kind in ("alias", "local", "ro", "weak"):
+        path = HERE / "pizlonate" / f"mode-{kind}.ir"
+        for mode in ("reference", "combined"):
+            raw = invoke("compile-allocated", path, mode).stdout
+            checked = invoke("compile-audited", path, mode).stdout
+            assert raw == checked
+            assert b"movq $0, %rcx\n\ttestq %rcx, %rcx\n\tjz " in checked
+            report = json.loads(invoke("audit-report", path, mode).stdout)
+            assert report["accepted"]
+            assert report["entries"][0]["capability_registers"] == []
+            assert [a["reason"] for a in report["accesses"]] == ["check"]
+    print("A known zero capability rules out fallthrough to a header read.")
+
+
 def ir_hints():
     # The two stores check disjoint parts of the same object. The
     # source uses the interval between them on each arm of the branch.
@@ -145,6 +162,7 @@ def ir_hints():
 
 
 def main():
+    known_branch()
     ir_hints()
     arithmetic()
     read = HERE / "read-back.ir"

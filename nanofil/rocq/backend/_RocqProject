@@ -652,4 +652,6 @@ Amd64GetterLayout.v
 Amd64GetterCache.v
 Amd64GetterLeaf.v
 Amd64GetterCall.v
+Amd64KnownBranch.v
+Amd64KnownBranchExamples.v
 Extract.v

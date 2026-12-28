@@ -107,6 +107,7 @@ Definition abi_diagnostic rounds spec code :=
   match diagnose_control code entry starts weaker transfer table with
   | None => None
   | Some issue =>
+      if known_abi rounds a code entry cx then None else
       let detail :=
         match issue with
         | RejectedLine pc RejectedTransfer => explain_abi_line a code cx table pc
@@ -143,8 +144,13 @@ Lemma abi_diagnostic_spec rounds spec code :
   abi_diagnostic rounds spec code = None <->
   audit_abi rounds (bounds spec) code (symbol spec) (context spec) = true.
 Proof.
-  unfold abi_diagnostic, audit_abi, abi_table. rewrite <- diagnose_control_spec.
-  destruct (diagnose_control _ _ _ _ _ _); split; congruence.
+  unfold abi_diagnostic, audit_abi, plain_abi, abi_table. cbn zeta.
+  pose proof (diagnose_control_spec code (symbol spec) starts weaker
+    (abi_transfer (bounds spec) code (context spec))
+    (infer_table rounds code (symbol spec) starts weaker
+      (abi_transfer (bounds spec) code (context spec)) common)) as Same.
+  destruct (known_abi _ _ _ _ _), (diagnose_control _ _ _ _ _ _),
+    (check_control _ _ _ _ _ _); intuition discriminate.
 Qed.
 
 Lemma depth_diagnostic_spec rounds entry code :
@@ -180,6 +186,7 @@ Theorem abi_rejection rounds spec code pc detail :
 Proof.
   intros a cx transfer table. unfold abi_diagnostic. fold a cx transfer table.
   destruct (diagnose_control _ _ _ _ _ _) as [issue|] eqn:Bad; [|discriminate].
+  destruct (known_abi _ _ _ _ _); [discriminate|].
   intro Found. injection Found as -> <-.
   destruct (diagnose_first_line _ _ _ _ _ _ _ _ Bad) as (pre & Slot & Issue & _).
   destruct (line_explained _ _ _ _ _ _ _ Issue) as (l & op & At & Decoded & Failed).

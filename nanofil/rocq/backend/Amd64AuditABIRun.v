@@ -12,7 +12,7 @@ From Stdlib Require Import List String ZArith Bool.
 From Backend Require Import Asm Amd64Labels Amd64Word Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64LoopAttempt Amd64AuditWorld
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditClaims Amd64AuditCheck
-  Amd64AuditControl Amd64AuditRun Amd64AuditLast Amd64AuditABI.
+  Amd64AuditControl Amd64AuditRun Amd64AuditLast Amd64AuditABI Amd64KnownBranch.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -29,9 +29,23 @@ Definition abi_transfer a code cx := with_saves (audit_transfer a code cx).
 Definition abi_table a code entry cx :=
   check_control code entry starts weaker (abi_transfer a code cx).
 
-Definition audit_abi rounds a code entry cx :=
+Definition plain_abi rounds a code entry cx :=
   abi_table a code entry cx
     (infer_table rounds code entry starts weaker (abi_transfer a code cx) common).
+
+(** A known branch can rule out an edge that the first
+    pass could not justify. The second pass checks all
+    the surviving edges, including any other jump to
+    the same destination. *)
+Definition known_abi rounds a code entry cx :=
+  match branch_copy Unknown code with
+  | Some copy => plain_abi rounds a copy entry cx
+  | None => false
+  end.
+
+Definition audit_abi rounds a code entry cx :=
+  if plain_abi rounds a code entry cx then true
+  else known_abi rounds a code entry cx.
 
 Definition procedure_abi a code entry :=
   forall w rt hs, well_placed a w -> poll_contract a w rt ->
@@ -66,9 +80,39 @@ Proof.
     exact (checked_return _ _ _ _ _ _ _ _ _ Known Saved).
 Qed.
 
+(** ## Bringing the proof back to the original instructions
+
+    Every visit has a matching visit in the copy. A
+    changed instruction in the original is a conditional
+    branch. It touches no memory and cannot return. *)
+
+Lemma resolved_abi a code entry :
+  procedure_abi a (resolved Unknown code) entry -> procedure_abi a code entry.
+Proof.
+  intros Checked w rt hs Layout Contract n pc v Visit.
+  destruct (Checked w rt hs Layout Contract n pc v
+    (resolved_visit _ _ _ _ _ _ _ _ Visit)) as [Intact Safe].
+  split; [exact Intact|]. intros name suffix args At.
+  pose proof (resolved_at Unknown _ _ _ At) as Line.
+  destruct (predicted _ _) as [target|] eqn:Decision; [|exact (Safe _ _ _ Line)].
+  destruct (prediction_step _ _ _ _ _ _ _ _ _ _ Visit At Decision) as [Decode Step].
+  split.
+  - exists (Jump (Some Amd64Step.CondE) target), None.
+    split; [exact Decode|]. split; [now split|]. split; [intros; discriminate|].
+    intros act t. rewrite Step. intro H. injection H as <- <-.
+    split; [now split|]. split; [exact Intact|]. intros; discriminate.
+  - intros target' t. rewrite Step. discriminate.
+Qed.
+
 Theorem audit_abi_sound rounds a code entry cx :
   audit_abi rounds a code entry cx = true -> procedure_abi a code entry.
-Proof. exact (abi_table_sound _ _ _ _ _). Qed.
+Proof.
+  unfold audit_abi. destruct (plain_abi _ _ _ _ _) eqn:First.
+  - intros _. exact (abi_table_sound _ _ _ _ _ First).
+  - unfold known_abi. intro Check. apply resolved_abi. unfold resolved.
+    destruct (branch_copy _ _) as [copy|]; [|discriminate].
+    exact (abi_table_sound _ _ _ _ _ Check).
+Qed.
 
 Corollary abi_safe a code entry :
   procedure_abi a code entry -> procedure_safe a code entry.
