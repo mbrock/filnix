@@ -157,14 +157,6 @@ Proof.
     rewrite Left,Twice in Done. cbn [source_value]. rewrite (proj2 (count_mask half i)). exact Done.
 Qed.
 
-(** The entry proof reserves every spill slot. The shared site rule
-    uses that fact when it recovers each operand at its own width. *)
-Definition reserved_slots w md outputs {rt} (a : addresses rt (output_lines outputs)) ge :=
-  forall x c l pc u n k d, In x (items md) -> inv w md outputs a ge c l pc u ->
-    lf_fn (lc_frame l) = fn x -> lc_callers l = [] ->
-    let pm := allocated_placement (fn x) (lowered x) (context x) in
-    In (n,k) (pm_temps pm) -> occupies pm n k (HSlot d) -> slot_ok (context x) (call_machine c) u d.
-
 Theorem run_shift w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->

@@ -1186,6 +1186,7 @@ SelectExtend.v
 SelectArith.v
 SelectALU.v
 SelectCount.v
+SelectSpill.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v
