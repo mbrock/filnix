@@ -1,0 +1,323 @@
+(** We generate the certificate for a whole list of
+    selected instructions. The same pass handles checks,
+    touches and accesses with an earlier justification.
+    We prove that it supplies the permissions and the
+    live words needed at the jump, for any accepted
+    register allocation. *)
+
+From Stdlib Require Import List String Bool ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory.
+From Backend Require Import Asm Plan Layout EmitInst Abi Emit Regs Amd64Word Amd64Memory
+  Amd64Machine Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop
+  Amd64AuditWorld Amd64AuditState Amd64AuditFacts Amd64AuditClaims Amd64AuditDecode
+  Amd64AuditAccess Amd64AuditPermit Amd64Poll Amd64AuditEffect Amd64AuditCheck Amd64AuditDirect
+  Amd64AuditRegisters Amd64AuditSpans Amd64AuditTable Amd64AuditRun Amd64AuditABI
+  Amd64AuditABIRun Amd64AuditWords Amd64EmitStable Amd64EmitReuse Amd64EmitLinear
+  Amd64EmitTable Amd64EmitPath Amd64EmitLocal Amd64EmitChain
+  Amd64Checks Amd64Guarded Amd64LoopGuard Amd64AuditGuard Amd64AuditFindGuard
+  Amd64AuditOperand Amd64EmitSpan Amd64AuditArrival Amd64EmitBounds Amd64EmitHalf Amd64EmitArrival
+  Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof
+  Amd64EmitHomes Amd64EmitEdges Amd64EmitLiveness Amd64EmitAllocation
+  Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract Amd64WordState
+  Amd64EmitLiteral Amd64EmitWordStep Amd64WordAddress Amd64WordData Amd64Survives Amd64AllocatedCollision
+  Amd64WordBudget Amd64AuditInterface.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+(** ## One selected instruction
+
+    The emitter can implement a check and its immediate
+    access in one instruction group. A later group can
+    skip the check. We follow that choice in the plan
+    and carry the new permission to all later groups. *)
+
+Definition site_rows rc p keep cs fi :=
+  match fi with
+  | FFused (Check _ size r al) ac =>
+      test_rows rc p cs size r al ++ data_rows rc p keep (word_claims cs size r al) ac
+  | FReused ac =>
+      reused_rows rc p cs (Fuse.access_offset ac) ++ data_rows rc p keep cs ac
+  | _ => []
+  end.
+
+Definition guarded_site code table rc fi :=
+  forall kind, inst_check_kind (PInst fi) = Some kind -> handler_edge code table rc kind.
+
+Lemma emitted_check rc b i p size r al ac cs f :
+  (ac = ATouch (at_pointer p) \/ word_data f p RDX cs ac) ->
+  reinst_lines rc b (EPlain i (PInst (FFused (Check 0 size r al) ac))) =
+    (rflight_load rc (Tmp p) ++ guard_lines (rc_cx rc) None size r al) ++
+    rraw_access rc b (Text.decimal i) ac.
+Proof.
+  intro Form. rewrite <- app_assoc.
+  destruct Form as [->|Data]; [reflexivity|]. now destruct Data.
+Qed.
+
+Lemma emitted_reuse rc b i p ac cs f :
+  word_data f p RDX cs ac ->
+  reinst_lines rc b (EPlain i (PInst (FReused ac))) =
+    reused_address rc p (Fuse.access_offset ac) ++ rraw_access rc b (Text.decimal i) ac.
+Proof. intro Data. now destruct Data. Qed.
+
+Theorem certified_site a rc n f p code table pc b i cs keep fi :
+  placed_words a rc n f p -> supplied a RCX = true ->
+  word_rule f p RCX RDX cs fi ->
+  preserves_address rc p keep fi ->
+  guarded_site code table rc fi ->
+  arrival_segment a code (rc_cx rc) table pc (word_state rc p true cs)
+    (reinst_lines rc b (EPlain i (PInst fi))) (site_rows rc p keep cs fi)
+    (Some (word_state rc p keep (after_word RCX RDX cs fi))).
+Proof.
+  intros Placed Root Rule Live Guards.
+  destruct Rule as [size r al ac Limit Zero Form|ac Data Range].
+  - rewrite (emitted_check _ _ _ _ _ _ _ _ _ _ Form).
+    cbn [site_rows after_word]. eapply arrival_join.
+    + exact (check_address _ _ _ _ _ _ _ _ _ _ _ _ Placed Root Limit (Guards _ eq_refl)).
+    + apply ordinary_segment. exact (after_check _ _ _ _ _ _ _ _ _ _ _ _ _ Placed Zero Form Live).
+  - rewrite (emitted_reuse _ _ _ _ _ _ _ Data).
+    cbn [site_rows after_word]. eapply arrival_join; apply ordinary_segment.
+    + exact (reload_address _ _ _ _ _ _ _ _ _ _ Placed Range).
+    + exact (raw_access_rows _ _ _ _ _ _ _ _ _ _ _ _ _ Placed Data Live).
+Qed.
+
+
+(** ## Lists of instructions
+
+    Every operation in this fragment uses the pointer.
+    Between operations we always keep its address. Only
+    the last instruction needs to consult the live set
+    at the jump. *)
+
+Definition before_body (at_jump : bool) (es : list einst) :=
+  match es with [] => at_jump | _ => true end.
+
+Fixpoint certify_body rc p at_jump cs es :=
+  match es with
+  | [] => []
+  | EPlain _ (PInst fi) :: tail =>
+      site_rows rc p (before_body at_jump tail) cs fi ++
+      certify_body rc p at_jump (after_word RCX RDX cs fi) tail
+  | _ => []
+  end.
+
+Definition body_handlers code table rc es :=
+  forall i fi, In (EPlain i (PInst fi)) es -> guarded_site code table rc fi.
+
+Lemma emitted_head rc b ei es :
+  reinsts_lines_acc rc b (ei :: es) [] =
+    reinst_lines rc b ei ++ reinsts_lines_acc rc b es [].
+Proof.
+  assert (Acc : forall tail acc,
+    reinsts_lines_acc rc b tail acc = rev acc ++ reinsts_lines_acc rc b tail []).
+  { induction tail as [|x xs IH]; intro acc.
+    - cbn [reinsts_lines_acc]. unfold rev'. now rewrite <- !rev_alt, app_nil_r.
+    - cbn [reinsts_lines_acc]. rewrite (IH (rev_append _ acc)), (IH (rev_append _ [])).
+      rewrite !rev_append_rev, !rev_app_distr, !rev_involutive. now rewrite app_assoc. }
+  cbn [reinsts_lines_acc]. rewrite Acc, rev_append_rev, rev_app_distr, rev_involutive.
+  reflexivity.
+Qed.
+
+Definition live_at_jump tm rm p last := retain rm (pointer_number tm p) last.
+
+Lemma body_demand f p pl rc tm rm last i cs ins out :
+  word_assignment f p pl rc tm rm ->
+  word_rules f p RCX RDX cs ins out ->
+  let es := select_words i ins in
+  separate_writes rm (map (number_site tm) es) last ->
+  needs_pointer tm rm p last es = before_body (live_at_jump tm rm p last) es.
+Proof.
+  intros Assigned Rules es Writes.
+  destruct ins as [|fi rest]; [reflexivity|].
+  destruct Rules as [Rule More].
+  exact (proj1 (word_liveness _ _ _ _ _ _ _ _ _ _ _ _ _ Assigned Rule Writes)).
+Qed.
+
+Theorem certified_body a rc n f p pl tm rm code table pc b last i cs ins out :
+  active_frame a rc n -> word_assignment f p pl rc tm rm ->
+  supplied a RCX = true ->
+  word_rules f p RCX RDX cs ins out ->
+  let es := select_words i ins in
+  let keep := live_at_jump tm rm p last in
+  separate_writes rm (map (number_site tm) es) last ->
+  body_handlers code table rc es ->
+  arrival_segment a code (rc_cx rc) table pc (word_state rc p (before_body keep es) cs)
+    (reinsts_lines_acc rc b es []) (certify_body rc p keep cs es)
+    (Some (word_state rc p keep out)).
+Proof.
+  intros Active Assigned Root.
+  pose proof (ready_layout _ _ _ _ _ _ Assigned) as Layout.
+  assert (Placed : placed_words a rc n f p) by now split.
+  revert i pc cs. induction ins as [|fi rest IH]; intros i pc cs Rules es keep Writes Handlers.
+  - apply ordinary_segment. eapply segment_weaken; [apply segment_nil|].
+    apply (smaller_state f); [exact Layout|trivial|exact Rules].
+  - destruct Rules as [Head Tail].
+    destruct (word_liveness _ _ _ _ _ _ _ _ _ _ _ _ _ Assigned Head Writes)
+      as (_ & Protect & Later).
+    fold select_words in Protect, Later.
+    rewrite (body_demand _ _ _ _ _ _ _ _ _ _ _ Assigned Tail Later) in Protect.
+    unfold es in *. cbn [select_words certify_body]. rewrite emitted_head.
+    eapply arrival_join.
+    + exact (certified_site _ _ _ _ _ _ _ _ _ _ _ _ _
+        Placed Root Head Protect (Handlers i fi (or_introl eq_refl))).
+    + eapply IH; [exact Tail|exact Later|]. intros j next Member. apply (Handlers j). now right.
+Qed.
+
+
+(** ## The rows needed at a jump
+
+    A block can have more permissions at its end than
+    its successors require. The certificate keeps the
+    union of the successor requirements. Each entry
+    uses the live facts that validation computed at
+    that label. *)
+
+Record body_context := BodyContext {
+  block_claims : name -> list claim;
+  keep_at_block : name -> bool;
+  keep_at_jump : eblock -> bool
+}.
+
+Definition body_context_for md f p pl tm rm :=
+  let facts := entries md f in
+  BodyContext
+    (fun l => word_spans RCX RDX (facts_at facts l))
+    (fun l => retain rm (pointer_number tm p) (header_live pl tm rm l))
+    (fun eb => live_at_jump tm rm p (jump_live pl tm rm eb)).
+
+Definition jump_claims bc eb :=
+  flat_map (fun t => block_claims bc (edge_label t)) (ejump_targets (eb_jump eb)).
+
+Definition block_input rc p bc l :=
+  word_state rc p (keep_at_block bc l) (block_claims bc l).
+
+Definition jump_input rc p bc eb :=
+  word_state rc p (keep_at_jump bc eb) (jump_claims bc eb).
+
+Definition instruction_rows rc p bc eb :=
+  certify_body rc p (keep_at_jump bc eb) (block_claims bc (eb_label eb)) (eb_insts eb).
+
+Definition all_handlers code table rc pl :=
+  forall kind, In kind (access_check_kinds (pl_blocks pl)) -> handler_edge code table rc kind.
+
+Lemma selected_targets md f p pl b eb :
+  selected_block md f p pl b eb ->
+  ejump_targets (eb_jump eb) = Validate.jump_targets (b_jump b).
+Proof.
+  intros (_ & _ & Jump & _). rewrite Jump. destruct (b_jump b); reflexivity.
+Qed.
+
+Lemma required_claims md f p pl tm rm b eb out :
+  selected_block md f p pl b eb ->
+  carries (entries md f) b out ->
+  incl (jump_claims (body_context_for md f p pl tm rm) eb) (word_spans RCX RDX out).
+Proof.
+  intros Selected Carries c Here.
+  apply in_flat_map in Here as (t & Edge & Use).
+  rewrite (selected_targets _ _ _ _ _ _ Selected) in Edge.
+  specialize (Carries t Edge).
+  assert (Kept : incl (facts_at (entries md f) (edge_label t)) out).
+  { destruct (Validate.is_poll t); [|exact Carries].
+    intros fact Found. exact (False_rect _ (Carries _ Found)). }
+  exact (word_spans_incl _ _ _ _ Kept c Use).
+Qed.
+
+
+Theorem selected_body md f p pl rc tm rm n a code table pc b eb :
+  active_frame a rc n -> word_assignment f p pl rc tm rm ->
+  supplied a RCX = true -> all_handlers code table rc pl ->
+  In eb (allocated_blocks pl) -> selected_block md f p pl b eb ->
+  let bc := body_context_for md f p pl tm rm in
+  arrival_segment a code (rc_cx rc) table pc (block_input rc p bc (eb_label eb))
+    (reinsts_lines_acc rc (eb_label eb) (eb_insts eb) []) (instruction_rows rc p bc eb)
+    (Some (jump_input rc p bc eb)).
+Proof.
+  intros Active Assigned Root Handlers Member Selected bc.
+  pose proof (ready_layout _ _ _ _ _ _ Assigned) as Layout.
+  pose proof (flow_rules _ _ _ _ _ _ Assigned _ Member) as Flow.
+  pose proof (writes_live _ _ _ _ Flow) as Writes.
+  assert (Safe : body_handlers code table rc (eb_insts eb)).
+  { intros i fi Site kind Hit. apply Handlers.
+    exact (selected_handler _ _ _ _ _ _ _ _ _ Selected Site Hit). }
+  pose proof (required_claims md f p pl tm rm b eb) as Requirements.
+  pose proof Selected as OriginBlock.
+  destruct Selected as (Label & Empty & Jump & ins & Body & Source & Rules).
+  destruct (Rules RCX RDX) as (out & Carries & List).
+  rewrite Body in Writes, Safe.
+  pose proof (certified_body _ _ _ _ _ _ _ _ code table pc (eb_label eb) _ _ _ _ _
+    Active Assigned Root List Writes Safe) as Done.
+  unfold instruction_rows, jump_input. rewrite Body.
+  cbn [bc body_context_for keep_at_jump].
+  assert (Entry : block_claims bc (eb_label eb) =
+    word_spans RCX RDX (facts_at (entries md f) (b_label b))) by now rewrite Label.
+  rewrite Entry.
+  eapply arrival_enter.
+  - eapply arrival_weaken; [exact Done|].
+    apply (smaller_state f); [exact Layout|trivial|exact (Requirements _ OriginBlock Carries)].
+  - unfold block_input. apply (smaller_state f); [exact Layout| |rewrite Entry; apply incl_refl].
+    rewrite <- (body_demand _ _ _ _ _ _ _ _ _ _ _ Assigned List Writes).
+    rewrite <- Body. exact (takes_live _ _ _ _ Flow (pointer_number tm p)).
+Qed.
+
+
+(** ## The body theorem for the emitter
+
+    We obtain the root register from the calling
+    convention, the placement from the register validator
+    and the access permissions from the IR validator.
+    The surrounding function still has to provide the
+    edges to its failure handlers. *)
+
+Lemma word_interface md f p sy pl :
+  Validate.valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  lower_function sy f = Some pl -> incoming_registers pl = [RCX].
+Proof.
+  intros Valid Fn Sub Lower. unfold incoming_registers.
+  rewrite (lowered_words _ _ _ Lower), (proj2 (proj2 (supported_convention _ _ Sub))),
+    (proj1 (word_plan _ _ _ _ _ Valid Fn Sub Lower)).
+  destruct (proj1 Sub) as [->|[x ->]]; reflexivity.
+Qed.
+
+Definition word_bounds_for pl rc := bounds (from_plan pl (rc_cx rc)).
+
+Record ready_body md f p pl rc tm rm : Prop := {
+  assigned_words : word_assignment f p pl rc tm rm;
+  ordinary_frame : active_frame (word_bounds_for pl rc) rc (root_count (entry_plan f pl));
+  word_authority : supplied (word_bounds_for pl rc) RCX = true;
+  chosen_blocks : Forall2 (selected_block md f p pl) (fn_blocks f) (allocated_blocks pl)
+}.
+
+Theorem validated_body md f p sy pl tm cm ns count rm framed :
+  Validate.valid md = Some true -> In (IFunc f) md -> supported_function p f ->
+  fits_budget f -> lower_function sy f = Some pl -> numbering f = (tm,cm,ns,count) ->
+  valid_alloc cm (parameters f tm) (numbered_blocks pl tm) rm = true ->
+  ready_body md f p pl (assigned_context sy f pl (rev' ns) cm rm framed) tm rm.
+Proof.
+  intros Valid Fn Sub Fits Lower Numbers Pass.
+  pose proof (accepted_words _ _ _ _ _ _ _ _ _ _ framed Valid Fn Sub Lower Numbers Pass) as Assigned.
+  constructor.
+  - exact Assigned.
+  - constructor.
+    + exact (ready_frame _ _ _ _ _ _ Assigned).
+    + reflexivity.
+    + exact (word_frame_limit _ _ _ _ _ _ _ _ _ Valid Fn Sub Lower Fits).
+  - unfold word_bounds_for, supplied. cbn [from_plan bounds root_registers].
+    now rewrite (word_interface _ _ _ _ _ Valid Fn Sub Lower).
+  - exact (word_selection _ _ _ _ _ Valid Fn Sub Lower).
+Qed.
+
+Theorem all_bodies md f p pl rc tm rm code table :
+  ready_body md f p pl rc tm rm ->
+  all_handlers code table rc pl ->
+  let bc := body_context_for md f p pl tm rm in
+  forall eb pc, In eb (allocated_blocks pl) ->
+  arrival_segment (word_bounds_for pl rc) code (rc_cx rc) table pc
+    (block_input rc p bc (eb_label eb)) (reinsts_lines_acc rc (eb_label eb) (eb_insts eb) [])
+    (instruction_rows rc p bc eb) (Some (jump_input rc p bc eb)).
+Proof.
+  intros [Assigned Active Root Blocks] Handlers bc eb pc Member.
+  destruct (paired_source _ _ _ _ Blocks Member) as (b & _ & Selected).
+  exact (selected_body _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    Active Assigned Root Handlers Member Selected).
+Qed.

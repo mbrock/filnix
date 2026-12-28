@@ -122,7 +122,7 @@ Proof.
   cbn [allow_origin area_of address_base gpr_eqb].
   unfold allow_frame, stack_position. destruct need;
     repeat match goal with
-    | |- context[?x <=? ?y] => assert (x <=? y = true) as -> by (apply Z.leb_le; lia)
+    | |- context[?x <=? ?y] => assert ((x <=? y) = true) as -> by (apply Z.leb_le; lia)
     end; reflexivity.
 Qed.
 
