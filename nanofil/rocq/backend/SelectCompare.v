@@ -6,7 +6,7 @@
 From Stdlib Require Import List String ZArith Relations Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
 From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Machine
-  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AuditDecodeProof
+  Amd64Step Amd64Memory Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AllocatedHome Amd64StaticUsesLines Amd64ProcedureLoop Amd64File Located
   LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectMoves SelectFlight SelectDriver
   Amd64AuditCompiler Amd64Compiled SelectLayout SelectInv SelectLet SelectWindows Fuse LocatedTyped LocatedNeed Amd64Survives.
@@ -109,6 +109,36 @@ Definition cursor f st locals cs b rest j m fuel :=
 Definition after_let f locals cs b rest j m fuel (dst : option SelectFragment.target) l :=
   dst = None /\ exists st, l = cursor f st locals cs b rest j m fuel.
 
+Lemma result_step md ge f st locals cs b locs rest j m fuel d k o args x st' :
+  let lo := layout_of md in let pm := lo_place lo f in
+  let i := Let d k o args in let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
+  prepared_insts locs = [] ->
+  (k = W \/ k = L) -> In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
+  changes st st' (pm_home pm d) -> st' (pm_home pm d) = integer_cell k x ->
+  inst_step ge (frame_of lo (lc_frame l)) m i =
+    Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
+  lreachable ge lo l (cursor f st' locals cs b rest j m fuel).
+Proof.
+  intros lo pm i l Skip Width Member Unique Other Cell Eval.
+  eapply rt_trans; [|exact (skip_locations ge lo f st' locals cs b locs rest j m fuel Skip)].
+    apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st')
+      (c':=mkConfig (Semantics.mkFrame f (put d (WInt x) (view pm st)) locals None (Exec b (locs ++ rest) j))
+        (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
+    + apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
+        lc_frame lc_mem lf_at lf_doomed]. unfold l, cursor in Eval. cbn [lc_frame] in Eval.
+      match goal with |- context [inst_step ge ?fr ?mem ?op] =>
+        change (inst_step ge fr mem op = Some (IContinue (put d (WInt x) (view pm st)) locals m)) in Eval end.
+      rewrite Eval. destruct Width as [->| ->]; reflexivity.
+    + change (writes pm [d] (view pm st) (put d (WInt x) (view pm st)) st st'). split.
+      * intros n t InT Write. rewrite lookup_put_name in *.
+        destruct (name_eqb n d) eqn:Eq.
+        -- apply name_eqb_true in Eq. subst n. rewrite (Unique t InT).
+           destruct Width as [->| ->]; unfold read_temp; now rewrite Cell.
+        -- apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
+      * intros h Free. apply Other. intro Alias.
+        exact (Free d k Member (or_introl (or_introl eq_refl)) (or_introl Alias)).
+Qed.
+
 Lemma write_result md c ge f pl rc st locals cs b locs rest j m fuel d k o args u v r x :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
   let i := Let d k o args in let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
@@ -125,26 +155,10 @@ Lemma write_result md c ge f pl rc st locals cs b locs rest j m fuel d k o args 
     private_effect (call_machine c) l u next (set_reg S64 (home_register r) x v).
 Proof.
   intros sy lo pm i l Skip Plan Context Width Member Unique Home Saved Rep Bytes Map Preserve Range Eval.
-  destruct (replace_cell st (HReg r) (integer_cell k x)) as (st' & Other & Cell).
+  destruct (replace_cell st (pm_home pm d) (integer_cell k x)) as (st' & Other & Cell).
   exists (cursor f st' locals cs b rest j m fuel). split.
-  - eapply rt_trans; [|exact (skip_locations ge lo f st' locals cs b locs rest j m fuel Skip)].
-    apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st')
-      (c':=mkConfig (Semantics.mkFrame f (put d (WInt x) (view pm st)) locals None (Exec b (locs ++ rest) j))
-        (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
-    + apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
-        lc_frame lc_mem lf_at lf_doomed]. unfold l, cursor in Eval. cbn [lc_frame] in Eval.
-      match goal with |- context [inst_step ge ?fr ?mem ?op] =>
-        change (inst_step ge fr mem op = Some (IContinue (put d (WInt x) (view pm st)) locals m)) in Eval end.
-      rewrite Eval. destruct Width as [->| ->]; reflexivity.
-    + change (writes pm [d] (view pm st) (put d (WInt x) (view pm st)) st st'). split.
-      * intros n t InT Write. rewrite lookup_put_name in *.
-        destruct (name_eqb n d) eqn:Eq.
-        -- apply name_eqb_true in Eq. subst n. rewrite (Unique t InT).
-           destruct Width as [->| ->]; unfold read_temp; now rewrite Home, Cell.
-        -- apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
-      * intros h Free. apply Other. rewrite <- Home. intro Alias.
-        exact (Free d k Member (or_introl (or_introl eq_refl)) (or_introl Alias)).
-  - split.
+  - exact (result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip Width Member Unique Other Cell Eval).
+  - rewrite Home in Other,Cell. split.
     2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
          split; [exact Map|intros p _; exact (conj (f_equal (fun b => b p) Bytes) (f_equal (fun b => b p) Map))]. }
     split; [split; [reflexivity|now exists st']|].
@@ -159,6 +173,41 @@ Proof.
     destruct cs; [split; [reflexivity|apply Update; exact (proj2 Rep)]|].
     destruct Rep as (s & links & Chain & Active). exists s,links. split; [|now apply Update].
     eapply chain_bytes; eassumption.
+Qed.
+
+(** A spill commits the entire result word, including the zero high
+    half of a W. The entry certificate separates that word from the
+    saved frame, and the located step changes just one home. *)
+Lemma write_slot_result md c ge f pl rc st locals b locs rest j m fuel d k o args u v off x :
+  let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
+  let i := Let d k o args in let l := cursor f st locals [] b (i :: locs ++ rest) j m fuel in
+  prepared_insts locs = [] ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  (k = W \/ k = L) -> In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
+  pm_home pm d = HSlot off -> slot_access rc c m u off S64 Write ->
+  represents md (call_machine c) l u -> bytes v = bytes u -> mapped v = mapped u ->
+  (forall s, body pm rc s st u -> body pm rc s st v) ->
+  wrap (integer_size k) x = x -> inst_step ge (frame_of lo (lc_frame l)) m i =
+    Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
+  let final := set_bytes (write_at S64 (bytes v) (get_reg S64 RBP u - off) x) v in
+  exists next, lreachable ge lo l next /\ (after_let f locals [] b rest j m fuel None next /\
+    represents md (call_machine c) next final) /\ private_effect (call_machine c) l u next final.
+Proof.
+  intros sy lo pm i l Skip Plan Context Width Member Unique Home (Slot & Address & _) Rep Bytes Map Preserve Range Eval.
+  destruct (replace_cell st (pm_home pm d) (integer_cell k x)) as (st' & Other & Cell).
+  rewrite <- Address. exists (cursor f st' locals [] b rest j m fuel). split.
+  - exact (result_step md ge f st locals [] b locs rest j m fuel d k o args x st' Skip Width Member Unique Other Cell Eval).
+  - rewrite Home in Other,Cell. split.
+    2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
+         split; [exact Map|]. intros p Outside. cbn [set_bytes bytes mapped]. rewrite Bytes,Map.
+         exact (private_slot _ _ _ _ x Slot p Outside). }
+    split; [split; [reflexivity|now exists st']|]. split; [reflexivity|].
+    destruct Rep as (_ & p & ctx & P & C & Body).
+    change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
+    change (allocated_context sy f pl = Some ctx) in C. rewrite Context in C. injection C as <-.
+    exists pl,rc. split; [exact Plan|]. split; [exact Context|].
+    refine (spill pm rc _ st v st' off x (Preserve _ Body) Other _ (slot_range _ _ _ _ Slot)
+      (slot_align _ _ _ _ Slot) (slot_clear _ _ _ _ Slot)). rewrite Cell. apply integer_write. exact Range.
 Qed.
 
 (** ## Direct comparisons
@@ -306,33 +355,34 @@ Definition boundaries x l pc lines successor :=
     destination (output_lines outputs) (pc + List.length lines)%nat dst j ->
     cuts outputs md j = true /\ (exists y, site outputs md y next j) /\ frame_ready next).
 
-Definition let_sites accept := forall x c l pc u ord eb off idx d k o args,
+Definition let_sites accept (use : op -> class -> list value -> name -> class -> Prop) := forall x c l pc u ord eb off idx d k o args,
   action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
   accept (context x) d k o args = true -> site outputs md x l pc -> cuts outputs md pc = true ->
   inv w md outputs a ge c l pc u ->
   let f := fn x in let rc := context x in let pm := lo_place (layout_of md) f in
-  exists st locals cs locs rest j m fuel,
-    l = cursor f st locals cs (eb_label eb) (Let d k o args::locs ++ rest) j m fuel /\ prepared_insts locs = [] /\
+  exists st locals locs rest j m fuel,
+    l = cursor f st locals [] (eb_label eb) (Let d k o args::locs ++ rest) j m fuel /\ prepared_insts locs = [] /\
     represents md (call_machine c) l u /\
     Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) /\
     allocated_context (Abi.module_symbols md) f (lowered x) = Some rc /\
     In (d,k) (pm_temps pm) /\ (forall t, In (d,t) (pm_temps pm) -> t = k) /\
-    (forall r, nm_find d (rc_reg rc) = Some r -> pm_home pm d = HReg r /\
-       (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc))) /\
-    (forall t, In (Tmp t) args -> forall r, nm_find t (rc_reg rc) = Some r ->
-      value_x ge (view pm st) (operand_class o k) (Tmp t) = Some (WInt (get_reg (integer_size (operand_class o k)) (home_register r) u))) /\
-    boundaries x l pc (emitted x) (after_let f locals cs (eb_label eb) rest j m fuel).
+    (has_location rc d = true -> (nm_find d (rc_reg rc) = None -> free_slots pm rc c u) -> integer_destination pm rc c m u d) /\
+    (forall n t, use o k args n t -> has_location rc n = true -> (nm_find n (rc_reg rc) = None -> free_slots pm rc c u) ->
+      integer_input ge pm rc c m st u n t) /\
+    boundaries x l pc (emitted x) (after_let f locals [] (eb_label eb) rest j m fuel).
 
 (** An instruction that emits no call can start only at its own cut.
     We advance past erased locations after the write, leaving the
     next proof at the first instruction of its source group. *)
-Lemma integer_sites accept : validated md -> plain_module md -> no_dropped_reads md ->
+Lemma home_sites accept use : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   (forall x ord eb off idx d k o args,
     action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
     accept (context x) d k o args = true ->
-    (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs md x = []) -> let_sites accept.
+    (k = W \/ k = L) /\ (forall f, Validate.valid_inst md (Validate.temp_defs f) (Let d k o args) = true ->
+      forall n j, use o k args n j -> In (Tmp n) args /\ exists t, In (n,t) (function_temps f) /\ readable_as t j) /\
+      resumes outputs md x = []) -> let_sites accept use.
 Proof.
   intros V Plain Keep Built Typed Form x c l pc u ord eb off idx d k o args Act Ok (X & Fn & List & Match) Cut
     [Ready Outside Origin Path Map Phase _] f rc pm.
@@ -371,23 +421,29 @@ Proof.
     assert (D : In (d,k) (function_temps (fn x))).
     { apply in_or_app. right. apply in_flat_map. exists b. split; [exact B|]. apply in_or_app. right.
       apply in_flat_map. exists (Let d k o args). split; [exact I|now left]. }
-    exists st,locals,[],locs,rest,(b_jump b),m,fuel. split; [reflexivity|]. split; [exact Skip|].
+    exists st,locals,locs,rest,(b_jump b),m,fuel. split; [reflexivity|]. split; [exact Skip|].
     split; [exact Rep|]. split; [exact P|]. split; [exact C|]. unfold layout_of. rewrite allocated_inventory.
     split; [exact D|]. split.
     + intros t T. exact (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V At) T D).
     + split.
-      * intros r Reg. split; [|exact (saved_destination _ _ _ _ _ _ C Reg)].
-        eapply integer_home; [exact V|exact At|exact P|exact C|exact D|exact Kind| |exact Reg].
-        apply in_or_app. right. apply in_flat_map. exists eb. split; [exact E|]. apply in_or_app. right.
-        apply in_flat_map. eexists. split; [exact Chosen|now left].
+      * assert (Kept : In d (materialized (fn x) (allocated_blocks (lowered x)))).
+        { apply in_or_app. right. apply in_flat_map. exists eb. split; [exact E|]. apply in_or_app. right.
+          apply in_flat_map. eexists. split; [exact Chosen|now left]. }
+        pose proof (integer_home _ _ _ _ _ _ V At P C D Kind Kept) as Home.
+        unfold has_location,integer_destination. destruct (nm_find d _) as [r|] eqn:Reg.
+        { intros _ _. split; [exact Home|exact (saved_destination _ _ _ _ _ _ C Reg)]. }
+        destruct (slot _ _) as [off'|] eqn:Place; [|discriminate]. intros _ Free.
+        specialize (Home off' eq_refl). exists off'. split; [reflexivity|]. split; [exact Home|].
+        apply slot_accessible; [apply (Free eq_refl d k off'); [now rewrite allocated_inventory|exact Home]| |auto].
+        destruct Rep as (_ & p & ctx & _ & _ & Body'). exact (proj1 (body_frame _ _ _ _ _ Body')).
       * split.
-        -- intros n Use r Reg. destruct (LocatedLive.facts _ _ V At) as (_ & _ & _ & _ & _ & _ & Blocks).
+        -- intros n width Use. destruct (LocatedLive.facts _ _ V At) as (_ & _ & _ & _ & _ & _ & Blocks).
            apply forallb_forall with (x:=b) in Blocks; [|exact B]. unfold Validate.valid_block in Blocks.
            repeat rewrite andb_true_iff in Blocks. destruct Blocks as [[[_ Insts] _] _].
            apply forallb_forall with (x:=Let d k o args) in Insts; [|exact I].
-           destruct (Args _ Insts n Use) as (t & Def & K).
-           eapply read_register; [exact V|exact Plain|exact Keep|exact At|exact P|exact C|exact E|exact Chosen|
-             apply Amd64EmitFusion.value_names; exact Use|exact Def|exact K|exact Rep|exact (Typed _ _ Ready Path)|exact Reg].
+           destruct (Args _ Insts n width Use) as (InArgs & t & Def & K).
+           eapply read_home; [exact V|exact Plain|exact Keep|exact At|exact P|exact C|exact E|exact Chosen|
+             apply Amd64EmitFusion.value_names; exact InArgs|exact Def|exact K|exact Rep|exact (Typed _ _ Ready Path)].
         -- split; [exact Pos|]. split.
            ++ intros j Range. apply (window_interior outputs md x (start outputs x) j Built X (Nat.le_refl _)).
               unfold window. rewrite Empty,Nat.sub_diag. exact Range.
@@ -398,7 +454,22 @@ Proof.
     destruct (file_apart outputs md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 
-Lemma run_let hs accept : let_sites accept ->
+Definition uniform_use o k args n t := In (Tmp n) args /\ t = operand_class o k.
+
+Lemma integer_sites accept : validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  (forall x ord eb off idx d k o args,
+    action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
+    accept (context x) d k o args = true ->
+    (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs md x = []) -> let_sites accept uniform_use.
+Proof.
+  intros V Plain Keep Built Typed Form. apply (home_sites _ _ V Plain Keep Built Typed).
+  intros x ord eb off idx d k o args Act Ok. destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as (Kind & Args & Empty).
+  split; [exact Kind|]. split; [|exact Empty]. intros f Valid n j [Use ->]. split; [exact Use|now apply (Args f Valid)].
+Qed.
+
+Lemma run_let hs accept : let_sites accept uniform_use ->
   (forall c pl rc idx f st locals cs b locs rest j m fuel d k o args u,
     let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
     prepared_insts locs = [] -> accept rc d k o args = true -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -417,9 +488,59 @@ Proof.
   destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
-    (st & locals & cs & locs & rest & j & m & fuel & -> & Skip & Rep & Plan & Context & Member & Unique & Home & Input & Pos & Interior & Exit).
+    (st & locals & locs & rest & j & m & fuel & -> & Skip & Rep & Plan & Context & Member & Unique & Home & Input & Pos & Interior & Exit).
   unfold emitted in Pos,Interior,Exit. rewrite Act in Pos,Interior,Exit.
-  destruct (Local c _ _ idx _ st locals cs (eb_label eb) locs rest j m fuel _ _ _ _ u Skip Ok Plan Context Member Unique Home Input)
+  destruct (Local c _ _ idx _ st locals [] (eb_label eb) locs rest j m fuel _ _ _ _ u Skip Ok Plan Context Member Unique
+    ltac:(intros r Reg; unfold has_location,integer_destination in Home; rewrite Reg in Home; apply Home; [reflexivity|discriminate])
+    ltac:(intros n Use r Reg; specialize (Input n _ (conj Use eq_refl)); unfold has_location,integer_input in Input;
+      rewrite Reg in Input; apply Input; [reflexivity|discriminate]))
+    as (Nonempty & Impl).
+  exact (run_position w md outputs a ge hs x c _ pc u _ _ Site Inv Pos Nonempty Rep Impl Interior Exit).
+Qed.
+
+(** The caller supplies the frame certificate once for the family.
+    A local proof then needs only the emitter's choice of locations.
+    The operand proof takes each width from the validated instruction. *)
+Lemma run_let_homes hs accept : validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  (forall x c l pc u n k d, In x (items md) -> inv w md outputs a ge c l pc u ->
+    lf_fn (lc_frame l) = fn x -> lc_callers l = [] ->
+    let pm := allocated_placement (fn x) (lowered x) (context x) in
+    In (n,k) (pm_temps pm) -> occupies pm n k (HSlot d) -> slot_ok (context x) (call_machine c) u d) ->
+  (forall x ord eb off idx d k o args,
+    action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
+    accept (context x) d k o args = true -> (k = W \/ k = L) /\ resumes outputs md x = []) ->
+  (forall c pl rc idx f st locals b locs rest j m fuel d k o args u,
+    let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
+    prepared_insts locs = [] -> accept rc d k o args = true -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+    In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
+    (has_location rc d = true -> integer_destination pm rc c m u d) ->
+    (forall classes n t, op_arg_classes o k = Some classes -> In (Tmp n,t) (combine args classes) ->
+      (t = W \/ t = L) -> has_location rc n = true -> integer_input ge pm rc c m st u n t) ->
+    let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
+    lines <> [] /\ private_impl md c a ge lo lines
+      (cursor f st locals [] b (i::locs ++ rest) j m fuel) u (after_let f locals [] b rest j m fuel)) ->
+  run_family w md outputs a ge hs (let_family accept).
+Proof.
+  intros V Plain Keep Built Typed Slots Form Local.
+  assert (Sites : let_sites accept typed_use).
+  { apply (home_sites _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
+    destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as [Kind Empty]. split; [exact Kind|]. split; [|exact Empty].
+    intros f Valid n t. exact (typed_arg _ _ _ _ _ _ _ _ Kind Valid). }
+  intros x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
+  destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
+  destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
+  destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
+  destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
+    (st & locals & locs & rest & j & m & fuel & -> & Skip & Rep & Plan & Context & Member & Unique & Home & Input & Pos & Interior & Exit).
+  assert (Free : free_slots (lo_place (layout_of md) (fn x)) (context x) c u).
+  { cbn [layout_of allocated_layout lo_place]. unfold function_placement. rewrite Plan,Context.
+    intros n t addr T Place. exact (Slots x c _ pc u n t addr (proj1 Site) Inv eq_refl eq_refl T (or_introl (eq_sym Place))). }
+  unfold emitted in Pos,Interior,Exit. rewrite Act in Pos,Interior,Exit.
+  destruct (Local c _ _ idx _ st locals (eb_label eb) locs rest j m fuel _ _ _ _ u Skip Ok Plan Context Member Unique
+    (fun Loc => Home Loc (fun _ => Free))
+    (fun classes n t Classes Pair Kind Loc => Input n t (ex_intro _ classes (conj Classes (conj Pair Kind))) Loc (fun _ => Free)))
     as (Nonempty & Impl).
   exact (run_position w md outputs a ge hs x c _ pc u _ _ Site Inv Pos Nonempty Rep Impl Interior Exit).
 Qed.
