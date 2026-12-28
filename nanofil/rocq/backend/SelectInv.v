@@ -26,13 +26,14 @@ Definition reached c l := exists fuel initial first,
   (fuel < 0)%Z /\ starts lo (call_function c) (call_arguments c) (call_memory c) fuel initial first /\
   lreachable ge lo first l.
 
-(** The frame carries no deferred failure. A suspended caller has
-    a return address in the listing. The driver identifies the exact
-    instruction and its source block separately. *)
+(** At entry without a predecessor the machine still owes the frame
+    setup. Once the frame is open it carries no deferred failure, and
+    a suspended caller has a return address in the listing. *)
 Definition frame_ready l :=
   let fr := lc_frame l in let f := lf_fn fr in
   lf_doomed fr = None /\ (local_objects f = [] -> lf_locals fr = []) /\
-  (lc_callers l <> [] -> exists pc, resume_at pc).
+  (lc_callers l <> [] -> exists pc, resume_at pc) /\
+  (forall name, lf_at fr <> Enter name None).
 
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving fr st pc : call_frame (call_function c) (call_arguments c) = Some fr ->
