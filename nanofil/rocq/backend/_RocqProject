@@ -817,4 +817,6 @@ Amd64OverlayFinal.v
 Amd64OverlayFuse.v
 Amd64OverlayFrame.v
 Amd64OverlayBlocks.v
+Amd64OverlayLive.v
+Amd64OverlayAllocate.v
 Extract.v
