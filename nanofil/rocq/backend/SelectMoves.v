@@ -64,7 +64,7 @@ Lemma decoded_move u v op suf args i : (op = "mov" \/ op = "movabs") ->
 Proof.
   intros Form Decode Access Run. exists op,(Some suf),args. split; [reflexivity|].
   assert (Call : local_call code (Ins op (Some suf) args) = None) by (destruct Form as [->| ->]; reflexivity).
-  assert (Extra : extra_decode (Ins op (Some suf) args) = None) by (destruct Form as [->| ->]; reflexivity).
+  pose proof (ordinary_move_excludes_extra op suf args i Form Decode) as Extra.
   assert (Normal : helper_form (Ins op (Some suf) args) = ins op suf args) by (destruct Form as [->| ->]; reflexivity).
   assert (Ret : is_ret (Ins op (Some suf) args) = false) by (destruct Form as [->| ->]; reflexivity).
   split.

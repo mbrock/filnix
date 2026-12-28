@@ -211,15 +211,17 @@ Proof.
     injection Eq as <- <- <-. split; [exact Safe|]. intro h. rewrite Step. stay.
     apply IHSteps; [now apply transfer_preserves|exact End].
   - split.
-    + exists (Basic (Lea addr RAX)). split; [unfold file_decode; cbn [ins local_call extra_decode helper_form]; now rewrite H|].
+    + exists (Basic (Lea addr RAX)). split.
+      { unfold file_decode. rewrite (audited_lea_excludes_extra _ _ H). cbn [ins local_call helper_form]. now rewrite H. }
       intros p n r T. rewrite file_attempted_basic in T. discriminate.
-    + intro h. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
+    + intro h. unfold file_step. rewrite (audited_lea_excludes_extra _ _ H). cbn [ins local_call helper_form is_ret].
       rewrite (audit_decode_sound rt h _ _ _ H). cbn [audit_step advance_file next_pc resume_pc option_map].
       stay. keep_registers IHSteps Keep End.
   - split.
-    + exists (Basic (Rip name RAX)). split; [unfold file_decode; cbn [ins local_call extra_decode helper_form]; now rewrite H|].
+    + exists (Basic (Rip name RAX)). split.
+      { unfold file_decode. rewrite (audited_lea_excludes_extra _ _ H). cbn [ins local_call helper_form]. now rewrite H. }
       intros q n r T. rewrite file_attempted_basic in T. discriminate.
-    + intro h. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
+    + intro h. unfold file_step. rewrite (audited_lea_excludes_extra _ _ H). cbn [ins local_call helper_form is_ret].
       rewrite (audit_decode_sound rt h _ _ _ H). cbn [audit_step]. rewrite H0.
       cbn [advance_file next_pc resume_pc option_map]. stay. keep_registers IHSteps Keep End.
   - split.

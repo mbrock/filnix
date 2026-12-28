@@ -3,10 +3,9 @@
     from memory. A separate stack of trusted return targets would hide
     a compiler bug that overwrote a return address.
 
-    This model follows direct calls to fast entries. Indirect calls
-    need a checked read of the target and a way to resolve its address.
-    Generic entries also need the argument buffer convention. Global
-    getters need a contract for the linked data they read. *)
+    An indirect call reads its target before it pushes the return
+    address. If the target lies outside the file, the linker must
+    identify a runtime helper whose contract covers the call. *)
 
 From Stdlib Require Import List String ZArith Bool.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
@@ -26,11 +25,15 @@ Record addresses (rt : linkage) (code : list line) := {
     0 <= address_of pc < size_modulus S64;
   resolve : forall a pc, line_at a = Some pc <->
     (pc < List.length code)%nat /\ address_of pc = a;
+  external_at : Z -> option string;
+  external_linked : forall a name, external_at a = Some name ->
+    symbol_address rt name = Some a /\ label_pc code name = None;
   linked : forall name pc, label_pc code name = Some pc ->
     symbol_address rt name = Some (address_of pc)
 }.
 Arguments address_of {_ _} _ _.
 Arguments line_at {_ _} _ _.
+Arguments external_at {_ _} _ _.
 
 Inductive file_exit := Procedure (why : procedure_exit) | InvalidOpcode | DivisionFault.
 Inductive action := Go (pc : nat) | Halt (why : file_exit).
@@ -75,15 +78,56 @@ Definition processor_fault h l s : option (action * machine) :=
 (** The procedure audit recognizes only the frame layouts it checks.
     The file runner must also follow the registers that the allocator
     saves across calls. We decode their widths before execution. *)
-Inductive extra_opcode := PopReg (dst : gpr) | PushReg (src : gpr).
+Inductive extra_opcode :=
+| PopReg (dst : gpr)
+| PushReg (src : gpr)
+| LoadLinked (name : string) (offset : Z) (dst : gpr)
+| Payload (name : string) (dst : gpr)
+| Indirect (a : address).
 
 Definition extra_decode l :=
   match l with
   | Ins "pop" (Some "q") [OReg dst] => option_map PopReg (sized_register S64 (OReg dst))
   | Ins "push" (Some "q") [OReg src] =>
       if String.eqb src "rbp" then None else option_map PushReg (sized_register S64 (OReg src))
+  | Ins "mov" (Some z) [ORip e; OReg dst] =>
+      if String.eqb z "q" then
+        match e with
+        | ELit (LSym name) => option_map (LoadLinked name 0) (sized_register S64 (OReg dst))
+        | EAdd (ELit (LSym name)) (ELit (LInt 8)) =>
+            option_map (LoadLinked name 8) (sized_register S64 (OReg dst))
+        | _ => None
+        end
+      else None
+  | Ins "lea" (Some "q") [ORip (EAdd (ELit (LSym name)) (ELit (LInt 16))); OReg dst] =>
+      option_map (Payload name) (sized_register S64 (OReg dst))
+  | Ins "call" (Some "q") [OInd (OMem d b)] => option_map Indirect (memory_operand (OMem d b))
   | _ => None
   end.
+
+(** The procedure decoder never accepts a RIP-relative word load as
+    an ordinary move. Selection can therefore reuse its move proofs. *)
+Lemma ordinary_move_excludes_extra op suf args i :
+  (op = "mov" \/ op = "movabs") -> audit_decode (ins op suf args) = Some (Ordinary i) ->
+  extra_decode (Ins op (Some suf) args) = None.
+Proof.
+  intros Form Decode. destruct Form as [->| ->]; [|reflexivity].
+  destruct args as [|src tail]; [reflexivity|]. destruct src; try reflexivity.
+  destruct tail as [|dst rest]; [reflexivity|]. destruct dst; try reflexivity.
+  destruct rest; [|reflexivity]. destruct e as [[|]|]; discriminate Decode.
+Qed.
+
+(** The procedure decoder accepts a bare symbol but never a symbol
+    plus the payload offset. Its address computations keep their steps. *)
+Lemma audited_lea_excludes_extra args i :
+  audit_decode (ins "lea" "q" args) = Some i -> extra_decode (ins "lea" "q" args) = None.
+Proof.
+  intro Decode. destruct args as [|src tail]; [reflexivity|]. destruct src; try reflexivity.
+  destruct e; [reflexivity|]. destruct tail as [|dst [|a [|b rest]]]; try discriminate Decode.
+  destruct dst; try discriminate Decode.
+  cbn [ins audit_decode] in Decode. unfold audit_to_memory in Decode.
+  destruct (memory_operand (OMem d b)); discriminate Decode.
+Qed.
 
 Section File.
 Context {rt : linkage} {code : list line} (addrs : addresses rt code).
@@ -98,9 +142,18 @@ Proof.
   congruence.
 Qed.
 
+(** A local call needs a line to return to and room for its address.
+    Both direct and indirect calls save the same word. *)
+Definition enter_local pc dst s :=
+  let sp := wrap S64 (get_reg S64 RSP s - 8) in
+  if Nat.ltb (S pc) (List.length code) && accessible S64 sp s then
+    let saved := write_at S64 (bytes s) sp (address_of addrs (S pc)) in
+    Some (Go dst, set_reg S64 RSP sp (set_bytes saved s))
+  else None.
+
 (** A pop increments the stack pointer before assigning the destination.
     When the destination is the stack pointer itself, the saved word wins. *)
-Definition extra_step pc op s : option (action * machine) :=
+Definition extra_step h pc op s : option (action * machine) :=
   match op with
   | PopReg dst =>
       let sp := get_reg S64 RSP s in
@@ -114,18 +167,39 @@ Definition extra_step pc op s : option (action * machine) :=
         let saved := write_at S64 (bytes s) sp (get_reg S64 src s) in
         Some (Go (S pc), set_reg S64 RSP sp (set_bytes saved s))
       else None
+  | LoadLinked name d dst =>
+      match linked_word rt name d with
+      | Some p =>
+          if accessible S64 p s then
+            Some (Go (S pc), set_reg S64 dst (read_at S64 (bytes s) p) s)
+          else None
+      | None => None
+      end
+  | Payload name dst =>
+      option_map (fun header => (Go (S pc), set_reg S64 dst (header + 16) s)) (symbol_address rt name)
+  | Indirect a =>
+      let p := effective_address a s in
+      if accessible S64 p s then
+        let target := read_at S64 (bytes s) p in
+        match line_at addrs target with
+        | Some dst => enter_local pc dst s
+        | None =>
+            match external_at addrs target with
+            | Some name => advance_file code pc (procedure_step rt h (ins0 "call" [plt name]) s)
+            | None => None
+            end
+        end
+      else None
   end.
 
-Definition file_step (h : havoc) pc l s : option (action * machine) :=
+(** We unfold the direct transfer here so that selection proofs can
+    rewrite the stack check as soon as they unfold [file_step]. *)
+Definition file_step (h : havoc) (pc : nat) (l : line) (s : machine) : option (action * machine) :=
+  Eval cbv beta delta [enter_local] in
   match local_call code l with
-  | Some dst =>
-      let sp := wrap S64 (get_reg S64 RSP s - 8) in
-      if Nat.ltb (S pc) (List.length code) && accessible S64 sp s then
-        let saved := write_at S64 (bytes s) sp (address_of addrs (S pc)) in
-        Some (Go dst, set_reg S64 RSP sp (set_bytes saved s))
-      else None
+  | Some dst => enter_local pc dst s
   | None => match extra_decode l with
-    | Some op => extra_step pc op s
+    | Some op => extra_step h pc op s
     | None =>
       let r := procedure_step rt h (helper_form l) s in
       if is_ret l then
@@ -196,7 +270,7 @@ Definition file_decode code l :=
   end.
 
 Lemma extra_decoded {rt code} (addrs : addresses rt code) h pc l op s :
-  file_decode code l = Some (Extra op) -> file_step addrs h pc l s = extra_step pc op s.
+  file_decode code l = Some (Extra op) -> file_step addrs h pc l s = extra_step addrs h pc op s.
 Proof.
   unfold file_decode, file_step. destruct (local_call code l); [discriminate|].
   destruct (extra_decode l).
@@ -209,6 +283,8 @@ Qed.
     at the indexed address, even if the base alone is in bounds. *)
 Definition attempted o u :=
   match o with
+  | Extra (Indirect a) => Some (effective_address a u, 8, Syntax.Read)
+  | Extra (LoadLinked _ _ _) | Extra (Payload _ _) => None
   | Extra (PopReg _) => Some (get_reg S64 RSP u, 8, Syntax.Read)
   | Direct _ | Extra (PushReg _) => Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)
   | Basic op =>
@@ -224,7 +300,16 @@ Definition attempted o u :=
     address. The caller must justify each range separately, using the
     same linker that supplies the addresses for execution. *)
 Definition file_attempted {rt code} (addrs : addresses rt code) o u p n need : Prop :=
-  attempted o u = Some (p,n,need).
+  match o with
+  | Extra (LoadLinked name d _) => linked_word rt name d = Some p /\ n = 8 /\ need = Syntax.Read
+  | Extra (Indirect a) =>
+      let q := effective_address a u in
+      attempted o u = Some (p,n,need) \/
+      (accessible S64 q u = true /\
+       exists dst, line_at addrs (read_at S64 (bytes u) q) = Some dst /\
+         attempted (Direct dst) u = Some (p,n,need))
+  | _ => attempted o u = Some (p,n,need)
+  end.
 
 Lemma file_attempted_basic {rt code} (addrs : addresses rt code) op u p n need :
   file_attempted addrs (Basic op) u p n need <-> attempted (Basic op) u = Some (p,n,need).
@@ -266,4 +351,122 @@ Proof.
   intros D sp M. rewrite (extra_decoded addrs h pc l _ s D). cbn [extra_step].
   fold sp. rewrite M. eexists. split; [reflexivity|].
   intros q Outside. apply write_bytes_outside. exact Outside.
+Qed.
+
+(** A getter reads the two halves of a global pointer separately.
+    The linker identifies each word even when its page is unmapped. *)
+Lemma linked_load_progress {rt code} (addrs : addresses rt code) h pc l name d dst s p :
+  file_decode code l = Some (Extra (LoadLinked name d dst)) ->
+  linked_word rt name d = Some p ->
+  file_attempted addrs (Extra (LoadLinked name d dst)) s p 8 Syntax.Read /\
+  (accessible S64 p s = true ->
+   exists v, file_step addrs h pc l s = Some (Go (S pc),v) /\ bytes v = bytes s).
+Proof.
+  intros D Link. split; [exact (conj Link (conj eq_refl eq_refl))|].
+  intro M. rewrite (extra_decoded addrs h pc l _ s D). cbn [extra_step].
+  rewrite Link, M. eexists. split; reflexivity.
+Qed.
+
+(** Computing the payload address skips the header without reading it. *)
+Lemma payload_progress {rt code} (addrs : addresses rt code) h pc l name dst s header :
+  file_decode code l = Some (Extra (Payload name dst)) -> symbol_address rt name = Some header ->
+  (forall p n need, ~ file_attempted addrs (Extra (Payload name dst)) s p n need) /\
+  exists v, file_step addrs h pc l s = Some (Go (S pc),v) /\ bytes v = bytes s.
+Proof.
+  intros D Link. split; [intros p n need E; discriminate|].
+  rewrite (extra_decoded addrs h pc l _ s D). cbn [extra_step].
+  rewrite Link. eexists. split; reflexivity.
+Qed.
+
+(** The target read needs permission even if the read fails. The stack
+    write needs its own permission once the target resolves locally. *)
+Lemma indirect_read {rt code} (addrs : addresses rt code) a s :
+  file_attempted addrs (Extra (Indirect a)) s (effective_address a s) 8 Syntax.Read.
+Proof. left. reflexivity. Qed.
+
+Lemma indirect_local {rt code} (addrs : addresses rt code) h pc l a s dst :
+  file_decode code l = Some (Extra (Indirect a)) ->
+  let p := effective_address a s in
+  let sp := wrap S64 (get_reg S64 RSP s - 8) in
+  accessible S64 p s = true -> line_at addrs (read_at S64 (bytes s) p) = Some dst ->
+  file_attempted addrs (Extra (Indirect a)) s sp 8 Syntax.Write /\
+  ((S pc < List.length code)%nat -> accessible S64 sp s = true ->
+   exists v, file_step addrs h pc l s = Some (Go dst,v) /\
+     forall q, q < sp \/ sp + 8 <= q -> bytes v q = bytes s q).
+Proof.
+  intros D p sp Read Target. split.
+  - right. split; [exact Read|]. exists dst. split; [exact Target|reflexivity].
+  - intros Next Write. rewrite (extra_decoded addrs h pc l _ s D). cbn [extra_step].
+    fold p. rewrite Read, Target. unfold enter_local. fold sp.
+    rewrite (proj2 (Nat.ltb_lt _ _) Next), Write. eexists. split; [reflexivity|].
+    intros q Outside. apply write_bytes_outside. exact Outside.
+Qed.
+
+(** A helper can change memory under its own contract. An external
+    indirect call has exactly the same effect as a call by name, so
+    the proof must use that contract for any bytes it needs to keep. *)
+Lemma indirect_external {rt code} (addrs : addresses rt code) h pc l a s name :
+  file_decode code l = Some (Extra (Indirect a)) ->
+  let p := effective_address a s in
+  let target := read_at S64 (bytes s) p in
+  accessible S64 p s = true -> line_at addrs target = None -> external_at addrs target = Some name ->
+  file_step addrs h pc l s =
+    if String.eqb name "filc_optimized_access_check_fail" then Some (Halt (Procedure AccessFailure),s)
+    else option_map (fun v => (Go (S pc),v)) (call_helper rt name s).
+Proof.
+  intros D p target Read Outside Link. rewrite (extra_decoded addrs h pc l _ s D).
+  cbn [extra_step]. fold p target. rewrite Read, Outside, Link. cbn [procedure_step ins0 plt].
+  destruct (String.eqb name "filc_optimized_access_check_fail"); [reflexivity|].
+  destruct (call_helper rt name s); reflexivity.
+Qed.
+
+Lemma external_symbol {rt code} (addrs : addresses rt code) h pc name s :
+  label_pc code name = None -> name <> "filc_optimized_access_check_fail" ->
+  file_step addrs h pc (ins0 "call" [sym name]) s =
+    option_map (fun v => (Go (S pc),v)) (call_helper rt name s).
+Proof.
+  intros Outside Other. unfold file_step. cbn [ins0 sym local_call helper_form plt extra_decode is_ret].
+  rewrite Outside, (procedure_helper rt h name s Other).
+  destruct (call_helper rt name s); reflexivity.
+Qed.
+
+Local Lemma changed_word b p x q :
+  write_at S64 b p x q <> b q -> p <= q < p + 8.
+Proof.
+  unfold write_at, write_bytes. destruct (_ && _) eqn:Inside; [|now intros H].
+  intros _. apply andb_true_iff in Inside. destruct Inside as [Lo Hi].
+  split; [now apply Z.leb_le|now apply Z.ltb_lt].
+Qed.
+
+(** If a byte changes, the caller can point either to the exact write
+    that covered it or to a returning helper. The helper's contract
+    determines which bytes of the caller's memory it may change. *)
+Lemma extra_frame {rt code} (addrs : addresses rt code) h pc l op s act v q :
+  file_decode code l = Some (Extra op) -> file_step addrs h pc l s = Some (act,v) ->
+  bytes v q <> bytes s q ->
+  (exists p, file_attempted addrs (Extra op) s p 8 Syntax.Write /\ p <= q < p + 8) \/
+  (exists a name, op = Indirect a /\
+    external_at addrs (read_at S64 (bytes s) (effective_address a s)) = Some name /\
+    call_helper rt name s = Some v).
+Proof.
+  intro D. rewrite (extra_decoded addrs h pc l _ s D).
+  destruct op; cbn [extra_step].
+  - destruct (accessible _ _ _); [|discriminate]. intros E. inversion E. subst. now intros H.
+  - destruct (accessible _ _ _); [|discriminate]. intros E. inversion E. subst. intro Changed.
+    left. exists (wrap S64 (get_reg S64 RSP s - 8)). split; [reflexivity|].
+    eapply changed_word. exact Changed.
+  - destruct (linked_word _ _ _); [|discriminate]. destruct (accessible _ _ _); [|discriminate].
+    intros E. inversion E. subst. now intros H.
+  - destruct (symbol_address _ _); [|discriminate]. intros E. inversion E. subst. now intros H.
+  - destruct (accessible _ _ _) eqn:Read; [|discriminate].
+    destruct (line_at _ _) as [dst|] eqn:Target.
+    + unfold enter_local. destruct (_ && _); [|discriminate]. intros E. inversion E. subst. intro Changed.
+      left. exists (wrap S64 (get_reg S64 RSP s - 8)). split.
+      * right. split; [exact Read|]. exists dst. split; [exact Target|reflexivity].
+      * eapply changed_word. exact Changed.
+    + destruct (external_at _ _) as [name|] eqn:Link; [|discriminate].
+      cbn [procedure_step ins0 plt]. destruct (String.eqb _ _).
+      * intros E. inversion E. subst. now intros H.
+      * destruct (call_helper _ _ _) eqn:Call; [|discriminate]. intros E. inversion E. subst.
+        intros _. right. exists a, name. split; [reflexivity|]. now split.
 Qed.
