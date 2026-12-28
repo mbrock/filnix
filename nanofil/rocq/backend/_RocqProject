@@ -1131,6 +1131,7 @@ Amd64File.v
 SelectFile.v
 SelectFileExample.v
 SelectFailures.v
+SelectTotal.v
 SelectFragment.v
 SelectCopy.v
 Extract.v
