@@ -387,6 +387,25 @@ let measure index dir =
                let rejected = ref Kinds.empty in
                List.iter (selection inc blocks rejected) sites;
                assert (Kinds.is_empty !rejected = List.for_all snd sites);
+               if Kinds.elements !rejected = ["direct call"] then (
+                 (* A local symbol can still go through a weak thunk. Count only
+                    calls to the implementation, and separate void results. *)
+                 let calls = List.filter_map (function
+                   | {action0 = Instruction (_, _, _, EPlain (_, PAbi acts)); _}, false ->
+                       List.find_map (function AInvoke (t, r, _) -> Some (t, r, acts) | _ -> None) acts
+                   | _ -> None) sites in
+                 assert (calls <> []);
+                 let local_regs = List.filter_map (function
+                   | TImplementation _, Registers, acts ->
+                       Some (List.exists (function AResult (Registers, ChSlots []) -> false
+                         | AResult (Registers, _) -> true | _ -> false) acts)
+                   | _ -> None) calls in
+                 List.iter (fun _ -> inc "rejected direct calls") calls;
+                 List.iter (fun value -> inc (if value then "local register result" else "local void")) local_regs;
+                 if List.exists Fun.id local_regs then inc "callers with local result";
+                 if List.length local_regs = List.length calls then (
+                   inc "all local register ABI";
+                   if List.for_all Fun.id local_regs then inc "all local register results"));
                Some !rejected in
           local := (name,misses) :: !local
       | _ -> ()) md;
@@ -524,6 +543,10 @@ let () =
     "GIMSO modules"; "GIMSO functions"; "GIMSO no indirect modules"; "GIMSO no indirect functions"];
   print_endline "Per-function and per-site counts are not a theorem. Functions without plans have no sites.";
   List.iter row ["own items in family"; "no driver plan"];
+  print_endline "In functions blocked only by direct calls, local calls target a same-module implementation.";
+  List.iter row ["rejected direct calls"; "local register result"; "local void"];
+  print_endline "These caller counts distinguish any local result from all calls using the local register ABI, with or without void.";
+  List.iter row ["callers with local result"; "all local register ABI"; "all local register results"];
   let sites kind = row ("accepted " ^ kind); row ("excluded " ^ kind) in
   List.iter sites ["entries"; "private entries"; "returns"; "block entries"; "other jumps";
     "gotos"; "plain branches"];
