@@ -2518,6 +2518,15 @@ in
     (arg { libwacom = pkgs.hello; })
     (addMesonFlag "-Dlibwacom=false")
     (addMesonFlag "-Ddebug-gui=false")
+    # Its udev rules call its helpers by bare name, which NixOS's rules
+    # check (services.udev) accepts only for systemd's own; give their path
+    (use (old: {
+      postInstall = (old.postInstall or "") + ''
+        sed -i -E 's,(program\}\+?=")(libinput-),\1'"$out"'/lib/udev/\2,' \
+          $out/lib/udev/rules.d/*.rules
+        ! grep -E 'program\}\+?="libinput-' $out/lib/udev/rules.d/*.rules
+      '';
+    }))
   ])
 
   {
