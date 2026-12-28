@@ -1,9 +1,9 @@
 # Who remembers why the load is safe?
 
 Nanofil can remove a bounds check and still explain why the AMD64
-load has permission. We tried two ways of doing it. We checked
-individual compilations, then proved that the ordinary compiler
-always passes the checks for a small family of functions.
+load has permission. We can check one compilation, or prove that
+every compilation in a family passes the check. We now have a way
+to [combine the two in one function](#can-the-emitter-supply-the-proof).
 
 [Try changing the load](https://filnix.org/read-byte/). The most
 interesting edit reads a byte from the object header, throws the
@@ -55,6 +55,56 @@ a safe load of byte seven and its value controls a jump, we can no
 longer use the IR’s choice of branch to justify the next load.
 The safety audit checks both edges. A proof that follows just the
 IR path would have to show that the machine made the same choice.
+
+## Can the emitter supply the proof?
+
+The register allocator knows where it put the pointer. The emitter
+knows which instructions use it. We can use both facts to generate
+a certificate, a table that says what must hold before each line
+of assembly. The checker still verifies the table against the code.
+
+Our [test function](../rocq/backend/Amd64EmitExamples.v#source)
+has three blocks. The first stores 19 through a pointer. The middle
+one reads the word and stores it back. The last reads it again and
+returns. The optimizer keeps only the first bounds check.
+
+| Block | Where the proof comes from |
+| --- | --- |
+| Entry | The assembly audit establishes permission to write eight bytes. |
+| Middle | The emitter supplies rows for the load and store. A general proof shows why the checker accepts them. |
+| Exit | The audit checks the last load and the return with the facts the middle block leaves behind. |
+
+Rocq [proves the compiled function safe](../rocq/backend/Amd64EmitExamples.v#relay_safe)
+under the ordinary caller and runtime assumptions. The middle
+[block rule](../rocq/backend/Amd64EmitBlock.v#certify_goto_block)
+works for any length of sequence. Each operation must reuse a
+permission for a 64-bit load or store. The operands live in
+registers. Each load must preserve the facts the block relies on.
+The block ends in a direct jump or fallthrough that needs no moves
+between registers or stack slots.
+
+We also [made the middle block loop](../rocq/backend/Amd64EmitExamples.v#backedge_and_mutations).
+With the same facts on entry, the checker accepts the back edge.
+Moving the load one byte forward puts its last byte outside the
+checked word. Loading into the pointer register destroys the
+address needed by the store. The checker rejects both changes,
+even when we regenerate the table from the changed code.
+
+### What would let us skip the audit?
+
+The [composition theorem](../rocq/backend/Amd64EmitSafety.v#allocated_safe)
+applies to the ordinary allocated emitter. It leaves obligations
+for the entry, each block, its outgoing edges and the rest of the
+listing. The experiment discharges them for one function. The
+production compiler still uses its existing audit when requested.
+
+Our next test is to generate the rows for the first store as well.
+We want a proof that a successful check supplies exactly the
+permission the next block needs, and that failure cannot reach
+the store. Then we can vary the number of accesses, the allocation
+and the order of the blocks without writing a new table for each
+function. A useful milestone is a theorem for that whole class
+with no assumption that the checker accepts any part of the output.
 
 ## What the compiler theorem covers
 
@@ -113,10 +163,14 @@ across the jump, forcing the allocator to spill the pointer. The
 [IR executions agree](../rocq/backend/Amd64PressureIR.v#spilled_equivalent).
 We proved [safety of the emitted function](../rocq/backend/Amd64PressureCertificate.v#spilled_source_safe)
 and [where to find the pointer](../rocq/backend/Amd64PressureLocations.v#spilled_load_inputs)
-for the whole family. We also [compared the two layouts](../rocq/backend/Amd64PressureAgreement.v#spilling_preserves).
+for the whole family.
+
+We also [compared the two layouts](../rocq/backend/Amd64PressureAgreement.v#spilling_preserves).
 When both executions return, they agree on the result, the sequence
-of object accesses and every byte of object data. The
-[proof for the larger frame](../rocq/backend/Amd64PressureAgreement.v#spilled_lowering)
+of object accesses and every byte of object data. With the frame
+ready we can now
+[follow the decision to the store or failure handler](../rocq/backend/Amd64PressureEntry.v#spilled_branch).
+The [proof for the larger frame](../rocq/backend/Amd64PressureAgreement.v#spilled_lowering)
 still leaves open when the machine returns.
 
 ## Where the IR helps
@@ -164,11 +218,14 @@ We can [count every visit to the load](../rocq/backend/Amd64CursorLoopTrace.v#lo
 and relate the result to the last one. If the machine lacks permission
 for the initial store, [it never reaches the loop](../rocq/backend/Amd64CursorLoopDenied.v#loop_denied_trace).
 
-The next experiment is a call between two compiled functions.
-Can we pass a pointer, run the callee’s check, restore the caller’s
-frame and justify the next access? We want to see the saved return
-address, the changes allowed to object memory and the facts that
-survive the call. A useful negative test changes the saved lower
-word while leaving the address intact. We will measure progress on
-the [same input files](gallina-backend.md#how-much-code-does-the-checker-accept)
-as well as on examples built to exercise a particular rule.
+A call between two compiled functions needs another rule. Our
+caller passes a pointer to a setter and then reads the word back.
+Rocq proves that [no table for the ordinary checker](../rocq/backend/Amd64EmitLimits.v#no_ordinary_table)
+can get this caller past the call instruction. Supplying better
+facts cannot teach a checker how control returns.
+
+The [direct call checker](gallina-backend.md#can-a-checked-function-call-itself)
+tracks the suspended frame and the continuation. For every integer
+literal in the setter, [a returning caller reads back its low 64 bits](../rocq/backend/Amd64FipLiteralResult.v#literal_round_trip).
+We also [exhibit a run that returns](../rocq/backend/Amd64FipLiteralRun.v#compiled_literal_runs)
+for each literal in one concrete memory layout.

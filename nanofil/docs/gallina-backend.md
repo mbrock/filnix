@@ -268,14 +268,42 @@ too. A file can pass without exercising a single raw IR access.
 
 ### Can a checked function call itself?
 
-We have a [separate Rocq model](../rocq/backend/Amd64FipCompiler.v#direct_compile_sound)
-for direct calls between scalar functions in the same file. Given
-stack space for the chosen nesting depth and a poll helper that
-preserves the stack, Rocq checks the push and protects suspended
-frames. A returning callee resumes at the supplied continuation.
-The [compiled examples](../rocq/backend/Amd64FipCaller.v#both_functions_return)
-return 3 for `fib(4)` and 4 for `sum(4)`. This model runs in Rocq.
-The command-line audit still refuses these calls.
+Yes. The [scalar examples](../rocq/backend/Amd64FipCaller.v#both_functions_return)
+return 3 for `fib(4)` and 4 for `sum(4)`. The command-line checker
+also supports [direct calls with pointer arguments](../rocq/backend/Amd64CallReport.v#calls_safe)
+between functions in the same file. Try a setter and its caller.
+
+```sh
+cat > "$work/setter.c" <<'EOF'
+void set_value(long *p) { *p = 1234; }
+long read_after(long *p) { set_value(p); return *p; }
+EOF
+"$cc" --no-profile -O --audit-report --calls pp-cc-asm "$work/setter.c"
+ir=nanofil/rocq/backend/tests/audit-calls.ir
+"$backend" audit-report --calls --checks=combined "$ir"
+```
+
+The [C audit](../rocq/frontend/CAuditCalls.v#checked_source) and the
+IR audit report the stack space per call. The caller must reserve
+enough space for the nesting depth and supply the right continuation
+addresses. The poll helper must preserve the suspended frames.
+The IR example also returns a pointer. The report lists the function
+that returns its lower bound under `returns_lower`.
+
+### What if a function calls a global getter?
+
+The IR command can check a selected caller with an initialized cache.
+Here the data item has index zero and the caller has index two in
+the final module.
+
+```sh
+"$backend" audit-report --warm-getter=0,2 --checks=combined nanofil/tests/filc/check-range.ir
+```
+
+The [report](../rocq/backend/Amd64CallReport.v#inspected_getter)
+covers that entry alone. A separate [first-use proof](../rocq/backend/Amd64GetterSetupCompiler.v#compiled_initialization)
+also covers an initially empty cache under contracts for the
+runtime helpers that set it up.
 
 ## What the assembly proofs cover
 

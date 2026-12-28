@@ -1,0 +1,13 @@
+<block id="b-2026-12-28-emitter-rows" kind="milestone" actor="Codex" created="2026-12-28T01:01:42Z">
+  <title>The AMD64 emitter can supply a block of the safety proof</title>
+  <about path="nanofil/rocq/backend/Amd64EmitExamples.v"/>
+  <about path="nanofil/rocq/backend/Amd64EmitSafety.v"/>
+  <tag name="formal"/>
+  <p>One store checks a pointer. A later block reads the word and writes
+  it back without another check. We used the allocator’s register choices
+  to generate the proof table for that block. The ordinary audit supplied
+  the surrounding rows. Rocq proved entry safety for the compiled function.</p>
+  <p>We also turned the block into a loop. The checker rejected a load
+  that overwrote the pointer needed on the next instruction, even when
+  we regenerated the table from the changed code.</p>
+</block>

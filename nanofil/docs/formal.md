@@ -20,6 +20,11 @@ enforces that rule?
   [prove that the compiler emits safe code](../rocq/backend/Amd64ByteLowering.v#byte_lowering).
   We also prove which byte it reads, what it returns and when it
   traps or faults. The proof uses the audit. The compiler can skip it.
+- **The emitter can supply part of the proof.** In a
+  [three-block function](lowering.md#can-the-emitter-supply-the-proof),
+  a general rule covers the middle block’s loads and stores.
+  The assembly audit checks the surrounding code. Proving that
+  every validated function compiles to safe assembly remains open.
 - **The IR can explain a missing check.** The optional
   [IR hints](lowering.md#where-the-ir-helps) let the backend carry
   the validator’s reasoning through register allocation. The checker
@@ -227,13 +232,22 @@ by dterm-rocq:
 | small-step `step : genv -> config -> step_result`, and `step_rel` | `interp:run/5` | fuel-indexed; `step_rel` takes any fresh base where `step` asks for one | [config](../rocq/theories/core/Semantics.v#config), [step](../rocq/theories/core/Semantics.v#step), [step_rel](../rocq/theories/core/Semantics.v#step_rel) |
 | `valid : module -> option bool` | `ir:valid_module/1` | computable, reflection-ready; mirrors the coverage and evidence rules, data and aliases; `None` when a function is outside the subset | [valid](../rocq/theories/core/Validate.v#valid), [valid_func](../rocq/theories/core/Validate.v#valid_func), [valid_data](../rocq/theories/core/Validate.v#valid_data), [valid_alias](../rocq/theories/core/Validate.v#valid_alias) |
 
-The [outcomes](../rocq/theories/core/Semantics.v#outcome) are the
-interpreter's: `Ret x`, `Trap why`, `UB why`, `Unchecked why` and
-`OutOfFuel` for `ret(V)`, `trap(Reason)`, `ub(Reason)`,
-`unchecked(Reason)` and `out_of_fuel`. [rocq.md](rocq.md) records the
-decisions below as they were made.
+The test harness translates Rocq’s [outcomes](../rocq/theories/core/Semantics.v#outcome)
+into the terms that the Prolog interpreter uses.
 
-Design decisions to make early and write down:
+| Outcome | Rocq | Prolog |
+| --- | --- | --- |
+| The function returned a value. | `Ret x` | `ret(V)` |
+| The function returned a tuple. | `Rets xs` | `rets(Xs)` |
+| The function returned without a value. | `RetVoid` | `ret` |
+| A data function returned words. | `RetData xs` | `data(Xs)` |
+| The program executed `unreachable`. | `Unreachable` | `unreachable` |
+| The program trapped. | `Trap why` | `trap(Reason)` |
+| The program reached undefined behavior. | `UB why` | `ub(Reason)` |
+| An access lacked permission. | `Unchecked why` | `unchecked(Reason)` |
+| The interpreter ran out of steps. | `OutOfFuel` | `out_of_fuel` |
+
+The [Rocq notes](rocq.md) record the design decisions as we made them.
 
 - **Small-step with an explicit configuration, not interaction trees.**
   ITrees buy compositionality the core subset does not need yet, and
@@ -338,16 +352,15 @@ Proof plan, in the order the dependencies run:
   [Persistence.v](../rocq/theories/soundness/Persistence.v); where the runtime
   acts was a hypothesis there until every runtime was shown to meet it
   ([rocq.md](rocq.md), "The evidence invariant over runs").
-- **Each reuse rule as a corollary.** `renew` (bounds persist, flags
-  retested), `renew_hull(Lo, Hi, Rights, Align)` (interval hull),
-  `half_check(Bound, Lo, Hi, Rights, Align)` (one bound persists),
-  `renew_if(Lo, Hi, Rights, Align)` after `span_test(Lo, Hi)` (guard
-  arithmetic through flight chains), `check_limit(Lo, Hi, Rights, Align)`
-  (snapshot stability), `check_ahead(Lo, Hi, Rights, Align, AHi)` (every
-  path reaches an access that needs the bytes first). Each has the side
-  conditions ir.pl already states (single definitions, constant distance
-  through one base, no setjmp) and those become the lemma's hypotheses
-  verbatim.
+- **Each reuse rule has its own proof.** The hypotheses come from
+  conditions in `ir.pl`, such as single definitions, constant distance
+  from one base and the absence of `setjmp`. The `renew` rule keeps
+  the bounds and retests flags. The `renew_hull` rule combines
+  intervals, and `half_check` keeps one bound.
+  The proof of `renew_if` follows the arithmetic from a `span_test`
+  through flight chains. The proof of `check_limit` relies on a
+  stable snapshot. For `check_ahead`, every path must reach an
+  access that needs the bytes first.
 - **Assembly.** Progress plus preservation over the step relation, with
   the validator's facts as the invariant.
 
@@ -856,8 +869,9 @@ In the order the campaigns need them.
   nanofil treats as sources, not oracles.
 - **The Power of Prolog** (Triska). The style nanofil keeps on the
   Prolog side.
-- **nanofil's own docs**: [campaign.md](campaign.md),
-  [pizlonation.md](pizlonation.md), [lifetime.md](lifetime.md),
-  [m7.md](m7.md), [forward.md](forward.md), [half.md](half.md),
-  [bounds.md](bounds.md), [schedule.md](schedule.md). The side
-  conditions in these are Campaign 3's lemma hypotheses.
+- **Nanofil’s compiler notes** describe the side conditions that
+  become hypotheses in Campaign 3. Start with the [campaign](campaign.md),
+  [instrumentation](pizlonation.md), [lifetimes](lifetime.md) and
+  [check reuse](m7.md).
+- **The optimization notes** cover [forward facts](forward.md),
+  [half checks](half.md), [bounds](bounds.md) and [scheduling](schedule.md).
