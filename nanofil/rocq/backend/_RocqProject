@@ -1163,6 +1163,7 @@ SelectDriver.v
 SelectTyped.v
 SelectDriverExample.v
 SelectRetained.v
+SelectPoll.v
 SelectScalar.v
 SelectInv.v
 SelectFamilies.v
