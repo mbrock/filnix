@@ -780,4 +780,7 @@ Amd64MovesAllocate.v
 Amd64MovesCode.v
 Amd64EmitWordStep.v
 Amd64EmitWordRun.v
+Amd64EmitBuffer.v
+Amd64MovesSupport.v
+Amd64MovesCertificate.v
 Extract.v
