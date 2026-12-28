@@ -4391,6 +4391,16 @@ in
     trash-cli = for pkgs.trash-cli [ (arg { inherit (final) python3Packages; }) ];
   }
 
+  {
+    corosync = for pkgs.corosync [
+      # Cross-compiling, autoconf cannot run its malloc(0) test and asks for
+      # rpl_malloc and rpl_realloc, which corosync does not provide. glibc's
+      # are fine.
+      (configure "ac_cv_func_malloc_0_nonnull=yes")
+      (configure "ac_cv_func_realloc_0_nonnull=yes")
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
