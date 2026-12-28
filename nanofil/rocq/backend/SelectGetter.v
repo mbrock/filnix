@@ -1,0 +1,326 @@
+(** A data [[getter]] can return a pointer while its cache is still
+    empty. A recursive visit leaves publication to the outermost
+    initializer. Only the thread that started initialization calls
+    the matching end helper. *)
+
+From Stdlib Require Import List String ZArith Lia Relations.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Asm Layout Emit EmitData Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache
+  Amd64GetterCold Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard
+  Located LocatedAllocation Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile
+  SelectFragment SelectReturn SelectCall SelectDriver SelectStack.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+(** The branch after begin tests only the low bit. In particular,
+    a nonzero even return value still skips the end helper. *)
+Lemma owner_branch v : init_completed v = false <-> owner v.
+Proof.
+  unfold init_completed, owner. rewrite Z.eqb_neq.
+  change (Z.land (get_reg S8 RAX v) 1) with (Z.land (get_reg S8 RAX v) (Z.ones 1)).
+  rewrite Z.land_ones by lia.
+  change (get_reg S8 RAX v mod 2 <> 0 <-> get_reg S8 RAX v mod 2 = 1).
+  pose proof (Z.mod_pos_bound (get_reg S8 RAX v) 2 ltac:(lia)). lia.
+Qed.
+
+(** The begin call either leaves the generation alone or puts this
+    getter at its head. With no enclosing initializer the first case
+    can only return an already published pair. *)
+Theorem begin_branch w rt v t : honest w rt -> valid_call w begin_name v ->
+  call_helper rt begin_name v = Some t ->
+  let thread := reg64_at v RDI in let g := lock_state w (bytes v) thread in
+  let next := lock_state w (bytes t) thread in let pair := begin_pair v in
+  if init_completed t then next = g /\ (published t pair \/ In pair (pending g)) /\
+    (active g = [] -> published t pair)
+  else next = Generation (pair :: active g) (pair :: pending g).
+Proof.
+  intros H Valid Call thread g next pair.
+  destruct (start_ok _ _ H v t Valid Call) as (_ & Start & _).
+  change (started v t g next) in Start. destruct (init_completed t) eqn:Skip.
+  - assert (No : ~ owner t) by (rewrite <- owner_branch; congruence).
+    destruct (nonowner _ _ _ _ Start No) as [Same Cases]. split; [exact Same|]. split; [exact Cases|].
+    intros Empty. destruct Cases as [Hit|Pending]; [exact Hit|].
+    destruct Start as [(_ & _ & Clear & _) _]. rewrite Clear in Pending by assumption. contradiction.
+  - apply owner_branch in Skip. destruct Start as (_ & _ & [[_ [_ Eq]]|[No _]]); [exact Eq|contradiction].
+Qed.
+
+(** Relocation may add more pending getters but it cannot pop the
+    initializer that requested it. The final end publishes all those
+    pairs together. An inner end publishes none of them. *)
+Theorem end_branch w rt v t pair rest : honest w rt -> valid_call w end_name v ->
+  call_helper rt end_name v = Some t ->
+  let thread := reg64_at v RDI in let g := lock_state w (bytes v) thread in
+  let next := lock_state w (bytes t) thread in
+  active g = pair :: rest ->
+  match rest with
+  | [] => next = released /\ published t pair /\ Forall (published t) (pending g)
+  | _ :: _ => next = Generation rest (pending g) /\ cache_pair t pair 0
+  end.
+Proof.
+  intros H Valid Call thread g next Stack.
+  destruct (end_ok _ _ H v t Valid Call) as (_ & Finish & _).
+  change (ended v t g next) in Finish.
+  destruct Finish as ((_ & Included & _) & Coherent & head & tail & Eq & Done).
+  assert (Member : In pair (pending g)) by (apply Included; rewrite Stack; now left).
+  rewrite Stack in Eq. injection Eq as A B. subst head tail. destruct rest.
+  - destruct Done as [Same All]. split; [exact Same|]. split; [|exact All]. now apply Forall_forall with (x:=pair) in All.
+  - split; [exact Done|]. rewrite Done in Coherent. destruct Coherent as (_ & _ & _ & Empty).
+    apply Forall_forall with (x:=pair) in Empty; [exact (proj1 Empty)|exact Member].
+Qed.
+
+(** A publication may enlarge the footprint. All active and suspended
+    demands survive because the old set is included in the new one. *)
+Theorem publication w md c l K ro arrays v t name :
+  retained_on w md c l v K ro arrays -> borrowed_storage w c name v t ->
+  (name = end_name \/ name = "filc_execute_constant_relocations") ->
+  represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->
+  exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
+    (forall b, K b -> K' b /\ ro' b = ro b) /\ retained_on w md c l t K' ro' arrays'.
+Proof.
+  intros [Hist Locks Apart Old Data Need] (_ & _ & Preserve & _ & Effect) Kind Next Private.
+  destruct (Preserve Locks Apart) as [Locks' Apart'].
+  assert (Publish : (String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool = true)
+    by (destruct Kind as [->| ->]; reflexivity).
+  unfold cache_effect in Effect. rewrite Publish in Effect.
+  destruct (Effect _ _ _ _ Hist Next Data Private) as (K' & ro' & arrays' & More & Data' & New).
+  exists K',ro',arrays'. split; [exact More|]. constructor; try assumption.
+  intros fr Member n p Live Read. specialize (Need fr Member n p Live Read).
+  unfold consumed in Need |- *. destruct (ptr_cap p); try exact I.
+  all: destruct Need as (obj & Found & Kept); exists obj; split; [exact Found|exact (proj1 (More _ Kept))].
+Qed.
+
+(** ## The cache hit
+
+    The runtime and the IR agree through the address of the object
+    header. Both local calls and calls through the linkage table read
+    the same two words when they resolve to this file. *)
+
+Theorem data_addresses md rt ge w c n lk align items linkage flags :
+  environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
+  In (IData n lk align items) md -> linkage_flags lk = Some (linkage,flags) ->
+  exists g, data_cache w n = Some (g,has_readonly flags) /\
+    lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (payload_base g) (has_readonly flags))).
+Proof.
+  intros Env H Ready Member Flags.
+  destruct (proj1 (proj1 (initial_data _ _ _ Ready)) _ _ _ _ _ _ Member Flags) as [g Entry].
+  destruct (linked_data _ _ H _ _ _ Entry) as (_ & _ & Address & _).
+  exists g. split; [exact Entry|].
+  pose proof (linked_global _ _ _ Env _ _ _ _ _ _ _ Member Flags Address) as Global.
+  now replace (payload_base g - 16 + 16) with (payload_base g) in Global by lia.
+Qed.
+
+Lemma warm_hit w md rt c l v K ro arrays n g flag align items :
+  let d := LocalData (name_text n) flag align items in let b := payload_base g in
+  honest w rt -> retained_on w md c l v K ro arrays -> data_cache w n = Some (g,flag) ->
+  word_at v (address g) <> 0 -> word_at v (address g+8) <> 0 ->
+  warm_cache d rt (address g) b v /\ K b /\ native_root (lc_mem l) ro b (object_cap b flag).
+Proof.
+  intros d b H State Entry Left Right.
+  destruct (data_at _ _ _ _ _ _ _ _ State _ _ _ Entry) as (M & N & Hit).
+  destruct (Hit Left Right) as (A & B & Keep & RO & obj & Found & _).
+  destruct (linked_data _ _ H _ _ _ Entry) as (_ & Link & Object & Range).
+  unfold linked_word in Link. destruct (symbol_address _ _) as [gp|] eqn:Addr; [|discriminate].
+  destruct (_ && _)%bool eqn:Bounds; [|discriminate]. injection Link as E.
+  assert (Same : gp = address g) by lia. subst gp. rewrite !Bool.andb_true_iff, !Z.leb_le in Bounds.
+  split; [constructor; try assumption; lia|]. split; [exact Keep|]. rewrite <- RO. now apply RegionRoot with obj.
+Qed.
+
+Section Warm.
+Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
+  (post : option target -> lconfig -> machine -> Prop) (l : lconfig).
+
+Local Lemma load_word d off dst pc op suf args u p tail :
+  let line := Ins op suf args in
+  file_decode code line = Some (Extra (LoadLinked (local_cache d) off dst)) ->
+  (off = 0 \/ off = 8) -> linked_word rt (local_cache d) off = Some p -> accessible S64 p u = true ->
+  (exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
+    Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list) ->
+  fragment a c ge lo post tail (S pc) l (set_reg S64 dst (word_at u p) u) ->
+  fragment a c ge lo post (line::tail) pc l u.
+Proof.
+  intros line Decode Offset Link Map (before & after & Defined) Next. split.
+  - eexists. split; [exact Decode|]. intros x n need (At & -> & ->). right. left.
+    split; [reflexivity|]. split; [reflexivity|]. exists (local_symbol d), off, before, after. auto.
+  - intro h. rewrite (extra_decoded a h pc _ _ u Decode).
+    cbn [extra_step]. rewrite Link, Map. exists l. split; [apply rt_refl|left; auto].
+Qed.
+
+Local Lemma register_line pc op suf args tail u (next : havoc -> machine) i :
+  let line := Ins op suf args in file_decode code line = Some (Basic i) ->
+  is_ret line = false -> attempted (Basic i) u = None ->
+  (forall h, procedure_step rt h (helper_form line) u = Some (Continue None,next h)) ->
+  (forall h, fragment a c ge lo post tail (S pc) l (next h)) ->
+  fragment a c ge lo post (line::tail) pc l u.
+Proof.
+  intros line Decode Ret No Step Next. split.
+  - exists (Basic i). split; [exact Decode|]. intros p n r Touch. rewrite file_attempted_basic, No in Touch. discriminate.
+  - intro h. unfold file_decode in Decode. destruct (local_call code line) eqn:Local; [discriminate|].
+    destruct (extra_decode line) eqn:Extra; [discriminate|]. unfold line in *.
+    rewrite ordinary_step; try assumption; rewrite Step; [|discriminate].
+    exists l. split; [apply rt_refl|]. left. split; [reflexivity|apply Next].
+Qed.
+
+(** Neither conditional jump transfers control on a hit. The six
+    lines leave the return address untouched. The continuation decides
+    whether that address leads back into the file. *)
+Theorem warm_getter d gp base u pc tail w md K ro arrays :
+  SelectRuntime.ready w md c -> retained_on w md c l u K ro arrays -> warm_cache d rt gp base u ->
+  (exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
+    Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list) ->
+  (forall t, retained_on w md c l t K ro arrays -> bytes t = bytes u -> mapped t = mapped u ->
+    reg64_at t RAX = base -> reg64_at t RDX = base ->
+    (forall r, r <> RAX -> r <> RDX -> reg64_at t r = reg64_at u r) ->
+    fragment a c ge lo post tail (pc+6)%nat l t) ->
+  fragment a c ge lo post (firstn 6 (warm_lines d) ++ tail)%list pc l u.
+Proof.
+  intros Ready State Warm Defined Next.
+  pose proof (proj2 (warm_value _ _ _ _ _ Warm)) as Nonzero.
+  pose proof Warm as [Addr Obj Bounds _ Left Right A B].
+  assert (Link : forall off, off = 0 \/ off = 8 -> linked_word rt (local_cache d) off = Some (gp + off)).
+  { intros off Offset. unfold linked_word. rewrite Addr.
+    assert (Check : ((0 <=? gp) && (0 <=? off) && (gp + off + 8 <=? size_modulus S64))%bool = true)
+      by (rewrite !Bool.andb_true_iff, !Z.leb_le; lia). now rewrite Check. }
+  pose proof (Link 0 (or_introl eq_refl)) as First. rewrite Z.add_0_r in First.
+  unfold warm_lines. eapply load_word with (d:=d) (off:=0) (dst:=RAX); [reflexivity|now left|exact First|exact Left|exact Defined|].
+  unfold word_at. rewrite A. eapply load_word with (d:=d) (off:=8) (dst:=RDX);
+    [reflexivity|now right|exact (Link 8 (or_intror eq_refl))|exact Right|exact Defined|].
+  change (word_at (set_reg S64 RAX base u) (gp+8)) with (read_at S64 (bytes u) (gp+8)). rewrite B.
+  eapply register_line with (next:=cache_test base (Amd64GetterCache.cache_pair base u));
+    [reflexivity|reflexivity|reflexivity|intro h; exact (cache_test_address _ _ _ _ _ h Warm)|].
+  intro first. set (v := cache_test base (Amd64GetterCache.cache_pair base u) first).
+  eapply register_line with (next:=fun _ => v);
+    [reflexivity|reflexivity|reflexivity|intro h; exact (cache_nonzero rt base _ h first (local_slow d) Nonzero)|].
+  intros _. eapply register_line with (next:=cache_test base v);
+    [reflexivity|reflexivity|reflexivity|intro h; exact (cache_test_lower _ _ _ _ _ h first Warm)|].
+  intro second. eapply register_line with (next:=fun _ => cache_test base v second);
+    [reflexivity|reflexivity|reflexivity|intro h; exact (cache_nonzero rt base v h second (local_slow d) Nonzero)|].
+  intros _. replace (S (S (S (S (S (S pc)))))) with (pc+6)%nat by lia. apply Next.
+  - eapply retained_change; [exact Ready|exact State|reflexivity|intros x _; split; reflexivity].
+  - reflexivity.
+  - reflexivity.
+  - unfold reg64_at, v, cache_test, Amd64GetterCache.cache_pair.
+    rewrite !get_reg_set_flags, get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity.
+    exact (proj1 (warm_value _ _ _ _ _ Warm)).
+  - unfold reg64_at, v, cache_test, Amd64GetterCache.cache_pair.
+    rewrite !get_reg_set_flags, get_set_reg_same by reflexivity. exact (proj1 (warm_value _ _ _ _ _ Warm)).
+  - intros r X Y. unfold reg64_at, v, cache_test, Amd64GetterCache.cache_pair.
+    now rewrite !get_reg_set_flags, !get_set_reg_other by assumption.
+Qed.
+End Warm.
+
+(** A getter is not an IR call. The return address leads back into
+    the same instruction, before the caller stores the two words.
+    A PLT reference can take this path only if the file defines it. *)
+Theorem getter_call {rt code} (a : addresses rt code) c ge lo hs cut rep result l pc name dst u target :
+  let s := call_machine c in let resume := S pc in let v := push_address u (address_of a resume) in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  (target = sym name \/ target = plt name) -> nth_error code pc = Some (ins0 "call" [target]) ->
+  label_pc code name = Some dst -> (resume < List.length code)%nat -> amd64_reaches a c pc u ->
+  8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 -> accessible S64 (stack u - 8) u = true ->
+  (amd64_reaches a c dst v -> caller_pc v = address_of a resume -> run (cut dst) l dst v) ->
+  run false l pc u.
+Proof.
+  intros s resume v run Target Here Label Bound Reach Range Low Map Next.
+  assert (Local : local_call code (ins0 "call" [target]) = Some dst) by (destruct Target as [->| ->]; exact Label).
+  assert (SP : wrap S64 (stack u - 8) = stack u - 8).
+  { apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
+  eapply line_rule; [exact Here| |].
+  - exists (Direct dst). split; [unfold file_decode; unfold ins0 in Local; rewrite Local; reflexivity|].
+    intros p n r Touch. rewrite file_attempted_direct in Touch.
+    change (Some (wrap S64 (stack u - 8),8,Write) = Some (p,n,r)) in Touch.
+    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. intuition lia.
+  - intro h. assert (Go : file_step a h pc (ins0 "call" [target]) u = Some (Go dst,v)).
+    { unfold file_step. rewrite Local. fold (stack u). unfold resume in Bound. apply Nat.ltb_lt in Bound.
+      unfold v, push_address. rewrite Bound, SP, Map. reflexivity. }
+    unfold ins0 in Go. rewrite Go. exists l. split; [apply rt_refl|]. apply Next; [eapply reaches_step; eassumption|now apply saved_address].
+Qed.
+
+(** Every ordinary data definition emits the cache reservation and
+    the warm path together, even when the cold path has relocations. *)
+Lemma getter_emission n lk align items linkage flags : linkage_flags lk = Some (linkage,flags) ->
+  let d := LocalData (name_text n) (has_readonly flags) align items in
+  exists pre middle tail, data_object n lk align items =
+    (pre ++ [section_line SBss; p2align 4; label (local_cache d); zero 16] ++ middle ++
+      label (local_getter d) :: warm_lines d ++ tail)%list.
+Proof.
+  intros Flags d. unfold data_object. rewrite Flags. destruct (payload_items _ _ _) as [[payload size] entries].
+  repeat rewrite app_assoc.
+  match goal with
+  | |- exists _ _ _, (((((((?pre ++ _) ++ ?aux) ++ ?text) ++ ?globals) ++ ?body) ++ ?relocs) ++ ?last)%list = _ =>
+    exists pre, (aux ++ text ++ globals ++ firstn 1 body)%list, (skipn 9 body ++ relocs ++ last)%list
+  end. repeat rewrite <- app_assoc. reflexivity.
+Qed.
+
+(** The caller receives the global and its lower in RAX and RDX.
+    The only write was the return address below its stack pointer.
+    No frame root is needed because a hit never calls the runtime. *)
+Theorem fam_getter {rt code} (a : addresses rt code) c ge lo hs cut rep l pc dst u target
+    w md K ro arrays n lk align items linkage flags :
+  let s := call_machine c in let d := LocalData (name_text n) (has_readonly flags) align items in
+  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
+  In (IData n lk align items) md -> linkage_flags lk = Some (linkage,flags) ->
+  retained_on w md c l u K ro arrays -> backed c u -> amd64_reaches a c pc u ->
+  (target = sym (local_getter d) \/ target = plt (local_getter d)) ->
+  nth_error code pc = Some (ins0 "call" [target]) -> label_pc code (local_getter d) = Some dst ->
+  (S pc < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
+  accessible S64 (stack u - 8) u = true -> placed_at code dst (warm_lines d) ->
+  (forall j, (dst <= j < dst + 7)%nat -> cut j = false) ->
+  (exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
+    Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list) ->
+  (forall g, data_cache w n = Some (g,has_readonly flags) -> word_at u (address g) <> 0 /\ word_at u (address g+8) <> 0) ->
+  (forall v b, lookup n (ge_globals ge) = Some (mkPtr b (object_cap b (has_readonly flags))) ->
+    K b -> native_root (lc_mem l) ro b (object_cap b (has_readonly flags)) ->
+    retained_on w md c l v K ro arrays -> backed c v -> stack v = stack u ->
+    reg64_at v RAX = b -> reg64_at v RDX = b ->
+    (forall x, stack u <= x -> bytes v x = bytes u x) ->
+    (forall r, r <> RAX -> r <> RDX -> r <> RSP -> reg64_at v r = reg64_at u r) ->
+    run (cut (S pc)) l (S pc) v) -> run false l pc u.
+Proof.
+  intros s d run Env H Ready Member Flags State Back Reach Target Here Label Bound Range Low Map Placed Interior Defined Hit Next.
+  destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Global).
+  destruct (Hit g Entry) as [Left Right].
+  destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H State Entry Left Right) as (Warm & Kept & Root).
+  set (b := payload_base g). set (v := push_address u (address_of a (S pc))).
+  assert (SP : stack v = stack u - 8) by (apply pushed_stack; lia).
+  assert (Written : forall x, x < stack u - 8 \/ stack u <= x -> bytes v x = bytes u x).
+  { intros x Outside. unfold v, push_address. rewrite wrap_small.
+    - apply write_bytes_outside. change (x < stack u - 8 \/ stack u - 8 + 8 <= x). lia.
+    - pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
+  assert (Private : private_change s u v).
+  { intros x Outside. split; [apply Written; lia|reflexivity]. }
+  assert (Warm' : warm_cache d rt (address g) b v).
+  { eapply warm_stable; [exact Warm|reflexivity|]. intros x R. apply Written.
+    pose proof (proj2 (proj2 (proj1 (initial_data _ _ _ Ready)) _ _ _ Entry x R)) as Apart.
+    unfold reserved in Apart. fold s in Apart. lia. }
+  eapply (getter_call a c ge lo hs cut rep FileCall.result l pc _ dst u target Target Here Label Bound Reach Range Low Map).
+  intros _ Word. rewrite Interior by lia.
+  set (post := fun dst' l' t => dst' = Some (Resume (S pc)) /\ l' = l /\ run (cut (S pc)) l (S pc) t).
+  eapply (placed_continuation FileCall.owned FileCall.result a hs c ge lo cut rep post (dst+7)%nat l
+    _ (warm_lines d) dst l v); [apply rt_refl|exact Placed|reflexivity|intros; apply Interior; lia|].
+  assert (Keep : retained_on w md c l v K ro arrays) by (eapply retained_change; [exact Ready|exact State|reflexivity|exact Private]).
+  eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Keep Warm' Defined).
+  intros t Ret Bytes Maps X Y Regs.
+  assert (Stack : stack t = stack v) by (apply (Regs RSP); discriminate).
+  eapply return_inside with (entry:=t) (resume:=S pc) (next:=l).
+  - exact Bound.
+  - unfold caller_pc. rewrite Bytes, Stack. exact Word.
+  - unfold accessible. rewrite Stack, SP, Maps. exact Map.
+  - reflexivity.
+  - rewrite Stack. fold s. lia.
+  - apply rt_refl.
+  - split; [reflexivity|]. split; [reflexivity|].
+    apply (Next _ b Global Kept Root).
+    + eapply retained_change; [exact Ready|exact Ret|reflexivity|intros x _; split; reflexivity].
+    + change (backed c t). unfold backed. rewrite Maps. exact Back.
+    + unfold stack at 1. rewrite get_set_reg_same by reflexivity. rewrite Stack, SP, Z.sub_add. apply wrap_small, get_reg_range.
+    + unfold reg64_at. rewrite get_set_reg_other by discriminate. exact X.
+    + unfold reg64_at. rewrite get_set_reg_other by discriminate. exact Y.
+    + intros x R. change (bytes t x = bytes u x). rewrite Bytes. apply Written. now right.
+    + intros r A D P. unfold reg64_at in Regs |- *.
+      rewrite get_set_reg_other by assumption. rewrite (Regs r A D).
+      unfold v, push_address, reg64_at. rewrite get_set_reg_other by assumption. reflexivity.
+  Unshelve. intros dst' l' t j _ (-> & -> & ResumeAt) Eq. change (j = S pc) in Eq. now subst j.
+Qed.

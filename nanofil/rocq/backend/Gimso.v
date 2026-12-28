@@ -14,8 +14,9 @@
     The processor runs the whole assembly file. A direct call to a
     compiled fast entry saves the return address on the stack, and
     the callee returns to the address it reads back. The model uses
-    contracts for runtime helpers. It still lacks steps for indirect
-    calls, generic entries and global [[getter|getters]]. *)
+    contracts for runtime helpers. Selection handles a data [[getter]]
+    when both cache words are present. It still needs proofs for cold
+    getters, indirect calls and generic entries. *)
 
 From Stdlib Require Import List ZArith Relations PeanoNat.
 From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Flow
