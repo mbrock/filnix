@@ -1049,4 +1049,6 @@ Amd64WordProduce.v
 Amd64WordExamples.v
 Amd64WordModule.v
 Amd64EmitScope.v
+Amd64EmitReads.v
+Amd64EmitSupply.v
 Extract.v
