@@ -654,4 +654,15 @@ Amd64GetterLeaf.v
 Amd64GetterCall.v
 Amd64KnownBranch.v
 Amd64KnownBranchExamples.v
+Amd64FipRoots.v
+Amd64FipProfiles.v
+Amd64FipPositions.v
+Amd64FipNested.v
+Amd64FipProtection.v
+Amd64FipDirectory.v
+Amd64FipChecked.v
+Amd64FipArguments.v
+Amd64FipStride.v
+Amd64FipPairs.v
+Amd64FipRefusals.v
 Extract.v

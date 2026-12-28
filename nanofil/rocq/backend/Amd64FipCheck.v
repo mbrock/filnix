@@ -111,26 +111,111 @@ Proof. destruct dst; [apply marked_label|reflexivity]. Qed.
 
 (** ## Reading a certificate
 
-    A table entry records the facts for a visit to a line.
-    We recover the permissions for that line and every
-    possible successor, whether or not a step succeeds. *)
+    Different procedures can use different facts for each
+    line. All of them check the same control edges. A direct
+    call has a single continuation after the callee returns.
+    We read its name from the original instruction. *)
+
+Section Paths.
+Context {A : Type}.
+Variable file : assembly.
+Variable root : string.
+Variable start : A.
+Variable weak : A -> A -> bool.
+Variable step : nat -> A -> opcode -> option A.
+Variable tab : list (option A).
+
+(** A visit identifies the exact row of the table as
+    well as the facts checked there. A client can check
+    extra conditions on selected rows, such as the ones
+    containing a return. *)
+
+Definition path_row pc k :=
+  nth_error tab pc = Some (Some k) /\
+  certified_line (rows file) weak step tab pc k = true.
+
+Definition path_to k pc :=
+  exists post, weak k post = true /\ path_row pc post.
+
+Variable accepted : check_control (rows file) root start weak step tab = true.
+
+Lemma path_next k target next :
+  checked_edge weak tab k target = true -> target = Some next -> path_to k next.
+Proof.
+  intros Edge ->. destruct (edge_accepted _ _ _ _ Edge) as (post & At & Weaker).
+  exists post. split; [exact Weaker|]. split; [exact At|]. exact (certified_at _ _ _ _ _ _ _ _ accepted At).
+Qed.
+
+Lemma path_entry pc :
+  label_pc (code file) root = Some pc -> path_to start pc.
+Proof.
+  intros Entry. pose proof accepted as Control.
+  unfold check_control in Control. rewrite !andb_true_iff in Control.
+  eapply path_next; [exact (proj2 (proj1 Control))|].
+  unfold rows. now rewrite marked_label.
+Qed.
+
+Lemma path_label pc k name :
+  path_row pc k -> nth_error (code file) pc = Some (Label (LSym name)) ->
+  path_to k (S pc).
+Proof.
+  intros [_ Proof] At. apply (path_next _ (Some (S pc))); [|reflexivity].
+  eapply certified_label; [exact Proof|]. unfold rows. rewrite nth_error_map, At. reflexivity.
+Qed.
+
+Lemma path_call pc k l name :
+  path_row pc k -> nth_error (code file) pc = Some l -> direct_target l = Some name ->
+  exists post, step pc k (Invoke "direct.call") = Some post /\ path_to post (S pc).
+Proof.
+  intros [_ Proof] At Direct.
+  assert (Mark : nth_error (rows file) pc = Some marker).
+  { unfold rows. rewrite nth_error_map, At. cbn [option_map]. unfold marked. now rewrite Direct. }
+  destruct (certified_instruction _ _ _ _ _ _ _ _ _ Proof Mark)
+    as (op & post & Decode & Accepted & Edges).
+  change (Some (Invoke "direct.call") = Some op) in Decode. injection Decode as <-.
+  exists post. split; [exact Accepted|].
+  eapply path_next; [exact (Edges None (or_introl eq_refl))|reflexivity].
+Qed.
+
+Lemma path_instruction pc k name suffix args :
+  path_row pc k -> nth_error (code file) pc = Some (Ins name suffix args) ->
+  direct_target (Ins name suffix args) = None ->
+  exists op post,
+    audit_decode (Ins name suffix args) = Some op /\
+    step pc k op = Some post /\
+    forall dst next, In dst (successors op) -> next_pc (code file) pc dst = Some next ->
+      path_to post next.
+Proof.
+  intros [_ Proof] At Ordinary.
+  assert (Mark : nth_error (rows file) pc = Some (Ins name suffix args)).
+  { unfold rows. rewrite nth_error_map, At. cbn [option_map]. unfold marked. now rewrite Ordinary. }
+  destruct (certified_instruction _ _ _ _ _ _ _ _ _ Proof Mark)
+    as (op & post & Decode & Accepted & Edges).
+  exists op,post. split; [exact Decode|]. split; [exact Accepted|].
+  intros dst next Allowed Next.
+  eapply path_next; [exact (Edges _ Allowed)|]. now rewrite marked_next.
+Qed.
+End Paths.
+
+(** ## Scalar procedures
+
+    Here each row describes register and stack contents.
+    The scalar call rule drops the volatile registers and
+    every checked span. *)
 
 Definition verified rounds file proc pc k :=
-  certified_line (rows file) weaker (transfer file proc) (table rounds file proc) pc k = true.
+  path_row file weaker (transfer file proc) (table rounds file proc) pc k.
 
 Definition extends_to rounds file proc k next :=
-  exists post, weaker k post = true /\ verified rounds file proc next post.
+  path_to file weaker (transfer file proc) (table rounds file proc) k next.
 
 Lemma checked_next rounds limit file proc k target next :
   checked_file rounds limit file = true -> In proc (catalogue file) ->
   checked_edge weaker (table rounds file proc) k target = true ->
   target = Some next -> extends_to rounds file proc k next.
 Proof.
-  intros Checked Present Edge ->.
-  destruct (edge_accepted _ _ _ _ Edge) as (post & At & Weaker).
-  exists post. split; [exact Weaker|].
-  destruct (checked_frame _ _ _ _ Checked Present) as (_ & _ & Control).
-  exact (certified_at _ _ _ _ _ _ _ _ Control At).
+  intros Checked Present. destruct (checked_frame _ _ _ _ Checked Present) as (_ & _ & Control).
+  exact (path_next _ _ _ _ _ _ Control k target next).
 Qed.
 
 Lemma verified_entry rounds limit file proc pc :
@@ -138,11 +223,8 @@ Lemma verified_entry rounds limit file proc pc :
   label_pc (code file) (entry proc) = Some pc ->
   extends_to rounds file proc starts pc.
 Proof.
-  intros Checked Present Entry.
-  destruct (checked_frame _ _ _ _ Checked Present) as (_ & _ & Control).
-  unfold check_control in Control. rewrite !andb_true_iff in Control.
-  eapply checked_next; [exact Checked|exact Present|exact (proj2 (proj1 Control))|].
-  unfold rows. now rewrite marked_label.
+  intros Checked Present. destruct (checked_frame _ _ _ _ Checked Present) as (_ & _ & Control).
+  exact (path_entry _ _ _ _ _ _ Control pc).
 Qed.
 
 Lemma verified_label rounds limit file proc pc k name :
@@ -151,9 +233,8 @@ Lemma verified_label rounds limit file proc pc k name :
   nth_error (code file) pc = Some (Label (LSym name)) ->
   extends_to rounds file proc k (S pc).
 Proof.
-  intros Checked Present Proof At.
-  apply (checked_next _ _ _ _ _ (Some (S pc)) _ Checked Present); [|reflexivity].
-  eapply certified_label; [exact Proof|]. unfold rows. rewrite nth_error_map, At. reflexivity.
+  intros Checked Present. destruct (checked_frame _ _ _ _ Checked Present) as (_ & _ & Control).
+  exact (path_label _ _ _ _ _ _ Control pc k name).
 Qed.
 
 Lemma verified_call rounds limit file proc pc k l name :
@@ -163,18 +244,13 @@ Lemma verified_call rounds limit file proc pc k l name :
   exists callee, resolve file name = Some callee /\ ready_call (depth proc) k = true /\
     extends_to rounds file proc (after_call (depth proc) k) (S pc).
 Proof.
-  intros Checked Present Proof At Direct.
-  assert (Mark : nth_error (rows file) pc = Some marker).
-  { unfold rows. rewrite nth_error_map, At. cbn [option_map]. unfold marked. now rewrite Direct. }
-  destruct (certified_instruction _ _ _ _ _ _ _ _ _ Proof Mark)
-    as (op & post & Decode & Accepted & Edges).
-  change (Some (Invoke "direct.call") = Some op) in Decode. injection Decode as <-.
+  intros Checked Present. destruct (checked_frame _ _ _ _ Checked Present) as (_ & _ & Control).
+  intros Proof At Direct.
+  destruct (path_call _ _ _ _ _ _ Control _ _ _ _ Proof At Direct) as (post & Accepted & Next).
   unfold transfer, call_site in Accepted. rewrite At, Direct in Accepted.
   destruct (resolve file name) as [callee|] eqn:Found; [|discriminate].
   destruct (ready_call _ _) eqn:Ready; [|discriminate].
-  injection Accepted as <-. exists callee. split; [reflexivity|]. split; [reflexivity|].
-  eapply checked_next; [exact Checked|exact Present|exact (Edges None (or_introl eq_refl))|].
-  reflexivity.
+  injection Accepted as <-. exists callee. exact (conj eq_refl (conj eq_refl Next)).
 Qed.
 
 Lemma verified_ordinary rounds limit file proc pc k name suffix args :
@@ -188,14 +264,10 @@ Lemma verified_ordinary rounds limit file proc pc k name suffix args :
     forall dst next, In dst (successors op) -> next_pc (code file) pc dst = Some next ->
       extends_to rounds file proc post next.
 Proof.
-  intros Checked Present Proof At Ordinary.
-  assert (Mark : nth_error (rows file) pc = Some (Ins name suffix args)).
-  { unfold rows. rewrite nth_error_map, At. cbn [option_map]. unfold marked. now rewrite Ordinary. }
-  destruct (certified_instruction _ _ _ _ _ _ _ _ _ Proof Mark)
+  intros Checked Present. destruct (checked_frame _ _ _ _ Checked Present) as (_ & _ & Control).
+  intros Proof At Ordinary.
+  destruct (path_instruction _ _ _ _ _ _ Control _ _ _ _ _ Proof At Ordinary)
     as (op & post & Decode & Accepted & Edges).
   unfold transfer, call_site in Accepted. rewrite At, Ordinary in Accepted.
-  exists op,post. split; [exact Decode|]. split; [exact Accepted|].
-  intros dst next Allowed Next.
-  eapply checked_next; [exact Checked|exact Present|exact (Edges _ Allowed)|].
-  now rewrite marked_next.
+  exists op,post. exact (conj Decode (conj Accepted Edges)).
 Qed.
