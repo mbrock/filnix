@@ -4440,6 +4440,21 @@ in
       ];
   }
 
+  # orc and poppler would pull in Nixpkgs' own clang or GCC aimed at Fil-C
+  # (which a Fil-C GCC and compiler-rt would need, and neither builds).
+  {
+    # Its docs need hotdoc, which is built on that clang
+    orc = for pkgs.orc [ (arg { buildDevDoc = false; }) ];
+    # Nixpkgs adds clang-tools, for CMake's clang-scan-deps, when the
+    # compiler is clang, as Fil-C's is. Poppler has no C++ modules to scan.
+    poppler = for pkgs.poppler [
+      (use (old: {
+        nativeBuildInputs = pkgs.lib.filter (p: (p.pname or "") != "clang-tools") old.nativeBuildInputs;
+        cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF" ];
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
