@@ -696,4 +696,16 @@ Amd64FipStoreRead.v
 Amd64FipStoreResult.v
 Amd64FipStoreTrace.v
 Amd64FipStoreCases.v
+Amd64Release.v
+Amd64ReleaseWorld.v
+Amd64ReleaseOriginal.v
+Amd64ReleaseModel.v
+Amd64ReleaseCall.v
+Amd64ReleaseHistory.v
+Amd64ReleaseTransfer.v
+Amd64ReleaseAfter.v
+Amd64ReleaseRun.v
+Amd64ReleaseSafety.v
+Amd64ReleaseFile.v
+Amd64ReleaseCompiler.v
 Extract.v

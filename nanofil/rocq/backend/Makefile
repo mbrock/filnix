@@ -177,7 +177,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64GetterWorld Amd64GetterCheck Amd64GetterVisits Amd64GetterSafety \
   Amd64GetterCompiler Amd64GetterExamples Amd64GetterCaller Amd64CallReport \
   Amd64FipEndpoint Amd64FipRegion Amd64FipStoreExit Amd64FipStoreCall Amd64FipStoreRead \
-  Amd64FipStoreResult Amd64FipStoreTrace Amd64FipStoreCases
+  Amd64FipStoreResult Amd64FipStoreTrace Amd64FipStoreCases Amd64Release Amd64ReleaseWorld \
+  Amd64ReleaseOriginal Amd64ReleaseModel Amd64ReleaseCall Amd64ReleaseHistory \
+  Amd64ReleaseTransfer Amd64ReleaseAfter Amd64ReleaseRun Amd64ReleaseSafety \
+  Amd64ReleaseFile Amd64ReleaseCompiler
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
