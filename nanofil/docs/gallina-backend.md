@@ -137,6 +137,14 @@ then relates the native accesses and final contents of every object
 to the checked IR. [Step through the copy](https://filnix.org/word-moves/)
 to see what happens if one byte is unmapped.
 
+In a [counted loop](lowering.md#what-must-still-be-true-on-the-second-trip)
+the compiler keeps the pointer and the counter in registers the
+runtime must preserve. The [allocation theorem](../rocq/backend/Amd64CopyAllocate.v#copy_allocation)
+covers reads on both sides of the poll. We [prove that the compiler
+produces an accepted certificate](../rocq/backend/Amd64CopyCertificate.v#copy_output)
+for the full function. The [graph proof](../rocq/backend/Amd64EmitGraph.v#layout_checked)
+lets a jump and a fallthrough enter the same block.
+
 ## Try the audit
 
 The following function stores a word and reads it back. Run these

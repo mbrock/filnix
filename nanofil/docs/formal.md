@@ -42,8 +42,13 @@ enforces that rule?
   For copies we also [prove the order of attempted accesses and
   the final bytes](../rocq/backend/Amd64MovesLowering.v#word_moves_lowering).
   [Replay an overlapping copy](https://filnix.org/word-moves/) to see
-  why the safety check alone cannot promise that result. General
-  lowering of validated functions remains open.
+  why the safety check alone cannot promise that result.
+- **The copies can run in a loop.** Every trip checks the buffer.
+  We [prove safety](../rocq/backend/Amd64CopyCertificate.v#copy_loops_safe)
+  for any number of word moves in the body. The proof covers
+  [both routes back to the check](lowering.md#what-must-still-be-true-on-the-second-trip),
+  including a call to the runtime. General lowering of validated
+  functions remains open.
 - **The IR can explain a missing check.** The optional
   [IR hints](lowering.md#where-the-ir-helps) let the backend carry
   the validator’s reasoning through register allocation. The checker

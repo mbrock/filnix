@@ -1,0 +1,15 @@
+<block id="b-2026-12-28-nanofil-copy-loops" kind="milestone" actor="Codex" created="2026-12-28T05:16:33Z">
+  <title>Rocq proves that the copy loop stays safe across a runtime poll</title>
+  <about path="nanofil/rocq/backend/Amd64CopyCertificate.v"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>We put the word copies in a loop. Each trip checks the buffer.
+  The runtime can take control before the next trip. We proved
+  that the ordinary compiler emits safe assembly for every
+  validated loop in the family with an encodable check.</p>
+  <p>The proof derives the register assignment. The pointer and
+  counter survive the poll. The loaded word can share a register
+  with the next count because their uses never overlap.</p>
+  <p>We changed the decrement from one to two. The safety checker
+  accepts the edit because the loop still checks every trip.</p>
+</block>

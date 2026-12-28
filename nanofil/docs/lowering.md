@@ -9,7 +9,9 @@ for [ordinary stores](#who-inserts-the-checks), including
 
 When a function [copies words within a buffer](#what-can-change-under-one-certificate),
 we also [prove what the code does](#which-bytes-does-the-copy-write),
-including where it stops if a byte is missing.
+including where it stops if a byte is missing. We can
+[put those copies in a loop](#what-must-still-be-true-on-the-second-trip)
+and prove memory safety across a call to the runtime.
 
 [Try changing the load](https://filnix.org/read-byte/). The most
 interesting edit reads a byte from the object header, throws the
@@ -373,6 +375,51 @@ The failure path needs the linker to supply the two diagnostic
 symbols. The [attempt theorem](../rocq/backend/Amd64EmitAttempts.v#ordered_attempts)
 counts an operand before we know whether the instruction finishes.
 The model executes typed assembly and stops at the runtime boundary.
+
+## What must still be true on the second trip?
+
+Copy eight bytes from `p` to `p + 1` twice. With nine writable
+bytes and no other writer, we can watch the first byte spread.
+
+```text
+Before the loop   ABCDEFGH.
+After one trip    AABCDEFGH
+After two trips   AAABCDEFG
+```
+
+The [loop](../rocq/backend/Amd64CopyLoop.v#copy_loop) can do
+any number of further word loads and stores in each trip. The
+offsets can overlap. It checks the buffer once per trip, then
+decrements the counter and exits if the result is zero. On the way
+back it may call the runtime. What can we count on when it gets
+back to the check?
+
+The [allocator](../rocq/backend/Amd64CopyAllocate.v#copy_allocation)
+puts the address in `%rbx` and the counter in `%r12`. The runtime
+must preserve both. The compiler saves the lower bound in the
+frame. The scratch register `%r10` can hold the loaded word, then
+the new count. Before the poll the emitter moves that count to
+`%r12`.
+
+| At this point | What the proof needs |
+| --- | --- |
+| The first trip falls through to the loop label. | The address and lower bound come from the caller. The loop has no permission to touch the buffer yet. |
+| The guard succeeds. | Its span covers every word the IR validator accepted. |
+| The guard fails. | The code can report the failure without touching the buffer. |
+| The loop jumps back, with or without a runtime call. | The header can recover the same address and lower bound. It checks them again. |
+
+Rocq [proves that the compiler supplies an accepted table](../rocq/backend/Amd64CopyCertificate.v#copy_loops_certified)
+for every validated loop of this form with a check width that
+fits a positive signed 32-bit integer. The proof starts with
+checked IR. It derives the register assignment, the assembly
+and the certificate. The [native safety theorem](../rocq/backend/Amd64CopyCertificate.v#copy_loops_safe)
+applies to every reached operand, even on a trip that faults.
+
+The distinction between safety and behavior shows up in one
+instruction. [Subtract two instead of one](../rocq/backend/Amd64CopyTests.v#safety_does_not_count).
+With a starting count of two the edited code exits after the
+first copy. The same table passes. Both trips have permission,
+and the table makes no promise about the final count.
 
 ## What the two-block compiler theorem covers
 
