@@ -749,6 +749,7 @@ Amd64EmitChain.v
 Amd64EmitSpan.v
 Amd64EmitGuard.v
 Amd64EmitGuardExample.v
+Amd64EmitRegisters.v
 Amd64Patch.v
 Amd64PatchValid.v
 Amd64PatchFuse.v
@@ -829,4 +830,5 @@ Amd64EmitHalf.v
 Amd64TwinFuse.v
 Amd64TwinPlan.v
 Amd64TwinBlocks.v
+Amd64TwinLive.v
 Extract.v

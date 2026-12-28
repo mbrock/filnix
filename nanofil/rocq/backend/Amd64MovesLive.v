@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
-From Backend Require Import Regs RegsProof Amd64PatchBlocks Amd64PatchLive
+From Backend Require Import Regs RegsProof Amd64EmitRegisters Amd64PatchBlocks Amd64PatchLive
   Amd64WordMoves Amd64MovesBlocks.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -120,21 +120,11 @@ Qed.
     well-formed trace of the results that the instructions
     write. It places no restriction on those values. *)
 
-Lemma move_slots_ok slots ms :
-  insts_slot_ok move_homes slots (map move_operand ms) [].
+Lemma move_assigned ms :
+  Forall (in_registers move_homes) (map move_operand ms).
 Proof.
-  induction ms as [|[[] z] ms IH]; [exact I| |].
-  - split; [|exact IH]. intros x y [<-|[]] _ _ Unmapped. discriminate.
-  - split; [|exact IH]. intros x y [].
-Qed.
-
-Lemma move_needs ms :
-  forall t, In t (insts_need (map move_operand ms) []) -> t = 0 \/ t = 2.
-Proof.
-  induction ms as [|[[] z] ms IH]; intros t Needed; [contradiction| |].
-  - destruct Needed as [<-|Tail]; [now left|].
-    apply live_without_list_in in Tail as [Tail _]. now apply IH.
-  - destruct Needed as [<-|[<-|Tail]]; [now right|now left|now apply IH].
+  induction ms as [|[[] z] ms IH]; constructor; try exact IH.
+  all: intros t [<-|[<-|[]]]; discriminate.
 Qed.
 
 Theorem moves_reads_agree s d ms slots trace values mach :
@@ -143,21 +133,9 @@ Theorem moves_reads_agree s d ms slots trace values mach :
   insts_reads_agree move_homes slots (move_operands (moves s d ms)) trace values mach.
 Proof.
   intros Run Entry.
-  assert (Wf : rblocks_wf (move_rblocks (moves s d ms))) by repeat constructor.
-  assert (Slots : insts_slot_ok move_homes slots (move_operands (moves s d ms)) []).
-  { split; [intros x y []|apply move_slots_ok]. }
-  pose proof (valid_alloc_sound move_cm [0] _ move_homes slots [] trace Wf
-    (moves_alloc_valid s d ms) Run Slots) as Sound.
-  assert (Inputs : forall t, zmap_find_nat t move_homes = None ->
-    In t (cfg_trace_need (move_rblocks (moves s d ms)) O []) -> In t [0]).
-  { intros t Unmapped Need.
-    change (In t (0 :: insts_need (map move_operand (moves s d ms)) [])) in Need.
-    destruct Need as [<-|Rest]; [now left|].
-    destruct (move_needs _ _ Rest) as [->| ->]; discriminate. }
-  destruct (Sound Inputs) as (_ & _ & Agree).
-  assert (Initial : state_agrees move_homes slots [0] values mach).
-  { intros t [<-|[]]. exact Entry. }
-  exact (proj1 (Agree values mach Initial)).
+  eapply register_reads_agree; [exact (moves_alloc_valid s d ms)| |exact Run|].
+  - constructor; [|apply move_assigned]. intros t [<-|[]]. discriminate.
+  - intros t [<-|[]]. exact Entry.
 Qed.
 
 Example moves_collide :

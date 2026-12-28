@@ -7,7 +7,7 @@
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
-From Backend Require Import Regs RegsProof Amd64PatchBlocks Amd64PatchLive
+From Backend Require Import Regs RegsProof Amd64EmitRegisters Amd64PatchBlocks Amd64PatchLive
   Amd64MovesLive Amd64OverlayBlocks.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -88,22 +88,9 @@ Theorem over_reads_agree count slots trace values mach :
   insts_reads_agree move_homes slots (over_operands count) trace values mach.
 Proof.
   intros Run Entry.
-  assert (Wf : rblocks_wf (over_rblocks count)) by repeat constructor.
-  assert (Slots : insts_slot_ok move_homes slots (over_operands count) []).
-  { split; [intros x y []|]. split.
-    - intros x y [<-|[]] _ _ Unmapped. discriminate.
-    - clear Run Wf. induction count; [exact I|].
-      split; [intros x y []|assumption]. }
-  pose proof (valid_alloc_sound over_cm [0] _ move_homes slots [] trace Wf
-    (over_allocation_valid count) Run Slots) as Sound.
-  assert (Inputs : forall t, In t (cfg_trace_need (over_rblocks count) 0 []) -> In t [0]).
-  { intros t Need. change (In t (insts_need (over_operands count) [])) in Need.
-    cbn [over_operands insts_need use_pointer derive_pointer ri_defs ri_uses app] in Need.
-    destruct Need as [<-|[<-|[<-|Tail]]]; try now left.
-    apply live_without_list_in in Tail as [Tail _].
-    rewrite use_needs in Tail. apply repeat_spec in Tail. now left. }
-  destruct (Sound (fun t _ => Inputs t)) as (_ & _ & Agree).
-  assert (Initial : state_agrees move_homes slots [0] values mach).
-  { intros t [<-|[]]. exact Entry. }
-  exact (proj1 (Agree values mach Initial)).
+  eapply register_reads_agree; [exact (over_allocation_valid count)| |exact Run|].
+  - constructor; [intros t [<-|[]]; discriminate|].
+    constructor; [intros t [<-|[<-|[<-|[]]]]; discriminate|].
+    apply pointer_assigned. discriminate.
+  - intros t [<-|[]]. exact Entry.
 Qed.

@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
-From Backend Require Import Regs RegsProof Amd64PatchBlocks.
+From Backend Require Import Regs RegsProof Amd64PatchBlocks Amd64EmitRegisters.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -99,9 +99,6 @@ Proof.
   unfold rev'. rewrite <- rev_alt, rev_repeat, pointer_reverse. reflexivity.
 Qed.
 
-Lemma use_blocks_wf count : rblocks_wf (use_blocks count).
-Proof. repeat constructor. Qed.
-
 (** ## What the allocation theorem gives us
 
     We instantiate the existing allocation theorem with
@@ -109,15 +106,13 @@ Proof. repeat constructor. Qed.
     Every operand read in the allocator's abstract trace
     then agrees with the unallocated one, for any slot map. *)
 
-Lemma use_slots slots count :
-  insts_slot_ok home_pointer slots (repeat use_pointer count) [].
+Lemma pointer_assigned rm count :
+  zmap_find_nat O rm <> None ->
+  Forall (in_registers rm) (repeat use_pointer count).
 Proof.
-  induction count; [exact I|]. split; [intros d t []|assumption].
+  intro Home. induction count; constructor; [|assumption].
+  intros t [<-|[]]. exact Home.
 Qed.
-
-Lemma use_needs count :
-  insts_need (repeat use_pointer count) [] = repeat O count.
-Proof. induction count; [reflexivity|]. cbn [repeat insts_need]. now rewrite IHcount. Qed.
 
 Theorem pointer_reads_agree count slots trace values ms :
   insts_exec_wf (repeat use_pointer (S count)) trace ->
@@ -125,13 +120,7 @@ Theorem pointer_reads_agree count slots trace values ms :
   insts_reads_agree home_pointer slots (repeat use_pointer (S count)) trace values ms.
 Proof.
   intros Run Entry.
-  pose proof (valid_alloc_sound patch_cm [O] (use_blocks (S count)) home_pointer
-    slots [] trace (use_blocks_wf _) (pointer_valid count) Run (use_slots slots _)) as Sound.
-  assert (Inputs : forall t, In t (cfg_trace_need (use_blocks (S count)) O []) -> In t [O]).
-  { intros t Need. change (In t (insts_need (repeat use_pointer (S count)) [])) in Need.
-    rewrite use_needs in Need. apply repeat_spec in Need. subst t. now left. }
-  destruct (Sound (fun t _ => Inputs t)) as (_ & _ & Agree).
-  assert (Initial : state_agrees home_pointer slots [O] values ms).
-  { intros t [<-|[]]. exact Entry. }
-  exact (proj1 (Agree values ms Initial)).
+  eapply register_reads_agree; [exact (pointer_valid count)| |exact Run|].
+  - apply pointer_assigned. discriminate.
+  - intros t [<-|[]]. exact Entry.
 Qed.
