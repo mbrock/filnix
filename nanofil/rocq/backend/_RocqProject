@@ -54,6 +54,8 @@ RegsSupply.v
 OrderLaws.v
 OrderNames.v
 OrderOperations.v
+LivenessNames.v
+LivenessTotal.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
