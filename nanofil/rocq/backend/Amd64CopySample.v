@@ -29,7 +29,7 @@ Definition letter_memory slow :=
 
 Definition letter_mapped hole x :=
   if sample_range x then negb (x =? hole)
-  else ((4016 <=? x) && (x <? 4112)) || read_back_mapped x.
+  else ((4000 <=? x) && (x <? 4112)) || read_back_mapped x.
 
 Definition letter_machine count p slow hole :=
   let v := set_reg S64 R8 count (read_back_machine p 2048) in
@@ -39,14 +39,15 @@ Definition letters count p slow hole :=
   World (letter_machine count p slow hole) (letter_memory slow) writable_objects
     (fun r => match r with RCX => Obj 8192 | _ => CNone end).
 
-Lemma letter_layout count p slow hole :
-  well_placed copy_bounds (letters count p slow hole).
+Lemma letter_stack depth count p slow hole :
+  8 <= depth <= 104 -> well_placed (CallBounds depth [RCX]) (letters count p slow hole).
 Proof.
+  intro Depth.
   set (w := letters count p slow hole).
   assert (SP : sp w = 4104) by reflexivity.
   assert (TP : thread w = 6144) by reflexivity.
   constructor.
-  - rewrite SP. change (8 <= 88 <= 4104). lia.
+  - rewrite SP. change (8 <= depth <= 4104). lia.
   - rewrite SP. vm_compute. discriminate.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
@@ -60,10 +61,16 @@ Proof.
     exact (RegionRoot (letter_memory slow) writable_objects 8192 (mkRegion 8192 8208 Heap Live) eq_refl).
 Qed.
 
-Lemma letter_ready count p slow hole : frame_ready 88 (letters count p slow hole).
+Lemma letter_layout count p slow hole :
+  well_placed copy_bounds (letters count p slow hole).
+Proof. apply letter_stack. lia. Qed.
+
+Lemma letter_stack_mapped depth count p slow hole :
+  8 <= depth <= 104 -> frame_ready depth (letters count p slow hole).
 Proof.
+  intro Depth.
   constructor.
-  - intros x Range. change (4104 - 88 <= x < 4104 + 8) in Range.
+  - intros x Range. change (4104 - depth <= x < 4104 + 8) in Range.
     change (letter_mapped hole x = true). unfold letter_mapped, sample_range.
     rewrite (proj2 (Z.leb_gt 8192 x) ltac:(lia)). cbn [andb].
     apply orb_true_iff. left. rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia.
@@ -72,8 +79,11 @@ Proof.
     rewrite (proj2 (Z.leb_gt 8192 x) ltac:(lia)). cbn [andb].
     apply orb_true_iff. right. unfold read_back_mapped.
     rewrite !orb_true_iff, !andb_true_iff, !Z.leb_le, !Z.ltb_lt. lia.
-  - vm_compute. reflexivity.
+  - change (2048 < 4104 - depth + 16). lia.
 Qed.
+
+Lemma letter_ready count p slow hole : frame_ready 88 (letters count p slow hole).
+Proof. apply letter_stack_mapped. lia. Qed.
 
 Lemma letter_image count p slow hole :
   payload_image (letters count p slow hole) (letter_memory slow) (letter_machine count p slow hole).
