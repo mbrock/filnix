@@ -182,18 +182,20 @@ Definition hidden_result pm blocks n := match nth_error blocks n with
     | _ => false end
   | _ => false end.
 
-Lemma fused_site os md x l pc n eb cc k a y t f pm :
-  action x = Terminator n eb -> eb_jump eb = EJumpCmp cc k a y t f -> site os md x l pc ->
+Lemma hidden_site os md x l pc n eb t f pm (hidden : name -> list inst) :
+  action x = Terminator n eb ->
+  (forall b gs, aligned (lowered x) b eb gs -> exists d,
+    b_jump b = JBranch (Tmp d) t f /\ prepared_insts (residual b gs) = hidden d) -> site os md x l pc ->
   hidden_result pm (fn_blocks (fn x)) n = true ->
   exists b gs d xs, pc = start os x /\ nth_error (allocated_blocks (lowered x)) n = Some eb /\
     aligned (lowered x) b eb gs /\ placed_at (output_lines os) pc (emitted x) /\
     lf_at (lc_frame l) = Exec (eb_label eb) xs (JBranch (Tmp d) t f) /\
-    prepared_insts xs = [Let d W (Cmp cc k) [a;y]] /\ pm_home pm d = HGhost d false /\ In (d,W) (pm_temps pm).
+    prepared_insts xs = hidden d /\ pm_home pm d = HGhost d false /\ In (d,W) (pm_temps pm).
 Proof.
   intros Act Jump (_ & _ & Listed & Match) Check. unfold matches in Match. rewrite Act in Match.
   destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction.
   destruct Match as (-> & b & pre & post & B & E & Aligned & Prefix & Empty & Point).
-  destruct (compare_suffix _ _ _ _ _ _ _ _ _ _ Aligned Jump) as (d & Branch & Tail).
+  destruct (Jump _ _ Aligned) as (d & Branch & Tail).
   pose proof Aligned as (Name & _ & _ & Body & _ & _ & Groups).
   exists b,(pre ++ post),d,(flat_map source post ++ residual b (pre ++ post)).
   split; [reflexivity|]. split; [exact E|]. split; [exact Aligned|]. split.
@@ -207,6 +209,18 @@ Proof.
       apply andb_true_iff in Check as [Eq Check]. apply name_eqb_true in Eq. subst q. split; [reflexivity|].
       apply existsb_exists in Check as ([r kind] & Member & Test). apply andb_true_iff in Test as [R J].
       cbn [fst snd] in R,J. apply name_eqb_true in R. subst r. destruct kind; try discriminate; exact Member.
+Qed.
+
+Lemma fused_site os md x l pc n eb cc k a y t f pm :
+  action x = Terminator n eb -> eb_jump eb = EJumpCmp cc k a y t f -> site os md x l pc ->
+  hidden_result pm (fn_blocks (fn x)) n = true ->
+  exists b gs d xs, pc = start os x /\ nth_error (allocated_blocks (lowered x)) n = Some eb /\
+    aligned (lowered x) b eb gs /\ placed_at (output_lines os) pc (emitted x) /\
+    lf_at (lc_frame l) = Exec (eb_label eb) xs (JBranch (Tmp d) t f) /\
+    prepared_insts xs = [Let d W (Cmp cc k) [a;y]] /\ pm_home pm d = HGhost d false /\ In (d,W) (pm_temps pm).
+Proof.
+  intros Act Jump. apply (hidden_site os md x l pc n eb t f pm (fun d => [Let d W (Cmp cc k) [a;y]]) Act).
+  intros b gs A. exact (compare_suffix _ _ _ _ _ _ _ _ _ _ A Jump).
 Qed.
 
 (** The conditional jump follows the comparison inside one window.
