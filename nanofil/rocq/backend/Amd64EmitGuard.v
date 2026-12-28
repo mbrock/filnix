@@ -16,7 +16,7 @@ From Backend Require Import Asm Plan Abi Layout Emit Regs Text Amd64Machine Amd6
   Amd64Word Amd64AllocatedHome Amd64EmitReuse Amd64AuditState Amd64AuditWorld
   Amd64AuditAccess Amd64AuditPermit Amd64AuditSpans Amd64AuditFindGuard Amd64AuditCheck
   Amd64Memory Amd64Step Amd64AuditABI Amd64AuditRun Amd64AuditDirect Amd64AuditRegisters
-  Amd64Guarded Amd64AuditGuard Amd64AuditLines Amd64EmitPath.
+  Amd64Guarded Amd64AuditGuard Amd64AuditLines Amd64EmitPath Amd64EmitSpan.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -27,15 +27,7 @@ Definition write_guard := GuardTest None 8 Write 1.
 Lemma guard_distinct code pc cx :
   guard_before code pc cx write_guard = true ->
   nonzero_before code pc = false.
-Proof.
-  rewrite guard_before_spec. intros (_ & start & End & Here).
-  destruct (nonzero_before code pc) eqn:Test; [|reflexivity].
-  apply nonzero_before_spec in Test as (i & target & Size & Other).
-  change (pc = start + 11) in End. change (pc = i + 2) in Size.
-  assert (Same : start + 10 = i + 1) by lia.
-  specialize (Here 10 _ eq_refl). specialize (Other 1 _ eq_refl).
-  rewrite Same, Other in Here. discriminate.
-Qed.
+Proof. apply guard_not_null. Qed.
 
 Lemma learned_write a code pc cx k root start :
   guard_before code pc cx write_guard = true ->
@@ -45,10 +37,7 @@ Lemma learned_write a code pc cx k root start :
   In (Span root start 8 Write 1) (claims (learn a code pc cx k)).
 Proof.
   intros Guard Supplied Lower Address.
-  pose proof (find_full_guard _ _ _ _ _ _ Guard) as Found.
-  unfold learn. rewrite Lower, Supplied, (guard_distinct _ _ _ Guard), Found, Address.
-  change (In (Span root start 8 Write 1) (claims (add_claim k (Span root start 8 Write 1)))).
-  unfold add_claim. destruct (knows _ _) eqn:Known; [now apply knows_spec|now left].
+  exact (guard_claim _ _ _ _ _ _ _ _ Guard Supplied Lower Address eq_refl).
 Qed.
 
 
