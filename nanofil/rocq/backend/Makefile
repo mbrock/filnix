@@ -191,7 +191,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64EmitSafety Amd64EmitExamples Amd64EmitPath Amd64EmitLocal Amd64EmitChain \
   Amd64EmitSpan Amd64EmitGuard Amd64EmitGuardExample \
   Amd64Patch Amd64PatchValid Amd64PatchFuse Amd64EmitRanges Amd64PatchPlan \
-  Amd64PatchBlocks Amd64PatchLive Amd64PatchAllocate Amd64PatchBody Amd64PatchCode
+  Amd64PatchBlocks Amd64PatchLive Amd64PatchAllocate Amd64PatchBody Amd64PatchCode \
+  Amd64EmitBounds
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
