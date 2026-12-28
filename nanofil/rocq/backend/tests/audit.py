@@ -370,18 +370,24 @@ def certified_graph():
     _, result = certified(pressure.encode(), "reference")
     assert b"movq %rax, -" in result and result.count(b".span1:") == len(tests)
 
-    # Guard inserts a span test. Fusion restores a full check in
-    # the loop so the test loses its only reader and emits no code.
-    loop = b"""func(repeat_store, export, void, [param(p, tmp(ptr)),param(l, tmp(n))], [
-        block(a, [], [], goto(b)),
-        block(b, [], [store(l, tmp(n), tmp(ptr))], branch(tmp(n), b, c)),
-        block(c, [], [], ret)
+    # The optimizer uses an extra temporary before the loop.
+    # Fusion restores a full check, removing its only reader.
+    loop = HERE / "certified-byte.ir"
+    for mode, reason in (("reference", "check"), ("guard", "renew_if"), ("hoist", "check_limit")):
+        reviewed, output = certified(loop, mode)
+        [access] = reviewed["accesses"]
+        assert access["reason"] == reason, access
+        assert b".span0" not in output and b"movq -16(%rcx), %rdx" in output
+        assert b"movzbl (%rax)," in output
+        assert b"cmpq %rcx, %rax" in output and b"cmpq %rdx, %rax" in output
+
+    # No operation can use a limit result as an ordinary integer.
+    bound = b"""func(boundary, export, l, [param(p, tmp(ptr))], [
+        block(first, [], [let(tmp(bound), l, limit(8), [tmp(ptr)])], ret(const(1)))
     ])."""
-    reviewed, output = certified(loop, "guard")
-    [access] = reviewed["accesses"]
-    assert access["reason"] == "renew_if", access
-    assert b".span0" not in output and b"movq -16(%rcx), %rdx" in output
-    print("Certificates follow live and omitted span tests, including spills and uses across edges.")
+    _, output = certified(bound, "reference")
+    assert b"-16(%rcx)" not in output
+    print("Certificates follow live and omitted span tests, limits, spills and uses across edges.")
 
     def outside(source, reason, item=None, status=4):
         for replay in (False, True):
@@ -403,6 +409,7 @@ def certified_graph():
     outside(probe.replace(
         b"block(yes, [], []", b"block(yes, [], [let(tmp(z), w, raw_load(ub, 0), [tmp(near)])]"),
         "invalid-ir", status=1)
+    outside(bound.replace(b"ret(const(1))", b"ret(tmp(bound))"), "invalid-ir", status=1)
     outside(save + save, "invalid-ir", status=1)
     outside(b"", "unsupported-ir", status=3)
     for command in ["compile-certified", "certify-report"]:

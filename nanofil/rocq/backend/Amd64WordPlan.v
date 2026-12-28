@@ -18,32 +18,32 @@ From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64Proof
   RegsLiveTotal Amd64WordReads Amd64WordCompiler Amd64WordRecognize Amd64WordProduce
   Amd64StaticUsesLines Amd64EmitListing Amd64AuditInterface Amd64AuditSafety
   Order Fuse FrameSlots Amd64AllocatedDefs Amd64AllocatedFrame Amd64EmitRanges Amd64EmitStorage
-  Amd64WordBudget Amd64WordAllocation.
+  Amd64WordBudget Amd64WordAllocation Amd64EmitLimitUses.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Lemma word_storage p f fs :
-  supported_function p f -> Forall word_frame_block fs -> storable (body_params f) fs.
+  supported_function p f -> Forall (word_frame_block f) fs -> storable (body_params f) fs.
 Proof.
   intros Sub Blocks. rewrite (proj2 (proj2 (supported_convention _ _ Sub))).
-  intros n k Here. rewrite <- (frame_values _ _ _ (proj1 Sub) Blocks) in Here.
+  intros n k Here. rewrite <- (frame_values _ _ _ _ (proj1 Sub) Blocks) in Here.
   apply filter_In in Here as [_ Class]. now apply negb_true_iff in Class.
 Qed.
 
-Lemma lower_word_blocks sy payload reads r fs :
-  Forall word_frame_block fs ->
+Lemma lower_word_blocks sy payload reads r fs f :
+  limits_absent f reads ->
+  Forall (word_frame_block f) fs ->
   exists pbs, all_some (lower_block sy payload r Registers reads) fs = Some pbs.
 Proof.
-  intro Blocks. apply collect_total. intros b Member.
+  intros Absent Blocks. apply collect_total. intros b Member.
   apply Forall_forall with (x := b) in Blocks; [|exact Member]. destruct Blocks as [_ Body].
   assert (Instructions : exists pis, all_some (lower_inst sy payload reads) (fb_insts b) = Some pis).
   { apply collect_total. intros i Here.
     apply Forall_forall with (x := i) in Body; [|exact Here].
-    destruct Body as [(f & p & root & addr & cs & Rule) _].
-    destruct Rule; try solve [eexists; reflexivity].
-    cbn [lower_inst]. destruct (nm_mem _ _); eexists; reflexivity. }
+    destruct Body as [(p & root & addr & cs & Rule) _].
+    eexists. exact (proj1 (planned_action _ _ _ _ _ _ _ _ _ Absent Rule)). }
   destruct Instructions as [pis Built]. unfold lower_block. rewrite Built. eexists. reflexivity.
 Qed.
 
@@ -64,9 +64,10 @@ Theorem fused_plan md f p sy fs :
 Proof.
   intros Valid Fn Sub Small Fused.
   pose proof (word_frame_blocks _ _ _ _ Valid Fn Sub Fused) as Blocks.
-  destruct (validated_frame _ _ _ Registers Valid Fn Small Fused (no_sites _ Blocks)
+  destruct (validated_frame _ _ _ Registers Valid Fn Small Fused (no_sites _ _ Blocks)
     (word_storage _ _ _ Sub Blocks)) as (frame & Built).
-  destruct (lower_word_blocks sy (snd (fst frame)) (auxiliary_reads fs) (fn_ret f) _ Blocks) as (pbs & Code).
+  pose proof (fused_limits _ _ _ Valid Fn Fused) as Absent.
+  destruct (lower_word_blocks sy (snd (fst frame)) (auxiliary_reads fs) (fn_ret f) _ _ Absent Blocks) as (pbs & Code).
   destruct (word_signature _ _ Sub) as [[sig Signature] [obj Public]].
   unfold lower_function. rewrite Fused, Signature, (word_protocol _ _ Sub), Public.
   cbn beta iota zeta. rewrite Built. cbn beta iota zeta. rewrite Code. eexists. reflexivity.

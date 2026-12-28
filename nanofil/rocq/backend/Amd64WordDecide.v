@@ -75,7 +75,7 @@ Lemma fits_here_spec p f pre seen i rest :
   records seen pre -> supported_inst p i ->
   (fits_here (counts f) seen i rest = true <-> fits_instruction f pre i rest).
 Proof.
-  intros Seen Sub. destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int| ].
+  intros Seen Sub. destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int|d k o vs Op].
   - rewrite (fits_test _ _ _ _ _ _ _ _ _ _ Test).
     unfold fits_here. rewrite (prepared_test _ _ _ _ _ _ _ Test).
     destruct origin as [[bd earlier]|]; cbn [test_opcode test_args test_bound option_map fst];
@@ -83,17 +83,18 @@ Proof.
   - easy.
   - destruct (integer_class _ _ Int) as [->| ->]; apply reuse_spec; exact Seen.
   - apply reuse_spec. exact Seen.
-  - easy.
+  - destruct Op; easy.
 Qed.
 
 Lemma record_spec p pre seen i :
   records seen pre -> supported_inst p i -> records (record_test seen i) (pre ++ [i]).
 Proof.
   intros Seen Sub a. rewrite tested_step.
-  destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int| ]; cbn [record_test].
+  destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int|d k o vs Op]; cbn [record_test].
   { rewrite Dominance.nm_mem_add_iff, (Seen a). split.
     + intros [->|Old]; [right; now exists o,args|now left].
     + intros [Old|(o' & args' & Eq)]; [now right|left; now injection Eq]. }
+  4: destruct Op.
   2: destruct (integer_class _ _ Int) as [->| ->].
   all: rewrite (Seen a); split; [now left|].
   all: intros [Known|(op & vs & Eq)]; [exact Known|discriminate].

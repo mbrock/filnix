@@ -1,0 +1,7 @@
+func(wait_byte, export, w, [param(p, tmp(ptr))], [
+    block(enter, [], [], goto(again)),
+    block(again, [], [
+        let(tmp(byte), w, load(ub), [tmp(ptr)])
+    ], branch(tmp(byte), done, again)),
+    block(done, [], [], ret(tmp(byte)))
+]).

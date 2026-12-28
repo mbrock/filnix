@@ -16,6 +16,7 @@ From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64Proof
   Amd64WordSelection Amd64EmitEdges Amd64EmitScope Amd64EmitReads Amd64EmitSupply
   RegsLiveTotal Amd64WordReads Amd64WordCompiler Amd64WordRecognize Amd64WordProduce
   Amd64StaticUsesLines Amd64EmitListing Amd64AuditInterface Amd64AuditSafety.
+From Backend Require Import Amd64EmitLimitUses.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -61,7 +62,8 @@ Proof.
   destruct (fused_word_rules _ _ _ _ _ RCX RDX Valid Fn Sub Member Fused)
     as (out & _ & Rules).
   pose proof (fused_member_block _ _ _ _ Built Member Fused) as Block.
-  destruct (plan_words _ _ _ _ _ _ _ _ _ _ _ Rules Lower) as [Plan Planned].
+  pose proof (fused_limits _ _ _ Valid Fn Built) as Absent.
+  destruct (plan_words _ _ _ _ _ _ _ _ _ _ _ Absent Rules Lower) as [Plan Planned].
   rewrite (word_block_selected _ _ _ _ _ _ _ _ _ Planned eq_refl).
   rewrite Jump, Phis, Label.
   destruct (word_jump_reads _ _ _ _ Valid Fn Sub Member Supported) as [Targets Uses].

@@ -68,17 +68,18 @@ Proof.
     apply (fuse_group _ _ _ _ _ _ _ _ _ _ All First Next).
     intros pr' acc' Updated. refine (IH _ _ _ _ _ _ Fresh Updated Checked).
     rewrite Body, <- app_assoc. reflexivity.
-  - destruct (Forall_inv All) as [q n r al o args origin Test|q| | |d lo hi]; try discriminate.
-    2: { injection Step as <- <-.
+  - destruct (Forall_inv All) as [q n r al o args origin Test|q| | |d k o vs Op]; try discriminate.
+    2: { rewrite (plain_checked _ _ _ _ _ _ _ _ Op) in Step. injection Step as <- <-.
          assert (Part : incl pre (b_insts b)) by (rewrite Body; apply incl_appl, incl_refl).
-         assert (Access : consumer (Let d W (SpanTest lo hi) [Tmp p]))
-           by (intros dst (op & args & Eq); discriminate).
+         destruct (plain_encoding f pre _ d _ _ _ rest Op) as (Access & Fits & Update).
          pose proof (lookup_table _ _ _ _ _ _ _ Valid Fn Sub Member Part At Table Access) as Before.
          cbn [fits_from]. eapply fuse_group; [exact All| | |].
-         - split; [intros _; exact I|intros _; eexists; exists false; reflexivity].
-         - intros fi take Selected. injection Selected as <- <-. split; [reflexivity|].
-           eapply (finish_access _ _ _ _ _ _ _ (FPlain (Let d W (SpanTest lo hi) [Tmp p]))
-             Valid Fn Sub Member Part At Before Access). split; [intros x H; contradiction|reflexivity].
+         - split; [intros _; exact Fits|]. intros _. eexists. exists false. apply (plain_step _ _ _ _ _ _ _ _ Op).
+         - intros fi take Selected. unfold selects in Selected.
+           rewrite (plain_step _ _ _ _ _ _ _ _ Op) in Selected. injection Selected as <- <-.
+           split; [reflexivity|]. rewrite Update.
+           apply (finish_access _ _ _ _ _ _ _ _ Valid Fn Sub Member Part At Before Access).
+           split; [intros x H; contradiction|reflexivity].
          - intros pr' acc' Updated. refine (IH _ _ _ _ _ _ Fresh Updated Checked).
            rewrite Body, <- app_assoc. reflexivity. }
     pose proof (validated_test _ _ _ _ _ _ _ _ _ _ _ _ _ _

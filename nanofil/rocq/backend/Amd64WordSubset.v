@@ -28,7 +28,32 @@ Local Open Scope Z_scope.
     We admit both full checks and [[half_check|half checks]]
     on that pointer. A half check can name a proof
     made in another block. A span test produces
-    a Boolean result and grants no access. *)
+    a Boolean result and grants no access. A limit
+    can supply a bound to a later check. *)
+
+Inductive plain_op (p : name) : class -> op -> list value -> Prop :=
+| ProbeWord lo hi : plain_op p W (SpanTest lo hi) [Tmp p]
+| LimitWord size : plain_op p L (Limit size) [Tmp p].
+
+Lemma plain_kind p k o vs :
+  plain_op p k o vs -> k = W \/ k = L.
+Proof. intro Op. destruct Op; auto. Qed.
+
+Lemma plain_checked s p d k o vs rest live :
+  plain_op p k o vs ->
+  let i := Let d k o vs in
+  checked_inst_rest s i rest live = Some (rest, evidence_after i live).
+Proof. intro Op. now destruct Op. Qed.
+
+Lemma plain_step p d k o vs single pr rest :
+  plain_op p k o vs ->
+  let i := Let d k o vs in
+  Fuse.fused_step single pr (Fuse.prepared_check i) rest = Some (FPlain i,false).
+Proof. intro Op. now destruct Op. Qed.
+
+Lemma plain_fact p d k o vs :
+  plain_op p k o vs -> check_fact (Let d k o vs) = None.
+Proof. intro Op. now destruct Op. Qed.
 
 Inductive supported_inst (p : name) : inst -> Prop :=
 | TestWord q n r al o args origin :
@@ -38,8 +63,8 @@ Inductive supported_inst (p : name) : inst -> Prop :=
     reads_integer t k = true -> supported_inst p (Let d k (RawLoad t off) [Tmp q])
 | WriteWord w off v q :
     writes_integer w = true -> supported_inst p (RawStore w off v (Tmp q))
-| ProbeWord d lo hi :
-    supported_inst p (Let d W (SpanTest lo hi) [Tmp p]).
+| PlainWord d k o vs :
+    plain_op p k o vs -> supported_inst p (Let d k o vs).
 
 Lemma full_word p q n r al : supported_inst p (Let q A (Check 0 n r al) [Tmp p]).
 Proof. exact (TestWord p q n r al (Check 0 n r al) [Tmp p] None eq_refl). Qed.
@@ -54,10 +79,11 @@ Qed.
 Lemma prepared_word p i :
   supported_inst p i -> supported_inst p (Fuse.prepared_check i).
 Proof.
-  intro Inst. destruct Inst as [q n r al o args origin Test| |d k t off q Int| | ]; try solve [constructor; assumption].
+  intro Inst. destruct Inst as [q n r al o args origin Test| |d k t off q Int| |d k o vs Op]; try solve [constructor; assumption].
   - rewrite (prepared_test _ _ _ _ _ _ _ Test).
     destruct origin as [[bd earlier]|]; [apply half_word|apply full_word].
   - destruct (integer_class _ _ Int) as [->| ->]; constructor; exact Int.
+  - destruct (plain_kind _ _ _ _ Op) as [->| ->]; apply PlainWord; exact Op.
 Qed.
 
 Lemma word_cons p i rest :
@@ -78,12 +104,12 @@ Lemma word_raw p i raw :
   (exists d k t off q, reads_integer t k = true /\ i = Let d k (RawLoad t off) [Tmp q]) \/
     (exists w off v q, writes_integer w = true /\ i = RawStore w off v (Tmp q)).
 Proof.
-  intros Sub Access. destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int| ].
+  intros Sub Access. destruct Sub as [q n r al o args origin Test|q|d k t off q Int|w off v q Int|d k o vs Op].
   - rewrite (test_raw _ _ _ _ _ _ _ Test) in Access. discriminate.
   - discriminate.
   - left. now exists d,k,t,off,q.
   - right. now exists w,off,v,q.
-  - discriminate.
+  - now destruct Op.
 Qed.
 
 Definition supported_jump j :=
@@ -133,11 +159,13 @@ Proof.
     induction Body as [|i ins Ok Rest More]; [reflexivity|].
     cbn [existsb]. now rewrite (No i Ok), More. }
   split.
-  - apply Clean. intros i H. destruct H as [q n r al o args origin Test| | | |]; try reflexivity.
+  - apply Clean. intros i H. destruct H as [q n r al o args origin Test| | | |d k o vs Op]; try reflexivity.
+    2: now destruct Op.
     exact (proj2 (test_stage _ _ _ _ _ _ _ Test)).
   - assert (Fixed : variadic_func f = false).
     { unfold variadic_func. destruct Ret as [->|[->| ->]]; cbn [orb]; apply Clean.
-      all: intros i H; destruct H; try reflexivity; now destruct k. }
+      all: intros i H; destruct H as [| | | |d k o vs Op]; try reflexivity; try now destruct k.
+      all: now destruct Op. }
     split; [exact Fixed|]. unfold body_params. now rewrite Fixed.
 Qed.
 
@@ -156,7 +184,8 @@ Proof.
   assert (Checked : checked_inst i = true).
   { assert (In i (b_insts b)) by (rewrite Body; now left).
     pose proof (supported_member _ _ _ _ Sub Member H) as Ok.
-    destruct Ok as [q n r al o args origin Test| | | |]; try reflexivity.
+    destruct Ok as [q n r al o args origin Test| | | |d k o vs Op]; try reflexivity.
+    2: now destruct Op.
     exact (proj1 (test_stage _ _ _ _ _ _ _ Test)). }
   assert (Yes : module_checked md = true).
   { apply existsb_exists. exists (IFunc f). split; [exact Fn|].

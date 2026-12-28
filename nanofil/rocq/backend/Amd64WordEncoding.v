@@ -69,8 +69,9 @@ Proof.
   destruct (fact_of_in _ _ _ Found) as [Here Name].
   destruct (Sources fa Here) as (b & j & Member & At & Test).
   exists b. split; [exact Member|]. exists j. split; [exact At|].
-  destruct (supported_member _ _ _ _ Sub Member At) as [d n r al o args origin Input| |d k t off0 x0 Int| | ];
+  destruct (supported_member _ _ _ _ Sub Member At) as [d n r al o args origin Input| |d k t off0 x0 Int| |d k op vs Op];
     try discriminate.
+  3: now destruct Op.
   2: destruct k; discriminate.
   rewrite (test_fact _ _ _ _ _ _ _ Input) in Test.
   injection Test as <-. cbn [f_q] in Name. subst d. now exists o,args.
@@ -127,6 +128,17 @@ Definition advances f p pr i rest pre' tail :=
   forall fi take, selects (single_table f) pr i rest = Some (fi,take) ->
     remaining take rest = tail /\ local_table p pre' (after_inst (Fuse.prepared_check i) fi pr).
 
+Lemma plain_encoding f pre p d k o vs rest :
+  plain_op p k o vs ->
+  let i := Let d k o vs in
+  consumer i /\ fits_instruction f pre i rest /\
+  forall fi pr, after_inst (Fuse.prepared_check i) fi pr =
+    fold_left (fun table d => Fuse.proofs_kill (fst d) table) (finst_defs fi) (before_inst i pr).
+Proof.
+  intro Op. destruct Op.
+  all: split; [intros dst (op & args & Eq); discriminate|split; [exact I|reflexivity]].
+Qed.
+
 Theorem raw_step md f p b pre pr i rest q x off need :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> b_insts b = pre ++ i :: rest ->
@@ -180,8 +192,8 @@ Lemma paired_consumer p q n r al i rest :
     fits_instruction f pre i rest.
 Proof.
   intros Sub Use.
-  destruct Sub as [d m right align o args origin Input|d|dest k t disp d Int|w disp v d Int| ].
-  5: discriminate Use.
+  destruct Sub as [d m right align o args origin Input|d|dest k t disp d Int|w disp v d Int|d k op vs Op].
+  5: now destruct Op.
   { unfold proof_use, covered_access in Use.
     rewrite (test_raw _ _ _ _ _ _ _ Input) in Use. discriminate. }
   2: destruct (integer_class _ _ Int) as [->| ->].

@@ -12,6 +12,7 @@ From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64Proof
   Amd64Machine Amd64AuditState Amd64AuditFacts Amd64AuditClaims Amd64AuditAccess
   Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64ReusedEvidence Amd64ProofMaps Amd64Checks
   Layout EmitInst Emit Amd64Survives Amd64AllocatedCollision Amd64WordEvidence Amd64EmitKinds.
+From Backend Require Import Amd64EmitLimitUses.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -24,12 +25,13 @@ Local Open Scope Z_scope.
     contains neither producer. Each access survives as an
     individual instruction in the selected block.
     A span test survives only when some use remains
-    after fusion. The emitter retains its position
-    even when its instruction list is empty. *)
+    after fusion. No limit can survive. The plan retains
+    the index of each omitted operation. *)
 
 Definition planned_word (aux : nmap unit) fi :=
   match fi with
-  | FPlain (Let d W (SpanTest _ _) [_]) =>
+  | FPlain (Let d W (SpanTest _ _) [_])
+  | FPlain (Let d L (Limit _) [_]) =>
       if nm_mem d aux then PInst fi else PAbi []
   | _ => PInst fi
   end.
@@ -54,32 +56,45 @@ Fixpoint select_words i ins :=
   | pi :: tail => EPlain i pi :: select_words (i + 1) tail
   end.
 
+Lemma planned_action f p root addr cs fi sy payload reads :
+  limits_absent f reads -> fused_rule f p root addr cs fi ->
+  lower_inst sy payload reads fi = Some (planned_word reads fi) /\
+  plan_rule f p root addr cs (planned_word reads fi) /\
+  after_plan root addr cs (planned_word reads fi) = after_word root addr cs fi.
+Proof.
+  intros Absent Head. destruct Head as [fi Rule|d size Here].
+  - assert (Choice : (planned_word reads fi = PInst fi) \/
+      (planned_word reads fi = PAbi [] /\ after_word root addr cs fi = cs)).
+    { destruct Rule; try solve [now left]. cbn [planned_word].
+      destruct (nm_mem _ _); [now left|right; now split]. }
+    split.
+    { destruct Rule; try reflexivity.
+      cbn [lower_inst planned_word]. now destruct (nm_mem _ _). }
+    destruct Choice as [->|[-> Same]].
+    + split; [now apply Present|reflexivity].
+    + split; [constructor|now rewrite Same].
+  - cbn [lower_inst planned_word]. rewrite (Absent d Here). repeat constructor.
+Qed.
+
 Lemma plan_words f p root addr cs ins out sy payload reads pis :
-  word_rules f p root addr cs ins out ->
+  limits_absent f reads -> word_rules f p root addr cs ins out ->
   all_some (lower_inst sy payload reads) ins = Some pis ->
   pis = map (planned_word reads) ins /\ plan_rules f p root addr cs pis out.
 Proof.
-  revert cs pis. induction ins as [|fi rest IH]; intros cs pis Rules Plan.
+  intro Absent. revert cs pis. induction ins as [|fi rest IH]; intros cs pis Rules Plan.
   - injection Plan as <-. now split.
   - destruct Rules as [Head Tail]. cbn [all_some] in Plan.
-    assert (Plain : lower_inst sy payload reads fi = Some (planned_word reads fi)).
-    { destruct Head; try reflexivity. cbn [lower_inst planned_word]. now destruct (nm_mem _ _). }
+    destruct (planned_action _ _ _ _ _ _ sy payload _ Absent Head) as (Plain & Chosen & Same).
     rewrite Plain in Plan.
     destruct (all_some _ _) as [after|] eqn:Step in Plan; [|discriminate].
     injection Plan as <-.
     destruct (IH _ _ Tail Step) as [Eq Next]. split; [now rewrite Eq|].
-    assert (Choice : (planned_word reads fi = PInst fi) \/
-      (planned_word reads fi = PAbi [] /\ after_word root addr cs fi = cs)).
-    { destruct Head; try solve [now left]. cbn [planned_word].
-      destruct (nm_mem _ _); [now left|right; now split]. }
-    destruct Choice as [->|[-> Same]].
-    + split; [now constructor|exact Next].
-    + rewrite Same in Next. split; [constructor|exact Next].
+    split; [exact Chosen|]. now rewrite Same.
 Qed.
 
 Lemma selected_words f p root addr cs ins out reads i acc :
   plan_rules f p root addr cs ins out ->
-  build_einsts_rev reads i (ins) acc = rev (select_words i ins) ++ acc.
+  build_einsts_rev reads i ins acc = rev (select_words i ins) ++ acc.
 Proof.
   revert i acc cs. induction ins as [|fi rest IH]; intros i acc cs Rules; [reflexivity|].
   destruct Rules as [Head Tail]. destruct rest as [|next rest]; [reflexivity|].
@@ -139,10 +154,10 @@ Definition word_block md f p b pb :=
 
 Lemma word_lowered md f p sy payload reads b pb :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
-  In b (fn_blocks f) -> block_lowered sy f Registers payload reads b pb ->
+  limits_absent f reads -> In b (fn_blocks f) -> block_lowered sy f Registers payload reads b pb ->
   word_block md f p b pb.
 Proof.
-  intros Valid Fn Sub Block (Label & Phis & Jump & ins & Fused & Lower).
+  intros Valid Fn Sub Absent Block (Label & Phis & Jump & ins & Fused & Lower).
   destruct Sub as [Args [Ret Blocks]].
   pose proof Blocks as All. apply Forall_forall with (x := b) in All; [|exact Block].
   destruct All as [Empty _].
@@ -150,7 +165,7 @@ Proof.
   intros root addr.
   destruct (fused_word_rules _ _ _ _ _ root addr Valid Fn (conj Args (conj Ret Blocks))
     Block Fused) as (after & Passed & Steps).
-  exists after. split; [exact Passed|]. exact (proj2 (plan_words _ _ _ _ _ _ _ _ _ _ _ Steps Lower)).
+  exists after. split; [exact Passed|]. exact (proj2 (plan_words _ _ _ _ _ _ _ _ _ _ _ Absent Steps Lower)).
 Qed.
 
 
@@ -160,7 +175,9 @@ Lemma word_plan md f p sy pl :
   pl_return pl = Registers /\ Forall2 (word_block md f p) (fn_blocks f) (pl_blocks pl).
 Proof.
   intros Valid Fn Sub Lower.
-  destruct (lowered_blocks _ _ _ Lower) as (payload & reads & Protocol & Pairs).
+  destruct (lowering_source _ _ _ Lower) as (payload & fs & Built & Protocol & Pairs).
+  pose proof (fused_limits _ _ _ Valid Fn Built) as Absent.
+  set (reads := auxiliary_reads fs) in *.
   rewrite (word_protocol _ _ Sub) in Protocol.
   assert (Ret : pl_return pl = Registers) by now injection Protocol.
   split; [exact Ret|]. rewrite Ret in Pairs.
@@ -172,7 +189,7 @@ Proof.
   induction Walk as [|b pb bs pbs Head Tail IH]; intro Included.
   - constructor.
   - constructor.
-    + exact (word_lowered _ _ _ _ _ _ _ _ Valid Fn Sub (Included _ (or_introl eq_refl)) Head).
+    + exact (word_lowered _ _ _ _ _ _ _ _ Valid Fn Sub Absent (Included _ (or_introl eq_refl)) Head).
     + apply IH. intros x X. apply Included. now right.
 Qed.
 

@@ -11,7 +11,7 @@ From Nanofil Require Dominance.
 From Backend Require Import Amd64EmitHistory Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness Amd64WordSubset
   Amd64Machine Amd64AuditState Amd64AuditFacts Amd64AuditClaims Amd64AuditAccess
-  Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64ReusedEvidence Amd64ProofMaps Amd64Checks.
+  Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64ReusedEvidence Amd64ProofMaps Amd64Checks Amd64EmitLimitUses.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -38,7 +38,8 @@ Proof.
   intros Sub Sources fa Here.
   destruct (Sources fa Here) as (b & i & Block & Inst & Def).
   pose proof (supported_member _ _ _ _ Sub Block Inst) as Ok.
-  destruct Ok as [q n r al o args origin Test| |d k t off a Int| | ]; try discriminate.
+  destruct Ok as [q n r al o args origin Test| |d k t off a Int| |d k o vs Op]; try discriminate.
+  3: now destruct Op.
   2: destruct k; discriminate.
   rewrite (test_fact _ _ _ _ _ _ _ Test) in Def. injection Def as <-. now split.
 Qed.
@@ -226,11 +227,31 @@ Inductive word_rule f p root addr cs : finst -> Prop :=
 | ProbeData d lo hi :
     scalar f d -> word_rule f p root addr cs (FPlain (Let d W (SpanTest lo hi) [Tmp p])).
 
+(** Fusion still contains the [[limit]] definitions.
+    The following pass removes them all. We record
+    their names here so that the later proof can
+    invoke the general erasure theorem. *)
+Inductive fused_rule f p root addr cs : finst -> Prop :=
+| Executable fi : word_rule f p root addr cs fi -> fused_rule f p root addr cs fi
+| PendingLimit d size : In d (limit_names f) ->
+    fused_rule f p root addr cs (FPlain (Let d L (Limit size) [Tmp p])).
+
+Lemma plain_rule md f p b d k o vs root addr cs :
+  valid md = Some true -> In (IFunc f) md ->
+  In b (fn_blocks f) -> In (Let d k o vs) (b_insts b) ->
+  plain_op p k o vs -> fused_rule f p root addr cs (FPlain (Let d k o vs)).
+Proof.
+  intros Valid Fn Block Inst Op. destruct Op.
+  - apply Executable, ProbeData.
+    exact (defined_scalar _ _ _ _ _ _ (or_introl eq_refl) Block Inst).
+  - apply PendingLimit. exact (limit_defined _ _ _ _ _ _ Block Inst).
+Qed.
+
 Fixpoint word_rules f p root addr cs ins out : Prop :=
   match ins with
   | [] => incl out cs
   | fi :: tail =>
-      word_rule f p root addr cs fi /\
+      fused_rule f p root addr cs fi /\
       word_rules f p root addr (after_word root addr cs fi) tail out
   end.
 
@@ -365,8 +386,8 @@ Proof.
   destruct (proof_use i q 0 n r al) eqn:Checked; [|discriminate].
   injection Step as <- <-. split; [reflexivity|]. split.
   - constructor; [exact (supported_size _ _ _ Size)|exact Zero| |exact Prior].
-    destruct (supported_member _ _ _ _ Sub Block Inst) as [d m right align o args origin Test| | | | ].
-    5: discriminate Access.
+    destruct (supported_member _ _ _ _ Sub Block Inst) as [d m right align o args origin Test| | | |d k o vs Op].
+    5: now destruct Op.
     { rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate. }
     { left. cbn [Fuse.proven_access] in Access.
       destruct (name_eqb _ _) in Access; [|discriminate]. now injection Access as <-. }
@@ -396,7 +417,8 @@ Lemma consumer_fact p i q a :
   supported_inst p i -> Fuse.proven_access Fuse.Heap i q (at_pointer p) = Some a ->
   check_fact i = None.
 Proof.
-  intros Supported Access. destruct Supported as [d n r al o args origin Test| |d k t off x Int| | ]; try reflexivity.
+  intros Supported Access. destruct Supported as [d n r al o args origin Test| |d k t off x Int| |d k o vs Op]; try reflexivity.
+  3: exact (plain_fact _ _ _ _ _ Op).
   2: now destruct k.
   rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate.
 Qed.
@@ -410,7 +432,7 @@ Lemma word_step md f p b pre i rest live tail after pr acc code root addr cs :
   Fuse.fused_insts (single_table f) (Fuse.prepared_insts (i :: rest)) pr acc = Some code ->
   exists fi pre',
     b_insts b = pre' ++ tail /\
-    word_rule f p root addr cs fi /\
+    fused_rule f p root addr cs fi /\
     incl (word_spans root addr after) (after_word root addr cs fi) /\
     incl (word_spans root addr (history_at f (b_label b) pre')) (after_word root addr cs fi) /\
     Fuse.fused_insts (single_table f) (Fuse.prepared_insts tail)
@@ -427,25 +449,25 @@ Proof.
     destruct (reuse_rule _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       Valid Fn Sub Block Inst Sources Agree Have Step Raw Found Access Range) as (-> & Rule & Keep).
     exists (FReused a), (pre ++ [i]). split; [now rewrite Body, <- app_assoc|].
-    split; [exact Rule|]. split; [exact Keep|]. split.
+    split; [now apply Executable|]. split; [exact Keep|]. split.
     + rewrite history_same; [exact History|].
       destruct (word_raw _ _ _ Supported Raw) as [(d & k & t & disp & a0 & Int & ->)|(w & disp & val & a0 & Int & ->)];
         [now destruct k|reflexivity].
     + destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ [] Raw) as [_ [Same _]].
       now rewrite Same.
   - rewrite (word_cons _ _ _ Supported) in Run.
-    destruct Supported as [q n r al o args origin Test|q| | |d lo hi]; try discriminate Raw.
+    destruct Supported as [q n r al o args origin Test|q| | |d k op vs Op]; try discriminate Raw.
     2: discriminate Step.
-    2: { cbn [checked_inst_rest] in Step. injection Step as <- <-.
-         rewrite fused_cons in Run.
-         set (i := Let d W (SpanTest lo hi) [Tmp p]).
+    2: { rewrite (plain_checked _ _ _ _ _ _ _ _ Op) in Step. injection Step as <- <-.
+         rewrite fused_cons, (plain_step _ _ _ _ _ _ _ _ Op) in Run.
+         set (i := Let d k op vs).
          exists (FPlain i), (pre ++ [i]). split; [now rewrite Body, <- app_assoc|].
+         split; [exact (plain_rule _ _ _ _ _ _ _ _ _ _ _ Valid Fn Block Inst Op)|].
          split.
-         - apply ProbeData. exact (defined_scalar _ _ _ _ _ _ (or_introl eq_refl) Block Inst).
-         - split.
-           + apply incl_tran with (m := word_spans root addr live); [|exact Have].
-             apply word_spans_incl. exact (evidence_after_incl _ _).
-           + split; [rewrite history_same; [exact History|reflexivity]|exact Run]. }
+         - apply incl_tran with (m := word_spans root addr live); [|exact Have].
+           apply word_spans_incl. exact (evidence_after_incl _ _).
+         - split; [|exact Run].
+           rewrite history_same; [exact History|exact (plain_fact _ _ _ _ _ Op)]. }
     pose proof (history_for _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       Valid Fn Sub Block Body Test Step History) as Prior.
     pose proof (validated_test _ _ _ _ _ _ _ _ _ _ _ _ _ _
@@ -461,7 +483,7 @@ Proof.
     destruct (paired_rule _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       Valid Fn Sub Block Seen Have Checked Size Access Zero Prior) as (-> & Rule & Keep).
     exists (FFused (test_opcode (test_bound origin) n r al) a), (pre ++ [Let q A o args;j]).
-    split; [now rewrite Body, <- app_assoc|]. split; [exact Rule|].
+    split; [now rewrite Body, <- app_assoc|]. split; [now apply Executable|].
     rewrite after_test_word. split; [exact Keep|]. split; [|exact Run].
     rewrite (history_next _ _ _ _ _ _ (test_fact _ _ _ _ _ _ _ Test)
       (consumer_fact _ _ _ _ Consumer Access)).

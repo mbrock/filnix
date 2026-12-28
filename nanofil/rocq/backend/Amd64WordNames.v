@@ -80,8 +80,9 @@ Proof.
   destruct Blocks as [Empty [All _]]. rewrite Empty. cbn [map app].
   intro Def. apply in_flat_map in Def as (i & Here & Typed).
   apply Forall_forall with (x := i) in All; [|exact Here].
-  destruct All as [| |d k t off q Int| | ]; cbn [inst_temp_defs In] in Typed; try solve [intuition discriminate].
-  destruct (integer_class _ _ Int) as [->| ->]; intuition discriminate.
+  destruct All as [| |d k t off q Int| |d k o vs Op]; cbn [inst_temp_defs In] in Typed; try solve [intuition discriminate].
+  - destruct (integer_class _ _ Int) as [->| ->]; intuition discriminate.
+  - destruct (plain_kind _ _ _ _ Op) as [->| ->]; intuition discriminate.
 Qed.
 
 
@@ -181,7 +182,8 @@ Proof.
       * intros [Known|[SingleQ (i & MemberI & Here)]]; [now left|].
         right. exists i. now repeat split.
     + intros i u Here. destruct (supported_member _ _ _ _ Sub Member Here)
-        as [d n r al o args origin Test|d|d k t off x Int|w off v x Int| ].
+        as [d n r al o args origin Test|d|d k t off x Int|w off v x Int|d k op vs Op].
+      5: destruct Op.
       3: destruct (integer_class _ _ Int) as [->| ->].
       all: try solve [split; [intro H; now left|intros [H|[_ (op & vs & Eq)]]; [exact H|discriminate]]].
       * rewrite (prepared_test _ _ _ _ _ _ _ Test).

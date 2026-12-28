@@ -45,10 +45,12 @@ Proof.
 Qed.
 
 Lemma read_origin f p root addr cs fi n :
-  word_rule f p root addr cs fi -> In n (finst_uses fi) ->
+  fused_rule f p root addr cs fi -> In n (finst_uses fi) ->
   n = p \/ (scalar f n /\ In n (payload_reads fi)).
 Proof.
-  intros Rule Here. destruct Rule as [side k r al a Size Zero [Touch|Data] Prior|a Data Range|d lo hi Def].
+  intros Rule Here. destruct Rule as [fi Rule|].
+  2: { destruct Here as [<-|[]]. now left. }
+  destruct Rule as [side k r al a Size Zero [Touch|Data] Prior|a Data Range|d lo hi Def].
   - subst a. destruct Here as [<-|[]]. now left.
   - exact (data_reads _ _ _ _ _ _ Data Here).
   - exact (data_reads _ _ _ _ _ _ Data Here).
@@ -62,8 +64,8 @@ Lemma access_data p i q place a :
   supported_inst p i -> Fuse.proven_access Fuse.Heap i q place = Some a ->
   incl (access_value_uses a) (inst_uses i) /\ access_defs a = inst_temp_defs i.
 Proof.
-  intros Sub Access. destruct Sub as [d n r al o args origin Test| |d k t off x Int|w v0 v proof Int| ].
-  5: discriminate Access.
+  intros Sub Access. destruct Sub as [d n r al o args origin Test| |d k t off x Int|w v0 v proof Int|d k o vs Op].
+  5: now destruct Op.
   { rewrite (test_consumer _ _ _ _ _ _ _ _ _ _ Test) in Access. discriminate. }
   2: destruct (integer_class _ _ Int) as [->| ->].
   all: cbn [Fuse.proven_access] in Access.
@@ -115,22 +117,28 @@ Proof.
 Qed.
 
 Lemma kept_or_dead fs fb f p root addr cs fi :
-  In fb fs -> In fi (Fuse.fb_insts fb) -> word_rule f p root addr cs fi ->
+  In fb fs -> In fi (Fuse.fb_insts fb) -> fused_rule f p root addr cs fi ->
   let pi := planned_word (auxiliary_reads fs) fi in
   pi = PInst fi \/ (pi = PAbi [] /\ forall n, In n (map fst (finst_defs fi)) -> ~still_read fs n).
 Proof.
-  intros Member Site Rule. destruct Rule as [| |d lo hi Def]; try solve [now left].
-  cbn [planned_word]. destruct (nm_mem d (auxiliary_reads fs)) eqn:Used; [now left|].
-  right. split; [reflexivity|]. intros n [<-|[]] Read.
-  apply (Amd64FullCheckSemantics.auxiliary_reads_exact _ _ _ _ Member Site
-    (Amd64FullCheckSemantics.CapturedSpan _ _ _ _)) in Read. congruence.
+  intros Member Site Rule.
+  assert (Form : planned_word (auxiliary_reads fs) fi = PInst fi \/
+    exists d, Amd64FullCheckSemantics.captured d fi).
+  { destruct Rule as [fi Rule|d size Here].
+    - destruct Rule; try solve [now left]. right. eexists. constructor.
+    - right. eexists. constructor. }
+  destruct Form as [->|(d & Captured)]; [now left|].
+  pose proof (Amd64FullCheckSemantics.auxiliary_reads_exact _ _ _ _ Member Site Captured) as Uses.
+  destruct Captured; cbn [planned_word]; destruct (nm_mem d (auxiliary_reads fs)) eqn:Used;
+    try solve [now left].
+  all: right; split; [reflexivity|]; intros n [<-|[]] Read; apply Uses in Read; congruence.
 Qed.
 
 Lemma group_maps md f p b pre lead i tail fi root addr cs idx fs fb :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> reachable_block f b ->
   b_insts b = pre ++ lead ++ i :: tail ->
-  invisible_to_data f lead -> same_data i fi -> word_rule f p root addr cs fi ->
+  invisible_to_data f lead -> same_data i fi -> fused_rule f p root addr cs fi ->
   In fb fs -> In fi (Fuse.fb_insts fb) ->
   maps_group (still_read fs) f b pre (lead ++ [i]) (EPlain idx (planned_word (auxiliary_reads fs) fi)).
 Proof.
@@ -168,7 +176,8 @@ Proof.
   intros Sub Reuse Step. unfold Fuse.fused_step in Step.
   destruct (Fuse.reusable i) as [[q off]|] eqn:Found; [|contradiction].
   assert (Plain : Fuse.fused_inst i rest = None).
-  { destruct Sub as [d n r al o args origin Test| | | | ]; try discriminate Found; try reflexivity.
+  { destruct Sub as [d n r al o args origin Test| | | |d k op vs Op]; try discriminate Found; try reflexivity.
+    3: now destruct Op.
     - rewrite (test_reuse _ _ _ _ _ _ _ Test) in Found. discriminate.
     - now destruct k. }
   destruct (nm_find q (Fuse.by_q pr)) as [v|]; [|destruct (nm_find q single) as [v|]].
@@ -194,7 +203,7 @@ Proof.
     rewrite Same in Step, Reuse.
     destruct (reused_data _ _ _ _ _ _ _ Supported ltac:(congruence) Step) as [Data ->].
     exists [],x. split; [reflexivity|]. split; [|exact Data]. intros n _ (i & [] & _).
-  - destruct Supported as [q n r al o args origin Test|q| | |d lo hi]; try discriminate.
+  - destruct Supported as [q n r al o args origin Test|q| | |d k op vs Op]; try discriminate.
     destruct rest as [|i rest].
     { rewrite (test_without_consumer _ _ _ _ _ _ _ _ _ Test) in Step. discriminate. }
     rewrite (word_cons _ _ _ (Forall_inv Tail)), (fused_test _ _ _ _ _ _ _ _ _ _ _ Test) in Step.
@@ -205,7 +214,8 @@ Proof.
     split; [exact (proof_only _ _ _ _ _ _ Valid Fn Member Here)|].
     exact (access_data _ _ _ _ _ (Forall_inv Tail) Access).
     destruct k; discriminate Reuse.
-    injection Step as <- <-. exists [],(Let d W (SpanTest lo hi) [Tmp p]).
+    rewrite (plain_step _ _ _ _ _ _ _ _ Op) in Step.
+    injection Step as <- <-. exists [],(Let d k op vs).
     split; [reflexivity|]. split; [intros n _ (i & [] & _)|].
     split; [intros n Use; contradiction|reflexivity].
 Qed.

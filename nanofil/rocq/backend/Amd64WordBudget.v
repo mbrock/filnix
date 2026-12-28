@@ -28,18 +28,19 @@ Local Open Scope Z_scope.
     words, so they occur in the list of values that
     fusion preserves. *)
 
-Definition word_result fi :=
-  (exists f p root addr cs, word_rule f p root addr cs fi) /\
+Definition word_result f fi :=
+  (exists p root addr cs, fused_rule f p root addr cs fi) /\
   Forall (fun d => proof_class (snd d) = false) (finst_defs fi).
 
-Definition word_frame_block b := fb_phis b = [] /\ Forall word_result (fb_insts b).
+Definition word_frame_block f b := fb_phis b = [] /\ Forall (word_result f) (fb_insts b).
 
 Lemma word_result_list f p root addr cs ins out :
-  word_rules f p root addr cs ins out -> Forall word_result ins.
+  word_rules f p root addr cs ins out -> Forall (word_result f) ins.
 Proof.
   revert cs. induction ins as [|fi ins IH]; intros cs Rules; [constructor|].
   destruct Rules as [Rule Tail]. constructor; [|exact (IH _ Tail)].
-  split; [now exists f,p,root,addr,cs|].
+  split; [now exists p,root,addr,cs|].
+  destruct Rule as [fi Rule|]; [|repeat constructor].
   destruct Rule as [side n r al a Size Zero [Touch|Data] Prior|a Data Range|d lo hi Def].
   4: repeat constructor.
   1: { subst. constructor. }
@@ -51,7 +52,7 @@ Qed.
 Lemma word_frame_blocks md f p bs :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   fused_blocks (fn_params f) (fn_blocks f) = Some bs ->
-  Forall word_frame_block bs.
+  Forall (word_frame_block f) bs.
 Proof.
   intros Valid Fn Sub. unfold fused_blocks. fold (single_table f).
   generalize (incl_refl (fn_blocks f)).
@@ -72,30 +73,33 @@ Proof.
 Qed.
 
 
-Lemma frame_blocks_empty {A} (collect : finst -> list A) (bs : list fblock) :
-  (forall f p root addr cs fi, word_rule f p root addr cs fi -> collect fi = []) ->
-  Forall word_frame_block bs ->
+Lemma frame_blocks_empty {A} f (collect : finst -> list A) (bs : list fblock) :
+  (forall p root addr cs fi, fused_rule f p root addr cs fi -> collect fi = []) ->
+  Forall (word_frame_block f) bs ->
   flat_map (fun b => flat_map collect (fb_insts b)) bs = [].
 Proof.
   intros Empty Blocks. induction Blocks as [|b tail [_ Small] More IH]; [reflexivity|].
   cbn [flat_map]. rewrite IH, app_nil_r.
   induction Small as [|fi ins Result Rest Next]; [reflexivity|].
   cbn [flat_map]. rewrite Next, app_nil_r.
-  destruct Result as [(f & p & root & addr & cs & Rule) _]. exact (Empty _ _ _ _ _ _ Rule).
+  destruct Result as [(p & root & addr & cs & Rule) _]. exact (Empty _ _ _ _ _ Rule).
 Qed.
 
-Lemma no_sites bs : Forall word_frame_block bs -> setjmp_sites bs = [].
-Proof. unfold setjmp_sites. apply frame_blocks_empty. intros f p root addr cs fi Rule. now destruct Rule. Qed.
+Lemma no_sites f bs : Forall (word_frame_block f) bs -> setjmp_sites bs = [].
+Proof.
+  unfold setjmp_sites. apply frame_blocks_empty. intros p root addr cs fi Rule.
+  destruct Rule as [fi Rule|]; [now destruct Rule|reflexivity].
+Qed.
 
-Lemma no_shadows bs :
-  Forall word_frame_block bs -> flat_map (fun b => map phi_dest (fb_phis b)) bs = [].
+Lemma no_shadows f bs :
+  Forall (word_frame_block f) bs -> flat_map (fun b => map phi_dest (fb_phis b)) bs = [].
 Proof.
   intro Blocks. induction Blocks as [|b bs [Empty _] More IH]; [reflexivity|].
   cbn [flat_map]. now rewrite Empty, IH.
 Qed.
 
-Lemma frame_values p ps bs :
-  word_parameters p ps -> Forall word_frame_block bs ->
+Lemma frame_values f p ps bs :
+  word_parameters p ps -> Forall (word_frame_block f) bs ->
   values_of (frame_temps ps bs) = frame_temps ps bs.
 Proof.
   intros Params Blocks. unfold values_of. apply forallb_filter_id.
@@ -115,13 +119,13 @@ Definition source_values f :=
   values_of (original_temps (fn_params f) (fn_blocks f)).
 
 Lemma preserved_count f p bs :
-  supported_function p f -> Forall word_frame_block bs ->
+  supported_function p f -> Forall (word_frame_block f) bs ->
   fused_blocks (fn_params f) (fn_blocks f) = Some bs ->
   Zlength (sort temp_compare (frame_temps (fn_params f) bs)) <= Zlength (source_values f).
 Proof.
   intros Sub Blocks Fused.
   unfold source_values.
-  rewrite (fused_results_preserved _ _ _ _ Fused), (frame_values _ _ _ (proj1 Sub) Blocks).
+  rewrite (fused_results_preserved _ _ _ _ Fused), (frame_values _ _ _ _ (proj1 Sub) Blocks).
   rewrite !Zlength_correct. apply Nat2Z.inj_le. apply sort_limit.
 Qed.
 
@@ -140,21 +144,21 @@ Definition fits_budget f := word_budget f <= 2147483647.
 Lemma frame_allowance f p bs fr payload count :
   supported_function p f ->
   fused_blocks (fn_params f) (fn_blocks f) = Some bs ->
-  Forall word_frame_block bs ->
+  Forall (word_frame_block f) bs ->
   frame_of (setjmp_sites bs) (body_params f) bs Registers = Some (fr,payload,count) ->
   Forall ordinary_key (fr_plain fr) /\ frame_cost fr <= word_budget f.
 Proof.
   intros Sub Fused Blocks.
-  rewrite (no_sites _ Blocks), (proj2 (proj2 (supported_convention _ _ Sub))).
-  unfold frame_of. rewrite (no_shadows _ Blocks). fold (frame_temps (fn_params f) bs).
+  rewrite (no_sites _ _ Blocks), (proj2 (proj2 (supported_convention _ _ Sub))).
+  unfold frame_of. rewrite (no_shadows _ _ Blocks). fold (frame_temps (fn_params f) bs).
   destruct (temp_storage [] _ _ _) as [[[keys roots] aliases]|] eqn:Storage; [|discriminate].
   pose proof (storage_limit _ _ _ _ _ _ Storage) as [Keys [Plain Lower]].
   intro Done. injection Done as <- _ _.
   match goal with
   | |- context[flat_map (fun b => flat_map ?collect (fb_insts b)) bs] =>
-      assert (Empty : forall g x root addr cs fi, word_rule g x root addr cs fi -> collect fi = [])
-        by (intros g x root addr cs fi Rule; now destruct Rule);
-      rewrite (frame_blocks_empty collect bs Empty Blocks)
+      assert (Empty : forall x root addr cs fi, fused_rule f x root addr cs fi -> collect fi = [])
+        by (intros x root addr cs fi Rule; destruct Rule as [fi Rule|]; [now destruct Rule|reflexivity]);
+      rewrite (frame_blocks_empty f collect bs Empty Blocks)
   end.
   - cbn [fr_plain fr_roots map app sort msort merge_runs fold_left dedup flat_map].
     split.
