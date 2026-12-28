@@ -944,4 +944,7 @@ Amd64RelayBlocks.v
 Amd64RelayWeights.v
 Amd64RelayRegisters.v
 Amd64RelayIntervals.v
+Amd64EmitColor.v
+Amd64RelayColor.v
+Amd64RelayAllocate.v
 Extract.v
