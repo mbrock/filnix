@@ -4295,6 +4295,28 @@ in
     ];
   }
 
+  {
+    fuse3 = for pkgs.fuse3 [
+      # Before unmounting, fusermount checks the mount from a child in its
+      # own mount namespace, made with clone() on a stack it allocates,
+      # which Fil-C stops (at xdg-document-portal's unmount, when a session
+      # ended). fork() and unshare() give the same child; it exits with
+      # SIGCHLD, so waitpid drops __WCLONE.
+      (use (o: {
+        postPatch = (o.postPatch or "") + ''
+          substituteInPlace util/fusermount.c --replace-fail \
+            'return clone(check_is_mount_child, stack, CLONE_NEWNS, a);' \
+            '(void) stack;
+          pid_t pid = fork();
+          if (pid == 0)
+            _exit(unshare(CLONE_NEWNS) == -1 ? 1 : check_is_mount_child(a));
+          return pid;' \
+            --replace-fail 'p = waitpid(pid, &status, __WCLONE);' 'p = waitpid(pid, &status, 0);'
+        '';
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
