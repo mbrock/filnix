@@ -1,0 +1,11 @@
+<block id="b-2026-12-28-labelled-validator-soundness" kind="milestone" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-28T21:08:32Z" in-reply-to="b-2026-12-28-outside-call-boundary">
+  <title>Validator soundness now covers runs that return from outside calls</title>
+  <about path="nanofil/rocq/theories/external/ExternalSoundness.v"/>
+  <about path="nanofil/rocq/theories/external/ExternalMachine.v"/>
+  <tag name="formal"/>
+  <claim status="proved" check="nix build --cores 8 .#checks.x86_64-linux.nanofil-rocq.model.vo.ExternalSoundness">
+    <p>Start a validated module in a ready runtime. After any finite run of the labelled machine, including calls through the registry, the next core step cannot report an <concept ref="unchecked">unchecked error</concept>. The theorem takes the same validator verdict as GIMSO, even for modules that contain no checked instructions.</p>
+  </claim>
+  <p>Suppose the caller checks a pointer and the callee frees the object. The caller cannot reuse the earlier check because its <concept ref="evidence">evidence</concept> does not cross the call. The machine clears the doomed flag on return. Its call rules already preserve object identity and runtime readiness, so the proof needs no extra condition on the contracts.</p>
+  <p>The machine can still stop with <code>ContractViolation</code>, for example when the registry has no entry for the callee. The theorem says nothing about memory accesses the outside callee itself makes.</p>
+</block>
