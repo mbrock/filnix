@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Amd64Compiled Amd64File Amd64EmitSetup Amd64FlightAdd Amd64AuditDecode Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectLayout SelectEdges SelectFragment SelectCopy SelectMoves SelectJump SelectReturn SelectEntry SelectDriver SelectInv SelectWindows.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight LocatedCuts.
-From Backend Require SelectCompare SelectExtend.
+From Backend Require SelectCompare SelectExtend SelectTyped.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -949,45 +949,31 @@ Proof.
 Qed.
 End Simulation.
 
-(** A return reads only its live operand. The typing premise concerns
-    the original IR run, so it imposes no condition on dead names
-    that share a register with the result. *)
-Definition typed_calls w md := forall ge c fuel init first,
-  environment_of md ge -> SelectRuntime.ready w md c -> fuel < 0 ->
-  starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first ->
-  forall state, reachable ge init state -> typed_operands md (c_frame state).
-
-Theorem sound w md : typed_calls w md -> SelectDriver.sound family (SelectRuntime.honest w) (SelectRuntime.ready w)
+(** The entry conditions give the IR its initial argument bounds.
+    Typing along the original run then constrains only live operands,
+    leaving dead names free to share a register with the result. *)
+Theorem sound w md : SelectDriver.sound family (SelectRuntime.honest w) (SelectRuntime.ready w)
   FileCall.owned FileCall.result md.
 Proof.
-  intros Typing os rt a hs ge Valid (Plain & Reads & All) Built Unique Env _. exists (inv w md os a ge).
+  intros os rt a hs ge Valid (Plain & Reads & All) Built Unique Env _. exists (inv w md os a ge).
   apply simulation; try assumption. intros c l Ready (fuel & init & first & Neg & Start & Reach).
   exact (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
     (proj1 (proj1 (SelectRuntime.ready_file _ _ _ Ready))) Start
-    (Typing ge c fuel init first Env Ready Neg Start) l Reach).
+    (SelectTyped.typed_call w md Valid ge c fuel init first Env Ready Neg Start) l Reach).
 Qed.
 
-(** This extra premise is temporary. Once the IR typing proof derives
-    live operand types from validation and the entry conditions, the
-    compiler theorems will need only the coverage check. *)
-Definition supported w md := covered family md /\ typed_calls w md.
-
-Theorem safe w md code : validated md -> supported w md -> compiles_to_amd64 md code ->
+Theorem safe w md code : validated md -> covered family md -> compiles_to_amd64 md code ->
   memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned md code.
 Proof.
-  exact (GIMSO (supported w) (SelectRuntime.honest w) (SelectRuntime.ready w)
-    FileCall.owned FileCall.result (fun _ H => conj (proj1 (proj1 H)) (proj1 (proj2 (proj1 H))))
-    (fun program code rt a hs ge V H => driver _ _ _ _ _ program (sound w program (proj2 H))
-      code rt a hs ge V (proj1 H)) md code).
+  exact (SelectDriver.safe _ _ _ _ _ (sound w) md code).
 Qed.
 
-Theorem outcomes w md code : validated md -> supported w md -> compiles_to_amd64 md code ->
+Theorem outcomes w md code : validated md -> covered family md -> compiles_to_amd64 md code ->
   preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.result md code.
 Proof.
-  exact (partial_correctness (supported w) (SelectRuntime.honest w) (SelectRuntime.ready w)
-    FileCall.owned FileCall.result (fun _ H => conj (proj1 (proj1 H)) (proj1 (proj2 (proj1 H))))
-    (fun program code rt a hs ge V H => driver _ _ _ _ _ program (sound w program (proj2 H))
-      code rt a hs ge V (proj1 H)) md code).
+  exact (partial_correctness (covered family) (SelectRuntime.honest w) (SelectRuntime.ready w)
+    FileCall.owned FileCall.result (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
+    (fun program => driver _ _ _ _ _ program (sound w program)) md code).
 Qed.
 
 Example gate_covered : covered family SelectGate.md.
