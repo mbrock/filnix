@@ -4,7 +4,7 @@
     the matching end helper. *)
 
 From Stdlib Require Import List String ZArith Lia Relations.
-From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Backend Require Import Asm Layout Emit EmitData Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache
   Amd64GetterCold Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard
@@ -237,20 +237,30 @@ Proof.
     unfold ins0 in Go. rewrite Go. exists l. split; [apply rt_refl|]. apply Next; [eapply reaches_step; eassumption|now apply saved_address].
 Qed.
 
-(** Every ordinary data definition emits the cache reservation and
-    the warm path together, even when the cold path has relocations. *)
+(** A relocation table adds five lines between the ownership test
+    and the end call. Both versions use the same prefix and suffix. *)
+Definition table_name d := (".Lpizlonated_" ++ local_symbol d ++ "..relocs")%string.
+Definition cold_lines d :=
+  let rs := rev' (snd (payload_items (local_items d) 0 [])) in
+  (firstn 8 (slow_lines d) ++ relocations_call rs (local_object d) (table_name d) ++ skipn 8 (slow_lines d))%list.
+
+(** The same list of relocations controls the table and its use. *)
 Lemma getter_emission n lk align items linkage flags : linkage_flags lk = Some (linkage,flags) ->
   let d := LocalData (name_text n) (has_readonly flags) align items in
-  exists pre middle tail, data_object n lk align items =
+  exists pre middle, data_object n lk align items =
     (pre ++ [section_line SBss; p2align 4; label (local_cache d); zero 16] ++ middle ++
-      label (local_getter d) :: warm_lines d ++ tail)%list.
+      label (local_getter d) :: warm_lines d ++ cold_lines d)%list /\
+    (rev' (snd (payload_items items 0 [])) <> [] -> In (label (table_name d)) middle).
 Proof.
-  intros Flags d. unfold data_object. rewrite Flags. destruct (payload_items _ _ _) as [[payload size] entries].
+  intros Flags d. unfold data_object, cold_lines. cbn [d local_items]. rewrite Flags.
+  destruct (payload_items _ _ _) as [[payload size] entries]. cbn [snd].
   repeat rewrite app_assoc.
   match goal with
-  | |- exists _ _ _, (((((((?pre ++ _) ++ ?aux) ++ ?text) ++ ?globals) ++ ?body) ++ ?relocs) ++ ?last)%list = _ =>
-    exists pre, (aux ++ text ++ globals ++ firstn 1 body)%list, (skipn 9 body ++ relocs ++ last)%list
-  end. repeat rewrite <- app_assoc. reflexivity.
+  | |- exists _ _, (((((((?pre ++ _) ++ ?aux) ++ ?text) ++ ?globals) ++ ?body) ++ _) ++ _)%list = _ /\ _ =>
+    exists pre, (aux ++ text ++ globals ++ firstn 1 body)%list
+  end. split; [repeat rewrite <- app_assoc; reflexivity|].
+  intro Nonempty. apply in_or_app. left. destruct (rev' entries); [contradiction|].
+  cbn [aux_array app In]. auto 8.
 Qed.
 
 (** The data item contributes one piece to the file. Its getter
@@ -261,7 +271,9 @@ Theorem getter_position outputs md i n lk align items linkage flags :
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   nth_error md i = Some (IData n lk align items) -> linkage_flags lk = Some (linkage,flags) ->
   exists dst, label_pc code (local_getter d) = Some dst /\ placed_at code dst (warm_lines d) /\
-    (forall j, (dst <= j < dst + 7)%nat -> cuts outputs md j = false) /\
+    placed_at code (dst+7)%nat (cold_lines d) /\
+    (forall j, (dst <= j < dst + 7 + List.length (cold_lines d))%nat -> cuts outputs md j = false) /\
+    (rev' (snd (payload_items items 0 [])) <> [] -> exists p, label_pc code (table_name d) = Some p) /\
     exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
       Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list.
 Proof.
@@ -274,8 +286,8 @@ Proof.
   destruct (Amd64Compiled.piece_at _ _ _ _ Built Piece) as (lines & Eq & Here).
   change (Some [data_lines n lk align items] = Some lines) in Eq. injection Eq as E. subst lines.
   assert (Ordinary : data_lines n lk align items = data_object n lk align items) by (destruct lk; try discriminate; reflexivity).
-  destruct (getter_emission n lk align items _ _ Flags) as (pre & middle & tail & Emit).
-  fold d in Emit. rewrite Ordinary, Emit in Here.
+  destruct (getter_emission n lk align items _ _ Flags) as (pre & middle & Emit & Table).
+  set (tail := cold_lines d). fold d tail in Emit. rewrite Ordinary, Emit in Here.
   destruct (nth_error_split _ _ Here) as (lefts & rights & Split & Len).
   set (cache := [section_line SBss; p2align 4; label (local_cache d); zero 16]).
   set (before := (output_lines lefts ++ pre ++ cache ++ middle)%list).
@@ -287,15 +299,25 @@ Proof.
       (tail ++ output_lines rights)%list) as Place.
     rewrite length_app, <- app_assoc, Nat.add_1_r in Place. rewrite File. exact Place.
   - split.
-    + intros j Range. eapply data_interior; [exact Built|exact At|].
-      unfold file_offset, before, cache, output_lines in Range |- *. rewrite Split, <- Len, !firstn_app, firstn_all.
-      rewrite (@firstn_all2 _ (S (List.length lefts)) lefts) by lia.
-      rewrite Nat.sub_diag, Nat.sub_succ_l by lia. rewrite Nat.sub_diag.
-      cbn [firstn]. rewrite app_nil_r, !concat_app. cbn [List.concat]. rewrite !concat_app. cbn [List.concat].
-      rewrite !length_app. rewrite !length_app in Range. cbn [List.length] in Range |- *.
-      rewrite length_app. change (List.length (warm_lines d)) with 7%nat. lia.
-    + exists (output_lines lefts ++ pre)%list, (middle ++ label (local_getter d) :: warm_lines d ++ tail ++ output_lines rights)%list.
-      rewrite File. unfold before, cache. now rewrite <- !app_assoc.
+    + pose proof (placed_in_piece (before ++ [label (local_getter d)] ++ warm_lines d)%list tail
+        (output_lines rights)) as Place.
+      rewrite !length_app, <- !app_assoc in Place. change (List.length (warm_lines d)) with 7%nat in Place.
+      rewrite Nat.add_assoc, Nat.add_1_r in Place.
+      rewrite File. exact Place.
+    + split.
+      * intros j Range. eapply data_interior; [exact Built|exact At|].
+        unfold file_offset, before, cache, output_lines in Range |- *. rewrite Split, <- Len, !firstn_app, firstn_all.
+        rewrite (@firstn_all2 _ (S (List.length lefts)) lefts) by lia.
+        rewrite Nat.sub_diag, Nat.sub_succ_l by lia. rewrite Nat.sub_diag.
+        cbn [firstn]. rewrite app_nil_r, !concat_app. cbn [List.concat]. rewrite !concat_app. cbn [List.concat].
+        rewrite !length_app. rewrite !length_app in Range. cbn [List.length] in Range |- *.
+        rewrite length_app. change (List.length (warm_lines d)) with 7%nat. unfold tail in *. lia.
+      * split.
+        -- intro Nonempty. assert (Member : In (label (table_name d)) code).
+           { rewrite File. unfold before. repeat rewrite in_app_iff. specialize (Table Nonempty). tauto. }
+           destruct (in_split _ _ Member) as (xs & ys & Eq'). eexists. exact (label_pc_at _ _ _ _ Unique Eq').
+        -- exists (output_lines lefts ++ pre)%list, (middle ++ label (local_getter d) :: warm_lines d ++ tail ++ output_lines rights)%list.
+           rewrite File. unfold before, cache. now rewrite <- !app_assoc.
 Qed.
 
 (** The caller receives the global and its lower in RAX and RDX.
@@ -325,7 +347,7 @@ Theorem fam_getter {rt outputs} (a : addresses rt (output_lines outputs)) c ge l
 Proof.
   intros code cut s d run Built Unique Env H Ready Member Flags State Back Reach Target Here Bound Range Low Map Hit Next.
   destruct (In_nth_error _ _ Member) as [i At].
-  destruct (getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Placed & Interior & Defined).
+  destruct (getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Placed & _ & Interior & _ & Defined).
   fold cut in Interior.
   destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Global).
   destruct (Hit g Entry) as [Left Right].

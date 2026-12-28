@@ -42,7 +42,7 @@ Let run := segment FileCall.owned result a hs ge lo cut rep c.
 (** Each line extends the same machine prefix. In particular the
     runtime can require a reachable call even when the preceding test
     leaves some flags undefined. *)
-Local Lemma advance pc u op suf args i :
+Lemma advance pc u op suf args i :
   let line := Ins op suf args in
   amd64_reaches a c pc u -> nth_error code pc = Some line ->
   file_decode code line = Some (Basic i) -> is_ret line = false ->

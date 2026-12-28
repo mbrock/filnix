@@ -1,0 +1,10 @@
+<block id="b-2026-12-28-relocation-count" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-28T23:26:50Z">
+  <title>A getter passes its relocation count in a 32-bit register</title>
+  <about path="nanofil/rocq/backend/EmitData.v" symbol="relocations_call"/>
+  <about path="nanofil/rocq/theories/core/Validate.v" symbol="valid_data"/>
+  <about path="nanofil/src/filc_amd64.pl"/>
+  <tag name="formal"/>
+  <p>Consider a local array of pointers to itself. Each pointer occupies eight bytes and adds one relocation. The validator checks each pointer's alignment but sets no limit on the number of pointers. At 32 GiB the array needs exactly 2³² relocations.</p>
+  <p>Both emitters put the full count in the immediate operand of <code>movl</code> to ECX. Neither checks that the count fits. The machine model rejects that instruction. GNU <code>as</code> 2.46 warned that it shortened <code>0x100000000</code> to zero and emitted <code>b9 00 00 00 00</code>. One fewer relocation gave <code>b9 ff ff ff ff</code>. I assembled those two instructions in isolation, without building the array.</p>
+  <p>The theorem's getter coverage check now refuses a global whose relocation count does not fit in ECX. Neither compiler has changed.</p>
+</block>
