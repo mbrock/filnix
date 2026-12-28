@@ -263,7 +263,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   LocatedStages LocatedPrepare LocatedFuse LocatedAbi LocatedTransfer LocatedFrameDemand \
   DroppedLimit LocatedGhost SelectTerms SelectProcedure Gimso SelectHeap SelectFootprint SelectRep SelectStack LocatedSlots LocatedCoverage LocatedTyped LocatedSelectExample \
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
-  SelectFailures SelectTotal SelectNames SelectRuntime \
+  SelectFailures SelectTotal SelectNames SelectRuntime SelectRuntimePoll \
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectGate
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
