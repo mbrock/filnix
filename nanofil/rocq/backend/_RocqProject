@@ -648,4 +648,8 @@ Amd64CursorLoopTrace.v
 Amd64CursorLoopDenied.v
 Amd64FipHistory.v
 Amd64FipPermission.v
+Amd64GetterLayout.v
+Amd64GetterCache.v
+Amd64GetterLeaf.v
+Amd64GetterCall.v
 Extract.v

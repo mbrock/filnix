@@ -35,6 +35,26 @@ Inductive procedure_action :=
 | Continue (target : option string)
 | Stop (reason : procedure_exit).
 
+(** A local data getter reads two words at a linked
+    symbol. The assembly names the symbol itself or
+    the symbol plus eight. The linker supplies the
+    address, and the runner checks the entire read. *)
+
+Definition linked_word (rt : linkage) (name : string) (d : Z) :=
+  match symbol_address rt name with
+  | Some base =>
+      if (0 <=? base) && (0 <=? d) && (base + d + 8 <=? size_modulus S64)
+      then Some (base + d) else None
+  | None => None
+  end.
+
+Definition rip_word (rt : linkage) (e : expr) :=
+  match e with
+  | ELit (LSym name) => linked_word rt name 0
+  | EAdd (ELit (LSym name)) (ELit (LInt 8)) => linked_word rt name 8
+  | _ => None
+  end.
+
 Definition procedure_step (rt : linkage) (h : havoc) (l : line) (s : machine)
     : option (procedure_action * machine) :=
   match l with
@@ -55,6 +75,14 @@ Definition procedure_step (rt : linkage) (h : havoc) (l : line) (s : machine)
       if accessible S64 sp s then
         Some (Stop (Returned (read_at S64 (bytes s) sp)), set_reg S64 RSP (sp + 8) s)
       else None
+  | Ins "mov" (Some "q") [ORip e; OReg dst] =>
+      match rip_word rt e, sized_register S64 (reg dst) with
+      | Some p, Some r =>
+          if accessible S64 p s then
+            Some (Continue None, set_reg S64 r (read_at S64 (bytes s) p) s)
+          else None
+      | _, _ => None
+      end
   | Ins "cmp" (Some "q") [OReg src; OMem d b] =>
       match sized_register S64 (reg src), memory_operand (OMem d b) with
       | Some r, Some a =>

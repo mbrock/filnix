@@ -99,8 +99,9 @@ Definition preserves_memory l :=
 
 Definition memory_path := Forall preserves_memory.
 
-(** A move into a register can read another register, a constant
-    or a spill. If it executes, it preserves every other register. *)
+(** A move into a register can read another register, a
+    constant, a spill or a linked word. A successful move
+    preserves every other register and all memory. *)
 Local Lemma move_keeps z suffix src dst g r :
   (z = S32 /\ suffix = "l" \/ z = S64 /\ suffix = "q") ->
   sized_register z (reg dst) = Some g -> r <> g ->
@@ -110,7 +111,15 @@ Local Lemma move_keeps z suffix src dst g r :
     bytes u = bytes s /\ mapped u = mapped s.
 Proof.
   intros Kind R Other Extra rt h s u.
-  assert (Shared : shared_line (ins "mov" suffix [src; reg dst])) by (intros rt' h' s'; reflexivity).
+  assert (Case : shared_line (ins "mov" suffix [src; reg dst]) \/
+    exists e, src = ORip e /\ suffix = "q" /\ z = S64).
+  { destruct Kind as [[-> ->]|[-> ->]]; destruct src;
+      first [left; intros rt' h' s'; reflexivity | right; eexists; now repeat split]. }
+  destruct Case as [Shared|(e & -> & -> & ->)].
+  2: { cbn [procedure_step ins reg]. rewrite R.
+       destruct (rip_word _ _); [|discriminate].
+       destruct (accessible _ _ _); [|discriminate]. intro Step. injection Step as <-.
+       split; [now apply get_set_reg_other|now split]. }
   assert (Move : check_step h (ins "mov" suffix [src; reg dst]) s =
     match decode_move z src (reg dst) with
     | Some i =>
