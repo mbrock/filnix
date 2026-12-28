@@ -363,3 +363,70 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
     (convention (if String.eqb name "filc_strong_cas_ptr_with_manual_tracking" then 16 else 0) None)
 }.
 End Calls.
+
+(** ## Entry from an external caller
+
+    The caller lends us an existing chain of [[frame|frames]]. Its
+    youngest frame uses its saved origin until our prologue links a
+    new frame. A null link ends the chain without an origin read. *)
+
+From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File.
+
+Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
+
+Definition caller_roots s m :=
+  (exists links, linked_prefix s 0 (top s) links) /\
+  (forall p o, linked_frame s (saved_origin s) p o ->
+    accessible S64 p s = true /\ accessible S64 (p+8) s = true /\ o <> 0 /\
+    accessible S64 o s = true /\
+    let info := word_at s o in let count off := read_at S32 (bytes s) (info+off) in
+    accessible S32 (info+16) s = true /\ accessible S32 (info+36) s = true /\
+    accessible S32 (info+40) s = true /\ count 36 + count 40 <= count 16 /\
+    forall i, 0 <= i < count 16 - count 36 - count 40 -> accessible S64 (p+16+8*i) s = true) /\
+  exists K ro, rooted K s (saved_origin s) m /\ heap_on K m ro (arrays_of s) s /\
+    forall b, traced_slot s (saved_origin s) b -> b <> 0 ->
+      K b /\ exists obj, object_region b (m_regions m) = Some obj.
+
+(** Selection must show that the caller's private writes leave the
+    runtime's account of memory and the initialization lock alone.
+    The thread's frame link is the only thread word in this rule.
+    A user store that changes IR memory needs its own update rule. *)
+Definition private_change s v t := forall a,
+  ~ (limit s - 16 <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
+  bytes t a = bytes v a /\ mapped t a = mapped v a.
+
+(** An aligned stack alone cannot authorize an arbitrary call. We
+    require an actual external call in this file, reached from this
+    entry. Selection still owes the operands and roots of each effect. *)
+Definition site s name v :=
+  limit s <= stack v <= stack s /\ stack v mod 16 = 0 /\
+  (reg64_at v RDI = tls s \/ reporter name \/
+   In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
+  (reporter name \/ partial name \/ In name [begin_name; end_name; poll_helper;
+    "filc_promote_args_to_heap"; "filc_execute_constant_relocations";
+    "filc_get_next_ptr_bytes_for_va_arg"; "filc_prepare_to_return_with_data";
+    "filc_thread_ensure_cc_outline_buffer_slow"; "filc_object_ensure_aux_ptr_outline";
+    "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"]).
+
+Record ready (w : world) md c : Prop := {
+  file_ready : FileCall.ready md c;
+  initial_history : represents_memory w (call_machine c) (call_memory c);
+  initial_roots : caller_roots (call_machine c) (call_memory c);
+  initial_generation : coherent (call_machine c)
+    (lock_state w (bytes (call_machine c)) (tls (call_machine c)));
+  private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
+    represents_memory w t m /\
+    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
+  accepts_site : forall rt code (addrs : line_addresses rt code) pc l name v m,
+    honest w rt -> compiles_to_amd64 md code -> returns_outside addrs c ->
+    amd64_reaches addrs c pc v -> nth_error code pc = Some l ->
+    ((local_call code l = None /\ helper_form l = ins0 "call" [plt name]) \/
+     (exists a, file_decode code l = Some (Extra (Indirect a)) /\
+        let p := effective_address a v in accessible S64 p v = true /\
+        line_at addrs (word_at v p) = None /\ external_at addrs (word_at v p) = Some name)) ->
+    represents_memory w v m -> site (call_machine c) name v ->
+    coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v
+}.
+
+Lemma ready_file w md c : ready w md c -> FileCall.ready md c.
+Proof. exact (file_ready w md c). Qed.
