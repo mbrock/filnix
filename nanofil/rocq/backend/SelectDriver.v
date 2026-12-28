@@ -3,8 +3,8 @@
     coverage check and the simulation use the same list of instructions.
     A branch owns the moves on both of its outgoing edges. *)
 
-From Stdlib Require Import List Bool ZArith.
-From Nanofil Require Import Syntax Values Memory Semantics.
+From Stdlib Require Import List Bool ZArith Relations Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64StaticUsesLines Amd64Survives
   Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation
@@ -19,7 +19,8 @@ Inductive part :=
 | Entry
 | PrivateEntry
 | Instruction (ordinal : nat) (block_code : eblock) (offset : nat) (op : einst)
-| Terminator (ordinal : nat) (block_code : eblock).
+| Terminator (ordinal : nat) (block_code : eblock)
+| BlockEntry (ordinal : nat) (block_code : eblock).
 
 Record plan_item := Item {
   index : nat; fn : func; lowered : plan; context : rctx; action : part
@@ -31,10 +32,17 @@ Fixpoint numbered {A B : Type} (emit : nat -> A -> list B) n xs :=
   | x :: rest => emit n x ++ numbered emit (S n) rest
   end.
 
+(** An incoming edge can reach the label itself or the next line.
+    We give both addresses to the block rather than to whichever
+    instruction happens to come first. *)
+Definition targeted f eb := existsb (fun b => existsb (fun t => name_eqb (edge_label t) (eb_label eb))
+  (jump_targets (b_jump b))) (fn_blocks f).
+
 Definition function_items i f p r :=
   let make := Item i f p r in
   make Entry :: (if has_private_entry (entry_plan f p) then [make PrivateEntry] else []) ++
   numbered (fun n eb =>
+    (if targeted f eb then [make (BlockEntry n eb)] else []) ++
     numbered (fun k op => [make (Instruction n eb k op)]) 0 (eb_insts eb) ++
     [make (Terminator n eb)]) 0 (allocated_blocks p).
 
@@ -63,6 +71,35 @@ Proof.
   destruct part; [now apply forallb_forall with (x:=x) in All|discriminate].
 Qed.
 
+Lemma numbered_in {A B} (emit : nat -> A -> list B) xs k y : In y (numbered emit k xs) <->
+  exists i x, nth_error xs i = Some x /\ In y (emit (k+i) x).
+Proof.
+  revert k. induction xs as [|x xs IH]; intro k.
+  - split; [contradiction|intros ([|i] & v & E & _); discriminate].
+  - cbn [numbered]. rewrite in_app_iff, IH. split.
+    + intros [Here|(i & v & At & Here)].
+      * exists 0,x. now rewrite Nat.add_0_r.
+      * exists (S i),v. now rewrite Nat.add_succ_r.
+    + intros ([|i] & v & At & Here).
+      * injection At as <-. left. now rewrite Nat.add_0_r in Here.
+      * right. exists i,v. now rewrite Nat.add_succ_r in Here.
+Qed.
+
+Lemma item_origin md x : In x (items md) <-> exists i f pl rc,
+  nth_error md i = Some (IFunc f) /\ setjmp_func f = false /\
+  Abi.lower_function (Abi.module_symbols md) f = Some pl /\
+  allocated_context (Abi.module_symbols md) f pl = Some rc /\ In x (function_items i f pl rc).
+Proof.
+  unfold items,pieces. rewrite in_flat_map. split.
+  - intros (piece & H & Here). apply numbered_in in H as (i & it & At & [<-|[]]).
+    destruct it as [f| | |]; try contradiction. cbn [items_of Nat.add] in Here.
+    destruct (setjmp_func f) eqn:S; [contradiction|]. destruct (Abi.lower_function _ _) as [pl|] eqn:P; [|contradiction].
+    destruct (allocated_context _ _ _) as [rc|] eqn:R; [|contradiction]. exists i,f,pl,rc. auto.
+  - intros (i & f & pl & rc & At & S & P & R & Here). exists (Some (function_items i f pl rc)).
+    split; [apply numbered_in|exact Here]. exists i,(IFunc f). split; [exact At|]. left.
+    cbn [items_of Nat.add]. now rewrite S,P,R.
+Qed.
+
 (** ## Line numbers in the whole file
 
     The entry starts just after the function symbol. Within a block we
@@ -89,6 +126,7 @@ Definition start x :=
   | PrivateEntry => List.length (output_lines (firstn i outputs) ++ symbol_lines (entry_plan f p) (rc_cx r) ++ shim f p r)
   | Instruction n eb k _ => body n eb (firstn k (eb_insts eb))
   | Terminator n eb => body n eb (eb_insts eb)
+  | BlockEntry n eb => body n eb []
   end.
 
 Lemma private_target i f p r : listing outputs i f p r ->
@@ -112,6 +150,7 @@ Definition emitted x :=
   | PrivateEntry => rentry_lines r ep
   | Instruction _ eb _ op => reinst_lines r (eb_label eb) op
   | Terminator n eb => rejump_lines r (eb_label eb) (following (lowered x) n) (eb_jump eb)
+  | BlockEntry _ _ => []
   end.
 
 (** A local call saves the address just after the call instruction.
@@ -122,24 +161,96 @@ Definition resumes x := numbered (fun pc l =>
 
 Definition cuts md pc := existsb (fun x => existsb (Nat.eqb pc) (start x :: resumes x)) (items md).
 
-(** A jump skips the label. Fallthrough can instead reach the label
-    itself when the preceding jump disappears. Both lines then name
-    the same pending block entry, since a label cannot take an IR step.
-    We reserve the initial entry without a predecessor for the prologue. *)
+(** A return address splits the item that contains the call. The
+    prefix includes the call, and the suffix starts with the first
+    instruction that the caller runs after the return. *)
+Definition window x pc :=
+  let tail := skipn (pc - start x) (emitted x) in
+  match find (Nat.ltb pc) (resumes x) with
+  | Some next => firstn (next - pc) tail
+  | None => tail end.
+
+(** The source prefix must account for exactly the preceding plan
+    instructions. Equal machine addresses alone cannot distinguish
+    the two sides of an erased copy. *)
+Definition point_at x n eb prefix rest pt := exists b pre post,
+  nth_error (fn_blocks (fn x)) n = Some b /\ nth_error (allocated_blocks (lowered x)) n = Some eb /\
+  aligned (lowered x) b eb (pre ++ post) /\ flat_map chosen pre = prefix /\ flat_map chosen post = rest /\
+  pt = Exec (b_label b) (flat_map source post ++ residual b (pre ++ post)) (b_jump b).
+
+Definition instruction_at x n eb k op pt := exists b pre g post,
+  nth_error (fn_blocks (fn x)) n = Some b /\ nth_error (allocated_blocks (lowered x)) n = Some eb /\
+  aligned (lowered x) b eb (pre ++ g :: post) /\ flat_map chosen pre = firstn k (eb_insts eb) /\
+  chosen g = [op] /\ pt = Exec (b_label b) (source g ++ flat_map source post ++ residual b (pre ++ g :: post)) (b_jump b) /\
+  match op with
+  | EPlain _ (PInst (FPlain (Let d (W as k) o args))) => source g = [Let d k o args]
+  | EPlain _ (PInst (FPlain (Let d (L as k) o args))) => source g = [Let d k o args]
+  | _ => True end.
+
+(** The block entry remembers which branch selected its phi inputs.
+    Only the call item can own a return address, and its source point
+    then follows the call rather than preceding it. *)
 Definition matches x pt pc :=
   let pos := position outputs (index x) (fn x) (lowered x) (context x) pt in
   match action x, pt with
   | (Entry | PrivateEntry), Enter name None => pc = start x /\ exists b bs, fn_blocks (fn x) = b :: bs /\ b_label b = name
-  | (Entry | PrivateEntry), _ | _, Snapshot _ _ => False
-  | _, Enter _ None => False
-  | _, Enter _ (Some _) => (pc = start x \/ S pc = start x) /\ pos (start x) []
-  | _, Exec _ _ _ => (pc = start x /\ pos pc (emitted x)) \/
-      (In pc (resumes x) /\ exists lines, pos (start x + List.length (emitted x)) lines)
+  | BlockEntry n eb, Enter name (Some pred) =>
+      (pc = start x \/ S pc = start x) /\ pos (start x) [] /\ name = eb_label eb /\
+      exists b t, In b (fn_blocks (fn x)) /\ b_label b = pred /\
+        In t (jump_targets (b_jump b)) /\ edge_label t = name
+  | Instruction n eb k op, Exec _ _ _ =>
+      (pc = start x /\ instruction_at x n eb k op pt) \/
+      (In pc (resumes x) /\ point_at x n eb (firstn (S k) (eb_insts eb)) (skipn (S k) (eb_insts eb)) pt)
+  | Terminator n eb, Exec _ _ _ => pc = start x /\ point_at x n eb (eb_insts eb) [] pt
+  | _,_ => False
   end.
 
 Definition site md x l pc := In x (items md) /\ lf_fn (lc_frame l) = fn x /\
   listing outputs (index x) (fn x) (lowered x) (context x) /\
   matches x (lf_at (lc_frame l)) pc.
+
+(** The prefix of a group counts the same lines whether we split the
+    source into intervals or count the allocator's instructions. *)
+Lemma instruction_position x n eb k op pt : action x = Instruction n eb k op ->
+  instruction_at x n eb k op pt ->
+  position outputs (index x) (fn x) (lowered x) (context x) pt (start x) (emitted x).
+Proof.
+  intros Act (b & pre & g & post & B & E & Aligned & Prefix & Pick & -> & _).
+  pose proof (executing outputs (index x) (fn x) (lowered x) (context x) n b eb pre (g::post) B E Aligned) as Pos.
+  unfold start,emitted. rewrite Act. unfold group_lines in Pos.
+  rewrite length_app, Prefix, (proj1 Aligned) in Pos. cbn [flat_map List.length app] in Pos.
+  rewrite Pick, !app_nil_r, <- app_assoc, Nat.add_succ_r in Pos.
+  cbn [flat_map] in Pos. rewrite app_nil_r in Pos. now rewrite (proj1 Aligned).
+Qed.
+
+(** A label needs a machine step even when the edge preceding it
+    emitted nothing. At the next line the same block entry can pay
+    for the located phi step before the first instruction runs. *)
+Definition visible x pc := window x pc <> [] \/
+  match action x with Terminator _ _ => True | BlockEntry _ _ => S pc = start x | _ => False end.
+
+(** An erased group may still change the store. The local proof for
+    that group supplies the located transition and preserves the
+    caller's invariant. The driver chains those transitions at one
+    machine address until a line or a terminator takes over. *)
+Lemma normalize md ge lo pc (ok : lconfig -> Prop) (rank : lconfig -> nat)
+    (advance : forall x l, site md x l pc -> ok l -> ~ visible x pc ->
+      exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ rank next < rank l)
+    x l : site md x l pc -> ok l ->
+  exists y next, lreachable ge lo l next /\ site md y next pc /\ ok next /\ visible y pc.
+Proof.
+  remember (rank l) as bound. revert x l Heqbound. induction bound using lt_wf_ind.
+  intros x l Eq Site State. destruct (window x pc) as [|line rest] eqn:Lines.
+  - assert (Dec : visible x pc \/ ~ visible x pc).
+    { unfold visible. rewrite Lines. destruct (action x); try tauto.
+      destruct (Nat.eq_dec (S pc) (start x)); tauto. }
+    destruct Dec as [Done|Empty].
+    + exists x,l. split; [apply rt_refl|auto].
+    + destruct (advance x l Site State Empty) as (y & next & Step & Here & State' & Smaller).
+      destruct (H (rank next) ltac:(lia) y next eq_refl Here State') as (z & last & Path & End).
+      exists z,last. split; [eapply rt_trans; eassumption|exact End].
+  - exists x,l. split; [apply rt_refl|]. split; [exact Site|]. split; [exact State|]. left. congruence.
+Qed.
 
 (** The located return has already run when the caller resumes. At
     that address the result may still be in RDX. At the next item the

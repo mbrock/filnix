@@ -9,7 +9,8 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AllocatedHome Amd64StaticUsesLines Amd64AuditInterface Amd64AuditWorld Amd64AuditCompiler
   Amd64Compiled Amd64LoopGuard Amd64EmitSetup Amd64Survives Amd64File Located LocatedAllocation Gimso
   SelectRep SelectFile SelectFragment SelectLayout SelectMoves SelectEntry SelectReturn SelectDriver.
-From Backend Require SelectGate SelectSegmentsExample SelectFileExample.
+From Backend Require SelectGate SelectSegmentsExample SelectFileExample Fuse.
+From Nanofil Require IRNotation.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -153,7 +154,7 @@ Proof.
       * vm_compute. reflexivity.
       * intros v Open. split.
         -- exists last. split; [rewrite gate_items; right; left; reflexivity|]. split; [reflexivity|]. split; [exact listed|].
-           left. split; [reflexivity|apply placed_return].
+           split; [reflexivity|]. exists first_block,[],[]. repeat split; constructor.
         -- apply outgoing; [exact Ready|exact Call| |intros p _; exact (f_equal (fun m => m p) (opened_map _ _ _ Open))].
            apply established; [exact Call| |exact (opened_map _ _ _ Open)|exact (opened_bp _ _ _ Open)| |].
            ++ cbn [bytes set_bytes]. now rewrite (opened_bytes _ _ _ Open).
@@ -161,8 +162,7 @@ Proof.
               pose proof (opened_sp _ _ _ Open) as SP. change (stack v = sp w - 8 - 32) in SP. lia.
            ++ intros r Saved. rewrite get_reg_set_bytes. apply (opened_regs _ _ _ Open);
                 destruct Saved as [<-|[<-|[<-|[<-|[<-|[]]]]]]; discriminate.
-    + destruct Member as [<-|[<-|[]]]; [contradiction|]. destruct Pos as [[-> _]|[Bad _]];
-        [now apply constant_step|contradiction].
+    + destruct Member as [<-|[<-|[]]]; [contradiction|]. destruct Pos as [-> _]. now apply constant_step.
 Qed.
 End Gate.
 
@@ -185,7 +185,7 @@ Qed.
 Import SelectSegmentsExample SelectSegmentsExample.IR.
 
 Definition branches x := match action x with
-  | Entry => true
+  | Entry | BlockEntry _ _ => true
   | Terminator _ eb => match eb_jump eb with
       | EJumpPlain (PJump (JGoto _)) => true
       | _ => false end
@@ -203,7 +203,9 @@ Proof. extract (allocated_context (Abi.module_symbols program) spin plan2). Defi
 Definition begin2 := Item 0 spin plan2 ctx2 Entry.
 Definition jump2 n := Item 0 spin plan2 ctx2 (Terminator n (nth n (allocated_blocks plan2) SelectGate.emitted)).
 
-Lemma loop_items : items program = [begin2; jump2 0; jump2 1].
+Definition back := Item 0 spin plan2 ctx2 (BlockEntry 1 (nth 1 (allocated_blocks plan2) SelectGate.emitted)).
+
+Lemma loop_items : items program = [begin2; jump2 0; back; jump2 1].
 Proof. vm_compute. reflexivity. Qed.
 
 Lemma loop_built : force_pieces (module_code_allocated program) = Some spin_outputs.
@@ -221,12 +223,14 @@ Qed.
 Definition loop_inv c l (_ : nat) u := call_function c = spin /\ SelectSegmentsExample.invariant (call_machine c) l u.
 
 Lemma loop_site m fuel prev pc : pc = 12%nat \/ pc = 13%nat ->
-  SelectDriver.site spin_outputs program (jump2 1) (looping m fuel prev) pc.
+  (exists b t, In b (fn_blocks spin) /\ b_label b = prev /\
+    In t (jump_targets (b_jump b)) /\ edge_label t = TAtom "loop") ->
+  SelectDriver.site spin_outputs program back (looping m fuel prev) pc.
 Proof.
-  intro At. split; [rewrite loop_items; right; right; left; reflexivity|]. split; [reflexivity|].
+  intros At Edge. split; [rewrite loop_items; right; right; left; reflexivity|]. split; [reflexivity|].
   split; [exact loop_listed|]. split.
   - destruct At as [->| ->]; [right|left]; reflexivity.
-  - let bs := eval vm_compute in (fn_blocks spin) in
+  - split; [|now split]. let bs := eval vm_compute in (fn_blocks spin) in
     lazymatch bs with [_; ?b] => exact (entering spin_outputs 0 spin plan2 ctx2 1 b (Some prev) eq_refl) end.
 Qed.
 
@@ -250,7 +254,7 @@ Proof.
     split; [reflexivity|]. eexists. eexists. split; reflexivity.
   - intros x c l pc u _ (Member & _ & _ & Pos) Cut [Fn State]. rewrite loop_items in Member.
     remember (call_machine c) as s eqn:Initial in State. destruct State as [w Call|s m fuel prev u Neg].
-    + destruct Member as [<-|[<-|[<-|[]]]]; try contradiction. destruct Pos as [-> _].
+    + destruct Member as [<-|[<-|[<-|[<-|[]]]]]; try contradiction. destruct Pos as [-> _].
       refine (open_frame a hs ge placement _ _ c _ (looping (objects w) (-2) (TAtom "entry")) w ".Lspin.entry"
         (eq_sym Initial) Call _ _ _ _ _ _).
       * rewrite Fn. intros i H. contradiction.
@@ -258,17 +262,17 @@ Proof.
       * apply iteration; [lia|now left].
       * unfold SelectDriver.cuts. rewrite loop_items. interior.
       * vm_compute. reflexivity.
-      * intros v Open. split; [exists (jump2 1); apply loop_site; now left|]. split; [exact Fn|constructor; lia].
-    + assert (At : pc = 12%nat \/ pc = 13%nat).
-      { destruct Member as [<-|[<-|[<-|[]]]]; [contradiction| |].
-        - destruct Pos as [[->|Eq] _]; [now left|]. change (S pc = 12%nat) in Eq.
-          injection Eq as E. subst pc. vm_compute in Cut. discriminate.
-        - destruct Pos as [[->|Eq] _]; [now right|]. change (S pc = 13%nat) in Eq. lia. }
+      * intros v Open. split; [exists back; apply loop_site; [now left|]|split; [exact Fn|constructor; lia]].
+        exists (nth 0 (fn_blocks spin) first_block),(To (TAtom "loop")). split; [now left|].
+        split; [reflexivity|]. split; [now left|reflexivity].
+    + destruct Member as [<-|[<-|[<-|[<-|[]]]]]; try contradiction.
+      destruct Pos as (At & _ & _ & Edge). change (pc = 13%nat \/ S pc = 13%nat) in At.
+      assert (Cases : pc = 12%nat \/ pc = 13%nat) by lia.
       assert (Back : SelectDriver.cuts spin_outputs program 13 = true) by (vm_compute; reflexivity).
-      destruct At as [->| ->].
+      destruct Cases as [->| ->].
       * eapply SelectFile.skip_label with (name:=".Lspin.loop"); [reflexivity|].
         rewrite Back.
-        apply SelectFile.leaf. split; [exists (jump2 1); apply loop_site; now right|]. split; [exact Fn|constructor; exact Neg].
+        apply SelectFile.leaf. split; [exists back; apply loop_site; [now right|exact Edge]|]. split; [exact Fn|constructor; exact Neg].
       * eapply SelectFile.line_rule with (op:="jmp") (suffix:=None) (args:=[sym ".Lspin.loop"]); [reflexivity| |].
         -- exists (Basic (Jump None ".Lspin.loop")). split; [reflexivity|].
            intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
@@ -277,8 +281,9 @@ Proof.
              now rewrite spin_target. }
            unfold ins0 in Step. rewrite Step. exists (looping m (fuel-1) (TAtom "loop")).
            split; [apply iteration; [exact Neg|now right]|].
-           rewrite Back. apply SelectFile.leaf. split; [exists (jump2 1); apply loop_site; now right|].
-           split; [exact Fn|constructor; lia].
+           rewrite Back. apply SelectFile.leaf. split; [exists back; apply loop_site; [now right|]|split; [exact Fn|constructor; lia]].
+           exists (nth 1 (fn_blocks spin) first_block),(To (TAtom "loop")). split; [right; now left|].
+           split; [reflexivity|]. split; [now left|reflexivity].
 Qed.
 
 Theorem loop_safe : memory_safe honest FileCall.ready FileCall.owned program assembly.
@@ -301,3 +306,82 @@ Qed.
     word names the line after the call, even without a label there. *)
 Example numeric_resume : flat_map (resumes SelectFileExample.outputs) (items SelectFileExample.program) = [23%nat].
 Proof. vm_compute. reflexivity. Qed.
+
+(** ## Coincident addresses
+
+    A call splits one instruction into two windows. An erased jump
+    does the opposite: the jump and the target label share an address.
+    The source point determines which proof can run there. *)
+Local Open Scope nat_scope.
+
+Example gate_fallthrough : SelectDriver.start outputs first + List.length (SelectDriver.emitted first) = 11 /\
+  nth_error code 11 = Some (label ".Lf.start") /\ SelectDriver.cuts outputs md 11 = false /\
+  SelectDriver.start outputs last = 12 /\ SelectDriver.cuts outputs md 12 = true.
+Proof. vm_compute. repeat split. Qed.
+
+Definition build m := match force_pieces (module_code_allocated m) with Some os => os | None => [] end.
+
+Lemma single_interval sy i n p : Fuse.fused_step nm_empty Fuse.proofs_empty i [] = Some (FPlain i,false) ->
+  Abi.lower_inst sy [] nm_empty (FPlain i) = Some p -> Fuse.prepared_insts [i] = [i] ->
+  interval (Group [i] [EPlain n p]).
+Proof.
+  intros F L P. unfold interval. cbn [source chosen]. rewrite P. apply (add_chunk _ [i] _ [] []); [|constructor].
+  constructor. exists (FPlain i),sy,[],nm_empty. split; [exact (SelectLayout.fused _ _ _ _ _ _ F)|exact L].
+Qed.
+
+Section Resume.
+Import SelectFileExample SelectFileExample.Recursion.
+Let os := Eval vm_compute in build recursive.
+Definition invoke := Eval vm_compute in nth 1 (items recursive) first.
+Let eb := Eval vm_compute in nth 0 (allocated_blocks (lowered invoke)) SelectGate.emitted.
+Definition block0 := Eval vm_compute in nth 0 (fn_blocks recur) first_block.
+
+Example recursive_resume m : SelectDriver.start os invoke = 18 /\ resumes os invoke = [21] /\
+  List.length (window os invoke 18) = 3 /\ List.length (window os invoke 21) = 2 /\
+  SelectDriver.cuts os recursive 21 = true /\ SelectDriver.site os recursive invoke (mkLConfig parent [] m (-3)) 21.
+Proof.
+  do 5 (split; [vm_compute; reflexivity|]). split; [vm_compute; right; now left|]. split; [reflexivity|].
+  split; [exists (skipn 29 (output_lines os)); vm_compute; reflexivity|]. right. split; [now left|].
+  exists block0,[Group (b_insts block0) (eb_insts eb)],[]. repeat split; try constructor.
+  - apply (single_interval (Abi.module_symbols recursive)); reflexivity.
+  - constructor.
+Qed.
+End Resume.
+
+Module Source.
+Import IRNotation.
+Definition test := ir_fn{ "export" "f"(W %"x") -> (RClass W) {
+  @"a": => goto "b";
+  @"b": %"y" : W = (Cmp Eq W) %"x", #0 => ret %"y"
+} }.
+End Source.
+Section Fallthrough.
+Definition file := [IFunc Source.test].
+Definition os := Eval vm_compute in build file.
+Definition label_item := Eval vm_compute in nth 2 (items file) first.
+Definition compare := Eval vm_compute in nth 3 (items file) first.
+Definition block1 := Eval vm_compute in nth 1 (fn_blocks Source.test) first_block.
+Definition eb := Eval vm_compute in nth 1 (allocated_blocks (lowered compare)) SelectGate.emitted.
+Definition here st m pt := mkLConfig (mkLFrame Source.test st [] None pt) [] m (-2).
+Definition pending := Enter (TAtom "b") (Some (TAtom "a")).
+
+Example erased_jump st m : SelectDriver.emitted (nth 1 (items file) first) = [] /\
+  SelectDriver.cuts os file 13 = true /\ SelectDriver.cuts os file 14 = true /\
+  SelectDriver.site os file label_item (here st m pending) 13 /\
+  (forall pc, ~ SelectDriver.site os file compare (here st m pending) pc) /\
+  SelectDriver.site os file compare (here st m (Exec (b_label block1) (b_insts block1) (b_jump block1))) 14.
+Proof.
+  assert (File : listing os 0 Source.test (lowered compare) (context compare)).
+  { exists (skipn 21 (output_lines os)). vm_compute. reflexivity. }
+  do 3 (split; [vm_compute; reflexivity|]). split.
+  - split; [vm_compute; right; right; now left|]. split; [reflexivity|]. split; [exact File|]. split; [right; reflexivity|].
+    split; [exact (entering os 0 Source.test (lowered compare) (context compare) 1 block1 (Some (TAtom "a")) eq_refl)|].
+    split; [reflexivity|]. exists (nth 0 (fn_blocks Source.test) first_block),(To (TAtom "b")).
+    split; [now left|]. split; [reflexivity|]. split; [now left|reflexivity].
+  - split; [intros pc (_ & _ & _ & Bad); exact Bad|].
+    split; [vm_compute; right; right; right; now left|]. split; [reflexivity|]. split; [exact File|]. left. split; [reflexivity|].
+    exists block1,[],(Group (b_insts block1) (eb_insts eb)),[]. repeat split; try constructor.
+    + apply (single_interval (Abi.module_symbols file)); reflexivity.
+    + constructor.
+Qed.
+End Fallthrough.
