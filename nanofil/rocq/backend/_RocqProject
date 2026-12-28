@@ -940,4 +940,6 @@ Amd64RelayLive.v
 Amd64RelayTouches.v
 Amd64RelayPlan.v
 Amd64RelayReads.v
+Amd64RelayBlocks.v
+Amd64RelayWeights.v
 Extract.v
