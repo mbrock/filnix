@@ -1,0 +1,365 @@
+(** A call into the runtime may destroy scratch registers and let the
+    collector run. Selection must show where the caller left its [[root]]
+    words. The runtime must preserve the objects those words reach and
+    implement the particular operation that the caller requested. *)
+
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Ops Semantics.
+From Backend Require Import Asm Plan Abi Layout Emit EmitObject EmitData Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64Flow Amd64AuditTransfer Amd64AuditRegisters Amd64Poll Amd64Published
+  Amd64NativeHeap Amd64Checks Amd64GetterCold Amd64Step SelectFootprint Located LocatedNeed Amd64LoopGuard Amd64Aux.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+(** ## The caller's frame
+
+    The machine calls the helper before pushing a native return address.
+    Stack arguments start at RSP. The caller owns the rest of its frame,
+    except for the [[origin]] that the helper may install in the top frame. *)
+
+Definition reg64_at v r := get_reg S64 r v.
+Definition word_at v a := read_at S64 (bytes v) a.
+Definition top v := word_at v (reg64_at v RDI + thread_top_frame).
+
+Definition stack_word v args hole a :=
+  reg64_at v RSP + args <= a /\ a + 8 <= reg64_at v RBP + 16 /\
+  match hole with None => True | Some p => a + 8 <= p \/ p + 8 <= a end.
+
+Record convention args hole v t : Prop := {
+  registers_kept : kept_regs v t caller_saved;
+  stack_kept : forall a, stack_word v args hole a -> word_at t a = word_at v a /\
+    accessible S64 a t = accessible S64 a v
+}.
+
+Definition thread_call args hole v t := convention args hole v t /\
+  word_at t (reg64_at v RDI + thread_top_frame) = top v.
+
+(** A partial helper need not return after a failed check. The old
+    [StoreInputs] and [AllocationInputs] audits likewise constrain only
+    normal returns. A slow [[poll]] also needs a progress guarantee. *)
+Definition contract (rt : Amd64Flow.linkage) (valid : string -> machine -> Prop) name
+    (effect : machine -> machine -> Prop) :=
+  forall v t, valid name v -> call_helper rt name v = Some t -> effect v t.
+
+(** ## The retained objects
+
+    A suspended caller still needs its roots when the callee polls.
+    We follow the parent links, using the incoming origin for the
+    top frame and the saved origins for the others. *)
+
+Inductive linked_frame v origin : Z -> Z -> Prop :=
+| current : top v <> 0 -> linked_frame v origin (top v) origin
+| parent p o : linked_frame v origin p o -> word_at v p <> 0 ->
+    linked_frame v origin (word_at v p) (word_at v (word_at v p + 8)).
+
+(** The function origin counts the lower words and two suffixes.
+    Stack auxiliary entries point to counted arrays, not heap objects.
+    We use only ordinary entries before both suffixes as witnesses. *)
+Definition traced_slot v origin b :=
+  exists p o, linked_frame v origin p o /\ o <> 0 /\
+  let info := word_at v o in
+  let count off := read_at S32 (bytes v) (info + off) in
+  exists i, 0 <= i < count 16 - count 36 - count 40 /\
+    accessible S64 (p + 16 + 8*i) v = true /\ word_at v (p + 16 + 8*i) = b.
+
+Inductive traced (K : Z -> Prop) v origin m : Z -> Prop :=
+| direct b : traced_slot v origin b -> traced K v origin m b
+| through_shadow b obj a d target : traced K v origin m b -> K b ->
+    object_region b (m_regions m) = Some obj -> pointer_position b obj a ->
+    (aux_at m a = Obj d \/ aux_at m a = Ro d) ->
+    object_region d (m_regions m) = Some target -> r_life target = Live -> traced K v origin m d.
+
+(** A direct frame root keeps even a freed object. The collector may
+    redirect a heap edge to the free singleton instead. We need not
+    rely on additional roots in native frames or registered globals. *)
+Definition rooted (K : Z -> Prop) v origin m :=
+  forall b obj, K b -> object_region b (m_regions m) = Some obj -> traced K v origin m b.
+
+(** A live home with an original lower needs its object even after
+    free. A redirected shadow instead supplies [singleton_at] through
+    [lower_on]. The old home representation admits only original lowers. *)
+Definition consumed (K : Z -> Prop) m c := match c with
+  | Obj b | Ro b => exists obj, object_region b (m_regions m) = Some obj /\ K b
+  | _ => True
+  end.
+
+(** At a polling edge the store already contains the destination
+    [[phi]] values. [needed] also includes the hidden variadic snapshot.
+    Selection must connect each live lower to a traced slot, including
+    shared parameter slots. [classify_slots] and [slots_sound] control
+    sharing, but the ghost fallback in [lower_home] alone proves
+    nothing about the words the collector will see. *)
+Definition roots_at_exit K lo l v origin (inputs : list cap) :=
+  rooted K v origin (lc_mem l) /\ Forall (consumed K (lc_mem l)) inputs /\
+  forall fr, In fr (lc_frame l :: map fst (lc_callers l)) ->
+    forall n p, needed (lf_fn fr) (lf_at fr) n ->
+      read_temp (lo_place lo (lf_fn fr)) (lf_store fr) n P = Some (WPtr p) ->
+      consumed K (lc_mem l) (ptr_cap p).
+
+Section Footprint.
+Variable K : Z -> Prop.
+Variable history : machine -> Memory.mem -> Prop.
+
+(** The caller supplies the frame and the origin in effect at the
+    handshake. These contracts describe an isolated mutator: a callback
+    that changes user memory needs its own IR transition. *)
+Definition survives origin v t := forall m ro arrays,
+  history v m -> rooted K v origin m -> heap_on K m ro arrays v -> history t m /\ heap_on K m ro arrays t.
+
+Definition poll_effect v t := thread_call 0 (Some (top v + 8)) v t /\
+  survives (reg64_at v RSI) v t.
+
+(** Ensuring an [[aux]] array changes the header but not the logical
+    memory. The barrier runs before the caller writes either word. *)
+Definition ensure_effect v t := thread_call 0 None v t /\
+  forall m ro arrays obj, let b := reg64_at v RSI + 16 in
+  history v m -> rooted K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v -> K b ->
+  object_region b (m_regions m) = Some obj -> r_life obj = Live ->
+  reg64_at t RAX <> 0 /\ history t m /\ heap_on K m ro (fun d => if d =? b then reg64_at t RAX else arrays d) t.
+
+(** The allocator returns a header. [fresh] requires a base unused in
+    the whole IR history, even after collection. The real allocator can
+    reuse reclaimed addresses. We therefore need a history witness for
+    the call, not just the bytes of the retained objects. *)
+Definition allocation_effect (aligned : bool) v t :=
+  thread_call 0 None v t /\ forall m ro arrays, history v m ->
+  rooted K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v ->
+  let q := heap_req (if aligned then reg64_at v RDX else 8) (reg64_at v RSI) in
+  let base := reg64_at t RAX + 16 in
+  reg64_at v RSI <= max_allocation_size /\ fresh m q base /\ history t (allocated m q base) /\
+  heap_on (fun x => K x \/ x = base) (allocated m q base) (fun x => if x =? base then false else ro x)
+    (fun x => if x =? base then 0 else arrays x) t.
+End Footprint.
+
+(** ## A generation of global initializers
+
+    A recursive [[getter]] can return a payload before the cache is
+    published. The owner keeps the lock through nested calls. The last
+    end publishes every pending pair, including those of nested getters. *)
+
+Record cache := Cache { address : Z; payload_base : Z }.
+Definition cache_pair v c x := accessible S64 (address c) v = true /\
+  accessible S64 (address c + 8) v = true /\
+  word_at v (address c) = x /\ word_at v (address c + 8) = x.
+Definition published v c := cache_pair v c (payload_base c).
+
+(** We index the current generation by its owning thread. An empty
+    stack of unfinished initializers means this thread holds no lock.
+    The pending list also includes initializers that have finished. *)
+Record generation := Generation { active : list cache; pending : list cache }.
+Definition released := Generation [] [].
+Definition coherent v g := NoDup (map address (pending g)) /\
+  incl (active g) (pending g) /\ (active g = [] -> pending g = []) /\
+  Forall (fun c => cache_pair v c 0 /\ payload_base c <> 0) (pending g).
+
+Definition begin_pair v := Cache (reg64_at v RDX) (reg64_at v RCX + 16).
+Definition owner t := Z.land (get_reg S8 RAX t) 1 = 1.
+Definition started v t g g' :=
+  let c := begin_pair v in
+  coherent v g /\ coherent t g' /\
+  ((owner t /\ ~ In (address c) (map address (pending g)) /\
+    g' = Generation (c :: active g) (c :: pending g)) \/
+   (~ owner t /\ g' = g /\ (published t c \/ In c (pending g)))).
+
+Definition ended v t g g' := coherent v g /\ coherent t g' /\
+  exists c rest, active g = c :: rest /\
+    match rest with
+    | [] => g' = released /\ Forall (published t) (pending g)
+    | _ :: _ => g' = Generation rest (pending g)
+    end.
+
+(** Both names use one interpretation of the native lock and pending
+    map. It depends on memory, so changing an argument register cannot
+    manufacture or discard ownership. *)
+Definition generations := byte_map -> Z -> generation.
+Definition transition (view : generations) (step : machine -> machine -> generation -> generation -> Prop) v t :=
+  step v t (view (bytes v) (reg64_at v RDI)) (view (bytes t) (reg64_at v RDI)).
+
+Lemma nonowner v t g g' : started v t g g' -> ~ owner t ->
+  g' = g /\ (published t (begin_pair v) \/ In (begin_pair v) (pending g)).
+Proof. intros (_ & _ & [[Yes _]|[_ Result]]) No; [contradiction|exact Result]. Qed.
+
+Lemma publish_outermost v t g g' c : ended v t g g' -> active g = [c] ->
+  g' = released /\ forall entry, In entry (pending g) -> published t entry.
+Proof.
+  intros (_ & _ & head & rest & Stack & Finish) Last. rewrite Last in Stack.
+  injection Stack as _ E. subst rest. now rewrite <- Forall_forall.
+Qed.
+
+(** The slow path tests exactly the ownership bit. The branch skips
+    both the optional relocation call and the matching end. The return
+    path constructs the pair from the object even on a recursive visit. *)
+Lemma getter_protocol n lk align items linkage flags payload size entries :
+  linkage_flags lk = Some (linkage, flags) -> payload_items items 0 [] = (payload,size,entries) ->
+  let name := name_text n in let obj := data_object_symbol name in
+  let done := (".Lpizlonated_" ++ name ++ "..inited")%string in
+  exists pre, data_object n lk align items = pre ++
+    [ins "lea" "q" [rip (".LpizlonatedGP_" ++ name)%string; reg "rdx"];
+     ins "lea" "q" [rip obj; reg "rcx"]; ins0 "call" [plt begin_name];
+     ins "test" "b" [imm 1; reg "al"]; ins0 "jz" [sym done]] ++
+    relocations_call (rev' entries) obj (".Lpizlonated_" ++ name ++ "..relocs")%string ++
+    [ins "mov" "q" [reg "rbx"; reg "rdi"]; ins0 "call" [plt end_name]; label done;
+     ins "pop" "q" [reg "rbx"]; ins "lea" "q" [ORip (payload_of obj); reg "rax"];
+     ins "mov" "q" [reg "rax"; reg "rdx"]; ins0 "ret" []].
+Proof.
+  intros Link Items name obj done. unfold data_object. rewrite Link, Items.
+  repeat rewrite app_assoc.
+  match goal with
+  | |- exists _, (((?prefix ++ ?ls) ++ _) ++ _) = _ => exists (prefix ++ firstn 12 ls)
+  end.
+  rewrite <- !app_assoc. reflexivity.
+Qed.
+
+(** A position proof supplies the placement of the chosen actions.
+    This offset picks out the local getter call after the thread and
+    catching origin have been loaded. *)
+Lemma getter_site code pc rc b index n d rest :
+  placed_at code pc (raction_lines rc b index (AGetter (GetLocal n) d) ++ rest) ->
+  nth_error code (pc + (List.length (slot_load (rc_cx rc) KThread "rdi") + 1))%nat =
+    Some (ins0 "call" [sym (getter_symbol (name_text n))]).
+Proof.
+  intro Here. apply Here. unfold raction_lines, rgetter_call. rewrite <- !app_assoc.
+  rewrite nth_error_app2 by lia. rewrite Nat.add_comm, Nat.add_sub. reflexivity.
+Qed.
+
+(** ## Relocations and argument packets
+
+    Selection supplies the IR history, the valid native call sites and
+    the meaning of a linked getter address. These are input obligations,
+    not existential witnesses the runtime may choose after a call. *)
+
+Record world := World {
+  valid_call : string -> machine -> Prop;
+  represents_memory : machine -> Memory.mem -> Prop;
+  lock_state : generations;
+  getter_pair : Z -> Z * Z
+}.
+
+Section Calls.
+Variable w : world.
+Local Abbreviation history := (represents_memory w).
+Local Abbreviation view := (lock_state w).
+
+Definition unchanged v t := forall K m ro arrays, history v m -> heap_on K m ro arrays v ->
+  history t m /\ heap_on K m ro arrays t.
+
+(** A relocation names a getter directly or adds a displacement to
+    its raw address. Nested getters can extend the pending list but
+    must leave the enclosing initializer in charge. The retained heap
+    here excludes the objects still under construction. *)
+Definition relocated v t i :=
+  let entry := reg64_at v RDX + 24*i in let off := word_at v entry in
+  let target := word_at v (entry + 16) in let b := reg64_at v RSI + 16 in
+  let array := aux_address (bytes v) b in
+  let kind := read_at S32 (bytes v) (entry + 8) in
+  let '(a,lw) := if kind =? 0 then getter_pair w target else
+    let '(p,l) := getter_pair w (word_at v (target + 8)) in
+    ((p + word_at v (target + 16)) mod 2^64,l) in
+  array <> 0 /\ word_at v (b + off) = 0 /\ word_at v (array + off) = 0 /\
+  word_at t (b + off) = a /\ word_at t (array + off) = lw.
+
+Definition relocation_effect v t := thread_call 0 (Some (top v + 8)) v t /\
+  (forall K, survives K history (word_at v (top v + 8)) v t) /\
+  (forall i, 0 <= i < reg64_at v RCX -> relocated v t i) /\
+  transition view (fun s u g g' => coherent s g /\ coherent u g' /\
+    active g' = active g /\ incl (pending g) (pending g')) v t.
+
+(** The first 256 bytes live in the thread. Growth replaces both
+    outline buffers, so the old mapping need not survive. *)
+Definition packet v thread off (shadow : bool) :=
+  if off <? 256 then thread + (if shadow then thread_cc_inline_aux_buffer else thread_cc_inline_buffer) + off
+  else word_at v (thread + (if shadow then thread_cc_outline_aux_buffer else thread_cc_outline_buffer)) + off - 256.
+
+Definition growth v t := thread_call 0 None v t /\ unchanged v t /\
+  let th := reg64_at v RDI in let size := word_at t (th + thread_cc_outline_size) in
+  reg64_at v RSI <= size /\ forall i shadow, 0 <= i < size ->
+    let a := packet t th (256+i) shadow in mapped t a = true /\ bytes t a = 0.
+
+Definition packet_word K m ro v i x :=
+  let slot := packet v (reg64_at v RDI) (8 * Z.of_nat i) in
+  let raw := word_at v (slot false) in let lower := word_at v (slot true) in
+  match x with
+  | WInt z => raw = z /\ lower = 0
+  | WPtr p => raw = ptr_addr p /\ lower_on K m ro v lower (ptr_cap p)
+  | _ => False
+  end.
+
+(** Promotion copies even the unnamed arguments before any exit.
+    Unlike ordinary allocation it returns a read-only payload pair. *)
+Definition promote v t := thread_call 0 None v t /\
+  let size := reg64_at v RSI in let b := reg64_at t RAX in
+  reg64_at t RDX = b /\ if size =? 0 then b = 0 /\ unchanged v t else
+  forall K m ro arrays xs, history v m -> heap_on K m ro arrays v ->
+    size = 8 * Z.of_nat (List.length xs) ->
+    (forall i x, nth_error xs i = Some x -> packet_word K m ro v i x) ->
+    let q := heap_req 16 size in let next := snapshot_values xs b (allocated m q b) in
+    fresh m q b /\ history t next /\ exists array,
+    heap_on (fun x => K x \/ x = b) next (fun x => if x =? b then true else ro x)
+      (fun x => if x =? b then array else arrays x) t.
+
+(** The variadic helper advances the raw cursor alone. RDX gives
+    the address of the shadow slot, not the lower stored there. *)
+Definition advance_cursor v t := convention 0 None v t /\
+  forall K m ro arrays p k b, history v m -> heap_on K m ro arrays v ->
+  ptr_addr p = reg64_at v RDI -> lower_on K m ro v (reg64_at v RSI) (ptr_cap p) ->
+  va_cell k = Some (reg64_at v RDX,reg64_at v RCX) ->
+  aux_at m (ptr_addr p) = object_cap b (ro b) -> K b ->
+  let a := align_up (load_bytes m (ptr_addr p) 8) (Z.max 8 (reg64_at v RCX)) in
+  reg64_at t RAX = a /\ reg64_at t RDX = (if arrays b =? 0 then 0 else arrays b + (a-b)) /\
+  exists x next, va_arg_res k p m = Some (RVal x,next) /\ history t next /\ heap_on K next ro arrays t.
+
+(** A return packet takes the available suffix of the source object.
+    The unboxed case copies the raw words and their parallel lowers. *)
+Definition return_data v t := thread_call 0 None v t /\ unchanged v t /\
+  let a := reg64_at v RSI in let b := reg64_at v RDX in let count := reg64_at t RAX in
+  if a =? 0 then count = 0 else
+  count = (word_at v (b-16) - a) mod 2^64 /\
+  forall i, 0 <= i < count -> i mod 8 = 0 ->
+    let slot := packet t (reg64_at v RDI) i in let array := aux_address (bytes v) b in
+    word_at t (slot false) = word_at v (a+i) /\
+    word_at t (slot true) = (if array =? 0 then 0 else word_at v (array + (a-b) + i)).
+
+(** ## The runtime boundary
+
+    The old store and allocation audits supply the register discipline.
+    The local audit also admits reporters, which cannot return here.
+    Calls to user constructors and destructors need callback semantics. *)
+
+Definition reporter name := In name ["filc_optimized_stack_access_check_fail"; "filc_error";
+  "filc_optimized_access_check_fail"; "filc_cc_args_check_failure"; "filc_cc_rets_check_failure";
+  "filc_stack_overflow_failure"; "filc_check_function_call_fail"].
+
+(** The remaining calls have only calling-convention guarantees.
+    Atomic loads, stores and CAS need tagged boxes because [shadow_word]
+    assumes even lowers. TLS allocation needs the thread's root vector.
+    Jump buffers need saved frame identities and a second return rule. *)
+Definition partial name := In name ["filc_allocate_thread_local"; "filc_allocate_thread_local_with_ptrs";
+  "filc_jmp_buf_recreate"; "_setjmp"; "filc_load_ptr_atomic_with_manual_tracking_outline";
+  "filc_store_ptr_atomic_outline"; "filc_strong_cas_ptr_with_manual_tracking";
+  "filc_defer_or_run_global_ctor"; "filc_run_global_dtor"].
+
+Record honest (rt : Amd64Flow.linkage) : Prop := {
+  start_ok : contract rt (valid_call w) begin_name (fun v t =>
+    thread_call 0 (Some (top v + 8)) v t /\ transition view started v t /\
+    forall K, survives K history (if reg64_at v RSI =? 0 then word_at v (top v + 8) else reg64_at v RSI) v t);
+  end_ok : contract rt (valid_call w) end_name (fun v t =>
+    thread_call 0 None v t /\ transition view ended v t /\ unchanged v t);
+  promote_ok : contract rt (valid_call w) "filc_promote_args_to_heap" promote;
+  relocations_ok : contract rt (valid_call w) "filc_execute_constant_relocations" relocation_effect;
+  cursor_ok : contract rt (valid_call w) "filc_get_next_ptr_bytes_for_va_arg" advance_cursor;
+  return_ok : contract rt (valid_call w) "filc_prepare_to_return_with_data" return_data;
+  growth_ok : contract rt (valid_call w) "filc_thread_ensure_cc_outline_buffer_slow" growth;
+  poll_returns : forall v, valid_call w poll_helper v -> exists t, call_helper rt poll_helper v = Some t;
+  poll_ok : forall K, contract rt (valid_call w) poll_helper (poll_effect K history);
+  ensure_ok : forall K, contract rt (valid_call w) "filc_object_ensure_aux_ptr_outline" (ensure_effect K history);
+  barrier_ok : contract rt (valid_call w) "filc_store_barrier_for_lower_slow"
+    (fun v t => thread_call 0 None v t /\ forall K, survives K history (word_at v (top v + 8)) v t);
+  allocate_ok : forall K, contract rt (valid_call w) "filc_allocate" (allocation_effect K history false);
+  aligned_ok : forall K, contract rt (valid_call w) "filc_allocate_with_alignment" (allocation_effect K history true);
+  stops : forall name, reporter name -> contract rt (valid_call w) name (fun _ _ => False);
+  partial_ok : forall name, partial name -> contract rt (valid_call w) name
+    (convention (if String.eqb name "filc_strong_cas_ptr_with_manual_tracking" then 16 else 0) None)
+}.
+End Calls.
