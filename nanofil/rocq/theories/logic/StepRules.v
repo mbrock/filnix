@@ -236,10 +236,11 @@ Lemma rule_call : forall ge f e ls l r g args rest j cs m fuel xs gf callee,
 Proof.
   intros ge f e ls l r g args rest j cs m fuel xs gf callee Hx Hf Hc.
   assert (Hi : inst_step ge frame{ f env: e locals: ls | at l { Call r (Global g) args :: rest => j } } m
-                 (Call r (Global g) args) = Some (ICall gf xs (mkPending r None))).
+                 (Call r (Global g) args) = Some (ICall gf (xs,xs) (mkPending r None))).
   { cbn - [map_option find_fn]. rewrite Hx, Hf. reflexivity. }
   rewrite (rule_inst _ _ _ _ _ _ _ _ _ _ _ _ Hi) by (apply doomed_result_call; reflexivity).
-  cbn [inst_next c_frame fr_fn fr_env fr_locals c_callers c_mem c_fuel]. rewrite Hc. reflexivity.
+  cbn [inst_next c_frame fr_fn fr_env fr_locals c_callers c_mem c_fuel].
+  change (packet_frame gf (xs,xs) = Some callee) in Hc. rewrite Hc. reflexivity.
 Qed.
 
 (** When a function calls an external deallocator name such as `c: free` or
@@ -705,13 +706,13 @@ Qed.
 
 (** When an indirect `RawCall` invokes a proven function pointer that names
     a function in the current module, [rule_raw_call] converts the call
-    arguments to the callee's parameter types, appends any variadic trailing
-    arguments, and pushes a new call frame onto the stack. *)
+    arguments to the callee's parameter types and preserves the original
+    packet for the callee's variadic snapshot. *)
 Lemma rule_raw_call : forall ge f e ls l r callee args rest j cs m fuel p g xs gf ys words fr',
   value_x ge e F callee = Some (WPtr p) -> ptr_cap p = Fn g -> function_check_res ge p = Some ok ->
   map_option (arg_x ge e) args = Some xs -> find_fn ge g = Some (Defined gf) ->
   indirect_call_conv gf r args xs = Some (Converted ys words) ->
-  call_frame gf (ys ++ (if variadic_func gf then skipn (length (fn_params gf)) xs else [])) = Some fr' ->
+  packet_frame gf (ys,xs) = Some fr' ->
   cfg{ f env: e locals: ls | at l { RawCall r callee args :: rest => j };
        stack: cs; mem: m; fuel: fuel }
     ⟶[ge] cfg{ fr';
@@ -720,8 +721,7 @@ Proof.
   intros ge f e ls l r callee args rest j cs m fuel p g xs gf ys words fr' Hv Hp Hc Hx Hf Hcv Hfr.
   assert (Hi : inst_step ge frame{ f env: e locals: ls | at l { RawCall r callee args :: rest => j } } m
                  (RawCall r callee args) =
-               Some (ICall gf (ys ++ (if variadic_func gf then skipn (length (fn_params gf)) xs else []))
-                       (mkPending r words))).
+               Some (ICall gf (ys,xs) (mkPending r words))).
   { cbn - [value_x map_option function_check_res find_fn indirect_call_conv].
     rewrite Hv, Hx. cbn - [function_check_res find_fn indirect_call_conv].
     rewrite Hc. cbn - [find_fn indirect_call_conv]. rewrite Hp, Hf, Hcv. reflexivity. }

@@ -122,6 +122,12 @@ So programs that read an uninitialized scalar or reach
 `progtest.sh` and the corpus. That is a difference in the reference,
 not a nanofil bug. Such a test is not a valid comparison.
 
+When a call through a mismatched function pointer passes a 64-bit
+integer to a 32-bit parameter, the IR callee takes the low 32 bits.
+For example, it binds 4294967297 as 1. The same rule applies to the
+fixed parameters of a variadic function. Its argument snapshot keeps
+the words the caller passed.
+
 Differences worth closing or keeping in mind:
 
 - **A constant `LONG_MIN / -1L`.** clang folds a division of constants

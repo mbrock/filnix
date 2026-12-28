@@ -3047,14 +3047,15 @@ Proof.
       * (* Defined g *)
         destruct (variadic_func g) eqn:Evar; [discriminate Hp1|].
         destruct (call_tenv g wts) as [cte|] eqn:Ecte; [|discriminate Hp1].
-        cbn in Hp1.
-        destruct (call_frame g xs1) as [callee1|] eqn:Ecf1; [|discriminate Hp1].
+        cbn -[packet_frame] in Hp1.
+        destruct (packet_frame g (xs1,xs1)) as [callee1|] eqn:Ecf1; [|discriminate Hp1].
         injection Hp1 as <- <-.
         destruct (call_frame_rel g xs1 xs2 wts callee1 cte Evar Hxlen Hxfor Ecf1 Ecte)
           as (callee2 & Ecf2 & Hgfn & Hgloc & Hgd1 & Hgd2 & Hgat & Hgenv).
         split; [unfold leak_of; rewrite Eat1, <- Hat; cbn; rewrite Efn; reflexivity|].
         unfold tstep, step; rewrite Hd2, <- Hat; cbn [inst_tstep]; rewrite Ewts, Efn, Evar, Ecte;
-          cbn [or_stuck inst_step]; rewrite Exs2; cbn; rewrite Efn; cbn; rewrite Ecf2.
+          cbn [or_stuck inst_step]; rewrite Exs2; cbn; rewrite Efn; cbn -[packet_frame];
+          change (packet_frame g (xs2,xs2) = Some callee2) in Ecf2; rewrite Ecf2.
         eexists; split; [reflexivity|].
         unfold ct_rel; cbn; repeat split; auto; congruence.
       * (* External / free *)
@@ -3257,7 +3258,7 @@ Proof.
     destruct (doomed_result ge (c_frame c1) (c_mem c1) i out0) as [[out d']|] eqn:Edr;
       [|discriminate Edone].
     destruct out as [|o_stop|g xs pd| |]; cbn in Edone;
-      try (destruct (call_frame g xs); discriminate Edone); try discriminate Edone.
+      try (destruct (packet_frame g xs); discriminate Edone); try discriminate Edone.
     injection Edone as <-.
     pose proof (doomed_result_clean_stop _ _ _ _ _ _ _ Edr eq_refl Ho1) as ->.
     exact (inst_step_no_clean_stop _ _ _ _ _ Eis Ho1).
@@ -3623,9 +3624,10 @@ Proof.
     destruct cl as [| |fn]; try discriminate Hp.
     cbn [inst_step] in Es.
     destruct (map_option (arg_x ge (fr_env (c_frame c))) args) as [xs|]; cbn in Es; [|discriminate Es].
-    destruct (find_fn ge fn) as [[g|outfn]|]; cbn -[external_call] in Es;
+    destruct (find_fn ge fn) as [[g|outfn]|]; cbn -[external_call packet_frame] in Es;
       [|cbn in Es; rewrite ?Hd in Es; cbn in Es; discriminate Es|].
-    + cbn in Es; rewrite ?Hd in Es; cbn in Es; destruct (call_frame g xs); discriminate Es.
+    + cbn -[packet_frame] in Es; rewrite ?Hd in Es; cbn -[packet_frame] in Es;
+        destruct (packet_frame g (xs,xs)); discriminate Es.
     + unfold external_call in Es.
       destruct (lookup fn (ge_globals ge)); [cbn in Es; rewrite ?Hd in Es; cbn in Es; injection Es as <-; destruct Href; discriminate|].
       destruct (negb (is_free_name fn)); [cbn in Es; discriminate Es|].
@@ -3734,7 +3736,7 @@ Proof.
       cbn in Ed1.
       destruct (doomed_result ge (c_frame c1) (c_mem c1) i out0) as [[out d']|] eqn:Edr; [|discriminate Ed1].
       destruct out as [|o_stop|g xs pd| |]; cbn in Ed1;
-        try (destruct (call_frame g xs); discriminate Ed1); try discriminate Ed1.
+        try (destruct (packet_frame g xs); discriminate Ed1); try discriminate Ed1.
       injection Ed1 as ->.
       pose proof (doomed_result_clean_stop _ _ _ _ _ _ _ Edr eq_refl (or_introl eq_refl)) as ->.
       exact (inst_step_no_clean_stop _ _ _ _ _ Eis (or_introl eq_refl)).
@@ -3792,7 +3794,7 @@ Proof.
       cbn in Edone.
       destruct (doomed_result ge (c_frame c1) (c_mem c1) i out0) as [[out d']|] eqn:Edr; [|discriminate Edone].
       destruct out as [|o_stop|g xs pd| |]; cbn in Edone;
-        try (destruct (call_frame g xs); discriminate Edone); try discriminate Edone.
+        try (destruct (packet_frame g xs); discriminate Edone); try discriminate Edone.
       injection Edone as ->.
       pose proof (doomed_result_clean_stop _ _ _ _ _ _ _ Edr eq_refl (or_intror (or_introl eq_refl))) as ->.
       exact (inst_step_no_clean_stop _ _ _ _ _ Eis (or_intror (or_introl eq_refl))).
@@ -3927,7 +3929,7 @@ Proof.
       cbn in Edone.
       destruct (doomed_result ge (c_frame c1) (c_mem c1) i out0) as [[out d']|] eqn:Edr; [|discriminate Edone].
       destruct out as [|o_stop|g xs pd| |]; cbn in Edone;
-        try (destruct (call_frame g xs); discriminate Edone); try discriminate Edone.
+        try (destruct (packet_frame g xs); discriminate Edone); try discriminate Edone.
       injection Edone as ->.
       assert (Ho_ret : w1 = w1) by reflexivity; clear Ho_ret.
       pose proof (doomed_result_clean_stop _ _ _ _ _ _ _ Edr eq_refl (or_intror (or_intror (ex_intro _ w1 eq_refl)))) as ->.
@@ -3973,7 +3975,7 @@ Proof.
       cbn in Es.
       destruct (doomed_result ge (c_frame c) (c_mem c) i out0) as [[out d']|] eqn:Edr; [|discriminate Es].
       destruct out as [|o_stop|g xs pd| |]; cbn in Es;
-        try (destruct (call_frame g xs); discriminate Es); try discriminate Es.
+        try (destruct (packet_frame g xs); discriminate Es); try discriminate Es.
       injection Es as ->.
       assert (out0 = IStop (Rets ws)) as ->.
       { destruct (ahead_inst i) eqn:Ea.
@@ -4036,7 +4038,7 @@ Proof.
       cbn in Es.
       destruct (doomed_result ge (c_frame c) (c_mem c) i out0) as [[out d']|] eqn:Edr; [|discriminate Es].
       destruct out as [|o_stop|g xs pd| |]; cbn in Es;
-        try (destruct (call_frame g xs); discriminate Es); try discriminate Es.
+        try (destruct (packet_frame g xs); discriminate Es); try discriminate Es.
       injection Es as ->.
       assert (out0 = IStop (RetData wd)) as ->.
       { destruct (ahead_inst i) eqn:Ea.

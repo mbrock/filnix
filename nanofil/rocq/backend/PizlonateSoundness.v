@@ -100,15 +100,19 @@ Qed.
 (** Building an initial callee frame with [call_frame] for a defined function
     produces a [plain_frame] positioned at block entry or argument snapshot
     with no doom reason. *)
-Local Lemma plain_call_frame : forall md f xs fr,
-  In (IFunc f) md -> call_frame f xs = Some fr -> plain_frame md fr.
+Local Lemma plain_packet_frame : forall md f xs fr,
+  In (IFunc f) md -> packet_frame f xs = Some fr -> plain_frame md fr.
 Proof.
-  intros md f xs fr Hin Hcf. unfold call_frame in Hcf.
+  intros md f [xs packet] fr Hin Hcf. unfold packet_frame in Hcf.
   destruct (length xs <? length (fn_params f))%nat; [discriminate Hcf|].
   destruct (fn_blocks f) as [|b bs]; [discriminate Hcf|].
   injection Hcf as <-. unfold plain_frame. simpl.
   destruct (variadic_func f); repeat split; auto.
 Qed.
+
+Local Lemma plain_call_frame md f xs fr :
+  In (IFunc f) md -> call_frame f xs = Some fr -> plain_frame md fr.
+Proof. exact (plain_packet_frame md f (xs,xs) fr). Qed.
 
 (** An instruction whose [checked_inst] flag is false cannot be a
     [CheckAhead], so [doomed_result] preserves both the instruction outcome
@@ -228,9 +232,9 @@ Proof.
     unfold inst_next in Hstep. simpl in Hstep.
     destruct out0 as [e locals m' | o0 | g xs pd | q k | fn]; try discriminate Hstep.
     + injection Hstep as <-. repeat split; auto.
-    + destruct (call_frame g xs) as [callee|] eqn:Ecf; [|discriminate Hstep].
+    + destruct (packet_frame g xs) as [callee|] eqn:Ecf; [|discriminate Hstep].
       injection Hstep as <-. split.
-      * eapply plain_call_frame; [|exact Ecf].
+      * eapply plain_packet_frame; [|exact Ecf].
         exact (plain_inst_step_call _ _ _ _ _ _ _ Hi Ei).
       * constructor; [repeat split; auto | exact Hcallers].
 Qed.
@@ -285,7 +289,7 @@ Proof.
     rewrite (plain_doomed_result _ _ _ _ _ _ Hd Hi Eo) in Hstep.
     unfold inst_next in Hstep. simpl in Hstep.
     destruct out0 as [e locals m' | o0 | g xs pd | q0 k0 | fn]; try discriminate Hstep.
-    + destruct (call_frame g xs); discriminate Hstep.
+    + destruct (packet_frame g xs); discriminate Hstep.
     + injection Hstep as _ <-. destruct (k0 base) as [[e locals] m']. repeat split; auto.
 Qed.
 

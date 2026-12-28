@@ -509,9 +509,9 @@ Qed.
     freshly built frame has no named locals and starts at the entry
     point, it satisfies [frame_ok]. *)
 Lemma call_frame_ok : forall ge md m g xs fr,
-  checked_module md -> In (IFunc g) md -> call_frame g xs = Some fr -> frame_ok ge md m fr.
+  checked_module md -> In (IFunc g) md -> packet_frame g xs = Some fr -> frame_ok ge md m fr.
 Proof.
-  intros ge md m g xs fr Hmd Hin H. unfold call_frame in H.
+  intros ge md m g [xs packet] fr Hmd Hin H. unfold packet_frame in H.
   destruct (length xs <? length (fn_params g))%nat; [discriminate H|].
   destruct (module_func _ _ Hmd Hin) as (_ & _ & E & HE).
   destruct (fn_blocks g) as [|b bs] eqn:Eb; [discriminate H|]. injection H as <-.

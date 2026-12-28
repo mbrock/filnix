@@ -40,7 +40,7 @@ Proof.
 Qed.
 
 Local Lemma cursor_call ge md f xs fr m :
-  call_frame f xs = Some fr -> frame_cursor ge md fr m.
+  packet_frame f xs = Some fr -> frame_cursor ge md fr m.
 Proof.
   intro Call. destruct (call_frame_entry _ _ _ Call) as [_ [_ [l [_ [At|[ys At]]]]]].
   all: intro Clear; cbv zeta; rewrite At; exact I.
@@ -182,7 +182,7 @@ Proof.
   exact (cursor_mreachable _ _ _ _ Env Md Free Run Ready
     (InterpHull.P.start_inv _ _ _ _ _ _ _ _ Md Main Call)
     (InterpHull.S.start_sinv _ _ _ _ _ _ _ Md Main Call)
-    (cursor_call _ _ _ _ _ _ Call)).
+    (cursor_call _ _ _ (args,args) _ _ Call)).
 Qed.
 
 (** At a standalone access the scan has no pending check. Its

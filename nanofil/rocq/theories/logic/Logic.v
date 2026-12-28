@@ -1571,7 +1571,7 @@ Lemma wp_raw_call f e ls l r callee args rest j p g xs gf ys words fr' Φ :
   value_x ge e F callee = Some (WPtr p) -> ptr_cap p = Fn g -> function_check_res ge p = Some ok ->
   map_option (arg_x ge e) args = Some xs -> find_fn ge g = Some (Defined gf) ->
   indirect_call_conv gf r args xs = Some (Converted ys words) ->
-  call_frame gf (ys ++ (if variadic_func gf then skipn (length (fn_params gf)) xs else [])) = Some fr' ->
+  packet_frame gf (ys,xs) = Some fr' ->
   ▷ WP (EWait (ERun fr') (mkFrame f e ls None (Exec l rest j)) (mkPending r words) : lexpr) {{ Φ }} -∗
   WP (ERun (mkFrame f e ls None (Exec l (RawCall r callee args :: rest) j)) : lexpr) {{ Φ }}.
 Proof using SafepointStable0.
@@ -1588,7 +1588,7 @@ Lemma wp_raw_call_bind f e ls l r callee args rest j p g xs gf ys words fr' Φ :
   value_x ge e F callee = Some (WPtr p) -> ptr_cap p = Fn g -> function_check_res ge p = Some ok ->
   map_option (arg_x ge e) args = Some xs -> find_fn ge g = Some (Defined gf) ->
   indirect_call_conv gf r args xs = Some (Converted ys words) ->
-  call_frame gf (ys ++ (if variadic_func gf then skipn (length (fn_params gf)) xs else [])) = Some fr' ->
+  packet_frame gf (ys,xs) = Some fr' ->
   ▷ WP (ERun fr' : lexpr) {{ o, ∃ cf', ⌜resume (mkFrame f e ls None (Exec l rest j)) (mkPending r words) o
                                          = Some cf'⌝ ∗ ▷ WP (ERun cf' : lexpr) {{ Φ }} }} -∗
   WP (ERun (mkFrame f e ls None (Exec l (RawCall r callee args :: rest) j)) : lexpr) {{ Φ }}.

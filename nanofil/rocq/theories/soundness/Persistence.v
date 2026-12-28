@@ -190,7 +190,7 @@ Lemma next_inv_call : forall ge md c s l i rest j out0 od g xs pd callee,
   (fr_doomed (c_frame c) = None \/ ahead_transparent i = true) ->
   inst_step ge (c_frame c) (c_mem c) i = Some out0 ->
   doomed_result ge (c_frame c) (c_mem c) i out0 = Some od -> fst od = ICall g xs pd ->
-  call_frame g xs = Some callee -> inv ge md (c, s) ->
+  packet_frame g xs = Some callee -> inv ge md (c, s) ->
   inv ge md (mkConfig callee ((mkFrame (fr_fn (c_frame c)) (fr_env (c_frame c)) (fr_locals (c_frame c))
                                        (snd od) (Exec l rest j), pd) :: c_callers c)
                       (c_mem c) (c_fuel c), s).
@@ -389,7 +389,7 @@ Lemma start_inv : forall ge md f xs fr m fuel s,
   inv ge md (mkConfig fr [] m fuel, s).
 Proof.
   intros ge md f xs fr m fuel s Hmd Hin Hc. split; [|constructor].
-  exact (call_frame_ok _ _ _ _ _ _ Hmd Hin Hc).
+  exact (call_frame_ok _ _ _ _ (xs,xs) _ Hmd Hin Hc).
 Qed.
 
 (** ## No unchecked access

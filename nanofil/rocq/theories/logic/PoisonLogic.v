@@ -1071,7 +1071,7 @@ Proof.
         destruct (call_tenv gf wts) as [cte|]; [|discriminate Et].
         injection Et as <-.
         inversion Eis; subst. cbn in Edr; inversion Edr; subst.
-        cbn in Es. destruct (call_frame gf xs) as [callee|]; [|discriminate Es].
+        cbn -[packet_frame] in Es. destruct (packet_frame gf (xs,xs)) as [callee|]; [|discriminate Es].
         injection Es as <-.
         exists [(mkFrame (fr_fn fr) (fr_env fr) (fr_locals fr) None (Exec l rest j), te, r)].
         cbn; rewrite Ed; split; reflexivity.
@@ -1126,7 +1126,7 @@ Proof.
       destruct (inst_step ge fr m i) as [out0|]; cbn in Es; [|discriminate Es].
       destruct (doomed_result ge fr m i out0) as [[out d']|]; cbn in Es; [|discriminate Es].
       destruct out as [| |g xs pd|qq kk|]; cbn in Es;
-        try (destruct (call_frame g xs); discriminate Es); try discriminate Es.
+        try (destruct (packet_frame g xs); discriminate Es); try discriminate Es.
       injection Es as _ <-. destruct (kk base) as [[? ?] ?]; reflexivity. }
   split; [exact Hc|].
   clear - Et Ed.
@@ -1316,7 +1316,7 @@ Proof.
         destruct (inst_step ge fr m i) as [out0|] eqn:Eis; cbn in Es0; [|discriminate Es0].
         destruct (doomed_result ge fr m i out0) as [[out d']|] eqn:Edr; cbn in Es0; [|discriminate Es0].
         destruct out as [|o_s|g xs pd| |]; cbn in Es0;
-          try (destruct (call_frame g xs); discriminate Es0); try discriminate Es0.
+          try (destruct (packet_frame g xs); discriminate Es0); try discriminate Es0.
         injection Es0 as <-.
         exact (stop_not_returning ge fr m i out0 (IStop o_s, d') o_s Eis Edr eq_refl Hro). }
     unfold pstep.

@@ -29,8 +29,9 @@ Proof.
   eapply lstep_call with (s0:=st) (suspended:=frame_of lo saved)
     (c':=mkConfig fr ((frame_of lo saved,mkPending res None)::callers_of lo cs) m fuel);
     [apply loses_same|apply step_next|reflexivity|exact Load].
-  cbn -[view map_option find_fn call_frame]. rewrite Args, Find.
-  cbn -[view call_frame]. now rewrite Frame.
+  change (packet_frame g (xs,xs) = Some fr) in Frame.
+  cbn -[view map_option find_fn packet_frame]. rewrite Args, Find.
+  cbn -[view packet_frame]. now rewrite Frame.
 Qed.
 
 (** A caller must supply a real continuation and space for the push.

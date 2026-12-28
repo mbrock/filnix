@@ -1,0 +1,8 @@
+<block id="b-2026-12-28-parameter-width" kind="finding" actor="T-01a2be02-a1c4-72b6-a068-0fa06b6a7b44" created="2026-12-28T20:08:25Z">
+  <title>A 32-bit parameter takes the low half of the argument word</title>
+  <about path="nanofil/rocq/theories/core/Semantics.v"/>
+  <about path="nanofil/rocq/backend/LocatedTyped.v"/>
+  <tag name="formal"/>
+  <p>An indirect caller can pass 4294967297 to a function that takes a 32-bit integer. The IR used to bind the whole word and truncate it on the first copy. When the allocator put both names in one register, it erased that copy.</p>
+  <p>Both interpreters now bind 1 at generic entry. A variadic callee still saves 4294967297 in its argument snapshot because the runtime copies the packet before it converts the fixed arguments.</p>
+</block>

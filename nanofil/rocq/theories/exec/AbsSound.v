@@ -433,7 +433,7 @@ Proof using Type* Hfn Hspecs.
   - exact Hws.
   - exact Hfind.
   - exact (conv_same ge gf r args ws e Hc Hp Hw Hws).
-  - rewrite Hvar app_nil_r. exact Hcf.
+  - exact Hcf.
   - iNext. iApply (Hcore with "Hown"). iIntros (out e' Hret) "Hd". iExists _. iSplit.
     + iPureIntro. destruct out; try (exfalso; cbn in Hret; discriminate Hret).
       all: unfold resume; cbn -[returned_env]; rewrite Hret; done.

@@ -1,7 +1,8 @@
 (** The allocator can erase a copy when both names share a register.
     A 32-bit copy also clears the high bits, so erasing it requires
     a fact about the source value. We can transfer that fact from the
-    IR to a live [[temporary]], but an indirect call can violate it. *)
+    IR to a live [[temporary]]. An indirect call illustrates why the
+    callee must bind each argument at the parameter's width. *)
 
 From Stdlib Require Import String List Bool ZArith Relations.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
@@ -29,7 +30,21 @@ Proof.
     unfold word_at_class; rewrite Z.mod_small by exact Range; reflexivity.
 Qed.
 
-(** Extra variadic arguments have no declared parameter class. *)
+(** Extra variadic arguments have no declared parameter class. Only the
+    fixed prefix enters the environment. A direct call checks that prefix
+    against the resolved signature, including calls through aliases.
+    [arg_x] reads each argument with [value_x], so even a wide literal
+    at class W already fits. At generic entry [generic_word] narrows
+    arguments that change class to W. The [[snapshot]] keeps the original
+    packet, including its fixed prefix.
+
+    A [[phi]] also reads with [value_x], and [returned_env] converts
+    each result at its destination class. A jump binds no other names.
+    Integer operations either wrap or stay within the operand width.
+    A cast to W reads a single-precision bit pattern. Narrow loads and
+    compare-and-swap operations reduce the extended value modulo the
+    result width. A variadic read at W assembles four bytes, so it needs
+    a bound on each byte of memory. *)
 Definition canonical_args (f : func) (xs : list word) :=
   Forall2 canonical (map fst (fn_params f)) (firstn (List.length (fn_params f)) xs).
 
@@ -70,11 +85,11 @@ Proof.
     now subst j.
 Qed.
 
-(** ## An indirect call passes all 64 bits
+(** ## An indirect call narrows the fixed argument
 
-    The generic calling convention passes an integer word unchanged
-    from L to W. The callee binds that whole word to its parameter.
-    Its first copy reads the low 32 bits, even when both names have
+    The caller sends all 64 bits in the argument packet. The generic
+    entry binds the low 32 bits to the callee's parameter.
+    Its first copy therefore reads one even when both names have
     the same register. *)
 Module WideArgument.
 Import IRNotation.
@@ -109,30 +124,27 @@ Proof.
     + split; [constructor; [exact I|constructor]|reflexivity].
 Qed.
 
-Example ir_high_bits : reachable ge initial copy_state /\
-  lookup (TAtom "x") (fr_env (c_frame copy_state)) = Some (WInt 4294967297) /\
-  ~ typed_operands program (c_frame copy_state).
+Example ir_low_bits : reachable ge initial copy_state /\
+  lookup (TAtom "x") (fr_env (c_frame copy_state)) = Some (WInt 1).
 Proof.
   split.
   - eapply rt_trans with (y:=next initial); [apply rt_step, step_next; reflexivity|].
     eapply rt_trans with (y:=next (next initial)); [apply rt_step, step_next; reflexivity|].
     eapply rt_trans with (y:=next (next (next initial))); [apply rt_step, step_next; reflexivity|].
     apply rt_step, step_next. reflexivity.
-  - split; [reflexivity|]. intros [_ T].
-    destruct (T (TAtom "x") W (or_introl eq_refl) (or_introl eq_refl)) as (x & X & C).
-    vm_compute in X. injection X as <-. apply canonical_at_class in C. discriminate.
+  - reflexivity.
 Qed.
 
 (** The caller holds the address in RBX and its capability in a slot.
     We can start with the checked pointer already in its ghost home.
-    The callee then receives the full argument in R10. *)
+    The callee then holds the low half of the argument in R10. *)
 Local Definition caller_store : Located.store := fun h => match h with
   | HReg HRbx => CWord (WInt 16)
   | HSlot _ => CCap (Fn (TAtom "cp"))
   | HGhost _ _ => CWord (WPtr target_ptr)
   | _ => CWord (WInt 0)
   end.
-Local Definition callee_store : Located.store := fun _ => CWord (WInt 4294967297).
+Local Definition callee_store : Located.store := fun _ => CWord (WInt 1).
 Local Definition start := mkLConfig (placed entry caller_store) [] memory 2.
 Local Definition local_next l :=
   let c := next (config_of lo l) in
@@ -140,15 +152,15 @@ Local Definition local_next l :=
 Local Definition dispatch := local_next (local_next start).
 Local Definition saved := mkLFrame send caller_store [] None (Exec (TAtom "entry") [] (JRet (Tmp (TAtom "r")))).
 Local Definition result := mkPending (CResult (TAtom "r") W) None.
-Local Definition called := mkConfig (mkFrame cp [(TAtom "x",WInt 4294967297)] [] None (Enter (TAtom "entry") None))
+Local Definition called := mkConfig (mkFrame cp [(TAtom "x",WInt 1)] [] None (Enter (TAtom "entry") None))
   [(frame_of lo saved,result)] memory 1.
 Local Definition callee := mkLConfig (placed (c_frame called) callee_store) [(saved,result)] memory 1.
 Import IRNotation.
 Local Definition at_copy := mkLConfig (mkLFrame cp callee_store [] None
   (Exec (TAtom "entry") [ir{ %"d" : W = Copy %"x" }] (JRet (Tmp (TAtom "d"))))) [(saved,result)] memory 0.
 
-Example located_high_bits : starts lo send args memory 2 initial start /\
-  lreachable ge lo start at_copy /\ ~ located_operands lo at_copy.
+Example located_low_bits : starts lo send args memory 2 initial start /\
+  lreachable ge lo start at_copy /\ located_operands lo at_copy.
 Proof.
   split.
   - exists entry, caller_store. split; [reflexivity|]. split; [|auto].
@@ -177,7 +189,7 @@ Proof.
                 (s1:=callee_store) (s2:=callee_store); try apply loses_same; try reflexivity.
               ** apply step_next. vm_compute. reflexivity.
               ** apply writes_same.
-    + intro T. specialize (T (TAtom "x") W). unfold lo in T. rewrite allocated_inventory in T.
-      destruct (T (or_introl eq_refl) (or_introl eq_refl)) as (x & _ & X & C).
-      vm_compute in X. injection X as <-. discriminate.
+    + intros n k [<-|[]] K. unfold lo in K. rewrite allocated_inventory in K.
+      destruct K as [K|[K|[]]]; [injection K as <-|discriminate].
+      exists (WInt 1). repeat split; reflexivity.
 Qed.

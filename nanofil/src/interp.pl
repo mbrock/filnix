@@ -211,6 +211,11 @@ int_arg_in_range(K, X) :-
 %  A variadic callee whose argument snapshot the address space cannot
 %  hold traps out_of_memory at its entry, as Fil-C does.
 call_outcome(Fns, Globals, Mode, Fn, Args, S0, Out, S) :-
+    call_packet(Fns, Globals, Mode, Fn, Args, Args, S0, Out, S).
+
+% A generic call converts the fixed arguments for the body, but promotes
+% the original packet, including its fixed prefix, for a variadic entry.
+call_packet(Fns, Globals, Mode, Fn, Args, Packet, S0, Out, S) :-
     (   get_assoc(Fn, Fns, fn(Ret, Params, Entry, Blocks)) -> true
     ;   format(atom(Msg), 'cannot interpret a call to external ~w', [Fn]),
         throw(nanofil_error(Msg))
@@ -218,7 +223,7 @@ call_outcome(Fns, Globals, Mode, Fn, Args, S0, Out, S) :-
     empty_assoc(Env0),
     length(Params, NParams), length(Fixed, NParams), append(Fixed, _, Args),
     foldl(param_arg_env, Params, Fixed, Env0, Env1),
-    (   entry_snapshot(Blocks, Args, Env1, Env, S0, SEntry)
+    (   entry_snapshot(Blocks, Packet, Env1, Env, S0, SEntry)
     ->  assoc_to_values(Blocks, Bs),
         local_objects(func(Fn, local, Ret, Params, Bs), Objects),
         findall(Name-_, member(Name-_, Objects), LocalPairs),
@@ -633,27 +638,22 @@ cap_function_res(ro(_), _, _, trap(not_a_function)).
 % their meaning. The conversions below are shared with unchecked call.
 checked_call_result(ok, fn(F), Res, Args, Xs, Ctx, Env0, S0, Result) :-
     Ctx = ctx(Fns, Globals, _, _, Mode, _),
-    get_assoc(F, Fns, fn(Ret, Params, _, Bs)),
+    get_assoc(F, Fns, fn(Ret, Params, _, _)),
     indirect_call_conv(Ret, Params, Res, Args, Xs, Fixed, Conv),
-    assoc_to_values(Bs, Blocks),
-    ( variadic_func(func(_, _, _, _, Blocks)), Conv \= trap(_)
-    -> length(Params, NP), length(Prefix, NP), append(Prefix, Extra, Xs),
-       append(Fixed, Extra, Ys)
-    ; Ys = Fixed ),
-    conv_call_result(Conv, Fns, Globals, Mode, F, Ys, Res, Env0, S0, Result).
+    conv_call_result(Conv, Fns, Globals, Mode, F, Fixed, Xs, Res, Env0, S0, Result).
 checked_call_result(trap(Why), _, _, _, _, _, _, S, stop(trap(Why), S)).
 checked_call_result(unchecked(Why), _, _, _, _, _, _, S, stop(unchecked(Why), S)).
 
-% conv_call_result(+Conv, +Fns, +Globals, +Mode, +F, +Ys, +Res, +Env0,
+% conv_call_result(+Conv, +Fns, +Globals, +Mode, +F, +Ys, +Packet, +Res, +Env0,
 % +S0, -Result): the result of an indirect call to F on Ys, with the
 % call's conversion Conv.
-conv_call_result(trap(Why), _, _, _, _, _, _, _, S0, stop(trap(Why), S0)).
-conv_call_result(same, Fns, Globals, Mode, F, Ys, Res, Env0, S0, Result) :-
-    call_outcome(Fns, Globals, Mode, F, Ys, S0, Out, S),
+conv_call_result(trap(Why), _, _, _, _, _, _, _, _, S0, stop(trap(Why), S0)).
+conv_call_result(same, Fns, Globals, Mode, F, Ys, Packet, Res, Env0, S0, Result) :-
+    call_packet(Fns, Globals, Mode, F, Ys, Packet, S0, Out, S),
     call_outcome_result(Out, Res, Env0, S, Result).
-conv_call_result(conv(CallerWords, CalleeWords), Fns, Globals, Mode, F, Ys,
+conv_call_result(conv(CallerWords, CalleeWords), Fns, Globals, Mode, F, Ys, Packet,
                  Res, Env0, S0, Result) :-
-    call_outcome(Fns, Globals, Mode, F, Ys, S0, Out0, S),
+    call_packet(Fns, Globals, Mode, F, Ys, Packet, S0, Out0, S),
     converted_outcome(CallerWords, CalleeWords, Out0, Out),
     call_outcome_result(Out, Res, Env0, S, Result).
 
@@ -712,13 +712,13 @@ word_class(d, d).
 
 % generic_word(+From, +To, +X, -Y): Y is the word X written at class From
 % and read at class To through the generic entry.
-generic_word(w, To, X, Y) :- int_word_as(To, X, Y).
+generic_word(w, To, X, Y) :- ( To == w -> Y = X ; int_word_as(To, X, Y) ).
 generic_word(l, To, X, Y) :- int_word_as(To, X, Y).
 generic_word(p, To, X, Y) :- pointer_word_as(To, X, Y).
 generic_word(s, To, X, Y) :- int_word_as(To, X, Y).
 generic_word(d, To, X, Y) :- int_word_as(To, X, Y).
 
-int_word_as(w, X, X).
+int_word_as(w, X, Y) :- word_at_class(w, X, Y).
 int_word_as(l, X, X).
 int_word_as(p, X, ptr(X, none)).
 int_word_as(s, X, Y) :- word_at_class(s, X, Y).
@@ -727,7 +727,7 @@ int_word_as(d, X, Y) :- word_at_class(d, X, Y).
 % A p word read as an integer is its address. An integer held at p (see
 % class_arg/2) is its own address: the defaulty case keeps the
 % if-then-else.
-pointer_word_as(w, X, A) :- pointer_address(X, A).
+pointer_word_as(w, X, Y) :- pointer_address(X, A), word_at_class(w, A, Y).
 pointer_word_as(l, X, A) :- pointer_address(X, A).
 pointer_word_as(p, X, X).
 pointer_word_as(s, X, Y) :- pointer_address(X, A), word_at_class(s, A, Y).

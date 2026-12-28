@@ -2438,6 +2438,28 @@ test(refines) :-
     refines(ret(ptr(4112, obj(4096))), ret(ptr(8208, obj(8192)))),
     \+ refines(ret(ptr(4112, obj(4096))), ret(ptr(8200, obj(8192)))).
 
+% Check the converted argument before the first operand read can mask it.
+test(indirect_parameter_width) :-
+    forall(member(K-X, [l-4294967297, p-ptr(4294967297, none), d-4294967297]),
+           interp:indirect_call_conv(w, [param(w, tmp(x))], result(tmp(r), w),
+                                     [arg(K, tmp(y))], [X], [1], same)).
+
+% filc_amd64.pl:3211–3242 promotes before loading the fixed arguments.
+% filc_runtime.c:6508–6517 and 6427–6436 copy whole words starting at
+% offset zero. Reading the first eight bytes must recover the caller's L.
+test(raw_call_snapshot_width) :-
+    ir_module([
+        func(f, local, l, [param(w, tmp(x))], [block(s, [], [
+            let(tmp(p), p, va_args, [const(0)]),
+            let(tmp(q), a, check(0, 8, read, 1), [tmp(p)]),
+            let(tmp(v), l, raw_load(l, 0), [tmp(q)])], ret(tmp(v)))]),
+        func(g, export, l, [], [block(s, [], [
+            let(tmp(p), p, copy, [global(f)]),
+            let(tmp(q), f, check_function, [tmp(p)]),
+            raw_call(result(tmp(r), l), tmp(q), [arg(l, const(4294967297))])], ret(tmp(r)))])
+    ], M),
+    once(run(M, g, [], 20, ret(4294967297))).
+
 % An indirect call whose site reads w from a callee returning p goes
 % through the generic entry and reads the pointer's address as an
 % integer. (word_class/2 once matched p with int here, called the

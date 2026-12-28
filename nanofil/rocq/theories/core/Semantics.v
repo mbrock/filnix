@@ -253,14 +253,12 @@ Record config : Type := mkConfig {
 Definition with_point (fr : frame) (pt : point) : frame :=
   mkFrame (fr_fn fr) (fr_env fr) (fr_locals fr) (fr_doomed fr) pt.
 
-(** Given a called [func] and the list of argument words passed to it,
-    [call_frame] builds the callee's initial [frame] with its
-    parameter temporaries bound to the leading arguments and its
-    declared stack locals unallocated. A variadic function starts at
-    [Snapshot] to record all of its arguments in memory, whereas a
-    fixed-arity function starts directly at [Enter] on its entry
-    block. *)
-Definition call_frame (f : func) (xs : list word) : option frame :=
+(** The generic entry promotes the caller's entire packet before it
+    loads the fixed parameters. The first list supplies the converted
+    bindings. The second preserves the original words and capabilities
+    for the variadic [[snapshot]]. *)
+Definition packet_frame (f : func) (args : list word * list word) : option frame :=
+  let '(xs, packet) := args in
   let params := fn_params f in
   if (length xs <? length params)%nat then None else
   let e := fold_left (fun e px => put (snd (fst px)) (snd px) e)
@@ -269,9 +267,13 @@ Definition call_frame (f : func) (xs : list word) : option frame :=
   | [] => None
   | b :: _ =>
       Some (mkFrame f e (map (fun xs => (fst xs, None)) (local_objects f)) None
-                    (if variadic_func f then Snapshot xs (b_label b)
+                    (if variadic_func f then Snapshot packet (b_label b)
                      else Enter (b_label b) None))
   end.
+
+(** A direct call binds the same words that the caller put in the packet. *)
+Definition call_frame (f : func) (xs : list word) : option frame :=
+  Eval cbv beta iota delta [packet_frame] in packet_frame f (xs, xs).
 
 (** ## The entry argument snapshot
 
@@ -453,10 +455,12 @@ Definition same_words (ks ks' : list class) : bool :=
     its raw 64-bit address. *)
 Definition generic_word (from to : class) (x : word) : option word :=
   match from, to with
-  | (W | L | Single | Double), (W | L) => Some x
+  | W, W | (W | L | Single | Double), L => Some x
+  | (L | Single | Double), W => word_at_class W x
   | (W | L | Single | Double), P => match x with WInt n => Some (WPtr (mkPtr n CNone)) | _ => None end
   | (W | L | Single | Double), (Single | Double) => word_at_class to x
-  | P, (W | L) => let* a := pointer_address x in Some (WInt a)
+  | P, W => let* a := pointer_address x in word_at_class W (WInt a)
+  | P, L => let* a := pointer_address x in Some (WInt a)
   | P, P => Some x
   | P, (Single | Double) => let* a := pointer_address x in word_at_class to (WInt a)
   | _, _ => None
@@ -570,7 +574,7 @@ Definition returned_env (r : call_result) (o : outcome) (e : env) : option env :
 Inductive inst_out : Type :=
 | IContinue (e : env) (locals : list (name * option Z)) (m : mem)
 | IStop (o : outcome)
-| ICall (f : func) (xs : list word) (pd : pending)
+| ICall (f : func) (xs : list word * list word) (pd : pending)
 | IFresh (q : alloc_req) (k : Z -> env * list (name * option Z) * mem)
 | ICallOutside (f : name).
 
@@ -747,7 +751,7 @@ Definition inst_step (ge : genv) (fr : frame) (m : mem) (i : inst) : option inst
   | Call r (Global f) args =>
       let* xs := map_option (arg_x ge e) args in
       match find_fn ge f with
-      | Some (Defined g) => Some (ICall g xs (mkPending r None))
+      | Some (Defined g) => Some (ICall g (xs, xs) (mkPending r None))
       | Some (Outside g) => Some (ICallOutside g)
       | None => external_call ge f r args xs e locals m
       end
@@ -768,12 +772,7 @@ Definition inst_step (ge : genv) (fr : frame) (m : mem) (i : inst) : option inst
                       let* cv := indirect_call_conv gf r args xs in
                       match cv with
                       | ConvTrap why => Some (IStop (Trap why))
-                      | Converted ys words =>
-                          (* A variadic callee receives any extra arguments
-                             unconverted after its fixed parameters. *)
-                          let extra := if variadic_func gf
-                                       then skipn (length (fn_params gf)) xs else [] in
-                          Some (ICall gf (ys ++ extra) (mkPending r words))
+                      | Converted ys words => Some (ICall gf (ys, xs) (mkPending r words))
                       end
                   | Some (Outside g') => Some (ICallOutside g')
                   | None => None
@@ -1018,7 +1017,7 @@ Definition inst_next (c : config) (l : name) (rest : list inst) (j : jump)
   | IContinue e locals m' => Next (mkConfig (at_rest e locals) (c_callers c) m' (c_fuel c))
   | IStop o => Done o
   | ICall g xs pd =>
-      match call_frame g xs with
+      match packet_frame g xs with
       | Some callee =>
           Next (mkConfig callee ((at_rest (fr_env fr) (fr_locals fr), pd) :: c_callers c)
                          (c_mem c) (c_fuel c))

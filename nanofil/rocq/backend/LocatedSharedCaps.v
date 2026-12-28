@@ -167,9 +167,9 @@ Proof.
 Qed.
 
 Lemma entry_history md g xs fr : valid md = Some true -> plain_module md ->
-  In (IFunc g) md -> call_frame g xs = Some fr -> active_history md (fr_fn fr) (fr_at fr) (fr_env fr).
+  In (IFunc g) md -> packet_frame g xs = Some fr -> active_history md (fr_fn fr) (fr_at fr) (fr_env fr).
 Proof.
-  intros V Plain M Frame. unfold call_frame in Frame. destruct (Nat.ltb _ _); [discriminate|].
+  intros V Plain M Frame. destruct xs as [xs packet]. unfold packet_frame in Frame. destruct (Nat.ltb _ _); [discriminate|].
   destruct (fn_blocks g) as [|b bs] eqn:B; [discriminate|]. injection Frame as <-.
   cbn [fr_fn fr_at]. split; [exact M|]. eexists. split; [|exact (initial_history _ _ _ V M)].
   destruct (variadic_func g) eqn:Va; [eapply snapshot_ready|eapply at_start];
@@ -252,7 +252,7 @@ Theorem seen_history md f pt e : valid md = Some true -> plain_module md -> seen
 Proof.
   intros V Plain (ge & g & xs & fr & m & fuel & c & Module & M & Frame & Run & <- & <- & <-).
   assert (Start : tracked md (mkConfig fr [] m fuel)).
-  { split; [constructor|exact (entry_history _ _ _ _ V Plain M Frame)]. }
+  { split; [constructor|exact (entry_history _ _ (xs,xs) _ V Plain M Frame)]. }
   assert (End : tracked md c).
   { clear Frame. induction Run; eauto using track_step. }
   exact (proj2 (proj2 End)).

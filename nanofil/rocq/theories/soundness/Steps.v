@@ -168,14 +168,14 @@ Lemma inst_next_next : forall c l rest j out d c',
   inst_next c l rest j out d = Next c' ->
   (exists e1 l1 m1, out = IContinue e1 l1 m1 /\
      c' = mkConfig (mkFrame (fr_fn (c_frame c)) e1 l1 d (Exec l rest j)) (c_callers c) m1 (c_fuel c)) \/
-  (exists g xs pd callee, out = ICall g xs pd /\ call_frame g xs = Some callee /\
+  (exists g xs pd callee, out = ICall g xs pd /\ packet_frame g xs = Some callee /\
      c' = mkConfig callee ((mkFrame (fr_fn (c_frame c)) (fr_env (c_frame c)) (fr_locals (c_frame c)) d
                                     (Exec l rest j), pd) :: c_callers c) (c_mem c) (c_fuel c)).
 Proof.
   unfold inst_next. intros c l rest j out d c' H.
   destruct out; try discriminate H.
   - injection H as <-. left. eauto.
-  - destruct (call_frame f xs) eqn:E; [|discriminate H]. injection H as <-. right. eauto 7.
+  - destruct (packet_frame f xs) eqn:E; [|discriminate H]. injection H as <-. right. eauto 7.
 Qed.
 
 (** When an instruction allocates a new object, [inst_next] packages a
@@ -192,7 +192,7 @@ Lemma inst_next_fresh : forall c l rest j out d q k,
 Proof.
   unfold inst_next. intros c l rest j out d q k H.
   destruct out; try discriminate H;
-    [match type of H with context [call_frame ?g ?x] => destruct (call_frame g x) end; discriminate H|].
+    [match type of H with context [packet_frame ?g ?x] => destruct (packet_frame g x) end; discriminate H|].
   injection H as <- <-. eexists. split; [reflexivity|]. intros base. reflexivity.
 Qed.
 

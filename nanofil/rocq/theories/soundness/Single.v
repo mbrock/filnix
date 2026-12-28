@@ -631,10 +631,10 @@ Proof. intros j t H. destruct j; simpl in *; intuition (subst; simpl; auto). Qed
 (** Calling a function allocates a fresh frame positioned at the
     callee's entry block with its doomed flag cleared. *)
 Lemma call_frame_entry : forall g xs fr,
-  call_frame g xs = Some fr -> fr_fn fr = g /\ fr_doomed fr = None /\
+  packet_frame g xs = Some fr -> fr_fn fr = g /\ fr_doomed fr = None /\
   exists l, entry_label g = Some l /\ (fr_at fr = Enter l None \/ exists ys, fr_at fr = Snapshot ys l).
 Proof.
-  intros g xs fr H. unfold call_frame in H.
+  intros g [xs packet] fr H. unfold packet_frame in H.
   destruct (length xs <? length (fn_params g))%nat; [discriminate H|].
   unfold entry_label. destruct (fn_blocks g) as [|b bs]; [discriminate H|]. injection H as <-. simpl.
   split; [reflexivity|]. split; [reflexivity|]. exists (b_label b). split; [reflexivity|].
@@ -973,7 +973,7 @@ Lemma start_sinv : forall ge md f xs fr m fuel,
   checked_module md -> In (IFunc f) md -> call_frame f xs = Some fr -> sinv ge md (mkConfig fr [] m fuel).
 Proof.
   intros ge md f xs fr m fuel Hmd Hin Hc.
-  destruct (call_frame_entry _ _ _ Hc) as (Hf & _ & l & He & Ha). rewrite <- Hf in Hin, He.
+  destruct (call_frame_entry f (xs,xs) _ Hc) as (Hf & _ & l & He & Ha). rewrite <- Hf in Hin, He.
   destruct (at_entry ge md fr m l Hmd Hin He Ha) as [Hsh Hsc].
   split; [split; [exact Hsh | right; exact Hsc] | constructor].
 Qed.

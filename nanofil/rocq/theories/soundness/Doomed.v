@@ -1194,7 +1194,7 @@ Qed.
 Lemma inst_next_done : forall c l rest j out d o, inst_next c l rest j out d = Done o -> out = IStop o.
 Proof.
   unfold inst_next. intros c l rest j out d o H.
-  destruct out; try discriminate H; [injection H as <-; reflexivity | destruct (call_frame _ _); discriminate H].
+  destruct out; try discriminate H; [injection H as <-; reflexivity | destruct (packet_frame _ _); discriminate H].
 Qed.
 
 (** A doomed frame must never return or hit a safepoint before its failing
@@ -1749,7 +1749,7 @@ Proof.
   destruct (run_inv _ _ _ _ Hge Hmd Hfree Hreach H0
               (S.start_sinv ge md f xs fr m fuel Hmd Hin Hcf)
               (P.start_inv ge md f xs fr m fuel s0 Hmd Hin Hcf)
-              ltac:(intros Hd0; simpl in Hd0; destruct (call_frame_entry _ _ _ Hcf) as (_ & Hn & _); contradiction))
+              ltac:(intros Hd0; simpl in Hd0; destruct (call_frame_entry f (xs,xs) _ Hcf) as (_ & Hn & _); contradiction))
     as ([[Hsh _] _] & _ & Hdi).
   exact (doomed_step_checked ge md c w Hmd Hd Hsh (Hdi Hd)).
 Qed.

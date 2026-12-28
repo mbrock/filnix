@@ -423,7 +423,7 @@ Inductive move (md : module) (f : func) (v : env) (src : point) :
     move md f v src cs ds (mkConfig (mkFrame f e' ls why pt) cs m fuel)
                        (mkConfig (mkFrame f v' ls why pt) ds m fuel)
 | push_move cs ds g xs fr e ls why pt pd m fuel :
-    In (IFunc g) md -> call_frame g xs = Some fr ->
+    In (IFunc g) md -> packet_frame g xs = Some fr ->
     stack md ((mkFrame f e ls why pt,pd)::cs) ((mkFrame f v ls why pt,pd)::ds) ->
     move md f v src cs ds (mkConfig fr ((mkFrame f e ls why pt,pd)::cs) m fuel)
                        (mkConfig fr ((mkFrame f v ls why pt,pd)::ds) m fuel)
@@ -529,7 +529,7 @@ Proof.
   - destruct (inst_step_call_pending _ _ _ _ _ _ _ X) as [(cl & args & ->)|(cl & args & ->)];
       cbn [doomed_result fst snd inst_next or_stuck fr_env fr_locals fr_fn fr_doomed
            left_at right_at c_frame c_callers c_mem c_fuel];
-      destruct (call_frame g xs) eqn:Frame; constructor.
+      destruct (packet_frame g xs) eqn:Frame; constructor.
     all: eapply push_move; [exact (proj1 (inst_step_call_shape _ _ _ _ _ _ _ X))|exact Frame|].
     all: eapply suspended with (D:=D); [exact M|exact A| | | |exact St];
       unfold after in *; rewrite ?call_defs, ?raw_call_defs in *; auto.
@@ -712,11 +712,11 @@ Inductive invariant (md : module) : config -> lconfig -> Prop :=
                  (mkLConfig (mkLFrame f st ls why pt) ds m fuel).
 
 Lemma initial md f xs fr st cs ds m fuel : live_layout md lo live -> valid md = Some true -> In (IFunc f) md ->
-  call_frame f xs = Some fr -> loaded (homes f) (fr_env fr) st ->
+  packet_frame f xs = Some fr -> loaded (homes f) (fr_env fr) st ->
   stack md cs (callers_of lo ds) ->
   invariant md (mkConfig fr cs m fuel) (mkLConfig (placed fr st) ds m fuel).
 Proof.
-  intros Layout V M Frame. unfold call_frame in Frame. destruct (Nat.ltb _ _) eqn:L; [discriminate|].
+  intros Layout V M Frame. destruct xs as [xs packet]. unfold packet_frame in Frame. destruct (Nat.ltb _ _) eqn:L; [discriminate|].
   apply Nat.ltb_ge in L. destruct (fn_blocks f) as [|b bs] eqn:B; [discriminate|].
   injection Frame as <-. intros Load St. set (D := fun n => In n (map snd (fn_params f))).
   assert (Cov : covered f D).
@@ -858,7 +858,7 @@ Theorem live_sound : forall md lo, valid md = Some true ->
 Proof.
   intros md lo V [live Layout] ge f xs m fuel c l <- M (fr & st & Frame & Load & -> & ->) l' Reach.
   destruct (run live lo ge f xs fr m fuel _ _ Layout V M Frame Reach _ (rt_refl _ _ _)
-    (initial live lo _ _ _ _ _ [] [] m fuel Layout V M Frame Load (empty_stack _ _)))
+    (initial live lo _ _ (xs,xs) _ _ [] [] m fuel Layout V M Frame Load (empty_stack _ _)))
     as (c' & Steps & Inv).
   exists c'. split; [exact Steps|exact (observe _ _ _ _ _ Layout V Inv)].
 Qed.

@@ -1637,7 +1637,7 @@ Proof.
     destruct (find_fn ge g) as [[gf'|g']|] eqn:Eg; try discriminate Einst.
     right. split; [reflexivity | exists e', ls', m'; reflexivity].
   - exact Hnf.
-  - destruct (call_frame gf xs) as [callee|] eqn:Ecf; [|exfalso; apply Hnf; exact I].
+  - destruct (packet_frame gf xs) as [callee|] eqn:Ecf; [|exfalso; apply Hnf; exact I].
     destruct i as [d k o args | d o args lw | w off v av | off v av es | r cal args | r cal args | ? ? | ? ? | ? | | ? ? ?];
       cbn [inst_step fr_env fr_locals] in Einst; try discriminate Einst;
       try solve [unfold bind_res, store_out in Einst;
@@ -1649,7 +1649,7 @@ Proof.
     + destruct cal as [? | ? | g]; [discriminate Einst | discriminate Einst |].
       destruct (map_option (arg_x ge e) args) as [xs'|]; [|discriminate Einst].
       destruct (find_fn ge g) as [[gf'|g']|] eqn:Eg.
-      * injection Einst as -> -> ->. left. exists gf, xs, callee. repeat split; assumption.
+      * injection Einst as -> <- ->. left. exists gf, xs', callee. repeat split; assumption.
       * discriminate Einst.
       * unfold external_call in Einst.
         repeat (cbv zeta in Einst;
@@ -1754,7 +1754,7 @@ Proof.
     as [[out1 d1]|] eqn:Edoom; [|discriminate].
   cbn [or_stuck fst snd]. intros H.
   destruct out1 as [e' ls' m' | o0 | gf xs pd | q' kont | g_out]; cbn [inst_next] in H; try discriminate H.
-  - destruct (call_frame gf xs); discriminate H.
+  - destruct (packet_frame gf xs); discriminate H.
   - apply doomed_result_not_fresh in Edoom. subst out0.
     cbn [inst_step fr_env fr_locals] in Einst. cbv zeta in Einst.
     assert (Hgen :
@@ -2285,8 +2285,8 @@ Proof.
            ++ split; [exact Hshape | exact Hshape].
            ++ exfalso; unfold step, inst_step in Est; cbn in Est.
               destruct (map_option (arg_x ge e) args); [|discriminate Est].
-              rewrite Hfg in Est. cbn in Est.
-              destruct (call_frame gf l0); discriminate Est.
+              rewrite Hfg in Est. cbn -[packet_frame] in Est.
+              destruct (packet_frame gf (l0,l0)); discriminate Est.
         -- (* External call to free *)
            rewrite find_fn_mod in Etinst.
            destruct (find_fn ge g_cal) as [[gf|go]|] eqn:Hfg; try discriminate Etinst.
