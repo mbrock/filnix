@@ -239,10 +239,11 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64RelayTrips Amd64RelayFault Amd64RelayDenied Amd64RelayLowering Amd64CountedFuel \
   Amd64RelayBaseline Amd64RelayReference Amd64RelayEndToEnd Amd64RelayPreservation \
   Amd64RelayExample Amd64EmitAllocation Amd64EmitLiveness Amd64EmitExpand \
-  Amd64EmitScope Amd64EmitHistory Amd64EmitPast Amd64EmitTest Amd64WordSubset \
-  Amd64WordEvidence Amd64WordSelection Amd64EmitEdges Amd64EmitPools Amd64EmitFrame \
-  Amd64WordContract Amd64EmitBudget Amd64WordBudget Amd64AuditArrival Amd64EmitArrival \
-  Amd64EmitStack Amd64EmitHomes Amd64WordState Amd64EmitKinds Amd64WordAddress \
+  Amd64EmitScope Amd64EmitHistory Amd64EmitPast Amd64EmitTest \
+  Amd64EmitEdges Amd64EmitPools Amd64EmitFrame Amd64EmitBudget Amd64AuditArrival \
+  Amd64EmitArrival Amd64EmitStack Amd64EmitIntegerLoad Amd64EmitIntegerStore \
+  Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract \
+  Amd64WordBudget Amd64EmitHomes Amd64WordState Amd64EmitKinds Amd64WordAddress \
   Amd64WordData Amd64WordBody Amd64EmitSequence Amd64EmitLayout Amd64EmitSetup \
   Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64WordIncoming Amd64EmitRestore \
   Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitDestination \

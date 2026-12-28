@@ -18,7 +18,7 @@ From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64
   Amd64Checks Amd64Guarded Amd64LoopGuard Amd64AuditGuard Amd64AuditFindGuard
   Amd64AuditOperand Amd64EmitSpan Amd64AuditArrival Amd64EmitBounds Amd64EmitHalf Amd64EmitPair Amd64EmitLinks
   Amd64EmitGraph Amd64EmitArrival Amd64EmitSequence Amd64EmitLayout
-  Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof Amd64EmitHomes Amd64EmitSetup Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64EmitRestore Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitJump Amd64EmitDestination Amd64EmitConditional.
+  Amd64AllocatedHome Amd64EmitFrame Amd64EmitBudget Amd64EmitStack RegsProof Amd64EmitHomes Amd64EmitSetup Amd64EmitSaves Amd64EmitHeader Amd64EmitInitialize Amd64EmitRestore Amd64EmitExit Amd64EmitFailure Amd64EmitPoll Amd64EmitRoute Amd64EmitJump Amd64EmitDestination Amd64EmitConditional Amd64EmitIntegerLoad.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -37,35 +37,6 @@ Definition condition_rows rc x (k : knowledge) :=
   | None => [Some k;Some k]
   end.
 
-Lemma decode_condition_load d :
-  fits_signed S32 (-d) = true ->
-  audit_decode (ins "mov" "l" [mem (-d) "rbp";reg "eax"]) =
-    Some (Ordinary (ILoad S32 (mkAddress RBP (-d)) RAX)).
-Proof.
-  intro Signed. lazy -[fits_signed Z.opp]. now rewrite Signed.
-Qed.
-
-Lemma condition_spill a code cx table pc k d :
-  base_known k -> known_reg (words k) RAX = None -> fits_stack a d ->
-  segment a code cx table pc k [ins "mov" "l" [mem (-d) "rbp";reg "eax"]]
-    [Some k] (Some k).
-Proof.
-  intros Base Scratch [Positive [Bound Width]].
-  set (op := Ordinary (ILoad S32 (mkAddress RBP (-d)) RAX)).
-  assert (Safe : permission a k op = Some None).
-  { change (check_operand a k op (mkAddress RBP (-d)) 4 Read = Some None).
-    unfold check_operand. rewrite (stack_address _ _ Base).
-    change (allow_frame a (stack_position d) 4 Read = Some None).
-    unfold allow_frame, stack_position.
-    assert (Lo : (-stack_depth a <=? -8 + -d) = true) by (apply Z.leb_le; lia).
-    assert (Hi : (-8 + -d + 4 <=? 8) = true) by (apply Z.leb_le; lia).
-    now rewrite Lo, Hi. }
-  apply segment_next. eapply explain_less; [|exact (forget_scratch _ _ Scratch)].
-  eapply (explain_instruction a code cx pc k k _ op);
-    [exact (decode_condition_load _ Width)|apply learned_extends|].
-  unfold local_transfer. now rewrite Safe.
-Qed.
-
 Theorem condition_test a code table rc n k x :
   active_frame a rc n -> usable_home rc x ->
   base_known k -> known_reg (words k) RAX = None ->
@@ -77,7 +48,8 @@ Proof.
   - destruct Home as (d & At & Valid). cbn [rload class_half]. rewrite Place.
     unfold with_slot. rewrite At. cbn [app].
     eapply (sequence_cons _ _ _ _ _ _ k); [exact I| |].
-    + intro pc. exact (condition_spill _ _ _ _ _ _ _ Base Scratch (active_range _ _ _ _ Active (proj1 Valid))).
+    + intro pc. exact (scratch_read32 _ _ _ _ _ _ _ "eax" RAX Base Scratch
+        (active_range _ _ _ _ Active (proj1 Valid)) eq_refl).
     + apply sequence_trailing; [exact I|]. destruct k as [[regs slots] cs]. reflexivity.
 Qed.
 
