@@ -355,11 +355,11 @@ Definition covered md := plain_module md /\ no_dropped_reads md /\ all_in_family
 
 Definition sound md := forall outputs rt (a : addresses rt (output_lines outputs)) hs ge,
   validated md -> covered md -> force_pieces (module_code_allocated md) = Some outputs ->
-  Amd64Labels.unique_labels (output_lines outputs) = true -> environment_of md ge -> honest rt ->
+  Amd64Labels.unique_labels (output_lines outputs) = true -> environment_of md rt ge -> honest rt ->
   exists inv, family_sound md outputs a hs ge inv.
 
 Theorem driver md (proofs : sound md) assembly rt (a : line_addresses rt assembly) hs ge :
-  validated md -> covered md -> compiles_to_amd64 md assembly -> environment_of md ge -> honest rt ->
+  validated md -> covered md -> compiles_to_amd64 md assembly -> environment_of md rt ge -> honest rt ->
   inhabited (SelectFile.selected (fun c => ready md c /\ returns_outside a c) owned result a hs ge (layout_of md)).
 Proof.
   intros Valid Covered (outputs & Built & -> & Unique) Env Honest.

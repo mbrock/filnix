@@ -1007,7 +1007,7 @@ Proof.
   eapply skip_label; eassumption.
 Qed.
 
-Theorem phi_run : plain_module md -> no_dropped_reads md -> environment_of md ge ->
+Theorem phi_run : plain_module md -> no_dropped_reads md -> program_environment md ge ->
   run_family w md os a ge hs fam_phi.
 Proof.
   intros Plain Reads Env x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
@@ -1140,7 +1140,7 @@ Proof.
   exists next. split; [exact Steps|]. split; [now exists y|]. split; [exact State|now exists y].
 Qed.
 
-Theorem simulation : plain_module md -> no_dropped_reads md -> environment_of md ge ->
+Theorem simulation : plain_module md -> no_dropped_reads md -> environment_of md rt ge ->
   family_sound family (SelectRuntime.ready w) FileCall.owned FileCall.result md os a hs ge settled.
 Proof.
   intros Plain Keep Env. constructor.
@@ -1171,7 +1171,7 @@ Proof.
     + exact (copy_run x c l pc u H Site Cut Machine Inv).
     + exact (jump_run x c l pc u H Site Cut Machine Inv).
     + exact (branch_run x c l pc u H Site Cut Machine Inv).
-    + exact (phi_run Plain Keep Env x c l pc u H Site Cut Machine Inv).
+    + exact (phi_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (SelectCompare.run_compare w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectExtend.run_extend w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
 Qed.
@@ -1185,6 +1185,7 @@ Theorem sound w md : SelectDriver.sound family (SelectRuntime.honest w) (SelectR
 Proof.
   intros os rt a hs ge Valid (Plain & Reads & All) Built Unique Env _. exists (settled w md os a ge).
   apply simulation; try assumption. intros c l Ready (fuel & init & first & Neg & Start & Reach).
+  destruct Env as [Env _].
   exact (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
     (proj1 (proj1 (SelectRuntime.ready_file _ _ _ Ready))) Start
     (SelectTyped.typed_call w md Valid ge c fuel init first Env Ready Neg Start) l Reach).

@@ -24,7 +24,7 @@ Proof.
   match goal with H : forall b, _ -> LocatedLive.incoming _ _ _ |- _ => exact (H b B p d k pairs n eq_refl Phi Src) end.
 Qed.
 
-Lemma incoming_present w md ge c fr fuel state : validated md -> environment_of md ge ->
+Lemma incoming_present w md ge c fr fuel state : validated md -> program_environment md ge ->
   SelectRuntime.ready w md c -> call_frame (call_function c) (call_arguments c) = Some fr ->
   reachable ge (mkConfig fr [] (call_memory c) fuel) state ->
   exists D, LocatedLive.ready (fr_fn (c_frame state)) D (fr_at (c_frame state)) /\ LocatedBindings.present (fr_env (c_frame state)) D.
@@ -48,7 +48,7 @@ Proof.
 Qed.
 
 Theorem phi_read w md ge c f st locals l p m fuel b d k pairs n :
-  validated md -> plain_module md -> no_dropped_reads md -> environment_of md ge ->
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c ->
   reached md ge c (mkLConfig (mkLFrame f st locals None (Enter l (Some p))) [] m fuel) ->
   find_block l (fn_blocks f) = Some b -> In (Phi d k pairs) (b_phis b) -> lookup p pairs = Some (Tmp n) ->
@@ -235,7 +235,7 @@ Qed.
 Theorem phi_enter w md ge c x st locals p l m fuel b u v :
   let f := fn x in let rc := context x in let pm := allocated_placement f (lowered x) rc in
   let ms := moves_for pm rc p (b_phis b) in
-  validated md -> plain_module md -> no_dropped_reads md -> environment_of md ge ->
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> In x (items md) -> fuel < 0 -> find_block l (fn_blocks f) = Some b ->
   complete pm rc p (b_phis b) = true -> independent ms = true ->
   reached md ge c (enter_at f st locals p (To l) m fuel) ->

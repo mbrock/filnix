@@ -21,7 +21,7 @@ From Stdlib Require Import List ZArith Relations PeanoNat.
 From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64Labels Amd64File SelectFile.
 From Backend Require Export SelectTerms.
-From Backend Require Abi Regs Amd64Compiled Amd64AuditCompiler.
+From Backend Require Abi Regs Layout EmitData Amd64Checks Amd64Compiled Amd64AuditCompiler.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require Validate.
 From Backend Require Import Located LocatedAllocation.
@@ -54,10 +54,27 @@ Definition compiles_to_amd64 (program : module) (assembly : list line) : Prop :=
     Amd64Compiled.force_pieces (Regs.module_code_allocated program) = Some outputs /\
     assembly = Amd64AuditCompiler.output_lines outputs /\ unique_labels assembly = true.
 
-(** The linker places the program's globals at 64-bit addresses.
-    The runtime keeps each memory byte in range when it frees an object. *)
-Definition environment_of (program : module) (environment : genv) : Prop :=
+(** The IR uses 64-bit addresses. Freeing an object must preserve
+    the byte bounds that the next instruction relies on. *)
+Definition program_environment (program : module) (environment : genv) : Prop :=
   ge_module environment = program /\ LocatedMemory.canonical_environment environment.
+
+(** The environment describes the program as this linkage places it.
+    A global pointer addresses the payload after the two header words.
+    Its [[capability]] records whether the object is read-only. *)
+Record environment_of (program : module) (runtime : Amd64Flow.linkage) (environment : genv) : Prop := {
+  environment_base : program_environment program environment;
+  linked_global : forall n lk align items linkage flags header,
+    In (IData n lk align items) program -> EmitData.linkage_flags lk = Some (linkage,flags) ->
+    symbol_address runtime (Layout.data_object_symbol (Layout.name_text n)) = Some header ->
+    lookup n (ge_globals environment) = Some (mkPtr (header + 16)
+      (Amd64Checks.object_cap (header + 16) (EmitData.has_readonly flags)))
+}.
+
+(** The gate and the other single-function examples have no data
+    definitions, so every linkage agrees with their IR environments. *)
+Example function_environment f rt ge : program_environment [IFunc f] ge -> environment_of [IFunc f] rt ge.
+Proof. intro Env. constructor; [exact Env|]. intros n lk align items link flags header [Bad|[]]. discriminate. Qed.
 
 (** The assembler and linker choose the addresses of the assembly lines. *)
 Definition line_addresses runtime assembly := addresses runtime assembly.
@@ -183,9 +200,18 @@ Definition prepared (program : module) {runtime assembly} (addrs : line_addresse
 
 (** The compiled code [owns] an access when the bytes lie in storage
     that belongs to the code itself at this point of the run. *)
-Definition owns (call : function_call) (ir : config) (state : machine) (access : memory_access) : Prop :=
+Definition owns runtime assembly (call : function_call) (ir : config) (state : machine) (access : memory_access) : Prop :=
   owned call (c_mem ir) state
+        (access_address access) (access_size access) (access_rights access) \/
+  getter_read runtime assembly
         (access_address access) (access_size access) (access_rights access).
+
+(** A word outside the caller's loan does not become writable when
+    the file reserves it for a getter. *)
+Example cache_write_not_owned rt assembly call ir state p :
+  getter_read rt assembly p 8 Read -> ~ owned call (c_mem ir) state p 8 Write ->
+  ~ owns rt assembly call ir state (mkMemoryAccess p 8 Write).
+Proof. intros _ Outside [Loan|Cache]; [exact (Outside Loan)|exact (cache_write_denied rt assembly p Cache)]. Qed.
 
 Let layout_of program := allocated_layout (Abi.module_symbols program).
 
@@ -211,7 +237,7 @@ Qed.
 Hypothesis selection : forall program assembly runtime (addrs : line_addresses runtime assembly)
     clobbers environment,
   validated program -> covered program -> compiles_to_amd64 program assembly ->
-  environment_of program environment -> honest runtime ->
+  environment_of program runtime environment -> honest runtime ->
   inhabited (SelectFile.selected (fun call => ready program call /\ returns_outside addrs call)
                owned result addrs clobbers environment (layout_of program)).
 
@@ -219,17 +245,18 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     reaches an access that nothing justifies. Let an honest runtime and a
     prepared call run the assembly to any line. The audit recognises
     each instruction there and the processor can execute it. The IR reaches a
-    configuration from the same call such that every access the
-    processor attempts at that line is in storage the code owns, or
-    is permitted by a capability that the IR instruction reads. *)
+    configuration from the same call that justifies each attempted access.
+    The processor may use frame and thread storage the caller lends it,
+    read the file's own getter caches, or use a capability that the IR
+    instruction reads to access the bytes it permits. *)
 Definition memory_safe (program : module) (assembly : list line) : Prop :=
   forall runtime (addrs : line_addresses runtime assembly) environment call pc state,
-    honest runtime -> environment_of program environment -> prepared program addrs call ->
+    honest runtime -> environment_of program runtime environment -> prepared program addrs call ->
     amd64_reaches addrs call pc state ->
     recognised assembly pc /\ amd64_can_step addrs pc state /\
     exists ir, ir_reaches environment call ir /\
       forall access, amd64_attempts addrs pc state access ->
-        owns call ir state access \/ capability_permits ir access.
+        owns runtime assembly call ir state access \/ capability_permits ir access.
 
 (** Take any validated program in the covered set, however wrong its
     C source was. If the backend compiles it, the assembly is memory
@@ -262,14 +289,15 @@ Proof.
       (call_memory call) fuel (mkConfig fr [] (call_memory call) fuel)
       (mkLConfig (placed fr st) [] (call_memory call) fuel)).
     { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
-    destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 Module) Member Start l Prefix)
+    destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 (environment_base _ _ _ Module)) Member Start l Prefix)
       as (ir & Reach & Match & _).
     exists ir. split; [exists fr, fuel; now split|].
     intros access (op & suffix & args & effect & At & Decode & Touch).
     destruct (sel_access _ _ _ _ _ _ _ sel _ _ _ _ _ _ _ Rep At) as (o & Dec & Operands).
     rewrite Decode in Dec. injection Dec as <-.
-    destruct (Operands _ _ _ Touch) as [Own|(_ & _ & Access)].
-    + left. unfold owns. destruct Match as (_ & _ & Mem & _). rewrite Mem. exact Own.
+    destruct (Operands _ _ _ Touch) as [Own|[Cache|(_ & _ & Access)]].
+    + left. left. destruct Match as (_ & _ & Mem & _). rewrite Mem. exact Own.
+    + left. right. exact Cache.
     + right. exact (access_matches _ _ _ _ _ _ Match Access).
 Qed.
 
@@ -297,7 +325,7 @@ Definition ir_outcome environment call why state :=
     every machine stop must match an outcome of the IR call. *)
 Definition preserves_outcomes program assembly :=
   forall runtime (addrs : line_addresses runtime assembly) environment call why state,
-    honest runtime -> environment_of program environment -> prepared program addrs call ->
+    honest runtime -> environment_of program runtime environment -> prepared program addrs call ->
     amd64_stops addrs call why state ->
     ir_outcome environment call why state \/ processor_exception why \/ runtime_exception why state.
 
@@ -318,7 +346,7 @@ Proof.
       (call_memory call) fuel (mkConfig fr [] (call_memory call) fuel)
       (mkLConfig (placed fr st) [] (call_memory call) fuel)).
     { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
-    destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 Module) Member Start last
+    destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 (environment_base _ _ _ Module)) Member Start last
       (rt_trans _ _ _ _ _ Prefix Tail)) as (ir & Reach & (_ & _ & Mem & _) & Final).
     exists fr, fuel, ir. repeat split; try assumption. exact (Final _ Done). }
   destruct why as [reason| | |reason|name stop].

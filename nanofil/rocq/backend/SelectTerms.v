@@ -2,7 +2,7 @@
     Selection relates their arguments, memory accesses and outcomes. *)
 
 From Stdlib Require Import List String ZArith.
-From Backend Require Import Amd64Machine Amd64Procedure.
+From Backend Require Import Asm Amd64Machine Amd64Procedure.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Located LocatedAllocation.
 
@@ -12,6 +12,20 @@ From Backend Require Import Located LocatedAllocation.
     a [[proof]] that the instruction names as an operand. A machine
     operand in an object's payload is justified when one of those
     operands carries a capability that permits the bytes. *)
+
+(** A data getter reads two words that the file reserves in its BSS.
+    The symbol prefix alone proves nothing. The assembly must reserve
+    the pair, and the linker must resolve the word that the getter reads. *)
+Definition getter_read (rt : Amd64Flow.linkage) (code : list line) (p n : Z) (need : rights) :=
+  need = Read /\ n = 8%Z /\ exists (name : string) (d : Z) before after,
+    let gp := (".LpizlonatedGP_" ++ name)%string in
+    (d = 0%Z \/ d = 8%Z) /\ linked_word rt gp d = Some p /\
+    code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
+      Label (LSym gp) :: Dir (DZero (LInt 16)) :: after)%list.
+
+(** Even at a linked cache word, the getter has no permission to write. *)
+Example cache_write_denied rt code p : ~ getter_read rt code p 8 Write.
+Proof. intros [Bad _]. discriminate. Qed.
 
 Definition access_through (e : env) (m : mem) (uses : list name)
     (p n : Z) (need : rights) : Prop :=

@@ -44,7 +44,7 @@ Qed.
     value that the driver uses for unbounded execution. *)
 Theorem typed_call w md : validated md ->
   forall ge c fuel init first,
-  environment_of md ge -> SelectRuntime.ready w md c -> fuel < 0 ->
+  program_environment md ge -> SelectRuntime.ready w md c -> fuel < 0 ->
   starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first ->
   forall state, reachable ge init state -> typed_operands md (c_frame state).
 Proof.

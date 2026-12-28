@@ -168,7 +168,7 @@ End Gate.
 
 Lemma gate_selection program assembly rt (a : line_addresses rt assembly) hs ge :
   Gimso.validated program -> SelectGate.covered program -> compiles_to_amd64 program assembly ->
-  environment_of program ge -> honest rt ->
+  environment_of program rt ge -> honest rt ->
   inhabited (SelectFile.selected (fun c => FileCall.ready program c /\ returns_outside a c)
     FileCall.owned FileCall.result a hs ge (layout_of program)).
 Proof.
