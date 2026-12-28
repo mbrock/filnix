@@ -87,17 +87,23 @@ Qed.
     selected bound come from the validator. They
     also justify the native guard on a failing store. *)
 
-Lemma relay_prior m p d :
+Lemma relay_prior_for m p d side :
   0 <= ptr_addr p < 2 ^ 64 -> objects_fit (m_regions m) -> freed_empty (m_regions m) ->
-  relay_read_result m p = Some ok -> justified_second d (relay_side d) ->
-  prior_access (relay_side d) m (raw_address (ptr_addr p) d) (ptr_cap p) 8.
+  relay_read_result m p = Some ok -> justified_second d side ->
+  prior_access side m (raw_address (ptr_addr p) d) (ptr_cap p) 8.
 Proof.
-  intros Range Small Empty Grant Valid. destruct (relay_side d) as [b|]; [|exact I].
+  intros Range Small Empty Grant Valid. destruct side as [b|]; [|exact I].
   exists m,(ptr_addr p),8,Read,1,d. rewrite relay_zero by exact Range.
   split; [exact Grant|]. split; [exact Small|]. split; [apply Identity.persists_refl|].
   split; [exact Empty|]. split; [apply Z.mod_mod; lia|]. split; [lia|exact Valid].
 Qed.
 
+
+Lemma relay_prior m p d :
+  0 <= ptr_addr p < 2 ^ 64 -> objects_fit (m_regions m) -> freed_empty (m_regions m) ->
+  relay_read_result m p = Some ok -> justified_second d (relay_side d) ->
+  prior_access (relay_side d) m (raw_address (ptr_addr p) d) (ptr_cap p) 8.
+Proof. exact (relay_prior_for m p d (relay_side d)). Qed.
 
 (** ## The permissions that survive a trip
 
