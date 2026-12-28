@@ -4455,6 +4455,19 @@ in
     ];
   }
 
+  {
+    # filnix ports only ffmpeg-headless (without x265, which builds parts
+    # with GCC); plain ffmpeg would bring x265 back. libjack2 does not build
+    # for Fil-C.
+    alsa-plugins = for pkgs.alsa-plugins [
+      (arg { ffmpeg = final.ffmpeg-headless; })
+      (use (old: {
+        buildInputs = pkgs.lib.filter (p: (p.pname or "") != "libjack2") old.buildInputs;
+        configureFlags = (old.configureFlags or [ ]) ++ [ "--disable-jack" ];
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
