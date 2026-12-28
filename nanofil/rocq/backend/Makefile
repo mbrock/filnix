@@ -261,11 +261,12 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   Amd64EmitResult Amd64EmitEffective Located LocatedRegisters LocatedAllocation LocatedLayoutExamples \
   LocatedLive LocatedNeed LocatedCuts LocatedSharedCaps LocatedEdges LocatedGraph LocatedScan LocatedBranch LocatedFlight \
   LocatedStages LocatedPrepare LocatedFuse LocatedAbi LocatedTransfer LocatedFrameDemand \
-  LocatedMemory DroppedLimit LocatedGhost SelectTerms SelectProcedure Gimso SelectHeap SelectFootprint SelectRep SelectStack LocatedSlots LocatedCoverage LocatedTyped LocatedSelectExample \
+  LocatedMemory DroppedLimit LocatedGhost SelectTerms SelectProcedure Gimso SelectHeap SelectFootprint SelectRep SelectStack LocatedSlots LocatedCoverage \
+  LocatedFloat LocatedResult LocatedBindings LocatedTyped LocatedSelectExample \
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
   SelectFailures SelectTotal SelectNames SelectRuntime SelectRuntimePoll \
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectCall SelectGate \
-  SelectDriver SelectDriverExample SelectInv SelectFamilies SelectWindows SelectOperands \
+  SelectDriver SelectTyped SelectDriverExample SelectInv SelectFamilies SelectWindows SelectOperands \
   SelectLet SelectCompare SelectExtend
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \

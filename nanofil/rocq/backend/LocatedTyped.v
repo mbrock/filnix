@@ -8,6 +8,7 @@ From Stdlib Require Import String List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Nanofil Require Validate IRNotation.
 From Backend Require Import Abi Regs Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts LocatedCoverage.
+From Backend Require LocatedMemory LocatedResult LocatedBindings.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -44,9 +45,25 @@ Qed.
     A cast to W reads a single-precision bit pattern. Narrow loads and
     compare-and-swap operations reduce the extended value modulo the
     result width. A variadic read at W assembles four bytes, so it needs
-    a bound on each byte of memory. *)
+    a bound on each byte of memory.
+
+    An external caller cannot supply a [[limit]]. Inside checked IR,
+    [stage_func] uses [limit_reads] to restrict a limit name to the
+    second operand of [CheckLimit]. *)
 Definition canonical_args (f : func) (xs : list word) :=
-  Forall2 canonical (map fst (fn_params f)) (firstn (List.length (fn_params f)) xs).
+  Forall2 (fun k x => canonical k x /\ match x with WLimit _ _ => False | _ => True end)
+    (map fst (fn_params f)) (firstn (List.length (fn_params f)) xs).
+
+(** Global addresses fit in machine words, and the external free
+    operation preserves byte values. *)
+Definition canonical_environment := LocatedMemory.canonical_environment.
+
+(** Each byte that the program can load fits in eight bits. *)
+Definition canonical_memory := LocatedMemory.canonical_memory.
+
+(** An indirect call can convert a pointer to an integer by copying
+    its address. The address must already fit the integer register. *)
+Definition pointer_arguments (xs : list word) := Forall LocatedMemory.bounded_word xs.
 
 (** The simulation needs the IR fact only at the current instruction.
     A suspended caller needs it when execution resumes, after the
@@ -55,6 +72,36 @@ Definition typed_operands (md : module) (fr : frame) :=
   In (IFunc (fr_fn fr)) md /\
   forall n k, In n (next_uses (fr_at fr)) -> In (n,k) (function_temps (fr_fn fr)) ->
     exists x, lookup n (fr_env fr) = Some x /\ canonical k x.
+
+(** The IR records each binding until the frame returns. The allocator
+    may already have reused a dead name's register, so we project the
+    invariant only onto the operands of the next step. *)
+Theorem typed_run md ge f xs m fuel c0 :
+  Validate.valid md = Some true -> ge_module ge = md -> In (IFunc f) md ->
+  canonical_environment ge -> canonical_memory m -> pointer_arguments xs -> canonical_args f xs ->
+  (exists fr, call_frame f xs = Some fr /\ c0 = mkConfig fr [] m fuel) ->
+  forall c, reachable ge c0 c -> typed_operands md (c_frame c).
+Proof.
+  intros V G M Env Mem Ptr Args (fr & Frame & ->) c Run.
+  assert (A : Forall2 LocatedResult.form (map fst (fn_params f)) (firstn (List.length (fn_params f)) xs)).
+  { assert (P : Forall LocatedMemory.bounded_word (firstn (List.length (fn_params f)) xs)).
+    { apply Forall_forall. intros x X. eapply Forall_forall; [exact Ptr|].
+      rewrite <- (firstn_skipn (List.length (fn_params f)) xs). apply in_or_app. now left. }
+    clear - P Args. unfold canonical_args in Args. induction Args; [constructor|]. inversion P; subst.
+    constructor; [destruct H as [C _]; destruct x,y; first [exact C|assumption]|auto]. }
+  assert (Initial : LocatedBindings.state_form md (mkConfig fr [] m fuel))
+    by (split; [exact I|exact (LocatedBindings.entry_form md f (xs,xs) fr V M A Frame)]).
+  assert (End : canonical_memory (c_mem c) /\ LocatedBindings.state_form md c).
+  { change (canonical_memory (c_mem (mkConfig fr [] m fuel))) in Mem.
+    clear Frame. induction Run.
+    - split; [eapply LocatedMemory.memory_step|eapply LocatedBindings.state_step]; eassumption.
+    - auto.
+    - destruct (IHRun1 Mem Initial) as [Bytes State]. now apply IHRun2. }
+  destruct End as (_ & _ & Member & Bound & D & Ready & Present). split; [exact Member|].
+  intros n k Use K. specialize (Present n (operands _ _ _ _ V Member Ready n Use)).
+  destruct (lookup _ _) as [x|] eqn:X; [|contradiction]. exists x. split; [reflexivity|].
+  specialize (Bound _ _ _ K X). destruct k,x; first [exact Bound|exact I].
+Qed.
 
 Definition located_operands (lo : layout) (l : lconfig) :=
   let lf := lc_frame l in let pm := lo_place lo (lf_fn lf) in
@@ -83,6 +130,21 @@ Proof.
   - intros j J. assert (j = k) by (eapply unique_class; [|exact J|exact K];
       unfold lo; rewrite allocated_inventory; exact (valid_function_temps _ _ V Member)).
     now subst j.
+Qed.
+
+(** Selection can now use the operand fact with only the conditions
+    on the module, its environment and the initial call. *)
+Corollary located_typed md ge f xs m fuel c0 start :
+  let lo := allocated_layout (module_symbols md) in
+  Validate.valid md = Some true -> plain_module md -> no_dropped_reads md ->
+  ge_module ge = md -> In (IFunc f) md -> starts lo f xs m fuel c0 start ->
+  canonical_environment ge -> canonical_memory m -> pointer_arguments xs -> canonical_args f xs ->
+  forall l, lreachable ge lo start l -> located_operands lo l.
+Proof.
+  intros lo V Plain Reads G M Start Env Mem Ptr Args.
+  apply (operand_canonical _ _ _ _ _ _ _ _ V Plain Reads G M Start).
+  apply (typed_run md ge f xs m fuel c0 V G M Env Mem Ptr Args).
+  destruct Start as (fr & st & Frame & _ & Initial & _). now exists fr.
 Qed.
 
 (** ## An indirect call narrows the fixed argument
@@ -121,7 +183,7 @@ Proof.
   - split.
     + intros f pl rc bs b i [E|[E|[]]] _ _ _; injection E as <-;
         intros [<-|[]] H; cbn in H; repeat destruct H as [<-|H]; try contradiction; exact I.
-    + split; [constructor; [exact I|constructor]|reflexivity].
+    + split; [constructor; [now split|constructor]|reflexivity].
 Qed.
 
 Example ir_low_bits : reachable ge initial copy_state /\

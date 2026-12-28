@@ -1131,6 +1131,9 @@ SelectOutside.v
 LocatedSlots.v
 LocatedMemory.v
 LocatedCoverage.v
+LocatedFloat.v
+LocatedResult.v
+LocatedBindings.v
 LocatedTyped.v
 LocatedSelectExample.v
 SelectSegments.v
@@ -1154,6 +1157,7 @@ SelectEntry.v
 SelectCall.v
 SelectGate.v
 SelectDriver.v
+SelectTyped.v
 SelectDriverExample.v
 SelectInv.v
 SelectFamilies.v
