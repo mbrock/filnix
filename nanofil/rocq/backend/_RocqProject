@@ -975,4 +975,6 @@ Amd64RelayTrips.v
 Amd64RelayFault.v
 Amd64RelayDenied.v
 Amd64RelayLowering.v
+Amd64CountedFuel.v
+Amd64RelayBaseline.v
 Extract.v
