@@ -261,7 +261,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64EmitResult Amd64EmitEffective Located LocatedRegisters LocatedAllocation LocatedLayoutExamples \
   LocatedLive LocatedNeed LocatedCuts LocatedSharedCaps LocatedEdges LocatedGraph LocatedScan LocatedBranch LocatedFlight \
   LocatedStages LocatedPrepare LocatedFuse LocatedAbi LocatedTransfer LocatedFrameDemand \
-  DroppedLimit LocatedGhost Gimso SelectHeap LocatedSelectExample LocatedSlots LocatedCoverage SelectSegments
+  DroppedLimit LocatedGhost Gimso SelectHeap LocatedSelectExample LocatedSlots LocatedCoverage \
+  SelectSegments SelectLayout
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
