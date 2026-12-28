@@ -210,12 +210,12 @@ End Selection.
 Definition validated (program : module) : Prop :=
   Validate.valid program = Some true.
 
-(** The backend [compiles] a program to the lines of AMD64 assembly
+(** The backend [compiles_to_amd64] a program to the lines of AMD64 assembly
     that it prints. *)
-Definition compiles (program : module) (code : list line) : Prop :=
+Definition compiles_to_amd64 (program : module) (assembly : list line) : Prop :=
   exists outputs,
     Amd64Compiled.force_pieces (Regs.module_code_allocated program) = Some outputs /\
-    code = Amd64AuditCompiler.output_lines outputs.
+    assembly = Amd64AuditCompiler.output_lines outputs.
 
 (** An environment places the globals of a program in memory. *)
 Definition environment_of (program : module) (environment : genv) : Prop :=
@@ -240,21 +240,21 @@ Record memory_access : Type := mkMemoryAccess {
   access_rights : rights
 }.
 
-(** The processor [machine_reaches] a line of the code in some state
+(** The processor [amd64_reaches] a line of the assembly in some state
     when it can arrive there from the call by executing instructions.
     The runtime's helpers may leave anything they like in the
     registers that the calling convention lets them destroy. *)
-Definition machine_reaches (runtime : Amd64Flow.linkage) (code : list line)
+Definition amd64_reaches (runtime : Amd64Flow.linkage) (assembly : list line)
     (call : function_call) (pc : nat) (state : machine) : Prop :=
   exists clobbers tick,
-    arrives runtime clobbers (call_label call) code (call_machine call) tick pc state.
+    arrives runtime clobbers (call_label call) assembly (call_machine call) tick pc state.
 
 (** The last instruction runs with the same choices of undefined
     flags as the prefix. The caller observes the state after it. *)
-Definition machine_stops runtime code (call : function_call) why state :=
+Definition amd64_stops runtime assembly (call : function_call) why state :=
   exists clobbers tick pc u op suffix args,
-    arrives runtime clobbers (call_label call) code (call_machine call) tick pc u /\
-    nth_error code pc = Some (Ins op suffix args) /\
+    arrives runtime clobbers (call_label call) assembly (call_machine call) tick pc u /\
+    nth_error assembly pc = Some (Ins op suffix args) /\
     procedure_step runtime (clobbers tick pc) (Ins op suffix args) u = Some (Stop why, state).
 
 (** A finished call records the memory at the final IR configuration.
@@ -267,17 +267,17 @@ Definition ir_finishes environment (call : function_call) o m :=
 
 (** The instruction at a line is [recognised] when the audit knows
     which memory it touches. *)
-Definition recognised (code : list line) (pc : nat) : Prop :=
-  forall op suffix args, nth_error code pc = Some (Ins op suffix args) ->
+Definition recognised (assembly : list line) (pc : nat) : Prop :=
+  forall op suffix args, nth_error assembly pc = Some (Ins op suffix args) ->
     exists effect, audit_decode (Ins op suffix args) = Some effect.
 
-(** The instruction at a line [attempts] an access when its memory
+(** The instruction at a line [amd64_attempts] an access when its memory
     operand names those bytes in the current state. The attempt
     counts even when the instruction would fault. *)
-Definition attempts (code : list line) (pc : nat) (state : machine)
+Definition amd64_attempts (assembly : list line) (pc : nat) (state : machine)
     (access : memory_access) : Prop :=
   exists op suffix args effect operand,
-    nth_error code pc = Some (Ins op suffix args) /\
+    nth_error assembly pc = Some (Ins op suffix args) /\
     audit_decode (Ins op suffix args) = Some effect /\
     touches effect = Operand operand (access_size access) (access_rights access) /\
     access_address access = Amd64Step.effective_address operand state.
@@ -340,7 +340,8 @@ Let layout_of program := allocated_layout (Abi.module_symbols program).
 (** The three hypotheses are the open work. The backend produces
     assembly for every covered program. *)
 Hypothesis backend_total : forall program,
-  validated program -> covered program -> exists code, compiles program code.
+  validated program -> covered program ->
+  exists assembly, compiles_to_amd64 program assembly.
 
 (** The compiler's homes are a sound allocation. *)
 Hypothesis allocation : forall program,
@@ -348,42 +349,42 @@ Hypothesis allocation : forall program,
 
 (** The emitted lines implement the located program under a runtime
     that keeps its contracts. *)
-Hypothesis selection : forall program code runtime clobbers environment,
-  validated program -> covered program -> compiles program code ->
+Hypothesis selection : forall program assembly runtime clobbers environment,
+  validated program -> covered program -> compiles_to_amd64 program assembly ->
   environment_of program environment -> honest runtime ->
   inhabited (selected (ready program) owned result runtime clobbers environment
-                      (layout_of program) code).
+                      (layout_of program) assembly).
 
-(** Assembly is [memory_safe] for a program when no run of it reaches
-    an access that nothing justifies. Let an honest runtime and a
+(** AMD64 assembly is [memory_safe] for a program when no run of it
+    reaches an access that nothing justifies. Let an honest runtime and a
     prepared call run the assembly to any line. Then the IR reaches a
     configuration from the same call such that every access the
     processor attempts at that line is in storage the code owns, or
     is permitted by a capability that the IR instruction reads. *)
-Definition memory_safe (program : module) (code : list line) : Prop :=
+Definition memory_safe (program : module) (assembly : list line) : Prop :=
   forall runtime environment call pc state,
     honest runtime -> environment_of program environment -> prepared program call ->
-    machine_reaches runtime code call pc state ->
-    recognised code pc /\
+    amd64_reaches runtime assembly call pc state ->
+    recognised assembly pc /\
     exists ir, ir_reaches environment call ir /\
-      forall access, attempts code pc state access ->
+      forall access, amd64_attempts assembly pc state access ->
         owns call ir access \/ capability_permits ir access.
 
 (** Garbage in, memory safety out. Take any validated program,
-    however wrong its C source was. The backend compiles it, and the
-    assembly it prints is memory safe. *)
+    however wrong its C source was. The backend compiles it to AMD64
+    assembly, and that assembly is memory safe. *)
 Theorem GIMSO : forall program,
   validated program -> covered program ->
-  exists code, compiles program code /\ memory_safe program code.
+  exists assembly, compiles_to_amd64 program assembly /\ memory_safe program assembly.
 Proof.
   intros program Valid Covered.
-  destruct (backend_total program Valid Covered) as (code & Built).
-  exists code. split; [exact Built|].
+  destruct (backend_total program Valid Covered) as (assembly & Built).
+  exists assembly. split; [exact Built|].
   intros runtime environment call pc state Honest Module (Member & Ready) (clobbers & tick & Run).
-  destruct (selection program code runtime clobbers environment
+  destruct (selection program assembly runtime clobbers environment
               Valid Covered Built Module Honest) as [sel].
   pose proof (attempts_authorized (ready program) owned result runtime clobbers environment
-                (layout_of program) code sel program
+                (layout_of program) assembly sel program
                 (call_label call) (call_function call) (call_arguments call)
                 (call_memory call) (call_machine call) tick pc state) as Authorized.
   split.
@@ -392,7 +393,7 @@ Proof.
                 Module Member Ready Run At) as (_ & _ & _ & _ & _ & effect & Decode & _).
     exists effect. exact Decode.
   - destruct (machine_refines (ready program) owned result runtime clobbers environment
-                (layout_of program) code sel program
+                (layout_of program) assembly sel program
                 (call_label call) (call_function call) (call_arguments call)
                 (call_memory call) (call_machine call) tick pc state
                 (allocation program Valid Covered) Module Member Ready Run)
@@ -413,18 +414,19 @@ Qed.
 
 (** Assembly preserves outcomes when each stop from a prepared call
     represents a possible finish of that same call in the IR. *)
-Definition preserves_outcomes program code :=
+Definition preserves_outcomes program assembly :=
   forall runtime environment call why state,
     honest runtime -> environment_of program environment -> prepared program call ->
-    machine_stops runtime code call why state ->
+    amd64_stops runtime assembly call why state ->
     exists o m, ir_finishes environment call o m /\ same_exit why o /\ result why state o m.
 
-Theorem partial_correctness : forall program code,
-  validated program -> covered program -> compiles program code -> preserves_outcomes program code.
+Theorem partial_correctness : forall program assembly,
+  validated program -> covered program -> compiles_to_amd64 program assembly ->
+  preserves_outcomes program assembly.
 Proof.
-  intros program code Valid Covered Built runtime environment call why state Honest Module
+  intros program assembly Valid Covered Built runtime environment call why state Honest Module
     (Member & Ready) (hs & tick & pc & u & op & suffix & args & Run & At & StopAt).
-  destruct (selection program code runtime hs environment Valid Covered Built Module Honest) as [sel].
+  destruct (selection program assembly runtime hs environment Valid Covered Built Module Honest) as [sel].
   destruct (arrives_located _ _ _ _ _ _ _ _ sel _ _ _ _ _ _ _ _ Ready Run)
     as (fr & st & fuel & l & Frame & Neg & Loaded & Prefix & Rep).
   destruct (sel_stop _ _ _ _ _ _ _ _ sel _ _ tick _ _ _ _ _ _ _ Rep At StopAt)
