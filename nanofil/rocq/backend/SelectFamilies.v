@@ -18,10 +18,10 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** The leave instruction takes its address from RBP. Neither the
+    frame size nor the offset of the saved thread pointer matters. *)
 Definition leaf_frame rc :=
-  match rc_saves rc, slot (rc_cx rc) KThread with
-  | [], Some d => negb (rc_framed rc) && Z.eqb (depth rc) 32 && Z.eqb d 8
-  | _, _ => false end.
+  match rc_saves rc with [] => negb (rc_framed rc) | _ => false end.
 
 (** The prologue may save registers, link a frame and take stack
     arguments. We check its final image against the allocated homes. *)
@@ -215,11 +215,9 @@ Definition fam_phi x := match action x with
 Definition family x := fam_entry x || fam_return x || fam_flight x || fam_copy x || fam_jump x || fam_branch x || fam_phi x ||
   SelectCompare.fam_compare x || SelectExtend.fam_extend x || fam_silent x.
 
-Lemma leaf_ok rc : leaf_frame rc = true -> rc_framed rc = false /\ rc_saves rc = [] /\
-  depth rc = 32 /\ slot (rc_cx rc) KThread = Some 8.
+Lemma leaf_ok rc : leaf_frame rc = true -> rc_framed rc = false /\ rc_saves rc = [].
 Proof.
-  unfold leaf_frame. destruct (rc_saves rc); [|discriminate]. destruct (slot _ _) as [d|]; [|discriminate].
-  rewrite !andb_true_iff, negb_true_iff, !Z.eqb_eq. intros [[F D] ->]. auto.
+  unfold leaf_frame. destruct (rc_saves rc); [rewrite negb_true_iff; auto|discriminate].
 Qed.
 
 (** ## Entering the first block
@@ -609,7 +607,7 @@ Proof.
     cbn [List.length] in Pos. rewrite Nat.add_succ_r in Pos.
     assert (Here : placed_at (output_lines os) (start os x) (emitted x)).
     { unfold start,emitted. rewrite Act,Jump, <- Name. exact (position_lines _ _ _ _ _ List _ _ _ Pos). }
-    destruct (leaf_ok _ Leaf) as (Frame & Saves & _).
+    destruct (leaf_ok _ Leaf) as [Frame Saves].
     set (xs := flat_map source post ++ residual b (pre ++ post)) in *.
     pose proof (skip_locations ge lo (fn x) st [] [] (b_label b) xs [] (b_jump b) m fuel Erased) as Skip.
     rewrite app_nil_r in Skip. specialize (Access 0 ltac:(lia)) as RA. rewrite Z.add_0_r in RA.
@@ -1359,6 +1357,16 @@ Example silent_address : let file := [IFunc ir_fn{ "export" "address"(P %"p") ->
   @"start": %"x" : L = Ptoi %"p" => ret %"x"
 } }] in existsb fam_silent (items file) = true.
 Proof. vm_compute. reflexivity. Qed.
+
+Example private_address : let file := [IFunc ir_fn{ "local" "address"(P %"p") -> (RClass L) {
+  @"start": %"x" : L = Ptoi %"p" => ret %"x"
+} }] in validated file /\ covered family file.
+Proof.
+  split; [vm_compute; reflexivity|]. split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity].
+    intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[]] [<-|[]]. exact I.
+Qed.
 
 Example silent_chain : let file := [IFunc ir_fn{ "export" "chain"() -> (RClass W) {
   @"start": %"x" : W = Copy #42; %"y" : W = Copy %"x"; %"z" : W = Copy %"y" => ret %"z"
