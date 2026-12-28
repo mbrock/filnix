@@ -356,6 +356,8 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   ensure_ok : forall K, contract rt (valid_call w) "filc_object_ensure_aux_ptr_outline" (ensure_effect K history);
   barrier_ok : contract rt (valid_call w) "filc_store_barrier_for_lower_slow"
     (fun v t => thread_call 0 None v t /\ forall K, survives K history (word_at v (top v + 8)) v t);
+  (** Both contracts assume that the allocator never returns the same base twice in a run,
+      although the real Fil-C allocator [reuses addresses after collection](https://filnix.org/stream/b-2026-12-28-allocation-address-reuse.html). *)
   allocate_ok : forall K, contract rt (valid_call w) "filc_allocate" (allocation_effect K history false);
   aligned_ok : forall K, contract rt (valid_call w) "filc_allocate_with_alignment" (allocation_effect K history true);
   stops : forall name, reporter name -> contract rt (valid_call w) name (fun _ _ => False);
