@@ -848,4 +848,7 @@ Amd64TwinTests.v
 Amd64TwinReuse.v
 Amd64TwinRenew.v
 Amd64TwinNarrow.v
+Amd64TwinFinal.v
+Amd64EmitChoice.v
+Amd64TwinCompiler.v
 Extract.v
