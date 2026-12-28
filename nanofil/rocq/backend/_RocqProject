@@ -1121,4 +1121,5 @@ Gimso.v
 LocatedSelectExample.v
 LocatedSlots.v
 LocatedCoverage.v
+SelectSegments.v
 Extract.v
