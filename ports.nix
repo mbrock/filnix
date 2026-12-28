@@ -4370,6 +4370,16 @@ in
     ];
   }
 
+  # libjack2's waf build fails for Fil-C (mpg123: ports/media.nix)
+  {
+    portaudio = for pkgs.portaudio [
+      (use (o: {
+        buildInputs = pkgs.lib.filter (p: (p.pname or "") != "libjack2") o.buildInputs;
+        configureFlags = (o.configureFlags or [ ]) ++ [ "--without-jack" ];
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])

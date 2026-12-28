@@ -2,6 +2,7 @@
 { pkgs }:
 let
   inherit (import ./. { inherit (pkgs) lib pkgs; })
+    arg
     for
     patch
     addMesonFlag
@@ -102,5 +103,7 @@ in
     # Keep the decoder API; select upstream's C implementation of its kernels.
     (configure "--with-cpu=generic")
     (use { doCheck = true; })
+    # libjack2's waf build fails for Fil-C
+    (arg { withJack = false; })
   ];
 }
