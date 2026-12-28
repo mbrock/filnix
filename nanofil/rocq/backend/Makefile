@@ -212,7 +212,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64TwinBody Amd64TwinCode Amd64TwinEntry Amd64TwinDistance Amd64EmitGuardStore \
   Amd64TwinStores Amd64TwinTable Amd64TwinCertificate Amd64TwinTests Amd64TwinReuse \
   Amd64TwinRenew Amd64TwinNarrow Amd64TwinFinal Amd64EmitChoice Amd64TwinCompiler \
-  Amd64EmitTrial Amd64TwinTrials
+  Amd64EmitTrial Amd64TwinTrials Amd64ScheduleLayout Amd64WriteChecks Amd64WriteSchedule
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof

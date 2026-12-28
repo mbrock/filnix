@@ -853,4 +853,7 @@ Amd64EmitChoice.v
 Amd64TwinCompiler.v
 Amd64EmitTrial.v
 Amd64TwinTrials.v
+Amd64ScheduleLayout.v
+Amd64WriteChecks.v
+Amd64WriteSchedule.v
 Extract.v
