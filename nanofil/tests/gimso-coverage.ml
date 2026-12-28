@@ -48,6 +48,91 @@ let rec shape = function
 let count table k = Option.value ~default:0 (Hashtbl.find_opt table k)
 let total = Hashtbl.create 128
 let uncontracted = "uncontracted "
+
+(* Count one family per allocated group. Operand shapes and ABI actions
+   refine those counts; a call can have several actions and several words. *)
+let cls = function
+  | W -> "W" | L -> "L" | P -> "P" | A -> "A" | F -> "F"
+  | Single -> "S" | Double -> "D" | Extended -> "X"
+
+let operator = function
+  | Add -> "add" | Sub -> "sub" | Mul -> "mul" | Div -> "div" | Udiv -> "udiv"
+  | Rem -> "rem" | Urem -> "urem" | And -> "and" | Or -> "or" | Xor -> "xor"
+  | Sar -> "sar" | Shr -> "shr" | Shl -> "shl" | Neg -> "neg" | Copy -> "copy"
+  | Ptoi -> "ptoi" | Itop -> "itop" | Select -> "select" | Cmp _ -> "compare"
+  | Ext _ -> "extend" | ExtF _ -> "extend float" | Truncd -> "truncd" | Truncx -> "truncx"
+  | FloatToInt _ -> "float to int" | IntToFloat _ -> "int to float" | Cast -> "cast"
+  | Sqrt -> "sqrt" | Alloc _ -> "allocate" | Check _ -> "check" | CheckAhead _ -> "ahead"
+  | Renew _ -> "renew" | RenewHull _ -> "renew hull" | HalfCheck _ -> "half check"
+  | SpanTest _ -> "span" | RenewIf _ -> "renew if" | Limit _ -> "limit" | CheckLimit _ -> "check limit"
+  | CheckLocal _ -> "check local" | CheckFunction -> "check function" | RawLoad _ -> "raw load"
+  | RawLoadPointer _ -> "raw pointer load" | RawCas _ -> "raw CAS" | VaArgs -> "vaargs"
+  | VaArg -> "vaarg" | Setjmp _ -> "setjmp"
+
+let transfer = function
+  | ALoad _ -> "scalar load" | AStore _ -> "scalar store"
+  | ALoadPointer _ -> "pointer load" | AStorePointer _ -> "pointer store"
+  | ATouch _ -> "touch" | ACas _ -> "CAS"
+
+let family inc rc =
+  let home n = if Option.is_some (nm_find n rc.rc_reg) then "R" else "S" in
+  let operand = function Tmp n -> home n | Const _ -> "I" | Global _ -> "G" in
+  let operation prefix d k op args =
+    let family = prefix ^ operator op in
+    let width = match op with Cmp (_, ck) -> cls ck ^ ">" ^ k | _ -> k in
+    inc ("shape " ^ family ^ " " ^ width ^ " " ^ String.concat "" (List.map operand args) ^ ">" ^ home d);
+    family in
+  let words key xs = List.iter (fun _ -> inc ("word " ^ key)) xs in
+  let results = function ChSlots xs -> words "result" xs | ChTyped xs -> words "result" xs
+    | ChFloat _ -> inc "word result" in
+  let action = function
+    | AOrigin -> "origin" | AReserveResult _ -> "reserve" | AReleaseResult _ -> "release"
+    | AInvoke (_, _, ws) -> words "argument" ws; "invoke"
+    | AResult (_, ch) -> results ch; "result"
+    | ADispatch (_, _, _, ws, ch, _, args, _, res) ->
+        words "argument" ws; results ch; words "generic argument cell" args; words "generic result cell" res; "dispatch"
+    | AGetter _ -> "getter" | ACopyFilter _ -> "filter" | ACopyJoin -> "join"
+    | ASnapshotCursor _ -> "snapshot" | AConsumeVa _ -> "consume" | AInitializeLocal _ -> "local"
+    | AReturnsTwice _ -> "returns twice" in
+  function
+  | EFlightFused (_, _, _, _, _, _, _, a) -> "flight check + " ^ transfer a
+  | EPlain (_, PAbi acts) ->
+      let names = List.map action acts in
+      List.iter (fun k -> inc ("action " ^ k)) names;
+      if List.mem "dispatch" names then "indirect call" else if List.mem "invoke" names then "direct call"
+      else "ABI " ^ String.concat "+" names
+  | EPlain (_, PInst i) -> match i with
+    | FFused (op, a) -> operator op ^ " + " ^ transfer a
+    | FReused a -> "reuse + " ^ transfer a
+    | FCall _ -> "call"
+    | FPlain (Let (d, k, op, args)) -> operation "" d (cls k) op args
+    | FPlain (Flight (d, op, args, _)) -> operation "flight " d "P" op
+        (List.map (function FAddress v | FValue v -> v) args)
+    | FPlain Fence -> "fence" | FPlain (AsmFixed _) -> "fixed asm"
+    | FPlain _ -> failwith "unclassified plain instruction"
+
+let terminator inc rc b =
+  let edges = ejump_targets b.eb_jump in
+  let tags = match edges with [] -> [] | [_] -> ["j"] | [_;_] -> ["t";"f"] | _ -> assert false in
+  let moves = List.map2 (fun t tag ->
+    (match t with Poll _ -> inc "poll edges" | To _ -> ());
+    redge_moves rc b.eb_label t tag <> []) edges tags in
+  let kind = match b.eb_jump with
+    | EJumpCmp _ -> "compare branch" | EJumpLetCmp (_, _, op, _, _, _, _, _, _) -> operator op ^ " + compare branch"
+    | EJumpPlain j -> match j with
+      | PJump (JGoto _) -> "goto" | PJump (JBranch _) -> "branch" | PJump JUnreachable -> "unreachable"
+      | PJump _ -> failwith "unlowered return"
+      | PReturnValue (RClass k, _, _) -> "return " ^ cls k | PReturnValue _ -> "return value"
+      | PReturnVoid _ -> "return void" | PReturnBuffer _ -> "return buffer" | PReturnData _ -> "return data"
+      | PReturnTyped _ -> "return typed" | PReturnRegisters _ -> "return registers" in
+  let suffix = match moves with
+    | [] when kind = "unreachable" -> ""
+    | [] -> (if rc.rc_framed then " frame" else " leaf") ^ (if rc.rc_saves = [] then "" else " restores")
+    | _ -> if List.exists Fun.id moves then " moves" else " direct" in
+  inc ("jump " ^ kind ^ suffix)
+
+let candidates = ref []
+
 let measure dir =
   let stats = Hashtbl.create 128 in
   let inc k = Hashtbl.replace stats k (count stats k + 1) in
@@ -119,7 +204,23 @@ let measure dir =
                 inc "plain";
                 let pl = Option.get (lower_function sy f) in
                 let rc = Option.get (allocated_context sy f pl) in
+                let blocks = allocated_blocks pl in
+                let proved = ref (lost = []) and sites = ref 0 in
+                let group = family inc rc in
+                let section = ref "entry" in
+                let start = block_label rc.rc_cx (List.hd blocks).eb_label in
+                let stop = special_label rc.rc_cx "exc" in
+                let getter = getter_symbol rc.rc_cx.cx_name in
+                List.iter (function
+                  | Label (LSym n) when n = start -> section := "body"
+                  | Label (LSym n) when n = stop -> section := "handlers"
+                  | Label (LSym n) when n = getter -> section := "getter"
+                  | Dir (DSection SText) when !section = "getter" -> section := "generic entry"
+                  | Ins _ | Fixed _ -> inc ("machine " ^ !section)
+                  | _ -> ()) ls;
                 List.iter (fun b ->
+                  terminator inc rc b;
+                  incr sites;
                   let direct t tag = redge_moves rc b.eb_label t tag = [] in
                   inc "plain ejump";
                   (match b.eb_jump with
@@ -128,8 +229,10 @@ let measure dir =
                        inc "direct branch"
                    | EJumpPlain (PReturnValue (RClass (W | L), _, Registers))
                      when not rc.rc_framed && rc.rc_saves = [] -> inc "leaf scalar return"
-                   | _ -> ());
+                   | _ -> proved := false);
                   List.iter (fun ei ->
+                  incr sites;
+                  inc ("inst " ^ group ei);
                   inc "plain einst";
                   (* The copy proofs also need live operand and frame facts at the cut. *)
                   match ei with
@@ -144,7 +247,8 @@ let measure dir =
                            if reinst_lines rc b.eb_label ei = [] then inc "coalesced copies"
                            else inc (if k = W then "register W" else "register L")
                        | _ -> inc "slot copies")
-                  | _ -> ()) b.eb_insts) (allocated_blocks pl))
+                  | _ -> proved := false) b.eb_insts) blocks;
+                if !proved then candidates := (!sites, List.length md, List.length ls, name_text f.fn_name, file) :: !candidates)
               else all_plain := false;
               let call r = r = "Call" || r = "RawCall" in
               if List.exists call why then inc "either call";
@@ -204,6 +308,20 @@ let () =
   let ranked prefix t = Hashtbl.to_seq_keys t |> Seq.filter (String.starts_with ~prefix)
     |> List.of_seq |> List.sort (fun a b -> compare (count t b, a) (count t a, b)) in
   let top prefix t = List.take 5 (ranked prefix t) in
+  let histogram prefix expected =
+    let keys = ranked prefix total in
+    List.iter row keys;
+    Option.iter (fun key -> List.iter (fun t ->
+      assert (List.fold_left (fun n k -> n + count t k) 0 keys = count t key)) sets) expected in
+  print_endline "\nPlain functions: one inst per einst and one jump per ejump. Moves include polls.";
+  histogram "inst " (Some "plain einst"); histogram "jump " (Some "plain ejump"); row "poll edges";
+  print_endline "\nOperand shapes (R register, S slot, I immediate, G global; inputs > result):";
+  histogram "shape " None;
+  print_endline "\nABI actions, argument/result words and machine instructions by section:";
+  List.iter (fun p -> histogram p None) ["action "; "word "; "machine "];
+  print_endline "\nSmallest copy/branch/leaf return candidates (sites, module items, lines, name, file):";
+  List.sort compare !candidates |> List.take 10 |> List.iter (fun (sites, items, lines, name, file) ->
+    Printf.printf "%d %d %d %s %s\n" sites items lines name file);
   List.concat_map (top "reject ") sets |> List.sort_uniq String.compare
     |> List.stable_sort (fun a b -> compare (count total b) (count total a)) |> List.iter row;
   List.iter row (top "no rule " total);
