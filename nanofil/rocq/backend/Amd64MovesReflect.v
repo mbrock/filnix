@@ -90,7 +90,8 @@ Proof.
   { unfold move_test. destruct m as [[] d]; cbn [direction displacement] in *.
     all: lazy -[Z.leb Z.add Z.modulo Z.sub orb andb Z.eqb].
     all: rewrite !Z.eqb_refl, !Z.add_0_l, Z.add_0_r; cbn beta iota;
-      rewrite !Z.mod_1_r, orb_false_r, !andb_true_r; reflexivity. }
+      rewrite !Z.mod_1_r, !orb_false_r, !andb_true_r.
+    all: destruct (0 <=? d)%Z, (d + 8 <=? n)%Z; reflexivity. }
   destruct (move_test n m) eqn:Test.
   - unfold move_test in Test. rewrite andb_true_iff, !Z.leb_le in Test. exact Test.
   - assert (Fail : abi_transfer patch_bounds_abi code patch_cx (S pc) k
