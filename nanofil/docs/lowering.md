@@ -2,11 +2,13 @@
 
 Nanofil can remove a bounds check and still explain why the AMD64
 load has permission. We can check one compilation, or prove that
-every compilation in a family passes the check. We have done the
-latter for [ordinary stores](#who-inserts-the-checks),
-[record updates](#how-many-stores-can-share-a-check)
-and [copies within a buffer](#what-can-change-under-one-certificate).
-For the copies we also [prove what the code does](#which-bytes-does-the-copy-write),
+every compilation in a family passes the check. We have done this
+for [ordinary stores](#who-inserts-the-checks), including
+[overlapping words](#which-bound-can-the-compiler-omit), and for
+[record updates](#how-many-stores-can-share-a-check).
+
+When a function [copies words within a buffer](#what-can-change-under-one-certificate),
+we also [prove what the code does](#which-bytes-does-the-copy-write),
 including where it stops if a byte is missing.
 
 [Try changing the load](https://filnix.org/read-byte/). The most
@@ -156,10 +158,52 @@ The optimizer [uses the offset](../rocq/backend/Amd64OverlayReuse.v#reused_store
 to redirect each access to the first check.
 
 Even the now unused addition matters. The [allocator](../rocq/backend/Amd64OverlayAllocate.v#over_allocate)
-puts its result to `%r11` while the remaining stores still need `p`
+puts its result in `%r11` while the remaining stores still need `p`
 in `%r10`. The [assembly certificate](../rocq/backend/Amd64OverlayCertificate.v#overlays_certified)
 accounts for that write. The two-check case at seven falls
 outside this native theorem.
+
+## Which bound can the compiler omit?
+
+Suppose the first store writes bytes zero through seven. The next
+store writes a **whole word** starting at byte four. We already
+know the object starts at or before byte zero. We still need to
+know whether it extends through byte eleven.
+
+| Second address | What the first check tells us | What combined mode does |
+| --- | --- | --- |
+| `p` | Both words use the same bytes. | It reuses the first check. |
+| `p + 4` | The start is high enough. | It tests the upper bound. |
+| `p - 4` | The end is low enough. | It tests the lower bound. |
+
+The [optimizer proof](../rocq/backend/Amd64TwinNarrow.v#twin_half)
+works for every nonzero signed 32-bit displacement. In this range,
+[validation rejects the opposite choice](../rocq/backend/Amd64TwinFinal.v#twin_valid_iff).
+A half check still has to handle address arithmetic and the
+object flags. The [machine proof](../rocq/backend/Amd64EmitHalf.v#half_segment)
+follows the actual comparisons and branches.
+
+Now alternate between the two addresses as often as you like.
+Each later word store can use the proof for its own address.
+The [allocator](../rocq/backend/Amd64TwinAllocate.v#twin_allocate)
+can give the more frequently used pointer the first register.
+If the program finishes with `p` early, the addition can overwrite
+it. The certificate [reads those choices](../rocq/backend/Amd64TwinCertificate.v#certify_twin)
+from the compiler.
+
+The [compiler theorem](../rocq/backend/Amd64TwinCompiler.v#word_pair_lowering)
+starts with ordinary unchecked IR. The stores write arbitrary
+integer literals. The two words may overlap, coincide or lie far
+apart. The compiler emits a complete listing, and the checker
+[accepts that listing](../rocq/backend/Amd64TwinTrials.v#writes_checked).
+Every attempted payload access from the typed entry has permission
+under the caller and runtime assumptions. This theorem concerns
+safety. It does not say which value wins where the words overlap.
+
+The theorem covers every check mode except reference and scheduling.
+Reference mode can keep a check at every store. Scheduling can
+widen a check. We [run both cases](../rocq/backend/Amd64TwinTrials.v#limits_of_two_checks)
+to show where this certificate producer stops.
 
 ## How many stores can share a check?
 

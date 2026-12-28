@@ -20,6 +20,13 @@ enforces that rule?
   [Rocq proves when a single check suffices](lowering.md#who-inserts-the-checks)
   across all optimizing check modes. When every store fits the
   word, the proof reaches the [emitted assembly](../rocq/backend/Amd64OverlayCompiler.v#ordinary_store_lowering).
+- **The compiler can also keep just one bound.** Write a word at
+  `p`, another at `p + d`, then any number at either address. A
+  [second check](lowering.md#which-bound-can-the-compiler-omit)
+  can use the first one to skip a comparison. We [prove safety
+  through emission](../rocq/backend/Amd64TwinCompiler.v#word_pair_lowering)
+  for every signed 32-bit displacement and every check mode
+  except reference and scheduling.
 - **For a byte reader we also prove the result.** Take
   a two-block IR function that stores a word and reads one of its
   bytes. For every integer and byte offset in that word, we

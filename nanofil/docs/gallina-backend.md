@@ -111,6 +111,14 @@ Rocq [characterizes the optimized IR](../rocq/backend/Amd64OverlayFinal.v#overla
 and [proves native safety](../rocq/backend/Amd64OverlayCompiler.v#ordinary_stores_safe)
 when all the fields fit the first word.
 
+When we write [a second word](lowering.md#which-bound-can-the-compiler-omit)
+at a signed 32-bit displacement, we can prove safety even if the
+words overlap only in part. The [compiler proof](../rocq/backend/Amd64TwinCompiler.v#word_pair_lowering)
+covers any number of further word stores through either pointer,
+in every check mode except reference and scheduling. We [test the
+listing](../rocq/backend/Amd64EmitTrial.v#check_compilation)
+returned by the allocated compiler on the original unchecked IR.
+
 For [record updates](lowering.md#how-many-stores-can-share-a-check),
 the safety proof covers an arbitrary list of integer fields. The
 compiler can use one bounds check for the entire list. We prove

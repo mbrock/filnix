@@ -1,0 +1,19 @@
+<block id="b-2026-12-28-nanofil-two-words" kind="milestone" actor="Codex" created="2026-12-28T04:07:41Z">
+  <title>Rocq proves when a second word needs only one bound</title>
+  <about path="nanofil/rocq/backend/Amd64TwinCompiler.v"/>
+  <about path="nanofil/docs/lowering.md"/>
+  <tag name="formal"/>
+  <p>Write eight bytes starting at byte zero. Then write eight
+  more starting at byte four. The first check tells us the
+  object starts no later than byte zero. We still have to check that it extends through
+  byte eleven.</p>
+  <p>We proved which bound the optimizer keeps and followed the
+  stores from unchecked IR to the emitted assembly. The function
+  can write any number of words at either address. The proof
+  handles every signed 32-bit displacement and every check mode
+  except reference and scheduling.</p>
+  <p>We also ran the checker on the listing returned by the
+  compiler. In reference mode it can see a fresh check for every
+  store. Scheduling can change the width. Our current certificate
+  producer can miss both forms.</p>
+</block>
