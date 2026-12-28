@@ -1,0 +1,142 @@
+(** The ABI can discard a [[span_test]] or a [[limit]] when fusion
+    removes its last use. We recover the register scan of the fused
+    block from the plan by accounting for each discarded result.
+    The guard on the source module rules out lost reads of temporaries. *)
+
+From Stdlib Require Import List Bool Lia Permutation.
+From Nanofil Require Import Term Maps Syntax Cfg Semantics Validate.
+From Backend Require Import Asm Plan Fuse Abi Layout Regs Amd64FullCheck Amd64ProofPrefix
+  Located LocatedAllocation LocatedGraph LocatedScan LocatedBranch LocatedFlight LocatedStages.
+Import ListNotations.
+Local Open Scope list_scope.
+
+Definition covered reads i := plain_inst i = true /\ retained_reads reads i.
+
+(** Preparation can shorten the operand list of a check. It keeps
+    the pointer from the original list and introduces no global. *)
+Lemma prepared_covered reads xs :
+  (forall i, In i xs -> covered reads i) ->
+  forall i, In i (prepared_insts xs) -> covered reads i.
+Proof.
+  intros All i Member. apply in_flat_map in Member as (j & Site & Here).
+  assert (Same : prepared_check j = i) by
+    (destruct j; try contradiction; destruct Here as [E|[]]; exact E).
+  subst i. specialize (All j Site).
+  destruct (prepared_cases j) as [->|(q & lo & hi & r & al & args & -> & Kind)]; [exact All|].
+  destruct All as [Plain _]. split; [|exact I].
+  destruct Kind; cbn in Plain |- *; now rewrite ?andb_true_r in *.
+Qed.
+
+(** A checked call would have to consume a raw call from the rest
+    of the block. No plain block contains such an instruction. *)
+Definition covered_fused reads fi :=
+  match fi with
+  | FPlain i => covered reads i
+  | FCall _ _ _ => False
+  | _ => True
+  end.
+
+Lemma step_covered reads single pr i rest fi take :
+  covered reads i -> (forall j, In j rest -> covered reads j) ->
+  fused_step single pr i rest = Some (fi,take) -> covered_fused reads fi.
+Proof.
+  intros First Tail. unfold fused_step. intro Step.
+  match type of Step with
+  | (match ?found with _ => _ end) = _ => destruct found as [[[q offset] p]|]
+  end.
+  - destruct (_ && _) in Step; [|discriminate].
+    destruct (proven_access _ _ _ _) in Step; [|discriminate].
+    injection Step as <- <-. exact I.
+  - unfold fused_inst in Step.
+    repeat match type of Step with
+    | (match ?v with _ => _ end) = _ => destruct v
+    end; try discriminate; injection Step as <- <-; try exact First; try exact I.
+    destruct (Tail _ (or_introl eq_refl)) as [Plain _]. discriminate.
+Qed.
+
+(** Fusion advances by one instruction or two. The accumulator
+    holds the instructions that we have already checked. *)
+Lemma fused_covered reads single xs pr acc fis fuel :
+  length xs <= fuel -> (forall i, In i xs -> covered reads i) ->
+  (forall fi, In fi acc -> covered_fused reads fi) ->
+  fused_insts single xs pr acc = Some fis ->
+  forall fi, In fi fis -> covered_fused reads fi.
+Proof.
+  revert xs pr acc. induction fuel as [|fuel IH]; intros [|i rest] pr acc Bound All Acc Run.
+  all: try solve [injection Run as <-; unfold rev'; rewrite <- rev_alt;
+    intros fi Member; apply Acc; now apply in_rev].
+  - cbn in Bound. lia.
+  - rewrite fused_cons in Run.
+    destruct (fused_step _ _ _ _) as [[head take]|] eqn:Step; [|discriminate].
+    assert (Tail : forall j, In j rest -> covered reads j) by (intros j J; apply All; now right).
+    refine (IH _ _ _ _ _ _ Run).
+    + destruct take, rest; cbn [remaining tl length] in *; lia.
+    + intros j J. apply Tail. destruct take; [destruct rest; [contradiction|right; exact J]|exact J].
+    + intros fi [<-|Old]; [|now apply Acc].
+      eapply step_covered; [apply All; now left|exact Tail|exact Step].
+Qed.
+
+(** Lowering either keeps the fused instruction or emits an empty
+    action list. In the latter case the instruction reads no temporary
+    and calls no helper. *)
+Lemma lower_covered sy payload reads fi pi :
+  covered_fused reads fi -> lower_inst sy payload reads fi = Some pi ->
+  pi = PInst fi \/ (pi = PAbi [] /\ finst_uses fi = [] /\ pinst_call (PInst fi) = RCallNone).
+Proof.
+  destruct fi as [i| | |]; intros Good Lower; try contradiction; try (left; now injection Lower).
+  destruct Good as [Plain Keep].
+  destruct i as [d k o args| | | | | | | | | |]; try discriminate; try (left; now injection Lower).
+  cbn in Plain. apply andb_true_iff in Plain as [Args Op].
+  destruct k, o; try discriminate; try (left; now injection Lower).
+  all: destruct args as [|x [|y xs]]; try (left; now injection Lower).
+  all: try solve [destruct x; try discriminate; left; now injection Lower].
+  all: cbn in Lower; destruct (nm_mem d reads) eqn:Used; try discriminate; try (left; now injection Lower).
+  all: injection Lower as <-; right; split; [reflexivity|]; split; [exact (Keep Used)|reflexivity].
+Qed.
+
+(** An empty plan instruction carries live names across its position.
+    We can restore the missing definition there because it occupies
+    no register and therefore cannot collide with a live name. *)
+Lemma abi_scan pm sy payload reads fis pis :
+  (forall fi, In fi fis -> covered_fused reads fi) ->
+  all_some (lower_inst sy payload reads) fis = Some pis ->
+  stage pm (map fused_event fis) (map plan_event pis).
+Proof.
+  revert pis. induction fis as [|fi rest IH]; intros pis All Run; cbn [all_some] in Run.
+  - injection Run as <-. exists []. split; [reflexivity|auto].
+  - destruct (lower_inst _ _ _ _) as [pi|] eqn:Lower; [|discriminate].
+    destruct (all_some _ _) as [tail|] eqn:Tail in Run; [|discriminate].
+    injection Run as <-.
+    destruct (IH tail ltac:(intros j J; apply All; now right) Tail) as (gone & Results & Expand).
+    destruct (lower_covered _ _ _ _ _ (All fi (or_introl eq_refl)) Lower) as [->|(-> & Silent & Call)].
+    + exists gone. split.
+      * cbn [map flat_map]. rewrite <- app_assoc. now apply Permutation_app_head.
+      * intros Gone tm rm bs ins outs before after (mid & Step & Rest).
+        exists mid. split; [exact Step|now apply Expand].
+    + exists (results (fused_event fi) ++ gone). split.
+      * cbn [map flat_map]. eapply Permutation_trans; [apply Permutation_app_head; exact Results|].
+        apply Permutation_app_swap_app.
+      * intros Gone tm rm bs ins outs before after (mid & [Carry _ _] & Rest).
+        exists mid. split.
+        -- constructor.
+           ++ intros n t N Need. apply (Carry _ _ N). right.
+              cbn [fused_event plan_event reads_name pinst_uses] in Need.
+              rewrite Silent in Need. destruct Need as [[]|[Live _]]. split; [exact Live|auto].
+           ++ intros n t N [[C _]|[C _]]; cbn [fused_event plan_event helper] in C; congruence.
+           ++ intros n t d u N [_ [r R]] _ _ D. exfalso. apply (Gone _ _ R). apply in_or_app. now left.
+        -- apply Expand; [|exact Rest]. intros n r R D. apply (Gone _ _ R). apply in_or_app. now right.
+Qed.
+
+Theorem abi_stage md : plain_module md -> no_dropped_reads md -> abi_statement md.
+Proof.
+  intros Plain Guard f pl rc fs b fis payload pis (Fun & Plan & Context & Blocks & Site) Fused Lower.
+  specialize (Plain f Fun). apply andb_true_iff in Plain as [_ All].
+  apply forallb_forall with (x := b) in All; [|exact Site].
+  apply andb_true_iff in All as [Body _]. apply andb_true_iff in Body as [_ Insts].
+  eapply abi_scan; [|exact Lower].
+  eapply fused_covered; [apply le_n| | |exact Fused].
+  - apply prepared_covered. intros i Here. split.
+    + now apply forallb_forall with (x := i) in Insts.
+    + exact (Guard f pl rc fs b i Fun Plan Context Blocks Site Here).
+  - intros fi [].
+Qed.
