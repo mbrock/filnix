@@ -1070,4 +1070,6 @@ Amd64WordTotalExamples.v
 Amd64WordPieces.v
 Amd64EmitSymbols.v
 Amd64EmitGraphLabels.v
+Amd64EmitObjectLabels.v
+Amd64EmitDataLabels.v
 Extract.v
