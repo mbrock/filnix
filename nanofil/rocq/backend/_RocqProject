@@ -1078,4 +1078,6 @@ Amd64WordCertificate.v
 Amd64WordPipeline.v
 Amd64WordFileExamples.v
 Amd64Prepare.v
+Amd64WordCoverage.v
+Amd64WordRecheck.v
 Extract.v
