@@ -788,4 +788,5 @@ Amd64MovesExact.v
 Amd64MovesTests.v
 Amd64MovesIR.v
 Amd64BufferCaller.v
+Amd64EmitWalk.v
 Extract.v
