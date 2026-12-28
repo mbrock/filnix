@@ -1,0 +1,39 @@
+func(choose, export, void, [param(p, tmp(p)), param(l, tmp(choice))], [
+    block(entry, [], [], goto(again)),
+    block(again, [], [
+        let(tmp(saved), l, load(l), [tmp(p)])
+    ], branch(tmp(choice), left, right)),
+    block(left, [], [store(l, tmp(choice), tmp(p))], goto(join)),
+    block(right, [], [store(l, const(0), tmp(p))], goto(join)),
+    block(join, [], [
+        let(tmp(y), l, load(l), [tmp(p)]),
+        store(l, tmp(saved), tmp(p))
+    ], branch(tmp(y), again, done)),
+    block(done, [], [], ret)
+]).
+func(reverse, export, void, [param(p, tmp(p))], [
+    block(start, [], [
+        let(tmp(v0), l, load(l), [tmp(p)]),
+        let(tmp(v1), l, load(l), [tmp(p)]),
+        let(tmp(v2), l, load(l), [tmp(p)]),
+        let(tmp(v3), l, load(l), [tmp(p)]),
+        let(tmp(v4), l, load(l), [tmp(p)]),
+        let(tmp(v5), l, load(l), [tmp(p)]),
+        let(tmp(v6), l, load(l), [tmp(p)]),
+        let(tmp(v7), l, load(l), [tmp(p)]),
+        let(tmp(v8), l, load(l), [tmp(p)]),
+        let(tmp(v9), l, load(l), [tmp(p)]),
+        let(tmp(v10), l, load(l), [tmp(p)]),
+        store(l, tmp(v10), tmp(p)),
+        store(l, tmp(v9), tmp(p)),
+        store(l, tmp(v8), tmp(p)),
+        store(l, tmp(v7), tmp(p)),
+        store(l, tmp(v6), tmp(p)),
+        store(l, tmp(v5), tmp(p)),
+        store(l, tmp(v4), tmp(p)),
+        store(l, tmp(v3), tmp(p)),
+        store(l, tmp(v2), tmp(p)),
+        store(l, tmp(v1), tmp(p)),
+        store(l, tmp(v0), tmp(p))
+    ], ret)
+]).

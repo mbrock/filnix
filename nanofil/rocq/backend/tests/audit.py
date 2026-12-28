@@ -10,8 +10,11 @@ BACKEND = os.getenv("BACKEND", str(HERE.parent / "nanofil-backend"))
 MODES = "reference reuse renew guard hoist schedule half forward combined hull getter extended"
 
 
-def invoke(command, source, mode=None, status=0, *, contracts=False, hints=False, calls=False, getter=None):
+def invoke(command, source, mode=None, status=0, *, contracts=False, hints=False, calls=False,
+           getter=None, recheck=False):
     args = [BACKEND, command]
+    if recheck:
+        args.append("--recheck")
     if contracts:
         args.append("--contracts")
     if hints:
@@ -249,7 +252,69 @@ def relay():
     print("The last store uses bounds and write permission from separate checks.")
 
 
+def certified_graph():
+    graph = HERE / "certified-graph.ir"
+    save = b"""func(save, export, void, [param(p, tmp(ptr)),param(l, tmp(n))], [
+        block(enter, [], [store(l, tmp(n), tmp(ptr))], ret)
+    ])."""
+
+    def certified(source, mode):
+        assembly = invoke("compile-allocated", source, mode).stdout
+        data = source if isinstance(source, bytes) else source.read_bytes()
+        assert assembly
+        normal = None
+        for replay in (False, True):
+            output = invoke("compile-certified", data, mode, recheck=replay)
+            assert output.stdout == assembly, mode
+            report = json.loads(invoke("certify-report", source, mode, recheck=replay).stdout)
+            assert report["accepted"] and report["scope"] == "word-file"
+            assert report.pop("rechecked") is replay
+            assert report["theorem"] == "Amd64WordReport.report_words_safe"
+            if normal is None:
+                normal = report
+            assert report == normal
+        return normal, assembly
+
+    for mode in MODES.split():
+        certified(save, mode)
+    certified(graph, None)
+    report, assembly = certified(graph, "reuse")
+    assert [row["item"] for row in report["entries"]] == [0, 1]
+    assert {row["item"] for row in report["accesses"] if row["reason"] == "reused"} == {0, 1}
+    # More simultaneously live words than registers force spills.
+    reverse = assembly.split(b".Lreverse.start:\n")[1].split(b"\tleave")[0]
+    assert b"movq %rax, -" in reverse and b"(%rbp), %rdx" in reverse
+    print("Source certificates and replay emit ordinary code, including branches, polls and spills.")
+
+    def outside(source, reason, item=None, status=4):
+        for replay in (False, True):
+            output = invoke("compile-certified", source, "reuse", status, recheck=replay)
+            assert not output.stdout and reason.encode() in output.stderr
+            issue = json.loads(invoke("certify-report", source, "reuse", status, recheck=replay).stdout)
+            assert issue["accepted"] is False and issue["reason"] == reason, issue
+            assert issue.get("item") == item, issue
+
+    later = graph.read_bytes() + (HERE / "audit-relay.ir").read_bytes()
+    assert invoke("compile-allocated", later, "reuse").stdout
+    outside(later, "word-instructions", 2)
+    outside(save.replace(b"save", b"pizlonated_reserved"), "global-spelling", 0)
+    outside(save.replace(b"store(l, tmp(n), tmp(ptr))", b"access(write, tmp(ptr), 8, 16)"),
+            "word-encoding", 0)
+    outside(b"this is not IR", "invalid-ir", status=1)
+    outside(save + save, "invalid-ir", status=1)
+    outside(b"", "unsupported-ir", status=3)
+    for command in ["compile-certified", "certify-report"]:
+        for option in ("--calls", "--contracts", "--ir-hints", "--warm-getter=0,1", "--recheck"):
+            bad = subprocess.run([BACKEND, command, "--recheck", option, graph],
+                                 capture_output=True, timeout=30)
+            assert bad.returncode == 2 and not bad.stdout and b"usage:" in bad.stderr
+    for command in ["compile-allocated", "compile-audited", "audit-report"]:
+        assert not invoke(command, graph, status=2, recheck=True).stdout
+    print("Coverage reports locate the first unsupported item. Refusal prints no partial assembly.")
+
+
 def main():
+    certified_graph()
     calls_and_getters()
     allocation_witnesses()
     known_branch()

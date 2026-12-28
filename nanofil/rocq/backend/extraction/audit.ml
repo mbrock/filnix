@@ -149,7 +149,7 @@ let allocation_fields = function
       sprintf {|,"allocation_entries":%s,"allocation_witnesses":%s|}
         (json_list entry entries) (json_list Fun.id rows)
 
-let report ?contracts ?hints ?allocations ?calls md =
+let report ?contracts ?hints ?allocations ?calls ?rechecked md =
   let sy = module_symbols md in
   let contracts = Option.map Array.of_list contracts in
   let entry i = function
@@ -176,14 +176,19 @@ let report ?contracts ?hints ?allocations ?calls md =
     | Some (stride, returns_lower) ->
         sprintf {|,"scope":"direct-calls","call_stride":%s,"returns_lower":%s|}
           (z stride) (json_list quote returns_lower) in
-  printf "{\"accepted\":true,\"entries\":%s,\"accesses\":%s%s%s%s}\n"
+  let certified = match rechecked with
+    | None -> ""
+    | Some replay ->
+        sprintf {|,"scope":"word-file","rechecked":%b,"theorem":"Amd64WordReport.report_words_safe"|} replay in
+  printf "{\"accepted\":true,\"entries\":%s,\"accesses\":%s%s%s%s%s}\n"
     (json_list Fun.id entries) (json_list row (proof_map md))
-    extra (allocation_fields allocations) direct
+    extra (allocation_fields allocations) direct certified
 
-let fail ?allocations json (status, key, message) =
+let fail ?allocations ?item json (status, key, message) =
   if json then
-    printf "{\"accepted\":false,\"reason\":%s,\"message\":%s%s}\n"
+    printf "{\"accepted\":false,\"reason\":%s,\"message\":%s%s%s}\n"
       (quote key) (quote message) (allocation_fields allocations)
+      (Option.fold ~none:"" ~some:(sprintf {|,"item":%d|}) item)
   else eprintf "nanofil-backend: audit [%s] %s\n" key message;
   exit status
 

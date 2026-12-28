@@ -626,6 +626,27 @@ let audited_file audit json checks f =
        | RejectedAssembly why -> Audit.refuse json why
        | AcceptedAssembly (md, outputs) -> accept md outputs)
 
+(* The emitter theorem guarantees acceptance of the generated table.
+   Replay is optional. Only print after the entire file succeeds. *)
+let certified_file rechecked json checks f =
+  match timed parse_s (fun () -> read_text (file_text ~dash_stdin:true f)) with
+  | None -> Audit.refuse json (CompilerRefused "the IR text is not read")
+  | Some m ->
+      match timed lower_s (fun () -> report_words rechecked checks m) with
+      | CertifiedWords (md, outputs) ->
+          if json then Audit.report ~rechecked md
+          else print_pieces (List.map (fun ls () -> Some ls) outputs)
+      | CompilerIssue why -> Audit.refuse json why
+      | NotCovered (item, why) ->
+          let reason, message = match why with
+            | GlobalSpelling -> "global-spelling", "global name outside the supported spelling rules"
+            | InstructionSet -> "word-instructions", "signature, body or frame size outside the word fragment"
+            | BlockCount -> "block-count", "too many blocks for the liveness bound"
+            | Encoding -> "word-encoding", "unsupported check, displacement or proof reference" in
+          Audit.fail ~item json (4, reason, Printf.sprintf "item %d: %s" item message)
+      | TableMismatch ->
+          Audit.fail json (4, "certificate-mismatch", "internal error replaying a certified table")
+
 (* `object FILE.ir`, `object-promoted` and `object-allocated`: the
    compiler as `compile` and the others, then the object Encode.v
    makes of its lines, printed as Encode.dump_parts does, which is how
@@ -1197,10 +1218,13 @@ let promote () =
 let big_minor_heap () = Gc.set { (Gc.get ()) with Gc.minor_heap_size = 4 * 1024 * 1024 }
 
 let allocated_command command options f =
+  let audit_command = command = "audit-report" || command = "compile-audited" in
+  let certificate = command = "certify-report" || command = "compile-certified" in
   let invalid () =
     prerr_endline ("usage: nanofil-backend " ^ command ^
       (match command with
        | "compile-allocated" -> ""
+       | "compile-certified" | "certify-report" -> " [--recheck]"
        | "audit-report" -> " [--contracts | --ir-hints | --calls | --warm-getter=DATA,ITEM]"
        | _ -> " [--contracts | --ir-hints | --calls]") ^
       " [--checks=NAME] FILE.ir|-");
@@ -1213,12 +1237,19 @@ let allocated_command command options f =
     | [] ->
         let checks = Option.value ~default:CMReference mode in
         big_minor_heap ();
-        if command = "compile-allocated" then compile_file ~mode:(`Allocated checks) f
-        else audited_file audit (command = "audit-report") checks f
+        (match audit with
+         | `Standard when command = "compile-allocated" -> compile_file ~mode:(`Allocated checks) f
+         | (`Standard | `Recheck) when certificate ->
+             certified_file (audit = `Recheck) (command = "certify-report") checks f
+         | `Recheck -> invalid ()
+         | (`Calls | `Contracts | `Getter _ | `Hints | `Standard) as other ->
+             audited_file other (command = "audit-report") checks f)
+    | "--recheck" :: rest when certificate && audit = `Standard ->
+        parse `Recheck mode rest
     | ("--contracts" | "--ir-hints" as flag) :: rest
-        when command <> "compile-allocated" && audit = `Standard ->
+        when audit_command && audit = `Standard ->
         parse (if flag = "--contracts" then `Contracts else `Hints) mode rest
-    | "--calls" :: rest when command <> "compile-allocated" && audit = `Standard ->
+    | "--calls" :: rest when audit_command && audit = `Standard ->
         parse `Calls mode rest
     | opt :: rest when command = "audit-report" && audit = `Standard &&
                        String.starts_with ~prefix:getter opt ->
@@ -1231,7 +1262,7 @@ let allocated_command command options f =
         let checks = checks_mode (String.sub opt n (String.length opt - n)) in
         parse audit (Some checks) rest
     | _ -> invalid () in
-  if checks_arg f || f = "--contracts" || f = "--ir-hints" || f = "--calls" ||
+  if checks_arg f || f = "--contracts" || f = "--ir-hints" || f = "--calls" || f = "--recheck" ||
      String.starts_with ~prefix:getter f then invalid ();
   parse `Standard None options
 
@@ -1250,11 +1281,11 @@ let () =
   | [| _; "compile-promoted"; f |] -> big_minor_heap (); compile_file ~mode:`Promoted f
   (* A dash reads IR text from stdin. Without --checks the allocator
      still runs the reference checks, as in Compile.compile_allocated. *)
-  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" as command); a; b; f |] ->
+  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" | "compile-certified" | "certify-report" as command); a; b; f |] ->
       allocated_command command [a; b] f
-  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" as command); opt; f |] ->
+  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" | "compile-certified" | "certify-report" as command); opt; f |] ->
       allocated_command command [opt] f
-  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" as command); f |] ->
+  | [| _; ("compile-allocated" | "compile-audited" | "audit-report" | "compile-certified" | "certify-report" as command); f |] ->
       allocated_command command [] f
   | [| _; "object"; f |] -> big_minor_heap (); object_file f
   | [| _; "object-promoted"; f |] -> big_minor_heap (); object_file ~mode:`Promoted f
@@ -1286,6 +1317,6 @@ let () =
       big_minor_heap (); nfb_read (List.tl (List.tl (Array.to_list Sys.argv)))
   | _ ->
       prerr_endline
-        "usage: nanofil-backend compile FILE.ir, compile-promoted FILE.ir, compile-allocated [--checks=NAME] FILE.ir|-, (compile-audited | audit-report) [--contracts | --ir-hints | --calls] [--checks=NAME] FILE.ir|-, audit-report --warm-getter=DATA,ITEM [--checks=NAME] FILE.ir|-, compile-nfb FILE.nfb, or [abi | emit | module | compile-terms | nfb PREFIX | \
+        "usage: nanofil-backend compile FILE.ir, compile-promoted FILE.ir, compile-allocated [--checks=NAME] FILE.ir|-, (compile-certified | certify-report) [--recheck] [--checks=NAME] FILE.ir|-, (compile-audited | audit-report) [--contracts | --ir-hints | --calls] [--checks=NAME] FILE.ir|-, audit-report --warm-getter=DATA,ITEM [--checks=NAME] FILE.ir|-, compile-nfb FILE.nfb, or [abi | emit | module | compile-terms | nfb PREFIX | \
          pizlonate | promote] <TERMS, or read FILE.ir... <TERMS, or nfb-read FILE.nfb...";
       exit 2
