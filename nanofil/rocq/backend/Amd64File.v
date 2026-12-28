@@ -7,7 +7,8 @@
     address. If the target lies outside the file, the linker must
     identify a runtime helper whose contract covers the call. *)
 
-From Stdlib Require Import List String ZArith Bool.
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Amd64AuditEffectProof.
 From Nanofil Require Memory.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Step Amd64Asm Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Amd64AuditDecodeProof.
@@ -546,4 +547,92 @@ Proof.
   - intros E. inversion E. subst. now intros H.
   - destruct (shift_progress addrs h pc l _ _ _ s D) as [out [NextShift [_ Same]]].
     rewrite NextShift. intros E. inversion E. subst. rewrite Same. now intros H.
+Qed.
+
+(** A runtime helper can change the caller's mappings and bytes under
+    its own contract. An indirect call stays in the file exactly when
+    the loaded address names a line in it. *)
+Definition internal_step {rt code} (addrs : addresses rt code) op u : Prop :=
+  match op with
+  | Basic (Invoke _) => False
+  | Extra (Indirect a) => line_at addrs (read_at S64 (bytes u) (effective_address a u)) <> None
+  | _ => True
+  end.
+
+Local Lemma basic_writes {rt code} (addrs : addresses rt code) op u v :
+  internal_step addrs (Basic op) u -> instruction_effect u v op ->
+  mapped v = mapped u /\ (forall q, bytes v q <> bytes u q ->
+    exists p n, file_attempted addrs (Basic op) u p n Syntax.Write /\ p <= q < p + n).
+Proof.
+  intro Internal. unfold instruction_effect, file_attempted, attempted.
+  destruct (touches op) as [|a n need|name|a i|a i] eqn:T.
+  - intros [M B]. rewrite B. split; [exact M|congruence].
+  - unfold operand_effect. intros [_ [M B]]. split; [exact M|]. intros q Changed.
+    destruct need; [congruence|]. exists (effective_address a u), n. split; [reflexivity|].
+    pose proof (fun H => Changed (B q H)) as Outside. lia.
+  - apply helper_touch in T. subst. contradiction.
+  - intros [_ [M B]]. rewrite B. split; [exact M|congruence].
+  - intros [_ [M B]]. split; [exact M|]. intros q Changed.
+    exists (indexed_target a i u), 8. split; [reflexivity|].
+    pose proof (fun H => Changed (B q H)) as Outside. lia.
+Qed.
+
+(** While a caller waits for a return, the callee can change a saved
+    byte only by attempting a write that covers it. No instruction
+    changes the accessibility map unless it calls the runtime. *)
+Theorem file_step_writes {rt code} (addrs : addresses rt code) h pc l op u act v :
+  file_decode code l = Some op -> file_step addrs h pc l u = Some (act,v) ->
+  internal_step addrs op u ->
+  mapped v = mapped u /\ (forall q, bytes v q <> bytes u q ->
+    exists p n, file_attempted addrs op u p n Syntax.Write /\ p <= q < p + n).
+Proof.
+  unfold file_decode, file_step. destruct (local_call code l) as [dst|].
+  - intro D. injection D as D. subst op. destruct (_ && _); [|discriminate].
+    intro E. inversion E. subst. intros _. split; [reflexivity|]. intros q Changed.
+    exists (wrap S64 (get_reg S64 RSP u - 8)), 8. split; [reflexivity|].
+    eapply changed_word. exact Changed.
+  - destruct (extra_decode l) as [x|].
+    + intro D. injection D as D. subst op. destruct x; cbn [extra_step internal_step].
+      * destruct (accessible _ _ _); [|discriminate]. intro E. inversion E. subst.
+        intros _. split; [reflexivity|now intros q H].
+      * destruct (accessible _ _ _); [|discriminate]. intro E. inversion E. subst. intros _.
+        split; [reflexivity|]. intros q Changed. exists (wrap S64 (get_reg S64 RSP u - 8)), 8.
+        split; [reflexivity|]. eapply changed_word. exact Changed.
+      * destruct (linked_word _ _ _); [|discriminate]. destruct (accessible _ _ _); [|discriminate].
+        intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].
+      * destruct (symbol_address _ _); [|discriminate]. intro E. inversion E. subst.
+        intros _. split; [reflexivity|now intros q H].
+      * destruct (accessible _ _ _) eqn:Read; [|discriminate].
+        destruct (line_at _ _) as [dst|] eqn:Target; [|congruence].
+        unfold enter_local. destruct (_ && _); [|discriminate]. intro E. inversion E. subst.
+        intros _. split; [reflexivity|]. intros q Changed.
+        exists (wrap S64 (get_reg S64 RSP u - 8)), 8. split.
+        -- right. split; [exact Read|]. exists dst. split; [exact Target|reflexivity].
+        -- eapply changed_word. exact Changed.
+      * intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].
+      * destruct kind, half; intro E; inversion E; subst; intros _; split; try reflexivity; now intros q H.
+    + destruct (audit_decode (helper_form l)) as [i|] eqn:Decode; [|discriminate].
+      intro D. injection D as D. subst op. rewrite (audit_decode_sound rt h _ _ u Decode).
+      destruct (audit_step rt h i u) as [[a t]|] eqn:Run.
+      * intros E Internal. assert (Same : v = t).
+        { destruct (is_ret l), a as [target|[addr| |]]; try discriminate;
+            cbn [advance_file] in E; try destruct (line_at addrs addr); try destruct (next_pc code pc target);
+            inversion E; reflexivity. }
+        subst v.
+        apply basic_writes; [exact Internal|]. exact (Amd64AuditEffectProof.audit_effect _ _ _ _ _ _ Run).
+      * destruct (is_ret l); [discriminate|]. unfold processor_fault.
+        destruct (audit_decode l) as [o|]; [|discriminate]. destruct o; try discriminate.
+        -- destruct (step _ _ _) as [t|[]]; try discriminate. intro E. inversion E. subst.
+           intros _. split; [reflexivity|now intros q H].
+        -- intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].
+Qed.
+
+(** A fragment can carry the accessibility of each caller byte across
+    a step without inspecting the instruction's write range. *)
+Corollary file_step_mapped {rt code} (addrs : addresses rt code) h pc l op u next v x :
+  file_decode code l = Some op -> file_step addrs h pc l u = Some (Go next,v) ->
+  internal_step addrs op u -> mapped v x = mapped u x.
+Proof.
+  intros Decode Run Internal.
+  now rewrite (proj1 (file_step_writes addrs h pc l op u _ v Decode Run Internal)).
 Qed.
