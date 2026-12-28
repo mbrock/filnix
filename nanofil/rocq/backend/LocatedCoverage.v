@@ -2,10 +2,10 @@
     allocator checks. Each pass reconstructs a backwards scan of its
     input. The graph proof then follows demand across block edges,
     including loops and polls. One fact about writes to the frame
-    supplies both slot separation and agreement on shared [[root]]s. *)
+    supplies both slot separation and agreement on shared [[root|roots]]. *)
 
 From Nanofil Require Import Syntax Validate.
-From Backend Require Import LocatedAllocation LocatedCuts LocatedGraph LocatedScan
+From Backend Require Import Abi LocatedAllocation LocatedCuts LocatedGraph LocatedScan
   LocatedPrepare LocatedAbi LocatedTransfer LocatedSlots LocatedSharedCaps.
 
 Section Coverage.
@@ -45,4 +45,15 @@ Proof.
   split; [exact (slot_aliases_from_cuts md V Plain Frame)|].
   apply (shared_values_from_overlap md V Plain).
   exact (fun f pl rc dst n d => coexist_overlap md f pl rc dst n d V Frame).
+Qed.
+
+Theorem allocation : allocation_statement.
+Proof. exact (allocation_from_frame_writes frame_writes). Qed.
+
+(** Callers need only check the function shapes and the retained
+    reads. The proof of result order supplies the storage guard. *)
+Corollary allocated_sound md : valid md = Some true -> plain_module md -> no_dropped_reads md ->
+  allocation_sound md (allocated_layout (module_symbols md)).
+Proof.
+  intros V Plain Reads. exact (allocation md V Plain (definitions_materialized md V Plain Reads) Reads).
 Qed.
