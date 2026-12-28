@@ -6,7 +6,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome
   Amd64AuditWorld Located Gimso SelectRep SelectInstall Amd64Flow Amd64ProcedureLoop Amd64Labels
   Amd64Survives Amd64StaticUsesLines Amd64EmitListing Amd64EmitSetup Amd64AuditInterface
-  Amd64File Amd64Compiled Amd64AuditCompiler LocatedAllocation SelectEntry SelectMoves SelectNames SelectDriver.
+  Amd64File Amd64Compiled Amd64AuditCompiler LocatedAllocation SelectEntry SelectMoves SelectNames SelectDriver SelectReturn.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -301,6 +301,32 @@ Proof.
   pose proof (distinct_areas _ _ Well) as Sep. cbn [stack_depth] in Extent,Sep.
   unfold stack,tls. fold (Amd64AuditWorld.sp w) (Amd64AuditWorld.thread w).
   split; [lia|]. split; [exact (stack_top _ _ Well)|]. split; [exact (thread_top _ _ Well)|lia].
+Qed.
+
+(** The prologue certificate locates every saved register. The
+    mapping promise lasts until the callee reads those words back. *)
+Lemma exit_image rc c w roots u im : 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
+  saved_image rc im = true -> 0 <= stack_words (call_function c) ->
+  call_machine c = initial w -> caller (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
+  exit_area rc (call_machine c) u.
+Proof.
+  intros Nonneg Fit Image Words Machine (Layout & _ & Room & _ & _ & Mapped) Map.
+  pose proof (image_range rc c w roots (eq_sym Machine) Layout) as (Low & High & Thread & Apart).
+  change (limit (initial w) < stack (initial w) - (depth rc + 8 + 16) + 16) in Room.
+  unfold saved_image in Image. destruct (slot _ _) as [d|] eqn:Slot; [|now rewrite !andb_false_r in Image].
+  rewrite !andb_true_iff in Image. destruct Image as [[[[ _ T] Saves] _] Link].
+  constructor; try assumption.
+  - unfold at_slot. rewrite Machine. lia.
+  - unfold at_slot. lia.
+  - intros p Range. apply all_mapped_spec. intros i I. change (0 <= i < 8) in I.
+    unfold at_slot in Range. rewrite Machine in Range. unfold stack_words in Words. rewrite Map.
+    + rewrite Machine. apply Mapped. change (stack (initial w) - (depth rc + 8 + 16) <= p+i < stack (initial w)+8 \/
+        tls (initial w) <= p+i < tls (initial w)+24). lia.
+    + unfold lent. rewrite Machine. lia.
+  - intros r off Member. apply forallb_forall with (x:=(r,off)) in Saves; [|exact Member].
+    exact (proj1 (saved_slot_spec _ _ _ _ Saves)).
+  - intro F. rewrite F in Link. unfold slot_test in Link. rewrite !andb_true_iff,!Z.leb_le in Link.
+    split; [lia|]. exists d. split; [exact Slot|exact (proj1 (saved_slot_spec _ _ _ _ T))].
 Qed.
 
 Theorem install_image rt rc c f pl im w u rs pre : call_function c = f -> initial w = call_machine c ->

@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AllocatedHome Amd64StaticUsesLines Amd64AuditInterface Amd64AuditWorld Amd64AuditCompiler
   Amd64Compiled Amd64LoopGuard Amd64EmitSetup Amd64Survives Amd64File Located LocatedAllocation Gimso
   SelectRep SelectFile SelectFragment SelectLayout SelectMoves SelectEntry SelectReturn SelectDriver.
-From Backend Require SelectGate SelectSegmentsExample SelectFileExample Fuse.
+From Backend Require SelectGate SelectSegmentsExample SelectFileExample Fuse SelectHomes.
 From Nanofil Require IRNotation.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -106,21 +106,19 @@ Lemma constant_step w u : returns_outside a (call w) -> caller (bounds spec) w -
   segment FileCall.owned FileCall.result a hs ge lo (SelectDriver.cuts outputs md)
     (SelectDriver.rep outputs md (fun c l _ => invariant c l)) (call w) false (returning (objects w)) 12 u.
 Proof.
-  intros Ready (_ & _ & Room & _ & _ & Map) State M.
-  change (limit (initial w) < stack (initial w) - 56 + 16) in Room.
+  intros Ready Caller State M.
   refine (position_segment md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
     (fun _ _ => False) _ _ a (fun _ => True) listed (placed_return _) _ (enter ge _) M State _ _ I _ _).
   - discriminate.
   - refine (scalar_return md (call w) a ge lo rc f st (TAtom "start") (objects w) (-2) u (Const 2) 2 false []
-      _ eq_refl eq_refl eq_refl Ready _ _ _ eq_refl (rt_refl _ _ _)).
+      _ _ eq_refl Ready eq_refl (rt_refl _ _ _)).
     + exists pl. exact (conj plan_ok context_ok).
-    + change (limit (initial w) <= stack (initial w)). lia.
-    + apply all_mapped_spec. intros i H. change (0 <= i < 8) in H. rewrite M.
-      * apply Map. left. change (sp w - 56 <= sp w - 8 + i < sp w + 8). lia.
-      * left. change (limit (initial w) - 16 <= stack (initial w) - 8 + i < stack (initial w) + 8 + 8*0). lia.
-    + apply all_mapped_spec. intros i H. change (0 <= i < 8) in H. rewrite M.
-      * apply Map. left. change (sp w - 56 <= sp w + i < sp w + 8). lia.
-      * left. change (limit (initial w) - 16 <= stack (initial w) + i < stack (initial w) + 8 + 8*0). lia.
+    + assert (Image : exists im, SelectInstall.saved_image rc im = true).
+      { assert (Ok : SelectHomes.checked_image f pl rc = true) by reflexivity.
+        unfold SelectHomes.checked_image in Ok. destruct (SelectHomes.final_image _ _ _) as [im|]; [|discriminate].
+        exists im. now apply andb_true_iff in Ok as [Ok _]. }
+      destruct Image as [im Saved]. refine (SelectHomes.exit_image rc (call w) w (incoming_registers pl) u im
+        _ eq_refl Saved _ eq_refl Caller M); vm_compute; discriminate.
   - intros line _ h pc op before j after _ _ _. exact I.
   - intros j H. unfold SelectDriver.cuts. rewrite gate_items.
     change (((Nat.eqb j 5 || false) || ((Nat.eqb j 12 || false) || false))%bool = false).

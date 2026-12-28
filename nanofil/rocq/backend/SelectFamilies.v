@@ -18,11 +18,6 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-(** The leave instruction takes its address from RBP. Neither the
-    frame size nor the offset of the saved thread pointer matters. *)
-Definition leaf_frame rc :=
-  match rc_saves rc with [] => negb (rc_framed rc) | _ => false end.
-
 (** The prologue may save registers, link a frame and take stack
     arguments. We check its final image against the allocated homes. *)
 Definition entry_ok f pl rc :=
@@ -115,7 +110,7 @@ Definition exit_ok x p := match p, fn_ret (fn x) with
 
 Definition fam_return x := match action x with
   | Terminator _ eb => match eb_jump eb, local_objects (fn x) with
-    | EJumpPlain p, [] => leaf_frame (context x) && exit_ok x p
+    | EJumpPlain p, [] => exit_ok x p
     | _,_ => false end
   | _ => false end.
 
@@ -214,11 +209,6 @@ Definition fam_phi x := match action x with
 
 Definition family x := fam_entry x || fam_return x || fam_flight x || fam_copy x || fam_jump x || fam_branch x || fam_phi x ||
   SelectCompare.fam_compare x || SelectExtend.fam_extend x || fam_silent x.
-
-Lemma leaf_ok rc : leaf_frame rc = true -> rc_framed rc = false /\ rc_saves rc = [].
-Proof.
-  unfold leaf_frame. destruct (rc_saves rc); [rewrite negb_true_iff; auto|discriminate].
-Qed.
 
 (** ## Entering the first block
 
@@ -482,10 +472,10 @@ Proof.
 Qed.
 
 Lemma exit_spec x : fam_return x = true -> exists n eb p, action x = Terminator n eb /\
-  eb_jump eb = EJumpPlain p /\ exit_ok x p = true /\ local_objects (fn x) = [] /\ leaf_frame (context x) = true.
+  eb_jump eb = EJumpPlain p /\ exit_ok x p = true /\ local_objects (fn x) = [].
 Proof.
   unfold fam_return. repeat match goal with |- context [match ?t with _ => _ end] =>
-    destruct t eqn:?; try discriminate end. rewrite andb_true_iff. intros [H K]. do 3 eexists. repeat split; eauto.
+    destruct t eqn:?; try discriminate end. intro H. do 3 eexists. repeat split; eauto.
 Qed.
 
 Lemma exit_jump x r p j q : q = Abi.lower_jump r p j -> exit_ok x q = true ->
@@ -571,31 +561,45 @@ Proof.
     Interior (Impl _ Here)). intros dst last v j Reach [Bad _]. contradiction.
 Qed.
 
+(** Restoring registers adds instructions to the epilogue. None of
+    them calls a function, so none creates a return address. *)
+Lemma exit_lines rc j :
+  numbered (fun pc line => if plan_call os md line then [S pc] else []) j
+    (rframe_pop rc ++ rsuccess rc Plan.Registers) = [].
+Proof.
+  assert (Rest : forall saves k, numbered (fun pc line => if plan_call os md line then [S pc] else []) k
+      (callee_save_restores saves ++ leave_ret) = []).
+  { induction saves as [|[r d] tail IH]; intro k; [reflexivity|apply (IH (S k))]. }
+  unfold rframe_pop. destruct (rc_framed rc); [|apply (Rest _ (S j))].
+  unfold frame_pop,slot_load,with_slot. destruct (slot _ _); apply (Rest _ (S (S (S (S j))))).
+Qed.
+
 (** A terminator can follow any number of erased source locations.
-    The first result move takes those steps before the epilogue runs. *)
+    The return proof skips those locations before the IR finishes. *)
 Theorem return_run : run_family w md os a ge hs fam_return.
 Proof.
   intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Map Phase].
-  destruct (exit_spec x Ok) as (n & eb & q & Act & Jump & Form & Local & Leaf).
+  destruct (exit_spec x Ok) as (n & eb & q & Act & Jump & Form & Local).
   unfold matches in Match. rewrite Act in Match.
   destruct Phase as [fr st pc u Fr Load Seed _|l pc u Control State|l pc u r d Resume _ _].
   - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _).
   - destruct (initial_item c entry (SelectRuntime.ready_file _ _ _ Ready) At)
-      as (ii & pp & rr & world & Machine & (_ & _ & Room & _ & _ & Mapped) & _ & _ & _ & Init & _).
-    destruct (entry_spec _ _ _ Init) as (b0 & bs & im & _ & _ & _ & _ & _ & _ & Nonneg & _ & Words & _).
-    change (limit (initial world) < stack (initial world) - (depth rr + 8 + 16) + 16) in Room.
-    assert (Access : forall d, -8 <= d <= 0 -> accessible S64 (stack (call_machine c) + d) u = true).
-    { intros d D. apply all_mapped_spec. intros k K. change (0 <= k < 8) in K. rewrite Map.
-      - rewrite Machine. apply Mapped. left. change (Amd64AuditWorld.sp world - (depth rr + 8 + 16) <=
-          Amd64AuditWorld.sp world + d + k < Amd64AuditWorld.sp world + 8). lia.
-      - left. rewrite Machine. unfold stack_words in Words. lia. }
-    destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Locals & Callers & _).
+      as (ii & pp & rr & world & Machine & Caller & _ & Y & _ & Init & _).
+    destruct (entry_spec _ _ _ Init) as (b0 & bs & im & _ & _ & _ & _ & _ & _ & Nonneg & Fit & Words & _ & _ & Image & _).
+    pose proof (exit_image rr c world (incoming_registers pp) u im Nonneg Fit Image Words Machine Caller Map) as Area.
+    destruct Control as (Doom & Locals & Callers & _).
+    pose proof Path as (t0 & init0 & first0 & _ & Start0 & Run0).
+    pose proof (outer_active _ _ _ _ _ _ _ _ _ Start0 Run0 Callers) as F. rewrite Fn in F.
+    destruct (item_facts _ _ X) as (_ & _ & P & R & _).
+    destruct (item_facts _ _ Y) as (_ & _ & P' & R' & _).
+    cbn [fn lowered context] in P',R'. rewrite <- F,P in P'. injection P' as <-.
+    rewrite <- F,R in R'. injection R' as <-.
+    destruct l as [[f st locals doom pt] cs m fuel].
     cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at] in Fn,Match,Doom,Locals,Callers.
     subst f doom cs. specialize (Locals Local). subst locals. destruct pt as [|name [pred|]|]; try contradiction.
     destruct Match as (-> & b & pre & post & B & E & Aligned & Prefix & Empty & Point).
     injection Point as -> -> ->.
-    destruct (item_facts _ _ X) as (_ & _ & P & R & _).
     pose proof Aligned as (Name & _ & _ & Body & _ & End & Groups).
     unfold ending in End. rewrite Jump in End. destruct End as [J Tail].
     apply Forall_app in Groups as [_ Groups]. apply intervals_cover in Groups. rewrite Empty in Groups.
@@ -607,25 +611,26 @@ Proof.
     cbn [List.length] in Pos. rewrite Nat.add_succ_r in Pos.
     assert (Here : placed_at (output_lines os) (start os x) (emitted x)).
     { unfold start,emitted. rewrite Act,Jump, <- Name. exact (position_lines _ _ _ _ _ List _ _ _ Pos). }
-    destruct (leaf_ok _ Leaf) as [Frame Saves].
     set (xs := flat_map source post ++ residual b (pre ++ post)) in *.
     pose proof (skip_locations ge lo (fn x) st [] [] (b_label b) xs [] (b_jump b) m fuel Erased) as Skip.
-    rewrite app_nil_r in Skip. specialize (Access 0 ltac:(lia)) as RA. rewrite Z.add_0_r in RA.
+    rewrite app_nil_r in Skip.
     assert (Code : emitted x = rejump_lines (context x) (b_label b) None (EJumpPlain q)).
     { unfold emitted. rewrite Act,Jump, <- Name. destruct (exit_jump _ _ _ _ _ J Form) as [[-> _]|(half & src & -> & _)]; reflexivity. }
     assert (Lines : resumes os md x = [] /\ emitted x <> []).
-    { unfold resumes. rewrite Code. unfold rejump_lines,rpjump_lines,rframe_pop,rsuccess,rleave_ret.
-      destruct (exit_jump _ _ _ _ _ J Form) as [[-> _]|(half & src & -> & _ & _ & Input)]; rewrite Frame,Saves.
-      - split; [reflexivity|discriminate].
+    { unfold resumes. rewrite Code. unfold rejump_lines,rpjump_lines.
+      destruct (exit_jump _ _ _ _ _ J Form) as [[-> _]|(half & src & -> & _ & _ & Input)].
+      - split; [apply exit_lines|intro Bad; apply app_eq_nil in Bad as [_ Bad]; discriminate].
       - destruct src as [v|z|]; [| |discriminate].
         + unfold register_input in Input. destruct (pm_home _ _) eqn:H; try discriminate.
-          destruct half; cbn [rret_value rload class_half]; rewrite (reg_at _ _ _ H); split; [reflexivity|discriminate|reflexivity|discriminate].
+          destruct half; cbn [rret_value rload class_half]; rewrite (reg_at _ _ _ H); split;
+            try discriminate; apply (exit_lines _ (S (start os x))).
         + destruct half; cbn [rret_value rload class_half]; unfold load_const_reg;
-            repeat match goal with |- context [if ?t then _ else _] => destruct t end; split; reflexivity || discriminate. }
+            repeat match goal with |- context [if ?t then _ else _] => destruct t end; split;
+            try discriminate; apply (exit_lines _ (S (start os x))). }
     refine (stop_segment c _ u x X (proj1 Lines) (proj2 Lines) Here Map State _). rewrite Code.
     destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|(half & src & -> & Ret & RetType & Input)].
     + rewrite Void in Skip |- *. exact (void_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u xs
-        (ex_intro _ _ (conj P R)) Frame Saves Outside ltac:(rewrite Machine; lia) (Access (-8) ltac:(lia)) RA Skip).
+        (ex_intro _ _ (conj P R)) Area Outside Skip).
     + rewrite Ret in Path,Skip |- *.
       assert (Live : reached md ge c (at_inst (fn x) st [] (b_label b) [] (JRet src) m fuel)).
       { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
@@ -634,8 +639,7 @@ Proof.
         ltac:(unfold word_input; now rewrite Input) ltac:(intros v d Eq _ Home; subst src; unfold register_input in Input; rewrite Home in Input; discriminate)
         ltac:(intros v ->; now left) State (Typed _ _ Ready Live)) as [z Value].
       exact (scalar_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u src z half xs
-        (ex_intro _ _ (conj P R)) Frame Saves RetType Outside ltac:(rewrite Machine; lia)
-        (Access (-8) ltac:(lia)) RA Value Skip).
+        (ex_intro _ _ (conj P R)) Area RetType Outside Value Skip).
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
 Qed.
 
