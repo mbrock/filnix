@@ -10,6 +10,7 @@
 
 From Stdlib Require Import String ZArith List Bool Ascii Arith.
 From Nanofil Require Import Term Maps.
+From Nanofil Require Validate Transport.
 From Backend Require Import Text Order.
 From Frontend Require Import CAst CAttrs CLex CIeee CParse CCanon CPp
   CTypeAst CTypeTables CTypes CLaunder CLowerState CLowerInit CLowerAsm CLowerBuiltins.
@@ -4590,11 +4591,19 @@ Fixpoint str_list_eqb (a b : list string) : bool :=
   | _, _ => false
   end.
 
+(** An alias can declare a different prototype from its target. If the
+    direct call would fail validation, call through the alias's address
+    just as we do for a call without a matching prototype. *)
 Definition unprototyped_calls (items0 : list term) : list term :=
-  let defs : smap (list string * bool) :=
+  let aliases : smap string :=
+    fold_left (fun m it => match it with
+                 | TApp "alias" [TAtom s; _; TAtom t] => smap_add s t m
+                 | _ => m
+                 end) items0 smap_empty in
+  let defs : smap (list string * bool * term) :=
     fold_left (fun m it =>
                  match it with
-                 | TApp f [TAtom s; _; _; TList ps; _] =>
+                 | TApp f [TAtom s; _; ret; TList ps; _] =>
                      if f == "func" then
                        let ks :=
                          flat_map (fun p =>
@@ -4602,7 +4611,7 @@ Definition unprototyped_calls (items0 : list term) : list term :=
                                      | TApp pf [TAtom k; _] => if pf == "param" then [k] else []
                                      | _ => []
                                      end) ps in
-                       smap_add s (ks, is_variadic_func_term it) m
+                       smap_add s (ks, term_eqb ret (TAtom "data") || is_variadic_func_term it, ret) m
                      else m
                  | _ => m
                  end) items0 smap_empty in
@@ -4619,16 +4628,24 @@ Definition unprototyped_calls (items0 : list term) : list term :=
                     match xs with
                     | [] => (rev ia, k)
                     | TApp cf [res; TApp uf [TAtom sym]; TList args] :: ri =>
-                        if (cf == "call") && (uf == "unproto") then
-                          match smap_find sym defs with
-                          | Some (ks, is_v) =>
+                        let alias := smap_find sym aliases in
+                        let target := match alias with Some t => t | None => sym end in
+                        if (cf == "call") && ((uf == "unproto") ||
+                            ((uf == "global") && match alias with Some _ => true | None => false end)) then
+                          match smap_find target defs with
+                          | Some (ks, is_v, ret) =>
                               let ks1 :=
                                 flat_map (fun ag =>
                                             match ag with
                                             | TApp af [TAtom ak; _] => if af == "arg" then [ak] else []
                                             | _ => []
                                             end) args in
-                              if negb (str_list_eqb ks1 ks) && negb (is_v && str_list_prefix ks ks1) then
+                              let result_ok := match alias, Transport.dcall_result res with
+                                | Some _, Some r => Validate.call_result_ok r ret
+                                | _, _ => true
+                                end in
+                              if negb result_ok ||
+                                 (negb (str_list_eqb ks1 ks) && negb (is_v && str_list_prefix ks ks1)) then
                                 let t := ir_tmp ("unproto" ++ decimal k) in
                                 let i1 := ir_let t "p" (TAtom "copy") [ir_global sym] in
                                 let i2 := ir_call res t args in
@@ -4764,8 +4781,7 @@ Definition c_module_opts (opts : c_lower_opts) (items00 : list c_item) : c_tr c_
                       | TErr err => TErr err
                       | TOk weak =>
                           let funcs2 := weak_linkage weak funcs1 in
-                          let funcs3 := unprototyped_calls funcs2 in
-                          match alias_kinds funcs3 with
+                          match alias_kinds funcs2 with
                           | TErr err => TErr err
                           | TOk funcs4 =>
                               match filc_directives items00 with
@@ -4774,7 +4790,7 @@ Definition c_module_opts (opts : c_lower_opts) (items00 : list c_item) : c_tr c_
                                   match module_asm_symbols dirs funcs4 with
                                   | TErr err => TErr err
                                   | TOk (funcs5, fin) =>
-                                      let funcs := launder_module funcs5 in
+                                      let funcs := launder_module (unprototyped_calls funcs5) in
                                       let def_funcs := func_symbols_of funcs in
                                       let always :=
                                         flat_map (fun s0 =>

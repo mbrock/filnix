@@ -1730,12 +1730,12 @@ Local Lemma refines_module_queries : forall md0 md1,
 Proof.
   intros md0 md1 H.
   repeat split.
-  - intros n. induction H as [|it0 it1 r0 r1 Hit _ IH]; simpl; [reflexivity|].
+  - apply func_sig_ext. intros n. induction H as [|it0 it1 r0 r1 Hit _ [IH A]]; simpl; [auto|].
     destruct it0 as [f0 | | |], it1 as [f1 | | |]; simpl in *;
-      try (inversion Hit; subst; rewrite IH; reflexivity).
+      try (inversion Hit; subst; rewrite IH, A; split; reflexivity).
     pose proof (refines_variadic_func f0 f1 Hit) as Hv.
     destruct Hit as (Hn & Hlk & Hr & Hps & _).
-    rewrite Hn, Hlk, Hr, Hps, Hv, IH. reflexivity.
+    rewrite Hn, Hlk, Hr, Hps, Hv, IH, A. split; reflexivity.
   - intros s. induction H as [|it0 it1 r0 r1 Hit _ IH]; simpl; [reflexivity|].
     destruct it0 as [f0 | | |], it1 as [f1 | | |]; simpl in *;
       try discriminate Hit; try (inversion Hit; subst; rewrite ?IH; reflexivity); exact IH.

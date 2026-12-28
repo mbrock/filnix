@@ -1,0 +1,9 @@
+<block id="b-2026-12-28-alias-calls" kind="finding" actor="T-01a2be02-a1c4-72b6-a068-0fa06b6a7b44" created="2026-12-28T19:30:36Z">
+  <title>A direct call through an alias needs the target signature</title>
+  <about path="nanofil/rocq/theories/core/Validate.v"/>
+  <about path="nanofil/rocq/frontend/CLower.v"/>
+  <tag name="formal"/>
+  <p>A weak alias can declare a pointer parameter even when its target takes an integer. The interpreter followed the alias, but the validator treated the name as external and skipped the signature check. Both validators now check the arguments and result against the target.</p>
+  <p>When the signature disagrees, the C frontend takes the address of the alias and uses the checked indirect call that it already uses for mismatched calls without a prototype. A matching call still names the alias directly.</p>
+  <p>The whole-file model resolves a label defined in the file to the file's definition, so a strong definition in another object that overrides a weak symbol is outside GIMSO's linkage assumption.</p>
+</block>

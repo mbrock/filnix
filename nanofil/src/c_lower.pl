@@ -82,7 +82,7 @@
 :- use_module(library(pairs)).
 :- use_module(library(dcgs)).
 :- use_module(c_types).
-:- use_module(ir, [op_kind/2, narrow_type/3, width_bytes/2, variadic_func/1, asm_fixed_regs/3]).
+:- use_module(ir, [op_kind/2, narrow_type/3, width_bytes/2, variadic_func/1, asm_fixed_regs/3, call_result_ok/4]).
 :- use_module(c_parse, [compound_assignment/2]).
 :- use_module(c_lex, [ident_start/1, ident_char/1, decimal/1]).
 :- use_module(cfg, [inst_def/2]).
@@ -121,10 +121,10 @@ c_module(Items00, module(Funcs), Attributes, Env) :-
     with_used_inlines(Funcs0, Env, Funcs1),
     weak_symbols(Items0, Env, Weak),
     weak_linkage(Weak, Funcs1, Funcs2),
-    unprototyped_calls(Funcs2, Funcs3),
-    alias_kinds(Funcs3, Funcs4),
+    alias_kinds(Funcs2, Funcs3),
     filc_directives(Items00, Directives),
-    module_asm_symbols(Directives, Funcs4, Funcs5, Final),
+    module_asm_symbols(Directives, Funcs3, Funcs4, Final),
+    unprototyped_calls(Funcs4, Funcs5),
     launder_module(Funcs5, Funcs),
     env_defs(Env, Defs),
     findall(S-always_inline, ( gen_assoc(inline_attribute(S0), Defs, always_inline),
@@ -139,20 +139,26 @@ c_module(Items00, module(Funcs), Attributes, Env) :-
 /* unprototyped_calls(+Items0, -Items): a direct call made without a
    prototype in scope (callee unproto(S), from lower_node//3's call)
    whose arguments do not match the parameters of the function the
-   module defines, which only such a call allows (C11 6.5.2.2p6: gmp's
+   module defines (C11 6.5.2.2p6: gmp's
    configure calls `void g(){}` with six arguments), calls through the
    function's address instead, as filcc -O0 does: every argument is
    passed, and the callee reads the parameters it declares, trapping on
    one that was not passed. Any other such call, which ir.pl's validator
    accepts (matching, or past a variadic definition's parameters), is a
-   direct call. A call made with a prototype is never rewritten: a
-   mismatch there is the validator's error. */
+   direct call. An alias can have a different prototype from its target.
+   After module assembly has named all aliases, use the same address
+   call for a mismatch, taking the address of the alias itself. */
 unprototyped_calls(Items0, Items) :-
-    findall(S-(Ks-V), ( member(F, Items0), F = func(S, _, _, Ps, _),
+    findall(S-sig(Ks,V,R), ( member(F, Items0), F = func(S, _, R, Ps, _),
                         findall(K, member(param(K, _), Ps), Ks),
                         ( variadic_func(F) -> V = variadic ; V = fixed ) ), Pairs),
-    list_to_assoc(Pairs, Defs),
+    list_to_assoc(Pairs, Functions),
+    foldl(alias_signature(Functions), Items0, Functions, Defs),
     maplist(unprototyped_item(Defs), Items0, Items).
+
+alias_signature(Functions, alias(S, _, T), Defs0, Defs) :-
+    get_assoc(T, Functions, Sig), !, put_assoc(S, Defs0, alias(Sig), Defs).
+alias_signature(_, _, Defs, Defs).
 
 unprototyped_item(Defs, func(S, L, R, Ps, Bs0), func(S, L, R, Ps, Bs)) :- !,
     foldl(unprototyped_block(Defs), Bs0, Bs, 0, _).
@@ -162,11 +168,13 @@ unprototyped_block(Defs, block(L, Phis, Insts0, J), block(L, Phis, Insts, J), N0
     foldl(unprototyped_inst(Defs), Insts0, Insts1, N0, N),
     append(Insts1, Insts).
 
-unprototyped_inst(Defs, call(Res, unproto(S), Args), Insts, N0, N) :-
-    get_assoc(S, Defs, Ks-V),
+unprototyped_inst(Defs, call(Res, Callee, Args), Insts, N0, N) :-
+    ( Callee = unproto(S) ; Callee = global(S) ),
+    get_assoc(S, Defs, Entry),
+    ( Entry = alias(sig(Ks,V,R)) -> true ; Callee = unproto(S), Entry = sig(Ks,V,R) ),
     findall(K, member(arg(K, _), Args), Ks1),
-    Ks1 \== Ks,
-    \+ ( V == variadic, append(Ks, _, Ks1) ), !,
+    \+ ( ( Ks1 == Ks ; V == variadic, append(Ks, _, Ks1) ),
+         ( Entry = alias(_) -> catch(call_result_ok(S, S, Res, R), nanofil_error(_), fail) ; true ) ), !,
     N is N0 + 1,
     format(atom(T), 'unproto~w', [N0]),
     Insts = [let(tmp(T), p, copy, [global(S)]), call(Res, tmp(T), Args)].
@@ -412,6 +420,7 @@ new_alias(Final, a(Id, L, T), alias(N, L, TN)) :-
 % symbol_refs(+Term)//: the symbols Term references, global(S) and
 % sym(S, Off).
 symbol_refs(global(S)) --> { atom(S) }, !, [S].
+symbol_refs(unproto(S)) --> { atom(S) }, !, [S].
 symbol_refs(sym(S, _)) --> { atom(S) }, !, [S].
 symbol_refs(T) --> { compound(T) }, !, { T =.. [_|As] }, symbol_refs_list(As).
 symbol_refs(T) --> { is_list(T) }, !, symbol_refs_list(T).
@@ -432,6 +441,7 @@ rename_term(Final, context(S0, R), context(S, R)) :- !, final_symbol(Final, S0, 
 rename_term(_, I, I).
 
 rename_refs(Final, global(S0), global(S)) :- atom(S0), !, final_symbol(Final, S0, S).
+rename_refs(Final, unproto(S0), unproto(S)) :- atom(S0), !, final_symbol(Final, S0, S).
 rename_refs(Final, sym(S0, O), sym(S, O)) :- atom(S0), !, final_symbol(Final, S0, S).
 rename_refs(Final, [T0|Ts0], [T|Ts]) :- !, rename_refs(Final, T0, T), rename_refs(Final, Ts0, Ts).
 rename_refs(Final, T0, T) :-
@@ -7289,4 +7299,3 @@ runtime_offset([index(X)|Path], T, Env, Ctx, V0, V) -->
     let(l, mul, [I, const(Size)], D),
     let(l, add, [V0, D], V1),
     runtime_offset(Path, ET, Env, Ctx, V1, V).
-

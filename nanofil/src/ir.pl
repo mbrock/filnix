@@ -420,7 +420,7 @@
 :- module(ir, [class_bits/2, modulus/2, half_modulus/2, op_arity/2,
                op_kind/2, valid_op/1, valid_module/1, repeated_getters/4, func_named/3, module_symbols/2,
                data_named/2, weak_defined/2, weak_declared/2, variadic_named/2, width_bytes/2,
-               op_arg_classes/4, op_result_ok/3,
+               op_arg_classes/4, op_result_ok/3, call_result_ok/4,
                module_mode/2, module_stage/2, addr_class/2, variadic_func/1, setjmp_func/1,
                narrow_type/3, without_locs/2, access_size_align/3,
                jump_target/2, polls_every_cycle/1, temp_defs/3, implicit_flight/1, local_objects/2,
@@ -2504,7 +2504,10 @@ valid_inst(Ctx, call(Res, global(Callee), Args)) :-
     Ctx = ctx(M, Fn, _, _, _, _, Mode),
     not_init_entry(M, Fn, Callee),
     findall(K, member(arg(K, _), Args), ArgClasses),
-    (   func_named(M, Callee, CalleeFunc),
+    (   ( func_named(M, Callee, CalleeFunc) -> true
+        ; M = symbols(Index), get_assoc(alias(Callee), Index, alias(_, _, Target)),
+          func_named(M, Target, CalleeFunc)
+        ),
         CalleeFunc = func(_, _, CalleeRet, Params, _)
     ->  findall(K, member(param(K, _), Params), ParamClasses),
         (   ( ParamClasses == ArgClasses
@@ -2542,9 +2545,11 @@ store_value_class(b, w).
 store_value_class(h, w).
 store_value_class(K, K) :- any_class(K).
 
-% call_result_ok(+Fn, +Callee, +Res, +CalleeRet): the call site reads the
-% result the way the callee returns it.
-% A data function's words are read as the call site reads them.
+%! call_result_ok(+Fn, +Callee, +Res, +CalleeRet) is semidet.
+%
+%  The call site reads the result the way the callee returns it.
+%  A mismatch raises nanofil_error/1. A data function lets the caller
+%  choose how to read its words.
 call_result_ok(_, _, _, data) :- !.
 call_result_ok(_, _, void, _).
 call_result_ok(Fn, Callee, tuple(Tos), Ret) :-

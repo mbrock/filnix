@@ -892,15 +892,16 @@ Qed.
 
 Local Lemma module_queries md n :
   let out := hoist_checks_module md in
-  func_sig n out = func_sig n md /\ init_entry_named out n = init_entry_named md n /\
+  (direct_sig n out = direct_sig n md /\ find_alias n out = find_alias n md) /\
+  init_entry_named out n = init_entry_named md n /\
   first_func_linkage n out = first_func_linkage n md /\ first_data_linkage n out = first_data_linkage n md.
 Proof.
   unfold hoist_checks_module,init_entry_named. induction md as [|it md IH]; [repeat split|].
-  destruct IH as (Sig & Init & F & D). destruct it as [f| | |];
-    cbn [map hoist_checks_item func_sig existsb first_func_linkage first_data_linkage].
+  destruct IH as ([Sig Alias] & Init & F & D). destruct it as [f| | |];
+    cbn [map hoist_checks_item direct_sig find_alias existsb first_func_linkage first_data_linkage].
   1: { destruct (public_function f) as (N & K & P0 & R & Va & _).
-    rewrite N,K,P0,R,Va,Sig,Init,F,D. repeat split. }
-  all: rewrite ?Sig,?Init,?F,?D; repeat split.
+    rewrite N,K,P0,R,Va,Sig,Alias,Init,F,D. repeat split. }
+  all: rewrite ?Sig,?Alias,?Init,?F,?D; repeat split.
 Qed.
 
 Local Lemma local_global_same md n : local_global (hoist_checks_module md) n = local_global md n.
@@ -1083,7 +1084,7 @@ Proof.
       { induction ins as [|i ins IH]; intros j V0; [reflexivity|]. apply andb_true_iff in V0 as [Vi Rest].
         apply andb_true_iff. split; [|now apply IH].
         pose proof (PizlonateEvidenceProof.valid_inst_mono _ _ _ _ i
-          (fun n => proj1 (module_queries md n)) (fun n => proj1 (proj2 (module_queries md n))) Ext Vi) as VT.
+          (func_sig_ext _ _ (fun n => proj1 (module_queries md n))) (fun n => proj1 (proj2 (module_queries md n))) Ext Vi) as VT.
         change (valid_inst (hoist_checks_module md) (temp_defs out) (edit_inst sites (b_label b) j i) = true).
         destruct (edit_cases sites (b_label b) j i) as [->|(q & lo & hi & r & al & p & gn & -> & F & ->)];
           [exact VT|]. destruct (proj2 (proj2 Plan) _ _ _ F) as (c & gd & _ & _ & Gd & <- & _).

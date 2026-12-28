@@ -521,20 +521,42 @@ Definition term_sig (t : term) : option sig :=
   | _ => None
   end.
 
-(** Given a function name n and a module md, [func_sig] returns the [sig]
+(** Given a function name n and a module md, [direct_sig] returns the [sig]
     of the first function named n in md, whether that function belongs to
     the [[core-subset|core subset]] or sits outside it. *)
-Fixpoint func_sig (n : name) (md : module) : option sig :=
+Fixpoint direct_sig (n : name) (md : module) : option sig :=
   match md with
   | [] => None
   | IFunc f :: rest =>
       if name_eqb (fn_name f) n
       then Some (mkSig (fn_linkage f) (map (fun p => eclass (fst p)) (fn_params f))
                        (eret (fn_ret f)) (variadic_func f))
-      else func_sig n rest
-  | IOutside f t :: rest => if name_eqb f n then term_sig t else func_sig n rest
-  | _ :: rest => func_sig n rest
+      else direct_sig n rest
+  | IOutside f t :: rest => if name_eqb f n then term_sig t else direct_sig n rest
+  | _ :: rest => direct_sig n rest
   end.
+
+(** A direct call through an alias must pass the arguments that the
+    target expects. Like [find_fn], we follow one alias and search the
+    whole module again, since the target may precede the alias. *)
+Definition func_sig (n : name) (md : module) : option sig :=
+  match direct_sig n md with
+  | Some s => Some s
+  | None => match find_alias n md with
+            | Some t => direct_sig t md
+            | None => None
+            end
+  end.
+
+(** A pass can change function bodies without changing what a caller
+    must supply. It must preserve both signatures and alias targets. *)
+Lemma func_sig_ext md md' :
+  (forall n, direct_sig n md = direct_sig n md' /\ find_alias n md = find_alias n md') ->
+  forall n, func_sig n md = func_sig n md'.
+Proof.
+  intros H n. unfold func_sig. rewrite (proj1 (H n)), (proj2 (H n)).
+  destruct (direct_sig n md'), (find_alias n md'); try reflexivity. apply H.
+Qed.
 
 (** Given a raw term t, [float_atom] returns `true` when t is the atom of
     a single, double, or extended floating-point [[class]]. *)

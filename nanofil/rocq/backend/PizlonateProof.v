@@ -1751,19 +1751,19 @@ Qed.
     public properties in both modules. *)
 Local Lemma module_queries : forall filc drop us md,
   Forall2 (item_layout filc drop) us md -> forall n,
-  func_sig n md = func_sig n (uskel_module us) /\
+  (direct_sig n md = direct_sig n (uskel_module us) /\ find_alias n md = find_alias n (uskel_module us)) /\
   init_entry_named md n = init_entry_named (uskel_module us) n /\
   first_func_linkage n md = first_func_linkage n (uskel_module us) /\
   first_data_linkage n md = first_data_linkage n (uskel_module us).
 Proof.
   intros filc drop us md Rel n. induction Rel as [|u it us md One Rel IH]; [repeat split|].
-  destruct IH as (Sig & Init & F & D). unfold init_entry_named in Init |- *.
-  destruct One as [uf f L|g lk a its|g lk tg]; cbn [uskel_module map uskel_item func_sig existsb
+  destruct IH as ([Sig Alias] & Init & F & D). unfold init_entry_named in Init |- *.
+  destruct One as [uf f L|g lk a its|g lk tg]; cbn [uskel_module map uskel_item direct_sig find_alias existsb
     first_func_linkage first_data_linkage uskel_func fn_name fn_ret fn_linkage fn_params]; fold (uskel_module us).
   - rewrite (same_name _ _ _ _ L),(same_linkage _ _ _ _ L),(same_params _ _ _ _ L),(same_ret _ _ _ _ L),
-      (layout_va _ _ _ _ L),Sig,Init,F,D. repeat split.
-  - rewrite Sig,Init,F,D. repeat split.
-  - rewrite Sig,Init,F,D. repeat split.
+      (layout_va _ _ _ _ L),Sig,Alias,Init,F,D. repeat split.
+  - rewrite Sig,Alias,Init,F,D. repeat split.
+  - rewrite Sig,Alias,Init,F,D. repeat split.
 Qed.
 
 (** The name checker inserts the same symbols into its set in the same order. *)
@@ -1858,7 +1858,7 @@ Proof.
     | IAlias n lk tg => valid_alias md n lk tg = true
     | IOutside _ _ => False end).
   { intros u it One Good. destruct One as [uf f L|n lk a its|n lk tg].
-    - eapply function_validity; [exact L|intro; apply Q|intro; apply Q|exact Good].
+    - eapply function_validity; [exact L|apply func_sig_ext; intro; apply Q|intro; apply Q|exact Good].
     - rewrite (module_data _ _ _ _ Rel); exact Good.
     - rewrite (module_alias _ _ _ _ Rel); exact Good. }
   assert (All : forall it, In it md ->

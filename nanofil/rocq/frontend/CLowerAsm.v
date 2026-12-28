@@ -321,7 +321,7 @@ Definition ir_item_symbol (it : term) : option term :=
 
 Fixpoint collect_symbol_refs (t : term) (acc : list term) : list term :=
   match t with
-  | TApp f [TAtom s] => if f == "global" then TAtom s :: acc else acc
+  | TApp f [TAtom s] => if (f == "global") || (f == "unproto") then TAtom s :: acc else acc
   | TApp f [TAtom s; _] => if f == "sym" then TAtom s :: acc else acc
   | TApp _ args => fold_left (fun a x => collect_symbol_refs x a) args acc
   | TList xs => fold_left (fun a x => collect_symbol_refs x a) xs acc
@@ -376,7 +376,7 @@ Definition final_symbol (fin : nmap string) (s0 : term) : string :=
 Fixpoint rename_refs_term (fin : nmap string) (t : term) : term :=
   match t with
   | TApp f [TAtom s] =>
-      if f == "global" then ir_global (final_symbol fin (TAtom s))
+      if (f == "global") || (f == "unproto") then TApp f [TAtom (final_symbol fin (TAtom s))]
       else TApp f [TAtom s]
   | TApp f [TAtom s; o] =>
       if f == "sym" then TApp "sym" [TAtom (final_symbol fin (TAtom s)); o]
