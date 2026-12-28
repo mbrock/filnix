@@ -1,0 +1,21 @@
+From Nanofil Require Import Syntax.
+From Backend Require Import LocatedAllocation Amd64AuditDecode.
+
+(* Extract a decision for the actual Prop. Only the implication needs
+   computation once the instruction pattern has been resolved. *)
+Definition retains (reads : nmap unit) (i : inst) :
+  {retained_reads reads i} + {~ retained_reads reads i}.
+Proof.
+  unfold retained_reads.
+  repeat match goal with
+  | |- sumbool True _ => left; exact I
+  | |- sumbool False _ => right; exact (fun p => p)
+  | |- sumbool (match ?x with _ => _ end) _ => destruct x
+  | |- sumbool (?a = false -> ?b = nil) _ => destruct a, b; intuition discriminate
+  end.
+Defined.
+
+Set Extraction Output Directory "extraction".
+Extraction "nanofil_backend.ml" decode_module plain_function plain_block plain_inst
+  plain_value variadic_func retains Fuse.fused_blocks auxiliary_reads
+  module_code_allocated audit_decode fixed_name.
