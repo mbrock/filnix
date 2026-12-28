@@ -4468,6 +4468,32 @@ in
     ];
   }
 
+  {
+    fprintd = for pkgs.fprintd [
+      # Its meson runs gdbus-codegen, which a cross build needs from the
+      # build machine's GLib. Its error quark goes through g_once_init_leave,
+      # whose Fil-C version also compiles a pointer branch: a 32-bit GQuark
+      # cast to a pointer is an error there, a gsize one is not.
+      (use (old: {
+        nativeBuildInputs = old.nativeBuildInputs ++ [ (pkgs.lib.getDev final.buildPackages.glib) ];
+        postPatch = (old.postPatch or "") + ''
+          substituteInPlace src/manager.c \
+            --replace-fail 'g_once_init_leave (&quark, domain);' 'g_once_init_leave (&quark, (gsize) domain);'
+        '';
+      }))
+    ];
+    # Its virtual-image identify test passes, but takes over the default
+    # 30 s under Fil-C
+    libfprint = for pkgs.libfprint [
+      (use (old: {
+        mesonCheckFlags = (old.mesonCheckFlags or [ ]) ++ [
+          "--timeout-multiplier"
+          "5"
+        ];
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
