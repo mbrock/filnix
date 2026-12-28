@@ -1974,6 +1974,18 @@ in
 
   (for pkgs.cryptsetup [
     (patch ./patches/cryptsetup-safe-alloc-mlock.patch)
+    # cryptsetup aligns its I/O buffers to what the filesystem recommends
+    # for direct I/O, which ZFS reports as its record size (1 MiB), and
+    # Fil-C's allocator refuses alignments over 256 KiB: luksFormat and wipe
+    # trapped on a file on ZFS. Any power of two at least the device's
+    # block size will do.
+    (use (o: {
+      postPatch = (o.postPatch or "") + ''
+        substituteInPlace lib/utils_device.c --replace-fail \
+          'return (size_t)alignment;' \
+          'return (size_t)(alignment > 262144 ? 262144 : alignment);'
+      '';
+    }))
   ])
 
   # mariadb-connector-c and libmysqlclient are aliases of the 3.3 series.
