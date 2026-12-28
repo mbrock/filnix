@@ -264,7 +264,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocatedMemory DroppedLimit LocatedGhost SelectTerms SelectProcedure Gimso SelectHeap SelectFootprint SelectRep SelectStack LocatedSlots LocatedCoverage \
   LocatedFloat LocatedResult LocatedBindings LocatedTyped LocatedSelectExample \
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
-  SelectFailures SelectTotal SelectNames SelectRuntime SelectRuntimePoll \
+  SelectFailures SelectTotal SelectNames SelectRuntime SelectRuntimePoll SelectPollExample \
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectInstall SelectCall SelectGate \
   SelectDriver SelectTyped SelectDriverExample SelectRetained SelectInv SelectFamilies SelectWindows SelectBranch SelectOperands \
   SelectLet SelectCompare SelectExtend SelectGoto

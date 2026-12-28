@@ -1127,6 +1127,7 @@ SelectRuntime.v
 SelectRep.v
 SelectStack.v
 SelectRuntimePoll.v
+SelectPollExample.v
 SelectOutside.v
 LocatedSlots.v
 LocatedMemory.v
