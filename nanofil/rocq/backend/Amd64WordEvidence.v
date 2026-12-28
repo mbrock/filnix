@@ -11,7 +11,7 @@ From Nanofil Require Dominance.
 From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness Amd64WordSubset
   Amd64Machine Amd64AuditState Amd64AuditFacts Amd64AuditClaims Amd64AuditAccess
-  Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64Patch Amd64ReusedEvidence Amd64ProofMaps Amd64Checks.
+  Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64ReusedEvidence Amd64ProofMaps Amd64Checks.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -164,7 +164,7 @@ Inductive word_rule f p root addr cs : finst -> Prop :=
     (a = ATouch (at_pointer p) \/ word_data f p addr (add_span root addr n r al cs) a) ->
     word_rule f p root addr cs (FFused (Check 0 n r al) a)
 | UseData a :
-    word_data f p addr cs a ->
+    word_data f p addr cs a -> -2147483648 <= Fuse.access_offset a <= 2147483647 ->
     word_rule f p root addr cs (FReused a).
 
 Fixpoint word_rules f p root addr cs ins out : Prop :=
@@ -198,6 +198,22 @@ Proof.
   - constructor; [|exact Allowed]. exact (scalar_store _ _ _ _ _ _ Valid Fn Block Inst).
 Qed.
 
+(** A reused access becomes a displacement in an LEA
+    or an immediate in an addition. Fusion checks the
+    signed encoding for both choices. *)
+Lemma reuse_displacement single pr p i rest q x off need v a :
+  supported_inst p i -> Validate.raw_access i = Some (q,x,off,need) ->
+  Fuse.proven_access Fuse.Heap i q (AtValue v) = Some a ->
+  Fuse.fused_step single pr i rest = Some (FReused a,false) ->
+  -2147483648 <= Fuse.access_offset a <= 2147483647.
+Proof.
+  intros Sub Raw Access Step. destruct Sub; try discriminate Raw.
+  all: injection Raw as <- <- <- <-; cbn [Fuse.proven_access] in Access;
+    rewrite name_eqb_refl in Access; injection Access as <-.
+  - apply fuse_reused_load in Step. exact (proj2 Step).
+  - apply fuse_reused_store in Step. exact (proj2 Step).
+Qed.
+
 Lemma reuse_rule md f p b s i rest live tail after pr q x off need v a root addr cs :
   valid md = Some true -> In (IFunc f) md -> supported_function p f ->
   In b (fn_blocks f) -> In i (b_insts b) ->
@@ -206,10 +222,11 @@ Lemma reuse_rule md f p b s i rest live tail after pr q x off need v a root addr
   Validate.raw_access i = Some (q,x,off,need) ->
   proof_operand (single_table f) (before_inst i pr) q = Some v ->
   Fuse.proven_access Fuse.Heap i q (AtValue v) = Some a ->
+  -2147483648 <= Fuse.access_offset a <= 2147483647 ->
   tail = rest /\ word_rule f p root addr cs (FReused a) /\
     incl (word_spans root addr after) cs.
 Proof.
-  intros Valid Fn Sub Block Inst Sources Agree Have Step Raw Selected Access.
+  intros Valid Fn Sub Block Inst Sources Agree Have Step Raw Selected Access Range.
   rewrite checked_inst_rest_generic in Step by exact (raw_access_not_special _ _ Raw).
   destruct (generic_rest_shape _ _ _ _ _ _ Step) as (Tail & Next & Lookup).
   destruct (Lookup _ _ _ _ Raw) as (fa & Found & Test).
@@ -219,7 +236,7 @@ Proof.
   destruct (Words _ Here) as [Ptr Lo].
   rewrite <- (operand_agrees _ _ _ _ _ _ _ Sources Agree Found Selected), Ptr in Access.
   split; [exact Tail|]. split.
-  - constructor. eapply word_operand; [exact Valid|exact Fn|exact Sub|exact Block|exact Inst|
+  - constructor; [|exact Range]. eapply word_operand; [exact Valid|exact Fn|exact Sub|exact Block|exact Inst|
       exact Raw|exact Access|].
     apply (spans_allow_more _ _ _ _ _ _ Have).
     destruct Test as [Direct|Hull].
@@ -296,9 +313,11 @@ Proof.
   pose proof (Part _ (or_introl eq_refl)) as Inst.
   destruct (Validate.raw_access i) as [[[[q x] off] need]|] eqn:Raw.
   - destruct (emitted_operand _ _ _ _ _ _ _ _ _ _ Raw Run)
-      as (v & a & Found & Access & _ & Next).
+      as (v & a & Found & Access & Selected & Next).
+    pose proof (reuse_displacement _ _ _ _ _ _ _ _ _ _ _
+      (supported_member _ _ _ _ Sub Block Inst) Raw Access Selected) as Range.
     destruct (reuse_rule _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      Valid Fn Sub Block Inst Sources Agree Have Step Raw Found Access) as (-> & Rule & Keep).
+      Valid Fn Sub Block Inst Sources Agree Have Step Raw Found Access Range) as (-> & Rule & Keep).
     exists (FReused a). split; [exact Rule|]. split; [exact Keep|].
     destruct (Amd64ProofPrefix.raw_shape _ _ _ _ _ [] Raw) as [_ [Same _]].
     now rewrite Same.

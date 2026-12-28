@@ -20,6 +20,20 @@ Local Open Scope Z_scope.
     end of another. It translates these ranges to offsets from the
     pointer named by the access. *)
 
+(** If the validator can compute a distance from an operand
+    to itself, the two offsets cancel. *)
+Lemma self_distance once p :
+  pointer_distance once (Tmp p) (Tmp p) = None \/
+  pointer_distance once (Tmp p) (Tmp p) = Some 0.
+Proof.
+  unfold pointer_distance, guard_chain, exact_base, once_has.
+  generalize 63%nat. intro fuel.
+  cbn [guard_chain_go first_some].
+  destruct (lookup p once) as [d|] eqn:Def.
+  - right. cbn [Z.eqb andb]. unfold name_eqb. now rewrite term_eqb_refl.
+  - now left.
+Qed.
+
 (** Each translated range comes from a live pointer with a known
     distance from the pointer that the compiler will reload. *)
 Definition translated_spans p live once :=

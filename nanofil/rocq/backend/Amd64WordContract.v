@@ -12,8 +12,8 @@ From Nanofil Require Dominance.
 From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness Amd64WordSubset
   Amd64Machine Amd64AuditState Amd64AuditFacts Amd64AuditClaims Amd64AuditAccess
-  Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64Patch Amd64ReusedEvidence Amd64ProofMaps Amd64Checks
-  Asm Layout EmitInst Emit Amd64Survives Amd64AllocatedCollision Amd64WordEvidence Amd64WriteKinds
+  Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64ReusedEvidence Amd64ProofMaps Amd64Checks
+  Asm Layout EmitInst Emit Amd64Survives Amd64AllocatedCollision Amd64WordEvidence
   Amd64WordSelection Amd64EmitPools Amd64EmitFrame Amd64EmitEdges Amd64AllocatedState.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -167,7 +167,7 @@ Lemma word_operands f p root addr cs fi :
   word_rule f p root addr cs fi ->
   In p (finst_uses fi) /\ Forall (scalar f) (map fst (finst_defs fi)).
 Proof.
-  intro Rule. destruct Rule as [n r al a Size Zero [Touch|Data]|a Data].
+  intro Rule. destruct Rule as [n r al a Size Zero [Touch|Data]|a Data Range].
   - subst a. split; [now left|constructor].
   - destruct Data as [d off Def Allow|v off Val Allow].
     + split; [now left|]. constructor; [exact Def|constructor].

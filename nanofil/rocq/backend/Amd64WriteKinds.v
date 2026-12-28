@@ -16,28 +16,12 @@ From Backend Require Import Asm Plan Fuse FrameSlots Abi Layout EmitInst Emit Re
   EmitObject Amd64Machine Amd64Word Amd64AuditWorld Amd64AuditInterface Amd64AuditOperand
   Amd64AllocatedChoice Amd64TwinLayout Amd64WriteChecks Amd64WriteFuse Amd64WritePlan
   Amd64WriteBlocks Amd64WriteNumbers Amd64WriteClasses
-  Amd64WriteLayout Amd64TwinBody Amd64EmitReuse Amd64TwinCode.
+  Amd64WriteLayout Amd64TwinBody Amd64EmitReuse Amd64TwinCode Amd64EmitKinds.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-
-Lemma kinds_equal a b : kind_eqb a b = true -> a = b.
-Proof.
-  destruct a as [n w al], b as [m v av]. unfold kind_eqb.
-  cbn [ck_size ck_write ck_align]. rewrite !andb_true_iff, !Z.eqb_eq.
-  intros [[Size Write] Align]. subst. now destruct w,v.
-Qed.
-
-Lemma kinds_inserted k x ks : In k (kind_insert x ks) <-> k = x \/ In k ks.
-Proof.
-  induction ks as [|y ys IH].
-  - cbn [kind_insert In]. intuition congruence.
-  - cbn [kind_insert]. destruct (kind_eqb x y) eqn:Same.
-    + apply kinds_equal in Same. subst y. cbn [In]. intuition congruence.
-    + destruct (kind_leb x y); cbn [In]; [|rewrite IH]; intuition congruence.
-Qed.
 
 Fixpoint later_kinds steps acc :=
   match steps with

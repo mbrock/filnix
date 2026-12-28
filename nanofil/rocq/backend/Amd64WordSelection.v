@@ -10,8 +10,8 @@ From Nanofil Require Dominance.
 From Backend Require Import Plan Abi Regs RegsProof Amd64ProofSources Amd64ProofPrefix
   Amd64Lowering Amd64AllocatedClasses Amd64EmitAllocation Amd64EmitLiveness Amd64WordSubset
   Amd64Machine Amd64AuditState Amd64AuditFacts Amd64AuditClaims Amd64AuditAccess
-  Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64Patch Amd64ReusedEvidence Amd64ProofMaps Amd64Checks
-  Layout EmitInst Emit Amd64Survives Amd64AllocatedCollision Amd64WordEvidence Amd64WriteKinds.
+  Amd64AuditWriteAccess Amd64NativeReusePolicy Amd64ReusedEvidence Amd64ProofMaps Amd64Checks
+  Layout EmitInst Emit Amd64Survives Amd64AllocatedCollision Amd64WordEvidence Amd64EmitKinds.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -192,41 +192,6 @@ Qed.
     kind of check. Each test in a selected block has a
     matching handler even when the same kind occurs in
     another block. *)
-
-Definition record_kind ks pi :=
-  match inst_check_kind pi with Some k => kind_insert k ks | None => ks end.
-
-Lemma instruction_kinds k pis acc :
-  In k (fold_left record_kind pis acc) <->
-  In k acc \/ exists pi, In pi pis /\ inst_check_kind pi = Some k.
-Proof.
-  revert acc. induction pis as [|pi rest IH]; intro acc.
-  - cbn [fold_left In]. split; [now left|intros [H|[x [[] _]]]; exact H].
-  - cbn [fold_left]. rewrite IH.
-    assert (Step : In k (record_kind acc pi) <-> In k acc \/ inst_check_kind pi = Some k).
-    { unfold record_kind. destruct (inst_check_kind pi); [rewrite kinds_inserted|]; intuition congruence. }
-    rewrite Step. split.
-    + intros [[Old|Hit]|[x [More Hit]]]; [now left| |].
-      * right. exists pi. split; [now left|exact Hit].
-      * right. exists x. split; [now right|exact Hit].
-    + intros [Old|[x [[<-|More] Hit]]]; [left; now left|left; now right|].
-      right. exists x. now split.
-Qed.
-
-Lemma plan_handler bs b pi k :
-  In b bs -> In pi (pb_insts b) -> inst_check_kind pi = Some k ->
-  In k (access_check_kinds bs).
-Proof.
-  intros Member Site Kind. unfold access_check_kinds.
-  change (In k (fold_left (fun ks b => fold_left record_kind (pb_insts b) ks) bs [])).
-  enough (forall acc, In k acc \/ In b bs ->
-    In k (fold_left (fun ks b => fold_left record_kind (pb_insts b) ks) bs acc)) by auto.
-  clear Member. induction bs as [|head rest IH]; intros acc Here.
-  - destruct Here as [Old|[]]. exact Old.
-  - cbn [fold_left]. apply IH. destruct Here as [Old|[<-|Later]]; [| |now right].
-    + left. apply instruction_kinds. now left.
-    + left. apply instruction_kinds. right. exists pi. now split.
-Qed.
 
 Lemma selected_handler md f p pl b eb i q k :
   selected_block md f p pl b eb ->

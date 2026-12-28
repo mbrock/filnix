@@ -12,7 +12,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
 From Nanofil Require Import IRNotation.
-From Backend Require Import Amd64Patch.
+From Backend Require Import Amd64Patch Amd64ReusedEvidence.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.

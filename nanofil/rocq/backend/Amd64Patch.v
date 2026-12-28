@@ -12,6 +12,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
 From Nanofil Require Import IRNotation.
+From Backend Require Import Amd64ReusedEvidence.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -71,18 +72,6 @@ Proof. vm_compute. repeat split. Qed.
 
 Definition inside n f :=
   0 <= field_off f /\ field_off f + width_bytes (field_width (field_kind f)) <= n.
-
-Lemma self_distance once p :
-  pointer_distance once (Tmp p) (Tmp p) = None \/
-  pointer_distance once (Tmp p) (Tmp p) = Some 0.
-Proof.
-  unfold pointer_distance, guard_chain, exact_base, once_has.
-  generalize 63%nat. intro fuel.
-  cbn [guard_chain_go first_some].
-  destruct (lookup p once) as [d|] eqn:Def.
-  - right. cbn [Z.eqb andb]. unfold name_eqb. now rewrite term_eqb_refl.
-  - now left.
-Qed.
 
 Definition authority n := mkFact (TAtom "span") (Tmp (TAtom "p")) 0 n Write 1.
 
