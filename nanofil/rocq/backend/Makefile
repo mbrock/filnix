@@ -239,7 +239,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64RelayTrips Amd64RelayFault Amd64RelayDenied Amd64RelayLowering Amd64CountedFuel \
   Amd64RelayBaseline Amd64RelayReference Amd64RelayEndToEnd Amd64RelayPreservation \
   Amd64RelayExample Amd64EmitAllocation Amd64EmitLiveness Amd64EmitExpand \
-  Amd64WordSubset \
+  Amd64EmitScope Amd64EmitHistory Amd64EmitPast Amd64EmitTest Amd64WordSubset \
   Amd64WordEvidence Amd64WordSelection Amd64EmitEdges Amd64EmitPools Amd64EmitFrame \
   Amd64WordContract Amd64EmitBudget Amd64WordBudget Amd64AuditArrival Amd64EmitArrival \
   Amd64EmitStack Amd64EmitHomes Amd64WordState Amd64EmitKinds Amd64WordAddress \
@@ -254,7 +254,7 @@ REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveS
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
   RegsCandidates RegsIntervalPoints RegsIntervalScan RegsColorCheck RegsIntervalBody \
   RegsIntervalEdges RegsIntervalBlock RegsIntervals RegsIntervalsCheck \
-  RegsValidatorComplete RegsSupply Amd64EmitScope Amd64EmitReads Amd64EmitSupply \
+  RegsValidatorComplete RegsSupply Amd64EmitReads Amd64EmitSupply \
   Amd64WordReads Amd64WordAllocation OrderLaws OrderNames OrderOperations LivenessNames \
   LivenessTotal Amd64EmitStorage Amd64WordPlan Amd64WordNames Amd64WordLocal \
   Amd64WordEncoding Amd64WordFusion Amd64WordTotal Amd64WordDecide Amd64WordTotalExamples \

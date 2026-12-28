@@ -1010,6 +1010,10 @@ Amd64RelayExample.v
 Amd64EmitAllocation.v
 Amd64EmitLiveness.v
 Amd64EmitExpand.v
+Amd64EmitScope.v
+Amd64EmitHistory.v
+Amd64EmitPast.v
+Amd64EmitTest.v
 Amd64WordSubset.v
 Amd64WordEvidence.v
 Amd64WordSelection.v
@@ -1054,7 +1058,6 @@ Amd64WordRecognize.v
 Amd64WordProduce.v
 Amd64WordExamples.v
 Amd64WordModule.v
-Amd64EmitScope.v
 Amd64EmitReads.v
 Amd64EmitSupply.v
 Amd64WordReads.v
