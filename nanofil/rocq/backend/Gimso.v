@@ -25,7 +25,7 @@ From Backend Require Abi Regs Amd64Compiled Amd64AuditCompiler.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require Validate.
 From Backend Require Import Located LocatedAllocation.
-From Backend Require LocatedCoverage.
+From Backend Require LocatedCoverage SelectTotal SelectNames.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -323,3 +323,19 @@ Proof.
 Qed.
 
 End Gimso.
+
+(** Validation alone cannot guarantee that the backend accepts each
+    instruction or gives distinct labels to distinct blocks. These
+    two checks decide whether the backend produces a file with unique
+    symbolic labels, independently of the selection proof. *)
+Theorem backend_completeness : forall program,
+  validated program ->
+  ((exists assembly, compiles_to_amd64 program assembly) <->
+   SelectTotal.backend_ready program = true /\ SelectNames.names_apart program = true).
+Proof.
+  intros program Valid. rewrite (SelectNames.ready_file program Valid). split.
+  - intros (assembly & outputs & Built & Lines & Unique). subst assembly.
+    exists outputs. now split.
+  - intros (outputs & Built & Unique). exists (Amd64AuditCompiler.output_lines outputs), outputs.
+    repeat split; assumption.
+Qed.
