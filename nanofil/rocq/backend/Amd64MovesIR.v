@@ -202,11 +202,11 @@ Proof.
 Qed.
 
 Theorem successful_moves n s d ms memory p memory' result :
-  valid (move_module n s d ms) = Some true -> span_allowed memory p n ->
+  move_bounds n s d ms -> span_allowed memory p n ->
   (move_run n s d ms memory p memory' result <->
     memory' = moved_memory (ptr_addr p) memory (moves s d ms) /\ result = RetVoid).
 Proof.
-  intros Valid Allowed. apply moves_valid_iff in Valid.
+  intros Valid Allowed. destruct Valid as [_ Valid].
   pose proof (allowed_bounds _ _ _ Allowed) as Limits.
   pose proof (Forall_inv Valid) as Fit. pose proof (Forall_inv_tail Valid) as Rest.
   set (ge := move_env n s d ms). set (f := move_function n s d ms).

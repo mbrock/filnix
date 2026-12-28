@@ -129,9 +129,8 @@ two derivations):
 - Functions with setjmp share nothing.
 
 **Why sharing is sound.** Take D derived from root R. The validator
-requires a definition that dominates each reachable use. It allows
-a temporary to have several definitions. The sharing rule separately
-requires one definition of each name on the chain from D to R.
+requires one definition per temporary, and that definition must
+dominate each reachable use. The sharing rule checks uniqueness again.
 Together these facts imply that R's definition dominates D's. Then whenever D is
 live, the last execution of R's definition is the one D was derived
 from: a path from D's definition to a use of D that ran R's definition
@@ -152,7 +151,7 @@ checker if a producer got it wrong:
 | Hazard | Rule | Fixture |
 |---|---|---|
 | The root's entry reused while a derived pointer is live | the root's interval covers its derived pointers' | `dead_root` (checker), `lowers.ir` `dead_root` (native) |
-| The root, or the derived pointer, defined more than once | one definition each | `redefined_root` (checker), `lowers.ir` `redefined_root` (native) |
+| The root, or the derived pointer, defined more than once | one definition each | `redefined_root` (direct checker test on invalid IR) |
 | A phi whose root is defined after it in its loop | strict dominance from another block | `loop_phi_inner_root` |
 | setjmp: longjmp restores `lowers[]` behind the analysis | no sharing in setjmp functions; the checker requires one entry per name there | `setjmp` |
 | A write at a call's return while a derived pointer is live (e.g. an exception-capable call's result pooled into the root's entry) | intervals are closed, so a result never shares with a live operand | `call_result_overwrites` |
@@ -239,8 +238,9 @@ Fail-first evidence (each planted, seen to fail, restored):
   is live ... but its lowers[] entry does not hold its lower"); with
   the checker also disabled, the native run traps instead of printing
   `dead root = 111`.
-- Producer, multiply-defined donors accepted: the checker rejects
-  `redefined_root`; with the checker disabled the native run traps.
+- The checker rejects `redefined_root` even when the test bypasses
+  IR validation. The native `chain_root` case keeps a flight live
+  across collection through two derivations from the original root.
 - Checker, calls write nothing: `other_entry` and
   `call_result_overwrites` flip. Checker, no setjmp rule: `setjmp`
   accepted. Checker, no check before instructions: `dead_root`

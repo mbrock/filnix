@@ -115,17 +115,6 @@ func(effects, export, l, [param(l, tmp(x))], [
 run(effects, [9]).
 run(effects, [18446744073709551615]).
 
-% Non-SSA: copying the old value is not an alias of the new definition.
-func(redefined, export, l, [param(l, tmp(x))], [
-    block(start, [], [
-        let(tmp(a), l, copy, [tmp(x)]),
-        let(tmp(old), l, copy, [tmp(a)]),
-        let(tmp(a), l, add, [tmp(a), const(17)]),
-        let(tmp(r), l, sub, [tmp(old), tmp(a)])
-    ], ret(tmp(r)))
-]).
-run(redefined, [4]).
-
 % Dead cycles must not be chased. Dead uses still need definitions after
 % live copies disappear; dead predecessors must stay on successor phis.
 func(unreachable, export, l, [param(l, tmp(x))], [

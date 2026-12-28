@@ -195,7 +195,7 @@ Qed.
     of R11. A write permission allows both reads and writes,
     so a change of direction can leave the table intact.
     With the original directions, acceptance is equivalent
-    to IR validation and agreement on the displacements. *)
+    to in-bounds accesses and agreement on the displacements. *)
 
 Lemma same_steps n pre xs ys :
   map displacement xs = map displacement ys ->
@@ -211,12 +211,12 @@ Theorem audited_moves_iff n s d ms proposed :
   (n <= 2147483647)%Z ->
   (abi_table patch_bounds_abi (move_listing n (moves s d ms)) patch_entry patch_cx
     (move_table n proposed) = true <->
-   valid (move_module n s d ms) = Some true /\
+   Forall (fits_move n) (moves s d ms) /\
    map displacement (moves s d ms) = map displacement proposed).
 Proof.
   intro Size. split.
   - intro Audit. destruct (audited_moves _ _ _ Audit) as [Offsets Good].
-    split; [now apply Amd64MovesValid.moves_valid|exact Offsets].
+    now split.
   - intros [Valid Equal]. unfold move_table.
-    rewrite <- (same_steps n after_null _ _ Equal). now apply move_table_checked.
+    rewrite <- (same_steps n after_null _ _ Equal). apply move_table_checked; [now apply move_bounds_of_fit|exact Size].
 Qed.

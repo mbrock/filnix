@@ -39,7 +39,7 @@ Definition move_pc n prefix :=
 
 Lemma moves_prefix n s d ms w rt hs prefix rest :
   let code := move_listing n (moves s d ms) in
-  valid (move_module n s d ms) = Some true -> n <= 2147483647 ->
+  move_bounds n s d ms -> n <= 2147483647 ->
   well_placed patch_bounds_abi w -> frame_ready 72 w ->
   poll_contract patch_bounds_abi w rt -> payload_image w (objects w) (initial w) ->
   buffer_check n w = Some ok ->
@@ -49,7 +49,7 @@ Lemma moves_prefix n s d ms w rt hs prefix rest :
     move_match w (move_all (buffer_base w) (move_start w seed) prefix) v.
 Proof.
   intros code Valid Size Layout Ready Poll Image Grant Split Mapped.
-  destruct (moves_bounded _ _ _ _ Valid) as (Lo & All).
+  pose proof Valid as (Lo & All).
   assert (Decision : access_decision (buffer_check n w) = Some true).
   { now rewrite Grant. }
   destruct (buffer_branch n (flat_map move_lines (moves s d ms))
@@ -83,7 +83,7 @@ Qed.
 Theorem moves_return n s d ms w rt hs :
   let all := moves s d ms in
   let code := move_listing n all in
-  valid (move_module n s d ms) = Some true -> n <= 2147483647 ->
+  move_bounds n s d ms -> n <= 2147483647 ->
   well_placed patch_bounds_abi w -> frame_ready 72 w ->
   poll_contract patch_bounds_abi w rt -> payload_image w (objects w) (initial w) ->
   buffer_check n w = Some ok -> Forall (move_mapped w) all ->
@@ -107,7 +107,7 @@ Qed.
 
 Theorem moves_rejected n s d ms w rt hs reason descriptor :
   let code := move_listing n (moves s d ms) in
-  valid (move_module n s d ms) = Some true -> n <= 2147483647 ->
+  move_bounds n s d ms -> n <= 2147483647 ->
   well_placed patch_bounds_abi w -> frame_ready 72 w ->
   poll_contract patch_bounds_abi w rt -> buffer_linked rt n descriptor ->
   buffer_check n w = Some (RTrap reason) ->
@@ -117,7 +117,7 @@ Theorem moves_rejected n s d ms w rt hs reason descriptor :
     payload_trace code (initial w) tr = [].
 Proof.
   intros code Valid Size Layout Ready Poll Linked Denied.
-  destruct (moves_bounded _ _ _ _ Valid) as (Lo & _).
+  pose proof Valid as (Lo & _).
   exact (buffer_failure_run n (flat_map move_lines (moves s d ms))
     (move_steps n after_null (moves s d ms)) w rt hs reason descriptor
     ltac:(lia) (move_labels _) (move_table_checked _ _ _ _ Valid Size)

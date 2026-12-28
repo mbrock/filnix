@@ -14,7 +14,7 @@ From Stdlib Require Import List String Bool ZArith Relations.
 From Backend Require Import Plan Layout Abi Regs Amd64Survives Amd64StaticUsesLines.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require Validate.
-From Backend Require Fuse.
+From Backend Require Fuse Amd64AllocatedClasses.
 From Backend Require Import Located.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -35,6 +35,20 @@ Definition function_temps (f : func) : list (name * class) :=
   flat_map (fun b => map (fun ph => match ph with Phi d k _ => (d, k) end) (b_phis b) ++
                      flat_map Validate.inst_temp_defs (b_insts b))
            (fn_blocks f).
+
+(** The variadic calling convention adds a hidden parameter. The validator
+    reserves its name, so this addition preserves [[ssa]] uniqueness. *)
+Corollary valid_function_temps md f : Validate.valid md = Some true -> In (IFunc f) md ->
+  NoDup (map fst (function_temps f)).
+Proof.
+  intros V I. pose proof (Validate.valid_temp_names md f V I) as N.
+  assert (Fresh : ~ In va_snapshot (map fst (Validate.temp_defs f))).
+  { intros H. apply in_map_iff in H as ([x k] & E & H). cbn in E. subst x.
+    discriminate (Amd64AllocatedClasses.validated_name _ _ _ _ V I H). }
+  unfold function_temps, body_params. destruct (variadic_func f); [|exact N].
+  unfold Validate.temp_defs in N, Fresh. rewrite map_app in N, Fresh.
+  rewrite !map_app, <- app_assoc. apply (NoDup_Add (Add_app va_snapshot _ _)). auto.
+Qed.
 
 (** The names that the emitted code defines after fusion. *)
 Definition materialized (f : func) (ebs : list eblock) : list name :=

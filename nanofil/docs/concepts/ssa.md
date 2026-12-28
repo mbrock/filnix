@@ -2,11 +2,11 @@
 
 **nanofil**
 
-Strict SSA is the form of a function in which every use of a temporary is [[dominance|dominated]] by a definition of it. nanofil uses the name in two strengths: the middle end's `promote:strict_ssa/3` also asks that each temporary have exactly one definition, while the validator's `ir:definitions_dominate/3` allows several and asks only that one dominate each use.
+In strict SSA, each temporary has one definition in its function. That definition [[dominance|dominates]] every reachable use. Both unchecked and checked IR obey this rule.
 
-- Checked IR need only pass the validator's form (tests/fixtures/memory.ir defines a temporary twice). The [[reuse]] rules restrict themselves to [[single-definition|single definitions]], which have both properties.
-- Rocq: [definitions_dominate] in Validate.v, whose header calls it strict SSA; Sites.v's [use_dominated] reads it back: a single-definition name a reachable instruction uses is defined at a [[site]] that dominates the use.
-- Phi operands are used at the end of their predecessor; unreachable blocks are not checked.
+- Parameters, phi destinations and instruction results share one set of names. Even an unreachable block cannot define a name twice.
+- A phi reads each operand at the end of its predecessor. A loop may execute the same definition many times.
+- In Rocq, [valid_temp_names] in Validate.v proves uniqueness. Sites.v's [use_dominated] identifies the [[site]] that dominates a reachable instruction's use.
 
 Why it matters: with strict SSA, a dominating single definition holds the value it computed from its operands' current values, which is what lets the validator reason about pointers by name.
 

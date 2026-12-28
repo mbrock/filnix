@@ -1,7 +1,6 @@
-(** The IR validator accepts exactly the moves whose words
-    fit in the checked span. Each new load can define the
-    value temporary again. To justify a store, the validator
-    needs one earlier definition that dominates its use. *)
+(** The initial load defines y. Every later move must be a store
+    so that y has just one definition. The [[validator]] also checks
+    that every word fits in the span. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
@@ -80,6 +79,22 @@ Qed.
 
 Definition value_types ms := flat_map inst_temp_defs (map word_move ms).
 Definition move_types ms := [(TAtom "p",P);(TAtom "span",A);(TAtom "y",L)] ++ value_types ms.
+
+(** A loop can execute the initial load repeatedly. Only a second
+    static load would define the same name twice. *)
+Definition stores_only ms := Forall (fun m => direction m = Write) ms.
+
+Lemma stores_no_defs ms : stores_only ms -> value_types ms = [].
+Proof.
+  induction 1 as [|[[] z] ms E _ IH]; [reflexivity|discriminate|exact IH].
+Qed.
+
+Lemma unique_value ms tail :
+  NoDup (TAtom "y" :: map fst (value_types ms) ++ tail) -> stores_only ms.
+Proof.
+  induction ms as [|[[] z] ms IH]; intro N; [constructor| |constructor; [reflexivity|now apply IH]].
+  inversion N as [|? ? Absent _]; subst. exfalso. apply Absent. now left.
+Qed.
 
 Lemma move_classes ms : temp_classes_ok (move_types ms) = true.
 Proof.
@@ -166,10 +181,11 @@ Qed.
     above supplies the other validation checks. *)
 
 Theorem moves_valid n s d ms :
+  stores_only ms ->
   Forall (fits_move n) (moves s d ms) ->
   valid (move_module n s d ms) = Some true.
 Proof.
-  intro Good.
+  intros Stores Good.
   assert (Size : 8 <= n).
   { pose proof (Forall_inv Good) as First. unfold fits_move in First. lia. }
   enough (Func : valid_func (move_module n s d ms) (move_function n s d ms) = true).
@@ -177,6 +193,8 @@ Proof.
     rewrite Func. reflexivity. }
   destruct (move_checks n s d ms) as (Ext & Proofs & Limits).
   unfold valid_func. rewrite move_defs.
+  assert (Unique : fresh_temps nm_empty (map fst (move_types ms)) = true)
+    by (unfold move_types; rewrite (stores_no_defs _ Stores); reflexivity).
   cbn [move_function fn_blocks].
   match goal with
   | |- context [Cfg.block_intervals ?bs] =>
@@ -184,6 +202,10 @@ Proof.
       (Cfg.block_intervals (fn_blocks (patch_function 8 0 []))) by reflexivity
   end.
   destruct (Cfg.block_intervals _) as [doms|] eqn:Tree; [|discriminate].
+  match goal with
+  | |- context [fresh_temps ?m ?xs] =>
+    replace (fresh_temps m xs) with true by (symmetry; exact Unique)
+  end.
   rewrite Ext, Proofs, moves_dominate, moves_local, move_classes.
   pose proof (moves_typed (move_module n s d ms) n s d ms Size) as Types.
   cbn [move_function fn_blocks] in Types. rewrite Types.
@@ -192,7 +214,13 @@ Proof.
 Qed.
 
 Theorem moves_valid_iff n s d ms :
-  valid (move_module n s d ms) = Some true <-> Forall (fits_move n) (moves s d ms).
+  valid (move_module n s d ms) = Some true <->
+  stores_only ms /\ Forall (fits_move n) (moves s d ms).
 Proof.
-  split; [intro Good; exact (proj2 (moves_bounded _ _ _ _ Good))|apply moves_valid].
+  split; [intro Good|intros [S G]; now apply moves_valid].
+  split; [|exact (proj2 (moves_bounded _ _ _ _ Good))].
+  pose proof (valid_temp_names _ _ Good (or_introl eq_refl)) as N.
+  rewrite move_defs in N. unfold move_types in N. rewrite map_app in N.
+  cbn [map fst app] in N. do 2 apply NoDup_cons_iff in N as [_ N].
+  apply (unique_value ms []). now rewrite app_nil_r.
 Qed.

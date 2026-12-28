@@ -55,7 +55,7 @@ Definition move_behavior n ms code w rt hs memory result :=
   end.
 
 Theorem moves_execution n s d ms w rt hs memory result :
-  valid (move_module n s d ms) = Some true -> n <= 2147483647 ->
+  move_bounds n s d ms -> n <= 2147483647 ->
   well_placed patch_bounds_abi w -> poll_contract patch_bounds_abi w rt ->
   frame_ready 72 w ->
   move_run n s d ms (objects w) (buffer_argument w) memory result ->
@@ -113,6 +113,7 @@ Theorem moves_lowering n s d ms :
   moves_correspond n s d ms code.
 Proof.
   intros Valid Size code. split; [now apply moves_output|].
+  apply moves_bounded in Valid.
   intros w rt hs Layout Poll.
   destruct (moves_terminate _ _ _ _ _ Valid Layout) as (memory & result & Run & Unique).
   exists memory,result. split; [exact Run|]. split; [exact Unique|].

@@ -137,8 +137,8 @@ Definition scalar :=
       %"y" : L = (RawLoad LdL 8) %"r" => ret %"y"
   } }.
 
-(** A name can have two definitions even in a validated function.
-    The next three functions keep the first definition of c and fold
+(** The validator rejects the next three functions because each defines
+    c twice. Running layout directly keeps the first definition and folds
     the second into a branch or a store. Each needs b after that fold. *)
 Definition collision :=
   ir_fn{ "export" "collision"(L %"a") -> (RClass L) {
@@ -224,8 +224,11 @@ Example validated_plain :
   forallb (fun f => plain_function f &&
     match Validate.valid [IFunc f] with Some true => true | _ => false end)
     [pressure; countdown; fresh; pointers load_effects; pointers Validate.atomic_load_effects;
-     scalar; collision; sum_branch; flight_mix] = true.
-Proof. vm_compute. reflexivity. Qed.
+     scalar] = true /\
+  forallb (fun f => plain_function f &&
+    match Validate.valid [IFunc f] with Some false => true | _ => false end)
+    [collision; sum_branch; flight_mix] = true.
+Proof. vm_compute. split; reflexivity. Qed.
 
 (** The plan has no separate instruction for either check. Charging a
     call to the check would move the loss before the raw access. *)

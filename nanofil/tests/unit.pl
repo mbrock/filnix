@@ -218,8 +218,7 @@ test(temps_frame) :-
 % Phis of different blocks share shadow slots by class and position in
 % the allocating layouts (docs/perf.md item 9): swaps' two loops have
 % 1 + 4 integer and 2 + 0 pointer phis, so 4 + 2 shadows, not 7. The
-% reference layout keeps one per phi; so do a phi destination defined in
-% two blocks (twice's t) and a setjmp function. Each frame's roots are
+% reference layout and a setjmp function keep one per phi. Each frame's roots are
 % the origin's count, zeroed at entry, at distinct offsets.
 test(shared_shadows) :-
     file_module('../tests/filc/shadows.ir', M0), pizlonate_module(M0, P),
@@ -232,7 +231,7 @@ test(shared_shadows) :-
     length(RKs, 7), forall(member(K, RKs), K = shadow(_)),
     memberchk(func(twice,L2,R2,Ps2,Bs2), Items),
     shadow_frame(own, P, func(twice,L2,R2,Ps2,Bs2), frame(TKs, _)),
-    memberchk(shadow(t), TKs), \+ memberchk(shadow(x), TKs),
+    msort(TKs, [shadow_slot(int,0), shadow_slot(int,1), shadow_slot(int,2)]),
     file_module('../tests/filc/setjmp.ir', J0), pizlonate_module(J0, J),
     J = module(JItems),
     once(( member(F, JItems), F = func(_,_,_,_,JBs),
@@ -1207,8 +1206,7 @@ test(alias_base_offsets) :-
                         result-addr(p, value(merged), 5)]),
            get_assoc(T, Facts, A)),
     \+ get_assoc(narrow, Facts, _),
-    file_module('../tests/fixtures/copy.ir', Copies),
-    func_named(Copies, redefined, Bad),
+    redefined_function(Bad),
     alias_facts(Bad, Empty),
     assoc_to_list(Empty, []).
 
@@ -2163,8 +2161,8 @@ test(copy_eliminates_aliases) :-
     findall(K, member(let(_, K, copy, _), Narrow), [w]),
     func_named(M, global, func(_, _, _, _, [block(_, _, Global, _)])),
     memberchk(let(_, l, copy, [global(cell)]), Global),
-    func_named(M0, redefined, Redefined),
-    func_named(M, redefined, Redefined).
+    redefined_function(Redefined),
+    copy_module(module([Redefined]), module([Redefined])).
 
 % Removing phis is part of the optimization contract, not merely producing
 % equivalent output. Keep narrowing, genuine loop recurrences and dead
@@ -2209,9 +2207,32 @@ func_phi_names(M, Name, Names) :-
             Ts),
     sort(Ts, Names).
 
-% A use must be dominated by a definition: one later in the same block
-% is not, and neither is one in only one arm of a diamond. A second
-% definition in a dominating block is enough (memory.ir's twice).
+% The optimizers also defend against malformed input when called directly.
+redefined_function(func(redefined, export, l, [param(l, tmp(x))], [
+    block(start, [], [
+        let(tmp(a), l, copy, [tmp(x)]),
+        let(tmp(old), l, copy, [tmp(a)]),
+        let(tmp(a), l, add, [tmp(a), const(17)]),
+        let(tmp(r), l, sub, [tmp(old), tmp(a)])
+    ], ret(tmp(r)))
+])).
+
+duplicate_rejected(M) :-
+    catch(( valid_module(M), fail ), nanofil_error(Msg), true),
+    sub_atom(Msg, _, _, 0, 'is defined more than once').
+
+test(rejects_redefinitions) :-
+    redefined_function(Bad),
+    catch(( valid_module(module([Bad])), fail ), nanofil_error(M), true),
+    M == 'in redefined: tmp(a) is defined more than once',
+    Dead = func(dead, export, w, [param(w, tmp(x))], [
+        block(start, [], [], ret(tmp(x))),
+        block(unreachable, [], [let(tmp(x), w, copy, [const(1)])], ret(tmp(x)))
+    ]),
+    catch(( valid_module(module([Dead])), fail ), nanofil_error(D), true),
+    D == 'in dead: tmp(x) is defined more than once'.
+
+% Neither a later definition nor one in only one arm dominates a use.
 test(definitions_dominate_uses) :-
     Later = func(f, export, l, [param(l, tmp(x))], [
         block(s, [], [
@@ -2223,7 +2244,7 @@ test(definitions_dominate_uses) :-
     M1 == 'in f: tmp(b) is used in block s, which no definition dominates',
     Arm = func(g, export, w, [param(w, tmp(x))], [
         block(s, [], [let(tmp(y), w, copy, [const(0)])], branch(tmp(x), l, r)),
-        block(l, [], [let(tmp(y), w, copy, [const(1)]), let(tmp(z), w, copy, [const(2)])],
+        block(l, [], [let(tmp(z), w, copy, [const(2)])],
             goto(j)),
         block(r, [], [], goto(j)),
         block(j, [], [], ret(tmp(z)))
@@ -2869,10 +2890,10 @@ test(pointer_memory_effects_execute) :-
               let(tmp(r), p, load(p), [tmp(box)])], p, ret(ptr(0, none))),
         case([store(p, tmp(a), tmp(box)), store(p, const(19), tmp(box)),
               let(tmp(r), p, load(p), [tmp(box)])], p, ret(ptr(19, none))),
-        % The source slot and result may be the same logical temporary.
+        % A pointer loaded from the box addresses the stored word.
         case([store(p, tmp(b), tmp(box)),
-              let(tmp(box), p, load(p), [tmp(box)]),
-              let(tmp(r), l, load(l), [tmp(box)])], l, ret(73)),
+              let(tmp(loaded), p, load(p), [tmp(box)]),
+              let(tmp(r), l, load(l), [tmp(loaded)])], l, ret(73)),
         case([store(p, tmp(box), tmp(box)),
               let(tmp(p), p, load(p), [tmp(box)]),
               let(tmp(r), l, sub, [const(9), const(2)]),
@@ -3139,12 +3160,15 @@ test(reuse_validation) :-
         [let(tmp(n), p, copy, [global(g)])],
         [let(tmp(r), a, check(0, 8, write, 8), [tmp(b)]),
          raw_store_pointer(0, tmp(b), tmp(r), StoreEs)],
-        [let(tmp(r), f, check_function, [tmp(b)]), raw_call(void, tmp(r), [])],
+        [let(tmp(r), f, check_function, [tmp(b)]), raw_call(void, tmp(r), [])]
+    ]), ( append([[C, S], Between, [L]], Insts), reuse_fn(Insts, M),
+          reuse_rejected(M) )),
+    forall(member(Between, [
         [flight(tmp(a), copy, [address(tmp(b))], lower(tmp(b)))],
         [let(tmp(q), a, check(0, 4, write, 1), [tmp(b)]),
          raw_store(w, 0, const(3), tmp(q))]
     ]), ( append([[C, S], Between, [L]], Insts), reuse_fn(Insts, M),
-          reuse_rejected(M) )),
+          duplicate_rejected(M) )),
     % Accepted since docs/forward.md: a heap pointer load at a live proof.
     reuse_fn([let(tmp(q), a, check(0, 8, write, 8), [tmp(a)]), S,
               let(tmp(z), p, raw_load_pointer(0, LoadEs), [tmp(q)])], PL),
@@ -3193,14 +3217,18 @@ test(reuse_edges) :-
          block(j, [], [L], R)],
         % the same, from a block after the join in block order
         [block(s, [], [C, S], branch(tmp(c), j, t)), block(j, [], [L], R),
-         block(t, [], [Free], goto(j))],
+         block(t, [], [Free], goto(j))]
+    ]), ( reuse_cfg(Bs, M), reuse_rejected(M) )),
+    forall(member(Bs, [
         % branch-only: q proves 8 bytes only on t's path, 4 on u's
         [block(s, [], [let(tmp(q), a, check(0, 4, write, 1), [tmp(a)]),
                        raw_store(w, 0, const(1), tmp(q))], branch(tmp(c), t, j)),
          block(t, [], [C, S], goto(j)), block(j, [], [L], R)],
         % a phi redefines the checked pointer
         [block(s, [], [C, S], branch(tmp(c), t, j)), block(t, [], [], goto(j)),
-         block(j, [phi(tmp(a), p, [s-tmp(b), t-tmp(b)])], [L], R)],
+         block(j, [phi(tmp(a), p, [s-tmp(b), t-tmp(b)])], [L], R)]
+    ]), ( reuse_cfg(Bs, M), duplicate_rejected(M) )),
+    forall(member(Bs, [
         % loop-carried: the previous iteration freed a
         [block(s, [], [C, S], goto(h)),
          block(h, [], [L, Free], goto(poll(h)))]
@@ -3242,7 +3270,7 @@ test(reuse_edges) :-
     reuse_cfg([block(s, [], [C, S], goto(t)), block(t, [], [L], R),
                block(u, [], [flight(tmp(a), copy, [address(tmp(b))], lower(tmp(b)))], R)],
               Two),
-    valid_module(Two),
+    duplicate_rejected(Two),
     catch(( filc_module_asm(Two, _), fail ), nanofil_error(_), true),
     % Nor when the proof's name has two definitions: here t's reuse is
     % of v's check of a, and reloading u's pointer b would be wrong.
@@ -3250,7 +3278,7 @@ test(reuse_edges) :-
                block(u, [], [let(tmp(q), a, check(0, 8, write, 1), [tmp(b)]),
                              raw_store(l, 0, const(2), tmp(q))], R),
                block(v, [], [C, S], goto(t)), block(t, [], [L], R)], TwoQ),
-    valid_module(TwoQ),
+    duplicate_rejected(TwoQ),
     catch(( filc_module_asm(TwoQ, _), fail ), nanofil_error(_), true),
     % Nor does the pass carry a proof over a poll edge.
     reuse_cfg([block(s, [], [C, S], goto(poll(t))), block(t, [], [Rc, Lr], R)], Polled),
@@ -3259,7 +3287,7 @@ test(reuse_edges) :-
     reuse_cfg([block(s, [], [C, S], goto(t)), block(t, [], [Rc, Lr], R),
                block(u, [], [flight(tmp(a), copy, [address(tmp(b))], lower(tmp(b)))], R)],
               TwoChecked),
-    valid_module(TwoChecked), reuse_checks(TwoChecked, TwoChecked1), TwoChecked1 == TwoChecked,
+    duplicate_rejected(TwoChecked), reuse_checks(TwoChecked, TwoChecked1), TwoChecked1 == TwoChecked,
     % A deleted proof must have had no reader in another block.
     Zr = let(tmp(z), l, raw_load(l, 0), [tmp(r)]),
     reuse_cfg([block(s, [], [C, S], goto(t)), block(t, [], [Rc, Lr], goto(u)),
@@ -3465,7 +3493,7 @@ test(reuse_pass) :-
             let(tmp(r), a, check(0, 8, read, 1), [tmp(a)]),
             let(tmp(x), l, raw_load(l, 0), [tmp(r)])
         ], ret(tmp(x)))])]),
-    valid_module(Re), reuse_checks(Re, Re1), Re1 == Re,
+    duplicate_rejected(Re), reuse_checks(Re, Re1), Re1 == Re,
     once(run(Re, h, [], 10, ret(1))),
     % A deleted check's proof must have no other reader: here x reads
     % q's proof of b after it, so deleting that check and pointing only y
@@ -3479,7 +3507,7 @@ test(reuse_pass) :-
     append([Two, [let(tmp(y), l, raw_load(l, 0), [tmp(r)])], Last], WrongIs),
     Rd = module([func(k, local, l, [], [block(s, [], ReadIs, ret(tmp(x)))])]),
     Wr = module([func(k, local, l, [], [block(s, [], WrongIs, ret(tmp(x)))])]),
-    valid_module(Rd), once(run(Rd, k, [], 10, ret(2))),
+    duplicate_rejected(Rd), once(run(Rd, k, [], 10, ret(2))),
     valid_module(Wr), once(run(Wr, k, [], 10, ret(1))),
     \+ reuse_refines(Rd, Wr), reuse_checks(Rd, Rd1), Rd1 == Rd.
 
@@ -3614,10 +3642,10 @@ test(renew_validation) :-
     catch(( valid_module(NoDom), fail ), nanofil_error(_), true),
     renew_fn([block(s, [], [], branch(tmp(c), t, j)), block(t, [], [], goto(j)),
               block(j, [phi(tmp(a), p, [s-tmp(a), t-tmp(b)])], [C, L, Call, Rn, W], R)], TwoP),
-    renew_rejected(TwoP),
+    duplicate_rejected(TwoP),
     renew_fn([block(s, [], [C, L, Call, Rn, W], R),
               block(u, [], [C, L], R)], TwoQ),
-    renew_rejected(TwoQ),
+    duplicate_rejected(TwoQ),
     renew_fn([block(s, [], [C, L,
                   let(tmp(j), w, setjmp('_setjmp'), [tmp(b), const(0)]),
                   Rn, W], R)], Sj),
@@ -3833,7 +3861,7 @@ test(renew_pass) :-
                             flight(tmp(a), copy, [address(tmp(b))], lower(tmp(b))),
                             let(tmp(k), a, check(0, 8, read, 1), [tmp(a)]),
                             let(tmp(y), l, raw_load(l, 0), [tmp(k)])], ret(tmp(y)))], Redef),
-    valid_module(Redef), reuse_checks(Redef, Redef1), Redef1 == Redef,
+    duplicate_rejected(Redef), reuse_checks(Redef, Redef1), Redef1 == Redef,
     % The emitter refuses a renew whose source pointer has two
     % definitions, even unvalidated.
     renew_fn([block(s, [], [let(tmp(q), a, check(0, 8, read, 1), [tmp(a)]),
@@ -4187,7 +4215,7 @@ test(half_validation) :-
     renew_fn([block(s, [], Is1, ret(const(0))),
               block(u, [], [let(tmp(q), a, check(0, 8, read, 1), [tmp(b)]),
                             let(tmp(z), l, raw_load(l, 0), [tmp(q)])], ret(const(0)))], TwoQ),
-    half_rejected(TwoQ),
+    duplicate_rejected(TwoQ),
     % A setjmp; no access after it; Q1 on one arm only (not dominating).
     half_fn([let(tmp(j), w, setjmp('_setjmp'), [tmp(b), const(0)])|Hr], Sj),
     half_rejected(Sj),
@@ -4381,7 +4409,7 @@ test(hull_validation) :-
 
 test(hull_semantics) :-
     Mk = [K, Size, Rights, Mid, M]>>(
-            (   Rights == read -> Access = let(tmp(x), l, raw_load(l, 0), [tmp(h)])
+            (   Rights == read -> Access = let(tmp(loaded), l, raw_load(l, 0), [tmp(h)])
             ;   Access = raw_store(l, 0, const(1), tmp(h))
             ),
             append([let(tmp(p), p, alloc(8), [const(128)]),
@@ -4674,12 +4702,12 @@ test(guard_validation) :-
     guard_fn([let(tmp(g), w, span_test(0, 256), [tmp(a)])], NubBody, Two0),
     Two0 = module([func(F, Lk, Rt, Ps, Bs0)]),
     append(Bs0, [block(u, [], [let(tmp(n), w, ext(ub), [tmp(c)])], goto(h))], Bs1),
-    guard_rejected(module([func(F, Lk, Rt, Ps, Bs1)])),
+    duplicate_rejected(module([func(F, Lk, Rt, Ps, Bs1)])),
     call(No, [G16, let(tmp(j), w, setjmp('_setjmp'), [tmp(b), const(0)])], A0),
     % The base defined twice (an unreachable copy redefines a).
     guard_fn([G16], A0, TwoA0), TwoA0 = module([func(F, Lk, Rt, Ps, BsA)]),
     append(BsA, [block(v, [], [flight(tmp(a), copy, [address(tmp(b))], lower(tmp(b)))], goto(h))], BsA1),
-    guard_rejected(module([func(F, Lk, Rt, Ps, BsA1)])),
+    duplicate_rejected(module([func(F, Lk, Rt, Ps, BsA1)])),
     guard_fn([G16], [let(tmp(q), a, renew_if(0, 1, read, 1), [tmp(a), tmp(g)])], Apart),
     guard_rejected(Apart),
     % A guard that does not dominate the loop: one arm defines it.
@@ -4829,7 +4857,7 @@ test(limit_validation) :-
                         flight(tmp(av), copy, [address(tmp(b))], lower(tmp(a))) ]),
            ( limit_fn([U8], [Nl, Fv|Av], M0), M0 = module([func(F, Lk, Rt, Ps, Bs0)]),
              append(Bs0, [block(v, [], [Re], goto(h))], Bs1),
-             limit_rejected(module([func(F, Lk, Rt, Ps, Bs1)])) )),
+             duplicate_rejected(module([func(F, Lk, Rt, Ps, Bs1)])) )),
     % A setjmp.
     call(No, [U8, let(tmp(j), w, setjmp('_setjmp'), [tmp(b), const(0)])], A0),
     % The limit read as a number, or by a phi.
@@ -5273,9 +5301,10 @@ test(asm_fixed_validation) :-
                       asm_fixed(rdtsc, [], [c-tmp(r)]),                  % rdtsc does not write c
                       asm_fixed(rdtsc, [], [d-tmp(r), a-tmp(r2)]),       % misordered outputs
                       asm_fixed(rdtsc, [], [a-tmp(r), a-tmp(r2)]),       % duplicate output
-                      asm_fixed(rdtsc, [], [a-tmp(r), d-tmp(r)]),        % one temp twice
                       asm_fixed(pause, [], [a-tmp(r)])]),
            ( asm_fn(A, ret(tmp(y)), M), asm_rejected(M, 'bad fixed-register asm') )),
+    asm_fn(asm_fixed(rdtsc, [], [a-tmp(r), d-tmp(r)]), ret(tmp(y)), Twice),
+    duplicate_rejected(Twice),
     % Inputs of class p and l are refused (the frontend truncates an l
     % first); outputs are w.
     forall(member(Cl, [p, l]),

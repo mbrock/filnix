@@ -59,19 +59,20 @@ We can answer this stronger question for particular programs.
   [prove that the compiler emits safe code](../rocq/backend/Amd64ByteLowering.v#byte_lowering).
   We also prove which byte it reads, what it returns and when it
   traps or faults. The proof uses the audit. The compiler can skip it.
-- **One check can cover any number of loads and stores.**
+- **One check can cover any number of stores.**
   We prove that the backend emits safe assembly for two families
   of validated IR functions with one encodable check. They
   [write integer fields](../rocq/backend/Amd64PatchCertificate.v#patches_safe)
-  or [copy words within a buffer](../rocq/backend/Amd64MovesCertificate.v#word_moves_safe).
+  or [copy one word to several destinations](../rocq/backend/Amd64MovesCertificate.v#word_moves_safe).
   The proofs derive the register assignments and cover both exits.
   For copies we also [prove the order of attempted accesses and
   the final bytes](../rocq/backend/Amd64MovesLowering.v#word_moves_lowering).
   [Replay an overlapping copy](https://filnix.org/word-moves/) to see
-  why the safety check alone cannot promise that result.
+  why the safety check alone cannot promise that result. This example
+  bypasses IR validation because each load writes the same name.
 - **The copies can run in a loop.** Every trip checks the buffer.
   We [prove safety](../rocq/backend/Amd64CopyCertificate.v#copy_loops_safe)
-  for any number of word moves in the body. The proof covers
+  for one load and any positive number of stores per trip. The proof covers
   [both routes back to the check](lowering.md#what-must-still-be-true-on-the-second-trip),
   including a call to the runtime. We also [prove the access
   order](../rocq/backend/Amd64CopyLowering.v#copy_loops_lowering)

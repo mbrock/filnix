@@ -4,10 +4,9 @@
     Every load replaces the current value. Every store
     writes the most recently loaded value.
 
-    The one temporary lets a later load read the bytes
-    that earlier stores have just changed. The validator
-    decides whether every word fits, including words that
-    start at an unaligned address. *)
+    The [[validator]] accepts just one load because every load defines
+    the same temporary. The native audit can still check the bounds of
+    longer sequences when we run the emitter directly. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
@@ -49,7 +48,8 @@ Definition word_moves md :=
 Definition slide := [Move Read 8; Move Write 0; Move Read 2; Move Write 8].
 
 Example slide_valid :
-  valid (move_module 16 0 1 slide) = Some true /\
+  valid (move_module 16 0 1 slide) = Some false /\
+  valid (move_module 16 0 1 [Move Write 8]) = Some true /\
   valid (move_module 15 0 1 slide) = Some false /\
   valid (move_module 16 9 1 []) = Some false /\
   valid (move_module 16 0 (-1) []) = Some false.
@@ -146,6 +146,17 @@ Proof.
   rewrite Walk. now destruct (forallb _ _).
 Qed.
 
+(** The native audit needs only the bounds. The first load witnesses
+    that the span contains at least one word. *)
+Definition move_bounds n s d ms := 8 <= n /\ Forall (fits_move n) (moves s d ms).
+
+Lemma move_bounds_of_fit n s d ms :
+  Forall (fits_move n) (moves s d ms) -> move_bounds n s d ms.
+Proof.
+  intro Good. split; [|exact Good]. apply Forall_inv in Good.
+  unfold fits_move in Good. cbn [displacement] in Good. lia.
+Qed.
+
 Theorem moves_bounded n s d ms :
   valid (move_module n s d ms) = Some true ->
   8 <= n /\ Forall (fits_move n) (moves s d ms).
@@ -153,6 +164,5 @@ Proof.
   intro Valid.
   destruct (validated_evidence _ (move_function n s d ms) Valid eq_refl (or_introl eq_refl))
     as (st & Pass).
-  rewrite move_pass, move_tests in Pass. split; [|exact Pass].
-  apply Forall_inv in Pass. unfold fits_move in Pass. cbn [displacement] in Pass. lia.
+  rewrite move_pass, move_tests in Pass. now apply move_bounds_of_fit.
 Qed.

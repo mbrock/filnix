@@ -451,8 +451,8 @@ pkgs.runCommandCC
     # lower root's lowers[] entry, kept while it is live, and
     # lowers_check validates every frame (a rejection fails the
     # compile). The corpus compiles under -O, so the checker sees every
-    # frame the producer makes; lowers.ir has a root dead, and one
-    # written again, while its flight is live across a collection.
+    # frame the producer makes. In lowers.ir a direct flight and a
+    # chain of flights outlive their roots across a collection.
     export NANOFIL_LOWERS=shared
     for opt in "" -O; do
       export NANOFIL_OPT=$opt

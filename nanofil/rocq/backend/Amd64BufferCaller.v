@@ -62,7 +62,7 @@ Definition move_observation n s d ms w memory' result :=
   end.
 
 Theorem moves_observed n s d ms w memory' result :
-  valid (move_module n s d ms) = Some true -> well_placed patch_bounds_abi w ->
+  move_bounds n s d ms -> well_placed patch_bounds_abi w ->
   (move_run n s d ms (objects w) (buffer_argument w) memory' result <->
      move_observation n s d ms w memory' result).
 Proof.
@@ -75,7 +75,7 @@ Proof.
 Qed.
 
 Theorem moves_terminate n s d ms w :
-  valid (move_module n s d ms) = Some true -> well_placed patch_bounds_abi w ->
+  move_bounds n s d ms -> well_placed patch_bounds_abi w ->
   exists memory' result, move_run n s d ms (objects w) (buffer_argument w) memory' result /\
     forall memory'' other,
       move_run n s d ms (objects w) (buffer_argument w) memory'' other ->

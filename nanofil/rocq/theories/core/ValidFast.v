@@ -250,7 +250,8 @@ Definition valid_func_fast (md : module) (f : func) : bool :=
   match bs, block_intervals bs with
   | [], _ | _, None => false
   | entry :: _, Some doms =>
-      match fn_linkage f with TAtom ("export" | "local" | "weak") => true | _ => false end
+      fresh_temps nm_empty (map fst defs)
+      && match fn_linkage f with TAtom ("export" | "local" | "weak") => true | _ => false end
       && match fn_ret f with
          | RTuple ks =>
              (length ks =? 2)%nat

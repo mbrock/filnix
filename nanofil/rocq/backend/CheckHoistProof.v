@@ -2059,8 +2059,15 @@ Proof.
   injection Blocks as Eq Rest. subst t. change (b_label (rewritten_block sites gs entry)) with (b_label entry).
   rewrite BD,Dom,Entry. rewrite <- Bs,<- Ts. rewrite !andb_true_iff.
   rewrite <- Bs in BD.
-  intros [[[[[[[[[[Link Ret] Ex] Nd] TC] Ent] Pc] D] Loc] Bl] Stage].
+  intros [[[[[[[[[[[SSA Link] Ret] Ex] Nd] TC] Ent] Pc] D] Loc] Bl] Stage].
   repeat split; try assumption.
+  - apply fresh_temps_spec. eapply Permutation_NoDup.
+    + apply Permutation_map. symmetry. exact (class_permutation _ _ _ _ Nd Plan).
+    + rewrite map_app, map_map. apply NoDup_app; [now apply fresh_temps_spec|exact (proj1 Plan)|].
+      intros n Old New. rewrite <- CheckReuseProof.definition_keys in Old.
+      apply in_map_iff in New as (gd & <- & J).
+      apply in_map_iff in Old as ([x d] & E & K). cbn in E. subst x.
+      pose proof (CheckGuardProof.all_defs_names _ _ _ K). pose proof (fresh_in_plan _ _ _ _ Plan gd J). congruence.
   - exact (proj1 (classes_plan _ _ _ _ Nd Plan TC)).
   - eapply definitions_still_dominate; eassumption.
   - now apply locals_still_valid.
@@ -2219,4 +2226,3 @@ Proof.
   apply (InterpCheckHoistSound.valid_hoist_checks_no_unchecked [IFunc example_hoist_input]);
     [exact V|exact Output|reflexivity|rewrite <- Output; now left].
 Qed.
-

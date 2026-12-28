@@ -24,8 +24,8 @@ func(stale, export, l, [param(w, tmp(yes))], [
     ], ret(tmp(r))),
     block(kept, [], [
         let(tmp(y1), l, ext(sw), [tmp(y)]),
-        let(tmp(z), l, add, [tmp(x), tmp(y1)])
-    ], ret(tmp(z)))
+        let(tmp(sum), l, add, [tmp(x), tmp(y1)])
+    ], ret(tmp(sum)))
 ]).
 
 % A 4-byte proof does not cover an 8-byte read of a 4-byte object.

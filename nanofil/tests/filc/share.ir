@@ -3,19 +3,16 @@
 % under -O the native code shares null tests and uppers, and must still
 % agree, traps included.
 
-% x is defined twice: by a flight of a, then by a pointer load from a's
-% object, which holds null. The second check of x must keep its null
-% test: x's lower root is not a's. Counting definitions after fusion,
-% which hides the load's, took x for a single-definition flight of a,
-% left the null test out and read the header below address 0.
+% The flight x and the loaded pointer q have different roots. The
+% load returns null, so the check of q must retain its null test.
 run(hid, [0]).
 func(hid, export, l, [param(w, tmp(k))], [
     block(start, [], [
         let(tmp(a), p, alloc(16), [const(16)]),
         let(tmp(x), p, add, [tmp(a), const(0)]),
         let(tmp(v1), l, load(l), [tmp(x)]),
-        let(tmp(x), p, load(p), [tmp(a)]),
-        let(tmp(v2), l, load(l), [tmp(x)]),
+        let(tmp(q), p, load(p), [tmp(a)]),
+        let(tmp(v2), l, load(l), [tmp(q)]),
         let(tmp(r), l, add, [tmp(v1), tmp(v2)])
     ], ret(tmp(r)))
 ]).

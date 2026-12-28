@@ -1,7 +1,6 @@
 % Fil-C mode. In the allocating -O modes, phis of different blocks share
 % shadow slots by their position in the block (docs/perf.md item 9).
-% Each edge's copy must stay parallel, and a phi destination defined in
-% two blocks keeps a shadow of its own.
+% Each edge's copy must stay parallel.
 
 % Two loops whose phis share slots: pointer phis swapped on each trip,
 % then three integers rotated, each fed by another phi of its block.
@@ -90,9 +89,7 @@ func(arms, export, l, [param(w, tmp(k))], [
     ], ret(tmp(r2)))
 ]).
 
-% tmp(t) is a phi destination in two loops, in a different position in
-% each: it keeps a shadow of its own. Shared by position, it would need
-% two positions under one name.
+% The two loops swap their inputs in different positions.
 run(twice, [0, 0]).
 run(twice, [1, 3]).
 run(twice, [0, 4]).
@@ -119,8 +116,8 @@ func(twice, export, l, [param(w, tmp(k)), param(w, tmp(n))], [
     ], ret(tmp(ra))),
     block(eb, [], [], goto(lb)),
     block(lb, [
-        phi(tmp(t), l, [eb-const(8), bb-tmp(y)]),
-        phi(tmp(y), l, [eb-tmp(e), bb-tmp(t)]),
+        phi(tmp(tb), l, [eb-const(8), bb-tmp(y)]),
+        phi(tmp(y), l, [eb-tmp(e), bb-tmp(tb)]),
         phi(tmp(j), w, [eb-const(0), bb-tmp(j1)])
     ], [
         let(tmp(cb), w, cmp(slt, w), [tmp(j), tmp(n)])
@@ -129,7 +126,7 @@ func(twice, export, l, [param(w, tmp(k)), param(w, tmp(n))], [
         let(tmp(j1), w, add, [tmp(j), const(1)])
     ], goto(lb)),
     block(xb, [], [
-        let(tmp(mb), l, mul, [tmp(t), const(100)]),
+        let(tmp(mb), l, mul, [tmp(tb), const(100)]),
         let(tmp(rb), l, add, [tmp(mb), tmp(y)])
     ], ret(tmp(rb)))
 ]).

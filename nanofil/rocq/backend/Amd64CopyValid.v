@@ -1,5 +1,5 @@
 (** A counted loop can perform any list of copies
-    that fit its checked span. We prove that the
+    from one load to destinations that fit its checked span. We prove that the
     [[validator]] accepts exactly those loops. The
     number of moves affects the position of the final
     counter update but leaves every operand type intact. *)
@@ -102,10 +102,16 @@ Qed.
     byte that leaves room for a word in that span. *)
 
 Theorem copy_valid_iff n s d ms :
-  valid (loop_module n s d ms) = Some true <-> Forall (fits_move n) (moves s d ms).
+  valid (loop_module n s d ms) = Some true <->
+  stores_only ms /\ Forall (fits_move n) (moves s d ms).
 Proof.
-  split; [intro Good; exact (proj2 (copy_bounded _ _ _ _ Good))|].
-  intro Good.
+  split.
+  { intro Good. split; [|exact (proj2 (copy_bounded _ _ _ _ Good))].
+    pose proof (valid_temp_names _ _ Good (or_introl eq_refl)) as N.
+    rewrite copy_defs in N. unfold copy_types in N. rewrite !map_app in N.
+    cbn [map fst app] in N. do 4 apply NoDup_cons_iff in N as [_ N].
+    eapply unique_value. exact N. }
+  intros [Stores Good].
   assert (Size : 8 <= n).
   { pose proof (Forall_inv Good) as First. unfold fits_move in First. lia. }
   enough (Func : valid_func (loop_module n s d ms) (copy_loop n s d ms) = true).
@@ -113,6 +119,8 @@ Proof.
     rewrite Func. reflexivity. }
   destruct (copy_checks n s d ms) as (Ext & Proofs & Limits).
   unfold valid_func. rewrite copy_defs. cbn [copy_loop fn_blocks].
+  assert (Unique : fresh_temps nm_empty (map fst (copy_types ms)) = true)
+    by (unfold copy_types; rewrite (stores_no_defs _ Stores); reflexivity).
   match goal with
   | |- context [Cfg.block_intervals ?bs] =>
     replace (Cfg.block_intervals bs) with
@@ -120,6 +128,10 @@ Proof.
   end.
   destruct (Cfg.block_intervals _) as [doms|] eqn:Tree.
   2: vm_compute in Tree; discriminate.
+  match goal with
+  | |- context [fresh_temps ?m ?xs] =>
+    replace (fresh_temps m xs) with true by (symmetry; exact Unique)
+  end.
   rewrite Ext, Proofs, copy_dominance, copy_local, copy_classes.
   pose proof (copy_typed (loop_module n s d ms) n s d ms Size) as Types.
   cbn [copy_loop fn_blocks] in Types. rewrite Types.

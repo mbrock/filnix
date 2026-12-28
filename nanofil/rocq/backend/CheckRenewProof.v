@@ -2870,7 +2870,7 @@ Proof.
   assert (Intervals : block_intervals (fn_blocks f) = Some doms) by now rewrite B.
   destruct (edits_for dist f doms Intervals) as (_ & _ & _ & _ & Bs). fold g in Bs.
   pose proof (layout_intervals _ _ _ Bs) as DI. rewrite B,C,D in DI. rewrite <- DI.
-  rewrite !andb_true_iff in V |- *. destruct V as [[[[[[[[[[VL VR] VX] VD] Classes] VE] VP] Dom] Locals] Blocks] Stage].
+  rewrite !andb_true_iff in V |- *. destruct V as [[[[[[[[[[[SSA VL] VR] VX] VD] Classes] VE] VP] Dom] Locals] Blocks] Stage].
   repeat split; try assumption.
   - eapply dominance_ok; eassumption.
   - rewrite <- B in Blocks. rewrite <- C. eapply blocks_ok; eassumption.

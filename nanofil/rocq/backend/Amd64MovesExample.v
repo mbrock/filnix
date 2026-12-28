@@ -35,11 +35,27 @@ Definition sample_observation code p hole :=
   | None => None
   end.
 
+(** The three loads define y three times, so the validator rejects this
+    input. We can still audit the listing that direct emission produces. *)
+Lemma slide_bounds : move_bounds 16 0 1 slide.
+Proof. apply move_bounds_of_fit, move_tests. reflexivity. Qed.
+
 Example slide_emitted :
   certified_output certify_moves (move_module 16 0 1 slide)
     (move_function 16 0 1 slide) patch_interface slide_code /\
   moves_correspond 16 0 1 slide slide_code.
-Proof. apply moves_lowering; [exact (proj1 slide_valid)|lia]. Qed.
+Proof.
+  split.
+  - split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. split.
+    + apply entry_permissions; [vm_compute; reflexivity|].
+      apply (abi_table_sound _ _ _ (context patch_interface) (move_table 16 slide_moves)).
+      vm_compute. reflexivity.
+    + exists (move_table 16 slide_moves). vm_compute. split; reflexivity.
+  - intros w rt hs Layout Poll.
+    destruct (moves_terminate _ _ _ _ _ slide_bounds Layout) as (memory & result & Run & Unique).
+    exists memory,result. split; [exact Run|]. split; [exact Unique|].
+    intro Ready. exact (moves_execution _ _ _ _ _ _ _ _ _ slide_bounds ltac:(lia) Layout Poll Ready Run).
+Qed.
 
 Example slide_ir :
   sample_snapshot (m_bytes (move_after (sample_world 8192 0) slide_moves)) = slide_result.
@@ -86,7 +102,7 @@ Example edit_safe :
     (move_function 16 0 1 slide) patch_interface slide_edit.
 Proof.
   apply entry_permissions.
-  - apply move_contract; [exact (proj1 slide_valid)|lia].
+  - vm_compute. reflexivity.
   - apply (abi_table_sound _ _ _ (context patch_interface) (move_table 16 slide_moves)).
     vm_compute. reflexivity.
 Qed.
@@ -132,7 +148,7 @@ Proof.
   split; [exact edit_safe|]. intro Correspond.
   destruct (Correspond _ _ sample_flags (sample_layout 8192 0) (sample_poll 8192 0))
     as (memory & result & Run & _ & Match).
-  apply (moves_observed _ _ _ _ _ _ _ (proj1 slide_valid) (sample_layout 8192 0)) in Run.
+  apply (moves_observed _ _ _ _ _ _ _ slide_bounds (sample_layout 8192 0)) in Run.
   change (memory = move_after (sample_world 8192 0) slide_moves /\ result = RetVoid) in Run.
   destruct Run as [-> ->]. specialize (Match (sample_ready 8192 0)).
   exact (edit_mismatch (proj2 (proj2 Match) (sample_image 8192 0))).

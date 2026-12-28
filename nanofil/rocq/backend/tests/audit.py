@@ -92,8 +92,10 @@ def arithmetic():
     cases = [
         (HERE / "regs/select.ir", b"cmpq -8(%rbp), %r15",
          ["registers", "registers", "stack", "allocation"]),
+        # Only swaps allocates. The distinct phi names in twice let
+        # promotion replace its local object with the stored value.
         (HERE.parents[2] / "tests" / "filc" / "shadows.ir", b"cmpl -8(%rbp), %ebx",
-         ["allocation", "registers", "registers", "allocation"]),
+         ["allocation", "registers", "registers", "registers"]),
     ]
     for path, compare, contracts in cases:
         for mode in ("reference", "combined"):

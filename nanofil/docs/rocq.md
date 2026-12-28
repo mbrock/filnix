@@ -257,14 +257,19 @@ pass's precondition, not a finding.
 
 ## The validator and its gate
 
-`Validate.v` transcribes `valid_module/1` for code, clause group by
-clause group. A function is valid when its uses, ops, instructions,
-jumps and phis are well formed, every use has a dominating definition
-(by the dominator tree's intervals, Cfg.v), named locals are declared once in the entry
-block, and, in a checked module, `stage_func/6` holds: the evidence
-pass over the blocks in order, `limit_reads/2`, and
-`polls_every_cycle/1` (by repeatedly removing blocks with no unpolled
-edge into what is left). A data object is valid when its alignment is
+`Validate.v` transcribes `valid_module/1` for code. The validator checks
+the operands, operations, instructions, jumps and phis. Each temporary
+must have one definition in the function, and that definition must
+dominate every reachable use. The entry block declares each named
+local once. The unchecked input predicate `uvalid_func` requires the
+same uniqueness before pizlonation introduces fresh proof names.
+
+For checked modules, `stage_func/6` runs the evidence pass over the
+blocks in order and checks `limit_reads/2` and `polls_every_cycle/1`.
+The latter repeatedly removes blocks with no unpolled edge into what
+remains.
+
+A data object is valid when its alignment is
 a power of two up to 4096, its linkage is one a Fil-C module allows
 (with the items `extern(weak)` and `init(Kind, Prio)` ask for), its
 float items are in range, its strings hold bytes, and it has no
@@ -444,18 +449,17 @@ These are formal.md's early decisions as they turned out in the code:
   The gate did not at first notice a model that stopped `cfg_idoms`
   after one sweep, which settles every reducible graph.
   `rocq/tests/dominance.ir` is an irreducible graph, found by search,
-  on which one sweep leaves a wrong idom; a mutant that deletes a
-  definition then separates the two. That planted bug, and one where
+  on which one sweep leaves a wrong idom. A mutant makes `b2` read
+  `other` from `b3`, even though a path through `b1` skips `b3`.
+  That planted bug, and one where
   every reachable label dominates every other, are caught there; one
   that took each block's first processed predecessor as its idom was
   caught 121 times over the fixtures and gen modules.
 
   Three off-by-one plants at the intervals' comparisons:
-  `rocq/tests/interval.ir` defines a temporary twice in one block, the
-  second time from itself, so deleting the first definition leaves a
-  use at its own definition's index; `site_dominates/4` compares
-  indices strictly, and a model comparing them with `=<` accepts that
-  mutant (caught twice, by the full campaign only). A strict upper
+  A mutant of `rocq/tests/interval.ir` makes the second add read its
+  own result. `site_dominates/4` compares indices strictly, and a model
+  comparing them with `=<` accepts that mutant. A strict upper
   bound in `dominates_by_interval` makes a leaf dominate nothing below
   it, caught by 24 base verdicts of the smoke corpus. A strict lower
   bound changes only whether a label dominates itself, which the
@@ -973,10 +977,8 @@ Decisions and findings:
   every store.
 - **An operand is read where the definition ran.** `iv_sound` takes
   each walked name's value to be what its definition computed in the
-  environment it ran in, with its single-definition operands unchanged
-  since. An operand that is not a single definition may have been
-  defined again; the clauses that walk an operand walk only single
-  definitions, and the others (`and`, `urem`, a narrow `ext`) bound the
+  environment it ran in, with its operands unchanged since. Some
+  clauses (`and`, `urem`, a narrow `ext`) can bound the
   result whatever the operand held.
 - **The walk is not refactored.** The derivation is a second statement
   of the same clauses beside Validate.v's transcription, which the gates
@@ -984,9 +986,13 @@ Decisions and findings:
 
 ### Where a name is defined
 
-`Sites.v` joins the two ways ir.pl reads a function's definitions: the
-list `single_definitions/3` filters, and the sites `block_sites//1`
-records for `definitions_dominate/3`. No admits.
+The validator requires [[ssa]] before and after pizlonation. In
+`Validate.v`, `valid_temp_names` proves that the names in `temp_defs`
+have no duplicates, even in unreachable blocks. `LocatedAllocation.v`
+gives the allocator the same result for `function_temps` in
+`valid_function_temps`. `Sites.v` connects the definitions that
+`single_definitions/3` collects to the sites that `block_sites//1`
+records for `definitions_dominate/3`.
 
 - `once_position`: a name with a single definition has one position.
 - `use_dominated`: in a function whose definitions dominate their uses,

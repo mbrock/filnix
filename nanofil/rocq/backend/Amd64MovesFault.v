@@ -102,7 +102,7 @@ Definition at_missing_move rt hs code w n prefix m v tr :=
 
 Theorem moves_fault n s d ms w rt hs prefix m :
   let code := move_listing n (moves s d ms) in
-  valid (move_module n s d ms) = Some true -> n <= 2147483647 ->
+  move_bounds n s d ms -> n <= 2147483647 ->
   well_placed patch_bounds_abi w -> frame_ready 72 w ->
   poll_contract patch_bounds_abi w rt -> payload_image w (objects w) (initial w) ->
   buffer_check n w = Some ok ->
@@ -114,7 +114,7 @@ Proof.
     Valid Size Layout Ready Poll Image Grant Split Mapped)
     as (k & u & seed & Path & Before).
   destruct (move_position n _ _ _ _ Split) as (Lea & Data & _).
-  destruct (moves_bounded _ _ _ _ Valid) as (_ & All).
+  destruct Valid as (_ & All).
   rewrite Split in All. apply Forall_app in All as (_ & Tail).
   destruct (move_prepare rt hs code k _ n w _ _ m Lea Layout Grant Size
     (Forall_inv Tail) Before) as (v & Start & ((Map & _) & _ & _ & After) & Addr).

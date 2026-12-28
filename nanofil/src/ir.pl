@@ -1042,7 +1042,7 @@ valid_item(Symbols, Mode, Stage, func(Name, Linkage, Ret, Params, Blocks)) :-
     ;   fn_error(Name, 'duplicate block label', [])
     ),
     temp_defs(Params, Blocks, Defs0),
-    sort(Defs0, Defs),
+    msort(Defs0, Defs),
     check_temp_classes(Name, Defs),
     % Labels, definitions and predecessors are indexed once, so checking
     % a function stays near linear in its size.
@@ -1238,15 +1238,15 @@ reserved_temp(hidden(va_snapshot)).
 reserved_temp(hidden(setjmp_buf(_))).
 reserved_temp(hidden(doomed)).
 
-% Defs is sorted, so two classes for one temporary are adjacent.
+% Sorting keeps repeated definitions adjacent, even when their classes agree.
 check_temp_classes(Fn, Defs) :-
     forall(member(N-K, Defs),
            ( reserved_temp(N) -> fn_error(Fn, 'reserved temporary tmp(~w)', [N])
            ; temp_class(K) -> true
            ; fn_error(Fn, 'invalid class ~w', [K])
            )),
-    (   append(_, [N-K1, N-K2|_], Defs), K1 \== K2
-    ->  fn_error(Fn, 'tmp(~w) has classes ~w and ~w', [N, K1, K2])
+    (   append(_, [N-_, N-_|_], Defs)
+    ->  fn_error(Fn, 'tmp(~w) is defined more than once', [N])
     ;   true
     ).
 
@@ -1319,13 +1319,10 @@ proof_class_defs(Fn, Params, Blocks) :-
 
 %! definitions_dominate(+Fn, +Params, +Blocks) is det.
 %
-%  In every reachable block, each use of a temporary is dominated by one
-%  of its definitions: a parameter, an earlier instruction or phi of the
-%  same block, or one in a block that strictly dominates it. A phi reads
-%  its value at the end of the predecessor, if that is reachable. A
-%  temporary may be defined more than once (tests/fixtures/memory.ir);
-%  one dominating definition is enough. Unreachable blocks are not
-%  checked.
+%  check_temp_classes/2 has already checked that each temporary has one
+%  definition across all blocks. That parameter, phi or instruction must
+%  dominate every reachable use. A phi reads its input at the end of
+%  the corresponding predecessor if that predecessor is reachable.
 definitions_dominate(Fn, Params, Blocks) :-
     func_cfg(Blocks, Cfg),
     cfg_idoms(Cfg, Idom),
@@ -1334,8 +1331,7 @@ definitions_dominate(Fn, Params, Blocks) :-
     block_sites(Blocks, Pairs0, []),
     append(ParamSites, Pairs0, Pairs),
     keysort(Pairs, Sorted),
-    group_sites(Sorted, Grouped),
-    list_to_assoc(Grouped, Sites),
+    list_to_assoc(Sorted, Sites),
     findall(L-End, ( member(block(L, _, Insts, _), Blocks), length(Insts, End) ),
             Ends0),
     list_to_assoc(Ends0, Ends),
@@ -1358,16 +1354,6 @@ inst_sites([Inst|Insts], L, I) -->
       I1 is I + 1 },
     seq(Defs),
     inst_sites(Insts, L, I1).
-
-% group_sites(+Pairs, -Groups): Pairs N-Site, sorted by N, grouped as
-% N-Sites.
-group_sites([], []).
-group_sites([N-S|Ps], [N-[S|Ss]|Gs]) :-
-    same_key(N, Ps, Ss, Rest),
-    group_sites(Rest, Gs).
-
-same_key(N, [N1-S|Ps], [S|Ss], Rest) :- N1 == N, !, same_key(N, Ps, Ss, Rest).
-same_key(_, Ps, [], Ps).
 
 % dominated_blocks(+Blocks, +D): every use in the reachable blocks of
 % Blocks (those with a dominator-tree interval) is dominated: an
@@ -1415,11 +1401,10 @@ dominated_phi_operands([P-V|PVs], D) :-
     ),
     dominated_phi_operands(PVs, D).
 
-% dominated_use(+D, +L, +I, +N): some definition of tmp(N) dominates
+% dominated_use(+D, +L, +I, +N): the definition of tmp(N) dominates
 % position I of block L.
 dominated_use(dom(Fn, Sites, Intervals, _), L, I, N) :-
-    (   get_assoc(N, Sites, Defs),
-        member(Def, Defs),
+    (   get_assoc(N, Sites, Def),
         site_dominates(Def, L, I, Intervals)
     ->  true
     ;   fn_error(Fn, 'tmp(~w) is used in block ~w, which no definition dominates',

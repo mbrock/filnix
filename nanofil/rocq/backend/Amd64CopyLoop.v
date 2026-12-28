@@ -37,7 +37,8 @@ Definition copy_loops md :=
   exists n s d ms, n <= 2147483647 /\ md = loop_module n s d ms.
 
 Example loop_boundaries :
-  valid (loop_module 16 0 1 slide) = Some true /\
+  valid (loop_module 16 0 1 slide) = Some false /\
+  valid (loop_module 16 0 1 [Move Write 8]) = Some true /\
   valid (loop_module 16 0 8 []) = Some true /\
   valid (loop_module 15 0 1 slide) = Some false /\
   valid (loop_module 16 9 1 []) = Some false.

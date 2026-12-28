@@ -116,8 +116,8 @@ before allocating a single register.
   access can use a signed 32-bit displacement.
 - A raw access can name a check made earlier in the block. To use
   a check from another block, the emitter needs a single definition
-  of that proof name. [Moving the use across an edge](../rocq/backend/Amd64WordTotalExamples.v#repeated_across_blocks)
-  can make valid IR impossible to encode.
+  of that proof name. The validator rejects [repeated proof names](../rocq/backend/Amd64WordTotalExamples.v#repeated_across_blocks)
+  even when the emitter could resolve each use locally.
 
 What about registers? Two proofs divide the work. The
 [allocator theorem](../rocq/backend/RegsValidatorComplete.v#allocate_regs_total)
@@ -451,8 +451,7 @@ still uses its existing audit when requested.
 
 Suppose we want to copy eight bytes in a sixteen-byte buffer.
 We read at offset zero and write at offset one. The two words
-overlap. The function can go on reading and writing words, in
-any order, using the last word it read for each store.
+overlap. The function can store the same word at more offsets.
 
 The [IR function](../rocq/backend/Amd64WordMoves.v#move_function)
 checks the whole span for writing. Its `Touch` instruction consumes
@@ -490,20 +489,43 @@ Now keep the certificate and edit the assembly.
 
 These [edits](../rocq/backend/Amd64MovesTests.v#changed_operands)
 illustrate a general [result about the rows](../rocq/backend/Amd64MovesReflect.v#audited_moves_iff).
-For this family, agreement on the offsets and IR validation suffice.
+For this family, the offsets must agree and every word must fit the span.
 The rows leave the data in `%r11` unspecified. Rocq
 [proves that a safe edit breaks the copy](../rocq/backend/Amd64MovesExample.v#safe_without_correspondence).
 
 What if the IR was invalid to begin with? For every encodable
-input in this family, the [checker gives exactly the IR validator’s
-answer](../rocq/backend/Amd64MovesExact.v#move_trial_exact).
+input in this family, the [checker tests the bounds of every word](../rocq/backend/Amd64MovesExact.v#move_trial_exact).
 For example, the compiler can emit a store at offset nine, but
 the checker rejects it. A displacement outside the signed 32-bit
 range fails [during emission](../rocq/backend/Amd64MovesExact.v#moves_plan_exact).
 
+### Why does a second load need a fresh name?
+
+The word-move generator calls every load result `y`. Under [[ssa]],
+`moves_valid` requires only stores after the initial copy. Both
+`moves_valid_iff` and `copy_valid_iff` now characterize validation
+exactly: every word fits and the tail contains only stores. A loop
+can execute the same load on every trip. Its phi carries the counter.
+
+The native audit sees offsets, not IR names. `audited_moves_iff` and
+`move_trial_exact` therefore describe bounds independently of validation.
+`moves_check_iff` equates acceptance with validity and an encodable size
+when the tail contains only stores. The multi-load examples `slide_valid`
+and `loop_boundaries` now show rejection. The direct emission and
+execution proofs still cover the overlapping loads in `slide`.
+
+To restore validation for those graphs, give each load a fresh name
+and pass it to the following stores. The [general word subset](../rocq/backend/Amd64WordSubset.v)
+limits integer parameters to two. It places no such limit on local names
+or live values. The specialized move and loop proofs still assume one
+`y` in their plans, live intervals, allocation and certificates. We
+estimate that generalizing those proofs and the lowering argument would
+touch 80 to 150 lemmas in 20 to 30 files.
+
 ## Which bytes does the copy write?
 
-[Step through the example](https://filnix.org/word-moves/). Byte
+[Step through the directly emitted example](https://filnix.org/word-moves/).
+It bypasses IR validation because its three loads all define `y`. Byte
 eight starts with the value 8. The first store changes it to 7.
 The next load starts at offset eight and sees 7. By the time the
 function returns, that value appears at offsets zero and fourteen.
@@ -546,8 +568,8 @@ After one trip    AABCDEFGH
 After two trips   AAABCDEFG
 ```
 
-The [loop](../rocq/backend/Amd64CopyLoop.v#copy_loop) can do
-any number of further word loads and stores in each trip. The
+The [loop](../rocq/backend/Amd64CopyLoop.v#copy_loop) can store
+the loaded word any number of times in each trip. The
 offsets can overlap. It checks the buffer once per trip, then
 decrements the counter and exits if the result is zero. On the way
 back it may call the runtime. What can we count on when it gets

@@ -117,7 +117,7 @@ Qed.
     path can enter the sequence of moves. *)
 
 Theorem guarded_moves sy code table pc n s d ms :
-  valid (move_module n s d ms) = Some true -> (n <= 2147483647)%Z ->
+  move_bounds n s d ms -> (n <= 2147483647)%Z ->
   placed code pc (access_check patch_cx (patch_kind n)) ->
   checked_edge weaker table patch_ready (label_pc code (patch_failure n)) = true ->
   let eis := move_sites_at 1 (moves s d ms) in
@@ -129,7 +129,7 @@ Theorem guarded_moves sy code table pc n s d ms :
     (Some (between_fields n)).
 Proof.
   intros Valid Size Here Failure eis rc.
-  destruct (moves_bounded _ _ _ _ Valid) as [Lo Good].
+  destruct Valid as [Lo Good].
   assert (Ready : supported_check n 1) by (split; [lia|now left]).
   pose proof (all_supported sy _ 1 _ Size Good) as Supported. split; [exact Supported|].
   destruct (guard_with_words patch_bounds_abi code patch_cx table pc patch_ready

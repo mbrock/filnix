@@ -54,7 +54,7 @@ Proof.
 Qed.
 
 Theorem move_table_checked n s d ms :
-  valid (move_module n s d ms) = Some true -> n <= 2147483647 ->
+  move_bounds n s d ms -> n <= 2147483647 ->
   abi_table patch_bounds_abi (move_listing n (moves s d ms)) patch_entry patch_cx
     (move_table n (moves s d ms)) = true.
 Proof.
@@ -86,7 +86,7 @@ Proof.
   split; [now apply moves_compiled|].
   split; [now apply move_contract|].
   split; [apply explain_move_plan|].
-  now apply move_table_checked.
+  apply move_table_checked; [now apply moves_bounded|exact Size].
 Qed.
 
 Theorem word_moves_safe md :

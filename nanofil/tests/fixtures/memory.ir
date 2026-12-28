@@ -80,12 +80,11 @@ func(swap, export, w, [param(w, tmp(a)), param(w, tmp(b))], [
     ], ret(tmp(t)))
 ]).
 
-% Non-SSA input: a temp assigned twice.
 run(twice, [6]).
 func(twice, export, w, [param(w, tmp(a))], [
     block(start, [], [
-        let(tmp(t), w, add, [tmp(a), const(1)]),
-        let(tmp(t), w, mul, [tmp(t), const(2)])
+        let(tmp(sum), w, add, [tmp(a), const(1)]),
+        let(tmp(t), w, mul, [tmp(sum), const(2)])
     ], ret(tmp(t)))
 ]).
 

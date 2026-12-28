@@ -506,7 +506,8 @@ Definition uvalid_func (filc : bool) (umd : umodule) (uf : ufunc) : bool :=
   match bs, block_intervals bs with
   | [], _ | _, None => false
   | entry :: _, Some doms =>
-      match ufn_linkage uf with TAtom ("export" | "local" | "weak") => true | _ => false end
+      fresh_temps nm_empty (map fst defs)
+      && match ufn_linkage uf with TAtom ("export" | "local" | "weak") => true | _ => false end
       && match ufn_ret uf with
          | RTuple ks =>
              (length ks =? 2)%nat

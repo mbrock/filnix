@@ -32,8 +32,8 @@ Definition stale :=
        [read_p "w";release_p;read_p "z";UCore ir{ %"r" : L = Add %"z", %"w" }]
        ir{ ret %"r" };
      mkUBlock (TAtom "kept") []
-       [UCore ir{ %"y1" : L = (Ext Sw) %"y" };UCore ir{ %"z" : L = Add %"x", %"y1" }]
-       ir{ ret %"z" }]).
+       [UCore ir{ %"y1" : L = (Ext Sw) %"y" };UCore ir{ %"sum" : L = Add %"x", %"y1" }]
+       ir{ ret %"sum" }]).
 
 Definition branches :=
   UIFunc (mkUFunc (TAtom "branches") (TAtom "export") (RClass L) [(W,TAtom "yes")]

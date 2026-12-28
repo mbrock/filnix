@@ -147,8 +147,9 @@ Qed.
 
     The calls below save different buffers. The ABI permits
     either emitter to use the stack for this function. In both
-    modes we examine the first piece of code, where lowering
-    either fails or supplies two addresses for the runtime. *)
+    modes validation rejects a repeated result name before lowering.
+    With distinct results the first piece supplies two addresses for
+    the runtime. *)
 
 Local Definition two_sites second :=
   mkFunc (TAtom "f") (TAtom "export") (RClass W) [(P,TAtom "p"); (P,TAtom "q")]
@@ -174,8 +175,9 @@ Local Definition buffer_slots compiler second expected : Prop :=
   end.
 
 Example duplicate_setjmp_rejected :
-  buffer_slots Compile.compile "d" None /\
-  buffer_slots Compile.compile_allocated "d" None.
+  let input := Nfb.enc_module [IFunc (two_sites "d")] in
+  Compile.compile input = Compile.Refused "the checked module is not valid" /\
+  Compile.compile_allocated input = Compile.Refused "the checked module is not valid".
 Proof. vm_compute. split; reflexivity. Qed.
 
 Example distinct_setjmp_buffers :

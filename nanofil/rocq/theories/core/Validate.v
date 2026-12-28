@@ -4,7 +4,8 @@
     This module transcribes the Prolog validator from `ir.pl` for the
     [[core-subset|core subset]] in Fil-C [[mode]]: [valid_func] accepts a
     function when every instruction, jump, and [[phi]] node is well typed,
-    every temporary use is dominated by a definition, and every raw access
+    each temporary has one definition across the whole function, that
+    definition dominates every reachable use, and every raw access
     is justified by live capability [[evidence]]. The companion functions
     [valid_data] and [valid_alias] check the module's global data objects
     and symbol aliases.
@@ -217,7 +218,7 @@ Definition dominated_use (sites : nmap (list site)) (doms : nmap (Z * Z)) (l : n
   end.
 
 (** Given a function f and its dominator intervals doms,
-    [definitions_dominate] enforces the [[ssa|strict SSA]] rule across all
+    [definitions_dominate] checks [[ssa|SSA]] dominance across all
     reachable blocks of f. Every temporary read by an instruction or jump
     must be [[dominance|dominated]] at its use position by a definition,
     and every temporary read from a reachable predecessor by a [[phi]]
@@ -2159,6 +2160,34 @@ Definition extended_crosses (f : func) : bool :=
                                      | _ => false
                                      end) (b_insts b)) (fn_blocks f).
 
+(** The [[ssa]] rule covers unreachable definitions too. A name map lets
+    the validator check each parameter, phi and result in one traversal. *)
+Fixpoint fresh_temps (seen : nmap unit) (ns : list name) : bool :=
+  match ns with
+  | [] => true
+  | n :: rest => if nm_mem n seen then false else fresh_temps (nm_add n tt seen) rest
+  end.
+
+Lemma fresh_temps_spec ns : fresh_temps nm_empty ns = true <-> NoDup ns.
+Proof.
+  assert (H : forall xs seen, fresh_temps seen xs = true <->
+    NoDup xs /\ forall n, In n xs -> nm_mem n seen = false).
+  { induction xs as [|x xs IH]; intro seen; cbn [fresh_temps].
+    - split; [split; [constructor|intros n []]|reflexivity].
+    - destruct (nm_mem x seen) eqn:E.
+      + split; [discriminate|intros [_ F]; specialize (F x (or_introl eq_refl)); congruence].
+      + rewrite IH. split.
+        * intros [N F]. split.
+          -- constructor; [intro I|exact N]. specialize (F x I).
+             rewrite nm_mem_add in F. unfold name_eqb in F. rewrite term_eqb_refl in F. discriminate.
+          -- intros n [<-|I]; [exact E|]. specialize (F n I). rewrite nm_mem_add, orb_false_iff in F. tauto.
+        * intros [N F]. inversion N as [|? ? NotIn Tail]; subst. split; [exact Tail|].
+          intros n I. rewrite nm_mem_add, (F n (or_intror I)), orb_false_r.
+          destruct (name_eqb n x) eqn:Eq; [apply term_eqb_eq in Eq; subst; contradiction|reflexivity]. }
+  rewrite H. split; [tauto|intro N; split; [exact N|]].
+  intros n _. unfold nm_mem. now rewrite nm_find_empty.
+Qed.
+
 (** Given a module and a function from the [[core-subset|core subset]],
     [valid_func] checks that the function satisfies all structural, typing,
     and safety rules of Fil-C [[mode]]. It verifies that the function has
@@ -2171,7 +2200,8 @@ Definition valid_func (md : module) (f : func) : bool :=
   match bs, block_intervals bs with
   | [], _ | _, None => false
   | entry :: _, Some doms =>
-      match fn_linkage f with TAtom ("export" | "local" | "weak") => true | _ => false end
+      fresh_temps nm_empty (map fst defs)
+      && match fn_linkage f with TAtom ("export" | "local" | "weak") => true | _ => false end
       && match fn_ret f with
          | RTuple ks =>
              (length ks =? 2)%nat
@@ -2411,3 +2441,16 @@ Definition valid_items (md : module) : bool :=
 Definition valid (md : module) : option bool :=
   if existsb (fun it => match it with IOutside _ _ => true | _ => false end) md then None
   else Some (valid_items md).
+
+(** Every function in a valid module defines each temporary exactly once. *)
+Theorem valid_temp_names md f : valid md = Some true -> In (IFunc f) md ->
+  NoDup (map fst (temp_defs f)).
+Proof.
+  unfold valid, valid_items. destruct (existsb _ md); [discriminate|].
+  intros V I. injection V as V. apply andb_true_iff in V as [_ V].
+  apply forallb_forall with (x := IFunc f) in V; [|exact I].
+  change (valid_func md f = true) in V. unfold valid_func in V.
+  destruct (fn_blocks f) as [|b bs]; [discriminate|].
+  destruct (block_intervals (b :: bs)); [|discriminate].
+  apply fresh_temps_spec. repeat rewrite andb_true_iff in V. tauto.
+Qed.

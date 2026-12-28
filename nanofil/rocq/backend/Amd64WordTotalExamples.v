@@ -59,8 +59,8 @@ Proof. vm_compute. repeat split. Qed.
 
 (** ## A proof with two definitions
 
-    One branch repeats a check made at entry.
-    The emitter can recover the pointer in the same
+    Validation rejects repeated names in both examples.
+    When called directly, the emitter can recover the pointer in the same
     block. It requires a unique definition to look
     up the proof across an edge. *)
 
@@ -80,10 +80,13 @@ Definition repeated :=
       => ret void
   } }.
 
-Example repeated_across_blocks : declined repeated.
+Example repeated_across_blocks :
+  valid [IFunc repeated] = Some false /\ native_word repeated = true /\
+  encodable_word repeated = false /\
+  item_code_allocated (module_symbols [IFunc repeated]) (IFunc repeated) = None.
 Proof. vm_compute. repeat split. Qed.
 
-Definition local_uses :=
+Definition branch_loads proof_name result_name :=
   ir_fn{ "export" "local"(P %"p", L %"c") -> RVoid {
     @"entry": => br %"c" ? "left" : "right";
     @"left":
@@ -92,14 +95,18 @@ Definition local_uses :=
       %"x" : L = (RawLoad LdL 8) %"q"
       => goto "join";
     @"right":
-      %"q" : A = (Check 0 16 Read 1) %"p";
-      (Touch (TAtom "q"));
-      %"x" : L = (RawLoad LdL 8) %"q"
+      %proof_name : A = (Check 0 16 Read 1) %"p";
+      (Touch (TAtom proof_name));
+      %result_name : L = (RawLoad LdL 8) %proof_name
       => goto "join";
     @"join": => ret void
   } }.
 
+(** The whole-file examples use distinct names on the two branches. *)
+Definition local_uses := branch_loads "r" "y".
+
 Example repeated_inside_blocks :
-  valid [IFunc local_uses] = Some true /\ encodable_word local_uses = true /\
-  option_map accepts (explain [IFunc local_uses] (module_symbols [IFunc local_uses]) local_uses) = Some true.
+  let f := branch_loads "q" "x" in
+  valid [IFunc f] = Some false /\ encodable_word f = true /\
+  option_map accepts (explain [IFunc f] (module_symbols [IFunc f]) f) = Some true.
 Proof. vm_compute. repeat split. Qed.

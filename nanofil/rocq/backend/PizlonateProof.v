@@ -1556,6 +1556,70 @@ Proof.
     eapply valid_jump_mono with (f:=uskel_func uf); [symmetry; exact R|exact Labels|exact Ext|exact Jump].
 Qed.
 
+(** Mapping a function over a flattened list maps inside each piece. *)
+Local Lemma map_flat_map_eq : forall {A B C} (f : B -> C) (g : A -> list B) xs,
+  map f (flat_map g xs) = flat_map (fun x => map f (g x)) xs.
+Proof.
+  intros A B C f g xs. induction xs as [|x xs IH]; simpl; [reflexivity|].
+  rewrite map_app, IH. reflexivity.
+Qed.
+
+(** Flattening a flattened list flattens each inner piece. *)
+Local Lemma flat_map_flat_map_eq : forall {A B C} (f : B -> list C) (g : A -> list B) xs,
+  flat_map f (flat_map g xs) = flat_map (fun x => flat_map f (g x)) xs.
+Proof.
+  intros A B C f g xs. induction xs as [|x xs IH]; simpl; [reflexivity|].
+  rewrite flat_map_app, IH. reflexivity.
+Qed.
+
+(** The temporary names defined by a pizlonated function are a
+    permutation of the source temporary names together with the generated
+    proof names. *)
+Local Lemma layout_temp_def_names_perm : forall filc drop umd uf f (L : func_layout filc drop uf f),
+  uvalid_func filc umd uf = true ->
+  Permutation (map fst (temp_defs f))
+              (map fst (utemp_defs uf)
+               ++ map fst (flat_map (fun b => flat_map (generated filc) (rows b)) (blocks _ _ _ _ L))).
+Proof.
+  intros filc drop umd uf f L V.
+  pose proof (layout_valid_rows _ _ _ _ _ L V) as RV.
+  destruct L as [ls InB OutB N K R P J D F C CO]; cbn [blocks] in *.
+  unfold temp_defs, utemp_defs. rewrite InB, OutB, P.
+  clear InB OutB N K R P J D F C CO V.
+  rewrite !map_app, <- app_assoc. apply Permutation_app_head.
+  rewrite !map_flat_map_eq.
+  induction ls as [|b ls IH]; simpl; [apply Permutation_refl|].
+  assert (Hbs : Permutation
+                  (map fst (map (fun ph => match ph with Phi d k _ => (d, k) end)
+                                (b_phis (dst_block filc drop b))
+                            ++ flat_map inst_temp_defs (b_insts (dst_block filc drop b))))
+                  (map fst (map (fun ph => match ph with Phi d k _ => (d, k) end) (ub_phis (src_block b))
+                            ++ flat_map uinst_temp_defs (ub_insts (src_block b)))
+                   ++ map fst (flat_map (generated filc) (rows b)))).
+  { cbn [dst_block src_block b_phis b_insts ub_phis ub_insts].
+    rewrite !map_app, <- app_assoc. apply Permutation_app_head.
+    rewrite !flat_map_flat_map_eq, !map_flat_map_eq.
+    assert (Hr : forall rs,
+              (forall p, In p rs -> uvalid_inst filc umd (utemp_defs uf) (snd p) = true) ->
+              Permutation
+                (flat_map (fun p => map fst (flat_map inst_temp_defs (slice filc drop p))) rs)
+                (flat_map (fun p => map fst (uinst_temp_defs (snd p))) rs
+                 ++ flat_map (fun p => map fst (generated filc p)) rs)).
+    { induction rs as [|p rs IHr]; intros Hrv; simpl; [apply Permutation_refl|].
+      rewrite (slice_defs filc drop umd (utemp_defs uf) p (Hrv p (or_introl eq_refl))).
+      rewrite map_app.
+      eapply Permutation_trans;
+        [apply Permutation_app_head, IHr; intros q Hq; exact (Hrv q (or_intror Hq))|].
+      eapply Permutation_trans; [apply Permutation_app_tail, Permutation_app_comm|].
+      rewrite <- !app_assoc. apply Permutation_app_head.
+      rewrite !app_assoc. apply Permutation_app_tail, Permutation_app_comm. }
+    pose proof (Hr (rows b) (fun p Hp => RV b p (or_introl eq_refl) Hp)) as Hrb.
+    rewrite flatten_map. exact Hrb. }
+  eapply Permutation_trans; [apply Permutation_app; [exact Hbs | apply IH; intros b' p Hb' Hp; exact (RV b' p (or_intror Hb') Hp)]|].
+  rewrite <- !app_assoc. apply Permutation_app_head.
+  rewrite !app_assoc. apply Permutation_app_tail, Permutation_app_comm.
+Qed.
+
 (** The unchanged graph supplies the dominator intervals for both ordinary
     validity and the unconditional stage check. *)
 Local Lemma function_validity : forall filc drop umd uf f (L : func_layout filc drop uf f) md,
@@ -1576,11 +1640,17 @@ Proof.
   destruct (fn_blocks (uskel_func uf)) as [|entry rest] eqn:Src; [discriminate|].
   unfold labels in Labels. rewrite Src in Labels. destruct (fn_blocks f) as [|entry' rest'] eqn:Dst;
     [discriminate Labels|]. cbn [map] in Labels. injection Labels as E _.
-  rewrite Intervals in H. rewrite <- Cfg. repeat rewrite andb_true_iff in H. destruct H as [[[[[[[[[Link Ret] Ext] LabelsOk] Class] Entry] Proofs] Dom] Loc] Bs].
+  rewrite Intervals in H. rewrite <- Cfg. repeat rewrite andb_true_iff in H. destruct H as [[[[[[[[[[SSA Link] Ret] Ext] LabelsOk] Class] Entry] Proofs] Dom] Loc] Bs].
   assert (Unique : no_dups (map lab (blocks _ _ _ _ L)) = true) by (rewrite <- Labs; exact LabelsOk).
   destruct (layout_classes _ _ _ _ _ L V Class) as (Classes & Look & Fresh).
   pose proof (layout_valid_block _ _ _ _ _ L md Sig Init Look Fresh Bs) as Blocks.
   split; [|exists doms; auto]. repeat rewrite andb_true_iff. repeat split.
+  - apply fresh_temps_spec. eapply Permutation_NoDup.
+    + symmetry. exact (layout_temp_def_names_perm _ _ _ _ _ L V).
+    + apply NoDup_app; [now apply fresh_temps_spec|exact (distinct_checks _ _ _ _ L)|].
+      intros n Old New. apply in_map_iff in Old as ([x k] & <- & Old).
+      apply in_map_iff in New as ([y h] & Same & New). cbn in Same. subst y.
+      exact (unused_checks _ _ _ _ L x h New k Old).
   - rewrite (same_linkage _ _ _ _ L). exact Link.
   - rewrite (same_ret _ _ _ _ L). destruct (ufn_ret uf); [exact Ret|exact Ret|exact Ret|reflexivity].
   - apply negb_true_iff. eapply layout_extended; [exact L|now apply negb_true_iff].
@@ -2030,14 +2100,6 @@ Proof.
   - lia.
 Qed.
 
-(** Mapping a function over a flattened list maps inside each piece. *)
-Local Lemma map_flat_map_eq : forall {A B C} (f : B -> C) (g : A -> list B) xs,
-  map f (flat_map g xs) = flat_map (fun x => map f (g x)) xs.
-Proof.
-  intros A B C f g xs. induction xs as [|x xs IH]; simpl; [reflexivity|].
-  rewrite map_app, IH. reflexivity.
-Qed.
-
 (** Every defined temporary name appears in [all_defs] with the exact
     same multiplicity as in [temp_defs]. *)
 Local Lemma all_defs_names_eq : forall f,
@@ -2049,62 +2111,6 @@ Proof.
   - induction (b_phis b) as [|[] ps IHp]; simpl; congruence.
   - induction (b_insts b) as [|i ins IHi]; simpl; [reflexivity|].
     rewrite map_map, IHi. f_equal.
-Qed.
-
-(** Flattening a flattened list flattens each inner piece. *)
-Local Lemma flat_map_flat_map_eq : forall {A B C} (f : B -> list C) (g : A -> list B) xs,
-  flat_map f (flat_map g xs) = flat_map (fun x => flat_map f (g x)) xs.
-Proof.
-  intros A B C f g xs. induction xs as [|x xs IH]; simpl; [reflexivity|].
-  rewrite flat_map_app, IH. reflexivity.
-Qed.
-
-(** The temporary names defined by a pizlonated function are a
-    permutation of the source temporary names together with the generated
-    proof names. *)
-Local Lemma layout_temp_def_names_perm : forall filc drop umd uf f (L : func_layout filc drop uf f),
-  uvalid_func filc umd uf = true ->
-  Permutation (map fst (temp_defs f))
-              (map fst (utemp_defs uf)
-               ++ map fst (flat_map (fun b => flat_map (generated filc) (rows b)) (blocks _ _ _ _ L))).
-Proof.
-  intros filc drop umd uf f L V.
-  pose proof (layout_valid_rows _ _ _ _ _ L V) as RV.
-  destruct L as [ls InB OutB N K R P J D F C CO]; cbn [blocks] in *.
-  unfold temp_defs, utemp_defs. rewrite InB, OutB, P.
-  clear InB OutB N K R P J D F C CO V.
-  rewrite !map_app, <- app_assoc. apply Permutation_app_head.
-  rewrite !map_flat_map_eq.
-  induction ls as [|b ls IH]; simpl; [apply Permutation_refl|].
-  assert (Hbs : Permutation
-                  (map fst (map (fun ph => match ph with Phi d k _ => (d, k) end)
-                                (b_phis (dst_block filc drop b))
-                            ++ flat_map inst_temp_defs (b_insts (dst_block filc drop b))))
-                  (map fst (map (fun ph => match ph with Phi d k _ => (d, k) end) (ub_phis (src_block b))
-                            ++ flat_map uinst_temp_defs (ub_insts (src_block b)))
-                   ++ map fst (flat_map (generated filc) (rows b)))).
-  { cbn [dst_block src_block b_phis b_insts ub_phis ub_insts].
-    rewrite !map_app, <- app_assoc. apply Permutation_app_head.
-    rewrite !flat_map_flat_map_eq, !map_flat_map_eq.
-    assert (Hr : forall rs,
-              (forall p, In p rs -> uvalid_inst filc umd (utemp_defs uf) (snd p) = true) ->
-              Permutation
-                (flat_map (fun p => map fst (flat_map inst_temp_defs (slice filc drop p))) rs)
-                (flat_map (fun p => map fst (uinst_temp_defs (snd p))) rs
-                 ++ flat_map (fun p => map fst (generated filc p)) rs)).
-    { induction rs as [|p rs IHr]; intros Hrv; simpl; [apply Permutation_refl|].
-      rewrite (slice_defs filc drop umd (utemp_defs uf) p (Hrv p (or_introl eq_refl))).
-      rewrite map_app.
-      eapply Permutation_trans;
-        [apply Permutation_app_head, IHr; intros q Hq; exact (Hrv q (or_intror Hq))|].
-      eapply Permutation_trans; [apply Permutation_app_tail, Permutation_app_comm|].
-      rewrite <- !app_assoc. apply Permutation_app_head.
-      rewrite !app_assoc. apply Permutation_app_tail, Permutation_app_comm. }
-    pose proof (Hr (rows b) (fun p Hp => RV b p (or_introl eq_refl) Hp)) as Hrb.
-    rewrite flatten_map. exact Hrb. }
-  eapply Permutation_trans; [apply Permutation_app; [exact Hbs | apply IH; intros b' p Hb' Hp; exact (RV b' p (or_intror Hb') Hp)]|].
-  rewrite <- !app_assoc. apply Permutation_app_head.
-  rewrite !app_assoc. apply Permutation_app_tail, Permutation_app_comm.
 Qed.
 
 (** Every class-[A] capability proof produced by [func_layout] is a

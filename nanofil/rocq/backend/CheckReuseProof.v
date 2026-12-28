@@ -793,6 +793,27 @@ Proof.
     cbn [flat_map]. rewrite !map_app, J, map_map. reflexivity.
 Qed.
 
+(** Reuse may drop a check, but can never increase the number of rows
+    for any name. Thus it preserves the [[ssa]] definition count. *)
+Local Lemma reuse_unique md mode f :
+  fresh_temps nm_empty (map fst (temp_defs f)) = true ->
+  fresh_temps nm_empty (map fst (temp_defs (reuse_checks_func md mode f))) = true.
+Proof.
+  assert (dec : forall x y : name, {x = y} + {x <> y}).
+  { intros x y. destruct (name_eqb x y) eqn:E; [left; now apply term_eqb_eq|].
+    right. intro Eq. subst. now rewrite name_eqb_refl in E. }
+  assert (Count : forall n (ds : list (name * def)),
+    count_occ dec (map fst ds) n = length (rows n ds)).
+  { intros n ds. induction ds as [|[x d] ds IH]; [reflexivity|].
+    unfold rows in *. cbn [map filter fst count_occ]. destruct (dec x n) as [->|Ne].
+    - rewrite name_eqb_refl. cbn [map length]. now rewrite IH.
+    - rewrite (proj2 (name_eqb_false n x) (not_eq_sym Ne)). exact IH. }
+  rewrite !fresh_temps_spec, <- !definition_keys, !(NoDup_count_occ dec).
+  intros H n. specialize (H n). rewrite Count in H |- *.
+  eapply Nat.le_trans; [|exact H]. pose proof (function_rows md mode f n) as Edits.
+  clear H. induction Edits; cbn [length]; lia.
+Qed.
+
 (** A deleted check accounts for the only row of its proof name in the
     original function, including definitions in other blocks. *)
 Local Lemma single_rows f n : single_proof (build_names_info f) n = true ->
@@ -3518,7 +3539,7 @@ Proof.
   injection Labels as Label _. rewrite Label,Incoming,Inter.
   destruct (block_intervals (entry::bs)) as [doms|] eqn:D; [|discriminate Valid].
   repeat rewrite andb_true_iff in Valid |- *.
-  destruct Valid as [[[[[[[[[[LinkOK RetOK] Ext] ND] TC] NoIn] Cl] Dom] Local] BV] Stg].
+  destruct Valid as [[[[[[[[[[[SSA LinkOK] RetOK] Ext] ND] TC] NoIn] Cl] Dom] Local] BV] Stg].
   apply negb_true_iff in NoIn as No.
   destruct (function_sites md mode f entry bs doms B D ND No) as (ls & F0 & G0 & Good). fold g in G0,Good.
   assert (ND' : no_dups (map slot_label ls) = true).
@@ -3529,6 +3550,7 @@ Proof.
   change (ret_ok f = true) in RetOK. rewrite <- B in BV. rewrite <- C.
   destruct (layout_blocks_valid md md' f g ls doms Modules Layout F0 G0 Good TC Cl RetOK BV) as [TC' BV'].
   repeat split; try assumption.
+  - now apply reuse_unique.
   - exact (layout_domination _ _ _ _ _ F0 G0 Params ND' TC Cl RetOK BV Good Dom).
   - exact (layout_locals md mode f ls F0 G0 K ND' Local).
   - apply orb_true_iff in Stg as [Off|On]; apply orb_true_iff; [now left|right].

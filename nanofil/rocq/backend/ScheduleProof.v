@@ -2557,7 +2557,7 @@ Proof.
   rewrite Edges, Lab. destruct (block_intervals (b::bs)) as [doms|] eqn:D; [|discriminate].
   pose proof (CheckRenewProof.layout_intervals _ _ _ Bs) as DI. rewrite D in DI. rewrite <- DI.
   repeat rewrite andb_true_iff in V |- *.
-  destruct V as [[[[[[[[[[VL VR] VX] VD] Classes] VE] VP] Dom] Locals] Blocks] Stage].
+  destruct V as [[[[[[[[[[[SSA VL] VR] VX] VD] Classes] VE] VP] Dom] Locals] Blocks] Stage].
   rewrite <- B in D,Bs,Blocks. rewrite <- C in Bs. specialize (Point _ eq_refl).
   repeat split; try assumption.
   - exact (dominance_ok _ _ _ _ _ Point Shape Classes Bs Dom).

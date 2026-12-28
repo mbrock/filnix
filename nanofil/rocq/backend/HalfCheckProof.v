@@ -2052,7 +2052,7 @@ Proof.
   injection Hlabels as Hel _. rewrite Hinter, Hentry, Hel.
   destruct (block_intervals (e :: bs)) as [doms|] eqn:Edom; [|discriminate Hvf].
   rewrite !andb_true_iff in Hvf |- *.
-  destruct Hvf as [[[[[[[[[[Hlkok Hrok] Hext] Hnd] Htc] Hent] Hpc] Hdom] Hloc] Hblks] Hstg].
+  destruct Hvf as [[[[[[[[[[[SSA Hlkok] Hrok] Hext] Hnd] Htc] Hent] Hpc] Hdom] Hloc] Hblks] Hstg].
   repeat split; try assumption.
   - apply half_checks_func_dominate; [rewrite Ebs; exact Edom | exact Hdom].
   - rewrite <- Ebs in Hblks. rewrite <- Ebs1.

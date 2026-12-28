@@ -1,7 +1,7 @@
-(** A pointer load can reuse the name of an earlier [[flight]].
-    The [[lower]] that comes back from the runtime must then go
-    into a different slot from the original parameter's lower.
-    We check the actual stores and the subsequent return. *)
+(** The [[validator]] rejects a pointer load that reuses the name
+    of an earlier [[flight]] or parameter. We also test the backend
+    directly on those inputs. It must keep the [[lower]] that the
+    runtime returns separate from the original parameter's lower. *)
 
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Maps.
@@ -40,13 +40,13 @@ Local Definition observed f :=
     same lower for the flight result. *)
 Example repeated_flight_result :
   let f := pointer_read "d" "p" in
-  Validate.valid [IFunc f] = Some true /\ shared_flights f = [] /\
+  Validate.valid [IFunc f] = Some false /\ shared_flights f = [] /\
   observed f = Some (atomic_load_symbol,8200,8192,8192,8192).
 Proof. vm_compute. repeat split. Qed.
 
 Example repeated_parameter :
   let f := pointer_read "p" "d" in
-  Validate.valid [IFunc f] = Some true /\ shared_flights f = [] /\
+  Validate.valid [IFunc f] = Some false /\ shared_flights f = [] /\
   observed f = Some (atomic_load_symbol,8200,8192,8200,8192).
 Proof. vm_compute. repeat split. Qed.
 
@@ -84,5 +84,5 @@ Example other_definitions :
     @"next": call %"p" : P = $"g"() => ret %"d"
   } } in
   map (fun f => (Validate.valid [IFunc f], shared_flights f)) [both; joined; called] =
-    [(Some true,[]); (Some true,[]); (Some true,[])].
+    [(Some false,[]); (Some false,[]); (Some false,[])].
 Proof. vm_compute. reflexivity. Qed.

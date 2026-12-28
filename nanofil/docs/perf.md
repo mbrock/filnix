@@ -4078,10 +4078,8 @@ within three classes: `int` (`w`, `l`), `p` and `float` (`s`, `d`). The
 `i`-th phi of class `C` in its block uses the plain slot
 `shadow_slot(C, i)`, and the `i`-th pointer phi also uses the root
 `lower(shadow_slot(p, i))`. Only a temporary that is a phi destination
-once in its function shares. The IR allows a temporary to be defined
-more than once (ir.pl), so a phi destination in two blocks would need
-two positions under one name; it keeps a shadow of its own, as every
-phi does now. (Long double phis are rejected by validation.) Each
+once in its function shares. The validator already requires one
+definition per temporary and rejects long double phis. Each
 function then has, per class, as many shadow slots as its largest block
 has sharing phis of that class, and as many shadow roots as its largest
 block has sharing pointer phis. `frame/6` (filc_abi.pl) adds
@@ -4100,8 +4098,7 @@ stay consistent there, but excluding these functions is simpler.
 
 **Why the parallel copy is preserved.** Two phis of one block have
 different slots: different classes, or different indices within a
-class, or (a phi destination defined more than once) a shadow of their
-own. So an edge copy's stores never overwrite each other, and each load
+class. So an edge copy's stores never overwrite each other, and each load
 reads its own phi's incoming value, as now. Incoming values are read
 from homes (`tmp(E)`, `lower(tmp(E))`), never from shadows, so swaps,
 self-loops and a phi fed by another phi of its block behave as today.
@@ -4275,9 +4272,9 @@ The plants, each restored afterwards:
   (`swaps` and `twice` return other values), and so does
   `shared_shadows`.
 - No sharing at all: `shared_shadows` fails.
-- Dropping the multiply-defined-destination exclusion: the compile
-  refuses `twice` (duplicate `shadow(t)` keys in the layout), so the
-  difftest and `shared_shadows` fail.
+- The original `twice` used the same destination in two blocks.
+  Dropping the exclusion produced duplicate `shadow(t)` keys. The
+  validator now rejects that input, so `twice` uses distinct names.
 - Dropping the setjmp exclusion: `shared_shadows` fails, on the layout.
   The code stays correct: `run-c.sh setjmp` and the setjmp progtests
   pass under GC stress. As Oracle found, setjmp/longjmp copy all of the
@@ -4976,12 +4973,12 @@ subtracting Size − Size0. Neither borrows: a nonnull lower has its
   trapping), the adjustment sign (share-oob passes), and `tested` taken
   from every walked block rather than the dominator (share-null).
 - `tests/filc/share.ir`, a difftest under `-O --share=upper`: a
-  temporary defined by a flight and again by a pointer load of null
-  (the review's case), a free between two reads, and 1-, 2- and 8-byte
-  reads of one object with the last one past the end. Plants, each
-  caught: definitions counted after fusion (`hid(0)` crashes reading
-  below address 0 instead of trapping), calls transparent (`freed`
-  returns), the adjustment's sign (`sizes(9)` returns).
+  flight and a separate pointer load of null, a free between two reads,
+  and 1-, 2- and 8-byte reads of one object with the last one past the
+  end. Treating calls as transparent lets `freed` return. Reversing the
+  adjustment's sign lets `sizes(9)` return. The original `hid(0)` caught
+  a definition hidden by fusion. It reused the flight's name, which
+  the validator now rejects.
 - The register checkers validate every emitted stream (a rejection is
   an error, not a fallback); the Nix check runs difftest, the native
   ABI and GC suites, programs, `checks.sh` and the corpus under

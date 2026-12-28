@@ -215,6 +215,19 @@ mutant(F, Id, F1) :-
 
 block_mutant(Is, J, _, delete(I), Is1, J) :-
     nth0(I, Is, _, Is1).
+% Repeat a definition without changing its class or its operands.
+block_mutant(Is, J, _, duplicate(I), Is1, J) :-
+    nth0(I, Is, let(D, K, Op, Args)),
+    nth0(I, Is1, let(D, K, Op, Args), Is).
+% Try the result itself and a different block's result as the first
+% operand. Keep the search bounded on large functions.
+block_mutant(Is, J, func(_, _, _, _, Bs), operand(I, X), Is1, J) :-
+    nth0(I, Is, let(D, K, add, [tmp(Y), B]), Rest),
+    (   D = tmp(X)
+    ;   once(( member(block(_, _, Other, _), Bs), Other \== Is,
+               member(let(tmp(X), K, add, _), Other), X \== Y ))
+    ),
+    nth0(I, Is1, let(D, K, add, [tmp(X), B]), Rest).
 block_mutant(Is, J, _, swap(I), Is1, J) :-
     append(Pre, [A, B|Post], Is), length(Pre, I),
     append(Pre, [B, A|Post], Is1).

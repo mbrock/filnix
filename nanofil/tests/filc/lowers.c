@@ -3,7 +3,7 @@
 #include <stdfil.h>
 
 long dead_root(void);
-long redefined_root(void);
+long chain_root(void);
 
 /* Two objects told apart by value: the flight reads c_pair's second word. */
 void *c_pair(void)
@@ -31,7 +31,7 @@ int main(int argc, char **argv)
 {
     switch (atoi(argv[1])) {
     case 0: printf("dead root = %ld\n", dead_root()); break;
-    case 1: printf("redefined root = %ld\n", redefined_root()); break;
+    case 1: printf("chain root = %ld\n", chain_root()); break;
     }
     return 0;
 }

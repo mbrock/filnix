@@ -123,40 +123,37 @@ Definition move_trial n s d ms :=
 
 Lemma move_trial_exact n s d ms :
   move_trial n s d ms =
-    if moves_encodable n (moves s d ms) then valid (move_module n s d ms) else None.
+    if moves_encodable n (moves s d ms) then Some (forallb (move_test n) (moves s d ms)) else None.
 Proof.
   unfold move_trial. rewrite move_output_exact.
   destruct (moves_encodable _ _) eqn:Encoded; [|reflexivity].
   cbn [option_map]. unfold check_explanation, check_explanation_by. rewrite moves_interface_exact, Encoded.
   set (xs := moves s d ms) in *.
   change (Some (abi_table patch_bounds_abi (move_listing n xs) patch_entry patch_cx
-    (move_table n xs)) = valid (move_module n s d ms)).
+    (move_table n xs)) = Some (forallb (move_test n) xs)).
   unfold moves_encodable in Encoded.
   apply andb_true_iff in Encoded as [Size _].
   apply andb_true_iff in Size as [_ Hi]. apply Z.leb_le in Hi.
   pose proof (audited_moves_iff n s d ms xs Hi) as Iff. fold xs in Iff.
-  destruct (abi_table _ _ _ _ _) eqn:Audit.
-  - symmetry. exact (proj1 (proj1 Iff eq_refl)).
-  - destruct (valid (move_module n s d ms)) as [[|]|] eqn:Valid.
-    + discriminate (proj2 Iff (conj eq_refl eq_refl)).
-    + reflexivity.
-    + discriminate.
+  f_equal. apply Bool.eq_true_iff_eq. rewrite Iff, move_tests. tauto.
 Qed.
 
 Theorem moves_check_iff n s d ms :
+  stores_only ms ->
   move_trial n s d ms = Some true <->
   valid (move_module n s d ms) = Some true /\ n <= 2147483647.
 Proof.
-  rewrite move_trial_exact. split.
+  intro Stores. rewrite move_trial_exact, moves_valid_iff. split.
   - destruct (moves_encodable _ _) eqn:Encoded; [|discriminate].
+    intro Test. injection Test as Test. change (forallb (move_test n) (moves s d ms) = true) in Test. apply move_tests in Test.
     unfold moves_encodable in Encoded.
     rewrite !andb_true_iff, Z.leb_le in Encoded. tauto.
-  - intros [Valid Size].
-    destruct (moves_bounded _ _ _ _ Valid) as [Lo Good].
+  - intros [[_ Good] Size].
+    pose proof (proj1 (move_bounds_of_fit _ _ _ _ Good)) as Lo.
     assert (Encoded : moves_encodable n (moves s d ms) = true).
     { unfold moves_encodable. rewrite !andb_true_iff, Z.ltb_lt, Z.leb_le.
       split; [lia|]. apply forallb_forall. intros m Here.
       apply Forall_forall with (x := m) in Good; [|exact Here].
       unfold move_encodable. rewrite andb_true_iff, !Z.leb_le. now apply (move_disp n). }
-    now rewrite Encoded.
+    rewrite Encoded. f_equal. now apply move_tests.
 Qed.
