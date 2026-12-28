@@ -64,6 +64,23 @@ Definition procedure_step (rt : linkage) (h : havoc) (l : line) (s : machine)
         let saved := write_at S64 (bytes s) sp (get_reg S64 RBP s) in
         Some (Continue None, set_reg S64 RSP sp (set_bytes saved s))
       else None
+  | Ins "push" (Some "q") [OReg "rbx"] =>
+      let sp := wrap S64 (get_reg S64 RSP s - 8) in
+      if accessible S64 sp s then
+        let saved := write_at S64 (bytes s) sp (get_reg S64 RBX s) in
+        Some (Continue None, set_reg S64 RSP sp (set_bytes saved s))
+      else None
+  | Ins "pop" (Some "q") [OReg "rbx"] =>
+      let sp := get_reg S64 RSP s in
+      if accessible S64 sp s then
+        let saved := read_at S64 (bytes s) sp in
+        Some (Continue None, set_reg S64 RSP (sp + 8) (set_reg S64 RBX saved s))
+      else None
+  | Ins "lea" (Some "q") [ORip (EAdd (ELit (LSym name)) (ELit (LInt 16))); OReg "rax"] =>
+      match symbol_address rt name with
+      | Some header => Some (Continue None, set_reg S64 RAX (header + 16) s)
+      | None => None
+      end
   | Ins "leave" None [] =>
       let bp := get_reg S64 RBP s in
       if accessible S64 bp s then

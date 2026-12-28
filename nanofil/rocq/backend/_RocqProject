@@ -720,4 +720,15 @@ Amd64FipLiteralResult.v
 Amd64FipLiteralRun.v
 Amd64FipAlias.v
 Amd64FipParity.v
+Amd64GetterCold.v
+Amd64GetterColdPath.v
+Amd64GetterColdVisit.v
+Amd64GetterColdABI.v
+Amd64GetterColdRun.v
+Amd64GetterColdMemory.v
+Amd64GetterColdResume.v
+Amd64GetterExecution.v
+Amd64GetterSetup.v
+Amd64GetterSetupCompiler.v
+Amd64GetterSetupCaller.v
 Extract.v
