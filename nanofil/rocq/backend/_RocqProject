@@ -826,4 +826,6 @@ Amd64OverlayCompiler.v
 Amd64TwinWords.v
 Amd64TwinValid.v
 Amd64EmitHalf.v
+Amd64TwinFuse.v
+Amd64TwinPlan.v
 Extract.v

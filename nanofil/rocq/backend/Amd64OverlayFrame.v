@@ -37,27 +37,34 @@ Definition first_points ns :=
    (TouchPlain [TAtom "p"],2); (TouchPlain [],2);
    (TouchPlain [TAtom "p";TAtom "p"],3); (TouchPlain [TAtom "a"],3)].
 
-Lemma over_points x d fs lin lout :
+(** The first store and pointer addition already force
+    both slots. No choice of later instructions can
+    separate the two ranges. *)
+Definition derived_body x d tail := patch_check 8 x :: FPlain (flight d) :: tail.
+Definition derived_blocks x d tail :=
+  [mkFBlock (TAtom "entry") [] (derived_body x d tail) JRetVoid].
+
+Lemma derived_points x d tail lin lout :
   exists ns rest,
-    rev' (touch_log patch_params (over_fblocks x d fs) lin lout) = first_points ns ++ rest.
+    rev' (touch_log patch_params (derived_blocks x d tail) lin lout) = first_points ns ++ rest.
 Proof.
   set (ns := nsubtract (names_at lin (TAtom "entry")) []).
-  destruct (touch_extension (map field_reuse fs) 4 (rev (first_points ns)))
+  destruct (touch_extension tail 4 (rev (first_points ns)))
     as (next & extra & Run).
   exists ns.
   change (exists rest, rev'
     ((TouchLiveOut (nsubtract (names_at lout (TAtom "entry")) []),
-      fst (inst_touches (map field_reuse fs) 4 (rev (first_points ns)))) ::
-     (TouchPlain [],fst (inst_touches (map field_reuse fs) 4 (rev (first_points ns)))) ::
-     snd (inst_touches (map field_reuse fs) 4 (rev (first_points ns)))) =
+      fst (inst_touches tail 4 (rev (first_points ns)))) ::
+     (TouchPlain [],fst (inst_touches tail 4 (rev (first_points ns)))) ::
+     snd (inst_touches tail 4 (rev (first_points ns)))) =
     first_points ns ++ rest).
   rewrite Run. unfold rev'. rewrite <- rev_alt. cbn [rev snd fst].
   rewrite rev_app_distr, rev_involutive, <- !app_assoc. eexists. reflexivity.
 Qed.
 
 
-Lemma over_endpoints x d fs lin lout :
-  let ts := touch_log patch_params (over_fblocks x d fs) lin lout in
+Lemma derived_endpoints x d tail lin lout :
+  let ts := touch_log patch_params (derived_blocks x d tail) lin lout in
   exists a b c,
     nm_find (TAtom "p") (first_touches false (rev' ts)) = Some 0 /\
     nm_find (TAtom "p") (first_touches true ts) = Some b /\
@@ -65,7 +72,7 @@ Lemma over_endpoints x d fs lin lout :
     nm_find (TAtom "a") (first_touches true ts) = Some c /\
     0 < a <= 3 /\ 3 <= b.
 Proof.
-  intro ts. destruct (over_points x d fs lin lout) as (ns & rest & Start). fold ts in Start.
+  intro ts. destruct (derived_points x d tail lin lout) as (ns & rest & Start). fold ts in Start.
   assert (P : touched (TAtom "p") 3 ts).
   { exists [TAtom "p";TAtom "p"]. split; [|now left].
     apply in_rev. rewrite rev_alt. fold (rev' ts). rewrite Start.
@@ -123,17 +130,17 @@ Proof.
   rewrite (proj2 (Z.ltb_ge _ _) Overlap). reflexivity.
 Qed.
 
-Lemma over_slots_ready x d fs :
-  temp_slots patch_params (over_fblocks x d fs) [(TAtom "a",P);(TAtom "p",P)] =
+Lemma derived_slots x d tail :
+  temp_slots patch_params (derived_blocks x d tail) [(TAtom "a",P);(TAtom "p",P)] =
     Some over_slots.
 Proof.
-  destruct (returning_liveness (TAtom "entry") [] (over_fused x d fs)
+  destruct (returning_liveness (TAtom "entry") [] (derived_body x d tail)
     JRetVoid eq_refl) as (lin & lout & Live).
-  fold (over_fblocks x d fs) in Live.
-  destruct (over_endpoints x d fs lin lout) as (a & b & c & P0 & P1 & A0 & A1 & S & E).
+  fold (derived_blocks x d tail) in Live.
+  destruct (derived_endpoints x d tail lin lout) as (a & b & c & P0 & P1 & A0 & A1 & S & E).
   unfold temp_slots,temp_ranges. rewrite Live.
   cbn [all_some fst snd].
-  fold (touch_log patch_params (over_fblocks x d fs) lin lout).
+  fold (touch_log patch_params (derived_blocks x d tail) lin lout).
   rewrite P0,P1,A0,A1.
   exact (f_equal (@Some slots) (overlapping_pointers a b c ltac:(lia))).
 Qed.
@@ -148,24 +155,41 @@ Definition over_frame :=
 
 Definition over_payload := [KTmp (TAtom "a"); KTmp (TAtom "p")].
 
+Definition no_new_storage i :=
+  finst_defs i = [] /\
+  match i with FPlain (LocalAlloc _ _) => False | _ => True end.
+
+Lemma derived_layout x d tail :
+  Forall no_new_storage tail ->
+  frame_of [] patch_params (derived_blocks x d tail) Registers =
+    Some (over_frame,over_payload,0).
+Proof.
+  intro Plain.
+  assert (Temps : frame_temps patch_params (derived_blocks x d tail) =
+                  [(TAtom "p",P);(TAtom "a",P)]).
+  { unfold frame_temps.
+    cbn [derived_blocks patch_params map flat_map derived_body patch_check
+         fb_phis fb_insts finst_defs fst snd app].
+    assert (Empty : flat_map finst_defs tail = []).
+    { induction Plain as [|i tail [Nil _] _ IH]; [reflexivity|].
+      cbn [flat_map]. now rewrite Nil, IH. }
+    now rewrite Empty. }
+  unfold frame_of. fold (frame_temps patch_params (derived_blocks x d tail)). rewrite Temps.
+  change (sort temp_compare [(TAtom "p",P);(TAtom "a",P)]) with
+    ([(TAtom "a",P);(TAtom "p",P)]).
+  unfold temp_storage. rewrite derived_slots.
+  cbn [derived_blocks derived_body patch_check flat_map fb_insts fb_phis app flight].
+  clear Temps. induction Plain as [|i tail [_ Local] _ IH]; [reflexivity|].
+  destruct i; try exact IH. destruct i; try exact IH. contradiction.
+Qed.
+
 Lemma over_layout x d fs :
   frame_of [] patch_params (over_fblocks x d fs) Registers =
     Some (over_frame,over_payload,0).
 Proof.
-  assert (Temps : frame_temps patch_params (over_fblocks x d fs) =
-                  [(TAtom "p",P);(TAtom "a",P)]).
-  { unfold frame_temps.
-    cbn [over_fblocks patch_params map flat_map over_fused patch_check
-         fb_phis fb_insts finst_defs fst snd app].
-    induction fs; [reflexivity|assumption]. }
-  unfold frame_of. fold (frame_temps patch_params (over_fblocks x d fs)). rewrite Temps.
-  change (sort temp_compare [(TAtom "p",P);(TAtom "a",P)]) with
-    ([(TAtom "a",P);(TAtom "p",P)]).
-  unfold temp_storage. rewrite over_slots_ready.
-  cbn [over_fblocks over_fused patch_check flat_map fb_insts fb_phis app flight].
-  clear Temps. induction fs; [reflexivity|assumption].
+  apply (derived_layout x d (map field_reuse fs)).
+  induction fs; constructor; [now split|assumption].
 Qed.
-
 
 Definition over_plan x d fs :=
   mkPlan (TAtom "patch") (TAtom "export") RVoid 1065 over_frame Registers

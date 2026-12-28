@@ -206,7 +206,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64OverlayNarrow Amd64OverlaySchedule Amd64OverlayFinal Amd64OverlayFuse \
   Amd64OverlayFrame Amd64OverlayBlocks Amd64OverlayLive Amd64OverlayAllocate \
   Amd64OverlayCode Amd64OverlayTable Amd64OverlayCertificate Amd64OverlayCompiler \
-  Amd64TwinWords Amd64TwinValid Amd64EmitHalf
+  Amd64TwinWords Amd64TwinValid Amd64EmitHalf Amd64TwinFuse Amd64TwinPlan
 
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
