@@ -4228,6 +4228,35 @@ in
     }))
   ])
 
+  {
+    zsh = for pkgs.zsh [
+      # zsh's modules all export entry points with the same names (setup_,
+      # features_, boot_...) unless configure finds that dlsym on a module's
+      # handle returns that module's own; Nixpkgs answers yes for every
+      # cross build. Under Fil-C, each module after the first ran the first
+      # one's (zsh/parameter added zle's hooks again), so completion and the
+      # line editor broke. With "no", each module's entry points get its own
+      # names.
+      #
+      # Backing up over a multi-line `((...` that turns out to be commands,
+      # zsh reallocs its input buffer and moves its read pointer by the
+      # distance between the new buffer and the old: the result still points
+      # into the freed one, so the next read trapped. Rebase it on the new.
+      (use (o: {
+        postPatch = (o.postPatch or "") + ''
+          substituteInPlace Src/input.c --replace-fail \
+            'inbufptr += inbuf - oinbuf;' \
+            'inbufptr = inbuf + (inbufptr - oinbuf);'
+        '';
+        configureFlags =
+          assert pkgs.lib.elem "zsh_cv_sys_dynamic_clash_ok=yes" o.configureFlags;
+          map (
+            f: if f == "zsh_cv_sys_dynamic_clash_ok=yes" then "zsh_cv_sys_dynamic_clash_ok=no" else f
+          ) o.configureFlags;
+      }))
+    ];
+  }
+
   (for pkgs.rustc [
     (broken "oh sweet summer child")
   ])
