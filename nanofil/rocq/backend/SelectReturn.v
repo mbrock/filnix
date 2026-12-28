@@ -116,6 +116,38 @@ Proof.
 Qed.
 End Scalar.
 
+(** A void return has no move into RDX. The instruction that clears
+    the exception flag can also step past erased source locations. *)
+Theorem void_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u prefix :
+  let s := call_machine c in let sy := Abi.module_symbols md in
+  (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
+  rc_framed rc = false -> rc_saves rc = [] -> returns_outside addrs c -> limit s <= stack s ->
+  accessible S64 (stack s - 8) u = true -> accessible S64 (stack s) u = true ->
+  lreachable ge lo (at_inst f st [] b prefix JRetVoid m fuel) (at_inst f st [] b [] JRetVoid m fuel) ->
+  implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers)))
+    (at_inst f st [] b prefix JRetVoid m fuel) u (fun _ _ => False).
+Proof.
+  intros s sy (pl & Plan & Ctx) Leaf Saves External Room Link RA Path _ (_ & p & r & ro & P & R & State) post.
+  change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
+  change (allocated_context sy f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
+  destruct State as [Heap Homes (BP & SP & TP & Rest & Words) Space Saved].
+  unfold rejump_lines,rpjump_lines,rframe_pop,rsuccess,rleave_ret. rewrite Leaf,Saves.
+  intros pc Here. apply success_flag. intro h.
+  apply leave_file; [exact External|exact Room|exact BP|exact Link|exact RA| | |].
+  - apply (Words (stack s - 8) (get_reg S64 RBP s)). right; left; auto.
+  - apply (Words (stack s) (caller_pc s)). left; auto.
+  - exists (at_inst f st [] b [] JRetVoid m fuel),RetVoid. split; [exact Path|]. split.
+    + exists st. split; [apply loses_same|reflexivity].
+    + split; [exact I|]. split.
+      * exists ro,(arrays_of s). split; [apply (heap_outside _ _ _ u); auto|reflexivity].
+      * split; [reflexivity|]. split; [unfold stack at 1; now rewrite get_set_reg_same by easy|].
+        split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
+        split.
+        -- intros r CS. specialize (Rest r CS ltac:(rewrite Saves; tauto)). destruct r; exact Rest.
+        -- apply (Words (tls s + 16) (read_at S64 (bytes s) (tls s + 16))).
+           right; right; right; right. now rewrite Leaf.
+Qed.
+
 Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u src x (half : bool) prefix :
   let s := call_machine c in let k := if half then W else L in
   let sy := Abi.module_symbols md in let pm := lo_place lo f in
