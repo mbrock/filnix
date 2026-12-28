@@ -46,12 +46,12 @@ Proof. exact (fun Apart Eq => Apart (home_register_injective _ _ Eq)). Qed.
 Lemma home_not_rax base : home_register base <> RAX.
 Proof. destruct base; discriminate. Qed.
 
-Lemma home_lea rt (hs : nat -> nat -> havoc) code tick pc w v base d :
+Lemma home_offset rt (hs : nat -> nat -> havoc) code tick pc addr v base d :
   nth_error code pc = Some (address_line base d) ->
   -2147483648 <= d <= 2147483647 ->
-  0 <= buffer_base w + d < size_modulus S64 ->
-  get_reg S64 (home_register base) v = buffer_base w ->
-  walk rt hs code tick pc v [] (S tick) (S pc) (set_reg S64 RAX (buffer_base w + d) v).
+  0 <= addr + d < size_modulus S64 ->
+  get_reg S64 (home_register base) v = addr ->
+  walk rt hs code tick pc v [] (S tick) (S pc) (set_reg S64 RAX (addr + d) v).
 Proof.
   intros At Signed Range Base.
   assert (Fits : fits_signed S32 d = true).
@@ -59,9 +59,17 @@ Proof.
     rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia. }
   eapply walk_silent; [exact At|exact (decode_home _ _ Fits)| |reflexivity].
   change (Some (Continue None,set_reg S64 RAX (wrap S64 (get_reg S64 (home_register base) v + d)) v) =
-          Some (Continue None,set_reg S64 RAX (buffer_base w + d) v)).
+          Some (Continue None,set_reg S64 RAX (addr + d) v)).
   now rewrite Base, wrap_small.
 Qed.
+
+Lemma home_lea rt (hs : nat -> nat -> havoc) code tick pc w v base d :
+  nth_error code pc = Some (address_line base d) ->
+  -2147483648 <= d <= 2147483647 ->
+  0 <= buffer_base w + d < size_modulus S64 ->
+  get_reg S64 (home_register base) v = buffer_base w ->
+  walk rt hs code tick pc v [] (S tick) (S pc) (set_reg S64 RAX (buffer_base w + d) v).
+Proof. exact (home_offset rt hs code tick pc (buffer_base w) v base d). Qed.
 
 Lemma home_prepare rt hs code tick pc n track w base tmp st v m :
   nth_error code pc = Some (address_line base (displacement m)) ->
@@ -94,6 +102,60 @@ Proof.
     now rewrite base_operand, Addr.
 Qed.
 
+(** A guard or an address calculation can put the
+    address in RAX. The payload instruction only
+    needs that address and its data register. We
+    use the image of the read interval to identify
+    the word that a load produced. *)
+Definition word_state (track : Prop) w tmp st v :=
+  mapped v = mapped (initial w) /\
+  (track ->
+    get_reg S64 (home_register tmp) v = wrap S64 (buffer_word st) /\
+    payload_image w (buffer_mem st) v).
+
+Definition load_cells w m :=
+  direction m = Read -> forall i, 0 <= i < 8 -> payload_cell w (move_address w m + i).
+
+Lemma word_at_rax rt h track w tmp st u m :
+  word_state track w tmp st u -> get_reg S64 RAX u = move_address w m ->
+  move_mapped w m -> load_cells w m ->
+  exists v, audit_step rt h (data_op (direction m) tmp) u = Some (Continue None,v) /\
+    word_state track w tmp (move_at (buffer_base w) st m) v /\
+    other_regs tmp u v /\ (direction m = Read -> bytes v = bytes u).
+Proof.
+  intros [Map Data] Addr Present Cells.
+  assert (Mapped : accessible S64 (move_address w m) u = true).
+  { unfold accessible. rewrite Map. exact Present. }
+  unfold move_at. fold (move_address w m). unfold load_cells in Cells.
+  destruct (direction m);
+    cbn [data_op audit_step step]; rewrite base_operand, Addr, Mapped.
+  - eexists. split; [reflexivity|]. split.
+    + split; [exact Map|]. intro Track. destruct (Data Track) as [_ Image].
+      split; [|exact Image]. rewrite get_set_reg_same by reflexivity.
+      rewrite (image_read _ _ _ S64 (move_address w m) Image (Cells eq_refl)). reflexivity.
+    + split; [intros r _ Other; now apply get_set_reg_other|now intros _].
+  - eexists. split; [reflexivity|]. split; [|split; [now intros r _ _|discriminate]].
+    split; [exact Map|]. intro Track. destruct (Data Track) as [Word Image].
+    split; [exact Word|]. rewrite Word.
+    refine (image_write w (buffer_mem st) u _ S64 (move_address w m)
+      (wrap S64 (buffer_word st)) Image _). reflexivity.
+Qed.
+
+Lemma walk_data rt hs code tick pc track w tmp st u m :
+  nth_error code pc = Some (data_line (direction m) tmp) ->
+  word_state track w tmp st u -> get_reg S64 RAX u = move_address w m ->
+  move_mapped w m -> load_cells w m ->
+  exists v, walk rt hs code tick pc u [move_event w m] (S tick) (S pc) v /\
+    word_state track w tmp (move_at (buffer_base w) st m) v /\
+    other_regs tmp u v /\ (direction m = Read -> bytes v = bytes u).
+Proof.
+  intros At State Addr Mapped Cells.
+  destruct (word_at_rax rt (hs tick pc) _ _ _ _ _ _ State Addr Mapped Cells)
+    as (v & Step & After).
+  exists v. split; [|exact After]. rewrite <- (home_observe tmp _ _ _ Addr).
+  exact (walk_instruction rt hs code tick pc u _ _ _ _ _ At (decode_data _ _) Step eq_refl).
+Qed.
+
 Lemma home_transfer rt h n track w base tmp st u m :
   base <> tmp -> well_placed patch_bounds_abi w -> buffer_check n w = Some ok ->
   fits_move n m -> home_state track w base tmp st u -> get_reg S64 RAX u = move_address w m ->
@@ -102,24 +164,12 @@ Lemma home_transfer rt h n track w base tmp st u m :
     home_state track w base tmp (move_at (buffer_base w) st m) v /\ other_regs tmp u v.
 Proof.
   intros Apart Layout Grant Fits (Map & Base & Data) Addr Present.
-  assert (Mapped : accessible S64 (move_address w m) u = true).
-  { unfold accessible. rewrite Map. exact Present. }
-  unfold move_at. fold (move_address w m).
-  destruct (direction m);
-    cbn [data_op audit_step step]; rewrite base_operand, Addr, Mapped.
-  - eexists. split; [reflexivity|]. split.
-    + split; [exact Map|]. split.
-      * rewrite get_set_reg_other by exact (home_distinct _ _ Apart). exact Base.
-      * intro Track. destruct (Data Track) as [_ Image]. split; [|exact Image].
-        rewrite get_set_reg_same by reflexivity.
-        rewrite (image_read _ _ _ S64 (move_address w m) Image (move_cells _ _ _ Layout Grant Fits)).
-        reflexivity.
-    + intros r _ Other. now apply get_set_reg_other.
-  - eexists. split; [reflexivity|]. split; [|now intros r _ _].
-    split; [exact Map|]. split; [exact Base|]. intro Track.
-    destruct (Data Track) as [Word Image]. split; [exact Word|].
-    rewrite Word. refine (image_write w (buffer_mem st) u _ S64 (move_address w m)
-      (wrap S64 (buffer_word st)) Image _). reflexivity.
+  assert (Cells : load_cells w m) by (intro; exact (move_cells _ _ _ Layout Grant Fits)).
+  destruct (word_at_rax rt h track w tmp st u m (conj Map Data) Addr Present Cells)
+    as (v & Step & [Same After] & Regs & _).
+  exists v. split; [exact Step|]. split; [|exact Regs].
+  split; [exact Same|]. split; [|exact After].
+  rewrite (Regs _ (home_not_rax base) (home_distinct _ _ Apart)). exact Base.
 Qed.
 
 (** ## The whole sequence
