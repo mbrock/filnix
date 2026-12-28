@@ -887,4 +887,7 @@ Amd64CopySlots.v
 Amd64CopyPlan.v
 Amd64CopyBlocks.v
 Amd64CopyRegisters.v
+Amd64CopyWeights.v
+Amd64CopyIntervals.v
+Amd64CopyAllocate.v
 Extract.v
