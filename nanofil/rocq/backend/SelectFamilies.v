@@ -12,7 +12,8 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   SelectLayout SelectEdges SelectFragment SelectCopy SelectMoves SelectJump SelectReturn SelectEntry SelectDriver SelectInv SelectWindows.
 From Backend Require Import SelectInstall SelectHomes Amd64NativeHeap.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight LocatedCuts.
-From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectTyped SelectBranch SelectGoto SelectPhi.
+From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU
+  SelectTyped SelectBranch SelectGoto SelectPhi.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -217,7 +218,7 @@ Definition fam_phi x := match action x with
 
 Definition family x := fam_entry x || fam_return x || fam_flight x || fam_copy x || fam_jump x || fam_branch x || fam_phi x ||
   SelectCompare.fam_compare x || SelectExtend.fam_extend x || SelectArith.fam_add x || SelectALU.fam_alu x ||
-  SelectCount.fam_shift x || fam_silent x.
+  SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || fam_silent x.
 
 (** ## Entering the first block
 
@@ -306,7 +307,7 @@ Proof.
   assert (Ok : entry_ok f pl rc = true).
   { pose proof (checked _ _ _ All X) as H. unfold family in H. cbn [fam_entry fam_return fam_flight fam_copy fam_jump
       SelectCompare.fam_compare SelectExtend.fam_extend SelectArith.fam_add SelectALU.fam_alu SelectCount.fam_shift
-      SelectCompare.let_family action fn lowered context] in H.
+      SelectMemoryALU.fam_spill SelectCompare.let_family action fn lowered context] in H.
     now rewrite !orb_false_r in H. }
   assert (Symbols : symbol_lines (entry_plan f pl) (rc_cx rc) = symbol_lines pl (rc_cx rc)).
   { unfold entry_plan,share_param_lowers. destruct (shared_flights f); reflexivity. }
@@ -1397,7 +1398,7 @@ Proof.
   - intros _x c l pc u _ _ Cut Machine [Inv [x [Site Active]]].
     eapply settle_segment with (before:=rep os md rel); [intros last j v _; apply run_silent|].
     pose proof (checked family md x All (proj1 Site)) as H. unfold family in H. rewrite Active,orb_false_r,!orb_true_iff in H.
-    destruct H as [[[[[[[[[[[H|H]|H]|H]|H]|H]|H]|H]|H]|H]|H]|H].
+    destruct H as [[[[[[[[[[[[H|H]|H]|H]|H]|H]|H]|H]|H]|H]|H]|H]|H].
     + exact (entry_run x c l pc u H Site Cut Machine Inv).
     + exact (return_run x c l pc u H Site Cut Machine Inv).
     + exact (flight_run x c l pc u H Site Cut Machine Inv).
@@ -1410,6 +1411,7 @@ Proof.
     + exact (SelectArith.run_add w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectALU.run_alu w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectCount.run_shift w md os a ge hs Valid Plain Keep Built Typed free_slot x c l pc u H Site Cut Machine Inv).
+    + exact (SelectMemoryALU.run_spill w md os a ge hs Valid Plain Keep Built Typed free_slot x c l pc u H Site Cut Machine Inv).
 Qed.
 End Simulation.
 
