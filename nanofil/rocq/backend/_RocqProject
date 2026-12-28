@@ -926,4 +926,6 @@ Amd64Relay.v
 Amd64RelayValid.v
 Amd64RelayInsert.v
 Amd64RelayPre.v
+Amd64RelayNames.v
+Amd64RelayDistance.v
 Extract.v
