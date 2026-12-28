@@ -259,7 +259,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64WordPipeline Amd64WordFileExamples Amd64Prepare Amd64WordCoverage Amd64WordRecheck \
   Amd64WordReport Amd64WordProbe Amd64EmitFusion Amd64EmitLimitUses Amd64EmitArguments \
   Amd64EmitResult Amd64EmitEffective Located LocatedRegisters LocatedAllocation LocatedLayoutExamples \
-  LocatedLive LocatedNeed LocatedCuts LocatedEdges LocatedGraph LocatedScan DroppedLimit LocatedGhost Gimso LocatedSelectExample
+  LocatedLive LocatedNeed LocatedCuts LocatedEdges LocatedGraph LocatedScan LocatedBranch \
+  DroppedLimit LocatedGhost Gimso LocatedSelectExample
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

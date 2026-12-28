@@ -1106,6 +1106,7 @@ LocatedCuts.v
 LocatedEdges.v
 LocatedGraph.v
 LocatedScan.v
+LocatedBranch.v
 DroppedLimit.v
 LocatedGhost.v
 Gimso.v
