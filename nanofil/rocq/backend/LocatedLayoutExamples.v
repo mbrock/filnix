@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Maps Values.
 From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Plan Layout Abi Regs Amd64Survives Amd64StaticUsesLines
   Located LocatedAllocation Amd64AllocatedHome Amd64AuditRegisters Amd64Machine Amd64PointerExamples.
-From Backend Require Fuse.
+From Backend Require Fuse LocatedAbi.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -45,15 +45,19 @@ Proof.
   - assert (~ scratch_home (HGhost n low)) by (intros (? & E & _); discriminate). tauto.
 Qed.
 
-(** A plain instruction that survives fusion can disappear when nobody
-    reads its result. Otherwise it keeps its operands and its call kind. *)
+(** A direct call becomes a list of actions. Other plain instructions
+    stay intact or disappear when nobody reads the result. In all
+    three cases the layout predicts when the call can clobber a register. *)
 Lemma direct_call sy payload reads i pi :
   plain_inst i = true -> Fuse.not_emitted i = false ->
   lower_inst sy payload reads (FPlain i) = Some pi ->
-  (pi = PInst (FPlain i) \/ pi = PAbi []) /\ inst_call i = pinst_call pi.
+  (pi = PInst (FPlain i) \/ pi = PAbi [] \/ LocatedAbi.preserves (FPlain i) pi) /\
+  inst_call i = pinst_call pi.
 Proof.
-  destruct i as [d k o args| | | | | | | | | |]; intros Plain Emit Lower;
+  destruct i as [d k o args| | | |r callee args| | | | | |]; intros Plain Emit Lower;
     try discriminate; try (injection Lower as <-; split; [left|]; reflexivity).
+  2: { destruct callee; try discriminate. pose proof (LocatedAbi.direct_preserves _ _ _ _ _ _ _ Lower) as H.
+       split; [right; right; exact H|exact (proj1 (proj2 H))]. }
   cbn in Plain. apply andb_true_iff in Plain as [Args Op].
   destruct k; destruct o; try discriminate;
     try (injection Lower as <-; split; [left|]; reflexivity).

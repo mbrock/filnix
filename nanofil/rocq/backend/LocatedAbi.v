@@ -76,21 +76,78 @@ Proof.
       eapply step_covered; [apply All; now left|exact Tail|exact Step].
 Qed.
 
-(** Lowering either keeps the fused instruction or emits an empty
-    action list. In the latter case the instruction reads no temporary
-    and calls no helper. *)
+(** Each pointer argument supplies two words, but both words read
+    the same temporary. A single read suffices for the live set. *)
+Lemma fast_reads args : incl (value_temps (map arg_value args)) (words_uses_acc (fast_args args) []).
+Proof.
+  rewrite word_reads. unfold fast_args. induction args as [|[k v] args IH]; [apply incl_refl|].
+  cbn [map flat_map rev app arg_value] in *. rewrite flat_map_app. apply incl_app.
+  - apply incl_appl. destruct k; cbn [flat_map word_uses]; unfold value_temps; cbn [flat_map];
+      rewrite ?app_nil_r; unfold incl; intros n I; repeat rewrite in_app_iff; tauto.
+  - now apply incl_appr.
+Qed.
+
+(** The address channel defines the pointer. Its [[capability]]
+    channel does not introduce a second result name. *)
+Lemma fast_defs r ret ch : fast_result r = Some (ret,ch) ->
+  channels_defs ch = map fst (result_tos r).
+Proof.
+  unfold fast_result. destruct (return_protocol _); [|discriminate].
+  destruct r as [|d k|rs].
+  1: now injection 1 as _ <-.
+  1: destruct k; now injection 1 as _ <-.
+  destruct (existsb _ _); injection 1 as _ <-; cbn [channels_defs result_tos];
+    match goal with |- ?lhs = _ => change (lhs = rev (@nil name) ++ map fst rs) end;
+    generalize (@nil name); induction rs as [|[d k] rs IH]; intro acc.
+  all: try solve [cbn; unfold rev'; now rewrite <- rev_alt, app_nil_r].
+  all: destruct k; cbn [flat_map app fst snd keys_defs_acc typed_keys_defs_acc key_def_names rev_append map];
+    rewrite IH; cbn [rev]; now rewrite <- app_assoc.
+Qed.
+
+Definition preserves fi pi := map fst (finst_defs fi) = pinst_defs pi /\
+  helper (fused_event fi) = pinst_call pi /\ incl (finst_uses fi) (pinst_uses pi).
+
+Lemma copy_filter sy f r args a : small_copy sy f r args = Some a ->
+  exists d s n, a = ACopyFilter d s n r.
+Proof.
+  unfold small_copy. intro E. repeat match type of E with
+  | (match ?v with _ => _ end) = _ => destruct v
+  end; try discriminate; injection E as <-; eauto.
+Qed.
+
+Lemma direct_preserves sy payload reads r f args pi :
+  lower_inst sy payload reads (FPlain (Call r (Global f) args)) = Some pi ->
+  preserves (FPlain (Call r (Global f) args)) pi.
+Proof.
+  cbn [lower_inst]. destruct (call_symbol_signature _ _) as [sig|]; [|discriminate].
+  destruct (direct_target _ _ _) as [target|]; [|discriminate].
+  destruct (fast_result r) as [[ret ch]|] eqn:Result; [|discriminate].
+  destruct (small_copy _ _ _ _) as [a|] eqn:Filter.
+  1: destruct (copy_filter _ _ _ _ _ Filter) as (d & s & n & ->).
+  all: injection 1 as <-; unfold preserves;
+    cbn [app pinst_defs pinst_uses actions_defs_acc actions_uses_acc action_defs action_uses fst snd rev_append];
+    unfold rev'; rewrite <- !rev_alt, !rev_involutive;
+    split; [rewrite (fast_defs _ _ _ Result); destruct r; reflexivity|split; [reflexivity|apply fast_reads]].
+Qed.
+
+Local Ltac unchanged E :=
+  left; injection E as <-; split; [reflexivity|split; [reflexivity|apply incl_refl]].
+
+(** Lowering either preserves the scan or emits an empty action list.
+    In the latter case the instruction reads no temporary and calls no helper. *)
 Lemma lower_covered sy payload reads fi pi :
   covered_fused reads fi -> lower_inst sy payload reads fi = Some pi ->
-  pi = PInst fi \/ (pi = PAbi [] /\ finst_uses fi = [] /\ pinst_call (PInst fi) = RCallNone).
+  preserves fi pi \/ (pi = PAbi [] /\ finst_uses fi = [] /\ helper (fused_event fi) = RCallNone).
 Proof.
-  destruct fi as [i| | |]; intros Good Lower; try contradiction; try (left; now injection Lower).
+  destruct fi as [i| | |]; intros Good Lower; try contradiction; try (unchanged Lower).
   destruct Good as [Plain Keep].
-  destruct i as [d k o args| | | | | | | | | |]; try discriminate; try (left; now injection Lower).
+  destruct i as [d k o args| | | |r callee args| | | | | |]; try discriminate; try (unchanged Lower).
+  2: destruct callee; try discriminate; left; exact (direct_preserves _ _ _ _ _ _ _ Lower).
   cbn in Plain. apply andb_true_iff in Plain as [Args Op].
-  destruct k, o; try discriminate; try (left; now injection Lower).
-  all: destruct args as [|x [|y xs]]; try (left; now injection Lower).
-  all: try solve [destruct x; try discriminate; left; now injection Lower].
-  all: cbn in Lower; destruct (nm_mem d reads) eqn:Used; try discriminate; try (left; now injection Lower).
+  destruct k, o; try discriminate; try (unchanged Lower).
+  all: destruct args as [|x [|y xs]]; try (unchanged Lower).
+  all: try solve [destruct x; try discriminate; unchanged Lower].
+  all: cbn in Lower; destruct (nm_mem d reads) eqn:Used; try discriminate; try (unchanged Lower).
   all: injection Lower as <-; right; split; [reflexivity|]; split; [exact (Keep Used)|reflexivity].
 Qed.
 
@@ -108,11 +165,14 @@ Proof.
     destruct (all_some _ _) as [tail|] eqn:Tail in Run; [|discriminate].
     injection Run as <-.
     destruct (IH tail ltac:(intros j J; apply All; now right) Tail) as (gone & Results & Expand).
-    destruct (lower_covered _ _ _ _ _ (All fi (or_introl eq_refl)) Lower) as [->|(-> & Silent & Call)].
+    destruct (lower_covered _ _ _ _ _ (All fi (or_introl eq_refl)) Lower) as [(Defs & H & Use)|(-> & Silent & Call)].
     + exists gone. split.
-      * cbn [map flat_map]. rewrite <- app_assoc. now apply Permutation_app_head.
-      * intros Gone tm rm bs ins outs before after (mid & Step & Rest).
-        exists mid. split; [exact Step|now apply Expand].
+      * cbn [map flat_map results fused_event plan_event]. rewrite Defs, <- app_assoc. now apply Permutation_app_head.
+      * intros Gone tm rm bs ins outs before after (mid & [Carry Save Pair] & Rest).
+        exists mid. split; [|now apply Expand]. constructor; cbn [fused_event plan_event reads_name results helper] in *.
+        -- rewrite Defs. intros n t N [Read|Live]; apply (Carry _ _ N); [left; now apply Use|now right].
+        -- rewrite H, Defs. intros n t N [[Call Read]|Live]; apply (Save _ _ N); [left; split; auto|now right].
+        -- now rewrite Defs.
     + exists (results (fused_event fi) ++ gone). split.
       * cbn [map flat_map]. eapply Permutation_trans; [apply Permutation_app_head; exact Results|].
         apply Permutation_app_swap_app.
@@ -122,7 +182,7 @@ Proof.
            ++ intros n t N Need. apply (Carry _ _ N). right.
               cbn [fused_event plan_event reads_name pinst_uses] in Need.
               rewrite Silent in Need. destruct Need as [[]|[Live _]]. split; [exact Live|auto].
-           ++ intros n t N [[C _]|[C _]]; cbn [fused_event plan_event helper] in C; congruence.
+           ++ intros n t N [[C _]|[C _]]; congruence.
            ++ intros n t d u N [_ [r R]] _ _ D. exfalso. apply (Gone _ _ R). apply in_or_app. now left.
         -- apply Expand; [|exact Rest]. intros n r R D. apply (Gone _ _ R). apply in_or_app. now right.
 Qed.

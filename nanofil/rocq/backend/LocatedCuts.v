@@ -312,15 +312,18 @@ Proof.
     exists D, pt, ds. auto.
 Qed.
 
-Theorem allocated_live : plain_module md -> live_layout md lo needed.
+Theorem allocated_live : live_layout md lo needed.
 Proof.
-  intros Plain. constructor.
+  constructor.
   - intros. apply allocated_inventory.
   - intros. apply allocated_reads.
   - exact allocated_early.
   - exact allocated_poll.
   - exact allocated_across.
-  - intros f D l i rest j n. exact (allocated_resume md f D l i rest j n Plain).
+  - intros f D l i rest j n M R Call Need Old.
+    apply (exposed_spared _ _ _ V Calls M).
+    eapply across_helper; [exact R| |exact Need|exact Old].
+    destruct i; contradiction || discriminate.
 Qed.
 End Allocation.
 

@@ -10,7 +10,10 @@ From Backend Require Import Asm Plan Fuse Abi Layout Regs Amd64StaticUsesLines
 Import ListNotations.
 Local Open Scope list_scope.
 
-Definition fused_event fi := plan_event (PInst fi).
+(** A direct call has not yet acquired its ABI actions. We record
+    the call here so the scan protects the caller's live registers. *)
+Definition fused_event fi := Event (fun n => In n (finst_uses fi)) (map fst (finst_defs fi))
+  (match fi with FPlain (Call _ _ _) => RCallAfterReads | _ => pinst_call (PInst fi) end).
 Definition stage pm (src dst : list event) := exists gone,
   Permutation (flat_map results src) (flat_map results dst ++ gone) /\
   (unplaced pm gone -> forall tm rm bs ins outs before after,

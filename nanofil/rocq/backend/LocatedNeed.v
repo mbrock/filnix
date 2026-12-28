@@ -58,8 +58,7 @@ Proof.
   eapply Phi; eauto.
 Qed.
 
-(** The first theorem excludes calls that suspend an IR frame. Calls
-    to runtime helpers still have to preserve the live registers. *)
+(** The suffix in a ready frame starts at an instruction of its function. *)
 Lemma plain_at f D l i rest j : plain_function f = true ->
   ready f D (Exec l (i :: rest) j) -> plain_inst i = true.
 Proof.
@@ -69,14 +68,4 @@ Proof.
   unfold plain_block in Blocks. apply andb_true_iff in Blocks as [Body _].
   apply andb_true_iff in Body as [_ Body]. apply forallb_forall with (x:=i) in Body; auto.
   rewrite <- (firstn_skipn k (b_insts b)), Tail. apply in_or_app. right. now left.
-Qed.
-
-Lemma allocated_resume md f D l i rest j n : plain_module md -> In (IFunc f) md ->
-  ready f D (Exec l (i::rest) j) ->
-  (match i with Call _ _ _ | RawCall _ _ _ => True | _ => False end) ->
-  needed f (Exec l rest j) n -> ~ In n (map fst (inst_temp_defs i)) ->
-  spares (function_placement (module_symbols md) f) n scratch_home.
-Proof.
-  intros Plain M R Call. pose proof (plain_at _ _ _ _ _ _ (Plain f M) R) as P.
-  destruct i; contradiction || discriminate.
 Qed.

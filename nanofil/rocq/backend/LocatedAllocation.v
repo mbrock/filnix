@@ -113,8 +113,8 @@ Definition function_placement (sy : symbols) (f : func) : placement :=
     caller-saved registers it hands out. An instruction that calls
     during its reads can lose them before any operand is read. One
     that calls after its reads loses them before it writes a result.
-    This table follows [pinst_call] for the instructions that lower to
-    a single plan instruction. *)
+    A direct call finishes reading the arguments before [AInvoke]
+    transfers control. Only names needed after the call must survive. *)
 
 Definition scratch_home (h : home) : Prop :=
   exists r, h = HReg r /\ In r caller_saved_hregs.
@@ -126,7 +126,8 @@ Definition inst_call (i : inst) : rcall :=
       if existsb is_atomic_read es then RCallAfterReads else RCallNone
   | Let _ _ (RawCas CasP _) _ => RCallDuringReads
   | RawStorePointer _ _ _ _ => RCallDuringReads
-  | Call _ _ _ | RawCall _ _ _ => RCallDuringReads
+  | Call _ _ _ => RCallAfterReads
+  | RawCall _ _ _ => RCallDuringReads
   | _ => RCallNone
   end.
 
@@ -137,13 +138,11 @@ Definition allocated_layout (sy : symbols) : layout :=
            (fun _ => scratch_home)
            (fun _ => scratch_home).
 
-(** ## Instructions the first statement covers
+(** ## Instructions the allocation proof covers
 
-    A call, a variadic argument, a stack local and an operand that
-    names a global all lower to several ABI actions with temporaries
-    of their own. The layout above has no entry for those. The first
-    allocation theorem therefore covers the functions whose every
-    instruction lowers to one plan instruction. *)
+    The allocator checks a direct call as one plan instruction. Its
+    ABI actions read argument words and write result channels, but
+    they introduce no new IR [[temporary]]. *)
 
 Definition plain_value (v : value) : bool :=
   match v with
@@ -164,6 +163,7 @@ Definition plain_inst (i : inst) : bool :=
       match lower with LowerNone => true | LowerOf v => plain_value v end
   | RawStore _ _ v a => plain_value v && plain_value a
   | RawStorePointer _ v a _ => plain_value v && plain_value a
+  | Call _ (Global _) args => forallb (fun a => plain_value (Validate.arg_value a)) args
   | Touch _ | Loc _ _ | Fence => true
   | _ => false
   end.
