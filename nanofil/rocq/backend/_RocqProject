@@ -760,4 +760,6 @@ Amd64PatchAllocate.v
 Amd64PatchBody.v
 Amd64PatchCode.v
 Amd64EmitBounds.v
+Amd64EmitEnd.v
+Amd64PatchEntry.v
 Extract.v
