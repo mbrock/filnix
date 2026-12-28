@@ -36,6 +36,7 @@ Definition finished s l why v :=
   match why with
   | Procedure StackOverflow | DivisionFault => True
   | InvalidOpcode => exists last, lreachable ge lo l last /\ lfinal ge lo last Unreachable
+  | Reporter reason => exists last, lreachable ge lo l last /\ lfinal ge lo last (Semantics.Trap reason)
   | Procedure reason => exists last o, lreachable ge lo l last /\ lfinal ge lo last o /\
       same_exit reason o /\ result s reason v o (lc_mem last)
   end.

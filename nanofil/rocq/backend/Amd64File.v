@@ -8,6 +8,7 @@
     identify a runtime helper whose contract covers the call. *)
 
 From Stdlib Require Import List String ZArith Bool.
+From Nanofil Require Memory.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Step Amd64Asm Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Amd64AuditDecodeProof.
 Import ListNotations.
@@ -35,8 +36,18 @@ Arguments address_of {_ _} _ _.
 Arguments line_at {_ _} _ _.
 Arguments external_at {_ _} _ _.
 
-Inductive file_exit := Procedure (why : procedure_exit) | InvalidOpcode | DivisionFault.
+Inductive file_exit := Procedure (why : procedure_exit) | InvalidOpcode | DivisionFault
+| Reporter (reason : Memory.reason).
 Inductive action := Go (pc : nat) | Halt (why : file_exit).
+
+(** The generic entry and its caller report short argument and result
+    buffers respectively. A failed function check reports a bad target.
+    These calls never return, and each exit owes the matching IR trap. *)
+Definition reporter_reason name :=
+  if String.eqb name "filc_cc_args_check_failure" then Some Memory.ArgumentSize
+  else if String.eqb name "filc_cc_rets_check_failure" then Some Memory.ReturnSize
+  else if String.eqb name "filc_check_function_call_fail" then Some Memory.NotAFunction
+  else None.
 
 (** Only calls through the procedure linkage table have helper rules
     in [procedure_step]. An unresolved plain symbol uses those rules too. *)
@@ -83,7 +94,8 @@ Inductive extra_opcode :=
 | PushReg (src : gpr)
 | LoadLinked (name : string) (offset : Z) (dst : gpr)
 | Payload (name : string) (dst : gpr)
-| Indirect (a : address).
+| Indirect (a : address)
+| Report (reason : Memory.reason).
 
 Definition extra_decode l :=
   match l with
@@ -102,6 +114,8 @@ Definition extra_decode l :=
   | Ins "lea" (Some "q") [ORip (EAdd (ELit (LSym name)) (ELit (LInt 16))); OReg dst] =>
       option_map (Payload name) (sized_register S64 (OReg dst))
   | Ins "call" (Some "q") [OInd (OMem d b)] => option_map Indirect (memory_operand (OMem d b))
+  | Ins "call" None [OSym (ELit (LSym name))] | Ins "call" None [OPlt (LSym name)] =>
+      option_map Report (reporter_reason name)
   | _ => None
   end.
 
@@ -155,6 +169,7 @@ Definition enter_local pc dst s :=
     When the destination is the stack pointer itself, the saved word wins. *)
 Definition extra_step h pc op s : option (action * machine) :=
   match op with
+  | Report why => Some (Halt (Reporter why),s)
   | PopReg dst =>
       let sp := get_reg S64 RSP s in
       if accessible S64 sp s then
@@ -185,7 +200,11 @@ Definition extra_step h pc op s : option (action * machine) :=
         | Some dst => enter_local pc dst s
         | None =>
             match external_at addrs target with
-            | Some name => advance_file code pc (procedure_step rt h (ins0 "call" [plt name]) s)
+            | Some name =>
+                match reporter_reason name with
+                | Some why => Some (Halt (Reporter why),s)
+                | None => advance_file code pc (procedure_step rt h (ins0 "call" [plt name]) s)
+                end
             | None => None
             end
         end
@@ -284,7 +303,7 @@ Qed.
 Definition attempted o u :=
   match o with
   | Extra (Indirect a) => Some (effective_address a u, 8, Syntax.Read)
-  | Extra (LoadLinked _ _ _) | Extra (Payload _ _) => None
+  | Extra (LoadLinked _ _ _) | Extra (Payload _ _) | Extra (Report _) => None
   | Extra (PopReg _) => Some (get_reg S64 RSP u, 8, Syntax.Read)
   | Direct _ | Extra (PushReg _) => Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)
   | Basic op =>
@@ -411,11 +430,15 @@ Lemma indirect_external {rt code} (addrs : addresses rt code) h pc l a s name :
   let target := read_at S64 (bytes s) p in
   accessible S64 p s = true -> line_at addrs target = None -> external_at addrs target = Some name ->
   file_step addrs h pc l s =
-    if String.eqb name "filc_optimized_access_check_fail" then Some (Halt (Procedure AccessFailure),s)
-    else option_map (fun v => (Go (S pc),v)) (call_helper rt name s).
+    match reporter_reason name with
+    | Some why => Some (Halt (Reporter why),s)
+    | None => if String.eqb name "filc_optimized_access_check_fail" then Some (Halt (Procedure AccessFailure),s)
+              else option_map (fun v => (Go (S pc),v)) (call_helper rt name s)
+    end.
 Proof.
   intros D p target Read Outside Link. rewrite (extra_decoded addrs h pc l _ s D).
   cbn [extra_step]. fold p target. rewrite Read, Outside, Link. cbn [procedure_step ins0 plt].
+  destruct (reporter_reason name); [reflexivity|].
   destruct (String.eqb name "filc_optimized_access_check_fail"); [reflexivity|].
   destruct (call_helper rt name s); reflexivity.
 Qed.
@@ -423,12 +446,21 @@ Qed.
 Lemma external_symbol {rt code} (addrs : addresses rt code) h pc name s :
   label_pc code name = None -> name <> "filc_optimized_access_check_fail" ->
   file_step addrs h pc (ins0 "call" [sym name]) s =
-    option_map (fun v => (Go (S pc),v)) (call_helper rt name s).
+    match reporter_reason name with
+    | Some why => Some (Halt (Reporter why),s)
+    | None => option_map (fun v => (Go (S pc),v)) (call_helper rt name s)
+    end.
 Proof.
   intros Outside Other. unfold file_step. cbn [ins0 sym local_call helper_form plt extra_decode is_ret].
+  destruct (reporter_reason name); [now rewrite Outside|].
   rewrite Outside, (procedure_helper rt h name s Other).
   destruct (call_helper rt name s); reflexivity.
 Qed.
+
+Lemma reporter_stop {rt code} (addrs : addresses rt code) h pc l why s :
+  file_decode code l = Some (Extra (Report why)) ->
+  file_step addrs h pc l s = Some (Halt (Reporter why),s).
+Proof. intro D. now rewrite (extra_decoded addrs h pc l _ s D). Qed.
 
 Local Lemma changed_word b p x q :
   write_at S64 b p x q <> b q -> p <= q < p + 8.
@@ -465,8 +497,10 @@ Proof.
       * right. split; [exact Read|]. exists dst. split; [exact Target|reflexivity].
       * eapply changed_word. exact Changed.
     + destruct (external_at _ _) as [name|] eqn:Link; [|discriminate].
+      destruct (reporter_reason name); [intros E; inversion E; subst; now intros H|].
       cbn [procedure_step ins0 plt]. destruct (String.eqb _ _).
       * intros E. inversion E. subst. now intros H.
       * destruct (call_helper _ _ _) eqn:Call; [|discriminate]. intros E. inversion E. subst.
         intros _. right. exists a, name. split; [reflexivity|]. now split.
+  - intros E. inversion E. subst. now intros H.
 Qed.

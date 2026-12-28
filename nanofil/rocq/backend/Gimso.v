@@ -284,6 +284,7 @@ Definition ir_outcome environment call why state :=
       same_exit reason o /\ result call reason state o m
   | InvalidOpcode => exists m, ir_finishes environment call Unreachable m
   | DivisionFault => False
+  | Reporter reason => exists m, ir_finishes environment call (Semantics.Trap reason) m
   end.
 
 (** Every stop from a prepared call must represent an outcome of that
@@ -314,12 +315,13 @@ Proof.
     destruct (allocation program Valid Covered environment _ _ _ _ _ _ Module Member Start last
       (rt_trans _ _ _ _ _ Prefix Tail)) as (ir & Reach & (_ & _ & Mem & _) & Final).
     exists fr, fuel, ir. repeat split; try assumption. exact (Final _ Done). }
-  destruct why as [reason| |].
+  destruct why as [reason| | |reason].
   - destruct reason; [| |right; left; reflexivity].
     all: destruct Ended as (last & o & Tail & Done & Exit & Result).
     all: left; exists o, (lc_mem last); split; [exact (Finish _ _ Tail Done)|now split].
   - destruct Ended as (last & Tail & Done). left. exists (lc_mem last). exact (Finish _ _ Tail Done).
   - right. right. reflexivity.
+  - destruct Ended as (last & Tail & Done). left. exists (lc_mem last). exact (Finish _ _ Tail Done).
 Qed.
 
 End Gimso.
