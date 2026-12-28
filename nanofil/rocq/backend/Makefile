@@ -238,7 +238,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Total \
   Amd64RelayPositions Amd64RelayPrepared Amd64RelayStart Amd64RelayBranch Amd64RelayData \
   Amd64RelayTrips Amd64RelayFault Amd64RelayDenied Amd64RelayLowering Amd64CountedFuel \
   Amd64RelayBaseline Amd64RelayReference Amd64RelayEndToEnd Amd64RelayPreservation \
-  Amd64RelayExample Amd64EmitAllocation Amd64EmitLiveness Amd64WordSubset \
+  Amd64RelayExample Amd64EmitAllocation Amd64EmitLiveness Amd64EmitExpand \
+  Amd64WordSubset \
   Amd64WordEvidence Amd64WordSelection Amd64EmitEdges Amd64EmitPools Amd64EmitFrame \
   Amd64WordContract Amd64EmitBudget Amd64WordBudget Amd64AuditArrival Amd64EmitArrival \
   Amd64EmitStack Amd64EmitHomes Amd64WordState Amd64EmitKinds Amd64WordAddress \
