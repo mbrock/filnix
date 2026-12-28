@@ -32,16 +32,64 @@ Proof.
   now rewrite nth_error_app1.
 Qed.
 
+(** A prefix cannot change a jump in the procedure
+    when it defines none of the procedure's labels.
+    No condition on the suffix is necessary. *)
+Definition separated_piece before code :=
+  forall target, In target (symbolic_labels code) -> ~ In target (symbolic_labels before).
+
+Lemma unique_separation before code after :
+  unique_labels (before ++ code ++ after) = true -> separated_piece before code.
+Proof.
+  intros Unique target Member. apply avoids_labels.
+  apply (unique_target _ _ _ Unique). rewrite symbolic_labels_app. apply in_or_app. now left.
+Qed.
+
+Lemma extend_lookup code after entry pc :
+  label_pc code entry = Some pc -> label_pc (code ++ after) entry = Some pc.
+Proof.
+  revert pc. induction code as [|l code IH]; intros pc Found; [discriminate|].
+  cbn [app label_pc] in *. destruct (seek entry l); [|exact Found].
+  destruct (label_pc code entry) eqn:Here; [|discriminate].
+  now rewrite (IH _ eq_refl).
+Qed.
+
+Lemma prefix_lookup before code entry pc :
+  avoids entry before = true -> label_pc code entry = Some pc ->
+  label_pc (before ++ code) entry = Some (List.length before + pc).
+Proof.
+  unfold avoids. induction before as [|l before IH]; [intros _; trivial|].
+  cbn [app List.length Nat.add forallb label_pc]. rewrite andb_true_iff.
+  intros [First Tail] At. rewrite (IH Tail At).
+  destruct l as [[|name]| | |]; try reflexivity.
+  apply negb_true_iff in First. cbn [seek]. now rewrite First.
+Qed.
+
+Lemma separate_label before code after entry pc :
+  separated_piece before code -> label_pc code entry = Some pc ->
+  label_pc (before ++ code ++ after) entry = Some (List.length before + pc).
+Proof.
+  intros Separate Found. apply prefix_lookup; [|now apply extend_lookup].
+  apply avoids_labels, Separate.
+  destruct (label_pc_source _ _ _ Found) as (i & _ & At).
+  apply nth_error_split in At as (pre & more & -> & _).
+  rewrite symbolic_labels_app. apply in_or_app. right. now left.
+Qed.
+
 Lemma piece_label before code after entry pc :
   unique_labels (before ++ code ++ after) = true -> label_pc code entry = Some pc ->
   label_pc (before ++ code ++ after) entry = Some (List.length before + pc).
+Proof. intro Unique. exact (separate_label _ _ _ _ _ (unique_separation _ _ _ Unique)). Qed.
+
+Lemma separate_successor before code after pos dst next :
+  separated_piece before code ->
+  next_pc code pos dst = Some next ->
+  next_pc (before ++ code ++ after) (List.length before + pos) dst =
+    Some (List.length before + next).
 Proof.
-  intros Unique Local. destruct (label_pc_source _ _ _ Local) as (i & -> & At).
-  apply nth_error_split in At as (pre & more & -> & <-).
-  replace (List.length before + S (List.length pre))
-    with (S (List.length (before ++ pre))) by (rewrite List.length_app; lia).
-  apply (label_pc_at _ _ _ (more ++ after) Unique).
-  now rewrite <- !app_assoc.
+  intros Separate Next. destruct dst as [entry|].
+  - exact (separate_label before code after entry next Separate Next).
+  - injection Next as <-. unfold next_pc, resume_pc. now rewrite Nat.add_succ_r.
 Qed.
 
 Lemma piece_successor before code after pos dst next :
@@ -49,11 +97,7 @@ Lemma piece_successor before code after pos dst next :
   next_pc code pos dst = Some next ->
   next_pc (before ++ code ++ after) (List.length before + pos) dst =
     Some (List.length before + next).
-Proof.
-  intros Unique Next. destruct dst as [entry|].
-  - exact (piece_label before code after entry next Unique Next).
-  - injection Next as <-. unfold next_pc, resume_pc. now rewrite Nat.add_succ_r.
-Qed.
+Proof. intro Unique. exact (separate_successor _ _ _ _ _ _ (unique_separation _ _ _ Unique)). Qed.
 
 (** ## Following the machine
 
@@ -69,13 +113,13 @@ Definition piece_confined before code after entry :=
   exists off, pc = List.length before + off /\ off < List.length code /\
     arrives rt (piece_choices before hs) entry code s n off v.
 
-Theorem checked_piece_confined {A : Type} before code after entry (start : A)
+Theorem separate_piece_confined {A : Type} before code after entry (start : A)
     weaker transfer table :
-  unique_labels (before ++ code ++ after) = true ->
+  separated_piece before code ->
   check_control code entry start weaker transfer table = true ->
   piece_confined before code after entry.
 Proof.
-  intros Unique Checked rt hs s n pc v Visit.
+  intros Separate Checked rt hs s n pc v Visit.
   assert (Certified : forall n off v,
     arrives rt (piece_choices before hs) entry code s n off v ->
     exists pre, certified_line code weaker transfer table off pre = true).
@@ -96,7 +140,7 @@ Proof.
   - unfold check_control in Checked. rewrite !andb_true_iff in Checked.
     destruct Checked as ((_ & Edge) & _).
     destruct (label_pc code entry) as [off|] eqn:Start; [|discriminate].
-    rewrite (piece_label before code after _ _ Unique Start) in Entry. injection Entry as <-.
+    rewrite (separate_label before code after _ _ Separate Start) in Entry. injection Entry as <-.
     pose proof (ArriveEntry rt (piece_choices before hs) entry code s _ Start) as Here.
     exists off. exact (conj eq_refl (conj (InRange _ _ _ Here) Here)).
   - destruct IH as (off & -> & Inside & Here).
@@ -111,9 +155,19 @@ Proof.
     pose proof Step as Run. rewrite (audit_decode_sound _ _ _ _ _ Decode) in Run.
     specialize (Edges dst (continues_to _ _ _ _ _ _ Run)).
     destruct (next_pc code off dst) as [target|] eqn:To; [|discriminate].
-    rewrite (piece_successor _ _ _ _ _ _ Unique To) in Next. injection Next as <-.
+    rewrite (separate_successor _ _ _ _ _ _ Separate To) in Next. injection Next as <-.
     pose proof (ArriveNext _ _ _ _ _ _ _ _ _ _ _ _ _ _ Here Line Step To) as At.
     exists target. exact (conj eq_refl (conj (InRange _ _ _ At) At)).
+Qed.
+
+Theorem checked_piece_confined {A : Type} before code after entry (start : A)
+    weaker transfer table :
+  unique_labels (before ++ code ++ after) = true ->
+  check_control code entry start weaker transfer table = true ->
+  piece_confined before code after entry.
+Proof.
+  intros Unique Checked.
+  exact (separate_piece_confined _ _ _ _ _ _ _ _ (unique_separation _ _ _ Unique) Checked).
 Qed.
 
 (** ## Lifting guarantees to the whole file
