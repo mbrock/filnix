@@ -893,4 +893,7 @@ Amd64CopyAllocate.v
 Amd64CopyBody.v
 Amd64CopyCode.v
 Amd64EmitBranch.v
+Amd64CopyEntry.v
+Amd64CopyBackedge.v
+Amd64CopyGuard.v
 Extract.v

@@ -18,7 +18,7 @@ From Backend Require Import Asm Plan Layout EmitInst Regs Amd64Word Amd64Memory
   Amd64EmitEnd Amd64Patch Amd64PatchBody Amd64PatchCode Amd64ByteFamily Amd64PatchEntry Amd64EmitLiteral Amd64PatchStore
   Amd64EmitPair Amd64EmitWords Amd64EmitWordStep Amd64EmitWordRun
   Amd64WordMoves Amd64MovesFuse Amd64MovesPlan Amd64MovesBlocks Amd64MovesCode
-  Amd64PatchPath.
+  Amd64PatchPath Amd64AllocatedHome.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -26,30 +26,46 @@ Local Open Scope Z_scope.
 Local Open Scope nat_scope.
 
 
-Lemma move_covered n m :
-  fits_move n m ->
-  covers_word (between_fields n) HR10 (displacement m) (direction m).
-Proof.
-  intros [Lo Hi]. exists (Origin RDX (displacement m)).
-  split; [reflexivity|]. exists (write_span n). split; [now left|].
-  cbn [write_span covers]. rewrite !Z.mod_1_r.
-  destruct (direction m); rewrite !andb_true_iff, !Z.leb_le; intuition lia.
-Qed.
+(** A sequence of moves needs the address register
+    to keep its meaning. Each load can replace the
+    value register. These are the only two homes
+    that the word rule reads from the assignment. *)
+Definition word_assignment rc k src home n :=
+  nm_find (TAtom "p") (rc_reg rc) = Some src /\
+  nm_find (TAtom "y") (rc_reg rc) = Some home /\
+  known_reg (words k) (home_register src) = Some (Origin RDX 0) /\
+  In (write_span n) (claims k) /\
+  stable_words k Read home.
 
-Lemma move_supported sy n i m :
+Lemma assigned_word rc k src home n i m :
+  word_assignment rc k src home n ->
   (n <= 2147483647)%Z ->
   fits_move n m ->
-  supported_word (move_rc sy false) (between_fields n)
-    (word_site i (direction m) (TAtom "p") (displacement m) (TAtom "y")).
+  supported_word rc k (word_site i (direction m) (TAtom "p") (displacement m) (TAtom "y")).
 Proof.
-  intros Size Good. eapply SupportedWord with (src := HR10) (home := HR11).
-  - reflexivity.
-  - reflexivity.
+  intros (Base & Value & Address & Permission & Scratch & Volatile) Size Good.
+  eapply SupportedWord with (src := src) (home := home).
+  - exact Base.
+  - exact Value.
   - pose proof (move_disp _ _ Size Good) as Fits.
     change ((-2147483648 <=? displacement m) && (displacement m <? 2147483648) = true)%Z.
     rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia.
-  - now apply move_covered.
-  - split; [reflexivity|intro; reflexivity].
+  - exists (Origin RDX (displacement m)). rewrite Address.
+    split; [reflexivity|]. exists (write_span n). split; [exact Permission|].
+    destruct Good as [Lo Hi]. cbn [write_span covers]. rewrite !Z.mod_1_r.
+    destruct (direction m); rewrite !andb_true_iff, !Z.leb_le; intuition lia.
+  - split; [exact Scratch|]. intro. now apply Volatile.
+Qed.
+
+Lemma assigned_words rc k src home n i ms :
+  word_assignment rc k src home n ->
+  (n <= 2147483647)%Z ->
+  Forall (fits_move n) ms ->
+  Forall (supported_word rc k) (move_sites_at i ms).
+Proof.
+  intros Homes Size Good. revert i. induction Good; intro i; constructor.
+  - eapply assigned_word; eassumption.
+  - apply IHGood.
 Qed.
 
 Lemma all_supported sy n i ms :
@@ -57,9 +73,7 @@ Lemma all_supported sy n i ms :
   Forall (fits_move n) ms ->
   Forall (supported_word (move_rc sy false) (between_fields n)) (move_sites_at i ms).
 Proof.
-  intros Size Good. revert i. induction Good; intro i; constructor.
-  - now apply move_supported.
-  - apply IHGood.
+  apply (assigned_words _ _ HR10 HR11). repeat split. now left.
 Qed.
 
 Lemma grant_moves n :
