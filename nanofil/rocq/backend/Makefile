@@ -270,7 +270,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectScalar SelectInv SelectFamilies SelectWindows SelectReport SelectGuard SelectAccessSource SelectAccessStep SelectLoadLine \
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
-  SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectDivide SelectMemoryALU SelectThree SelectStaged SelectLanes \
+  SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectDivide SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectLanes \
   SelectGoto SelectPhi SelectRoutes SelectFused SelectPair SelectRoots
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
