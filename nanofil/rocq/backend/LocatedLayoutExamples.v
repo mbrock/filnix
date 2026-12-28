@@ -23,7 +23,9 @@ Lemma scratch_register r :
     if hreg_callee_saved r then regs s (home_register r) else 3.
 Proof.
   assert (Same : scratch_home (HReg r) <-> In r caller_saved_hregs).
-  { split; [intros (r' & E & H); now injection E as ->|intro H; now exists r]. }
+  { split.
+    - intros (r' & E & H). now injection E as ->.
+    - intro H. now exists r. }
   rewrite Same. destruct r; cbn; intuition discriminate.
 Qed.
 

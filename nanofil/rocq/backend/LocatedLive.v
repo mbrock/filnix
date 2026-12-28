@@ -826,9 +826,9 @@ Proof.
     + exact (operands _ _ _ _ V M Ready n U).
     + exact (proj1 (reads _ _ _ Layout _ _ _ M Ready) n U).
   - intros o (s0 & L & Final). cbn in L. apply (before _ _ _ _ _ _ _ Layout M Ready L) in A.
-    pose proof (evaluate ge _ _ _ ls why _ _ m fuel _ _ _ Layout V M Stack A C Ready) as Eval.
-    unfold final in *. match type of Eval with together _ _ ?r => change (r = Done o) in Final end.
-    rewrite Final in Eval. inversion Eval. reflexivity.
+    pose proof (evaluate ge _ _ _ ls why _ _ m fuel _ _ _ Layout V M Stack A C Ready) as Steps.
+    unfold final in *. match type of Steps with together _ _ ?r => change (r = Done o) in Final end.
+    rewrite Final in Steps. inversion Steps. reflexivity.
 Qed.
 
 Lemma run ge f xs fr m fuel l l' : live_layout (ge_module ge) lo live -> valid (ge_module ge) = Some true ->

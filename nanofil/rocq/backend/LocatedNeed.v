@@ -68,7 +68,7 @@ Proof.
   apply forallb_forall with (x:=b) in Blocks; [|exact (proj1 (find_block_in _ _ _ Find))].
   unfold plain_block in Blocks. apply andb_true_iff in Blocks as [Body _].
   apply andb_true_iff in Body as [_ Body]. apply forallb_forall with (x:=i) in Body; auto.
-  rewrite <- (firstn_skipn k (b_insts b)), Tail. apply in_or_app. now right; left.
+  rewrite <- (firstn_skipn k (b_insts b)), Tail. apply in_or_app. right. now left.
 Qed.
 
 Lemma allocated_resume md f D l i rest j n : plain_module md -> In (IFunc f) md ->
