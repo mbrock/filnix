@@ -1101,4 +1101,5 @@ LocatedRegisters.v
 LocatedAllocation.v
 LocatedGhost.v
 Gimso.v
+LocatedSelectExample.v
 Extract.v
