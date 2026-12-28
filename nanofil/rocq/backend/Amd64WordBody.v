@@ -7,7 +7,7 @@
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory.
-From Backend Require Import Asm Plan Layout EmitInst Abi Emit Regs Amd64Word Amd64Memory
+From Backend Require Import Asm Plan Layout EmitOps EmitInst Abi Emit Regs Amd64Word Amd64Memory
   Amd64Machine Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop
   Amd64AuditWorld Amd64AuditState Amd64AuditFacts Amd64AuditClaims Amd64AuditDecode
   Amd64AuditAccess Amd64AuditPermit Amd64Poll Amd64AuditEffect Amd64AuditCheck Amd64AuditDirect
@@ -20,7 +20,7 @@ From Backend Require Import Asm Plan Layout EmitInst Abi Emit Regs Amd64Word Amd
   Amd64EmitHomes Amd64EmitEdges Amd64EmitLiveness Amd64EmitAllocation
   Amd64WordSubset Amd64WordEvidence Amd64WordSelection Amd64WordContract Amd64WordState
   Amd64EmitLiteral Amd64EmitWordStep Amd64WordAddress Amd64WordData Amd64Survives Amd64AllocatedCollision
-  Amd64WordBudget Amd64AuditInterface.
+  Amd64WordBudget Amd64AuditInterface Amd64EmitSequence.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -61,25 +61,70 @@ Lemma emitted_reuse rc b i p ac cs f :
     reused_address rc p (Fuse.access_offset ac) ++ rraw_access rc b (Text.decimal i) ac.
 Proof. intro Data. now destruct Data. Qed.
 
-Theorem certified_site a rc n f p code table pc b i cs keep fi :
+Lemma temporary_instructions rc x r :
+  Forall instruction_only (rload rc (Tmp x) L r).
+Proof.
+  cbn [rload class_half]. unfold with_slot.
+  destruct (nm_find x (rc_reg rc)); [|destruct (slot (rc_cx rc) (KTmp x))]; repeat constructor.
+Qed.
+
+Lemma data_instructions rc b index f p cs ac :
+  word_data f p RDX cs ac ->
+  Forall instruction_only (rraw_access rc b index ac).
+Proof.
+  intro Data. destruct Data as [d off _ _|v off _ _].
+  - cbn [rraw_access rraw_load load_op]. unfold slot_store, with_slot.
+    destruct (nm_find d (rc_reg rc)); [|destruct (slot (rc_cx rc) (KTmp d))]; repeat constructor.
+  - cbn [rraw_access]. destruct v as [x|x|g].
+    + cbn [rraw_store width_value_class width_suffix].
+      destruct (nm_find x (rc_reg rc)); [repeat constructor|].
+      apply Forall_app. split; [apply temporary_instructions|repeat constructor].
+    + rewrite literal_lines. destruct (Amd64ByteFamily.choose_store x); repeat constructor.
+    + repeat constructor.
+Qed.
+
+Lemma site_instructions rc b i f p cs fi :
+  word_rule f p RCX RDX cs fi ->
+  Forall instruction_only (reinst_lines rc b (EPlain i (PInst fi))).
+Proof.
+  intro Rule. destruct Rule as [size r al ac Limit Zero Form|ac Data Range].
+  - rewrite (emitted_check _ _ _ _ _ _ _ _ _ _ Form).
+    unfold rflight_load. rewrite !Forall_app. split.
+    + split; [split; [apply temporary_instructions|]|apply guard_instructions].
+      cbn [rlower_load lower_load]. unfold slot_load, with_slot.
+      destruct (slot (rc_cx rc) (KLower (KTmp p))); repeat constructor.
+    + destruct Form as [->|Data]; [constructor|eapply data_instructions; exact Data].
+  - rewrite (emitted_reuse _ _ _ _ _ _ _ Data).
+    apply Forall_app. split; [|eapply data_instructions; exact Data].
+    unfold reused_address. destruct (nm_find p (rc_reg rc)); [repeat constructor|].
+    apply Forall_app. split; [apply temporary_instructions|].
+    destruct (Fuse.access_offset ac =? 0); repeat constructor.
+Qed.
+
+Theorem certified_site a rc n f p code table b i cs keep fi :
   placed_words a rc n f p -> supplied a RCX = true ->
   word_rule f p RCX RDX cs fi ->
   preserves_address rc p keep fi ->
   guarded_site code table rc fi ->
-  arrival_segment a code (rc_cx rc) table pc (word_state rc p true cs)
+  sequence_ok a code (rc_cx rc) table (word_state rc p true cs)
     (reinst_lines rc b (EPlain i (PInst fi))) (site_rows rc p keep cs fi)
     (Some (word_state rc p keep (after_word RCX RDX cs fi))).
 Proof.
   intros Placed Root Rule Live Guards.
-  destruct Rule as [size r al ac Limit Zero Form|ac Data Range].
-  - rewrite (emitted_check _ _ _ _ _ _ _ _ _ _ Form).
-    cbn [site_rows after_word]. eapply arrival_join.
-    + exact (check_address _ _ _ _ _ _ _ _ _ _ _ _ Placed Root Limit (Guards _ eq_refl)).
-    + apply ordinary_segment. exact (after_check _ _ _ _ _ _ _ _ _ _ _ _ _ Placed Zero Form Live).
-  - rewrite (emitted_reuse _ _ _ _ _ _ _ Data).
-    cbn [site_rows after_word]. eapply arrival_join; apply ordinary_segment.
-    + exact (reload_address _ _ _ _ _ _ _ _ _ _ Placed Range).
-    + exact (raw_access_rows _ _ _ _ _ _ _ _ _ _ _ _ _ Placed Data Live).
+  constructor.
+  - exact (site_instructions _ _ _ _ _ _ _ Rule).
+  - destruct Rule; [apply self_edge|].
+    cbn [site_rows]. unfold reused_rows. destruct (nm_find p (rc_reg rc)); apply self_edge.
+  - intro pc.
+    destruct Rule as [size r al ac Limit Zero Form|ac Data Range].
+    + rewrite (emitted_check _ _ _ _ _ _ _ _ _ _ Form).
+      cbn [site_rows after_word]. eapply arrival_join.
+      * exact (check_address _ _ _ _ _ _ _ _ _ _ _ _ Placed Root Limit (Guards _ eq_refl)).
+      * apply ordinary_segment. exact (after_check _ _ _ _ _ _ _ _ _ _ _ _ _ Placed Zero Form Live).
+    + rewrite (emitted_reuse _ _ _ _ _ _ _ Data).
+      cbn [site_rows after_word]. eapply arrival_join; apply ordinary_segment.
+      * exact (reload_address _ _ _ _ _ _ _ _ _ _ Placed Range).
+      * exact (raw_access_rows _ _ _ _ _ _ _ _ _ _ _ _ _ Placed Data Live).
 Qed.
 
 
@@ -134,7 +179,7 @@ Proof.
   exact (proj1 (word_liveness _ _ _ _ _ _ _ _ _ _ _ _ _ Assigned Rule Writes)).
 Qed.
 
-Theorem certified_body a rc n f p pl tm rm code table pc b last i cs ins out :
+Theorem certified_body a rc n f p pl tm rm code table b last i cs ins out :
   active_frame a rc n -> word_assignment f p pl rc tm rm ->
   supplied a RCX = true ->
   word_rules f p RCX RDX cs ins out ->
@@ -142,15 +187,15 @@ Theorem certified_body a rc n f p pl tm rm code table pc b last i cs ins out :
   let keep := live_at_jump tm rm p last in
   separate_writes rm (map (number_site tm) es) last ->
   body_handlers code table rc es ->
-  arrival_segment a code (rc_cx rc) table pc (word_state rc p (before_body keep es) cs)
+  sequence_ok a code (rc_cx rc) table (word_state rc p (before_body keep es) cs)
     (reinsts_lines_acc rc b es []) (certify_body rc p keep cs es)
     (Some (word_state rc p keep out)).
 Proof.
   intros Active Assigned Root.
   pose proof (ready_layout _ _ _ _ _ _ Assigned) as Layout.
   assert (Placed : placed_words a rc n f p) by now split.
-  revert i pc cs. induction ins as [|fi rest IH]; intros i pc cs Rules es keep Writes Handlers.
-  - apply ordinary_segment. eapply segment_weaken; [apply segment_nil|].
+  revert i cs. induction ins as [|fi rest IH]; intros i cs Rules es keep Writes Handlers.
+  - eapply sequence_weaken; [apply sequence_nil|].
     apply (smaller_state f); [exact Layout|trivial|exact Rules].
   - destruct Rules as [Head Tail].
     destruct (word_liveness _ _ _ _ _ _ _ _ _ _ _ _ _ Assigned Head Writes)
@@ -158,8 +203,8 @@ Proof.
     fold select_words in Protect, Later.
     rewrite (body_demand _ _ _ _ _ _ _ _ _ _ _ Assigned Tail Later) in Protect.
     unfold es in *. cbn [select_words certify_body]. rewrite emitted_head.
-    eapply arrival_join.
-    + exact (certified_site _ _ _ _ _ _ _ _ _ _ _ _ _
+    eapply sequence_join.
+    + exact (certified_site _ _ _ _ _ _ _ _ _ _ _ _
         Placed Root Head Protect (Handlers i fi (or_introl eq_refl))).
     + eapply IH; [exact Tail|exact Later|]. intros j next Member. apply (Handlers j). now right.
 Qed.
@@ -224,12 +269,12 @@ Proof.
 Qed.
 
 
-Theorem selected_body md f p pl rc tm rm n a code table pc b eb :
+Theorem selected_body md f p pl rc tm rm n a code table b eb :
   active_frame a rc n -> word_assignment f p pl rc tm rm ->
   supplied a RCX = true -> all_handlers code table rc pl ->
   In eb (allocated_blocks pl) -> selected_block md f p pl b eb ->
   let bc := body_context_for md f p pl tm rm in
-  arrival_segment a code (rc_cx rc) table pc (block_input rc p bc (eb_label eb))
+  sequence_ok a code (rc_cx rc) table (block_input rc p bc (eb_label eb))
     (reinsts_lines_acc rc (eb_label eb) (eb_insts eb) []) (instruction_rows rc p bc eb)
     (Some (jump_input rc p bc eb)).
 Proof.
@@ -245,15 +290,15 @@ Proof.
   destruct Selected as (Label & Empty & Jump & ins & Body & Source & Rules).
   destruct (Rules RCX RDX) as (out & Carries & List).
   rewrite Body in Writes, Safe.
-  pose proof (certified_body _ _ _ _ _ _ _ _ code table pc (eb_label eb) _ _ _ _ _
+  pose proof (certified_body _ _ _ _ _ _ _ _ code table (eb_label eb) _ _ _ _ _
     Active Assigned Root List Writes Safe) as Done.
   unfold instruction_rows, jump_input. rewrite Body.
   cbn [bc body_context_for keep_at_jump].
   assert (Entry : block_claims bc (eb_label eb) =
     word_spans RCX RDX (facts_at (entries md f) (b_label b))) by now rewrite Label.
   rewrite Entry.
-  eapply arrival_enter.
-  - eapply arrival_weaken; [exact Done|].
+  eapply sequence_enter.
+  - eapply sequence_weaken; [exact Done|].
     apply (smaller_state f); [exact Layout|trivial|exact (Requirements _ OriginBlock Carries)].
   - unfold block_input. apply (smaller_state f); [exact Layout| |rewrite Entry; apply incl_refl].
     rewrite <- (body_demand _ _ _ _ _ _ _ _ _ _ _ Assigned List Writes).
@@ -311,13 +356,13 @@ Theorem all_bodies md f p pl rc tm rm code table :
   ready_body md f p pl rc tm rm ->
   all_handlers code table rc pl ->
   let bc := body_context_for md f p pl tm rm in
-  forall eb pc, In eb (allocated_blocks pl) ->
-  arrival_segment (word_bounds_for pl rc) code (rc_cx rc) table pc
+  forall eb, In eb (allocated_blocks pl) ->
+  sequence_ok (word_bounds_for pl rc) code (rc_cx rc) table
     (block_input rc p bc (eb_label eb)) (reinsts_lines_acc rc (eb_label eb) (eb_insts eb) [])
     (instruction_rows rc p bc eb) (Some (jump_input rc p bc eb)).
 Proof.
-  intros [Assigned Active Root Blocks] Handlers bc eb pc Member.
+  intros [Assigned Active Root Blocks] Handlers bc eb Member.
   destruct (paired_source _ _ _ _ Blocks Member) as (b & _ & Selected).
-  exact (selected_body _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  exact (selected_body _ _ _ _ _ _ _ _ _ _ _ _ _
     Active Assigned Root Handlers Member Selected).
 Qed.
