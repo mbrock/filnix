@@ -51,6 +51,9 @@ RegsIntervals.v
 RegsIntervalsCheck.v
 RegsValidatorComplete.v
 RegsSupply.v
+OrderLaws.v
+OrderNames.v
+OrderOperations.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
