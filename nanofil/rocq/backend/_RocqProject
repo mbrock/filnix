@@ -38,6 +38,8 @@ RegsLiveTotal.v
 RegsGenKill.v
 RegsLiveFixed.v
 RegsLivePaths.v
+RegsColorChoice.v
+RegsColorSafe.v
 PizlonatePollProof.v
 FreshChecks.v
 PizlonateEvidenceProof.v
