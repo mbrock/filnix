@@ -800,4 +800,5 @@ Amd64MovesRun.v
 Amd64EmitAttempts.v
 Amd64MovesFault.v
 Amd64BufferModule.v
+Amd64MovesLowering.v
 Extract.v
