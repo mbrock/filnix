@@ -913,4 +913,8 @@ Amd64CopyDenied.v
 Amd64MoveRegisters.v
 Amd64CopyData.v
 Amd64CopyFault.v
+Amd64EmitBranchWalk.v
+Amd64CopyCountdown.v
+Amd64CopyPoll.v
+Amd64CopyReturn.v
 Extract.v
