@@ -771,4 +771,6 @@ Amd64EmitValidate.v
 Amd64PatchTests.v
 Amd64WordMoves.v
 Amd64MovesValid.v
+Amd64MovesFuse.v
+Amd64EmitOrder.v
 Extract.v
