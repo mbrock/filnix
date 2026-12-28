@@ -819,4 +819,7 @@ Amd64OverlayFrame.v
 Amd64OverlayBlocks.v
 Amd64OverlayLive.v
 Amd64OverlayAllocate.v
+Amd64OverlayCode.v
+Amd64OverlayTable.v
+Amd64OverlayCertificate.v
 Extract.v
