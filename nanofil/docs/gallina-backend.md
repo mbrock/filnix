@@ -363,15 +363,15 @@ at the assembly to see which comparisons survived.
 
 ```sh
 python3 "$tests/certified-coverage.py" --backend "$backend" \
-    --mixed-widths --returns --json "$work/certified.json"
-python3 "$tests/certified-coverage.py" --mixed-widths --returns --emit 3 > "$work/example.ir"
+    --mixed-widths --returns --arguments --json "$work/certified.json"
+python3 "$tests/certified-coverage.py" --mixed-widths --returns --arguments --emit 3 > "$work/example.ir"
 ```
 
 The first command compares the ordinary and certified compilers
 with and without replay. It reports generated graphs and existing
-IR fixtures separately. The generator chooses instructions in
-the proof. The fixtures include invalid IR and instructions
-outside the proof.
+IR fixtures separately. The generator varies the argument list,
+integer widths and return type within the proof’s scope. The
+fixtures include invalid IR and instructions outside the proof.
 
 ### How much code does the checker accept?
 

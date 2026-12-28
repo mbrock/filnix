@@ -14,8 +14,8 @@ enforces that rule?
   For validated IR that meets the [encoding and naming rules](lowering.md#when-must-the-compiler-produce-code),
   Rocq proves that the backend [produces the whole assembly file](../rocq/backend/Amd64WordFile.v#word_file_safe)
   and that every fast entry respects the caller’s permissions.
-  The function takes one pointer and an optional integer. It can
-  access one, two, four or eight bytes and return an integer.
+  The function takes one pointer and up to two integers. It can access
+  one, two, four or eight bytes and return an integer.
   It can have loops and joins without phi nodes.
   [Try the compiler on a loop](gallina-backend.md#can-the-compiler-supply-the-proof)
   where an earlier check saves a comparison on every trip.

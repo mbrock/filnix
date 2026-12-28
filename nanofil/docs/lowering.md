@@ -29,8 +29,10 @@ back to the top. In this example each trip establishes it again.
 | Jump back past the check after polling. | [The proposed table fails](../rocq/backend/Amd64WordExamples.v#jumped_over_check). The backedge cannot supply the permission at the split. |
 
 The [source rule](../rocq/backend/Amd64WordSubset.v#supported_function)
-inspects each block. The function takes a pointer and an optional
-64-bit integer. It can return a 32-bit or 64-bit integer or no value.
+inspects each block. The function takes a pointer followed by
+[up to two integers](../rocq/backend/Amd64EmitArguments.v#pointer_prologue).
+It can return an integer or no value. Each integer argument and
+the result can independently use 32 or 64 bits.
 It can check a range starting at the pointer, read or write one,
 two, four or eight bytes and branch on an integer. A narrow load
 can extend its result with zeros or copy the sign bit. The proof
