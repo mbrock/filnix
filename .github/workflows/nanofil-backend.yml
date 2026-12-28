@@ -21,6 +21,7 @@ on:
     paths:
       - "nanofil/rocq/backend/**"
       - nanofil/nix/backend.nix
+      - nanofil/nix/backend-build.nix
       - nanofil/nix/rocq-packages.nix
       - nanofil/nix/backend-crane.nix
       - nanofil/nix/crane.nix
