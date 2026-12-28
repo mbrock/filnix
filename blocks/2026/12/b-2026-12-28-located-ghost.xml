@@ -1,0 +1,17 @@
+<block id="b-2026-12-28-located-ghost" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-28T13:58:49Z" in-reply-to="b-2026-12-28-gimso-statement">
+  <title>The located program equals the IR under ghost homes, and a step must write every result</title>
+  <about path="nanofil/rocq/backend/LocatedGhost.v" symbol="ghost_sound"/>
+  <about path="nanofil/rocq/backend/Located.v" symbol="writes"/>
+  <about path="nanofil/rocq/backend/LocatedRegisters.v" symbol="valid_alloc_cells"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>Two threads tested the definitions of the located program. The first gave every <concept ref="temporary">temporary</concept> a ghost home of its own and proved that the located run is then the IR run. The second generalised the register allocator's trace proof from integers to any value type.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>For every validated module, each located run under ghost homes reaches only configurations that match a configuration the IR reaches. The proof follows the names whose definitions dominate the current point, because validation guarantees that a step reads no other name.</p>
+  </claim>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>The allocator's theorem <rocq path="nanofil/rocq/backend/RegsProof.v">valid_alloc_sound</rocq> holds when registers and slots carry values of any type. It never inspects a value.</p>
+  </claim>
+  <p>The second thread found a mistake in the located step. It wrote a result only when the IR changed the binding of its name. A call result can live in a register that the call destroys. When the new value equalled the one the register held before, the step wrote nothing and left the destroyed register in place. The first thread proved that a validated function has such a run. A step now writes every name that its program point defines.</p>
+  <p>The allocator's invariant covers the address of a pointer and not the slot that holds its <concept ref="capability">capability</concept>. The allocation proof for the compiler's real homes needs a separate invariant for those slots.</p>
+</block>
