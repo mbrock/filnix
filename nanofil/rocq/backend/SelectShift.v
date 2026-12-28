@@ -1,14 +1,13 @@
 (** A variable shift reads its count from the low byte of RCX. The
     emitter uses this form even when the count and the shifted value
-    come from the same argument. The file decoder must accept it
-    before we can prove selection for integer arithmetic. *)
+    come from the same argument. The file machine masks the count
+    to five bits before shifting the 32-bit destination. *)
 
 From Stdlib Require Import List String ZArith Arith.
 From Nanofil Require Import Syntax.
 From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Plan Layout Regs LocatedAllocation Amd64File
-  Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64Survives Amd64StaticUsesLines
-  Amd64LoopGuard Gimso SelectRep SelectFragment.
+  Amd64Word Amd64Machine Amd64Step Amd64Survives Amd64StaticUsesLines.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -35,30 +34,14 @@ Example allocated_shift :
   | None => False end.
 Proof. vm_compute. repeat split. Qed.
 
-(** The first line falls through, so no choice of located successor
-    or permissions can avoid decoding the second line. *)
-Theorem no_shift_fragment {rt code} (addrs : addresses rt code) c ge lo post pc l u :
-  placed_at code pc shift_lines ->
-  ~ fragment addrs c ge lo post shift_lines pc l u.
-Proof.
-  intros Here [_ Run]. specialize (Run (fun _ => false)).
-  destruct Run as (l' & _ & [[_ [[op [Decode _]] _]] | (name & Target & _)]).
-  - discriminate Decode.
-  - specialize (Here O _ (eq_refl : nth_error shift_lines O = Some (ins "mov" "l" [reg "r10d"; reg "ecx"]))).
-    rewrite Nat.add_0_r in Here. clear - Here Target. revert pc Here Target.
-    induction code as [|a tail IH]; intros [|pc] Here Target; try discriminate Here.
-    + injection Here as Eq. subst a. cbn [label_pc seek ins] in Target.
-      destruct (label_pc tail name) as [[|j]|] eqn:E; try discriminate.
-      destruct tail; [discriminate|]. cbn [label_pc] in E.
-      destruct (seek name l), (label_pc tail name); discriminate.
-    + cbn [label_pc] in Target. destruct (seek name a); [|discriminate].
-      destruct (label_pc tail name) eqn:T; [|discriminate]. injection Target as Eq. subst n.
-      apply (IH pc Here). assumption || reflexivity.
-Qed.
+Example decode_shift_line code :
+  file_decode code (nth 1 shift_lines (ins0 "ud2" [])) = Some (Extra (ShiftCL ShiftLeft true R10)).
+Proof. reflexivity. Qed.
 
-Corollary shift_not_implemented md {rt code} (addrs : addresses rt code) c ge lo pc l u successor :
-  placed_at code pc shift_lines -> represents md (call_machine c) l u ->
-  ~ implements md c addrs ge lo shift_lines l u successor.
-Proof.
-  intros Here Rep Impl. exact (no_shift_fragment addrs c ge lo _ pc l u Here (Impl Rep pc Here)).
-Qed.
+Example step_shift_line {rt code} (addrs : addresses rt code) h pc s :
+  let count := get_reg S8 RCX s mod 32 in
+  let x := get_reg S32 R10 s in
+  let v := wrap S32 (Z.shiftl x count) in
+  file_step addrs h pc (nth 1 shift_lines (ins0 "ud2" [])) s =
+    Some (Go (S pc), set_flags h (shift_flags true S32 x count v) (set_reg S32 R10 v s)).
+Proof. reflexivity. Qed.

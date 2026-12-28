@@ -355,9 +355,8 @@ let () =
   print_endline "\nSmallest copy/branch/leaf return candidates (sites, module items, lines, name, file):";
   List.sort compare !candidates |> List.take 10 |> List.iter (fun (sites, items, lines, name, file) ->
     Printf.printf "%d %d %d %s %s\n" sites items lines name file);
-  List.concat_map (top "reject ") sets |> List.sort_uniq String.compare
-    |> List.stable_sort (fun a b -> compare (count total b) (count total a)) |> List.iter row;
-  List.iter row (top "no rule " total);
+  List.iter row (ranked "reject " total);
+  List.iter row (ranked "no rule " total);
   List.iter row (top "blocked " total);
   print_endline "\nCalls outside the named audit contracts (distinct names per class):";
   List.iter (fun kind ->

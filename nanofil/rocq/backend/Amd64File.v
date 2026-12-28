@@ -86,6 +86,20 @@ Definition processor_fault h l s : option (action * machine) :=
   | _ => None
   end.
 
+(** Both emitters put variable counts in the low byte of RCX. The
+    immediate instruction already masks that byte to five or six bits
+    and decides which flags to preserve or leave undefined. *)
+Inductive shift_kind := ShiftLeft | ShiftRight | ShiftSigned.
+
+Definition counted_shift kind (half : bool) dst s :=
+  let z := if half then S32 else S64 in
+  let count := get_reg S8 RCX s in
+  match kind with
+  | ShiftLeft => IShift true z count dst
+  | ShiftRight => IShift false z count dst
+  | ShiftSigned => ISar z count dst
+  end.
+
 (** The procedure audit recognizes only the frame layouts it checks.
     The file runner must also follow the registers that the allocator
     saves across calls. We decode their widths before execution. *)
@@ -95,10 +109,21 @@ Inductive extra_opcode :=
 | LoadLinked (name : string) (offset : Z) (dst : gpr)
 | Payload (name : string) (dst : gpr)
 | Indirect (a : address)
-| Report (reason : Memory.reason).
+| Report (reason : Memory.reason)
+| ShiftCL (kind : shift_kind) (half : bool) (dst : gpr).
+
+Definition decode_cl kind suffix src dst :=
+  match src, suffix_size suffix with
+  | OReg "cl", Some S32 => option_map (ShiftCL kind true) (sized_register S32 dst)
+  | OReg "cl", Some S64 => option_map (ShiftCL kind false) (sized_register S64 dst)
+  | _, _ => None
+  end.
 
 Definition extra_decode l :=
   match l with
+  | Ins "shl" (Some z) [src; dst] => decode_cl ShiftLeft z src dst
+  | Ins "shr" (Some z) [src; dst] => decode_cl ShiftRight z src dst
+  | Ins "sar" (Some z) [src; dst] => decode_cl ShiftSigned z src dst
   | Ins "pop" (Some "q") [OReg dst] => option_map PopReg (sized_register S64 (OReg dst))
   | Ins "push" (Some "q") [OReg src] =>
       if String.eqb src "rbp" then None else option_map PushReg (sized_register S64 (OReg src))
@@ -169,6 +194,11 @@ Definition enter_local pc dst s :=
     When the destination is the stack pointer itself, the saved word wins. *)
 Definition extra_step h pc op s : option (action * machine) :=
   match op with
+  | ShiftCL kind half dst =>
+      match step h (counted_shift kind half dst s) s with
+      | Next v => Some (Go (S pc),v)
+      | Fault _ => None
+      end
   | Report why => Some (Halt (Reporter why),s)
   | PopReg dst =>
       let sp := get_reg S64 RSP s in
@@ -303,7 +333,7 @@ Qed.
 Definition attempted o u :=
   match o with
   | Extra (Indirect a) => Some (effective_address a u, 8, Syntax.Read)
-  | Extra (LoadLinked _ _ _) | Extra (Payload _ _) | Extra (Report _) => None
+  | Extra (LoadLinked _ _ _) | Extra (Payload _ _) | Extra (Report _) | Extra (ShiftCL _ _ _) => None
   | Extra (PopReg _) => Some (get_reg S64 RSP u, 8, Syntax.Read)
   | Direct _ | Extra (PushReg _) => Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)
   | Basic op =>
@@ -462,6 +492,17 @@ Lemma reporter_stop {rt code} (addrs : addresses rt code) h pc l why s :
   file_step addrs h pc l s = Some (Halt (Reporter why),s).
 Proof. intro D. now rewrite (extra_decoded addrs h pc l _ s D). Qed.
 
+(** The shift consumes both registers before writing the result, even
+    when the destination itself is RCX. It needs no memory permission. *)
+Lemma shift_progress {rt code} (addrs : addresses rt code) h pc l kind half dst s :
+  file_decode code l = Some (Extra (ShiftCL kind half dst)) ->
+  exists v, step h (counted_shift kind half dst s) s = Next v /\
+    file_step addrs h pc l s = Some (Go (S pc),v) /\ bytes v = bytes s.
+Proof.
+  intro D. rewrite (extra_decoded addrs h pc l _ s D).
+  destruct kind, half; eexists; repeat split; reflexivity.
+Qed.
+
 Local Lemma changed_word b p x q :
   write_at S64 b p x q <> b q -> p <= q < p + 8.
 Proof.
@@ -503,4 +544,6 @@ Proof.
       * destruct (call_helper _ _ _) eqn:Call; [|discriminate]. intros E. inversion E. subst.
         intros _. right. exists a, name. split; [reflexivity|]. now split.
   - intros E. inversion E. subst. now intros H.
+  - destruct (shift_progress addrs h pc l _ _ _ s D) as [out [NextShift [_ Same]]].
+    rewrite NextShift. intros E. inversion E. subst. rewrite Same. now intros H.
 Qed.
