@@ -30,10 +30,12 @@ back to the top. In this example each trip establishes it again.
 
 The [source rule](../rocq/backend/Amd64WordSubset.v#supported_function)
 inspects each block. The function takes a pointer and an optional
-64-bit integer and returns no value. It can check a range starting
-at the pointer, consume a check, load or store 64-bit words, branch
-on a temporary, jump, poll and return. It can have any control flow
-the validator accepts. It has no phi nodes. A [size bound](../rocq/backend/Amd64WordBudget.v#fits_budget)
+64-bit integer. It can return a 32-bit or 64-bit integer or no value.
+It can check a range starting at the pointer, read or write one,
+two, four or eight bytes and branch on an integer. A narrow load
+can extend its result with zeros or copy the sign bit. The proof
+covers any graph the validator accepts, including polls and loops.
+It excludes phi nodes. A [size bound](../rocq/backend/Amd64WordBudget.v#fits_budget)
 keeps the stack offsets encodable.
 
 ## Why does the loop test only one bound?
@@ -64,6 +66,33 @@ poll. That covers any number of trips.
 A `Renew` in the optimized IR works differently. The emitter
 [expands it](../rocq/backend/Amd64EmitExpand.v) into a full bounds
 check. We account for the comparisons that actually run.
+
+## Where did the test go?
+
+Consider a [loop that reads a byte](https://github.com/mbrock/filnix/blob/main/nanofil/rocq/backend/tests/certified-byte.ir)
+until it sees a nonzero value. In `hoist` mode the optimizer computes
+a limit before the loop. Each trip can use that limit to check
+the address. Will the machine read the upper bound only once?
+
+No. In this example the AMD64 backend restores a full check
+inside the loop. This removes the only use of the limit.
+The compiler can leave out the computation before the loop.
+The frame can still reserve space for its result.
+
+We [prove that the limit always disappears](../rocq/backend/Amd64EmitLimitUses.v#omit_limit)
+for **any validated function** that reaches this pass. Validation
+restricts the result to one operand of one kind of check. Once
+the compiler replaces those checks, can a use turn up elsewhere?
+Fusion can move a read across blocks. We [trace every read](../rocq/backend/Amd64EmitFusion.v#fusion_reads)
+back to an operand in the graph after replacement. None can
+refer to the limit.
+
+In `guard` mode the optimizer can compute a Boolean instead.
+A branch or a return in another block could still read it.
+The emitter [checks the whole graph for uses](../rocq/backend/Amd64FullCheckSemantics.v#auxiliary_erased).
+If it finds one, we [certify the emitted test](../rocq/backend/Amd64WordProbe.v#probe_checked),
+including both branches and the header read. A Boolean alone
+never gives permission to read the payload.
 
 ## When must the compiler produce code?
 

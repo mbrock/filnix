@@ -9,13 +9,14 @@ enforces that rule?
   can trap but can never perform an unchecked access. The guarantee
   survives check optimization.
 - **The ordinary compiler preserves memory safety for a set of instructions.**
-  A function can check a buffer, load and store words, branch and
+  A function can check a buffer, read and write integers, branch and
   loop. The [rule applies to every block](lowering.md#what-can-i-change-without-changing-the-proof).
   For validated IR that meets the [encoding and naming rules](lowering.md#when-must-the-compiler-produce-code),
   Rocq proves that the backend [produces the whole assembly file](../rocq/backend/Amd64WordFile.v#word_file_safe)
   and that every fast entry respects the caller’s permissions.
-  This proof covers one pointer argument and 64-bit loads and stores.
-  It allows loops and joins without phi nodes.
+  The function takes one pointer and an optional integer. It can
+  access one, two, four or eight bytes and return an integer.
+  It can have loops and joins without phi nodes.
   [Try the compiler on a loop](gallina-backend.md#can-the-compiler-supply-the-proof)
   where an earlier check saves a comparison on every trip.
 - **The audited C compiler can check an individual compilation.**

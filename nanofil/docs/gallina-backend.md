@@ -345,9 +345,26 @@ first failing item, counting from zero and including data and
 declarations. Try `"$tests/certified-graph.ir"` for a file
 with a branch, a join, a polling loop and spills.
 
+The [byte loop](lowering.md#where-did-the-test-go) shows why the
+report includes the actual instructions. The IR uses three different
+checks. Each version of the machine code loads the upper bound in
+the loop, checks both bounds and reads a byte with `movzbl`.
+
 ```sh
-python3 "$tests/certified-coverage.py" --backend "$backend" --json "$work/certified.json"
-python3 "$tests/certified-coverage.py" --emit 3 > "$work/example.ir"
+for mode in reference guard hoist
+do
+    "$backend" certify-report --recheck --checks="$mode" "$tests/certified-byte.ir"
+done
+```
+
+The report calls the three checks `check`, `renew_if` and `check_limit`.
+The name tells us which IR instruction justified the load. Look
+at the assembly to see which comparisons survived.
+
+```sh
+python3 "$tests/certified-coverage.py" --backend "$backend" \
+    --mixed-widths --returns --json "$work/certified.json"
+python3 "$tests/certified-coverage.py" --mixed-widths --returns --emit 3 > "$work/example.ir"
 ```
 
 The first command compares the ordinary and certified compilers
