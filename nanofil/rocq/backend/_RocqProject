@@ -1100,6 +1100,7 @@ Located.v
 LocatedRegisters.v
 LocatedAllocation.v
 LocatedLayoutExamples.v
+LocatedLive.v
 LocatedGhost.v
 Gimso.v
 LocatedSelectExample.v
