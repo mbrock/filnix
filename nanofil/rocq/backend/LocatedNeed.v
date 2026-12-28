@@ -30,3 +30,30 @@ Proof.
   cbn [allocated_layout lo_place]. unfold function_placement.
   destruct (lower_function sy f) as [pl|]; [destruct (allocated_context sy f pl)|]; reflexivity.
 Qed.
+
+Lemma allocated_reads f pt :
+  (forall n, In n (next_uses pt) -> needed f pt n) /\
+  match pt with
+  | Enter l from => forall b, find_block l (fn_blocks f) = Some b -> incoming b from (needed f pt)
+  | Exec _ (Let _ P VaArgs _ :: _) _ => needed f pt va_snapshot
+  | _ => True end.
+Proof.
+  split; [apply operand|]. destruct pt as [| |l [|i rest] j]; try exact I.
+  - intros b B p d k ps n -> Ph L. eapply source; eauto.
+  - destruct i; try exact I. destruct k; try exact I. destruct o; try exact I. apply snapshot.
+Qed.
+
+(** A compiler analysis can use a larger set at a cut, for example
+    when a fused instruction needs all its operands at once. It covers
+    every demand if it covers reads and propagates old names backwards. *)
+Lemma needed_in f (kept : point -> name -> Prop) :
+  (forall pt n, In n (next_uses pt) -> kept pt n) ->
+  (forall l from b, find_block l (fn_blocks f) = Some b -> incoming b from (kept (Enter l from))) ->
+  (forall l d args rest j, kept (Exec l (Let d P VaArgs args :: rest) j) va_snapshot) ->
+  (forall D pt dst ds n, ready f D pt -> route f pt dst ds -> kept dst n ->
+    ~ In n ds -> kept pt n) ->
+  forall pt n, needed f pt n -> kept pt n.
+Proof.
+  intros Use Phi Va Back pt n Need. induction Need; eauto.
+  eapply Phi; eauto.
+Qed.
