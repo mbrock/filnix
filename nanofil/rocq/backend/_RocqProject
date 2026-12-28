@@ -961,4 +961,8 @@ Amd64RelayCertificate.v
 Amd64RelayCompiler.v
 Amd64RelayTests.v
 Amd64CountedIR.v
+Amd64RelayPermission.v
+Amd64RelayIRStep.v
+Amd64RelayIR.v
+Amd64RelayCaller.v
 Extract.v
