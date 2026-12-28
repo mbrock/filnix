@@ -76,13 +76,25 @@ Definition slot_access rc c m u off z need :=
   FileCall.owned c m u addr (operand_size z) need.
 
 Lemma slot_accessible rc c m u off z need : slot_ok rc (call_machine c) u off ->
-  get_reg S64 RBP u = stack (call_machine c) - 8 -> (z = S32 \/ z = S64) -> slot_access rc c m u off z need.
+  get_reg S64 RBP u = stack (call_machine c) - 8 -> slot_access rc c m u off z need.
 Proof.
-  intros Slot BP Size. unfold slot_access. rewrite (slot_pointer _ _ _ _ Slot BP),BP. split; [exact Slot|].
+  intros Slot BP. unfold slot_access. rewrite (slot_pointer _ _ _ _ Slot BP),BP. split; [exact Slot|].
   split; [reflexivity|]. split; [reflexivity|]. split.
-  - destruct Size as [->| ->]; [exact (slot_mapped _ _ _ _ true Slot)|exact (slot_backed _ _ _ _ Slot)].
+  - eapply all_mapped_prefix; [|exact (slot_backed _ _ _ _ Slot)]. destruct z; cbn; lia.
   - left. split; [exact (slot_limit _ _ _ _ Slot)|]. pose proof (slot_range _ _ _ _ Slot).
-    assert (operand_size z <= 8) by (destruct Size as [->| ->]; vm_compute; discriminate). lia.
+    assert (operand_size z <= 8) by (destruct z; vm_compute; discriminate). lia.
+Qed.
+
+(** Moving an operand through a scratch register leaves the spill
+    address and its mapping intact. The frame bounds alone justify
+    the access, independently of what the slot contains. *)
+Lemma slot_access_after rc c m u v off z need : slot_access rc c m u off z need ->
+  bytes v = bytes u -> mapped v = mapped u -> get_reg S64 RBP v = get_reg S64 RBP u ->
+  slot_access rc c m v off z need.
+Proof.
+  intros [Slot [Addr _]] _ Map BP. apply slot_accessible.
+  - destruct Slot. constructor; try assumption. unfold accessible. now rewrite Map.
+  - unfold at_slot in Addr. lia.
 Qed.
 
 Definition integer_destination pm rc c m u d := match nm_find d (rc_reg rc) with
@@ -145,7 +157,7 @@ Proof.
     change (lower_function (module_symbols md) f = Some p) in Plan. rewrite P in Plan. injection Plan as <-.
     change (allocated_context (module_symbols md) f pl = Some ctx) in Context. rewrite C in Context. injection Context as <-.
     pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
-    split; [apply slot_accessible; [exact (Free eq_refl n t off Member Home)|exact BP|destruct k; auto]|].
+    split; [apply slot_accessible; [exact (Free eq_refl n t off Member Home)|exact BP]|].
     pose proof (body_homes _ _ _ _ _ Body n t (HSlot off) Member (or_introl (eq_sym Home))) as (_ & _ & _ & Bits).
     change (encodes (st (HSlot off)) (contents (call_machine c) u off)) in Bits. rewrite <- Home in Bits.
     pose proof (integer_read _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.

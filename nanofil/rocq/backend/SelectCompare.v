@@ -434,7 +434,7 @@ Proof.
         { intros _ _. split; [exact Home|exact (saved_destination _ _ _ _ _ _ C Reg)]. }
         destruct (slot _ _) as [off'|] eqn:Place; [|discriminate]. intros _ Free.
         specialize (Home off' eq_refl). exists off'. split; [reflexivity|]. split; [exact Home|].
-        apply slot_accessible; [apply (Free eq_refl d k off'); [now rewrite allocated_inventory|exact Home]| |auto].
+        apply slot_accessible; [apply (Free eq_refl d k off'); [now rewrite allocated_inventory|exact Home]|].
         destruct Rep as (_ & p & ctx & _ & _ & Body'). exact (proj1 (body_frame _ _ _ _ _ Body')).
       * split.
         -- intros n width Use. destruct (LocatedLive.facts _ _ V At) as (_ & _ & _ & _ & _ & _ & Blocks).
@@ -498,16 +498,18 @@ Proof.
   exact (run_position w md outputs a ge hs x c _ pc u _ _ Site Inv Pos Nonempty Rep Impl Interior Exit).
 Qed.
 
+Definition reserved_slots := forall x c l pc u n k d, In x (items md) -> inv w md outputs a ge c l pc u ->
+  lf_fn (lc_frame l) = fn x -> lc_callers l = [] ->
+  let pm := allocated_placement (fn x) (lowered x) (context x) in
+  In (n,k) (pm_temps pm) -> occupies pm n k (HSlot d) -> slot_ok (context x) (call_machine c) u d.
+
 (** The caller supplies the frame certificate once for the family.
     A local proof then needs only the emitter's choice of locations.
     The operand proof takes each width from the validated instruction. *)
 Lemma run_let_homes hs accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  (forall x c l pc u n k d, In x (items md) -> inv w md outputs a ge c l pc u ->
-    lf_fn (lc_frame l) = fn x -> lc_callers l = [] ->
-    let pm := allocated_placement (fn x) (lowered x) (context x) in
-    In (n,k) (pm_temps pm) -> occupies pm n k (HSlot d) -> slot_ok (context x) (call_machine c) u d) ->
+  reserved_slots ->
   (forall x ord eb off idx d k o args,
     action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
     accept (context x) d k o args = true -> (k = W \/ k = L) /\ resumes outputs md x = []) ->
