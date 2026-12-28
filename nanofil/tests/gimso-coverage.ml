@@ -202,8 +202,24 @@ let selection inc blocks (x, ok) =
       tally "returns";
       if not ok then (
         let add why = inc ("return: " ^ why) in
-        if rc.rc_saves <> [] then add "callee saves";
-        if rc.rc_framed then add "linked frame";
+        let result = match f.fn_ret with
+          | RClass k -> cls k | RVoid -> "void" | RData -> "data"
+          | RTuple ks -> String.concat "+" (List.map cls ks) in
+        let source = function
+          | Const _ -> "const" | Global _ -> "global"
+          | Tmp n ->
+              let pm = placement_of x in
+              let home = match pm.pm_home n with HReg _ -> "reg" | HSlot _ -> "slot" | HGhost _ -> "ghost" in
+              home ^ (match List.assoc_opt n pm.pm_temps with Some k -> cls k | None -> "?") in
+        let sources = match p with
+          | PReturnValue (_, v, _) | PReturnData v -> [source v]
+          | PReturnTyped (_, vs) | PReturnRegisters vs -> List.map source vs
+          | PReturnBuffer ws -> List.map (function
+              | Wf (_, (SrcVal (_, v) | SrcAddr v | SrcLower v)) -> source v
+              | Wf (_, SrcSlot _) -> "slot" | Wf (_, SrcData _) -> "data"
+              | Wf (_, SrcAux _) -> "aux" | Wf (_, SrcSnapshot) -> "snapshot") ws
+          | PReturnVoid _ -> ["none"] | PJump _ -> assert false in
+        inc ("miss " ^ result ^ " <- " ^ String.concat "+" sources);
         if local_objects f <> [] then add "local objects";
         if not (exit_ok x p) then add (match p with
           | PReturnValue (RClass P, _, _) -> "pointer result"
@@ -462,6 +478,9 @@ let () =
   print_endline "\nA rejected site can fail several guards.";
   histogram "entry: " None; histogram "return: " None;
   histogram "copy: " None;
+  print_endline "\nEach missed return appears once by result and source. Register and slot suffixes give the temporary's declared class.";
+  histogram "miss " (Some "excluded returns");
+  print_endline "\nZero-line sites by kind:";
   List.iter (fun key -> row key; row ("accepted " ^ key)) (ranked "zero lines: " total);
   row "erased P to L in same register";
   print_endline "\nSelection by instruction family:";
