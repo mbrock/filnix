@@ -14,6 +14,7 @@ From Stdlib Require Import List String Bool ZArith Relations.
 From Backend Require Import Plan Layout Abi Regs Amd64Survives Amd64StaticUsesLines.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require Validate.
+From Backend Require Fuse.
 From Backend Require Import Located.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -262,10 +263,32 @@ Definition fully_materialized (md : module) : Prop :=
       List.length (filter (name_eqb n) emitted) =
       List.length (filter (name_eqb n) (map fst (function_temps f))).
 
+(** The ABI drops unused span tests and limits. Fusion also replaces
+    a guarded renewal or a limit check by a full check that ignores
+    the second operand. Other discarded operands are proofs, which
+    have private ghost homes. Source locations read no temporaries.
+    A later simulation can skip the reads of a dropped instruction
+    once we prove that it always finishes without side effects. *)
+Definition retained_reads (reads : nmap unit) (i : inst) : Prop :=
+  match i with
+  | Let d W (SpanTest _ _) [_] | Let d L (Limit _) [_] =>
+      nm_mem d reads = false -> Validate.inst_uses i = []
+  | Let _ A (RenewIf _ _ _ _) [_; Tmp _]
+  | Let _ A (CheckLimit _ _ _ _) [_; Tmp _] => False
+  | _ => True
+  end.
+
+Definition no_dropped_reads (md : module) : Prop :=
+  forall f pl rc bs b i, In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
+    allocated_context (module_symbols md) f pl = Some rc ->
+    Fuse.fused_blocks (fn_params f) (fn_blocks f) = Some bs ->
+    In b (fn_blocks f) -> In i (b_insts b) -> retained_reads (auxiliary_reads bs) i.
+
 (** The first allocation theorem covers plain functions whose
-    definitions agree on whether they need a machine home. *)
+    definitions agree on storage and whose reads survive lowering. *)
 Definition allocation_statement : Prop :=
   forall md, Validate.valid md = Some true -> plain_module md -> fully_materialized md ->
+    no_dropped_reads md ->
     allocation_sound md (allocated_layout (module_symbols md)).
 
 (** ## A layout with nothing to prove
