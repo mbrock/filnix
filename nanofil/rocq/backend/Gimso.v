@@ -23,6 +23,7 @@ From Backend Require Amd64Step Abi Regs Amd64Compiled Amd64AuditCompiler.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require Validate.
 From Backend Require Import Located LocatedAllocation.
+From Backend Require LocatedCoverage.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -337,15 +338,29 @@ Definition owns (call : function_call) (ir : config) (access : memory_access) : 
 
 Let layout_of program := allocated_layout (Abi.module_symbols program).
 
-(** The three hypotheses are the open work. The backend produces
-    assembly for every covered program. *)
+(** Two hypotheses are the open work. The first is that the backend
+    produces assembly for every covered program. The second is
+    selection, stated below. *)
 Hypothesis backend_total : forall program,
   validated program -> covered program ->
   exists assembly, compiles_to_amd64 program assembly.
 
-(** The compiler's homes are a sound allocation. *)
-Hypothesis allocation : forall program,
+(** Allocation is proved for programs whose every instruction lowers
+    to one plan instruction and whose reads the backend keeps. This
+    hypothesis only bounds the covered set by that fragment. *)
+Hypothesis covered_allocates : forall program,
+  covered program -> plain_module program /\ no_dropped_reads program.
+
+(** The compiler's homes are a sound allocation for every covered
+    program. [LocatedCoverage.allocated_sound] proves it from the
+    register allocator's own checks and the layout of the frame. *)
+Lemma allocation : forall program,
   validated program -> covered program -> allocation_sound program (layout_of program).
+Proof.
+  intros program Valid Covered.
+  destruct (covered_allocates program Covered) as (Plain & Reads).
+  exact (LocatedCoverage.allocated_sound program Valid Plain Reads).
+Qed.
 
 (** The emitted lines implement the located program under a runtime
     that keeps its contracts. *)

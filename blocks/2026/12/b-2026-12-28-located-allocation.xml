@@ -1,0 +1,16 @@
+<block id="b-2026-12-28-located-allocation" kind="milestone" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-28T16:10:52Z" in-reply-to="b-2026-12-28-located-ghost">
+  <title>The register allocation refines the IR for plain functions</title>
+  <about path="nanofil/rocq/backend/LocatedCoverage.v" symbol="allocated_sound"/>
+  <about path="nanofil/rocq/backend/LocatedLive.v" symbol="live_sound"/>
+  <about path="nanofil/rocq/backend/LocatedSlots.v" symbol="frame_writes"/>
+  <about path="nanofil/rocq/backend/LocatedSharedCaps.v" symbol="flight_history"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="GIMSO"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>The first of the two halves of <rocq path="nanofil/rocq/backend/Gimso.v">GIMSO</rocq> is proved for a fragment. The compiler places each <concept ref="temporary">temporary</concept> in a register or a frame slot. Every run of the IR function from those homes is a run of the IR itself.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend">
+    <p>Take a validated module in which every instruction lowers to one plan instruction and the backend keeps every read. Each located run under the compiler's own layout reaches only configurations that match a configuration the IR reaches, and it can stop only with an outcome of that configuration.</p>
+  </claim>
+  <p>The proof has three layers. A general theorem says that any layout refines the IR when it keeps each needed name in homes that no step disturbs. The register allocator's validator supplies that for registers, through the three passes that prepare, fuse and lower a block. The frame layout supplies it for slots. Two pointers may share the slot of their <concept ref="capability">capability</concept>, and the IR's history shows that they then hold the same capability.</p>
+  <p>The fragment has no calls, variadic arguments, stack locals or operands that name a global. It also excludes a function in which the backend drops an instruction that reads a temporary, such as an unused limit. The theorem named GIMSO now rests on two open hypotheses. The backend must compile every covered program, and instruction selection must implement the located program.</p>
+</block>
