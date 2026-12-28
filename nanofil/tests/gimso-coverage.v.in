@@ -1,5 +1,21 @@
 From Nanofil Require Import Syntax.
-From Backend Require Import LocatedAllocation Amd64AuditDecode.
+From Backend Require Import LocatedAllocation Amd64AuditDecode Amd64File Amd64AuditContracts.
+
+(* The gate has no concrete runtime. Count returning helpers only when
+   an entry contract names them. The access reporter has its own halt. *)
+Definition known_helpers := List.flat_map contract_helpers
+  (RegisterInputs :: additional_contracts).
+
+(* Only Unmodeled rules out every state. Its guards inspect widths,
+   never values. A memory fault can change with the mapping, and the
+   file runner turns a divide error into a halt. *)
+Definition modeled i :=
+  let s := Amd64Machine.mkMachine (fun _ => 0%Z) (fun _ => false)
+    (fun _ => 0%Z) (fun _ => false) in
+  match Amd64Step.step (fun _ => false) i s with
+  | Amd64Step.Fault Amd64Step.Unmodeled => false
+  | _ => true
+  end.
 
 (* Extract a decision for the actual Prop. Only the implication needs
    computation once the instruction pattern has been resolved. *)
@@ -18,5 +34,5 @@ Defined.
 Set Extraction Output Directory "extraction".
 Extraction "nanofil_backend.ml" decode_module plain_function plain_block plain_inst
   plain_value variadic_func retains Fuse.fused_blocks auxiliary_reads
-  module_code_allocated audit_decode fixed_name Amd64Survives.allocated_blocks
+  module_code_allocated file_decode known_helpers modeled fixed_name Amd64Survives.allocated_blocks
   Amd64StaticUsesLines.allocated_context Regs.reinst_lines.

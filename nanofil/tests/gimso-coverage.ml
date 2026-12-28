@@ -47,39 +47,74 @@ let rec shape = function
 
 let count table k = Option.value ~default:0 (Hashtbl.find_opt table k)
 let total = Hashtbl.create 128
+let uncontracted = "uncontracted "
 let measure dir =
   let stats = Hashtbl.create 128 in
   let inc k = Hashtbl.replace stats k (count stats k + 1) in
-  let lines ls =
+  let lines decode ls =
     let rejected = ref [] in
+    let structural = ref true in
     List.iter (function
       | Label _ | Dir _ -> ()
       | (Fixed _ | Ins _) as l ->
           inc "instructions";
-          if Option.is_some (audit_decode l) then inc "decoded" else (
+          let op, rule = decode l in
+          if Option.is_some op then inc "decoded";
+          (match op with
+           | Some (Basic (Invoke name)) when not rule ->
+               inc (uncontracted ^ name); inc "steppable with any helpers"
+           | _ when not rule -> structural := false
+           | _ -> inc "steppable with any helpers");
+          (match l, op with
+           | Ins ("call", None, [OSym _]), Some (Direct _) -> inc "call sym local"
+           | Ins ("call", None, [OSym _]), _ ->
+               inc (if rule then "call sym helper" else "call sym neither")
+           | _ -> ());
+          if rule then inc "steppable" else (
             let key = match l with
               | Fixed m -> fixed_name m
               | Ins (m,s,args) -> m ^ Option.value ~default:"" s ^ " " ^
                                   String.concat "," (List.map shape args)
               | _ -> assert false in
-            inc ("reject " ^ key);
+            inc ((if Option.is_none op then "reject " else "no rule ") ^ key);
             rejected := key :: !rejected)) ls;
-    List.sort_uniq compare !rejected in
+    !structural, List.sort_uniq compare !rejected in
   Printf.eprintf "Measuring %s\n%!" dir;
   Sys.readdir dir |> Array.iter (fun file -> if Filename.check_suffix file ".terms" then (
     let text = In_channel.with_open_bin (Filename.concat dir file) In_channel.input_all in
     let md = Option.get (decode_module (Option.get (reader text ()))) in
     let sy = module_symbols md in
     inc "modules";
+    let outputs = List.map (fun piece -> Option.get (piece ())) (module_code_allocated md) in
+    (* Only direct calls consult the file in file_decode. Supply the matching
+       label alone: the count needs presence, never the numeric destination.
+       Scanning millions of SQLite lines for each call would be quadratic. *)
+    let labels = Hashtbl.create 128 in
+    List.iter (List.iter (List.iter (function
+      | Label (LSym name) as l -> Hashtbl.replace labels name [l]
+      | _ -> ()))) outputs;
+    let decode l =
+      let code = match l with
+        | Ins ("call", None, [OSym (ELit (LSym name)) | OPlt (LSym name)]) ->
+            Option.value ~default:[] (Hashtbl.find_opt labels name)
+        | _ -> [] in
+      let op = file_decode code l in
+      op, (match op with
+        | None -> false
+        | Some (Basic (Invoke name)) -> List.mem name known_helpers
+        | Some (Basic (Ordinary i)) -> modeled i
+        | Some (Basic (Jump (None, name))) -> Hashtbl.mem labels name
+        | Some _ -> true) in
     let all_plain = ref true and eligible = ref 0 in
     let rec pieces items = function
       | [] -> assert (items = [])
-      | piece :: rest ->
-          let code = Option.get (piece ()) in
+      | code :: rest ->
           match items, code with
           | IFunc f :: tail, [ls] ->
               inc "functions";
-              let why = exclusions f and lost = dropped f and rejects = lines ls in
+              let why = exclusions f and lost = dropped f and structural, rejects = lines decode ls in
+              if structural then inc "complete with any helpers";
+              if rejects = [] then inc "complete functions";
               if why = [] then (
                 inc "plain";
                 let pl = Option.get (lower_function sy f) in
@@ -121,15 +156,15 @@ let measure dir =
                 let rec body = function
                   | [] -> failwith "missing implementation .size"
                   | Dir (DSize _) :: _ -> true
-                  | ((Fixed _ | Ins _) as l) :: rest -> Option.is_some (audit_decode l) && body rest
+                  | ((Fixed _ | Ins _) as l) :: rest -> snd (decode l) && body rest
                   | _ :: rest -> body rest in
                 if body ls then inc "implementation only";
                 if rejects = [] then (inc "ceiling"; incr eligible));
               pieces tail rest
           | IFunc _ :: _, _ -> failwith "unexpected function piece"
-          | _ -> List.iter (fun ls -> ignore (lines ls)) code;
+          | _ -> List.iter (fun ls -> ignore (lines decode ls)) code;
                  pieces (if items = [] then [] else List.tl items) rest in
-    pieces md (module_code_allocated md);
+    pieces md outputs;
     if !all_plain then (inc "plain modules";
       Hashtbl.replace stats "ceiling in plain modules" (count stats "ceiling in plain modules" + !eligible))));
   Hashtbl.iter (fun k n -> Hashtbl.replace total k (count total k + n)) stats;
@@ -139,14 +174,26 @@ let () =
   let sets = List.map measure (List.tl (Array.to_list Sys.argv)) @ [total] in
   let row k = Printf.printf "%-32s" k;
     List.iter (fun t -> Printf.printf " %10d" (count t k)) sets; print_newline () in
+  print_endline "Steppable counts instruction rules, assuming mapped operands and linked data.";
+  print_endline "External calls require a named audit contract. The 'any helpers' rows relax only that test.";
+  print_endline "Complete functions include getters and generic entries, regardless of reachability.";
   Printf.printf "%-32s %10s %10s %10s %10s %10s %10s\n" "" "corpus" "hello" "zlib" "Lua" "SQLite" "total";
   List.iter row ["modules"; "functions"; "plain"; "plain modules"];
   List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L"];
   List.iter (fun r -> row r; row ("only " ^ r)) reasons;
   List.iter row (["either call"; "only calls"; "any Global"] @ patterns @
-    ["lost"; "instructions"; "decoded"; "plain+reads"; "implementation only"; "ceiling"; "ceiling in plain modules"]);
-  let top prefix t = Hashtbl.to_seq_keys t |> Seq.filter (String.starts_with ~prefix)
-    |> List.of_seq |> List.sort (fun a b -> compare (count t b, a) (count t a, b)) |> List.take 5 in
+    ["lost"; "instructions"; "decoded"; "steppable"; "complete functions";
+     "steppable with any helpers"; "complete with any helpers";
+     "call sym local"; "call sym helper"; "call sym neither";
+     "plain+reads"; "implementation only"; "ceiling"; "ceiling in plain modules"]);
+  let ranked prefix t = Hashtbl.to_seq_keys t |> Seq.filter (String.starts_with ~prefix)
+    |> List.of_seq |> List.sort (fun a b -> compare (count t b, a) (count t a, b)) in
+  let top prefix t = List.take 5 (ranked prefix t) in
   List.concat_map (top "reject ") sets |> List.sort_uniq String.compare
     |> List.stable_sort (fun a b -> compare (count total b) (count total a)) |> List.iter row;
-  List.iter row (top "blocked " total)
+  List.iter row (top "no rule " total);
+  List.iter row (top "blocked " total);
+  print_endline "\nExternal calls without a named contract (all modules):";
+  let start = String.length uncontracted in
+  List.iter (fun key -> Printf.printf "%10d  %s\n" (count total key)
+    (String.sub key start (String.length key - start))) (ranked uncontracted total)
