@@ -1205,6 +1205,7 @@ SelectDivide.v
 SelectMemoryALU.v
 SelectThree.v
 SelectStaged.v
+SelectLanes.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v
