@@ -1115,8 +1115,11 @@ struct Pass {
                 g->name == "__ftl_ld_from_i64" || g->name == "__ftl_ld_from_f64" ||
                 g->name == "__ftl_ld_div" || g->name == "__ftl_ld_cmp" || g->name == "__ftl_ld_cmps" ||
                 g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" ||
-                g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" || g->name == "__ftl_u128_lshr" ||
-                g->name == "__ftl_u128_add" || g->name == "__ftl_u128_and" ||
+                g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" ||
+                g->name == "__ftl_u128_shl" || g->name == "__ftl_u128_lshr" || g->name == "__ftl_u128_ashr" ||
+                g->name == "__ftl_u128_add" || g->name == "__ftl_u128_sub" || g->name == "__ftl_u128_neg" ||
+                g->name == "__ftl_u128_and" || g->name == "__ftl_u128_or" || g->name == "__ftl_u128_xor" ||
+                g->name == "__ftl_u128_not" || g->name == "__ftl_u128_ucmp" || g->name == "__ftl_u128_scmp" ||
                 g->name == "_mm_loadu_si128" || g->name == "_mm_load_si128" || g->name == "_mm_storeu_si128" ||
                 g->name == "_mm_set1_epi8" || g->name == "_mm_cmpeq_epi8" || g->name == "_mm_movemask_epi8" ||
                 g->name == "_mm_set_epi64x" || g->name == "_mm_set1_epi32" || g->name == "_mm_set_epi32" ||

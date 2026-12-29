@@ -50,6 +50,14 @@ int main(int argc, char **argv) {
     int *v[] = {a, b, table, a, b, table};
     switch (argc) {
     case 1: {
+        unsigned __int128 x = 3;
+        unsigned __int128 y = x << (62 + argc);
+        if ((uint64_t)y != (1ULL << 63) || (uint64_t)(y >> 64) != 1) return 9;
+        if ((uint64_t)((x << (64 + argc)) >> 64) != 6) return 10;
+        unsigned __int128 z = (x << 64) - x;
+        if ((uint64_t)z != UINT64_MAX - 2 || (uint64_t)(z >> 64) != 2) return 11;
+        if (z <= y || ((z | x) ^ z) != 2 || ~z != -z - 1) return 12;
+        if ((__int128)-z >= 0 || ((__int128)-z >> 64) != -3) return 13;
         unsigned char bytes[17] = {0};
         _mm_storeu_si128(bytes + 1, _mm_set1_epi8(37));
         if (bytes[0] || bytes[1] != 37 || bytes[16] != 37) return 8;
