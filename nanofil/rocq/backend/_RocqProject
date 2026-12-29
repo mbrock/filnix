@@ -1217,6 +1217,8 @@ SelectFloat.v
 SelectTruncate.v
 SelectOffset.v
 SelectCarry.v
+SelectFlightInputs.v
+SelectAdjust.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v

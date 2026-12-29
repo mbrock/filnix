@@ -1,0 +1,210 @@
+(** A [[flight]] can reuse either address operand and can share a
+    [[lower]] slot with the pointer that supplies its [[capability]].
+    We read all three inputs before committing the two result words
+    as a single step of the located machine. *)
+
+From Stdlib Require Import List String Bool ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
+From Nanofil Require Validate IRNotation.
+From Backend Require Import Asm Plan Layout Emit EmitInst Regs Fuse Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AllocatedHome Amd64StaticUsesLines
+  Amd64File Amd64Compiled Amd64AuditCompiler Amd64Survives Located LocatedAllocation LocatedTyped LocatedNeed
+  Gimso SelectRep SelectFile SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare
+  SelectALU SelectSpill SelectOffset SelectCarry SelectLoadForm SelectLoad SelectFlightInputs SelectLayout SelectWindows.
+From Backend Require Amd64EmitFusion LocatedCuts SelectFused.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Definition adjust d t x y n := Flight d (adjust_op t) (adjust_args t x y) (LowerOf (Tmp n)).
+Definition adjust_ok item d t x y n :=
+  let rc := context item in
+  match locate rc (flight_arg_val x), locate rc (flight_arg_val y), locate rc (Tmp d),
+        slot (rc_cx rc) (KLower (KTmp n)), slot (rc_cx rc) (KLower (KTmp d)) with
+  | Some p, Some q, Some out, Some _, Some dest =>
+    kept item d && temp item d P && kept item n && temp item n P && arg_ok item x && arg_ok item y &&
+    avoids dest out && avoids dest p && avoids dest q && offset_ok rc t x y (nm_find d (rc_reg rc)) p q
+  | _,_,_,_,_ => false end.
+
+Definition active_lines item := match emitted item with [] => false | _ => SelectFused.no_calls item end.
+
+Definition fam_adjust item := match action item with
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Flight d o args (LowerOf (Tmp n)))))) =>
+    match o,args with
+    | Add,[x;y] => adjust_ok item d Increase x y n
+    | Sub,[x;y] => adjust_ok item d Decrease x y n
+    | Copy,[x] => adjust_ok item d Unchanged x x n
+    | _,_ => false end && active_lines item
+  | _ => false end.
+
+Lemma adjustment item : fam_adjust item = true -> exists ord eb off idx d t x y n,
+  action item = Instruction ord eb off (EPlain idx (PInst (FPlain (adjust d t x y n)))) /\
+  adjust_ok item d t x y n = true /\ active_lines item = true /\ (t = Unchanged -> y = x).
+Proof.
+  unfold fam_adjust. repeat match goal with |- (match ?v with _ => _ end) = true -> _ => destruct v; try discriminate end.
+  rewrite andb_true_iff. intros [Ok Lines].
+  repeat match type of Ok with (match ?v with _ => _ end) = true => destruct v; try discriminate end.
+  all: match type of Ok with adjust_ok _ ?d ?t ?x ?y ?n = _ =>
+    do 4 eexists; exists d,t,x,y,n; split; [reflexivity|split; [exact Ok|split; [exact Lines|congruence]]] end.
+Qed.
+
+Lemma adjust_step md ge f st mid last locals cs b locs rest j m fuel d t x y n z cap :
+  let lo := layout_of md in let pm := lo_place lo f in let i := adjust d t x y n in
+  let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
+  prepared_insts locs = [] -> In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
+  changes st mid (pm_lower pm d) -> mid (pm_lower pm d) = CCap cap ->
+  changes mid last (pm_home pm d) -> last (pm_home pm d) = CWord (WInt z) -> pm_home pm d <> pm_lower pm d ->
+  inst_step ge (frame_of lo (lc_frame l)) m i = Some (IContinue (put d (WPtr (mkPtr z cap)) (view pm st)) locals m) ->
+  lreachable ge lo l (cursor f last locals cs b rest j m fuel).
+Proof.
+  intros lo pm i l Skip Member Unique Lower Root Home Word Sep Eval.
+  eapply rt_trans; [|exact (skip_locations ge lo f last locals cs b locs rest j m fuel Skip)].
+  set (ptr := WPtr (mkPtr z cap)). apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
+    (c':=mkConfig (Semantics.mkFrame f (put d ptr (view pm st)) locals None (Exec b (locs ++ rest) j))
+      (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
+  - apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem lc_frame lc_mem lf_at lf_doomed].
+    match goal with |- context [inst_step ge ?fr ?mem ?op] =>
+      change (inst_step ge fr mem op = Some (IContinue (put d ptr (view pm st)) locals m)) in Eval end.
+    now rewrite Eval.
+  - change (writes pm [d] (view pm st) (put d ptr (view pm st)) st last). split.
+    + intros k ty InT Write. rewrite lookup_put_name in *. destruct (name_eqb k d) eqn:Eq.
+      * apply name_eqb_true in Eq. subst k. rewrite (Unique ty InT). unfold read_temp. now rewrite Word,Home,Root by congruence.
+      * apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
+    + intros h Free. specialize (Free d P Member (or_introl (or_introl eq_refl))).
+      unfold occupies in Free. rewrite Home, Lower by tauto. reflexivity.
+Qed.
+
+Lemma adjust_impl md {rt code} (a : addresses rt code) ge item c s st locals cs b locs rest j m fuel d t x y n u :
+  let f := fn item in let rc := context item in let lo := layout_of md in let pm := lo_place lo f in
+  let i := adjust d t x y n in let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
+  let lines := rflight_lines rc d (adjust_op t) (adjust_args t x y) (LowerOf (Tmp n)) in
+  Abi.lower_function (Abi.module_symbols md) f = Some (lowered item) ->
+  allocated_context (Abi.module_symbols md) f (lowered item) = Some rc ->
+  prepared_insts locs = [] -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
+  adjust_ok item d t x y n = true -> (t = Unchanged -> y = x) -> lines <> [] ->
+  frame_slots pm rc s u -> operand_reads pm st i ->
+  private_impl md c s a ge lo lines l u (after_let f locals cs b rest j m fuel).
+Proof.
+  intros f rc lo pm i l lines Plan Ctx Skip Unique Ok Unary NE Free Reads Bounds (pl & ctx & P0 & C0 & Body) post.
+  change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P0. rewrite Plan in P0. injection P0 as <-.
+  change (allocated_context (Abi.module_symbols md) f (lowered item) = Some ctx) in C0. rewrite Ctx in C0. injection C0 as <-.
+  change (body pm rc s st u) in Body.
+  assert (Pm : pm = allocated_placement (fn item) (lowered item) (context item)).
+  { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
+  unfold adjust_ok in Ok. fold rc in Ok. cbn zeta in Ok.
+  destruct (locate rc (flight_arg_val x)) as [p|] eqn:X; [|discriminate].
+  destruct (locate rc (flight_arg_val y)) as [q|] eqn:Y; [|discriminate].
+  destruct (locate rc (Tmp d)) as [out|] eqn:Out; [|discriminate].
+  destruct (slot _ (KLower (KTmp n))) as [from|] eqn:Src; [|discriminate].
+  destruct (slot _ (KLower (KTmp d))) as [dest|] eqn:Dst; [|discriminate].
+  rewrite !andb_true_iff in Ok. destruct Ok as [[[[[[[[[Kd D] Kn] N] A] B] Sep] Px] Qy] Test].
+  assert (Member : In (d,P) (pm_temps pm)) by (rewrite Pm; exact (temp_member _ _ _ D)).
+  assert (Low : pm_lower pm d = HSlot dest).
+  { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home. fold (kept item d). fold rc. now rewrite Kd,Dst. }
+  pose proof (Free d P dest Member (or_intror (conj eq_refl (eq_sym Low)))) as Dest.
+  assert (Home : output_home pm rc s u d /\ pm_home pm d <> HSlot dest).
+  { unfold output_home. unfold locate in Out. assert (Place : pm_home pm d = match key_pm_loc rc (KTmp d) with
+      | Some (PmReg r) => HReg r | Some (PmSlot k) => HSlot k | _ => HGhost d false end).
+    { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. fold (kept item d). now rewrite Kd. }
+    unfold key_pm_loc in Place. destruct (nm_find d _) as [r|] eqn:Reg.
+    - split; [exact (conj Place (saved_destination _ _ _ _ _ _ Ctx Reg))|congruence].
+    - destruct (slot _ (KTmp d)) as [off|] eqn:Slot; [|discriminate]. injection Out as <-.
+      cbn [option_map] in Place. split; [exists off; split; [reflexivity|exact (conj Place (Free d P off Member (or_introl (eq_sym Place))))]|].
+      apply negb_true_iff,Z.eqb_neq in Sep. congruence. }
+  destruct Home as [Home Apart]. pose proof Body as R. pose proof Free as F. rewrite Pm in R,F,Reads.
+  destruct (donor item s u st i R F Reads ge n from Kn N Src) as (cap & Cap & Source & From & Cell & Root).
+  { apply Amd64EmitFusion.value_names. apply in_or_app. right. now left. }
+  destruct (flight_value item c s u st i Bounds R F Reads ge m x p A X) as [Left ValX].
+  { intros name Eq. apply Amd64EmitFusion.value_names. apply in_or_app. left. destruct t,x; now left. }
+  destruct (flight_value item c s u st i Bounds R F Reads ge m y q B Y) as [Right ValY].
+  { intros name Eq. apply Amd64EmitFusion.value_names. apply in_or_app. left. destruct t;
+      [right|right|specialize (Unary eq_refl); subst x]; destruct y; now left. }
+  rewrite <- Pm in ValX,ValY,Cap.
+  pose proof (pair_trace md a c l f (lowered item) rc s st u n d from dest cap t x y p q locals cs b rest j m fuel
+    Plan Ctx Bounds Body Home Apart Src Dst From Dest Cell Root X Y Left Right Px Qy Test) as Run.
+  fold lines in Run. destruct lines; [contradiction|]. intros pc _. eapply trace_fragment; [exact NE|exact Run|].
+  intros v (mid & last & Change & New & Write & Word & Rep & Map & Private & Same).
+  exists (cursor f last locals cs b rest j m fuel). split.
+  - rewrite <- Low in Change,New,Apart. refine (adjust_step md ge f st mid last locals cs b locs rest j m fuel d t x y n _ cap
+      Skip Member Unique Change New Write Word Apart _).
+    unfold pm,lo in ValX,ValY,Cap. destruct t; cbn -[flight_arg_x flight_cap view lo_place read_input];
+      rewrite ValX,?ValY,Cap; reflexivity.
+  - split; [split; [split; [reflexivity|now exists last]|exact Rep]|].
+    split; [reflexivity|]. split; [reflexivity|]. split; [|exact (conj Map (conj eq_refl Private))].
+    change (inherits st last). intros h k At. destruct (integer_inherits _ _ _ L _ Write Word h k At) as [r E].
+    destruct (home_dec r (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists r; now rewrite <- Change].
+Qed.
+
+(** No instruction in the address calculation calls a helper. The
+    next cut therefore follows the last move, even when the source
+    contains location markers between the two instructions. *)
+Theorem run_adjust w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  validated md -> force_pieces (module_code_allocated md) = Some os ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  run_family w md os a ge hs fam_adjust.
+Proof.
+  intros V Built Typed item c l pc u Ok Site Cut Machine Inv.
+  destruct (adjustment _ Ok) as (ord & eb & off & idx & d & t & x & y & n & Act & Check & Lines & Unary).
+  assert (Empty : resumes os md item = []).
+  { apply SelectFused.no_returns. unfold active_lines in Lines. destruct (emitted item); [discriminate|exact Lines]. }
+  assert (NE : emitted item <> []) by (unfold active_lines in Lines; destruct (emitted item); discriminate).
+  pose proof Site as (X & Fn & List & Match). pose proof Inv as [Ready Outside Origin Path Map Phase _].
+  unfold matches in Match. rewrite Act in Match.
+  assert (Here : pc = start os item /\ instruction_at item ord eb off (EPlain idx (PInst (FPlain (adjust d t x y n)))) (lf_at (lc_frame l))).
+  { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|]. now rewrite Empty in R. }
+  clear Match. destruct Here as [Start At].
+  destruct Phase as [fr st pc u Frame Load Seed _|l pc u Control [entry State]|l pc u r z Resume _ _].
+  - destruct At as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
+    unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
+    injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.
+  - subst pc. destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Objects & Neg & _).
+    cbn [lc_frame lc_callers lf_fn lf_at lf_locals lf_doomed] in Fn,Doom,Objects,At. subst f doom.
+    pose proof (instruction_position os _ _ _ _ _ _ Act At) as Pos.
+    destruct At as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & Shape).
+    change (source g = [adjust d t x y n]) in Shape. pose proof Aligned as (Name & _ & Body & Ops & _).
+    destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
+    assert (Next : aligned (lowered item) b eb ((pre ++ [g]) ++ post)) by (now rewrite <- app_assoc).
+    destruct (suffix_site os md item X List ord b eb (pre ++ [g]) post B E Next)
+      as (Cut' & locs & rest & Tail & Skip & Site').
+    rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Shape,Tail,Name in Point. cbn [app] in Point. subst pt.
+    assert (End : (start os item + List.length (emitted item))%nat =
+      (S (List.length (before_block os (index item) (fn item) (lowered item) (context item) ord)) +
+       List.length (flat_map (reinst_lines (context item) (eb_label eb)) (flat_map chosen (pre ++ [g]))))%nat).
+    { unfold start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
+      cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
+    refine (run_position w md os a ge hs item c entry _ _ u (emitted item)
+      (after_let (fn item) locals cs (eb_label eb) rest (b_jump b) m fuel) Site Inv Pos NE State _ _ _).
+    + unfold emitted in NE |- *. rewrite Act in NE |- *.
+      refine (adjust_impl md a ge item c entry st locals cs (eb_label eb) locs rest (b_jump b) m fuel d t x y n u
+        Plan Ctx Skip _ Check Unary NE _ (Typed _ _ Ready Path)).
+      * intros k K. unfold layout_of in K. rewrite allocated_inventory in K.
+        apply (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) K).
+        apply in_or_app. right. apply in_flat_map. exists b. split; [now apply nth_error_In in B|].
+        apply in_or_app. right. apply in_flat_map. exists (adjust d t x y n). split; [|now left].
+        rewrite Body,flat_map_app. apply in_or_app. left. apply in_or_app. right. cbn [flat_map]. rewrite Shape. now left.
+      * intros name k slot T H. cbn [layout_of allocated_layout lo_place] in T,H. unfold function_placement in T,H.
+        rewrite Plan,Ctx in T,H. exact (slots _ _ _ _ _ _ _ _ State _ _ name k slot Plan Ctx T H).
+    + intros j Range. apply (window_interior os md item (start os item) j Built X (Nat.le_refl _)).
+      unfold window. rewrite Empty,Nat.sub_diag. exact Range.
+    + intros dst next j _ [-> [st' ->]] Dest. cbn [destination] in Dest. subst j. rewrite End.
+      split; [exact Cut'|]. split; [apply Site'; [reflexivity|now rewrite Name]|].
+      split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+  - subst pc. destruct Resume as (other & Y & R & Bound). pose proof (resume_bound os md _ _ R).
+    destruct (file_apart os md item other Built X Y) as [->|[A|A]]; unfold finish in *; lia.
+Qed.
+
+Module AdjustExample.
+Import IRNotation.
+Definition program := [IFunc ir_fn{ "export" "adjust"(P %"p", L %"index") -> (RClass P) {
+  @"entry": %"a" = %"p" +p %"index";
+            %"b" = %"a" +p #4294967297;
+            (Flight (TAtom "c") Sub [FAddress (Tmp (TAtom "b")); FValue (Const 3)] (LowerOf (Tmp (TAtom "b"))));
+            (Flight (TAtom "d") Copy [FValue (Tmp (TAtom "index"))] (LowerOf (Tmp (TAtom "c")))) => ret %"d"
+} }].
+End AdjustExample.
+
+Example selected_adjustments : Validate.valid AdjustExample.program = Some true /\
+  match force_pieces (module_code_allocated AdjustExample.program) with Some _ => True | None => False end /\
+  List.length (filter fam_adjust (items AdjustExample.program)) = 4%nat.
+Proof. vm_compute. repeat split. Qed.
