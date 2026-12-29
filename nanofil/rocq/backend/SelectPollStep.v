@@ -102,7 +102,10 @@ Lemma resume_poll w md os rt (a : addresses rt (output_lines os)) c s l u v next
   (bytes v = bytes u \/ exists h t, let arg := set_reg S64 RSI loc (tested u (tls outer) h) in
     valid_call w poll_helper arg /\ borrows w c poll_helper arg /\ call_helper rt poll_helper arg = Some t /\
     v = restore (rc_cx rc) t origin) ->
-  active_frame w md os a c s next v /\ lock_state w (bytes v) (tls outer) = lock_state w (bytes u) (tls outer).
+  active_frame w md os a c s next v /\ lock_state w (bytes v) (tls outer) = lock_state w (bytes u) (tls outer) /\
+  (forall x, stack s + 8 <= x < stack outer + 8 -> bytes v x = bytes u x) /\
+  (forall n d, In (n,P) (function_temps f) -> pm_lower pm n = HSlot d ->
+    word_at v (get_reg S64 RBP v-d) = word_at u (get_reg S64 RBP u-d)).
 Proof.
   intros outer f sy pm st Ready H State Map Maps Fn CS Plan Ctx Test Old New Chain Parents Later Catch Range Hist Way.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
@@ -112,12 +115,16 @@ Proof.
   assert (Resume : Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls /\ callers_linked w outer s v /\
     word_at v (tls s) = limit s /\ (exists which, In which ["n";"c"] /\
       symbol_address rt (origin_label (name_text (fn_name f)) which) = Some (word_at v (frame_link rc s + 8))) /\
-    lock_state w (bytes v) (tls outer) = lock_state w (bytes u) (tls outer)).
+    lock_state w (bytes v) (tls outer) = lock_state w (bytes u) (tls outer) /\
+    (forall x, stack s + 8 <= x < stack outer + 8 -> bytes v x = bytes u x) /\
+    (forall n d, In (n,P) (function_temps f) -> pm_lower pm n = HSlot d ->
+      word_at v (get_reg S64 RBP v-d) = word_at u (get_reg S64 RBP u-d))).
   { destruct Way as [Same|(h & t & Valid & Loan & Call & Eq)].
     - split; [eapply SelectSuspended.keep_callers; [exact Chain|exact Parents|intros; now rewrite Same]|].
       split; [exact (same_links _ _ _ _ _ Same (links _ _ _ _ _ _ _ _ State))|].
       unfold word_at. rewrite Same. split; [exact (current_limit _ _ _ _ _ _ _ _ State)|].
-      split; [exact (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed)|reflexivity].
+      split; [exact (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed)|].
+      rewrite (proj1 (body_frame _ _ _ _ _ Old)),(proj1 (body_frame _ _ _ _ _ New)). auto.
     - set (arg := set_reg S64 RSI loc (tested u (tls outer) h)) in *.
       destruct Old as [Before Saved].
       destruct (setup_frame pm rc s st u h (tls outer) loc Before Saved) as (_ & _ & Homes & Frame).
@@ -126,7 +133,7 @@ Proof.
       { rewrite TLS. change (get_reg S64 RDI (set_reg S64 RDI (tls outer) u) = tls outer).
         rewrite get_set_reg_same by easy. apply wrap_small,get_reg_range. }
       destruct (SelectPollFrame.slow_frame w md c pm rc s st arg Ready Test Tested ltac:(now constructor) High Limit TLS
-        (entry_aligned _ _ _ _ _ _ _ _ State) Thread) as (Bounds & _ & _ & NZ & Addr & Low & Hi & Sep & _).
+        (entry_aligned _ _ _ _ _ _ _ _ State) Thread) as (Bounds & _ & Protect & NZ & Addr & Low & Hi & Sep & _).
       fold arg in Frame. assert (Top : top arg = frame_link rc s).
       { change (top_link arg arg = frame_link rc s). unfold top_link. rewrite Thread. fold (top_link s arg).
         now rewrite (frame_top _ _ _ Frame),Framed. }
@@ -139,10 +146,10 @@ Proof.
         (same_links _ _ _ u arg eq_refl (links _ _ _ _ _ _ _ _ State)) Frame Framed Thread NZ (proj1 Bounds) Bottom ltac:(lia) Sep Addr)
         as [All Linked].
       subst v. split; [exact All|]. split; [exact Linked|].
-      destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & _ & Lock & _ & _ & Keep & _).
+      destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & Older & _ & Lock & _ & _ & Keep & _).
       destruct (poll_ok _ _ H (fun _ => False) _ _ Valid Call) as [Conv _].
       fold outer in Sep,Bounds. fold arg in Conv.
-      destruct (restore_call (rc_cx rc) _ _ origin Conv Addr ltac:(change (top arg + 16 <= tls arg + 16 \/ tls arg + 24 <= top arg + 8); lia)) as [Store _].
+      destruct (restore_call (rc_cx rc) _ _ origin Conv Addr ltac:(change (top arg + 16 <= tls arg + 16 \/ tls arg + 24 <= top arg + 8); lia)) as [Store [Convention _]].
       split.
       + unfold restore,word_at. rewrite Store. cbn [bytes set_reg set_bytes]. rewrite read_write_at_apart.
         * rewrite TLS. unfold word_at in Keep. fold outer in Keep. rewrite Keep.
@@ -155,7 +162,16 @@ Proof.
           assert (Private : private_change outer (restore (rc_cx rc) t origin) t).
           { intros x Away. split; [|reflexivity]. unfold restore. rewrite Store. symmetry.
             apply write_bytes_outside. change (x < top arg + 8 \/ top arg + 8 + 8 <= x). lia. }
-          exact (eq_trans (eq_sym (proj2 (private_stable _ _ _ Ready _ t _ Hist Private))) Lock). }
+          split; [exact (eq_trans (eq_sym (proj2 (private_stable _ _ _ Ready _ t _ Hist Private))) Lock)|].
+          split.
+          -- intros x X. unfold restore. rewrite Store. cbn [set_bytes bytes]. unfold write_at. rewrite write_bytes_outside.
+             ++ apply Older; [apply lent_stack; fold outer; lia|fold outer; lia|].
+                change (stack arg + 0 <= x /\ (x < top arg + 8 \/ top arg + 8 + 8 <= x) /\ True). intuition lia.
+             ++ change (x < top arg + 8 \/ top arg + 8 + 8 <= x). lia.
+          -- intros n d Class Slot. rewrite (proj1 Saved),(proj1 (body_frame _ _ _ _ _ New)).
+             assert (Member : In (n,P) (pm_temps pm)).
+             { change (In (n,P) (pm_temps (lo_place (layout_of md) f))). unfold layout_of. now rewrite LocatedNeed.allocated_inventory. }
+             exact (proj1 (stack_kept _ _ _ _ Convention _ (proj2 (proj2 Protect) n P d Member (or_intror (conj eq_refl (eq_sym Slot)))))). }
   destruct Resume as (All & Linked & Live & Origin & Free). split; [|exact Free].
   unfold sy in Plan,Ctx.
   constructor.
