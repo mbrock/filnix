@@ -72,6 +72,7 @@ struct pas_heap_ref;
 typedef struct __attribute__((aligned(16))) { void *ptr, *lower; } flight;
 extern flight filc_load_ptr_atomic_with_manual_tracking_outline(flight);
 extern void filc_store_ptr_atomic_outline(struct __pz_thread *, flight, flight);
+extern flight filc_strong_cas_ptr_with_manual_tracking(struct __pz_thread *, flight, long, flight, flight);
 extern void filc_memmove(struct __pz_thread *, flight, flight, size_t, const struct __pz_origin *);
 extern struct filc_stack_limit filc_compute_stack_limit(void);
 extern void filc_initialize(struct filc_stack_limit stack_limit);
@@ -141,6 +142,22 @@ void *__pz_gc_atomic_load(void *lower, void *addr, void **out) {
 void __pz_gc_atomic_store(struct __pz_thread *t, void *lower, void *addr,
                           void *value, void *val_lower) {
     filc_store_ptr_atomic_outline(t, (flight){addr, lower}, (flight){value, val_lower});
+}
+
+void *__pz_gc_atomic_rmw(struct __pz_thread *t, void *lower, void *addr,
+                         void *value, void *val_lower, unsigned long *rmw) {
+    flight slot = {addr, lower}, desired = {value, val_lower};
+    // A writer can change just the lower at the same address. Exchange
+    // must return the pair from the successful CAS, not an earlier load.
+    flight expected = {(void *)rmw[0], NULL};
+    for (;;) {
+        flight old = filc_strong_cas_ptr_with_manual_tracking(t, slot, 0, expected, desired);
+        if (rmw[1] || old.ptr == expected.ptr) {
+            rmw[0] = (unsigned long)old.lower;
+            return old.ptr;
+        }
+        expected.ptr = old.ptr;
+    }
 }
 
 // A checked program may share &errno, but only its owner may revoke it. The

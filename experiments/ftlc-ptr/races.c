@@ -51,7 +51,14 @@ static void *publish(void *arg) {
         struct node *n = fresh(i * 4 + id);
         struct node *seen;
         if (mode == 1 || mode == 4) {
-            atomic_store_explicit(&slots[k], n, memory_order_release);
+            if (mode == 1 && (i & 1)) {
+                seen = atomic_exchange(&slots[k], n);
+                if (seen) verify(seen);
+            } else if (mode == 1 && (i & 2)) {
+                seen = atomic_load(&slots[k]);
+                while (!atomic_compare_exchange_weak(&slots[k], &seen, n))
+                    if (seen) verify(seen);
+            } else atomic_store_explicit(&slots[k], n, memory_order_release);
             seen = atomic_load_explicit(&slots[(k + id) & 7], memory_order_acquire);
         } else {
             plain[k] = n;

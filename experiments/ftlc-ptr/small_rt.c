@@ -208,6 +208,15 @@ void __pz_gc_atomic_store(struct __pz_thread *t, void *lower, void *addr,
     *(void **)addr = value;
 }
 
+void *__pz_gc_atomic_rmw(struct __pz_thread *t, void *lower, void *addr,
+                         void *value, void *val_lower, unsigned long *rmw) {
+    void *old_lower;
+    void *old = __pz_gc_atomic_load(lower, addr, &old_lower);
+    if (!rmw[1] || old == (void *)rmw[0]) __pz_gc_atomic_store(t, lower, addr, value, val_lower);
+    rmw[0] = (unsigned long)old_lower;
+    return old;
+}
+
 void __pz_gc_free(struct __pz_header *h) {
     h->upper = h + 1;
     h->aux |= PZ_FLAG_FREE;

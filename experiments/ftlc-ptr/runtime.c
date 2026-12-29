@@ -713,11 +713,13 @@ void *__pz_unbox(void *entry) {
 void *__pz_gc_atomic_load(void *lower, void *addr, void **out) { __builtin_trap(); }
 void __pz_gc_atomic_store(struct __pz_thread *t, void *lower, void *addr,
                           void *value, void *val_lower) { __builtin_trap(); }
+void *__pz_gc_atomic_rmw(struct __pz_thread *t, void *lower, void *addr,
+                         void *value, void *val_lower, unsigned long *rmw) { __builtin_trap(); }
 
 // Both first stores and atomic stores can allocate an aux buffer. Re-read
 // both roots and check the destination again after this safepoint.
 __attribute__((noinline)) unsigned long __pz_slow_store(struct __pz_thread *t, void *addr,
-        void *value, void **dest_slot, void **val_slot, unsigned long atomic) {
+        void *value, void **dest_slot, void **val_slot, unsigned long boxed, unsigned long *rmw) {
     void *dl = *dest_slot;
     if (!dl) __builtin_trap();
     struct __pz_header *h = (struct __pz_header *)dl - 1;
@@ -735,14 +737,22 @@ __attribute__((noinline)) unsigned long __pz_slow_store(struct __pz_thread *t, v
     vl = __pz_transfer_rt(vl, dl);
     // FUGC scans native stack aux arrays as plain lowers, never as boxes.
     // These slots are private to this worker and cannot escape its stack.
-    if (atomic && !__pz_is_stack(dl)) {
+    if (boxed && !__pz_is_stack(dl)) {
+        if (rmw) return (unsigned long)__pz_gc_atomic_rmw(t, dl, addr, value, vl, rmw);
         __pz_gc_atomic_store(t, dl, addr, value, vl);
         return 0;
     }
+    unsigned long old = 0;
+    if (rmw) {
+        old = *(unsigned long *)addr;
+        unsigned long expected = rmw[0];
+        rmw[0] = ((unsigned long *)aux)[off / 8];
+        if (rmw[1] && old != expected) return old;
+    }
     if (vl && *__pz_marking_ptr) __pz_gc_store_barrier(t, vl);
     ((void **)aux)[off / 8] = vl;
-    if (atomic) *(void **)addr = value;
-    return 0;
+    if (boxed || rmw) *(void **)addr = value;
+    return old;
 }
 
 __attribute__((noinline)) void __pz_ensure_bulk(struct __pz_thread *t, void **dst_slot, void *dst,

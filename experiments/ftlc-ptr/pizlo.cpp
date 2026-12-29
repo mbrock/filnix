@@ -44,7 +44,7 @@ static bool collecting_os(StringView name) {
 }
 
 static bool atomic_pointer_store(const Inst* i) {
-    return (is_asm(i, AsmOp::AtomicStore) || is_asm(i, AsmOp::AtomicXchg)) &&
+    return (is_asm(i, AsmOp::AtomicStore) || is_asm(i, AsmOp::AtomicXchg) || is_asm(i, AsmOp::AtomicCas)) &&
            i->ops.size() == 3 && i->ops[2]->ty == Ty::Ptr;
 }
 
@@ -702,7 +702,7 @@ struct Pass {
         bool used0 = false, used1 = false;
         Inst* dslot = slot_addr(addr, d, scratch0, used0);
         Inst* vslot = slot_addr(val_inst, v, scratch1, used1);
-        out().make(Op::Call, Ty::I64, {thread, addr, val_inst, dslot, vslot, zero})->callee = images.helper("__pz_slow_store");
+        out().make(Op::Call, Ty::I64, {thread, addr, val_inst, dslot, vslot, zero, zero})->callee = images.helper("__pz_slow_store");
         if (used0) write(frame, 16 + 8 * scratch0, zero);
         if (used1) write(frame, 16 + 8 * scratch1, zero);
         out().branch(nullptr, done);
@@ -721,8 +721,17 @@ struct Pass {
         bool ptr = atomic ? (store ? i->ops[2]->ty == Ty::Ptr : i->ty == Ty::Ptr) : i->mem == Ty::Ptr;
         if (ptr && n != 8) fatal("--pizlo-stack: invalid pointer access width");
         Inst* off = check(addr, word(n), store, atomic ? nullptr : i);
-        if (atomic && ptr && images.boxes) {
+        bool rmw = atomic && store && i->ty == Ty::Ptr;
+        if (atomic && ptr && (images.boxes || rmw)) {
             guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
+            Inst* result = zero;
+            if (rmw) {
+                // The expected address is only compared, never dereferenced.
+                // The helper replaces it with the observed pointer's lower.
+                result = local(16);
+                write(result, 0, i->ops[0]);
+                write(result, 8, word(is_asm(i, AsmOp::AtomicCas)));
+            }
             // Replace the raw operation itself: a second read of the payload
             // could disagree with the pair returned by the native helper.
             i->set_op(Op::Call);
@@ -733,12 +742,14 @@ struct Pass {
                 set_operand(i, 0, thread);
                 add_operand(i, slot_addr(addr, get_cap(addr), scratch0, used0));
                 add_operand(i, slot_addr(v, get_cap(v), scratch1, used1));
-                add_operand(i, word(1));
+                add_operand(i, word(images.boxes));
+                add_operand(i, result);
                 i->callee = images.helper("__pz_slow_store");
                 b->append(i);
                 if (used0) write(frame, 16 + 8 * scratch0, zero);
                 if (used1) write(frame, 16 + 8 * scratch1, zero);
                 on_safepoint();
+                if (rmw) def_cap(i, read(result));
             } else {
                 Inst* lower = local(8);
                 set_operand(i, 0, get_cap(addr));
@@ -1532,8 +1543,8 @@ struct Pass {
                         AsmOp kind = asm_kind(i);
                         if (kind == AsmOp::Trap && i->ops.empty()) break;
                         if (kind == AsmOp::Barrier && i->ty == Ty::I64) break;
-                        if ((kind == AsmOp::AtomicLoad && i->ops.size() == 2) ||
-                            ((kind == AsmOp::AtomicStore || kind == AsmOp::AtomicXchg || kind == AsmOp::AtomicXadd) &&
+                        if ((kind == AsmOp::AtomicLoad && i->ops.size() == 2) || atomic_pointer_store(i) ||
+                            ((kind == AsmOp::AtomicStore || kind == AsmOp::AtomicXchg || kind == AsmOp::AtomicXadd || kind == AsmOp::AtomicCas) &&
                              i->ops.size() == 3 && i->ty == Ty::I64)) {
                             access(i);
                             continue;
@@ -1625,7 +1636,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             // The builtin casts its address to a machine word. Recover the
             // pointer before liveness analysis, never through an integer round trip.
             if ((is_asm(i, AsmOp::AtomicLoad) || is_asm(i, AsmOp::AtomicStore) ||
-                 is_asm(i, AsmOp::AtomicXchg) || is_asm(i, AsmOp::AtomicXadd)) &&
+                 is_asm(i, AsmOp::AtomicXchg) || is_asm(i, AsmOp::AtomicXadd) || is_asm(i, AsmOp::AtomicCas)) &&
                 i->ops.size() >= 2 && i->ops[1]->op == Op::PtrToInt)
                 set_operand(i, 1, i->ops[1]->ops[0]);
             if (i->op == Op::Load && i->ops[0]->op == Op::Arg) reads_arg = true;
@@ -2058,7 +2069,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             return n == "__pz_thread_get" || n == "__pz_gc_marking_ptr" ||
                    n == "__pz_gc_collect" || n == "__pz_gc_alloc" ||
                    n == "__pz_gc_alloc_aligned" ||
-                   n == "__pz_gc_atomic_load" || n == "__pz_gc_atomic_store" ||
+                   n == "__pz_gc_atomic_load" || n == "__pz_gc_atomic_store" || n == "__pz_gc_atomic_rmw" ||
                    n == "__pz_gc_ensure_aux" || n == "__pz_gc_free" ||
                    n == "__pz_gc_realloc" || n == "__pz_gc_store_barrier" ||
                    n == "__pz_gc_poll" || n == "__pz_gc_register_global" ||

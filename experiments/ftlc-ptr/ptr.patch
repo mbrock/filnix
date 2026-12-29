@@ -604,27 +604,29 @@ index 10b9fd1..78fd03b 100644
      bool simple = !args.empty() && args[0]->kind == ExprKind::Str;
      if (simple) {
          const String& f = lx_.strings[args[0]->ival];
-@@ -3013,7 +3021,12 @@ Expr* Parser::c_atomic(StringView name, SrcLoc loc) {
+@@ -3013,7 +3021,14 @@ Expr* Parser::c_atomic(StringView name, SrcLoc loc) {
      //@end
      if (kind < 0) return nullptr;
      auto a = call_args();
 -    auto asm_op = [&](AsmOp o, i64 width, const Vec<Expr*>& args) { return asm_expr(o, width, args, loc); };
 +    auto asm_op = [&](AsmOp o, i64 width, const Vec<Expr*>& args) {
 +        Expr* e = asm_expr(o, width, args, loc);
-+        if (parse_setup.keep_ptr && args.size() == 3 && args[2]->ty->is_ptr())
++        if (parse_setup.keep_ptr && args.size() == 3 && args[2]->ty->is_ptr()) {
 +            e->args()[2] = args[2];
++            if (o == AsmOp::AtomicCas || kind == Exchange) e->ty = args[2]->ty;
++        }
 +        return e;
 +    };
      auto seq_cst = [&](usize at) {
          i64 o = 5;
          if (a.size() > at && !constant_int(cast(rvalue(a[at]), long_type), &o)) o = 5;
-@@ -3077,7 +3090,13 @@ Expr* Parser::c_atomic(StringView name, SrcLoc loc) {
+@@ -3077,7 +3092,13 @@ Expr* Parser::c_atomic(StringView name, SrcLoc loc) {
          Expr* v = by_ptr ? deref(rvalue(arg_at(a, i)), loc) : arg_at(a, i);
          return vt == t ? cast(rvalue(v), t) : bits(cast(rvalue(v), vt), t);
      };
 -    auto as_t = [&](Expr* e) { return vt == t ? cast(e, t) : bits(cast(e, t), vt); };
-+    if (parse_setup.pizlo_stack && !in_runtime() && t->is_ptr() && kind != Load && kind != Store)
-+        fatal(loc, "checked pointer atomics only support load and store");
++    if (parse_setup.pizlo_stack && !in_runtime() && t->is_ptr() && (kind == FetchOp || kind == OpFetch))
++        fatal(loc, "unsupported checked pointer atomic arithmetic");
 +    auto as_t = [&](Expr* e) {
 +        if (parse_setup.keep_ptr && t->is_ptr() && e->kind == ExprKind::Syscall && kind == Load)
 +            e->ty = t;

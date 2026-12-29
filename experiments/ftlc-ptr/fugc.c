@@ -21,8 +21,10 @@ __attribute__((noinline)) static void publish(void) {
 static void check_boxes(void) {
     publish();
     __ftlc_collect();
-    int *first = atomic_load_explicit(&published, memory_order_acquire);
+    int *first = atomic_exchange(&published, NULL);
+    __ftlc_collect();
     if (*first != 71) abort();
+    atomic_store(&published, first);
     _Atomic(int *) local;
     atomic_store(&local, first);
     _Atomic(int *) *slots = calloc(4, sizeof *slots);
@@ -30,6 +32,14 @@ static void check_boxes(void) {
     atomic_store(slots + 1, first);
     int *second = malloc(16);
     second[2] = 93;
+    int *expected = NULL;
+    if (atomic_compare_exchange_strong(&published, &expected, second + 2)) abort();
+    __ftlc_collect();
+    if (*expected != 71 || !atomic_compare_exchange_strong(&published, &expected, second + 2)) abort();
+    if (*atomic_exchange(&published, first) != 93 || *expected != 71) abort();
+    if (*atomic_exchange(&local, second + 2) != 71) abort();
+    expected = second + 2;
+    if (!atomic_compare_exchange_strong(&local, &expected, first)) abort();
     atomic_store(slots + 2, second + 2);
     __ftlc_collect();
     if (*atomic_load(&local) != 71) abort();

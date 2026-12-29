@@ -6,6 +6,7 @@
 // until all workers join. These native copies are not roots.
 static flight slot, candidates[2];
 static atomic_uint ready, finished;
+static atomic_int balance;
 
 static void check_pair(flight p) {
     for (unsigned i = 0; i < 2; ++i) {
@@ -18,6 +19,7 @@ static void check_pair(flight p) {
 static void contend(struct __pz_thread *t) {
     atomic_fetch_add(&ready, 1);
     while (atomic_load(&ready) != 4) filc_pollcheck_slow(t, NULL);
+    int delta = 0;
     unsigned n = 0;
     do {
         if (worker_id <= 2) {
@@ -27,8 +29,16 @@ static void contend(struct __pz_thread *t) {
         flight result;
         result.ptr = __pz_gc_atomic_load(slot.lower, slot.ptr, &result.lower);
         check_pair(result);
+        // All workers exchange the same address in the other slot. Count
+        // capabilities in and out to catch a stale lower even for equal bits.
+        unsigned long rmw[2] = {0};
+        void *lower = worker_id & 1 ? candidates[0].lower : NULL;
+        void *old = __pz_gc_atomic_rmw(t, slot.lower, slot.lower, candidates[0].ptr, lower, rmw);
+        if (old != candidates[0].ptr || (rmw[0] && (void *)rmw[0] != candidates[0].lower)) __builtin_trap();
+        delta += (lower != NULL) - (rmw[0] != 0);
         if (!(++n % 1024)) filc_pollcheck_slow(t, NULL);
     } while (n < 100000 || !atomic_load(&finished));
+    atomic_fetch_add(&balance, delta);
 }
 
 int __pz_program_main(int argc, char **argv, char **envp) {
@@ -69,7 +79,7 @@ int __pz_program_main(int argc, char **argv, char **envp) {
     filc_store_ptr_atomic_outline(t, slot, candidates[1]);
     flight saved = filc_load_ptr_atomic_with_manual_tracking_outline(copy);
     if (saved.ptr != candidates[0].ptr || saved.lower != candidates[0].lower) __builtin_trap();
-    filc_store_ptr_atomic_outline(t, copy, (flight){0});
+    filc_store_ptr_atomic_outline(t, copy, (flight){candidates[0].ptr, NULL});
 
     for (unsigned i = 1; i <= 4; ++i)
         if (__pz_fugc_create(i)) __builtin_trap();
@@ -77,6 +87,9 @@ int __pz_program_main(int argc, char **argv, char **envp) {
     for (unsigned i = 0; i < 8; ++i) __pz_gc_collect(t);
     atomic_store(&finished, 1);
     for (unsigned i = 1; i <= 4; ++i) __pz_fugc_join(i);
+    if (atomic_load(&balance) != (filc_load_ptr_atomic_with_manual_tracking_outline(copy).lower != NULL))
+        __builtin_trap();
+    filc_store_ptr_atomic_outline(t, copy, (flight){0});
 
     // Leave the tagged box as the only path from a root to its target.
     frame.lowers[1] = frame.lowers[2] = NULL;
