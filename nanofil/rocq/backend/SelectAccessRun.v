@@ -44,14 +44,15 @@ Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   (forall j t, answer = Some ok -> placed_at (output_lines os) j tail ->
     j + List.length tail = pc + List.length lines -> bytes t = bytes u -> mapped t = mapped u ->
     get_reg S64 RAX t = addr -> get_reg S64 RCX t = lw ->
-    (forall pm s st, body pm rc s st u -> body pm rc s st t) -> run false l j t) ->
+    (forall pm s st, body pm rc s st u -> body pm rc s st t) ->
+    (amd64_reaches a c pc u -> amd64_reaches a c j t) -> run false l j t) ->
   run false first pc u.
 Proof.
   intros Built Unique X Frame Kind rc cut run addr lw lines answer Ready Range H Root Link Reg Imm Slot Access Start Evidence N Nonempty Here Inside Fail Pass.
   set (guard := guard_lines (rc_cx rc) side n r al).
   refine (setup_segment a c lo first entry rc p src delta amount off u hs ge cut rep pc (guard ++ tail) l
     Reg Imm Slot Access Start Here _ Inside _); [destruct side as [[]|]; discriminate|].
-  intros Len Placed A B. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
+  intros Len Placed A B Setup. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
   set (v := set_reg S64 RCX lw (set_reg S64 RAX addr u)).
   change (get_reg S64 RAX v = addr) in A. change (get_reg S64 RCX v = lw) in B.
   change (List.length lines = S (S (List.length (guard ++ tail)))) in Len. rewrite length_app in Len.
@@ -59,13 +60,14 @@ Proof.
   refine (guard_segment a c lo l hs ge cut rep w md u K ro arrays v cap (rc_cx rc) side n r al _
     H eq_refl eq_refl Root Link N Evidence Guard _ _ _).
   - intros j Bounds. apply Inside. fold guard in Bounds. lia.
-  - intros t Keep Ok. fold guard. rewrite Inside by (assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]); lia).
+  - intros t Keep Ok Checked. fold guard. rewrite Inside by (assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]); lia).
     pose proof Keep as (Bytes & Map & Regs).
-    apply Pass; [exact Ok|exact Payload|lia|exact Bytes|exact Map| | |].
+    apply Pass; [exact Ok|exact Payload|lia|exact Bytes|exact Map| | | |].
     + unfold get_reg in *. now rewrite Regs by discriminate.
     + unfold get_reg in *. now rewrite Regs by discriminate.
     + intros pm s st Body. apply (checked_body _ _ _ _ _ _ Keep).
       apply scratch_body; [apply scratch_body; auto|auto].
+    + intro Reach. exact (Checked (Setup Reach)).
   - intros t why Keep Bad. destruct (Fail why Bad) as (last & Path & Mem & Final).
     destruct Keep as (Bytes & Map & Regs).
     assert (Same : forall r, r <> RDX -> get_reg S64 r t = get_reg S64 r v).

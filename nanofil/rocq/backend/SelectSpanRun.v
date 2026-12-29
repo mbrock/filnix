@@ -63,7 +63,7 @@ Proof.
   assert (Nonempty : tail <> []) by discriminate.
   refine (setup_segment a c lo l entry rc p src None 0 off u hs ge cut rep pc tail l Reg eq_refl Slot Access
     (rt_refl _ _ _) Here Nonempty Open _).
-  intros Len Placed A C. destruct (placed_split _ _ _ _ Placed) as [Test Move].
+  intros Len Placed A C _. destruct (placed_split _ _ _ _ Placed) as [Test Move].
   set (mid := (S (S pc) + List.length tests)%nat) in *.
   change (List.length lines = S (S (List.length tail))) in Len.
   assert (Stop : last = S mid).

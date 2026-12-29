@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AuditEffect Amd64AllocatedHome Amd64StaticUsesLines Amd64EmitStack Amd64FlightAdd
   Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt Amd64File Located LocatedAllocation Gimso SelectRep SelectFile
-  SelectFragment SelectMoves SelectLet Amd64Checks Amd64EmitEffective.
+  SelectFragment SelectMoves SelectLet Amd64Checks Amd64EmitEffective SelectDriver.
 From Backend Require RegsProof.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -118,7 +118,8 @@ Lemma setup_segment entry rc p src delta amount off u hs ge cut rep pc tail next
   lreachable ge lo l next -> placed_at code pc lines -> tail <> [] ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
   (List.length lines = S (S (List.length tail)) -> placed_at code (S (S pc)) tail ->
-    get_reg S64 RAX v = x -> get_reg S64 RCX v = lw -> run false next (S (S pc)) v) ->
+    get_reg S64 RAX v = x -> get_reg S64 RCX v = lw ->
+    (amd64_reaches a c pc u -> amd64_reaches a c (S (S pc)) v) -> run false next (S (S pc)) v) ->
   run false l pc u.
 Proof.
   intros Reg Imm Slot Access lines x lw v run Path Here Nonempty Inside Next.
@@ -135,10 +136,12 @@ Proof.
   destruct (placed_tail _ _ _ _ Here) as [At Rest]. destruct (placed_tail _ _ _ _ Rest) as [At' Tail].
   eapply line_rule; [exact At|exact Permit|]. intro h. rewrite First. exists l. split; [apply rt_refl|].
   rewrite One. eapply line_rule; [exact At'|exact Allow|]. intro h'. rewrite Second.
-  exists next. split; [exact Path|]. rewrite Two. apply Next; [reflexivity|exact Tail| |].
+  exists next. split; [exact Path|]. rewrite Two. apply Next; [reflexivity|exact Tail| | |].
   - unfold v. rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by easy.
     unfold x, raw_address. apply wrap_wrap.
   - unfold v. rewrite get_set_reg_same by easy. apply wrap_small,read_at_range.
+  - intro Reach. eapply reaches_step; [|exact At'|exact (Second h' (S pc))].
+    eapply reaches_step; [exact Reach|exact At|exact (First h pc)].
 Qed.
 End Setup.
 

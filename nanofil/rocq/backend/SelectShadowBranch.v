@@ -63,7 +63,7 @@ Proof.
     + assert (Exec : exists u, run_check f aux_of_lower s = Some (None,u)).
       { unfold aux_of_lower. cbn [run_check]. rewrite Load. eexists. reflexivity. }
       destruct Exec as [u E]. rewrite (checked_flow rt _ _ _ _ E) in Flow. now injection Flow as ->.
-    + split; [cbn [resume_pc aux_of_lower List.length]; f_equal; lia|now apply Done].
+    + split; [cbn [resume_pc aux_of_lower List.length]; f_equal; lia|]. intros _. now apply Done.
 Qed.
 
 (** A taken branch resumes just after the matching label. Falling

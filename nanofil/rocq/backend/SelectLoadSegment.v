@@ -70,7 +70,7 @@ Proof.
   - destruct side; [now split|exact I].
   - now rewrite Lines.
   - intros why Fail. exact (Path _ Fail).
-  - intros i t' Pass Placed End Bytes Map Addr _ Keep.
+  - intros i t' Pass Placed End Bytes Map Addr _ Keep _.
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }

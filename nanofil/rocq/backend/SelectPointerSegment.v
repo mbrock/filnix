@@ -71,7 +71,7 @@ Proof.
   - unfold supported_check. intuition lia.
   - discriminate.
   - intros why Fail. exact (Path _ Fail).
-  - intros i s Pass Placed End Bytes Map Addr Base Keep.
+  - intros i s Pass Placed End Bytes Map Addr Base Keep _.
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }

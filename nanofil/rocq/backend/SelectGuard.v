@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks
   Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Located SelectRep SelectFile
-  SelectFootprint SelectRetained SelectScalar SelectHalf Gimso.
+  SelectFootprint SelectRetained SelectScalar SelectHalf Gimso SelectDriver.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -119,14 +119,15 @@ Lemma check_tree v lines pc u : placed_at code pc lines ->
   Forall instruction_only lines -> Forall shared_line lines -> Forall (safe_line v) lines ->
   guard_state v u -> (forall j, pc < j < pc + List.length lines -> cut j = false) ->
   (forall flags, exists dst t j, run_check flags lines u = Some (dst,t) /\
-    resume_pc code (pc + List.length lines) dst = Some j /\ run (cut j) l j t) ->
+    resume_pc code (pc + List.length lines) dst = Some j /\
+    ((dst = None -> amd64_reaches a c pc u -> amd64_reaches a c j t) -> run (cut j) l j t)) ->
   run (match lines with [] => cut pc | _ => false end) l pc u.
 Proof.
   intros Here Inst. revert pc u Here.
   induction Inst as [|line lines Inst Rest IH]; intros pc u Here Shared Safe State Interior Run.
   - destruct (Run (fun _ _ => false)) as (dst & t & j & Eq & Next & Done).
     injection Eq as <- <-. cbn [resume_pc List.length] in Next. rewrite Nat.add_0_r in Next.
-    now injection Next as <-.
+    injection Next as <-. apply Done. auto.
   - apply Forall_cons_iff in Shared as [Same More]. apply Forall_cons_iff in Safe as [One Later].
     destruct One as (Call & Extra & Ret & Form & One). destruct (One _ State) as [Permit Keep].
     destruct (placed_tail _ _ _ _ Here) as [At Tail]. destruct line as [| |op suf args|]; try contradiction.
@@ -136,7 +137,8 @@ Proof.
     + rewrite (arrived_check_step rt _ _ _ _ _ Same Step).
       destruct (Run (fun _ => h)) as (dst & next & j & Eq & To & Done).
       cbn [run_check] in Eq. rewrite Step in Eq. injection Eq as <- <-.
-      cbn [advance_file next_pc resume_pc] in *. rewrite To. exists l. split; [apply rt_refl|exact Done].
+      cbn [advance_file next_pc resume_pc] in *. rewrite To. exists l. split; [apply rt_refl|].
+      apply Done. discriminate.
     + pose proof (arrived_check_step rt _ _ _ _ _ Same Step) as Next. rewrite Next.
       exists l. split; [apply rt_refl|]. specialize (IH (S pc) t Tail More Later (Keep _ _ _ Next)).
       cbn [List.length] in Interior. rewrite Nat.add_succ_r in Interior.
@@ -144,7 +146,9 @@ Proof.
       { apply IH; [intros; apply Interior; lia|]. intro flags.
         destruct (Run (fun i => match i with O => h | S k => flags k end)) as (d & s & j & Eq & To & Done).
         cbn [run_check] in Eq. rewrite Step in Eq. exists d,s,j. split; [exact Eq|].
-        cbn [List.length] in To. rewrite Nat.add_succ_r in To. now split. }
+        cbn [List.length] in To. rewrite Nat.add_succ_r in To. split; [exact To|].
+        intro LaterReach. apply Done. intros Fall Reach. apply LaterReach; [exact Fall|].
+        eapply reaches_step; [exact Reach|exact At|]. unfold file_step. now rewrite Call,Extra,Ret,Form,Next. }
       destruct lines; [exact Go|]. rewrite Interior; [exact Go|cbn [List.length] in Interior |- *; lia].
     + destruct (Run (fun _ => h)) as (d & s & j & Eq & _). cbn [run_check] in Eq. rewrite Step in Eq. discriminate.
 Qed.
@@ -161,7 +165,8 @@ Theorem guard_segment w md s K ro arrays v cap cx side n r al pc :
   let answer := access_res (lc_mem l) (get_reg S64 RAX v) cap n r al in
   let after := pc + List.length lines in
   placed_at code pc lines -> (forall j, pc < j < after -> cut j = false) ->
-  (forall t, check_keeps v t -> answer = Some ok -> run (cut after) l after t) ->
+  (forall t, check_keeps v t -> answer = Some ok ->
+    (amd64_reaches a c pc v -> amd64_reaches a c after t) -> run (cut after) l after t) ->
   (forall t why, check_keeps v t -> answer = Some (RTrap why) ->
     exists j, label_pc code target = Some j /\ run (cut j) l j t) ->
   run false l pc v.
@@ -198,8 +203,8 @@ Proof.
   - intro flags. destruct (D flags) as (t & Exec & Keep).
     destruct answer as [[[]|why|why]|] eqn:Result; try discriminate Eq; injection Eq as <-.
     + destruct Shape as [->|[_ Bad]]; [|discriminate]. exists None,t,after.
-      split; [exact Exec|]. split; [reflexivity|now apply Pass].
+      split; [exact Exec|]. split; [reflexivity|]. intro Reach. apply Pass; [exact Keep|reflexivity|now apply Reach].
     + destruct (Fail t why Keep eq_refl) as (j & Label & Done).
-      exists (Some target),t,j. split; [exact Exec|now split].
+      exists (Some target),t,j. split; [exact Exec|]. split; [exact Label|now intros].
 Qed.
 End Guard.
