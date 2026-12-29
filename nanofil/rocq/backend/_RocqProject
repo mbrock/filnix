@@ -1368,4 +1368,5 @@ LocatedReplay.v
 LocatedReuse.v
 LocatedForward.v
 OpenIR.v
+OpenLocated.v
 Extract.v
