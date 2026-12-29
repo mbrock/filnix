@@ -1232,6 +1232,8 @@ SelectThree.v
 SelectStaged.v
 SelectShortcut.v
 SelectLanes.v
+SelectLanePair.v
+SelectBinaryFloat.v
 SelectFloat.v
 SelectTruncate.v
 SelectSticky.v
