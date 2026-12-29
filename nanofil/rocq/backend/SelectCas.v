@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectReturn SelectStoreForm SelectStoreLine SelectStore Amd64CmpXchg SelectCasForm SelectCasSegment
   SelectLet SelectCompare SelectFootprint SelectInv SelectLiteral.
-From Backend Require SelectMap SelectMapActive SelectMapOuter.
+From Backend Require SelectMap SelectMapActive SelectMapOuter SelectMapKeep SelectFlow LocatedSlots SelectStoreRetained.
 From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalKeep SelectLocalHeapWrite.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -22,6 +22,53 @@ Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
+
+(** The processor saves the old integer after the heap has changed.
+    A spill can replace a dead scalar, but the allocator keeps every
+    [[lower]] and every word in the collector's row outside that slot. *)
+Lemma save_old x c s prior last locals cs b rest j m fuel mid v d :
+  let f := fn x in let rc := context x in let pm := lo_place lo f in
+  let before := cursor f prior locals cs b rest j m fuel in
+  let next := cursor f last locals cs b rest j m fuel in
+  SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt -> validated md -> In (IFunc f) md ->
+  Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
+  allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
+  pm = allocated_placement f (lowered x) rc -> active_frame w md os a c s before mid ->
+  resident w md c next mid -> body pm rc s prior mid -> body pm rc s last v ->
+  mapped v = mapped mid -> local_bytes s mid v ->
+  (forall off, off mod 8 = 0 -> pm_home pm d <> HSlot off -> contents s v off = contents s mid off) ->
+  active_frame w md os a c s next v /\ resident w md c next v.
+Proof.
+  intros f rc pm before next Ready Origins Valid Fn Plan Ctx Pm State Roots Body Final Map Local Keep.
+  assert (Rep : SelectRep.active md s next v) by (exists (lowered x),rc; exact (conj Plan (conj Ctx Final))).
+  pose proof (keep_frame_local _ _ _ _ _ _ _ _ _ _ Ready State Rep eq_refl Map eq_refl Local) as After.
+  split; [exact After|].
+  refine (change_roots w md [] c next mid next v Ready Roots eq_refl Map
+    (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ State) Map Local) eq_refl eq_refl _).
+  intros K ro Meta [Live [Forward Homes]] Parents Init Words. split.
+  { refine (local_map w md os a c s next mid v mid (lowered x) rc K Ready Origins Valid Fn Plan Ctx After
+      (body_frame _ _ _ _ _ Body) eq_refl Local Map Init Meta _ Words).
+    intros off _ Al Away Old. rewrite Keep by (try assumption; intro H; rewrite Pm in H;
+      exact (Away (KTmp d) (or_intror (ex_intro _ d eq_refl)) (LocatedSlots.payload_slot _ _ _ _ _ (eq_sym H)))).
+    eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Kb Found. split; [exact Kb|now exists obj]. }
+  assert (Same : forall name off, In (name,P) (function_temps f) -> pm_lower pm name = HSlot off ->
+    read_at S64 (bytes v) (get_reg S64 RBP v-off) = read_at S64 (bytes mid) (get_reg S64 RBP mid-off)).
+  { intros name off Class Low. rewrite (proj1 (body_frame _ _ _ _ _ Body)),(proj1 (body_frame _ _ _ _ _ Final)).
+    apply Keep.
+    - apply (slot_align rc s mid). apply (slots _ _ _ _ _ _ _ _ State _ _ name P off Plan Ctx); [exact Class|].
+      right. split; [reflexivity|]. now rewrite Pm in Low.
+    - intro H. rewrite Pm in Low,H. exact (LocatedSlots.root_excludes_payload _ _ _ _ _ _ _ Valid Fn Plan
+        (LocatedSlots.slot_context _ _ _ _ Ctx) Class (eq_sym Low) (eq_sym H)). }
+  split.
+  - split.
+    + intros name ptr Class Need Not Read off Low. unfold SelectRuntime.word_at. rewrite (Same _ _ Class Low).
+      eapply home_change; [exact (Live _ _ Class Need Not Read off Low)|reflexivity|auto|auto|exact Meta].
+    + split; [|exact Homes]. intros p q ptr Win off Low. cbn zeta. rewrite (Same _ _ (proj1 (proj2 Win)) Low).
+      exact (Forward _ _ _ Win off Low).
+  - destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
+    refine (SelectFlow.local_callers w md c s before mid next v K ro ls Chain Count _ (here _ _ _ _ _ _ _ _ State)
+      Rep eq_refl eq_refl Local Meta Parents). eapply higher_chain; [exact Chain|]. intros. apply Local. lia.
+Qed.
 
 Theorem cas_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
@@ -84,7 +131,7 @@ Proof.
     rewrite Eq in Interior,End,Placed.
     unfold cas_ok in Good. cbn zeta in Good.
     destruct (integer_cas t k) as [z|] eqn:Width; [|discriminate].
-    destruct (nm_find d _) as [reg|] eqn:Reg; [|discriminate].
+    destruct (has_location _ d) eqn:Dst; [|discriminate].
     destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
     rewrite !andb_true_iff, !Z.eqb_eq, Bool.eqb_true_iff in Good.
     destruct Good as [[[[[[[[[[[Base Frame] Kind] Span] Align] PI] PH] DI] DH] Dest] Expected] New].
@@ -100,8 +147,6 @@ Proof.
     assert (LP : pm_lower pm p = HSlot slotP).
     { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home,key_pm_loc.
       unfold kept in PH. now rewrite PH,Slot. }
-    assert (Home : pm_home pm d = HReg reg).
-    { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc,kept in *. now rewrite DH,Reg. }
     assert (DataOK : forall arg, store_value x arg (int_class half) = true -> store_operand pm (context x) c entry u (int_class half) arg).
     { intros arg Data. apply (store_home x pm c entry u _ arg Pm Bounds Data). intros name src ofs Member Place.
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ name src ofs Plan Ctx); cbn [lc_frame lf_fn];
@@ -141,10 +186,15 @@ Proof.
     assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
+    assert (HD : integer_destination pm (context x) c entry m u d).
+    { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
+      apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ d (int_class half) ofs Plan Ctx);
+        cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     refine (cas_segment Failure os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP cap n al (start os x)
-      q d half t expected new z reg entry ls K ro arrays side prior Built Labels X Frame Kind Width Reg Dest DI
-      (fun j => U _ _ j DI) Home (saved_destination _ _ _ _ _ _ Ctx Reg) (DataOK _ Expected) (DataOK _ New)
+      q d half t expected new z entry ls K ro arrays side prior Built Labels X Frame Kind Width HD Dest DI
+      (fun j => U _ _ j DI) (DataOK _ Expected) (DataOK _ New)
       Lead Skip Last Q (fun j => U _ _ j Q) Ghost Size Span Align (Move _) Fits Slot Access Input Lower
       Root Link
       (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
@@ -153,27 +203,33 @@ Proof.
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply SelectLiveness.append_core; [|exact More]. eapply SelectLiveness.append_core; [exact Path|now apply skip_locations]. }
-    intros last v addr hit val obj next More Saved State Mapping Store Kept Found Alive Low High.
+    intros last preSave mid v addr hit val obj next More Saved State Mapping Store Final Map' Local Keep Kept Found Alive Low High.
     destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Live].
-    assert (Aftermath : active_frame w md os a c entry next v /\ resident w md c next v /\
-      SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u v).
-    { destruct hit.
-      - exact (store_after w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last
-          addr z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found
-          Alive Low High Live Excluded).
-      - refine (protected_after w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last m
-          Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ Live Excluded).
-        + intros y _. now rewrite Store.
+    assert (Aftermath : active_frame w md os a c entry (cursor (fn x) preSave locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel) mid /\
+      resident w md c next mid /\ SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u mid).
+    { refine (protected_before_result w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u mid K ro arrays ls last (lc_mem next) preSave
+        Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping _ _ _ Live Excluded).
+      - destruct hit; reflexivity.
+      - intros y Word. destruct hit; [|now rewrite Store]. rewrite Store. apply write_bytes_outside.
+        pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _]. unfold operand_size in High. lia.
+      - destruct hit.
+        + exact (SelectStoreRetained.retained_write w md c cur next u mid K ro arrays _ obj addr z val Ready H
+            eq_refl Kept Found Alive Low High Mapping Store).
         + split.
           * eapply retained_change; [exact Ready| |exact Mapping|intros y _; now rewrite Store,Mapping].
             destruct H; constructor; assumption.
           * split; [now rewrite Store|intros y _; now rewrite Store,Mapping]. }
-    destruct Aftermath as (After & Resident & Words).
+    destruct Aftermath as (Before & Held & PriorWords).
+    destruct (save_old x c entry preSave last locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel mid v d Ready
+      (SelectRuntime.linked_origins _ _ Honest) Valid At Plan Ctx Pm Before Held State Final Map' Local Keep) as [After Resident].
+    assert (Words : SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u v).
+    { intros i Safe FreeSlot Aux. rewrite <- (PriorWords i Safe FreeSlot Aux). apply Keep; [exact (slot_align _ _ _ _ Safe)|].
+      rewrite <- Pm in FreeSlot. intro Home. apply (FreeSlot _ _ DI). now left. }
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
-      * unfold backed. rewrite Mapping. exact Map.
+      * unfold backed. rewrite Map',Mapping. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
       * eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact Room|exact Words| |exact Excluded|exact Kept|exact Found|destruct hit; reflexivity|].
         -- intro Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.

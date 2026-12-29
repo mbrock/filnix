@@ -14,7 +14,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem cas_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
-    locs rest j m fuel u v K ro arrays lw cap p raw q d half kind e n z pc s links r :
+    locs rest j m fuel u v K ro arrays lw cap p raw q d half kind e n z pc s links :
   let lo := layout_of md in let pm := lo_place lo f in let k := int_class half in
   let l := cursor f st locals cs b ins j m fuel in
   let op := Let d k (RawCas kind 0) [Tmp q;e;n] in
@@ -22,9 +22,8 @@ Theorem cas_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   let x := get_reg S64 RAX v in let size := operand_size z in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
   let lines := rraw_cas rc kind k d e n in let endpc := (pc + length lines)%nat in
-  integer_cas kind k = Some z -> nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = half ->
-  In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) -> pm_home pm d = HReg r ->
-  (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
+  integer_cas kind k = Some z -> integer_destination pm rc c s m u d -> temp_is_w rc d = half ->
+  In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   store_operand pm rc c s u k e -> store_operand pm rc c s u k n ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> SelectPanic.link_ok rc = true -> exit_area rc s u ->
   bytes v = bytes u -> mapped v = mapped u -> (body pm rc s last u -> body pm rc s last v) ->
@@ -34,12 +33,14 @@ Theorem cas_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   SelectLiveness.local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
   located_operands lo before -> placed_at code pc lines -> lines <> [] -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
   (forall y, reserved (call_machine c) y -> y < x \/ x + size <= y) ->
-  (forall out t (hit : bool) nv, let next := cursor f out locals cs b rest j (if hit then store_bytes m x size nv else m) fuel in
-    SelectLiveness.local_path ge lo [] l next -> chain md (call_machine c) cs s t links -> body pm rc s out t ->
-    mapped t = mapped u -> (if hit then forall y, bytes t y = write_at z (bytes u) x nv y else bytes t = bytes u) ->
+  (forall out mid t (hit : bool) nv, let next := cursor f out locals cs b rest j (if hit then store_bytes m x size nv else m) fuel in
+    SelectLiveness.local_path ge lo [] l next -> chain md (call_machine c) cs s mid links -> body pm rc s last mid ->
+    mapped mid = mapped u -> (if hit then forall y, bytes mid y = write_at z (bytes u) x nv y else bytes mid = bytes u) ->
+    body pm rc s out t -> mapped t = mapped mid -> local_bytes s mid t ->
+    (forall off, off mod 8 = 0 -> pm_home pm d <> HSlot off -> contents s t off = contents s mid off) ->
     run (cut endpc) next endpc t) -> run false l pc v.
 Proof.
-  intros lo pm k l op before x size run lines endpc Size Reg Half Member Unique Home Saves E N Chain Body Frame Area
+  intros lo pm k l op before x size run lines endpc Size Reg Half Member Unique E N Chain Body Frame Area
     Bytes Map Keep Heap Root Use Input Pass Skip Path Ghost Pointer Typed Here Nonempty Inside Apart Exit.
   pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Last.
   destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ z Heap Root (Z.le_refl size) Pass) as [Access Read].
@@ -51,7 +52,7 @@ Proof.
   { intros name [H|H]; [subst e; right; left; reflexivity|subst n; destruct e; simpl; auto]. }
   unfold accessible in Access. rewrite <- Map in Access. rewrite <- Bytes in Read.
   set (old := load_bytes m x size).
-  destruct (cas_inputs a c lo l rc half kind z e n v pm s last ge u d r old Size Reg Half E N (Keep Last) Map
+  destruct (cas_inputs a c lo l rc half kind z e n v pm s last ge u d old Size Reg Half E N (Keep Last) Map
     (fun name src H => Typed name src (Args name H)) Access Grant Read) as (Range & ev & nv & Eval & New & Trace).
   set (hit := old =? wrap z ev). set (mem := if hit then store_bytes m x size nv else m).
   set (val := cas_value kind k old).
@@ -70,16 +71,23 @@ Proof.
     _ _ pc l v (rt_refl _ _ _) Here eq_refl Inside _).
   - intros dst next t i _ [-> Continue] Target. cbn [destination] in Target. now subst i.
   - refine (trace_fragment a c lo l ge pc _ v _ post Nonempty Trace _).
-    intros t (mid & -> & Mapping & Data & Same).
+    intros t (mid & Result & Mapping & Data & Same).
     assert (Room : exit_area rc s v).
     { destruct Area as [A B C D F G AccessAt I J]. constructor; try assumption.
       intros y At. unfold accessible. rewrite Map. now apply AccessAt. }
     destruct (cas_frame md (call_machine c) cs s v links pm rc last mid z x hit nv
       (chain_bytes _ _ _ _ _ _ _ Chain Bytes) (Keep Last) Frame Room Apart Mapping Data Same) as [Saved State].
     eexists. split; [exact (SelectLiveness.local_run _ _ _ _ _ Full)|]. split; [reflexivity|].
-    refine (Exit out (set_reg S64 (home_register r) val mid) hit nv Full _ _ (eq_trans Mapping Map) _).
-    + eapply chain_bytes; [exact Saved|reflexivity].
+    refine (Exit out mid t hit nv Full Saved State (eq_trans Mapping Map) _ _ _ _ _).
+    { rewrite Data,Bytes. fold hit. destruct hit; [intro y; apply write_at_wrap|reflexivity]. }
+    all: unfold integer_destination in Reg; destruct (nm_find d (rc_reg rc)) as [r|];
+      [destruct Reg as [Home Saves]; subst t|destruct Reg as (off & Slot & Home & [[Bounds Good] _]); rewrite (Result _ Home)];
+      try reflexivity; try (intros; reflexivity); try (unfold local_bytes; intros; reflexivity).
     + rewrite Home in Other,Cell. refine (register_write _ _ _ _ _ _ _ _ State Other _ Saves).
       rewrite Cell. apply integer_write. unfold k. destruct half; exact Range.
-    + cbn [bytes set_reg]. rewrite Data,Bytes. fold hit. destruct hit; [intro y; apply write_at_wrap|reflexivity].
+    + rewrite Home in Other,Cell. refine (spill _ _ _ _ _ _ _ _ State Other _ (slot_range _ _ _ _ Good)
+        (slot_align _ _ _ _ Good) (slot_clear _ _ _ _ Good)). rewrite Cell. apply integer_write. destruct half; exact Range.
+    + apply (private_slot rc); [|exact (body_frame _ _ _ _ _ State)]. destruct Good. constructor; try assumption.
+      unfold accessible. now rewrite Mapping,Map.
+    + intros i Al Ne. apply spill_other; [congruence|exact Al|exact (slot_align _ _ _ _ Good)].
 Qed.

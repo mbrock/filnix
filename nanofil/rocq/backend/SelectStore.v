@@ -51,7 +51,7 @@ Let lo := layout_of md.
 (** A scalar store changes the payload. A pointer store also writes
     the [[shadow]] array. Both preserve the frame links and the
     [[lower]] words of every suspended caller. *)
-Lemma protected_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last mem :
+Lemma protected_before_result x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last mem represented :
   let f := fn x in let pm := lo_place lo f in let rc := context x in
   let cur := cursor f st locals cs b ins j m fuel in
   let next := cursor f last locals cs b rest j mem fuel in
@@ -64,14 +64,14 @@ Lemma protected_after x c entry st locals cs b lead ins rest j m fuel u v K ro a
   SelectMapOuter.covered_shape w (call_machine c) u (stack u) (top_link (call_machine c) u)
     (SelectRuntime.word_at u (top_link (call_machine c) u+8)) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  chain md (call_machine c) cs entry v ls -> body pm rc entry last v -> mapped v = mapped u ->
+  chain md (call_machine c) cs entry v ls -> body pm rc entry represented v -> mapped v = mapped u ->
   m_regions mem = m_regions m ->
   (forall y, SelectRuntime.protected_word w (call_machine c) K m arrays u y -> bytes v y = bytes u y) ->
   (retained_on w md c next v K ro arrays /\
    SelectRuntime.lock_state w (bytes v) (tls (call_machine c)) = SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) /\
    SelectRuntime.metadata_kept w u v) ->
   body_demands w md next u K ro -> excludes_locals (lc_frame cur) K ->
-  active_frame w md os a c entry next v /\ resident w md c next v /\
+  active_frame w md os a c entry (cursor f represented locals cs b rest j mem fuel) v /\ resident w md c next v /\
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) entry u v.
 Proof.
   intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping Regions Protected (New & Lock & Meta) [Live Forward] Excluded.
@@ -128,10 +128,16 @@ Proof.
            eapply SelectMapActive.store_map; [exact Shape|exact Scanned|exact Mapping|exact Meta|exact Regions|].
            intros y [R|R]; apply Protected; [now apply SelectRuntime.protect_reserved|now apply SelectRuntime.protect_frame]. }
       pose proof (waiting_at _ _ _ (cursor f st locals cs b (lead ++ ins) j m fuel) _ _ _ _ _ Chain Rep Callers Parents) as Wait.
+      change (suspended_demands w md c (cursor f represented locals cs b rest j mem fuel) v K ro).
       eapply waiting_intro; [exact Saved|exists (lowered x),rc; exact (conj Plan (conj Ctx State))|].
       eapply waiting_change; [exact Chain|exact Wait|exact Regions|exact Meta|].
       intros y Range. apply Protected, SelectRuntime.protect_reserved. left. unfold stack_slack. lia.
 Qed.
+
+(** An ordinary store has no result to save. Its frame already
+    represents the store that the next instruction will read. *)
+Definition protected_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last mem :=
+  protected_before_result x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last mem last.
 
 Lemma store_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last addr z val base obj :
   let f := fn x in let pm := lo_place lo f in let rc := context x in

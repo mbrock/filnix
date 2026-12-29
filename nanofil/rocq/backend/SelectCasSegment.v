@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
 
 Theorem cas_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c
     st locals cs b leading locs trailing rest j m fuel u p v off cap n al pc
-    q d half kind e new z r s links K ro arrays side prior :
+    q d half kind e new z s links K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
   let k := int_class half in let raw := Let d k (RawCas kind 0) [Tmp q;e;new] in
@@ -31,9 +31,8 @@ Theorem cas_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> SelectPanic.link_ok rc = true -> In (mkKind n true al) (access_check_kinds (pl_blocks pl)) ->
-  integer_cas kind k = Some z -> nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = half ->
-  In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) -> pm_home pm d = HReg r ->
-  (In r callee_saved_hregs -> exists ofs, In (r,ofs) (rc_saves rc)) ->
+  integer_cas kind k = Some z -> integer_destination pm rc c s m u d -> temp_is_w rc d = half ->
+  In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   store_operand pm rc c s u k e -> store_operand pm rc c s u k new ->
   prepared_insts leading = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   In (q,A) (pm_temps pm) -> (forall t, In (q,t) (pm_temps pm) -> t = A) ->
@@ -46,15 +45,17 @@ Theorem cas_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
-  (forall last t addr (hit : bool) val obj, let next := cursor f last locals cs b rest j
+  (forall last priorStore mid t addr (hit : bool) val obj, let next := cursor f last locals cs b rest j
     (if hit then store_bytes m addr (operand_size z) val else m) fuel in
-    local_path ge lo [] l next -> chain md (call_machine c) cs s t links -> body pm rc s last t ->
-    mapped t = mapped u -> (if hit then forall y, bytes t y = write_at z (bytes u) addr val y else bytes t = bytes u) ->
+    local_path ge lo [] l next -> chain md (call_machine c) cs s mid links -> body pm rc s priorStore mid ->
+    mapped mid = mapped u -> (if hit then forall y, bytes mid y = write_at z (bytes u) addr val y else bytes mid = bytes u) ->
+    body pm rc s last t -> mapped t = mapped mid -> local_bytes s mid t ->
+    (forall off, off mod 8 = 0 -> pm_home pm d <> HSlot off -> contents s t off = contents s mid off) ->
     K lw -> object_region lw (m_regions m) = Some obj -> r_life obj = Live ->
     lw <= addr -> addr + operand_size z <= r_end obj ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat t) -> run false first pc u.
 Proof.
-  intros f pl rc lo pm cut k raw check ins first l run tail lines lw Built Labels X Frame Kind Width Reg Dest Member Unique Home Saves E New
+  intros f pl rc lo pm cut k raw check ins first l run tail lines lw Built Labels X Frame Kind Width Reg Dest Member Unique E New
     Lead Skip Trail Q U Ghost N Size Align Move Fits Slot Access Input Lower Rooted Link Ready Earlier H
     Chain Body Area Typed Here Inside Exit.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
@@ -79,13 +80,13 @@ Proof.
     pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write (Z.le_refl _) eq_refl Pass) as Allowed.
     destruct (Range Allowed) as (obj & Kb & Found & Alive & Lo & Hi).
     refine (cas_payload md a hs ge cut rep c f rc st last locals cs b ins trailing rest j m fuel u t
-      K ro arrays lw cap p v q d half kind e new z i s links r Width Reg Dest Member Unique Home Saves E New Chain Body Frame Area
+      K ro arrays lw cap p v q d half kind e new z i s links Width Reg Dest Member Unique E New Chain Body Frame Area
       Bytes Map (Keep pm s last) Heap Rooted Use Input Pass Trail Reach Only Value (Typed _ (local_run _ _ _ _ _ Reach)) Placed Nonempty _ _ _).
     + intros at' Between. apply Inside. change (i < at' < i + length tail)%nat in Between.
       change (i + length tail = pc + length lines)%nat in End.
       unfold lines,checked_lines in End |- *. rewrite !length_app in End |- *. lia.
     + intros y Reserved.
       specialize (Apart y (protect_reserved _ _ _ _ _ _ _ Reserved) _ _ Kb Found). unfold operand_size. lia.
-    + intros out t' hit val next More Saved State Mapping WriteOK. fold k tail. rewrite End.
-      apply (Exit out t' (get_reg S64 RAX t) hit val obj); assumption.
+    + intros out mid t' hit val next More Saved State Mapping WriteOK Final Map' Local KeepSlots. fold k tail. rewrite End.
+      apply (Exit out last mid t' (get_reg S64 RAX t) hit val obj); assumption.
 Qed.

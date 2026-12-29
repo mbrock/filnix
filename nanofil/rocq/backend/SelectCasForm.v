@@ -1,6 +1,6 @@
 (** An integer [[cas]] can change memory even when its caller only
     wants the old value. We require a write check for the full operand
-    and a register to hold the result. A pointer exchange needs a
+    and a register or slot for the result. A pointer exchange needs a
     different proof because the runtime also updates the [[shadow]]. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
@@ -16,8 +16,8 @@ Local Open Scope Z_scope.
 
 Definition cas_ok x p n al d k t e v :=
   let rc := context x in
-  match integer_cas t k, nm_find d (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)) with
-  | Some z, Some _, Some _ =>
+  match integer_cas t k, SelectLet.has_location rc d, slot (rc_cx rc) (KLower (KTmp p)) with
+  | Some z, true, Some _ =>
     base_ok rc p None && SelectPanic.link_ok rc && has_kind x n Write al &&
     (operand_size z =? n) && (n =? al) && temp x p P && kept x p &&
     temp x d k && kept x d && Bool.eqb (temp_is_w rc d) (class_eqb k W) &&

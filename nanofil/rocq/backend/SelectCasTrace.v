@@ -1,6 +1,6 @@
-(** The processor first saves the checked address in RDX. Neither
-    input to [[cas]] lives there, so both still denote their IR values.
-    We recover the original bytes before writing the result register. *)
+(** A [[cas]] must return the old integer even when it replaces it.
+    The processor saves the checked address in RDX so it can use RAX
+    for the comparison and then for the result. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -13,9 +13,9 @@ From Backend Require Import Asm Plan Layout Emit EmitOps EmitInst Regs Amd64Word
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma cas_inputs {rt code} (a : addresses rt code) c lo l rc half kind z e n u pm s st ge entry d r old :
+Lemma cas_inputs {rt code} (a : addresses rt code) c lo l rc half kind z e n u pm s st ge entry d old :
   let k := int_class half in let x := get_reg S64 RAX u in let val := cas_value kind k old in
-  integer_cas kind k = Some z -> nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = half ->
+  integer_cas kind k = Some z -> integer_destination pm rc c s (lc_mem l) entry d -> temp_is_w rc d = half ->
   store_operand pm rc c s entry k e -> store_operand pm rc c s entry k n ->
   body pm rc s st u -> mapped u = mapped entry ->
   (forall name src, e = Tmp name \/ n = Tmp name -> In (name,src) (pm_temps pm) -> exists word,
@@ -24,7 +24,10 @@ Lemma cas_inputs {rt code} (a : addresses rt code) c lo l rc half kind z e n u p
   wrap (width half) val = val /\ exists ev nv,
     value_x ge (view pm st) k e = Some (WInt ev) /\ value_x ge (view pm st) k n = Some (WInt nv) /\
     trace a c lo l (rraw_cas rc kind k d e n) u (fun t => exists mid,
-      t = set_reg S64 (home_register r) val mid /\ mapped mid = mapped u /\
+      (match nm_find d (rc_reg rc) with
+       | Some r => t = set_reg S64 (home_register r) val mid
+       | None => forall off, pm_home pm d = HSlot off -> t = set_bytes (write_at S64 (bytes mid) (at_slot s off) val) mid end) /\
+      mapped mid = mapped u /\
       bytes mid = cas_bytes_after z (bytes u) x (old =? wrap z ev) nv /\
       forall g, observed g -> get_reg S64 g mid = get_reg S64 g u).
 Proof.
@@ -43,6 +46,16 @@ Proof.
   split; [exact Range|]. do 2 eexists. split; [exact Eval|]. split; [exact New|].
   rewrite (cas_code _ _ _ _ _ _ _ Size). eapply trace_app;
     [exact (cas_trace a c lo l rc half kind z e n p q u Size P Q Left Right Access Grant)|].
-  intros mid (Value & Mapping & Data & Same). eapply trace_move;
-    [exact (cas_save a c lo l rc d r half mid val Reg Half Value Range)|]. now exists mid.
+  intros mid (Value & Mapping & Data & Same). unfold integer_destination in Reg.
+  destruct (nm_find d (rc_reg rc)) as [r|] eqn:Place.
+  - eapply trace_move; [exact (cas_save a c lo l rc d r half mid val Place Half Value Range)|]. now exists mid.
+  - destruct Reg as (off & Slot & Home & [ [Bounds Good] _ ]).
+    assert (AccessAt : slot_access rc c s (lc_mem l) mid off S64 Write).
+    { apply slot_accessible; [exact Bounds| |].
+      - destruct Good. constructor; try assumption. unfold accessible. now rewrite Mapping,Map.
+      - rewrite Same by now left. exact (proj1 (body_frame _ _ _ _ _ Body)). }
+    pose proof (store_result a c lo l rc s off mid AccessAt) as Store.
+    rewrite Value,<- (proj1 (proj2 AccessAt)) in Store.
+    unfold rstore_key,slot_store,with_slot. rewrite Place,Slot. eapply trace_move; [exact Store|].
+    exists mid. split; [|auto]. intros off' H. rewrite Home in H. injection H as <-. reflexivity.
 Qed.
