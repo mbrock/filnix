@@ -239,3 +239,26 @@ Proof.
   - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
     intros _ _ _ [<-|[]] [<-|[<-|[<-|[<-|[<-|[]]]]]]; exact I.
 Qed.
+
+(** Both ends of the small-copy range use ordinary outside calls.
+    The second call takes the pointer that the first call returns. *)
+Definition copies := [IFunc ir_fn{ "export" "both"(P %"dest", P %"src") -> (RClass P) {
+  @"start": call %"x" : P = $"memcpy"(P %"dest", P %"src", L #1);
+    call %"r" : P = $"memmove"(P %"src", P %"x", L #16) => ret %"r"
+} }].
+
+Example copies_safe : validated copies /\ exists lines, compiles_to_amd64 copies lines /\
+  forall w imports, memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (SelectImport.links w imports) (SelectFamilies.sites w) copies lines.
+Proof.
+  assert (V : validated copies) by (vm_compute; reflexivity).
+  assert (Covered : SelectDriver.covered SelectFamilies.family copies).
+  { split.
+    - intros g [E|[]]. injection E as <-. reflexivity.
+    - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
+      intros _ _ _ [<-|[]] [<-|[<-|[]]]; exact I. }
+  split; [exact V|].
+  set (lines := match force_pieces (module_code_allocated copies) with Some os => output_lines os | None => [] end).
+  assert (Built : compiles_to_amd64 copies lines) by (eexists; vm_compute; easy).
+  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe w imports copies lines V Covered Built).
+Qed.

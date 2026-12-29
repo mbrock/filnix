@@ -334,11 +334,26 @@ Definition import_destination x d := match d with
       | Some r => same_home (pm_home (placement_of x) n) (HReg r)
       | None => spilled x n end end.
 
+(** The planner brackets small copies with two markers. Neither marker
+    emits an instruction, so the caller still executes the entire call. *)
+Definition unmark op := match op with
+  | EPlain i (PAbi [ACopyFilter _ _ _ _; AOrigin; AReserveResult r; AInvoke t a ws;
+      AResult b result; AReleaseResult c; ACopyJoin]) =>
+      EPlain i (PAbi [AOrigin; AReserveResult r; AInvoke t a ws; AResult b result; AReleaseResult c])
+  | _ => op end.
+
+Lemma unmark_spec op rc label : reinst_lines rc label op = reinst_lines rc label (unmark op) /\
+  SelectAccessSource.source_count op = SelectAccessSource.source_count (unmark op).
+Proof.
+  unfold unmark. repeat match goal with
+  | |- context [reinst_lines _ _ (match ?x with _ => _ end)] => destruct x; try now split end.
+Qed.
+
 (** A call through the public thunk must use its numeric signature.
     We check the actual thunk in the file, including its return jump. *)
 Definition thunk_family (builtin : bool) md x := match action x with
   | Instruction ord eb off op =>
-    match decode_named op,nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
+    match decode_named (unmark op),nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
     | Some (_,d,TEntry name (SigNumber sig),args),Some b,[] =>
       let rc := context x in let result := binding_of rc d in
       (if builtin then match d,args with
@@ -2353,8 +2368,9 @@ Theorem outside_run table builtin : SelectRuntime.honest w rt -> SelectImport.li
 Proof.
   intros Honest Link x c l pc u Ok (X & Fn & List & Match) Cut Machine Inv.
   unfold thunk_family in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
-  destruct (decode_named op) as [[[[idx d] [|name [sig|]]] args]|] eqn:Dec; try discriminate.
-  apply named_spec in Dec. subst op. set (op := named_op idx d (TEntry name (SigNumber sig)) args) in *.
+  destruct (decode_named (unmark op)) as [[[[idx d] [|name [sig|]]] args]|] eqn:Dec; try discriminate.
+  apply named_spec in Dec. destruct (unmark_spec op (context x) (eb_label eb)) as [Lines Count].
+  rewrite Dec in Lines,Count.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
   set (rc := context x) in *. set (res := binding_of rc d) in *.
@@ -2364,7 +2380,8 @@ Proof.
   set (target := SelectOutsideForm.target name sig) in *.
   set (invoke := SelectCall.direct_lines rc false (Abi.fast_args args) target).
   assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (channels_of d)).
-  { unfold emitted. rewrite Act. unfold op,named_op. cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
+  { unfold emitted. rewrite Act. unfold rc in Lines. rewrite Lines. unfold named_op.
+    cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
   unfold matches in Match. rewrite Act in Match.
   pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program].
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Size & Window & Pending)] _].
@@ -2379,7 +2396,7 @@ Proof.
   pose proof (instruction_position os _ _ _ _ _ _ Act At) as Pos.
   destruct At as (block & pre & group & post & Block & E & Align & Prefix & Pick & Point & _).
   rewrite B in Block. injection Block as <-.
-  destruct (call_source _ _ _ _ _ _ _ _ Align Prefix Pick eq_refl) as (lead & i & trail & Src & Skip & Trail & Tail).
+  destruct (call_source _ _ _ _ _ _ _ _ Align Prefix Pick Count) as (lead & i & trail & Src & Skip & Trail & Tail).
   destruct (source_spec _ _ _ _ Source) as (rest & Orig & Head). rewrite Orig in Tail. injection Tail as Step Rest.
   pose proof Head as Real. rewrite Rest in Head. apply no_prefix in Head; [subst trail|exact Trail]. cbn [app] in Rest. subst i.
   rewrite Src,<- app_assoc in Point. cbn [app] in Point. rewrite <- Rest in Point. injection Point as -> -> ->.
