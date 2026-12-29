@@ -7,7 +7,11 @@ with ports;
   (use (old: {
     buildInputs = with final; [
       bzip2
+      ncurses
+      sqlite
+      xz
       zlib
+      zstd
     ];
     postPatch = old.postPatch + ''
       # A contended raw mutex encodes its waiter list as an integer. Use
@@ -20,18 +24,38 @@ with ports;
       # support the raw pidfd_send_signal syscall.
       sed -i 's/^#if defined(__linux__) && !defined(__GLIBC__)$/#if 0/' Modules/timemodule.c
       sed -i 's/defined(__NR_pidfd_send_signal)/0/g' Modules/{signalmodule.c,clinic/signalmodule.c.h}
+      # The checked scanner lacks scansets. Static linking makes the
+      # ncurses header version authoritative.
+      substituteInPlace Modules/_cursesmodule.c --replace-fail \
+        'const char *str = curses_version();' 'const char *str = NULL;'
+      # The checked socket calls do not yet support ancillary messages.
+      sed -i '/^#include "socketmodule.h"/a #undef CMSG_LEN\n#undef CMSG_SPACE' Modules/socketmodule.c
+      # Use fcntl for nonblocking sockets. Checked ioctl rejects FIONBIO.
+      substituteInPlace Modules/socketmodule.c --replace-fail 'defined(FIONBIO)' '0'
+      # Without reverse lookup, keep getfqdn's hostname fallback.
+      sed -i '/hostname, aliases, ipaddrs = gethostbyaddr(name)/i\        if not hasattr(_socket, "gethostbyaddr"):\n            return name' Lib/socket.py
+      # Use CPython's no-fork path so asyncio can import subprocess.
+      sed -i 's/^_can_fork_exec = .*/_can_fork_exec = False/' Lib/subprocess.py
     '';
     configurePhase = ''
       # Some configure probes only check for a declaration. Disable the
       # optional interfaces that the checked linker cannot call yet.
       for fn in fork vfork pause sigaltstack sigaction sigfillset pthread_sigmask sigwait \
-                sigwaitinfo sigtimedwait sigpending eventfd timerfd_create memfd_create setgroups strerror_r; do
+                sigwaitinfo sigtimedwait sigpending eventfd timerfd_create memfd_create setgroups strerror_r \
+                gethostbyaddr getservbyport getprotobyname hstrerror epoll_create epoll_create1; do
         export ac_cv_func_$fn=no
       done
+      # The checked linker rejects Autoconf's char(void) prototypes for
+      # these functions. The extension modules include the actual headers.
+      for fn in bind_double column_decltype complete progress_handler result_double set_authorizer trace_v2 serialize; do
+        export ac_cv_lib_sqlite3_sqlite3_$fn=yes
+      done
+      export ac_cv_search_update_panels='none required'
       export ac_cv_gcc_asm_for_x64=no ac_cv_gcc_asm_for_x87=no
       export ac_cv_header_sys_xattr_h=no ac_cv_header_sys_syscall_h=no ac_cv_header_sys_resource_h=no
-      for mod in _curses _curses_panel readline _sqlite3 _lzma _zstd _socket _asyncio _decimal \
-                 _multiprocessing _posixshmem _posixsubprocess _hmac _blake2 select mmap resource termios fcntl; do
+      # Readline uses setjmp, which checked FTLC rejects in threaded programs.
+      for mod in readline _decimal \
+                 _multiprocessing _posixshmem _posixsubprocess _hmac _blake2 mmap resource termios fcntl; do
         export py_cv_module_$mod=n/a
       done
     ''
@@ -46,8 +70,21 @@ with ports;
     postInstall = ''
       ln -s python3 $out/bin/python
       $out/bin/python3 -I - <<'PY'
-      import bz2, marshal, threading, zlib
-      assert bz2.decompress(bz2.compress(b"hello")) == b"hello"
+      import bz2, curses.panel, lzma, marshal, select, socket, sqlite3, threading, zlib
+      from compression import zstd
+      for codec in (bz2, lzma, zlib, zstd):
+          assert codec.decompress(codec.compress(b"hello")) == b"hello"
+      db = sqlite3.connect(":memory:")
+      db.create_function("twice", 1, lambda x: x * 2)
+      assert db.execute("select twice(?)", (1.25,)).fetchone() == (2.5,)
+      db.close()
+      assert socket.inet_aton("127.1") == bytes([127, 0, 0, 1])
+      a, b = socket.socketpair()
+      with a, b:
+          b.settimeout(1)
+          a.sendall(b"abc")
+          assert select.select([b], [], [], 1)[0] == [b]
+          assert b.recv(3) == b"abc"
       assert marshal.loads(marshal.dumps(2**130)) == 2**130
       result = []
       for i in range(20):
@@ -57,7 +94,8 @@ with ports;
       assert result == list(range(20))
       PY
       PYTHONPATH=$PWD/Lib $out/bin/python3 -B -m unittest test.test_float test.test_bool \
-        test.test_enumerate test.test_binop test.test_operator test.test_slice test.test_iter
+        test.test_enumerate test.test_binop test.test_operator test.test_slice test.test_iter \
+        test.test_sqlite3.test_userfunctions test.test_zstd test.test_select
     '';
   }))
 ]
