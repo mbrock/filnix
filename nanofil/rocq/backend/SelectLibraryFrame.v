@@ -15,9 +15,9 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b pl rc s u ls K ro arrays
-    entry child alloc k xs R fr :
+    entry child alloc k args xs R fr :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let m := lc_mem l in
-  let args := site_args site in let inner := mkFunctionCall (symbol_name b) (callee b) xs m child in
+  let inner := mkFunctionCall (symbol_name b) (callee b) xs m child in
   let cs := waiting_calls l site in let nodes := frame_link rc s :: ls in
   let F := import_context md c l site b k child nodes K ro arrays in
   let D := snapshot md cs nodes c inner (registered_frame w) (reserved child) in
@@ -41,7 +41,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   valid_context w F inner /\ generic_provenance w md c F inner args /\ entered_generic F w inner args /\
   exists thread, registered_generic w thread inner F D.
 Proof.
-  intros base f m args inner cs nodes F D Program Ready Honest Reach Replay Frame Back Member Plan Ctx Framed NZ Saved
+  intros base f m inner cs nodes F D Program Ready Honest Reach Replay Frame Back Member Plan Ctx Framed NZ Saved
     Old Slots Chain Parents Linked Heap Lock All Above Map Range Align Count
     (SP & PC & Saves & Map' & Same & BX & TLS & Size & Packet) Initial From Active.
   pose proof Program as (V & Plain & Reads & Env).

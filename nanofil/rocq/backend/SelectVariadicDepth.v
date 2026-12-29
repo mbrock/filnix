@@ -13,19 +13,40 @@ Local Open Scope Z_scope.
     and another two in the thunk's copy. *)
 Definition promotion_depth args := import_pop args + import_alloc args + 64.
 
-Lemma inline_depth args : (length args <= 32)%nat ->
-  Forall (fun w => float_class (word_class w) = false) (Abi.fast_args args) ->
+(** If both register banks have room for the next n words, none of
+    those words can spill. Each later word needs at most one stack slot. *)
+Lemma spill_bound ks : forall rs x s n, (n <= length rs)%nat -> x + Z.of_nat n <= 8 ->
+  s <= snd (fst (bank_locations ks rs x s)) <= s + Z.of_nat (length ks - n).
+Proof.
+  induction ks as [|k ks IH]; intros rs x s n G X; [cbn; lia|].
+  cbn [bank_locations length]. destruct (float_class k).
+  - destruct (Z.ltb_spec x eight); unfold eight in *.
+    + specialize (IH rs (x+1) s (Nat.pred n) ltac:(lia) ltac:(lia)).
+      destruct (bank_locations ks rs (x+1) s) as [[ls top] used]. cbn [fst snd] in *. lia.
+    + specialize (IH rs x (s+1) n G X).
+      destruct (bank_locations ks rs x (s+1)) as [[ls top] used]. cbn [fst snd] in *. lia.
+  - destruct rs as [|r rs]; cbn [length] in G.
+    + specialize (IH [] x (s+1) n G X).
+      destruct (bank_locations ks [] x (s+1)) as [[ls top] used]. cbn [fst snd] in *. lia.
+    + specialize (IH rs x s (Nat.pred n) ltac:(lia) ltac:(lia)).
+      destruct (bank_locations ks rs x s) as [[ls top] used]. cbn [fst snd] in *. lia.
+Qed.
+
+Lemma mixed_depth args : (length args <= 32)%nat ->
   0 <= import_pop args /\ 0 <= import_alloc args /\ promotion_depth args <= 1072.
 Proof.
-  intros Count Types.
+  intro Count.
   assert (Words : (length (Abi.fast_args args) <= 2 * length args)%nat).
-  { clear Count Types. induction args as [|[k x] args IH]; [easy|].
+  { clear Count. induction args as [|[k x] args IH]; [easy|].
     unfold Abi.fast_args in *. destruct k; cbn [flat_map app length]; lia. }
-  destruct (reservation_size _ Types) as (Size & _ & Pos & _).
-  split; [exact Pos|]. split; [apply import_alloc_nonnegative|].
-  unfold promotion_depth,import_pop,import_alloc,round16,fifteen,sixteen.
-  rewrite Size,Zlength_correct.
-  assert ((Z.of_nat (length (Abi.fast_args args) - 4) + 1) / 2 < 31) by (apply Z.div_lt_upper_bound; lia).
+  pose proof (spill_bound (map word_class (Abi.fast_args args)) (form_short_regs Registers) 0 0 4
+    ltac:(reflexivity) ltac:(lia)) as Bound. rewrite length_map in Bound.
+  unfold promotion_depth,import_pop,import_alloc,reservation,typed_locations,stack_bytes,round16,fifteen,sixteen.
+  rewrite Zlength_correct.
+  set (top := snd (fst (bank_locations _ _ _ _))) in *.
+  assert (0 <= (top+1)/2) by (apply Z.div_pos; lia).
+  assert ((top+1)/2 < 31) by (apply Z.div_lt_upper_bound; lia).
+  assert (0 <= (8 + 8 * Z.of_nat (length (Abi.fast_args args)) + 15) / 16) by (apply Z.div_pos; lia).
   assert ((8 + 8 * Z.of_nat (length (Abi.fast_args args)) + 15) / 16 < 34) by (apply Z.div_lt_upper_bound; lia).
   lia.
 Qed.

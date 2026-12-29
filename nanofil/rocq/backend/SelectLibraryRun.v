@@ -20,23 +20,44 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** The caller has already saved the bits from the argument registers
+    and the stack. A double now occupies one word, just like a long. *)
+Lemma buffered rc s u e R args xs zs :
+  forallb (fun arg => match arg with Arg (W | L | P | Double) _ => true | _ => false end) args = true ->
+  SelectMixed.mixed rc s u e R args xs zs -> packed rc s u e R (SelectLibrary.buffer_args args) xs zs.
+Proof.
+  intros Types Mixed. induction Mixed; [constructor| |].
+  - destruct k; try discriminate; injection H as <-;
+      [apply (integer _ _ _ _ _ true)|apply (integer _ _ _ _ _ false)|apply (integer _ _ _ _ _ false)]; auto.
+  - apply SelectPacket.pointer; auto.
+Qed.
+
+(** Changing the description of a saved double affects neither the
+    instructions that copy its bits nor the offsets of later words. *)
+Lemma same_lines args : SelectNamedSend.lines (SelectLibrary.buffer_args args) = SelectNamedSend.lines args.
+Proof.
+  unfold SelectNamedSend.lines, SelectThunkPacket.setup.
+  enough (forall i j, SelectThunkPacket.send (SelectLibrary.buffer_args args) i j = SelectThunkPacket.send args i j)
+    as Same by (rewrite Same; unfold SelectLibrary.buffer_args; now rewrite length_map).
+  unfold SelectLibrary.buffer_args, SelectThunkPacket.send, EmitThunk.saved_generic.
+  induction args as [|[k v] args IH]; intros i j; [reflexivity|].
+  destruct k; cbn [map Validate.arg_class Abi.thunk_cells flat_map]; rewrite IH; reflexivity.
+Qed.
+
 Lemma packet rc s u e R args xs zs d sig :
   Abi.call_signature d args = Some sig -> SelectLibrary.generic_capable d args = true ->
   SelectMixed.mixed rc s u e R args xs zs ->
-  0 < sig < size_modulus S64 /\ (List.length args <= 32)%nat /\ packed rc s u e R args xs zs.
+  0 < sig < size_modulus S64 /\ (List.length args <= 32)%nat /\ packed rc s u e R (SelectLibrary.buffer_args args) xs zs.
 Proof.
   unfold SelectLibrary.generic_capable,Abi.call_symbol_signature. intros Sig. rewrite Sig. cbn iota.
   destruct (sig =? Abi.never_signature); [destruct (Abi.word_codes _ _); discriminate|].
   intros Ok Mixed.
   assert (Full : (0 <? sig) && (sig <? size_modulus S64) && Nat.leb (List.length args) 32 &&
     (8 * Z.of_nat (List.length args) <=? EmitInst.inline_bytes) &&
-    forallb (fun arg => match arg with Arg (W | L | P) _ => true | _ => false end) args = true).
+    forallb (fun arg => match arg with Arg (W | L | P | Double) _ => true | _ => false end) args = true).
   { destruct (Abi.result_ret d) as [k| | |]; try destruct k; easy. }
   rewrite !andb_true_iff,Z.ltb_lt,Z.ltb_lt,Nat.leb_le in Full. destruct Full as [[[[A B] C] _] Types].
-  split; [lia|]. split; [exact C|]. clear -Mixed Types. induction Mixed; [constructor| |].
-  - destruct k; try discriminate; injection H as <-;
-      [apply (integer _ _ _ _ _ true)|apply (integer _ _ _ _ _ false)]; auto.
-  - apply SelectPacket.pointer; auto.
+  split; [lia|]. split; [exact C|]. now apply buffered.
 Qed.
 
 Theorem library_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
@@ -77,9 +98,10 @@ Proof.
     as (dest & start & send & exit & adapter & srcs & -> & Result & Copies & Label & [Prefix Clear] & Send & [Transfer Quiet] & Bound & Return & Exit & End).
   pose proof Inv as [Ready External Origin _ _ Back _ _ Program].
   destruct (packet _ _ _ _ _ _ _ _ _ _ Sig Ok Mixed) as (Fits & Count & Pack).
-  destruct (general_words _ _ _ _ _ _ _ _ Pack) as [_ Types].
-  destruct (packed_size _ _ _ _ _ _ _ _ Pack) as [Size Width].
-  destruct (inline_depth args Count Types) as (Out & Alloc & Total). unfold promotion_depth in Total.
+  assert (Cells : (List.length (SelectLibrary.buffer_args args) <= 32)%nat)
+    by (unfold SelectLibrary.buffer_args; now rewrite length_map).
+  destruct (SelectMixed.mixed_size _ _ _ _ _ _ _ _ Mixed) as [_ Width].
+  destruct (mixed_depth args Count) as (Out & Alloc & Total). unfold promotion_depth in Total.
   fold pop alloc in Total,Out,Alloc. fold ws in Width.
   destruct (round16_bounds (8 + 8 * Zlength ws)) as [Fit Align].
   change (8 + 8 * Zlength ws <= alloc) in Fit. change (alloc mod 16 = 0) in Align.
@@ -120,17 +142,17 @@ Proof.
     (fun d next t => d = None /\ next = l /\ run (cut after) l after t) after l _ _ send l v
     (rt_refl _ _ _) Transfer eq_refl ltac:(intros; apply Quiet; lia) _).
   - intros dst here t i _ (-> & -> & Done) To. change (i = after) in To. now subst i.
-  - refine (SelectLibraryMachine.send (result:=result) w md a c ge lo l send entry alloc rc s u _ R args xs zs n obj addr
+  - refine (SelectLibraryMachine.send (result:=result) w md a c ge lo l send entry alloc rc s u _ R args _ xs zs n obj addr
       (symbol_name b) v _ Honest Ready Pin Header Entry Bound Guard MapEntry ltac:(unfold stack_slack; lia) ltac:(lia)
-      ltac:(fold base; lia) ltac:(fold base; lia) Pack Count _).
+      ltac:(fold base; lia) ltac:(fold base; lia) (same_lines args) Pack Cells _).
     intros t child Stack Hist RSI LenArgs TLS Sent.
     pose proof Sent as (Mid & PC & Saves & MapMid & Same & BX & ThreadMid & _).
     assert (AlignedMid : stack child mod 16 = 8).
     { replace (stack child) with (stack entry - alloc - 32) by lia.
       rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Aligned,Align. reflexivity. }
     destruct (SelectLibraryFrame.protect w md os a ge c l call b pl rc s u ls K ro arrays entry child alloc (address_of a after)
-      xs R (lc_frame initial) Program Ready Honest Reach Replay Frame Back Member Plan Ctx Framed NZ Saved Old Slots Child Parents
-      Linked New Lock All Bytes Map ltac:(fold base; lia) AlignedMid Count Sent eq_refl ltac:(intros J Live lw cap Root; now apply Root) Active)
+      _ xs R (lc_frame initial) Program Ready Honest Reach Replay Frame Back Member Plan Ctx Framed NZ Saved Old Slots Child Parents
+      Linked New Lock All Bytes Map ltac:(fold base; lia) AlignedMid Cells Sent eq_refl ltac:(intros J Live lw cap Root; now apply Root) Active)
       as (Heap & Head & Chain & Away & Valid & OriginRow & Enter & thread & Reg).
     set (k := address_of a after).
     set (inner := SelectImport.invoke b xs m t k).

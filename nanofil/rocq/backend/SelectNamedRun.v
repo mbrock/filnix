@@ -85,9 +85,9 @@ Proof.
     Objects Home Pack Count Sig Enough Budget Spans Len Here Inside Resume Window Next Find Params Fixed Small Blocks
     Empty Ret Fresh Distinct X Fn Act Listing Image Lower Context Installed Object Result Link Read Word Bound.
   pose proof Inv as [Ready External Origin _ _ Back _ _ Program].
-  destruct (general_words _ _ _ _ _ _ _ _ Pack) as [Mixed Types].
+  destruct (general_words _ _ _ _ _ _ _ _ Pack) as [Mixed _].
   destruct (packed_size _ _ _ _ _ _ _ _ Pack) as [Size Width].
-  destruct (inline_depth args Count Types) as (Out & Alloc & Total). unfold promotion_depth in Total,Budget.
+  destruct (mixed_depth args Count) as (Out & Alloc & Total). unfold promotion_depth in Total,Budget.
   fold outgoing alloc in Total,Budget,Out,Alloc. fold words in Width.
   destruct (round16_bounds (8 + 8 * Zlength words)) as [Fit Align].
   change (8 + 8 * Zlength words <= alloc) in Fit. change (alloc mod 16 = 0) in Align.

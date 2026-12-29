@@ -1,8 +1,8 @@
 (** A library can publish a zero signature instead of a fast entry.
     The caller then passes the arguments and receives the result in
     its thread buffer. This rule excludes calls whose two nonzero
-    signatures disagree. It also excludes floating arguments on the
-    generic route. A fast call can still pass floating arguments. *)
+    signatures disagree. The generic route accepts doubles but excludes
+    single precision, extended precision and floating-point results. *)
 From Stdlib Require Import List String Bool ZArith Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step
@@ -18,7 +18,7 @@ Definition generic_capable d args :=
   | Some (SigNumber sig), (RVoid | RClass (W | L | P)) =>
     (0 <? sig) && (sig <? size_modulus S64) && Nat.leb (List.length args) 32 &&
     (8 * Z.of_nat (List.length args) <=? EmitInst.inline_bytes) &&
-    forallb (fun arg => match arg with Arg (W | L | P) _ => true | _ => false end) args
+    forallb (fun arg => match arg with Arg (W | L | P | Double) _ => true | _ => false end) args
   | _,_ => false end.
 
 Definition prefix_ok f args := let n := List.length (fn_params f) in
@@ -75,6 +75,14 @@ Proof.
     exists b,sig. rewrite Fast. exact (conj Row (conj Sig (conj Ret (conj eq_refl (conj Params Rest))))).
 Qed.
 
+(** The thunk saves a double as a 64-bit word without changing its bits.
+    A variadic callee copies every auxiliary word when it promotes the
+    packet, so the thunk must clear the double's auxiliary word too.
+    Only the saved packet uses this description. The call signature and
+    the choice of registers still use the original argument classes. *)
+Definition buffer_args (args : list arg) :=
+  map (fun a => match a with Arg Double src => Arg L src | _ => a end) args.
+
 Definition target u := word_at u (get_reg S64 RSI u + function_object_generic_entry).
 Section Caller.
 Context (w : world) (md : Syntax.module) {rt code} (a : addresses rt code) (ge : genv) (table : imports).
@@ -90,7 +98,7 @@ Definition generic_ask origin site b xs m p u F thread D :=
   nth_error code (S p) = Some (ins "test" "b" [imm 1;reg "al"]) /\
   limit u <= stack (call_machine child) - 24 + SelectVariadicDepth.promotion_depth args /\
   continuation F = k /\ (S p < List.length code)%nat /\ valid_context w F child /\
-  generic_provenance w md origin F child args /\ entered_generic F w child args /\
+  generic_provenance w md origin F child (buffer_args args) /\ entered_generic F w child (buffer_args args) /\
   registered_generic w thread child F D.
 
 (** A library call finishes in one step of the caller's machine. Its

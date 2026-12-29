@@ -1,7 +1,7 @@
-(** We check which calls can use a library's generic entry before
-    the linker supplies the address. A floating argument still works
-    on a fast call. A generic call needs a slot in each of the two
-    arrays in the thread buffer. *)
+(** We check the generic path before the linker chooses an entry.
+    A call with doubles needs this check even if the linker later
+    selects the fast path. Single and extended precision arguments
+    and floating-point results still require a fast entry. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Validate.
 From Backend Require Import Asm Plan Abi Layout Regs EmitObject Amd64Word Amd64Machine Amd64File

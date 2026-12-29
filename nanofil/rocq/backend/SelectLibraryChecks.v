@@ -1,6 +1,7 @@
 (** Each library call can take two paths. We check that the compiler
     emitted the instructions for both paths in the same file. We also
-    check that a floating argument rules out the generic path. *)
+    check that doubles can take the generic path while single precision
+    arguments and floating-point results still need a fast entry. *)
 From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax IRNotation.
 From Backend Require Import Plan Regs Amd64Compiled SelectDriver SelectInvoke SelectImportLane SelectFamilies.
@@ -30,7 +31,15 @@ Example hello_fprintf : match force_pieces (module_code_allocated hello) with
   | Some os => flat_map (inspect hello os) (items hello) = [(true,true,true)]
   | None => False end.
 Proof. vm_compute. reflexivity. Qed.
-Example skip_float : generic_capable CVoid [Arg Double (Const 0)] = false.
+Example double_site : match force_pieces (module_code_allocated double_caller) with
+  | Some os => flat_map (inspect double_caller os) (items double_caller) = [(true,true,true)]
+  | None => False end.
+Proof. vm_compute. reflexivity. Qed.
+Example skip_single : generic_capable CVoid [Arg Single (Const 0)] = false.
+Proof. reflexivity. Qed.
+Example take_double : generic_capable CVoid [Arg Double (Const 0)] = true.
+Proof. reflexivity. Qed.
+Example skip_double_result : generic_capable (CResult (TAtom "r") Double) [Arg L (Const 0)] = false.
 Proof. reflexivity. Qed.
 Example skip_marker : generic_capable CVoid (repeat (Arg L (Const 0)) 17) = false.
 Proof. reflexivity. Qed.
