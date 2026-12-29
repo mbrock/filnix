@@ -1292,6 +1292,12 @@ SelectTrace.v
 SelectCollect.v
 SelectPollFrame.v
 SelectStoreHelper.v
+SelectStoreState.v
+SelectStoreSlow.v
+SelectStoreMoves.v
+SelectStoreBarrier.v
+SelectStoreEnsure.v
+SelectStoreInterval.v
 SelectPollWindow.v
 SelectPollLinks.v
 SelectPollStep.v

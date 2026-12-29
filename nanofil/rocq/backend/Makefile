@@ -280,7 +280,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectSpanBounds SelectSpanEnd SelectSpanGuard SelectSpanBranch SelectSpanRun SelectSpan SelectFence \
   SelectPanic SelectUnreachable \
   SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
-  SelectCollect SelectPollFrame SelectStoreHelper SelectPollWindow SelectPollLinks SelectPollStep SelectPollDemand SelectPollRoots \
+  SelectCollect SelectPollFrame SelectStoreHelper SelectStoreState SelectStoreSlow SelectStoreMoves \
+  SelectStoreBarrier SelectStoreEnsure SelectStoreInterval SelectPollWindow SelectPollLinks SelectPollStep SelectPollDemand SelectPollRoots \
   SelectPollPath SelectPollRun \
   SelectShadow SelectShadowLine SelectShadowBranch SelectPointerRead SelectPointerWrite SelectPointerForm SelectPointerResult \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \
