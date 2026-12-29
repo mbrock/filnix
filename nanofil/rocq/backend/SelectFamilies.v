@@ -569,12 +569,13 @@ Proof.
     opened rc v0 u -> installs rt rc inner (fun v => origin_set rt f rc (call_machine inner) v /\ frame rc (call_machine inner) v /\
       homes (lo_place lo f) rc (call_machine inner) st v /\ installed_bits mode (lo_place lo f) (call_machine inner) st v) (transfers f pl rc) u).
   { intros u Placed Open. rewrite Seed,Pm. rewrite F in Stack.
-    refine (install_image rt rc inner f pl im world u rs v0 regs root mode F (eq_sym Machine) Pos Placed Pair Sent _
-      (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Image Saved OriginTest (origin_address x "c" X (or_introl eq_refl)) Params Shim Setup Open).
+    refine (install_image rt rc inner f pl im world u rs v0 regs root mode _ _ F (eq_sym Machine) Pos Placed Pair Sent _
+      (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Compute Saved OriginTest (origin_address x "c" X (or_introl eq_refl)) Params Setup Open).
     intros k InK. rewrite Machine. destruct (Stack k InK) as (Nonneg & Bound & Granted).
     split; [exact Nonneg|]. split; [exact Bound|]. intros p Inside. exact (proj1 (proj2 (Granted p Inside))). }
   destruct (prologue (functions:=SelectRuntime.function_lower w) md inner a ge i f pl rc b bs st cs fuel (start os x) (transfers f pl rc)
-    bound v0 world (installed_bits mode (lo_place lo f) (call_machine inner) st) Machine Stack Extent Room
+    bound v0 world (installed_bits mode (lo_place lo f) (call_machine inner) st) Machine (outer_inputs _ _ Stack) Extent
+    ltac:(unfold stack_slack; lia)
     Top Thread Mapping Place P R List Blocks eq_refl Pos Fits (proj1 Setup) Lines Moves)
     as (Label & _ & Steps). rewrite Lines in Steps.
   destruct (first_site os md i f pl rc b bs PublicItem List Blocks) as ([End Begin] & locs & rest & Insts & Empty & Site).

@@ -187,7 +187,7 @@ Proof.
       { destruct (Stack i Inp) as (Pos & Hi & _). unfold effective_address. cbn [address_base address_displacement].
         rewrite SP. fold (stack s). unfold Amd64AuditWorld.sp in Hi. rewrite <- Init in Hi. fold (stack s) in Hi.
         pose proof (get_reg_range S64 RSP s). fold (stack s) in H. rewrite wrap_small; lia. }
-      destruct (transfer_access c l w rc bound Init (caller_space _ _ Call) Size Stack u S64 _ Read Map
+      destruct (transfer_access c l w rc bound Init (caller_space _ _ Call) Size (outer_inputs _ _ Stack) u S64 _ Read Map
         ltac:(right; right; exists i; split; [exact Inp|split; [exact Addr|easy]])) as [Own Mapped].
       destruct (decoded_move a c lo l u (set_reg S64 r (read_at S64 (bytes u) (effective_address (mkAddress RSP d) u)) u)
         "mov" "q" args _ (or_introl eq_refl) D ltac:(intros p n req T; injection T as <- <- <-; exact Own)

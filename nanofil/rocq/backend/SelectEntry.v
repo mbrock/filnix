@@ -68,11 +68,11 @@ Local Ltac run w op :=
 
 Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|].
 
-(** The return address and saved frame pointer can use the sixteen
-    bytes below the limit. A nested call can exhaust the remaining
-    stack, so only the fallthrough path gets space for the frame. *)
+(** The caller leaves room for one more push after the argument
+    packet and return address. The callee can still exhaust the stack,
+    so only the fallthrough path gets space for the frame. *)
 Lemma checked_setup {functions : FileCall.table} rc w post tail pc pre : call_machine c = initial w ->
-  depth rc + 8 <= sp w -> limit (initial w) - 8 <= sp w ->
+  depth rc + 8 <= sp w -> limit (initial w) - stack_slack + 8 <= sp w ->
   sp w + 8 <= size_modulus S64 -> thread w + 24 <= size_modulus S64 ->
   backing (limit (initial w) - stack_slack) w -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   same_base (initial w) pre ->
@@ -81,7 +81,7 @@ Lemma checked_setup {functions : FileCall.table} rc w post tail pc pre : call_ma
   fragment (FileCall.result functions) a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l pre.
 Proof.
   intros Initial Range Room High Top [_ [Apart Map]] Positive Fits (Bytes & M & SP & BP & DI) Rest.
-  unfold stack_slack in Apart,Map.
+  unfold stack_slack in Apart,Map,Room.
   assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
   unfold Amd64EmitSetup.setup_lines,ins,ins0. cbn [app]. fold (depth rc).
   run w Push. stay. simplify w.
@@ -116,7 +116,7 @@ Lemma setup {functions : FileCall.table} rc bounds w post tail pc pre : call_mac
 Proof.
   intros Initial (Layout & _ & Room & Map) Size Positive Fits Base Rest.
   pose proof (call_extent _ _ Layout). eapply checked_setup; try eassumption;
-    [lia|lia|exact (call_top _ _ Layout)|exact (call_thread_top _ _ Layout)|auto].
+    [lia|unfold stack_slack; lia|exact (call_top _ _ Layout)|exact (call_thread_top _ _ Layout)|auto].
 Qed.
 End Entry.
 
@@ -178,6 +178,19 @@ Definition frame_space T bound w := placed_call T bound w /\
 Lemma caller_space {T} bound w : caller_for T (fun _ _ => True) bound w -> frame_space T bound w.
 Proof. intros (Layout & _ & Space). now split. Qed.
 
+(** The callee must be able to read the arguments that did not fit
+    in registers. Each word occupies eight mapped bytes outside the
+    callee's frame and the thread record. *)
+Definition entry_inputs f s := forall i, In (LocStack i) (inputs f) ->
+  let p := stack s + 8 + 8*i in 0 <= i /\ p+8 <= size_modulus S64 /\
+  forall x, p <= x < p+8 -> mapped s x = true /\ ~ reserved s x.
+
+Lemma outer_inputs f w : stack_inputs f w -> entry_inputs f (initial w).
+Proof.
+  intros All i At. destruct (All i At) as (Lo & Hi & Read).
+  split; [exact Lo|]. split; [exact Hi|]. intros x Inside. now destruct (Read x Inside) as [? [? _]].
+Qed.
+
 Section Transfers.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig)
   (w : world) (rc : rctx) (bound : call_bounds).
@@ -186,7 +199,7 @@ Hypothesis Initial : s = initial w.
 Context {table : FileCall.table}.
 Hypothesis Call : frame_space table bound w.
 Hypothesis Size : stack_depth bound = depth rc + 8 + 16.
-Hypothesis Inputs : stack_inputs (call_function c) w.
+Hypothesis Inputs : entry_inputs (call_function c) (initial w).
 
 Lemma transfer_access u z p r : mapped u = mapped s ->
   (match r with Read => readable rc c p (operand_size z) | Write => z = S64 /\ writable rc s p end) ->
@@ -204,7 +217,7 @@ Proof.
       unfold operand_size in N. lia.
     + split; [right; right; left; split; [reflexivity|exists i; split; [exact Inp|lia]]|].
       apply all_mapped_spec. intros j R. destruct (Inputs i Inp) as (_ & _ & Word).
-      apply Word. unfold operand_size in N. lia.
+      apply Word. unfold operand_size in N. unfold stack,sp. lia.
   - destruct Allowed as [-> [H| ->]]; change (operand_size S64) with 8;
       split; [left; intuition lia| |right; left; intuition lia|]; apply all_mapped_spec; intros i R;
       change (0 <= i < 8) in R; apply Back; lia.
@@ -307,8 +320,8 @@ Theorem prologue {functions : FileCall.table} md c {rt outputs} (a : addresses r
     st cs fuel pc tail bound pre w (installed : machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let l := entry_state f st b cs (call_memory c) fuel in
-  s = initial w -> stack_inputs (call_function c) w ->
-  depth rc + 8 <= sp w -> limit (initial w) - 8 <= sp w ->
+  s = initial w -> entry_inputs (call_function c) (initial w) ->
+  depth rc + 8 <= sp w -> limit (initial w) - stack_slack + 8 <= sp w ->
   sp w + 8 <= size_modulus S64 -> thread w + 24 <= size_modulus S64 ->
   backing (limit (initial w) - stack_slack) w ->
   (limit (initial w) < sp w - 8 - depth rc -> placed_call functions bound w) ->

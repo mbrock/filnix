@@ -46,7 +46,7 @@ Proof.
     assert (Map : mapped u = mapped (call_machine c)) by (rewrite Initial; exact (opened_map _ _ _ Open)).
     assert (Slot : writable SelectGate.rc (call_machine c) (effective_address addr u)).
     { rewrite Initial, Addr. left. change (sp w - 8 - 32 <= sp w - 16 /\ sp w - 16 + 8 <= sp w). lia. }
-    destruct (transfer_access c l w SelectGate.rc (CallBounds 56 []) Initial (caller_space _ _ Call) eq_refl Inputs u S64 _ Write
+    destruct (transfer_access c l w SelectGate.rc (CallBounds 56 []) Initial (caller_space _ _ Call) eq_refl (outer_inputs _ _ Inputs) u S64 _ Write
       Map (conj eq_refl Slot)) as [Own Safe].
     destruct (decoded_move a c lo l u (set_bytes (write_at S64 (bytes u) (effective_address addr u)
       (get_reg S64 RDI u)) u) "mov" "q" [reg "rdi";mem (-8) "rbp"] (IStore S64 RDI addr)

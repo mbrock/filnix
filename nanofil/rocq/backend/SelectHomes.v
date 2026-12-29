@@ -359,27 +359,28 @@ Proof.
     split; [lia|]. exists d. split; [exact Slot|exact (proj1 (saved_slot_spec _ _ _ _ T))].
 Qed.
 
-Theorem install_image {table} rt rc c f pl im w u rs pre roots root R : call_function c = f -> initial w = call_machine c ->
+Theorem install_image {table} rt rc c f pl im w u rs pre roots root R src checked : call_function c = f -> initial w = call_machine c ->
   0 <= depth rc -> placed_call table (CallBounds (depth rc + 8 + 16) roots) w ->
-  paired w root (args_of f) (bindings f (call_arguments c)) ->
-  delivers rt c (bounds (from_plan pl (rc_cx rc))) root R ->
+  paired w root src (bindings f (call_arguments c)) ->
+  delivers rt c checked root R ->
   (forall i, In (LocStack i) (inputs f) -> let p := stack (call_machine c) + 8 + 8*i in
     0 <= i /\ p+8 <= size_modulus S64 /\ forall x, p <= x < p+8 -> ~ reserved (call_machine c) x) ->
   (forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
-  free_homes rc (allocated_placement f pl rc) = true -> final_image f pl rc = Some im ->
+  free_homes rc (allocated_placement f pl rc) = true ->
+  compute rc f (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc) = Some im ->
   saved_image rc im = true -> origin_image f rc im = true ->
   (exists p, symbol_address rt (origin_label (cx_name (rc_cx rc)) "c"%string) = Some p /\ 0 <= p < size_modulus S64) ->
-  parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true ->
-  shim_regs f Original (shim f pl rc) = Some rs -> before_setup rt c rs pre -> opened rc pre u ->
-  let st := seed rt c im (allocated_placement f pl rc) (args_of f) (bindings f (call_arguments c)) in
+  parameters im (allocated_placement f pl rc) src (root_registers checked) = true ->
+  before_setup rt c rs pre -> opened rc pre u ->
+  let st := seed rt c im (allocated_placement f pl rc) src (bindings f (call_arguments c)) in
   installs rt rc c (fun v => origin_set rt f rc (call_machine c) v /\ frame rc (call_machine c) v /\
     homes (allocated_placement f pl rc) rc (call_machine c) st v /\
     installed_bits R (allocated_placement f pl rc) (call_machine c) st v) (transfers f pl rc) u.
 Proof.
-  intros Fn Init Pos Well Args Sent Stack Names Free Run Saved OriginTest (p & Symbol & Bound) Params Shim Before Open st.
+  intros Fn Init Pos Well Args Sent Stack Names Free Run Saved OriginTest (p & Symbol & Bound) Params Before Open st.
   pose proof (image_range rc c w roots Init Well) as Range.
   rewrite <- Fn in Stack. refine (compute_correct rt rc c Pos Range Stack _ _ (start_image rs) im u _ Names _ _ _).
-  - rewrite Fn. unfold final_image in Run. now rewrite Shim in Run.
+  - now rewrite Fn.
   - eapply opened_agrees; eassumption.
   - intros v A. split; [|split].
     + intro Framed. unfold origin_image,slot_test in OriginTest. rewrite Framed in OriginTest.
@@ -391,7 +392,7 @@ Proof.
       replace (stack (call_machine c) - 8 - cx_base (rc_cx rc) + 8) with
         (stack (call_machine c) - 8 - (cx_base (rc_cx rc) - 8)) by lia. now rewrite Eq.
     + destruct Range as (Low & High & _ & Sep). exact (proj2 (saved_correct rt rc c im Saved Low High Sep) v A).
-    + apply (seed_homes rt c im _ _ _ _ (bounds (from_plan pl (rc_cx rc))) Init
+    + apply (seed_homes rt c im _ _ _ _ checked Init
         root Args Params R Sent rc v A).
       intros n k h Member Occ. pose proof (free_at _ _ _ _ _ Free Member Occ) as T.
       destruct h; [| |exact I]; cbn [free_home] in T; [destruct k; discriminate || auto|].
