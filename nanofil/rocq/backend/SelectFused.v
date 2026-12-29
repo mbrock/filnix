@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   LocatedTyped LocatedNeed Gimso SelectRep SelectFile SelectCompare SelectJump SelectFragment
   SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
   SelectBranch Amd64Compiled.
-From Backend Require LocatedLive LocatedCuts.
+From Backend Require LocatedLive LocatedCuts SelectExternal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -222,22 +222,30 @@ Proof.
   intros b gs A. exact (compare_suffix _ _ _ _ _ _ _ _ _ _ A Jump).
 Qed.
 
-(** The conditional jump follows the comparison inside one window.
-    Neither the jump nor the moves may introduce a return address.
-    The last move can fall through the next block's label. *)
-Definition no_calls x := forallb (fun l => match helper_form l with
-  | Ins "call" None [OPlt (LSym _)] => false | _ => true end) (emitted x).
+(** A [[poll]] can call the runtime between a comparison and its
+    destination. The runtime returns inside the same machine step,
+    so the next line does not start a new proof. *)
+Definition allowed_calls allow x := forallb (fun l => match helper_form l with
+  | Ins "call" None [OPlt (LSym name)] => allow name | _ => true end) (emitted x).
 
-Lemma no_returns os md x : no_calls x = true -> resumes os md x = [].
+Definition no_calls := allowed_calls (fun _ => false).
+Definition runtime_only := allowed_calls SelectExternal.runtime_name.
+
+Lemma external_returns os md x allow : (forall name, allow name = true -> label_pc (output_lines os) name = None) ->
+  allowed_calls allow x = true -> resumes os md x = [].
 Proof.
-  intros Check.
+  intros External Check.
   destruct (resumes os md x) as [|j rest] eqn:Eq; [reflexivity|].
   assert (Member : In j (resumes os md x)) by (rewrite Eq; now left).
-  apply numbered_in in Member as (i & l & At & Hit). unfold no_calls in Check.
+  apply numbered_in in Member as (i & l & At & Hit). unfold allowed_calls in Check.
   apply forallb_forall with (x:=l) in Check; [|now apply nth_error_In in At].
   unfold plan_call,local_call in Hit. destruct (helper_form l) as [| |op [suf|] args|]; try contradiction.
   all: repeat match type of Check with context [match ?v with _ => _ end] => is_var v; destruct v; try discriminate; try contradiction end.
+  rewrite (External _ Check) in Hit. contradiction.
 Qed.
+
+Lemma no_returns os md x : no_calls x = true -> resumes os md x = [].
+Proof. apply external_returns. discriminate. Qed.
 
 Lemma branch_window os md x n eb b gs prefix cc suffix t f :
   let next := following (lowered x) n in let rc := context x in
@@ -246,7 +254,7 @@ Lemma branch_window os md x n eb b gs prefix cc suffix t f :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> listing os (index x) (fn x) (lowered x) rc -> action x = Terminator n eb ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
-  no_calls x = true -> emitted x = prefix ++ lines -> prefix <> [] -> cond_code cc = Some suffix ->
+  runtime_only x = true -> emitted x = prefix ++ lines -> prefix <> [] -> cond_code cc = Some suffix ->
   cuts os md pc = false /\ (forall j, (pc < j < stop)%nat -> cuts os md j = false) /\
   forall target j, label_pc (output_lines os) (edge_name rc target) = Some j -> to_next target next = true ->
     cuts os md stop = false /\ nth_error (output_lines os) stop = Some (label (edge_name rc target)) /\ j = S stop.
@@ -258,7 +266,7 @@ Proof.
   { assert (Neg : exists s, cond_code (negated cc) = Some s) by (destruct cc; try discriminate; eexists; reflexivity).
     destruct Neg as [s Neg]. unfold stop,lines,rselected_branch,jump_if. rewrite Cond,Neg.
     destruct (redge_moves _ _ _ _), (redge_moves _ _ _ _), (to_next t next); cbn [andb app List.length]; lia. }
-  pose proof (no_returns os md x Check) as No.
+  pose proof (external_returns os md x _ (fun name => SelectExternal.runtime_external md os name Built) Check) as No.
   assert (Open : forall j, (start os x < j < stop)%nat -> cuts os md j = false).
   { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
     unfold window. rewrite No,Nat.sub_diag. now rewrite End in Range. }

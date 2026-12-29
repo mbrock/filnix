@@ -18,6 +18,42 @@ Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : na
 Hypothesis Unique : unique_labels (output_lines os) = true.
 Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
 
+(** The conditional jump selects one arm before the [[poll]] starts.
+    A jump at the end of that arm skips the other arm. If the target
+    follows immediately, the machine crosses its label instead. *)
+Lemma arm_window rc p tag l j d c inv base stop pc skip :
+  let cx := rc_cx rc in let lines := rpollcheck cx p tag in
+  let name := block_label cx l in let last := pc + List.length lines in
+  let run := segment FileCall.owned FileCall.result a hs ge (layout_of md) (cuts os md) inv c in
+  slot cx KThread = Some d -> label_pc (output_lines os) name = Some j ->
+  (forall k, base < k < stop -> cuts os md k = false) -> base < pc ->
+  (skip = true -> cuts os md stop = false /\ nth_error (output_lines os) stop = Some (label name) /\ j = S stop) ->
+  placed_at (output_lines os) pc (lines ++ if skip then [] else [ins0 "jmp"%string [sym name]]) ->
+  (if skip then last = stop else last < stop) ->
+  placed_at (output_lines os) pc lines /\
+  (forall k, pc < k < last -> cuts os md k = false) /\
+  label_pc (output_lines os) (local_label cx p tag "poll"%string) = Some last /\
+  forall curr next v, lreachable ge (layout_of md) curr next -> run (cuts os md j) next j v ->
+    run (cuts os md last) curr last v.
+Proof.
+  intros cx lines name last run Slot Label Inside Begin Fall Here Range.
+  destruct (placed_split _ _ _ _ Here) as [Placed Tail].
+  assert (Length : List.length lines = 8).
+  { unfold lines,rpollcheck,slot_load,with_slot. rewrite Slot. reflexivity. }
+  split; [exact Placed|]. split; [intros; apply Inside; destruct skip; lia|]. split.
+  - unfold last. rewrite Length,Nat.add_succ_r. apply local_target; [exact Unique|].
+    apply Placed. unfold lines,rpollcheck,slot_load,with_slot. rewrite Slot. reflexivity.
+  - intros curr next v Path Done. destruct skip.
+    + destruct (Fall eq_refl) as (Open & At & ->). rewrite Range,Open. eapply cross_label; eassumption.
+    + rewrite (Inside last ltac:(unfold last in *; lia)).
+      destruct (placed_cons _ _ _ _ Tail) as [At _]. eapply line_rule; [exact At| |].
+      * exists (Basic (Amd64AuditDecode.Jump None name)). split; [reflexivity|].
+        intros addr size need Touch. rewrite file_attempted_basic in Touch. discriminate.
+      * intro h. assert (Step : file_step a h last (ins0 "jmp"%string [sym name]) v = Some (Go j,v)).
+        { change (option_map (fun k => (Go k,v)) (label_pc (output_lines os) name) = Some (Go j,v)). now rewrite Label. }
+        unfold ins0 in Step. rewrite Step. now exists next.
+Qed.
+
 Lemma poll_window x n eb b gs l j d c inv :
   let cx := rc_cx (context x) in let lines := rpollcheck cx (eb_label eb) "j"%string in
   let stop := start os x + List.length lines in

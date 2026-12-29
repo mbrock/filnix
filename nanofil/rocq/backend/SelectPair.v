@@ -278,7 +278,7 @@ Lemma pair_window os md x n eb b gs q k o args cc half y t f suffix op src :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> listing os (index x) (fn x) (lowered x) rc -> action x = Terminator n eb ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
-  no_calls x = true -> eb_jump eb = EJumpLetCmp q k o args cc (int_class half) y t f ->
+  runtime_only x = true -> eb_jump eb = EJumpLetCmp q k o args cc (int_class half) y t f ->
   cond_code cc = Some suffix -> rhs rc half y = Some (op,src) ->
   emitted x = prefix ++ compare_lines rc half q y None ++ lines /\
   (forall j, (start os x < j <= pc)%nat -> cuts os md j = false) /\
@@ -299,13 +299,13 @@ Proof.
   rewrite Len,Nat.add_succ_r in Window. split; [|exact (proj2 Window)].
   intros j Range. destruct (Nat.eq_dec j pc) as [->|N]; [exact (proj1 Window)|].
   apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
-  unfold window. rewrite (no_returns _ _ _ Calls),Nat.sub_diag. cbn [find skipn].
+  unfold window. rewrite (external_returns os md x _ (fun name => SelectExternal.runtime_external md os name Built) Calls),Nat.sub_diag. cbn [find skipn].
   rewrite Code,length_app,Len. unfold pc in *. lia.
 Qed.
 
-(** The two result names survive only in the located store. We check
-    their homes separately because the first result may be wider
-    than the comparison that consumes it. *)
+(** The processor can compute a 64-bit result and compare only its
+    low 32 bits. We check each width separately, even though neither
+    result needs a register after the jump. *)
 Definition pair_ok pm rc q k o args half y :=
   SelectHomes.same_home (pm_home pm q) (HGhost q false) && declares pm q k &&
   prefix_ok pm rc k o args && source_ok pm rc half y.
@@ -360,7 +360,7 @@ Definition accepts_pair x n eb q k o args cc half y t f :=
   let pm := allocated_placement (fn x) (lowered x) (context x) in
   match cond_code cc,rhs (context x) half y with
   | Some _,Some _ => hidden_result pm (fn_blocks (fn x)) n && pair_ok pm (context x) q k o args half y &&
-      edge x eb t "t" && edge x eb f "f" && no_calls x
+      edge x eb t "t" && edge x eb f "f" && runtime_only x
   | _,_ => false end.
 
 Definition fam_pair x := match action x with

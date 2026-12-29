@@ -14,15 +14,16 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Definition accepts_edge x p l tag :=
+  let rc := context x in let pm := allocated_placement (fn x) (lowered x) rc in
+  match find_block l (fn_blocks (fn x)), redge_moves rc p (To l) tag with
+  | Some b, [] => polls_into (fn x) p l && forallb (SelectPhi.coalesced pm p) (b_phis b) &&
+      SelectPollFrame.check pm rc
+  | _,_ => false end.
+
 Definition accepts x := match action x with
   | Terminator _ eb => match eb_jump eb with
-    | EJumpPlain (PJump (JGoto (Poll l))) =>
-      let p := eb_label eb in let rc := context x in
-      let pm := allocated_placement (fn x) (lowered x) rc in
-      match find_block l (fn_blocks (fn x)), redge_moves rc p (To l) "j" with
-      | Some b, [] => polls_into (fn x) p l && forallb (SelectPhi.coalesced pm p) (b_phis b) &&
-          SelectPollFrame.check pm rc
-      | _,_ => false end
+    | EJumpPlain (PJump (JGoto (Poll l))) => accepts_edge x (eb_label eb) l "j"
     | _ => false end
   | _ => false end.
 

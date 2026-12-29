@@ -17,7 +17,7 @@ From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall S
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
-From Backend Require SelectPollStep SelectPollRun SelectRetained.
+From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained.
 From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require LocatedRestrictions LocatedReuse.
@@ -233,13 +233,13 @@ Definition checked_edge x eb t tag := simple_edge x eb t tag || match t with
         SelectPhi.complete pm rc p (b_phis b) &&
         SelectGoto.checked_moves (SelectPhi.moves_for pm rc p (b_phis b)) (redge_moves rc p t tag)
     | None => false end
-  | _ => false end.
+  | Poll dst => SelectPollStep.accepts_edge x (eb_label eb) dst tag end.
 
 Definition fused_ok x n eb cc half q y t f :=
   match EmitOps.cond_code cc, nm_find q (rc_reg (context x)), SelectCompare.rhs (context x) half y with
   | Some _,Some _,Some _ => let k := SelectCompare.int_class half in
       SelectFused.hidden_result (placement_of x) (fn_blocks (fn x)) n && integer_source x k (Tmp q) &&
-      integer_source x k y && checked_edge x eb t "t" && checked_edge x eb f "f" && SelectFused.no_calls x
+      integer_source x k y && checked_edge x eb t "t" && checked_edge x eb f "f" && SelectFused.runtime_only x
   | _,_,_ => false end.
 
 Definition fam_fused x := match action x with
@@ -1425,7 +1425,7 @@ Qed.
 (** A direct arm uses the original store. A scheduled arm first
     changes the homes of its phi results. Both arms hand control to
     the first instruction after the target label. *)
-Lemma checked_arm x eb t tag base stop next c s0 curr pc u :
+Lemma checked_arm (Honest : SelectRuntime.honest w rt) x eb t tag base stop next c s0 curr pc u :
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) -> checked_edge x eb t tag = true ->
   rel c curr pc u -> active_frame w md os a c s0 curr u -> (forall j, (base < j < stop)%nat -> cuts os md j = false) ->
   (forall j, label_pc (output_lines os) (edge_name (context x) t) = Some j -> to_next t next = true ->
@@ -1471,7 +1471,32 @@ Proof.
         { change (option_map (fun dst => (Go dst,v)) (label_pc (output_lines os) (edge_name (context x) t)) = Some (Go j,v)).
           now rewrite Label. }
         unfold ins0 in GoTo. rewrite GoTo. now exists out.
-  - destruct t as [dst|]; [|discriminate]. destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
+  - destruct t as [dst|dst].
+    2: { pose proof Moves as Check. unfold SelectPollStep.accepts_edge in Check.
+      destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
+      destruct (redge_moves _ _ _ _) eqn:Empty; [|discriminate].
+      destruct (SelectPhi.target_site os md Unique x dst target X Listed Found) as (j & _ & _ & Label & _).
+      exists j. split; [exact Label|]. intros st locals cs m fuel v entry Neg Objects Local Bytes0 Point State Effect.
+      assert (Code : redge_moves (context x) (eb_label eb) (Poll dst) tag = rpollcheck (rc_cx (context x)) (eb_label eb) tag).
+      { unfold redge_moves in *. cbn [edge_label] in *. rewrite app_nil_r in Empty. now rewrite Empty. }
+      rewrite Code. split; [exact Label|]. split.
+      { unfold rpollcheck,slot_load,with_slot. destruct (slot _ _); discriminate. }
+      intros k skip Begin Taken Here Bound Machine. exists entry. split; [apply rt_refl|].
+      assert (Positive : (0 < List.length (rpollcheck (rc_cx (context x)) (eb_label eb) tag))%nat).
+      { unfold rpollcheck. rewrite length_app. cbn [List.length app]. lia. }
+      rewrite (Inside k ltac:(destruct skip; lia)).
+      refine (SelectPollRun.poll_run w md os a ge hs x c s0 v k (eb_label eb) tag dst st locals cs
+        (Enter dst (Some (eb_label eb))) m fuel Program Honest Built Unique X Listed Moves _ (fun which => origin_address x which X)
+        Neg Objects ltac:(discriminate) (rt_refl _ _ _) Ready Outside Origin (Reached entry (local_run _ _ _ _ _ Local)) Machine _
+        (keep_frame _ _ _ _ _ _ _ _ _ _ Ready CurrentFrame State Effect) _).
+      - intros dstpc d _ Slot Target. exact (SelectPollWindow.arm_window os md a ge hs Unique (context x) (eb_label eb) tag dst
+          dstpc d c _ base stop k skip Slot Target Inside Begin (fun E => Fall _ Target (Taken E)) Here Bound).
+      - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
+      - eapply private_roots; [exact Ready|exact CurrentFrame|exact State|exact Roots|exact Effect|exact Point|discriminate|].
+        intros K ro Meta Old. eapply local_demands with (results:=[]) (u:=u); [exact Valid|exact SimpleModule|exact ReadsKept|exact Environment|
+          exact Ready|exact (path _ _ _ _ _ _ _ _ _ Inv)|exact Local|now apply fixed_slots|
+          exact (here _ _ _ _ _ _ _ _ CurrentFrame)|exact State|exact Meta|exact (proj1 Effect)|exact Old]. }
+    destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
     apply andb_true_iff in Moves as [Complete Check].
     destruct (SelectPhi.target_site os md Unique x dst target X Listed Found)
       as (j & locs & rest & Label & [Boundary StartItem] & Insts & Skip & Next).
@@ -1516,7 +1541,7 @@ Qed.
 (** The comparison reads both operands before the edge can overwrite
     either register. The chosen arm receives the ghost result together
     with the unchanged physical homes. *)
-Theorem fused_run : run_family w md os a ge hs fam_fused.
+Theorem fused_run (Honest : SelectRuntime.honest w rt) : run_family w md os a ge hs fam_fused.
 Proof.
   intros x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & Fn & Listed & _).
   destruct (fused_form _ Ok) as (n & eb & cc & half & q & y & t & f & Act & Jump & Check).
@@ -1560,8 +1585,8 @@ Proof.
     pose proof (SelectFused.branch_window os md x n eb b gs prefix cc suffix t f Built Unique X Listed Act E Aligned Calls Code
       ltac:(intro Nil; rewrite Nil in Len; discriminate) Cond) as Window.
     rewrite Len,Nat.add_1_r in Window. destruct Window as (Open & Inside & Fall).
-    destruct (checked_arm x eb t "t" _ _ _ _ _ _ _ _ X Listed Yes Inv CurrentFrame Inside (Fall t)) as (jt & T & TrueArm).
-    destruct (checked_arm x eb f "f" _ _ _ _ _ _ _ _ X Listed No Inv CurrentFrame Inside (Fall f)) as (jf & F & FalseArm).
+    destruct (checked_arm Honest x eb t "t" _ _ _ _ _ _ _ _ X Listed Yes Inv CurrentFrame Inside (Fall t)) as (jt & T & TrueArm).
+    destruct (checked_arm Honest x eb f "f" _ _ _ _ _ _ _ _ X Listed No Inv CurrentFrame Inside (Fall f)) as (jf & F & FalseArm).
     destruct State as (pl & rc & P & C & Body).
     change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P. rewrite Plan in P. injection P as <-.
     change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some rc) in C. rewrite Context in C. injection C as <-.
@@ -1580,7 +1605,7 @@ Qed.
 (** The processor can test a pointer or a masked number without saving
     either intermediate result. We show that the IR can record both
     results without overwriting a value that the chosen branch needs. *)
-Theorem pair_run : run_family w md os a ge hs (SelectPair.fam_pair checked_edge).
+Theorem pair_run (Honest : SelectRuntime.honest w rt) : run_family w md os a ge hs (SelectPair.fam_pair checked_edge).
 Proof.
   intros x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & Fn & Listed & _).
   destruct (SelectPair.pair_form _ _ Ok) as (n & eb & q & k & o & args & cc & half & y & t & f & Act & Jump & Check).
@@ -1601,8 +1626,8 @@ Proof.
     { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Context. }
     destruct (SelectPair.pair_window os md x n eb b gs q k o args cc half y t f suffix op src
       Built Unique X Listed Act E Aligned Calls Jump Cond Right) as (Code & Open & Inside & Fall).
-    destruct (checked_arm x eb t "t" _ _ _ _ _ _ _ _ X Listed Yes Inv CurrentFrame Inside (Fall t)) as (jt & T & TrueArm).
-    destruct (checked_arm x eb f "f" _ _ _ _ _ _ _ _ X Listed No Inv CurrentFrame Inside (Fall f)) as (jf & F & FalseArm).
+    destruct (checked_arm Honest x eb t "t" _ _ _ _ _ _ _ _ X Listed Yes Inv CurrentFrame Inside (Fall t)) as (jt & T & TrueArm).
+    destruct (checked_arm Honest x eb f "f" _ _ _ _ _ _ _ _ X Listed No Inv CurrentFrame Inside (Fall f)) as (jf & F & FalseArm).
     destruct (here _ _ _ _ _ _ _ _ CurrentFrame) as (pl & rc & P & C & Body).
     change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in P. rewrite Plan in P. injection P as <-.
     change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some rc) in C. rewrite Context in C. injection C as <-.
@@ -1821,21 +1846,12 @@ Proof.
   match type of Jump with context [PJump ?j] => destruct j as [[|dst]| | | | |] end; try discriminate.
   destruct (jump_start x c l pc u n eb (JGoto (Poll dst)) Act Jump I Site Inv)
     as (s & st & locals & cs & xs & m & fuel & b & gs & -> & -> & Neg & Locals & State & Empty & E & Aligned & Here).
-  destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Callers).
   destruct Inv as [Ready Outside Origin Path Map _ Roots Program].
-  destruct Roots as (K & ro & arrays & Retained & Active & Parents & Lock).
-  pose proof (SelectRetained.waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Callers Parents) as Wait.
-  refine (SelectPollRun.poll_run w md os a ge hs x c s u n eb b gs dst st locals cs xs m fuel ls K ro arrays
-    Valid Plain Reads Env Honest Built Unique X Listed Act Jump E Aligned Here Ok (fun which => origin_address x which X)
-    Neg Locals Empty Ready Outside Path Machine Map State Chain Callers Retained Active Wait _).
-  intros next j v small Target Reach Back Control StartItem Resume Later Kept Current Older Same.
-  apply leaf. split; [exact Target|]. constructor; try assumption.
-  - apply running; [exact Control|now exists s|exact StartItem].
-  - exists small,ro,arrays. split; [exact Kept|]. split.
-    + unfold SelectRetained.active_demands. destruct (lf_at (lc_frame next)) as [|label pred|] eqn:Point; try exact Current.
-      exfalso. exact (proj2 (proj2 (proj2 Control)) label pred Point).
-    + split; [|now rewrite Same]. apply (proj2 (in_body w md c next v small ro (fun b => proj2 (proj2 (proj2 Control)) b None))).
-      exact (SelectRetained.waiting_intro _ _ _ _ _ _ _ _ _ Later (here _ _ _ _ _ _ _ _ Resume) Older).
+  refine (SelectPollRun.poll_run w md os a ge hs x c s u (start os x) (eb_label eb) "j" dst st locals cs
+    (Exec (eb_label eb) xs (JGoto (Poll dst))) m fuel Program Honest Built Unique X Listed Check _
+    (fun which => origin_address x which X) Neg Locals ltac:(discriminate)
+    (SelectPollPath.jump_path _ _ _ _ _ _ _ _ _ _ _ Empty) Ready Outside Origin Path Machine Map State Roots).
+  intros j d. exact (SelectPollWindow.poll_window os md a ge hs Unique Built x n eb b gs dst j d c _ X Listed Act Jump E Aligned Here).
 Qed.
 
 (** The same item names the call and the result move. At the call
@@ -1992,8 +2008,8 @@ Proof.
     + exact (SelectRestore.run_restore w md os a ge hs Valid Plain Keep Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectFence.run_fence w md os a ge hs Built x c l pc u H Site Cut Machine Inv).
     + exact (SelectUnreachable.run_unreachable w md os a ge hs Built Unique x c l pc u H Site Cut Machine Inv).
-    + exact (fused_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
-    + exact (pair_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
+    + exact (fused_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
+    + exact (pair_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (SelectLoad.load_run w md os a ge hs Reuse Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectPointerLoad.pointer_load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectStore.store_run w md os a ge hs Reuse Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
@@ -2183,6 +2199,16 @@ Proof.
   - exact (proj2 hold_covered).
   - exists hold_output. vm_compute. now repeat split.
 Qed.
+
+(** Both arms can call the collector. The false arm starts at a local
+    label after the true arm's jump, and each arm has its own label
+    for the path that skips the call. *)
+Example two_polls : let file := [IFunc ir_fn{ "export" "both"(W %"x") -> RVoid {
+  @"start": %"bit" : W = (Cmp Eq W) %"x", #5 => br %"bit" ? poll "yes" : poll "no";
+  @"yes": => ret void;
+  @"no": => ret void
+} }] in validated file /\ existsb fam_fused (items file) = true /\ all_in_family family file = true.
+Proof. vm_compute. now repeat split. Qed.
 
 (** The incoming parameter already occupies the result register.
     Neither the jump nor the binding emits an instruction. *)
