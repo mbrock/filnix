@@ -1461,6 +1461,19 @@ index 293f194..adaefbb 100644
      memset(__ftl_flocks, 0, sizeof __ftl_flocks);
      if (__ftl_threaded)
        for (int i = 0; i < 256; i++) __ftl_files[i].wmu = 0;
+diff --git a/src/rt/runtime/string.c b/src/rt/runtime/string.c
+--- a/src/rt/runtime/string.c
++++ b/src/rt/runtime/string.c
+@@ -7,6 +7,9 @@
+ }
+ int __builtin_is_constant_evaluated(void);
+ static inline long __ftl_str_usable_for(char* p, long c) {
++  // Threaded checked formatters allocate through libc. Only FTLC's own
++  // allocator provides rounded size classes and a header before the data.
++  if (__builtin_ftl_threads_used()) return c;
+   return c <= 1024 && !__builtin_is_constant_evaluated() ? (c + 15) & ~15L : __ftl_str_usable(p);
+ }
+ long __ftl_um_str_usable_for(char* p, long c) {
 diff --git a/src/unity.cpp b/src/unity.cpp
 index d5d56aa..c574423 100644
 --- a/src/unity.cpp
