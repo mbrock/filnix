@@ -1293,6 +1293,7 @@ SelectConstPhi.v
 SelectRoutes.v
 SelectShadow.v
 SelectAuxSlot.v
+SelectClearForm.v
 SelectPairWrite.v
 SelectShadowWrite.v
 SelectClearShadow.v
