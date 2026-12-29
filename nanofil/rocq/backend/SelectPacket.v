@@ -17,6 +17,8 @@ Fixpoint unpack (ws : list Plan.word) : option (list arg) := match ws with
   | [] => Some []
   | Wf W (SrcVal W src)::rest => option_map (cons (Arg W src)) (unpack rest)
   | Wf L (SrcVal L src)::rest => option_map (cons (Arg L src)) (unpack rest)
+  | Wf Single (SrcVal Single src)::rest => option_map (cons (Arg Single src)) (unpack rest)
+  | Wf Double (SrcVal Double src)::rest => option_map (cons (Arg Double src)) (unpack rest)
   | Wf L (SrcAddr src)::Wf L (SrcLower low)::rest =>
       if Validate.value_eqb src low then option_map (cons (Arg P src)) (unpack rest) else None
   | _ => None end.

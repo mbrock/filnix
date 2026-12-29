@@ -9,7 +9,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditWorld Amd64AuditInterface
   Amd64StaticUsesLines Amd64AllocatedHome Located LocatedAllocation Gimso SelectRep
   SelectFile SelectFragment SelectStack SelectMoves SelectEntry SelectReturn SelectCall
-  SelectInstall SelectHomes SelectPacket SelectWire SelectReservation SelectOutgoing SelectTransmit.
+  SelectInstall SelectHomes SelectPacket SelectWire SelectReservation SelectOutgoing SelectTransmit
+  SelectMixed SelectMixedLoad SelectMixedWire SelectMixedCaller SelectSpanGuard.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -47,47 +48,26 @@ Lemma import_depth args child spec :
   0 <= limit child - stack_slack -> stack_depth (bounds spec) <= stack child + 16.
 Proof. lia. Qed.
 
-Lemma import_inputs rc s u e R args xs zs f : packed rc s u e R args xs zs ->
+Lemma import_inputs rc s u e R args xs zs f : mixed rc s u e R args xs zs ->
   map fst (fn_params f) = map arg_class args ->
   0 <= import_pop args /\ forall i, In (LocStack i) (inputs f) -> 0 <= i /\ 8*i + 8 <= import_pop args.
 Proof.
   intros Given Params. unfold import_pop,inputs,typed_locations.
-  rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params).
-  assert (Types : Forall (fun w => float_class (word_class w) = false) (Abi.fast_args args)).
-  { clear Params. induction Given; [constructor|destruct half|]; unfold Abi.fast_args in *;
-      cbn; repeat constructor; assumption. }
-  exact (proj2 (proj2 (reservation_size _ Types))).
+  rewrite (mixed_classes _ _ _ _ _ _ _ _ _ Given Params).
+  exact (proj2 (proj2 (proj2 (wire_layout (Abi.fast_args args))))).
 Qed.
 
 (** Both sides bind arguments in order. If a name occurs twice, the
     last binding wins on both sides. The caller therefore needs only
     the classes of the parameters in the other file. *)
-Lemma import_received rc s u e R args xs zs f w : packed rc s u e R args xs zs ->
+Lemma import_received rc s u e R args xs zs f w : mixed rc s u e R args xs zs ->
   map fst (fn_params f) = map arg_class args ->
-  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) (initial w) = get_reg S64 (snd r) (place bank zs u)) ->
-  overflow_words false (initial w) (skipn 4 zs) ->
+  packet (Abi.fast_args args) zs (initial w) (stack (initial w) + 8) ->
   paired w (fun low cap => exists lw, incoming w low = Some lw /\ R lw cap) (args_of f) (bindings f xs).
 Proof.
-  intros Given Params Regs Extra.
-  pose proof (direct_words false _ _ _ _ _ _ _ _ _ _ Given Params Regs Extra) as All.
-  change (map (direct_location false) (inputs f)) with (map (fun x => x) (inputs f)) in All.
-  rewrite map_id in All. clear Regs Extra. unfold args_of,bindings.
-  set (root := fun low cap => exists lw, incoming w low = Some lw /\ R lw cap).
-  enough (forall src env, paired w root src env -> paired w root (sources (fn_params f) (inputs f) src)
-    (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine (fn_params f) xs) env)) as Bind
-    by (apply Bind; now intros n).
-  revert Params All. generalize (fn_params f), (inputs f). induction Given;
-    intros [|[k n] ps] ls Eq Lines src0 env Old; try discriminate.
-  - exact Old.
-  - injection Eq as -> Tail. inversion Lines as [|l z more zs' Word Rest]; subst.
-    destruct half; cbn [sources combine fold_left fst snd].
-    all: eapply IHGiven; [exact Tail|exact Rest|apply paired_put; [exact Old|]].
-    + cbn [describes]. rewrite Word. cbn [option_map width]. now rewrite wrap_wrap.
-    + exact Word.
-  - injection Eq as -> Tail. inversion Lines as [|addr z more zs' Word Rest]; subst.
-    inversion Rest as [|low z tail ys Lower End]; subst. cbn [sources combine fold_left fst snd].
-    eapply IHGiven; [exact Tail|exact End|apply paired_put; [exact Old|]].
-    split; [exact Word|now exists lw].
+  intros Given Params Packet. eapply mixed_received; [exact Given|exact Params|].
+  unfold inputs,typed_locations. rewrite (mixed_classes _ _ _ _ _ _ _ _ _ Given Params).
+  exact (received w _ _ (mixed_fit _ _ _ _ _ _ _ _ Given) _ (proj1 (proj2 (wire_layout _))) Packet).
 Qed.
 
 (** The caller cannot use the result until the imported function
@@ -98,9 +78,9 @@ Theorem import_transmit {functions : FileCall.table} md outer {rt code} (a : add
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let f := lf_fn saved in let st := lf_store saved in let cs := lc_callers l in
   let ws := Abi.fast_args args in let pop := import_pop args in
-  let resume := continuation false (pc + List.length (setup_lines rc false ws))%nat in
+  let resume := continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   lreachable ge lo l at_call -> chain md outer cs s u links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  body (lo_place lo f) rc s st u -> exit_area rc s u -> packed rc s u (view (lo_place lo f) st) R args xs zs ->
+  body (lo_place lo f) rc s st u -> exit_area rc s u -> mixed rc s u (view (lo_place lo f) st) R args xs zs ->
   slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
   0 <= at_slot s d -> limit s - 16 <= at_slot s d -> 8 <= d -> accessible S64 (at_slot s d) u = true ->
   label_pc code target = Some dst -> (resume < List.length code)%nat ->
@@ -115,23 +95,20 @@ Theorem import_transmit {functions : FileCall.table} md outer {rt code} (a : add
     (forall p, p < stack entry \/ stack u <= p -> bytes entry p = bytes u p) /\
     (suspended md outer cs s u links rc entry entry /\
     chain md outer ((saved,pd)::cs) entry entry (frame_link rc s :: links)) /\
-    (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs u)) /\
-    overflow_words false entry (skipn 4 zs)) (transmit rc false ws target) pc l u.
+    packet ws zs entry (stack entry + 8)) (invoke rc ws target) pc l u.
 Proof.
   intros sy lo s f st cs ws pop resume Path Chain Plan Ctx State Area Given Slot Fits Low Floor D Map Label Bound
     Guard Safe High Limit Access Apart Read Slots Framed Link Away.
   destruct (body_frame _ _ _ _ _ State) as (BP & SP & _ & _ & Words).
-  pose proof (packed_loads a c lo l rc u Area BP _ _ _ _ _ Given) as Loads.
-  assert (Types : Forall (fun w => float_class (word_class w) = false) ws).
-  { clear -Loads. unfold ws. induction Loads as [|[k src] z more tail Head Rest IH]; constructor; auto.
-    destruct Head as [[->| ->] _]; reflexivity. }
-  pose proof (proj1 (proj2 (proj2 (reservation_size _ Types)))) as Pos.
+  pose proof (argument_loads a c lo l rc u _ _ _ _ _ Area BP Given) as Loads.
+  pose proof (proj1 (proj2 (proj2 (proj2 (wire_layout ws))))) as Pos.
   unfold import_room in Guard. apply Z.leb_le in Guard. pose proof (import_alloc_nonnegative args).
   change (0 <= pop) in Pos. fold pop in Guard.
   assert (Room : 0 <= pop <= stack_slack - 16) by lia.
-  unfold transmit. eapply (run_setup a c lo l rc u _ _ _ _ _ _ _ Loads Room); fold s ws; try change (reservation ws) with pop; try lia.
-  - intros; apply Access; lia.
-  - intros v (Cells & M & Base & Reg) Stack Bytes Bank Extra. change (stack v = stack u - pop) in Stack.
+  unfold invoke. eapply prefix_trace.
+  - apply (build_packet a c lo l rc u ws zs Loads (mixed_fit _ _ _ _ _ _ _ _ Given)); fold s; change (reservation ws) with pop; try lia.
+    intros; apply Access; lia.
+  - intros v ((Cells & M & Base & Reg) & Stack & Bytes & Packet). change (stack v = stack u - pop) in Stack.
     apply (fast_entry a c ge lo _ _ rc d false target dst v l (fun _ => at_call) Slot Fits); fold s; try assumption; try lia.
     + unfold contents. rewrite (read_at_agree S64 _ (bytes u)).
       * apply Words. right. right. left. exists d. auto.
@@ -155,6 +132,10 @@ Proof.
               ** change (get_reg S64 RDI (set_reg S64 RDI (tls s) v) = tls s).
                  rewrite get_set_reg_same by easy. apply wrap_wrap.
               ** intros r CS. destruct r; apply Reg.
-           ++ split; [|apply Extra; lia]. intros r Lane. rewrite <- Bank by exact Lane.
-              destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; reflexivity.
+           ++ replace (stack (prepare false h (tls s) v) - 8 + 8) with (stack v) by lia.
+              eapply packet_change; [exact Packet| |reflexivity|].
+              ** intros r [<-|[<-|[<-|[<-|[]]]]]; reflexivity.
+              ** intros p P _. unfold push_address. cbn [bytes set_reg set_bytes]. unfold write_at.
+                 rewrite write_bytes_outside; [reflexivity|]. change (Z.of_nat (size_bytes S64)) with 8.
+                 rewrite wrap_small; [lia|]. pose proof (get_reg_range S64 RSP v). fold (stack v) in H0. lia.
 Qed.

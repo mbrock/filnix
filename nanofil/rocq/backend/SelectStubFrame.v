@@ -45,7 +45,7 @@ Theorem start {rt code} (a : addresses rt code) c lo l entry alloc :
   trace a c lo l (start_lines alloc) entry (fun v =>
     SelectThunkExit.saved_words entry v /\ stack v = sp-24-alloc /\ mapped v = mapped entry /\
     (forall p, p < sp-24 \/ sp <= p -> bytes v p = bytes entry p) /\
-    get_reg S64 RBX v = get_reg S64 RDI entry /\ kept_regs entry v [RSP;RBP;RBX]).
+    get_reg S64 RBX v = get_reg S64 RDI entry /\ xmm_bits v = xmm_bits entry /\ kept_regs entry v [RSP;RBP;RBX]).
 Proof.
   intros s sp Room Low Floor High Map.
   assert (Range : sp < size_modulus S64) by apply get_reg_range.
@@ -77,7 +77,7 @@ Proof.
   { eapply trace_move with (v:=v3); [eapply push with (r:=RBX); [reflexivity|change (stack v1 = sp-16+8); lia|reflexivity|lia|fold s; lia|fold s; lia|apply Map; lia]|reflexivity]. }
   intros t ->. eapply trace_app with (mid:=fun v => v = v4).
   { eapply trace_move with (v:=v4); [eapply push with (r:=R12); [reflexivity|lia|reflexivity|lia|fold s; lia|fold s; lia|apply Map; lia]|reflexivity]. }
-  intros t ->. eapply trace_app; [exact Reserve|]. intros u (SP & Bytes & M & G).
+  intros t ->. eapply trace_app; [exact Reserve|]. intros u (SP & Bytes & M & Xmm & G).
   eapply trace_move with (v:=set_reg S64 RBX (get_reg S64 RDI u) u);
     [eapply decoded_move; [auto|reflexivity|intros; discriminate|reflexivity]|].
   split.
@@ -91,6 +91,6 @@ Proof.
       unfold write_at. repeat rewrite write_bytes_outside by (cbn; lia). reflexivity.
     + split.
       * rewrite get_set_reg_same by easy. rewrite wrap_small by apply get_reg_range. rewrite G by (simpl; intuition discriminate). reflexivity.
-      * intros r Other. rewrite get_set_reg_other,G by (simpl in *; intuition congruence).
+      * split; [exact Xmm|]. intros r Other. rewrite get_set_reg_other,G by (simpl in *; intuition congruence).
         destruct r; simpl in Other; intuition congruence.
 Qed.

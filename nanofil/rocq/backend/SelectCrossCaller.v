@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   Located LocatedAllocation Gimso SelectRep SelectStack SelectReturn SelectCall SelectInv SelectRetained SelectPacket
   OpenIR OpenLocated SelectImportRoots SelectImport SelectImportPacket SelectWire SelectRuntime SelectMap SelectMapOrigin
   SelectContext SelectCrossMap.
-From Backend Require SelectRoots SelectFramedSafety.
+From Backend Require SelectRoots SelectFramedSafety SelectMixed SelectMixedWire.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -48,14 +48,13 @@ Qed.
 
 Lemma sources_from_live w F c rc s before e args zs :
   let v := call_machine c in let m := call_memory c in let f := call_function c in
-  packed rc s before e (home_lower w (live w (kept F) v m) m (readonly F) v) args (call_arguments c) zs ->
+  SelectMixed.mixed rc s before e (home_lower w (live w (kept F) v m) m (readonly F) v) args (call_arguments c) zs ->
   map fst (fn_params f) = map arg_class args ->
-  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) v = get_reg S64 (snd r) (place bank zs before)) ->
-  overflow_words false v (skipn 4 zs) -> argument_sources w F c.
+  SelectMixedWire.packet (Abi.fast_args args) zs v (stack v+8) -> argument_sources w F c.
 Proof.
-  intros v m f Given Params Regs Extra.
+  intros v m f Given Params Input.
   pose proof (import_received _ _ _ _ _ _ _ _ f (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone))
-    Given Params Regs Extra) as Packet.
+    Given Params Input) as Packet.
   intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
   destruct Packet as [_ (lw & Word & Home)]. change (incoming (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone)) low = Some b) in Read.
   rewrite Read in Word. injection Word as Eq. subst lw. rewrite Cap in Home.

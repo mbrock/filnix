@@ -308,6 +308,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectImportPacket SelectWideImport SelectImport SelectThunkExit SelectImportFrame SelectImportLive SelectImportResult SelectImportRoots \
   SelectImportResume SelectImportEntry SelectImportExit SelectOutsideCall SelectImportExample \
   SelectNine SelectLinkExample SelectStubSave SelectStubFrame SelectStubPrefix SelectStubRun \
+  SelectMixed SelectMixedWire SelectMixedLoad SelectMixedBank SelectMixedSend SelectMixedCaller SelectMixedSave SelectMixedReload \
   SelectStubRoots SelectStubLive SelectImportSegment SelectOutsideForm SelectImportRun \
   SelectCrossHeap SelectCrossStack SelectCrossMap SelectCrossCaller SelectCrossEntry SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample SelectCrossGap \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample

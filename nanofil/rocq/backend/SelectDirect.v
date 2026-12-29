@@ -8,6 +8,7 @@ From Backend Require Import Asm Plan Layout Fuse Regs SelectLayout SelectWindows
   EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall SelectResult SelectReservation SelectOutgoing SelectTransmit
   Amd64LoopGuard Amd64Survives Amd64AuditCompiler Amd64Compiled Located SelectDriver SelectInv SelectRoutes SelectImportLane.
 Import ListNotations.
+From Backend Require SelectMixedCaller SelectMixedSend.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -148,15 +149,31 @@ Qed.
 
 (** Preparing arguments cannot introduce another return address.
     This holds for stack stores as well as register loads. *)
+Lemma load_free rc code src r :
+  Forall (fun line => uninterrupted (outside_code code) line = true) (rword_reg_load rc src r).
+Proof.
+  destruct src; unfold rword_reg_load,rload,rlower_load,lower_load,slot_load,with_slot,load_const_reg;
+    repeat match goal with
+    | |- context [match ?v with _ => _ end] => destruct v
+    | |- context [if ?v then _ else _] => destruct v
+    end; repeat constructor.
+Qed.
+
+Lemma mixed_free rc ws code :
+  Forall (fun line => uninterrupted (outside_code code) line = true) (SelectMixedCaller.setup rc ws).
+Proof.
+  unfold SelectMixedCaller.setup. rewrite !Forall_app. split; [unfold reserve; destruct (_ >? _)%Z; repeat constructor|].
+  generalize (SelectMixedWire.locations ws),0%Z. induction ws as [|[k src] ws IH]; intros [|loc ls] j; try (split; constructor).
+  destruct (IH ls (j+1)%Z) as [Stack Reg]. cbn [SelectMixedSend.emit_args]. rewrite !Forall_app.
+  split; split; try assumption; destruct loc; cbn [SelectMixedSend.stack_lines SelectMixedSend.register_lines SelectMixedSend.load].
+  all: try apply Forall_nil; try apply load_free.
+  all: apply Forall_app; split; [apply load_free|destruct k; repeat constructor].
+Qed.
+
 Lemma setup_free rc private ws code :
   Forall (fun line => uninterrupted (outside_code code) line = true) (setup_lines rc private ws).
 Proof.
-  assert (One : forall src r, Forall (fun line => uninterrupted (outside_code code) line = true) (rword_reg_load rc src r)).
-  { intros src r. destruct src; unfold rword_reg_load,rload,rlower_load,lower_load,slot_load,with_slot,load_const_reg;
-      repeat match goal with
-      | |- context [match ?v with _ => _ end] => destruct v
-      | |- context [if ?v then _ else _] => destruct v
-      end; repeat constructor. }
+  pose proof (load_free rc code) as One.
   assert (Regs : forall words rs, Forall (fun line => uninterrupted (outside_code code) line = true) (loads rc words rs)).
   { induction words as [|[k src] words IH]; intros [|r rs]; try constructor.
     cbn [loads]. apply Forall_app. auto. }
@@ -181,22 +198,21 @@ Qed.
 
 (** A private call omits the instruction that clears the closure
     register. In either case only the call creates a resume point. *)
-Lemma scalar_resume os md x rc private target dst d off ws :
-  let invoke := transmit rc private ws target in
-  let resume := SelectCall.continuation private (start os x + length (setup_lines rc private ws)) in
+Lemma scalar_resume os md x rc private target dst d off ws prefix :
+  let invoke := prefix ++ direct_lines rc private [] target in
+  let resume := SelectCall.continuation private (start os x + length prefix) in
+  Forall (fun line => uninterrupted (outside_code (output_lines os)) line = true) prefix ->
   slot (rc_cx rc) KThread = Some off ->
   label_pc (output_lines os) target = Some dst ->
   emitted x = invoke ++ release (reservation ws) ++ rfast_result rc Registers (channels_of d) ->
   resume = start os x + length invoke /\ resumes os md x = if entry_at os md dst then [resume] else [].
 Proof.
-  intros invoke resume Slot Label Code.
+  intros invoke resume No Slot Label Code.
   assert (Call : plan_call os md (ins0 "call" [sym target]) = entry_at os md dst).
   { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) target). now rewrite Label. }
-  pose proof (setup_free rc private ws (output_lines os)) as No.
-  set (prefix := setup_lines rc private ws) in *.
   assert (Lines : invoke = prefix ++ ins "mov" "q" [Layout.mem (-off)%Z "rbp";reg "rdi"] ::
     (if private then [ins0 "call" [sym target]] else [ins "xor" "l" [reg "esi";reg "esi"];ins0 "call" [sym target]])).
-  { unfold invoke,transmit,direct_lines.
+  { unfold invoke,direct_lines.
     destruct private; unfold rprivate_call,rfast_call; cbn [typed_locations map bank_locations];
       unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
   assert (Skip : forall ls, Forall (fun line => uninterrupted (outside_code (output_lines os)) line = true) ls -> forall pc tail,

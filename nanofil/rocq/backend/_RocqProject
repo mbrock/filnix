@@ -1482,6 +1482,14 @@ SelectImportExample.v
 SelectNine.v
 SelectLinkExample.v
 SelectStubSave.v
+SelectMixed.v
+SelectMixedWire.v
+SelectMixedLoad.v
+SelectMixedBank.v
+SelectMixedSend.v
+SelectMixedCaller.v
+SelectMixedSave.v
+SelectMixedReload.v
 SelectStubFrame.v
 SelectStubPrefix.v
 SelectStubRun.v

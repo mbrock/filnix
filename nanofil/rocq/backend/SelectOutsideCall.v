@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   SelectReturn SelectCall SelectDriver SelectInv SelectMoves SelectResult SelectRetained SelectProjection SelectInvoke SelectPacket
   SelectJump OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit SelectImportFrame SelectImport
   SelectWire SelectImportPacket SelectImportEntry SelectImportResume SelectImportExit SelectReservation SelectImportLane.
-From Backend Require SelectRuntime SelectFramedSafety SelectContext SelectStubRoots SelectCrossMap.
+From Backend Require SelectRuntime SelectFramedSafety SelectContext SelectStubRoots SelectCrossMap SelectMixed SelectMixedWire.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -45,9 +45,8 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   suspended md base (lc_callers l) parent before ls rc entry entry ->
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> thunk_saves entry child ->
   stack child + 8 + pop + import_alloc (site_args site) + 24 = stack entry -> import_room (site_args site) = true ->
-  packed rc parent before (view pm (lf_store lf)) (SelectRuntime.home_lower w K (lc_mem l) ro child) (site_args site) xs zs ->
-  overflow_words false child (skipn 4 zs) ->
-  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) child = get_reg S64 (snd r) (place bank zs before)) ->
+  SelectMixed.mixed rc parent before (view pm (lf_store lf)) (SelectRuntime.home_lower w K (lc_mem l) ro child) (site_args site) xs zs ->
+  SelectMixedWire.packet (Abi.fast_args (site_args site)) zs child (stack child+8) ->
   stack child mod 16 = 8 -> backed c child ->
   limit child = limit base -> tls child = tls base ->
   retained_on w md c l child K ro arrays -> SelectRuntime.lock_state w (bytes child) (tls base) = SelectRuntime.released ->
@@ -60,7 +59,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   fragment result a c ge lo (after_import parent rc dest pop resume l site out exit pc) [fast_line] pc l u.
 Proof.
   intros lf f pm k inner child links F pop Program Ready Reach Replay Control Objects Site Honest Origin Link Here Jump Label Bound Addr Floor
-    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given ExtraWords Regs Align Back Limit TLS Heap Lock Chain Top All Linked Trace Origins Scan.
+    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given Packet Align Back Limit TLS Heap Lock Chain Top All Linked Trace Origins Scan.
   set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
   pose proof Link as (_ & _ & _ & _ & _ & _ & _ & _ & Params & _).
@@ -70,12 +69,12 @@ Proof.
   assert (Room : 0 <= pop <= stack_slack - 16).
   { unfold import_room in CheckRoom. apply Z.leb_le in CheckRoom. pose proof (import_alloc_nonnegative (site_args site)). unfold pop. lia. }
   pose proof (admit_import w md a ge table c l site b pc u entry links K ro arrays rc parent before xs zs
-    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given ExtraWords Fits Depth Regs Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace Scan Origin) as Entry.
+    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given Packet Fits Depth Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace Scan Origin) as Entry.
   assert (Borrow : forall x, lent inner x -> x < stack entry - 24 \/ tls base <= x < tls base+24 \/ cc base x).
   { intros x [Loan|Loan].
     - left. change (limit child - stack_slack <= x < stack child + 8 + 8 * snd (fst
         (typed_locations (Abi.fast_params (fn_params (callee b))) Plan.Registers))) in Loan.
-      unfold typed_locations in Loan. rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params) in Loan.
+      unfold typed_locations in Loan. rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params) in Loan.
       unfold pop,import_pop,reservation,typed_locations,stack_bytes,sixteen in Fits.
       clear -Loan Fits. match type of Fits with context [?n / 2] =>
         pose proof (Z.div_mod n 2 ltac:(discriminate)); pose proof (Z.mod_pos_bound n 2 ltac:(lia)) end. lia.
@@ -120,7 +119,7 @@ Proof.
   assert (Size : List.length (lc_callers l) = List.length ls).
   { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
   destruct (resume_delivery w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v
-    Program Ready Reach Replay Control Objects Site (packed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
+    Program Ready Reach Replay Control Objects Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
     State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Delivery) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].

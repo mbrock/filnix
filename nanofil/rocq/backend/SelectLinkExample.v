@@ -262,3 +262,26 @@ Proof.
   assert (Built : compiles_to_amd64 copies lines) by (eexists; vm_compute; easy).
   exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe w imports copies lines V Covered Built).
 Qed.
+
+(** The pointer takes two integer registers. Both register banks fill up,
+    so the caller and the thunk must agree on the order of the stack arguments. *)
+Definition mixed_arguments := [IFunc ir_fn{ "export" "both"(P %"p", Double %"d", Single %"s") -> (RClass L) {
+  @"start": call %"r" : L = $"many"(L #1, Single %"s", P %"p", Double %"d", W #2,
+    Double %"d", L #3, Single %"s", Double %"d", Single %"s", Double %"d", Single %"s", Single %"s", Double %"d") => ret %"r"
+} }].
+
+Example mixed_arguments_safe : validated mixed_arguments /\ exists lines, compiles_to_amd64 mixed_arguments lines /\
+  forall w imports, memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (SelectImport.links w imports) (SelectFamilies.sites w) mixed_arguments lines.
+Proof.
+  assert (V : validated mixed_arguments) by (vm_compute; reflexivity).
+  assert (Covered : SelectDriver.covered SelectFamilies.family mixed_arguments).
+  { split.
+    - intros g [E|[]]. injection E as <-. reflexivity.
+    - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
+      intros _ _ _ [<-|[]] [<-|[]]; exact I. }
+  split; [exact V|].
+  set (lines := match force_pieces (module_code_allocated mixed_arguments) with Some os => output_lines os | None => [] end).
+  assert (Built : compiles_to_amd64 mixed_arguments lines) by (eexists; vm_compute; easy).
+  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe w imports mixed_arguments lines V Covered Built).
+Qed.

@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs EmitObject EmitThunk Amd64Word 
   Amd64AuditRegisters Amd64AuditTransfer Amd64AllocatedHome Amd64StaticUsesLines Amd64File
   Located Gimso SelectRep SelectFile SelectFragment SelectMoves SelectPacket SelectSpill SelectOutgoing SelectReservation
   SelectStack SelectWire SelectTransmit SelectReturn SelectStubSave SelectStubReload SelectStubFrame
-  SelectRuntime SelectStubGetter SelectStubGuard.
+  SelectRuntime SelectStubGetter SelectStubGuard SelectMixed SelectMixedWire SelectMixedSave.
 From Backend Require SelectThunkExit.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -21,24 +21,13 @@ Definition prefix ws alloc n fail sig generic :=
   [ins "xor" "l" [reg "esi";reg "esi"]] ++ [ins0 "call" [plt (getter_symbol (name_text n))]] ++
   checks fail sig generic.
 
-Lemma same_packet entry v zs p : stack_values entry p zs ->
-  (forall q, p <= q -> bytes v q = bytes entry q) -> stack_values v p zs.
-Proof.
-  revert p. induction zs; intros p Values Bytes; [exact I|]. destruct Values as [Word More]. split.
-  - rewrite <- Word. apply read_at_agree. intros i I. apply Bytes. lia.
-  - apply IHzs; [exact More|intros; apply Bytes; lia].
-Qed.
-
-Theorem prefix_run w md {rt code} (a : addresses rt code) c lo l ws alloc n fail sig generic target zs entry before m :
+Theorem prefix_run w md {rt code} (a : addresses rt code) c lo l ws alloc n fail sig generic target zs entry m :
   let s := call_machine c in let sp := stack entry in let pop := reservation ws in let bottom := sp-24-alloc in
   honest w rt -> SelectRuntime.ready w md c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
   label_pc code (getter_symbol (name_text n)) = None -> fast_object w n = Some (sig,target) ->
   represents_memory w entry m -> tls entry = tls s -> limit entry = limit s ->
   (stack s + 8 <= tls s \/ tls s + 24 <= limit s - stack_slack) ->
-  Forall (fun w => word_class w = W \/ word_class w = L) ws -> List.length ws = List.length zs ->
-  Forall (fun z => wrap S64 z = z) zs ->
-  (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs before)) ->
-  overflow_words false entry (skipn 4 zs) -> sp+8+pop <= stack s ->
+  Forall2 fits_word ws zs -> packet ws zs entry (sp+8) -> sp+8+pop <= stack s ->
   8 + 8*Z.of_nat (List.length zs) <= alloc -> pop + alloc + 24 <= stack_slack ->
   8 <= bottom -> limit s - stack_slack <= bottom-8 -> bottom mod 16 = 0 ->
   (forall p, bottom-8 <= p -> p+8 <= stack s+8 -> accessible S64 p entry = true) ->
@@ -49,15 +38,13 @@ Theorem prefix_run w md {rt code} (a : addresses rt code) c lo l ws alloc n fail
     represents_memory w v m /\ (exists b, function_lower w n = Some b /\ read_at S64 (bytes v) (get_reg S64 RBP v - 24) = b) /\
     forall i z, nth_error zs i = Some z -> read_at S64 (bytes v) (get_reg S64 RBP v - 32 - 8*Z.of_nat i) = z).
 Proof.
-  intros s sp pop bottom H R Outside Label Fast Hist TLS Limit Apart Types Len Wide Bank Extra Top Fit Room Low Floor Align Map.
-  assert (Pos : 0 <= pop).
-  { refine (proj1 (proj2 (proj2 (reservation_size ws _)))). eapply Forall_impl; [|exact Types]. intros w' [->| ->]; reflexivity. }
+  intros s sp pop bottom H R Outside Label Fast Hist TLS Limit Apart Types Packet Top Fit Room Low Floor Align Map.
+  assert (Pos : 0 <= pop) by exact (proj1 (proj2 (proj2 (proj2 (wire_layout ws))))).
   unfold prefix. eapply trace_app; [eapply start; fold sp s; try lia; intros; apply Map; lia|].
-  intros u (Saved & SP & M & Bytes & BX & Reg). pose proof (proj1 Saved) as BP. fold sp in BP.
-  eapply trace_app; [eapply (save_packet a c lo l ws zs u before Types Len Wide); fold s; try lia|].
-  - intros r InBank. rewrite Reg; [apply Bank; exact InBank|].
-    destruct InBank as [<-|[<-|[<-|[<-|[]]]]]; simpl; intuition discriminate.
-  - rewrite BP. replace (sp-8+16) with (sp+8) by lia. eapply same_packet; [exact Extra|intros; apply Bytes; lia].
+  intros u (Saved & SP & M & Bytes & BX & Xmm & Reg). pose proof (proj1 Saved) as BP. fold sp in BP.
+  eapply trace_app; [eapply (save_packet a c lo l ws zs u Types); fold s pop; try lia|].
+  - rewrite BP. replace (sp-8+16) with (sp+8) by lia. eapply packet_change; [exact Packet| |exact Xmm|intros; apply Bytes; lia].
+    intros r InBank. apply Reg. destruct InBank as [<-|[<-|[<-|[<-|[]]]]]; simpl; intuition discriminate.
   - intros p A B. unfold accessible. rewrite M. apply Map; lia.
   - intros t (Mt & Rt & Bt & Words). split.
     + exists (Basic (Ordinary (IBinary BXor S32 (SReg RSI) RSI))). split; [reflexivity|].

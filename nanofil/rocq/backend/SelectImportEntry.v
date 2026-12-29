@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   SelectRep SelectStack SelectInstall SelectHomes SelectPacket SelectCall SelectDriver SelectRuntime
   SelectRetained SelectLiveness SelectEntry SelectInv SelectFramed SelectProjection SelectContext SelectFramedSafety
   OpenIR OpenLocated OpenReplay SelectImport SelectImportRoots SelectImportPacket SelectWire.
-From Backend Require LocatedMemory SelectCrossMap.
+From Backend Require LocatedMemory SelectCrossMap SelectMixed SelectMixedWire.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -40,11 +40,10 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   program_ok md ge -> ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
   resolved w rt a ge table site b u -> nth_error code pc = Some fast_line ->
   (exists out, nth_error code (S pc) = Some (ins0 "jmp"%string [sym out])) ->
-  packed rc parent before (view pm (lf_store lf)) (home_lower w K m ro child) (site_args site) xs zs ->
-  overflow_words false child (skipn 4 zs) ->
+  SelectMixed.mixed rc parent before (view pm (lf_store lf)) (home_lower w K m ro child) (site_args site) xs zs ->
+  SelectMixedWire.packet (Abi.fast_args (site_args site)) zs child (stack child+8) ->
   stack child + 8 + import_pop (site_args site) <= stack entry - 24 ->
   limit child <= stack child + 2 * import_pop (site_args site) + import_alloc (site_args site) + 40 ->
-  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) child = get_reg S64 (snd r) (place bank zs before)) ->
   limit child - stack_slack + 8 <= stack child -> stack child mod 16 = 8 -> backed c child ->
   limit child = limit base -> tls child = tls base ->
   retained_on w md c l child K ro arrays -> lock_state w (bytes child) (tls base) = released ->
@@ -54,7 +53,7 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   SelectMap.all_slots w K m child (tls base) (stack child+8) (top_link base child) (word_at child (top_link base child+8)) ->
   SelectCrossMap.provenance w md c F inner -> offered w rt a ge table md c site b xs m pc u F.
 Proof.
-  intros base k m inner child F lf pm Program Ready Reach Replay Resolved Here Jump Given Extra Fits Depth Regs Low Align Back
+  intros base k m inner child F lf pm Program Ready Reach Replay Resolved Here Jump Given Packet Fits Depth Low Align Back
     Limit TLS Heap Lock Chain Top All Linked Trace Scan Origin.
   pose proof Resolved as (_ & _ & _ & _ & _ & _ & Fixed & _ & Params & _).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
@@ -78,7 +77,7 @@ Proof.
     destruct (protected_at _ _ _ _ _ _ _ _ Heap x (protect_reserved _ _ _ _ _ _ _ Space) p obj Keep Found)
       as [Away Aux]. split; [lia|exact Aux]. }
   split; [exact (open_bytes _ _ _ _ _ Program Ready Reach)|]. split; [exact (proj1 Replay)|].
-  split; [exact (proj1 (proj2 Replay))|]. split; [exact (sent_classes _ _ _ _ _ _ _ _ _ Given Params)|].
+  split; [exact (proj1 (proj2 Replay))|]. split; [exact (SelectMixed.sent _ _ _ _ _ _ _ _ _ Given Params)|].
   set (env := Amd64AuditWorld.World child m ro (fun _ => CNone)).
-  exact (import_received _ _ _ _ _ _ _ _ _ env Given Params Regs Extra).
+  exact (import_received _ _ _ _ _ _ _ _ _ env Given Params Packet).
 Qed.

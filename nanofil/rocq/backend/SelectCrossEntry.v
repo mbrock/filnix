@@ -9,7 +9,7 @@ From Backend Require Import Plan Abi Layout Amd64Machine Amd64Flow Amd64File Amd
   SelectStack SelectRebind SelectRuntime SelectRetained SelectContext SelectAdmission SelectMap SelectMapKeep Amd64Checks
   SelectCrossHeap SelectCrossStack SelectCrossMap SelectRebase SelectLocalSpace
   Regs SelectPacket SelectWire SelectImportPacket.
-From Backend Require SelectImport.
+From Backend Require SelectImport SelectMixed SelectMixedWire.
 Local Open Scope Z_scope.
 
 Lemma cross_origins w md o F c : let s := call_machine o in
@@ -40,21 +40,20 @@ Qed.
     We follow that word through the two copies of the argument list. *)
 Lemma packet_sources w F c rc s before e args zs :
   let v := call_machine c in let m := call_memory c in let f := call_function c in
-  packed rc s before e (home_lower w (kept F) m (readonly F) v) args (call_arguments c) zs ->
+  SelectMixed.mixed rc s before e (home_lower w (kept F) m (readonly F) v) args (call_arguments c) zs ->
   map fst (fn_params f) = map arg_class args ->
-  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) v = get_reg S64 (snd r) (place bank zs before)) ->
-  overflow_words false v (skipn 4 zs) -> SelectRep.intact rc s before v ->
+  SelectMixedWire.packet (Abi.fast_args args) zs v (stack v+8) -> SelectRep.intact rc s before v ->
   (forall n d, In (Arg P (Tmp n)) args -> slot (rc_cx rc) (KLower (KTmp n)) = Some d ->
     traced_slot w v (saved_origin v) (word_at v (at_slot s d))) -> argument_sources w F c.
 Proof.
-  intros v m f Given Params Regs Extra Keep Slots.
+  intros v m f Given Params Input Keep Slots.
   set (R := fun lw cap => cap = CNone \/ traced_slot w v (saved_origin v) lw).
-  assert (Strong : packed rc s before e R args (call_arguments c) zs).
-  { clear Params Regs Extra. revert Slots.
-    induction Given as [|half src x args xs zs Read Tail IH|src x lw cap args xs zs Read Val Wrap Home Tail IH]; intro Slots.
+  assert (Strong : SelectMixed.mixed rc s before e R args (call_arguments c) zs).
+  { clear Params Input. revert Slots.
+    induction Given as [|k half src x args xs zs Width Read Tail IH|src x lw cap args xs zs Read Val Wrap Home Tail IH]; intro Slots.
     - constructor.
-    - apply integer; [exact Read|]. apply IH. intros n d I. apply Slots. now right.
-    - eapply pointer; [exact Read|exact Val|exact Wrap| |apply IH; intros n d I; apply Slots; right; exact I].
+    - eapply SelectMixed.scalar; [exact Width|exact Read|]. apply IH. intros n d I. apply Slots. now right.
+    - eapply SelectMixed.pointer; [exact Read|exact Val|exact Wrap| |apply IH; intros n d I; apply Slots; right; exact I].
       unfold R. destruct src as [n|z|g].
       + destruct Read as [_ (d & At & _ & ->)]. right. specialize (Slots n d (or_introl eq_refl) At).
         unfold word_at in Slots. rewrite (read_at_agree S64 _ _ _ (Keep _ (or_introl (ex_intro _ _ (ex_intro _ _ (conj At eq_refl)))))) in Slots.
@@ -62,7 +61,7 @@ Proof.
       + left. specialize (Val (mkGenv nil nil (fun _ _ => None))). inversion Val. reflexivity.
       + contradiction. }
   pose proof (import_received _ _ _ _ _ _ _ _ f (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone))
-    Strong Params Regs Extra) as Packet.
+    Strong Params Input) as Packet.
   intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
   destruct Packet as [_ (lw & Word & [Null|Trace])].
   - rewrite Cap in Null. unfold object_cap in Null. destruct (readonly F b); discriminate.

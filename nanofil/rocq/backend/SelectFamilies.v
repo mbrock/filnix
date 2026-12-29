@@ -27,7 +27,7 @@ From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
-From Backend Require SelectTransmit.
+From Backend Require SelectTransmit SelectMixed SelectMixedCaller.
 From Backend Require SelectAdapterReturn.
 From Backend Require SelectResult SelectImport SelectImportPacket SelectOutsideForm SelectStubGetter SelectImportRun SelectFree.
 From Backend Require Import Amd64Checks Text.
@@ -294,6 +294,11 @@ Definition argument_ok x a := match a with
   | Arg P v => pointer_source x v
   | _ => false end.
 
+Definition import_argument x a := match a with
+  | Arg Single v => word_input x Single v
+  | Arg Double v => word_input x Double v
+  | _ => argument_ok x a end.
+
 Definition destination_ok x d := match d with
   | SelectResult.Pair n => match nm_find n (rc_reg (context x)) with
     | Some r => same_home (pm_home (placement_of x) n) (HReg r) && has_temp x n P &&
@@ -359,7 +364,7 @@ Definition thunk_family (builtin : bool) md x := match action x with
       (if builtin then match d,args with
        | General (SelectResult.Plain None),[Arg P src] => name_eqb name free_name && SelectFree.argument src
        | _,_ => false end else negb (is_free_name name)) &&
-      rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d && forallb (argument_ok x) args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d && forallb (import_argument x) args &&
       source_ok (SelectDirect.call_suffix b eb off) result name args && SelectImportPacket.import_room args &&
       match Abi.call_signature result args,force_pieces (module_code_allocated md) with
       | Some actual,Some os => (sig =? actual) && SelectOutsideForm.thunk_spans os md name sig args
@@ -2296,22 +2301,23 @@ Proof.
   now split.
 Qed.
 
-Lemma packet_at_call x c s st cs b lead call rest m fuel u args :
+Lemma packet_at_call x c s st cs b lead call rest m fuel u args (outside : bool) :
   let l := at_inst (fn x) st [] cs (b_label b) (lead ++ call::rest) (b_jump b) m fuel in
   let next := at_inst (fn x) st [] cs (b_label b) (call::rest) (b_jump b) m fuel in
   let roots := fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
       SelectRuntime.home_lower w K m ro u lw cap in
   In x (items md) -> SelectRuntime.ready w md c -> active_frame w md os a c s l u ->
-  reached md ge c next -> forallb (argument_ok x) args = true ->
+  reached md ge c next -> forallb (if outside then import_argument x else argument_ok x) args = true ->
   incl (Validate.value_temps (map Validate.arg_value args)) (Validate.inst_uses call) ->
   (forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRetained.active_demands w md c next u K ro) ->
-  exists xs zs, SelectPacket.packed (context x) s u (view (lo_place lo (fn x)) st) roots args xs zs.
+  exists xs zs, (if outside then SelectMixed.mixed else SelectPacket.packed)
+    (context x) s u (view (lo_place lo (fn x)) st) roots args xs zs.
 Proof.
   intros l next roots X Ready State AtCall Input Uses Keep. unfold l in State. unfold next in AtCall.
   set (rc := context x).
-  assert (Packet : forall more, incl more args -> forallb (argument_ok x) more = true ->
-    exists xs zs, SelectPacket.packed rc s u (view (lo_place lo (fn x)) st) roots more xs zs).
-  { induction more as [|[k src] tail IH]; intros Sub Check; [do 2 eexists; constructor|].
+  assert (Packet : forall more, incl more args -> forallb (if outside then import_argument x else argument_ok x) more = true ->
+    exists xs zs, (if outside then SelectMixed.mixed else SelectPacket.packed) rc s u (view (lo_place lo (fn x)) st) roots more xs zs).
+  { induction more as [|[k src] tail IH]; intros Sub Check; [destruct outside; do 2 eexists; constructor|].
     cbn [forallb] in Check. apply andb_true_iff in Check as [OkArg OkTail].
     destruct (IH ltac:(intros arg' InArg; apply Sub; now right) OkTail) as (ys & words & RestArgs).
     assert (Used : forall n, src = Tmp n -> In n (Validate.inst_uses call)).
@@ -2319,20 +2325,22 @@ Proof.
       apply in_flat_map. exists (Tmp n). split; [apply in_map_iff; exists (Arg k (Tmp n)); split; [reflexivity|apply Sub; now left]|now left]. }
     destruct (class_eqb k P) eqn:IsPtr.
     { apply Interval.class_eqb_true in IsPtr. subst k.
-      destruct (pair_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u src X OkArg
+      assert (Ptr : pointer_source x src = true) by (destruct outside; exact OkArg).
+      destruct (pair_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u src X Ptr
         (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall) Used)
         as (addr & lw & cap & Pair & Value & Wide & Root).
-      do 2 eexists. eapply SelectPacket.pointer; [exact Pair|exact Value|exact Wide| |exact RestArgs].
-      intros K ro Active.
-      apply Root. now apply Keep. }
-    assert (Width : exists half : bool, k = if half then W else L).
-    { destruct k; try discriminate; [exists true|exists false]; reflexivity. }
-    destruct Width as [half ->].
-    assert (Checked : word_input x (if half then W else L) src = true) by (destruct half; exact OkArg).
-    destruct (input_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u half src X Checked
+      assert (Live : roots lw cap) by (intros K ro Active; apply Root; now apply Keep).
+      destruct outside; do 2 eexists; [eapply SelectMixed.pointer|eapply SelectPacket.pointer]; eassumption. }
+    assert (Width : exists half, class_half k = Some half /\ word_input x k src = true).
+    { destruct outside,k; try discriminate. all: eexists; split; [reflexivity|exact OkArg]. }
+    destruct Width as (half & Width & Checked).
+    destruct (scalar_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u half k src Width X Checked
       (fun n off _ InT Where => free_slot _ _ _ _ _ _ _ _ X State eq_refl InT (or_introl (eq_sym Where)))
       Used (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall)) as [z Word].
-    do 2 eexists. eapply SelectPacket.integer; [exact Word|exact RestArgs]. }
+    destruct outside.
+    - do 2 eexists. eapply SelectMixed.scalar; [exact Width|exact Word|exact RestArgs].
+    - assert (Kind : k = if half then W else L) by (destruct k; try discriminate; injection Width as <-; reflexivity).
+      rewrite Kind. do 2 eexists. eapply SelectPacket.integer; [exact Word|exact RestArgs]. }
   exact (Packet args (incl_refl _) Input).
 Qed.
 
@@ -2405,11 +2413,9 @@ Proof.
   set (call := Call res (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  destruct (packet_at_call x c s st cs b lead call rest m fuel u args X Ready State AtCall Input (incl_refl _)
+  destruct (packet_at_call x c s st cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
-  assert (Types : Forall (fun w => word_class w = W \/ word_class w = L) (Abi.fast_args args)).
-  { clear -Given. induction Given; [constructor|destruct half|]; unfold Abi.fast_args in *; cbn; repeat (apply Forall_cons; [cbn; auto|]); auto. }
   assert (InBlock : In b (fn_blocks (fn x))) by now apply nth_error_In in B.
   assert (SourceAt : b_insts b = (flat_map source pre ++ lead) ++ call::rest).
   { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc. cbn [app]. now rewrite Rest. }
@@ -2430,11 +2436,11 @@ Proof.
       destruct (proj2 (proj1 Link) name _ _ res args External Member InBlock InCall) as (binding & actual & addr & Row & Signature & Object & Ret & Params & _).
       rewrite Sig in Signature. injection Signature as <-. split; [left; now exists binding|now exists addr]. }
   destruct Route as [Route [addr Object]].
-  unfold invoke in Code. clear invoke. rewrite SelectTransmit.transmit_lines,<- app_assoc in Code by exact Types.
-  set (invoke := SelectTransmit.transmit rc false (Abi.fast_args args) target) in *.
+  unfold invoke in Code. clear invoke. rewrite SelectMixedCaller.invoke_lines,<- app_assoc in Code.
+  set (invoke := SelectMixedCaller.invoke rc (Abi.fast_args args) target) in *.
   destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
-  destruct (scalar_resume os md x rc false target _ d q (Abi.fast_args args) Slot Target Code) as [Len Returns].
-  rewrite NoEntry in Returns. fold invoke in Len.
+  destruct (scalar_resume os md x rc false target _ d q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
+  rewrite NoEntry in Returns. fold (SelectMixedCaller.invoke rc (Abi.fast_args args) target) invoke in Len.
   pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
   rewrite Code in Placed. destruct (SelectRoutes.placed_split _ _ _ _ Placed) as [Here Moves].
   pose proof (straight _ _ X Code Returns) as Quiet. rewrite length_app in Quiet.
@@ -2446,7 +2452,7 @@ Proof.
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
   pose proof (import_destination_spec _ _ Dest) as Home. rewrite <- Pm in Home.
   refine (SelectImportRun.import_segment w md os a ge hs table c s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel
-    (lowered x) rc d name sig args xs zs addr entry exit Honest Link Inv State Neg Skip Member Older Plan Ctx Linked Depth Objects Home Room Given Types
+    (lowered x) rc d name sig args xs zs addr entry exit Honest Link Inv State Neg Skip Member Older Plan Ctx Linked Depth Objects Home Room Given
     Route Sig Object NoGetter Target Setup Fast Out End Len Here _ _ _ _).
   - intros; apply Quiet; lia.
   - rewrite Len. split; [exact Moves|]. intros j J. apply Quiet. unfold SelectImportPacket.import_pop in J.
@@ -2494,7 +2500,7 @@ Proof.
   set (call := Call (SelectResult.result_binding rc d) (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  destruct (packet_at_call x c s st cs b lead call rest m fuel u args X Ready State AtCall Input (incl_refl _)
+  destruct (packet_at_call x c s st cs b lead call rest m fuel u args false X Ready State AtCall Input (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
   destruct (SelectPacket.packed_size _ _ _ _ _ _ _ _ Given) as [Count Length].
@@ -2511,7 +2517,9 @@ Proof.
   set (body := Item j g pl ctx (if has_private_entry (entry_plan g pl) then PrivateEntry else SelectDriver.Entry)) in *.
   rewrite Label in Target.
   destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
-  destruct (scalar_resume os md x rc private target _ (General d) q (Abi.fast_args args) Slot Target Code) as [Len Returns].
+  destruct (scalar_resume os md x rc private target _ (General d) q (Abi.fast_args args) _
+    (setup_free rc private (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
+  fold (SelectTransmit.transmit rc private (Abi.fast_args args) target) invoke in Len.
   rewrite EntryAt in Returns.
   rewrite Len in Returns. pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
   rewrite Rest in Real.
@@ -2728,7 +2736,7 @@ Proof.
   destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & generic & Pin' & _ & _ & Read').
   rewrite Pin in Pin'. injection Pin' as <-. destruct (Read' _ _ Hist) as [Map _].
   unfold packet_ok in Input. apply andb_true_iff in Input as [Fits Input]. apply Nat.leb_le in Fits.
-  destruct (packet_at_call x c s last cs b [] call rest m fuel v args X Ready At AtCall Input
+  destruct (packet_at_call x c s last cs b [] call rest m fuel v args false X Ready At AtCall Input
     ltac:(intros z InZ; now right) ltac:(intros; assumption)) as (xs & zs & Given).
   destruct (SelectPacket.packed_size _ _ _ _ _ _ _ _ Given) as [Count Length]. rewrite Length in Fits.
   destruct (SelectAuxSlot.aux_slot_ok _ _ _ _ _ Aux (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as [Safe _].
