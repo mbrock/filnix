@@ -87,16 +87,17 @@ jobs:
           # Pages stay byte-identical across unchanged commits so content-addressed
           # blob publication uploads only changed files and canonical URLs revalidate
           # with strong SHA-256 ETags.
+      - name: Install the R2 client
+        run: python3 -m pip install --target "$RUNNER_TEMP/r2" -r deploy/site/requirements.txt
       - name: Publish the release
         id: publish
         env:
+          PYTHONPATH: ${{ runner.temp }}/r2
           AWS_ACCESS_KEY_ID: ${{ secrets.FILNIX_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.FILNIX_R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
           GH_TOKEN: ${{ github.token }}
-        run: |
-          aws configure set default.s3.max_concurrent_requests 32
-          bash deploy/site/publish.sh
+        run: bash deploy/site/publish.sh
       - name: Check the live release
         if: steps.publish.outputs.promoted == 'true'
         env:

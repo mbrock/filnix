@@ -7,16 +7,18 @@ verifies every referenced blob and the manifest, and atomically replaces
 current.json. Only blobs absent from R2 are uploaded.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 import json
 import mimetypes
 import os
 from pathlib import Path
-import shutil
 import subprocess
-import sys
-import tempfile
+from time import monotonic
+
+WORKERS = 32
 
 
 CONTENT_TYPES = {
@@ -68,27 +70,13 @@ def sha256_file(path: Path) -> tuple[str, int]:
     return h.hexdigest(), size
 
 
-def aws_cmd(endpoint: str, *args: str) -> list[str]:
-    return ["aws", "--endpoint-url", endpoint, *args]
-
-
-def list_prefix(endpoint: str, bucket: str, prefix: str) -> dict[str, int]:
-    """List all objects under prefix via paginated s3api list-objects-v2."""
-    found: dict[str, int] = {}
-    token = None
-    while True:
-        cmd = aws_cmd(endpoint, "s3api", "list-objects-v2", "--no-paginate",
-                      "--bucket", bucket, "--prefix", prefix, "--output", "json")
-        if token:
-            cmd.extend(["--continuation-token", token])
-        out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
-        data = json.loads(out) if out.strip() else {}
-        for obj in data.get("Contents", []):
-            found[obj["Key"]] = int(obj["Size"])
-        if not data.get("IsTruncated"):
-            break
-        token = data["NextContinuationToken"]
-    return found
+def object_size(s3, bucket, key):
+    try:
+        return s3.head_object(Bucket=bucket, Key=key)["ContentLength"]
+    except s3.exceptions.ClientError as exc:
+        if exc.response["ResponseMetadata"]["HTTPStatusCode"] != 404:
+            raise
+        return None
 
 
 def scan_site(site: Path) -> tuple[dict[str, list], dict[str, tuple[Path, int]]]:
@@ -105,7 +93,7 @@ def scan_site(site: Path) -> tuple[dict[str, list], dict[str, tuple[Path, int]]]
     return files, blobs
 
 
-def publish(site: Path, sha: str, bucket: str, endpoint: str,
+def publish(site: Path, sha: str, bucket: str, s3,
             skip_live_check: bool = False) -> bool:
     if not (len(sha) == 40 and all(c in "0123456789abcdef" for c in sha)):
         raise SystemExit(f"Invalid commit SHA: {sha}")
@@ -114,60 +102,45 @@ def publish(site: Path, sha: str, bucket: str, endpoint: str,
         raise SystemExit("Site commit.txt does not match release SHA; not publishing")
 
     # Never replace a newer or identical live release.
-    if not skip_live_check:
-        current_objs = list_prefix(endpoint, bucket, "current.json")
-        if "current.json" in current_objs:
-            raw = subprocess.run(
-                aws_cmd(endpoint, "s3", "cp", f"s3://{bucket}/current.json", "-", "--no-progress"),
-                check=True, capture_output=True, text=True,
-            ).stdout
-            live = json.loads(raw)["sha"]
-            if not (len(live) == 40 and all(c in "0123456789abcdef" for c in live)):
-                raise SystemExit("Invalid live SHA in current.json")
-            repo = os.environ["GITHUB_REPOSITORY"]
-            status = subprocess.run(
-                ["gh", "api", f"repos/{repo}/compare/{live}...{sha}", "--jq", ".status"],
-                check=True, capture_output=True, text=True,
-            ).stdout.strip()
-            if status in ("behind", "identical"):
-                print(f"Keeping newer or identical live release {live}")
-                return False
+    if not skip_live_check and object_size(s3, bucket, "current.json") is not None:
+        live = json.load(s3.get_object(Bucket=bucket, Key="current.json")["Body"])["sha"]
+        if not (len(live) == 40 and all(c in "0123456789abcdef" for c in live)):
+            raise SystemExit("Invalid live SHA in current.json")
+        repo = os.environ["GITHUB_REPOSITORY"]
+        status = subprocess.run(
+            ["gh", "api", f"repos/{repo}/compare/{live}...{sha}", "--jq", ".status"],
+            check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        if status in ("behind", "identical"):
+            print(f"Keeping newer or identical live release {live}")
+            return False
 
     files, blobs = scan_site(site)
     total_bytes = sum(entry[1] for entry in files.values())
     unique_bytes = sum(sz for _, sz in blobs.values())
     print(f"This release: {len(files)} paths ({total_bytes:,} bytes), "
-          f"{len(blobs)} unique blobs ({unique_bytes:,} bytes)")
+          f"{len(blobs)} unique blobs ({unique_bytes:,} bytes)", flush=True)
 
-    existing = list_prefix(endpoint, bucket, "blobs/")
-    missing = {
-        h: (p, sz) for h, (p, sz) in blobs.items()
-        if existing.get(f"blobs/{h}") != sz
-    }
-    upload_bytes = sum(sz for _, sz in missing.values())
-    print(f"Delta upload: {len(missing)} new blobs ({upload_bytes:,} bytes), "
-          f"{len(blobs) - len(missing)} reused from R2")
+    # Retention shares the promotion lock, so a verified blob cannot disappear
+    # while we upload its neighbours. Never enumerate historical releases.
+    def ensure_blob(digest):
+        path, size = blobs[digest]
+        key = f"blobs/{digest}"
+        if object_size(s3, bucket, key) == size:
+            return False
+        with path.open("rb") as body:
+            s3.put_object(Bucket=bucket, Key=key, Body=body, ContentLength=size)
+        if object_size(s3, bucket, key) != size:
+            raise SystemExit(f"Missing or mismatched blob {key}; not promoting")
+        return True
 
-    if missing:
-        with tempfile.TemporaryDirectory() as tmp:
-            stage = Path(tmp)
-            for h, (src, _) in missing.items():
-                dst = stage / h
-                try:
-                    os.link(src, dst)
-                except OSError:
-                    shutil.copy2(src, dst)
-            subprocess.run(
-                aws_cmd(endpoint, "s3", "sync", str(stage), f"s3://{bucket}/blobs/", "--no-progress"),
-                check=True,
-            )
-
-    # Verify every referenced blob exists in R2 with the exact expected size.
-    verified = list_prefix(endpoint, bucket, "blobs/") if missing else existing
-    bad = [h for h, (_, sz) in blobs.items() if verified.get(f"blobs/{h}") != sz]
-    if bad:
-        raise SystemExit(f"Missing or mismatched blobs in R2 ({len(bad)}, e.g. {bad[0]}); not promoting")
-    print(f"Verified {len(blobs)} blobs in R2")
+    start = monotonic()
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        uploaded = [h for h, changed in zip(blobs, pool.map(ensure_blob, blobs)) if changed]
+    upload_bytes = sum(blobs[h][1] for h in uploaded)
+    print(f"Delta upload: {len(uploaded)} new blobs ({upload_bytes:,} bytes), "
+          f"{len(blobs) - len(uploaded)} reused from R2", flush=True)
+    print(f"Verified {len(blobs)} blobs in R2 in {monotonic() - start:.1f}s", flush=True)
 
     manifest = {
         "version": 1,
@@ -176,32 +149,13 @@ def publish(site: Path, sha: str, bucket: str, endpoint: str,
         "files": files,
     }
     manifest_key = f"releases/{sha}/manifest.json"
-    with tempfile.TemporaryDirectory() as tmp:
-        mpath = Path(tmp) / "manifest.json"
-        mpath.write_text(json.dumps(manifest, separators=(",", ":")), encoding="utf-8")
-        manifest_size = mpath.stat().st_size
-        subprocess.run(
-            aws_cmd(endpoint, "s3", "cp", str(mpath), f"s3://{bucket}/{manifest_key}",
-                    "--content-type", "application/json", "--no-progress"),
-            check=True,
-        )
-        # Read back and verify the immutable manifest before promoting.
-        check_raw = subprocess.run(
-            aws_cmd(endpoint, "s3", "cp", f"s3://{bucket}/{manifest_key}", "-", "--no-progress"),
-            check=True, capture_output=True, text=True,
-        ).stdout
-        checked = json.loads(check_raw)
-        if checked.get("sha") != sha or len(checked.get("files", {})) != len(files):
-            raise SystemExit("Uploaded manifest verification failed; not promoting")
-
-        cur = Path(tmp) / "current.json"
-        cur.write_text(json.dumps({"sha": sha}) + "\n", encoding="utf-8")
-        subprocess.run(
-            aws_cmd(endpoint, "s3", "cp", str(cur), f"s3://{bucket}/current.json",
-                    "--content-type", "application/json", "--cache-control", "no-store", "--no-progress"),
-            check=True,
-        )
-    print(f"Promoted manifest release {sha} ({manifest_size:,} byte manifest)")
+    data = json.dumps(manifest, separators=(",", ":")).encode()
+    s3.put_object(Bucket=bucket, Key=manifest_key, Body=data, ContentType="application/json")
+    if s3.get_object(Bucket=bucket, Key=manifest_key)["Body"].read() != data:
+        raise SystemExit("Uploaded manifest verification failed; not promoting")
+    s3.put_object(Bucket=bucket, Key="current.json", Body=(json.dumps({"sha": sha}) + "\n").encode(),
+                  ContentType="application/json", CacheControl="no-store")
+    print(f"Promoted manifest release {sha} ({len(data):,} byte manifest)")
     return True
 
 
@@ -213,7 +167,13 @@ def main():
     parser.add_argument("--endpoint-url", required=True)
     parser.add_argument("--skip-live-check", action="store_true")
     args = parser.parse_args()
-    promoted = publish(args.site, args.sha, args.bucket, args.endpoint_url, args.skip_live_check)
+    from botocore.config import Config
+    from botocore.session import get_session
+
+    config = Config(max_pool_connections=WORKERS, request_checksum_calculation="when_required",
+                    retries={"mode": "standard", "total_max_attempts": 5})
+    with closing(get_session().create_client("s3", endpoint_url=args.endpoint_url, config=config)) as s3:
+        promoted = publish(args.site, args.sha, args.bucket, s3, args.skip_live_check)
     gh_out = os.environ.get("GITHUB_OUTPUT")
     if gh_out:
         with open(gh_out, "a", encoding="utf-8") as fh:

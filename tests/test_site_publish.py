@@ -1,135 +1,85 @@
-"""Content-addressed R2 publication uploads only changed blobs and verifies before promoting."""
+"""Content-addressed R2 publication verifies the new release before promoting it."""
+import io
 import json
-import os
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 import unittest
 
+from deploy.site.publish_manifest import publish
 
-PUBLISH = Path(__file__).resolve().parents[1] / "deploy/site/publish_manifest.py"
 
-MOCK_AWS = f"""#!{sys.executable}
-import json, os, shutil, sys
-from pathlib import Path
+class Bucket:
+    class exceptions:
+        class ClientError(Exception):
+            def __init__(self, status):
+                self.response = {"ResponseMetadata": {"HTTPStatusCode": status}}
 
-root = Path(os.environ["MOCK_R2"])
-log = Path(os.environ["MOCK_LOG"])
-args = sys.argv[1:]
-# Strip --endpoint-url URL
-while "--endpoint-url" in args:
-    i = args.index("--endpoint-url")
-    del args[i:i+2]
+    def __init__(self):
+        self.objects = {}
+        self.uploads = []
+        self.drop_upload = False
+        self.missing_status = 404
 
-if args[:2] == ["s3api", "list-objects-v2"]:
-    prefix = args[args.index("--prefix") + 1]
-    contents = []
-    for p in sorted(root.rglob("*")):
-        if p.is_file():
-            key = p.relative_to(root).as_posix()
-            if key.startswith(prefix):
-                contents.append({{"Key": key, "Size": p.stat().st_size}})
-    print(json.dumps({{"Contents": contents, "IsTruncated": False}}))
-elif args[:2] == ["s3", "sync"]:
-    src = Path(args[2])
-    dst_uri = args[3]
-    assert dst_uri.startswith("s3://")
-    prefix = dst_uri.split("/", 3)[3].rstrip("/")
-    copied = []
-    for p in sorted(src.iterdir()):
-        if p.is_file():
-            if os.environ.get("DROP_UPLOAD") == "1":
-                continue
-            target = root / prefix / p.name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(p, target)
-            copied.append(p.name)
-    with log.open("a") as fh:
-        fh.write(json.dumps({{"sync": copied}}) + "\\n")
-elif args[:2] == ["s3", "cp"]:
-    src, dst = args[2], args[3]
-    if dst == "-":
-        key = src.split("/", 3)[3]
-        sys.stdout.buffer.write((root / key).read_bytes())
-    else:
-        key = dst.split("/", 3)[3]
-        target = root / key
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, target)
-else:
-    raise SystemExit(f"Unsupported mock aws invocation: {{args}}")
-"""
+    def head_object(self, *, Bucket, Key):
+        if Key not in self.objects:
+            raise self.exceptions.ClientError(self.missing_status)
+        return {"ContentLength": len(self.objects[Key])}
+
+    def put_object(self, *, Bucket, Key, Body, **kwargs):
+        if Key.startswith("blobs/"):
+            if self.drop_upload:
+                return
+            self.uploads.append(Key)
+            Body = Body.read()
+        self.objects[Key] = Body
+
+    def get_object(self, *, Bucket, Key):
+        return {"Body": io.BytesIO(self.objects[Key])}
 
 
 class SiteManifestPublish(unittest.TestCase):
     def test_delta_upload_and_missing_blob_protection(self):
         with tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp)
-            bin_dir = base / "bin"
-            bin_dir.mkdir()
-            aws = bin_dir / "aws"
-            aws.write_text(MOCK_AWS)
-            aws.chmod(0o755)
-            r2 = base / "r2"
-            r2.mkdir()
-            log = base / "log.jsonl"
-            env = {
-                **os.environ,
-                "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                "MOCK_R2": str(r2),
-                "MOCK_LOG": str(log),
-            }
-
-            sha1 = "a" * 40
-            site = base / "site"
-            (site / "docs").mkdir(parents=True)
+            site = Path(tmp)
+            r2 = Bucket()
+            (site / "docs").mkdir()
             (site / "index.html").write_text("<h1>home</h1>")
             (site / "style.css").write_text("body{color:black}")
-            (site / "docs" / "a.html").write_text("<p>unchanged</p>")
-            (site / "docs" / "dup.html").write_text("<p>unchanged</p>")
-            (site / "commit.txt").write_text(sha1 + "\n")
+            (site / "docs/a.html").write_text("<p>unchanged</p>")
+            (site / "docs/dup.html").write_text("<p>unchanged</p>")
 
-            # First publish uploads 4 unique blobs (a.html and dup.html deduplicate).
-            run1 = subprocess.run(
-                [sys.executable, str(PUBLISH), str(site), sha1,
-                 "--endpoint-url", "https://unused.invalid", "--skip-live-check"],
-                env=env, capture_output=True, text=True, check=True,
-            )
-            self.assertIn("4 new blobs", run1.stdout)
-            cur = json.loads((r2 / "current.json").read_text())
-            self.assertEqual(cur, {"sha": sha1})
-            manifest1 = json.loads((r2 / f"releases/{sha1}/manifest.json").read_text())
-            self.assertEqual(manifest1["files"]["/docs/a.html"][0], manifest1["files"]["/docs/dup.html"][0])
-            self.assertEqual(manifest1["files"]["/style.css"][2], "text/css; charset=utf-8")
+            def release(sha):
+                (site / "commit.txt").write_text(sha + "\n")
+                publish(site, sha, "test", r2, skip_live_check=True)
+                self.assertEqual(json.loads(r2.objects["current.json"]), {"sha": sha})
+                return json.loads(r2.objects[f"releases/{sha}/manifest.json"])["files"]
 
-            # Second publish changes only index.html + commit.txt -> uploads only 2 blobs!
-            sha2 = "b" * 40
+            files = release("a" * 40)
+            self.assertEqual(len(r2.uploads), 4)
+            self.assertEqual(files["/docs/a.html"], files["/docs/dup.html"])
+            self.assertEqual(files["/style.css"][2], "text/css; charset=utf-8")
+
+            r2.uploads.clear()
             (site / "index.html").write_text("<h1>home v2</h1>")
-            (site / "commit.txt").write_text(sha2 + "\n")
-            run2 = subprocess.run(
-                [sys.executable, str(PUBLISH), str(site), sha2,
-                 "--endpoint-url", "https://unused.invalid", "--skip-live-check"],
-                env=env, capture_output=True, text=True, check=True,
-            )
-            self.assertIn("2 new blobs", run2.stdout)
-            self.assertIn("2 reused from R2", run2.stdout)
-            self.assertEqual(json.loads((r2 / "current.json").read_text()), {"sha": sha2})
-            syncs = [json.loads(line)["sync"] for line in log.read_text().splitlines()]
-            self.assertEqual([len(s) for s in syncs], [4, 2])
+            files = release("b" * 40)
+            self.assertCountEqual(r2.uploads, ["blobs/" + files[p][0] for p in ("/index.html", "/commit.txt")])
 
-            # If sync drops blobs, verification refuses to promote current.json.
-            sha3 = "c" * 40
-            (site / "index.html").write_text("<h1>broken upload</h1>")
-            (site / "commit.txt").write_text(sha3 + "\n")
-            run3 = subprocess.run(
-                [sys.executable, str(PUBLISH), str(site), sha3,
-                 "--endpoint-url", "https://unused.invalid", "--skip-live-check"],
-                env={**env, "DROP_UPLOAD": "1"}, capture_output=True, text=True,
-            )
-            self.assertNotEqual(run3.returncode, 0)
-            self.assertIn("Missing or mismatched blobs", run3.stderr)
-            self.assertEqual(json.loads((r2 / "current.json").read_text()), {"sha": sha2})
+            # A truncated object is not reusable even if its key matches.
+            css = "blobs/" + files["/style.css"][0]
+            r2.objects[css] = b""
+            r2.drop_upload = True
+            with self.assertRaisesRegex(SystemExit, "Missing or mismatched blob"):
+                release("c" * 40)
+            self.assertEqual(json.loads(r2.objects["current.json"]), {"sha": "b" * 40})
+            r2.drop_upload = False
+            release("c" * 40)
+            self.assertEqual(r2.objects[css], (site / "style.css").read_bytes())
+
+            # A failed read must not be mistaken for a missing object.
+            r2.missing_status = 403
+            with self.assertRaises(r2.exceptions.ClientError):
+                release("d" * 40)
+            self.assertEqual(json.loads(r2.objects["current.json"]), {"sha": "c" * 40})
 
 
 if __name__ == "__main__":

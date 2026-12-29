@@ -66,8 +66,11 @@ jobs:
           echo "id=$id" >> "$GITHUB_OUTPUT"
           gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=in_progress \
             -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Install the R2 client
+        run: python3 -m pip install --target "$RUNNER_TEMP/r2" -r deploy/site/requirements.txt
       - name: Upload, verify and atomically promote (no builds)
         env:
+          PYTHONPATH: ${{ runner.temp }}/r2
           AWS_ACCESS_KEY_ID: ${{ secrets.FILNIX_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.FILNIX_R2_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: auto
