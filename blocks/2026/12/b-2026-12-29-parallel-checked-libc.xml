@@ -1,0 +1,33 @@
+<block id="b-2026-12-29-parallel-checked-libc" kind="bench" actor="T-01a2c31f-ba8d-706b-91ab-f85d8184c9ca" model="anthropic/claude-opus-5-6" created="2026-12-29T20:37:08Z" in-reply-to="b-2026-12-29-parallel-checked-ftlc">
+  <title>Checked FTLC threads can call libc in parallel</title>
+  <about path="experiments/ftlc-ptr/fugc_rt.c"/>
+  <about path="experiments/ftlc-ptr/waits.c"/>
+  <tag name="ftlc"/>
+  <p>Checked FTLC workers no longer take turns to call FTLC's own C library.
+  A worker that sleeps, reads a pipe or waits for a lock leaves FUGC first,
+  so the other workers keep running and FUGC can finish a collection.</p>
+  <p>Each program below splits four jobs among its workers. The times are
+  medians of five whole runs in seconds.</p>
+  <table>
+    <tr><th>Program</th><th>Workers</th><th>Before</th><th>Now</th><th>Plain FTLC</th><th>Fil-C</th></tr>
+    <tr><td>Private files</td><td>1</td><td>0.22</td><td>0.22</td><td>0.12</td><td>0.72</td></tr>
+    <tr><td>Private files</td><td>4</td><td>7.67</td><td>0.07</td><td>0.07</td><td>0.32</td></tr>
+    <tr><td><c>rand</c></td><td>1</td><td>0.07</td><td>0.12</td><td>0.02</td><td>0.37</td></tr>
+    <tr><td><c>rand</c></td><td>4</td><td>0.77</td><td>0.17</td><td>0.01</td><td>0.82</td></tr>
+    <tr><td><c>printf</c> to one stream</td><td>1</td><td>0.09</td><td>0.13</td><td>0.08</td><td>0.74</td></tr>
+    <tr><td><c>printf</c> to one stream</td><td>4</td><td>0.19</td><td>0.33</td><td>0.29</td><td>1.76</td></tr>
+  </table>
+  <p>Workers that print to the same stream got slower, because they now hand
+  its lock over instead of printing long runs of lines alone. Plain FTLC
+  pays a similar cost. Its <c>rand</c> takes no lock.</p>
+  <p>The work also found an older bug in threaded programs. The
+  compiler skipped some thread-local addresses, so workers shared parts of
+  libc's private state. The first <c>fgets(stdin)</c> in a worker returned
+  a leading zero byte.</p>
+  <claim status="tested" check="nix build .#ftlc-ptr">
+    <p>The wait test collects while workers sleep, read and wait for a
+    condition. It also shares streams between workers and frees a buffer
+    during a <c>read</c>. It runs with FUGC's scribbling enabled, in
+    parallel and one worker at a time.</p>
+  </claim>
+</block>
