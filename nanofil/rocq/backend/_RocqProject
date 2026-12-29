@@ -1284,6 +1284,9 @@ SelectEdgeState.v
 SelectConstPhi.v
 SelectRoutes.v
 SelectShadow.v
+SelectAuxSlot.v
+SelectPairWrite.v
+SelectShadowWrite.v
 SelectShadowLine.v
 SelectShadowBranch.v
 SelectPointerRead.v

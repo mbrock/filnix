@@ -35,13 +35,13 @@ Proof.
 Qed.
 
 (** The shadow slot has the same offset as the address word in the
-    object. A successful check therefore bounds the indexed read
+    object. A successful check therefore bounds the indexed access
     even though the IR pointer grants access only to the payload. *)
-Lemma shadow_owned w md c l v K ro arrays base cap a n rights al u :
+Lemma shadow_owned w md c l v K ro arrays base cap a n rights al u {need} :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v base cap ->
   8 <= n -> access_res (lc_mem l) a cap n rights al = Some ok ->
   arrays base <> 0 -> bytes u = bytes v -> mapped u = mapped v ->
-  FileCall.owned c (lc_mem l) u (arrays base + (a-base)) 8 Read.
+  FileCall.owned c (lc_mem l) u (arrays base + (a-base)) 8 need.
 Proof.
   intros H Root Size Pass NZ Bytes Map.
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
