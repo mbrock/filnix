@@ -1,0 +1,10 @@
+--- a/src/support/support.cpp
++++ b/src/support/support.cpp
+@@ -87,1 +87,6 @@
+-void enable_arena_chunk_prefault() { prefetching = true; }
++void enable_arena_chunk_prefault() {
++    // Constructing the singleton can itself require a new arena chunk.
++    // Finish that allocation before new_arena_chunk starts consulting it.
++    chunk_prefetch();
++    prefetching = true;
++}

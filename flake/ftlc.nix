@@ -19,8 +19,25 @@ import nixpkgs {
       compiler =
         (buildPackages.callPackage ../packages/ftlc.nix { }).overrideAttrs
           {
-            patches = [ ../packages/ftlc-archive-headers.patch ];
+            patches = [
+              ../packages/ftlc-archive-headers.patch
+              ../packages/ftlc-prefetch.patch
+            ];
             postCheck = ''
+              # A fresh thread has no spare space for the prefetcher's first allocation.
+              cat > prefetch.cpp <<'EOF'
+              #include "support/support.cpp"
+              int main() {
+                  std::thread([] {
+                      Ftl::enable_arena_chunk_prefault();
+                      Ftl::release_arena_chunk(Ftl::new_arena_chunk(), Ftl::arena_chunk_size);
+                  }).join();
+              }
+              EOF
+              $CXX -std=c++23 -O0 -Isrc -pthread -ffunction-sections -fdata-sections \
+                -Wl,--gc-sections prefetch.cpp -o prefetch
+              timeout 10 ./prefetch
+
               mkdir private
               echo '#define ANSWER 37' > private/value.h
               printf '#include "value.h"\nint answer(void) { return ANSWER; }\n' > private/value.c
@@ -39,6 +56,7 @@ import nixpkgs {
           flag: flag != "--enable-shared" && flag != "--disable-static"
         ) (args.configureFlags or [ ]);
       }) baseStdenv;
+      compact = "${buildPackages.python3}/bin/python3 ${../packages/ftlc-compact.py}";
     in
     staticStdenv.override {
       cc = buildPackages.wrapCCWith {
@@ -77,6 +95,33 @@ import nixpkgs {
           # cc-wrapper tests index zero before passing the whole array.
           extraAfter=("''${extraAfter[@]}")
           EOF
+
+          # Only the installed archive has a stable member order.
+          cat >> "$out/nix-support/setup-hook" <<'EOF'
+          compactFtlcArchives() {
+            find "$prefix" -type f -name '*.a' -exec ${compact} {} +
+          }
+          fixupOutputHooks+=(compactFtlcArchives)
+          EOF
+
+          # The first member supplies the header even if only the second is used.
+          mkdir producer
+          (
+            cd producer
+            echo '#define VALUE 37' > shared.h
+            for name in first second; do
+              printf '#include "shared.h"\nint %s(void) { return VALUE; }\n' "$name" > "$name.c"
+              "$ccPath/ftlc" -c "$name.c" -o "$name.o"
+            done
+            ${buildPackages.buildPackages.binutils}/bin/ar rcs ../libpair.a first.o second.o
+          )
+          rm -r producer
+          ${compact} libpair.a
+          test "$(grep -ac '^#define VALUE 37$' libpair.a)" = 1
+          echo 'int second(void); int main(void) { return second() != 37; }' > use.c
+          "$ccPath/ftlc" -c use.c -o use.o
+          "$ccPath/ftlc" use.o -L. -lpair -o use
+          ./use
         '';
       };
     };
