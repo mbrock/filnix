@@ -33,7 +33,7 @@ Definition valid_context w F c := let s := call_machine c in
 (** The IR reports the memory just before the final return. The caller
     sees that memory after the callee has released its own stack objects.
     The retained set may still contain the caller's stack objects. *)
-Definition delivered F w ge c pc v := exists fr fuel ir o m K ro arrays,
+Definition delivered_with F w ge c pc v o m := exists fr fuel ir K ro arrays,
   call_frame (call_function c) (call_arguments c) = Some fr /\ fuel < 0 /\
   reachable ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
   same_exit (Returned pc) o /\ invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some m /\
@@ -42,6 +42,10 @@ Definition delivered F w ge c pc v := exists fr fuel ir o m K ro arrays,
   retained w (outer F) m v K ro arrays /\ lock_state w (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
   unchanged (saved F) (call_machine c) v /\ typed (saved F) w K m ro v /\ separated (saved F) K m arrays.
+
+(** An import must use the same result and memory for the caller's IR
+    step and the callee's return. A file on its own can hide both. *)
+Definition delivered F w ge c pc v := exists o m, delivered_with F w ge c pc v o m.
 
 Definition protects {rt code} (a : addresses rt code) F w ge c :=
   (forall hs tick pc v, prefix a F c hs tick pc v ->
