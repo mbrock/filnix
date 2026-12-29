@@ -112,8 +112,8 @@ Proof.
   refine (position_segment (FileCall.result (fun _ => None)) md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
     (fun _ _ => False) _ _ a (fun _ => True) listed (placed_return _) _ (enter ge _) M State _ _ I _ _).
   - discriminate.
-  - refine (scalar_return md (call w) a ge lo rc f st (TAtom "start") (objects w) (-2) u (Const 2) 2 false []
-      _ _ eq_refl eq_refl Ready eq_refl (rt_refl _ _ _) Heap).
+  - refine (scalar_return md (call w) a ge lo rc f st [] (TAtom "start") (objects w) (-2) u (Const 2) 2 false []
+      (ex_intro _ _ eq_refl) _ _ eq_refl eq_refl Ready eq_refl (rt_refl _ _ _) Heap).
     + exists pl. exact (conj plan_ok context_ok).
     + assert (Image : exists im, SelectInstall.saved_image rc im = true).
       { assert (Ok : SelectHomes.checked_image f pl rc = true) by reflexivity.

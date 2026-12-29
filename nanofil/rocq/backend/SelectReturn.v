@@ -352,12 +352,13 @@ Proof.
     + eapply decoded_move with (i:=IMov S64 (SImm 0) RCX); [auto|reflexivity|intros; discriminate|reflexivity].
 Qed.
 
-(** Both moves complete before the epilogue reads the frame link.
-    The second move can skip any source locations before the return. *)
-Lemma pair_exit {functions : FileCall.table} md c {rt code} (a : addresses rt code) ge lo rc f st b m fuel u src x lw cap prefix K ro arrays :
+(** The caller needs both the address and the [[lower]] of a returned
+    pointer. The callee loads both words before it discards its frame. *)
+Lemma pair_exit {functions : FileCall.table} md c {rt code} (a : addresses rt code) ge lo rc f st locals b m fuel u src x lw cap prefix K ro arrays :
   let s := call_machine c in let pm := lo_place lo f in
-  let first := at_inst f st [] [] b prefix (JRet src) m fuel in
-  let last := at_inst f st [] [] b [] (JRet src) m fuel in
+  let first := at_inst f st locals [] b prefix (JRet src) m fuel in
+  let last := at_inst f st locals [] b [] (JRet src) m fuel in
+  (exists m', invalidate_locals locals m = Some m') ->
   exit_area rc s u -> frame rc s u -> call_function c = f -> fn_ret f = RClass P ->
   pair_input rc s u src x lw -> value_x ge (view pm st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) ->
   lreachable ge lo first last ->
@@ -367,7 +368,7 @@ Lemma pair_exit {functions : FileCall.table} md c {rt code} (a : addresses rt co
   implements (FileCall.result functions) md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)))
     first u (fun _ _ => False).
 Proof.
-  intros s pm first last Area Frame Entry RetType Input Value Path External Heap Root Pin _ _ post.
+  intros s pm first last [after Free] Area Frame Entry RetType Input Value Path External Heap Root Pin _ _ post.
   assert (Wide : wrap S64 lw = lw).
   { destruct src; [|destruct Input as [_ ->]; reflexivity|contradiction].
     destruct Input as [_ (off & _ & _ & ->)]. apply wrap_small,read_at_range. }
@@ -383,9 +384,9 @@ Proof.
     split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
   - exists st. split; [apply loses_same|].
-    change (Semantics.step ge (mkConfig (Semantics.mkFrame f (view pm st) [] None (Exec b [] (JRet src))) [] m fuel) =
-      Done (Ret (WPtr (mkPtr (wrap S64 x) cap)))). cbn -[value_x view]. rewrite RetType.
-    cbn -[value_x view]. now rewrite Value.
+    change (Semantics.step ge (mkConfig (Semantics.mkFrame f (view pm st) locals None (Exec b [] (JRet src))) [] m fuel) =
+      Done (Ret (WPtr (mkPtr (wrap S64 x) cap)))). cbn -[value_x view invalidate_locals]. rewrite RetType.
+    cbn -[value_x view invalidate_locals]. rewrite Value. unfold return_step. cbn -[invalidate_locals]. now rewrite Free.
   - intros v Change A X Y _. rewrite Entry,RetType. cbn [FileCall.registers exit_registers]. split; [exact A|]. rewrite X,Y.
     rewrite get_set_reg_other by discriminate. rewrite !get_set_reg_same by easy.
     rewrite Wide,wrap_wrap. split; [reflexivity|now apply Root].
@@ -394,16 +395,17 @@ Qed.
 
 (** A void return has no move into RDX. The instruction that clears
     the exception flag can also step past erased source locations. *)
-Theorem void_return {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u prefix :
+Theorem void_return {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge lo rc f st locals b m fuel u prefix :
   let s := call_machine c in let sy := Abi.module_symbols md in
+  (exists m', invalidate_locals locals m = Some m') ->
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
   exit_area rc s u -> fn_ret (call_function c) = RVoid -> returns_outside addrs c ->
-  lreachable ge lo (at_inst f st [] [] b prefix JRetVoid m fuel) (at_inst f st [] [] b [] JRetVoid m fuel) ->
+  lreachable ge lo (at_inst f st locals [] b prefix JRetVoid m fuel) (at_inst f st locals [] b [] JRetVoid m fuel) ->
   (exists K ro arrays, private_heap s K m ro arrays u) ->
   implements (FileCall.result functions) md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers)))
-    (at_inst f st [] [] b prefix JRetVoid m fuel) u (fun _ _ => False).
+    (at_inst f st locals [] b prefix JRetVoid m fuel) u (fun _ _ => False).
 Proof.
-  intros s sy (pl & Plan & Ctx) Area Signature External Path (K & ro & arrays & Heap) _ (_ & p & r & P & R & State) post.
+  intros s sy [after Free] (pl & Plan & Ctx) Area Signature External Path (K & ro & arrays & Heap) _ (_ & p & r & P & R & State) post.
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
   destruct State as [Homes Frame].
@@ -411,29 +413,30 @@ Proof.
   { apply app_eq_nil in E as [_ Bad]. discriminate. }
   intros pc Here. rewrite <- E.
   refine (epilogue addrs c ge lo post _ rc u Area pc _ RetVoid K ro arrays External Frame Path _ Heap I _ I).
-  - exists st. split; [apply loses_same|reflexivity].
+  - exists st. split; [apply loses_same|]. unfold final,Semantics.step,jump_step,return_step. cbn -[invalidate_locals]. now rewrite Free.
   - intros v _ A _ _ _. rewrite Signature. exact A.
 Qed.
 
-Theorem scalar_return {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u src x (half : bool) prefix :
+Theorem scalar_return {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge lo rc f st locals b m fuel u src x (half : bool) prefix :
   let s := call_machine c in let k := if half then W else L in
   let sy := Abi.module_symbols md in let pm := lo_place lo f in
+  (exists m', invalidate_locals locals m = Some m') ->
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
   exit_area rc s u -> call_function c = f -> fn_ret f = RClass k -> returns_outside addrs c ->
   input_word half rc s u (view pm st) src x ->
-  lreachable ge lo (at_inst f st [] [] b prefix (JRet src) m fuel) (at_inst f st [] [] b [] (JRet src) m fuel) ->
+  lreachable ge lo (at_inst f st locals [] b prefix (JRet src) m fuel) (at_inst f st locals [] b [] (JRet src) m fuel) ->
   (exists K ro arrays, private_heap s K m ro arrays u) ->
   implements (FileCall.result functions) md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)))
-    (at_inst f st [] [] b prefix (JRet src) m fuel) u (fun _ _ => False).
+    (at_inst f st locals [] b prefix (JRet src) m fuel) u (fun _ _ => False).
 Proof.
-  intros s k sy pm (pl & Plan & Ctx) Area Entry RetType External Input Path (K & ro & arrays & Heap).
-  set (l := at_inst f st [] [] b [] (JRet src) m fuel).
+  intros s k sy pm [after Free] (pl & Plan & Ctx) Area Entry RetType External Input Path (K & ro & arrays & Heap).
+  set (l := at_inst f st locals [] b [] (JRet src) m fuel).
   set (y := wrap (width half) x).
   assert (Final : lfinal ge lo l (Ret (WInt y))).
   { exists st. split; [apply loses_same|].
-    change (Semantics.step ge (mkConfig (Semantics.mkFrame f (view pm st) [] None (Exec b [] (JRet src))) [] m fuel) =
-      Done (Ret (WInt y))). cbn -[value_x view]. rewrite RetType. unfold k. cbn -[value_x view].
-    rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity. }
+    change (Semantics.step ge (mkConfig (Semantics.mkFrame f (view pm st) locals None (Exec b [] (JRet src))) [] m fuel) =
+      Done (Ret (WInt y))). cbn -[value_x view invalidate_locals]. rewrite RetType. unfold k. cbn -[value_x view invalidate_locals].
+    rewrite (input_value _ _ _ ge _ _ _ half Input). unfold return_step. cbn -[invalidate_locals]. now rewrite Free. }
   intros _ (_ & pl' & rc' & Plan' & Ctx' & State) post.
   change (Abi.lower_function sy f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
   change (allocated_context sy f pl = Some rc') in Ctx'. rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -442,7 +445,7 @@ Proof.
   assert (Lines : rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) =
     rload rc src k "d" ++ rframe_pop rc ++ rsuccess rc Plan.Registers).
   { unfold k. destruct half; reflexivity. }
-  rewrite Lines. destruct (return_load addrs c lo (at_inst f st [] [] b prefix (JRet src) m fuel) rc u _ src x half "d" RDX
+  rewrite Lines. destruct (return_load addrs c lo (at_inst f st locals [] b prefix (JRet src) m fuel) rc u _ src x half "d" RDX
     (or_introl (conj eq_refl eq_refl)) Input BP)
     as (op & suf & args & Load & Safe & Step).
   unfold k. rewrite Load. intros pc Here. split; [exact Safe|]. intro h. rewrite Step.

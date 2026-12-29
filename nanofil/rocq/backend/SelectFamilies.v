@@ -23,7 +23,7 @@ From Backend Require SelectClearForm SelectClear.
 From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
-From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn.
+From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require SelectResult.
 Import ListNotations.
@@ -160,10 +160,12 @@ Definition wide_exit x p := match p, fn_ret (fn x) with
   | PReturnRegisters [v;w], RTuple [L;L] => word_input x L v && word_input x L w
   | _,_ => false end.
 
+Definition return_locals f := match local_objects f with [] => true | _ => SelectLifetime.leaf f end.
+
 Definition fam_return x := match action x with
-  | Terminator _ eb => match eb_jump eb, local_objects (fn x) with
-    | EJumpPlain p, [] => exit_ok x p || wide_exit x p
-    | _,_ => false end
+  | Terminator _ eb => match eb_jump eb with
+    | EJumpPlain p => (exit_ok x p || wide_exit x p) && return_locals (fn x)
+    | _ => false end
   | _ => false end.
 
 (** A straight-line instruction must emit a line on which to take
@@ -714,10 +716,11 @@ Proof.
 Qed.
 
 Lemma exit_spec x : fam_return x = true -> exists n eb p, action x = Terminator n eb /\
-  eb_jump eb = EJumpPlain p /\ (exit_ok x p || wide_exit x p) = true /\ local_objects (fn x) = [].
+  eb_jump eb = EJumpPlain p /\ (exit_ok x p || wide_exit x p) = true /\ return_locals (fn x) = true.
 Proof.
   unfold fam_return. repeat match goal with |- context [match ?t with _ => _ end] =>
-    destruct t eqn:?; try discriminate end. intro H. do 3 eexists. repeat split; eauto.
+    destruct t eqn:?; try discriminate end. intro H. apply andb_true_iff in H as [Form Local].
+  do 3 eexists. repeat split; eauto.
 Qed.
 
 Lemma exit_jump x r p j q : q = Abi.lower_jump r p j -> exit_ok x q = true ->
@@ -847,8 +850,8 @@ Qed.
 
 (** Reading a pointer takes two words. One gives the address, and
     the other identifies the object that the program must keep alive. *)
-Lemma pair_at x s st cs b xs j m fuel u src :
-  let l := at_inst (fn x) st [] cs b xs j m fuel in
+Lemma pair_at x s st locals cs b xs j m fuel u src :
+  let l := at_inst (fn x) st locals cs b xs j m fuel in
   In x (items md) -> pointer_source x src = true -> active md s l u -> located_operands lo l ->
   (forall n, src = Tmp n -> In n (next_uses (lf_at (lc_frame l)))) ->
   exists addr lw cap, pair_input (context x) s u src addr lw /\
@@ -947,7 +950,19 @@ Proof.
     { intros t k d InT Home. exact (Slots _ _ t k d P R InT (or_introl (eq_sym Home))). }
     destruct l as [[f st locals doom pt] cs m fuel].
     cbn [lc_frame lc_callers lf_doomed lf_locals lf_fn lf_at] in Fn,Match,Doom,Locals.
-    subst f doom. specialize (Locals Local). subst locals. destruct pt as [|name [pred|]|]; try contradiction.
+    subst f doom. destruct pt as [|name [pred|]|]; try contradiction.
+    assert (Free : match cs with [] => exists m', invalidate_locals locals m = Some m' | _ => locals = [] end).
+    { destruct cs as [|caller cs].
+      - unfold return_locals in Local. destruct (local_objects (fn x)) eqn:Objs.
+        + rewrite (Locals eq_refl). now exists m.
+        + eapply (SelectLifetime.release _ _ _ _ _ V Plain Keep Env Ready Path).
+          rewrite <- (SelectOutermost.entry_function _ _ _ _ Path eq_refl). exact Local.
+      - destruct (item_facts _ _ X) as (Idx & Simple & _).
+        assert (AtEntry : In (Item (index x) (fn x) (lowered x) (context x) Entry) (items md)).
+        { apply item_origin. exists (index x),(fn x),(lowered x),(context x). repeat split; try assumption. now left. }
+        pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All AtEntry) (or_introl eq_refl)) as Check.
+        destruct (entry_spec _ _ _ Check) as (_ & _ & _ & _ & _ & Empty & _).
+        exact (Locals Empty). }
     destruct Match as (-> & b & pre & post & B & E & Aligned & Prefix & Empty & Point).
     injection Point as -> -> ->.
     pose proof Aligned as (Name & _ & _ & Body & _ & End & Groups).
@@ -962,7 +977,7 @@ Proof.
     assert (Here : placed_at (output_lines os) (start os x) (emitted x)).
     { unfold start,emitted. rewrite Act,Jump, <- Name. exact (position_lines _ _ _ _ _ List _ _ _ Pos). }
     set (xs := flat_map source post ++ residual b (pre ++ post)) in *.
-    pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) xs [] (b_jump b) m fuel Erased) as ReturnPath.
+    pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) xs [] (b_jump b) m fuel Erased) as ReturnPath.
     rewrite app_nil_r in ReturnPath. pose proof (local_run _ _ _ _ _ ReturnPath) as Skip.
     apply orb_true_iff in Form as [Form|Wide].
     2: { destruct cs as [|[lf pd] cs].
@@ -978,11 +993,11 @@ Proof.
          pose proof State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
          rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.
          pose proof (body_frame _ _ _ _ _ Body0) as Frame.
-         assert (Live : reached md ge c (at_inst (fn x) st [] [] (b_label b) [] (b_jump b) m fuel)).
+         assert (Live : reached md ge c (at_inst (fn x) st locals [] (b_label b) [] (b_jump b) m fuel)).
          { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
            split; [exact Neg|]. split; [exact Start|eapply rt_trans; [exact Reach|exact Skip]]. }
          pose proof (Typed _ _ Ready Live) as Reads.
-         assert (Outer : represents md (call_machine c) (at_inst (fn x) st [] [] (b_label b) xs (b_jump b) m fuel) u)
+         assert (Outer : represents md (call_machine c) (at_inst (fn x) st locals [] (b_label b) xs (b_jump b) m fuel) u)
            by (split; [reflexivity|exact State]).
          refine (stop_segment c _ u x X _ _ Here Map Outer _).
          all: unfold resumes,emitted; rewrite Act,Jump, <- Name;
@@ -996,17 +1011,17 @@ Proof.
          - destruct half; cbn [rejump_lines rpjump_lines rret_value]; intro Bad; apply app_eq_nil in Bad as [Bad _]; apply app_eq_nil in Bad as [_ Bad]; discriminate.
          - cbn [rejump_lines rpjump_lines]. intro Bad. repeat apply app_eq_nil in Bad as [_ Bad]. discriminate.
          - rewrite Ret in Reads,Skip |- *.
-           destruct (scalar_at x (call_machine c) st [] [] (b_label b) [] (JRet src) m fuel u half (if half then Single else Double) src
+           destruct (scalar_at x (call_machine c) st locals [] (b_label b) [] (JRet src) m fuel u half (if half then Single else Double) src
              ltac:(destruct half; reflexivity) X Input (fun n d _ => Slot n _ d) ltac:(intros t ->; now left) State Reads) as [y Value].
-           pose proof (SelectWideReturn.floating (functions:=SelectRuntime.function_lower w) md c a ge lo (context x) (fn x) st (b_label b) m fuel u
-             Area Frame Entry Outside Heap xs half src y Sig Value Skip) as Run. destruct half; exact Run.
+           pose proof (SelectWideReturn.floating (functions:=SelectRuntime.function_lower w) md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u
+             Area Frame Entry Outside Heap xs half src y Free Sig Value Skip) as Run. destruct half; exact Run.
          - rewrite Ret in Reads,Skip |- *.
-           destruct (input_at x (call_machine c) st [] [] (b_label b) [] (JRets [v;z]) m fuel u false v X A
+           destruct (input_at x (call_machine c) st locals [] (b_label b) [] (JRets [v;z]) m fuel u false v X A
              (fun n d _ => Slot n L d) ltac:(intros t ->; now left) State Reads) as [y Left].
-           destruct (input_at x (call_machine c) st [] [] (b_label b) [] (JRets [v;z]) m fuel u false z X B0
+           destruct (input_at x (call_machine c) st locals [] (b_label b) [] (JRets [v;z]) m fuel u false z X B0
              (fun n d _ => Slot n L d) ltac:(intros t ->; destruct v; cbn; auto) State Reads) as [y' Right].
-           exact (SelectWideReturn.longs md c a ge lo (context x) (fn x) st (b_label b) m fuel u
-             Area Frame Entry Outside Heap xs v z y y' Sig Left Right Skip). }
+           exact (SelectWideReturn.longs md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u
+             Area Frame Entry Outside Heap xs v z y y' Free Sig Left Right Skip). }
     assert (Code : emitted x = rejump_lines (context x) (b_label b) None (EJumpPlain q)).
     { unfold emitted. rewrite Act,Jump, <- Name. destruct (exit_jump _ _ _ _ _ J Form)
         as [[-> _]|[(src & -> & _)|(half & src & -> & _)]]; reflexivity. }
@@ -1030,7 +1045,7 @@ Proof.
             try discriminate; apply (exit_lines _ (S (start os x))). }
     destruct Roots as (K & ro & arrays & Kept & [Cells _] & Parents & Released).
     destruct cs as [|[lf pd] cs].
-    2: { destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved &
+    2: { subst locals. destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved &
            parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
          cbn [lc_frame lf_fn] in Return. subst base pd.
          pose proof (straight _ _ X eq_refl (proj1 Lines)) as Interior. rewrite Code in Here,Interior,Lines.
@@ -1044,7 +1059,7 @@ Proof.
               - rewrite Ret in Path,Skip,ReturnPath,Cells,Replay,Kept |- *.
                 destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u V Plain Keep Env Ready Path ReturnPath Cells)
                   as (_ & Live & Current).
-                destruct (pair_at x (call_machine inner) st _ (b_label b) [] (JRet src) m fuel u src X Input State
+                destruct (pair_at x (call_machine inner) st [] _ (b_label b) [] (JRet src) m fuel u src X Input State
                   (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & _ & Root).
                 refine (nested_pair w md os a ge hs c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller d
                   (context x) ls K ro arrays addr lw cap (conj V (conj Plain (conj Keep Env))) ReturnPath Ready Outside
@@ -1072,7 +1087,7 @@ Proof.
              exists src,z. split; [exact Ret|]. split; [reflexivity|exact Value]. }
     left. change (base = call_machine c) in Cont. subst base.
     assert (Entry : call_function c = fn x) by (symmetry; exact (SelectOutermost.entry_function _ _ _ _ Path eq_refl)).
-    assert (Outer : represents md (call_machine c) (at_inst (fn x) st [] [] (b_label b) xs (b_jump b) m fuel) u)
+    assert (Outer : represents md (call_machine c) (at_inst (fn x) st locals [] (b_label b) xs (b_jump b) m fuel) u)
       by (split; [reflexivity|exact State]).
     assert (Heap : exists K ro arrays, private_heap (call_machine c) K m ro arrays u).
     { exists K,ro,arrays. exact (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept). }
@@ -1080,19 +1095,19 @@ Proof.
     destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
     + assert (Signature : fn_ret (call_function c) = RVoid).
       { rewrite Entry. unfold exit_ok in Form. destruct (fn_ret (fn x)); discriminate || reflexivity. }
-      rewrite Void in Skip |- *. exact (void_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u xs
+      rewrite Void in Skip |- *. exact (void_return md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u xs Free
         (ex_intro _ _ (conj P R)) Area Signature Outside Skip Heap).
     + rewrite Ret in Path,Skip |- *.
-      assert (Live : reached md ge c (at_inst (fn x) st [] [] (b_label b) [] (JRet src) m fuel)).
+      assert (Live : reached md ge c (at_inst (fn x) st locals [] (b_label b) [] (JRet src) m fuel)).
       { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
         split; [exact Neg|]. split; [exact Start|eapply rt_trans; [exact Reach|exact Skip]]. }
-      pose proof (local_locations ge lo [] (fn x) st [] [] (b_label b) xs [] (JRet src) m fuel Erased) as Strip.
+      pose proof (local_locations ge lo [] (fn x) st locals [] (b_label b) xs [] (JRet src) m fuel Erased) as Strip.
       rewrite app_nil_r in Strip. rewrite Ret in Cells.
       destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u V Plain Keep Env Ready Path Strip Cells) as (_ & _ & Current).
-      destruct (pair_at x (call_machine c) st [] (b_label b) [] (JRet src) m fuel u src X Input (proj2 Outer)
+      destruct (pair_at x (call_machine c) st locals [] (b_label b) [] (JRet src) m fuel u src X Input (proj2 Outer)
         (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & _ & Root).
       specialize (Value ge). specialize (Root K ro Current).
-      refine (pair_exit md c a ge lo (context x) (fn x) st (b_label b) m fuel u src addr lw cap xs K ro arrays
+      refine (pair_exit md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u src addr lw cap xs K ro arrays Free
         Area _ Entry RetType Pair Value Skip Outside (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) _ _).
       3: { destruct Root as [Root|(name & -> & Pin & _)]; [|exact Pin].
            destruct Root as [[Root _]|(root_base & root_obj & _ & _ & _ & -> & _)];
@@ -1106,12 +1121,12 @@ Proof.
       change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some rc) in Ctx.
       rewrite R in Ctx. injection Ctx as <-. exact (body_frame _ _ _ _ _ Body0).
     + rewrite Ret in Path,Skip |- *.
-      assert (Live : reached md ge c (at_inst (fn x) st [] [] (b_label b) [] (JRet src) m fuel)).
+      assert (Live : reached md ge c (at_inst (fn x) st locals [] (b_label b) [] (JRet src) m fuel)).
       { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
         split; [exact Neg|]. split; [exact Start|eapply rt_trans; [exact Reach|exact Skip]]. }
-      destruct (integer_at x (call_machine c) st [] [] (b_label b) [] (JRet src) m fuel u half src X Input Slot
+      destruct (integer_at x (call_machine c) st locals [] (b_label b) [] (JRet src) m fuel u half src X Input Slot
         ltac:(intros v ->; now left) State (Typed _ _ Ready Live)) as [z Value].
-      exact (scalar_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u src z half xs
+      exact (scalar_return md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u src z half xs Free
         (ex_intro _ _ (conj P R)) Area Entry RetType Outside Value Skip Heap).
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
 Qed.
@@ -2098,7 +2113,7 @@ Proof.
       apply in_flat_map. exists (Tmp n). split; [apply in_map_iff; exists (Arg k (Tmp n)); split; [reflexivity|apply Sub; now left]|now left]. }
     destruct (class_eqb k P) eqn:IsPtr.
     { apply Interval.class_eqb_true in IsPtr. subst k.
-      destruct (pair_at x s st cs (b_label b) (call::rest) (b_jump b) m fuel u src X OkArg
+      destruct (pair_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u src X OkArg
         (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall) Used)
         as (addr & lw & cap & Pair & Value & Wide & Root).
       do 2 eexists. eapply SelectPacket.pointer; [exact Pair|exact Value|exact Wide| |exact RestArgs].

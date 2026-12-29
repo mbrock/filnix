@@ -14,7 +14,8 @@ Local Open Scope Z_scope.
 
 Section Return.
 Context {functions : FileCall.table} (md : Syntax.module) (c : function_call) {rt code} (a : addresses rt code)
-  (ge : genv) (lo : layout) (rc : rctx) (f : func) (st : store) (b : name) (m : Memory.mem) (fuel : Z) (u : machine).
+  (ge : genv) (lo : layout) (rc : rctx) (f : func) (st : store) (locals : list (name * option Z))
+  (b : name) (m : Memory.mem) (fuel : Z) (u : machine).
 Let s := call_machine c.
 Let e := view (lo_place lo f) st.
 Context (Area : exit_area rc s u) (Frame : frame rc s u) (Entry : call_function c = f)
@@ -23,14 +24,15 @@ Context (Area : exit_area rc s u) (Frame : frame rc s u) (Entry : call_function 
 (** The first load writes RDX. Even if both operands name the same
     temporary, the second load still reads the original value. *)
 Lemma longs prefix left right x y :
-  let j := JRets [left;right] in let first := at_inst f st [] [] b prefix j m fuel in
-  let last := at_inst f st [] [] b [] j m fuel in
+  let j := JRets [left;right] in let first := at_inst f st locals [] b prefix j m fuel in
+  let last := at_inst f st locals [] b [] j m fuel in
+  (exists m', invalidate_locals locals m = Some m') ->
   fn_ret f = RTuple [L;L] -> input_word false rc s u e left x -> input_word false rc s u e right y ->
   lreachable ge lo first last ->
   implements (FileCall.result functions) md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnRegisters [left;right])))
     first u (fun _ _ => False).
 Proof.
-  intros j first last Sig Left Right Path _ _ post.
+  intros j first last [after Free] Sig Left Right Path _ _ post.
   set (v := set_reg S64 RDX (wrap S64 x) u).
   assert (Still : input_word false rc s v e right y).
   { destruct right as [n| |]; [|exact Right|exact Right]. destruct Right as [Value Loc]. split; [exact Value|].
@@ -50,10 +52,11 @@ Proof.
   - destruct Frame as (BP & SP & TP & Regs & Words). split; [exact BP|]. split; [exact SP|]. split; [exact TP|].
     split; [|exact Words]. intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
   - exists st. split; [apply loses_same|].
-    change (Semantics.step ge (mkConfig (Semantics.mkFrame f e [] None (Exec b [] j)) [] m fuel) =
+    change (Semantics.step ge (mkConfig (Semantics.mkFrame f e locals None (Exec b [] j)) [] m fuel) =
       Done (Rets [WInt (wrap S64 x); WInt (wrap S64 y)])).
     pose proof (input_value _ _ _ ge _ _ _ false Left) as A. pose proof (input_value _ _ _ ge _ _ _ false Right) as B.
-    cbn -[value_x e] in A,B |- *. rewrite Sig. cbn -[value_x e]. now rewrite A,B.
+    cbn -[value_x e] in A,B |- *. rewrite Sig. cbn -[value_x e]. rewrite A,B.
+    unfold return_step. cbn -[invalidate_locals]. now rewrite Free.
   - intros t _ Flag D C _. rewrite Entry,Sig. cbn [FileCall.registers]. rewrite D,C. split; [exact Flag|].
     unfold v. rewrite get_set_reg_other by discriminate. rewrite !get_set_reg_same by easy. now rewrite !wrap_wrap.
 Qed.
@@ -61,13 +64,14 @@ Qed.
 (** The caller reads only the low lane of XMM0. Clearing the exception
     flag overwrites the scratch copy in RAX after the transfer. *)
 Lemma floating prefix (half : bool) src x :
-  let k := if half then Single else Double in let first := at_inst f st [] [] b prefix (JRet src) m fuel in
-  let last := at_inst f st [] [] b [] (JRet src) m fuel in
+  let k := if half then Single else Double in let first := at_inst f st locals [] b prefix (JRet src) m fuel in
+  let last := at_inst f st locals [] b [] (JRet src) m fuel in
+  (exists m', invalidate_locals locals m = Some m') ->
   fn_ret f = RClass k -> input_word half rc s u e src x -> lreachable ge lo first last ->
   implements (FileCall.result functions) md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Registers)))
     first u (fun _ _ => False).
 Proof.
-  intros k first last Sig Input Path _ _ post.
+  intros k first last [after Free] Sig Input Path _ _ post.
   set (z := width half). set (y := wrap z x). set (v := set_reg S64 RAX y u).
   assert (Value : value_x ge e k src = Some (WInt y)).
   { pose proof (input_value _ _ _ ge _ _ _ half Input) as Read. unfold value_x in *.
@@ -91,8 +95,9 @@ Proof.
     + destruct Frame as (BP & SP & TP & Regs & Words). split; [exact BP|]. split; [exact SP|]. split; [exact TP|].
       split; [|exact Words]. intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
     + exists st. split; [apply loses_same|].
-      change (Semantics.step ge (mkConfig (Semantics.mkFrame f e [] None (Exec b [] (JRet src))) [] m fuel) = Done (Ret (WInt y))).
-      cbn -[value_x e]. rewrite Sig. cbn -[value_x e]. now rewrite Value.
+      change (Semantics.step ge (mkConfig (Semantics.mkFrame f e locals None (Exec b [] (JRet src))) [] m fuel) = Done (Ret (WInt y))).
+      cbn -[value_x e]. rewrite Sig. cbn -[value_x e]. rewrite Value.
+      unfold return_step. cbn -[invalidate_locals]. now rewrite Free.
     + intros t _ Flag _ _ X. rewrite Entry,Sig. unfold k. destruct half; split; try exact Flag; rewrite X;
         unfold v,y,z; cbn [xmm_step set_xmm xmm_bits width]; rewrite get_set_reg_same by (cbn; lia);
         destruct (xmm_eq XMM0 XMM0); try contradiction; rewrite !wrap_wrap; try reflexivity;

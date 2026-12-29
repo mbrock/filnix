@@ -17,6 +17,8 @@ Definition narrow := ir_fn{ "export" "narrow"() -> (RClass Single) { @"start": =
 Definition wide := ir_fn{ "export" "wide"() -> (RClass Double) { @"start": => ret #4294967313 } }.
 Definition pair := ir_fn{ "export" "pair"() -> (RTuple [L;L]) {
   @"start": => (JRets [Const 17; Const 31]) } }.
+Definition local_pair := ir_fn{ "export" "local_pair"() -> (RTuple [L;L]) {
+  @"start": alloca "first" 8; alloca "second" 24 => (JRets [Const 17; Const 31]) } }.
 End Returns.
 Import Returns.
 
@@ -28,10 +30,10 @@ Definition returns f d c lane o := FileCall.result (fun _ => None)
   (mkFunctionCall "test"%string f [] ArenaEntry.m (machine_at 256 0 0 0))
   (Returned 0) (machine_at 264 d c lane) o ArenaEntry.m.
 
-Example examples_compile : forall f, In f [narrow;wide;pair] ->
+Example examples_compile : forall f, In f [narrow;wide;pair;local_pair] ->
   validated [IFunc f] /\ exists code, compiles_to_amd64 [IFunc f] code.
 Proof.
-  intros f [<-|[<-|[<-|[]]]].
+  intros f [<-|[<-|[<-|[<-|[]]]]].
   all: split; [vm_compute; reflexivity|];
     match goal with |- exists code, compiles_to_amd64 ?md code =>
       let os := eval vm_compute in (match force_pieces (module_code_allocated md) with Some xs => xs | None => [] end) in
@@ -57,6 +59,9 @@ Example refused : ~ returns narrow 17 0 0 (Ret (WInt 17)) /\
 Proof.
   split; [|split]; intros [(K & ro & arr & Heap & Flag & Value) _]; vm_compute in Value; intuition discriminate.
 Qed.
+
+Example local_pair_return : existsb SelectFamilies.fam_return (SelectDriver.items [IFunc local_pair]) = true.
+Proof. vm_compute. reflexivity. Qed.
 
 Example results_covered : forall f, In f [narrow;wide;pair] ->
   SelectDriver.covered SelectFamilies.family [IFunc f].
