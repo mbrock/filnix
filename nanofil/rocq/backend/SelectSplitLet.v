@@ -75,10 +75,11 @@ Proof.
     (after_let f locals cs b rest j m fuel None next /\ active md entry next t) ->
     private_step ge lo entry cur u next t -> run c (cut (S mid)) next (S mid) t).
   { intros next t Reach [Next Active] [Effect Flow]. destruct (Exit None next _ Reach Next eq_refl) as [[Cut' Begin] [Site' Frame]].
-    unfold run,cut. rewrite Cut'. apply leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Back _ Roots Program].
+    unfold run,cut. rewrite Cut'. apply leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program].
     constructor; try assumption.
     - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
       split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
+    - destruct Flow as (results & Steps & _). exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
     - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Back.
     - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption|exact Begin].
     - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|].

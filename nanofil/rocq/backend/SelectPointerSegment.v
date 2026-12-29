@@ -50,7 +50,7 @@ Theorem pointer_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   FileCall.ready md c -> limit (call_machine c) <= stack u <= stack (call_machine c) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
-    lreachable ge lo first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
+    local_path ge lo [d] first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
     (forall h, K h -> more h) -> retained_on w md c l u more ro arr -> SelectRuntime.home_lower w more m ro u lw k ->
     wrap S64 lw = lw -> bytes v = write_at S64 (bytes u) (at_slot entry dest) lw ->
     out (HSlot dest) = CCap k -> (forall e, e <> dest -> out (HSlot e) = st (HSlot e)) ->
@@ -92,7 +92,7 @@ Proof.
       change (run (cut (i+17)%nat) l (i+17)%nat t). rewrite Inside by lia.
       refine (pointer_result_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
         u t (raw_address v amount) cap q d r dest (i+17)%nat Plan Ctx Reg Wide Dest Member Unique Home RootSlot Saved
-        Bounds Good Rep _ _ _ Data I _ Pass Trail (local_run _ _ _ _ _ Reach) Only Value WriteAt _ _).
+        Bounds Good Rep _ _ _ Data I _ Pass Trail Reach Only Value WriteAt _ _).
       * now rewrite (proj1 (proj2 Same)).
       * now rewrite (proj1 Same).
       * intro Body. eapply preserve_body; [exact Same|now apply Keep].
@@ -101,6 +101,6 @@ Proof.
       * intros out machine next More Active M Written Local Cell Other.
         replace (S (S (i+17))) with (pc+length lines)%nat by lia. rewrite Word in Written.
         refine (Exit out machine more arr lw _ _ Active M Local Grow State New _ Written Cell Other).
-        -- eapply rt_trans; eassumption.
+        -- eapply rt_trans; [|exact More]. now apply local_locations.
         -- rewrite <- Word. apply wrap_small,get_reg_range.
 Qed.

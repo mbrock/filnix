@@ -29,10 +29,10 @@ Theorem pointer_result_segment md {rt code} (a : addresses rt code) hs ge cut re
   mapped t = mapped u -> bytes t = bytes u -> (body pm rc entry last u -> body pm rc entry last t) ->
   addr = load_bytes m x 8 -> encodes (CCap (aux_at m x)) lw ->
   raw_address x 0 = x -> access_res m x cap 8 Read 8 = Some ok -> prepared_insts locs = [] ->
-  lreachable ge lo l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
+  local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
   placed_at code pc (rflight_store rc d) -> cut (S pc) = false ->
   (forall out v, let next := cursor f out locals cs b rest j m fuel in
-    lreachable ge lo l next -> active md entry next v -> mapped v = mapped u ->
+    local_path ge lo [d] l next -> active md entry next v -> mapped v = mapped u ->
     bytes v = write_at S64 (bytes u) (at_slot entry off) lw -> local_bytes entry u v ->
     out (HSlot off) = CCap (aux_at m x) -> (forall e, e <> off -> out (HSlot e) = st (HSlot e)) ->
     run (cut (S (S pc))) next (S (S pc)) v) -> run false l pc t.
@@ -50,13 +50,13 @@ Proof.
   destruct (replace_cell last (HReg r) (CWord (WInt addr))) as (mid & Address & Word).
   destruct (replace_cell mid (HSlot off) (CCap (aux_at m x))) as (out & Root & Cell).
   set (next := cursor f out locals cs b rest j m fuel).
-  assert (Reach : lreachable ge lo l next).
-  { eapply rt_trans; [exact Path|]. refine (pointer_bind md ge f last mid out locals cs b locs rest j m fuel d q x cap
+  assert (Reach : local_path ge lo [d] l next).
+  { eapply rt_trans; [exact (local_prefix _ _ _ _ _ Path)|]. refine (pointer_bind md ge f last mid out locals cs b locs rest j m fuel d q x cap
       Skip Member Unique _ _ _ Input Exact Pass).
     - now rewrite <- Home in Address.
     - now rewrite <- Lower in Root.
     - fold lo pm. unfold read_temp. rewrite Home,Lower,Cell,Root,Word,Value by discriminate. reflexivity. }
-  exists next. split; [exact Reach|]. apply Exit; [exact Reach| |exact Map| | |exact Cell|].
+  exists next. split; [exact (local_run _ _ _ _ _ Reach)|]. apply Exit; [exact Reach| |exact Map| | |exact Cell|].
   - exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
     refine (spill pm rc entry mid _ out off lw (register_write pm rc entry last t mid r addr Current Address _ Saved)
       Root _ (slot_range _ _ _ _ Good) (slot_align _ _ _ _ Good) (slot_clear _ _ _ _ Good)).

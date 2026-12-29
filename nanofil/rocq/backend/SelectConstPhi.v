@@ -49,7 +49,7 @@ Proof.
       cbn -[view phis_env lo_place]. match goal with |- context [phis_env ?g ?bs ?pred ?env] =>
         change (phis_env g bs pred env = Some e) in Phis end. now rewrite Phis.
     + cbn -[find_block view lo_place]. rewrite Found. exact Writes.
-  - split; [reflexivity|]. intros n T Def off Low. cbn [enter_at lc_frame lf_fn lf_at point_defs edge_label] in Def.
+  - split; [reflexivity|]. split; [reflexivity|]. intros n T Def off Low. cbn [enter_at lc_frame lf_fn lf_at point_defs edge_label] in Def.
     rewrite Found in Def. apply in_map_iff in Def as ([d k pairs] & Eq & Member). cbn in Eq. subst d.
     change (In (n,P) (function_temps f)) in T. rewrite <- (allocated_inventory (Abi.module_symbols md) f) in T.
     destruct (declared pm p ps All n k pairs Member) as (z & _ & _ & D & _).
@@ -95,7 +95,7 @@ Proof.
   pose proof (here _ _ _ _ _ _ _ _ CurrentFrame) as State. pose proof (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) as Bounds.
   destruct (SelectPhi.target_site os md Unique x dst target X Listed Found)
     as (j & locs & rest & Label & [Boundary StartItem] & Insts & Skip & Next).
-  pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots Program].
+  pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Replay Map _ Roots Program].
   set (curr := at_inst (fn x) st locals cs (eb_label eb) xs (JGoto (To dst)) m fuel).
   set (entry := enter_at (fn x) st locals cs (eb_label eb) (To dst) m fuel).
   set (pm := allocated_placement (fn x) (lowered x) (context x)) in *.
@@ -122,10 +122,7 @@ Proof.
     assert (Steps : local_path ge lo (pointers (b_phis target)) curr out).
     { eapply rt_trans with (y:=entry).
       - pose proof (goto_local (fn x) st locals cs (eb_label eb) xs (To dst) m fuel Empty) as Goto.
-        fold curr entry in Goto. clear -Goto. induction Goto as [i j [Step [CS Def]]|i|i j k _ A _ B].
-        + apply rt_step. split; [exact Step|]. split; [exact CS|]. intros n T D off L. now destruct (Def n T D off L).
-        + apply rt_refl.
-        + eapply rt_trans; eassumption.
+        now apply local_prefix.
       - rewrite <- Place in All,Done,Decl. eapply rt_trans; [exact (enter_constants md ge (fn x) st locals cs (eb_label eb)
           dst m fuel target s0 last u v Neg Found Decl All Done)|].
         rewrite Insts. now apply local_locations. }
@@ -133,6 +130,7 @@ Proof.
     assert (Eff : private_effect s0 curr u out v) by (split; [reflexivity|];split;[reflexivity|];exact (conj Keep (conj Mapped (conj eq_refl Private)))).
     exists out. split; [exact (local_run _ _ _ _ _ Steps)|]. rewrite Boundary. apply leaf. split; [now apply Next|]. constructor; try assumption.
     + exists z,init,first. split; [exact Zneg|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact (local_run _ _ _ _ _ Steps)].
+    + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
     + unfold backed. now rewrite Mapped.
     + apply running; [|exists s0; eapply keep_frame; [exact Ready|exact CurrentFrame|exact New|exact Eff]|exact StartItem].
       split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].

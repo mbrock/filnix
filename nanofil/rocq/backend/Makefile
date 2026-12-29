@@ -268,7 +268,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectInstall SelectHomes SelectCall SelectGate \
   SelectDriver SelectTyped SelectDriverExample SelectRetained SelectPoll SelectEnsure SelectBarrier SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectGetterCall \
   SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterForm SelectGetterSetup SelectGetterRun \
-  SelectScalar SelectSuspended SelectLiveness LocatedEvidence SelectFlow SelectInv SelectLocal SelectDirect LocatedRestrictions SelectCallee SelectCallRoots SelectInvoke \
+  SelectScalar SelectSuspended SelectLiveness LocatedEvidence SelectFlow SelectInv SelectLocal SelectDirect SelectCallee SelectCallRoots SelectInvoke \
   SelectFamilies SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
@@ -286,7 +286,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectPollPath SelectPollRun \
   SelectShadow SelectShadowLine SelectShadowBranch SelectPointerRead SelectPointerWrite SelectPointerForm SelectPointerResult \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \
-  LocatedRegionSites LocatedRegionRun LocatedReplay LocatedReuse LocatedForward
+  LocatedReplay LocatedReuse LocatedForward
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

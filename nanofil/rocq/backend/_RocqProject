@@ -1187,7 +1187,6 @@ SelectFlow.v
 SelectInv.v
 SelectLocal.v
 SelectDirect.v
-LocatedRestrictions.v
 SelectCallee.v
 SelectCallRoots.v
 SelectInvoke.v
@@ -1312,8 +1311,6 @@ SelectPollDemand.v
 SelectPollRoots.v
 SelectPollPath.v
 SelectPollRun.v
-LocatedRegionSites.v
-LocatedRegionRun.v
 LocatedReplay.v
 LocatedReuse.v
 LocatedForward.v

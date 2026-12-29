@@ -60,7 +60,7 @@ Lemma adjust_step md ge f st mid last locals cs b locs rest j m fuel d t x y n z
 Proof.
   intros lo pm i l Skip Member Unique Lower Root Home Word Sep Eval.
   eapply rt_trans; [|exact (local_locations ge lo [d] f last locals cs b locs rest j m fuel Skip)].
-  set (ptr := WPtr (mkPtr z cap)). apply rt_step. split; [|split; [reflexivity|auto]].
+  set (ptr := WPtr (mkPtr z cap)). apply rt_step. split; [|split; [reflexivity|split; [reflexivity|auto]]].
   eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
     (c':=mkConfig (Semantics.mkFrame f (put d ptr (view pm st)) locals None (Exec b (locs ++ rest) j))
       (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
@@ -160,7 +160,7 @@ Proof.
   assert (Empty : resumes os md item = []).
   { apply SelectFused.no_returns. unfold active_lines in Lines. destruct (emitted item); [discriminate|exact Lines]. }
   assert (NE : emitted item <> []) by (unfold active_lines in Lines; destruct (emitted item); discriminate).
-  pose proof Site as (X & Fn & List & Match). pose proof Inv as [Ready Outside Origin Path Map Phase _].
+  pose proof Site as (X & Fn & List & Match). pose proof Inv as [Ready Outside Origin Path Replay Map Phase _].
   unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os item /\ instruction_at item ord eb off (EPlain idx (PInst (FPlain (adjust d t x y n)))) (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|]. now rewrite Empty in R. }

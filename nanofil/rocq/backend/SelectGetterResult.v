@@ -25,7 +25,7 @@ Lemma getter_bind md ge f st t mid last locals cs b locs rest j m fuel d n p :
 Proof.
   intros lo pm i l Skip Member Unique Address Lower Value Input.
   eapply rt_trans; [|exact (local_locations ge lo [d] f last locals cs b locs rest j m fuel Skip)].
-  apply rt_step. split; [|split; [reflexivity|intros x _ Def _ _; exact Def]].
+  apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros x _ Def _ _; exact Def]]].
   eapply lstep_local with (s0:=st) (s1:=after_poll st t) (s2:=last)
     (c':=mkConfig (Semantics.mkFrame f (put d (WPtr p) (view pm st)) locals None (Exec b (locs ++ rest) j))
       (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.

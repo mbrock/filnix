@@ -41,7 +41,7 @@ Lemma fence_reach ge lo f st locals cs b lead trail rest j m fuel :
 Proof.
   intros Head Tail. eapply rt_trans; [eapply local_locations; exact Head|].
   eapply rt_trans; [|eapply local_locations; exact Tail]. apply rt_step.
-  split; [|split; [reflexivity|intros n _ []]].
+  split; [|split; [reflexivity|split; [reflexivity|intros n _ []]]].
   eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
     (c':=config_of lo (cursor f st locals cs b (trail ++ rest) j m fuel));
     try apply loses_same; try reflexivity.
@@ -58,7 +58,7 @@ Proof.
   destruct fi as [i| | |]; try discriminate. destruct i; try discriminate.
   assert (Lines : emitted x = [ins0 "mfence" []]) by (unfold emitted; rewrite Act; reflexivity).
   assert (Empty : resumes os md x = []) by (apply no_resumes; rewrite Lines; repeat constructor).
-  pose proof Site as (X & Fn & Listing & Match). pose proof Inv as [_ _ _ _ _ Phase _].
+  pose proof Site as (X & Fn & Listing & Match). pose proof Inv as [_ _ _ _ _ _ Phase _].
   unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain Fence))) (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|]. now rewrite Empty in R. }

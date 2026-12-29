@@ -255,10 +255,11 @@ Qed.
 
 Lemma scalar_local ge sy l next d k :
   let f := lf_fn (lc_frame l) in let lo := allocated_layout sy in
-  lstep ge lo l next -> lc_callers next = lc_callers l -> point_defs f (lf_at (lc_frame l)) = [d] ->
+  lstep ge lo l next -> lc_callers next = lc_callers l -> m_regions (lc_mem next) = m_regions (lc_mem l) ->
+  point_defs f (lf_at (lc_frame l)) = [d] ->
   (forall t, In (d,t) (pm_temps (lo_place lo f)) -> t = k) -> k <> P -> local_path ge lo [] l next.
 Proof.
-  intros f lo Step CS Def Unique Kind. apply rt_step. split; [exact Step|]. split; [exact CS|].
+  intros f lo Step CS Regions Def Unique Kind. apply rt_step. split; [exact Step|]. split; [exact CS|]. split; [exact Regions|].
   intros n Class Written. unfold f in Def. rewrite Def in Written. destruct Written as [<-|[]].
   exfalso. apply Kind. symmetry. apply Unique. unfold lo. now rewrite LocatedNeed.allocated_inventory.
 Qed.

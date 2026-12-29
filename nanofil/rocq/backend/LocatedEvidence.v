@@ -24,8 +24,6 @@ Definition reuse_evidence_at w md ge c l := forall b rest j q op ns p ptr,
   (forall why, inst_step ge fr (lc_mem l) i <> Some (IStop (Unchecked why))) /\
   Forall (fun n => exists prev, lookup n (fr_env fr) = Some (WPtr prev) /\ ptr_cap prev = ptr_cap ptr) ns.
 
-Definition reuse_evidence w md ge := forall c l, reuse_evidence_at w md ge c l.
-
 (** The validator recognizes all three shapes that selection uses. *)
 Lemma selected_reuse q op ns p :
   (match op, ns with

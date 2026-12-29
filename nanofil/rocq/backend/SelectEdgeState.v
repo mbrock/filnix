@@ -48,11 +48,8 @@ Proof.
   intros lo curr entry next (Valid & Plain & Reads & Env) Ready Fn Found Point Path Jump Step State Roots New Effect Flow.
   assert (Steps : local_path ge lo (pointers (b_phis target)) curr next).
   { eapply rt_trans with (y:=entry).
-    - clear -Jump. induction Jump as [i j [One [CS Def]]|i|i j k _ A _ B].
-      + apply rt_step. split; [exact One|]. split; [exact CS|]. intros n T D off L. now destruct (Def n T D off L).
-      + apply rt_refl.
-      + eapply rt_trans; eassumption.
-    - apply rt_step. split; [exact Step|]. split; [reflexivity|].
+    - now apply local_prefix.
+    - apply rt_step. split; [exact Step|]. split; [reflexivity|]. split; [reflexivity|].
       intros n T Def off Low. cbn [entry enter_at lc_frame lf_fn lf_at point_defs edge_label] in Def.
       rewrite Found in Def. apply in_map_iff in Def as ([d k pairs] & Eq & Member). cbn in Eq. subst d.
       assert (Class : In (n,k) (function_temps f)).

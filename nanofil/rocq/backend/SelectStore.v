@@ -14,7 +14,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectReturn SelectStoreForm SelectStoreLine SelectStoreSegment SelectStoreLinks SelectStoreRetained
   SelectLet SelectCompare SelectFootprint SelectInv.
-From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand LocatedEvidence.
+From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -23,13 +23,13 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem store_run : LocatedEvidence.reuse_evidence w md ge ->
+Theorem store_run :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
   run_family w md os a ge hs fam_store.
 Proof.
-  intros Evidence Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
+  intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true store_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct (store_shape x e Test) as (p & ptr & delta & side & n & al & d & t & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
@@ -37,7 +37,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
   destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active] _|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -147,7 +147,8 @@ Proof.
       ptr q d t k z entry ls K ro arrays side prior Built Labels X Frame Kind Width Class DataOK
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg AtIndex Offset Slot Access Input Lower
       Root Link
-      (SelectRuntime.ready_file _ _ _ Ready) (conj Count (fun _ => conj Evidence (conj Ready Reach)))
+      (SelectRuntime.ready_file _ _ _ Ready) (conj Count (fun _ => conj Program (conj Ready
+        (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply rt_trans; [|exact More]. eapply rt_trans; [exact Path|now apply skip_locations]. }
@@ -163,6 +164,7 @@ Proof.
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
+      * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [| |exact Begin].
         -- split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].

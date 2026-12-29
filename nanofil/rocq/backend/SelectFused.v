@@ -73,7 +73,7 @@ Lemma branch_bit ge lo fn st locals cs b d t f m fuel (take : bool) :
   local_path ge lo [] (cursor fn st locals cs b [] (JBranch (Tmp d) t f) m fuel)
     (mkLConfig (mkLFrame fn st locals None (Enter (edge_label (if take then t else f)) (Some b))) cs m fuel).
 Proof.
-  intro Read. apply rt_step. split; [|split; [reflexivity|intros name _ []]]. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+  intro Read. apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros name _ []]]]. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
     (c':=mkConfig (Semantics.mkFrame fn (view (lo_place lo fn) st) locals None
       (Enter (edge_label (if take then t else f)) (Some b))) (callers_of lo cs) m fuel);
     try apply loses_same; try reflexivity; [|apply writes_same].

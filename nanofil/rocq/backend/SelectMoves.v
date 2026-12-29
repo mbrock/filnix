@@ -369,7 +369,7 @@ Proof.
     slot_flow lo s before u st' v [] -> body pm rc s st' v -> post None after v).
   { intros v Map Private Flow New. split.
     2: { split.
-         2: { exists []. split; [eapply scalar_local; [exact Step|reflexivity|reflexivity|exact Unique|unfold k; destruct half; discriminate]|exact Flow]. }
+         2: { exists []. split; [eapply scalar_local; [exact Step|reflexivity|reflexivity|reflexivity|exact Unique|unfold k; destruct half; discriminate]|exact Flow]. }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|auto]. }
     split; [split; [reflexivity|now exists st']|].
     exists pl, rc. auto. }

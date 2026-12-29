@@ -76,7 +76,7 @@ Lemma test_prefix md c s {rt code} (a : addresses rt code) ge lo rc f st locals 
     active md s last v /\ private_effect s first u last v).
 Proof.
   intros j first zero last Skip Input Bounds Rep. split.
-  { eapply rt_trans; [exact Skip|]. apply rt_step. split; [|split; [reflexivity|intros n _ []]].
+  { eapply rt_trans; [exact Skip|]. apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros n _ []]]].
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view (lo_place lo f) st) locals None
         (Enter (edge_label (if zero then other else t)) (Some b))) (callers_of lo cs) m fuel);

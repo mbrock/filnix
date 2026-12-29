@@ -34,7 +34,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
   destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -163,7 +163,9 @@ Proof.
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
-      * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply rt_trans; eassumption].
+      * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|].
+        eapply rt_trans; [exact Path|exact (local_run _ _ _ _ _ More)].
+      * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay More).
       * unfold backed. rewrite M. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].

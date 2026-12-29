@@ -8,6 +8,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Fuse Amd64Word Located LocatedAllocation
   SelectFragment SelectCompare SelectWindows SelectAccessSource SelectAccessStep SelectAccessSetup SelectLiveness
   SelectDriver SelectRenew SelectFootprint LocatedEvidence SelectHalf Amd64Checks.
+From Backend Require SelectInv LocatedReplay LocatedReuse.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -39,7 +40,7 @@ Qed.
     We ask about earlier checks only once we reach that new address. *)
 Definition reuse_at w md ge c l side (prior : list name) :=
   prior_count side prior /\ (prior <> [] ->
-    reuse_evidence w md ge /\ SelectRuntime.ready w md c /\ reached md ge c l).
+    SelectInv.program_ok md ge /\ SelectRuntime.ready w md c /\ reached md ge c l /\ LocatedReplay.replay md ge c l).
 
 Lemma checked_use pm p d delta gap q side n r al prior rest b j : folded pm p d delta ->
   In p (next_uses (Exec b (prefix_code p d delta gap (original_guard q d side n r al prior :: rest)) j)).
@@ -84,7 +85,7 @@ Proof.
       destruct (flight_binding ge lo f st locals cs b (gap ++ check :: locs ++ rest) j m fuel p d z amount x cap
         Offset Input Lower D U H L) as (mid & Step & Keep & Read).
       exists mid. split; [|now split]. eapply rt_trans; [|exact (local_locations ge lo [] f mid locals cs b gap _ j m fuel Gap)].
-      apply rt_step. split; [exact Step|]. split; [reflexivity|]. intros name _ [<-|[]] off Slot.
+      apply rt_step. split; [exact Step|]. split; [reflexivity|]. split; [reflexivity|]. intros name _ [<-|[]] off Slot.
       change (pm_lower pm d = HSlot off) in Slot. congruence.
     - cbn [folded] in Fold. subst d. exists st. split; [apply rt_refl|].
       split; [split; [intros h a Cell _; now exists h|now split]|]. unfold addr. cbn [offset_value] in Offset. now rewrite Offset,Exact. }
@@ -93,22 +94,25 @@ Proof.
   { unfold addr,raw_address. rewrite Z.add_0_r. apply Z.mod_mod. discriminate. }
   set (at_check := cursor f mid locals cs b (check :: locs ++ rest) j m fuel).
   set (fr := frame_of lo (lc_frame at_check)).
-  assert (At : prior <> [] -> reuse_evidence w md ge /\ SelectRuntime.ready w md c /\ reached md ge c at_check).
-  { intro Used. destruct (Earlier Used) as (Evidence & Ready & ticks & init & first & Neg & Start & Run).
-    split; [exact Evidence|]. split; [exact Ready|]. exists ticks,init,first. split; [exact Neg|]. split; [exact Start|].
+  assert (At : prior <> [] -> reuse_evidence_at w md ge c at_check /\ SelectRuntime.ready w md c /\ reached md ge c at_check).
+  { intro Used. destruct (Earlier Used) as (Program & Ready & (ticks & init & first & Neg & Start & Run) & Replay).
+    pose proof (SelectInv.replay_local _ _ _ _ _ _ _ Program Ready Replay Reach) as Current.
+    destruct Program as (Valid & Plain & Reads & Env).
+    split; [exact (LocatedReuse.current_reuse w md ge c at_check Valid Plain Reads Env (fun _ _ _ => Current))|].
+    split; [exact Ready|]. exists ticks,init,first. split; [exact Neg|]. split; [exact Start|].
     eapply rt_trans; [exact Run|exact (local_run _ _ _ _ _ Reach)]. }
   assert (Agreement : (match side with Some bd => half_agrees bd m addr n cap r al | None => True end) /\
     inst_step ge fr m check = Some (bind_res q (Ops.checked_res result (WPtr (mkPtr addr cap))) (view pm mid) locals m)).
   { destruct side as [bd|].
     { destruct prior as [|a [|h tail]]; try discriminate. destruct (At ltac:(discriminate)) as (Evidence & Ready & Here).
-      destruct (Evidence c at_check b (locs ++ rest) j q (HalfCheck bd 0 n r al) [a] d (mkPtr addr cap)
+      destruct (Evidence b (locs ++ rest) j q (HalfCheck bd 0 n r al) [a] d (mkPtr addr cap)
         Ready Here eq_refl eq_refl I Read) as [Safe Previous].
       apply Forall_cons_iff in Previous as [Old _]. exact (half_instruction ge fr m q d a bd n r al addr cap result Read Fits Answer Safe Old). }
     split; [exact I|]. apply (renewal_instruction ge fr m q d n r al prior addr cap result K ro arrays v lw
       Heap Root Size Read Fits Answer Count). intro Used. destruct (At Used) as (Evidence & Ready & Here).
     unfold check,original_guard in *. destruct prior as [|a [|h [|k tail]]]; [contradiction| | |cbn in Count; lia].
-    - exact (Evidence c at_check b (locs ++ rest) j q (Renew 0 n r al) [a] d (mkPtr addr cap) Ready Here eq_refl eq_refl I Read).
-    - exact (Evidence c at_check b (locs ++ rest) j q (RenewHull 0 n r al) [a;h] d (mkPtr addr cap) Ready Here eq_refl eq_refl I Read). }
+    - exact (Evidence b (locs ++ rest) j q (Renew 0 n r al) [a] d (mkPtr addr cap) Ready Here eq_refl eq_refl I Read).
+    - exact (Evidence b (locs ++ rest) j q (RenewHull 0 n r al) [a;h] d (mkPtr addr cap) Ready Here eq_refl eq_refl I Read). }
   destruct Agreement as [Half Agreement]. split; [exact Half|]. intros other Eq. rewrite Answer in Eq. injection Eq as <-.
   unfold check,original_guard in Agreement. cbn zeta in Agreement.
   pose proof (check_binding ge lo f mid locals cs b (locs ++ rest) j m fuel q _ _ addr cap result
@@ -116,7 +120,7 @@ Proof.
   destruct result as [[]|why|why]; [|eexists; split; [exact (local_run _ _ _ _ _ Reach)|now split]|exact I].
   destruct Test as (last & Step & More & Value). exists last. split.
   - eapply rt_trans; [exact Reach|]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals cs b locs rest j m fuel Skip)].
-    apply rt_step. split; [exact Step|]. split; [reflexivity|]. intros name Class [<-|[]].
+    apply rt_step. split; [exact Step|]. split; [reflexivity|]. split; [reflexivity|]. intros name Class [<-|[]].
     rewrite Inventory in Unique. specialize (Unique _ Class). discriminate.
   - split; [eapply ghosts_trans; eassumption|exact Value].
 Qed.

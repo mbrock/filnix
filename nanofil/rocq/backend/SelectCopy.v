@@ -141,7 +141,7 @@ Proof.
     exists (at_inst f st' locals cs b rest j m fuel). split; [now apply rt_step|].
     + left. split; [reflexivity|]. split.
       2: { split.
-           2: { exists []. split; [eapply scalar_local; [exact Step|reflexivity|reflexivity|exact Unique|unfold k; destruct half; discriminate]|now apply fixed_slots]. }
+           2: { exists []. split; [eapply scalar_local; [exact Step|reflexivity|reflexivity|reflexivity|exact Unique|unfold k; destruct half; discriminate]|now apply fixed_slots]. }
            split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
            split; [reflexivity|split; [reflexivity|intros p Outside; reflexivity]]. }
       split; [split; [reflexivity|now exists st']|].

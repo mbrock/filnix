@@ -301,7 +301,7 @@ Proof.
     change (lookup n (view (lo_place (layout_of md) f) st) <> None). rewrite Read. discriminate.
   - split.
     + apply rt_step. split.
-      2: { split; [reflexivity|]. intros name Class Def. cbn [enter_at lc_frame lf_fn lf_at point_defs edge_label] in Def.
+      2: { split; [reflexivity|]. split; [reflexivity|]. intros name Class Def. cbn [enter_at lc_frame lf_fn lf_at point_defs edge_label] in Def.
            rewrite Found in Def. apply in_map_iff in Def as ([d k pairs] & Eq & Member). cbn in Eq. subst d.
            unfold complete in All. apply forallb_forall with (x:=Phi name k pairs) in All; [|exact Member].
            destruct (assignment _ _ _ _) as [mv|] eqn:Move; [|discriminate].

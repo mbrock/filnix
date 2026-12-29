@@ -7,7 +7,7 @@ From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Cfg Values Memory Ops Semantics Validate Runtime
   Machine Dominance Sites Evidence Coverage Walk Steps Identity Invariant Single Persistence Chain Renew Doomed.
 From Backend Require Import Located LocatedAllocation LocatedNeed Gimso SelectRep SelectDriver
-  SelectTyped SelectLiveness LocatedRestrictions LocatedReplay LocatedReuse.
+  SelectTyped SelectLiveness LocatedReplay LocatedReuse.
 From Backend Require SelectRuntime LocatedLive.
 Import ListNotations.
 
@@ -144,12 +144,4 @@ Proof.
   { apply operand. change (In q (next_uses (fr_at ir))). rewrite At. exact (raw_access_uses _ _ _ _ _ Raw). }
   exists ptr. split; [exact (eq_trans (eq_sym (Agree q (conj Dq Use))) Q)|].
   split; [exact (eq_trans (eq_sym (Agree p (conj Dp Live))) Pval)|exact Permit].
-Qed.
-
-Corollary selection_forward w family md ge : validated md -> SelectDriver.covered family md ->
-  program_environment md ge -> (forall x, family md x = true -> restricted md x) ->
-  forall c l, forward_at w md ge c l.
-Proof.
-  intros V Covered Env Restrict c l. exact (current_forward w md ge c l V (proj1 Covered)
-    (proj1 (proj2 Covered)) Env (fixed_replay w family md ge V Covered Env Restrict c l)).
 Qed.

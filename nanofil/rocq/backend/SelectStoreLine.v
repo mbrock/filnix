@@ -113,7 +113,7 @@ Lemma raw_store_path ge lo f st locals cs b locs rest j m fuel w z d q k u cap v
 Proof.
   intros pm x i l Skip Width K Eval ProofWord Access.
   - eapply rt_trans; [|exact (local_locations ge lo [] f st locals cs b locs rest j _ fuel Skip)].
-    apply rt_step. split; [|split; [reflexivity|intros name _ []]]. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+    apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros name _ []]]]. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view pm st) locals None (Exec b (locs ++ rest) j))
         (callers_of lo cs) (store_bytes m x (operand_size z) val) fuel); try apply loses_same; try reflexivity.
     + apply step_next. unfold l,i,cursor. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem

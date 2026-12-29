@@ -76,7 +76,7 @@ Proof.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & State & Plan & Ctx & Member & Unique & Home & _ & Pos & Interior & Exit).
   destruct Site as (X & _ & Listing & _). pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
-  destruct Inv as [Ready Outside Origin Path Map _ Roots Program].
+  destruct Inv as [Ready Outside Origin Path Replay Map _ Roots Program].
   set (f := fn x) in *. set (rc := context x) in *. set (b := eb_label eb) in *.
   set (i := Let d W (SpanTest low high) [Tmp p]) in *.
   set (cur := cursor f st locals cs b (i::locs ++ rest) j m fuel) in *.
@@ -119,6 +119,7 @@ Proof.
   rewrite Cut'. apply leaf. split; [exact Site'|]. constructor; try assumption.
   - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
     split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
+  - exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
   - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption|exact Begin].
   - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|].

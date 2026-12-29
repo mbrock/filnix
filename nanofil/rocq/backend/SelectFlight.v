@@ -190,7 +190,7 @@ Proof.
     destruct (replace_cell mid (HReg dst) (CWord (WInt (raw_address x delta)))) as (last & Keep & Word).
     set (after := at_inst f last locals cs b rest j m fuel).
     assert (Steps : local_path ge lo [d] before after).
-    { apply rt_step. split; [|split; [reflexivity|auto]]. eapply pointer_step with (mid:=mid); [exact Input|exact DIn|exact DK| | |].
+    { apply rt_step. split; [|split; [reflexivity|split; [reflexivity|auto]]]. eapply pointer_step with (mid:=mid); [exact Input|exact DIn|exact DK| | |].
       - now rewrite <- Result in Other.
       - now rewrite <- Address in Keep.
       - change (read_temp pm last d P = Some (WPtr (mkPtr (raw_address x delta) cap))).

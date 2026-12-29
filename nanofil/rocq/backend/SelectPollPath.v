@@ -14,7 +14,7 @@ Lemma locations ge lo f st locals cs b locs rest j m fuel : prepared_insts locs 
     (at_inst f st locals cs b rest j m fuel).
 Proof.
   induction locs as [|i locs IH]; intro Empty; [apply rt_refl|]. destruct i; try discriminate.
-  eapply rt_trans; [|exact (IH Empty)]. apply rt_step. split; [|split; [reflexivity|intros; contradiction]].
+  eapply rt_trans; [|exact (IH Empty)]. apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros; contradiction]]].
   eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
     (c':=config_of lo (at_inst f st locals cs b (locs ++ rest) j m fuel));
     try apply loses_same; try reflexivity.
@@ -27,7 +27,7 @@ Lemma jump_path ge lo f st locals cs p xs l m fuel : prepared_insts xs = [] ->
     (enter_at f st locals cs p (Poll l) m fuel).
 Proof.
   intro Empty. pose proof (locations ge lo f st locals cs p xs [] (JGoto (Poll l)) m fuel Empty) as Path.
-  rewrite app_nil_r in Path. eapply rt_trans; [exact Path|]. apply rt_step. split; [|split; [reflexivity|intros; contradiction]].
+  rewrite app_nil_r in Path. eapply rt_trans; [exact Path|]. apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros; contradiction]]].
   eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
     (c':=config_of lo (enter_at f st locals cs p (Poll l) m fuel));
     try apply loses_same; try reflexivity; [apply step_next; reflexivity|apply writes_same].

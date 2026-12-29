@@ -23,12 +23,13 @@ Lemma pointer_bind md ge f st mid last locals cs b locs rest j m fuel d q x cap 
   read_temp pm last d P = Some (WPtr (mkPtr (load_bytes m x 8) (aux_at m x))) ->
   lookup q (view pm st) = Some (WPtr (mkPtr x cap)) -> raw_address x 0 = x ->
   access_res m x cap 8 Read 8 = Some ok ->
-  lreachable ge lo l (cursor f last locals cs b rest j m fuel).
+  local_path ge lo [d] l (cursor f last locals cs b rest j m fuel).
 Proof.
   intros lo pm i l Skip Member Unique Address Lower Value Input Exact Pass.
   set (ptr := WPtr (mkPtr (load_bytes m x 8) (aux_at m x))).
-  eapply rt_trans; [|exact (skip_locations ge lo f last locals cs b locs rest j m fuel Skip)].
-  apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
+  eapply rt_trans; [|exact (local_locations ge lo [d] f last locals cs b locs rest j m fuel Skip)].
+  apply rt_step. split; [|split; [reflexivity|split; [reflexivity|auto]]].
+  eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
     (c':=mkConfig (Semantics.mkFrame f (put d ptr (view pm st)) locals None (Exec b (locs ++ rest) j))
       (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
   - apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem

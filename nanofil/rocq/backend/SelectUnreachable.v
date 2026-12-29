@@ -97,7 +97,7 @@ Theorem run_unreachable w md os {rt} (a : addresses rt (output_lines os)) ge hs 
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   run_family w md os a ge hs fam_unreachable.
 Proof.
-  intros Built Unique x c l pc u Ok (X & Fn & Listing & Match) Cut Machine [Ready _ _ _ _ Phase _].
+  intros Built Unique x c l pc u Ok (X & Fn & Listing & Match) Cut Machine [Ready _ _ _ _ _ Phase _].
   unfold fam_unreachable in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
   destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
   match type of Jump with context [PJump ?j] => destruct j end; try discriminate.

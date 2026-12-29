@@ -145,9 +145,19 @@ Qed.
     we follow the steps backwards to the start of the fragment. *)
 Definition local_path ge lo (results : list name) := clos_refl_trans lconfig (fun l next =>
   lstep ge lo l next /\ lc_callers next = lc_callers l /\
+  m_regions (lc_mem next) = m_regions (lc_mem l) /\
   forall n, In (n,P) (function_temps (lf_fn (lc_frame l))) ->
     In n (point_defs (lf_fn (lc_frame l)) (lf_at (lc_frame l))) ->
     forall d, pm_lower (lo_place lo (lf_fn (lc_frame l))) n = HSlot d -> In n results).
+
+Lemma local_prefix ge lo results l next : local_path ge lo [] l next -> local_path ge lo results l next.
+Proof.
+  intro Path. induction Path as [x y (Step & CS & Regions & Def)|x|x y z _ A _ B].
+  - apply rt_step. split; [exact Step|]. split; [exact CS|]. split; [exact Regions|].
+    intros n T D off L. now destruct (Def n T D off L).
+  - apply rt_refl.
+  - eapply rt_trans; eassumption.
+Qed.
 
 Lemma local_run ge lo results l next : local_path ge lo results l next -> lreachable ge lo l next.
 Proof.
@@ -164,7 +174,7 @@ Lemma local_locations ge lo results f st locals cs b locs rest j m fuel : Fuse.p
     (mkLConfig (mkLFrame f st locals None (Exec b rest j)) cs m fuel).
 Proof.
   induction locs as [|i locs IH]; intro Empty; [apply rt_refl|]. destruct i; try discriminate.
-  eapply rt_trans; [|exact (IH Empty)]. apply rt_step. split; [|split; [reflexivity|intros n _ []]].
+  eapply rt_trans; [|exact (IH Empty)]. apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros n _ []]]].
   eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
     (c':=config_of lo (mkLConfig (mkLFrame f st locals None (Exec b (locs ++ rest) j)) cs m fuel));
     try apply loses_same; try reflexivity.
@@ -185,7 +195,7 @@ Theorem carry_path w md ge c l next results :
     read_temp (lo_place lo (lf_fn (lc_frame l))) (lf_store (lc_frame l)) n P.
 Proof.
   intros lo V Plain Reads Env Ready Reach Path. revert Reach.
-  induction Path as [x y (Step & Same & Defs)|x|x y z _ First _ Last]; intro Reach.
+  induction Path as [x y (Step & Same & _ & Defs)|x|x y z _ First _ Last]; intro Reach.
   - destruct (carry_pointer _ _ _ _ _ _ V Plain Reads Env Ready Reach Step Same) as [Fn Keep].
     split.
     + destruct Reach as (fuel & init & first & Neg & Start & Run).

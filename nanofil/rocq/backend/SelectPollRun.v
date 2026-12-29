@@ -39,10 +39,11 @@ Theorem poll_run x c s u pc p tag dst st locals cs point m fuel :
   fuel < 0 -> (local_objects f = [] -> locals = []) -> (forall b, point <> Enter b None) ->
   local_path ge lo [] curr (enter_at f st locals cs p (Poll dst) m fuel) ->
   ready w md c -> returns_outside a c -> (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
-  reached md ge c curr -> amd64_reaches a c pc u -> backed c u -> active_frame w md os a c s curr u ->
+  reached md ge c curr -> LocatedReplay.replay md ge c curr -> amd64_reaches a c pc u ->
+  backed c u -> active_frame w md os a c s curr u ->
   resident w md c curr u -> run c false curr pc u.
 Proof.
-  intros f rc pl curr Program Honest Built Unique X Listed Check Window Origins Neg Locals Point Jump Ready Outside Origin Path Machine Map State Roots.
+  intros f rc pl curr Program Honest Built Unique X Listed Check Window Origins Neg Locals Point Jump Ready Outside Origin Path Replay Machine Map State Roots.
   pose proof Program as (Valid & Plain & Reads & Env).
   unfold accepts_edge in Check. fold f rc pl in Check.
   destruct (find_block dst (fn_blocks f)) as [target|] eqn:Found; [|discriminate].
@@ -132,6 +133,8 @@ Proof.
   assert (Control : frame_ready out).
   { split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate]. }
   eapply Tail; [exact Steps|]. rewrite Boundary. apply leaf. split; [now apply Next|]. constructor; try assumption.
+  - pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Jump) as Entry.
+    exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready Entry Step eq_refl) Strip).
   - apply running; [exact Control|now exists s|exact StartItem].
   - exists small,ro,arrays. split; [destruct After; now constructor|]. split; [exact Last|]. split; [|now rewrite Lock].
     eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Resume)|].

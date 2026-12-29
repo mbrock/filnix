@@ -121,7 +121,7 @@ Lemma scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x 
 Proof.
   intros lo pm i l Skip Width Member Unique Other Cell Eval.
   eapply rt_trans; [|exact (local_locations ge lo [] f st' locals cs b locs rest j m fuel Skip)].
-    eapply scalar_local with (d:=d) (k:=k); [|reflexivity|reflexivity|exact Unique|destruct Width as [[->| ->]|[->| ->]]; discriminate].
+    eapply scalar_local with (d:=d) (k:=k); [|reflexivity|reflexivity|reflexivity|exact Unique|destruct Width as [[->| ->]|[->| ->]]; discriminate].
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=st')
       (c':=mkConfig (Semantics.mkFrame f (put d (WInt x) (view pm st)) locals None (Exec b (locs ++ rest) j))
         (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
@@ -394,7 +394,7 @@ Lemma home_sites accept use : validated md -> plain_module md -> no_dropped_read
       resumes outputs md x = []) -> let_sites accept use.
 Proof.
   intros V Plain Keep Built Typed Form x c l pc u ord eb off idx d k o args Act Ok (X & Fn & List & Match) Cut
-    [Ready Outside Origin Path Map Phase _] f rc pm.
+    [Ready Outside Origin Path Replay Map Phase _] f rc pm.
   destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as (Kind & Args & Empty).
   unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start outputs x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) (lf_at (lc_frame l))).
