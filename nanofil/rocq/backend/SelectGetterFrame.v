@@ -1,0 +1,168 @@
+(** A [[getter]] borrows its caller's frame. The thread points to
+    that frame throughout initialization. We follow its links both
+    before the first call and after the last return, including links
+    into the program that called this module. *)
+
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation Gimso SelectTerms SelectRep
+  SelectStack SelectInv SelectDriver SelectReturn SelectRuntime SelectRetained SelectRuntimePoll
+  SelectPoll SelectGetter SelectHelper SelectCold SelectCopy.
+From Backend Require SelectPollFrame SelectTrace SelectSuspended.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Lemma previous rc s u : frame rc s u -> rc_framed rc = true -> tls u = tls s ->
+  top u = frame_link rc s /\ word_at u (top u) = top_link s s.
+Proof.
+  intros Frame Framed Thread. assert (Top : top u = frame_link rc s).
+  { change (top_link u u = frame_link rc s). unfold top_link. rewrite Thread. fold (top_link s u).
+    now rewrite (frame_top _ _ _ Frame),Framed. }
+  split; [exact Top|]. rewrite Top. destruct Frame as (_ & _ & _ & _ & Saved).
+  apply Saved. unfold saved. rewrite Framed. right. right. right. right. now left.
+Qed.
+
+Lemma bounds w outer s u rc origin : callers_linked w outer s u -> stack s <= stack outer ->
+  frame rc s u -> rc_framed rc = true -> tls u = tls s -> stack u <= top u -> top u + 16 <= stack s ->
+  forall p o, linked_frame u origin p o -> stack u <= p /\ word_at u p <> top u.
+Proof.
+  intros Old High Frame Framed Thread Low Limit p o Path.
+  assert (Nonzero : top u <> 0) by (induction Path; assumption).
+  pose proof (proj2 (previous _ _ _ Frame Framed Thread)) as Prev.
+  set (head := top_link s s) in *.
+  assert (Which : p = top u \/ frame_chain u head (word_at u (head+8)) p o).
+  { induction Path as [Nz|q a Path IH Nz]; [now left|]. right. destruct IH as [->|Older].
+    - rewrite Prev in Nz |- *. now apply current.
+    - exact (parent _ _ _ _ _ Older Nz). }
+  destruct Which as [->|Older].
+  - rewrite Prev. split; [exact Low|]. intro Eq.
+    assert (NZ : head <> 0) by congruence.
+    pose proof (proj1 (Old _ _ (current u head (word_at u (head+8)) NZ))). lia.
+  - destruct (Old _ _ Older) as (Above & _ & _ & _ & Next). split; [lia|].
+    intro Eq. assert (NZ : word_at u p <> 0) by congruence.
+    specialize (Next NZ). lia.
+Qed.
+
+Lemma convention_after c s u t :
+  let outer := call_machine c in
+  intact c u t -> tls u = tls outer -> reg64_at u RBP = stack s-8 ->
+  limit outer <= stack u -> stack s <= stack outer ->
+  (stack outer+8 <= tls outer \/ tls outer+24 <= stack u) ->
+  thread_call 0 (Some (top u+8)) u t.
+Proof.
+  intros outer Keep Thread BP Low High Sep. split.
+  - constructor; [exact (intact_regs _ _ _ Keep)|].
+    intros p (A & B & Hole). change (stack u + 0 <= p) in A. rewrite BP in B.
+    assert (L : forall i, 0 <= i < 8 -> lent c (p+i)) by (intros; apply lent_stack; fold outer; unfold stack_slack; lia).
+    split.
+    + apply read_at_agree. intros i I. cbn in I. apply (intact_stack _ _ _ Keep); [now apply L|fold outer; lia|lia|lia].
+    + apply Bool.eq_true_iff_eq. unfold accessible. rewrite !all_mapped_spec. split; intros M i I;
+        specialize (M i I); rewrite (intact_maps _ _ _ Keep _ (L i I)) in *; exact M.
+  - change (top_link u t = top u). unfold top_link. rewrite Thread. exact (intact_top _ _ _ Keep).
+Qed.
+
+(** The getter can change the active origin. Each older caller
+    still points to the same description of its own stack slots. *)
+Lemma linked_after w c s u t rc :
+  let outer := call_machine c in
+  callers_linked w outer s u -> stack s <= stack outer ->
+  frame rc s u -> rc_framed rc = true -> tls u = tls s -> top u <> 0 ->
+  stack u <= top u -> top u + 16 <= stack s -> intact c u t -> metadata_kept w u t ->
+  callers_linked w outer s t.
+Proof.
+  intros outer Old High Frame Framed Thread NZ Low Limit Keep Meta.
+  pose proof (proj2 (previous _ _ _ Frame Framed Thread)) as Prev.
+  set (head := top_link s s) in *.
+  pose proof (intact_links _ _ _ Keep 0 (bounds _ _ _ _ _ _ Old High Frame Framed Thread Low Limit)) as Same.
+  assert (Word : forall p o, frame_chain u head (word_at u (head+8)) p o ->
+    word_at t p = word_at u p /\ word_at t (p+8) = word_at u (p+8)).
+  { intros p o Path. pose proof (proj1 (Old _ _ Path)) as Above.
+    assert (Link : linked_frame u 0 p o).
+    { clear Above. induction Path as [N|q a Path IH N].
+      - pose proof (parent _ _ _ _ _ (current u (top u) 0 NZ) ltac:(now rewrite Prev)) as First.
+        now rewrite Prev in First.
+      - exact (parent _ _ _ _ _ IH N). }
+    destruct (Same _ _ Link) as [A B]. split; [exact A|apply B; lia]. }
+  intros p o Path. fold head in Path.
+  assert (Before : frame_chain u head (word_at u (head+8)) p o).
+  { induction Path as [N|q a Path IH N].
+    - pose proof (current u head (word_at u (head+8)) N) as First. now rewrite (proj2 (Word _ _ First)).
+    - rewrite (proj1 (Word _ _ IH)) in N |- *. pose proof (parent _ _ _ _ _ IH N) as Next.
+      now rewrite (proj2 (Word _ _ Next)). }
+  destruct (Old _ _ Before) as (Above & Sep & Listed & Node).
+  split; [exact Above|]. split; [exact Sep|]. split; [|rewrite (proj1 (Word _ _ Before)); exact Node].
+  replace (word_at t o) with (word_at u o); [exact Listed|].
+  symmetry. apply read_at_agree. intros i I. cbn in I. apply Meta. right. exists o,(word_at u o). split; [exact Listed|left; lia].
+Qed.
+
+Lemma grow_waiting w md K K' m ro ro' u cs ls : growth m K K' ro ro' ->
+  Forall2 (waiting w md K m ro u) cs ls -> Forall2 (waiting w md K' m ro' u) cs ls.
+Proof.
+  intros [Grow Dead] All. induction All as [|caller link cs ls Head Tail IH]; constructor; [|exact IH].
+  intros pl rc Plan Ctx n p Class Live Skip Read e Slot.
+  eapply home_change; [exact (Head pl rc Plan Ctx n p Class Live Skip Read e Slot)|reflexivity|exact Grow|exact Dead|].
+  intros x M. now split.
+Qed.
+
+(** The getter can overwrite the scratch registers before the caller
+    saves the result. We account for those registers in the store,
+    and keep the old pointer evidence until the IR binds the result. *)
+Theorem returned w md os rt (a : addresses rt (output_lines os)) c s f st locals cs b ins j m fuel u t pl rc ls K ro K' ro' :
+  let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
+  let l := at_inst f st locals cs b ins j m fuel in
+  let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+  active_frame w md os a c s l u -> backed c u -> chain md outer cs s u ls ->
+  Forall2 (SelectSuspended.caller md rt u) cs ls -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  rc_framed rc = true -> body pm rc s st u -> protected pm rc s u -> top u <> 0 ->
+  stack u <= top u -> top u+16 <= stack s -> limit outer <= stack u ->
+  (stack outer+8 <= tls outer \/ tls outer+24 <= stack u) ->
+  symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (passed u) ->
+  intact c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
+  metadata_kept w u t -> growth m K K' ro ro' ->
+  demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> Forall2 (waiting w md K m ro u) cs ls ->
+  backed c t /\ active_frame w md os a c s next t /\ suspended_demands w md c next t K' ro' /\
+  demands w md K' m ro' t (lc_frame l) (get_reg S64 RBP t) [].
+Proof.
+  intros outer sy pm l next State Map Chain Parents Plan Ctx Framed Body Protect NZ Low Limit Room Sep Symbol Keep Origin Meta Grow Active Wait.
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Bound & TLS).
+  assert (Back : backed c t) by (intros x L; rewrite (intact_maps _ _ _ Keep _ L); now apply Map).
+  pose proof (body_frame _ _ _ _ _ Body) as Frame. pose proof (proj1 Protect) as Thread.
+  pose proof (proj1 (previous _ _ _ Frame Framed Thread)) as Top.
+  pose proof (convention_after c s u t Keep (eq_trans Thread TLS) (proj1 Frame) Room High Sep) as Conv.
+  destruct (poll_frame _ _ _ _ _ _ Protect Conv (body_homes _ _ _ _ _ Body) Frame) as [Homes Saved].
+  assert (After : SelectRep.active md s next t) by (exists pl,rc; split; [exact Plan|split; [exact Ctx|now constructor]]).
+  assert (Bytes : forall x, stack s <= x < stack outer+8 -> bytes t x = bytes u x).
+  { intros x X. apply (intact_stack _ _ _ Keep); [apply lent_stack; fold outer; unfold stack_slack; lia|fold outer; lia|lia|lia]. }
+  assert (Later : chain md outer cs s t ls) by (eapply suspended_bytes; [exact Chain|intros; apply Bytes; lia]).
+  split; [exact Back|]. split.
+  - pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
+    destruct (frame_mapping c s u t rc Map Back High Bound TLS Area) as [Exit Slots].
+    constructor; cbn [next at_inst lc_frame lf_fn lc_callers].
+    + exact After.
+    + intros pl' rc' P C. unfold sy in Plan,Ctx. rewrite Plan in P. injection P as <-. rewrite Ctx in C. now injection C as <-.
+    + intros pl' rc' n k d P C M O. unfold sy in Plan,Ctx. rewrite Plan in P. injection P as <-.
+      rewrite Ctx in C. injection C as <-. apply Slots. exact (slots _ _ _ _ _ _ _ _ State _ _ _ _ _ Plan Ctx M O).
+    + exists ls. split; [exact Later|]. eapply SelectSuspended.keep_callers; [exact Chain|exact Parents|exact Bytes].
+    + exact (linked_after _ _ _ _ _ _ (links _ _ _ _ _ _ _ _ State) High Frame Framed Thread NZ Low Limit Keep Meta).
+    + exact (continuation _ _ _ _ _ _ _ _ State).
+    + exact (entry_aligned _ _ _ _ _ _ _ _ State).
+    + unfold outer in TLS. rewrite TLS, (intact_limit _ _ _ Keep), <- TLS. exact (current_limit _ _ _ _ _ _ _ _ State).
+    + intros pl' rc' P C _. unfold sy in Plan,Ctx. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
+      rewrite Top in Origin. destruct Origin as [Same|Changed].
+      * rewrite Same. exact (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed).
+      * rewrite Changed. exists "c". split; [right; now left|exact Symbol].
+  - split.
+    + eapply waiting_intro; [exact Later|exact After|].
+      eapply waiting_change; [exact Chain|exact (grow_waiting _ _ _ _ _ _ _ _ _ _ Grow Wait)|reflexivity|exact Meta|intros; apply Bytes; lia].
+    + intros n p Class Need Free Read d Slot.
+      pose proof (Active n p Class Need Free Read d Slot) as Old.
+      assert (Member : In (n,P) (pm_temps pm)).
+      { change (In (n,P) (pm_temps (lo_place (layout_of md) f))). unfold layout_of. now rewrite LocatedNeed.allocated_inventory. }
+      pose proof (proj2 (proj2 Protect) n P d Member (or_intror (conj eq_refl (eq_sym Slot)))) as Word.
+      rewrite (proj1 Frame) in Old. rewrite (proj1 Saved).
+      change (home_lower w K' m ro' t (word_at t (at_slot s d)) (ptr_cap p)).
+      rewrite (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word)).
+      eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj2 Grow)|exact Meta].
+Qed.

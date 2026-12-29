@@ -55,9 +55,9 @@ Qed.
 
 (** ## The first visit to a global
 
-    A cold cache has at least one zero word. No initializer is
-    active at a top-level request. Since begin cannot publish a
-    cache, a returning call must take ownership of this generation. *)
+    The getter starts initialization if either word in the cache
+    is zero. When no other initializer is running, the first caller
+    takes responsibility for filling in the cache. *)
 
 Definition miss v g := word_at v (address g) = 0 \/ word_at v (address g + 8) = 0.
 
@@ -110,7 +110,7 @@ Lemma relocation_return w md rt c l v t K ro arrays :
   thread_call 0 (Some (top v + 8)) v t /\ word_at t (top v + 8) = word_at v (top v + 8) /\
   active (lock_state w (bytes t) (reg64_at v RDI)) = active (lock_state w (bytes v) (reg64_at v RDI)) /\
   exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
-    (forall b, K b -> K' b /\ ro' b = ro b) /\ retained_on w md c l t K' ro' arrays'.
+    growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros H Valid Loan Call State Roots.
   destruct (relocations_ok _ _ H v t Valid Call) as (Conv & Origin & Survive & _ & _ & _ & Active & _).
@@ -121,9 +121,9 @@ Proof.
   exact (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State)).
 Qed.
 
-(** End has no exception for the origin in its stack guarantee.
-    Once it publishes the pair, the cache invariant supplies the
-    object's [[capability]] in the extended footprint. *)
+(** The last helper leaves the caller's origin untouched. Once the
+    helper publishes the address, we can read the object's
+    [[capability]] from the cache. *)
 Lemma end_return w md rt c l v t K ro arrays n g flag :
   honest w rt -> valid_call w end_name v -> borrows w c end_name v ->
   call_helper rt end_name v = Some t -> retained_on w md c l v K ro arrays ->
@@ -132,7 +132,7 @@ Lemma end_return w md rt c l v t K ro arrays n g flag :
   thread_call 0 None v t /\ word_at t (top v + 8) = word_at v (top v + 8) /\
   lock_state w (bytes t) (reg64_at v RDI) = released /\ published t g /\
   exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
-    (forall b, K b -> K' b /\ ro' b = ro b) /\ retained_on w md c l t K' ro' arrays' /\
+    growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays' /\
     K' (payload_base g) /\ native_root (lc_mem l) ro' (payload_base g) (object_cap (payload_base g) flag).
 Proof.
   intros H Valid Loan Call State Entry Active Word.

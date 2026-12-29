@@ -10,11 +10,14 @@ From Backend Require Import Asm Layout Regs Amd64Word Amd64Memory Amd64Machine A
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f st out locals cs b ins rest j m fuel
+(** A getter can overwrite scratch registers before the two moves.
+    We use the store after the call for the machine frame and the
+    store before the call for the pointers the IR still needs. *)
+Theorem pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f st current out locals cs b ins rest j m fuel
     u v K (more : Z -> Prop) ro arr off lw cap pl rc :
   let pm := lo_place (layout_of md) f in
   let first := cursor f st locals cs b ins j m fuel in let next := cursor f out locals cs b rest j m fuel in
-  SelectRuntime.ready w md c -> active_frame w md os a c entry first u ->
+  SelectRuntime.ready w md c -> active_frame w md os a c entry (cursor f current locals cs b ins j m fuel) u ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   demands w md K m ro u (lc_frame first) (get_reg S64 RBP u) [] -> suspended_demands w md c first u K ro ->
   lock_state w (bytes u) (tls (call_machine c)) = released ->

@@ -318,7 +318,7 @@ Theorem run_batch pc v t u w md K ro arrays g :
   retained_on w md c l t K ro arrays -> lock_state w (bytes t) (tls s) = Generation [g] [g] ->
   (forall y K' ro' arr, amd64_reaches a c (S pc) y -> borrowed_storage w c relocator u y ->
     thread_call 0 (Some (top u+8)) u y -> word_at y (top v+8) = passed v ->
-    active (lock_state w (bytes y) (tls s)) = [g] -> (forall b, K b -> K' b /\ ro' b = ro b) ->
+    active (lock_state w (bytes y) (tls s)) = [g] -> growth (lc_mem l) K K' ro ro' ->
     retained_on w md c l y K' ro' arr -> run (cut (S pc)) l (S pc) y) -> run false l pc u.
 Proof.
   intros s Ready H Comp Out Reach Here Range Align Thread Storage Original Bounds Roots Bytes Map Conv Saved Ret Held Next.
@@ -357,7 +357,7 @@ Theorem finish_generation d pc t w md K ro arrays n g flag :
   (forall y K' ro' arr, amd64_reaches a c (pc+3)%nat y -> borrowed_storage w c end_name v y ->
     thread_call 0 None v y -> word_at y (top v+8) = word_at v (top v+8) ->
     lock_state w (bytes y) (tls s) = released -> published y g ->
-    (forall b, K b -> K' b /\ ro' b = ro b) -> retained_on w md c l y K' ro' arr ->
+    growth (lc_mem l) K K' ro ro' -> retained_on w md c l y K' ro' arr ->
     K' (payload_base g) -> native_root (lc_mem l) ro' (payload_base g) (object_cap (payload_base g) flag) ->
     run false l (pc+3)%nat y) -> run false l pc t.
 Proof.
@@ -539,7 +539,7 @@ Theorem initialize d pc v K ro arrays n g flag :
   (forall p o, linked_frame v (passed v) p o -> stack v <= p /\ word_at v p <> top v) ->
   (forall y K' ro' arr, amd64_reaches a c (last+3)%nat y -> intact c v y ->
     word_at y (top v+8) = passed v -> lock_state w (bytes y) (tls s) = released -> published y g ->
-    (forall b, K b -> K' b /\ ro' b = ro b) -> retained_on w md c l y K' ro' arr ->
+    growth (lc_mem l) K K' ro ro' -> retained_on w md c l y K' ro' arr ->
     K' (payload_base g) -> native_root (lc_mem l) ro' (payload_base g) (object_cap (payload_base g) flag) ->
     run false l (last+3)%nat y) -> run false l (pc+5)%nat v.
 Proof.
@@ -549,7 +549,7 @@ Proof.
   { unfold last. rewrite <- Nat.add_assoc. eapply subrows; [exact Here|]. destruct rs; reflexivity. }
   assert (End : forall t K' ro' arr, amd64_reaches a c last t -> intact c v t ->
     word_at t (top v+8) = passed v -> active (lock_state w (bytes t) (tls s)) = [g] ->
-    (forall b, K b -> K' b /\ ro' b = ro b) -> retained_on w md c l t K' ro' arr -> run false l last t).
+    growth (lc_mem l) K K' ro ro' -> retained_on w md c l t K' ro' arr -> run false l last t).
   { intros t K' ro' arr At Keep Saved Held More State.
     assert (SP := intact_sp _ _ _ Keep).
     assert (RB : reg64_at t RBX = tls s) by (rewrite <- BX; apply (intact_regs _ _ _ Keep); simpl; intuition discriminate).
@@ -566,7 +566,9 @@ Proof.
       rewrite Head in Origin. change (word_at y (top v+8) = word_at t (top v+8)) in Origin. rewrite Saved in Origin.
       eapply Next; [exact Arrive| |exact Origin|exact Release|exact Hit| |exact After|exact Kept|exact Root].
       + eapply intact_helper with (name:=end_name); [exact U|exact T|auto|exact Loan|exact Conv].
-      + intros b B. destruct (More b B) as [B' Eq]. rewrite <- Eq. now apply Grow. }
+      + split.
+        * intros b B. destruct (proj1 More b B) as [B' Eq]. rewrite <- Eq. now apply (proj1 Grow).
+        * intros b obj Found Life. now rewrite (proj2 Grow _ _ Found Life), (proj2 More _ _ Found Life). }
   eapply (start_generation a hs ge lo cut rep c l d (pc+5)%nat v w md K ro arrays n g flag Ready H Comp Out Reach);
     [eapply subrows; [exact Here|reflexivity]|intros; apply Inside; unfold last; lia|exact Range|exact Align|exact Thread|
      exact Entry|exact Pair|exact Cold|exact Free|exact Ret|exact Frame|exact Roots|].
@@ -578,7 +580,7 @@ Proof.
   { eapply intact_prepare; [exact Keep|reflexivity|reflexivity|]. intros r _. unfold init_test. now rewrite get_reg_set_flags. }
   unfold last in *. destruct rs as [|r rs].
   - cbn [relocations_call List.length] in End. rewrite Nat.add_0_r in End.
-    eapply End with (K':=K) (ro':=ro) (arr:=arrays); [exact At|exact Flags|exact Saved|exact (f_equal active Held)|auto|].
+    eapply End with (K':=K) (ro':=ro) (arr:=arrays); [exact At|exact Flags|exact Saved|exact (f_equal active Held)|split; auto|].
     eapply retained_change; [exact Ready|exact State|reflexivity|]. intros x _. split; reflexivity.
   - destruct (Table ltac:(discriminate)) as [p Link].
     eapply (batch_lines a hs ge lo cut rep c l d (pc+8)%nat _ (payload_base g) (address_of a p) r rs At);
@@ -760,7 +762,7 @@ Theorem cold_getter {rt code} (a : addresses rt code) hs ge lo cut rep c l w md 
   accessible S64 (stack u-8) u = true ->
   (forall j z K' ro' arr, amd64_reaches a c j z -> nth_error code j = Some (ins0 "ret" []) ->
     intact c u z -> word_at z (top u+8) = passed u -> lock_state w (bytes z) (tls s) = released ->
-    reg64_at z RAX = b -> reg64_at z RDX = b -> (forall x, K x -> K' x /\ ro' x = ro x) ->
+    reg64_at z RAX = b -> reg64_at z RDX = b -> growth (lc_mem l) K K' ro ro' ->
     retained_on w md c l z K' ro' arr -> K' b -> native_root (lc_mem l) ro' b (object_cap b flag) ->
     run false l j z) -> run false l pc u.
 Proof.

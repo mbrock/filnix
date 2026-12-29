@@ -1,0 +1,85 @@
+(** A [[getter]] can run the collector before it returns a pointer.
+    The caller supplies its own stack map because the getter does
+    not add a link to the chain of frames. *)
+
+From Stdlib Require Import List Bool String ZArith Lia Relations.
+From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache Amd64GetterCold
+  Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard Amd64AuditTransfer
+  Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
+  Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
+  SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectGetterCall SelectGetterFrame
+  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll.
+From Backend Require SelectTrace SelectPollFrame SelectSuspended.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Theorem getter_roots {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+    w md K ro arrays n s f st locals cs b ins j m fuel pl rc :
+  let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
+  let l := at_inst f st locals cs b ins j m fuel in
+  let run := segment FileCall.owned FileCall.result a hs ge (layout_of md) (cuts os md) rep c in
+  validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
+  returns_outside a c -> getter_ok md n = true -> In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
+  allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
+  active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
+  demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
+  lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
+  symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (reg64_at u RSI) ->
+  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [sym (getter_symbol (name_text n))]) ->
+  (S pc < List.length (output_lines os))%nat ->
+  (forall t x flag K' ro' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+    lookup n (ge_globals ge) = Some (mkPtr x (object_cap x flag)) ->
+    get_reg S64 RAX t = x -> get_reg S64 RDX t = x -> backed c t -> active_frame w md os a c s next t ->
+    retained_on w md c l t K' ro' arr -> demands w md K' m ro' t (lc_frame l) (get_reg S64 RBP t) [] ->
+    suspended_demands w md c l t K' ro' -> lock_state w (bytes t) (tls outer) = released ->
+    home_lower w K' m ro' t x (object_cap x flag) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
+Proof.
+  intros outer sy pm l run Valid Plain Reads Built Unique Env H Ready Out Test Fn Plan Ctx Check State Map Heap Live Wait Free TLS Symbol Reach Line Size Done.
+  destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
+  pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents Wait) as All.
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
+  destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & P & C & Body).
+  change (Abi.lower_function sy f = Some pl') in P. change (allocated_context sy f pl' = Some rc') in C.
+  rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
+  pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
+  destruct (SelectPollFrame.slow_frame w md c pm rc s st u Ready Check Area Body High Limit Thread
+    (entry_aligned _ _ _ _ _ _ _ _ State) TLS) as (Range & Align & Protect & NZ & _ & _ & End & _).
+  assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Check; rewrite !andb_true_iff in Check; tauto).
+  pose proof (body_frame _ _ _ _ _ Body) as Frame.
+  assert (Low : stack u <= top u).
+  { rewrite (proj1 (previous _ _ _ Frame Framed TLS)), (proj1 (proj2 Frame)).
+    pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
+  assert (Passed : passed u = reg64_at u RSI).
+  { destruct (linked_origin w md c rt f "c" Ready H Fn ltac:(now left)) as (o & info & Listed & Addr & _).
+    rewrite Symbol in Addr. injection Addr as <-. unfold passed.
+    pose proof (proj1 (proj1 (proj2 (initial_origins _ _ _ Ready)) _ _ Listed)) as Nonzero.
+    apply Z.eqb_neq in Nonzero. now rewrite Nonzero. }
+  rewrite <- Passed in Symbol.
+  destruct (collect_frame w md rt c l s u ls (passed u) "c" pl rc K ro arrays Valid Plain Reads Ready H Map Chain Parents
+    ltac:(lia) TLS NZ Fn Plan Ctx Framed Body ltac:(right; now left) Symbol Heap Live All) as (Kept & Roots & Now & Older).
+  assert (Entry : entry_roots w c l (fun x => K x /\ traced w K u (passed u) m x) u).
+  { split; [exact (eq_trans TLS Thread)|]. split; [exact Free|]. split; [exact Low|]. split.
+    - unfold reg64_at. rewrite (proj1 Frame). lia.
+    - split; [eapply bounds; [exact (links _ _ _ _ _ _ _ _ State)|exact High|exact Frame|exact Framed|exact TLS|exact Low|lia]|exact Roots]. }
+  assert (Space : 16 <= stack u <= stack (call_machine c)).
+  { pose proof (exit_low _ _ _ Area). pose proof (proj1 (proj2 Frame)). unfold at_slot in *. lia. }
+  assert (Sep : stack (call_machine c)+8 <= tls (call_machine c) \/ tls (call_machine c)+24 <= stack u-16).
+  { destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & [Apart _]) & _)] _].
+    change (tls (Amd64AuditWorld.initial env)+24 <= limit (Amd64AuditWorld.initial env)-stack_slack \/
+      stack (Amd64AuditWorld.initial env)+8 <= tls (Amd64AuditWorld.initial env)) in Apart.
+    rewrite <- Init in Apart. unfold stack_slack in Apart. lia. }
+  refine (local_get a c ge _ hs rep l pc u w md _ ro arrays n Built Unique Env H Ready Out Test Kept Entry Reach Line Size
+    Space (proj1 Range) Align Sep _ _ _); [apply (SelectTrace.stack_word w md c); auto; lia|apply (SelectTrace.stack_word w md c); auto; lia|].
+  intros t x flag K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Member Root.
+  assert (Meta : metadata_kept w u t).
+  { intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y) as [A B].
+    rewrite A,B. exact (metadata_at _ _ _ _ _ _ _ _ New y Y). }
+  destruct (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls _ ro K' ro' State Map Chain Parents
+    Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) ltac:(unfold outer; lia) Symbol Keep Origin Meta Grow Now Older)
+    as (Back & After & Suspended & Active).
+  apply (Done t x flag K' ro' arr); try assumption. left. split; [exact Root|now right].
+Qed.

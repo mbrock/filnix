@@ -157,7 +157,7 @@ Proof.
       pose proof (pointer_earlier md (fn x) pm (b_label b) p ptr delta lead gap locs (trail ++ extra) rest (b_jump b)
         q d n h dest D Valid At R Lead Gap Skip Last F Q LD Class Later SlotN Ne) as Earlier.
       split; [exact Earlier|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class Earlier)]. }
-    destruct (pointer_frame w md os a c entry (fn x) st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
+    destruct (pointer_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
       u v K more ro arr dest lw k _ _ Ready Active Plan Ctx Live Wait Free State M Local Grow
       ltac:(destruct Kept; now constructor) New (slot_align _ _ _ _ GoodSlot) Range Bytes Cell Same Prior) as [Frame' Resident].
     rewrite End, Cut'. apply leaf. split.

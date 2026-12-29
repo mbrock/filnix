@@ -1171,6 +1171,9 @@ SelectColdEntry.v
 SelectHelper.v
 SelectCold.v
 SelectGetterCall.v
+SelectGetterFrame.v
+SelectGetterResult.v
+SelectGetterRoots.v
 SelectScalar.v
 SelectSuspended.v
 SelectLiveness.v

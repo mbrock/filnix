@@ -29,7 +29,7 @@ Theorem local_get {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo
   (forall t b flag K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr b (object_cap b flag)) ->
     intact c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
     lock_state w (bytes t) (tls s) = released -> reg64_at t RAX = b -> reg64_at t RDX = b ->
-    (forall x, K x -> K' x /\ ro' x = ro x) -> retained_on w md c l t K' ro' arr ->
+    growth (lc_mem l) K K' ro ro' -> retained_on w md c l t K' ro' arr ->
     K' b -> native_root (lc_mem l) ro' b (object_cap b flag) -> run (cut (S pc)) l (S pc) t) ->
   run false l pc u.
 Proof.
@@ -59,7 +59,7 @@ Proof.
   assert (Ret : forall j y K' ro' arr, intact c v y ->
     (word_at y (top v+8) = word_at v (top v+8) \/ word_at y (top v+8) = passed v) ->
     lock_state w (bytes y) (tls s) = released -> reg64_at y RAX = b -> reg64_at y RDX = b ->
-    (forall x, K x -> K' x /\ ro' x = ro x) -> retained_on w md c l y K' ro' arr ->
+    growth (lc_mem l) K K' ro ro' -> retained_on w md c l y K' ro' arr ->
     K' b -> native_root (lc_mem l) ro' b (object_cap b (has_readonly flags)) ->
     fragment a c ge lo post [ins0 "ret" []] j l y).
   { intros j y K' ro' arr Keep Origin Free X Y Grow After Live Root.
@@ -98,7 +98,7 @@ Proof.
       (Exit _) (warm_lines d) dst l v); [apply rt_refl|exact Warm|reflexivity|intros; apply Interior; lia|].
     eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Kept Hit Defined).
     intros y After Bytes Maps X Y Regs. eapply (Ret _ y K ro arrays);
-      [|left; unfold word_at; now rewrite Bytes|rewrite Bytes; exact (proj1 (proj2 Enter))|exact X|exact Y|auto|exact After|exact Live|exact Root].
+      [|left; unfold word_at; now rewrite Bytes|rewrite Bytes; exact (proj1 (proj2 Enter))|exact X|exact Y|split; auto|exact After|exact Live|exact Root].
     eapply intact_prepare; [|exact Bytes|exact Maps|intros r Safe; apply Regs; intro E; subst r; apply Safe; simpl; auto].
     constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity].
 Qed.

@@ -46,9 +46,9 @@ Proof.
   - apply owner_branch in Skip. destruct Start as (_ & _ & [[_ [_ Eq]]|[No _]]); [exact Eq|contradiction].
 Qed.
 
-(** Relocation may add more pending getters but it cannot pop the
-    initializer that requested it. The final end publishes all those
-    pairs together. An inner end publishes none of them. *)
+(** An initializer can ask for other globals while it fills in
+    pointers. The runtime makes all their addresses visible together
+    when the outermost initializer finishes. *)
 Theorem end_branch w rt v t pair rest : honest w rt -> valid_call w end_name v ->
   call_helper rt end_name v = Some t ->
   let thread := reg64_at v RDI in let g := lock_state w (bytes v) thread in
@@ -70,14 +70,19 @@ Proof.
     apply Forall_forall with (x:=pair) in Empty; [exact (proj1 Empty)|exact Member].
 Qed.
 
-(** A publication may enlarge the footprint. All active and suspended
-    demands survive because the old set is included in the new one. *)
+(** The collector may have replaced a freed pointer's lower word
+    with the free singleton. The old object can leave the retained
+    set, but the pointer still carries its original permission. *)
+Definition growth m (K K' : Z -> Prop) (ro ro' : Z -> bool) :=
+  (forall b, K b -> K' b /\ ro' b = ro b) /\
+  (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b).
+
 Theorem publication w md c l K ro arrays v t name :
   retained_on w md c l v K ro arrays -> borrowed_storage w c name v t ->
   (name = end_name \/ name = "filc_execute_constant_relocations") ->
   represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->
   exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
-    (forall b, K b -> K' b /\ ro' b = ro b) /\ retained_on w md c l t K' ro' arrays'.
+    growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros [Hist Locks Apart Old Data Meta Shadows Initial] (_ & _ & Preserve & _ & Saved & _ & _ & Effect) Kind Next Private.
   destruct (Preserve Locks Apart) as [Locks' Apart'].
@@ -85,7 +90,7 @@ Proof.
     by (destruct Kind as [->| ->]; reflexivity).
   unfold cache_effect in Effect. rewrite Publish in Effect.
   destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta').
-  exists K',ro',arrays'. split; [exact More|]. constructor; try assumption.
+  exists K',ro',arrays'. split; [exact (conj More Dead)|]. constructor; try assumption.
   eapply keep_metadata; eassumption.
 Qed.
 
