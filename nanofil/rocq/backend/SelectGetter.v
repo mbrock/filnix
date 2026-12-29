@@ -227,7 +227,7 @@ Theorem getter_call_by {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   (target = sym name \/ target = plt name) -> nth_error code pc = Some (ins0 "call" [target]) ->
   label_pc code name = Some dst -> (resume < List.length code)%nat -> reaches mode c pc u ->
-  8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 -> accessible S64 (stack u - 8) u = true ->
+  8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 -> accessible S64 (stack u - 8) u = true ->
   (reaches mode c dst v -> caller_pc v = address_of a resume -> run (cut dst) l dst v) ->
   run false l pc u.
 Proof.
@@ -239,7 +239,7 @@ Proof.
   - exists (Direct dst). split; [unfold file_decode; unfold ins0 in Local; rewrite Local; reflexivity|].
     intros p n r Touch. rewrite file_attempted_direct in Touch.
     change (Some (wrap S64 (stack u - 8),8,Write) = Some (p,n,r)) in Touch.
-    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. unfold stack_slack. intuition lia.
+    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. intuition lia.
   - intro h. assert (Go : file_step a h pc (ins0 "call" [target]) u = Some (Go dst,v)).
     { unfold file_step. rewrite Local. fold (stack u). unfold resume in Bound. apply Nat.ltb_lt in Bound.
       unfold v, push_address. rewrite Bound, SP, Map. reflexivity. }
@@ -373,7 +373,8 @@ Proof.
   { eapply warm_stable; [exact Warm|reflexivity|]. intros x R. apply Written.
     pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry x R)) as Apart.
     unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
-  eapply (getter_call_by a c ge lo mode cut rep result l pc _ dst u target HereRoute Target Here Label Bound Reach Range Low Map).
+  eapply (getter_call_by a c ge lo mode cut rep result l pc _ dst u target HereRoute Target Here Label Bound Reach Range
+    ltac:(fold s; unfold stack_slack; lia) Map).
   intros _ Word. rewrite Interior by lia.
   set (post := fun dst' l' t => dst' = Some (Resume (S pc)) /\ l' = l /\ run (cut (S pc)) l (S pc) t).
   eapply (placed_by mode FileCall.owned result ge lo cut rep c post (dst+7)%nat l

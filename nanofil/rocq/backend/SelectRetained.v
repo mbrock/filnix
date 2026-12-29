@@ -125,7 +125,7 @@ Lemma waiting_change w md outer cs entry v ls K m ro t m' :
   Forall2 (waiting w md K m' ro t) cs ls.
 Proof.
   intro Chain. induction Chain as [v|lf pd cs parent before u addr v ls pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [constructor|].
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link]; [constructor|].
   intros All Regions Meta Same. rewrite pushed_stack in Same by lia.
   assert (Size : forall cs s ls, chain md outer cs s v ls -> (length ls <= length cs)%nat).
   { intros cs' s links C. clear -C. induction C; [reflexivity|]. destruct (rc_framed rc); simpl; lia. }
@@ -300,10 +300,17 @@ Definition retained w md c l v := exists K ro arrays, retained_on w md c l v K r
 (** A nested call leaves each pointer in registers or on the stack
     until the prologue copies it into the new frame. We require the
     lookup to succeed even for a pointer the body ignores. *)
+Definition body_sources f := sources (body_params f)
+  (fst (fst (typed_locations (fast_params (body_params f)) Registers))) [].
+
+Lemma fixed_body_params f : variadic_func f = false -> body_params f = fn_params f.
+Proof. unfold body_params. now intros ->. Qed.
+
 Definition incoming_roots w md K m ro v fr :=
   let f := lf_fn fr in let pm := lo_place (layout_of md) f in
-  forall n, In (P,n) (fn_params f) -> exists addr low p lw,
-    lookup n (SelectWire.direct_args md f) = Some (Pointer addr low) /\
+  let src := if variadic_func f then body_sources f else SelectWire.direct_args md f in
+  forall n, In (P,n) (body_params f) -> exists addr low p lw,
+    lookup n src = Some (Pointer addr low) /\
     read_temp pm (lf_store fr) n P = Some (WPtr p) /\
     incoming (Amd64AuditWorld.World v m ro (fun _ => CNone)) low = Some lw /\ home_lower w K m ro v lw (ptr_cap p).
 

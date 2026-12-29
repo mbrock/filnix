@@ -33,6 +33,20 @@ Proof.
     unfold cc,cc_at,offset,thread_cc_inline_buffer,thread_cc_inline_aux_buffer; lia.
 Qed.
 
+(** Both a thunk and a direct packet sender put the packet size in
+    EDX. The move clears the upper half of the register. *)
+Lemma size_move {rt code} (a : addresses rt code) c lo l w sz : 0 <= sz <= 256 ->
+  moves a c lo l w [ins "mov" "l" [imm sz;reg "edx"]] (set_reg S32 RDX sz w).
+Proof.
+  intro Size. eapply decoded_move with (i:=IMov S32 (SImm sz) RDX); [auto| |intros; discriminate|].
+  - assert (Fits : immediate_fits S32 sz = true).
+    { unfold immediate_fits. apply Bool.andb_true_iff. rewrite Z.leb_le,Z.ltb_lt.
+      change (-2147483648 <= sz < 4294967296). lia. }
+    lazy -[immediate_fits]. now rewrite Fits.
+  - intro h. cbn [Amd64Step.step source_value].
+    now rewrite (wrap_small S32 sz ltac:(change (0 <= sz < 2^32); lia)).
+Qed.
+
 Lemma run_setup {rt code} (a : addresses rt code) c lo l rc u d off b e R args xs zs outer :
   let s := call_machine c in
   exit_area rc s u -> frame rc s u -> rc_framed rc = true -> within outer s -> tls s = tls (call_machine outer) ->
@@ -63,13 +77,7 @@ Proof.
   { eapply trace_move; [apply (read_saved a c lo l rc u Area t off "rsi" RSI b Other eq_refl BP Map)|reflexivity].
     change (contents s v off = b). now rewrite Slots. }
   intros z <-. eapply trace_move with (v:=last).
-  { eapply decoded_move with (i:=IMov S32 (SImm sz) RDX); [auto| |intros; discriminate|].
-    - assert (Fits : immediate_fits S32 sz = true).
-      { unfold immediate_fits. apply Bool.andb_true_iff. rewrite Z.leb_le,Z.ltb_lt.
-        change (-2147483648 <= sz < 4294967296). lia. }
-      clearbody sz. lazy -[immediate_fits]. now rewrite Fits.
-    - intro h. unfold last. cbn [Amd64Step.step source_value].
-      now rewrite (wrap_small S32 sz ltac:(change (0 <= sz < 2^32); lia)). }
+  { now apply size_move. }
   split.
   - split; [exact Map|]. split.
     + change (get_reg S64 RDI t = tls s). unfold t. rewrite get_set_reg_same by easy. apply wrap_small,get_reg_range.

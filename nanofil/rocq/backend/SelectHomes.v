@@ -309,6 +309,16 @@ Definition transfers f pl rc := skipn 5 (rentry_lines rc (entry_plan f pl)).
 Definition final_image f pl rc := match shim_regs f Original (shim f pl rc) with
   | Some rs => compute rc f (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc)
   | None => None end.
+
+(** The adapter appends the snapshot address and its [[lower]] to the
+    fixed arguments. Either word can arrive on the stack. We check
+    stack loads against that longer packet while reading the emitted
+    instructions from the original function. *)
+Definition private_body f := mkFunc (fn_name f) (fn_linkage f) (fn_ret f) (Abi.body_params f) (fn_blocks f).
+Definition body_image f pl rc := match shim_regs (private_body f) Original (shim f pl rc) with
+  | Some rs => compute rc (private_body f) (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc)
+  | None => None end.
+
 Definition origin_image f rc im :=
   let d := cx_base (rc_cx rc) - 8 in
   negb (rc_framed rc) || (String.eqb (cx_name (rc_cx rc)) (name_text (fn_name f)) &&
@@ -386,20 +396,20 @@ Proof.
     split; [lia|]. exists d. split; [exact Slot|exact (proj1 (saved_slot_spec _ _ _ _ T))].
 Qed.
 
-Theorem install_image {table} rt rc c f pl im w u rs pre roots root R src checked : call_function c = f -> initial w = call_machine c ->
+Theorem install_image {table} rt rc c f pl im w u rs pre roots root R src checked {body} : call_function c = body -> initial w = call_machine c ->
   0 <= depth rc -> placed_call table (CallBounds (depth rc + 8 + 16) roots) w ->
-  paired w root src (bindings f (call_arguments c)) ->
+  paired w root src (bindings body (call_arguments c)) ->
   delivers rt c checked root R ->
-  (forall i, In (LocStack i) (inputs f) -> let p := stack (call_machine c) + 8 + 8*i in
+  (forall i, In (LocStack i) (inputs body) -> let p := stack (call_machine c) + 8 + 8*i in
     0 <= i /\ p+8 <= size_modulus S64 /\ forall x, p <= x < p+8 -> ~ reserved (call_machine c) x) ->
   (forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
   free_homes rc (allocated_placement f pl rc) = true ->
-  compute rc f (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc) = Some im ->
+  compute rc body (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc) = Some im ->
   saved_image rc im = true -> origin_image f rc im = true ->
   (exists p, symbol_address rt (origin_label (cx_name (rc_cx rc)) "c"%string) = Some p /\ 0 <= p < size_modulus S64) ->
   parameters im (allocated_placement f pl rc) src (root_registers checked) = true ->
   before_setup rt c rs pre -> opened rc pre u ->
-  let st := seed rt c im (allocated_placement f pl rc) src (bindings f (call_arguments c)) in
+  let st := seed rt c im (allocated_placement f pl rc) src (bindings body (call_arguments c)) in
   installs rt rc c (fun v => origin_set rt f rc (call_machine c) v /\ frame rc (call_machine c) v /\
     homes (allocated_placement f pl rc) rc (call_machine c) st v /\
     (installed_bits R (allocated_placement f pl rc) (call_machine c) st v /\ agrees rt rc c im v)) (transfers f pl rc) u.

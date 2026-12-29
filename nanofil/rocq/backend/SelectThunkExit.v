@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode
   Amd64AuditEffect Amd64AuditDecodeProof Amd64File Located Gimso SelectRep SelectFile
-  SelectFragment SelectMoves SelectReturn SelectCall SelectPanic SelectJump.
+  SelectFragment SelectMoves SelectReturn SelectCall SelectPanic.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.

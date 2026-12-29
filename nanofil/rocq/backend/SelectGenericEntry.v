@@ -22,6 +22,27 @@ Definition saved u := pushed u (stack u - 8) (get_reg S64 RBX u).
 Definition compared u need h := set_flags h (binary_flags BCmp S64 (get_reg S64 RDX u) need) (saved u).
 Definition start short need := [ins "push" "q" [reg "rbx"];ins "cmp" "q" [imm need;reg "rdx"];ins0 "jb" [sym short]].
 
+Lemma compare_size {result : FileCall.exit_contract} u pc short dst need tail post :
+  0 <= need < 2147483648 -> label_pc code short = Some dst ->
+  (forall h, let v := set_flags h (binary_flags BCmp S64 (get_reg S64 RDX u) need) u in
+    if get_reg S64 RDX u <? need then post (Some (Named short)) l v
+    else fragment result a c ge lo post tail (S (S pc)) l v) ->
+  fragment result a c ge lo post (ins "cmp" "q" [imm need;reg "rdx"]::ins0 "jb" [sym short]::tail) pc l u.
+Proof.
+  intros Range Label Next.
+  assert (Fits : fits_signed S32 need = true) by (apply fits_signed_iff; change (-2147483648 <= need < 2147483648); lia).
+  assert (Decode : audit_decode (ins "cmp" "q" [imm need;reg "rdx"]) = Some (Ordinary (IBinary BCmp S64 (SImm need) RDX))).
+  { lazy -[fits_signed]. now rewrite Fits. }
+  eapply branch_test with (dst:=dst) (cc:=CondB) (effect:=binary_flags BCmp S64 (get_reg S64 RDX u) need);
+    [exact Label| | |reflexivity|reflexivity|exact Next].
+  - exists (Basic (Ordinary (IBinary BCmp S64 (SImm need) RDX))). split.
+    + lazy -[fits_signed]. now rewrite Fits.
+    + intros p z r E. rewrite file_attempted_basic in E. discriminate.
+  - intro h. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
+    rewrite (audit_decode_sound rt h _ _ _ Decode). cbn [audit_step Amd64Step.step source_value].
+    now rewrite (wrap_small S64 need ltac:(change (0 <= need < 2^64); lia)).
+Qed.
+
 Lemma size_test {result : FileCall.exit_contract} u pc short dst need tail post :
   0 <= need < 2147483648 -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> label_pc code short = Some dst ->
@@ -34,18 +55,7 @@ Proof.
   { eapply trace_move with (v:=saved u); [apply push with (r:=RBX); [reflexivity|lia|reflexivity|lia|exact Floor|fold s; lia|exact Map]|reflexivity]. }
   eapply prefix_trace with (lines:=[ins "push" "q" [reg "rbx"]])
     (tail:=ins "cmp" "q" [imm need;reg "rdx"]::ins0 "jb" [sym short]::tail); [exact Save|].
-  intros t <-. cbn [List.length]. rewrite Nat.add_1_r.
-  assert (Fits : fits_signed S32 need = true) by (apply fits_signed_iff; change (-2147483648 <= need < 2147483648); lia).
-  assert (Decode : audit_decode (ins "cmp" "q" [imm need;reg "rdx"]) = Some (Ordinary (IBinary BCmp S64 (SImm need) RDX))).
-  { lazy -[fits_signed]. now rewrite Fits. }
-  eapply branch_test with (dst:=dst) (cc:=CondB) (effect:=binary_flags BCmp S64 (get_reg S64 RDX u) need);
-    [exact Label| | |reflexivity|reflexivity|exact Next].
-  - exists (Basic (Ordinary (IBinary BCmp S64 (SImm need) RDX))). split.
-    + lazy -[fits_signed]. now rewrite Fits.
-    + intros p z r E. rewrite file_attempted_basic in E. discriminate.
-  - intro h. unfold file_step. cbn [ins local_call extra_decode helper_form is_ret].
-    rewrite (audit_decode_sound rt h _ _ _ Decode). cbn [audit_step Amd64Step.step source_value].
-    now rewrite (wrap_small S64 need ltac:(change (0 <= need < 2^64); lia)).
+  intros t <-. cbn [List.length]. rewrite Nat.add_1_r. eapply compare_size; [exact Range|exact Label|exact Next].
 Qed.
 
 Definition ready_bank u need h := set_reg S64 RBX (tls s) (compared u need h).

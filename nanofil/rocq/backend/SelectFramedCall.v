@@ -225,7 +225,7 @@ Theorem resume_void c inner lf cs m fuel rc resume parent before rest links f st
   program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists j, label_pc (output_lines os) (call_label c) = Some j) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> fn_ret f = RVoid ->
-  saved_continuation md os a inner lf cs m fuel rc (SelectImportLane.General (SelectResult.Plain None)) resume ->
+  saved_continuation md os a s (packet_bytes inner) lf cs m fuel rc (SelectImportLane.General (SelectResult.Plain None)) resume ->
   suspended md (call_machine c) cs parent before rest rc s s ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> backed c before ->
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before ->

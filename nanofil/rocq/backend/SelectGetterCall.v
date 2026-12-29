@@ -15,6 +15,31 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+(** Taking a function's address and calling it by name can both
+    require the same lookup. The [[getter]] returns that address in
+    two registers. We check the return jump separately at each use. *)
+Lemma local_pair {rt code} (a : addresses rt code) c ge lo result post l dst v n b :
+  symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) -> wrap S64 b = b ->
+  fragment result a c ge lo post [ins0 "ret" []] (S (S dst)) l (set_reg S64 RDX b (set_reg S64 RAX b v)) ->
+  fragment result a c ge lo post (getter_lines n) dst l v.
+Proof.
+  intros Symbol Small Ret. unfold getter_lines. split; [eexists; split; [reflexivity|intros; discriminate]|].
+  intro h.
+  assert (Lea : file_step a h dst (ins "lea" "q" [ORip (EmitObject.payload_of (function_object_symbol (name_text n)));reg "rax"]) v =
+    Some (Go (S dst),set_reg S64 RAX b v)).
+  { change (option_map (fun header => (Go (S dst),set_reg S64 RAX (header+16) v))
+      (symbol_address rt (function_object_symbol (name_text n))) = Some (Go (S dst),set_reg S64 RAX b v)).
+    rewrite Symbol. cbn [option_map]. now rewrite Z.sub_add. }
+  rewrite Lea. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
+  split; [eexists; split; [reflexivity|intros; discriminate]|]. intro h'.
+  set (y := set_reg S64 RDX b (set_reg S64 RAX b v)).
+  assert (Move : file_step a h' (S dst) (ins "mov" "q" [reg "rax";reg "rdx"]) (set_reg S64 RAX b v) =
+    Some (Go (S (S dst)),y)).
+  { change (Some (Go (S (S dst)),set_reg S64 RDX (get_reg S64 RAX (set_reg S64 RAX b v)) (set_reg S64 RAX b v)) = Some (Go (S (S dst)),y)).
+    rewrite get_set_reg_same by reflexivity. now rewrite Small. }
+  rewrite Move. exists l. split; [apply rt_refl|]. now left.
+Qed.
+
 Theorem getter_call_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
     w md K ro arrays n (remote : bool) :
   let code := output_lines outputs in let cut := cuts outputs md in let s := call_machine c in
@@ -112,26 +137,12 @@ Proof.
       as (b & f & Row & Header & Symbol & Global & _).
     assert (Small : wrap S64 b = b) by (apply wrap_small; change (0 <= b < 2^64); pose proof (proj1 Header); lia).
     eapply (getter_call a c ge lo hs cut rep result l pc _ dst u _ (or_introl eq_refl)
-      Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; lia) Map).
+      Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; unfold stack_slack; lia) Map).
     intros _ _. fold v. fold cut in Interior. rewrite Interior by lia.
     eapply (placed_continuation FileCall.owned result a hs c ge lo cut rep post (dst+3)%nat l
       (Exit _) (getter_lines n) dst l v); [apply rt_refl|exact Lines|reflexivity|intros; apply Interior; lia|].
-    unfold getter_lines. split; [eexists; split; [reflexivity|intros; discriminate]|].
-    intro h.
-    assert (Lea : file_step a h dst (ins "lea" "q" [ORip (EmitObject.payload_of (function_object_symbol (name_text n)));reg "rax"]) v =
-      Some (Go (S dst),set_reg S64 RAX b v)).
-    { change (option_map (fun header => (Go (S dst),set_reg S64 RAX (header+16) v))
-        (symbol_address rt (function_object_symbol (name_text n))) = Some (Go (S dst),set_reg S64 RAX b v)).
-      rewrite Symbol. cbn [option_map]. now rewrite Z.sub_add. }
-    rewrite Lea. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-    split; [eexists; split; [reflexivity|intros; discriminate]|].
-    intro h'.
+    eapply local_pair; [exact Symbol|exact Small|].
     set (y := set_reg S64 RDX b (set_reg S64 RAX b v)).
-    assert (Move : file_step a h' (S dst) (ins "mov" "q" [reg "rax";reg "rdx"]) (set_reg S64 RAX b v) =
-      Some (Go (S (S dst)),y)).
-    { change (Some (Go (S (S dst)),set_reg S64 RDX (get_reg S64 RAX (set_reg S64 RAX b v)) (set_reg S64 RAX b v)) = Some (Go (S (S dst)),y)).
-      rewrite get_set_reg_same by reflexivity. now rewrite Small. }
-    rewrite Move. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
     eapply (Ret b _ Global _ y K ro arrays).
     - eapply intact_prepare with (t:=v); [|reflexivity|reflexivity|].
       + constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split|unfold SelectAuxGetter.arrays_kept; repeat split].
@@ -150,7 +161,7 @@ Proof.
   set (d := LocalData (name_text n) (has_readonly flags) align items) in *.
   set (b := payload_base g). specialize (Ret _ _ Global).
   eapply (getter_call a c ge lo hs cut rep result l pc (local_getter d) dst u _ (or_introl eq_refl)
-    Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; lia) Map).
+    Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; unfold stack_slack; lia) Map).
   intros Arrive _. fold v in Arrive |- *. rewrite Interior by lia.
   assert (Case : miss v g \/ (word_at v (address g) <> 0 /\ word_at v (address g+8) <> 0)).
   { unfold miss. destruct (Z.eq_dec (word_at v (address g)) 0), (Z.eq_dec (word_at v (address g+8)) 0); tauto. }

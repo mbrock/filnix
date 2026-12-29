@@ -77,7 +77,7 @@ Theorem suspended_word w md rt c cs s v ls origin :
 Proof.
   intros Valid Plain Reads Ready Map Chain.
   induction Chain as [v|lf pd cs parent before u addr v ls pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [intros _ _ _ [|k] lf n; discriminate|].
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link]; [intros _ _ _ [|k] lf n; discriminate|].
   intros All Low Links k target n Member N Need. rewrite pushed_stack in Low by lia.
   remember (if rc_framed rc then frame_link rc parent :: ls else ls) as nodes eqn:Eq.
   destruct nodes as [|p tail]; inversion All as [|? ? ? ? Head Rest]; subst.

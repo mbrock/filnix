@@ -41,7 +41,8 @@ Proof.
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
   pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
-  destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r' z Resume _ _].
+  destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r' z Resume _ _|].
+  4: { destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _). discriminate. }
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.

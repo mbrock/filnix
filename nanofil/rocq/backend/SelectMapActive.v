@@ -145,6 +145,32 @@ Qed.
 (** A caller can pass a pointer after freeing its object. We read the
     [[lower]] that the caller sent because the collector may have
     replaced the object's address with a marker. *)
+Lemma body_values w md K ro s m f body xs st locals atp src :
+  fn_params body = Abi.body_params f ->
+  (if variadic_func f then body_sources f else SelectWire.direct_args md f) = src ->
+  SelectCall.packet_at body xs src s ->
+  Located.loaded (lo_place (layout_of md) f) (bindings body xs) st ->
+  incoming_roots w md K m ro s (mkLFrame f st locals None atp) ->
+  let env := Amd64AuditWorld.World s m ro (fun _ => CNone) in
+  paired env (fun low cap => exists lw, incoming env low = Some lw /\ home_lower w K m ro s lw cap)
+    src (bindings body xs).
+Proof.
+  intros Params Srcs Args Load Roots env n. specialize (Args env eq_refl n).
+  unfold incoming_roots in Roots. cbn [lf_fn] in Roots.
+  rewrite Srcs in Roots.
+  destruct (lookup n src) as [[k loc|addr low]|], (lookup n (bindings body xs)) as [[z|p|d]|];
+    try contradiction; try exact I; try solve [destruct k; exact Args].
+  destruct Args as [Addr (y & a & q & Param & Src & Val & Eq)]. split; [exact Addr|].
+  rewrite Params in Param.
+  destruct (Roots y Param) as (a' & low' & p' & lw & Src' & Read & Word & Root).
+  cbn [lf_fn lf_store] in Src',Read. rewrite Src in Src'. injection Src' as _ <-.
+  assert (Temp : In (y,P) (pm_temps (lo_place (layout_of md) f))).
+  { unfold layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps.
+    apply in_or_app. left. apply in_map_iff. now exists (P,y). }
+  specialize (Load y P _ Temp Val).
+  rewrite Load in Read. injection Read as <-. rewrite Eq. now exists lw.
+Qed.
+
 Lemma nested_values w md K ro s m f xs st locals atp : variadic_func f = false ->
   SelectCall.packet_at f xs (SelectWire.direct_args md f) s ->
   Located.loaded (lo_place (layout_of md) f) (bindings f xs) st ->
@@ -153,22 +179,12 @@ Lemma nested_values w md K ro s m f xs st locals atp : variadic_func f = false -
   paired env (fun low cap => exists lw, incoming env low = Some lw /\ home_lower w K m ro s lw cap)
     (SelectWire.direct_args md f) (bindings f xs).
 Proof.
-  intros Fixed Args Load Roots env n. specialize (Args env eq_refl n).
-  destruct (lookup n (SelectWire.direct_args md f)) as [[k loc|addr low]|], (lookup n (bindings f xs)) as [[z|p|d]|];
-    try contradiction; try exact I; try solve [destruct k; exact Args].
-  destruct Args as [Addr (y & a & q & Param & Src & Val & Eq)]. split; [exact Addr|].
-  destruct (Roots y Param) as (a' & low' & p' & lw & Src' & Read & Word & Root).
-  cbn [lf_fn lf_store] in Src',Read. rewrite Src in Src'. injection Src' as _ <-.
-  assert (Temp : In (y,P) (pm_temps (lo_place (layout_of md) f))).
-  { unfold layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps,Abi.body_params.
-    rewrite Fixed. apply in_or_app. left. apply in_map_iff. now exists (P,y). }
-  specialize (Load y P _ Temp Val).
-  rewrite Load in Read. injection Read as <-. rewrite Eq. now exists lw.
+  intro Fixed. apply body_values; [symmetry; now apply fixed_body_params|now rewrite Fixed].
 Qed.
 
 (** When the prologue finishes, the collector can read each slot in
     the new frame. A leaf that leaves the link alone adds no slots. *)
-Lemma install_map w md rt c inner cs ls f pl rc im v K ro src :
+Lemma install_map w md rt c inner cs ls f pl rc im v K ro src e :
   let base := call_machine c in let s := call_machine inner in let m := call_memory inner in
   let env := Amd64AuditWorld.World s m ro (fun _ => CNone) in
   validated md -> ready w md c -> origin_links w rt -> backed c s ->
@@ -177,7 +193,7 @@ Lemma install_map w md rt c inner cs ls f pl rc im v K ro src :
   mapped_slots w base K m s -> metadata_kept w s v -> mapped v = mapped s -> SelectEntry.untouched s v ->
   In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   frame rc s v -> exit_area rc s v -> stack s mod 16 = 8 -> SelectEntry.origin_set rt f rc s v ->
-  paired env (fun low cap => exists lw, incoming env low = Some lw /\ home_lower w K m ro s lw cap) src (bindings f (call_arguments inner)) ->
+  paired env (fun low cap => exists lw, incoming env low = Some lw /\ home_lower w K m ro s lw cap) src e ->
   SelectInstall.agrees rt rc inner im v -> SelectMapEntry.check_entry_slots rc pl im src = true -> mapped_slots w base K m v.
 Proof.
   intros base s m env Valid Ready Origins Back Links Init Chain Count Floor (Pages & Words & Arrays) Meta Map Safe Fn Plan Frame Area Align Origin Args Image Test.

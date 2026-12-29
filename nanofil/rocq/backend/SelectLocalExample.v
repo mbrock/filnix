@@ -56,10 +56,12 @@ Definition getter_output := Eval vm_compute in
 Example publication w : closed_safe w across_getter (output_lines getter_output).
 Proof.
   apply safe_all; [|vm_compute; reflexivity| |exists getter_output; vm_compute; easy].
-  { split; [|split; [reflexivity|]].
+  { split; [|split; [reflexivity|split]].
     - intros n ((f & b & d & args & [E|[E|[]]] & Block & Inst) & _); [injection E as <-|discriminate].
       destruct Block as [<-|[]]. repeat (destruct Inst as [Bad|Inst]; [discriminate|]). contradiction.
     - intros (_ & _ & _ & _ & f & b & src & [E|[E|[]]] & Block & Inst & _); [injection E as <-|discriminate].
+      destruct Block as [<-|[]]. repeat (destruct Inst as [Bad|Inst]; [discriminate|]). contradiction.
+    - intros n g (_ & _ & f & b & d & args & [E|[E|[]]] & Block & Inst); [injection E as <-|discriminate].
       destruct Block as [<-|[]]. repeat (destruct Inst as [Bad|Inst]; [discriminate|]). contradiction. }
   split; [intros g [E|[E|[]]]; [injection E as <-; reflexivity|discriminate]|]. split; [|vm_compute; reflexivity].
   intros g p r bs b i [E|[E|[]]]; [injection E as <-|discriminate].

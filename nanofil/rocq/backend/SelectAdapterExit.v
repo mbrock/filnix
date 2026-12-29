@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout EmitObject Regs Amd64Word Amd64Memor
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode
   Amd64AuditEffect Amd64AuditDecodeProof Amd64AllocatedHome Amd64StaticUsesLines Amd64File
   Located Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectCall
-  SelectPanic SelectThunkExit SelectInline Amd64Xmm SelectMixed.
+  SelectPanic SelectThunkExit SelectInline SelectRelease SelectReservation Amd64Xmm SelectMixed.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -75,9 +75,9 @@ Qed.
 Definition clear_half (r : ret_type) (shadow : bool) :=
   match r with RVoid => true | RClass P => false | _ => shadow end.
 
-Lemma exit_lines r res done : In r [RVoid; RClass W; RClass L; RClass P] ->
+Lemma exit_lines r res done n : In r [RVoid; RClass W; RClass L; RClass P] ->
   Abi.adapter_return r = Some res ->
-  tl (generic_entry_call res 0 done) =
+  tl (generic_entry_call res n done) = release n ++
     [ins "test" "b" [imm 1;reg "al"]; ins0 "jnz" [sym done];
      ins "mov" "q" [source_arg false (clear_half r false); mem (offset false 0) "rbx"];
      ins "mov" "q" [source_arg true (clear_half r true); mem (offset true 0) "rbx"];
@@ -97,53 +97,107 @@ Proof.
   unfold result_buffer,save_half. rewrite !bytes_set_bytes. now rewrite !read_write_at_apart by apply Away.
 Qed.
 
-Definition restored r v bx h :=
+(** Both adapters copy the result in the same way. Only the variadic
+    one has a stack packet and the two extra saves. A zero-byte packet
+    still has both saves, so we distinguish it from no packet. *)
+Definition packet_drop (extra : option Z) := match extra with Some n => n | None => 0 end.
+Definition save_size (extra : option Z) := match extra with Some _ => 16 | None => 0 end.
+Definition extra_pops (extra : option Z) := match extra with
+  | Some _ => [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]] | None => [] end.
+
+Definition extra_words (extra : option Z) before v p := match extra with
+  | None => True
+  | Some _ => read_at S64 (bytes v) p = get_reg S64 R13 before /\
+      read_at S64 (bytes v) (p+8) = get_reg S64 R12 before end.
+
+Definition extra_restored (extra : option Z) before p v := match extra with
+  | None => v
+  | Some _ => pop R12 (p+8) (get_reg S64 R12 before) (pop R13 p (get_reg S64 R13 before) v) end.
+
+Definition restored r v before extra h :=
   let u := set_reg S64 RDX 8 (result_buffer r (tested h v)) in
-  set_reg S64 RSP (stack v + 16) (pop RBX (stack v) bx u).
+  let p := stack v + save_size extra in
+  set_reg S64 RSP (p + 16) (pop RBX p (get_reg S64 RBX before) (extra_restored extra before (stack v) u)).
 
 (** The body has already popped its own return address. The adapter
-    now finds the caller's RBX at the stack pointer and the caller's
-    return address eight bytes above it. *)
-Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v bx last :
+    releases any stack arguments before testing the exception bit.
+    After copying the result it restores its registers in reverse order. *)
+Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v before last extra :
+  let start := stack v + packet_drop extra in let p := start + save_size extra in
   In r [RVoid; RClass W; RClass L; RClass P] -> Abi.adapter_return r = Some res ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
-  limit s - stack_slack <= stack v -> stack v + 8 <= stack s ->
-  accessible S64 (stack v) v = true -> accessible S64 (stack v + 8) v = true ->
-  read_at S64 (bytes v) (stack v) = bx -> (last < List.length code)%nat ->
-  read_at S64 (bytes v) (stack v + 8) = address_of a last ->
+  (packet_drop extra = 0 \/ packet_drop extra = 16) -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
+  (forall x, start <= x <= p+8 -> accessible S64 x v = true) -> extra_words extra before v start ->
+  read_at S64 (bytes v) p = get_reg S64 RBX before -> (last < List.length code)%nat ->
+  read_at S64 (bytes v) (p+8) = address_of a last ->
   fragment result a c ge lo
-    (fun dst next t => dst = Some (Resume last) /\ next = l /\ exists h, t = restored r v bx h)
-    (tl (generic_entry_call res 0 done) ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) pc l v.
+    (fun dst next t => dst = Some (Resume last) /\ next = l /\
+      exists g h, t = restored r (released (packet_drop extra) g v) before extra h)
+    (tl (generic_entry_call res (packet_drop extra) done) ++ extra_pops extra ++
+      [ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) pc l v.
 Proof.
-  intros Kind Res Space Back Base Clear Low High Map Map' BX Bound Addr.
-  rewrite (exit_lines r res done Kind Res). apply result_test; [now apply clear_bit|]. intro h.
-  set (t := tested h v). set (u := set_reg S64 RDX 8 (result_buffer r t)).
-  set (z := pop RBX (stack v) bx u).
-  assert (SP : stack z = stack v + 8).
-  { unfold z,pop,stack. rewrite get_set_reg_other,get_set_reg_same by easy.
-    apply wrap_small. pose proof (get_reg_range S64 RSP s). pose proof (get_reg_range S64 RSP v).
-    unfold stack in High. lia. }
-  eapply before_report; [apply save_result; [exact Space|exact Back|exact Base]|].
-  eapply before_report; [apply save_result; [exact Space|exact Back|exact Base]|].
+  intros start p Kind Res Space Back Base Clear Drop Low High Map Extra BX Bound Addr.
+  assert (Pos : 0 <= save_size extra) by (destruct extra; cbn; lia).
+  pose proof (get_reg_range S64 RSP s) as Max. pose proof (get_reg_range S64 RSP v) as Min.
+  fold (stack s) in Max. fold (stack v) in Min.
+  rewrite (exit_lines r res done _ Kind Res), <- app_assoc. apply release_step; [unfold stack_slack; lia|].
+  intro g. set (w := released (packet_drop extra) g v).
+  assert (SP : stack w = start) by (unfold w; rewrite released_stack,wrap_small by lia; reflexivity).
+  assert (Back' : backed c w) by (unfold backed,w; rewrite released_map; exact Back).
+  assert (Base' : get_reg S64 RBX w = tls s) by (unfold w; rewrite released_reg by discriminate; exact Base).
+  apply result_test; [apply clear_bit; unfold w; rewrite released_reg by discriminate; exact Clear|]. intro h.
+  set (t := tested h w). set (u := set_reg S64 RDX 8 (result_buffer r t)).
+  assert (Read : forall x, start <= x <= p+8 -> read_at S64 (bytes u) x = read_at S64 (bytes v) x).
+  { intros x Span. change (read_at S64 (bytes (result_buffer r t)) x = read_at S64 (bytes v) x).
+    rewrite buffer_stack by (try exact Space; try exact Back'; lia). unfold t,w,tested. now rewrite bytes_set_flags,released_bytes. }
+  assert (Maps : mapped u = mapped v) by (change (mapped w = mapped v); apply released_map).
+  eapply before_report; [apply save_result; [exact Space|exact Back'|exact Base']|].
+  eapply before_report; [apply save_result; [exact Space|exact Back'|exact Base']|].
   eapply before_report with (v:=u); [apply small_constant; [unfold two32; lia|reflexivity]|].
+  set (y := extra_restored extra before start u).
+  assert (Stack : stack u = start) by exact SP.
+  assert (Next : stack y = p).
+  { unfold y,p. destruct extra; [|cbn [extra_restored save_size]; lia].
+    unfold extra_restored,pop,stack. rewrite get_set_reg_other,get_set_reg_same by easy.
+    cbn [save_size] in *. rewrite wrap_small by lia. lia. }
+  enough (forall i, fragment result a c ge lo
+    (fun dst next t => dst = Some (Resume last) /\ next = l /\
+      exists g h, t = restored r (released (packet_drop extra) g v) before extra h)
+    [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] i l y) as Finish.
+  { unfold y in Finish. destruct extra; [|apply Finish]. cbn [extra_words] in Extra. destruct Extra as [R13val R12val].
+    cbn [save_size] in *. set (q := pop R13 start (get_reg S64 R13 before) u).
+    eapply before_report with (v:=q).
+    { unfold q. apply pop_word; [reflexivity|eauto|exact Stack|fold s; lia| |].
+      - unfold accessible. rewrite Maps. apply Map. lia.
+      - rewrite Read by lia. exact R13val. }
+    eapply before_report; [|apply Finish].
+    apply pop_word; [reflexivity|eauto| |fold s; lia| |].
+    - unfold q,pop,stack. rewrite get_set_reg_other,get_set_reg_same by easy. apply wrap_small. lia.
+    - change (accessible S64 (start+8) u = true). unfold accessible. rewrite Maps. apply Map. lia.
+    - change (read_at S64 (bytes u) (start+8) = get_reg S64 R12 before). rewrite Read by lia. exact R12val. }
+  intro i. assert (Y : bytes y = bytes u /\ mapped y = mapped v) by (unfold y; destruct extra; now split).
+  set (z := pop RBX p (get_reg S64 RBX before) y).
+  assert (After : stack z = p + 8).
+  { unfold z,pop,stack. rewrite get_set_reg_other,get_set_reg_same by easy. apply wrap_small. lia. }
   eapply before_report with (v:=z).
-  { unfold z. eapply pop_word; [reflexivity|eauto|reflexivity|fold s; lia|exact Map|].
-    change (read_at S64 (bytes (result_buffer r t)) (stack v) = bx).
-    rewrite buffer_stack by (try assumption; try exact Back; lia). exact BX. }
+  { unfold z. apply pop_word; [reflexivity|eauto|exact Next|fold s; lia| |].
+    - unfold accessible. rewrite (proj2 Y). apply Map. lia.
+    - rewrite (proj1 Y),Read by lia. exact BX. }
   eapply return_inside with (entry:=z) (next:=l); [exact Bound| | |reflexivity|fold s; lia|apply rt_refl|].
-  - unfold caller_pc. rewrite SP.
-    change (read_at S64 (bytes (result_buffer r t)) (stack v + 8) = address_of a last).
-    rewrite buffer_stack by (try assumption; try exact Back; lia). exact Addr.
-  - rewrite SP. exact Map'.
-  - split; [reflexivity|]. split; [reflexivity|]. exists h. rewrite SP.
-    replace (stack v + 8 + 8) with (stack v + 16) by lia. reflexivity.
+  - unfold caller_pc. rewrite After. change (read_at S64 (bytes y) (p+8) = address_of a last).
+    rewrite (proj1 Y),Read by lia. exact Addr.
+  - rewrite After. change (accessible S64 (p+8) y = true). unfold accessible. rewrite (proj2 Y). apply Map. lia.
+  - split; [reflexivity|]. split; [reflexivity|]. exists g,h. rewrite After.
+    replace (p + 8 + 8) with (p + 16) by lia. unfold restored. fold w. rewrite SP. reflexivity.
 Qed.
 
-Lemma restored_word r v bx h shadow :
-  read_at S64 (bytes (restored r v bx h)) (tls s + offset shadow 0) =
+Lemma restored_word r v before extra h shadow :
+  read_at S64 (bytes (restored r v before extra h)) (tls s + offset shadow 0) =
     result_half shadow (clear_half r shadow) v.
 Proof.
   unfold restored,pop. cbn [bytes set_reg].
+  replace (bytes (extra_restored extra before (stack v) (set_reg S64 RDX 8 (result_buffer r (tested h v)))))
+    with (bytes (result_buffer r (tested h v))) by (destruct extra; reflexivity).
   unfold result_buffer,save_half. rewrite !bytes_set_bytes. destruct shadow.
   - rewrite read_write_at_same. unfold result_half. destruct (clear_half r true);
       [reflexivity|apply wrap_small,get_reg_range].

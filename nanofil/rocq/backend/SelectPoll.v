@@ -29,9 +29,9 @@ Proof.
   eapply chain_cons; try eassumption.
   - apply IHChain. intros x Range. apply Keep. lia.
   - intros a Private i Range. rewrite Keep.
-    + now apply H9.
-    + destruct (H11 a Private). lia.
-  - intros x Range. rewrite Keep by lia. now apply H10.
+    + now apply H8.
+    + destruct (H10 a Private). lia.
+  - intros x Range. rewrite Keep by lia. now apply H9.
 Qed.
 
 Section Edge.

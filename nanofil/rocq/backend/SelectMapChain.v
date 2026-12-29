@@ -30,7 +30,7 @@ Theorem suspended_shape w md rt c cs s v ls floor :
 Proof.
   intros base h Valid Ready Honest Map Links Outer Meta Chain. unfold h. clear h.
   induction Chain as [v|lf pd cs parent before u addr v links pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link].
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link].
   - intros _ Low _. destruct (outer_shape _ _ _ (initial_shape _ _ _ Ready) Links Outer Meta) as [Shape Cover].
     split; [apply (lower_floor _ _ _ (stack base+8)); [lia|exact Shape]|exact Cover].
   - intros All Low Apart. rewrite pushed_stack in Low by lia.

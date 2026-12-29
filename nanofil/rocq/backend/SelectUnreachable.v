@@ -102,7 +102,8 @@ Proof.
   destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
   match type of Jump with context [PJump ?j] => destruct j end; try discriminate.
   apply andb_true_iff in Ok as [Has Link]. unfold matches in Match. rewrite Act in Match.
-  destruct Phase as [inner fr st cs fuel pc u Fr Load Seed _ _|l pc u Control [s State]|l pc u r z Resume _ _].
+  destruct Phase as [inner fr st cs fuel pc u Fr Load Seed _ _|l pc u Control [s State]|l pc u r z Resume _ _|].
+  4: { contradiction. }
   - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _).
   - destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & _).

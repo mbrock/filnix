@@ -13,10 +13,12 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma restored_bytes c r v bx h x : ~ cc (call_machine c) x ->
-  bytes (restored c r v bx h) x = bytes v x.
+Lemma restored_bytes c r v before extra h x : ~ cc (call_machine c) x ->
+  bytes (restored c r v before extra h) x = bytes v x.
 Proof.
-  unfold restored,pop,result_buffer,save_half,cc,cc_at. cbn [bytes set_reg set_bytes].
+  replace (bytes (restored c r v before extra h)) with (bytes (restored c r v before None h))
+    by (destruct extra; reflexivity).
+  unfold restored,extra_restored,pop,result_buffer,save_half,cc,cc_at. cbn [bytes set_reg set_bytes].
   intro Away. unfold write_at. rewrite write_bytes_outside; [apply write_bytes_outside|];
     change (Z.of_nat (size_bytes S64)) with 8; change (offset true 0) with 384;
     change (offset false 0) with 128; lia.
@@ -51,23 +53,22 @@ Context (Floor : limit outer - stack_slack <= stack v)
   (Regs : forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) entry).
 
 Lemma adapter_saved : backed c v ->
-  get_reg S64 RBX v = tls outer /\ accessible S64 (stack v) v = true /\
-  accessible S64 (stack v+8) v = true /\ read_at S64 (bytes v) (stack v) = get_reg S64 RBX before /\
+  get_reg S64 RBX v = tls outer /\ (forall x, stack v <= x <= stack v+8 -> accessible S64 x v = true) /\
+  read_at S64 (bytes v) (stack v) = get_reg S64 RBX before /\
   read_at S64 (bytes v) (stack v+8) = read_at S64 (bytes entry) (stack entry+16).
 Proof.
   intro Back. destruct adapter_stack as (Start & Gap & High & Same).
   destruct Link as ((Tail & _) & _ & BX & Saved).
   destruct (chain_bounds _ _ _ _ _ _ Tail) as (_ & _ & TLS).
   split; [exact (eq_trans (Regs HRbx ltac:(cbn; auto)) (eq_trans BX TLS))|].
-  split; [apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold outer; lia|].
-  split; [apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold outer; lia|]. split.
+  split; [intros; apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold outer; lia|]. split.
   - rewrite <- Saved, <- Start. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
   - replace (stack entry+16) with (stack v+8) by lia. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
 Qed.
 
 Lemma adapter_body pl r h :
   let sy := Abi.module_symbols md in let f := lf_fn lf in let pm := function_placement sy f in
-  let t := restored c r v (get_reg S64 RBX before) h in
+  let t := restored c r v before None h in
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some caller ->
   body pm caller parent (lf_store lf) before -> get_reg S64 RBP v = get_reg S64 RBP entry ->
   top_link entry v = top_link entry entry ->
@@ -90,6 +91,6 @@ Proof.
     destruct Frame as (Base & Stack & _). destruct Suspended as (_ & _ & _ & _ & _ & _ & _ & Saved & _).
     change (get_reg S64 RBP entry = get_reg S64 RBP before) in Saved.
     rewrite Saved,Base. change (stack t = at_slot parent (depth caller)). rewrite <- Stack.
-    unfold t,restored,stack at 1. rewrite get_set_reg_same by easy. rewrite Gap. apply wrap_small,get_reg_range.
+    unfold t,restored,stack at 1. rewrite get_set_reg_same by easy. cbn [save_size]. rewrite Z.add_0_r,Gap. apply wrap_small,get_reg_range.
 Qed.
 End Resume.

@@ -71,21 +71,23 @@ Proof.
     as (Start & Gap & High & _).
   assert (Floor : limit outer - stack_slack <= stack v) by lia.
   destruct (adapter_saved w md c Ready lf pd cs s u links parent before ls caller Chain Link Frame Apart v SP Bytes Floor Regs BackV)
-    as (BX & M1 & M2 & Save & Addr).
+    as (BX & PagesV & Save & Addr).
   unfold adapter_window in Window.
   remember (Abi.generic_result (SelectResult.result_binding caller dest)) as pair eqn:Pair. destruct pair as [need cells].
   destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & _ & _ & Bound & Address & BodyAt & TailAt & Interior & Rest & Exit).
   rewrite Address in Addr.
-  pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done resume v _ last
-    Kind Res Space BackV BX Clear Floor ltac:(lia) M1 M2 Save Bound Addr) as Run.
+  pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done resume v before last None
+    Kind Res Space BackV BX Clear (or_introl eq_refl) Floor) as Run.
+  cbn [packet_drop save_size] in Run. rewrite !Z.add_0_r in Run.
+  specialize (Run ltac:(lia) PagesV I Save Bound Addr).
   set (lines := tl (generic_entry_call res 0 done) ++ [ins "pop" "q" [reg "rbx"];ins0 "ret" []]) in *.
   assert (Nonempty : lines <> []) by (unfold lines; intro E; apply app_eq_nil in E as [_ E]; discriminate).
   replace (cut resume) with (match lines with [] => cut resume | _ => false end)
     by (destruct lines; [reflexivity|symmetry; apply Interior; cbn [List.length]; lia]).
   refine (placed_continuation FileCall.owned result a hs c ge lo cut
     (rep os md (inv w md os a ge)) _ (resume + List.length lines)%nat l _ lines resume l v (rt_refl _ _ _) BodyAt eq_refl ltac:(intros; apply Interior; lia) Run).
-  intros dst next t i _ (-> & -> & h & ->) Dst. change (i = last) in Dst. subst i.
-  set (z := restored c (fn_ret f) v (get_reg S64 RBX before) h).
+  intros dst next t i _ (-> & -> & g & h & ->) Dst. change (i = last) in Dst. subst i.
+  set (z := restored c (fn_ret f) v before None h).
   pose proof (adapter_body w md c Ready lf pd cs s u links parent before ls caller Chain Link Frame Apart v SP Bytes Floor Regs pl (fn_ret f) h Plan Ctx Body BP Top) as Fresh.
   pose proof (body_frame _ _ _ _ _ Fresh) as Before.
   pose proof (proj1 Link) as Susp. pose proof Susp as (Tail & _ & _ & _ & _ & TLS & Head & _).
@@ -99,7 +101,7 @@ Proof.
   { intros y Y. apply Agree; [lia|]. intro In. exact (proj2 (proj2 Space y In) ltac:(fold outer; lia)). }
   assert (Current : active_frame w md os a c parent (mkLConfig (with_store lf (refresh (lf_store lf) z)) cs m fuel) z).
   { refine (restore_frame w md os a c s parent before lf cs m fuel caller pl ls u z _ pd links _ Chain _ _ Susp
-      eq_refl eq_refl eq_refl Plan Ctx Framed NZ Back BackV Stack Old _).
+      (Z.le_refl _) eq_refl (fun _ _ => eq_refl) Plan Ctx Framed NZ Back BackV Stack Old _).
     - exact (inline_links _ _ _ _ _ _ Ready Child Private Low Agree).
     - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Agree; [lia|unfold cc,cc_at; lia].
     - exists pl,caller. exact (conj Plan (conj Ctx Fresh)). }

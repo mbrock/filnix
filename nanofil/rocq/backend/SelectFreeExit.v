@@ -20,15 +20,17 @@ Proof. vm_compute. reflexivity. Qed.
 (** An indirect call records the frame chain after pushing its return
     address. The helper receives the state before that push, so its
     stack can start one word higher than the recorded stack. *)
-Lemma free_callers w c s u v K m m' ptr : tls u = tls (call_machine c) ->
+Lemma helper_callers w c s u v K K' m m' name : tls u = tls (call_machine c) ->
   stack u <= stack s + 8 -> top_link u u = top_link s s ->
-  callers_linked w (call_machine c) s u -> frame_storage w c implementation u v -> metadata_kept w u v ->
-  free_res (WPtr ptr) m = Some (ok,m') ->
+  callers_linked w (call_machine c) s u -> frame_storage w c name u v -> metadata_kept w u v ->
+  hole_at w name u = None ->
+  (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    K' b /\ exists next, object_region b (m_regions m') = Some next) ->
   stack u <= stack (call_machine c)+8 -> let h := top_link u u in
   SelectMap.slot_words w K m u h (word_at u (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m u h (word_at u (h+8)) ->
-  callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m' v h (word_at v (h+8)).
+  callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K' m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K' m' v h (word_at v (h+8)).
 Proof.
-  intros TLS Step Head Old Storage Meta Free Low head [Words Rows]. unfold callers_linked in *.
+  intros TLS Step Head Old Storage Meta Hole More Low head [Words Rows]. unfold callers_linked in *.
   rewrite <- Head in Old |- *. fold head in Old |- *.
   unfold frame_storage in Storage. rewrite <- TLS in Storage. destruct Storage as [Storage Arrays].
   rewrite SelectAuxRow.mapped_rows in Rows |- *.
@@ -36,7 +38,7 @@ Proof.
     word_at v p = word_at u p /\ word_at v (p+8) = word_at u (p+8)).
   { intros p o Path. pose proof (proj1 (Old _ _ Path)) as Above.
     destruct (Storage _ _ _ Path ltac:(lia)) as [[A _] [B _]]. split; [exact A|].
-    rewrite no_hole in B. assert (Miss : None <> Some (head+8)) by (intro Bad; discriminate Bad).
+    rewrite Hole in B. assert (Miss : None <> Some (head+8)) by (intro Bad; discriminate Bad).
     exact (proj1 (B (or_intror Miss))). }
   assert (Lift : forall p o, frame_chain v head (word_at v (head+8)) p o ->
     frame_chain u head (word_at u (head+8)) p o).
@@ -52,9 +54,7 @@ Proof.
   - intros i I. unfold ordinary in I. rewrite Eq,(proj1 (Counts 16 ltac:(auto))),
       (proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))) in I.
     rewrite (proj1 (proj2 (proj2 (Storage _ _ _ Prior ltac:(lia))) Listed i I)).
-    eapply SelectMapKeep.classified_more; [exact Meta| |exact (Words _ _ Prior i I)].
-    intros b obj Keep Found. split; [exact Keep|].
-    destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
+    eapply SelectMapKeep.classified_more; [exact Meta|exact More|exact (Words _ _ Prior i I)].
   - destruct (Rows _ _ Prior) as [Bound Slots]. unfold SelectAuxRow.array_row,aux_index.
     rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))).
     split; [exact Bound|]. intros i I. pose proof (Slots i I) as Slot.
@@ -63,9 +63,23 @@ Proof.
       - exists i. split; [exact I|]. split; [eapply SelectAuxKeep.lower_floor; [exact Low|exact (proj1 Slot)]|exact Q].
       - rewrite TLS. exact (proj1 (proj1 (proj2 Slot) q Q)). }
     split; [exact Good|]. split; [exact Safe|]. cbn zeta. intros NZ j J.
-    eapply SelectMapKeep.classified_more; [intros; now split| |exact (Items NZ j J)].
-    intros b obj Keep Found. split; [exact Keep|].
-    destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
+    eapply SelectMapKeep.classified_more; [intros; now split|exact More|exact (Items NZ j J)].
+Qed.
+
+(** Free keeps a region for each object. The argument promotion
+    helper uses the same proof when it adds a new region. *)
+Lemma free_callers w c s u v K m m' ptr : tls u = tls (call_machine c) ->
+  stack u <= stack s + 8 -> top_link u u = top_link s s ->
+  callers_linked w (call_machine c) s u -> frame_storage w c implementation u v -> metadata_kept w u v ->
+  free_res (WPtr ptr) m = Some (ok,m') ->
+  stack u <= stack (call_machine c)+8 -> let h := top_link u u in
+  SelectMap.slot_words w K m u h (word_at u (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m u h (word_at u (h+8)) ->
+  callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m' v h (word_at v (h+8)).
+Proof.
+  intros TLS Step Head Old Storage Meta Free.
+  refine (helper_callers w c s u v K K m m' _ TLS Step Head Old Storage Meta (no_hole w u) _).
+  intros b obj Keep Found. split; [exact Keep|].
+  destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
 Qed.
 
 Theorem free_exit {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before

@@ -33,7 +33,7 @@ Lemma keep_callers md rt outer cs s u ls v : chain md outer cs s u ls ->
   (forall p, stack s <= p < stack outer + 8 -> bytes v p = bytes u p) -> Forall2 (caller md rt v) cs ls.
 Proof.
   intro Chain. induction Chain as [u|lf pd cs parent before t addr u ls pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [constructor|].
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link]; [constructor|].
   intros All Same. rewrite pushed_stack in Same by lia.
   remember (if rc_framed rc then frame_link rc parent :: ls else ls) as nodes eqn:Eq in All.
   destruct nodes as [|p tail]; inversion All as [|? ? ? ? Head Rest]; subst.

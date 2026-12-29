@@ -28,7 +28,7 @@ Lemma projected_words w md base cs s v ls K m ro : chain md base cs s v ls ->
   stack s + 8 <= x <= stack base /\ home_lower w K m ro v (word_at v x) cap.
 Proof.
   intro Chain. induction Chain as [v|lf pd cs parent before u addr v ls pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link].
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link].
   - intros _ x cap ([|k] & fr & next & p & plan & ctx & n & q & d & Bad & _); discriminate.
   - intros All x cap Slot. rewrite pushed_stack by lia.
     assert (Size : forall cs s ls, chain md base cs s v ls -> (length ls <= length cs)%nat).

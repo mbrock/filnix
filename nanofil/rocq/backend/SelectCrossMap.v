@@ -29,7 +29,7 @@ Lemma suspended_rows w md rt c cs entry v ls : let base := call_machine c in
 Proof.
   intros base Ready Origins Meta Chain.
   induction Chain as [v|lf pd cs parent before u addr v links pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link].
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link].
   - intros. constructor.
   - intros All Low. rewrite pushed_stack in Low by lia.
     remember (if rc_framed rc then frame_link rc parent :: links else links) as nodes eqn:Eq.

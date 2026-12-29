@@ -32,7 +32,7 @@ Lemma higher_chain md outer cs s u ls v : chain md outer cs s u ls ->
   (forall p, stack s <= p -> bytes v p = bytes u p) -> chain md outer cs s v ls.
 Proof.
   intro Chain. induction Chain as [u|lf pd cs parent before t addr u ls pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [constructor|].
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link]; [constructor|].
   rewrite pushed_stack by lia. intro Same. eapply chain_cons; try eassumption.
   - apply IH. intros. apply Same. lia.
   - intros p Word i I. specialize (Keep p Word i I). specialize (Bounds p Word). rewrite Same by lia. exact Keep.
@@ -190,16 +190,16 @@ Definition channel_window lf cs caller ch pop resume :=
 
 Definition result_window lf cs caller d := channel_window lf cs caller (channel d).
 
-Definition saved_continuation inner lf cs m fuel caller d resume :=
-  let sy := Abi.module_symbols md in let s := call_machine inner in
+Definition saved_continuation s outgoing lf cs m fuel caller d resume :=
+  let sy := Abi.module_symbols md in
   let pm := lo_place lo (lf_fn lf) in
   local_objects (lf_fn lf) = [] /\
-  resume_suffix resume /\ channel_window lf cs caller (channels_of d) (packet_bytes inner) resume /\
+  resume_suffix resume /\ channel_window lf cs caller (channels_of d) outgoing resume /\
   (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) /\
   (forall name pred, lf_at lf <> Enter name pred) /\
   resume < List.length (output_lines outputs) /\ caller_pc s = address_of a resume /\
-  (0 <= packet_bytes inner <= stack_slack - 16)%Z /\
-  (stack s + 8 + packet_bytes inner = get_reg S64 RBP s - depth caller)%Z /\
+  (0 <= outgoing <= stack_slack - 16)%Z /\
+  (stack s + 8 + outgoing = get_reg S64 RBP s - depth caller)%Z /\
   exists pl, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
   match d with
   | Lane p n => temp_is_w caller n = false /\ In (n,lane_class p) (pm_temps pm) /\
@@ -266,6 +266,22 @@ Definition adapter_case c s f lf pd rest (prior : machine -> Prop) :=
     lf_doomed lf = None /\ lf_locals lf = [] /\ local_objects (lf_fn lf) = [] /\ (forall name pred, lf_at lf <> Enter name pred) /\
     forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
 
+(** The caller passes every argument to the thunk. Only the fixed
+    arguments and the snapshot pointer reach the private body, so
+    its packet size cannot tell the caller how much to release. *)
+Definition thunk_case c s f lf pd rest (prior : machine -> Prop) :=
+  exists inner caller d resume parent before ls entry mid outgoing alloc pop,
+    s = call_machine inner /\ borrowed c inner /\
+    (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
+    pd = mkPending (SelectResult.result_binding caller d) None /\ fn_ret f = SelectResult.result_type caller d /\
+    variadic_func f = true /\
+    (forall m fuel, saved_continuation entry outgoing lf rest m fuel caller (General d) resume) /\
+    thunk_link md (call_machine c) rest parent before ls caller entry mid s outgoing alloc pop /\
+    thunk_window md outputs a caller d f mid s pop /\
+    rc_framed caller = true /\ frame_link caller parent <> 0%Z /\
+    backed c before /\ lf_doomed lf = None /\ lf_locals lf = [] /\
+    forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
+
 (** The callee saves the caller's entry machine and the state just
     before the call. Its return restores this particular frame, so
     the caller can in turn use its own saved return address. *)
@@ -276,14 +292,36 @@ Fixpoint returns_to c s f cs := match cs with
       (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
       pd = mkPending (binding_of caller d) None /\
       (fn_ret f = type_of caller d \/ (fn_ret f = RClass L /\ type_of caller d = RClass W)) /\
-      (forall m fuel, saved_continuation inner lf rest m fuel caller d resume) /\
+      (forall m fuel, saved_continuation (call_machine inner) (packet_bytes inner) lf rest m fuel caller d resume) /\
       exists parent before ls,
         suspended md (call_machine c) rest parent before ls caller s s /\
         rc_framed caller = true /\ frame_link caller parent <> 0%Z /\
         backed c before /\ lf_doomed lf = None /\ lf_locals lf = [] /\
         forall m fuel, frame_at (returns_to c parent (lf_fn lf) rest) c parent (mkLConfig lf rest m fuel) before)
     \/ adapter_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
+    \/ thunk_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
   end.
+
+(** Each nested entry borrows stack space from the same outer call.
+    Its first return address belongs to this file even when the
+    caller reaches it through a thunk and an adapter. *)
+Lemma nested_address c s f cs : returns_to c s f cs -> cs <> [] ->
+  exists inner pc, s = call_machine inner /\ borrowed c inner /\
+    pc < List.length (output_lines outputs) /\ caller_pc s = address_of a pc.
+Proof.
+  destruct cs as [|[lf pd] rest]; [contradiction|]. intros [Direct|[Adapter|Thunk]] _.
+  - destruct Direct as (inner & caller & d & pc & -> & Loan & _ & _ & _ & Saved & _).
+    destruct (Saved (call_memory c) 0%Z) as (_ & _ & _ & _ & _ & Bound & PC & _).
+    exists inner,pc. auto.
+  - destruct Adapter as (inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & Window & _).
+    unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
+    destruct Window as (res & done & ok & exc & finish & last & _ & _ & _ & Bound & PC & _).
+    exists inner,pc. auto.
+  - destruct Thunk as (inner & caller & d & resume & parent & before & ls & entry & mid & outgoing & alloc & pop &
+      Eq & Loan & _ & _ & _ & _ & _ & _ & Window & _).
+    destruct Window as (res & srcs & done & out & ok & exc & pc & last & exit & _ & _ & _ & _ & Bound & PC & _).
+    exists inner,pc. auto.
+Qed.
 
 Definition active_frame c s l u := frame_at (returns_to c s (lf_fn (lc_frame l)) (lc_callers l)) c s l u.
 
@@ -370,6 +408,30 @@ Definition spill_pending c l rc d pop u :=
     forall h, let t := released pop h u in get_reg S64 RAX t = 0%Z /\ frame rc s t /\ slot_ok rc s t e /\
       forall g, active_frame c s l (SelectResult.install_slot s e g t).
 
+(** A variadic function receives one pointer that the caller did
+    not write in the source program. The adapter adds a pointer to
+    the [[snapshot]] after the last named argument. *)
+Definition promoted_entry c inner f first st cs fuel pc u :=
+  let body := SelectHomes.private_body f in
+  let xs := call_arguments inner in let s := call_machine inner in
+  let src := SelectRetained.body_sources f in let e := bindings body xs in
+  call_function inner = body /\ variadic_func f = true /\ cs <> [] /\ (fuel < 0)%Z /\
+  (exists bs, fn_blocks f = first::bs) /\ local_objects f = [] /\
+  Forall2 (fun p x => word_at_class (fst p) x = Some x) (Abi.body_params f) xs /\
+  loaded (lo_place lo f) e st /\ packet_at body xs src s /\ borrowed c inner /\
+  (exists ls, chain md (call_machine c) cs s s ls /\ Forall2 (SelectSuspended.caller md rt s) cs ls) /\
+  callers_linked w (call_machine c) s s /\ returns_to c s f cs /\
+  (limit s - stack_slack + 8 <= stack s)%Z /\ (stack s mod 16 = 8)%Z /\
+  (forall i, In (LocStack i) (inputs body) -> (0 <= i)%Z) /\
+  exists x im, In x (items md) /\ fn x = f /\ pc = start outputs x /\
+    (depth (context x) + 8 <= stack s)%Z /\
+    SelectHomes.body_image f (lowered x) (context x) = Some im /\
+    st = SelectHomes.seed rt inner im (lo_place lo f) src e /\
+    ((action x = Entry /\ u = s) \/
+     (action x = PrivateEntry /\ exists rs,
+       SelectInstall.shim_regs body SelectInstall.Original (shim f (lowered x) (context x)) = Some rs /\
+       SelectInstall.before_setup rt inner rs u)).
+
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving inner fr st cs fuel pc u : call_frame (call_function inner) (call_arguments inner) = Some fr ->
     loaded (lo_place lo (call_function inner)) (fr_env fr) st ->
@@ -401,7 +463,9 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
         forall g, exists v, moves a c lo l (extracted p g t) (rstore_key rc "rax" (KTmp n)) v /\
           backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v
       end) ->
-    (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> phase c l pc u.
+    (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> phase c l pc u
+| promoted inner f first st cs fuel pc u : promoted_entry c inner f first st cs fuel pc u ->
+    phase c (entry_state f st first cs (call_memory inner) fuel) pc u.
 
 Definition program_ok := validated md /\ plain_module md /\ no_dropped_reads md /\ program_environment md ge.
 
@@ -665,7 +729,8 @@ Lemma restore_frame c s parent before lf cs m fuel rc pl ls u v st pd links entr
   chain md (call_machine c) ((lf,pd)::cs) s u links ->
   callers_linked w (call_machine c) s v -> SelectRuntime.word_at v (tls s) = limit s ->
   suspended md (call_machine c) cs parent before ls rc entry s ->
-  stack entry = stack s -> tls entry = tls s -> bytes entry = bytes s ->
+  (stack s <= stack entry)%Z -> top_link parent s = top_link parent entry ->
+  (forall p, (stack before <= p < stack (call_machine c) + 8)%Z -> bytes s p = bytes entry p) ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0%Z ->
@@ -675,17 +740,18 @@ Lemma restore_frame c s parent before lf cs m fuel rc pl ls u v st pd links entr
   active md parent (mkLConfig (with_store lf st) cs m fuel) v ->
   active_frame c parent (mkLConfig (with_store lf st) cs m fuel) v.
 Proof.
-  intros Chain Child Limit (Tail & Keep & Low & Snapshot & Bounds & TLS & Top & _) SP Th Mem Plan Ctx Framed NZ
+  intros Chain Child Limit (Tail & Keep & Low & Snapshot & Bounds & _ & OldTop & _) SP Head Mem Plan Ctx Framed NZ
     Map Back Same [(p & r & P & R & Body) Area Slots [rest [Older Callers]] Old Cont Align _ Origin] Active.
-  rewrite SP in Low. rewrite Th in TLS. rewrite Mem in Snapshot. unfold top_link in Top. rewrite Mem in Top.
+  pose proof (eq_trans Head OldTop) as Top.
   pose proof Active as (p' & r' & P' & R' & Body').
   cbn [lc_frame lc_callers lf_fn with_store] in *. rewrite Plan in P,P'. injection P as <-. injection P' as <-.
   rewrite Ctx in R,R'. injection R as <-. injection R' as <-.
   destruct (chain_bounds _ _ _ _ _ _ Tail) as (Hi & Lim & Thread).
-  destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim' & _).
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim' & Thread').
+  assert (TLS : tls s = tls parent) by congruence.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
   assert (Bytes : forall x, (stack before <= x < stack (call_machine c) + 8)%Z -> bytes v x = bytes before x).
-  { intros x X. rewrite Same by lia. rewrite (suspended_stack _ _ _ _ _ _ _ _ Chain x ltac:(lia)). now apply Snapshot. }
+  { intros x X. rewrite Same by lia. rewrite (suspended_stack _ _ _ _ _ _ _ _ Chain x ltac:(lia)),Mem by lia. now apply Snapshot. }
   constructor; try assumption.
   - intros pl0 rc0 A B. exact (proj1 (frame_mapping c parent before v rc0 Map Back Hi Lim Thread (Area _ _ A B))).
   - intros pl0 rc0 n k d f pm A B Member Home. eapply (proj2 (frame_mapping c parent before v rc0 Map Back Hi Lim Thread (Area _ _ A B))).
@@ -716,7 +782,7 @@ Lemma restore_parent c s parent before lf cs m fuel rc pl ls u v st pd links :
   active_frame c parent (mkLConfig (with_store lf st) cs m fuel) v.
 Proof.
   intros Ready Chain Child Limit Apart Susp Plan Ctx Framed NZ Map Back Private Same.
-  refine (restore_frame _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Chain _ _ Susp eq_refl eq_refl eq_refl Plan Ctx Framed NZ Map Back _).
+  refine (restore_frame _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Chain _ _ Susp (Z.le_refl _) eq_refl (fun _ _ => eq_refl) Plan Ctx Framed NZ Map Back _).
   - eapply keep_links; [exact Ready|exact Child|exact Private|]. intros; now apply Same.
   - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
   - intros. apply Same. lia.
@@ -865,7 +931,7 @@ Theorem nested_return (LocalExit : SelectCall.local_exit result) c inner pc u re
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
   return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation inner lf cs m fuel caller (General (SelectResult.Plain d)) resume ->
+  saved_continuation (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Plain d)) resume ->
   frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent before rest, suspended md (call_machine c) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
@@ -984,7 +1050,7 @@ Theorem nested_pair (LocalExit : SelectCall.local_exit result) c inner pc u resu
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
   return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation inner lf cs m fuel caller (General (SelectResult.Pair d)) resume ->
+  saved_continuation (call_machine inner) (packet_bytes inner) lf cs m fuel caller (General (SelectResult.Pair d)) resume ->
   frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent before rest, suspended md (call_machine c) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
@@ -1101,10 +1167,14 @@ Proof.
   apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl].
 Qed.
 
-(** The caller tests the exception flag and copies any integer result
-    from RDX. Neither operation changes the caller's stack slots. *)
+(** The caller can test the exception flag or copy a result without
+    changing its stack slots. At a nested entry, we also check that
+    the shim preserves the incoming [[lower]] of every pointer. *)
 Lemma register_roots c l u v : SelectRuntime.ready w md c -> SelectRetained.resident w md c l u ->
-  (forall b, lf_at (lc_frame l) = Enter b None -> lc_callers l = []) ->
+  (forall b, lf_at (lc_frame l) = Enter b None -> lc_callers l = [] \/
+    forall K ro, SelectRuntime.metadata_kept w u v ->
+      SelectRetained.incoming_roots w md K (lc_mem l) ro u (lc_frame l) ->
+      SelectRetained.incoming_roots w md K (lc_mem l) ro v (lc_frame l)) ->
   bytes v = bytes u -> mapped v = mapped u -> get_reg S64 RBP v = get_reg S64 RBP u ->
   SelectRetained.resident w md c l v.
 Proof.
@@ -1124,7 +1194,8 @@ Proof.
   unfold SelectRetained.active_demands,SelectRetained.caller_demands,SelectRetained.suspended_demands in *.
   rewrite BP. unfold top_link,SelectRuntime.word_at in *. rewrite Bytes.
   destruct (lf_at _) as [|b [p|]|]; split; try assumption; try now apply Move.
-  all: try solve [rewrite (Outside b eq_refl) in Current |- *; exact Current].
+  all: try solve [destruct (Outside b eq_refl) as [Empty|Keep];
+    [rewrite Empty in Current |- *; exact Current|destruct (lc_callers l); [exact Current|now apply Keep]]].
   all: destruct Parents as (ls & All & Tail); exists ls; split; [now apply Wait|].
   all: try exact (Links _ _ _ Tail); intros; apply Links; eauto.
 Qed.

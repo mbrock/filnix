@@ -139,7 +139,7 @@ Theorem nested_lane hs (LocalExit : SelectCall.local_exit result) c inner pc u r
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
   SelectRuntime.origin_links w rt -> SelectMapLocal.return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation md os a inner lf cs m fuel caller (Lane p d) resume -> frame_ready (mkLConfig lf cs m fuel) ->
+  saved_continuation md os a (call_machine inner) (packet_bytes inner) lf cs m fuel caller (Lane p d) resume -> frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent before rest, suspended md (call_machine c) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0 /\ backed c before /\
     active_frame w md os a c parent (mkLConfig lf cs m fuel) before) ->

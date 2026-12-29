@@ -66,7 +66,8 @@ Proof.
   specialize (Load Args).
   assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->
     SelectRetained.incoming_roots w md K m ro entry (lc_frame next)).
-  { intros K ro Active Meta n Param. change (In (P,n) (fn_params g)) in Param.
+  { intros K ro Active Meta. unfold SelectRetained.incoming_roots. cbn [next entry_state lc_frame lf_fn].
+    rewrite (SelectRetained.fixed_body_params g Fixed), Fixed. intros n Param.
     assert (Temp : In (n,P) (pm_temps (lo_place lo g))).
     { unfold lo,layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps,Abi.body_params. rewrite Fixed.
       apply in_or_app. left. apply in_map_iff. now exists (P,n). }

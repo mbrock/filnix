@@ -193,7 +193,7 @@ Lemma suspended_stack md outer lf pd cs entry u links :
   forall p, stack entry + 8 <= p < stack outer + 8 -> bytes u p = bytes entry p.
 Proof.
   intro Chain. inversion Chain as [|? ? ? parent before v addr ? rest p r
-    sy' f' Tail Lower Context State Bounds High TLS Limit Link Base Regs Intact Args Slots Safe]; subst.
+    sy' f' Tail Lower Context State Bounds High TLS Limit Link Regs Intact Args Slots Safe]; subst.
   rewrite pushed_stack by lia. intros x X. apply Args. lia.
 Qed.
 
@@ -231,7 +231,7 @@ Proof.
     split; [exact Top|]. split; [exact BP|]. intros r CS. specialize (Regs r CS). destruct r; exact Regs.
   - eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia; try solve [intros; reflexivity].
     + unfold limit at 1. rewrite pushed_tls, TLS, <- Limit. apply read_at_agree. intros i Hi. change (0 <= i < 8) in Hi. apply Same. lia.
-    + intros r CS. left. now apply Regs.
+    + left. split; [exact BP|]. intros r CS. left. now apply Regs.
 Qed.
 
 (** A register call needs no reservation. Its return address sits

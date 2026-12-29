@@ -58,7 +58,7 @@ Lemma save_adapter w md os {rt} (a : addresses rt (output_lines os)) c inner f s
   local_objects f = [] -> adapter_window md os a lf cs rc d g entry resume -> returns_to w md os a c entry g ((lf,pd)::cs).
 Proof.
   intros outer lf g pd Back Machine Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window.
-  right. exists inner,rc,d,resume,s,u,ls. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
+  right. left. exists inner,rc,d,resume,s,u,ls. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [now exists pl|]. split; [exact Home|]. split; [exact Window|].
   split; [exact Link|]. split; [exact Framed|]. split; [exact NZ|]. split; [exact Back|].
   split; [reflexivity|]. split; [reflexivity|]. split; [exact Objects|]. split; [intros; discriminate|]. intros. destruct State. constructor; assumption.

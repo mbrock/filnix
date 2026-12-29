@@ -295,7 +295,9 @@ Proof.
     split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
     intros _ _ _ [<-|[<-|[<-|[]]]]; [intros []|intros []|intros [<-|[]]; exact I].
   - split.
-    + split; [discriminate|]. intros n f b d args (_ & _ & _ & _ & _ & Other) [E|[]] B I. injection E as <-.
+    + split; [split; discriminate|]. intros n f b d args (_ & _ & _ & _ & _ & Other) [E|[]] B I. injection E as <-.
       destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Eq|[]]. injection Eq as _ <- _. discriminate.
-    + split; [apply SelectImport.unresolved; reflexivity|]. split; [split; discriminate|exact library].
+    + split; [apply SelectImport.unresolved; reflexivity|]. split; [split; discriminate|]. split; [exact library|].
+      intros n g (Found & Var & _). unfold md in Found. cbn [find_direct] in Found.
+      destruct (name_eqb _ _) in Found; [injection Found as <-; discriminate|discriminate].
 Qed.

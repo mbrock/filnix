@@ -153,7 +153,13 @@ Proof.
       unfold A in *. destruct (either_file i) as [->| ->]; destruct Member as [E|[]]; injection E as <-.
       * destruct Block as [<-|[<-|[<-|[]]]]; try contradiction. destruct Inst as [Bad|[]]. discriminate.
       * destruct Block as [<-|[]]. contradiction.
-    + split; [exact Space|]. split; [exact Overflow|].
+    + split.
+      { intros n g (Find & _ & f & b & d & args & Member & Block & Inst).
+        unfold A in *. destruct (either_file i) as [->| ->]; destruct Member as [E|[]]; injection E as <-.
+        - destruct Block as [<-|[<-|[<-|[]]]]; try contradiction. destruct Inst as [Eq|[]].
+          injection Eq as _ <- _. discriminate.
+        - destruct Block as [<-|[]]. contradiction. }
+      split; [exact Space|]. split; [exact Overflow|].
       intros site b xs m pc u F thread D' k c W [[Resolved [Here [[out Jump] [_ [Room [_ [_ [Enter Source]]]]]]]] Reg].
       destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & _ & Args & _ & _ & _ & _ & _ & Target & _).
       unfold c,k,W,w,A in *. destruct (either_file i) as [->| ->]; [|discriminate].

@@ -297,7 +297,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectPanic SelectUnreachable SelectNotFunction SelectRejected \
   SelectMismatch SelectInline SelectAdapterCall SelectAdapterFrame SelectAdapterStep SelectAdapterExit \
   SelectAdapterRead SelectAdapterTail SelectAdapterBind SelectAdapterCopy SelectAdapterResume \
-  SelectAdapterRoots SelectAdapterFinish SelectAdapterReturn SelectAdapterExample SelectFloatLink \
+  SelectAdapterRoots SelectAdapterFinish SelectThunkBack SelectThunkBind SelectThunkFinish SelectAdapterReturn SelectAdapterExample SelectFloatLink \
   SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectMoveSchedule SelectMoveCells \
   SelectMoveBindings SelectPhiMoves SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
   SelectMap SelectMapStack SelectMapKeep SelectMapEntry SelectMapOuter SelectMapOrigin SelectMapBounds SelectMapChain \
@@ -314,7 +314,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCasExample \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \
   LocatedReplay LocatedReuse LocatedForward OpenIR LinkedIR LinkedRows SelectLocalFrame OpenLocated OpenReplay OpenSoundness OpenExample \
-  SelectImportPacket SelectWideImport SelectImport SelectThunkExit SelectImportFrame SelectImportLive SelectImportResult SelectImportRoots \
+  SelectImportPacket SelectWideImport SelectImport SelectThunkExit SelectThunkRead SelectImportFrame SelectImportLive SelectImportResult SelectImportRoots \
   SelectImportResume SelectImportEntry SelectImportExit SelectOutsideCall SelectImportExample \
   SelectNine SelectLinkExample SelectStubSave SelectStubFrame SelectStubPrefix SelectStubRun \
   SelectMixed SelectMixedWire SelectMixedLoad SelectMixedBank SelectMixedSend SelectMixedCaller SelectMixedSave SelectMixedReload \

@@ -106,8 +106,9 @@ Proof.
     _ _ _ (conj (or_introl eq_refl) (conj (proj1 child_ready) _)) (proj2 child_ready) Reach).
   - unfold next. apply honest_rebind; [constructor; intros; contradiction|apply runtime_ok; now right].
   - apply function_environment; [exact no_data|]. split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate].
-  - apply no_imports. split; [exact closed_leaf|]. split; [reflexivity|].
-    intros (_ & _ & _ & _ & f & b & src & [E|[]] & B & I & _). injection E as <-. destruct B as [<-|[]]. contradiction.
+  - apply no_imports. split; [exact closed_leaf|]. split; [reflexivity|]. split.
+    + intros (_ & _ & _ & _ & f & b & src & [E|[]] & B & I & _). injection E as <-. destruct B as [<-|[]]. contradiction.
+    + intros n g (_ & _ & f & b & d & args & [E|[]] & B & I). injection E as <-. destruct B as [<-|[]]. contradiction.
   - vm_compute. reflexivity.
 Qed.
 

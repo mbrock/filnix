@@ -91,7 +91,7 @@ Lemma callee_spec os md ge n sig args result :
   callee md n sig args result = true ->
   exists g pl rc i, let x := Item i g pl rc Entry in
     (Gimso.local_value md n -> SelectRuntime.local_fast md n g sig) /\
-    fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\ local_objects g = [] /\
+    fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\ variadic_func g = false /\ local_objects g = [] /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\ allocated_context (Abi.module_symbols md) g pl = Some rc /\
     map fst (fn_params g) = map arg_class args /\ (fn_ret g = result \/ (fn_ret g = RClass L /\ result = RClass W)) /\
     In x (items md) /\ listing os i g pl rc /\
@@ -109,7 +109,10 @@ Proof.
   destruct (emitted_listing _ _ _ _ Built AtFn Simple) as (plan & ctx & L & A & Listed).
   rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.
   exists g,pl,rc,i. intros x. split; [intro Local; split; [exact Local|split; [exact Find|now exists need,ws,res]]|].
-  split; [exact Name|]. split; [unfold find_fn; now rewrite Env,Find|]. split; [exact Simple|]. split; [unfold no_local_objects in Empty; now destruct (local_objects g)|].
+  split; [exact Name|]. split; [unfold find_fn; now rewrite Env,Find|]. split; [exact Simple|]. split.
+  { unfold Abi.public_object in Object. destruct (Abi.adapter_return _) in Object; [|discriminate].
+    destruct (variadic_func g); [discriminate|reflexivity]. }
+  split; [unfold no_local_objects in Empty; now destruct (local_objects g)|].
   split; [exact Lower|]. split; [exact Alloc|]. split; [now apply same_classes_eq|]. split.
   { apply orb_true_iff in Ret as [Eq|Both]; [left; now apply same_return_eq|].
     apply andb_true_iff in Both as [Src Dst]. right. split; now apply same_return_eq. }

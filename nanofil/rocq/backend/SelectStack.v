@@ -152,7 +152,7 @@ Theorem chain_links md outer cs entry v links : chain md outer cs entry v links 
   linked_prefix v (top_link outer outer) (top_link entry entry) links.
 Proof.
   intro Chain. induction Chain as [v|lf pd cs parent before u addr v links pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [reflexivity|].
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link]; [reflexivity|].
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   rewrite (frame_top _ _ _ Frame) in Top.
   assert (Thread : tls (push_address u addr) = tls parent) by (now rewrite pushed_tls).

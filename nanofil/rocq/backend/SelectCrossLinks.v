@@ -32,6 +32,7 @@ Definition routing := forall i D origin,
   admitted w A origin ->
   linked_imports w (program A) (addr A) (env A) (table A) /\
   SelectFree.free_links w (addr A) (program A) (env A) /\
+  variadic_links w (program A) (addr A) /\
   stack_space w origin /\ overflow_backed w origin /\
   forall site b xs m pc u F thread D',
     let k := address_of (addr A) (S pc) in let c := invoke b xs m u k in let W := rebind w D' in
@@ -80,9 +81,9 @@ Proof.
   intros Good Static Envs Apart Route i D origin.
   remember (Z.to_nat (stack (call_machine origin))) as n eqn:Height.
   revert i D origin Height. induction n using lt_wf_ind. intros i D origin Height A w Start.
-  destruct (Route i D origin Start) as (Imports & Free & Space & Overflow & Cases).
+  destruct (Route i D origin Start) as (Imports & Free & Variadic & Space & Overflow & Cases).
   split; [exact Imports|]. split.
-  2: { split; [|exact Free]. split; intro Required; unfold A in Required; rewrite (Static i) in Required; discriminate. }
+  2: { split; [|exact (conj Free Variadic)]. split; intro Required; unfold A in Required; rewrite (Static i) in Required; discriminate. }
   intros site b xs m pc u F thread D' Offer k c Reg.
   assert (Ask : ask w A origin site b xs m pc u F thread D') by now split.
   destruct (Cases _ _ _ _ _ _ _ _ _ Ask) as [(j & Ne & _ & _ & Target & Entry & Runtime & Sites & Dispatch)|(_ & _ & Library)];
@@ -130,7 +131,7 @@ Proof.
   { clear A. induction Path as [pc v Reach|i j D origin pc u site b xs m F thread D' q v A B c Path [Start _] Land Defined Ask Reach].
     - replace (rebind base (registered_frame base)) with base by (destruct base; reflexivity).
       exact (conj First Reach).
-    - split; [|exact Reach]. destruct (Route i D origin Start) as (_ & _ & _ & _ & Cases).
+    - split; [|exact Reach]. destruct (Route i D origin Start) as (_ & _ & _ & _ & _ & Cases).
       destruct (Cases _ _ _ _ _ _ _ _ _ Ask) as [(t & Ne & Hit & _ & _ & Entry & Runtime & Sites & _)|(Missing & _)];
         [|now elim (Missing j Defined)].
       pose proof (same_target t j u Apart Hit Land) as Eq. subst t.

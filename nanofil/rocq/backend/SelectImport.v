@@ -351,16 +351,34 @@ Definition accounts := needs_dynamic md = true -> forall n base, function_lower 
   (exists g, find_direct n md = Some (Semantics.Defined g)) \/
   exists b tag adapter, indirect_row n base b tag adapter /\ promise n base b tag adapter.
 End Indirect.
+Definition variadic_site md n g :=
+  find_direct n md = Some (Semantics.Defined g) /\ variadic_func g = true /\
+  exists f block d args, In (IFunc f) md /\ In block (fn_blocks f) /\
+    In (Call d (Global n) args) (b_insts block).
+
+(** A direct call to a variadic definition goes through the generic
+    entry. The loader puts zero in the signature word and relocates
+    the two addresses that lead to the adapter and its private body. *)
+Definition variadic_links w md {rt code} (a : addresses rt code) :=
+  forall n g, variadic_site md n g ->
+    let generic := impl_symbol 0 (name_text n) in
+    exists b body adapter, function_lower w n = Some b /\ generic_header w b adapter /\
+      (forall pc, label_pc code generic = Some pc -> adapter = address_of a pc) /\
+      linked_word rt (generic ++ ".body") 0 = Some body /\
+      forall v m, represents_memory w v m ->
+        accessible S64 body v = true /\
+        forall pl pc, Abi.lower_function (Abi.module_symbols md) g = Some pl ->
+          label_pc code (impl_symbol (pl_sig pl) (name_text n)) = Some pc -> word_at v body = address_of a pc.
 
 Definition links OutsideStep w table rt code (a : addresses rt code) md ge :=
   linked_imports w md a ge table /\ honest_imports OutsideStep w rt a ge table md /\
   (dynamic_links w md a ge /\ accounts OutsideStep w md a ge) /\
-  SelectFree.free_links w a md ge.
+  SelectFree.free_links w a md ge /\ variadic_links w md a.
 
 Definition open_links OutsideStep w table rt code (a : addresses rt code) md ge origin :=
   linked_imports w md a ge table /\ open_imports OutsideStep w rt a ge table md origin /\
   (dynamic_links w md a ge /\ accounts OutsideStep w md a ge) /\
-  SelectFree.free_links w a md ge.
+  SelectFree.free_links w a md ge /\ variadic_links w md a.
 
 (** A callee that never uses an outside call can run under any policy
     for imports. Each step of its closed run is also an ordinary step
@@ -379,10 +397,11 @@ Proof.
 Qed.
 
 Lemma no_imports OutsideStep w rt code (a : addresses rt code) md ge :
-  (forall n, ~ outside_name md n) /\ needs_dynamic md = false /\ ~ SelectFree.required md ->
+  (forall n, ~ outside_name md n) /\ needs_dynamic md = false /\ ~ SelectFree.required md /\
+  (forall n g, ~ variadic_site md n g) ->
   links OutsideStep w (fun _ => None) rt code a md ge.
 Proof.
-  intros (Closed & Static & Free). split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
-  split; [|split; [split; intro; congruence|intro; contradiction]].
+  intros (Closed & Static & Free & Fixed). split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
+  split; [|split; [split; intro; congruence|split; [intro; contradiction|intros n g Site; now elim (Fixed n g)]]].
   apply unresolved. reflexivity.
 Qed.

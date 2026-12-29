@@ -520,12 +520,27 @@ Definition private_word rc s a :=
 Definition intact rc s before v := forall a, private_word rc s a ->
   forall i, 0 <= i < 8 -> bytes v (a+i) = bytes before (a+i).
 
+(** A named variadic call reaches the body through two frames. The
+    thunk saves the caller's frame pointer, RBX and R12. The adapter
+    saves R13 just above the private body's stack arguments. *)
+Definition thunk_registers parent before u := exists outgoing alloc pop,
+  let sp := stack before - outgoing - 8 in
+  0 <= outgoing /\ 0 <= alloc /\ outgoing + alloc + 64 <= 1072 /\
+  (pop = 0 \/ pop = 16) /\ stack u + pop + 56 + alloc = sp /\
+  get_reg S64 RBP u = sp - 8 /\ get_reg S64 RBX u = tls parent /\
+  read_at S64 (bytes u) (sp-8) = get_reg S64 RBP before /\
+  read_at S64 (bytes u) (sp-16) = get_reg S64 RBX before /\
+  read_at S64 (bytes u) (sp-24) = get_reg S64 R12 before /\
+  read_at S64 (bytes u) (stack u+pop) = get_reg S64 R13 before /\
+  (forall r, In r [R14;R15] -> get_reg S64 r u = get_reg S64 r before).
+
 (** The youngest caller comes first. Only functions with a linked
     frame contribute a node to the collector's list. We compare the
     suspended stack with the bytes at the callee's entry so that a
     return can recover the same caller that made the call. The generic
     adapter saves RBX below its return address before it uses RBX for
-    the thread pointer. *)
+    the thread pointer. A variadic adapter saves two more registers
+    for the promoted packet and its [[aux]] array. *)
 Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list Z -> Prop :=
 | chain_nil v : chain md outer [] outer v []
 | chain_cons lf pd cs parent before u addr v links pl rc :
@@ -536,11 +551,12 @@ Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list
     8 <= stack u <= stack before -> stack before <= stack parent -> tls u = tls parent ->
     limit (push_address u addr) = limit parent ->
     top_link parent (push_address u addr) = top_link parent before ->
-    get_reg S64 RBP u = get_reg S64 RBP before ->
-    (forall r, In r callee_saved_hregs ->
+    ((get_reg S64 RBP u = get_reg S64 RBP before /\
+     (forall r, In r callee_saved_hregs ->
       get_reg S64 (home_register r) u = get_reg S64 (home_register r) before \/
       (r = HRbx /\ get_reg S64 RBX u = tls parent /\ stack u <= stack before - 16 /\
-       read_at S64 (bytes u) (stack before - 16) = get_reg S64 RBX before)) ->
+       read_at S64 (bytes u) (stack before - 16) = get_reg S64 RBX before))) \/
+     thunk_registers parent before u) ->
     intact rc parent before v ->
     (forall x, stack u <= x < stack outer + 8 -> bytes v x = bytes (push_address u addr) x) ->
     (forall a, private_word rc parent a -> stack before <= a /\ a <= stack parent) ->

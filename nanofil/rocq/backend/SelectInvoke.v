@@ -28,6 +28,44 @@ Let lo := layout_of md.
 Hypothesis Valid : validated md.
 Hypothesis Honest : SelectRuntime.honest w rt.
 
+(** A direct call and a call through a thunk resume at the same kind
+    of result move. The caller reserves the outgoing area in both cases. *)
+Lemma save_resume outgoing f st b rest j cs pl rc entry d resume :
+  let lf := mkLFrame f st [] None (Exec b rest j) in
+  let pm := lo_place lo f in
+  In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  local_objects f = [] -> home_of pm rc d ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) outgoing resume ->
+  (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
+  caller_pc entry = address_of a resume -> 0 <= outgoing <= stack_slack - 16 ->
+  stack entry + 8 + outgoing = get_reg S64 RBP entry - depth rc ->
+  forall m fuel, saved_continuation md os a entry outgoing lf cs m fuel rc d resume.
+Proof.
+  intros lf pm Member Plan Ctx Objects Result Suffix Window Site Address Room SP.
+  - intros m' fuel'. split; [exact Objects|]. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
+    split; [intros; discriminate|]. split.
+    + destruct Window as [Here _]. unfold release in Here. destruct (outgoing >? 0),d as [[]|p n]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
+        apply nth_error_Some; congruence.
+    + split; [exact Address|]. split; [exact Room|]. split; [exact SP|]. exists pl.
+      split; [exact Plan|]. split; [exact Ctx|].
+      assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
+      { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
+        eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ Valid Member)|exact Temp|exact Class]. }
+      destruct d as [[[d|]|d]|p d]; [|exact I| |].
+      * destruct Result as [(r & Dest & Home & Class)|(e & Dest & At & Home & Class)];
+          refine (conj Class (conj (Only _ _ Class) _)).
+        -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
+        -- right. now exists e.
+      * destruct Result as [(r & off & Dest & Wide & Slot & Home & Low & Class)|
+          (e & off & Dest & At & Home & Wide & Slot & Low & ApartSlots & Class)];
+          exists off; refine (conj Wide (conj Slot (conj Low (conj Class (conj (Only _ _ Class) _))))).
+        -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
+        -- right. now exists e.
+      * destruct Result as (Class & Wide & Home). refine (conj Wide (conj Class (conj (Only _ _ Class) _))).
+        destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest; [|exact Home].
+        exact (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)).
+Qed.
+
 Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume :
   let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
   let pd := mkPending (binding_of rc d) None in
@@ -50,28 +88,7 @@ Proof.
     Objects Result Suffix Window Site Address Room SP.
   left. exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
-  - intros m' fuel'. split; [exact Objects|]. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
-    split; [intros; discriminate|]. split.
-    + destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d as [[]|p n]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
-        apply nth_error_Some; congruence.
-    + rewrite Machine. split; [exact Address|]. split; [exact Room|]. split; [exact SP|]. exists pl.
-      split; [exact Plan|]. split; [exact Ctx|].
-      assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
-      { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
-        eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ Valid Member)|exact Temp|exact Class]. }
-      destruct d as [[[d|]|d]|p d]; [|exact I| |].
-      * destruct Result as [(r & Dest & Home & Class)|(e & Dest & At & Home & Class)];
-          refine (conj Class (conj (Only _ _ Class) _)).
-        -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
-        -- right. now exists e.
-      * destruct Result as [(r & off & Dest & Wide & Slot & Home & Low & Class)|
-          (e & off & Dest & At & Home & Wide & Slot & Low & ApartSlots & Class)];
-          exists off; refine (conj Wide (conj Slot (conj Low (conj Class (conj (Only _ _ Class) _))))).
-        -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
-        -- right. now exists e.
-      * destruct Result as (Class & Wide & Home). refine (conj Wide (conj Class (conj (Only _ _ Class) _))).
-        destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest; [|exact Home].
-        exact (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)).
+  - rewrite Machine. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx Objects Result Suffix Window Site Address Room SP).
   - exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
     split; [reflexivity|]. split; [reflexivity|]. intros. destruct State. constructor; assumption.
 Qed.
@@ -139,15 +156,10 @@ Lemma current_call c s f cs : returns_to w md os a c s f cs -> exists parent,
 Proof.
   destruct cs as [|[lf pd] cs].
   - intro Same. exists c. split; [exact Same|now left].
-  - intros [(parent & rc & d & resume & Eq & Borrow & _ & _ & _ & Saved & _)|
-      (parent & rc & d & resume & base & before & ls & Eq & Borrow & _ & _ & _ & _ & Window & _)];
-      exists parent; split; [exact Eq| |exact Eq|]; right; split; try exact Borrow;
-      exists resume; apply (resolve _ _ a).
-    + destruct (Saved (call_memory c) 0) as (_ & _ & _ & _ & _ & Bound & Addr & _).
-      rewrite Eq. split; [exact Bound|now symmetry].
-    + unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
-      destruct Window as (res & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _).
-      split; [exact Bound|now symmetry].
+  - intro Cont. destruct (nested_address w md os a c s f _ Cont ltac:(discriminate))
+      as (parent & resume & Eq & Borrow & Bound & Addr).
+    exists parent. split; [exact Eq|]. right. split; [exact Borrow|]. exists resume. apply (resolve _ _ a).
+    split; [exact Bound|now symmetry].
 Qed.
 
 Hypothesis Plain : plain_module md.
@@ -206,7 +218,8 @@ Proof.
     now rewrite (proj1 (packed_size _ _ _ _ _ _ _ _ Given)),Params. }
   assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->
     SelectRetained.incoming_roots w md K m ro entry (lc_frame next)).
-  { intros K ro Active Meta n Param. change (In (P,n) (fn_params g)) in Param.
+  { intros K ro Active Meta. unfold SelectRetained.incoming_roots. cbn [next entry_state lc_frame lf_fn].
+    rewrite (SelectRetained.fixed_body_params g Fixed), Fixed. intros n Param.
     assert (Temp : In (n,P) (pm_temps (lo_place lo g))).
     { unfold lo,layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps,Abi.body_params. rewrite Fixed.
       apply in_or_app. left. apply in_map_iff. now exists (P,n). }
@@ -340,7 +353,8 @@ Proof.
     now rewrite (proj1 (SelectMixed.mixed_size _ _ _ _ _ _ _ _ Given)),Params. }
   assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->
     SelectRetained.incoming_roots w md K m ro entry (lc_frame (entry_state g (init entry) first callers m fuel))).
-  { intros K ro Active Meta n Param. change (In (P,n) (fn_params g)) in Param.
+  { intros K ro Active Meta. unfold SelectRetained.incoming_roots. cbn [entry_state lc_frame lf_fn].
+    rewrite (SelectRetained.fixed_body_params g Fixed), Fixed. intros n Param.
     assert (Temp : In (n,P) (pm_temps (lo_place lo g))).
     { unfold lo,layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps,Abi.body_params. rewrite Fixed.
       apply in_or_app. left. apply in_map_iff. now exists (P,n). }
@@ -430,7 +444,8 @@ Definition scalar_target md private target name args result :=
     match Abi.lower_function sy g with
     | Some pl => match allocated_context sy g pl with
       | Some rc =>
-          no_local_objects g && negb (setjmp_func g) && same_classes (map fst (fn_params g)) (map arg_class args) && same_return (fn_ret g) result &&
+          no_local_objects g && negb (setjmp_func g) && negb (variadic_func g) &&
+          same_classes (map fst (fn_params g)) (map arg_class args) && same_return (fn_ret g) result &&
           String.eqb (body_label g pl rc) target &&
           packet_target md private g pl rc (Abi.fast_args args)
       | _ => false end
@@ -438,7 +453,7 @@ Definition scalar_target md private target name args result :=
   | _ => false end.
 
 Lemma target_spec md private target name args result : scalar_target md private target name args result = true ->
-  exists g pl rc, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\ local_objects g = [] /\
+  exists g pl rc, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\ variadic_func g = false /\ local_objects g = [] /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\
     allocated_context (Abi.module_symbols md) g pl = Some rc /\
     map fst (fn_params g) = map arg_class args /\ fn_ret g = result /\
@@ -447,7 +462,7 @@ Proof.
   unfold scalar_target. destruct (find_direct _ _) as [[g|]|]; try discriminate.
   destruct (Abi.lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
   destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
-  rewrite !andb_true_iff,negb_true_iff,String.eqb_eq. intros [[[[[Empty Plain] Arg] Result] Label] Shim].
+  rewrite !andb_true_iff,!negb_true_iff,String.eqb_eq. intros [[[[[[Empty Plain] Fixed] Arg] Result] Label] Shim].
   apply same_classes_eq in Arg. apply same_return_eq in Result. subst. exists g,pl,rc. repeat split; try assumption; try reflexivity. unfold no_local_objects in Empty. now destruct (local_objects g).
 Qed.
 

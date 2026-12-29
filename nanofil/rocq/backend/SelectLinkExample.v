@@ -146,6 +146,9 @@ Proof.
     - split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate]. }
   split; [exact admitted|]. split; [reflexivity|]. split; [|exact returned].
   split; [exact linked_table|]. split; [exact implementation|]. split; [split; discriminate|].
+  split.
+  2: { intros n g (Found & Var & _). unfold md in Found. cbn [find_direct] in Found.
+       destruct (name_eqb _ _) in Found; [injection Found as <-; discriminate|discriminate]. }
   intros (_ & _ & _ & _ & f & b & src & [E|[]] & B & I & _). injection E as <-.
   destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate.
 Qed.

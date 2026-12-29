@@ -68,7 +68,7 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
   Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> run (cut start) l start entry.
 Proof.
-  intros n args f pop lines fast moves last links Honest [[Lookup _] [Imports [_ Library]]] Inv Reach Replay Control Objects At Route Sig Object
+  intros n args f pop lines fast moves last links Honest [[Lookup _] [Imports [_ [Library _]]]] Inv Reach Replay Control Objects At Route Sig Object
     Getter [Setup Clear] Pair Label End Tail Cut Next Bound Addr Plan Ctx Framed NZ Home Res State Suspended SP Floor Align Room Map
     Given Initial Demands Pack Input Old Heap Slots Lock Chain Saved Linked All.
   pose proof Inv as [Ready _ _ _ _ Back _ _ Program]. pose proof Program as (V & Plain & Reads & Env).

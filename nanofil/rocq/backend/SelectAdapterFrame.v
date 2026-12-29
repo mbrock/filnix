@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine
   Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop Amd64File Amd64LoopGuard Located LocatedAllocation
   Amd64AuditCompiler Amd64StaticUsesLines Gimso SelectRep SelectStack SelectCall SelectReturn SelectRelease SelectDriver.
-From Backend Require SelectResult SelectWindows.
+From Backend Require SelectResult SelectWindows EmitThunk SelectThunkExit.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -74,3 +74,45 @@ Definition adapter_window md os {rt} (a : addresses rt (output_lines os)) lf cs 
     (forall j, (resume <= j < resume + List.length body)%nat -> cuts os md j = false) /\
     (forall j, (last <= j < last + List.length tail)%nat -> cuts os md j = false) /\
     channel_exit md os lf cs (last + List.length tail)%nat.
+
+(** The thunk saves the caller's registers before it enters the
+    adapter. The adapter then saves its own three registers above
+    the private body's incoming stack arguments. *)
+Definition thunk_link md outer cs parent before ls caller entry mid s outgoing alloc pop :=
+  suspended md outer cs parent before ls caller entry s /\
+  top_link parent s = top_link parent before /\
+  (forall p, stack before <= p < stack outer + 8 -> bytes s p = bytes before p) /\
+  stack entry + 8 + outgoing = stack before /\ stack mid + 32 + alloc = stack entry /\
+  stack s + 32 + pop = stack mid /\ (pop = 0 \/ pop = 16) /\
+  0 <= outgoing /\ 0 <= alloc /\ outgoing + alloc + 64 <= 1072 /\
+  get_reg S64 RBX s = tls parent /\ get_reg S64 RBX mid = tls parent /\
+  get_reg S64 RBP s = get_reg S64 RBP mid /\
+  (forall r, In r [R14;R15] -> get_reg S64 r s = get_reg S64 r mid) /\
+  read_at S64 (bytes s) (stack s+pop+8) = get_reg S64 R13 mid /\
+  read_at S64 (bytes s) (stack s+pop+16) = get_reg S64 R12 mid /\
+  read_at S64 (bytes s) (stack s+pop+24) = get_reg S64 RBX mid /\
+  read_at S64 (bytes s) (stack mid) = caller_pc mid /\
+  SelectThunkExit.saved_words entry s /\
+  (forall r, In r [R13;R14;R15] -> get_reg S64 r mid = get_reg S64 r entry).
+
+(** The body returns to the adapter. The adapter writes the result
+    into the thread buffer and returns to the thunk. The thunk reads
+    those words before it jumps to its epilogue. *)
+Definition thunk_window md os {rt} (a : addresses rt (output_lines os)) caller d f mid s pop :=
+  let code := output_lines os in let r := SelectResult.result_binding caller d in
+  let need := fst (Abi.generic_result r) in
+  exists res srcs done out retok exc resume last exit,
+    Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\
+    channel_offsets (ar_copies res) = Some srcs /\
+    In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] /\
+    (resume < List.length code)%nat /\ caller_pc s = address_of a resume /\
+    (last < List.length code)%nat /\ caller_pc mid = address_of a last /\
+    label_pc code out = Some exit /\
+    let body := tl (generic_entry_call res pop done) ++
+      [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]; ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
+    let tail := [ins "test" "b" [imm 1; reg "al"]] ++
+      EmitThunk.thunk_generic_return Registers (ar_channel res) need srcs out retok exc in
+    placed_at code resume body /\ placed_at code last tail /\ placed_at code exit SelectThunkExit.epilogue /\
+    (forall j, (resume <= j < resume + List.length body)%nat -> cuts os md j = false) /\
+    (forall j, (last <= j < last + List.length tail)%nat -> cuts os md j = false) /\
+    (forall j, (exit <= j < exit + List.length SelectThunkExit.epilogue)%nat -> cuts os md j = false).

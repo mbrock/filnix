@@ -59,7 +59,7 @@ Proof.
   - eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia; try solve [intros; reflexivity].
     + unfold limit at 1. rewrite pushed_tls,TLS,<- Limit. apply read_at_agree. intros i Hi. change (0 <= i < 8) in Hi.
       apply Same; [lia|unfold cc,cc_at; lia].
-    + intros r R. destruct R as [<-|Other].
+    + left. split; [exact BP|]. intros r R. destruct R as [<-|Other].
       * right. rewrite <- Pos. auto with zarith.
       * left. apply Regs; [now right|intros ->; cbn in Other; intuition discriminate].
 Qed.
