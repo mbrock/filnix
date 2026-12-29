@@ -1,0 +1,11 @@
+<block id="b-2026-12-29-redirected-argument" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-29T05:03:29Z">
+  <title>A nested call can pass a pointer to a freed object</title>
+  <about path="nanofil/rocq/backend/SelectFreedExample.v" symbol="loaded_argument"/>
+  <about path="nanofil/rocq/backend/SelectFramedCall.v" symbol="no_fresh_entry"/>
+  <tag name="formal"/>
+  <p>The outer caller in the current safety theorem cannot supply a redirected <concept ref="lower">lower</concept> for a freed object. The entry check expects the original lower to name the object in the IR heap. The collector can instead use the address of a shared header called the free singleton.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>In <a path="nanofil/rocq/backend/SelectFreedExample.v" anchor="loaded_argument">the IR example</a>, the caller gets a live box at address 128. It enters the block, checks the box, reads a pointer to the freed object at 64 and passes that pointer to another function. The caller never dereferences the freed object.</p>
+  </claim>
+  <p>The IR has no physical singleton. In a separate <a path="nanofil/rocq/backend/SelectFramedCall.v" anchor="redirected">prepared machine state</a>, RCX and a linked slot both hold the singleton address 2064. The emitted call succeeds, but the outer entry premise rejects that argument for every function table. The example does not prove that an execution from the outer entry reaches those machine bytes.</p>
+</block>
