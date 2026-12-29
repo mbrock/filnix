@@ -140,6 +140,18 @@ ftlc.overrideAttrs (
     patches = [ ./ptr.patch ];
     dontPatchELF = true;
     dontStrip = true;
+    passthru.boxes =
+      runCommand "ftlc-ptr-boxes" { nativeBuildInputs = [ stdenv.cc ]; }
+        ''
+          mkdir -p "$out/bin"
+          $CC -O2 -fPIC -include ${./fugc_rt.c} -c ${./boxes.c} -o boxes.o
+          ${stdenv.cc.bintools.bintools_bin}/bin/ld -pie --eh-frame-hdr \
+            -dynamic-linker ${yoloLib}/ld-fil1-x86_64.so \
+            -rpath ${pizloLib}:${yoloLib} -L ${pizloLib} -L ${yoloLib} \
+            ${yoloLib}/Scrt1.o ${yoloLib}/crti.o boxes.o -lpizlo -lyoloc -lyolom \
+            ${yoloLib}/crtn.o -o "$out/bin/boxes"
+          FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 "$out/bin/boxes"
+        '';
     passthru.lua = runCommand "ftlc-ptr-lua-${lua5_4.version}" { } ''
       export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
       tar xf ${lua5_4.src}
