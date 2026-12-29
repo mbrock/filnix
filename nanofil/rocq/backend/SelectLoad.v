@@ -78,14 +78,14 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem load_run_with_reuse allow : (allow = true -> LocatedEvidence.reuse_evidence w md ge) ->
+Theorem load_run : LocatedEvidence.reuse_evidence w md ge ->
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (access_family allow load_item).
+  run_family w md os a ge hs fam_load.
 Proof.
   intros Evidence Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
-  destruct (access_site allow load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
+  destruct (access_site true load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct (load_shape x e Test) as (p & ptr & delta & n & rights & al & d & k & t & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
@@ -104,9 +104,9 @@ Proof.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
-    destruct (original_interval allow _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
+    destruct (original_interval true _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & Src & Size).
-    destruct (access_interval allow _ _ _ _ _ _ _ _ _ All Src ltac:(destruct k; exact I))
+    destruct (access_interval true _ _ _ _ _ _ _ _ _ All Src ltac:(destruct k; exact I))
       as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & Count & Used).
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
@@ -193,7 +193,7 @@ Proof.
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n rights al (start os x)
       ptr q d t k z dst K ro arrays prior Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
-      Reg AtIndex Offset Slot Access Input Lower Root Link (conj Count (fun Ne => conj (Evidence (Used Ne)) (conj Ready Reach)))
+      Reg AtIndex Offset Slot Access Input Lower Root Link (conj Count (fun _ => conj Evidence (conj Ready Reach)))
       H Rep (SelectRuntime.ready_file _ _ _ Ready)
       (SelectReturn.frame_stack _ _ _ _ Bounds (body_frame _ _ _ _ _ Body) (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx))
       Placed Interior _).
@@ -214,9 +214,4 @@ Proof.
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 
-Theorem load_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true ->
-  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_load.
-Proof. apply (load_run_with_reuse false). discriminate. Qed.
 End File.

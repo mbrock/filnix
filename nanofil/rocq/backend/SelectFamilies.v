@@ -20,7 +20,7 @@ From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion
 From Backend Require SelectPollStep SelectPollRun SelectRetained.
 From Backend Require SelectPointerForm SelectPointerLoad.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
-From Backend Require LocatedRestrictions.
+From Backend Require LocatedRestrictions LocatedReuse.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -1938,7 +1938,10 @@ Qed.
 Theorem simulation : plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
   family_sound family (SelectRuntime.ready w) FileCall.owned FileCall.result md os a hs ge settled.
 Proof.
-  intros Plain Keep Env Honest. constructor.
+  intros Plain Keep Env Honest.
+  pose proof (LocatedReuse.selection_reuse w family md ge Valid (conj Plain (conj Keep All))
+    (environment_base _ _ _ Env) family_restricted) as Reuse.
+  constructor.
   - intros c pc Ready Outside At.
     destruct (initial_item c pc (SelectRuntime.ready_file _ _ _ Ready) At)
       as (i & pl & rc & world & Machine & [Well _] & Args & X & List & Ok & Start).
@@ -1989,9 +1992,9 @@ Proof.
     + exact (SelectUnreachable.run_unreachable w md os a ge hs Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (fused_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (pair_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
-    + exact (SelectLoad.load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectLoad.load_run w md os a ge hs Reuse Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectPointerLoad.pointer_load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
-    + exact (SelectStore.store_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectStore.store_run w md os a ge hs Reuse Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run Honest x c l pc u H Site Cut Machine Inv).
 Qed.

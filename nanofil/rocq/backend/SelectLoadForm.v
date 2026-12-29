@@ -56,7 +56,7 @@ Definition access_family allow (test : plan_item -> einst -> bool) x := match ac
     | None => false end
   | _ => false end.
 
-Definition fam_load := access_family false load_item.
+Definition fam_load := access_family true load_item.
 
 Definition prefix p ptr delta := match delta with
   | None => [] | Some z => [access_flight p ptr z] end.

@@ -46,7 +46,7 @@ Definition store_item x e := match e with
       store_ok x p ptr (Some delta) (ck_size ck) (ck_align ck) d w
   | _ => false end.
 
-Definition fam_store := access_family false store_item.
+Definition fam_store := access_family true store_item.
 
 Lemma store_shape x e : store_item x e = true -> exists p ptr delta n al d w,
   store_ok x p ptr delta n al d w = true /\
