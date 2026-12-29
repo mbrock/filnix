@@ -1253,6 +1253,7 @@ SelectFlightInputs.v
 SelectNoLower.v
 SelectAdjust.v
 SelectAddress.v
+SelectWiden.v
 SelectGoto.v
 SelectPhi.v
 SelectPhiLiteral.v
