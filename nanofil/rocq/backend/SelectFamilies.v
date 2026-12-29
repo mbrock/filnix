@@ -4000,9 +4000,9 @@ Proof.
 Qed.
 End Simulation.
 
-(** Each covered entry uses the register protocol. A data return uses
-    that protocol for the byte count and leaves its words in the thread's
-    call buffers. A fixed tuple with a buffer protocol still needs a proof. *)
+(** When a function returns a block of data, the caller reads the byte
+    count from a register and the data from the thread's call buffers.
+    The proof does not yet cover functions that return fixed tuples in a buffer. *)
 Lemma no_buffer_on md s f pl : SelectScope.all_on family md s = true -> In (IFunc f) md -> s f = true ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> pl_return pl = Plan.Registers.
 Proof.
