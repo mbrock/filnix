@@ -1455,6 +1455,12 @@ SelectPointerLive.v
 SelectPointerDemand.v
 SelectPointerFrame.v
 SelectPointerSegment.v
+SelectAtomicRead.v
+SelectAtomicSetup.v
+SelectAtomicCall.v
+SelectAtomicFrame.v
+SelectAtomicRoots.v
+SelectAtomicDiagnostic.v
 SelectPointerLoad.v
 SelectFused.v
 SelectPair.v

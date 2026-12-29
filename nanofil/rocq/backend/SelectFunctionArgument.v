@@ -163,6 +163,7 @@ Proof.
       split; [unfold frame_storage; repeat split|]; split; [reflexivity|]; intros n g flag Entry; discriminate.
   - intros caller name v t _ _ _ _ x Bad. contradiction.
   - intros name v [Eq|Eq]; subst name; discriminate.
+  - intros name caller v K m ro arrays [Bad|Bad]; discriminate.
 Qed.
 
 (** The nonzero address takes the second return. The generic adapter

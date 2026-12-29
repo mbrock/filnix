@@ -132,6 +132,7 @@ Proof.
     injection Call as <-. destruct damage; [specialize (Empty eq_refl); subst D; contradiction|split; reflexivity].
   - intros n v [-> _] _ Call. discriminate.
   - intros n v why [-> _] Call. discriminate.
+  - intros name c v K m ro arrays [Bad _]. discriminate.
 Qed.
 
 (** ## Where the call can go

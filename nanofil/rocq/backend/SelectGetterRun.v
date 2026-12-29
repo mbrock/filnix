@@ -114,9 +114,10 @@ Proof.
       eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P e Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
         rewrite <- Pm; [exact Member|now left]. }
     destruct Home as [Out Sep].
-    refine (getter_moves md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b)
-      m fuel t d n dest (S (S (S (start os x)))) base _ Plan Ctx Out Wide Slot Member Kind Sep LD
-      (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body Lead Last Lookup AX DX TailLines _ _ _); [apply Interior; lia|apply Interior; lia|].
+    refine (helper_moves md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) curr (trail ++ extra) rest (b_jump b)
+      m fuel t d Copy [Global n] dest (S (S (S (start os x)))) base base _ Plan Ctx Out Wide Slot Member Kind Sep LD
+      (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body (local_locations _ _ _ _ _ _ _ _ lead _ _ _ _ Lead) Last ltac:(discriminate) _ AX DX TailLines _ _ _); [|apply Interior; lia|apply Interior; lia|].
+    { intros fr _. cbn [inst_step op_arg_classes map2_option value_x]. now rewrite Lookup. }
     intros out v next Local State M Private Update Words.
     destruct (carry_path w md ge c _ _ _ Valid Plain Reads Env Ready Path Local) as (Reach' & _ & Earlier).
     assert (Prior : forall y e, In (y,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) y ->

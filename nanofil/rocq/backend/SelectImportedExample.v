@@ -57,6 +57,7 @@ Proof.
   - intros c name v t _ _ _ _ x Bad. contradiction.
   - intros name v [-> _] _ _. exists Exhausted. reflexivity.
   - intros name v why [-> _] _ Stop. injection Stop as <-. now right.
+  - intros name c v K m ro arrays [Bad _]. discriminate.
 Qed.
 
 (** A copy alone leaves the choice to the linker. A direct call to

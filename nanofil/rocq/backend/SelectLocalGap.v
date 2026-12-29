@@ -212,6 +212,7 @@ Proof.
   - exact (borrowed_ok _ _ linked_argument).
   - exact (registered_ok _ _ linked_argument).
   - exact (total _ _ linked_argument).
+  - intros name c v K m ro arrays [Bad|Bad]; discriminate.
 Qed.
 
 Definition quiet (_ : nat) (_ : nat) : havoc := fun _ => false.

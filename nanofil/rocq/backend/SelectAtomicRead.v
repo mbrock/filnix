@@ -1,0 +1,64 @@
+(** An atomic pointer load returns the address and [[lower]] together.
+    The inline check has already proved that the caller may read the
+    word. The helper can therefore return even if the pointer stored
+    in that word names an object that the program has freed. *)
+
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Syntax Values Memory Semantics.
+From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64Checks Amd64NativeHeap Amd64PointerCheck Amd64AuditRegisters Amd64AuditTransfer Located
+  SelectTerms SelectRep SelectRuntime SelectFootprint SelectRetained SelectScalar SelectShadowKeep.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Definition atomic_name := "filc_load_ptr_atomic_with_manual_tracking_outline".
+
+Lemma atomic_partial : partial atomic_name.
+Proof. right. right. right. right. now left. Qed.
+
+(** The unboxed shadow entry supplies exactly the word that the caller
+    saves in its root slot. A missing array supplies a null lower. *)
+Theorem read_pair w md c l u v K ro arrays rt base cap x :
+  let m := lc_mem l in let outer := call_machine c in
+  honest w rt -> SelectRuntime.ready w md c -> retained_on w md c l u K ro arrays ->
+  lower_on K m ro u base cap -> access_res m x cap 8 Read 8 = Some ok ->
+  mapped v = mapped u -> private_change outer u v -> stack v <= stack outer ->
+  reg64_at v RDI = x -> reg64_at v RSI = base ->
+  valid_call w atomic_name v -> borrows w c atomic_name v ->
+  exists t more arr, call_helper rt atomic_name v = Some t /\ kept_regs v t caller_saved /\
+    mapped t = mapped v /\
+    (forall y, ~ (limit outer - stack_slack <= y < stack v) -> bytes t y = bytes v y) /\
+    reg64_at t RAX = load_bytes m x 8 /\
+    (forall h, K h -> more h) /\
+    (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) /\
+    retained_on w md c l t more ro arr /\ home_lower w more m ro t (reg64_at t RDX) (aux_at m x).
+Proof.
+  intros m outer H Ready Before Root Pass Map Private High Addr Base Valid Loan.
+  destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ Before) Root ltac:(lia) Pass)
+    as (obj & Kept & Found & Low & End & Cap).
+  pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Before Map Private) as State.
+  pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
+  assert (Source : lower_on K m ro v base cap).
+  { rewrite Cap. left. left. split; [eapply RegionRoot; exact Found|now right]. }
+  pose proof (atomic_read_ok _ _ H c v K m ro arrays Valid Loan (history_at _ _ _ _ _ _ _ _ State) Heap) as Return.
+  cbn zeta in Return. rewrite Addr,Base,<- Cap in Return.
+  destruct (Return Kept Pass) as (t & Call & Mapped & Bytes & AX & DX).
+  pose proof (shadows_on _ _ _ _ _ Heap base obj Kept Found x
+    (conj Low (conj End (access_aligned _ _ _ _ _ _ Pass)))) as Shadow.
+  assert (Entry : lower_on K m ro v (reg64_at t RDX) (aux_at m x) /\
+    (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes v) (arrays base + (x-base)) = reg64_at t RDX)).
+  { unfold shadow_on in Shadow. fold m in Shadow. rewrite DX. destruct (arrays base =? 0) eqn:Null.
+    - rewrite Shadow. split; [left; left; split; [constructor|now left]|now left].
+    - split; [exact (proj2 (proj2 (proj2 (proj2 Shadow))))|right; split; [now apply Z.eqb_neq|reflexivity]]. }
+  destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ State Source Pass (proj1 Entry) (proj2 Entry))
+    as (more & arr & Grow & Old & Heap' & New).
+  assert (Change : private_change outer v t).
+  { intros y Away. split; [apply Bytes; fold outer; lia|now rewrite Mapped]. }
+  exists t,more,arr. split; [exact Call|]. split; [exact (partial_ok _ _ H _ atomic_partial _ _ Valid Call)|].
+  split; [exact Mapped|]. split; [exact Bytes|]. split.
+  - rewrite AX. exact (proj2 (retained_load _ _ _ _ _ _ _ _ 8 _ _ S64 Heap Source ltac:(cbn; lia) Pass)).
+  - split; [exact Grow|]. split; [exact Old|]. split.
+    + exact (retained_change _ _ _ _ _ _ _ _ _ Ready Heap' Mapped Change).
+    + eapply home_change; [exact New|reflexivity|auto|auto|exact (private_metadata _ _ _ _ _ Ready Change)].
+Qed.

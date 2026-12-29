@@ -2,8 +2,10 @@
     has freed. The next [[check]] must still be able to read a header.
     We follow the [[lower]] from the shadow array into its new slot. *)
 
-From Stdlib Require Import List ZArith Bool Relations Lia.
-From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Stdlib Require Import String List ZArith Bool Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
+From Backend Require Import SelectAtomicRoots SelectGetterResult SelectAccessStep SelectLiveness SelectRuntimePoll.
+From Backend Require SelectLocalState.
 From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
   Amd64File Amd64Checks Amd64AllocatedHome Amd64RawLoad Located LocatedAllocation LocatedTyped
@@ -15,6 +17,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectPointerForm SelectPointerLive SelectPointerFrame SelectPointerSegment SelectTerms.
 From Backend Require SelectLocalHeapWrite SelectLocalKeep LocatedCuts LocatedFrameDemand SelectPollPath.
 Import ListNotations.
+Local Open Scope list_scope.
 Local Open Scope Z_scope.
 Section File.
 Context {OutsideStep : OpenIR.effect}.
@@ -25,11 +28,12 @@ Let lo := layout_of md.
 Theorem pointer_load_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_pointer_load.
+  (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c"%string) = Some loc /\
+    0 <= loc < size_modulus S64) -> run_family w md os a ge hs fam_pointer_load.
 Proof.
-  intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
-  destruct (access_site true pointer_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
-  destruct (pointer_shape x e Test) as (p & ptr & delta & side & d & idx & Good & Lines & Source).
+  intros Honest Valid Built Labels Typed Origins x c l pc u Ok Site Cut Machine Inv.
+  destruct (pointer_site os md x Built Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
+  destruct (pointer_shape x e Test) as (p & ptr & delta & side & d & idx & es & Good & Cases & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -63,7 +67,7 @@ Proof.
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
-    set (raw := Let d P (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) [Tmp q]).
+    set (raw := Let d P (RawLoadPointer 0 es) [Tmp q]).
     set (check := original_guard q ptr side 8 Read 8 prior).
     set (ins := prefix_code p ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
     assert (Pt : pt = Exec (b_label b) (lead ++ ins) (b_jump b)).
@@ -79,7 +83,7 @@ Proof.
     { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. exact Range. }
     assert (Eq : emitted x = checked_lines (context x) p delta side 8 Read 8
-      (flat_map (pointer_load_effect (rc_cx (context x)) (b_label b) idx) [AuxRead;LowerResolve;AddressRead] ++
+      (flat_map (pointer_load_effect (rc_cx (context x)) (b_label b) idx) es ++
         rflight_store (context x) d)).
     { unfold emitted. rewrite Act,(proj1 Aligned). apply Lines. }
     rewrite Eq in Interior,End,Placed.
@@ -148,6 +152,99 @@ Proof.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Live) as (_ & _ & Current).
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
+    assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
+      pm_lower pm n = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) (lead ++ ins) (b_jump b)) n /\
+        exists ptr, read_temp pm st n P = Some (WPtr ptr)).
+    { intros n h Class Later SlotN Ne. rewrite Inventory in Q.
+      pose proof (pointer_earlier md (fn x) pm (b_label b) p ptr delta lead gap locs (trail ++ extra) rest (b_jump b)
+        q d n h dest D side prior es Valid At R Lead Gap Skip Last F Q LD Class Later SlotN Ne) as Earlier.
+      split; [exact Earlier|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class Earlier)]. }
+    destruct Cases as [->|[-> Check]].
+    2: {
+      set (firstLoad := cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel).
+      set (rel := rep os md (inv w md os a ge)).
+      set (tail := flat_map (pointer_load_effect (rc_cx (context x)) (b_label b) idx) [AtomicRead] ++ rflight_store (context x) d).
+      assert (Earlier : reuse_at w md ge c cur side prior).
+      { exact (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip))))). }
+      destruct (access_path ge md (fn x) st locals cs (b_label b) gap locs (raw :: (trail ++ extra) ++ rest) (b_jump b)
+        m fuel p ptr delta amount q baseAddr cap side 8 Read 8 prior w c K ro arrays u _ Earlier
+        (retained_heap _ _ _ _ _ _ _ _ HereHeap) Root Offset Gap Skip F Input Lower Fits ltac:(lia) Q (fun j => U _ _ j Q) Ghost Inventory)
+        as [Half Guard].
+      refine (checked_segment os md x a hs ge lo rel w c entry firstLoad firstLoad u K ro arrays p baseAddr slotP delta amount cap side 8 Read 8 (start os x) tail
+        Built Labels X Frame Kind (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
+          Ready Active Plan Ctx Body Current PI Use Bits LP) H Root Link (Move _) Slot Access (rt_refl _ _ _) Half _ Placed Interior _ _).
+      - unfold supported_check. intuition lia.
+      - intros why Fail. destruct (Guard _ Fail) as (z & Run & Final). exists z. split; [|exact Final].
+        eapply rt_trans; [exact (local_run _ _ _ _ _ Strip)|exact Run].
+      - intros i z Pass Here Finish Bytes MapZ AddrZ BaseZ Keep Arrive Open. rewrite Open by discriminate.
+        destruct (Guard ok Pass) as (last & Path' & Only & Value).
+        assert (Len : List.length tail = 8%nat).
+        { unfold tail,rflight_store,rstore_key,slot_store,with_slot. rewrite Dest. unfold output_home in Out.
+          destruct (nm_find d _); [reflexivity|]. destruct Out as (e' & Place & _). now rewrite Place. }
+        fold tail in Finish,Interior,End. rewrite Len in Finish.
+        assert (Range : (start os x <= i)%nat).
+        { unfold checked_lines in Finish. rewrite !length_app,Len in Finish. lia. }
+        destruct (Origins x X) as (loc & Symbol & Size). rewrite <- Pm in Check.
+        refine (atomic_roots a c ge hs rel i u z w md K ro arrays entry (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel
+          (lowered x) (context x) loc _ cap (raw_address baseAddr amount) idx d Valid (ex_intro _ os (conj Built (conj eq_refl Labels)))
+          Honest Ready Outside At Plan Ctx Check Active Map H Live Wait Scanned Free Symbol Size Root Pass Bytes MapZ (Keep _ _ _ Body)
+          AddrZ BaseZ (Arrive Machine) Here _ _).
+        + intros. apply Interior. lia.
+        + intros t more arr after AX Back FrameT HeapT LiveT Parents Slots Lock New Grow OldLive KeepWords Stores.
+          destruct (here _ _ _ _ _ _ _ _ FrameT) as (pl & rc & Plan' & Ctx' & BodyT).
+          cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',BodyT. rewrite Plan in Plan'. injection Plan' as <-.
+          rewrite Ctx in Ctx'. injection Ctx' as <-.
+          assert (GoodT : slot_ok (context x) entry t dest).
+          { eapply (slots _ _ _ _ _ _ _ _ FrameT _ _ d P dest Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
+            rewrite <- Pm; [exact DI|now right]. }
+          assert (OutT : output_home pm (context x) entry t d /\ pm_home pm d <> HSlot dest).
+          { apply (SelectAllocForm.address_home _ x _ _ _ _ _ Ctx Pm DH Addr). intros ofs Place.
+            eapply (slots _ _ _ _ _ _ _ _ FrameT _ _ d P ofs Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
+              rewrite <- Pm; [exact DI|now left]. }
+          refine (helper_moves md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) last locals cs (b_label b) firstLoad
+            (trail ++ extra) rest (b_jump b) m fuel t d (RawLoadPointer 0 [AtomicRead]) [Tmp q] dest (i+5)%nat _ _ (aux_at m (raw_address baseAddr amount))
+            Plan Ctx (proj1 OutT) Wide Dest DI (fun j => U _ _ j DI) Sep LD Bounds GoodT _ _ Last ltac:(discriminate) _ AX eq_refl Stores _ _ _).
+          * destruct BodyT as [Image Fr]. constructor; [|exact Fr]. intros n k h Member Occ. specialize (Image n k h Member Occ).
+            destruct h as [r|e'|]; [destruct r; cbn [after_poll]; try rewrite (proj1 (proj2 Only)); exact Image|cbn [after_poll]; now rewrite (proj2 (proj2 Only))|exact I].
+          * apply local_prefix. eapply rt_trans; [exact Strip|exact Path'].
+          * intros fr Env'. cbn [inst_step op_arg_classes map2_option value_x]. rewrite Env',Value.
+            cbn [word_at_class op_res op_res_int ptr_addr ptr_cap].
+            assert (Same : raw_address (raw_address baseAddr amount) 0 = raw_address baseAddr amount).
+            { unfold raw_address. rewrite Z.add_0_r,Z.mod_mod by lia. reflexivity. }
+            change (access_res m (raw_address baseAddr amount) cap 8 Read 8 = Some ok) in Pass. now rewrite Same,Pass.
+          * apply Interior. lia.
+          * apply Interior. lia.
+          * intros out v next More State M Private (Written & Cap & Away & Same) Words.
+            assert (Update : SelectPointerDemand.lower_update (context x) entry t v st out dest (get_reg S64 RDX t) (aux_at m (raw_address baseAddr amount))).
+            { split; [exact Written|]. split; [exact Cap|]. split; [exact Away|].
+              intros e' k Ne Al Read. rewrite <- (proj2 (proj2 Only)). exact (Same e' k Ne Al Read). }
+            destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
+              t v K more ro arr dest _ _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready FrameT Plan Ctx LiveT Parents Lock State M Private Grow
+              HeapT New Update Prior) as [Frame' Resident].
+            replace (S (S (S (i+5)))) with (i+8)%nat by lia. rewrite Finish,End,Cut'. apply leaf. split; [now apply Site'|].
+            constructor; try assumption.
+            -- exists ticks,init,first. split; [exact Negative|]. split; [exact Start|].
+               eapply SelectLiveness.append_core; [exact Path|exact (local_run _ _ _ _ _ More)].
+            -- exact (replay_local _ _ _ _ _ _ _ Program Ready Replay More).
+            -- unfold backed. rewrite M. exact Back.
+            -- apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+            -- destruct Resident as (Heap' & Active' & Parents'). exists more,ro,arr. split; [exact Heap'|].
+               split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude OldLive)|].
+               split; [|exact Parents']. apply at_cut; [|exact Active'].
+               set (before := lead ++ prefix_code p ptr delta gap (check :: locs)).
+               apply (SelectForwardKeep.past_helper (fn x) D (b_label b) before raw (trail ++ extra) rest (b_jump b)); [|discriminate|exact Last].
+               unfold before. rewrite <- app_assoc. unfold ins in R. destruct delta; cbn [prefix_code app]; try rewrite <- (app_assoc gap); exact R.
+            -- intro Nonempty. assert (Outer : cs = []) by exact (proj1 (Locals Nonempty)). revert Nonempty.
+               subst cs. eapply SelectLocalState.carry; [exact Locals|reflexivity|reflexivity|reflexivity|discriminate|discriminate| |auto|].
+               ++ symmetry. exact (access_declarations lead p ptr delta gap q side 8 Read 8 prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
+               ++ intros pl rc f Lower' Context LayoutName k prev Layout Installed. unfold f in Lower',Context,Layout. cbn [lc_frame lf_fn] in Lower',Context,Layout.
+                  rewrite Plan in Lower'. injection Lower' as <-. rewrite Ctx in Context. injection Context as <-.
+                  pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
+                  change (entry = call_machine c) in Top. rewrite <- Top in Installed |- *.
+                  eapply SelectLocalKeep.kept_local; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| |exact Installed].
+                  intros e' Safe Away' _. rewrite (Words e' (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away'; rewrite <- Pm in Away'; exact Away')).
+                  apply KeepWords. destruct Safe. constructor; assumption.
+    }
     refine (pointer_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap (start os x)
       ptr q d dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Out Wide Dest DI (fun j => U _ _ j DI) Sep LD
@@ -158,17 +255,10 @@ Proof.
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       Placed Interior _).
     intros out v more arr lw k next More State M Local Grow OldLive Kept New Update Words.
-    assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
-      pm_lower pm n = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) (lead ++ ins) (b_jump b)) n /\
-        exists ptr, read_temp pm st n P = Some (WPtr ptr)).
-    { intros n h Class Later SlotN Ne. rewrite Inventory in Q.
-      pose proof (pointer_earlier md (fn x) pm (b_label b) p ptr delta lead gap locs (trail ++ extra) rest (b_jump b)
-        q d n h dest D side prior Valid At R Lead Gap Skip Last F Q LD Class Later SlotN Ne) as Earlier.
-      split; [exact Earlier|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class Earlier)]. }
     destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
       u v K more ro arr dest lw k _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Active Plan Ctx Live Wait Free State M Local Grow
       ltac:(destruct Kept; now constructor) New Update Prior) as [Frame' Resident].
-    rewrite End, Cut'. apply leaf. split.
+    unfold load_effects in End. rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|].

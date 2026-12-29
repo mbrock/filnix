@@ -844,7 +844,17 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   total : forall name v, valid_call w name v -> ~ reporter name -> call_helper rt name v = None ->
     exists why, helper_stop rt name v = Some why;
   stop_ok : forall name v why, valid_call w name v -> call_helper rt name v = None ->
-    helper_stop rt name v = Some why -> allowed_stop name v why
+    helper_stop rt name v = Some why -> allowed_stop name v why;
+  (** The heap relation rules out the boxed branch because every [[lower]] is even. *)
+  atomic_read_ok : let name := "filc_load_ptr_atomic_with_manual_tracking_outline" in
+    forall c v K m ro arrays, valid_call w name v -> borrows w c name v ->
+    represents_memory w v m -> heap_on K m ro arrays v ->
+    let a := reg64_at v RDI in let b := reg64_at v RSI in
+    K b -> access_res m a (object_cap b (ro b)) 8 Read 8 = Some ok ->
+    exists t, call_helper rt name v = Some t /\ mapped t = mapped v /\
+      (forall x, ~ (limit (call_machine c) - stack_slack <= x < stack v) -> bytes t x = bytes v x) /\
+      reg64_at t RAX = word_at v a /\
+      reg64_at t RDX = (if arrays b =? 0 then 0 else word_at v (arrays b + (a-b)))
 }.
 
 Lemma must_return rt (H : honest rt) name v : valid_call w name v -> ~ reporter name ->
@@ -1450,6 +1460,8 @@ Proof.
     + subst name. injection Stop as Eq. now left.
     + subst name. injection Stop as Eq. now left.
     + unfold reporter in Report. repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
+  - intros name c v K m ro arrays [Bad|[Bad|[Bad|Report]]]; try discriminate.
+    repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
 Qed.
 
 Theorem arena_honest : honest arena_world arena_link.
@@ -1772,7 +1784,7 @@ Qed.
     runtime serves the warm getter only. It cannot initialize data. *)
 Example warm_runtime : honest model runtime.
 Proof.
-  constructor; try (unfold contract; intros; discriminate).
+  constructor; try (unfold contract; intros; discriminate); try (intros; discriminate).
   - exact (proj1 (proj2 published_hit)).
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.

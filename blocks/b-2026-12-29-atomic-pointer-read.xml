@@ -1,0 +1,10 @@
+<block id="b-2026-12-29-atomic-pointer-read" kind="finding" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" created="2026-12-29T11:19:00Z">
+  <title>What does the atomic pointer load return?</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/backend/SelectAtomicRead.v"/>
+  <about path="nanofil/rocq/backend/SelectAtomicDiagnostic.v"/>
+  <tag name="formal"/>
+  <p>When a program reads a pointer, it needs the bounds that go with that address. The proof now assumes that after a successful check the runtime returns the address in RAX and its lower bound in RDX. The new rule, <c>atomic_read_ok</c>, also requires the helper to preserve the memory map and all bytes outside its stack space.</p>
+  <p>Fil-C stores the lower bound separately from the address. The runtime checks eight bytes, reads the address, issues a fence and then reads the second word. If the word is odd, it points to a box. The proof only covers heaps with even lower bounds. In the pinned source, see <c>filc_runtime.c:2275–2278</c> and <c>filc_runtime.h:3490–3503</c>.</p>
+  <p>The inline check can fail before the helper runs. The examples show why the reporter must still check bounds when the address is also misaligned or the object is also free. Both examples produce the bounds fault that the IR specifies.</p>
+</block>

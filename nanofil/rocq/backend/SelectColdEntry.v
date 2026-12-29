@@ -154,6 +154,7 @@ Proof.
   - intros name v _ _ _. exists Exhausted. reflexivity.
   - intros name v why Valid _ Stop. injection Stop as E. subst why.
     destruct Valid as [->|[-> _]]; now right.
+  - intros name c v K m ro arrays [Bad|[Bad _]]; discriminate.
 Qed.
 
 (** The same history rules out a zero-filled IR object. Writing the
