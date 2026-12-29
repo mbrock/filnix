@@ -188,10 +188,19 @@ ftlc.overrideAttrs (
       ${unzip}/bin/unzip -q ${sqlite}
       cd sqlite-amalgamation-3540000
       mkdir -p "$out/bin" "$out/libexec/native" "$out/libexec/small" "$out/libexec/fugc"
-      sources=(-O3 -I. -DSQLITE_THREADSAFE=0 -DSQLITE_DISABLE_INTRINSIC -DSQLITE_MAX_MMAP_SIZE=0
-               -DSQLITE_OMIT_WAL -DSQLITE_OMIT_LOAD_EXTENSION sqlite3.c ${./query.c})
+      common=(-O3 -I. -DSQLITE_DISABLE_INTRINSIC -DSQLITE_MAX_MMAP_SIZE=0
+              -DSQLITE_OMIT_WAL -DSQLITE_OMIT_LOAD_EXTENSION sqlite3.c)
+      sources=("''${common[@]}" -DSQLITE_THREADSAFE=0 ${./query.c})
+      threaded=("''${common[@]}" -DSQLITE_THREADSAFE=1 ${./threaded-query.c})
       ${ftlc}/bin/ftlc "''${sources[@]}" -o "$out/libexec/native/query"
+      ${ftlc}/bin/ftlc "''${threaded[@]}" -o "$out/libexec/native/threaded-query"
       patch -p1 < ${./sqlite.patch}
+      ${final.finalPackage}/bin/ftlc --pizlo-object "''${threaded[@]}" -o threaded.o
+      ${final.finalPackage}/bin/ftlc-ptr-link fugc threaded.o "$out/libexec/fugc/threaded-query"
+      timeout 60 "$out/libexec/native/threaded-query" > plain-threads
+      FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 60 "$out/libexec/fugc/threaded-query" > checked-threads
+      grep -Fx 40000 plain-threads
+      cmp plain-threads checked-threads
       ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" -o "$out/bin/query"
       ${final.finalPackage}/bin/ftlc --pizlo-object "''${sources[@]}" -o query.o
       ${final.finalPackage}/bin/ftlc-ptr-link small query.o "$out/libexec/small/query"
@@ -675,6 +684,10 @@ ftlc.overrideAttrs (
       mode=\$1; obj=\$2; dst=\$3
       case "\$mode" in
         small)
+          if [[ \$(${stdenv.cc.bintools.bintools_bin}/bin/nm -u "\$obj") == *__pz_fugc_* ]]; then
+            echo 'ftlc-ptr-link: small is single-threaded; link pthread programs with fugc' >&2
+            exit 2
+          fi
           exec ${stdenv.cc}/bin/cc -pie "$out/libexec/small_rt.o" "\$obj" -o "\$dst"
           ;;
         fugc)
@@ -703,6 +716,21 @@ ftlc.overrideAttrs (
       work=$(mktemp -d)
       trap 'rm -rf "$work"' EXIT
       cd "$work"
+
+      for opt in -O0 -O3; do
+        "$out/bin/ftlc" --pizlo-object "$opt" ${./threads.c} -o threads.o
+        if "$out/bin/ftlc-ptr-link" small threads.o unsupported 2>error; then exit 1; fi
+        grep -F 'small is single-threaded' error
+        "$out/bin/ftlc-ptr-link" fugc threads.o threads
+        FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./threads
+        args=()
+        for fault in worker-overrun freed-result expired-errno atomic-overrun revoked-read free-errno; do
+          args+=(x)
+          status=0
+          FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 10 ./threads "''${args[@]}" || status=$?
+          test "$status" = 132 || { echo "$fault: expected SIGILL, got $status" >&2; exit 1; }
+        done
+      done
 
       # Verify one --pizlo-object ELF links and runs identically on small and FUGC.
       "$out/bin/ftlc" --pizlo-object -O3 ${./fugc.c} -o fugc.o

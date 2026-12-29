@@ -40,6 +40,11 @@ static bool collecting_os(StringView name) {
            name == "timegm" || name == "strptime";
 }
 
+static bool atomic_pointer_store(const Inst* i) {
+    return (is_asm(i, AsmOp::AtomicStore) || is_asm(i, AsmOp::AtomicXchg)) &&
+           i->ops.size() == 3 && i->ops[2]->ty == Ty::Ptr;
+}
+
 // Match __pz_header / Fil-C struct filc_object in runtime.c. Every checked
 // pointer carries its payload base (lower); the 16-byte header sits directly
 // below it at lower - 16 (upper) and lower - 8 (aux ptr | flags). Ordinary
@@ -82,6 +87,7 @@ struct Images {
     i32 bss_table = -1;
     i32 root_table = -1;
     bool stress;
+    bool threaded = false;
     UnorderedMap<String, Function*> helpers;
     UnorderedSet<Function*> collects;
 
@@ -97,7 +103,8 @@ struct Images {
 
     static bool writable(const Global& g) {
         // FTLC lowers simple printf calls to reads of two output counters.
-        return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" || errno_cell(g));
+        return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" ||
+                               g.name == "__pz_workers" || errno_cell(g));
     }
 
     i32 wrap_string(i32 sidx) {
@@ -131,7 +138,7 @@ struct Images {
             // Do it before creating the relocation to its four-byte cell.
             if (errno_cell(g)) g.tls = false;
             else if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
-                g.name != "__pz_token" && g.name != "__pz_signals" &&
+                g.name != "__pz_token" && g.name != "__pz_signals" && g.name != "__pz_workers" &&
                 g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
         }
@@ -617,7 +624,7 @@ struct Pass {
 
     void access(Inst* i) {
         bool atomic = i->op == Op::Syscall;
-        bool store = atomic ? asm_kind(i) == AsmOp::AtomicStore : i->op == Op::Store;
+        bool store = atomic ? asm_kind(i) != AsmOp::AtomicLoad : i->op == Op::Store;
         Inst* addr = i->ops[atomic ? 1 : 0];
         if (addr->ty != Ty::Ptr) fatal("--pizlo-stack: %s: non-pointer access", f.name.c_str());
         u32 n = atomic ? u32(asm_arg(i)) : ty_size(i->mem);
@@ -737,7 +744,7 @@ struct Pass {
 
     bool is_safepoint_inst(const Inst* i) const {
         if (i->op == Op::Store && i->mem == Ty::Ptr) return true;
-        if (is_asm(i, AsmOp::AtomicStore) && i->ops.size() >= 3 && i->ops[2]->ty == Ty::Ptr) return true;
+        if (atomic_pointer_store(i)) return true;
         if (i->op == Op::MemCopy && images.slots) return true;
         if (i->op != Op::Call) return false;
         Function* g = i->callee;
@@ -751,12 +758,13 @@ struct Pass {
 
     bool needs_scratch_inst(const Inst* i) const {
         if (i->op == Op::Store && i->mem == Ty::Ptr) return true;
-        if (is_asm(i, AsmOp::AtomicStore) && i->ops.size() >= 3 && i->ops[2]->ty == Ty::Ptr) return true;
+        if (atomic_pointer_store(i)) return true;
         if (i->op == Op::MemCopy && images.slots) return true;
         if (i->op != Op::Call) return false;
         Function* g = i->callee;
         if (!g->is_runtime || g->user_body) return false;
         if (g->name == "realloc") return true;
+        if (images.threaded && (g->name == "read" || g->name == "write")) return true;
         if (images.slots && (g->name == "memcpy" || g->name == "memmove")) return true;
         if (parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const) return true;
         if (collecting_os(g->name) && g->name != "fork") return true;
@@ -873,7 +881,15 @@ struct Pass {
 
     void call(Inst* i) {
         Function* g = i->callee;
+        if (images.threaded && g->is_runtime && (g->name == "fork" || g->name == "__pz_pause" ||
+            g->name == "setjmp" || g->name == "longjmp"))
+            fatal("--pizlo-object: unsupported threaded call to %s", g->name.c_str());
         if (!checked(g)) {
+            if (f.is_runtime && !f.user_body && g->is_runtime && g->name.starts_with("__pz_fugc_")) {
+                b->append(i);
+                on_safepoint();
+                return;
+            }
             if (g->is_runtime && i->ty == Ty::Ptr &&
                 ((g->name == "malloc" && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
                  (g->name == "realloc" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr))) {
@@ -1077,6 +1093,16 @@ struct Pass {
                 out().branch(nullptr, done);
                 b = done;
                 local_cap = std::move(saved_caps);
+                if (images.threaded && (g->name == "read" || g->name == "write")) {
+                    bool scratch = false;
+                    add_operand(i, slot_addr(p, get_cap(p), scratch0, scratch));
+                    add_operand(i, out().constant(Ty::I32, g->name == "read"));
+                    i->callee = images.helper("__pz_thread_io");
+                    b->append(i);
+                    if (scratch) write(frame, 16 + 8 * scratch0, zero);
+                    on_safepoint();
+                    return;
+                }
                 if (g->name == "read") {
                     i->callee = images.helper("__pz_read");
                     add_operand(i, get_cap(p));
@@ -1124,7 +1150,8 @@ struct Pass {
     }
 
     void run(bool optimize) {
-        if (optimize) find_loop_bounds();
+        // A different worker can revoke an object at a loop poll.
+        if (optimize && !images.threaded) find_loop_bounds();
         if (f.calls_setjmp) {
             for (Inst* i : insts_of(f))
                 if (i->op == Op::Call && i->callee->is_runtime && i->callee->name == "setjmp" && !i->ops.empty())
@@ -1307,6 +1334,8 @@ struct Pass {
                 }
             }
             if (is_loop_header[k] && frame) {
+                if (images.threaded)
+                    out().make(Op::Call, Ty::None)->callee = images.helper("__pz_fugc_tick");
                 Inst* st = out().load(Ty::I8, Ty::I8, out().offset(thread, 8));
                 Inst* st32 = out().make(Op::ZExt, Ty::I32, {st});
                 Inst* masked = out().make(Op::And, Ty::I32, {st32, out().constant(Ty::I32, 14)});
@@ -1376,7 +1405,8 @@ struct Pass {
                         if (kind == AsmOp::Trap && i->ops.empty()) break;
                         if (kind == AsmOp::Barrier && i->ty == Ty::I64) break;
                         if ((kind == AsmOp::AtomicLoad && i->ops.size() == 2) ||
-                            (kind == AsmOp::AtomicStore && i->ops.size() == 3 && i->ty == Ty::I64)) {
+                            ((kind == AsmOp::AtomicStore || kind == AsmOp::AtomicXchg || kind == AsmOp::AtomicXadd) &&
+                             i->ops.size() == 3 && i->ty == Ty::I64)) {
                             access(i);
                             continue;
                         }
@@ -1437,6 +1467,8 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         fatal("--pizlo-stack: missing runtime state globals");
     for (Function* f : m.funcs)
         if (f->is_runtime && !f->user_body && f->name.starts_with("__pz_")) images.helpers[f->name] = f;
+    images.threaded = images.helpers.contains("__pz_checked_worker");
+    if (images.threaded && !object_mode) fatal("pthread_create requires --pizlo-object and ftlc-ptr-link fugc");
 
     UnorderedMap<Function*, usize> uses;
     for (Function* f : m.funcs) {
@@ -1455,6 +1487,12 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         compute_rpo(*f);
         bool reads_arg = false, writes_or_calls = false;
         for (Inst* i : insts_of(*f)) {
+            // The builtin casts its address to a machine word. Recover the
+            // pointer before liveness analysis, never through an integer round trip.
+            if ((is_asm(i, AsmOp::AtomicLoad) || is_asm(i, AsmOp::AtomicStore) ||
+                 is_asm(i, AsmOp::AtomicXchg) || is_asm(i, AsmOp::AtomicXadd)) &&
+                i->ops.size() >= 2 && i->ops[1]->op == Op::PtrToInt)
+                set_operand(i, 1, i->ops[1]->ops[0]);
             if (i->op == Op::Load && i->ops[0]->op == Op::Arg) reads_arg = true;
             if (i->op == Op::Store || i->op == Op::MemCopy || i->op == Op::Call || is_asm(i, AsmOp::AtomicStore))
                 writes_or_calls = true;
@@ -1473,7 +1511,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         images.slots |= any_inst(*f, [](const Inst* i) {
             return i->mem == Ty::Ptr ||
                    (is_asm(i, AsmOp::AtomicLoad) && i->ty == Ty::Ptr) ||
-                   (is_asm(i, AsmOp::AtomicStore) && i->ops.size() >= 3 && i->ops[2]->ty == Ty::Ptr) ||
+                   Pizlo::atomic_pointer_store(i) ||
                    (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const);
         });
         // Register packing would separate an aggregate from its shadow.
@@ -1529,15 +1567,16 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             if (i->op == Op::GlobalAddr) images.wrap_global(i32(i->imm));
             else if (i->op == Op::StrAddr) images.wrap_string(i32(i->imm));
             if ((i->op == Op::Store && i->mem == Ty::Ptr) ||
-                (is_asm(i, AsmOp::AtomicStore) && i->ops.size() >= 3 && i->ops[2]->ty == Ty::Ptr) ||
+                Pizlo::atomic_pointer_store(i) ||
                 (i->op == Op::MemCopy && images.slots))
                 seed(f);
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
+                if (images.threaded && (name == "read" || name == "write")) seed(g);
                 if (name == "malloc" || name == "calloc" || name == "realloc" ||
-                    name == "__ftlc_collect" || name == "setjmp" || Pizlo::collecting_os(name))
+                    name == "__ftlc_collect" || name == "setjmp" || name.starts_with("__pz_fugc_") || Pizlo::collecting_os(name))
                     seed(g);
                 if (images.slots && (name == "memcpy" || name == "memmove")) seed(f);
                 if (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const) seed(f);
@@ -1627,8 +1666,32 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         }
     }
     if (object_mode) {
-        // Object builds run inside a host or Fil-C process whose CRT owns %fs.
-        // Single-threaded runtime __thread globals become ordinary data.
+        // The host owns %fs. Redirect runtime TLS and stack bookkeeping to
+        // the shim before dropping FTLC's standalone TLS layout.
+        if (images.threaded) {
+            Vec<i64> offsets(orig_globals, -1);
+            i64 next = 64;
+            for (usize j = 0; j < orig_globals; ++j) {
+                auto& g = m.globals[j];
+                if (g.name == "__pz_stack_lo") offsets[j] = 0;
+                else if (g.name == "__pz_stack_size") offsets[j] = 8;
+                else if (g.runtime_data && g.name == "errno") offsets[j] = images.glob_hdr_off[j] ? 16 : 32;
+                else if (g.tls || g.name == "__pz_top") {
+                    next = (next + g.align - 1) & -i64(g.align);
+                    offsets[j] = next;
+                    next += g.size;
+                }
+            }
+            if (next > 65536) fatal("ftlc: runtime TLS exceeds 64 KiB");
+            for (Function* f : m.funcs) for (Inst* i : insts_of(*f)) {
+                if (i->op != Op::GlobalAddr || usize(i->imm) >= orig_globals || offsets[i->imm] < 0) continue;
+                i64 off = offsets[i->imm];
+                i->set_op(Op::Call);
+                i->imm = 0;
+                i->callee = images.helper("__pz_fugc_tls");
+                add_operand(i, IRBuilder(*f).before(i).constant(Ty::I64, off));
+            }
+        }
         for (Global& g : m.globals) g.tls = false;
         Function* user_main = m.main;
         if (user_main) {
@@ -1638,10 +1701,23 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             entry->params = {Ty::I32, Ty::I64, Ty::I64};
             entry->ret_ty = Ty::I32;
             Block* b = entry->new_block();
-            IRBuilder ib(*entry, b);
             Inst* a0 = entry->new_inst(Op::Arg, Ty::I32); a0->imm = 0; b->append(a0);
             Inst* a1 = entry->new_inst(Op::Arg, Ty::I64); a1->imm = 1; b->append(a1);
             Inst* a2 = entry->new_inst(Op::Arg, Ty::I64); a2->imm = 2; b->append(a2);
+            if (images.threaded) {
+                // Only the shim enters with a negative argc and a slot number.
+                IRBuilder ib(*entry, b);
+                Block* worker = entry->new_block();
+                Block* start = entry->new_block();
+                ib.branch(ib.cmp(Op::Eq, a0, ib.constant(Ty::I32, -1)), worker, start);
+                IRBuilder wb(*entry, worker);
+                Inst* t = wb.make(Op::Call, Ty::I64);
+                t->callee = images.helper("__pz_thread_get");
+                wb.make(Op::Call, Ty::None, {a1, t, wb.constant(Ty::I64, 1)})->callee = images.helper("__pz_checked_worker");
+                wb.make(Op::Ret, Ty::None, {wb.constant(Ty::I32, 0)});
+                b = start;
+            }
+            IRBuilder ib(*entry, b);
             for (usize gid = 0; gid < orig_globals; ++gid) {
                 if (m.globals[gid].name == "environ" || m.globals[gid].name == "__ftl_envp") {
                     Inst* ga = ib.make(Op::GlobalAddr, Ty::I64);
@@ -1671,7 +1747,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                    n == "__pz_gc_ensure_aux" || n == "__pz_gc_free" ||
                    n == "__pz_gc_realloc" || n == "__pz_gc_store_barrier" ||
                    n == "__pz_gc_poll" || n == "__pz_gc_register_global" ||
-                   n == "__pz_gc_fork";
+                   n == "__pz_gc_fork" || n.starts_with("__pz_fugc_");
         };
         erase_if(m.funcs, [&](Function* f) {
             if (!f->is_runtime || f->user_body || !is_gc_hook(f->name)) return false;
@@ -1683,4 +1759,3 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
 }
 
 }
-

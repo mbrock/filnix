@@ -247,7 +247,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index d483669..4581d32 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,46 @@ Program Parser::run() {
+@@ -94,6 +94,55 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -265,6 +265,12 @@ index d483669..4581d32 100644
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();
++        if (auto it = runtime_.find("pthread_create"); it != runtime_.end() && it->second->referenced) {
++            prog_.roots.push_back(rt("__pz_checked_worker"));
++            prog_.roots.push_back(rt("__pz_fugc_tls"));
++            prog_.roots.push_back(rt("__pz_fugc_tick"));
++            prog_.roots.push_back(rt("__pz_thread_io"));
++        }
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
 +                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
 +                                 "mkdtemp", "tmpfile", "open", "fcntl", "__ftl_assert_fail",
@@ -285,6 +291,9 @@ index d483669..4581d32 100644
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
 +                                 "qsort", "qsort_r", "bsearch", "signal", "raise", "kill", "sleep", "pause",
++                                 "pthread_create", "pthread_join", "pthread_self", "pthread_equal", "pthread_mutex_init",
++                                 "pthread_mutex_lock", "pthread_mutex_unlock", "pthread_mutex_trylock", "pthread_mutex_destroy",
++                                 "pthread_mutexattr_init", "pthread_mutexattr_settype", "pthread_mutexattr_destroy",
 +                                 "fprintf", "vfprintf", "printf", "vprintf", "__ftl_printf", "sprintf", "vsprintf",
 +                                 "snprintf", "vsnprintf", "getdelim", "getline",
 +                                 "scanf", "__ftl_scanf", "vscanf", "fscanf", "vfscanf", "sscanf", "vsscanf"})
@@ -553,6 +562,35 @@ index 9b224e6..2928388 100644
      bool simple = !args.empty() && args[0]->kind == ExprKind::Str;
      if (simple) {
          const String& f = lx_.strings[args[0]->ival];
+@@ -3013,7 +3021,12 @@
+     //@end
+     if (kind < 0) return nullptr;
+     auto a = call_args();
+-    auto asm_op = [&](AsmOp o, i64 width, const Vec<Expr*>& args) { return asm_expr(o, width, args, loc); };
++    auto asm_op = [&](AsmOp o, i64 width, const Vec<Expr*>& args) {
++        Expr* e = asm_expr(o, width, args, loc);
++        if (parse_setup.keep_ptr && args.size() == 3 && args[2]->ty->is_ptr())
++            e->args()[2] = args[2];
++        return e;
++    };
+     auto seq_cst = [&](usize at) {
+         i64 o = 5;
+         if (a.size() > at && !constant_int(cast(rvalue(a[at]), long_type), &o)) o = 5;
+@@ -3077,7 +3090,13 @@
+         Expr* v = by_ptr ? deref(rvalue(arg_at(a, i)), loc) : arg_at(a, i);
+         return vt == t ? cast(rvalue(v), t) : bits(cast(rvalue(v), vt), t);
+     };
+-    auto as_t = [&](Expr* e) { return vt == t ? cast(e, t) : bits(cast(e, t), vt); };
++    if (parse_setup.pizlo_stack && !in_runtime() && t->is_ptr() && kind != Load && kind != Store)
++        fatal(loc, "checked pointer atomics only support load and store");
++    auto as_t = [&](Expr* e) {
++        if (parse_setup.keep_ptr && t->is_ptr() && e->kind == ExprKind::Syscall && kind == Load)
++            e->ty = t;
++        return vt == t ? cast(e, t) : bits(cast(e, t), vt);
++    };
+     if (w == 16) {
+         Type* vp = ptr(void_type);
+         Expr* at = cast(var_ref(pv, loc), vp);
 diff --git a/src/front/sema_overload.cpp b/src/front/sema_overload.cpp
 index ac2e0e7..111ef3b 100644
 --- a/src/front/sema_overload.cpp
@@ -852,6 +890,15 @@ index 22b6934..3adeef7 100644
                          add->nsw = !signed_wrap && old->ty == Ty::I32 && !e->ty->is_unsigned() && e->ty->kind != TypeKind::Ptr;
                          nv = narrow(add, e->ty);
                      }
+@@ -3254,7 +3278,7 @@ class Lowerer {
+                         fatal(e->loc, "this x86 instruction (cpuid, rdtsc, xgetbv, lfence, sfence, x87) "
+                                       "has no equivalent on {}", target_name());
+-                Inst* c = f_->new_inst(Op::Syscall, Ty::I64);
++                Inst* c = f_->new_inst(Op::Syscall, typed_ptr(e->ty) ? Ty::Ptr : Ty::I64);
+                 c->imm = e->ival;
+                 f_->constant_p |= asm_imm_kind(e->ival) == AsmOp::ConstantP;
+                 f_->naked_asm |= asm_imm_kind(e->ival) == AsmOp::NakedBlob;
+                 if (asm_imm_kind(e->ival) == AsmOp::NakedBlob && !sh_.prog.asm_refs.empty())
 @@ -3406,14 +3430,16 @@ class Lowerer {
      }
  

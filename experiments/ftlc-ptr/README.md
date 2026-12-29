@@ -98,11 +98,21 @@ next access stops the query. The [port](sqlite.patch) moves three such
 objects to the heap: the schema arguments, the parser and a temporary
 index that the query planner uses to look up rows by number.
 
-Both builds disable threads, memory mapping, extension loading and the
+The `query` builds disable threads, memory mapping, extension loading and the
 write-ahead log. The driver cannot interrupt a running query. The checked
 build selects SQLite's single-threaded fallback for atomic operations.
 It keeps SQLite's volatile accesses to the interrupt flag and running
 sums. The build checks that summing `1e16`, `1.0` and `-1e16` gives `1.0`.
+
+The same package also builds [threaded-query](threaded-query.c) with
+`SQLITE_THREADSAFE=1`. Four pthreads share one SQLite connection. Each
+prepares its own statement and increments the same counter 10,000 times.
+The build checks that both programs print `40000`.
+
+```sh
+"$db/libexec/native/threaded-query"
+"$db/libexec/fugc/threaded-query"
+```
 
 ## How to run Lua
 
@@ -342,7 +352,7 @@ the shadow alone.
 
 With `--pizlo-object`, FTLC emits a relocatable ELF64 object file (`ET_REL`)
 instead of a standalone static executable. The object exports one entry point,
-`__pz_program_main`, and leaves only the eleven collector hooks undefined.
+`__pz_program_main`, and resolves collector and thread hooks at link time.
 Every allocation carries Fil-C's inline 16-byte header (`upper` at `lower - 16`,
 `aux | flags` at `lower - 8`), and every function that can reach a safepoint
 pushes a standard `filc_frame` onto `thread->top_frame`.
@@ -368,6 +378,36 @@ outputs: plain FTLC in `libexec/native`, standalone `--pizlo-stack` in `bin`,
 and one `--pizlo-object` build linked into both `libexec/small` and
 `libexec/fugc`.
 
+## Running pthreads on FUGC
+
+Compile a program that creates threads with `--pizlo-object` and link it
+with `fugc`. The small collector only supports one thread. The
+[thread test](threads.c) passes heap pointers between workers, collects
+while holding a mutex and returns interior pointers through `pthread_join`.
+
+```sh
+"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object experiments/ftlc-ptr/threads.c -o threads.o
+"$ftlc_ptr/bin/ftlc-ptr-link" fugc threads.o threads
+FUGC_VERIFY=1 FUGC_SCRIBBLE=1 ./threads
+```
+
+Fil-C starts each worker on a native pthread and registers its stack with
+FUGC. A global table keeps the argument, callback and result alive until
+the caller joins the worker. Each worker has its own root frames and `errno`.
+
+Only one worker executes checked code at a time, including the main thread.
+This keeps an address and its shadow together even when two threads write
+the same pointer. Workers take turns at loop polls, contended mutexes,
+joins and direct calls to `read` and `write`. Other native calls, including
+buffered I/O, can stall all workers. Use direct `read` and `write` for pipes
+between threads. CPU-bound workers do not run in parallel.
+
+The runtime supports up to 255 unjoined workers with default attributes,
+ordinary and recursive mutexes, atomic loads and stores of integers and
+pointers, and integer fetch-add and fetch-subtract. Use heap or global
+storage for shared arguments. The compiler rejects threaded `fork`,
+`pause`, `setjmp` and `longjmp` calls.
+
 ## How collection works
 
 Checked allocations use Fil-C's inline 16-byte header directly below the
@@ -387,7 +427,7 @@ headers in functions that can collect also emit a pollcheck against
 
 The pass starts at allocation, store-barrier, and collection calls and follows
 the call graph backwards. A function that cannot reach the collector needs no
-root frame, even when its caller allocates memory. Non-collecting loops still
+root frame, even when its caller allocates memory. In single-threaded builds, non-collecting loops still
 hoist bounds checks before the loop header when the cursor advances only by
 additions or subtractions.
 
@@ -427,7 +467,7 @@ FTLC's native routines parse an integer, float or double. A call such as
 of `kg`. The pass then checks the store to `end` and gives the suffix
 the original string's capability. The caller can read `end[-1]` and the
 collector can trace the string through `end`. The caller and parser share
-the same four-byte `errno` cell in this single-threaded runtime.
+the same four-byte `errno` cell within each thread.
 
 `strerror` gives the caller read-only access through the terminating zero.
 FTLC keeps a separate string for each known error. It reuses one buffer
@@ -562,6 +602,5 @@ revocation traps across `-O0` through `-O3`.
 The allocator, collector, numeric parsers and native I/O routines are trusted. The pass
 rejects other runtime calls, native callbacks, `sigsetjmp`, raw system calls
 and thread-local addresses other than `errno`. It checks allocation bounds rather
-than field bounds, checks volatile loads and stores as single-threaded accesses,
-and traps on unaligned pointer slots. This mode does not support concurrent
-pointer updates.
+than field bounds and traps on unaligned pointer slots. Volatile accesses
+do not synchronize threads.
