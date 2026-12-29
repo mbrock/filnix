@@ -45,32 +45,7 @@ Proof.
   destruct (oid_eqb y b) eqn:E; [apply oid_eqb_eq in E; subst; contradiction|auto].
 Qed.
 
-Lemma select_names ls rs p : distinct ls rs -> distinct (filter p ls) rs.
-Proof.
-  induction ls as [|[x [b|]] ls IH]; simpl; intro H; auto.
-  - destruct H as (Obj & New & Rest). destruct (p _); [|auto]. simpl. split; [exact Obj|].
-    split; [|auto]. intro Bad. apply in_map_iff in Bad as (v & Eq & Member).
-    apply filter_In in Member as [Member _]. apply New. rewrite <- Eq. now apply in_map.
-  - destruct (p _); apply IH; assumption.
-Qed.
-
-Lemma grow ls rs b q : object_region b rs = None -> distinct ls rs ->
-  distinct ls (mkRegion b (addr b + req_extent q) (req_kind q) Live :: map (retire q (addr b)) rs) /\ ~ In (Some b) (map snd ls).
-Proof.
-  intros New H. split.
-  - eapply transport; [exact H|]. intros y _ (r & At & K & L). exists r. cbn [object_region r_id].
-    destruct (oid_eqb b y) eqn:E; [apply oid_eqb_eq in E; subst; congruence|].
-    rewrite lookup_retire, At. cbn [option_map]. unfold retire,victim. rewrite K. destruct (req_kind q); auto.
-  - induction ls as [|[x [y|]] ls IH]; simpl in *; try tauto.
-    + destruct H as ((r & At & _) & _ & Tail). intros [Eq|InY]; [injection Eq as ->; congruence|exact (IH Tail InY)].
-    + intros [Bad|InB]; [discriminate|exact (IH H InB)].
-Qed.
-
-(** The outside deallocator has no obligation to preserve stack
-    regions in an arbitrary IR environment. We first handle functions
-    that do not call out or enter another function. *)
 Definition internal i := match i with Call _ _ _ | RawCall _ _ _ => false | _ => true end.
-Definition leaf f := forallb (fun b => forallb internal (b_insts b)) (fn_blocks f).
 
 Lemma continues ge fr m i e ls m' : internal i = true -> inst_step ge fr m i = Some (IContinue e ls m') ->
   m_regions m' = m_regions m.
@@ -106,11 +81,6 @@ Proof.
     rewrite name_eqb_sym,Away. now apply Names.
 Qed.
 
-Definition active c := c_callers c = [] /\ leaf (fr_fn (c_frame c)) = true /\
-  named (fr_fn (c_frame c)) (fr_locals (c_frame c)) /\
-  distinct (fr_locals (c_frame c)) (m_regions (c_mem c)) /\
-  match fr_at (c_frame c) with Exec _ xs _ => forallb internal xs = true | _ => True end.
-
 Lemma checked ge fr m i out od : doomed_result ge fr m i out = Some od ->
   fst od = out \/ (exists e, fst od = IContinue e (fr_locals fr) m) \/ exists o, fst od = IStop o.
 Proof.
@@ -119,75 +89,105 @@ Proof.
   - destruct (doomed_result_fresh _ _ _ _ _ _ Why D) as [->|(env & w & ->)]; cbn; eauto.
 Qed.
 
-Lemma next ge c d : step ge c = Next d -> active c -> active d.
+From Backend Require SelectLocalState.
+(** A call saves the caller's local bindings. Neither a nested call nor
+    an imported function can insert another binding in that saved list. *)
+Fixpoint single (ls : list (name * option oid)) : Prop := match ls with
+  | [] => True
+  | (x,None)::rest => single rest
+  | (x,Some b)::rest => ~ In (x,Some b) rest /\ single rest
+  end.
+
+Definition bindings_ok f ls := named f ls /\ single ls.
+Definition stack_ok c := bindings_ok (fr_fn (c_frame c)) (fr_locals (c_frame c)) /\
+  Forall (fun p => bindings_ok (fr_fn (fst p)) (fr_locals (fst p))) (c_callers c).
+
+Lemma bindings_start f : bindings_ok f (map (fun p => (fst p,@None oid)) (local_objects f)).
+Proof. split; [apply start_names|]. induction (local_objects f) as [|[x n] xs IH]; cbn; auto. Qed.
+
+Lemma bindings_put f ls x b : bindings_ok f ls -> lookup x ls = Some None ->
+  bindings_ok f (put x (Some b) ls).
 Proof.
-  intros H (Stack & Leaf & Names & Live & Point).
-  destruct (fr_at (c_frame c)) as [xs b|b from|b [|i rest] j] eqn:At.
-  - unfold step in H. rewrite At in H. cases H; unstuck H; injection H as <-; repeat split; auto.
-  - destruct (step_enter _ _ _ _ _ At H) as (blk & e & B & _ & ->).
-    unfold active. cbn. repeat split; auto. unfold leaf in Leaf.
-    exact (proj1 (forallb_forall _ _) Leaf blk (proj1 (find_block_in _ _ _ B))).
-  - unfold step in H. rewrite At in H. unfold jump_step,edge_step,return_step in H. rewrite Stack in H.
-    cases H; unstuck H; injection H as <-; repeat split; auto.
-  - apply Bool.andb_true_iff in Point as [Local Tail].
-    destruct (step_exec_cons _ _ _ _ _ _ _ At H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & I & D & N).
-    destruct (inst_next_next _ _ _ _ _ _ _ N) as [(e & ls & m & Eq & ->)|(g & args & pd & fr & Eq & _)];
-      destruct (checked _ _ _ _ _ _ D) as [F|[(env & F)|(o & F)]]; rewrite F in Eq; try discriminate.
-    + rewrite Eq in I. unfold active. cbn. rewrite (inst_step_locals _ _ _ _ _ _ _ I), (continues _ _ _ _ _ _ _ Local I). auto.
-    + injection Eq as _ <- <-. repeat split; auto.
-    + rewrite Eq in I. destruct (inst_step_call_shape _ _ _ _ _ _ _ I) as [_ [(r & v & a & ->)|(r & v & a & ->)]]; discriminate.
+  intros [Known Once] Unset. split; [now apply bind_name|]. unfold put. cbn [single]. split.
+  - intro I. apply filter_In in I as [_ Away]. cbn [fst] in Away. now rewrite name_eqb_refl in Away.
+  - clear Known Unset. induction ls as [|[y [a|]] rest IH]; cbn in *; auto.
+    + destruct Once as [New Tail]. destruct (negb _); [|auto]. split; [|auto].
+      intro InOld. apply filter_In in InOld. tauto.
+    + destruct (negb _); auto.
 Qed.
 
-(** A heap allocation or argument snapshot leaves the local names
-    alone. A stack allocation also records its base under one name. *)
-Lemma allocate ge c q k base : step ge c = Fresh q k -> fresh (c_mem c) q base -> active c -> active (k base).
+Lemma names_jump ge c l j d : jump_step ge c l j = Next d -> stack_ok c -> stack_ok d.
 Proof.
-  intros H _ (Stack & Leaf & Names & Live & Point).
-  destruct (grow _ _ _ q (unused_id _ base) Live) as [Kept FreshBase].
-  unfold active. rewrite (step_fresh_regions _ _ _ _ H). cbn [allocated m_regions].
-  destruct (fr_at (c_frame c)) as [xs b|b from|b [|i rest] j] eqn:At.
-  - destruct (step_snapshot_fresh _ _ _ _ _ _ At H base) as (S & F & L & _ & A).
-    rewrite S,F,L,A. auto.
+  unfold jump_step,edge_step. intros H B. cases H; unstuck H; try solve [injection H as <-; exact B].
+  all: try injection H as H.
+  all: unfold return_step in H; apply or_stuck_next in H;
+    destruct (invalidate_locals _ _) as [u|] eqn:Clean; [|discriminate];
+    destruct (c_callers c) as [|[caller pd] cs] eqn:S; [discriminate|];
+    destruct B as [_ B]; rewrite S in B; inversion B; subst; cases H; injection H as <-; split; assumption.
+Qed.
+
+Lemma names_next ge c d : step ge c = Next d -> stack_ok c -> stack_ok d.
+Proof.
+  intros H B. destruct (fr_at (c_frame c)) as [xs l|l from|l [|i rest] j] eqn:At.
+  - unfold step in H. rewrite At in H. destruct xs; [injection H as <-; exact B|]. destruct (negb _); discriminate.
+  - destruct (step_enter _ _ _ _ _ At H) as (blk & e & _ & _ & ->). exact B.
+  - unfold step in H. rewrite At in H. eapply names_jump; eassumption.
+  - destruct (step_exec_cons _ _ _ _ _ _ _ At H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & I & D & N).
+    destruct (inst_next_next _ _ _ _ _ _ _ N) as [(e & ls & t & Eq & ->)|(g & args & pd & fr & Eq & Frame & ->)];
+      destruct (checked _ _ _ _ _ _ D) as [F|[(env & F)|(o & F)]]; rewrite F in Eq; try discriminate.
+    + rewrite Eq in I. rewrite (inst_step_locals _ _ _ _ _ _ _ I). exact B.
+    + injection Eq as _ <- <-. exact B.
+    + destruct args as [xs packet]. unfold packet_frame in Frame. destruct (_ <? _)%nat; [discriminate|].
+      destruct (fn_blocks g); [discriminate|]. injection Frame as <-. split; [apply bindings_start|]. constructor; apply B.
+Qed.
+
+Lemma names_allocate ge c q k base : step ge c = Fresh q k -> stack_ok c -> stack_ok (k base).
+Proof.
+  intros H B. destruct (fr_at (c_frame c)) as [xs b|b from|b [|i rest] j] eqn:At.
+  - destruct (step_snapshot_fresh _ _ _ _ _ _ At H base) as (S & F & L & _).
+    unfold stack_ok. now rewrite S,F,L.
   - exact (False_rect _ (step_enter_fresh _ _ _ _ _ _ At H)).
   - unfold step in H. rewrite At in H. exact (False_rect _ (jump_step_not_fresh _ _ _ _ _ _ H)).
-  - apply Bool.andb_true_iff in Point as [_ Tail].
-    destruct (step_exec_cons _ _ _ _ _ _ _ At H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & I & D & N).
+  - destruct (step_exec_cons _ _ _ _ _ _ _ At H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & I & D & N).
     destruct (inst_next_fresh _ _ _ _ _ _ _ _ N) as (cont & Eq & State).
     destruct (doomed_result_out _ _ _ _ _ _ D) as [F|[(env & ls & F)|(o & F)]]; rewrite F in Eq; try discriminate.
-    rewrite Eq in I. rewrite State. destruct (cont base) as [[env ls] m] eqn:Result. cbn.
-    split; [auto|]. split; [auto|].
+    rewrite Eq in I. rewrite State. destruct (cont base) as [[env ls] m] eqn:Result.
     destruct (inst_step_fresh_shape _ _ _ _ _ _ I) as [(d & cls & al & args & -> & L)|(x & size & -> & L)];
-      specialize (L base); rewrite Result in L; cbn in L; rewrite L; auto.
-    cbn [inst_step] in I. cases I; injection I as <- _. split; [now apply bind_name|]. split; [|exact Tail]. unfold put. cbn [distinct].
-    split; [exists (mkRegion (new_id (c_mem c) base) (base + size) Memory.Stack Memory.Live); cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl|].
-    split; [|now apply select_names]. intro Bad. apply in_map_iff in Bad as (v & E & Member).
-    apply filter_In in Member as [Member _]. apply FreshBase. rewrite <- E. now apply in_map.
+      specialize (L base); rewrite Result in L; cbn in L; rewrite L; [exact B|].
+    cbn [inst_step] in I. cases I; injection I as <- _. split; [apply bindings_put; [apply B|assumption]|apply B].
 Qed.
 
-Lemma run ge c d : OpenIR.open_reachable LinkedIR.E_boundary ge c d -> active c -> active d.
+Lemma names_run ge c d : OpenIR.open_reachable LinkedIR.E_boundary ge c d -> stack_ok c -> stack_ok d.
 Proof.
   induction 1; auto. destruct H as [c d S|c site xs o m e Site Args Eff Bind].
-  - destruct S; [eapply next|eapply allocate]; eassumption.
-  - intros (_ & _ & _ & _ & Point). destruct (OpenIR.site_instruction _ _ _ Site) as (_ & i & At & Kind).
-    rewrite At in Point. destruct Kind as [->|[q ->]]; discriminate.
+  - destruct S; [eapply names_next|eapply names_allocate]; eassumption.
+  - exact (fun H => H).
 Qed.
 
-(** The caller may still have pointers into the heap. To show that
-    freeing the locals leaves those objects alone, we need a declared
-    name for each local base and a distinct live object at that base. *)
-Theorem release w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
+Theorem reached_names w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
   program_environment md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
-  leaf (call_function c) = true -> named (lf_fn (lc_frame l)) (lf_locals (lc_frame l)) /\
-  distinct (lf_locals (lc_frame l)) (m_regions (lc_mem l)).
+  bindings_ok (lf_fn (lc_frame l)) (lf_locals (lc_frame l)).
 Proof.
-  intros V Plain Reads Env Ready Path Leaf.
+  intros V Plain Reads Env Ready Path.
   destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Path)
     as (d & Link & _ & fuel & init & first & (fr & st & Frame & _ & -> & _) & Run).
-  assert (Start : active (mkConfig fr [] (call_memory c) fuel)).
+  assert (Start : stack_ok (mkConfig fr [] (call_memory c) fuel)).
   { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
-    injection Frame as <-. unfold active. cbn [c_frame c_callers fr_locals c_mem fr_fn fr_at]. repeat split; auto.
-    - apply start_names.
-    - clear -c. induction (local_objects (call_function c)) as [|[x size] xs IH]; cbn; auto.
-    - destruct (variadic_func _); exact I. }
-  destruct (run _ _ _ Run Start) as (_ & _ & Names & Live & _). inversion Link; subst. now split.
+    injection Frame as <-. split; [apply bindings_start|constructor]. }
+  destruct (names_run _ _ _ Run Start) as [Names _]. inversion Link; subst. exact Names.
+Qed.
+
+Lemma installed_distinct f ls rs : bindings_ok f ls -> SelectLocalState.unique_bases f ls ->
+  (forall x b, In (x,Some b) ls -> here rs b) -> distinct ls rs.
+Proof.
+  intros [Names Once] Unique Installed.
+  assert (Only : forall x y b, In (x,Some b) ls -> In (y,Some b) ls -> x = y).
+  { intros x y b A B. destruct (Names _ _ A) as (n & N & X), (Names _ _ B) as (m & M & Y).
+    eapply Unique; eassumption. }
+  clear Names Unique. induction ls as [|[x [b|]] rest IH]; cbn in *; auto.
+  - destruct Once as [New Tail]. split; [eapply Installed; now left|]. split.
+    + intros Bad. apply in_map_iff in Bad as ([y v] & E & M). cbn in E. subst v.
+      rewrite (Only x y b (or_introl eq_refl) (or_intror M)) in New. contradiction.
+    + apply IH; eauto.
+  - apply IH; eauto.
 Qed.

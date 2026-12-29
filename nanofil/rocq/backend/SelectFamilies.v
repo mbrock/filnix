@@ -27,7 +27,7 @@ From Backend Require SelectClearForm SelectClear.
 From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
-From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectNumericReturn SelectPointerLane SelectLifetime.
+From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectNumericReturn SelectPointerLane.
 From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
 From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun SelectLibrarySpan SelectLibrary SelectLibraryRun.
 From Backend Require SelectLaneReturn SelectLongReturn.
@@ -192,11 +192,9 @@ Definition wide_exit x p := match p, fn_ret (fn x) with
         pointer_lane x k h v z)
   | _,_ => false end.
 
-Definition return_locals f := match local_objects f with [] => true | _ => SelectLifetime.leaf f end.
-
 Definition fam_return x := match action x with
   | Terminator _ eb => match eb_jump eb with
-    | EJumpPlain p => (exit_ok x p || wide_exit x p) && return_locals (fn x)
+    | EJumpPlain p => exit_ok x p || wide_exit x p
     | _ => false end
   | _ => false end.
 
@@ -205,7 +203,7 @@ Definition fam_return x := match action x with
 Definition fam_data x := match action x with
   | Terminator _ eb => match eb_jump eb, fn_ret (fn x) with
     | EJumpPlain (PReturnData src), RData =>
-      pointer_source x src && return_locals (fn x) && rc_framed (context x) &&
+      pointer_source x src && rc_framed (context x) &&
       (depth (context x) mod 16 =? 0) && SelectLoadForm.has_kind x 8 Syntax.Read 8 &&
       forallb (uninterrupted SelectExternal.runtime_name) (emitted x)
     | _,_ => false end
@@ -1134,10 +1132,10 @@ Proof.
 Qed.
 
 Lemma exit_spec x : fam_return x = true -> exists n eb p, action x = Terminator n eb /\
-  eb_jump eb = EJumpPlain p /\ (exit_ok x p || wide_exit x p) = true /\ return_locals (fn x) = true.
+  eb_jump eb = EJumpPlain p /\ (exit_ok x p || wide_exit x p) = true.
 Proof.
   unfold fam_return. repeat match goal with |- context [match ?t with _ => _ end] =>
-    destruct t eqn:?; try discriminate end. intro H. apply andb_true_iff in H as [Form Local].
+    destruct t eqn:?; try discriminate end. intro H.
   do 3 eexists. repeat split; eauto.
 Qed.
 
@@ -1407,7 +1405,7 @@ Theorem return_run (Origins : SelectRuntime.origin_links w rt) (V : validated md
     (rep os md (inv_at w md os a ge [d])) c false l pc u.
 Proof.
   intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Replay Map Phase Roots Program LiveState] Actual.
-  destruct (exit_spec x Ok) as (n & eb & q & Act & Jump & Form & Local).
+  destruct (exit_spec x Ok) as (n & eb & q & Act & Jump & Form).
   unfold matches in Match. rewrite Act in Match.
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control State _|l pc u r d Resume _ _|].
   4: { contradiction. }
@@ -1621,7 +1619,7 @@ Proof.
     left. change (base = call_machine c) in Cont. subst base.
     destruct Roots as (K & ro & arrays & Kept & [Out _] & [Cells _] & Parents & Pages & Released).
     destruct (end_locals w md ge c (fn x) st locals (b_label b) xs (b_jump b) m fuel u _ _ K Program Ready Path P R Locals
-      ltac:(unfold return_locals in Local; destruct (local_objects (fn x)); [contradiction|auto]) LiveState Out) as [Away Release].
+      LiveState Out) as [Away Release].
     pose proof (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) as Heap.
     assert (Free : exists m', invalidate_locals locals m = Some m').
     { destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (t & Ended & _). now exists t. }
@@ -1741,7 +1739,7 @@ Proof.
   unfold fam_data in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
   destruct (eb_jump eb) as [q| |] eqn:Jump; try discriminate.
   destruct q; try discriminate. rename v into src. destruct (fn_ret (fn x)) eqn:Sig; try discriminate.
-  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[Input Local] Framed] Depth] Kind] No].
+  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[Input Framed] Depth] Kind] No].
   assert (Empty : resumes os md x = []).
   { apply SelectALU.no_resumes. apply Forall_forall. intros line InL. apply forallb_forall with (x:=line) in No; [|exact InL].
     exact (uninterrupted_outside _ _ _ (fun name => SelectExternal.runtime_external _ _ name Built) No). }
@@ -1799,7 +1797,7 @@ Proof.
     (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & Fits & Root).
   specialize (Value ge). specialize (Root K ro Current).
   destruct (end_locals w md ge c (fn x) st locals (b_label b) xs (JRet src) m fuel u _ _ K Program Ready Path P R Locals
-    ltac:(unfold return_locals in Local; destruct (local_objects (fn x)); [contradiction|auto]) LiveState Out) as [Away Release].
+    LiveState Out) as [Away Release].
   assert (Entry : call_function c = fn x) by (symmetry; exact (SelectOutermost.entry_function _ _ _ _ Path eq_refl)).
   destruct State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
   rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.
