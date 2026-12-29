@@ -3,7 +3,7 @@
     We resume the IR only after the caller saves both pointer words. *)
 
 From Stdlib Require Import List String ZArith Bool Relations Lia.
-From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
   Amd64File Amd64Checks Amd64AllocatedHome Located LocatedAllocation LocatedTyped
@@ -11,7 +11,8 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm SelectRoutes
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
-  SelectGetterForm SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame.
+  SelectGetterForm SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame
+  SelectSpill SelectFlightInputs SelectAccessStep.
 From Backend Require LocatedCuts SelectRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -23,13 +24,13 @@ Theorem alloc_run w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   unique_labels (output_lines os) = true -> run_family w md os a ge hs fam_alloc.
 Proof.
   intros Honest Valid Built Labels x c l pc u Ok Site Cut Machine Inv.
-  destruct (alloc_shape _ Ok) as (ord & eb & off & idx & d & al & n & Act & Align & Size & Dest).
-  unfold destination in Dest. cbn zeta in Dest. destruct (nm_find d _) as [r|] eqn:Reg; [|discriminate].
+  destruct (alloc_shape _ Ok) as (ord & eb & off & idx & d & al & n & src & Act & Align & Input & Dest & Loc).
+  unfold result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
-  destruct Dest as [[[Wide Member] Kept] Check]. apply temp_member in Member.
-  destruct (alloc_window os md x _ _ _ _ _ _ _ _ _ Built Act Align Reg Wide Slot Check) as (Lines & Len & Empty).
+  destruct Dest as [[[[Wide Member] Kept] Check] Addr]. apply temp_member in Member.
+  destruct (alloc_window os md x _ _ _ _ _ _ _ _ _ Built Act Align Loc Addr Wide Slot Check) as (Lines & Len & Empty).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
-  assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain (Let d P (Alloc al) [Const n])))) (lf_at (lc_frame l))).
+  assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain (Let d P (Alloc al) [n])))) (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
@@ -50,7 +51,7 @@ Proof.
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
-    set (ins := lead ++ Let d P (Alloc al) [Const n] :: (trail ++ extra) ++ rest).
+    set (ins := lead ++ Let d P (Alloc al) [n] :: (trail ++ extra) ++ rest).
     assert (Pt : pt = Exec (b_label b) ins (b_jump b)) by (rewrite Point; unfold ins; now rewrite <- app_assoc).
     clear Point. subst pt.
     assert (End : S (S (S (S (S (S (S (start os x))))))) =
@@ -67,10 +68,9 @@ Proof.
     assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
     { unfold pm,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
     assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
-    assert (Home : pm_home pm d = HReg r /\ pm_lower pm d = HSlot dest).
-    { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home,key_pm_loc.
-      unfold kept in Kept. now rewrite Kept,Reg,Slot. }
-    destruct Home as [HD LD]. rewrite <- Pm in Check. rewrite <- Inventory in Member.
+    assert (LD : pm_lower pm d = HSlot dest).
+    { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home. unfold kept in Kept. now rewrite Kept,Slot. }
+    rewrite <- Pm in Check. rewrite <- Inventory in Member.
     assert (Kind : forall k, In (d,k) (pm_temps pm) -> k = P).
     { rewrite Inventory in Member |- *. intros k I. exact (LocatedCuts.unique_class _ _ _ _ Unique I Member). }
     assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
@@ -79,37 +79,67 @@ Proof.
     destruct Roots as (K & ro & arrays & Heap & Live & Wait & Free). rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     set (rel := rep os md (inv w md os a ge)).
-    refine (alloc_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) n d
-      Ready Plan Ctx Check Active Map Live Wait Heap Machine Placed (Interior (S (start os x)) ltac:(lia))
+    set (i := Let d P (Alloc al) [n]).
+    pose proof (local_locations ge (layout_of md) [] (fn x) st locals cs (b_label b) lead
+      (i :: (trail ++ extra) ++ rest) (b_jump b) m fuel Lead) as PrefixIR.
+    assert (Operands : operand_reads pm st i).
+    { destruct Path as (ticks & init & first & Neg' & Start' & Run).
+      pose proof (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
+        (proj1 (proj1 (SelectRuntime.ready_file _ _ _ Ready))) Start'
+        (SelectTyped.typed_call w md Valid ge c ticks init first Env Ready Neg' Start') _
+        (rt_trans _ _ _ _ _ Run (local_run _ _ _ _ _ PrefixIR))) as Typed. exact Typed. }
+    assert (Body0 : body pm (context x) entry st u).
+    { destruct (here _ _ _ _ _ _ _ _ Active) as (pl & rc & P0 & C0 & Body0).
+      cbn [lc_frame lf_fn] in P0,C0. rewrite Plan in P0. injection P0 as <-. rewrite Ctx in C0. now injection C0 as <-. }
+    rewrite Pm in Operands,Body0.
+    destruct (flight_value x c entry u st i (bounds_at _ _ _ _ _ _ _ _ Active) Body0
+      (fun y k e => slots _ _ _ _ _ _ _ _ Active _ _ y k e Plan Ctx) Operands ge m (FValue n) src Input Loc
+      ltac:(intros y Eq; cbn [flight_arg_val] in Eq; subst n; now left)) as [Allowed Eval].
+    cbn [flight_arg_x] in Eval. rewrite <- Pm in Eval.
+    refine (alloc_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) n src d
+      Ready Plan Ctx Check Active Map Live Wait Heap Machine Placed Loc Allowed (Interior (S (start os x)) ltac:(lia))
       (Interior (S (S (start os x))) ltac:(lia)) _).
     intros Prepared Back Current Parents Before TLS Arg Reach Here.
     destruct (placed_cons _ _ _ _ Here) as [Call TailLines].
     assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
     refine (allocate_call a c ge hs rel (S (S (start os x))) _ w md K ro arrays entry (fn x) st locals cs (b_label b) ins (b_jump b)
-      m fuel (lowered x) (context x) (wrap S64 n) Valid Plain Reads Compiled Honest Ready Outside At Plan Ctx Check
-      Prepared Back Before Current Parents Free TLS Arg Size Reach Call _).
-    intros t more flags arr base mem' after Grant Fit Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
+      m fuel (lowered x) (context x) (read_input S64 src u) al false Valid Plain Reads Compiled Honest Ready Outside At Plan Ctx Check
+      Prepared Back Before Current Parents Free TLS Arg Align _ Reach Call _).
+    { intro Big. eexists. split; [exact (local_run _ _ _ _ _ PrefixIR)|]. exists st. split; [apply loses_same|].
+      unfold Semantics.final. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem lc_frame lc_mem lf_at lf_doomed
+        i inst_step op_arg_classes map2_option lf_fn lf_store fr_env]. fold pm. rewrite Eval.
+      cbn [op_res op_res_int]. apply Z.ltb_lt in Big. now rewrite Big. }
+    intros t more flags arr base mem' after Size Grant Fit Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
     assert (Good : slot_ok (context x) entry t dest).
     { eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P dest Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
       rewrite <- Pm; [exact Member|now right]. }
+    assert (Home : output_home pm (context x) entry t d /\ pm_home pm d <> HSlot dest).
+    { unfold address_ok in Addr. unfold output_home. rewrite Pm. cbn [allocated_placement pm_home].
+      unfold temp_home,key_pm_loc. unfold kept in Kept. rewrite Kept. destruct (nm_find d _) as [r|] eqn:Reg.
+      - split; [split; [reflexivity|exact (saved_destination _ _ _ _ _ _ Ctx Reg)]|discriminate].
+      - destruct (slot (rc_cx (context x)) (KTmp d)) as [e|] eqn:Place; [|discriminate]. apply negb_true_iff,Z.eqb_neq in Addr.
+        split; [|change (HSlot e <> HSlot dest); congruence]. exists e. split; [reflexivity|]. split; [reflexivity|].
+        eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P e Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn].
+        + now rewrite <- Pm.
+        + left. cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. now rewrite Kept,Reg,Place. }
+    destruct Home as [Out Sep].
     refine (alloc_moves w md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b)
-      m fuel t d al n r dest (S (S (S (start os x)))) Program Ready Path Replay Plan Ctx Reg Wide Slot Member Kind HD LD
-      (saved_destination _ _ _ _ _ _ Ctx Reg) (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body Lead Last Align Size Grant Fit TailLines _ _ _ _);
+      m fuel t d al n _ dest (S (S (S (start os x)))) Program Ready Path Replay Plan Ctx Out Wide Slot Member Kind Sep LD
+      (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body Lead Last Eval Size Grant Fit TailLines _ _ _ _);
       [apply Interior; lia|apply Interior; lia|apply Interior; lia|].
-    intros out v next Reach' Replay' Earlier State M Bytes Private Cell Same.
+    intros out v next Reach' Replay' Earlier State M Private Update.
     assert (Prior : forall y e, In (y,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) y ->
       pm_lower pm y = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) ins (b_jump b)) y /\ exists p, read_temp pm st y P = Some (WPtr p)).
     { intros y e Class Need SlotY Ne. pose proof (Earlier y e Class Need SlotY ltac:(intro Eq; subst y; congruence)) as LiveY.
       split; [exact LiveY|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class LiveY)]. }
-    assert (Range : wrap S64 base = base) by (apply wrap_small; pose proof (proj1 Grant); change (0 <= base < 2^64); lia).
     assert (Keep : retained_on w md c (cursor (fn x) st locals cs (b_label b) ins (b_jump b) mem' fuel) t more flags arr)
       by (destruct Retained; constructor; assumption).
-    destruct (pointer_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) mem' fuel
+    destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) mem' fuel
       t v more more flags arr dest base _ _ _ Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
-      Keep Root (slot_align _ _ _ _ Good) Range Bytes Cell Same Prior) as [Frame' Resident].
+      Keep Root Update Prior) as [Frame' Resident].
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].

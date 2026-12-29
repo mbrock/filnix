@@ -22,8 +22,41 @@ Definition roundtrip := ir_fn{ "export" "roundtrip"() -> (RClass L) {
   @"read": %"r" : A = (Check 0 8 Read 8) %"p";
     %"x" : L = (RawLoad LdL 0) %"r" => ret %"x"
 } }.
+
+(** Five arguments compete with the new pointer for the five registers
+    that survive a [[poll]]. The compiler spills the pointer, then copies
+    it into a register once the arithmetic frees one. *)
+Definition pressure al := ir_fn{ "export" "pressure"(L %"a", L %"b", L %"c", L %"d", L %"e", L %"size") -> (RClass L) {
+  @"entry": %"p" : P = (Alloc al) %"size" => goto poll "use";
+  @"use": %"aa" : L = Mul %"a", %"a"; %"u" : L = Sub %"aa", %"a";
+    %"bb" : L = Mul %"b", %"b"; %"v" : L = Sub %"bb", %"b";
+    %"cc" : L = Mul %"c", %"c"; %"s" : L = Sub %"cc", %"c";
+    %"dd" : L = Mul %"d", %"d"; %"t" : L = Sub %"dd", %"d";
+    %"ee" : L = Mul %"e", %"e"; %"z" : L = Sub %"ee", %"e";
+    %"ab" : L = Add %"u", %"v"; %"cd" : L = Add %"s", %"t";
+    %"sum" : L = Add %"ab", %"cd"; %"value" : L = Add %"sum", %"z";
+    (Flight (TAtom "q") Copy [FAddress (Tmp (TAtom "p"))] (LowerOf (Tmp (TAtom "p"))));
+    %"w" : A = (Check 0 8 Write 8) %"q";
+    store Wl [%"w" + 0] <- %"value" => goto poll "read";
+  @"read": %"r" : A = (Check 0 8 Read 8) %"q";
+    %"x" : L = (RawLoad LdL 0) %"r" => ret %"x"
+} }.
 End Sample.
 Import Sample.
+Example pressure_covered :
+  let f := pressure 8 in let md := [IFunc f] in let pm := lo_place (layout_of md) f in
+  validated md /\ covered family md /\ pm_home pm (TAtom "p") = HSlot 8 /\
+  exists code, compiles_to_amd64 md code.
+Proof.
+  intros f md pm. split; [vm_compute; reflexivity|]. split.
+  - split; [intros g [E|[]]; injection E as <-; reflexivity|]. split; [|vm_compute; reflexivity].
+    intros g pl rc bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[<-|[<-|[]]]];
+      intro Member; repeat (destruct Member as [<-|Member]; [exact I|]); contradiction.
+  - split; [vm_compute; reflexivity|].
+    let os := eval vm_compute in (match force_pieces (module_code_allocated md) with Some xs => xs | None => [] end) in
+    exists (output_lines os),os; vm_compute; now repeat split.
+Qed.
+
 Definition program := [IFunc roundtrip].
 Definition output := Eval vm_compute in
   match force_pieces (module_code_allocated program) with Some os => os | None => [] end.

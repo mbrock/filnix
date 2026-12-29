@@ -69,7 +69,8 @@ Theorem framed_call {functions : FileCall.table} {rt os} (a : addresses rt (outp
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s curr u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
-  tls u = tls s -> frame_helper name -> (forall why, allowed_stop name u why -> why = Exhausted) ->
+  tls u = tls s -> frame_helper name ->
+  (forall why, allowed_stop name u why -> finished (FileCall.result functions) ge (layout_of md) c l (RuntimeStop name why) u) ->
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     valid_call w name u -> borrows w c name u -> call_helper rt name u = Some t ->
@@ -108,7 +109,7 @@ Proof.
   - split; [destruct Kind as [->|[->|[->| ->]]]; change (limit (call_machine c) <= stack u <= stack (call_machine c)); lia|].
     split; [exact Align|]. split; [left; exact (eq_trans TLS Thread)|]. right. right.
     destruct Kind as [->|[->|[->| ->]]]; unfold site_helpers; simpl; tauto.
-  - intros why Stop. rewrite (Stops _ Stop). left. exact I.
+  - exact Stops.
   - intros t ValidCall Loan Call Storage At.
     exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage At Before Roots Now). intro Conv.
     destruct (store_intact _ _ _ _ _ Kind (eq_trans TLS Thread) Low NZ Storage Conv) as [Keep Origin].
@@ -148,7 +149,7 @@ Proof.
   refine (framed_call a c ge hs rep pc u w md K ro arrays s f original st locals cs b ins j m fuel pl rc name
     Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait TLS _ _ Reach Line _).
   - unfold frame_helper. tauto.
-  - intros why Stop. destruct Kind as [->| ->]; [exact Stop|contradiction].
+  - intros why Stop. destruct Kind as [->| ->]; [change (why = Exhausted) in Stop; subst why; now left|contradiction].
   - intros t small next ValidCall Loan Call Storage At Before Roots Now Recover.
     assert (Member : small base) by exact (Dest _ Now).
     pose proof (history_at _ _ _ _ _ _ _ _ Before) as Hist. pose proof (retained_heap _ _ _ _ _ _ _ _ Before) as Objects.

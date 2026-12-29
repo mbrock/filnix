@@ -22,33 +22,37 @@ Proof.
   intros x M. now split.
 Qed.
 
+(** The address may go to a second slot. That slot contains an integer
+    after the move, so no pointer can read it as a [[lower]]. *)
+Definition lower_update entry u v (st out : store) off lw cap :=
+  contents entry v off = lw /\ out (HSlot off) = CCap cap /\
+  forall e k, e <> off -> e mod 8 = 0 -> out (HSlot e) = CCap k ->
+    st (HSlot e) = CCap k /\ contents entry v e = contents entry u e.
+
 Theorem pointer_demands w md K (more : Z -> Prop) m ro u v f st out locals before after entry rc off lw cap :
   let pm := lo_place (layout_of md) f in
   let first := mkLFrame f st locals None before in let last := mkLFrame f out locals None after in
   demands w md K m ro u first (get_reg S64 RBP u) [] ->
   (forall b, K b -> more b) -> metadata_kept w u v -> home_lower w more m ro u lw cap ->
-  frame rc entry u -> body pm rc entry out v -> off mod 8 = 0 -> wrap S64 lw = lw ->
-  bytes v = write_at S64 (bytes u) (at_slot entry off) lw -> out (HSlot off) = CCap cap ->
-  (forall e, e <> off -> out (HSlot e) = st (HSlot e)) ->
+  frame rc entry u -> body pm rc entry out v -> lower_update entry u v st out off lw cap ->
   (forall n e, In (n,P) (function_temps f) -> needed f after n -> pm_lower pm n = HSlot e -> e <> off ->
     needed f before n /\ exists p, read_temp pm st n P = Some (WPtr p)) ->
   demands w md more m ro v last (get_reg S64 RBP v) [].
 Proof.
-  intros pm first last Old Grow Meta Root Frame Body Align Range Bytes Cell Same Prior n [a k] Class Need _ Read e Slot.
+  intros pm first last Old Grow Meta Root Frame Body (Word & Cell & Same) Prior n [a k] Class Need _ Read e Slot.
   change (pm_lower pm n = HSlot e) in Slot.
   pose proof (LocatedLive.lower_read pm out n a k Read) as Lower. rewrite Slot in Lower.
-  rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold word_at. rewrite Bytes. cbn [ptr_cap].
+  rewrite (proj1 (body_frame _ _ _ _ _ Body)). change (home_lower w more m ro v (contents entry v e) k).
   destruct (Z.eq_dec e off) as [->|Ne].
-  - rewrite Cell in Lower. injection Lower as <-. unfold at_slot. rewrite read_write_at_same,Range.
+  - rewrite Cell in Lower. injection Lower as <-. rewrite Word.
     eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
   - destruct (Prior n e Class Need Slot Ne) as [Live [[x c] Value]].
     pose proof (LocatedLive.lower_read pm st n x c Value) as Previous. rewrite Slot in Previous.
-    rewrite Same,Previous in Lower by assumption. injection Lower as <-.
+    assert (Member : In (n,P) (pm_temps pm)) by (unfold pm,layout_of; now rewrite allocated_inventory).
+    destruct (body_homes _ _ _ _ _ Body n P (HSlot e) Member (or_intror (conj eq_refl (eq_sym Slot))))
+      as (_ & _ & Aligned & _).
+    destruct (Same e k Ne Aligned Lower) as [Kept Equal]. rewrite Previous in Kept. injection Kept as <-.
     specialize (Old n (mkPtr x c) Class Live ltac:(easy) Value e Slot).
-    rewrite (proj1 Frame) in Old. rewrite read_write_at_apart.
-    + eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta].
-    + assert (Member : In (n,P) (pm_temps pm)) by (unfold pm,layout_of; now rewrite allocated_inventory).
-      destruct (body_homes _ _ _ _ _ Body n P (HSlot e) Member (or_intror (conj eq_refl (eq_sym Slot))))
-        as (_ & _ & Aligned & _).
-      unfold at_slot. cbn. pose proof (Z.div_mod e 8 ltac:(lia)). pose proof (Z.div_mod off 8 ltac:(lia)). lia.
+    rewrite (proj1 Frame) in Old. rewrite Equal.
+    eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta].
 Qed.

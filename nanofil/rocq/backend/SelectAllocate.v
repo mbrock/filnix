@@ -49,49 +49,62 @@ Proof.
 Qed.
 End Grant.
 
+Definition allocator (aligned : bool) := if aligned then "filc_allocate_with_alignment" else "filc_allocate".
+
 (** The allocator returns the header address. The compiler adds
     sixteen to reach the first payload byte. A new object starts
     writable and has no array of pointer bounds yet. *)
 Theorem allocate_call {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
-    w md K ro arrays s f st locals cs b ins j m fuel pl rc size :
+    w md K ro arrays s f st locals cs b ins j m fuel pl rc size al (aligned : bool) :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
-  let l := at_inst f st locals cs b ins j m fuel in let q := heap_req 8 size in
+  let l := at_inst f st locals cs b ins j m fuel in let q := heap_req al size in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
   honest w rt -> SelectRuntime.ready w md c -> returns_outside a c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
-  lock_state w (bytes u) (tls outer) = released -> tls u = tls s -> reg64_at u RSI = size -> size <= max_allocation_size ->
-  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt "filc_allocate"]) ->
+  lock_state w (bytes u) (tls outer) = released -> tls u = tls s -> reg64_at u RSI = size ->
+  (if aligned then reg64_at u RDX = al else al < 16) ->
+  (max_allocation_size < size -> exists last, lreachable ge (layout_of md) l last /\ lfinal ge (layout_of md) last (Trap TooBig)) ->
+  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt (allocator aligned)]) ->
   (forall t K' flags arr, let base := reg64_at t RAX + 16 in let mem' := allocated m q base in
     let next := at_inst f (after_poll st t) locals cs b ins j mem' fuel in
-    fresh m q base -> base + req_extent q <= 2^48 -> backed c t -> active_frame w md os a c s next t ->
+    0 <= size <= max_allocation_size -> fresh m q base -> base + req_extent q <= 2^48 -> backed c t -> active_frame w md os a c s next t ->
     retained_on w md c next t K' flags arr -> demands w md K' mem' flags t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c next t K' flags -> lock_state w (bytes t) (tls outer) = released ->
     home_lower w K' mem' flags t base (Obj base) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
-  intros outer sy pm l q run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Free TLS Arg Size Reach Line Done.
-  refine (framed_call a c ge hs rep pc u w md K ro arrays s f st st locals cs b ins j m fuel pl rc "filc_allocate"
+  intros outer sy pm l q run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Free TLS Arg Align Big Reach Line Done.
+  refine (framed_call a c ge hs rep pc u w md K ro arrays s f st st locals cs b ins j m fuel pl rc (allocator aligned)
     Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait TLS _ _ Reach Line _).
-  - unfold frame_helper. tauto.
-  - intros why [Stop|[_ Bad]]; [exact Stop|lia].
+  - destruct aligned; unfold frame_helper,allocator; tauto.
+  - intros why Stop. assert (Cases : why = Exhausted \/ (why = SizePanic /\ max_allocation_size < reg64_at u RSI) \/
+        (why = AlignmentPanic /\ 262144 < reg64_at u RDX)).
+    { destruct aligned; [exact Stop|]. destruct Stop; tauto. }
+    destruct Cases as [->|[[-> Bad]|[-> Bad]]]; [now left| |now left].
+    destruct (Big ltac:(lia)) as (last & Path & End). right. exists last,TooBig. split; [exact Path|now split].
   - intros t small curr ValidCall Loan Call Storage At Before Roots Now Recover.
-    destruct (allocate_ok _ _ H small u t ValidCall Call) as [Conv Reserve].
+    assert (Effect : allocation_effect w small (represents_memory w) (loans w (allocator aligned) u) aligned u t).
+    { destruct aligned; [exact (aligned_ok _ _ H small u t ValidCall Call)|exact (allocate_ok _ _ H small u t ValidCall Call)]. }
+    destruct Effect as [Conv Reserve].
     specialize (Reserve m ro arrays (history_at _ _ _ _ _ _ _ _ Before) Roots (retained_heap _ _ _ _ _ _ _ _ Before)).
-    cbn zeta in Reserve. rewrite Arg in Reserve. fold q in Reserve.
-    destruct Reserve as (_ & Grant & End & Hist & _ & Rules & Protect & Stable).
+    assert (Request : heap_req (if aligned then reg64_at u RDX else 8) size = q).
+    { destruct aligned; [now rewrite Align|]. unfold q,heap_req. rewrite (Z.max_r al 16) by lia. reflexivity. }
+    cbn zeta in Reserve. rewrite Arg,Request in Reserve.
+    destruct Reserve as (Size & Grant & End & Hist & _ & Rules & Protect & Stable).
     destruct (Recover Conv) as (Back & After & Suspended & Active).
     destruct Before as [_ Lock Apart Private Data Meta Shadows Initial].
     destruct Storage as (_ & _ & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
     set (base := reg64_at t RAX + 16). set (more := fun x => small x \/ x = base).
     set (flags := fun x => if x =? base then false else ro x).
-    apply (Done t more flags (fun x => if x =? base then 0 else arrays x) Grant End Back).
+    assert (Nonneg : 0 <= size) by (rewrite <- Arg; apply get_reg_range).
+    apply (Done t more flags (fun x => if x =? base then 0 else arrays x) (conj Nonneg Size) Grant End Back).
     + destruct After. constructor; assumption.
     + constructor; try assumption.
       * exact (Stable c Loan Private).
-      * apply (old_cache m q base Grant). exact (cache_unchanged _ _ _ _ u t Data Caches).
+      * apply (old_cache m q base Grant). apply (cache_unchanged _ _ _ _ u t Data). destruct aligned; exact Caches.
       * exact (Protect c Loan Meta).
       * exact (Rules c Loan Shadows).
       * eapply keep_metadata; eassumption.
@@ -101,7 +114,7 @@ Proof.
       change (Forall2 (waiting w md more (allocated m q base) flags t) cs ls).
       clear -All Grant. induction All; constructor; [|assumption]. intros pl rc P C.
       apply (old_demands m q base Grant). exact (H pl rc P C).
-    + unfold outer. rewrite Same; [exact Free|intros [Bad|[Bad|[Bad|[]]]]; discriminate].
+    + unfold outer. rewrite Same; [exact Free|destruct aligned; intros [Bad|[Bad|[Bad|[]]]]; discriminate].
     + left. left. split; [|right; now right]. fold base. replace (Obj base) with (object_cap base (flags base))
         by (unfold flags; now rewrite Z.eqb_refl).
       econstructor. cbn [allocated m_regions object_region r_base]. now rewrite Z.eqb_refl.
