@@ -1,7 +1,7 @@
-(** A proof for one instruction can stop where the next proof starts.
-    We enumerate those boundaries from the allocator's plan, so the
-    coverage check and the simulation use the same list of instructions.
-    A branch owns the moves on both of its outgoing edges. *)
+(** How can we check a loop without running it to completion? We
+    check the code for each instruction up to the start of the next
+    one. For a branch we check both paths, including any registers
+    the processor must copy before it jumps. *)
 
 From Stdlib Require Import List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -196,9 +196,9 @@ Definition instruction_at x n eb k op pt := exists b pre g post,
   | EPlain _ (PInst (FPlain (Flight d o args lw))) => source g = [Flight d o args lw]
   | _ => True end.
 
-(** The block entry remembers which branch selected its phi inputs.
-    Only the call item can own a return address, and its source point
-    then follows the call rather than preceding it. *)
+(** Two branches can reach the same block with different values.
+    We remember where the processor came from so we can pick the
+    right [[phi]] inputs. After a return we resume just past the call. *)
 Definition matches md x pt pc :=
   let pos := position outputs (index x) (fn x) (lowered x) (context x) pt in
   match action x, pt with
@@ -232,9 +232,9 @@ Proof.
   cbn [flat_map] in Pos. rewrite app_nil_r in Pos. now rewrite (proj1 Aligned).
 Qed.
 
-(** A label needs a machine step even when the edge preceding it
-    emitted nothing. At the next line the same block entry can pay
-    for the located phi step before the first instruction runs. *)
+(** The processor can fall through to a label without jumping.
+    We let the IR choose the incoming values at the label or on
+    the next line, before the block reads them. *)
 Definition visible md x pc := window md x pc <> [] \/
   match action x with Terminator _ _ => True | BlockEntry _ _ => S pc = start x | _ => False end.
 
@@ -277,9 +277,9 @@ End Listing.
 
 (** ## From coverage to selection
 
-    The calling convention must supply the initial located frame.
-    Each accepted item then owes one finite tree of machine steps.
-    Its leaves name the next items and restore the same invariant. *)
+    We start with the arguments that the caller put in registers
+    and on the stack. We then follow each path until the processor
+    stops or reaches another instruction whose proof can take over. *)
 Section Driver.
 Context (family : Syntax.module -> plan_item -> bool) (honest : linkage -> Prop)
   (ready : Syntax.module -> function_call -> Prop)
@@ -342,9 +342,9 @@ Proof.
   - unfold choices. now rewrite Nat.ltb_irrefl.
 Qed.
 
-(** The item proof already supplies a finite tree of steps. Following
-    it once lifts machine reachability to every leaf, so individual
-    families only need to carry it as far as their helper calls. *)
+(** A helper needs evidence that the processor could reach the call.
+    We extend the run along each path so the next instruction can
+    use that evidence too. *)
 Lemma reached_segment {rt code} (a : addresses rt code) hs ge lo cut state c stop l pc u :
   segment owned result a hs ge lo cut state c stop l pc u -> amd64_reaches a c pc u ->
   segment owned result a hs ge lo cut (fun c l pc u => state c l pc u /\ amd64_reaches a c pc u) c stop l pc u.

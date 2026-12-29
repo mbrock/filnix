@@ -1,7 +1,7 @@
-(** At a collecting call, the runtime scans only the ordinary [[root]]
-    slots of each frame. The counts in the [[origin]] exclude two
-    suffixes for local arrays and jump buffers. We show that the
-    allocator puts every materialized pointer's lower before both. *)
+(** The collector must find the pointers a function will use when
+    it resumes. We show that the compiler saves each pointer's lower
+    bound in the part of the stack frame the collector scans for
+    ordinary [[root|roots]], before the local arrays and jump buffers. *)
 
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
@@ -14,9 +14,9 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-(** A jump buffer has a hidden name. Neither the validator nor the
-    extra parameter for a variadic call can give that name to an
-    ordinary temporary. *)
+(** Could a pointer take the slot of a jump buffer by sharing its
+    name? The compiler reserves those names even when it adds an
+    extra parameter to a variadic function. *)
 Lemma not_buffer md f n d : validated md -> In (IFunc f) md -> In (n,P) (function_temps f) -> n <> setjmp_buf d.
 Proof.
   intros V F N ->. assert (In (setjmp_buf d,P) (Validate.temp_defs f)) as Def.

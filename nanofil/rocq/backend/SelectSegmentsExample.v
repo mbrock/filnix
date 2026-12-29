@@ -1,7 +1,7 @@
-(** We split a checked load into a prologue, a fused [[check]] and load,
-    and a return. The failure branch ends in the reporter instead of
-    reaching the return. A second function branches back to the same
-    instruction, so its local proof must stop at the branch target. *)
+(** One function reads through a pointer and the other loops forever.
+    If the pointer fails its [[check]], the first function reports
+    the error before reading the requested payload. For the loop we show why
+    the same jump is safe every time the processor executes it. *)
 
 From Stdlib Require Import List String Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -18,9 +18,8 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-(** Each branch of a finite proof ends at a cut or a machine stop.
-    The boolean distinguishes a return to the starting line from the
-    first visit, where we still owe a proof of the instruction. *)
+(** A loop can jump straight back to its first line. A flag tells
+    us whether we have already checked the instruction there. *)
 Section Trees.
 Context (rt : linkage) (ge : genv) (layout : Located.layout) (text : list line)
         (cuts : nat -> bool) (where_at : lconfig -> nat -> Prop)
@@ -160,9 +159,10 @@ Local Ltac prologue w size :=
 
 (** ## A back edge
 
-    The first jump falls through two labels to a jump that targets itself.
-    We take the located entry and jump steps before those labels because
-    a machine label cannot change the located configuration. *)
+    The compiler puts the loop right after the first block, so the
+    processor can reach it without jumping. We account for the jump
+    in the IR before the processor passes the two labels on its way
+    to the loop. *)
 Module IR.
 Import IRNotation.
 Definition spin := ir_fn{ "export" "spin"() -> RVoid {
@@ -399,9 +399,9 @@ Proof.
       rewrite wrap_wrap; assumption.
 Qed.
 
-(** The guard runner already proves which branch the processor takes.
-    We still need permission at each intermediate line. No line changes
-    RCX, so the header read uses the same lower bound throughout. *)
+(** The processor needs permission to read the object header even
+    when the check will fail. RCX holds the same lower bound on
+    every line, so we can use it to justify that read. *)
 Definition guard_safe w line := forall u, get_reg S64 RCX u = root_word w RCX ->
   permitted_line lo (initial w) (checking w) u line /\
   forall h dst t, procedure_step rt h line u = Some (Continue dst,t) ->

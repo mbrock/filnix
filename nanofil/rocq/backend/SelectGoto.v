@@ -1,7 +1,7 @@
-(** A jump into a block with [[phi]] nodes must read every source
-    before overwriting it. The scheduler proves that its moves have
-    the effect of a simultaneous assignment. We connect its register
-    machine to the instructions that the file runner executes. *)
+(** Swapping two registers takes care. Copying the first into the
+    second destroys a value we still need. We show that the machine
+    instructions on a jump give each [[phi]] the value its source
+    held before any copies began. *)
 
 From Stdlib Require Import List String ZArith Relations Bool Lia.
 From Nanofil Require Import Semantics.

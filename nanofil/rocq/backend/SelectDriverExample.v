@@ -1,6 +1,6 @@
-(** The constant return and the infinite loop have the same frame
-    setup. After the last store, one proof uses the frame to return
-    and the other follows a back edge without touching memory again. *)
+(** One function returns two and the other loops forever. Both set
+    up the same stack frame. We can check the loop one iteration at
+    a time because no iteration changes the frame. *)
 
 From Stdlib Require Import List String Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -66,9 +66,9 @@ Local Ltac interior :=
 
 (** ## Returning a constant
 
-    The gate function has no temporaries. The return still needs the
-    saved frame pointer and return address, so the invariant records
-    that the caller's stack and thread record remain mapped. *)
+    Even a function that returns a constant has to find its way back
+    to the caller. We show that it can still read the frame pointer
+    and return address that it saved on the stack. *)
 Import SelectGate SelectGate.Source.
 
 Definition constants (_ : Syntax.module) x := match action x with
@@ -193,9 +193,9 @@ Qed.
 
 (** ## A back edge
 
-    The first jump disappears because its target comes next. The
-    second jump targets itself, so its proof must restore the invariant
-    for an arbitrary iteration rather than replaying the prologue. *)
+    The processor reaches the loop by falling through from the entry
+    block. It then jumps to the very instruction it just ran. We show
+    that the same argument applies every time it comes back. *)
 Import SelectSegmentsExample SelectSegmentsExample.IR.
 
 Definition branches (_ : Syntax.module) x := match action x with

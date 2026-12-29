@@ -1,7 +1,6 @@
-(** A fused comparison sets the processor flags and branches without
-    storing a Boolean. The located machine still binds the result and
-    reads it at the jump. We put that bit in a ghost home so the
-    edge sees the same physical registers as the comparison. *)
+(** The processor can jump when two numbers are equal without saving
+    the answer in a register. The IR gives that answer a name. We
+    remember its value in the proof until the branch reads it. *)
 
 From Stdlib Require Import String List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory Ops Semantics Dominance.
@@ -43,9 +42,9 @@ Proof.
   exists tail. split; [exact Skip|now apply skip_locations].
 Qed.
 
-(** Updating a ghost changes the located store, but no register or
-    stack word. A subsequent branch can read the result at its declared
-    width, and the collector sees no new capability. *)
+(** The branch reads a number even though the processor saved no
+    bytes for it. We record the number at the width the IR expects
+    and leave every register and stack word alone. *)
 Lemma hidden_let md ge f st locals cs b locs rest j m fuel d k o args x rc s u :
   let lo := layout_of md in let pm := lo_place lo f in
   let i := Let d k o args in let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
@@ -170,9 +169,9 @@ Definition compare_route md c {rt code} (a : addresses rt code) hs ge cut inv pc
 
 (** ## Finding the comparison in the source
 
-    The emitter keeps the comparison's operands but drops its result
-    name. The original block still names that result in its branch.
-    We check its ghost home and recover its definition at the cut. *)
+    The assembly tells us which numbers the processor compares.
+    To find the name of the answer, we look at the branch in the
+    original block and check that no register or slot holds it. *)
 
 Definition hidden_result pm blocks n := match nth_error blocks n with
   | Some b => match b_jump b with

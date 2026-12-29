@@ -250,9 +250,10 @@ Qed.
 
 (** ## From the located machine to the read count *)
 
-(** The preparation lemmas accept any register assignment. We give
-    the pointer a test home to trace its reads through preparation,
-    before we know whether it has a home in the real plan. *)
+(** We need to know where the program reads a pointer before we
+    can show that the compiler saves it. We first imagine that the
+    pointer lives in RBX. Changing the register cannot change which
+    instructions read the pointer. *)
 Section Source.
 Context (md : module) (f : func) (pl : plan) (rc : rctx)
   (V : valid md = Some true) (Plain : plain_module md) (Reads : no_dropped_reads md)

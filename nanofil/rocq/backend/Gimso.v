@@ -72,8 +72,8 @@ Record environment_of (program : module) (runtime : Amd64Flow.linkage) (environm
       (Amd64Checks.object_cap (header + 16) (EmitData.has_readonly flags)))
 }.
 
-(** The gate and the other single-function examples have no data
-    definitions, so every linkage agrees with their IR environments. *)
+(** The examples define no global data. The linker therefore has
+    no data addresses to compare with those in the IR. *)
 Example function_environment f rt ge : program_environment [IFunc f] ge -> environment_of [IFunc f] rt ge.
 Proof. intro Env. constructor; [exact Env|]. intros n lk align items link flags header [Bad|[]]. discriminate. Qed.
 
@@ -166,24 +166,24 @@ Proof.
     + rewrite Same by apply Nat.lt_succ_diag_r. exact H0.
 Qed.
 
-(** ## Garbage in, memory safety out
+(** ## What the safety proof assumes
 
-    The theorem takes validated IR. The earlier theorems
-    [PizlonateProof.pizlonate_module_valid] and
-    [ChecksProof.checks_module_preserves_valid] produce validated IR
-    from any well-formed input in every check mode, so the C source
-    and the optimizer are outside the premises.
+    The proof starts when the validator accepts the IR. We need no
+    assumptions about the original C program or how the optimizer
+    transformed it. The proofs [PizlonateProof.pizlonate_module_valid]
+    and [ChecksProof.checks_module_preserves_valid] explain why the
+    validator accepts the output in each check mode for well-formed input.
 
-    Five notions are parameters, because the campaign has not fixed
-    them yet. The set [covered] holds the programs the proof has
-    reached, and the work is to widen it to every program the backend
-    compiles. A runtime is [honest] when its helpers keep their
-    contracts. A call is [ready] when the caller followed the Fil-C
-    calling convention. The relation [owned] accounts for storage
-    such as the active stack frames, thread record, object headers
-    and shadow words. It depends on the current machine state because
-    calls and returns move the stack pointer. The relation [result] says
-    how the final registers and bytes encode the IR outcome and memory. *)
+    We can prove safety for one group of programs at a time. We name
+    that group [covered]. We assume that runtime helpers keep their
+    promises and that the caller follows the Fil-C calling convention.
+    We write [honest] and [ready] for these two assumptions.
+
+    When a function returns, it gives up its stack frame. We therefore
+    ask which bytes the code owns in the current machine state. The
+    answer [owned] can also include the thread record, object headers
+    and shadow words. Finally, [result] describes how to recover the IR
+    outcome and memory from the registers and bytes at the end of a run. *)
 
 Section Gimso.
 
@@ -216,9 +216,9 @@ Proof. intros _ Outside [Loan|Cache]; [exact (Outside Loan)|exact (cache_write_d
 
 Let layout_of program := allocated_layout (Abi.module_symbols program).
 
-(** Allocation is proved for programs that the backend's allocator
-    checks one plan instruction at a time and whose reads the backend
-    keeps. This hypothesis confines coverage to that fragment. *)
+(** The register allocator checks one instruction at a time. To use
+    its proof we restrict the programs we accept to those it can check
+    and require the compiler to keep the reads they need. *)
 Hypothesis covered_allocates : forall program,
   covered program -> plain_module program /\ no_dropped_reads program.
 

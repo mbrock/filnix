@@ -4,10 +4,12 @@
   <about path="nanofil/rocq/backend/Gimso.v" symbol="GIMSO"/>
   <tag name="formal"/>
   <tag name="nanofil"/>
-  <p>A loop can run forever, but the proof of its back edge can stop at the target. The compiler's listing tells us where each instruction starts. A local proof follows the machine from one such point to the next and restores the invariant there. A return can also land inside a call sequence, before the caller moves the result out of RDX.</p>
+  <p>How can we check a loop without knowing how many times it runs? We prove that the processor can go around once and meet the same conditions it started with. We can then reuse the proof on every trip around the loop.</p>
+  <p>We use the compiler's listing to find where each instruction starts. We also mark where a caller resumes after a return, since it may still need to move the result out of RDX.</p>
   <claim status="proved" check="nix build --cores 8 .#checks.x86_64-linux.nanofil-backend.backendBuild">
-    <p>For any validated module that compiles with unique labels, <rocq path="nanofil/rocq/backend/SelectDriver.v">driver</rocq> supplies the selection premise of <rocq path="nanofil/rocq/backend/Gimso.v">GIMSO</rocq> given coverage, an entry proof and local proofs for the accepted items. The predicate <code>covered family</code> requires a plain module, no dropped reads and a successful <code>all_in_family</code> check. The check visits each entry, allocated instruction and terminator. A terminator includes the moves on its outgoing edges.</p>
-    <p>Both <rocq path="nanofil/rocq/backend/SelectDriverExample.v">gate_safe</rocq> and <rocq path="nanofil/rocq/backend/SelectDriverExample.v">loop_safe</rocq> use this theorem. The first function returns two. The second falls through to a block that jumps to itself.</p>
+    <p>We first prove that the caller meets the conditions at entry. For each piece of code the checker accepts, we prove that execution meets the conditions at the next marked line or stops safely. The theorem <rocq path="nanofil/rocq/backend/SelectDriver.v">driver</rocq> combines these proofs to justify instruction selection in <rocq path="nanofil/rocq/backend/Gimso.v">GIMSO</rocq>.</p>
+    <p>Which programs can we check this way? We start with programs that pass validation and compile with distinct labels. The register allocator must be able to check one instruction at a time, and the compiler must keep the reads the program needs. We then check every entry and instruction, including any moves the compiler inserts before a jump.</p>
+    <p>One example returns the number two. The other jumps back to the same line every time it executes a jump. We can use the same theorem for both because neither proof needs to predict when the function will return. See <rocq path="nanofil/rocq/backend/SelectDriverExample.v">gate_safe</rocq> and <rocq path="nanofil/rocq/backend/SelectDriverExample.v">loop_safe</rocq>.</p>
   </claim>
   <p>The examples each use a small family. To cover the gate corpus we still need a checker for the combined family and a proof that every item it accepts preserves one common invariant.</p>
 </block>
