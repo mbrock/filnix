@@ -261,7 +261,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   Amd64EmitResult Amd64EmitEffective Located LocatedRegisters LocatedAllocation LocatedLayoutExamples \
   LocatedLive LocatedNeed LocatedCuts LocatedSharedCaps LocatedEdges LocatedGraph LocatedScan LocatedBranch LocatedFlight \
   LocatedStages LocatedPrepare LocatedFuse LocatedAbi LocatedTransfer LocatedFrameDemand \
-  LocatedMemory DroppedLimit LocatedGhost SelectTerms SelectProcedure Gimso SelectHeap SelectFootprint SelectRep SelectStack LocatedSlots LocatedCoverage \
+  LocatedMemory DroppedLimit LocatedGhost SelectTerms SelectProcedure Gimso SelectHeap SelectFunctionRoot SelectFootprint SelectRep SelectStack LocatedSlots LocatedCoverage \
   LocatedFloat LocatedResult LocatedBindings LocatedTyped LocatedSelectExample \
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
   SelectFailures SelectTotal SelectNames SelectExternal SelectRuntime SelectRuntimePoll SelectPollExample \

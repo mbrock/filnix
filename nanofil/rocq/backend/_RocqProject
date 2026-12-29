@@ -1122,6 +1122,7 @@ SelectTerms.v
 SelectProcedure.v
 Gimso.v
 SelectHeap.v
+SelectFunctionRoot.v
 SelectFootprint.v
 SelectRuntime.v
 SelectRep.v
