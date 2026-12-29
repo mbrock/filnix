@@ -62,11 +62,31 @@ Definition program_environment (program : module) (environment : genv) : Prop :=
 
 (** A direct call can name its callee without ever taking its address.
     A copy needs the function object that the local [[getter]] returns. *)
+Definition copies_global (md : module) n :=
+  exists f b d, In (IFunc f) md /\ In b (fn_blocks f) /\
+    In (Let d P Copy [Global n]) (b_insts b).
+
 Definition local_value (md : module) n :=
-  (exists f b d, In (IFunc f) md /\ In b (fn_blocks f) /\
-    In (Let d P Copy [Global n]) (b_insts b)) /\
+  copies_global md n /\
   Abi.getter_target (Abi.module_symbols md) n = Plan.GetLocal n /\
   exists g, find_direct n md = Some (Defined g).
+
+(** A file can take the address of an object such as stderr without
+    defining it. We exclude names that the file also calls directly.
+    The IR treats a direct call to a global data address as a trap. *)
+Definition value_only_import (md : module) n :=
+  copies_global md n /\ Abi.getter_target (Abi.module_symbols md) n = Plan.GetExternal n /\
+  find_direct n md = None /\ find_alias n md = None /\ Validate.data_named md n = false /\
+  is_free_name n = false /\ existsb (fun it => Validate.calls_global it n) md = false.
+
+(** The defining file keeps the object's label private. Its [[getter]]
+    returns the payload address in both registers. The header tells the
+    caller whether the object permits writes. *)
+Definition linked_data_getter (rt : Amd64Flow.linkage) n b flag :=
+  exists u t obj, call_helper rt (Layout.getter_symbol (Layout.name_text n)) u = Some t /\
+    get_reg S64 RAX t = b /\ get_reg S64 RDX t = b /\
+    Amd64Checks.header_at (set_reg S64 RCX b t) b obj flag /\
+    r_kind obj = GlobalData /\ r_life obj = Live.
 
 (** The environment describes the program as this linkage places it.
     A global pointer addresses the payload after the two header words.
@@ -81,17 +101,21 @@ Record environment_of (program : module) (runtime : Amd64Flow.linkage) (environm
       (Amd64Checks.object_cap (header + 16) (EmitData.has_readonly flags)));
   linked_function_value : forall n h, local_value program n ->
     symbol_address runtime (Layout.function_object_symbol (Layout.name_text n)) = Some h ->
-    lookup n (ge_globals environment) = Some (mkPtr (h + 16) (Fn n))
+    lookup n (ge_globals environment) = Some (mkPtr (h + 16) (Fn n));
+  linked_imported_value : forall n b flag, value_only_import program n ->
+    linked_data_getter runtime n b flag ->
+    lookup n (ge_globals environment) = Some (mkPtr b (Amd64Checks.object_cap b flag))
 }.
 
 (** The examples define no global data. The linker therefore has
     no data addresses to compare with those in the IR. *)
-Example function_environment f rt ge : (forall n, ~ local_value [IFunc f] n) ->
+Example function_environment f rt ge : (forall n, ~ copies_global [IFunc f] n) ->
   program_environment [IFunc f] ge -> environment_of [IFunc f] rt ge.
 Proof.
-  intros NoCopy Env. constructor; [exact Env| |].
+  intros NoCopy Env. constructor; [exact Env| | |].
   - intros n lk align items link flags header [Bad|[]]. discriminate.
-  - intros n h Copy. contradiction (NoCopy n).
+  - intros n h [Copy _]. contradiction (NoCopy n).
+  - intros n b flag [Copy _]. contradiction (NoCopy n).
 Qed.
 
 (** The assembler and linker choose the addresses of the assembly lines. *)

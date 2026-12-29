@@ -1,6 +1,6 @@
-(** The caller saves a null [[lower]] in its linked frame and keeps a
-    separate byte for itself. The callee polls and returns its pointer
-    argument. The helper must leave the caller's byte alone. *)
+(** A caller needs its saved byte after a function returns. We show
+    why a helper that protects the pointer's [[lower]] bound must also
+    leave that separate byte alone when the function polls. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -265,8 +265,9 @@ End Path.
 
 (** ## The outside frame
 
-    The caller passes a null pointer. Its own null slot belongs to
-    the anonymous origin at 1536 and ends one byte before the spill. *)
+    The caller passes a null pointer. Its last pointer slot ends just
+    before the saved byte. A helper can overwrite that byte without
+    changing the pointer. *)
 
 Lemma outer_frame : caller_roots model (fun _ => False) s ArenaEntry.m.
 Proof.
@@ -374,7 +375,7 @@ Definition ge := mkGenv program [] (fun _ _ => None).
 Lemma linked_program damage : environment_of program (runtime damage) ge.
 Proof.
   apply function_environment.
-  { intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction. }
+  { intros n (g & b & d & [E|[]] & B & I). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction. }
   split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate].
 Qed.
 

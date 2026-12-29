@@ -39,9 +39,9 @@ Example missing_definition : let file := [IFunc missing] in
   SelectFunctionGet.function_ok file target = false /\ existsb (fam_function_get file) (items file) = false.
 Proof. vm_compute. easy. Qed.
 
-Lemma copied n : local_value md n -> n = target.
+Lemma copied n : copies_global md n -> n = target.
 Proof.
-  intros ((f & b & d & [E|[]] & B & I) & _). injection E as <-.
+  intros (f & b & d & [E|[]] & B & I). injection E as <-.
   destruct B as [<-|[]]. destruct I as [Eq|[]]. now injection Eq as <- <-.
 Qed.
 
@@ -125,9 +125,9 @@ Proof.
   - exact (initial_regions _ _ _ Old).
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
-  - intros n Local. rewrite (copied _ Local). now exists 4096.
-  - intros n g sig (Local & Find & need & ws & res & Obj).
-    rewrite (copied _ Local) in Find |- *. change (Some (Semantics.Defined self) = Some (Semantics.Defined g)) in Find.
+  - intros n [Copy _]. rewrite (copied _ Copy). now exists 4096.
+  - intros n g sig ([Copy _] & Find & need & ws & res & Obj).
+    rewrite (copied _ Copy) in Find |- *. change (Some (Semantics.Defined self) = Some (Semantics.Defined g)) in Find.
     injection Find as <-. vm_compute in Obj. injection Obj as <- _ _ _. now exists 8192.
   - intros n ((g & b & d & args & [E|[]] & B & I) & _). injection E as <-.
     destruct B as [<-|[]]. destruct I as [Bad|[]]. discriminate.
@@ -156,7 +156,8 @@ Proof.
     + constructor.
       * split; [reflexivity|]. split; [|intros; discriminate]. intros n p [E|[]]. injection E as <- <-. vm_compute. easy.
       * intros n lk align items link flags header [Bad|[]]. discriminate.
-      * intros n h Local. rewrite (copied _ Local). intro Eq. change (Some 4080 = Some h) in Eq. now injection Eq as <-.
+      * intros n h [Copy _]. rewrite (copied _ Copy). intro Eq. change (Some 4080 = Some h) in Eq. now injection Eq as <-.
+      * intros n b flag [Copy [Getter _]]. rewrite (copied _ Copy) in Getter. discriminate.
     + split; [|reflexivity]. split; [|split; [reflexivity|now exists self]].
       exists self. eexists. exists (TAtom "p"). split; [now left|]. split; [left; reflexivity|now left].
 Qed.

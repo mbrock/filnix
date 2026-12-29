@@ -1,0 +1,9 @@
+<block id="b-2026-12-29-gimso-copy-and-call" kind="finding" actor="T-01a2c04a-21d5-71f8-b104-c41a1df1a829" created="2026-12-29T06:43:27Z">
+  <title>Why can’t the IR copy and call the same imported name?</title>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="value_only_import"/>
+  <about path="nanofil/rocq/theories/core/Semantics.v"/>
+  <tag name="gimso"/>
+  <p>The validator accepts a function that copies the address of <code>borrow</code> and then calls <code>borrow</code> directly. The module need not define that name.</p>
+  <p>The copy needs an address in the global table. But any entry for that name rules out a direct outside call. Once the arguments evaluate, the IR traps with <code>NotAFunction</code>, even if the entry carries a function capability.</p>
+  <p>We exclude these names from imported data until we review how direct calls use the table or give copied addresses a separate table.</p>
+</block>
