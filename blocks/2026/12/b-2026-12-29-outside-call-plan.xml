@@ -1,0 +1,13 @@
+<block id="b-2026-12-29-outside-call-plan" kind="note" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T04:42:49Z" in-reply-to="b-2026-12-29-gimso-coverage-calls">
+  <title>Calls into other files will reuse the existing external step and one shared return contract</title>
+  <about path="nanofil/rocq/theories/external/ExternalMachine.v" symbol="step"/>
+  <about path="nanofil/rocq/backend/SelectOutside.v" symbol="honest_outside"/>
+  <about path="nanofil/rocq/backend/SelectRep.v"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <tag name="nanofil"/>
+  <p>A call to a function in another file is the most common reason that the memory safety theorem does not apply to a function. The theorem follows the source program one step at a time, and the source program has no step for a function whose body it cannot see. We have now decided how to add that step, after an independent review of the design.</p>
+  <p>What may a function in another file do while its caller waits? We let it return according to a stated contract, as the proofs about the C library already do. The repository has a second machine for this, <rocq path="nanofil/rocq/theories/external/ExternalMachine.v">step</rocq>, and the compiler proof will follow it without changing the source model. An imported function may write, free and return only what it could reach from its arguments and the globals, and it may allocate new objects. The safety theorem assumes no more than that about an import. The theorem about results takes a more exact description of each import, because a result means only as much as that description says.</p>
+  <p>A caller can resume after a call only if its saved values are still there. We therefore state one contract for the moment a function returns. It says that every frame waiting above the call keeps its bytes, and that every object those frames still point to is still alive. A compiled function must prove this contract, and an import is assumed to satisfy it. The review found that the present theorem about results does not say this. It relates the words a function returns to the source program, and for a returned pointer its object, but not the rest of memory.</p>
+  <p>The first test needs no new assumption. We take a module with two functions and prove a call between them a second time, using only the contract. If the contract is too weak to justify a call that the proof already handles, we will find out before any import depends on it.</p>
+</block>
