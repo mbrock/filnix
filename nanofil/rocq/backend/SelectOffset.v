@@ -34,7 +34,12 @@ Definition offset_ok rc t x y dst p q :=
     | Literal n => (wrap S64 n =? 0) &&
       (if same_lines (core rc false op a b dst) (rload_into rc a false (target_full dst) (target_low dst))
        then true else false)
-    | _ => false end
+    | _ => false end ||
+    match t,p with
+    | Increase,Literal n => (wrap S64 n =? 0) &&
+      (if same_lines (core rc false op a b dst) (rload_into rc b false (target_full dst) (target_low dst))
+       then true else false)
+    | _,_ => false end
   end.
 
 Section Lines.
@@ -62,7 +67,11 @@ Proof.
     change (trace a c lo l (core rc false (adjust_math k) (flight_arg_val x) (flight_arg_val y) dst) u
       (delivered u (target_reg dst) (result_of (adjust_math k) S64 (read_input S64 p u) (read_input S64 q u)))) end.
   all: cbn [offset_ok adjust_math] in Check |- *; rewrite !orb_true_iff in Check;
-    destruct Check as [[[Direct|Three]|Stage]|Zero].
+    destruct Check as [[[[Direct|Three]|Stage]|Zero]|LeftZero].
+  all: try solve [discriminate LeftZero].
+  all: try solve [destruct p; try discriminate; apply andb_true_iff in LeftZero as [Z E];
+    apply Z.eqb_eq in Z; destruct (same_lines _ _) as [Eq|]; try discriminate;
+    rewrite Eq; cbn [result_of answer read_input]; rewrite Z, Z.add_0_l,input_range; now apply move_address].
   all: try solve [eapply spill_trace; [exact X|exact Y|intros; discriminate|exact Left|exact Right|exact Direct]].
   all: try solve [destruct (matching_line _ _ _ _ _ _ _ _ Three) as (line & E & ->);
     destruct p as [r|off|n],q as [s|off'|m]; cbn [triple] in E; try discriminate;

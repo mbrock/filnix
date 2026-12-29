@@ -224,10 +224,12 @@ Definition program := [IFunc ir_fn{ "export" "adjust"(P %"p", L %"index") -> (RC
             (Flight (TAtom "d") Copy [FValue (Tmp (TAtom "index"))] (LowerOf (Tmp (TAtom "c"))));
             (Flight (TAtom "e") Copy [FAddress (Tmp (TAtom "d"))] LowerNone);
             (Flight (TAtom "f") Add [FAddress (Tmp (TAtom "e")); FValue (Const 9)] (LowerOf (Const 0))) => ret %"f"
+} }; IFunc ir_fn{ "export" "from_bits"(L %"bits") -> (RClass P) {
+  @"entry": (Flight (TAtom "p") Add [FAddress (Const 0); FValue (Tmp (TAtom "bits"))] (LowerOf (Const 0))) => ret %"p"
 } }].
 End AdjustExample.
 
 Example selected_adjustments : Validate.valid AdjustExample.program = Some true /\
   match force_pieces (module_code_allocated AdjustExample.program) with Some _ => True | None => False end /\
-  List.length (filter fam_adjust (items AdjustExample.program)) = 6%nat.
+  List.length (filter fam_adjust (items AdjustExample.program)) = 7%nat.
 Proof. vm_compute. repeat split. Qed.
