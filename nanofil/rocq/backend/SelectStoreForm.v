@@ -43,7 +43,11 @@ Definition store_item x e := match e with
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (AStore w 0 d (AtValue (Tmp use))) =>
       name_eqb p base && name_eqb ptr use && ck_write ck &&
-      store_ok x p ptr (Some delta) (ck_size ck) (ck_align ck) d w
+      store_ok x p ptr (Some (false,delta)) (ck_size ck) (ck_align ck) d w
+  | EFlightFused _ _ ptr Sub [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
+      (AStore w 0 d (AtValue (Tmp use))) =>
+      name_eqb p base && name_eqb ptr use && ck_write ck &&
+      store_ok x p ptr (Some (true,delta)) (ck_size ck) (ck_align ck) d w
   | _ => false end.
 
 Definition fam_store := access_family true store_item.

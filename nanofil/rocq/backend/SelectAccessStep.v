@@ -67,20 +67,29 @@ Proof.
     + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros k InT. now rewrite (Unique k InT).
 Qed.
 
+(** A subtracting [[flight]] reads the same operand as an addition.
+    Its displacement is the negative of that operand, even when
+    negation wraps at the word boundary. *)
+Definition index_op (sub : bool) := if sub then Sub else Add.
+Definition displacement_of (sub : bool) (n : Z) := if sub then -n else n.
+Definition index_value ge env (z : bool * value) amount := exists n,
+  value_x ge env L (snd z) = Some (WInt (wrap S64 n)) /\ amount = displacement_of (fst z) n.
+
 (** A folded [[flight]] has two ghost homes. It gets a new address
     but copies the capability from its input, so the collector still
     has a root for every capability in the new store. *)
 Lemma flight_binding ge lo f st locals cs b rest j m fuel p d delta amount x cap :
   let pm := lo_place lo f in
-  value_x ge (view pm st) L delta = Some (WInt (wrap S64 amount)) ->
+  index_value ge (view pm st) delta amount ->
   lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   pm_home pm d = HGhost d false -> pm_lower pm d = HGhost d true ->
-  exists last, lstep ge lo (cursor f st locals cs b (Flight d Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp p)) :: rest) j m fuel)
+  exists last, lstep ge lo (cursor f st locals cs b (Flight d (index_op (fst delta)) [FAddress (Tmp p); FValue (snd delta)] (LowerOf (Tmp p)) :: rest) j m fuel)
     (cursor f last locals cs b rest j m fuel) /\ only_ghosts st last /\
     lookup d (view pm last) = Some (WPtr (mkPtr (raw_address x amount) cap)).
 Proof.
-  intros pm Offset Input Root Member Unique Home Lower.
+  intros pm (num & Offset & ->) Input Root Member Unique Home Lower.
+  set (amount := displacement_of (fst delta) num).
   set (y := raw_address x amount). set (ptr := WPtr (mkPtr y cap)).
   destruct (replace_cell st (HGhost d true) (CCap cap)) as (mid & Other & Base).
   destruct (replace_cell mid (HGhost d false) (CWord (WInt y))) as (last & Keep & Cell).
@@ -93,8 +102,11 @@ Proof.
     + apply step_next. cbn [Semantics.step config_of with_store cursor c_frame frame_of fr_at fr_doomed
         c_mem lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn map_option flight_arg_x flight_cap].
       fold pm. rewrite Input,Offset.
-      assert (Sum : wrap S64 (wrap S64 x + wrap S64 amount) = y) by (rewrite wrap_add_l,wrap_add_r; reflexivity).
-      unfold ptr. rewrite <- Sum. reflexivity.
+      assert (Sum : (if fst delta then wrap S64 (wrap S64 x - wrap S64 num)
+        else wrap S64 (wrap S64 x + wrap S64 num)) = y).
+      { unfold y,amount,displacement_of. destruct (fst delta);
+          [rewrite wrap_sub_l,wrap_sub_r|rewrite wrap_add_l,wrap_add_r]; reflexivity. }
+      unfold ptr,index_op. rewrite <- Sum. destruct (fst delta); reflexivity.
     + change (writes pm [d] (view pm st) (put d ptr (view pm st)) st last). split.
       * intros z k InT Write. rewrite lookup_put_name in *.
         destruct (name_eqb z d) eqn:Eq.

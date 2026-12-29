@@ -121,6 +121,17 @@ Example spilled_index : let md := [IFunc ir_fn{ "export" "at"(L %"a", L %"b", L 
     | Instruction _ _ _ (EFlightFused _ _ _ _ _ _ _ _),None,None => true | _,_,_ => false end) (items md) = true.
 Proof. vm_compute. repeat split. Qed.
 
+(** Subtracting an index moves the address back from the end of an
+    object. The check still uses the original pointer's lower. *)
+Example backwards : let md := [IFunc ir_fn{ "export" "back"(P %"p", L %"index") -> (RClass L) {
+  @"entry": (Flight (TAtom "field") Sub [FAddress (Tmp (TAtom "p")); FValue (Tmp (TAtom "index"))] (LowerOf (Tmp (TAtom "p"))));
+    %"q" : A = (Check 0 8 Read 1) %"field";
+    %"x" : L = (RawLoad LdL 0) %"q" => ret %"x"
+} }] in valid md = Some true /\ forallb (family md) (items md) = true /\
+  existsb (fun x => SelectLoadForm.fam_load x && match action x with
+    | Instruction _ _ _ (EFlightFused _ _ _ Sub _ _ _ _) => true | _ => false end) (items md) = true.
+Proof. vm_compute. repeat split. Qed.
+
 (** A single [[check]] covers two fields. The second load needs the
     original lower to find the shadow entry eight bytes farther on.
     Returning the base keeps its lower live until both reads finish. *)

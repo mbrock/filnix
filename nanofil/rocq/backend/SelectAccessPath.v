@@ -12,7 +12,7 @@ From Backend Require SelectInv LocatedReplay LocatedReuse.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Definition access_flight p d z := Flight d Add [FAddress (Tmp p); FValue z] (LowerOf (Tmp p)).
+Definition access_flight p d z := Flight d (index_op (fst z)) [FAddress (Tmp p); FValue (snd z)] (LowerOf (Tmp p)).
 
 Definition prefix_code p d delta locs tail := match delta with
   | Some z => access_flight p d z :: locs ++ tail
@@ -21,9 +21,9 @@ Definition prefix_code p d delta locs tail := match delta with
 
 Definition offset_value ge env delta amount := match delta with
   | None => amount = 0
-  | Some z => value_x ge env L z = Some (WInt (wrap S64 amount)) end.
+  | Some z => index_value ge env z amount end.
 
-Definition folded pm p d (delta : option value) := match delta with
+Definition folded pm p d (delta : option (bool * value)) := match delta with
   | Some _ => In (d,P) (pm_temps pm) /\ (forall k, In (d,k) (pm_temps pm) -> k = P) /\
       pm_home pm d = HGhost d false /\ pm_lower pm d = HGhost d true
   | None => d = p

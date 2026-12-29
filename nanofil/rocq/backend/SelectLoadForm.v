@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawLoad Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectHalf.
-From Backend Require SelectLet SelectLoadLine SelectSpill SelectMemoryALU.
+From Backend Require SelectLet SelectLoadLine SelectSpill SelectMemoryALU SelectOffset.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -23,18 +23,21 @@ Definition no_local := uninterrupted (fun _ => false).
 
 (** An indexed address adds a full word to the pointer. A constant
     displacement must fit the signed field of the instruction. *)
-Definition access_offset_ok x delta := match delta with
+Definition access_offset_ok x (delta : option (bool * value)) := match delta with
   | None => true
-  | Some (Const n) => match integer_immediate false n with Some _ => true | None => false end
-  | Some (Tmp name) => temp x name L && kept x name && SelectLet.has_location (context x) name
-  | Some (Global _) => false end.
+  | Some (_,Const n) => match integer_immediate false n with Some _ => true | None => false end
+  | Some (_,Tmp name) => temp x name L && kept x name && SelectLet.has_location (context x) name
+  | Some (_,Global _) => false end.
 
 (** When the processor cannot form an address in one instruction,
     the emitter loads the base into RAX and adds the displacement.
     We check the same two lines as for an ordinary integer addition. *)
-Definition base_ok rc p (delta : option value) := SelectLet.has_location rc p && match delta with
+Definition base_ok rc p (delta : option (bool * value)) := SelectLet.has_location rc p && match delta with
   | None => true
-  | Some y => match SelectSpill.locate rc y with
+  | Some (true,y) => match SelectSpill.locate rc (Tmp p),SelectSpill.locate rc y with
+    | Some src,Some arg => SelectOffset.offset_ok rc SelectOffset.Decrease (FAddress (Tmp p)) (FValue y) None src arg
+    | _,_ => false end
+  | Some (false,y) => match SelectSpill.locate rc y with
     | None => false
     | Some arg => match nm_find p (rc_reg rc),arg with
       | Some _,(SelectSpill.FromReg _ | SelectSpill.Literal _) => true
@@ -58,7 +61,11 @@ Definition load_item x e := match e with
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (ALoad d k t 0 (AtValue (Tmp use))) =>
       name_eqb p base && name_eqb ptr use &&
-      load_ok x p ptr (Some delta) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
+      load_ok x p ptr (Some (false,delta)) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
+  | EFlightFused _ _ ptr Sub [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
+      (ALoad d k t 0 (AtValue (Tmp use))) =>
+      name_eqb p base && name_eqb ptr use &&
+      load_ok x p ptr (Some (true,delta)) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | _ => false end.
 
 Definition access_family allow (test : plan_item -> einst -> bool) x := match action x with

@@ -16,9 +16,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition address_lines rc p delta := match delta with
+Definition address_lines rc p (delta : option (bool * value)) := match delta with
   | None => rload rc (Tmp p) L "a"
-  | Some d => rflight_addr_into rc Add [FAddress (Tmp p); FValue d] None "rax"
+  | Some (sub,d) => rflight_addr_into rc (if sub then Sub else Add) [FAddress (Tmp p); FValue d] None "rax"
   end.
 
 Definition offset_at rc u delta amount := match delta with
@@ -54,12 +54,12 @@ Qed.
 Lemma address_move rc u p src delta amount :
   nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount ->
   let x := get_reg S64 (home_register src) u in
-  moves a c lo l u (address_lines rc p delta) (set_reg S64 RAX (raw_address x amount) u).
+  moves a c lo l u (address_lines rc p (option_map (fun z => (false,z)) delta)) (set_reg S64 RAX (raw_address x amount) u).
 Proof.
   intros Reg Imm x.
   assert (Copy : moves a c lo l u [ins "mov" "q" [reg (hreg64 src);reg "rax"]]
     (set_reg S64 RAX (wrap S64 x) u)) by exact (to_scratch a c lo l u false src).
-  destruct delta as [[d|num|]|]; cbn [offset_at] in Imm; try contradiction.
+  destruct delta as [[d|num|]|]; cbn [option_map] in *; cbn [offset_at] in Imm; try contradiction.
   3: { subst amount. cbn [address_lines rload class_half]. rewrite Reg. unfold raw_address. now rewrite Z.add_0_r. }
   { destruct Imm as (r & Index & ->). cbn [address_lines rflight_addr_into flight_arg_val radd_into].
     assert (NotA : forall h, String.eqb (hreg64 h) "rax" = false) by (intros []; reflexivity).
