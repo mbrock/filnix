@@ -30,6 +30,15 @@
         inherit self nixpkgs nixlib;
         system = "x86_64-linux";
       };
+      mkPkgsFilFtlc =
+        args:
+        import ./flake/fil-ftlc.nix (
+          {
+            inherit nixpkgs;
+            inherit (x86Set) pkgs filcc-staging;
+          }
+          // args
+        );
       systemsOut = import ./flake/systems.nix {
         inherit
           self
@@ -177,7 +186,14 @@
     in
     nixlib.foldl' nixlib.recursiveUpdate { } [
       systemsOut
-      { legacyPackages.x86_64-linux.pkgsFtlc = import ./flake/ftlc.nix { inherit nixpkgs; }; }
+      {
+        lib.x86_64-linux.mkPkgsFilFtlc = mkPkgsFilFtlc;
+        legacyPackages.x86_64-linux = {
+          pkgsFtlc = import ./flake/ftlc.nix { inherit nixpkgs; };
+          pkgsFilFtlc = mkPkgsFilFtlc { };
+          pkgsFilFtlcSmall = mkPkgsFilFtlc { collector = "small"; };
+        };
+      }
       (hostTools "aarch64-darwin")
       (hostTools "x86_64-darwin")
       (perSystem "aarch64-linux")

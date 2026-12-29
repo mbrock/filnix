@@ -1,0 +1,40 @@
+--- a/src/front/parser_impl.h
++++ b/src/front/parser_impl.h
+@@ -3556,6 +3556,7 @@
+     };
+     UnorderedMap<String, Vec<MfpBase>> mfp_bases_;
+     OrderedMap<String, FpInfo> fp_dispatchers_;
+     UnorderedMap<i64, Var*> pizlo_tokens_;
++    bool defer_dispatchers_ = false;
+     UnorderedMap<String, Type*> fn_wrappers_, undefined_wrappers_;
+     UnorderedSet<StructDef*> fn_wrapper_types_;
+     UnorderedSet<StructDef*> move_only_wrappers_;
+--- a/src/front/parser.cpp
++++ b/src/front/parser.cpp
+@@ -8,6 +8,10 @@
+ Program Parser::run() {
+     if (has_exc_) init_exceptions();
+     install_diag_context();
++    // C records callback IDs and queues address-taken bodies in each unit.
++    // Wait for the full target set before building the dispatch switches.
++    // C++ and mixed links still need per-unit template instantiation.
++    defer_dispatchers_ = tu_main_lines_ && !unit_langs_ && !cxx();
+     while (peek().kind != Tok::Eof) {
+         if (tu_main_lines_) {
+             if (peek().kind == Tok::Ident && peek().sym == sym_tu_end_) {
+@@ -29,6 +33,7 @@
+         else top_level();
+     }
+     lib_prefix_ = false;
++    if (exchange(defer_dispatchers_, false)) drain_lazy();
+     if (debug_env().demand_all && lx_.lib_load) [[unlikely]] {
+         Vec<u32> keys;
+         library_demand_keys(lx_.lib_load, keys);
+--- a/src/front/sema_funcptr.cpp
++++ b/src/front/sema_funcptr.cpp
+@@ -1654,4 +1654,5 @@
+ bool Parser::build_fn_dispatchers() {
++    if (defer_dispatchers_) return false;
+     bool changed = build_callable_manager();
+     auto bare = [&](Type* t) {
+         Override c_enums(c_enum_keys_, true);
