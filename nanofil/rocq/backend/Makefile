@@ -268,7 +268,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectWideReturn SelectEntry SelectInstall SelectHomes SelectReservation SelectPacket SelectOutgoing SelectWire SelectRelease SelectCall SelectTransmit SelectGate \
   SelectDriver SelectTyped SelectDriverExample SelectForwardWindow SelectRetained SelectPoll SelectEnsure SelectBarrier SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectFunctionGet SelectGetterCall \
   SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterForm SelectGetterSetup SelectGetterRun \
-  SelectStubGetter SelectStubExample \
+  SelectStubGetter SelectStubGuard SelectStubReload SelectStubExample \
   SelectAllocate SelectAllocForm SelectAllocResult SelectAllocRun SelectAllocExample \
   SelectFramed SelectFramedExample SelectFramedCall SelectFreedExample SelectContext SelectAdmission \
   SelectProjection SelectNestedAdmission SelectPrefix SelectFramedSafety SelectRebase \

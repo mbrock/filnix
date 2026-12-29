@@ -1191,6 +1191,8 @@ SelectGetterForm.v
 SelectGetterSetup.v
 SelectGetterRun.v
 SelectStubGetter.v
+SelectStubGuard.v
+SelectStubReload.v
 SelectStubExample.v
 SelectAllocate.v
 SelectAllocForm.v
