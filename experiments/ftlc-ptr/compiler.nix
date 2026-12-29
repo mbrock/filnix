@@ -751,9 +751,9 @@ ftlc.overrideAttrs (
         "$out/bin/ftlc-ptr-link" "$collector" callback.o callback
         ./callback
         "$out/bin/ftlc-ptr-link" "$collector" containers.o containers
-        ./containers > result
-        test "$(cat result)" = D
-        if ./containers stale; then exit 1; else test $? = 132; fi
+        ./containers > result 2>&1
+        test "$(cat result)" = 'ABC!D'
+        if ./containers stale > /dev/null 2>&1; then exit 1; else test $? = 132; fi
       done
       "$out/bin/ftlc" --pizlo-object -O2 -DTHREADED ${./containers.cpp} -o exceptions.o
       "$out/bin/ftlc-ptr-link" fugc exceptions.o exceptions

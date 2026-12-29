@@ -23,6 +23,7 @@ static bool checked(const Function* f) {
             // C helpers that never inspect native allocator metadata join it.
             (!f->c_runtime && (f->name.find("::") != String::npos || f->name.find('<') != String::npos ||
                                f->name.starts_with("operator") || f->name == "endl" ||
+                               f->name == "__ftl_tie_flush" || f->name == "__ftl_tie_flush_slow" || f->name == "__ftl_errbuf" ||
                                f->name == "__ftl_alloc_guard" || f->name == "__ftl_buckets" ||
                                f->name == "__ftl_exc_current" || f->name == "__ftl_exc_what" ||
                                f->name == "__ftl_fmt_uint" || f->name == "__ftl_int_slow" ||
@@ -238,6 +239,7 @@ struct Images {
                                g.name == "error_one_per_line" || g.name == "error_message_count" ||
                                g.name == "program_invocation_name" || g.name == "program_invocation_short_name" ||
                                g.name == "h_errno" || g.name == "__ftl_terminate_handler" || g.name == "__ftl_new_handler" ||
+                               g.name == "cout" || g.name == "cerr" || g.name == "clog" || g.name == "__ftl_outbuf_obj" ||
                                g.name == "__ftl_ios_fail_p" || g.name == "__ftl_lazy_sync" || g.name == "__ftl_loc_put" ||
                                g.name == "__ftl_put_pad_p" || g.name == "__ftl_tie_flush_p" || g.name == "__ftl_vb_sub");
     }
@@ -274,7 +276,7 @@ struct Images {
             if (errno_cell(g) || cxx_tls(g) >= 0) g.tls = false;
             else if (g.runtime_data && g.name == "environ") environment = true;
             else if (g.tls || (g.runtime_data && !writable(g) && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
-                g.name != "__ftl_vec_floor" && g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
+                g.name != "__ftl_osynced" && g.name != "__ftl_vec_floor" && g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
         }
         bool code = m.globals[index].code_token;
@@ -1276,7 +1278,8 @@ struct Pass {
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
                 g->name == "S_ISLNK" || g->name == "alarm" || g->name == "setpriority" ||
-                g->name == "__ftl_flush_synced" || g->name == "__ftl_cap_level" ||
+                g->name == "__ftl_flush" || g->name == "__ftl_flush_synced" || g->name == "__ftl_cap_level" ||
+                g->name == "__ftl_before_stderr" ||
                 g->name == "__ftl_pure_virtual" || g->name == "__ftl_out_of_memory" || g->name == "__ftl_endl_lazy" ||
                 g->name == "__builtin_is_constant_evaluated" || g->name == "__builtin_ctzl" ||
                 g->name == "__ftl_throw_point" || g->name.ends_with("::__dcoff_void") ||
@@ -1329,7 +1332,7 @@ struct Pass {
                 return;
             }
             if (g->is_runtime && ((g->name == "__ftl_put_str" && i->ops.size() == 2) ||
-                ((g->name == "read" || g->name == "write" || g->name == "memcmp") && i->ops.size() == 3))) {
+                ((g->name == "read" || g->name == "write" || g->name == "__ftl_write_fd" || g->name == "memcmp") && i->ops.size() == 3))) {
                 Inst* p = i->ops[i->ops.size() - 2];
                 Inst* n = i->ops.back();
                 if (p->ty != Ty::Ptr || n->ty != Ty::I64) fatal("--pizlo-stack: invalid buffer arguments");

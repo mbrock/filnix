@@ -2,6 +2,7 @@
 #include <vector>
 #include <unordered_map>
 #include <cstdio>
+#include <iostream>
 #ifdef THREADED
 #include <pthread.h>
 static int caught;
@@ -49,6 +50,12 @@ int main(int argc, char **) {
     int rc = check(p);
     if (pthread_join(t, &result) || result) return 4;
 #else
+    auto *out = std::cout.rdbuf();
+    out->sputc('A');
+    putchar('B');
+    out->pubsync();
+    std::clog << "C";
+    std::cerr << "!";
     int rc = check(p);
 #endif
     if (argc == 1) delete p;

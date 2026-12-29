@@ -78,11 +78,12 @@
              seq = comma(
                  seq, assign(member(deref(var_ref(ps, loc), loc), off, long_type), int_lit(0, long_type, loc))
              );
-@@ -4352,7 +4357,8 @@
+@@ -4352,7 +4357,9 @@
          expect(Tok::RParen);
          return vec_convert(v, to, loc);
      }
 -    if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize ? 1 : 0, bool_type, loc);
++    if (nullary("__builtin_ftl_checked")) return int_lit(parse_setup.pizlo_stack, bool_type, loc);
 +    // The optimized B-tree encodes its iterator position in pointer bits.
 +    if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize && !parse_setup.pizlo_stack, bool_type, loc);
      if (nullary("__builtin_ftl_cxx26")) return int_lit(lex_options.cxx26 ? 1 : 0, bool_type, loc);
@@ -217,3 +218,35 @@
          Var* topv = new_temp(ptr(void_type), loc);
          Expr* set_top = assign(var_ref(topv, loc), cast(rt_top, ptr(void_type)));
          Expr* rel = release(var_ref(topv, loc));
+--- a/src/rt/prelude/iostream.hpp
++++ b/src/rt/prelude/iostream.hpp
+@@ -1996,9 +1996,11 @@
+     return n;
+   }
+   int sync() override {
+-    if (__ftl_osb_hook) __ftl_osb_hook(0);
+-    if (!__ftl_lazy_sync || __ftl_sync_eager()) __ftl_flush();
+-    else __ftl_osynced = __ftl_olen;
++    if constexpr (!__builtin_ftl_checked()) {
++      if (__ftl_osb_hook) __ftl_osb_hook(0);
++      if (!__ftl_lazy_sync || __ftl_sync_eager()) __ftl_flush();
++      else __ftl_osynced = __ftl_olen;
++    } else __ftl_flush();
+     return 0;
+   }
+ };
+@@ -2008,8 +2010,12 @@
+   if (op) __ftl_outbuf_obj.setp(__ftl_outbuf_obj.__pb, __ftl_outbuf_obj.__pb);
+ }
+ inline __ftl_stdoutbuf::__ftl_stdoutbuf(int) {
+-  if (!__ftl_stdout_is_tty()) setp(__b, __b + sizeof __b), __quiet = __spare = true;
+-  __ftl_osb_hook = __ftl_osb_op;
++  // Checked streams send bytes straight to stdio. A second buffer would
++  // require native stdio to call a checked method before every write.
++  if constexpr (!__builtin_ftl_checked()) {
++    if (!__ftl_stdout_is_tty()) setp(__b, __b + sizeof __b), __quiet = __spare = true;
++    __ftl_osb_hook = __ftl_osb_op;
++  }
+ }
+ long __ftl_write_fd(long fd, const char* p, long n);
+ void __ftl_flush_synced();
