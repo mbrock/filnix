@@ -1,3 +1,4 @@
+#include <langinfo.h>
 #include <locale.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -33,7 +34,7 @@ int main(int argc, char **argv) {
         difftime(timegm(&tm), t) != 86400) return 3;
     if (!localtime_r(&t, &tm) || mktime(&tm) != t || gmtime(&t) != localtime(&t)) return 4;
     if (strcmp(setlocale(LC_ALL, "POSIX"), "C") || strcmp(setlocale(LC_ALL, 0), "C") ||
-        strcmp(lc->decimal_point, ".") || *lc->negative_sign) return 5;
+        strcmp(nl_langinfo(CODESET), "ANSI_X3.4-1968") || strcmp(lc->decimal_point, ".") || *lc->negative_sign) return 5;
     if (nanosleep(&ts, 0) || gettimeofday(&tv, 0) || tv.tv_sec <= 0) return 6;
     return 0;
 }

@@ -328,11 +328,11 @@ index 54d8572..df339eb 100644
 +        drain_lazy();
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
 +                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
-+                                 "mkdtemp", "tmpfile", "open", "fcntl", "__ftl_assert_fail",
++                                 "mkdtemp", "tmpfile", "open", "fcntl", "ioctl", "__ftl_assert_fail",
 +                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename",
 +                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
 +                                 "gmtime", "gmtime_r", "localtime", "localtime_r", "timegm", "mktime",
-+                                 "strptime", "strftime", "localeconv", "setlocale", "utimensat", "futimens",
++                                 "strptime", "strftime", "localeconv", "setlocale", "nl_langinfo", "utimensat", "futimens",
 +                                 "gettimeofday", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
 +                                 "openat", "fchmodat", "mknod", "chown", "lchown", "chroot", "pread", "pwrite",
 +                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",

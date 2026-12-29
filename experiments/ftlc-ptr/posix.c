@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -82,12 +83,19 @@ int main(int argc, char **argv, char **envp) {
     case 28: return tcsetattr(-1, TCSANOW, (struct termios *)shortbuf);
     case 29: arc4random_buf(shortbuf, 2); return 1;
     case 30: return sigemptyset((sigset_t *)shortbuf);
+    case 31: return ioctl(-1, TIOCGWINSZ, shortbuf);
+    case 32: return ioctl(-1, TIOCSWINSZ, shortbuf);
+    case 33: return ioctl(-1, FIONREAD);
     }
+
+    int fds[2], count = 0;
+    if (pipe(fds) || write(fds[1], "abc", 3) != 3 || ioctl(fds[0], FIONREAD, &count) || count != 3 ||
+        ioctl(fds[0], 0, &count) != -1 || errno != ENOTSUP || close(fds[0]) || close(fds[1])) return 17;
 
     struct termios tty = {0};
     tty.c_cflag = B9600;
     if (tcgetattr(-1, &tty) != -1 || cfgetospeed(&tty) != B9600 ||
-        cfgetispeed(&tty) != B9600 || tcsetattr(-1, TCSANOW, &tty) != -1) return 14;
+        cfgetispeed(&tty) != B9600 || tcsetattr(-1, TCSANOW, &tty) != -1) return 16;
 
     sigset_t set;
     arc4random_buf(&set, sizeof set);
@@ -118,7 +126,7 @@ int main(int argc, char **argv, char **envp) {
     void (*saved)(int) = signal(SIGUSR1, SIG_IGN);
     if (saved != handler || raise(SIGUSR1) || calls != 1 || signal(SIGUSR1, saved) != SIG_IGN ||
         kill(getpid(), SIGUSR1) || calls != 2) return 14;
-    int fds[2], status;
+    int status;
     if (pipe(fds)) return 7;
     int pid = fork();
     if (pid < 0) return 8;

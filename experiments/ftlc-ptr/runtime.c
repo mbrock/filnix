@@ -1689,6 +1689,33 @@ int __pz_os_nanosleep(const long *req, long *rem, void *rd, void *md) {
     return status;
 }
 
+// Only pass private storage to Linux. The request determines both the
+// size and direction, so an unknown request cannot use a caller's pointer.
+int __pz_os_ioctl(int fd, unsigned long request, va_list ap, void *al) {
+    unsigned long n;
+    switch (request) {
+    case 0x5413: case 0x5414: n = 8; break; // TIOCGWINSZ, TIOCSWINSZ
+    case 0x541b: n = 4; break;              // FIONREAD
+    default: errno = 95; return -1;
+    }
+    void *p;
+    __pz_input(al, ap, &p, sizeof p);
+    unsigned long off = (unsigned long)ap - (unsigned long)al;
+    struct __pz_header *h = (struct __pz_header *)al - 1;
+    void **shadow = (void **)(h->aux & PZ_ADDR_MASK);
+    if (!shadow || off % 8) __builtin_trap();
+    void *d = __pz_unbox(shadow[off / 8]);
+    unsigned long tmp = 0;
+    if (request == 0x5414) {
+        __pz_input(d, p, &tmp, n);
+        return ioctl(fd, request, (long)&tmp);
+    }
+    __pz_output(d, p, n);
+    int status = ioctl(fd, request, (long)&tmp);
+    if (!status) __pz_commit(d, p, &tmp, n);
+    return status;
+}
+
 int __pz_os_tcgetattr(int fd, struct termios *t, void *d) {
     struct termios tmp = {0};
     __pz_output(d, t, sizeof tmp);
@@ -1756,7 +1783,8 @@ int __pz_os_futimens(int fd, const struct timespec *ts, void *td) {
 // read-only inline-header object so old pointers stay valid across calls. The
 // caller holds the tables.
 static char *__pz_literal(const char *s) {
-    static struct { const char *orig; struct __pz_header *h; } strings[256 + 8];
+    // nl_langinfo adds 44 date/time strings and six other possible results.
+    static struct { const char *orig; struct __pz_header *h; } strings[256 + 8 + 50];
     if (!s) return 0;
     for (int i = 0; i < (int)(sizeof strings / sizeof *strings); ++i) {
         if (strings[i].orig && strings[i].orig != s) continue;
@@ -1764,6 +1792,14 @@ static char *__pz_literal(const char *s) {
         return __pz_dup_ro(s, &strings[i].h);
     }
     __builtin_trap();
+}
+
+char *__pz_os_nl_langinfo(int item, void **result) {
+    __pz_hold(1);
+    char *s = __pz_literal(nl_langinfo(item));
+    __pz_hold(0);
+    *result = s;
+    return s;
 }
 
 char *__pz_os_setlocale(int cat, const char *name, void *d, void **result) {
