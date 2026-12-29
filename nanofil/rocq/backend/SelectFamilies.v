@@ -14,7 +14,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
 From Backend Require Import SelectInstall SelectHomes SelectWire Amd64NativeHeap.
 From Backend Require Import SelectIdentity.
 From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep.
-From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun.
+From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch.
 From Backend Require SelectLocalStart SelectLocalJump SelectLocalInit SelectRuntime SelectGate SelectSegmentsExample SelectPacket SelectCall SelectFlight SelectAdjust LocatedCuts SelectLocal.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
@@ -399,7 +399,7 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectUnsigned.fam_unsigned x || SelectRestore.fam_restore x || SelectFence.fam_fence x ||
   SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
-  SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
+  SelectTouch.fam_touch x || SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
   SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectForwardForm.fam_forward x ||
   SelectPollStep.accepts x || fam_call md x || fam_outside md x || fam_free md x || fam_fast md x || SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x || fam_silent x.
 
@@ -2862,6 +2862,7 @@ Proof.
     + exact (SelectLoad.load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectPointerLoad.pointer_load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectStore.store_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectTouch.run_touch w md os a ge hs Honest Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectLocalRun.run_local w md os a ge hs Built Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectLocalAccessRun.run_local_access w md os a ge hs Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectClear.clear_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).

@@ -84,11 +84,10 @@ Proof.
   refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p addr d None 0 cap side 8 Write 8 pc tail
     Built Labels X (SelectPanic.framed_link _ Frame) Kind
     (report_at w md os a c s first u K m ro (lc_frame l) p _ d _ _ _ _ Ready Active Plan Ctx Body LiveNow PI Use Bits LP)
-    H Root Link Move Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ _ Here Inside _ _).
+    H Root Link Move Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ Here Inside _ _).
   - unfold supported_check. intuition lia.
-  - discriminate.
   - intros why Fail. exact (Path _ Fail).
-  - intros i v Pass Placed End Bytes Map Addr C Keep Advance.
+  - intros i v Pass Placed End Bytes Map Addr C Keep Advance Continue. rewrite Continue by discriminate.
     destruct (Path ok Pass) as (last & Check & Only & Word).
     change (access_res m (raw_address addr 0) cap 8 Write 8 = Some ok) in Pass. rewrite Fits in Pass,Word.
     destruct (retained_range K m ro arrays u base cap addr 8 Write 8 Heap Root ltac:(lia) Pass) as (obj & Kept & Found & Lo & Hi & Cap).

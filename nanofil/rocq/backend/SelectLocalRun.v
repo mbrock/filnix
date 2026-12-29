@@ -38,7 +38,8 @@ Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (lines_local os md _ Ok) as (eb & k & idx & id & Act & Check & Empty & Nonempty & Lines).
   destruct (instruction_window _ _ _ _ _ _ _ _ _ _ _ _ _ _ Built Act Empty Site Inv)
-    as (s & st & locals & cs & b & pre & g & post & extra & rest & m & fuel & -> & -> & Neg & State & B & Aligned & Prefix & Pick & One & Extra & Body & Here & Inside & [End Begin] & Next).
+    as (s & st & locals & cs & b & pre & g & post & extra & rest & m & fuel & -> & -> & (_ & _ & Neg & _) & State & B & Aligned & Prefix & Pick & One & Extra & Body & Here & Inside & [End Begin] & Next).
+  change (fuel < 0) in Neg.
   destruct (local_source _ _ _ One Pick) as (n & lead & trail & Code & Lead & Trail).
   set (tail := trail ++ extra). assert (Skip : prepared_insts tail = []) by (unfold prepared_insts,tail in *; now rewrite flat_map_app,Trail,Extra).
   set (ins := lead ++ LocalAlloc id n :: tail ++ rest).

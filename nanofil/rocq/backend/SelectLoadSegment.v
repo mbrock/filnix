@@ -62,10 +62,9 @@ Proof.
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   destruct (load_decode rc d t k z _ Width eq_refl) as (line & op & Lines & _). fold tail in Lines.
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side n rights al pc tail
-    Built Labels X Frame Kind Report H Root Link Move Slot Access Start Half N _ Here Inside _ _).
-  - now rewrite Lines.
+    Built Labels X Frame Kind Report H Root Link Move Slot Access Start Half N Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).
-  - intros i t' Pass Placed End Bytes Map Addr _ Keep _.
+  - intros i t' Pass Placed End Bytes Map Addr _ Keep _ Continue. rewrite Continue by now rewrite Lines.
     change (i + length tail = pc + length lines)%nat in End.
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).

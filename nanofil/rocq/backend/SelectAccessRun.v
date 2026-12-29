@@ -65,6 +65,9 @@ Proof.
   - rewrite get_set_reg_same by easy. apply wrap_wrap.
 Qed.
 
+(** A touch emits no payload instruction. Its [[check]] ends at the
+    next instruction boundary, while a load or store continues inside
+    the current group of lines. *)
 Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c entry first l u K ro arrays p base off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -82,7 +85,7 @@ Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
   lreachable ge lo first l ->
   (match side with None => True | Some bd => half_agrees bd (lc_mem l) addr n cap r al end) ->
-  supported_check n al -> tail <> [] -> placed_at (output_lines os) pc lines ->
+  supported_check n al -> placed_at (output_lines os) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cut j = false) ->
   (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
     lc_mem last = lc_mem l /\ lfinal ge lo last (Semantics.Trap why)) ->
@@ -90,17 +93,18 @@ Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses
     j + List.length tail = pc + List.length lines -> bytes t = bytes u -> mapped t = mapped u ->
     get_reg S64 RAX t = addr -> get_reg S64 RCX t = lw ->
     (forall pm s st, body pm rc s st u -> body pm rc s st t) ->
-    (amd64_reaches a c pc u -> amd64_reaches a c j t) -> run false l j t) ->
+    (amd64_reaches a c pc u -> amd64_reaches a c j t) ->
+    (tail <> [] -> cut j = false) -> run (cut j) l j t) ->
   run false first pc u.
 Proof.
-  intros Built Unique X Frame Kind rc cut run addr lw lines answer Report H Root Link Move Slot Access Start Evidence N Nonempty Here Inside Fail Pass.
+  intros Built Unique X Frame Kind rc cut run addr lw lines answer Report H Root Link Move Slot Access Start Evidence N Here Inside Fail Pass.
   set (guard := guard_lines (rc_cx rc) side n r al).
   assert (Trace : trace a c lo first (address_lines rc p delta) u (delivered u RAX addr)).
   { destruct delta; [exact Move|now apply address_trace]. }
   assert (Len : List.length lines = List.length (address_lines rc p delta) +
     (List.length (rlower_load rc (Tmp p) "rcx"%string) + (List.length guard + List.length tail))).
   { unfold lines,checked_lines. now rewrite !length_app. }
-  assert (Pos : 0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]).
+  assert (Pos : 0 < List.length guard) by (destruct side as [[]|]; apply Nat.lt_0_succ).
   unfold lines,checked_lines in Here. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Here) as [Prefix More].
   refine (SelectPair.run_trace_from a hs ge lo cut rep c first pc u _ _ Trace Prefix _ _).
   { intros j Bounds. apply Inside. lia. }
@@ -122,14 +126,15 @@ Proof.
   refine (guard_segment a c lo l hs ge cut rep w md u K ro arrays v cap (rc_cx rc) side n r al _
     H BytesMid MapMid Root Link N Evidence Guard _ _ _).
   - intros j Bounds. apply Inside. fold guard in Bounds. lia.
-  - intros t Keep Ok Checked. fold guard. rewrite Inside by (assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]); lia).
+  - intros t Keep Ok Checked. fold guard.
     pose proof Keep as (Bytes & Map & Regs).
-    apply Pass; [exact Ok|exact Payload|lia|exact (eq_trans Bytes BytesMid)|exact (eq_trans Map MapMid)| | | |].
+    apply Pass; [exact Ok|exact Payload|lia|exact (eq_trans Bytes BytesMid)|exact (eq_trans Map MapMid)| | | | |].
     + unfold get_reg in *. now rewrite Regs by discriminate.
     + unfold get_reg in *. now rewrite Regs by discriminate.
     + intros pm s st Body. apply (checked_body _ _ _ _ _ _ Keep).
       apply scratch_body; [eapply preserve_body; eassumption|auto].
     + intro Reach. exact (Checked (Setup Reach)).
+    + intro Nonempty. apply Inside. assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]). lia.
   - intros t why Keep Bad. destruct (Fail why Bad) as (last & Path & Mem & Final).
     destruct Report as (Ready & TLS & Area & (pm & st & Body) & Home).
     assert (State : body pm rc entry st t).

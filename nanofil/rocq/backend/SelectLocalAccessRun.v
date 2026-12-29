@@ -47,7 +47,8 @@ Proof.
   intros Built Labels Typed Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (local_site _ _ _ Built Ok) as (ord & eb & k & idx & id & off & n & r & al & ac & obj & size & Act & Scalar & Empty & Original & Member & Found & Params & Pass & Limit & Fits).
   destruct (instruction_window _ _ _ _ _ _ _ _ _ _ _ _ _ _ Built Act Empty Site Inv)
-    as (s & st & locals & cs & b & pre & g & post & extra & rest & m & fuel & -> & -> & Neg & Active & B & Aligned & Prefix & Pick & One & Extra & Body & Here & Inside & Boundary & Next).
+    as (s & st & locals & cs & b & pre & g & post & extra & rest & m & fuel & -> & -> & (_ & _ & Neg & _) & Active & B & Aligned & Prefix & Pick & One & Extra & Body & Here & Inside & Boundary & Next).
+  change (fuel < 0) in Neg.
   destruct (original_interval false _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
   destruct (local_interval _ _ _ _ _ _ _ _ _ Scalar All Chunk) as (q & raw & lead & gap & trail & Code & Shape & Lead & Gap & Trail).
   set (locs := trail ++ extra). assert (Skip : prepared_insts locs = []) by (unfold prepared_insts,locs in *; now rewrite flat_map_app,Trail,Extra).

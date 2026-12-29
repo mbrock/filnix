@@ -67,11 +67,10 @@ Proof.
     Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [Half Path].
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side 8 Read 8 pc tail
     Built Labels X Frame Kind Report H Root Link Move
-    Slot Access Start Half _ _ Here Inside _ _).
+    Slot Access Start Half _ Here Inside _ _).
   - unfold supported_check. intuition lia.
-  - discriminate.
   - intros why Fail. exact (Path _ Fail).
-  - intros i s Pass Placed End Bytes Map Addr Base Keep _.
+  - intros i s Pass Placed End Bytes Map Addr Base Keep _ Continue. rewrite Continue by discriminate.
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { exact (checked_use pm p ptr delta gap q side 8 Read 8 prior _ b j Fold). }

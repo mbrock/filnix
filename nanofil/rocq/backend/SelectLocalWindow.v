@@ -16,7 +16,7 @@ Lemma instruction_window w md os {rt} (a : addresses rt (output_lines os)) ge x 
   resumes os md x = [] -> site os md x l pc -> inv w md os a ge c l pc u ->
   exists entry st locals cs b pre g post extra rest m fuel,
     pc = start os x /\ l = at_inst (fn x) st locals cs (b_label b) (source g ++ extra ++ rest) (b_jump b) m fuel /\
-    fuel < 0 /\ active_frame w md os a c entry l u /\
+    frame_ready l /\ active_frame w md os a c entry l u /\
     nth_error (fn_blocks (fn x)) ord = Some b /\ aligned (lowered x) b eb (pre ++ g :: post) /\
     flat_map chosen pre = firstn k (eb_insts eb) /\ chosen g = [op] /\ interval g /\ prepared_insts extra = [] /\
     b_insts b = flat_map source pre ++ source g ++ extra ++ rest /\
@@ -33,7 +33,7 @@ Proof.
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.
-  - subst pc. destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & _ & Neg & _).
+  - subst pc. destruct l as [[f st locals doom pt] cs m fuel]. pose proof Control as (Doom & _ & Neg & _).
     cbn [lc_frame lc_fuel lf_fn lf_at lf_doomed] in Fn,Doom,Neg,Site. subst f doom.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.

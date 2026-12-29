@@ -64,9 +64,9 @@ Proof.
   pose proof (store_nonempty rc width z d Width) as Nonempty.
   refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p v off delta amount cap side n Write al pc tail
     Built Labels X Frame Kind Ready
-    H Rooted Link Move Slot Access Start Half N Nonempty Here Inside _ _).
+    H Rooted Link Move Slot Access Start Half N Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).
-  - intros i t Pass Placed End Bytes Map Addr _ Keep _.
+  - intros i t Pass Placed End Bytes Map Addr _ Keep _ Continue. rewrite (Continue Nonempty).
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
