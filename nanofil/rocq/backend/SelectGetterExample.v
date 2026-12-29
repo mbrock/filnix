@@ -207,14 +207,20 @@ Proof.
           exact (registered model _ _ _ _ key (Cache 16 64) false eq_refl (proj1 (proj2 (proj2 (proj2 published_hit))))). }
         split; [exact (proj1 (proj2 (proj2 published_hit)))|].
         assert (High : forall x, metadata model x -> 512 <= x).
-        { intros x (o & info & (key' & [E|[E|[]]]) & Range); injection E as A B C; subst; unfold sample_address in *; lia. }
+        { intros x [Free|(o & info & (key' & [E|[E|[]]]) & Range)]; [change (2048 <= x < 2064) in Free; lia| |];
+            injection E as A B C; subst; unfold sample_address in *; lia. }
         split.
         { split.
           - intros fn [E|[Bad|[]]] which Kind; [|discriminate]. injection E as Eq. subst fn.
-            destruct Kind as [<-|[<-|[]]]; eexists; eexists; [left|right; left]; reflexivity.
+            destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
+              [left; reflexivity| |right; left; reflexivity|];
+              intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
           - split; [intros o info (key' & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
             intros x Meta. split; [reflexivity|]. specialize (High x Meta).
             change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia. }
+        split.
+        { intros lw b flag (d & r & a & _ & Found & _ & NZ & _).
+          destruct (only_object _ _ Found) as [-> ->]. exfalso. apply NZ. reflexivity. }
         intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
         split; [change (x < 48 \/ 80 <= x)|intros [Bad _]; apply Bad; reflexivity].
         destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b r a lw Change D F P NZ].
@@ -260,7 +266,8 @@ Qed.
     gets a distinct address above the stack. *)
 Definition addr pc := if Nat.eqb pc 158 then 16 else if Nat.eqb pc 151 then 48 else sample_address pc.
 Definition index_of x := if x =? 16 then 158%nat else if x =? 48 then 151%nat else Z.to_nat ((x-4096)/256).
-Definition rt := mkLinkage (fun name => option_map addr (label_pc code name))
+Definition rt := mkLinkage (fun name => match label_pc code name with
+  | Some pc => Some (addr pc) | None => sample_symbol [] name end)
   (call_helper runtime) (helper_stop runtime).
 
 Lemma inverse pc : index_of (addr pc) = pc.
@@ -281,7 +288,7 @@ Proof.
       intro Eq. injection Eq as E. now subst pc.
     + intros [Bound <-]. rewrite inverse, Z.eqb_refl. apply Nat.ltb_lt in Bound. now rewrite Bound.
   - discriminate.
-  - intros name pc At. change (option_map addr (label_pc code name) = Some (addr pc)). now rewrite At.
+  - intros name pc At. cbn [rt symbol_address]. now rewrite At.
 Defined.
 
 Lemma linked_runtime : honest model rt.
@@ -289,6 +296,7 @@ Proof.
   constructor; try (unfold contract; intros; discriminate).
   - intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
+  - reflexivity.
   - exact (poll_ok _ _ warm_runtime).
   - intros name Report v t Eq. change (name = poll_helper) in Eq. subst name.
     repeat destruct Report as [Bad|Report]; try discriminate. contradiction.

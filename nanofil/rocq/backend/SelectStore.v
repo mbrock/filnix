@@ -135,7 +135,8 @@ Proof.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta iv cap n al (start os x)
       ptr q d t k z dst entry ls K ro arrays Built Labels X Frame Kind Width Class Dst DI HD
-      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg Imm Slot Access Input Lower Root Live
+      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg Imm Slot Access Input Lower
+      (or_introl (conj Root Live)) (original_lower _ _ _ _ _ Root)
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply rt_trans; [|exact More]. eapply rt_trans; [exact Path|now apply skip_locations]. }

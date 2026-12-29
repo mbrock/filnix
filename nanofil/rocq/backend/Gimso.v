@@ -209,14 +209,17 @@ Definition owns runtime assembly (call : function_call) (ir : config) (state : m
   owned call (c_mem ir) state
         (access_address access) (access_size access) (access_rights access) \/
   getter_read runtime assembly
-        (access_address access) (access_size access) (access_rights access).
+        (access_address access) (access_size access) (access_rights access) \/
+  singleton_read runtime access.
 
 (** A word outside the caller's loan does not become writable when
     the file reserves it for a getter. *)
 Example cache_write_not_owned rt assembly call ir state p :
   getter_read rt assembly p 8 Read -> ~ owned call (c_mem ir) state p 8 Write ->
   ~ owns rt assembly call ir state (mkMemoryAccess p 8 Write).
-Proof. intros _ Outside [Loan|Cache]; [exact (Outside Loan)|exact (cache_write_denied rt assembly p Cache)]. Qed.
+Proof.
+  intros _ Outside [Loan|[Cache|[Bad _]]]; [exact (Outside Loan)|exact (cache_write_denied rt assembly p Cache)|discriminate].
+Qed.
 
 Let layout_of program := allocated_layout (Abi.module_symbols program).
 
@@ -251,9 +254,12 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     prepared call run the assembly to any line. The audit recognises
     each instruction there and the processor can execute it. The IR reaches a
     configuration from the same call that justifies each attempted access.
-    The processor may use frame and thread storage the caller lends it,
-    read the file's own getter caches, or use a capability that the IR
-    instruction reads to access the bytes it permits. *)
+    The processor may use the frame and thread storage that the caller
+    lends it. It may read the header of an object that the machine still
+    holds and use that object's shadow array. It may read the file's own
+    getter caches and the header of the runtime's free singleton. Every
+    access to an object's payload needs a [[capability]] that the IR
+    instruction reads and that permits the access. *)
 Definition memory_safe (program : module) (assembly : list line) : Prop :=
   forall runtime (addrs : line_addresses runtime assembly) environment call pc state,
     honest runtime -> environment_of program runtime environment -> prepared program addrs call ->
@@ -302,7 +308,7 @@ Proof.
     rewrite Decode in Dec. injection Dec as <-.
     destruct (Operands _ _ _ Touch) as [Own|[Cache|(_ & _ & Access)]].
     + left. left. destruct Match as (_ & _ & Mem & _). rewrite Mem. exact Own.
-    + left. right. exact Cache.
+    + left. right. destruct access. exact Cache.
     + right. exact (access_matches _ _ _ _ _ _ Match Access).
 Qed.
 

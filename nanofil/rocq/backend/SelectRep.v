@@ -167,16 +167,21 @@ Definition ready_for accept md c := entry_for (caller_for accept) md (call_label
 
 Definition ready := ready_for (fun _ _ => True).
 
+(** A check can still read an object's header after free if the header
+    survives. If the collector redirects the [[lower]], the check reads
+    the runtime's free singleton instead. [singleton_read] covers that case. *)
 Definition owned c m v p n (r : rights) :=
   let s := call_machine c in
   (limit s - 16 <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
   (tls s <= p /\ p + n <= tls s + 24 /\ (r = Write -> p = tls s + 16 /\ n = 8)) \/
   (r = Read /\ exists i, In (LocStack i) (inputs (call_function c)) /\
     stack s + 8 + 8*i <= p /\ p+n <= stack s + 16 + 8*i) \/
+  (r = Read /\ exists K ro arrays lw obj, heap_on K m ro arrays v /\
+    object_region lw (m_regions m) = Some obj /\
+    lower_on K m ro v lw (Amd64Checks.object_cap lw (ro lw)) /\ lw - 16 <= p /\ p+n <= lw) \/
   exists b obj, object_region b (m_regions m) = Some obj /\
     (exists K ro arrays, heap_on K m ro arrays v /\ K b) /\
-    ((r = Read /\ b - 16 <= p /\ p+n <= b) \/
-     (arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-b))).
+    arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-b).
 
 (** A normal return restores the caller's registers and frame link.
     An access reporter never returns. The IR has no stack overflow
@@ -210,13 +215,12 @@ Proof.
     destruct (Word a ltac:(lia)) as (_ & Apart & Clear).
     unfold FileCall.owned. rewrite Mem, Initial. unfold s in *. rewrite Initial in *.
     unfold reserved in Apart. unfold sp in At. unfold stack in *.
-    intros [(_ & Hi & _)|[(Lo & Hi & _)|[ [Bad _] |(b & obj & Found & (K & ro & arrays & Heap & Kept) & Kind)]]].
+    intros [(_ & Hi & _)|[(Lo & Hi & _)|[[Bad _]|[[Bad _]|(b & obj & Found & (K & ro & arrays & Heap & Kept) & Live & Lo & Hi)]]]].
     + lia.
     + apply Apart. right. lia.
     + discriminate.
-    + pose proof (Clear _ _ _ Heap b obj Kept Found) as Away. destruct Kind as [[Bad _]|(Live & Lo & Hi)].
-      * discriminate.
-      * apply Away. split; [exact Live|lia].
+    + discriminate.
+    + apply (Clear _ _ _ Heap b obj Kept Found). split; [exact Live|lia].
 Qed.
 
 (** ## The body invariant

@@ -57,12 +57,12 @@ Lemma slot_counts w v t o i : metadata_kept w v t -> listed w o (word_at v o) ->
 Proof.
   intros Keep Entry Range. assert (Word : word_at t o = word_at v o).
   { apply read_at_agree. intros j R. change (0 <= j < 8) in R. eapply proj1. apply Keep.
-    exists o,(word_at v o). split; [exact Entry|left; lia]. }
+    right. exists o,(word_at v o). split; [exact Entry|left; lia]. }
   split; [exact Word|]. rewrite Word. set (info := word_at v o) in *.
   assert (Count : forall off, off = 16 \/ off = 36 \/ off = 40 ->
     read_at S32 (bytes t) (info+off) = read_at S32 (bytes v) (info+off)).
   { intros off Offset. apply read_at_agree. intros j R. change (0 <= j < 4) in R.
-    eapply proj1. apply Keep. exists o,info. split; [exact Entry|lia]. }
+    eapply proj1. apply Keep. right. exists o,info. split; [exact Entry|lia]. }
   unfold ordinary. now rewrite !Count by auto.
 Qed.
 
@@ -133,7 +133,7 @@ Local Lemma cache_load d off dst pc op suf args u p :
 Proof.
   intros line t Reach Here Decode Offset Link Map (before & after & Defined) Next.
   eapply line_rule; [exact Here| |].
-  - eexists. split; [exact Decode|]. intros x n need (At & -> & ->). right. left.
+  - eexists. split; [exact Decode|]. intros x n need (At & -> & ->). right. left. left.
     split; [reflexivity|]. split; [reflexivity|]. exists (local_symbol d), off, before, after. auto.
   - intro h. assert (Go : file_step a h pc line u = Some (Go (S pc),t)).
     { rewrite (extra_decoded a h pc _ _ u Decode). cbn [extra_step]. now rewrite Link, Map. }

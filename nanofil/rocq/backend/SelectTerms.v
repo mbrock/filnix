@@ -72,3 +72,12 @@ Record memory_access : Type := mkMemoryAccess {
   access_size : Z;
   access_rights : rights
 }.
+
+(** How can the processor check a pointer after the collector has
+    reclaimed its object? The collector can redirect the pointer to
+    [filc_free_singleton]. The guard may read the upper bound and flags
+    in that header, but it may never write either field. *)
+Definition singleton_read (rt : Amd64Flow.linkage) (access : memory_access) :=
+  access_rights access = Read /\ (0 < access_size access)%Z /\ exists base,
+    Amd64Flow.symbol_address rt "filc_free_singleton"%string = Some base /\
+    (base <= access_address access /\ access_address access + access_size access <= base + 16)%Z.

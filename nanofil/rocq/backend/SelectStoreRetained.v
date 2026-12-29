@@ -69,8 +69,9 @@ Proof.
   - rewrite Mem. change (cache_state w K m ro t). apply (cache_unchanged _ _ _ _ v _ (data_at _ _ _ _ _ _ _ _ H)).
     intros n g flag Entry x Range. split; [apply Same; eapply protect_data; eassumption|now rewrite Map].
   - rewrite Mem. eapply protected_store; eassumption.
-  - intros fr [<-|Caller] n p Need Read.
-    + exact (lower_read _ _ _ _ _ _ _ All Read).
-    + rewrite Callers in Caller. rewrite Mem. destruct p as [addr cap].
-      pose proof (needed_at _ _ _ _ _ _ _ _ H fr (or_intror Caller) n _ Need Read) as D. now destruct cap.
+  - rewrite Mem. eapply shadow_transport; [exact (shadows_at _ _ _ _ _ _ _ _ H)|auto|reflexivity|reflexivity|exact Map|exact Lock|].
+    intros d other D F x Inside. rewrite Store. apply write_bytes_outside.
+    pose proof (proj1 (space_on _ _ _ _ _ Heap d other D F x Inside base obj Live Found)). lia.
+  - eapply keep_metadata; [exact (metadata_at _ _ _ _ _ _ _ _ H)|].
+    intros x Meta. split; [apply Same; now apply protect_metadata|now rewrite Map].
 Qed.

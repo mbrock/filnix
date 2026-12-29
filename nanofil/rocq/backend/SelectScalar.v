@@ -3,11 +3,11 @@
     its object in the machine heap. If the collector instead redirected
     a freed pointer, the empty replacement must fail the same check. *)
 
-From Stdlib Require Import ZArith Bool Lia List.
+From Stdlib Require Import ZArith Bool Lia List String.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout EmitInst Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Checks Amd64Access Amd64NativeHeap Amd64Procedure SelectHeap SelectFootprint
-  Located SelectRep SelectTerms SelectRetained.
+  Located SelectRep SelectTerms SelectRetained SelectStoreHeap.
 Local Open Scope Z_scope.
 
 (** The frame supplies the physical [[lower]]. The retained roots tell
@@ -22,18 +22,64 @@ Proof.
   unfold object_cap in Need. destruct (ro b); now destruct Need as [? [_ ?]].
 Qed.
 
-(** The null test precedes both header reads. For a nonzero lower,
-    the current heap must still contain the header, even after free. *)
-Lemma header_owned w md c l v K ro arrays lw cap u a n :
-  retained_on w md c l v K ro arrays -> native_root (lc_mem l) ro lw cap ->
-  (cap = CNone \/ K lw) -> lw <> 0 -> bytes u = bytes v -> mapped u = mapped v ->
-  lw - 16 <= a -> a+n <= lw -> FileCall.owned c (lc_mem l) u a n Read.
+(** A non-null [[lower]] leaves room for the whole header, even when
+    the collector has redirected the pointer to its free singleton. *)
+Lemma lower_range_on K m ro arrays v lw cap : heap_on K m ro arrays v -> lower_on K m ro v lw cap ->
+  (lw = 0 /\ cap = CNone) \/ (16 <= lw < 2^48 /\ cap <> CNone).
 Proof.
-  intros H [|b obj Found] Live NZ B M Lo Hi; [contradiction|].
-  destruct Live as [Bad|Live]; [destruct (ro b); discriminate|].
-  right. right. right. exists b,obj. split; [exact Found|]. split; [|left; auto].
-  exists K,ro,arrays. split; [|exact Live]. apply (objects_at _ _ _ _ _ _ _ _ H u M).
-  intros x _. now rewrite B,M.
+  intros Heap [[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)].
+  - destruct Root as [|b obj Found]; [now left|]. right.
+    destruct Kept as [Bad|Kept]; [destruct (ro b); discriminate|].
+    split; [exact (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap b obj Kept Found))|destruct (ro b); discriminate].
+  - right. split; [|destruct (ro b); discriminate].
+    destruct Cases as [[-> H]|[_ [H _]]]; exact (lower_range _ _ _ _ H).
+Qed.
+
+(** A redirected lower must point just past the symbol that the
+    linker resolved. Matching the contents of an empty header would
+    not establish permission to read it. *)
+Definition linked_lower rt (ro : Z -> bool) lw cap := forall b,
+  cap = object_cap b (ro b) -> lw <> b ->
+  Amd64Flow.symbol_address rt "filc_free_singleton"%string = Some (lw - 16).
+
+Lemma original_lower rt m ro lw cap : native_root m ro lw cap -> linked_lower rt ro lw cap.
+Proof.
+  intros [|d r R] b E Diff; unfold object_cap in E;
+    repeat match type of E with context [if ?p then _ else _] => destruct p end; congruence.
+Qed.
+
+Lemma named_lower rt (ro : Z -> bool) lw cap singleton :
+  Amd64Flow.symbol_address rt "filc_free_singleton"%string = Some (singleton - 16) ->
+  (forall b, cap = object_cap b (ro b) -> lw <> b -> lw = singleton) ->
+  linked_lower rt ro lw cap.
+Proof. intros Link Named b Cap Ne. now rewrite (Named b Cap Ne). Qed.
+
+Lemma original_header w md c l v K ro arrays lw cap u a n obj :
+  retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
+  object_region lw (m_regions (lc_mem l)) = Some obj -> cap = object_cap lw (ro lw) ->
+  bytes u = bytes v -> mapped u = mapped v -> lw - 16 <= a -> a+n <= lw ->
+  FileCall.owned c (lc_mem l) u a n Read.
+Proof.
+  intros H Root Found Eq B M Lo Hi. right. right. right. left. split; [reflexivity|]. exists K,ro,arrays,lw,obj. split.
+  - apply (objects_at _ _ _ _ _ _ _ _ H u M). intros x _. now rewrite B,M.
+  - split; [exact Found|]. rewrite <- Eq. split; [eapply lower_same; [reflexivity|exact M|now rewrite B|exact Root]|auto].
+Qed.
+
+Lemma header_owned rt w md c l v K ro arrays lw cap u a n :
+  retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
+  linked_lower rt ro lw cap -> lw <> 0 -> bytes u = bytes v -> mapped u = mapped v ->
+  0 < n -> lw - 16 <= a -> a+n <= lw ->
+  FileCall.owned c (lc_mem l) u a n Read \/ singleton_read rt (mkMemoryAccess a n Read).
+Proof.
+  intros H Root Link NZ B M Pos Lo Hi.
+  assert (Original : forall obj, object_region lw (m_regions (lc_mem l)) = Some obj ->
+    cap = object_cap lw (ro lw) -> FileCall.owned c (lc_mem l) u a n Read).
+  { intros obj Found Eq. eapply original_header; eassumption. }
+  destruct Root as [[Root _]|(b & obj & Found & _ & _ & Eq & Cases)].
+  - destruct Root as [|b obj Found]; [contradiction|]. left. exact (Original obj Found eq_refl).
+  - destruct Cases as [[-> _]|[Ne _]]; [left; exact (Original obj Found Eq)|].
+    right. split; [reflexivity|]. split; [exact Pos|]. exists (lw-16).
+    split; [exact (Link b Eq Ne)|]. cbn. lia.
 Qed.
 
 (** A positive span cannot fit in an empty object. Thus a successful
@@ -114,14 +160,16 @@ Qed.
     registers from the check. Replaying the check on these words
     must recover the same trap reason that the IR reported. *)
 Lemma reported_failure w md c l v K ro arrays lw cap a n r al why u :
-  retained_on w md c l v K ro arrays -> native_root (lc_mem l) ro lw cap ->
-  (cap = CNone \/ K lw) -> supported_check n al ->
+  retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
+  supported_check n al ->
   access_res (lc_mem l) a cap n r al = Some (RTrap why) ->
-  mapped u = mapped v -> private_change (call_machine c) v u ->
+  mapped u = mapped v -> bytes u = bytes v ->
   get_reg S64 RDI u = a -> get_reg S64 RSI u = lw ->
   FileCall.result c AccessFailure u (Semantics.Trap why) (lc_mem l).
 Proof.
-  intros H Root Live Check Trap Map Private Address Lower.
-  exists K,ro,arrays. split; [exact (objects_at _ _ _ _ _ _ _ _ H u Map Private)|].
-  exists cap,n,r,al. rewrite Address,Lower. split; [left; auto|auto].
+  intros H Root Check Trap Map Bytes Address Lower.
+  exists K,ro,arrays. split.
+  - apply (objects_at _ _ _ _ _ _ _ _ H u Map). intros x _. now rewrite Bytes,Map.
+  - exists cap,n,r,al. rewrite Address,Lower. split; [|auto].
+    eapply lower_same; [reflexivity|exact Map|now rewrite Bytes|exact Root].
 Qed.

@@ -198,13 +198,14 @@ Lemma poll_return w md c l K ro arrays rt v t :
 Proof.
   intros H Valid Loan Call State Roots Map.
   destruct (poll_ok _ _ H K v t Valid Call) as [Conv Survive].
-  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & _ & _ & _ & Caches).
+  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & Saved & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
-  destruct State as [Hist Lock Apart Private Data Meta Need].
-  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & Protect & Stable).
+  destruct State as [Hist Lock Apart Private Data Meta Shadows Initial].
+  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & Rules & Protect & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split.
-  { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|exact (Protect c Loan Meta)]. }
+  { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
+      exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption]. }
   split; [intros x L; rewrite Maps by assumption; now apply Map|].
   intros x Range Bound Hole Outside. apply Keep; [apply lent_stack; lia|assumption|].
   change (stack v + 0 <= x /\ (x < top v + 8 \/ top v + 8 + 8 <= x) /\ True). intuition lia.
@@ -307,18 +308,19 @@ Qed.
 (** The loop resumes at the same instruction whether or not it calls
     the runtime. Only the branch that makes the call needs to show
     how the collector finds the pointers on the stack. *)
-Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c l w md
+Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c start l w md
     pc pm rc block tag d u loc origin entry links st K ro arrays :
   let s := call_machine c in let cx := rc_cx rc in let thread := tls s in
   let saved := effective_address (mkAddress RBP (-d)) u in
   let finish := (pc + List.length (rpollcheck cx block tag))%nat in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
+  lc_mem start = lc_mem l ->
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
   amd64_reaches a c pc u -> placed_at code pc (rpollcheck cx block tag) ->
   (forall j, (pc < j < finish)%nat -> cut j = false) -> label_pc code (local_label cx block tag "poll") = Some finish ->
   slot cx KThread = Some d ->
   fits_signed S32 (-d) = true -> fits_signed S32 (eight - cx_base cx) = true ->
-  FileCall.owned c (lc_mem l) u saved 8 Read -> accessible S64 saved u = true ->
+  FileCall.owned c (lc_mem start) u saved 8 Read -> accessible S64 saved u = true ->
   word_at u saved = thread -> thread + thread_state < size_modulus S64 ->
   accessible S8 (thread + thread_state) u = true ->
   chain md s (lc_callers l) entry u links -> homes pm rc entry st u -> frame rc entry u ->
@@ -336,12 +338,12 @@ Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c l 
       exists h t, let arg := set_reg S64 RSI loc (tested u thread h) in
         valid_call w poll_helper arg /\ borrows w c poll_helper arg /\
         call_helper rt poll_helper arg = Some t /\ v = restore cx t origin) ->
-    exists next, lreachable ge lo l next /\ run (cut finish) next finish v) ->
-  run false l pc u.
+    exists next, lreachable ge lo start next /\ run (cut finish) next finish v) ->
+  run false start pc u.
 Proof.
-  intros s cx thread saved finish run Ready H Comp Out Reach Here Inside Target Slot Fit Disp Safe Map Word Range State
+  intros s cx thread saved finish run Mem Ready H Comp Out Reach Here Inside Target Slot Fit Disp Safe Map Word Range State
     Chain Homes Frame Retained Back Slow Next.
-  eapply (poll_interval a hs ge lo cut rep result c l w md pc cx block tag d u loc origin); try eassumption.
+  eapply (poll_interval a hs ge lo cut rep result c start w md pc cx block tag d u loc origin); try eassumption.
   - intros h _ Arrive. destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (Home & Fr & _).
     apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|left; split; reflexivity].
     eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity.
@@ -355,7 +357,7 @@ Proof.
     destruct (slow_poll a w md c _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call Bounds Align
       (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Home Fr Keep Roots Back Address Low High Sep Access) as (Valid & Loan & Return).
     split; [exact Valid|]. intros t E p. destruct (Return t E) as (Eq & WriteOK & Access' & Ret & Maps & Chain' & Home' & Fr').
-    unfold p. fold cx in Eq. rewrite Eq. split; [exact WriteOK|]. split; [exact Access'|]. intro Arrive.
+    unfold p. fold cx in Eq. rewrite Eq. split; [now rewrite Mem|]. split; [exact Access'|]. intro Arrive.
     eapply Next; [exact Arrive|exact Ret|exact Maps|exact Chain'|exact Home'|exact Fr'|].
     right. split; [reflexivity|]. exists h, t. split; [exact Valid|]. split; [exact Loan|]. split; [exact E|reflexivity].
 Qed.

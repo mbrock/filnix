@@ -28,14 +28,15 @@ Definition safe_line v line := local_call code line = None /\ extra_decode line 
 Lemma decoded_guard v line op : local_call code line = None -> extra_decode line = None ->
   is_ret line = false -> helper_form line = line -> audit_decode line = Some op ->
   (forall u, guard_state v u -> forall p n r, attempted (Basic op) u = Some (p,n,r) ->
-    FileCall.owned c (lc_mem l) u p n r) ->
+    FileCall.owned c (lc_mem l) u p n r \/ singleton_read rt (mkMemoryAccess p n r)) ->
   (forall u, guard_state v u -> forall h dst t, audit_step rt h op u = Some (Continue dst,t) -> guard_state v t) ->
   safe_line v line.
 Proof.
   intros Call Extra Ret Form Decode Access Keep. unfold safe_line. do 4 (split; [assumption|]).
   intros u State. split.
   - exists (Basic op). split; [unfold file_decode; now rewrite Call,Extra,Form,Decode|].
-    intros p n r A. rewrite file_attempted_basic in A. left. eapply Access; eassumption.
+    intros p n r A. rewrite file_attempted_basic in A.
+    destruct (Access u State p n r A) as [Own|Singleton]; [now left|right; left; now right].
   - intros h dst t Run. rewrite (audit_decode_sound _ _ _ _ _ Decode) in Run. eapply Keep; eassumption.
 Qed.
 
@@ -77,29 +78,27 @@ Qed.
     A write check reads both, but neither line writes the header. *)
 Lemma whole_safe w md v s K ro arrays cap cx size rights al :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
-  let lw := get_reg S64 RCX v in native_root (lc_mem l) ro lw cap ->
-  (cap = CNone \/ K lw) -> lw <> 0%Z -> supported_check size al ->
+  let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap ->
+  linked_lower rt ro lw cap -> lw <> 0%Z -> supported_check size al ->
   Forall (safe_line v) (guard_lines cx None size rights al).
 Proof.
-  intros H B M lw Root Live NZ [Width Align].
-  assert (Range : (16 <= lw < 2^48)%Z).
-  { destruct Root as [|b obj Found]; [contradiction|].
-    destruct Live as [Bad|Live]; [destruct (ro b); discriminate|].
-    exact (lower_range _ _ _ _ (headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) b obj Live Found)). }
-  assert (Header : forall u d z, guard_state v u -> (-16 <= d <= 0)%Z -> (d+z <= 0)%Z ->
-    FileCall.owned c (lc_mem l) u (effective_address (mkAddress RCX d) u) z Read).
-  { intros u d z [Bytes [Map Base]] Lo Hi. unfold effective_address. cbn [address_base address_displacement].
+  intros H B M lw Root Link NZ [Width Align].
+  destruct (lower_range_on _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root) as [[Zero _]|[Range _]]; [contradiction|].
+  assert (Header : forall u d z, guard_state v u -> (0 < z)%Z -> (-16 <= d <= 0)%Z -> (d+z <= 0)%Z ->
+    let p := effective_address (mkAddress RCX d) u in
+    FileCall.owned c (lc_mem l) u p z Read \/ singleton_read rt (mkMemoryAccess p z Read)).
+  { intros u d z [Bytes [Map Base]] Pos Lo Hi. cbn zeta. unfold effective_address. cbn [address_base address_displacement].
     rewrite Base. fold lw.
-    apply (header_owned _ _ _ _ _ _ _ _ _ _ _ _ _ H Root Live NZ); try congruence.
+    apply (header_owned _ _ _ _ _ _ _ _ _ _ _ _ _ _ H Root Link NZ); try congruence.
     all: rewrite wrap_small by (change (size_modulus S64) with (2^64)%Z; lia); lia. }
   unfold guard_lines. cbn [Amd64Access.aligned_check heap_check]. unfold access_check.
   generalize (check_fail_label cx (mkKind size (rights_write rights) al)). intro target.
   apply Forall_app. split; [apply base_safe|]. apply Forall_app. split.
   - unfold upper_check. apply Forall_app. split.
     + cbn [ck_size]. repeat apply Forall_cons; [guard_line|now apply subtract_safe|guard_line..|constructor].
-      apply Header; [exact State|cbn; lia|cbn; lia].
+      apply Header; [exact State|cbn; lia..].
     + destruct rights; [constructor|]. cbn [write_check ck_write rights_write].
-      repeat apply Forall_cons; [guard_line..|constructor]. apply Header; [exact State|lia|lia].
+      repeat apply Forall_cons; [guard_line..|constructor]. apply Header; [exact State|lia..].
   - destruct Align as [->|[->|[->| ->]]]; cbn [ck_align align_check];
       repeat first [apply Forall_nil | apply Forall_cons | guard_line].
 Qed.
@@ -149,8 +148,7 @@ Qed.
     object header that does not exist. *)
 Theorem guard_segment w md s K ro arrays v cap cx n r al pc :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
-  let lw := get_reg S64 RCX v in native_root (lc_mem l) ro lw cap ->
-  (cap = CNone \/ K lw) -> supported_check n al ->
+  let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap -> linked_lower rt ro lw cap -> supported_check n al ->
   let lines := guard_lines cx None n r al in
   let target := check_fail_label cx (mkKind n (rights_write r) al) in
   let answer := access_res (lc_mem l) (get_reg S64 RAX v) cap n r al in
@@ -161,17 +159,16 @@ Theorem guard_segment w md s K ro arrays v cap cx n r al pc :
     exists j, label_pc code target = Some j /\ run (cut j) l j t) ->
   run false l pc v.
 Proof.
-  intros H B M lw Root Live Width lines target answer after Here Inside Pass Fail.
+  intros H B M lw Root Link Width lines target answer after Here Inside Pass Fail.
   assert (Body : exists body pass, (body = lines \/ body = firstn 4 lines /\ pass = false) /\
     Forall (safe_line v) body /\ access_decision answer = Some pass /\ decides body v target pass).
   { destruct (Z.eq_dec lw 0) as [Zero|NZ].
     - exists (firstn 4 lines), false. split; [right; auto|]. split; [apply base_safe|]. split.
-      + unfold answer. revert Zero. destruct Root as [|b obj Found]; [reflexivity|].
-        destruct Live as [Bad|Live]; [destruct (ro b); discriminate|].
-        pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) b obj Live Found)). lia.
+      + unfold answer. destruct (lower_range_on _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root)
+          as [[_ ->]|[Range _]]; [reflexivity|lia].
       + pose proof (base_decides v target) as D. fold lw in D. rewrite Zero in D. exact D.
     - destruct (retained_check _ _ _ _ _ _ _ cx v n r al (retained_heap _ _ _ _ _ _ _ _ H)
-        (or_introl (conj Root Live)) B M eq_refl Width) as (pass & Eq & D).
+        Root B M eq_refl Width) as (pass & Eq & D).
       exists lines, pass. split; [now left|]. split; [|now split].
       eapply whole_safe; eassumption. }
   destruct Body as (body & pass & Shape & Safe & Eq & D).

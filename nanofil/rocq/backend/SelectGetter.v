@@ -79,16 +79,14 @@ Theorem publication w md c l K ro arrays v t name :
   exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
     (forall b, K b -> K' b /\ ro' b = ro b) /\ retained_on w md c l t K' ro' arrays'.
 Proof.
-  intros [Hist Locks Apart Old Data Meta Need] (_ & _ & Preserve & _ & _ & _ & _ & Effect) Kind Next Private.
+  intros [Hist Locks Apart Old Data Meta Shadows Initial] (_ & _ & Preserve & _ & Saved & _ & _ & Effect) Kind Next Private.
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   assert (Publish : (String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool = true)
     by (destruct Kind as [->| ->]; reflexivity).
   unfold cache_effect in Effect. rewrite Publish in Effect.
-  destruct (Effect _ _ _ _ Hist Next Data Private Meta) as (K' & ro' & arrays' & More & Data' & New & Meta').
+  destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta').
   exists K',ro',arrays'. split; [exact More|]. constructor; try assumption.
-  intros fr Member n p Live Read. specialize (Need fr Member n p Live Read).
-  unfold consumed in Need |- *. destruct (ptr_cap p); try exact I.
-  all: destruct Need as (obj & Found & Kept); exists obj; split; [exact Found|exact (proj1 (More _ Kept))].
+  eapply keep_metadata; eassumption.
 Qed.
 
 (** ## The cache hit
@@ -141,7 +139,7 @@ Local Lemma load_word d off dst pc op suf args u p tail :
   fragment a c ge lo post (line::tail) pc l u.
 Proof.
   intros line Decode Offset Link Map (before & after & Defined) Next. split.
-  - eexists. split; [exact Decode|]. intros x n need (At & -> & ->). right. left.
+  - eexists. split; [exact Decode|]. intros x n need (At & -> & ->). right. left. left.
     split; [reflexivity|]. split; [reflexivity|]. exists (local_symbol d), off, before, after. auto.
   - intro h. rewrite (extra_decoded a h pc _ _ u Decode).
     cbn [extra_step]. rewrite Link, Map. exists l. split; [apply rt_refl|left; auto].

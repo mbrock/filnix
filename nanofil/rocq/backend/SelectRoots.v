@@ -143,44 +143,34 @@ Qed.
     the bounds that the collector uses. A suspended caller uses its
     saved origin, while the active frame uses the helper argument. *)
 
-Definition visible w v origin cap := match cap with
-  | Obj b | Ro b => traced_slot w v origin b
-  | CNone => True
-  | _ => False end.
-
-Lemma visible_lower md f pl rc n st s v w origin o p :
+Lemma visible_lower md f pl rc n s v w origin o d :
   let pm := allocated_placement f pl rc in let base := cx_base (rc_cx rc) in
   validated md -> In (IFunc f) md -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc -> In (n,P) (function_temps f) ->
-  In n (materialized f (allocated_blocks pl)) -> read_temp pm st n P = Some (WPtr p) ->
-  homes pm rc s st v -> linked_frame v origin (at_slot s base) o -> o <> 0 -> listed w o (word_at v o) ->
+  In n (materialized f (allocated_blocks pl)) -> pm_lower pm n = HSlot d ->
+  linked_frame v origin (at_slot s base) o -> o <> 0 -> listed w o (word_at v o) ->
   (forall i, 0 <= i < count (entry_plan f pl) -> ordinary v (word_at v o) i) ->
-  (forall d, pm_lower pm n = HSlot d -> accessible S64 (at_slot s d) v = true) ->
-  visible w v origin (ptr_cap p).
+  accessible S64 (at_slot s d) v = true -> traced_slot w v origin (word_at v (at_slot s d)).
 Proof.
-  intros pm base V F L C N Keep Read Homes Link Nonzero Listed Counts Access.
+  intros pm base V F L C N Keep Slot Link Nonzero Listed Counts Access.
   destruct (ordinary_lower _ _ _ _ _ V F L C N Keep) as (off & Lower & i & Range & Eq).
-  destruct (Homes n P (HSlot off) N (or_intror (conj eq_refl (eq_sym Lower)))) as (_ & _ & _ & Bits).
-  unfold read_temp in Read. fold pm in Lower. rewrite Lower in Read.
-  destruct (st (pm_home pm n)) as [[a| |]| |]; try discriminate.
-  destruct (st (HSlot off)) as [| |cap]; try discriminate. injection Read as <-.
+  fold pm in Lower. rewrite Lower in Slot. injection Slot as <-.
   assert (Address : at_slot s base + 16 + 8*i = at_slot s off) by (unfold at_slot,base; lia).
-  destruct cap; cbn [encodes] in Bits; try contradiction; [exact I| |].
-  all: cbn [ptr_cap visible]; exists (at_slot s base),o; split; [exact Link|]; split; [exact Nonzero|]; split; [exact Listed|];
-    exists i; split; [exact (Counts _ Range)|]; rewrite Address; split; [exact (Access _ Lower)|exact Bits].
+  exists (at_slot s base),o. split; [exact Link|]. split; [exact Nonzero|]. split; [exact Listed|].
+  exists i. split; [exact (Counts _ Range)|]. now rewrite Address.
 Qed.
 
-(** A collection may drop an object that no frame needs. Every
-    remaining demand has both its old region witness and a direct
-    path from a slot that the collector visits. *)
-Theorem traced_demands w md l v origin K : demands K md l ->
-  (forall fr, In fr (lc_frame l :: map fst (lc_callers l)) -> forall n p,
-    needed (lf_fn fr) (lf_at fr) n ->
-    read_temp (lo_place (layout_of md) (lf_fn fr)) (lf_store fr) n P = Some (WPtr p) ->
-    visible w v origin (ptr_cap p)) ->
-  demands (fun b => K b /\ traced w K v origin (lc_mem l) b) md l.
+(** A slot that holds the original lower keeps the object even after
+    free. A slot that points to the free singleton no longer needs the
+    original object. *)
+Theorem traced_demands w md K m ro v fr bp skip origin :
+  let f := lf_fn fr in let pm := lo_place (layout_of md) f in
+  demands w md K m ro v fr bp skip ->
+  (forall n d, In (n,P) (function_temps f) -> needed f (lf_at fr) n -> ~ In n skip ->
+    pm_lower pm n = HSlot d -> traced_slot w v origin (word_at v (bp-d))) ->
+  demands w md (fun b => K b /\ traced w K v origin m b) m ro v fr bp skip.
 Proof.
-  intros Old Seen fr Member n p Need Read. specialize (Old fr Member n p Need Read).
-  specialize (Seen fr Member n p Need Read). destruct (ptr_cap p); try exact I.
-  all: destruct Old as (obj & Region & Kept); exists obj; split; [exact Region|]; split; [exact Kept|now apply direct].
+  intros f pm Old Seen n p Class Need Free Read d At.
+  destruct (Old _ _ Class Need Free Read d At) as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
+  left. split; [exact Root|]. right. split; [exact Keep|]. apply direct. exact (Seen _ _ Class Need Free At).
 Qed.

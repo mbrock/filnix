@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
   Amd64File Amd64NativeHeap Amd64Checks Amd64Guarded Amd64AllocatedHome Located
-  SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment Emit
+  SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment SelectFootprint Emit
   Amd64Compiled Amd64StaticUsesLines Amd64Survives Amd64Labels Amd64AuditCompiler
   Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectReport SelectGuard
   SelectAccessSetup SelectMoves SelectLet.
@@ -31,7 +31,7 @@ Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let lines := checked_lines rc p delta n r al tail in
   let answer := access_res (lc_mem l) addr cap n r al in
-  retained_on w md c l u K ro arrays -> native_root (lc_mem l) ro lw cap -> (cap = CNone \/ K lw) ->
+  retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
   nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
   lreachable ge lo first l ->
@@ -45,7 +45,7 @@ Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
     (forall pm s st, body pm rc s st u -> body pm rc s st t) -> run false l j t) ->
   run false first pc u.
 Proof.
-  intros Built Unique X Frame Kind rc cut run addr lw lines answer H Root Live Reg Imm Slot Access Start N Nonempty Here Inside Fail Pass.
+  intros Built Unique X Frame Kind rc cut run addr lw lines answer H Root Link Reg Imm Slot Access Start N Nonempty Here Inside Fail Pass.
   set (guard := guard_lines (rc_cx rc) None n r al).
   refine (setup_segment a c lo first entry rc p src delta iv off u hs ge cut rep pc (guard ++ tail) l
     Reg Imm Slot Access Start Here _ Inside _); [discriminate|].
@@ -53,9 +53,9 @@ Proof.
   set (v := set_reg S64 RCX lw (set_reg S64 RAX addr u)).
   change (get_reg S64 RAX v = addr) in A. change (get_reg S64 RCX v = lw) in B.
   change (List.length lines = S (S (List.length (guard ++ tail)))) in Len. rewrite length_app in Len.
-  rewrite <- B in Root,Live. unfold answer in Pass,Fail. rewrite <- A in Pass,Fail.
+  rewrite <- B in Root,Link. unfold answer in Pass,Fail. rewrite <- A in Pass,Fail.
   refine (guard_segment a c lo l hs ge cut rep w md u K ro arrays v cap (rc_cx rc) n r al _
-    H eq_refl eq_refl Root Live N Guard _ _ _).
+    H eq_refl eq_refl Root Link N Guard _ _ _).
   - intros j Bounds. apply Inside. fold guard in Bounds. lia.
   - intros t Keep Ok. fold guard. rewrite Inside by (assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]); lia).
     pose proof Keep as (Bytes & Map & Regs).
@@ -69,9 +69,7 @@ Proof.
     assert (Same : forall r, r <> RDX -> get_reg S64 r t = get_reg S64 r v).
     { intros z Ne. unfold get_reg. now rewrite Regs. }
     refine (failure_segment os md x a hs ge lo rep w c l last u t K ro arrays cap n r al why
-      Built Unique X Frame Kind H Map _ _ _ N _ Path Mem Final).
-    + intros q Out. now rewrite Bytes,Map.
+      Built Unique X Frame Kind H Map Bytes _ N _ Path Mem Final).
     + rewrite Same by discriminate. exact Root.
-    + rewrite Same by discriminate. exact Live.
     + rewrite Same by discriminate. exact Bad.
 Qed.

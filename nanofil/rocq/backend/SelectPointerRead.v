@@ -103,8 +103,8 @@ Proof.
   - change (forall j, (pc < j < pc + 15)%nat -> cut j = false). intros. apply Open. lia.
   - eapply shadow_kept; eassumption.
   - rewrite Bytes,Eq. destruct Direct as [Null|(_ & Word & Even)]; [contradiction|auto].
-  - intros t B M. eapply (header_owned _ _ _ _ _ _ _ _ base (object_cap base (ro base)) t _ _ State);
-      [econstructor; exact Found|now right|lia|congruence|congruence|lia|lia].
+  - intros t B M. eapply (original_header _ _ _ _ _ _ _ _ base cap t _ _ obj State Root Found Cap);
+      [congruence|congruence|lia|lia].
   - rewrite Bytes,Eq. intros t NZ B M. eapply (shadow_owned _ _ _ _ _ _ _ _ _ _ _ 8 _ _ t State Root);
       [lia|exact Pass|exact NZ|congruence|congruence].
   - intros v Keep I. change (List.length (pointer_load_effect cx b index AuxRead ++

@@ -40,7 +40,7 @@ Proof.
   - unfold aux_of_lower. repeat apply Forall_cons; try apply Forall_nil.
     + eapply (decoded_guard a c lo l s _ (Ordinary (ILoad S64 (mkAddress RCX (-8)) RDX))); try reflexivity.
       * intros u [B [M E]] p n r Touch. injection Touch as <- <- <-.
-        rewrite Addr by congruence. now apply Own.
+        rewrite Addr by congruence. left. now apply Own.
       * intros u State h dst t Step. cbn [audit_step Amd64Step.step] in Step.
         match type of Step with context [if ?b then _ else _] => destruct b end;
           [injection Step as _ <-; exact State|discriminate].

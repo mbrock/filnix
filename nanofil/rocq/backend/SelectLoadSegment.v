@@ -63,7 +63,8 @@ Proof.
     n rights al) as Path.
   destruct (load_decode rc d t k z r Width Reg) as (line & op & Lines & _). fold tail in Lines.
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta iv cap n rights al pc tail
-    Built Labels X Frame Kind H Root Live Src Imm Slot Access Start N _ Here Inside _ _).
+    Built Labels X Frame Kind H (or_introl (conj Root Live)) (original_lower rt _ _ _ _ Root)
+    Src Imm Slot Access Start N _ Here Inside _ _).
   - now rewrite Lines.
   - intros why Fail. exact (Path _ Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep.

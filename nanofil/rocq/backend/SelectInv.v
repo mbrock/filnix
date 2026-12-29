@@ -52,7 +52,7 @@ Proof.
   intros p o C. destruct (Old _ _ (Lift _ _ C)) as (Above & Sep & Listed & Node). split; [exact Above|]. split; [exact Sep|]. split; [|exact Node].
   replace (SelectRuntime.word_at v o) with (SelectRuntime.word_at u o); [exact Listed|].
   symmetry. apply read_at_agree. intros i I. cbn in I. apply Private.
-  assert (Meta : SelectRuntime.metadata w (o+i)) by (exists o,(SelectRuntime.word_at u o); split; [exact Listed|left; lia]).
+  assert (Meta : SelectRuntime.metadata w (o+i)) by (right; exists o,(SelectRuntime.word_at u o); split; [exact Listed|left; lia]).
   pose proof (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) (o+i) Meta) as [_ Away].
   unfold reserved in Away. lia.
 Qed.
@@ -161,10 +161,14 @@ Lemma outer_change c s u v : within c s -> mapped v = mapped u -> local_bytes s 
   private_change (call_machine c) u v.
 Proof. intros [Hi Lo] Map Bytes p Away. split; [apply Bytes; lia|now rewrite Map]. Qed.
 
-Lemma keep_frame c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u ->
-  active md s next v -> private_effect s l u next v -> active_frame c s next v.
+(** A pointer load may introduce a new [[capability]]. Preserving the
+    frame requires only that the processor leave the caller's bytes
+    and the memory map alone. *)
+Lemma keep_frame_local c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u ->
+  active md s next v -> lc_callers next = lc_callers l -> mapped v = mapped u ->
+  lf_fn (lc_frame next) = lf_fn (lc_frame l) -> local_bytes s u v -> active_frame c s next v.
 Proof.
-  intros Ready State Active (_ & CS & _ & Map & Fn & Bytes).
+  intros Ready State Active CS Map Fn Bytes.
   pose proof (bounds_at _ _ _ _ State) as Bounds.
   destruct State as [(pl0 & rc0 & Plan & Ctx & Body) Area Slots [ls [Chain Callers]] Links Cont Align Limit Origin].
   constructor; try assumption.
@@ -189,6 +193,14 @@ Proof.
     assert (NZ : top_link s s <> 0%Z) by (unfold frame_link,at_slot in Eq; lia).
     pose proof (proj1 (Links _ _ (SelectRuntime.current u _ _ NZ))). unfold frame_link,at_slot in Eq. lia.
 Qed.
+
+Lemma keep_frame c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u ->
+  active md s next v -> private_effect s l u next v -> active_frame c s next v.
+Proof.
+  intros Ready State Active (_ & CS & _ & Map & Fn & Bytes).
+  eapply keep_frame_local; eassumption.
+Qed.
+
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving fr st pc u : call_frame (call_function c) (call_arguments c) = Some fr ->
     loaded (lo_place lo (call_function c)) (fr_env fr) st ->
@@ -223,15 +235,12 @@ Lemma change_roots c l u next v : SelectRuntime.ready w md c ->
 Proof.
   intros Ready (K & ro & arrays & Old & Cells & Parents & Free) (Mem & Callers & Origin & Map & Private).
   destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Old Map Private)
-    as [Hist Locks Caches Heap Data Meta Demand].
+    as [Hist Locks Caches Heap Data Meta Shadows Saved].
   assert (All : SelectRetained.lowers K (lc_mem next) ro (lf_store (lc_frame next))).
   { intros h cap At. rewrite Mem. destruct (Origin _ _ At) as [q Q]. exact (Cells _ _ Q). }
   exists K,ro,arrays. split; [constructor; try rewrite Mem; try assumption|].
-  2: { split; [exact All|]. split; [now rewrite Mem,Callers|].
-       exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Old) Private)) Free). }
-  intros fr [<-|Caller] n p Need Read.
-  - exact (SelectRetained.lower_read _ _ _ _ _ _ _ All Read).
-  - rewrite Callers in Caller. rewrite Mem. exact (Demand fr (or_intror Caller) n p Need Read).
+  split; [exact All|]. split; [now rewrite Mem,Callers|].
+  exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Old) Private)) Free).
 Qed.
 
 Lemma private_roots c s l u next v : SelectRuntime.ready w md c -> within c s ->
@@ -309,15 +318,12 @@ Proof.
     + unfold backed. now rewrite Same.
     + exact (resuming c _ _ _ caller d Suffix Pending Point).
     + destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Roots Same Private)
-        as [Hist Locks Caches Heap Data Meta Demand].
+        as [Hist Locks Caches Heap Data Meta Shadows Saved].
       assert (All : SelectRetained.lowers K m ro st').
       { intros h cap At. destruct (Inherit _ _ At) as [q Q]. exact (Parents lf pd (or_introl eq_refl) _ _ Q). }
       exists K,ro,arrays. split; [constructor; try assumption|].
-      2: { split; [exact All|]. split; [intros f p I; exact (Parents f p (or_intror I))|].
-           exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Roots) Private)) Free). }
-      intros f [<-|Parent] n' p Need Read.
-      * exact (SelectRetained.lower_read _ _ _ _ _ _ _ All Read).
-      * exact (Demand f (or_intror (or_intror Parent)) n' p Need Read).
+      split; [exact All|]. split; [intros f p I; exact (Parents f p (or_intror I))|].
+      exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Roots) Private)) Free).
 Qed.
 
 (** The callee pops the numeric address and takes the IR return step

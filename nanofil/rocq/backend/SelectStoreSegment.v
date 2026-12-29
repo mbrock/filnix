@@ -40,7 +40,7 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
   nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c s m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
-  st (pm_lower pm p) = CCap cap -> native_root m ro lw cap -> (cap = CNone \/ K lw) ->
+  st (pm_lower pm p) = CCap cap -> lower_on K m ro u lw cap -> linked_lower rt ro lw cap ->
   retained_on w md c l u K ro arrays ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
@@ -53,7 +53,7 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat t) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first l run tail lines lw Built Labels X Frame Kind Width Class Reg
-    Member Home Lead Gap Skip Trail Fold Q U Ghost N Size Src Imm Slot Access Input Lower Root Live H
+    Member Home Lead Gap Skip Trail Fold Q U Ghost N Size Src Imm Slot Access Input Lower Rooted Link H
     Chain Body Area Typed Here Inside Exit.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
@@ -63,7 +63,7 @@ Proof.
     n Write al) as Path.
   destruct (store_decode rc d width z r Width Reg) as (line & Lines & _). fold tail in Lines.
   refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta iv cap n Write al pc tail
-    Built Labels X Frame Kind H Root Live Src Imm Slot Access Start N _ Here Inside _ _).
+    Built Labels X Frame Kind H Rooted Link Src Imm Slot Access Start N _ Here Inside _ _).
   - now rewrite Lines.
   - intros why Fail. exact (Path _ Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
   - intros i t Pass Placed End Bytes Map Addr _ Keep.
@@ -73,7 +73,6 @@ Proof.
     assert (One : length tail = 1%nat) by now rewrite Lines.
     rewrite One, Nat.add_1_r in End. unfold v in Value. rewrite <- Addr in Value,Pass.
     pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
-    assert (Rooted : lower_on K m ro u lw cap) by now left.
     pose proof (written_live K m ro arrays u lw cap (get_reg S64 RAX t) z Heap Rooted) as Range.
     refine (store_payload md a hs ge cut rep c f rc st last locals cs b ins trailing rest j m fuel u t
       K ro arrays lw cap p v n al q d width k z r i s links Width Class Reg Member Home Chain Body Frame Area

@@ -127,10 +127,12 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [exact outer_frame|].
-      split; [intros n g flag; discriminate|]. split; [|intros x Meta b obj Bad; contradiction].
+      split; [intros n g flag; discriminate|]. split; [|split; [intros lw b flag (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
       split.
       * intros fn [E|[]] which Kind. injection E as Eq. subst fn.
-        destruct Kind as [<-|[<-|[]]]; eexists; eexists; do 3 right; [left|right; left]; reflexivity.
+        destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
+          [do 3 right; left; reflexivity| |do 4 right; left; reflexivity|];
+          intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
         change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
@@ -214,7 +216,7 @@ Theorem reached_loan : ready arena_world program c /\ honest arena_world rt /\
       same_word v t 384 /\ same_word v t 392 /\ same_word v t 400.
 Proof.
   assert (H : honest arena_world rt).
-  { apply arena_honest_with. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
+  { apply arena_honest_with; [|reflexivity]. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
       [discriminate| | | |]; inversion E; subst; split; reflexivity. }
   split; [exact loop_ready|]. split; [exact H|].
   assert (Trace : match run 18 5 s with

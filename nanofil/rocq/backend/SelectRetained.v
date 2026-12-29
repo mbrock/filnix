@@ -6,6 +6,7 @@
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Walk Dominance.
+From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
   Amd64AuditInterface Amd64Aux Amd64Published Amd64File Amd64Procedure Amd64AllocatedHome Located LocatedAllocation
@@ -15,24 +16,97 @@ Local Open Scope Z_scope.
 
 (** ## The objects a frame can still use
 
-    A dead temporary can share a slot with a different value. We ask
-    about pointers only where the located machine can still read them.
-    A helper proof keeps the same witnesses until the helper returns. *)
+    What must the collector keep when a function calls the runtime?
+    The function can still use some pointers when it resumes. Other
+    pointers have already given up their stack slots to new values. *)
 
-Definition demands K md l := forall fr, In fr (lc_frame l :: map fst (lc_callers l)) ->
-  forall n p, needed (lf_fn fr) (lf_at fr) n ->
-    read_temp (lo_place (layout_of md) (lf_fn fr)) (lf_store fr) n P = Some (WPtr p) ->
-    consumed K (lc_mem l) (ptr_cap p).
+(** A physical lower is either an original root or the address of the
+    free singleton. A direct slot keeps an original alive even after
+    free. The collector can ignore a slot that already names the
+    singleton, since the linker keeps its header in fixed storage. *)
+Definition home_lower w (K : Z -> Prop) m ro v lw cap :=
+  (native_root m ro lw cap /\ (cap = CNone \/ K lw)) \/
+  exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
+    r_end obj = b /\ cap = object_cap b (ro b) /\ lw <> b /\ lw = singleton w /\ singleton_at v lw.
 
-Record retained_on w md c l v K ro arrays : Prop := {
+Lemma home_evidence w K m ro v lw cap : home_lower w K m ro v lw cap ->
+  lower_on K m ro v lw cap /\ (forall b, cap = object_cap b (ro b) -> lw <> b -> lw = singleton w).
+Proof.
+  intros [Direct|(b & obj & Found & Life & End & Cap & Ne & Name & Header)].
+  - split; [now left|]. destruct Direct as [[|d r R] _]; intros b E Diff;
+      unfold object_cap in E; repeat match type of E with context [if ?p then _ else _] => destruct p end; congruence.
+  - split; [|auto]. right. exists b,obj. auto 8.
+Qed.
+
+Lemma keep_singleton w v t : metadata_kept w v t -> singleton_at v (singleton w) -> singleton_at t (singleton w).
+Proof.
+  intros Same [Header [Access Flags]]. set (b := singleton w) in *.
+  assert (Word : forall z x, b-16 <= x -> x + Z.of_nat (size_bytes z) <= b ->
+    read_at z (bytes t) x = read_at z (bytes v) x /\ accessible z x t = accessible z x v).
+  { intros z x Low High.
+    assert (M : forall i, 0 <= i < Z.of_nat (size_bytes z) -> metadata w (x+i)).
+    { intros i R. left. change (b-16 <= x+i < b). lia. }
+    split.
+    - apply read_at_agree. intros i Range. exact (proj1 (Same _ (M i Range))).
+    - unfold accessible. apply Bool.eq_true_iff_eq. rewrite !all_mapped_spec.
+      split; intros A i R; specialize (A i R); rewrite (proj2 (Same _ (M i R))) in *; exact A. }
+  destruct (Word S64 (b-16) ltac:(lia) ltac:(cbn; lia)) as [U A].
+  destruct (Word S64 (b-8) ltac:(lia) ltac:(cbn; lia)) as [W B].
+  destruct (Word S8 (b-2) ltac:(lia) ltac:(cbn; lia)) as [F C].
+  split; [|now rewrite W,B]. destruct Header. constructor; try assumption;
+    unfold accessible in *; cbn [bytes mapped set_reg] in *; congruence.
+Qed.
+
+Lemma home_change w K (K' : Z -> Prop) m m' ro ro' v t lw cap :
+  home_lower w K m ro v lw cap -> m_regions m' = m_regions m ->
+  (forall b, K b -> K' b /\ ro' b = ro b) ->
+  (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) ->
+  metadata_kept w v t -> home_lower w K' m' ro' t lw cap.
+Proof.
+  intros [([|d r R] & Keep)|(b & obj & Found & Life & End & Cap & Ne & Name & Header)] Regions More Dead Same.
+  - left. split; [constructor|now left].
+  - destruct Keep as [Bad|D]; [destruct (ro d); discriminate|]. destruct (More _ D) as [D' Eq].
+    left. split; [rewrite <- Eq; econstructor; rewrite Regions; exact R|now right].
+  - subst lw. right. exists b,obj. rewrite Regions, (Dead _ _ Found Life).
+    split; [exact Found|]. split; [exact Life|]. split; [exact End|]. split; [exact Cap|].
+    split; [exact Ne|]. split; [reflexivity|now apply (keep_singleton _ v)].
+Qed.
+
+(** A pointer can outlive the object it names. To tell whether the
+    collector has already redirected it, we look at the word in the
+    frame, not just the [[capability]] in the IR. A suspended caller
+    cannot read the result of a call that has yet to return. *)
+Definition demands w md K m ro v fr bp skip :=
+  let f := lf_fn fr in let pm := lo_place (layout_of md) f in
+  forall n p, In (n,P) (function_temps f) -> needed f (lf_at fr) n -> ~ In n skip ->
+    read_temp pm (lf_store fr) n P = Some (WPtr p) ->
+    forall d, pm_lower pm n = HSlot d -> home_lower w K m ro v (word_at v (bp-d)) (ptr_cap p).
+
+Definition waiting w md K m ro v (caller : lframe * Semantics.pending) link :=
+  let f := lf_fn (fst caller) in let sy := Abi.module_symbols md in
+  forall pl rc, Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+    demands w md K m ro v (fst caller) (link + cx_base (rc_cx rc)) (Single.result_names (pd_res (snd caller))).
+
+(** A helper can overwrite a frame slot before the next program point.
+    We therefore separate the heap it preserves from the evidence for
+    the pointers the next instruction needs. *)
+Record retained_on w (md : Syntax.module) c l v K ro arrays : Prop := {
   history_at : represents_memory w v (lc_mem l);
   locks_at : coherent v (lock_state w (bytes v) (tls (call_machine c)));
   caches_at : caches_apart (call_machine c) (lock_state w (bytes v) (tls (call_machine c)));
   objects_at : private_heap (call_machine c) K (lc_mem l) ro arrays v;
   data_at : cache_state w K (lc_mem l) ro v;
   protected_at : protected_apart w (call_machine c) K (lc_mem l) arrays v;
-  needed_at : demands K md l
+  shadows_at : shadow_rules w (call_machine c) K (lc_mem l) arrays v;
+  (** The collector must read the same slot counts that the loader
+      installed, even after a helper has changed the heap. *)
+  metadata_at : metadata_kept w (call_machine c) v
 }.
+
+Lemma keep_metadata w u v t : metadata_kept w u v -> metadata_kept w v t -> metadata_kept w u t.
+Proof.
+  intros First Second x M. destruct (First x M), (Second x M). split; congruence.
+Qed.
 
 Definition retained w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays.
 
@@ -47,17 +121,12 @@ Definition resident w md c l v := exists K ro arrays, retained_on w md c l v K r
   (forall lf pd, In (lf,pd) (lc_callers l) -> lowers K (lc_mem l) ro (lf_store lf)) /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 
-Lemma lower_read K m ro st pm n p : lowers K m ro st -> read_temp pm st n P = Some (WPtr p) -> consumed K m (ptr_cap p).
-Proof.
-  intros All Read. unfold read_temp in Read. destruct (st (pm_home pm n)) as [[a| |]| |]; try discriminate.
-  destruct (st (pm_lower pm n)) as [| |cap] eqn:Cell; try discriminate. injection Read as <-. exact (proj1 (All _ _ Cell)).
-Qed.
-
 (** ## Entry arguments supply the first roots
 
-    An unbound name can share a home with a parameter. A [[capability]]
-    in that home must still come from some pointer argument, because the
-    entry store fills unused homes with integer words. *)
+    Where can a function get a pointer before it runs its first
+    instruction? The caller supplies the arguments and the model fills
+    unused slots with integers. Any [[capability]] we find must therefore
+    come from a pointer argument. *)
 
 (** The environment binds only values that came in through the packet. *)
 Local Lemma bound_argument f xs fr n x : call_frame f xs = Some fr ->
@@ -107,7 +176,7 @@ Theorem retained_entry w md c fr st fuel : SelectRuntime.ready w md c ->
 Proof.
   intros Ready Frame pm Load Seed.
   destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine &
-    (_ & (K & Heap & _ & (_ & _ & _ & Args & _) & Data & _ & Meta) & _) & _)] _].
+    (_ & (K & Heap & _ & (_ & _ & _ & Args & _) & Data & _ & Shadows & Meta) & _) & _)] _].
   assert (All : lowers K (call_memory c) (read_only u) st).
   { intros h cap Cell.
     set (test := fun x => match x with WPtr p => cap_eqb (ptr_cap p) cap | _ => false end).
@@ -131,7 +200,8 @@ Proof.
   - cbn [lc_mem]. now rewrite Machine,Mem.
   - exact Data.
   - exact Meta.
-  - intros lf [<-|[]] n p Need Read. exact (lower_read _ _ _ _ _ _ _ All Read).
+  - exact Shadows.
+  - intros x M. split; reflexivity.
 Qed.
 
 (** ## Private writes leave the retained objects alone
@@ -143,6 +213,81 @@ Qed.
 Lemma retained_heap w md c l v K ro arrays : retained_on w md c l v K ro arrays ->
   heap_on K (lc_mem l) ro arrays v.
 Proof. intros H. apply (objects_at _ _ _ _ _ _ _ _ H v eq_refl). intros x _. auto. Qed.
+
+(** ## The heap at a collection
+
+    The heap before a call may still contain objects that no pointer
+    needs. We keep only objects the collector can reach from a [[root]].
+    A live shadow extends such a path, but a freed target needs only
+    its empty header. *)
+
+Lemma traced_heap w K m ro arrays v origin u : heap_on K m ro arrays u ->
+  heap_on (fun b => K b /\ traced w K v origin m b) m ro arrays u.
+Proof.
+  intro Heap. constructor.
+  - intros b obj [Keep _]. exact (headers_on _ _ _ _ _ Heap _ _ Keep).
+  - intros b obj d r [B _] [D _]. exact (disjoint_on _ _ _ _ _ Heap b obj d r B D).
+  - intros b obj [Keep _]. exact (payload_on _ _ _ _ _ Heap _ obj Keep).
+  - intros b obj [Keep _]. exact (mapped_on _ _ _ _ _ Heap _ obj Keep).
+  - intros b obj [Keep _]. exact (array_on _ _ _ _ _ Heap _ obj Keep).
+  - intros b obj [Keep _] F x A d r [D _]. exact (space_on _ _ _ _ _ Heap _ _ Keep F x A d r D).
+  - intros b obj [Keep Trace] F a Pos. pose proof (shadows_on _ _ _ _ _ Heap b obj Keep F a Pos) as S.
+    unfold shadow_on in *. destruct (arrays b =? 0); [exact S|].
+    destruct S as (Lo & Hi & Map & Even & Lower).
+    split; [exact Lo|]. split; [exact Hi|]. split; [exact Map|]. split; [exact Even|].
+    remember (aux_at m a) as cap eqn:Cap. revert Cap. destruct Lower as [([|d r Found] & Kept)|Redirect]; intro Cap.
+    + left. split; [constructor|now left].
+    + destruct Kept as [Bad|D]; [destruct (ro d); discriminate|].
+      destruct (r_life r) eqn:Life.
+      * left. split; [econstructor; exact Found|]. right. split; [exact D|].
+        eapply through_shadow; [exact Trace|exact Keep|exact F|exact Pos| |exact Found|exact Life].
+        rewrite <- Cap. unfold object_cap. destruct (ro d); auto.
+      * pose proof (headers_on _ _ _ _ _ Heap _ _ D Found) as Header. right. exists d,r.
+        split; [exact Found|]. split; [exact Life|]. split; [exact (freed_end _ _ _ _ Header Life)|]. auto.
+    + now right.
+Qed.
+
+(** A shadow can still point to a freed object that the collector drops.
+    Its header must stay clear of every surviving object. We know this
+    because the headers and arrays occupied separate storage before collection. *)
+Lemma traced_apart w s K m ro arrays v origin : protected_apart w s K m arrays v -> heap_on K m ro arrays v ->
+  protected_apart w s (fun b => K b /\ traced w K v origin m b) m arrays v.
+Proof.
+  intros Apart Heap x Word d other [D T] F.
+  destruct Word as [R|M|Frame|n g flag Entry Range|g Pending Range|u b obj a lw Change [Keep Trace] Found Pos NZ Read Out Range].
+  - apply Apart; auto using protect_reserved.
+  - apply Apart; auto using protect_metadata.
+  - apply Apart; auto using protect_frame.
+  - apply Apart; [eapply protect_data; eassumption|exact D|exact F].
+  - apply Apart; [eapply protect_pending; eassumption|exact D|exact F].
+  - split; [|exact (proj2 (shadow_apart _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Apart Heap Change Keep Found Pos NZ Read Range D F))].
+    destruct (Z_lt_ge_dec x (d-16)), (Z_lt_ge_dec x (Z.max d (r_end other))); try lia.
+    assert (Ne : lw <> d) by (intros ->; apply Out; split; [auto|now exists other]).
+    assert (Missing : ~ (K lw /\ exists r, object_region lw (m_regions m) = Some r)).
+    { intros [L [r R]]. pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ L D R F Ne). lia. }
+    exact (proj1 (Apart _ (protect_shadow _ _ _ _ _ _ _ u b obj a lw Change Keep Found Pos NZ Read Missing Range) d other D F)).
+Qed.
+
+Theorem collecting w md c l v K ro arrays origin :
+  let K' := fun b => K b /\ traced w K v origin (lc_mem l) b in
+  retained_on w md c l v K ro arrays ->
+  retained_on w md c l v K' ro arrays /\ rooted w K' v origin (lc_mem l).
+Proof.
+  intros K' State. pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
+  destruct State as [Hist Lock Caches Private Data Apart Rules Meta]. split.
+  - constructor; try assumption.
+    + intros u Map Change. apply traced_heap. now apply Private.
+    + intros n g flag Entry a b. destruct (Data n g flag Entry) as (M & N & Hit).
+      split; [exact M|]. split; [exact N|]. intros Left Right.
+      destruct (Hit Left Right) as (X & Y & Keep & Rest). split; [exact X|]. split; [exact Y|].
+      split; [|exact Rest]. split; [exact Keep|]. eapply registered; [exact Entry|]. unfold published, cache_pair. auto.
+    + eapply traced_apart; eassumption.
+    + eapply shadow_transport; [exact Rules|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto].
+  - intros b obj [_ Trace] _. clear obj. induction Trace as [b Slot|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Live].
+    + now apply direct.
+    + eapply registered; eassumption.
+    + eapply through_shadow; [exact IH|split; eassumption|exact F|exact Pos|exact Cap|exact Found|exact Live].
+Qed.
 
 (** A stack write or a returning helper can change bytes elsewhere.
     Each cache test reads precisely eight bytes from its own half. *)
@@ -166,7 +311,7 @@ Lemma retained_change w md c l v t K ro arrays : SelectRuntime.ready w md c ->
   retained_on w md c l v K ro arrays -> mapped t = mapped v -> private_change (call_machine c) v t ->
   retained_on w md c l t K ro arrays.
 Proof.
-  intros Ready [Hist Lock Apart Heap Data Meta Demand] Map Change.
+  intros Ready [Hist Lock Apart Heap Data Meta Shadows Saved] Map Change.
   destruct (private_stable _ _ _ Ready _ _ _ Hist Change) as [Next Eq].
   constructor; try assumption.
   - rewrite Eq. destruct Lock as (Unique & Active & Empty & Pending).
@@ -183,10 +328,17 @@ Proof.
   - apply (cache_unchanged _ _ _ _ v t Data). intros n g flag Entry x Range.
     apply Change. intro Inside. apply (proj2 (proj2 (initial_data _ _ _ Ready) n g flag Entry x Range)).
     unfold reserved. lia.
-  - eapply protected_transport; [exact Meta|reflexivity|exact Eq|]. intros b obj Keep Found x Inside.
-    eapply proj1. apply Change. intro Private.
+  - eapply protected_transport; [exact Meta|reflexivity|exact Eq|].
+    intros b obj Keep Found x Inside. eapply proj1. apply Change. intro Private.
     assert (R : reserved (call_machine c) x) by (unfold reserved; lia).
     exact (proj2 (Meta _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
+  - eapply shadow_transport; [exact Shadows|auto|reflexivity|reflexivity|exact Map|exact Eq|].
+    intros b obj Keep Found x Inside;
+    eapply proj1; apply Change; intro Private;
+    assert (R : reserved (call_machine c) x) by (unfold reserved; lia);
+    exact (proj2 (Meta _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
+  - eapply keep_metadata; [exact Saved|]. intros x M. apply Change.
+    destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away]. unfold reserved in Away. lia.
 Qed.
 
 (** This rule covers every internal instruction, including those that

@@ -86,13 +86,14 @@ Lemma begin_return w md rt c l v t K ro arrays :
 Proof.
   intros H Valid Loan Call State Roots Frame.
   destruct (start_ok _ _ H v t Valid Call) as (Conv & _ & Origin & Survive).
-  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Locks & _ & _ & _ & _ & Caches).
+  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Locks & _ & Saved & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
-  destruct State as [Hist Lock Apart Private Data Meta Need].
-  destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & Protect & Stable).
+  destruct State as [Hist Lock Apart Private Data Meta Shadows Initial].
+  destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & Rules & Protect & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split; [exact (Origin Frame)|].
-  constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|exact (Protect c Loan Meta)].
+  constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
+    exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption].
 Qed.
 
 (** A batch may invoke other getters. They leave the same initializer
@@ -111,7 +112,7 @@ Proof.
   destruct (relocations_ok _ _ H v t Valid Call) as (Conv & Origin & Survive & _ & _ & _ & Active & _).
   split; [exact Conv|]. split; [exact Origin|]. split; [exact Active|].
   destruct (Survive K _ _ _ (history_at _ _ _ _ _ _ _ _ State) Roots (retained_heap _ _ _ _ _ _ _ _ State))
-    as (Hist & _ & _ & Stable).
+    as (Hist & _ & _ & _ & Stable).
   eapply publication; [exact State|exact (borrowed_ok _ _ H _ _ _ _ Valid Loan Call)|now right|exact Hist|].
   exact (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State)).
 Qed.
@@ -136,7 +137,7 @@ Proof.
   split; [exact Conv|]. split; [exact (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word))|].
   split; [exact Free|]. split; [exact Hit|].
   destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State))
-    as (Hist & _ & _ & Stable).
+    as (Hist & _ & _ & _ & Stable).
   destruct (publication _ _ _ _ _ _ _ _ _ _ State (borrowed_ok _ _ H _ _ _ _ Valid Loan Call)
     (or_introl eq_refl) Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).
   exists K',ro',arr. split; [exact More|]. split; [exact Next|].

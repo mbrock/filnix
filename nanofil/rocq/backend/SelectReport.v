@@ -7,7 +7,7 @@ From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
   Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks Located SelectRep SelectFile Gimso EmitInst
-  SelectRetained SelectScalar SelectFragment Emit Amd64Compiled Amd64StaticUsesLines Amd64Survives
+  SelectRetained SelectScalar SelectFootprint SelectFragment Emit Amd64Compiled Amd64StaticUsesLines Amd64Survives
   Amd64Labels Amd64AuditCompiler Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectExternal.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -150,14 +150,14 @@ Theorem failure_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed (context x) = true ->
   let k := mkKind n (rights_write r) al in In k (access_check_kinds (pl_blocks (lowered x))) ->
-  retained_on w md c l v K ro arrays -> mapped u = mapped v -> private_change (call_machine c) v u ->
-  native_root (lc_mem l) ro (get_reg S64 RCX u) cap -> (cap = CNone \/ K (get_reg S64 RCX u)) ->
+  retained_on w md c l v K ro arrays -> mapped u = mapped v -> bytes u = bytes v ->
+  lower_on K (lc_mem l) ro v (get_reg S64 RCX u) cap ->
   supported_check n al -> access_res (lc_mem l) (get_reg S64 RAX u) cap n r al = Some (RTrap why) ->
   lreachable ge lo l last -> lc_mem last = lc_mem l -> lfinal ge lo last (Semantics.Trap why) ->
   exists pc, label_pc (output_lines os) (check_fail_label (rc_cx (context x)) k) = Some pc /\
     segment FileCall.owned FileCall.result a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
 Proof.
-  intros Built Unique X Frame k Kind H Map Private Root Live Check Fail Path Mem Final.
+  intros Built Unique X Frame k Kind H Map Same Root Check Fail Path Mem Final.
   destruct (report_position os md x Built X k Unique Frame Kind) as (pc & d & Target & Label & Here & No).
   exists pc. split; [exact Target|]. rewrite (No pc ltac:(cbn [report_lines List.length]; lia)).
   pose proof (linked _ _ a _ _ Label) as Addr.
@@ -167,6 +167,5 @@ Proof.
   - intros j Bounds. apply No. lia.
   - eapply report_run; [now apply (runtime_external md _ _ Built)|exact Addr|]. intros t Bytes M A B.
     exists last,(Semantics.Trap why). split; [exact Path|]. split; [exact Final|]. split; [exact I|].
-    rewrite Mem. eapply reported_failure; [exact H|exact Root|exact Live|exact Check|exact Fail|congruence| |exact A|exact B].
-    intros p Out. rewrite Bytes,M. apply Private. exact Out.
+    rewrite Mem. eapply reported_failure; [exact H|exact Root|exact Check|exact Fail|congruence|congruence|exact A|exact B].
 Qed.

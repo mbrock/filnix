@@ -88,7 +88,7 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
-  origin_table := sample_origins "address" 154 |}.
+  origin_table := sample_origins "address" 154; singleton := 2064 |}.
 Definition addr pc := match pc with
   | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => sample_address pc end.
 (** Begin can also return when the object is already published and
@@ -98,7 +98,8 @@ Definition installed v :=
   let g := begin_pair v in let p := address g in let b := payload_base g in
   accessible S64 p v && accessible S64 (p+8) v && (word_at v p =? b) && (word_at v (p+8) =? b) &&
   init_completed v && ((reg64_at v RSI =? 0) || (word_at v (top v+8) =? reg64_at v RSI)).
-Definition runtime := mkLinkage (fun name => option_map addr (label_pc code name))
+Definition runtime := mkLinkage (fun name => match label_pc code name with
+  | Some pc => Some (addr pc) | None => sample_symbol [] name end)
   (fun name v => if String.eqb name relocate || (String.eqb name begin_name && installed v)
     then Some v else None) (fun _ _ => Some Exhausted).
 
@@ -115,6 +116,7 @@ Proof.
   constructor; try (unfold contract; intros; discriminate).
   - intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
+  - reflexivity.
   - intros v t _ Call. change ((if installed v then Some v else None) = Some t) in Call.
     destruct (installed v) eqn:Ok; [|discriminate]. injection Call as E. subst t.
     unfold installed in Ok. rewrite !andb_true_iff, orb_true_iff, !Z.eqb_eq in Ok.
@@ -138,7 +140,7 @@ Proof.
     split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
     destruct Valid as [->|[-> _]].
     + intros. split; reflexivity.
-    + intros K m ro arrays _ _ Data Heap Meta. exists K,ro,arrays. auto 7.
+    + intros K m ro arrays _ _ Data Heap Meta Shadows. exists K,ro,arrays. auto 9.
   - intros name v _ _ _. exists Exhausted. reflexivity.
   - intros name v why Valid _ Stop. injection Stop as E. subst why.
     destruct Valid as [->|[-> _]]; now right.
@@ -293,12 +295,15 @@ Proof.
       split.
       { intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->).
         split; [reflexivity|]. split; [reflexivity|]. intro Bad. exfalso. apply Bad. reflexivity. }
-      split; [|intros x Meta b obj Bad; contradiction]. split.
+      split; [|split; [intros lw b flag (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]]. split.
       * intros fn [Bad|[E|[]]] which Kind; [discriminate|]. injection E as Eq. subst fn.
-        destruct Kind as [<-|[<-|[]]]; eexists; eexists; [left|right; left]; reflexivity.
+        destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
+          [left; reflexivity| |right; left; reflexivity|];
+          intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
-        intros x (o & info & (key & Entry) & Range). split; [reflexivity|].
+        intros x Meta. split; [reflexivity|].
         change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)).
+        destruct Meta as [Free|(o & info & (key & Entry) & Range)]; [change (2048 <= x < 2064) in Free; lia|].
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now left].
   - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
@@ -388,7 +393,7 @@ Proof.
       intro Eq. injection Eq as E. now subst pc.
     + intros [Bound <-]. rewrite (inverse pc Bound), Z.eqb_refl. apply Nat.ltb_lt in Bound. now rewrite Bound.
   - discriminate.
-  - intros name pc At. change (option_map addr (label_pc code name) = Some (addr pc)). now rewrite At.
+  - intros name pc At. cbn [runtime symbol_address]. now rewrite At.
 Defined.
 
 Definition quiet (_ : nat) (_ : nat) : havoc := fun _ => false.
