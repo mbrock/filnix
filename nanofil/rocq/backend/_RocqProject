@@ -1388,6 +1388,9 @@ SelectMapOuter.v
 SelectMapOrigin.v
 SelectMapBounds.v
 SelectMapChain.v
+SelectMapPayload.v
+SelectMapMove.v
+SelectMapFlow.v
 SelectCollect.v
 SelectPollFrame.v
 SelectStoreHelper.v
