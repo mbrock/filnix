@@ -184,7 +184,7 @@ cc=$(<b>nix build</b> .#ftlc-ptr --no-link --print-out-paths)/bin/ftlc
       </div>
       <div>
         <h3>Where checked FTLC stops today</h3>
-        <p>Sharing <code>libpizlo.so</code> does not make checked FTLC ABI-compatible with <code>filcc</code>. It keeps FTLC’s private calling convention and C library wrappers, so it cannot exchange checked pointers with Fil-C libraries. The compiler rejects weak function pointers, threaded <code>setjmp</code> and atomic pointer read-modify-write operations, and its <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/README.md">README</a> explicitly notes that it does not yet claim full memory safety.</p>
+        <p>Sharing <code>libpizlo.so</code> does not make checked FTLC ABI-compatible with <code>filcc</code>. It keeps FTLC’s private calling convention and C library wrappers, so it cannot exchange checked pointers with Fil-C libraries. Checked mode still rejects threaded <code>fork</code>, <code>setjmp</code> and <code>longjmp</code> as well as raw syscalls, and its <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/README.md">README</a> explicitly notes that it does not yet claim full memory safety.</p>
       </div>
     </div>
   </div>
