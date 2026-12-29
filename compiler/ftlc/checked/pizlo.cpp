@@ -1144,7 +1144,7 @@ struct Pass {
                 g->name == "__ftl_ld_add" || g->name == "__ftl_ld_sub" || g->name == "__ftl_ld_mul" ||
                 g->name == "__ftl_ld_neg" || g->name == "__ftl_ld_to_i64" || g->name == "__ftl_ld_to_u64" ||
                 g->name == "__ftl_ld_div" || g->name == "__ftl_ld_cmp" || g->name == "__ftl_ld_cmps" ||
-                g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" ||
+                g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" || g->name == "nexttoward" ||
                 g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" ||
                 g->name == "__ftl_u128_shl" || g->name == "__ftl_u128_lshr" || g->name == "__ftl_u128_ashr" ||
                 g->name == "__ftl_u128_add" || g->name == "__ftl_u128_sub" || g->name == "__ftl_u128_neg" ||
@@ -1367,6 +1367,14 @@ struct Pass {
                 g->name == "acosh" || g->name == "asinh" || g->name == "atanh" || g->name == "cbrt" ||
                 g->name == "copysign" || g->name == "erf" || g->name == "erfc" || g->name == "exp2" ||
                 g->name == "expm1" || g->name == "fma" || g->name == "hypot" || g->name == "log1p" ||
+                g->name == "nice" || g->name == "fpathconf" || g->name == "sockatmark" ||
+                g->name == "tcdrain" || g->name == "tcsendbreak" || g->name == "ualarm" ||
+                g->name == "fegetround" || g->name == "fesetround" || g->name == "fdim" ||
+                g->name == "ilogb" || g->name == "lgamma" || g->name == "logb" || g->name == "tgamma" ||
+                g->name == "lrint" || g->name == "lround" || g->name == "nearbyint" || g->name == "rint" ||
+                g->name == "remainder" || g->name == "scalbn" || g->name == "isnormal" ||
+                g->name == "isgreater" || g->name == "isgreaterequal" || g->name == "isless" ||
+                g->name == "islessequal" || g->name == "islessgreater" || g->name == "isunordered" ||
                 g->name == "nextafter" || g->name == "round" ||
                 g->name == "isfinite" || g->name == "isnan" || g->name == "isinf" || g->name == "signbit" ||
                 g->name == "getchar")) {

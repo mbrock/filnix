@@ -2025,6 +2025,20 @@ long __pz_os_times(struct tms *out, void *d) {
     return t;
 }
 
+long __pz_os_pathconf(const char *path, int name, void *pd) {
+    char *s = __pz_text(pd, path);
+    long value = pathconf(s, name);
+    free(s);
+    return value;
+}
+
+int __pz_os_ftok(const char *path, int id, void *pd) {
+    char *s = __pz_text(pd, path);
+    int key = ftok(s, id);
+    free(s);
+    return key;
+}
+
 int __pz_os_statfs(const char *path, struct statfs *out, void *pd, void *d) {
     struct statfs tmp = {0};
     char *s = __pz_text(pd, path);
@@ -2772,6 +2786,22 @@ PZ_SET_SPEED(cfsetispeed)
 PZ_SET_SPEED(cfsetospeed)
 #undef PZ_SET_SPEED
 
+int __pz_os_getitimer(int which, struct itimerval *v, void *d) {
+    struct itimerval tmp;
+    int rc = getitimer(which, &tmp);
+    if (!rc) __pz_commit(d, v, &tmp, sizeof tmp);
+    return rc;
+}
+
+int __pz_os_setitimer(int which, const struct itimerval *v, struct itimerval *old, void *vd, void *od) {
+    struct itimerval tmp = {0}, previous;
+    if (v) __pz_input(vd, v, &tmp, sizeof tmp);
+    if (old) __pz_output(od, old, sizeof previous);
+    int rc = setitimer(which, &tmp, old ? &previous : 0);
+    if (!rc && old) __pz_commit(od, old, &previous, sizeof previous);
+    return rc;
+}
+
 int __pz_os_gettimeofday(struct timeval *tv, void *tz, void *td, void *zd) {
     struct timeval now;
     int zone[2];
@@ -2919,13 +2949,23 @@ struct tm *__pz_os_##fn(const long *t, void *td, void **result) { \
 PZ_CALENDAR(localtime)
 PZ_CALENDAR(gmtime)
 
-char *__pz_os_ctime(const long *t, void *td, void **result) {
-    long when;
-    __pz_input(td, t, &when, sizeof when);
-    char *s = ctime(&when); // FTLC's source buffer is thread-local.
+static char *__pz_copy_time(char *s, void **result) {
     if (s) __pz_commit(__pz_ctime.buf, __pz_ctime.buf, s, strlen(s) + 1);
     *result = s ? __pz_ctime.buf : 0;
     return *result;
+}
+
+char *__pz_os_ctime(const long *t, void *td, void **result) {
+    long when;
+    __pz_input(td, t, &when, sizeof when);
+    return __pz_copy_time(ctime(&when), result);
+}
+
+char *__pz_os_asctime(const struct tm *t, void *td, void **result) {
+    struct tm tmp;
+    __pz_input(td, t, &tmp, sizeof tmp);
+    tmp.tm_zone = 0;
+    return __pz_copy_time(asctime(&tmp), result);
 }
 
 static long __pz_normalize(struct tm *tm, void *d, int utc) {
@@ -3046,6 +3086,13 @@ int __pz_os_sigfillset(sigset_t *set, void *d) {
     __pz_output(d, set, sizeof *set);
     int rc = sigfillset(set);
     __pz_written(d, set, sizeof *set);
+    return rc;
+}
+
+int __pz_os_sigpending(sigset_t *set, void *d) {
+    sigset_t tmp;
+    int rc = sigpending(&tmp);
+    if (!rc) __pz_commit(d, set, &tmp, sizeof tmp);
     return rc;
 }
 
@@ -3381,6 +3428,13 @@ double __pz_os_frexp(double x, int *exp, void *d) {
     double r = frexp(x, &e);
     __pz_commit(d, exp, &e, sizeof e);
     return r;
+}
+
+double __pz_os_remquo(double x, double y, int *quo, void *d) {
+    int bits = 0;
+    double value = remquo(x, y, &bits);
+    __pz_commit(d, quo, &bits, sizeof bits);
+    return value;
 }
 
 double __pz_os_modf(double x, double *whole, void *d) {
