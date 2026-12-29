@@ -114,11 +114,11 @@ Qed.
 (** The raw load uses the proof's address. The access check may
     cover a larger span, but only the bytes of the load contribute
     to the integer that the destination receives. *)
-Lemma raw_result ge fr m q x cap t k z d :
-  lookup q (fr_env fr) = Some (WPtr (mkPtr x cap)) -> raw_address x 0 = x ->
+Lemma raw_result ge fr m q base off x cap t k z d :
+  lookup q (fr_env fr) = Some (WPtr (mkPtr base cap)) -> raw_address base off = x ->
   integer_load t k = Some z -> access_res m x cap (Z.of_nat (size_bytes z)) Read 1 = Some ok ->
   let val := loaded_integer t k (load_bytes m x (Z.of_nat (size_bytes z))) in
-  inst_step ge fr m (Let d k (RawLoad t 0) [Tmp q]) =
+  inst_step ge fr m (Let d k (RawLoad t off) [Tmp q]) =
     Some (IContinue (put d (WInt val) (fr_env fr)) (fr_locals fr) m).
 Proof.
   intros Input Exact Width Pass val.

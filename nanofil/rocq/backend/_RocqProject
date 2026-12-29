@@ -1217,6 +1217,9 @@ SelectStoreRetained.v
 SelectStoreSegment.v
 SelectStoreLinks.v
 SelectStore.v
+SelectForwardUse.v
+SelectForwardAddress.v
+SelectForwardForm.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v

@@ -273,6 +273,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \
+  SelectForwardUse SelectForwardAddress SelectForwardForm \
   SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectIdentity SelectDivide SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectLanes SelectFloat SelectTruncate \
   SelectLanePair SelectBinaryFloat SelectSign SelectParity \
   SelectSticky SelectSplit SelectSplitLet SelectUnsigned SelectSubtract SelectLimit SelectRestore \

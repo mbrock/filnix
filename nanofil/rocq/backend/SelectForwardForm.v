@@ -1,0 +1,55 @@
+(** A load or store can reuse a previous [[check]] without reading
+    the header again. We accept the access when the check names the
+    same pointer and the block still needs that pointer. *)
+
+From Stdlib Require Import List ZArith Bool Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance.
+From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
+  Amd64RawLoad Amd64RawStore Amd64AllocatedHome Located LocatedAllocation SelectDriver
+  SelectAccessSource SelectLayout SelectWindows SelectLoadForm SelectStoreForm SelectForwardUse.
+From Backend Require LocatedForward.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Definition same_source x p := match action x with
+  | Instruction ord eb off _ => match nth_error (fn_blocks (fn x)) ord with
+    | Some b => match forward_suffix b eb off with
+      | i::rest => match Validate.raw_access i with
+        | Some (q,_,_,_) => LocatedForward.source (fn x) q p && reads_before p (i::rest) (b_jump b)
+        | None => false end
+      | [] => false end
+    | None => false end
+  | _ => false end.
+
+Definition forward_base x p off := let rc := context x in
+  match nm_find p (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)) with
+  | Some _, Some _ => fits_signed S32 off && temp x p P && kept x p && same_source x p
+  | _,_ => false end.
+
+Definition forward_item x e := match e with
+  | EPlain _ (PInst (FReused (ALoad d k t off (AtValue (Tmp p))))) =>
+    match integer_load t k, nm_find d (rc_reg (context x)) with
+    | Some _, Some _ => temp x d k && kept x d && forward_base x p off
+    | _,_ => false end
+  | EPlain _ (PInst (FReused (AStore w off v (AtValue (Tmp p))))) =>
+    match integer_store_size w, Semantics.width_value_class w with
+    | Some _, Some k => rc_framed (context x) && store_value x v k && forward_base x p off
+    | _,_ => false end
+  | _ => false end.
+
+Definition fam_forward := access_family true forward_item.
+
+(** An annotation can sit between two instructions that the processor
+    runs back to back. We skip those annotations when looking for the
+    next use, but keep them in the located program. *)
+Lemma same_source_at x ord eb off e b pre g post p i q kind delta rights :
+  action x = Instruction ord eb off e -> nth_error (fn_blocks (fn x)) ord = Some b ->
+  aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
+  filter unlocated (source g) = [i] -> Validate.raw_access i = Some (q,kind,delta,rights) ->
+  same_source x p = true -> LocatedForward.source (fn x) q p = true /\
+  reads_before p (filter unlocated (source g ++ flat_map source post ++ residual b (pre ++ g :: post))) (b_jump b) = true.
+Proof.
+  intros Act Found Aligned Prefix Only Raw. unfold same_source.
+  rewrite Act,Found,(forward_tail _ _ _ _ _ _ _ Aligned Prefix),filter_app,Only. cbn [app].
+  now rewrite Raw,andb_true_iff.
+Qed.

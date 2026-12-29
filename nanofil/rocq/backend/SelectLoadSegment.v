@@ -78,9 +78,10 @@ Proof.
     rewrite One, Nat.add_1_r in End.
     unfold v in Value. rewrite <- Addr in Value,Pass.
     refine (payload_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel u t'
-      K ro arrays _ cap p v n rights al q d t k z r i Plan Ctx Width Reg Member Unique Home Saved _ Bytes Map
-      (fun s => Keep pm s last) (retained_heap _ _ _ _ _ _ _ _ H) Root Use Input Size Pass Trail (local_run _ _ _ _ _ Reach) Only Value Placed _).
+      K ro arrays _ cap p v n rights al q _ 0 d t k z r i Plan Ctx Width Reg Member Unique Home Saved _ Bytes Map
+      (fun s => Keep pm s last) (retained_heap _ _ _ _ _ _ _ _ H) Root Use Input Size Pass Trail (local_run _ _ _ _ _ Reach) Only Value _ Placed _).
     + eapply ghost_rep; [|exact Rep]. split; [intros h a' Cell _; now exists h|now split].
+    + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small, get_reg_range.
     + intros next out More After State Effect Result. rewrite End. apply Exit; [|exact After|exact State|exact Effect|].
       * eapply rt_trans; eassumption.
       * exists (cursor f last locals cs b (raw :: trailing ++ rest) j m fuel). split; [|split; [|split; [reflexivity|exact Result]]].

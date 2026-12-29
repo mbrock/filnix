@@ -30,6 +30,24 @@ Definition offset_at rc u delta amount := match delta with
 Section Setup.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
 
+(** When a later access reuses an earlier [[check]], the processor
+    adds the displacement directly to the pointer in its register.
+    The effective address instruction never reads the object. *)
+Lemma displaced_move u src iv : fits_signed S32 iv = true ->
+  moves a c lo l u [ins "lea" "q" [Layout.mem iv (hreg64 src);reg "rax"]]
+    (set_reg S64 RAX (raw_address (get_reg S64 (home_register src) u) iv) u).
+Proof.
+  intro Fits. set (addr := mkAddress (home_register src) iv).
+  assert (Decode : audit_decode (ins "lea" "q" [Layout.mem iv (hreg64 src);reg "rax"]) = Some (Lea addr RAX)).
+  { unfold addr. destruct src; lazy -[fits_signed]; now rewrite Fits. }
+  eexists _,_,_. split; [reflexivity|]. split.
+  - exists (Basic (Lea addr RAX)). split.
+    + unfold file_decode. cbn [local_call extra_decode helper_form]. exact (f_equal (option_map Basic) Decode).
+    + intros q n r T. rewrite file_attempted_basic in T. discriminate.
+  - intros h pc. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
+    rewrite (audit_decode_sound rt h _ _ _ Decode). reflexivity.
+Qed.
+
 (** With zero displacement the allocator emits a move. Otherwise
     the effective address instruction adds a signed immediate or the
     full contents of an index register. Neither form reads memory. *)
@@ -67,15 +85,7 @@ Proof.
     { unfold integer_immediate in Imm. destruct ((_ <=? _) && (_ <=? _)) eqn:B; [|discriminate].
       apply fits_signed_iff. change (- two31 <= iv < two31). injection Imm as <-.
       rewrite andb_true_iff, !Z.leb_le in B. lia. }
-    set (addr := mkAddress (home_register src) iv).
-    assert (Decode : audit_decode (ins "lea" "q" [Layout.mem iv (hreg64 src);reg "rax"]) = Some (Lea addr RAX)).
-    { unfold addr. destruct src; lazy -[fits_signed]; now rewrite Fits. }
-    eexists _,_,_. split; [reflexivity|]. split.
-    + exists (Basic (Lea addr RAX)). split.
-      * unfold file_decode. cbn [local_call extra_decode helper_form]. exact (f_equal (option_map Basic) Decode).
-      * intros q n r T. rewrite file_attempted_basic in T. discriminate.
-    + intros h pc. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
-      rewrite (audit_decode_sound rt h _ _ _ Decode). reflexivity.
+    exact (displaced_move u src iv Fits).
 Qed.
 
 (** The function saves the start of the object on the stack. To read

@@ -12,8 +12,8 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma store_source raw q p w d : proven_access Heap raw q (AtValue p) = Some (AStore w 0 d (AtValue p)) ->
-  raw = RawStore w 0 d (Tmp q).
+Lemma store_source raw q p w d {off} : proven_access Heap raw q (AtValue p) = Some (AStore w off d (AtValue p)) ->
+  raw = RawStore w off d (Tmp q).
 Proof.
   unfold proven_access. intro E. repeat match type of E with
   | (if name_eqb ?x ?y then _ else _) = _ => destruct (name_eqb x y) eqn:Same

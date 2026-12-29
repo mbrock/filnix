@@ -80,8 +80,9 @@ Proof.
     pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
     pose proof (written_live K m ro arrays u lw cap (get_reg S64 RAX t) z Heap Rooted) as Range.
     refine (store_payload md a hs ge cut rep c f rc st last locals cs b ins trailing rest j m fuel u t
-      K ro arrays lw cap p v n al q d width k z i s links Width Class Operand Chain Body Frame Area
-      Bytes Map (Keep pm s last) Heap Rooted Use Input Size Pass Trail Reach Only Value (Typed _ (local_run _ _ _ _ _ Reach)) Placed Nonempty _ _ _).
+      K ro arrays lw cap p v n al q _ 0 d width k z i s links Width Class Operand Chain Body Frame Area
+      Bytes Map (Keep pm s last) Heap Rooted Use Input Size Pass Trail Reach Only Value _ (Typed _ (local_run _ _ _ _ _ Reach)) Placed Nonempty _ _ _).
+    + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small, get_reg_range.
     + intros at' Between. apply Inside. change (i < at' < i + length tail)%nat in Between.
       change (i + length tail = pc + length lines)%nat in End.
       unfold lines,checked_lines in End |- *. rewrite !length_app in End |- *. lia.

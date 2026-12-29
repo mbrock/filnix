@@ -14,10 +14,10 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem store_payload md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
-    locs rest j m fuel u v K ro arrays lw cap p raw n al q d w k z pc s links :
+    locs rest j m fuel u v K ro arrays lw cap p raw n al q base off d w k z pc s links :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
-  let op := RawStore w 0 d (Tmp q) in
+  let op := RawStore w off d (Tmp q) in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let x := get_reg S64 RAX v in
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
@@ -28,7 +28,8 @@ Theorem store_payload md {rt code} (a : addresses rt code) hs ge cut rep c f rc 
   heap_on K m ro arrays u -> lower_on K m ro u lw cap -> In p (next_uses (lf_at (lc_frame l))) ->
   lookup p (view pm st) = Some (WPtr (mkPtr raw cap)) -> operand_size z <= n ->
   access_res m x cap n Write al = Some ok -> prepared_insts locs = [] ->
-  SelectLiveness.local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
+  SelectLiveness.local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr base cap)) ->
+  raw_address base off = x ->
   located_operands lo before -> placed_at code pc (rraw_store rc w d) ->
   rraw_store rc w d <> [] -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
   (access_res m x cap (operand_size z) Write 1 = Some ok ->
@@ -40,13 +41,13 @@ Theorem store_payload md {rt code} (a : addresses rt code) hs ge cut rep c f rc 
   run false l pc v.
 Proof.
   intros lo pm l op before x run endpc Width Class Operand Chain Body Frame Area Bytes Map Keep
-    Heap Root Use Input Size Pass Skip Path Ghost ProofWord Typed Here Nonempty Inside Apart Exit.
+    Heap Root Use Input Size Pass Skip Path Ghost ProofWord Exact Typed Here Nonempty Inside Apart Exit.
   pose proof (Keep (ghost_body _ _ _ _ _ _ Ghost Body)) as Last.
   destruct (store_trace a c lo l v rc d w z k pm last s ge K ro arrays u lw cap p raw n al Width Class Operand Last
     ltac:(intros name E; subst d; exact (Typed name k (or_introl eq_refl))) Heap Root Map Use Input Size Pass)
     as (Allowed & val & Eval & Trace).
-  pose proof (raw_store_path ge lo f last locals cs b locs rest j m fuel w z d q k v cap val
-    Skip Width Class Eval ProofWord Allowed) as Done.
+  pose proof (raw_store_path ge lo f last locals cs b locs rest j m fuel w z d q base off k v cap val
+    Skip Width Class Eval ProofWord Exact Allowed) as Done.
   assert (Full : SelectLiveness.local_path ge lo [] l (cursor f last locals cs b rest j (store_bytes m x (operand_size z) val) fuel))
     by (eapply rt_trans; [exact Path|exact Done]).
   set (post := fun (dst : option target) next t => dst = None /\ run (cut endpc) next endpc t).

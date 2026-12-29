@@ -29,10 +29,10 @@ Proof.
 Qed.
 
 Theorem payload_segment md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
-    locs rest j m fuel u v K ro arrays lw cap p raw n rights al q d t k z r pc :
+    locs rest j m fuel u v K ro arrays lw cap p raw n rights al q base off d t k z r pc :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
-  let op := Let d k (RawLoad t 0) [Tmp q] in
+  let op := Let d k (RawLoad t off) [Tmp q] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let x := get_reg S64 RAX v in
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
@@ -45,26 +45,25 @@ Theorem payload_segment md {rt code} (a : addresses rt code) hs ge cut rep c ent
   heap_on K m ro arrays u -> lower_on K m ro u lw cap -> In p (next_uses (lf_at (lc_frame l))) ->
   lookup p (view pm st) = Some (WPtr (mkPtr raw cap)) -> operand_size z <= n ->
   access_res m x cap n rights al = Some ok -> prepared_insts locs = [] ->
-  lreachable ge lo l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
+  lreachable ge lo l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr base cap)) ->
+  raw_address base off = x ->
   placed_at code pc (rraw_load rc t k d) ->
   (forall next w, lreachable ge lo l next -> after_let f locals cs b rest j m fuel None next ->
     active md entry next w -> private_effect entry l u next w -> private_step ge lo entry before u next w ->
     run (cut (S pc)) next (S pc) w) -> run false l pc v.
 Proof.
   intros lo pm l op before x run Plan Ctx Width Reg Member Unique Home Saved Rep Bytes Map Keep
-    Heap Root Use Input Size Pass Skip Path Ghost ProofWord Here Exit.
+    Heap Root Use Input Size Pass Skip Path Ghost ProofWord Exact Here Exit.
   destruct (load_line a c lo l v rc d t k z r K ro arrays u lw cap p raw n rights al
     Width Reg Heap Root Map Bytes Use Input Size Pass) as (Range & line & Lines & Inst & Permit & Step).
   rewrite Lines in Here. destruct (placed_tail _ _ _ _ Here) as [At _].
   destruct line as [| |opname suffix args|]; try contradiction.
   eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step.
-  assert (Exact : raw_address x 0 = x).
-  { unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small, get_reg_range. }
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ rights _ _ Read Size
     ltac:(destruct rights; reflexivity) Pass) as Allowed.
-  pose proof (raw_result ge (frame_of lo (lc_frame before)) m q x cap t k z d ProofWord Exact Width Allowed) as Eval.
+  pose proof (raw_result ge (frame_of lo (lc_frame before)) m q base off x cap t k z d ProofWord Exact Width Allowed) as Eval.
   assert (Kind : k = W \/ k = L) by (apply (Amd64EmitIntegerLoad.integer_class t k); unfold Amd64EmitIntegerLoad.reads_integer; now rewrite Width).
-  destruct (write_result md entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t 0) [Tmp q] u v r _
+  destruct (write_result md entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t off) [Tmp q] u v r _
     Skip Plan Ctx Kind Member Unique Home Saved (ghost_rep _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ghost Rep)
     Bytes Map Keep Range Eval) as (next & Reach & [After State] & Result).
   pose proof Result as [(Mem & Callers & Origin & Mapping & Private) _].

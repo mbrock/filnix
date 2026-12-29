@@ -102,16 +102,17 @@ Proof.
     exact (literal_trace a c lo l p raw cap rc u z w k num ge _ val Width Kind Eval Use Input Access Allowed).
 Qed.
 
-Lemma raw_store_path ge lo f st locals cs b locs rest j m fuel w z d q k u cap val :
+Lemma raw_store_path ge lo f st locals cs b locs rest j m fuel w z d q base off k u cap val :
   let pm := lo_place lo f in let x := get_reg S64 RAX u in
-  let i := RawStore w 0 d (Tmp q) in
+  let i := RawStore w off d (Tmp q) in
   let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
   prepared_insts locs = [] -> integer_store_size w = Some z -> Semantics.width_value_class w = Some k ->
   value_x ge (view pm st) k d = Some (WInt val) ->
-  lookup q (view pm st) = Some (WPtr (mkPtr x cap)) -> access_res m x cap (operand_size z) Write 1 = Some ok ->
+  lookup q (view pm st) = Some (WPtr (mkPtr base cap)) -> raw_address base off = x ->
+  access_res m x cap (operand_size z) Write 1 = Some ok ->
   local_path ge lo [] l (cursor f st locals cs b rest j (store_bytes m x (operand_size z) val) fuel).
 Proof.
-  intros pm x i l Skip Width K Eval ProofWord Access.
+  intros pm x i l Skip Width K Eval ProofWord Exact Access.
   - eapply rt_trans; [|exact (local_locations ge lo [] f st locals cs b locs rest j _ fuel Skip)].
     apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros name _ []]]]. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view pm st) locals None (Exec b (locs ++ rest) j))
@@ -119,7 +120,6 @@ Proof.
     + apply step_next. unfold l,i,cursor. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
         lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn].
       fold pm. rewrite K,Eval,ProofWord. cbn [word_at_class ptr_addr ptr_cap].
-      assert (Exact : raw_address x 0 = x) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
       rewrite Exact,(integer_store_result _ _ _ _ _ _ _ Width Access). reflexivity.
     + apply writes_same.
 Qed.

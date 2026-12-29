@@ -74,8 +74,8 @@ Qed.
 (** How do we know that the load uses the pointer we just checked?
     The original instructions name the result of the check, even
     though the processor never saves it separately. *)
-Lemma load_source raw q p d k t : proven_access Heap raw q (AtValue p) = Some (ALoad d k t 0 (AtValue p)) ->
-  raw = Let d k (RawLoad t 0) [Tmp q].
+Lemma load_source raw q p d k t {off} : proven_access Heap raw q (AtValue p) = Some (ALoad d k t off (AtValue p)) ->
+  raw = Let d k (RawLoad t off) [Tmp q].
 Proof.
   unfold proven_access. intro E. repeat match type of E with
   | (if name_eqb ?x ?y then _ else _) = _ => destruct (name_eqb x y) eqn:Same
