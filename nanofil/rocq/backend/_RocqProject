@@ -1174,6 +1174,9 @@ SelectGetterCall.v
 SelectGetterFrame.v
 SelectGetterResult.v
 SelectGetterRoots.v
+SelectGetterForm.v
+SelectGetterSetup.v
+SelectGetterRun.v
 SelectScalar.v
 SelectSuspended.v
 SelectLiveness.v

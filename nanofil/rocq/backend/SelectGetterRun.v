@@ -1,0 +1,123 @@
+(** A pointer to a global can become a root during the instruction
+    that copies it. We follow the caller through the [[getter]] and
+    save the pointer before the next instruction can use it. *)
+
+From Stdlib Require Import List String ZArith Bool Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
+  Amd64File Amd64Checks Amd64AllocatedHome Located LocatedAllocation LocatedTyped
+  SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment Emit
+  Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
+  Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm SelectRoutes
+  SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
+  SelectGetterForm SelectGetterSetup SelectGetterRoots SelectGetterResult SelectLiveness SelectRuntimePoll SelectPointerFrame.
+From Backend Require LocatedCuts SelectRuntime.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+Section File.
+Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+Let lo := layout_of md.
+
+Theorem getter_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true -> environment_of md rt ge ->
+  (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
+    0 <= loc < size_modulus S64) -> run_family w md os a ge hs (fam_get md).
+Proof.
+  intros Honest Valid Built Labels Environment Origins x c l pc u Ok Site Cut Machine Inv.
+  destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & Act & Test & Dest & Source).
+  unfold destination in Dest. cbn zeta in Dest. destruct (nm_find d _) as [r|] eqn:Reg; [|discriminate].
+  destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
+  destruct Dest as [[[Wide Member] Kept] Check]. apply temp_member in Member.
+  destruct (getter_window os md x _ _ _ _ _ _ _ _ Built Labels Act Test Reg Wide Slot Check) as (Lines & Len & Empty).
+  destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
+  assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) (lf_at (lc_frame l))).
+  { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
+    rewrite Empty in R. contradiction. }
+  clear Match. destruct Here as [Start Site].
+  pose proof Inv as [Ready Outside Origin Path Map Phase Roots Program].
+  destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r' z Resume _ _].
+  - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
+    unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
+    injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.
+  - subst pc. destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Objects & Neg & _).
+    cbn [lc_frame lc_callers lf_fn lf_at lf_locals lf_doomed] in Fn,Doom,Objects,Site. subst f doom.
+    pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
+    pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
+    destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
+    destruct (copy_source _ _ _ _ _ _ _ _ _ _ Aligned Prefix Pick (Source _ B)) as (lead & trail & Code & Lead & Trail).
+    assert (Next : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (now rewrite <- app_assoc).
+    destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
+      as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
+    rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
+    set (ins := lead ++ Let d P Copy [Global n] :: (trail ++ extra) ++ rest).
+    assert (Pt : pt = Exec (b_label b) ins (b_jump b)) by (rewrite Point; unfold ins; now rewrite <- app_assoc).
+    clear Point. subst pt.
+    assert (End : S (S (S (S (S (S (start os x)))))) =
+      (S (List.length (before_block os (index x) (fn x) (lowered x) (context x) ord)) +
+       List.length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))))%nat).
+    { unfold start. unfold emitted in Len. rewrite Act in Len |- *. rewrite flat_map_app,Prefix,flat_map_app,length_app.
+      cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
+    assert (Interior : forall j, (start os x < j < start os x + 6)%nat -> cuts os md j = false).
+    { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
+      unfold window. rewrite Empty,Nat.sub_diag. cbn [skipn find]. now rewrite Len. }
+    destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
+    pose proof (valid_function_temps _ _ Valid At) as Unique.
+    set (pm := lo_place lo (fn x)).
+    assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
+    { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
+    assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
+    assert (Home : pm_home pm d = HReg r /\ pm_lower pm d = HSlot dest).
+    { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home,key_pm_loc.
+      unfold kept in Kept. now rewrite Kept,Reg,Slot. }
+    destruct Home as [HD LD]. rewrite <- Pm in Check. rewrite <- Inventory in Member.
+    assert (Kind : forall k, In (d,k) (pm_temps pm) -> k = P).
+    { rewrite Inventory in Member |- *. intros k I. exact (LocatedCuts.unique_class _ _ _ _ Unique I Member). }
+    assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
+    pose proof Program as (_ & Plain & Reads & Env).
+    destruct (reached_live _ _ _ _ _ Valid (needed_layout md Valid Plain Reads) Env Ready Path) as (state & Rel & _ & History).
+    destruct Roots as (K & ro & arrays & Heap & Live & Wait & Free). destruct (Origins x X) as (loc & Symbol & Size).
+    rewrite Lines in Placed.
+    set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
+    set (rel := rep os md (inv w md os a ge)).
+    refine (getter_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) loc
+      (sym (getter_symbol (name_text n))) d Ready Plan Ctx Check Active Map Live Wait Heap
+      Symbol Size Machine Placed (Interior (S (start os x)) ltac:(lia)) (Interior (S (S (start os x))) ltac:(lia)) _).
+    intros Prepared Back Current Parents Before TLS Addr Reach Here.
+    destruct (placed_cons _ _ _ _ Here) as [Call TailLines].
+    assert (Room : (S (S (S (start os x))) < List.length (output_lines os))%nat).
+    { apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ TailLines)). discriminate. }
+    refine (getter_roots a c ge hs rel (S (S (start os x))) _ w md K ro arrays n entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
+      Valid Plain Reads Built Labels Environment Honest Ready Outside Test At Plan Ctx Check Prepared Back Before Current Parents Free TLS Addr Reach Call Room _).
+    intros t base flag more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
+    destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
+    cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
+    rewrite Ctx in Ctx'. injection Ctx' as <-.
+    assert (Good : slot_ok (context x) entry t dest).
+    { eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P dest Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
+      rewrite <- Pm; [exact Member|now right]. }
+    refine (getter_moves md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b)
+      m fuel t d n r dest (S (S (S (start os x)))) base _ Plan Ctx Reg Wide Slot Member Kind HD LD (saved_destination _ _ _ _ _ _ Ctx Reg)
+      (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body Lead Last Lookup AX DX TailLines _ _ _); [apply Interior; lia|apply Interior; lia|].
+    intros out v next Local State M Bytes Private Cell Same.
+    destruct (carry_path w md ge c _ _ _ Valid Plain Reads Env Ready Path Local) as (Reach' & _ & Earlier).
+    assert (Prior : forall y e, In (y,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) y ->
+      pm_lower pm y = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) ins (b_jump b)) y /\ exists p, read_temp pm st y P = Some (WPtr p)).
+    { intros y e Class Need SlotY Ne. assert (Other : ~ In y [d]) by (intros [->|[]]; congruence).
+      pose proof (proj1 (Earlier y Need Class Other e SlotY)) as LiveY.
+      split; [exact LiveY|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class LiveY)]. }
+    assert (Range : wrap S64 base = base) by (rewrite <- AX; apply wrap_small,get_reg_range).
+    destruct (pointer_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) m fuel
+      t v more more ro' arr dest base _ _ _ Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
+      Retained Root (slot_align _ _ _ _ Good) Range Bytes Cell Same Prior) as [Frame' Resident].
+    rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
+    + unfold backed. rewrite M. exact Mapped.
+    + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+    + now exists more,ro',arr.
+  - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
+    destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
+Qed.
+End File.

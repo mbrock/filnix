@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Emit EmitInst Regs Amd64Word Amd64Me
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64File Amd64Checks Amd64AllocatedHome Amd64StaticUsesLines
   Located LocatedAllocation SelectRep SelectFile SelectRoutes SelectFragment SelectCompare
-  SelectMoves SelectLet SelectPointerWrite SelectDriver SelectWindows Fuse Gimso SelectRuntimePoll SelectAccessStep.
+  SelectMoves SelectLet SelectPointerWrite SelectDriver SelectWindows Fuse Gimso SelectRuntimePoll SelectAccessStep SelectLiveness.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -21,11 +21,12 @@ Lemma getter_bind md ge f st t mid last locals cs b locs rest j m fuel d n p :
   prepared_insts locs = [] -> In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   changes (after_poll st t) mid (pm_home pm d) -> changes mid last (pm_lower pm d) ->
   read_temp pm last d P = Some (WPtr p) -> lookup n (ge_globals ge) = Some p ->
-  lreachable ge lo l (cursor f last locals cs b rest j m fuel).
+  local_path ge lo [d] l (cursor f last locals cs b rest j m fuel).
 Proof.
   intros lo pm i l Skip Member Unique Address Lower Value Input.
-  eapply rt_trans; [|exact (skip_locations ge lo f last locals cs b locs rest j m fuel Skip)].
-  apply rt_step. eapply lstep_local with (s0:=st) (s1:=after_poll st t) (s2:=last)
+  eapply rt_trans; [|exact (local_locations ge lo [d] f last locals cs b locs rest j m fuel Skip)].
+  apply rt_step. split; [|split; [reflexivity|intros x _ Def _ _; exact Def]].
+  eapply lstep_local with (s0:=st) (s1:=after_poll st t) (s2:=last)
     (c':=mkConfig (Semantics.mkFrame f (put d (WPtr p) (view pm st)) locals None (Exec b (locs ++ rest) j))
       (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
   - apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
@@ -45,9 +46,9 @@ Qed.
 (** The getter returns the lower bound in RDX. The ordinary pointer
     moves expect it in RCX, so the caller copies it there first. *)
 Theorem getter_moves md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
-    locals cs b locs rest j m fuel t d n r off pc x cap :
+    locals cs b lead locs rest j m fuel t d n r off pc x cap :
   let lo := layout_of md in let pm := lo_place lo f in
-  let l := cursor f st locals cs b (Let d P Copy [Global n] :: locs ++ rest) j m fuel in
+  let l := cursor f st locals cs b (lead ++ Let d P Copy [Global n] :: locs ++ rest) j m fuel in
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
@@ -55,17 +56,17 @@ Theorem getter_moves md {rt code} (a : addresses rt code) hs ge cut rep c entry 
   pm_home pm d = HReg r -> pm_lower pm d = HSlot off ->
   (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   within c entry -> slot_ok rc entry t off -> body pm rc entry (after_poll st t) t ->
-  prepared_insts locs = [] -> lookup n (ge_globals ge) = Some (mkPtr x cap) ->
+  prepared_insts lead = [] -> prepared_insts locs = [] -> lookup n (ge_globals ge) = Some (mkPtr x cap) ->
   get_reg S64 RAX t = x -> get_reg S64 RDX t = x ->
   placed_at code pc (ins "mov" "q" [reg "rdx";reg "rcx"] :: rflight_store rc d) ->
   cut (S pc) = false -> cut (S (S pc)) = false ->
   (forall out v, let next := cursor f out locals cs b rest j m fuel in
-    lreachable ge lo l next -> active md entry next v -> mapped v = mapped t ->
+    local_path ge lo [d] l next -> active md entry next v -> mapped v = mapped t ->
     bytes v = write_at S64 (bytes t) (at_slot entry off) x -> local_bytes entry t v ->
     out (HSlot off) = CCap cap -> (forall e, e <> off -> out (HSlot e) = st (HSlot e)) ->
     run (cut (S (S (S pc)))) next (S (S (S pc))) v) -> run false l pc t.
 Proof.
-  intros lo pm l run Plan Ctx Reg Wide Slot Member Unique Home Lower Saved Bounds Good Body Skip GlobalAt Addr Low Here Open More Exit.
+  intros lo pm l run Plan Ctx Reg Wide Slot Member Unique Home Lower Saved Bounds Good Body Lead Skip GlobalAt Addr Low Here Open More Exit.
   destruct (placed_cons _ _ _ _ Here) as [First Tail].
   set (u := set_reg S64 RCX (get_reg S64 RDX t) t).
   assert (Move : moves a c lo l t [ins "mov" "q" [reg "rdx";reg "rcx"]] u).
@@ -82,12 +83,13 @@ Proof.
   destruct (replace_cell (after_poll st t) (HReg r) (CWord (WInt x))) as (mid & Address & Word).
   destruct (replace_cell mid (HSlot off) (CCap cap)) as (out & Root & Cell).
   set (next := cursor f out locals cs b rest j m fuel).
-  assert (Reach : lreachable ge lo l next).
-  { refine (getter_bind md ge f st t mid out locals cs b locs rest j m fuel d n _ Skip Member Unique _ _ _ GlobalAt).
+  assert (Reach : local_path ge lo [d] l next).
+  { eapply rt_trans; [exact (local_locations ge lo [d] f st locals cs b lead _ j m fuel Lead)|].
+    refine (getter_bind md ge f st t mid out locals cs b locs rest j m fuel d n _ Skip Member Unique _ _ _ GlobalAt).
     - now rewrite <- Home in Address.
     - now rewrite <- Lower in Root.
     - fold lo pm. unfold read_temp. now rewrite Home,Lower,Cell,Root,Word by discriminate. }
-  exists next. split; [exact Reach|]. apply Exit; [exact Reach| |reflexivity|now rewrite Y| |exact Cell|].
+  exists next. split; [exact (local_run _ _ _ _ _ Reach)|]. apply Exit; [exact Reach| |reflexivity|now rewrite Y| |exact Cell|].
   - exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
     refine (spill pm rc entry mid _ out off _ (register_write pm rc entry _ u mid r _ Current Address _ Saved)
       Root _ (slot_range _ _ _ _ Good) (slot_align _ _ _ _ Good) (slot_clear _ _ _ _ Good)).

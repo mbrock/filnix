@@ -19,6 +19,7 @@ From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCoun
 From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained.
 From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress.
+From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require LocatedRestrictions LocatedReuse.
 Import ListNotations.
@@ -272,13 +273,13 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectUnsigned.fam_unsigned x || SelectRestore.fam_restore x || SelectFence.fam_fence x ||
   SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
-  SelectPollStep.accepts x || fam_call md x || fam_silent x.
+  SelectPollStep.accepts x || fam_call md x || SelectGetterForm.fam_get md x || fam_silent x.
 
 (** ## Entering the first block
 
-    The processor skips the label at the start of the first block.
-    We let the IR enter that block when the processor saves the last
-    word of the frame. *)
+    Where does the function start doing useful work? The assembly
+    first sets up space on the stack. We count the last save as
+    entry into the first block because its label does no work. *)
 Local Open Scope Z_scope.
 
 Lemma through_label {rt code} (a : addresses rt code) c ge lo (post : lconfig -> machine -> Prop)
@@ -358,8 +359,13 @@ Proof.
       destruct inst; try exact (fun _ => I).
       match goal with o : Syntax.op |- _ => destruct o end; try exact (fun _ => I).
       match goal with k : class |- _ => destruct k end; try discriminate; destruct args as [|arg [|]]; discriminate.
-    + intro H. change (fam_call md (Item i f pl rc (Instruction n eb off (EPlain idx (PAbi acts)))) || false = true) in H.
-      revert H. rewrite orb_false_r. unfold fam_call. cbn [action fn].
+    + intro H. set (x := Item i f pl rc (Instruction n eb off (EPlain idx (PAbi acts)))).
+      change (fam_call md x || SelectGetterForm.fam_get md x || false = true) in H.
+      rewrite orb_false_r,orb_true_iff in H. destruct H as [H|H].
+      2: { destruct (SelectGetterForm.getter_shape md x H) as (ord & block & k & j & name & d & Act & _).
+           cbn [x action] in Act. injection Act as _ _ _ _ ->. split; [intros; discriminate|].
+           intros target res args [Bad|[Bad|[]]]; discriminate. }
+      revert H. unfold x,fam_call. cbn [action fn].
       destruct (decode_scalar _) as [[[[[[j d] name] sig] src] half]|] eqn:D; [|discriminate].
       destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _); [|discriminate].
       destruct (nm_find _ _); [|discriminate]. rewrite !andb_true_iff.
@@ -2016,6 +2022,8 @@ Proof.
     + exact (SelectStore.store_run w md os a ge hs Reuse Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run Honest x c l pc u H Site Cut Machine Inv).
+    + exact (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env
+        (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
 Qed.
 End Simulation.
 
@@ -2058,6 +2066,14 @@ Proof. vm_compute. reflexivity. Qed.
 
 Example loop_covered : all_in_family family SelectSegmentsExample.program = true.
 Proof. vm_compute. reflexivity. Qed.
+
+Example getter_covered : validated SelectDriverExample.Getter.program /\ covered family SelectDriverExample.Getter.program.
+Proof.
+  split; [vm_compute; reflexivity|]. split.
+  - intros g [Bad|[E|[]]]; [discriminate|]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity].
+    intros g p r bs b i [Bad|[E|[]]]; [discriminate|]. injection E as <-. intros _ _ _ [<-|[]] [<-|[]]. exact I.
+Qed.
 
 Import IRNotation.
 Example private_stack_entry : let file := [IFunc ir_fn{ "local" "third"(P %"a", P %"b", P %"c") -> (RClass P) {

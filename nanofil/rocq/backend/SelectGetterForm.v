@@ -1,0 +1,104 @@
+(** A [[getter]] can run while the compiler prepares a call, or it
+    can supply the entire result of a copy. Only the second case
+    lets us advance to the next instruction after saving the pair. *)
+
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
+  Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64AuditEffect Amd64Guarded
+  Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
+  SelectLayout SelectWindows Emit Amd64Survives SelectLoadForm SelectCold SelectGetter Amd64GetterLayout
+  Amd64StaticUsesLines Amd64Labels Amd64Compiled Amd64ProcedureLoop.
+From Backend Require SelectPollFrame.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Definition destination x d :=
+  let rc := context x in
+  match nm_find d (rc_reg rc), slot (rc_cx rc) (KLower (KTmp d)) with
+  | Some _, Some _ => negb (temp_is_w rc d) && temp x d P && kept x d &&
+      SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc
+  | _, _ => false end.
+
+Definition copy_at b eb off d n :=
+  match nth_error (filter unlocated (b_insts b)) (preceding (firstn off (eb_insts eb))) with
+  | Some (Let x P Copy [Global y]) => name_eqb x d && name_eqb y n
+  | _ => false end.
+
+Definition fam_get md x := getter_family md x && match action x with
+  | Instruction ord eb off (EPlain _ (PAbi [AOrigin; AGetter (GetLocal n) d])) =>
+      destination x d && match nth_error (fn_blocks (fn x)) ord with
+      | Some b => copy_at b eb off d n
+      | None => false end
+  | _ => false end.
+
+Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d,
+  action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) /\
+  getter_ok md n = true /\ destination x d = true /\
+  forall b, nth_error (fn_blocks (fn x)) ord = Some b -> copy_at b eb off d n = true.
+Proof.
+  unfold fam_get,getter_family. rewrite andb_true_iff. intros [H T].
+  repeat match type of H with (match ?v with _ => _ end) = _ => destruct v; try discriminate end.
+  apply andb_true_iff in T as [Dest Source]. do 6 eexists. split; [reflexivity|]. split; [exact H|].
+  split; [exact Dest|]. intros b At. now rewrite At in Source.
+Qed.
+
+(** The call returns inside the copy. Its target lies in a data
+    definition, so it cannot also be a function entry. *)
+Lemma getter_window os md x ord eb off idx n d r dest :
+  force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) ->
+  getter_ok md n = true -> let rc := context x in
+  nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
+  SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc = true ->
+  emitted x = rgetter_call rc (sym (getter_symbol (name_text n))) d /\
+  List.length (emitted x) = 6%nat /\ resumes os md x = [].
+Proof.
+  intros Built Labels Act Test rc Reg Wide Slot Check.
+  destruct (checked_getter _ _ Test) as (lk & align & data & link & flags & Member & Flags & _).
+  destruct (In_nth_error _ _ Member) as [i At].
+  destruct (getter_position _ _ _ _ _ _ _ _ _ Built Labels At Flags) as (dst & Label & _ & _ & Inside & _).
+  assert (NotEntry : entry_at os md dst = false).
+  { destruct (entry_at os md dst) eqn:E; [|reflexivity]. apply existsb_exists in E as (y & Y & Eq).
+    destruct (action y); try discriminate; apply Nat.eqb_eq in Eq; subst dst;
+      pose proof (cut_member os md y _ Y (or_introl eq_refl)); rewrite Inside in H by lia; discriminate. }
+  assert (Lines : emitted x = rgetter_call rc (sym (getter_symbol (name_text n))) d).
+  { unfold emitted. rewrite Act. cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
+  split; [exact Lines|]. unfold SelectPollFrame.check in Check. rewrite !andb_true_iff in Check.
+  destruct Check as [[[_ Thread] _] _]. destruct (slot (rc_cx rc) KThread) eqn:T; [|discriminate].
+  unfold resumes. rewrite Lines. unfold rgetter_call,rflight_store,rstore_key,slot_load,slot_store,with_slot.
+  rewrite Reg,Wide,Slot,T. split; [reflexivity|].
+  change (label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst) in Label.
+  assert (Call : plan_call os md (ins0 "call" [sym (getter_symbol (name_text n))]) = false).
+  { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
+    now rewrite Label. }
+  cbn [app numbered]. rewrite Call. reflexivity.
+Qed.
+
+Lemma copy_source pl b eb pre g post off idx n d :
+  aligned pl b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
+  chosen g = [EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])] -> copy_at b eb off d n = true ->
+  exists lead trail, source g = lead ++ Let d P Copy [Global n] :: trail /\
+    prepared_insts lead = [] /\ prepared_insts trail = [].
+Proof.
+  intros (_ & _ & Body & _ & _ & _ & Groups) Prefix One All.
+  apply Forall_app in Groups as [Earlier Groups]. apply Forall_cons_iff in Groups as [Pick _].
+  assert (Len : List.length (filter unlocated (source g)) = 1%nat).
+  { unfold interval in Pick. rewrite One in Pick. inversion Pick as [|xs y rest ys C Tail Eq]; subst.
+    inversion Tail; subst. rewrite app_nil_r in Eq. rewrite source_length,<- Eq,(selected_length _ _ C). reflexivity. }
+  unfold copy_at in All. rewrite <- Prefix,(preceding_length _ Earlier),Body,flat_map_app,<- app_assoc,filter_app,
+    nth_error_app2,Nat.sub_diag in All by lia. cbn [flat_map] in All. rewrite <- app_assoc,filter_app in All.
+  destruct (split_locations (source g)) as (lead & rest & Eq & Empty & Head).
+  rewrite Eq,filter_app in All,Len. assert (Skip : filter unlocated lead = []).
+  { apply length_zero_iff_nil. now rewrite source_length,Empty. }
+  rewrite Skip in All,Len. destruct rest as [|i trail]; [discriminate|].
+  assert (U : unlocated i = true) by (destruct i; try contradiction; reflexivity).
+  cbn [filter] in All,Len. rewrite U in All,Len. cbn [app nth_error] in All.
+  assert (Last : prepared_insts trail = []).
+  { apply length_zero_iff_nil. rewrite <- source_length. now injection Len. }
+  exists lead,trail. split; [|now split]. rewrite Eq.
+  repeat match type of All with (match ?v with _ => _ end) = _ => destruct v; try discriminate end.
+  apply andb_true_iff in All as [A B]. apply name_eqb_true in A,B. now subst.
+Qed.
