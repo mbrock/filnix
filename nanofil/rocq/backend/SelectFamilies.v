@@ -29,6 +29,7 @@ From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
 From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
+From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun.
 From Backend Require SelectLaneReturn.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
 From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
@@ -138,6 +139,9 @@ Definition fam_entry x := match action x with
   | Entry | PrivateEntry => entry_ok (fn x) (lowered x) (context x)
   | _ => false end.
 
+Definition fam_body x := match action x with
+  | Entry | PrivateEntry => SelectBodyEntry.body_ok (fn x) (lowered x) (context x)
+  | _ => false end.
 Definition placement_of x := allocated_placement (fn x) (lowered x) (context x).
 Definition has_temp x n k := existsb (fun nk => name_eqb n (fst nk) && class_eqb k (snd nk)) (pm_temps (placement_of x)).
 
@@ -365,7 +369,7 @@ Qed.
 
 (** A call through the public thunk must use its numeric signature.
     We check the actual thunk in the file, including its return jump. *)
-Definition thunk_family (builtin : bool) md x := match action x with
+Definition thunk_family (builtin variadic : bool) md x := match action x with
   | Instruction ord eb off op =>
     match decode_named (unmark op),nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
     | Some (_,d,TEntry name (SigNumber sig),args),Some b,[] =>
@@ -373,16 +377,21 @@ Definition thunk_family (builtin : bool) md x := match action x with
       (if builtin then match d,args with
        | General (SelectResult.Plain None),[Arg P src] => name_eqb name free_name && SelectFree.argument src
        | _,_ => false end else negb (is_free_name name)) &&
-      rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d && forallb (mixed_argument x) args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d &&
+      forallb (if variadic then argument_ok x else mixed_argument x) args &&
       source_ok (SelectDirect.call_suffix b eb off) result name args && SelectImportPacket.import_room args &&
-      match Abi.call_signature result args,force_pieces (module_code_allocated md) with
+      if variadic then match d with
+        | General dest => SelectNamedTarget.accepts md name sig args rc dest
+        | Lane _ _ => false end
+      else match Abi.call_signature result args,force_pieces (module_code_allocated md) with
       | Some actual,Some os => (sig =? actual) && SelectOutsideForm.thunk_spans os md name sig args
       | _,_ => false end
     | _,_,_ => false end
   | _ => false end.
 
-Definition fam_outside := thunk_family false.
-Definition fam_free := thunk_family true.
+Definition fam_outside := thunk_family false false.
+Definition fam_free := thunk_family true false.
+Definition fam_variadic := thunk_family false true.
 
 Definition fast_at md x (choose : name -> Z -> option name) := match action x with
   | Instruction ord eb off op =>
@@ -404,7 +413,7 @@ Definition fast_at md x (choose : name -> Z -> option name) := match action x wi
 Definition fam_fast md x := fast_at md x (fun p _ => SelectFastSource.copied_function (fn x) p).
 Definition fam_dynamic := SelectDynamicForm.admits destination_ok packet_ok pointer_source placement_of.
 
-Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
+Definition family (md : Syntax.module) x := fam_entry x || fam_body x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
   fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_goto_phi x ||
   SelectCompare.fam_compare x || SelectPredicate.fam_predicate x || SelectExtend.fam_extend x || SelectWiden.fam_widen x ||
   SelectArith.fam_add x || SelectALU.fam_alu x ||
@@ -417,7 +426,7 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectCasForm.fam_cas x ||
   SelectTouch.fam_touch x || SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
   SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectForwardForm.fam_forward x ||
-  SelectPollStep.accepts x || fam_call md x || fam_outside md x || fam_free md x || fam_fast md x || fam_dynamic md x ||
+  SelectPollStep.accepts x || fam_call md x || fam_outside md x || fam_free md x || fam_variadic md x || fam_fast md x || fam_dynamic md x ||
   SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x ||
   SelectCursorForm.fam_snapshot x || SelectCursorForm.fam_consume x || fam_silent x.
 
@@ -488,11 +497,19 @@ Proof.
   unfold window. rewrite Empty,Nat.sub_diag. exact Range.
 Qed.
 
-Lemma checked_entry i f pl rc act : family md (Item i f pl rc act) = true ->
-  (act = Entry \/ act = PrivateEntry) -> entry_ok f pl rc = true.
+Lemma entry_forms i f pl rc act : family md (Item i f pl rc act) = true ->
+  (act = Entry \/ act = PrivateEntry) -> entry_ok f pl rc = true \/ SelectBodyEntry.body_ok f pl rc = true.
 Proof.
   intros H [->| ->]; unfold family in H;
-    repeat (apply orb_true_iff in H; destruct H as [H|H]; [|discriminate]); exact H.
+    repeat (apply orb_true_iff in H; destruct H as [H|H]; [|discriminate]);
+    now apply orb_true_iff in H.
+Qed.
+
+Lemma checked_entry i f pl rc act : family md (Item i f pl rc act) = true ->
+  (act = Entry \/ act = PrivateEntry) -> variadic_func f = false -> entry_ok f pl rc = true.
+Proof.
+  intros H Kind Fixed. destruct (entry_forms _ _ _ _ _ H Kind) as [Ok|Body]; [exact Ok|].
+  destruct (SelectBodyEntry.body_spec _ _ _ Body) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Var & _). congruence.
 Qed.
 
 
@@ -515,7 +532,7 @@ Proof.
   set (f := call_function c) in *.
   assert (X : In (Item i f pl rc Entry) (items md)).
   { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
-  pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All X) (or_introl eq_refl)) as Ok.
+  pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All X) (or_introl eq_refl) Fixed) as Ok.
   destruct (emitted_listing _ _ _ _ Built Index Plain) as (p & r & Lower & Ctx & List).
   rewrite P in Lower. injection Lower as <-. rewrite R in Ctx. injection Ctx as <-.
   exists i,pl,rc,world. split; [exact Machine|]. split.
@@ -917,6 +934,113 @@ Proof.
   unfold sources,checked. destruct cs; [now repeat split|].
   rewrite Var,(SelectRetained.fixed_body_params _ Var). split; [reflexivity|]. split; [reflexivity|].
   split; [exact Args|]. rewrite (Direct ltac:(discriminate)). auto.
+Qed.
+Theorem body_run : SelectRuntime.honest w rt -> run_family w md os a ge hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_body.
+Proof.
+  intros Honest [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
+  assert (Kind : act = Entry \/ act = PrivateEntry) by (destruct act; try discriminate; auto).
+  assert (Check : SelectBodyEntry.body_ok f pl rc = true) by (destruct Kind as [-> | ->]; exact Ok).
+  destruct (item_facts _ _ X) as (Index & Plain & P & R & MemberItem).
+  cbn [index fn lowered context] in Fn,List,Index,Plain,P,R,MemberItem.
+  assert (PublicItem : In (Item i f pl rc Entry) (items md)).
+  { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
+  assert (Start : pc = start os (Item i f pl rc act) /\ exists n, lf_at (lc_frame l) = Enter n None).
+  { destruct Kind as [-> | ->]; destruct (lf_at _) as [|name [pred|]|]; try contradiction;
+      split; [exact (proj1 Match)|eauto|exact (proj1 Match)|eauto]. }
+  destruct Start as [Start [name Entered]].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program StateLocals].
+  destruct (SelectBodyEntry.body_spec _ _ _ Check) as (b & bs & im & rs & Blocks & Phis & Empty & Ret & Image & Shim & Var & Pos & Fits & Words & Free & Saved & OriginTest & Slots & Params & Stable).
+  destruct Phase as [inner fr st cs fuel pc v0 Fr Load Seed Incoming Before|l pc u (_ & _ & _ & Block) State _|l pc u r d Resume _ _|inner g first st cs fuel pc v0 Promotion].
+  { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) as [|h tl]; [discriminate|].
+    injection Fr as <-. change (call_function inner = f) in Fn. rewrite Fn,Var in Entered. discriminate. }
+  { now elim (Block name None Entered). }
+  { subst pc. now elim (fresh_cut _ X). }
+  change (g = f) in Fn. subst g. subst pc.
+  destruct Promotion as (F & _ & Nonempty & Negative & [tail First] & _ & Typed & Load & Packet & Borrow & [ls [Chain Callers]] & Links & Cont & Room & Align & Inputs & other & actual & Other & _ & Same & Extent & Img & Store & Before).
+  rewrite Blocks in First. injection First as <- <-.
+  assert (Eq : Item i f pl rc act = other).
+  { pose proof (entry_nonempty (Item i f pl rc act) Kind).
+    assert (K : action other = Entry \/ action other = PrivateEntry) by (destruct Before as [[E _]|[E _]]; auto).
+    pose proof (entry_nonempty other K). destruct (file_apart os md _ _ Built X Other) as [Eq|[A|A]];
+      unfold finish in *; assumption || lia. }
+  subst other. cbn [action fn lowered context] in Before,Img,Extent.
+  rewrite Image in Img. injection Img as <-.
+  pose proof (SelectRuntime.ready_at _ _ _ Ready) as FileReady.
+  assert (Backed : backed c (call_machine inner)).
+  { destruct Before as [[_ ->]|[_ [r [_ Before]]]]; [exact Map|].
+    intros p H. rewrite <- (proj1 (proj2 (proj1 Before))). now apply Map. }
+  assert (Stack : entry_inputs (call_function inner) (call_machine inner)).
+  { eapply SelectLocal.borrowed_inputs; [exact FileReady|exact (SelectRuntime.initial_cc _ _ _ Ready)|exact Chain|exact Backed|exact Borrow|now rewrite F]. }
+  destruct (SelectBodyEntry.nested_pc _ _ _ _ _ _ _ _ _ Cont Nonempty) as [resume Target].
+  assert (BodyEntry : act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) \/
+    (act = Entry /\ has_private_entry (entry_plan f pl) = true)).
+  { destruct (has_private_entry (entry_plan f pl)) eqn:H; destruct Kind as [-> | ->]; auto.
+    unfold function_items in MemberItem. cbn zeta in MemberItem. rewrite H in MemberItem.
+    destruct MemberItem as [Bad|Rest]; [discriminate|]. apply numbered_in in Rest as (n & eb & _ & Rest).
+    apply in_app_iff in Rest as [Lab|More].
+    - destruct (targeted _ _); [destruct Lab as [Bad|[]]; discriminate|contradiction].
+    - apply in_app_iff in More as [Ops|[Bad|[]]]; [|discriminate].
+      apply numbered_in in Ops as (k & op & _ & [Bad|[]]). discriminate. }
+  destruct BodyEntry as [BodyEntry|[-> Private]].
+  2: { destruct Before as [[_ ->]|[Bad _]]; [|discriminate].
+       set (x := Item i f pl rc Entry) in *.
+       set (y := Item i f pl rc PrivateEntry).
+       assert (Y : In y (items md)).
+       { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. right. apply in_or_app. left. rewrite Private. now left. }
+       assert (Code : emitted x = shim f pl rc) by (cbn [x emitted action fn lowered context]; now rewrite Private).
+       assert (Next : (start os x + List.length (shim f pl rc))%nat = start os y).
+       { cbn [x y start index fn lowered context action]. rewrite !length_app. lia. }
+       assert (Here : placed_at (output_lines os) (start os x) (shim f pl rc)).
+       { destruct List as [tail File]. unfold head in File. change (allocated_head f pl rc) with
+           (symbol_lines (entry_plan f pl) (rc_cx rc) ++ shim f pl rc ++ rentry_lines rc (entry_plan f pl)) in File.
+         rewrite File, <- !app_assoc,app_assoc. apply placed_in_piece. }
+       assert (No : resumes os md x = []) by (unfold resumes; rewrite Code; exact (shim_no_calls _ _ _ _ Shim _ _ _)).
+       pose proof Shim as S0. rewrite <- F in S0 at 1.
+       set (l := entry_state f st b cs (call_memory inner) fuel) in *.
+       pose proof (shim_correct (result:=SelectFileExit.file_result OutsideStep w ge) rt inner a ge lo l _ Original rs (start os x) (call_machine inner)
+         Stack ltac:(repeat split; reflexivity) S0) as Local.
+       pose proof (SelectCall.nested_fragment (SelectFileExit.local_result OutsideStep w ge) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Chain Borrow Target Local) as Steps.
+       pose proof (placed_segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs c ge lo (cuts os md) (rep os md rel)
+         (fun dst next v => dst = None /\ next = l /\ before_setup rt inner rs v) (start os y) l) as Bridge.
+       assert (Exit : forall dst last v j, lreachable ge lo l last -> dst = None /\ last = l /\ before_setup rt inner rs v ->
+         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ rep os md rel c last j v).
+       { intros dst last v j _ [-> [-> Setup]] Dst. change (j = start os y) in Dst. subst j. split.
+         { apply existsb_exists. exists y. split; [assumption|]. cbn [existsb]. now rewrite Nat.eqb_refl. }
+         split.
+         + exists y. split; [exact Y|]. split; [reflexivity|]. split; [exact List|]. split; [reflexivity|now exists b,bs].
+         + constructor; try assumption.
+           * intros p H. rewrite (proj1 (proj2 (proj1 Setup))). now apply Backed.
+           * apply promoted with (inner:=inner). unfold promoted_entry. cbn zeta.
+             split; [exact F|]. split; [exact Var|]. split; [assumption|]. split; [assumption|]. split; [eauto|].
+             split; [exact Empty|]. split; [exact Typed|]. split; [exact Load|]. split; [exact Packet|].
+             split; [exact Borrow|]. split; [now exists ls|]. split; [exact Links|]. split; [exact Cont|].
+             split; [exact Room|]. split; [exact Align|]. split; [exact Inputs|].
+             exists y,im. split; [exact Y|]. split; [reflexivity|]. split; [reflexivity|].
+             split; [exact Extent|]. split; [exact Image|]. split; [exact Store|]. right. split; [reflexivity|now exists rs].
+           * pose proof Setup as [(Bytes & M & _ & BP & _) _]. eapply register_roots; try eassumption.
+             intros label _. right. unfold l,entry_state. cbn [lc_frame lc_mem]. rewrite Empty.
+             intros K ro. exact (SelectBodyShim.preserve _ _ _ _ _ _ _ _ _ _ _ _ Var Setup Stable). }
+       specialize (Bridge Exit _ _ _ _ (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
+       pose proof (entry_nonempty x (or_introl eq_refl)) as NE. rewrite Code in NE.
+       destruct (shim f pl rc); [inversion NE|exact Bridge]. }
+  assert (Setup : before_setup rt inner rs v0).
+  { destruct Before as [[-> ->]|[_ [r [Eq Before]]]].
+    - destruct (has_private_entry _) eqn:E; [discriminate|]. unfold shim in Shim. rewrite E in Shim.
+      injection Shim as <-. repeat split; reflexivity.
+    - rewrite Shim in Eq. now injection Eq as <-. }
+  set (world := World (call_machine inner) (call_memory inner) (fun _ => false) (fun _ => CNone)).
+  destruct (SelectLocal.nested_placement _ _ _ _ _ world rc FileReady Chain eq_refl Backed Pos Extent Room Align)
+    as (Size & Space & Top & Thread & Mapping & Place).
+  unfold body_image in Image. rewrite Shim in Image.
+  assert (Pm : lo_place lo f = allocated_placement f pl rc).
+  { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite P,R. }
+  fold lo in Store. rewrite Pm in Store.
+  refine (setup_run c inner i f pl rc act b bs st cs fuel v0 (private_body f) rs im world [] ls (SelectRetained.body_sources f)
+    (CallBounds (depth rc + 24) (incoming_registers pl)) Honest X List BodyEntry Inv Blocks Phis _ Ret Pos Fits Words Free F Setup Image Saved OriginTest Slots Params
+    Store Load _ Negative (or_intror (conj Borrow (ex_intro _ resume Target))) Chain Callers Links Cont Align eq_refl Stack Size Space Top Thread Mapping Place).
+  - unfold no_local_objects. now rewrite Empty.
+  - destruct cs; [contradiction|]. rewrite Var. split; [reflexivity|]. split; [reflexivity|]. split; [exact Packet|].
+    unfold entry_state. cbn [lc_frame]. rewrite Empty. intros K ro. eapply SelectBodyShim.recover; eassumption.
 Qed.
 
 Lemma exit_spec x : fam_return x = true -> exists n eb p, action x = Terminator n eb /\
@@ -2509,9 +2633,9 @@ Proof.
   exists e. split; [exact (proj2 (spill_at _ _ _ Home))|reflexivity].
 Qed.
 
-Theorem outside_run table builtin : SelectRuntime.honest w rt -> forall x c l pc u,
+Theorem thunk_run table builtin variadic : SelectRuntime.honest w rt -> forall x c l pc u,
   SelectImport.open_links OutsideStep w table rt _ a md ge c ->
-  thunk_family builtin md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
+  thunk_family builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
   inv w md os a ge c l pc u -> segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs ge lo
     (cuts os md) (rep os md (inv w md os a ge)) c false l pc u.
 Proof.
@@ -2523,9 +2647,6 @@ Proof.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
   set (rc := context x) in *. set (res := binding_of rc d) in *.
-  destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
-  destruct Check as [Eq Thunk]. subst actual.
-  destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (Getter & entry & exit & Target & NoEntry & Out & Setup & Fast & End).
   set (target := SelectOutsideForm.target name sig) in *.
   set (invoke := SelectCall.direct_lines rc false (Abi.fast_args args) target).
   assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (channels_of d)).
@@ -2556,13 +2677,56 @@ Proof.
   set (call := Call res (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  destruct (packet_at_call x c s st cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
+  assert (Input' : forallb (if negb variadic then mixed_argument x else argument_ok x) args = true) by (now destruct variadic).
+  destruct (packet_at_call x c s st cs b lead call rest m fuel u args (negb variadic) X Ready State AtCall Input' (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
   assert (InBlock : In b (fn_blocks (fn x))) by now apply nth_error_In in B.
   assert (SourceAt : b_insts b = (flat_map source pre ++ lead) ++ call::rest).
   { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc. cbn [app]. now rewrite Rest. }
   assert (InCall : In call (b_insts b)) by (rewrite SourceAt; apply in_or_app; right; now left).
+  unfold invoke in Code. clear invoke. rewrite SelectMixedCaller.invoke_lines,<- app_assoc in Code.
+  set (invoke := SelectMixedCaller.invoke rc (Abi.fast_args args) target) in *.
+  destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
+  pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
+  rewrite Rest in Real.
+  assert (Older : SelectSuspended.call_suffix (mkLFrame (fn x) st [] None (Exec (b_label b) rest (b_jump b)))).
+  { exists b,(flat_map source pre ++ lead),call,rest. split; [exact InBlock|]. split; [exact SourceAt|now split]. }
+  assert (Pm : lo_place lo (fn x) = placement_of x).
+  { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
+  pose proof (import_destination_spec _ _ Dest) as Home. rewrite <- Pm in Home.
+  destruct variadic.
+  { destruct d as [d|p dst]; [|discriminate].
+    destruct (SelectNamedTarget.accepted _ _ _ _ _ _ _ Built Check) as
+      (g & pl & ctx & need & ws & out & Find & Var & Fixed & Limit & Width & Sig & Get & Sep & Params & Ret & Result & Lower & Alloc & KindOf & Obj & Enough & Budget & Thunk & Spans).
+    destruct (SelectNamedSpan.spans_spec os md a name sig args rc d g need ws out Obj Result Spans) as (entry & send & Target & _).
+    destruct (scalar_resume os md x rc false target _ (General d) q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
+    fold target in Thunk. rewrite Thunk,orb_true_r in Returns.
+    fold (SelectMixedCaller.invoke rc (Abi.fast_args args) target) invoke in Len. rewrite Len in Returns.
+    destruct (call_window os md x ord eb b pre group post off op (General d) invoke [] st [] cs (reservation (Abi.fast_args args))
+      Built X List Act B E Align Prefix Pick Real ltac:(now rewrite app_nil_r) (or_introl eq_refl)
+      ltac:(rewrite Returns; now left) ltac:(rewrite Returns; intros j' [<-|[]]; now left) Placed)
+      as (Here & Inside & Suffix & Window & Site).
+    rewrite <- Rest in Window,Site. rewrite <- Len in Inside,Suffix,Window,Site.
+    assert (Direct : SelectImport.variadic_site md name g).
+    { split; [exact Find|]. split; [exact Var|]. exists (fn x),b,res,args. auto. }
+    pose proof (proj2 (proj2 (proj2 (proj2 Link)))) as Links.
+    destruct (SelectNamedTarget.target os md a w name g pl ctx need ws out Built Unique Links Direct Get Lower Alloc KindOf)
+      as (i & body & Y & Listed & Body & Permit & Read & InCode).
+    destruct (entry_forms i g pl ctx Entry (checked _ _ _ All Y) (or_introl eq_refl)) as [Ordinary|CheckBody].
+    { destruct (entry_spec _ _ _ Ordinary) as (_ & _ & _ & _ & _ & _ & _ & _ & NonVar & _). congruence. }
+    destruct (SelectBodyEntry.body_spec _ _ _ CheckBody) as
+      (first & bs & im & rs & Blocks & _ & Empty & _ & Image & _ & _ & _ & _ & _ & _ & _ & _ & _ & Installed & _).
+    destruct (SelectNamedTarget.separate_spec _ Sep) as [Fresh Distinct].
+    assert (Found : find_fn ge name = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
+    exact (SelectNamedRun.named_run w md os a hs ge c (start os x) u (fn x) st (b_label b) lead rest (b_jump b) cs m fuel d name sig args g xs first bs
+      rc s zs (lowered x) im need ws out body (Item i g pl ctx Entry) (SelectFileExit.local_result OutsideStep w ge) Honest
+      (ex_intro _ os (conj Built (conj eq_refl Unique))) Built Unique Links Direct Get Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth
+      Objects Home Given Limit Sig Enough Budget Spans Len Here Inside Suffix Window (fun m fuel => ex_intro _ x (Site m fuel))
+      Found Params Fixed Width Blocks Empty Ret (Fresh _) Distinct Y eq_refl eq_refl Listed Image Lower Alloc Installed Obj Result Body Permit Read InCode). }
+  destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
+  destruct Check as [Eq Thunk]. subst actual.
+  destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (Getter & entry & exit & Target & NoEntry & Out & Setup & Fast & End).
   destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & NoGetter & Direct & Alias & Get & Data).
   assert (Route : SelectImportRun.dispatch md table name args d res /\ exists addr, SelectRuntime.fast_object w name = Some (sig,addr)).
   { destruct builtin.
@@ -2579,23 +2743,14 @@ Proof.
       destruct (proj2 (proj1 Link) name _ _ res args External Member InBlock InCall) as (binding & actual & addr & Row & Signature & Object & Ret & Params & _).
       rewrite Sig in Signature. injection Signature as <-. split; [left; now exists binding|now exists addr]. }
   destruct Route as [Route [addr Object]].
-  unfold invoke in Code. clear invoke. rewrite SelectMixedCaller.invoke_lines,<- app_assoc in Code.
-  set (invoke := SelectMixedCaller.invoke rc (Abi.fast_args args) target) in *.
-  destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
   destruct (scalar_resume os md x rc false target _ d q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
-  rewrite NoEntry in Returns. fold (SelectMixedCaller.invoke rc (Abi.fast_args args) target) invoke in Len.
-  pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
+  fold target in NoEntry. rewrite NoEntry in Returns. fold (SelectMixedCaller.invoke rc (Abi.fast_args args) target) invoke in Len.
   rewrite Code in Placed. destruct (SelectRoutes.placed_split _ _ _ _ Placed) as [Here Moves].
   pose proof (straight _ _ X Code Returns) as Quiet. rewrite length_app in Quiet.
-  rewrite Rest in Real. destruct (call_successor os md x ord eb b pre group post off op X List Act B E Align Prefix Pick Real) as [Done Next].
+  destruct (call_successor os md x ord eb b pre group post off op X List Act B E Align Prefix Pick Real) as [Done Next].
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
-  assert (Older : SelectSuspended.call_suffix (mkLFrame (fn x) st [] None (Exec (b_label b) rest (b_jump b)))).
-  { exists b,(flat_map source pre ++ lead),call,rest. split; [exact InBlock|]. split; [exact SourceAt|now split]. }
-  assert (Pm : lo_place lo (fn x) = placement_of x).
-  { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
-  pose proof (import_destination_spec _ _ Dest) as Home. rewrite <- Pm in Home.
   refine (SelectImportRun.import_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge) s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel
-    (lowered x) rc d name sig args xs zs addr entry exit Honest Link Inv State Neg Skip Member Older Plan Ctx Linked Depth Objects Home Room Given
+    (lowered x) rc d name sig args xs zs addr entry exit Honest Link Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Objects Home Room Given
     Route Sig Object NoGetter Target Setup Fast Out End Len Here _ _ _ _).
   - intros; apply Quiet; lia.
   - rewrite Len. split; [exact Moves|]. intros j J. apply Quiet. unfold SelectImportPacket.import_pop in J.
@@ -2676,7 +2831,7 @@ Proof.
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
   rewrite <- Pm in Home.
-  pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All Y) ltac:(destruct (has_private_entry _); auto)) as Ok.
+  pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All Y) ltac:(destruct (has_private_entry _); auto) NonVar) as Ok.
   destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & _ & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & TargetSlots & Inputs).
   assert (Floor : limit (call_machine c) <= stack u).
   { rewrite <- (proj2 (bounds_at _ _ _ _ _ _ _ _ State)).
@@ -2935,7 +3090,7 @@ Theorem fast_run : environment_of md rt ge -> SelectRuntime.honest w rt -> run_f
 Proof.
   intros Environment' Honest x c l pc u Ok. unfold fam_fast in Ok.
   refine (fast_at_run _ _ _ _ _ _ Environment' Honest _ _ Ok).
-  - intros i g pl ctx Y _. exact (checked_entry _ _ _ _ _ (checked _ _ _ All Y) (or_introl eq_refl)).
+  - intros i g pl ctx Y. exact (checked_entry _ _ _ _ _ (checked _ _ _ All Y) (or_introl eq_refl)).
   - intros p sig n Copy. now left.
 Qed.
 
@@ -3042,7 +3197,7 @@ Proof.
     - intros j J. rewrite length_app in J. fold rc in J. apply Inside. lia. }
   rename lw into base.
   assert (Entries : forall i g pl ctx, In (Item i g pl ctx Entry) (items md) -> variadic_func g = false -> entry_ok g pl ctx = true).
-  { intros i g pl ctx Y _. exact (checked_entry _ _ _ _ _ (checked _ _ _ All Y) (or_introl eq_refl)). }
+  { intros i g pl ctx Y. exact (checked_entry _ _ _ _ _ (checked _ _ _ All Y) (or_introl eq_refl)). }
   assert (Remaining : ((tag <> sig /\ exists g need ws res, find_direct n md = Some (Semantics.Defined g) /\
     Abi.public_object g = Some (FastAndGeneric tag need ws res)) \/
     (exists binding adapter, SelectImport.indirect_row w md a ge n base binding tag adapter /\ SelectImport.promise OutsideStep w md a ge n base binding tag adapter)) \/
@@ -3250,6 +3405,7 @@ Proof.
     pose proof (checked family md x All (proj1 Site)) as H. unfold family in H. rewrite Active,Return,Dynamic,!orb_false_r,!orb_true_iff in H.
     repeat match type of H with _ \/ _ => destruct H as [H|H] end.
     + exact (entry_run Honest x c l pc u H Site Cut Machine Inv).
+    + exact (body_run Honest x c l pc u H Site Cut Machine Inv).
     + exact (flight_run Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectAdjust.run_adjust w md os a ge hs Valid Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (copy_run Origins x c l pc u H Site Cut Machine Inv).
@@ -3296,8 +3452,9 @@ Proof.
     + exact (SelectForward.forward_run w md os a ge hs Valid Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run Honest x c l pc u H Site Cut Machine Inv).
-    + exact (outside_run table false Honest x c l pc u Link H Site Cut Machine Inv).
-    + exact (outside_run table true Honest x c l pc u Link H Site Cut Machine Inv).
+    + exact (thunk_run table false false Honest x c l pc u Link H Site Cut Machine Inv).
+    + exact (thunk_run table true false Honest x c l pc u Link H Site Cut Machine Inv).
+    + exact (thunk_run table false true Honest x c l pc u Link H Site Cut Machine Inv).
     + exact (fast_run Env Honest x c l pc u H Site Cut Machine Inv).
     + exact (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env
         (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
@@ -3321,8 +3478,9 @@ Proof.
   rewrite Plan in All. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
   assert (X : In (Item i f pl rc Entry) (items md)).
   { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
-  destruct (entry_spec _ _ _ (checked_entry md _ _ _ _ _ (checked _ _ _ Whole X) (or_introl eq_refl)))
-    as (b & bs & im & _ & _ & _ & Reg & _). exact Reg.
+  destruct (entry_forms md _ _ _ _ _ (checked _ _ _ Whole X) (or_introl eq_refl)) as [Fixed|Body].
+  - destruct (entry_spec _ _ _ Fixed) as (b & bs & im & _ & _ & _ & Reg & _). exact Reg.
+  - destruct (SelectBodyEntry.body_spec _ _ _ Body) as (_ & _ & _ & _ & _ & _ & _ & Reg & _). exact Reg.
 Qed.
 
 

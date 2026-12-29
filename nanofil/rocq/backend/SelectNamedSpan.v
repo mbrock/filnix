@@ -1,0 +1,66 @@
+(** A local variadic call skips the fast branch of the thunk. We
+    check the instructions up to the branch, the generic packet
+    transfer and the two stretches of code that return to the caller. *)
+
+From Stdlib Require Import List String Bool ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Machine Amd64File
+  Amd64ProcedureLoop Amd64LoopGuard Amd64AuditCompiler Gimso SelectRep SelectReturn SelectDriver
+  SelectAdapterFrame SelectOutsideForm SelectImportSegment SelectImportPacket SelectSnapshotLines.
+From Backend Require SelectNamedSend SelectStubPrefix SelectResult SelectThunkExit EmitThunk.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+
+Definition prefix n sig args := let p := prefix_name n sig in
+  SelectStubPrefix.prefix (Abi.fast_args args) (import_alloc args) n (p ++ ".fail") sig (p ++ ".generic").
+
+Definition returning n sig r res srcs := let p := prefix_name n sig in
+  [ins "test" "b" [imm 1; reg "al"]] ++ EmitThunk.thunk_generic_return Registers (ar_channel res)
+    (fst (Abi.generic_result r)) srcs (out n sig) (p ++ ".retok") (p ++ ".exc").
+
+Definition spans os md n sig args rc d res := let code := output_lines os in
+  match label_pc code (target n sig),label_pc code (prefix_name n sig ++ ".generic"),
+        label_pc code (out n sig),channel_offsets (ar_copies res) with
+  | Some entry,Some send,Some exit,Some srcs =>
+    let lines := SelectNamedSend.lines args in
+    let tail := returning n sig (SelectResult.result_binding rc d) res srcs in
+    span os md entry (prefix n sig args) && span os md send (lines ++ tail) &&
+    span os md exit SelectThunkExit.epilogue
+  | _,_,_,_ => false end.
+
+Local Open Scope nat_scope.
+Lemma spans_spec os md {rt} (a : addresses rt (output_lines os)) n sig args rc d g need ws res :
+  let code := output_lines os in let lines := SelectNamedSend.lines args in
+  let name := impl_symbol 0 (name_text n) in
+  Abi.public_object g = Some (GenericOnly need ws res) ->
+  In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] -> spans os md n sig args rc d res = true ->
+  exists entry send, let last := send + List.length lines in
+    label_pc code (target n sig) = Some entry /\ straight md os entry (prefix n sig args) /\
+    label_pc code (prefix_name n sig ++ ".generic") = Some send /\ straight md os send lines /\
+    last < List.length code /\
+    forall mid t drop resume, caller_pc mid = address_of a last -> caller_pc t = address_of a resume ->
+      resume < List.length code -> straight md os resume (finish name res drop) ->
+      thunk_window md os a rc d g mid t drop.
+Proof.
+  intros code lines name Obj Result. unfold spans. fold code.
+  destruct (label_pc code (target n sig)) as [entry|]; [|discriminate].
+  destruct (label_pc code (prefix_name n sig ++ ".generic")) as [send|]; [|discriminate].
+  destruct (label_pc code (out n sig)) as [exit|] eqn:End; [|discriminate].
+  destruct (channel_offsets _) as [srcs|] eqn:Copies; [|discriminate].
+  rewrite !andb_true_iff. intros [[Start Both] Out]. apply span_spec in Start,Both,Out.
+  destruct (split_span _ _ _ _ _ Both) as [Send Tail].
+  assert (Bound : send + List.length lines < List.length code).
+  { pose proof (proj1 Tail 0%nat _ eq_refl) as At. rewrite Nat.add_0_r in At. fold code lines in At.
+    apply nth_error_Some. rewrite At. discriminate. }
+  exists entry,send. split; [reflexivity|]. split; [exact Start|]. split; [reflexivity|].
+  split; [exact Send|]. split; [exact Bound|]. intros mid t drop resume Mid T Size Body.
+  assert (Return : Abi.adapter_return (fn_ret g) = Some res).
+  { unfold Abi.public_object in Obj. cbn zeta in Obj. destruct (Abi.adapter_return _) as [r|]; [|discriminate].
+    destruct (variadic_func g); [congruence|destruct (Abi.signature _ _); discriminate]. }
+  assert (Reg : ar_return res = Registers).
+  { destruct Result as [E|[E|[E|[E|[]]]]]; rewrite <- E in Return; injection Return as <-; reflexivity. }
+  exists res,srcs,(name ++ ".done")%string,(out n sig),(prefix_name n sig ++ ".retok")%string,
+    (prefix_name n sig ++ ".exc")%string,resume,(send + List.length lines),exit.
+  destruct Body,Tail,Out. repeat split; assumption.
+Qed.

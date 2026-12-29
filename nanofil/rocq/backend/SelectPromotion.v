@@ -1,0 +1,176 @@
+(** The variadic adapter copies the entire packet, including arguments
+    that the function never names. We connect the words in the thread
+    buffer to the [[snapshot]] that the IR builds on entry. *)
+
+From Stdlib Require Import List String ZArith Lia Relations.
+From Nanofil Require Import Syntax Values Memory Semantics Identity.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File Amd64NativeHeap
+  Amd64Procedure Amd64ProcedureLoop Amd64Checks Located Gimso SelectFile SelectGetter SelectHelper
+  SelectRep SelectHeap SelectFootprint SelectRuntime SelectRetained SelectInline SelectGenericSend.
+From Backend Require SelectVariadicStep.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+(** Each argument has a payload and a [[lower]] in parallel arrays.
+    An integer uses a zero lower, even when its payload looks like
+    an address. *)
+Lemma packet_words w c K m ro v args xs :
+  reg64_at v RDI = tls (call_machine c) -> (List.length args <= 32)%nat ->
+  packet_at c (home_lower w K m ro v) v 0 args xs ->
+  List.length xs = List.length args /\ forallb snapshot_word xs = true /\
+  forall i x, nth_error xs i = Some x -> packet_word K m ro v i x.
+Proof.
+  intros Thread Size Given.
+  enough (All : forall start, 0 <= start -> start + Z.of_nat (List.length args) <= 32 ->
+    packet_at c (home_lower w K m ro v) v start args xs ->
+    List.length xs = List.length args /\ forallb snapshot_word xs = true /\
+    forall i x, nth_error xs i = Some x -> exists k data aux,
+      cell_at (call_machine c) v (start + Z.of_nat i) data aux /\ describes (home_lower w K m ro v) k x data aux).
+  { destruct (All 0 ltac:(lia) ltac:(lia) Given) as (Len & Words & Cells).
+    split; [exact Len|]. split; [exact Words|]. intros i x At.
+    destruct (Cells i x At) as (k & data & aux & [Raw Low] & Desc).
+    assert (Bound : (i < List.length xs)%nat) by (apply nth_error_Some; congruence).
+    assert (Inline : (8 * Z.of_nat i <? 256) = true) by (apply Z.ltb_lt; lia).
+    unfold packet_word,packet,word_at. rewrite Thread,Inline. unfold offset in Raw,Low.
+    rewrite Z.add_0_l,Z.add_assoc in Raw,Low. rewrite Raw,Low.
+    destruct k,x; try contradiction; destruct Desc as [Payload Root]; split; try assumption;
+      first [apply Root|exact (proj1 (home_evidence _ _ _ _ _ _ _ Root))]. }
+  clear Given Size. revert xs. induction args as [|[k src] args IH]; intros [|x xs] start Lower Upper P;
+    try contradiction.
+  - split; [reflexivity|]. split; [reflexivity|]. intros [|i] y H; discriminate.
+  - destruct P as [(data & aux & Cell & Desc) Tail]. cbn [List.length] in Upper.
+    destruct (IH xs (start+1) ltac:(lia) ltac:(lia) Tail) as (Len & Words & More).
+    split; [cbn; congruence|]. split.
+    + cbn [forallb]. rewrite Words. destruct k,x; contradiction || reflexivity.
+    + intros [|i] y H.
+      * injection H as <-. rewrite Z.add_0_r. now exists k,data,aux.
+      * rewrite Nat2Z.inj_succ. replace (start + Z.succ (Z.of_nat i)) with (start + 1 + Z.of_nat i) by lia.
+        now apply More.
+Qed.
+
+(** The helper returns null for an empty packet. Otherwise it returns
+    both halves of a read-only pointer to a fresh object. The same
+    base address witnesses the allocation in the IR. *)
+Lemma promote_packet w c K m ro arrays v t args xs :
+  let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
+  reg64_at v RDI = tls (call_machine c) -> reg64_at v RSI = 8 * Z.of_nat (List.length args) ->
+  (List.length args <= 32)%nat -> packet_at c (home_lower w K m ro v) v 0 args xs ->
+  represents_memory w v m -> heap_on K m ro arrays v -> promote w v t ->
+  thread_call 0 None v t /\ reg64_at t RDX = b /\ forallb snapshot_word xs = true /\
+  (xs <> [] -> fresh m (SelectVariadicStep.packet_request xs) b) /\
+  (xs <> [] -> b + req_extent (SelectVariadicStep.packet_request xs) <= 2^48) /\ represents_memory w t next /\
+  exists array, let loan := loans w "filc_promote_args_to_heap"%string v in
+  match xs with
+  | [] => b = 0 /\ keeps_heap w K loan v t m ro arrays K next ro arrays
+  | _ => keeps_heap w K loan v t m ro arrays (fun x => K x \/ x = b) next
+    (fun x => if x =? b then true else ro x) (fun x => if x =? b then array else arrays x)
+  end.
+Proof.
+  intros b next Thread Size Small Packet Hist Heap [Call [Pair Effect]].
+  destruct (packet_words _ _ _ _ _ _ _ _ Thread Small Packet) as (Len & Words & Cells).
+  split; [exact Call|]. split; [exact Pair|]. split; [exact Words|].
+  rewrite <- Len in Size. fold b in Effect. rewrite Size in Effect.
+  destruct xs as [|x xs].
+  - change (b = 0 /\ unchanged w "filc_promote_args_to_heap"%string v t) in Effect.
+    destruct Effect as [Zero Same]. destruct (Same _ _ _ _ Hist Heap) as [History Kept].
+    split; [contradiction|]. split; [contradiction|]. split; [exact History|]. exists 0. now split.
+  - assert (Nonzero : (8 * Z.of_nat (List.length (x::xs)) =? 0) = false) by (apply Z.eqb_neq; cbn [List.length]; lia).
+    rewrite Nonzero in Effect. destruct (Effect _ _ _ _ _ Hist Heap eq_refl Cells) as (Fresh & End & History & Kept).
+    split; [intros; exact Fresh|]. split; [intros; exact End|]. now split.
+Qed.
+
+(** The adapter reaches the helper with the byte count in RSI. The
+    inline packet cannot exceed the maximum allocation size. Exhaustion
+    is the only stop that the runtime contract allows here. *)
+Definition helper := "filc_promote_args_to_heap"%string.
+
+(** Promotion adds a read-only region. Old pointers still name the
+    same regions, including pointers whose lower the collector has
+    redirected to the free singleton. *)
+Definition extends (K : Z -> Prop) m (ro : Z -> bool) (more : Z -> Prop) next (flags : Z -> bool) :=
+  (forall d, K d -> more d) /\ forall d obj, object_region d (m_regions m) = Some obj ->
+    object_region d (m_regions next) = Some obj /\ flags d = ro d.
+
+Lemma old_home w K m ro more next flags v t lw cap :
+  extends K m ro more next flags -> metadata_kept w v t ->
+  home_lower w K m ro v lw cap -> home_lower w more next flags t lw cap.
+Proof.
+  intros [Grow Old] Meta Root.
+  pose proof (home_change w K K m m ro ro v t lw cap Root eq_refl ltac:(auto) ltac:(auto) Meta) as Here.
+  destruct Here as [Data|Function]; [left|now right].
+  destruct Data as [([|d r Found] & Keep)|(d & r & Found & Life & End & Cap & Ne & Name & Header)].
+  - left. split; [constructor|now left].
+  - destruct (Old _ _ Found) as [At Flag]. left. split; [rewrite <- Flag; econstructor; exact At|].
+    destruct Keep as [Bad|Kept]; [destruct (ro d); discriminate|right; now apply Grow].
+  - destruct (Old _ _ Found) as [At Flag]. right. exists d,r. rewrite Flag. tauto.
+Qed.
+
+Lemma retain w md rt c l v t K ro arrays more next flags arr :
+  let m := lc_mem l in ready w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
+  helper_prefix c v -> valid_call w helper v -> loans w helper v c -> call_helper rt helper v = Some t ->
+  borrowed_storage w c helper v t -> represents_memory w t next -> extends K m ro more next flags ->
+  keeps_heap w K (loans w helper v) v t m ro arrays more next flags arr ->
+  forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr.
+Proof.
+  intros m R H [_ Lock Apart Heap Cache Protect Rules Meta Held] Prefix Valid Loan Run
+    (_ & _ & Locks & _ & Saved & _ & _ & Caches) History Extension (_ & Shadow & Safe & Space & Private) cfg Eq.
+  destruct (Locks Lock Apart) as [Lock' Apart']. constructor; try assumption; try rewrite Eq.
+  - exact History.
+  - exact (Private c Loan Heap).
+  - pose proof (cache_unchanged _ _ _ _ v t Cache Caches) as Old.
+    intros n g flag Row a b. destruct (Old _ _ _ Row) as (A & B & Hit).
+    split; [exact A|]. split; [exact B|]. intros X Y.
+    destruct (Hit X Y) as (Addr & Lower & Keep & Flag & obj & Found & Kind & Life).
+    destruct (proj2 Extension _ _ Found) as [At Same]. unfold b. rewrite Same. split; [exact Addr|].
+    split; [exact Lower|]. split; [now apply Extension|]. split; [exact Flag|]. exists obj. tauto.
+  - exact (Safe c Loan Protect).
+  - exact (Shadow c Loan Rules).
+  - eapply keep_metadata; eassumption.
+  - eapply held_helper; [exact R|exact H|exact Valid|exact Loan|exact Run|exact Prefix|exact Meta|exact Held|apply (Space c Loan)|].
+    intros lw tag. now apply old_home.
+Qed.
+
+Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
+    (a : addresses rt code) hs ge lo cut rep c l pc v args xs K ro arrays :
+  let s := call_machine c in let m := lc_mem l in let run := segment FileCall.owned result a hs ge lo cut rep c in
+  ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
+  amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt helper]) ->
+  limit s - 1072 <= stack v <= stack s -> stack v mod 16 = 0 ->
+  reg64_at v RDI = tls s -> reg64_at v RSI = 8 * Z.of_nat (List.length args) ->
+  (List.length args <= 32)%nat -> packet_at c (home_lower w K m ro v) v 0 args xs ->
+  retained_on w md c l v K ro arrays -> helper_prefix c v ->
+  (forall t more flags arr, let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
+    borrowed_storage w c helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
+    forallb snapshot_word xs = true -> (xs <> [] -> fresh m (SelectVariadicStep.packet_request xs) b) ->
+    (xs <> [] -> b + req_extent (SelectVariadicStep.packet_request xs) <= 2^48) ->
+    (xs = [] -> b = 0) -> (xs <> [] -> more b /\ flags b = true) -> extends K m ro more next flags ->
+    (forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr) ->
+    amd64_reaches a c (S pc) t -> exists cfg, lreachable ge lo l cfg /\ run (cut (S pc)) cfg (S pc) t) ->
+  run false l pc v.
+Proof.
+  intros s m run R H Built Sites Reach Line Range Align Thread Size Count Packet State Prefix Next.
+  pose proof (history_at _ _ _ _ _ _ _ _ State) as History. pose proof (locks_at _ _ _ _ _ _ _ _ State) as Lock.
+  pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
+  eapply (helper_line w md a hs ge lo cut rep c l pc v helper);
+    [exact R|exact H|exact Built|exact Sites|exact Reach|exact Line|reflexivity| | |exact History|exact Lock| |].
+  - unfold helper,reporter; simpl; intuition discriminate.
+  - split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. unfold helper,site_helpers. simpl. tauto.
+  - intros why [->|[_ Large]]; [now left|]. unfold max_allocation_size in Large. lia.
+  - intros t Valid Loan Run Storage At.
+    destruct (promote_packet w c K m ro arrays v t args xs Thread Size Count Packet History Heap (promote_ok _ _ H _ _ Valid Run))
+      as (Call & Pair & Words & Fresh & End & Hist & array & Kept).
+    pose proof (retain w md rt c l v t K ro arrays) as Keep.
+    destruct xs as [|x xs].
+    + destruct Kept as [Zero Same]. assert (Ext : extends K m ro K m ro) by (split; auto).
+      exact (Next t K ro arrays Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) Ext
+        (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext Same) At).
+    + set (b := reg64_at t RAX) in *. set (more := fun d => K d \/ d = b).
+      set (flags := fun d => if d =? b then true else ro d). set (arr := fun d => if d =? b then array else arrays d).
+      assert (Ext : extends K m ro more (SelectVariadicStep.promoted m (x::xs) b) flags).
+      { split; [intros; now left|]. intros d obj Found. destruct (Fresh ltac:(discriminate)) as (_ & _ & _ & New & _).
+        unfold SelectVariadicStep.promoted,flags. rewrite snapshot_values_regions. cbn [allocated m_regions object_region r_base].
+        rewrite (Z.eqb_sym d b). destruct (Z.eqb_spec b d); [congruence|now split]. }
+      refine (Next t more flags arr Storage Call Pair Words Fresh End ltac:(discriminate) _ Ext
+        (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext Kept) At).
+      intro. split; [now right|unfold flags; now rewrite Z.eqb_refl].
+Qed.

@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   OpenIR OpenLocated OpenReplay SelectImportRoots SelectImportResult SelectImport SelectImportPacket SelectOutsideCall
   SelectReservation SelectImportSegment SelectStubRoots SelectStubLive SelectOutsideForm SelectWire SelectFreePacket SelectFreeCall SelectImportLane.
 From Backend Require Import SelectMixed SelectMixedWire.
-From Backend Require SelectRuntime SelectSuspended SelectStubRun SelectThunkExit SelectSpill SelectTrace SelectLocal SelectMixedCaller SelectPollPath
+From Backend Require SelectNamedGetter SelectRuntime SelectSuspended SelectStubRun SelectThunkExit SelectSpill SelectTrace SelectLocal SelectMixedCaller SelectPollPath
   SelectCrossCaller SelectCrossMap SelectImportEntry SelectMapOrigin SelectMap.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -212,7 +212,7 @@ Qed.
 (** The local call pushes a return address but does not create an IR
     frame. We advance over any source locations when the processor
     enters the thunk and stay at the call until it returns. *)
-Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
+Theorem transmit_segment (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs start :
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
@@ -220,24 +220,35 @@ Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st la
   let lf := mkLFrame f st [] None (Exec label rest j) in let ws := Abi.fast_args args in
   let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws (target n sig) in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
-  let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in let last := (resume + List.length moves)%nat in
-  SelectRuntime.honest w rt -> SelectImport.open_links OutsideStep w table rt _ a md ge c ->
+  let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in
+  SelectRuntime.honest w rt -> amd64_reaches a c pc u ->
   inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> home_of (lo_place lo f) rc d -> import_room args = true ->
+  import_room args = true ->
   mixed rc s u (view (lo_place lo f) st) (fun lw cap => forall K ro, active_demands w md c initial u K ro ->
     SelectRuntime.home_lower w K m ro u lw cap) args xs zs ->
-  dispatch n args d res -> Abi.call_signature res args = Some sig -> SelectRuntime.fast_object w n = Some (sig,addr) ->
-  label_pc (output_lines os) (getter_symbol (name_text n)) = None -> label_pc (output_lines os) (target n sig) = Some start ->
-  straight md os start (setup n sig args) -> straight md os (start + List.length (setup n sig args))%nat [fast_line;ins0 "jmp" [sym (out n sig)]] ->
-  label_pc (output_lines os) (out n sig) = Some exit -> straight md os exit SelectThunkExit.epilogue ->
+  label_pc (output_lines os) (target n sig) = Some start ->
   resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
-  (forall i, (pc < i < resume)%nat -> cut i = false) -> straight md os resume moves ->
-  ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) -> run false initial pc u.
+  (forall i, (pc < i < resume)%nat -> cut i = false) -> placed_at (output_lines os) resume moves ->
+  (forall ls entry K ro arrays, let links := frame_link rc s :: ls in
+    amd64_reaches a c start entry -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+    (resume < List.length (output_lines os))%nat -> caller_pc entry = address_of a resume ->
+    frame_link rc s <> 0 -> frame_link rc s <> tls s + 16 -> active_frame w md os a c s l u ->
+    suspended md base cs s u ls rc entry entry -> stack entry + 8 + pop = stack u ->
+    stack u = get_reg S64 RBP entry - depth rc -> limit base <= stack u <= stack base ->
+    stack entry mod 16 = 8 -> mapped entry = mapped u -> (forall p, stack u <= p -> bytes entry p = bytes u p) ->
+    active_demands w md c initial u K ro -> packet ws zs entry (stack entry+8) ->
+    retained_on w md c l u K ro arrays -> retained_on w md c l entry K ro arrays ->
+    SelectMap.mapped_slots w base K m u -> SelectMap.mapped_slots w base K m entry ->
+    SelectRuntime.lock_state w (bytes entry) (tls base) = SelectRuntime.released ->
+    chain md base (waiting_calls l call) entry entry links ->
+    Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
+    Forall2 (waiting w md K m ro entry) (waiting_calls l call) links -> run (cut start) l start entry) ->
+  run false initial pc u.
 Proof.
-  intros res call insts initial l lf ws pop lines resume moves last Honest Link Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
-    Objects Home Room Given Route Sig Object Getter Label Setup Pair Out End Len Here Inside Tail Cut Next.
+  intros res call insts initial l lf ws pop lines resume moves Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
+    Room Given Label Len Here Inside Tail Next.
   pose proof Inv as [Ready _ _ Path Replay Back _ (K & ro & arrays & Heap & _ & [Active _] & Older & Slots & Free) Program].
   pose proof Program as (V & Plain & Reads & Env).
   pose proof State as [(p & q & P & Q & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
@@ -247,7 +258,7 @@ Proof.
   destruct (SelectLocal.call_space _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
     as (Range & Floor & Aligned & Push & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { destruct Tail as [At _]. unfold moves,release in At. destruct (pop >? 0),d as [[]|]; specialize (At 0%nat _ eq_refl);
+  { rename Tail into At. unfold moves,release in At. destruct (pop >? 0),d as [[]|]; specialize (At 0%nat _ eq_refl);
       rewrite Nat.add_0_r in At; apply nth_error_Some; congruence. }
   pose proof (SelectLocal.private_bounds md f pl rc s u V Member Plan Ctx Framed Area) as Bounds.
   destruct (current_call w md os a c s f cs Cont) as (parent & Eq & Borrow).
@@ -274,8 +285,9 @@ Proof.
     eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   destruct lines; [unfold resume,SelectCall.continuation in Len; cbn in Len; lia|].
   refine (placed_continuation FileCall.owned result a hs c ge lo cut rel _ resume initial _ _ pc initial u
-    (rt_refl _ _ _) Here (eq_sym Len) Inside Outer).
-  intros dst next entry where' _ (-> & -> & Address & SP & Base & Map & Bytes & [Saved Child] & Packet) To.
+    (rt_refl _ _ _) Here (eq_sym Len) Inside (SelectNamedGetter.follows a c ge lo result _ _ _ _ _ _ Here (eq_sym Len) Machine Outer)).
+  intros dst next entry where' _ [(-> & -> & Address & SP & Base & Map & Bytes & [Saved Child] & Packet) Route] To.
+  specialize (Route _ To).
   change (label_pc (output_lines os) (target n sig) = Some where') in To. rewrite Label in To. injection To as <-.
   fold pop in SP. assert (Aligned' : stack entry mod 16 = 8).
   { replace (stack entry) with (stack u-pop-8) by lia. rewrite Zminus_mod,(Zminus_mod (stack u) pop),Al,Aligned. reflexivity. }
@@ -285,8 +297,45 @@ Proof.
   assert (Site : call_at l call) by reflexivity.
   destruct (stub_live LinkedIR.E_boundary w md os a ge c l call pl rc s u ls entry K ro arrays Program Ready Honest Reach (direct_at _ _ Site) State' Member Suffix
     Plan Ctx Framed Chain Count Saved Map (fun p H _ => Bytes p H) ltac:(fold base; lia) Heap' Live Older Back Slots Free) as (Scan & New & Lock & Parents & Linked & All).
+  refine (Next ls entry K ro arrays Route Reach (replay_local w md ge c initial l [] Program Ready Replay Loc) Bound Address NZ Sep
+    State' Saved SP Base ltac:(lia) Aligned' Map ltac:(intros; apply Bytes; lia) Active Packet Heap' New Slots Scan Lock Child Parents Linked All).
+Qed.
+
+(** An imported function and the builtin free both use the fast
+    branch of the thunk. The local variadic case uses its other branch. *)
+Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
+  let res := binding_of rc d in let call := mkCallSite label res n args rest j in
+  let body := Call res (Global n) args :: rest in
+  let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
+  let l := mkLConfig (mkLFrame f st [] None (Exec label body j)) cs m fuel in
+  let lf := mkLFrame f st [] None (Exec label rest j) in let ws := Abi.fast_args args in
+  let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws (target n sig) in
+  let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
+  let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in let last := (resume + List.length moves)%nat in
+  SelectRuntime.honest w rt -> SelectImport.open_links OutsideStep w table rt _ a md ge c ->
+  amd64_reaches a c pc u ->
+  inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
+  In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+  allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
+  local_objects f = [] -> home_of (lo_place lo f) rc d -> import_room args = true ->
+  mixed rc s u (view (lo_place lo f) st) (fun lw cap => forall K ro, active_demands w md c initial u K ro ->
+    SelectRuntime.home_lower w K m ro u lw cap) args xs zs ->
+  dispatch n args d res -> Abi.call_signature res args = Some sig -> SelectRuntime.fast_object w n = Some (sig,addr) ->
+  label_pc (output_lines os) (getter_symbol (name_text n)) = None -> label_pc (output_lines os) (target n sig) = Some start ->
+  straight md os start (setup n sig args) -> straight md os (start + List.length (setup n sig args))%nat [fast_line;ins0 "jmp" [sym (out n sig)]] ->
+  label_pc (output_lines os) (out n sig) = Some exit -> straight md os exit SelectThunkExit.epilogue ->
+  resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
+  (forall i, (pc < i < resume)%nat -> cut i = false) -> straight md os resume moves ->
+  ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) -> run false initial pc u.
+Proof.
+  intros res call insts initial l lf ws pop lines resume moves last Honest Link Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
+    Objects Home Room Given Route Sig Object Getter Label Setup Pair Out End Len Here Inside Tail Cut Next.
+  refine (transmit_segment LocalExit s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs start
+    Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Given Label Len Here Inside (proj1 Tail) _).
+  intros ls entry K ro arrays links _ Reach Replay Bound Address NZ Sep State' Saved SP Base Range Aligned' Map Bytes Active Packet Heap' New Slots Scan Lock Child Parents Linked All.
+  pose proof Inv as [_ _ _ _ _ Back _ _ _].
   refine (thunk_segment l call sig addr start exit resume pl rc d s u ls entry xs zs K ro arrays initial pc Honest Link Inv Reach
-    (replay_local w md ge c initial l [] Program Ready Replay Loc) _ Objects Site Route Sig Object Getter Setup Pair Out End Tail Cut Next
+    Replay _ Objects eq_refl Route Sig Object Getter Setup Pair Out End Tail Cut Next
     Bound Address Plan Ctx Framed NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned' Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Linked All).
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
   - change (limit base <= stack entry + 8 + pop <= stack base). lia.

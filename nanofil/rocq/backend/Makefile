@@ -322,6 +322,12 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCrossHeap SelectCrossStack SelectCrossMap SelectCrossCaller SelectCrossEntry SelectCrossProtect SelectCrossArena SelectCrossRestore SelectCrossExit SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample SelectCrossGap \
   SelectCrossEdge SelectCrossLinks SelectCrossLeaf SelectCrossPair \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample \
+  SelectBodyShim SelectBodyEntry SelectBodyExample SelectBodyClosed SelectBodyLink SelectVariadicObject SelectVariadicStep \
+  SelectPromotion SelectVariadicDepth SelectNamedGetter SelectThunkCell SelectThunkPacket SelectVariadicSave SelectNamedSend SelectVariadicRoute \
+  SelectSnapshotWords SelectSnapshotKeep SelectSnapshotArgs SelectSnapshotAccess SelectSnapshotLoad SelectSnapshotBank SelectSnapshotLayout SelectSnapshotStack SelectSnapshotReceive \
+  SelectSnapshotPredict SelectSnapshotPacket SelectSnapshotHeader SelectSnapshotStage SelectSnapshotJump SelectSnapshotRun \
+  SelectPromotionRoots SelectPromotionStart SelectThunkChain SelectSnapshotFrame SelectSnapshotLive SelectSnapshotLines SelectSnapshotSeed SelectSnapshotEnter \
+  SelectNamedEntry SelectNamedFrame SelectNamedBody SelectNamedSpan SelectNamedTarget SelectNamedRun \
   SelectFreeIndirect SelectFreeLocated SelectFreeDelivery SelectFreeFast SelectFreeLink \
   VariadicDiagnostic SelectCursorForm SelectCursorMoves SelectCursorRead \
   SelectCursorResult SelectCursorSite SelectCursorStep SelectSnapshot SelectCursorHeap SelectCursorCall \

@@ -1,0 +1,158 @@
+(** Calling a variadic function takes several machine calls. We follow
+    the processor from the original call until the function receives
+    its arguments. The collector can use the caller's [[stack map]]
+    throughout that preparation. *)
+
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64AuditCompiler Amd64AuditInterface Amd64StaticUsesLines Amd64AuditWorld Amd64File Amd64Procedure
+  Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Amd64Layout Amd64Compiled Located LocatedAllocation Gimso SelectRep SelectStack
+  SelectDriver SelectCall SelectPacket SelectFile SelectRoutes SelectRetained SelectHomes SelectImportLane SelectReturn
+  SelectMap SelectLayout SelectWindows SelectInv SelectRuntime SelectImport SelectImportPacket SelectOutsideForm
+  SelectSnapshotLayout SelectVariadicDepth SelectNamedSpan SelectInvoke SelectImportRun.
+From Backend Require SelectResult SelectSuspended SelectGenericSend SelectVariadicRoute SelectNamedGetter
+  SelectNamedBody SelectPromotionStart SelectMixed SelectMixedCaller SelectTrace.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Lemma general_words rc s u e R args xs zs : packed rc s u e R args xs zs ->
+  SelectMixed.mixed rc s u e R args xs zs /\
+  Forall (fun w => float_class (word_class w) = false) (Abi.fast_args args).
+Proof.
+  intro Pack. induction Pack as [|half src x args xs zs Word Pack [Given Types]|src x lw cap args xs zs A B C D Pack [Given Types]].
+  - split; constructor.
+  - destruct half; split; [eapply SelectMixed.scalar|constructor|eapply SelectMixed.scalar|constructor]; eauto.
+  - split; [now apply SelectMixed.pointer|]. constructor; [reflexivity|]. now constructor.
+Qed.
+
+(** The packet holds the same lower words when the adapter has saved
+    its registers. Each lower word still denotes the same capability. *)
+Lemma packet_change c R (S : Z -> cap -> Prop) u i args xs :
+  SelectGenericSend.packet_at c R u i args xs -> (forall lw cap, R lw cap -> S lw cap) ->
+  SelectGenericSend.packet_at c S u i args xs.
+Proof.
+  revert xs i. induction args as [|[k src] args IH]; intros [|x xs] i Pack Change; try exact Pack.
+  destruct Pack as [(a & b & Cell & Data) Tail]. split; [|exact (IH _ _ Tail Change)].
+  exists a,b. split; [exact Cell|]. destruct k,x; try exact Data. destruct Data as [Eq Root]. split; [exact Eq|now apply Change].
+Qed.
+
+Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
+    (a : addresses rt (output_lines os)) hs ge c pc u f st label lead tail j cs m fuel d name sig args g xs first bs
+    rc parent raw pl im need ws res body x :
+  let code := output_lines os in let base := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
+  let r := SelectResult.result_binding rc d in let insts := Call r (Global name) args::tail in
+  let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ insts) j)) cs m fuel in
+  let lf := mkLFrame f st [] None (Exec label tail j) in let cut := cuts os md in
+  let k := List.length (Abi.fast_params (fn_params g)) in let n := List.length (fn_params g) in
+  let generic := impl_symbol 0 (name_text name) in let target_pc := start os x in
+  let words := Abi.fast_args args in let outgoing := import_pop args in let alloc := import_alloc args in
+  let lines := SelectMixedCaller.invoke rc words (target name sig) in
+  let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc words))%nat in
+  let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
+  SelectCall.local_exit result -> honest w rt -> compiles_to_amd64 md code ->
+  force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
+  variadic_links w md a -> variadic_site md name g -> SelectFunctionGet.function_ok md name = true ->
+  amd64_reaches a c pc u -> inv w md os a ge c initial pc u -> active_frame w md os a c parent initial u ->
+  fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
+  local_objects f = [] -> home_of (lo_place lo f) rc (General d) ->
+  packed rc parent u (view (lo_place lo f) st) R args xs raw -> (List.length args <= 32)%nat ->
+  0 < sig < size_modulus S64 -> 0 <= need <= 8 * Z.of_nat (List.length args) ->
+  promotion_depth args + pop k + 16 + Z.max 0 (depth (context x)) <= stack_slack ->
+  spans os md name sig args rc d res = true -> resume = (pc + List.length lines)%nat -> placed_at code pc lines ->
+  (forall i, (pc < i < resume)%nat -> cut i = false) -> resume_suffix md os resume ->
+  channel_window md os lf cs rc (channels_of (General d)) outgoing resume ->
+  (forall m fuel, exists y, SelectDriver.site os md y (mkLConfig lf cs m fuel) resume) ->
+  find_fn ge name = Some (Semantics.Defined g) -> map fst (fn_params g) = firstn n (map arg_class args) ->
+  (n <= List.length args)%nat -> (k <= 4)%nat -> fn_blocks g = first::bs -> local_objects g = [] ->
+  fn_ret g = SelectResult.result_type rc d -> lookup va_snapshot (bindings g (firstn n xs)) = None ->
+  (forall x k, In (k,x) (fn_params (private_body g)) -> In (P,x) (fn_params (private_body g)) -> k = P) ->
+  In x (items md) -> fn x = g -> action x = Entry -> SelectLayout.listing os (index x) g (lowered x) (context x) ->
+  body_image g (lowered x) (context x) = Some im ->
+  Abi.lower_function sy g = Some (lowered x) -> allocated_context sy g (lowered x) = Some (context x) ->
+  parameters im (allocated_placement g (lowered x) (context x)) (body_sources g) (incoming_registers (lowered x)) = true ->
+  Abi.public_object g = Some (GenericOnly need ws res) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
+  linked_word rt (generic ++ ".body") 0 = Some body -> body_read rt code body 8 Read ->
+  (forall v m, represents_memory w v m -> accessible S64 body v = true /\ read_at S64 (bytes v) body = address_of a target_pc) ->
+  (target_pc < List.length code)%nat ->
+  segment FileCall.owned result a hs ge lo cut (rep os md (inv w md os a ge)) c false initial pc u.
+Proof.
+  intros code base sy lo r insts initial lf cut k n generic target_pc words outgoing alloc lines resume R
+    Local Honest Comp Built Unique Links Site Ok Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
+    Objects Home Pack Count Sig Enough Budget Spans Len Here Inside Resume Window Next Find Params Fixed Small Blocks
+    Empty Ret Fresh Distinct X Fn Act Listing Image Lower Context Installed Object Result Link Read Word Bound.
+  pose proof Inv as [Ready External Origin _ _ Back _ _ Program].
+  destruct (general_words _ _ _ _ _ _ _ _ Pack) as [Mixed Types].
+  destruct (packed_size _ _ _ _ _ _ _ _ Pack) as [Size Width].
+  destruct (inline_depth args Count Types) as (Out & Alloc & Total). unfold promotion_depth in Total,Budget.
+  fold outgoing alloc in Total,Budget,Out,Alloc. fold words in Width.
+  destruct (round16_bounds (8 + 8 * Zlength words)) as [Fit Align].
+  change (8 + 8 * Zlength words <= alloc) in Fit. change (alloc mod 16 = 0) in Align.
+  rewrite Zlength_correct,Width in Fit.
+  assert (Room : import_room args = true).
+  { unfold import_room,stack_slack. apply Z.leb_le. fold outgoing alloc. lia. }
+  destruct (spans_spec os md a name sig args rc d g need ws res Object Result Spans)
+    as (entry_pc & send & Label & [Prefix Clear] & Send & [Transfer Quiet] & Last & Finish).
+  refine (transmit_segment w md os a ge hs c Local parent u pc f st label lead tail j cs m fuel pl rc (General d) name sig args xs raw entry_pc
+    Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Window) _).
+  intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Active Packet Old New Slots Scan Lock Child Parents Linked All.
+  fold outgoing in SP. fold base in Range.
+  pose proof (save_resume md os a (proj1 Program) outgoing f st label tail j cs pl rc entry (General d) resume Member Plan Ctx Objects Home
+    Resume Window Next Address ltac:(unfold stack_slack; lia) (eq_trans SP Base)) as Continue.
+  destruct (chain_bounds _ _ _ _ _ _ Child) as (High & Limit & Thread).
+  pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md base base)) as Apart.
+  assert (Low : 0 <= limit base - stack_slack).
+  { destruct (ready_at _ _ _ Ready) as [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Low & _) & _)] _].
+    unfold base. now rewrite Init. }
+  assert (MapEntry : backed c entry) by (unfold backed; now rewrite Map).
+  set (l := mkLConfig (mkLFrame f st [] None (Exec label insts j)) cs m fuel).
+  set (rel := rep os md (inv w md os a ge)). set (p := prefix_name name sig).
+  assert (Floor : limit base - stack_slack <= stack entry-24-alloc-32) by (unfold stack_slack; lia).
+  rewrite (Clear entry_pc) by (split; [lia|apply Nat.lt_add_pos_r; apply Nat.lt_0_succ]).
+  refine (SelectNamedGetter.named_prefix (result:=result) w md os a c ge lo hs rel l entry_pc entry name g words alloc raw
+    (p ++ ".fail") sig (p ++ ".generic") send Built Unique Honest Ready Links Site Ok (history_at _ _ _ _ _ _ _ _ New)
+    Thread Limit ltac:(fold base; lia) (SelectMixed.mixed_fit _ _ _ _ _ _ _ _ Mixed) Packet _ Fit _ _ _ _ Route Prefix _ Sig Send _).
+  - change (stack entry + 8 + outgoing <= stack base). lia.
+  - change (outgoing + alloc + 24 <= stack_slack). unfold stack_slack. lia.
+  - lia.
+  - fold base. lia.
+  - intros q A B. fold base in B. apply (SelectTrace.stack_word _ _ _ _ _ Ready MapEntry); fold base; lia.
+  - intros q [A B]. apply Clear. split; [lia|exact B].
+  - intros v Path Guard.
+    refine (SelectVariadicRoute.route (result:=result) w md os a c ge lo hs rel l send entry alloc rc parent u _ R args xs raw
+      name g v need ws res Built Unique Honest Ready Links Site Ok Object Guard MapEntry _ _ _ _ Pack Count Enough Path Transfer Last Quiet _).
+    + unfold stack_slack. lia.
+    + lia.
+    + fold base. lia.
+    + fold base. lia.
+    + intros mid t at_call Given Protected TLS BX RSI Passed Reached Call Tail Silent.
+      destruct Given as (Mid & PC & Saves & MapMid & Same & RBX & _). pose proof Protected as (SPT & MapT & Keep & _).
+      assert (RangeT : limit base - 1072 <= stack t <= stack entry) by lia.
+      destruct (SelectPromotionStart.start w md os rt a c l parent u entry t lf (mkPending r None) ls rc K ro arrays
+        (proj1 Program) Ready Honest Back Member Frame Framed Saved Old Slots Child Linked New Lock Bytes Map
+        ltac:(fold base; unfold stack_slack; lia) TLS (eq_trans MapT MapMid)
+        ltac:(intros q Q Away; rewrite Keep by (fold base in Away; unfold stack_slack in Away; lia); now apply Same))
+        as (BackT & Held & Free & Head & Lim & Help & Callers & ScanT & Above).
+      assert (Meta : metadata_kept w u t).
+      { intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ Held q Q) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old q Q) as [C D].
+        now rewrite A,B,C,D. }
+      assert (Payload : SelectGenericSend.packet_at c (home_lower w K m ro t) t 0 args xs).
+      { eapply packet_change; [exact Passed|]. intros lw cap Root. eapply home_change; [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
+      assert (AlignedT : stack t mod 16 = 0).
+      { replace (stack t) with (stack entry - alloc - 56) by lia. rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Align,Aligned. reflexivity. }
+      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel d name args g xs first bs
+        rc parent u R raw pl im generic need ws res body x entry mid outgoing alloc resume ls
+        Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Continue Saved SP Mid Out Alloc Total
+        Saves Protected RBX Child Parents All New BackT Held Free Head Lim Help Callers ScanT Above TLS BX RSI Payload Count Reached Call
+        (proj1 RangeT) _ _ _ Pack Find Params _ _ Small Blocks Empty (proj1 (proj2 Site)) Ret Fresh Distinct X Fn Act Listing Image Lower
+        Context Installed Object Result Link Read Word Bound Unique Tail Silent _).
+      * fold base. unfold stack_slack in Low. lia.
+      * exact AlignedT.
+      * fold base k. lia.
+      * fold n. lia.
+      * fold n. lia.
+      * intros t' last Addr Fits End ClearEnd. exact (Finish mid t' _ last PC Addr Fits (conj End ClearEnd)).
+Qed.

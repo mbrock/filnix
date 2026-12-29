@@ -1,0 +1,137 @@
+(** The processor must have permission to read the arguments it
+    just copied. We first let the IR make its [[snapshot]]. Its
+    pointer to the copy then authorizes those reads. *)
+
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64AuditInterface Amd64StaticUsesLines Amd64AuditWorld Amd64File Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
+  Amd64Labels Located LocatedAllocation Gimso SelectRep SelectStack SelectDriver SelectCall SelectPacket
+  SelectFile SelectRoutes SelectRetained SelectGenericWords SelectHomes SelectVariadicStep SelectVariadicRoute
+  SelectSnapshotAccess SelectSnapshotArgs SelectSnapshotLoad SelectSnapshotBank SelectSnapshotLayout
+  SelectSnapshotStage SelectSnapshotReceive SelectSnapshotPredict SelectSnapshotPacket SelectSnapshotRun
+  SelectSnapshotLines SelectSnapshotSeed SelectSnapshotLive.
+From Backend Require SelectRuntime SelectInv LocatedReplay.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Lemma length_body g xs b R zs : variadic_func g = true ->
+  SelectGenericWords.delivered R (fn_params (private_body g)) (actuals g xs b) (zs ++ [b;b]) ->
+  List.length zs = List.length (Abi.fast_params (fn_params g)).
+Proof.
+  intros Var Given. pose proof (proj1 (expanded _ _ _ _ Given)) as Len.
+  cbn [private_body fn_params] in Len. unfold Abi.body_params,Abi.fast_params in Len. rewrite Var,flat_map_app,!length_app in Len.
+  cbn in Len. unfold Abi.fast_params. lia.
+Qed.
+
+Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
+    (a : addresses rt code) hs ge cut rep c pc v K ro arrays f st label tail j cs m fuel r name args g xs first bs b
+    rc parent before R raw pl ctx im generic need ws res body target :
+  let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
+  let l := mkLConfig (mkLFrame f st [] None (Exec label (Call r (Global name) args::tail) j)) cs m fuel in
+  let saved := mkLFrame f st [] None (Exec label tail j) in let callers := (saved,mkPending r None)::cs in
+  let ps := fn_params g in let n := List.length ps in let k := List.length (Abi.fast_params ps) in
+  let mem := promoted m xs b in let ys := actuals g xs b in let fn := private_body g in
+  let h := staged k v b in let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let program := rest generic need ws res in
+  SelectInv.program_ok md ge -> LocatedReplay.replay md ge c l ->
+  (xs <> [] -> b + req_extent (packet_request xs) <= 2^48) ->
+  SelectRuntime.ready w md c -> backed c v -> (forall cfg, lc_mem cfg = mem -> retained_on w md c cfg v K ro arrays) ->
+  (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) -> (xs <> [] -> K b /\ ro b = true) ->
+  get_reg S64 RAX v = b -> get_reg S64 RDX v = b -> forallb snapshot_word xs = true ->
+  32 <= stack v <= stack s-24 -> limit s - stack_slack <= stack v - 32 ->
+  packed rc parent before (view (lo_place lo f) st) R args xs raw -> find_fn ge name = Some (Semantics.Defined g) ->
+  map fst ps = firstn n (map arg_class args) -> (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 4)%nat ->
+  fn_blocks g = first::bs -> local_objects g = [] -> variadic_func g = true ->
+  lookup va_snapshot (bindings g (firstn n xs)) = None ->
+  (forall x k, In (k,x) (fn_params fn) -> In (P,x) (fn_params fn) -> k = P) ->
+  Abi.lower_function sy g = Some pl -> allocated_context sy g pl = Some ctx ->
+  parameters im (allocated_placement g pl ctx) (body_sources g) (incoming_registers pl) = true ->
+  Abi.public_object g = Some (GenericOnly need ws res) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
+  linked_word rt (generic ++ ".body") 0 = Some body -> body_read rt code body 8 Read ->
+  (SelectRuntime.represents_memory w h mem -> accessible S64 body h = true /\ read_at S64 (bytes h) body = address_of a target) ->
+  (target < List.length code)%nat -> unique_labels code = true -> placed_at code pc program ->
+  (forall i, (pc <= i < pc + List.length program)%nat -> cut i = false) ->
+  (forall y resume more arr words,
+    let inner := child generic g ys mem y body (address_of a resume) in let t := call_machine inner in
+    let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys) in
+    let next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel in
+    lreachable ge lo l next -> LocatedReplay.replay md ge c next ->
+    (forall d, K d -> more d) -> retained_on w md c next v more ro arr ->
+    Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params fn) ys ->
+    loaded (lo_place lo g) (bindings fn ys) init ->
+    (private_change s v t -> limit t - stack_slack <= stack t -> stack t + 24 <= stack s ->
+      SelectCall.packet fn ys t /\ incoming_roots w md more mem ro t (lc_frame next) /\ borrowed c inner /\
+      forall i, In (LocStack i) (inputs fn) -> 0 <= i) ->
+    stack h = stack v - pop k -> mapped h = mapped v ->
+    (forall p, p < stack h \/ stack v <= p -> bytes h p = bytes v p) ->
+    (forall r, r <> RSP -> r <> RAX -> r <> R12 -> r <> R13 -> get_reg S64 r h = get_reg S64 r v) ->
+    List.length (firstn 4 ws) = List.length words -> bare y = fill bank (firstn 4 ws) words h ->
+    (resume < List.length code)%nat -> placed_at code resume (finish generic res (pop k)) ->
+    (forall i, (resume <= i < resume + List.length (finish generic res (pop k)))%nat -> cut i = false) ->
+    run (cut target) next target t) -> exists cfg, lreachable ge lo l cfg /\ run (cut pc) cfg pc v.
+Proof.
+  intros s sy lo l saved callers ps n k mem ys fn h run program Program Replay Extent Ready Back Held Fresh Empty Root A D Words
+    Range Floor Pack Find Types Enough Count Fit Blocks Locals Var Absent Unique Plan Ctx Inputs Object Ret Link Own Read Bound Labels Here Open Done.
+  set (tmp := mkLConfig (lc_frame l) cs mem fuel).
+  destruct (stage a w md c lo tmp v b k K ro arrays m xs Ready (Held tmp eq_refl) Back eq_refl Fresh Root A Fit
+    ltac:(fold s; lia) ltac:(fold s; lia)) as (State & SP & Pages & Same & Extra & _ & _ & Kept). fold h in State,SP,Pages,Same,Extra,Kept.
+  destruct (SelectSnapshotPacket.packet w md c tmp h K ro arrays m xs b _ _ _ _ _ _ _ g Pack Types Var Enough eq_refl Fresh Empty Root State)
+    as (more & arr & zs & Grow & New & Given & Fetch).
+  change (Forall2 (fetch h b mem n) (params 0 ps) zs) in Fetch.
+  pose proof (length_body _ _ _ _ _ Var Given) as Len. fold ps k in Len.
+  destruct (split_body generic g need ws res _ _ _ _ Object Ret Fetch ltac:(lia)) as (Return & Reg & Form & Split).
+  fold program in Split. rewrite Len in Split. rewrite Split in Here,Open. rewrite !length_app in Open.
+  destruct (packet_layout _ _ _ _ _ _ generic Fetch ltac:(lia)) as (_ & _ & _ & Bank & Stack).
+  fold ps in Form. rewrite <- Form in Bank. rewrite Len in Stack. rewrite <- Stack in Extra.
+  rename zs into fixed. set (zs := fixed ++ [b;b]) in *.
+  set (ts := firstn 4 ws) in *. set (values := firstn 4 zs) in *.
+  set (prefix := SelectSnapshotRun.lines k ts values generic) in *. set (resume := (pc + List.length prefix)%nat) in *.
+  destruct (placed_split _ _ _ _ Here) as [Head More]. destruct (placed_split _ _ _ _ More) as [End _]. fold resume in End.
+  assert (Last : (resume < List.length code)%nat).
+  { apply nth_error_Some. unfold finish in End. destruct (tl _) as [|op ops]; specialize (End O _ eq_refl); rewrite Nat.add_0_r in End; congruence. }
+  assert (Small : wrap S64 b = b) by (rewrite <- A; apply wrap_small,get_reg_range).
+  assert (Wide : Forall (fun z => wrap S64 z = z) zs) by (unfold zs; apply Forall_app; split; [exact (full_words _ _ _ _ _ _ Fetch Small)|repeat constructor; exact Small]).
+  pose proof (Forall2_length Bank) as Size. set (z := fill bank ts values h).
+  set (inner := child generic g ys mem z body (address_of a resume)).
+  set (init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys)).
+  assert (Drop : 0 <= pop k <= 16) by (unfold pop; destruct (Nat.eqb _ _); lia).
+  assert (Packet : SelectCall.packet fn ys (call_machine inner)).
+  { intros world Eq. apply (packet_pair fn ys world (SelectRuntime.home_lower w more mem ro h)).
+    exact (packet_entry world _ fn ys zs z h body _ Given Wide Unique (filled bank ts values h Size) ltac:(lia) Extra Eq). }
+  pose proof (installed rt md generic g ys mem z body _ pl ctx im Plan Ctx Inputs Packet) as Load. fold inner fn lo init in Load.
+  set (next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel).
+  assert (Both : lreachable ge lo l next /\ LocatedReplay.replay md ge c next).
+  { eapply receipt; [exact Program|exact Ready|exact Replay|exact Extent|exact (packed_values _ _ _ _ _ _ _ _ _ Pack)|exact Find|exact Enough|exact Blocks|exact Var|exact Locals|
+      exact Absent|rewrite <- body_bindings by assumption; exact Load|exact Words|exact Fresh]. }
+  destruct Both as [Step Past].
+  assert (Stage : retained_on w md c next h more ro arr) by (destruct New; constructor; assumption).
+  assert (Change : private_change s h v) by (intros p P; rewrite Pages; split; [symmetry; apply Same; lia|reflexivity]).
+  pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Stage (eq_sym Pages) Change) as Start.
+  destruct (Read (history_at _ _ _ _ _ _ _ _ Stage)) as [Map Word].
+  pose proof (access w md c lo next h more ro arr m xs b (b_label first) Stage eq_refl Fresh
+    ltac:(intros E; destruct (Root E); split; auto) Enough Var eq_refl (snapshot md g xs b init Var Enough Load)) as Reads.
+  exists next. split; [exact Step|]. rewrite Open by (unfold finish; rewrite !length_app; cbn [List.length]; lia).
+  refine (execute w md a hs ge lo cut rep c next pc v K ro arrays m xs b generic k ts values n body target
+    Ready (Held next eq_refl) Back eq_refl Fresh Empty Root A D Fit ltac:(fold s; lia) ltac:(fold s; lia) Enough Count
+    ltac:(unfold values; rewrite length_firstn; lia) Reads Bank Link Own Map Word Bound Last Labels Head
+    ltac:(intros; apply Open; unfold prefix in *; lia) _).
+  intros y Image. fold h z in Image. set (t := push_address (prepared y body) (address_of a resume)).
+  assert (Init : seed rt (child generic g ys mem y body (address_of a resume)) im (lo_place lo g) (body_sources g) (bindings fn ys) = init).
+  { unfold init,inner. rewrite <- Image. symmetry. apply flags. }
+  pose proof (filled bank ts values h Size) as Scratch. fold z in Scratch. rewrite <- Image in Scratch.
+  assert (Pair : forall world, initial world = t -> paired_at world (SelectRuntime.home_lower w more mem ro h) (fn_params fn) [] (args_of fn) (bindings fn ys)).
+  { intros world Eq. exact (packet_entry world _ fn ys zs y h body _ Given Wide Unique Scratch ltac:(lia) Extra Eq). }
+  specialize (Done y resume more arr values). cbn zeta in Done. rewrite Init in Done.
+  refine (Done Step Past Grow Start (classes _ _ _ _ Given Wide) Load _ SP Pages Same Kept Size Image Last End _).
+  - intros Private Low High.
+    pose proof (keep_metadata _ _ _ _ (private_metadata _ _ _ _ _ Ready Change)
+      (private_metadata _ _ _ _ _ Ready Private)) as Meta.
+    destruct (roots w md g (b_label first) init ys mem ro t more h Var Load Meta Pair) as [Args Incoming].
+    split; [exact Args|]. split; [exact Incoming|].
+    refine (slots c (child generic g ys mem y body (address_of a resume)) _ ys zs Given _ Low High).
+    unfold zs. rewrite length_app. cbn [List.length]. lia.
+  - intros; apply Open; unfold resume in *; lia.
+Qed.

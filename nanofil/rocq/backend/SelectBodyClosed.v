@@ -1,0 +1,59 @@
+(** A file can define a variadic function that no one calls. The
+    linker owes no adapter addresses for that function. When we add a
+    caller, the ordinary safety theorem uses the adapter and body links. *)
+
+From Stdlib Require Import List String ZArith.
+From Nanofil Require Import Term Syntax Values Semantics Ops IRNotation.
+From Backend Require Import Regs Amd64AuditCompiler Amd64Compiled Gimso SelectRep SelectDriver SelectFamilies.
+Import ListNotations.
+Local Open Scope string_scope.
+
+Definition consume := ir_fn{ "local" "consume"(P %"list") -> (RClass P) {
+  @"entry": %"cursor" : P = VaArgs #8;
+    %"q" : A = (Check 0 8 Write 8) %"list";
+    (RawStorePointer 0 (Tmp (TAtom "cursor")) (Tmp (TAtom "q")) Validate.store_effects);
+    %"a" : L = VaArg %"list";
+    %"b" : P = VaArg %"list" => ret %"b"
+} }.
+Definition unused := [IFunc ir_fn{ "export" "main"(L %"x") -> (RClass L) {
+  @"entry": => ret %"x"
+} }; IFunc consume].
+Definition output := Eval vm_compute in
+  match force_pieces (module_code_allocated unused) with Some os => os | None => [] end.
+
+Example unused_safe w : closed_safe w unused (output_lines output).
+Proof.
+  apply safe_all; [closed_calls|vm_compute; reflexivity| |exists output; vm_compute; now repeat split].
+  split; [intros f [E|[E|[]]]; injection E as <-; reflexivity|].
+  split; [|vm_compute; reflexivity]. intros f pl rc bs b i [E|[E|[]]]; injection E as <-;
+    intros _ _ _ [<-|[]] InI; repeat destruct InI as [<-|InI]; try contradiction; exact I.
+Qed.
+
+(** The two pointers and one integer occupy five machine words.
+    The last lower word must travel on the stack before the thunk
+    copies it into the argument packet. *)
+Definition used := [IFunc ir_fn{ "export" "pass"(P %"list", L %"x", P %"y") -> (RClass P) {
+  @"entry": call %"z" : P = $"consume"(P %"list", L %"x", P %"y") => ret %"z"
+} }; IFunc consume].
+Definition assembly := Eval vm_compute in
+  match force_pieces (module_code_allocated used) with Some os => os | None => [] end.
+
+Example pass_safe w table : memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w)
+  FileCall.owned (SelectImport.links OpenIR.E_safe w table) (sites w) used (output_lines assembly).
+Proof.
+  apply safe; [vm_compute; reflexivity| |exists assembly; vm_compute; now repeat split].
+  split; [intros f [E|[E|[]]]; injection E as <-; reflexivity|].
+  split; [|vm_compute; reflexivity]. intros f pl rc bs b i [E|[E|[]]]; injection E as <-;
+    intros _ _ _ [<-|[]] InI; repeat destruct InI as [<-|InI]; try contradiction; exact I.
+Qed.
+
+(** The adapter rejects an empty packet when it needs the list pointer.
+    The proof covers only calls that reach the promotion helper. *)
+Definition short := [IFunc ir_fn{ "export" "pass"() -> (RClass P) {
+  @"entry": call %"z" : P = $"consume"() => ret %"z"
+} }; IFunc consume].
+
+Example too_few : existsb (fun x => match action x with
+  | Instruction _ _ _ _ => andb (name_eqb (fn_name (fn x)) (TAtom "pass")) (negb (family short x))
+  | _ => false end) (items short) = true.
+Proof. vm_compute. reflexivity. Qed.
