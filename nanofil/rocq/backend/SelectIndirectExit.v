@@ -12,6 +12,28 @@ From Backend Require SelectMapChain SelectMapOuter SelectRebind.
 Import ListNotations.
 Local Open Scope Z_scope.
 
+(** An IR primitive has no callee frame to invalidate. It must still
+    restore the caller and return its result on the chosen channel. *)
+Definition returned_at F w inner k v site o m (fast : bool) :=
+  let base := outer F in
+  exists K ro arrays, restored inner k v /\ callers_linked w base (call_machine inner) v /\
+    (if fast then words_on w K m ro inner k v o else exists body, buffer_result w K m ro inner v (site_result site) body o) /\
+    retained w base m v K ro arrays /\ lock_state w (bytes v) (tls base) = released /\
+    (forall x, loan F x -> mapped v x = mapped base x) /\ word_at v (tls base) = limit base /\
+    SelectMap.all_slots w K m v (tls base) (stack v) (top_link base v) (word_at v (top_link base v+8)) /\
+    holds (registered_frame w) w inner m v K ro arrays.
+
+Lemma ordinary_return F w ge inner k v site o m (fast : bool) :
+  (if fast then delivered_with F w ge inner k v o m else delivered_generic F w ge inner k v site o m) ->
+  returned_at F w inner k v site o m fast.
+Proof.
+  intro Delivered. destruct fast.
+  - destruct Delivered as (fr & fuel & ir & K & ro & arrays & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest).
+    now exists K,ro,arrays.
+  - destruct Delivered as (ys & conv & fr & fuel & ir & body & K & ro & arrays & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest & Child & Words & Tail).
+    exists K,ro,arrays. split; [exact Rest|]. split; [exact Child|]. split; [now exists body|exact Tail].
+Qed.
+
 Theorem restore w md os {rt} (a : addresses rt (output_lines os)) c l site b xs o m parent before
     pl rc ls K ro arrays k entry symbol v (fast : bool) :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
@@ -26,28 +48,17 @@ Theorem restore w md os {rt} (a : addresses rt (output_lines os)) c l site b xs 
   suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 = stack before ->
   chain md base cs entry entry links -> retained_on w md c l entry K ro arrays ->
   (forall x, stack entry+8 <= x < stack base+8 -> ~ reserved entry x) ->
-  (if fast then delivered_with F (rebind w D) (environment b) inner k v o m
-   else delivered_generic F (rebind w D) (environment b) inner k v site o m) ->
+  returned_at F (rebind w D) inner k v site o m fast ->
   active_frame w md os a c parent fresh v /\ backed c v /\ chain md base (lc_callers l) parent v ls /\
   exists K' ro' arrays', typed (projection md cs links base entry) w K' m ro' v /\
     retained_world w md c m v K' ro' arrays' /\ SelectMap.mapped_slots w base K' m v /\
     lock_state w (bytes v) (tls base) = released /\
     if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
 Proof.
-  intros base lf f inner links cs F D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Delivered.
-  assert (Return : exists K' ro' arrays', restored inner k v /\ callers_linked w base entry v /\
-    (if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o) /\
-    retained (rebind w D) base m v K' ro' arrays' /\ lock_state w (bytes v) (tls base) = released /\
-    backed c v /\ word_at v (tls base) = limit base /\
-    SelectMap.all_slots w K' m v (tls base) (stack v) (top_link base v) (word_at v (top_link base v+8)) /\
-    holds D (rebind w D) inner m v K' ro' arrays').
-  { destruct fast.
-    - destruct Delivered as (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest).
-      now exists K',ro',arrays'.
-    - destruct Delivered as (ys & conv & fr & fuel & ir & body & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest & Child & Words & Tail).
-      exists K',ro',arrays'. split; [exact Rest|]. split; [exact Child|]. split; [now exists body|exact Tail]. }
+  intros base lf f inner links cs F D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Return.
   destruct Return as (K' & ro' & arrays' & (_ & Stack & BP & Regs & Top) & Child & Words & Heap & Lock & Back & Limit & [Shape Slots] & Held).
   change (call_machine inner) with entry in Stack,BP,Regs,Top.
+  change (outer F) with base in Limit,Shape,Slots. change (call_machine inner) with entry in Child.
   pose proof Saved as (Tail & _ & Bound & _ & _ & Thread & Head & Base & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Eq & TLS).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. unfold links in Prefix.

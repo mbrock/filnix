@@ -32,7 +32,7 @@ Proof.
   let value := eval vm_compute in (function_interface (module_symbols md) outer) in
   lazymatch value with Some ?x => exact x end.
 Defined.
-Definition env := mkGenv md [] free_res.
+Definition env := mkGenv md [(free_name,mkPtr 4096 (Fn free_name))] free_res.
 
 (** The linker places the object at 4080 and the fast entry at 8193.
     Only the entry needs an address outside the file's line table. *)
@@ -203,7 +203,7 @@ Proof.
     + rewrite E. apply null_free.
     + now rewrite E.
   - split; [repeat split; reflexivity|]. split; [exact Bit|]. split; [reflexivity|].
-    split; [rewrite Zero; split; [contradiction|reflexivity]|]. split.
+    split; [rewrite Zero; split; [unfold header_write; contradiction|reflexivity]|]. split.
     + unfold borrowed_storage. cbn zeta. split; [reflexivity|]. split; [reflexivity|].
       split; [auto|]. split; [reflexivity|]. split; [intros; now split|].
       split; [unfold frame_storage,same_word; intros; repeat split; reflexivity|].

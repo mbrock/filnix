@@ -17,13 +17,18 @@ Local Open Scope Z_scope.
 Lemma no_hole w u : hole_at w implementation u = None.
 Proof. vm_compute. reflexivity. Qed.
 
-Lemma free_callers w c u v K m m' ptr : tls u = tls (call_machine c) ->
-  callers_linked w (call_machine c) u u -> frame_storage w c implementation u v -> metadata_kept w u v ->
+(** An indirect call records the frame chain after pushing its return
+    address. The helper receives the state before that push, so its
+    stack can start one word higher than the recorded stack. *)
+Lemma free_callers w c s u v K m m' ptr : tls u = tls (call_machine c) ->
+  stack u <= stack s + 8 -> top_link u u = top_link s s ->
+  callers_linked w (call_machine c) s u -> frame_storage w c implementation u v -> metadata_kept w u v ->
   free_res (WPtr ptr) m = Some (ok,m') ->
   SelectMap.slot_words w K m u (top_link u u) (word_at u (top_link u u+8)) ->
-  callers_linked w (call_machine c) u v /\ SelectMap.slot_words w K m' v (top_link u u) (word_at v (top_link u u+8)).
+  callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K m' v (top_link u u) (word_at v (top_link u u+8)).
 Proof.
-  intros TLS Old Storage Meta Free Words. unfold callers_linked in *. set (head := top_link u u) in *.
+  intros TLS Low Head Old Storage Meta Free Words. unfold callers_linked in *.
+  rewrite <- Head in Old |- *. set (head := top_link u u) in *.
   unfold frame_storage in Storage. rewrite <- TLS in Storage.
   assert (Word : forall p o, frame_chain u head (word_at u (head+8)) p o ->
     word_at v p = word_at u p /\ word_at v (p+8) = word_at u (p+8)).
@@ -95,7 +100,7 @@ Proof.
   { rewrite Stack,Frame,SP. apply wrap_small. rewrite BP,Base. unfold at_slot in Floor. rewrite <- Floor. apply get_reg_range. }
   assert (ThreadHead : top_link base u = top_link u u) by (unfold top_link; now rewrite TLS).
   rewrite ThreadHead in Words.
-  destruct (free_callers w c u v K _ _ _ TLS Linked Storage Meta Free Words) as [Still Scan].
+  destruct (free_callers w c u u v K _ _ _ TLS ltac:(lia) eq_refl Linked Storage Meta Free Words) as [Still Scan].
   assert (Slots : SelectMap.mapped_slots w base K m t).
   { refine (SelectMapLocal.same_words w K m base v t eq_refl eq_refl _). split.
     - unfold SelectMap.outer_mapped. now rewrite Map'.

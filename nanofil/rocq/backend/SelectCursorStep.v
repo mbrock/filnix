@@ -84,7 +84,7 @@ Proof.
   exists reason. split; [exact (refused _ Get)|].
   destruct Diagnosis as [(cap & _ & Match)|Special].
   - left. now exists ro,cap.
-  - right. split; [reflexivity|]. exists K,ro,arrays,(ptr_cap p).
+  - right. left. split; [reflexivity|]. exists K,ro,arrays,(ptr_cap p).
     destruct Input as (_ & Heap & _ & Lower & _). exact (conj Heap (conj Lower Special)).
 Qed.
 End Consume.

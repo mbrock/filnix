@@ -152,7 +152,7 @@ Proof.
   intros _ n base Pin. cbn [model function_lower] in Pin. destruct (name_eqb n inner) eqn:E.
   2: { destruct (name_eqb n many) eqn:M; [|discriminate]. apply term_eqb_eq in M. subst n. injection Pin as <-.
        right. exists (Binding variadic_entry variadic target_env),0,variadic_entry. split.
-       - do 5 (split; [reflexivity|]). split; [do 2 right; now left|]. exists 0,8195.
+       - do 4 (split; [reflexivity|]). split; [do 2 right; now left|]. exists 0,8195.
          split; [repeat split; discriminate|]. split.
          + right. do 3 (split; [reflexivity|]). split; [do 3 eexists; reflexivity|].
            split; [unfold size_modulus; cbn; lia|intros v m (_ & _ & Words); exact Words].
@@ -161,7 +161,7 @@ Proof.
          destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg,Result in Sig.
          change (Some 135 = Some sig) in Sig. injection Sig as <-. cbn zeta. intros _ _. rewrite Arg. now repeat split. }
   apply term_eqb_eq in E. subst n. injection Pin as <-. right. exists row,4,adapter. split.
-  - do 5 (split; [reflexivity|]). split; [do 5 right; now left|].
+  - do 4 (split; [reflexivity|]). split; [do 5 right; now left|].
     exists 8194,8193. split; [repeat split; discriminate|]. split.
     { left. split; [reflexivity|]. split; [do 3 eexists; reflexivity|intros v m (_ & H & _); exact H]. }
     intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ Bad. discriminate.

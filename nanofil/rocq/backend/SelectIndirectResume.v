@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectCall SelectDriver SelectRuntime SelectFramed SelectInv SelectRetained SelectProjection SelectInvoke
   OpenIR OpenLocated OpenReplay SelectImportLive SelectImportResult SelectImportRoots SelectAdapterFrame
   SelectAdapterStep SelectAdapterCopy SelectAdapterRoots SelectIndirectLink SelectMoves.
-From Backend Require SelectResult LocatedLive LocatedCuts LocatedNeed LocatedTyped.
+From Backend Require SelectResult LocatedLive LocatedCuts LocatedNeed LocatedTyped SelectImport SelectFreeLocated.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -37,8 +37,10 @@ Theorem resume_generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
   let lines := copy_lines rc dest exc retok finish in let last := (pc + length lines)%nat in
   program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
-  frame_ready l -> local_objects f = [] -> open_site ge (config_of lo l) site ->
-  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
+  frame_ready l -> local_objects f = [] -> SelectImport.indirect_site ge (config_of lo l) site ->
+  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs ->
+  (if is_free_name (site_name site) then SelectFreeLocated.success ge l site xs m /\ fn_ret (call_function inner) = RVoid
+   else LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> call_home pm rc dest -> site_result site = SelectResult.result_binding rc dest ->
   active_frame w md os a c parent fresh v -> backed c v -> chain md base (lc_callers l) parent v ls ->
@@ -54,7 +56,7 @@ Theorem resume_generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   segment FileCall.owned result a hs ge lo (cuts os md) after c (cuts os md pc) l pc v.
 Proof.
   intros lo base lf f pm fresh lines last Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed Home Res
-    State Back Chain Size Saved Heap Origins Scan Lock TLS (Clear & Len & x & lw & cap & [Data Shadow] & Root & _ & Result)
+    State Back Chain Size Saved Heap Origins Scan Lock TLS (Clear & Len & x & lw & cap & [Data Shadow] & Root & Value & Result)
     Unique Here Inside End.
   pose proof Program as (V & Plain & Reads & Env).
   assert (Member : In (IFunc f) md).
@@ -75,9 +77,22 @@ Proof.
     rewrite Eq. intros. eapply (slots _ _ _ _ _ _ _ _ State pl rc); eassumption.
   - rewrite <- Data. apply wrap_small,read_at_range.
   - intros out t Copy Installed. rewrite <- Res in Copy.
-    pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
-    pose proof (copied_import md ge l site xs m v x cap out o Site Args Safe Packet Result Copy) as Move.
-    destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V Plain Reads Env Ready Replay Move Safe) as (Actual & Step & After).
+    assert (Run : let next := resume_at l site m out in
+      open_lstep OutsideStep ge lo l next /\ open_lstep LinkedIR.E_boundary ge lo l next /\
+      open_replay LinkedIR.E_boundary md ge c next /\
+      forall n, LocatedNeed.needed f (lf_at (lc_frame next)) n -> In (n,P) (function_temps f) ->
+        ~ In n (result_names (site_result site)) -> LocatedNeed.needed f (lf_at lf) n /\
+        read_temp pm out n P = read_temp pm (lf_store lf) n P).
+    { destruct (is_free_name (site_name site)) eqn:Free.
+      - destruct Safe as [Success Void]. rewrite Void in Value. destruct body; try contradiction.
+        destruct Value as [-> [_ ->]]. exact (SelectFreeLocated.replay w md ge c l site xs m v out Program Ready Reach Replay Site Args Success Copy).
+      - assert (Open : open_site ge (config_of lo l) site) by (right; apply SelectImport.ordinary_site; now split).
+        pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
+        pose proof (copied_import md ge l site xs m v x cap out o Open Args Safe Packet Result Copy) as Move.
+        destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V Plain Reads Env Ready Replay Move Safe) as (Actual & Step & After).
+        split; [exact Actual|]. split; [exact Step|]. split; [exact After|].
+        exact (proj2 (import_pointer _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Open Step)). }
+    destruct Run as (Actual & Step & After & Keep).
     set (next := resume_at l site m out) in *. exists next. split; [now apply rt_step|].
     pose proof Installed as (New & Local & Map & Writes).
     assert (Current : active_frame w md os a c parent next t).
@@ -89,8 +104,7 @@ Proof.
     + destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
       split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]].
     + unfold backed. now rewrite Map.
-    + pose proof (import_cut _ _ _ _ _ _ site out m Program Ready Reach (proj2 (site_instruction _ _ _ Site))) as Empty.
-      pose proof (proj2 (import_pointer _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Site Step)) as Keep.
+    + pose proof (import_cut _ _ _ _ _ _ site out m Program Ready Reach (SelectFreeLocated.invocation _ _ _ _ Site)) as Empty.
       assert (World : retained_on w md c next v K ro arrays).
       { destruct Heap as (cfg & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
       destruct dest as [d|d].

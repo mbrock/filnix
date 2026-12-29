@@ -40,7 +40,7 @@ Proof.
       right. exists n,tag,entry. repeat split; try assumption; [now left|]. left. now exists g,need,ws,res.
     + left. split; [|intros t [= <-]; exact Global]. unfold function_check_res. cbn [ptr_cap].
       rewrite Global. cbn [ptr_addr]. now rewrite (proj2 (Z.eqb_neq _ _) Diff).
-  - pose proof Row as (Global & _ & _ & _ & _ & _ & entry & generic & _ & Table & _).
+  - pose proof Row as (Global & _ & _ & _ & _ & entry & generic & _ & Table & _).
     destruct (Z.eqb_spec lw addr) as [<-|Diff].
     + right. exists n,tag,entry. repeat split; try assumption.
       * destruct Table as [[FastRow _]|(Zero & _ & NoneFound & _ & Header)]; [now left|].

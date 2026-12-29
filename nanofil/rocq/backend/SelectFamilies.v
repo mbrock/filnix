@@ -3040,9 +3040,9 @@ Proof.
   destruct Class as [(Ne & g & bytes & ws & res & Find & Obj)|(binding & adapter & ImportRow & Promise)].
   2: { set (site := ExternalMachine.mkCallSite (b_label b) (SelectResult.result_binding rc d) n args rest (b_jump b)).
        set (here := at_inst (fn x) last [] cs (b_label b) (call::rest) (b_jump b) m fuel).
-       assert (CheckedSite : OpenIR.checked_indirect_site ge (config_of lo here) site).
-       { destruct ImportRow as (_ & Find & FreeName & _). split; [reflexivity|]. exists q,base. split; [reflexivity|].
-         split; [|exact (conj GlobalOk (conj Checked (conj Find FreeName)))].
+       assert (CheckedSite : SelectImport.indirect_site ge (config_of lo here) site).
+       { destruct ImportRow as (_ & Find & _). split; [reflexivity|]. exists q,base. split; [reflexivity|].
+         split; [|exact (conj GlobalOk (conj Checked Find))].
          change (value_x ge (view (lo_place lo (fn x)) last) F (Tmp q) = Some (WPtr (mkPtr base (Fn n)))).
          unfold value_x. now rewrite Q. }
        refine (SelectIndirectRun.send_import (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c here site binding tag adapter base sig _ b q s v (lowered x) rc d xs zs

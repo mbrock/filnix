@@ -1584,6 +1584,11 @@ SelectFreeResume.v
 SelectFreeExit.v
 SelectFreeCall.v
 SelectFreeExample.v
+SelectFreeIndirect.v
+SelectFreeLocated.v
+SelectFreeDelivery.v
+SelectFreeFast.v
+SelectFreeLink.v
 VariadicDiagnostic.v
 SelectCursorForm.v
 SelectCursorMoves.v

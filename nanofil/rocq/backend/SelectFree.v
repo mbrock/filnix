@@ -25,11 +25,18 @@ Definition required (md : Syntax.module) :=
 (** A successful free changes the upper bound and sets bit 50 of the
     [[aux]] word. It leaves the old bytes and shadow array in place.
     The library can also use the stack below the return address. *)
-Definition writes v t b :=
-  (b <> 0 -> Z.testbit (word_at v (b-8)) 50 = false /\ word_at t (b-16) = b /\
-    word_at t (b-8) = Z.lor (word_at v (b-8)) (2^50)) /\
+Definition header_write v t b := b <> 0 ->
+  Z.testbit (word_at v (b-8)) 50 = false /\ word_at t (b-16) = b /\
+  word_at t (b-8) = Z.lor (word_at v (b-8)) (2^50).
+
+Definition writes v t b := header_write v t b /\
   forall x, ~ (limit v - stack_slack <= x < stack v) ->
     ~ (b <> 0 /\ b-16 <= x < b) -> bytes t x = bytes v x.
+
+Definition adapter_writes v t b := header_write v t b /\
+  let data := tls v + thread_cc_inline_buffer in let aux := tls v + thread_cc_inline_aux_buffer in
+  forall x, ~ (limit v - stack_slack <= x < stack v) -> ~ (b <> 0 /\ b-16 <= x < b) ->
+    ~ (data <= x < data+8 \/ aux <= x < aux+8) -> bytes t x = bytes v x.
 
 (** With eager binding, the wrapper makes no other call on success.
     The null path returns immediately. The other path checks the
@@ -84,11 +91,10 @@ Proof.
   - rewrite E. unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.
 Qed.
 
-(** The linker supplies the library only for calls that use its public
-    name and signature. By [offered_total], stack exhaustion never has
-    to stand in for an undefined IR operation. *)
-Definition free_links w {rt code} (a : addresses rt code) md ge := required md ->
-  find_fn ge free_name = None /\ lookup free_name (ge_globals ge) = None /\
+(** Direct calls and calls through a pointer reach the same library
+    function. Both use the same rule for its return and its errors. *)
+Definition free_library w {rt code} (a : addresses rt code) ge :=
+  find_fn ge free_name = None /\ external_target ge free_name = true /\
   (forall p m, ge_free ge (WPtr p) m = free_res (WPtr p) m) /\
   imported w free_name = true /\ (exists b, function_lower w free_name = Some b) /\
   (exists target, fast_object w free_name = Some (1065,target) /\
@@ -98,6 +104,8 @@ Definition free_links w {rt code} (a : addresses rt code) md ge := required md -
     | Some t => returns w c K m ro arrays v p t
     | None => exists stop, helper_stop rt implementation v = Some stop /\ stops_at m v p stop
     end.
+
+Definition free_links w {rt code} (a : addresses rt code) md ge := required md -> free_library w a ge.
 
 Lemma stopped m v p stop : stops_at m v p stop -> stop = Exhausted \/ exists why,
   free_res (WPtr p) m = Some (RTrap why,m) /\ runtime_trap m v stop why.

@@ -37,7 +37,8 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   typed (saved F) w K m ro entry /\ separated (saved F) K m arrays /\
   metadata_kept w u entry /\ (forall x, stack entry+8 <= x < stack base+8 -> ~ reserved entry x) /\
   stack entry < stack base /\ surviving base entry /\ SelectCrossMap.rows w md base entry (top entry) /\
-  SelectMap.outer_mapped base entry /\ active_demands w md c l u (SelectCrossMap.live w K entry m) ro.
+  SelectMap.outer_mapped base entry /\ Forall2 (waiting w md K m ro entry) cs nodes /\
+  active_demands w md c l u (SelectCrossMap.live w K entry m) ro.
 Proof.
   intros base f m entry inner cs nodes F D Program Ready Honest Reach Site State Member Suffix Plan Ctx Framed Depth
     Chain Count Heap Active Older Back Slots Free Map SP Thread Bytes BP Regs.
@@ -94,7 +95,7 @@ Proof.
        pose proof (linked_origins _ _ Honest) as Origins. pose proof (metadata_at _ _ _ _ _ _ _ _ New) as Images.
        split; [exact Away|]. split; [lia|]. split; [exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New))|].
        split; [exact (SelectCrossMap.suspended_rows _ _ _ _ _ _ _ _ Ready Origins Images Child Parents ltac:(lia))|].
-       split; [exact (proj1 Scan)|]. destruct Site as [i [At _]]. unfold active_demands in *. rewrite At in Active |- *.
+       split; [exact (proj1 Scan)|]. split; [exact All|]. destruct Site as [i [At _]]. unfold active_demands in *. rewrite At in Active |- *.
        destruct Saved as (_ & Keep & _ & _ & _ & Parent & Head & _).
        assert (First : top entry = frame_link rc s).
        { change (top_link entry entry = frame_link rc s). unfold top_link at 1. rewrite Parent.

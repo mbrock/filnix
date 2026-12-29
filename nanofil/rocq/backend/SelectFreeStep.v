@@ -17,7 +17,7 @@ Let call := Call CVoid (Global free_name) [Arg P src].
 Definition invocation := lf_doomed lf = None /\
   lf_at lf = Exec (site_label site) (call :: site_rest site) (site_jump site) /\
   map_option (arg_x ge old) [Arg P src] = Some [WPtr p] /\
-  find_fn ge free_name = None /\ lookup free_name (ge_globals ge) = None /\
+  find_fn ge free_name = None /\ external_target ge free_name = true /\
   ge_free ge (WPtr p) (lc_mem l) = free_res (WPtr p) (lc_mem l).
 
 Lemma eval_free : invocation ->
@@ -30,7 +30,7 @@ Lemma eval_free : invocation ->
 Proof.
   intros (_ & _ & Args & Find & Global & Free).
   unfold call,inst_step. change (fr_env (frame_of lo lf)) with old.
-  rewrite Args,Find. unfold external_call, external_target. rewrite Global.
+  rewrite Args,Find. unfold external_call. rewrite Global.
   change (negb (is_free_name free_name)) with false. rewrite Free.
   destruct (free_res _ _) as [[[[]|why|why] m]|]; reflexivity.
 Qed.

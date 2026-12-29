@@ -6,7 +6,7 @@
 
 From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require SelectFootprint OpenIR OpenLocated.
+From Backend Require Layout Amd64Memory SelectFootprint OpenIR OpenLocated.
 From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation SelectTerms Amd64File.
 Import ListNotations.
@@ -70,7 +70,12 @@ Definition cursor_fault m v stop why cap :=
 Definition helper_trap name m v stop why := runtime_trap m v stop why \/
   (name = "filc_get_next_ptr_bytes_for_va_arg"%string /\ exists K ro arrays cap,
    SelectFootprint.heap_on K m ro arrays v /\ SelectFootprint.lower_on K m ro v (get_reg S64 RSI v) cap /\
-   (list_fault m v stop why cap \/ cursor_fault m v stop why cap)).
+   (list_fault m v stop why cap \/ cursor_fault m v stop why cap)) \/
+  (name = "pizlonated2ET1065"%string /\
+   let thread := get_reg S64 RDI v in
+   let lw := Amd64Memory.read_at S64 (bytes v) (thread + Layout.thread_cc_inline_aux_buffer) in
+   stop = FailedFreeGlobal lw /\
+   free_global m v lw (Amd64Memory.read_at S64 (bytes v) (thread + Layout.thread_cc_inline_buffer)) why).
 
 (** Every segment in a file uses the same rule for outside calls. Rocq
     takes that rule from the surrounding proof, so even a segment that

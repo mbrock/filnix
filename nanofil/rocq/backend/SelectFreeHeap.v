@@ -8,9 +8,9 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64N
   Amd64Published Located SelectTerms SelectRep SelectFootprint SelectRuntime SelectRetained SelectFree.
 Local Open Scope Z_scope.
 
-(** The IR remembers objects that the collector no longer keeps.
-    Only the argument's object can acquire a new end address here.
-    Its retained header puts that address below the 48-bit limit. *)
+(** Freeing an object sets its end address to its start address.
+    We check that this address fits in 48 bits and that all other
+    objects keep their bounds. *)
 Lemma bounds_after w K m m' ro arrays v lw p : home_lower w K m ro v lw (ptr_cap p) ->
   heap_on K m ro arrays v -> free_res (WPtr p) m = Some (ok,m') ->
   objects_fit (m_regions m) -> freed_empty (m_regions m) ->
@@ -61,10 +61,10 @@ Proof.
       [split; [exact Same|now split]|congruence].
 Qed.
 
-Lemma cache_after w c K m m' ro v t p : free_res (WPtr p) m = Some (ok,m') ->
-  borrowed_storage w c implementation v t -> cache_state w K m ro v -> cache_state w K m' ro t.
+Lemma cache_effect_after w c K m m' ro v t p : free_res (WPtr p) m = Some (ok,m') ->
+  cache_effect w c implementation v t -> cache_state w K m ro v -> cache_state w K m' ro t.
 Proof.
-  intros Free (_ & _ & _ & _ & _ & _ & _ & Caches) Data n g flag Entry a b.
+  intros Free Caches Data n g flag Entry a b.
   destruct (cache_unchanged _ _ _ _ _ _ Data Caches n g flag Entry) as (A & B & Get).
   split; [exact A|]. split; [exact B|]. intros X Y.
   destruct (Get X Y) as (U & V & Keep & Read & obj & Found & Kind & Life).
@@ -72,9 +72,9 @@ Proof.
   destruct (region_after _ _ _ _ _ Free Found) as [Same|[Bad _]]; [split; [exact Same|now split]|congruence].
 Qed.
 
-(** The wrapper borrows stack space below the thunk. On return the
-    same links lead to the suspended frames, and their registered
-    words still hold the same [[capability|capabilities]]. *)
+(** A caller can keep a pointer to an object after freeing it. We
+    show that the collector can still find the pointer on the stack
+    and that its [[capability]] still names the same object. *)
 Lemma retained_after w md c l next K ro arrays v t p :
   ready w md c -> retained_on w md c l v K ro arrays -> helper_prefix c v ->
   free_res (WPtr p) (lc_mem l) = Some (ok,lc_mem next) ->
@@ -86,12 +86,12 @@ Lemma retained_after w md c l next K ro arrays v t p :
 Proof.
   intros Ready [_ Lock Apart Storage Data Safe Rules Info Held] (SP & NZ & Low & ls & Prefix)
     Free Loan Saved Hist (_ & Shadows & Protect & Space & Private).
-  pose proof Loan as (_ & _ & Coherent & Same & Meta & Frames & _).
+  destruct Loan as (_ & _ & Coherent & Same & Meta & Frames & _ & Caches).
   destruct (Coherent Lock Apart) as [Lock' Apart'].
   split; [|apply Same; cbn; intuition discriminate].
   constructor; try assumption.
   - exact (Private c eq_refl Storage).
-  - exact (cache_after _ _ _ _ _ _ _ _ _ Free Loan Data).
+  - exact (cache_effect_after _ _ _ _ _ _ _ _ _ Free Caches Data).
   - exact (Protect c eq_refl Safe).
   - exact (Shadows c eq_refl Rules).
   - exact (keep_metadata _ _ _ _ Info Meta).

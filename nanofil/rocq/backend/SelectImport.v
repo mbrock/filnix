@@ -10,7 +10,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Step Amd64Flow Amd64Procedure Amd64File Amd64AuditInterface Gimso SelectRep SelectFile
   SelectRuntime SelectHomes SelectContext SelectFramedSafety SelectPrefix SelectPacket SelectImportPacket OpenIR.
 From Backend Require Import Amd64ProcedureLoop SelectIndirectLink.
-From Backend Require SelectFastSource SelectFree SelectCrossMap.
+From Backend Require SelectFastSource SelectFree SelectCrossMap SelectGenericSend.
+From Backend Require Import SelectFramed.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -219,8 +220,11 @@ Definition observed r body := match r,body with
     matching call shapes in the file, regardless of the pointer value. *)
 Definition indirect_row n base b tag adapter :=
   let g := callee b in
-  lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\ is_free_name n = false /\
-  fn_name g = n /\ find_fn (environment b) n = Some (Semantics.Defined g) /\
+  lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\
+  (if is_free_name n then n = free_name /\ g = free_signature n /\ tag = 1065 /\
+     adapter = "pizlonated2ET1065" /\ SelectFree.free_library w a ge
+   else find_fn (environment b) n = Some (Semantics.Defined g)) /\
+  fn_name g = n /\
   In (fn_ret g) [RVoid; RClass W; RClass L; RClass P; RClass Single; RClass Double] /\
   exists fast generic, outside_entry generic adapter /\
   ((fast_object w n = Some (tag,fast) /\
@@ -265,12 +269,58 @@ Definition offered_indirect o site c pc F (fast : bool) :=
   if fast then nth_error code pc = Some fast_line /\ wire F = args_of (call_function c) /\ entered F w c
   else nth_error code pc = Some generic_line /\ entered_generic F w c (site_args site).
 
+Definition indirect_site (cfg : config) site :=
+  let fr := c_frame cfg in let n := site_name site in
+  fr_doomed fr = None /\ exists q b,
+    fr_at fr = Exec (site_label site)
+      (RawCall (site_result site) (Tmp q) (site_args site) :: site_rest site) (site_jump site) /\
+    value_x ge (fr_env fr) F (Tmp q) = Some (WPtr (mkPtr b (Fn n))) /\
+    lookup n (ge_globals ge) = Some (mkPtr b (Fn n)) /\
+    function_check_res ge (mkPtr b (Fn n)) = Some ok /\ find_fn ge n = None.
+
+Lemma ordinary_site cfg site : indirect_site cfg site /\ is_free_name (site_name site) = false <->
+  checked_indirect_site ge cfg site.
+Proof.
+  split.
+  - intros [(D & q & b & At & V & G & C & N) H]. split; [exact D|]. exists q,b. now repeat split.
+  - intros (D & q & b & At & V & G & C & N & H). split; [|exact H]. split; [exact D|]. exists q,b. now repeat split.
+Qed.
+
+(** The adapter clears the first two buffer slots after free returns.
+    It neither publishes cache entries nor writes a frame origin.
+    It therefore uses the same frame and cache policy as fast free.
+    We measure the caller's stack before the return address is pushed. *)
+Definition adapter_return o F D inner u p v m' :=
+  let m := call_memory inner in let K := kept F in let ro := readonly F in let arr := arrays F in
+  let s := call_machine inner in
+  free_res (WPtr p) m = Some (ok,m') /\
+  SelectFree.adapter_writes u v (ptr_addr p) /\ mapped v = mapped u /\
+  restored inner (continuation F) v /\ (forall x, stack_word u 0 None x -> same_word u v x) /\
+  get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = 8 /\ SelectGenericSend.cell_at s v 0 0 0 /\
+  lock_state w (bytes v) (tls s) = lock_state w (bytes s) (tls s) /\
+  represents_memory w v m' /\ keeps_heap (rebind w D) K (fun d => d = o) s v m ro arr K m' ro arr /\
+  frame_unchanged D s v /\ metadata_kept w s v /\ frame_storage w o SelectFree.implementation s v /\
+  word_at v (tls s) = word_at s (tls s) /\ cache_effect w o SelectFree.implementation s v.
+
+Definition adapter_free o F D inner site u :=
+  let m := call_memory inner in let lw := word_at u (tls u + thread_cc_inline_aux_buffer) in
+  exists p words,
+  indirect_call_conv (free_signature free_name) (site_result site) (site_args site) (call_arguments inner) =
+    Some (Converted [WPtr p] words) /\ SelectGenericSend.cell_at u u 0 (ptr_addr p) lw /\
+  match call_helper rt "pizlonated2ET1065" u with
+  | Some v => exists m', adapter_return o F D inner u p v m'
+  | None => exists stop, helper_stop rt "pizlonated2ET1065" u = Some stop /\
+    (stop = Exhausted \/ exists why, free_res (WPtr p) m = Some (RTrap why,m) /\
+     (stop = FailedCheck lw (Some why) \/
+      (stop = FailedFreeGlobal lw /\ free_global m u lw (ptr_addr p) why)))
+  end.
+
 (** The promise covers only call shapes that occur in this file.
     The adapter checks the byte count before calling the body. When
     the packet is short, the link records the argument-size failure.
     The caller observes only that the outside function ended the run. *)
 Definition promise_at n base b tag adapter o := forall site cfg xs pc u F thread D sig,
-  site_name site = n -> checked_indirect_site ge cfg site ->
+  site_name site = n -> indirect_site cfg site ->
   (exists f block q, In (IFunc f) md /\ In block (fn_blocks f) /\
     In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block)) ->
   map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
@@ -283,6 +333,7 @@ Definition promise_at n base b tag adapter o := forall site cfg xs pc u F thread
   if (List.length (site_args site) <? List.length (fn_params (callee b)))%nat then
     fast = false /\ call_helper rt symbol u = None /\ helper_stop rt symbol u = Some CallbackExit /\
     indirect_call_conv (callee b) (site_result site) (site_args site) xs = Some (ConvTrap ArgumentSize)
+  else if is_free_name n then (if fast then True else adapter_free o F D inner site u)
   else match call_helper rt symbol u with
   | Some v => exists o m', (if fast then delivered_with F (rebind w D) (environment b) inner k v o m'
       else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\

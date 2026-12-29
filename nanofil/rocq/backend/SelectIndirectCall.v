@@ -8,7 +8,8 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMac
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64File Located Gimso
   SelectTerms SelectRep SelectFile SelectFragment SelectRuntime SelectImport SelectAdapterCall
-  SelectFramedSafety OpenIR SelectIndirectLink.
+  SelectFramedSafety OpenIR SelectIndirectLink SelectContext SelectIndirectExit SelectFreeDelivery SelectDriver.
+From Backend Require SelectFreeLocated.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -33,7 +34,8 @@ Qed.
 
 Section Transfer.
 Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses rt code)
-  (ge : genv) (c : function_call) (lo : layout).
+  (ge : genv) (c : function_call).
+Let lo := layout_of md.
 
 Lemma resolved_entry site cfg b tag adapter base sig u f block q :
   let n := site_name site in let fast := sig =? tag in let p := if fast then base else base+8 in
@@ -45,7 +47,7 @@ Lemma resolved_entry site cfg b tag adapter base sig u f block q :
   effective_address (mkAddress RSI (if fast then 0 else 8)) u = p /\ accessible S64 p u = true /\
   outside_entry a (word_at u p) (if fast then symbol_name b else adapter).
 Proof.
-  intros n fast p Honest Pin (_ & _ & _ & _ & _ & _ & entry & generic & Outside & Row & Match)
+  intros n fast p Honest Pin (_ & _ & _ & _ & _ & entry & generic & Outside & Row & Match)
     Hist F B I Width Sig Base.
   pose proof (get_reg_range S64 RSI u) as Range. rewrite Base in Range.
   destruct Row as [(Row & _ & Word)|(-> & _ & _ & _ & Bound & Read)].
@@ -68,7 +70,9 @@ Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   let symbol := if fast then symbol_name b else adapter in let k := address_of a (S pc) in
   let inner := mkFunctionCall symbol (callee b) xs (c_mem cfg) (push_address u k) in
   honest w rt -> function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter ->
-  promise OutsideStep w md a ge n base b tag adapter -> checked_indirect_site ge cfg site ->
+  promise OutsideStep w md a ge n base b tag adapter -> indirect_site ge cfg site ->
+  (fast = true -> is_free_name n = false) -> (forall ds, site_result site <> CTuple ds) ->
+  outer F = call_machine c -> top (call_machine inner) <> 0 ->
   represents_memory w u (c_mem cfg) -> In (IFunc f) md -> In block (fn_blocks f) ->
   In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block) ->
   (List.length (Abi.fast_args (site_args site)) <= 4)%nat ->
@@ -79,12 +83,12 @@ Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   (if fast then registered_at w thread inner F D else registered_generic w thread inner F D) ->
   fragment result a c ge lo (fun dst last v =>
     dst = None /\ last = l /\ exists o m',
-    (if fast then delivered_with F (rebind w D) (environment b) inner k v o m'
-     else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\
-    LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) (if fast then observed (site_result site) o else o) m')
+    returned_at F (rebind w D) inner k v site o m' fast /\
+    (if is_free_name n then SelectFreeLocated.success ge l site xs m' /\ fn_ret (call_function inner) = RVoid
+     else LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) (if fast then observed (site_result site) o else o) m'))
     [if fast then fast_line else generic_line] pc l u.
 Proof.
-  intros cfg n fast symbol k inner H Pin Row Promise Site Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.
+  intros cfg n fast symbol k inner H Pin Row Promise Site Ordinary Scalar Parent NZ Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.
   destruct (resolved_entry site cfg b tag adapter base sig u f block q H Pin Row Hist Fn Block At Width Sig Base)
     as (Addr & Map & Outside & Link & Reporter & NotCheck).
   specialize (Promise c site cfg xs pc u F thread D sig eq_refl Site
@@ -107,8 +111,34 @@ Proof.
     ltac:(now rewrite Addr) ltac:(now rewrite Addr)),Reporter. apply String.eqb_neq in NotCheck. rewrite NotCheck.
   unfold helper_result. destruct (Nat.ltb _ _) eqn:Short in Promise.
   { destruct Promise as (_ & No & Stop & _). rewrite No. unfold runtime_stop. rewrite Stop. now left. }
+  destruct (is_free_name n) eqn:IsFree.
+  { assert (Generic : fast = false) by (destruct fast; [specialize (Ordinary eq_refl); discriminate|reflexivity]).
+    destruct Row as (_ & _ & Row & _). rewrite IsFree in Row.
+    destruct Row as (Name & Func & Tag & Adapter & _ & External & Linked & _).
+    rewrite <- Name in External.
+    rewrite Generic in Promise,Offer,Reg |- *. destruct Offer as (Cont & _ & Ctx & _ & _ & Entry).
+    assert (Sym : symbol = "pizlonated2ET1065") by (unfold symbol; now rewrite Generic).
+    assert (Void : fn_ret (call_function inner) = RVoid) by (change (fn_ret (callee b) = RVoid); now rewrite Func).
+    destruct Promise as (p & words & Convert & [Data Aux] & Run).
+    assert (Conv : indirect_call_conv (free_signature n) (site_result site) (site_args site) xs = Some (Converted [WPtr p] words))
+      by (rewrite Name; exact Convert).
+    rewrite Sym. destruct (call_helper rt "pizlonated2ET1065" u) as [v|].
+    - destruct Run as [m Return].
+      destruct (adapter_exit w c F D inner u p v m (site_args site) thread site words Parent eq_refl NZ Ctx Entry Reg Void Scalar Convert Return)
+        as [Bounds [o Done]]. rewrite Cont in Done.
+      exists l. split; [apply rt_refl|]. left. do 3 (split; [reflexivity|]). exists o,m.
+      split; [exact Done|]. split; [|exact Void]. split; [exact IsFree|]. split; [exact External|].
+      split; [exists p,words; split; [exact Conv|exact (conj (Linked p _) (proj1 Return))]|exact Bounds].
+    - destruct Run as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop.
+      destruct Allowed as [->|(reason & Trap & Diagnosis)]; [now left|]. right. exists l,reason. split; [apply rt_refl|].
+      split; [exact (SelectFreeLocated.failed md ge l site xs p words Site Args IsFree External Conv (Linked p _) reason Trap)|].
+      destruct Diagnosis as [->|[-> Global]].
+      + left. exists (fun _ => false),CNone. now left.
+      + right. right. split; [reflexivity|]. split; [reflexivity|].
+        rewrite <- Data in Global. exact Global. }
   destruct (call_helper rt symbol u) as [v|] eqn:Run.
-  - exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. now split.
+  - exists l. split; [apply rt_refl|]. left. do 3 (split; [reflexivity|]).
+    destruct Promise as (o & m & Delivery & Safe). exists o,m. split; [now apply ordinary_return with (environment b)|exact Safe].
   - destruct Promise as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop. now left.
 Qed.
 End Transfer.
