@@ -1,5 +1,6 @@
 # This build lets FTLC insert capability checks before native optimization.
 {
+  bzip2,
   fetchurl,
   ftlc,
   lz4,
@@ -18,6 +19,15 @@ let
       shift
       mkdir -p "$bin"
       local -a util=("$@" -O3 -I$s $s/libutil/eprintf.c)
+      for tool in basename dirname pwd readlink; do
+        FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" $s/libutil/fshut.c -o "$bin/$tool"
+      done
+      for tool in link unlink rmdir; do
+        FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" -o "$bin/$tool"
+      done
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/mkdir.c $s/libutil/{mode,mkdirp,strlcpy}.c -o "$bin/mkdir"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/mkfifo.c $s/libutil/mode.c -o "$bin/mkfifo"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/tee.c $s/libutil/{ealloc,writeall}.c -o "$bin/tee"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/cat.c $s/libutil/{concat,writeall}.c -o "$bin/cat"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/echo.c $s/libutil/{putword,fshut}.c -o "$bin/echo"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/cmp.c $s/libutil/fshut.c -o "$bin/cmp"
@@ -46,6 +56,35 @@ ftlc.overrideAttrs (
     patches = [ ./ptr.patch ];
     dontPatchELF = true;
     dontStrip = true;
+    passthru.bzip2 = runCommand "ftlc-ptr-bzip2-${bzip2.version}" { } ''
+      export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
+      tar xf ${bzip2.src}
+      cd bzip2-${bzip2.version}
+      mkdir -p "$out/bin" "$out/libexec/native"
+      sources=(-O3 blocksort.c huffman.c crctable.c randtable.c compress.c decompress.c bzlib.c)
+      ${ftlc}/bin/ftlc "''${sources[@]}" bzip2.c -o "$out/libexec/native/bzip2"
+      # The heap stream borrows the CLI's buffers. Each command processes
+      # one stream at a time, so these buffers can outlive the call.
+      substitute bzip2.c checked.c \
+        --replace-fail 'UChar   ibuf[5000];' 'static UChar ibuf[5000];' \
+        --replace-fail 'UChar   obuf[5000];' 'static UChar obuf[5000];'
+      ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" checked.c -o "$out/bin/bzip2"
+      ${final.finalPackage}/bin/ftlc --pizlo-stack -O3 bzip2recover.c -o "$out/bin/bzip2recover"
+      for i in 1 2 3; do
+        for bin in "$out/bin" "$out/libexec/native"; do
+          "$bin/bzip2" -"$i" < sample$i.ref | cmp - sample$i.bz2
+          "$bin/bzip2" -d < sample$i.bz2 | cmp - sample$i.ref
+        done
+      done
+      "$out/bin/bzip2" -ds < sample3.bz2 | cmp - sample3.ref
+      "$out/bin/bzip2" -1k sample1.ref
+      cmp sample1.ref.bz2 sample1.bz2
+      "$out/bin/bzip2recover" sample1.bz2
+      "$out/bin/bzip2" -dc rec00001sample1.bz2 | cmp - sample1.ref
+      install -Dm644 -t "$out/share/licenses/bzip2" LICENSE
+      echo 'Filnix gives the three bzip2 CLI stream buffers static storage.' > "$out/share/licenses/bzip2/changes"
+      cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
+    '';
     passthru.sbase = runCommand "ftlc-ptr-sbase-0.1" { } ''
       export FTLC_NOCACHE=1
       ${buildSbase}
@@ -130,6 +169,9 @@ ftlc.overrideAttrs (
           strcpy-overrun memchr-overrun freed-duplicate truncated-slot unterminated-number \
           short-endptr forged-endptr readonly-endptr errno-past stack-endptr message-write message-end unknown-write
         test "$(cat output)" = atcat
+        PZ_TEST=Abc mode=--pizlo-stress checked ${./posix.c} env-before env-end env-write env-name \
+          link-target cwd-size stat-size clock-readonly pipe-size wait-size readlink-size fdopen-mode \
+          case-end time-size readlink-shadow
         mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
           read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
           unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly
@@ -186,6 +228,25 @@ ftlc.overrideAttrs (
       ./echo -n one two > words
       printf 'one two' | cmp - words
       printf 'a\0b\377' > bytes
+      ./mkdir -p -m 750 tree/leaf
+      ./mkdir -p tree/leaf
+      test "$(stat -c %a tree/leaf)" = 750
+      ./mkfifo tree/fifo
+      test -p tree/fifo
+      ./unlink tree/fifo
+      ./tee -i tree/leaf/data < bytes | cmp - bytes
+      ./link tree/leaf/data hard
+      ./unlink tree/leaf/data
+      cmp hard bytes
+      ln -s tree/leaf sym
+      test "$(./readlink sym)" = tree/leaf
+      test "$(./readlink -f sym)" = "$PWD/tree/leaf"
+      test "$(./basename tree/leaf.txt/ .txt)" = leaf
+      test "$(./dirname tree/leaf/)" = tree
+      (cd sym; test "$(../../pwd -L)" = "$PWD"; test "$(../../pwd -P)" = "$(pwd -P)")
+      ./unlink sym
+      ./rmdir -p tree/leaf
+      test ! -e tree
       cat words input bytes > expected
       ./cat words - bytes < input > output
       cmp expected output

@@ -47,6 +47,11 @@ the same sbase sources. `tr` selects a character test from a table of
 function pointers. Both `tr` and `wc` use `bsearch` to look up Unicode
 characters, so one callback can invoke another.
 
+The filesystem tests use `mkdir`, `mkfifo`, `tee`, `link`, `unlink` and
+`rmdir` to create and remove a directory tree. They check how `basename`
+and `dirname` handle trailing slashes. They also compare the logical and
+physical paths that `pwd` and `readlink` report for a symbolic link.
+
 ## Run the checked utilities
 
 The `ftlc-ptr.sbase` package puts the checked programs in `bin` and the
@@ -66,6 +71,27 @@ and I/O. The script checks the output after stopping the clock. `head` and
 `split` read 4 MiB of text, `seq` prints 100,000 numbers and `tsort` orders
 a chain of 1,100 edges. `wc` counts lines, words and characters in 640 KiB
 of UTF-8 text. `tr` converts the same text to uppercase.
+
+## How bzip2 lends buffers to a stream
+
+The `ftlc-ptr.bzip2` package builds `bzip2` and `bzip2recover` with checks.
+The build compares compressed and decompressed bytes with the upstream
+samples and runs the same samples through plain FTLC's build of `bzip2`.
+
+```sh
+bz=$(nix build .#ftlc-ptr.bzip2 --no-link --print-out-paths)
+"$bz/bin/bzip2" -1c < experiments/ftlc-ptr/runtime.c | "$bz/bin/bzip2" -dc | cmp - experiments/ftlc-ptr/runtime.c
+```
+
+The original command passes stack buffers to `libbz2`. The library saves
+their addresses in a heap stream, where checked FTLC drops their bounds.
+The command processes one stream at a time, so the checked build gives its
+three buffers static storage. The library and `bzip2recover` need no edits.
+The plain build in `libexec/native` uses the original command too.
+
+The checked command cannot install its signal handlers. An interrupt can
+therefore leave an incomplete output file. Use a pipe or keep the input
+with `-k` when trying the file commands.
 
 ## How the checks work
 
@@ -310,6 +336,27 @@ range before `read`, `write` or `memcmp` can touch the buffer.
 "$cc" -O3 --pizlo-stress "$exp/libc.c" -o example
 printf x | ./example
 ```
+
+## How libc calls the operating system
+
+The pass redirects calls such as `stat` to native wrappers in the
+[runtime](runtime.c). Each wrapper receives the ordinary arguments, then
+a descriptor for each pointer. A wrapper that returns a pointer also gets
+a slot for its descriptor. These calls cannot run the collector.
+
+The wrapper checks each path through its terminating zero. `getcwd` and
+`realpath` require caller-supplied buffers and return the caller's bounds.
+`readlink` writes no terminator and clears only the shadow slots touched by
+the returned bytes. `getenv` gives each value read-only bounds from the
+first byte after `=` through the terminating zero. Checked code cannot
+change the environment.
+
+The [process example](posix.c) forks a child that writes an environment
+value to a pipe. The parent reads it through `fdopen` and checks the exit
+status with `waitpid`. A process can ignore a signal or restore its default
+action. For a user handler, `signal` returns `SIG_ERR` and sets `errno` to
+`ENOTSUP` without changing the previous action. A native signal handler
+cannot enter a checked call frame.
 
 ## What a stream can change
 

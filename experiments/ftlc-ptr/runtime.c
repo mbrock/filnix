@@ -278,18 +278,6 @@ static unsigned long __pz_room(struct __pz_desc *d, const void *p, int writing) 
     return d->size - off;
 }
 
-int __pz_fstat(int fd, struct stat *st, struct __pz_desc *d) {
-    if (__pz_room(d, st, 1) < sizeof *st) __builtin_trap();
-    // A failing call must leave both the bytes and their capabilities alone.
-    struct stat result = {0};
-    int status = fstat(fd, &result);
-    if (!status) {
-        memcpy(st, &result, sizeof result);
-        __pz_clear(d, st, sizeof result);
-    }
-    return status;
-}
-
 static unsigned long __pz_string(struct __pz_desc *d, const char *p) {
     unsigned long n = __pz_room(d, p, 0);
     for (unsigned long i = 0; i < n; ++i) if (!p[i]) return i;
@@ -306,14 +294,9 @@ int __pz_open(const char *path, int flags, va_list ap, struct __pz_desc *pd, str
     return open(path, flags, mode);
 }
 
-int __pz_remove(const char *path, struct __pz_desc *pd) {
-    __pz_string(pd, path);
-    return remove(path);
-}
-
 // FTLC returns a literal from its 134-entry table or reuses one buffer
 // for unknown errors. Each distinct allocation keeps its own read-only bounds.
-char *__pz_strerror(int error, struct __pz_desc **result) {
+char *__pz_os_strerror(int error, struct __pz_desc **result) {
     static struct __pz_desc messages[134], unknown;
     static char buffer[sizeof __ftl_strerror_buf];
     char *s = strerror(error);
@@ -332,7 +315,7 @@ char *__pz_strerror(int error, struct __pz_desc **result) {
     return s;
 }
 
-void __pz_perror(const char *s, struct __pz_desc *d) {
+void __pz_os_perror(const char *s, struct __pz_desc *d) {
     unsigned long n = s ? __pz_string(d, s) : 0;
     if (n) {
         int saved = errno;
@@ -344,9 +327,187 @@ void __pz_perror(const char *s, struct __pz_desc *d) {
     perror(0);
 }
 
-FILE *__pz_fopen(const char *path, const char *mode, struct __pz_desc *pd, struct __pz_desc *md) {
+// The target-specific part of FTLC's runtime follows this file.
+int mkfifo(const char *, unsigned);
+int symlink(const char *, const char *);
+int rename(const char *, const char *);
+int chdir(const char *);
+int chmod(const char *, unsigned);
+long readlink(const char *, char *, unsigned long);
+char *getcwd(char *, unsigned long);
+char *realpath(const char *, char *);
+
+// Check the entire destination before a system call can have side effects.
+// Fixed-size results pass through private storage so a failed call changes
+// neither the caller's bytes nor their shadow.
+static void __pz_output(struct __pz_desc *d, void *p, unsigned long n) {
+    if (__pz_room(d, p, 1) < n) __builtin_trap();
+}
+
+static void __pz_commit(struct __pz_desc *d, void *p, const void *src, unsigned long n) {
+    memcpy(p, src, n);
+    __pz_clear(d, p, n);
+}
+
+static int __pz_stat(int fd, const char *path, int follow, struct stat *st, struct __pz_desc *d) {
+    __pz_output(d, st, sizeof *st);
+    struct stat result = {0};
+    int status = !path ? fstat(fd, &result) : follow ? stat(path, &result) : lstat(path, &result);
+    if (!status) __pz_commit(d, st, &result, sizeof result);
+    return status;
+}
+
+int __pz_os_fstat(int fd, struct stat *st, struct __pz_desc *d) {
+    return __pz_stat(fd, 0, 0, st, d);
+}
+
+int __pz_os_stat(const char *path, struct stat *st, struct __pz_desc *pd, struct __pz_desc *d) {
+    __pz_string(pd, path);
+    return __pz_stat(-1, path, 1, st, d);
+}
+
+int __pz_os_lstat(const char *path, struct stat *st, struct __pz_desc *pd, struct __pz_desc *d) {
+    __pz_string(pd, path);
+    return __pz_stat(-1, path, 0, st, d);
+}
+
+#define PZ_PATH(fn) int __pz_os_##fn(const char *path, struct __pz_desc *d) { \
+    __pz_string(d, path); return fn(path); }
+PZ_PATH(remove)
+PZ_PATH(unlink)
+PZ_PATH(rmdir)
+PZ_PATH(chdir)
+#undef PZ_PATH
+
+#define PZ_MODE(fn, type) int __pz_os_##fn(const char *path, type mode, struct __pz_desc *d) { \
+    __pz_string(d, path); return fn(path, mode); }
+PZ_MODE(mkdir, unsigned)
+PZ_MODE(mkfifo, unsigned)
+PZ_MODE(chmod, unsigned)
+PZ_MODE(access, int)
+#undef PZ_MODE
+
+#define PZ_PATHS(fn) int __pz_os_##fn(const char *a, const char *b, struct __pz_desc *ad, struct __pz_desc *bd) { \
+    __pz_string(ad, a); __pz_string(bd, b); return fn(a, b); }
+PZ_PATHS(link)
+PZ_PATHS(symlink)
+PZ_PATHS(rename)
+#undef PZ_PATHS
+
+long __pz_os_readlink(const char *path, char *buf, unsigned long n, struct __pz_desc *pd, struct __pz_desc *d) {
+    __pz_string(pd, path);
+    if (n) __pz_output(d, buf, n);
+    long got = readlink(path, buf, n);
+    if (got > 0) __pz_clear(d, buf, got);
+    return got;
+}
+
+char *__pz_os_getcwd(char *buf, unsigned long n, struct __pz_desc *d, struct __pz_desc **result) {
+    __pz_output(d, buf, n);
+    char *p = getcwd(buf, n);
+    if (p) __pz_clear(d, buf, __pz_string(d, buf) + 1);
+    *result = p ? d : 0;
+    return p;
+}
+
+char *__pz_os_realpath(const char *path, char *buf, struct __pz_desc *pd,
+                      struct __pz_desc *d, struct __pz_desc **result) {
+    __pz_string(pd, path);
+    char tmp[4096];
+    *result = 0;
+    if (!realpath(path, tmp)) return 0;
+    unsigned long n = strlen(tmp) + 1;
+    __pz_output(d, buf, n);
+    __pz_commit(d, buf, tmp, n);
+    *result = d;
+    return buf;
+}
+
+// Checked code cannot change environ. Give each value stable read-only
+// bounds, excluding the name and '=' even when two lookups overlap.
+char *__pz_os_getenv(const char *name, struct __pz_desc *d, struct __pz_desc **result) {
+    static struct __pz_desc *values;
+    unsigned long n = __pz_string(d, name);
+    *result = 0;
+    if (!environ || !n || strchr(name, '=')) return 0;
+    if (!values) {
+        unsigned long count = 0;
+        while (environ[count]) ++count;
+        values = calloc(count + 1, sizeof *values);
+        if (!values) __builtin_trap();
+    }
+    for (unsigned long i = 0; environ[i]; ++i) {
+        char *s = environ[i];
+        if (strncmp(s, name, n) || s[n] != '=') continue;
+        s += n + 1;
+        values[i].base = s;
+        values[i].size = strlen(s) + 1;
+        *result = &values[i];
+        return s;
+    }
+    return 0;
+}
+
+int __pz_os_pipe(int *fds, struct __pz_desc *d) {
+    int pair[2];
+    __pz_output(d, fds, sizeof pair);
+    int status = pipe(pair);
+    if (!status) __pz_commit(d, fds, pair, sizeof pair);
+    return status;
+}
+
+int __pz_os_waitpid(int pid, int *status, int options, struct __pz_desc *d) {
+    int value;
+    if (status) __pz_output(d, status, sizeof value);
+    int child = waitpid(pid, &value, options);
+    if (child > 0 && status) __pz_commit(d, status, &value, sizeof value);
+    return child;
+}
+
+int __pz_os_wait(int *status, struct __pz_desc *d) {
+    return __pz_os_waitpid(-1, status, 0, d);
+}
+
+int __pz_os_utime(const char *path, const struct utimbuf *times, struct __pz_desc *pd, struct __pz_desc *td) {
+    __pz_string(pd, path);
+    if (times && __pz_room(td, times, 0) < sizeof *times) __builtin_trap();
+    return utime(path, times);
+}
+
+long __pz_os_time(long *out, struct __pz_desc *d) {
+    if (out) __pz_output(d, out, sizeof *out);
+    long value = time(0);
+    if (out && value != -1) __pz_commit(d, out, &value, sizeof value);
+    return value;
+}
+
+int __pz_os_clock_gettime(int id, struct timespec *out, struct __pz_desc *d) {
+    struct timespec ts;
+    __pz_output(d, out, sizeof ts);
+    int status = clock_gettime(id, &ts);
+    if (!status) __pz_commit(d, out, &ts, sizeof ts);
+    return status;
+}
+
+__sighandler_t __pz_os_signal(int sig, __sighandler_t h, struct __pz_desc *d, struct __pz_desc **result) {
+    // Native asynchronous callbacks cannot enter a checked frame.
+    *result = 0;
+    if (h != SIG_DFL && h != SIG_IGN) { errno = 95; return SIG_ERR; }
+    return signal(sig, h);
+}
+
+FILE *__pz_os_fdopen(int fd, const char *mode, struct __pz_desc *md, struct __pz_desc **result) {
+    __pz_string(md, mode);
+    *result = 0;
+    if (fd >= 256) { errno = 24; return 0; }
+    return fdopen(fd, mode);
+}
+
+FILE *__pz_os_fopen(const char *path, const char *mode, struct __pz_desc *pd,
+                    struct __pz_desc *md, struct __pz_desc **result) {
     __pz_string(pd, path);
     __pz_string(md, mode);
+    *result = 0;
     FILE *fp = fopen(path, mode);
     // FTLC can also open write-only streams outside its stream table.
     if ((unsigned long)fp > 256) return __ftl_no_stream(fileno(fp));
@@ -431,6 +592,36 @@ char *__pz_checked_strrchr(const char *s, int c) {
         if (*s == (char)c) last = (char *)s;
     } while (*s++);
     return last;
+}
+
+char *__pz_checked___xpg_basename(char *p) {
+    if (!p || !*p) return (char *)".";
+    unsigned long n = __pz_checked_strlen(p);
+    while (n > 1 && p[n - 1] == '/') p[--n] = 0;
+    char *s = __pz_checked_strrchr(p, '/');
+    return s && s[1] ? s + 1 : p;
+}
+
+char *__pz_checked_dirname(char *p) {
+    unsigned long n = p ? __pz_checked_strlen(p) : 0;
+    while (n > 1 && p[n - 1] == '/') --n;
+    while (n && p[n - 1] != '/') --n;
+    if (!n) return (char *)".";
+    while (n > 1 && p[n - 1] == '/') --n;
+    p[n] = 0;
+    return p;
+}
+
+int __pz_checked_strncasecmp(const char *a, const char *b, unsigned long n) {
+    while (n--) {
+        int x = tolower((unsigned char)*a++), y = tolower((unsigned char)*b++);
+        if (!x || x != y) return x - y;
+    }
+    return 0;
+}
+
+int __pz_checked_strcasecmp(const char *a, const char *b) {
+    return __pz_checked_strncasecmp(a, b, ~0UL);
 }
 
 char *__pz_checked_strstr(const char *s, const char *needle) {

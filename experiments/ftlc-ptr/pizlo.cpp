@@ -493,14 +493,28 @@ struct Pass {
                 b->append(i);
                 return;
             }
-            if (g->is_runtime && g->name == "strerror" && i->ty == Ty::Ptr &&
-                i->ops.size() == 1 && i->ops[0]->ty == Ty::I32) {
-                Inst* ret = local(8);
-                i->callee = images.helper("__pz_strerror");
-                add_operand(i, ret);
-                b->append(i);
-                cap[i] = read(ret);
-                return;
+            // Native wrappers cannot collect. Their original arguments are
+            // followed by pointer bounds and, for pointer returns, a slot.
+            if (g->is_runtime) {
+                auto it = images.helpers.find("__pz_os_" + g->name);
+                if (it != images.helpers.end()) {
+                    Function* wrapper = it->second;
+                    usize n = i->ops.size();
+                    if (n != g->params.size() || n > wrapper->params.size() || i->ty != wrapper->ret_ty)
+                        fatal("--pizlo-stack: invalid call to %s", g->name.c_str());
+                    for (usize k = 0; k < n; ++k) {
+                        Inst* arg = i->ops[k];
+                        if (arg->ty != wrapper->params[k]) fatal("--pizlo-stack: invalid argument to %s", g->name.c_str());
+                        if (arg->ty == Ty::Ptr) add_operand(i, cap[arg]);
+                    }
+                    Inst* ret = i->ty == Ty::Ptr ? local(8) : nullptr;
+                    if (ret) add_operand(i, ret);
+                    if (i->ops.size() != wrapper->params.size()) fatal("--pizlo-stack: invalid wrapper for %s", g->name.c_str());
+                    i->callee = wrapper;
+                    b->append(i);
+                    if (ret) cap[i] = read(ret);
+                    return;
+                }
             }
             if (parses_number(i)) {
                 // The native parser sees a terminated string and a private
@@ -524,20 +538,11 @@ struct Pass {
                 b = done;
                 return;
             }
-            if (g->is_runtime && ((g->name == "fopen" && i->ops.size() == 2) ||
-                (g->name == "open" && i->ops.size() == 3) ||
-                ((g->name == "remove" || g->name == "perror") && i->ops.size() == 1))) {
-                i->callee = images.helper("__pz_" + g->name);
+            if (g->is_runtime && g->name == "open" && i->ops.size() == 3) {
+                i->callee = images.helper("__pz_open");
                 Inst* last = i->ops.back();
                 add_operand(i, cap[i->ops[0]]);
-                if (g->name == "fopen" || g->name == "open") add_operand(i, cap[last]);
-                b->append(i);
-                if (i->ty == Ty::Ptr) cap[i] = zero;
-                return;
-            }
-            if (g->is_runtime && g->name == "fstat" && i->ops.size() == 2 && i->ops[1]->ty == Ty::Ptr) {
-                i->callee = images.helper("__pz_fstat");
-                add_operand(i, cap[i->ops[1]]);
+                add_operand(i, cap[last]);
                 b->append(i);
                 return;
             }
@@ -591,6 +596,12 @@ struct Pass {
                 g->name == "__ftl_put_fmt_f64" || g->name == "__ftl_put_fmt_int" || g->name == "__ftl_put_fmt_i32" ||
                 g->name == "__ftl_put_fmt_ptr" || g->name == "__ftl_put_fmt_char" || g->name == "__ftl_put_fmt_hexf" ||
                 g->name == "__ftl_pad" || g->name == "close" || g->name == "lseek" || g->name == "isatty" ||
+                g->name == "fork" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
+                g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
+                g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
+                g->name == "S_ISLNK" || g->name == "raise" || g->name == "kill" ||
+                g->name == "fchmod" || g->name == "fchown" ||
+                g->name == "WIFEXITED" || g->name == "WEXITSTATUS" || g->name == "WIFSIGNALED" || g->name == "WTERMSIG" ||
                 g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "sleep" || g->name == "llabs" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
                 g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||

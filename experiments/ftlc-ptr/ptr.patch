@@ -449,7 +449,7 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,27 @@
+@@ -94,6 +94,34 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -459,12 +459,19 @@
 +        for (auto& [key, info] : fp_dispatchers_)
 +            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
 +        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
-+                              "__pz_begin", "__pz_finish", "__pz_fopen", "__pz_file", "__pz_fstat",
-+                              "__pz_open", "__pz_perror", "__pz_strerror", "__pz_remove", "__pz_checked_text",
++                              "__pz_begin", "__pz_finish", "__pz_file",
++                              "__pz_open", "__pz_checked_text",
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();
++        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
++                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename",
++                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
++                                 "clock_gettime", "time", "utime", "signal", "fopen", "fdopen"})
++            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
++                prog_.roots.push_back(rt("__pz_os_" + String(name)));
 +        for (const char* name : {"strlen", "strcmp", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
++                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
 +                                 "qsort", "qsort_r", "bsearch",
