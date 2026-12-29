@@ -1182,6 +1182,7 @@ SelectDirect.v
 LocatedRestrictions.v
 SelectCallee.v
 SelectCallRoots.v
+SelectInvoke.v
 SelectFamilies.v
 SelectWindows.v
 SelectReport.v

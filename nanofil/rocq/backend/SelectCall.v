@@ -257,17 +257,18 @@ Proof.
   eapply chain_above; [exact Chain|]. intros p Range. apply Same; lia.
 Qed.
 
-(** The same word supplies the callee's environment and RDX. A
-    caller can therefore use the prologue proof with that environment
-    and the actual list of suspended frames. *)
+(** The caller passes one integer in RDX. The callee must read the
+    same integer from its parameter before it runs its first block. *)
 Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st locals b rest j cs m fuel
-    res name sig dst src x (half : bool) g param first bs init pl rc u links d index :
+    res name sig dst src x (half : bool) g param first bs init pl rc u links d index start :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let private := private_callee rc name in
   let target := if private then private_label (name_text name) else impl_symbol sig (name_text name) in
   let k := if half then W else L in let y := wrap (width half) x in
   let saved := mkLFrame f st locals None (Exec b rest j) in let callers := (saved,mkPending res None)::cs in
   let resume := continuation private (S pc) in
+  lreachable ge lo start (mkLConfig (mkLFrame f st locals None
+    (Exec b (Call res (Global name) [Arg k src]::rest) j)) cs m fuel) ->
   chain md outer cs s u links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (lo_place lo f) rc s st u -> input_word half rc s u (view (lo_place lo f) st) src x ->
   find_fn ge name = Some (Defined g) -> fn_params g = [(k,param)] -> fn_blocks g = first::bs -> variadic_func g = false ->
@@ -287,10 +288,9 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
     chain md outer callers entry entry
       (if rc_framed rc then frame_link rc s :: links else links)) /\
     forall w, initial w = entry -> arguments w (fn_params g) [WInt y] (inputs g))
-    (raction_lines rc b index (AInvoke (TImplementation name sig) Plan.Registers (Abi.fast_args [Arg k src]))) pc
-    (mkLConfig (mkLFrame f st locals None (Exec b (Call res (Global name) [Arg k src]::rest) j)) cs m fuel) u.
+    (raction_lines rc b index (AInvoke (TImplementation name sig) Plan.Registers (Abi.fast_args [Arg k src]))) pc start u.
 Proof.
-  intros sy lo s private target k y saved callers resume Chain Plan Ctx State Input Find Params Blocks Fixed Loaded Slot Fits Low Floor D Map
+  intros sy lo s private target k y saved callers resume Prefix Chain Plan Ctx State Input Find Params Blocks Fixed Loaded Slot Fits Low Floor D Map
     Label Bound Range Room Push Apart Limit Slots Link.
   assert (Args : Abi.fast_args [Arg k src] = [Wf k (SrcVal k src)]) by (unfold k; destruct half; reflexivity).
   rewrite Args. assert (Lines : raction_lines rc b index (AInvoke (TImplementation name sig) Plan.Registers [Wf k (SrcVal k src)]) =
@@ -308,7 +308,7 @@ Proof.
   rewrite Lines. eapply one_argument with (next:=fun h => entry_state g (init (arrive h)) first callers m fuel) (half:=half);
     [exact Input|exact Slot|exact Fits|exact (body_frame _ _ _ _ _ State)|exact Low|exact Floor|exact D|
      exact Map|exact Label|exact Bound|exact Range|exact Room|exact Push| |].
-  - intro h. apply rt_step. eapply suspend with (g:=g) (xs:=[WInt y])
+  - intro h. eapply rt_trans; [exact Prefix|]. apply rt_step. eapply suspend with (g:=g) (xs:=[WInt y])
       (fr:=Semantics.mkFrame g (put param (WInt y) []) (map (fun xs => (fst xs,None)) (local_objects g)) None
         (Enter (b_label first) None)); [|exact Find| |exact (Loaded _ (Incoming h))].
     + cbn [map_option arg_x]. unfold k. rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity.
@@ -330,9 +330,9 @@ Qed.
 
 (** ## Returning to the caller
 
-    The IR invalidates the callee's local objects before it binds
-    the result. The caller recovers its old store except for the
-    volatile registers and the destination of the call. *)
+    The caller cannot use the callee's local objects after it returns.
+    The caller gets its old values back except where the call can
+    overwrite a register or write its result. *)
 Lemma bind_result ge sy f st locals b src caller cs m m' fuel d k x y v st' :
   let lo := allocated_layout sy in let pm := lo_place lo (lf_fn caller) in
   fn_ret f = RClass k -> value_x ge (view (lo_place lo f) st) k src = Some (WInt x) ->
@@ -422,9 +422,8 @@ Proof.
       * intro g. unfold x,get_reg. rewrite <- zero_upper. reflexivity.
 Qed.
 
-(** At the line after the call the IR has already bound the result.
-    The machine still holds it in RDX. The pending move describes
-    exactly the register update that brings the two stores together. *)
+(** The callee returns its result in RDX. The caller must still move
+    that value into the register it chose for the result. *)
 Definition pending_register (post : machine -> Prop) rc d v :=
   let x := get_reg (width (temp_is_w rc d)) RDX v in
   get_reg S64 RAX v = 0 /\ exists r, nm_find d (rc_reg rc) = Some r /\
@@ -599,9 +598,9 @@ Qed.
 
 (** ## Running a fragment inside the file
 
-    The callee uses its own entry pointer to address its slots. The
-    file proof measures every permission from the outer call instead.
-    A return to a line of this file cannot end that outer call. *)
+    A nested call can use only the stack space that the original
+    caller supplied. Returning to another function in the same file
+    leaves the original call in progress. *)
 Lemma keeps_backing {rt code} (a : addresses rt code) c lines :
   (forall line, In line lines -> forall h pc op u j v, backed c u -> file_decode code line = Some op ->
     file_step a h pc line u = Some (Go j,v) -> ~ internal_step a op u -> backed c v) ->

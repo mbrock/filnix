@@ -1,0 +1,306 @@
+(** Each call saves the state that its own return must restore. The
+    younger frame inherits the thread and stack bounds, while the
+    older frames keep their own register saves and return addresses. *)
+
+From Stdlib Require Import List String Bool ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance Steps.
+From Nanofil Require Interval Evidence.
+From Backend Require Import SelectCallee SelectWindows SelectHomes SelectInstall Amd64Survives.
+From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditWorld Amd64AuditInterface
+  Amd64AuditCompiler Amd64Compiled Amd64File Amd64StaticUsesLines Amd64LoopGuard
+  Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall SelectReturn SelectMoves
+  SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectCallRoots SelectDirect SelectLiveness.
+From Backend Require SelectSuspended SelectRuntime SelectRetained SelectLet LocatedCuts.
+Import ListNotations.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Section Call.
+Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
+Let sy := Abi.module_symbols md.
+Let lo := layout_of md.
+Hypothesis Valid : validated md.
+Hypothesis Honest : SelectRuntime.honest w rt.
+
+Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d r resume :
+  let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
+  let k := if temp_is_w rc d then W else L in let pd := mkPending (CResult d k) None in
+  let pm := lo_place lo f in
+  backed c u -> call_machine inner = entry -> borrowed c inner ->
+  (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) -> fn_ret (call_function inner) = RClass k ->
+  active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
+  suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
+  In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  nm_find d (rc_reg rc) = Some r -> pm_home pm d = HReg r -> In (d,k) (pm_temps pm) ->
+  resume_suffix md os resume -> result_window md os lf cs rc d resume ->
+  (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
+  caller_pc entry = address_of a resume -> wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc ->
+  returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
+Proof.
+  intros outer lf k pd pm Back Machine Borrow Apart Ret State Suspended Linked NZ Member Plan Ctx
+    Dest Home Class Suffix Window Site Address SP.
+  exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
+  split; [reflexivity|]. split; [exact Ret|]. split.
+  - intros m' fuel'. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
+    split; [intros; discriminate|]. split.
+    + destruct Window as [Here _]. specialize (Here 0%nat _ eq_refl). rewrite Nat.add_0_r in Here.
+      apply nth_error_Some. congruence.
+    + rewrite Machine. split; [exact Address|]. split; [exact SP|]. exists pl,r.
+      split; [exact Plan|]. split; [exact Ctx|]. split; [exact Dest|]. split; [exact Home|]. split; [exact Class|]. split.
+      * intros t Temp. change (In (d,t) (pm_temps pm)) in Temp.
+        unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
+        eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ Valid Member)|exact Temp|exact Class].
+      * exact (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest).
+  - exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
+    split; [reflexivity|]. split; [reflexivity|]. intros. destruct State. constructor; assumption.
+Qed.
+
+(** The callee inherits the same stack limit, even if the push has
+    crossed it. The first check in the prologue can then report an
+    overflow without allocating the rest of the frame. *)
+Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d r resume pt target g y param (half : bool) :
+  let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
+  let k := if temp_is_w rc d then W else L in let pd := mkPending (CResult d k) None in
+  let inner := mkFunctionCall target g [WInt y] m entry in let pm := lo_place lo f in
+  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
+  SelectRuntime.ready w md c -> backed c u -> fuel < 0 -> active_frame w md os a c s l u ->
+  SelectRuntime.metadata_kept w outer entry -> private_change outer u entry ->
+  (forall p, stack s <= p -> bytes entry p = bytes u p) ->
+  (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
+  limit s - 8 <= stack entry -> stack entry mod 16 = 8 ->
+  fn_ret g = RClass k -> fn_params g = [(if half then W else L,param)] ->
+  (forall plan, Abi.lower_function sy g = Some plan -> incoming_registers plan = []) ->
+  (forall env, initial env = entry -> arguments env (fn_params g) [WInt y] (inputs g)) ->
+  chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
+  suspended md outer cs s u ls rc entry entry -> chain md outer ((lf,pd)::cs) entry entry (frame_link rc s::ls) ->
+  rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  nm_find d (rc_reg rc) = Some r -> pm_home pm d = HReg r -> In (d,k) (pm_temps pm) ->
+  resume_suffix md os resume -> result_window md os lf cs rc d resume ->
+  (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
+  caller_pc entry = address_of a resume -> wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc ->
+  incoming_frame w md os a c inner ((lf,pd)::cs) fuel.
+Proof.
+  intros outer lf k pd inner pm l Ready Back Neg State Meta Change Same Apart Floor Align Ret Params Regs Args
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Dest Home Class Resume Window Site Address SP.
+  destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
+  change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
+  change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
+  destruct (suspend_links w md rt c cs s u ls lf pd pl rc entry Ready Honest Meta Chain Count
+    (links _ _ _ _ _ _ _ _ State) Member Suffix Plan Ctx Framed (body_frame _ _ _ _ _ Body)
+    (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed)
+    Saved Change Same Apart) as [Parents Links].
+  assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
+  { unfold inputs. rewrite Params. destruct half; intros i [Bad|[]]; discriminate. }
+  assert (Borrow : borrowed c inner) by (right; intros i At; now elim (NoStack i)).
+  right. split; [exact Neg|]. split; [exact Borrow|]. split.
+  - exists resume. apply (resolve _ _ a). split; [|now symmetry].
+    destruct Window as [Here _]. specialize (Here 0%nat _ eq_refl). rewrite Nat.add_0_r in Here.
+    apply nth_error_Some. congruence.
+  - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
+    + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d r resume Back eq_refl Borrow
+        Apart Ret State Saved Framed NZ Member Plan Ctx Dest Home Class Resume Window Site Address SP).
+    + split.
+      * change (limit entry - 8 <= stack entry). rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))),
+          <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Floor.
+      * split; [exact Align|]. split; [exact NoStack|]. split; [exact Regs|]. split; [exact Args|].
+        split; [discriminate|]. change (1%nat = List.length (fn_params g)). now rewrite Params.
+Qed.
+
+(** A nested call can use the caller's stack space. To show that
+    each access also lies in the outer call's storage, we follow the
+    saved address back to the enclosing function. *)
+Lemma current_call c s f cs : returns_to w md os a c s f cs -> exists parent,
+  s = call_machine parent /\ (parent = c \/ borrowed c parent /\ exists pc, line_at a (caller_pc s) = Some pc).
+Proof.
+  destruct cs as [|[lf pd] cs].
+  - intro Same. exists c. split; [exact Same|now left].
+  - intros (parent & rc & d & resume & Eq & Borrow & _ & _ & _ & Saved & _).
+    destruct (Saved (call_memory c) 0) as (_ & _ & _ & _ & Bound & Addr & _).
+    exists parent. split; [exact Eq|]. right. split; [exact Borrow|]. exists resume.
+    apply (resolve _ _ a). rewrite Eq. split; [exact Bound|now symmetry].
+Qed.
+
+Hypothesis Plain : plain_module md.
+Hypothesis Reads : no_dropped_reads md.
+Hypothesis Env : program_environment md ge.
+
+Theorem invoke_segment hs c s u pc f st b lead rest j cs m fuel pl rc d r name sig src (half : bool) z
+    g param first bs init dst (after : function_call -> lconfig -> nat -> machine -> Prop) :
+  let outer := call_machine c in let pm := lo_place lo f in
+  let k := if half then W else L in let y := wrap (width half) z in
+  let result := if temp_is_w rc d then W else L in let res := CResult d result in
+  let private := private_callee rc name in
+  let target := if private then private_label (name_text name) else impl_symbol sig (name_text name) in
+  let call := Call res (Global name) [Arg k src] in let pt := Exec b (lead ++ call::rest) j in
+  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
+  let lf := mkLFrame f st [] None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
+  let resume := SelectCall.continuation private (S pc) in
+  let lines := direct_lines rc private [Wf k (SrcVal k src)] target in
+  SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
+  active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
+  In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
+  allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
+  nm_find d (rc_reg rc) = Some r -> pm_home pm d = HReg r -> In (d,result) (pm_temps pm) ->
+  input_word half rc s u (view pm st) src z -> find_fn ge name = Some (Semantics.Defined g) ->
+  fn_ret g = RClass result -> fn_params g = [(k,param)] -> fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall plan, Abi.lower_function sy g = Some plan -> incoming_registers plan = []) ->
+  (forall entry, (forall env, initial env = entry -> arguments env (fn_params g) [WInt y] (inputs g)) ->
+    loaded (lo_place lo g) (put param (WInt y) []) (init entry)) ->
+  label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
+  resume_suffix md os resume -> result_window md os lf cs rc d resume ->
+  (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
+  resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
+  (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
+  (forall entry, let next := entry_state g (init entry) first callers m fuel in
+    lreachable ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
+    incoming_frame w md os a c (mkFunctionCall target g [WInt y] m entry) callers fuel ->
+    (forall env, initial env = entry -> arguments env (fn_params g) [WInt y] (inputs g)) -> after c next dst entry) ->
+  segment FileCall.owned FileCall.result a hs ge lo (cuts os md) after c false l pc u.
+Proof.
+  intros outer pm k y result res private target call pt l lf callers resume lines Ready Path Back Roots State Neg Skip
+    Member Suffix Plan Ctx Framed Depth Dest Home Class Input Find Ret Params Blocks Fixed Regs Load Label Cut
+    Resume Window Site Len Here Inside Exit.
+  pose proof State as [(p & q & P & Q & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
+  change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
+  change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
+  specialize (Area _ _ Plan Ctx). pose proof (body_frame _ _ _ _ _ Body) as Frame.
+  destruct (call_space _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
+    as (Range & Floor & Aligned & Push & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
+  assert (Bound : (resume < List.length (output_lines os))%nat).
+  { destruct Window as [At _]. specialize (At 0%nat _ eq_refl). rewrite Nat.add_0_r in At. apply nth_error_Some. congruence. }
+  pose proof (private_bounds md f pl rc s u Valid Member Plan Ctx Framed Area) as Bounds.
+  destruct (current_call c s f cs Cont) as (parent & Eq & Borrow).
+  pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
+  pose proof (local_run _ _ _ _ _ (local_locations ge lo [] f st [] cs b lead (call::rest) j m fuel Skip)) as Prefix.
+  pose proof (direct_scalar md outer a parent ge pc f st [] b rest j cs m fuel res name sig dst src z half
+    g param first bs init pl rc u ls off ""%string l Prefix) as Run.
+  cbn zeta in Run. rewrite <- Eq in Run.
+  specialize (Run Chain Plan Ctx Body Input Find Params Blocks Fixed Load Slot Fits Low Bot Pos Access Label Bound
+    Range ltac:(lia) Push ltac:(lia) Limit ltac:(rewrite (proj1 (proj2 Frame)); exact Bounds) ltac:(auto)).
+  assert (Code : raction_lines rc b ""%string (AInvoke (TImplementation name sig) Plan.Registers
+    (Abi.fast_args [Arg k src])) = lines).
+  { unfold lines,direct_lines,target,private,k,raction_lines. destruct (private_callee _ _),half; reflexivity. }
+  fold k in Run. rewrite Code in Run.
+  match type of Run with fragment _ _ _ _ ?post _ _ _ _ => assert (Outer : fragment a c ge lo post lines pc l u) end.
+  { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
+    eapply nested_fragment; [exact Chain|exact Borrow|exact Local|exact Run]. }
+  destruct lines; [unfold resume,SelectCall.continuation in Len; destruct private; cbn in Len; lia|].
+  refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts os md) after _ resume l _ _ _ _ _
+    (rt_refl _ _ _) Here (eq_sym Len) Inside Outer).
+  intros dest next entry where' Reach (-> & -> & [h EqEntry] & Address & SP & [Saved Child] & Args) To.
+  change (label_pc (output_lines os) target = Some where') in To. rewrite Label in To. injection To as <-.
+  rewrite Framed in Child. split; [exact Cut|].
+  destruct (pushed_entry _ _ _ _ _ _ (prepare private h (tls s) (set_reg S64 RDX y u)) (address_of a resume) Chain Back Range Floor Aligned
+    ltac:(destruct private; reflexivity) ltac:(destruct private; reflexivity) ltac:(destruct private; reflexivity))
+    as (Back' & Map & Change & Same & SP' & Align').
+  fold private y resume in EqEntry. rewrite <- EqEntry in Back',Map,Change,Same,SP',Align'.
+  assert (Scalar : forall n, ~ In (P,n) (fn_params g)) by (rewrite Params; unfold k; destruct half; intros n [Bad|[]]; discriminate).
+  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel d result name [Arg k src] g first (init entry)
+    pl rc s u ls entry Valid Plain Reads Env Ready Path Roots Skip Plan Ctx Body Chain (ex_intro _ rt Count)
+    Saved Child Map Change Scalar) as NextRoots.
+  apply Exit; [exact Reach|exact Back'|exact NextRoots| |exact Args].
+  destruct NextRoots as (K & ro & arrays & Heap & _).
+  pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
+  exact (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d r resume pt target g y param half Ready Back Neg State
+    (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(lia) Align' Ret Params Regs Args
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Dest Home Class Resume Window Site Address SP).
+Qed.
+End Call.
+
+(** The private label skips the public argument moves. For one
+    integer argument both labels expect the same register, so the
+    skipped code must consist of the label alone. *)
+Definition scalar_target md target name k result :=
+  let sy := Abi.module_symbols md in
+  match find_direct name md with
+  | Some (Semantics.Defined g) =>
+    match Abi.lower_function sy g with
+    | Some pl => match allocated_context sy g pl with
+      | Some rc => match fn_params g,fn_ret g,incoming_registers pl with
+        | [(arg,_)],RClass ret,[] =>
+          negb (setjmp_func g) && class_eqb arg k && class_eqb ret result &&
+          String.eqb (body_label g pl rc) target &&
+          match shim g pl rc with [] | [Label (LSym _)] => true | _ => false end
+        | _,_,_ => false end
+      | _ => false end
+    | _ => false end
+  | _ => false end.
+
+Lemma target_spec md target name k result : scalar_target md target name k result = true ->
+  exists g pl rc param, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\
+    Abi.lower_function (Abi.module_symbols md) g = Some pl /\
+    allocated_context (Abi.module_symbols md) g pl = Some rc /\
+    fn_params g = [(k,param)] /\ fn_ret g = RClass result /\ incoming_registers pl = [] /\
+    body_label g pl rc = target /\ shim_regs g Original (shim g pl rc) = Some Original.
+Proof.
+  unfold scalar_target. destruct (find_direct _ _) as [[g|]|]; try discriminate.
+  destruct (Abi.lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
+  destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
+  destruct (fn_params g) as [|[arg param] [|]] eqn:Args; try discriminate.
+  destruct (fn_ret g) eqn:Ret; try discriminate. destruct (incoming_registers pl) eqn:Regs; try discriminate.
+  rewrite !andb_true_iff,negb_true_iff,String.eqb_eq. intros [[[[Plain Arg] Result] Label] Shim].
+  apply Interval.class_eqb_true in Arg,Result. subst. exists g,pl,rc,param. repeat split; try assumption; try reflexivity.
+  destruct (shim _ _ _) as [|line [|]]; try reflexivity; destruct line; try discriminate.
+  all: match goal with H : match ?x with _ => _ end = true |- _ => destruct x; reflexivity || discriminate end.
+Qed.
+
+Definition scalar_op idx d name sig src (half : bool) :=
+  let k := if half then W else L in
+  EPlain idx (PAbi [AOrigin; AReserveResult Plan.Registers;
+    AInvoke (TImplementation name sig) Plan.Registers [Wf k (SrcVal k src)];
+    AResult Plan.Registers (ChSlots [KTmp d]); AReleaseResult Plan.Registers]).
+
+Definition decode_scalar op := match op with
+  | EPlain idx (PAbi [AOrigin; AReserveResult Plan.Registers;
+      AInvoke (TImplementation n sig) Plan.Registers [Wf k (SrcVal j src)];
+      AResult Plan.Registers (ChSlots [KTmp d]); AReleaseResult Plan.Registers]) =>
+    match k,j with W,W => Some (idx,d,n,sig,src,true) | L,L => Some (idx,d,n,sig,src,false) | _,_ => None end
+  | _ => None end.
+
+Lemma decode_spec op idx d n sig src half : decode_scalar op = Some (idx,d,n,sig,src,half) ->
+  op = scalar_op idx d n sig src half.
+Proof.
+  unfold decode_scalar. repeat match goal with
+  | |- match ?v with _ => _ end = _ -> _ => destruct v; try discriminate end.
+  all: injection 1; intros; subst; reflexivity.
+Qed.
+
+(** The plan no longer records the result width. We check the
+    original call before choosing the width for the return step. *)
+Definition source_ok xs d name src k result := match xs with
+  | Call (CResult dest ret) (Global n) [Arg arg v] :: tail =>
+    name_eqb dest d && class_eqb ret result && name_eqb n name && class_eqb arg k && Validate.value_eqb v src &&
+    match tail with Loc _ _ :: _ => false | _ => true end
+  | _ => false end.
+
+Lemma source_spec xs d name src k result : source_ok xs d name src k result = true ->
+  exists rest, xs = Call (CResult d result) (Global name) [Arg k src] :: rest /\ real_head rest.
+Proof.
+  unfold source_ok. destruct xs as [|i rest]; [discriminate|].
+  repeat match goal with | |- match ?v with _ => _ end = _ -> _ => destruct v; try discriminate end.
+  rewrite !andb_true_iff,!name_eqb_true. intros [[[[[-> R] ->] A] V] Head].
+  apply Interval.class_eqb_true in R,A. apply Evidence.value_eqb_eq in V. subst.
+  exists rest. split; [reflexivity|]. destruct rest as [|i rest]; [exact I|]. destruct i; exact I || discriminate.
+Qed.
+
+(** A return cannot land on the boundary after the call because
+    the caller still has to move the result out of RDX. *)
+Lemma scalar_start os md x pc before d r : force_pieces (module_code_allocated md) = Some os ->
+  In x (items md) -> item_start os md pc ->
+  nm_find d (rc_reg (context x)) = Some r ->
+  emitted x = before ++ rfast_result (context x) Plan.Registers (ChSlots [KTmp d]) ->
+  ~ In pc (resumes os md x).
+Proof.
+  intros Built X [y [Y ->]] Reg Code Resume. pose proof (resume_bound os md _ _ Resume) as Range.
+  assert (Last : start os y = finish os x).
+  { destruct (file_apart os md x y Built X Y) as [->|[Apart|Apart]]; unfold finish in *; lia. }
+  unfold finish in Last. unfold rfast_result in Code. cbn [rreg_slot_stores_acc rstore_key] in Code. rewrite Reg in Code.
+  rewrite Code,length_app in Last. change (start os y = start os x + (List.length before + 3))%nat in Last.
+  replace (start os y) with (S (start os x + (List.length before + 2)))%nat in Resume by lia.
+  eapply (no_resume os md x (List.length before + 2)%nat); [| |exact Resume].
+  - rewrite Code,nth_error_app2 by lia. replace (List.length before + 2 - List.length before)%nat with 2%nat by lia. reflexivity.
+  - reflexivity.
+Qed.
