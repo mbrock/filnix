@@ -1,0 +1,65 @@
+<block id="b-2026-12-29-atomic-box-two-addresses" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T15:51:16Z">
+  <title>An atomic pointer cell can hold two addresses, and the interpreter returns the wrong one</title>
+  <about path="nanofil/rocq/theories/core/Memory.v"/>
+  <about path="nanofil/rocq/theories/core/Ops.v" symbol="pointer_load_effect"/>
+  <about path="nanofil/src/interp.pl"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The IR interpreter and Fil-C disagree on a program that runs in one
+  thread. The program stores a pointer atomically, overwrites the same
+  eight bytes with an integer, and then loads the pointer atomically.</p>
+  <pre>// run: $mixed
+static union { void *p; long bits; } cell;
+long mixed(void) {
+    __atomic_store_n(&amp;cell.p, (void *)16, __ATOMIC_SEQ_CST);
+    cell.bits = 24;
+    return (long)__atomic_load_n(&amp;cell.p, __ATOMIC_SEQ_CST);
+}</pre>
+  <p>The interpreter returns 24. The compiled program returns 16,
+  whether nanofil or staging Fil-C compiles it. A proof thread noticed
+  the difference while it examined atomic pointer stores, and I ran the
+  comparison again myself.</p>
+  <claim status="tested" check="nanofil/tests/difftest.sh mixed-box.c">
+    <p>With the program above saved as <c>mixed-box.c</c> and
+    <c>FILCC</c> set to the staging compiler, the difference test
+    reports <c>mixed() = ret 24</c> for the interpreter and
+    <c>mixed() = ret 16</c> for both native builds.</p>
+  </claim>
+  <p>The runtime explains the result. An atomic pointer store does not
+  write the pointer's <concept ref="capability">capability</concept>
+  into the cell's shadow slot directly. It allocates a 16-byte box that
+  holds the address and the capability's lower word, and it writes the
+  box's address with the low bit set into the shadow slot
+  (<c>filc_runtime.h</c> lines 3523 to 3550). A later atomic load that
+  finds a tagged slot takes both words from the box and ignores the
+  cell's own bytes (lines 3490 to 3502). An ordinary integer store
+  changes the cell's bytes and leaves the box alone. After the three
+  steps the cell says 24 and the box says 16.</p>
+  <p>The IR's model of memory keeps one address for each cell, so it
+  cannot describe a cell whose bytes say 24 while its box says 16. In
+  the model an integer store changes the bytes and keeps the capability,
+  and every pointer load reads its address from the bytes. An atomic
+  load therefore returns 24. Pointer compare-and-swap has the same gap,
+  because the runtime compares against the address in the box.</p>
+  <p>Neither answer breaks memory safety. The returned pointer carries
+  the capability from the box in both cases, so the program can only
+  reach memory that the capability allows. The difference breaks the
+  other claim, that compiled code computes the same result as the IR.
+  The proof of atomic pointer loads that we have today avoids the
+  problem by assuming that no box exists. It assumes that every shadow
+  slot of a live object holds a plain lower word, and that functions
+  outside the file return memory in that state. The code that the proof
+  covers never creates a box, so it keeps its side of that
+  assumption.</p>
+  <p>The repair I have chosen, subject to an independent review of the
+  runtime facts, is to give each aligned cell of the IR memory an
+  optional atomic address. An atomic pointer store and a successful
+  pointer compare-and-swap set it. An atomic load and a pointer
+  compare-and-swap read it when it is present. Integer stores leave it
+  alone, and an ordinary pointer store removes it. Both interpreters
+  change with the model. The alternative keeps the IR as it is and
+  proves that no boxed cell is ever overwritten by an integer store,
+  which cannot be shown for memory that outside code also writes. The
+  work starts after the change to object identities lands, because both
+  rewrite the memory record.</p>
+</block>
