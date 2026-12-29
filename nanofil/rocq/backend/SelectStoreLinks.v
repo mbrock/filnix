@@ -17,7 +17,7 @@ Proof.
   assert (Word : forall p o, frame_chain u head (word_at u (head+8)) p o ->
     forall x, p <= x <= p+8 -> word_at v x = word_at u x).
   { intros p o Link x Range. apply read_at_agree. intros i I. cbn in I. apply Same.
-    destruct (Old _ _ Link) as (High & _ & _ & [Inside|Outside]).
+    destruct (Old _ _ Link) as (High & _ & _ & [Inside|Outside] & _).
     - apply protect_reserved. unfold reserved. lia.
     - destruct (initial_call _ _ _ Ready) as
         [[_ (spec & world & _ & _ & _ & _ & (_ & (keep & _ & _ & (_ & Links & _) & _) & _) & _)] _].
@@ -32,7 +32,7 @@ Proof.
       pose proof (parent _ _ _ _ _ IH Nonzero) as Next.
       rewrite (Word _ _ IH p ltac:(lia)), (Word _ _ Next (word_at u p+8) ltac:(lia)). exact Next. }
   intros p o C. destruct (Old _ _ (Lift _ _ C)) as (Above & Sep & Listed & Node).
-  split; [exact Above|]. split; [exact Sep|]. split; [|exact Node].
+  split; [exact Above|]. split; [exact Sep|]. split; [|rewrite (Word _ _ (Lift _ _ C) p ltac:(lia)); exact Node].
   replace (word_at v o) with (word_at u o); [exact Listed|].
   symmetry. apply read_at_agree. intros i I. cbn in I. apply Same, protect_metadata.
   right. exists o,(word_at u o). split; [exact Listed|left; lia].

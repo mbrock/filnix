@@ -198,28 +198,20 @@ Qed.
     callee preserves those slots even when it changes the heap. *)
 Definition suspended md outer cs parent before rest rc entry v :=
   chain md outer cs parent v rest /\ SelectRep.intact rc parent before v /\
-  stack entry <= stack parent /\
-  (forall a, private_word rc parent a -> stack entry <= a <= stack parent) /\
+  stack entry + 8 <= stack parent /\
+  (forall p, stack entry + 8 <= p < stack outer + 8 -> bytes entry p = bytes before p) /\
+  (forall a, private_word rc parent a -> stack entry + 8 <= a <= stack parent) /\
   tls entry = tls parent /\ top_link parent entry = top_link parent before /\
   get_reg S64 RBP entry = get_reg S64 RBP before /\
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) entry = get_reg S64 (home_register r) before).
 
-Lemma recover_frame md outer lf pd cs entry u links pl rc :
-  let sy := Abi.module_symbols md in let f := lf_fn lf in
+Lemma suspended_stack md outer lf pd cs entry u links :
   chain md outer ((lf,pd)::cs) entry u links ->
-  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  exists parent before rest, suspended md outer cs parent before rest rc entry u /\
-    body (function_placement sy f) rc parent (lf_store lf) before.
+  forall p, stack entry + 8 <= p < stack outer + 8 -> bytes u p = bytes entry p.
 Proof.
-  intros sy f Chain Plan Ctx. inversion Chain as [|? ? ? parent before v addr ? rest p r
+  intro Chain. inversion Chain as [|? ? ? parent before v addr ? rest p r
     sy' f' Tail Lower Context State Bounds High TLS Limit Link Base Regs Intact Args Slots Safe]; subst.
-  change (Abi.lower_function sy f = Some p) in Lower. rewrite Plan in Lower. injection Lower as <-.
-  change (allocated_context sy f pl = Some r) in Context. rewrite Ctx in Context. injection Context as <-.
-  exists parent,before,rest. split; [|exact State].
-  split; [exact Tail|]. split; [exact Intact|]. rewrite pushed_stack by lia.
-  split; [lia|]. split; [intros a H; specialize (Slots a H); lia|]. rewrite pushed_tls.
-  split; [exact TLS|]. split; [exact Link|]. split; [exact Base|].
-  intros reg CS. specialize (Regs reg CS). destruct reg; exact Regs.
+  rewrite pushed_stack by lia. intros x X. apply Args. lia.
 Qed.
 
 Theorem push_frame md outer cs parent before links lf pd pl rc u addr :
@@ -248,9 +240,10 @@ Proof.
   split.
   - split; [exact Parents|]. split; [exact Private|].
     assert (Low : stack entry = stack before - 8) by (unfold entry; rewrite pushed_stack by lia; lia).
-    split; [lia|]. split; [intros p H; specialize (Slots p H); lia|]. split; [unfold entry; now rewrite pushed_tls|].
+    split; [lia|]. split; [intros; apply Same; lia|].
+    split; [intros p H; specialize (Slots p H); lia|]. split; [unfold entry; now rewrite pushed_tls|].
     split; [exact Top|]. split; [exact BP|]. intros r CS. specialize (Regs r CS). destruct r; exact Regs.
-  - eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia.
+  - eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia; try solve [intros; reflexivity].
     unfold limit at 1. rewrite pushed_tls, TLS, <- Limit. apply read_at_agree. intros i Hi. change (0 <= i < 8) in Hi. apply Same. lia.
 Qed.
 
@@ -374,7 +367,7 @@ Qed.
 Theorem pop_frame md outer lf cs entry v parent rest pl rc before u :
   let sy := Abi.module_symbols md in let f := lf_fn lf in let pm := function_placement sy f in
   suspended md outer cs parent before rest rc entry u ->
-  (forall p, stack entry <= p < stack outer + 8 -> bytes v p = bytes u p) ->
+  (forall p, stack entry + 8 <= p < stack outer + 8 -> bytes v p = bytes u p) ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body pm rc parent (lf_store lf) before ->
   get_reg S64 RBP v = get_reg S64 RBP entry -> top_link entry v = top_link entry entry ->
@@ -382,7 +375,7 @@ Theorem pop_frame md outer lf cs entry v parent rest pl rc before u :
   stack v = get_reg S64 RBP v - depth rc ->
   chain md outer cs parent v rest /\ homes pm rc parent (refresh (lf_store lf) v) v /\ frame rc parent v.
 Proof.
-  intros sy f pm (Tail & Private & Low & Slots & TLS & Link & Base & Saved) Bytes Plan Ctx State BP Top Regs SP.
+  intros sy f pm (Tail & Private & Low & _ & Slots & TLS & Link & Base & Saved) Bytes Plan Ctx State BP Top Regs SP.
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Tail)) as High.
   split; [eapply chain_above; [exact Tail|intros; apply Bytes; lia]|].
   assert (Place : pm = allocated_placement f pl rc) by (unfold pm,function_placement; now rewrite Plan,Ctx).
@@ -432,18 +425,18 @@ Qed.
 (** At the line after the call the IR has already bound the result.
     The machine still holds it in RDX. The pending move describes
     exactly the register update that brings the two stores together. *)
-Definition pending_register md c rc d l v :=
+Definition pending_register (post : machine -> Prop) rc d v :=
   let x := get_reg (width (temp_is_w rc d)) RDX v in
   get_reg S64 RAX v = 0 /\ exists r, nm_find d (rc_reg rc) = Some r /\
-    forall h, represents md (call_machine c) l (set_reg S64 (home_register r) x (tested h v)).
+    forall h, post (set_reg S64 (home_register r) x (tested h v)).
 
-Theorem bind_register md c ge v parent links pl rc
+Theorem bind_register md ge v parent pl rc
     f st locals b src lf cs m m' fuel d r :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo (lf_fn lf) in
   let half := temp_is_w rc d in let k := if half then W else L in
   let l := mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src)))
     ((lf,mkPending (CResult d k) None)::cs) m fuel in
-  chain md (call_machine c) cs parent v links -> Abi.lower_function sy (lf_fn lf) = Some pl ->
+  Abi.lower_function sy (lf_fn lf) = Some pl ->
   allocated_context sy (lf_fn lf) pl = Some rc ->
   body pm rc parent (refresh (lf_store lf) v) v ->
   fn_ret f = RClass k -> value_x ge (view (lo_place lo f) st) k src = Some (WInt (get_reg S64 RDX v)) ->
@@ -452,9 +445,9 @@ Theorem bind_register md c ge v parent links pl rc
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   exists st', let next := mkLConfig (with_store lf st') cs m' fuel in
-    lstep ge lo l next /\ inherits (lf_store lf) st' /\ pending_register md c rc d next v.
+    lstep ge lo l next /\ inherits (lf_store lf) st' /\ pending_register (active md parent next) rc d v.
 Proof.
-  intros sy lo pm half k l Chain Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved.
+  intros sy lo pm half k l Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved.
   set (x := get_reg (width half) RDX v).
   destruct (replace_cell (refresh (lf_store lf) v) (HReg r) (integer_cell k x)) as (st' & Other & Cell).
   exists st'. split; [|split].
@@ -470,18 +463,14 @@ Proof.
       destruct reg; exact At || discriminate.
   - split; [exact Clear|]. exists r. split; [exact Dest|]. intro h.
     set (u := set_reg S64 (home_register r) x (tested h v)).
-    assert (Active : active md parent (mkLConfig (with_store lf st') cs m' fuel) u).
-    { exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
-      refine (register_write pm rc parent _ (tested h v) st' r x (flags_body _ _ _ _ _ _ _ Body) Other _ Saved).
-      rewrite Cell. apply integer_write. unfold k,x,get_reg. destruct half; apply wrap_wrap. }
-    destruct cs as [|hd tl].
-    + inversion Chain; subst. now split.
-    + exists parent,links. split; [eapply chain_bytes; [exact Chain|reflexivity]|exact Active].
+    exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+    refine (register_write pm rc parent _ (tested h v) st' r x (flags_body _ _ _ _ _ _ _ Body) Other _ Saved).
+    rewrite Cell. apply integer_write. unfold k,x,get_reg. destruct half; apply wrap_wrap.
 Qed.
 
-Theorem resume_register md {rt code} (a : addresses rt code) c ge lo pc v rc d l :
-  pending_register md c rc d l v ->
-  fragment a c ge lo (fun dst next u => dst = None /\ next = l /\ represents md (call_machine c) l u /\
+Theorem resume_register post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
+  pending_register post rc d v ->
+  fragment a c ge lo (fun dst next u => dst = None /\ next = l /\ post u /\
     private_effect (call_machine c) l v next u)
     (rfast_result rc Plan.Registers (ChSlots [KTmp d])) pc l v.
 Proof.
@@ -572,12 +561,13 @@ Qed.
 (** The callee restores the caller's physical homes before binding
     the result register. The retained state accounts for heap effects. *)
 Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resume f st locals b src first
-    lf cs m m' fuel rc u links x pl caller d r :
+    lf cs m m' fuel rc u links x pl caller d r parent before rest :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let pm := lo_place lo (lf_fn lf) in let half := temp_is_w caller d in let k := if half then W else L in
   let pd := mkPending (CResult d k) None in
   lreachable ge lo first (mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) ->
   chain md (call_machine outer) ((lf,pd)::cs) s u links -> frame rc s u -> exit_area rc s u ->
+  suspended md (call_machine outer) cs parent before rest caller s s -> body pm caller parent (lf_store lf) before ->
   (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) ->
   fn_ret f = RClass k -> input_word half rc s u (view (lo_place lo f) st) src x ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
@@ -588,23 +578,25 @@ Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resum
   (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)) ->
   fragment a c ge lo (fun dst next v => dst = Some (Resume resume) /\
     (exists st', next = mkLConfig (with_store lf st') cs m' fuel /\ inherits (lf_store lf) st') /\
-    mapped v = mapped u /\ private_change (call_machine outer) u v /\ pending_register md outer caller d next v)
+    mapped v = mapped u /\ private_change (call_machine outer) u v /\
+    (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
+    pending_register (active md parent next) caller d v)
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc
     first u.
 Proof.
-  intros sy lo s pm half k pd Skip Chain Frame Area Apart Ret Input Bound Address Stack Plan Ctx Free Dest Home
+  intros sy lo s pm half k pd Skip Chain Frame Area Suspended State Apart Ret Input Bound Address Stack Plan Ctx Free Dest Home
     Member Unique Saved.
-  destruct (recover_frame _ _ _ _ _ _ _ _ _ _ Chain Plan Ctx) as (parent & before & rest & Suspended & State).
   eapply return_scalar with (half:=half); [exact Skip|exact Frame|exact Area|exact Input|exact Bound|exact Address|].
   intros v (Bytes & Map & Clear & Value & SP & BP & Top & Regs).
   fold s in Bytes.
-  destruct (pop_frame md (call_machine outer) lf cs s v parent rest pl caller before u
-    Suspended ltac:(intros; apply Bytes; lia) Plan Ctx State BP Top Regs ltac:(now rewrite SP,BP)) as (Parents & Homes & Frame').
+  destruct (pop_frame md (call_machine outer) lf cs s v parent rest pl caller before s
+    Suspended ltac:(intros p Range; rewrite Bytes by lia; exact (suspended_stack _ _ _ _ _ _ _ _ Chain p Range))
+    Plan Ctx State BP Top Regs ltac:(now rewrite SP,BP)) as (Parents & Homes & Frame').
   assert (Body : body pm caller parent (refresh (lf_store lf) v) v) by (constructor; assumption).
-  destruct (bind_register md outer ge v parent rest pl caller f st locals b src lf cs m m' fuel d r
-    Parents Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved) as (st' & Step & Origin & Pending).
+  destruct (bind_register md ge v parent pl caller f st locals b src lf cs m m' fuel d r
+    Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved) as (st' & Step & Origin & Pending).
   eexists. split; [exact Step|]. split; [reflexivity|]. split; [exists st'; auto|].
-  split; [exact Map|]. split; [|exact Pending]. intros p Away. split; [|now rewrite Map].
+  split; [exact Map|]. split; [|exact (conj Bytes Pending)]. intros p Away. split; [|now rewrite Map].
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS). apply Bytes. rewrite TLS. lia.
 Qed.
 

@@ -349,8 +349,9 @@ Definition intact rc s before v := forall a, private_word rc s a ->
   forall i, 0 <= i < 8 -> bytes v (a+i) = bytes before (a+i).
 
 (** The youngest caller comes first. Only functions with a linked
-    frame contribute a node to the collector's list. Argument words
-    below the caller's frame may disappear when the caller resumes. *)
+    frame contribute a node to the collector's list. We compare the
+    suspended stack with the bytes at the callee's entry so that a
+    return can recover the same caller that made the call. *)
 Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list Z -> Prop :=
 | chain_nil v : chain md outer [] outer v []
 | chain_cons lf pd cs parent before u addr v links pl rc :
@@ -364,7 +365,7 @@ Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list
     get_reg S64 RBP u = get_reg S64 RBP before ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) u = get_reg S64 (home_register r) before) ->
     intact rc parent before v ->
-    (forall x, stack u <= x < stack before -> bytes v x = bytes u x) ->
+    (forall x, stack u <= x < stack outer + 8 -> bytes v x = bytes (push_address u addr) x) ->
     (forall a, private_word rc parent a -> stack before <= a /\ a <= stack parent) ->
     (rc_framed rc = true -> frame_link rc parent <> 0 /\ frame_link rc parent <> tls parent + 16) ->
     chain md outer ((lf,pd)::cs) (push_address u addr) v

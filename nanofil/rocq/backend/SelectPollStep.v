@@ -61,23 +61,6 @@ Proof.
     rewrite Polls. apply poll_loses.
 Qed.
 
-(** A collection can change the heap mapping. To recover the frame
-    we compare the mappings only on the stack and thread record,
-    which the caller lent to the helper. *)
-Lemma poll_mapping c s u v rc : backed c u -> backed c v -> stack s <= stack (call_machine c) ->
-  limit s = limit (call_machine c) -> tls s = tls (call_machine c) -> exit_area rc s u ->
-  exit_area rc s v /\ forall d, slot_ok rc s u d -> slot_ok rc s v d.
-Proof.
-  intros Before After Hi Low TLS Area. destruct Area as [A B C D E F Read H I].
-  assert (Mapped : forall p, at_slot s (depth rc) <= p <= stack s \/ p = tls s + 16 -> accessible S64 p v = true).
-  { intros p Range. specialize (Read p Range). unfold accessible in Read |- *. rewrite all_mapped_spec in Read |- *.
-    intros i R. change (0 <= i < 8) in R. assert (L : lent c (p+i)).
-    { destruct Range; [apply lent_stack; lia|right; lia]. }
-    rewrite After, <- Before by exact L. now apply Read. }
-  split; [now constructor|]. intros d [Range Align Disp Pos Bound Map Clear].
-  constructor; try assumption. apply Mapped. left. unfold at_slot. lia.
-Qed.
-
 Lemma same_links w outer s u v : bytes v = bytes u -> callers_linked w outer s u -> callers_linked w outer s v.
 Proof.
   intros Same Old p o Path. unfold word_at in *. rewrite Same in Path |- *. apply Old.
@@ -110,7 +93,7 @@ Proof.
   intros outer f sy pm st Ready H State Map Maps Fn CS Plan Ctx Test Old New Chain Parents Later Catch Range Hist Way.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
-  destruct (poll_mapping c s u v rc Map Maps High Limit TLS Area) as [Exit Slots].
+  destruct (frame_mapping c s u v rc Map Maps High Limit TLS Area) as [Exit Slots].
   assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
   assert (Resume : Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls /\ callers_linked w outer s v /\
     word_at v (tls s) = limit s /\ (exists which, In which ["n";"c"] /\

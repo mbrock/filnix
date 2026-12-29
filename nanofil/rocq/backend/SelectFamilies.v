@@ -759,7 +759,7 @@ Proof.
   destruct Phase as [fr st pc u Fr Load Seed _|l pc u Control State|l pc u r d Resume _ _].
   - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _).
-  - destruct Control as (Doom & Locals & _). destruct State as [base [State Areas Slots [ls [Chain _]] Links Cont]].
+  - destruct Control as (Doom & Locals & Negative & _). destruct State as [base [State Areas Slots [ls [Chain _]] Links Cont _ Limit _]].
     destruct (item_facts _ _ X) as (_ & _ & P & R & _). rewrite Fn in Areas,Slots,Cont.
     pose proof (Areas _ _ P R) as Area.
     assert (Slot : forall n k d, In (n,k) (pm_temps (placement_of x)) -> pm_home (placement_of x) n = HSlot d ->
@@ -807,7 +807,8 @@ Proof.
             try discriminate; apply (exit_lines _ (S (start os x))). }
     destruct Roots as (K & ro & arrays & Kept & Cells & Parents & Released).
     destruct cs as [|[lf pd] cs].
-    2: { destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved).
+    2: { destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved &
+           parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
          cbn [lc_frame lf_fn] in Return. subst base pd.
          destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
          - unfold exit_ok in Form. now rewrite Return in Form.
@@ -821,9 +822,11 @@ Proof.
            pose proof (straight _ _ X eq_refl (proj1 Lines)) as Interior. rewrite Code in Here,Interior.
            destruct State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
            rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.
-           exact (nested_return w md os a ge hs c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller d
+           refine (nested_return w md os a ge hs c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller d
              (context x) ls z K ro arrays Skip Ready Outside (ex_intro _ entry At) Path Map Kept Parents Released
-             (Saved m fuel) Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart Return Value Here Interior). }
+             (Saved m fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart Return Value Here Interior).
+           + destruct (Saved m fuel) as (_ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
+           + exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
     change (base = call_machine c) in Cont. subst base.
     assert (Outer : represents md (call_machine c) (at_inst (fn x) st [] [] (b_label b) xs (b_jump b) m fuel) u)
       by (split; [reflexivity|exact State]).
