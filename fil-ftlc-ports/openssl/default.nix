@@ -1,6 +1,9 @@
 { ports, ... }:
 with ports;
 [
+  # FTLC's static libc always fails dlopen and dlsym. OpenSSL's no-module
+  # leaves the loader in libcrypto even when all providers are built in.
+  (configure "no-dso")
   (use (old: {
     postPatch = (old.postPatch or "") + ''
       # On Linux bio_local.h maps the opaque tag to addrinfo. Give callers
