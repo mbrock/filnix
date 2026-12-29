@@ -1276,4 +1276,7 @@ SelectPollDemand.v
 SelectPollRoots.v
 SelectPollPath.v
 SelectPollRun.v
+LocatedRegionSites.v
+LocatedRegionRun.v
+LocatedReuse.v
 Extract.v
