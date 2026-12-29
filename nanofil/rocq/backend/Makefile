@@ -267,7 +267,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectFailures SelectTotal SelectNames SelectExternal SelectRuntime SelectRuntimePoll SelectPollExample \
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectInstall SelectHomes SelectCall SelectGate \
   SelectDriver SelectTyped SelectDriverExample SelectRetained SelectPoll SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold \
-  SelectScalar SelectSuspended SelectLiveness SelectFlow SelectInv SelectLocal SelectDirect SelectCallee SelectCallRoots \
+  SelectScalar SelectSuspended SelectLiveness LocatedEvidence SelectFlow SelectInv SelectLocal SelectDirect SelectCallee SelectCallRoots \
   SelectFamilies SelectWindows SelectReport SelectGuard SelectAccessSource SelectAccessStep SelectLoadLine \
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
