@@ -71,7 +71,7 @@ Local Ltac interior :=
     that the caller's stack and thread record remain mapped. *)
 Import SelectGate SelectGate.Source.
 
-Definition constants x := match action x with
+Definition constants (_ : Syntax.module) x := match action x with
   | Entry => true
   | Terminator _ eb => match eb_jump eb with
       | EJumpPlain (PReturnValue _ (Const _) _) => true
@@ -198,7 +198,7 @@ Qed.
     for an arbitrary iteration rather than replaying the prologue. *)
 Import SelectSegmentsExample SelectSegmentsExample.IR.
 
-Definition branches x := match action x with
+Definition branches (_ : Syntax.module) x := match action x with
   | Entry | BlockEntry _ _ => true
   | Terminator _ eb => match eb_jump eb with
       | EJumpPlain (PJump (JGoto _)) => true

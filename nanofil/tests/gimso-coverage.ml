@@ -378,7 +378,7 @@ let measure index dir =
       | IFunc f ->
           incr functions;
           let name = Printf.sprintf "%s/%s:%d:%s" (List.nth ["corpus";"hello";"zlib";"Lua";"SQLite"] index) file i (name_text f.fn_name) in
-          let misses = match family_sites sy i it with
+          let misses = match family_sites md sy i it with
            | None -> inc "no driver plan"; None
            | Some sites ->
                if List.for_all snd sites then (incr members; inc "own items in family");

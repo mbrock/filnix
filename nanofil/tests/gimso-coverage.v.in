@@ -4,8 +4,8 @@ From Backend Require SelectDriver SelectFamilies SelectRuntime.
 
 (* Test a function at its original module index, with its original symbols.
    Dropping its neighbours can change how the compiler lowers a call. *)
-Definition family_sites sy i it :=
-  option_map (List.map (fun x => (x, SelectFamilies.family x)))
+Definition family_sites md sy i it :=
+  option_map (List.map (fun x => (x, SelectFamilies.family md x)))
     (SelectDriver.items_of sy i it).
 Definition family_module := SelectDriver.all_in_family SelectFamilies.family.
 

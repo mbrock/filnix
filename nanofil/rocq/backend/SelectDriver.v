@@ -61,10 +61,10 @@ Definition items_of sy i it : option (list plan_item) :=
 
 Definition pieces md := numbered (fun i it => [items_of (Abi.module_symbols md) i it]) 0 md.
 Definition items md := flat_map (fun part => match part with Some xs => xs | None => [] end) (pieces md).
-Definition all_in_family (family : plan_item -> bool) md :=
-  forallb (fun part => match part with Some xs => forallb family xs | None => false end) (pieces md).
+Definition all_in_family (family : Syntax.module -> plan_item -> bool) md :=
+  forallb (fun part => match part with Some xs => forallb (family md) xs | None => false end) (pieces md).
 
-Lemma checked family md x : all_in_family family md = true -> In x (items md) -> family x = true.
+Lemma checked family md x : all_in_family family md = true -> In x (items md) -> family md x = true.
 Proof.
   unfold all_in_family, items. intros All InList. apply in_flat_map in InList as (part & Member & Here).
   apply forallb_forall with (x:=part) in All; [|exact Member].
@@ -281,7 +281,7 @@ End Listing.
     Each accepted item then owes one finite tree of machine steps.
     Its leaves name the next items and restore the same invariant. *)
 Section Driver.
-Context (family : plan_item -> bool) (honest : linkage -> Prop)
+Context (family : Syntax.module -> plan_item -> bool) (honest : linkage -> Prop)
   (ready : Syntax.module -> function_call -> Prop)
   (owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
   (result : function_call -> procedure_exit -> machine -> outcome -> Memory.mem -> Prop).
@@ -294,7 +294,7 @@ Record family_sound md outputs {rt} (a : addresses rt (output_lines outputs)) hs
     exists fr st fuel, call_frame (call_function c) (call_arguments c) = Some fr /\ (fuel < 0)%Z /\
       loaded (lo_place (layout_of md) (call_function c)) (fr_env fr) st /\ cuts outputs md pc = true /\
       rep outputs md inv c (mkLConfig (placed fr st) [] (call_memory c) fuel) pc (call_machine c);
-  run_item : forall x c l pc u, family x = true -> site outputs md x l pc -> cuts outputs md pc = true ->
+  run_item : forall x c l pc u, family md x = true -> site outputs md x l pc -> cuts outputs md pc = true ->
     amd64_reaches a c pc u -> inv c l pc u ->
     segment owned result a hs ge (layout_of md) (cuts outputs md) (rep outputs md inv) c false l pc u
 }.
