@@ -1193,6 +1193,8 @@ SelectFramedExample.v
 SelectScalar.v
 SelectSuspended.v
 SelectLiveness.v
+SelectOutermost.v
+SelectReturnExample.v
 SelectForwardTrace.v
 SelectForwardKeep.v
 LocatedEvidence.v

@@ -270,7 +270,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterForm SelectGetterSetup SelectGetterRun \
   SelectAllocate SelectAllocForm SelectAllocResult SelectAllocRun SelectAllocExample \
   SelectFramed SelectFramedExample \
-  SelectScalar SelectSuspended SelectLiveness SelectForwardTrace SelectForwardKeep LocatedEvidence SelectFlow SelectResult SelectInv SelectLocal SelectDirect SelectCallee SelectCallRoots SelectInvoke \
+  SelectScalar SelectSuspended SelectLiveness SelectOutermost SelectReturnExample SelectForwardTrace SelectForwardKeep LocatedEvidence SelectFlow SelectResult SelectInv SelectLocal SelectDirect SelectCallee SelectCallRoots SelectInvoke \
   SelectFamilies SelectForwardExample SelectFunctionArgument SelectFunctionStore SelectReturnSize SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \

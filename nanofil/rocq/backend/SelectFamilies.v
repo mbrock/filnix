@@ -22,7 +22,7 @@ From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAd
 From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
-From Backend Require SelectAllocForm SelectAllocRun.
+From Backend Require SelectAllocForm SelectAllocRun SelectOutermost.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require SelectResult.
 Import ListNotations.
@@ -973,14 +973,17 @@ Proof.
                  (conj Neg (conj Start (rt_trans _ _ _ _ _ Reach Skip)))))))) as [z Value].
              exists src,z. split; [exact Ret|]. split; [reflexivity|exact Value]. }
     left. change (base = call_machine c) in Cont. subst base.
+    assert (Entry : call_function c = fn x) by (symmetry; exact (SelectOutermost.entry_function _ _ _ _ Path eq_refl)).
     assert (Outer : represents md (call_machine c) (at_inst (fn x) st [] [] (b_label b) xs (b_jump b) m fuel) u)
       by (split; [reflexivity|exact State]).
     assert (Heap : exists K ro arrays, private_heap (call_machine c) K m ro arrays u).
     { exists K,ro,arrays. exact (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept). }
     refine (stop_segment c _ u x X (proj1 Lines) (proj2 Lines) Here Map Outer _). rewrite Code.
     destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
-    + rewrite Void in Skip |- *. exact (void_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u xs
-        (ex_intro _ _ (conj P R)) Area Outside Skip Heap).
+    + assert (Signature : fn_ret (call_function c) = RVoid).
+      { rewrite Entry. unfold exit_ok in Form. destruct (fn_ret (fn x)); discriminate || reflexivity. }
+      rewrite Void in Skip |- *. exact (void_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u xs
+        (ex_intro _ _ (conj P R)) Area Signature Outside Skip Heap).
     + rewrite Ret in Path,Skip |- *.
       assert (Live : reached md ge c (at_inst (fn x) st [] [] (b_label b) [] (JRet src) m fuel)).
       { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
@@ -992,7 +995,7 @@ Proof.
         (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & _ & Root).
       specialize (Value ge). specialize (Root K ro Current).
       refine (pair_exit md c a ge lo (context x) (fn x) st (b_label b) m fuel u src addr lw cap xs K ro arrays
-        Area _ RetType Pair Value Skip Outside (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) _ _).
+        Area _ Entry RetType Pair Value Skip Outside (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) _ _).
       3: { destruct Root as [Root|(name & -> & Pin & _)]; [|exact Pin].
            destruct Root as [[Root _]|(root_base & root_obj & _ & _ & _ & -> & _)];
              [destruct Root as [|root_base root_obj root_found]; [exact I|]|]; unfold Amd64Checks.object_cap; destruct (ro root_base); exact I. }
@@ -1011,7 +1014,7 @@ Proof.
       destruct (integer_at x (call_machine c) st [] [] (b_label b) [] (JRet src) m fuel u half src X Input Slot
         ltac:(intros v ->; now left) State (Typed _ _ Ready Live)) as [z Value].
       exact (scalar_return md c a ge lo (context x) (fn x) st (b_label b) m fuel u src z half xs
-        (ex_intro _ _ (conj P R)) Area RetType Outside Value Skip Heap).
+        (ex_intro _ _ (conj P R)) Area Entry RetType Outside Value Skip Heap).
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
 Qed.
 
