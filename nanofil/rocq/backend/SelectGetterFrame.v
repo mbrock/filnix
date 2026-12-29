@@ -94,7 +94,7 @@ Proof.
   destruct (Old _ _ Before) as (Above & Sep & Listed & Node).
   split; [exact Above|]. split; [exact Sep|]. split; [|rewrite (proj1 (Word _ _ Before)); exact Node].
   replace (word_at t o) with (word_at u o); [exact Listed|].
-  symmetry. apply read_at_agree. intros i I. cbn in I. apply Meta. right. exists o,(word_at u o). split; [exact Listed|left; lia].
+  symmetry. apply read_at_agree. intros i I. cbn in I. apply Meta. right. left. exists o,(word_at u o). split; [exact Listed|left; lia].
 Qed.
 
 Lemma grow_waiting w md K K' m ro ro' u cs ls : growth m K K' ro ro' ->

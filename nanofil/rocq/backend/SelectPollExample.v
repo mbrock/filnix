@@ -137,6 +137,7 @@ Proof.
         intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
         change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
+  - intros n b x Bad. discriminate.
   - exact (initial_bytes _ _ _ arena_ready).
   - exact (initial_regions _ _ _ arena_ready).
   - reflexivity.

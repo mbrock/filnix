@@ -2,7 +2,7 @@
     Selection relates their arguments, memory accesses and outcomes. *)
 
 From Stdlib Require Import List String ZArith.
-From Backend Require Import Asm Amd64Machine Amd64Procedure.
+From Backend Require Import Asm Layout Amd64Machine Amd64Procedure.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Located LocatedAllocation.
 
@@ -88,6 +88,29 @@ Definition singleton_read (rt : Amd64Flow.linkage) (access : memory_access) :=
 Definition marking_read (rt : Amd64Flow.linkage) (access : memory_access) :=
   access_rights access = Read /\ access_size access = 4%Z /\
   Amd64Flow.symbol_address rt "filc_current_marking_state"%string = Some (access_address access).
+
+(** A data access through a function pointer fails the bounds check.
+    The processor may read the upper bound at the function symbol.
+    It never reaches the flags or the payload. *)
+Definition function_bound_read (rt : Amd64Flow.linkage) (access : memory_access) :=
+  access_rights access = Read /\ access_size access = 8%Z /\ exists n,
+    Amd64Flow.symbol_address rt (function_object_symbol (name_text n)) = Some (access_address access).
+
+Local Definition one_function := Amd64Flow.mkLinkage
+  (fun s => if String.eqb s "pizlonatedFO_f" then Some 4080%Z else None)
+  (fun _ _ => None) Amd64Flow.no_stops.
+
+Example bound_read_allowed : function_bound_read one_function (mkMemoryAccess 4080 8 Read).
+Proof. split; [reflexivity|]. split; [reflexivity|]. now exists (TAtom "f"%string). Qed.
+
+Example bound_write_denied : ~ function_bound_read one_function (mkMemoryAccess 4080 8 Write).
+Proof. intros [Bad _]. discriminate. Qed.
+
+Example function_payload_denied : ~ function_bound_read one_function (mkMemoryAccess 4096 8 Read).
+Proof.
+  intros (_ & _ & n & Bad). unfold one_function in Bad. cbn [Amd64Flow.symbol_address] in Bad.
+  destruct (String.eqb (function_object_symbol (name_text n)) "pizlonatedFO_f"); discriminate.
+Qed.
 
 Example marking_write_denied rt p : ~ marking_read rt (mkMemoryAccess p 4 Write).
 Proof. intros [Bad _]. discriminate. Qed.

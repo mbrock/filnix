@@ -57,12 +57,12 @@ Lemma slot_counts w v t o i : metadata_kept w v t -> listed w o (word_at v o) ->
 Proof.
   intros Keep Entry Range. assert (Word : word_at t o = word_at v o).
   { apply read_at_agree. intros j R. change (0 <= j < 8) in R. eapply proj1. apply Keep.
-    right. exists o,(word_at v o). split; [exact Entry|left; lia]. }
+    right. left. exists o,(word_at v o). split; [exact Entry|left; lia]. }
   split; [exact Word|]. rewrite Word. set (info := word_at v o) in *.
   assert (Count : forall off, off = 16 \/ off = 36 \/ off = 40 ->
     read_at S32 (bytes t) (info+off) = read_at S32 (bytes v) (info+off)).
   { intros off Offset. apply read_at_agree. intros j R. change (0 <= j < 4) in R.
-    eapply proj1. apply Keep. right. exists o,info. split; [exact Entry|lia]. }
+    eapply proj1. apply Keep. right. left. exists o,info. split; [exact Entry|lia]. }
   unfold ordinary. now rewrite !Count by auto.
 Qed.
 

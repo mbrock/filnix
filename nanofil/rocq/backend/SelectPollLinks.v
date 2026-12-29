@@ -50,7 +50,7 @@ Proof.
   split; [exact Above|]. split; [exact Away|]. split; [|rewrite (proj1 (Word _ _ (Lift _ _ Path))); exact Node].
   replace (word_at v o) with (word_at u o); [exact Listed|].
   symmetry. apply read_at_agree. intros i I. cbn in I. apply Meta.
-  right. exists o,(word_at u o). split; [exact Listed|left; lia].
+  right. left. exists o,(word_at u o). split; [exact Listed|left; lia].
 Qed.
 
 (** The helper borrows the stack above its arguments. Its only

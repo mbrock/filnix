@@ -94,7 +94,7 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
-  origin_table := sample_origins "address" 154; singleton := 2064 |}.
+  origin_table := sample_origins "address" 154; singleton := 2064; function_lower := fun _ => None |}.
 Definition addr pc := match pc with
   | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => sample_address pc end.
 (** Begin can also return when the object is already published and
@@ -350,9 +350,11 @@ Proof.
       * split; [intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|].
         change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)).
-        destruct Meta as [Free|(o & info & (key & Entry) & Range)]; [change (2048 <= x < 2064) in Free; lia|].
+        destruct Meta as [Free|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
+          [change (2048 <= x < 2064) in Free; lia| |discriminate].
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. left. repeat split.
+  - intros n b x Bad. discriminate.
   - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
       [mkRegion 65536 65544 GlobalData Live] (fun _ => CNone)) data_base 8 data_base)).
     apply LocatedMemory.store_bound. intro x. change (0 <= 0 < 256). lia.

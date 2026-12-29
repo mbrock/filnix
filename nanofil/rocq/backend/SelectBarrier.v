@@ -31,7 +31,7 @@ Proof.
   eapply line_rule; [exact Here| |].
   - exists (Basic (CompareZero (mkAddress RAX 0))). split; [reflexivity|].
     intros x n r Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
-    right. left. right. right. split; [reflexivity|]. split; [reflexivity|]. now rewrite Addr.
+    right. left. right. right. left. split; [reflexivity|]. split; [reflexivity|]. now rewrite Addr.
   - intro h. set (t := set_flags h (binary_flags BCmp S32 (read_at S32 (bytes u) p) 0) u).
     assert (Step : procedure_step rt h (helper_form (ins "cmp" "l" [imm 0; mem 0 "rax"])) u = Some (Continue None,t)).
     { rewrite (audit_decode_sound rt h (helper_form (ins "cmp" "l" [imm 0; mem 0 "rax"]))

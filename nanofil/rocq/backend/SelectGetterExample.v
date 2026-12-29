@@ -207,7 +207,8 @@ Proof.
           exact (registered model _ _ _ _ key (Cache 16 64) false eq_refl (proj1 (proj2 (proj2 (proj2 published_hit))))). }
         split; [exact (proj1 (proj2 (proj2 published_hit)))|].
         assert (High : forall x, metadata model x -> 512 <= x).
-        { intros x [Free|(o & info & (key' & [E|[E|[]]]) & Range)]; [change (2048 <= x < 2064) in Free; lia| |];
+        { intros x [Free|[(o & info & (key' & [E|[E|[]]]) & Range)|(n & d & Bad & _)]];
+            [change (2048 <= x < 2064) in Free; lia| | |discriminate];
             injection E as A B C; subst; unfold sample_address in *; lia. }
         split.
         { split.
@@ -233,6 +234,7 @@ Proof.
         -- destruct (only_object _ _ F) as [-> ->]. contradiction NZ. reflexivity.
   - do 4 (split; [reflexivity|]). intros x Range.
     exact (proj1 (payload_on _ _ _ _ _ (heap_on_all _ _ _ _ initial_heap) 64 obj I eq_refl x Range)).
+  - intros n b x Bad. discriminate.
   - intro x. change (0 <= 0 < 256). lia.
   - split; intros b r Found; destruct (only_object _ _ Found) as [-> ->]; vm_compute; easy.
   - reflexivity.

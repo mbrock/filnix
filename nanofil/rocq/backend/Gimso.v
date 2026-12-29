@@ -210,7 +210,7 @@ Definition owns runtime assembly (call : function_call) (ir : config) (state : m
         (access_address access) (access_size access) (access_rights access) \/
   getter_read runtime assembly
         (access_address access) (access_size access) (access_rights access) \/
-  singleton_read runtime access \/ marking_read runtime access.
+  singleton_read runtime access \/ marking_read runtime access \/ function_bound_read runtime access.
 
 (** A word outside the caller's loan does not become writable when
     the file reserves it for a getter. *)
@@ -218,8 +218,8 @@ Example cache_write_not_owned rt assembly call ir state p :
   getter_read rt assembly p 8 Read -> ~ owned call (c_mem ir) state p 8 Write ->
   ~ owns rt assembly call ir state (mkMemoryAccess p 8 Write).
 Proof.
-  intros _ Outside [Loan|[Cache|[[Bad _]|[Bad _]]]];
-    [exact (Outside Loan)|exact (cache_write_denied rt assembly p Cache)|discriminate|discriminate].
+  intros _ Outside [Loan|[Cache|[[Bad _]|[[Bad _]|[Bad _]]]]];
+    [exact (Outside Loan)|exact (cache_write_denied rt assembly p Cache)|discriminate..].
 Qed.
 
 Let layout_of program := allocated_layout (Abi.module_symbols program).
@@ -259,7 +259,8 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     lends it. It may read the header of an object that the machine still
     holds and use that object's shadow array. It may read the file's own
     getter caches, the header of the runtime's free singleton, and the
-    four-byte flag in which the runtime records whether the collector is marking. Every
+    four-byte flag in which the runtime records whether the collector is marking.
+    It may also read the eight-byte upper bound at a function object symbol. Every
     access to an object's payload needs a [[capability]] that the IR
     instruction reads and that permits the access. *)
 Definition memory_safe (program : module) (assembly : list line) : Prop :=

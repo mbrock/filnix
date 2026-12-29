@@ -78,15 +78,17 @@ Record world := World {
   origin_table : list (option (string * string) * Z * Z);
   (** The symbol names the header. A redirected lower points just
       past it, where the runtime sets the upper bound too. *)
-  singleton : Z
+  singleton : Z;
+  function_lower : name -> option Z
 }.
 
 (** The linker names both origins of each compiled function. An outer
     caller can supply an anonymous record from another file. Only the
     pointer and the three counts enter the collector's slot calculation. *)
 Definition listed w o info := exists key, In (key,o,info) (origin_table w).
-Definition metadata w x := singleton w - 16 <= x < singleton w \/ exists o info, listed w o info /\
-  (o <= x < o+8 \/ info+16 <= x < info+20 \/ info+36 <= x < info+44).
+Definition metadata w x := singleton w - 16 <= x < singleton w \/ (exists o info, listed w o info /\
+  (o <= x < o+8 \/ info+16 <= x < info+20 \/ info+36 <= x < info+44)) \/
+  exists n b, function_lower w n = Some b /\ b-16 <= x < b.
 
 (** The function origin counts the lower words and two suffixes.
     Stack auxiliary entries point to counted arrays, not heap objects.
@@ -695,6 +697,9 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_data : data_links w rt;
   linked_origins : origin_links w rt;
   linked_singleton : symbol_address rt "filc_free_singleton" = Some (singleton w - 16);
+  linked_functions : forall n b, function_lower w n = Some b ->
+    symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) /\
+    forall v m, represents_memory w v m -> function_header v b;
   (** The barrier reads four bytes. The collector can change the
       flag between reads, so we require only that the read succeeds. *)
   linked_marking : forall v m, represents_memory w v m -> exists p,
@@ -842,6 +847,7 @@ Record ready (w : world) md c : Prop := {
     shadow_rules w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c) /\
     protected_apart w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c)) md c;
   initial_history : represents_memory w (call_machine c) (call_memory c);
+  function_space : forall n b x, function_lower w n = Some b -> b-16 <= x < b -> ~ lent c x;
   (** A load needs a byte bound even at addresses outside the objects
       that the runtime currently represents. *)
   initial_bytes : LocatedMemory.canonical_memory (call_memory c);
@@ -889,6 +895,22 @@ Lemma initial_origins w md c : ready w md c -> origin_tables w md (call_machine 
 Proof.
   intro Ready. destruct (initial_call _ _ _ Ready) as
     [[_ (spec & u & _ & _ & _ & _ & (_ & (K & _ & _ & _ & _ & Tables & _) & _) & _)] _]. exact Tables.
+Qed.
+
+(** A caller cannot lend the machine a function header as scratch space.
+    The same bytes also lie outside the stack and thread record. *)
+Lemma function_apart w md c n b x : ready w md c -> function_lower w n = Some b ->
+  b-16 <= x < b -> ~ lent c x /\ ~ reserved (call_machine c) x.
+Proof.
+  intros Ready Entry Range. split; [exact (function_space _ _ _ Ready n b x Entry Range)|].
+  apply (proj2 (proj2 (initial_origins _ _ _ Ready)) x). right. right. now exists n,b.
+Qed.
+
+Lemma linked_not_data w rt n b v m obj ro : honest w rt -> function_lower w n = Some b ->
+  represents_memory w v m -> ~ header_at (set_reg S64 RCX b v) b obj ro.
+Proof.
+  intros Honest Entry Hist. apply function_not_data.
+  exact (proj2 (linked_functions _ _ Honest n b Entry) v m Hist).
 Qed.
 
 Theorem linked_origin w md c rt f which : ready w md c -> honest w rt ->
@@ -992,11 +1014,12 @@ Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
   | None => next end) (@None Z) table.
 
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
-  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064.
+  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None).
 
 Lemma arena_meta x : metadata arena_world x -> 512 <= x.
 Proof.
-  intros [Free|(o & info & (key & Entry) & Range)]; [change (2048 <= x < 2064) in Free; lia|].
+  intros [Free|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
+    [change (2048 <= x < 2064) in Free; lia| |discriminate].
   change (In (key,o,info) arena_origins) in Entry.
   destruct Entry as [E|[E|[E|[E|[E|[]]]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
 Qed.
@@ -1386,6 +1409,7 @@ Proof.
       * intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
         change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
+  - intros n b x Bad. discriminate.
   - intro x. exact (proj1 (arena_bytes _ _ Hist x)).
   - split; intros b obj Bad; discriminate.
   - reflexivity.
@@ -1457,7 +1481,8 @@ Definition model := {| valid_call := fun name _ => name = poll_helper; borrows :
     m_regions m = [obj] /\ m_aux m = m_aux memory /\ arrays_of v 64 = 0 /\
     forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
   lock_state := fun _ _ => released;
-  getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121; singleton := 2064 |}.
+  getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121;
+  singleton := 2064; function_lower := fun _ => None |}.
 Definition runtime := mkLinkage (fun name =>
   if String.eqb name ".LpizlonatedGP_g" then Some 16 else
   if String.eqb name "pizlonatedDO_g" then Some 48 else sample_symbol (origin_table model) name)

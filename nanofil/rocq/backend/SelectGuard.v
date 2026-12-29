@@ -28,7 +28,8 @@ Definition safe_line v line := local_call code line = None /\ extra_decode line 
 Lemma decoded_guard v line op : local_call code line = None -> extra_decode line = None ->
   is_ret line = false -> helper_form line = line -> audit_decode line = Some op ->
   (forall u, guard_state v u -> forall p n r, attempted (Basic op) u = Some (p,n,r) ->
-    FileCall.owned c (lc_mem l) u p n r \/ singleton_read rt (mkMemoryAccess p n r)) ->
+    FileCall.owned c (lc_mem l) u p n r \/ singleton_read rt (mkMemoryAccess p n r) \/
+    function_bound_read rt (mkMemoryAccess p n r)) ->
   (forall u, guard_state v u -> forall h dst t, audit_step rt h op u = Some (Continue dst,t) -> guard_state v t) ->
   safe_line v line.
 Proof.
@@ -36,7 +37,8 @@ Proof.
   intros u State. split.
   - exists (Basic op). split; [unfold file_decode; now rewrite Call,Extra,Form,Decode|].
     intros p n r A. rewrite file_attempted_basic in A.
-    destruct (Access u State p n r A) as [Own|Singleton]; [now left|right; left; right; now left].
+    destruct (Access u State p n r A) as [Own|Other]; [now left|right; left; right].
+    destruct Other as [Singleton|Function]; [now left|right; now right].
   - intros h dst t Run. rewrite (audit_decode_sound _ _ _ _ _ Decode) in Run. eapply Keep; eassumption.
 Qed.
 
@@ -74,6 +76,46 @@ Proof.
   - intros u State h dst t Step. injection Step as _ <-. exact State.
 Qed.
 
+(** A function pointer cannot pass a full data check. If its address
+    reaches the lower bound, adding even one byte takes it past the
+    upper bound. The processor jumps before it can read the flags.
+
+    A half check or a renewal on a function would give [Unchecked],
+    which [current_reuse] rules out at a reachable, non-doomed frame.
+    [AuxEnsure] reads the header of a checked data destination.
+    [LowerBarrier] tests the source lower and reads the marking state
+    without reading the source header. *)
+Lemma function_prefix v cx size rights al name :
+  let b := get_reg S64 RCX v in
+  function_header v b -> symbol_address rt (function_object_symbol (name_text name)) = Some (b-16)%Z ->
+  supported_check size al ->
+  let lines := firstn 9 (guard_lines cx None size rights al) in
+  Forall (safe_line v) lines /\ decides lines v (check_fail_label cx (mkKind size (rights_write rights) al)) false.
+Proof.
+  intros b (Range & _ & Map & End & _) Link [Width _] lines.
+  set (target := check_fail_label cx (mkKind size (rights_write rights) al)).
+  change lines with ([ins "test" "q" [reg "rcx"; reg "rcx"]; ins0 "jz" [sym target];
+    ins "cmp" "q" [reg "rcx"; reg "rax"]; ins0 "jb" [sym target]] ++
+    [ins "mov" "q" [mem (-16) "rcx"; reg "rdx"]; ins "sub" "q" [imm size; reg "rdx"];
+     ins0 "jb" [sym target]; ins "cmp" "q" [reg "rdx"; reg "rax"]; ins0 "ja" [sym target]]).
+  clearbody target. split.
+  - apply Forall_app. split; [apply base_safe|].
+    repeat apply Forall_cons; [guard_line|now apply subtract_safe|guard_line..|constructor].
+    right. right. split; [reflexivity|]. split; [reflexivity|]. exists name.
+    destruct State as [_ [_ Base]]. rewrite Link. f_equal.
+    unfold b. rewrite <- Base. symmetry. apply (header_displacement u 16). unfold b in Range. lia.
+  - pose proof (base_decides v target) as Base.
+    refine (eq_ind _ (decides _ v target) _ false (andb_false_r (negb (b =? 0)%Z && (b <=? get_reg S64 RAX v)%Z))).
+    apply decides_app; [exact Base|]. intros Pass t [Bytes [Mapped Regs]].
+    apply andb_true_iff in Pass as [_ Lower]. apply Z.leb_le in Lower.
+    pose proof (end_decides t target size) as D. cbn zeta in D.
+    assert (C : get_reg S64 RCX t = b) by (unfold b,get_reg; now rewrite Regs by discriminate).
+    assert (A : get_reg S64 RAX t = get_reg S64 RAX v) by (unfold get_reg; now rewrite Regs by discriminate).
+    rewrite C, A, Bytes, End in D.
+    rewrite (proj2 (Z.leb_gt (get_reg S64 RAX v + size) b) ltac:(lia)) in D.
+    apply D; [lia|unfold accessible; now rewrite Mapped|exact Width].
+Qed.
+
 (** The upper bound occupies eight bytes and the flags occupy one.
     A write check reads both, but neither line writes the header. *)
 Lemma whole_safe w md v s K ro arrays cap cx side size rights al :
@@ -86,9 +128,12 @@ Proof.
   destruct (lower_range_on _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root) as [[Zero _]|[Range _]]; [contradiction|].
   assert (Header : forall u d z, guard_state v u -> (0 < z)%Z -> (-16 <= d <= 0)%Z -> (d+z <= 0)%Z ->
     let p := effective_address (mkAddress RCX d) u in
-    FileCall.owned c (lc_mem l) u p z Read \/ singleton_read rt (mkMemoryAccess p z Read)).
+    FileCall.owned c (lc_mem l) u p z Read \/ singleton_read rt (mkMemoryAccess p z Read) \/
+    function_bound_read rt (mkMemoryAccess p z Read)).
   { intros u d z [Bytes [Map Base]] Pos Lo Hi. cbn zeta. unfold effective_address. cbn [address_base address_displacement].
     rewrite Base. fold lw.
+    enough (Own : FileCall.owned c (lc_mem l) u (wrap S64 (lw+d)) z Read \/
+      singleton_read rt (mkMemoryAccess (wrap S64 (lw+d)) z Read)) by tauto.
     apply (header_owned _ _ _ _ _ _ _ _ _ _ _ _ _ _ H Root Link NZ); try congruence.
     all: rewrite wrap_small by (change (size_modulus S64) with (2^64)%Z; lia); lia. }
   set (k := mkKind size (rights_write rights) al).
@@ -151,6 +196,32 @@ Proof.
         eapply reaches_step; [exact Reach|exact At|]. unfold file_step. now rewrite Call,Extra,Ret,Form,Next. }
       destruct lines; [exact Go|]. rewrite Interior; [exact Go|cbn [List.length] in Interior |- *; lia].
     + destruct (Run (fun _ => h)) as (d & s & j & Eq & _). cbn [run_check] in Eq. rewrite Step in Eq. discriminate.
+Qed.
+
+(** The processor need only justify the lines it can reach. Even a
+    write check stops before the instruction that reads the flags. *)
+Lemma function_segment w m v cx n r al pc name :
+  SelectRuntime.honest w rt -> SelectRuntime.represents_memory w v m ->
+  SelectRuntime.function_lower w name = Some (get_reg S64 RCX v) -> supported_check n al ->
+  let lines := guard_lines cx None n r al in
+  let target := check_fail_label cx (mkKind n (rights_write r) al) in
+  placed_at code pc lines -> (forall j, pc < j < pc + List.length lines -> cut j = false) ->
+  (forall t, check_keeps v t -> exists j, label_pc code target = Some j /\ run (cut j) l j t) ->
+  run false l pc v.
+Proof.
+  intros Honest Hist Entry Width lines target Here Inside Fail.
+  destruct (SelectRuntime.linked_functions _ _ Honest _ _ Entry) as [Link Header].
+  destruct (function_prefix v cx n r al name (Header _ _ Hist) Link Width) as [Safe D].
+  set (body := firstn 9 lines).
+  assert (Prefix : lines = body ++ skipn 9 lines) by (unfold body; now rewrite firstn_skipn).
+  assert (Part : forall P : line -> Prop, Forall P lines -> Forall P body).
+  { intros P All. rewrite Prefix in All. now apply Forall_app in All as [All _]. }
+  apply (check_tree v body); [|apply Part, guard_instructions|apply Part, shared_guard|exact Safe|repeat split| |].
+  - intros i line At. apply Here. rewrite Prefix, nth_error_app1; [exact At|].
+    apply nth_error_Some. congruence.
+  - intros j Bounds. apply Inside. rewrite Prefix, length_app. lia.
+  - intro flags. destruct (D flags) as (t & Exec & Keep).
+    destruct (Fail t Keep) as (j & Label & Done). exists (Some target),t,j. auto.
 Qed.
 
 (** A null [[lower]] takes the first branch. We use just the prefix

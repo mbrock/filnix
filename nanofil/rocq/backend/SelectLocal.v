@@ -169,7 +169,7 @@ Proof.
           as (o & info & Listed & Address & _). rewrite Origin in Address. injection Address as <-.
         replace (SelectRuntime.word_at entry (SelectRuntime.word_at entry (p+8))) with info; [exact Listed|].
         rewrite <- (proj2 (proj1 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) _ _ Listed)).
-        apply read_at_agree. intros i I. cbn in I. symmetry. apply Meta. right.
+        apply read_at_agree. intros i I. cbn in I. symmetry. apply Meta. right. left.
         eexists _,info. split; [exact Listed|left; lia].
       * split; [left; lia|]. rewrite Prev. intro NZ. left.
         pose proof (proj1 (Older _ _ (SelectRuntime.current _ _ _ NZ))). lia.

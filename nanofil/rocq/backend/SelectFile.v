@@ -51,7 +51,7 @@ Definition permitted s l u line :=
       let lf := lc_frame l in
       owned s (lc_mem l) u p n need \/
       (getter_read rt code p n need \/ singleton_read rt (mkMemoryAccess p n need) \/
-       marking_read rt (mkMemoryAccess p n need)) \/
+       marking_read rt (mkMemoryAccess p n need) \/ function_bound_read rt (mkMemoryAccess p n need)) \/
       (local_call code line = None /\ is_ret line = false /\
        access_through (view (lo_place lo (lf_fn lf)) (lf_store lf)) (lc_mem l)
                       (next_uses (lf_at lf)) p n need).

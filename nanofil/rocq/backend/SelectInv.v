@@ -54,7 +54,7 @@ Proof.
   intros p o C. destruct (Old _ _ (Lift _ _ C)) as (Above & Sep & Listed & Node). split; [exact Above|]. split; [exact Sep|]. split; [|rewrite Word by lia; exact Node].
   replace (SelectRuntime.word_at v o) with (SelectRuntime.word_at u o); [exact Listed|].
   symmetry. apply read_at_agree. intros i I. cbn in I. apply Private.
-  assert (Meta : SelectRuntime.metadata w (o+i)) by (right; exists o,(SelectRuntime.word_at u o); split; [exact Listed|left; lia]).
+  assert (Meta : SelectRuntime.metadata w (o+i)) by (right; left; exists o,(SelectRuntime.word_at u o); split; [exact Listed|left; lia]).
   pose proof (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) (o+i) Meta) as [_ Away].
   unfold reserved in Away. lia.
 Qed.
