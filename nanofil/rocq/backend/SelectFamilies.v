@@ -2914,7 +2914,7 @@ Proof.
   { intros i g pl ctx Y. exact (checked_entry _ _ _ _ _ (checked _ _ _ All Y) (or_introl eq_refl)). }
   assert (Remaining : ((tag <> sig /\ exists g need ws res, find_direct n md = Some (Semantics.Defined g) /\
     Abi.public_object g = Some (FastAndGeneric tag need ws res)) \/
-    (exists binding adapter, SelectImport.indirect_row w md a ge n base binding tag adapter /\ SelectImport.promise OutsideStep w a ge n base binding tag adapter)) \/
+    (exists binding adapter, SelectImport.indirect_row w md a ge n base binding tag adapter /\ SelectImport.promise OutsideStep w md a ge n base binding tag adapter)) \/
     run c false (at_inst (fn x) st [] cs (b_label b) (lead ++ check::call::rest) (b_jump b) m fuel) (start os x) u).
   { destruct Target as [Local|External]; [|left; now right]. destruct (Z.eq_dec tag sig) as [->|Ne]; [|left; left; now split].
     destruct Local as (g & need' & ws & res & Find & Obj).

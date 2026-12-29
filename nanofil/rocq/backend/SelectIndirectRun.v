@@ -32,7 +32,7 @@ Theorem run_import {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt 
   SelectSuspended.call_suffix resume -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   call_home pm rc dest -> site_result call = result_binding rc dest -> checked_indirect_site ge (config_of lo l) call ->
-  function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter -> promise OutsideStep w a ge n base b tag adapter ->
+  function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter -> promise OutsideStep w md a ge n base b tag adapter ->
   Abi.call_signature (site_result call) args = Some sig -> packed rc parent u (view pm (lf_store lf)) R args xs zs ->
   (length zs <= length bank)%nat -> get_reg S64 RSI v = base -> represents_memory w v (lc_mem l) ->
   mapped v = mapped u -> stack v = stack u -> tls v = tls parent ->
@@ -57,24 +57,26 @@ Proof.
   assert (OpenSite : open_site ge (config_of lo l) call) by now right.
   destruct (protect w md os a ge c l call b pl rc parent u ls K ro arrays v k symbol xs Program Ready Honest Reach
     (proj2 (site_instruction _ _ _ OpenSite)) State Member Suffix Plan Ctx Framed Depth Chain Count Heap Active Older Back Slots Lock
-    Map SP Thread Bytes BP Regs) as (Saved & Child & Pos & Align & Low & Back' & Prior & Free & Context & [thread Reg] & Typed & Apart & Meta & Away).
-  fold entry in Saved,Child,Pos,Align,Low,Back',Prior,Free,Context,Reg,Typed,Meta,Away.
+    Map SP Thread Bytes BP Regs) as (Saved & Child & Pos & Align & Low & Back' & Prior & Free & Context & [thread Reg]
+      & Typed & Apart & Meta & Away & Strict & Past & Rows & Pages & Live).
+  fold entry in Saved,Child,Pos,Align,Low,Back',Prior,Free,Context,Reg,Typed,Meta,Away,Live.
   pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
   assert (Width : (length (Abi.fast_args args) <= 4)%nat) by (rewrite Length; exact Fits).
   assert (Match : fast = true -> fn_ret (callee b) = result_type rc dest /\ map fst (fn_params (callee b)) = map arg_class args).
   { unfold fast. rewrite Z.eqb_eq. intros <-. destruct Row as (_ & _ & _ & _ & _ & _ & _ & addr & generic & _ & _ & _ & Match).
     destruct (Match _ _ _ _ _ Member Block At Width Sig) as (_ & _ & _ & Ret & Params).
     split; [rewrite Ret,Res; destruct dest as [[d|]|d]; reflexivity|exact Params]. }
-  assert (Packet : packed rc parent u (view pm (lf_store lf)) (home_lower w K (lc_mem l) ro u) args xs zs).
-  { clear -Given Active. induction Given; [constructor|now apply integer|]. apply pointer; auto. }
+  set (J := SelectCrossMap.live w K entry (lc_mem l)) in Live.
+  assert (Packet : packed rc parent u (view pm (lf_store lf)) (home_lower w J (lc_mem l) ro u) args xs zs).
+  { clear -Given Live. induction Given; [constructor|now apply integer|]. apply pointer; auto. }
   assert (Input : if fast then map fst (fn_params (callee b)) = map arg_class args /\
     (forall r, In r (firstn (length zs) bank) -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs u))
     else (length args <= 32)%nat /\ get_reg S64 RDX v = 8 * Z.of_nat (length args) /\
-      SelectGenericSend.packet_at c (home_lower w K (lc_mem l) ro u) v 0 args xs).
+      SelectGenericSend.packet_at c (home_lower w J (lc_mem l) ro u) v 0 args xs).
   { destruct fast; [exact (conj (proj2 (Match eq_refl)) (proj1 Wire))|]. destruct Wire as (Len & Size & Send & _).
-    split; [exact Len|]. split; [exact Size|]. exact (relocate _ _ _ _ _ _ _ R (fun lw cap H => H K ro Active) _ _ _ Send). }
+    split; [exact Len|]. split; [exact Size|]. exact (relocate _ _ _ _ _ _ _ R (fun lw cap H => H J ro Live) _ _ _ Send). }
   destruct (admit_indirect w md ge a c l call b pc (frame_link rc parent::ls) K ro arrays v symbol xs thread _
-    rc parent u _ zs fast Program Ready Reach Replay Bound Line Packet Fits Input Child Low Align Back' Prior Free Context Reg Typed Apart Meta)
+    rc parent u _ zs fast Program Ready Reach Replay Bound Line Packet Fits Input Child Low Align Back' Prior Free Context Reg Typed Apart Meta Strict Past Rows Pages)
     as [Entered Registered].
   pose proof (packed_values _ _ _ _ _ _ _ _ ge Given) as Args.
   assert (Nonnegative : 0 <= stack entry) by (apply (proj1 (get_reg_range S64 RSP entry))).
@@ -107,7 +109,7 @@ Proof.
         (rep os md (inv w md os a ge)) Program Ready Reach Replay Control Objects OpenSite Args Safe Plan Ctx Framed Home Res Current
         Map' Old (Forall2_length Count) Trace World (linked_origins _ _ Honest) Scan Free' _ Words Unique Here Inside _).
       * exact (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Child))).
-      * intros st z next Path History Frame Mapped Active' Live. apply finish_channel; [exact Exit|].
+      * intros st z next Path History Frame Mapped Active' Resumed. apply finish_channel; [exact Exit|].
         intros j Start. constructor; try assumption. apply running; eauto. intro Has. exact (False_rect _ (Has Objects)).
 Qed.
 
@@ -131,7 +133,7 @@ Theorem send_import {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   SelectSuspended.call_suffix resume -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   call_home pm rc dest -> site_result call = result_binding rc dest -> checked_indirect_site ge (config_of lo l) call ->
-  function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter -> promise OutsideStep w a ge n base b tag adapter ->
+  function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter -> promise OutsideStep w md a ge n base b tag adapter ->
   Abi.call_signature (site_result call) args = Some sig -> packed rc parent u (view pm (lf_store lf)) R args xs zs ->
   (length zs <= length bank)%nat -> slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents parent u off = base ->
   wrap S64 base = base -> unique_labels code = true ->

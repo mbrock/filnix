@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   SelectRep SelectStack SelectCall SelectDriver SelectRuntime SelectRetained SelectLiveness SelectEntry SelectInv
   SelectLocal SelectFramed SelectProjection SelectContext SelectFramedSafety OpenIR OpenLocated OpenReplay
   SelectImport SelectImportResult SelectImportRoots SelectImportEntry SelectStubRoots SelectStubLive SelectIndirectLink.
-From Backend Require SelectSuspended.
+From Backend Require SelectSuspended SelectCrossCaller SelectCrossMap SelectMapOrigin.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -35,7 +35,9 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   backed c entry /\ retained_on w md c l entry K ro arrays /\ lock_state w (bytes entry) (tls base) = released /\
   valid_context w F inner /\ (exists thread, registered_generic w thread inner F D) /\
   typed (saved F) w K m ro entry /\ separated (saved F) K m arrays /\
-  metadata_kept w u entry /\ (forall x, stack entry+8 <= x < stack base+8 -> ~ reserved entry x).
+  metadata_kept w u entry /\ (forall x, stack entry+8 <= x < stack base+8 -> ~ reserved entry x) /\
+  stack entry < stack base /\ surviving base entry /\ SelectCrossMap.rows w md base entry (top entry) /\
+  SelectMap.outer_mapped base entry /\ active_demands w md c l u (SelectCrossMap.live w K entry m) ro.
 Proof.
   intros base f m entry inner cs nodes F D Program Ready Honest Reach Site State Member Suffix Plan Ctx Framed Depth
     Chain Count Heap Active Older Back Slots Free Map SP Thread Bytes BP Regs.
@@ -86,8 +88,25 @@ Proof.
   split; [exact Saved|]. split; [exact Child|]. split; [lia|]. split; [now rewrite Pos,Zminus_mod,Align|].
   split; [exact Low|]. split; [exact Back'|]. split; [exact New|]. split; [exact Lock|].
   split; [exact (conj Linked (conj Trace (conj (fun _ H => H) Shape)))|]. split.
-  2: { split; [exact Current|]. split; [exact Separate|]. split; [|exact Away]. apply (private_metadata _ _ _ _ _ Ready).
-       intros x X. fold base in X. split; [apply Same; [lia|tauto]|change (mapped v x = mapped u x); now rewrite Map]. }
+  2: { split; [exact Current|]. split; [exact Separate|]. split.
+       { apply (private_metadata _ _ _ _ _ Ready). intros x X. fold base in X.
+         split; [apply Same; [lia|tauto]|change (mapped v x = mapped u x); now rewrite Map]. }
+       pose proof (linked_origins _ _ Honest) as Origins. pose proof (metadata_at _ _ _ _ _ _ _ _ New) as Images.
+       split; [exact Away|]. split; [lia|]. split; [exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New))|].
+       split; [exact (SelectCrossMap.suspended_rows _ _ _ _ _ _ _ _ Ready Origins Images Child Parents ltac:(lia))|].
+       split; [exact (proj1 Scan)|]. destruct Site as [i [At _]]. unfold active_demands in *. rewrite At in Active |- *.
+       destruct Saved as (_ & Keep & _ & _ & _ & Parent & Head & _).
+       assert (First : top entry = frame_link rc s).
+       { change (top_link entry entry = frame_link rc s). unfold top_link at 1. rewrite Parent.
+         fold (top_link s entry). now rewrite Head,(frame_top _ _ _ Frame),Framed. }
+       assert (Nonzero : top entry <> 0) by congruence.
+       inversion Parents as [|? ? ? ? Caller _]. destruct Caller as (_ & _ & _ & which & Kind & Symbol).
+       eapply SelectCrossCaller.live_demands with (s:=s) (pl:=pl) (rc:=rc) (K:=K);
+         [exact Valid|exact Member|exact Plan|exact Ctx|exact First|exact Nonzero| | |exact Frame|exact Keep|exact Active].
+       - unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),First.
+         exact (SelectMapOrigin.loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Images Member Plan Kind Symbol).
+       - unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),Eq.
+         change (top_link base entry = top entry) in Top. rewrite <- Top. exact (proj1 Shape). }
   exists thread. split; [|split; intros; reflexivity].
   split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
   destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior Old _]. split.

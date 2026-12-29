@@ -22,7 +22,7 @@ Lemma classify {OutsideStep : OpenIR.effect} K m ro u lw cap addr sig args resul
     lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)) /\ fast_object w n = Some (tag,entry) /\
     ((exists g need ws res, find_direct n md = Some (Semantics.Defined g) /\
        Abi.public_object g = Some (FastAndGeneric tag need ws res)) \/
-     exists b adapter, indirect_row w md a ge n lw b tag adapter /\ promise OutsideStep w a ge n lw b tag adapter).
+     exists b adapter, indirect_row w md a ge n lw b tag adapter /\ promise OutsideStep w md a ge n lw b tag adapter).
 Proof.
   intros Dynamic Links Account All Root. destruct cap as [|b|b|n|ext];
     try (left; split; [reflexivity|intros; discriminate]).

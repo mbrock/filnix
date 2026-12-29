@@ -229,22 +229,32 @@ Definition registered_generic thread inner F D :=
     (stack s + 8 <= x < stack (outer F) + 8 /\ ~ reserved s x)) /\
   (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap).
 
-Definition offered_indirect site c pc F (fast : bool) :=
+(** The adapter has not installed the body's parameters yet. The caller
+    shows that the collector can reach the objects in the thread buffer
+    by following the saved frames. *)
+Definition generic_provenance o F c args := let base := call_machine o in let v := call_machine c in
+  let m := call_memory c in let K := SelectCrossMap.live w (kept F) v m in
+  validated md /\ ready w md o /\ outer F = base /\ loan F = lent o /\ stack v < stack base /\
+  SelectRetained.surviving base v /\ SelectCrossMap.rows w md base v (top v) /\ SelectMap.outer_mapped base v /\
+  SelectGenericSend.packet_at c (home_lower w K m (readonly F) v) v 0 args (call_arguments c).
+
+Definition offered_indirect o site c pc F (fast : bool) :=
   continuation F = address_of a (S pc) /\ (S pc < List.length code)%nat /\ valid_context w F c /\
+  (if fast then SelectCrossMap.provenance w md o F c else generic_provenance o F c (site_args site)) /\
   if fast then nth_error code pc = Some fast_line /\ wire F = args_of (call_function c) /\ entered F w c
   else nth_error code pc = Some generic_line /\ entered_generic F w c (site_args site).
 
 (** The adapter checks the byte count before calling the body. When
     the packet is short, the link records the argument-size failure.
     The caller observes only that the outside function ended the run. *)
-Definition promise n base b tag adapter := forall site cfg xs pc u F thread D sig,
+Definition promise_at n base b tag adapter o := forall site cfg xs pc u F thread D sig,
   site_name site = n -> checked_indirect_site ge cfg site ->
   map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
   Abi.call_signature (site_result site) (site_args site) = Some sig ->
   get_reg S64 RSI u = base -> represents_memory w u (c_mem cfg) ->
   let fast := sig =? tag in let symbol := if fast then symbol_name b else adapter in
   let k := address_of a (S pc) in let inner := mkFunctionCall symbol (callee b) xs (c_mem cfg) (push_address u k) in
-  offered_indirect site inner pc F fast ->
+  offered_indirect o site inner pc F fast ->
   (if fast then registered_at w thread inner F D else registered_generic thread inner F D) ->
   if (List.length (site_args site) <? List.length (fn_params (callee b)))%nat then
     fast = false /\ call_helper rt symbol u = None /\ helper_stop rt symbol u = Some CallbackExit /\
@@ -254,6 +264,8 @@ Definition promise n base b tag adapter := forall site cfg xs pc u F thread D si
       else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\ LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) o m'
   | None => exists why, helper_stop rt symbol u = Some why /\ runtime_exception (RuntimeStop symbol why) u
   end.
+
+Definition promise n base b tag adapter := forall o, promise_at n base b tag adapter o.
 
 Definition accounts := needs_dynamic md = true -> forall n base, function_lower w n = Some base ->
   (exists g, find_direct n md = Some (Semantics.Defined g)) \/

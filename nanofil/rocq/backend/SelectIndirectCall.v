@@ -44,14 +44,14 @@ Theorem outside_step {OutsideStep : OpenIR.effect} l site xs b tag adapter base 
   let symbol := if fast then symbol_name b else adapter in let k := address_of a (S pc) in
   let inner := mkFunctionCall symbol (callee b) xs (c_mem cfg) (push_address u k) in
   honest w rt -> function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter ->
-  promise OutsideStep w a ge n base b tag adapter -> checked_indirect_site ge cfg site ->
+  promise OutsideStep w md a ge n base b tag adapter -> checked_indirect_site ge cfg site ->
   represents_memory w u (c_mem cfg) -> In (IFunc f) md -> In block (fn_blocks f) ->
   In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block) ->
   (List.length (Abi.fast_args (site_args site)) <= 4)%nat ->
   Abi.call_signature (site_result site) (site_args site) = Some sig -> get_reg S64 RSI u = base ->
   map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
   8 <= stack u <= stack (call_machine c) -> limit (call_machine c) - stack_slack <= stack u - 8 ->
-  offered_indirect w a site inner pc F fast ->
+  offered_indirect w md a c site inner pc F fast ->
   (if fast then registered_at w thread inner F D else registered_generic w thread inner F D) ->
   fragment (FileCall.result (function_lower w)) a c ge lo (fun dst last v =>
     dst = None /\ last = l /\ exists o m',
@@ -62,7 +62,7 @@ Proof.
   intros cfg n fast symbol k inner H Pin Row Promise Site Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.
   destruct (resolved_entry site cfg b tag adapter base sig u f block q H Pin Row Hist Fn Block At Width Sig Base)
     as (Addr & Map & Outside & Link & Reporter & NotCheck).
-  specialize (Promise site cfg xs pc u F thread D sig eq_refl Site Args Sig Base Hist Offer Reg).
+  specialize (Promise c site cfg xs pc u F thread D sig eq_refl Site Args Sig Base Hist Offer Reg).
   fold fast in Addr,Map,Outside,Link,Reporter,NotCheck,Promise. fold symbol in Link,Reporter,NotCheck,Promise.
   fold k inner in Promise. pose proof (proj1 (linked_functions _ _ H _ _ Pin)) as Object.
   set (line := ins "call" "q" [ind (Layout.mem (if fast then 0 else 8) "rsi")]).
