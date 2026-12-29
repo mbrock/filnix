@@ -1,0 +1,411 @@
+--- a/src/ir/ir.h
++++ b/src/ir/ir.h
+@@ -9,13 +9,14 @@
+ 
+ namespace Ftl::IR {
+ 
+-enum class Ty : u8 { None, I8, I16, I32, I64, F64, V2F64, F32, V128, V256, V512 };
++enum class Ty : u8 { None, I8, I16, I32, I64, F64, V2F64, F32, Ptr, V128, V256, V512 };
+ 
++// The native optimizer and backends still use machine words after lowering.
+ constexpr Ty ptr_ty = Ty::I64;
+ constexpr Ty ptr_mem_ty = target_ptr_size == 4 ? Ty::I32 : Ty::I64;
+ 
+ [[nodiscard]] inline u32 ty_size(Ty t) {
+-    static constexpr u8 size[] = {0, 1, 2, 4, 8, 8, 16, 4, 16, 32, 64};
++    static constexpr u8 size[] = {0, 1, 2, 4, 8, 8, 16, 4, 8, 16, 32, 64};
+     static_assert(sizeof size == usize(Ty::V512) + 1);
+     return size[u8(t)];
+ }
+@@ -33,6 +34,7 @@
+     X(FRound32) X(FExt) X(FTrunc) X(Bitcast)                                                      \
+     X(Select) X(Call) X(Syscall) X(Phi) X(MemCopy) X(Splat) X(VSad) X(VPack) X(VLane) X(VOp) X(VToInt) X(VMem) \
+     X(VConst) X(GOp) X(Ovf) X(CallHi)                                                                  \
++    X(PtrToInt) X(IntToPtr)                                                                       \
+     X(Br) X(CondBr) X(Switch) X(Ret) X(Unreachable)
+ 
+ enum class Op : u8 {
+@@ -927,6 +929,7 @@
+ void print(const Module& m, FILE* out);
+ void print(const Function& f, FILE* out);
+ void verify(const Function& f);
++void verify_ptr(const Function& f);
+ void verify_dominance(const Function& f, const char* after = nullptr);
+ [[nodiscard]] bool verify_enabled();
+ [[nodiscard]] inline bool verify_memos() { return verify_memo_on; }
+--- a/src/ir/lower.h
++++ b/src/ir/lower.h
+@@ -14,6 +14,7 @@
+ };
+ 
+ struct LowerOptions {
++    bool keep_ptr = false;
+     bool lifetime_marks = false;
+     bool strict_aliasing = false;
+     bool debug = false;
+--- a/src/ir/lower.cpp
++++ b/src/ir/lower.cpp
+@@ -33,12 +33,8 @@
+                           Ty::F32, Ty::F64, ptr_mem_ty, Ty::I64, Ty::I64, Ty::I64, ptr_mem_ty, Ty::I64, Ty::I64, Ty::I64};
+ static_assert(std::size(value_tys) == usize(TypeKind::Dep) + 1);
+ static_assert(std::size(mem_tys) == std::size(value_tys));
+-Ty value_ty(const Type* t) { return value_tys[usize(t->kind)]; }
+-
+-Ty abi_ty(const Type* t) { return t->kind == TypeKind::Float ? Ty::F32 : value_ty(t); }
+ 
+ Ty mem_ty(const Type* t) { return mem_tys[usize(t->kind)]; }
+-static const Type* ref_word() { return target_ptr_size == 8 ? Types::long_type : Types::char_ptr_type; }
+ 
+ static Inst* mark_narrow(Inst* v, const Type* t) {
+     if (t->is_integer() && t->size < 4) v->mem = mem_ty(t), v->mem_signed = !t->is_unsigned();
+@@ -621,6 +617,17 @@
+     const LowerOptions& opts_;
+     LoweredRefs& refs_;
+ 
++    // Choose at lowering time: even a later-deleted cast changes native instruction IDs.
++    const Ty addr_ty_ = opts_.keep_ptr ? Ty::Ptr : ptr_ty;
++    bool typed_ptr(const Type* t) const {
++        return opts_.keep_ptr && (t->kind == TypeKind::Ptr || t->kind == TypeKind::Ref);
++    }
++    Ty value_ty(const Type* t) const { return typed_ptr(t) ? Ty::Ptr : value_tys[usize(t->kind)]; }
++    Ty abi_ty(const Type* t) const { return t->kind == TypeKind::Float ? Ty::F32 : value_ty(t); }
++    const Type* ref_word() const {
++        return opts_.keep_ptr || target_ptr_size == 4 ? Types::char_ptr_type : Types::long_type;
++    }
++
+     Function* f_ = nullptr;
+     Func* src_ = nullptr;
+     Vec<Pair<Inst*, String>> ub_sites_;
+@@ -695,7 +702,7 @@
+                     irf->arg_pieces.push_back(
+                         {static_cast<u8>(i), u8(max<u32>(p->align, 8)), rp});
+             }
+-        if (f->va) irf->params.push_back(Ty::I64);
++        if (f->va) irf->params.push_back(abi_ty(f->va->ty));
+         irf->is_runtime = f->runtime;
+         irf->c_runtime = f->c_runtime;
+         irf->grows = f->runtime && f->name && (f->name == prog_.vec_grow[0] || f->name == prog_.vec_grow[1]);
+@@ -791,7 +798,7 @@
+     }
+     Inst* global_addr(i64 id) {
+         names_addr_ = true;
+-        Inst* g = emit(Op::GlobalAddr, ptr_ty);
++        Inst* g = emit(Op::GlobalAddr, addr_ty_);
+         g->imm = id;
+         return g;
+     }
+@@ -851,7 +858,7 @@
+     Block* new_block() { Block* b = f_->new_block(); b->insts.reserve(16); return b; }
+ 
+     Inst* new_alloca(u32 size, u32 align) {
+-        Inst* a = f_->new_inst(Op::Alloca, ptr_ty);
++        Inst* a = f_->new_inst(Op::Alloca, addr_ty_);
+         a->imm = size ? size : 1;
+         a->set_align(align ? align : 1);
+         entry_->insert_at(alloca_count_++, a);
+@@ -1009,6 +1016,7 @@
+     Inst* load(const Type* t, Inst* addr, u8 tb = TbaaAny, bool vol = false) {
+         if (barrier_access(t, vol)) {
+             Ty ft = t->kind == TypeKind::Double ? Ty::F64 : t->kind == TypeKind::Float ? Ty::F32 : Ty::I64;
++            if (typed_ptr(t)) ft = Ty::Ptr;
+             Inst* r = asm_op(AsmOp::AtomicLoad, access_width(t), {iconst(0, Ty::I64), addr}, ft);
+             if (ft == Ty::F64) return r;
+             if (ft == Ty::F32) return emit(Op::FExt, Ty::F64, {r});
+@@ -1016,7 +1024,7 @@
+         }
+         if (t->vol || vol) asm_barrier({addr});
+         Inst* l = emit(Op::Load, value_ty(t), {addr});
+-        l->mem = mem_ty(t);
++        l->mem = typed_ptr(t) ? Ty::Ptr : mem_ty(t);
+         l->mem_signed = !t->is_unsigned() && !(target_ptr_size == 4 && t->kind == TypeKind::Ref);
+         l->tbaa = tb;
+         l->boolean = t->kind == TypeKind::Bool;
+@@ -1035,7 +1043,7 @@
+             return;
+         }
+         Inst* s = emit(Op::Store, Ty::None, {addr, v});
+-        s->mem = mem_ty(t);
++        s->mem = typed_ptr(t) ? Ty::Ptr : mem_ty(t);
+         s->tbaa = tb;
+         if (t->vol || vol) asm_barrier({addr});
+     }
+@@ -1501,7 +1509,7 @@
+                     Inst* v = value(s->expr);
+                     if (ub_ && s->expr->ty->kind == TypeKind::Ptr && san(SanReturnsNonnull)
+                         && (nonnull_of(src_) >> 63)) [[unlikely]]
+-                        ub_check(emit(Op::Eq, Ty::I32, {v, iconst(0, ptr_ty)}), UbNonnullRet, s->expr->loc, nullptr,
++                        ub_check(emit(Op::Eq, Ty::I32, {v, iconst(0, addr_ty_)}), UbNonnullRet, s->expr->loc, nullptr,
+                                  nullptr, nullptr);
+                     if (f_->ret_ty == Ty::F32) v = to_f32(v);
+                     emit(Op::Ret, Ty::None, {v});
+@@ -1584,7 +1592,7 @@
+         br(it->block);
+     }
+     Inst* const_table_index(Inst* v) {
+-        if (v->op != Op::Load || v->mem != ptr_mem_ty || v->ops[0]->op != Op::Add) return nullptr;
++        if (v->op != Op::Load || v->mem != (opts_.keep_ptr ? Ty::Ptr : ptr_mem_ty) || v->ops[0]->op != Op::Add) return nullptr;
+         Inst* g = v->ops[0]->ops[0];
+         Inst* m = v->ops[0]->ops[1];
+         if (g->op != Op::GlobalAddr || m->op != Op::Mul || !m->ops[1]->is_const(target_ptr_size))
+@@ -2144,7 +2152,7 @@
+ 
+     Inst* offset(Inst* base, i64 off) {
+         if (off == 0) return base;
+-        return emit(Op::Add, Ty::I64, {base, iconst(off, Ty::I64)});
++        return emit(Op::Add, addr_ty_, {base, iconst(off, Ty::I64)});
+     }
+     void asm_barrier(InitList<Inst*> addrs) {
+         Inst* bar = emit(Op::Syscall, Ty::I64, addrs);
+@@ -2575,7 +2583,7 @@
+         switch (e->kind) {
+             case ExprKind::Var:
+                 if (e->var->weak_undef) [[unlikely]]
+-                    return iconst(0, ptr_ty);
++                    return iconst(0, addr_ty_);
+                 if (e->var->undefined && !names_statics(e->var->ty)) [[unlikely]]
+                     refs_.undefined.push_back(e->var);
+                 return e->var->global ? var_addr(e->var) : var_slot(e->var);
+@@ -2588,7 +2596,7 @@
+             case ExprKind::Str: {
+                 refs_.strings.push_back(i32(e->ival));
+                 names_addr_ = true;
+-                Inst* s = emit(Op::StrAddr, ptr_ty);
++                Inst* s = emit(Op::StrAddr, addr_ty_);
+                 s->imm = e->ival;
+                 return s;
+             }
+@@ -2613,6 +2621,7 @@
+     bool san(u32 check) const { return ub_ && (sanitize.checks & check); }
+     Inst* ub_wide(Inst* v, bool is_unsigned) {
+         if (!v) return iconst(0, Ty::I64);
++        if (v->ty == Ty::Ptr) return emit(Op::PtrToInt, Ty::I64, {v});
+         if (v->ty == Ty::I32) return emit(is_unsigned ? Op::ZExt : Op::SExt, Ty::I64, {v});
+         return v;
+     }
+@@ -2630,7 +2639,7 @@
+         else if (t) text += ubsan_type_name(t, prog_.cxx).substr(0, 400);
+         text += "\x1f" + std::to_string(kind);
+         names_addr_ = true;
+-        Inst* at = emit(Op::StrAddr, ptr_ty);
++        Inst* at = emit(Op::StrAddr, addr_ty_);
+         ub_sites_.push_back({at, std::move(text)});
+         Function* callee = func_of(prog_.ubsan);
+         Inst* c = f_->new_inst(Op::Call, callee->ret_ty);
+@@ -2753,8 +2762,8 @@
+             usize param = k - first;
+             if (param >= 63 || !(bits >> param & 1) || args[k]->ty->kind != TypeKind::Ptr) continue;
+             Inst* v = c->ops[k];
+-            if (v->ty != ptr_ty) continue;
+-            ub_check(emit(Op::Eq, Ty::I32, {v, iconst(0, ptr_ty)}), UbNonnullArg, at, nullptr,
++            if (v->ty != addr_ty_) continue;
++            ub_check(emit(Op::Eq, Ty::I32, {v, iconst(0, addr_ty_)}), UbNonnullArg, at, nullptr,
+                      iconst(i64(param + 1), Ty::I64), nullptr);
+         }
+     }
+@@ -2767,8 +2776,8 @@
+         u32 align = t->is_struct() ? t->align : std::min(t->align, max<u32>(t->size, 1));
+         if (p->op == Op::Alloca && p->align() >= align) return;
+         bool null = san(SanNull), mis = align > 1 && san(SanAlignment) && kind != UbNullRef;
+-        Inst* is_null = null ? emit(Op::Eq, Ty::I32, {p, iconst(0, ptr_ty)}) : nullptr;
+-        Inst* is_mis = mis ? emit(Op::Ne, Ty::I32, {emit(Op::And, ptr_ty, {p, iconst(align - 1, ptr_ty)}),
++        Inst* is_null = null ? emit(Op::Eq, Ty::I32, {p, iconst(0, addr_ty_)}) : nullptr;
++        Inst* is_mis = mis ? emit(Op::Ne, Ty::I32, {emit(Op::And, ptr_ty, {ub_wide(p, true), iconst(align - 1, ptr_ty)}),
+                                                     iconst(0, ptr_ty)})
+                            : nullptr;
+         if (!is_null || !is_mis) {
+@@ -2884,6 +2893,15 @@
+         }
+         Ty ft = value_ty(from), tt = value_ty(to);
+         if (to->kind == TypeKind::Bool) return from->kind == TypeKind::Bool ? v : zero_test(v);
++        if (tt == Ty::Ptr) {
++            if (v->ty == Ty::Ptr) return v;
++            if (v->ty == Ty::I32) v = emit(from->is_unsigned() ? Op::ZExt : Op::SExt, Ty::I64, {v});
++            return emit(Op::IntToPtr, Ty::Ptr, {v});
++        }
++        if (v->ty == Ty::Ptr) {
++            v = emit(Op::PtrToInt, Ty::I64, {v});
++            ft = Ty::I64;
++        }
+         if (tt == Ty::F64) {
+             if (ft == Ty::F64) return v;
+             if (from->is_unsigned()) {
+@@ -2944,6 +2962,7 @@
+         switch (e->kind) {
+             case ExprKind::Int: {
+                 Ty t = value_ty(e->ty);
++                if (t == Ty::Ptr && e->ival) return emit(Op::IntToPtr, Ty::Ptr, {iconst(e->ival, Ty::I64)});
+                 if constexpr (target_ptr_size == 4)
+                     if (e->ty->kind == TypeKind::Ptr) return iconst(i64(u32(e->ival)), Ty::I64);
+                 return iconst(e->ival, t == Ty::None ? Ty::I32 : t);
+@@ -3015,9 +3034,10 @@
+             case ExprKind::Ge: {
+                 Inst* a = value(e->a);
+                 if ((e->kind == ExprKind::Eq || e->kind == ExprKind::Ne) && e->b->kind == ExprKind::Int
+-                    && !e->b->ival && (a->ty == Ty::F64 || a->ty == Ty::F32))
++                    && !e->b->ival && (a->ty == Ty::F64 || a->ty == Ty::F32 || a->ty == Ty::Ptr))
+                     return zero_test(a, e->kind == ExprKind::Eq);
+                 Inst* b = value(e->b);
++                if (b->ty == Ty::Ptr && a->is_const(0)) a = zero_of(Ty::Ptr);
+                 return emit(cmp_op(e->kind, e->a->ty), Ty::I32, {a, b});
+             }
+             case ExprKind::LogAnd:
+@@ -3118,7 +3138,8 @@
+                     if (ub_ && ub_signed_int(e->ty) && san(SanSignedOverflow)) [[unlikely]] {
+                         nv = ub_inc(e, old);
+                     } else {
+-                        Inst* add = emit(Op::Add, old->ty, {old, iconst(e->ival, old->ty)});
++                        Ty step = old->ty == Ty::Ptr ? Ty::I64 : old->ty;
++                        Inst* add = emit(Op::Add, old->ty, {old, iconst(e->ival, step)});
+                         add->nsw = !signed_wrap && old->ty == Ty::I32 && !e->ty->is_unsigned() && e->ty->kind != TypeKind::Ptr;
+                         nv = narrow(add, e->ty);
+                     }
+@@ -3406,14 +3427,16 @@
+     }
+ 
+     Inst* conditional_value(Expr* e) {
+-        Ty ty = value_ty(e->ty);
++        // Both arms of an aggregate conditional yield the address of the selected object.
++        Ty ty = e->ty->is_aggregate() ? addr_ty_ : value_ty(e->ty);
+         if (e->ty->kind == TypeKind::Void) ty = Ty::None;
+         if (e->kind == ExprKind::Cond && (ty == Ty::I32 || ty == Ty::I64) && e->b->kind == ExprKind::Int
+             && e->c->kind == ExprKind::Int && e->a->kind == ExprKind::Var && !e->a->ty->is_float() && in_loop_cond_) {
+             return emit(Op::Select, ty, {zero_test(value(e->a)),iconst(e->b->ival, ty), iconst(e->c->ival, ty)});
+         }
+         Inst* slot = ty == Ty::None ? nullptr : new_alloca(8, 8);
+-        const Type* st = e->ty->is_float() ? Types::double_type : ty == Ty::I64 ? Types::long_type : Types::int_type;
++        const Type* st = ty == Ty::Ptr ? Types::char_ptr_type : e->ty->is_float() ? Types::double_type
++                         : ty == Ty::I64 ? Types::long_type : Types::int_type;
+         Block* t = new_block();
+         Block* f = new_block();
+         Block* join = new_block();
+--- a/src/ir/print.cpp
++++ b/src/ir/print.cpp
+@@ -16,13 +16,14 @@
+ 
+ static const char* ty_name(Ty t) {
+     static constexpr const char* names[] = {
+-        "void", "i8", "i16", "i32", "i64", "f64", "v2f64", "f32", "v128", "v256", "v512"};
++        "void", "i8", "i16", "i32", "i64", "f64", "v2f64", "f32", "ptr", "v128", "v256", "v512"};
+     static_assert(sizeof names / sizeof *names == usize(Ty::V512) + 1);
+     return names[u8(t)];
+ }
+ 
+ static void print_operand(const Inst* o, FILE* out) {
+     if (!o) std::fprintf(out, "<null>");
++    else if (o->op == Op::Const && o->ty == Ty::Ptr && !o->imm) std::fprintf(out, "null");
+     else if (o->op == Op::Const) std::fprintf(out, "%lld", static_cast<long long>(o->imm));
+     else if (o->op == Op::FConst) std::fprintf(out, "%.17g", o->fimm);
+     else std::fprintf(out, "%%%d", o->id);
+@@ -79,6 +80,45 @@
+     std::fprintf(out, "}\n\n");
+ }
+ 
++void verify_ptr(const Function& f) {
++    verify(f);
++    for (const Block* b : f.blocks) for (const Inst* i : b->insts) {
++        auto require = [&](bool ok) {
++            if (!ok) fatal("pointer IR: %s %%%d: invalid %s.%s", f.name.c_str(), i->id, op_name(i->op), ty_name(i->ty));
++        };
++        auto arg = [&](usize k) { return i->ops[k]->ty; };
++        auto matches = [](Ty a, Ty b) { return (a == Ty::Ptr) == (b == Ty::Ptr); };
++        switch (i->op) {
++            case Op::Alloca: case Op::GlobalAddr: case Op::StrAddr: require(i->ty == Ty::Ptr); break;
++            case Op::PtrToInt: require(arg(0) == Ty::Ptr && i->ty == Ty::I64); break;
++            case Op::IntToPtr: require(arg(0) == Ty::I64 && i->ty == Ty::Ptr); break;
++            case Op::Add: case Op::Sub:
++                if (i->ty == Ty::Ptr) require(arg(0) == Ty::Ptr && arg(1) == Ty::I64);
++                else require(arg(0) != Ty::Ptr && arg(1) != Ty::Ptr);
++                break;
++            case Op::Load: require(arg(0) == Ty::Ptr && matches(i->mem, i->ty)); break;
++            case Op::Store: require(arg(0) == Ty::Ptr && matches(i->mem, arg(1))); break;
++            case Op::MemCopy: require(arg(0) == Ty::Ptr && arg(1) == Ty::Ptr); break;
++            case Op::Phi: for (const Inst* o : i->ops) require(matches(o->ty, i->ty)); break;
++            case Op::Select: require(matches(arg(1), i->ty) && matches(arg(2), i->ty)); break;
++            case Op::Arg: require(usize(i->imm) < f.params.size() && matches(i->ty, f.params[i->imm])); break;
++            case Op::Ret: require(matches(i->ops.empty() ? Ty::None : arg(0), f.ret_ty)); break;
++            case Op::Call:
++                if (!(i->callee->is_runtime && i->callee->name == "__ftl_fnptr_raw"))
++                    require(matches(i->ty, i->callee->ret_ty));
++                for (usize k = 0; k < i->ops.size() && k < i->callee->params.size(); ++k)
++                    require(matches(arg(k), i->callee->params[k]));
++                break;
++            case Op::Const: require(i->ty != Ty::Ptr || !i->imm); break;
++            case Op::Syscall: case Op::VMem: break; // Target-specific operands.
++            default:
++                require(i->ty != Ty::Ptr);
++                if (is_int_compare(i->op)) require(matches(arg(0), arg(1)));
++                else for (const Inst* o : i->ops) require(o->ty != Ty::Ptr);
++        }
++    }
++}
++
+ void verify(const Function& f) {
+     const char* fn = f.name.c_str();
+     usize n = usize(f.next_id);
+--- a/src/front/parser.h
++++ b/src/front/parser.h
+@@ -20,6 +20,7 @@
+     const Vec<u8>* unit_langs = nullptr;
+     usize c_lib_begin = 0, c_lib_end = 0;
+     bool main_optional = false;
++    bool keep_ptr = false;
+ };
+ extern ParseSetup parse_setup;
+ 
+--- a/src/front/sema_exprs.cpp
++++ b/src/front/sema_exprs.cpp
+@@ -422,6 +422,9 @@
+             ++at;
+         } else if (x->ty->is_float()) {
+             seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(double_type)), loc)), cast(x, double_type)));
++        } else if (parse_setup.keep_ptr && x->ty->is_ptr()) {
++            // Keep the slot layout, but match the pointer load generated for va_arg.
++            seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(x->ty)), loc)), x));
+         } else if (x->ty->is_scalar()) {
+             seq = comma(seq, assign(slot, cast(x, long_type)));
+         } else if (x->ty->is_struct() && (x->ty->size <= 8 || !cxx())) {
+--- a/src/driver/main.cpp
++++ b/src/driver/main.cpp
+@@ -275,6 +275,7 @@
+     bool dep_phony = false;
+     u8 strict_ansi = 0;
+     bool emit_ir = false;
++    bool emit_ptr_ir = false;
+     bool time_phases = false;
+     bool time_json = false;
+     bool strict_std = false;
+@@ -1104,6 +1105,7 @@
+             else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
+             else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
+         } else if (a == "--emit-ir") o.emit_ir = true;
++        else if (a == "--emit-ptr-ir") o.emit_ptr_ir = o.emit_ir = true;
+         else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
+             o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
+         else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
+@@ -3201,6 +3203,7 @@
+         emitters = Plugin::with_hook(lx.plugins_used, true);
+     Plugin::whole_program = !object;
+     parse_setup.main_optional = opt.assembly || object || opt.reactor;
++    parse_setup.keep_ptr = opt.emit_ptr_ir;
+     Program prog = parse(lx, user_start, cxx);
+     if (opt.test_crash == 1) raise(SIGSEGV);
+     if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
+@@ -3295,7 +3298,18 @@
+     Vec<IR::UndefinedUse> undefined_uses;
+     lo.undefined = &undefined_uses;
+     lo.link = !opt.assembly;
++    lo.keep_ptr = opt.emit_ptr_ir;
+     IR::Module mod = IR::lower(prog, lo);
++    if (opt.emit_ptr_ir) {
++        for (IR::Function* f : mod.funcs) {
++            if (f->blocks.empty()) continue;
++            IR::verify_ptr(*f);
++            if (opt.opt_level && !f->calls_setjmp && IR::promote_allocas(*f)) IR::verify_ptr(*f);
++        }
++        IR::print(mod, stdout);
++        diag_summary();
++        return 0;
++    }
+     if (opt.pgo != Options::Pgo::None) {
+         String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
+         if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
