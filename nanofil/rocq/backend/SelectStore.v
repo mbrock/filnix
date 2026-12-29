@@ -23,26 +23,29 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-(** Whether the processor checked the pointer here or earlier, the
-    store touches only the object's payload. The frame links and the
-    [[lower]] words of every suspended caller survive the write. *)
-Lemma store_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last addr z val base obj :
+(** A scalar store changes the payload. A pointer store also writes
+    the [[shadow]] array. Both preserve the frame links and the
+    [[lower]] words of every suspended caller. *)
+Lemma protected_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last mem :
   let f := fn x in let pm := lo_place lo f in let rc := context x in
   let cur := cursor f st locals cs b ins j m fuel in
-  let next := cursor f last locals cs b rest j (store_bytes m addr (operand_size z) val) fuel in
+  let next := cursor f last locals cs b rest j mem fuel in
   SelectRuntime.ready w md c -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
   allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   active_frame w md os a c entry (cursor f st locals cs b (lead ++ ins) j m fuel) u -> body pm rc entry st u ->
   chain md (call_machine c) cs entry u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
-  retained_on w md c cur u K ro arrays -> suspended_demands w md c cur u K ro ->
+  suspended_demands w md c cur u K ro ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   chain md (call_machine c) cs entry v ls -> body pm rc entry last v -> mapped v = mapped u ->
-  (forall y, bytes v y = write_at z (bytes u) addr val y) -> K base -> object_region base (m_regions m) = Some obj ->
-  r_life obj = Live -> base <= addr -> addr + operand_size z <= r_end obj ->
+  m_regions mem = m_regions m ->
+  (forall y, SelectRuntime.protected_word w (call_machine c) K m arrays u y -> bytes v y = bytes u y) ->
+  (retained_on w md c next v K ro arrays /\
+   SelectRuntime.lock_state w (bytes v) (tls (call_machine c)) = SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) /\
+   SelectRuntime.metadata_kept w u v) ->
   demands w md K m ro u (lc_frame next) (get_reg S64 RBP u) [] ->
   active_frame w md os a c entry next v /\ resident w md c next v.
 Proof.
-  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers H Parents Free Saved State Mapping Store Kept Found Alive Low High Live.
+  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers Parents Free Saved State Mapping Regions Protected (New & Lock & Meta) Live.
   pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
   destruct Active as [Rep Area Slots _ Links Cont Align Limit OriginAt].
   pose proof (Area _ _ Plan Ctx) as Room.
@@ -51,10 +54,6 @@ Proof.
   assert (Floor : limit (call_machine c) <= stack entry).
   { pose proof (exit_limit _ _ _ Room). pose proof (exit_nonneg _ _ _ Room).
     unfold at_slot in *. destruct Bounds. lia. }
-  assert (Protected : forall y, SelectRuntime.protected_word w (call_machine c) K m arrays u y -> bytes v y = bytes u y).
-  { intros y Word. rewrite Store. apply write_bytes_outside.
-    pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
-    unfold operand_size in High. lia. }
   split.
   - constructor.
     + exists (lowered x),rc. exact (conj Plan (conj Ctx State)).
@@ -75,9 +74,7 @@ Proof.
       intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
       pose proof (Area _ _ P C) as Exit. pose proof (proj1 (exit_link _ _ _ Exit Framed)).
       pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. unfold stack_slack. lia.
-  - destruct (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H
-      eq_refl Kept Found Alive Low High Mapping Store) as (New & Lock & Meta).
-    exists K,ro,arrays. split; [exact New|]. split.
+  - exists K,ro,arrays. split; [exact New|]. split.
     + intros name ptr' Class' Need Not Read' off' Slot'.
       pose proof (Live name ptr' Class' Need Not Read' off' Slot') as Root'.
       pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
@@ -88,15 +85,41 @@ Proof.
         change (occupies (allocated_placement f (lowered x) rc) name P (HSlot off')).
         rewrite <- Pm. right. split; [reflexivity|exact (eq_sym Slot')]. }
       unfold SelectRuntime.word_at. rewrite (read_at_agree S64 (bytes v) (bytes u)).
-      * eapply home_change; [exact Root'|reflexivity|auto|auto|exact Meta].
+      * eapply home_change; [exact Root'|exact Regions|auto|auto|exact Meta].
       * intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
         pose proof (slot_range _ _ _ _ SlotOK). pose proof (slot_limit _ _ _ _ SlotOK).
         destruct Bounds. unfold at_slot in *. unfold stack_slack. lia.
     + split; [|exact (eq_trans Lock Free)].
       pose proof (waiting_at _ _ _ (cursor f st locals cs b (lead ++ ins) j m fuel) _ _ _ _ _ Chain Rep Callers Parents) as Wait.
       eapply waiting_intro; [exact Saved|exists (lowered x),rc; exact (conj Plan (conj Ctx State))|].
-      eapply waiting_change; [exact Chain|exact Wait|reflexivity|exact Meta|].
+      eapply waiting_change; [exact Chain|exact Wait|exact Regions|exact Meta|].
       intros y Range. apply Protected, SelectRuntime.protect_reserved. left. unfold stack_slack. lia.
+Qed.
+
+Lemma store_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last addr z val base obj :
+  let f := fn x in let pm := lo_place lo f in let rc := context x in
+  let cur := cursor f st locals cs b ins j m fuel in
+  let next := cursor f last locals cs b rest j (store_bytes m addr (operand_size z) val) fuel in
+  SelectRuntime.ready w md c -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
+  allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
+  active_frame w md os a c entry (cursor f st locals cs b (lead ++ ins) j m fuel) u -> body pm rc entry st u ->
+  chain md (call_machine c) cs entry u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
+  retained_on w md c cur u K ro arrays -> suspended_demands w md c cur u K ro ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  chain md (call_machine c) cs entry v ls -> body pm rc entry last v -> mapped v = mapped u ->
+  (forall y, bytes v y = write_at z (bytes u) addr val y) -> K base -> object_region base (m_regions m) = Some obj ->
+  r_life obj = Live -> base <= addr -> addr + operand_size z <= r_end obj ->
+  demands w md K m ro u (lc_frame next) (get_reg S64 RBP u) [] ->
+  active_frame w md os a c entry next v /\ resident w md c next v.
+Proof.
+  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers H Parents Free Saved State Mapping Store Kept Found Alive Low High Live.
+  refine (protected_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last (lc_mem next)
+    Ready Plan Ctx Active Body Chain Callers Parents Free Saved State Mapping eq_refl _ _ Live).
+  - intros y Word. rewrite Store. apply write_bytes_outside.
+    pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
+    unfold operand_size in High. lia.
+  - exact (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H
+      eq_refl Kept Found Alive Low High Mapping Store).
 Qed.
 
 Theorem store_run :

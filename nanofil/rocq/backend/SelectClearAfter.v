@@ -1,0 +1,60 @@
+(** Clearing a pointer must leave the caller's stack intact. We check
+    both places the processor writes: the field in the object and the
+    matching word in the array that the collector just supplied. *)
+
+From Stdlib Require Import List ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Flow Amd64File Amd64Checks Amd64StaticUsesLines Amd64NativeHeap Amd64AuditCompiler Amd64Published
+  Located LocatedAllocation SelectRep SelectFile SelectFragment SelectHeap SelectRetained
+  SelectStoreFrame SelectShadowWrite SelectStoreRetained SelectStore SelectInv SelectALU SelectSpill
+  SelectAccessStep SelectCompare SelectDriver SelectRuntimePoll Gimso.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c s st locals cs b ins rest j m fuel
+    u v K ro arrays last addr n base obj :
+  let f := fn x in let pm := lo_place (layout_of md) f in let rc := context x in
+  let cur := cursor f (after_poll st u) locals cs b ins j m fuel in
+  let next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 (wrap S64 n)) addr CNone) fuel in
+  let pos := arrays base + (addr-base) in
+  let t := set_bytes (write_at S64 (write_at S64 (bytes v) pos 0) addr (wrap S64 n)) v in
+  SelectRuntime.ready w md c -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
+  allocated_context (Abi.module_symbols md) f (lowered x) = Some rc -> rc_framed rc = true ->
+  active_frame w md os a c s cur u -> body pm rc s (after_poll st u) u -> only_ghosts st last ->
+  retained_on w md c cur u K ro arrays -> suspended_demands w md c cur u K ro ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  unchanged u v RAX -> K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
+  pointer_position base obj addr -> arrays base <> 0 -> ro base = false ->
+  access_res m addr (Obj base) 8 Write 8 = Some ok ->
+  demands w md K m ro u (lc_frame next) (get_reg S64 RBP u) [] ->
+  active_frame w md os a c s next t /\ resident w md c next t.
+Proof.
+  intros f pm rc cur next pos t Ready Plan Ctx Framed Active Body Ghost H Parents Free Same Kept Found Alive Pos NZ RW Pass Live.
+  destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
+  pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
+  assert (FinalBody : body pm rc s (after_poll last u) u).
+  { destruct Body as [Homes Frame]. destruct Ghost as (_ & Reg & Slot). constructor; [|exact Frame].
+    intros name k h Member Occ. specialize (Homes _ _ _ Member Occ).
+    destruct h as [r|d|]; [destruct r; cbn [after_poll] in *; now rewrite ?Reg|cbn [after_poll]; now rewrite Slot|exact I]. }
+  pose proof (preserve_body _ _ _ _ _ _ Same FinalBody) as Mid.
+  destruct Same as (Bytes & Map & _).
+  assert (Store : forall y, bytes t y = write_at S64 (write_at S64 (bytes u) pos 0) addr (wrap S64 n) y).
+  { intro y. unfold t. cbn [set_bytes bytes]. now rewrite Bytes. }
+  pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
+  assert (Away : forall y, SelectRuntime.protected_word w (call_machine c) K m arrays u y ->
+    (y < addr \/ addr+8 <= y) /\ (y < pos \/ pos+8 <= y)).
+  { intros y Word. destruct (Apart y Word _ _ Kept Found) as [Data Shadow].
+    unfold pointer_position in Pos. unfold pos,in_array in *. lia. }
+  destruct (store_frame md (call_machine c) cs s v ls pm rc (after_poll last u) u S64 pos 0
+    (chain_bytes _ _ _ _ _ _ _ Chain Bytes) Mid Framed Room
+    (fun y R => proj2 (Away y (SelectRuntime.protect_reserved _ _ _ _ _ _ _ R)))) as [Links State].
+  destruct (store_frame md (call_machine c) cs s _ ls pm rc (after_poll last u) u S64 addr (wrap S64 n)
+    Links State Framed Room (fun y R => proj1 (Away y (SelectRuntime.protect_reserved _ _ _ _ _ _ _ R)))) as [Saved Final].
+  refine (protected_after w md os a x c s (after_poll st u) locals cs b [] ins rest j m fuel u t K ro arrays ls (after_poll last u) (lc_mem next)
+    Ready Plan Ctx Active Body Chain Callers Parents Free Saved Final Map eq_refl _ _ Live).
+  - intros y Word. destruct (Away y Word) as [Data Shadow]. rewrite Store. unfold write_at.
+    rewrite !write_bytes_outside; assumption || reflexivity.
+  - exact (retained_clear w md c cur next u t K ro arrays base obj addr (wrap S64 n) Ready H eq_refl Kept
+      Found Alive Pos NZ RW Pass (wrap_range S64 n) Map Store).
+Qed.

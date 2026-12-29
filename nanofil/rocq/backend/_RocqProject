@@ -1295,6 +1295,9 @@ SelectRoutes.v
 SelectShadow.v
 SelectAuxSlot.v
 SelectClearForm.v
+SelectClearStep.v
+SelectClearTrace.v
+SelectClearAfter.v
 SelectPairWrite.v
 SelectShadowWrite.v
 SelectClearShadow.v
