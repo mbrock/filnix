@@ -27,16 +27,18 @@ Definition no_aux (_ : oid) := 0.
     stack. The payload misses the stack, but the header covers the
     return address. We compare the two ranges here. We do not claim
     that the allocator can produce this layout. *)
-Example header_overlap : separated saved_bytes keep_after addresses_after no_aux /\
+Example header_overlap : separated saved_bytes keep_after addresses_after no_aux start /\
   protected_apart shared start keep_after addresses_after no_aux start /\
   ~ protected_apart shared input keep_after addresses_after no_aux start.
 Proof.
   split.
   { intros x X b obj -> E. change (131312 <= x < 131408) in X.
-    split; [left; cbv [Values.addr]; lia|intros [Bad _]; now apply Bad]. }
+    split; [left; cbv [Values.addr]; lia|]. split; [intros [Bad _]; now apply Bad|].
+    intros a q (r & _ & _ & Bad & _). exfalso. now apply Bad. }
   split.
   - intros x Word b obj -> E. change (Some (mkRegion (Oid 131408 O) 131416 Heap Live) = Some obj) in E.
-    injection E as Eq. subst obj. split; [|intros [Bad _]; now apply Bad].
+    injection E as Eq. subst obj. split.
+    2: { split; [intros [Bad _]; now apply Bad|]. intros a q (r & _ & _ & Bad & _). exfalso. now apply Bad. }
     left. cbv [Values.addr]. destruct Word as [R|M|(p & o & Path & Low & At)|n g flag Data X|g Pending X|u b r a lw Change K O P NZ Read Lost X].
     + change (98304 <= x < 131312 \/ 128 <= x < 152 \/ 256 <= x < 768) in R. lia.
     + pose proof (fixed_addresses x (or_intror M)) as Fixed.

@@ -163,6 +163,8 @@ Proof.
       split; [unfold frame_storage; repeat split|]; split; [reflexivity|]; intros n g flag Entry; discriminate.
   - intros caller name v t _ _ _ _ x Bad. contradiction.
   - intros name v Input. apply checked_valid in Input as [Eq|Eq]; subst name; discriminate.
+  - unfold atomic_update. intros caller v K m ro arrays b p [Bad|Bad]; discriminate.
+  - unfold atomic_update. intros caller v K m ro arrays b p [Bad|Bad]; discriminate.
   - intros name caller v K m ro arrays [Bad|Bad]; discriminate.
 Qed.
 

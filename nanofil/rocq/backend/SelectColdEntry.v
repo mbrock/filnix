@@ -154,6 +154,8 @@ Proof.
   - intros name v _ _ _. exists Exhausted. reflexivity.
   - intros name v why Valid _ Stop. injection Stop as E. subst why.
     apply checked_valid in Valid as [->|[-> _]]; now right.
+  - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [Bad|[Bad _]]; discriminate.
+  - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [Bad|[Bad _]]; discriminate.
   - intros name c v K m ro arrays [Bad|[Bad _]]; discriminate.
 Qed.
 
@@ -302,8 +304,9 @@ Proof.
   intros (_ & Array & [(-> & _ & Zero)|(Cache & Aux & _)]) Heap Keep; [|now split].
   pose proof (shadows_on _ _ _ _ _ Heap (global_id data_base) node_region Keep eq_refl data_base ltac:(vm_compute; easy)) as Shadow.
   rewrite <- (proj2 (array_on _ _ _ _ _ Heap (global_id data_base) node_region Keep eq_refl)) in Shadow.
-  unfold arrays_of in Array. rewrite Array in Shadow. destruct Shadow as (_ & _ & _ & _ & Lower).
-  change (lower_on K initialized ro v (word_at v 96) (Obj (global_id data_base))) in Lower. rewrite Zero in Lower.
+  unfold arrays_of in Array. rewrite Array in Shadow. destruct Shadow as (_ & _ & _ & _ & _ & Lower).
+  change (lower_on K initialized ro v (resolved v (word_at v 96)) (Obj (global_id data_base))) in Lower.
+  rewrite Zero in Lower. change (lower_on K initialized ro v 0 (Obj (global_id data_base))) in Lower.
   destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|(f & Bad & _)]; [inversion Root as [|key reg H]; destruct (node_only _ _ _ eq_refl H) as [E _]; subst; discriminate| |discriminate].
   destruct (node_only _ _ _ eq_refl There) as [_ ->]. discriminate.
 Qed.
@@ -467,7 +470,7 @@ Proof.
     intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; reflexivity.
   - constructor; [|intros b obj d other _ _ G H Ne; destruct (node_only _ _ _ eq_refl G) as [-> _];
       destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | | | |];
-      intros b obj _ F; destruct (node_only _ _ _ eq_refl F) as [-> ->].
+      try (intros b obj _ F; destruct (node_only _ _ _ eq_refl F) as [-> ->]).
     + constructor; vm_compute; easy.
     + intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; vm_compute; easy.
     + intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; reflexivity.
@@ -475,11 +478,13 @@ Proof.
     + intros x [_ R] d other _ G. destruct (node_only _ _ _ eq_refl G) as [-> ->].
       change (96 <= x < 96 + (65544-65536)) in R. split; [left; cbv [Values.addr global_id data_base]; lia|contradiction].
     + intros a [Lo [Hi _]]. assert (a = data_base) by (change (a+8 <= 65544) in Hi; cbv [global_id Values.addr data_base] in *; lia). subst a.
-      split; [vm_compute; easy|]. split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|].
+      split; [vm_compute; easy|]. split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
       left. left. split; [exact (RegionRoot initialized (fun _ => false) (global_id data_base) node_region eq_refl)|right; eexists; split; [reflexivity|exact I]].
     + reflexivity.
-    + intros a [Lo [Hi _]]. assert (a = data_base) by (change (a+8 <= 65544) in Hi; cbv [global_id Values.addr data_base] in *; lia).
-      now subst a.
+    + intros b a q _ (obj & F & (Lo & Hi & _) & _ & Align & Tag).
+      destruct (node_only _ _ _ eq_refl F) as [-> ->].
+      assert (a = data_base) by (change (a+8 <= 65544) in Hi; cbv [global_id Values.addr data_base] in *; lia).
+      subst a. change (65536 = q+1) in Tag. assert (q = 65535) by lia. subst q. discriminate.
   - vm_compute; easy.
   - discriminate.
   - left. left. split; [constructor|now left].

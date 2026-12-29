@@ -143,8 +143,8 @@ Proof.
     destruct (Z.eqb_spec (a mod 8) 0); try discriminate;
     pose proof (shadows_on _ _ _ _ _ Heap _ _ IH At a ltac:(repeat split; tauto)) as Slot;
     unfold shadow_on,aux_at in Slot.
-  all: destruct (arrays d =? 0); [rewrite Slot; intros ? ? [Bad|Bad]; discriminate|].
-  all: destruct Slot as (_ & _ & _ & _ & Lower); now apply (visible_lower _ _ _ _ _ _ Lower).
+  all: destruct (arrays d =? 0); [rewrite (proj1 Slot); intros ? ? [Bad|Bad]; discriminate|].
+  all: destruct Slot as (_ & _ & _ & _ & _ & Lower); now apply (visible_lower _ _ _ _ _ _ Lower).
 Qed.
 
 (** An import may allocate new heap objects before it writes to its

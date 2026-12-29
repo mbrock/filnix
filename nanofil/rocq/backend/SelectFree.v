@@ -62,7 +62,7 @@ Definition offered w c K m ro arrays v p :=
   function_lower w free_name = Some (reg64_at v RSI) /\ reg64_at v RDX = ptr_addr p /\
   home_lower w K m ro v (reg64_at v RCX) (ptr_cap p) /\
   represents_memory w v m /\ heap_on K m ro arrays v /\ protected_apart w s K m arrays v /\
-  separated (registered_frame w) K m arrays /\ (forall x, private (registered_frame w) x -> ~ lent c x).
+  separated (registered_frame w) K m arrays v /\ (forall x, private (registered_frame w) x -> ~ lent c x).
 
 (** Every object [[capability]] in the packet has a region, even when
     the collector has redirected its lower to the free singleton.

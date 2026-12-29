@@ -34,7 +34,7 @@ Proof.
   assert (Addr : effective_address (mkAddress RBX (offset shadow i)) v = p).
   { change (wrap S64 (get_reg S64 RBX v + offset shadow i) = p). rewrite Base. apply wrap_small. lia. }
   assert (Own : FileCall.owned c (lc_mem l) v p 8 Write).
-  { do 5 right. split; [reflexivity|]. exists i. split; [exact Index|]. unfold p,s,offset. destruct shadow; [right|left]; ring. }
+  { do 6 right. split; [reflexivity|]. exists i. split; [exact Index|]. unfold p,s,offset. destruct shadow; [right|left]; ring. }
   destruct zero.
   - assert (Decode : audit_decode (ins "mov" "q" [imm 0;Layout.mem (offset shadow i) "rbx"]) =
       Some (Immediate S64 0 (mkAddress RBX (offset shadow i)))) by (lazy -[fits_signed offset]; now rewrite Fits).

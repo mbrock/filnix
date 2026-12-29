@@ -34,10 +34,11 @@ Proof.
 Qed.
 
 (** A missing auxiliary array gives every word a null lower. Otherwise
-    the source slot still holds the lower that the helper copied, so
-    the heap after the epilogue supplies its current meaning. *)
+    the helper copies the [[lower]] it read before the call. A box can
+    keep its tag even when the collector redirects the lower inside it. *)
 Theorem copied w s K m ro arrays u t v b obj a :
-  heap_on K m ro arrays u -> heap_on K m ro arrays v -> protected_apart w s K m arrays t ->
+  heap_on K m ro arrays u ->
+  (forall lw cap, shadow_ref K m arrays u lw cap -> lower_on K m ro u lw cap -> lower_on K m ro v lw cap) ->
   K b -> object_region b (m_regions m) = Some obj -> r_life obj = Live ->
   objects_fit (m_regions m) -> addr b <= a < r_end obj -> a mod 8 = 0 ->
   reg64_at u RSI = a -> reg64_at u RDX = addr b -> reg64_at u RDI = tls s ->
@@ -45,7 +46,7 @@ Theorem copied w s K m ro arrays u t v b obj a :
   (forall p, p < tls s+16 \/ tls s+24 <= p -> bytes v p = bytes t p) ->
   FileCall.data_result K ro m (tls s) v (data_words m a (Z.to_nat (Z.max 0 (r_end obj - a) / 8))).
 Proof.
-  intros Heap After Apart Keep Found LiveObj Fit Range Align A B T (_ & _ & Count & Copy) Flag D Same.
+  intros Heap Preserve Keep Found LiveObj Fit Range Align A B T (_ & _ & Count & Copy) Flag D Same.
   cbn zeta in Count,Copy. rewrite A,B in Count. rewrite A,B,T in Copy.
   pose proof (headers_on _ _ _ _ _ Heap b obj Keep Found) as Header.
   assert (End : word_at u (addr b-16) = r_end obj) by exact (end_word _ _ _ _ Header).
@@ -60,7 +61,7 @@ Proof.
   rewrite length_words in Bound. rewrite (word_at_index _ _ _ _ _ N).
   set (off := 8 * Z.of_nat i). assert (I : 0 <= off /\ a+off+8 <= r_end obj) by (unfold off; lia).
   assert (Aligned : off mod 8 = 0) by (unfold off; rewrite Z.mul_comm; now apply Z.mod_mul).
-  destruct (Copy off ltac:(lia) Aligned) as (Raw & Low & Source & Away).
+  destruct (Copy off ltac:(lia) Aligned) as (Raw & Low & _ & Away).
   assert (Slot : forall shadow, word_at v (FileCall.packet v (tls s) off shadow) = word_at t (packet t (tls s) off shadow)).
   { intro shadow. rewrite (packet_after _ _ _ _ _ Same). apply read_at_agree. intros j J.
     change (0 <= j < 8) in J. specialize (Away shadow). apply Same. lia. }
@@ -70,20 +71,13 @@ Proof.
     + apply read_at_agree. intros j J. change (0 <= j < 8) in J. apply (payload_on _ _ _ _ _ Heap _ _ Keep Found). lia.
     + apply (read_at_load_bytes S64). intros j J. change (0 <= j < 8) in J. apply (payload_on _ _ _ _ _ Heap _ _ Keep Found). lia.
   - pose proof (proj2 (array_on _ _ _ _ _ Heap b obj Keep Found)) as Array.
-    rewrite Array in Source |- *.
+    rewrite Array.
     assert (Pos : addr b <= a+off /\ a+off+8 <= r_end obj /\ (a+off) mod 8 = 0).
     { split; [lia|]. split; [lia|now rewrite Zplus_mod,Align,Aligned]. }
-    pose proof (shadows_on _ _ _ _ _ After b obj Keep Found (a+off) Pos) as Shadow.
+    pose proof (shadows_on _ _ _ _ _ Heap b obj Keep Found (a+off) Pos) as Shadow.
     unfold shadow_on in Shadow. destruct (arrays b =? 0) eqn:Zero.
-    + rewrite Shadow. left. left. split; [constructor|now left].
-    + apply Z.eqb_neq in Zero. fold (word_at u (arrays b + (a-addr b) + off)). rewrite <- (Source Zero).
-      set (slot_addr := arrays b + (a+off-addr b)).
-      replace (arrays b + (a-addr b) + off) with slot_addr by (unfold slot_addr; lia).
-      destruct Shadow as (_ & _ & _ & _ & Root). replace (word_at t slot_addr) with (word_at v slot_addr); [exact Root|].
-      apply read_at_agree. intros j J. change (0 <= j < 8) in J. apply Same.
-      destruct (Z_lt_ge_dec (slot_addr+j) (tls s + 16)); [now left|]. right.
-      destruct (Z_le_gt_dec (tls s + 24) (slot_addr+j)); [assumption|].
-      assert (Reserved : reserved s (slot_addr+j)) by (right; left; lia).
-      exfalso. apply (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ Reserved) _ _ Keep Found)).
-      split; [exact Zero|lia].
+    + rewrite (proj1 Shadow). left. left. split; [constructor|now left].
+    + apply Z.eqb_neq in Zero. replace (arrays b + (a-addr b) + off) with (arrays b + (a+off-addr b)) by lia.
+      destruct Shadow as (_ & _ & _ & _ & _ & Root). apply Preserve; [|exact Root].
+      exists b,obj,(a+off). auto 8.
 Qed.

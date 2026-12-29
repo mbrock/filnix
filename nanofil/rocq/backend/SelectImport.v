@@ -76,7 +76,7 @@ Definition registration_valid thread inner F D :=
   (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
     x < address g \/ address g+16 <= x) /\
   typed D w (kept F) (call_memory inner) (readonly F) (call_machine inner) /\
-  separated D (kept F) (call_memory inner) (arrays F).
+  separated D (kept F) (call_memory inner) (arrays F) (call_machine inner).
 
 (** Checking the words on a list cannot tell us whether someone left
     a word off it. Each caller adds the bytes above the return address
@@ -301,7 +301,7 @@ Definition registered_generic thread inner F D :=
   (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
     x < address g \/ address g+16 <= x) /\
   typed D w (kept F) (call_memory inner) (readonly F) s /\
-  separated D (kept F) (call_memory inner) (arrays F)) /\
+  separated D (kept F) (call_memory inner) (arrays F) s) /\
   (forall x, private D x <-> private (registered_frame w) x \/
     (stack s + 8 <= x < stack (outer F) + 8 /\ ~ reserved s x)) /\
   (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap) /\

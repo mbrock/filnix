@@ -31,7 +31,7 @@ Proof.
     + intros b r _ x [Bad _]. contradiction.
     + intros b r _ a _. reflexivity.
     + intros b r. exact (ends_aligned _ _ _ _ _ Heap b r I).
-    + intros b r. exact (unboxed_on _ _ _ _ _ Heap b r I).
+    + intros. reflexivity.
   - intros x Inside. apply Change. intro Range. apply Inside. intros b r Found.
     destruct (only _ _ Found) as [-> ->]. split; [|intros [Bad _]; contradiction].
     change (98304 <= x < 131400 \/ 144 <= x < 152 \/ 256 <= x < 768) in Range. right. change (80 <= x). lia.
@@ -52,7 +52,8 @@ Proof.
     + split; [intros b r Found Life; destruct (only _ _ Found) as [_ ->]; discriminate|].
       split; [split; [intros lw b flag|intros lw n]; intros (b' & r & a & _ & _ & _ & Bad & _); contradiction|].
       split; [apply storage; reflexivity|]. split.
-      * intros x Word b r _ Found. destruct (only _ _ Found) as [-> ->]. split; [|intros [Bad _]; contradiction].
+      * intros x Word b r _ Found. destruct (only _ _ Found) as [-> ->].
+        split; [|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
         change (x < 48 \/ 80 <= x). destruct Word as [R|Meta|Frame|n g flag Entry R|g Bad|u d r a lw C D G P Bad].
         -- change (98304 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768) in R. lia.
         -- destruct Meta as [R|[(o & info & [k Bad] & _)|(n & b & Bad & _)]]; [change (2048 <= x < 2064) in R; lia|contradiction|discriminate].
@@ -63,13 +64,14 @@ Proof.
         -- contradiction.
         -- contradiction.
       * split; [|intros b r _ Found; destruct (only _ _ Found) as [_ ->]; discriminate].
-        intros _ x X b r _ Found. destruct (only _ _ Found) as [-> ->]. split; [|intros [Bad _]; contradiction].
+        intros _ x X b r _ Found. destruct (only _ _ Found) as [-> ->].
+        split; [|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
         change (131472 <= x < 131480) in X. right. change (80 <= x). lia.
 Qed.
 
 Example growth : registration slot w start (fun _ => False) (fun _ => false) /\
   frame_unchanged slot ArenaEntry.s state /\ word_at ArenaEntry.s 16 = 0 /\
-  exists K ro arrays, K (global_id 64) /\ cache_state w K memory ro state /\ separated slot K memory arrays.
+  exists K ro arrays, K (global_id 64) /\ cache_state w K memory ro state /\ separated slot K memory arrays state.
 Proof.
   split.
   - split.

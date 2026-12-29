@@ -1,8 +1,7 @@
 (** When a program reads a pointer from memory, it needs to know
     where the pointed-to object begins. If the containing object has
     no [[aux]] array, the processor clears the [[lower]] bound. Otherwise
-    it reads the bound from the array. We handle entries that hold
-    the bound directly and therefore skip the read from a [[box]]. *)
+    it reads either a direct lower or a tagged pointer to a [[box]]. *)
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
@@ -85,6 +84,52 @@ Proof.
     unfold ins0 in Step. rewrite Step. exists l. split; [apply rt_refl|exact Next].
 Qed.
 
+(** Both the cursor and the ordinary load clear the tag and read the
+    second word. The cursor uses the heap after the IR step because
+    its helper has already advanced the argument list. *)
+Lemma read_box pc s r name tag lw next :
+  ((r = RSI /\ name = "rsi") \/ (r = RCX /\ name = "rcx")) ->
+  nth_error code pc = Some (ins "and" "q" [imm (-2);reg name]) ->
+  nth_error code (S pc) = Some (ins "mov" "q" [mem 8 name;reg name]) ->
+  cut (S pc) = false -> (l = next \/ lstep ge lo l next) -> get_reg S64 r s = tag ->
+  (tag mod 2 =? 0) = false -> entry_lower s tag lw ->
+  (forall u, bytes u = bytes s -> mapped u = mapped s -> FileCall.owned c (lc_mem next) u (tag-1+8) 8 Read) ->
+  (forall t, bytes t = bytes s -> mapped t = mapped s -> (forall g, g <> r -> regs t g = regs s g) ->
+    get_reg S64 r t = lw -> run (cut (S (S pc))) l (S (S pc)) t) -> run false l pc s.
+Proof.
+  intros Reg Mask Load Open Step Value Odd Entry Own Done. unfold entry_lower in Entry. rewrite Odd in Entry.
+  destruct Entry as (Range & Access & ->). eapply line_rule; [exact Mask| |].
+  - exists (Basic (Ordinary (IBinary BAnd S64 (SImm (-2)) r))). split; [destruct Reg as [[-> ->]|[-> ->]]; reflexivity|].
+    intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
+  - intro h. set (u := set_flags h (binary_flags BAnd S64 (get_reg S64 r s) (wrap S64 (-2)))
+      (set_reg S64 r (Z.land (get_reg S64 r s) (wrap S64 (-2))) s)).
+    assert (Exec : file_step a h pc (ins "and" "q" [imm (-2);reg name]) s = Some (Go (S pc),u)).
+    { unfold u. destruct Reg as [[-> ->]|[-> ->]]; reflexivity. }
+    unfold ins in Exec. rewrite Exec. exists l. split; [apply rt_refl|]. rewrite Open.
+    assert (At : effective_address (mkAddress r 8) u = tag-1+8).
+    { unfold effective_address. cbn [address_base address_displacement]. unfold u.
+      rewrite get_reg_set_flags,get_set_reg_same,Value,clear_tag,wrap_add_l,wrap_small by
+        (try reflexivity; try assumption; rewrite <- Value; apply get_reg_range). reflexivity. }
+    set (t := set_reg S64 r (read_at S64 (bytes s) (tag-1+8)) u).
+    assert (Move : forall h', file_step a h' (S pc) (ins "mov" "q" [mem 8 name;reg name]) u = Some (Go (S (S pc)),t)).
+    { intro h'. unfold file_step,ins. cbn [local_call extra_decode helper_form is_ret].
+      assert (Decode : audit_decode (Ins "mov" (Some "q") [mem 8 name;reg name]) =
+        Some (Ordinary (ILoad S64 (mkAddress r 8) r))) by (destruct Reg as [[-> ->]|[-> ->]]; reflexivity).
+      rewrite (audit_decode_sound rt h' _ _ u Decode). cbn [audit_step Amd64Step.step]. rewrite At.
+      change (accessible S64 (tag-1+8) u = true) in Access. now rewrite Access. }
+    unfold ins in Move. eapply execute; [exact Load| | | |].
+    + destruct Step as [<-|Step]; [left|right; exists next; split; [exact Step|]];
+        exists (Basic (Ordinary (ILoad S64 (mkAddress r 8) r)));
+        (split; [destruct Reg as [[-> ->]|[-> ->]]; reflexivity|]); intros p n need Touch;
+        rewrite file_attempted_basic in Touch; injection Touch as <- <- <-; rewrite At; left; now apply Own.
+    + intros tick j v. rewrite Move. intros [= <- <-]. exists l. split; [apply rt_refl|].
+      apply Done; try reflexivity.
+      * intros g Ne. unfold t,u. now rewrite regs_set_reg_other,regs_set_flags,regs_set_reg_other.
+      * unfold t. now rewrite get_set_reg_same,wrap_small by (try reflexivity; apply read_at_range).
+    + intros tick why v. rewrite Move. discriminate.
+    + intros tick. rewrite Move. eauto.
+Qed.
+
 (** Both paths reach the address load with the lower in RSI.
     The direct path skips the box read because the entry is even. *)
 Lemma shadow_segment cx b index pc s base x lw :
@@ -94,13 +139,15 @@ Lemma shadow_segment cx b index pc s base x lw :
   unique_labels code = true -> placed_at code pc lines ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
   get_reg S64 RAX s = x -> get_reg S64 RCX s = base -> 16 <= base < 2^48 ->
-  shadow_at s base x lw -> (aux <> 0 -> lw = read_at S64 (bytes s) slot /\ lw mod 2 = 0) ->
+  shadow_at s base x lw -> (aux <> 0 -> let tag := read_at S64 (bytes s) slot in
+    (tag mod 2 =? 0) = false -> forall u, bytes u = bytes s -> mapped u = mapped s ->
+    FileCall.owned c (lc_mem l) u (tag-1+8) 8 Read) ->
   (forall u, bytes u = bytes s -> mapped u = mapped s -> FileCall.owned c (lc_mem l) u (base-8) 8 Read) ->
   (forall u, aux <> 0 -> bytes u = bytes s -> mapped u = mapped s -> FileCall.owned c (lc_mem l) u slot 8 Read) ->
   (forall t, shadow_keeps s t -> get_reg S64 RSI t = lw ->
     run (cut (pc + List.length lines)%nat) l (pc + List.length lines)%nat t) -> run false l pc s.
 Proof.
-  intros aux slot lines Unique Here Open A C Range [Map Entry] Direct Header Array Done.
+  intros aux slot lines Unique Here Open A C Range [Map Entry] Box Header Array Done.
   change (List.length lines) with 15%nat in Open,Done.
   unfold lines in Here. destruct (placed_split _ _ _ _ Here) as [Start Resolve].
   unfold pointer_load_effect in Start. destruct (placed_split _ _ _ _ Start) as [Prefix Tail].
@@ -112,7 +159,8 @@ Proof.
   unfold pointer_load_effect in Resolve.
   destruct (placed_cons _ _ _ _ Resolve) as [Test Later].
   destruct (placed_cons _ _ _ _ Later) as [Have More].
-  do 3 (apply placed_cons in More as [_ More]).
+  apply placed_cons in More as [Mask More]. apply placed_cons in More as [Load More].
+  apply placed_cons in More as [JumpEnd More].
   destruct (placed_cons _ _ _ _ More) as [Empty Clear].
   destruct (placed_cons _ _ _ _ Clear) as [Zero Last].
   destruct (placed_cons _ _ _ _ Last) as [End _].
@@ -132,13 +180,13 @@ Proof.
       * eapply shadow_trans; [exact Keep|]. split; [reflexivity|]. split; [reflexivity|].
         intros g _ N. unfold v. now rewrite regs_set_flags,regs_set_reg_other by assumption.
       * unfold v. rewrite Z.lxor_nilpotent,Entry. reflexivity.
-  - apply Z.eqb_neq in Null. destruct (Direct Null) as [Word Even].
-    destruct Entry as (Bound & Access & _). destruct Keep as (B & M & G).
+  - apply Z.eqb_neq in Null. specialize (Box Null).
+    destruct Entry as (Bound & Access & Lower). destruct Keep as (B & M & G).
     rewrite Open by lia. eapply (offset_segment a c lo l hs ge cut rep _ t x base aux);
       [unfold get_reg; rewrite G by discriminate; exact A|unfold get_reg; rewrite G by discriminate; exact C|
        exact D|exact Bound|unfold accessible; now rewrite M| |exact Offset|apply Open; lia|apply Open; lia|].
     + intros u Bytes Mapped. apply Array; congruence.
-    + intros u Pres I. rewrite B in I. fold slot in I. rewrite <- Word in I.
+    + intros u Pres I. rewrite B in I. fold slot in I,Lower. set (tag := read_at S64 (bytes s) slot) in *.
       rewrite Open by lia. eapply line_rule; [exact Test| |].
       * exists (Basic (Ordinary (IBinary BTest S8 (SImm 1) RSI))). split; [reflexivity|].
         intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
@@ -146,9 +194,27 @@ Proof.
         exists l. split; [apply rt_refl|].
         match goal with |- context [cut ?j] => change (run (cut j) l j v) end.
         rewrite Open by lia. eapply zero_branch; [exact Have|exact (local_target _ _ _ Unique End)|].
-        assert (Flag : flags v ZF = (lw mod 2 =? 0)) by exact (test_tag u lw I).
-        cbn zeta. rewrite Flag,Even,Z.eqb_refl.
+        assert (Flag : flags v ZF = (tag mod 2 =? 0)) by exact (test_tag u tag I).
+        assert (Stable : shadow_keeps s v) by (eapply shadow_trans; [exact (conj B (conj M G))|exact Pres]).
+        cbn zeta. rewrite Flag. destruct (tag mod 2 =? 0) eqn:Odd.
+        2: { rewrite Open by lia. refine (read_box _ v RSI "rsi" tag lw l (or_introl (conj eq_refl eq_refl))
+               Mask Load ltac:(apply Open; lia) (or_introl eq_refl) I Odd _ _ _).
+             - unfold entry_lower,accessible. rewrite (proj1 Stable),(proj1 (proj2 Stable)). exact Lower.
+             - intros z ZB ZM. apply (Box Odd); [now rewrite ZB,(proj1 Stable)|now rewrite ZM,(proj1 (proj2 Stable))].
+             - intros z ZB ZM ZG Value. rewrite Open by lia. eapply line_rule; [exact JumpEnd| |].
+               + match type of JumpEnd with context [sym ?name] => exists (Basic (Amd64AuditDecode.Jump None name)) end.
+                 split; [reflexivity|]. intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
+               + intro h'. pose proof (local_target _ _ _ Unique End) as Target.
+                 match goal with |- context [file_step a h' ?j ?line z] =>
+                   match type of Target with label_pc _ ?name = Some ?dst =>
+                     assert (GoTo : file_step a h' j line z = Some (Go dst,z)) by
+                       (change (option_map (fun k => (Go k,z)) (label_pc code name) = Some (Go dst,z)); now rewrite Target)
+                   end end.
+                 rewrite GoTo. exists l. split; [apply rt_refl|].
+                 match goal with |- context [cut ?j] => replace j with (pc+15)%nat by lia end.
+                 apply Done; [|exact Value]. eapply shadow_trans; [exact Stable|]. split; [exact ZB|]. split; [exact ZM|auto]. }
+        unfold entry_lower in Lower. rewrite Odd in Lower.
         match goal with |- context [cut ?j] => replace j with (pc+15)%nat by lia end.
-        apply Done; [|exact I]. eapply shadow_trans; [exact (conj B (conj M G))|exact Pres].
+        apply Done; [exact Stable|now rewrite Lower].
 Qed.
 End Branch.

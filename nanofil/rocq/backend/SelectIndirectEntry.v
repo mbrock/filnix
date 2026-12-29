@@ -41,7 +41,7 @@ Theorem admit_indirect w md ge {rt code} (a : addresses rt code) c l site b pc l
   stack entry mod 16 = 8 -> backed c entry -> retained_on w md c l entry K ro arrays ->
   lock_state w (bytes entry) (tls base) = released -> valid_context w F inner ->
   (if fast then registered_at w thread inner F D else registered_generic w thread inner F D) ->
-  typed (saved F) w K m ro entry -> separated (saved F) K m arrays ->
+  typed (saved F) w K m ro entry -> separated (saved F) K m arrays entry ->
   metadata_kept w u entry -> stack entry < stack base -> surviving base entry ->
   SelectCrossMap.rows w md base entry (top entry) -> SelectMap.outer_mapped base entry ->
   offered_indirect w md a c site inner pc F fast /\

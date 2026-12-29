@@ -107,11 +107,11 @@ Proof.
         intros p [_ [Hi _]]. apply spill_word. lia.
       * apply spill_word. change (reg64_at v RDI = 128) in TLS. unfold thread_top_frame. lia.
     + intros m ro arrays [-> M] _ Heap. split; [split; [reflexivity|destruct damage; exact M]|].
-      split; [constructor; intros; discriminate|]. split.
+      split; [constructor; intros; try discriminate; destruct H0 as (? & Bad & _); discriminate|]. split.
       * intros caller _ _. split; [intros lw b flag|intros lw n]; intros (d & obj & a & _ & Bad & _); discriminate.
       * split; [intros caller _ _ x Word b obj _ Bad; discriminate|].
-        split; [intros caller _ Old; exact Old|].
-        intros caller _ _ u _ _. constructor; intros; discriminate.
+        split; [intros caller _ _ x X b obj _ Bad; discriminate|].
+        intros caller _ _ u _ _. constructor; intros; try discriminate; destruct H0 as (? & Bad & _); discriminate.
   - intros K v t [Bad _]. discriminate.
   - intros K v t [Bad _]. discriminate.
   - intros K v t [Bad _]. discriminate.
@@ -134,6 +134,8 @@ Proof.
     injection Call as <-. destruct damage; [specialize (Empty eq_refl); subst D; contradiction|split; reflexivity].
   - intros n v Input _ Call. apply checked_valid in Input as [-> _]. discriminate.
   - intros n v why Input Call. apply checked_valid in Input as [-> _]. discriminate.
+  - unfold atomic_update. intros c v K m ro arrays b p [Bad _]. discriminate.
+  - unfold atomic_update. intros c v K m ro arrays b p [Bad _]. discriminate.
   - intros name c v K m ro arrays [Bad _]. discriminate.
 Qed.
 

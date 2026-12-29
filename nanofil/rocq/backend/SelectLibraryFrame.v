@@ -73,7 +73,7 @@ Proof.
       ltac:(fold base; lia)) as Parent. rewrite Thread in Parent. eapply SelectMapStack.lower_floor; [|exact Parent]. lia. }
   assert (Current : typed (saved F) w K m ro child)
     by (intros x cap Slot; exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ NewChain Wait x cap Slot))).
-  assert (Separate : separated (saved F) K m arrays).
+  assert (Separate : separated (saved F) K m arrays child).
   { intros x X p obj Live Found. change (stack child+8 <= x < stack base+8) in X.
     assert (Span : reserved base x) by (left; lia).
     destruct (protected_at _ _ _ _ _ _ _ _ New x (protect_reserved _ _ _ _ _ _ _ Span) p obj Live Found) as [H Aux].

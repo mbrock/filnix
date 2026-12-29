@@ -21,11 +21,13 @@ Definition overflow_backed w o := let a := call_machine o in
 
 (** A callee can allocate objects while the caller waits. The runtime
     keeps their headers, contents and [[shadow]] arrays off the stack
-    in every memory that it can present on return. *)
+    in every memory that it can present on return. The runtime allocates
+    each [[box]] on the heap, so neither word can overlap the stack. *)
 Definition stack_space w o := forall v m, represents_memory w v m ->
   forall K ro arr, heap_on K m ro arr v -> forall x, limit (call_machine o) - stack_slack <= x < stack_end o ->
     (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-       (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array arr b obj x) /\
+       (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array arr b obj x /\
+       forall a q, box_at m arr v b a q -> x < q \/ q+16 <= x) /\
     (forall lw cap, shadow_ref K m arr v lw cap -> ~ (lw-16 <= x < lw)).
 
 
@@ -80,16 +82,15 @@ Proof.
   unfold reserved,between,cc,cc_at. rewrite T,Limit. lia.
 Qed.
 
-Lemma shadow_bytes u b obj p : private_change a v u -> K b -> object_region b (m_regions m) = Some obj ->
-  pointer_position (addr b) obj p -> arr b <> 0 ->
-  read_at S64 (bytes u) (arr b+(p-addr b)) = read_at S64 (bytes v) (arr b+(p-addr b)).
+Lemma shadow_safe u b obj : private_change a v u -> K b -> object_region b (m_regions m) = Some obj ->
+  forall x, shadow_bytes m arr v b obj x -> bytes u x = bytes v x.
 Proof.
-  intros Change B O P NZ. apply read_at_agree. intros i R. cbn in R. apply Change. intro Bad.
-  set (x := arr b+(p-addr b)+i) in *.
-  assert (I : in_array arr b obj x) by (unfold in_array,x,pointer_position in *; lia).
-  destruct (above x ltac:(unfold reserved,cc,cc_at,x; unfold cc,cc_at,x in Bad; lia)) as [X|X].
-  - exact (proj2 (proj1 (Layout x X) b obj B O) I).
-  - exact (proj2 (apart _ _ _ _ _ _ _ State x (protect_reserved _ _ _ _ _ _ _ X) b obj B O) I).
+  intros Change B O x In. apply Change. intro Bad.
+  destruct (above x ltac:(unfold reserved,cc,cc_at in *; lia)) as [X|X].
+  - destruct (proj1 (Layout x X) b obj B O) as (_ & Array & Box).
+    destruct In as [I|(p & q & Q & R)]; [contradiction|specialize (Box p q Q); lia].
+  - destruct (apart _ _ _ _ _ _ _ State x (protect_reserved _ _ _ _ _ _ _ X) b obj B O) as (_ & Array & Box).
+    destruct In as [I|(p & q & Q & R)]; [contradiction|specialize (Box p q Q); lia].
 Qed.
 
 Lemma bigger (L : Values.oid -> Prop) x : (forall b, L b -> K b) -> protected_word w a L m arr v x ->
@@ -102,7 +103,7 @@ Proof.
   - right. eapply protect_data; eassumption.
   - right. destruct Entry as (_ & _ & _ & _ & _ & _ & T & _). rewrite Base in T. fold s in T.
     apply protect_pending with (g:=g); [now rewrite T|exact R].
-  - right. rewrite (shadow_bytes _ _ _ _ Change (Sub _ B) O P NZ) in Read.
+  - right. rewrite (same_lower _ _ _ _ _ _ _ _ _ Heap (Sub _ B) O P NZ (shadow_safe _ _ _ Change (Sub _ B) O)) in Read.
     eapply (protect_shadow _ _ _ _ _ _ _ v b obj p lw); try eassumption. intros; now split.
 Qed.
 
@@ -132,6 +133,10 @@ Proof.
     destruct (inside x) eqn:I; [reflexivity|]. apply Change. unfold inside in I.
     rewrite andb_false_iff,Z.leb_gt,Z.ltb_ge in I. unfold cc,cc_at in *. lia. }
   pose proof (storage _ _ _ _ _ _ _ State u Map Small) as H.
+  pose proof (private_shadow _ _ _ _ _ _ _ (apart _ _ _ _ _ _ _ State) Small) as Initial.
+  assert (Agree : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    forall x, shadow_bytes m arr v b obj x -> bytes t x = bytes u x).
+  { intros b obj B O x X. now rewrite (shadow_safe _ _ _ Change B O x X),(Initial _ _ B O x X). }
   assert (Same : forall x, ~ between s a x -> bytes t x = bytes u x).
   { intros x Out. unfold u. cbn [set_bytes bytes]. destruct (inside x) eqn:I; [|reflexivity].
     unfold inside in I. rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in I. unfold between in Out. lia. }
@@ -149,19 +154,28 @@ Proof.
   - exact (space_on _ _ _ _ _ H).
   - intros b obj B O p P. pose proof (shadows_on _ _ _ _ _ H _ _ B O _ P) as Old.
     unfold shadow_on in *. destruct (arr b =? 0) eqn:E; [exact Old|]. apply Z.eqb_neq in E.
-    assert (Array : read_at S64 (bytes t) (arr b+(p-addr b)) = read_at S64 (bytes u) (arr b+(p-addr b))).
-    { apply read_at_agree. intros i I. cbn in I. apply Same. intro R.
-      apply (proj2 (proj1 (Layout _ R) b obj B O)). unfold in_array,pointer_position in *. lia. }
-    rewrite Array. destruct Old as (L & U & M & Even & Root).
-    split; [exact L|]. split; [exact U|]. split; [exact M|]. split; [exact Even|].
+    cbn zeta. rewrite (same_lower _ _ _ _ _ _ _ _ _ Heap B O P E (shadow_safe _ _ _ Change B O)),
+      (same_tag arr v t b obj p P E (fun x A => shadow_safe _ _ _ Change B O x (or_introl A))).
+    destruct Old as (L & U & M & Pair & Even & Root).
+    rewrite (same_lower _ _ _ _ _ _ _ _ _ Heap B O P E (Initial _ _ B O)) in Even,Root.
+    rewrite (same_tag arr v u b obj p P E (fun x A => Initial _ _ B O x (or_introl A))) in Pair.
+    split; [exact L|]. split; [exact U|]. split; [exact M|]. split.
+    { unfold pair_entry in *. destruct (_ =? 0) in Pair |- *; [exact Pair|].
+      cbn zeta in Pair |- *. destruct Pair as (Lo & Align & Hi & First & Second & Addr).
+      split; [exact Lo|]. split; [exact Align|]. split; [exact Hi|]. split; [exact First|]. split; [exact Second|].
+      rewrite Addr. f_equal. symmetry. apply read_at_agree. intros i I. change (0 <= i < 8) in I.
+      apply (Agree _ _ B O). right. exists p,(read_at S64 (bytes v) (arr b+(p-addr b))-1).
+      split; [exists obj; repeat split; try tauto; unfold pointer_position in *; lia|lia]. }
+    split; [exact Even|].
     eapply (lower_same _ m _ u t _ _ _); [reflexivity|reflexivity| |exact Root].
     intros x X. apply Same. intro R. refine (proj2 (Layout _ R) _ (aux_at m p) _ X).
     exists b,obj,p. split; [exact B|]. split; [exact O|]. split; [exact P|]. split; [exact E|].
-    split; [symmetry; eapply shadow_bytes; try eassumption|reflexivity].
-    destruct Entry as (_ & _ & _ & _ & _ & Limit & T & High & _). rewrite Base in Limit,T,High. fold s in Limit,T,High.
-    intros y Out. apply Small. unfold cc,cc_at in *. lia.
+    now split.
   - exact (ends_aligned _ _ _ _ _ H).
-  - exact (unboxed_on _ _ _ _ _ H).
+  - intros b p q B Q. assert (Old : forall d y r, K d -> box_at m arr t d y r -> box_at m arr v d y r).
+    { intros d y r D. apply same_box; [reflexivity|]. intros obj O x A. apply (shadow_safe _ _ _ Change D O). now left. }
+    destruct (boxes_on _ _ _ _ _ Heap b p q B (Old _ _ _ B Q)) as [Outside Unique].
+    split; [exact Outside|]. intros d y r D Y. exact (Unique d y r D (Old _ _ _ D Y)).
 Qed.
 
 Theorem wide_retained : lock_state w (bytes v) (tls s) = released -> retained w a m v K ro arr.

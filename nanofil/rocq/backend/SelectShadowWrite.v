@@ -55,13 +55,51 @@ Proof.
   destruct (Z_le_gt_dec (slot+8) x); [assumption|]. exfalso. apply Away,slot_inside. lia.
 Qed.
 
+(** The new direct lower cannot name a box. Every box that remains
+    belongs to a slot that the store did not touch. *)
+Lemma box_before cap : wrap S64 lw = lw -> lw mod 2 = 0 -> forall b p q, K b ->
+  box_at (store_aux (store_bytes m a 8 addr) a cap) arrays t b p q -> box_at m arrays v b p q.
+Proof.
+  intros Wrap Even b p q B (r & R & P & Array & Align & Tag).
+  rewrite (shadow_written _ _ _ B R P Array) in Tag. destruct (p =? a) in Tag.
+  - rewrite Wrap in Tag. pose proof (Z.div_mod q 16 ltac:(lia)). pose proof (Z.div_mod lw 2 ltac:(lia)). lia.
+  - exists r. auto 6.
+Qed.
+
+Lemma pair_words b r p : K b -> object_region b (m_regions m) = Some r ->
+  pointer_position (Values.addr b) r p -> arrays b <> 0 ->
+  let tag := read_at S64 (bytes v) (arrays b + (p-Values.addr b)) in
+  resolved t tag = resolved v tag /\
+  ((tag mod 2 =? 0) = false -> read_at S64 (bytes t) (tag-1) = read_at S64 (bytes v) (tag-1)).
+Proof.
+  intros B R P Array tag. unfold resolved. destruct (tag mod 2 =? 0) eqn:E; [easy|].
+  pose proof (shadows_on _ _ _ _ _ Heap b r B R p P) as S. unfold shadow_on in S.
+  rewrite (proj2 (Z.eqb_neq _ _) Array) in S. destruct S as (_ & _ & _ & Pair & _).
+  unfold pair_entry in Pair. fold tag in Pair. rewrite E in Pair. destruct Pair as (_ & Align & _).
+  assert (Box : box_at m arrays v b p (tag-1)).
+  { exists r. split; [exact R|]. split; [exact P|]. split; [exact Array|]. split; [exact Align|unfold tag; lia]. }
+  pose proof (proj1 (boxes_on _ _ _ _ _ Heap b p _ B Box) base obj) as Sep.
+  split; [|intros _]; apply read_at_agree; intros i I; change (0 <= i < 8) in I;
+    match goal with |- bytes t ?x = _ => destruct (Sep x Keep Found ltac:(lia)) as [Away Out] end;
+    apply outside_pair; [unfold pointer_position in Pos; lia|exact Out|unfold pointer_position in Pos; lia|exact Out].
+Qed.
+
+Lemma resolved_written b r p : wrap S64 lw = lw -> lw mod 2 = 0 -> K b -> object_region b (m_regions m) = Some r ->
+  pointer_position (Values.addr b) r p -> arrays b <> 0 ->
+  resolved t (read_at S64 (bytes t) (arrays b + (p-Values.addr b))) =
+    if p =? a then lw else resolved v (read_at S64 (bytes v) (arrays b + (p-Values.addr b))).
+Proof.
+  intros Wrap Even B R P Array. rewrite (shadow_written _ _ _ B R P Array),Wrap.
+  destruct (p =? a); [unfold resolved; now rewrite Even|exact (proj1 (pair_words _ _ _ B R P Array))].
+Qed.
+
 (** The writes leave all headers intact. For a pointer elsewhere in
     the heap, the proof also needs the header that its old shadow
     names, even if the collector no longer retains that object. *)
 Theorem paired_heap cap : mapped t = mapped v -> wrap S64 lw = lw -> lw mod 2 = 0 ->
   lower_on K m ro t lw cap ->
   (forall b r, K b -> object_region b (m_regions m) = Some r -> forall p, pointer_position (Values.addr b) r p ->
-    arrays b <> 0 -> let d := read_at S64 (bytes v) (arrays b + (p-Values.addr b)) in
+    arrays b <> 0 -> let d := resolved v (read_at S64 (bytes v) (arrays b + (p-Values.addr b))) in
     forall x, d-16 <= x < d -> (x < Values.addr base \/ r_end obj <= x) /\ ~ in_array arrays base obj x) ->
   heap_on K (store_aux (store_bytes m a 8 addr) a cap) ro arrays t.
 Proof.
@@ -88,18 +126,22 @@ Proof.
     apply read_at_agree. intros i I. cbn in I. apply (Heads _ _ B R). lia.
   - exact (space_on _ _ _ _ _ Heap).
   - intros b r B R p P. pose proof (shadows_on _ _ _ _ _ Heap _ _ B R p P) as Old.
-    unfold shadow_on in *. unfold aux_at. cbn [store_aux store_bytes m_aux].
+    unfold shadow_on in *. unfold aux_at,pair_entry. cbn [store_aux store_bytes m_aux atomic_address].
     destruct (Z.eqb_spec (arrays b) 0) as [Zero|Array].
     + destruct (Z.eqb_spec p a); [|exact Old]. assert (b <> base) by congruence.
       pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ B Keep R Found H). unfold pointer_position in P. lia.
-    + rewrite (shadow_written _ _ _ B R P Array). destruct Old as (Lo & Hi & M & E & Root).
+    + cbn zeta. rewrite (resolved_written _ _ _ Wrap Even B R P Array),(shadow_written _ _ _ B R P Array).
+      destruct Old as (Lo & Hi & M & Pair & E & Root).
       split; [exact Lo|]. split; [exact Hi|]. split; [unfold accessible; now rewrite Map|].
       destruct (Z.eqb_spec p a).
-      * rewrite Wrap. split; [exact Even|]. eapply (lower_same _ m _ t t _ _ _); [reflexivity|reflexivity|intros; reflexivity|exact Source].
-      * split; [exact E|]. eapply (lower_same _ m _ v t _ _ _); [reflexivity|exact Map| |exact Root].
+      * rewrite Wrap,Even,Z.eqb_refl. split; [reflexivity|]. split; [reflexivity|]. eapply (lower_same _ m _ t t _ _ _); [reflexivity|reflexivity|intros; reflexivity|exact Source].
+      * split.
+        { unfold pair_entry in Pair. destruct (_ =? 0) eqn:Odd in Pair |- *; [exact Pair|].
+          unfold accessible. rewrite Map,(proj2 (pair_words _ _ _ B R P Array) Odd). exact Pair. }
+        split; [exact E|]. eapply (lower_same _ m _ v t _ _ _); [reflexivity|exact Map| |exact Root].
         intros x X. destruct (Away _ _ B R _ P Array x X). apply outside_pair; [lia|assumption].
   - exact (ends_aligned _ _ _ _ _ Heap).
-  - intros b r B R p P. cbn [store_aux store_bytes atomic_address].
-    destruct (p =? a); [reflexivity|exact (unboxed_on _ _ _ _ _ Heap b r B R p P)].
+  - intros b p q B Box. destruct (boxes_on _ _ _ _ _ Heap b p q B (box_before cap Wrap Even _ _ _ B Box)) as [Space Unique].
+    split; [exact Space|]. intros d y n D Q. exact (Unique d y n D (box_before cap Wrap Even _ _ _ D Q)).
 Qed.
 End Write.

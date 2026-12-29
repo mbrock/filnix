@@ -25,7 +25,7 @@ Definition frame_ready F w md c :=
   FileCall.ready_for (function_lower w) (fun K ro => caller_roots w K s m /\
     cache_state w K m ro s /\ origin_tables w md s /\
     shadow_rules w s K m (arrays_of s) s /\ protected_apart w s K m (arrays_of s) s /\
-    separated F K m (arrays_of s) /\ typed F w K m ro s) md c.
+    separated F K m (arrays_of s) s /\ typed F w K m ro s) md c.
 
 (** A returning helper can allocate storage for a new object or an
     auxiliary array. Neither may overlap the caller's private bytes.
@@ -34,7 +34,7 @@ Definition frame_runtime F w rt c := forall name v t,
   valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
   unchanged F v t /\ forall K m ro arrays,
     represents_memory w t m -> heap_on K m ro arrays t ->
-    separated F K m arrays.
+    separated F K m arrays t.
 
 (** The located frame has disappeared by the time control reaches the
     caller. Only its memory enters the retained heap invariant. *)

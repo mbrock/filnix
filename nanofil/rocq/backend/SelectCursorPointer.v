@@ -67,7 +67,7 @@ Proof.
   refine (shadow a c lo cur hs ge (cuts os md) _ pc t none have _ lw Unique First ltac:(intros; apply Open; lia) Step _ _).
   - rewrite DX. destruct Slot as [(Zero & Empty & _)|(NZ & Range & Rest)].
     + rewrite Zero. now left.
-    + rewrite (proj2 (Z.eqb_neq _ _) NZ). right. split; [lia|exact Rest].
+    + rewrite (proj2 (Z.eqb_neq _ _) NZ). right. split; [lia|]. destruct Rest as (Access' & _ & More'). now split.
   - intros u Same A C. rewrite AX in A. rewrite Open by lia.
     destruct (payload_move a c lo cur t u addr false Allowed Access Same A) as (v & Move & Stable & Value & Reg).
     assert (Trace : trace a c lo cur [fetch false] u (eq v)).

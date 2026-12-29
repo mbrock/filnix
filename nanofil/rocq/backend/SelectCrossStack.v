@@ -107,6 +107,6 @@ Proof.
     exact (proj2 (Inline x Buffer) ltac:(lia)). }
   intros b obj B O. apply Sub in B. change (~in_array (arrays_of s) b obj x). unfold in_array.
   assert (Eq : arrays_of s b = arrays F b) by exact (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
-  rewrite Eq. exact (proj2 (apart _ _ _ _ _ _ _ State x (protect_reserved _ _ _ _ _ _ _ Reserved) b obj B O)).
+  rewrite Eq. exact (proj1 (proj2 (apart _ _ _ _ _ _ _ State x (protect_reserved _ _ _ _ _ _ _ Reserved) b obj B O))).
 Qed.
 End Stack.

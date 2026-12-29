@@ -191,7 +191,7 @@ Proof.
   - intros b r Found x [Nonzero _]. destruct (only_object _ _ Found) as [-> ->]. contradiction Nonzero. reflexivity.
   - intros b r Found a _. destruct (only_object _ _ Found) as [-> ->]. reflexivity.
   - intros b r. apply (ends_aligned _ _ _ _ _ Heap b r I).
-  - intros b r. apply (unboxed_on _ _ _ _ _ Heap b r I).
+  - intros. reflexivity.
 Qed.
 
 Lemma hit_ready : ready_all model md c.
@@ -245,7 +245,7 @@ Proof.
         { split; [intros lw b flag|intros lw name]; intros (d & r & a & _ & Found & _ & NZ & _);
           destruct (only_object _ _ Found) as [-> ->]; exfalso; apply NZ; reflexivity. }
         split; [|apply empty_registration]. intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
-        split; [change (x < 48 \/ 80 <= x)|intros [Bad _]; apply Bad; reflexivity].
+        split; [change (x < 48 \/ 80 <= x)|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; exfalso; apply Bad; reflexivity].
         destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b r a lw Change D F P NZ].
         -- change (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768) in R. lia.
         -- specialize (High x Meta). lia.

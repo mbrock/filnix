@@ -57,6 +57,8 @@ Proof.
   - intros c name v t _ _ _ _ x Bad. contradiction.
   - intros name v Input _ _. apply checked_valid in Input as [-> _]. exists Exhausted. reflexivity.
   - intros name v why Input _ Stop. apply checked_valid in Input as [-> _]. injection Stop as <-. now right.
+  - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [Bad _]. discriminate.
+  - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [Bad _]. discriminate.
   - intros name c v K m ro arrays [Bad _]. discriminate.
 Qed.
 

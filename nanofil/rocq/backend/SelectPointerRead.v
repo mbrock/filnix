@@ -86,7 +86,7 @@ Theorem pointer_read_segment {OutsideStep : OpenIR.effect} {result : FileCall.ex
   access_res m x cap 8 Read 8 = Some ok ->
   (forall t lw, unchanged s t RAX -> get_reg S64 RAX t = load_bytes m x 8 -> get_reg S64 RCX t = lw ->
     lower_on K m ro u lw (aux_at m x) ->
-    (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes u) (arrays base + (x-addr base)) = lw) ->
+    (aux_at m x = CNone \/ arrays base <> 0 /\ resolved u (read_at S64 (bytes u) (arrays base + (x-addr base))) = lw) ->
     run (cut (pc + List.length lines)%nat) l (pc + List.length lines)%nat t) -> run false l pc s.
 Proof.
   intros run lf m lines Unique Here Open State Root Identity Bytes Map A C Use Value Pass Done.
@@ -105,7 +105,9 @@ Proof.
   refine (shadow_segment a c lo l hs ge cut rep cx b index pc s (addr base) x lw Unique Prefix _ A C Range _ _ _ _ _).
   - change (forall j, (pc < j < pc + 15)%nat -> cut j = false). intros. apply Open. lia.
   - eapply shadow_kept; eassumption.
-  - rewrite Bytes,Eq. destruct Direct as [Null|(_ & Word & Even)]; [contradiction|auto].
+  - rewrite Bytes,Eq. intros NZ tag Odd t B M. eapply (box_owned c _ _ _ _ u base obj x
+      (objects_at _ _ _ _ _ _ _ _ State) Live Found (conj Low (conj High (access_aligned _ _ _ _ _ _ Pass))) NZ Odd);
+      congruence.
   - intros t B M. eapply (original_header _ _ _ _ _ _ _ _ base cap t _ _ obj State Root Found Cap);
       [congruence|congruence|lia|lia].
   - rewrite Bytes,Eq. intros t NZ B M. eapply (shadow_owned _ _ _ _ _ _ _ _ _ _ _ 8 _ _ t State Root Identity);
@@ -116,8 +118,8 @@ Proof.
       [unfold accessible; now rewrite Map|exact Tail|apply Open; lia|].
     intros t Same Addr Bound. replace (S (S (pc+15)%nat)) with (pc+17)%nat by lia.
     apply (Done t lw Same); [now rewrite Addr,Bytes,Data|exact Bound|exact Lower|].
-    destruct Direct as [Null|(NZ & Word & Even)]; [|right; auto].
+    destruct Direct as [Null|[NZ Word]]; [|right; auto].
     left. pose proof (shadows_on _ _ _ _ _ Heap base obj Live Found x
       (conj Low (conj High (access_aligned _ _ _ _ _ _ Pass)))) as Empty.
-    unfold shadow_on in Empty. now rewrite Null in Empty.
+    unfold shadow_on in Empty. rewrite Null in Empty. exact (proj1 Empty).
 Qed.

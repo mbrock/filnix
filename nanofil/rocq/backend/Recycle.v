@@ -130,6 +130,7 @@ Proof.
   assert (All : forall u, arena_history u zero -> heap_on J next R A u).
   { intros u U. destruct (arena_slot _ _ b U Slot) as [Head Arr]. constructor.
     2: { intros i r d s I D F G N. destruct (Only _ _ I F), (Only _ _ D G). congruence. }
+    8: { intros i a box I (r & F & _ & NZ & _). contradiction (NZ (Zero _ _ I F)). }
     all: intros i r I F; destruct (Only _ _ I F) as [-> ->]; rewrite ?ZA,?ZR;
       change (addr j) with b; cbn [r_end].
     - destruct Head. constructor; auto; discriminate.
@@ -141,17 +142,15 @@ Proof.
     - exact Arr.
     - intros x [N _]. contradiction.
     - intros a [Lo [Hi _]]. change (b <= a) in Lo. change (a+8 <= b+16) in Hi.
-      change ((if ((b <=? a) && (a <? b+16)) then CNone else m_aux m a) = CNone).
-      rewrite (proj2 (Z.leb_le _ _) Lo),(proj2 (Z.ltb_lt a (b+16)) ltac:(lia)). reflexivity.
-    - unfold b. destruct Slot as [->| ->]; reflexivity.
-    - intros a [Lo [Hi _]]. change (b <= a) in Lo. change (a+8 <= b+16) in Hi.
-      cbn [next allocated atomic_address q req_extent].
-      rewrite (proj2 (Z.leb_le _ _) Lo),(proj2 (Z.ltb_lt a (b+16)) ltac:(lia)). reflexivity. }
+      split; cbn [next allocated aux_at m_aux atomic_address q req_extent];
+        rewrite (proj2 (Z.leb_le _ _) Lo),(proj2 (Z.ltb_lt a (b+16)) ltac:(lia)); reflexivity.
+    - unfold b. destruct Slot as [->| ->]; reflexivity. }
   pose proof (image v m Hist) as Img. split; [now apply All|]. split.
   - intros c _ _. split; [intros lw d flag|intros lw n];
       intros (i & r & a & D & F & _ & NZ & _); contradiction (NZ (Zero _ _ D F)).
   - split.
-    + intros c [Low [Th Sp]] _ x Word i r I F. split; [|intros [NZ _]; exact (NZ (Zero _ _ I F))].
+    + intros c [Low [Th Sp]] _ x Word i r I F. split.
+      2: { split; [intros [NZ _]|intros a box (o & _ & _ & NZ & _)]; contradiction (NZ (Zero _ _ I F)). }
       destruct (Only _ _ I F) as [-> ->]. change (addr j) with b. cbn [r_end]. right. unfold b.
       destruct Word as [X|Meta|Frame|n g flag Bad|g Bad|u d s a lw Change D G P NZ];
         [unfold reserved,cc,cc_at in X; destruct Slot; lia|pose proof (arena_meta _ Meta); destruct Slot; lia|
@@ -218,6 +217,10 @@ Proof.
     + subst name. injection Stop as Eq. now left.
     + subst name. injection Stop as Eq. now left.
     + unfold reporter in Report. repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
+  - unfold atomic_update. intros c v K m ro arrays b p Input. destruct (checked_valid _ _ _ Input) as [Bad|[Bad|[Bad|Report]]]; try discriminate.
+    repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
+  - unfold atomic_update. intros c v K m ro arrays b p Input. destruct (checked_valid _ _ _ Input) as [Bad|[Bad|[Bad|Report]]]; try discriminate.
+    repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
   - intros name c v K m ro arrays [Bad|[Bad|[Bad|Report]]]; try discriminate.
     repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
 Qed.

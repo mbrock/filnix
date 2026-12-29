@@ -76,9 +76,12 @@ Definition Footprint bytes slots := RegisteredFrame bytes slots (fun _ => False)
 Definition empty_frame := Footprint (fun _ => False) (fun _ _ => False).
 Definition frame_unchanged F s v := forall x, private F x ->
   bytes v x = bytes s x /\ mapped v x = mapped s x.
-Definition separated F (K : oid -> Prop) m arrays := forall x, private F x ->
+(** The caller's private bytes must also avoid the two words of each
+    atomic box. The current machine supplies the tags that locate them. *)
+Definition separated F (K : oid -> Prop) m arrays v := forall x, private F x ->
   forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    (x < addr b \/ r_end obj <= x) /\ ~ SelectHeap.in_array arrays b obj x.
+    (x < addr b \/ r_end obj <= x) /\ ~ SelectHeap.in_array arrays b obj x /\
+    forall a q, box_at m arrays v b a q -> x < q \/ q+16 <= x.
 
 (** We index the current generation by its owning thread. An empty
     stack of unfinished initializers means this thread holds no lock.
@@ -208,7 +211,7 @@ Inductive protected_word w s (K : oid -> Prop) m (arrays : oid -> Z) v (x : Z) :
 | protect_pending g : In g (pending (lock_state w (bytes v) (tls s))) -> address g <= x < address g+16 ->
     protected_word w s K m arrays v x
 | protect_shadow u b obj a lw : private_change s v u -> K b -> object_region b (m_regions m) = Some obj ->
-    pointer_position (addr b) obj a -> arrays b <> 0 -> lw = read_at S64 (bytes u) (arrays b + (a-addr b)) ->
+    pointer_position (addr b) obj a -> arrays b <> 0 -> lw = resolved u (read_at S64 (bytes u) (arrays b + (a-addr b))) ->
     ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r) -> lw-16 <= x < lw ->
     protected_word w s K m arrays v x.
 
@@ -219,7 +222,8 @@ Inductive protected_word w s (K : oid -> Prop) m (arrays : oid -> Z) v (x : Z) :
     kind of storage may overlap a retained header, payload or array. *)
 Definition protected_apart w s (K : oid -> Prop) m arrays v := forall x, protected_word w s K m arrays v x ->
   forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ SelectHeap.in_array arrays b obj x.
+    (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ SelectHeap.in_array arrays b obj x /\
+    forall a q, box_at m arrays v b a q -> x < q \/ q+16 <= x.
 
 (** We need not decide membership in the retained set. If a header
     overlaps a payload or array, the ordinary heap separation rules
@@ -227,33 +231,54 @@ Definition protected_apart w s (K : oid -> Prop) m arrays v := forall x, protect
 Lemma shadow_apart w s K m ro arrays v u b obj a lw x d other :
   protected_apart w s K m arrays v -> heap_on K m ro arrays v ->
   private_change s v u -> K b -> object_region b (m_regions m) = Some obj ->
-  pointer_position (addr b) obj a -> arrays b <> 0 -> lw = read_at S64 (bytes u) (arrays b + (a-addr b)) ->
+  pointer_position (addr b) obj a -> arrays b <> 0 -> lw = resolved u (read_at S64 (bytes u) (arrays b + (a-addr b))) ->
   lw-16 <= x < lw -> K d -> object_region d (m_regions m) = Some other ->
-  (x < addr d \/ r_end other <= x) /\ ~ SelectHeap.in_array arrays d other x.
+  (x < addr d \/ r_end other <= x) /\ ~ SelectHeap.in_array arrays d other x /\
+  forall y q, box_at m arrays v d y q -> x < q \/ q+16 <= x.
 Proof.
   intros Apart Heap Change Keep Found Pos NZ Read Range D F.
   assert (External : ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r) ->
-    (x < addr d-16 \/ Z.max (addr d) (r_end other) <= x) /\ ~ SelectHeap.in_array arrays d other x).
+    (x < addr d-16 \/ Z.max (addr d) (r_end other) <= x) /\ ~ SelectHeap.in_array arrays d other x /\
+    forall y q, box_at m arrays v d y q -> x < q \/ q+16 <= x).
   { intro Out. exact (Apart x (protect_shadow _ _ _ _ _ _ _ u b obj a lw Change Keep Found Pos NZ Read Out Range) d other D F). }
   split.
   - destruct (Z_lt_ge_dec x (addr d)), (Z_lt_ge_dec x (r_end other)); try lia.
     exfalso. enough (N : ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r)) by (specialize (External N); lia).
     intros (i & r & Lower & L & R). pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ L D R F ltac:(intro Eq; subst i; lia)). lia.
-  - intro Inside. enough (N : ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r)) by exact (proj2 (External N) Inside).
-    intros (i & r & Lower & L & R). pose proof (space_on _ _ _ _ _ Heap d other D F x Inside i r L R). lia.
+  - split.
+    + intro Inside. enough (N : ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r)) by exact (proj1 (proj2 (External N)) Inside).
+      intros (i & r & Lower & L & R). pose proof (space_on _ _ _ _ _ Heap d other D F x Inside i r L R). lia.
+    + intros y q Box. destruct (Z_lt_ge_dec x q), (Z_lt_ge_dec x (q+16)); try lia.
+      enough (N : ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r)) by exact (proj2 (proj2 (External N)) y q Box).
+      intros (i & r & Lower & L & R). pose proof (proj1 (boxes_on _ _ _ _ _ Heap d y q D Box) i r x L R ltac:(lia)). lia.
+Qed.
+
+(** A private change cannot overwrite a tag or either word in its box. *)
+Lemma private_shadow w s K m arrays v t : protected_apart w s K m arrays v ->
+  private_change s v t -> forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+  forall x, shadow_bytes m arrays v b obj x -> bytes t x = bytes v x.
+Proof.
+  intros Apart Change b obj B F x Inside. apply Change. intro Private.
+  assert (R : reserved s x) by (unfold reserved,cc,cc_at in *; lia).
+  destruct (Apart x (protect_reserved _ _ _ _ _ _ _ R) b obj B F) as (_ & Array & Box).
+  destruct Inside as [A|(a & q & Q & Range)]; [contradiction|specialize (Box a q Q); lia].
 Qed.
 
 (** Private writes and scalar stores leave every retained shadow word
     alone. Reading a shadow after a further private change gives the
     same lower, since the array lies outside the reserved range. *)
-Lemma protected_transport w s K m m' arrays v t :
-  protected_apart w s K m arrays v -> m_regions m' = m_regions m ->
+Lemma protected_transport w s K m m' ro arrays v t :
+  protected_apart w s K m arrays v -> heap_on K m ro arrays v -> m_regions m' = m_regions m ->
   lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
   (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    forall x, SelectHeap.in_array arrays b obj x -> bytes t x = bytes v x) ->
+    forall x, shadow_bytes m arrays v b obj x -> bytes t x = bytes v x) ->
   protected_apart w s K m' arrays t.
 Proof.
-  intros Apart Regions Lock Same x Word d other D F. rewrite Regions in F. apply Apart; try assumption.
+  intros Apart Heap Regions Lock Same x Word d other D F. rewrite Regions in F.
+  enough (Old : protected_word w s K m arrays v x).
+  { destruct (Apart x Old d other D F) as (H & A & B). split; [exact H|]. split; [exact A|].
+    intros y q Q. apply (B y q). eapply same_box; [exact Regions| |exact Q].
+    intros obj R z Z. exact (Same d obj D R z (or_introl Z)). }
   destruct Word as [R|M|Frame|n g flag Entry Range|g Pending Range|u b obj a lw Change Keep Found Pos NZ Read Out Range].
   - now apply protect_reserved.
   - now apply protect_metadata.
@@ -262,12 +287,11 @@ Proof.
   - rewrite Lock in Pending. eapply protect_pending; eassumption.
   - rewrite Regions in Found, Out. eapply protect_shadow with (u:=v) (b:=b) (obj:=obj) (a:=a) (lw:=lw); try assumption.
     + intros y _. split; reflexivity.
-    + rewrite Read. apply read_at_agree. intros i Bound. change (0 <= i < 8) in Bound.
-      assert (Inside : SelectHeap.in_array arrays b obj (arrays b + (a-addr b) + i)).
-      { unfold pointer_position in Pos. split; [assumption|lia]. }
-      rewrite <- (Same b obj Keep Found _ Inside). eapply proj1. apply Change.
-      intro Private. assert (R : reserved s (arrays b + (a-addr b) + i)) by (unfold reserved,cc,cc_at in *; lia).
-      exact (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
+    + rewrite Read. eapply same_lower; [exact Heap|exact Keep|exact Found|exact Pos|exact NZ|].
+      intros x' Inside. rewrite <- (Same b obj Keep Found x' Inside). apply Change. intro Private.
+      assert (R : reserved s x') by (unfold reserved,cc,cc_at in *; lia).
+      destruct (Apart x' (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) as (_ & Array & Box).
+      destruct Inside as [A|(y & q & Q & Span)]; [contradiction|specialize (Box y q Q); lia].
 Qed.
 
 (** The runtime supplies the unchanged generation. The heap supplies
@@ -279,9 +303,11 @@ Lemma protected_store w s K m ro arrays v t b obj a z value :
   lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
   protected_apart w s K (store_bytes m a (Z.of_nat (size_bytes z)) value) arrays t.
 Proof.
-  intros Apart Heap Keep Found Low High Write Lock. eapply protected_transport; [exact Apart|reflexivity|exact Lock|].
+  intros Apart Heap Keep Found Low High Write Lock. eapply protected_transport; [exact Apart|exact Heap|reflexivity|exact Lock|].
   intros d other D F x Inside. rewrite Write. apply write_bytes_outside.
-  pose proof (proj1 (space_on _ _ _ _ _ Heap d other D F x Inside b obj Keep Found)). lia.
+  destruct Inside as [A|(y & q & Q & Span)].
+  - pose proof (proj1 (space_on _ _ _ _ _ Heap d other D F x A b obj Keep Found)). lia.
+  - pose proof (proj1 (boxes_on _ _ _ _ _ Heap d y q D Q) b obj x Keep Found Span). lia.
 Qed.
 
 Definition origin_links w rt := forall n which o info,
@@ -363,7 +389,7 @@ From Backend Require LocatedMemory.
     records at the same offset in the object. *)
 Definition shadow_ref (K : oid -> Prop) m (arrays : oid -> Z) v lw cap :=
   exists b obj a, K b /\ object_region b (m_regions m) = Some obj /\ pointer_position (addr b) obj a /\
-    arrays b <> 0 /\ read_at S64 (bytes v) (arrays b + (a-addr b)) = lw /\ aux_at m a = cap.
+    arrays b <> 0 /\ resolved v (read_at S64 (bytes v) (arrays b + (a-addr b))) = lw /\ aux_at m a = cap.
 
 (** A load can put a freed object back in the retained set. If the
     shadow still points to that object, we need to read both words of
@@ -384,21 +410,20 @@ Definition shadow_rules w s K m arrays v := (forall lw b flag,
     (forall d flag', shadow_ref K m arrays v lw (object_cap d flag') -> addr d = lw -> d = b))) /\
   forall lw n, shadow_ref K m arrays v lw (Fn n) -> function_lower w n = Some lw.
 
-Lemma shadow_transport w s K (K' : oid -> Prop) m m' arrays v t :
-  shadow_rules w s K m arrays v -> (forall b, K' b -> K b) ->
+Lemma shadow_transport w s K (K' : oid -> Prop) m m' ro arrays v t :
+  shadow_rules w s K m arrays v -> heap_on K m ro arrays v -> (forall b, K' b -> K b) ->
   m_regions m' = m_regions m -> m_aux m' = m_aux m -> mapped t = mapped v ->
   lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
   (forall b obj, K' b -> object_region b (m_regions m) = Some obj ->
-    forall x, SelectHeap.in_array arrays b obj x -> bytes t x = bytes v x) ->
+    forall x, shadow_bytes m arrays v b obj x -> bytes t x = bytes v x) ->
   shadow_rules w s K' m' arrays t.
 Proof.
-  intros Rules Sub Regions Aux Map Lock Same.
+  intros Rules Heap Sub Regions Aux Map Lock Same.
   assert (Old : forall lw cap, shadow_ref K' m' arrays t lw cap -> shadow_ref K m arrays v lw cap).
   { intros lw cap (b & obj & a & Keep & Found & Pos & NZ & Read & Cap).
     rewrite Regions in Found. exists b,obj,a. split; [now apply Sub|]. split; [exact Found|].
     split; [exact Pos|]. split; [exact NZ|]. split.
-    - rewrite <- Read. symmetry. apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
-      apply (Same b obj Keep Found). unfold pointer_position in Pos. split; [exact NZ|lia].
+    - rewrite <- Read. symmetry. exact (same_lower _ _ _ _ _ _ _ _ _ Heap (Sub b Keep) Found Pos NZ (Same b obj Keep Found)).
     - unfold aux_at in *. now rewrite Aux in Cap. }
   destruct Rules as [Rules Pin]. split; [|intros; apply Pin; now apply Old].
   intros lw b flag Ref. destruct (Rules _ _ _ (Old _ _ Ref)) as [Name Full].
@@ -433,7 +458,7 @@ Definition keeps_heap v t m ro arrays K' m' ro' arrays' := heap_on K' m' ro' arr
     protected_apart w (call_machine c) K' m' arrays' t) /\
   (** The allocator takes storage for objects and auxiliary arrays
       from the heap, never from a caller's stack. *)
-  (forall c, loan c -> separated (registered_frame w) K m arrays -> separated (registered_frame w) K' m' arrays') /\
+  (forall c, loan c -> separated (registered_frame w) K m arrays v -> separated (registered_frame w) K' m' arrays' t) /\
   forall c, loan c -> private_heap (call_machine c) K m ro arrays v ->
     private_heap (call_machine c) K' m' ro' arrays' t.
 
@@ -632,12 +657,20 @@ Definition cache_effect w c helper v t :=
         shadow_rules w (call_machine c) K' m arrays' t /\
         private_heap (call_machine c) K' m ro' arrays' t /\ protected_apart w (call_machine c) K' m arrays' t /\
         (** The runtime publishes static data or heap objects, never words on a caller's stack. *)
-        (separated (registered_frame w) K m arrays -> separated (registered_frame w) K' m arrays') /\
+        (separated (registered_frame w) K m arrays v -> separated (registered_frame w) K' m arrays' t) /\
         (** Publication cannot retain a new IR stack region, even through a shadow pointer,
             because a retained native object needs a header and a stack region has none. *)
         (forall b obj, K' b -> object_region b (m_regions m) = Some obj -> r_kind obj = Stack -> K b)
   else forall n g flag, data_cache w n = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
     bytes t x = bytes v x /\ mapped t x = mapped v x.
+(** A direct slot keeps the original object alive even after free.
+    The collector can ignore the free singleton and function objects
+    because the linker keeps their headers in fixed storage. *)
+Definition home_lower w (K : oid -> Prop) m ro v lw cap :=
+  ((native_root m ro lw cap /\ (cap = CNone \/ exists i, cap = object_cap i (ro i) /\ K i)) \/
+  exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
+    r_end obj = addr b /\ cap = object_cap b (ro b) /\ lw <> addr b /\ lw = singleton w /\ singleton_at v lw) \/
+  exists n, cap = Fn n /\ function_lower w n = Some lw /\ function_header v lw.
 
 Section Calls.
 Variable w : world.
@@ -781,7 +814,7 @@ Definition return_data v t := thread_call 0 None v t /\ unchanged "filc_prepare_
   forall i, 0 <= i < count -> i mod 8 = 0 ->
     let slot := packet t (reg64_at v RDI) i in let array := aux_address (bytes v) b in
     word_at t (slot false) = word_at v (a+i) /\
-    word_at t (slot true) = (if array =? 0 then 0 else word_at v (array + (a-b) + i)) /\
+    word_at t (slot true) = (if array =? 0 then 0 else resolved v (word_at v (array + (a-b) + i))) /\
     (array <> 0 -> word_at t (array + (a-b) + i) = word_at v (array + (a-b) + i)) /\
     forall shadow, slot shadow + 8 <= reg64_at v RDI + 16 \/ reg64_at v RDI + 24 <= slot shadow.
 
@@ -906,6 +939,47 @@ Definition allowed_stop name v (why : stop_reason) :=
   | _ => if data_getter w name then why = BeginOverflow \/ why = Exhausted else False
   end.
 
+(** An atomic read takes both words from the box when the tag is odd.
+    Otherwise it pairs the primary address with the direct [[lower]]. *)
+Definition atomic_pair v a array base :=
+  let tag := if array =? 0 then 0 else word_at v (array + (a-base)) in
+  (if tag mod 2 =? 0 then word_at v a else word_at v (tag-1), resolved v tag).
+
+(** Ensuring the shadow array can reach a [[poll|safepoint]]. The caller
+    must publish its roots even when the comparison fails. *)
+Definition atomic_update (rt : Amd64Flow.linkage) (cas : bool) :=
+  let name := if cas then "filc_strong_cas_ptr_with_manual_tracking" else "filc_store_ptr_atomic_outline" in
+  forall c v K m ro arrays b p, checked_input name v -> borrows w c name v ->
+  reg64_at v RDI = tls (call_machine c) -> protected_apart w (call_machine c) K m arrays v ->
+  shadow_rules w (call_machine c) K m arrays v ->
+  history v m -> rooted w K v (word_at v (top v + 8)) m ->
+  heap_on K m ro arrays v -> K b -> addr b = reg64_at v RDX ->
+  let a := reg64_at v RSI in access_res m a (object_cap b (ro b)) 8 Write 8 = Some ok ->
+  (if cas then reg64_at v RCX = 0 /\ accessible S64 (stack v) v = true /\
+    accessible S64 (stack v+8) v = true else True) ->
+  ptr_addr p = (if cas then word_at v (stack v) else reg64_at v RCX) ->
+  home_lower w K m ro v (if cas then word_at v (stack v+8) else reg64_at v R8) (ptr_cap p) ->
+  let old := atomic_pair v a (arrays b) (addr b) in
+  let put := if cas then fst old =? reg64_at v R8 else true in
+  let next := if put then store_atomic m a p else m in
+  let J := fun i => K i \/ (cas = true /\ snd old = addr i /\ aux_at m a = object_cap i (ro i)) in
+  match call_helper rt name v with
+  | None => helper_stop rt name v = Some Exhausted
+  | Some t => thread_call (if cas then 16 else 0) None v t /\ history t next /\
+      (** The helper writes the retained slot, its shadow word and a
+          heap box that it can allocate on demand. [protected_apart]
+          keeps these locations outside the reserved stack. The helper
+          uses its own frame below its entry stack pointer. *)
+      (forall x, limit (call_machine c) - stack_slack <= x ->
+        stack v + (if cas then 16 else 0) <= x < stack (call_machine c) + 8 ->
+        ~ (tls (call_machine c) <= x < tls (call_machine c) + 24) -> bytes t x = bytes v x) /\
+      (cas = true -> reg64_at t RAX = fst old /\ reg64_at t RDX = snd old /\
+        home_lower w J next ro t (snd old) (aux_at m a)) /\
+      exists array, array <> 0 /\ (arrays b <> 0 -> array = arrays b) /\
+        keeps_heap w K (loans name v) v t m ro arrays J next ro
+          (fun d => if oid_eqb d b then array else arrays_of t d)
+  end.
+
 (** We assume progress for the initial setjmp return, the handshake,
     the barrier and the release of the lock (filc_runtime.c, lines 1867,
     2398–2445 and 6850–6857). The model does not prove that the C code
@@ -1007,7 +1081,8 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
     exists why, helper_stop rt name v = Some why;
   stop_ok : forall name v why, checked_input name v -> call_helper rt name v = None ->
     helper_stop rt name v = Some why -> allowed_stop name v why;
-  (** The heap relation rules out the boxed branch because every [[lower]] is even. *)
+  atomic_store_ok : atomic_update rt false;
+  atomic_cas_ok : atomic_update rt true;
   atomic_read_ok : let name := "filc_load_ptr_atomic_with_manual_tracking_outline" in
     forall c v K m ro arrays, valid_call w name v -> borrows w c name v ->
     represents_memory w v m -> heap_on K m ro arrays v ->
@@ -1015,8 +1090,7 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
     K b -> access_res m a (object_cap b (ro b)) 8 Read 8 = Some ok ->
     exists t, call_helper rt name v = Some t /\ mapped t = mapped v /\
       (forall x, ~ (limit (call_machine c) - stack_slack <= x < stack v) -> bytes t x = bytes v x) /\
-      reg64_at t RAX = word_at v a /\
-      reg64_at t RDX = (if arrays b =? 0 then 0 else word_at v (arrays b + (a-addr b)))
+      (reg64_at t RAX, reg64_at t RDX) = atomic_pair v a (arrays b) (addr b)
 }.
 
 Lemma must_return rt (H : honest rt) name v : valid_call w name v -> ~ reporter name ->
@@ -1122,23 +1196,18 @@ Definition site_helpers := [begin_name; end_name; poll_helper;
     uses 16 bytes for outgoing words, 48 for the thunk's copy and
     64 for saved registers and return addresses. At most 32 pointers
     need 480 + 528 + 64 = 1072 bytes. The promotion helper still
-    runs inside the runtime's 32768-byte stack reserve. *)
+    runs inside the runtime's 32768-byte stack reserve. Pointer CAS
+    uses 16 bytes of that slack for its outgoing argument below the
+    checked stack pointer (filc_runtime.c:419,439). *)
 Definition site s name v :=
   (if (String.eqb name begin_name || String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool
-   then limit s - 32 else if String.eqb name "filc_promote_args_to_heap"
+   then limit s - 32 else if String.eqb name "filc_strong_cas_ptr_with_manual_tracking"
+   then limit s - 16 else if String.eqb name "filc_promote_args_to_heap"
    then limit s - 1072 else limit s) <= stack v <= stack s /\ stack v mod 16 = 0 /\
   (reg64_at v RDI = tls s \/ reporter name \/
    In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
   (reporter name \/ partial name \/ In name site_helpers).
 
-(** A direct slot keeps the original object alive even after free.
-    The collector can ignore the free singleton and function objects
-    because the linker keeps their headers in fixed storage. *)
-Definition home_lower w (K : oid -> Prop) m ro v lw cap :=
-  ((native_root m ro lw cap /\ (cap = CNone \/ exists i, cap = object_cap i (ro i) /\ K i)) \/
-  exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
-    r_end obj = addr b /\ cap = object_cap b (ro b) /\ lw <> addr b /\ lw = singleton w /\ singleton_at v lw) \/
-  exists n, cap = Fn n /\ function_lower w n = Some lw /\ function_header v lw.
 
 (** The caller may pass the free singleton in a register or on the
     stack. We read the actual word at the location the ABI assigns.
@@ -1178,7 +1247,7 @@ Definition capture keep slots c K := RegisteredFrame keep slots
 Definition registration D w c K ro := let s := call_machine c in let m := call_memory c in
   (forall x, private D x -> ~ lent c x /\
     forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x) /\
-  numbered_roots D w s /\ separated D K m (arrays_of s) /\ typed D w K m ro s /\
+  numbered_roots D w s /\ separated D K m (arrays_of s) s /\ typed D w K m ro s /\
   forall i, pins D i -> frozen (private D) s (addr i) /\ present K m i.
 
 Lemma empty_registration w c K ro : registration empty_frame w c K ro.
@@ -1518,6 +1587,7 @@ Proof.
        { intro Same. apply Ne. pose proof (proj1 (lookup_id _ _ _ F)) as Id.
          rewrite Same in Id. exact (eq_trans (eq_sym Id) (proj1 (lookup_id _ _ _ G))). }
        destruct Slot, Other; cbn [slot_object r_end]; lia. }
+  8: { intros b a q Keep (obj & Found & _ & NZ & _). exact (False_rect _ (NZ (proj2 (proj2 (Maps b obj Keep Found))))). }
   all: intros b obj Keep Found; destruct (Used b obj Keep Found) as [Slot E];
     destruct (Maps b obj Keep Found) as (_ & RO & Arr).
   - rewrite RO, E. exact (proj1 (arena_slot v m (addr b) Hist Slot)).
@@ -1528,9 +1598,10 @@ Proof.
   - subst obj. intros x Range. cbn [slot_object r_end] in Range. apply (arena_storage _ _ Hist). destruct Slot; lia.
   - rewrite Arr. exact (proj2 (arena_slot v m (addr b) Hist Slot)).
   - intros x [Nonzero _]. contradiction.
-  - intros a [Low _]. rewrite Arr. exact (proj1 (proj2 (arena_bytes _ _ Hist a ltac:(destruct Slot; lia)))).
+  - intros a [Low _]. rewrite Arr. split.
+    + exact (proj1 (proj2 (arena_bytes _ _ Hist a ltac:(destruct Slot; lia)))).
+    + apply (arena_unboxed _ _ Hist). destruct Slot; lia.
   - subst obj. destruct Slot as [->| ->]; reflexivity.
-  - intros a [Low _]. apply (arena_unboxed _ _ Hist). destruct Slot; lia.
 Qed.
 
 Lemma arena_shadows s v m K ro arrays : arena_history v m -> heap_on K m ro arrays v ->
@@ -1547,7 +1618,7 @@ Proof.
   intros [Low [Thread Stack]] Hist Heap x Word b obj Keep Found.
   assert (Zero : forall d r, K d -> object_region d (m_regions m) = Some r -> arrays d = 0).
   { intros d r D F. exact (arena_no_array _ _ _ _ _ _ _ Hist Heap D F). }
-  split; [|intros [NZ _]; exact (NZ (Zero _ _ Keep Found))].
+  split; [|split; [intros [NZ _]|intros a q (r & _ & _ & NZ & _)]; exfalso; exact (NZ (Zero _ _ Keep Found))].
   destruct (arena_retained _ _ _ _ _ Hist Heap _ _ Keep Found) as (Slot & _ & ->). cbn [slot_object r_end]. right.
   destruct Word as [R|Meta|Frame|n g flag Bad|g Bad|u d r a lw Change D F P NZ];
     [unfold reserved,cc,cc_at in R; destruct Slot; lia|pose proof (arena_meta _ Meta); destruct Slot; lia|
@@ -1700,7 +1771,8 @@ Proof.
         unfold cache_effect. destruct (may_publish _ _); [|intros; discriminate].
         intros K m ro arrays Hist Next _ Old Meta Shadows. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|].
         split; [auto|]. split; [exact (arena_shadows _ _ _ _ _ _ Next (Old t eq_refl ltac:(intros x _; split; reflexivity)))|].
-        split; [exact Old|]. split; [|auto]. exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
+        split; [exact Old|]. split; [|split; [intros _ x Bad; contradiction|auto]].
+        exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
   - intros c name v t _ _ _ _ x Bad. contradiction.
   - intros name v Input Ordinary Failed. destruct (checked_valid _ _ _ Input) as [E|[E|[E|Report]]]; try contradiction;
       subst name; [discriminate|exists Exhausted; reflexivity|exists Exhausted; reflexivity].
@@ -1709,6 +1781,10 @@ Proof.
     + subst name. injection Stop as Eq. now left.
     + subst name. injection Stop as Eq. now left.
     + unfold reporter in Report. repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
+  - unfold atomic_update. intros c v K m ro arrays b p Input. destruct (checked_valid _ _ _ Input) as [Bad|[Bad|[Bad|Report]]]; try discriminate.
+    repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
+  - unfold atomic_update. intros c v K m ro arrays b p Input. destruct (checked_valid _ _ _ Input) as [Bad|[Bad|[Bad|Report]]]; try discriminate.
+    repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
   - intros name c v K m ro arrays [Bad|[Bad|[Bad|Report]]]; try discriminate.
     repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
 Qed.
@@ -2016,6 +2092,7 @@ Proof.
       * split; [repeat split|]. constructor.
         2: { intros b r d other _ _ F G Ne. cbn [memory m_regions object_region obj r_id] in F,G.
              destruct (oid_eqb (global_id 64) b) eqn:B, (oid_eqb (global_id 64) d) eqn:D; try discriminate. apply oid_eqb_eq in B,D. congruence. }
+        8: { intros b a q _ (r & _ & _ & NZ & _). exfalso. apply NZ. reflexivity. }
         all: intros b r _ Found; cbn [memory m_regions object_region obj r_id] in Found;
           destruct (oid_eqb (global_id 64) b) eqn:B; [|discriminate]; apply oid_eqb_eq in B; subst b; injection Found as E; subst r.
         -- constructor; vm_compute; easy.
@@ -2027,8 +2104,7 @@ Proof.
         -- reflexivity.
         -- split; reflexivity.
         -- intros x [Bad _]. contradiction.
-        -- reflexivity.
-        -- reflexivity.
+        -- intros; split; reflexivity.
         -- reflexivity.
 Qed.
 

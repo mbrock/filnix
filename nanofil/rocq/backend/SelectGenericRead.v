@@ -37,7 +37,7 @@ Proof.
   eapply decoded_move with (i:=ILoad S64 (mkAddress RBX (offset shadow i)) (snd r)); [auto| | |].
   - destruct Lane as [<-|[<-|[<-|[<-|[<-|[]]]]]]; lazy -[fits_signed offset]; now rewrite Fits.
   - intros x n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
-    rewrite Addr in Touch. injection Touch as <- <- <-. do 5 right. split; [reflexivity|].
+    rewrite Addr in Touch. injection Touch as <- <- <-. do 6 right. split; [reflexivity|].
     exists i. split; [exact Index|]. unfold p,s,offset. destruct shadow; [right|left]; ring.
   - intro h. cbn [Amd64Step.step]. rewrite Addr,Map,<- Word.
     assert (Read : read_at S64 (bytes u) p = read_at S64 (bytes v) p).

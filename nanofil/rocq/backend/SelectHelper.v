@@ -68,7 +68,8 @@ Proof.
   destruct (call_loan_by _ _ _ a mode _ _ _ _ H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
   assert (Input : checked_input w name v) by (unfold checked_input; now rewrite (proj2 (String.eqb_neq _ _) Other)).
   refine (borrowed_line_by w md a mode ge lo cut rep c l pc v name (runtime_here mode pc name v Here External Runtime) Ready H Reach Here External Ordinary _ Input Loan).
-  destruct Site as [Range _]. destruct (_ || _)%bool in Range; [lia|]. destruct (String.eqb _ _) in Range; lia.
+  destruct Site as [Range _]. destruct (_ || _)%bool in Range; [lia|].
+  destruct (String.eqb _ _) in Range; [lia|]. destruct (String.eqb _ _) in Range; lia.
 Qed.
 
 (** ## The first visit to a global

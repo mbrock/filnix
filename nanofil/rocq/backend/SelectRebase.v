@@ -89,7 +89,7 @@ Definition runtime := mkLinkage (sample_symbol origins) (fun _ _ => None) (fun _
 Example accepted : honest model runtime.
 Proof.
   constructor; try reflexivity; try (unfold contract; intros; contradiction);
-    try (try unfold contract; intros; match goal with H : checked_input _ _ _ |- _ => apply checked_valid in H; contradiction end).
+    try (try unfold contract; try unfold atomic_update; intros; match goal with H : checked_input _ _ _ |- _ => apply checked_valid in H; contradiction end).
   - intros n g flag Bad. discriminate.
   - intros n which o info [E|[E|[E|[]]]]; [discriminate| |]; inversion E; subst; split; reflexivity.
   - intros n b Bad. discriminate.

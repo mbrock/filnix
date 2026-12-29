@@ -26,7 +26,14 @@ Proof.
   - intros b obj B O. unfold arrays_of. rewrite (proj2 (array_on _ _ _ _ _ Before b obj B O)).
     exact (shadows_on _ _ _ _ _ After b obj B O).
   - exact (ends_aligned _ _ _ _ _ After).
-  - exact (unboxed_on _ _ _ _ _ After).
+  - assert (Box : forall b p q, K b -> box_at m (arrays_of v) t b p q -> box_at m a t b p q).
+    { intros b p q B (obj & O & Rest). exists obj. split; [exact O|].
+      unfold arrays_of in Rest. now rewrite (proj2 (array_on _ _ _ _ _ Before b obj B O)) in Rest. }
+    intros b p q B At. destruct (boxes_on _ _ _ _ _ After b p q B (Box _ _ _ B At)) as [Space Unique].
+    split.
+    + intros d obj x D O X. unfold in_array,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ Before d obj D O)).
+      exact (Space d obj x D O X).
+    + intros d y r D R. exact (Unique d y r D (Box _ _ _ D R)).
 Qed.
 
 Section Call.
@@ -83,7 +90,7 @@ Lemma cross_apart : protected_apart w s K m (arrays_of s) s.
 Proof.
   intros x P b obj B O. pose proof (subprotected K x (fun _ H => H) P) as Old.
   assert (Eq : arrays_of s b = a b) by exact (proj2 (array_on _ _ _ _ _ before _ _ B O)).
-  unfold in_array. rewrite Eq. destruct Entry as (_ & _ & _ & _ & _ & _ & _ & _ & State & _).
+  unfold in_array,box_at. rewrite Eq. destruct Entry as (_ & _ & _ & _ & _ & _ & _ & _ & State & _).
   exact (apart _ _ _ _ _ _ _ State x Old b obj B O).
 Qed.
 

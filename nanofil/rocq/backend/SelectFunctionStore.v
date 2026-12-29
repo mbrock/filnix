@@ -96,8 +96,17 @@ Lemma stored_heap v : mapped v = (fun _ => true) ->
   (forall x, 48 <= x < 72 \/ 96 <= x < 104 -> bytes v x = write_at S64 (write_at S64 image 96 4096) 64 123 x) ->
   function_header v 4096 -> heap_on retained after writable arrays v.
 Proof.
-  intros Map Bytes Header. constructor.
+  intros Map Bytes Header.
+  assert (Tag : read_at S64 (bytes v) 96 = 4096).
+  { rewrite (read_at_agree S64 _ (write_at S64 (write_at S64 image 96 4096) 64 123) 96); [reflexivity|].
+    intros i I. apply Bytes. change (0 <= i < 8) in I. lia. }
+  constructor.
   2: { intros b r d other -> -> _ _ Ne. contradiction. }
+  8: { intros b a q -> (r & Found & [Lo [Hi _]] & _ & Align & Word).
+       change (Some obj = Some r) in Found. injection Found as <-.
+       change (a+8 <= 72) in Hi. change (64 <= a) in Lo. assert (a = 64) by lia. subst a.
+       change (read_at S64 (bytes v) 96 = q+1) in Word. rewrite Tag in Word.
+       assert (q = 4095) by lia. subst q. discriminate. }
   all: intros b r -> Found; change (Some obj = Some r) in Found; injection Found as <-.
   - assert (Read : forall z a, 48 <= a -> a + Z.of_nat (size_bytes z) <= 72 ->
         read_at z (bytes v) a = read_at z (write_at S64 (write_at S64 image 96 4096) 64 123) a).
@@ -116,11 +125,9 @@ Proof.
   - intros a [Lo [Hi _]]. change (a+8 <= 72) in Hi. change (64 <= a) in Lo. assert (a = 64) by lia. subst a.
     unfold shadow_on. change (arrays (Oid 64 O)) with 96. change (96 =? 0) with false. cbv [Values.addr]. cbn beta iota zeta.
     split; [lia|]. split; [vm_compute; easy|]. split; [unfold accessible; rewrite Map; reflexivity|].
-    rewrite (read_at_agree S64 _ (write_at S64 (write_at S64 image 96 4096) 64 123) (96+(64-64))).
-    + split; [reflexivity|]. right. exists target. now split.
-    + intros i I. apply Bytes. change (0 <= i < 8) in I. lia.
+    change (96+(64-64)) with 96. rewrite Tag. split; [reflexivity|].
+    split; [reflexivity|]. right. exists target. now split.
   - reflexivity.
-  - intros a _. cbn [after store_aux before store_bytes atomic_address]. now destruct (a =? 64).
 Qed.
 
 Lemma reached n pc : option_map fst (run n 5 start) = Some pc ->

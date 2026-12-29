@@ -1127,6 +1127,11 @@ SelectFootprint.v
 SelectLocalSpace.v
 SelectRuntime.v
 Recycle.v
+BoxWitness.v
+BoxCalls.v
+BoxUpdates.v
+BoxHonest.v
+BoxReadback.v
 SelectLocalReserve.v
 SelectRebind.v
 SelectPublication.v

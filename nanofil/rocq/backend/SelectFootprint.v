@@ -56,14 +56,30 @@ Definition lower_on (K : oid -> Prop) m ro v lw c :=
     ((lw = addr b /\ header_at (set_reg S64 RCX lw v) (addr b) obj (ro b)) \/ (lw <> addr b /\ singleton_at v lw))) \/
   exists n, c = Fn n /\ function_header v lw.
 
-(** Like [shadow_word], this relation assumes even lowers. Tagged
-    atomic boxes need a separate representation for the box and its pair. *)
+(** An odd shadow word points one byte past the start of a box.
+    Its second word holds the [[lower]] that an ordinary load needs. *)
+Definition resolved v tag := if tag mod 2 =? 0 then tag else read_at S64 (bytes v) (tag-1+8).
+
+(** The box holds the atomic address even when a scalar store has
+    overwritten the primary bytes. Direct entries have no saved address. *)
+Definition pair_entry m a v tag :=
+  if tag mod 2 =? 0 then atomic_address m a = None
+  else let q := tag-1 in 0 < q /\ q mod 16 = 0 /\ q+16 <= size_modulus S64 /\
+    accessible S64 q v = true /\ accessible S64 (q+8) v = true /\
+    atomic_address m a = Some (read_at S64 (bytes v) q).
+
+(** A retained object claims a box only through the tag at a valid
+    pointer position in its current shadow array. *)
+Definition box_at m (arrays : oid -> Z) v b a q := exists obj,
+  object_region b (m_regions m) = Some obj /\ pointer_position (addr b) obj a /\ arrays b <> 0 /\
+  q mod 16 = 0 /\ read_at S64 (bytes v) (arrays b + (a-addr b)) = q+1.
+
 Definition shadow_on K m ro v array base a :=
-  if array =? 0 then aux_at m a = CNone
+  if array =? 0 then aux_at m a = CNone /\ atomic_address m a = None
   else let slot := array + (a - base) in
-       let lw := read_at S64 (bytes v) slot in
+       let tag := read_at S64 (bytes v) slot in let lw := resolved v tag in
        0 <= slot /\ slot + 8 <= size_modulus S64 /\ accessible S64 slot v = true /\
-       lw mod 2 = 0 /\ lower_on K m ro v lw (aux_at m a).
+       pair_entry m a v tag /\ lw mod 2 = 0 /\ lower_on K m ro v lw (aux_at m a).
 
 (** Only retained objects claim machine storage. The IR region table
     still supplies the lifetime of a capability whose lower changed. *)
@@ -92,11 +108,51 @@ Record heap_on (K : oid -> Prop) m ro arrays v : Prop := {
       object, including globals that another file publishes. *)
   ends_aligned : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> r_end obj mod 8 = 0;
-  (** The machine relation represents only untagged shadow entries. At
-      these positions an atomic read takes its address from primary bytes. *)
-  unboxed_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    forall a, pointer_position (addr b) obj a -> atomic_address m a = None
+  (** A store to a payload or shadow array cannot change a box. Two
+      pointer positions cannot share even part of the same box. *)
+  boxes_on : forall b a q, K b -> box_at m arrays v b a q ->
+    (forall d obj x, K d -> object_region d (m_regions m) = Some obj -> q <= x < q+16 ->
+      (x < addr d-16 \/ Z.max (addr d) (r_end obj) <= x) /\ ~ in_array arrays d obj x) /\
+    forall d y r, K d -> box_at m arrays v d y r ->
+      (d = b /\ y = a) \/ r+16 <= q \/ q+16 <= r
 }.
+
+(** A private write must preserve both the tag and the words to
+    which it points. We check only the boxes that this object owns. *)
+Definition shadow_bytes m arrays v b obj x := in_array arrays b obj x \/
+  exists a q, box_at m arrays v b a q /\ q <= x < q+16.
+
+Lemma same_tag arrays v t b obj a : pointer_position (addr b) obj a -> arrays b <> 0 ->
+  (forall x, in_array arrays b obj x -> bytes t x = bytes v x) ->
+  read_at S64 (bytes t) (arrays b + (a-addr b)) = read_at S64 (bytes v) (arrays b + (a-addr b)).
+Proof.
+  intros Pos NZ Same. apply read_at_agree. intros i Bound. change (0 <= i < 8) in Bound.
+  apply Same. unfold pointer_position in Pos. split; [assumption|lia].
+Qed.
+
+Lemma same_box m m' arrays v t b a q : m_regions m' = m_regions m ->
+  (forall obj, object_region b (m_regions m) = Some obj ->
+    forall x, in_array arrays b obj x -> bytes t x = bytes v x) ->
+  box_at m' arrays t b a q -> box_at m arrays v b a q.
+Proof.
+  intros Regions Same (obj & F & P & NZ & Align & Read). rewrite Regions in F.
+  exists obj. rewrite (same_tag _ _ _ _ _ _ P NZ (Same _ F)) in Read. auto.
+Qed.
+
+Lemma same_lower K m ro arrays v t b obj a : heap_on K m ro arrays v -> K b ->
+  object_region b (m_regions m) = Some obj -> pointer_position (addr b) obj a -> arrays b <> 0 ->
+  (forall x, shadow_bytes m arrays v b obj x -> bytes t x = bytes v x) ->
+  resolved t (read_at S64 (bytes t) (arrays b + (a-addr b))) =
+  resolved v (read_at S64 (bytes v) (arrays b + (a-addr b))).
+Proof.
+  intros H B F P NZ Same. rewrite (same_tag arrays v t b obj a P NZ (fun x A => Same x (or_introl A))).
+  pose proof (shadows_on _ _ _ _ _ H b obj B F a P) as S. unfold shadow_on in S.
+  rewrite (proj2 (Z.eqb_neq _ _) NZ) in S. destruct S as (_ & _ & _ & Pair & _).
+  unfold pair_entry in Pair. unfold resolved. destruct (_ =? 0); [reflexivity|].
+  destruct Pair as (_ & Align & _). apply read_at_agree. intros i I. change (0 <= i < 8) in I.
+  apply Same. right. exists a,(read_at S64 (bytes v) (arrays b + (a-addr b))-1).
+  split; [exists obj; repeat split; try tauto; unfold pointer_position in *; lia|lia].
+Qed.
 
 (** The old relation suffices on the full footprint. The converse
     needs exact shadow words because [heap] does not admit redirection. *)
@@ -110,11 +166,17 @@ Proof.
   - intros b obj _. apply Array.
   - intros b obj _ Found x Inside d other _. exact (Space b obj Found x Inside d other).
   - intros b obj _ Found a Pos. specialize (Shadow b obj Found a Pos).
-    unfold shadow_on, shadow_word in *. destruct (arrays b =? 0); [exact Shadow|].
+    specialize (Plain b obj Found a Pos).
+    unfold shadow_on, shadow_word in *. destruct (arrays b =? 0); [auto|].
     destruct Shadow as (Lo & Hi & Mapped & Even & Root).
+    cbn zeta in *. unfold pair_entry,resolved. rewrite (proj2 (Z.eqb_eq _ _) Even).
     repeat split; try assumption. left; left. split; [exact Root|]. destruct Root; [now left|right; eauto].
   - intros b obj _. apply Aligned.
-  - intros b obj _. apply Plain.
+  - intros b a q _ (obj & F & P & NZ & Align & Read).
+    specialize (Shadow b obj F a P). unfold shadow_word in Shadow.
+    rewrite (proj2 (Z.eqb_neq _ _) NZ), Read in Shadow.
+    destruct Shadow as (_ & _ & _ & Even & _).
+    pose proof (Z.div_mod q 16 ltac:(lia)). pose proof (Z.div_mod (q+1) 2 ltac:(lia)). lia.
 Qed.
 
 Lemma native_word K m ro arrays v b obj a : heap_on K m ro arrays v -> K b ->

@@ -128,7 +128,7 @@ Definition entered F w c :=
   limit s = limit base /\ tls s = tls base /\ stack s <= stack base /\
   retained w base m s (kept F) (readonly F) (arrays F) /\ lock_state w (bytes s) (tls s) = released /\
   linked_prefix s (top_link base base) (top_link base s) (links F) /\
-  typed (saved F) w (kept F) m (readonly F) s /\ separated (saved F) (kept F) m (arrays F) /\
+  typed (saved F) w (kept F) m (readonly F) s /\ separated (saved F) (kept F) m (arrays F) s /\
   LocatedMemory.canonical_memory m /\ Runtime.objects_fit (m_regions m) /\ Runtime.freed_empty (m_regions m) /\
   Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params (call_function c)) (call_arguments c) /\
   packet_at F w c.

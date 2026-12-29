@@ -82,6 +82,10 @@ Lemma heap ro arr v : heap_on K m ro arr v -> heap_on K t ro arr v.
 Proof.
   intros [Header Separate Data Map Array Space Shadow Aligned Plain]. constructor.
   2: { intros b obj d other B D. rewrite !Keep by assumption. now apply Separate. }
+  8: { intros b a q B. unfold box_at. setoid_rewrite (Keep b B). intro Box.
+       destruct (Plain b a q B Box) as [Outside Unique]. split.
+       - intros d obj x D. rewrite Keep by assumption. apply Outside; assumption.
+       - intros d y r D. setoid_rewrite (Keep d D). apply Unique; assumption. }
   all: intros b obj B At; rewrite Keep in At by assumption.
   - now apply Header.
   - rewrite (payload _ _ _ Gone). now apply Data.
@@ -89,10 +93,10 @@ Proof.
   - exact (Array _ _ B At).
   - intros x X d other D. rewrite Keep by assumption. exact (Space _ _ B At x X _ _ D).
   - intros p P. specialize (Shadow _ _ B At p P). unfold shadow_on,aux_at in *. rewrite (aux _ _ _ Gone).
-    destruct (arr b =? 0); [exact Shadow|]. destruct Shadow as (L & U & A & E & Root).
-    split; [exact L|]. split; [exact U|]. split; [exact A|]. split; [exact E|now apply lower].
+    unfold pair_entry. rewrite (atomic _ _ _ Gone). destruct (arr b =? 0); [exact Shadow|].
+    destruct Shadow as (L & U & A & Pair & E & Root).
+    split; [exact L|]. split; [exact U|]. split; [exact A|]. split; [exact Pair|]. split; [exact E|now apply lower].
   - exact (Aligned _ _ B At).
-  - rewrite (atomic _ _ _ Gone). exact (Plain _ _ B At).
 Qed.
 
 Lemma earlier arr v lw cap : shadow_ref K t arr v lw cap -> shadow_ref K m arr v lw cap.
@@ -108,7 +112,7 @@ Proof.
   - intros n g flag Row. destruct (Cache _ _ _ Row) as (A & B & Hit). split; [exact A|]. split; [exact B|].
     intros X Y. destruct (Hit X Y) as (Addr & Low & H & Flag & Rest). split; [exact Addr|]. split; [exact Low|].
     split; [exact H|]. split; [exact Flag|]. setoid_rewrite (Keep _ H). exact Rest.
-  - intros x X b obj B O. rewrite Keep in O by assumption. refine (Apart x _ b obj B O).
+  - intros x X b obj B O. rewrite Keep in O by assumption. unfold box_at. setoid_rewrite (Keep b B). refine (Apart x _ b obj B O).
     destruct X as [R|M|F|id g flag Data Range|g Pending Range|u d r a lw Change D Found Pos NZ Read Out Range];
       [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|]; eauto.
     rewrite Keep in Found by assumption. eapply protect_shadow with (u:=u) (b:=d) (obj:=r) (a:=a) (lw:=lw); try eassumption.
@@ -127,7 +131,7 @@ Lemma held_after D w c v ro arr : holds D w c m v K ro arr -> holds D w c t v K 
 Proof.
   intros [Same Slots Sep Links Pins]. constructor; try assumption.
   - intros p cap At. apply home. now apply Slots.
-  - intros x X b obj B O. rewrite Keep in O by assumption. exact (Sep x X b obj B O).
+  - intros x X b obj B O. rewrite Keep in O by assumption. unfold box_at. setoid_rewrite (Keep b B). exact (Sep x X b obj B O).
   - intros i Pin. destruct (Pins i Pin) as [I [r F]]. split; [exact I|]. exists r. now rewrite Keep.
 Qed.
 

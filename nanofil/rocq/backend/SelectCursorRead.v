@@ -66,7 +66,10 @@ Lemma pointer_slot c x next t : va_arg_res P p m = Some (RVal x,next) ->
     ((arrays base = 0 /\ lw = 0 /\ aux_at next a = CNone) \/
      let slot := arrays base + (a-addr base) in
      arrays base <> 0 /\ 0 < slot < size_modulus S64 /\ accessible S64 slot t = true /\
-     lw = read_at S64 (bytes t) slot /\ lw mod 2 = 0 /\
+     let tag := read_at S64 (bytes t) slot in
+     lw = resolved t tag /\ entry_lower t tag lw /\
+     ((tag mod 2 =? 0) = false -> forall u, bytes u = bytes t -> mapped u = mapped t ->
+        FileCall.owned c next u (tag-1+8) 8 Read) /\
      forall u, bytes u = bytes t -> mapped u = mapped t -> FileCall.owned c next u slot 8 Read).
 Proof.
   intros Get Private.
@@ -82,13 +85,15 @@ Proof.
   destruct (retained_shadow _ _ _ _ _ _ _ _ _ _ After Root Lower (Z.le_refl _) Pass) as (lw & Ref & LowerWord & Slot).
   exists lw. split; [now rewrite Data|]. split; [exact Map|]. split; [exact LowerWord|].
   unfold shadow_at in Ref. rewrite Array in Ref. cbn zeta in Ref.
-  destruct Slot as [Zero|(NZ & Eq & Even)].
+  destruct Slot as [Zero|[NZ Eq]].
   - left. rewrite Zero in Ref. split; [exact Zero|]. split; [exact (proj2 Ref)|].
     pose proof (shadows_on _ _ _ _ _ After _ _ Kept Found a (conj Lo (conj Hi (access_aligned _ _ _ _ _ _ Pass)))) as Empty.
-    unfold shadow_on in Empty. now rewrite Zero in Empty.
-  - right. rewrite (proj2 (Z.eqb_neq _ _) NZ) in Ref. destruct Ref as (_ & Range & Access & _).
+    unfold shadow_on in Empty. rewrite Zero in Empty. exact (proj1 Empty).
+  - right. rewrite (proj2 (Z.eqb_neq _ _) NZ) in Ref. destruct Ref as (_ & Range & Access & Entry).
     assert (Positive : 0 <= arrays base) by (rewrite <- Array; unfold aux_address; apply Z.mod_pos_bound; lia).
-    split; [exact NZ|]. split; [lia|]. split; [exact Access|]. split; [exact Eq|]. split; [exact Even|].
+    split; [exact NZ|]. split; [lia|]. split; [exact Access|]. split; [exact Eq|]. split; [exact Entry|]. split.
+    { exact (box_owned c _ _ _ _ t base obj a Private Kept Found
+        (conj Lo (conj Hi (access_aligned _ _ _ _ _ _ Pass))) NZ). }
     intros u Bytes Pages. do 4 right. left. exists base,obj. split; [exact Found|]. split.
     + exists K,ro,arrays. split; [apply (Private u Pages)|exact Kept].
       intros y Away. split; [now rewrite Bytes|now rewrite Pages].

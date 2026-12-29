@@ -74,7 +74,7 @@ Proof.
   eapply decoded_move with (i:=ILoad S64 (mkAddress RSI (offset shadow 0)) RAX);
     [auto|destruct shadow; reflexivity| |].
   - intros x n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
-    rewrite Addr in Touch. injection Touch as <- <- <-. do 5 right. split; [reflexivity|].
+    rewrite Addr in Touch. injection Touch as <- <- <-. do 6 right. split; [reflexivity|].
     exists 0. split; [lia|]. unfold p,s,offset. destruct shadow; [right|left]; ring.
   - intro h. cbn [Amd64Step.step]. now rewrite Addr,Map.
 Qed.

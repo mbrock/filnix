@@ -61,28 +61,41 @@ Proof.
     ltac:(intros y _; split; reflexivity) B F P Array (eq_sym Read) Out ltac:(lia)) d r D R). lia.
 Qed.
 
-Lemma clear_apart : protected_apart w s K m arrays v -> protected_apart w s K next arrays t.
+Lemma clear_apart : protected_apart w s K m arrays v -> heap_on K next ro arrays t -> protected_apart w s K next arrays t.
 Proof.
-  intros Apart x Word d other D F.
+  intros Apart After x Word d other D F.
+  pose proof (box_before _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store tag (proj1 source_word) (proj2 source_word)) as Old.
+  assert (Prior : protected_word w s K m arrays v x ->
+    (x < Values.addr d-16 \/ Z.max (Values.addr d) (r_end other) <= x) /\ ~ in_array arrays d other x /\
+    forall p q, box_at next arrays t d p q -> x < q \/ q+16 <= x).
+  { intro W. destruct (Apart x W d other D F) as (H & A & Q). split; [exact H|]. split; [exact A|].
+    intros p q Box. exact (Q p q (Old d p q D Box)). }
   destruct Word as [R|M|Frame|n g flag Entry Range|g Pending Range|u b r p lw Change B R P Array Read Out Range].
-  - apply Apart; [now apply protect_reserved|exact D|exact F].
-  - apply Apart; [now apply protect_metadata|exact D|exact F].
-  - apply Apart; [now apply protect_frame|exact D|exact F].
-  - apply Apart; [eapply protect_data; eassumption|exact D|exact F].
-  - rewrite Lock in Pending. apply Apart; [eapply protect_pending; eassumption|exact D|exact F].
-  - assert (Same : read_at S64 (bytes u) (arrays b + (p-Values.addr b)) = read_at S64 (bytes t) (arrays b + (p-Values.addr b))).
-    { apply read_at_agree. intros i I. change (0 <= i < 8) in I. eapply proj1. apply Change.
-      intro Private. assert (Reserved : reserved s (arrays b + (p-Values.addr b) + i)) by (unfold reserved,cc,cc_at in *; lia).
-      apply (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ Reserved) b r B R)).
-      unfold pointer_position in P. split; [exact Array|lia]. }
-    rewrite Same,(shadow_written _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store b r p B R P Array) in Read.
-    destruct (p =? a) eqn:Equal.
-    + rewrite (proj1 source_word) in Read. subst lw. destruct source_kind as [Zero|[(i & r2 & E & D2 & R2)|Meta]]; [|exfalso; apply Out; exists i,r2; auto|].
-      2: { apply Apart; [apply protect_metadata; now apply Meta|exact D|exact F]. }
+  - apply Prior. now apply protect_reserved.
+  - apply Prior. now apply protect_metadata.
+  - apply Prior. now apply protect_frame.
+  - apply Prior. eapply protect_data; eassumption.
+  - rewrite Lock in Pending. apply Prior. eapply protect_pending; eassumption.
+  - assert (Same : forall y, shadow_bytes next arrays t b r y -> bytes u y = bytes t y).
+    { intros y In. apply Change. intro Private. assert (Reserved : reserved s y) by (unfold reserved,cc,cc_at in *; lia).
+      destruct (Apart _ (protect_reserved _ _ _ _ _ _ _ Reserved) b r B R) as (_ & A & Q).
+      destruct In as [I|(i & q & Box & Bounds)]; [contradiction|specialize (Q i q (Old _ _ _ B Box)); lia]. }
+    rewrite (same_lower _ _ _ _ _ _ _ _ _ After B R P Array Same),
+      (resolved_written _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store b r p (proj1 source_word) (proj2 source_word) B R P Array) in Read.
+    destruct (p =? a) eqn:Equal in Read.
+    + subst lw. destruct source_kind as [Zero|[(i & r2 & E & D2 & R2)|Meta]]; [|exfalso; apply Out; exists i,r2; auto|].
+      2: { apply Prior,protect_metadata. now apply Meta. }
       pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap d other D F)).
-      split; [lia|]. intros [_ Bounds]. rewrite <- (proj2 (array_on _ _ _ _ _ Heap _ _ D F)) in Bounds.
+      split; [lia|]. split.
+      2: { intros y q (o & O & Y & N & Align & Tag).
+           pose proof (shadows_on _ _ _ _ _ After d o D O y Y) as S. unfold shadow_on in S.
+           rewrite (proj2 (Z.eqb_neq _ _) N) in S. destruct S as (_ & _ & _ & Pair & _).
+           unfold pair_entry in Pair. rewrite Tag in Pair. destruct (_ =? 0) eqn:E in Pair.
+           - apply Z.eqb_eq in E. pose proof (Z.div_mod q 16 ltac:(lia)). pose proof (Z.div_mod (q+1) 2 ltac:(lia)). lia.
+           - destruct Pair as (Positive & _). lia. }
+      intros [_ Bounds]. rewrite <- (proj2 (array_on _ _ _ _ _ Heap _ _ D F)) in Bounds.
       unfold aux_address in Bounds. pose proof (Z.mod_pos_bound (read_at S64 (bytes v) (Values.addr d-8)) (2^48) ltac:(lia)). lia.
-    + apply Apart; try assumption. eapply protect_shadow with (u:=v) (b:=b) (obj:=r) (a:=p) (lw:=lw); try assumption.
+    + apply Prior. eapply protect_shadow with (u:=v) (b:=b) (obj:=r) (a:=p) (lw:=lw); try assumption.
       intros y _. split; reflexivity.
 Qed.
 
@@ -92,9 +105,9 @@ Proof.
   assert (Old : forall lw cap, shadow_ref K next arrays t lw cap ->
     (lw = src /\ cap = tag) \/ shadow_ref K m arrays v lw cap).
   { intros lw cap (b & r & p & B & R & P & Array & Read & Cap).
-    rewrite (shadow_written _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store b r p B R P Array) in Read.
-    unfold next,aux_at in Cap. cbn [store_aux store_bytes m_aux] in Cap. destruct (p =? a).
-    - rewrite (proj1 source_word) in Read. left. split; symmetry; assumption.
+    rewrite (resolved_written _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store b r p (proj1 source_word) (proj2 source_word) B R P Array) in Read.
+    unfold next,aux_at in Cap. cbn [store_aux store_bytes m_aux] in Cap. destruct (p =? a) in Read,Cap.
+    - left. split; symmetry; assumption.
     - right. exists b,r,p. auto 8. }
   assert (Fixed : forall x J, protected_word w s (fun _ => False) next arrays t x -> protected_word w s J m arrays v x).
   { intros x J Word.
@@ -152,7 +165,7 @@ Proof.
       destruct source_kind as [Zero|[(i & r & -> & D & R)|Meta]].
       * destruct Before as (b' & r & p & B & R & P & Array & Read & Cap).
         pose proof (shadows_on _ _ _ _ _ Heap _ _ B R p P) as Shadow. unfold shadow_on in Shadow.
-        destruct (Z.eqb_spec (arrays b') 0); [contradiction|]. destruct Shadow as (_ & _ & _ & _ & Root).
+        destruct (Z.eqb_spec (arrays b') 0); [contradiction|]. destruct Shadow as (_ & _ & _ & _ & _ & Root).
         rewrite Read,Cap in Root. destruct (lower_range_on _ _ _ _ _ _ _ Heap Root) as [[_ Bad]|[Range _]]; [destruct flag; discriminate|lia].
       * pose proof (shadow_distance _ _ _ _ Safe D R Before (not_eq_sym Diff)). lia.
       * destruct (Z_le_gt_dec (Values.addr b) (src-16)); [now left|]. right. destruct (Z_le_gt_dec src (Values.addr b-16)); [assumption|].
@@ -182,7 +195,7 @@ Proof.
     fold slot. fold (inside a x) (inside slot x).
     destruct (inside a x || inside slot x) eqn:In.
     + assert (Out : ~ reserved s x).
-      { intro R. destruct (Apart _ (protect_reserved _ _ _ _ _ _ _ R) _ _ Keep Found) as [Away Outside].
+      { intro R. destruct (Apart _ (protect_reserved _ _ _ _ _ _ _ R) _ _ Keep Found) as (Away & Outside & _).
         unfold inside in In. rewrite orb_true_iff,!andb_true_iff,!Z.leb_le,!Z.ltb_lt in In.
         destruct In; [unfold pointer_position in Pos; lia|]. apply Outside. unfold slot in *. split; [exact NZ|].
         unfold pointer_position in Pos. lia. }
@@ -191,9 +204,9 @@ Proof.
   - refine (proj1 (home_evidence w K m ro last src tag _)).
     eapply home_change; [exact Source|reflexivity|auto|auto|]. intros x X.
     specialize (Meta x X). unfold reserved in Meta. rewrite M,Map. split; [|reflexivity].
-    rewrite (proj1 (Change x ltac:(unfold cc,cc_at in *; lia))). destruct (Apart _ (protect_metadata _ _ _ _ _ _ _ X) _ _ Keep Found) as [Away Outside].
+    rewrite (proj1 (Change x ltac:(unfold cc,cc_at in *; lia))). destruct (Apart _ (protect_metadata _ _ _ _ _ _ _ X) _ _ Keep Found) as (Away & Outside & _).
     apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Outside].
   - intros b r B R p P Array lw x Range.
-    exact (shadow_apart _ _ _ _ _ _ _ _ _ _ _ lw _ _ _ Apart Heap Old B R P Array eq_refl Range Keep Found).
+    pose proof (shadow_apart _ _ _ _ _ _ _ _ _ _ _ lw _ _ _ Apart Heap Old B R P Array eq_refl Range Keep Found). tauto.
 Qed.
 End Clear.

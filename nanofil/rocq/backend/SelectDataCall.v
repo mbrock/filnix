@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
   Amd64AuditEffect Amd64File Amd64Checks Located Gimso SelectRep SelectReturn SelectInv
   SelectRuntime SelectRetained SelectFile SelectRouting SelectPoll SelectHelper SelectDataFrame
-  SelectDataExit SelectDataPacket.
+  SelectDataExit SelectDataPacket SelectFootprint SelectShadowKeep SelectMapKeep.
 From Backend Require SelectExternal.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -100,9 +100,28 @@ Proof.
         rewrite Interior by lia. refine (finish a mode ge lo cut rep w md c l rc K ro arr u dst xs (proj1 Outside) New Sig Final _ (Report u xs New) End _).
         2: { intros; apply Interior; lia. }
         intros z M Same Flag D. unfold u in D. rewrite get_set_reg_same in D by easy. rewrite wrap_small in D by apply get_reg_range.
-        pose proof (heap _ _ _ _ _ _ _ _ _ After) as Kept.
+        pose proof (return_ok _ _ H v t Input Call) as Effect.
         refine (copied w s K m ro arr v t z b obj x (retained_heap _ _ _ _ _ _ _ _ Held) _
-          (protected_at _ _ _ _ _ _ _ _ Kept) Member Found LiveObj Fit Range Al X B Thread (return_ok _ _ H v t Input Call) Flag D Same).
-        apply (objects_at _ _ _ _ _ _ _ _ Kept); [exact M|]. intros p Away. split; [apply Same; unfold s; lia|exact (f_equal (fun f => f p) M)].
+          Member Found LiveObj Fit Range Al X B Thread Effect Flag D Same).
+        assert (Change : private_change s t z).
+        { intros p Away. split; [apply Same; unfold s in *; lia|exact (f_equal (fun f => f p) M)]. }
+        assert (Meta : metadata_kept w v z).
+        { eapply keep_metadata; [exact (proj1 (proj2 (proj2 (proj2 (proj2 Storage)))))|].
+          exact (private_metadata _ _ _ _ _ Ready Change). }
+        pose proof (shadows_at _ _ _ _ _ _ _ _ Held) as Rules.
+        intros lw cap Edge [[Root|(i & r & F & Dead & Last & Cap & Case)]|(n & Cap & Header)].
+        -- left. now left.
+        -- left. right. exists i,r. split; [exact F|]. split; [exact Dead|]. split; [exact Last|]. split; [exact Cap|].
+           rewrite Cap in Edge. destruct Case as [[-> Header]|[Ne Single]].
+           ++ left. split; [reflexivity|].
+              pose proof (grown_heap w s K m ro arr v i r (objects_at _ _ _ _ _ _ _ _ Held)
+                (protected_at _ _ _ _ _ _ _ _ Held) Rules F Last Edge Header Dead) as Grow.
+              destruct (proj1 (proj2 Effect) _ _ _ _ (history_at _ _ _ _ _ _ _ _ Held)
+                (Grow v eq_refl ltac:(intros; now split))) as (_ & _ & _ & _ & _ & Private).
+              exact (headers_on _ _ _ _ _ (Private c Loan Grow z M Change) i r (or_intror eq_refl) F).
+           ++ right. split; [exact Ne|]. rewrite (proj1 (proj1 Rules _ _ _ Edge) Ne) in Single |- *.
+              exact (keep_singleton _ _ _ Meta Single).
+        -- right. exists n. split; [exact Cap|]. rewrite Cap in Edge.
+           exact (keep_function _ _ _ _ _ Meta (proj2 Rules _ _ Edge) Header).
 Qed.
 End Call.

@@ -74,7 +74,7 @@ Record runtime_frame rt : Prop := {
   saved_space : forall c n v t K m ro a K' m' ro' a', valid_call w n v -> borrows w c n v ->
     call_helper rt n v = Some t -> represents_memory w v m -> heap_on K m ro a v ->
     represents_memory w t m' -> keeps_heap w K (loans w n v) v t m ro a K' m' ro' a' ->
-    separated D K m a -> separated D K' m' a';
+    separated D K m a v -> separated D K' m' a' t;
   published_space : forall c n v t, valid_call w n v -> borrows w c n v ->
     call_helper rt n v = Some t -> may_publish w n = true ->
     cache_effect w c n v t -> cache_effect next c n v t
@@ -124,12 +124,25 @@ Proof.
   exact (conj Size (conj Fresh (conj Fit (conj Spare (conj T (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep)))))).
 Qed.
 
+(** Rebinding changes which frame the helper protects. The store and
+    both outcomes of a compare-and-swap keep the same returned pair. *)
+Lemma update cas : atomic_update w rt cas -> atomic_update next rt cas.
+Proof.
+  unfold atomic_update. cbv zeta. intros U c v K m ro a b p Input Loan Thread Apart Rules Hist Root Heap Keep Addr Access Stack PAddr Lower.
+  apply apart_same in Apart. apply rules_same in Rules. apply roots_same in Root.
+  specialize (U c v K m ro a b p Input Loan Thread Apart Rules Hist Root Heap Keep Addr Access Stack PAddr Lower).
+  destruct (call_helper rt _ v) as [t|] eqn:C; [|exact U].
+  destruct U as (Call & T & Bytes & Result & array & NZ & Same & Keeps).
+  refine (conj Call (conj T (conj Bytes (conj Result _)))). exists array. refine (conj NZ (conj Same _)).
+  exact (kept _ _ _ _ _ _ _ _ _ _ _ (checked_valid _ _ _ Input) C Hist Heap T Keeps).
+Qed.
+
 (** Each helper still implements the same operation. Only publication
     can choose a different set of objects after the operation. *)
 Theorem honest_rebind : honest w rt -> honest next rt.
 Proof.
   intros H. destruct H as [Data Origins Singleton Functions Fast Getter Imported Mark Start End Promote Reloc Cursor Return
-    Growth Poll Ensure Barrier Alloc Aligned Stops Partial Borrowed Registered Total Stop Atomic].
+    Growth Poll Ensure Barrier Alloc Aligned Stops Partial Borrowed Registered Total Stop AStore ACas ARead].
   constructor; try assumption.
   - intros n g flag Row name v t V C. destruct (Imported n g flag Row v t V C) as (Call & Origin & S & Rest).
     refine (conj Call (conj Origin (conj _ Rest))). intro K. exact (survive _ _ _ _ _ V C (S K)).
@@ -173,6 +186,8 @@ Proof.
     destruct (may_publish w n) eqn:E; [exact (published_space _ F c n v t (checked_valid w n v V) L C E Cache)|].
     unfold cache_effect in Cache |- *. change (may_publish next n) with (may_publish w n). now rewrite E in Cache |- *.
   - intros c n v t Input. exact (saved_bytes _ F c n v t (checked_valid w n v Input)).
+  - exact (update false AStore).
+  - exact (update true ACas).
 Qed.
 End Link.
 End Rebinding.

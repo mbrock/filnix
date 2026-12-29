@@ -40,7 +40,7 @@ Theorem payload_update K m ro arrays v t base obj a z val :
   addr base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj ->
   mapped t = mapped v -> (forall x, bytes t x = write_at z (bytes v) a val x) ->
   (forall b other, K b -> object_region b (m_regions m) = Some other -> arrays b <> 0 ->
-    forall p, pointer_position (addr b) other p -> let lw := read_at S64 (bytes v) (arrays b + (p-addr b)) in
+    forall p, pointer_position (addr b) other p -> let lw := resolved v (read_at S64 (bytes v) (arrays b + (p-addr b))) in
     forall x, lw-16 <= x < lw -> x < addr base \/ r_end obj <= x) ->
   heap_on K (store_bytes m a (Z.of_nat (size_bytes z)) val) ro arrays t.
 Proof.
@@ -50,6 +50,12 @@ Proof.
   { intros b other B Region x Range. rewrite Store. apply write_bytes_outside.
     destruct (oid_eqb base b) eqn:n; [apply oid_eqb_eq in n; subst; lia|apply oid_eqb_neq in n].
     pose proof (disjoint_on _ _ _ _ _ H _ _ _ _ Live B Found Region n). lia. }
+  assert (Keep : forall b other, K b -> object_region b (m_regions m) = Some other ->
+    forall x, shadow_bytes m arrays v b other x -> bytes t x = bytes v x).
+  { intros b other B F x In. rewrite Store. apply write_bytes_outside.
+    destruct In as [A|(y & q & Q & Span)].
+    - pose proof (space_on _ _ _ _ _ H b other B F x A base obj Live Found). lia.
+    - pose proof (proj1 (boxes_on _ _ _ _ _ H b y q B Q) base obj x Live Found Span). lia. }
   constructor; cbn [store_bytes m_regions].
   - intros b other B Region. apply (header_same v _ _ _ _ Map (Heads _ _ B Region)).
     exact (headers_on _ _ _ _ _ H _ _ B Region).
@@ -65,16 +71,28 @@ Proof.
   - exact (space_on _ _ _ _ _ H).
   - intros b other B Region p Pos. pose proof (shadows_on _ _ _ _ _ H _ _ B Region _ Pos) as Old.
     unfold shadow_on in *. destruct (arrays b =? 0) eqn:E; [exact Old|]. apply Z.eqb_neq in E.
-    assert (Same : read_at S64 (bytes t) (arrays b + (p-addr b)) = read_at S64 (bytes v) (arrays b + (p-addr b))).
-    { apply read_at_agree. intros i R. cbn in R. rewrite Store. apply write_bytes_outside.
-      destruct (space_on _ _ _ _ _ H _ _ B Region (arrays b + (p-addr b) + i)
-        ltac:(unfold in_array,pointer_position in *; lia) _ _ Live Found). lia. }
-    unfold accessible. rewrite Same,Map. destruct Old as (L & U & M & Even & Root).
-    split; [exact L|]. split; [exact U|]. split; [exact M|]. split; [exact Even|].
+    specialize (Keep b other B Region). cbn zeta in Old |- *.
+    rewrite (same_lower _ _ _ _ _ t _ _ _ H B Region Pos E Keep),
+      (same_tag arrays v t b other p Pos E (fun x A => Keep x (or_introl A))).
+    destruct Old as (L & U & M & Pair & Even & Root).
+    split; [exact L|]. split; [exact U|]. split; [unfold accessible; now rewrite Map|]. split.
+    { unfold pair_entry in *. destruct (_ =? 0); [exact Pair|]. cbn zeta in Pair |- *.
+      destruct Pair as (Low & Align & High & First & Second & Addr).
+      unfold accessible. rewrite Map. split; [exact Low|]. split; [exact Align|]. split; [exact High|].
+      split; [exact First|]. split; [exact Second|].
+      transitivity (atomic_address m p); [reflexivity|]. rewrite Addr. f_equal. symmetry.
+      apply read_at_agree. intros i R. change (0 <= i < 8) in R. apply Keep. right.
+      exists p,(read_at S64 (bytes v) (arrays b + (p-addr b))-1).
+      split; [exists other; repeat split; try tauto; unfold pointer_position in *; lia|lia]. }
+    split; [exact Even|].
     eapply (lower_same _ m _ v t _ _ _); [reflexivity|exact Map| |exact Root].
     intros x R. rewrite Store. apply write_bytes_outside. specialize (Shadows _ _ B Region E _ Pos x R). lia.
   - exact (ends_aligned _ _ _ _ _ H).
-  - exact (unboxed_on _ _ _ _ _ H).
+  - intros b p q B Box. assert (Old : forall d y r, K d ->
+      box_at (store_bytes m a (Z.of_nat (size_bytes z)) val) arrays t d y r -> box_at m arrays v d y r).
+    { intros d y r D. apply same_box; [reflexivity|]. intros other F x A. apply (Keep d other D F). now left. }
+    destruct (boxes_on _ _ _ _ _ H b p q B (Old b p q B Box)) as [Space Unique].
+    split; [exact Space|]. intros d y r D Q. exact (Unique d y r D (Old d y r D Q)).
 Qed.
 
 (** To account for a later spill, restore the old payload in the
@@ -86,7 +104,7 @@ Theorem private_payload_update s K m ro arrays v t base obj a z val :
   mapped t = mapped v -> (forall x, bytes t x = write_at z (bytes v) a val x) ->
   (forall x, reserved s x -> x < addr base \/ r_end obj <= x) ->
   (forall u, private_change s v u -> forall b other, K b -> object_region b (m_regions m) = Some other ->
-    arrays b <> 0 -> forall p, pointer_position (addr b) other p -> let lw := read_at S64 (bytes u) (arrays b + (p-addr b)) in
+    arrays b <> 0 -> forall p, pointer_position (addr b) other p -> let lw := resolved u (read_at S64 (bytes u) (arrays b + (p-addr b))) in
     forall x, lw-16 <= x < lw -> x < addr base \/ r_end obj <= x) ->
   private_heap s K (store_bytes m a (Z.of_nat (size_bytes z)) val) ro arrays t.
 Proof.

@@ -42,7 +42,8 @@ Proof.
       destruct (cross_entry _ _ _ Entry Below _ _ _ Outer Base Loan _ Range) as [Check Map].
       split; [exact Check|]. split; [|rewrite <- Limit in Low; exact (conj Low Map)].
       exists (live w (kept F) v (call_memory c)). split; [intros t M P; apply narrow_heap; [exact (through_shadow w (kept F) v (saved_origin v) (call_memory c))|now apply Private]|]. split.
-      * intros x X. exact (Small x (protect_reserved _ _ _ _ _ _ _ X)).
+      * intros x X b obj B O. destruct (Small x (protect_reserved _ _ _ _ _ _ _ X) b obj B O) as [Body [Array _]].
+        exact (conj Body Array).
       * split; [exact (cross_inputs _ _ _ Entry Below _ _ _ Outer Base Loan _ Inline (fun _ H => proj1 H))|].
         split.
         { apply import_map. split; [exact (scan_small _ _ _ _ _ _ _ Scan)|].
@@ -54,7 +55,7 @@ Proof.
           split; [exact X|]. split; [exact Y|]. split; [|exact Rest]. split; [exact Keep|].
           eapply SelectRuntime.registered; [exact Cache|]. unfold SelectRuntime.published,cache_pair. auto. }
         split; [exact (cross_origins _ _ _ _ _ Static Outer Base Entry)|]. split.
-        { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
+        { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
         split; [apply apart_same; exact Small|]. split; [intros x X; exact (conj (proj2 (Bound x X)) (Caches x X))|].
         split; [exact Numbers|]. split.
         2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Numbers Typed)|].
@@ -63,7 +64,7 @@ Proof.
              pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
              refine (proj1 (frozen_trace w v v _ _ (kept F) (call_memory c) (saved_origin v) (private D) i
                (scan_roots _ _ _ _ Scan Aux) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
-        intros x X b obj [B _] O. unfold in_array,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
+        intros x X b obj [B _] O. unfold in_array,box_at,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
         exact (Space x X b obj B O).
     + split; [exact Classes|]. intros g i G I. rewrite Limit. exact (depths _ _ _ _ Static g i G I).
   - exact (history _ _ _ _ _ _ _ State).

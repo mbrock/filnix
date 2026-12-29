@@ -33,7 +33,8 @@ Proof.
       split; [reflexivity|]. split; [reflexivity|]. now rewrite <- Eq. }
     split.
     + intros b r B Found. destruct (Only _ _ B Found) as (-> & -> & A).
-      split; [right|intros [Bad _]; contradiction]. change (98304 <= x < 131416) in X. change (80 <= x). lia.
+      split; [right|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
+      change (98304 <= x < 131416) in X. change (80 <= x). lia.
     + intros lw cap (b & r & p & B & Found & P & NZ & _). destruct (Only _ _ B Found) as (_ & _ & Bad). contradiction.
   - split; [intros v m [_ Map] x X; exact (Map x X)|]. split.
     + split; [|intros; reflexivity]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
@@ -60,7 +61,8 @@ Proof.
   - intros v m Hist K ro arr Heap x X. change (98304 <= x < 131408) in X. split.
     + intros b r B Found. pose proof (arena_no_array _ _ _ _ _ _ _ Hist Heap B Found) as Zero.
       destruct (arena_retained _ _ _ _ _ Hist Heap b r B Found) as [Slot [_ ->]].
-      split; [right|intros [Bad _]; contradiction]. cbn [slot_object r_end]. destruct Slot; lia.
+      split; [right|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
+      cbn [slot_object r_end]. destruct Slot; lia.
     + intros lw cap (b & r & p & B & Found & P & NZ & _).
       exact (False_ind _ (NZ (arena_no_array _ _ _ _ _ _ _ Hist Heap B Found))).
   - split; [intros v m Hist x X; change (131408 <= x < 131408) in X; lia|].

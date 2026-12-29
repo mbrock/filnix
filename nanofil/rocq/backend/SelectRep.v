@@ -294,6 +294,8 @@ Definition owned c m v p n (r : rights) :=
   (exists b obj, object_region b (m_regions m) = Some obj /\
     (exists K ro arrays, heap_on K m ro arrays v /\ K b) /\
     arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-addr b)) \/
+  (r = Read /\ n = 8 /\ exists K ro arrays b a q,
+    heap_on K m ro arrays v /\ K b /\ box_at m arrays v b a q /\ p = q+8) \/
   (n = 8 /\ exists i, 0 <= i < 32 /\
     (p = tls s + thread_cc_inline_buffer + 8*i \/ p = tls s + thread_cc_inline_aux_buffer + 8*i)).
 
@@ -460,12 +462,13 @@ Proof.
     destruct (Word a ltac:(lia)) as (_ & Apart & Clear).
     unfold FileCall.owned. rewrite Mem, Initial. unfold s in *. rewrite Initial in *.
     unfold reserved in Apart. unfold sp in At. unfold stack in *.
-    intros [(_ & Hi & _)|[(Lo & Hi & _)|[[Bad _]|[[Bad _]|[(b & obj & Found & (K & ro & arrays & Heap & Kept) & Live & Lo & Hi)|(_ & j & Range & Cell)]]]]].
+    intros [(_ & Hi & _)|[(Lo & Hi & _)|[[Bad _]|[[Bad _]|[(b & obj & Found & (K & ro & arrays & Heap & Kept) & Live & Lo & Hi)|[[Bad _]|(_ & j & Range & Cell)]]]]]].
     + lia.
     + apply Apart. right. lia.
     + discriminate.
     + discriminate.
     + apply (Clear _ _ _ Heap b obj Kept Found). split; [exact Live|lia].
+    + discriminate.
     + apply Apart. right. right. unfold cc,cc_at,thread_cc_inline_buffer,thread_cc_inline_aux_buffer in *. lia.
 Qed.
 

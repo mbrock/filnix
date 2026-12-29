@@ -12,6 +12,16 @@ Local Open Scope Z_scope.
 Definition lower v b i := let a := Amd64Aux.aux_address (Amd64Machine.bytes v) b in
   if a =? 0 then 0 else read_at S64 (bytes v) (a + 8*Z.of_nat i).
 
+(** Promotion allocates a fresh packet. Copying its arguments never
+    creates a box, even when the allocator reused an old address. *)
+Lemma direct_packet xs a m x : atomic_address m x = None ->
+  atomic_address (snapshot_values xs a m) x = None.
+Proof.
+  revert a m. induction xs as [|y ys IH]; intros a m Empty; [exact Empty|].
+  destruct y; cbn [snapshot_values]; apply IH; try exact Empty.
+  cbn [atomic_address store_aux store_bytes]. now destruct (x =? a).
+Qed.
+
 Section Prefix.
 Context (w : world) (md : Syntax.module) (c : function_call) (l : lconfig) (v : machine)
   (ro : oid -> bool) (m : mem) (xs : list word) (b : Z).
@@ -45,11 +55,18 @@ Proof.
     pose proof (proj2 (array_on _ _ _ _ _ Heap _ _ Base Region)) as Array.
     assert (Read : lower_on mid (lc_mem l) ro v (lower v b n) (aux_at (lc_mem l) (b+8*Z.of_nat n)) /\
       (aux_at (lc_mem l) (b+8*Z.of_nat n) = CNone \/ table (new_id m b) <> 0 /\
-        read_at S64 (bytes v) (table (new_id m b) + (b+8*Z.of_nat n-b)) = lower v b n)).
+        resolved v (read_at S64 (bytes v) (table (new_id m b) + (b+8*Z.of_nat n-b))) = lower v b n)).
     { unfold lower,shadow_on in *. cbn [addr new_id] in Array,Slot. rewrite Array. replace (b+8*Z.of_nat n-b) with (8*Z.of_nat n) in * by lia.
       destruct (table (new_id m b) =? 0) eqn:Zero.
-      - rewrite Slot. split; [left; left; split; [constructor|now left]|now left].
-      - destruct Slot as (_ & _ & _ & _ & L). split; [exact L|right; split; [now apply Z.eqb_neq|reflexivity]]. }
+      - rewrite (proj1 Slot). split; [left; left; split; [constructor|now left]|now left].
+      - destruct Slot as (_ & _ & _ & Pair & _ & L).
+        assert (Empty : atomic_address (lc_mem l) (b+8*Z.of_nat n) = None).
+        { rewrite Mem. destruct xs; [contradiction|]. unfold promoted. apply direct_packet.
+          cbn [allocated atomic_address]. cbn [r_end] in High.
+          rewrite (proj2 (Z.leb_le _ _) Low). destruct (_ <? _) eqn:E; [reflexivity|apply Z.ltb_ge in E; lia]. }
+        unfold pair_entry in Pair. unfold resolved in L |- *. destruct (_ =? 0) in Pair,L |- *.
+        + split; [exact L|right; split; [now apply Z.eqb_neq|reflexivity]].
+        + destruct Pair as (_ & _ & _ & _ & _ & A). congruence. }
     destruct (retain_read w md c l v mid ro table (new_id m b) _ _ _ Held Authority ltac:(now rewrite Flag) Pass (proj1 Read) (proj2 Read))
       as (more & arr & Grow & _ & Next & Last).
     exists more,arr. split; [auto|]. split; [exact Next|]. intros i I.

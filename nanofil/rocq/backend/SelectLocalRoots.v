@@ -44,6 +44,9 @@ Proof.
   left. right. exists b,obj. split; [now apply old_region|exact Rest].
 Qed.
 
+Lemma old_box arrays v b a q : kept b -> box_at t arrays v b a q -> box_at m arrays v b a q.
+Proof. intros B (r & F & Rest). exists r. split; [exact (known _ _ B F)|exact Rest]. Qed.
+
 Context (Fresh : fresh m (local_req n) base) (Empty : Runtime.freed_empty (m_regions m)).
 
 Lemma outside_local b obj x : object_region b (m_regions m) = Some obj -> addr b <= x < r_end obj ->
@@ -56,9 +59,12 @@ Qed.
 
 Lemma old_heap ro arrays v : heap_on K m ro arrays v -> heap_on kept t ro arrays v.
 Proof.
-  intros [Header Separate Data Map Array Space Shadow Ends Plain]. constructor.
+  intros [Header Separate Data Map Array Space Shadow Ends Boxes]. constructor.
   2: { intros b obj d other B D At There. exact (Separate _ _ _ _ (proj1 B) (proj1 D)
          (known _ _ B At) (known _ _ D There)). }
+  8: { intros b a q B Box. destruct (Boxes b a q (proj1 B) (old_box _ _ _ _ _ B Box)) as [Out Unique]. split.
+       - intros d obj x D F. exact (Out d obj x (proj1 D) (known _ _ D F)).
+       - intros d p y D Y. exact (Unique d p y (proj1 D) (old_box _ _ _ _ _ D Y)). }
   all: intros b obj B At; apply (known _ _ B) in At; destruct B as [B _].
   - now apply Header.
   - intros x Range. rewrite (proj1 (outside_local _ _ _ At Range)). exact (Data _ _ B At x Range).
@@ -67,11 +73,12 @@ Proof.
   - intros x InA d other D There. exact (Space _ _ B At x InA _ _ (proj1 D) (known _ _ D There)).
   - intros a Pos. specialize (Shadow _ _ B At a Pos). unfold shadow_on in *.
     rewrite (proj2 (outside_local _ _ a At ltac:(unfold pointer_position in Pos; lia))).
-    destruct (arrays b =? 0); [exact Shadow|]. destruct Shadow as (Low & High & Acc & Even & Root).
-    split; [exact Low|]. split; [exact High|]. split; [exact Acc|]. split; [exact Even|now apply old_lower].
+    assert (Same : atomic_address t a = atomic_address m a).
+    { destruct (r_life obj) eqn:L; [|specialize (Empty _ _ At L); unfold pointer_position in Pos; lia].
+      cbn [t allocated atomic_address]. rewrite (outside_grant _ _ _ _ _ a Fresh At L (or_introl eq_refl) ltac:(unfold pointer_position in Pos; lia)). reflexivity. }
+    unfold pair_entry. rewrite Same. destruct (arrays b =? 0); [exact Shadow|]. destruct Shadow as (Low & High & Acc & Pair & Even & Root).
+    split; [exact Low|]. split; [exact High|]. split; [exact Acc|]. split; [exact Pair|]. split; [exact Even|now apply old_lower].
   - exact (Ends b obj B At).
-  - intros a Pos. cbn [t allocated atomic_address]. rewrite (Plain b obj B At a Pos).
-    now destruct (_ && _).
 Qed.
 
 Lemma old_cache w ro v : cache_state w K m ro v -> cache_state w kept t ro v.
@@ -85,7 +92,9 @@ Qed.
 
 Lemma old_protected w s arrays v : protected_apart w s K m arrays v -> protected_apart w s kept t arrays v.
 Proof.
-  intros Apart x Word b obj B At. refine (Apart x _ b obj (proj1 B) (known _ _ B At)).
+  intros Apart x Word b obj B At. enough (Old : protected_word w s K m arrays v x).
+  { destruct (Apart x Old b obj (proj1 B) (known _ _ B At)) as (Out & Array & Boxes).
+    split; [exact Out|]. split; [exact Array|]. intros a q Box. apply (Boxes a q). now apply old_box. }
   destruct Word as [R|M|F|id g flag Data Range|g Pending Range|u d r a lw Change D Found Pos NZ Read Out Range];
     [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|]; eauto.
   eapply protect_shadow with (u:=u) (b:=d) (obj:=r) (a:=a) (lw:=lw); try eassumption.
@@ -137,7 +146,8 @@ Proof.
   - rewrite Eq. now apply old_shadows.
   - destruct Outside as [Bytes Slots Sep Links Pins]. rewrite Eq. constructor; try assumption.
     + intros p cap At. apply old_home; [exact Free|now apply Slots].
-    + intros x X b obj B Found. exact (Sep x X b obj (proj1 B) (known _ _ n K b obj B Found)).
+    + intros x X b obj B Found. destruct (Sep x X b obj (proj1 B) (known _ _ n K b obj B Found)) as (Out & Array & Boxes).
+      split; [exact Out|]. split; [exact Array|]. intros a q Box. apply (Boxes a q). exact (old_box _ _ n K _ _ _ _ _ B Box).
     + intros i Pin. destruct (Pins _ Pin) as [I [obj At]]. split; [split; [exact I|congruence]|].
       exists obj. exact (lookup_old _ (local_req n) base _ _ At).
 Qed.
@@ -171,14 +181,13 @@ Proof.
       rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E.
       destruct (Own (x-addr base) ltac:(lia)) as [_ Only]. exfalso. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B.
     + intros b obj B Found x Inside. specialize (Shadow _ _ B Found x Inside).
-      unfold shadow_on,aux_at in *. cbn [m_aux]. rewrite (proj1 (Unchanged _ _ _ B Found Inside)). destruct (arrays b =? 0); [exact Shadow|].
-      destruct Shadow as (Lo & Hi & Acc & Even & Root).
-      split; [exact Lo|]. split; [exact Hi|]. split; [exact Acc|]. split; [exact Even|].
+      unfold shadow_on,aux_at in *. unfold pair_entry. cbn [m_aux atomic_address].
+      rewrite (proj1 (Unchanged _ _ _ B Found Inside)),(proj2 (Unchanged _ _ _ B Found Inside)). destruct (arrays b =? 0); [exact Shadow|].
+      destruct Shadow as (Lo & Hi & Acc & Pair & Even & Root).
+      split; [exact Lo|]. split; [exact Hi|]. split; [exact Acc|]. split; [exact Pair|]. split; [exact Even|].
       eapply (lower_same _ m _ t); [reflexivity|reflexivity|intros; reflexivity|exact Root].
-    + intros b obj B Found x Inside. cbn [atomic_address].
-      rewrite (proj2 (Unchanged _ _ _ B Found Inside)). exact (Plain b obj B Found x Inside).
   - exact Data.
-  - eapply protected_transport; [exact Apart|reflexivity|reflexivity|intros; reflexivity].
+  - eapply protected_transport; [exact Apart|apply Heap; [reflexivity|intros; now split]|reflexivity|reflexivity|intros; reflexivity].
   - set (t := mkMem _ _ aux boxes).
     assert (Old : forall lw cap, shadow_ref K t arrays v lw cap -> shadow_ref K m arrays v lw cap).
     { intros lw cap (b & obj & x & B & Found & Pos & NZ & Read & Cap).

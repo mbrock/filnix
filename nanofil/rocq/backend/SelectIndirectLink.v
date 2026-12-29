@@ -26,7 +26,7 @@ Definition entered_generic F w c args :=
   limit s = limit base /\ tls s = tls base /\ stack s <= stack base /\
   retained w base m s (kept F) (readonly F) (arrays F) /\ lock_state w (bytes s) (tls s) = released /\
   linked_prefix s (top_link base base) (top_link base s) (links F) /\
-  typed (saved F) w (kept F) m (readonly F) s /\ separated (saved F) (kept F) m (arrays F) /\
+  typed (saved F) w (kept F) m (readonly F) s /\ separated (saved F) (kept F) m (arrays F) s /\
   LocatedMemory.canonical_memory m /\ Runtime.objects_fit (m_regions m) /\ Runtime.freed_empty (m_regions m) /\
   inline_space c /\ (List.length args <= 32)%nat /\ get_reg S64 RDX s = 8 * Z.of_nat (List.length args) /\
   SelectGenericSend.packet_at c (home_lower w (kept F) m (readonly F) s) s 0 args (call_arguments c).

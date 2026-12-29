@@ -57,7 +57,7 @@ Proof.
     + exists (Basic (Immediate S64 0 (mkAddress RBX (offset shadow 0)))). split; [destruct shadow; reflexivity|].
       intros x n need Touch. rewrite file_attempted_basic in Touch.
       change (Some (effective_address (mkAddress RBX (offset shadow 0)) v,8,Write) = Some (x,n,need)) in Touch.
-      rewrite Addr in Touch. injection Touch as <- <- <-. left. do 5 right. split; [reflexivity|].
+      rewrite Addr in Touch. injection Touch as <- <- <-. left. do 6 right. split; [reflexivity|].
       exists 0. split; [lia|]. unfold p,s,offset. destruct shadow; [right|left]; ring.
     + intros h pc. set (ln := Ins _ _ _).
       assert (Decode : audit_decode (helper_form ln) = Some (Immediate S64 0 (mkAddress RBX (offset shadow 0))))
@@ -67,7 +67,7 @@ Proof.
   - eapply decoded_move with (i:=IStore S64 (if shadow then RCX else RDX) (mkAddress RBX (offset shadow 0)));
       [auto|destruct shadow; reflexivity| |].
     + intros x n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
-      rewrite Addr in Touch. injection Touch as <- <- <-. do 5 right. split; [reflexivity|].
+      rewrite Addr in Touch. injection Touch as <- <- <-. do 6 right. split; [reflexivity|].
       exists 0. split; [lia|]. unfold p,s,offset. destruct shadow; [right|left]; ring.
     + intro h. cbn [Amd64Step.step]. now rewrite Addr,Map.
 Qed.

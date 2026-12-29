@@ -37,7 +37,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   stack entry + 8 + pop = stack u /\ stack entry mod 16 = 8 /\ limit base - stack_slack + 8 <= stack entry /\
   backed c entry /\ retained_on w md c l entry K ro arrays /\ lock_state w (bytes entry) (tls base) = released /\
   valid_context w F inner /\ (exists thread, if fast then registered_at w thread inner F D else registered_generic w thread inner F D) /\
-  typed (saved F) w K m ro entry /\ separated (saved F) K m arrays /\
+  typed (saved F) w K m ro entry /\ separated (saved F) K m arrays entry /\
   metadata_kept w u entry /\ (forall x, stack u <= x < stack base+8 -> ~ loan x) /\
   stack entry < stack base /\ surviving base entry /\ SelectCrossMap.rows w md base entry (top entry) /\
   SelectMap.outer_mapped base entry /\ Forall2 (waiting w md K m ro entry) cs nodes /\
@@ -120,7 +120,7 @@ Proof.
     as ([thread Confined] & Number & Caches).
   assert (Current : typed (saved F) w K m ro entry)
     by (intros x cap Slot; exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot))).
-  assert (Separate : separated (saved F) K m arrays).
+  assert (Separate : separated (saved F) K m arrays entry).
   { intros x X p obj Live Found. change (stack entry+8 <= x < stack base+8) in X.
     assert (Span : reserved base x) by (left; lia).
     destruct (protected_at _ _ _ _ _ _ _ _ New x (protect_reserved _ _ _ _ _ _ _ Span) p obj Live Found) as [H Aux].
