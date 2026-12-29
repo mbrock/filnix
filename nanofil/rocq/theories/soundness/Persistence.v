@@ -102,11 +102,10 @@ Proof. reflexivity. Qed.
     arguments, execution enters its first basic block without allocating
     memory. That transition leaves the call stack and locals intact and
     preserves [inv]. *)
-Lemma next_inv_snapshot : forall ge md c c' s xs l,
-  ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+Lemma snapshot_preserves : forall ge md c c' s xs l,
   fr_at (c_frame c) = Snapshot xs l -> step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
 Proof.
-  intros ge md c c' s xs l Hge Hmd Hr Ha Hs [(Hin & Hpos & Hpt) Hcall]. unfold inv. simpl in *.
+  intros ge md c c' s xs l Ha Hs [(Hin & Hpos & Hpt) Hcall]. unfold inv. simpl in *.
   destruct (step_snapshot _ _ _ _ _ Ha Hs) as (Hc & Hf & Hl & Hd & Ha').
   rewrite Hc. split; [|exact Hcall]. split; [rewrite Hf; exact Hin|].
   split; [intros x b Hx; rewrite Hl in Hx; exact (Hpos _ _ Hx)|].
@@ -114,27 +113,37 @@ Proof.
   eapply point_ok_entry; [exact Hp | left; exact Ha | exact Hf | exact Ha'].
 Qed.
 
-(** Entering a block keeps [inv] ([enter_point_ok]). *)
-Lemma next_inv_enter : forall ge md c c' s l from,
+Lemma next_inv_snapshot : forall ge md c c' s xs l,
   ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+  fr_at (c_frame c) = Snapshot xs l -> step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
+Proof. intros. eapply snapshot_preserves; eassumption. Qed.
+
+(** When control enters a block, [enter_point_ok] supplies the facts
+    that hold after the block's phi assignments. *)
+Lemma enter_preserves : forall ge md c c' s l from,
+  checked_module md ->
   fr_at (c_frame c) = Enter l from -> step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
 Proof.
-  intros ge md c c' s l from Hge Hmd Hr Ha Hs [(Hin & Hpos & Hpt) Hcall]. unfold inv. simpl in *.
+  intros ge md c c' s l from Hmd Ha Hs [(Hin & Hpos & Hpt) Hcall]. unfold inv. simpl in *.
   pose proof (enter_point_ok _ _ _ _ _ _ Hmd Hin Ha Hs) as Hep.
   destruct (step_enter _ _ _ _ _ Ha Hs) as (b & e & _ & _ & ->). simpl in *.
   split; [|exact Hcall]. split; [exact Hin|]. split; [exact Hpos|].
   destruct Hpt as [Hd0 | Hp]; [left; exact Hd0 | right; exact (Hep Hp)].
 Qed.
 
+Lemma next_inv_enter : forall ge md c c' s l from,
+  ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+  fr_at (c_frame c) = Enter l from -> step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
+Proof. intros. eapply enter_preserves; eassumption. Qed.
+
 (** At the end of a basic block, control either branches to a successor
     block or returns to the caller. A non-polling edge carries its live
     facts forward, while a return resumes the [[parked]] caller with no
     cached facts, so both transitions preserve [inv]. *)
-Lemma next_inv_jump : forall ge md c c' s l j,
-  ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+Lemma jump_preserves : forall ge md c c' s l j,
   fr_at (c_frame c) = Exec l [] j -> step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
 Proof.
-  intros ge md c c' s l j Hge Hmd Hr Ha Hs [(Hin & Hpos & Hpt) Hcall]. unfold inv. simpl in *.
+  intros ge md c c' s l j Ha Hs [(Hin & Hpos & Hpt) Hcall]. unfold inv. simpl in *.
   unfold step in Hs. rewrite Ha in Hs.
   destruct (jump_step_next _ _ _ _ _ Hs) as [(t & Ht & ->) | (Hd & o & Hret)].
   + simpl. split; [|exact Hcall]. split; [exact Hin|]. split; [exact Hpos|].
@@ -151,21 +160,25 @@ Proof.
     split; [exact (parked_resume _ _ _ _ _ Hpk) | exact Hrest].
 Qed.
 
+Lemma next_inv_jump : forall ge md c c' s l j,
+  ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+  fr_at (c_frame c) = Exec l [] j -> step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
+Proof. intros. eapply jump_preserves; eassumption. Qed.
+
 (** Most instructions inside a basic block either advance normally to
     the next instruction or trigger a failed [[check_ahead]] that marks
     the frame [[doomed]]. Lemma [next_inv_continue] shows that both
     outcomes preserve [inv]. *)
-Lemma next_inv_continue : forall ge md c s l i rest j out0 od e1 l1 m1,
-  checked_module md -> ready_state (c, s) -> fr_at (c_frame c) = Exec l (i :: rest) j ->
+Lemma continue_preserves : forall ge md c s l i rest j out0 od e1 l1 m1,
+  checked_module md -> objects_fit (m_regions (c_mem c)) -> fr_at (c_frame c) = Exec l (i :: rest) j ->
   inst_step ge (c_frame c) (c_mem c) i = Some out0 ->
   doomed_result ge (c_frame c) (c_mem c) i out0 = Some od -> fst od = IContinue e1 l1 m1 ->
   inv ge md (c, s) ->
   inv ge md (mkConfig (mkFrame (fr_fn (c_frame c)) e1 l1 (snd od) (Exec l rest j)) (c_callers c) m1
                       (c_fuel c), s).
 Proof.
-  intros ge md c s l i rest j out0 od e1 l1 m1 Hmd Hr Ha Hi Hdr Ho [(Hin & Hpos & Hpt) Hcall].
+  intros ge md c s l i rest j out0 od e1 l1 m1 Hmd Hfit Ha Hi Hdr Ho [(Hin & Hpos & Hpt) Hcall].
   unfold inv. simpl in *.
-  assert (Hfit : objects_fit (m_regions (c_mem c))) by exact (R.address_space _ _ Hr).
   split; [|exact Hcall]. split; [exact Hin|].
   destruct (fr_doomed (c_frame c)) as [w|] eqn:Ew.
   * assert (Hnd : fr_doomed (c_frame c) <> None) by (rewrite Ew; discriminate).
@@ -181,6 +194,18 @@ Proof.
        eapply point_ok_exec; simpl; [exact HE | reflexivity | exact Hb | exact Hout | exact Hj | symmetry; exact Hrest |].
        eapply at_pos_continue; [exact Hmd | exact Hin | exact Hb | exact Hk | exact Hfit | exact Hpos | exact Hat | exact Hi | reflexivity].
     -- injection Ho as _ <- _. split; [exact Hpos | left; discriminate].
+Qed.
+
+Lemma next_inv_continue : forall ge md c s l i rest j out0 od e1 l1 m1,
+  checked_module md -> ready_state (c, s) -> fr_at (c_frame c) = Exec l (i :: rest) j ->
+  inst_step ge (c_frame c) (c_mem c) i = Some out0 ->
+  doomed_result ge (c_frame c) (c_mem c) i out0 = Some od -> fst od = IContinue e1 l1 m1 ->
+  inv ge md (c, s) ->
+  inv ge md (mkConfig (mkFrame (fr_fn (c_frame c)) e1 l1 (snd od) (Exec l rest j)) (c_callers c) m1
+                      (c_fuel c), s).
+Proof.
+  intros ge md c s l i rest j out0 od e1 l1 m1 Hmd Hr.
+  exact (continue_preserves ge md c s l i rest j out0 od e1 l1 m1 Hmd (R.address_space _ _ Hr)).
 Qed.
 
 (** A call keeps [inv]: the callee starts at its entry, and the caller
@@ -220,27 +245,42 @@ Proof.
 Qed.
 
 (** An instruction that continues or calls keeps [inv]. *)
-Lemma next_inv_inst : forall ge md c c' s l i rest j,
-  ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+Lemma inst_preserves : forall ge md c c' s l i rest j,
+  ge_module ge = md -> checked_module md -> objects_fit (m_regions (c_mem c)) ->
   fr_at (c_frame c) = Exec l (i :: rest) j -> step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
 Proof.
   intros ge md c c' s l i rest j Hge Hmd Hr Ha Hs H.
   destruct (step_exec_cons _ _ _ _ _ _ _ Ha Hs ltac:(discriminate) ltac:(discriminate))
     as (Hdoom & out0 & od & Hi & Hdr & Hn).
   destruct (inst_next_next _ _ _ _ _ _ _ Hn) as [(e1 & l1 & m1 & Ho & ->) | (g & xs & pd & callee & Ho & Hcf & ->)].
-  - eapply next_inv_continue; eassumption.
+  - eapply continue_preserves; eassumption.
   - eapply next_inv_call; eassumption.
+Qed.
+
+Lemma next_inv_inst : forall ge md c c' s l i rest j,
+  ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+  fr_at (c_frame c) = Exec l (i :: rest) j -> step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
+Proof.
+  intros ge md c c' s l i rest j Hge Hmd Hr.
+  exact (inst_preserves ge md c c' s l i rest j Hge Hmd (R.address_space _ _ Hr)).
 Qed.
 
 (** A step that allocates nothing ([Next]) keeps [inv], whatever the
     frame's point. *)
-Lemma next_inv : forall ge md c c' s,
-  ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+Lemma next_inv_fit : forall ge md c c' s,
+  ge_module ge = md -> checked_module md -> objects_fit (m_regions (c_mem c)) ->
   step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
 Proof.
   intros ge md c c' s Hge Hmd Hr Hs H.
   destruct (fr_at (c_frame c)) as [xs l | l from | l [|i rest] j] eqn:Ha;
-    eauto using next_inv_snapshot, next_inv_enter, next_inv_jump, next_inv_inst.
+    eauto using snapshot_preserves, enter_preserves, jump_preserves, inst_preserves.
+Qed.
+
+Lemma next_inv : forall ge md c c' s,
+  ge_module ge = md -> checked_module md -> ready_state (c, s) ->
+  step ge c = Next c' -> inv ge md (c, s) -> inv ge md (c', s).
+Proof.
+  intros ge md c c' s Hge Hmd Hr. exact (next_inv_fit ge md c c' s Hge Hmd (R.address_space _ _ Hr)).
 Qed.
 
 (** The pass relies on no fact across an allocation, of a heap object
@@ -256,11 +296,11 @@ Qed.
     pointer facts, and a local allocation binds its new object above
     address 0. Lemma [alloc_inv_inst] proves that both preserve
     [inv]. *)
-Lemma alloc_inv_inst : forall ge md c q k s base s' l i rest j,
-  ready_state (c, s) -> fr_at (c_frame c) = Exec l (i :: rest) j -> step ge c = Fresh q k ->
+Lemma alloc_inst_positive : forall ge md c q k s base s' l i rest j,
+  fr_at (c_frame c) = Exec l (i :: rest) j -> step ge c = Fresh q k ->
   0 < base -> inv ge md (c, s) -> inv ge md (k base, s').
 Proof.
-  intros ge md c q k s base s' l i rest j Hr Ha Hs Hb0 [(Hin & Hpos & Hpt) Hcall]. unfold inv in *. simpl in *.
+  intros ge md c q k s base s' l i rest j Ha Hs Hb0 [(Hin & Hpos & Hpt) Hcall]. unfold inv in *. simpl in *.
   destruct (step_exec_cons _ _ _ _ _ _ _ Ha Hs ltac:(discriminate) ltac:(discriminate))
     as (Hdoom & out0 & od & Hi & Hdr & Hn).
   destruct (inst_next_fresh _ _ _ _ _ _ _ _ Hn) as (k0 & Ho & Hk).
@@ -296,17 +336,19 @@ Proof.
     eapply at_pos_between; [exact (walks_after _ _ _ _ _ _ _ _ _ _ _ Hat Hrel Hcf) | apply live_dom_nil | apply facts_hold_nil].
 Qed.
 
+Lemma alloc_inv_inst : forall ge md c q k s base s' l i rest j,
+  ready_state (c, s) -> fr_at (c_frame c) = Exec l (i :: rest) j -> step ge c = Fresh q k ->
+  0 < base -> inv ge md (c, s) -> inv ge md (k base, s').
+Proof. intros. eapply alloc_inst_positive; eassumption. Qed.
+
 (** Every new heap or stack object returned by the runtime allocator
     starts at a positive base address. Lemma [alloc_inv] shows that
     allocating at that fresh base preserves [inv] for both variadic
     snapshots and instruction allocations. *)
-Lemma alloc_inv : forall ge md c q k s base s',
-  ready_state (c, s) -> step ge c = Fresh q k -> 0 <= req_extent q ->
-  R.alloc s q = Some (base, s') -> inv ge md (c, s) -> inv ge md (k base, s').
+Lemma alloc_inv_positive : forall ge md c q k s base s',
+  step ge c = Fresh q k -> 0 < base -> inv ge md (c, s) -> inv ge md (k base, s').
 Proof.
-  intros ge md c q k s base s' Hr Hs He Hal [(Hin & Hpos & Hpt) Hcall]. unfold inv in *. simpl in *.
-  destruct (step_fresh_kept _ _ _ _ Hs) as [Halign _].
-  destruct (R.fresh_allocation _ _ _ _ _ Hr Halign He Hal) as [([Hb0 _] & _) _].
+  intros ge md c q k s base s' Hs Hb0 [(Hin & Hpos & Hpt) Hcall]. unfold inv in *. simpl in *.
   destruct (fr_at (c_frame c)) as [xs l | l from | l [|i rest] j] eqn:Ha.
   - destruct (step_snapshot_fresh _ _ _ _ _ _ Ha Hs base) as (Hc & Hf & Hl & Hd & Ha').
     rewrite Hc. split; [|exact Hcall]. split; [rewrite Hf; exact Hin|].
@@ -315,7 +357,17 @@ Proof.
     eapply point_ok_entry; [exact Hp | left; exact Ha | exact Hf | exact Ha'].
   - exfalso. exact (step_enter_fresh _ _ _ _ _ _ Ha Hs).
   - exfalso. unfold step in Hs. rewrite Ha in Hs. exact (jump_step_not_fresh _ _ _ _ _ _ Hs).
-  - exact (alloc_inv_inst _ _ _ _ _ _ base s' _ _ _ _ Hr Ha Hs Hb0 (conj (conj Hin (conj Hpos Hpt)) Hcall)).
+  - exact (alloc_inst_positive _ _ _ _ _ s base s' _ _ _ _ Ha Hs Hb0 (conj (conj Hin (conj Hpos Hpt)) Hcall)).
+Qed.
+
+Lemma alloc_inv : forall ge md c q k s base s',
+  ready_state (c, s) -> step ge c = Fresh q k -> 0 <= req_extent q ->
+  R.alloc s q = Some (base, s') -> inv ge md (c, s) -> inv ge md (k base, s').
+Proof.
+  intros ge md c q k s base s' Hr Hs He Hal.
+  destruct (step_fresh_kept _ _ _ _ Hs) as [Halign _].
+  destruct (R.fresh_allocation _ _ _ _ _ Hr Halign He Hal) as [([Hb0 _] & _) _].
+  exact (alloc_inv_positive ge md c q k s base s' Hs Hb0).
 Qed.
 
 (** A raw memory access is only safe when the evidence pass verified its

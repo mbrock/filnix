@@ -521,16 +521,19 @@ Qed.
     fail as [[unchecked]]. Because every live object fits below 2^48 and
     both bounding spans pass on the same capability, the access itself
     satisfies its capability check. *)
-Theorem hull_access_not_unchecked : forall i q fa live why,
+Lemma hull_access_checked : forall i q fa live,
   objects_fit (m_regions m) ->
   facts_hold ge m (fr_env fr) live ->
   (forall fb y, In fb live -> f_p fb = Tmp y ->
      once_has (single_definitions (fr_fn fr)) y = true -> dominating (fr_fn fr) l k y) ->
   fact_of q live = Some fa ->
   hull_covered i q (f_p fa) (f_lo fa) (f_al fa) live (single_definitions (fr_fn fr)) = true ->
-  inst_step ge fr m i <> Some (IStop (Unchecked why)).
+  exists p x off need, raw_access i = Some (q, x, off, need) /\
+    lookup q (fr_env fr) = Some (WPtr p) /\
+    access_res m (raw_address (ptr_addr p) off) (ptr_cap p)
+      (fst (access_size_align x)) need (snd (access_size_align x)) = Some ok.
 Proof using Hin Hmd Hpt Hr Hs.
-  intros i q fa live why Hfit Hl Hdom Hf H.
+  intros i q fa live Hfit Hl Hdom Hf H.
   destruct (fact_of_in _ _ _ Hf) as [Hfa Hq].
   destruct (Hl fa Hfa) as (pp & Eq & Hp & Hc). rewrite Hq in Eq.
   pose proof (fun y => Hdom fa y Hfa) as Hdp.
@@ -548,7 +551,7 @@ Proof using Hin Hmd Hpt Hr Hs.
   destruct (hull_span_passes _ _ _ _ _ _ Hl Hdom Hp Hdp Hs2) as (Hn2 & _ & al2 & Hc2).
   unfold near_offset in Hn1, Hn2. apply andb_true_iff in Hn1 as [Hn1 _], Hn2 as [_ Hn2].
   apply Z.leb_le in Hn1, Hn2.
-  apply (access_ok_not_unchecked ge fr m i q x off need pp why Ei Eq). rewrite Ex. simpl.
+  exists pp,x,off,need. split; [reflexivity|]. split; [exact Eq|]. rewrite Ex. simpl.
   unfold access_res in *.
   refine (cap_access_hull _ _ _ l1 (h1 - l1) r1 al1 l2 (h2 - l2) r2 al2 _ _ _ _
             Hfit Hc1 Hc2 _ Hn2 Hl1 _ Hsz _ _); [lia | lia | |].
@@ -566,6 +569,20 @@ Proof using Hin Hmd Hpt Hr Hs.
     destruct r3; [discriminate Hr3|].
     destruct (hull_span_passes _ _ _ _ _ _ Hl Hdom Hp Hdp Hs3) as (_ & _ & al3 & Hc3).
     eauto.
+Qed.
+
+Theorem hull_access_not_unchecked : forall i q fa live why,
+  objects_fit (m_regions m) ->
+  facts_hold ge m (fr_env fr) live ->
+  (forall fb y, In fb live -> f_p fb = Tmp y ->
+     once_has (single_definitions (fr_fn fr)) y = true -> dominating (fr_fn fr) l k y) ->
+  fact_of q live = Some fa ->
+  hull_covered i q (f_p fa) (f_lo fa) (f_al fa) live (single_definitions (fr_fn fr)) = true ->
+  inst_step ge fr m i <> Some (IStop (Unchecked why)).
+Proof using Hin Hmd Hpt Hr Hs.
+  intros i q fa live why Hfit Hl Hdom Hf H.
+  destruct (hull_access_checked i q fa live Hfit Hl Hdom Hf H) as (p & x & off & need & Raw & Eq & Pass).
+  exact (access_ok_not_unchecked ge fr m i q x off need p why Raw Eq Pass).
 Qed.
 
 End Chain.

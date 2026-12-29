@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List ZArith Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Runtime Machine
-  Walk Steps Identity Invariant Single.
+  Walk Steps Identity Invariant Single Persistence.
 From Backend Require Import LocatedRestrictions LocatedRegionSites.
 Import ListNotations.
 
@@ -101,14 +101,16 @@ Qed.
     existed when each definition ran. An unchanged region table preserves
     every such object, regardless of writes to its payload. *)
 Theorem fixed_run ge md c d : ge_module ge = md -> checked_module md -> fixed_regions md ->
-  reachable ge c d -> plain_stack c -> sinv ge md c -> objects_fit (m_regions (c_mem c)) ->
-  plain_stack d /\ sinv ge md d /\ m_regions (c_mem d) = m_regions (c_mem c).
+  reachable ge c d -> plain_stack c -> sinv ge md c -> InterpPersistence.I.inv ge md (c,0%Z) ->
+  objects_fit (m_regions (c_mem c)) -> plain_stack d /\ sinv ge md d /\
+  InterpPersistence.I.inv ge md (d,0%Z) /\ m_regions (c_mem d) = m_regions (c_mem c).
 Proof.
-  intros G Valid Fixed Run. induction Run; intros Plain Inv Fit.
+  intros G Valid Fixed Run. induction Run; intros Plain Inv Facts Fit.
   - destruct (fixed_step _ _ _ _ G Fixed (proj1 (proj1 Inv)) Plain H) as (Next & P & Same).
-    split; [exact P|]. split; [|exact Same].
-    exact (InterpSingle.next_sinv _ _ _ _ G Valid Next (persists_same _ _ Same) ltac:(now rewrite Same) Inv).
+    split; [exact P|]. split.
+    + exact (InterpSingle.next_sinv _ _ _ _ G Valid Next (persists_same _ _ Same) ltac:(now rewrite Same) Inv).
+    + exact (conj (InterpPersistence.next_inv_fit _ _ _ _ _ G Valid Fit Next Facts) Same).
   - auto.
-  - destruct (IHRun1 Plain Inv Fit) as (P & I & Same).
-    destruct (IHRun2 P I ltac:(now rewrite Same)) as (Q & J & Last). rewrite <- Same. auto.
+  - destruct (IHRun1 Plain Inv Facts Fit) as (P & I & F & Same).
+    destruct (IHRun2 P I F ltac:(now rewrite Same)) as (Q & J & K & Last). rewrite <- Same. auto.
 Qed.

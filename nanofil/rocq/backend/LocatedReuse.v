@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Bool Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Validate Runtime
-  Machine Evidence Walk Steps Identity Invariant Single Renew.
+  Machine Evidence Walk Steps Identity Invariant Single Renew Persistence.
 From Backend Require Import Located LocatedAllocation LocatedNeed Gimso SelectRep SelectDriver
   SelectTyped SelectLiveness LocatedEvidence LocatedRestrictions LocatedRegionSites LocatedRegionRun LocatedReplay.
 From Backend Require SelectRuntime LocatedLive LocatedBindings.
@@ -113,7 +113,7 @@ Proof.
   change (lf_at (lc_frame l) = Exec b (i::rest) j) in At. rewrite At in Site.
   pose proof (reuse_checked _ _ _ _ _ _ _ V InFile Site Form) as Valid.
   destruct (Replay Valid) as (Fit & Empty & Witness).
-  destruct (Witness Valid) as (state & fuel & init & first & Start & Steps & Link & [Inv _]).
+  destruct (Witness Valid) as (state & fuel & init & first & Start & Steps & Link & [Inv _] & _).
   pose proof (proj1 Env) as G. subst md.
   destruct (LocatedLive.observe needed _ ge _ _ (needed_layout _ V Plain Reads) V Link)
     as [((_ & _ & Doom & Point) & _ & Mem & _ & Equal) _].
@@ -178,11 +178,11 @@ Qed.
 
 (** When no instruction changes the region table, we can recover the
     bounds at any point directly from the caller. *)
-Corollary selection_reuse w family md ge : validated md -> SelectDriver.covered family md ->
+Lemma fixed_replay w family md ge : validated md -> SelectDriver.covered family md ->
   program_environment md ge -> (forall x, family md x = true -> restricted md x) ->
-  reuse_evidence w md ge.
+  forall c l, SelectRuntime.ready w md c -> reached md ge c l -> checked_module md -> replay md ge c l.
 Proof.
-  intros V (Plain & Reads & All) Env Restrict. apply replay_reuse; try assumption.
+  intros V (Plain & Reads & All) Env Restrict.
   intros c l Ready Run Valid. pose proof (restricted_sites _ _ All Restrict) as Fixed.
   destruct (reached_live _ _ _ _ _ V (needed_layout md V Plain Reads) Env Ready Run)
     as (state & Link & _ & fuel & init & first & Start & Steps).
@@ -191,8 +191,17 @@ Proof.
   destruct (SelectRuntime.initial_regions _ _ _ Ready) as [Fit Empty].
   destruct (fixed_run _ _ _ _ (proj1 Env) Valid Fixed Steps
     (conj (enter_plain _ _ (call_arguments c,call_arguments c) initial Fixed M Frame) (Forall_nil _))
-    (InterpSingle.start_sinv _ _ _ _ _ _ _ Valid M Frame) Fit) as (_ & Inv & Same).
+    (InterpSingle.start_sinv _ _ _ _ _ _ _ Valid M Frame)
+    (InterpPersistence.start_inv _ _ _ _ _ _ _ 0%Z Valid M Frame) Fit) as (_ & Inv & Facts & Same).
   assert (Mem : c_mem state = lc_mem l) by (inversion Link; reflexivity).
   rewrite Mem in Same. split; [now rewrite Same|]. split; [now rewrite Same|].
   intros _. eexists state,fuel,_,first. split; [exact Start|]. auto.
+Qed.
+
+Corollary selection_reuse w family md ge : validated md -> SelectDriver.covered family md ->
+  program_environment md ge -> (forall x, family md x = true -> restricted md x) ->
+  reuse_evidence w md ge.
+Proof.
+  intros V Covered Env Restrict. exact (replay_reuse w md ge V (proj1 Covered) (proj1 (proj2 Covered))
+    Env (fixed_replay w family md ge V Covered Env Restrict)).
 Qed.

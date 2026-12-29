@@ -18,7 +18,7 @@
     no longer holds a pointer to it. *)
 
 From Stdlib Require Import List ZArith Relations Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics Runtime Machine Identity Walk Single.
+From Nanofil Require Import Term Syntax Values Memory Semantics Runtime Machine Identity Walk Single Persistence.
 From Backend Require Import Located LocatedAllocation LocatedLive LocatedNeed Gimso SelectRep
   SelectDriver SelectLiveness.
 From Backend Require SelectRuntime.
@@ -33,7 +33,8 @@ Definition replay md ge c l :=
   objects_fit (m_regions (lc_mem l)) /\ freed_empty (m_regions (lc_mem l)) /\
   (checked_module md -> exists state fuel init first,
     starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first /\
-    reachable ge init state /\ LocatedLive.invariant needed (layout_of md) md state l /\ sinv ge md state).
+    reachable ge init state /\ LocatedLive.invariant needed (layout_of md) md state l /\
+    sinv ge md state /\ InterpPersistence.I.inv ge md (state,0)).
 
 Definition bases_fit m := forall b r, object_region b (m_regions m) = Some r -> b <= 2^48.
 
@@ -49,7 +50,8 @@ Proof.
   eexists _, fuel, _, _. split; [exact Start|]. split; [apply rt_refl|]. split.
   - exact (LocatedLive.initial needed _ _ _ (call_arguments c,call_arguments c) _ _ [] [] _ _
       (needed_layout md V Plain Reads) V M Frame Load (empty_stack _ _)).
-  - exact (InterpSingle.start_sinv _ _ _ _ _ _ _ Valid M Frame).
+  - split; [exact (InterpSingle.start_sinv _ _ _ _ _ _ _ Valid M Frame)|].
+    exact (InterpPersistence.start_inv _ _ _ _ _ _ _ 0 Valid M Frame).
 Qed.
 
 (** Which old checks can we still use after a step? If each object
@@ -60,9 +62,9 @@ Lemma replay_step w md ge c l next : validated md -> plain_module md -> no_dropp
   lstep ge (layout_of md) l next -> persists (lc_mem l) (lc_mem next) ->
   objects_fit (m_regions (lc_mem next)) -> freed_empty (m_regions (lc_mem next)) -> replay md ge c next.
 Proof.
-  intros V Plain Reads [G _] Ready (_ & _ & Old) Step Keep Fit Empty.
+  intros V Plain Reads [G _] Ready (BeforeFit & _ & Old) Step Keep Fit Empty.
   split; [exact Fit|]. split; [exact Empty|]. intro Valid.
-  destruct (Old Valid) as (state & fuel & init & first & Start & Run & Link & Inv).
+  destruct (Old Valid) as (state & fuel & init & first & Start & Run & Link & Inv & Facts).
   destruct (SelectRuntime.ready_file _ _ _ Ready) as [[M _] _]. subst md.
   assert (More : forall d, step_rel ge state d -> reachable ge init d)
     by (intros; eapply rt_trans; [exact Run|now apply rt_step]).
@@ -76,7 +78,11 @@ Proof.
   assert (Before : c_mem state = lc_mem l) by (inversion Link; reflexivity).
   assert (After : c_mem d = lc_mem next) by (inversion New; reflexivity).
   rewrite <- Before, <- After in Keep. rewrite <- After in Fit.
-  destruct Move; [eapply InterpSingle.next_sinv | eapply InterpSingle.fresh_sinv]; eauto.
+  rewrite <- Before in BeforeFit. split.
+  - destruct Move; [eapply InterpSingle.next_sinv | eapply InterpSingle.fresh_sinv]; eauto.
+  - destruct Move as [a d Move|a q k base Move [[Positive _] _]].
+    + exact (InterpPersistence.next_inv_fit _ _ _ _ _ eq_refl Valid BeforeFit Move Facts).
+    + exact (InterpPersistence.alloc_inv_positive _ _ _ _ _ _ _ 0 Move Positive Facts).
 Qed.
 
 (** A store can change the bytes of an object without changing its
