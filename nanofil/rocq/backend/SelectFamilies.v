@@ -3051,7 +3051,7 @@ Proof.
   destruct (call_successor os md x ord eb b pre group post off op X List Act B E Align Prefix Pick Real) as [Done Next].
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
   destruct Route as [[Route [addr Object]]|(External & Object & Span & Eligible & binding & Row & Ret)].
-  2: { destruct (proj1 (proj1 Link) name binding Row) as (_ & Find & Global & Free & _ & _ & _ & Header).
+  2: { destruct (proj1 (proj1 Link) name binding Row) as (_ & Find & Global & _ & Free & _ & _ & _ & Header).
        rewrite Object in Header. destruct Header as (obj & addr & Pin & Words & Entry).
        refine (SelectLibraryRun.library_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge)
          s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs
@@ -3991,8 +3991,12 @@ Proof.
     + exact (thunk_run s Checks table false true Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site)
         (proj2 (proj2 (Policy c Allowed))) H Site Cut Machine Inv).
     + exact (fast_run s Checks Env Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site) H Site Cut Machine Inv).
-    + exact (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env
+    + refine (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env _
         (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
+      intros n Outside. destruct (Policy c Allowed) as (_ & _ & [Rows Direct] & _).
+      destruct (proj1 Outside) as (f & block & d & args & F & B & I).
+      destruct (Direct n f block d args Outside F B I) as (b & sig & Row & _).
+      exact (proj1 (proj2 (proj2 (proj2 (Rows n b Row))))).
     + exact (SelectAllocRun.alloc_run w md os a ge hs Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (SelectSnapshot.snapshot_run w md os a ge hs Honest Built x c l pc u H Site Cut Machine Inv).
     + exact (SelectConsume.consume_run w md os a ge hs Honest Built Unique x c l pc u H Site Cut Machine Inv).

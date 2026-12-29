@@ -12,6 +12,7 @@ From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machi
   SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
   SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectFunctionGet SelectGetterForm SelectImportedReturn.
 From Backend Require Import SelectRouting SelectInv.
+From Backend Require SelectStubGetter.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -56,13 +57,18 @@ Theorem getter_call_run_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
-  (if remote then value_only_import md n /\ label_pc code (getter_symbol (name_text n)) = None
+  (if remote then (value_only_import md n \/ (outside_name md n /\
+      forall b, function_lower w n = Some b -> lookup n (ge_globals ge) = Some (mkPtr b (Fn n)))) /\
+      label_pc code (getter_symbol (name_text n)) = None
    else getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
   retained_on w md c l u K ro arrays -> entry_roots w c l K u ->
   reaches mode c pc u -> nth_error code pc = Some (ins0 "call" [get_operand remote n]) ->
   (S pc < List.length code)%nat -> 16 <= stack u <= stack s -> limit s <= stack u -> stack u mod 16 = 0 ->
   (stack s+8 <= tls s \/ tls s+24 <= stack u-16) ->
   accessible S64 (stack u-8) u = true -> accessible S64 (stack u-16) u = true ->
+  limit u = limit s ->
+  (forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
+    (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w c u t) ->
   (forall t b cap K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr b cap) ->
     intact w c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
     lock_state w (bytes t) (tls s) = released -> reg64_at t RAX = b -> reg64_at t RDX = b ->
@@ -70,9 +76,24 @@ Theorem getter_call_run_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
     home_lower w K' (lc_mem l) ro' t b cap -> run (cut (S pc)) l (S pc) t) ->
   run false l pc u.
 Proof.
-  intros code cut s run Built Unique Env H Ready Out Test State Roots Reach Here Bound Range Low Align Sep Map Scratch Next.
+  intros code cut s run Built Unique Env H Ready Out Test State Roots Reach Here Bound Range Low Align Sep Map Scratch Limit Preserve Next.
   destruct remote.
-  { destruct Test as [Value External].
+  { destruct Test as [[Value|[Called Lookup]] External].
+    2: { destruct (SelectStubGetter.resolve_getter w md a c lo l n u (lc_mem l) H Ready
+           (initial_import _ _ _ Ready n Called) External (history_at _ _ _ _ _ _ _ _ State)
+           Align ltac:(lia) Map Limit ltac:(rewrite Limit; unfold stack_slack; lia) (proj2 Range)) as [Safe Step].
+      eapply routed_line; [exact Here|exact Route|exact Safe|]. intro h.
+      destruct (Step h pc) as (t & Go & Mapped & Bytes & Saved & Hist & b & Row & AX & DX).
+      unfold ins0 in Go. cbn [get_operand] in *. rewrite Go. exists l. split; [apply rt_refl|]. rewrite Limit in Bytes.
+      assert (Private : private_change s u t).
+      { intros x Away. split; [apply Bytes; lia|now rewrite Mapped]. }
+      refine (Next t b (Fn n) K ro arrays (Lookup b Row) (Preserve t Saved Mapped Bytes) _ _ AX DX _ _ _).
+      - left. apply read_at_agree. intros i I. cbn in I. apply Bytes. pose proof (proj1 (proj2 (proj2 Roots))). lia.
+      - exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ State) Private))
+          (proj1 (proj2 Roots))).
+      - split; auto.
+      - exact (retained_change _ _ _ _ _ _ _ _ _ Ready State Mapped Private).
+      - right. exists n. split; [reflexivity|]. split; [exact Row|exact (proj2 (linked_functions _ _ H _ _ Row) _ _ Hist)]. }
     destruct (initial_imported_value _ _ _ Ready n Value) as (g & flag & obj & Row & _).
     assert (Global : lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (global_id (payload_base g)) flag))).
     { apply (linked_imported_value _ _ _ Env n _ _ Value). unfold imported_data in Row.

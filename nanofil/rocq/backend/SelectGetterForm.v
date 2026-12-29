@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Nanofil Require Validate.
-From Backend Require Abi Gimso.
+From Backend Require Abi Gimso SelectRuntime SelectTotal.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
@@ -29,22 +29,59 @@ Definition fam_function_get md x := match action x with
 Definition imported_ok md n :=
   match Abi.getter_target (Abi.module_symbols md) n, find_direct n md, find_alias n md with
   | GetExternal y,None,None => name_eqb n y && negb (Validate.data_named md n) && negb (is_free_name n) &&
-      negb (existsb (fun it => Validate.calls_global it n) md) &&
       match force_pieces (module_code_allocated md) with
       | Some os => outside_code (output_lines os) (getter_symbol (name_text n))
       | None => false end
   | _,_,_ => false end.
 
-Lemma imported_copy md os n : force_pieces (module_code_allocated md) = Some os ->
-  imported_ok md n = true -> (Gimso.copies_global md n -> Gimso.value_only_import md n) /\
+(** A weak declaration does not define data. The compiler records it
+    separately so that a missing definition can return a null pointer. *)
+Lemma weak_declared md n al : In (IData n LExternWeak al []) md ->
+  nm_mem n (Abi.sy_weak (Abi.module_symbols md)) = true.
+Proof.
+  unfold Abi.module_symbols.
+  match goal with |- context [fold_left ?step md _] =>
+    enough (Strong : forall xs sy, In (IData n LExternWeak al []) xs \/ nm_mem n (Abi.sy_weak sy) = true ->
+      nm_mem n (Abi.sy_weak (fold_left step xs sy)) = true) by (intros; apply Strong; now left)
+  end.
+  induction xs as [|it xs IH]; intros sy H; [destruct H; [contradiction|assumption]|]. apply IH.
+  destruct H as [[->|InTail]|Old]; [right; cbn [Abi.sy_weak]; rewrite nm_mem_add,term_eqb_refl; reflexivity|now left|right].
+  destruct it as [f| |x lk a items|]; cbn beta iota zeta;
+    repeat match goal with |- context [match ?v with _ => _ end] => destruct v end;
+    cbn [Abi.sy_weak]; try exact Old; rewrite nm_mem_add,Old; apply orb_true_r.
+Qed.
+
+Lemma imported_copy md os n : Gimso.validated md -> force_pieces (module_code_allocated md) = Some os ->
+  imported_ok md n = true -> (Gimso.copies_global md n -> Gimso.value_only_import md n \/ SelectRuntime.outside_name md n) /\
   label_pc (output_lines os) (getter_symbol (name_text n)) = None.
 Proof.
-  intros Built Test. unfold imported_ok in Test.
+  intros Valid Built Test. unfold imported_ok in Test.
   destruct (Abi.getter_target (Abi.module_symbols md) n) eqn:Get; try discriminate.
   destruct (find_direct n md) eqn:Direct; [discriminate|]. destruct (find_alias n md) eqn:Alias; [discriminate|].
-  rewrite Built,!andb_true_iff,!negb_true_iff in Test. destruct Test as [[[[Eq Data] Free] Calls] Target].
+  rewrite Built,!andb_true_iff,!negb_true_iff in Test. destruct Test as [[[Eq Data] Free] Target].
   apply term_eqb_eq in Eq. rewrite <- Eq in Get. split.
-  - intro Copy. unfold Gimso.value_only_import. auto 8.
+  - intro Copy. destruct (existsb (fun it => Validate.calls_global it n) md) eqn:Calls.
+    2: { left. unfold Gimso.value_only_import. auto 8. }
+    right. split.
+    + apply existsb_exists in Calls as (it & Member & Call).
+      pose proof (SelectTotal.inside_module _ _ Valid Member) as Core.
+      destruct it as [f| | |]; try contradiction; try discriminate.
+      apply existsb_exists in Call as (b & Block & Call). apply existsb_exists in Call as (i & Site & Call).
+      destruct i; try discriminate. match type of Call with context [match ?v with Global _ => _ | _ => _ end] => destruct v end;
+        try discriminate. apply term_eqb_eq in Call. subst. do 4 eexists. eauto.
+    + repeat split; try assumption. intros lk al items Member.
+      assert (Weak : lk = LExternWeak).
+      { unfold Validate.data_named in Data. clear -Data Member. induction md as [|it md IH]; [contradiction|].
+        destruct Member as [->|Tail].
+        - destruct lk; try reflexivity; cbn [Validate.first_data_linkage] in Data; rewrite term_eqb_refl in Data; discriminate.
+        - apply IH; [|exact Tail]. destruct it as [| |x k a ds|]; try exact Data.
+          destruct k; cbn [Validate.first_data_linkage] in Data; try exact Data;
+            destruct (name_eqb x n); try discriminate; exact Data. }
+      subst lk. unfold Gimso.validated,Validate.valid,Validate.valid_items in Valid. destruct (existsb _ _); [discriminate|].
+      injection Valid as Valid. apply andb_true_iff in Valid as [_ All]. rewrite forallb_forall in All.
+      specialize (All _ Member). cbn [Validate.valid_data] in All. unfold Validate.valid_data in All.
+      rewrite !andb_true_iff in All. destruct All as [[[[_ Good] _] _] _]. destruct items; [|discriminate].
+      unfold Abi.getter_target in Get. rewrite (weak_declared _ _ _ Member) in Get. destruct (_ && _); discriminate.
   - unfold outside_code in Target. destruct (label_pc _ _); [discriminate|reflexivity].
 Qed.
 
@@ -80,7 +117,7 @@ Qed.
 (** The call returns inside the copy. A local getter lies outside the
     function body. An imported getter has no label in this file. *)
 Lemma getter_window os md x ord eb off idx n d dest remote :
-  force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  Gimso.validated md -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) ->
   (if remote then imported_ok md n = true else getter_ok md n = true \/ function_ok md n = true) -> let rc := context x in
   SelectAllocForm.address_ok rc d dest = true -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
@@ -88,11 +125,11 @@ Lemma getter_window os md x ord eb off idx n d dest remote :
   emitted x = rgetter_call rc (get_operand remote n) d /\
   List.length (emitted x) = 6%nat /\ resumes os md x = [].
 Proof.
-  intros Built Labels Act Test rc Reg Wide Slot Check.
+  intros Valid Built Labels Act Test rc Reg Wide Slot Check.
   assert (Call : plan_call os md (ins0 "call" [get_operand remote n]) = false).
   { destruct remote.
     { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
-      now rewrite (proj2 (imported_copy _ _ _ Built Test)). }
+      now rewrite (proj2 (imported_copy _ _ _ Valid Built Test)). }
   assert (Target : exists dst, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\ cuts os md dst = false).
   { destruct Test as [Data|Function].
     - destruct (checked_getter _ _ Data) as (lk & align & data & link & flags & Member & Flags & _).

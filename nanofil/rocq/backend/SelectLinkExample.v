@@ -3,7 +3,7 @@
     there. The caller returns the imported function's answer. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
 From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64ProcedureLoop
   Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
@@ -126,7 +126,10 @@ Proof.
     + refine (proj1 (SelectStubGetter.outside md code RefStrong inner SelectStubExample.Body.outer
         _ (CResult (TAtom "y") W) [Arg W (Tmp (TAtom "x"))] eq_refl (or_introl eq_refl)
         (or_intror (or_intror (or_introl eq_refl))) (or_introl eq_refl))).
-    + repeat split; try discriminate. exists 135,8193. split; [reflexivity|]. split; [reflexivity|].
+    + repeat split; try discriminate.
+      { intros (g & block & d & [E|[]] & B & I). injection E as <-.
+        destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate. }
+      exists 135,8193. split; [reflexivity|]. split; [reflexivity|].
       apply same_entry. repeat split; discriminate.
   - intros n f b d args _ [E|[]] B I. injection E as <-.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Eq|[]]. injection Eq as <- <- <-.
@@ -198,7 +201,7 @@ Defined.
 Example local_refused : line_at collision_link 8193 = Some 68%nat /\ ~ linked_imports model md collision_link env table.
 Proof.
   split; [reflexivity|]. intros [Rows _]. specialize (Rows inner row eq_refl).
-  destruct Rows as (_ & _ & _ & _ & _ & _ & _ & _ & _ & sig & entry & Fast & _ & Outside & _).
+  destruct Rows as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & sig & entry & Fast & _ & Outside & _).
   change (Some (135,8193) = Some (sig,entry)) in Fast. injection Fast as <- <-. discriminate.
 Qed.
 
@@ -251,6 +254,12 @@ Proof.
   split; [reflexivity|]. exists first. repeat split; discriminate.
 Qed.
 
+Lemma no_shared_copy n : ~ copies_global file n.
+Proof.
+  intros (f & block & d & [E|[]] & B & I). injection E as <-. destruct B as [<-|[]].
+  destruct I as [Bad|[Bad|[]]]; discriminate.
+Qed.
+
 Example shared_imports : linked_imports image file targets (mkGenv file [] (fun _ _ => None)) rows.
 Proof.
   split.
@@ -258,12 +267,14 @@ Proof.
     + apply term_eqb_eq in E. subst n. intros [= <-]. split.
       * split; [exists caller; do 3 eexists; split; [now left|]; split; [left; reflexivity|left; reflexivity]|].
         repeat split. intros lk align items [Bad|[]]. discriminate.
-      * repeat split; try discriminate. exists 1066,6924080. split; [reflexivity|]. split; [reflexivity|exact (proj1 (proj2 (proj2 two_names)))].
+      * repeat split; try discriminate. { intro Copy. now elim (no_shared_copy _ Copy). }
+        exists 1066,6924080. split; [reflexivity|]. split; [reflexivity|exact (proj1 (proj2 (proj2 two_names)))].
     + destruct (name_eqb n (TAtom "fgetc")) eqn:G; [|discriminate].
       apply term_eqb_eq in G. subst n. intros [= <-]. split.
       * split; [exists caller; do 3 eexists; split; [now left|]; split; [left; reflexivity|right; left; reflexivity]|].
         repeat split. intros lk align items [Bad|[]]. discriminate.
-      * repeat split; try discriminate. exists 1066,6924080. split; [reflexivity|]. split; [reflexivity|exact (proj2 (proj2 (proj2 two_names)))].
+      * repeat split; try discriminate. { intro Copy. now elim (no_shared_copy _ Copy). }
+        exists 1066,6924080. split; [reflexivity|]. split; [reflexivity|exact (proj2 (proj2 (proj2 two_names)))].
   - intros n f block d args _ [E|[]] B I. injection E as <-. destruct B as [<-|[]].
     destruct I as [Eq|[Eq|[]]]; injection Eq as <- <- <-.
     + exists (Binding first one library),1066,6924080. repeat split; [now left|].
@@ -323,6 +334,69 @@ Lemma build_ok program : match force_pieces (module_code_allocated program) with
 Proof.
   destruct (force_pieces _) as [os|] eqn:Code; [|discriminate].
   intro Unique. exists (output_lines os),os. auto.
+Qed.
+
+(** The caller takes the address of the same function it calls by name.
+    The pointer must survive the call even though the caller discards
+    the integer result. *)
+Definition address_file := [IFunc ir_fn{ "export" "address"(W %"x") -> (RClass P) {
+  @"start": %"p":P = Copy $"inner";
+    call %"y" : W = $"inner"(W %"x") => ret %"p"
+} }].
+
+Definition address_env := mkGenv address_file [(inner,mkPtr 4096 (Fn inner))] (fun _ _ => None).
+
+Example copied_and_called : copies_global address_file inner /\ outside_name address_file inner.
+Proof.
+  split.
+  - do 3 eexists. split; [now left|]. split; [now left|now left].
+  - split; [do 4 eexists; split; [now left|]; split; [now left|right; now left]|].
+    repeat split. intros lk al items [Bad|[]]. discriminate.
+Qed.
+
+(** The linker places the header at 4080. The pointer in the IR must
+    address the first word after that header, just as the [[getter]] does. *)
+Example copied_address : exists base, function_lower model inner = Some base /\
+  symbol_address (runtime fallback) (function_object_symbol (name_text inner)) = Some (base - 16) /\
+  lookup inner (ge_globals address_env) = Some (mkPtr base (Fn inner)) /\
+  SelectLibrary.linked_imports model address_file a address_env table.
+Proof.
+  destruct (initial_import _ _ _ (proj1 ready_outer) inner (proj1 (proj1 linked_table inner row eq_refl))) as [_ [base Lower]].
+  exists base. split; [exact Lower|]. split; [exact (proj1 (linked_functions _ _ (linked fallback) _ _ Lower))|].
+  destruct (pin _ _ Lower) as [_ ->]. split; [reflexivity|]. apply SelectLibrary.fast_table. split.
+  - intros n b Row. destruct (proj1 linked_table _ _ Row) as (_ & _ & _ & _ & Rest).
+    unfold table in Row. destruct (name_eqb n inner) eqn:E; [|discriminate]. apply term_eqb_eq in E. subst n.
+    split; [exact (proj2 copied_and_called)|]. split; [reflexivity|]. split; [reflexivity|]. split; [|exact Rest].
+    intros _ base Lower'. destruct (pin _ _ Lower') as [_ ->]. reflexivity.
+  - intros n f b d args _ [E|[]] B I. injection E as <-. destruct B as [<-|[]].
+    destruct I as [Bad|[Eq|[]]]; [discriminate|]. injection Eq as <- <- <-.
+    exists row,135,8193. repeat split; [now left|].
+    eexists. split; [vm_compute; reflexivity|]. split; [reflexivity|vm_compute; easy].
+Qed.
+
+Example missing_address : let missing := mkGenv address_file [] (fun _ _ => None) in
+  external_target missing inner = true /\ ~ SelectLibrary.linked_imports model address_file a missing table.
+Proof.
+  split; [reflexivity|]. intros [Rows _]. destruct (Rows inner row eq_refl) as (_ & _ & _ & Copy & _).
+  discriminate (Copy (proj1 copied_and_called) 4096 eq_refl).
+Qed.
+
+Example address_safe : validated address_file /\ exists lines, compiles_to_amd64 address_file lines /\
+  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) address_file lines /\
+  preserves_outcomes OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w)
+    (FileCall.result (SelectRuntime.function_lower w)) (SelectLibrary.links OpenIR.E_safe w imports)
+    (SelectFamilies.sites w) address_file lines.
+Proof.
+  assert (V : validated address_file) by (vm_compute; reflexivity).
+  assert (Covered : SelectDriver.covered SelectFamilies.family address_file).
+  { split; [intros g [E|[]]; injection E as <-; reflexivity|].
+    split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
+    intros _ _ _ [<-|[]] [<-|[<-|[]]]; exact I. }
+  split; [exact V|]. destruct (build_ok address_file ltac:(vm_compute; reflexivity)) as [lines Built].
+  exists lines. split; [exact Built|]. intros w imports. split.
+  - exact (SelectFamilies.safe OpenIR.E_safe w imports address_file lines V Covered Built).
+  - exact (SelectFamilies.outcomes OpenIR.E_safe w imports address_file lines V Covered Built).
 Qed.
 
 (** Both ends of the small-copy range use ordinary outside calls.

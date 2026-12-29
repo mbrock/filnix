@@ -89,7 +89,10 @@ Proof.
     1,3,5: split; [exists caller; eexists; eexists; eexists; split; [now left|]; split; [left; reflexivity|];
       first [left; reflexivity|right; left; reflexivity|right; right; left; reflexivity]|
       repeat split; intros lk align items [Bad|[]]; discriminate].
-    all: repeat split; try discriminate; exists 4096,999; split; [reflexivity|]; split; [exact header|].
+    all: repeat split; try discriminate.
+    all: try solve [intros (f & block & d & [E|[]] & B & I); injection E as <-; destruct B as [<-|[]];
+      destruct I as [Bad|[Bad|[Bad|[]]]]; discriminate].
+    all: exists 4096,999; split; [reflexivity|]; split; [exact header|].
     all: split; [reflexivity|]; exists "shared"; repeat split; discriminate.
   - intros n f block d args _ [E|[]] B I. injection E as <-. destruct B as [<-|[]].
     destruct I as [Eq|[Eq|[Eq|[]]]]; injection Eq as <- <- <-.
@@ -102,7 +105,7 @@ Qed.
 Example rejected_before : ~ SelectImport.linked_imports w md link ge table.
 Proof.
   intros [Rows _]. destruct (Rows _ (row print_fn) (eq_refl : table (fn_name print_fn) = _))
-    as (_ & _ & _ & _ & _ & _ & Bad & _). discriminate.
+    as (_ & _ & _ & _ & _ & _ & _ & Bad & _). discriminate.
 Qed.
 Example too_short : ~ prefix_ok print_fn [Arg P (Const 0)].
 Proof. intros [Bad _]. vm_compute in Bad. lia. Qed.

@@ -136,7 +136,7 @@ Proof.
         Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
       unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
       exact (import_return w md os a ge hs c parent rc (General (SelectResult.Plain None)) 0 resume l call _ exit fast u initial pc before Inv Objects Tail Cut Next End Label Pair Transfer). }
-    destruct (Lookup n b Row) as (_ & Find & Global & Free & Name & Reporter & Check & FastEntry).
+    destruct (Lookup n b Row) as (_ & Find & Global & _ & Free & Name & Reporter & Check & FastEntry).
     rewrite Object in FastEntry. destruct FastEntry as (Found & Fixed & Sym & EntryFor).
     assert (Site : external_site ge (config_of lo l) call).
     { split; [exact (proj1 Control)|]. split; [exact At|]. split; [exact Find|now split]. }

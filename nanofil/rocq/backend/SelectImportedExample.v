@@ -70,5 +70,6 @@ Definition invoke_g := ir_fn{ "export" "invoke"() -> (RClass W) {
 
 Example copy_only : let file := [IFunc address_of_g] in
   validated file /\ existsb (SelectGetterForm.fam_get file) (SelectDriver.items file) = true /\
-  SelectGetterForm.imported_ok (IFunc invoke_g :: file) key = false.
-Proof. vm_compute. easy. Qed.
+  SelectGetterForm.imported_ok (IFunc invoke_g :: file) key = true /\
+  ~ value_only_import (IFunc invoke_g :: file) key.
+Proof. repeat split. intros (_ & _ & _ & _ & _ & _ & Bad). discriminate. Qed.

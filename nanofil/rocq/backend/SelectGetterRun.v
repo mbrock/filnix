@@ -26,15 +26,17 @@ Let lo := layout_of md.
 
 Theorem getter_run {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge ->
+  (forall n, SelectRuntime.outside_name md n -> copies_global md n -> forall base,
+    SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
     0 <= loc < size_modulus S64) -> run_family w md os a ge hs (result:=result) (fam_get md).
 Proof.
-  intros Honest Valid Built Labels Environment Origins x c l pc u Ok Site Cut Machine Inv.
+  intros Honest Valid Built Labels Environment Imports Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & remote & Act & Test & Dest & Source).
   unfold SelectAllocForm.result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
   destruct Dest as [[[[Wide Member] Kept] Check] AddrOk]. apply temp_member in Member.
-  destruct (getter_window os md x _ _ _ _ _ _ _ remote Built Labels Act Test AddrOk Wide Slot Check) as (Lines & Len & Empty).
+  destruct (getter_window os md x _ _ _ _ _ _ _ remote Valid Built Labels Act Test AddrOk Wide Slot Check) as (Lines & Len & Empty).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -99,8 +101,10 @@ Proof.
       { rewrite (proj1 (proj2 (proj2 Aligned))). apply in_or_app. left. apply in_flat_map.
         exists g. split; [apply in_or_app; right; now left|rewrite Code; apply in_or_app; right; now left]. }
       destruct remote.
-      - destruct (imported_copy _ _ _ Built Test) as [Value External]. split; [apply Value|exact External].
-        exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy].
+      - destruct (imported_copy _ _ _ Valid Built Test) as [Value External]. split; [|exact External].
+        assert (Copied : copies_global md n).
+        { exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy]. }
+        destruct (Value Copied) as [Data|Called]; [now left|right; exact (conj Called (Imports n Called Copied))].
       - destruct Test as [Data|Function]; [now left|]. right. split; [exact Function|].
         eapply SelectFunctionGet.local_copy; [exact Function|exact At|exact (nth_error_In _ _ B)|exact Copy]. }
     intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.

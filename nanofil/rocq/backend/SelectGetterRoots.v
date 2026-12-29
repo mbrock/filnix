@@ -13,6 +13,7 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm SelectMap SelectMapHelper SelectMoves.
 From Backend Require SelectTrace SelectPollFrame SelectSuspended SelectAuxGetter SelectAuxKeep SelectAuxOrigin SelectMapActive SelectMapOrigin SelectMapStack.
 From Backend Require Import SelectRouting.
+From Backend Require SelectAtomicFrame.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -25,7 +26,9 @@ Theorem getter_roots_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
   returns_outside a c /\ services mode w md c ->
-  (if remote then value_only_import md n /\ label_pc (output_lines os) (getter_symbol (name_text n)) = None
+  (if remote then (value_only_import md n \/ (outside_name md n /\
+      forall x, function_lower w n = Some x -> lookup n (ge_globals ge) = Some (mkPtr x (Fn n)))) /\
+      label_pc (output_lines os) (getter_symbol (name_text n)) = None
    else getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
@@ -102,8 +105,13 @@ Proof.
       stack (Amd64AuditWorld.initial env)+8 <= tls (Amd64AuditWorld.initial env)) in Apart.
     rewrite <- Init in Apart. unfold stack_slack in Apart. lia. }
   refine (getter_call_run_by a c ge _ mode rep l pc u w md _ ro arrays n remote Route Built Unique Env H Ready Out Test Kept Entry Reach Line Size
-    Space (proj1 Range) Align Sep _ _ _).
+    Space (proj1 Range) Align Sep _ _ _ _ _).
   1,2: apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia.
+  { unfold limit at 1. rewrite TLS. exact (eq_trans (current_limit _ _ _ _ _ _ _ _ State) Limit). }
+  { intros t Saved Mapped Bytes. refine (SelectAtomicFrame.atomic_intact w md c s u t rc Ready
+      (links _ _ _ _ _ _ _ _ State) Frame Framed TLS Thread (proj1 Range) Low _ High Saved Mapped (fun x Away _ => Bytes x Away)).
+    rewrite (proj1 (previous _ _ _ Frame Framed TLS)). pose proof (proj1 (exit_link _ _ _ Area Framed)).
+    unfold frame_link,at_slot in *. lia. }
   intros t x cap K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Root.
   assert (Meta : metadata_kept w u t).
   { intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y) as [A B].

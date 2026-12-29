@@ -73,7 +73,9 @@ Proof.
   split.
   - intros n b. unfold imports. destruct (name_eqb n inner) eqn:E; [|discriminate].
     apply term_eqb_eq in E. subst n. intros [= <-]. split; [exact (proj1 (proj1 linked_table inner row eq_refl))|].
-    repeat split; try discriminate. exists 135,8193. split; [reflexivity|]. split; [reflexivity|].
+    repeat split; try discriminate.
+    { exact (proj1 (proj2 (proj2 (proj2 (proj1 linked_table inner row eq_refl))))). }
+    exists 135,8193. split; [reflexivity|]. split; [reflexivity|].
     apply same_entry. repeat split; discriminate.
   - intros n f b d args _ [E|[]] B I. injection E as <-.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Eq|[]]. injection Eq as <- <- <-.

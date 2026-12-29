@@ -4,7 +4,7 @@
     signatures disagree. It also excludes floating arguments on the
     generic route. A fast call can still pass floating arguments. *)
 From Stdlib Require Import List String Bool ZArith Relations.
-From Nanofil Require Import Term Syntax Values Memory Runtime Semantics ExternalMachine.
+From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditInterface Gimso
   SelectTerms SelectRep SelectRuntime SelectContext SelectFramedSafety SelectIndirectLink SelectImport.
@@ -34,10 +34,15 @@ Definition prefix_ok f args := let n := List.length (fn_params f) in
     library, the linker describes the fixed parameters and result.
     This check cannot compare that description with the real callee.
     Another file can also define a generic-only function. We assume
-    its answer here until the cross-file proof covers that case. *)
+    its answer here until the cross-file proof covers that case.
+
+    A direct call needs only the function's name. If the caller also
+    copies its address, the IR must give that name the same address
+    that the linked [[getter]] returns. *)
 Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imports) :=
   (forall n b, table n = Some b -> let g := callee b in
     outside_name md n /\ find_fn ge n = None /\ external_target ge n = true /\
+    (copies_global md n -> forall base, function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) /\
     is_free_name n = false /\ fn_name g = n /\
     reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail" /\
     match fast_object w n with
@@ -63,7 +68,7 @@ Lemma fast_table w md {rt code} (a : addresses rt code) ge table :
 Proof.
   intros [Rows Calls]. split.
   - intros n b Row. destruct (Rows n b Row) as
-      (Outside & Find & External & Free & Name & Found & Fixed & Report & Check & tag & dest & Fast & Symbol & Entry).
+      (Outside & Find & External & Copy & Free & Name & Found & Fixed & Report & Check & tag & dest & Fast & Symbol & Entry).
     rewrite Fast. repeat (split; [assumption|]). exact Entry.
   - intros n f block d args Outside Member Block Site.
     destruct (Calls n f block d args Outside Member Block Site) as (b & sig & dest & Row & Sig & Fast & Ret & Params & Rest).
@@ -117,7 +122,7 @@ Lemma fast_library E w md {rt code} (a : addresses rt code) ge table origin :
   SelectImport.linked_imports w md a ge table -> library_imports w md a ge table E origin.
 Proof.
   intros [Rows _] site b xs m p u F thread D (Row & No & _).
-  destruct (Rows _ _ Row) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & tag & dest & Fast & _). congruence.
+  destruct (Rows _ _ Row) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & tag & dest & Fast & _). congruence.
 Qed.
 
 (** The same file may call one library through a fast entry and

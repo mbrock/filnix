@@ -147,10 +147,15 @@ Arguments entry_for {rt code} a addr logical.
     only fast entries. Each call must match the function's signature
     and leave room for both packets and the first stack check.
     For a single file, [SelectLibrary.linked_imports] also accepts
-    libraries that take arguments in a buffer. *)
+    libraries that take arguments in a buffer.
+
+    When the caller also copies the function's address, the IR needs
+    the same pointer as the [[getter]]. The linker places the function
+    object sixteen bytes after the symbol that names its header. *)
 Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imports) :=
   (forall n b, table n = Some b ->
     outside_name md n /\ find_fn ge n = None /\ external_target ge n = true /\
+    (copies_global md n -> forall base, function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) /\
     is_free_name n = false /\ fn_name (callee b) = n /\
     find_fn (environment b) n = Some (Semantics.Defined (callee b)) /\ variadic_func (callee b) = false /\
     reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail" /\
