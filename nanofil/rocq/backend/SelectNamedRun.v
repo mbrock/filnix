@@ -1,7 +1,7 @@
 (** Calling a variadic function takes several machine calls. We follow
     the processor from the original call until the function receives
-    its arguments. The collector can use the caller's [[stack map]]
-    throughout that preparation. *)
+    its arguments. The collector can use the caller's stack map
+    to find its [[root|roots]] throughout that preparation. *)
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.

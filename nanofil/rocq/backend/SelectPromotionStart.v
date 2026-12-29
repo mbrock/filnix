@@ -1,6 +1,6 @@
 (** The collector must still find the caller's pointers while the
-    runtime copies the arguments. We check that the copy leaves the
-    slots in the caller's [[stack map]] alone. *)
+    runtime copies the arguments. We check that the copy preserves
+    the [[root|roots]] listed in the caller's stack map. *)
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.

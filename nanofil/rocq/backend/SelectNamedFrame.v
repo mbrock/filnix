@@ -1,6 +1,6 @@
 (** The adapter pushes the body's return address below its own saved
     registers. We show that the stack still reaches the caller's
-    [[stack map]] and that its older roots survive the call. *)
+    stack map and that its older [[root|roots]] survive the call. *)
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
