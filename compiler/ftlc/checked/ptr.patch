@@ -284,7 +284,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,87 @@ Program Parser::run() {
+@@ -95,6 +95,88 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -346,6 +346,7 @@ index 54d8572..df339eb 100644
 +        drain_lazy();
 +        for (const char* name : {"__ftlc_bound", "__ftlc_flags", "fstat", "stat", "lstat", "remove", "strerror", "__ftl_strerror_gnu", "perror", "mkdir", "mkfifo",
 +                                 "flockfile", "funlockfile", "getc_unlocked", "wctype", "__freadahead", "__freading", "__fseterr", "__fpurge",
++                                 "mmap", "munmap", "mprotect", "mlock", "madvise",
 +                                 "shmget", "shmat", "shmdt", "shmctl", "msgctl", "msgsnd", "msgrcv", "semop",
 +                                 "socketpair", "bind", "connect", "accept", "accept4", "getsockname", "getpeername",
 +                                 "setsockopt", "getsockopt", "send", "recv", "sendto", "recvfrom", "__pz_poll", "select",
@@ -397,6 +398,17 @@ index 68ee827..27a9040 100644
      UnorderedMap<String, Type*> fn_wrappers_, undefined_wrappers_;
      UnorderedSet<StructDef*> fn_wrapper_types_;
      UnorderedSet<StructDef*> move_only_wrappers_;
+diff --git a/src/front/preprocess.cpp b/src/front/preprocess.cpp
+--- a/src/front/preprocess.cpp
++++ b/src/front/preprocess.cpp
+@@ -952,6 +952,7 @@
+         {"MADV_NORMAL", 0}, {"MADV_RANDOM", 1}, {"MADV_SEQUENTIAL", 2}, {"MADV_WILLNEED", 3}, {"MADV_DONTNEED", 4},
+         {"MS_ASYNC", 1}, {"MS_INVALIDATE", 2}, {"MS_SYNC", 4}, {"MADV_FREE", 8}, {"MADV_HUGEPAGE", 14},
+         {"MADV_NOHUGEPAGE", 15}, {"FD_SETSIZE", 1024}, {"CPU_SETSIZE", 1024}, {"FUTEX_WAIT", 0}, {"FUTEX_WAKE", 1},
++        {"MADV_DONTDUMP", 16},
+         {"MADV_DONTFORK", 10}, {"MADV_DOFORK", 11}, {"PROT_GROWSDOWN", 0x01000000}, {"PROT_GROWSUP", 0x02000000},
+         {"FUTEX_PRIVATE_FLAG", 128}, {"FUTEX_WAIT_PRIVATE", 128}, {"FUTEX_WAKE_PRIVATE", 129},
+         {"FUTEX_WAIT_BITSET", 9}, {"FUTEX_WAKE_BITSET", 10}, {"FUTEX_WAIT_BITSET_PRIVATE", 137},
 diff --git a/src/front/sema_arith_ext.cpp b/src/front/sema_arith_ext.cpp
 index e340b79..70de3af 100644
 --- a/src/front/sema_arith_ext.cpp

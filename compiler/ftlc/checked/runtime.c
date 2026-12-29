@@ -2047,6 +2047,94 @@ int __pz_os_gethostname(char *out, unsigned long n, void *d) {
     return status;
 }
 
+// A private mapping has a metadata page, the requested pages and an equally
+// large shadow. The header and shadow stay accessible when the caller puts
+// guard pages at either end. Only the runtime can reach the list links.
+struct __pz_mapping {
+    struct __pz_mapping *next;
+    unsigned long size;
+    struct __pz_header header;
+};
+static struct __pz_mapping *__pz_maps;
+static int __pz_map_lock;
+enum { PZ_GUARD, PZ_LOCK, PZ_DONTDUMP, PZ_UNMAP };
+
+void *__pz_os_mmap(void *addr, unsigned long n, int prot, int flags, int fd, long off,
+                   void *d, void **ret) {
+    *ret = 0;
+    if (addr || prot != 3 || flags != 0x22 || fd != -1 || off) {
+        errno = 95;
+        return (void *)-1;
+    }
+    if (!n || n > 0x3ffffffff000UL) { errno = 22; return (void *)-1; }
+    unsigned long size = (n + 4095) & ~4095UL;
+    char *base = mmap(0, 4096 + size * 2, prot, flags, fd, off);
+    if (base == (void *)-1) return base;
+    char *p = base + 4096;
+    struct __pz_mapping *m = (struct __pz_mapping *)p - 1;
+    m->size = n;
+    m->header.upper = p + n;
+    m->header.aux = (unsigned long)(p + size) | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
+    __pz_gc_register_global(__pz_thread_get(), &m->header);
+    __ftl_mutex_lock(&__pz_map_lock);
+    m->next = __pz_maps;
+    __pz_maps = m;
+    __ftl_mutex_unlock(&__pz_map_lock);
+    *ret = p;
+    return p;
+}
+
+// Match the capability, not just the numeric address. Serialize changes to
+// a mapping so a late operation cannot change a retired range. Like Linux,
+// accept lengths up to the end of the last page.
+static int __pz_map_op(void *d, const void *addr, unsigned long n, int op) {
+    __ftl_mutex_lock(&__pz_map_lock);
+    struct __pz_mapping **link = &__pz_maps;
+    while (*link && (void *)(*link + 1) != d) link = &(*link)->next;
+    struct __pz_mapping *m = *link;
+    unsigned long start = (unsigned long)addr - (unsigned long)d;
+    unsigned long size = m ? (m->size + 4095) & ~4095UL : 0;
+    int rc = -1;
+    if (!n || start >= size || n > size - start) errno = 22;
+    else if (op == PZ_GUARD) rc = mprotect((void *)addr, n, 0);
+    else if (op == PZ_LOCK) rc = mlock(addr, n);
+    else if (op == PZ_DONTDUMP) rc = madvise((void *)addr, n, 16);
+    else if (start || size - n >= 4096) errno = 22;
+    else {
+        // A worker may already have checked a load, or be sleeping in a
+        // syscall with this address. Retire the pages without allowing the
+        // kernel to reuse their addresses for unrelated data. The header
+        // remains a zero-length root and stale capabilities fail bounds.
+        if (!mprotect(d, size, 0)) {
+            *link = m->next;
+            __atomic_store_n(&m->header.upper, d, __ATOMIC_RELEASE);
+            m->header.aux |= PZ_FLAG_FREE;
+            // munlock can fail under a zero lock limit. MADV_DONTNEED
+            // still succeeds if no page was actually locked.
+            munlock(d, size);
+            if (madvise(d, size * 2, 4)) __builtin_trap();
+            rc = 0;
+        }
+    }
+    __ftl_mutex_unlock(&__pz_map_lock);
+    return rc;
+}
+
+int __pz_os_mprotect(void *p, unsigned long n, int prot, void *d) {
+    if (prot) { errno = 95; return -1; }
+    return __pz_map_op(d, p, n, PZ_GUARD);
+}
+int __pz_os_mlock(const void *p, unsigned long n, void *d) {
+    return __pz_map_op(d, p, n, PZ_LOCK);
+}
+int __pz_os_madvise(void *p, unsigned long n, int advice, void *d) {
+    if (advice != 16) { errno = 95; return -1; }
+    return __pz_map_op(d, p, n, PZ_DONTDUMP);
+}
+int __pz_os_munmap(void *p, unsigned long n, void *d) {
+    return __pz_map_op(d, p, n, PZ_UNMAP);
+}
+
 // SysV attachments lack a checked header and shadow. Reject creation too,
 // so a caller taking its fallback path doesn't leak a persistent segment.
 int __pz_os_shmget(int key, unsigned long n, int flags) {

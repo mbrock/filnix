@@ -12,6 +12,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/msg.h>
 #include <sys/prctl.h>
 #include <sys/select.h>
@@ -25,6 +26,8 @@
 #include <unistd.h>
 #include <wchar.h>
 #include <wctype.h>
+
+unsigned long __ftlc_collect(void);
 
 static int calls;
 static char *message;
@@ -137,7 +140,25 @@ int main(int argc, char **argv, char **envp) {
     case 48: return msgsnd(-1, shortbuf, 0, 0);
     case 49: return msgrcv(-1, shortbuf, ~0UL, 0, 0);
     case 50: return gethostbyaddr(shortbuf, 4, AF_INET) != NULL;
+    case 51: break;
     }
+
+    // The arena need not fill a page. Protect both ends and trace the
+    // pointer stored between them without reading either guard page.
+    size_t bytes_mapped = 8192 + 1024;
+    int flags = MAP_ANONYMOUS | MAP_PRIVATE;
+    char *map = mmap(NULL, bytes_mapped, PROT_READ | PROT_WRITE, flags, -1, 0);
+    if (map == MAP_FAILED || mmap(map, 4096, PROT_READ | PROT_WRITE, flags | MAP_FIXED, -1, 0) != MAP_FAILED ||
+        mprotect(map, 4096, PROT_NONE) || mprotect(map + 8192, 4096, PROT_NONE) ||
+        mprotect(map, 4096, PROT_READ) != -1 || madvise(map + 4096, 1024, MADV_DONTDUMP) ||
+        madvise(map + 8192, 4097, MADV_DONTDUMP) != -1 || munmap(map, 4096) != -1 ||
+        munmap(map + 4096, bytes_mapped) != -1 || munmap(shortbuf, 1) != -1) return 26;
+    char **slot = (void *)(map + 4096);
+    if (mlock(slot, 1024) && errno != EPERM && errno != ENOMEM) return 27;
+    *slot = strdup("mapped");
+    __ftlc_collect();
+    if (strcmp(*slot, "mapped") || munmap(map, bytes_mapped) || munmap(map, bytes_mapped) != -1) return 28;
+    if (argc == 51) return map[4096];
 
     struct addrinfo hints = {.ai_flags = AI_CANONNAME, .ai_family = AF_INET}, *list;
     char host[64], service[16];

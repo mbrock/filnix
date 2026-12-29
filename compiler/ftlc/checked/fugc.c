@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 unsigned long __ftlc_collect(void);
 
@@ -142,6 +143,22 @@ __attribute__((noinline)) static int check_borrowed_locals(void) {
     return 0;
 }
 
+// A guard at each end leaves the header and shadow reachable. The second page
+// is the only reference to an object until the program unmaps it.
+__attribute__((noinline)) static int *map_pages(void) {
+    char *map = mmap(NULL, 3 * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (map == MAP_FAILED || mprotect(map, 4096, PROT_NONE) || mprotect(map + 8192, 4096, PROT_NONE)) abort();
+    int **slot = (int **)(map + 4096);
+    *slot = malloc(16);
+    **slot = 57;
+    __ftlc_collect();
+    int *kept = *slot;
+    if (*kept != 57 || munmap(map, 3 * 4096)) abort();
+    __ftlc_collect();
+    if (*kept != 57 || munmap(map, 3 * 4096) != -1) abort();
+    return (int *)slot;
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     if (argc == 1) {
@@ -174,6 +191,7 @@ int main(int argc, char **argv) {
         int *live = 0;
         if (borrow_live(&live) != 42) return 4;
         if (check_borrowed_locals()) return 5;
+        map_pages();
         return 0;
     }
 
@@ -215,6 +233,7 @@ int main(int argc, char **argv) {
         return *atomic_load(&published);
     }
     case 17: atomic_store(&published, p + 7); return atomic_load(&published)[1];
+    case 18: return *map_pages();                   // read after munmap
     default: return 0;
     }
     return 7;

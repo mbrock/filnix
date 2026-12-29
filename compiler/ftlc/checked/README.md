@@ -641,6 +641,28 @@ starts. The child shares the parent's memory until it calls `exec`, so the
 runtime rejects this operation once the program starts worker threads.
 It also rejects non-null spawn attributes.
 
+## How a program maps memory
+
+`mmap` supports private anonymous mappings that a program can read and write.
+OpenSSL uses one for its secure heap, which keeps private keys out of swap
+and core dumps. The heap stores its free lists in the mapping, so the runtime
+places a header before the pages and a pointer shadow after them. Both
+collectors scan the shadow like that of a global.
+
+A program can lock its pages with `mlock`, exclude them from core dumps with
+`madvise` and turn some of them into guard pages with `mprotect`. An access
+to a guard page raises `SIGSEGV`. The header and shadow lie outside the range
+that the program can protect, so guards at both ends leave them readable.
+
+`munmap` takes the whole mapping. It revokes the capability and discards the
+contents. A later access through any copy of the pointer traps, and the
+runtime never uses the addresses again. This costs address space for each
+unmapped region but no memory beyond its header page. Another worker that has
+already passed its bounds check hits an inaccessible page instead of new data.
+
+Other requests fail with `ENOTSUP`. They include file mappings, `MAP_FIXED`,
+executable pages and restoring access to a guard page.
+
 ## What a stream can change
 
 FTLC represents a stream as a file descriptor plus one. The pass checks

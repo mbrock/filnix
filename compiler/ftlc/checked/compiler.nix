@@ -502,7 +502,8 @@ ftlc.overrideAttrs (
                 short-random short-sigset short-winsize-out short-winsize-in missing-ioctl \
                 short-prctl short-wchar wide-overflow short-bind short-recv short-poll bad-node short-address \
                 short-entropy short-landlock short-sigfillset short-getrandom missing-random-flags short-spawn-actions \
-                missing-message-type receive-size-overflow short-reverse-address
+                missing-message-type receive-size-overflow short-reverse-address \
+                revoked-mapping
               mode=--pizlo-stress checked ${./directories.c} opaque forged wrong-handle entry-write closed-entry \
                 closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env
               TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \
@@ -838,7 +839,7 @@ ftlc.overrideAttrs (
       "$out/bin/ftlc-ptr-link" fugc fugc.o fugc-real
       ./fugc-small
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 ./fugc-real
-      for n in $(seq 2 17); do
+      for n in $(seq 2 18); do
         args=$(seq 2 "$n")
         for bin in ./fugc-small ./fugc-real; do
           status=0

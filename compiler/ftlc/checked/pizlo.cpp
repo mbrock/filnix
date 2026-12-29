@@ -181,7 +181,7 @@ struct Images {
             case 128: case 270: case 271: return true;           // rt_sigtimedwait, pselect6, ppoll
             case 72: case 73: case 74: case 75: case 162:        // fcntl, flock, fsync, fdatasync, sync
             case 217: case 257: case 285: return true;           // getdents64, openat, fallocate
-            case 221: case 318: return true;                     // fadvise64, getrandom
+            case 149: case 221: case 318: return true;           // mlock, fadvise64, getrandom
             default: return false;
         }
     }
