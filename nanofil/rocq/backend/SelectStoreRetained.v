@@ -104,7 +104,7 @@ Proof.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   destruct (pointer_stable _ _ _ Ready v t m K ro arrays base obj a (mkPtr addr CNone) 0
     (history_at _ _ _ _ _ _ _ _ H) Heap Keep Found Alive Pos NZ RW Pass
-    (or_introl (conj (EmptyRoot _ _) (or_introl eq_refl))) Range Map Store) as [Hist Lock].
+    (or_introl (or_introl (conj (EmptyRoot _ _) (or_introl eq_refl)))) Range Map Store) as [Hist Lock].
   refine (store_survives _ _ _ _ _ _ _ _ _ _ _ H Mem eq_refl Map Hist Lock _ _ _ _).
   - intros x Word. destruct (Apart x Word _ _ Keep Found) as [Outside Array].
     apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Array].

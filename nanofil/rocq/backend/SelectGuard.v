@@ -121,10 +121,10 @@ Qed.
 Lemma whole_safe w md v s K ro arrays cap cx side size rights al :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
   let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap ->
-  linked_lower rt ro lw cap -> lw <> 0%Z -> supported_check size al ->
+  linked_lower rt ro lw cap -> (forall f, cap <> Fn f) -> lw <> 0%Z -> supported_check size al ->
   Forall (safe_line v) (guard_lines cx side size rights al).
 Proof.
-  intros H B M lw Root Link NZ [Width Align].
+  intros H B M lw Root Link Data NZ [Width Align].
   destruct (lower_range_on _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root) as [[Zero _]|[Range _]]; [contradiction|].
   assert (Header : forall u d z, guard_state v u -> (0 < z)%Z -> (-16 <= d <= 0)%Z -> (d+z <= 0)%Z ->
     let p := effective_address (mkAddress RCX d) u in
@@ -134,7 +134,7 @@ Proof.
     rewrite Base. fold lw.
     enough (Own : FileCall.owned c (lc_mem l) u (wrap S64 (lw+d)) z Read \/
       singleton_read rt (mkMemoryAccess (wrap S64 (lw+d)) z Read)) by tauto.
-    apply (header_owned _ _ _ _ _ _ _ _ _ _ _ _ _ _ H Root Link NZ); try congruence.
+    apply (header_owned _ _ _ _ _ _ _ _ _ _ _ _ _ _ H Root Link Data NZ); try congruence.
     all: rewrite wrap_small by (change (size_modulus S64) with (2^64)%Z; lia); lia. }
   set (k := mkKind size (rights_write rights) al).
   set (target := check_fail_label cx k).
@@ -201,18 +201,17 @@ Qed.
 
 (** The processor need only justify the lines it can reach. Even a
     write check stops before the instruction that reads the flags. *)
-Lemma function_segment w m v cx n r al pc name :
-  SelectRuntime.honest w rt -> SelectRuntime.represents_memory w v m ->
-  SelectRuntime.function_lower w name = Some (get_reg S64 RCX v) -> supported_check n al ->
+Lemma function_segment v cx n r al pc name :
+  function_header v (get_reg S64 RCX v) ->
+  symbol_address rt (function_object_symbol (name_text name)) = Some (get_reg S64 RCX v - 16)%Z -> supported_check n al ->
   let lines := guard_lines cx None n r al in
   let target := check_fail_label cx (mkKind n (rights_write r) al) in
   placed_at code pc lines -> (forall j, pc < j < pc + List.length lines -> cut j = false) ->
   (forall t, check_keeps v t -> exists j, label_pc code target = Some j /\ run (cut j) l j t) ->
   run false l pc v.
 Proof.
-  intros Honest Hist Entry Width lines target Here Inside Fail.
-  destruct (SelectRuntime.linked_functions _ _ Honest _ _ Entry) as [Link Header].
-  destruct (function_prefix v cx n r al name (Header _ _ Hist) Link Width) as [Safe D].
+  intros Header Link Width lines target Here Inside Fail.
+  destruct (function_prefix v cx n r al name Header Link Width) as [Safe D].
   set (body := firstn 9 lines).
   assert (Prefix : lines = body ++ skipn 9 lines) by (unfold body; now rewrite firstn_skipn).
   assert (Part : forall P : line -> Prop, Forall P lines -> Forall P body).
@@ -244,6 +243,12 @@ Theorem guard_segment w md s K ro arrays v cap cx side n r al pc :
   run false l pc v.
 Proof.
   intros H B M lw Root Link Width Evidence lines target answer after Here Inside Pass Fail.
+  destruct (lower_kind _ _ _ _ _ _ Root) as [Data|(f & Eq & Header)].
+  2: { subst cap. destruct side as [bd|]; [destruct Evidence as [_ [pass [Bad _]]]; discriminate|].
+       apply (function_segment v cx n r al pc f); try assumption.
+       - unfold function_header, accessible in *. rewrite B,M. exact Header.
+       - exact (proj2 Link f eq_refl).
+       - intros t Keep. eapply Fail; [exact Keep|reflexivity]. }
   assert (Body : exists body pass, (body = lines \/ body = firstn 4 lines /\ pass = false) /\
     Forall (safe_line v) body /\ access_decision answer = Some pass /\ decides body v target pass).
   { destruct side as [bd|].
@@ -257,7 +262,7 @@ Proof.
           as [[_ ->]|[Range _]]; [reflexivity|lia].
         * pose proof (base_decides v target) as D. fold lw in D. rewrite Zero in D. exact D.
       + destruct (retained_check _ _ _ _ _ _ _ cx v n r al (retained_heap _ _ _ _ _ _ _ _ H)
-          Root B M eq_refl Width) as (pass & Eq & D).
+          Root Data B M eq_refl Width) as (pass & Eq & D).
         exists lines, pass. split; [now left|]. split; [|now split].
         unfold lines. eapply whole_safe; eassumption. }
   destruct Body as (body & pass & Shape & Safe & Eq & D).

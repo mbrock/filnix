@@ -30,7 +30,8 @@ Proof.
   intros Heap Root. destruct (lower_range_on _ _ _ _ _ _ _ Heap Root) as [[-> ->]|[Range Nonempty]].
   { split; [congruence|reflexivity]. }
   unfold probe. rewrite (proj2 (Z.eqb_neq lw 0) ltac:(lia)).
-  destruct Root as [[R [Bad|Kept]]|(b & obj & Found & Dead & End & -> & Cases)]; [contradiction| |].
+  destruct Root as [[[R [Bad|Kept]]|(b & obj & Found & Dead & End & -> & Cases)]|(f & -> & _ & _ & M & W & _)]; [contradiction| | |].
+  3: { split; [auto|]. now rewrite W,empty_span. }
   - inversion R as [|base obj Found]; subst; [contradiction|].
     pose proof (headers_on _ _ _ _ _ Heap _ _ Kept Found) as H.
     split; [intros; exact (end_mapped _ _ _ _ H)|].

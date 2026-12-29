@@ -26,7 +26,7 @@ Proof.
   unfold shadow_on in Shadow. unfold shadow_at. rewrite Eq. cbn zeta.
   destruct (arrays base =? 0) eqn:Null.
   - exists 0. rewrite Shadow. split; [now split|]. split.
-    + left. split; [constructor|now left].
+    + left. left. split; [constructor|now left].
     + left. now apply Z.eqb_eq.
   - destruct Shadow as (Lo & Hi & Read & Even & Lower).
     exists (read_at S64 (bytes v) (arrays base + (a-base))). split.

@@ -39,7 +39,7 @@ Proof.
   assert (Own : FileCall.owned c m u (base-8) 8 Read).
   { eapply (original_header w md c l u K ro arrays base (object_cap base (ro base)) u (base-8) 8 obj);
       [exact Ret| |exact Found|reflexivity|reflexivity|reflexivity|lia|lia].
-    left. split; [exact (RegionRoot _ _ _ _ Found)|now right]. }
+    left. left. split; [exact (RegionRoot _ _ _ _ Found)|now right]. }
   set (done := local_label (rc_cx rc) block index "haveaux").
   change (placed_at code pc ((aux_of_lower ++ [ins0 "jnz" [sym done]]) ++ slot_load (rc_cx rc) KThread "rdi" ++
     [Layout.ins "lea" "q" [Layout.mem (-16) "rcx";reg "rsi"];ins0 "call" [plt ensure_helper];

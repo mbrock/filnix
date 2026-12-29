@@ -89,7 +89,8 @@ Theorem retained_half K m ro arrays v lw c cx u side n r al :
   lw <> 0 /\ exists pass, access_decision (access_res m (get_reg S64 RAX u) c n r al) = Some pass /\
     decides (heap_check cx (HalfCheck side 0 n r al) k) u (check_fail_label cx k) pass.
 Proof.
-  intros Heap [[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)] B M L Width Test [pass [Half Eq]] k.
+  intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)]|(f & -> & _)] B M L Width Test [pass [Half Eq]] k.
+  3: discriminate.
   - destruct Root as [|b obj Found]; [discriminate|].
     destruct Kept as [Bad|Kept]; [destruct (ro b); discriminate|].
     pose proof (header_reloaded _ _ _ _ _ B M L (headers_on _ _ _ _ _ Heap b obj Kept Found)) as H.

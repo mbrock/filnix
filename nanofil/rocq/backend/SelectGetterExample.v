@@ -220,8 +220,8 @@ Proof.
             intros x Meta. split; [reflexivity|]. specialize (High x Meta).
             change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia. }
         split.
-        { intros lw b flag (d & r & a & _ & Found & _ & NZ & _).
-          destruct (only_object _ _ Found) as [-> ->]. exfalso. apply NZ. reflexivity. }
+        { split; [intros lw b flag|intros lw name]; intros (d & r & a & _ & Found & _ & NZ & _);
+          destruct (only_object _ _ Found) as [-> ->]; exfalso; apply NZ; reflexivity. }
         intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
         split; [change (x < 48 \/ 80 <= x)|intros [Bad _]; apply Bad; reflexivity].
         destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b r a lw Change D F P NZ].

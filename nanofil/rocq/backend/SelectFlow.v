@@ -23,16 +23,22 @@ Lemma named_operand w md rt K m ro u fr n ptr d :
   lower_on K m ro u lw (ptr_cap ptr) /\ linked_lower rt ro lw (ptr_cap ptr).
 Proof.
   intros f pm Link Roots Class Use Read Slot lw.
-  destruct (home_evidence _ _ _ _ _ _ _ (Roots n ptr Class (operand _ _ _ Use) ltac:(simpl; tauto) Read d Slot)) as [Live Named].
-  split; [exact Live|]. exact (named_lower _ _ _ _ _ (linked_singleton _ _ Link) Named).
+  pose proof (Roots n ptr Class (operand _ _ _ Use) ltac:(simpl; tauto) Read d Slot) as Home.
+  destruct (home_evidence _ _ _ _ _ _ _ Home) as [Live Named].
+  split; [exact Live|]. split.
+  - intros b E Ne. unfold lw. rewrite (Named b E Ne). exact (linked_singleton _ _ Link).
+  - intros f' E. rewrite E in Home. destruct Home as [[[Root _]|(b & obj & _ & _ & _ & Bad & _)]|(g & Eq & Pin & _)].
+    + inversion Root; subst. unfold Amd64Checks.object_cap in *. destruct (ro _); congruence.
+    + destruct (ro b); discriminate.
+    + injection Eq as <-. exact (proj1 (linked_functions _ _ Link _ _ Pin)).
 Qed.
 
 (** A check tests the lower word before it reads the object header.
     A null pointer must take the zero branch of that test. *)
 Lemma null_home w K m ro v lw : home_lower w K m ro v lw CNone <-> lw = 0.
 Proof.
-  split; [|intros ->; left; split; [constructor|now left]].
-  intros [[Root _]|(b & obj & _ & _ & _ & Eq & _)].
+  split; [|intros ->; left; left; split; [constructor|now left]].
+  intros [[[Root _]|(b & obj & _ & _ & _ & Eq & _)]|(f & Bad & _)]; [| |discriminate].
   - inversion Root; subst; [reflexivity|]. unfold Amd64Checks.object_cap in *. destruct (ro _); congruence.
   - unfold Amd64Checks.object_cap in Eq. destruct (ro b); discriminate.
 Qed.

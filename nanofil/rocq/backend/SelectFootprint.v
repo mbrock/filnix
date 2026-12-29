@@ -50,10 +50,11 @@ Proof.
 Qed.
 
 Definition lower_on (K : Z -> Prop) m ro v lw c :=
-  (native_root m ro lw c /\ (c = CNone \/ K lw)) \/
+  ((native_root m ro lw c /\ (c = CNone \/ K lw)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
     r_end obj = b /\ c = object_cap b (ro b) /\
-    ((lw = b /\ header_at (set_reg S64 RCX lw v) b obj (ro b)) \/ (lw <> b /\ singleton_at v lw)).
+    ((lw = b /\ header_at (set_reg S64 RCX lw v) b obj (ro b)) \/ (lw <> b /\ singleton_at v lw))) \/
+  exists n, c = Fn n /\ function_header v lw.
 
 (** Like [shadow_word], this relation assumes even lowers. Tagged
     atomic boxes need a separate representation for the box and its pair. *)
@@ -100,7 +101,7 @@ Proof.
   - intros b obj _ Found a Pos. specialize (Shadow b obj Found a Pos).
     unfold shadow_on, shadow_word in *. destruct (arrays b =? 0); [exact Shadow|].
     destruct Shadow as (Lo & Hi & Mapped & Even & Root).
-    exact (conj Lo (conj Hi (conj Mapped (conj Even (or_introl (conj Root (or_intror I))))))).
+    exact (conj Lo (conj Hi (conj Mapped (conj Even (or_introl (or_introl (conj Root (or_intror I)))))))).
 Qed.
 
 (** ## Consuming a stale pointer

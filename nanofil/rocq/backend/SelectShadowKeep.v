@@ -44,7 +44,7 @@ Qed.
 Lemma grown_heap : private_heap s More m ro arr v.
 Proof.
   intros t Map Change. pose proof (Heap _ Map Change) as T.
-  pose proof (proj2 (Rules _ _ _ Ref) eq_refl) as (Access & Fixed & _).
+  pose proof (proj2 (proj1 Rules _ _ _ Ref) eq_refl) as (Access & Fixed & _).
   assert (Read : forall z x, b-16 <= x -> x + Z.of_nat (size_bytes z) <= b ->
     read_at z (bytes t) x = read_at z (bytes v) x).
   { intros z x Low High. apply read_at_agree. intros i R. apply Change. intro Bad.
@@ -96,7 +96,8 @@ Qed.
 
 Lemma grown_rules : shadow_rules w s More m arr v.
 Proof.
-  intros lw d flag Edge. destruct (Rules _ _ _ (old_shadow _ _ Edge)) as [Name Full].
+  split; [|intros; apply (proj2 Rules); now apply old_shadow].
+  intros lw d flag Edge. destruct (proj1 Rules _ _ _ (old_shadow _ _ Edge)) as [Name Full].
   split; [exact Name|]. intro Eq. destruct (Full Eq) as (Access & Fixed & Other).
   split; [exact Access|]. split; [|intros; eapply Other; [apply old_shadow|]; eassumption].
   intros x Range Word. apply (Fixed x Range).
@@ -110,7 +111,7 @@ Lemma grown_apart : protected_apart w s More m arr v.
 Proof.
   intros x Word.
   assert (Both : protected_word w s K m arrays v x /\ ~ (b-16 <= x < b)).
-  { pose proof (proj2 (Rules _ _ _ Ref) eq_refl) as (_ & Fixed & Other).
+  { pose proof (proj2 (proj1 Rules _ _ _ Ref) eq_refl) as (_ & Fixed & Other).
     destruct Word as [R|M|Frame|n g flag Entry Pos|g Pending Pos|u d r a lw Change D F Pos NZ Read Out Range].
     all: try solve [split; [eauto using protect_reserved,protect_metadata,protect_frame,protect_data,protect_pending|
       intro Bad; apply (Fixed _ Bad); eauto using protect_reserved,protect_metadata,protect_frame,protect_data,protect_pending]].
@@ -142,8 +143,11 @@ Theorem retain_lower w md c l v K ro arrays lw cap :
   exists (K' : Z -> Prop) arrays', (forall d, K d -> K' d) /\
     retained_on w md c l v K' ro arrays' /\ home_lower w K' (lc_mem l) ro v lw cap.
 Proof.
-  intros State [Root|(b & obj & Found & Dead & End & -> & Case)] Source.
-  - exists K,arrays. split; [auto|]. split; [exact State|now left].
+  intros State [[Root|(b & obj & Found & Dead & End & -> & Case)]|(n & -> & Header)] Source.
+  3: { exists K,arrays. split; [auto|]. split; [exact State|]. right. exists n.
+       split; [reflexivity|]. split; [|exact Header]. destruct Source as [Bad|Edge]; [discriminate|].
+       exact (proj2 (shadows_at _ _ _ _ _ _ _ _ State) _ _ Edge). }
+  - exists K,arrays. split; [auto|]. split; [exact State|left; now left].
   - destruct Source as [Bad|Edge]; [unfold object_cap in Bad; destruct (ro b); discriminate|].
     destruct Case as [[-> Header]|[Ne Singleton]].
     + exists (fun d => K d \/ d = b),(aux_address (bytes v)). split; [auto|]. split.
@@ -154,10 +158,10 @@ Proof.
            exact (conj P (conj Q (conj (or_introl Live) Rest))).
         -- eapply grown_apart; eassumption.
         -- eapply grown_rules; eassumption.
-      * left. split; [econstructor; exact Found|right; now right].
+      * left. left. split; [econstructor; exact Found|right; now right].
     + exists K,arrays. split; [auto|]. split; [exact State|].
-      pose proof (proj1 (shadows_at _ _ _ _ _ _ _ _ State _ _ _ Edge) Ne) as Name.
-      right. exists b,obj. auto 9.
+      pose proof (proj1 (proj1 (shadows_at _ _ _ _ _ _ _ _ State) _ _ _ Edge) Ne) as Name.
+      left. right. exists b,obj. auto 9.
 Qed.
 
 (** A program can load a pointer after freeing its target.

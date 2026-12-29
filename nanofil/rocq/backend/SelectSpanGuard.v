@@ -120,8 +120,10 @@ Proof.
     [| |reflexivity|reflexivity|].
   - exists (Basic (CompareMemory (RegisterLeft S64 RAX) (mkAddress RCX (-16)))). split; [reflexivity|].
     intros p n r E. rewrite file_attempted_basic in E. cbn [attempted touches] in E. rewrite Addr in E.
-    injection E as <- <- <-. destruct (header_owned _ _ _ _ _ _ _ _ _ _ _ v1 (lw-16) 8 Heap Root Link NZ
-      (proj1 Kv) (proj1 (proj2 Kv)) ltac:(lia) ltac:(lia) ltac:(lia)); [now left|right; left; right; now left].
+    injection E as <- <- <-. destruct (lower_kind _ _ _ _ _ _ Root) as [Data|(f & Eq & _)].
+    + destruct (header_owned _ _ _ _ _ _ _ _ _ _ _ v1 (lw-16) 8 Heap Root Link Data NZ
+        (proj1 Kv) (proj1 (proj2 Kv)) ltac:(lia) ltac:(lia) ltac:(lia)); [now left|right; left; right; now left].
+    + right. left. right. right. right. split; [reflexivity|]. split; [reflexivity|]. exists f. exact (proj2 Link f Eq).
   - intro h3. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
     assert (Decode : audit_decode (ins "cmp" "q" [mem (-16) "rcx";reg "rax"]) =
       Some (CompareMemory (RegisterLeft S64 RAX) (mkAddress RCX (-16)))) by reflexivity.

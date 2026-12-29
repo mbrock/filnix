@@ -74,7 +74,8 @@ Theorem access_path ge md f st locals cs b gap locs rest j m fuel p d delta amou
 Proof.
   intros lo pm addr check l [Count Earlier] Heap Root Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Inventory.
   assert (Answer : exists result, access_res m addr cap n r al = Some result).
-  { destruct Root as [[Root _]|(base & obj & Found & _ & _ & -> & _)];
+  { destruct Root as [Data|(fn & -> & _)]; [|now eexists].
+    destruct Data as [[Root _]|(base & obj & Found & _ & _ & -> & _)];
       [destruct Root as [|base obj Found]; [now eexists|]|];
       destruct (ro base); cbn [object_cap access_res cap_access_res]; rewrite Found; now eexists. }
   destruct Answer as [result Answer].

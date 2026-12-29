@@ -32,7 +32,8 @@ Lemma old_demands md fr bp skip : demands w md K m ro t fr bp skip -> demands w 
 Proof.
   intros Old n p Member Need Skip Read d Slot.
   specialize (Old n p Member Need Skip Read d Slot). generalize dependent (word_at t (bp-d)).
-  intros lw [([|x obj Found] & Keep)|(x & obj & Found & Life & End & Cap & Ne & Name & Header)].
+  intros lw [Data|Function]; [left|now right].
+  destruct Data as [([|x obj Found] & Keep)|(x & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
   - destruct (old_region _ _ Found) as [At Flag]. left. split; [rewrite <- Flag; econstructor; exact At|unfold more; tauto].
   - destruct (old_region _ _ Found) as [At Flag]. right. exists x,obj. rewrite Flag. tauto.
@@ -101,7 +102,7 @@ Proof.
       clear -All Grant. induction All; constructor; [|assumption]. intros pl rc P C.
       apply (old_demands m q base Grant). exact (H pl rc P C).
     + unfold outer. rewrite Same; [exact Free|intros [Bad|[Bad|[Bad|[]]]]; discriminate].
-    + left. split; [|right; now right]. fold base. replace (Obj base) with (object_cap base (flags base))
+    + left. left. split; [|right; now right]. fold base. replace (Obj base) with (object_cap base (flags base))
         by (unfold flags; now rewrite Z.eqb_refl).
       econstructor. cbn [allocated m_regions object_region r_base]. now rewrite Z.eqb_refl.
 Qed.

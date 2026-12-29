@@ -804,7 +804,7 @@ Lemma pair_at x s st cs b xs j m fuel u src :
     SelectRuntime.home_lower w K m ro u lw cap).
 Proof.
   intros l X Input (pl & rc & Plan & Ctx & Body) Reads Use.
-  destruct src as [n|z|]; [|exists z,0,CNone; repeat split; intros; left; split; [constructor|now left]|discriminate].
+  destruct src as [n|z|]; [|exists z,0,CNone; repeat split; intros; left; left; split; [constructor|now left]|discriminate].
   apply andb_true_iff in Input as [Input Lower]. destruct (lower_at _ _ Lower) as (off & Slot & Low).
   pose proof (word_member _ _ _ Input) as Member.
   destruct (item_facts _ _ X) as (_ & _ & Pl & R & _).
@@ -987,9 +987,10 @@ Proof.
       specialize (Value ge). specialize (Root K ro Current).
       refine (pair_exit md c a ge lo (context x) (fn x) st (b_label b) m fuel u src addr lw cap xs K ro arrays
         Area _ RetType Pair Value Skip Outside (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) _ _).
-      3: { destruct Root as [[Root _]|(root_base & root_obj & _ & _ & _ & -> & _)];
+      3: { destruct Root as [Root|(name & -> & Pin & _)]; [|exact Pin].
+           destruct Root as [[Root _]|(root_base & root_obj & _ & _ & _ & -> & _)];
              [destruct Root as [|root_base root_obj root_found]; [exact I|]|]; unfold Amd64Checks.object_cap; destruct (ro root_base); exact I. }
-      2: { intros v Change. left. refine (proj1 (SelectRetained.home_evidence w K m ro v lw cap _)).
+      2: { intros v Change. refine (proj1 (SelectRetained.home_evidence w K m ro v lw cap _)).
            eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|].
            intros y Meta. apply Change. destruct (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) y Meta) as [_ Away].
            unfold reserved in Away. lia. }

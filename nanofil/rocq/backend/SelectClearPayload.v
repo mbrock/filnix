@@ -64,7 +64,7 @@ Proof.
     rewrite Pm in Member,LP. apply (slots _ _ _ _ _ _ _ _ Active _ _ p P d Plan Ctx);
       [exact Member|right; exact (conj eq_refl (eq_sym LP))]. }
   assert (Root : lower_on K m ro u base (Obj base)).
-  { left. split; [|now right]. pose proof (RegionRoot m ro base obj Found) as R. now rewrite RW in R. }
+  { left. left. split; [|now right]. pose proof (RegionRoot m ro base obj Found) as R. now rewrite RW in R. }
   pose proof (clear_trace a c lo l w md K ro arrays rc block index n p src s u d aux addr base
     (bounds_at _ _ _ _ _ _ _ _ Active) (proj1 (body_frame _ _ _ _ _ Body)) Lower Ok Aux Safe Reg Value Base Array
     H Root Pass NZ Use Input) as Trace.

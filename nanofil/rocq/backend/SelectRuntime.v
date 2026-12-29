@@ -268,12 +268,13 @@ Definition shadow_ref (K : Z -> Prop) m (arrays : Z -> Z) v lw cap :=
     its header. Neither word may overlap fixed storage or another
     object's header. If the collector changed the pointer, it must now
     point to the runtime's free singleton. *)
-Definition shadow_rules w s K m arrays v := forall lw b flag,
+Definition shadow_rules w s K m arrays v := (forall lw b flag,
   shadow_ref K m arrays v lw (object_cap b flag) ->
   (lw <> b -> lw = singleton w) /\
   (lw = b -> accessible S64 (b-8) v = true /\
     (forall x, b-16 <= x < b -> ~ protected_word w s (fun _ => False) m arrays v x) /\
-    forall d cap, shadow_ref K m arrays v d cap -> b <> d -> b <= d-16 \/ d <= b-16).
+    forall d cap, shadow_ref K m arrays v d cap -> b <> d -> b <= d-16 \/ d <= b-16)) /\
+  forall lw n, shadow_ref K m arrays v lw (Fn n) -> function_lower w n = Some lw.
 
 Lemma shadow_transport w s K (K' : Z -> Prop) m m' arrays v t :
   shadow_rules w s K m arrays v -> (forall b, K' b -> K b) ->
@@ -291,6 +292,7 @@ Proof.
     - rewrite <- Read. symmetry. apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
       apply (Same b obj Keep Found). unfold pointer_position in Pos. split; [exact NZ|lia].
     - unfold aux_at in *. now rewrite Aux in Cap. }
+  destruct Rules as [Rules Pin]. split; [|intros; apply Pin; now apply Old].
   intros lw b flag Ref. destruct (Rules _ _ _ (Old _ _ Ref)) as [Name Full].
   split; [exact Name|]. intro Eq. destruct (Full Eq) as (Access & Apart & Other).
   split; [unfold accessible; now rewrite Map|]. split; [|intros; eapply Other; [apply Old|]; eassumption].
@@ -826,14 +828,14 @@ Definition site s name v :=
    In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
   (reporter name \/ partial name \/ In name site_helpers).
 
-(** A physical lower is either an original root or the address of the
-    free singleton. A direct slot keeps an original alive even after
-    free. The collector can ignore a slot that already names the
-    singleton, since the linker keeps its header in fixed storage. *)
+(** A direct slot keeps the original object alive even after free.
+    The collector can ignore the free singleton and function objects
+    because the linker keeps their headers in fixed storage. *)
 Definition home_lower w (K : Z -> Prop) m ro v lw cap :=
-  (native_root m ro lw cap /\ (cap = CNone \/ K lw)) \/
+  ((native_root m ro lw cap /\ (cap = CNone \/ K lw)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
-    r_end obj = b /\ cap = object_cap b (ro b) /\ lw <> b /\ lw = singleton w /\ singleton_at v lw.
+    r_end obj = b /\ cap = object_cap b (ro b) /\ lw <> b /\ lw = singleton w /\ singleton_at v lw) \/
+  exists n, cap = Fn n /\ function_lower w n = Some lw /\ function_header v lw.
 
 (** The caller retains its arguments and published globals. An
     untouched global can already have a region in the IR without
@@ -1101,9 +1103,10 @@ Qed.
 Lemma arena_shadows s v m K ro arrays : arena_history v m -> heap_on K m ro arrays v ->
   shadow_rules arena_world s K m arrays v.
 Proof.
-  intros Hist Heap lw b flag (d & r & a & D & F & _ & NZ & _). exfalso. apply NZ.
-  rewrite <- (proj2 (array_on _ _ _ _ _ Heap d r D F)).
-  exact (proj2 (proj2 (arena_slot _ _ _ Hist (proj1 (arena_used _ _ Hist _ _ F))))).
+  intros Hist Heap. split; [intros lw b flag|intros lw n];
+    intros (d & r & a & D & F & _ & NZ & _); exfalso; apply NZ;
+    rewrite <- (proj2 (array_on _ _ _ _ _ Heap d r D F));
+    exact (proj2 (proj2 (arena_slot _ _ _ Hist (proj1 (arena_used _ _ Hist _ _ F))))).
 Qed.
 
 Lemma arena_apart s v m K ro arrays : above_arena s -> arena_history v m -> heap_on K m ro arrays v ->
@@ -1398,7 +1401,7 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
-      split; [intros n g flag; discriminate|]. split; [|split; [intros lw b flag (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
       split.
       { intros fn [E|[]] which Kind. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;

@@ -8,7 +8,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode
   Amd64AuditDecodeProof Amd64AuditEffect Amd64AllocatedHome Amd64StaticUsesLines
-  Amd64File Amd64EmitStack Amd64NativeHeap Located LocatedAllocation Gimso SelectHeap SelectRep SelectFile SelectFragment SelectCopy SelectMoves.
+  Amd64File Amd64EmitStack Amd64NativeHeap Located LocatedAllocation Gimso SelectHeap SelectFootprint SelectRep SelectFile SelectFragment SelectCopy SelectMoves.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -288,7 +288,7 @@ Lemma epilogue {functions : FileCall.table} pc last o K ro arrays : returns_outs
   | RetVoid => True
   | Ret (WInt x) => get_reg S64 RDX u = x
   | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\
-      (forall v, private_change s u v -> returned_lower K (lc_mem last) ro v (get_reg S64 RCX u) (ptr_cap p)) /\
+      (forall v, private_change s u v -> lower_on K (lc_mem last) ro v (get_reg S64 RCX u) (ptr_cap p)) /\
       match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
   | _ => False end ->
   fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
@@ -362,7 +362,7 @@ Lemma pair_exit {functions : FileCall.table} md c {rt code} (a : addresses rt co
   pair_input rc s u src x lw -> value_x ge (view pm st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) ->
   lreachable ge lo first last ->
   returns_outside a c -> private_heap s K m ro arrays u ->
-  (forall v, private_change s u v -> returned_lower K m ro v lw cap) ->
+  (forall v, private_change s u v -> lower_on K m ro v lw cap) ->
   (match cap with Fn n => functions n = Some lw | _ => True end) ->
   implements (FileCall.result functions) md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)))
     first u (fun _ _ => False).

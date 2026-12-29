@@ -17,7 +17,12 @@ Lemma lower_same K m ro v t m' lw c : m_regions m' = m_regions m -> mapped t = m
   (forall x, lw-16 <= x < lw -> bytes t x = bytes v x) ->
   lower_on K m ro v lw c -> lower_on K m' ro t lw c.
 Proof.
-  intros Regions Map Keep [[Root Live]|(b & obj & Found & Dead & End & Cap & Header)].
+  intros Regions Map Keep [Data|(n & -> & R & E & A & U & B & W)].
+  2: { right. exists n. split; [reflexivity|]. unfold function_header, accessible in *. rewrite Map.
+       split; [exact R|]. split; [exact E|]. split; [exact A|]. split; [|split; [exact B|]].
+       - rewrite <- U at 2. apply read_at_agree. intros i I. cbn in I. apply Keep. lia.
+       - rewrite <- W. apply read_at_agree. intros i I. cbn in I. apply Keep. lia. }
+  left. destruct Data as [[Root Live]|(b & obj & Found & Dead & End & Cap & Header)].
   - left. split; [eapply same_region_root; eassumption|exact Live].
   - right. exists b,obj. rewrite Regions. split; [exact Found|]. split; [exact Dead|].
     split; [exact End|]. split; [exact Cap|]. destruct Header as [[-> H]|[Ne [H [Access Flags]]]].

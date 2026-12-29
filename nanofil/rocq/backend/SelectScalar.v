@@ -15,7 +15,8 @@ Local Open Scope Z_scope.
 Lemma lower_range_on K m ro arrays v lw cap : heap_on K m ro arrays v -> lower_on K m ro v lw cap ->
   (lw = 0 /\ cap = CNone) \/ (16 <= lw < 2^48 /\ cap <> CNone).
 Proof.
-  intros Heap [[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)].
+  intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)]|(f & -> & Range & _)].
+  3: { right. split; [exact Range|discriminate]. }
   - destruct Root as [|b obj Found]; [now left|]. right.
     destruct Kept as [Bad|Kept]; [destruct (ro b); discriminate|].
     split; [exact (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap b obj Kept Found))|destruct (ro b); discriminate].
@@ -26,21 +27,24 @@ Qed.
 (** A redirected lower must point just past the symbol that the
     linker resolved. Matching the contents of an empty header would
     not establish permission to read it. *)
-Definition linked_lower rt (ro : Z -> bool) lw cap := forall b,
+Definition linked_lower rt (ro : Z -> bool) lw cap := (forall b,
   cap = object_cap b (ro b) -> lw <> b ->
-  Amd64Flow.symbol_address rt "filc_free_singleton"%string = Some (lw - 16).
+  Amd64Flow.symbol_address rt "filc_free_singleton"%string = Some (lw - 16)) /\
+  forall n, cap = Fn n -> Amd64Flow.symbol_address rt (function_object_symbol (name_text n)) = Some (lw-16).
 
 Lemma original_lower rt m ro lw cap : native_root m ro lw cap -> linked_lower rt ro lw cap.
 Proof.
-  intros [|d r R] b E Diff; unfold object_cap in E;
+  intros [|d r R]; split; [intros b E Diff|intros n E|intros b E Diff|intros n E]; unfold object_cap in E;
     repeat match type of E with context [if ?p then _ else _] => destruct p end; congruence.
 Qed.
 
-Lemma named_lower rt (ro : Z -> bool) lw cap singleton :
-  Amd64Flow.symbol_address rt "filc_free_singleton"%string = Some (singleton - 16) ->
-  (forall b, cap = object_cap b (ro b) -> lw <> b -> lw = singleton) ->
-  linked_lower rt ro lw cap.
-Proof. intros Link Named b Cap Ne. now rewrite (Named b Cap Ne). Qed.
+Lemma lower_kind K m ro v lw cap : lower_on K m ro v lw cap ->
+  (forall f, cap <> Fn f) \/ exists f, cap = Fn f /\ function_header v lw.
+Proof.
+  intros [Data|Code]; [left|now right]. intros f.
+  destruct Data as [([|b obj R] & _)|(b & obj & _ & _ & _ & -> & _)];
+    [discriminate|destruct (ro b); discriminate|destruct (ro b); discriminate].
+Qed.
 
 Lemma original_header w md c l v K ro arrays lw cap u a n obj :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
@@ -55,15 +59,15 @@ Qed.
 
 Lemma header_owned rt w md c l v K ro arrays lw cap u a n :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
-  linked_lower rt ro lw cap -> lw <> 0 -> bytes u = bytes v -> mapped u = mapped v ->
+  linked_lower rt ro lw cap -> (forall n, cap <> Fn n) -> lw <> 0 -> bytes u = bytes v -> mapped u = mapped v ->
   0 < n -> lw - 16 <= a -> a+n <= lw ->
   FileCall.owned c (lc_mem l) u a n Read \/ singleton_read rt (mkMemoryAccess a n Read).
 Proof.
-  intros H Root Link NZ B M Pos Lo Hi.
+  intros H Root [Link _] Data NZ B M Pos Lo Hi.
   assert (Original : forall obj, object_region lw (m_regions (lc_mem l)) = Some obj ->
     cap = object_cap lw (ro lw) -> FileCall.owned c (lc_mem l) u a n Read).
   { intros obj Found Eq. eapply original_header; eassumption. }
-  destruct Root as [[Root _]|(b & obj & Found & _ & _ & Eq & Cases)].
+  destruct Root as [[[Root _]|(b & obj & Found & _ & _ & Eq & Cases)]|(f & E & _)]; [| |now destruct (Data f E)].
   - destruct Root as [|b obj Found]; [contradiction|]. left. exact (Original obj Found eq_refl).
   - destruct Cases as [[-> _]|[Ne _]]; [left; exact (Original obj Found Eq)|].
     right. split; [reflexivity|]. split; [exact Pos|]. exists (lw-16).
@@ -78,7 +82,8 @@ Lemma retained_range K m ro arrays v lw c a n r al :
   exists obj, K lw /\ object_region lw (m_regions m) = Some obj /\
     lw <= a /\ a+n <= r_end obj /\ c = object_cap lw (ro lw).
 Proof.
-  intros _ [[Root Live]|(b & obj & Found & _ & End & -> & _)] Positive Pass.
+  intros _ [[[Root Live]|(b & obj & Found & _ & End & -> & _)]|(f & -> & _)] Positive Pass.
+  3: discriminate.
   - destruct Root as [|b obj Found]; [discriminate|]. exists obj.
     split; [destruct Live as [E|L]; [destruct (ro b); discriminate|exact L]|].
     destruct (access_bounds _ _ _ _ _ _ _ _ Found Pass). auto.
@@ -126,13 +131,14 @@ Qed.
 (** Loading the address and lower changes scratch registers but leaves
     the header intact. A null lower branches before any header read. *)
 Theorem retained_check K m ro arrays v lw c cx u n r al :
-  heap_on K m ro arrays v -> lower_on K m ro v lw c ->
+  heap_on K m ro arrays v -> lower_on K m ro v lw c -> (forall f, c <> Fn f) ->
   bytes u = bytes v -> mapped u = mapped v -> get_reg S64 RCX u = lw ->
   supported_check n al -> let k := mkKind n (rights_write r) al in
   exists pass, access_decision (access_res m (get_reg S64 RAX u) c n r al) = Some pass /\
     decides (access_check cx k) u (check_fail_label cx k) pass.
 Proof.
-  intros H [[Root Live]|(b & obj & Found & _ & End & -> & Cases)] B M L N k.
+  intros H [[[Root Live]|(b & obj & Found & _ & End & -> & Cases)]|(f & E & _)] Data B M L N k.
+  3: now destruct (Data f E).
   - destruct Root as [|b obj Found].
     + exists false. split; [reflexivity|now apply null_check_fails].
     + apply (access_check_correct cx u m b obj (ro b) n r al); try assumption.

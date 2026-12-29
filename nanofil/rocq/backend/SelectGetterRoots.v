@@ -82,5 +82,5 @@ Proof.
     Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) ltac:(unfold outer; lia) Keep
     ltac:(destruct Origin as [Same|Changed]; [now left|right; now rewrite Changed]) Meta Grow Now Older)
     as (Back & After & Suspended & Active).
-  apply (Done t x flag K' ro' arr); try assumption. left. split; [exact Root|now right].
+  apply (Done t x flag K' ro' arr); try assumption. left. left. split; [exact Root|now right].
 Qed.

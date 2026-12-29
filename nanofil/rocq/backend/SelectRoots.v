@@ -171,6 +171,7 @@ Theorem traced_demands w md K m ro v fr bp skip origin :
   demands w md (fun b => K b /\ traced w K v origin m b) m ro v fr bp skip.
 Proof.
   intros f pm Old Seen n p Class Need Free Read d At.
-  destruct (Old _ _ Class Need Free Read d At) as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
+  destruct (Old _ _ Class Need Free Read d At) as [Data|Function]; [left|now right].
+  destruct Data as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
   left. split; [exact Root|]. right. split; [exact Keep|]. apply direct. exact (Seen _ _ Class Need Free At).
 Qed.

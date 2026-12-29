@@ -54,6 +54,8 @@ Proof.
     unfold next,aux_at in Cap. cbn [store_aux store_bytes m_aux] in Cap. destruct (p =? a).
     - left. split; symmetry; assumption.
     - right. exists b,r,p. auto 8. }
+  destruct Rules as [Rules Pin]. split.
+  2: { intros lw n Ref. destruct (Old _ _ Ref) as [[_ Bad]|Before]; [discriminate|now apply Pin]. }
   intros lw b flag Ref. destruct (Old _ _ Ref) as [[_ Bad]|Before]; [destruct flag; discriminate|].
   destruct (Rules _ _ _ Before) as [Name Full]. split; [exact Name|]. intro Eq.
   destruct (Full Eq) as (Access & Apart & Other). split; [unfold accessible; now rewrite Map|]. split.
@@ -100,7 +102,7 @@ Proof.
         unfold pointer_position in Pos. lia. }
       rewrite (proj1 (Change x ltac:(unfold reserved in Out; lia))),Store. reflexivity.
     + apply orb_false_iff in In as [A B]. now rewrite A,B.
-  - left. split; [constructor|now left].
+  - left. left. split; [constructor|now left].
   - intros b r B R p P Array lw x Range.
     exact (shadow_apart _ _ _ _ _ _ _ _ _ _ _ lw _ _ _ Apart Heap Old B R P Array eq_refl Range Keep Found).
 Qed.

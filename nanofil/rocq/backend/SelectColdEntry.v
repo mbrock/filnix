@@ -300,7 +300,7 @@ Proof.
   rewrite <- (proj2 (array_on _ _ _ _ _ Heap data_base node_region Keep eq_refl)) in Shadow.
   unfold arrays_of in Array. rewrite Array in Shadow. destruct Shadow as (_ & _ & _ & _ & Lower).
   change (lower_on K initialized ro v (word_at v 96) (Obj data_base)) in Lower. rewrite Zero in Lower.
-  destruct Lower as [[Root _]|(d & obj & There & Dead & _)]; [inversion Root; discriminate|].
+  destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|(f & Bad & _)]; [inversion Root; discriminate| |discriminate].
   destruct (node_only _ _ _ eq_refl There) as [_ ->]. discriminate.
 Qed.
 
@@ -342,7 +342,7 @@ Proof.
       split.
       { intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->).
         split; [reflexivity|]. split; [reflexivity|]. intro Bad. exfalso. apply Bad. reflexivity. }
-      split; [|split; [intros lw b flag (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]]. split.
+      split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]]. split.
       * intros fn [Bad|[E|[]]] which Kind; [discriminate|]. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
           [left; reflexivity| |right; left; reflexivity|];
@@ -412,7 +412,8 @@ Proof.
           intros i I. rewrite Write. apply write_bytes_outside. cbn in I. unfold data_base. lia. }
         rewrite Shadow. split.
         -- change (ptr_cap p = (if wrap S64 lw =? 0 then CNone else Obj (wrap S64 lw))).
-           destruct Lower as [[Root _]|(d & obj & There & Dead & _)]; [|destruct (node_only _ _ _ Regions There) as [_ ->]; discriminate].
+           destruct Lower as [[[Root _]|(d & obj & There & Dead & _)]|(fn & _ & Pin & _)];
+             [|destruct (node_only _ _ _ Regions There) as [_ ->]; discriminate|discriminate].
            inversion Root as [|base obj There]; [reflexivity|].
            destruct (node_only _ _ _ Regions There) as [Eq _]. subst. rewrite Writable. reflexivity.
         -- intros x Range. rewrite Write. transitivity (write_at S64 (m_bytes m) data_base (ptr_addr p) x); [|reflexivity].
@@ -460,10 +461,10 @@ Proof.
       change (96 <= x < 96 + (65544-65536)) in R. split; [left; unfold data_base; lia|contradiction].
     + intros a [Lo [Hi _]]. assert (a = data_base) by (change (a+8 <= 65544) in Hi; unfold data_base in *; lia). subst a.
       split; [vm_compute; easy|]. split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|].
-      left. split; [exact (RegionRoot initialized (fun _ => false) data_base node_region eq_refl)|now right].
+      left. left. split; [exact (RegionRoot initialized (fun _ => false) data_base node_region eq_refl)|now right].
   - vm_compute; easy.
   - discriminate.
-  - left. split; [constructor|now left].
+  - left. left. split; [constructor|now left].
   - vm_compute; easy.
 Qed.
 
