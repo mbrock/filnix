@@ -80,7 +80,8 @@ Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   fragment result a c ge lo (fun dst last v =>
     dst = None /\ last = l /\ exists o m',
     (if fast then delivered_with F (rebind w D) (environment b) inner k v o m'
-     else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\ LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) o m')
+     else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\
+    LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) (if fast then observed (site_result site) o else o) m')
     [if fast then fast_line else generic_line] pc l u.
 Proof.
   intros cfg n fast symbol k inner H Pin Row Promise Site Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.

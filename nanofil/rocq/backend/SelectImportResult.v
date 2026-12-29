@@ -51,6 +51,11 @@ Proof.
     + apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
 Qed.
 
+(** The caller reads only EDX for a 32-bit result. An indirect callee
+    can return a full word in RDX under the same signature. *)
+Definition caller_registers K ro sig pc o := FileCall.registers K ro m sig pc v o \/
+  (sig = RClass W /\ get_reg S64 RAX v = 0 /\ o = Ret (WInt (get_reg S32 RDX v))).
+
 (** The pending move depends on the result type. A pointer needs
     a second move to save its [[lower]] from RCX. *)
 Theorem bind_packet o c parent pl rc dest K ro pc : E ge site xs (lc_mem l) o m ->
@@ -60,7 +65,7 @@ Theorem bind_packet o c parent pl rc dest K ro pc : E ge site xs (lc_mem l) o m 
   within c parent -> body pm rc parent fresh v ->
   (forall d k off, In (d,k) (pm_temps pm) -> occupies pm d k (HSlot off) -> slot_ok rc parent v off) ->
   home_of pm rc dest -> site_result site = binding_of rc dest ->
-  (exists ys, result_packet (site_result site) o ys) -> FileCall.registers K ro m (type_of rc dest) pc v o ->
+  (exists ys, result_packet (site_result site) o ys) -> caller_registers K ro (type_of rc dest) pc o ->
   exists st, let next := resume_at st in open_lstep E ge lo l next /\
     match dest with
     | Lane p d => get_reg S64 RAX v = 0 /\
@@ -88,21 +93,29 @@ Proof.
   { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
     eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ V Member)|exact Temp|exact Class]. }
   destruct dest as [[[d|]|d]|p d]; cbn [home_of binding_of type_of] in Home,Res,Regs,Packet.
+  2,3,4: destruct Regs as [Regs|[Bad _]]; [|try destruct p; discriminate].
   - destruct o as [[x|p|q z]| | | | | | | |]; try contradiction.
     2,3: cbn [result_binding destination_result] in Packet; destruct (temp_is_w rc d);
       destruct Packet as (_ & Bad & _ & Limit); contradiction.
-    assert (Reg : get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x).
-    { cbn [result_type destination_type] in Regs. destruct (temp_is_w rc d); exact Regs. }
-    destruct Reg as [Clear <-]. set (half := temp_is_w rc d). set (k := if half then W else L).
+    set (half := temp_is_w rc d). set (k := if half then W else L).
     set (z := get_reg (width half) RDX v).
+    assert (Reg : get_reg S64 RAX v = 0 /\ word_at_class k (WInt x) = Some (WInt z)).
+    { unfold caller_registers in Regs. cbn [result_type destination_type] in Regs. fold half in Regs.
+      destruct Regs as [Regs|(Eq & Clear & Value)].
+      - assert (Both : get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x) by (destruct half; exact Regs).
+        destruct Both as [Clear <-]. split; [exact Clear|].
+        transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))).
+        + unfold k. destruct half; reflexivity.
+        + unfold z,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
+      - injection Value as ->. split; [exact Clear|]. unfold k,z. destruct half; [|discriminate].
+        change (Some (WInt (wrap S32 (get_reg S32 RDX v))) = Some (WInt (get_reg S32 RDX v))).
+        unfold get_reg. now rewrite wrap_wrap. }
+    destruct Reg as [Clear Cast].
     assert (Class : In (d,k) (pm_temps pm)) by (destruct Home as [(r & _ & _ & A)|(e & _ & _ & _ & A)]; exact A).
     destruct (replace_cell fresh (pm_home pm d) (integer_cell k z)) as (out & Other & Cell).
     exists out. split.
-    + eapply bind_one with (k:=k) (x:=WInt (get_reg S64 RDX v)) (y:=WInt z);
-        [exact Res|exact Effect| |exact Class|exact (Only _ _ Class)| |].
-      * transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))).
-        -- unfold k. destruct half; reflexivity.
-        -- unfold z,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
+    + eapply bind_one with (k:=k) (x:=WInt x) (y:=WInt z);
+        [exact Res|exact Effect|exact Cast|exact Class|exact (Only _ _ Class)| |].
       * unfold k. destruct half; unfold read_temp; now rewrite Cell.
       * intros h Free. apply Other. intro Eq. apply Free. now left.
     + destruct Home as [(r & Dest & Home & _)|(e & Dest & Slot & Home & _)].

@@ -205,6 +205,15 @@ Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses 
 Definition outside_entry addr symbol := line_at a addr = None /\ external_at a addr = Some symbol /\
   reporter_reason symbol = None /\ symbol <> "filc_optimized_access_check_fail".
 
+Definition compatible_result src dst := src = dst \/ (src = RClass L /\ dst = RClass W) \/
+  (src = RClass W /\ dst = RClass L).
+
+(** A fast callee returns its own value in RDX. A caller that asks
+    for a 32-bit integer observes only the low half of that value. *)
+Definition observed r body := match r,body with
+  | CResult _ W, Ret (WInt x) => Ret (WInt (wrap S32 x))
+  | _, _ => body end.
+
 (** The signature counts both integer widths as one class. For a fast
     call we also compare the IR classes. This comparison concerns all
     matching call shapes in the file, regardless of the pointer value. *)
@@ -224,7 +233,7 @@ Definition indirect_row n base b tag adapter :=
     Abi.call_signature r args = Some tag ->
     (List.length (Abi.fast_params (fn_params g)) <= 4)%nat /\
     symbol_name b = impl_symbol tag (name_text n) /\ outside_entry fast (symbol_name b) /\
-    fn_ret g = Abi.result_ret r /\ map fst (fn_params g) = map SelectPacket.arg_class args.
+    compatible_result (fn_ret g) (Abi.result_ret r) /\ map fst (fn_params g) = map SelectPacket.arg_class args.
 
 (** The adapter borrows no incoming stack slots. Using the body's
     fast signature to compute the loan would expose part of the
@@ -276,7 +285,8 @@ Definition promise_at n base b tag adapter o := forall site cfg xs pc u F thread
     indirect_call_conv (callee b) (site_result site) (site_args site) xs = Some (ConvTrap ArgumentSize)
   else match call_helper rt symbol u with
   | Some v => exists o m', (if fast then delivered_with F (rebind w D) (environment b) inner k v o m'
-      else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\ LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) o m'
+      else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\
+      LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) (if fast then observed (site_result site) o else o) m'
   | None => exists why, helper_stop rt symbol u = Some why /\ runtime_exception (RuntimeStop symbol why) u
   end.
 

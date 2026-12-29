@@ -28,7 +28,7 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   SelectRuntime.typed (projection md (waiting_calls l call) (frame_link rc parent :: ls) base entry) w K m ro v ->
   SelectFramed.retained_world w md c m v K ro arrays -> SelectMap.mapped_slots w base K m v ->
   SelectRuntime.lock_state w (bytes v) (tls base) = SelectRuntime.released ->
-  FileCall.registers K ro m (result_type rc dest) k v o ->
+  caller_registers m v K ro (result_type rc dest) k o ->
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)) ->
   resume_suffix md os pc -> (forall st, let next := resume_at l call m st in
     channel_window md os (lc_frame next) (lc_callers l) rc (result_slots dest) 0 pc /\ exists x, site os md x next pc) ->

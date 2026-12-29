@@ -17,6 +17,18 @@ Local Open Scope Z_scope.
 
 Definition pending_names (fast : bool) dest := if fast then match dest with Plain _ => [] | Pair d => [d] end else [].
 
+Lemma read_fast K ro m src r k t o : compatible_result src (Abi.result_ret r) ->
+  FileCall.registers K ro m src k t o -> caller_registers m t K ro (Abi.result_ret r) k (observed r o).
+Proof.
+  intros Match Regs.
+  assert (Read : FileCall.registers K ro m (Abi.result_ret r) k t o).
+  { destruct Match as [<-|[[-> ->]|[-> ->]]]; exact Regs. }
+  destruct r as [|d ty|]; try (now left). destruct ty; try (now left).
+  destruct o as [[x| |]| | | | | | | |]; try (now left).
+  destruct Read as [Clear <-]. right. split; [reflexivity|]. split; [exact Clear|].
+  unfold observed,get_reg. now rewrite wrap_narrower by (cbn; lia).
+Qed.
+
 Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l call b tag adapter base sig pc v block q
     parent u pl rc dest xs zs exc retok finish :
   let lo := layout_of md in let outer := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
@@ -62,10 +74,11 @@ Proof.
   fold entry in Saved,Child,Pos,Align,Low,Back',Prior,Free,Context,Reg,Typed,Meta,Away,Live.
   pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
   assert (Width : (length (Abi.fast_args args) <= 4)%nat) by (rewrite Length; exact Fits).
-  assert (Match : fast = true -> fn_ret (callee b) = result_type rc dest /\ map fst (fn_params (callee b)) = map arg_class args).
+  assert (Match : fast = true -> compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result call)) /\
+    map fst (fn_params (callee b)) = map arg_class args).
   { unfold fast. rewrite Z.eqb_eq. intros <-. destruct Row as (_ & _ & _ & _ & _ & _ & addr & generic & _ & _ & Match).
     destruct (Match _ _ _ _ _ Member Block At Width Sig) as (_ & _ & _ & Ret & Params).
-    split; [rewrite Ret,Res; destruct dest as [[d|]|d]; reflexivity|exact Params]. }
+    exact (conj Ret Params). }
   set (J := SelectCrossMap.live w K entry (lc_mem l)) in Live.
   assert (Packet : packed rc parent u (view pm (lf_store lf)) (home_lower w J (lc_mem l) ro u) args xs zs).
   { clear -Given Live. induction Given; [constructor|now apply integer|]. apply pointer; auto. }
@@ -93,12 +106,19 @@ Proof.
   - intros dst here t i (-> & -> & o & m & Delivery & Safe) To. change (i = pc + 1)%nat in To. rewrite Nat.add_1_r in To. subst i.
     destruct (restore w md os a c l call b xs o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
       State Back Saved Pos Child Prior Away Delivery) as (Current & Map' & Old & K' & ro' & arrays' & Trace & World & Scan & Free' & Words).
-    unfold after. destruct fast.
+    unfold after. fold fast in Safe. destruct fast.
     + destruct Wire as (_ & Return & Window). destruct Words as [Words Root].
-      change (FileCall.registers K' ro' m (fn_ret (callee b)) k t o) in Words. rewrite (proj1 (Match eq_refl)) in Words.
-      destruct (resume_fast w md os a ge c l call xs o m t entry parent pl rc ls K' ro' arrays' dest k (S pc) Program Ready
+      pose proof (read_fast K' ro' m _ _ k t o (proj1 (Match eq_refl)) Words) as Read.
+      assert (Ty : Abi.result_ret (site_result call) = result_type rc dest) by (rewrite Res; destruct dest as [[d|]|d]; reflexivity).
+      rewrite Ty in Read.
+      assert (Keep : forall p, observed (site_result call) o = Ret (WPtr p) -> home_lower w K' m ro' t (get_reg S64 RCX t) (ptr_cap p)).
+      { intros p E. assert (o = Ret (WPtr p)).
+        { destruct (site_result call) as [|d ty|]; try exact E. destruct ty; try exact E.
+          destruct o as [[x| |]| | | | | | | |]; exact E || discriminate. }
+        subst o. exact Root. }
+      destruct (resume_fast w md os a ge c l call xs (observed (site_result call) o) m t entry parent pl rc ls K' ro' arrays' dest k (S pc) Program Ready
         Reach Replay Outside Origin Control Objects OpenSite Args Safe Plan Ctx Framed Home Res Current Map' Old (Forall2_length Count)
-        Trace World Scan Free' Words ltac:(intros p E; subst o; exact Root) Return (fun st => Window st m)) as (next & Step & Done).
+        Trace World Scan Free' Read Keep Return (fun st => Window st m)) as (next & Step & Done).
       exists next. split; [now apply rt_step|]. destruct Return as (y & Y & InR & _).
       assert (Cut : cuts os md (S pc) = true).
       { apply existsb_exists. exists y. split; [exact Y|]. apply existsb_exists. exists (S pc). split; [now right|apply Nat.eqb_refl]. }

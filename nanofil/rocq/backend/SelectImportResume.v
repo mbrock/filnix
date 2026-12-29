@@ -73,7 +73,7 @@ Proof.
     rewrite Eq in Class,At. exact (SelectInv.slots _ _ _ _ _ _ _ _ State pl rc d kind off Plan Ctx Class At). }
   pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
   destruct (bind_packet (LinkedIR.accepted OutsideStep) md ge l site xs m t Site Args o c parent pl rc dest K ro k Safe V Member Plan Ctx
-    (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet Regs) as (st & Move & Pending).
+    (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet (or_introl Regs)) as (st & Move & Pending).
   destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Move Safe) as (Actual & Step & After).
   set (next := resume_at l site m st) in *.
   pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach (proj2 (site_instruction _ _ _ Site))) as Empty. fold next in Empty.

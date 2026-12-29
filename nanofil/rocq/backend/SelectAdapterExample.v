@@ -95,3 +95,26 @@ Example floating_returns :
   invoke "single" (RClass Single) = Some (true,10000,262480,77,2147483665,0) /\
   invoke "double" (RClass Double) = Some (true,10000,262480,77,6442450961,0).
 Proof. vm_compute. now split. Qed.
+
+(** Both integer classes select the same fast entry. We set the high
+    half of RDX before entry to check that the 32-bit return clears it.
+    The 64-bit body sets bit 32, which the 32-bit caller discards. *)
+Definition fast_result name caller_class :=
+  match Abi.signature (RClass caller_class) [P] with
+  | Some tag => match label_pc code (impl_symbol tag name) with
+    | Some pc =>
+      let image := write_at S64 (write_at S64 (fun _ => 0) 128 262144) 262472 10000 in
+      let input := mkMachine (fun r => match r with RSP => 262472 | RDI => 128 | RDX => 2^48 | _ => 0 end)
+        (fun _ => false) image (fun _ => true) in
+      match run 100 pc input pc false with
+      | Some (true,10000,262480,_,x,_) => Some (x,SelectImport.observed (CResult (TAtom "r") caller_class) (Ret (WInt x)))
+      | _ => None end
+    | None => None end
+  | None => None end.
+
+Example integer_returns :
+  SelectImport.compatible_result (RClass W) (RClass L) /\
+  SelectImport.compatible_result (RClass L) (RClass W) /\
+  fast_result "small" L = Some (37, Ret (WInt 37)) /\
+  fast_result "large" W = Some (4294967315, Ret (WInt 19)).
+Proof. vm_compute. intuition. Qed.
