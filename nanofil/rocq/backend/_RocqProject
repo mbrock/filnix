@@ -1221,6 +1221,7 @@ SelectShadowLine.v
 SelectShadowBranch.v
 SelectPointerRead.v
 SelectPointerWrite.v
+SelectPointerForm.v
 SelectFused.v
 SelectPair.v
 SelectRoots.v
