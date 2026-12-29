@@ -171,11 +171,11 @@ Inductive installs (rt : linkage) (rc : rctx) (c : function_call) (done : machin
 (** A caller from outside the module supplies enough stack at entry.
     A local caller supplies the mapping, but only a successful limit
     check tells us that the callee can use the whole frame. *)
-Definition frame_space bound w := placed_call bound w /\
+Definition frame_space T bound w := placed_call T bound w /\
   limit (initial w) < sp w - stack_depth bound + 16 /\
   backing (limit (initial w) - stack_slack) w.
 
-Lemma caller_space bound w : caller bound w -> frame_space bound w.
+Lemma caller_space {T} bound w : caller_for T (fun _ _ => True) bound w -> frame_space T bound w.
 Proof. intros (Layout & _ & Space). now split. Qed.
 
 Section Transfers.
@@ -183,7 +183,8 @@ Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : 
   (w : world) (rc : rctx) (bound : call_bounds).
 Let s := call_machine c.
 Hypothesis Initial : s = initial w.
-Hypothesis Call : frame_space bound w.
+Context {table : FileCall.table}.
+Hypothesis Call : frame_space table bound w.
 Hypothesis Size : stack_depth bound = depth rc + 8 + 16.
 Hypothesis Inputs : stack_inputs (call_function c) w.
 
@@ -310,20 +311,20 @@ Theorem prologue {functions : FileCall.table} md c {rt outputs} (a : addresses r
   depth rc + 8 <= sp w -> limit (initial w) - 8 <= sp w ->
   sp w + 8 <= size_modulus S64 -> thread w + 24 <= size_modulus S64 ->
   backing (limit (initial w) - stack_slack) w ->
-  (limit (initial w) < sp w - 8 - depth rc -> placed_call bound w) ->
+  (limit (initial w) < sp w - 8 - depth rc -> placed_call functions bound w) ->
   Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> listing outputs index f pl rc -> fn_blocks f = b :: bs ->
   stack_depth bound = depth rc + 8 + 16 -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   same_base s pre ->
   rentry_lines rc (entry_plan f pl) = Amd64EmitSetup.setup_lines rc ++ tail ->
-  (forall u, placed_call bound w -> opened rc pre u ->
+  (forall u, placed_call functions bound w -> opened rc pre u ->
     installs rt rc c (fun v => origin_set rt f rc s v /\ frame rc s v /\ homes (lo_place lo f) rc s st v /\
       installed v) tail u) ->
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
   position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
   fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\
-    origin_set rt f rc s v /\ active md s l v /\ installed v /\ frame_space bound w)
+    origin_set rt f rc s v /\ active md s l v /\ installed v /\ frame_space functions bound w)
     (rentry_lines rc (entry_plan f pl)) pc l pre.
 Proof.
   intros sy lo s l Machine Inputs Range PushRoom Top Thread Back Place
@@ -333,7 +334,7 @@ Proof.
   rewrite Lines, Machine.
   apply (checked_setup a c ge lo l rc w _ _ pc pre Machine Range PushRoom Top Thread Back Pos Fits ltac:(now rewrite <- Machine)).
   intros u Room Open. specialize (Place Room). specialize (Moves u Place Open).
-  assert (Space : frame_space bound w) by (split; [exact Place|split; [lia|exact Back]]).
+  assert (Space : frame_space functions bound w) by (split; [exact Place|split; [lia|exact Back]]).
   destruct Base as (Bytes & MapPre & SP & BP & DI).
   assert (Push : bytes u = pushed s) by (rewrite (opened_bytes _ _ _ Open); unfold pushed,stack; now rewrite Bytes,SP,BP).
   assert (Mapped : mapped u = mapped s) by now rewrite (opened_map _ _ _ Open),MapPre.

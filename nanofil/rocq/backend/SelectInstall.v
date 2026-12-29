@@ -169,7 +169,7 @@ Proof.
 Qed.
 
 Lemma shim_correct {functions : FileCall.table} {code} (a : addresses rt code) ge lo l w bound lines rs last pc u :
-  s = initial w -> caller bound w -> stack_depth bound = depth rc + 8 + 16 -> stack_inputs (call_function c) w ->
+  s = initial w -> caller_for functions (fun _ _ => True) bound w -> stack_depth bound = depth rc + 8 + 16 -> stack_inputs (call_function c) w ->
   before_setup rs u -> shim_regs (call_function c) rs lines = Some last ->
   fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = None /\ next = l /\ before_setup last v) lines pc l u.
 Proof.
@@ -461,8 +461,8 @@ Definition paired w root src e := forall n, match lookup n src,lookup n e with
 Lemma paired_put w root src e n arg x : paired w root src e -> describes w root arg x -> paired w root (put n arg src) (put n x e).
 Proof. intros Old New m. rewrite !lookup_put_name. destruct (name_eqb m n); [exact New|exact (Old m)]. Qed.
 
-Lemma sources_correct w ps xs ls src e : arguments w ps xs ls -> paired w (incoming_cap w) src e ->
-  paired w (incoming_cap w) (sources ps ls src) (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine ps xs) e).
+Lemma sources_correct {T} w ps xs ls src e : arguments T w ps xs ls -> paired w (incoming_cap T w) src e ->
+  paired w (incoming_cap T w) (sources ps ls src) (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine ps xs) e).
 Proof.
   revert xs ls src e. induction ps as [|[k n] ps IH]; intros [|x xs] ls src e H Old;
     try contradiction; try solve [destruct k; contradiction]; [now destruct ls|].
@@ -492,15 +492,15 @@ Definition lower_ok roots loc := match from_location loc with
   | Some (OldSlot _) => true
   | _ => false end.
 
-Lemma lower_value rt c w bounds loc src cap : initial w = call_machine c -> placed_call bounds w ->
-  from_location loc = Some src -> lower_ok (root_registers bounds) loc = true -> incoming_cap w loc cap ->
-  entry_encoding (CCap cap) (value_of rt c src).
+Lemma lower_value {T} rt c w bounds loc src cap : initial w = call_machine c -> placed_call T bounds w ->
+  from_location loc = Some src -> lower_ok (root_registers bounds) loc = true -> incoming_cap T w loc cap ->
+  entry_encoding T (CCap cap) (value_of rt c src).
 Proof.
   intros Init Well. unfold lower_ok. destruct loc as [short|x|i]; cbn [from_location incoming_cap]; try discriminate.
   - destruct (sized_register _ _) as [r|]; [|discriminate]. intros [= <-] Test ->.
     apply existsb_exists in Test as (q & Member & Eq). apply gpr_eqb_eq in Eq as <-.
     cbn [value_of]. rewrite <- Init. exact (root_bits _ _ _ _ (call_roots _ _ Well _ Member)).
-  - intros [= <-] _ Root. change (entry_encoding (CCap cap)
+  - intros [= <-] _ Root. change (entry_encoding T (CCap cap)
       (contents (call_machine c) (call_machine c) (-(16 + 8*i)))).
     unfold contents,at_slot,stack. rewrite <- Init. fold (Amd64AuditWorld.sp w).
     replace (Amd64AuditWorld.sp w - 8 - - (16 + 8*i)) with (Amd64AuditWorld.sp w + 8 + 8*i) by lia. exact (root_bits _ _ _ _ Root).

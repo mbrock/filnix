@@ -108,7 +108,7 @@ Proof.
   destruct (shim_load _) as [[d r]|]; [|discriminate]. destruct (_ && _); [exact (IH _ Run os md (S base))|discriminate].
 Qed.
 
-Lemma call_start md c f b bs : FileCall.ready md c -> call_function c = f -> fn_blocks f = b :: bs ->
+Lemma call_start {table} md c f b bs : FileCall.ready_for table (fun _ _ => True) md c -> call_function c = f -> fn_blocks f = b :: bs ->
   local_objects f = [] -> variadic_func f = false ->
   call_frame f (call_arguments c) = Some (Semantics.mkFrame f (bindings f (call_arguments c)) [] None (Enter (b_label b) None)).
 Proof.
@@ -387,10 +387,10 @@ Proof.
 Qed.
 
 
-Lemma initial_item c pc : FileCall.ready md c -> label_pc (output_lines os) (call_label c) = Some pc ->
+Lemma initial_item {table} c pc : FileCall.ready_for table (fun _ _ => True) md c -> label_pc (output_lines os) (call_label c) = Some pc ->
   exists i pl rc world, let f := call_function c in
-    call_machine c = initial world /\ caller (bounds (from_plan pl (rc_cx rc))) world /\
-    arguments world (fn_params f) (call_arguments c) (inputs f) /\
+    call_machine c = initial world /\ caller_for table (fun _ _ => True) (bounds (from_plan pl (rc_cx rc))) world /\
+    arguments table world (fn_params f) (call_arguments c) (inputs f) /\
     In (Item i f pl rc Entry) (items md) /\ listing os i f pl rc /\
     entry_ok f pl rc = true /\ pc = start os (Item i f pl rc Entry).
 Proof.
@@ -442,9 +442,9 @@ Proof.
   rewrite <- E in At,Lt. exists (address_of a pc). split; [exact (linked _ _ a _ _ At)|now apply address_word].
 Qed.
 
-Theorem entry_run : run_family w md os a ge hs fam_entry.
+Theorem entry_run : SelectRuntime.honest w rt -> run_family w md os a ge hs fam_entry.
 Proof.
-  intros [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
+  intros Honest [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
   assert (Kind : act = Entry \/ act = PrivateEntry) by (destruct act; try discriminate; auto).
   assert (Check : entry_ok f pl rc = true) by (destruct Kind as [-> | ->]; exact Ok).
   destruct (item_facts _ _ X) as (Index & Plain & P & R & MemberItem).
@@ -469,7 +469,7 @@ Proof.
   assert (F : call_function inner = f).
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) as [|b bs]; [discriminate|].
     injection Fr as <-. exact Fn. }
-  pose proof (SelectRuntime.ready_file _ _ _ Ready) as FileReady.
+  pose proof (SelectRuntime.ready_at _ _ _ Ready) as FileReady.
   destruct (entry_spec _ _ _ Check) as (b & bs & im & Blocks & Phis & Locals & Ret & [rs Shim] & Var & Pos & Fits & Words & Free & Image & Saved & OriginTest & Params).
   assert (LenArgs : List.length (call_arguments inner) = List.length (fn_params f)).
   { rewrite <- F. destruct Incoming as [(-> & _)|(_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Len)]; [|exact Len].
@@ -547,9 +547,9 @@ Proof.
   assert (Pm : lo_place lo f = allocated_placement f pl rc).
   { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite P,R. }
   unfold initial_store in Seed. rewrite F,P,R,Image in Seed. cbn [fr_env] in Seed.
-  set (root := match cs with [] => incoming_cap world | _::_ => SelectPacket.lower_argument f (call_arguments inner) end).
+  set (root := match cs with [] => incoming_cap (SelectRuntime.function_lower w) world | _::_ => SelectPacket.lower_argument f (call_arguments inner) end).
   set (mode := match cs with
-    | [] => fun cap lw => entry_encoding (CCap cap) lw
+    | [] => fun cap lw => entry_encoding (SelectRuntime.function_lower w) (CCap cap) lw
     | _::_ => fun cap lw => exists low, SelectPacket.lower_argument f (call_arguments inner) low cap /\ incoming world low = Some lw end).
   assert (Pair : paired world root (args_of f) (bindings f (call_arguments inner))).
   { unfold root. destruct cs; [exact (sources_correct _ _ _ _ [] [] (proj1 Args) (fun _ => I))|now apply Args]. }
@@ -558,7 +558,7 @@ Proof.
     - exact (lower_value rt inner world _ loc src cap (eq_sym Machine) (proj2 Args) From Allowed At).
     - exists loc. split; [exact At|now apply location_value]. }
   set (bound := CallBounds (depth rc + 8 + 16) regs).
-  assert (Moves : forall u, placed_call bound world ->
+  assert (Moves : forall u, placed_call (SelectRuntime.function_lower w) bound world ->
     opened rc v0 u -> installs rt rc inner (fun v => origin_set rt f rc (call_machine inner) v /\ frame rc (call_machine inner) v /\
       homes (lo_place lo f) rc (call_machine inner) st v /\ installed_bits mode (lo_place lo f) (call_machine inner) st v) (transfers f pl rc) u).
   { intros u Placed Open. rewrite Seed,Pm. rewrite F in Stack.
@@ -588,7 +588,7 @@ Proof.
   assert (Len : List.length (head os i f pl rc) = (start os x + List.length body)%nat) by (rewrite Head,length_app,Start; reflexivity).
   set (post := fun (last : lconfig) v => last = l /\ mapped v = mapped (call_machine inner) /\
     untouched (call_machine inner) v /\ origin_set rt f rc (call_machine inner) v /\ active md (call_machine inner) l v /\
-    installed_bits mode (lo_place lo f) (call_machine inner) st v /\ frame_space bound world).
+    installed_bits mode (lo_place lo f) (call_machine inner) st v /\ frame_space (SelectRuntime.function_lower w) bound world).
   assert (Init : l = mkLConfig (placed (Semantics.mkFrame f (bindings f (call_arguments inner)) [] None (Enter (b_label b) None)) st) cs (call_memory inner) fuel)
     by (unfold l,entry_state; now rewrite Locals).
   rewrite <- Init in Path,Replay |- *.
@@ -639,9 +639,13 @@ Proof.
         change (SelectRetained.demands w md K (call_memory inner) ro v
           (mkLFrame f st [] None (Exec (b_label b) rest (b_jump b))) (get_reg S64 RBP v) []).
         unfold mode in Bits. destruct cs.
-        -- rewrite <- F. eapply SelectRetained.installed_roots; [exact First|exact Load| | | |exact BP].
+        -- rewrite <- F. eapply SelectRetained.installed_roots; [exact First|exact Load| | | | |exact BP].
            ++ rewrite F,Seed. fold lo. rewrite Pm. apply unbound.
            ++ destruct Incoming as [(Eq & _)|(_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Nonempty & _)]; [now subst inner|contradiction].
+           ++ intros nm base Pin. eapply SelectRetained.keep_function; [exact Meta|exact Pin|].
+              destruct Roots as (K0 & ro0 & arrays0 & Retained & _).
+              exact (proj2 (SelectRuntime.linked_functions _ _ Honest _ _ Pin) _ _
+                (SelectRetained.history_at _ _ _ _ _ _ _ _ Retained)).
            ++ rewrite F. intros n d T Low. specialize (Bits n d T Low). destruct (st (HSlot d)); exact Bits.
         -- intros n [addr cap] Class _ _ Read d Low. rewrite BP.
            assert (T : In (n,Syntax.P) (pm_temps (lo_place lo f))) by (unfold lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
@@ -2072,10 +2076,10 @@ Proof.
   intros Plain Keep Env Honest.
   constructor.
   - intros c pc Ready Outside At.
-    destruct (initial_item c pc (SelectRuntime.ready_file _ _ _ Ready) At)
+    destruct (initial_item c pc (SelectRuntime.ready_at _ _ _ Ready) At)
       as (i & pl & rc & world & Machine & [Well _] & Args & X & List & Ok & Start).
     destruct (entry_spec _ _ _ Ok) as (b & bs & im & Blocks & _ & Locals & _ & _ & Var & _ & _ & _ & _ & Image & _ & _ & Params).
-    pose proof (call_start _ _ _ _ _ (SelectRuntime.ready_file _ _ _ Ready) eq_refl Blocks Locals Var) as Frame.
+    pose proof (call_start _ _ _ _ _ (SelectRuntime.ready_at _ _ _ Ready) eq_refl Blocks Locals Var) as Frame.
     set (fr := Semantics.mkFrame (call_function c) (bindings (call_function c) (call_arguments c)) [] None (Enter (b_label b) None)).
     set (st := initial_store rt sy c (fr_env fr)).
     assert (Load : loaded (lo_place lo (call_function c)) (fr_env fr) st).
@@ -2101,7 +2105,7 @@ Proof.
     eapply settle_segment with (before:=rep os md rel); [intros last j v _; apply run_silent|].
     pose proof (checked family md x All (proj1 Site)) as H. unfold family in H. rewrite Active,Return,!orb_false_r,!orb_true_iff in H.
     repeat match type of H with _ \/ _ => destruct H as [H|H] end.
-    + exact (entry_run x c l pc u H Site Cut Machine Inv).
+    + exact (entry_run Honest x c l pc u H Site Cut Machine Inv).
     + exact (flight_run x c l pc u H Site Cut Machine Inv).
     + exact (SelectAdjust.run_adjust w md os a ge hs Valid Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (copy_run x c l pc u H Site Cut Machine Inv).
@@ -2157,7 +2161,7 @@ Proof.
   apply simulation; try assumption. intros c l Ready (fuel & init & first & Neg & Start & Reach).
   destruct Env as [Env _].
   exact (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
-    (proj1 (proj1 (SelectRuntime.ready_file _ _ _ Ready))) Start
+    (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
     (SelectTyped.typed_call w md Valid ge c fuel init first Env Ready Neg Start) l Reach).
 Qed.
 

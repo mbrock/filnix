@@ -1,0 +1,8 @@
+<block id="b-2026-12-29-gimso-function-values" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-29T04:33:49Z" supersedes="b-2026-12-29-gimso-function-pointers-excluded">
+  <title>GIMSO admits function pointers at entry</title>
+  <about path="nanofil/rocq/backend/SelectFunctionArgument.v"/>
+  <about path="nanofil/rocq/backend/SelectFunctionStore.v"/>
+  <tag name="gimso"/>
+  <p>A caller can now pass a function pointer to the covered null test. The caller supplies the lower that the linker assigned to the function. Rocq checks that both words of the function header survive writes to the stack, data and shadow memory.</p>
+  <p>Can a program save a function pointer in a field and read it back after a poll? We ran the emitted instructions on one input. The processor wrote 123 into the field and 4096 into its shadow. It called the slow store barrier and the slow poll helper, then returned both words intact. We still need a proof for all callers and a separate proof for indirect calls.</p>
+</block>

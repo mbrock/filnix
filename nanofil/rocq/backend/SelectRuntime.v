@@ -56,7 +56,7 @@ Inductive frame_chain v head origin : Z -> Z -> Prop :=
 Definition linked_frame v := frame_chain v (top v).
 Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
 
-From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File Amd64Procedure.
+From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File Amd64Procedure SelectFunctionRoot.
 Record cache := Cache { address : Z; payload_base : Z }.
 Definition cache_pair v c x := accessible S64 (address c) v = true /\
   accessible S64 (address c + 8) v = true /\
@@ -795,9 +795,9 @@ Definition caller_roots w K ro s m args :=
     accessible S32 (info+40) s = true /\ count 36 + count 40 <= count 16 /\
     forall i, 0 <= i < count 16 - count 36 - count 40 -> accessible S64 (p+16+8*i) s = true) /\
   rooted w K s (saved_origin s) m /\
-    (forall p, In (WPtr p) args -> consumed K m (ptr_cap p) /\ exists lw, native_root m ro lw (ptr_cap p)) /\
+    (forall p, In (WPtr p) args -> consumed K m (ptr_cap p) /\ exists lw, selection_root (function_lower w) m ro lw (ptr_cap p)) /\
     forall b, traced_slot w s (saved_origin s) b -> b <> 0 ->
-      K b /\ exists obj, object_region b (m_regions m) = Some obj.
+      (K b /\ exists obj, object_region b (m_regions m) = Some obj) \/ exists n, function_lower w n = Some b.
 
 (** Without a linked frame or arguments, only registered globals
     and their descendants can supply roots. *)
@@ -839,10 +839,10 @@ Definition home_lower w (K : Z -> Prop) m ro v lw cap :=
 
 (** The caller retains its arguments and published globals. An
     untouched global can already have a region in the IR without
-    occupying any of the retained machine storage. The caller cannot
-    pass a function [[capability]] even if the callee never uses it. *)
+    occupying any of the retained machine storage. For a function
+    pointer the caller supplies the [[lower]] that the linker assigned. *)
 Record ready (w : world) md c : Prop := {
-  initial_call : FileCall.ready_for (fun K ro =>
+  initial_call : FileCall.ready_for (function_lower w) (fun K ro =>
     caller_roots w K ro (call_machine c) (call_memory c) (call_arguments c) /\
     cache_state w K (call_memory c) ro (call_machine c) /\
     origin_tables w md (call_machine c) /\
@@ -925,7 +925,7 @@ Proof.
   exists o,info. split; [now exists (Some (n,which))|exact (linked_origins _ _ H _ _ _ _ Entry)].
 Qed.
 
-Lemma ready_file w md c : ready w md c -> FileCall.ready md c.
+Lemma ready_at w md c : ready w md c -> FileCall.ready_for (function_lower w) (fun _ _ => True) md c.
 Proof.
   intro Ready. destruct (initial_call _ _ _ Ready) as
     [(Member & spec & u & Spec & Label & Mem & State & (Place & (K & Heap & Space & _) & Rest) & Args) Typed].
@@ -933,6 +933,9 @@ Proof.
   refine (conj Spec (conj Label (conj Mem (conj State (conj _ Args))))).
   split; [exact Place|]. split; [exists K; auto|exact Rest].
 Qed.
+
+Lemma ready_file w md c : ready w md c -> FileCall.ready md c.
+Proof. intro Ready. exists (function_lower w). now apply ready_at. Qed.
 
 (** ## A runtime that never collects
 

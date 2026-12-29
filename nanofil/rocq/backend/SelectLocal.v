@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 
 (** The outer caller lends a single mapped stack interval. Every
     nested entry inherits the part below its own return address. *)
-Lemma nested_backing md c cs entry links w : FileCall.ready md c ->
+Lemma nested_backing {T} md c cs entry links w : FileCall.ready_for T (fun _ _ => True) md c ->
   chain md (call_machine c) cs entry entry links -> initial w = entry -> backed c entry ->
   sp w + 8 <= size_modulus S64 /\ thread w + 24 <= size_modulus S64 /\
   backing (limit (initial w) - stack_slack) w.
@@ -33,7 +33,7 @@ Qed.
 
 (** The stack check uses only the frame size. The caller proves
     separately that each pointer argument has a valid lower. *)
-Lemma nested_placement md c cs entry links w f spec rc : FileCall.ready md c ->
+Lemma nested_placement {T} md c cs entry links w f spec rc : FileCall.ready_for T (fun _ _ => True) md c ->
   chain md (call_machine c) cs entry entry links -> initial w = entry -> backed c entry ->
   In (IFunc f) md -> function_interface (Abi.module_symbols md) f = Some spec ->
   stack_depth (bounds spec) = depth rc + 8 + 16 -> 0 <= depth rc ->
@@ -41,7 +41,7 @@ Lemma nested_placement md c cs entry links w f spec rc : FileCall.ready md c ->
   depth rc + 8 <= sp w /\ limit (initial w) - 8 <= sp w /\
   sp w + 8 <= size_modulus S64 /\ thread w + 24 <= size_modulus S64 /\
   backing (limit (initial w) - stack_slack) w /\
-  (limit (initial w) < sp w - 8 - depth rc -> placed_call (CallBounds (depth rc + 8 + 16) []) w).
+  (limit (initial w) < sp w - 8 - depth rc -> placed_call T (CallBounds (depth rc + 8 + 16) []) w).
 Proof.
   intros Ready Chain Start Back Member Spec Size Pos Room Align.
   destruct (nested_backing _ _ _ _ _ _ Ready Chain Start Back) as (Top & High & Map).
@@ -98,7 +98,7 @@ Proof.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   destruct (exit_link _ _ _ Area Linked) as [Base (d & Slot & Range)].
   pose proof (exit_low _ _ _ Area). pose proof (exit_limit _ _ _ Area).
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as
     [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & _ & Apart & _) & _)] _].
   change (tls (initial world) + 24 <= limit (initial world) - stack_slack \/
     stack (initial world) + 8 <= tls (initial world)) in Apart.
@@ -215,15 +215,15 @@ Theorem entry_domain w md os {rt} (a : addresses rt (output_lines os)) c inner c
   callers_linked w (call_machine c) s s /\ returns_to w md os a c s f cs /\ stack s mod 16 = 8 /\
   exists env roots, s = initial env /\ stack_inputs f env /\
     (match cs with
-     | [] => arguments env (fn_params f) (call_arguments inner) (inputs f) /\ placed_call (bounds spec) env
+     | [] => arguments (SelectRuntime.function_lower w) env (fn_params f) (call_arguments inner) (inputs f) /\ placed_call (SelectRuntime.function_lower w) (bounds spec) env
      | _::_ => packet f (call_arguments inner) s end) /\
     depth rc + 8 <= sp env /\ limit (initial env) - 8 <= sp env /\
     sp env + 8 <= size_modulus S64 /\ thread env + 24 <= size_modulus S64 /\
     backing (limit (initial env) - stack_slack) env /\
-    (limit (initial env) < sp env - 8 - depth rc -> placed_call (CallBounds (depth rc + 8 + 16) roots) env).
+    (limit (initial env) < sp env - 8 - depth rc -> placed_call (SelectRuntime.function_lower w) (CallBounds (depth rc + 8 + 16) roots) env).
 Proof.
   intros s sy spec Ready Incoming Back F Member Plan Spec Pos. subst s f.
-  pose proof (SelectRuntime.ready_file _ _ _ Ready) as File.
+  pose proof (SelectRuntime.ready_at _ _ _ Ready) as File.
   destruct Incoming as [(-> & -> & ->)|(Neg & Borrow & Local & [ls [Chain Callers]] & Links & Cont & Room & Align & NoStack & Args & Nonempty & Len)].
   - destruct File as [(_ & actual & env & Iface & _ & _ & Machine & (Well & _ & Room & Mapping) & _ & Stack & Args) _].
     fold sy in Iface. rewrite Spec in Iface. injection Iface as <-.
@@ -255,7 +255,7 @@ Proof.
   intros outer Ready Chain Callers Links Room Map Safe.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   assert (Apart : tls s + 24 <= limit s - stack_slack \/ stack outer + 8 <= tls s).
-  { destruct (SelectRuntime.ready_file _ _ _ Ready) as
+  { destruct (SelectRuntime.ready_at _ _ _ Ready) as
       [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & _ & Sep & _) & _)] _].
     change (tls (initial world) + 24 <= limit (initial world) - stack_slack \/
       stack (initial world) + 8 <= tls (initial world)) in Sep.

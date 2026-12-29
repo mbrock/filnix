@@ -150,7 +150,7 @@ Example pass_layout : Validate.valid [IFunc pass_pointer] = Some true /\
 Proof. vm_compute. repeat split. Qed.
 
 Lemma pass_roots w s m ro st v origin fuel b obj :
-  entry_bits pass_pm s st v -> st (HSlot 32) = CCap (object_cap b (ro b)) ->
+  entry_bits (function_lower w) pass_pm s st v -> st (HSlot 32) = CCap (object_cap b (ro b)) ->
   object_region b (m_regions m) = Some obj -> top v = at_slot s 48 -> top v <> 0 -> origin <> 0 ->
   listed w origin (word_at v origin) -> accessible S64 (at_slot s 32) v = true ->
   (let count off := read_at S32 (bytes v) (word_at v origin + off) in

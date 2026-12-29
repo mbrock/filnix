@@ -1,14 +1,17 @@
 (** A C function can test a pointer for null without knowing whether it
-    points to data or code. The IR accepts either kind of pointer, but
-    the entry condition for [[gimso|GIMSO]] excludes a function
-    [[capability]] even when the callee never uses the argument. *)
+    points to data or code. We pass a function [[capability]] to the
+    compiled null test and check that its [[lower]] agrees with the linker. *)
 
-From Stdlib Require Import List ZArith String.
+From Stdlib Require Import List ZArith String Lia.
+From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64ProcedureLoop
+  Amd64AuditDecode Amd64AuditDecodeProof Amd64File Amd64Poll Amd64Compiled Amd64AuditCompiler
+  Amd64AuditInterface Amd64AuditWorld Amd64Aux SelectHeap Amd64AuditTransfer Amd64Published.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
 From Backend Require Import Gimso SelectDriver SelectFamilies SelectPair SelectRuntime
   Amd64NativeHeap Amd64Checks Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint.
 Import ListNotations.
+Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 (** The IR can pass a function pointer to [is_null]. The example also
@@ -22,18 +25,6 @@ Proof.
   split; [exact (proj1 (SelectPair.recognized _ (or_introl eq_refl)))|].
   split; [exact (proj2 (paired_covered _ (or_introl eq_refl)))|].
   eexists. eexists. split; reflexivity.
-Qed.
-
-(** The caller must supply a [[lower]] for every pointer argument.
-    [native_root] relates that word only to an empty capability or a data object. *)
-Example ready_excludes_function_argument w md c n a :
-  SelectRuntime.ready w md c -> In (WPtr (mkPtr a (Fn n))) (call_arguments c) -> False.
-Proof.
-  intros Ready Arg. destruct (initial_call _ _ _ Ready) as
-    [[_ (spec & u & _ & _ & _ & _ & (_ & (K & _ & _ & Roots & _) & _) & _)] _].
-  destruct Roots as (_ & _ & _ & Args & _). destruct (Args _ Arg) as [_ [lw Root]].
-  simpl in Root. inversion Root. unfold object_cap in *.
-  match goal with H : (if ?flag then _ else _) = Fn _ |- _ => destruct flag in H; discriminate end.
 Qed.
 
 (** The linker puts two function objects at different addresses. Both
@@ -68,3 +59,189 @@ Qed.
 
 Example different_lower : ~ returns f.
 Proof. intros (_ & _ & _ & _ & _ & _ & Pin). discriminate Pin. Qed.
+
+(** ## A caller with a function pointer
+
+    A caller can pass the pointer directly or save it in a field for
+    later. The direct call puts the address in RDX and the lower in
+    RCX. The store puts the lower in the object's [[aux]] array. *)
+Module Argument.
+Definition target := TAtom "is_null".
+Definition table n := if name_eqb n target then Some 4096 else None.
+Definition fn := match pointer_branch with IFunc x :: _ => x | _ => ArenaEntry.f end.
+Definition spec : interface.
+Proof.
+  let value := eval vm_compute in (function_interface (module_symbols pointer_branch) fn) in
+  lazymatch value with Some ?x => exact x end.
+Defined.
+Definition listing := Eval vm_compute in
+  match force_pieces (module_code_allocated pointer_branch) with
+  | Some out => output_lines out | None => [] end.
+Definition obj := mkRegion 64 72 Heap Live.
+Definition image x := match x with
+  | 32 => 1 | 48 => 72 | 56 => 96 | 136 => 2 | 1040 | 1296 => 1
+  | 4081 | 4089 => 16 | 4094 => 131 | _ => bytes ArenaEntry.s x end.
+Definition s := mkMachine (fun r => match r with RDX | RCX => 4096 | _ => regs ArenaEntry.s r end)
+  (fun _ => false) image (fun _ => true).
+Definition arg := WPtr (mkPtr 4096 (Fn target)).
+Definition c := mkFunctionCall (symbol spec) fn [arg] ArenaEntry.m s.
+Definition fixed x := 32 <= x < 36 \/ 56 <= x < 64 \/ 4080 <= x < 4096.
+Definition history v m := (forall b r, object_region b (m_regions m) = Some r -> b = 64 /\ r = obj) /\
+  forall x, fixed x -> bytes v x = image x /\ mapped v x = true.
+Definition barrier := "filc_store_barrier_for_lower_slow".
+Definition model := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
+  history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
+  [(Some ("is_null","c"),512,1024);(Some ("is_null","n"),768,1280)] 2064 table.
+Definition runtime := mkLinkage (fun n => if String.eqb n "pizlonatedFO_is_null" then Some 4080 else
+    sample_symbol (origin_table model) n)
+  (fun n v => if (String.eqb n poll_helper || String.eqb n barrier)%bool then Some v else None)
+  (fun _ _ => None).
+End Argument.
+Import Argument.
+
+Lemma pin n b : function_lower model n = Some b -> n = target /\ b = 4096.
+Proof.
+  change (table n = Some b -> n = target /\ b = 4096). unfold table. destruct (name_eqb n target) eqn:E; [|discriminate].
+  apply term_eqb_eq in E. intro Eq. now injection Eq as <-.
+Qed.
+
+Lemma fixed_header v m : history v m -> function_header v 4096.
+Proof.
+  intros [_ Keep]. split; [vm_compute; easy|]. split; [reflexivity|].
+  split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
+  split; [transitivity (read_at S64 image (4096-16)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity]|].
+  split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
+  transitivity (read_at S64 image (4096-8)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity].
+Qed.
+
+Example linked_argument : honest model runtime.
+Proof.
+  constructor; try (unfold contract; intros; discriminate).
+  - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
+  - reflexivity.
+  - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact fixed_header].
+  - intros v m [_ Keep]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|].
+    apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply Keep. unfold fixed. lia.
+  - intros K v t _ Call. injection Call as E. subst t. split.
+    + split; [constructor; unfold kept_regs; auto|reflexivity].
+    + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+  - intros v t _ Call. injection Call as E. subst t. split.
+    + split; [constructor; unfold kept_regs; auto|reflexivity].
+    + intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
+  - intros name Report v t [Eq|Eq]; subst name; repeat destruct Report as [Bad|Report]; try discriminate; contradiction.
+  - intros name Partial v t [Eq|Eq]; subst name; repeat destruct Partial as [Bad|Partial]; try discriminate; contradiction.
+  - intros c name v t [Eq|Eq] _ Call; subst name; injection Call as E; subst t.
+    all: split; [auto|]; split; [auto|]; split; [auto|]; split; [auto|]; split; [intros x Meta; auto|];
+      split; [unfold frame_storage; repeat split|]; split; [reflexivity|]; intros n g flag Entry; discriminate.
+  - intros name v [Eq|Eq]; subst name; discriminate.
+Qed.
+
+(** The nonzero address takes the second return. The generic adapter
+    follows that return, so none of its calls can run. *)
+Section Fast.
+Context {rt} (a : addresses rt listing).
+Fixpoint prefix (fuel pc : nat) (v : machine) : Prop :=
+  match fuel with
+  | O => False
+  | S n => (pc <= 26)%nat /\ if Nat.eqb pc 26 then word_at v (stack v) = 0 else
+    match nth_error listing pc with
+    | Some (Label _) => prefix n (S pc) v
+    | Some l => forall h, match file_step a h pc l v with
+      | Some (Go j,t) => prefix n j t
+      | _ => True end
+    | None => False end
+  end.
+
+Lemma fast_argument pc v : returns_outside a c -> amd64_reaches a c pc v -> (pc <= 26)%nat.
+Proof.
+  intros Outside (hs & tick & Reach).
+  assert (Path : exists fuel, prefix fuel pc v).
+  { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
+    - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc.
+      exists 18%nat. vm_compute. repeat constructor.
+    - destruct fuel; [contradiction|]. cbn [prefix] in IH.
+      destruct (Nat.eqb_spec pc 26); [subst pc; discriminate|].
+      rewrite Here in IH. exists fuel. exact (proj2 IH).
+    - destruct fuel; [contradiction|]. cbn [prefix] in IH.
+      destruct (Nat.eqb_spec pc 26).
+      + subst pc. injection Here as E F G. subst op suf args. destruct IH as [_ Return].
+        change (line_at a 0 = None) in Outside.
+        cbn [file_step local_call helper_form extra_decode is_ret Amd64Procedure.procedure_step] in Go.
+        destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
+        unfold word_at, stack in Return. rewrite Return, Outside in Go. discriminate.
+      + rewrite Here in IH. specialize (proj2 IH (hs n pc)) as Step. rewrite Go in Step. now exists fuel. }
+  destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
+Qed.
+End Fast.
+
+Example ready_function_argument : SelectRuntime.ready model pointer_branch c.
+Proof.
+  constructor.
+  - split; [|split; [constructor; [reflexivity|constructor]|]].
+    2: { intros x i [E|[]] Found. injection E as <-.
+         change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
+    split; [now left|].
+    exists spec, (Amd64AuditWorld.World s ArenaEntry.m (fun _ => false) (fun _ => Fn target)).
+    split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+    split; [|split; [reflexivity|split; [intros i [Bad|[Bad|[]]]; discriminate|repeat split]]].
+    split.
+    + constructor.
+      * vm_compute. easy.
+      * reflexivity.
+      * vm_compute. easy.
+      * vm_compute. easy.
+      * left. vm_compute. easy.
+      * intros r [<-|[]]. right. exists target. now split.
+    + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
+      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      split; [intros; contradiction|]. split.
+      { destruct (no_frames model (fun _ => False) (fun _ => false) s ArenaEntry.m eq_refl
+          ltac:(intros b r Bad; contradiction)) as (Links & Frames & Roots & _ & Slots).
+        split; [exact Links|]. split; [exact Frames|]. split; [exact Roots|]. split; [|exact Slots].
+        intros p [E|[]]. injection E as <-. split; [exact I|]. exists 4096. right. exists target. now split. }
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b r Bad; contradiction]].
+      split.
+      { intros x [E|[]] which Kind. injection E as Eq. subst x.
+        destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
+          [left; reflexivity| |right; left; reflexivity|];
+          intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split. }
+      split.
+      * intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy.
+      * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)).
+        destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Found & Range)]].
+        -- change (2064-16 <= x < 2064) in Free. lia.
+        -- injection E as A B C. subst. lia.
+        -- injection E as A B C. subst. lia.
+        -- destruct (pin _ _ Found) as [_ ->]. lia.
+  - split; [intros b r Bad; discriminate|intros; now split].
+  - intros n b x Found Range. destruct (pin _ _ Found) as [_ ->].
+    change (~ (98304 <= x < 131400+8+8*0 \/ 128 <= x < 128+24)). lia.
+  - intro x. change (0 <= 0 < 256). lia.
+  - split; intros b r Bad; discriminate.
+  - reflexivity.
+  - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
+  - intros v t m [Region Keep] Change. split; [|reflexivity]. split; [exact Region|].
+    intros x Fix. destruct (Change x) as [B M].
+    + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). unfold fixed in Fix. lia.
+    + rewrite B,M. exact (Keep x Fix).
+  - intros v t m K ro arrays b r a z value [Region Keep] _ _ Found _ Lo Hi Map Write.
+    destruct (Region _ _ Found) as [-> ->]. change (a + Z.of_nat (size_bytes z) <= 72) in Hi.
+    split; [|reflexivity]. split; [exact Region|]. intros x Fix. rewrite Write,Map.
+    unfold write_at. rewrite write_bytes_outside by (unfold fixed in Fix; lia). exact (Keep x Fix).
+  - intros v t m K ro arrays b r a p lw [Region Keep] Heap Kb Found _ [Lo [Hi _]] _ _ _ _ _ Map Write.
+    destruct (Region _ _ Found) as [-> ->]. change (a+8 <= 72) in Hi.
+    assert (Aux : arrays 64 = 96).
+    { rewrite <- (proj2 (array_on _ _ _ _ _ Heap _ _ Kb Found)). unfold aux_address.
+      rewrite (read_at_agree S64 _ image (64-8)); [reflexivity|].
+      intros i Range. apply Keep. change (0 <= i < 8) in Range. unfold fixed. lia. }
+    split; [|reflexivity]. split; [exact Region|]. intros x Fix. rewrite Write,Map,Aux.
+    unfold write_at. rewrite !write_bytes_outside by (change (Z.of_nat (size_bytes S64)) with 8; unfold fixed in Fix; lia).
+    exact (Keep x Fix).
+  - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
+    assert (Code : code = listing).
+    { rewrite Eq. change (output_lines outputs = match force_pieces (module_code_allocated pointer_branch) with
+        | Some out => output_lines out | None => [] end). now rewrite Build. }
+    clear Eq. subst code. pose proof (fast_argument addrs pc v Outside Reach) as Bound.
+    do 27 (destruct pc as [|pc]; [injection Here as E; subst l;
+      destruct Actual as [[_ Form]|[a [Decode _]]]; discriminate|]). lia.
+Qed.

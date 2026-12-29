@@ -79,7 +79,7 @@ Definition audit_caller bounds w := well_placed bounds w /\
     processor reads, we also need agreement on the payload bytes. *)
 Definition argument w := WPtr (mkPtr (root_word w RDX) (authority w RCX)).
 
-Lemma fetch_entry name f xs m s : entry_for audit_caller md name f xs m s <->
+Lemma fetch_entry name f xs m s : entry_for (fun _ => None) audit_caller md name f xs m s <->
   name = entry /\ f = fetch /\ exists w, audit_caller limits w /\
     xs = [argument w] /\ m = objects w /\ s = initial w.
 Proof.
@@ -87,7 +87,7 @@ Proof.
   - intros ([Eq|[]] & i & w & SomeI & -> & -> & -> & Call & _ & _ & Args).
     injection Eq as <-. rewrite Found in SomeI. injection SomeI as <-. rewrite Size in Call.
     split; [exact Label|]. split; [reflexivity|]. exists w. split; [exact Call|].
-    change (arguments w [(P,TAtom "p")] xs [Layout.LocReg "d";Layout.LocReg "c"]) in Args.
+    change (arguments (fun _ => None) w [(P,TAtom "p")] xs [Layout.LocReg "d";Layout.LocReg "c"]) in Args.
     destruct xs as [|x tail]; [contradiction|]. destruct x as [|[a c]|]; try contradiction.
     destruct tail; [|exact (False_rect _ (proj2 (proj2 Args)))].
     change (Some (root_word w RDX) = Some a /\ c = authority w RCX /\ True) in Args.
@@ -535,7 +535,8 @@ Proof.
     + change ((P = P \/ P = W \/ P = L \/ P = Single \/ P = Double) /\ 8 <= 24 <= depth rc /\ 24 mod 8 = 0 /\
         encodes (CCap (authority w RCX)) (SelectRep.contents (initial w) u 24)).
       rewrite Lower, Size. split; [auto|]. split; [lia|]. split; [reflexivity|].
-      apply entry_word. exact (root_bits _ _ _ _ (entry_roots _ _ Layout RCX (or_introl eq_refl))).
+      apply (entry_word (fun _ => None)). apply (root_bits (objects w) (read_only w)).
+      left. exact (entry_roots _ _ Layout RCX (or_introl eq_refl)).
     + exact I.
     + rewrite value_home. split; [auto|exact Addr].
   - split; [exact BP|]. split.
@@ -631,7 +632,7 @@ Section Selection.
 Context (rt : linkage) (hs : nat -> nat -> havoc) (ge : genv).
 Hypothesis honest : forall w, well_placed limits w -> poll_contract limits w rt.
 
-Theorem fetch_selected : selected (entry_for audit_caller md) owned result rt hs ge lo code.
+Theorem fetch_selected : selected (entry_for (fun _ => None) audit_caller md) owned result rt hs ge lo code.
 Proof.
   refine {| sel_rep := fetch_rep rt |}.
   - intros name f xs m s pc. rewrite fetch_entry. intros (-> & -> & w & Layout & -> & -> & ->) Entry.
@@ -684,7 +685,7 @@ Proof.
 Defined.
 
 Corollary fetch_authorized xs m s tick pc u op suffix args :
-  ge_module ge = md -> entry_for audit_caller md entry fetch xs m s ->
+  ge_module ge = md -> entry_for (fun _ => None) audit_caller md entry fetch xs m s ->
   arrives rt hs entry code s tick pc u -> nth_error code pc = Some (Ins op suffix args) ->
   exists fr fuel c, call_frame fetch xs = Some fr /\
     reachable ge (mkConfig fr [] m fuel) c /\
@@ -699,7 +700,7 @@ Proof.
     - intros f [Eq|[]]. injection Eq as <-. reflexivity.
     - intros f pl rc bs b i [Eq|[]] _ _ _ Block Inst. injection Eq as <-.
       destruct Block as [<-|[]]. destruct Inst as [<-|[<-|[]]]; exact I. }
-  intros Module. exact (attempts_authorized (entry_for audit_caller md) owned result rt hs ge lo code fetch_selected
+  intros Module. exact (attempts_authorized (entry_for (fun _ => None) audit_caller md) owned result rt hs ge lo code fetch_selected
     md entry fetch xs m s tick pc u op suffix args Sound Module (or_introl eq_refl)).
 Qed.
 End Selection.
@@ -756,7 +757,7 @@ Proof.
 Qed.
 
 Example payload_attempt :
-  entry_for audit_caller md entry fetch [WPtr (mkPtr 8192 (Obj 8192))] (objects example_world) cursor_machine /\
+  entry_for (fun _ => None) audit_caller md entry fetch [WPtr (mkPtr 8192 (Obj 8192))] (objects example_world) cursor_machine /\
   ~ owned cursor_machine (objects example_world) 8192 8 Read /\
   nth_error code 27 = Some (Ins "mov" (Some "q") [OMem (LInt 0) "rax"; OReg "r10"]) /\
   exists u, arrives no_helpers (fun _ _ _ => false) entry code cursor_machine 21 27 u /\

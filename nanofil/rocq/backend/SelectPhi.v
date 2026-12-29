@@ -31,7 +31,7 @@ Lemma incoming_present w md ge c fr fuel state : validated md -> program_environ
   exists D, LocatedLive.ready (fr_fn (c_frame state)) D (fr_at (c_frame state)) /\ LocatedBindings.present (fr_env (c_frame state)) D.
 Proof.
   intros V [G Env] Ready Frame Path.
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & _ & Args) _].
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & _ & Args) _].
   destruct (argument_bounds _ _ _ _ Args) as [Ptr A].
   assert (Init : LocatedBindings.state_form md (mkConfig fr [] (call_memory c) fuel)).
   { split; [exact I|]. eapply (LocatedBindings.entry_form md _ (call_arguments c,call_arguments c) fr V M); [|exact Frame].
@@ -63,7 +63,7 @@ Proof.
       (writes_covered md V Plain Reads) (slot_aliases_from_cuts md V Plain W)).
     apply (shared_values_from_overlap md V Plain).
     exact (fun g pl rc dst x y => coexist_overlap md g pl rc dst x y V W). }
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as [[M _] _].
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _].
   subst md. set (lo := layout_of (ge_module ge)) in *.
   destruct (LocatedLive.run needed lo ge _ _ _ _ _ _ _ Layout V M Frame Path _ (rt_refl _ _ _)
     (LocatedLive.initial needed lo _ _ (call_arguments c,call_arguments c) _ _ [] [] (call_memory c) z

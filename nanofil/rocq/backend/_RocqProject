@@ -1207,6 +1207,7 @@ SelectInvoke.v
 SelectFamilies.v
 SelectForwardExample.v
 SelectFunctionArgument.v
+SelectFunctionStore.v
 SelectReturnSize.v
 SelectWindows.v
 SelectReport.v

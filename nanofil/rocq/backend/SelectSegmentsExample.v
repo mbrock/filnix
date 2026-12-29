@@ -239,7 +239,7 @@ Inductive invariant : machine -> lconfig -> machine -> Prop :=
 | at_call w : caller (CallBounds 56 []) w -> invariant (initial w) (begin_call (objects w)) (initial w)
 | at_loop s m fuel prev u : fuel < 0 -> invariant s (looping m fuel prev) u.
 
-Theorem spin_selected rt hs ge : selected (entry_for caller program) owned result rt hs ge placement assembly.
+Theorem spin_selected rt hs ge : selected (entry_for (fun _ => None) caller program) owned result rt hs ge placement assembly.
 Proof.
   apply (compose _ _ _ _ _ _ _ _ cuts site invariant).
   - intros s l pc u (_ & Site & Rep). apply tree_segment. destruct Rep as [w Ready|s m fuel prev u Neg].
@@ -550,7 +550,7 @@ Proof.
   - simplify_regs. exact Frame.
 Qed.
 
-Theorem fetch_by_segments hs : selected (entry_for audit_caller md) owned result rt hs ge lo code.
+Theorem fetch_by_segments hs : selected (entry_for (fun _ => None) audit_caller md) owned result rt hs ge lo code.
 Proof.
   apply (compose _ _ _ _ _ _ _ _ fetch_cuts fetch_site fetch_inv).
   - intros s l pc u (_ & Site & Rep). apply tree_segment. destruct Rep.

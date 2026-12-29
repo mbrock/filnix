@@ -29,7 +29,7 @@ Lemma error_run {functions : FileCall.table} {rt code} (a : addresses rt code) c
   label_pc code "filc_error" = None -> symbol_address rt msg = Some p -> symbol_address rt loc = Some q ->
   lfinal ge lo l Unreachable -> fragment (FileCall.result functions) a c ge lo (fun _ _ _ => False) (error_lines msg loc) pc l u.
 Proof.
-  intros Ready Range External Msg Loc Final. unfold error_lines. cbn [fragment_with].
+  intros [table Ready] Range External Msg Loc Final. unfold error_lines. cbn [fragment_with].
   split; [eexists; split; [reflexivity|intros; discriminate]|]. intro h.
   assert (M : forall v j, file_step a h j (ins "lea" "q" [rip msg;reg "rdi"]) v = Some (Go (S j),set_reg S64 RDI p v))
     by (intros; lazy -[symbol_address set_reg]; now rewrite Msg).

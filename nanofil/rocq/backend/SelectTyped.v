@@ -22,7 +22,7 @@ Qed.
 
 (** The fast entry takes one word for an integer and two for a
     pointer. Only the address word contributes to the pointer bound. *)
-Lemma argument_bounds w ps xs ls : arguments w ps xs ls ->
+Lemma argument_bounds {T} w ps xs ls : arguments T w ps xs ls ->
   pointer_arguments xs /\
   Forall2 (fun k x => canonical k x /\ match x with WLimit _ _ => False | _ => True end)
     (map fst ps) xs.
@@ -48,7 +48,7 @@ Theorem bindings_call w md : validated md ->
   forall state, reachable ge init state -> LocatedBindings.state_form md state.
 Proof.
   intros V ge c fuel init first [G Env] Ready Start.
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & _ & Args) _].
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & _ & Args) _].
   destruct (argument_bounds _ _ _ _ Args) as [Ptr A].
   apply (bindings_run md ge _ _ _ fuel init V G M Env (SelectRuntime.initial_bytes w md c Ready) Ptr).
   - unfold canonical_args. pose proof (Forall2_length A) as Len. rewrite length_map in Len.

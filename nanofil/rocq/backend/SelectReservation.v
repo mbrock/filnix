@@ -18,7 +18,7 @@ Lemma packet_room md c sp0 pop rc : FileCall.ready md c ->
   limit (call_machine c) <= sp0 -> pop + 16 + Z.max 0 (depth rc) <= stack_slack ->
   depth rc + 8 <= sp0 - pop - 8.
 Proof.
-  intros [(_ & spec & w & _ & _ & _ & Init & (_ & _ & _ & Low & _) & _) _] Floor Fits.
+  intros [T [(_ & spec & w & _ & _ & _ & Init & (_ & _ & _ & Low & _) & _) _]] Floor Fits.
   rewrite <- Init in Low. lia.
 Qed.
 

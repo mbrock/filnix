@@ -44,7 +44,7 @@ Lemma replay_start w md ge c fuel init l : validated md -> plain_module md -> no
   replay md ge c l /\ (bases_fit (call_memory c) -> bases_fit (lc_mem l)).
 Proof.
   intros V Plain Reads Ready Start. pose proof Start as (fr & st & Frame & Load & -> & ->).
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as [[M _] _].
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _].
   destruct (SelectRuntime.initial_regions _ _ _ Ready) as [Fit Empty].
   split; [|auto]. split; [exact Fit|]. split; [exact Empty|]. intro Valid.
   eexists _, fuel, _, _. split; [exact Start|]. split; [apply rt_refl|]. split.
@@ -65,7 +65,7 @@ Proof.
   intros V Plain Reads [G _] Ready (BeforeFit & _ & Old) Step Keep Fit Empty.
   split; [exact Fit|]. split; [exact Empty|]. intro Valid.
   destruct (Old Valid) as (state & fuel & init & first & Start & Run & Link & Inv & Facts).
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as [[M _] _]. subst md.
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _]. subst md.
   assert (More : forall d, step_rel ge state d -> reachable ge init d)
     by (intros; eapply rt_trans; [exact Run|now apply rt_step]).
   assert (History : forall d, step_rel ge state d -> let top := c_frame d in

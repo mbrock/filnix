@@ -34,7 +34,7 @@ Lemma reached_live w md ge c l : validated md -> live_layout md (layout_of md) n
       reachable ge init state.
 Proof.
   intros V Layout [G _] Ready (z & init & first & _ & (fr & st & Frame & Load & -> & ->) & Path).
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as [[M _] _]. subst md.
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _]. subst md.
   set (lo := layout_of (ge_module ge)) in *.
   destruct (LocatedLive.run needed lo ge _ _ _ _ _ _ _ Layout V M Frame Path _ (rt_refl _ _ _)
     (LocatedLive.initial needed lo _ _ (call_arguments c,call_arguments c) _ _ [] [] (call_memory c) z

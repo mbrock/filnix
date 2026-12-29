@@ -275,7 +275,7 @@ Proof.
       right; change (128+24 <= 131456+16+8*i); lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|]. split.
-    + intros p [E|[]]. injection E as <-. split; [exact I|exists 0; constructor].
+    + intros p [E|[]]. injection E as <-. split; [exact I|exists 0; left; constructor].
     + intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
       destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
       assert (i = 0) by lia. subst i. exfalso. apply Nonzero. now rewrite <- Word.
@@ -300,7 +300,7 @@ Proof.
       * vm_compute. easy.
       * vm_compute. easy.
       * left. vm_compute. easy.
-      * intros r [<-|[]]. constructor.
+      * intros r [<-|[]]. left. constructor.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [exact outer_frame|]. split; [intros; discriminate|]. split.

@@ -128,11 +128,17 @@ Proof.
   - intros dst l v j _ [].
 Qed.
 
+Lemma rootless T w : caller_for T (fun _ _ => True) (CallBounds 56 []) w -> caller (CallBounds 56 []) w.
+Proof.
+  intros [[Extent Aligned Top Thread Apart _] Rest]. split; [|exact Rest].
+  constructor; try assumption. intros r [].
+Qed.
+
 Lemma gate_family : family_sound constants FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) md outputs a hs ge
   (fun c l _ => invariant c l).
 Proof.
   constructor.
-  - intros [name fn args m s] pc [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _] Outside At.
+  - intros [name fn args m s] pc [T [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _]] Outside At.
     change (In (IFunc fn) [IFunc f]) in Member. destruct Member as [E|[]]. injection E as <-.
     change (function_interface sy f = Some i) in Spec. rewrite interface_ok in Spec. injection Spec as <-.
     change (name = "pizlonatedFIP2_f") in Name. change (m = objects w) in Mem.
@@ -140,7 +146,7 @@ Proof.
     change (Some 5%nat = Some pc) in At. injection At as <-.
     exists (Semantics.mkFrame f [] [] None (Enter (TAtom "start") None)), st, (-1).
     split; [reflexivity|]. split; [lia|]. split; [intros n k x _ H; discriminate|].
-    split; [vm_compute; reflexivity|]. split; [|exact (incoming w Outside Call)].
+    split; [vm_compute; reflexivity|]. split; [|exact (incoming w Outside (rootless T w Call))].
     exists first. split; [rewrite gate_items; now left|]. split; [reflexivity|]. split; [exact listed|].
     split; [reflexivity|]. now exists first_block, [].
   - intros x c l pc u _ (Member & _ & _ & Pos) _ _ State.
@@ -252,12 +258,12 @@ Lemma loop_family {rt} (a : addresses rt (output_lines spin_outputs)) hs ge :
   family_sound branches FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) program spin_outputs a hs ge loop_inv.
 Proof.
   constructor.
-  - intros [name fn args m s] pc [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _] _ At.
+  - intros [name fn args m s] pc [T [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _]] _ At.
     change (In (IFunc fn) [IFunc spin]) in Member. destruct Member as [E|[]]. injection E as <-.
     assert (Shape : option_map (fun j => (symbol j, bounds j)) (function_interface (Abi.module_symbols program) spin) =
       Some ("pizlonatedFIP1_spin", CallBounds 56 [])) by (vm_compute; reflexivity).
     change (function_interface (Abi.module_symbols program) spin = Some i) in Spec.
-    rewrite Spec in Shape. injection Shape as Label Size. rewrite Size in Call.
+    rewrite Spec in Shape. injection Shape as Label Size. rewrite Size in Call. apply rootless in Call.
     change (name = symbol i) in Name. rewrite Label in Name. change (m = objects w) in Mem.
     change (s = initial w) in Machine. subst name m s. destruct args; [|contradiction].
     change (Some 5%nat = Some pc) in At. injection At as <-.

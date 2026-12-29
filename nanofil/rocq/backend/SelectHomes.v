@@ -245,8 +245,8 @@ Qed.
 
 Definition stack_words f := snd (fst (typed_locations (Abi.fast_params (fn_params f)) Registers)).
 
-Theorem spare_ok rc c w roots u d : spare rc d = true -> 0 <= stack_words (call_function c) ->
-  call_machine c = initial w -> frame_space (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
+Theorem spare_ok {table} rc c w roots u d : spare rc d = true -> 0 <= stack_words (call_function c) ->
+  call_machine c = initial w -> frame_space table (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
   slot_ok rc (call_machine c) u d.
 Proof.
   unfold spare,slot_test,apart. destruct (slot _ _) as [q|] eqn:Slot; [|now rewrite !andb_false_r].
@@ -322,8 +322,8 @@ Proof.
   destruct (label_defined _ _ H) as [pc At]. exists (address_of a pc). exact (linked _ _ a _ _ At).
 Qed.
 
-Lemma image_range rc c w roots : initial w = call_machine c ->
-  placed_call (CallBounds (depth rc + 8 + 16) roots) w ->
+Lemma image_range {table} rc c w roots : initial w = call_machine c ->
+  placed_call table (CallBounds (depth rc + 8 + 16) roots) w ->
   let s := call_machine c in depth rc + 24 <= stack s /\ stack s + 8 <= size_modulus S64 /\
   tls s + 24 <= size_modulus S64 /\ (tls s + 24 <= stack s - depth rc - 24 \/ stack s + 8 <= tls s).
 Proof.
@@ -335,9 +335,9 @@ Qed.
 
 (** The prologue certificate locates every saved register. The
     mapping promise lasts until the callee reads those words back. *)
-Lemma exit_image rc c w roots u im : 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
+Lemma exit_image {table} rc c w roots u im : 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   saved_image rc im = true -> 0 <= stack_words (call_function c) ->
-  call_machine c = initial w -> frame_space (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
+  call_machine c = initial w -> frame_space table (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
   exit_area rc (call_machine c) u.
 Proof.
   intros Nonneg Fit Image Words Machine (Layout & Room & _ & _ & Mapped) Map.
@@ -359,8 +359,8 @@ Proof.
     split; [lia|]. exists d. split; [exact Slot|exact (proj1 (saved_slot_spec _ _ _ _ T))].
 Qed.
 
-Theorem install_image rt rc c f pl im w u rs pre roots root R : call_function c = f -> initial w = call_machine c ->
-  0 <= depth rc -> placed_call (CallBounds (depth rc + 8 + 16) roots) w ->
+Theorem install_image {table} rt rc c f pl im w u rs pre roots root R : call_function c = f -> initial w = call_machine c ->
+  0 <= depth rc -> placed_call table (CallBounds (depth rc + 8 + 16) roots) w ->
   paired w root (args_of f) (bindings f (call_arguments c)) ->
   delivers rt c (bounds (from_plan pl (rc_cx rc))) root R ->
   (forall i, In (LocStack i) (inputs f) -> let p := stack (call_machine c) + 8 + 8*i in

@@ -6,7 +6,7 @@
 From Stdlib Require Import List String Bool ZArith Lia.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Asm Amd64Procedure Amd64AllocatedHome Amd64StaticUsesLines Amd64NativeHeap
-  Amd64AuditWorld Amd64AuditInterface Amd64Aux SelectHeap SelectFootprint.
+  Amd64AuditWorld Amd64AuditInterface Amd64Aux SelectHeap SelectFootprint SelectFunctionRoot.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Located LocatedAllocation Gimso.
 Import ListNotations.
@@ -52,19 +52,25 @@ Definition private_heap s K m ro arrays v := forall t, mapped t = mapped v ->
 (** A previous activation can leave a dead stack region in the IR
     table. We check the stack bounds and incoming registers here.
     Only retained objects need headers and space away from the stack. *)
-Record placed_call a w : Prop := {
+Record placed_call T a w : Prop := {
   call_extent : 8 <= stack_depth a <= sp w;
   call_aligned : sp w mod 16 = 8;
   call_top : sp w + 8 <= size_modulus S64;
   call_thread_top : thread w + 24 <= size_modulus S64;
   call_apart : thread w + 24 <= sp w - stack_depth a \/ sp w + 8 <= thread w;
   call_roots : forall r, In r (root_registers a) ->
-    native_root (objects w) (read_only w) (root_word w r) (authority w r)
+    selection_root T (objects w) (read_only w) (root_word w r) (authority w r)
 }.
+Arguments call_extent {T} a w _.
+Arguments call_aligned {T} a w _.
+Arguments call_top {T} a w _.
+Arguments call_thread_top {T} a w _.
+Arguments call_apart {T} a w _.
+Arguments call_roots {T} a w _ r _.
 
 (** The caller chooses one footprint. The runtime checks its roots
     and published caches against that same choice through [accept]. *)
-Definition caller_for (accept : (Z -> Prop) -> (Z -> bool) -> Prop) bounds w := placed_call bounds w /\
+Definition caller_for T (accept : (Z -> Prop) -> (Z -> bool) -> Prop) bounds w := placed_call T bounds w /\
   (exists K, private_heap (initial w) K (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
     (forall x, reserved (initial w) x -> forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
       (x < b - 16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
@@ -72,7 +78,7 @@ Definition caller_for (accept : (Z -> Prop) -> (Z -> bool) -> Prop) bounds w := 
   limit (initial w) < sp w - stack_depth bounds + 16 /\
   backing (limit (initial w) - stack_slack) w.
 
-Definition caller := caller_for (fun _ _ => True).
+Definition caller := caller_for (fun _ => None) (fun _ _ => True).
 
 Definition incoming w loc :=
   match loc with
@@ -81,26 +87,26 @@ Definition incoming w loc :=
   | LocXmm _ => None
   end.
 
-Definition incoming_cap w loc c :=
+Definition incoming_cap T w loc c :=
   match loc with
   | LocReg short => match sized_register S64 (reg (reg64 short)) with
                     | Some r => c = authority w r
                     | None => False
                     end
-  | LocStack i => native_root (objects w) (read_only w)
+  | LocStack i => selection_root T (objects w) (read_only w)
       (read_at S64 (bytes (initial w)) (sp w + 8 + 8*i)) c
   | LocXmm _ => False
   end.
 
-Fixpoint arguments w (ps : list (class * name)) (xs : list word) (ls : list location) : Prop :=
+Fixpoint arguments T w (ps : list (class * name)) (xs : list word) (ls : list location) : Prop :=
   match ps, xs, ls with
   | [], [], [] => True
   | (P,_)::rest, WPtr p::ys, addr::lower::tail =>
-      incoming w addr = Some (ptr_addr p) /\ incoming_cap w lower (ptr_cap p) /\
-      arguments w rest ys tail
-  | (L,_)::rest, WInt x::ys, loc::tail => incoming w loc = Some x /\ arguments w rest ys tail
+      incoming w addr = Some (ptr_addr p) /\ incoming_cap T w lower (ptr_cap p) /\
+      arguments T w rest ys tail
+  | (L,_)::rest, WInt x::ys, loc::tail => incoming w loc = Some x /\ arguments T w rest ys tail
   | (W,_)::rest, WInt x::ys, loc::tail =>
-      option_map (wrap S32) (incoming w loc) = Some x /\ arguments w rest ys tail
+      option_map (wrap S32) (incoming w loc) = Some x /\ arguments T w rest ys tail
   | _,_,_ => False
   end.
 
@@ -117,10 +123,10 @@ Definition stack_inputs f w := forall i, In (LocStack i) (inputs f) ->
       forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
         ~ in_array (arrays_of (initial w)) b obj x.
 
-Definition entry_for (convention : call_bounds -> world -> Prop) md label f xs m s := In (IFunc f) md /\
+Definition entry_for T (convention : call_bounds -> world -> Prop) md label f xs m s := In (IFunc f) md /\
   exists spec w, function_interface (Abi.module_symbols md) f = Some spec /\
     label = symbol spec /\ m = objects w /\ s = initial w /\ convention (bounds spec) w /\
-    variadic_func f = false /\ stack_inputs f w /\ arguments w (fn_params f) xs (inputs f).
+    variadic_func f = false /\ stack_inputs f w /\ arguments T w (fn_params f) xs (inputs f).
 
 (** The permission predicate receives no function or program. The
     entry stack limit bounds the reserved stack, including three words
@@ -164,14 +170,14 @@ Module FileCall.
     the stack limit. The call and the saved frame pointer have already
     taken sixteen bytes. The interface counts the frame plus 24 bytes,
     so even a call at the limit cannot wrap that subtraction. *)
-Definition ready_for accept md c := entry_for (caller_for accept) md (call_label c) (call_function c) (call_arguments c)
+Definition ready_for T accept md c := entry_for T (caller_for T accept) md (call_label c) (call_function c) (call_arguments c)
   (call_memory c) (call_machine c) /\
   Forall2 (fun p x => word_at_class (fst p) x = Some x)
     (fn_params (call_function c)) (call_arguments c) /\
   forall f spec, In (IFunc f) md -> function_interface (Abi.module_symbols md) f = Some spec ->
     stack_depth (bounds spec) <= limit (call_machine c).
 
-Definition ready := ready_for (fun _ _ => True).
+Definition ready md c := exists T, ready_for T (fun _ _ => True) md c.
 
 (** A check can still read an object's header after free if the header
     survives. If the collector redirects the [[lower]], the check reads
@@ -215,7 +221,7 @@ End FileCall.
 
 (** The getter can use two words before calling the initializer.
     The third word still belongs to the caller at that point. *)
-Lemma return_slot accept md c m v : FileCall.ready_for accept md c ->
+Lemma return_slot T accept md c m v : FileCall.ready_for T accept md c ->
   limit (call_machine c) - 16 <= stack v <= stack (call_machine c) ->
   FileCall.owned c m v (wrap S64 (stack v - 8)) 8 Write.
 Proof.
@@ -231,7 +237,7 @@ Lemma borrowed_word md c i : FileCall.ready md c -> In (LocStack i) (inputs (cal
   let s := call_machine c in let a := stack s + 8 + 8*i in
   (forall v, FileCall.owned c (call_memory c) v a 8 Read) /\ ~ FileCall.owned c (call_memory c) s a 8 Write.
 Proof.
-  intros [(_ & spec & w & _ & _ & Mem & Initial & _ & _ & Inputs & _) _] Here s a.
+  intros [T [(_ & spec & w & _ & _ & Mem & Initial & _ & _ & Inputs & _) _]] Here s a.
   split.
   - intro v. right. right. left. split; [reflexivity|]. exists i. split; [exact Here|].
     unfold a, s. lia.
@@ -266,20 +272,20 @@ Definition encodes (c : cell) x :=
 (** When a function starts, it saves the base address of each pointer
     argument. If the program frees the object, the collector can
     replace that address with a marker for freed objects. *)
-Definition entry_encoding c x := match c with
-  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = b | _ => False end
+Definition entry_encoding (T : FileCall.table) c x := match c with
+  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = b | Fn n => T n = Some x | _ => False end
   | _ => encodes c x end.
 
-Lemma entry_word c x : entry_encoding c x -> encodes c x.
+Lemma entry_word T c x : entry_encoding T c x -> encodes c x.
 Proof. destruct c; easy. Qed.
 
 (** An object and its read-only view have the same physical lower.
     The retained heap determines which view the program can use. *)
-Lemma root_bits m ro lw cap : native_root m ro lw cap -> entry_encoding (CCap cap) lw.
-Proof. intros [|b obj Found]; [reflexivity|]. unfold Amd64Checks.object_cap. destruct (ro b); reflexivity. Qed.
+Lemma root_bits {T} m ro lw cap : selection_root T m ro lw cap -> entry_encoding T (CCap cap) lw.
+Proof. intros [[|b obj Found]|(f & -> & Pin)]; [reflexivity| |exact Pin]. unfold Amd64Checks.object_cap. destruct (ro b); reflexivity. Qed.
 
-Lemma encoded_root m ro lw cap : entry_encoding (CCap cap) lw ->
-  (exists x, native_root m ro x cap) -> native_root m ro lw cap.
+Lemma encoded_root {T} m ro lw cap : entry_encoding T (CCap cap) lw ->
+  (exists x, selection_root T m ro x cap) -> selection_root T m ro lw cap.
 Proof.
   intros Bits [x Root]. pose proof (root_bits _ _ _ _ Root) as Other.
   destruct cap; cbn [entry_encoding] in *; contradiction || congruence.
@@ -325,8 +331,8 @@ Definition at_slot s off := stack s - 8 - off.
 Definition contents s v off := read_at S64 (bytes v) (at_slot s off).
 Definition depth rc := cx_size (rc_cx rc).
 
-Definition entry_bits pm s (st : store) v := forall n d, In (n,P) (pm_temps pm) ->
-  pm_lower pm n = HSlot d -> entry_encoding (st (HSlot d)) (contents s v d).
+Definition entry_bits T pm s (st : store) v := forall n d, In (n,P) (pm_temps pm) ->
+  pm_lower pm n = HSlot d -> entry_encoding T (st (HSlot d)) (contents s v d).
 
 Definition homes pm rc s (st : store) v :=
   forall n k h, In (n,k) (pm_temps pm) -> occupies pm n k h ->

@@ -78,7 +78,7 @@ Lemma limit_apart w md c s u cs ls : SelectRuntime.ready w md c ->
   tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s.
 Proof.
   intros Ready Chain. destruct (chain_bounds _ _ _ _ _ _ Chain) as (Hi & Lo & TLS).
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as
     [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & _ & Apart & _) & _)] _].
   change (tls (Amd64AuditWorld.initial world) + 24 <= limit (Amd64AuditWorld.initial world) - stack_slack \/
     stack (Amd64AuditWorld.initial world) + 8 <= tls (Amd64AuditWorld.initial world)) in Apart.

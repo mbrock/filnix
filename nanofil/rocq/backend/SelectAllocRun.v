@@ -87,7 +87,7 @@ Proof.
     assert (Operands : operand_reads pm st i).
     { destruct Path as (ticks & init & first & Neg' & Start' & Run).
       pose proof (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
-        (proj1 (proj1 (SelectRuntime.ready_file _ _ _ Ready))) Start'
+        (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start'
         (SelectTyped.typed_call w md Valid ge c ticks init first Env Ready Neg' Start') _
         (rt_trans _ _ _ _ _ Run (local_run _ _ _ _ _ PrefixIR))) as Typed. exact Typed. }
     assert (Body0 : body pm (context x) entry st u).

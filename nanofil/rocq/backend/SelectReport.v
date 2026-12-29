@@ -36,7 +36,7 @@ Lemma report_run {functions : FileCall.table} {rt code} (a : addresses rt code) 
     finished (FileCall.result functions) ge lo c l (Procedure AccessFailure) t) ->
   fragment (FileCall.result functions) a c ge lo (fun _ _ _ => False) (report_lines origin) pc l u.
 Proof.
-  intros Ready Bounds External Link End. unfold report_lines. cbn [fragment_with].
+  intros [table Ready] Bounds External Link End. unfold report_lines. cbn [fragment_with].
   split; [eexists; split; [reflexivity|intros; discriminate]|].
   intro h. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
   split; [eexists; split; [reflexivity|intros; discriminate]|].

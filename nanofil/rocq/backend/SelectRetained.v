@@ -11,7 +11,7 @@ From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
   Amd64AuditInterface Amd64Aux Amd64Published Amd64File Amd64Procedure Amd64AllocatedHome Located LocatedAllocation
-  LocatedNeed Gimso SelectHeap SelectRep SelectStack SelectFootprint SelectRuntime SelectDriver.
+  LocatedNeed Gimso SelectHeap SelectRep SelectStack SelectFootprint SelectRuntime SelectDriver SelectFunctionRoot.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -207,7 +207,7 @@ Definition incoming_roots w md K m ro v fr :=
 Definition active_demands w md c l v K ro :=
   match lf_at (lc_frame l), lc_callers l with
   | Enter _ None, [] => forall p, In (WPtr p) (call_arguments c) ->
-      consumed K (lc_mem l) (ptr_cap p) /\ exists lw, native_root (lc_mem l) ro lw (ptr_cap p)
+      consumed K (lc_mem l) (ptr_cap p) /\ exists lw, selection_root (function_lower w) (lc_mem l) ro lw (ptr_cap p)
   | Enter _ None, _::_ => incoming_roots w md K (lc_mem l) ro v (lc_frame l)
   | _, _ => demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) []
   end.
@@ -302,13 +302,14 @@ Theorem installed_roots w md c fr st K ro s v pt :
   (forall h, (forall n k, In (n,k) (pm_temps pm) -> occupies pm n k h -> lookup n (fr_env fr) = None) ->
     forall d, st h <> CCap d) ->
   (forall p, In (WPtr p) (call_arguments c) -> consumed K (call_memory c) (ptr_cap p) /\
-    exists lw, native_root (call_memory c) ro lw (ptr_cap p)) ->
-  entry_bits pm s st v -> get_reg S64 RBP v = stack s - 8 ->
+    exists lw, selection_root (function_lower w) (call_memory c) ro lw (ptr_cap p)) ->
+  (forall n b, function_lower w n = Some b -> function_header v b) ->
+  entry_bits (function_lower w) pm s st v -> get_reg S64 RBP v = stack s - 8 ->
   demands w md K (call_memory c) ro v (mkLFrame (call_function c) st [] None pt) (get_reg S64 RBP v) [].
 Proof.
-  intros Frame pm Load Seed Args Bits BP.
+  intros Frame pm Load Seed Args Headers Bits BP.
   assert (All : forall h cap, st h = CCap cap -> consumed K (call_memory c) cap /\
-    exists lw, native_root (call_memory c) ro lw cap).
+    exists lw, selection_root (function_lower w) (call_memory c) ro lw cap).
   { intros h cap Cell.
     set (test := fun x => match x with WPtr p => cap_eqb (ptr_cap p) cap | _ => false end).
     assert (Found : existsb test (call_arguments c) = true).
@@ -328,6 +329,8 @@ Proof.
   specialize (Bits n d Member Slot). pose proof (LocatedLive.lower_read pm st n addr cap Read) as Cell.
   change (pm_lower pm n = HSlot d) in Slot. rewrite Slot in Cell. rewrite Cell in Bits.
   destruct (All _ _ Cell) as [Use Native]. pose proof (encoded_root _ _ _ _ Bits Native) as Root.
+  destruct Root as [Root|(f & -> & Pin)].
+  2: { right. exists f. split; [reflexivity|]. split; [exact Pin|now apply (Headers f)]. }
   left. left. split; [exact Root|]. cbn [ptr_cap]. change (cap = CNone \/ K (contents s v d)).
   inversion Root; subst; [now left|]. right. unfold object_cap in Use. destruct (ro _); now destruct Use as [? [_ ?]].
 Qed.
