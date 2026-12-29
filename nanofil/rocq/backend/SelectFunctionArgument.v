@@ -158,11 +158,11 @@ Proof.
     + intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
   - intros name Report v t [Eq|Eq]; subst name; repeat destruct Report as [Bad|Report]; try discriminate; contradiction.
   - intros name Partial v t [Eq|Eq]; subst name; repeat destruct Partial as [Bad|Partial]; try discriminate; contradiction.
-  - intros caller name v t [Eq|Eq] _ Call; subst name; injection Call as E; subst t.
+  - intros caller name v t Input _ Call. apply checked_valid in Input as [Eq|Eq]; subst name; injection Call as E; subst t.
     all: split; [auto|]; split; [auto|]; split; [auto|]; split; [auto|]; split; [intros x Meta; auto|];
       split; [unfold frame_storage; repeat split|]; split; [reflexivity|]; intros n g flag Entry; discriminate.
   - intros caller name v t _ _ _ _ x Bad. contradiction.
-  - intros name v [Eq|Eq]; subst name; discriminate.
+  - intros name v Input. apply checked_valid in Input as [Eq|Eq]; subst name; discriminate.
   - intros name caller v K m ro arrays [Bad|Bad]; discriminate.
 Qed.
 

@@ -136,7 +136,7 @@ Proof.
     (ready_home inside) Layout) as [Enc [Frame [Ptr _]]].
   assert (Input : guard_input (set_reg S64 RCX 8192 (reads_machine inside)) half_memory 8192 (Obj (Oid 8192 O))).
   { apply (GuardObject _ _ (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) false); [|reflexivity].
-    constructor; try reflexivity; [cbn [addr]; lia|intro H; discriminate H|intro H; discriminate H]. }
+    constructor; try reflexivity; [cbn [addr]; lia|intro H; discriminate H]. }
   destruct (Execute rt hs (reads_machine inside) (back_address inside) 8192 (Obj (Oid 8192 O))
     eq_refl Enc Frame Ptr Input) as [Native IR].
   destruct (finish_read inside rt hs rc (decimal i)

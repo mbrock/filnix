@@ -154,7 +154,7 @@ Definition reports functions (result : FileCall.exit_contract)
   lfinal ge lo last o -> SelectTerms.same_exit (Returned (caller_pc s)) o -> mapped v = mapped u ->
   (forall p, p < tls s+16 \/ tls s+24 <= p -> bytes v p = bytes u p) ->
   FileCall.result functions c (Returned (caller_pc s)) v o (lc_mem last) ->
-  FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) (caller_pc s) v o ->
+  FileCall.returned_words K ro (lc_mem last) c (caller_pc s) v o ->
   (match FileCall.returned_pointer o with Some _ => get_reg S64 RCX v = lw | _ => True end) ->
   result c (Returned (caller_pc s)) v o (lc_mem last).
 
@@ -298,13 +298,14 @@ Proof.
     + rewrite B,Keep by (unfold at_slot; lia). apply Words. left; auto.
 Qed.
 
-Lemma epilogue {functions : FileCall.table} {result} pc last o K ro arrays : returns_outside a c -> frame rc s u ->
+Lemma packet_epilogue {functions : FileCall.table} {result} pc last o K ro arrays : returns_outside a c -> frame rc s u ->
   lreachable ge lo l last -> lfinal ge lo last o ->
   private_heap s K (lc_mem last) ro arrays u ->
   SelectTerms.same_exit (Returned (caller_pc s)) o ->
-  (forall v, private_change s u v -> get_reg S64 RAX v = 0 ->
+  (forall v, mapped v = mapped u -> (forall p, p < tls s+16 \/ tls s+24 <= p -> bytes v p = bytes u p) ->
+    get_reg S64 RAX v = 0 ->
     get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
-    xmm_bits v = xmm_bits u -> FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) (caller_pc s) v o) ->
+    xmm_bits v = xmm_bits u -> FileCall.returned_words K ro (lc_mem last) c (caller_pc s) v o) ->
   (match FileCall.returned_pointer o with Some p => match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
    | _ => True end) ->
   reports functions result ge lo c last u K ro o (get_reg S64 RCX u) ->
@@ -317,18 +318,34 @@ Proof.
   exists last,o. split; [exact Path|]. split; [exact Final|].
   split; [exact Exit|]. apply Report; [exact Final|exact Exit|exact Map|exact Same| | |].
   3: { destruct (FileCall.returned_pointer o); [exact Y|exact I]. }
-  2: { apply Result; [|exact A|exact X|exact Y|exact Lanes].
-       intros p Outside. split; [apply Same; lia|exact (f_equal (fun f => f p) Map)]. }
+  2: { apply Result; [exact Map|exact Same|exact A|exact X|exact Y|exact Lanes]. }
   split.
       * exists K,ro,arrays. split.
         -- apply Heap; [exact Map|]. intros p Outside. split; [apply Same; lia|exact (f_equal (fun f => f p) Map)].
-        -- apply Result; [|exact A|exact X|exact Y|exact Lanes].
-           intros p Outside. split; [apply Same; lia|exact (f_equal (fun f => f p) Map)].
+        -- apply Result; [exact Map|exact Same|exact A|exact X|exact Y|exact Lanes].
       * split; [reflexivity|]. split; [unfold stack at 1; now rewrite get_set_reg_same by easy|].
         split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
         split; [intros r CS; specialize (Saved r CS); destruct r; exact Saved|].
         split; [exact Top|]. destruct (FileCall.returned_pointer o); [|exact I].
         repeat rewrite get_set_reg_other by discriminate. rewrite Y. exact Pin.
+Qed.
+(** A register result does not depend on any bytes inside the thread record. *)
+Lemma epilogue {functions : FileCall.table} {result} pc last o K ro arrays : returns_outside a c -> frame rc s u ->
+  lreachable ge lo l last -> lfinal ge lo last o ->
+  private_heap s K (lc_mem last) ro arrays u ->
+  SelectTerms.same_exit (Returned (caller_pc s)) o ->
+  (forall v, private_change s u v -> get_reg S64 RAX v = 0 ->
+    get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
+    xmm_bits v = xmm_bits u -> FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) (caller_pc s) v o) ->
+  (match FileCall.returned_pointer o with Some p => match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
+   | _ => True end) ->
+  reports functions result ge lo c last u K ro o (get_reg S64 RCX u) ->
+  fragment result a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
+Proof.
+  intros External Frame Path Final Heap Exit Result Pin Report.
+  refine (packet_epilogue pc last o K ro arrays External Frame Path Final Heap Exit _ Pin Report).
+  intros v Map Same A X Y Lanes. apply register_words. apply Result; try assumption.
+  intros p Outside. split; [apply Same; lia|now rewrite Map].
 Qed.
 End Restore.
 

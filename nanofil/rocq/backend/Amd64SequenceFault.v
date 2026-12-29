@@ -53,7 +53,7 @@ Proof.
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite SP. right. cbn [addr]; lia.
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite TP. right. cbn [addr]; lia.
   - exact (objects_apart _ _ (count_layout (read_back_machine 8192 2048)
-      eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl)).
+      eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl)).
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. vm_compute. discriminate.
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->].
     destruct hole; constructor; try reflexivity; try discriminate; cbn [addr]; lia.

@@ -35,7 +35,7 @@ Proof.
     as (Hist & _ & _ & _ & _ & Stable).
   assert (May : may_publish w name = true).
   { unfold may_publish. apply Bool.orb_true_iff. right. exact (classified _ _ _ _ Row). }
-  destruct (publication _ _ _ _ _ _ _ _ _ _ _ Ready H Valid Loan Call Prefix State
+  destruct (publication _ _ _ _ _ _ _ _ _ name _ Ready H Valid Loan Call Prefix State
     May Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).
   exists K',ro',arr. split; [exact More|]. split; [exact Next|].
   unfold imported_data in Row. destruct (existsb _ _) eqn:Listed; [|discriminate].

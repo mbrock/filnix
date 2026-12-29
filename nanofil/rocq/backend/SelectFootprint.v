@@ -31,8 +31,8 @@ Definition function_header v b :=
 Lemma function_not_data v b obj ro : function_header v b ->
   ~ header_at (set_reg S64 RCX b v) b obj ro.
 Proof.
-  intros (Range & _ & _ & _ & _ & Word) Header. apply (data_tag _ _ _ _ Header).
-  rewrite bytes_set_reg, Word, Z.mul_comm, type_bits by lia. reflexivity.
+  intros (Range & _ & _ & _ & _ & Word) Header. pose proof (data_tag _ _ _ _ Header) as Tag.
+  rewrite bytes_set_reg, Word, Z.mul_comm, type_bits in Tag by lia. discriminate.
 Qed.
 
 (** Suppose a program mistakes a function pointer for a pointer to

@@ -258,7 +258,7 @@ Theorem start_generation_by d pc v w md K ro arrays n g flag :
 Proof.
   intros s Ready H Comp Out Reach Here Inside Range Align Thread Entry Pair Cold Free State Frame Prefix Roots Next.
   eapply (helper_line_by w md a mode ge lo cut rep c l pc v begin_name Ready H Comp Out Reach);
-    [row 0%nat|reflexivity|unfold reporter; simpl; intuition discriminate| |exact (history_at _ _ _ _ _ _ _ _ State)|
+    [row 0%nat|reflexivity|discriminate|unfold reporter; simpl; intuition discriminate| |exact (history_at _ _ _ _ _ _ _ _ State)|
      exact (locks_at _ _ _ _ _ _ _ _ State)| |].
   - split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. now left.
   - intros why [->| ->]; now left.
@@ -339,7 +339,7 @@ Proof.
   assert (State : retained_on w md c l u K ro arrays).
   { eapply retained_change; [exact Ready|exact Ret|exact Map|]. intros x _. now rewrite Bytes,Map. }
   eapply (helper_line_by w md a mode ge lo cut rep c l pc u relocator Ready H Comp Out Reach);
-    [exact Here|reflexivity|unfold reporter, relocator; simpl; intuition discriminate| |exact (history_at _ _ _ _ _ _ _ _ State)|
+    [exact Here|reflexivity|discriminate|unfold reporter, relocator; simpl; intuition discriminate| |exact (history_at _ _ _ _ _ _ _ _ State)|
      exact (locks_at _ _ _ _ _ _ _ _ State)| |].
   - split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. simpl. auto 6.
   - intros why [->| ->]; now left.
@@ -380,7 +380,7 @@ Proof.
   intro h. exists None, (S pc), v. split; [reflexivity|]. split; [reflexivity|].
   intro R1. exists l. split; [apply rt_refl|rewrite Inside by lia].
   eapply (helper_line_by w md a mode ge lo cut rep c l (S pc) v end_name Ready H Comp Out R1);
-    [row 1%nat|reflexivity|unfold reporter; simpl; intuition discriminate| |exact (history_at _ _ _ _ _ _ _ _ State)|
+    [row 1%nat|reflexivity|discriminate|unfold reporter; simpl; intuition discriminate| |exact (history_at _ _ _ _ _ _ _ _ State)|
      exact (locks_at _ _ _ _ _ _ _ _ State)| |].
   - split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. right. now left.
   - intros why Bad. contradiction.

@@ -211,7 +211,7 @@ Lemma poll_return w md c l K ro arrays rt v t :
 Proof.
   intros Ready Prefix H Valid Loan Call State Roots Map.
   destruct (poll_ok _ _ H K v t Valid Call) as [Conv Survive].
-  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & Saved & _ & _ & Caches).
+  destruct (borrowed_ok _ _ H _ poll_helper _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & Saved & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Apart Private Data Meta Shadows Initial Held].
   destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & Rules & Protect & Space & Stable).
@@ -219,7 +219,7 @@ Proof.
   split; [exact Conv|]. split.
   { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
       exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption|].
-    eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
+    eapply held_helper with (name:=poll_helper); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
     intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Same]. }
   split; [intros x L; rewrite Maps by assumption; now apply Map|].
   intros x Range Bound Hole Outside. apply Keep; [apply lent_stack; unfold stack_slack; lia|assumption|].

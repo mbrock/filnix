@@ -353,7 +353,7 @@ Proof.
     repeat destruct Partial as [Bad|Partial]; try discriminate. contradiction.
   - exact (borrowed_ok _ _ warm_runtime).
   - exact (registered_ok _ _ warm_runtime).
-  - intros name v Eq. change (name = poll_helper) in Eq. subst name. discriminate.
+  - intros name v Eq. apply checked_valid in Eq. change (name = poll_helper) in Eq. subst name. discriminate.
 Qed.
 
 Definition quiet (_ : nat) (_ : nat) : havoc := fun _ => false.

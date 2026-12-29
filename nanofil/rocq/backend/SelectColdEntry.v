@@ -147,13 +147,13 @@ Proof.
     match type of Call with context [if ?b then _ else _] => destruct b end; [|discriminate]. injection Call as E. subst t.
     split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|].
     split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
-    destruct Valid as [->|[-> _]].
+    apply checked_valid in Valid as [->|[-> _]].
     + intros. split; reflexivity.
     + intros K m ro arrays _ _ Data Heap Meta Shadows. exists K,ro,arrays. auto 9.
   - intros u name v t _ _ _ _ x Bad. contradiction.
   - intros name v _ _ _. exists Exhausted. reflexivity.
   - intros name v why Valid _ Stop. injection Stop as E. subst why.
-    destruct Valid as [->|[-> _]]; now right.
+    apply checked_valid in Valid as [->|[-> _]]; now right.
   - intros name c v K m ro arrays [Bad|[Bad _]]; discriminate.
 Qed.
 

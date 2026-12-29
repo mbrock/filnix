@@ -22,7 +22,7 @@ Theorem borrowed_line_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   SelectRuntime.ready w md c -> honest w rt ->
   reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
   label_pc code name = None -> ~ reporter name -> limit (call_machine c)-1072 <= stack v <= stack (call_machine c) ->
-  valid_call w name v -> borrows w c name v ->
+  checked_input w name v -> borrows w c name v ->
   (forall why, allowed_stop w name v why -> finished result ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
     borrowed_storage w c name v t -> reaches mode c (S pc) t ->
@@ -45,7 +45,7 @@ Proof.
     apply String.eqb_neq in Other. now rewrite Other.
   - intro h. pose proof (external_plt a h pc name v External Other) as Step.
     rewrite No in Step. unfold ins0 in Step. unfold helper_result in Step. destruct (call_helper rt name v) as [t|] eqn:Call.
-    + rewrite Step. apply (Return t Valid Loan eq_refl (borrowed_ok _ _ H c name v t Valid Loan Call)).
+    + rewrite Step. apply (Return t (checked_valid w name v Valid) Loan eq_refl (borrowed_ok _ _ H c name v t Valid Loan Call)).
       eapply reach_step; [exact Reach|exact Here|exact Local|exact Step].
     + destruct (total _ _ H name v Valid Ordinary Call) as [why Halt].
       unfold runtime_stop in Step. rewrite Halt in Step. rewrite Step. apply Stop. eapply stop_ok; eassumption.
@@ -55,17 +55,19 @@ Theorem helper_line_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
   reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
-  SelectExternal.runtime_name name = true -> ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
+  SelectExternal.runtime_name name = true -> name <> "filc_prepare_to_return_with_data" ->
+  ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
   represents_memory w v (lc_mem l) -> coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
   (forall why, allowed_stop w name v why -> finished result ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
     borrowed_storage w c name v t -> reaches mode c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
-  intros run Ready H Comp Out Reach Here Runtime Ordinary Site Hist Lock.
+  intros run Ready H Comp Out Reach Here Runtime Other Ordinary Site Hist Lock.
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
   destruct (call_loan_by _ _ _ a mode _ _ _ _ H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
-  refine (borrowed_line_by w md a mode ge lo cut rep c l pc v name (runtime_here mode pc name v Here External Runtime) Ready H Reach Here External Ordinary _ Valid Loan).
+  assert (Input : checked_input w name v) by (unfold checked_input; now rewrite (proj2 (String.eqb_neq _ _) Other)).
+  refine (borrowed_line_by w md a mode ge lo cut rep c l pc v name (runtime_here mode pc name v Here External Runtime) Ready H Reach Here External Ordinary _ Input Loan).
   destruct Site as [Range _]. destruct (_ || _)%bool in Range; [lia|]. destruct (String.eqb _ _) in Range; lia.
 Qed.
 
@@ -113,7 +115,7 @@ Lemma begin_return w md rt c l v t K ro arrays :
 Proof.
   intros Ready Prefix H Valid Loan Call State Roots Frame.
   destruct (start_ok _ _ H v t Valid Call) as (Conv & _ & Origin & Survive).
-  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Locks & _ & Saved & _ & _ & Caches).
+  destruct (borrowed_ok _ _ H _ begin_name _ _ Valid Loan Call) as (_ & _ & Locks & _ & Saved & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Apart Private Data Meta Shadows Initial Held].
   destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & Rules & Protect & Space & Stable).
@@ -121,7 +123,7 @@ Proof.
   split; [exact Conv|]. split; [exact (Origin Frame)|].
   constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
     exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption|].
-  eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
+  eapply held_helper with (name:=begin_name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
   intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Same].
 Qed.
 
@@ -143,7 +145,7 @@ Proof.
   split; [exact Conv|]. split; [exact Origin|]. split; [exact Active|].
   destruct (Survive K _ _ _ (history_at _ _ _ _ _ _ _ _ State) Roots (retained_heap _ _ _ _ _ _ _ _ State))
     as (Hist & _ & _ & _ & _ & Stable).
-  eapply publication; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact State|reflexivity|exact Hist|].
+  eapply publication with (name:=relocator); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact State|reflexivity|exact Hist|].
   exact (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State)).
 Qed.
 
@@ -169,7 +171,7 @@ Proof.
   split; [exact Free|]. split; [exact Hit|].
   destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State))
     as (Hist & _ & _ & _ & _ & Stable).
-  destruct (publication _ _ _ _ _ _ _ _ _ _ _ Ready H Valid Loan Call Prefix State
+  destruct (publication _ _ _ _ _ _ _ _ _ end_name _ Ready H Valid Loan Call Prefix State
     eq_refl Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).
   exists K',ro',arr. split; [exact More|]. split; [exact Next|].
   destruct Hit as (_ & _ & Left & Right). pose proof (payload_range _ _ _ _ _ H Entry).

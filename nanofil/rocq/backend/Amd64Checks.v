@@ -426,7 +426,11 @@ Record header_at (s : machine) (base : Z) (r : region) (ro : bool) : Prop := {
       Its type occupies bits 55 through 58 of the [[aux]] word, so
       the flag byte alone cannot distinguish the two. *)
   aux_mapped : accessible S64 (base - 8) s = true;
-  data_tag : Z.land (read_at S64 (bytes s) (base - 8)) special_type_mask <> function_bits
+  (** Ordinary objects have no special type. Like the frame arrays in
+      [aux_rows], they exclude thread handles, signal handlers, pointer
+      tables and weak objects. A program that treats one of these as
+      ordinary data falls outside the entry and runtime assumptions. *)
+  data_tag : Z.land (read_at S64 (bytes s) (base - 8)) special_type_mask = 0
 }.
 
 (** The runtime can replace the low six bytes with an array address.

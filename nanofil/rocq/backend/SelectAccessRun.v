@@ -150,7 +150,7 @@ Proof.
     + destruct Area as [? ? ? ? ? ? Mapped ? ?]. constructor; try assumption.
       intros y Y. unfold accessible. rewrite (eq_trans Map MapMid). now apply Mapped.
     + rewrite Same by discriminate. rewrite B. exact Home.
-    + rewrite Same by discriminate. exact Bad.
+    + left. rewrite Same by discriminate. exact Bad.
 Qed.
 
 (** For one file every step follows the file schedule. *)

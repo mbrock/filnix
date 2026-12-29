@@ -259,7 +259,7 @@ Proof.
     ArenaEntry.m H compiled eq_refl Reach eq_refl (or_introl (conj eq_refl eq_refl)) Hist (or_introl Site) Lock) as [Valid Loan].
   exists v. split; [exact Reach|]. split; [reflexivity|]. split; [exact Top|].
   split; [exact Valid|]. split; [exact Loan|]. split; [reflexivity|].
-  split; [exact (borrowed_ok _ _ H _ _ _ _ Valid Loan eq_refl)|].
+  split; [exact (borrowed_ok _ _ H _ poll_helper _ _ Valid Loan eq_refl)|].
   assert (Link : linked_frame v (reg64_at v RSI) 131456 1536).
   { assert (Head : linked_frame v (reg64_at v RSI) (top v) (reg64_at v RSI)) by (apply current; lia).
     assert (Next : word_at v (top v) <> 0) by (rewrite Top,Parent; discriminate).

@@ -80,7 +80,8 @@ Qed.
 
 Lemma linked fallback : honest model (runtime fallback).
 Proof.
-  constructor; try (unfold contract; intros; contradiction); try (intros; contradiction).
+  constructor; try (unfold contract; intros; contradiction); try (intros; contradiction);
+    try (try unfold contract; intros; match goal with H : checked_input _ _ _ |- _ => apply checked_valid in H; contradiction end).
   - intros; discriminate.
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.

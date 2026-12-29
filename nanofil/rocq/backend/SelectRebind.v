@@ -154,7 +154,7 @@ Proof.
     split; [exact Raw|]. split; [exact Low|]. exists x,m'.
     exact (conj Result (conj T (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep))).
   - intros v t V C. destruct (Return v t V C) as (Call & U & Rest).
-    exact (conj Call (conj (same_heap _ _ _ V C U) Rest)).
+    exact (conj Call (conj (same_heap "filc_prepare_to_return_with_data" _ _ (proj1 V) C U) Rest)).
   - intros v t V C. destruct (Growth v t V C) as (Call & U & Rest).
     exact (conj Call (conj (same_heap _ _ _ V C U) Rest)).
   - intros K v t V C. destruct (Poll K v t V C) as [Call S]. exact (conj Call (survive _ _ _ _ _ V C S)).
@@ -168,9 +168,9 @@ Proof.
   - intros K v t V C. exact (allocate _ _ _ _ _ V C (Aligned K v t V C)).
   - intros c n v t V L C. destruct (Borrowed c n v t V L C) as (M & B & G & Lock & Meta & Frame & Limit & Cache).
     refine (conj M (conj B (conj G (conj Lock (conj Meta (conj Frame (conj Limit _))))))).
-    destruct (may_publish w n) eqn:E; [exact (published_space _ F c n v t V L C E Cache)|].
+    destruct (may_publish w n) eqn:E; [exact (published_space _ F c n v t (checked_valid w n v V) L C E Cache)|].
     unfold cache_effect in Cache |- *. change (may_publish next n) with (may_publish w n). now rewrite E in Cache |- *.
-  - exact (saved_bytes _ F).
+  - intros c n v t Input. exact (saved_bytes _ F c n v t (checked_valid w n v Input)).
 Qed.
 End Link.
 End Rebinding.

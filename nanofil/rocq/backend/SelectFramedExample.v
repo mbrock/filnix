@@ -92,7 +92,7 @@ Qed.
 Theorem accepted damage D : (damage = true -> D = empty_frame) -> honest (rebind model D) (runtime damage).
 Proof.
   intro Empty.
-  constructor; try (unfold contract; intros v t [Bad _]; discriminate); try reflexivity.
+  constructor; try (unfold contract; intros v t [Bad _]; discriminate); try (unfold contract; intros v t [[Bad _] _]; discriminate); try reflexivity.
   - intros n g flag Bad. discriminate.
   - intros n which o info [E|[E|[E|[]]]]; [discriminate| |]; inversion E; subst; split; reflexivity.
   - intros n b Bad. discriminate.
@@ -118,7 +118,7 @@ Proof.
   - intros name Report v t [-> _]. unfold reporter in Report. repeat destruct Report as [E|Report]; contradiction || discriminate.
   - intros name Partial v t [-> _]. unfold partial,partial_helpers in Partial.
     repeat destruct Partial as [E|Partial]; contradiction || discriminate.
-  - intros caller name v t [-> Hand] -> Call. change (Some (spill damage v) = Some t) in Call. injection Call as <-.
+  - intros caller name v t Input -> Call. apply checked_valid in Input as [-> Hand]. change (Some (spill damage v) = Some t) in Call. injection Call as <-.
     split; [intros; destruct damage; reflexivity|]. split.
     + intros x Loan _ _. destruct damage; [|reflexivity]. cbn [spill bytes set_bytes].
       change (131072-stack_slack <= x < 131400+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768) in Loan.
@@ -130,10 +130,10 @@ Proof.
           cbn [spill bytes mapped set_bytes]. destruct (Z.eqb_spec x 131480); [lia|auto]. }
         split; [now apply frames|]. split; [apply spill_word; change (128+8 <= 131480); lia|].
         intros; discriminate.
-  - intros caller name v t [-> _] _ Call _ x X. change (Some (spill damage v) = Some t) in Call.
+  - intros caller name v t Input _ Call _ x X. apply checked_valid in Input as [-> _]. change (Some (spill damage v) = Some t) in Call.
     injection Call as <-. destruct damage; [specialize (Empty eq_refl); subst D; contradiction|split; reflexivity].
-  - intros n v [-> _] _ Call. discriminate.
-  - intros n v why [-> _] Call. discriminate.
+  - intros n v Input _ Call. apply checked_valid in Input as [-> _]. discriminate.
+  - intros n v why Input Call. apply checked_valid in Input as [-> _]. discriminate.
   - intros name c v K m ro arrays [Bad _]. discriminate.
 Qed.
 

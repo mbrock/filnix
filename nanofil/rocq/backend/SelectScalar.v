@@ -177,14 +177,18 @@ Qed.
 Lemma reported_failure {functions : FileCall.table} w md c l v K ro arrays lw cap a n r al why u :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   supported_check n al ->
-  access_res (lc_mem l) a cap n r al = Some (RTrap why) ->
+  (access_res (lc_mem l) a cap n r al = Some (RTrap why) \/
+   returned_data (lc_mem l) (WPtr (mkPtr a cap)) = Some (inr why)) ->
   mapped u = mapped v -> bytes u = bytes v ->
   get_reg S64 RDI u = a -> get_reg S64 RSI u = lw ->
   (FileCall.result functions) c AccessFailure u (Semantics.Trap why) (lc_mem l).
 Proof.
   intros H Root Check Trap Map Bytes Address Lower.
-  exists K,ro,arrays. split.
-  - apply (objects_at _ _ _ _ _ _ _ _ H u Map). intros x _. now rewrite Bytes,Map.
-  - exists cap,n,r,al. rewrite Address,Lower. split; [|auto].
-    eapply lower_same; [reflexivity|exact Map|now rewrite Bytes|exact Root].
+  assert (Heap : heap_on K (lc_mem l) ro arrays u).
+  { apply (objects_at _ _ _ _ _ _ _ _ H u Map). intros x _. now rewrite Bytes,Map. }
+  assert (Kept : lower_on K (lc_mem l) ro u lw cap).
+  { eapply lower_same; [reflexivity|exact Map|now rewrite Bytes|exact Root]. }
+  destruct Trap as [Access|Data].
+  - left. exists K,ro,arrays. split; [exact Heap|]. exists cap,n,r,al. now rewrite Address,Lower.
+  - right. exists K,ro,arrays,cap,why. rewrite Address,Lower. auto.
 Qed.

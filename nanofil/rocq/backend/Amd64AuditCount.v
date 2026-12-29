@@ -82,10 +82,11 @@ Definition count_world s :=
 Lemma count_layout s :
   get_reg S64 RSP s = 4104 -> get_reg S64 RDI s = 6144 -> get_reg S64 RCX s = 8192 ->
   read_at S64 (bytes s) 8176 = 8208 -> read_at S8 (bytes s) 8190 = 0 ->
+  Z.land (read_at S64 (bytes s) 8184) EmitInst.special_type_mask = 0 ->
   mapped s = read_back_mapped ->
   well_placed count_bounds (count_world s).
 Proof.
-  intros Stack Thread Base End Flags Map.
+  intros Stack Thread Base End Flags Tag Map.
   assert (Input : count_input count_linkage s half_memory writable_objects (Obj (global_id 8192))).
   { apply example_input; try assumption.
     - unfold Amd64NativeEntry.entry_bp. rewrite Stack. reflexivity.

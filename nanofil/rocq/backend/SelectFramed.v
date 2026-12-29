@@ -48,7 +48,7 @@ Definition restored c pc v := let s := call_machine c in
   top_link s v = top_link s s.
 
 Definition words_on w K m ro c pc v o :=
-  FileCall.registers K ro m (fn_ret (call_function c)) pc v o /\
+  FileCall.returned_words K ro m c pc v o /\
   match FileCall.returned_pointer o with
   | Some p => home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)
   | _ => True end.
@@ -141,6 +141,7 @@ Proof.
     { destruct (FileCall.returned_pointer o) as [p|]; [|exact I].
       change (home_lower w K m ro v (get_reg S64 RCX t) (ptr_cap p)). rewrite Y. now apply Move. }
     exists K,ro,arrays. split; [|exact After]. split; [|exact Pin].
+    apply register_words.
     unfold FileCall.registers,exit_registers in Words |- *. repeat match goal with
     | |- context [match ?x with _ => _ end] => destruct x end; try exact Words.
     all: try solve [destruct Words as (Kind & Flag & Addr & _ & Lane); split; [exact Kind|]; split; [exact Flag|];

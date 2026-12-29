@@ -658,23 +658,14 @@ Definition relocation_effect v t := thread_call 0 (Some (top v + 8)) v t /\
 
 (** The first 256 bytes live in the thread. Growth replaces both
     outline buffers, so the old mapping need not survive. *)
-Definition packet v thread off (shadow : bool) :=
-  if off <? 256 then thread + (if shadow then thread_cc_inline_aux_buffer else thread_cc_inline_buffer) + off
-  else word_at v (thread + (if shadow then thread_cc_outline_aux_buffer else thread_cc_outline_buffer)) + off - 256.
+Definition packet := FileCall.packet.
 
 Definition growth v t := thread_call 0 None v t /\ unchanged "filc_thread_ensure_cc_outline_buffer_slow" v t /\
   let th := reg64_at v RDI in let size := word_at t (th + thread_cc_outline_size) in
   reg64_at v RSI <= size /\ forall i shadow, 0 <= i < size ->
     let a := packet t th (256+i) shadow in mapped t a = true /\ bytes t a = 0.
 
-Definition packet_word K m ro v i x :=
-  let slot := packet v (reg64_at v RDI) (8 * Z.of_nat i) in
-  let raw := word_at v (slot false) in let lower := word_at v (slot true) in
-  match x with
-  | WInt z => raw = z /\ lower = 0
-  | WPtr p => raw = ptr_addr p /\ lower_on K m ro v lower (ptr_cap p)
-  | _ => False
-  end.
+Definition packet_word K m ro v := FileCall.packet_word K m ro v (reg64_at v RDI).
 
 (** Promotion copies even the unnamed arguments before any exit.
     Unlike ordinary allocation it returns a read-only payload pair. *)
@@ -723,16 +714,39 @@ Definition cursor_failure v why := exists lw diagnostic, why = FailedCheck lw di
       trap_matches m ro v lw cap reason (match diagnostic with Some r => Classified r | None => PointerToFree end)) \/
      SelectFile.list_fault m v why reason (ptr_cap p) \/ SelectFile.cursor_fault m v why reason (ptr_cap p)).
 
-(** A return packet takes the available suffix of the source object.
-    The unboxed case copies the raw words and their parallel lowers. *)
+(** The caller handles empty returns itself. Before it calls the helper,
+    it checks the pointer against both bounds of a live, ordinary object.
+    The free flag and the four special bits occupy bits 2 and 7 to 10. *)
+Definition return_input v :=
+  let a := reg64_at v RSI in let b := reg64_at v RDX in
+  b <> 0 /\ b <= a < word_at v (b-16) /\ a mod 8 = 0 /\
+  Z.land (read_at S16 (bytes v) (b-2)) 1924 = 0.
+
+Definition checked_input name v :=
+  if String.eqb name "filc_prepare_to_return_with_data"
+  then valid_call w name v /\ return_input v else valid_call w name v.
+
+Lemma checked_valid name v : checked_input name v -> valid_call w name v.
+Proof. unfold checked_input. destruct (String.eqb name _); intuition. Qed.
+
+(** The helper copies the remaining words and their parallel lowers.
+    It leaves each source lower intact. The copy has no collector
+    safepoint, as filc_runtime.c:6449–6526 explains.
+
+    The helper must keep both slots clear of the top link because
+    the epilogue writes that word when it unlinks the frame. The
+    inline buffers start at offsets 128 and 384 in the thread record
+    (filc_runtime.h:737–756). The runtime allocates each outline buffer
+    separately with bmalloc in filc_runtime.c:2367–2378. *)
 Definition return_data v t := thread_call 0 None v t /\ unchanged "filc_prepare_to_return_with_data" v t /\
   let a := reg64_at v RSI in let b := reg64_at v RDX in let count := reg64_at t RAX in
-  if a =? 0 then count = 0 else
-  count = (word_at v (b-16) - a) mod 2^64 /\
+  count = word_at v (b-16) - a /\
   forall i, 0 <= i < count -> i mod 8 = 0 ->
     let slot := packet t (reg64_at v RDI) i in let array := aux_address (bytes v) b in
     word_at t (slot false) = word_at v (a+i) /\
-    word_at t (slot true) = (if array =? 0 then 0 else word_at v (array + (a-b) + i)).
+    word_at t (slot true) = (if array =? 0 then 0 else word_at v (array + (a-b) + i)) /\
+    (array <> 0 -> word_at t (array + (a-b) + i) = word_at v (array + (a-b) + i)) /\
+    forall shadow, slot shadow + 8 <= reg64_at v RDI + 16 \/ reg64_at v RDI + 24 <= slot shadow.
 
 (** ## The runtime boundary
 
@@ -773,6 +787,9 @@ Definition private_byte name v x :=
   stack v + (if String.eqb name "filc_strong_cas_ptr_with_manual_tracking" then 16 else 0) <= x /\
   (match hole_at name v with Some a => x < a \/ a + 8 <= x | None => True end) /\
   match name with
+  (** This helper writes the thread's inline call buffers. The stack
+      convention still protects every word of the returning frame. *)
+  | "filc_prepare_to_return_with_data" => ~ cc_at (reg64_at v RDI) x
   | "filc_store_ptr_atomic_outline" | "filc_strong_cas_ptr_with_manual_tracking"
   | "filc_defer_or_run_global_ctor" | "filc_run_global_dtor" =>
       exists m, history v m /\ SelectHeap.outside m (arrays_of v) x
@@ -909,7 +926,7 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   promote_ok : contract rt (valid_call w) "filc_promote_args_to_heap" promote;
   relocations_ok : contract rt (valid_call w) "filc_execute_constant_relocations" relocation_effect;
   cursor_ok : contract rt (valid_call w) "filc_get_next_ptr_bytes_for_va_arg" advance_cursor;
-  return_ok : contract rt (valid_call w) "filc_prepare_to_return_with_data" return_data;
+  return_ok : contract rt checked_input "filc_prepare_to_return_with_data" return_data;
   growth_ok : contract rt (valid_call w) "filc_thread_ensure_cc_outline_buffer_slow" growth;
   poll_ok : forall K, contract rt (valid_call w) poll_helper
     (fun v => poll_effect w K history (loans poll_helper v) v);
@@ -927,20 +944,20 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   stops : forall name, reporter name -> contract rt (valid_call w) name (fun _ _ => False);
   partial_ok : forall name, partial name -> contract rt (valid_call w) name
     (fun v t => kept_regs v t caller_saved);
-  borrowed_ok : forall c name v t, valid_call w name v -> borrows w c name v ->
+  borrowed_ok : forall c name v t, checked_input name v -> borrows w c name v ->
     call_helper rt name v = Some t -> borrowed_storage c name v t;
   (** The pinned collector reads suspended slots without rewriting them.
       A helper may update the current origin, a cursor or a jump buffer.
       The caller lends these words instead of registering them. *)
-  registered_ok : forall c name v t, valid_call w name v -> borrows w c name v ->
+  registered_ok : forall c name v t, checked_input name v -> borrows w c name v ->
     call_helper rt name v = Some t ->
     (forall x, private (registered_frame w) x -> ~ lent c x) ->
     frame_unchanged (registered_frame w) v t;
   (** The file machine treats missing evidence as a stuck call. Reporters
       already have their own terminal rules. *)
-  total : forall name v, valid_call w name v -> ~ reporter name -> call_helper rt name v = None ->
+  total : forall name v, checked_input name v -> ~ reporter name -> call_helper rt name v = None ->
     exists why, helper_stop rt name v = Some why;
-  stop_ok : forall name v why, valid_call w name v -> call_helper rt name v = None ->
+  stop_ok : forall name v why, checked_input name v -> call_helper rt name v = None ->
     helper_stop rt name v = Some why -> allowed_stop name v why;
   (** The heap relation rules out the boxed branch because every [[lower]] is even. *)
   atomic_read_ok : let name := "filc_load_ptr_atomic_with_manual_tracking_outline" in
@@ -957,7 +974,10 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
 Lemma must_return rt (H : honest rt) name v : valid_call w name v -> ~ reporter name ->
   (forall why, ~ allowed_stop name v why) -> exists t, call_helper rt name v = Some t.
 Proof.
-  intros Valid Ordinary Never. destruct (call_helper rt name v) eqn:E; [eauto|].
+  intros Input Ordinary Never. destruct (call_helper rt name v) eqn:E; [eauto|].
+  assert (Valid : checked_input name v).
+  { unfold checked_input. destruct (String.eqb name _) eqn:Data; [|exact Input].
+    apply String.eqb_eq in Data. subst name. exact (False_rect _ (Never Exhausted eq_refl)). }
   destruct (total _ H name v Valid Ordinary E) as [why Stop].
   contradiction (Never why (stop_ok _ H name v why Valid E Stop)).
 Qed.
@@ -1596,9 +1616,9 @@ Proof.
         split; [auto|]. split; [exact (arena_shadows _ _ _ _ _ _ Next (Old t eq_refl ltac:(intros x _; split; reflexivity)))|].
         split; [exact Old|]. split; [|auto]. exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
   - intros c name v t _ _ _ _ x Bad. contradiction.
-  - intros name v [E|[E|[E|Report]]] Ordinary Failed; try contradiction;
+  - intros name v Input Ordinary Failed. destruct (checked_valid _ _ _ Input) as [E|[E|[E|Report]]]; try contradiction;
       subst name; [discriminate|exists Exhausted; reflexivity|exists Exhausted; reflexivity].
-  - intros name v why [E|[E|[E|Report]]] Failed Stop.
+  - intros name v why Input Failed Stop. destruct (checked_valid _ _ _ Input) as [E|[E|[E|Report]]].
     + subst name. discriminate.
     + subst name. injection Stop as Eq. now left.
     + subst name. injection Stop as Eq. now left.
@@ -1942,12 +1962,12 @@ Proof.
     repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
   - intros name Partial v t Eq. change (name = poll_helper) in Eq. subst name.
     repeat destruct Partial as [Bad|Partial]; try discriminate. contradiction.
-  - intros c name v t Eq _ Call. change (name = poll_helper) in Eq. subst name.
+  - intros c name v t Eq _ Call. apply checked_valid in Eq. change (name = poll_helper) in Eq. subst name.
     injection Call as E. subst t. split; [auto|]. split; [auto|]. split; [auto|].
     split; [auto|]. split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|].
     split; [reflexivity|].
     intros n g flag Entry x Range. split; reflexivity.
   - intros c name v t _ _ _ _ x Bad. contradiction.
-  - intros name v Eq. change (name = poll_helper) in Eq. subst name. discriminate.
+  - intros name v Eq. apply checked_valid in Eq. change (name = poll_helper) in Eq. subst name. discriminate.
 Qed.
 End PublishedProof.

@@ -161,7 +161,9 @@ Theorem failure_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   frame (context x) entry u -> exit_area (context x) entry u ->
   retained_on w md c l v K ro arrays -> mapped u = mapped v -> bytes u = bytes v ->
   SelectRuntime.home_lower w K (lc_mem l) ro v (get_reg S64 RCX u) cap ->
-  supported_check n al -> access_res (lc_mem l) (get_reg S64 RAX u) cap n r al = Some (RTrap why) ->
+  supported_check n al ->
+  (access_res (lc_mem l) (get_reg S64 RAX u) cap n r al = Some (RTrap why) \/
+   returned_data (lc_mem l) (WPtr (mkPtr (get_reg S64 RAX u) cap)) = Some (inr why)) ->
   lreachable ge lo l last -> lc_mem last = lc_mem l -> lfinal ge lo last (Semantics.Trap why) ->
   exists pc, label_pc (output_lines os) (check_fail_label (rc_cx (context x)) k) = Some pc /\
     run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) rep c (cuts os md pc) l pc u.

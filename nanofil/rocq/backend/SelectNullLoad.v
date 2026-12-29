@@ -114,7 +114,7 @@ Proof.
     destruct Keep as (Bytes & Map & Regs).
     refine (failure_segment_by Failure os md x a mode ge lo rep w c l last u t K ro arrays CNone n r al NullCapability s
       Built Labels X Frame Kind Ready Bounds TLS (body_frame _ _ _ _ _ State) _ Ret
-      (eq_trans Map M) (eq_trans Bytes B) _ Size eq_refl Path Mem Final).
+      (eq_trans Map M) (eq_trans Bytes B) _ Size (or_introl eq_refl) Path Mem Final).
     + destruct Area as [? ? ? ? ? ? Mapped ? ?]. constructor; try assumption.
       intros y Y. unfold accessible. rewrite Map,M. now apply Mapped.
     + assert (Z : get_reg S64 RCX t = 0) by (unfold get_reg in *; now rewrite Regs by discriminate).

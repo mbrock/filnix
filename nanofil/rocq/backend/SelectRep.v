@@ -299,8 +299,6 @@ Definition owned c m v p n (r : rights) :=
 
 Definition table := name -> option Z.
 Definition exit_contract := function_call -> procedure_exit -> machine -> Semantics.outcome -> mem -> Prop.
-Definition accepts_failure (result : exit_contract) := forall c v o m,
-  SelectRep.result AccessFailure v o m -> result c AccessFailure v o m.
 
 (** The IR represents both integers and floating-point values as bit
     patterns. Only the function's signature tells the caller whether
@@ -326,8 +324,46 @@ Definition returned_pointer o := match o with
   | Ret (WPtr p) | Rets [WPtr p;WInt _] | Rets [WInt _;WPtr p] => Some p
   | _ => None end.
 
+(** The first 32 words use the thread's inline buffers. Further words
+    use the two outline buffers, starting at offset zero in each.
+    The caller supplies the thread address before the call. *)
+Definition packet v thread off (shadow : bool) :=
+  if off <? 256 then thread + (if shadow then thread_cc_inline_aux_buffer else thread_cc_inline_buffer) + off
+  else read_at S64 (bytes v) (thread + (if shadow then thread_cc_outline_aux_buffer else thread_cc_outline_buffer)) + off - 256.
+
+Definition packet_word K m ro v thread i x :=
+  let slot := packet v thread (8 * Z.of_nat i) in
+  let raw := read_at S64 (bytes v) (slot false) in let lower := read_at S64 (bytes v) (slot true) in
+  match x with
+  | WInt z => raw = z /\ lower = 0
+  | WPtr p => raw = ptr_addr p /\ lower_on K m ro v lower (ptr_cap p)
+  | _ => False
+  end.
+
+(** The byte count cannot exceed the address limit for an IR object.
+    An empty result imposes no condition on either buffer. This exit
+    describes the contents. A caller that reads the packet must also
+    require both slots of each word to be mapped. The collector does
+    not scan these buffers, so the caller must record the returned
+    words before its next poll or runtime call. *)
+Definition data_result K ro m thread v xs :=
+  let count := 8 * Z.of_nat (List.length xs) in
+  get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = count /\ count <= 2^48 /\
+  forall i x, nth_error xs i = Some x -> packet_word K m ro v thread i x.
+
+(** A data return tests alignment before the lower bound. The failed
+    check reporter receives the original address and its [[lower]]. *)
+Definition data_failure v o m := exists K ro arrays cap reason,
+  heap_on K m ro arrays v /\ lower_on K m ro v (get_reg S64 RSI v) cap /\
+  returned_data m (WPtr (mkPtr (get_reg S64 RDI v) cap)) = Some (inr reason) /\
+  o = Semantics.Trap reason.
+
+Definition accepts_failure (result : exit_contract) := forall c v o m,
+  SelectRep.result AccessFailure v o m \/ data_failure v o m -> result c AccessFailure v o m.
+
 Definition registers K ro m signature target v o :=
   match signature with
+  | RData => False
   | RClass Single | RClass Double =>
       match o with
       | Ret (WInt x) => get_reg S64 RAX v = 0 /\
@@ -344,6 +380,13 @@ Definition registers K ro m signature target v o :=
   | _ => exit_registers K ro m (Returned target) v o
   end.
 
+Definition returned_words K ro m c target v o :=
+  match fn_ret (call_function c) with
+  | RData => match o with
+    | RetData xs => data_result K ro m (tls (call_machine c)) v xs
+    | _ => False end
+  | sig => registers K ro m sig target v o end.
+
 (** A normal return restores the caller's registers and frame link.
     When the callee returns a function pointer, RCX must name the
     function that the IR returned. Another valid header will not do.
@@ -353,9 +396,9 @@ Definition result (T : table) c why v o m :=
   let s := call_machine c in
   match why with
   | StackOverflow => True
-  | AccessFailure => result why v o m
+  | AccessFailure => result why v o m \/ data_failure v o m
   | Returned target => (exists K ro arrays, heap_on K m ro arrays v /\
-      registers K ro m (fn_ret (call_function c)) target v o) /\
+      returned_words K ro m c target v o) /\
       target = read_at S64 (bytes s) (stack s) /\ stack v = wrap S64 (stack s + 8) /\
       get_reg S64 RBP v = get_reg S64 RBP s /\
       (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) /\
@@ -366,6 +409,10 @@ Definition result (T : table) c why v o m :=
   end.
 
 End FileCall.
+
+Lemma register_words K ro m c target v o :
+  FileCall.registers K ro m (fn_ret (call_function c)) target v o -> FileCall.returned_words K ro m c target v o.
+Proof. unfold FileCall.returned_words. destruct (fn_ret (call_function c)); easy. Qed.
 
 Lemma ready_admitted T accept md c : FileCall.ready_for T accept md c -> FileCall.admitted_for T accept md c.
 Proof.

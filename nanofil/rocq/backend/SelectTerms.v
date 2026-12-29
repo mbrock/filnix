@@ -128,9 +128,15 @@ Definition marking_read (rt : Amd64Flow.linkage) (access : memory_access) :=
   Amd64Flow.symbol_address rt "filc_current_marking_state"%string = Some (access_address access).
 
 (** A data access checks the upper bound. A call reads the flags and
-    signature to choose between the fast and generic entry addresses. *)
+    signature to choose between the fast and generic entry addresses.
+    A data return reads just the flag byte at offset 14 to reject a
+    function object before it tries to copy any words. *)
 Definition function_object_read (rt : Amd64Flow.linkage) (access : memory_access) :=
-  access_rights access = Read /\ access_size access = 8%Z /\ exists n h,
+  access_rights access = Read /\
+  if Z.eqb (access_size access) 1 then exists n h,
+    Amd64Flow.symbol_address rt (function_object_symbol (name_text n)) = Some h /\
+    access_address access = (h+14)%Z
+  else access_size access = 8%Z /\ exists n h,
     Amd64Flow.symbol_address rt (function_object_symbol (name_text n)) = Some h /\
     (access_address access = h \/ access_address access = (h+8)%Z \/
      access_address access = (h+16)%Z \/ access_address access = (h+32)%Z \/ access_address access = (h+24)%Z).
@@ -144,6 +150,19 @@ Proof. split; [reflexivity|]. split; [reflexivity|]. exists (TAtom "f"%string),4
 
 Example function_write_denied rt p z : ~ function_object_read rt (mkMemoryAccess p z Write).
 Proof. intros [Bad _]. discriminate. Qed.
+
+Example flag_byte_allowed : function_object_read one_function (mkMemoryAccess 4094 1 Read).
+Proof. split; [reflexivity|]. exists (TAtom "f"%string),4080%Z. now split. Qed.
+
+Example next_byte_denied : ~ function_object_read one_function (mkMemoryAccess 4095 1 Read).
+Proof.
+  intros (_ & n & h & Link & Off). unfold one_function in Link. cbn [Amd64Flow.symbol_address] in Link.
+  destruct (String.eqb (function_object_symbol (name_text n)) "pizlonatedFO_f") in Link; [|discriminate].
+  injection Link as <-. discriminate.
+Qed.
+
+Example flag_pair_denied : ~ function_object_read one_function (mkMemoryAccess 4094 2 Read).
+Proof. intros (_ & Bad & _). discriminate. Qed.
 
 Example fast_entry_allowed : function_object_read one_function (mkMemoryAccess 4096 8 Read).
 Proof. split; [reflexivity|]. split; [reflexivity|]. exists (TAtom "f"%string),4080%Z. split; [reflexivity|right; right; now left]. Qed.

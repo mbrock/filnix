@@ -350,8 +350,9 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     holds and use that object's shadow array. It may read the file's own
     getter caches, the header of the runtime's free singleton, and the
     four-byte flag in which the runtime records whether the collector is marking.
-    It may also read a function object's eight-byte upper bound and
-    a variadic function's linked body word. Every payload access needs
+    It may also read a function object's eight-byte upper bound, its
+    flag byte at offset 14 and a variadic function's linked body word.
+    Every payload access needs
     a [[capability]] that the IR holds or loads and that permits the access. *)
 Definition memory_safe (program : module) (assembly : list line) : Prop :=
   forall runtime (addrs : line_addresses runtime assembly) environment call pc state,

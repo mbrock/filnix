@@ -26,7 +26,8 @@ Definition shared := image_world (fun v m => SelectStubExample.history v m /\
 Lemma runtime_ok rt : rt = caller_rt \/ rt = callee_rt -> honest shared rt.
 Proof.
   intro Which. pose proof (SelectStubExample.linked SelectStubExample.fallback) as Old.
-  constructor; try (unfold contract; intros; contradiction); try (intros; contradiction).
+  constructor; try (unfold contract; intros; contradiction); try (intros; contradiction);
+    try (try unfold contract; intros; match goal with H : checked_input _ _ _ |- _ => apply checked_valid in H; contradiction end).
   - intros; discriminate.
   - intros n which o info [E|[E|[E|[E|[]]]]]; inversion E; subst; destruct Which as [->| ->]; split; reflexivity.
   - destruct Which as [->| ->]; reflexivity.

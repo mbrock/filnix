@@ -135,7 +135,7 @@ Proof.
       * exact (Protect c Loan Meta).
       * exact (Rules c Loan Shadows).
       * eapply keep_metadata; eassumption.
-      * eapply held_helper; [exact Ready|exact H|exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
+      * eapply held_helper with (name:=allocator aligned); [exact Ready|exact H|destruct aligned; exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
         intros lw cap Meta' Lower. apply (old_home m q base Grant).
         eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
     + exact (old_demands m q base Grant _ _ _ _ _ _ _ _ Active).

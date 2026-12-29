@@ -79,11 +79,12 @@ Qed.
 Lemma example_input rt s :
   entry_bp s = 4096 -> get_reg S64 RDI s = 6144 -> get_reg S64 RCX s = 8192 ->
   read_at S64 (bytes s) 8176 = 8208 -> read_at S8 (bytes s) 8190 = 0 ->
+  Z.land (read_at S64 (bytes s) 8184) EmitInst.special_type_mask = 0 ->
   mapped s = read_back_mapped ->
   count_runtime rt half_memory s ->
   count_input rt s half_memory writable_objects (Obj (Oid 8192 O)).
 Proof.
-  intros Stack Thread Base End Flags Map Runtime.
+  intros Stack Thread Base End Flags Tag Map Runtime.
   constructor.
   - exact (example_frame _ Stack Thread).
   - intros b reg d obj Region Other Apart.
@@ -98,18 +99,7 @@ Proof.
     + change (Z.testbit (read_at S8 (bytes s) 8190) 2 = false). now rewrite Flags.
     + change (Z.testbit (read_at S8 (bytes s) 8190) 1 = false). now rewrite Flags.
     + unfold accessible. cbn [mapped set_reg]. now rewrite Map.
-    + intro Tag. apply (f_equal (fun x => Z.testbit x 55)) in Tag. cbn beta in Tag.
-      rewrite Z.land_spec in Tag.
-      change (Z.testbit (read_bytes (6+2) (bytes s) 8184) (7+48) && true = true)%bool in Tag.
-      rewrite <- Z.shiftr_spec, Z.shiftr_div_pow2, read_bytes_split in Tag by lia.
-      change (8 * Z.of_nat 6) with 48 in Tag.
-      rewrite Z.mul_comm, Z.div_add, Z.div_small, Z.add_0_l in Tag by (try apply read_bytes_range; lia).
-      change (read_bytes 1 (bytes s) 8190 = 0) in Flags.
-      rewrite (read_bytes_prefix 1 2) in Flags by lia.
-      apply (f_equal (fun x => Z.testbit x 7)) in Flags. cbn beta in Flags.
-      rewrite Z.testbit_mod_pow2 in Flags by lia.
-      change (Z.testbit (read_bytes 2 (bytes s) 8190) 7 = false) in Flags.
-      change (8184 + Z.of_nat 6) with 8190 in Tag. rewrite Flags in Tag. discriminate.
+    + exact Tag.
   - rewrite Base. exact (RegionRoot half_memory writable_objects (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) eq_refl).
   - exact Runtime.
 Qed.

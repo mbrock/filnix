@@ -31,6 +31,7 @@ From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideRe
 From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
 From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun.
 From Backend Require SelectLaneReturn SelectLongReturn.
+From Backend Require SelectDataFrame SelectDataExit SelectDataRun SelectExternal SelectPanic.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
 From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
 From Backend Require SelectAdapterReturn.
@@ -197,6 +198,17 @@ Definition fam_return x := match action x with
   | Terminator _ eb => match eb_jump eb with
     | EJumpPlain p => (exit_ok x p || wide_exit x p) && return_locals (fn x)
     | _ => false end
+  | _ => false end.
+
+(** A data return uses the thread's buffers even though its byte count
+    travels in a register. Its failed checks share the word reporter. *)
+Definition fam_data x := match action x with
+  | Terminator _ eb => match eb_jump eb, fn_ret (fn x) with
+    | EJumpPlain (PReturnData src), RData =>
+      pointer_source x src && return_locals (fn x) && rc_framed (context x) &&
+      (depth (context x) mod 16 =? 0) && SelectLoadForm.has_kind x 8 Syntax.Read 8 &&
+      forallb (uninterrupted SelectExternal.runtime_name) (emitted x)
+    | _,_ => false end
   | _ => false end.
 
 (** A straight-line instruction must emit a line on which to take
@@ -446,7 +458,7 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_body x || fam_ret
   SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectForwardForm.fam_forward x ||
   SelectPollStep.accepts x || fam_call md x || fam_outside md x || fam_free md x || fam_variadic md x || fam_fast md x || fam_dynamic md x ||
   SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x ||
-  SelectCursorForm.fam_snapshot x || SelectCursorForm.fam_consume x || fam_silent x.
+  SelectCursorForm.fam_snapshot x || SelectCursorForm.fam_consume x || fam_data x || fam_silent x.
 
 (** ## Entering the first block
 
@@ -1656,6 +1668,118 @@ Proof.
         (ex_intro _ _ (conj P R)) Area Entry RetType (proj1 Outside) Value Skip _). exists K,ro,arrays. split; [exact Heap|apply Report; [|exact I]].
       rewrite RetType. apply SelectFileExit.single. split; [destruct half; [exact (wrap_range S32 z)|exact (wrap_range S64 z)]|split; exact I].
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
+Qed.
+
+(** A data return ends a call from outside the file. The three kinds
+    of suspended caller all expect a fixed result, so none can await
+    a data return. The current call still has to restore its caller's
+    registers and roots when the packet is empty. *)
+Theorem data_run_by (mode : routing a) (H : SelectRuntime.honest w rt) x c l pc u :
+  OpenLocated.open_reached OutsideStep md ge c l -> fam_data x = true -> site os md x l pc ->
+  reaches mode c pc u -> inv_by w md os a ge mode c l pc u ->
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo
+    (cuts os md) (rep os md (inv_by w md os a ge mode)) c false l pc u.
+Proof.
+  intros Actual Ok (X & Fn & List & Match) Machine [Ready Outside _ Path Replay Map Phase Roots Program LiveState].
+  unfold fam_data in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
+  destruct (eb_jump eb) as [q| |] eqn:Jump; try discriminate.
+  destruct q; try discriminate. rename v into src. destruct (fn_ret (fn x)) eqn:Sig; try discriminate.
+  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[Input Local] Framed] Depth] Kind] No].
+  assert (Empty : resumes os md x = []).
+  { apply SelectALU.no_resumes. apply Forall_forall. intros line InL. apply forallb_forall with (x:=line) in No; [|exact InL].
+    exact (uninterrupted_outside _ _ _ (fun name => SelectExternal.runtime_external _ _ name Built) No). }
+  unfold matches in Match. rewrite Act in Match.
+  destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control State _|l pc u r d Resume _ _|].
+  4: { contradiction. }
+  { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
+    injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
+  2: { destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X). }
+  destruct Control as (Doom & Locals & _). destruct State as [base Active].
+  destruct (item_facts _ _ X) as (Member & _ & P & R & _). apply nth_error_In in Member.
+  destruct l as [[f st locals doom pt] cs m fuel].
+  cbn [lc_frame lf_doomed lf_locals lf_fn lf_at] in Fn,Match,Doom,Locals. subst f doom.
+  destruct pt as [|name [pred|]|]; try contradiction.
+  destruct Match as (-> & b & pre & post & B & E & Aligned & Prefix & Nil & Point). injection Point as -> -> ->.
+  pose proof Aligned as (Name & _ & _ & Body & _ & End & Groups).
+  unfold ending in End. rewrite Jump in End. destruct End as [J Tail].
+  assert (Ret : b_jump b = JRet src).
+  { destruct (b_jump b); try discriminate; unfold Abi.lower_jump in J;
+      repeat match type of J with context [match ?z with _ => _ end] => destruct z end; congruence. }
+  apply Forall_app in Groups as [_ Groups]. apply intervals_cover in Groups. rewrite Nil in Groups.
+  set (xs := flat_map source post ++ residual b (pre ++ post)) in *.
+  assert (Erased : prepared_insts xs = []).
+  { unfold xs,prepared_insts in *. rewrite flat_map_app,Tail,app_nil_r. inversion Groups. reflexivity. }
+  pose proof (executing os (index x) (fn x) (lowered x) (context x) n b eb (pre ++ post) [] B E) as Pos.
+  rewrite app_nil_r in Pos. specialize (Pos Aligned). cbn [flat_map app] in Pos.
+  unfold group_lines,jump_lines in Pos. rewrite <- Body,Jump,length_app in Pos.
+  cbn [List.length] in Pos. rewrite Nat.add_succ_r in Pos.
+  assert (Here : placed_at (output_lines os) (start os x) (emitted x)).
+  { unfold start,emitted. rewrite Act,Jump, <- Name. exact (position_lines _ _ _ _ _ List _ _ _ Pos). }
+  pose proof (straight _ _ X eq_refl Empty) as Inside.
+  unfold emitted in Here,Inside. rewrite Act,Jump,<- Name in Here,Inside.
+  pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont.
+  destruct cs as [|[lf pd] cs].
+  2: { destruct Cont as [(inner & caller & d & resume & _ & _ & _ & _ & Ty & _)|[Adapter|Thunk]].
+       - cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. destruct Ty as [Ty|[Ty _]]; [|discriminate].
+         destruct d as [[[dst|]|]| |]; discriminate.
+       - destruct Adapter as (inner & caller & d & resume & parent & before & ls & _ & _ & _ & _ & _ & _ & Window & _).
+         unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
+         destruct Window as (res & done & retok & exc & finish & last & _ & _ & Ty & _).
+         cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. simpl in Ty. intuition discriminate.
+       - destruct Thunk as (inner & caller & d & resume & parent & before & ls & entry & mid & outgoing & alloc & pop & _ & _ & _ & _ & Ty & _).
+         cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. destruct d as [[dst|]|]; discriminate. }
+  change (base = call_machine c) in Cont. subst base.
+  destruct Roots as (K & ro & arr & Kept & [Out _] & [Cells _] & _ & Pages & Lock).
+  pose proof Program as (V & Plain & Reads & Env).
+  rewrite Ret in Path,Active,Kept,Cells,Replay,Actual,LiveState,Out |- *.
+  set (first := at_inst (fn x) st locals [] (b_label b) xs (JRet src) m fuel).
+  set (last := at_inst (fn x) st locals [] (b_label b) [] (JRet src) m fuel).
+  pose proof (local_locations ge lo [] (fn x) st locals [] (b_label b) xs [] (JRet src) m fuel Erased) as Strip.
+  rewrite app_nil_r in Strip. pose proof (local_run _ _ _ _ _ Strip) as Skip.
+  destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u V Plain Reads Env Ready Path Strip Cells) as (_ & Live & Current).
+  pose proof (here _ _ _ _ _ _ _ _ Active) as State.
+  destruct (pair_at x (call_machine c) st locals [] (b_label b) [] (JRet src) m fuel u src X Input State
+    (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & Fits & Root).
+  specialize (Value ge). specialize (Root K ro Current).
+  destruct (end_locals w md ge c (fn x) st locals (b_label b) xs (JRet src) m fuel u _ _ K Program Ready Path P R Locals
+    ltac:(unfold return_locals in Local; destruct (local_objects (fn x)); [contradiction|auto]) LiveState Out) as [Away Release].
+  assert (Entry : call_function c = fn x) by (symmetry; exact (SelectOutermost.entry_function _ _ _ _ Path eq_refl)).
+  destruct State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
+  rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.
+  pose proof (body_frame _ _ _ _ _ Body0) as Frame.
+  pose proof (area _ _ _ _ _ _ _ _ Active _ _ P R) as Area.
+  assert (New : SelectDataFrame.returning w md c last (context x) K ro arr u).
+  { constructor; try assumption; [destruct Kept; constructor; assumption|exact (links _ _ _ _ _ _ _ _ Active)|exact (current_limit _ _ _ _ _ _ _ _ Active)]. }
+  assert (Answer : forall r, returned_data m (WPtr (mkPtr (wrap S64 addr) cap)) = Some r ->
+    lfinal ge lo last (match r with inl ys => RetData ys | inr why => Semantics.Trap why end)).
+  { intros r Result. exists st. split; [apply loses_same|].
+    unfold final,Semantics.step,jump_step. cbn -[value_x view returned_data invalidate_locals]. rewrite Sig.
+    cbn -[value_x view returned_data invalidate_locals]. unfold lo in Value. cbn [layout_of lo_place allocated_layout] in Value.
+    rewrite Value. cbn -[returned_data invalidate_locals]. rewrite Result.
+    destruct r; [|reflexivity]. destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (t & Free & _).
+    unfold return_step. cbn -[invalidate_locals]. now rewrite Free. }
+  refine (SelectDataRun.execute a mode ge lo (cuts os md) _ w md c last (context x) K ro arr Ready Outside
+    (eq_trans (f_equal fn_ret Entry) Sig) _ first _ u src addr lw cap (b_label b) (ex_intro _ os (conj Built (conj eq_refl Unique)))
+    H Framed (proj1 Replay) New _ _ Pair Fits Root (fun ys => Answer (inl ys)) _ Skip Here Inside Machine).
+  - intros t ys [Heap Back Exit Scanned Links Limit Released Mapping] v Final ExitType M Same Old Words _.
+    refine (SelectFileExit.finish OutsideStep w md ge c (context x) last t K ro arr Ready Program
+      (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ Skip)) eq_refl Heap Release Away Back Exit Scanned Links Limit
+      Released Mapping _ v (proj1 Replay) _ Final ExitType M Same Old (conj Words I)).
+    rewrite Entry,Sig. intros [| |] Bad; discriminate.
+  - exact (proj1 (SelectMapActive.active_shape w md os rt a c (call_machine c) first u K ro arr V Ready (SelectRuntime.linked_origins _ _ H)
+      Map Member Active Kept (proj1 Pages))).
+  - rewrite (proj1 (proj2 Frame)). unfold at_slot.
+    rewrite Zminus_mod,Depth,(Zminus_mod (stack (call_machine c)) 8),(entry_aligned _ _ _ _ _ _ _ _ Active). reflexivity.
+  - intros t why New' B' M A C Err.
+    refine (SelectReport.failure_segment_by (SelectFileExit.failure OutsideStep w ge) os md x a mode ge lo _ w c last last u t
+      K ro arr cap 8 Syntax.Read 8 why (call_machine c) Built Unique X _ (SelectLoad.kind_member _ _ _ _ Kind) Ready
+      (conj (Z.le_refl _) eq_refl) eq_refl (SelectDataFrame.registers _ _ _ _ _ _ _ _ _ New')
+      (SelectDataFrame.area _ _ _ _ _ _ _ _ _ New') (SelectDataFrame.heap _ _ _ _ _ _ _ _ _ New) M B' _ _ _
+      (rt_refl _ _ _) eq_refl (Answer (inr why) Err)).
+    + unfold SelectPanic.link_ok. now rewrite Framed.
+    + now rewrite C.
+    + unfold supported_check. split; [lia|auto].
+    + right. now rewrite A.
 Qed.
 
 (** ## Falling through to another item
@@ -3546,7 +3670,7 @@ Definition ordinary_tests : list (plan_item -> bool) :=
    SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call md; fam_outside md;
    fam_free md; fam_variadic md; fam_fast md; SelectGetterForm.fam_get md;
    SelectAllocForm.fam_alloc; SelectCursorForm.fam_snapshot;
-   SelectCursorForm.fam_consume].
+   SelectCursorForm.fam_consume; fam_data].
 
 Lemma ordinary_item x : family md x = true -> fam_silent x = false ->
   (fam_return x || fam_dynamic md x) = false ->
@@ -3803,12 +3927,13 @@ Proof.
     + exact (SelectAllocRun.alloc_run w md os a ge hs Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (SelectSnapshot.snapshot_run w md os a ge hs Honest Built x c l pc u H Site Cut Machine Inv).
     + exact (SelectConsume.consume_run w md os a ge hs Honest Built Unique x c l pc u H Site Cut Machine Inv).
+    + exact (data_run_by (FileRun a hs) Honest x c l pc u Actual H Site Machine Inv).
 Qed.
 End Simulation.
 
-(** Every function that the checker covers today returns in registers.
-    If the family admits buffered returns later, the proof must also
-    establish [delivered_open_with] for results in the buffer. *)
+(** Each covered entry uses the register protocol. A data return uses
+    that protocol for the byte count and leaves its words in the thread's
+    call buffers. A fixed tuple with a buffer protocol still needs a proof. *)
 Lemma no_buffer_on md s f pl : SelectScope.all_on family md s = true -> In (IFunc f) md -> s f = true ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> pl_return pl = Plan.Registers.
 Proof.

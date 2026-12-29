@@ -144,7 +144,11 @@ Proof.
   - assert (Simple : exit_registers K ro m (Returned pc) v o -> exit_registers K ro t (Returned pc) v o).
     { destruct o; try exact (fun H => H). destruct x; try exact (fun H => H).
       intros (A & D & C). split; [exact A|]. split; [exact D|now apply lower]. }
-    unfold FileCall.registers in *. repeat match goal with |- context [match ?x with _ => _ end] =>
+    unfold FileCall.returned_words in Regs |- *. destruct (fn_ret (call_function c));
+      try solve [destruct o; try contradiction; destruct Regs as (Flag & Count & Size & Words);
+        split; [exact Flag|]; split; [exact Count|]; split; [exact Size|]; intros i x N;
+        specialize (Words i x N); destruct x; try exact Words; split; [exact (proj1 Words)|now apply lower, (proj2 Words)]].
+    all: unfold FileCall.registers in *. all: repeat match goal with |- context [match ?x with _ => _ end] =>
       destruct x end; try exact Regs; try now apply Simple.
     all: destruct Regs as (Kind & Flag & Addr & Low & Lane); split; [exact Kind|];
       split; [exact Flag|]; split; [exact Addr|]; split; [now apply lower|exact Lane].

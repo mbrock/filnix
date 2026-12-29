@@ -31,7 +31,7 @@ Proof.
     destruct (Cells i x At) as (k & data & aux & [Raw Low] & Desc).
     assert (Bound : (i < List.length xs)%nat) by (apply nth_error_Some; congruence).
     assert (Inline : (8 * Z.of_nat i <? 256) = true) by (apply Z.ltb_lt; lia).
-    unfold packet_word,packet,word_at. rewrite Thread,Inline. unfold offset in Raw,Low.
+    unfold packet_word,FileCall.packet_word,FileCall.packet. rewrite Thread,Inline. unfold offset in Raw,Low.
     rewrite Z.add_0_l,Z.add_assoc in Raw,Low. rewrite Raw,Low.
     destruct k,x; try contradiction; destruct Desc as [Payload Root]; split; try assumption;
       first [apply Root|exact (proj1 (home_evidence _ _ _ _ _ _ _ Root))]. }
@@ -126,7 +126,7 @@ Proof.
   - exact (Safe c Loan Protect).
   - exact (Shadow c Loan Rules).
   - eapply keep_metadata; eassumption.
-  - eapply held_helper; [exact R|exact H|exact Valid|exact Loan|exact Run|exact Prefix|exact Meta|exact Held|apply (Space c Loan)|].
+  - eapply held_helper with (name:=helper); [exact R|exact H|exact Valid|exact Loan|exact Run|exact Prefix|exact Meta|exact Held|apply (Space c Loan)|].
     intros lw tag. now apply old_home.
 Qed.
 
@@ -152,7 +152,7 @@ Proof.
   pose proof (history_at _ _ _ _ _ _ _ _ State) as History. pose proof (locks_at _ _ _ _ _ _ _ _ State) as Lock.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   eapply (helper_line w md a hs ge lo cut rep c l pc v helper);
-    [exact R|exact H|exact Built|exact Sites|exact Reach|exact Line|reflexivity| | |exact History|exact Lock| |].
+    [exact R|exact H|exact Built|exact Sites|exact Reach|exact Line|reflexivity|discriminate| | |exact History|exact Lock| |].
   - unfold helper,reporter; simpl; intuition discriminate.
   - split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. unfold helper,site_helpers. simpl. tauto.
   - intros why [->|[_ Large]]; [now left|]. unfold max_allocation_size in Large. lia.

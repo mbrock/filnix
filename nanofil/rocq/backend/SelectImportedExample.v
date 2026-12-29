@@ -50,13 +50,13 @@ Proof.
   - intros v m [Map _]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|exact Map].
   - intros name Report v t [-> _]. unfold reporter in Report. repeat destruct Report as [Bad|Report]; try discriminate. contradiction.
   - intros name Partial v t [-> _]. unfold partial in Partial. repeat destruct Partial as [Bad|Partial]; try discriminate. contradiction.
-  - intros c name v t [-> [->| ->]] _ Call; [|discriminate]. change (Some warm = Some t) in Call. injection Call as <-.
+  - intros c name v t Input _ Call. apply checked_valid in Input as [-> [->| ->]]; [|discriminate]. change (Some warm = Some t) in Call. injection Call as <-.
     split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|]. split; [intros x Meta; auto|].
     split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
     intros K m ro arrays Hist Next Cache Heap Meta Shadows. exists K,ro,arrays. auto 9.
   - intros c name v t _ _ _ _ x Bad. contradiction.
-  - intros name v [-> _] _ _. exists Exhausted. reflexivity.
-  - intros name v why [-> _] _ Stop. injection Stop as <-. now right.
+  - intros name v Input _ _. apply checked_valid in Input as [-> _]. exists Exhausted. reflexivity.
+  - intros name v why Input _ Stop. apply checked_valid in Input as [-> _]. injection Stop as <-. now right.
   - intros name c v K m ro arrays [Bad _]. discriminate.
 Qed.
 

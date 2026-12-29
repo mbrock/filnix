@@ -175,7 +175,11 @@ Proof.
       assert (OpenSite : open_site ge (config_of lo l) call).
       { right. apply ordinary_site. exact (conj Site (Ordinary eq_refl)). }
       destruct Wire as (_ & Return & Window). destruct Words as [Words Root].
-      pose proof (read_fast K' ro' m _ _ k t o (proj1 (Match eq_refl)) Words) as Read.
+      assert (FastRegs : FileCall.registers K' ro' m (fn_ret (callee b)) k t o).
+      { unfold FileCall.returned_words in Words. cbn [call_function] in Words.
+        destruct (proj1 (Match eq_refl)) as [Eq|[[Eq _]|[Eq _]]]; rewrite Eq in Words |- *; try exact Words.
+        destruct (site_result call); exact Words. }
+      pose proof (read_fast K' ro' m _ _ k t o (proj1 (Match eq_refl)) FastRegs) as Read.
       assert (Ty : Abi.result_ret (site_result call) = result_type rc dest) by (rewrite Res; destruct dest as [[d|]|d]; reflexivity).
       rewrite Ty in Read.
       assert (Keep : forall p, observed (site_result call) o = Ret (WPtr p) -> home_lower w K' m ro' t (get_reg S64 RCX t) (ptr_cap p)).

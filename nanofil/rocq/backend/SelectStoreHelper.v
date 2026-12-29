@@ -18,7 +18,8 @@ Local Open Scope Z_scope.
 
 Definition frame_helper name := name = ensure_helper \/ name = barrier_helper \/ name = "filc_allocate" \/ name = "filc_allocate_with_alignment".
 
-Lemma store_intact w c v t name : frame_helper name ->
+Lemma store_intact w c v t name : frame_helper name \/
+  (name = "filc_prepare_to_return_with_data" /\ inline_space c /\ limit (call_machine c) <= stack v) ->
   tls v = tls (call_machine c) -> stack v <= top v -> top v <> 0 ->
   borrowed_storage w c name v t -> thread_call 0 None v t ->
   intact w c v t /\ word_at t (top v+8) = word_at v (top v+8).
@@ -26,7 +27,7 @@ Proof.
   intros Kind Thread Low NZ (Map & Stack & _ & _ & Meta & Frames & Limit & _) (Conv & Head).
   pose proof (SelectAuxGetter.helper_arrays _ _ _ _ _ Frames Thread) as Aux.
   apply proj1 in Frames. rewrite <- Thread in Frames. fold (top v) in Frames.
-  assert (Saved : hole_at w name v = None) by (destruct Kind as [->|[->|[->| ->]]]; reflexivity).
+  assert (Saved : hole_at w name v = None) by (destruct Kind as [[->|[->|[->| ->]]]|[-> _]]; reflexivity).
   split.
   - constructor.
     + exact (registers_kept _ _ _ _ Conv).
@@ -35,8 +36,11 @@ Proof.
     + intros origin Bounds p o Link. destruct (Frames _ _ _ Link (proj1 (Bounds _ _ Link))) as [[Next _] [Origin _]].
       split; [exact Next|]. intro Other. exact (proj1 (Origin (or_introl Other))).
     + exact Map.
-    + intros x [L _] Away Above _. apply Stack; [exact L|exact Away|].
-      destruct Kind as [->|[->|[->| ->]]]; change (stack v + 0 <= x /\ True /\ True); intuition lia.
+    + intros x [L High] Away Above _. apply Stack; [exact L|exact Away|].
+      destruct Kind as [[->|[->|[->| ->]]]|[-> [[_ Space] Room]]];
+        try solve [change (stack v + 0 <= x /\ True /\ True); intuition lia].
+      change (stack v + 0 <= x /\ True /\ ~ cc_at (tls v) x). rewrite Thread.
+      split; [lia|]. split; [exact I|]. intro Inside. apply (proj2 (Space x Inside)). unfold stack_slack. lia.
     + exact Meta.
     + intros origin Bounds p o Link. destruct (Frames _ _ _ Link (proj1 (Bounds _ _ Link))) as [Next [Origin Row]].
       split; [exact Next|]. split; [intros Ne; apply Origin; now left|exact Row].
@@ -45,8 +49,9 @@ Proof.
     apply Origin. right. rewrite Saved. discriminate.
 Qed.
 
-Lemma store_retained w md c l v t name K ro arrays arr rt : name = ensure_helper \/ name = barrier_helper ->
-  SelectRuntime.ready w md c -> honest w rt -> valid_call w name v -> call_helper rt name v = Some t -> helper_prefix c v ->
+Lemma store_retained w md c l v t name K ro arrays arr rt :
+  (name = ensure_helper \/ name = barrier_helper) \/ name = "filc_prepare_to_return_with_data" ->
+  SelectRuntime.ready w md c -> honest w rt -> checked_input w name v -> call_helper rt name v = Some t -> helper_prefix c v ->
   retained_on w md c l v K ro arrays -> borrows w c name v -> borrowed_storage w c name v t ->
   represents_memory w t (lc_mem l) -> keeps_heap w K (loans w name v) v t (lc_mem l) ro arrays K (lc_mem l) ro arr ->
   retained_on w md c l t K ro arr /\ lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
@@ -56,13 +61,13 @@ Proof.
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
     + now apply (Stable c Loan).
-    + apply (cache_unchanged _ _ _ _ v t Data). destruct Kind as [->| ->]; exact Caches.
+    + apply (cache_unchanged _ _ _ _ v t Data). destruct Kind as [[->| ->]| ->]; exact Caches.
     + exact (Protect c Loan Meta).
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
-    + eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
+    + eapply held_helper with (name:=name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
       intros lw cap Meta' Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
-  - apply Same. destruct Kind as [->| ->]; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
+  - apply Same. destruct Kind as [[->| ->]| ->]; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.
 
 (** Both allocation and pointer stores can trigger collection. We trace
@@ -114,7 +119,7 @@ Proof.
   destruct (collect_frame w md rt c curr s u ls _ which pl rc K ro arrays original Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live All) as (Kept & Roots & Now & Older).
   assert (Before : retained_on w md c l u small ro arrays) by (destruct Kept; constructor; assumption).
-  eapply (helper_line_by w md a mode ge _ _ rep c l pc u name); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line| | | |exact (history_at _ _ _ _ _ _ _ _ Heap)|exact (locks_at _ _ _ _ _ _ _ _ Heap)| |].
+  eapply (helper_line_by w md a mode ge _ _ rep c l pc u name); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line| |destruct Kind as [->|[->|[->| ->]]]; discriminate| | |exact (history_at _ _ _ _ _ _ _ _ Heap)|exact (locks_at _ _ _ _ _ _ _ _ Heap)| |].
   - destruct Kind as [->|[->|[->| ->]]]; reflexivity.
   - destruct Kind as [->|[->|[->| ->]]]; unfold reporter; simpl; intuition discriminate.
   - split; [destruct Kind as [->|[->|[->| ->]]]; change (limit (call_machine c) <= stack u <= stack (call_machine c)); lia|].
@@ -129,7 +134,7 @@ Proof.
       ltac:(unfold top_link; rewrite <- Thread,<- TLS; reflexivity) eq_refl eq_refl Either Symbol) as [Small Trace].
     exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage Prefix At (fun _ P => proj1 P) Before Roots Now
       (Trace ltac:(discriminate))). intro Conv.
-    destruct (store_intact _ _ _ _ _ Kind (eq_trans TLS Thread) Low NZ Storage Conv) as [Keep Origin].
+    destruct (store_intact _ _ _ _ _ (or_introl Kind) (eq_trans TLS Thread) Low NZ Storage Conv) as [Keep Origin].
     exact (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls small ro small ro original arrays Valid Ready Origins Fn Kept Small State Map Chain Parents
       Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) Sep Keep (or_introl Origin)
       (proj1 (proj2 (proj2 (proj2 (proj2 Storage))))) ltac:(split; auto) Now Older).
@@ -184,7 +189,8 @@ Proof.
         destruct (Preserve small m ro arrays Hist Roots Objects) as [New Stable].
         exists arrays. split; [exact Conv|]. split; [exact New|]. split; [exact Stable|]. split; [discriminate|auto]. }
     destruct Effect as (arr & Conv & New & Stable & Result & Same).
-    destruct (store_retained w md c l u t name small ro arrays arr rt Kind Ready H ValidCall Call Prefix Before Loan Storage New Stable) as [Ret Lock].
+    destruct (store_retained w md c l u t name small ro arrays arr rt (or_introl Kind) Ready H
+      ltac:(destruct Kind as [->| ->]; exact ValidCall) Call Prefix Before Loan Storage New Stable) as [Ret Lock].
     destruct (Recover Conv) as (Back & After & Suspended & Active & Slots).
     apply (Done t small arr); try assumption. exact (eq_trans Lock Free).
 Qed.

@@ -80,7 +80,7 @@ Definition growth m (K K' : oid -> Prop) (ro ro' : oid -> bool) :=
   (forall b obj, K' b -> object_region b (m_regions m) = Some obj -> r_kind obj = Stack -> K b).
 
 Theorem publication w md c l K ro arrays v t name rt :
-  SelectRuntime.ready w md c -> honest w rt -> valid_call w name v -> borrows w c name v ->
+  SelectRuntime.ready w md c -> honest w rt -> checked_input w name v -> borrows w c name v ->
   call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
   may_publish w name = true ->
   represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->

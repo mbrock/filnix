@@ -74,7 +74,7 @@ Proof.
   assert (Low : stack arg <= top arg).
   { change (stack u <= top arg). rewrite Top,Link,(proj1 (proj2 Frame)).
     pose proof (proj1 (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Framed)). unfold frame_link,at_slot. lia. }
-  destruct (borrowed_ok _ _ H _ _ _ _ Call Loan Run) as (_ & _ & _ & _ & _ & Storage & _).
+  destruct (borrowed_ok _ _ H _ poll_helper _ _ Call Loan Run) as (_ & _ & _ & _ & _ & Storage & _).
   destruct (poll_ok _ _ H K _ _ Call Run) as [Conv _].
   destruct (restore_call (rc_cx rc) _ _ origin Conv Addr ltac:(change (top arg+16 <= tls arg+16 \/ tls arg+24 <= top arg+8); lia)) as [Store _].
   eapply (resume_map w md os rt a c s l u v K ro arrays pl rc next K Valid Ready (linked_origins _ _ H) Back Fn Plan Ctx Framed State Heap Scanned);

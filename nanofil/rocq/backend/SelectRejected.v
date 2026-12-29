@@ -74,7 +74,8 @@ Proof.
         (lw-8) 8 Held Root Link Data NZ Bytes Map ltac:(lia) ltac:(lia) ltac:(lia)) as [Own|Singleton].
       * now left.
       * right. left. right. now left.
-    + left. rewrite Bytes. exact (data_tag _ _ _ _ Header).
+    + left. pose proof (data_tag _ _ _ _ Header) as Tag. rewrite bytes_set_reg in Tag.
+      rewrite Bytes,Tag. discriminate.
   - split; [unfold accessible; rewrite Map; exact Access|]. split.
     + intro h. exists (Basic (Ordinary (ILoad S64 (mkAddress RCX (-8)) RDX))). split; [reflexivity|].
       intros p z r Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-. rewrite Addr.

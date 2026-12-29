@@ -255,7 +255,7 @@ Definition helper_prefix c v := let s := call_machine c in let h := top_link s v
   exists ls, linked_prefix v (top s) (word_at v h) ls.
 
 Lemma held_helper w md c v t K m ro arrays K' m' ro' arrays' rt name :
-  ready w md c -> honest w rt -> valid_call w name v -> borrows w c name v ->
+  ready w md c -> honest w rt -> checked_input w name v -> borrows w c name v ->
   Amd64Flow.call_helper rt name v = Some t -> helper_prefix c v ->
   metadata_kept w (call_machine c) v ->
   holds (registered_frame w) w c m v K ro arrays ->
