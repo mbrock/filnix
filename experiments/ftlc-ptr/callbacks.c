@@ -5,7 +5,9 @@
 unsigned long __ftlc_collect(void);
 typedef int *(*action)(int *, int);
 
-static int *advance(int *p, int n) { return p + n; }
+__attribute__((weak)) int *missing(int *, int);
+__attribute__((weak)) int *advance(int *p, int n) { return p + n; }
+static action optional = missing;
 static int *retreat(int *p, int n) { return p - n; }
 static int *stay(int *p, int n) { return p; }
 static int *twice(int *p, int n) { return p + 2 * n; }
@@ -47,6 +49,7 @@ static int by_number(const void *a, const void *b) {
 }
 
 int main(int argc, char **argv) {
+    if (missing || optional || !advance || table[0] != advance) return 7;
     int count = 0;
     void (*update)(int *) = argc == 14 ? NULL : increment;
     update(&count);

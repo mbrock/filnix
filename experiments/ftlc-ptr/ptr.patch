@@ -427,19 +427,20 @@ diff --git a/src/front/sema_funcptr.cpp b/src/front/sema_funcptr.cpp
 index 48a27f2..cb3482d 100644
 --- a/src/front/sema_funcptr.cpp
 +++ b/src/front/sema_funcptr.cpp
-@@ -128,6 +128,18 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
+@@ -128,6 +128,19 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
          f->used_from = fn_;
      }
      i64 id = func_id(f, vt);
 +    if (parse_setup.pizlo_stack && !in_runtime()) {
 +        if (interner().name(f->name).starts_with("__pz_"))
 +            fatal(loc, "--pizlo-stack: reserved runtime function");
-+        if (f->attrs & FnAttr::Weak) fatal(loc, "--pizlo-stack: weak function pointer");
 +        Var*& token = pizlo_tokens_[id];
 +        if (!token) {
 +            token = new_global(".pizlo.fn." + std::to_string(id), long_type);
 +            token->has_init = token->ro_image = token->rare.own().code_token = true;
 +            std::memcpy(token->data().data(), &id, sizeof id);
++            if ((f->attrs & FnAttr::Weak) && !f->runtime)
++                prog_.weak_addrs.push_back({f, token});
 +        }
 +        return un(ExprKind::Cast, ptr(vt), addr_of(var_ref(token, loc)));
 +    }
@@ -719,7 +720,21 @@ index 5219d73..cde54fe 100644
  
  [[gnu::noinline]] static void mark_musttail(Function& f, Inst* c, SrcLoc at) {
      c->musttail = true;
-@@ -390,6 +386,8 @@ class Lowerer {
+@@ -382,7 +378,12 @@ class Lowerer {
+             return !f->body;
+         };
+         for (auto& [f, g] : prog.weak_addrs)
+-            if (weak_undef(f)) std::fill(g->data().begin(), g->data().end(), 0);
++            if (weak_undef(f)) {
++                // Checked code takes the token's address. Resolve both address
++                // expressions and static relocations to null, not a token of ID 0.
++                if (g->rare.get().code_token) g->weak_undef = true;
++                else std::fill(g->data().begin(), g->data().end(), 0);
++            }
+         for (auto& [g, off, f] : prog.weak_inits)
+             if (weak_undef(f)) std::fill_n(g->data().begin() + off, target_ptr_size, 0);
+         Vec<Pair<Var*, u32>> bounds = prog.section_vars.empty() ? Vec<Pair<Var*, u32>>{} : section_bounds(prog);
+@@ -390,6 +391,8 @@ class Lowerer {
          for (Var* g : prog.globals) {
              Global& gl = mod.globals.emplace_back();
              gl.name = String(interner().name(g->name));
