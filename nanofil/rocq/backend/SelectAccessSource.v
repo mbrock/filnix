@@ -76,10 +76,9 @@ Proof.
   end; try discriminate; injection E; intros; apply term_eqb_eq in Same; subst; reflexivity.
 Qed.
 
-(** Several different instructions can lead to the same machine code.
-    For instance, the compiler can replace a [[renew]] with a check.
-    We accept only blocks where we can still identify the original
-    operation. Source locations do not affect that choice. *)
+(** The compiler can replace a [[renew]] with a check. We need to
+    know whether it did so for this access, even if it changed other
+    checks in the same block. *)
 Definition original_check i :=
   match i with
   | Let _ A (CheckAhead _ _ _ _ _ | Renew _ _ _ _ | RenewHull _ _ _ _ |
@@ -104,15 +103,85 @@ Proof.
   injection Prep as -> Eq. exists locs,rest. auto.
 Qed.
 
-(** A group that emits one instruction has one selected source
-    interval. The block test therefore applies to that entire interval. *)
-Lemma original_interval pl b eb pre g post e :
-  aligned pl b eb (pre ++ g :: post) -> chosen g = [e] -> forallb original_check (b_insts b) = true ->
+(** To find a particular check, we count the source instructions that
+    precede it. A checked access and an indirect call each absorb a
+    check. A [[flight]] can also absorb the address calculation. *)
+Definition planned_count p := match p with
+  | PInst (FFused _ _ | FCall _ _ _)
+  | PAbi (_ :: _ :: ADispatch _ _ _ _ _ _ _ _ _ :: _) => 2%nat
+  | _ => 1%nat end.
+
+Definition source_count e := match e with
+  | EPlain _ p => planned_count p
+  | EFlightFused _ _ _ _ _ _ _ _ => 3%nat end.
+
+Definition preceding es := fold_right (fun e n => (source_count e + n)%nat) 0%nat es.
+Definition unlocated i := match i with Loc _ _ => false | _ => true end.
+
+Definition original_at b eb off e := forallb original_check
+  (firstn (source_count e) (skipn (preceding (firstn off (eb_insts eb))) (filter unlocated (b_insts b)))).
+
+Lemma planned_length xs p : planned xs p -> length xs = planned_count p.
+Proof.
+  intros (fi & sy & payload & reads & F & L).
+  assert (Count : length xs = match fi with FFused _ _ | FCall _ _ _ => 2%nat | _ => 1%nat end).
+  { destruct F as [single pr i rest fi take E]. unfold fused_step in E.
+    match type of E with (match ?found with _ => _ end) = _ => destruct found as [[[q offset] ptr]|] end.
+    - destruct (_ && _) in E; [|discriminate]. destruct (proven_access _ _ _ _) in E; [|discriminate].
+      injection E as <- <-. reflexivity.
+    - unfold fused_inst in E. repeat match type of E with
+      | (if not_emitted ?v then _ else _) = _ => destruct (not_emitted v)
+      | (match proven_access ?s ?j ?q ?p with _ => _ end) = _ => destruct (proven_access s j q p)
+      | (match ?v with _ => _ end) = _ => destruct v
+      end; try discriminate; injection E as <- <-; reflexivity. }
+  rewrite Count. unfold Abi.lower_inst in L. repeat match type of L with
+  | (match ?v with _ => _ end) = _ => destruct v
+  end; try discriminate; injection L as <-; try reflexivity.
+  all: match goal with |- context [Abi.small_copy ?s ?f ?r ?args] => destruct (Abi.small_copy s f r args); reflexivity end.
+Qed.
+
+Lemma selected_length xs e : selected_chunk xs e -> length xs = source_count e.
+Proof.
+  intro Pick. destruct Pick as [ys i p Plan|ys zs reads i p q e P Q Step]; [now apply planned_length|].
+  rewrite length_app,(planned_length _ _ P),(planned_length _ _ Q).
+  unfold try_fuse_flight in Step. repeat match type of Step with
+  | (match ?v with _ => _ end) = _ => destruct v
+  end; try discriminate; injection Step as <-; reflexivity.
+Qed.
+
+(** Preparation discards source locations but replaces each rewritten
+    check with exactly one instruction. We can therefore count in the
+    prepared block and inspect the corresponding original instructions. *)
+Lemma source_length xs : length (filter unlocated xs) = length (prepared_insts xs).
+Proof.
+  unfold prepared_insts. induction xs as [|i xs IH]; [reflexivity|].
+  destruct i; cbn [filter unlocated flat_map app length]; now rewrite IH.
+Qed.
+
+Lemma preceding_length gs : Forall interval gs ->
+  preceding (flat_map chosen gs) = length (filter unlocated (flat_map source gs)).
+Proof.
+  intros Groups. induction Groups as [|g gs I Groups IH]; [reflexivity|].
+  cbn [flat_map]. rewrite filter_app,length_app,source_length,<- IH. unfold interval in I.
+  induction I as [|xs e rest es Chunk Tail Step]; [reflexivity|].
+  unfold preceding in *. cbn [app fold_right]. now rewrite length_app,(selected_length _ _ Chunk),Step,Nat.add_assoc.
+Qed.
+
+Lemma original_interval pl b eb pre g post e off :
+  aligned pl b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
+  chosen g = [e] -> original_at b eb off e = true ->
   selected_chunk (prepared_insts (source g)) e /\ forallb original_check (source g) = true.
 Proof.
-  intros (_ & _ & Body & _ & _ & _ & Groups) One All. split.
-  - apply Forall_app in Groups as [_ Groups]. apply Forall_cons_iff in Groups as [Pick _].
-    unfold interval in Pick. rewrite One in Pick. inversion Pick as [|xs y rest ys Chunk Tail Eq]; subst.
-    inversion Tail; subst. now rewrite app_nil_r in *.
-  - rewrite Body, flat_map_app in All. cbn [flat_map] in All. rewrite !forallb_app, !andb_true_iff in All. tauto.
+  intros (_ & _ & Body & _ & _ & _ & Groups) Prefix One All.
+  apply Forall_app in Groups as [Earlier Groups]. apply Forall_cons_iff in Groups as [Pick _].
+  assert (Chunk : selected_chunk (prepared_insts (source g)) e).
+  { unfold interval in Pick. rewrite One in Pick. inversion Pick as [|xs y rest ys C Tail Eq]; subst.
+    inversion Tail; subst. now rewrite app_nil_r in *. }
+  split; [exact Chunk|]. unfold original_at in All.
+  rewrite <- Prefix,(preceding_length _ Earlier),Body,flat_map_app,<- app_assoc,filter_app,skipn_app,
+    skipn_all,Nat.sub_diag in All. cbn [skipn app flat_map] in All.
+  rewrite <- app_assoc,filter_app,<- (selected_length _ _ Chunk),<- source_length,firstn_app,firstn_all,Nat.sub_diag in All.
+  cbn [firstn] in All. rewrite app_nil_r in All.
+  revert All. generalize (source g). intros xs. induction xs as [|i xs IH]; [reflexivity|].
+  destruct i; cbn [filter unlocated forallb]; try (rewrite !andb_true_iff; tauto); auto.
 Qed.

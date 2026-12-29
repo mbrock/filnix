@@ -41,9 +41,9 @@ Definition load_item x e := match e with
   | _ => false end.
 
 Definition access_family (test : plan_item -> einst -> bool) x := match action x with
-  | Instruction ord _ _ e => test x e &&
+  | Instruction ord eb off e => test x e &&
     match nth_error (fn_blocks (fn x)) ord with
-    | Some b => forallb original_check (b_insts b) && forallb no_local (emitted x)
+    | Some b => original_at b eb off e && forallb no_local (emitted x)
     | None => false end
   | _ => false end.
 
@@ -75,7 +75,7 @@ Qed.
 
 Lemma access_site test os md x : access_family test x = true -> exists ord eb off e,
   action x = Instruction ord eb off e /\ test x e = true /\ resumes os md x = [] /\
-  forall b, nth_error (fn_blocks (fn x)) ord = Some b -> forallb original_check (b_insts b) = true.
+  forall b, nth_error (fn_blocks (fn x)) ord = Some b -> original_at b eb off e = true.
 Proof.
   unfold access_family. destruct (action x); try discriminate. rewrite andb_true_iff. intros [Test Block].
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Block as [All No].

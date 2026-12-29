@@ -48,7 +48,7 @@ Proof.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
-    destruct (original_interval _ _ _ _ _ _ _ Aligned Pick (Original _ B)) as [Chunk All].
+    destruct (original_interval _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & Src & Size).
     destruct (access_interval _ _ _ _ _ _ _ _ _ All Src) as (lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail).
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
