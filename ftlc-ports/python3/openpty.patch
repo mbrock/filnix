@@ -1,0 +1,33 @@
+FTLC lacks openpty, grantpt and ptsname. Linux devpts sets the slave's
+permissions and TIOCGPTPEER opens it without a pathname lookup.
+
+--- a/Modules/posixmodule.c
++++ b/Modules/posixmodule.c
+@@ -8915,10 +8915,10 @@
+ /*[clinic end generated code: output=98841ce5ec9cef3c input=f3d99fd99e762907]*/
+ {
+     int master_fd = -1, slave_fd = -1;
+-#ifndef HAVE_OPENPTY
++#if !defined(HAVE_OPENPTY) && !defined(__linux__)
+     char * slave_name;
+ #endif
+-#if defined(HAVE_DEV_PTMX) && !defined(HAVE_OPENPTY) && !defined(HAVE__GETPTY)
++#if defined(HAVE_DEV_PTMX) && !defined(HAVE_OPENPTY) && !defined(HAVE__GETPTY) && !defined(__linux__)
+     PyOS_sighandler_t sig_saved;
+ #if defined(__sun) && defined(__SVR4)
+     extern char *ptsname(int fildes);
+@@ -8948,3 +8948,14 @@
++#elif defined(__linux__)
++    int unlocked = 0;
++    master_fd = _Py_open(DEV_PTY_FILE, O_RDWR | O_NOCTTY);
++    if (master_fd < 0)
++        goto error;
++    if (ioctl(master_fd, _IOW('T', 0x31, int), &unlocked) < 0)  // TIOCSPTLCK
++        goto posix_error;
++    slave_fd = ioctl(master_fd, _IO('T', 0x41), O_RDWR | O_NOCTTY | O_CLOEXEC);  // TIOCGPTPEER
++    if (slave_fd < 0)
++        goto posix_error;
++
+ #else
+     master_fd = open(DEV_PTY_FILE, O_RDWR | O_NOCTTY); /* open master */
+     if (master_fd < 0)

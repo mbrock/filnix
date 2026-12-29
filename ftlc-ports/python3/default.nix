@@ -5,16 +5,19 @@ with ports;
     withMinimalDeps = true;
     allowedReferenceNames = [ ];
   })
+  (patch ./openpty.patch)
   (use {
     # Link only libraries available as FTLC archives.
     buildInputs = with final; [
       bzip2
+      ncurses
+      readline
       sqlite
       xz
       zlib
       zstd
     ];
-    nativeBuildInputs = [ ];
+    nativeBuildInputs = [ final.buildPackages.pkg-config ];
     propagatedBuildInputs = [ ];
     configureFlags = [ ];
     separateDebugInfo = false;
@@ -38,7 +41,7 @@ with ports;
     '';
     preConfigure = "";
     # FTLC's static binaries run on the build machine, so configure can
-    # probe its libc directly and Python can freeze its own modules.
+    # probe its libc directly.
     configurePhase = ''
       # Use the scalar BLAKE2 implementation. FTLC reports conflicting
       # block state types when linking the SIMD translation units.
@@ -48,9 +51,12 @@ with ports;
       # declarations against SQLite's definitions at link time.
       export ac_cv_lib_sqlite3_sqlite3_column_double=yes
       export ac_cv_lib_sqlite3_sqlite3_value_double=yes
+      # The initscr probe also declares a char return instead of WINDOW *.
+      # pkg-config already supplies the ncursesw linker flags.
+      export ac_cv_search_initscr='none required'
       ./configure --prefix="$out" --disable-shared --without-static-libpython \
         --without-ensurepip --disable-test-modules MODULE_BUILDTYPE=static \
-        ac_cv_func_dlopen=no ac_cv_file__dev_ptmx=no \
+        ac_cv_func_dlopen=no ac_cv_file__dev_ptmx=yes \
         ac_cv_func_clock_nanosleep=no ac_cv_lib_rt_clock_nanosleep=no \
         ac_cv_func_ttyname_r=no ac_cv_func_posix_spawn=no ac_cv_func_posix_spawnp=no \
         ac_cv_header_sys_xattr_h=no ac_cv_header_libintl_h=no ac_cv_header_langinfo_h=no \
@@ -62,6 +68,14 @@ with ports;
         CFLAGS='-O2 -DPy_STRERROR_R_GNU'
     '';
     makeFlags = [
+      # Use CPython's cross-build freezer. Linking the two bootstrap tools
+      # recompiles the interpreter twice and can deadlock in FTLC's allocator.
+      "PYTHON_FOR_FREEZE=${final.buildPackages.python3}/bin/python3"
+      "FREEZE_MODULE_DEPS=Programs/_freeze_module.py"
+      "FREEZE_MODULE_BOOTSTRAP=$(FREEZE_MODULE)"
+      "FREEZE_MODULE_BOOTSTRAP_DEPS=$(FREEZE_MODULE_DEPS)"
+      # The install target otherwise links a fourth copy for embedding tests.
+      "--old-file=Programs/_testembed"
       "LINKFORSHARED="
       "OPT=-DNDEBUG"
       "COMPILEALL_OPTS=-j1"
@@ -71,7 +85,10 @@ with ports;
       ln -s python3 $out/bin/python
       $out/bin/python3 -I - <<'PY'
       import asyncio, bz2, lzma, sqlite3, subprocess, sys, zlib
+      import curses.panel, readline
       from compression import zstd
+      readline.add_history("first")
+      assert readline.get_history_item(1) == "first"
       assert subprocess.call([sys.executable, "-c", "raise SystemExit(7)"]) == 7
       db = sqlite3.connect(":memory:")
       db.create_function("twice", 1, lambda x: x * 2)
