@@ -1,0 +1,161 @@
+(** A library can publish a zero signature instead of a fast entry.
+    The caller then passes the arguments and receives the result in
+    its thread buffer. This rule excludes calls whose two nonzero
+    signatures disagree. It also excludes floating arguments on the
+    generic route. A fast call can still pass floating arguments. *)
+From Stdlib Require Import List String Bool ZArith Relations.
+From Nanofil Require Import Term Syntax Values Memory Runtime Semantics ExternalMachine.
+From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditInterface Gimso
+  SelectTerms SelectRep SelectRuntime SelectContext SelectFramedSafety SelectIndirectLink SelectImport.
+From Backend Require Abi EmitInst LinkedIR SelectFree SelectPacket SelectImportPacket SelectVariadicDepth SelectInv SelectRetained SelectFramed.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Definition generic_capable d args :=
+  match Abi.call_symbol_signature d args, Abi.result_ret d with
+  | Some (SigNumber sig), (RVoid | RClass (W | L | P)) =>
+    (0 <? sig) && (sig <? size_modulus S64) && Nat.leb (List.length args) 32 &&
+    (8 * Z.of_nat (List.length args) <=? EmitInst.inline_bytes) &&
+    forallb (fun arg => match arg with Arg (W | L | P) _ => true | _ => false end) args
+  | _,_ => false end.
+
+Definition prefix_ok f args := let n := List.length (fn_params f) in
+  (n <= List.length args)%nat /\
+  map fst (fn_params f) = firstn n (map SelectPacket.arg_class args).
+
+(** The old single-file test requires a fast address for every direct
+    import. It also requires a nonvariadic definition and a plan for
+    that definition. A library can instead supply just a signature
+    word of zero and the address of its generic entry.
+
+    Each call must use the same kind of entry as its table row. For a
+    library, the linker describes the fixed parameters and result.
+    This check cannot compare that description with the real callee.
+    Another file can also define a generic-only function. We assume
+    its answer here until the cross-file proof covers that case. *)
+Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imports) :=
+  (forall n b, table n = Some b -> let g := callee b in
+    outside_name md n /\ find_fn ge n = None /\ external_target ge n = true /\
+    is_free_name n = false /\ fn_name g = n /\
+    reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail" /\
+    match fast_object w n with
+    | Some (sig,dest) => find_fn (environment b) n = Some (Semantics.Defined g) /\ variadic_func g = false /\
+        symbol_name b = impl_symbol sig (name_text n) /\ SelectImport.entry_for a dest (symbol_name b)
+    | None => exists base dest, function_lower w n = Some base /\ generic_header w base dest /\
+        entry_for a dest (symbol_name b)
+    end) /\
+  forall n f block d args, outside_name md n -> In (IFunc f) md -> In block (fn_blocks f) ->
+    In (Call d (Global n) args) (b_insts block) -> exists b sig,
+    let g := callee b in let dst := ge_module (environment b) in
+    table n = Some b /\ Abi.call_signature d args = Some sig /\ fn_ret g = Abi.result_ret d /\
+    match fast_object w n with
+    | Some (tag,_) => sig = tag /\ map fst (fn_params g) = map SelectPacket.arg_class args /\
+        In (IFunc g) dst /\ exists spec, function_interface (Abi.module_symbols dst) g = Some spec /\
+        symbol spec = symbol_name b /\ 2 * SelectImportPacket.import_pop args +
+        SelectImportPacket.import_alloc args + 24 + Amd64AuditWorld.stack_depth (bounds spec) <= stack_slack
+    | None => prefix_ok g args /\ generic_capable d args = true
+    end.
+
+Lemma fast_table w md {rt code} (a : addresses rt code) ge table :
+  SelectImport.linked_imports w md a ge table -> linked_imports w md a ge table.
+Proof.
+  intros [Rows Calls]. split.
+  - intros n b Row. destruct (Rows n b Row) as
+      (Outside & Find & External & Free & Name & Found & Fixed & Report & Check & tag & dest & Fast & Symbol & Entry).
+    rewrite Fast. repeat (split; [assumption|]). exact Entry.
+  - intros n f block d args Outside Member Block Site.
+    destruct (Calls n f block d args Outside Member Block Site) as (b & sig & dest & Row & Sig & Fast & Ret & Params & Rest).
+    exists b,sig. rewrite Fast. exact (conj Row (conj Sig (conj Ret (conj eq_refl (conj Params Rest))))).
+Qed.
+
+Definition target u := word_at u (get_reg S64 RSI u + function_object_generic_entry).
+Section Caller.
+Context (w : world) (md : Syntax.module) {rt code} (a : addresses rt code) (ge : genv) (table : imports).
+Definition generic_ask origin site b xs m p u F thread D :=
+  let n := site_name site in let args := site_args site in let base := get_reg S64 RSI u in
+  let k := address_of a (S p) in let child := SelectImport.invoke b xs m u k in
+  table n = Some b /\ fast_object w n = None /\
+  (exists f block, In (IFunc f) md /\ In block (fn_blocks f) /\
+    In (Call (site_result site) (Global n) args) (b_insts block)) /\
+  function_lower w n = Some base /\ represents_memory w u m /\
+  accessible S64 (base + function_object_generic_entry) u = true /\ line_at a (target u) = None /\
+  nth_error code p = Some generic_line /\
+  nth_error code (S p) = Some (ins "test" "b" [imm 1;reg "al"]) /\
+  limit u <= stack (call_machine child) - 24 + SelectVariadicDepth.promotion_depth args /\
+  continuation F = k /\ (S p < List.length code)%nat /\ valid_context w F child /\
+  generic_provenance w md origin F child args /\ entered_generic F w child args /\
+  registered_generic w thread child F D.
+
+(** A library call finishes in one step of the caller's machine. Its
+    answer must account for the very same words and memory that the
+    caller's IR receives. The thunk tests only the exception bit and
+    ignores the high half of a 32-bit result. This contract excludes
+    returns with the exception bit set. *)
+Definition library_delivery F W c k v site o t := exists K ro arrays,
+  k = continuation F /\ SelectFramed.restored c k v /\ SelectInv.callers_linked W (outer F) (call_machine c) v /\
+  Z.land (get_reg S8 RAX v) 1 = 0 /\ (exists body, buffer_payload W K t ro c v (site_result site) body o) /\
+  retained W (outer F) t v K ro arrays /\ lock_state W (bytes v) (tls (outer F)) = released /\
+  (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
+  returned_slots W F c v K t /\ SelectRetained.holds (registered_frame W) W c t v K ro arrays.
+
+Definition library_answer E site b xs m p u F D :=
+  let k := address_of a (S p) in let child := SelectImport.invoke b xs m u k in let logical := symbol_name b in
+  match call_helper rt logical u with
+  | Some v => exists o t, library_delivery F (rebind w D) child k v site o t /\
+      LinkedIR.accepted E ge site xs m o t
+  | None => exists why, helper_stop rt logical u = Some why /\ SelectFile.runtime_exception (RuntimeStop logical why) u
+  end.
+
+Definition library_imports E origin :=
+  forall site b xs m p u F thread D,
+    generic_ask origin site b xs m p u F thread D -> library_answer E site b xs m p u F D.
+End Caller.
+
+Lemma fast_library E w md {rt code} (a : addresses rt code) ge table origin :
+  SelectImport.linked_imports w md a ge table -> library_imports w md a ge table E origin.
+Proof.
+  intros [Rows _] site b xs m p u F thread D (Row & No & _).
+  destruct (Rows _ _ Row) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & tag & dest & Fast & _). congruence.
+Qed.
+
+(** The same file may call one library through a fast entry and
+    another through a generic entry. The object chooses the route
+    for each name before either promise applies. *)
+Definition links E w table rt code (a : addresses rt code) md ge :=
+  linked_imports w md a ge table /\
+  (honest_imports E w rt a ge table md /\ forall origin, library_imports w md a ge table E origin) /\
+  (dynamic_links w md a ge /\ accounts E w md a ge) /\
+  SelectFree.free_links w a md ge /\ variadic_links w md a.
+
+Definition open_links E w table rt code (a : addresses rt code) md ge origin :=
+  linked_imports w md a ge table /\
+  (open_imports E w rt a ge table md origin /\ library_imports w md a ge table E origin) /\
+  (dynamic_links w md a ge /\ accounts E w md a ge) /\
+  SelectFree.free_links w a md ge /\ variadic_links w md a.
+
+Lemma fast_links E w table rt code (a : addresses rt code) md ge :
+  SelectImport.links E w table rt code a md ge -> links E w table rt code a md ge.
+Proof.
+  intros (Rows & Calls & Rest). split; [now apply fast_table|]. split; [|exact Rest].
+  split; [exact Calls|intro; now apply fast_library].
+Qed.
+
+Lemma open_closed E w table rt code (a : addresses rt code) md ge origin :
+  links E w table rt code a md ge -> open_links E w table rt code a md ge origin.
+Proof.
+  intros (Rows & [Calls Lib] & Rest). split; [exact Rows|]. split; [|exact Rest]. split; [|apply Lib].
+  intros site b xs m pc u F thread D Offer. cbn zeta. intro Registered.
+  specialize (Calls origin site b xs m pc u F thread D Offer Registered).
+  destruct (call_helper rt (symbol_name b) u) as [v|]; [|exact Calls].
+  destruct Calls as (o & t & (fr & fuel & ir & K & ro & arr & Start & Neg & Run & Post) & Accept).
+  exists o,t. split; [|exact Accept]. exists fr,fuel,ir,K,ro,arr.
+  split; [exact Start|]. split; [exact Neg|]. split; [|exact Post].
+  clear -Run. unfold ir_runs,OpenIR.open_reachable. induction Run; eauto using rt_step, rt_trans, rt_refl, OpenIR.open_core.
+Qed.
+
+Lemma no_imports E w rt code (a : addresses rt code) md ge :
+  (forall n, ~ outside_name md n) /\ needs_dynamic md = false /\ ~ SelectFree.required md /\
+  (forall n g, ~ variadic_site md n g) -> links E w (fun _ => None) rt code a md ge.
+Proof. intro Closed. apply fast_links. now apply SelectImport.no_imports. Qed.

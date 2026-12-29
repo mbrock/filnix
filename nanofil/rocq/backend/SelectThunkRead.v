@@ -24,13 +24,13 @@ Let s := call_machine c.
 (** The adapter always reports one data word for a scalar or pointer.
     The conditional jump therefore skips the entire failure path. *)
 Lemma checked_size pc v out retok dst :
-  get_reg S64 RAX v = 0 -> get_reg S64 RDX v = 8 -> label_pc code retok = Some dst ->
+  Z.land (get_reg S8 RAX v) 1 = 0 -> get_reg S64 RDX v = 8 -> label_pc code retok = Some dst ->
   fragment result a c ge lo
     (fun t next u => t = Some (Named retok) /\ next = l /\
       exists h g, u = set_flags g (binary_flags BCmp S64 8 8) (tested h v))
     ([ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym out]] ++ rets_check 8 retok) pc l v.
 Proof.
-  intros Clear Size Label. apply result_test; [now apply clear_bit|]. intro h.
+  intros Clear Size Label. apply result_test; [exact Clear|]. intro h.
   eapply branch_test with (dst:=dst) (cc:=CondAE) (effect:=binary_flags BCmp S64 (get_reg S64 RDX (tested h v)) 8);
     [exact Label| |reflexivity|reflexivity|reflexivity|].
   - exists (Basic (Ordinary (IBinary BCmp S64 (SImm 8) RDX))). split; [reflexivity|].
@@ -88,7 +88,7 @@ Lemma checked_words pc v out retok dst (pair : bool) x low :
   unique_labels code = true -> placed_at code pc (prefix ++ tail) ->
   (forall j, pc <= j < pc + List.length (prefix ++ tail) -> cut j = false) ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> label_pc code out = Some dst ->
-  get_reg S64 RAX v = 0%Z -> get_reg S64 RDX v = 8%Z ->
+  Z.land (get_reg S8 RAX v) 1 = 0%Z -> get_reg S64 RDX v = 8%Z ->
   read_at S64 (bytes v) (tls s + offset false 0)%Z = x ->
   read_at S64 (bytes v) (tls s + offset true 0)%Z = low ->
   (forall h g k, run (cut dst) l dst (cleared k (words pair x low
@@ -129,7 +129,7 @@ Theorem thunk_result pc v out retok exc dst caller d res srcs x low :
   channel_offsets (ar_copies res) = Some srcs -> unique_labels code = true ->
   placed_at code pc lines -> (forall j, pc <= j < pc + List.length lines -> cut j = false) ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> label_pc code out = Some dst ->
-  get_reg S64 RAX v = 0%Z -> get_reg S64 RDX v = 8%Z ->
+  Z.land (get_reg S8 RAX v) 1 = 0%Z -> get_reg S64 RDX v = 8%Z ->
   read_at S64 (bytes v) (tls s + offset false 0)%Z = x ->
   read_at S64 (bytes v) (tls s + offset true 0)%Z = low ->
   (forall t, bytes t = bytes v -> mapped t = mapped v -> get_reg S64 RBP t = get_reg S64 RBP v ->
@@ -151,7 +151,7 @@ Proof.
     assert (Run : fragment result a c ge lo
       (fun t next u => t = Some (Named out) /\ next = l /\ exists h k, u = cleared k (tested h v))
       ([ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym out]] ++ finish out) pc l v).
-    { apply result_test; [now apply clear_bit|]. intro h. apply success_flag. intro k.
+    { apply result_test; [exact Clear|]. intro h. apply success_flag. intro k.
       eapply jump_line; [now exists dst|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|now exists h,k]. }
     rewrite Inside by (cbn; lia).
     refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _

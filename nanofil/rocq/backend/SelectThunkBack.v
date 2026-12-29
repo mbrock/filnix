@@ -141,7 +141,7 @@ Proof.
     + destruct d as [[n|]|n]; exact Value. }
   - unfold backed. rewrite ZMap. exact Map.
   - unfold z,restored,pop. rewrite get_set_reg_other,get_set_reg_same by easy. rewrite wrap_small by apply get_reg_range. exact (eq_trans Thread TLS).
-  - change (get_reg S64 RAX (released drop g v) = 0). now rewrite released_reg by easy.
+  - apply clear_bit. change (get_reg S64 RAX (released drop g v) = 0). now rewrite released_reg by easy.
   - reflexivity.
 Qed.
 End Back.

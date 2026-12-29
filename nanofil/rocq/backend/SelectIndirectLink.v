@@ -35,8 +35,8 @@ Definition entered_generic F w c args :=
     for a void return. The caller reads them in its own result class.
     The adapter copies a single through EDX, so the high half of
     the word is zero. It copies a double through RDX. *)
-Definition buffer_result w K m ro c v r body o :=
-  get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = 8 /\ exists x lw cap,
+Definition buffer_payload w K m ro c v r body o :=
+  get_reg S64 RDX v = 8 /\ exists x lw cap,
   SelectGenericSend.cell_at (call_machine c) v 0 x lw /\ home_lower w K m ro v lw cap /\
   (match fn_ret (call_function c),body with
    | RVoid,RetVoid => x = 0 /\ lw = 0 /\ cap = CNone
@@ -45,6 +45,11 @@ Definition buffer_result w K m ro c v r body o :=
    | RClass Single,Ret (WInt z) | RClass Double,Ret (WInt z) => x = z /\ lw = 0 /\ cap = CNone
    | _,_ => False end) /\
   match r with CVoid => o = RetVoid | CResult _ k => o = Ret (SelectAdapterStep.receive k x cap) | _ => False end.
+
+(** Our adapter clears the whole register. A library need only clear
+    the exception bit that the thunk tests before reading the result. *)
+Definition buffer_result w K m ro c v r body o :=
+  get_reg S64 RAX v = 0 /\ buffer_payload w K m ro c v r body o.
 
 Definition delivered_generic F w ge c pc v site o m := exists ys conv fr fuel ir body K ro arrays,
   indirect_call_conv (call_function c) (site_result site) (site_args site) (call_arguments c) = Some (Converted ys conv) /\
