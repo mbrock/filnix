@@ -1,0 +1,430 @@
+(** A call into another listing pushes a real return address. A return
+    follows the word on the machine stack, even when it names the wrong
+    file. Only the proof checks whether the caller got its own address
+    back. No stack of expected destinations guides the processor.
+
+    Two files can share a hidden weak thunk for a library function.
+    Each caller follows its own listing at the addresses of the copy
+    the linker kept. If the getter itself lies in the image, its
+    return address cannot tell us which caller's listing to resume.
+    We exclude that case even within one link unit. We also require
+    identical bodies. A weak declaration can add a null test that
+    the other caller's thunk lacks. *)
+
+From Stdlib Require Import List String ZArith.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
+  SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossProtect
+  SelectCrossEdge SelectCrossLinks Amd64AuditRegisters Amd64AuditTransfer
+  SelectFunctionGet.
+From Backend Require LinkedIR LinkedRows SelectFree SelectCrossMap SelectPacket SelectImportPacket Plan Abi EmitThunk.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Section Image.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+
+(** The machine reports transfers across file boundaries. The log is
+    an observation only. A step never reads it or consults an IR frame. *)
+Inductive event :=
+| into (i : id) (p : nat) (u : machine) (j : id) (q : nat)
+| back (j : id) (i : id) (q : nat) (v : machine).
+
+Inductive action :=
+| next (i : id) (p : nat) (change : option event)
+| done (why : file_exit).
+
+(** An executable and each shared object form separate link units.
+    Within one unit a strong alias for the same name wins over
+    the caller's hidden weak thunk. The implementation label follows
+    the alias's right hand side, even though the alias has no label
+    line of its own. The caller checks signature agreement separately
+    in the ABI contract [direct_ask]. *)
+Variable unit_of : id -> nat.
+Variable relocate : id -> string -> option Z.
+
+Definition weak_entry i name p := let A := code (files i) in
+  In (Dir (DWeak (LSym name))) A /\ In (Dir (DHidden (LSym name))) A /\ label_pc A name = Some p.
+
+Definition overrides i name j q := let B := code (files j) in
+  i <> j /\ unit_of i = unit_of j /\ (exists p, weak_entry i name p) /\
+  In (Dir (DGlobl (LSym name))) B /\ exists target,
+    In (Dir (DSet (LSym name) (ELit (LSym target)))) B /\ label_pc B target = Some q.
+
+(** A thunk starts at the instruction after its entry label and ends
+    with [ret]. We check the surrounding directives too, but they do
+    not share addresses with the other file. *)
+Definition weak_body i name p body := exists t pre post n,
+  let ls := EmitThunk.thunk_lines t in
+  name = entry_symbol (Plan.th_sig t) (name_text (Plan.th_name t)) /\
+  In (Dir (DHidden (LSym name))) ls /\ In (Dir (DWeak (LSym name))) ls /\
+  code (files i) = (pre ++ ls ++ post)%list /\ label_pc ls name = Some n /\
+  p = (List.length pre + n)%nat /\ label_pc (code (files i)) name = Some p /\
+  skipn n ls = (body ++ [Dir (DSize (LSym name))])%list.
+
+(** Branches name local labels. The getter and failure routines use
+    the linkage table. Both views must resolve each operand to the
+    same address and give each helper the same behavior. *)
+Definition same_operand i j o :=
+  match o with
+  | OSym (ELit (LSym s)) => exists p q,
+      label_pc (code (files i)) s = Some p /\ label_pc (code (files j)) s = Some q /\
+      address_of (addr (files i)) p = address_of (addr (files j)) q
+  | OPlt (LSym s) | OGotpcrel (LSym s) => exists x,
+      relocate i s = Some x /\ relocate j s = Some x /\ locate x = None /\
+      symbol_address (rt (files i)) s = Some x /\ symbol_address (rt (files j)) s = Some x /\
+      (forall u, call_helper (rt (files i)) s u = call_helper (rt (files j)) s u) /\
+      (forall u, helper_stop (rt (files i)) s u = helper_stop (rt (files j)) s u)
+  | OReg _ | OImm (ELit (LInt _)) | OMem (LInt _) _ | OInd (OMem (LInt _) _) => True
+  | _ => False
+  end.
+
+(** We keep the explicit check on calls to the linkage table even
+    though [weak_body] already fixes their spelling. It lets the
+    proof rule out a bare symbol without unfolding the emitter. *)
+Definition folded i p j q := exists name a b body d,
+  i <> j /\ unit_of i = unit_of j /\ (forall k r, ~ overrides i name k r) /\
+  weak_body i name a body /\ weak_body j name b body /\
+  p = (a+d)%nat /\ q = (b+d)%nat /\ (d < List.length body)%nat /\
+  (forall k, (k < List.length body)%nat ->
+    let x := address_of (addr (files i)) (a+k)%nat in
+    x = address_of (addr (files j)) (b+k)%nat /\ locate x = Some (j,(b+k)%nat)) /\
+  (forall l s, In l body -> helper_form l = ins0 "call" [plt s] -> l = ins0 "call" [plt s]) /\
+  forall op suf args, In (Ins op suf args) body -> Forall (same_operand i j) args.
+
+(** Two callers can use the same function address without sharing a
+    line. [EmitObject.linkage_alias] gives the export a name for its
+    implementation. A relocation in another file uses that address
+    without adding the implementation to that file's listing. The
+    inverse law [resolve] counts only lines in the listing.
+
+    The linker supplies the addresses. The emitter alone cannot rule
+    out overlaps between files. We allow two views of a line only
+    when the linker folds a weak thunk. Both views must agree on the
+    whole body, including branch targets and successors of calls.
+    This excludes linkers that also merge ordinary function bodies. *)
+Definition placed :=
+  (forall x j q, locate x = Some (j,q) -> line_at (addr (files j)) x = Some q) /\
+  forall x i p, line_at (addr (files i)) x = Some p ->
+    locate x = Some (i,p) \/ exists j q, locate x = Some (j,q) /\ folded i p j q.
+
+Definition lookup i x := match line_at (addr (files i)) x with
+  | Some p => Some (i,p)
+  | None => locate x
+  end.
+
+(** A return across files needs a unique continuation. A strong alias
+    also needs a unique implementation address, since the caller may
+    have its own view of a library thunk. *)
+Definition unique_line i p := let x := address_of (addr (files i)) p in
+  locate x = Some (i,p) /\ forall j, i <> j -> line_at (addr (files j)) x = None.
+
+(** A strong definition wins within a link unit. Otherwise the linker
+    chooses one copy of each hidden weak thunk. Every file that names
+    it must place its entry at the address of that copy. *)
+Definition image_linked :=
+  (forall i name,
+    (exists j q, overrides i name j q /\ unique_line j q /\
+       relocate i name = Some (address_of (addr (files j)) q) /\
+       forall k r, overrides i name k r -> k = j /\ r = q) \/
+    ((forall j q, ~ overrides i name j q) /\ relocate i name = symbol_address (rt (files i)) name)) /\
+  forall i j name p q, unit_of i = unit_of j -> weak_entry i name p -> weak_entry j name q ->
+    (forall k r, ~ overrides i name k r) -> (forall k r, ~ overrides j name k r) ->
+    address_of (addr (files i)) p = address_of (addr (files j)) q.
+
+(** The library implements [free]. Neither its getter nor the entry
+    that the function object supplies can run in a compiled file.
+    The call must still enter the thunk before reaching the library. *)
+Definition external_free := forall i, let A := files i in SelectFree.required (program A) ->
+  (exists x, symbol_address (rt A) (getter_symbol "free") = Some x /\ locate x = None) /\
+  (exists y, symbol_address (rt A) SelectFree.implementation = Some y /\ locate y = None) /\
+  forall j q, ~ overrides i (entry_symbol (Plan.SigNumber 1065) "free") j q.
+
+(** A direct call follows the relocation even when its own file has
+    a label with that name. An indirect call reads the address from
+    memory instead. Neither decision consults the IR.
+
+    A call to a label on the last line would land outside the file.
+    The compiler always ends the listing with a GNU stack directive,
+    so every label has a line after it. The compilation clause of
+    [good] guarantees this layout through [EmitModule.end_piece].
+    The address laws [linked] and [resolve] put that next line in
+    the local file before relocation. A caller keeps its own view
+    when the linker folds two copies of a library thunk. *)
+Definition destination i l u :=
+  match file_decode (code (files i)) l with
+  | Some (Extra (Indirect a)) =>
+      let x := effective_address a u in
+      if accessible S64 x u then lookup i (word_at u x) else None
+  | _ => match helper_form l with
+         | Ins "call" None [OPlt (LSym name)] =>
+             match relocate i name with Some x => lookup i x | None => None end
+         | _ => None
+         end
+  end.
+
+Definition foreign i l u :=
+  match destination i l u with
+  | Some (j,q) => if Fin.eq_dec i j then None else Some (j,q)
+  | _ => None
+  end.
+
+(** The caller binds the getter by symbol, not through [external_at].
+    The function object itself points at a different entry. *)
+Definition getter_route i j q n := let name := getter_symbol (name_text n) in
+  i <> j /\ label_pc (code (files j)) name = Some q /\
+  exists x, symbol_address (rt (files i)) name = Some x /\ locate x = Some (j,q).
+
+Definition step i p h l u : option (action * machine) :=
+  let A := files i in
+  match foreign i l u with
+  | Some (j,q) =>
+      match enter_local (addr A) p q u with
+      | Some (Go _,v) => Some (next j q (Some (into i p u j q)),v)
+      | _ => None
+      end
+  | None =>
+      match file_step (addr A) h p l u with
+      | Some (Go q,v) => Some (next i q None,v)
+      | Some (Halt (Procedure (Returned x)),v) =>
+          match locate x with
+          | Some (j,q) => Some (next j q (Some (back i j q v)),v)
+          | None => Some (done (Procedure (Returned x)),v)
+          end
+      | Some (Halt why,v) => Some (done why,v)
+      | None => None
+      end
+  end.
+
+(** A step within a file adds no event. A call or return that crosses
+    files records the source and destination the processor used. *)
+Lemma event_of i p h l u j q change v : step i p h l u = Some (next j q change,v) ->
+  (j = i /\ change = None) \/ change = Some (into i p u j q) \/ change = Some (back i j q v).
+Proof.
+  unfold step. destruct (foreign i l u) as [[k r]|].
+  - destruct (enter_local _ _ _ _) as [[[|] t]|]; try discriminate. intro Eq. inversion Eq; subst. right. now left.
+  - destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | |]] t]|]; try discriminate.
+    + intro Eq. inversion Eq; subst. left. now split.
+    + destruct (locate y) as [[k r]|]; try discriminate. intro Eq. inversion Eq; subst. right. now right.
+Qed.
+
+(** We can follow a call into the next file even if it never returns.
+    At each instruction the processor may choose new values for any
+    flags that the instruction leaves undefined. *)
+Inductive reaches (start : id) (first : function_call) : list event -> id -> nat -> machine -> Prop :=
+| begin_at p : label_pc (code (files start)) (call_label first) = Some p ->
+    reaches start first [] start p (call_machine first)
+| skip log i p u name : reaches start first log i p u ->
+    nth_error (code (files i)) p = Some (Label (LSym name)) -> reaches start first log i (S p) u
+| execute log i p u op suf args h j q change v : reaches start first log i p u ->
+    nth_error (code (files i)) p = Some (Ins op suf args) ->
+    step i p h (Ins op suf args) u = Some (next j q change,v) ->
+    reaches start first (match change with Some e => e :: log | None => log end) j q v.
+
+Definition progress i p u := forall op suf args,
+  nth_error (code (files i)) p = Some (Ins op suf args) ->
+  forall h, exists a v, step i p h (Ins op suf args) u = Some (a,v).
+
+(** The runtime supplies the same site contract as before, now on
+    actual image prefixes inside this invocation. The depth counts
+    transfers only. It does not check return addresses or results. *)
+Inductive depth : list event -> nat -> Prop :=
+| empty_depth : depth [] O
+| deeper log n i p u j q : depth log n -> depth (into i p u j q :: log) (S n)
+| shallower log n j i q v : depth log (S n) -> depth (back j i q v :: log) n.
+
+(** A function [[getter]] has no cold path. [function_position] places
+    exactly three instructions at its entry: [lea], [mov] and [ret].
+    None can call a helper or enter another getter, so the caller
+    needs its runtime contract only after control returns. *)
+Definition in_scope (i : id) log j := j = i /\ depth log O.
+
+Definition image_sites w i c := forall log j p l name u m, let A := files j in
+  honest w (rt A) -> compiles_to_amd64 (program A) (code A) -> returns_outside (addr A) c ->
+  reaches i c log j p u -> in_scope i log j -> nth_error (code A) p = Some l ->
+  ((local_call (code A) l = None /\ helper_form l = ins0 "call" [plt name]) \/
+   (exists a, file_decode (code A) l = Some (Extra (Indirect a)) /\
+      let x := effective_address a u in accessible S64 x u = true /\
+      locate (word_at u x) = None /\ external_at (addr A) (word_at u x) = Some name)) ->
+  represents_memory w u m -> (site (call_machine c) name u \/ data_getter_site w c name u) ->
+  coherent u (lock_state w (bytes u) (tls (call_machine c))) -> valid_call w name u /\ borrows w c name u.
+
+Variable base : world.
+Variable L : LinkedIR.links.
+
+(** The caller knows the payload address. The defining file locates
+    the function object's header sixteen bytes below that address. *)
+Definition getter_binding w i j n := let A := files i in let B := files j in
+  outside_name (program A) n /\ function_ok (program B) n = true /\ imported w n = true /\
+    exists b, function_lower w n = Some b /\
+      symbol_address (rt B) (function_object_symbol (name_text n)) = Some (b-16).
+
+(** This premise excludes data imports between compiled files. It also
+    excludes taking another file's function address without calling it.
+    A library can still supply either address, even if an unrelated
+    file has a private label with the same name. The next step is to
+    handle data getters that run inside the image. *)
+Definition external_data := forall i n, value_only_import (program (files i)) n ->
+  forall x, symbol_address (rt (files i)) (getter_symbol (name_text n)) = Some x -> locate x = None.
+
+(** A name without a local label cannot lead back into the caller's
+    file. A library address misses the image, and [getter_route]
+    requires the getter to belong to a different file. *)
+Definition direct_services := forall i l name, let A := files i in
+  In l (code A) -> local_call (code A) l = None -> helper_form l = ins0 "call" [plt name] ->
+  (forall x, symbol_address (rt A) name = Some x -> locate x = None) \/
+  (exists j q n, name = getter_symbol (name_text n) /\ getter_route i j q n /\ getter_binding base i j n).
+
+Definition entry w i c := let A := files i in honest w (rt A) /\ ready w (program A) c /\
+  returns_outside (addr A) c /\ image_sites w i c.
+
+(** A public direct call clears RSI. The thunk would have loaded the
+    function object there and called through its first word. Neither
+    [ready] nor [cross_file_entry] requires that object in RSI. The
+    public integer arguments start in RDX, RCX, R8 and R9. The world
+    still describes function objects independently of these registers.
+
+    The caller must still tell the collector where to find its
+    pointers. It supplies the same arguments and stack map as at
+    [fast_line], but pushes the address after its own call.
+
+    If the caller passed a buffer for the result, the zero argument
+    would move from RSI to RDX. [SelectFamilies.no_buffer] rules out
+    that case. *)
+Definition direct_ask w A origin site b xs m p u F thread D name :=
+  let n := site_name site in let k := address_of (addr A) (S p) in
+  let c := invoke b xs m u k in
+  table A n = Some b /\ outside_name (program A) n /\ fn_name (callee b) = n /\
+  fn_ret (callee b) = Abi.result_ret (site_result site) /\
+  map fst (fn_params (callee b)) = map SelectPacket.arg_class (site_args site) /\
+  (exists sig, Abi.call_signature (site_result site) (site_args site) = Some sig /\
+    name = entry_symbol (Plan.SigNumber sig) (name_text n) /\ symbol_name b = impl_symbol sig (name_text n)) /\
+  nth_error (code A) p = Some (ins0 "call" [sym name]) /\ (S p < List.length (code A))%nat /\
+  get_reg S64 RSI u = 0 /\ continuation F = k /\ wire F = args_of (callee b) /\
+  limit u <= stack u + SelectImportPacket.import_pop (site_args site) /\
+  valid_context w F c /\ entered F w c /\ SelectCrossMap.provenance w (program A) origin F c /\
+  registered_at w thread c F D.
+
+Definition direct_route A B site b q := L (env A) (site_name site) = Some (env B,callee b) /\
+  environment b = env B /\ label_pc (code B) (symbol_name b) = Some q.
+
+(** The linker identifies the file and the line after the entry label.
+    The caller sees an external symbol there. The processor sees code.
+    The runtime still supplies the registered memory and stack laws.
+    A library can answer an indirect call only if no file defines it. *)
+Definition image_links := forall i D origin,
+  let A := files i in let w := rebind base D in entry w i origin ->
+  linked_imports w (program A) (addr A) (env A) (table A) /\
+  SelectFree.free_links w (addr A) (program A) (env A) /\
+  stack_space w origin /\ overflow_backed w origin /\
+  (forall site b xs m p u F thread D' name j q,
+    let B := files j in let c := invoke b xs m u (address_of (addr A) (S p)) in
+    direct_ask w A origin site b xs m p u F thread D' name -> overrides i name j q ->
+    direct_route A B site b q /\ cross_file_entry w (program B) origin c /\
+    honest (rebind w D') (rt B) /\ image_sites (rebind w D') j c) /\
+  (forall j q n, getter_route i j q n -> getter_binding w i j n -> honest w (rt (files j))) /\
+  forall site b xs m p u F thread D',
+    let c := invoke b xs m u (address_of (addr A) (S p)) in let W := rebind w D' in
+    let x := word_at u (get_reg S64 RSI u) in
+    ask w A origin site b xs m p u F thread D' ->
+    (exists j q, let B := files j in i <> j /\ locate x = Some (j,q) /\
+      label_pc (code B) (symbol_name b) = Some q /\ defines B site /\
+      routes L A B site b u /\ cross_file_entry w (program B) origin c /\
+      honest W (rt B) /\ image_sites W j c /\ unique_line i (S p) /\
+      (exists r, getter_route i j r (site_name site))) \/
+    ((forall j, ~ defines (files j) site) /\ locate x = None /\ L (env A) (site_name site) = None /\
+      SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D').
+
+(** Each pending call records what its caller must recover. We check
+    the exact machine state produced by the return instruction. The
+    argument words and memory come from the original call, so a later
+    return cannot choose a more convenient starting state. *)
+Record suspended := Suspend {
+  owner : id; resume : nat; saved : footprint; parent : function_call;
+  accepts : machine -> Prop
+}.
+
+(** The getter returns the payload in both result registers. The caller
+    checks the actual return against the machine state before the call. *)
+Inductive getter_request (w : world) (i j : id) (n : name) (u : machine)
+    : (machine -> Prop) -> Prop :=
+| function_request b : outside_name (program (files i)) n -> function_ok (program (files j)) n = true ->
+    function_lower w n = Some b ->
+    getter_request w i j n u (fun t => mapped t = mapped u /\
+      (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes t x = bytes u x) /\
+      kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b).
+
+Variable start : id.
+Variable first : function_call.
+
+Definition receives A B w D' F c k site xs m v := exists o t,
+  delivered_open_with (LinkedIR.E_link L) F (rebind w D') (env B) c k v o t /\
+  LinkedIR.accepted (LinkedIR.E_link L) (env A) site xs m o t.
+
+(** When a getter runs in another file, the caller still owns the stack
+    space. We track which file supplies the instructions and which file
+    owns the IR call separately. Returning restores both to the caller. *)
+Inductive explains : list event -> list suspended -> id -> id -> footprint -> function_call -> Prop :=
+| initial : explains [] [] start start (registered_frame base) first
+| direct log rest i D origin p u j q site b xs m F thread D' name :
+    let A := files i in let B := files j in let w := rebind base D in
+    let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
+    explains log rest i i D origin -> overrides i name j q ->
+    direct_ask w A origin site b xs m p u F thread D' name -> direct_route A B site b q ->
+    explains (into i p u j q :: log)
+      (Suspend i (S p) D origin (receives A B w D' F c k site xs m) :: rest) j j D' c
+| push log rest i D origin p u j q site b xs m F thread D' :
+    let A := files i in let B := files j in let w := rebind base D in
+    let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
+    let receive := receives A B w D' F c k site xs m in
+    explains log rest i i D origin -> ask w A origin site b xs m p u F thread D' ->
+    routes L A B site b u -> label_pc (code B) (symbol_name b) = Some q ->
+    explains (into i p u j q :: log) (Suspend i (S p) D origin receive :: rest) j j D' c
+| get log rest i D origin p u j q n receive l :
+    explains log rest i i D origin -> getter_route i j q n ->
+    nth_error (code (files i)) p = Some l -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
+    getter_request (rebind base D) i j n u receive ->
+    explains (into i p u j q :: log) (Suspend i (S p) D origin receive :: rest) j i D origin
+| pop log rest frame j caller D c v :
+    explains log (frame :: rest) j caller D c -> accepts frame v ->
+    explains (back j (owner frame) (resume frame) v :: log) rest (owner frame) (owner frame) (saved frame) (parent frame).
+
+(** The proof must explain every raw execution, including the calls
+    still in progress. The outer return address must miss the whole
+    image. Otherwise a return to the host could enter an unrelated file.
+
+    Several IR calls can explain the same machine state. A return must
+    satisfy every pending caller's contract for that history. It cannot
+    choose a different account of the arguments after seeing the result.
+    For each account, one reachable IR state must justify all accesses
+    at the current instruction.
+
+    The getter computes an address with [lea] and copies a register
+    with [mov]. Neither instruction reads memory. Only [ret] reads the
+    eight bytes that the call pushed below the caller's stack pointer.
+    The first arm of [FileCall.owned] covers that stack read under the
+    caller's invocation, regardless of which file supplies the code. *)
+Definition image_safety : Prop :=
+  (forall i, good (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed -> image_linked -> external_free -> external_data -> direct_services -> image_links -> entry base start first ->
+  locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  forall log i p u, reaches start first log i p u -> let A := files i in
+    recognised (code A) p /\ progress i p u /\
+    (exists rest caller D c, explains log rest i caller D c) /\
+    forall rest caller D c, explains log rest i caller D c ->
+      (forall op suf args h x v, nth_error (code A) p = Some (Ins op suf args) ->
+        step i p h (Ins op suf args) u = Some (done (Procedure (Returned x)),v) ->
+        rest = [] /\ x = SelectReturn.caller_pc (call_machine first)) /\
+      (forall op suf args h j q v, nth_error (code A) p = Some (Ins op suf args) ->
+        step i p h (Ins op suf args) u = Some (next j q (Some (back i j q v)),v) ->
+        exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v) /\
+      exists ir, ir_reaches (LinkedIR.E_link L) (env (files caller)) c ir /\
+      forall access, amd64_attempts (addr A) p u access ->
+        owns FileCall.owned (rt A) (code A) c ir u access \/ capability_permits ir access.
+End Image.

@@ -1626,6 +1626,9 @@ SelectCrossEdge.v
 SelectCrossLinks.v
 SelectCrossLeaf.v
 SelectCrossPair.v
+FunctionImage.v
+OverrideExample.v
+FoldExample.v
 SelectFree.v
 SelectFreeHeap.v
 SelectFreeStep.v
