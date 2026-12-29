@@ -6,6 +6,8 @@ packages.x86_64-linux.filcc
 # The staging compiler nanofil, its checks and the site's playground need:
 # without it, every orb and CI job that touches nanofil compiles filc0.
 packages.x86_64-linux.filcc-staging
+# Every pkgsFtlc build uses the native FTLC compiler.
+packages.x86_64-linux.ftlc
 packages.x86_64-linux.baseline
 # SWI-Prolog 10 for the Pages build (.#site), which would otherwise compile
 # it on every run; it changes only with nixpkgs.
