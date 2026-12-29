@@ -20,6 +20,7 @@ From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion
 From Backend Require SelectPollStep SelectPollRun SelectRetained.
 From Backend Require SelectPointerForm SelectPointerLoad.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
+From Backend Require LocatedRestrictions.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -337,17 +338,36 @@ Proof.
   unfold window. rewrite Empty,Nat.sub_diag. exact Range.
 Qed.
 
-Lemma checked_entry i f pl rc act : In (Item i f pl rc act) (items md) ->
+Lemma checked_entry i f pl rc act : family md (Item i f pl rc act) = true ->
   (act = Entry \/ act = PrivateEntry) -> entry_ok f pl rc = true.
 Proof.
-  intros X [->| ->]; pose proof (checked _ _ _ All X) as H; unfold family in H;
-    cbn [fam_entry fam_return fam_flight SelectAdjust.fam_adjust fam_copy fam_jump fam_call
-      SelectCompare.fam_compare SelectExtend.fam_extend SelectArith.fam_add SelectALU.fam_alu SelectCount.fam_shift
-      SelectMemoryALU.fam_spill SelectThree.fam_three SelectStaged.fam_staged SelectShortcut.fam_shortcut SelectDivide.fam_divide
-      SelectFloat.fam_float SelectTruncate.fam_truncate SelectSpan.fam_span SelectUnsigned.fam_unsigned SelectRestore.fam_restore
-      SelectFence.fam_fence SelectUnreachable.fam_unreachable fam_fused SelectLoadForm.fam_load SelectPointerForm.fam_pointer_load SelectStoreForm.fam_store
-      SelectPair.fam_pair SelectPollStep.accepts SelectCompare.let_family action fn lowered context] in H;
-    now rewrite !orb_false_r in H.
+  intros H [->| ->]; unfold family in H;
+    repeat (apply orb_true_iff in H; destruct H as [H|H]; [|discriminate]); exact H.
+Qed.
+
+(** A call could invalidate a previous bounds check by freeing the
+    object. Each call we accept names a function in this module, so
+    it cannot call an external deallocator directly. *)
+Lemma family_restricted x : family md x = true -> LocatedRestrictions.restricted md x.
+Proof.
+  destruct x as [i f pl rc [| |n eb off op| |]]; try exact (fun _ => I).
+  - intro H. pose proof (checked_entry _ _ _ _ _ H (or_introl eq_refl)) as Ok.
+    destruct (entry_spec _ _ _ Ok) as (? & ? & ? & _ & _ & _ & _ & _ & Hvar & _). exact Hvar.
+  - destruct op as [idx [fi|acts]|]; [| |exact (fun _ => I)].
+    + destruct fi as [inst| | |]; try exact (fun _ => I).
+      destruct inst; try exact (fun _ => I).
+      match goal with o : Syntax.op |- _ => destruct o end; try exact (fun _ => I).
+      match goal with k : class |- _ => destruct k end; try discriminate; destruct args as [|arg [|]]; discriminate.
+    + intro H. change (fam_call md (Item i f pl rc (Instruction n eb off (EPlain idx (PAbi acts)))) || false = true) in H.
+      revert H. rewrite orb_false_r. unfold fam_call. cbn [action fn].
+      destruct (decode_scalar _) as [[[[[[j d] name] sig] src] half]|] eqn:D; [|discriminate].
+      destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _); [|discriminate].
+      destruct (nm_find _ _); [|discriminate]. rewrite !andb_true_iff.
+      intros [[_ Source] Callee]. apply decode_spec in D. unfold scalar_op in D. injection D as _ ->.
+      split; [intros local; discriminate|]. intros target res args _ b' E. cbn [fn] in E. rewrite B in E. injection E as <-.
+      destruct (source_spec _ _ _ _ _ _ Source) as (rest & Call & _).
+      destruct (target_spec _ _ _ _ _ Callee) as (g & _ & _ & _ & Find & _).
+      do 5 eexists. exact (conj Call Find).
 Qed.
 
 Lemma initial_item c pc : FileCall.ready md c -> label_pc (output_lines os) (call_label c) = Some pc ->
@@ -370,7 +390,7 @@ Proof.
   set (f := call_function c) in *.
   assert (X : In (Item i f pl rc Entry) (items md)).
   { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
-  pose proof (checked_entry _ _ _ _ _ X (or_introl eq_refl)) as Ok.
+  pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All X) (or_introl eq_refl)) as Ok.
   destruct (emitted_listing _ _ _ _ Built Index Plain) as (p & r & Lower & Ctx & List).
   rewrite P in Lower. injection Lower as <-. rewrite R in Ctx. injection Ctx as <-.
   exists i,pl,rc,world. split; [exact Machine|]. split.
@@ -1881,7 +1901,7 @@ Proof.
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
   rewrite <- Pm in Home,Class.
-  pose proof (checked_entry _ _ _ _ _ Y ltac:(destruct (has_private_entry _); auto)) as Ok.
+  pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All Y) ltac:(destruct (has_private_entry _); auto)) as Ok.
   destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & Empty & _ & _ & Fixed & _ & _ & _ & _ & Image & _ & _ & Inputs).
   set (y := wrap (width half) z).
   set (inner := fun v => mkFunctionCall target g [WInt y] m v).
