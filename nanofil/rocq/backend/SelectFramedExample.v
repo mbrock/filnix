@@ -50,7 +50,7 @@ Definition handshake v := reg64_at v RSP = 131344 /\ reg64_at v RBP = 131392 /\ 
   (forall k o info, In (k,o,info) origins -> forall i, ordinary v info i -> i = 0).
 Definition model := SelectRuntime.World (fun n v => n = poll_helper /\ handshake v)
   (fun caller _ _ => caller = c) (fun v m => m = ArenaEntry.m /\ accessible S32 32 v = true)
-  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => None) (fun _ => false) F.
+  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => None) (fun _ => false) F (0,0).
 
 Definition spill (damage : bool) v := if damage then
   set_bytes (fun x => if x =? 131480 then 1 else bytes v x) v else v.
@@ -325,7 +325,7 @@ Qed.
 
 Lemma pass_ready : SelectRuntime.ready_all model program c.
 Proof.
-  split; [constructor|].
+  split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - apply ready_admitted. destruct caller_ready as (Out & Number & [Member (i & u & Plan & Name & Mem & S &
       (Well & (K & Heap & Away & Roots & Data & Loader & Shadows & Meta & Space & Slots) & Rest) & Args)] & Bounds).
     split; [|exact Bounds]. split; [exact Member|]. exists i,u.

@@ -194,7 +194,7 @@ Qed.
 
 Lemma hit_ready : ready_all model md c.
 Proof.
-  split; [constructor|].
+  split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[E|[]]] Found; [injection E as <-|discriminate].
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }

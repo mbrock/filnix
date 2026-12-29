@@ -264,9 +264,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocatedMemory DroppedLimit LocatedGhost SelectTerms SelectProcedure Gimso SelectHeap SelectFunctionRoot SelectFootprint SelectRep SelectStack LocatedSlots LocatedCoverage \
   LocatedFloat LocatedResult LocatedBindings LocatedTyped LocatedSelectExample \
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
-  SelectFailures SelectTotal SelectNames SelectExternal SelectRuntime SelectRebind SelectPublication SelectRuntimePoll SelectPollExample SelectOverflowExample \
+  SelectFailures SelectTotal SelectNames SelectExternal SelectLocalSpace SelectRuntime SelectLocalReserve SelectRebind SelectPublication SelectRuntimePoll SelectPollExample SelectOverflowExample \
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectWideReturn SelectEntry SelectInstall SelectHomes SelectReservation SelectPacket SelectOutgoing SelectWire SelectRelease SelectCall SelectTransmit SelectGate \
   SelectDriver SelectTyped SelectDriverExample SelectForwardWindow SelectRetained SelectPoll SelectEnsure SelectBarrier SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectFunctionGet SelectGetterCall \
+  SelectLocalPath SelectLocalWitness \
   SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterForm SelectGetterSetup SelectGetterRun \
   SelectStubGetter SelectStubGuard SelectStubReload SelectStubExample \
   SelectAllocate SelectAllocForm SelectAllocResult SelectAllocRun SelectAllocExample \

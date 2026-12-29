@@ -1124,7 +1124,9 @@ Gimso.v
 SelectHeap.v
 SelectFunctionRoot.v
 SelectFootprint.v
+SelectLocalSpace.v
 SelectRuntime.v
+SelectLocalReserve.v
 SelectRebind.v
 SelectPublication.v
 SelectRep.v
@@ -1181,6 +1183,8 @@ SelectEnsure.v
 SelectBarrier.v
 SelectGetter.v
 SelectGetterExample.v
+SelectLocalPath.v
+SelectLocalWitness.v
 SelectColdEntry.v
 SelectHelper.v
 SelectCold.v

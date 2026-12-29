@@ -96,7 +96,7 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
   origin_table := sample_origins "address" 154; singleton := 2064; function_lower := fun _ => None;
   fast_object := fun _ => None; imported := fun _ => false;
-  registered_frame := empty_frame |}.
+  registered_frame := empty_frame; local_space := (0,0) |}.
 Definition addr pc := match pc with
   | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => sample_address pc end.
 (** Begin can also return when the object is already published and
@@ -323,7 +323,7 @@ Qed.
     has yet to ask for its address. *)
 Theorem cold_ready : SelectRuntime.ready_all model Getter.program c.
 Proof.
-  split; [constructor|].
+  split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[E|[]]] Found; [discriminate|injection E as <-].
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }

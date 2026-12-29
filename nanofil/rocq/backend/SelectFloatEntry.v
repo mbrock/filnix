@@ -40,7 +40,7 @@ Definition bits k := match k with Single => 17 | _ => 4294967313 end.
 Lemma ready_identity k (K : k = Single \/ k = Double) :
   SelectRuntime.ready_all arena_world (md k) (request k (bits k)).
 Proof.
-  pose proof arena_ready as Old. split; [constructor|].
+  pose proof arena_ready as Old. split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - apply ready_admitted. split; [|split; [destruct K as [->| ->]; constructor; [reflexivity|constructor|reflexivity|constructor]|]].
     2: { intros f i [E|[]] Found. injection E as <-. destruct K as [->| ->];
          vm_compute in Found; injection Found as <-; vm_compute; easy. }

@@ -104,11 +104,11 @@ Lemma loop_ready : ready_all arena_world program c.
 Proof.
   assert (Above : above_arena s) by (vm_compute; easy).
   assert (Hist : arena_history s ArenaEntry.m).
-  { constructor; [|intro x; split; [vm_compute; easy|split; [reflexivity|now left]]|discriminate].
+  { constructor; [|intros x _; split; [vm_compute; easy|split; [reflexivity|now left]]|discriminate|reflexivity].
     intros x Range. unfold s. cbn [set_bytes bytes mapped].
     repeat match goal with |- context [if x =? ?y then _ else _] => destruct (Z.eqb_spec x y); [lia|] end.
     exact (arena_storage _ _ (initial_history _ _ _ arena_ready) x Range). }
-  split; [constructor|].
+  split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
@@ -147,8 +147,9 @@ Proof.
   - intros n f sig (((g & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros n ((g & b & d & args & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].
-  - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
-    split; [exact (arena_store _ _ _ _ _ _ _ _ Old Found Lo Hi Map Write)|reflexivity].
+  - intros v t mem K ro arrays b obj a z value Old Heap Keep Found _ Lo Hi Map Write.
+    pose proof (arena_retained _ _ _ _ _ Old Heap _ _ Keep Found) as [Slot _].
+    split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - intros rt listing a pc l name v mem _ (out & Build & Eq & _) _ Reach Here Actual _ _ _.
@@ -230,15 +231,15 @@ Proof.
   assert (Trace : match run 18 5 s with
     | Some (pc,v) => pc = 23%nat /\ stack v = 131360 /\ tls v = 128 /\ top v = 131360 /\
         word_at v 131360 = 131456 /\ word_at v 131464 = 1536 /\ word_at v 1536 = 1792 /\ ordinary v 1792 0 /\
-        mapped v = (fun _ => true) /\
+        mapped v = (fun _ => true) /\ word_at v 0 = 0 /\
         forallb (fun i => bytes v (Z.of_nat i) =? arena_byte (Z.of_nat i)) (seq 32 80) = true
     | None => False end) by (vm_compute; easy).
   destruct (run 18 5 s) as [[pc v]|] eqn:Run; [|contradiction].
-  destruct Trace as (E & Stack & Thread & Top & Parent & Saved & Info & Slot & Map & Bytes). subst pc.
+  destruct Trace as (E & Stack & Thread & Top & Parent & Saved & Info & Slot & Map & Zero & Bytes). subst pc.
   assert (Reach : amd64_reaches link c 23 v).
   { eapply run_reaches with (tick:=O); [apply at_entry; reflexivity|exact Run]. }
   assert (Hist : arena_history v ArenaEntry.m).
-  { constructor; [|intro x; split; [exact (initial_bytes _ _ _ arena_ready x)|split; [reflexivity|left; reflexivity]]|discriminate].
+  { constructor; [|intros x _; split; [exact (initial_bytes _ _ _ arena_ready x)|split; [reflexivity|left; reflexivity]]|discriminate|exact Zero].
     intros x Range. split; [|now rewrite Map]. change (bytes v x = arena_byte x + 0). rewrite Z.add_0_r.
     apply forallb_forall with (x:=Z.to_nat x) in Bytes;
       [|apply in_seq; lia]. rewrite Z2Nat.id in Bytes by lia. now apply Z.eqb_eq. }

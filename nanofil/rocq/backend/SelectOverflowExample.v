@@ -99,6 +99,8 @@ Proof.
     change (above_arena short_stack). vm_compute. easy.
   - exact (payload_stable _ _ _ Old).
   - exact (pointer_stable _ _ _ Old).
+  - exact (local_room _ _ _ Old).
+  - exact (local_stable _ _ _ Old).
   - intros rt code a pc l name v mem _ (outputs & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Code : code = listing).
     { rewrite Eq. unfold listing. change (Amd64AuditCompiler.output_lines outputs =

@@ -1,6 +1,6 @@
 (** A named local needs a [[fresh]] base in the IR. The machine
     initializes its [[frame]] directly, without asking the allocator.
-    This caller meets the entry conditions but leaves no zero byte
+    This caller meets the former entry conditions but leaves no zero byte
     for the IR to allocate. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -8,7 +8,7 @@ From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64File Amd64Compiled
   Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Gimso SelectDriver
   SelectRuntime Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint
-  SelectFunctionArgument Amd64ProcedureLoop Amd64Checks Amd64Step.
+  SelectFunctionArgument Amd64ProcedureLoop Amd64Checks Amd64Step Amd64Published SelectLocalSpace.
 From Backend Require SelectGetterExample.
 Import ListNotations Argument.
 Local Open Scope string_scope.
@@ -33,11 +33,72 @@ Definition s := mkMachine (regs Argument.s) (flags Argument.s)
   (fun x => if x =? 1064 then 1 else if x =? 1320 then 1 else image x) (mapped Argument.s).
 Definition request := mkFunctionCall (symbol spec) f [] dirty s.
 
+(** We keep the original entry conditions here so that tightening the
+    contract cannot silently remove the counterexample. The original
+    arena also required every registered object to occupy a heap slot. *)
+Module Prior.
+Import SelectRuntime.
+Record ready (w : world) md c : Prop := {
+  initial_call : FileCall.admitted_for (function_lower w) (fun K ro =>
+    caller_roots w K (call_machine c) (call_memory c) /\ public_packet w c K ro /\
+    cache_state w K (call_memory c) ro (call_machine c) /\
+    origin_tables w md (call_machine c) /\
+    shadow_rules w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c) /\
+    protected_apart w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c) /\
+    registration (registered_frame w) w c K ro) md c;
+  initial_history : represents_memory w (call_machine c) (call_memory c);
+  function_space : forall n b x, function_lower w n = Some b -> function_bytes w n b x -> ~ lent c x;
+  (** A load needs a byte bound even at addresses outside the objects
+      that the runtime currently represents. *)
+  initial_bytes : LocatedMemory.canonical_memory (call_memory c);
+  (** A [[renew]] compares addresses within the 48-bit address space.
+      Every object must fit there, and a freed object must have empty
+      bounds so that even a one-sided check detects the free. *)
+  initial_regions : Runtime.objects_fit (m_regions (call_memory c)) /\
+    Runtime.freed_empty (m_regions (call_memory c));
+  (** This theorem excludes a call made from inside a global initializer. *)
+  initial_generation : lock_state w (bytes (call_machine c)) (tls (call_machine c)) = released;
+  initial_data : data_tables w md c;
+  initial_functions : forall n, local_value md n -> exists b, function_lower w n = Some b;
+  initial_fast : forall n g sig, local_fast md n g sig -> exists entry, fast_object w n = Some (sig,entry);
+  initial_import : forall n, outside_name md n -> imported w n = true /\ exists b, function_lower w n = Some b;
+  private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
+    represents_memory w t m /\
+    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
+  (** A scalar store changes the payload on both machines. *)
+  payload_stable : forall v t m (K : Z -> Prop) ro arrays b obj a z value,
+    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+    r_life obj = Live -> b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
+    (forall x, bytes t x = write_at z (bytes v) a value x) ->
+    represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
+    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
+  (** GIMSO requires the world's memory relation to survive a pointer
+      store as well. The processor writes the [[lower]] first and then
+      the address. The relation must hold again after both writes. *)
+  pointer_stable : forall v t m (K : Z -> Prop) ro arrays b obj a p lw,
+    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+    r_life obj = Live -> pointer_position b obj a -> arrays b <> 0 -> ro b = false ->
+    access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
+    0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->
+    (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays b + (a-b)) lw) a (ptr_addr p) x) ->
+    represents_memory w t (store_aux (store_bytes m a 8 (ptr_addr p)) a (ptr_cap p)) /\
+    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
+  accepts_site : forall rt code (addrs : line_addresses rt code), sites_for w md c addrs
+}.
+Record arena_history v m : Prop := {
+  arena_storage : forall x, 32 <= x < 112 -> bytes v x = arena_byte x + m_bytes m x /\ mapped v x = true;
+  arena_bytes : forall x, 0 <= m_bytes m x < 256 /\ m_aux m x = CNone /\
+    (m_bytes m x = 0 \/ exists b, slot_base b /\ b < cursor v /\ b <= x < b+16);
+  arena_used : forall b obj, object_region b (m_regions m) = Some obj ->
+    slot_base b /\ b < cursor v /\ obj = slot_object b
+}.
+End Prior.
+
 (** The caller gives the function no pointers. Its state therefore
     needs no heap objects, and no object constrains the unused bytes. *)
-Example admitted_call : SelectRuntime.ready_all model md request.
+Example admitted_call : Prior.ready model md request.
 Proof.
-  pose proof (proj1 ready_function_argument) as Old. split; [constructor|].
+  pose proof (proj1 ready_function_argument) as Old. constructor.
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
@@ -92,8 +153,8 @@ Proof.
   intros q base Size (_ & _ & _ & _ & _ & Zero). destruct (Zero base ltac:(lia)) as [Bad _]. discriminate.
 Qed.
 
-(** Entering the first block succeeds. Its first instruction requests
-    eight bytes, but no choice of base can take the next step. *)
+(** The IR enters the first block and requests eight bytes for the
+    local variable. It cannot continue because every byte contains one. *)
 Example blocked : validated md /\ compiles_to_amd64 md listing /\
   forall ge, exists fr c k, call_frame f [] = Some fr /\
     Semantics.step ge (mkConfig fr [] dirty (-1)) = Semantics.Next c /\
@@ -191,10 +252,19 @@ Proof.
   eapply executed; [apply at_entry; reflexivity|exact Run].
 Qed.
 
-(** The arena records only heap objects. Ending a local's lifetime
+(** The old arena recorded only heap objects. Ending a local's lifetime
     still leaves a stack entry in the IR's history. *)
-Example no_stack_history : forall v m b r, arena_history v m ->
+Example no_stack_history : forall v m b r, Prior.arena_history v m ->
   object_region b (m_regions m) = Some r -> r_kind r <> Stack.
 Proof.
-  intros v m b r H Found. destruct (arena_used _ _ H _ _ Found) as (_ & _ & ->). discriminate.
+  intros v m b r H Found. destruct (Prior.arena_used _ _ H _ _ Found) as (_ & _ & ->). discriminate.
+Qed.
+
+(** The new condition rules out this memory for every choice of
+    reserved space. There is no first byte for the local. *)
+Example excluded : forall w, ~ SelectRuntime.ready w md request.
+Proof.
+  intros w H. pose proof (local_room _ _ _ H ltac:(discriminate)) as Room.
+  destruct (local_space w) as [lo hi]. change (room (lo,hi) dirty 16) in Room.
+  exact (no_room (local_req 8) lo ltac:(vm_compute; easy) (clean_fresh lo hi dirty 16 8 Room ltac:(lia) ltac:(lia))).
 Qed.

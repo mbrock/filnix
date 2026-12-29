@@ -2,10 +2,14 @@
   <title>The machine can initialize a local when the IR has no fresh address</title>
   <about path="nanofil/rocq/backend/SelectLocalGap.v"/>
   <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/backend/SelectLocalReserve.v"/>
+  <about path="nanofil/rocq/backend/SelectLocalWitness.v"/>
   <about path="nanofil/rocq/theories/core/Memory.v"/>
   <tag name="formal"/>
   <p>A function declares an eight-byte local and returns two. The validator accepts it. The AMD64 code clears the local and its shadow slots in the stack frame and returns two. The IR can enter the first block but cannot take its first instruction.</p>
-  <p>The IR needs eight consecutive zero bytes for the local. The caller has no objects and fills every byte with one. The entry checks accept this memory. When the runtime allocates a heap object, it guarantees a <concept ref="fresh">fresh address</concept> with zero bytes. The machine never asks the runtime for space in its own frame.</p>
-  <p>Even with zero bytes, the example arena cannot record the new object. Its history requires every registered object to be a live heap object. A local has kind <c>Stack</c>, even after the function returns.</p>
-  <p>Calling the function repeatedly poses another problem. The machine can reuse the same stack space on each call. The IR remembers every starting address after the function returns and cannot use it again. The current proof excludes functions that allocate named locals.</p>
+  <p>The IR needs eight consecutive zero bytes for the local. The caller has no objects and fills every byte with one. The former entry checks accepted this memory. The new checks require the caller to reserve a <concept ref="fresh">fresh address</concept> and clean storage for each local, including a distinct address for an empty object. They impose no new obligation on calls without locals.</p>
+  <p>The runtime must still recognize the same heap when the IR creates, writes or retires a local in that space. A heap allocation must therefore work even if the IR has already claimed the remaining space for a local. In the example, the allocator returns a heap object first. The machine then initializes the local, takes the slow poll and returns two.</p>
+  <p>The selector still rejects functions that allocate named locals. The proposed proof starts with one outermost call whose entry block allocates heap objects and locals before doing other work. The machine can reuse stack space on later calls, but the IR remembers every starting address after return. Repeated calls can exhaust the available addresses.</p>
+  <p>The validator lets a program save a heap pointer in a local variable. The proposed proof covers only locals whose shadow stays empty. It also excludes direct calls from functions with locals.</p>
+  <p>An imported function can claim part of the reservation when it grows memory. It can also write to a local if the caller supplies a stack capability. The reservation alone does not rule out either effect.</p>
 </block>

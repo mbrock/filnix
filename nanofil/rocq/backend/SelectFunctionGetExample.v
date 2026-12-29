@@ -99,7 +99,7 @@ End Path.
 
 Lemma ready_self : SelectRuntime.ready_all model md request.
 Proof.
-  pose proof (proj1 (ready_image true)) as Old. split; [constructor|].
+  pose proof (proj1 (ready_image true)) as Old. split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some interface_of_self = Some i) in Found. injection Found as <-. vm_compute. easy. }

@@ -35,7 +35,7 @@ Definition origins := (None,1536,1792) :: sample_origins "inner" 109.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v mem => mem = m /\ accessible S32 32 v = true)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None)
-  (fun _ => None) (fun _ => false) empty_frame.
+  (fun _ => None) (fun _ => false) empty_frame (0,0).
 
 (** The caller saved 2064 at address 131464. Neither an object nor
     a function has that address. We check the frame separately from
@@ -116,7 +116,7 @@ Proof.
   assert (Only : forall b obj, object_region b (m_regions m) = Some obj -> b = 64 /\ obj = mkRegion 64 64 Heap Freed).
   { intros b obj Found. cbn [m m_regions object_region r_base] in Found.
     destruct (Z.eqb_spec 64 b); [injection Found as E; auto|discriminate]. }
-  split; [constructor|].
+  split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - split; [|split; [constructor; [reflexivity|constructor]|]].
     2: { intros g i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }

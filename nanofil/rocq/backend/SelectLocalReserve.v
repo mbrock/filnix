@@ -1,0 +1,45 @@
+(** The allocator cannot consume the space that the caller reserved
+    for locals. We prove this by asking what the same machine call
+    would do if the IR had already allocated that part of the [[frame]]. *)
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Syntax Memory Runtime.
+From Backend Require Import Amd64Word Amd64Machine Amd64Flow SelectFootprint SelectTerms SelectRuntime SelectLocalSpace.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Lemma allocator_avoids_locals w md c rt v t m lo hi n (aligned : bool) :
+  let name := if aligned then "filc_allocate_with_alignment" else "filc_allocate" in
+  let q := heap_req (if aligned then reg64_at v RDX else 8) (reg64_at v RSI) in
+  let base := reg64_at t RAX + 16 in
+  honest w rt -> SelectRuntime.ready w md c -> local_objects (call_function c) <> [] ->
+  fst (local_space w) <= lo -> snd (local_space w) = hi ->
+  room (lo,hi) m n -> represents_memory w v m -> valid_call w name v ->
+  call_helper rt name v = Some t -> room (lo,hi) (allocated m q base) n.
+Proof.
+  intros name q base H Ready Has Start End Room Hist Valid Call.
+  destruct (Z_lt_dec 0 n) as [Pos|Empty].
+  2: { destruct Room as (A & B & C & D & _). repeat split; try assumption; intros; lia. }
+  pose proof (clean_fresh lo hi m n n Room Pos ltac:(lia)) as Fresh.
+  destruct Room as (A & B & C & D & Clean).
+  pose proof (local_stable _ _ _ Ready Has v m _ Hist
+    (local_begin _ _ lo n Start ltac:(lia) ltac:(lia) ltac:(lia) Fresh)) as Alt.
+  assert (Effect : allocation_effect w (fun _ => False) (represents_memory w) (loans w name v) aligned v t).
+  { destruct aligned; [exact (aligned_ok _ _ H _ v t Valid Call)|exact (allocate_ok _ _ H _ v t Valid Call)]. }
+  destruct Effect as [_ Reserve].
+  destruct (Reserve _ (fun _ => false) (fun _ => 0) Alt ltac:(intros b obj Bad; contradiction)
+    ltac:(constructor; intros; contradiction)) as (_ & (_ & _ & _ & Unused & Apart & _) & _).
+  specialize (Apart lo (mkRegion lo (lo+n) Stack Live) ltac:(simpl; now rewrite Z.eqb_refl)).
+  fold base q in Apart. fold base in Unused. simpl in Unused.
+  change (~ (base < lo+n /\ lo < base + req_extent q)) in Apart.
+  assert (Extent : 0 <= req_extent q).
+  { change (0 <= (get_reg S64 RSI v + 15) / 16 * 16). pose proof (get_reg_range S64 RSI v).
+    apply Z.mul_nonneg_nonneg; [apply Z.div_pos|]; lia. }
+  destruct (Z.eqb_spec lo base); [discriminate|].
+  split; [assumption|]. split; [assumption|]. split; [assumption|]. split; [assumption|].
+  intros x Range. destruct (Clean x Range) as (Free & Outside & Zero). split.
+  - simpl. destruct (Z.eqb_spec base x); [lia|exact Free].
+  - split; [|exact Zero]. intros (d & r & At & Inside). simpl in At.
+    destruct (Z.eqb_spec base d); [injection At as <-; change (d <= x < base + req_extent q) in Inside; lia|].
+    apply Outside. now exists d,r.
+Qed.

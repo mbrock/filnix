@@ -12,7 +12,7 @@ Local Open Scope Z_scope.
 Definition slot := Footprint (fun x => 131472 <= x < 131480) (fun p cap => p = 131472 /\ cap = CNone).
 Definition start := mkFunctionCall (call_label caller) ArenaEntry.f [] memory ArenaEntry.s.
 Definition w := SelectRuntime.World (valid_call model) (borrows model) (fun _ m => m = memory)
-  (lock_state model) (getter_pair model) table [] 2064 (fun _ => None) (fun _ => None) (fun _ => false) slot.
+  (lock_state model) (getter_pair model) table [] 2064 (fun _ => None) (fun _ => None) (fun _ => false) slot (0,0).
 
 Lemma only b r : object_region b (m_regions memory) = Some r -> b = 64 /\ r = obj.
 Proof.

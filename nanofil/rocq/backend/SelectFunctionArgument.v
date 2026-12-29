@@ -97,7 +97,7 @@ Definition barrier := "filc_store_barrier_for_lower_slow".
 Definition model_for := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
   history_for (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
   [(Some ("is_null","c"),512,1024);(Some ("is_null","n"),768,1280)] 2064 table
-  (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None) (fun _ => false) empty_frame.
+  (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None) (fun _ => false) empty_frame (0,0).
 End Image.
 Definition model := model_for false.
 Definition s := state_for false.
@@ -203,7 +203,7 @@ End Fast.
 
 Lemma ready_image : SelectRuntime.ready_all model pointer_branch c.
 Proof.
-  split; [constructor|].
+  split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - apply ready_admitted. split; [|split; [constructor; [reflexivity|constructor]|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }

@@ -48,7 +48,7 @@ Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = i
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "outer" 112) 2064
   (fun n => if name_eqb n inner then Some 4096 else None)
-  (fun n => if name_eqb n inner then Some (135,8193) else None) (fun n => name_eqb n inner) empty_frame.
+  (fun n => if name_eqb n inner then Some (135,8193) else None) (fun n => name_eqb n inner) empty_frame (0,0).
 Definition impl := impl_symbol 135 "inner".
 Definition runtime (fallback : string -> machine -> option machine) := mkLinkage (fun name => match label_pc code name with
   | Some pc => Some (sample_address pc)
@@ -182,6 +182,8 @@ Proof.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arr b obj a z value [Region _] _ _ Found. rewrite Region in Found. discriminate.
   - intros v t m K ro arr b obj a p lw [Region _] _ _ Found. rewrite Region in Found. discriminate.
+  - intros Bad. contradiction Bad. reflexivity.
+  - intros Bad. contradiction Bad. reflexivity.
 Qed.
 
 Lemma ready_outer : SelectRuntime.ready_all model md request.
