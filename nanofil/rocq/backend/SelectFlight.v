@@ -198,7 +198,7 @@ Proof.
     assert (Written : body pm rc s last (set_reg S64 (home_register dst) (raw_address x delta) v)).
     { eapply register_write; [exact New|exact Keep|rewrite Word; apply wrap_wrap|exact Saved]. }
     assert (Origin : inherits st last).
-    { intros h c' At. destruct (integer_inherits _ _ _ L _ Keep Word h c' At) as [q Q].
+    { intros h c' At Nonnull. destruct (integer_inherits _ _ _ L _ Keep Word h c' At Nonnull) as [q Q].
       destruct (home_dec q (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists q; now rewrite <- Other]. }
     assert (Flow : slot_flow lo s before u last v [d]).
     { eapply copied_slots with (src:=p) (off:=from) (dest:=dest) (cap:=cap);

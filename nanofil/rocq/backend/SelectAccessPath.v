@@ -30,7 +30,7 @@ Definition folded pm p d (delta : option value) := match delta with
 Lemma ghosts_trans st mid last : only_ghosts st mid -> only_ghosts mid last -> only_ghosts st last.
 Proof.
   intros (A & R & S) (B & T & U). split.
-  - intros h cap Cell. destruct (B _ _ Cell) as [src Old]. exact (A _ _ Old).
+  - intros h cap Cell Nonnull. destruct (B _ _ Cell Nonnull) as [src Old]. exact (A _ _ Old Nonnull).
   - split; intro i; [now rewrite T|now rewrite U].
 Qed.
 
@@ -63,7 +63,7 @@ Proof.
       apply rt_step. split; [exact Step|]. split; [reflexivity|]. intros name _ [<-|[]] off Slot.
       change (pm_lower pm d = HSlot off) in Slot. congruence.
     - cbn [folded] in Fold. subst d. exists st. split; [apply rt_refl|].
-      split; [split; [intros h a Cell; now exists h|now split]|]. unfold addr. cbn [offset_value] in Offset. now rewrite Offset,Exact. }
+      split; [split; [intros h a Cell _; now exists h|now split]|]. unfold addr. cbn [offset_value] in Offset. now rewrite Offset,Exact. }
   destruct Prefix as (mid & Reach & Keep & Read).
   assert (Fits : raw_address addr 0 = addr).
   { unfold addr,raw_address. rewrite Z.add_0_r. apply Z.mod_mod. discriminate. }

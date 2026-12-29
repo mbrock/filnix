@@ -122,7 +122,7 @@ Proof.
   eapply (compare_from md c a hs ge cut inv _ rc s fn last locals cs b locs d t f m fuel half cc suffix n y v None
     op src next jt jf initial Reach Unique Skip Code I Right Names D Hidden Rep Inputs Tail (Open branch ltac:(unfold branch; lia)) T F).
   intros take final w target Land Homes From Bytes Map. apply End; try assumption.
-  - intros h cap Cell. destruct (From h cap Cell) as [q Old]. exact (Keep q cap Old).
+  - intros h cap Cell Nonnull. destruct (From h cap Cell Nonnull) as [q Old]. exact (Keep q cap Old Nonnull).
   - now rewrite Bytes,(proj1 Same).
   - now rewrite Map,(proj1 (proj2 Same)).
 Qed.

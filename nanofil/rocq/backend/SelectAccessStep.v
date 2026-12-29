@@ -56,7 +56,7 @@ Proof.
         -- apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
       * intros h Free. apply Other. intros ->. apply (Free q A Member (or_introl (or_introl eq_refl))). now left.
   - split.
-    + split; [|split; intros; apply Other; discriminate]. intros h c H.
+    + split; [|split; intros; apply Other; discriminate]. intros h c H _.
       destruct (home_dec h (HGhost q false)) as [->|Ne]; [congruence|]. exists h. now rewrite Other in H.
     + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros k InT. now rewrite (Unique k InT).
 Qed.
@@ -97,7 +97,7 @@ Proof.
       * intros h Free. specialize (Free d P Member (or_introl (or_introl eq_refl))).
         unfold occupies in Free. rewrite Home,Lower in Free. rewrite Keep,Other by tauto. reflexivity.
   - split.
-    + split; [|split; intros; now rewrite Keep,Other by discriminate]. intros h c H.
+    + split; [|split; intros; now rewrite Keep,Other by discriminate]. intros h c H _.
       destruct (home_dec h (HGhost d false)) as [->|Ne]; [congruence|]. rewrite Keep in H by assumption.
       destruct (home_dec h (HGhost d true)) as [->|Diff].
       * exists (pm_lower pm p). congruence.

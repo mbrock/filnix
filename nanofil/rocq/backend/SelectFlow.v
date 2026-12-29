@@ -27,6 +27,16 @@ Proof.
   split; [exact Live|]. exact (named_lower _ _ _ _ _ (linked_singleton _ _ Link) Named).
 Qed.
 
+(** A check tests the lower word before it reads the object header.
+    A null pointer must take the zero branch of that test. *)
+Lemma null_home w K m ro v lw : home_lower w K m ro v lw CNone <-> lw = 0.
+Proof.
+  split; [|intros ->; left; split; [constructor|now left]].
+  intros [[Root _]|(b & obj & _ & _ & _ & Eq & _)].
+  - inversion Root; subst; [reflexivity|]. unfold Amd64Checks.object_cap in *. destruct (ro _); congruence.
+  - unfold Amd64Checks.object_cap in Eq. destruct (ro b); discriminate.
+Qed.
+
 Lemma local_demands w md ge c s l u next v K ro results :
   let lo := layout_of md in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
@@ -53,11 +63,12 @@ Proof.
     destruct (lf_store (lc_frame next) (HSlot d)); try discriminate. now injection Read as <-. }
   change (home_lower w K (lc_mem l) ro v (contents s v d) (ptr_cap p)).
   eapply home_change with (K:=K) (ro:=ro); [|reflexivity|auto|auto|exact Meta].
-  destruct (Flow n d _ Slot Al Cell) as [[Not Bits]|(src & ptr & off & Decl & Use & Input & Cap & Lower & Bits)].
+  destruct (Flow n d _ Slot Al Cell) as [[Not Bits]|[(src & ptr & off & Decl & Use & Input & Cap & Lower & Bits)|[Null Zero]]].
   - rewrite Bits. destruct (Carry n Need Class Not d Slot) as [Needed Eq].
     eapply Old; [exact Class|exact Needed|simpl; tauto|now rewrite <- Eq|exact Slot].
   - rewrite Bits, <- Cap. eapply Old; [|apply operand; exact Use|simpl; tauto|exact Input|exact Lower].
     unfold lo,layout_of in Decl. now rewrite allocated_inventory in Decl.
+  - rewrite Null. now apply null_home.
 Qed.
 
 (** A private write can touch the active frame but cannot reach the

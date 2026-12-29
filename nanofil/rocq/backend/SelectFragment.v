@@ -174,10 +174,11 @@ Notation fragment := (fragment_with FileCall.owned FileCall.result).
 Notation implements := (implements_with FileCall.owned FileCall.result).
 Definition position_segment := position_segment_with FileCall.owned FileCall.result.
 
-(** A spill may change a private slot. An integer write can discard
-    a [[capability]], and pointer arithmetic can copy one to another
-    slot. Neither operation introduces a new capability. *)
-Definition inherits (st last : store) := forall h cap, last h = CCap cap -> exists src, st src = CCap cap.
+(** Pointer arithmetic can copy a [[capability]] to another slot.
+    It cannot grant access to a new object. A null pointer grants
+    no access, so the program can create one without a source. *)
+Definition inherits (st last : store) := forall h cap, last h = CCap cap ->
+  cap <> CNone -> exists src, st src = CCap cap.
 
 Lemma home_dec (a b : home) : {a = b} + {a <> b}.
 Proof.
@@ -188,7 +189,7 @@ Qed.
 
 Lemma integer_inherits st last h k x : changes st last h -> last h = integer_cell k x -> inherits st last.
 Proof.
-  intros Other Cell q cap At. destruct (home_dec q h) as [->|Ne].
+  intros Other Cell q cap At _. destruct (home_dec q h) as [->|Ne].
   - rewrite Cell in At. destruct k; discriminate.
   - exists q. now rewrite <- Other.
 Qed.
@@ -205,16 +206,17 @@ Definition private_effect s l u next v :=
   inherits (lf_store (lc_frame l)) (lf_store (lc_frame next)) /\
   mapped v = mapped u /\ lf_fn (lc_frame next) = lf_fn (lc_frame l) /\ local_bytes s u v.
 
-(** An integer spill can overwrite a slot that used to hold a
-    [[lower]]. For each slot that still holds one, the machine must
-    preserve its bits or copy them from a pointer it just read. *)
+(** The machine can leave a pointer's [[lower]] in place, copy it
+    from an input, or write zero for a null pointer. Several names
+    can share the slot that receives the zero. *)
 Definition slot_flow lo s l u last v results :=
   let fr := lc_frame l in let pm := lo_place lo (lf_fn fr) in
   forall n d cap, pm_lower pm n = HSlot d -> (d mod 8 = 0)%Z -> last (HSlot d) = CCap cap ->
     (~ In n results /\ contents s v d = contents s u d) \/
-    exists src ptr off, In (src,P) (pm_temps pm) /\ In src (next_uses (lf_at fr)) /\
+    (exists src ptr off, In (src,P) (pm_temps pm) /\ In src (next_uses (lf_at fr)) /\
       read_temp pm (lf_store fr) src P = Some (WPtr ptr) /\ ptr_cap ptr = cap /\
-      pm_lower pm src = HSlot off /\ contents s v d = contents s u off.
+      pm_lower pm src = HSlot off /\ contents s v d = contents s u off) \/
+    (cap = CNone /\ contents s v d = 0%Z).
 
 Lemma fixed_slots lo s l u last v : bytes v = bytes u -> slot_flow lo s l u last v [].
 Proof. intros Same n d cap _ _ _. left. split; [tauto|unfold contents; now rewrite Same]. Qed.
@@ -243,7 +245,7 @@ Lemma copied_slots lo s l u last v src d off dest cap val :
 Proof.
   intros fr pm Member Use Read From Cell Low Out Word Copy Other n e k Slot Al Root.
   change (pm_lower pm n = HSlot e) in Slot. destruct (Z.eq_dec e dest) as [->|Ne].
-  - right. rewrite Out in Root. injection Root as <-. unfold read_temp in Read. rewrite From,Cell in Read.
+  - right. left. rewrite Out in Root. injection Root as <-. unfold read_temp in Read. rewrite From,Cell in Read.
     destruct (lf_store fr (pm_home pm src)) as [[x| |]| |] eqn:Addr; try discriminate.
     exists src,(mkPtr x cap),off. split; [exact Member|]. split; [exact Use|].
     split; [change (read_temp pm (lf_store fr) src P = Some (WPtr (mkPtr x cap))); unfold read_temp; now rewrite Addr,From,Cell|auto].

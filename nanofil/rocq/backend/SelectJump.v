@@ -181,7 +181,7 @@ Proof.
     intros w Flag Bw Mw Preserve. eapply choose_edge; [exact T|exact F|exact Yes|exact No|exact Reach|].
     rewrite Flag, Bits. split; [split; [split; reflexivity|exact (Preserve _ _ State)]|].
     split; [|exists []; split; [exact Path|apply fixed_slots; congruence]].
-    split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
+    split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At _; now exists h|].
     split; [congruence|split; [reflexivity|intros p Outside; congruence]]. }
   assert (Scratch : forall pc, fragment addrs c ge lo post
       (rload_into rc src true "rax" "eax" ++ ins "test" "l" [reg "eax";reg "eax"] :: tail) pc first u).

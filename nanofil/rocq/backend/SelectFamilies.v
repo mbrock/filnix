@@ -1271,13 +1271,13 @@ Proof.
     lreachable ge lo (at_inst (fn x) st locals cs (eb_label eb) xs (JGoto t) m fuel) next).
   { intro Jumped. eapply rt_trans; [exact Skip|]. eapply rt_trans; [exact Jumped|exact Run]. }
   assert (Eff : private_effect s0 (at_inst (fn x) st locals cs (eb_label eb) xs (JGoto t) m fuel) u next u).
-  { apply Effect. split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
+  { apply Effect. split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At _; now exists h|].
     split; [reflexivity|]. split; [reflexivity|intros p Away; reflexivity]. }
   assert (After : SelectRetained.resident w md c next u).
   { eapply edge_roots; [exact Inv|exact CurrentFrame|discriminate| | |exact (New _ _ State)|exact Eff|exact Frame|exact (fun K ro => Transfer K ro u)].
     - exact State.
     - split; [|exists []; split; [exact Local|now apply fixed_slots]].
-      split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
+      split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At _; now exists h|].
       split; [reflexivity|]. split; [reflexivity|intros p Away; reflexivity]. }
   pose proof (keep_frame _ _ _ _ _ _ _ _ _ _ Ready CurrentFrame (New _ _ State) Eff) as Later.
   assert (Rep0 : represents md (call_machine c) (at_inst (fn x) st locals cs (eb_label eb) [] (JGoto t) m fuel) u).
@@ -1625,7 +1625,7 @@ Proof.
   pose proof (local_run _ _ _ _ _ Path') as Steps.
   assert (Eff : private_effect s0 curr u out v).
   { split; [reflexivity|]. split; [reflexivity|]. split.
-    + change (inherits st last). intros h cap Cell. exists h. unfold last,SelectPhi.after_moves in Cell.
+    + change (inherits st last). intros h cap Cell _. exists h. unfold last,SelectPhi.after_moves in Cell.
       destruct h; try assumption. destruct (RegsProof.find_pmove_dst _ _) as [mv|]; [destruct (pmv_half mv); discriminate|assumption].
     + destruct Same as (Bytes & M & _). split; [exact M|]. split; [reflexivity|]. intros addr Away. now rewrite Bytes. }
   exists out. split; [exact Steps|]. rewrite Boundary. apply leaf. split; [now apply Next|]. constructor; try assumption.
@@ -1753,7 +1753,7 @@ Proof.
         split; [exact Zneg|]. split; [exact Start|eapply rt_trans; eassumption].
       * apply running; [repeat split; auto; discriminate|exists s0; destruct CurrentFrame; constructor; assumption].
       * eapply private_roots; [exact Ready|exact CurrentFrame|exact State|exact Roots| |discriminate|discriminate|].
-        -- split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At'; now exists h|].
+        -- split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At' _; now exists h|].
            split; [reflexivity|split; [reflexivity|intros p Away; reflexivity]].
         -- intros K ro Meta Old. destruct Program as (_ & Plain & Keep & Env).
            exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Keep Env Ready Path Local Old))).

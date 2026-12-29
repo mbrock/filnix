@@ -97,7 +97,7 @@ Proof.
       * left. split; [reflexivity|]. split.
         -- split; [split; [reflexivity|now exists st]|exact Active].
         -- split; [|exists []; split; [exact Path'|now apply fixed_slots]].
-           unfold private_effect. repeat split; try reflexivity. intros home cap Cell. now exists home.
+           unfold private_effect. repeat split; try reflexivity. intros home cap Cell _. now exists home.
     + rewrite Lines. cbn [List.length]. intros; lia.
     + intros dst next j _ [-> [st' ->]] Dest. cbn [destination] in Dest. subst j. rewrite End.
       split; [exact Cut'|]. split; [apply Site'; [reflexivity|now rewrite Name]|].

@@ -141,7 +141,7 @@ Proof.
        - exact (eq_trans (Write _ (not_eq_sym Apart)) New).
        - intros k Bad. pose proof (eq_trans (eq_sym Word) Bad) as Clash. discriminate. }
     split; [reflexivity|]. split; [reflexivity|]. split; [|exact (conj Map (conj eq_refl Private))].
-    change (inherits st last). intros h k At. destruct (integer_inherits _ _ _ L _ Write Word h k At) as [r E].
+    change (inherits st last). intros h k At Nonnull. destruct (integer_inherits _ _ _ L _ Write Word h k At Nonnull) as [r E].
     destruct (home_dec r (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists r; now rewrite <- Change].
 Qed.
 

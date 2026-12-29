@@ -71,5 +71,5 @@ Proof.
   exists next. assert (Full : lreachable ge lo l next) by (eapply rt_trans; [exact Path|exact Reach]).
   split; [exact Full|]. apply Exit; [exact Full|exact After|exact State| |exact Result].
   split; [exact Mem|]. split; [exact Callers|]. split; [|now split].
-  intros h' cap' Cell. destruct (Origin _ _ Cell) as [src Old]. exact (proj1 Ghost _ _ Old).
+  intros h' cap' Cell Nonnull. destruct (Origin _ _ Cell Nonnull) as [src Old]. exact (proj1 Ghost _ _ Old Nonnull).
 Qed.
