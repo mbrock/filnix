@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectGetter SelectHelper SelectCold SelectCopy
   SelectGetterFrame SelectFile SelectCollect SelectMap SelectMapHelper.
 From Backend Require SelectPollFrame SelectTrace SelectSuspended.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -67,22 +68,22 @@ Qed.
 (** Both allocation and pointer stores can trigger collection. We trace
     the current frame before the call and recover its slots on return.
     Each helper supplies its own proof about the heap it returns. *)
-Theorem framed_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem framed_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc u
     w md K ro arrays s f original st locals cs b ins j m fuel pl rc name :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f original locals cs b ins j m fuel in let curr := at_inst f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned result a hs ge (layout_of md) (cuts os md) rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
-  honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s curr u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   mapped_slots w outer K m u -> tls u = tls s -> frame_helper name ->
   (forall why, allowed_stop w name u why -> finished result ge (layout_of md) c l (RuntimeStop name why) u) ->
-  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
+  reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     valid_call w name u -> borrows w c name u -> call_helper rt name u = Some t ->
-    borrowed_storage w c name u t -> helper_prefix c u -> amd64_reaches a c (S pc) t ->
+    borrowed_storage w c name u t -> helper_prefix c u -> reaches mode c (S pc) t ->
     (forall d, K' d -> K d) -> retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->
     demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
     (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) ->
@@ -113,7 +114,7 @@ Proof.
   destruct (collect_frame w md rt c curr s u ls _ which pl rc K ro arrays original Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live All) as (Kept & Roots & Now & Older).
   assert (Before : retained_on w md c l u small ro arrays) by (destruct Kept; constructor; assumption).
-  eapply (helper_line w md a hs ge _ _ rep c l pc u name); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line| | | |exact (history_at _ _ _ _ _ _ _ _ Heap)|exact (locks_at _ _ _ _ _ _ _ _ Heap)| |].
+  eapply (helper_line_by w md a mode ge _ _ rep c l pc u name); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line| | | |exact (history_at _ _ _ _ _ _ _ _ Heap)|exact (locks_at _ _ _ _ _ _ _ _ Heap)| |].
   - destruct Kind as [->|[->|[->| ->]]]; reflexivity.
   - destruct Kind as [->|[->|[->| ->]]]; unfold reporter; simpl; intuition discriminate.
   - split; [destruct Kind as [->|[->|[->| ->]]]; change (limit (call_machine c) <= stack u <= stack (call_machine c)); lia|].
@@ -137,13 +138,13 @@ Qed.
 (** The first helper returns the new address in RAX. The second
     leaves the address in the frame slot where the processor saved it.
     We retain the destination across both calls by tracing its lower. *)
-Theorem store_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem store_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc u
     w md K ro arrays s f original st locals cs b ins j m fuel pl rc name base obj :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f original locals cs b ins j m fuel in let curr := at_inst f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned result a hs ge (layout_of md) (cuts os md) rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
-  honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s curr u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
@@ -151,9 +152,9 @@ Theorem store_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contrac
   object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   (forall K', demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] -> K' base) ->
   (name = ensure_helper /\ reg64_at u RSI + 16 = base \/ name = barrier_helper) ->
-  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
+  reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
-    amd64_reaches a c (S pc) t -> borrowed_storage w c name u t -> (forall d, K' d -> K d) -> K' base ->
+    reaches mode c (S pc) t -> borrowed_storage w c name u t -> (forall d, K' d -> K d) -> K' base ->
     (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) ->
     (name = ensure_helper -> arr base = reg64_at t RAX /\ arr base <> 0) ->
     (name = barrier_helper -> arr = arrays) -> backed c t -> active_frame w md os a c s next t ->
@@ -163,7 +164,7 @@ Theorem store_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contrac
 Proof.
   intros outer sy pm l curr run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned Free TLS Found Life Dest Args Reach Line Done.
   assert (Kind : name = ensure_helper \/ name = barrier_helper) by tauto.
-  refine (framed_call a c ge hs rep pc u w md K ro arrays s f original st locals cs b ins j m fuel pl rc name
+  refine (framed_call_by a c ge mode rep pc u w md K ro arrays s f original st locals cs b ins j m fuel pl rc name
     Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS _ _ Reach Line _).
   - unfold frame_helper. tauto.
   - intros why Stop. destruct Kind as [->| ->]; [change (why = Exhausted) in Stop; subst why; now left|contradiction].
@@ -187,3 +188,9 @@ Proof.
     destruct (Recover Conv) as (Back & After & Suspended & Active & Slots).
     apply (Done t small arr); try assumption. exact (eq_trans Lock Free).
 Qed.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition framed_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs :=
+  @framed_call_by OutsideStep result rt os a c ge (FileRun a hs).
+Definition store_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs :=
+  @store_call_by OutsideStep result rt os a c ge (FileRun a hs).

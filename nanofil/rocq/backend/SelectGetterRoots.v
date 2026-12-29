@@ -12,18 +12,19 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectGetterCall SelectGetterFrame
   SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm SelectMap SelectMapHelper SelectMoves.
 From Backend Require SelectTrace SelectPollFrame SelectSuspended SelectAuxGetter SelectAuxKeep SelectAuxOrigin SelectMapActive SelectMapOrigin SelectMapStack.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem getter_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
-    w md K ro arrays n (remote : bool) s f st locals cs b ins j m fuel pl rc :
+Theorem getter_roots_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc u
+    w md K ro arrays n (remote : bool) (Route : stays mode (ins0 "call" [get_operand remote n]) u) s f st locals cs b ins j m fuel pl rc :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned result a hs ge (layout_of md) (cuts os md) rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
-  returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  returns_outside a c /\ services mode w md c ->
   (if remote then value_only_import md n /\ label_pc (output_lines os) (getter_symbol (name_text n)) = None
    else getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
@@ -32,7 +33,7 @@ Theorem getter_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contr
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   mapped_slots w outer K m u -> lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
   symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (reg64_at u RSI) ->
-  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [get_operand remote n]) ->
+  reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [get_operand remote n]) ->
   (S pc < List.length (output_lines os))%nat ->
   (forall t x cap K' ro' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     lookup n (ge_globals ge) = Some (mkPtr x cap) ->
@@ -100,7 +101,7 @@ Proof.
     change (tls (Amd64AuditWorld.initial env)+24 <= limit (Amd64AuditWorld.initial env)-stack_slack \/
       stack (Amd64AuditWorld.initial env)+8 <= tls (Amd64AuditWorld.initial env)) in Apart.
     rewrite <- Init in Apart. unfold stack_slack in Apart. lia. }
-  refine (getter_call_run a c ge _ hs rep l pc u w md _ ro arrays n remote Built Unique Env H Ready Out Test Kept Entry Reach Line Size
+  refine (getter_call_run_by a c ge _ mode rep l pc u w md _ ro arrays n remote Route Built Unique Env H Ready Out Test Kept Entry Reach Line Size
     Space (proj1 Range) Align Sep _ _ _).
   1,2: apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia.
   intros t x cap K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Root.
@@ -127,3 +128,7 @@ Proof.
     rewrite (proj1 Frame),(proj1 (proj2 Frame)). pose proof (slot_origin _ _ _ _ Good Framed).
     pose proof (slot_range _ _ _ _ Good). unfold at_slot in *. lia.
 Qed.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition getter_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u w md K ro arrays n remote :=
+  @getter_roots_by OutsideStep result rt os a c ge (FileRun a hs) rep pc u w md K ro arrays n remote eq_refl.

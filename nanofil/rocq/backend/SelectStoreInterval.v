@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Amd64Word Amd64Memory 
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectCopy SelectFile SelectFragment SelectMoves
   SelectStoreState SelectStoreSlow SelectStoreMoves SelectRoutes SelectStoreBarrier SelectStoreEnsure SelectMap.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -25,22 +26,22 @@ Qed.
 (** The collector sees the operands of the original check even when
     the first call has changed the registers. Each return can shrink
     the set of objects that the program still holds. *)
-Theorem store_interval {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem store_interval_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc base block index v addr aux :
   let code := output_lines os in let cut := cuts os md in let l := at_inst f st locals cs b ins j m fuel in
   let pm := function_placement (Abi.module_symbols md) f in
-  let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c in
-  store_site a w md c f pl rc base m -> active_frame w md os a c s l u -> backed c u ->
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) cut rep c in
+  store_site_by a mode w md c f pl rc base m -> active_frame w md os a c s l u -> backed c u ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u -> lock_state w (bytes u) (tls (call_machine c)) = released ->
   local_roots w md c l u K ro -> SelectLocalState.live w md c l u -> SelectAuxPrivate.headers f pl rc s u ->
   (forall J, demands w md J m ro u (lc_frame l) (get_reg S64 RBP u) [] -> J base) -> get_reg S64 RCX u = base ->
   slot (rc_cx rc) KAux = Some aux -> slot_ok rc s u aux ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot aux)) -> lower_form rc s u v ->
-  unique_labels code = true -> amd64_reaches a c pc u ->
+  unique_labels code = true -> reaches mode c pc u ->
   placed_at code pc (flat_map (rpointer_store_effect rc block index v addr) [AuxEnsure; LowerBarrier]) ->
   (forall i, (pc < i < pc+19)%nat -> cut i = false) ->
-  (forall t K' arr, amd64_reaches a c (pc+19)%nat t ->
+  (forall t K' arr, reaches mode c (pc+19)%nat t ->
     active_frame w md os a c s (at_inst f (after_poll st t) locals cs b ins j m fuel) t -> backed c t ->
     retained_on w md c l t K' ro arr -> demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c l t K' ro -> mapped_slots w (call_machine c) K' m t -> lock_state w (bytes t) (tls (call_machine c)) = released ->
@@ -51,8 +52,8 @@ Theorem store_interval {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
     run (cut (pc+19)%nat) l (pc+19)%nat t) -> run false l pc u.
 Proof.
   intros code cut l pm run Site State Back Heap Live Wait Scanned Free Excluded Alive Heads Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
-  pose proof (site_ready _ _ _ _ _ _ _ _ _ Site) as Ready.
-  pose proof (site_plan _ _ _ _ _ _ _ _ _ Site) as Plan. pose proof (site_context _ _ _ _ _ _ _ _ _ Site) as Ctx.
+  pose proof (site_ready_by _ _ _ _ _ _ _ _ _ _ Site) as Ready.
+  pose proof (site_plan_by _ _ _ _ _ _ _ _ _ _ Site) as Plan. pose proof (site_context_by _ _ _ _ _ _ _ _ _ _ Site) as Ctx.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
@@ -66,25 +67,26 @@ Proof.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Pending Plan Ctx) as Before.
   cbn [flat_map] in Here. rewrite app_nil_r in Here. destruct (placed_split _ _ _ _ Here) as [Ensure Barrier].
   rewrite ensure_length in Barrier.
-  eapply ensure_array; [exact Site|exact Pending|exact C|exact Labels|exact Reach|exact Ensure|intros; apply Inside; lia|].
+  eapply ensure_array_by; [exact Site|exact Pending|exact C|exact Labels|exact Reach|exact Ensure|intros; apply Inside; lia|].
   intros y J arr At Mid Words D NZ Lines.
   pose proof (Transport y (mapped_stack _ _ _ _ _ _ _ _ _ _ _ Mid) aux Ok) as Safe.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Mid Plan Ctx) as Body.
   set (z := set_bytes (write_at S64 (bytes y) (at_slot s aux) (get_reg S64 RDX y)) y).
   destruct (save_aux a w md c s l base ro J arr y pl rc aux (get_reg S64 RDX y) Ready Mid Plan Ctx Safe Apart
-    (site_valid _ _ _ _ _ _ _ _ _ Site) (site_function _ _ _ _ _ _ _ _ _ Site)
-    (SelectRuntime.linked_origins _ _ (site_honest _ _ _ _ _ _ _ _ _ Site)) Slot
+    (site_valid_by _ _ _ _ _ _ _ _ _ _ Site) (site_function_by _ _ _ _ _ _ _ _ _ _ Site)
+    (SelectRuntime.linked_origins _ _ (site_honest_by _ _ _ _ _ _ _ _ _ _ Site)) Slot
     (SelectAuxPrivate.keep_headers _ _ _ _ _ _ Heads Area (fun d Good _ _ => Words d (slot_range _ _ _ _ Good))))
     as (Saved & Slots & Value).
   change (contents s z aux = wrap S64 (get_reg S64 RDX y)) in Value. rewrite wrap_small in Value by apply get_reg_range.
   unfold slot_store,with_slot in Lines. rewrite Slot in Lines.
-  eapply move_next; [exact (save_slot a c (layout_of md) l s (bounds_at _ _ _ _ _ _ _ _ State) rc y aux "rdx" RDX
+  eapply move_next_by; [|exact (save_slot a c (layout_of md) l s (bounds_at _ _ _ _ _ _ _ _ State) rc y aux "rdx" RDX
     eq_refl Safe (proj1 (body_frame _ _ _ _ _ Body)))|exact At|exact Lines|].
+  { intros x [<-|[]] t. apply ordinary_here. discriminate. }
   rewrite Inside by lia. replace (S (pc+9)) with (pc+10)%nat by lia. intro Next.
   assert (Lower : lower_form rc s z v).
   { destruct v; try exact Form. destruct Form as (d & Key & Read). exists d. split; [exact Key|].
     exact (Transport z (mapped_stack _ _ _ _ _ _ _ _ _ _ _ Saved) d Read). }
-  eapply lower_barrier; [exact Site|exact Saved|exact Lower|exact Labels|exact Next|exact Barrier|intros; apply Inside; lia|].
+  eapply lower_barrier_by; [exact Site|exact Saved|exact Lower|exact Labels|exact Next|exact Barrier|intros; apply Inside; lia|].
   replace (pc+10+9)%nat with (pc+19)%nat by lia. intros t K' Finish Final Kept.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Final Plan Ctx) as End.
   destruct Final as [Active M Ret Roots Older Rows Released Base [Private [Installed _]]].
@@ -97,3 +99,7 @@ Proof.
     rewrite (Kept d Bound). unfold z. rewrite spill_other; [exact (Words d Bound)|congruence|
       exact (slot_align _ _ _ _ Safe')|exact (slot_align _ _ _ _ Ok)].
 Qed.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition store_interval {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs :=
+  @store_interval_by OutsideStep result rt os a c ge (FileRun a hs).

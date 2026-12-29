@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectCopy SelectFile SelectFragment SelectMoves
   SelectStoreState SelectStoreHelper.
 From Backend Require SelectPollFrame.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -27,29 +28,34 @@ Proof.
   rewrite Plan in P. injection P as <-. rewrite Ctx in C. now injection C as <-.
 Qed.
 
-Record store_site {rt os} (a : addresses rt (output_lines os)) w md c f pl rc base m : Prop := {
-  site_valid : validated md;
-  site_plain : plain_module md;
-  site_reads : no_dropped_reads md;
-  site_built : compiles_to_amd64 md (output_lines os);
-  site_honest : honest w rt;
-  site_ready : SelectRuntime.ready w md c;
-  site_outside : returns_outside a c /\ SelectRuntime.sites_for w md c a;
-  site_function : In (IFunc f) md;
-  site_plan : Abi.lower_function (Abi.module_symbols md) f = Some pl;
-  site_context : allocated_context (Abi.module_symbols md) f pl = Some rc;
-  site_check : SelectPollFrame.check (function_placement (Abi.module_symbols md) f) rc = true;
-  site_object : exists obj, object_region base (m_regions m) = Some obj /\ r_life obj = Live
+(** A store can call two helpers. We keep their contract here so that
+    both calls use the same test for a target outside the program. *)
+Record store_site_with {rt os} (a : addresses rt (output_lines os)) (sites : world -> Syntax.module -> function_call -> Prop) w md c f pl rc base m : Prop := {
+  site_valid_by : validated md;
+  site_plain_by : plain_module md;
+  site_reads_by : no_dropped_reads md;
+  site_built_by : compiles_to_amd64 md (output_lines os);
+  site_honest_by : honest w rt;
+  site_ready_by : SelectRuntime.ready w md c;
+  site_outside_by : returns_outside a c /\ sites w md c;
+  site_function_by : In (IFunc f) md;
+  site_plan_by : Abi.lower_function (Abi.module_symbols md) f = Some pl;
+  site_context_by : allocated_context (Abi.module_symbols md) f pl = Some rc;
+  site_check_by : SelectPollFrame.check (function_placement (Abi.module_symbols md) f) rc = true;
+  site_object_by : exists obj, object_region base (m_regions m) = Some obj /\ r_life obj = Live
 }.
 
-Theorem slow_store {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Definition store_site_by {rt os} (a : addresses rt (output_lines os)) (mode : routing a) :=
+  store_site_with a (services mode).
+
+Theorem slow_store_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc name base :
   let l := at_inst f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned result a hs ge (layout_of md) (cuts os md) rep c in
-  store_site a w md c f pl rc base m -> pending_store a w md c s l base ro K arrays u -> tls u = tls s ->
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) rep c in
+  store_site_by a mode w md c f pl rc base m -> pending_store a w md c s l base ro K arrays u -> tls u = tls s ->
   (name = ensure_helper /\ reg64_at u RSI + 16 = base \/ name = barrier_helper) ->
-  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
-  (forall t K' arr, amd64_reaches a c (S pc) t -> pending_store a w md c s l base ro K' arr t -> frame_words rc s u t ->
+  reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
+  (forall t K' arr, reaches mode c (S pc) t -> pending_store a w md c s l base ro K' arr t -> frame_words rc s u t ->
     (name = ensure_helper -> arr base = reg64_at t RAX /\ arr base <> 0) ->
     (name = barrier_helper -> arr = arrays) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
@@ -60,7 +66,7 @@ Proof.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   pose proof (body_frame _ _ _ _ _ Body) as Frame. pose proof (proj1 Frame) as BP.
-  eapply (store_call a c ge hs rep pc u w md K ro arrays s f st (after_poll st u) locals cs b ins j m fuel pl rc name base obj);
+  eapply (store_call_by a c ge mode rep pc u w md K ro arrays s f st (after_poll st u) locals cs b ins j m fuel pl rc name base obj);
     [exact Valid|exact Plain|exact Reads|exact Built|exact Honest|exact Ready|exact Out|exact Fn|exact Plan|exact Ctx|exact Check|
      exact State|exact Back|exact Heap|now rewrite BP|exact Older|exact Scanned|exact Free|exact TLS|exact Found|exact Life|now rewrite BP|
      exact Args|exact Reach|exact Line|].
@@ -86,3 +92,35 @@ Proof.
     rewrite Plan in P. injection P as <-. change (allocated_context (Abi.module_symbols md) f pl = Some r) in C.
     rewrite Ctx in C. injection C as <-. intros d Safe _ _. apply Words. exact (slot_range _ _ _ _ Safe).
 Qed.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition slow_store {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs :=
+  @slow_store_by OutsideStep result rt os a c ge (FileRun a hs).
+Definition store_site {rt os} (a : addresses rt (output_lines os)) :=
+  store_site_with a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition Build_store_site rt os (a : addresses rt (output_lines os)) :=
+  @Build_store_site_with rt os a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_valid {rt os} (a : addresses rt (output_lines os)) :=
+  site_valid_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_plain {rt os} (a : addresses rt (output_lines os)) :=
+  site_plain_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_reads {rt os} (a : addresses rt (output_lines os)) :=
+  site_reads_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_built {rt os} (a : addresses rt (output_lines os)) :=
+  site_built_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_honest {rt os} (a : addresses rt (output_lines os)) :=
+  site_honest_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_ready {rt os} (a : addresses rt (output_lines os)) :=
+  site_ready_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_outside {rt os} (a : addresses rt (output_lines os)) :=
+  site_outside_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_function {rt os} (a : addresses rt (output_lines os)) :=
+  site_function_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_plan {rt os} (a : addresses rt (output_lines os)) :=
+  site_plan_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_context {rt os} (a : addresses rt (output_lines os)) :=
+  site_context_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_check {rt os} (a : addresses rt (output_lines os)) :=
+  site_check_by a (fun w md c => SelectRuntime.sites_for w md c a).
+Definition site_object {rt os} (a : addresses rt (output_lines os)) :=
+  site_object_by a (fun w md c => SelectRuntime.sites_for w md c a).

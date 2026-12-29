@@ -9,13 +9,14 @@ From Backend Require Import Asm Plan Layout Emit Regs Located LocatedAllocation 
   SelectEdges Amd64StaticUsesLines Amd64Survives Amd64Compiled Amd64File Amd64Procedure
   Amd64AuditDecode Amd64LoopGuard SelectFile SelectBranch SelectDriver SelectRoutes Fuse.
 From Backend Require SelectExternal SelectFused.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope list_scope.
 
 Section Window.
 Context {OutsideStep : OpenIR.effect}.
 Context (os : list (list (list line))) (md : Syntax.module).
-Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Hypothesis Unique : unique_labels (output_lines os) = true.
 Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
 
@@ -27,10 +28,10 @@ Lemma poll_lines rc p tag l : redge_moves rc p (Poll l) tag =
 Proof. unfold redge_moves. cbn [edge_label]. now rewrite app_nil_r. Qed.
 
 Context {result : FileCall.exit_contract}.
-Definition interval rc p tag l j c inv pc :=
+Definition interval_by rc p tag l j c inv pc :=
   let cx := rc_cx rc in let moves := redge_moves rc p (To l) tag in let lines := rpollcheck cx p tag in
   let test := pc + List.length moves in let last := test + List.length lines in
-  let run := segment FileCall.owned result a hs ge (layout_of md) (cuts os md) inv c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) inv c in
   placed_at (output_lines os) pc moves /\ placed_at (output_lines os) test lines /\
   (forall k, pc < k < last -> cuts os md k = false) /\
   label_pc (output_lines os) (local_label cx p tag "poll"%string) = Some last /\
@@ -40,7 +41,7 @@ Definition interval rc p tag l j c inv pc :=
 (** The conditional jump selects one arm before the [[poll]] starts.
     A jump at the end of that arm skips the other arm. If the target
     follows immediately, the machine crosses its label instead. *)
-Lemma arm_window rc p tag l j d c inv base stop pc skip :
+Lemma arm_window_by rc p tag l j d c inv base stop pc skip :
   let cx := rc_cx rc in let lines := rpollcheck cx p tag in
   let name := block_label cx l in let moves := redge_moves rc p (Poll l) tag in
   let last := pc + List.length moves in
@@ -49,23 +50,23 @@ Lemma arm_window rc p tag l j d c inv base stop pc skip :
   (skip = true -> cuts os md stop = false /\ nth_error (output_lines os) stop = Some (label name) /\ j = S stop) ->
   placed_at (output_lines os) pc (moves ++ if skip then [] else [ins0 "jmp"%string [sym name]]) ->
   (if skip then last = stop else last < stop) ->
-  interval rc p tag l j c inv pc.
+  interval_by rc p tag l j c inv pc.
 Proof.
   intros cx lines name moves last Slot Label Inside Begin Fall Here Range.
   destruct (placed_split _ _ _ _ Here) as [Both Tail].
   unfold moves in Both. rewrite poll_lines in Both. destruct (placed_split _ _ _ _ Both) as [First Placed].
   assert (End : last = pc + List.length (redge_moves rc p (To l) tag) + List.length lines).
   { unfold last,moves. now rewrite poll_lines,length_app,Nat.add_assoc. }
-  unfold interval. fold cx lines. rewrite <- End. split; [exact First|].
+  unfold interval_by. fold cx lines. rewrite <- End. split; [exact First|].
   assert (Length : List.length lines = 8).
   { unfold lines,rpollcheck,slot_load,with_slot. rewrite Slot. reflexivity. }
   split; [exact Placed|]. split; [intros; apply Inside; destruct skip; lia|]. split.
   - rewrite End,Length,Nat.add_succ_r. apply local_target; [exact Unique|].
     apply Placed. unfold lines,rpollcheck,slot_load,with_slot. fold cx. rewrite Slot. reflexivity.
   - intros curr next v Path Done. destruct skip.
-    + destruct (Fall eq_refl) as (Open & At & ->). rewrite Range,Open. eapply cross_label; eassumption.
+    + destruct (Fall eq_refl) as (Open & At & ->). rewrite Range,Open. eapply routed_label; eassumption.
     + rewrite (Inside last ltac:(lia)).
-      destruct (placed_cons _ _ _ _ Tail) as [At _]. eapply line_rule; [exact At| |].
+      destruct (placed_cons _ _ _ _ Tail) as [At _]. eapply routed_line; [exact At|apply ordinary_here; discriminate| |].
       * exists (Basic (Amd64AuditDecode.Jump None name)). split; [reflexivity|].
         intros addr size need Touch. rewrite file_attempted_basic in Touch. discriminate.
       * intro h. assert (Step : file_step a h last (ins0 "jmp"%string [sym name]) v = Some (Go j,v)).
@@ -76,14 +77,14 @@ Qed.
 (** An unconditional jump has only one arm. Its moves start on the
     first line, and the compiler can omit the final jump if the
     destination follows the poll. *)
-Lemma poll_window x n eb b gs l j d c inv :
+Lemma poll_window_by x n eb b gs l j d c inv :
   let rc := context x in let cx := rc_cx rc in let p := eb_label eb in
   In x (items md) -> listing os (index x) (fn x) (lowered x) rc ->
   SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (Poll l))) ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
   placed_at (output_lines os) (start os x) (emitted x) -> SelectFused.runtime_only x = true ->
   slot cx KThread = Some d -> label_pc (output_lines os) (block_label cx l) = Some j ->
-  interval rc p "j"%string l j c inv (start os x).
+  interval_by rc p "j"%string l j c inv (start os x).
 Proof.
   intros rc cx p X Listed Act Jump E Aligned Here Calls Slot Label.
   set (fall := to_next (Poll l) (following (lowered x) n)).
@@ -92,7 +93,7 @@ Proof.
   { unfold emitted. rewrite Act,Jump. unfold rejump_lines,rpjump_lines,rselected_edge,redge.
     fold fall. destruct fall; [now rewrite app_nil_r|reflexivity]. }
   pose proof (SelectFused.external_returns os md x _ (fun name => SelectExternal.runtime_external md os name Built) Calls) as No.
-  rewrite Code in Here. apply (arm_window rc p "j"%string l j d c inv (start os x) (finish os x) _ fall Slot Label);
+  rewrite Code in Here. apply (arm_window_by rc p "j"%string l j d c inv (start os x) (finish os x) _ fall Slot Label);
     [|apply Nat.le_refl| |exact Here|].
   - intros k Range. apply (window_interior os md x (start os x) k Built X (Nat.le_refl _)).
     unfold window. rewrite No,Nat.sub_diag. exact Range.
@@ -109,3 +110,11 @@ Proof.
   - unfold finish. rewrite Code,length_app. fold moves. destruct fall; cbn [List.length]; lia.
 Qed.
 End Window.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition interval {OutsideStep : OpenIR.effect} os md {rt} (a : addresses rt (output_lines os)) ge hs {result : FileCall.exit_contract} :=
+  @interval_by OutsideStep os md rt a ge (FileRun a hs) result.
+Definition arm_window {OutsideStep : OpenIR.effect} os md {rt} (a : addresses rt (output_lines os)) ge hs Unique {result : FileCall.exit_contract} :=
+  @arm_window_by OutsideStep os md rt a ge (FileRun a hs) Unique result.
+Definition poll_window {OutsideStep : OpenIR.effect} os md {rt} (a : addresses rt (output_lines os)) ge hs Unique Built {result : FileCall.exit_contract} :=
+  @poll_window_by OutsideStep os md rt a ge (FileRun a hs) Unique Built result.

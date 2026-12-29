@@ -11,6 +11,7 @@ From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machi
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Located Gimso SelectTerms
   SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
   SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectFunctionGet SelectGetterForm SelectImportedReturn.
+From Backend Require Import SelectRouting SelectInv.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -40,16 +41,16 @@ Proof.
   rewrite Move. exists l. split; [apply rt_refl|]. now left.
 Qed.
 
-Theorem getter_call_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
-    w md K ro arrays n (remote : bool) :
+Theorem getter_call_run_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo (mode : routing a) rep l pc u
+    w md K ro arrays n (remote : bool) (Route : stays mode (ins0 "call" [get_operand remote n]) u) :
   let code := output_lines outputs in let cut := cuts outputs md in let s := call_machine c in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
-  environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ sites_for w md c a ->
+  environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   (if remote then value_only_import md n /\ label_pc code (getter_symbol (name_text n)) = None
    else getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
   retained_on w md c l u K ro arrays -> entry_roots w c l K u ->
-  amd64_reaches a c pc u -> nth_error code pc = Some (ins0 "call" [get_operand remote n]) ->
+  reaches mode c pc u -> nth_error code pc = Some (ins0 "call" [get_operand remote n]) ->
   (S pc < List.length code)%nat -> 16 <= stack u <= stack s -> limit s <= stack u -> stack u mod 16 = 0 ->
   (stack s+8 <= tls s \/ tls s+24 <= stack u-16) ->
   accessible S64 (stack u-8) u = true -> accessible S64 (stack u-16) u = true ->
@@ -75,7 +76,7 @@ Proof.
     assert (Comp : compiles_to_amd64 md code) by (exists outputs; auto).
     destruct (proj2 Out pc _ name u _ H Comp (proj1 Out) Reach Here (or_introl (conj External eq_refl))
       (history_at _ _ _ _ _ _ _ _ State) (or_intror Site) (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
-    refine (borrowed_line w md a hs ge lo cut rep c l pc u name Ready H Reach Here External _ _ Valid Loan _ _).
+    refine (borrowed_line_by w md a mode ge lo cut rep c l pc u name Route Ready H Reach Here External _ _ Valid Loan _ _).
     - unfold reporter,name. simpl. intuition discriminate.
     - fold s. lia.
     - intros why Halt. change (if data_getter w name then why = BeginOverflow \/ why = Exhausted else False) in Halt.
@@ -136,11 +137,11 @@ Proof.
     destruct (function_address _ _ _ _ _ _ _ _ Env H Ready Local (history_at _ _ _ _ _ _ _ _ Kept))
       as (b & f & Row & Header & Symbol & Global & _).
     assert (Small : wrap S64 b = b) by (apply wrap_small; change (0 <= b < 2^64); pose proof (proj1 Header); lia).
-    eapply (getter_call a c ge lo hs cut rep result l pc _ dst u _ (or_introl eq_refl)
+    eapply (getter_call_by a c ge lo mode cut rep result l pc _ dst u _ Route (or_introl eq_refl)
       Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; unfold stack_slack; lia) Map).
     intros _ _. fold v. fold cut in Interior. rewrite Interior by lia.
-    eapply (placed_continuation FileCall.owned result a hs c ge lo cut rep post (dst+3)%nat l
-      (Exit _) (getter_lines n) dst l v); [apply rt_refl|exact Lines|reflexivity|intros; apply Interior; lia|].
+    eapply (placed_local mode c ge lo cut rep post (dst+3)%nat l
+      (Exit _) (getter_lines n) dst l v); [intros line Seen t; simpl in Seen; repeat (destruct Seen as [<-|Seen]; [apply ordinary_here; discriminate|]); contradiction|apply rt_refl|exact Lines|reflexivity|intros; apply Interior; lia|].
     eapply local_pair; [exact Symbol|exact Small|].
     set (y := set_reg S64 RDX b (set_reg S64 RAX b v)).
     eapply (Ret b _ Global _ y K ro arrays).
@@ -160,26 +161,30 @@ Proof.
   fold cut in Interior. destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Local & Global).
   set (d := LocalData (name_text n) (has_readonly flags) align items) in *.
   set (b := payload_base g). specialize (Ret _ _ Global).
-  eapply (getter_call a c ge lo hs cut rep result l pc (local_getter d) dst u _ (or_introl eq_refl)
+  eapply (getter_call_by a c ge lo mode cut rep result l pc (local_getter d) dst u _ Route (or_introl eq_refl)
     Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; unfold stack_slack; lia) Map).
   intros Arrive _. fold v in Arrive |- *. rewrite Interior by lia.
   assert (Case : miss v g \/ (word_at v (address g) <> 0 /\ word_at v (address g+8) <> 0)).
   { unfold miss. destruct (Z.eq_dec (word_at v (address g)) 0), (Z.eq_dec (word_at v (address g+8)) 0); tauto. }
   destruct Case as [Miss|[Left Right]].
-  - eapply (cold_getter a hs ge lo cut rep c l w md K ro arrays n g _ align items dst v Ready H
+  - eapply (cold_getter_by a mode ge lo cut rep c l w md K ro arrays n g _ align items dst v Ready H
       (ex_intro _ outputs (conj Built (conj eq_refl Unique))) Out Entry Local Kept Enter Miss Arrive Warm Cold Interior Table Fits Defined);
       [fold s; lia|fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; now rewrite Zminus_mod,Align|
        unfold separate; fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; exact Scratch|].
     intros j y K' ro' arr _ Line Keep Saved Free X Y Grow After Live Root.
-    eapply (placed_continuation FileCall.owned result a hs c ge lo cut rep post (j+1)%nat l
-      (Exit _) [ins0 "ret" []] j l y); [apply rt_refl| |reflexivity|intros; lia|exact (Ret _ _ _ _ _ Keep (or_intror Saved) Free X Y Grow After (or_introl (or_introl (conj Root (or_intror Live)))))].
+    eapply (placed_local mode c ge lo cut rep post (j+1)%nat l
+      (Exit _) [ins0 "ret" []] j l y); [intros line Seen t; simpl in Seen; repeat (destruct Seen as [<-|Seen]; [apply ordinary_here; discriminate|]); contradiction|apply rt_refl| |reflexivity|intros; lia|exact (Ret _ _ _ _ _ Keep (or_intror Saved) Free X Y Grow After (or_introl (or_introl (conj Root (or_intror Live)))))].
     intros [|[|k]] row Eq; try discriminate. injection Eq as Eq. subst row. now rewrite Nat.add_0_r.
   - destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H Kept Entry Local Left Right) as (Hit & Live & Root).
-    eapply (placed_continuation FileCall.owned result a hs c ge lo cut rep post (dst+7)%nat l
-      (Exit _) (warm_lines d) dst l v); [apply rt_refl|exact Warm|reflexivity|intros; apply Interior; lia|].
+    eapply (placed_local mode c ge lo cut rep post (dst+7)%nat l
+      (Exit _) (warm_lines d) dst l v); [intros line Seen t; simpl in Seen; repeat (destruct Seen as [<-|Seen]; [apply ordinary_here; discriminate|]); contradiction|apply rt_refl|exact Warm|reflexivity|intros; apply Interior; lia|].
     eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Kept Hit Defined).
     intros y After Bytes Maps X Y Regs. eapply (Ret _ y K ro arrays);
       [|left; unfold word_at; now rewrite Bytes|rewrite Bytes; exact (proj1 (proj2 Enter))|exact X|exact Y|split; auto|exact After|left; left; split; [exact Root|now right]].
     eapply intact_prepare; [|exact Bytes|exact Maps|intros r Safe; apply Regs; intro E; subst r; apply Safe; simpl; auto].
     constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split|unfold SelectAuxGetter.arrays_kept; repeat split].
 Qed.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition getter_call_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u w md K ro arrays n remote :=
+  @getter_call_run_by OutsideStep result rt outputs a c ge lo (FileRun a hs) rep l pc u w md K ro arrays n remote eq_refl.

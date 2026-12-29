@@ -14,6 +14,8 @@ From Backend Require Import SelectImportLane.
 From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectWire SelectRetained SelectPoll LocatedNeed LocatedReplay SelectResult.
 From Backend Require Export SelectLiveness SelectFlow SelectAdapterFrame.
 From Backend Require SelectForwardWindow SelectForwardTrace SelectLocalState SelectLocalKeep SelectLocalHomes LocatedMemory.
+From Backend Require Import SelectRouting Amd64Procedure Amd64LoopGuard.
+From Backend Require SelectRun OpenLocated.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -114,9 +116,9 @@ Proof.
   rewrite <- Init in Apart. lia.
 Qed.
 
-(** A collection can change the heap mapping. We compare the two
-    mappings on the stack and thread record that the caller lent
-    to the helper. *)
+(** The collector can release heap pages, but the caller still
+    needs its stack and thread record. We check that the caller
+    can still read and write them when the helper returns. *)
 Lemma frame_mapping c s u v rc : backed c u -> backed c v -> stack s <= stack (call_machine c) ->
   limit s = limit (call_machine c) -> tls s = tls (call_machine c) -> exit_area rc s u ->
   exit_area rc s v /\ forall d, slot_ok rc s u d -> slot_ok rc s v d.
@@ -161,6 +163,76 @@ Proof.
 Qed.
 
 Local Open Scope nat_scope.
+
+(** ## Following a local instruction *)
+
+(** If the instruction cannot call another file, every step belongs
+    to the original located program. We keep that path so that the
+    next cut can reuse the facts it established about the frame. *)
+Section LocalPlacement.
+Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
+  {rt code} {a : addresses rt code} (mode : routing a) (c : function_call) (ge : genv) (lo : layout)
+  (cut : nat -> bool) (inv : function_call -> lconfig -> nat -> machine -> Prop).
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut inv c.
+
+Lemma local_leaf l pc u : inv c l pc u -> run true l pc u.
+Proof. intro State. apply as_tree, SelectRun.leaf. exact State. Qed.
+
+Context (post : option target -> lconfig -> machine -> Prop) (last : nat) (start : lconfig).
+
+Lemma placed_local
+  (exit_at : forall dst l v j, lreachable ge lo start l -> post dst l v -> SelectFragment.destination code last dst j ->
+    run (cut j) l j v)
+  lines pc l u : stays_on mode lines -> lreachable ge lo start l -> placed_at code pc lines -> pc + List.length lines = last ->
+  (forall j, pc < j < last -> cut j = false) -> fragment result a c ge lo post lines pc l u ->
+  run (match lines with [] => cut pc | _ => false end) l pc u.
+Proof.
+  intros Local Path Here Size Interior Run.
+  refine (placed_by mode FileCall.owned result ge lo cut inv c
+    (fun dst m v => lreachable ge lo start m /\ post dst m v) last start _ lines pc l u
+    (OpenLocated.lift_run _ _ _ _ _ Path) Here Size Interior _).
+  - intros dst m v j _ [Steps End]. exact (exit_at dst m v j Steps End).
+  - apply SelectRun.local_fragment_lift; [apply Forall_forall; exact Local|].
+    clear Local Here Size Interior. revert pc l u Path Run.
+    induction lines as [|[[z|n]|x|op suf args|d] tail IH]; intros pc l u Path Run; try contradiction.
+    + now split.
+    + exact (IH (S pc) l u Path Run).
+    + destruct Run as [Access Step]. split; [exact Access|]. intro h. specialize (Step h).
+      destruct (file_step a h pc (Ins op suf args) u) as [[[j|why] v]|]; try exact Step.
+      destruct Step as (m & Next & [[Same Rest]|(name & Target & End)]); exists m; split; [exact Next| |exact Next|].
+      * left. split; [exact Same|]. apply IH; [eapply rt_trans; eassumption|exact Rest].
+      * right. exists name. split; [exact Target|]. split; [eapply rt_trans; eassumption|exact End].
+Qed.
+
+Lemma segment_local
+  (exit_at : forall dst l v j, lreachable ge lo start l -> post dst l v -> SelectFragment.destination code last dst j ->
+    cut j = true /\ inv c l j v)
+  lines pc l u : stays_on mode lines -> lreachable ge lo start l -> placed_at code pc lines -> pc + List.length lines = last ->
+  (forall j, pc < j < last -> cut j = false) -> fragment result a c ge lo post lines pc l u ->
+  run (match lines with [] => cut pc | _ => false end) l pc u.
+Proof.
+  apply placed_local. intros dst m v j Path End Target.
+  destruct (exit_at dst m v j Path End Target) as [Cut State]. rewrite Cut. now apply local_leaf.
+Qed.
+End LocalPlacement.
+
+(** After a return the caller can reclaim its argument area, test the
+    exception flag and save the result. None of these instructions
+    calls another function. *)
+Lemma result_stays {rt code} {a : addresses rt code} (mode : routing a) rc pop dest :
+  stays_on mode (release pop ++ rfast_result rc Plan.Registers (channels_of dest)).
+Proof.
+  intros x InX u. apply in_app_iff in InX as [Pop|Result].
+  - unfold release in Pop. destruct (pop >? 0)%Z; [destruct Pop as [<-|[]]|contradiction].
+    apply ordinary_here. discriminate.
+  - destruct dest as [[ [d|] |d ]|[|] d];
+      cbn [channels_of SelectResult.result_slots SelectCall.channel SelectResult.pointer_channel rfast_result rreg_slot_stores_acc
+        lane_class from_xmm rstore_key slot_store with_slot] in Result;
+      repeat match type of Result with context [match ?y with Some _ => _ | None => _ end] => destruct y end;
+      unfold slot_store,with_slot in Result;
+      repeat match type of Result with context [slot ?cx ?k] => destruct (slot cx k) end;
+      repeat (destruct Result as [<-|Result]; [apply ordinary_here; discriminate|]); contradiction.
+Qed.
 Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines outputs)) (ge : genv).
@@ -503,21 +575,40 @@ Definition phase_at skip c l pc u := match skip with
   | [d] => pointer_phase c l pc u d
   | _ => False end.
 
-Record inv_at skip c l pc u : Prop := {
-  prepared : SelectRuntime.ready w md c;
-  external : returns_outside a c /\ SelectRuntime.sites_for w md c a;
-  origin : exists entry, label_pc (output_lines outputs) (call_label c) = Some entry;
-  path : reached md ge c l;
-  replay_state : LocatedReplay.replay md ge c l;
-  mapping : backed c u;
-  state : phase_at skip c l pc u;
-  roots : SelectRetained.resident_with skip w md c l u;
-  checked_program : program_ok;
-  local_state : SelectLocalState.live w md c l u
+(** The runtime answers calls that leave the program. The caller
+    supplies the test for those calls because linking another file
+    can turn an external call into a call to compiled code. *)
+Record inv_with (sites : function_call -> Prop) skip c l pc u : Prop := {
+  prepared_with : SelectRuntime.ready w md c;
+  external_with : returns_outside a c /\ sites c;
+  origin_with : exists entry, label_pc (output_lines outputs) (call_label c) = Some entry;
+  path_with : reached md ge c l;
+  replay_state_with : LocatedReplay.replay md ge c l;
+  mapping_with : backed c u;
+  state_with : phase_at skip c l pc u;
+  roots_with : SelectRetained.resident_with skip w md c l u;
+  checked_program_with : program_ok;
+  local_state_with : SelectLocalState.live w md c l u
 }.
 
+(** For a single file the runtime answers each call whose target
+    lies outside that file. The file proofs use this test throughout. *)
+Definition inv_at := inv_with (fun c => SelectRuntime.sites_for w md c a).
+Definition Build_inv_at := Build_inv_with (fun c => SelectRuntime.sites_for w md c a).
+Definition prepared := prepared_with (fun c => SelectRuntime.sites_for w md c a).
+Definition external := external_with (fun c => SelectRuntime.sites_for w md c a).
+Definition origin := origin_with (fun c => SelectRuntime.sites_for w md c a).
+Definition path := path_with (fun c => SelectRuntime.sites_for w md c a).
+Definition replay_state := replay_state_with (fun c => SelectRuntime.sites_for w md c a).
+Definition mapping := mapping_with (fun c => SelectRuntime.sites_for w md c a).
+Definition state := state_with (fun c => SelectRuntime.sites_for w md c a).
+Definition roots := roots_with (fun c => SelectRuntime.sites_for w md c a).
+Definition checked_program := checked_program_with (fun c => SelectRuntime.sites_for w md c a).
+Definition local_state := local_state_with (fun c => SelectRuntime.sites_for w md c a).
 Arguments path {skip} c l pc u _.
 Definition inv := inv_at [].
+Definition inv_at_by (mode : routing a) := inv_with (services mode w md).
+Definition inv_by (mode : routing a) := inv_at_by mode [].
 
 (** A fused instruction can include several IR steps. Each step can
     change bytes, but leaves every object's identity and bounds intact. *)
@@ -694,19 +785,21 @@ Proof.
   intros d Good Free _. exact (Kept _ (slot_align _ _ _ _ Good) Free).
 Qed.
 
-Lemma generation_released c l pc u : inv c l pc u ->
+Section Starting.
+Context (mode : routing a).
+Lemma generation_released_by c l pc u : (inv_by mode) c l pc u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released.
 Proof. intros [_ _ _ _ _ _ _ (K & ro & arrays & _ & _ & _ & _ & _ & Free)]. exact Free. Qed.
 
 (** The first cut precedes the prologue. The entry item executes
     [SelectEntry.prologue] and establishes the first running frame. *)
-Lemma seed_at c pc fr st x : program_ok -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+Lemma seed_at_by c pc fr st x : program_ok -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   label_pc (output_lines outputs) (call_label c) = Some pc ->
   call_frame (call_function c) (call_arguments c) = Some fr ->
   loaded (lo_place lo (call_function c)) (fr_env fr) st ->
   st = SelectHomes.initial_store rt (Abi.module_symbols md) c (fr_env fr) ->
   action x = Entry -> pc = start outputs x -> site outputs md x (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc ->
-  cuts outputs md pc = true /\ rep outputs md inv c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c).
+  cuts outputs md pc = true /\ rep outputs md (inv_by mode) c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c).
 Proof.
   intros Program Ready Outside At Frame Load Seed Kind Start Site. split.
   - apply existsb_exists. exists x. split; [exact (proj1 Site)|]. apply existsb_exists. exists pc.
@@ -726,6 +819,10 @@ Proof.
       destruct (fn_blocks (call_function c)); [discriminate|]. rewrite NV in Frame.
       injection Frame as <-. intros _. repeat split.
 Qed.
+
+End Starting.
+Definition generation_released := generation_released_by (FileRun a (fun _ _ _ => false)).
+Definition seed_at := seed_at_by (FileRun a (fun _ _ _ => false)).
 
 Section Families.
 Context {result : FileCall.exit_contract}.
@@ -871,11 +968,13 @@ Definition scalar_returned c parent next caller d pop v :=
   (forall h, pending_result (active md parent next) caller d (released pop h v)) \/
   (frame caller parent (released pop (hs 0 0) v) /\ spill_pending c next caller d pop v).
 
+Section Routed.
+Context (mode : routing a).
 (** The caller's saved store supplies every lower that survives the
     return. Older callers still need the same objects. *)
-Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d s parent ret pop :
+Lemma resume_segment_by c pc u line tail resume fr lf pd cs m fuel caller d s parent ret pop (LocalLines : stays_on mode (line :: tail)) :
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
-  program_ok -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  program_ok -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c ret -> lc_mem ret = m -> backed c u ->
   (forall st v, let next := mkLConfig (with_store lf st) cs m fuel in
@@ -897,12 +996,12 @@ Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d s paren
     (forall p, (p < tls s + 16 \/ tls s + 24 <= p)%Z -> bytes v p = bytes u p) /\
     scalar_returned c parent next caller d pop v)
     (line :: tail) pc l u ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
   intros l Program Ready External Origin (n & init & first & Neg & Start & Path) Replay Mem Map Roots Objects Suffix
     Room Window Control Restore Point' (x & Site) Here Interior Run.
-  refine (placed_segment FileCall.owned result a hs c ge lo (cuts outputs md) (rep outputs md inv)
-    _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Run).
+  refine (segment_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
+    _ _ l _ _ _ _ _ LocalLines (rt_refl _ _ _) Here eq_refl Interior Run).
   intros dst next v j Reach (-> & (st' & -> & Step) & Same & Private & Bytes & Pending) Dst.
   change (j = resume) in Dst. subst j. split.
   - destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
@@ -927,15 +1026,15 @@ Qed.
 (** The callee pops the numeric address and takes the IR return step
     at the same time. The next cut belongs to the caller, even when
     the machine still holds an integer result in RDX. *)
-Theorem nested_return (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b jump prefix lf cs m fuel caller d rc links op K ro arrays :
+Theorem nested_return_by (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b jump prefix lf cs m fuel caller d rc links op K ro arrays :
   let s := call_machine inner in let pd := mkPending (destination_result caller d) None in
   let fr := mkLFrame f st [] None (Exec b prefix jump) in
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] jump)) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain op) in
-  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  stays_on mode lines -> validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   local_path ge lo [] l ret ->
-  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
@@ -955,9 +1054,9 @@ Theorem nested_return (LocalExit : SelectCall.local_exit result) c inner pc u re
    | None => jump = JRetVoid /\ op = PReturnVoid Plan.Registers /\ fn_ret f = RVoid end) -> lines <> [] ->
   Amd64LoopGuard.placed_at (output_lines outputs) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
-  intros s pd fr l ret lines Valid Plain Keep Env Local Ready External Origin Path Replay Map Roots Parents Slots Free
+  intros s pd fr l ret lines LocalLines Valid Plain Keep Env Local Ready External Origin Path Replay Map Roots Parents Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Result)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Input Nonempty Here Interior.
   destruct (here _ _ _ _ Old) as (p & q & P & Q & Body). cbn [lc_frame lf_fn] in P,Q.
@@ -1017,7 +1116,7 @@ Proof.
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   destruct lines; [contradiction|].
-  refine (resume_segment c pc u _ _ resume fr lf pd cs m fuel caller d s parent ret (packet_bytes inner) (conj Valid (conj Plain (conj Keep Env))) Ready External Origin Path
+  refine (resume_segment_by c pc u _ _ resume fr lf pd cs m fuel caller d s parent ret (packet_bytes inner) LocalLines (conj Valid (conj Plain (conj Keep Env))) Ready External Origin Path
     (replay_local _ _ _ _ (conj Valid (conj Plain (conj Keep Env))) Ready Replay Local) eq_refl
     Map _ Objects Suffix Room Window Control _ Point Site Here Interior Whole).
   - intros st' v next Step. pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Top & _).
@@ -1048,13 +1147,13 @@ Qed.
 (** When a function returns a pointer, the caller first finds its
     [[lower]] word in RCX. The caller's saved frame still holds the
     other pointers that the collector must follow. *)
-Theorem nested_pair (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap :
+Theorem nested_pair_by (LocalExit : SelectCall.local_exit result) c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap :
   let s := call_machine inner in let pd := mkPending (CResult d P) None in
   let fr := mkLFrame f st [] None (Exec b prefix (JRet src)) in
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)) in
-  program_ok -> local_path ge lo [] l ret -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  stays_on mode lines -> program_ok -> local_path ge lo [] l ret -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
@@ -1073,16 +1172,16 @@ Theorem nested_pair (LocalExit : SelectCall.local_exit result) c inner pc u resu
   SelectRuntime.home_lower w K m ro u lw cap -> lines <> [] ->
   Amd64LoopGuard.placed_at (output_lines outputs) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md (inv_at [d])) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_at_by mode [d])) c false l pc u.
 Proof.
-  intros s pd fr l ret lines Program Local Ready External Origin Path Replay Map Roots Parents Slots Free
+  intros s pd fr l ret lines LocalLines Program Local Ready External Origin Path Replay Map Roots Parents Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & off & Wide & Low & Lower & Member & Only & Place)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Input Value Root Nonempty Here Interior.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
   destruct (here _ _ _ _ Old) as (p & q & A & B & Body). cbn [lc_frame lf_fn] in A,B.
   rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
   assert (Run : fragment result a inner ge lo (fun dst next v => dst = Some (Resume resume) /\
-    rep outputs md (inv_at [d]) c next resume v) lines pc l u).
+    rep outputs md (inv_at_by mode [d]) c next resume v) lines pc l u).
   { refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Input Bound Address _).
     intros v Same Bytes Clear D C SP BP Top Regs. fold s in Bytes.
     set (t0 := released (packet_bytes inner) (hs 0 0) v).
@@ -1170,8 +1269,8 @@ Proof.
     - intro H. exact (False_rect _ (H Objects)). }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
-  destruct lines; [contradiction|]. refine (placed_segment FileCall.owned result a hs c ge lo (cuts outputs md)
-    (rep outputs md (inv_at [d])) _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Whole).
+  destruct lines; [contradiction|]. refine (segment_local mode c ge lo (cuts outputs md)
+    (rep outputs md (inv_at_by mode [d])) _ _ l _ _ _ _ _ LocalLines (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v j _ [-> State] Dst. change (j = resume) in Dst. subst j. split; [|exact State].
   destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
   apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl].
@@ -1260,19 +1359,19 @@ Qed.
 
 (** An indirect call jumps over the generic adapter after copying
     the result. That jump changes only the program counter. *)
-Lemma finish_channel c l last v : channel_exit md outputs (lc_frame l) (lc_callers l) last ->
-  (forall j, item_start outputs md j -> inv c l j v) ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md)
-    (rep outputs md inv) c (cuts outputs md last) l last v.
+Lemma finish_channel_by c l last v : channel_exit md outputs (lc_frame l) (lc_callers l) last ->
+  (forall j, item_start outputs md j -> inv_by mode c l j v) ->
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md)
+    (rep outputs md (inv_by mode)) c (cuts outputs md last) l last v.
 Proof.
   intros [([Cut Start] & Site)|(name & dst & At & Open & Label & [Cut Start] & Site)] Restore.
-  - rewrite Cut. apply leaf. split; [destruct l as [[] cs m fuel]; apply Site|now apply Restore].
-  - rewrite Open. eapply line_rule; [exact At| |].
+  - rewrite Cut. apply local_leaf. split; [destruct l as [[] cs m fuel]; apply Site|now apply Restore].
+  - rewrite Open. eapply routed_line; [exact At|apply ordinary_here; discriminate| |].
     + exists (Basic (Amd64AuditDecode.Jump None name)). split; [reflexivity|].
       intros addr size need Touch. rewrite file_attempted_basic in Touch. discriminate.
     + intro h. assert (GoTo : file_step a h last (ins0 "jmp"%string [sym name]) v = Some (Go dst,v)).
       { change (option_map (fun k => (Go k,v)) (label_pc (output_lines outputs) name) = Some (Go dst,v)). now rewrite Label. }
-      unfold ins0 in GoTo. rewrite GoTo. exists l. split; [apply rt_refl|]. rewrite Cut. apply leaf.
+      unfold ins0 in GoTo. rewrite GoTo. exists l. split; [apply rt_refl|]. rewrite Cut. apply local_leaf.
       split; [destruct l as [[] cs m fuel]; apply Site|now apply Restore].
 Qed.
 
@@ -1336,8 +1435,8 @@ Proof.
     + pose proof (slot_align _ _ _ _ Slot). unfold at_slot. cbn. pose proof (Z.div_mod e 8 ltac:(lia)). pose proof (Z.div_mod off 8 ltac:(lia)). lia.
 Qed.
 
-Lemma finish_pointer c l pc u d : SelectRuntime.origin_links w rt -> inv_at [d] c l pc u ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+Lemma finish_pointer_by c l pc u d : SelectRuntime.origin_links w rt -> inv_at_by mode [d] c l pc u ->
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
   intros Origins [Ready External Origin Path Replay Map Phase Roots Program].
   pose proof Program as (V & Plain & Reads & Env).
@@ -1353,11 +1452,11 @@ Proof.
        set (last := pc + List.length lines) in *.
        replace false with (match lines with [] => cuts outputs md pc | _ => false end) by
          (unfold lines,release; destruct (pop >? 0)%Z; reflexivity).
-       refine (placed_continuation FileCall.owned result a hs c ge lo (cuts outputs md) (rep outputs md inv)
-         _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
+       refine (placed_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
+         _ last l _ lines pc l u (result_stays mode rc pop (General (SelectResult.Pair d))) (rt_refl _ _ _) Here eq_refl Interior Run).
        intros dst next v j _ (-> & -> & h & g & ->) Dst. change (j = last) in Dst. subst j.
        destruct (Pending h) as (_ & Before & Good & Root & Write). specialize (Write g).
-       apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
+       apply finish_channel_by; [exact Exit|]. intros j Start. constructor; try assumption.
        - change (backed c (released pop h u)). unfold backed. rewrite released_map. exact Map.
        - apply running; eauto.
        - refine (pointer_roots _ _ _ _ _ _ _ _ _ _ (SelectResult.install_slot s e g (released pop h u)) Objects Ready Frame Empty Roots
@@ -1370,7 +1469,8 @@ Proof.
            intros ->. now apply (Away d).
          + intros. eapply result_word; eassumption.
        - intro H. contradiction. }
-  set (t := released pop (hs 0 0) u).
+  set (flags := fun _ : flag => false).
+  set (t := released pop flags u).
   assert (Run : fragment result a c ge lo (fun dst next v =>
     dst = None /\ next = l /\ (exists s off, (active_frame c s l v /\ pm_lower (lo_place lo (lf_fn (lc_frame l))) d = HSlot off) /\
       frame rc s t /\ slot_ok rc s t off /\ bytes v = write_at S64 (bytes u) (at_slot s off) (get_reg S64 RCX u)) /\ mapped v = mapped u)
@@ -1386,28 +1486,28 @@ Proof.
   set (last := pc + List.length lines) in *.
   replace false with (match lines with [] => cuts outputs md pc | _ => false end) by
     (unfold lines,release; destruct (pop >? 0)%Z; reflexivity).
-  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts outputs md) (rep outputs md inv)
-    _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
+  refine (placed_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
+    _ last l _ lines pc l u (result_stays mode rc pop (General (SelectResult.Pair d))) (rt_refl _ _ _) Here eq_refl Interior Run).
   intros dst next v j _ (-> & -> & (s & off & [Body Dest] & Before & Slot & Bytes) & Effect) Dst. change (j = last) in Dst. subst j.
-  apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
+  apply finish_channel_by; [exact Exit|]. intros j Start. constructor; try assumption.
   - unfold backed. rewrite Effect. exact Map.
   - apply running; eauto.
   - refine (pointer_roots _ _ _ _ _ _ _ _ _ _ t Objects Ready Frame Empty Roots Plan Ctx Body Dest Before Slot
       (released_bytes _ _ _) _ _ _ Effect Origins Program Member ltac:(reflexivity) ltac:(reflexivity)).
     + apply released_reg. discriminate.
-    + intros p Away. rewrite Bytes,<- (released_bytes pop (hs 0 0) u). apply (private_slot _ _ _ _ (get_reg S64 RCX u) Slot Before).
+    + intros p Away. rewrite Bytes,<- (released_bytes pop flags u). apply (private_slot _ _ _ _ (get_reg S64 RCX u) Slot Before).
       unfold top_link,t. now rewrite released_bytes.
     + unfold t. now rewrite released_bytes.
   - intro H. contradiction.
 Qed.
 
-Lemma finish_register c l pc u rc d pop :
+Lemma finish_register_by c l pc u rc d pop :
   let lines := (release pop ++ rfast_result rc Plan.Registers (channel d))%list in
   let last := pc + List.length lines in
-  inv c l pc u -> frame_ready l -> (0 <= pop <= stack_slack - 16)%Z -> result_window (lc_frame l) (lc_callers l) rc d pop pc ->
+  inv_by mode c l pc u -> frame_ready l -> (0 <= pop <= stack_slack - 16)%Z -> result_window (lc_frame l) (lc_callers l) rc d pop pc ->
   local_objects (lf_fn (lc_frame l)) = [] ->
   (forall h, pending_result (fun v => exists s, active_frame c s l v) rc d (released pop h u)) ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
   intros lines last [Ready External Origin Path Replay Map _ Roots Program] Frame Room (Here & Interior & Exit) Objects Pending.
   assert (Run : fragment result a c ge lo (fun dst next v =>
@@ -1419,10 +1519,10 @@ Proof.
     unfold released in *. destruct (pop >? 0)%Z; exact Run. }
   replace false with (match lines with [] => cuts outputs md pc | _ => false end) by
     (unfold lines,release; destruct (pop >? 0)%Z; reflexivity).
-  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts outputs md) (rep outputs md inv)
-    _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
+  refine (placed_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
+    _ last l _ lines pc l u (result_stays mode rc pop (General (SelectResult.Plain d))) (rt_refl _ _ _) Here eq_refl Interior Run).
   intros dst next v j _ (-> & -> & Body & Effect) Dst. change (j = last) in Dst. subst j.
-  apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
+  apply finish_channel_by; [exact Exit|]. intros j Start. constructor; try assumption.
   - unfold backed. rewrite (proj1 (proj2 Effect)). exact Map.
   - apply running; auto.
   - destruct Effect as (Bytes & Same & BP). eapply register_roots; try eassumption.
@@ -1472,13 +1572,13 @@ Proof.
 Qed.
 
 
-Lemma finish_spilled c l pc u rc d pop :
+Lemma finish_spilled_by c l pc u rc d pop :
   SelectRuntime.origin_links w rt ->
   let lines := (release pop ++ rfast_result rc Plan.Registers (channel d))%list in
   let last := pc + List.length lines in
-  inv c l pc u -> frame_ready l -> (0 <= pop <= stack_slack - 16)%Z -> result_window (lc_frame l) (lc_callers l) rc d pop pc ->
+  inv_by mode c l pc u -> frame_ready l -> (0 <= pop <= stack_slack - 16)%Z -> result_window (lc_frame l) (lc_callers l) rc d pop pc ->
   local_objects (lf_fn (lc_frame l)) = [] -> spill_pending c l rc d pop u ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
   intros Origins lines last [Ready External Origin Path Replay Map _ Roots Program] Frame Room (Here & Interior & Exit) Objects
     (Empty & n & pl & s & e & -> & Plan & Ctx & Dest & Slot & Cell & Bounds & Pending).
@@ -1489,11 +1589,11 @@ Proof.
     intro g. now exists h,g. }
   replace false with (match lines with [] => cuts outputs md pc | _ => false end) by
     (unfold lines,release; destruct (pop >? 0)%Z; reflexivity).
-  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts outputs md) (rep outputs md inv)
-    _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
+  refine (placed_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
+    _ last l _ lines pc l u (result_stays mode rc pop (General (SelectResult.Plain (Some n)))) (rt_refl _ _ _) Here eq_refl Interior Run).
   intros dst next v j _ (-> & -> & h & g & ->) Dst. change (j = last) in Dst. subst j.
   destruct (Pending h) as (_ & Before & Good & Write). specialize (Write g).
-  apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
+  apply finish_channel_by; [exact Exit|]. intros j Start. constructor; try assumption.
   - change (backed c (released pop h u)). unfold backed. rewrite released_map. exact Map.
   - apply running; eauto.
   - pose proof Program as (V & Plain & Reads & Env).
@@ -1507,16 +1607,16 @@ Qed.
 (** The callee has returned, but its result is still in XMM0. The
     caller releases any stack arguments, checks the exception flag
     and saves the low lane before the next instruction starts. *)
-Lemma finish_lane c l pc u rc p n pop :
+Lemma finish_lane_by c l pc u rc p n pop :
   let lines := (release pop ++ rfast_result rc Plan.Registers (channels_of (Lane p n)))%list in
   let last := pc + List.length lines in
-  inv c l pc u -> frame_ready l -> (0 <= pop <= stack_slack - 16)%Z ->
+  inv_by mode c l pc u -> frame_ready l -> (0 <= pop <= stack_slack - 16)%Z ->
   channel_window (lc_frame l) (lc_callers l) rc (channels_of (Lane p n)) pop pc ->
   local_objects (lf_fn (lc_frame l)) = [] ->
   (forall h, let t := released pop h u in get_reg S64 RAX t = 0%Z /\
     forall g, exists v, moves a c lo l (extracted p g t) (rstore_key rc "rax" (KTmp n)) v /\
       backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v) ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
   intros lines last [Ready External Origin Path Replay Map _ Roots Program] Frame Room (Here & Interior & Exit) Objects Pending.
   assert (Run : fragment result a c ge lo (fun dst next v =>
@@ -1525,28 +1625,31 @@ Proof.
     exact (resume_lane a c ge lo _ _ rc n p l _ Clear Save). }
   replace false with (match lines with [] => cuts outputs md pc | _ => false end) by
     (unfold lines,release; destruct (pop >? 0)%Z; reflexivity).
-  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts outputs md) (rep outputs md inv)
-    _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
+  refine (placed_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
+    _ last l _ lines pc l u (result_stays mode rc pop (Lane p n)) (rt_refl _ _ _) Here eq_refl Interior Run).
   intros dst next v j _ (-> & -> & Back & State & Kept) Dst. change (j = last) in Dst. subst j.
-  apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
+  apply finish_channel_by; [exact Exit|]. intros j Start. constructor; try assumption.
   - apply running; auto.
   - intro H. contradiction.
 Qed.
 
-Definition run_family (fam : plan_item -> bool) := forall x c l pc u,
-  fam x = true -> site outputs md x l pc -> cuts outputs md pc = true -> amd64_reaches a c pc u -> inv c l pc u ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+(** Each instruction proof starts at a cut that the machine reached.
+    It uses the same routing rules to reach the next cut or to pass
+    control to another file. *)
+Definition run_family_by (fam : plan_item -> bool) := forall x c l pc u,
+  fam x = true -> site outputs md x l pc -> cuts outputs md pc = true -> reaches mode c pc u -> inv_by mode c l pc u ->
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 
 (** A private instruction may write a frame slot. The loader tells us
     which origin describes the row that the collector scans. *)
-Definition linked_family fam := SelectRuntime.origin_links w rt -> run_family fam.
+Definition linked_family_by fam := SelectRuntime.origin_links w rt -> run_family_by fam.
 
 (** Each proof identifies the next instruction and its address.
     We show that the machine can reach that address without losing
     any memory that the caller mapped. *)
-Lemma run_position x c s l pc u lines successor :
+Lemma run_position_by x c s l pc u lines successor (LocalLines : stays_on mode lines) :
   SelectRuntime.origin_links w rt ->
-  site outputs md x l pc -> inv c l pc u ->
+  site outputs md x l pc -> inv_by mode c l pc u ->
   position outputs (index x) (fn x) (lowered x) (context x) (lf_at (lc_frame l)) pc lines ->
   lines <> [] -> active_frame c s l u ->
   (forall b, lf_at (lc_frame l) <> Enter b None) ->
@@ -1555,15 +1658,15 @@ Lemma run_position x c s l pc u lines successor :
   (forall dst next j, lreachable ge lo l next -> successor dst next ->
     destination (output_lines outputs) (pc + List.length lines) dst j ->
     ordinary_cut outputs md j /\ (exists y, site outputs md y next j) /\ frame_ready next) ->
-  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
   intros Origins (_ & _ & Listing & _) [Ready Outside Origin Path Replay Map _ Roots Program Live]
     Pos Nonempty State First Impl Interior Exit.
   pose proof Path as (fuel & initial & first & Neg & Start & Steps).
   pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
   specialize (Impl (bounds_at _ _ _ _ State) (here _ _ _ _ State)). destruct lines as [|line lines]; [contradiction|].
-  refine (placed_segment FileCall.owned result a hs c ge lo (cuts outputs md) (rep outputs md inv)
-    _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
+  refine (segment_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
+    _ _ l _ _ _ _ _ LocalLines (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
   intros dst next v j Reach [[Next Rep] [Effect Flow]] Dst.
   destruct (Exit dst next j Reach Next Dst) as ([Cut Begin] & Site & Frame).
   split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
@@ -1583,6 +1686,23 @@ Proof.
   - destruct Flow as (results & Local & Keep & Slots).
     eapply keep_locals; [exact State|exact Live|exact First|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Keep].
 Qed.
+End Routed.
+
+Definition resume_segment c pc u line tail resume fr lf pd cs m fuel caller d s parent ret pop :=
+  resume_segment_by (FileRun a hs) c pc u line tail resume fr lf pd cs m fuel caller d s parent ret pop (file_stays a hs _).
+Definition nested_return LocalExit c inner pc u resume f st b jump prefix lf cs m fuel caller d rc links op K ro arrays :=
+  nested_return_by (FileRun a hs) LocalExit c inner pc u resume f st b jump prefix lf cs m fuel caller d rc links op K ro arrays (file_stays a hs _).
+Definition nested_pair LocalExit c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap :=
+  nested_pair_by (FileRun a hs) LocalExit c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap (file_stays a hs _).
+Definition finish_channel := finish_channel_by (FileRun a hs).
+Definition finish_pointer := finish_pointer_by (FileRun a hs).
+Definition finish_register := finish_register_by (FileRun a hs).
+Definition finish_spilled := finish_spilled_by (FileRun a hs).
+Definition finish_lane := finish_lane_by (FileRun a hs).
+Definition run_family := run_family_by (FileRun a hs).
+Definition linked_family := linked_family_by (FileRun a hs).
+Definition run_position x c s l pc u lines successor :=
+  run_position_by (FileRun a hs) x c s l pc u lines successor (file_stays a hs _).
 End Families.
 End File.
 

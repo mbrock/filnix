@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectCopy SelectFile SelectStoreHelper SelectMap SelectMapKeep.
 From Backend Require SelectPollFrame SelectLocalReserve SelectLocalSpace SelectAuxCut.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -55,20 +56,20 @@ Definition allocator (aligned : bool) := if aligned then "filc_allocate_with_ali
 (** The allocator returns the header address. The compiler adds
     sixteen to reach the first payload byte. A new object starts
     writable and has no array of pointer bounds yet. *)
-Theorem allocate_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem allocate_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc size al (aligned : bool) :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in let q := heap_req al size in
-  let run := segment FileCall.owned result a hs ge (layout_of md) (cuts os md) rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
-  honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   mapped_slots w outer K m u -> lock_state w (bytes u) (tls outer) = released -> tls u = tls s -> reg64_at u RSI = size ->
   (if aligned then reg64_at u RDX = al else al < 16) ->
   (max_allocation_size < size -> exists last, lreachable ge (layout_of md) l last /\ lfinal ge (layout_of md) last (Trap TooBig)) ->
-  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt (allocator aligned)]) ->
+  reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt (allocator aligned)]) ->
   (forall t K' flags arr, let base := reg64_at t RAX + 16 in let mem' := allocated m q base in
     let next := at_inst f (after_poll st t) locals cs b ins j mem' fuel in
     0 <= size <= max_allocation_size -> fresh m q base -> base + req_extent q <= 2^48 -> backed c t -> active_frame w md os a c s next t ->
@@ -84,7 +85,7 @@ Theorem allocate_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
     home_lower w K' mem' flags t base (Obj base) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
   intros outer sy pm l q run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned Free TLS Arg Align Big Reach Line Done.
-  refine (framed_call a c ge hs rep pc u w md K ro arrays s f st st locals cs b ins j m fuel pl rc (allocator aligned)
+  refine (framed_call_by a c ge mode rep pc u w md K ro arrays s f st st locals cs b ins j m fuel pl rc (allocator aligned)
     Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS _ _ Reach Line _).
   - destruct aligned; unfold frame_helper,allocator; tauto.
   - intros why Stop. assert (Cases : why = Exhausted \/ (why = SizePanic /\ max_allocation_size < reg64_at u RSI) \/
@@ -150,3 +151,7 @@ Proof.
         by (unfold flags; now rewrite Z.eqb_refl).
       econstructor. cbn [allocated m_regions object_region r_base]. now rewrite Z.eqb_refl.
 Qed.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition allocate_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs :=
+  @allocate_call_by OutsideStep result rt os a c ge (FileRun a hs).

@@ -11,26 +11,27 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectFile SelectDriver SelectRuntime SelectRuntimePoll
   SelectRetained SelectStack SelectInv SelectRoutes SelectPoll SelectPollRoots SelectPollStep SelectFragment.
 From Backend Require SelectPollFrame.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem getter_setup {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) ge hs rep c pc u
+Theorem getter_setup_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) ge (mode : routing a) rep c pc u
     w md K ro arrays s l pl rc loc target d :
   let sy := Abi.module_symbols md in let f := lf_fn (lc_frame l) in let pm := function_placement sy f in
   let thread := tls (call_machine c) in let v := set_reg S64 RSI loc (set_reg S64 RDI thread u) in
-  let cut := cuts os md in let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c in
+  let cut := cuts os md in let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) cut rep c in
   ready w md c -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s l u -> backed c u ->
   demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   retained_on w md c l u K ro arrays -> symbol_address rt (origin_label (cx_name (rc_cx rc)) "c") = Some loc ->
-  0 <= loc < size_modulus S64 -> amd64_reaches a c pc u -> placed_at (output_lines os) pc (rgetter_call rc target d) ->
+  0 <= loc < size_modulus S64 -> reaches mode c pc u -> placed_at (output_lines os) pc (rgetter_call rc target d) ->
   cut (S pc) = false -> cut (S (S pc)) = false ->
   (active_frame w md os a c s l v -> backed c v ->
     demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) [] -> suspended_demands w md c l v K ro ->
     retained_on w md c l v K ro arrays -> tls v = tls s ->
     symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (reg64_at v RSI) ->
-    amd64_reaches a c (S (S pc)) v ->
+    reaches mode c (S (S pc)) v ->
     placed_at (output_lines os) (S (S pc)) (ins0 "call" [target] :: ins "mov" "q" [reg "rdx";reg "rcx"] :: rflight_store rc d) ->
     run false l (S (S pc)) v) -> run false l pc u.
 Proof.
@@ -44,14 +45,14 @@ Proof.
     as (off & Slot & Fit & _ & Safe & Access & Word & _).
   unfold rgetter_call,slot_load,with_slot in Here. rewrite Slot in Here. cbn [app] in Here.
   destruct (placed_cons _ _ _ _ Here) as [Load Rest]. destruct (placed_cons _ _ _ _ Rest) as [Lea Tail].
-  eapply advance with (i:=Ordinary (ILoad S64 (mkAddress RBP (-off)) RDI));
-    [exact Reach|exact Load|exact (f_equal (option_map Basic) (decode_stack_load off "rdi" RDI Fit eq_refl))|reflexivity| |].
+  eapply advance_by with (i:=Ordinary (ILoad S64 (mkAddress RBP (-off)) RDI));
+    [exact Reach|exact Load|apply ordinary_here; discriminate|exact (f_equal (option_map Basic) (decode_stack_load off "rdi" RDI Fit eq_refl))|reflexivity| |].
   - intros p n r E. injection E as <- <- <-. exact Safe.
   - intro h. exists None,(S pc),(set_reg S64 RDI thread u). split.
     { cbn [audit_step Amd64Step.step]. rewrite Access. unfold word_at in Word. now rewrite Word. }
     split; [reflexivity|]. intro R. exists l. split; [apply rt_refl|rewrite Open].
-    eapply advance with (i:=Rip (origin_label (cx_name (rc_cx rc)) "c") RSI);
-      [exact R|exact Lea|reflexivity|reflexivity|discriminate|].
+    eapply advance_by with (i:=Rip (origin_label (cx_name (rc_cx rc)) "c") RSI);
+      [exact R|exact Lea|apply ordinary_here; discriminate|reflexivity|reflexivity|discriminate|].
     intro h'. cbn [audit_step]. rewrite Symbol. do 3 eexists. split; [reflexivity|]. split; [reflexivity|].
     intro At. exists l. split; [apply rt_refl|rewrite More].
     assert (After : SelectRep.active md s l v).
@@ -70,3 +71,7 @@ Proof.
     + rewrite (context_name _ _ _ _ Plan Ctx) in Symbol. unfold reg64_at,v. rewrite get_set_reg_same by easy.
       now rewrite wrap_small by assumption.
 Qed.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition getter_setup {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) ge hs :=
+  @getter_setup_by OutsideStep result rt os a ge (FileRun a hs).

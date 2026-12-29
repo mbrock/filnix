@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   SelectPollRoots SelectPollPath SelectLiveness SelectMap SelectMapHelper SelectMapPoll SelectMapLocal.
 From Backend Require SelectPhi SelectSuspended SelectPollFrame SelectPair SelectEdgeState SelectLocalJump SelectMoves.
 From Backend Require Import SelectFragment.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -21,14 +22,42 @@ Section Loop.
 Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run := segment FileCall.owned result a hs ge lo (cuts os md) (rep os md (inv w md os a ge)).
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge mode)).
+
+(** The compiler can break a cycle of [[phi]] moves by saving a
+    register. Neither that save nor a move can call another file. *)
+Lemma edge_stays rc p dst tag : stays_on mode (redge_moves rc p (To dst) tag).
+Proof.
+  unfold redge_moves. cbn [edge_label]. rewrite app_nil_r.
+  destruct (build_phi_pmoves_acc _ _ _ _) as [ms|].
+  2: { intros x [<-|[]] u. apply ordinary_here. discriminate. }
+  unfold compile_pmoves. set (clean := drop_nop_pmoves_acc ms []).
+  enough (All : forall fuel pending acc, stays_on mode acc -> stays_on mode (compile_pmoves_fuel fuel pending acc)).
+  { apply All. intros x []. }
+  induction fuel as [|fuel IH]; intros [|m rest] acc Safe; cbn [compile_pmoves_fuel].
+  - unfold rev'. rewrite rev_append_rev,app_nil_r. intros x InX. apply Safe. now apply in_rev.
+  - rewrite rev_append_rev. intros x InX. apply in_app_iff in InX as [Old|[<-|[]]].
+    + apply Safe. now apply in_rev.
+    + intro u. apply ordinary_here. discriminate.
+  - unfold rev'. rewrite rev_append_rev,app_nil_r. intros x InX. apply Safe. now apply in_rev.
+  - destruct (pick_ready_pmove _ _) as [[next tail]|]; apply IH; rewrite rev_append_rev;
+      intros x InX u; apply in_app_iff in InX as [New|Old]; try now apply Safe.
+    + apply in_rev in New. destruct next as [[] width [r|off|] [[src|slot|]|n|g]];
+        cbn [emit_one_pmove pmv_half pmv_dst pmv_src negb load_const_reg] in New;
+        repeat match type of New with
+        | context [if ?b then _ else _] => destruct b
+        | context [integer_immediate ?b ?n] => destruct (integer_immediate b n)
+        end; repeat (destruct New as [<-|New]; [apply ordinary_here; discriminate|]); contradiction.
+    + apply in_rev in New. destruct (pmv_dst m); try contradiction;
+        destruct New as [<-|[]]; apply ordinary_here; discriminate.
+Qed.
 
 (** A goto still has to take its located jump. A conditional branch
     has already taken it when the processor starts the [[poll]]. Both
     paths reach the same block entry before the collector runs. *)
-Theorem poll_run x c s u pc p tag dst st locals cs point m fuel :
+Theorem poll_run_by x c s u pc p tag dst st locals cs point m fuel :
   let f := fn x in let rc := context x in let pl := lowered x in
   let curr := mkLConfig (mkLFrame f st locals None point) cs m fuel in
   program_ok md ge -> honest w rt ->
@@ -36,13 +65,13 @@ Theorem poll_run x c s u pc p tag dst st locals cs point m fuel :
   In x (items md) -> listing os (index x) f pl rc -> accepts_edge x p dst tag = true ->
   (forall j d, slot (rc_cx rc) KThread = Some d ->
     label_pc (output_lines os) (block_label (rc_cx rc) dst) = Some j ->
-    interval (result:=result) os md a ge hs rc p tag dst j c (rep os md (inv w md os a ge)) pc) ->
+    interval_by (result:=result) os md a ge mode rc p tag dst j c (rep os md (inv_by w md os a ge mode)) pc) ->
   (forall which, In which ["c";"n"] -> exists addr,
     symbol_address rt (origin_label (cx_name (rc_cx rc)) which) = Some addr /\ 0 <= addr < size_modulus S64) ->
   fuel < 0 -> (local_objects f = [] -> locals = []) -> (forall b, point <> Enter b None) ->
   local_path ge lo [] curr (enter_at f st locals cs p (Poll dst) m fuel) ->
-  ready w md c -> returns_outside a c /\ sites_for w md c a -> (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
-  reached md ge c curr -> LocatedReplay.replay md ge c curr -> amd64_reaches a c pc u ->
+  ready w md c -> returns_outside a c /\ services mode w md c -> (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
+  reached md ge c curr -> LocatedReplay.replay md ge c curr -> reaches mode c pc u ->
   backed c u -> active_frame w md os a c s curr u ->
   resident w md c curr u -> SelectLocalState.live w md c curr u -> pending_locals curr = [] ->
   SelectLocalJump.clear f dst -> run c false curr pc u.
@@ -68,7 +97,7 @@ Proof.
   assert (Advance : forall t y, untouched_words (lo_place lo f) s u y -> SelectLocalState.live w md c (exec t) y).
   { intros t y Kept. eapply SelectLocalJump.by_moves; [exact State|exact LocalState|exact Point|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |exact Kept].
     intro Once. rewrite Pending. exact (Clear Once _ Found). }
-  enough (Suffix : forall t y, amd64_reaches a c test y -> backed c y -> active_frame w md os a c s (exec t) y ->
+  enough (Suffix : forall t y, reaches mode c test y -> backed c y -> active_frame w md os a c s (exec t) y ->
     SelectLocalState.live w md c (exec t) y ->
     resident w md c (exec t) y -> (forall v t', t' = t \/ t' = after_poll t v -> lstep ge lo entry (exec t')) ->
     run c false curr test y).
@@ -80,7 +109,7 @@ Proof.
       destruct (slot (rc_cx rc) KThread) as [d|] eqn:Slot.
       2: { unfold SelectPollFrame.check in Test. rewrite Slot in Test. rewrite !andb_true_iff in Test. intuition discriminate. }
       destruct (Window j d eq_refl Label) as (Here & _ & Inside & _).
-      eapply SelectPair.run_trace_from; [exact Trace|exact Here| |].
+      eapply SelectPair.run_trace_from_by; [apply edge_stays|exact Trace|exact Here| |].
       - intros k Range. apply Inside. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia.
       - intros v Done Reach. destruct (End v Done) as (last & Back & After & Live & Kept & Step).
         refine (Suffix last v (Reach Machine) Back After (Advance _ _ Kept) Live _). intros z t Way. apply Step.
@@ -124,7 +153,7 @@ Proof.
   pose proof (collect_map w md os rt a c s (exec t) y arg K ro arrays pl rc "n" loc Valid Ready
     (SelectRuntime.linked_origins _ _ Honest) Map Member Plan Ctx Framed State Kept Scanned
     (proj2 (argument_top _ _ _ _)) eq_refl eq_refl ltac:(now left) ltac:(rewrite Name in Normal; exact Normal)) as [Rows Trace].
-  refine (poll_edge a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) result c curr (exec t) w md
+  refine (poll_edge_by a mode ge lo (cuts os md) (rep os md (inv_by w md os a ge mode)) result c curr (exec t) w md
     test pm rc p tag d y loc origin s ls t small ro arrays eq_refl Ready Honest
     (ex_intro _ os (conj Built (conj eq_refl Unique))) Outside Machine Code ltac:(intros; apply Inside; unfold test in *; lia) Local Slot Fit Disp Safe Access Word Range Byte
     Chain (body_homes _ _ _ _ _ Body) (body_frame _ _ _ _ _ Body) Retained Map (fun _ => conj Normal (conj Catch Slow)) _).
@@ -151,7 +180,7 @@ Proof.
   exists first. split; [eapply rt_trans; [exact Goto|now apply rt_step]|].
   assert (Control : frame_ready out).
   { split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate]. }
-  eapply Tail; [exact Steps|]. rewrite Boundary. apply leaf. split; [now apply Next|]. constructor; try assumption.
+  eapply Tail; [exact Steps|]. rewrite Boundary. apply local_leaf. split; [now apply Next|]. constructor; try assumption.
   - pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Jump) as Entry.
     exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready Entry Step eq_refl) Strip).
   - apply running; [exact Control|now exists s|exact StartItem].
@@ -187,3 +216,7 @@ Proof.
       change (allocated_context sy f pl = Some r') in C'. rewrite Ctx in C'. injection C' as <-. intros d' Slot' _ _. now apply Words.
 Qed.
 End Loop.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition poll_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :=
+  @poll_run_by result OutsideStep w md os rt a ge (FileRun a hs).

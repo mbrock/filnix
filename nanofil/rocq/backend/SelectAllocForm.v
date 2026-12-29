@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Emit EmitInst Fuse Amd64Word Am
   SelectRetained SelectStack SelectInv SelectRoutes SelectPoll SelectPollRoots SelectPollStep SelectFragment
   SelectWindows SelectLayout SelectMoves SelectReturn SelectSpill SelectFlightInputs Amd64AllocatedHome.
 From Backend Require SelectPollFrame SelectExternal SelectAllocate SelectLet.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -127,11 +128,11 @@ Definition arguments al v := if al >=? sixteen then set_reg S64 RDX al v else v.
 
 (** The aligned allocator takes its third argument in EDX. The validator
     limits alignment to 4096 bytes, so the move preserves the full value. *)
-Lemma alignment_move {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c lo ge hs cut rep l pc v al tail :
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
-  al <= 4096 -> amd64_reaches a c (S (S pc)) v -> cut (S (S (S pc))) = false ->
+Lemma alignment_move_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c lo ge (mode : routing a) cut rep l pc v al tail :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
+  al <= 4096 -> reaches mode c (S (S pc)) v -> cut (S (S (S pc))) = false ->
   placed_at code (S (S pc)) ((if al >=? sixteen then [ins "mov" "l" [imm al; reg "edx"]] else []) ++ tail) ->
-  (amd64_reaches a c (call_at al pc) (arguments al v) -> placed_at code (call_at al pc) tail ->
+  (reaches mode c (call_at al pc) (arguments al v) -> placed_at code (call_at al pc) tail ->
     (if al >=? sixteen then reg64_at (arguments al v) RDX = al else al < 16) ->
     run false l (call_at al pc) (arguments al v)) -> run false l (S (S pc)) v.
 Proof.
@@ -139,29 +140,29 @@ Proof.
   - apply Z.geb_le in E. unfold sixteen in E. destruct (placed_cons _ _ _ _ Here) as [Line Rest].
     destruct (small_constant a c lo l v al "edx" RDX ltac:(unfold two32; lia) eq_refl)
       as (op & suf & args & Eq & Permit & Step). injection Eq as <- <- <-.
-    eapply line_rule; [exact Line|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|rewrite Open].
-    apply Done; [eapply reaches_step; [exact Reach|exact Line|exact (Step h _)]|exact Rest|].
+    eapply routed_line; [exact Line|apply ordinary_here; discriminate|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|rewrite Open].
+    apply Done; [eapply reach_step; [exact Reach|exact Line|apply ordinary_here; discriminate|exact (Step h _)]|exact Rest|].
     unfold reg64_at. rewrite get_set_reg_same by easy. apply wrap_small. change (0 <= al < 2^64). lia.
   - apply Done; [exact Reach|exact Here|]. rewrite Z.geb_leb,Z.leb_gt in E. exact E.
 Qed.
 
 (** The first move does not change the stack address of the second
     move's source. Neither argument register holds a temporary. *)
-Theorem alloc_setup {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) ge hs rep c pc u
+Theorem alloc_setup_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) ge (mode : routing a) rep c pc u
     w md K ro arrays s l pl rc n src d al :
   let sy := Abi.module_symbols md in let f := lf_fn (lc_frame l) in let pm := function_placement sy f in
   let thread := tls (call_machine c) in let t := set_reg S64 RDI thread (set_reg S64 RSI (read_input S64 src u) u) in
   let v := arguments al t in
-  let cut := cuts os md in let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c in
+  let cut := cuts os md in let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) cut rep c in
   ready w md c -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s l u -> backed c u ->
   demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
-  retained_on w md c l u K ro arrays -> amd64_reaches a c pc u -> placed_at (output_lines os) pc (alloc_lines rc n d al) ->
+  retained_on w md c l u K ro arrays -> reaches mode c pc u -> placed_at (output_lines os) pc (alloc_lines rc n d al) ->
   locate rc n = Some src -> allowed rc c (lc_mem l) u S64 src -> cut (S pc) = false -> cut (S (S pc)) = false ->
   al <= 4096 -> cut (S (S (S pc))) = false -> (active_frame w md os a c s l v -> backed c v ->
     demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) [] -> suspended_demands w md c l v K ro ->
     retained_on w md c l v K ro arrays -> tls v = tls s -> reg64_at v RSI = read_input S64 src u ->
-    (if al >=? sixteen then reg64_at v RDX = al else al < 16) -> amd64_reaches a c (call_at al pc) v ->
+    (if al >=? sixteen then reg64_at v RDX = al else al < 16) -> reaches mode c (call_at al pc) v ->
     placed_at (output_lines os) (call_at al pc) (ins0 "call" [plt (SelectAllocate.allocator (al >=? sixteen))] :: ins "lea" "q" [Layout.mem 16 "rax";reg "rax"] ::
       ins "mov" "q" [reg "rax";reg "rcx"] :: rflight_store rc d) -> run false l (call_at al pc) v) -> run false l pc u.
 Proof.
@@ -181,17 +182,26 @@ Proof.
   assert (Area' : exit_area rc s mid) by (destruct Area; constructor; assumption).
   destruct (SelectPollFrame.flags w md c pm rc s _ mid (lc_mem l) Ready Map Test Area' (Args mid (or_introl eq_refl)) High Limit TLS)
     as (off & Slot & Fit & _ & Safe & Access & Word & _).
+  assert (Local : stays_on mode (rload rc n L "si")).
+  { intros line Member y. destruct n as [tmp|z|g]; cbn [rload class_half] in Member.
+    - destruct (nm_find tmp _) as [r|]; unfold with_slot in Member;
+        try match type of Member with context [slot ?cx ?k] => destruct (slot cx k) end; destruct Member as [<-|[]]; apply ordinary_here; discriminate.
+    - unfold load_const_reg in Member. cbn zeta in Member.
+      repeat match type of Member with context [if ?b then _ else _] => destruct b end;
+        destruct Member as [<-|[]]; apply ordinary_here; discriminate.
+    - destruct Member as [<-|[]]. apply ordinary_here. discriminate. }
   destruct (size_move a c (layout_of md) l u rc n src Loc AccessSize) as (op & suf & args & Line & Permit & Step).
+  rewrite Line in Local. specialize (Local _ (or_introl eq_refl) u).
   unfold alloc_lines,slot_load,with_slot in Here. rewrite Line,Slot in Here. cbn [app] in Here.
   destruct (placed_cons _ _ _ _ Here) as [First Rest]. destruct (placed_cons _ _ _ _ Rest) as [Load Tail].
-  eapply line_rule; [exact First|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|rewrite Open].
-  eapply advance with (i:=Ordinary (ILoad S64 (mkAddress RBP (-off)) RDI));
-    [eapply reaches_step; [exact Reach|exact First|exact (Step h pc)]|exact Load|exact (f_equal (option_map Basic) (decode_stack_load off "rdi" RDI Fit eq_refl))|reflexivity| |].
+  eapply routed_line; [exact First|exact Local|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|rewrite Open].
+  eapply advance_by with (i:=Ordinary (ILoad S64 (mkAddress RBP (-off)) RDI));
+    [eapply reach_step; [exact Reach|exact First|exact Local|exact (Step h pc)]|exact Load|apply ordinary_here; discriminate|exact (f_equal (option_map Basic) (decode_stack_load off "rdi" RDI Fit eq_refl))|reflexivity| |].
   - intros p len r E. injection E as <- <- <-. exact Safe.
   - intro h'. exists None,(S (S pc)),t. split.
     { change (width false) with S64. fold mid. cbn [audit_step Amd64Step.step]. unfold word_at in Word. now rewrite Access,Word. }
     split; [reflexivity|]. intro At. exists l. split; [apply rt_refl|rewrite More].
-    refine (alignment_move a c (layout_of md) ge hs cut rep l pc t al _ Bound At Third Tail _).
+    refine (alignment_move_by a c (layout_of md) ge mode cut rep l pc t al _ Bound At Third Tail _).
     intros Call Placed Align.
     assert (After : SelectRep.active md s l v).
     { exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
@@ -212,3 +222,9 @@ Proof.
     + unfold v,arguments. destruct (al >=? sixteen); change (get_reg S64 RSI t = read_input S64 src u);
         unfold t; rewrite get_set_reg_other by discriminate; rewrite get_set_reg_same by easy; apply input_range.
 Qed.
+
+(** In a single file the processor follows the file schedule at each step. *)
+Definition alignment_move {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c lo ge hs :=
+  @alignment_move_by OutsideStep result rt code a c lo ge (FileRun a hs).
+Definition alloc_setup {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) ge hs :=
+  @alloc_setup_by OutsideStep result rt os a ge (FileRun a hs).
