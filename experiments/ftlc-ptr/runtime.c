@@ -281,13 +281,17 @@ unsigned long __pz_checked_strlen(const char *s) {
 }
 
 int __pz_checked_strcmp(const char *a, const char *b) {
-    while (*a && *a == *b) { ++a; ++b; }
-    return (unsigned char)*a - (unsigned char)*b;
+    for (;;) {
+        unsigned char x = *a++, y = *b++;
+        if (!x || x != y) return x - y;
+    }
 }
 
 int __pz_checked_strncmp(const char *a, const char *b, unsigned long n) {
-    for (unsigned long i = 0; i < n; ++i)
-        if (!a[i] || a[i] != b[i]) return (unsigned char)a[i] - (unsigned char)b[i];
+    for (unsigned long i = 0; i < n; ++i) {
+        unsigned char x = a[i], y = b[i];
+        if (!x || x != y) return x - y;
+    }
     return 0;
 }
 

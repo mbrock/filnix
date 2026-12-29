@@ -69,6 +69,8 @@ Before a load or store, the pass checks that the access fits in the object
 and that its offset is at most `size - width`. An offset below the base
 looks large under unsigned comparison. Checking `size >= width` separately
 prevents the subtraction from wrapping and admitting an oversized access.
+For a single byte, one unsigned comparison, `offset < size`, handles both
+ends of the allocation and also rejects a zero-sized object.
 When the pass can trace the address back to an allocation through additions
 and subtractions, it uses the known bounds directly. Otherwise it reads the
 descriptor. The pass then lowers pointers to machine words.

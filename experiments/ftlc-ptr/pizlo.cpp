@@ -160,12 +160,20 @@ struct Pass {
             bytes = word(g.size);
             if (store && !Images::writable(g)) writable = out().constant(Ty::I32, 0);
         } else {
-            Inst* d = descriptor(cap[addr]);
+            // Every access here is nonempty. Branch to the cold path rather
+            // than making both header loads wait for a conditional move.
+            Inst* d = cap[addr];
+            guard(out().cmp(Op::Ne, d, zero));
             root = read(d, base);
             bytes = read(d, size);
             if (store) writable = out().cmp(Op::Ne, read(d, owner), zero);
         }
         Inst* off = bin(Op::Sub, addr, root);
+        if (width->is_const(1)) {
+            Inst* inside = out().cmp(Op::Ult, off, bytes);
+            guard(writable ? both(inside, writable) : inside);
+            return off;
+        }
         // Unsigned subtraction rejects addresses below the base. Check the
         // width separately so a too-small object cannot wrap the upper bound.
         Inst* fits = out().cmp(Op::Uge, bytes, width);
