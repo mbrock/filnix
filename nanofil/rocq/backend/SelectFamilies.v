@@ -358,11 +358,11 @@ Proof.
     cbn [start index fn lowered context action]. rewrite Symbols,Pre,length_app. cbn [List.length]. lia.
 Qed.
 
-Lemma origin_address x : In x (items md) ->
-  exists p, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some p /\
+Lemma origin_address x which : In x (items md) -> In which ["c";"n"] ->
+  exists p, symbol_address rt (origin_label (cx_name (rc_cx (context x))) which) = Some p /\
     0 <= p < size_modulus S64.
 Proof.
-  intro X. destruct (proj1 (SelectReport.tail_listing os md x Built X)) as [post Lines].
+  intros X Kind. destruct (proj1 (SelectReport.tail_listing os md x Built X)) as [post Lines].
   assert (Bound : forall pre name l rest, exists pc,
     label_pc (pre ++ label name :: l :: rest) name = Some pc /\
     (pc < List.length (pre ++ label name :: l :: rest))%nat).
@@ -373,12 +373,13 @@ Proof.
       + exists 1%nat. split; auto. rewrite length_app. cbn [List.length]. lia. }
   unfold Amd64EmitListing.allocated_tail,origins in Lines. cbn zeta in Lines.
   rewrite <- !app_assoc in Lines.
-  assert (InFile : exists pre l rest, output_lines os = pre ++ label (origin_label (cx_name (rc_cx (context x))) "c") :: l :: rest).
-  { rewrite Lines.
-    match goal with |- context [function_origin ?n ?nm "c" ?roots ?flag ?sites ?locals] =>
-      rewrite <- (firstn_skipn 11 (function_origin n nm "c" roots flag sites locals)) end.
-    rewrite <- !app_assoc. repeat first [solve [eexists; eexists; eexists; reflexivity] | rewrite app_assoc]. }
-  destruct InFile as (pre & l & rest & E). destruct (Bound pre (origin_label (cx_name (rc_cx (context x))) "c") l rest) as (pc & At & Lt).
+  assert (InFile : exists pre l rest, output_lines os = pre ++ label (origin_label (cx_name (rc_cx (context x))) which) :: l :: rest).
+  { rewrite Lines. destruct Kind as [<-|[<-|[]]];
+    match goal with |- context [label (origin_label _ ?kind)] =>
+      match goal with |- context [function_origin ?n ?nm kind ?roots ?flag ?sites ?locals] =>
+        rewrite <- (firstn_skipn 11 (function_origin n nm kind roots flag sites locals)) end end;
+    rewrite <- !app_assoc; repeat first [solve [eexists; eexists; eexists; reflexivity] | rewrite app_assoc]. }
+  destruct InFile as (pre & l & rest & E). destruct (Bound pre (origin_label (cx_name (rc_cx (context x))) which) l rest) as (pc & At & Lt).
   rewrite <- E in At,Lt. exists (address_of a pc). split; [exact (linked _ _ a _ _ At)|now apply address_word].
 Qed.
 
@@ -485,7 +486,7 @@ Proof.
       homes (lo_place lo f) rc (call_machine c) st v) (transfers f pl rc) u).
   { intros w' u Init Mem [Placed _] Args Open. rewrite Seed,Pm.
     refine (install_image rt rc c f pl im w' u rs v0 F Init Pos Placed Args _
-      (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Image Saved OriginTest (origin_address x X) Params Shim Setup Open).
+      (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Image Saved OriginTest (origin_address x "c" X (or_introl eq_refl)) Params Shim Setup Open).
     intros k InK. rewrite Machine. destruct (Stack k InK) as (Nonneg & Bound & Granted).
     split; [exact Nonneg|]. split; [exact Bound|]. intros p Inside. exact (proj1 (proj2 (Granted p Inside))). }
   destruct (prologue md c a ge i f pl rc b bs st [] (-1) (start os x) (transfers f pl rc)
