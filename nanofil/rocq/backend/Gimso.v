@@ -316,7 +316,8 @@ Qed.
     Neither a stack overflow nor a divide fault needs an IR outcome. *)
 Definition processor_exception why := why = Procedure StackOverflow \/ why = DivisionFault.
 
-(** A return or a failed check must deliver the result of the IR call.
+(** A return must deliver the result of the IR call. A reporter never
+    returns, so the IR call must finish with the outcome it reports.
     The explicit invalid opcode must correspond to an unreachable jump. *)
 Definition ir_outcome environment call why state :=
   match why with
@@ -324,7 +325,7 @@ Definition ir_outcome environment call why state :=
       same_exit reason o /\ result call reason state o m
   | InvalidOpcode => exists m, ir_finishes environment call Unreachable m
   | DivisionFault => False
-  | Reporter reason => exists m, ir_finishes environment call (Semantics.Trap reason) m
+  | Reporter o => exists m, ir_finishes environment call o m
   | RuntimeStop _ stop => exists m reason, ir_finishes environment call (Semantics.Trap reason) m /\
       runtime_trap m state stop reason
   end.

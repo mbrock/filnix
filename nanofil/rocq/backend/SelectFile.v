@@ -63,7 +63,7 @@ Definition finished s l why v :=
   match why with
   | Procedure StackOverflow | DivisionFault => True
   | InvalidOpcode => exists last, lreachable ge lo l last /\ lfinal ge lo last Unreachable
-  | Reporter reason => exists last, lreachable ge lo l last /\ lfinal ge lo last (Semantics.Trap reason)
+  | Reporter o => exists last, lreachable ge lo l last /\ lfinal ge lo last o
   | RuntimeStop name stop => runtime_exception (RuntimeStop name stop) v \/
       exists last reason, lreachable ge lo l last /\ lfinal ge lo last (Semantics.Trap reason) /\
         runtime_trap (lc_mem last) v stop reason

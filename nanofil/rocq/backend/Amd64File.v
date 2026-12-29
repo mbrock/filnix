@@ -9,7 +9,7 @@
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Backend Require Amd64AuditEffectProof.
-From Nanofil Require Memory.
+From Nanofil Require Memory Semantics.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Step Amd64Asm Amd64Xmm Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Amd64AuditDecodeProof.
 Import ListNotations.
@@ -38,16 +38,17 @@ Arguments line_at {_ _} _ _.
 Arguments external_at {_ _} _ _.
 
 Inductive file_exit := Procedure (why : procedure_exit) | InvalidOpcode | DivisionFault
-| Reporter (reason : Memory.reason) | RuntimeStop (name : string) (why : stop_reason).
+| Reporter (o : Semantics.outcome) | RuntimeStop (name : string) (why : stop_reason).
 Inductive action := Go (pc : nat) | Halt (why : file_exit).
 
-(** The generic entry and its caller report short argument and result
-    buffers respectively. A failed function check reports a bad target.
-    These calls never return, and each exit owes the matching IR trap. *)
+(** A reporter never returns. Its exit must match the IR outcome it
+    reports. A failed check reports a trap, while [filc_error] reports
+    that execution reached an unreachable jump. *)
 Definition reporter_reason name :=
-  if String.eqb name "filc_cc_args_check_failure" then Some Memory.ArgumentSize
-  else if String.eqb name "filc_cc_rets_check_failure" then Some Memory.ReturnSize
-  else if String.eqb name "filc_check_function_call_fail" then Some Memory.NotAFunction
+  if String.eqb name "filc_cc_args_check_failure" then Some (Semantics.Trap Memory.ArgumentSize)
+  else if String.eqb name "filc_cc_rets_check_failure" then Some (Semantics.Trap Memory.ReturnSize)
+  else if String.eqb name "filc_check_function_call_fail" then Some (Semantics.Trap Memory.NotAFunction)
+  else if String.eqb name "filc_error" then Some Semantics.Unreachable
   else None.
 
 (** Only calls through the procedure linkage table have helper rules
@@ -123,9 +124,11 @@ Inductive extra_opcode :=
 | LoadLinked (name : string) (offset : Z) (dst : gpr)
 | Payload (name : string) (dst : gpr)
 | Indirect (a : address)
-| Report (reason : Memory.reason)
+| Report (o : Semantics.outcome)
 | ShiftCL (kind : shift_kind) (half : bool) (dst : gpr)
-| Scalar (op : xmm_op).
+| Scalar (op : xmm_op)
+| Btc (index : Z) (dst : gpr)
+| Mfence.
 
 Definition decode_cl kind suffix src dst :=
   match src, suffix_size suffix with
@@ -136,6 +139,9 @@ Definition decode_cl kind suffix src dst :=
 
 Definition extra_decode l :=
   match l with
+  | Ins "mfence" None [] => Some Mfence
+  | Ins "btc" (Some "q") [OImm (ELit (LInt n)); dst] =>
+      if (0 <=? n) && (n <? 256) then option_map (Btc (n mod 64)) (sized_register S64 dst) else None
   | Ins "shl" (Some z) [src; dst] => decode_cl ShiftLeft z src dst
   | Ins "shr" (Some z) [src; dst] => decode_cl ShiftRight z src dst
   | Ins "sar" (Some z) [src; dst] => decode_cl ShiftSigned z src dst
@@ -207,10 +213,21 @@ Definition enter_local pc dst s :=
     Some (Go dst, set_reg S64 RSP sp (set_bytes saved s))
   else None.
 
+(** A conversion to an unsigned long flips bit 63 after converting the
+    low part. BTC copies the old bit to carry and preserves the zero
+    flag. The processor leaves the other arithmetic flags undefined. *)
+Definition btc_step h index dst s :=
+  let v := get_reg S64 dst s in
+  set_flags h (fun f => match f with
+    | CF => Defined (Z.testbit v index) | ZF => Keep | _ => Undefined end)
+    (set_reg S64 dst (Z.lxor v (Z.shiftl 1 index)) s).
+
 (** A pop increments the stack pointer before assigning the destination.
     When the destination is the stack pointer itself, the saved word wins. *)
 Definition extra_step h pc op s : option (action * machine) :=
   match op with
+  | Mfence => Some (Go (S pc), s)
+  | Btc index dst => Some (Go (S pc), btc_step h index dst s)
   | Scalar i => Some (Go (S pc), xmm_step i s)
   | ShiftCL kind half dst =>
       match step h (counted_shift kind half dst s) s with
@@ -301,6 +318,10 @@ Qed.
 Example invalid_opcode h pc s : file_step h pc (ins0 "ud2" []) s = Some (Halt InvalidOpcode,s).
 Proof. reflexivity. Qed.
 
+(** The sequential machine already performs memory accesses in program order. *)
+Example mfence_step h pc s : file_step h pc (ins0 "mfence" []) s = Some (Go (S pc),s).
+Proof. reflexivity. Qed.
+
 Example divide_zero h pc s : get_reg S64 RCX s = 0 ->
   file_step h pc (ins "div" "q" [reg "rcx"]) s = Some (Halt DivisionFault,s).
 Proof.
@@ -353,7 +374,7 @@ Qed.
 Definition attempted o u :=
   match o with
   | Extra (Indirect a) => Some (effective_address a u, 8, Syntax.Read)
-  | Extra (Scalar _) => None
+  | Extra (Scalar _) | Extra (Btc _ _) | Extra Mfence => None
   | Extra (LoadLinked _ _ _) | Extra (Payload _ _) | Extra (Report _) | Extra (ShiftCL _ _ _) => None
   | Extra (PopReg _) => Some (get_reg S64 RSP u, 8, Syntax.Read)
   | Direct _ | Extra (PushReg _) => Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)
@@ -547,6 +568,12 @@ Proof.
   split; [reflexivity|]. split; [reflexivity|]. exact (proj1 (xmm_frame i s)).
 Qed.
 
+Lemma btc_progress {rt code} (addrs : addresses rt code) h pc l index dst s :
+  file_decode code l = Some (Extra (Btc index dst)) ->
+  file_step addrs h pc l s = Some (Go (S pc), btc_step h index dst s) /\
+  attempted (Extra (Btc index dst)) s = None /\ bytes (btc_step h index dst s) = bytes s.
+Proof. intro D. rewrite (extra_decoded addrs h pc l _ s D). repeat split. Qed.
+
 Local Lemma changed_word b p x q :
   write_at S64 b p x q <> b q -> p <= q < p + 8.
 Proof.
@@ -593,6 +620,8 @@ Proof.
   - destruct (shift_progress addrs h pc l _ _ _ s D) as [out [NextShift [_ Same]]].
     rewrite NextShift. intros E. inversion E. subst. rewrite Same. now intros H.
   - intros E. inversion E. subst. rewrite (proj1 (xmm_frame _ _)). now intros H.
+  - intros E. inversion E. subst. now intros H.
+  - intros E. inversion E. subst. now intros H.
 Qed.
 
 (** A runtime helper can change the caller's mappings and bytes under
@@ -659,6 +688,8 @@ Proof.
       * destruct kind, half; intro E; inversion E; subst; intros _; split; try reflexivity; now intros q H.
       * intro E. inversion E. subst. intros _. destruct (xmm_frame op u) as [B M].
         split; [exact M|]. rewrite B. congruence.
+      * intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].
+      * intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].
     + destruct (audit_decode (helper_form l)) as [i|] eqn:Decode; [|discriminate].
       intro D. injection D as D. subst op. rewrite (audit_decode_sound rt h _ _ u Decode).
       destruct (audit_step rt h i u) as [[a t]|] eqn:Run.

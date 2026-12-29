@@ -656,6 +656,8 @@ Proof.
     + discriminate.
     + destruct (Amd64Step.step _ _ _); discriminate.
     + discriminate.
+    + discriminate.
+    + discriminate.
   - destruct (audit_decode (helper_form line)) as [o|] eqn:D; [|discriminate].
     intros Eq. injection Eq as <-. destruct (is_ret line) eqn:Ret.
     + destruct (procedure_step rt h (helper_form line) u) as [[[dst|why] t]|]; try discriminate.
