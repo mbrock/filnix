@@ -45,7 +45,7 @@ Lemma resolved_entry site cfg b tag adapter base sig u f block q :
   (List.length (Abi.fast_args (site_args site)) <= 4)%nat ->
   Abi.call_signature (site_result site) (site_args site) = Some sig -> get_reg S64 RSI u = base ->
   effective_address (mkAddress RSI (if fast then 0 else 8)) u = p /\ accessible S64 p u = true /\
-  outside_entry a (word_at u p) (if fast then symbol_name b else adapter).
+  (if fast then entry_for a (word_at u p) (symbol_name b) else outside_entry a (word_at u p) adapter).
 Proof.
   intros n fast p Honest Pin (_ & _ & _ & _ & _ & entry & generic & Outside & Row & Match)
     Hist F B I Width Sig Base.
@@ -91,10 +91,13 @@ Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
 Proof.
   intros cfg n fast symbol k inner Conversion H Pin Row Promise Site Ordinary Scalar Parent NZ Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.
   destruct (resolved_entry site cfg b tag adapter base sig u f block q H Pin Row Hist Fn Block At Width Sig Base)
-    as (Addr & Map & Outside & Link & Reporter & NotCheck).
+    as (Addr & Map & Target).
   specialize (Promise c site cfg xs pc u F thread D sig eq_refl Site
     (ex_intro _ f (ex_intro _ block (ex_intro _ q (conj Fn (conj Block At))))) Args Sig Base Hist ys Conversion Offer Reg).
-  fold fast in Addr,Map,Outside,Link,Reporter,NotCheck,Promise. fold symbol in Link,Reporter,NotCheck,Promise.
+  fold fast in Addr,Map,Target,Promise. fold symbol in Promise.
+  assert (Entry : entry_for a (word_at u (if fast then base else base+8)) symbol).
+  { unfold symbol. destruct fast; [exact Target|now apply same_entry]. }
+  destruct Entry as (Outside & key & Link & Reporter & NotCheck & Same).
   fold k inner in Promise. pose proof (proj1 (linked_functions _ _ H _ _ Pin)) as Object.
   set (line := ins "call" "q" [ind (Layout.mem (if fast then 0 else 8) "rsi")]).
   replace (if fast then fast_line else generic_line) with line by (unfold line; destruct fast; reflexivity).
@@ -108,15 +111,16 @@ Proof.
       exists n,(base-16). split; [exact Object|]. cbn [access_address]. rewrite Addr. destruct fast; intuition lia.
     - change (Some (wrap S64 (stack u-8),8,Syntax.Write) = Some (p,z,r)) in Write.
       rewrite Push in Write. injection Write as <- <- <-. left. left. intuition lia. }
-  intro h. rewrite (indirect_external a h pc _ _ u symbol Decode ltac:(now rewrite Addr)
+  intro h. rewrite (indirect_external a h pc _ _ u key Decode ltac:(now rewrite Addr)
     ltac:(now rewrite Addr) ltac:(now rewrite Addr)),Reporter. apply String.eqb_neq in NotCheck. rewrite NotCheck.
-  unfold helper_result. destruct (Nat.ltb _ _) eqn:Short in Promise.
-  { destruct Promise as (_ & No & Stop & _). rewrite No. unfold runtime_stop. rewrite Stop. now left. }
+  unfold helper_result. rewrite (proj1 (Same u)). destruct (Nat.ltb _ _) eqn:Short in Promise.
+  { destruct Promise as (_ & No & Stop & _). rewrite No. unfold runtime_stop. rewrite (proj2 (Same u)),Stop. now left. }
   destruct (is_free_name n) eqn:IsFree.
   { assert (Generic : fast = false) by (destruct fast; [specialize (Ordinary eq_refl); discriminate|reflexivity]).
     destruct Row as (_ & _ & Row & _). rewrite IsFree in Row.
     destruct Row as (Name & Func & Tag & Adapter & _ & External & Linked & _).
     rewrite <- Name in External.
+    rewrite Generic in Target,Link. rewrite (proj1 (proj2 Target)) in Link. injection Link as <-.
     rewrite Generic in Conversion,Promise,Offer,Reg |- *. subst ys. destruct Offer as (Cont & _ & Ctx & _ & _ & Entry).
     assert (Sym : symbol = "pizlonated2ET1065") by (unfold symbol; now rewrite Generic).
     assert (Void : fn_ret (call_function inner) = RVoid) by (change (fn_ret (callee b) = RVoid); now rewrite Func).
@@ -130,7 +134,7 @@ Proof.
       exists l. split; [apply rt_refl|]. left. do 3 (split; [reflexivity|]). exists o,m.
       split; [exact Done|]. split; [|exact Void]. split; [exact IsFree|]. split; [exact External|].
       split; [exists p,words; split; [exact Conv|exact (conj (Linked p _) (proj1 Return))]|exact Bounds].
-    - destruct Run as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop.
+    - destruct Run as (why & Stop & Allowed). unfold runtime_stop. rewrite Adapter,Stop.
       destruct Allowed as [->|(reason & Trap & Diagnosis)]; [now left|]. right. exists l,reason. split; [apply rt_refl|].
       split; [exact (SelectFreeLocated.failed md ge l site xs p words Site Args IsFree External Conv (Linked p _) reason Trap)|].
       destruct Diagnosis as [->|[-> Global]].
@@ -140,6 +144,6 @@ Proof.
   destruct (call_helper rt symbol u) as [v|] eqn:Run.
   - exists l. split; [apply rt_refl|]. left. do 3 (split; [reflexivity|]).
     destruct Promise as (o & m & Delivery & Safe). exists o,m. split; [now apply ordinary_return with (environment b)|exact Safe].
-  - destruct Promise as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop. now left.
+  - destruct Promise as (why & Stop & Allowed). unfold runtime_stop. rewrite (proj2 (Same u)),Stop. now left.
 Qed.
 End Transfer.

@@ -239,7 +239,8 @@ Definition observed r body := match r,body with
 (** The signature counts both integer widths as one class. For a fast
     call we also compare the IR classes. This comparison concerns all
     matching call shapes in the file, regardless of the pointer value.
-    A matching indirect call still requires the exact fast key. *)
+    A matching call may use a shared fast entry. The adapter already
+    has a name that the linker chooses. *)
 Definition indirect_row n base b tag adapter :=
   let g := callee b in
   lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\
@@ -259,7 +260,7 @@ Definition indirect_row n base b tag adapter :=
     In (RawCall r (Tmp q) args) (b_insts block) -> (List.length (Abi.fast_args args) <= 4)%nat ->
     Abi.call_signature r args = Some tag ->
     (List.length (Abi.fast_params (fn_params g)) <= 4)%nat /\
-    symbol_name b = impl_symbol tag (name_text n) /\ outside_entry fast (symbol_name b) /\
+    symbol_name b = impl_symbol tag (name_text n) /\ entry_for a fast (symbol_name b) /\
     compatible_result (fn_ret g) (Abi.result_ret r) /\
     Semantics.same_words (map fst (fn_params g)) (map SelectPacket.arg_class args) = true.
 
