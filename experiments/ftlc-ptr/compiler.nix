@@ -471,7 +471,9 @@ ftlc.overrideAttrs (
               checked ${./pointers.c}
               mode=--pizlo-stress checked ${./callbacks.c} null-call cast-call data-call signature offset-call \
                 code-load indirect-code-load result-end sort-end sort-overflow search-overflow byte-write void-null \
-                changed-call search-signature static-search-end
+                changed-call search-signature static-search-end forged-exit
+              printf 'first\nlast\n' | cmp - output
+              test "$(./checked $(seq 1 18))" = last
               checked ${./objects.c} returned-end returned-before global-end string-end readonly \
                 escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
                 destination-end cast-store global-escape unaligned overlap argv-end argument-end shadowless-copy inline-escape

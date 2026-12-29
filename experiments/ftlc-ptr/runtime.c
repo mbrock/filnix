@@ -633,6 +633,35 @@ void __pz_init(struct __pz_thread *t, const struct __pz_bss_init *bss, unsigned 
     for (unsigned long i = 0; i < nroots; ++i) __pz_gc_register_global(t, roots[i]);
 }
 
+// Keep the callback tokens and their capabilities together. A callback may
+// register another function, so pop one entry and unlock before calling it.
+static struct {
+    int lock, count;
+    void (*callbacks[256])(void);
+} __pz_exits;
+
+int __pz_checked_atexit(void (*fn)(void)) {
+    while (__atomic_exchange_n(&__pz_exits.lock, 1, __ATOMIC_ACQUIRE)) {}
+    int rc = -1;
+    if (__pz_exits.count < 256) {
+        __pz_exits.callbacks[__pz_exits.count++] = fn;
+        rc = 0;
+    }
+    __atomic_store_n(&__pz_exits.lock, 0, __ATOMIC_RELEASE);
+    return rc;
+}
+
+void __pz_checked_run_exits(void) {
+    for (;;) {
+        while (__atomic_exchange_n(&__pz_exits.lock, 1, __ATOMIC_ACQUIRE)) {}
+        int n = __pz_exits.count;
+        void (*fn)(void) = n ? __pz_exits.callbacks[--__pz_exits.count] : 0;
+        __atomic_store_n(&__pz_exits.lock, 0, __ATOMIC_RELEASE);
+        if (!n) return;
+        fn();
+    }
+}
+
 extern void (*__ftl_atexit_hook)(void);
 extern int (*__ftl_fflush_hook)(void);
 extern void (*__ftl_statics_hook)(void);

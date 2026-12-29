@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -48,6 +49,12 @@ static int by_number(const void *a, const void *b) {
     return *(const int *)a - *(const int *)b;
 }
 
+static void last(void) { puts("last"); }
+static void first(void) {
+    __ftlc_collect();
+    puts("first");
+}
+
 int main(int argc, char **argv) {
     if (missing || optional || !advance || table[0] != advance) return 7;
     int count = 0;
@@ -62,6 +69,7 @@ int main(int argc, char **argv) {
     struct row rows[] = {{keys, {0}, v + 1}, {keys + 1, {0}, v + 2}, {keys + 2, {0}, v}};
     switch (argc) {
     case 1: {
+        if (atexit(last) || atexit(first)) return 12;
         int expected[] = {13, 11, 12, 14, 13};
         for (int i = 0; i < 5; i++) {
             int *result = apply(saved[i], v + 1);
@@ -115,6 +123,10 @@ int main(int argc, char **argv) {
         static const int sorted[] = {2, 7};
         return bsearch(keys, sorted, 4, sizeof *sorted, by_number) != NULL;
     }
+    case 18: return atexit((void (*)(void))(uintptr_t)last);
+    case 19:
+        if (atexit(last)) return 13;
+        exit(0);
     default: return 7;
     }
 }

@@ -278,7 +278,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,65 @@ Program Parser::run() {
+@@ -95,6 +95,69 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -297,6 +297,10 @@ index 54d8572..df339eb 100644
 +                              "__pz_read", "__pz_checked_format", "__pz_slow_store", "__pz_target"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();
++        if (auto it = runtime_.find("atexit"); it != runtime_.end() && it->second->referenced) {
++            prog_.roots.push_back(rt("__pz_checked_atexit"));
++            prog_.roots.push_back(rt("__pz_checked_run_exits"));
++        }
 +        if (auto it = runtime_.find("pthread_create"); it != runtime_.end() && it->second->referenced) {
 +            prog_.roots.push_back(rt("__pz_checked_worker"));
 +            prog_.roots.push_back(rt("__pz_fugc_tls"));

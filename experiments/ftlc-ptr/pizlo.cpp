@@ -191,7 +191,7 @@ struct Images {
     static bool writable(const Global& g) {
         // FTLC lowers simple printf calls to reads of two output counters.
         return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" ||
-                               g.name == "__pz_workers" || errno_cell(g) || g.name == "optind" ||
+                               g.name == "__pz_workers" || g.name == "__pz_exits" || errno_cell(g) || g.name == "optind" ||
                                g.name == "optarg" || g.name == "opterr" || g.name == "optopt" ||
                                g.name == "__ftl_getopt_state" || g.name == "error_print_progname" ||
                                g.name == "error_one_per_line" || g.name == "error_message_count");
@@ -1655,6 +1655,15 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         }
         if (!f->fnptr_table.empty() || f->naked_asm)
             fatal("--pizlo-stack: %s: unsupported control transfer", f->name.c_str());
+        // Run user callbacks on the checked side of the ABI, before libc
+        // flushes streams. Insert the calls before computing live roots.
+        if (auto it = images.helpers.find("__pz_checked_run_exits"); it != images.helpers.end()) {
+            Vec<Inst*> exits;
+            for (Inst* i : insts_of(*f))
+                if ((f == m.main && i->op == Op::Ret) || (i->op == Op::Call && i->callee->is_runtime &&
+                    !i->callee->user_body && i->callee->name == "exit")) exits.push_back(i);
+            for (Inst* i : exits) IRBuilder(*f).before(i).make(Op::Call, Ty::None)->callee = it->second;
+        }
         verify_ptr(*f);
         promote_allocas(*f);
         compute_rpo(*f);
