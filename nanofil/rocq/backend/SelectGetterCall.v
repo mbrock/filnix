@@ -1,0 +1,104 @@
+(** A call to a data [[getter]] returns to the middle of the
+    instruction that requested the pointer. A cache hit takes no
+    locks. A miss can run the collector and publish more objects,
+    but both paths must leave the caller ready to store the pair. *)
+
+From Stdlib Require Import List String ZArith Lia Relations.
+From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
+From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64GetterLayout Amd64GetterCache Amd64GetterCold
+  Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard Amd64AuditTransfer
+  Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Located Gimso SelectTerms
+  SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
+  SelectDriver SelectStack SelectGetter SelectHelper SelectCold.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Theorem local_get {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
+    w md K ro arrays n :
+  let code := output_lines outputs in let cut := cuts outputs md in let s := call_machine c in
+  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
+  environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c ->
+  getter_ok md n = true -> retained_on w md c l u K ro arrays -> entry_roots w c l K u ->
+  amd64_reaches a c pc u -> nth_error code pc = Some (ins0 "call" [sym (getter_symbol (name_text n))]) ->
+  (S pc < List.length code)%nat -> 16 <= stack u <= stack s -> limit s <= stack u -> stack u mod 16 = 0 ->
+  (stack s+8 <= tls s \/ tls s+24 <= stack u-16) ->
+  accessible S64 (stack u-8) u = true -> accessible S64 (stack u-16) u = true ->
+  (forall t b flag K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr b (object_cap b flag)) ->
+    intact c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
+    lock_state w (bytes t) (tls s) = released -> reg64_at t RAX = b -> reg64_at t RDX = b ->
+    (forall x, K x -> K' x /\ ro' x = ro x) -> retained_on w md c l t K' ro' arr ->
+    K' b -> native_root (lc_mem l) ro' b (object_cap b flag) -> run (cut (S pc)) l (S pc) t) ->
+  run false l pc u.
+Proof.
+  intros code cut s run Built Unique Env H Ready Out Test State Roots Reach Here Bound Range Low Align Sep Map Scratch Next.
+  destruct (checked_getter _ _ Test) as (lk & align & items & linkage & flags & Member & Flags & Fits).
+  destruct (In_nth_error _ _ Member) as [i At].
+  destruct (getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Warm & Cold & Interior & Table & Defined).
+  fold cut in Interior. destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Global).
+  set (d := LocalData (name_text n) (has_readonly flags) align items) in *.
+  set (v := push_address u (address_of a (S pc))). set (b := payload_base g).
+  assert (SP : stack v = stack u-8) by (apply pushed_stack; lia).
+  assert (B : bytes v = write_at S64 (bytes u) (stack u-8) (address_of a (S pc))).
+  { unfold v,push_address. cbn [set_reg bytes]. rewrite wrap_small; [reflexivity|].
+    pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
+  assert (Away : separate c u) by (unfold separate; fold s; lia).
+  destruct (push_facts w md c l K u v Ready (history_at _ _ _ _ _ _ _ _ State) Roots ltac:(fold s; lia) SP
+    (proj2 Range) Away eq_refl eq_refl eq_refl eq_refl ltac:(intros x X; rewrite B; apply write_bytes_outside; cbn; lia))
+    as (Head & Arg & Enter & Private).
+  assert (Kept : retained_on w md c l v K ro arrays) by (eapply retained_change; [exact Ready|exact State|reflexivity|exact Private]).
+  eapply (getter_call a c ge lo hs cut rep FileCall.result l pc (local_getter d) dst u _ (or_introl eq_refl)
+    Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; lia) Map).
+  intros Arrive _. fold v in Arrive |- *. rewrite Interior by lia.
+  set (post := fun dst' l' t => dst' = Some (Resume (S pc)) /\ l' = l /\ run (cut (S pc)) l (S pc) t).
+  assert (Exit : forall last dst' l' t j, lreachable ge lo l l' -> post dst' l' t ->
+    destination code last dst' j -> run (cut j) l' j t).
+  { intros last dst' l' t j _ (-> & -> & ResumeAt) Eq. change (j = S pc) in Eq. now subst j. }
+  assert (Ret : forall j y K' ro' arr, intact c v y ->
+    (word_at y (top v+8) = word_at v (top v+8) \/ word_at y (top v+8) = passed v) ->
+    lock_state w (bytes y) (tls s) = released -> reg64_at y RAX = b -> reg64_at y RDX = b ->
+    (forall x, K x -> K' x /\ ro' x = ro x) -> retained_on w md c l y K' ro' arr ->
+    K' b -> native_root (lc_mem l) ro' b (object_cap b (has_readonly flags)) ->
+    fragment a c ge lo post [ins0 "ret" []] j l y).
+  { intros j y K' ro' arr Keep Origin Free X Y Grow After Live Root.
+    set (t := set_reg S64 RSP (stack y+8) y).
+    assert (Regs : kept_regs u t caller_saved).
+    { intros r Safe. unfold t. assert (Dec : {r = RSP} + {r <> RSP}) by decide equality. destruct Dec as [->|Other].
+      - rewrite get_set_reg_same by easy. rewrite (intact_sp _ _ _ Keep),SP,Z.sub_add. apply wrap_small,get_reg_range.
+      - rewrite get_set_reg_other by assumption. rewrite (intact_regs _ _ _ Keep _ Safe). unfold v,push_address.
+        now rewrite get_set_reg_other by assumption. }
+    pose proof (proj1 (proj2 (proj2 Roots))) as Frame.
+    destruct (restore_word c u v y t _ Keep SP Head eq_refl B (address_word _ _ a _ Bound) eq_refl eq_refl
+      (fun _ => Regs) ltac:(fold s; lia) (proj2 Range) Frame Away Map) as (Word & Access & Restored).
+    eapply return_inside with (entry:=y) (resume:=S pc) (next:=l);
+      [exact Bound|exact Word|exact Access|reflexivity|rewrite (intact_sp _ _ _ Keep); fold s; lia|apply rt_refl|].
+    split; [reflexivity|]. split; [reflexivity|]. eapply Next;
+      [exact Global|exact Restored| |exact Free| | |exact Grow| |exact Live|exact Root].
+    - rewrite Head,Arg in Origin. destruct Origin as [Same|Same]; [left|now right].
+      change (word_at y (top u+8) = word_at u (top u+8)). rewrite Same. apply read_at_agree.
+      intros k I. rewrite B. apply write_bytes_outside. right. change (stack u-8+8 <= top u+8+k). lia.
+    - unfold reg64_at. rewrite get_set_reg_other by discriminate. exact X.
+    - unfold reg64_at. rewrite get_set_reg_other by discriminate. exact Y.
+    - eapply retained_change; [exact Ready|exact After|reflexivity|intros; split; reflexivity]. }
+  assert (Case : miss v g \/ (word_at v (address g) <> 0 /\ word_at v (address g+8) <> 0)).
+  { unfold miss. destruct (Z.eq_dec (word_at v (address g)) 0), (Z.eq_dec (word_at v (address g+8)) 0); tauto. }
+  destruct Case as [Miss|[Left Right]].
+  - eapply (cold_getter a hs ge lo cut rep c l w md K ro arrays n g _ align items dst v Ready H
+      (ex_intro _ outputs (conj Built (conj eq_refl Unique))) Out Entry Kept Enter Miss Arrive Warm Cold Interior Table Fits Defined);
+      [fold s; lia|fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; now rewrite Zminus_mod,Align|
+       unfold separate; fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; exact Scratch|].
+    intros j y K' ro' arr _ Line Keep Saved Free X Y Grow After Live Root.
+    eapply (placed_continuation FileCall.owned FileCall.result a hs c ge lo cut rep post (j+1)%nat l
+      (Exit _) [ins0 "ret" []] j l y); [apply rt_refl| |reflexivity|intros; lia|exact (Ret _ _ _ _ _ Keep (or_intror Saved) Free X Y Grow After Live Root)].
+    intros [|[|k]] row Eq; try discriminate. injection Eq as Eq. subst row. now rewrite Nat.add_0_r.
+  - destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H Kept Entry Left Right) as (Hit & Live & Root).
+    eapply (placed_continuation FileCall.owned FileCall.result a hs c ge lo cut rep post (dst+7)%nat l
+      (Exit _) (warm_lines d) dst l v); [apply rt_refl|exact Warm|reflexivity|intros; apply Interior; lia|].
+    eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Kept Hit Defined).
+    intros y After Bytes Maps X Y Regs. eapply (Ret _ y K ro arrays);
+      [|left; unfold word_at; now rewrite Bytes|rewrite Bytes; exact (proj1 (proj2 Enter))|exact X|exact Y|auto|exact After|exact Live|exact Root].
+    eapply intact_prepare; [|exact Bytes|exact Maps|intros r Safe; apply Regs; intro E; subst r; apply Safe; simpl; auto].
+    constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity].
+Qed.

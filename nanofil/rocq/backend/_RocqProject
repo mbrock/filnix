@@ -1170,6 +1170,7 @@ SelectGetterExample.v
 SelectColdEntry.v
 SelectHelper.v
 SelectCold.v
+SelectGetterCall.v
 SelectScalar.v
 SelectSuspended.v
 SelectLiveness.v

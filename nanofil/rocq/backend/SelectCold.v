@@ -46,11 +46,11 @@ Example count_boundary : immediate_fits S32 4294967295 = true /\
   file_decode [] (ins "mov" "l" [imm 4294967296; reg "ecx"]) = None.
 Proof. split; reflexivity. Qed.
 
-(** ## The next collection sees the same roots
+(** ## Where the collector finds the caller's pointers
 
-    Begin may install a new [[origin]]. A relocation uses that origin
-    from the frame instead of an argument register. We reconstruct
-    the chain after the getter has restored the thread register. *)
+    The collector needs to find the caller's pointers again if it runs
+    while the getter fills in a global object. The first call passes an
+    [[origin]] in a register. The next call reads it from the stack. *)
 
 Lemma slot_counts w v t o i : metadata_kept w v t -> listed w o (word_at v o) ->
   ordinary v (word_at v o) i -> word_at t o = word_at v o /\ ordinary t (word_at t o) i.
@@ -425,13 +425,37 @@ End Cold.
 
 (** ## The stack across all three calls
 
-    We measure the effect of the whole initializer from the first
-    helper's arguments. Each subsequent call preserves the same
-    [[frame]] link and the same private bytes outside the saved origin. *)
+    When the getter returns, the caller must still find its saved
+    registers and return address on the stack. We compare the bytes
+    after each call with the bytes before the first call. The runtime
+    may change the saved origin, but it must preserve the [[frame]] link. *)
+
+(** An older frame may belong to the program that called this
+    module. The collector follows its links even when those words
+    lie above the stack space that the module borrowed. *)
+Definition links_kept v t := forall origin,
+  (forall p o, linked_frame v origin p o -> stack v <= p /\ word_at v p <> top v) ->
+  forall p o, linked_frame v origin p o ->
+    word_at t p = word_at v p /\ (p <> top v -> word_at t (p+8) = word_at v (p+8)).
+
+Lemma follow_links v t origin : links_kept v t ->
+  (forall p o, linked_frame v origin p o -> stack v <= p /\ word_at v p <> top v) ->
+  forall p o, linked_frame v origin p o <-> frame_chain t (top v) origin p o.
+Proof.
+  intros Keep Bounds p o. specialize (Keep origin Bounds). split; intro Link;
+    induction Link as [Nz|q a Link IH Nz]; try now apply current.
+  - pose proof (parent _ _ _ _ _ Link Nz) as Older.
+    pose proof (parent _ _ _ _ _ IH ltac:(now rewrite (proj1 (Keep _ _ Link)))) as Next.
+    now rewrite (proj1 (Keep _ _ Link)), (proj2 (Keep _ _ Older) (proj2 (Bounds _ _ Link))) in Next.
+  - rewrite (proj1 (Keep _ _ IH)) in Nz |- *. pose proof (parent _ _ _ _ _ IH Nz) as Older.
+    now rewrite (proj2 (Keep _ _ Older) (proj2 (Bounds _ _ IH))).
+Qed.
 
 Record intact c v t : Prop := {
   intact_regs : kept_regs v t caller_saved;
   intact_top : top_link (call_machine c) t = top v;
+  intact_limit : word_at t (tls (call_machine c)) = word_at v (tls (call_machine c));
+  intact_links : links_kept v t;
   intact_maps : forall x, lent c x -> mapped t x = mapped v x;
   intact_stack : forall x, lent c x -> ~ (tls (call_machine c) <= x < tls (call_machine c)+24) ->
     stack v <= x -> (x < top v+8 \/ top v+16 <= x) -> bytes t x = bytes v x
@@ -443,9 +467,11 @@ Proof. intro Keep. apply (intact_regs _ _ _ Keep). simpl. intuition discriminate
 Lemma intact_prepare c v t u : intact c v t -> bytes u = bytes t -> mapped u = mapped t ->
   kept_regs t u caller_saved -> intact c v u.
 Proof.
-  intros [Regs Head Maps Stack] B M R. constructor.
+  intros [Regs Head Limit Links Maps Stack] B M R. constructor.
   - intros r Saved. now rewrite R, Regs by assumption.
   - unfold top_link. rewrite B. exact Head.
+  - unfold word_at. now rewrite B.
+  - intros origin Bounds p o Link. unfold word_at. rewrite B. exact (Links _ Bounds _ _ Link).
   - intros x L. rewrite M. now apply Maps.
   - intros x L A Low Hole. rewrite B. now apply Stack.
 Qed.
@@ -454,11 +480,18 @@ Lemma intact_helper w c v u y name hole : intact c v u -> reg64_at u RDI = tls (
   (name = begin_name \/ name = relocator \/ name = end_name) -> borrowed_storage w c name u y ->
   thread_call 0 hole u y -> intact c v y.
 Proof.
-  intros Keep Thread Kind (Map & Stack & _) (Conv & Head).
+  intros Keep Thread Kind (Map & Stack & _ & _ & _ & Frames & Limit & _) (Conv & Head).
   assert (Same : top u = top v) by (unfold top at 1; rewrite Thread; exact (intact_top _ _ _ Keep)).
   constructor.
   - intros r Saved. rewrite (registers_kept _ _ _ _ Conv _ Saved). exact (intact_regs _ _ _ Keep _ Saved).
   - rewrite Thread, Same in Head. exact Head.
+  - rewrite Limit. exact (intact_limit _ _ _ Keep).
+  - intros origin Bounds p o Link. pose proof (intact_links _ _ _ Keep) as Links.
+    pose proof (proj1 (follow_links v u origin Links Bounds p o) Link) as Path.
+    unfold frame_storage in Frames. rewrite <- Thread in Frames. rewrite <- Same in Path.
+    destruct (Frames _ _ _ Path ltac:(rewrite (intact_sp _ _ _ Keep); exact (proj1 (Bounds _ _ Link)))) as [[Next _] [Saved _]].
+    rewrite Next. destruct (Links _ Bounds _ _ Link) as [Old Older]. split; [exact Old|].
+    intro Apart. rewrite <- Same in Apart. rewrite (proj1 (Saved (or_introl Apart))). apply Older. now rewrite <- Same.
   - intros x L. rewrite Map by assumption. exact (intact_maps _ _ _ Keep x L).
   - intros x L A Low Hole. rewrite Stack; [exact (intact_stack _ _ _ Keep x L A Low Hole)|exact L|exact A|].
     rewrite <- Same in Hole. rewrite <- (intact_sp _ _ _ Keep) in Low.
@@ -540,7 +573,7 @@ Proof.
   intros t h At Storage Conv Saved State Held. replace (pc+5+3)%nat with (pc+8)%nat in At |- * by lia.
   assert (Keep : intact c v t).
   { eapply intact_helper; [|exact Thread|now left|exact Storage|exact Conv].
-    constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|intros; reflexivity|intros; reflexivity]. }
+    constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity]. }
   assert (Flags : intact c v (init_test h t)).
   { eapply intact_prepare; [exact Keep|reflexivity|reflexivity|]. intros r _. unfold init_test. now rewrite get_reg_set_flags. }
   unfold last in *. destruct rs as [|r rs].
@@ -587,40 +620,51 @@ Proof.
   rewrite B,P,R,wrap_small; [reflexivity|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
 Qed.
 
-Lemma restore_pair c u v y b :
-  let s := call_machine c in let z := answer y b in
+(** The getter saves a register below its return address. The same
+    argument recovers each of these two words when the getter pops it. *)
+Lemma restore_word c u v y z x :
+  let s := call_machine c in
   intact c v y -> stack v = stack u-8 -> top v = top u -> mapped v = mapped u ->
-  bytes v = write_at S64 (bytes u) (stack u-8) (reg64_at u RBX) ->
-  (forall r, ~ In r caller_saved -> r <> RSP -> r <> RBX -> reg64_at v r = reg64_at u r) ->
+  bytes v = write_at S64 (bytes u) (stack u-8) x -> 0 <= x < size_modulus S64 ->
+  bytes z = bytes y -> mapped z = mapped y -> (word_at y (stack y) = x -> kept_regs u z caller_saved) ->
   limit s - 16 <= stack v -> stack u <= stack s -> stack u <= top u -> separate c u ->
   accessible S64 (stack u-8) u = true ->
-  accessible S64 (stack y) y = true /\ intact c u z.
+  word_at y (stack y) = x /\ accessible S64 (stack y) y = true /\ intact c u z.
 Proof.
-  intros s z Keep SP Head M B Regs Low High Frame Sep Map.
+  intros s Keep SP Head M B Size Bytes Maps Regs Low High Frame Sep Map.
   assert (P : stack y = stack u-8) by now rewrite (intact_sp _ _ _ Keep).
   assert (L : forall i, 0 <= i < 8 -> lent c (stack u-8+i)) by (intros; apply lent_stack; fold s; unfold stack_slack; lia).
-  assert (Word : word_at y (stack y) = reg64_at u RBX).
+  assert (Word : word_at y (stack y) = x).
   { rewrite P. transitivity (word_at v (stack u-8)).
     - apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
       apply (intact_stack _ _ _ Keep); [now apply L|unfold separate in Sep; fold s in Sep |- *; lia|lia|lia].
-    - unfold word_at. rewrite B, read_write_at_same. apply wrap_small, get_reg_range. }
-  split.
+    - unfold word_at. rewrite B, read_write_at_same. now apply wrap_small. }
+  split; [exact Word|]. split.
   - rewrite P. unfold accessible in *. rewrite all_mapped_spec in *. intros i Range.
     rewrite (intact_maps _ _ _ Keep _ (L i Range)), M. now apply Map.
   - constructor.
-    + intros r Safe. unfold z, answer, popped. rewrite Word. fold (stack y). rewrite P, Z.sub_add.
-      rewrite !get_set_reg_other by (intro E; subst; apply Safe; simpl; auto 6).
-      assert (Dec : forall q : gpr, {r = q} + {r <> q}) by decide equality.
-      destruct (Dec RBX) as [->|X].
-      * rewrite get_set_reg_same by reflexivity. apply wrap_small, get_reg_range.
-      * rewrite get_set_reg_other by assumption. destruct (Dec RSP) as [->|Q].
-        -- rewrite get_set_reg_same by reflexivity. apply wrap_small, get_reg_range.
-        -- rewrite get_set_reg_other by assumption. rewrite (intact_regs _ _ _ Keep _ Safe). now apply Regs.
-    + rewrite <- Head. exact (intact_top _ _ _ Keep).
-    + intros x Loan. change (mapped y x = mapped u x). now rewrite (intact_maps _ _ _ Keep _ Loan), M.
-    + intros x Loan Apart Range Hole. change (bytes y x = bytes u x).
-      rewrite (intact_stack _ _ _ Keep x Loan Apart ltac:(lia) ltac:(lia)), B.
-      apply write_bytes_outside. right. change (stack u-8+8 <= x). lia.
+    + now apply Regs.
+    + unfold top_link. rewrite Bytes, <- Head. exact (intact_top _ _ _ Keep).
+    + unfold word_at. rewrite Bytes. etransitivity; [exact (intact_limit _ _ _ Keep)|].
+      apply read_at_agree. intros i I. cbn in I. rewrite B. apply write_bytes_outside.
+      unfold separate in Sep. fold s in Sep |- *. cbn. lia.
+    + intros origin Bounds p o Link.
+      assert (Words : forall q, stack u <= q -> word_at v q = word_at u q).
+      { intros q Q. apply read_at_agree. intros i I. rewrite B. apply write_bytes_outside. right. cbn. lia. }
+      assert (Push : links_kept u v).
+      { intros k Bound q a At. pose proof (proj1 (Bound _ _ At)). now rewrite !Words by lia. }
+      pose proof (follow_links u v origin Push Bounds) as Path. rewrite <- Head in Path.
+      assert (Safe : forall q a, linked_frame v origin q a -> stack v <= q /\ word_at v q <> top v).
+      { intros q a At. destruct (Bounds _ _ (proj2 (Path _ _) At)). rewrite Head,Words by lia. auto with zarith. }
+      destruct (intact_links _ _ _ Keep _ Safe _ _ (proj1 (Path _ _) Link)) as [Next Older].
+      unfold word_at. rewrite Bytes.
+      change (word_at y p = word_at u p /\ (p <> top u -> word_at y (p+8) = word_at u (p+8))).
+      pose proof (proj1 (Bounds _ _ Link)). rewrite Head in Older. rewrite Next,Words by lia.
+      split; [reflexivity|]. intro Apart. rewrite Older,Words by auto with zarith. reflexivity.
+    + intros q Loan. now rewrite Maps,(intact_maps _ _ _ Keep _ Loan), M.
+    + intros q Loan Apart Range Hole. rewrite Bytes.
+      rewrite (intact_stack _ _ _ Keep q Loan Apart ltac:(lia) ltac:(lia)), B.
+      apply write_bytes_outside. right. change (stack u-8+8 <= q). lia.
 Qed.
 
 (** A stack push changes no links or slots above the old stack
@@ -778,8 +822,17 @@ Proof.
     rewrite Head,Arg in Saved.
     assert (Other : forall r, ~ In r caller_saved -> r <> RSP -> r <> RBX -> reg64_at v r = reg64_at u r).
     { intros r Safe Q X. apply Keep; try assumption; intro E; subst r; apply Safe; simpl; auto 10. }
-    destruct (restore_pair c u v y b Intact P Head Maps B Other ltac:(fold s; lia) (proj2 Range) (proj1 (proj2 (proj2 Roots))) Sep Map)
-      as [Access Restored].
+    assert (Restores : word_at y (stack y) = reg64_at u RBX -> kept_regs u (answer y b) caller_saved).
+    { intros Word r Safe. unfold answer, popped. rewrite Word. fold (stack y). rewrite (intact_sp _ _ _ Intact), P, Z.sub_add.
+      rewrite !get_set_reg_other by (intro E; subst r; apply Safe; simpl; auto 6).
+      assert (Dec : forall q : gpr, {r = q} + {r <> q}) by decide equality.
+      destruct (Dec RBX) as [->|X].
+      - rewrite get_set_reg_same by reflexivity. apply wrap_small, get_reg_range.
+      - rewrite get_set_reg_other by assumption. destruct (Dec RSP) as [->|Q].
+        + rewrite get_set_reg_same by reflexivity. apply wrap_small, get_reg_range.
+        + rewrite get_set_reg_other by assumption. rewrite (intact_regs _ _ _ Intact _ Safe). now apply Other. }
+    destruct (restore_word c u v y (answer y b) _ Intact P Head Maps B (get_reg_range _ _ _) eq_refl eq_refl Restores
+      ltac:(fold s; lia) (proj2 Range) (proj1 (proj2 (proj2 Roots))) Sep Map) as (_ & Access & Restored).
     assert (Valid : 0 <= b < size_modulus S64) by (change (0 <= payload_base g < 2^64); lia).
     eapply (result_lines a hs ge lo cut rep c l d _ y b Arrive);
       [|intros j J; unfold batch,rs in Inside; cbn [d local_items] in J,Inside; apply Inside; lia|rewrite (intact_sp _ _ _ Intact); fold s; lia|exact Access|exact Object|exact Valid|].
