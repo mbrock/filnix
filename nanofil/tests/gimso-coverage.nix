@@ -61,5 +61,8 @@ pkgs.runCommand "gimso-coverage" { passthru = { inherit corpus counter; }; }
       test "$actual" = "$expected"
       set -- "$@" ${terms.${name}}
     '') sets}
-    ${counter} "$@" | tee $out
+    # Keep the watcher's timestamps and the counter's diagnostics out of the report.
+    ${pkgs.python3}/bin/python3 ${./watch.py} --label gimso-coverage --warn-after 900 --timeout 7200 -- \
+      bash -c 'exec "$@" > "$out"' _ ${counter} "$@"
+    cat "$out"
   ''
