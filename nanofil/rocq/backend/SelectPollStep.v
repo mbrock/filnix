@@ -8,7 +8,7 @@ From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine 
   Amd64Flow Amd64Poll Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectTerms SelectRep
   SelectStack SelectInv SelectDriver SelectWindows SelectCopy SelectJump SelectMoves SelectReturn
   SelectRuntime SelectRuntimePoll SelectPoll SelectPollLinks Fuse.
-From Backend Require SelectPhi SelectSuspended SelectPollFrame SelectFused Amd64WordCompiler Amd64WordFile Amd64WordContract.
+From Backend Require SelectPhi SelectSuspended SelectPollFrame SelectFused SelectEdgeState Amd64WordCompiler Amd64WordFile Amd64WordContract.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -16,10 +16,12 @@ Local Open Scope Z_scope.
 
 Definition accepts_edge x p l tag :=
   let rc := context x in let pm := allocated_placement (fn x) (lowered x) rc in
-  match find_block l (fn_blocks (fn x)), redge_moves rc p (To l) tag with
-  | Some b, [] => polls_into (fn x) p l && forallb (SelectPhi.coalesced pm p) (b_phis b) &&
-      SelectPollFrame.check pm rc
-  | _,_ => false end.
+  match find_block l (fn_blocks (fn x)) with
+  | Some b => polls_into (fn x) p l && SelectPollFrame.check pm rc &&
+      match redge_moves rc p (To l) tag with
+      | [] => forallb (SelectPhi.coalesced pm p) (b_phis b)
+      | lines => SelectEdgeState.literal_edge pm p (b_phis b) lines end
+  | None => false end.
 
 Definition accepts x := match action x with
   | Terminator _ eb => match eb_jump eb with

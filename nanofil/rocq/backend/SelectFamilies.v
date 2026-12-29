@@ -17,7 +17,7 @@ From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall S
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair SelectFlags EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
-From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained.
+From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained SelectEdgeState.
 From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden SelectPredicate.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
@@ -240,7 +240,8 @@ Definition checked_edge x eb t tag := simple_edge x eb t tag || match t with
   | To l => match find_block l (fn_blocks (fn x)) with
     | Some b => let pm := placement_of x in let rc := context x in let p := eb_label eb in
         SelectPhi.complete pm rc p (b_phis b) &&
-        SelectGoto.checked_moves (SelectPhi.moves_for pm rc p (b_phis b)) (redge_moves rc p t tag)
+        SelectGoto.checked_moves (SelectPhi.moves_for pm rc p (b_phis b)) (redge_moves rc p t tag) ||
+        SelectEdgeState.literal_edge pm p (b_phis b) (redge_moves rc p t tag)
     | None => false end
   | Poll dst => SelectPollStep.accepts_edge x (eb_label eb) dst tag end.
 
@@ -1458,11 +1459,21 @@ Proof.
         { change (option_map (fun dst => (Go dst,v)) (label_pc (output_lines os) (edge_name (context x) t)) = Some (Go j,v)).
           now rewrite Label. }
         unfold ins0 in GoTo. rewrite GoTo. now exists out.
-  - destruct t as [dst|dst].
-    2: { pose proof Moves as Check. unfold SelectPollStep.accepts_edge in Check.
-      destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
-      destruct (SelectPhi.target_site os md Unique x dst target X Listed Found) as (j & _ & _ & Label & _).
-      exists j. split; [exact Label|]. intros st locals cs m fuel v entry Neg Objects Local Bytes0 Point State Effect.
+  - destruct (find_block (edge_label t) (fn_blocks (fn x))) as [target|] eqn:Found.
+    2: { destruct t; cbn [edge_label] in Found; try unfold SelectPollStep.accepts_edge in Moves; rewrite Found in Moves; discriminate. }
+    destruct (SelectPhi.target_site os md Unique x _ target X Listed Found)
+      as (j & locs & rest & Label & [Boundary StartItem] & Insts & Skip & Next).
+    exists j. split; [exact Label|]. intros st locals cs m fuel v entry Neg Objects Local Bytes0 Point State Effect.
+    pose proof (local_run _ _ _ _ _ Local) as Reach.
+    pose proof (keep_frame _ _ _ _ _ _ _ _ _ _ Ready CurrentFrame State Effect) as AtEntry.
+    assert (Back : backed c v) by (unfold backed; rewrite (proj1 (proj2 (proj2 (proj2 Effect)))); exact Map).
+    assert (Live : SelectRetained.resident w md c entry v).
+    { eapply private_roots; [exact Ready|exact CurrentFrame|exact State|exact Roots|exact Effect|exact Point|discriminate|].
+      intros K ro Meta Old. eapply local_demands with (results:=[]) (u:=u); [exact Valid|exact SimpleModule|exact ReadsKept|exact Environment|
+        exact Ready|exact (path _ _ _ _ _ _ _ _ _ Inv)|exact Local|now apply fixed_slots|
+        exact (here _ _ _ _ _ _ _ _ CurrentFrame)|exact State|exact Meta|exact (proj1 Effect)|exact Old]. }
+    destruct t as [dst|dst]; cbn [edge_label] in Found,Label,Insts,Next.
+    2: {
       assert (Positive : (0 < List.length (redge_moves (context x) (eb_label eb) (Poll dst) tag))%nat).
       { rewrite SelectPollWindow.poll_lines. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia. }
       split; [exact Label|]. split; [intro Nil; rewrite Nil in Positive; now elim (Nat.lt_irrefl 0%nat)|].
@@ -1470,21 +1481,30 @@ Proof.
       rewrite (Inside k ltac:(destruct skip; lia)).
       refine (SelectPollRun.poll_run w md os a ge hs x c s0 v k (eb_label eb) tag dst st locals cs
         (Enter dst (Some (eb_label eb))) m fuel Program Honest Built Unique X Listed Moves _ (fun which => origin_address x which X)
-        Neg Objects ltac:(discriminate) (rt_refl _ _ _) Ready Outside Origin (Reached entry (local_run _ _ _ _ _ Local)) Machine _
-        (keep_frame _ _ _ _ _ _ _ _ _ _ Ready CurrentFrame State Effect) _).
-      - intros dstpc d Slot Target. exact (SelectPollWindow.arm_window os md a ge hs Unique (context x) (eb_label eb) tag dst
-          dstpc d c _ base stop k skip Slot Target Inside (Nat.lt_le_incl _ _ Begin) (fun E => Fall _ Target (Taken E)) Here Bound).
-      - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
-      - eapply private_roots; [exact Ready|exact CurrentFrame|exact State|exact Roots|exact Effect|exact Point|discriminate|].
-        intros K ro Meta Old. eapply local_demands with (results:=[]) (u:=u); [exact Valid|exact SimpleModule|exact ReadsKept|exact Environment|
-          exact Ready|exact (path _ _ _ _ _ _ _ _ _ Inv)|exact Local|now apply fixed_slots|
-          exact (here _ _ _ _ _ _ _ _ CurrentFrame)|exact State|exact Meta|exact (proj1 Effect)|exact Old]. }
-    destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
+        Neg Objects ltac:(discriminate) (rt_refl _ _ _) Ready Outside Origin (Reached entry Reach) Machine Back AtEntry Live).
+      intros dstpc d Slot Target. exact (SelectPollWindow.arm_window os md a ge hs Unique (context x) (eb_label eb) tag dst
+        dstpc d c _ base stop k skip Slot Target Inside (Nat.lt_le_incl _ _ Begin) (fun E => Fall _ Target (Taken E)) Here Bound). }
+    rewrite Found in Moves. apply orb_true_iff in Moves as [Moves|Literal].
+    2: { destruct (SelectEdgeState.edge_trace w md os rt a ge c s0 x st locals cs (eb_label eb) dst m fuel target v
+        (Enter dst (Some (eb_label eb))) _ Program Ready X Found Neg ltac:(discriminate) (Reached entry Reach)
+        (rt_refl _ _ _) AtEntry Live Back Literal) as (post & Trace & End).
+      eapply SelectRoutes.scheduled_arm with (post:=post); [exact Label|exact Inside|apply Fall; exact Label| | |].
+      - intro Nil. rewrite Nil in Trace. exact Trace.
+      - intros k Here Open. eapply SelectPair.run_trace; eassumption.
+      - intros y Done. destruct (End y Done) as (last & Mapped & Frame & Roots' & Step).
+        set (first' := at_inst (fn x) last locals cs dst (b_insts target) (b_jump target) m (fuel-1)).
+        set (out := at_inst (fn x) last locals cs dst rest (b_jump target) m (fuel-1)).
+        assert (EnterStep : lreachable ge lo entry first') by (apply rt_step; apply Step,loses_same).
+        assert (Strip : local_path ge lo [] first' out) by (unfold first'; rewrite Insts; now apply local_locations).
+        destruct Roots' as (K & ro & arrays & Kept & Active & Parents & Free).
+        destruct (SelectPollPath.follow w md ge c first' out K m ro y Valid SimpleModule ReadsKept Environment Ready
+          (Reached first' (rt_trans _ _ _ _ _ Reach EnterStep)) Strip Active) as (Steps & Final & Last).
+        exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply leaf. split; [now apply Next|].
+        constructor; try assumption.
+        + apply running; [|exists s0; destruct Frame; now constructor|exact StartItem].
+          split; [reflexivity|]. split; [exact Objects|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
+        + exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [exact Last|now split]. }
     apply andb_true_iff in Moves as [Complete Check].
-    destruct (SelectPhi.target_site os md Unique x dst target X Listed Found)
-      as (j & locs & rest & Label & [Boundary StartItem] & Insts & Skip & Next).
-    exists j. split; [exact Label|]. intros st locals cs m fuel v entry Neg Objects Local Bytes0 Point State Effect.
-    pose proof (local_run _ _ _ _ _ Local) as Reach.
     eapply SelectRoutes.move_arm; [exact Label|exact Check|exact Inside|apply Fall; exact Label|].
     intros last Same Sim. unfold SelectGoto.checked_moves in Check. apply andb_true_iff in Check as [Check _].
     apply andb_true_iff in Check as [Independent _].
@@ -2309,6 +2329,16 @@ Example wide_branch : let file := [IFunc ir_fn{ "export" "wide"() -> RVoid {
   @"yes": => ret void;
   @"no": => ret void
 } }] in validated file /\ existsb fam_fused (items file) = true /\ all_in_family family file = true.
+Proof. vm_compute. now repeat split. Qed.
+
+(** The first branch writes a constant pointer on either arm. The
+    loop writes a different address before it checks the thread flags.
+    All three assignments must clear the pointer's [[lower]] slot. *)
+Example literal_arms : let file := [IFunc ir_fn{ "export" "choose"(W %"x") -> (RClass P) {
+  @"start": => br %"x" ? "yes" : poll "loop";
+  @"yes" [%"a" : P = phi("start" => #4294967297)]: => ret %"a";
+  @"loop" [%"b" : P = phi("start" => #1, "loop" => #2)]: => goto poll "loop"
+} }] in validated file /\ existsb fam_branch (items file) = true /\ existsb SelectPollStep.accepts (items file) = true.
 Proof. vm_compute. now repeat split. Qed.
 
 (** Both arms can call the collector. The false arm starts at a local

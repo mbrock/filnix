@@ -1269,6 +1269,7 @@ SelectGoto.v
 SelectPhi.v
 SelectPhiLiteral.v
 SelectPhiBindings.v
+SelectEdgeState.v
 SelectConstPhi.v
 SelectRoutes.v
 SelectShadow.v

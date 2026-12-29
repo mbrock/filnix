@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Gimso SelectRep SelectStack SelectFile SelectLayout SelectEdges SelectCopy SelectJump SelectReturn SelectDriver SelectInv SelectWindows
   SelectRetained SelectRuntime SelectRuntimePoll SelectPoll SelectPollWindow SelectPollStep SelectPollDemand
   SelectPollRoots SelectPollPath SelectLiveness.
-From Backend Require SelectPhi SelectSuspended SelectPollFrame.
+From Backend Require SelectPhi SelectSuspended SelectPollFrame SelectPair SelectEdgeState.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -46,13 +46,12 @@ Proof.
   pose proof Program as (Valid & Plain & Reads & Env).
   unfold accepts_edge in Check. fold f rc pl in Check.
   destruct (find_block dst (fn_blocks f)) as [target|] eqn:Found; [|discriminate].
-  destruct (redge_moves rc p (To dst) tag) eqn:Moves; [|discriminate].
-  rewrite !andb_true_iff in Check. destruct Check as [[Polls Silent] Test].
+  rewrite !andb_true_iff in Check. destruct Check as [[Polls Test] Prefix].
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
   set (sy := Abi.module_symbols md). fold sy f pl rc in Plan,Ctx. fold f in Member.
   set (pm := function_placement sy f).
   assert (Place : pm = allocated_placement f pl rc) by (unfold pm,function_placement; now rewrite Plan,Ctx).
-  rewrite <- Place in Test,Silent.
+  rewrite <- Place in Test.
   set (entry := enter_at f st locals cs p (Poll dst) m fuel).
   pose proof (local_run _ _ _ _ _ Jump) as Goto.
   assert (At : reached md ge c entry).
@@ -64,7 +63,20 @@ Proof.
   enough (Suffix : forall t y, amd64_reaches a c test y -> backed c y -> active_frame w md os a c s (exec t) y ->
     resident w md c (exec t) y -> (forall v t', t' = t \/ t' = after_poll t v -> lstep ge lo entry (exec t')) ->
     run c false curr test y).
-  { unfold test in Suffix. rewrite Moves,Nat.add_0_r in Suffix.
+  { destruct (redge_moves rc p (To dst) tag) eqn:Moves in Prefix.
+    2: { rewrite <- Moves in Prefix.
+      destruct (SelectEdgeState.edge_trace w md os rt a ge c s x st locals cs p dst m fuel target u point _
+        Program Ready X Found Neg Point Path Jump State Roots Map Prefix) as (post & Trace & End).
+      destruct (SelectPhi.target_site os md Unique x dst target X Listed Found) as (j & _ & _ & Label & _).
+      destruct (slot (rc_cx rc) KThread) as [d|] eqn:Slot.
+      2: { unfold SelectPollFrame.check in Test. rewrite Slot in Test. rewrite !andb_true_iff in Test. intuition discriminate. }
+      destruct (Window j d eq_refl Label) as (Here & _ & Inside & _).
+      eapply SelectPair.run_trace_from; [exact Trace|exact Here| |].
+      - intros k Range. apply Inside. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia.
+      - intros v Done Reach. destruct (End v Done) as (last & Back & After & Live & Step).
+        refine (Suffix last v (Reach Machine) Back After Live _). intros z t Way. apply Step.
+        fold f. rewrite Polls. destruct Way as [->| ->]; [apply loses_same|apply poll_loses]. }
+    rename Prefix into Silent. rewrite <- Place in Silent. unfold test in Suffix. rewrite Moves,Nat.add_0_r in Suffix.
     refine (Suffix st u Machine Map _ _ _).
     - destruct State. now constructor.
     - destruct Roots as (K & ro & arrays & Kept & Active & OlderRoots & Free).

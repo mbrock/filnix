@@ -140,6 +140,39 @@ Proof.
       cbn [negb]. destruct (to_next f next); [apply (Path _ true)|apply (Path _ false)];
         try discriminate; try reflexivity; try exact Last; try (rewrite app_nil_r; exact Last); rewrite ?length_app; cbn [List.length app]; lia.
 Qed.
+
+(** The last move can fall through a label or reach a jump that
+    skips the other arm. Neither path changes the values that the
+    moves just wrote. *)
+Lemma scheduled_arm base stop u moves name dst fall (post : machine -> Prop) :
+  label_pc code name = Some dst ->
+  (forall j, base < j < stop -> cut j = false) ->
+  (fall = true -> cut stop = false /\ nth_error code stop = Some (label name) /\ dst = S stop) ->
+  (moves = [] -> post u) ->
+  (forall pc, placed_at code pc moves -> (forall j, pc < j <= pc + List.length moves -> cut j = false) ->
+    (forall v, post v -> run false l (pc + List.length moves) v) -> run false l pc u) ->
+  (forall v, post v -> exists next, lreachable ge lo l next /\ run (cut dst) next dst v) ->
+  arm base stop u moves name dst fall.
+Proof.
+  intros Label Inside Fall Empty Moves End. split; [exact Label|]. split.
+  - intros Nil _. now apply End,Empty.
+  - intros pc skip Start Taken Here Range _. destruct (placed_split _ _ _ _ Here) as [Placed Tail].
+    assert (Open : forall j, pc <= j <= pc + List.length moves -> cut j = false).
+    { intros j Bound. destruct skip; [|apply Inside; lia]. destruct (Nat.eq_dec j stop) as [->|Ne];
+        [exact (proj1 (Fall (Taken eq_refl)))|apply Inside; lia]. }
+    exists l. split; [apply rt_refl|]. rewrite (Open pc ltac:(lia)).
+    eapply (Moves pc Placed); [intros; apply Open; lia|].
+    intros v Done. specialize (End v Done). clear Done. destruct skip.
+    + destruct (Fall (Taken eq_refl)) as (_ & At & ->). rewrite Range. destruct End as (next & Path & Done).
+      eapply cross_label; eassumption.
+    + destruct (placed_cons _ _ _ _ Tail) as [At _]. eapply line_rule; [exact At| |].
+      * exists (Basic (Amd64AuditDecode.Jump None name)). split; [reflexivity|].
+        intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
+      * intro h. assert (Step : file_step a h (pc + List.length moves) (ins0 "jmp" [sym name]) v = Some (Go dst,v)).
+        { change (option_map (fun j => (Go j,v)) (label_pc code name) = Some (Go dst,v)). now rewrite Label. }
+        unfold ins0 in Step. rewrite Step. exact End.
+Qed.
+
 (** When the condition jumps directly to a block, its schedule is
     empty. The scheduler theorem still describes the simultaneous
     assignment, including moves it removed as redundant. *)
@@ -152,26 +185,16 @@ Lemma move_arm base stop u moves name dst fall ms :
     exists next, lreachable ge lo l next /\ run (cut dst) next dst v) ->
   arm base stop u moves name dst fall.
 Proof.
-  intros Label Check Inside Fall End. split; [exact Label|]. split.
-  - intros Empty _. unfold checked_moves in Check. rewrite !andb_true_iff in Check.
+  intros Label Check Inside Fall End.
+  refine (scheduled_arm base stop u moves name dst fall (fun v => unchanged u v /\
+    forall r, get_reg S64 (home_register r) v = simul_pmoves (fun _ => 0%Z) (pm_mach_env (snapshot u)) ms (PmReg r))
+    Label Inside Fall _ _ _).
+  - intro Empty. unfold checked_moves in Check. rewrite !andb_true_iff in Check.
     destruct Check as [[Ok _] Same]. apply same_moves_eq in Same.
     destruct (compile_pmoves_sound (fun _ => 0%Z) _ _ (independent_wf ms u Ok)) as (last & Exec & _ & Sim).
-    rewrite <- Same,Empty in Exec. injection Exec as <-. apply End; [now repeat split|].
+    rewrite <- Same,Empty in Exec. injection Exec as <-. split; [now repeat split|].
     intro r. rewrite <- (Sim (PmReg r) ltac:(discriminate)). reflexivity.
-  - intros pc skip Start Taken Here Range _. destruct (placed_split _ _ _ _ Here) as [Placed Tail].
-    assert (Open : forall j, pc <= j <= pc + List.length moves -> cut j = false).
-    { intros j Bound. destruct skip; [|apply Inside; lia]. destruct (Nat.eq_dec j stop) as [->|Ne];
-        [exact (proj1 (Fall (Taken eq_refl)))|apply Inside; lia]. }
-    exists l. split; [apply rt_refl|]. rewrite (Open pc ltac:(lia)).
-    eapply (parallel_moves a hs ge lo cut inv c l ms moves pc u Check Placed); [intros; apply Open; lia|].
-    intros v Same Sim. specialize (End v Same Sim). destruct skip.
-    + destruct (Fall (Taken eq_refl)) as (_ & At & ->). rewrite Range. destruct End as (next & Path & Done).
-      eapply cross_label; eassumption.
-    + destruct (placed_cons _ _ _ _ Tail) as [At _]. eapply line_rule; [exact At| |].
-      * exists (Basic (Amd64AuditDecode.Jump None name)). split; [reflexivity|].
-        intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
-      * intro h. assert (Step : file_step a h (pc + List.length moves) (ins0 "jmp" [sym name]) v = Some (Go dst,v)).
-        { change (option_map (fun j => (Go j,v)) (label_pc code name) = Some (Go dst,v)). now rewrite Label. }
-        unfold ins0 in Step. rewrite Step. exact End.
+  - intros pc Here InsideMoves Next. eapply parallel_moves; [exact Check|exact Here|exact InsideMoves|]. intros. now apply Next.
+  - intros v [Same Sim]. now apply End.
 Qed.
 End Routes.
