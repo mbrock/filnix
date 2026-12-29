@@ -79,6 +79,10 @@ Proof.
       * unfold accessible. cbn [mapped set_reg]. now rewrite M.
       * cbn [bytes set_reg]. now rewrite Flags.
       * cbn [bytes set_reg]. now rewrite Flags.
+      * unfold accessible. cbn [mapped set_reg]. now rewrite M.
+      * assert (Aux : read_at S64 (bytes t) (base - 8) = read_at S64 (bytes s) (base - 8)).
+        { apply read_at_agree. intros j J. apply Header. cbn in J. lia. }
+        cbn [bytes set_reg]. now rewrite Aux.
     + destruct Data as [Apart Payload]. split; [now rewrite BP|]. intros x X.
       rewrite M, (flight_home_outside _ _ _ _ _ _ _ _ x L Home ltac:(fold cx; lia)).
       now apply Payload.

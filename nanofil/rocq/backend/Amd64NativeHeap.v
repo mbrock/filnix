@@ -74,21 +74,32 @@ Definition same_headers m s t :=
   forall b obj, object_region b (m_regions m) = Some obj ->
     forall a, b - 16 <= a < b -> bytes t a = bytes s a.
 
-Lemma headers_unchanged m ro s t :
-  represents_headers m ro s -> same_headers m s t -> represents_headers m ro t.
+Lemma header_unchanged s t base reg flag :
+  mapped t = mapped s -> (forall a, base - 16 <= a < base -> bytes t a = bytes s a) ->
+  header_at (set_reg S64 RCX base s) base reg flag -> header_at (set_reg S64 RCX base t) base reg flag.
 Proof.
-  intros Headers [Map Unchanged] base reg Region.
-  specialize (Unchanged base reg Region).
+  intros Map Unchanged Header.
   assert (Upper : read_at S64 (bytes t) (base-16) = read_at S64 (bytes s) (base-16)).
   { apply read_at_agree. intros i Range. apply Unchanged. cbn in Range. lia. }
   assert (Flags : read_at S8 (bytes t) (base-2) = read_at S8 (bytes s) (base-2)).
   { apply read_at_agree. intros i Range. apply Unchanged. cbn in Range. lia. }
-  destruct (Headers _ _ Region). constructor; try assumption.
+  assert (Aux : read_at S64 (bytes t) (base-8) = read_at S64 (bytes s) (base-8)).
+  { apply read_at_agree. intros i Range. apply Unchanged. cbn in Range. lia. }
+  destruct Header. constructor; try assumption.
   - unfold accessible in *. cbn [mapped set_reg]. now rewrite Map.
   - cbn [bytes set_reg]. now rewrite Upper.
   - unfold accessible in *. cbn [mapped set_reg]. now rewrite Map.
   - cbn [bytes set_reg]. now rewrite Flags.
   - cbn [bytes set_reg]. now rewrite Flags.
+  - unfold accessible in *. cbn [mapped set_reg]. now rewrite Map.
+  - cbn [bytes set_reg]. now rewrite Aux.
+Qed.
+
+Lemma headers_unchanged m ro s t :
+  represents_headers m ro s -> same_headers m s t -> represents_headers m ro t.
+Proof.
+  intros Headers [Map Unchanged] base reg Region.
+  exact (header_unchanged s t base reg _ Map (Unchanged base reg Region) (Headers _ _ Region)).
 Qed.
 
 Lemma same_headers_trans m s u t :

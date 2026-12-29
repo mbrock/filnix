@@ -41,7 +41,7 @@ Proof.
   assert (Headers : represents_headers (objects (empty_root off old))
     (read_only (empty_root off old)) (initial (empty_root off old))).
   { intros b obj Found. destruct (range_object off old _ _ Found) as [-> ->].
-    constructor; try reflexivity; [lia|discriminate]. }
+    constructor; try reflexivity; try discriminate; lia. }
   destruct Stack as [Scalar Space Size Align Entry Low High Thread Heap].
   destruct Fit as [Extent Top ThreadTop Distinct Frames Threads Apart Small _ Roots].
   split.

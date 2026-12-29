@@ -232,7 +232,7 @@ Proof.
   - unfold supported_check. lia.
   - cbn. lia.
   - apply (ObjectOperand _ _ _ _ _ _ (mkRegion 8192 8208 Heap Live) false).
-    + constructor; try reflexivity; [lia|discriminate].
+    + constructor; try reflexivity; try discriminate; lia.
     + reflexivity.
     + exact Data.
     + exact I.

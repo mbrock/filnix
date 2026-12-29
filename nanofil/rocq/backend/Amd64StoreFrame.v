@@ -159,6 +159,8 @@ Proof.
     + unfold accessible. now rewrite mapped_set_reg, M.
     + rewrite bytes_set_reg, Keep by (cbn; lia). exact Free.
     + rewrite bytes_set_reg, Keep by (cbn; lia). exact Readonly.
+    + unfold accessible. now rewrite mapped_set_reg, M.
+    + rewrite bytes_set_reg, Keep by (cbn; lia). exact data_tag.
   - split; [now rewrite BP|]. intros x X.
     rewrite M, B by lia. now apply Data.
   - unfold accessible. now rewrite M.

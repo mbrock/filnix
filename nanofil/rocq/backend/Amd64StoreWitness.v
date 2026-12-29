@@ -101,6 +101,7 @@ Proof.
   - destruct present; reflexivity.
   - destruct present; reflexivity.
   - discriminate.
+  - destruct present; discriminate.
 Qed.
 
 (** The object can be checked before either runtime call. In

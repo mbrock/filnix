@@ -73,7 +73,7 @@ Proof.
     + exists (Const 8), 1, 8, 8200. split; [reflexivity|]. split; [|now split].
       split; [exists (PmReg HR10)|exists 40]; now split.
     + apply (GuardObject _ _ _ (mkRegion 8192 8208 Heap Live) false); [|reflexivity].
-      constructor; try reflexivity; [lia|discriminate].
+      constructor; try reflexivity; try discriminate; lia.
 Qed.
 
 (** We recover the load from the emitted function. Its first

@@ -39,7 +39,7 @@ Local Lemma header_input inside :
   guard_input (back_registers inside) half_memory 8192 (Obj 8192).
 Proof.
   apply (GuardObject _ _ _ (mkRegion 8192 8208 Heap Live) false); [|reflexivity].
-  constructor; try reflexivity; [lia|discriminate].
+  constructor; try reflexivity; try discriminate; lia.
 Qed.
 
 Definition after_guard (inside : bool) :=

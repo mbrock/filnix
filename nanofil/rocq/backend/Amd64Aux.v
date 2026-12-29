@@ -126,4 +126,11 @@ Proof.
     apply read_at_agree. intros i I. apply install_aux_outside. cbn in I. lia.
   - now rewrite bytes_set_bytes, F.
   - now rewrite bytes_set_bytes, F.
+  - rewrite bytes_set_bytes. intro Tag. apply data_tag.
+    unfold read_at in Tag |- *. change (size_bytes S64) with (6 + 2)%nat in Tag |- *.
+    rewrite read_bytes_split in Tag |- *.
+    change (8 * Z.of_nat 6) with 48 in Tag |- *.
+    rewrite type_bits in Tag |- * by apply read_bytes_range.
+    rewrite <- Tag. do 2 f_equal. apply read_bytes_agree.
+    intros i I. symmetry. apply install_aux_outside. lia.
 Qed.

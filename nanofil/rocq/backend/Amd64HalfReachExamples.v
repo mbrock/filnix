@@ -219,7 +219,7 @@ Proof.
     + apply (ObjectOperand _ _ _ _ _ _ (mkRegion 8192 8208 Heap Live) false).
       * eapply header_reloaded with (s := half_state inside);
           [exact Bytes|exact Map|reflexivity|].
-        constructor; try reflexivity; [lia|discriminate].
+        constructor; try reflexivity; try discriminate; lia.
       * reflexivity.
       * split; [right; lia|]. intros x Range. cbn [r_end] in Range. split.
         -- rewrite Map. unfold half_map. apply orb_true_iff. right.

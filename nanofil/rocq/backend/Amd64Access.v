@@ -109,6 +109,8 @@ Proof.
   - unfold accessible. rewrite M. assumption.
   - rewrite B. assumption.
   - rewrite B. assumption.
+  - unfold accessible. rewrite M. assumption.
+  - rewrite B. assumption.
 Qed.
 
 (** Both forms of the bounds check use the size, rights and

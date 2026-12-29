@@ -96,6 +96,7 @@ Proof.
     + now destruct split.
     + now destruct split.
     + discriminate.
+    + destruct split; discriminate.
   - intros r [].
 Qed.
 

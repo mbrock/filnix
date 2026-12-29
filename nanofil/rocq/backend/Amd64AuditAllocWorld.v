@@ -52,12 +52,16 @@ Proof.
   { apply read_at_agree. intros i Range. apply Same. cbn in Range. lia. }
   assert (Flags : read_at S8 (bytes t) (b-2) = read_at S8 (bytes (initial w)) (b-2)).
   { apply read_at_agree. intros i Range. apply Same. cbn in Range. lia. }
+  assert (Aux : read_at S64 (bytes t) (b-8) = read_at S64 (bytes (initial w)) (b-8)).
+  { apply read_at_agree. intros i Range. apply Same. cbn in Range. lia. }
   destruct (entry_headers _ _ Layout _ _ Here) as [Lower Range End Value FlagsAt Live Readonly Freed]. constructor; try assumption.
   - exact (access_grows _ _ _ _ Map End).
   - cbn [bytes set_reg]. now rewrite Upper.
   - exact (access_grows _ _ _ _ Map FlagsAt).
   - cbn [bytes set_reg]. now rewrite Flags.
   - cbn [bytes set_reg]. now rewrite Flags.
+  - exact (access_grows _ _ _ _ Map aux_mapped).
+  - cbn [bytes set_reg]. now rewrite Aux.
 Qed.
 
 (** ## Registers and roots

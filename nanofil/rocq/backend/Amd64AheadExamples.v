@@ -96,7 +96,7 @@ Proof.
     rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia.
   - split; [exists (PmReg HR10)|exists 24]; split; reflexivity.
   - apply (ObjectOperand _ _ _ _ _ _ (mkRegion 8192 8208 Heap Live) false).
-    + constructor; try reflexivity; [lia|discriminate].
+    + constructor; try reflexivity; try discriminate; lia.
     + reflexivity.
     + split; [right; change (4096 <= 8192); lia|].
       intros a Range. cbn [r_end] in Range. split.

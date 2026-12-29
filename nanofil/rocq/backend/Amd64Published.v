@@ -84,6 +84,8 @@ Proof.
     + unfold accessible. now rewrite mapped_set_reg, M.
     + rewrite bytes_set_reg, Keep by (cbn; lia). exact Free.
     + rewrite bytes_set_reg, Keep by (cbn; lia). exact Readonly.
+    + unfold accessible. now rewrite mapped_set_reg, M.
+    + rewrite bytes_set_reg, Keep by (cbn; lia). exact data_tag.
   - unfold aux_address. rewrite Keep by (cbn; lia). exact Aux.
 Qed.
 

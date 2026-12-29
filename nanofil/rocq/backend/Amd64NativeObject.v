@@ -92,10 +92,12 @@ Proof.
     assert (Large : 16 <= get_reg S64 RCX s) by lia.
     pose proof (header_read _ _ S64 (-16) Large Keep ltac:(lia) ltac:(cbn; lia)) as Upper.
     pose proof (header_read _ _ S8 (-2) Large Keep ltac:(lia) ltac:(cbn; lia)) as Flags.
-    unfold effective_address in Upper, Flags.
-    cbn [address_base address_displacement] in Upper, Flags.
+    pose proof (header_read _ _ S64 (-8) Large Keep ltac:(lia) ltac:(cbn; lia)) as Aux.
+    unfold effective_address in Upper, Flags, Aux.
+    cbn [address_base address_displacement] in Upper, Flags, Aux.
     pose proof (get_reg_range S64 RCX s).
-    rewrite Base, wrap_small in Upper, Flags by lia.
+    rewrite Base, wrap_small in Upper, Flags, Aux by lia.
+    change (base + -8) with (base - 8) in Aux.
     change (base + -16) with (base - 16) in Upper.
     change (base + -2) with (base - 2) in Flags.
     destruct Keep as [Map _]. destruct Header. constructor; try assumption.
@@ -105,6 +107,8 @@ Proof.
     + unfold accessible in *. now rewrite Map.
     + now rewrite Flags.
     + now rewrite Flags.
+    + unfold accessible in *. now rewrite Map.
+    + now rewrite Aux.
 Qed.
 
 Lemma preserved_reverse s t :

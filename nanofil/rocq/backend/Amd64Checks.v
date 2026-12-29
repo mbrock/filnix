@@ -421,8 +421,25 @@ Record header_at (s : machine) (base : Z) (r : region) (ro : bool) : Prop := {
       to mark a tagged box, so a direct [[lower]] must be even. This
       strengthens both [ready] for the caller's objects and [honest]
       for the headers that runtime calls supply. *)
-  lower_even : base mod 2 = 0
+  lower_even : base mod 2 = 0;
+  (** A function object can look like an empty read-only data object.
+      Its type occupies bits 55 through 58 of the [[aux]] word, so
+      the flag byte alone cannot distinguish the two. *)
+  aux_mapped : accessible S64 (base - 8) s = true;
+  data_tag : Z.land (read_at S64 (bytes s) (base - 8)) special_type_mask <> function_bits
 }.
+
+(** The runtime can replace the low six bytes with an array address.
+    Only the remaining two bytes contribute to the type. *)
+Lemma type_bits low high : 0 <= low < 2^48 ->
+  Z.land (low + 2^48 * high) special_type_mask = Z.land (2^48 * high) special_type_mask.
+Proof.
+  intro Range.
+  change special_type_mask with (Z.land (Z.lnot (Z.ones 48)) special_type_mask).
+  rewrite !Z.land_assoc, <- !Z.ldiff_land, !Z.ldiff_ones_r, !Z.shiftr_div_pow2 by lia.
+  rewrite (Z.mul_comm _ high), Z.div_add, Z.div_small, Z.div_mul by lia.
+  now rewrite Z.add_0_l.
+Qed.
 
 (** Testing a one-bit mask for zero tells us whether that bit
     is clear, regardless of every other bit in the flags byte. *)
@@ -463,6 +480,8 @@ Proof.
   - now rewrite B.
   - unfold accessible in *. now rewrite M.
   - now rewrite B.
+  - now rewrite B.
+  - unfold accessible in *. now rewrite M.
   - now rewrite B.
 Qed.
 

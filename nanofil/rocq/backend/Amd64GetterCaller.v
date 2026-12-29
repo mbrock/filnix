@@ -94,7 +94,7 @@ Proof.
     + intros b obj Found. destruct (range_object _ _ _ _ Found) as [-> ->].
       vm_compute. discriminate.
     + intros b obj Found. destruct (range_object _ _ _ _ Found) as [-> ->].
-      constructor; try reflexivity; [lia|discriminate].
+      constructor; try reflexivity; try discriminate; lia.
     + intros r [].
   - split; vm_compute; discriminate.
   - change (24 <= 88 <= 88). lia.

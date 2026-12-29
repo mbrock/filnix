@@ -11,19 +11,7 @@ Local Open Scope Z_scope.
 Lemma header_same v t b obj flag : mapped t = mapped v ->
   (forall x, b-16 <= x < b -> bytes t x = bytes v x) ->
   header_at (set_reg S64 RCX b v) b obj flag -> header_at (set_reg S64 RCX b t) b obj flag.
-Proof.
-  intros Map Keep H.
-  assert (Upper : read_at S64 (bytes t) (b-16) = read_at S64 (bytes v) (b-16)).
-  { apply read_at_agree. intros i Range. apply Keep. cbn in Range. lia. }
-  assert (Flags : read_at S8 (bytes t) (b-2) = read_at S8 (bytes v) (b-2)).
-  { apply read_at_agree. intros i Range. apply Keep. cbn in Range. lia. }
-  destruct H. constructor; try assumption.
-  - unfold accessible in *. cbn [mapped set_reg]. now rewrite Map.
-  - cbn [bytes set_reg]. now rewrite Upper.
-  - unfold accessible in *. cbn [mapped set_reg]. now rewrite Map.
-  - cbn [bytes set_reg]. now rewrite Flags.
-  - cbn [bytes set_reg]. now rewrite Flags.
-Qed.
+Proof. apply header_unchanged. Qed.
 
 Lemma lower_same K m ro v t m' lw c : m_regions m' = m_regions m -> mapped t = mapped v ->
   (forall x, lw-16 <= x < lw -> bytes t x = bytes v x) ->

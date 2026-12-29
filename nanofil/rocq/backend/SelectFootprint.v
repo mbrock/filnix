@@ -21,6 +21,34 @@ Definition singleton_at v lw :=
   header_at (set_reg S64 RCX lw v) lw (mkRegion lw lw GlobalData Freed) true /\
   accessible S64 (lw - 8) v = true /\ read_at S64 (bytes v) (lw - 8) = 7 * 2^48.
 
+(** A function object has no data payload. Its upper bound equals its
+    lower bound, and its second word holds the lower and the flags. *)
+Definition function_header v b :=
+  16 <= b < 2^48 /\ b mod 16 = 0 /\ accessible S64 (b-16) v = true /\
+  read_at S64 (bytes v) (b-16) = b /\ accessible S64 (b-8) v = true /\
+  read_at S64 (bytes v) (b-8) = b + 131 * 2^48.
+
+Lemma function_not_data v b obj ro : function_header v b ->
+  ~ header_at (set_reg S64 RCX b v) b obj ro.
+Proof.
+  intros (Range & _ & _ & _ & _ & Word) Header. apply (data_tag _ _ _ _ Header).
+  rewrite bytes_set_reg, Word, Z.mul_comm, type_bits by lia. reflexivity.
+Qed.
+
+(** Suppose a program mistakes a function pointer for a pointer to
+    data. The flags at address 4094 say that the object is live and
+    read-only. The type bits tell us that it is a function. *)
+Example mistagged_data :
+  let v := mkMachine (fun _ => 4096) (fun _ => false)
+    (write_at S64 (write_at S64 (fun _ => 0) 4080 4096) 4088 (4096 + 131 * 2^48)) (fun _ => true) in
+  function_header v 4096 /\ Z.testbit (read_at S8 (bytes v) 4094) 2 = false /\
+  Z.testbit (read_at S8 (bytes v) 4094) 1 = true /\
+  ~ header_at (set_reg S64 RCX 4096 v) 4096 (mkRegion 4096 4096 GlobalData Live) true.
+Proof.
+  intro v. assert (H : function_header v 4096) by (vm_compute; repeat split; easy).
+  split; [exact H|]. split; [reflexivity|]. split; [reflexivity|now apply function_not_data].
+Qed.
+
 Definition lower_on (K : Z -> Prop) m ro v lw c :=
   (native_root m ro lw c /\ (c = CNone \/ K lw)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\

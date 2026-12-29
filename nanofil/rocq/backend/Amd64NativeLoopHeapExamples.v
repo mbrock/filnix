@@ -97,6 +97,19 @@ Proof.
     + unfold accessible. cbn [mapped set_reg]. now rewrite Map.
     + change (Z.testbit (read_at S8 (bytes s) 8190) 2 = false). now rewrite Flags.
     + change (Z.testbit (read_at S8 (bytes s) 8190) 1 = false). now rewrite Flags.
+    + unfold accessible. cbn [mapped set_reg]. now rewrite Map.
+    + intro Tag. apply (f_equal (fun x => Z.testbit x 55)) in Tag. cbn beta in Tag.
+      rewrite Z.land_spec in Tag.
+      change (Z.testbit (read_bytes (6+2) (bytes s) 8184) (7+48) && true = true)%bool in Tag.
+      rewrite <- Z.shiftr_spec, Z.shiftr_div_pow2, read_bytes_split in Tag by lia.
+      change (8 * Z.of_nat 6) with 48 in Tag.
+      rewrite Z.mul_comm, Z.div_add, Z.div_small, Z.add_0_l in Tag by (try apply read_bytes_range; lia).
+      change (read_bytes 1 (bytes s) 8190 = 0) in Flags.
+      rewrite (read_bytes_prefix 1 2) in Flags by lia.
+      apply (f_equal (fun x => Z.testbit x 7)) in Flags. cbn beta in Flags.
+      rewrite Z.testbit_mod_pow2 in Flags by lia.
+      change (Z.testbit (read_bytes 2 (bytes s) 8190) 7 = false) in Flags.
+      change (8184 + Z.of_nat 6) with 8190 in Tag. rewrite Flags in Tag. discriminate.
   - rewrite Base. exact (RegionRoot half_memory writable_objects 8192 (mkRegion 8192 8208 Heap Live) eq_refl).
   - exact Runtime.
 Qed.
