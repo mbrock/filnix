@@ -637,16 +637,22 @@ Definition zgc_free_name : name := TAtom "zgc_free".
     symbol is either [free_name] or [zgc_free_name]. *)
 Definition is_free_name (f : name) : bool := name_eqb f free_name || name_eqb f zgc_free_name.
 
-(** Given a call to a symbol not defined as a function in the module,
-    [external_call] traps with [NotAFunction] if the symbol names a
-    global data object, runs `ge_free` from the global environment
-    when the symbol satisfies [is_free_name] with a single pointer
-    argument, and returns `None` for any other external symbol. *)
+(** A file can call an imported function directly and also take its
+    address. The global table may therefore omit the name or give it
+    a function [[capability]] for that same name. *)
+Definition external_target (ge : genv) (n : name) : bool :=
+  match lookup n (ge_globals ge) with
+  | None => true
+  | Some (mkPtr _ (Fn f)) => name_eqb n f
+  | _ => false
+  end.
+
+(** A direct call through a data symbol or another function's pointer
+    traps. The core machine handles deallocation itself and leaves
+    other imports to the external contract. *)
 Definition external_call (ge : genv) (f : name) (r : call_result) (args : list arg)
     (xs : list word) (e : env) locals (m : mem) : option inst_out :=
-  match lookup f (ge_globals ge) with
-  | Some _ => Some (IStop (Trap NotAFunction))
-  | None =>
+  if external_target ge f then
       if negb (is_free_name f) then None
       else match r, args, xs with
            | CVoid, [Arg P _], [x] =>
@@ -659,7 +665,7 @@ Definition external_call (ge : genv) (f : name) (r : call_result) (args : list a
                      end)
            | _, _, _ => None
            end
-  end.
+  else Some (IStop (Trap NotAFunction)).
 
 (** Given the global environment, the active [frame], the current
     memory state, and an instruction in the

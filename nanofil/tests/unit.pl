@@ -1048,6 +1048,22 @@ test(free_symbol_resolution) :-
     ], Data),
     once(run(Data, f, [], 10, trap(not_a_function))).
 
+% A caller can take an import's address and call it by name. Supply the
+% linker's row explicitly so the interpreter can distinguish that pointer
+% from a data address or a pointer to another function.
+test(direct_import_address) :-
+    ir_module([func(caller, local, void, [], [block(s, [], [
+        let(tmp(p), p, copy, [global(target)]),
+        call(void, global(target), [])], ret)])], M),
+    module_prepared(M, prep(Fns, Globals, Mode, Mem)),
+    forall(member(Cap-Expected, [fn(target)-external, fn(other)-trap(not_a_function),
+                                 obj(16)-trap(not_a_function)]), (
+        put_assoc(target, Globals, ptr(16, Cap), Linked),
+        catch(run_prepared(prep(Fns, Linked, Mode, Mem), caller, [], 10, Out),
+              nanofil_error('cannot interpret a call to external target'), Out = external),
+        Out == Expected
+    )).
+
 % Unsupported external signatures/objects are incompleteness errors,
 % never failure, invented external effects, or a null no-op for ext(_).
 test(free_external_boundary) :-

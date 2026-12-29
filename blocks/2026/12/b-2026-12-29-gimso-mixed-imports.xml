@@ -1,0 +1,10 @@
+<block id="b-2026-12-29-gimso-mixed-imports" kind="finding" actor="T-01a2c04a-21d5-71f8-b104-c41a1df1a829" created="2026-12-29T09:47:54Z">
+  <title>Taking a function's address no longer breaks a direct call to it</title>
+  <about path="nanofil/rocq/theories/core/Semantics.v" symbol="external_target"/>
+  <about path="nanofil/rocq/backend/OpenExample.v"/>
+  <about path="nanofil/src/interp.pl"/>
+  <tag name="gimso"/>
+  <p>A C file can call a function in another file and also pass its address to a callback. The IR used to mistake that address for data and trap on the direct call. Both interpreters now accept a pointer to the named function. A data address or a pointer to a different function still causes a trap.</p>
+  <p>The pinned compiler emits both calls and addresses for the same import. The example in the ABI notes shows the assembly. The validator needs no new rule. In the proof example, the direct and indirect callers share a global table and both return 42.</p>
+  <p>Callers that never take the function's address can still omit its name from the table. Seven glibc proof files rely on this case at nine calls. We have not rebuilt those proofs.</p>
+</block>

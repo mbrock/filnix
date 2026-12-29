@@ -2296,12 +2296,12 @@ Proof.
            unfold pfails, pstep, tstep, inst_tstep.
            cbn [c_frame fr_doomed fr_at fr_env ps_tenv ps_callers ps_mem ps_aux].
            rewrite Eargs1, Hfg.
-           assert (Hng : lookup g_cal (ge_globals ge) = None).
+           assert (Hng : external_target ge g_cal = true).
            { unfold fails, step, inst_step in Hnf. cbn in Hnf.
              destruct (map_option (arg_x ge e) args); [|exfalso; apply Hnf; exact I].
              rewrite Hfg in Hnf. unfold external_call in Hnf.
-             destruct (lookup g_cal (ge_globals ge));
-               [exfalso; apply Hnf; cbn [or_stuck fst snd inst_next]; unfold failure, refusal; intros [? | ?]; discriminate | reflexivity]. }
+             destruct (external_target ge g_cal); [reflexivity|].
+             exfalso; apply Hnf; cbn [or_stuck fst snd inst_next]; unfold failure, refusal; intros [? | ?]; discriminate. }
            rewrite Hng, Hfrn.
            destruct r; try discriminate Etinst.
            destruct args as [|[ka va] []]; try discriminate Etinst.

@@ -37,7 +37,7 @@ Context (w : SelectRuntime.world) (rt : linkage) {code : list line}
 Definition resolved site b u :=
   let n := site_name site in let g := callee b in let base := get_reg S64 RSI u in
   let target := read_at S64 (bytes u) base in
-  table n = Some b /\ find_fn ge n = None /\ lookup n (ge_globals ge) = None /\
+  table n = Some b /\ find_fn ge n = None /\ external_target ge n = true /\
   is_free_name n = false /\ fn_name g = n /\ find_fn (environment b) n = Some (Semantics.Defined g) /\
   variadic_func g = false /\ fn_ret g = Abi.result_ret (site_result site) /\
   map fst (fn_params g) = map arg_class (site_args site) /\
@@ -117,7 +117,7 @@ End Link.
     enough stack for both argument packets and the callee's first check. *)
 Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imports) :=
   (forall n b, table n = Some b ->
-    outside_name md n /\ find_fn ge n = None /\ lookup n (ge_globals ge) = None /\
+    outside_name md n /\ find_fn ge n = None /\ external_target ge n = true /\
     is_free_name n = false /\ fn_name (callee b) = n /\
     find_fn (environment b) n = Some (Semantics.Defined (callee b)) /\ variadic_func (callee b) = false /\
     reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail" /\

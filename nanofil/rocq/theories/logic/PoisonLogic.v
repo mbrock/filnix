@@ -1076,7 +1076,7 @@ Proof.
         exists [(mkFrame (fr_fn fr) (fr_env fr) (fr_locals fr) None (Exec l rest j), te, r)].
         cbn; rewrite Ed; split; reflexivity.
       * unfold external_call in Eis.
-        destruct (lookup fn (ge_globals ge)); [discriminate Et|].
+        destruct (external_target ge fn); [|discriminate Et].
         destruct (is_free_name fn) eqn:Efn; [|discriminate Et].
         cbn [negb] in Eis.
         pcases Et; injection Et as <-;
@@ -2331,7 +2331,7 @@ Proof using Type.
     change (tstep pol ge _ _) with
       (inst_tstep pol ge (mkFrame f e ls None (Exec l (Call CVoid (Global fnm) [Arg P v] :: rest) j))
         (mkPState te [] pm paux) (Call CVoid (Global fnm) [Arg P v])).
-    cbn [inst_tstep fr_env ps_tenv map_option]. rewrite Ht Hfn Hdata Hfnm.
+    cbn [inst_tstep fr_env ps_tenv map_option]. rewrite Ht Hfn /external_target Hdata Hfnm.
     cbn [taint_bot t_branch t_index].
     rewrite (rule_free_sym _ _ _ _ _ _ _ _ _ [] _ fuel _ _ Hfnm Hfn Hdata Hx Hfree). reflexivity. }
   iIntros "Hl HK". iCombine "Hl HK" as "H". iApply (wp_lift_prun with "H").
@@ -2686,7 +2686,7 @@ Proof using Type.
   apply (wp_ppure_next _ _ _ _ []).
   intros m pm paux fuel. unfold pstep.
   cbn [tstep c_frame fr_doomed fr_at inst_tstep ps_tenv ps_callers ps_mem ps_aux fr_env map_option].
-  rewrite Ht; cbn [map_option]; rewrite Hfn Hdata Hfnm Hba Hbc Hic; cbn [orb].
+  rewrite Ht; cbn [map_option]; rewrite Hfn /external_target Hdata Hfnm Hba Hbc Hic; cbn [orb].
   rewrite (rule_free_sym _ _ _ _ _ _ _ _ _ _ _ _ _ _ Hfnm Hfn Hdata Hx (Hnull m)).
   reflexivity.
 Qed.

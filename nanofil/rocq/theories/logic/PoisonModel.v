@@ -954,9 +954,7 @@ Definition inst_tstep (pol : poison_policy) (ge : genv) (fr : frame)
                    end
           | Some (Outside _) => TStuck "outside"
           | None =>
-              match lookup f (ge_globals ge) with
-              | Some _ => TDone []
-              | None =>
+              if external_target ge f then
                   if is_free_name f then
                     match r, args, wts with
                     | CVoid, [Arg P _], [WTPtr ta tc] =>
@@ -968,7 +966,7 @@ Definition inst_tstep (pol : poison_policy) (ge : genv) (fr : frame)
                     | _, _, _ => TStuck "free"
                     end
                   else TStuck "external"
-              end
+              else TDone []
           end
       | None => TStuck "call_args"
       end
@@ -3059,8 +3057,8 @@ Proof.
         eexists; split; [reflexivity|].
         unfold ct_rel; cbn; repeat split; auto; congruence.
       * (* External / free *)
-        destruct (lookup fn (ge_globals ge)) eqn:Eglob;
-          [unfold external_call in Hp1; rewrite Eglob in Hp1; discriminate Hp1|].
+        destruct (external_target ge fn) eqn:Eglob;
+          [|unfold external_call in Hp1; rewrite Eglob in Hp1; discriminate Hp1].
         destruct (is_free_name fn) eqn:Eisf; [|discriminate Hp1].
         unfold external_call in Hp1; rewrite Eglob, Eisf in Hp1; cbn [negb] in Hp1.
         destruct r; try discriminate Hp1.
@@ -3633,7 +3631,7 @@ Proof.
     + cbn -[packet_frame] in Es; rewrite ?Hd in Es; cbn -[packet_frame] in Es;
         destruct (packet_frame g (xs,xs)); discriminate Es.
     + unfold external_call in Es.
-      destruct (lookup fn (ge_globals ge)); [cbn in Es; rewrite ?Hd in Es; cbn in Es; injection Es as <-; destruct Href; discriminate|].
+      destruct (external_target ge fn); [|cbn in Es; rewrite ?Hd in Es; cbn in Es; injection Es as <-; destruct Href; discriminate].
       destruct (negb (is_free_name fn)); [cbn in Es; discriminate Es|].
       destruct r; try (cbn in Es; discriminate Es).
       destruct args as [|[[] ?] [|]]; try (cbn in Es; discriminate Es).

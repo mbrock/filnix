@@ -257,7 +257,7 @@ Lemma rule_free_sym : forall ge fnm f e ls l v rest j cs m fuel x m',
 Proof.
   intros ge fnm f e ls l v rest j cs m fuel x m' Hn Hf Hd Hx Hfree.
   apply (rule_inst ge f e ls l _ rest j cs m fuel (IContinue e ls m')).
-  - cbn - [arg_x find_fn lookup ge_free is_free_name]. rewrite Hx, Hf. unfold external_call. rewrite Hd, Hn.
+  - cbn - [arg_x find_fn lookup ge_free is_free_name]. rewrite Hx, Hf. unfold external_call, external_target. rewrite Hd, Hn.
     cbn - [ge_free]. rewrite Hfree. reflexivity.
   - apply doomed_result_continue. reflexivity.
 Qed.

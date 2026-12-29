@@ -1636,7 +1636,7 @@ Proof using SafepointStable0.
   set (site := mkCallSite lab r g args rest j).
   set (fr := mkFrame f e ls None (Exec lab (Call r (Global g) args :: rest) j)).
   assert (Hsite : forall m fuel, external_site ge (mkConfig fr [] m fuel) site).
-  { intros m fuel. unfold external_site. cbv zeta. cbn. auto. }
+  { intros m fuel. unfold external_site, external_target. cbv zeta. cbn. rewrite Hdata. auto. }
   iCombine "HQ HK" as "H". iApply (wp_lift_run with "H").
   - iIntros (σ) "Hσ [HQ _]". iDestruct (Hpre with "Hσ HQ") as %Hp. iPureIntro. right.
     exists site. split; [apply Hsite|]. exists spec, xs. auto.

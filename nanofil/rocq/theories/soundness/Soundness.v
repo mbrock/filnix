@@ -119,7 +119,7 @@ Proof.
   - do 4 right. simpl in H. destruct cl as [n | n | g]; try discriminate H.
     destruct (map_option _ args) as [xs|]; [|discriminate H]. simpl in H.
     destruct (find_fn ge g) as [[gf | g']|]; try discriminate H.
-    unfold external_call in H. destruct (lookup g (ge_globals ge)); [discriminate H|].
+    unfold external_call in H. destruct (external_target ge g); [|discriminate H].
     destruct (negb (is_free_name g)) eqn:En; [discriminate H|].
     apply negb_false_iff in En.
     cases H. injection H as <-. subst. do 5 eexists. split; [reflexivity | split; eassumption].

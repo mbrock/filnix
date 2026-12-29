@@ -30,7 +30,7 @@ Lemma eval_free : invocation ->
 Proof.
   intros (_ & _ & Args & Find & Global & Free).
   unfold call,inst_step. change (fr_env (frame_of lo lf)) with old.
-  rewrite Args,Find. unfold external_call. rewrite Global.
+  rewrite Args,Find. unfold external_call, external_target. rewrite Global.
   change (negb (is_free_name free_name)) with false. rewrite Free.
   destruct (free_res _ _) as [[[[]|why|why] m]|]; reflexivity.
 Qed.

@@ -558,8 +558,8 @@ inst_result(call(Res, global(F), Args), Ctx, Env0, S0, Result) :-
     maplist(arg_x(Ctx, Env0), Args, Xs),
     (   get_assoc(F, Fns, _)
     ->  call_outcome(Fns, Globals, Mode, F, Xs, S0, Out, S)
-    ;   get_assoc(F, Globals, _)
-    ->  % Data the module defines: native code's function check traps.
+    ;   get_assoc(F, Globals, Ptr), Ptr \= ptr(_, fn(F))
+    ->  % Data and pointers to a different function cannot name this import.
         Out = trap(not_a_function), S = S0
     ;   external_call_outcome(Mode, Globals, F, Res, Args, Xs, S0, Out, S)
     ),

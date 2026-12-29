@@ -68,7 +68,7 @@ Definition external_site (ge : genv) (c : config) (site : call_site) : Prop :=
   fr_doomed fr = None /\
   fr_at fr = Exec (site_label site)
     (Call (site_result site) (Global (site_name site)) (site_args site) :: site_rest site) (site_jump site) /\
-  find_fn ge (site_name site) = None /\ lookup (site_name site) (ge_globals ge) = None /\
+  find_fn ge (site_name site) = None /\ external_target ge (site_name site) = true /\
   is_free_name (site_name site) = false.
 
 (** When an external contract finishes, [external_outcome] packages its

@@ -180,6 +180,13 @@ origin)` when it is too small.
 Read in `filc_runtime.{h,c}` and `FilPizlonator.cpp` at the pin, and
 checked against `filcc -S` output.
 
+A file can both call an imported function and take its address. For
+`extern int f(int); int (*ptr)(int) = f; int g(int x) { return f(x); }`,
+the pinned compiler at `-O1 -S` emits `.quad pizlonated_f` for the
+initializer and `callq pizlonatedFI135_f` for the call. The weak thunk
+calls `pizlonated_f@PLT` to get the function object. See
+`FilPizlonator.cpp` lines 14752–14782 for the thunk's name and linkage.
+
 **Aux flag bits** (`aux >> 48`): GLOBAL 0x1, READONLY 0x2, FREE 0x4,
 MMAP 0x8, GLOBAL\_AUX 0x10 (the aux array is static, so it is not
 marked), WEAK\_KEY 0x20; special type in bits 7–10 (function = 1), log2
