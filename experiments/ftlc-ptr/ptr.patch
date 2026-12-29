@@ -1,5 +1,5 @@
 diff --git a/src/arch/x64/codegen.cpp b/src/arch/x64/codegen.cpp
-index d577d9c..25d39bc 100644
+index df71018..aadac13 100644
 --- a/src/arch/x64/codegen.cpp
 +++ b/src/arch/x64/codegen.cpp
 @@ -348,7 +348,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
@@ -11,7 +11,7 @@ index d577d9c..25d39bc 100644
          region_avoid_ = RegMask{1} << R11;
          spares([](auto&... c) { borrow_bundle(c...); });
      }
-@@ -404,7 +404,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
+@@ -405,7 +405,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
      bool ai_tried_ = false;
      bool bmi_, bmi2_, lzcnt_, keep_fp_;
      bool dbg_;
@@ -20,7 +20,7 @@ index d577d9c..25d39bc 100644
      Vec<Reg> param_reg_;
      int ssp_level_;
      Function* ssp_fail_;
-@@ -897,7 +897,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
+@@ -898,7 +898,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
          place_call_hi_insts(f_);
          if (opt_) split_lea_multiplies();
          if (opt_) sink_wide_consts();
@@ -29,7 +29,7 @@ index d577d9c..25d39bc 100644
          usize n = usize(f_.next_id);
          skip_.assign(n, Fold::None);
          carry_fused_.assign(n, 0);
-@@ -9332,7 +9332,7 @@ void Executable::write(const char* path) {
+@@ -9351,7 +9351,7 @@ void Executable::write(const char* path) {
      img.a.code.reserve(code);
      prefault(img.a.code.data() + img.a.code.size(), img.a.code.capacity() - img.a.code.size());
      img.link.relocs.reserve(relocs);
@@ -38,7 +38,7 @@ index d577d9c..25d39bc 100644
      img.link.debug = opts_.debug, img.link.input = opts_.input, img.link.cxx = opts_.cxx;
      img.link.symbols = opts_.symbols;
      if (opts_.debug) {
-@@ -9355,9 +9355,10 @@ void Executable::write(const char* path) {
+@@ -9374,9 +9374,10 @@ void Executable::write(const char* path) {
  #if defined(FTL_OS_WINDOWS)
      append_host_thunks(img, m);
  #endif
@@ -52,7 +52,7 @@ index d577d9c..25d39bc 100644
  
  }
 diff --git a/src/backend/backend.h b/src/backend/backend.h
-index afe64ca..8ca8de1 100644
+index 7fd1a38..986ff16 100644
 --- a/src/backend/backend.h
 +++ b/src/backend/backend.h
 @@ -18,6 +18,7 @@ struct CodegenOptions {
@@ -63,7 +63,7 @@ index afe64ca..8ca8de1 100644
      int stack_protector = 0;
      IR::Function* stack_chk_fail = nullptr;
  };
-@@ -198,6 +199,7 @@ struct StartFixups {
+@@ -195,6 +196,7 @@ struct StartFixups {
  };
  StartFixups start_fixups(const LinkImage& img, const IR::Module& m);
  void write_executable(const char* path, LinkImage& img, IR::Module& m);
@@ -72,10 +72,10 @@ index afe64ca..8ca8de1 100644
  String object_file(const String& payload);
  StringView object_unit_section(StringView o);
 diff --git a/src/driver/main.cpp b/src/driver/main.cpp
-index 6f57010..8e76cf7 100644
+index c6a38e3..ece9aa9 100644
 --- a/src/driver/main.cpp
 +++ b/src/driver/main.cpp
-@@ -275,6 +275,10 @@ struct Options {
+@@ -277,6 +277,10 @@ struct Options {
      bool dep_phony = false;
      u8 strict_ansi = 0;
      bool emit_ir = false;
@@ -86,7 +86,7 @@ index 6f57010..8e76cf7 100644
      bool time_phases = false;
      bool time_json = false;
      bool strict_std = false;
-@@ -1104,6 +1108,10 @@ Options parse_args(int argc, char** argv) {
+@@ -1106,6 +1110,10 @@ Options parse_args(int argc, char** argv) {
              else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
              else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
          } else if (a == "--emit-ir") o.emit_ir = true;
@@ -97,7 +97,7 @@ index 6f57010..8e76cf7 100644
          else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
              o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
          else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
-@@ -3201,6 +3209,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3321,6 +3329,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
          emitters = Plugin::with_hook(lx.plugins_used, true);
      Plugin::whole_program = !object;
      parse_setup.main_optional = opt.assembly || object || opt.reactor;
@@ -106,7 +106,7 @@ index 6f57010..8e76cf7 100644
      Program prog = parse(lx, user_start, cxx);
      if (opt.test_crash == 1) raise(SIGSEGV);
      if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
-@@ -3275,11 +3285,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3406,11 +3416,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
  
      IR::LowerOptions lo;
      lo.lifetime_marks = opt.opt_level > 0;
@@ -121,11 +121,14 @@ index 6f57010..8e76cf7 100644
      Vec<String> unit_names;
      if (units && units->size() > 1) {
          String cwd = current_dir();
-@@ -3295,7 +3305,22 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3426,10 +3436,25 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
      Vec<IR::UndefinedUse> undefined_uses;
      lo.undefined = &undefined_uses;
      lo.link = !opt.assembly;
 +    lo.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
+     static const Program* linked = nullptr;
+     linked = &prog;
+     if (!dropped_members.empty()) IR::undefined_vars_hook = [] { link_again(*linked, {}); };
      IR::Module mod = IR::lower(prog, lo);
 +    if (opt.pizlo_stack) {
 +        if (opt.emit_ptr_ir) fatal("--pizlo-stack: use --emit-ir to inspect the instrumented program");
@@ -144,7 +147,7 @@ index 6f57010..8e76cf7 100644
      if (opt.pgo != Options::Pgo::None) {
          String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
          if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
-@@ -3349,12 +3374,13 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3484,12 +3509,13 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
      co.stack_protector = Ftl::stack_protector;
      co.frame_pointer = opt.link.frame_pointer;
      co.pie = opt.link.pie;
@@ -159,7 +162,7 @@ index 6f57010..8e76cf7 100644
          && !co.symbols && !debug_env().syms) {
  #if defined(FTL_ARCH_X64)
          exe.copies = true;
-@@ -3568,7 +3594,7 @@ StringView uncached_variable() {
+@@ -3706,7 +3732,7 @@ StringView uncached_variable() {
  
  bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
                 Ftl::Hash128& pack) {
@@ -169,7 +172,7 @@ index 6f57010..8e76cf7 100644
          || opt.pgo != Options::Pgo::None || !opt.pgo_train.empty()
          || opt.fix != Ftl::FixMode::Off)
 diff --git a/src/front/ast.h b/src/front/ast.h
-index f7276d9..d815925 100644
+index 7254e95..f1ebc2f 100644
 --- a/src/front/ast.h
 +++ b/src/front/ast.h
 @@ -487,6 +487,7 @@ struct Var {
@@ -180,7 +183,7 @@ index f7276d9..d815925 100644
      };
      RareBox<Rare> rare;
  
-@@ -760,9 +761,25 @@ inline MethodList::AllIter MethodList::All::begin() const {
+@@ -761,9 +762,25 @@ inline MethodList::AllIter MethodList::All::begin() const {
  
  inline bool const_lref_obj(const Func* f) { return f->const_method && !f->vol_method; }
  
@@ -207,10 +210,10 @@ index f7276d9..d815925 100644
      Vec<Pair<Func*, Var*>> weak_addrs;
      Vec<Pair<Var*, u32>> section_vars;
 diff --git a/src/front/parse_decls.cpp b/src/front/parse_decls.cpp
-index 61ce6f7..3595274 100644
+index b51d2c2..0904ac1 100644
 --- a/src/front/parse_decls.cpp
 +++ b/src/front/parse_decls.cpp
-@@ -6876,6 +6876,8 @@ void Parser::declare_params(Func* f, ListRef<Var*> params, const Var* lambda_sel
+@@ -7130,6 +7130,8 @@ void Parser::declare_params(Func* f, ListRef<Var*> params, const Var* lambda_sel
  
  void Parser::function_body(Func* f, Vec<Var*>& params) {
      if (!f->def_loc.line) f->def_loc = peek().loc();
@@ -219,7 +222,7 @@ index 61ce6f7..3595274 100644
      if (f->runtime && !in_runtime()) f->user_def = true;
      if (!f->cls && !in_runtime() && interner().name(f->name) == "malloc") user_malloc_ = true;
      if (!cxx()) f->constexpr_kind = 0;
-@@ -7298,6 +7300,15 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
+@@ -7558,6 +7560,15 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
  
  void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
      ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
@@ -235,7 +238,7 @@ index 61ce6f7..3595274 100644
      if (!unit_hidden_vars_.empty() && !lx_.asm_labels.empty() && !asm_label_target(name, loc))
          if (u32 label = asm_label(name, loc); label && unit_hidden_vars_.contains(label))
              outer_var(label, 0, ty, ds.is_tls, false, loc);
-@@ -7376,6 +7387,7 @@ void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
+@@ -7636,6 +7647,7 @@ void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
      auto declare_global = [&] {
          Var* g = new_var(name, ty);
          g->loc = loc;
@@ -244,10 +247,10 @@ index 61ce6f7..3595274 100644
          g->tls = ds.is_tls;
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 diff --git a/src/front/parser.cpp b/src/front/parser.cpp
-index d483669..4581d32 100644
+index 54d8572..691d8f6 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,56 @@ Program Parser::run() {
+@@ -95,6 +95,56 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -305,10 +308,10 @@ index d483669..4581d32 100644
          prog_.roots.push_back(rt(target_start_hook));
      if (profiling)
 diff --git a/src/front/parser.h b/src/front/parser.h
-index 9719eec..46e6457 100644
+index c879d0d..3c27e22 100644
 --- a/src/front/parser.h
 +++ b/src/front/parser.h
-@@ -20,6 +20,8 @@ struct ParseSetup {
+@@ -21,6 +21,8 @@ struct ParseSetup {
      const Vec<u8>* unit_langs = nullptr;
      usize c_lib_begin = 0, c_lib_end = 0;
      bool main_optional = false;
@@ -318,23 +321,23 @@ index 9719eec..46e6457 100644
  extern ParseSetup parse_setup;
  
 diff --git a/src/front/parser_impl.h b/src/front/parser_impl.h
-index 276a492..4f7c0fb 100644
+index 68ee827..27a9040 100644
 --- a/src/front/parser_impl.h
 +++ b/src/front/parser_impl.h
-@@ -3476,6 +3476,7 @@ class Parser : TokenCursor, ParseState, SoftState {
+@@ -3556,6 +3556,7 @@ class Parser : TokenCursor, ParseState, SoftState {
      };
      UnorderedMap<String, Vec<MfpBase>> mfp_bases_;
      OrderedMap<String, FpInfo> fp_dispatchers_;
 +    UnorderedMap<i64, Var*> pizlo_tokens_;
-     UnorderedMap<String, Type*> fn_wrappers_;
+     UnorderedMap<String, Type*> fn_wrappers_, undefined_wrappers_;
      UnorderedSet<StructDef*> fn_wrapper_types_;
      UnorderedSet<StructDef*> move_only_wrappers_;
 diff --git a/src/front/sema_arith_ext.cpp b/src/front/sema_arith_ext.cpp
-index a240ea1..ad7f17e 100644
+index e340b79..dfa1372 100644
 --- a/src/front/sema_arith_ext.cpp
 +++ b/src/front/sema_arith_ext.cpp
-@@ -1150,6 +1150,9 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
-                     fatal(e->loc, "call to deleted function '{}'", Types::signature(d, true));
+@@ -1153,6 +1153,9 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
+                     deleted_call(d, e->loc);
                  }
          Expr* a = func_address(f, e->loc);
 +        // A cast changes the expression's type, not the token or its dispatcher arm.
@@ -344,10 +347,10 @@ index a240ea1..ad7f17e 100644
          return a;
      }
 diff --git a/src/front/sema_consteval.cpp b/src/front/sema_consteval.cpp
-index 0dd8cbf..41e5cec 100644
+index d82fa83..f7ff125 100644
 --- a/src/front/sema_consteval.cpp
 +++ b/src/front/sema_consteval.cpp
-@@ -1601,7 +1601,8 @@ struct ConstEval {
+@@ -1615,7 +1615,8 @@ struct ConstEval {
              taint += v != 0;
              if (from->is_ptr() && from->base->kind == TypeKind::Func) v = fn_block(v);
              if (from->is_ptr() && blk_of(v) < mem.size() && mem[blk_of(v)].named && depth == 0) {
@@ -358,10 +361,10 @@ index 0dd8cbf..41e5cec 100644
              }
          }
 diff --git a/src/front/sema_exprs.cpp b/src/front/sema_exprs.cpp
-index 71f7a4e..8a58370 100644
+index 0e6cd38..8d358a2 100644
 --- a/src/front/sema_exprs.cpp
 +++ b/src/front/sema_exprs.cpp
-@@ -389,6 +389,11 @@ Expr* Parser::immediate_call(Expr* e) {
+@@ -397,6 +397,11 @@ Expr* Parser::immediate_call(Expr* e) {
  
  Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
      usize extra = args.size() > fixed ? args.size() - fixed : 0;
@@ -373,7 +376,7 @@ index 71f7a4e..8a58370 100644
      usize nslots = extra;
      for (usize j = 0; j < extra; ++j) {
          const Type* t = args[fixed + j]->ty;
-@@ -422,6 +427,9 @@ Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
+@@ -430,6 +435,9 @@ Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
              ++at;
          } else if (x->ty->is_float()) {
              seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(double_type)), loc)), cast(x, double_type)));
@@ -384,12 +387,12 @@ index 71f7a4e..8a58370 100644
              seq = comma(seq, assign(slot, cast(x, long_type)));
          } else if (x->ty->is_struct() && (x->ty->size <= 8 || !cxx())) {
 diff --git a/src/front/sema_funcptr.cpp b/src/front/sema_funcptr.cpp
-index 2562f5e..f18d5c4 100644
+index 48a27f2..cb3482d 100644
 --- a/src/front/sema_funcptr.cpp
 +++ b/src/front/sema_funcptr.cpp
-@@ -118,6 +118,18 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
-                        "it directly",
-                   n);
+@@ -128,6 +128,18 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
+         f->used_from = fn_;
+     }
      i64 id = func_id(f, vt);
 +    if (parse_setup.pizlo_stack && !in_runtime()) {
 +        if (interner().name(f->name).starts_with("__pz_"))
@@ -406,7 +409,7 @@ index 2562f5e..f18d5c4 100644
      {
          if ((f->attrs & FnAttr::Weak) && !f->runtime && !((!fn_ || static_init_) && f->body)) {
              Var* g = nullptr;
-@@ -262,21 +274,25 @@ Func* Parser::target_overload(const Expr* e, Type* fty) {
+@@ -272,21 +284,25 @@ Func* Parser::target_overload(const Expr* e, Type* fty) {
  }
  
  Func* Parser::dispatcher_for(Type* fty, bool wrapper, bool noproto) {
@@ -436,7 +439,7 @@ index 2562f5e..f18d5c4 100644
      Func* d = internal_func(name, fty->base, ps);
      d->ty->variadic = fty->variadic && !wrapper;
      d->hidden = sret ? 1 : 0;
-@@ -986,7 +1002,8 @@ Expr* Parser::call_dispatcher(Func* d, Expr* fp, Vec<Expr*> a, SrcLoc loc) {
+@@ -1001,7 +1017,8 @@ Expr* Parser::call_dispatcher(Func* d, Expr* fp, Vec<Expr*> a, SrcLoc loc) {
          pre = assign(var_ref(t, loc), fp);
          fp = var_ref(t, loc);
      }
@@ -446,7 +449,7 @@ index 2562f5e..f18d5c4 100644
      Expr* c = call_func(d, std::move(a), loc);
      if (!pre) return c;
      if (c->kind != ExprKind::Comma) {
-@@ -1626,7 +1643,7 @@ bool Parser::build_fn_dispatchers() {
+@@ -1654,7 +1671,7 @@ bool Parser::build_fn_dispatchers() {
          for (auto& [k, fs] : addr_taken_)
              if (auto f = find_if(fs, [](Func* f) { return !f->cls || f->is_static; }); f != fs.end())
                  by_bare[bare(visible_func_type(*f))].push_back(k);
@@ -455,7 +458,7 @@ index 2562f5e..f18d5c4 100644
      bool cands_checked = false;
      auto data_sigs = fp_to_data_ ? fp_cast_from_.find(String()) : fp_cast_from_.end();
      for (auto& [key, info] : fp_dispatchers_) {
-@@ -1640,8 +1657,9 @@ bool Parser::build_fn_dispatchers() {
+@@ -1668,8 +1685,9 @@ bool Parser::build_fn_dispatchers() {
              info.sk = sig_key(&t);
          }
          const String& sk = info.sk;
@@ -467,7 +470,7 @@ index 2562f5e..f18d5c4 100644
          if (open) {
              if (fp_cands_.size() != func_by_id_.size()) {
                  usize from = fp_cands_.size();
-@@ -1693,7 +1711,7 @@ bool Parser::build_fn_dispatchers() {
+@@ -1721,7 +1739,7 @@ bool Parser::build_fn_dispatchers() {
              }
          }
          Vec<Func*> merged;
@@ -476,16 +479,16 @@ index 2562f5e..f18d5c4 100644
              if (info.c_key.empty()) {
                  Type c_view = plain();
                  info.c_key = bare(&c_view);
-@@ -1715,7 +1733,7 @@ bool Parser::build_fn_dispatchers() {
+@@ -1743,7 +1761,7 @@ bool Parser::build_fn_dispatchers() {
              return upcast(v, cls);
          };
          auto& cls = wrapper_users_[info.wrapper ? wrap_key(info.fty) : sk];
--        bool from_data = fp_raw_.contains(sk);
-+        bool from_data = !parse_setup.pizlo_stack && fp_raw_.contains(sk);
+-        bool from_data = asm_code_addrs_ || fp_raw_.contains(sk);
++        bool from_data = !parse_setup.pizlo_stack && (asm_code_addrs_ || fp_raw_.contains(sk));
          bool data_other = data_in && any_of(fp_data_fns_, [&](Func* f) { return vt_key(visible_func_type(f)) != sk; });
          usize to_wide = open ? !fp_wide_fns_.empty() : data_other ? 2 + fp_data_fns_.size() : 0;
          if (info.built_fns == fns.size() && info.built_cls == cls.size() && info.built_raw == from_data
-@@ -1747,7 +1765,8 @@ bool Parser::build_fn_dispatchers() {
+@@ -1775,7 +1793,8 @@ bool Parser::build_fn_dispatchers() {
          usize args_end = id_last ? d->fp_id : d->params.size();
          Var* idv = d->params[d->fp_id];
          Stmt* sw = mk_stmt(StmtKind::Switch, loc);
@@ -495,7 +498,7 @@ index 2562f5e..f18d5c4 100644
          sw->expr = id_e;
          Stmt* body = mk_stmt(StmtKind::Block, loc);
          auto add_case = [&](i64 v) {
-@@ -1826,7 +1845,7 @@ bool Parser::build_fn_dispatchers() {
+@@ -1854,7 +1873,7 @@ bool Parser::build_fn_dispatchers() {
              if (raw && from_data) raw_fn = runtime_func("__ftl_fnptr_raw");
              i64 span = 0;
              for (Func* f : *all) span = max(span, func_ids_[f]);
@@ -504,7 +507,7 @@ index 2562f5e..f18d5c4 100644
          }
          d->rare.own().fp_table.clear();
          auto unknown = [](const Func* f) { return !f->body && f->ty->noproto; };
-@@ -1927,6 +1946,15 @@ bool Parser::build_fn_dispatchers() {
+@@ -1955,6 +1974,15 @@ bool Parser::build_fn_dispatchers() {
          };
          if (table) d->rare.own().fp_table.push_back({0, arm_of(nullptr)});
          for (Func* f : *all) {
@@ -520,7 +523,7 @@ index 2562f5e..f18d5c4 100644
              if (table && (open || data_arms || cxx() || f->ty->params.size() - f->hidden == args_end - first)) {
                  Func* t = arm_of(f);
                  Expr* c = mk(ExprKind::Call, info.fty->base, loc);
-@@ -1987,7 +2015,8 @@ bool Parser::build_fn_dispatchers() {
+@@ -2015,7 +2043,8 @@ bool Parser::build_fn_dispatchers() {
              outer->list().push_back(
                  expr_stmt(cast(lib_call(HookId::lib_throw_bad_function_call, {}, loc), void_type), loc)
              );
@@ -531,7 +534,7 @@ index 2562f5e..f18d5c4 100644
      }
      return changed;
 diff --git a/src/front/sema_library.cpp b/src/front/sema_library.cpp
-index 9b224e6..2928388 100644
+index 10b9fd1..78fd03b 100644
 --- a/src/front/sema_library.cpp
 +++ b/src/front/sema_library.cpp
 @@ -2590,6 +2590,8 @@ bool Parser::static_format(const String& fmt, usize nargs) {
@@ -563,7 +566,7 @@ index 9b224e6..2928388 100644
      bool simple = !args.empty() && args[0]->kind == ExprKind::Str;
      if (simple) {
          const String& f = lx_.strings[args[0]->ival];
-@@ -3013,7 +3021,12 @@
+@@ -3013,7 +3021,12 @@ Expr* Parser::c_atomic(StringView name, SrcLoc loc) {
      //@end
      if (kind < 0) return nullptr;
      auto a = call_args();
@@ -577,7 +580,7 @@ index 9b224e6..2928388 100644
      auto seq_cst = [&](usize at) {
          i64 o = 5;
          if (a.size() > at && !constant_int(cast(rvalue(a[at]), long_type), &o)) o = 5;
-@@ -3077,7 +3090,13 @@
+@@ -3077,7 +3090,13 @@ Expr* Parser::c_atomic(StringView name, SrcLoc loc) {
          Expr* v = by_ptr ? deref(rvalue(arg_at(a, i)), loc) : arg_at(a, i);
          return vt == t ? cast(rvalue(v), t) : bits(cast(rvalue(v), vt), t);
      };
@@ -593,10 +596,10 @@ index 9b224e6..2928388 100644
          Type* vp = ptr(void_type);
          Expr* at = cast(var_ref(pv, loc), vp);
 diff --git a/src/front/sema_overload.cpp b/src/front/sema_overload.cpp
-index ac2e0e7..111ef3b 100644
+index ffbb1e3..add3912 100644
 --- a/src/front/sema_overload.cpp
 +++ b/src/front/sema_overload.cpp
-@@ -687,6 +687,11 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
+@@ -724,6 +724,11 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
                          overload_index_.erase(head);
                          return nf;
                      }
@@ -609,7 +612,7 @@ index ac2e0e7..111ef3b 100644
                      && !ty->variadic && !f->ty->variadic && (f->link || f->ty->params.size() != ty->params.size())
                      && !tu_funcs_.contains(f) && same_register_classes(f->ty, ty)) {
 diff --git a/src/ir/ir.h b/src/ir/ir.h
-index 0c9e8b8..0378da0 100644
+index 72c9d0f..a088f6c 100644
 --- a/src/ir/ir.h
 +++ b/src/ir/ir.h
 @@ -9,13 +9,14 @@
@@ -637,7 +640,7 @@ index 0c9e8b8..0378da0 100644
      X(Br) X(CondBr) X(Switch) X(Ret) X(Unreachable)
  
  enum class Op : u8 {
-@@ -817,6 +819,8 @@ struct Global {
+@@ -839,6 +841,8 @@ struct Global {
      bool tls = false;
      bool lazy_guard = false;
      bool readonly = false;
@@ -646,7 +649,7 @@ index 0c9e8b8..0378da0 100644
      struct Reloc {
          u32 offset;
          i32 string_index;
-@@ -927,6 +931,7 @@ struct JumpTargets {
+@@ -950,6 +954,7 @@ struct JumpTargets {
  void print(const Module& m, FILE* out);
  void print(const Function& f, FILE* out);
  void verify(const Function& f);
@@ -655,7 +658,7 @@ index 0c9e8b8..0378da0 100644
  [[nodiscard]] bool verify_enabled();
  [[nodiscard]] inline bool verify_memos() { return verify_memo_on; }
 diff --git a/src/ir/lower.cpp b/src/ir/lower.cpp
-index 22b6934..3adeef7 100644
+index 5219d73..cde54fe 100644
 --- a/src/ir/lower.cpp
 +++ b/src/ir/lower.cpp
 @@ -33,12 +33,8 @@ constexpr Ty mem_tys[] = {Ty::I64, Ty::I8,  Ty::I8,  Ty::I8,  Ty::I16, Ty::I16,
@@ -669,9 +672,9 @@ index 22b6934..3adeef7 100644
  Ty mem_ty(const Type* t) { return mem_tys[usize(t->kind)]; }
 -static const Type* ref_word() { return target_ptr_size == 8 ? Types::long_type : Types::char_ptr_type; }
  
- static Inst* mark_narrow(Inst* v, const Type* t) {
-     if (t->is_integer() && t->size < 4) v->mem = mem_ty(t), v->mem_signed = !t->is_unsigned();
-@@ -385,6 +381,8 @@ class Lowerer {
+ [[gnu::noinline]] static void mark_musttail(Function& f, Inst* c, SrcLoc at) {
+     c->musttail = true;
+@@ -390,6 +386,8 @@ class Lowerer {
          for (Var* g : prog.globals) {
              Global& gl = mod.globals.emplace_back();
              gl.name = String(interner().name(g->name));
@@ -680,7 +683,7 @@ index 22b6934..3adeef7 100644
              if (!g->cdata().empty()) gl.data = std::move(g->data());
              gl.size = u32(max<usize>(g->ty->size, gl.data.size()));
              u32 by_size = gl.size >= 64 ? 64 : gl.size >= 16 ? 16 : 1;
-@@ -621,6 +619,17 @@ class Lowerer {
+@@ -693,6 +691,17 @@ class Lowerer {
      const LowerOptions& opts_;
      LoweredRefs& refs_;
  
@@ -698,7 +701,7 @@ index 22b6934..3adeef7 100644
      Function* f_ = nullptr;
      Func* src_ = nullptr;
      Vec<Pair<Inst*, String>> ub_sites_;
-@@ -695,7 +704,7 @@ class Lowerer {
+@@ -767,7 +776,7 @@ class Lowerer {
                      irf->arg_pieces.push_back(
                          {static_cast<u8>(i), u8(max<u32>(p->align, 8)), rp});
              }
@@ -707,7 +710,7 @@ index 22b6934..3adeef7 100644
          irf->is_runtime = f->runtime;
          irf->c_runtime = f->c_runtime;
          irf->grows = f->runtime && f->name && (f->name == prog_.vec_grow[0] || f->name == prog_.vec_grow[1]);
-@@ -791,7 +800,7 @@ class Lowerer {
+@@ -863,7 +872,7 @@ class Lowerer {
      }
      Inst* global_addr(i64 id) {
          names_addr_ = true;
@@ -716,7 +719,7 @@ index 22b6934..3adeef7 100644
          g->imm = id;
          return g;
      }
-@@ -851,7 +860,7 @@ class Lowerer {
+@@ -923,7 +932,7 @@ class Lowerer {
      Block* new_block() { Block* b = f_->new_block(); b->insts.reserve(16); return b; }
  
      Inst* new_alloca(u32 size, u32 align) {
@@ -725,7 +728,7 @@ index 22b6934..3adeef7 100644
          a->imm = size ? size : 1;
          a->set_align(align ? align : 1);
          entry_->insert_at(alloca_count_++, a);
-@@ -1009,6 +1018,7 @@ class Lowerer {
+@@ -1081,6 +1090,7 @@ class Lowerer {
      Inst* load(const Type* t, Inst* addr, u8 tb = TbaaAny, bool vol = false) {
          if (barrier_access(t, vol)) {
              Ty ft = t->kind == TypeKind::Double ? Ty::F64 : t->kind == TypeKind::Float ? Ty::F32 : Ty::I64;
@@ -733,7 +736,7 @@ index 22b6934..3adeef7 100644
              Inst* r = asm_op(AsmOp::AtomicLoad, access_width(t), {iconst(0, Ty::I64), addr}, ft);
              if (ft == Ty::F64) return r;
              if (ft == Ty::F32) return emit(Op::FExt, Ty::F64, {r});
-@@ -1016,7 +1026,7 @@ class Lowerer {
+@@ -1088,7 +1098,7 @@ class Lowerer {
          }
          if (t->vol || vol) asm_barrier({addr});
          Inst* l = emit(Op::Load, value_ty(t), {addr});
@@ -742,7 +745,7 @@ index 22b6934..3adeef7 100644
          l->mem_signed = !t->is_unsigned() && !(target_ptr_size == 4 && t->kind == TypeKind::Ref);
          l->tbaa = tb;
          l->boolean = t->kind == TypeKind::Bool;
-@@ -1035,7 +1045,7 @@ class Lowerer {
+@@ -1107,7 +1117,7 @@ class Lowerer {
              return;
          }
          Inst* s = emit(Op::Store, Ty::None, {addr, v});
@@ -751,7 +754,7 @@ index 22b6934..3adeef7 100644
          s->tbaa = tb;
          if (t->vol || vol) asm_barrier({addr});
      }
-@@ -1501,7 +1511,7 @@ class Lowerer {
+@@ -1573,7 +1583,7 @@ class Lowerer {
                      Inst* v = value(s->expr);
                      if (ub_ && s->expr->ty->kind == TypeKind::Ptr && san(SanReturnsNonnull)
                          && (nonnull_of(src_) >> 63)) [[unlikely]]
@@ -760,7 +763,7 @@ index 22b6934..3adeef7 100644
                                   nullptr, nullptr);
                      if (f_->ret_ty == Ty::F32) v = to_f32(v);
                      emit(Op::Ret, Ty::None, {v});
-@@ -1584,7 +1594,7 @@ class Lowerer {
+@@ -1656,7 +1666,7 @@ class Lowerer {
          br(it->block);
      }
      Inst* const_table_index(Inst* v) {
@@ -769,7 +772,7 @@ index 22b6934..3adeef7 100644
          Inst* g = v->ops[0]->ops[0];
          Inst* m = v->ops[0]->ops[1];
          if (g->op != Op::GlobalAddr || m->op != Op::Mul || !m->ops[1]->is_const(target_ptr_size))
-@@ -1940,7 +1950,8 @@ class Lowerer {
+@@ -2012,7 +2022,8 @@ class Lowerer {
      }
      void zero_fill(Inst* addr, u32 size) {
          if (size > 4096 && prog_.memset) {
@@ -779,7 +782,7 @@ index 22b6934..3adeef7 100644
              return;
          }
          u32 o = 0;
-@@ -2144,7 +2155,7 @@ class Lowerer {
+@@ -2216,7 +2227,7 @@ class Lowerer {
  
      Inst* offset(Inst* base, i64 off) {
          if (off == 0) return base;
@@ -788,7 +791,7 @@ index 22b6934..3adeef7 100644
      }
      void asm_barrier(InitList<Inst*> addrs) {
          Inst* bar = emit(Op::Syscall, Ty::I64, addrs);
-@@ -2575,7 +2586,7 @@ class Lowerer {
+@@ -2647,7 +2658,7 @@ class Lowerer {
          switch (e->kind) {
              case ExprKind::Var:
                  if (e->var->weak_undef) [[unlikely]]
@@ -797,7 +800,7 @@ index 22b6934..3adeef7 100644
                  if (e->var->undefined && !names_statics(e->var->ty)) [[unlikely]]
                      refs_.undefined.push_back(e->var);
                  return e->var->global ? var_addr(e->var) : var_slot(e->var);
-@@ -2588,7 +2599,7 @@ class Lowerer {
+@@ -2660,7 +2671,7 @@ class Lowerer {
              case ExprKind::Str: {
                  refs_.strings.push_back(i32(e->ival));
                  names_addr_ = true;
@@ -806,7 +809,7 @@ index 22b6934..3adeef7 100644
                  s->imm = e->ival;
                  return s;
              }
-@@ -2613,6 +2624,7 @@ class Lowerer {
+@@ -2685,6 +2696,7 @@ class Lowerer {
      bool san(u32 check) const { return ub_ && (sanitize.checks & check); }
      Inst* ub_wide(Inst* v, bool is_unsigned) {
          if (!v) return iconst(0, Ty::I64);
@@ -814,7 +817,7 @@ index 22b6934..3adeef7 100644
          if (v->ty == Ty::I32) return emit(is_unsigned ? Op::ZExt : Op::SExt, Ty::I64, {v});
          return v;
      }
-@@ -2630,7 +2642,7 @@ class Lowerer {
+@@ -2702,7 +2714,7 @@ class Lowerer {
          else if (t) text += ubsan_type_name(t, prog_.cxx).substr(0, 400);
          text += "\x1f" + std::to_string(kind);
          names_addr_ = true;
@@ -823,7 +826,7 @@ index 22b6934..3adeef7 100644
          ub_sites_.push_back({at, std::move(text)});
          Function* callee = func_of(prog_.ubsan);
          Inst* c = f_->new_inst(Op::Call, callee->ret_ty);
-@@ -2753,8 +2765,8 @@ class Lowerer {
+@@ -2825,8 +2837,8 @@ class Lowerer {
              usize param = k - first;
              if (param >= 63 || !(bits >> param & 1) || args[k]->ty->kind != TypeKind::Ptr) continue;
              Inst* v = c->ops[k];
@@ -834,7 +837,7 @@ index 22b6934..3adeef7 100644
                       iconst(i64(param + 1), Ty::I64), nullptr);
          }
      }
-@@ -2767,8 +2779,8 @@ class Lowerer {
+@@ -2839,8 +2851,8 @@ class Lowerer {
          u32 align = t->is_struct() ? t->align : std::min(t->align, max<u32>(t->size, 1));
          if (p->op == Op::Alloca && p->align() >= align) return;
          bool null = san(SanNull), mis = align > 1 && san(SanAlignment) && kind != UbNullRef;
@@ -845,7 +848,7 @@ index 22b6934..3adeef7 100644
                                                      iconst(0, ptr_ty)})
                             : nullptr;
          if (!is_null || !is_mis) {
-@@ -2884,6 +2896,15 @@ class Lowerer {
+@@ -2956,6 +2968,15 @@ class Lowerer {
          }
          Ty ft = value_ty(from), tt = value_ty(to);
          if (to->kind == TypeKind::Bool) return from->kind == TypeKind::Bool ? v : zero_test(v);
@@ -861,7 +864,7 @@ index 22b6934..3adeef7 100644
          if (tt == Ty::F64) {
              if (ft == Ty::F64) return v;
              if (from->is_unsigned()) {
-@@ -2944,6 +2965,7 @@ class Lowerer {
+@@ -3016,6 +3037,7 @@ class Lowerer {
          switch (e->kind) {
              case ExprKind::Int: {
                  Ty t = value_ty(e->ty);
@@ -869,7 +872,7 @@ index 22b6934..3adeef7 100644
                  if constexpr (target_ptr_size == 4)
                      if (e->ty->kind == TypeKind::Ptr) return iconst(i64(u32(e->ival)), Ty::I64);
                  return iconst(e->ival, t == Ty::None ? Ty::I32 : t);
-@@ -3015,9 +3037,10 @@ class Lowerer {
+@@ -3087,9 +3109,10 @@ class Lowerer {
              case ExprKind::Ge: {
                  Inst* a = value(e->a);
                  if ((e->kind == ExprKind::Eq || e->kind == ExprKind::Ne) && e->b->kind == ExprKind::Int
@@ -881,7 +884,7 @@ index 22b6934..3adeef7 100644
                  return emit(cmp_op(e->kind, e->a->ty), Ty::I32, {a, b});
              }
              case ExprKind::LogAnd:
-@@ -3118,7 +3141,8 @@ class Lowerer {
+@@ -3190,7 +3213,8 @@ class Lowerer {
                      if (ub_ && ub_signed_int(e->ty) && san(SanSignedOverflow)) [[unlikely]] {
                          nv = ub_inc(e, old);
                      } else {
@@ -891,7 +894,8 @@ index 22b6934..3adeef7 100644
                          add->nsw = !signed_wrap && old->ty == Ty::I32 && !e->ty->is_unsigned() && e->ty->kind != TypeKind::Ptr;
                          nv = narrow(add, e->ty);
                      }
-@@ -3254,7 +3278,7 @@ class Lowerer {
+@@ -3327,7 +3351,7 @@ class Lowerer {
+                     if (asm_op_is_x86_only(asm_imm_kind(e->ival)))
                          fatal(e->loc, "this x86 instruction (cpuid, rdtsc, xgetbv, lfence, sfence, x87) "
                                        "has no equivalent on {}", target_name());
 -                Inst* c = f_->new_inst(Op::Syscall, Ty::I64);
@@ -899,8 +903,7 @@ index 22b6934..3adeef7 100644
                  c->imm = e->ival;
                  f_->constant_p |= asm_imm_kind(e->ival) == AsmOp::ConstantP;
                  f_->naked_asm |= asm_imm_kind(e->ival) == AsmOp::NakedBlob;
-                 if (asm_imm_kind(e->ival) == AsmOp::NakedBlob && !sh_.prog.asm_refs.empty())
-@@ -3406,14 +3430,16 @@ class Lowerer {
+@@ -3479,14 +3503,16 @@ class Lowerer {
      }
  
      Inst* conditional_value(Expr* e) {
@@ -920,10 +923,10 @@ index 22b6934..3adeef7 100644
          Block* f = new_block();
          Block* join = new_block();
 diff --git a/src/ir/lower.h b/src/ir/lower.h
-index 7e13f22..b68838c 100644
+index 90a3edc..097fb8d 100644
 --- a/src/ir/lower.h
 +++ b/src/ir/lower.h
-@@ -14,6 +14,7 @@ struct UndefinedUse {
+@@ -15,6 +15,7 @@ struct UndefinedUse {
  };
  
  struct LowerOptions {
@@ -1011,10 +1014,10 @@ index 6a53720..2808ce8 100644
      const char* fn = f.name.c_str();
      usize n = usize(f.next_id);
 diff --git a/src/os/linux/elf.cpp b/src/os/linux/elf.cpp
-index f4f77a3..afd2d5b 100644
+index 5bc5b1e..ea53baf 100644
 --- a/src/os/linux/elf.cpp
 +++ b/src/os/linux/elf.cpp
-@@ -563,6 +563,250 @@ void write_executable(const char* path, LinkImage& img, IR::Module& m) {
+@@ -565,6 +565,250 @@ void write_executable(const char* path, LinkImage& img, IR::Module& m) {
  #endif
  }
  
