@@ -331,7 +331,7 @@ Definition fam_outside md x := match action x with
     match decode_named op,nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
     | Some (_,d,TEntry name (SigNumber sig),args),Some b,[] =>
       let rc := context x in let result := SelectResult.result_binding rc d in
-      rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && forallb (argument_ok x) args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && call_destination x d && forallb (argument_ok x) args &&
       source_ok (SelectDirect.call_suffix b eb off) result name args && SelectImportPacket.import_room args &&
       match Abi.call_signature result args,force_pieces (module_code_allocated md) with
       | Some actual,Some os => (sig =? actual) && SelectOutsideForm.thunk_ok os md name sig args
@@ -2189,6 +2189,23 @@ Proof.
   exact (Packet args (incl_refl _) Input).
 Qed.
 
+Lemma call_destination_spec x d : call_destination x d = true -> call_home (placement_of x) (context x) d.
+Proof.
+  intro Dest. unfold call_destination in Dest. apply orb_true_iff in Dest as [Dest|Dest].
+  - left. exact (proj1 (destination_spec _ _ Dest)).
+  - right. destruct d as [[n|]|n]; [|discriminate|].
+    + apply andb_true_iff in Dest as [Spill Class]. unfold spilled in Spill.
+      destruct (pm_home _ _) as [|e|] eqn:Home; try discriminate.
+      destruct (spill_at _ _ _ Home) as [No At]. exists e. split; [exact No|]. split; [exact At|].
+      split; [reflexivity|now apply SelectPhi.member_class].
+    + destruct (pm_home _ _) as [|e|] eqn:Home; try discriminate.
+      destruct (pm_lower _ _) as [|low|] eqn:Low; try discriminate.
+      rewrite !andb_true_iff,!negb_true_iff,Z.eqb_neq in Dest. destruct Dest as [[Apart Wide] Class].
+      destruct (spill_at _ _ _ Home) as [No At].
+      destruct (lower_at x n ltac:(unfold root_slot; now rewrite Low)) as (o & Slot & Eq).
+      rewrite Low in Eq. injection Eq as <-. exists e,low. repeat split; try assumption. now apply SelectPhi.member_class.
+Qed.
+
 Theorem outside_run table : SelectRuntime.honest w rt -> SelectImport.links w table rt _ a md ge ->
   run_family w md os a ge hs (fam_outside md).
 Proof.
@@ -2255,7 +2272,7 @@ Proof.
   { exists b,(flat_map source pre ++ lead),call,rest. split; [exact InBlock|]. split; [exact SourceAt|now split]. }
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
-  pose proof (proj1 (destination_spec _ _ Dest)) as Home. rewrite <- Pm in Home.
+  pose proof (call_destination_spec _ _ Dest) as Home. rewrite <- Pm in Home.
   refine (SelectImportRun.import_segment w md os a ge hs table c s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel
     (lowered x) rc d name sig args xs zs binding addr entry exit Honest Link Inv State Neg Skip Member Older Plan Ctx Linked Depth Home Room Given Types
     Row Sig Object Ret Params NoGetter Target Setup Fast Out End Len Here _ _ _ _).
@@ -2274,20 +2291,7 @@ Proof.
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[Linked Depth] Dest] Input] Source] Callee].
-  assert (Home : call_home (placement_of x) (context x) d).
-  { unfold call_destination in Dest. apply orb_true_iff in Dest as [Dest|Dest].
-    - left. exact (proj1 (destination_spec _ _ Dest)).
-    - right. destruct d as [[n|]|n]; [|discriminate|].
-      + apply andb_true_iff in Dest as [Spill Class]. unfold spilled in Spill.
-        destruct (pm_home _ _) as [|e|] eqn:Home; try discriminate.
-        destruct (spill_at _ _ _ Home) as [No At]. exists e. split; [exact No|]. split; [exact At|].
-        split; [reflexivity|now apply SelectPhi.member_class].
-      + destruct (pm_home _ _) as [|e|] eqn:Home; try discriminate.
-        destruct (pm_lower _ _) as [|low|] eqn:Low; try discriminate.
-        rewrite !andb_true_iff,!negb_true_iff,Z.eqb_neq in Dest. destruct Dest as [[Apart Wide] Class].
-        destruct (spill_at _ _ _ Home) as [No At].
-        destruct (lower_at x n ltac:(unfold root_slot; now rewrite Low)) as (o & Slot & Eq).
-        rewrite Low in Eq. injection Eq as <-. exists e,low. repeat split; try assumption. now apply SelectPhi.member_class. }
+  pose proof (call_destination_spec _ _ Dest) as Home.
   set (rc := context x) in *.
   set (private := private_callee rc name) in *.
   set (target := if private then private_label (name_text name) else impl_symbol sig (name_text name)) in *.

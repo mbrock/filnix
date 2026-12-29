@@ -56,15 +56,22 @@ Theorem bind_packet o c parent pl rc dest K ro pc : E ge site xs (lc_mem l) o m 
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some rc ->
   within c parent -> body pm rc parent fresh v ->
-  (forall d off, In (d,P) (pm_temps pm) -> pm_lower pm d = HSlot off -> slot_ok rc parent v off) ->
-  result_home pm rc dest -> site_result site = result_binding rc dest ->
+  (forall d k off, In (d,k) (pm_temps pm) -> occupies pm d k (HSlot off) -> slot_ok rc parent v off) ->
+  call_home pm rc dest -> site_result site = result_binding rc dest ->
   (exists ys, result_packet (site_result site) o ys) -> FileCall.registers K ro m (result_type rc dest) pc v o ->
   exists st, let next := resume_at st in open_lstep E ge lo l next /\
     match dest with
-    | Plain d => pending_result (active md parent next) rc d v
+    | Plain d => pending_result (active md parent next) rc d v \/
+        exists n e, d = Some n /\ get_reg S64 RAX v = 0 /\ nm_find n (rc_reg rc) = None /\
+          slot (rc_cx rc) (KTmp n) = Some e /\ slot_ok rc parent v e /\
+          (forall cap, st (HSlot e) <> CCap cap) /\ forall h, active md parent next (install_slot parent e h v)
     | Pair d => (exists cap, o = Ret (WPtr (mkPtr (get_reg S64 RDX v) cap)) /\
         read_temp pm st d P = Some (WPtr (mkPtr (get_reg S64 RDX v) cap))) /\
-        pending_pointer (fun s off t => s = parent /\ pm_lower pm d = HSlot off /\ active md parent next t) c rc d v
+        (pending_pointer (fun s off t => s = parent /\ pm_lower pm d = HSlot off /\ active md parent next t) c rc d v \/
+         exists e off, get_reg S64 RAX v = 0 /\ nm_find d (rc_reg rc) = None /\ slot (rc_cx rc) (KTmp d) = Some e /\
+           slot (rc_cx rc) (KLower (KTmp d)) = Some off /\ pm_lower pm d = HSlot off /\
+           slot_ok rc parent v e /\ slot_ok rc parent v off /\ (forall cap, st (HSlot e) <> CCap cap) /\
+           forall h, active md parent next (install_pair parent e off h v))
     end.
 Proof.
   intros Effect V Member Plan Ctx Bounds Body Slots Home Res (ys & Packet) Regs. rewrite Res in Packet.
@@ -72,41 +79,66 @@ Proof.
   { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
     eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ V Member)|exact Temp|exact Class]. }
   destruct dest as [[d|]|d].
-  - destruct Home as (r & Dest & Home & Class). destruct o as [[x|p|q z]| | | | | | | |]; try contradiction.
+  - destruct o as [[x|p|q z]| | | | | | | |]; try contradiction.
     2,3: cbn [result_binding destination_result] in Packet; destruct (temp_is_w rc d);
       destruct Packet as (_ & Bad & _ & Limit); contradiction.
     assert (Reg : get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x).
     { cbn [result_type destination_type] in Regs. destruct (temp_is_w rc d); exact Regs. }
     destruct Reg as [Clear <-]. set (half := temp_is_w rc d). set (k := if half then W else L).
     set (z := get_reg (width half) RDX v).
-    destruct (replace_cell fresh (HReg r) (integer_cell k z)) as (out & Other & Cell).
+    assert (Class : In (d,k) (pm_temps pm)) by (destruct Home as [(r & _ & _ & A)|(e & _ & _ & _ & A)]; exact A).
+    destruct (replace_cell fresh (pm_home pm d) (integer_cell k z)) as (out & Other & Cell).
     exists out. split.
     + eapply bind_one with (k:=k) (x:=WInt (get_reg S64 RDX v)) (y:=WInt z);
         [exact Res|exact Effect| |exact Class|exact (Only _ _ Class)| |].
       * transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))).
         -- unfold k. destruct half; reflexivity.
         -- unfold z,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
-      * unfold k. destruct half; unfold read_temp; now rewrite Home,Cell.
-      * intros h Free. apply Other. intro Eq. apply Free. left. exact (eq_trans Eq (eq_sym Home)).
-    + split; [exact Clear|]. exists r. split; [exact Dest|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+      * unfold k. destruct half; unfold read_temp; now rewrite Cell.
+      * intros h Free. apply Other. intro Eq. apply Free. now left.
+    + destruct Home as [(r & Dest & Home & _)|(e & Dest & Slot & Home & _)].
+      2: { rewrite Home in Other,Cell. pose proof (Slots _ _ _ Class (or_introl (eq_sym Home))) as Ok.
+           right. exists d,e. refine (conj eq_refl (conj Clear (conj Dest (conj Slot (conj Ok (conj _ _)))))).
+           - rewrite Cell. unfold k. destruct half; discriminate.
+           - intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+             refine (spill pm rc parent _ (tested h v) out e (get_reg S64 RDX v) (flags_body _ _ _ _ _ _ _ Body) Other _
+               (slot_range _ _ _ _ Ok) (slot_align _ _ _ _ Ok) (slot_clear _ _ _ _ Ok)).
+             rewrite Cell. unfold k,z,get_reg. rewrite wrap_wrap. destruct half; cbn [integer_cell encodes width];
+               [apply wrap_narrower; cbn; lia|reflexivity]. }
+      rewrite Home in Other,Cell. left. split; [exact Clear|]. exists r. split; [exact Dest|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
       refine (register_write pm rc parent _ (tested h v) out r z (flags_body _ _ _ _ _ _ _ Body) Other _
         (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)).
       rewrite Cell. apply integer_write. unfold k,z,get_reg. destruct half; apply wrap_wrap.
   - destruct o; try contradiction. exists fresh. split.
     + eapply bind_import with (e:=old); [exact Effect|rewrite Res; reflexivity|rewrite Res]. split; [intros n k T [Bad|Bad]; easy|auto].
-    + split; [apply clear_bit; exact Regs|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. exact (flags_body _ _ _ _ _ _ _ Body).
-  - destruct Home as (r & off & Dest & Wide & Slot & Home & Low & Class).
+    + left. split; [apply clear_bit; exact Regs|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. exact (flags_body _ _ _ _ _ _ _ Body).
+  - assert (Both : exists off, pm_lower pm d = HSlot off /\ pm_home pm d <> HSlot off /\ In (d,P) (pm_temps pm)).
+    { destruct Home as [(r & off & _ & _ & _ & H & Lw & Cl)|(e & off & _ & _ & H & _ & _ & Lw & Ne & Cl)];
+        exists off; split; [exact Lw|split; [congruence|exact Cl]|exact Lw|split; [congruence|exact Cl]]. }
+    destruct Both as (off & Low & Apart & Class).
     destruct o as [[x|[addr cap]|q z]| | | | | | | |]; try contradiction; try solve [destruct Packet as (_ & Bad & _); contradiction].
     destruct Regs as (Clear & Addr & _). cbn [ptr_addr] in Addr. subst addr.
-    pose proof (Slots _ _ Class Low) as Ok. set (z := get_reg S64 RDX v).
-    destruct (replace_cell fresh (HReg r) (CWord (WInt z))) as (mid & Other & Word).
+    pose proof (Slots _ _ _ Class (or_intror (conj eq_refl (eq_sym Low)))) as Ok. set (z := get_reg S64 RDX v).
+    destruct (replace_cell fresh (pm_home pm d) (CWord (WInt z))) as (mid & Other & Word).
     destruct (replace_cell mid (HSlot off) (CCap cap)) as (out & Lower & Cell).
     assert (Read : read_temp pm out d P = Some (WPtr (mkPtr z cap))).
-    { unfold read_temp. rewrite Home,Low,Cell,Lower,Word by discriminate. reflexivity. }
+    { unfold read_temp. rewrite Low,Cell,Lower,Word by exact Apart. reflexivity. }
     exists out. split.
     + refine (bind_one out d P _ _ Res Effect eq_refl Class (Only _ _ Class) Read _).
-      intros h Free. unfold occupies in Free. rewrite Home,Low in Free. rewrite Lower,Other by tauto. reflexivity.
-    + split; [now exists cap|]. split; [exact Clear|]. exists parent,r,off. split; [exact Bounds|]. split; [exact Dest|].
+      intros h Free. unfold occupies in Free. rewrite Low in Free. rewrite Lower,Other by tauto. reflexivity.
+    + split; [now exists cap|]. destruct Home as [(r & q & Dest & Wide & Slot & Home & Eq & _)|(e & q & Dest & At & Home & _ & Slot & Eq & Ne & _)];
+        rewrite Low in Eq; injection Eq as <-; rewrite Home in Other,Word.
+      2: { right. exists e,off. pose proof (Slots _ _ _ Class (or_introl (eq_sym Home))) as Good.
+           refine (conj Clear (conj Dest (conj At (conj Slot (conj Low (conj Good (conj Ok (conj _ _)))))))).
+           - rewrite Lower,Word by congruence. discriminate.
+           - intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+             refine (spill pm rc parent mid _ out off (get_reg S64 RCX v)
+               (spill pm rc parent _ (tested h v) mid e z (flags_body _ _ _ _ _ _ _ Body) Other _
+                 (slot_range _ _ _ _ Good) (slot_align _ _ _ _ Good) (slot_clear _ _ _ _ Good))
+               Lower _ (slot_range _ _ _ _ Ok) (slot_align _ _ _ _ Ok) (slot_clear _ _ _ _ Ok)).
+             + rewrite Word. apply wrap_small,get_reg_range.
+             + now rewrite Cell. }
+      left. split; [exact Clear|]. exists parent,r,off. split; [exact Bounds|]. split; [exact Dest|].
       split; [exact Wide|]. split; [exact Slot|]. split; [exact Ok|]. split; [exact (body_frame _ _ _ _ _ Body)|].
       intro h. split; [reflexivity|]. split; [exact Low|]. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
       refine (spill pm rc parent mid _ out off (get_reg S64 RCX v)

@@ -42,7 +42,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   frame_ready l -> external_site ge (config_of lo l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> E_safe ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> result_home pm rc dest -> site_result site = result_binding rc dest ->
+  rc_framed rc = true -> call_home pm rc dest -> site_result site = result_binding rc dest ->
   active_frame w md os a c parent fresh t -> backed c t -> chain md base (lc_callers l) parent t ls ->
   length (lc_callers l) = length ls ->
   SelectRuntime.typed (projection md (waiting_calls l site) (frame_link rc parent :: ls) base entry) w K m ro t ->
@@ -62,10 +62,10 @@ Proof.
   destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
   change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
-  assert (Slots : forall d off, In (d,P) (pm_temps pm) -> pm_lower pm d = HSlot off -> slot_ok rc parent t off).
-  { intros d off Class Low. assert (Eq : pm = allocated_placement f pl rc).
+  assert (Slots : forall d k off, In (d,k) (pm_temps pm) -> occupies pm d k (HSlot off) -> slot_ok rc parent t off).
+  { intros d kind off Class At. assert (Eq : pm = allocated_placement f pl rc).
     { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite Plan,Ctx. }
-    rewrite Eq in Class,Low. exact (SelectInv.slots _ _ _ _ _ _ _ _ State pl rc d P off Plan Ctx Class (or_intror (conj eq_refl (eq_sym Low)))). }
+    rewrite Eq in Class,At. exact (SelectInv.slots _ _ _ _ _ _ _ _ State pl rc d kind off Plan Ctx Class At). }
   assert (Packet : exists ys, result_packet (site_result site) o ys).
   { destruct Safe as (? & ? & ? & ? & ? & ys & _ & _ & _ & _ & _ & Result & _). now exists ys. }
   destruct (bind_packet E_safe md ge l site xs m t Site Args o c parent pl rc dest K ro k Safe V Member Plan Ctx
@@ -82,14 +82,27 @@ Proof.
   assert (World : retained_on w md c next t K ro arrays).
   { destruct Heap as (last & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
+  pose proof (bounds_at _ _ _ _ _ _ _ _ State) as Bounds.
   destruct dest as [d|d].
   - assert (Roots : resident w md c next t).
     { refine (recover_roots _ _ _ _ _ _ _ st m t entry parent pl rc ls K ro arrays [] Program Ready Reach Site Step Plan Ctx
         Framed Frame Chain Size Saved World Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
-      destruct Home as (r & _ & _ & Temp). unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
+      assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
+        (destruct Home as [(r & _ & _ & A)|(e & _ & _ & _ & A)]; exact A).
+      unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
       pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) Temp Class).
       destruct (temp_is_w rc d); discriminate. }
+    destruct Pending as [Pending|(n & e & -> & Clear & Dest & At & Good & Cell & Write)].
+    2: { eapply conclude; [refine (resume_spilled a c ge lo pc t rc n next parent e
+           (fun v => exists h, v = install_slot parent e h t) Clear Bounds Frame Dest At Good _); intro h; now exists h|].
+         intros dst last v (-> & -> & h & ->).
+         assert (Current : active_frame w md os a c parent next (install_slot parent e h t)).
+         { eapply keep_frame_local; [exact Ready|exact State|exact (Write h)|reflexivity|reflexivity|reflexivity|].
+           exact (private_slot _ _ _ _ (get_reg S64 RDX t) Good Frame). }
+         split; [reflexivity|]. split; [reflexivity|]. split; [exact Back|]. split; [exact Current|].
+         eapply scalar_roots; [exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|
+           exact Frame|exact Good|exact Cell|reflexivity|reflexivity|reflexivity]. }
     eapply conclude; [exact (resume_register _ a c ge lo pc t rc d next Pending)|].
     intros dst last v (-> & -> & Active & Bytes & Map & BP). split; [reflexivity|]. split; [reflexivity|].
     split; [unfold backed; rewrite Map; exact Back|]. split.
@@ -101,6 +114,17 @@ Proof.
         Framed Frame Chain Size Saved World Lock _ _).
       - intros n Class Old. rewrite Res. exact Old.
       - intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)]. }
+    destruct Pending as [Pending|(e & off & Clear & Dest & At & Slot & Low & Good & Ok & Cell & Write)].
+    2: { eapply conclude; [refine (resume_spilled_pointer a c ge lo pc t rc d next parent e off
+           (fun v => exists h, v = install_pair parent e off h t) Clear Bounds Frame Dest At Good Slot Ok _); intro h; now exists h|].
+         intros dst last v (-> & -> & h & ->).
+         pose proof (pair_local _ _ _ _ _ h Frame Good Ok) as Local.
+         assert (Current : active_frame w md os a c parent next (install_pair parent e off h t)).
+         { eapply keep_frame_local; [exact Ready|exact State|exact (Write h)|reflexivity|reflexivity|reflexivity|exact Local]. }
+         split; [reflexivity|]. split; [reflexivity|]. split; [exact Back|]. split; [exact Current|].
+         eapply pointer_roots with (mid:=install_slot parent e h t); [exact Ready|exact Control'|exact Empty|exact Roots|
+           exact Plan|exact Ctx|exact Current|exact Low|exact Frame|exact Ok|reflexivity|reflexivity|exact Local|reflexivity|reflexivity|].
+         exact (fun n x k q => SelectInv.result_word md next parent rc t h e n x k q Good Cell). }
     eapply conclude; [exact (resume_pointer _ a c ge lo pc t rc d next Pending)|].
     intros dst last v (-> & -> & (s & off & [-> [Low Active]] & Before & Slot & Bytes) & Map).
     assert (Local : local_bytes parent t v).

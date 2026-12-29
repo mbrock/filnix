@@ -4,6 +4,7 @@
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64ProcedureLoop
   Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
   Gimso SelectRuntime Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectTerms
@@ -193,4 +194,27 @@ Proof.
   split; [reflexivity|]. intros [Rows _]. specialize (Rows inner row eq_refl).
   destruct Rows as (_ & _ & _ & _ & _ & _ & _ & _ & _ & sig & entry & Fast & _ & Outside & _).
   change (Some (135,8193) = Some (sig,entry)) in Fast. injection Fast as <- <-. discriminate.
+Qed.
+
+(** Six arguments stay live across four calls. The caller saves a
+    pointer and an integer on the stack, then passes both to the last
+    function. The intervening call must preserve the pointer's [[lower]]. *)
+Module Pressure.
+Import IRNotation.
+Definition file := [IFunc ir_fn{ "export" "outer"(L %"a", L %"b", L %"c", L %"d", L %"e", L %"f") -> (RClass L) {
+  @"start": call %"q" : P = $"fetch"(L %"a", L %"b", L %"c", L %"d", L %"e", L %"f");
+    call %"i" : W = $"count"();
+    call %"j" : W = $"measure"(L %"a", L %"b", L %"c", L %"d", L %"e", L %"f");
+    call %"r" : L = $"send"(L %"a", L %"b", L %"c", L %"d", L %"e", L %"f", P %"q", W %"i") => ret %"r"
+} }].
+End Pressure.
+
+Example spilled_results : validated Pressure.file /\ SelectDriver.covered SelectFamilies.family Pressure.file /\
+  existsb (fun x => SelectFamilies.spilled x (TAtom "q") && SelectFamilies.spilled x (TAtom "i"))
+    (SelectDriver.items Pressure.file) = true.
+Proof.
+  split; [vm_compute; reflexivity|]. split; [|vm_compute; reflexivity]. split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
+    intros _ _ _ [<-|[]] [<-|[<-|[<-|[<-|[]]]]]; exact I.
 Qed.

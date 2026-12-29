@@ -41,7 +41,7 @@ Lemma thunk_segment l call b sig addr start exit resume pl rc dest parent before
   straight md os resume moves -> ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   (resume < List.length (output_lines os))%nat -> caller_pc entry = address_of a resume ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> frame_link rc parent <> 0 -> result_home (lo_place lo f) rc dest -> site_result call = result_binding rc dest ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> call_home (lo_place lo f) rc dest -> site_result call = result_binding rc dest ->
   active_frame w md os a c parent l before -> suspended md base (lc_callers l) parent before ls rc entry entry ->
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> limit base <= stack entry + 8 + pop <= stack base ->
   stack entry mod 16 = 8 -> import_room args = true -> backed c entry ->
@@ -124,7 +124,7 @@ Theorem import_segment s u pc f st label lead rest j cs m fuel pl rc d n sig arg
   inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  result_home (lo_place lo f) rc d -> import_room args = true ->
+  call_home (lo_place lo f) rc d -> import_room args = true ->
   packed rc s u (view (lo_place lo f) st) (fun lw cap => forall K ro, active_demands w md c initial u K ro ->
     SelectRuntime.home_lower w K m ro u lw cap) args xs zs ->
   Forall (fun word => word_class word = W \/ word_class word = L) ws ->

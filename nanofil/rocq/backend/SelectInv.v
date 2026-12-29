@@ -1174,6 +1174,36 @@ Proof.
     intros b E. now elim (proj2 (proj2 (proj2 Frame)) b None).
 Qed.
 
+(** A caller may release an argument packet before it saves a result.
+    Neither operation changes the words that hold live bounds. *)
+Lemma scalar_roots c l u s pl rc t e g :
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l (SelectResult.install_slot s e g t) -> frame rc s t -> slot_ok rc s t e ->
+  (forall cap, lf_store (lc_frame l) (HSlot e) <> CCap cap) ->
+  bytes t = bytes u -> mapped t = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  SelectRetained.resident w md c l (SelectResult.install_slot s e g t).
+Proof.
+  intros Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP.
+  refine (result_roots [] _ _ _ _ _ _ _ _ Ready Frame Empty Roots Plan Ctx Write Before Bytes _ Map _).
+  - intros p Away. rewrite <- Bytes. apply (private_slot _ _ _ _ (get_reg S64 RDX t) Good Before).
+    unfold top_link. now rewrite Bytes.
+  - intros K ro Meta [Old _] name [x k] Class Need Not Read off Low.
+    apply (proj1 (proj1 (in_body c l u K ro (fun b => proj2 (proj2 (proj2 Frame)) b None)))) in Old.
+    destruct (here _ _ _ _ Write) as (p & q & A & B & Body). rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
+    assert (Member : In (name,P) (pm_temps (lo_place lo (lf_fn (lc_frame l))))) by
+      (unfold lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
+    destruct (body_homes _ _ _ _ _ Body name P (HSlot off) Member (or_intror (conj eq_refl (eq_sym Low)))) as (_ & _ & Al & _).
+    specialize (Old name (mkPtr x k) Class Need Not Read off Low).
+    rewrite <- BP,(proj1 Before) in Old.
+    rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
+    pose proof (result_word l s rc _ g e name x k off Good Cell Read Low Al) as Same.
+    unfold contents,at_slot in Same. rewrite Same,Bytes.
+    eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+Qed.
+
 Lemma finish_spilled c l pc u rc d pop :
   let lines := (release pop ++ rfast_result rc Plan.Registers (channel d))%list in
   let last := pc + List.length lines in
@@ -1197,22 +1227,8 @@ Proof.
   apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
   - change (backed c (released pop h u)). unfold backed. rewrite released_map. exact Map.
   - apply running; eauto.
-  - refine (result_roots [] _ _ _ _ _ _ _ _ Ready Frame Empty Roots Plan Ctx Write Before (released_bytes _ _ _) _ _ _).
-    + intros p Away. rewrite <- (released_bytes pop h u). apply (private_slot _ _ _ _ (get_reg S64 RDX (released pop h u)) Good Before).
-      unfold top_link. now rewrite released_bytes.
-    + exact (released_map pop h u).
-    + intros K ro Meta [Old _] name [x k] Class Need Not Read off Low.
-      apply (proj1 (proj1 (in_body c l u K ro (fun b => proj2 (proj2 (proj2 Frame)) b None)))) in Old.
-      destruct (here _ _ _ _ Write) as (p & q & A & B & Body). rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
-      assert (Member : In (name,P) (pm_temps (lo_place lo (lf_fn (lc_frame l))))) by
-        (unfold lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-      destruct (body_homes _ _ _ _ _ Body name P (HSlot off) Member (or_intror (conj eq_refl (eq_sym Low)))) as (_ & _ & Al & _).
-      specialize (Old name (mkPtr x k) Class Need Not Read off Low).
-      rewrite <- (released_reg pop h u S64 RBP ltac:(discriminate)),(proj1 Before) in Old.
-      rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
-      pose proof (result_word l s rc _ g e name x k off Good Cell Read Low Al) as Same.
-      unfold contents,at_slot in Same. rewrite Same,released_bytes.
-      eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+  - exact (scalar_roots _ _ _ _ _ _ _ _ _ Ready Frame Empty Roots Plan Ctx Write Before Good Cell
+      (released_bytes pop h u) (released_map pop h u) (released_reg pop h u S64 RBP ltac:(discriminate))).
 Qed.
 
 Definition run_family (fam : plan_item -> bool) := forall x c l pc u,

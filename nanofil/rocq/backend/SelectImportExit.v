@@ -56,7 +56,7 @@ Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l
   frame_ready l -> external_site ge (config_of (layout_of md) l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> E_safe ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> frame_link rc parent <> 0 -> result_home pm rc dest ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> call_home pm rc dest ->
   site_result site = result_binding rc dest -> fn_ret (callee b) = result_type rc dest ->
   active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc entry entry ->

@@ -39,7 +39,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   label_pc (output_lines os) out = Some exit -> (resume < List.length (output_lines os))%nat ->
   caller_pc entry = address_of a resume -> limit base <= stack entry + 8 + pop ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> frame_link rc parent <> 0 -> result_home pm rc dest -> site_result site = result_binding rc dest ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> call_home pm rc dest -> site_result site = result_binding rc dest ->
   active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc entry entry ->
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> thunk_saves entry child ->
