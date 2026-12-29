@@ -43,7 +43,7 @@ Proof.
   split.
   { eexists. split; [exact D|]. intros addr n need Touch. injection Touch as <- <- <-. left.
     eapply return_slot; [exact Ready|].
-    change (limit (call_machine c) - 16 <= stack u <= stack (call_machine c))%Z. lia. }
+    change (limit (call_machine c) - 1072 <= stack u <= stack (call_machine c))%Z. lia. }
   intro h''. rewrite (reporter_stop a h'' _ _ _ _ D).
   exists l. split; [apply rt_refl|exact Final].
 Qed.

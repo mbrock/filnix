@@ -51,7 +51,7 @@ Proof.
   split.
   - exists (Basic Fail). split; [unfold file_decode; cbn [local_call helper_form ins0 plt]; now rewrite External|].
     intros p n r Touch. injection Touch as <- <- <-. left. eapply return_slot; [exact Ready|].
-    change (limit (call_machine c) - 16 <= stack u <= stack (call_machine c))%Z. lia.
+    change (limit (call_machine c) - 1072 <= stack u <= stack (call_machine c))%Z. lia.
   - intro h3. unfold file_step. cbn [local_call helper_form ins0 plt]. rewrite External.
     apply End; try reflexivity; rewrite ?get_set_reg_other, get_set_reg_same, wrap_small
       by (try discriminate; apply get_reg_range); reflexivity.

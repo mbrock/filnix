@@ -21,7 +21,7 @@ Theorem borrowed_line_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt ->
   reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
-  label_pc code name = None -> ~ reporter name -> limit (call_machine c)-16 <= stack v <= stack (call_machine c) ->
+  label_pc code name = None -> ~ reporter name -> limit (call_machine c)-1072 <= stack v <= stack (call_machine c) ->
   valid_call w name v -> borrows w c name v ->
   (forall why, allowed_stop w name v why -> finished result ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
@@ -66,7 +66,7 @@ Proof.
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
   destruct (call_loan_by _ _ _ a mode _ _ _ _ H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
   refine (borrowed_line_by w md a mode ge lo cut rep c l pc v name (runtime_here mode pc name v Here External Runtime) Ready H Reach Here External Ordinary _ Valid Loan).
-  destruct Site as [Range _]. destruct (_ || _)%bool in Range; lia.
+  destruct Site as [Range _]. destruct (_ || _)%bool in Range; [lia|]. destruct (String.eqb _ _) in Range; lia.
 Qed.
 
 (** ## The first visit to a global

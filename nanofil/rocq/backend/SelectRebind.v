@@ -141,8 +141,8 @@ Proof.
     refine (conj Call (conj Result _)). destruct (reg64_at v RSI =? 0).
     + exact (conj (proj1 P) (same_heap _ _ _ V C (proj2 P))).
     + intros K m ro a xs H Heap Len Words.
-      destruct (P K m ro a xs H Heap Len Words) as (Fresh & T & array & Keep).
-      split; [exact Fresh|]. split; [exact T|]. exists array.
+      destruct (P K m ro a xs H Heap Len Words) as (Fresh & Bound & T & array & Keep).
+      split; [exact Fresh|]. split; [exact Bound|]. split; [exact T|]. exists array.
       exact (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep).
   - intros v t V C. destruct (Reloc v t V C) as (Call & Origin & S & Rest).
     refine (conj Call (conj Origin (conj _ Rest))). intro K. exact (survive _ _ _ _ _ V C (S K)).

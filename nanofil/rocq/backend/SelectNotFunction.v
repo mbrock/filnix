@@ -29,7 +29,7 @@ Proof.
   { unfold file_decode. cbn [local_call helper_form ins0 plt]. now rewrite External. }
   split.
   { eexists. split; [exact D|]. intros addr n need Touch. injection Touch as <- <- <-. left.
-    eapply return_slot; [exact Ready|]. change (limit (call_machine c) - 16 <= stack u <= stack (call_machine c)). lia. }
+    eapply return_slot; [exact Ready|]. change (limit (call_machine c) - 1072 <= stack u <= stack (call_machine c)). lia. }
   intro last. rewrite (reporter_stop a last _ _ _ _ D). exists l. split; [apply rt_refl|exact Final].
 Qed.
 

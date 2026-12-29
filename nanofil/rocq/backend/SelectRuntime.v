@@ -673,7 +673,7 @@ Definition promote v t := thread_call 0 None v t /\
     size = 8 * Z.of_nat (List.length xs) ->
     (forall i x, nth_error xs i = Some x -> packet_word K m ro v i x) ->
     let q := heap_req 16 size in let next := snapshot_values xs b (allocated m q b) in
-    fresh m q b /\ history t next /\ exists array,
+    fresh m q b /\ b + req_extent q <= 2^48 /\ history t next /\ exists array,
     keeps_heap w K (loans "filc_promote_args_to_heap" v) v t m ro arrays (fun x => K x \/ x = b) next
       (fun x => if x =? b then true else ro x) (fun x => if x =? b then array else arrays x).
 
@@ -1035,10 +1035,17 @@ Definition site_helpers := [begin_name; end_name; poll_helper;
 (** A getter runs without another limit check. Its return address and
     saved RBX put RSP two words below the limit before an initializer
     call. The caller lends a third word for the return address that
-    the call writes. Other calls must start above the limit. *)
+    the call writes.
+
+    A named variadic call with pointer, long and pointer arguments
+    uses 16 bytes for outgoing words, 48 for the thunk's copy and
+    64 for saved registers and return addresses. At most 32 pointers
+    need 480 + 528 + 64 = 1072 bytes. The promotion helper still
+    runs inside the runtime's 32768-byte stack reserve. *)
 Definition site s name v :=
   (if (String.eqb name begin_name || String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool
-   then limit s - 16 else limit s) <= stack v <= stack s /\ stack v mod 16 = 0 /\
+   then limit s - 16 else if String.eqb name "filc_promote_args_to_heap"
+   then limit s - 1072 else limit s) <= stack v <= stack s /\ stack v mod 16 = 0 /\
   (reg64_at v RDI = tls s \/ reporter name \/
    In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
   (reporter name \/ partial name \/ In name site_helpers).

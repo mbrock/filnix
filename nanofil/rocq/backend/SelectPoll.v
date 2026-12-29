@@ -377,7 +377,7 @@ Proof.
       (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Framed NZ Home Fr Keep Roots Back Address Low High Sep Access) as (Valid & Loan & Return).
     split; [exact Valid|]. split.
     { eapply return_slot; [exact (initial_call _ _ _ Ready)|].
-      change (limit s <= stack v <= stack s) in Bounds. change (limit s - 16 <= stack v <= stack s). lia. }
+      change (limit s <= stack v <= stack s) in Bounds. change (limit s - 1072 <= stack v <= stack s). lia. }
     intros t E p. destruct (Return t E) as (Eq & WriteOK & Access' & Ret & Maps & Chain' & Home' & Fr').
     unfold p. fold cx in Eq. rewrite Eq. split; [now rewrite Mem|]. split; [exact Access'|]. intro Arrive.
     eapply Next; [exact Arrive|exact Ret|exact Maps|exact Chain'|exact Home'|exact Fr'|].

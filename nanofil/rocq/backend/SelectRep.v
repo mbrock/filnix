@@ -361,10 +361,10 @@ Proof.
     apply (Clear K (read_only w) (arrays_of (initial w))). apply Heap; [reflexivity|intros; now split].
 Qed.
 
-(** The getter can use two words before calling the initializer.
-    The third word still belongs to the caller at that point. *)
+(** The stack reserve covers the helper's return address even after
+    the thunk and the variadic adapter have saved their arguments. *)
 Lemma return_slot T accept md c m v : FileCall.admitted_for T accept md c ->
-  limit (call_machine c) - 16 <= stack v <= stack (call_machine c) ->
+  limit (call_machine c) - 1072 <= stack v <= stack (call_machine c) ->
   FileCall.owned c m v (wrap S64 (stack v - 8)) 8 Write.
 Proof.
   intros [(_ & spec & w & _ & _ & _ & Init & (_ & _ & _ & Low & _) & _) _] Range.
