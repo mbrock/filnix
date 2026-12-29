@@ -53,7 +53,7 @@ Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
-  frame_ready l -> external_site ge (config_of (layout_of md) l) site ->
+  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of (layout_of md) l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> E_safe ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> home_of pm rc dest ->
@@ -70,7 +70,7 @@ Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l
     (environment b) inner k v o m ->
   saved_words entry v /\ back_at w md os a ge c parent rc dest pop pc l site (unwind entry v).
 Proof.
-  intros base lf f pm inner child links F pop Program Ready Reach Replay Control Site Args Safe Plan Ctx Framed NZ Home Res Ret
+  intros base lf f pm inner child links F pop Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed NZ Home Res Ret
     State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away
     (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & BP & Regs & Top) &
       Child & (Words & Root) & Heap & Lock & Back & Limit & [Shape Slots] & Held).
@@ -126,7 +126,7 @@ Proof.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
   exists m.
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
-    Control Site Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
+    Control Objects Site Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
     (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Lock) _ _).
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
     eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].

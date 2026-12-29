@@ -1,0 +1,115 @@
+(** The compiler clears the payload and shadow array before publishing
+    the new local in the [[frame]]. The corresponding IR step consumes
+    one reservation and leaves the rest for the following declarations. *)
+From Stdlib Require Import List Bool ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Text Asm Plan Layout Emit Regs Fuse EmitInst Amd64Word Amd64Memory
+  Amd64Machine Amd64Step Amd64AllocatedHome Amd64Procedure Amd64LoopGuard Amd64AuditCompiler
+  Amd64File Amd64Compiled Amd64StaticUsesLines Amd64EmitListing Located LocatedAllocation Gimso
+  SelectRep SelectFile SelectDriver SelectLayout SelectInv SelectCopy SelectFragment SelectSpill SelectWindows
+  SelectLocalWindow SelectLocalPrefix SelectLocalInit SelectLocalState SelectLocalSpace SelectLocalGrant
+  SelectLocalZero SelectLocalPublish SelectLocalPrivate SelectLocalRoots SelectLocalSource SelectLocalAdvance.
+From Backend Require SelectRuntime SelectRetained SelectALU SelectLocalApart SelectMap SelectMapKeep.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Lemma lines_local os md x : fam_local x = true ->
+  exists eb k idx id, action x = Instruction O eb k (EPlain idx (PAbi [AInitializeLocal id])) /\
+    locals_ok (fn x) (lowered x) (context x) = true /\ resumes os md x = [] /\ emitted x <> [] /\
+    emitted x = raction_lines (context x) (eb_label eb) (decimal idx) (AInitializeLocal id).
+Proof.
+  unfold fam_local. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v eqn:?; try discriminate end.
+  intro Check. do 4 eexists. split; [reflexivity|]. split; [exact Check|].
+  split; [apply SelectALU.no_resumes|]; unfold emitted;
+    repeat match goal with H : ?v = _ |- context [?v] => rewrite H end;
+    cbn [reinst_lines rpinst_lines flat_map]; rewrite app_nil_r.
+  - cbn [raction_lines]. destruct (nm_find _ _) as [obj|]; [|repeat constructor].
+    assert (Zeros : forall count off, Forall (fun line => uninterrupted (outside_code (output_lines os)) line = true) (zero_words count off))
+      by (induction count; intros; [constructor|constructor; [reflexivity|apply IHcount]]).
+    apply Forall_app. split; [apply Zeros|]. apply Forall_app. split; [apply Zeros|].
+    unfold slot_store,with_slot. destruct (slot _ _); repeat constructor.
+  - split; [|reflexivity]. cbn [raction_lines]. destruct (nm_find _ _); [|discriminate].
+    intro Nil. apply app_eq_nil in Nil as [_ Nil]. apply app_eq_nil in Nil as [_ Nil]. discriminate.
+Qed.
+
+Theorem run_local w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge hs fam_local.
+Proof.
+  intros Built Origins x c l pc u Ok Site Cut Machine Inv.
+  destruct (lines_local os md _ Ok) as (eb & k & idx & id & Act & Check & Empty & Nonempty & Lines).
+  destruct (instruction_window _ _ _ _ _ _ _ _ _ _ _ _ _ _ Built Act Empty Site Inv)
+    as (s & st & locals & cs & b & pre & g & post & extra & rest & m & fuel & -> & -> & Neg & State & B & Aligned & Prefix & Pick & One & Extra & Body & Here & Inside & [End Begin] & Next).
+  destruct (local_source _ _ _ One Pick) as (n & lead & trail & Code & Lead & Trail).
+  set (tail := trail ++ extra). assert (Skip : prepared_insts tail = []) by (unfold prepared_insts,tail in *; now rewrite flat_map_app,Trail,Extra).
+  set (ins := lead ++ LocalAlloc id n :: tail ++ rest).
+  assert (Source : source g ++ extra ++ rest = ins) by (unfold ins,tail; rewrite Code,<- !app_assoc; reflexivity).
+  rewrite Source in State,Body,Inv |- *.
+  destruct (item_facts _ _ (proj1 Site)) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
+  destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program Live].
+  pose proof Program as (Valid & _). apply andb_true_iff in Check as [Once All].
+  destruct (fn_blocks (fn x)) as [|first bs] eqn:Blocks; [discriminate|]. injection B as ->.
+  pose proof (proj1 (entry_only _ _ _ Once Blocks)) as Decl.
+  assert (Later : declarations ins = (id,n)::declarations rest).
+  { unfold ins. rewrite (skip_declarations _ _ Lead). change ((id,n)::declarations (tail ++ rest) = (id,n)::declarations rest).
+    now rewrite (skip_declarations _ _ Skip). }
+  rewrite Body in Decl. unfold declarations in Decl. rewrite flat_map_app in Decl.
+  fold (declarations (flat_map source pre)) (declarations ins) in Decl. rewrite Later in Decl.
+  assert (Member : In (id,n) (local_objects (fn x))) by (rewrite Decl; apply in_or_app; right; now left).
+  assert (Has : local_objects (fn x) <> []) by (intro Bad; now rewrite Bad in Member).
+  pose proof (last_declaration _ _ _ _ _ _ Valid At Decl) as Last.
+  destruct (Live Has) as (Outer & Fn & _ & _ & Reserve & Checks). change (cs = []) in Outer. subst cs.
+  pose proof (continuation _ _ _ _ _ _ _ _ State) as Top. change (s = call_machine c) in Top. subst s.
+  specialize (Checks _ _ Plan Ctx id n Member). cbn [at_inst lc_frame lc_mem lf_fn lf_at lf_locals remaining] in Checks,Reserve,Fn.
+  rewrite Later in Checks,Reserve. cbn [existsb fst] in Checks. rewrite Walk.name_eqb_refl in Checks.
+  destruct Checks as [Layout Pending]. destruct (Reserve ltac:(discriminate)) as (base & Low & Room).
+  assert (Pos : 0 <= n).
+  { unfold layout_ok in Layout. destruct (storage _ _) as [[o r]|]; [|discriminate].
+    rewrite !andb_true_iff,Z.leb_le in Layout. tauto. }
+  pose proof (stride_spec n) as Stride. pose proof (budget_nonnegative (declarations rest)) as Bound.
+  pose proof (proj1 (proj2 (proj2 Room))) as Limit. cbn [budget] in Limit.
+  set (space := SelectRuntime.local_space w) in *.
+  assert (High : base+n <= snd space) by lia. assert (Strict : base < snd space) by lia.
+  destruct (grant w md ge c (fn x) st locals (b_label b) (b_jump b) lead tail rest m fuel u id n base
+    Program Ready Path Replay Lead Skip Pending Pos Room) as (Fresh & Remaining & Run & Reached & Replayed & Transfer).
+  set (curr := at_inst (fn x) st locals [] (b_label b) ins (b_jump b) m fuel).
+  set (next := at_inst (fn x) st (put id (Some base) locals) [] (b_label b) rest (b_jump b) (allocated m (local_req n) base) fuel).
+  set (last := (start os x + length (emitted x))%nat).
+  set (done := fun v => inv w md os a ge c next last v).
+  set (exit := fun (dst : option target) l' v => dst = None /\ l' = next /\ done v).
+  assert (Stop : match emitted x with [] => cuts os md (start os x) | _ => false end = false) by (destruct (emitted x); congruence).
+  rewrite <- Stop. refine (placed_segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge (layout_of md)
+    (cuts os md) (rep os md (inv w md os a ge)) exit last curr _ _ _ curr u (rt_refl _ _ _) Here eq_refl Inside _).
+  { intros dst l' v j _ [-> [-> Done]] Target. cbn [destination] in Target. subst j. split; [exact End|]. split; [now apply Next|exact Done]. }
+  refine (trace_fragment a c (layout_of md) curr ge _ _ u done exit Nonempty _ _).
+  2: { intros v Done. exists next. split; [exact Run|]. unfold exit. now auto. }
+  pose proof (here _ _ _ _ _ _ _ _ State) as Active. destruct Active as (pl & rc & P & R & Image).
+  cbn [at_inst lc_frame lf_fn lf_store] in P,R,Image. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
+  unfold function_placement in Image. rewrite Plan,Ctx in Image.
+  rewrite Lines. refine (initialize_checked a c _ curr (fn x) (lowered x) (context x) _ _ (call_machine c) u space base id n done
+    (bounds_at _ _ _ _ _ _ _ _ State) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (proj1 (body_frame _ _ _ _ _ Image)) Layout Low High Fresh _).
+  intros obj root t v count Storage Payload Shadow final Installed.
+  pose proof (SelectLocalApart.writes_inside _ _ _ _ _ _ _ _ _ _ _ Layout Storage Payload Shadow) as Private.
+  assert (Shape : final = set_bytes (bytes final) (set_reg S64 RAX (at_slot (call_machine c) (ls_aux obj)) u)).
+  { unfold final,published. rewrite (proj1 Shadow),(proj1 Payload). reflexivity. }
+  assert (Map : mapped final = mapped u) by (rewrite Shape; reflexivity).
+  destruct Roots as (K & ro & arrays & Heap & Excluded & Cells & _ & [Pages Scanned] & Lock).
+  assert (Scan : SelectMap.mapped_slots w (call_machine c) (fun d => K d /\ d <> base) (lc_mem next) u).
+  { split; [exact Pages|]. intros p o Chain i Range.
+    eapply SelectMapKeep.classified_more with (K:=K) (m:=m) (v:=u); [intros; now split| |exact (Scanned p o Chain i Range)].
+    intros y ob LiveY Found. destruct (old_region m base n (proj1 (proj2 (proj2 (proj2 Fresh)))) y ob Found) as [New Ne].
+    split; [now split|now exists ob]. }
+  assert (Keep : SelectRetained.retained_on w md c next u (fun d => K d /\ d <> base) ro arrays).
+  { refine (retain_local w md c curr next u K ro arrays base n Ready _ (local_begin space m base n Low Strict Pos High Fresh)
+      eq_refl (proj1 (proj2 (proj2 (proj2 Fresh)))) Heap). now rewrite <- Fn. }
+  assert (Exclude : SelectRetained.excludes_locals (lc_frame next) (fun d => K d /\ d <> base)).
+  { intros y size d InY Eq [InK Different]. cbn [next at_inst lc_frame lf_locals] in Eq. rewrite lookup_put_name in Eq.
+    destruct (name_eqb y id); [congruence|exact (Excluded y size d InY Eq InK)]. }
+  destruct (after_private w md os a c (fn x) (lowered x) (context x) curr st _ _ _ _ _ _ u final _ _ _ _ _ _ _
+    Ready Plan Ctx eq_refl eq_refl State Image Layout Storage Map Private
+    ltac:(intros r; rewrite Shape; destruct r; reflexivity) ltac:(rewrite Shape; reflexivity) ltac:(rewrite Shape; reflexivity)
+    Keep Exclude (Transfer K ro Cells) Origins Valid At Scan Lock) as [Frame Roots].
+  unfold done. constructor; try assumption.
+  - unfold backed. now rewrite Map.
+  - apply running; [|now exists (call_machine c)|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].
+  - eapply advance; eassumption.
+Qed.

@@ -9,7 +9,8 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64File Amd64AuditEffect Amd64AllocatedHome Amd64RawStore Located LocatedAllocation LocatedTyped
   SelectRep SelectFile Gimso SelectFootprint SelectFragment SelectCompare SelectLet SelectReturn
-  SelectAccessStep SelectStoreLine SelectStoreFrame SelectDriver Amd64StaticUsesLines SelectSpill SelectLiteral.
+  SelectAccessStep SelectStoreLine SelectStoreFrame SelectDriver Amd64StaticUsesLines SelectSpill SelectLiteral SelectScalar.
+From Backend Require Amd64IntegerPair.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -43,10 +44,13 @@ Proof.
   intros lo pm l op before x run endpc Width Class Operand Chain Body Frame Area Bytes Map Keep
     Heap Root Use Input Size Pass Skip Path Ghost ProofWord Exact Typed Here Nonempty Inside Apart Exit.
   pose proof (Keep (ghost_body _ _ _ _ _ _ Ghost Body)) as Last.
-  destruct (store_trace a c lo l v rc d w z k pm last s ge K ro arrays u lw cap p raw n al Width Class Operand Last
-    ltac:(intros name src E; subst d; exact (Typed name src (or_introl eq_refl))) Heap Root Map Use Input Size Pass)
-    as (Allowed & val & Eval & Trace).
-  pose proof (raw_store_path ge lo f last locals cs b locs rest j m fuel w z d q base off k v cap val
+  pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
+  destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ z Heap Root Size Pass) as [Access _].
+  assert (Grant : grant c lo l x (operand_size z) Write) by (right; exists p,raw,cap; auto).
+  destruct (store_trace a c lo l v rc d w z k pm last s ge u Width Class Operand Last
+    ltac:(intros name src E; subst d; exact (Typed name src (or_introl eq_refl))) Map Access Grant)
+    as (val & Eval & Trace).
+  pose proof (raw_store_path ge lo f last locals cs b locs rest j m fuel w z d q base off k x cap val
     Skip Width Class Eval ProofWord Exact Allowed) as Done.
   assert (Full : SelectLiveness.local_path ge lo [] l (cursor f last locals cs b rest j (store_bytes m x (operand_size z) val) fuel))
     by (eapply rt_trans; [exact Path|exact Done]).

@@ -55,28 +55,19 @@ Proof.
     destruct r as [[]|]; eexists; eexists; repeat split; intros; reflexivity.
 Qed.
 
-(** The [[flight]] can move the address away from the pointer in the
-    source register. We take permission from that pointer and read
-    the payload at the address the guard actually checked. *)
-Theorem load_line {rt code} (a : addresses rt code) c lo l u rc d t k z r
-    K ro arrays v lw cap p raw n rights al :
+(** A stack address can differ from the IR address. The caller shows
+    that the machine can read the word and that it contains the bits
+    the IR expects. *)
+Theorem load_line {rt code} (a : addresses rt code) c lo l u rc d t k z r bits :
   scalar_load t k = Some z -> nm_find d (rc_reg rc) = r ->
-  let x := get_reg S64 RAX u in let lf := lc_frame l in
-  heap_on K (lc_mem l) ro arrays v -> lower_on K (lc_mem l) ro v lw cap ->
-  mapped u = mapped v -> bytes u = bytes v -> In p (next_uses (lf_at lf)) ->
-  lookup p (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr raw cap)) ->
-  operand_size z <= n -> access_res (lc_mem l) x cap n rights al = Some ok ->
-  let val := loaded_integer t k (load_bytes (lc_mem l) x (operand_size z)) in
+  let x := get_reg S64 RAX u in
+  grant c lo l x (operand_size z) Read -> accessible z x u = true -> read_at z (bytes u) x = bits ->
+  let val := loaded_integer t k bits in
   wrap (integer_size k) val = val /\ exists line, rraw_load rc t k d = line :: write_back rc d r /\
     instruction_only line /\ permitted FileCall.owned a lo c l u line /\
     forall h pc, file_step a h pc line u = Some (Go (S pc),set_reg S64 (target_reg r) val u).
 Proof.
-  intros Width Home x lf Heap Root Map Bytes Use Value Size Pass val.
-  destruct (payload_read _ _ _ _ _ _ _ _ _ _ _ z _ _ _ _ Heap Root Use Value Size Pass)
-    as (Through & Access & Data).
-  unfold accessible in Access. rewrite <- Map in Access. rewrite <- Bytes in Data.
-  fold (accessible z x u) in Access.
-  unfold val,operand_size. rewrite <- Data.
+  intros Width Home x Through Access Data val. unfold val. rewrite <- Data.
   destruct (register_result t k z _ (target_reg r) u Width (read_at_range z (bytes u) x)) as [Range Write].
   destruct (load_decode _ _ _ _ _ _ Width Home) as (line & op & Lines & Decode & Call & Extra & Ret & Form & Inst & Run).
   specialize (Run u). assert (Addr : effective_address (mkAddress RAX 0) u = x).
@@ -85,7 +76,7 @@ Proof.
   split; [exact Lines|]. split; [exact Inst|]. split.
   - exists (Basic (Ordinary op)). split; [unfold file_decode; now rewrite Call,Extra,Form,Decode|].
     intros addr len need A. rewrite file_attempted_basic,Touch in A. injection A as <- <- <-.
-    right. right. split; [apply Call|now split].
+    destruct Through as [Own|Through]; [left; apply Own|]. right. right. split; [apply Call|now split].
   - intros h pc. unfold file_step. rewrite Call,Extra,Ret,Form,(audit_decode_sound _ _ _ _ _ Decode).
     cbn [audit_step]. rewrite Step,Access,Write. reflexivity.
 Qed.

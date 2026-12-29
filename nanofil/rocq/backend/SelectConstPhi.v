@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Machin
   Amd64StaticUsesLines Amd64Compiled Amd64File Located LocatedAllocation LocatedTyped LocatedCuts LocatedNeed
   Gimso SelectRep SelectFile SelectLayout SelectFragment SelectCopy SelectMoves SelectJump SelectDriver SelectInv
   SelectWindows SelectLiveness.
-From Backend Require SelectPhi SelectFused SelectPair SelectPhiMoves SelectEdgeState SelectPollPath SelectMoveExamples.
+From Backend Require SelectPhi SelectFused SelectPair SelectPhiMoves SelectEdgeState SelectPollPath SelectMoveExamples SelectLocalJump.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -66,7 +66,7 @@ Proof.
     as (s0 & st & locals & cs & xs & m & fuel & b & gs & -> & -> & Neg & Locals & CurrentFrame & Empty & E & Aligned & Here).
   destruct (SelectPhi.target_site os md Unique x dst target X Listed Found)
     as (j & locs & rest & Label & [Boundary StartItem] & Insts & Skip & Next).
-  pose proof Inv as [Ready Outside Origin Path Replay Map _ Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map _ Roots Program LocalState].
   set (curr := at_inst (fn x) st locals cs (eb_label eb) xs (JGoto (To dst)) m fuel).
   pose proof (goto_local (fn x) st locals cs (eb_label eb) xs (To dst) m fuel Empty) as Goto.
   pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Goto) as AtReplay.
@@ -76,7 +76,7 @@ Proof.
   refine (SelectPhi.edge_prefix os md Unique a ge hs Built x n eb b gs dst j c curr u _ _
     X Listed Act Jump E Aligned Here No Nonempty
     (SelectPair.run_trace a hs ge lo (cuts os md) _ c curr (start os x) u _ _ Run) Label _).
-  intros v Done. destruct (End v Done) as (last & Mapped & Frame & Live & Step).
+  intros v Done. destruct (End v Done) as (last & Mapped & Frame & Live & Words & Step).
   set (first := at_inst (fn x) last locals cs dst (b_insts target) (b_jump target) m (fuel-1)).
   set (out := at_inst (fn x) last locals cs dst rest (b_jump target) m (fuel-1)).
   pose proof (Step last (loses_same _ _)) as One.
@@ -86,7 +86,7 @@ Proof.
   { destruct Path as (z & init & start & N & S & Steps). exists z,init,start. split; [exact N|]. split; [exact S|].
     eapply append_core; eassumption. }
   assert (Strip : local_path ge lo [] first out) by (unfold first;rewrite Insts;now apply local_locations).
-  destruct Live as (K & ro & arrays & Kept & [Active _] & Parents & Words & Free).
+  destruct Live as (K & ro & arrays & Kept & Exclude & [Active _] & Parents & Scanned & Free).
   destruct (SelectPollPath.follow w md ge c first out K m ro v Valid Plain Reads Env Ready Reached Strip Active)
     as (Steps & Final & Last).
   exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply leaf. split; [now apply Next|].
@@ -94,10 +94,15 @@ Proof.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready AtReplay One eq_refl) Strip).
   - apply running; [|exists s0;destruct Frame;now constructor|exact StartItem].
     split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
-  - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|exact (conj Parents (conj Words Free))].
+  - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [exact Exclude|]. split; [|exact (conj Parents (conj Scanned Free))].
     apply SelectRetained.at_cut; [|exact Last]. intros pm i j' Win.
     pose proof (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip _ _ _ Win) as Check.
     rewrite (proj1 (proj2 (SelectForwardWindow.incoming_facts _ _ _ _ _ Check)) _ Found) in Ps. discriminate.
+  - eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |exact Words].
+    intro Once. pose proof (SelectLocalJump.target_of _ _ _ _ _ _ _ _ _ _ _ _ _ (To dst) Program Ready Path (or_introl eq_refl) Once target Found) as NoneLeft.
+    rewrite Insts,(skip_declarations _ _ Skip) in NoneLeft.
+    change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations xs).
+    rewrite NoneLeft,(SelectLocalJump.prepared xs),Empty. reflexivity.
 Qed.
 End Edge.
 

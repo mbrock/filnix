@@ -54,7 +54,7 @@ Theorem free_exit w md os {rt} (a : addresses rt (output_lines os)) ge c l site 
     pl rc ls K ro arrays pc :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let links := frame_link rc parent :: ls in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay E_safe md ge c l ->
-  frame_ready l -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
+  frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 = get_reg S64 RBP entry - depth rc ->
@@ -66,7 +66,7 @@ Theorem free_exit w md os {rt} (a : addresses rt (output_lines os)) ge c l site 
   returns w c K (lc_mem l) ro arrays u p v ->
   saved_words entry v /\ back_at w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site (unwind entry v).
 Proof.
-  intros base f links Program Ready Reach Replay Control At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
+  intros base f links Program Ready Reach Replay Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
     TLS Head Chain Linked Back All Heap [Pages Words] Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).
   pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
   pose proof Loan as (_ & Private & _ & _ & Meta & Storage & Bound & _).
@@ -121,7 +121,7 @@ Proof.
   destruct (retained_after w md c l next K ro arrays u v p Ready Heap Prefix Free Loan Held Hist Kept) as [After Unlocked].
   destruct (bounds_after _ _ _ _ _ _ _ _ _ Home Image Free (proj1 Replay) (proj1 (proj2 Replay))) as [Fit Empty].
   refine (resume_free w md os a ge c l site src p m t entry parent pl rc ls K ro arrays pc Program Ready Reach Replay Control
-    At Void Site Free Fit Empty Plan Ctx Framed Restored Mapped Older Size _
+    Objects At Void Site Free Fit Empty Plan Ctx Framed Restored Mapped Older Size _
     (retained_change _ _ _ _ _ t _ _ _ Ready After eq_refl ltac:(intros; now split)) Slots (eq_trans Unlocked Lock) Clear).
   intros x cap Slot. destruct (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot) as [X Root].
   change (home_lower w K m ro t (word_at v x) cap). replace (word_at v x) with (word_at u x).

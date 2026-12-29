@@ -20,7 +20,7 @@ Theorem free_call_run w md os {rt} (a : addresses rt (output_lines os)) ge c l s
   let base := call_machine c in let lo := layout_of md in let f := lf_fn (lc_frame l) in
   let links := frame_link rc parent :: ls in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
-  frame_ready l -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
+  frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   SelectRuntime.honest w rt -> accessible S64 (get_reg S64 RSI u) u = true ->
   SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> line_at a addr = None -> external_at a addr = Some implementation ->
   label_pc (output_lines os) out = Some exit -> (resume < List.length (output_lines os))%nat -> caller_pc entry = address_of a resume ->
@@ -38,7 +38,7 @@ Theorem free_call_run w md os {rt} (a : addresses rt (output_lines os)) ge c l s
   fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo
     (after_import w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 resume l site out exit pc) [fast_line] pc l u.
 Proof.
-  intros base lo f links Program Ready Reach Replay Control At Void Site Honest Access Word Local External Label Bound Addr
+  intros base lo f links Program Ready Reach Replay Control Objects At Void Site Honest Access Word Local External Label Bound Addr
     Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library.
   pose proof Offer as (Range & _ & _ & _ & _ & Row & _). fold base in Range.
   pose proof (proj1 (SelectRuntime.linked_functions _ _ Honest _ _ Row)) as Symbol.
@@ -64,7 +64,7 @@ Proof.
        destruct (stopped _ _ _ _ Allowed) as [->|(reason & Trap & Match)]; [now left|].
        right. exists l,reason. split; [apply rt_refl|]. split; [exact (refused _ _ _ _ _ _ _ Site Trap)|exact Match]. }
   destruct (free_exit w md os a ge c l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready Reach Replay
-    Control At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library)
+    Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library)
     as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].

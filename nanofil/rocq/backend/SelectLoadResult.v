@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64File Amd64AuditEffect Amd64AllocatedHome Amd64RawLoad Located LocatedAllocation
   SelectRep SelectFile Gimso SelectFootprint SelectFragment SelectCompare SelectLet
-  SelectAccessStep SelectLoadLine SelectDriver Amd64StaticUsesLines SelectMoves SelectSpill.
+  SelectAccessStep SelectLoadLine SelectDriver Amd64StaticUsesLines SelectMoves SelectSpill SelectScalar.
 From Backend Require Amd64IntegerPair.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -44,21 +44,34 @@ Proof.
     rewrite Exact; unfold Ops.int_load_res; cbn in Pass; rewrite Pass; reflexivity.
 Qed.
 
+Definition readable c lo l u v x z := let p := get_reg S64 RAX v in
+  grant c lo l p (operand_size z) Read /\ accessible z p u = true /\
+  read_at z (bytes u) p = load_bytes (lc_mem l) x (operand_size z).
+
+Lemma heap_read c lo l u v z K ro arrays lw cap p raw n r al :
+  let fr := lc_frame l in let m := lc_mem l in let x := get_reg S64 RAX v in
+  heap_on K m ro arrays u -> lower_on K m ro u lw cap -> In p (next_uses (lf_at fr)) ->
+  lookup p (view (lo_place lo (lf_fn fr)) (lf_store fr)) = Some (WPtr (mkPtr raw cap)) ->
+  operand_size z <= n -> access_res m x cap n r al = Some ok -> readable c lo l u v x z.
+Proof.
+  intros fr m x Heap Root Use Input Size Pass.
+  destruct (payload_read _ _ _ _ _ _ _ _ _ _ _ z _ _ _ _ Heap Root Use Input Size Pass) as [Through Data].
+  split; [now right|exact Data].
+Qed.
+
 Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
-    locs rest j m fuel u v K ro arrays lw cap p raw n rights al q base off d t k z pc :
+    locs rest j m fuel u v x cap n rights al q base off d t k z pc :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let op := Let d k (RawLoad t off) [Tmp q] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
-  let x := get_reg S64 RAX v in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   scalar_load t k = Some z -> integer_destination pm rc c entry m u d ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   active md entry l u -> bytes v = bytes u -> mapped v = mapped u ->
   (forall s, body pm rc s last u -> body pm rc s last v) ->
-  heap_on K m ro arrays u -> lower_on K m ro u lw cap -> In p (next_uses (lf_at (lc_frame l))) ->
-  lookup p (view pm st) = Some (WPtr (mkPtr raw cap)) -> operand_size z <= n ->
+  readable c lo l u v x z -> operand_size z <= n ->
   access_res m x cap n rights al = Some ok -> prepared_insts locs = [] ->
   lreachable ge lo l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr base cap)) ->
   raw_address base off = x ->
@@ -68,10 +81,11 @@ Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses
     active md entry next w -> private_effect entry l u next w -> private_step ge lo entry before u next w ->
     run (cut finish) next finish w) -> run false l pc v.
 Proof.
-  intros lo pm l op before x run Plan Ctx Width Dest Member Unique Rep Bytes Map Keep
-    Heap Root Use Input Size Pass Skip Path Ghost ProofWord Exact finish Here Open Exit.
-  destruct (load_line a c lo l v rc d t k z _ K ro arrays u lw cap p raw n rights al
-    Width eq_refl Heap Root Map Bytes Use Input Size Pass) as (Range & line & Lines & Inst & Permit & Step).
+  intros lo pm l op before run Plan Ctx Width Dest Member Unique Rep Bytes Map Keep
+    (Grant & Access & Data) Size Pass Skip Path Ghost ProofWord Exact finish Here Open Exit.
+  unfold accessible in Access. rewrite <- Map in Access. rewrite <- Bytes in Data.
+  destruct (load_line a c lo l v rc d t k z _ (load_bytes m x (operand_size z))
+    Width eq_refl Grant Access Data) as (Range & line & Lines & Inst & Permit & Step). clear Access.
   unfold finish in *. rewrite Lines in Here,Open,Exit. destruct (placed_tail _ _ _ _ Here) as [At Tail].
   destruct line as [| |opname suffix args|]; try contradiction.
   eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step.

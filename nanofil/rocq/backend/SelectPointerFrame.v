@@ -60,7 +60,7 @@ Proof.
         cbn [cursor lc_frame lf_fn] in P1,C1. rewrite Plan in P1. injection P1 as <-. rewrite Ctx in C1. injection C1 as <-.
         refine (local_map w md os a c entry next u v u pl rc more Ready Origins Valid Fn Plan Ctx After
           (body_frame _ _ _ _ _ Body1) eq_refl Local Map (metadata_at _ _ _ _ _ _ _ _ Heap) Meta _ _).
-        -- intros e Al Away Old. destruct Update as (Word & _ & Same & _).
+        -- intros e _ Al Away Old. destruct Update as (Word & _ & Same & _).
            eapply classified_more with (K:=more) (m:=m); [exact Meta| |].
            ++ intros x obj Keep At. split; [exact Keep|now exists obj].
            ++ destruct (Z.eq_dec e off) as [->|Ne].

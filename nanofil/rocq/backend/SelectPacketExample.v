@@ -55,8 +55,28 @@ Definition with_array bytes := firstn 1 wide ++ [
 
 Definition deep := with_array 32768.
 
+(** Only the outer call reserves addresses for locals. We test the
+    stack limit separately because the selector rejects both nested
+    calls before it checks how much space the array needs. *)
+Definition packet_fits md := existsb (fun x => match action x with
+  | Instruction _ _ _ op => match decode_scalar op with
+    | Some (_,_,name,_,args) => match find_direct name md with
+      | Some (Semantics.Defined g) =>
+        let sy := Abi.module_symbols md in
+        match Abi.lower_function sy g with
+        | Some pl => match Amd64StaticUsesLines.allocated_context sy g pl with
+          | Some rc => packet_target md (private_callee (context x) name) g pl rc (Abi.fast_args args)
+          | None => false end
+        | None => false end
+      | _ => false end
+    | None => false end
+  | _ => false end) (items md).
+
+Example reserve : packet_fits (with_array 8) = true /\ packet_fits deep = false.
+Proof. vm_compute. now split. Qed.
+
 Example refused : validated deep /\ (exists os, force_pieces (module_code_allocated deep) = Some os) /\
-  widths (with_array 8) = [(6%nat,true)] /\ widths deep = [(6%nat,false)].
+  widths (with_array 8) = [(6%nat,false)] /\ widths deep = [(6%nat,false)].
 Proof.
   split; [vm_compute; reflexivity|]. split; [|vm_compute; now split].
   assert (Built : match force_pieces (module_code_allocated deep) with Some _ => true | None => false end = true)

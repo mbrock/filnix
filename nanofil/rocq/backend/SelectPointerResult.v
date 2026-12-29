@@ -32,7 +32,7 @@ Theorem pointer_result_segment {functions : FileCall.table} md {rt code} (a : ad
   placed_at code pc (rflight_store rc d) -> cut (S pc) = false ->
   (forall out v, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] l next -> active md entry next v -> mapped v = mapped u ->
-    local_bytes entry u v -> lower_update rc entry u v st out off lw (aux_at m x) ->
+    local_bytes entry u v -> lower_update rc entry u v st out off lw (aux_at m x) -> untouched_words pm entry u v ->
     run (cut (S (S pc))) next (S (S pc)) v) -> run false l pc t.
 Proof.
   intros lo pm l op before lw addr run Plan Ctx Home Wide Slot Member Unique Sep Lower Bounds Good
@@ -55,14 +55,15 @@ Proof.
     - exact Address.
     - now rewrite <- Lower in Root.
     - fold lo pm. unfold read_temp. rewrite Lower,Cell,Root,Word,Value by assumption. reflexivity. }
-  refine (save_pair a hs ge lo cut rep c l pc t pm rc entry last mid out d off _ Out Wide Slot Bounds Still Current
+  refine (save_pair a hs ge lo cut rep c l pc t pm rc entry last mid out d off _ Member Lower Out Wide Slot Bounds Still Current
     Address Word Root Cell Here Open _).
-  intros v Final M Local (Written & Cap & Away & Same). exists next. split; [exact (local_run _ _ _ _ _ Reach)|].
-  apply Exit; [exact Reach|exists pl,rc; auto|congruence| |].
+  intros v Final M Local (Written & Cap & Away & Same) Words. exists next. split; [exact (local_run _ _ _ _ _ Reach)|].
+  apply Exit; [exact Reach|exists pl,rc; auto|congruence| | |].
   - intros p Outside. rewrite <- Bytes. apply Local. unfold top_link in *. now rewrite Bytes.
   - split; [exact Written|]. split; [exact Cap|]. split.
     { intros e Ne Al Free. specialize (Away e Ne Al Free). unfold contents in *. now rewrite Bytes in Away. }
     intros e k Ne Al Read.
     destruct (Same e k Ne Al Read) as [Old Eq]. rewrite (proj2 (proj2 Ghost)) in Old.
     split; [exact Old|]. unfold contents in *. now rewrite Bytes in Eq.
+  - unfold untouched_words,contents in Words. now rewrite Bytes in Words.
 Qed.

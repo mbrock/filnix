@@ -30,7 +30,8 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c s st loc
   pointer_position base obj addr -> arrays base <> 0 -> ro base = false ->
   access_res m addr (Obj base) 8 Write 8 = Some ok ->
   SelectRuntime.home_lower w K m ro u lw tag -> 0 <= value < 2^64 -> body_demands w md next u K ro ->
-  active_frame w md os a c s next t /\ resident w md c next t.
+  excludes_locals (lc_frame cur) K -> active_frame w md os a c s next t /\ resident w md c next t /\
+  SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) s u t.
 Proof.
   intros f pm rc cur next pos t Ready Plan Ctx Framed Active Body Ghost H Parents Scanned Shape Free Same Kept Found Alive Pos NZ RW Pass Source Range Live.
   destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].

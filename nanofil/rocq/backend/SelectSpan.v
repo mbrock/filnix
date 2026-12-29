@@ -44,7 +44,7 @@ Lemma span_operand w md c l u pm rc entry st p src off rt :
   exists cap K ro arrays, retained_on w md c l u K ro arrays /\ lower_on K (lc_mem l) ro u lw cap /\
     linked_lower rt ro lw cap /\ lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)).
 Proof.
-  intros Honest -> Point Use (K & ro & arrays & H & [Roots _] & _) <- Member Home Lower Body Read lw.
+  intros Honest -> Point Use (K & ro & arrays & H & _ & [Roots _] & _) <- Member Home Lower Body Read lw.
   destruct (read_pointer _ _ _ _ _ _ _ _ Member Home Lower Body Read) as (cap & Input & Cell & Bits).
   unfold layout_of in Member. rewrite LocatedNeed.allocated_inventory in Member.
   apply (proj1 (in_body w md c l u K ro Point)) in Roots.
@@ -76,7 +76,7 @@ Proof.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & State & Plan & Ctx & Member & Unique & Home & _ & Pos & Interior & Exit).
   destruct Site as (X & _ & Listing & _). pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
-  destruct Inv as [Ready Outside Origin Path Replay Map _ Roots Program].
+  destruct Inv as [Ready Outside Origin Path Replay Map _ Roots Program Local].
   set (f := fn x) in *. set (rc := context x) in *. set (b := eb_label eb) in *.
   set (i := Let d W (SpanTest low high) [Tmp p]) in *.
   set (cur := cursor f st locals cs b (i::locs ++ rest) j m fuel) in *.
@@ -114,7 +114,7 @@ Proof.
     unfold pm in *. cbn -[lookup view lo_place op_res] in Input |- *. rewrite Input. cbn -[op_res]. now rewrite Result. }
   destruct (write_result md entry ge f (lowered x) rc st locals cs b locs rest j m fuel d W (SpanTest low high) [Tmp p] u v dst bit
     Skip Plan Ctx (or_introl eq_refl) Member Unique Place Saved Rep (proj1 Same) (proj1 (proj2 Same))
-    (fun s => preserve_body _ _ s _ _ _ Same) Small Eval) as (next & Reach & [Next Active] & Effect & results & Steps & Flow).
+    (fun s => preserve_body _ _ s _ _ _ Same) Small Eval) as (next & Reach & [Next Active] & Effect & results & Steps & Preserved & Flow).
   exists next. split; [exact Reach|]. destruct (Exit None next _ Reach Next eq_refl) as [[Cut' Begin] [Site' Frame]].
   rewrite Cut'. apply leaf. split; [exact Site'|]. constructor; try assumption.
   - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
@@ -122,12 +122,13 @@ Proof.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
   - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption|exact Begin].
-  - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact Path| |].
+  - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|exact (proj1 Preserved)|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact Path| |].
     { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 [Live0 _]. rewrite BP0 in Live0.
       eapply SelectMapFlow.flow_row; eassumption. }
     intros K' ro' Meta Old. destruct Program as (_ & _ & _ & Env).
     eapply local_demands; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Flow|
       exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].
+  - eapply keep_locals; [exact State|exact Local|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Preserved].
 Qed.
 
 Import IRNotation.

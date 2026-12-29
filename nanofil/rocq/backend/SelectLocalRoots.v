@@ -1,0 +1,152 @@
+(** The collector must never mistake a stack address for a heap object.
+    We remove the new local's address from the set of objects to keep
+    alive. No existing [[root]] needs that address. *)
+From Stdlib Require Import List Bool ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Checks Amd64NativeHeap SelectLocalFrame SelectLocalSpace
+  Amd64Aux Amd64Published Located Gimso SelectHeap SelectRep SelectFootprint SelectRuntime SelectRetained SelectStoreHeap.
+Local Open Scope Z_scope.
+
+Section Local.
+Context (m : mem) (base n : Z) (Free : object_region base (m_regions m) = None) (K : Z -> Prop).
+Let t := allocated m (local_req n) base.
+Let kept := fun b => K b /\ b <> base.
+
+Lemma old_region b obj : object_region b (m_regions m) = Some obj ->
+  object_region b (m_regions t) = Some obj /\ b <> base.
+Proof. intro At. simpl. destruct (Z.eqb_spec base b); split; congruence. Qed.
+
+Lemma known b obj : kept b -> object_region b (m_regions t) = Some obj ->
+  object_region b (m_regions m) = Some obj.
+Proof. intros [_ Ne]. simpl. destruct (Z.eqb_spec base b); congruence. Qed.
+
+Lemma old_root ro lw cap : native_root m ro lw cap -> (cap = CNone \/ K lw) ->
+  native_root t ro lw cap /\ (cap = CNone \/ kept lw).
+Proof.
+  intros [|b obj At] Keep; [split; [constructor|auto]|].
+  destruct (old_region _ _ At) as [New Ne]. split; [econstructor; eassumption|unfold kept; tauto].
+Qed.
+
+Lemma old_lower ro v lw cap : lower_on K m ro v lw cap -> lower_on kept t ro v lw cap.
+Proof.
+  intros [[[Root Keep]|(b & obj & At & Rest)]|Fn]; [left; left; now apply old_root| |now right].
+  left. right. exists b,obj. split; [now apply old_region|exact Rest].
+Qed.
+
+Lemma old_home w ro v lw cap : home_lower w K m ro v lw cap -> home_lower w kept t ro v lw cap.
+Proof.
+  intros [[[Root Keep]|(b & obj & At & Rest)]|Fn]; [left; left; now apply old_root| |now right].
+  left. right. exists b,obj. split; [now apply old_region|exact Rest].
+Qed.
+
+Lemma old_heap ro arrays v : heap_on K m ro arrays v -> heap_on kept t ro arrays v.
+Proof.
+  intros [Header Separate Data Map Array Space Shadow]. constructor.
+  2: { intros b obj d other B D At There. exact (Separate _ _ _ _ (proj1 B) (proj1 D)
+         (known _ _ B At) (known _ _ D There)). }
+  all: intros b obj B At; apply (known _ _ B) in At; destruct B as [B _].
+  - now apply Header.
+  - exact (Data _ _ B At).
+  - exact (Map _ _ B At).
+  - exact (Array _ _ B At).
+  - intros x InA d other D There. exact (Space _ _ B At x InA _ _ (proj1 D) (known _ _ D There)).
+  - intros a Pos. specialize (Shadow _ _ B At a Pos). unfold shadow_on in *.
+    destruct (arrays b =? 0); [exact Shadow|]. destruct Shadow as (Low & High & Acc & Even & Root).
+    split; [exact Low|]. split; [exact High|]. split; [exact Acc|]. split; [exact Even|now apply old_lower].
+Qed.
+
+Lemma old_cache w ro v : cache_state w K m ro v -> cache_state w kept t ro v.
+Proof.
+  intros Cache id g flag Lookup. destruct (Cache _ _ _ Lookup) as (A & B & Published).
+  split; [exact A|]. split; [exact B|]. intros P Q.
+  destruct (Published P Q) as (Addr & Lower & Keep & Flag & obj & At & Rest).
+  destruct (old_region _ _ At). split; [exact Addr|]. split; [exact Lower|].
+  split; [now split|]. split; [exact Flag|]. now exists obj.
+Qed.
+
+Lemma old_protected w s arrays v : protected_apart w s K m arrays v -> protected_apart w s kept t arrays v.
+Proof.
+  intros Apart x Word b obj B At. refine (Apart x _ b obj (proj1 B) (known _ _ B At)).
+  destruct Word as [R|M|F|id g flag Data Range|g Pending Range|u d r a lw Change D Found Pos NZ Read Out Range];
+    [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|]; eauto.
+  eapply protect_shadow with (u:=u) (b:=d) (obj:=r) (a:=a) (lw:=lw); try eassumption.
+  - exact (proj1 D).
+  - exact (known _ _ D Found).
+  - intros [Keep [other Old]]. destruct (old_region _ _ Old) as [New Ne]. apply Out. split; [now split|now exists other].
+Qed.
+
+Lemma old_ref arrays v lw cap : shadow_ref kept t arrays v lw cap -> shadow_ref K m arrays v lw cap.
+Proof.
+  intros (b & obj & a & B & At & Rest). exists b,obj,a. split; [exact (proj1 B)|].
+  split; [exact (known _ _ B At)|exact Rest].
+Qed.
+
+Lemma old_shadows w s arrays v : shadow_rules w s K m arrays v -> shadow_rules w s kept t arrays v.
+Proof.
+  intros [Object Fn]. split; [|intros; apply Fn; now apply old_ref].
+  intros lw b flag Ref. destruct (Object lw b flag (old_ref _ _ _ _ Ref)) as [Singleton Same].
+  split; [exact Singleton|]. intro Eq. destruct (Same Eq) as (Access & Apart & Others).
+  split; [exact Access|]. split.
+  - intros x Range Word. apply (Apart x Range). destruct Word;
+      [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
+  - intros d cap Other. apply (Others d cap). now apply old_ref.
+Qed.
+End Local.
+
+(** The caller may have asked the collector to keep some pointers alive.
+    They still point to the same objects after the function allocates
+    a local. *)
+Lemma retain_local w md c l next v K ro arrays base n :
+  ready w md c -> local_objects (call_function c) <> nil ->
+  SelectLocalSpace.local_change (local_space w) (lc_mem l) (lc_mem next) ->
+  lc_mem next = allocated (lc_mem l) (local_req n) base ->
+  object_region base (m_regions (lc_mem l)) = None ->
+  retained_on w md c l v K ro arrays ->
+  retained_on w md c next v (fun b => K b /\ b <> base) ro arrays.
+Proof.
+  intros Ready Locals Change Eq Free [History Lock Cache Heap Data Apart Shadows Meta Outside].
+  constructor; try assumption.
+  - exact (local_stable _ _ _ Ready Locals v _ _ History Change).
+  - rewrite Eq. intros t Map Private. eapply old_heap; [exact Free|now apply Heap].
+  - rewrite Eq. now apply old_cache.
+  - rewrite Eq. now apply old_protected.
+  - rewrite Eq. now apply old_shadows.
+  - destruct Outside as [Bytes Slots Sep Links]. rewrite Eq. constructor; try assumption.
+    + intros p cap At. apply old_home; [exact Free|now apply Slots].
+    + intros x X b obj B Found. exact (Sep x X b obj (proj1 B) (known _ _ n K b obj B Found)).
+Qed.
+
+(** A scalar write changes the payload in the IR but touches only
+    private bytes on the machine. The local's base cannot belong to
+    the set of objects that the collector must retain. *)
+Lemma retain_write w md c l next v K ro arrays base n off width val :
+  let m := lc_mem l in let space := local_space w in
+  ready w md c -> local_objects (call_function c) <> nil ->
+  fst space <= base -> base+n <= snd space ->
+  object_region base (m_regions m) = Some (mkRegion base (base+n) Stack Live) ->
+  (forall i, 0 <= i < n -> exclusive m base (base+i)) -> ~ K base ->
+  0 <= off -> off+width <= n -> lc_mem next = store_bytes m (base+off) width val ->
+  retained_on w md c l v K ro arrays -> retained_on w md c next v K ro arrays.
+Proof.
+  intros m space Ready Locals Low High At Own Out Start End Eq [History Lock Cache Heap Data Apart Shadows Meta Outside].
+  constructor; try assumption; rewrite Eq.
+  - apply (local_stable _ _ _ Ready Locals v _ _ History).
+    eapply local_write; [exact Low|exact High|exact At|reflexivity|].
+    intros x Away. split; [|reflexivity]. cbn [store_bytes m_bytes].
+    destruct (_ && _) eqn:E; [rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E; lia|reflexivity].
+  - intros t Map Private. destruct (Heap t Map Private) as [Header Separate Bytes Mapped Array Space Shadow].
+    constructor; try assumption.
+    + intros b obj B Found x Inside. cbn [store_bytes m_bytes]. destruct (_ && _) eqn:E; [|now apply Bytes with b obj].
+      rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E.
+      destruct (Own (x-base) ltac:(lia)) as [_ Only]. exfalso. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B.
+    + intros b obj B Found x Inside. specialize (Shadow _ _ B Found x Inside).
+      unfold shadow_on in *. destruct (arrays b =? 0); [exact Shadow|].
+      destruct Shadow as (Lo & Hi & Acc & Even & Root).
+      split; [exact Lo|]. split; [exact Hi|]. split; [exact Acc|]. split; [exact Even|].
+      eapply (lower_same _ m _ t); [reflexivity|reflexivity|intros; reflexivity|exact Root].
+  - exact Data.
+  - eapply protected_transport; [exact Apart|reflexivity|reflexivity|intros; reflexivity].
+  - eapply shadow_transport; [exact Shadows|auto|reflexivity|reflexivity|reflexivity|reflexivity|intros; reflexivity].
+  - destruct Outside as [Bytes Slots Sep Links]. constructor; try assumption.
+    intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; now split].
+Qed.

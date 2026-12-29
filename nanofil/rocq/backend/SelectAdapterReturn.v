@@ -48,7 +48,7 @@ Theorem nested_adapter c s pc u f st b j prefix lf pd cs m fuel rc links q K ro 
 Proof.
   intros l ret lines Unique Program Local Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
     (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
-      Framed & NZ & Back & Normal & Empty & Point & Old) Input Nonempty Here Interior.
+      Framed & NZ & Back & Normal & Empty & Objects & Point & Old) Input Nonempty Here Interior.
   subst pd s. set (s := call_machine inner) in *.
   pose proof Window as Wnd. unfold adapter_window in Wnd. destruct (Abi.generic_result _) as [need cells] in Wnd.
   destruct Wnd as (res & done & retok & exc & finish & last & _ & _ & _ & Bound & Address & _).
@@ -68,7 +68,7 @@ Proof.
     run c (cut resume) ret resume v).
   { intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m fuel f st b j d links ls K ro arrays resume v x cap lw
       Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
-      Home Window Link Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
+      Objects Home Window Link Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
     destruct Roots; constructor; assumption. }
   assert (Null : SelectRuntime.home_lower w K m ro u 0 CNone) by (apply null_home; reflexivity).
   assert (Run : fragment (FileCall.result (SelectRuntime.function_lower w)) a inner ge lo

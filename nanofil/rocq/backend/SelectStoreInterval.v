@@ -33,6 +33,7 @@ Theorem store_interval {functions : FileCall.table} {rt os} (a : addresses rt (o
   store_site a w md c f pl rc base m -> active_frame w md os a c s l u -> backed c u ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u -> lock_state w (bytes u) (tls (call_machine c)) = released ->
+  excludes_locals (lc_frame l) K ->
   (forall J, demands w md J m ro u (lc_frame l) (get_reg S64 RBP u) [] -> J base) -> get_reg S64 RCX u = base ->
   slot (rc_cx rc) KAux = Some aux -> slot_ok rc s u aux ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot aux)) -> lower_form rc s u v ->
@@ -43,10 +44,13 @@ Theorem store_interval {functions : FileCall.table} {rt os} (a : addresses rt (o
     active_frame w md os a c s (at_inst f (after_poll st t) locals cs b ins j m fuel) t -> backed c t ->
     retained_on w md c l t K' ro arr -> demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c l t K' ro -> mapped_slots w (call_machine c) K' m t -> lock_state w (bytes t) (tls (call_machine c)) = released ->
+    excludes_locals (lc_frame l) K' ->
     K' base -> arr base <> 0 -> contents s t aux = arr base -> same_slots pm s u t ->
+    (forall d, slot_ok rc s u d -> slot (rc_cx rc) KAux <> Some d ->
+      slot_ok rc s t d /\ contents s t d = contents s u d) ->
     run (cut (pc+19)%nat) l (pc+19)%nat t) -> run false l pc u.
 Proof.
-  intros code cut l pm run Site State Back Heap Live Wait Scanned Free Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
+  intros code cut l pm run Site State Back Heap Live Wait Scanned Free Excluded Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
   pose proof (site_ready _ _ _ _ _ _ _ _ _ Site) as Ready.
   pose proof (site_plan _ _ _ _ _ _ _ _ _ Site) as Plan. pose proof (site_context _ _ _ _ _ _ _ _ _ Site) as Ctx.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
@@ -81,10 +85,13 @@ Proof.
   eapply lower_barrier; [exact Site|exact Saved|exact Lower|exact Labels|exact Next|exact Barrier|intros; apply Inside; lia|].
   replace (pc+10+9)%nat with (pc+19)%nat by lia. intros t K' Finish Final Kept.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Final Plan Ctx) as End.
-  destruct Final as [Active M Ret Roots Older Rows Released Base].
-  apply (Done t K' arr Finish Active M Ret); [now rewrite (proj1 (body_frame _ _ _ _ _ End))|exact Older|exact Rows|exact Released|
-    exact (Base K' Roots)|exact NZ| |].
+  destruct Final as [Active M Ret Roots Older Rows Released Base Private].
+  apply (Done t K' arr Finish Active M Ret); [now rewrite (proj1 (body_frame _ _ _ _ _ End))|exact Older|exact Rows|exact Released|exact Private|
+    exact (Base K' Roots)|exact NZ| | |].
   - rewrite (Kept aux (slot_range _ _ _ _ Ok)). exact (eq_trans Value D).
   - intros n k d Member Occ. pose proof (proj1 (proj2 (body_homes _ _ _ _ _ Before n k _ Member Occ))) as Bound.
     rewrite (Kept d Bound),(Slots n k d Member Occ). exact (Words d Bound).
+  - intros d Safe' Ne. split; [now apply Transport|]. pose proof (slot_range _ _ _ _ Safe') as Bound.
+    rewrite (Kept d Bound). unfold z. rewrite spill_other; [exact (Words d Bound)|congruence|
+      exact (slot_align _ _ _ _ Safe')|exact (slot_align _ _ _ _ Ok)].
 Qed.

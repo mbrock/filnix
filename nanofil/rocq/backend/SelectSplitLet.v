@@ -75,19 +75,22 @@ Proof.
     (after_let f locals cs b rest j m fuel None next /\ active md entry next t) ->
     private_step ge lo entry cur u next t -> run c (cut (S mid)) next (S mid) t).
   { intros next t Reach [Next Active] [Effect Flow]. destruct (Exit None next _ Reach Next eq_refl) as [[Cut' Begin] [Site' Frame]].
-    unfold run,cut. rewrite Cut'. apply leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program].
+    unfold run,cut. rewrite Cut'. apply leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program Locals].
     constructor; try assumption.
     - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
       split; [exact Neg|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].
     - destruct Flow as (results & Steps & _). exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
     - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Back.
     - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption|exact Begin].
-    - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Origins|exact Program|exact Path| |].
+    - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect| |discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Origins|exact Program|exact Path| |].
+      { destruct Flow as (results & Steps & [SameLocals _] & _). exact SameLocals. }
       { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 [Live0 _]. rewrite BP0 in Live0.
-        destruct Flow as (results0 & Steps0 & Slots0). eapply SelectMapFlow.flow_row; eassumption. }
-      intros K ro Meta Old. destruct Program as (_ & _ & _ & Env). destruct Flow as (results & Steps & Slots).
+        destruct Flow as (results0 & Steps0 & _ & Slots0). eapply SelectMapFlow.flow_row; eassumption. }
+      intros K ro Meta Old. destruct Program as (_ & _ & _ & Env). destruct Flow as (results & Steps & _ & Slots).
       eapply local_demands; [exact V|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Slots|
-        exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old]. }
+        exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].
+    - destruct Flow as (results & Steps & Preserved & _). eapply keep_locals; [exact State|exact Locals|discriminate|
+        exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Preserved]. }
   unfold rstore_key in Store. destruct (nm_find d (rc_reg rc)) as [r|] eqn:D.
   - destruct (Full r eq_refl) as [-> Wide]. rewrite Wide in Store. destruct Home as [Place Saved].
     destruct (write_result md entry ge f (lowered x) rc st locals cs b locs rest j m fuel d L o args u v r y

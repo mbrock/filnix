@@ -89,7 +89,7 @@ Proof.
     - now rewrite <- Lower in Root.
     - fold lo pm. unfold read_temp. now rewrite Lower,Cell,Root,Word by assumption. }
   refine (save_pair a hs ge lo cut rep c l _ u pm rc entry _ mid out d off cap
-    Out Wide Slot Bounds Still Current Address _ Root Cell Tail More _); [now rewrite X|].
-  intros v Rep Map Private Update. rewrite Y in Update. exists next. split; [exact (local_run _ _ _ _ _ Reach)|].
+    Member Lower Out Wide Slot Bounds Still Current Address _ Root Cell Tail More _); [now rewrite X|].
+  intros v Rep Map Private Update _. rewrite Y in Update. exists next. split; [exact (local_run _ _ _ _ _ Reach)|].
   apply Exit; [exact Reach| |exact Map|exact Private|exact Update]. exists pl,rc. auto.
 Qed.

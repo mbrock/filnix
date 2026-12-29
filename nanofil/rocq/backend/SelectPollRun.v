@@ -10,7 +10,8 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Gimso SelectRep SelectStack SelectFile SelectLayout SelectEdges SelectCopy SelectJump SelectReturn SelectDriver SelectInv SelectWindows
   SelectRetained SelectRuntime SelectRuntimePoll SelectPoll SelectPollWindow SelectPollStep SelectPollDemand
   SelectPollRoots SelectPollPath SelectLiveness SelectMap SelectMapHelper SelectMapPoll SelectMapLocal.
-From Backend Require SelectPhi SelectSuspended SelectPollFrame SelectPair SelectEdgeState.
+From Backend Require SelectPhi SelectSuspended SelectPollFrame SelectPair SelectEdgeState SelectLocalJump SelectMoves.
+From Backend Require Import SelectFragment.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -41,10 +42,11 @@ Theorem poll_run x c s u pc p tag dst st locals cs point m fuel :
   ready w md c -> returns_outside a c /\ sites_for w md c a -> (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
   reached md ge c curr -> LocatedReplay.replay md ge c curr -> amd64_reaches a c pc u ->
   backed c u -> active_frame w md os a c s curr u ->
-  resident w md c curr u -> run c false curr pc u.
+  resident w md c curr u -> SelectLocalState.live w md c curr u -> pending_locals curr = [] ->
+  SelectLocalJump.clear f dst -> run c false curr pc u.
 Proof.
   intros f rc pl curr Program Honest Built Unique X Listed Check Window Origins Neg Locals Point Jump Ready Outside Origin Path Replay Machine Map State Roots.
-  pose proof Program as (Valid & Plain & Reads & Env).
+  intros LocalState Pending Clear. pose proof Program as (Valid & Plain & Reads & Env).
   unfold accepts_edge in Check. fold f rc pl in Check.
   destruct (find_block dst (fn_blocks f)) as [target|] eqn:Found; [|discriminate].
   rewrite !andb_true_iff in Check. destruct Check as [[Polls Test] Prefix].
@@ -61,7 +63,11 @@ Proof.
   destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready At) as [_ [D R]].
   set (exec := fun t => at_inst f t locals cs dst (b_insts target) (b_jump target) m (fuel-1)).
   set (test := (pc + List.length (redge_moves rc p (To dst) tag))%nat).
+  assert (Advance : forall t y, untouched_words (lo_place lo f) s u y -> SelectLocalState.live w md c (exec t) y).
+  { intros t y Kept. eapply SelectLocalJump.by_moves; [exact State|exact LocalState|exact Point|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |exact Kept].
+    intro Once. rewrite Pending. exact (Clear Once _ Found). }
   enough (Suffix : forall t y, amd64_reaches a c test y -> backed c y -> active_frame w md os a c s (exec t) y ->
+    SelectLocalState.live w md c (exec t) y ->
     resident w md c (exec t) y -> (forall v t', t' = t \/ t' = after_poll t v -> lstep ge lo entry (exec t')) ->
     run c false curr test y).
   { destruct (redge_moves rc p (To dst) tag) eqn:Moves in Prefix.
@@ -74,24 +80,24 @@ Proof.
       destruct (Window j d eq_refl Label) as (Here & _ & Inside & _).
       eapply SelectPair.run_trace_from; [exact Trace|exact Here| |].
       - intros k Range. apply Inside. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia.
-      - intros v Done Reach. destruct (End v Done) as (last & Back & After & Live & Step).
-        refine (Suffix last v (Reach Machine) Back After Live _). intros z t Way. apply Step.
+      - intros v Done Reach. destruct (End v Done) as (last & Back & After & Live & Kept & Step).
+        refine (Suffix last v (Reach Machine) Back After (Advance _ _ Kept) Live _). intros z t Way. apply Step.
         fold f. rewrite Polls. destruct Way as [->| ->]; [apply loses_same|apply poll_loses]. }
     rename Prefix into Silent. rewrite <- Place in Silent. unfold test in Suffix. rewrite Moves,Nat.add_0_r in Suffix.
-    refine (Suffix st u Machine Map _ _ _).
+    refine (Suffix st u Machine Map _ (Advance _ _ (unchanged_words _ _ _ _ eq_refl)) _ _).
     - destruct State. now constructor.
-    - destruct Roots as (K & ro & arrays & Kept & [Active _] & OlderRoots & Free).
+    - destruct Roots as (K & ro & arrays & Kept & Exclude & [Active _] & OlderRoots & Free).
       destruct (in_body w md c curr u K ro Point) as [A B]. apply A in Active. apply B in OlderRoots.
       destruct (follow w md ge c curr entry K m ro u Valid Plain Reads Env Ready Path Jump Active) as (_ & _ & Demand).
-      exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|now split].
+      exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [exact Exclude|]. split; [|now split].
       apply at_cut.
       { intros pm' i j Win. pose proof (SelectForwardWindow.block_start _ _ _ [] _ Found eq_refl eq_refl _ _ _ Win) as TestEntry.
         rewrite (SelectForwardWindow.no_poll _ _ _ _ _ p TestEntry) in Polls. discriminate. }
       exact (phi_demands w md K m ro u f st locals dst p target D Valid Member R Found Silent Demand).
     - intros v t' End. exact (enter_poll w md ge c f st locals cs p dst m fuel target v t' Valid Plain Reads Env Ready Member At Neg Found Polls Silent End). }
-  clear Machine Map State Roots. intros t y Machine Map State Roots StepAt.
+  clear Machine Map State Roots Advance. intros t y Machine Map State Installed Roots StepAt.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
-  destruct Roots as (K & ro & arrays & Kept & [Active _] & OlderRoots & Scanned & Free).
+  destruct Roots as (K & ro & arrays & Kept & Exclude & [Active _] & OlderRoots & Scanned & Free).
   pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents OlderRoots) as Wait.
   destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & Plan' & Ctx' & Body).
   change (Abi.lower_function sy f = Some pl') in Plan'. change (allocated_context sy f pl' = Some rc') in Ctx'.
@@ -135,7 +141,9 @@ Proof.
   assert (Meta : metadata_kept w y v).
   { intros q Y. destruct (metadata_at _ _ _ _ _ _ _ _ Retained q Y), (metadata_at _ _ _ _ _ _ _ _ After q Y). split; congruence. }
   pose proof (active_after w md small m ro y v f t st' locals dst p target D (needed_layout _ Valid Plain Reads)
-    Member R Found Polls End Meta Words Current) as New.
+    Member R Found Polls End Meta ltac:(intros n off Class LowerSlot; rewrite (proj1 Frame),(proj1 (body_frame _ _ _ _ _ Body));
+      apply Words; eapply (slots _ _ _ _ _ _ _ _ State _ _ n P off Plan Ctx); cbn [exec at_inst lc_frame lf_fn];
+      [exact Class|rewrite <- Place; right; split; [reflexivity|exact (eq_sym LowerSlot)]]) Current) as New.
   assert (Strip : local_path ge lo [] first out) by (unfold first; rewrite Insts; now apply locations).
   destruct (follow w md ge c first out small m ro v Valid Plain Reads Env Ready Reach Strip New) as (Steps & Final & Last).
   exists first. split; [eapply rt_trans; [exact Goto|now apply rt_step]|].
@@ -145,7 +153,8 @@ Proof.
   - pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Jump) as Entry.
     exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready Entry Step eq_refl) Strip).
   - apply running; [exact Control|now exists s|exact StartItem].
-  - exists small,ro,arrays. split; [destruct After; now constructor|]. split.
+  - exists small,ro,arrays. split; [destruct After; now constructor|].
+    split; [intros x' n base InX Addr InSet; exact (Exclude _ _ _ InX Addr (proj1 InSet))|]. split.
     { apply at_cut; [|exact Last]. intros pm' i j' Win.
       pose proof (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip _ _ _ Win) as TestEntry.
       rewrite (SelectForwardWindow.no_poll _ _ _ _ _ p TestEntry) in Polls. discriminate. }
@@ -157,5 +166,10 @@ Proof.
              Map Member Plan Ctx State Retained Rows Chain (body_frame _ _ _ _ _ Body) Framed Call Loan Run Bounds NZ Addr HighSlot Sep Meta Back eq_refl Resume). }
     eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Resume)|].
     exact (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain Older eq_refl Meta Same).
+  - eapply SelectLocalJump.cross; [exact State|exact Installed|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |].
+    + intro Once. change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations (b_insts target)).
+      now rewrite Insts,(skip_declarations _ _ Skip).
+    + intros p' r' f' P' C'. change (Abi.lower_function sy f = Some p') in P'. rewrite Plan in P'. injection P' as <-.
+      change (allocated_context sy f pl = Some r') in C'. rewrite Ctx in C'. injection C' as <-. intros d' Slot' _ _. now apply Words.
 Qed.
 End Loop.

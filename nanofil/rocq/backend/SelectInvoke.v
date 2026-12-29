@@ -35,7 +35,7 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  call_home pm rc d ->
+  local_objects f = [] -> call_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
@@ -43,10 +43,10 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
 Proof.
   intros outer lf pd pm Back Machine Borrow Apart Ret State Suspended Linked NZ Member Plan Ctx
-    Result Suffix Window Site Address Room SP.
+    Objects Result Suffix Window Site Address Room SP.
   left. exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
-  - intros m' fuel'. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
+  - intros m' fuel'. split; [exact Objects|]. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
     split; [intros; discriminate|]. split.
     + destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
         apply nth_error_Some; congruence.
@@ -90,7 +90,7 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   suspended md outer cs s u ls rc entry entry -> chain md outer ((lf,pd)::cs) entry entry (frame_link rc s::ls) ->
   rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  call_home pm rc d ->
+  local_objects f = [] -> call_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
@@ -98,7 +98,7 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   incoming_frame w md os a c inner ((lf,pd)::cs) fuel.
 Proof.
   intros outer lf pd inner pm l Ready Back Neg State Meta Change Same Apart Floor Align Ret Len Borrow Index Depth Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Result Resume Window Site Address Room SP.
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume Window Site Address Room SP.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
@@ -112,7 +112,7 @@ Proof.
       apply nth_error_Some; congruence.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
-        Apart Ret State Saved Framed NZ Member Plan Ctx Result Resume Window Site Address Room SP).
+        Apart Ret State Saved Framed NZ Member Plan Ctx Objects Result Resume Window Site Address Room SP).
     + split.
       * change (limit entry - stack_slack + 8 <= stack entry). rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))),
           <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Floor.
@@ -134,7 +134,7 @@ Proof.
       (parent & rc & d & resume & base & before & ls & Eq & Borrow & _ & _ & _ & _ & Window & _)];
       exists parent; split; [exact Eq| |exact Eq|]; right; split; try exact Borrow;
       exists resume; apply (resolve _ _ a).
-    + destruct (Saved (call_memory c) 0) as (_ & _ & _ & _ & Bound & Addr & _).
+    + destruct (Saved (call_memory c) 0) as (_ & _ & _ & _ & _ & Bound & Addr & _).
       rewrite Eq. split; [exact Bound|now symmetry].
     + unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
       destruct Window as (res & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _).
@@ -158,7 +158,7 @@ Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g f
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
-  allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 -> result_home pm rc d ->
+  allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 -> local_objects f = [] -> result_home pm rc d ->
   packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
@@ -177,7 +177,7 @@ Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g f
   incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel.
 Proof.
   intros outer pm res pt l lf callers next Defs Ready Path Back Roots State Neg Skip Member Suffix Plan Ctx Framed Depth
-    Result Given FitsBank Ret Params Blocks Fixed Unique Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
+    Objects Result Given FitsBank Ret Params Blocks Fixed Unique Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
     (t & EqEntry & Stack & Bytes & Mapped) Lanes.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -220,7 +220,7 @@ Proof.
     change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given FitsBank). }
   refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(unfold stack_slack; lia) Align' Ret Size _ _ _ _
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx (or_introl Result) Resume _ Site Address _ _).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects (or_introl Result) Resume _ Site Address _ _).
   - right. intros i At. now elim (NoStack i).
   - intros i At. now elim (NoStack i).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.
@@ -247,7 +247,7 @@ Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  call_home pm rc d ->
+  local_objects f = [] -> call_home pm rc d ->
   packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs ->
@@ -271,7 +271,7 @@ Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest
   segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros outer pm res private target call pt l lf callers ws pop resume lines Ready Path Back Roots State Neg Skip
-    Member Suffix Plan Ctx Framed Depth Result Given Types Mode Room Find Ret Params Blocks Fixed Reserve Load Label Cut
+    Member Suffix Plan Ctx Framed Depth Objects Result Given Types Mode Room Find Ret Params Blocks Fixed Reserve Load Label Cut
     Resume Window Site Len Here Inside Exit.
   pose proof State as [(p & q & P & Q & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -356,7 +356,7 @@ Proof.
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
   refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Result Resume _ Site Address _ _).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _).
   - right. intros i At. specialize (Slots i At). cbn [call_machine]. fold outer. lia.
   - intros i At. exact (proj1 (Slots i At)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.
@@ -411,6 +411,8 @@ Proof.
     split; [exact Mode|]. split; [exact Bound|]. destruct (SelectWire.direct_image _ _ _); [eauto|discriminate].
 Qed.
 
+Definition no_local_objects g := match local_objects g with [] => true | _ => false end.
+
 Definition scalar_target md private target name args result :=
   let sy := Abi.module_symbols md in
   match find_direct name md with
@@ -418,7 +420,7 @@ Definition scalar_target md private target name args result :=
     match Abi.lower_function sy g with
     | Some pl => match allocated_context sy g pl with
       | Some rc =>
-          negb (setjmp_func g) && same_classes (map fst (fn_params g)) (map arg_class args) && same_return (fn_ret g) result &&
+          no_local_objects g && negb (setjmp_func g) && same_classes (map fst (fn_params g)) (map arg_class args) && same_return (fn_ret g) result &&
           String.eqb (body_label g pl rc) target &&
           packet_target md private g pl rc (Abi.fast_args args)
       | _ => false end
@@ -426,7 +428,7 @@ Definition scalar_target md private target name args result :=
   | _ => false end.
 
 Lemma target_spec md private target name args result : scalar_target md private target name args result = true ->
-  exists g pl rc, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\
+  exists g pl rc, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\ local_objects g = [] /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\
     allocated_context (Abi.module_symbols md) g pl = Some rc /\
     map fst (fn_params g) = map arg_class args /\ fn_ret g = result /\
@@ -435,8 +437,8 @@ Proof.
   unfold scalar_target. destruct (find_direct _ _) as [[g|]|]; try discriminate.
   destruct (Abi.lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
   destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
-  rewrite !andb_true_iff,negb_true_iff,String.eqb_eq. intros [[[[Plain Arg] Result] Label] Shim].
-  apply same_classes_eq in Arg. apply same_return_eq in Result. subst. exists g,pl,rc. repeat split; try assumption; try reflexivity.
+  rewrite !andb_true_iff,negb_true_iff,String.eqb_eq. intros [[[[[Empty Plain] Arg] Result] Label] Shim].
+  apply same_classes_eq in Arg. apply same_return_eq in Result. subst. exists g,pl,rc. repeat split; try assumption; try reflexivity. unfold no_local_objects in Empty. now destruct (local_objects g).
 Qed.
 
 Definition named_op idx d target args :=

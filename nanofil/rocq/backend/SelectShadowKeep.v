@@ -141,16 +141,19 @@ Theorem retain_lower w md c l v K ro arrays lw cap :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   (cap = CNone \/ shadow_ref K (lc_mem l) arrays v lw cap) ->
   exists (K' : Z -> Prop) arrays', (forall d, K d -> K' d) /\
+    (forall d r, object_region d (m_regions (lc_mem l)) = Some r -> r_life r = Live -> K' d -> K d) /\
     retained_on w md c l v K' ro arrays' /\ home_lower w K' (lc_mem l) ro v lw cap.
 Proof.
   intros State [[Root|(b & obj & Found & Dead & End & -> & Case)]|(n & -> & Header)] Source.
-  3: { exists K,arrays. split; [auto|]. split; [exact State|]. right. exists n.
+  3: { exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|]. right. exists n.
        split; [reflexivity|]. split; [|exact Header]. destruct Source as [Bad|Edge]; [discriminate|].
        exact (proj2 (shadows_at _ _ _ _ _ _ _ _ State) _ _ Edge). }
-  - exists K,arrays. split; [auto|]. split; [exact State|left; now left].
+  - exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|left; now left].
   - destruct Source as [Bad|Edge]; [unfold object_cap in Bad; destruct (ro b); discriminate|].
     destruct Case as [[-> Header]|[Ne Singleton]].
     + exists (fun d => K d \/ d = b),(aux_address (bytes v)). split; [auto|]. split.
+      { intros d r At Alive [Known|Eq]; [exact Known|congruence]. }
+      split.
       * pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Objects.
         destruct State as [Hist Locks Cache Heap Data Apart Rules Meta Held]. constructor; try assumption.
         -- eapply grown_heap; eassumption.
@@ -167,7 +170,7 @@ Proof.
               ** subst d. rewrite Found in Region. injection Region as E. subst r.
                  unfold in_array. lia.
       * left. left. split; [econstructor; exact Found|right; now right].
-    + exists K,arrays. split; [auto|]. split; [exact State|].
+    + exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|].
       pose proof (proj1 (proj1 (shadows_at _ _ _ _ _ _ _ _ State) _ _ _ Edge) Ne) as Name.
       left. right. exists b,obj. auto 9.
 Qed.
@@ -181,6 +184,7 @@ Lemma retain_read w md c l v K ro arrays base cap x lw :
   access_res m x cap 8 Read 8 = Some ok -> lower_on K m ro v lw (aux_at m x) ->
   (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes v) (arrays base + (x-base)) = lw) ->
   exists (more : Z -> Prop) arr, (forall d, K d -> more d) /\
+    (forall d r, object_region d (m_regions m) = Some r -> r_life r = Live -> more d -> K d) /\
     retained_on w md c l v more ro arr /\ home_lower w more m ro v lw (aux_at m x).
 Proof.
   intros m State Root Pass Lower Source. eapply retain_lower; [exact State|exact Lower|].

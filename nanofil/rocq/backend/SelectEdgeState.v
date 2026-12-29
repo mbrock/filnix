@@ -58,7 +58,7 @@ Proof.
       rewrite (unique_class _ _ _ _ (valid_function_temps _ _ Valid Fn) Class T) in Member.
       apply in_flat_map. exists (Phi n P pairs). split; [exact Member|now left]. }
   split; [eapply keep_frame; eassumption|].
-  eapply private_roots; [exact Ready|exact State|exact New|exact Roots|exact Effect|exact Point|discriminate|exact Origins|exact (conj Valid (conj Plain (conj Reads Env)))|exact Path| |].
+  eapply private_roots; [exact Ready|exact State|exact New|exact Roots|exact Effect|reflexivity|exact Point|discriminate|exact Origins|exact (conj Valid (conj Plain (conj Reads Env)))|exact Path| |].
   { intros K ro pl rc f0 Lower Ctx Meta BP [Live _]. rewrite BP in Live.
     eapply SelectMapFlow.flow_row with (l:=curr) (md:=md) (pl:=pl); eassumption. }
   intros K ro Meta Old. eapply local_demands with (u:=u); [exact Valid|exact Plain|exact Reads|exact Env|
@@ -79,6 +79,7 @@ Lemma edge_trace w md os rt (a : addresses rt (output_lines os)) ge c s x st loc
   edge_ok pm (context x) p (b_phis target) lines = true ->
   exists post, trace a c lo curr lines u post /\ forall v, post v -> exists last,
     backed c v /\ active_frame w md os a c s (exec last) v /\ resident w md c (exec last) v /\
+    untouched_words (lo_place lo f) s u v /\
     forall out, loses (if polls_into f p dst then lo_poll lo f else nothing) last out -> lstep ge lo entry (exec out).
 Proof.
   intros lo f pm curr entry exec Origins Program Ready X Found Neg Point Path Jump State Roots Map Check.
@@ -88,7 +89,7 @@ Proof.
   destruct (edge_moves w md os rt a ge c s x st locals cs p dst m fuel target u point lines
     Program Ready X Found Path Jump State Check) as (post & Trace & End).
   exists post. split; [exact Trace|]. intros v Done.
-  destruct (End v Done) as (last & e & Frame & Mapped & Private & Keep & Flow & Phis & Writes).
+  destruct (End v Done) as (last & e & Frame & Mapped & Private & Keep & Flow & Phis & Writes & Words).
   exists last. split; [unfold backed; now rewrite Mapped|].
   fold f pm in Phis,Writes,Frame. rewrite <- Place in Phis,Writes,Frame.
   pose proof (enter_written md ge f st locals cs p dst m fuel target last last e Neg Found Phis Writes (loses_same _ _)) as Step.
@@ -96,5 +97,5 @@ Proof.
   assert (Eff : private_effect s curr u (exec last) v).
   { split; [reflexivity|]. split; [reflexivity|]. exact (conj Keep (conj Mapped (conj eq_refl Private))). }
   destruct (edge_state w md os rt a ge c s f st locals cs p dst m fuel target last u v point Origins Program Ready At Found Point Path Jump Step State Roots New Eff Flow) as [After Live].
-  split; [exact After|]. split; [exact Live|]. intros out Lost. eapply enter_written; eassumption.
+  split; [exact After|]. split; [exact Live|]. split; [now rewrite Place|]. intros out Lost. eapply enter_written; eassumption.
 Qed.

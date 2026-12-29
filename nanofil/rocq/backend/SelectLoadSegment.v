@@ -72,8 +72,9 @@ Proof.
     { unfold l,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
     rewrite <- Addr in Value,Pass.
     refine (payload_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel u t'
-      K ro arrays _ cap p v n rights al q _ 0 d t k z i Plan Ctx Width Dest Member Unique _ Bytes Map
-      (fun s => Keep pm s last) (retained_heap _ _ _ _ _ _ _ _ H) Root Use Input Size Pass Trail (local_run _ _ _ _ _ Reach) Only Value _ Placed _ _).
+      (get_reg S64 RAX t') cap n rights al q _ 0 d t k z i Plan Ctx Width Dest Member Unique _ Bytes Map
+      (fun s => Keep pm s last) (heap_read c lo l u t' z K ro arrays _ cap p v n rights al
+        (retained_heap _ _ _ _ _ _ _ _ H) Root Use Input Size Pass) Size Pass Trail (local_run _ _ _ _ _ Reach) Only Value _ Placed _ _).
     + eapply ghost_rep; [|exact Rep]. split; [intros h a' Cell _; now exists h|now split].
     + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small, get_reg_range.
     + intro Bound. fold tail in Bound. apply Inside. split; [|now rewrite <- End].

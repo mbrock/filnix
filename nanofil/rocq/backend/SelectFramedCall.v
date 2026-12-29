@@ -51,7 +51,7 @@ Lemma pushed_packet c inner fr cs fuel :
   SelectRetained.resident w md c l s -> packet c inner l.
 Proof.
   intros l s Nonempty [b At] [(Eq & Bad & _)|(Neg & Loan & PC & (ls & Chain & Saves) & Links & Ret & Bound & Align & Space & Args & _ & Size)] Back
-    (K & ro & arrays & Heap & [Active _] & Parents & Slots & Lock); [contradiction|].
+    (K & ro & arrays & Heap & _ & [Active _] & Parents & Slots & Lock); [contradiction|].
   split; [reflexivity|]. split; [exact Nonempty|]. split; [exact Bound|]. split; [exact Align|].
   split; [exact Back|]. split; [exact Args|]. split; [exact PC|]. split; [exact Ret|].
   split; [exact Neg|]. split; [exact Loan|]. split; [exact Links|]. split; [exact Space|].
@@ -78,9 +78,9 @@ Lemma reenter c inner fr st cs fuel pc x :
   | Entry => has_private_entry (entry_plan (fn x) (lowered x)) = false
   | PrivateEntry => SelectInstall.before_setup rt inner SelectInstall.Original s
   | _ => False end ->
-  packet c inner l -> rep os md (settled w md os a ge) c l pc s.
+  local_objects (fr_fn fr) = [] -> packet c inner l -> rep os md (settled w md os a ge) c l pc s.
 Proof.
-  intros l s Ready Outside Start Path Replay Program Frame Load Seed Site [b Entered] Kind
+  intros l s Ready Outside Start Path Replay Program Frame Load Seed Site [b Entered] Kind Empty
     (_ & Nonempty & Bound & Align & Back & Args & PC & Ret & Neg & Loan & Links & Space & Size &
       (ls & Chain & Saves) & K & ro & arrays & Heap & Active & Parents & Slots & Lock).
   assert (Here : pc = start os x).
@@ -99,7 +99,7 @@ Proof.
     + exists x. split; [exact (proj1 Site)|]. split; [exact Here|]. destruct (action x); try contradiction.
       * split; [reflexivity|congruence].
       * destruct cs; [contradiction|now split].
-  - exists K,ro,arrays. split; [exact Heap|]. split.
+  - exists K,ro,arrays. split; [exact Heap|]. split; [now apply SelectRetained.empty_locals|]. split.
     + apply SelectRetained.at_cut.
       * change (SelectForwardWindow.vacant (fr_fn fr) (fr_at fr)).
         unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) eqn:Blocks; [discriminate|].
@@ -108,6 +108,7 @@ Proof.
       * unfold SelectRetained.active_demands. cbn [l lc_frame placed lf_at lc_callers]. rewrite Entered.
         destruct cs; [now elim Nonempty|exact Active].
     + split; [exact Parents|]. split; [exact Slots|]. now rewrite <- (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))).
+  - intros Has. now elim (Has Empty).
 Qed.
 
 (** The same simulation can start at a nested entry and follow the
@@ -231,7 +232,7 @@ Theorem resume_void c inner lf cs m fuel rc resume parent before rest links f st
     a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c false next resume v.
 Proof.
   intros s pd l next [Valid [Plain [Reads Env]]] Ready Outside Start Path Replay Ret
-    (Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & _)
+    (Empty & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & _)
     Suspended Framed NZ Back Old Control Chain Apart
     ([_ [SP [BP [Regs Top]]]] & Map & Limit & Links & Same & Clear & K & ro & arrays & Heap & Waiting & Slots & Free).
   pose proof Old as [(p & q & P & Q & Body) _ _ _ _ _ _ _ _].
@@ -254,7 +255,7 @@ Proof.
     all: refine (restore_parent w md os a c s parent before lf cs m fuel rc pl rest v _ _ pd links
       Ready After Links Limit Apart Suspended Plan Ctx Framed NZ Back _ _ _ Old _);
       [exact Map|intros; split; reflexivity|intros; reflexivity|exists pl,rc; split; [exact Plan|]; split; [exact Ctx|]; now apply flags_body]. }
-  split; [exact Step|]. refine (finish_register w md os a ge hs c next resume v rc None _ _ Control Room Window Pending).
+  split; [exact Step|]. refine (finish_register w md os a ge hs c next resume v rc None _ _ Control Room Window Empty Pending).
   assert (Program : program_ok md ge) by (exact (conj Valid (conj Plain (conj Reads Env)))).
   constructor; try assumption.
   - destruct Path as (z & init & first & Neg & Begin & Reach). exists z,init,first. split; [exact Neg|].
@@ -266,7 +267,7 @@ Proof.
     assert (Head : top_link s s = frame_link rc parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
     refine (return_roots w md ge c s parent v v rc pl pd [] lf cs m fuel _ (lc_frame l) K ro arrays links
-      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Plan Ctx Framed _ Point Head
+      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Empty Plan Ctx Framed _ Point Head
       (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart eq_refl _ _ _ _).
     + intros n Class _ [].
     + intros; split; reflexivity.
@@ -276,6 +277,7 @@ Proof.
     + intros _ Active. apply SelectRetained.at_cut.
       * exact (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path).
       * apply (proj1 (in_body w md c next v K ro (fun n => Point n None))). exact Active.
+  - intros Has. now elim (Has Empty).
 Qed.
 
 End Nested.

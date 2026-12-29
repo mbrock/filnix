@@ -41,7 +41,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) t)) (lc_callers l) (lc_mem l) (lc_fuel l) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
-  frame_ready l -> external_site ge (config_of lo l) site ->
+  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> E_safe ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> home_of pm rc dest -> site_result site = binding_of rc dest ->
@@ -57,7 +57,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
     frame_ready next /\ fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo (resumed parent next)
       (rfast_result rc Registers (channels_of dest)) pc next t.
 Proof.
-  intros lf f pm fresh Program Ready Reach Replay Control Site Args Safe Plan Ctx Framed Home Res State Back Chain Size Saved Heap Origins Scan Lock Regs Root.
+  intros lf f pm fresh Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed Home Res State Back Chain Size Saved Heap Origins Scan Lock Regs Root.
   pose proof Program as (V & PlainOK & Reads & Env).
   assert (Member : In (IFunc f) md).
   { destruct (open_reached_live _ _ _ _ _ _ V PlainOK Reads Env Ready Reach) as (state & Inv & _).
@@ -89,7 +89,7 @@ Proof.
   pose proof (bounds_at _ _ _ _ _ _ _ _ State) as Bounds.
   destruct dest as [[d|d]|p d]; cbn [home_of binding_of] in Home,Res.
   - assert (Roots : resident w md c next t).
-    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Plan Ctx
+    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
       assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
@@ -114,7 +114,7 @@ Proof.
     + eapply register_roots; [exact Ready|exact Roots|intros; discriminate|exact Bytes|exact Map|exact BP].
   - destruct Pending as [(cap & Ret & Read) Pending].
     assert (Roots : resident_with [d] w md c next t).
-    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [d] (fun n A B C => proj2 (Keep n A B C)) Plan Ctx
+    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [d] (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ _).
       - intros n Class Old. rewrite Res. exact Old.
       - intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)]. }
@@ -143,7 +143,7 @@ Proof.
       exact Before|exact Slot|reflexivity|reflexivity|exact Local|exact Bytes|exact Map|exact Origins|exact Program|exact Member|reflexivity|reflexivity].
   - destruct Home as (Temp & Wide & Home). destruct Pending as [Clear Write].
     assert (Roots : resident w md c next t).
-    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Plan Ctx
+    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. intros [Eq|[]]. subst n.
       unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.

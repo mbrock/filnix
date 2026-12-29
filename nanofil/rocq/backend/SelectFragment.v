@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List String Arith Relations Lia ZArith.
 From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
-From Backend Require SelectRuntime.
+From Backend Require SelectRuntime SelectLocalPrefix.
 From Backend Require Export SelectLiveness.
 From Backend Require Import Asm Amd64Machine Amd64Memory Amd64Word Amd64Flow Amd64Procedure Amd64ProcedureLoop
   Amd64LoopGuard Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep SelectLayout Amd64File SelectFile.
@@ -289,8 +289,37 @@ Proof.
   exfalso. apply Kind. symmetry. apply Unique. unfold lo. now rewrite LocatedNeed.allocated_inventory.
 Qed.
 
+(** A spill can change a temporary's word. The compiler reserves other
+    words in the same [[frame]] for named locals, and a later load must
+    still find their contents there. *)
+Definition untouched_words pm s u v := forall d, (d mod 8 = 0)%Z ->
+  (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot d)) ->
+  contents s v d = contents s u d.
+
+Lemma unchanged_words pm s u v : bytes v = bytes u -> untouched_words pm s u v.
+Proof. intros B d _ _. unfold contents. now rewrite B. Qed.
+
+Lemma spill_words pm s u v off x n k : bytes v = bytes u -> (off mod 8 = 0)%Z ->
+  In (n,k) (pm_temps pm) -> pm_home pm n = HSlot off ->
+  untouched_words pm s u (set_bytes (write_at S64 (bytes v) (at_slot s off) x) v).
+Proof.
+  intros Same Al Member Home d D Away. assert (Ne : d <> off) by (intro Eq; subst d; now apply (Away n k Member),or_introl).
+  rewrite spill_other by assumption. unfold contents. now rewrite Same.
+Qed.
+
+Definition pending_locals l := match lf_at (lc_frame l) with
+  | Exec _ ins _ => SelectLocalPrefix.declarations ins | _ => [] end.
+
+Definition preserves_locals lo s l u next v := lf_locals (lc_frame next) = lf_locals (lc_frame l) /\
+  pending_locals next = pending_locals l /\ untouched_words (lo_place lo (lf_fn (lc_frame l))) s u v.
+
+Lemma skip_declarations xs rest : Fuse.prepared_insts xs = [] ->
+  SelectLocalPrefix.declarations (xs ++ rest) = SelectLocalPrefix.declarations rest.
+Proof. induction xs as [|i xs IH]; [reflexivity|]. destruct i; try discriminate. apply IH. Qed.
+
 Definition private_step ge lo s l u next v := private_effect s l u next v /\
-  exists results, local_path ge lo results l next /\ slot_flow lo s l u (lf_store (lc_frame next)) v results.
+  exists results, local_path ge lo results l next /\ preserves_locals lo s l u next v /\
+    slot_flow lo s l u (lf_store (lc_frame next)) v results.
 
 Definition private_impl functions md c s {rt code} (a : addresses rt code) ge lo lines l u successor :=
   within c s -> active md s l u ->

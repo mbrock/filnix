@@ -82,10 +82,12 @@ Qed.
 Lemma same_storage ge lo s l u next t v : private_step ge lo s l u next t ->
   bytes v = bytes t -> mapped v = mapped t -> private_step ge lo s l u next v.
 Proof.
-  intros [(Mem & CS & Roots & Map & Fn & Private) (ds & Steps & Flow)] B M. split.
+  intros [(Mem & CS & Roots & Map & Fn & Private) (ds & Steps & (Locals & Pending & Words) & Flow)] B M. split.
   - split; [exact Mem|]. split; [exact CS|]. split; [exact Roots|]. split; [congruence|].
     split; [exact Fn|intros p Outside; rewrite B; now apply Private].
-  - exists ds. split; [exact Steps|]. unfold slot_flow, writes_lower, contents in *. now rewrite B.
+  - exists ds. split; [exact Steps|]. split.
+    + split; [exact Locals|]. split; [exact Pending|]. unfold untouched_words,contents in *. now rewrite B.
+    + unfold slot_flow, writes_lower, contents in *. now rewrite B.
 Qed.
 
 Lemma finish_sequence {functions : FileCall.table} md c entry ge pl rc f st locals cs b locs rest j m fuel d k o args u dst x lines :

@@ -26,7 +26,7 @@ Theorem fast_invoke w md os {rt} (a : addresses rt (output_lines os)) ge {functi
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  result_home pm rc d -> packed rc s u (view pm st)
+  local_objects f = [] -> result_home pm rc d -> packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
   lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) -> function_check_res ge (mkPtr base (Fn n)) = Some ok ->
@@ -47,7 +47,7 @@ Theorem fast_invoke w md os {rt} (a : addresses rt (output_lines os)) ge {functi
   segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm res call l lf callers lines resume Valid Honest Plain Reads Env Ready Path Back Roots State Neg
-    Member Suffix Plan Ctx Framed Depth Result Given Fits Q Checked Aux Off Word Small Link Map Addr Find Ret Params Blocks
+    Member Suffix Plan Ctx Framed Depth Objects Result Given Fits Q Checked Aux Off Word Small Link Map Addr Find Ret Params Blocks
     Fixed Reserve Load Label Cut Resume Window Site Here Inside Exit.
   pose proof State as [(p & r & P & R & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -98,7 +98,7 @@ Proof.
     replace (stack v - 8 + 8) with (stack v) by lia. rewrite wrap_small by apply get_reg_range. now rewrite Stack,Base,BP,SP. }
   destruct (pushed_call w md os a ge Valid Honest Plain Reads Env c s u f st b [] rest j cs m fuel pl rc d call args xs zs
     g first bs init target resume ls entry (Single.raw_call_defs _ _ _) Ready Path Back Roots State Neg eq_refl Member Suffix Plan
-    Ctx Framed Depth Result Given Fits Ret Params Blocks Fixed Unique Reserve Load Resume Window Site Chain Count Saved Child Args
+    Ctx Framed Depth Objects Result Given Fits Ret Params Blocks Fixed Unique Reserve Load Resume Window Site Chain Count Saved Child Args
     (saved_address a t resume Bound) SP (ex_intro _ t (conj eq_refl (conj Stack (conj Bytes Mapped)))) Lanes)
     as (Back' & NextRoots & Incoming).
   set (post := fun dest l' t' => dest = Some (Named target) /\ l' = next /\ t' = entry).

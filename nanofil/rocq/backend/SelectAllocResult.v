@@ -103,6 +103,7 @@ Theorem alloc_moves {functions : FileCall.table} w md {rt code} (a : addresses r
     reached md ge c next -> LocatedReplay.replay md ge c next ->
     (forall y e, In (y,P) (function_temps f) -> needed f (Exec b rest j) y -> pm_lower pm y = HSlot e -> y <> d -> needed f (Exec b body_ir j) y) ->
     active md entry next v -> mapped v = mapped t -> local_bytes entry t v -> lower_update rc entry t v st out off base (Obj base) ->
+    untouched_words pm entry t v ->
     run (cut (S (S (S (S pc))))) next (S (S (S (S pc)))) v) -> run false l pc t.
 Proof.
   intros lo pm base q mem' body_ir l run Program Ready Path Replay Plan Ctx Home Wide Slot Member Unique Sep Lower
@@ -138,9 +139,9 @@ Proof.
       exists e. split; [exact Slt|]. split; [exact At|destruct Valid; constructor; assumption]. }
     assert (Still : slot_ok rc entry u off) by (destruct Good; constructor; assumption).
     refine (SelectPointerWrite.save_pair a hs ge lo cut rep c l _ u pm rc entry _ mid out d off (Obj base)
-      Out Wide Slot Bounds Still Current Address _ Root Cell Tail Last _).
+      Member Lower Out Wide Slot Bounds Still Current Address _ Root Cell Tail Last _).
     + unfold u. now rewrite get_set_reg_other, X by discriminate.
-    + intros v Rep Map Private Update. rewrite Y in Update. exists next. split; [exact Run|].
-      apply Exit; [exact Reach|exact Replay'|exact Prior| |exact Map|exact Private|exact Update].
+    + intros v Rep Map Private Update Words. rewrite Y in Update. exists next. split; [exact Run|].
+      apply Exit; [exact Reach|exact Replay'|exact Prior| |exact Map|exact Private|exact Update|exact Words].
       exists pl,rc. auto.
 Qed.

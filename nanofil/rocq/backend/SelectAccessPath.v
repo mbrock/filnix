@@ -19,6 +19,20 @@ Definition prefix_code p d delta locs tail := match delta with
   | None => tail
   end.
 
+Lemma access_declarations lead p d delta gap q side n r al prior locs raw trail rest :
+  prepared_insts lead = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trail = [] ->
+  (match raw with LocalAlloc _ _ => False | _ => True end) ->
+  SelectLocalPrefix.declarations (lead ++ prefix_code p d delta gap
+    (original_guard q d side n r al prior :: locs ++ raw :: trail ++ rest)) = SelectLocalPrefix.declarations rest.
+Proof.
+  intros Lead Gap Skip Trail Plain. rewrite (skip_declarations _ _ Lead).
+  destruct delta; cbn [prefix_code].
+  1: change (SelectLocalPrefix.declarations (gap ++ original_guard q d side n r al prior :: locs ++ raw :: trail ++ rest) = SelectLocalPrefix.declarations rest);
+     rewrite (skip_declarations _ _ Gap).
+  all: change (SelectLocalPrefix.declarations (locs ++ raw :: trail ++ rest) = SelectLocalPrefix.declarations rest); rewrite (skip_declarations _ _ Skip).
+  all: destruct raw; try contradiction; exact (skip_declarations _ _ Trail).
+Qed.
+
 Definition offset_value ge env delta amount := match delta with
   | None => amount = 0
   | Some z => index_value ge env z amount end.

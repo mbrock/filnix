@@ -62,7 +62,7 @@ Proof.
   assert (Return : exists resume, (resume < length (output_lines os))%nat /\ SelectReturn.caller_pc v = address_of a resume).
   { destruct Ret as [(child & caller & d & resume & Child & _ & _ & _ & _ & Save & _)|
         (child & caller & d & resume & parent & before & rest & _ & _ & _ & _ & _ & _ & Window & _)].
-    - destruct (Save (call_memory inner) fuel) as (_ & _ & _ & _ & Range & PC & _).
+    - destruct (Save (call_memory inner) fuel) as (_ & _ & _ & _ & _ & Range & PC & _).
       exists resume. split; [exact Range|unfold v; rewrite Child; exact PC].
     - unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
       destruct Window as (res & done & retok & exc & finish & last & _ & _ & _ & Range & PC & _).

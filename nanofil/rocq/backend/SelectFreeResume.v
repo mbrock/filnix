@@ -17,7 +17,7 @@ Theorem resume_free w md os {rt} (a : addresses rt (output_lines os)) ge c l sit
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let st := refresh (lf_store lf) t in let next := resume_at l site m st in let links := frame_link rc parent :: ls in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay E_safe md ge c l ->
-  frame_ready l -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
+  frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   free_res (WPtr p) (lc_mem l) = Some (ok,m) -> objects_fit (m_regions m) -> freed_empty (m_regions m) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> active_frame w md os a c parent (mkLConfig (with_store lf st) (lc_callers l) (lc_mem l) (lc_fuel l)) t ->
@@ -26,7 +26,7 @@ Theorem resume_free w md os {rt} (a : addresses rt (output_lines os)) ge c l sit
   retained_on w md c next t K ro arrays -> SelectMap.mapped_slots w base K m t -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
   Z.land (get_reg S8 RAX t) 1 = 0 -> back_at w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site t.
 Proof.
-  intros base lf f st next links Program Ready Reach Replay Control At Void Site Free Fit Empty Plan Ctx Framed State Back
+  intros base lf f st next links Program Ready Reach Replay Control Objects At Void Site Free Fit Empty Plan Ctx Framed State Back
     Chain Size Saved Heap Slots Lock Clear.
   pose proof Program as (V & Normal & Reads & Env).
   pose proof (continued _ _ _ _ _ _ t m Site Free) as Step. fold lf st next in Step.
@@ -45,7 +45,7 @@ Proof.
   change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
   pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach At) as Cut.
   assert (Roots : resident w md c next t).
-  { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] _ Plan Ctx Framed
+  { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] _ Objects Plan Ctx Framed
       (body_frame _ _ _ _ _ Body) Chain Size Saved Heap Slots Lock _ (at_cut _ _ _ _ _ _ _ Cut)).
     - intros n Need Class Other. apply (proj2 (carry_pointer w md ge c l next V Normal Reads Env Ready Reach Step eq_refl) n Need Class).
       unfold call_at in At. rewrite At,Void. easy.

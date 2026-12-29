@@ -15,7 +15,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLoad SelectReturn SelectStoreForm SelectStoreLine SelectStoreSegment SelectStoreLinks SelectStoreRetained
   SelectLet SelectCompare SelectFootprint SelectInv SelectLiteral.
 From Backend Require SelectMap SelectMapActive SelectMapOuter.
-From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand.
+From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalKeep SelectLocalHeapWrite.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -69,10 +69,11 @@ Lemma protected_after x c entry st locals cs b lead ins rest j m fuel u v K ro a
   (retained_on w md c next v K ro arrays /\
    SelectRuntime.lock_state w (bytes v) (tls (call_machine c)) = SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) /\
    SelectRuntime.metadata_kept w u v) ->
-  body_demands w md next u K ro ->
-  active_frame w md os a c entry next v /\ resident w md c next v.
+  body_demands w md next u K ro -> excludes_locals (lc_frame cur) K ->
+  active_frame w md os a c entry next v /\ resident w md c next v /\
+  SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) entry u v.
 Proof.
-  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping Regions Protected (New & Lock & Meta) [Live Forward].
+  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping Regions Protected (New & Lock & Meta) [Live Forward] Excluded.
   pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
   destruct Active as [Rep Area Slots _ Links Cont Align Limit OriginAt].
   pose proof (Area _ _ Plan Ctx) as Room.
@@ -101,7 +102,11 @@ Proof.
       intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
       pose proof (Area _ _ P C) as Exit. pose proof (proj1 (exit_link _ _ _ Exit Framed)).
       pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. unfold stack_slack. lia.
-  - exists K,ro,arrays. split; [exact New|]. split.
+  - split.
+    2: { intros d Slot _ _. unfold contents. apply read_at_agree. intros i I. apply Protected,SelectRuntime.protect_reserved.
+         left. pose proof (slot_range _ _ _ _ Slot). pose proof (slot_limit _ _ _ _ Slot).
+         cbn in I. destruct Bounds. unfold stack_slack,at_slot in *. lia. }
+    exists K,ro,arrays. split; [exact New|]. split; [exact Excluded|]. split.
     + assert (Same : forall name off', In (name,P) (function_temps f) -> pm_lower pm name = HSlot off' ->
         SelectRuntime.word_at v (get_reg S64 RBP v - off') = SelectRuntime.word_at u (get_reg S64 RBP u - off')).
       { intros name off' Class' Slot'. rewrite (proj1 (body_frame _ _ _ _ _ Body)),(proj1 (body_frame _ _ _ _ _ State)).
@@ -143,12 +148,13 @@ Lemma store_after x c entry st locals cs b lead ins rest j m fuel u v K ro array
   chain md (call_machine c) cs entry v ls -> body pm rc entry last v -> mapped v = mapped u ->
   (forall y, bytes v y = write_at z (bytes u) addr val y) -> K base -> object_region base (m_regions m) = Some obj ->
   r_life obj = Live -> base <= addr -> addr + operand_size z <= r_end obj ->
-  body_demands w md next u K ro ->
-  active_frame w md os a c entry next v /\ resident w md c next v.
+  body_demands w md next u K ro -> excludes_locals (lc_frame cur) K ->
+  active_frame w md os a c entry next v /\ resident w md c next v /\
+  SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) entry u v.
 Proof.
-  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found Alive Low High Live.
+  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found Alive Low High Live Excluded.
   refine (protected_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last (lc_mem next)
-    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ Live).
+    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ Live Excluded).
   - intros y Word. rewrite Store. apply write_bytes_outside.
     pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
     unfold operand_size in High. lia.
@@ -170,7 +176,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
   destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active] _|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -270,7 +276,7 @@ Proof.
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
-    destruct Roots as (K & ro & arrays & Ret & Old & Parents & Scanned & Free). pose proof Program as (_ & Plain & Reads & Env).
+    destruct Roots as (K & ro & arrays & Ret & Excluded & Old & Parents & Scanned & Free). pose proof Program as (_ & Plain & Reads & Env).
     pose proof (SelectMapActive.active_shape _ _ _ _ a c entry (cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel) u K ro arrays Valid Ready (SelectRuntime.linked_origins _ _ Honest)
       Map At Active Ret (proj1 Scanned)) as Shape.
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
@@ -294,13 +300,19 @@ Proof.
     destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Live].
     destruct (store_after x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last
       addr z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found
-      Alive Low High Live) as [After Resident].
+      Alive Low High Live Excluded) as (After & Resident & Words).
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+      * eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact Room|exact Words| |exact Excluded|exact Kept|exact Found|reflexivity|].
+        -- intro Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+        -- exact (access_declarations lead p ptr delta gap q side n Write al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
+        -- intros y Away. split; [|reflexivity]. unfold store_bytes. cbn [m_bytes].
+           destruct ((addr <=? y) && (y <? addr + operand_size z)) eqn:Inside; [|reflexivity].
+           rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside. lia.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

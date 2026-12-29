@@ -7,8 +7,16 @@ From Stdlib Require Import ZArith Bool Lia List String.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout EmitInst Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Checks Amd64Access Amd64NativeHeap Amd64Procedure SelectHeap SelectFootprint
-  Located SelectRep SelectTerms SelectRetained SelectStoreHeap.
+  Located LocatedAllocation SelectRep SelectTerms SelectRetained SelectStoreHeap.
 Local Open Scope Z_scope.
+
+(** A scalar move either stays inside the caller's stack or uses a
+    pointer that the current IR instruction can read. A reload into
+    a scratch register cannot change either permission. *)
+Definition grant c lo l p n r :=
+  (forall v, FileCall.owned c (lc_mem l) v p n r) \/
+  let fr := lc_frame l in access_through (view (lo_place lo (lf_fn fr)) (lf_store fr))
+    (lc_mem l) (next_uses (lf_at fr)) p n r.
 
 (** A non-null [[lower]] leaves room for the whole header, even when
     the collector has redirected the pointer to its free singleton. *)

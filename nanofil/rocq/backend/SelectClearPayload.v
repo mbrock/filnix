@@ -136,14 +136,15 @@ Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses r
   prepared_insts locs = [] -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr addr (Obj base))) ->
   raw_address addr 0 = addr -> placed_at (output_lines os) pc lines -> (forall i, (pc <= i < endpc)%nat -> cut i = false) ->
-  stored_source x val -> (reached md ge c before -> located_operands lo before) ->
+  stored_source x val -> (reached md ge c before -> located_operands lo before) -> excludes_locals (lc_frame l) K ->
   (forall t value tag, let next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
     local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
+    SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) s u t ->
     run (cut endpc) next endpc t) -> run (cut pc) l pc u.
 Proof.
   intros f rc lo pm l physical before lines endpc cut run (Valid & Plain & Reads & Env) Origins Fn Ready Reach Plan Ctx
     Frame Active Back H Live Parents Scanned Free Keep Found Alive Pos NZ RW Pass Aux Spare Array Lower Base Saved
-    Member LP Use Input Bits Skip Ghost Class Path Only Word Fits Here Inside Good Typed Exit.
+    Member LP Use Input Bits Skip Ghost Class Path Only Word Fits Here Inside Good Typed Excluded Exit.
   assert (Body : body pm rc s (after_poll st u) u).
   { destruct (here _ _ _ _ _ _ _ _ Active) as (pl & rc' & P & C & Body).
     change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P. rewrite Plan in P. injection P as <-.
@@ -192,6 +193,6 @@ Proof.
     assert (Ret : retained_on w md c physical u K ro arrays) by (destruct H; constructor; assumption).
     destruct (clear_after w md os a x c s st locals cs b ins rest j m fuel u v K ro arrays last addr value lw tag base obj
       Ready Plan Ctx Frame Active Body Only Ret Parents Scanned (active_shape w md os rt a c s physical u K ro arrays Valid Ready Origins Back Fn Active Ret (proj1 Scanned))
-      Free Same Keep Found Alive Pos NZ RW Pass Home Range AfterStore) as [After Resident].
+      Free Same Keep Found Alive Pos NZ RW Pass Home Range AfterStore Excluded) as (After & Resident & Words).
     apply Exit; try assumption. intros y Lent. cbn [set_bytes mapped]. rewrite (proj1 (proj2 Same)). now apply Back.
 Qed.

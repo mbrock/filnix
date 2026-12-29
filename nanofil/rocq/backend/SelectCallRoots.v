@@ -3,7 +3,8 @@
     yet, so the collector need not follow the old value in its slot. *)
 
 From Stdlib Require Import List ZArith Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require SelectLocalStart.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64StaticUsesLines
   Located LocatedAllocation LocatedNeed LocatedLive Gimso SelectRep SelectStack SelectEntry SelectCall
   SelectRuntime SelectDriver SelectRetained SelectLiveness.
@@ -31,7 +32,7 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel res call g first
     incoming_roots w md K m ro entry (lc_frame (entry_state g init first callers m fuel))) ->
   resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
-  intros outer sy l lf callers Defs V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Active _] & Older & [Pages Words] & Free)
+  intros outer sy l lf callers Defs V Plain Reads Env Ready Path (K & ro & arrays & Heap & _ & [Active _] & Older & [Pages Words] & Free)
     Skip Blocks Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _ & Top & _) Child Map Change Above
     (os & link & a & Origins & Backed & Fn & Frame) Incoming.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
@@ -40,6 +41,9 @@ Proof.
     unfold reserved,cc,cc_at,outer in *. lia. }
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as New.
   exists K,ro,arrays. split; [destruct New; constructor; assumption|].
+  split.
+  { intros x n base Member Eq. change (lookup x (SelectLocalStart.pending g) = Some (Some base)) in Eq.
+    rewrite (SelectLocalStart.undeclared g x n Member) in Eq. discriminate. }
   split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact (Incoming K ro Active Meta)]|]. split.
   2: { split; [|exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free)].
        refine (SelectMapActive.push_map w md os link a c s l u K ro arrays entry V Ready Origins Backed Fn Frame Heap

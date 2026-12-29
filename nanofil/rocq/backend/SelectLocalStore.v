@@ -1,0 +1,89 @@
+(** A checked store updates the local's payload at the offset named
+    by the [[check]]. We use the machine address for the stack write
+    and the reserved base for the IR write. *)
+From Stdlib Require Import List Bool ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64LoopGuard Amd64File Amd64AuditEffect
+  Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation LocatedTyped
+  SelectRep SelectFile Gimso SelectFragment SelectCompare SelectAccessStep SelectStoreLine SelectDriver
+  SelectSpill SelectLiteral SelectScalar SelectInv SelectLiveness SelectLocalPrefix SelectLocalInit
+  SelectLocalState SelectLocalPrivate SelectLocalRoots SelectLocalWrite SelectRetained.
+From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Lemma store_local w md os {rt} (a : addresses rt (output_lines os)) hs ge c f pl rc st last locals b ins
+    locs rest j m fuel u v q id size base obj root off d width k z pc n al :
+  let lo := layout_of md in let pm := lo_place lo f in let s := call_machine c in
+  let l := cursor f st locals [] b ins j m fuel in
+  let before := cursor f last locals [] b (RawStore width 0 d (Tmp q) :: locs ++ rest) j m fuel in
+  let p := at_slot s (ls_payload obj)+off in let lines := rraw_store rc width d in
+  let finish := (pc + length lines)%nat in
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  SelectRuntime.origin_links w rt -> In (IFunc f) md ->
+  pm = allocated_placement f pl rc -> scalar_store_size width = Some z -> Semantics.width_value_class width = Some k ->
+  store_operand pm rc c s u k d -> body pm rc s st u -> SelectALU.unchanged u v RAX ->
+  get_reg S64 RAX v = p -> accessible z p u = true -> grant c lo l p (operand_size z) Write ->
+  operand_size z <= n -> access_res m (base+off) (Obj base) n Write al = Some ok ->
+  prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last -> located_operands lo before ->
+  lookup q (view pm last) = Some (WPtr (mkPtr (base+off) (Obj base))) -> raw_address (base+off) 0 = base+off ->
+  f = call_function c -> declarations ins = [] -> declarations rest = [] ->
+  In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
+  storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
+  0 <= off -> off+n <= size -> fuel < 0 -> active_frame w md os a c s l u ->
+  (exists start, inv w md os a ge c l start u) -> placed_at (output_lines os) pc lines ->
+  (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
+  (forall mem, exists y, site os md y (cursor f last locals [] b rest j mem fuel) finish) ->
+  segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md)
+    (rep os md (inv w md os a ge)) c false l pc v.
+Proof.
+  intros lo pm s l before p lines finish Plan Ctx Origins MemberF Pm Width Class Operand Body Same Address Access Grant Size Pass
+    Skip Path Ghost Typed ProofWord Exact Fn Start End Member Lookup Layout Storage Installed Low High Neg Active
+    [start [Ready Outside Origin Initial Replay Back _ Roots Program Live]] Here Inside [Boundary Begin] Site.
+  pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Image.
+  pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
+  rewrite <- Address in Access,Grant.
+  destruct (store_trace a c lo l v rc d width z k pm last s ge u Width Class Operand (preserve_body _ _ _ _ _ _ Same Image)
+    ltac:(intros name src E; subst d; exact (Typed name src (or_introl eq_refl))) (proj1 (proj2 Same)) Access Grant)
+    as (val & Eval & Trace).
+  pose proof (raw_store_path ge lo f last locals [] b locs rest j m fuel width z d q (base+off) 0 k _ _ val
+    Skip Width Class Eval ProofWord Exact Allowed) as Done.
+  set (next := cursor f last locals [] b rest j (store_bytes m (base+off) (operand_size z) val) fuel).
+  assert (Full : local_path ge lo [] l next) by (eapply rt_trans; [exact Path|exact Done]).
+  set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge c next finish t).
+  pose proof (store_nonempty rc width z d Width) as Nonempty.
+  assert (Stop : match lines with [] => cuts os md pc | _ => false end = false) by (unfold lines; destruct (rraw_store _ _ _); congruence).
+  rewrite <- Stop. refine (placed_segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge lo
+    (cuts os md) (rep os md (inv w md os a ge)) exit finish l _ _ _ l v (rt_refl _ _ _) Here eq_refl Inside _).
+  { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [apply Site|exact Result]. }
+  refine (trace_fragment a c lo l ge pc _ v _ exit Nonempty Trace _).
+  intros t (mid & data & [B [M Reg]] & -> & Bits). exists next. split; [exact (local_run _ _ _ _ _ Full)|].
+  split; [reflexivity|]. split; [reflexivity|]. destruct Same as (Bytes & Map & Other). rewrite Bytes in B. rewrite Map in M.
+  set (result := set_bytes (write_at z (bytes mid) (get_reg S64 RAX v) data) mid).
+  assert (Store : forall y, bytes result y = write_bytes (operand_size z) (bytes u) p val y).
+  { intros y. unfold result. cbn [set_bytes bytes]. rewrite Address,B,<- (write_at_wrap _ _ _ data y),Bits. apply write_at_wrap. }
+  assert (Private : forall y, ~ SelectLocalApart.occupies s obj root y -> bytes result y = bytes u y).
+  { intros y Away. rewrite Store. apply write_bytes_outside.
+    unfold layout_ok in Layout. rewrite Storage in Layout. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout.
+    unfold SelectLocalApart.occupies,p,at_slot in *. lia. }
+  pose proof Program as (Valid & Plain & Reads & Env).
+  destruct Roots as (K & ro & arrays & Heap & Exclude & Cells & _ & Scanned & Lock).
+  destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Initial Full Cells) as [Reached New].
+  pose proof Installed as (Lo & Hi & _ & Region & Own & _).
+  assert (Has : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
+  pose proof (retain_write w md c l next u K ro arrays base size off (operand_size z) val Ready ltac:(now rewrite <- Fn)
+    Lo Hi Region Own (Exclude id size base Member Lookup) Low ltac:(lia) eq_refl Heap) as Kept.
+  rewrite Pm in Image.
+  assert (Regs : forall r, SelectALU.observed r -> r <> RAX -> get_reg S64 r mid = get_reg S64 r u).
+  { intros r Obs Ne. now rewrite Reg,Other. }
+  destruct (after_private w md os a c f pl rc l last locals b rest j (store_bytes m (base+off) (operand_size z) val) fuel u result K ro arrays id size obj root
+    Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage M Private
+    (fun r => Regs _ (or_intror (or_intror (ex_intro _ r eq_refl))) ltac:(destruct r; discriminate))
+    (Regs _ (or_introl eq_refl) ltac:(discriminate)) (Regs _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid MemberF Scanned Lock) as [Frame Resident].
+  constructor; try assumption.
+    + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Full).
+    + change (backed c mid). unfold backed. now rewrite M.
+    + apply running; [|now exists s|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].
+    + eapply after_write; [exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|lia|exact Allowed|exact Store].
+Qed.

@@ -44,7 +44,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw :
   stack outer + 8 <= tls s \/ tls s + 24 <= stack s ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller ->
-  call_home pm caller dest -> adapter_window md os a lf cs caller dest f s resume ->
+  local_objects (lf_fn lf) = [] -> call_home pm caller dest -> adapter_window md os a lf cs caller dest f s resume ->
   adapter_link md outer cs parent before ls caller s -> rc_framed caller = true ->
   frame_link caller parent <> 0 -> backed c before -> frame_ready (mkLConfig lf cs m fuel) ->
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before ->
@@ -57,7 +57,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw :
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   run (cut resume) l resume v.
 Proof.
-  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins [Pages Slots] Free Chain Child Limit Apart Plan Ctx Home
+  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins [Pages Slots] Free Chain Child Limit Apart Plan Ctx Objects Home
     Window Link Framed NZ Back Control Old Low Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
   pose proof Program as (Valid & Plain & Keep & Env).
   pose proof (here w md rt _ _ _ _ _ Old) as (p & q & P0 & Q0 & Body).
@@ -128,11 +128,12 @@ Proof.
     + unfold backed. rewrite Map'. exact BackV.
     + apply running; [exact Control|now exists parent|exact StartAt].
     + refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links K ro arrays x cap lw out t
-        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins _ Free Member Home Plan Ctx Framed Control _ Parent Apart Same Private Stack Before State Root LW Writes).
+        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins _ Free Member Objects Home Plan Ctx Framed Control _ Parent Apart Same Private Stack Before State Root LW Writes).
       { intros Head' Meta. split; [unfold SelectMap.outer_mapped; change (mapped z) with (mapped v); now rewrite Same|].
         rewrite Head'. eapply SelectMapLocal.saved_map; [exact Slots|exact Meta|].
         intros p _ Away Buffer. apply Agree; [exact Away|]. unfold cc in *. now rewrite Thread in Buffer. }
       change (tls s = tls parent) in TLS. unfold top_link at 1. rewrite TLS.
       rewrite (frame_top _ _ _ Frame),Framed in Head. exact Head.
+    + intros HasLocals. exact (False_rect _ (HasLocals Objects)).
 Qed.
 End Finish.

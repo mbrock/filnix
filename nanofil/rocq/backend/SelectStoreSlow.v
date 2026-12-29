@@ -55,7 +55,7 @@ Theorem slow_store {functions : FileCall.table} {rt os} (a : addresses rt (outpu
 Proof.
   intros l run [Valid Plain Reads Built Honest Ready Out Fn Plan Ctx Check [obj [Found Life]]] Pending TLS Args Reach Line Done.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Pending Plan Ctx) as Body.
-  destruct Pending as [State Back Heap Roots Older Scanned Free Dest].
+  destruct Pending as [State Back Heap Roots Older Scanned Free Dest Apart].
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
@@ -64,7 +64,7 @@ Proof.
     [exact Valid|exact Plain|exact Reads|exact Built|exact Honest|exact Ready|exact Out|exact Fn|exact Plan|exact Ctx|exact Check|
      exact State|exact Back|exact Heap|now rewrite BP|exact Older|exact Scanned|exact Free|exact TLS|exact Found|exact Life|now rewrite BP|
      exact Args|exact Reach|exact Line|].
-  intros t K' arr next At Storage Member Result Same Map Active Ret Live Wait Rows Release.
+  intros t K' arr next At Storage Subset Member Result Same Map Active Ret Live Wait Rows Release.
   destruct Storage as (_ & Stack & _ & _ & Meta & _).
   assert (Words : frame_words rc s u t).
   { intros d Range. apply read_at_agree. intros i I. cbn in I. pose proof (exit_apart _ _ _ Area).
@@ -81,4 +81,5 @@ Proof.
   - intros J New. apply Dest. eapply slot_demands; [| |exact New].
     + intros n k d M O. symmetry. now apply (Slots n k d).
     + intros x M. destruct (Meta x M). now split.
+  - intros x n d Member' Eq D. exact (Apart x n d Member' Eq (Subset d D)).
 Qed.

@@ -25,35 +25,27 @@ Proof.
   destruct w; try discriminate Width; injection Width as <-; destruct r; eexists; repeat split; intros; reflexivity.
 Qed.
 
-Theorem store_line {rt code} (a : addresses rt code) c lo l u rc d w z r
-    K ro arrays v lw cap p raw n al :
+Theorem store_line {rt code} (a : addresses rt code) c lo l u rc d w z r :
   scalar_store_size w = Some z -> nm_find d (rc_reg rc) = Some r ->
-  let x := get_reg S64 RAX u in let lf := lc_frame l in
-  heap_on K (lc_mem l) ro arrays v -> lower_on K (lc_mem l) ro v lw cap ->
-  mapped u = mapped v -> In p (next_uses (lf_at lf)) ->
-  lookup p (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr raw cap)) ->
-  operand_size z <= n -> access_res (lc_mem l) x cap n Write al = Some ok ->
-  access_res (lc_mem l) x cap (operand_size z) Write 1 = Some ok /\
+  let x := get_reg S64 RAX u in
+  accessible z x u = true -> grant c lo l x (operand_size z) Write ->
   exists line, rraw_store rc w (Tmp d) = [line] /\ instruction_only line /\
     permitted FileCall.owned a lo c l u line /\
     forall h pc, file_step a h pc line u = Some (Go (S pc),
       set_bytes (write_at z (bytes u) x (get_reg z (home_register r) u)) u).
 Proof.
-  intros Width Home x lf Heap Root Map Use Value Size Pass.
-  pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
-  destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ z Heap Root Size Pass) as [Access _].
-  unfold accessible in Access. rewrite <- Map in Access. fold (accessible z x u) in Access.
+  intros Width Home x Access Allowed.
   destruct (store_decode _ _ _ _ _ Width Home) as (line & Lines & Decode & Call & Extra & Ret & Form & Inst).
   assert (Addr : effective_address (mkAddress RAX 0) u = x).
   { unfold effective_address. cbn [address_base address_displacement]. rewrite Z.add_0_r. apply wrap_small, get_reg_range. }
-  split; [exact Allowed|]. exists line. split; [exact Lines|]. split; [exact Inst|]. split.
+  exists line. split; [exact Lines|]. split; [exact Inst|]. split.
   - exists (Basic (Ordinary (IStore z (home_register r) (mkAddress RAX 0)))).
     split; [unfold file_decode; now rewrite Call,Extra,Form,Decode|].
     intros addr len need A. rewrite file_attempted_basic in A.
     change (Some (effective_address (mkAddress RAX 0) u,operand_size z,Write) = Some (addr,len,need)) in A.
     rewrite Addr in A.
-    injection A as <- <- <-. right. right. split; [apply Call|]. split; [exact Ret|].
-    exists p,raw,cap. auto.
+    injection A as <- <- <-. destruct Allowed as [Own|Through]; [left; apply Own|].
+    right. right. split; [apply Call|now split].
   - intros h pc. unfold file_step. rewrite Call,Extra,Ret,Form,(audit_decode_sound _ _ _ _ _ Decode).
     cbn [audit_step Amd64Step.step]. now rewrite Addr,Access.
 Qed.
@@ -101,20 +93,17 @@ Qed.
 (** The store must write the same bytes whether its operand comes
     from a register, a frame slot or the instruction itself. *)
 Lemma store_trace {rt code} (a : addresses rt code) c lo l u rc d w z k pm st s ge
-    K ro arrays v lw cap p raw n al :
-  let x := get_reg S64 RAX u in let lf := lc_frame l in
+    v :
+  let x := get_reg S64 RAX u in
   scalar_store_size w = Some z -> Semantics.width_value_class w = Some k -> store_operand pm rc c s v k d ->
   body pm rc s st u -> (forall name src, d = Tmp name -> In (name,src) (pm_temps pm) -> exists v,
     lookup name (view pm st) = Some v /\ read_temp pm st name src = Some v /\ word_at_class src v = Some v) ->
-  heap_on K (lc_mem l) ro arrays v -> lower_on K (lc_mem l) ro v lw cap ->
-  mapped u = mapped v -> In p (next_uses (lf_at lf)) ->
-  lookup p (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr raw cap)) ->
-  operand_size z <= n -> access_res (lc_mem l) x cap n Write al = Some ok ->
-  access_res (lc_mem l) x cap (operand_size z) Write 1 = Some ok /\
+  mapped u = mapped v -> accessible z x v = true -> grant c lo l x (operand_size z) Write ->
   exists val, value_x ge (view pm st) k d = Some (WInt val) /\
     trace a c lo l (rraw_store rc w d) u (stored u z val).
 Proof.
-  intros x lf Width Kind Operand Body Read Heap Root Map Use Input Size Pass.
+  intros x Width Kind Operand Body Read Map Access Allowed.
+  unfold accessible in Access. rewrite <- Map in Access. fold (accessible z x u) in Access.
   destruct d as [d|num|]; [| |contradiction].
   - destruct Operand as [(src & Member & Fits) Home]. destruct (Read d src eq_refl Member) as (word & Lookup & Readback & Class).
     destruct Body as [Homes [BP _]]. destruct (nm_find d (rc_reg rc)) as [r|] eqn:Reg.
@@ -122,36 +111,30 @@ Proof.
          destruct (Homes d src (HSlot off) Member (or_introl (eq_sym Place))) as (_ & _ & _ & Bits).
          rewrite <- Place in Bits.
          destruct (stored_bits _ _ _ _ _ _ _ _ _ Width Kind Fits Readback Class Bits) as (val & half & Eval & Half & _ & Eq).
-         pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
-         destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ z Heap Root Size Pass) as [Access _].
-         unfold accessible in Access. rewrite <- Map in Access.
-         split; [exact Allowed|]. exists val. split; [cbn [value_x]; now rewrite Lookup|].
+         exists val. split; [cbn [value_x]; now rewrite Lookup|].
          assert (Valid : slot_ok rc s u off) by (destruct Good; constructor; try assumption; unfold accessible; now rewrite Map).
          pose proof (reload a c lo l s Bounds rc u off half "rdx" "edx" RDX Valid BP eq_refl eq_refl) as Move.
          assert (Lines : rraw_store rc w (Tmp d) = rload rc (Tmp d) k "d" ++ store_insn w "d").
          { unfold rraw_store. rewrite Reg. destruct w; try discriminate; injection Kind as <-; reflexivity. }
          rewrite Lines. unfold rload. rewrite Half,Reg. unfold with_slot. rewrite Slot.
-         exact (via_rdx a c lo l p raw cap u z w _ _ val Width Move Eq Use Input Access Allowed). }
-    destruct (store_line a c lo l u rc d w z r K ro arrays v lw cap p raw n al Width Reg Heap Root Map Use Input Size Pass)
-      as (Allowed & line & Lines & Inst & Permit & Step).
+         exact (via_rdx a c lo l u z w _ _ val Width Move Eq Access Allowed). }
+    destruct (store_line a c lo l u rc d w z r Width Reg Access Allowed)
+      as (line & Lines & Inst & Permit & Step).
     destruct (Homes d src (HReg r) Member (or_introl (eq_sym Home))) as [Bank Bits].
     rewrite <- Home in Bits.
     destruct (stored_bits _ _ _ _ _ _ _ _ _ Width Kind Fits Readback Class Bits) as (val & half & Eval & _ & Eq & _).
-    split; [exact Allowed|]. exists val. split; [cbn [value_x]; now rewrite Lookup|].
+    exists val. split; [cbn [value_x]; now rewrite Lookup|].
     rewrite Lines. destruct line; try contradiction. split; [exact Permit|]. intros h pc. rewrite Step.
     eexists. split; [reflexivity|]. exists u,(get_reg z (home_register r) u). repeat split; auto.
     rewrite <- Eq. unfold get_reg. now rewrite !wrap_narrower by (destruct z; cbn; lia).
-  - pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
-    destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ z Heap Root Size Pass) as [Access _].
-    unfold accessible in Access. rewrite <- Map in Access.
-    assert (Eval : exists val, value_x ge (view pm st) k (Const num) = Some (WInt val))
+  - assert (Eval : exists val, value_x ge (view pm st) k (Const num) = Some (WInt val))
       by (destruct w; try discriminate; injection Kind as <-; eexists; reflexivity).
-    destruct Eval as [val Eval]. split; [exact Allowed|]. exists val. split; [exact Eval|].
-    exact (literal_trace a c lo l p raw cap rc u z w k num ge _ val Width Kind Eval Use Input Access Allowed).
+    destruct Eval as [val Eval]. exists val. split; [exact Eval|].
+    exact (literal_trace a c lo l rc u z w k num ge _ val Width Kind Eval Access Allowed).
 Qed.
 
-Lemma raw_store_path ge lo f st locals cs b locs rest j m fuel w z d q base off k u cap val :
-  let pm := lo_place lo f in let x := get_reg S64 RAX u in
+Lemma raw_store_path ge lo f st locals cs b locs rest j m fuel w z d q base off k x cap val :
+  let pm := lo_place lo f in
   let i := RawStore w off d (Tmp q) in
   let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
   prepared_insts locs = [] -> scalar_store_size w = Some z -> Semantics.width_value_class w = Some k ->
@@ -160,7 +143,7 @@ Lemma raw_store_path ge lo f st locals cs b locs rest j m fuel w z d q base off 
   access_res m x cap (operand_size z) Write 1 = Some ok ->
   local_path ge lo [] l (cursor f st locals cs b rest j (store_bytes m x (operand_size z) val) fuel).
 Proof.
-  intros pm x i l Skip Width K Eval ProofWord Exact Access.
+  intros pm i l Skip Width K Eval ProofWord Exact Access.
   - eapply rt_trans; [|exact (local_locations ge lo [] f st locals cs b locs rest j _ fuel Skip)].
     apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros name _ []]]]. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view pm st) locals None (Exec b (locs ++ rest) j))

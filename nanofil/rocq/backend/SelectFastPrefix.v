@@ -24,6 +24,7 @@ Lemma fast_prefix w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l 
   SelectRuntime.ready w md c -> reached md ge c l -> active_frame w md os a c s l u ->
   backed c u -> SelectRetained.resident w md c l u -> local_path ge (layout_of md) [] l next ->
   lc_mem next = lc_mem l -> lc_callers next = lc_callers l -> lf_fn (lc_frame next) = f ->
+  lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
   (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
   only_ghosts (lf_store (lc_frame l)) (lf_store (lc_frame next)) ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -36,7 +37,7 @@ Lemma fast_prefix w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l 
     contents s v d = base -> segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false next last v) ->
   segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false l pc u.
 Proof.
-  intros f sy pm lines last result V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn First Last Ghost
+  intros f sy pm lines last result V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost
     Plan Ctx Body Aux Slot Pair Header Link Lower Row Here Inside Exit.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
@@ -54,7 +55,7 @@ Proof.
     2: { intros v End. exists next. split; [exact (local_run _ _ _ _ _ Steps)|exact End]. }
     unfold lines,prefix. eapply trace_app; [exact Guard|]. intros t (v & Same & C & ->).
     destruct (saved_guard w md os a ge c s l next u v pl rc d base V Plain Reads Env Ready Path State Back Roots Steps
-      Mem CS Fn First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot) as (At & Back' & Live & Word).
+      Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot) as (At & Back' & Live & Word).
     set (t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v) in *.
     pose proof Live as (K & ro & arrays & Heap & _).
     destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (_ & _ & Map & Tag & _).

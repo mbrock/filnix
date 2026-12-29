@@ -33,7 +33,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
-  frame_ready l -> external_site ge (config_of lo l) site -> honest_imports w rt a ge table ->
+  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site -> honest_imports w rt a ge table ->
   resolved w rt a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
   nth_error (output_lines os) (S pc) = Some (ins0 "jmp" [sym out]) ->
   label_pc (output_lines os) out = Some exit -> (resume < List.length (output_lines os))%nat ->
@@ -58,7 +58,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   SelectFramedSafety.valid_context w F inner /\ SelectContext.entered F w inner /\
   fragment result a c ge lo (after_import parent rc dest pop resume l site out exit pc) [fast_line] pc l u.
 Proof.
-  intros lf f pm k inner child links F pop Program Ready Reach Replay Control Site Honest Link Here Jump Label Bound Addr Floor
+  intros lf f pm k inner child links F pop Program Ready Reach Replay Control Objects Site Honest Link Here Jump Label Bound Addr Floor
     Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given ExtraWords Regs Align Back Limit TLS Heap Lock Chain Top All Linked Trace Origins Scan.
   set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
@@ -118,7 +118,7 @@ Proof.
   assert (Size : List.length (lc_callers l) = List.length ls).
   { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
   destruct (resume_delivery w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v
-    Program Ready Reach Replay Control Site (packed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
+    Program Ready Reach Replay Control Objects Site (packed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
     State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Delivery) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].

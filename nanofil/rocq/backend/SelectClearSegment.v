@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   SelectMoves SelectAuxSlot SelectClearTrace SelectClearPayload SelectStoreState SelectStoreSlow SelectStoreInterval
   Emit SelectWindows SelectStoreBarrier SelectScalar SelectAccessPath SelectAccessRun SelectAccessSource SelectReturn SelectLet Gimso SelectMap SelectMapLocal.
 From Backend Require Import LocatedTyped SelectClearForm SelectLoad SelectLoadForm SelectStoreMoves.
-From Backend Require SelectPollFrame Amd64NativeReuseSetup.
+From Backend Require SelectPollFrame Amd64NativeReuseSetup SelectLocalHeapWrite SelectLocalState.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -47,6 +47,7 @@ Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses r
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  excludes_locals (lc_frame l) K -> SelectLocalState.live w md c first u ->
   slot (rc_cx rc) KAux = Some aux -> aux_slot rc pm aux = true ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some d -> slot_access rc c s m u d S64 Read ->
   saved_source x p = true -> In (p,P) (pm_temps pm) -> pm_lower pm p = HSlot d ->
@@ -58,10 +59,11 @@ Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses r
   stored_source x n -> (forall z, reached md ge c z -> located_operands lo z) ->
   (forall last t value tag, let next := cursor f last locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
     local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
+    SelectLocalState.live w md c next t ->
     run (cut endpc) next endpc t) -> run false first pc u.
 Proof.
   intros f rc lo pm raw ins first l base tail lines endpc cut run Program Honest Built Labels X Fn Ready Outside Reach Machine
-    Plan Ctx Poll Kind Active Body Back H LiveNow Parents Scanned Free Aux Spare Lower Access Saved Member LP Input Low Bits
+    Plan Ctx Poll Kind Active Body Back H LiveNow Parents Scanned Free Excluded Locals Aux Spare Lower Access Saved Member LP Input Low Bits
     Lead Skip Trail Q Ghost Class Earlier Here Inside Source Typed Exit.
   assert (Frame : rc_framed rc = true) by (unfold SelectPollFrame.check in Poll; repeat apply andb_prop in Poll as [Poll _]; exact Poll).
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
@@ -132,7 +134,7 @@ Proof.
     assert (Order : (pc <= i)%nat).
     { unfold endpc,lines,checked_lines,tail in End. rewrite !length_app,helper_length in End. lia. }
     refine (store_interval a c ge hs rep i v w md K ro arrays s f st locals cs b ins j m fuel (lowered x) rc base block index
-      n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
+      n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ Excluded Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
     + intros y Lent. rewrite Map. now apply Back.
     + now rewrite Bytes.
     + destruct n as [name| |]; [|exact I|contradiction].
@@ -145,14 +147,23 @@ Proof.
       cbn [allocated_placement pm_lower].
       unfold lower_home. unfold SelectLoadForm.kept in Has. unfold f. now rewrite Has,LowSlot.
     + intros k Range. apply Inside. lia.
-    + intros t J arr _ Running Stack Ret Now Older Rows Lock Used NZ Array Slots.
+    + intros t J arr _ Running Stack Ret Now Older Rows Lock Private Used NZ Array Slots Other.
       assert (Base : contents s t d = base).
       { rewrite (Slots p P d Member (or_intror (conj eq_refl (eq_sym LP)))).
         unfold contents,at_slot,base. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Body)). reflexivity. }
       refine (clear_payload w md os a hs ge rep x c s st last locals cs b ins trail rest j m fuel t J ro arr p d aux addr
         base obj q n block index (i+19)%nat Program (SelectRuntime.linked_origins _ _ Honest) Fn Ready Reach Plan Ctx Frame Running Stack Ret Now Older Rows Lock Used Found Alive
-        Pos NZ RW Pass Aux Spare Array Lower Base Saved Member LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _) _).
+        Pos NZ RW Pass Aux Spare Array Lower Base Saved Member LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _) Private _).
       * intros k Range. apply Inside. change (i+19 <= k < i+19+length (clear_lines rc block index n p))%nat in Range. lia.
-      * intros out value tag next More Backed After Resident. rewrite <- End,Nat.add_assoc in Exit.
-        exact (Exit _ out value tag More Backed After Resident).
+      * intros out value tag next More Backed After Resident Words. rewrite <- End,Nat.add_assoc in Exit.
+        apply (Exit _ out value tag More Backed After Resident).
+        eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| | |exact Excluded|exact Kept|exact Found|reflexivity|].
+        -- intro Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+        -- intros e Good Unused Ne. assert (At : slot_ok rc s v e).
+           { destruct Good. constructor; try assumption. unfold accessible. now rewrite Map. }
+           destruct (Other e At Ne) as [Safe' Eq]. rewrite (Words e Safe' Unused Ne),Eq. unfold contents. now rewrite Bytes.
+        -- exact (access_declarations lead p p None [] q side 8 Write 8 prior locs raw trail rest Lead eq_refl Skip Trail I).
+        -- intros y Away. unfold store_aux,store_bytes. cbn [m_bytes m_aux].
+           destruct (Z.eqb_spec y addr); [lia|]. destruct (_ && _) eqn:Test; [|now split].
+           rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Test. lia.
 Qed.

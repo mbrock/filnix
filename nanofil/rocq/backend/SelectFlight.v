@@ -205,9 +205,11 @@ Proof.
         [exact PIn|now left|exact Source|exact Lower|exact Root|exact DIn|exact Result|now rewrite Keep by discriminate| |exact Copy|].
       - change (forall k, last (pm_home pm d) <> CCap k). rewrite Address,Word. discriminate.
       - intros; now apply Kept. }
+    assert (Free : untouched_words pm s u v).
+    { intros e Al Away. apply Kept; [|exact Al]. intros ->. apply (Away d P DIn). right. now split. }
     eapply offset_step; [exact Imm|rewrite Same; exact Addr|exact (local_run _ _ _ _ _ Steps)| |].
     all: intros; split; [split; [split; [reflexivity|now exists last]|exists pl,rc; auto using flags_body]|
-      split; [exact (conj eq_refl (conj eq_refl (conj Origin (conj Map (conj eq_refl Private)))))|exists [d]; split; [exact Steps|exact Flow]]]. }
+      split; [exact (conj eq_refl (conj eq_refl (conj Origin (conj Map (conj eq_refl Private)))))|exists [d]; split; [exact Steps|split; [exact (conj eq_refl (conj eq_refl Free))|exact Flow]]]]. }
   destruct (shared_lower cx (LowerOf (Tmp p)) d) eqn:Share; intros pc Here.
   - unfold shared_lower in Share. rewrite From, Dest in Share. apply andb_true_iff in Share.
     destruct Share as [_ Eq]. apply Z.eqb_eq in Eq. subst dest. apply (Finish pc st); auto.

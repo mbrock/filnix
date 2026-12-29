@@ -90,8 +90,7 @@ Lemma resume_poll w md os rt (a : addresses rt (output_lines os)) c s l u v next
     v = restore (rc_cx rc) t origin) ->
   active_frame w md os a c s next v /\ lock_state w (bytes v) (tls outer) = lock_state w (bytes u) (tls outer) /\
   (forall x, stack s + 8 <= x < stack outer + 8 -> bytes v x = bytes u x) /\
-  (forall n d, In (n,P) (function_temps f) -> pm_lower pm n = HSlot d ->
-    word_at v (get_reg S64 RBP v-d) = word_at u (get_reg S64 RBP u-d)).
+  forall d, slot_ok rc s u d -> contents s v d = contents s u d.
 Proof.
   intros outer f sy pm st Ready H State Map Maps Fn CS Plan Ctx Test Old New Chain Parents Later Catch Range Hist Way.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
@@ -103,14 +102,13 @@ Proof.
       symbol_address rt (origin_label (name_text (fn_name f)) which) = Some (word_at v (frame_link rc s + 8))) /\
     lock_state w (bytes v) (tls outer) = lock_state w (bytes u) (tls outer) /\
     (forall x, stack s + 8 <= x < stack outer + 8 -> bytes v x = bytes u x) /\
-    (forall n d, In (n,P) (function_temps f) -> pm_lower pm n = HSlot d ->
-      word_at v (get_reg S64 RBP v-d) = word_at u (get_reg S64 RBP u-d))).
+    (forall d, slot_ok rc s u d -> contents s v d = contents s u d)).
   { destruct Way as [Same|(h & t & Valid & Loan & Call & Eq)].
     - split; [eapply SelectSuspended.keep_callers; [exact Chain|exact Parents|intros; now rewrite Same]|].
       split; [exact (same_links _ _ _ _ _ Same (links _ _ _ _ _ _ _ _ State))|].
-      unfold word_at. rewrite Same. split; [exact (current_limit _ _ _ _ _ _ _ _ State)|].
+      unfold contents,word_at. rewrite Same. split; [exact (current_limit _ _ _ _ _ _ _ _ State)|].
       split; [exact (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed)|].
-      rewrite (proj1 (body_frame _ _ _ _ _ Old)),(proj1 (body_frame _ _ _ _ _ New)). auto.
+      auto.
     - set (arg := set_reg S64 RSI loc (tested u (tls outer) h)) in *.
       destruct Old as [Before Saved].
       destruct (setup_frame pm rc s st u h (tls outer) loc Before Saved) as (_ & _ & Homes & Frame).
@@ -154,10 +152,10 @@ Proof.
              ++ apply Older; [apply lent_stack; fold outer; unfold stack_slack; lia|fold outer; lia|].
                 change (stack arg + 0 <= x /\ (x < top arg + 8 \/ top arg + 8 + 8 <= x) /\ True). intuition lia.
              ++ change (x < top arg + 8 \/ top arg + 8 + 8 <= x). lia.
-          -- intros n d Class Slot. rewrite (proj1 Saved),(proj1 (body_frame _ _ _ _ _ New)).
-             assert (Member : In (n,P) (pm_temps pm)).
-             { change (In (n,P) (pm_temps (lo_place (layout_of md) f))). unfold layout_of. now rewrite LocatedNeed.allocated_inventory. }
-             exact (proj1 (stack_kept _ _ _ _ Convention _ (proj2 (proj2 Protect) n P d Member (or_intror (conj eq_refl (eq_sym Slot)))))). }
+          -- intros d Good. refine (proj1 (stack_kept _ _ _ _ Convention (at_slot s d) _)).
+             unfold stack_word. rewrite Top. change (reg64_at arg RSP) with (stack arg). change (reg64_at arg RBP) with (get_reg S64 RBP arg).
+             rewrite (proj1 Frame),(proj1 (proj2 Frame)). pose proof (slot_origin _ _ _ _ Good Framed).
+             pose proof (slot_range _ _ _ _ Good). unfold at_slot in *. lia. }
   destruct Resume as (All & Linked & Live & Origin & Free). split; [|exact Free].
   unfold sy in Plan,Ctx.
   constructor.

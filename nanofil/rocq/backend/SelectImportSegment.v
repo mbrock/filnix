@@ -64,14 +64,14 @@ Definition straight pc lines := placed_at (output_lines os) pc lines /\
 Theorem import_return parent rc dest pop resume l call out exit pc v initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  inv w md os a ge c initial start u -> straight resume (release pop ++ moves) ->
+  inv w md os a ge c initial start u -> local_objects (lf_fn (lc_frame l)) = [] -> straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
   straight pc [fast_line;ins0 "jmp" [sym out]] ->
   fragment result a c ge lo (after_import w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
   segment FileCall.owned result a hs ge lo cut rel c (cut pc) l pc v.
 Proof.
-  intros moves last [Ready Outside Origin _ _ _ _ _ Program] [Tail Quiet] [Cut Start] Site [End Clear] Label [Pair No] Run.
+  intros moves last [Ready Outside Origin _ _ _ _ _ Program] Objects [Tail Quiet] [Cut Start] Site [End Clear] Label [Pair No] Run.
   destruct (placed_split _ _ _ _ Tail) as [Pop Moves].
   destruct (placed_split _ pc [fast_line] [ins0 "jmp" [sym out]] Pair) as [Fast Jump].
   rewrite Nat.add_1_r in Jump. rewrite length_app in Quiet. unfold last in Cut,Start,Site. rewrite length_app in Cut,Start,Site.
@@ -99,7 +99,7 @@ Proof.
     refine (placed_segment FileCall.owned result a hs c ge lo cut rel _ (resume + (length (release pop) + length (line::tail))) next
       _ (line::tail) _ next t' (rt_refl _ _ _) Moves ltac:(lia) ltac:(intros; apply Quiet; lia) Read).
     intros dst mid t'' j _ (-> & -> & Backed & State & Roots) To. cbn [SelectFragment.destination] in To. subst j.
-    split; [exact Cut|]. split; [apply Site|]. constructor; try assumption. apply running; eauto. }
+    split; [exact Cut|]. split; [apply Site|]. constructor; try assumption. apply running; eauto. intro Has. exact (False_rect _ (Has Objects)). }
   destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
 Qed.
 End Return.

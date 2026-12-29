@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectLet SelectCompare SelectFootprint SelectInv LocatedNeed SelectTyped
   SelectPointerForm SelectPointerLive SelectPointerFrame SelectPointerSegment SelectTerms.
-From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
+From Backend Require SelectLocalHeapWrite SelectLocalKeep LocatedCuts LocatedFrameDemand SelectPollPath.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section File.
@@ -34,7 +34,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
   destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -142,7 +142,7 @@ Proof.
     { apply (SelectAllocForm.address_home _ x _ _ _ _ _ Ctx Pm DH Addr). intros ofs Place.
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     destruct Output as [Out Sep].
-    destruct Roots as (K & ro & arrays & H & (Live & Retained & Homes) & Wait & Scanned & Free).
+    destruct Roots as (K & ro & arrays & H & Exclude & (Live & Retained & Homes) & Wait & Scanned & Free).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Live) as (_ & _ & Current).
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
@@ -156,7 +156,7 @@ Proof.
         Ready Active Plan Ctx Body Current PI Use Bits LP)
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       Placed Interior _).
-    intros out v more arr lw k next More State M Local Grow Kept New Update.
+    intros out v more arr lw k next More State M Local Grow OldLive Kept New Update Words.
     assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
       pm_lower pm n = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) (lead ++ ins) (b_jump b)) n /\
         exists ptr, read_temp pm st n P = Some (WPtr ptr)).
@@ -176,11 +176,17 @@ Proof.
       * unfold backed. rewrite M. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].
-      * destruct Resident as (Heap & Active' & Parents'). exists more,ro,arr. split; [exact Heap|]. split; [|exact Parents'].
+      * destruct Resident as (Heap & Active' & Parents'). exists more,ro,arr. split; [exact Heap|].
+        split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude OldLive)|].
+        split; [|exact Parents'].
         split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Initial|
           exact More|exact Grow|exact Live|exact Retained|exact Homes|].
         exact (SelectPointerDemand.held_update w md more m ro entry u v (fn x) st out dest lw k (context x) d next
           (body_frame _ _ _ _ _ Body) State eq_refl eq_refl LD New Update).
+      * eapply SelectLocalKeep.private_live; [exact Locals| |exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
+        -- intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+        -- split; [reflexivity|]. split; [|exact Words]. symmetry.
+           exact (access_declarations lead p ptr delta gap q side 8 Read 8 prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

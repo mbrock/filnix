@@ -51,8 +51,10 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
   reuse_at w md ge c l side prior -> placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
-    (forall h, K h -> more h) -> retained_on w md c l u more ro arr -> SelectRuntime.home_lower w more m ro u lw k ->
-    lower_update rc entry u v st out dest lw k ->
+    (forall h, K h -> more h) ->
+    (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->
+    retained_on w md c l u more ro arr -> SelectRuntime.home_lower w more m ro u lw k ->
+    lower_update rc entry u v st out dest lw k -> untouched_words pm entry u v ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first l run reads tail lines base Built Labels X Frame Kind Plan Ctx
@@ -87,7 +89,7 @@ Proof.
       (raw_address v amount) Labels ReadAt _ H Root Bytes Map Addr Base Use Input Pass _).
     + change (forall h, (i < h < i + 17)%nat -> cut h = false). intros. apply Inside. lia.
     + intros t lw Same Data Word Lowered Source.
-      destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered Source) as (more & arr & Grow & State & New).
+      destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered Source) as (more & arr & Grow & Prior & State & New).
       change (run (cut (i+17)%nat) l (i+17)%nat t). rewrite Inside by lia.
       refine (pointer_result_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
         u t (raw_address v amount) 0 (raw_address v amount) cap q d dest (i+17)%nat Plan Ctx Home Wide Dest Member Unique Sep RootSlot
@@ -97,8 +99,8 @@ Proof.
       * intro Body. eapply preserve_body; [exact Same|now apply Keep].
       * unfold raw_address. rewrite Z.add_0_r,Z.mod_mod by lia. reflexivity.
       * apply Inside. lia.
-      * intros out machine next More Active M Local Update.
+      * intros out machine next More Active M Local Update Words.
         replace (S (S (i+17))) with (pc+length lines)%nat by lia. rewrite Word in Update.
-        refine (Exit out machine more arr lw _ _ Active M Local Grow State New Update).
+        refine (Exit out machine more arr lw _ _ Active M Local Grow Prior State New Update Words).
         eapply rt_trans; [|exact More]. now apply local_locations.
 Qed.

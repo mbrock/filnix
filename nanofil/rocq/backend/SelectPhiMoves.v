@@ -29,7 +29,7 @@ Theorem edge_moves w md os rt (a : addresses rt (output_lines os)) ge c s x st l
   exists post, trace a c lo curr lines u post /\ forall v, post v -> exists last e,
     body pm (context x) s last v /\ Amd64Machine.mapped v = Amd64Machine.mapped u /\ local_bytes s u v /\ inherits st last /\
     slot_flow lo s curr u last v (pointers ps) /\ phis_env ge ps (Some p) (view pm st) = Some e /\
-    writes pm (map Single.phi_name ps) (view pm st) e st last.
+    writes pm (map Single.phi_name ps) (view pm st) e st last /\ untouched_words pm s u v.
 Proof.
   intros lo f pm curr entry ps (Valid & Plain & Reads & Env) Ready X Found Path Jump State Check.
   destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At. fold f in Plan,Ctx,At.
@@ -51,6 +51,8 @@ Proof.
     destruct (constant_flow _ _ _ All lo s curr st last u v Place Done) as [Keep Flow].
     destruct (constant_writes _ _ _ All ge s st last u v Decl Done) as (e & Phis & Writes).
     exists last,e. repeat first [assumption | split].
+    intros d Al FreeD. refine (proj2 (proj2 Done (HSlot d) _) d Al eq_refl).
+    intro Used. destruct (owner _ _ _ All _ Used) as (n & k & _ & T & AtHome). exact (FreeD n k T AtHome).
   - apply andb_true_iff in Mixed as [All Schedule].
     destruct (carry_path w md ge c curr entry [] Valid Plain Reads Env Ready Path Jump) as (Reach & _ & Carry).
     assert (Inputs : forall d k pairs n j, In (Phi d k pairs) ps -> lookup p pairs = Some (Tmp n) ->
@@ -74,4 +76,12 @@ Proof.
     destruct (finish_cells pm lo curr (context x) s st last u v _ (pointers ps) Place eq_refl Rep Frame Cells Bits
       Good (pointer_results pm p ps All) (request_target pm p ps All st Inputs)) as (Body & Keep & Flow).
     exists last,e. repeat first [assumption | split].
+    intros off Al FreeD. refine (proj2 Bits (HSlot off) _ Al).
+    intro Used. apply in_map_iff in Used as ([h o] & Eq & I). cbn [fst] in Eq. subst h.
+    apply request_in in I as ([d k pairs] & Member & I).
+    pose proof (proj1 (forallb_forall _ _) All _ Member) as Ok.
+    unfold supports in Ok. rewrite !andb_true_iff in Ok.
+    apply (FreeD d k (SelectPhi.member_class _ _ _ (proj1 (proj1 Ok)))).
+    unfold requests in I. destruct (lookup p pairs) as [[n|z|]|]; try contradiction.
+    all: destruct I as [A|A]; [injection A as <- <-;now left|destruct k;try contradiction;destruct A as [A|[]]; injection A as <- <-;now right].
 Qed.

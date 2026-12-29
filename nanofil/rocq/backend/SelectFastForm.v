@@ -69,7 +69,7 @@ Definition callee md n sig args result :=
   function_ok md n && match find_direct n md with
   | Some (Defined g) => match Abi.public_object g,Abi.lower_function sy g with
     | Some (FastAndGeneric tag _ _ _),Some pl => match allocated_context sy g pl with
-      | Some rc => Z.eqb tag sig && same_classes (map fst (fn_params g)) (map arg_class args) &&
+      | Some rc => no_local_objects g && Z.eqb tag sig && same_classes (map fst (fn_params g)) (map arg_class args) &&
           same_return (fn_ret g) result && String.eqb (impl_symbol (pl_sig pl) (cx_name (rc_cx rc))) (impl_symbol sig (name_text n))
       | _ => false end
     | _,_ => false end
@@ -90,7 +90,7 @@ Lemma callee_spec os md ge n sig args result :
   callee md n sig args result = true ->
   exists g pl rc i, let x := Item i g pl rc Entry in
     (Gimso.local_value md n -> SelectRuntime.local_fast md n g sig) /\
-    fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\
+    fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\ local_objects g = [] /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\ allocated_context (Abi.module_symbols md) g pl = Some rc /\
     map fst (fn_params g) = map arg_class args /\ fn_ret g = result /\ In x (items md) /\ listing os i g pl rc /\
     label_pc (output_lines os) (impl_symbol sig (name_text n)) = Some (start os x) /\ cuts os md (start os x) = true.
@@ -102,12 +102,12 @@ Proof.
   destruct (Abi.public_object g) as [[tag need ws res|]|] eqn:Object; try discriminate.
   destruct (Abi.lower_function _ _) as [pl|] eqn:Lower; [|discriminate].
   destruct (allocated_context _ _ _) as [rc|] eqn:Alloc; [|discriminate].
-  rewrite !andb_true_iff,Z.eqb_eq,String.eqb_eq in Test. destruct Test as [[[-> Params] Ret] Target].
+  rewrite !andb_true_iff,Z.eqb_eq,String.eqb_eq in Test. destruct Test as [[[[Empty ->] Params] Ret] Target].
   destruct (In_nth_error _ _ (find_direct_in _ _ _ Find)) as [i AtFn].
   destruct (emitted_listing _ _ _ _ Built AtFn Simple) as (plan & ctx & L & A & Listed).
   rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.
   exists g,pl,rc,i. intros x. split; [intro Local; split; [exact Local|split; [exact Find|now exists need,ws,res]]|].
-  split; [exact Name|]. split; [unfold find_fn; now rewrite Env,Find|]. split; [exact Simple|].
+  split; [exact Name|]. split; [unfold find_fn; now rewrite Env,Find|]. split; [exact Simple|]. split; [unfold no_local_objects in Empty; now destruct (local_objects g)|].
   split; [exact Lower|]. split; [exact Alloc|]. split; [now apply same_classes_eq|]. split; [now apply same_return_eq|].
   assert (X : In x (items md)).
   { apply item_origin. exists i,g,pl,rc. split; [exact AtFn|]. split; [exact Simple|]. split; [exact Lower|].

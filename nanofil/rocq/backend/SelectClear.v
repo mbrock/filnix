@@ -36,7 +36,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
   destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -105,7 +105,7 @@ Proof.
     assert (Use : In p (next_uses (lf_at (lc_frame cur)))) by
       exact (checked_use pm p p None [] q side 8 Write 8 prior (locs ++ raw :: (trail ++ extra) ++ rest) (b_label b) (b_jump b) eq_refl).
     pose proof Program as (_ & Plain & Reads & Env).
-    destruct Roots as (K & ro & arrays & H & [Live _] & Wait & Scanned & Free).
+    destruct Roots as (K & ro & arrays & H & Excluded & [Live _] & Wait & Scanned & Free).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Strip Live) as (_ & Reach & Current).
     rewrite <- Inventory in PI,Q.
@@ -129,10 +129,10 @@ Proof.
     refine (clear_segment w md os a hs ge (rep os md (inv w md os a ge)) x c entry st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p addr slotP aux cap q n (b_label b) idx (start os x) side prior
       Program Honest Built Labels X At Ready Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Scanned Free
-      Aux Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
+      Excluded Locals Aux Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip))))) Placed Interior
       (Accept _ _ Accepted) (fun z => Typed c z Ready) _).
-    intros last t value tag next More Back State Resident.
+    intros last t value tag next More Back State Resident Private.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach More Current) as (_ & Later & _).
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.

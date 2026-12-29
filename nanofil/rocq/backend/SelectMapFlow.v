@@ -48,6 +48,13 @@ Proof.
   unfold function_placement in Home. rewrite Plan,Ctx in Home. exact (LocatedSlots.payload_slot _ _ _ _ _ (eq_sym Home)).
 Qed.
 
+(** Initializing a local writes a slot in the suffix of the frame.
+    We need to classify only the words in the ordinary [[root]] row. *)
+Definition keeps_ordinary w K m rc s u v p :=
+  forall d, SelectRoots.indexed (cx_base (rc_cx rc)) (SelectRoots.count p) d ->
+    d mod 8 = 0 -> (forall k, payload_key k -> slot (rc_cx rc) k <> Some d) ->
+    classified w K m u (contents s u d) -> classified w K m v (contents s v d).
+
 Theorem private_row w md K m s f u v pl rc o :
   let sy := Abi.module_symbols md in let h := frame_link rc s in
   let row := fun t => forall i, ordinary t (word_at t o) i ->
@@ -55,7 +62,7 @@ Theorem private_row w md K m s f u v pl rc o :
   Validate.valid md = Some true -> In (IFunc f) md ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   loaded w u o (entry_plan f pl) -> metadata_kept w u v ->
-  keeps_row w K m rc s u v -> row u -> row v.
+  keeps_ordinary w K m rc s u v (entry_plan f pl) -> row u -> row v.
 Proof.
   intros sy h row Valid Fn Plan Ctx (_ & _ & List & _ & Total & Sites & Locals) Meta Update Old i I.
   destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Counts).
@@ -64,7 +71,7 @@ Proof.
   rewrite Total,Sites,Locals in I. change (0 <= i < SelectRoots.count (entry_plan f pl)) in I.
   set (d := cx_base (rc_cx rc) - 16 - 8*i).
   replace (h+16+8*i) with (at_slot s d) in Old |- * by (unfold h,frame_link,at_slot,d; lia).
-  apply Update; [| |exact Old].
+  apply Update; [now exists i| | |exact Old].
   - pose proof (proj2 (row_bounds _ _ _ _ Valid Fn Plan Ctx)) as Align.
     unfold d. replace (cx_base (rc_cx rc)-16-8*i) with (cx_base (rc_cx rc)+(-2-i)*8) by ring.
     now rewrite Z.mod_add by lia.

@@ -43,7 +43,8 @@ Record pending_store (K : Z -> Prop) arrays t : Prop := {
   older_roots : suspended_demands w md c l t K ro;
   scanned : mapped_slots w (call_machine c) K (lc_mem l) t;
   unlocked : lock_state w (bytes t) (tls (call_machine c)) = released;
-  destination : forall K', demands w md K' (lc_mem l) ro t (lc_frame l) (stack s - 8) [] -> K' base
+  destination : forall K', demands w md K' (lc_mem l) ro t (lc_frame l) (stack s - 8) [] -> K' base;
+  private_bases : excludes_locals (lc_frame l) K
 }.
 
 Lemma local_store K arrays u t : SelectRuntime.ready w md c -> pending_store K arrays u ->
@@ -51,13 +52,13 @@ Lemma local_store K arrays u t : SelectRuntime.ready w md c -> pending_store K a
   (active_frame w md os a c s (physical l t) t -> metadata_kept w u t -> mapped_slots w (call_machine c) K (lc_mem l) t) ->
   pending_store K arrays t.
 Proof.
-  intros Ready [State Back Heap Live Wait Scanned Free Dest] Active Map Bytes Slots Scan.
+  intros Ready [State Back Heap Live Wait Scanned Free Dest Apart] Active Map Bytes Slots Scan.
   pose proof (outer_change c s u t (bounds_at _ _ _ _ _ _ _ _ State) Map Bytes) as Change.
   assert (Meta : metadata_kept w u t).
   { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change). }
   assert (After : active_frame w md os a c s (physical l t) t).
   { eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Bytes]. }
-  constructor; [exact After| | | | |exact (Scan After Meta)| |].
+  constructor; [exact After| | | | |exact (Scan After Meta)| | |].
   - intros x L. rewrite Map. now apply Back.
   - eapply retained_change; eassumption.
   - eapply slot_demands; eassumption.
@@ -70,6 +71,7 @@ Proof.
   - intros K' New. apply Dest. eapply slot_demands; [| |exact New].
     + intros n k d InT Occ. symmetry. now apply (Slots n k d).
     + intros x M. destruct (Meta x M). now split.
+  - exact Apart.
 Qed.
 
 (** We use the same register description on both paths. If the
@@ -133,7 +135,7 @@ Proof.
   2: { intros After Meta.
        refine (local_map w md os a c s (physical l t) u t u pl rc K Ready Origins Valid Fn Plan Ctx After Frame eq_refl
          Local eq_refl (metadata_at _ _ _ _ _ _ _ _ (retained _ _ _ State)) Meta _ (scanned _ _ _ State)).
-       intros e Al Away Old. eapply classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
+       intros e _ Al Away Old. eapply classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
        - intros y obj Keep At. split; [exact Keep|now exists obj].
        - unfold t. rewrite spill_other; [exact Old| |exact Al|exact (slot_align _ _ _ _ Slot)].
          intro Eq. subst e. exact (Away KAux (or_introl eq_refl) Aux). }

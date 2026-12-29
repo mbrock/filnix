@@ -200,7 +200,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
   destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active] _|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -296,7 +296,7 @@ Proof.
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
-    pose proof Roots as (K & ro & arrays & Ret & [Old _] & _). pose proof Program as (_ & Plain & Reads & Env).
+    pose proof Roots as (K & ro & arrays & Ret & _ & [Old _] & _). pose proof Program as (_ & Plain & Reads & Env).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Old) as (_ & _ & Current).
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
@@ -314,7 +314,7 @@ Proof.
       H Rep (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
         Ready Active Plan Ctx Body Current PI Use Bits LP)
       Placed Interior _).
-    intros next v More [_ [last ->]] State Effect (mid & PrefixRun & Mid & Mem & Eff & results & Steps & Flow).
+    intros next v More [_ [last ->]] State Effect (mid & PrefixRun & Mid & Mem & Eff & results & Steps & Preserved & Flow).
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
@@ -323,7 +323,7 @@ Proof.
       * unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
       * apply running; [|exists entry; eapply keep_frame; eassumption|exact Begin]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].
-      * eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|discriminate|discriminate|exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact Initial| |].
+      * eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|reflexivity|discriminate|discriminate|exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact Initial| |].
         { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 Before.
           destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K0 ro0 u Valid Plain Reads Env Ready Initial PrefixRun Before) as [_ [Live0 _]].
           rewrite BP0 in Live0. rewrite <- Mem. eapply SelectMapFlow.flow_row with (l:=mid) (md:=md) (pl:=pl0); [| |exact Flow|exact Meta|exact Live0];
@@ -332,6 +332,11 @@ Proof.
         destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K' ro' u Valid Plain Reads Env Ready Initial PrefixRun Before) as [Reached Live].
         eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reached|exact Steps|exact Flow|
           exact Mid|exact State|exact Meta|exact (proj1 Eff)|exact Live].
+      * eapply keep_locals; [exact Active|exact Locals|discriminate|discriminate|exact Effect|].
+        split; [reflexivity|]. split.
+        -- symmetry. exact (access_declarations lead p ptr delta gap q side n rights al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
+        -- destruct Eff as (_ & _ & _ & _ & Fn' & _). destruct Preserved as (_ & _ & Words).
+           rewrite <- Fn' in Words. exact Words.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

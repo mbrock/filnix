@@ -16,7 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLet SelectCompare SelectFootprint SelectInv SelectForwardUse SelectForwardAddress SelectForwardForm SelectForwardSite.
 From Backend Require Import SelectPointerRead SelectPointerResult SelectPointerFrame SelectPointerLive
   SelectShadowKeep SelectSpill SelectTyped LocatedNeed SelectTerms.
-From Backend Require LocatedCuts LocatedForward SelectPollPath Amd64NativeReuseSetup Amd64Reused.
+From Backend Require SelectLocalHeapWrite SelectLocalKeep LocatedCuts LocatedForward SelectPollPath Amd64NativeReuseSetup Amd64Reused.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -38,7 +38,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
   destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active] _|l pc u r z Resume _ _].
   { destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -92,8 +92,10 @@ Proof.
     cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
   assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
+  assert (Decl : SelectLocalPrefix.declarations (lead ++ ins) = SelectLocalPrefix.declarations rest).
+  { rewrite (skip_declarations _ _ Lead). unfold ins. destruct raw; try discriminate; exact (skip_declarations _ _ Last). }
   set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-  pose proof Roots as (K & ro & arrays & Ret & Old & Parents & Scanned & Free). pose proof Program as (_ & Plain & Reads & Env).
+  pose proof Roots as (K & ro & arrays & Ret & Exclude & Old & Parents & Scanned & Free). pose proof Program as (_ & Plain & Reads & Env).
   pose proof (SelectMapActive.active_shape _ _ _ _ a c entry (cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel) u K ro arrays Valid Ready Origins Map At Active Ret (proj1 Scanned)) as CoverMap.
   pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
   destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Strip Old) as [Reach Current].
@@ -178,7 +180,7 @@ Proof.
          Labels ReadAt _ H Root (proj1 Keep) (proj1 (proj2 Keep)) Effective Lower (or_introl eq_refl) Q Pass _).
        - change (forall h, (i < h < i + 17)%nat -> cuts os md h = false). intros. apply Interior. unfold i in *. lia.
        - clear Same. intros t lower Same Data Word Lowered SourceAt.
-         destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered SourceAt) as (more & arr & Grow & State & New).
+         destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered SourceAt) as (more & arr & Grow & OldLive & State & New).
          change (segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md)
            (rep os md (inv w md os a ge)) c (cuts os md (i+17)%nat) cur (i+17)%nat t).
          rewrite Interior by (unfold i; lia).
@@ -194,7 +196,7 @@ Proof.
          + intro Body0. eapply preserve_body; [exact Same|]. eapply preserve_body; [exact Keep|].
            apply scratch_body; [apply scratch_body; auto|auto].
          + apply Interior. unfold i. lia.
-         + intros out machine next More State' M Local Update.
+         + intros out machine next More State' M Local Update Words.
            replace (S (S (i+17))) with (start os x + S (S (List.length adjust + 19)))%nat by (unfold i; lia). rewrite Word in Update.
            destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & Trace).
            destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D0 Initial]].
@@ -221,11 +223,16 @@ Proof.
            * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay All).
            * unfold backed. rewrite M. exact Map.
            * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-           * destruct Resident as (Ret' & Active' & Parents'). exists more,ro,arr. split; [exact Ret'|]. split; [|exact Parents'].
+           * destruct Resident as (Ret' & Active' & Parents'). exists more,ro,arr. split; [exact Ret'|].
+             split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude OldLive)|].
+             split; [|exact Parents'].
              split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|
                exact All|exact Grow|exact Live|exact Retained|exact Homes|].
              exact (SelectPointerDemand.held_update w md more m ro entry u machine (fn x) st out dest lower _ (context x) d next
-               (body_frame _ _ _ _ _ Body) State' eq_refl eq_refl LD New Update). }
+               (body_frame _ _ _ _ _ Body) State' eq_refl eq_refl LD New Update).
+           * eapply SelectLocalKeep.private_live; [exact Locals| |exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
+             -- intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+             -- exact (conj eq_refl (conj (eq_sym Decl) Words)). }
   assert (AddrCell : st (pm_home pm p) = CWord (WInt addr)).
   { unfold read_temp in ReadP. destruct (st (pm_home pm p)) as [[z| |]| |]; try discriminate.
     destruct (st (pm_lower pm p)); congruence. }
@@ -254,15 +261,16 @@ Proof.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     refine (payload_segment md a hs ge (cuts os md) (rep os md (inv w md os a ge)) c entry (fn x) (lowered x)
-      (context x) st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v K ro arrays _ cap
-      q addr (operand_size z) Read 1 q addr delta d t k z pc Plan Ctx Width HD DI _
-      State (proj1 SameHomes) (proj1 (proj2 SameHomes)) _ Heap Root (or_introl eq_refl) Q
+      (context x) st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v (get_reg S64 RAX v) cap
+      (operand_size z) Read 1 q addr delta d t k z pc Plan Ctx Width HD DI _
+      State (proj1 SameHomes) (proj1 (proj2 SameHomes)) _ (heap_read c lo _ u v z K ro arrays _ cap q addr (operand_size z) Read 1
+        Heap Root (or_introl eq_refl) Q (Z.le_refl _) Pass)
       (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q (eq_sym Exact) Payload _ _).
     + intros k' J. change (In (d,k') (pm_temps pm)) in J. rewrite Inventory in DI,J.
       exact (LocatedCuts.unique_class _ _ _ _ Unique J DI).
     + intros s OldBody. eapply preserve_body; eassumption.
     + intro Bound. apply Interior. lia.
-    + intros next out More [_ [last ->]] State' [Mem [Callers [Origin' [Mapping Keep]]]] [Eff [results [Steps Flow]]].
+    + intros next out More [_ [last ->]] State' [Mem [Callers [Origin' [Mapping Keep]]]] [Eff [results [Steps [Preserved Flow]]]].
       rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
       * destruct Reach as (ticks & init & first & Negative & Start & Run).
         exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].
@@ -270,7 +278,7 @@ Proof.
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|exists entry; eapply keep_frame; [exact Ready|exact Active|exact State'|exact Eff]|exact Begin].
         split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-      * eapply private_roots; [exact Ready|exact Active|exact State'|exact Roots|exact Eff|discriminate|discriminate|exact Origins|exact Program|exact Path| |].
+      * eapply private_roots; [exact Ready|exact Active|exact State'|exact Roots|exact Eff|reflexivity|discriminate|discriminate|exact Origins|exact Program|exact Path| |].
         { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 Before.
           destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K0 ro0 u Valid Plain Reads Env Ready Path Strip Before) as [_ [Live0 _]].
           rewrite BP0 in Live0. eapply SelectMapFlow.flow_row with (l:=cur) (md:=md); [exact Lower0|exact Ctx0|exact Flow|exact Meta|exact Live0]. }
@@ -278,6 +286,8 @@ Proof.
         destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K' ro' u Valid Plain Reads Env Ready Path Strip Before) as [_ Current'].
         eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reach|exact Steps|exact Flow|
           exact State|exact State'|exact Meta|exact Mem|exact Current'].
+      * eapply keep_locals; [exact Active|exact Locals|discriminate|discriminate|exact Eff|].
+        exact (conj eq_refl (conj (eq_sym Decl) (proj2 (proj2 Preserved)))).
   - assert (Size : access_size_align (XWidth t) = (operand_size z,1)).
     { destruct t; try discriminate; injection Width as <-; reflexivity. }
     rewrite Size in Pass. cbn [fst snd] in Pass.
@@ -301,10 +311,15 @@ Proof.
       destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Now].
       destruct (store_after w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u out K ro arrays ls st
         (get_reg S64 RAX v) z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned CoverMap Free Saved State' Mapping
-        Store Kept Found Alive Low High Now) as [After Resident].
+        Store Kept Found Alive Low High Now Exclude) as (After & Resident & Words).
       rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready History More).
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+      * eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact Room|exact Words|exact Decl|exact Exclude|exact Kept|exact Found|reflexivity|].
+        -- intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+        -- intros y Away. split; [|reflexivity]. unfold store_bytes. cbn [m_bytes].
+           destruct ((get_reg S64 RAX v <=? y) && (y <? get_reg S64 RAX v + operand_size z)) eqn:Inside; [|reflexivity].
+           rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside. unfold operand_size in Inside. lia.
 Qed.
 End File.

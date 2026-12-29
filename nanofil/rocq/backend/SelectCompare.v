@@ -164,7 +164,8 @@ Proof.
   exists (cursor f st' locals cs b rest j m fuel). split.
   - exact (local_run _ _ _ _ _ Path).
   - rewrite Home in Other,Cell. split.
-    2: { split; [|exists []; split; [exact Path|apply fixed_slots; exact Bytes]].
+    2: { split; [|exists []; split; [exact Path|split; [|apply fixed_slots; exact Bytes]]].
+         2: { split; [reflexivity|]. split; [symmetry; exact (skip_declarations _ rest Skip)|apply unchanged_words; exact Bytes]. }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
          split; [exact Map|]. split; [reflexivity|intros p _; exact (f_equal (fun b => b p) Bytes)]. }
     split; [split; [reflexivity|now exists st']|].
@@ -206,10 +207,11 @@ Proof.
   rewrite <- Address. exists (cursor f st' locals cs b rest j m fuel). split.
   - exact (local_run _ _ _ _ _ Path).
   - rewrite Home in Other,Cell. split.
-    2: { split.
-         2: { exists []. split; [exact Path|].
-              eapply spilled_slots; [exact Bytes|exact (slot_align _ _ _ _ Slot)|exact Cell|].
+    2: { split; [|exists []; split; [exact Path|split]].
+         3: { eapply spilled_slots; [exact Bytes|exact (slot_align _ _ _ _ Slot)|exact Cell|].
               exists d. exact (conj Member Home). }
+         2: { split; [reflexivity|]. split; [symmetry; exact (skip_declarations _ rest Skip)|].
+              eapply spill_words; [exact Bytes|exact (slot_align _ _ _ _ Slot)|exact Member|exact Home]. }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
          split; [exact Map|]. split; [reflexivity|]. intros p Outside. cbn [set_bytes bytes mapped]. rewrite Bytes.
          exact (private_slot _ _ _ _ x Slot (body_frame _ _ _ _ _ Body) p Outside). }

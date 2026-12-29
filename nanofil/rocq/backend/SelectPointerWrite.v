@@ -113,16 +113,17 @@ Lemma save_pair {functions : FileCall.table} {rt code} (a : addresses rt code) h
     st mid out d off cap :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let lw := get_reg S64 RCX u in
+  In (d,P) (pm_temps pm) -> pm_lower pm d = HSlot off ->
   output_home pm rc entry u d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
   within c entry -> slot_ok rc entry u off -> body pm rc entry st u ->
   changes st mid (pm_home pm d) -> mid (pm_home pm d) = CWord (WInt (get_reg S64 RAX u)) ->
   changes mid out (HSlot off) -> out (HSlot off) = CCap cap ->
   placed_at code pc (rflight_store rc d) -> cut (S pc) = false ->
   (forall v, body pm rc entry out v -> mapped v = mapped u -> local_bytes entry u v ->
-    lower_update rc entry u v st out off lw cap ->
+    lower_update rc entry u v st out off lw cap -> untouched_words pm entry u v ->
     exists next, lreachable ge lo l next /\ run (cut (S (S pc))) next (S (S pc)) v) -> run false l pc u.
 Proof.
-  intros run lw Home Wide Slot Bounds Good Body Address Word Root Cell Tail Open Exit.
+  intros run lw Member Lower Home Wide Slot Bounds Good Body Address Word Root Cell Tail Open Exit.
   destruct (save_address a c lo l pm rc entry st mid u d _ Home Wide Bounds Body Address Word eq_refl
     (wrap_small _ _ (get_reg_range _ _ _))) as (v & (op & suf & args & Line & Permit & Step) & Rep & Map & Private & Keep & Same).
   unfold rflight_store,slot_store,with_slot in Tail. rewrite Line,Slot in Tail. cbn [app] in Tail.
@@ -132,7 +133,7 @@ Proof.
   pose proof (body_frame _ _ _ _ _ Rep) as Frame.
   pose proof (save_slot a c lo l entry Bounds rc v off "rcx" RCX eq_refl Still (proj1 Frame)) as Save.
   rewrite Keep in Save. fold lw in Save. destruct Save as (op' & suf' & args' & Line' & Permit' & Step'). injection Line' as <- <- <-.
-  eapply line_rule; [exact Second|exact Permit'|]. intro h'. rewrite Step'. apply Exit; [|exact Map| |].
+  eapply line_rule; [exact Second|exact Permit'|]. intro h'. rewrite Step'. apply Exit; [|exact Map| | |].
   - refine (spill pm rc entry mid v out off lw Rep Root _ (slot_range _ _ _ _ Still)
       (slot_align _ _ _ _ Still) (slot_clear _ _ _ _ Still)). rewrite Cell. exact I.
   - intros p Outside. rewrite (SelectStack.frame_top _ _ _ (body_frame _ _ _ _ _ Body)) in Outside.
@@ -145,4 +146,8 @@ Proof.
     intros e k Ne Al Read. rewrite Root in Read by congruence.
     assert (Diff : HSlot e <> pm_home pm d) by congruence. rewrite Address in Read by assumption.
     split; [exact Read|]. rewrite (spill_other entry v off lw e Ne Al (slot_align _ _ _ _ Good)). exact (Same e Diff Al).
+  - intros e Al Away. specialize (Away d P Member).
+    assert (Ne : e <> off) by (intros ->; apply Away; right; auto).
+    rewrite (spill_other entry v off lw e Ne Al (slot_align _ _ _ _ Good)).
+    apply Same; [intros Eq; apply Away; now left|exact Al].
 Qed.

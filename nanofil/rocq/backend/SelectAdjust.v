@@ -132,7 +132,12 @@ Proof.
       rewrite ValX,?ValY,Cap; reflexivity. }
   exists (cursor f last locals cs b rest j m fuel). split; [exact (local_run _ _ _ _ _ Path)|].
   split; [split; [split; [reflexivity|now exists last]|exact Rep]|]. split.
-  2: { exists [d]. split; [exact Path|]. pose proof (eq_trans (Write _ (not_eq_sym Apart)) New) as Result.
+  2: { exists [d]. split; [exact Path|]. split.
+       { split; [reflexivity|]. split; [symmetry; exact (skip_declarations _ rest Skip)|].
+         intros e Al Away. apply Slots; [|exact Al|].
+         - intros ->. apply (Away d P Member). right. now split.
+         - intro Eq. apply (Away d P Member). now left. }
+       pose proof (eq_trans (Write _ (not_eq_sym Apart)) New) as Result.
        destruct Origin as [[Null Zero]|(src & from & val & InN & Use & Read & Source & Cell & Bits)].
        - split.
          { intros e Al Away. destruct (Z.eq_dec e dest) as [->|Ne].

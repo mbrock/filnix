@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64StaticUsesLines Amd64Checks Amd64NativeHeap
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectCopy SelectFile SelectStoreHelper SelectMap SelectMapKeep.
-From Backend Require SelectPollFrame.
+From Backend Require SelectPollFrame SelectLocalReserve SelectLocalSpace.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -72,6 +72,10 @@ Theorem allocate_call {functions : FileCall.table} {rt os} (a : addresses rt (ou
   (forall t K' flags arr, let base := reg64_at t RAX + 16 in let mem' := allocated m q base in
     let next := at_inst f (after_poll st t) locals cs b ins j mem' fuel in
     0 <= size <= max_allocation_size -> fresh m q base -> base + req_extent q <= 2^48 -> backed c t -> active_frame w md os a c s next t ->
+    (forall d, K' d -> K d \/ d = base) ->
+    (forall d, 8 <= d <= depth rc -> contents s t d = contents s u d) ->
+    (local_objects (call_function c) <> [] -> forall low n, fst (local_space w) <= low ->
+      SelectLocalSpace.room (low,snd (local_space w)) m n -> SelectLocalSpace.room (low,snd (local_space w)) mem' n) ->
     retained_on w md c next t K' flags arr -> demands w md K' mem' flags t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c next t K' flags -> mapped_slots w outer K' mem' t -> lock_state w (bytes t) (tls outer) = released ->
     home_lower w K' mem' flags t base (Obj base) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
@@ -85,7 +89,7 @@ Proof.
     { destruct aligned; [exact Stop|]. destruct Stop; tauto. }
     destruct Cases as [->|[[-> Bad]|[-> Bad]]]; [now left| |now left].
     destruct (Big ltac:(lia)) as (last & Path & End). right. exists last,TooBig. split; [exact Path|now split].
-  - intros t small curr ValidCall Loan Call Storage Prefix At Before Roots Now Recover.
+  - intros t small curr ValidCall Loan Call Storage Prefix At Subset Before Roots Now Recover.
     assert (Effect : allocation_effect w small (represents_memory w) (loans w (allocator aligned) u) aligned u t).
     { destruct aligned; [exact (aligned_ok _ _ H small u t ValidCall Call)|exact (allocate_ok _ _ H small u t ValidCall Call)]. }
     destruct Effect as [Conv Reserve].
@@ -96,13 +100,28 @@ Proof.
     destruct Reserve as (Size & Grant & End & Hist & _ & Rules & Protect & Space & Stable).
     destruct (Recover Conv) as (Back & After & Suspended & Active & Outer & Slots).
     destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held].
-    destruct Storage as (_ & _ & Locks & Same & Saved & _ & _ & Caches).
+    destruct Storage as (_ & Stack & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
     set (base := reg64_at t RAX + 16). set (more := fun x => small x \/ x = base).
     set (flags := fun x => if x =? base then false else ro x).
     assert (Nonneg : 0 <= size) by (rewrite <- Arg; apply get_reg_range).
     apply (Done t more flags (fun x => if x =? base then 0 else arrays x) (conj Nonneg Size) Grant End Back).
     + destruct After. constructor; assumption.
+    + intros d [Old|Eq]; auto.
+    + destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
+      destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
+      pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
+      destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P0 & R0 & Body).
+      change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
+      change (allocated_context sy f pl = Some r) in R0. rewrite Ctx in R0. injection R0 as <-.
+      intros d Range. apply read_at_agree. intros i I. cbn in I. pose proof (exit_apart _ _ _ Area).
+      pose proof (exit_limit _ _ _ Area). pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot in *.
+      apply Stack; [apply lent_stack; unfold stack_slack; lia|lia|].
+      destruct aligned; change (stack u + 0 <= stack s - 8 - d + i /\ True /\ True); intuition lia.
+    + intros Has low n Start Room.
+      pose proof (SelectLocalReserve.allocator_avoids_locals w md c rt u t m low _ n aligned H Ready Has Start eq_refl Room
+        (history_at _ _ _ _ _ _ _ _ Heap) ValidCall Call) as Kept.
+      cbn zeta in Kept. now rewrite Arg,Request in Kept.
     + constructor; try assumption.
       * exact (Stable c Loan Private).
       * apply (old_cache m q base Grant). apply (cache_unchanged _ _ _ _ u t Data). destruct aligned; exact Caches.

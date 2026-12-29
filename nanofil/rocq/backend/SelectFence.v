@@ -96,7 +96,10 @@ Proof.
       * exact (local_run _ _ _ _ _ Path').
       * left. split; [reflexivity|]. split.
         -- split; [split; [reflexivity|now exists st]|exact Active].
-        -- split; [|exists []; split; [exact Path'|now apply fixed_slots]].
+        -- split; [|exists []; split; [exact Path'|split; [|now apply fixed_slots]]].
+           2: { split; [reflexivity|]. split; [|now apply unchanged_words].
+                symmetry. unfold pending_locals. cbn [cursor lc_frame lf_at].
+                rewrite (skip_declarations _ _ Head). exact (skip_declarations _ rest EmptyTail). }
            unfold private_effect. repeat split; try reflexivity. intros home cap Cell _. now exists home.
     + rewrite Lines. cbn [List.length]. intros; lia.
     + intros dst next j _ [-> [st' ->]] Dest. cbn [destination] in Dest. subst j. rewrite End.

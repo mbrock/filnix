@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
   SelectGetterForm SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame
   SelectSpill SelectFlightInputs SelectAccessStep.
-From Backend Require LocatedCuts SelectRuntime SelectMapLocal.
+From Backend Require SelectLocalApart SelectLocalHeapWrite SelectLocalKeep LocatedCuts SelectRuntime SelectMapLocal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -34,7 +34,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
   destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r' z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -78,7 +78,7 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
     pose proof Program as (_ & Plain & Reads & Env).
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
-    destruct Roots as (K & ro & arrays & Heap & [Live _] & Wait & Scanned & Free). rewrite Lines in Placed.
+    destruct Roots as (K & ro & arrays & Heap & Exclude & [Live _] & Wait & Scanned & Free). rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     set (rel := rep os md (inv w md os a ge)).
     set (i := Let d P (Alloc al) [n]).
@@ -113,7 +113,7 @@ Proof.
       unfold Semantics.final. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem lc_frame lc_mem lf_at lf_doomed
         i inst_step op_arg_classes map2_option lf_fn lf_store fr_env]. fold pm. rewrite Eval.
       cbn [op_res op_res_int]. apply Z.ltb_lt in Big. now rewrite Big. }
-    intros t more flags arr base mem' after Size Grant Fit Mapped Frame Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
+    intros t more flags arr base mem' after Size Grant Fit Mapped Frame Growth KeepWords Room Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -129,7 +129,7 @@ Proof.
       m fuel t d al n _ dest (S (call_at al (start os x))) Program Ready Path Replay Plan Ctx Out Wide Slot Member Kind Sep LD
       (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body Lead Last Eval Size Grant Fit TailLines _ _ _ _);
       [apply Interior; lia|apply Interior; lia|apply Interior; lia|].
-    intros out v next Reach' Replay' Earlier State M Private Update.
+    intros out v next Reach' Replay' Earlier State M Private Update Words.
     assert (Prior : forall y e, In (y,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) y ->
       pm_lower pm y = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) ins (b_jump b)) y /\ exists p, read_temp pm st y P = Some (WPtr p)).
     { intros y e Class Need SlotY Ne. pose proof (Earlier y e Class Need SlotY ltac:(intro Eq; subst y; congruence)) as LiveY.
@@ -142,9 +142,32 @@ Proof.
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-    + destruct Resident as (Heap' & Active' & Parents'). exists more,flags,arr. split; [exact Heap'|]. split; [|exact Parents'].
+    + destruct Resident as (Heap' & Active' & Parents'). exists more,flags,arr. split; [exact Heap'|]. split.
+      { refine (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude _).
+        intros h obj Found _ New. destruct (Growth h New) as [Old|Eq]; [exact Old|].
+        destruct Grant as (_ & _ & _ & Fresh & _). congruence. }
+      split; [|exact Parents'].
       apply at_cut; [|exact Active']. destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
       exact (SelectForwardKeep.past_helper (fn x) D (b_label b) lead (Let d P (Alloc al) [n]) (trail ++ extra) rest (b_jump b) R ltac:(discriminate) Last).
+    + intros Has. destruct (Locals Has) as (Outer & Caller & Once & UniqueBases & Future & All).
+      split; [exact Outer|]. split; [exact Caller|]. split; [exact Once|]. split; [exact UniqueBases|].
+      assert (Decl : SelectLocalPrefix.declarations ins = SelectLocalPrefix.declarations rest).
+      { unfold ins. rewrite (skip_declarations _ _ Lead). exact (skip_declarations _ _ Last). }
+      cbn [SelectLocalState.remaining lc_frame lf_at] in Future,All. rewrite Decl in Future,All.
+      split.
+      * intros Pending. destruct (Future Pending) as (low & Start & Space). exists low. split; [exact Start|].
+        apply Room; [rewrite <- Caller; exact Has|exact Start|exact Space].
+      * intros pl rc Lower Context y k MemberY. cbn [next cursor lc_frame lf_fn] in Lower,Context.
+        rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Context. injection Context as <-.
+        destruct (All _ _ Plan Ctx y k MemberY) as [Layout Value]. split; [exact Layout|].
+        cbn [next cursor lc_frame lf_at SelectLocalState.remaining]. destruct (existsb _ _) in Value |- *; [exact Value|].
+        destruct Value as (old & LookupOld & Installed). exists old. split; [exact LookupOld|].
+        change (cs = []) in Outer. subst cs. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
+        change (entry = call_machine c) in Top. rewrite <- Top in Installed |- *.
+        eapply SelectLocalApart.allocated_local; [exact Grant|].
+        eapply SelectLocalKeep.kept_local; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| |exact Installed].
+        intros e Safe Away _. rewrite (Words e (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away; rewrite <- Pm in Away; exact Away)).
+        rewrite (KeepWords e (slot_range _ _ _ _ Safe)). unfold arguments. destruct (al >=? sixteen); reflexivity.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
