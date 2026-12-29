@@ -3042,15 +3042,17 @@ static int __pz_checked_scan(FILE *fp, const char *s, const char *fmt, va_list a
                 in.next = -2;
             }
             if (!skip && c == 's') p[n] = 0;
-        } else if (c == 'd' || c == 'u' || c == 'x' || c == 'X') {
+        } else if (c == 'd' || c == 'i' || c == 'u' || c == 'x' || c == 'X' || c == 'o') {
             int neg = in.next == '-';
             if (neg || in.next == '+') { in.next = -2; --width; }
-            int hex = c == 'x' || c == 'X';
+            int base = c == 'x' || c == 'X' ? 16 : c == 'o' ? 8 : 10;
             int digits = 0;
-            if (hex && width && __pz_checked_peek(&in) == '0') {
+            if ((base == 16 || c == 'i') && width && __pz_checked_peek(&in) == '0') {
                 in.next = -2;
                 digits = 1;
+                if (c == 'i') base = 8;
                 if (--width && tolower(__pz_checked_peek(&in)) == 'x') {
+                    base = 16;
                     in.next = -2;
                     digits = 0;
                     --width;
@@ -3059,17 +3061,19 @@ static int __pz_checked_scan(FILE *fp, const char *s, const char *fmt, va_list a
             unsigned long v = 0;
             while (width--) {
                 int ch = __pz_checked_peek(&in);
-                if (hex ? !isxdigit(ch) : !isdigit(ch)) break;
-                v = (hex ? 16 : 10) * v + (isdigit(ch) ? ch - '0' : tolower(ch) - 'a' + 10);
+                if (!isxdigit(ch)) break;
+                int digit = isdigit(ch) ? ch - '0' : tolower(ch) - 'a' + 10;
+                if (digit >= base) break;
+                v = base * v + digit;
                 ++digits;
                 in.next = -2;
             }
             if (!digits) break;
             if (neg) v = 0UL - v;
             if (!skip) {
-                if (wide && c == 'd') *va_arg(ap, long *) = (long)v;
+                if (wide && (c == 'd' || c == 'i')) *va_arg(ap, long *) = (long)v;
                 else if (wide) *va_arg(ap, unsigned long *) = v;
-                else if (c == 'd') *va_arg(ap, int *) = (int)v;
+                else if (c == 'd' || c == 'i') *va_arg(ap, int *) = (int)v;
                 else *va_arg(ap, unsigned int *) = (unsigned int)v;
             }
         } else abort();
