@@ -1479,8 +1479,8 @@ char *__pz_os_strerror(int error, void **result) {
         struct __pz_header h;
         char buf[sizeof __ftl_strerror_buf];
     } unknown;
-    char *s = strerror(error), *dst = unknown.buf;
     __pz_hold(1);
+    char *s = strerror(error), *dst = unknown.buf;
     if (s == __ftl_strerror_buf) {
         memset(unknown.buf, 0, sizeof unknown.buf);
         memcpy(unknown.buf, s, strlen(s));
@@ -1493,6 +1493,22 @@ char *__pz_os_strerror(int error, void **result) {
     __pz_hold(0);
     *result = dst;
     return dst;
+}
+
+char *__pz_os___ftl_strerror_gnu(int error, char *buf, unsigned long n, void *d, void **result) {
+    char tmp[sizeof __ftl_strerror_buf];
+    __pz_hold(1);
+    char *s = __ftl_strerror_gnu(error, tmp, sizeof tmp);
+    __pz_hold(0);
+    if (s != tmp) return __pz_os_strerror(error, result);
+    if (n) {
+        unsigned long len = strlen(tmp);
+        if (len >= n) len = n - 1;
+        tmp[len] = 0;
+        __pz_commit(d, buf, tmp, len + 1);
+    }
+    *result = d;
+    return buf;
 }
 
 void __pz_os_perror(const char *s, void *lower) {
@@ -1991,6 +2007,22 @@ long __pz_os_times(struct tms *out, void *d) {
     long t = times(&tmp);
     if (out && t != -1) __pz_commit(d, out, &tmp, sizeof tmp);
     return t;
+}
+
+int __pz_os_statfs(const char *path, struct statfs *out, void *pd, void *d) {
+    struct statfs tmp = {0};
+    char *s = __pz_text(pd, path);
+    int status = statfs(s, &tmp);
+    free(s);
+    if (!status) __pz_commit(d, out, &tmp, sizeof tmp);
+    return status;
+}
+
+int __pz_os_getrlimit(int resource, struct rlimit *out, void *d) {
+    struct rlimit tmp;
+    int status = getrlimit(resource, &tmp);
+    if (!status) __pz_commit(d, out, &tmp, sizeof tmp);
+    return status;
 }
 
 int __pz_os_getrusage(int who, struct rusage *out, void *d) {
@@ -2623,6 +2655,18 @@ unsigned __pz_os_cfgetispeed(const struct termios *t, void *d) {
     __pz_input(d, t, &tmp, sizeof tmp);
     return cfgetispeed(&tmp);
 }
+
+#define PZ_SET_SPEED(fn) \
+int __pz_os_##fn(struct termios *t, unsigned speed, void *d) { \
+    struct termios tmp; \
+    __pz_input(d, t, &tmp, sizeof tmp); \
+    int status = fn(&tmp, speed); \
+    if (!status) __pz_commit(d, t, &tmp, sizeof tmp); \
+    return status; \
+}
+PZ_SET_SPEED(cfsetispeed)
+PZ_SET_SPEED(cfsetospeed)
+#undef PZ_SET_SPEED
 
 int __pz_os_gettimeofday(struct timeval *tv, void *tz, void *td, void *zd) {
     struct timeval now;

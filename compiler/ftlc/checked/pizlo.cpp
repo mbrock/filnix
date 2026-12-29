@@ -77,10 +77,17 @@ static bool parses_number(const Inst* i) {
     switch (i->ops.size()) {
         case 1: return name == "atoi" || name == "atol" || name == "atoll" || name == "atof";
         case 2: return name == "strtod" || name == "strtof";
-        case 3: return name == "strtol" || name == "strtoll" || name == "strtoimax" ||
+        case 3: return name == "__ftl_x87_strtold" || name == "strtol" || name == "strtoll" || name == "strtoimax" ||
                        name == "strtoul" || name == "strtoull" || name == "strtoumax";
         default: return false;
     }
+}
+
+// The x87 parser takes a hidden result address before the input string.
+static usize number_input(const Inst* i) { return i->callee->name == "__ftl_x87_strtold" ? 1 : 0; }
+
+static bool exports_cursor(const Inst* i) {
+    return parses_number(i) && i->ops.size() > 1 && i->ops[number_input(i) + 1]->op != Op::Const;
 }
 
 static bool required_alloc(StringView name) {
@@ -964,7 +971,7 @@ struct Pass {
         if (images.collects.contains(g)) return true;
         if (g->is_runtime && !g->user_body) {
             if (images.slots && (g->name == "memcpy" || g->name == "memmove")) return true;
-            if (parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const) return true;
+            if (exports_cursor(i)) return true;
         }
         return false;
     }
@@ -978,7 +985,7 @@ struct Pass {
         if (!g->is_runtime || g->user_body) return false;
         if (g->name == "realloc") return true;
         if (images.slots && (g->name == "memcpy" || g->name == "memmove")) return true;
-        if (parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const) return true;
+        if (exports_cursor(i)) return true;
         if (collecting_os(g->name) && g->name != "fork") return true;
         return false;
     }
@@ -1227,16 +1234,22 @@ struct Pass {
             if (parses_number(i)) {
                 // The native parser sees a private copy of the number and a
                 // private cursor. Only a checked store can export it to C.
-                Inst* s = i->ops[0];
-                Inst* end = i->ops.size() > 1 ? i->ops[1] : nullptr;
+                usize input = number_input(i);
+                if (input) {
+                    if (i->ops[0]->ty != Ty::Ptr || i->ty != Ty::None) fatal("--pizlo-stack: invalid strtold result");
+                    Inst* off = check(i->ops[0], word(16), true);
+                    if (images.slots) clear_slots(i->ops[0], off, 16);
+                }
+                Inst* s = i->ops[input];
+                Inst* end = i->ops.size() > 1 ? i->ops[input + 1] : nullptr;
                 if (s->ty != Ty::Ptr || (end && end->ty != Ty::Ptr) || i->ops.size() != g->params.size())
                     fatal("--pizlo-stack: invalid numeric conversion");
                 Inst* text = out().make(Op::Call, Ty::I64, {get_cap(s), s});
                 text->callee = images.helper("__pz_number");
-                set_operand(i, 0, text);
+                set_operand(i, input, text);
                 if (!end || end->op == Op::Const) { b->append(i); return; }
                 Inst* cursor = local(8);
-                set_operand(i, 1, cursor);
+                set_operand(i, input + 1, cursor);
                 b->append(i);
                 Block* store = f.new_block();
                 Block* done = f.new_block();
@@ -1330,6 +1343,7 @@ struct Pass {
                 g->name == "WIFEXITED" || g->name == "WEXITSTATUS" || g->name == "WIFSIGNALED" || g->name == "WTERMSIG" ||
                 g->name == "WIFCONTINUED" || g->name == "WIFSTOPPED" || g->name == "WSTOPSIG" ||
                 g->name == "sched_yield" || g->name == "gettid" ||
+                g->name == "__ftl_stdc" || g->name == "tzset" ||
                 g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "llabs" ||
                 g->name == "iswspace" || g->name == "iswprint" || g->name == "__ftl_mb_cur_max" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
@@ -1858,7 +1872,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             return i->mem == Ty::Ptr ||
                    (is_asm(i, AsmOp::AtomicLoad) && i->ty == Ty::Ptr) ||
                    Pizlo::atomic_pointer_store(i) ||
-                   (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const);
+                   Pizlo::exports_cursor(i);
         });
         // Register packing would separate an aggregate from its shadow.
         f->arg_pieces.clear();
@@ -2033,7 +2047,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                 trace_back(i->ops[0], mark);
             else if (i->op == Op::Call) {
                 if (Pizlo::parses_number(i)) {
-                    if (i->ops.size() > 1 && i->ops[1]->op != Op::Const) trace_back(i->ops[0], mark);
+                    if (Pizlo::exports_cursor(i)) trace_back(i->ops[Pizlo::number_input(i)], mark);
                     continue;
                 }
                 if (runtime_non_capturing(i)) continue;
@@ -2096,9 +2110,9 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                     name == "__ftlc_collect" || name == "setjmp" || name.starts_with("__pz_fugc_") || Pizlo::collecting_os(name))
                     seed(g);
                 if (images.slots && (name == "memcpy" || name == "memmove")) seed(f);
-                if (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const) {
+                if (Pizlo::exports_cursor(i)) {
                     seed(f);
-                    trace_back(i->ops[0], borrow);
+                    trace_back(i->ops[Pizlo::number_input(i)], borrow);
                 }
             }
             if (!runtime_non_capturing(i) && !Pizlo::parses_number(i)) {

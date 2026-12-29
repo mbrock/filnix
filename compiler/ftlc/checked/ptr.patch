@@ -344,7 +344,7 @@ index 54d8572..df339eb 100644
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
 +                prog_.roots.push_back(rt(pizlo_libc(name)));
 +        drain_lazy();
-+        for (const char* name : {"__ftlc_bound", "__ftlc_flags", "fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
++        for (const char* name : {"__ftlc_bound", "__ftlc_flags", "fstat", "stat", "lstat", "remove", "strerror", "__ftl_strerror_gnu", "perror", "mkdir", "mkfifo",
 +                                 "flockfile", "funlockfile", "getc_unlocked", "wctype", "__freadahead", "__freading", "__fseterr", "__fpurge",
 +                                 "shmget", "shmat", "shmdt", "shmctl", "msgctl", "msgsnd", "msgrcv", "semop",
 +                                 "socketpair", "bind", "connect", "accept", "accept4", "getsockname", "getpeername",
@@ -356,7 +356,7 @@ index 54d8572..df339eb 100644
 +                                 "readlink", "realpath", "getcwd", "getenv", "setenv", "unsetenv", "clearenv", "pipe", "pipe2", "wait", "waitpid",
 +                                 "gmtime", "gmtime_r", "localtime", "localtime_r", "timegm", "mktime",
 +                                 "strptime", "strftime", "localeconv", "setlocale", "nl_langinfo", "utimensat", "futimens",
-+                                 "gettimeofday", "getrusage", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
++                                 "gettimeofday", "getrusage", "getrlimit", "statfs", "cfsetospeed", "cfsetispeed", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
 +                                 "openat", "fchmodat", "mknod", "mknodat", "chown", "lchown", "chroot", "pread", "pwrite",
 +                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
 +                                 "uname", "gethostname", "utimes", "tcgetattr", "tcsetattr", "cfgetospeed", "cfgetispeed", "ttyname", "fnmatch",

@@ -64,6 +64,9 @@ int main(int argc, char **argv) {
         __ftlc_collect();
         if ((*suffix)[-4] != '1' || strcmp(*suffix, "kg")) return 16;
         if (strtol(*suffix, &cursor, 10) || cursor != *suffix || cursor[-1] != '5') return 18;
+        if (strtold("-2.75ms", suffix) != -2.75L || strtold("4", NULL) != 4) return 26;
+        __ftlc_collect();
+        if ((*suffix)[-1] != '5' || strcmp(*suffix, "ms")) return 27;
         errno = 0;
         if (strtoul("18446744073709551616", NULL, 10) != ~0UL || errno != ERANGE) return 17;
         char *known = strerror(ENOENT), *unknown = strerror(-777);
