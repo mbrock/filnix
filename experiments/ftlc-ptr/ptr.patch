@@ -255,7 +255,7 @@ index b51d2c2..0904ac1 100644
 +        bool error_var = n == "error_print_progname" || n == "error_message_count" || n == "error_one_per_line";
 +        if (e && e->rt && e->kind == EntryKind::Var && !decl_internal_ && !ds.is_tls &&
 +            !asm_label(name, loc) && !(var_attrs_ && var_attrs_->alias) && (is(Tok::Semi) || is(Tok::Comma)) &&
-+            (error_var || (ds.is_extern && (n == "environ" || n == "errno" || n == "optarg" ||
++            (error_var || (ds.is_extern && (n == "environ" || n == "errno" || n == "h_errno" || n == "optarg" ||
 +             n == "optind" || n == "optopt" || n == "opterr" || n == "program_invocation_name" ||
 +             n == "program_invocation_short_name"))) && same_type(ty, static_cast<Var*>(e->p)->ty))
 +            return;
@@ -278,7 +278,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,69 @@ Program Parser::run() {
+@@ -95,6 +95,75 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -301,6 +301,12 @@ index 54d8572..df339eb 100644
 +            prog_.roots.push_back(rt("__pz_checked_atexit"));
 +            prog_.roots.push_back(rt("__pz_checked_run_exits"));
 +        }
++        for (const char* n : {"program_invocation_name", "program_invocation_short_name"})
++            if (const Entry* e = lookup(interner().intern(n)); e && e->kind == EntryKind::Var && static_cast<Var*>(e->p)->referenced) {
++                prog_.roots.push_back(rt("__pz_checked_progname"));
++                prog_.roots.push_back(rt("__pz_checked___ftl_progname_init"));
++                break;
++            }
 +        if (auto it = runtime_.find("pthread_create"); it != runtime_.end() && it->second->referenced) {
 +            prog_.roots.push_back(rt("__pz_checked_worker"));
 +            prog_.roots.push_back(rt("__pz_fugc_tls"));
@@ -310,7 +316,7 @@ index 54d8572..df339eb 100644
 +                prog_.roots.push_back(rt(f));
 +        }
 +        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
-+                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp",
++                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp", "wcslen", "wcscpy", "wcscat",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
 +                                 "qsort", "qsort_r", "bsearch", "signal", "sigaction", "raise", "kill", "sleep", "pause",
@@ -328,7 +334,7 @@ index 54d8572..df339eb 100644
 +        drain_lazy();
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
 +                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
-+                                 "mkdtemp", "tmpfile", "open", "fcntl", "ioctl", "__ftl_assert_fail",
++                                 "mkdtemp", "tmpfile", "open", "fcntl", "ioctl", "prctl", "mbrtowc", "__ftl_assert_fail",
 +                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename",
 +                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
 +                                 "gmtime", "gmtime_r", "localtime", "localtime_r", "timegm", "mktime",

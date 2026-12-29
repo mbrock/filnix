@@ -11,7 +11,8 @@ int main(int argc, char **argv) {
     char buf[4] = "abc";
     char *pair[] = {buf, buf + 1};
     FILE *f = fopen("stream.tmp", "w+");
-    if (!f || fwrite(pair, 1, 1, f) != 1 || fseek(f, 0, SEEK_SET)) return 1;
+    fpos_t start;
+    if (!f || fgetpos(f, &start) || fwrite(pair, 1, 1, f) != 1 || fsetpos(f, &start)) return 1;
     // The file holds the first byte of the pointer itself. Reading it back
     // changes no bits but must invalidate the first slot and only that slot.
     if (fread(NULL, 0, 1, f) || fread(NULL, 1, 0, f) || **pair != 'a') return 2;

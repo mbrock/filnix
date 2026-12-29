@@ -7,11 +7,13 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include <wchar.h>
 
 static int calls;
 static char *message;
@@ -26,6 +28,13 @@ extern char **environ;
 extern int errno;
 
 int main(int argc, char **argv, char **envp) {
+    char *slash = strrchr(argv[0], '/');
+    if (program_invocation_name != argv[0] ||
+        strcmp(program_invocation_short_name, slash ? slash + 1 : argv[0])) return 1;
+    wchar_t text[4], wc;
+    mbstate_t state = {0};
+    if (wcslen(wcscat(wcscpy(text, L"a"), L"bc")) != 3 || text[2] != 'c' ||
+        mbrtowc(&wc, "x", 6, &state) != 1 || wc != 'x') return 1;
     if (envp != environ) return 1;
     char **entry = environ;
     while (*entry && strcmp(*entry, "PZ_TEST=Abc")) ++entry;
@@ -86,6 +95,9 @@ int main(int argc, char **argv, char **envp) {
     case 31: return ioctl(-1, TIOCGWINSZ, shortbuf);
     case 32: return ioctl(-1, TIOCSWINSZ, shortbuf);
     case 33: return ioctl(-1, FIONREAD);
+    case 34: return prctl(PR_GET_CHILD_SUBREAPER, shortbuf);
+    case 35: return mbrtowc((wchar_t *)shortbuf, "x", 1, &state);
+    case 36: return wcscat(text, L"d") != NULL;
     }
 
     int fds[2], count = 0;

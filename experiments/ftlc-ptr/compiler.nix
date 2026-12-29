@@ -492,7 +492,8 @@ ftlc.overrideAttrs (
                 link-target cwd-size stat-size clock-readonly pipe-size wait-size readlink-size fdopen-mode \
                 case-end time-size readlink-shadow missing-fcntl temp-readonly temp-name statat-size symlinkat-target \
                 forged-handler short-setvbuf bad-setbuf environ-string environ-slot short-tcgetattr short-tcsetattr \
-                short-random short-sigset short-winsize-out short-winsize-in missing-ioctl
+                short-random short-sigset short-winsize-out short-winsize-in missing-ioctl \
+                short-prctl short-wchar wide-overflow
               mode=--pizlo-stress checked ${./directories.c} opaque forged wrong-handle entry-write closed-entry \
                 closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env
               TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \

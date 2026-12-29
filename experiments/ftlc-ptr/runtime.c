@@ -706,6 +706,20 @@ char **__pz_start(struct __pz_thread *t, int argc, char **argv) {
     return vec;
 }
 
+// The global initializer derives the short name from the checked argv[0].
+void __pz_checked_progname(int argc, char **argv) {
+    program_invocation_name = argc ? argv[0] : "";
+}
+
+void __pz_checked___ftl_progname_init(void) {
+    if (!program_invocation_name) program_invocation_name = "";
+    if (!program_invocation_short_name) {
+        program_invocation_short_name = program_invocation_name;
+        for (char *p = program_invocation_name; *p; ++p)
+            if (*p == '/') program_invocation_short_name = p + 1;
+    }
+}
+
 // Native getenv and execvp still walk environ without checks. Keep both the
 // vector and its strings immutable so their terminators cannot disappear.
 char **__pz_environment(struct __pz_thread *t) {
@@ -1220,6 +1234,24 @@ long __pz_os_pread(int fd, void *buf, unsigned long n, long off, void *lower) {
 long __pz_os_pwrite(int fd, const void *buf, unsigned long n, long off, void *lower) {
     if (n && __pz_room(lower, buf, 0) < n) __builtin_trap();
     return pwrite(fd, buf, n, off);
+}
+
+int __pz_os_prctl(int option, va_list ap, void *al) {
+    // Only PDEATHSIG and CHILD_SUBREAPER have a supported argument layout.
+    if (option == 1 || option == 36) return prctl(option, (long)__pz_int_arg(ap, al), 0L, 0L, 0L);
+    if (option == 2 || option == 37) {
+        if (__pz_room(al, ap, 0) < sizeof(void *)) __builtin_trap();
+        unsigned long off = (unsigned long)ap - (unsigned long)al;
+        void **aux = (void **)(((struct __pz_header *)al - 1)->aux & PZ_ADDR_MASK);
+        if (!aux || off % 8) __builtin_trap();
+        void *lower = __pz_unbox(aux[off / 8]);
+        int *dest = va_arg(ap, int *), value;
+        int rc = prctl(option, &value, 0L, 0L, 0L);
+        if (!rc) __pz_commit(lower, dest, &value, sizeof value);
+        return rc;
+    }
+    errno = 95;
+    return -1;
 }
 
 int __pz_os_fcntl(int fd, int cmd, va_list ap, void *al) {
@@ -2308,8 +2340,44 @@ int __pz_finish(struct __ftl_fprint_save *save, char *p, unsigned long n, void *
     return __ftl_fmt_count(len);
 }
 
+// FTLC's decoder consumes at most four bytes, even when the caller passes
+// MB_CUR_MAX for the last character in a shorter string.
+unsigned long __pz_os_mbrtowc(int *wc, const char *s, unsigned long n, mbstate_t *state,
+                             void *wd, void *sd, void *md) {
+    mbstate_t tmp;
+    int value = 0;
+    if (state) __pz_input(md, state, &tmp, sizeof tmp);
+    unsigned long len = n < 4 ? n : 4;
+    if (s && len) {
+        unsigned long room = __pz_room(sd, s, 0);
+        if (len > room) len = room;
+    }
+    unsigned long r = mbrtowc(&value, s, len, state ? &tmp : 0);
+    if (r == (unsigned long)-2 && len < n) __builtin_trap();
+    if (state) __pz_commit(md, state, &tmp, sizeof tmp);
+    if (s && wc && r < (unsigned long)-2) __pz_commit(wd, wc, &value, sizeof value);
+    return r;
+}
+
 // These scalar routines go through the same IR pass as application code.
 // They need no knowledge of descriptors and never read past a terminator.
+unsigned long __pz_checked_wcslen(const int *s) {
+    unsigned long n = 0;
+    while (s[n]) ++n;
+    return n;
+}
+
+int *__pz_checked_wcscpy(int *d, const int *s) {
+    int *p = d;
+    while ((*p++ = *s++)) {}
+    return d;
+}
+
+int *__pz_checked_wcscat(int *d, const int *s) {
+    __pz_checked_wcscpy(d + __pz_checked_wcslen(d), s);
+    return d;
+}
+
 unsigned long __pz_checked_strlen(const char *s) {
     unsigned long n = 0;
     while (s[n]) ++n;

@@ -17,7 +17,10 @@ static bool checked(const Function* f) {
            (!f->is_runtime || f->user_body || f->name.starts_with("__pz_checked_") ||
             // The scanner permutes argv and saves interior pointers in optarg and cluster.
             f->name == "getopt" || f->name == "getopt_long" || f->name == "getopt_long_only" ||
-            f->name.starts_with("__ftl_getopt_"));
+            f->name.starts_with("__ftl_getopt_") || f->name == "fgetpos" || f->name == "fsetpos" ||
+            f->name == "err" || f->name == "errx" || f->name == "warn" || f->name == "warnx" ||
+            f->name == "verr" || f->name == "verrx" || f->name == "vwarn" || f->name == "vwarnx" ||
+            f->name == "__ftl_warn");
 }
 
 // A checked dispatcher receives a decoded number instead of the target pair.
@@ -194,7 +197,9 @@ struct Images {
                                g.name == "__pz_workers" || g.name == "__pz_exits" || errno_cell(g) || g.name == "optind" ||
                                g.name == "optarg" || g.name == "opterr" || g.name == "optopt" ||
                                g.name == "__ftl_getopt_state" || g.name == "error_print_progname" ||
-                               g.name == "error_one_per_line" || g.name == "error_message_count");
+                               g.name == "error_one_per_line" || g.name == "error_message_count" ||
+                               g.name == "program_invocation_name" || g.name == "program_invocation_short_name" ||
+                               g.name == "h_errno");
     }
 
     i32 wrap_string(i32 sidx) {
@@ -1229,6 +1234,7 @@ struct Pass {
                     g->name == "__pz_go_threaded" || g->name == "__pz_hold_stream" || g->name == "__pz_drop_stream" || g->name == "__pz_next" ||
                     g->name == "__pz_raise" || g->name == "__pz_kill" || g->name == "__pz_sleep" || g->name == "__pz_pause")) ||
                 g->name == "__builtin_rotateleft64" || g->name == "__builtin_rotateleft32" ||
+                g->name == "htonl" || g->name == "ntohl" || g->name == "htons" || g->name == "ntohs" ||
                 g->name == "__builtin_bswap32" || g->name == "__builtin_bswap64" || g->name == "__builtin_bswap16" ||
                 g->name == "__builtin_popcount" || g->name == "__builtin_popcountll" ||
                 g->name == "fchmod" || g->name == "fchown" ||
@@ -1236,6 +1242,7 @@ struct Pass {
                 g->name == "S_ISBLK" || g->name == "S_ISCHR" || g->name == "S_ISSOCK" ||
                 g->name == "WIFEXITED" || g->name == "WEXITSTATUS" || g->name == "WIFSIGNALED" || g->name == "WTERMSIG" ||
                 g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "llabs" ||
+                g->name == "iswspace" || g->name == "iswprint" || g->name == "__ftl_mb_cur_max" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
                 g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||
                 g->name == "towlower" || g->name == "towupper" || g->name == "wcwidth" ||
@@ -1396,6 +1403,14 @@ struct Pass {
                         i = nullptr;
                     }
                 }
+                // The startup ABI supplies argv even for main(void).
+                if (&f == images.m.main && f.params.empty() && images.helpers.contains("__pz_checked_progname")) {
+                    f.params = {Ty::I32, Ty::Ptr};
+                    argc = out().make(Op::Arg, Ty::I32);
+                    argc->imm = 0;
+                    argv = out().make(Op::Arg, Ty::Ptr);
+                    argv->imm = 1;
+                }
                 args_end = b->insts.back();
 
                 if (&f == images.m.main) {
@@ -1442,6 +1457,8 @@ struct Pass {
                         Inst* copy = out().make(Op::Call, Ty::Ptr, {thread, argc, argv});
                         copy->callee = images.helper("__pz_start");
                         replace_argument(argv, copy);
+                        if (auto it = images.helpers.find("__pz_checked_progname"); it != images.helpers.end())
+                            out().make(Op::Call, Ty::None, {argc, copy, thread, out().offset(depth, 1), copy})->callee = it->second;
                     }
                     if (images.environment) {
                         Inst* copy = out().make(Op::Call, Ty::Ptr, {thread});
