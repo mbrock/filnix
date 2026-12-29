@@ -320,14 +320,16 @@ Definition fam_fused x := match action x with
     | _ => false end
   | _ => false end.
 
+(** Calls through a function pointer and variadic imports use this
+    check. Like direct calls and ordinary imports, they can take the
+    low 32 bits of a 64-bit temporary for a word argument. *)
 Definition argument_ok x a := match a with
-  | Arg W v => word_input x W v
+  | Arg W v => integer_source x W v
   | Arg L v => word_input x L v
   | Arg P v => pointer_source x v
   | _ => false end.
 
 Definition mixed_argument x a := match a with
-  | Arg W v => integer_source x W v
   | Arg Single v => word_input x Single v
   | Arg Double v => word_input x Double v
   | _ => argument_ok x a end.
