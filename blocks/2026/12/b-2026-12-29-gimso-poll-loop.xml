@@ -1,0 +1,37 @@
+<block id="b-2026-12-29-gimso-poll-loop" kind="milestone" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T01:38:28Z">
+  <title>A loop that polls while holding a pointer is proved memory safe on AMD64</title>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="hold_safe"/>
+  <about path="nanofil/rocq/backend/SelectPollRun.v" symbol="poll_run"/>
+  <about path="nanofil/rocq/backend/SelectRetained.v" symbol="resident"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>A loop in compiled code must let the garbage collector run. The
+  collector may free objects and change the words that point to them
+  while the loop waits. The proof therefore has to show that every
+  pointer the loop still needs is one the collector can find and keep.
+  Until now the selection proofs covered only code that never reached
+  such a <concept ref="poll">poll</concept>.</p>
+  <pre lang="rocq">ir_fn{ "export" "hold"(P %"x") -&gt; RVoid {
+  @"entry": =&gt; goto "loop";
+  @"loop" [%"y" : P = phi("entry" =&gt; %"x", "loop" =&gt; %"y")]: =&gt; goto poll "loop"
+} }</pre>
+  <p>The function above keeps its pointer argument alive around a loop
+  that polls on every iteration. Rocq now proves that its AMD64 code is
+  memory safe for every honest runtime and every prepared call. The
+  proof follows both paths of the poll, the one that returns at once and
+  the one that enters the collector.</p>
+  <p>The earlier proofs required evidence for every pointer stored in
+  every frame, including pointers that no later instruction reads. The
+  collector does not keep those dead pointers, so that requirement could
+  not survive a poll. The proof now asks for evidence only about the
+  pointers that the running function and its suspended callers still
+  need. For each of them it shows that the collector reads the slot
+  through the chain of frames.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>At commit 0b0ea01e339f, Rocq proves that the compiled loop is memory safe. The example <rocq path="nanofil/rocq/backend/SelectFamilies.v">hold_safe</rocq> applies the general theorem <rocq path="nanofil/rocq/backend/SelectFamilies.v">safe</rocq> to this function.</p>
+  </claim>
+  <p>The machine model does not yet record the return address that the
+  call to the poll helper writes, as
+  <ref block="b-2026-12-29-helper-call-return-address"/> explains. That
+  change is prepared and will be applied to this proof as well.</p>
+</block>
