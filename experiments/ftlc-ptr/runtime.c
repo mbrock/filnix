@@ -1325,15 +1325,19 @@ long __pz_os_pwrite(int fd, const void *buf, unsigned long n, long off, void *lo
     return pwrite(fd, buf, n, off);
 }
 
+static void *__pz_pointer_arg_lower(va_list ap, void *al) {
+    if (__pz_room(al, ap, 0) < sizeof(void *)) __builtin_trap();
+    unsigned long off = (unsigned long)ap - (unsigned long)al;
+    void **aux = (void **)(((struct __pz_header *)al - 1)->aux & PZ_ADDR_MASK);
+    if (!aux || off % 8) __builtin_trap();
+    return __pz_unbox(aux[off / 8]);
+}
+
 int __pz_os_prctl(int option, va_list ap, void *al) {
     // Only PDEATHSIG and CHILD_SUBREAPER have a supported argument layout.
     if (option == 1 || option == 36) return prctl(option, (long)__pz_int_arg(ap, al), 0L, 0L, 0L);
     if (option == 2 || option == 37) {
-        if (__pz_room(al, ap, 0) < sizeof(void *)) __builtin_trap();
-        unsigned long off = (unsigned long)ap - (unsigned long)al;
-        void **aux = (void **)(((struct __pz_header *)al - 1)->aux & PZ_ADDR_MASK);
-        if (!aux || off % 8) __builtin_trap();
-        void *lower = __pz_unbox(aux[off / 8]);
+        void *lower = __pz_pointer_arg_lower(ap, al);
         int *dest = va_arg(ap, int *), value;
         int rc = prctl(option, &value, 0L, 0L, 0L);
         if (!rc) __pz_commit(lower, dest, &value, sizeof value);
@@ -1349,6 +1353,16 @@ int __pz_os_fcntl(int fd, int cmd, va_list ap, void *al) {
     if (cmd == 1 || cmd == 3) return fcntl(fd, cmd, 0L);
     if (cmd == 0 || cmd == 2 || cmd == 4 || cmd == 1030)
         return fcntl(fd, cmd, (long)__pz_int_arg(ap, al));
+    // F_GETLK returns the conflicting lock. F_SETLK and F_SETLKW only
+    // consume the request. The kernel never sees the caller's storage.
+    if (cmd == 5 || cmd == 6 || cmd == 7) {
+        void *lower = __pz_pointer_arg_lower(ap, al);
+        struct flock *request = va_arg(ap, struct flock *), tmp;
+        __pz_input(lower, request, &tmp, sizeof tmp);
+        int status = fcntl(fd, cmd, (long)&tmp);
+        if (!status && cmd == 5) __pz_commit(lower, request, &tmp, sizeof tmp);
+        return status;
+    }
     errno = 95;
     return -1;
 }
@@ -1819,11 +1833,25 @@ long __pz_os_times(struct tms *out, void *d) {
     return t;
 }
 
+int __pz_os_getrusage(int who, struct rusage *out, void *d) {
+    struct rusage tmp;
+    int status = getrusage(who, &tmp);
+    if (!status) __pz_commit(d, out, &tmp, sizeof tmp);
+    return status;
+}
+
 int __pz_os_uname(void *out, void *d) {
     char tmp[6 * 65] = {0};
     __pz_output(d, out, sizeof tmp);
     int status = __ftl_sysret(__builtin_syscall(__FTL_NR_uname, (long)tmp));
     if (!status) __pz_commit(d, out, tmp, sizeof tmp);
+    return status;
+}
+
+int __pz_os_gethostname(char *out, unsigned long n, void *d) {
+    char tmp[65];
+    int status = gethostname(tmp, n < sizeof tmp ? n : sizeof tmp);
+    if (!status) __pz_commit(d, out, tmp, strlen(tmp) + 1);
     return status;
 }
 

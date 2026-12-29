@@ -1074,6 +1074,7 @@ struct Pass {
                 g->name == "__ftl_ld_div" || g->name == "__ftl_ld_cmp" || g->name == "__ftl_ld_cmps" ||
                 g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" ||
                 g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" || g->name == "__ftl_u128_lshr" ||
+                g->name == "__ftl_u128_add" || g->name == "__ftl_u128_and" ||
                 g->name == "_mm_loadu_si128" || g->name == "_mm_load_si128" || g->name == "_mm_storeu_si128" ||
                 g->name == "_mm_set1_epi8" || g->name == "_mm_cmpeq_epi8" || g->name == "_mm_movemask_epi8" ||
                 g->name == "_mm_set_epi64x" || g->name == "_mm_set1_epi32" || g->name == "_mm_set_epi32" ||
@@ -1259,7 +1260,7 @@ struct Pass {
                 g->name == "ceil" || g->name == "cos" || g->name == "exp" || g->name == "fabs" ||
                 g->name == "floor" || g->name == "fmod" || g->name == "ldexp" || g->name == "log" ||
                 g->name == "log10" || g->name == "log2" || g->name == "pow" || g->name == "sin" ||
-                g->name == "sqrt" || g->name == "tan" || g->name == "cbrtf" ||
+                g->name == "sqrt" || g->name == "tan" || g->name == "cbrtf" || g->name == "trunc" ||
                 g->name == "cosh" || g->name == "sinh" || g->name == "tanh" ||
                 g->name == "acosh" || g->name == "asinh" || g->name == "atanh" || g->name == "cbrt" ||
                 g->name == "copysign" || g->name == "erf" || g->name == "erfc" || g->name == "exp2" ||

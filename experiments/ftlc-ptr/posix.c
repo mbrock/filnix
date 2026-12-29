@@ -129,8 +129,10 @@ int main(int argc, char **argv, char **envp) {
     if (!tmp || setvbuf(tmp, shortbuf, _IOFBF, 1)) return 11;
     setbuf(tmp, NULL);
     int fd = fileno(tmp);
+    struct flock lock = { .l_type = F_WRLCK, .l_whence = SEEK_SET, .l_len = 1 };
     if (fcntl(fd, F_SETFD, FD_CLOEXEC) || fcntl(fd, F_GETFD) != FD_CLOEXEC ||
-        fcntl(fd, F_GETLK, shortbuf) != -1 || errno != ENOTSUP || fclose(tmp)) return 12;
+        fcntl(fd, F_SETLK, &lock) || fcntl(fd, F_GETLK, &lock) || lock.l_type != F_UNLCK ||
+        fcntl(fd, -1, shortbuf) != -1 || errno != ENOTSUP || fclose(tmp)) return 12;
 
     time_t t;
     if (time(&t) <= 0 || !t || clock_gettime(CLOCK_MONOTONIC, &ts) || ts.tv_nsec >= 1000000000) return 5;
