@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   LocatedTyped LocatedNeed Gimso SelectRep SelectFile SelectCompare SelectJump SelectFragment
   SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
   SelectFused SelectALU SelectSpill SelectMemoryALU Amd64Compiled SelectLiveness SelectFlags SelectLet Amd64Memory.
-From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry.
+From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry SelectThree.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -261,13 +261,15 @@ Qed.
 Lemma arithmetic_prefix half t x y left right :
   locate rc x = Some left -> locate rc y = Some right -> (t = Calc Opposite -> y = Const 0) ->
   allowed rc c (lc_mem initial) u (width half) left -> allowed rc c (lc_mem initial) u (width half) right ->
-  check_rhs rc half t x y None right = true ->
+  (check_rhs rc half t x y None right || SelectThree.three rc half t x y None left right) = true ->
   value_x ge (view pm st) (int_class half) x = Some (WInt (read_input (width half) left u)) ->
   value_x ge (view pm st) (int_class half) y = Some (WInt (read_input (width half) right u)) ->
   computes (int_class half) (operator t) (arguments t x y).
 Proof.
   intros X Y Unary Left Right Check A B. eexists. split.
-  2: exact (spill_trace a c lo initial rc half t x y None left right u X Y Unary Left Right Check).
+  2: { apply orb_true_iff in Check as [Direct|Three].
+       - exact (spill_trace a c lo initial rc half t x y None left right u X Y Unary Left Right Direct).
+       - exact (SelectThree.three_trace a c lo initial rc half t x y None left right u Left Right Three). }
   unfold pm in *. destruct t as [|[]],half;
     cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,?B; reflexivity.
 Qed.
@@ -326,14 +328,17 @@ Proof.
   destruct Fits as [->|[-> ->]]; [now apply integer_operand|]. unfold value_x. now rewrite Lookup.
 Qed.
 
-(** The emitter can replace an addition with an address calculation.
-    We check that it chose the ordinary arithmetic instruction before
-    applying the rule that leaves the result in RAX. *)
+(** The processor can add two registers or subtract a constant with
+    one address calculation. We check which instruction the emitter
+    chose before we read the result from RAX. *)
 Definition binary_ok pm rc half t x y := source_ok pm rc half x && source_ok pm rc half y &&
-  match locate rc y with Some q => check_rhs rc half t x y None q | None => false end.
+  match locate rc x,locate rc y with
+  | Some p,Some q => check_rhs rc half t x y None q || SelectThree.three rc half t x y None p q
+  | _,_ => false end.
 
 Definition operation_ok pm rc half o args := match args with
   | [x] => match o,x with
+    | Neg,_ => binary_ok pm rc half (Calc Opposite) x (Const 0)
     | Ptoi,Tmp n => negb half && physical pm rc n && declares pm n P
     | Copy,_ => source_ok pm rc half x
     | Ext t,Tmp n => match ext_op t (int_class half) with Some _ => source_ok pm rc true x | _ => false end
@@ -360,6 +365,11 @@ Proof.
   clear Check. destruct Width as (half & -> & Check). unfold operation_ok in Check.
   destruct args as [|x [|y [|]]]; try discriminate.
   - destruct o; try discriminate.
+    + unfold binary_ok in Check. rewrite !andb_true_iff in Check. destruct Check as [[X _] Test].
+      destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x] _ _ _ _ _ _ _ c Bounds Free X (or_introl eq_refl) Body Reads)
+        as (p & A & Left & First).
+      rewrite A in Test. exact (arithmetic_prefix a c ge lo initial rc fn st locals cs b rest j _ fuel d u half
+        (Calc Opposite) x (Const 0) p (Literal 0) A eq_refl (fun _ => eq_refl) Left I Test First ltac:(destruct half; reflexivity)).
     + destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x] _ _ _ _ _ _ _ c Bounds Free Check (or_introl eq_refl) Body Reads)
         as (p & A & Left & First).
       exists (read_input (width half) p u). split.
@@ -405,7 +415,7 @@ Proof.
       unfold binary_ok in Checked. rewrite !andb_true_iff in Checked. destruct Checked as [[X Y] Test].
       destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ c Bounds Free X (or_introl eq_refl) Body Reads) as (p & A & Left & First).
       destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ c Bounds Free Y (or_intror (or_introl eq_refl)) Body Reads) as (q & B & Right & Second).
-      rewrite B in Test. assert (Args : arguments t x y = [x;y]) by (destruct t as [|[]]; congruence || reflexivity).
+      rewrite A,B in Test. assert (Args : arguments t x y = [x;y]) by (destruct t as [|[]]; congruence || reflexivity).
       rewrite <- Args. exact (arithmetic_prefix a c ge lo initial rc fn st locals cs b rest j _ fuel d u half t
         x y p q A B ltac:(contradiction) Left Right Test First Second).
 Qed.
@@ -541,6 +551,14 @@ Definition shifted_branch := [IFunc ir_fn{ "export" "high"(L %"p", W %"n") -> (R
   @"no": => ret #0
 } }].
 
-Example recognized : forall md, md = pointer_branch \/ md = mask_branch \/ md = shifted_branch ->
+(** The subtraction becomes a single address calculation. The branch
+    compares its low word with the width of the interval. *)
+Definition interval_branch := [IFunc ir_fn{ "export" "inside"(W %"p") -> (RClass W) {
+  @"start": %"x" : W = Sub %"p", #57344; %"test" : W = (Cmp Ule W) %"x", #8191 => br %"test" ? "yes" : "no";
+  @"yes": => ret #1;
+  @"no": => ret #0
+} }].
+
+Example recognized : forall md, md = pointer_branch \/ md = mask_branch \/ md = shifted_branch \/ md = interval_branch ->
   validated md /\ existsb (fam_pair (fun _ _ _ _ => true)) (items md) = true.
-Proof. intros md [->|[->| ->]]; vm_compute; easy. Qed.
+Proof. intros md [->|[->|[->| ->]]]; vm_compute; easy. Qed.

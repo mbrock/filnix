@@ -97,6 +97,33 @@ Proof.
 Qed.
 End Trace.
 
+(** A fused comparison reads the arithmetic result directly from RAX.
+    A separate binding can use any destination register. Both cases
+    need the same account of the instruction that computes the result. *)
+Lemma three_trace {rt code} (a : addresses rt code) c lo l rc half t x y dst p q u :
+  allowed rc c (lc_mem l) u (width half) p -> allowed rc c (lc_mem l) u (width half) q ->
+  three rc half t x y dst p q = true ->
+  trace a c lo l (core rc half t x y dst) u (delivered u (target_reg dst)
+    (result_of t (width half) (read_input (width half) p u) (read_input (width half) q u))).
+Proof.
+  intros Left Right Check.
+  destruct (matching_line _ _ _ _ _ _ _ _ Check) as (line & E & ->).
+  destruct t as [|[]],p as [r|off|n],q as [s|off'|m]; cbn [triple] in E; try discriminate;
+    repeat match type of E with
+    | context [if ?b then _ else _] => destruct b eqn:Fit; try discriminate
+    | context [integer_immediate ?h ?i] => destruct (integer_immediate h i) as [iv|] eqn:Imm; try discriminate end;
+    injection E as <-; cbn [result_of answer read_input].
+  - exact (sum_trace a c lo l _ _ _ _ _ u (index_line a half dst r s)).
+  - now apply displacement.
+  - rewrite Z.add_comm. now apply displacement.
+  - pose proof (displacement a c lo l half dst r _ _ u Imm) as Run.
+    cbn zeta in Run. rewrite wrap_add_r in Run. rewrite wrap_sub_r. exact Run.
+  - apply (multiply a c lo l half dst (FromReg r) _ _ u Imm I). intros; discriminate.
+  - apply (multiply a c lo l half dst (FromSlot off) _ _ u Imm Fit). intros i H. injection H as <-. now exists rc.
+  - rewrite Z.mul_comm. apply (multiply a c lo l half dst (FromReg s) _ _ u Imm I). intros; discriminate.
+  - rewrite Z.mul_comm. apply (multiply a c lo l half dst (FromSlot off') _ _ u Imm Fit). intros i H. injection H as <-. now exists rc.
+Qed.
+
 Theorem run_three w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
@@ -110,22 +137,7 @@ Proof.
       | context [if ?b then _ else _] => destruct b; try discriminate
       | context [integer_immediate ?h ?n] => destruct (integer_immediate h n); try discriminate end;
       injection E as <-; repeat constructor.
-  - intros c lo l rc half t x y dst p q u _ _ _ Left Right Check.
-    destruct (matching_line _ _ _ _ _ _ _ _ Check) as (line & E & ->).
-    destruct t as [|[]],p as [r|off|n],q as [s|off'|m]; cbn [triple] in E; try discriminate;
-      repeat match type of E with
-      | context [if ?b then _ else _] => destruct b eqn:Fit; try discriminate
-      | context [integer_immediate ?h ?i] => destruct (integer_immediate h i) as [iv|] eqn:Imm; try discriminate end;
-      injection E as <-; cbn [result_of answer read_input].
-    + exact (sum_trace a c lo l _ _ _ _ _ u (index_line a half dst r s)).
-    + now apply displacement.
-    + rewrite Z.add_comm. now apply displacement.
-    + pose proof (displacement a c lo l half dst r _ _ u Imm) as Run.
-      cbn zeta in Run. rewrite wrap_add_r in Run. rewrite wrap_sub_r. exact Run.
-    + apply (multiply a c lo l half dst (FromReg r) _ _ u Imm I). intros; discriminate.
-    + apply (multiply a c lo l half dst (FromSlot off) _ _ u Imm Fit). intros i H. injection H as <-. now exists rc.
-    + rewrite Z.mul_comm. apply (multiply a c lo l half dst (FromReg s) _ _ u Imm I). intros; discriminate.
-    + rewrite Z.mul_comm. apply (multiply a c lo l half dst (FromSlot off') _ _ u Imm Fit). intros i H. injection H as <-. now exists rc.
+  - intros c lo l rc half t x y dst p q u _ _ _. exact (three_trace a c lo l rc half t x y dst p q u).
 Qed.
 
 Module ThreeExample.
