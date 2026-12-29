@@ -119,8 +119,13 @@ let block_offsets = thrice (fun f p r ->
 """)
 replace("List.length (before_block outputs i f p r n0)",
         "(offsets outputs).(i) + (block_offsets f p r).(n0)")
-replace("List.length (flat_map (reinst_lines r eb.eb_label) prefix1)",
-        "(instruction_offsets r eb).(prefix1)")
+prefixes = re.findall(r"List\.length \(flat_map \(reinst_lines r eb\.eb_label\) (prefix[12])\)", source)
+if len(prefixes) != 1:
+    sys.exit("Review the coverage index: expected one instruction prefix length")
+prefix = prefixes[0]
+require(f"let body = fun n0 eb {prefix} ->")
+replace(f"List.length (flat_map (reinst_lines r eb.eb_label) {prefix})",
+        f"(instruction_offsets r eb).({prefix})")
 replace("body n0 eb (firstn k eb.eb_insts)", "body n0 eb k")
 replace("body n0 eb eb.eb_insts", "body n0 eb (List.length eb.eb_insts)")
 replace("body n0 eb []", "body n0 eb 0")
