@@ -281,8 +281,8 @@ Proof.
     { destruct t; try discriminate; injection Width as <-; reflexivity. }
     rewrite Size in Pass. cbn [fst snd] in Pass.
     assert (DataOK : store_operand pm (context x) c entry u k d).
-    { apply (store_home x pm c entry u k d Pm Bounds Data). intros name ofs Member Place.
-      eapply (slots _ _ _ _ _ _ _ _ Active _ _ name k ofs Plan Ctx); cbn [lc_frame lf_fn];
+    { apply (store_home x pm c entry u k d Pm Bounds Data). intros name cls ofs Member Place.
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx); cbn [lc_frame lf_fn];
         rewrite <- Pm; [exact Member|now left]. }
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.

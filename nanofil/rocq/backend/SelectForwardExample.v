@@ -164,6 +164,17 @@ Example spilled_byte : let md := [IFunc ir_fn{ "export" "put"(L %"a", L %"b", L 
     | None,None => true | _,_ => false end) (items md) = true.
 Proof. vm_compute. repeat split. Qed.
 
+(** The two stores take different parts of the same long integer.
+    The second uses the first store's permission to write one byte. *)
+Example low_word : let md := [IFunc ir_fn{ "export" "put"(P %"p", L %"long") -> RVoid {
+  @"entry": %"q" : A = (Check 0 4 Write 1) %"p";
+    store Ww [%"q" + 0] <- %"long";
+    store Wb [%"q" + 0] <- %"long" => goto poll "exit";
+  @"exit": => ret void
+} }] in valid md = Some true /\ forallb (family md) (items md) = true /\
+  existsb SelectStoreForm.fam_store (items md) = true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.
+
 (** Both stores use the same write permission. The second changes
     only the low four bytes of the double. *)
 Example float_stores : let md := [IFunc ir_fn{ "export" "put"(P %"p", Double %"d", Single %"s") -> RVoid {

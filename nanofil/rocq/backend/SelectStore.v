@@ -23,16 +23,21 @@ Local Open Scope Z_scope.
 Lemma store_home x pm c s u k d :
   pm = allocated_placement (fn x) (lowered x) (context x) -> within c s ->
   store_value x d k = true ->
-  (forall n off, In (n,k) (pm_temps pm) -> pm_home pm n = HSlot off -> slot_ok (context x) s u off) ->
+  (forall n src off, In (n,src) (pm_temps pm) -> pm_home pm n = HSlot off -> slot_ok (context x) s u off) ->
   store_operand pm (context x) c s u k d.
 Proof.
   intros -> Bounds Data Slots. destruct d as [d| |]; [|exact I|discriminate].
   unfold store_value in Data. rewrite !andb_true_iff in Data. destruct Data as [[Member Kept] Place].
-  apply temp_member in Member. split; [exact Member|]. unfold has_location in Place.
+  assert (Source : exists src, In (d,src) (function_temps (fn x)) /\ (src = k \/ (src = L /\ k = W))).
+  { apply orb_true_iff in Member as [Same|Low].
+    - exists k. split; [now apply temp_member|now left].
+    - apply andb_true_iff in Low as [Word Long]. exists L. split; [now apply temp_member|].
+      right. destruct k; discriminate || now split. }
+  split; [exact Source|]. destruct Source as (src & Temp & _). unfold has_location in Place.
   cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc,kept in *. rewrite Kept.
   destruct (nm_find d _) as [r|] eqn:R; [reflexivity|].
   destruct (slot _ _) as [off|] eqn:Slot; [|discriminate]. exists off. split; [reflexivity|].
-  split; [reflexivity|]. split; [exact Bounds|]. apply (Slots d off Member).
+  split; [reflexivity|]. split; [exact Bounds|]. apply (Slots d src off Temp).
   cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. now rewrite Kept,R,Slot.
 Qed.
 
@@ -215,8 +220,8 @@ Proof.
     { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home,key_pm_loc.
       unfold kept in PH. now rewrite PH,Slot. }
     assert (DataOK : store_operand pm (context x) c entry u k d).
-    { apply (store_home x pm c entry u k d Pm Bounds Data). intros name ofs Member Place.
-      eapply (slots _ _ _ _ _ _ _ _ Active _ _ name k ofs Plan Ctx); cbn [lc_frame lf_fn];
+    { apply (store_home x pm c entry u k d Pm Bounds Data). intros name src ofs Member Place.
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ name src ofs Plan Ctx); cbn [lc_frame lf_fn];
         rewrite <- Pm; [exact Member|now left]. }
     assert (Ghost : pm_home pm q = HGhost q false).
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].

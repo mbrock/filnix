@@ -22,7 +22,8 @@ Proof.
 Qed.
 
 Definition store_value x d k := match d with
-  | Tmp name => temp x name k && kept x name && SelectLet.has_location (context x) name
+  | Tmp name => (temp x name k || (class_eqb k W && temp x name L)) &&
+      kept x name && SelectLet.has_location (context x) name
   | Const _ => true
   | Global _ => false end.
 

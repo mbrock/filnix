@@ -44,7 +44,7 @@ Proof.
     Heap Root Use Input Size Pass Skip Path Ghost ProofWord Exact Typed Here Nonempty Inside Apart Exit.
   pose proof (Keep (ghost_body _ _ _ _ _ _ Ghost Body)) as Last.
   destruct (store_trace a c lo l v rc d w z k pm last s ge K ro arrays u lw cap p raw n al Width Class Operand Last
-    ltac:(intros name E; subst d; exact (Typed name k (or_introl eq_refl))) Heap Root Map Use Input Size Pass)
+    ltac:(intros name src E; subst d; exact (Typed name src (or_introl eq_refl))) Heap Root Map Use Input Size Pass)
     as (Allowed & val & Eval & Trace).
   pose proof (raw_store_path ge lo f last locals cs b locs rest j m fuel w z d q base off k v cap val
     Skip Width Class Eval ProofWord Exact Allowed) as Done.
