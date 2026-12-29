@@ -22,8 +22,12 @@ typedef void (*Callback)(struct State *, void *);
 
 static jmp_buf g_env;
 static jmp_buf g_inner;
+static jmp_buf g_copy;
+static jmp_buf g_loop_bufs[2];
+static jmp_buf g_single_buf;
 static const long ro_env[10] = {1};
 static int *g_escaped;
+static void *g_borrow_sink;
 
 static void throw_error(struct State *st, int code) {
     struct Handler *h = st->top;
@@ -87,6 +91,14 @@ static void save_global_and_return(void) {
 
 static void save_heap_and_return(jmp_buf *hb) {
     if (setjmp(*hb) == 0) return;
+}
+
+static void save_and_copy_to_global_and_return(void) {
+    jmp_buf local_env;
+    if (setjmp(local_env) == 0) {
+        memcpy(&g_copy, &local_env, sizeof local_env);
+        return;
+    }
 }
 
 static void overwrite_global_and_return(void) {
@@ -176,6 +188,7 @@ static void test_bulk_copy_into_borrowed(void) {
         jmp_buf env;
         int *p;
     } h;
+    g_borrow_sink = &h;
     int *src = &local_x;
     memcpy(&h.p, &src, sizeof src);
     if (setjmp(h.env) == 0) {
@@ -183,6 +196,7 @@ static void test_bulk_copy_into_borrowed(void) {
         longjmp(h.env, 1);
     }
     if (*h.p != 88) abort();
+    g_borrow_sink = 0;
 }
 
 static void test_volatile_ptr_and_reclaim(void) {
@@ -249,6 +263,163 @@ static void test_ssa_spill_slots_across_setjmp(void) {
     if (s != 175) abort();
 }
 
+static void test_copied_live_jmp_buf(void) {
+    jmp_buf a, b;
+    volatile int seen = 0;
+    int r = setjmp(a);
+    if (r == 0) {
+        seen = 1;
+        memcpy(&b, &a, sizeof a);
+        longjmp(b, 5);
+    }
+    if (r != 5 || seen != 1) abort();
+}
+
+__attribute__((noinline)) static int loop_tag(int i) { return (i + 1) * 100; }
+__attribute__((noinline)) static void loop_jump_to(int idx, int val) { longjmp(g_loop_bufs[idx], val); }
+__attribute__((noinline)) static long loop_mk(int i, int k) { return (i + 1) * 1000L + k; }
+__attribute__((noinline)) static int loop_observe(int r,
+    long a0, long a1, long a2, long a3, long a4,
+    long a5, long a6, long a7, long a8, long a9) {
+    if (!r) return 0;
+    if (a0 != 2000 || a1 != 2001 || a2 != 2002 || a3 != 2003 || a4 != 2004 ||
+        a5 != 2005 || a6 != 2006 || a7 != 2007 || a8 != 2008 || a9 != 2009)
+        abort();
+    return 1;
+}
+__attribute__((noinline)) static int *loop_pick(int **arr, int i) { return arr[i]; }
+__attribute__((noinline)) static int loop_maybe_jump(int i) {
+    if (i == 1) longjmp(g_single_buf, 1);
+    return 0;
+}
+
+// Per-site setjmp overwrites the static site's jump buffer on each loop
+// iteration, so distinct jmp_buf variables resume the latest iteration.
+static void test_loop_distinct_bufs(void) {
+    volatile int i;
+    int resumed = 0;
+    for (i = 0; i < 2; ++i) {
+        int sum = loop_tag(i) + setjmp(g_loop_bufs[i]);
+        if (sum > 250 || (sum != 100 && sum != 200)) {
+            if (i != 1 || sum != 277) abort();
+            resumed = 1;
+            break;
+        }
+        if (i == 1) loop_jump_to(0, 77);
+    }
+    if (!resumed) abort();
+}
+
+static void test_loop_spill_vs_callee(void) {
+    volatile int i;
+    int resumed = 0;
+    for (i = 0; i < 2; ++i) {
+        if (loop_observe(setjmp(g_loop_bufs[i]),
+                         loop_mk(i, 0), loop_mk(i, 1), loop_mk(i, 2), loop_mk(i, 3), loop_mk(i, 4),
+                         loop_mk(i, 5), loop_mk(i, 6), loop_mk(i, 7), loop_mk(i, 8), loop_mk(i, 9))) {
+            resumed = 1;
+            break;
+        }
+        if (i == 1) loop_jump_to(0, 1);
+    }
+    if (!resumed) abort();
+}
+
+static void test_loop_ptr_tearing(void) {
+    int *a = malloc(16);
+    int *b = malloc(16);
+    if (!a || !b) abort();
+    a[0] = 10; a[1] = 111;
+    b[0] = 20; b[1] = 222;
+    int *arr[2] = { a, b };
+    volatile int i;
+    int resumed = 0;
+    for (i = 0; i < 2; ++i) {
+        int v = loop_pick(arr, i)[setjmp(g_loop_bufs[i])];
+        if (v > 100) {
+            if (i != 1 || v != 222) abort();
+            resumed = 1;
+            break;
+        }
+        if (i == 1) loop_jump_to(0, 1);
+    }
+    if (!resumed) abort();
+    free(a);
+    free(b);
+}
+
+// Jumping back to a single-buf setjmp after a live pointer SSA value was
+// recomputed in a later iteration must restore its frame->lowers capability.
+static void test_single_buf_before_setjmp(void) {
+    int *a = malloc(16);
+    int *b = malloc(16);
+    if (!a || !b) abort();
+    a[0] = 10; a[1] = 111;
+    b[0] = 20; b[1] = 222;
+    int *arr[2] = { a, b };
+    volatile int i;
+    int resumed = 0;
+    for (i = 0; i < 2; ++i) {
+        int v = loop_pick(arr, i)[loop_maybe_jump(i) ? 0 : setjmp(g_single_buf)];
+        if (v > 100) {
+            if (i != 1 || v != 111) abort();
+            resumed = 1;
+            break;
+        }
+    }
+    if (!resumed) abort();
+    free(a);
+    free(b);
+}
+
+__attribute__((noinline)) static int stack_ptr_snapshot_helper(int *caller_stack, int *heap_p) {
+    int arr_local[2] = { 30, 333 };
+    int *arr[2] = { caller_stack, arr_local };
+    volatile int i;
+    int resumed = 0;
+    for (i = 0; i < 2; ++i) {
+        int v = loop_pick(arr, i)[loop_maybe_jump(i) ? 0 : setjmp(g_single_buf)];
+        if (v > 100) {
+            if (v != 444 || *heap_p != 555) abort();
+            resumed = 1;
+            break;
+        }
+    }
+    if (!resumed) abort();
+    return 0;
+}
+
+static void fill_ptr_local(int **out, int *v) {
+    *out = v;
+}
+
+static void test_promoted_vs_pinned_locals(void) {
+    int *before_only = malloc(sizeof *before_only);
+    int *via_helper = 0;
+    if (!before_only) abort();
+    *before_only = 321;
+    fill_ptr_local(&via_helper, before_only);
+    volatile int after_mod = 10;
+    jmp_buf env;
+    if (setjmp(env) == 0) {
+        after_mod = 20;
+        __ftlc_collect();
+        longjmp(env, 1);
+    }
+    if (after_mod != 20 || *before_only != 321 || *via_helper != 321) abort();
+    free(before_only);
+}
+
+static void test_stack_ptr_snapshot(void) {
+    int caller_arr[2] = { 40, 444 };
+    int *hp = malloc(sizeof *hp);
+    if (!hp) abort();
+    *hp = 555;
+    stack_ptr_snapshot_helper(caller_arr, hp);
+    __ftlc_collect();
+    free(hp);
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     int fault = argc - 1;
@@ -259,6 +430,13 @@ int main(int argc, char **argv) {
         test_heap_and_global_jmp_buf();
         test_atoi_roots_pz_string();
         test_ssa_spill_slots_across_setjmp();
+        test_copied_live_jmp_buf();
+        test_loop_distinct_bufs();
+        test_loop_spill_vs_callee();
+        test_loop_ptr_tearing();
+        test_single_buf_before_setjmp();
+        test_promoted_vs_pinned_locals();
+        test_stack_ptr_snapshot();
         return 0;
     }
 
@@ -316,10 +494,11 @@ int main(int argc, char **argv) {
             longjmp(env, 1);
         }
     }
-    if (fault == 11) { // copied-buf
+    if (fault == 11) { // forged-int-copy
         jmp_buf a, b;
+        memset(&b, 0, sizeof b);
         if (setjmp(a) == 0) {
-            memcpy(&b, &a, sizeof a);
+            ((long *)b)[0] = ((long *)a)[0];
             longjmp(b, 1);
         }
     }
@@ -384,6 +563,33 @@ int main(int argc, char **argv) {
         struct State *st = calloc(1, sizeof *st);
         run_protected(st, escape_same_frame_cb, 0, 0);
         return *g_escaped;
+    }
+    if (fault == 23) { // stale-copied-buf
+        save_and_copy_to_global_and_return();
+        longjmp(g_copy, 1);
+    }
+    if (fault == 24) { // freed-collected-across-jump
+        jmp_buf env;
+        int *p = malloc(sizeof *p);
+        *p = 11;
+        if (setjmp(env) == 0) {
+            free(p);
+            __ftlc_collect();
+            for (int i = 0; i < 64; ++i) {
+                int *q = malloc(sizeof *q);
+                if (q) *q = 99;
+            }
+            __ftlc_collect();
+            longjmp(env, 1);
+        }
+        return *p;
+    }
+    if (fault == 25) { // jmp-buf-deref
+        jmp_buf env;
+        if (setjmp(env) == 0) {
+            char *p = *(char **)&env[0];
+            return *p;
+        }
     }
     return 1;
 }

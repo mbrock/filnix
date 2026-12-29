@@ -135,7 +135,7 @@ index 6f57010..8e76cf7 100644
 +        for (IR::Function* f : mod.funcs) {
 +            if (f->blocks.empty()) continue;
 +            IR::verify_ptr(*f);
-+            if (opt.opt_level && !f->calls_setjmp && IR::promote_allocas(*f)) IR::verify_ptr(*f);
++            if (opt.opt_level && IR::promote_allocas(*f)) IR::verify_ptr(*f);
 +        }
 +        IR::print(mod, stdout);
 +        diag_summary();
@@ -247,7 +247,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index d483669..4581d32 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,55 @@ Program Parser::run() {
+@@ -94,6 +94,56 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -259,7 +259,8 @@ index d483669..4581d32 100644
 +        for (const char* f : {"__pz_thread_get", "__pz_gc_marking_ptr", "__pz_init", "__pz_flush_atexit",
 +                              "__pz_start", "__pz_alloc", "__pz_free",
 +                              "__pz_collect", "__pz_realloc", "__pz_begin", "__pz_finish", "__pz_file",
-+                              "__pz_string", "__pz_enter", "__pz_leave", "__pz_borrow", "__pz_jump_buffer",
++                              "__pz_string", "__pz_enter", "__pz_leave", "__pz_borrow",
++                              "__pz_setjmp_prep", "__pz_longjmp_prep",
 +                              "__pz_transfer_stack", "__pz_ensure_bulk", "__pz_gc_store_barrier",
 +                              "__pz_gc_poll", "__pz_checked_text", "__pz_unbox", "__pz_gc_atomic_load",
 +                              "__pz_read", "__pz_checked_format", "__pz_slow_store", "__pz_target"})

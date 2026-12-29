@@ -218,6 +218,7 @@ __attribute__((noinline)) unsigned long __pz_gc_collect(struct __pz_thread *t) {
             if (!sa) continue;
             for (unsigned long j = 0; j < sa->num_lowers; ++j) __pz_visit(&sa->lowers[j]);
         }
+        for (unsigned i = aux_end; i < total; ++i) __pz_visit(&f->lowers[i]);
     }
     while (__pz_work) {
         struct __pz_block *b = __pz_work;
@@ -346,20 +347,19 @@ struct __pz_handler {
 
 struct __pz_jump {
     jmp_buf state;
-    void *env;
-    void *lower;
-    struct __pz_frame *frame;
+    struct __pz_scope *saved_scope;
     unsigned long serial;
-    struct __pz_jump *next;
+    unsigned long num_lowers;
+    void *stack_snap[];
 };
 
 struct __pz_scope {
     struct __pz_scope *prev;
-    struct __pz_jump *jumps;
     struct __pz_handler *handlers;
 };
-_Static_assert(sizeof(struct __pz_scope) == 24, "update the scope slot in pizlo.cpp");
+_Static_assert(sizeof(struct __pz_scope) == 16, "update the scope slot in pizlo.cpp");
 
+static _Alignas(16) struct __pz_header __pz_jmp_sentinel;
 static struct __pz_scope *__pz_top;
 static unsigned long __pz_serial;
 unsigned long __pz_stack_lo;
@@ -492,6 +492,8 @@ void __pz_init(struct __pz_thread *t, const struct __pz_bss_init *bss, unsigned 
     unsigned long lo = (t->stack_limit && t->stack_limit < sp) ? t->stack_limit : (top - (64UL << 20));
     __pz_stack_lo = lo;
     __pz_stack_size = top - lo;
+    __pz_jmp_sentinel.upper = &__pz_jmp_sentinel + 1;
+    __pz_jmp_sentinel.aux = PZ_FLAG_GLOBAL | PZ_FLAG_READONLY;
     __pz_cal.h.upper = &__pz_cal.tm + 1;
     __pz_cal.h.aux = (unsigned long)__pz_cal_aux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
     __pz_gc_register_global(t, &__pz_cal.h);
@@ -743,7 +745,6 @@ __attribute__((noinline)) void __pz_enter(struct __pz_scope *s, struct __pz_thre
                                           unsigned long handlers, int stress) {
     if (handlers && stress) __pz_gc_collect(t);
     s->prev = __pz_top;
-    s->jumps = 0;
     s->handlers = 0;
     __pz_top = s;
 }
@@ -793,54 +794,161 @@ __attribute__((noinline)) void __pz_leave(struct __pz_scope *s) {
         __pz_gc_free(h->header);
         free(h);
     }
-    while (s->jumps) {
-        struct __pz_jump *j = s->jumps;
-        s->jumps = j->next;
-        free(j);
-    }
 }
 
-// Keep machine state outside C memory. A jmp_buf holds only a monotonic serial
-// and zero padding; longjmp validates the active scope, unwinds inner scopes,
-// and restores thread->top_frame.
-__attribute__((noinline)) long *__pz_jump_buffer(struct __pz_thread *t, long *env,
-                                                 void *lower, struct __pz_frame *save) {
+static const struct __pz_function_origin __pz_sj_fo = {
+    { "__pz_setjmp_prep", "runtime.c", 1 }, 0, 0, 0, 0, 0
+};
+static const struct __pz_origin __pz_sj_orig = { &__pz_sj_fo.base, 1, 1 };
+
+// Each static setjmp site owns one GC-managed jump buffer rooted in
+// frame->lowers[aux_end + site]. Re-executing the site in a loop overwrites
+// that buffer in place while keeping its serial so older jmp_buf handles resume
+// the latest iteration. Snapshotted heap/global lowers live in the jump
+// buffer's GC-scanned aux buffer, while non-borrowed stack lowers stay in its
+// payload so concurrent FUGC never dereferences popped C stack headers.
+__attribute__((noinline)) long *__pz_setjmp_prep(struct __pz_thread *t, long *env,
+                                                 void *lower, struct __pz_frame *f,
+                                                 unsigned long site, int stress) {
     if (((unsigned long)env & 7) != 0) __builtin_trap();
-    if (__pz_room(lower, env, save != 0) < sizeof(jmp_buf)) __builtin_trap();
-    unsigned long words = sizeof(jmp_buf) / sizeof(long);
-    if (save) {
-        struct __pz_scope *s = __pz_top;
-        if (!s) __builtin_trap();
-        for (struct __pz_scope *o = s->prev; o; o = o->prev)
-            for (struct __pz_jump *k = o->jumps; k; k = k->next)
-                if (k->env == env && k->lower == lower) k->serial = 0;
-        struct __pz_jump *j = s->jumps;
-        while (j && (j->env != env || j->lower != lower)) j = j->next;
-        if (!j) {
-            j = calloc(1, sizeof *j);
-            if (!j) __builtin_trap();
-            j->env = env;
-            j->lower = lower;
-            j->next = s->jumps;
-            s->jumps = j;
-        }
-        j->frame = save;
-        if (!++__pz_serial) __builtin_trap();
-        j->serial = __pz_serial;
-        __pz_clear(lower, env, sizeof(jmp_buf));
-        env[0] = (long)j->serial;
-        for (unsigned long i = 1; i < words; ++i) env[i] = 0;
-        return j->state;
+    if (__pz_room(lower, env, 1) < sizeof(jmp_buf)) __builtin_trap();
+    const struct __pz_function_origin *fo = (const struct __pz_function_origin *)f->origin->origin_node;
+    unsigned total = fo->base.num_lowers;
+    unsigned aux_end = total - fo->num_setjmps;
+    unsigned aux_begin = aux_end - fo->num_stack_auxes;
+    if (site >= fo->num_setjmps) __builtin_trap();
+
+    struct {
+        struct __pz_frame *parent;
+        const struct __pz_origin *origin;
+        void *lowers[1];
+    } root;
+    root.parent = t->top_frame;
+    root.origin = &__pz_sj_orig;
+    root.lowers[0] = lower;
+    t->top_frame = (struct __pz_frame *)&root;
+
+    if (stress) {
+        __pz_gc_collect(t);
+        lower = root.lowers[0];
+        if (__pz_room(lower, env, 1) < sizeof(jmp_buf)) __builtin_trap();
     }
+
+    struct __pz_header *eh = (struct __pz_header *)lower - 1;
+    if (!(eh->aux & PZ_ADDR_MASK)) {
+        if (eh->aux & PZ_FLAG_GLOBAL) __builtin_trap();
+        __pz_gc_ensure_aux(t, eh);
+        lower = root.lowers[0];
+        if (__pz_room(lower, env, 1) < sizeof(jmp_buf)) __builtin_trap();
+    }
+
+    void **site_slot = &f->lowers[aux_end + site];
+    struct __pz_jump *j = (struct __pz_jump *)*site_slot;
+    if (!j) {
+        unsigned long obj_size = sizeof(struct __pz_jump) + (unsigned long)aux_begin * sizeof(void *);
+        struct __pz_header *jh = __pz_gc_alloc(t, obj_size);
+        if (!jh) __builtin_trap();
+        j = (struct __pz_jump *)(jh + 1);
+        *site_slot = j;
+        if (*__pz_marking_ptr) __pz_gc_store_barrier(t, j);
+        unsigned long s = ++__pz_serial;
+        if (!s) __builtin_trap();
+        s ^= s >> 30;
+        s *= 0xbf58476d1ce4e5b9UL;
+        s ^= s >> 27;
+        s *= 0x94d049bb133111ebUL;
+        s ^= s >> 31;
+        if (!s) s = 1;
+        j->serial = s;
+        j->num_lowers = aux_begin;
+    }
+
+    struct __pz_header *jh = (struct __pz_header *)j - 1;
+    void **gc_snap = (void **)(jh->aux & PZ_ADDR_MASK);
+    if (!gc_snap && aux_begin) {
+        for (unsigned r = 0; r < aux_begin; ++r) {
+            void *lo = f->lowers[r];
+            if (!lo) continue;
+            struct __pz_header *lh = (struct __pz_header *)lo - 1;
+            if ((lh->aux & PZ_FLAG_GLOBAL) && __pz_is_stack(lo)) continue;
+            gc_snap = (void **)__pz_gc_ensure_aux(t, jh);
+            j = (struct __pz_jump *)*site_slot;
+            break;
+        }
+    }
+
+    lower = root.lowers[0];
+    t->top_frame = root.parent;
+
+    if (aux_begin) {
+        jh = (struct __pz_header *)j - 1;
+        gc_snap = (void **)(jh->aux & PZ_ADDR_MASK);
+        for (unsigned r = 0; r < aux_begin; ++r) {
+            void *lo = f->lowers[r];
+            if (lo) {
+                struct __pz_header *lh = (struct __pz_header *)lo - 1;
+                if ((lh->aux & PZ_FLAG_GLOBAL) && __pz_is_stack(lo)) {
+                    j->stack_snap[r] = lo;
+                    if (gc_snap) gc_snap[r] = 0;
+                    continue;
+                }
+                if (*__pz_marking_ptr) __pz_gc_store_barrier(t, lo);
+            }
+            j->stack_snap[r] = 0;
+            if (gc_snap) gc_snap[r] = lo;
+        }
+    }
+    j->saved_scope = __pz_top;
+
+    eh = (struct __pz_header *)lower - 1;
+    void **eshadow = (void **)(eh->aux & PZ_ADDR_MASK);
+    if (!eshadow) __builtin_trap();
+    unsigned long off = (unsigned long)env - (unsigned long)lower;
+    unsigned long words = sizeof(jmp_buf) / sizeof(long);
+    __pz_clear(lower, env, sizeof(jmp_buf));
+    eshadow[off / 8] = &__pz_jmp_sentinel + 1;
+    env[0] = (long)j->serial;
+    for (unsigned long i = 1; i < words; ++i) env[i] = 0;
+    return j->state;
+}
+
+__attribute__((noinline)) long *__pz_longjmp_prep(struct __pz_thread *t, long *env,
+                                                  void *lower) {
+    if (((unsigned long)env & 7) != 0) __builtin_trap();
+    if (__pz_room(lower, env, 0) < sizeof(jmp_buf)) __builtin_trap();
+    struct __pz_header *eh = (struct __pz_header *)lower - 1;
+    void **eshadow = (void **)(eh->aux & PZ_ADDR_MASK);
+    unsigned long off = (unsigned long)env - (unsigned long)lower;
+    if (!eshadow || __pz_unbox(eshadow[off / 8]) != &__pz_jmp_sentinel + 1) __builtin_trap();
     unsigned long serial = (unsigned long)env[0];
     if (!serial) __builtin_trap();
+    unsigned long words = sizeof(jmp_buf) / sizeof(long);
     for (unsigned long i = 1; i < words; ++i)
         if (env[i]) __builtin_trap();
-    for (struct __pz_scope *s = __pz_top; s; s = s->prev) {
-        for (struct __pz_jump *j = s->jumps; j; j = j->next) {
-            if (j->serial != serial || j->env != env || j->lower != lower) continue;
-            while (__pz_top != s) __pz_leave(__pz_top);
-            t->top_frame = j->frame;
+    for (struct __pz_frame *f = t->top_frame; f; f = f->parent) {
+        const struct __pz_function_origin *fo = (const struct __pz_function_origin *)f->origin->origin_node;
+        unsigned total = fo->base.num_lowers;
+        unsigned aux_end = total - fo->num_setjmps;
+        unsigned aux_begin = aux_end - fo->num_stack_auxes;
+        for (unsigned k = aux_end; k < total; ++k) {
+            struct __pz_jump *j = (struct __pz_jump *)f->lowers[k];
+            if (!j || j->serial != serial) continue;
+            if (j->num_lowers != aux_begin) __builtin_trap();
+            while (__pz_top != j->saved_scope) {
+                if (!__pz_top) __builtin_trap();
+                __pz_leave(__pz_top);
+            }
+            t->top_frame = f;
+            struct __pz_header *jh = (struct __pz_header *)j - 1;
+            void **gc_snap = (void **)(jh->aux & PZ_ADDR_MASK);
+            for (unsigned r = 0; r < aux_begin; ++r) {
+                void *lo = j->stack_snap[r];
+                if (!lo && gc_snap) {
+                    lo = gc_snap[r];
+                    if (lo && *__pz_marking_ptr) __pz_gc_store_barrier(t, lo);
+                }
+                f->lowers[r] = lo;
+            }
             return j->state;
         }
     }

@@ -458,9 +458,10 @@ ftlc.overrideAttrs (
               for flag in --pizlo-stack --pizlo-stress; do
                 mode=$flag checked ${./jumps.c} stale-global stale-heap stale-borrowed-jump \
                   stale-borrowed-read stale-borrowed-write unwound-borrowed unwound-global \
-                  uninitialized corrupted-serial corrupted-padding copied-buf overwritten-outer \
+                  uninitialized corrupted-serial corrupted-padding forged-int-copy overwritten-outer \
                   freed-buf short-buf readonly-buf misaligned-buf free-borrowed realloc-borrowed \
-                  freed-across-jump volatile-oob volatile-shadow-clear borrowed-local-escape
+                  freed-across-jump volatile-oob volatile-shadow-clear borrowed-local-escape \
+                  stale-copied-buf freed-collected-across-jump jmp-buf-deref
               done
             done
             for opt in -O0 -O3; do
@@ -772,6 +773,16 @@ ftlc.overrideAttrs (
           case "$name" in
             libc|varargs) (cd "$run" && printf x | "$bin" >/dev/null) ;;
             posix)        (cd "$run" && PZ_TEST=Abc "$bin" >/dev/null) ;;
+            jumps)
+              (cd "$run" && "$bin" >/dev/null)
+              for n in $(seq 1 25); do
+                args=()
+                for _ in $(seq 1 "$n"); do args+=(x); done
+                status=0
+                (cd "$run" && "$bin" "''${args[@]}" >/dev/null) || status=$?
+                test "$status" = 132 || { echo "Expected SIGILL (132) for $bin fault=$n, got $status" >&2; exit 1; }
+              done
+              ;;
             *)            (cd "$run" && "$bin" >/dev/null) ;;
           esac
         done

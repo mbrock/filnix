@@ -129,9 +129,9 @@ lua=$(nix build .#ftlc-ptr.lua --no-link --print-out-paths)
 
 Lua's parser stores pointers to nested stack structures (`BlockCnt` and
 `FuncState`) in outer parser frames, and its error handler keeps `lua_longjmp`
-on the stack. Checked FTLC gives escaping locals and local `setjmp` handlers
-revocable heap borrows that are invalidated when their function returns or
-unwinds, so Lua needs no source patches.
+on the stack. Checked FTLC gives escaping locals revocable heap borrows that
+are invalidated when their function returns or unwinds, so Lua needs no source
+patches.
 
 ## How compression programs lend buffers to a stream
 
@@ -582,27 +582,39 @@ The scanner puts that byte back before returning the stream to its caller.
 
 ## How `setjmp` and `longjmp` work
 
-Checked FTLC keeps saved register state outside C memory in a private runtime
-scope stack. A `jmp_buf` in C memory holds only a monotonic serial number and
-zero padding, with its shadow words cleared. When a function calls `setjmp`,
-the pass pushes a runtime scope on entry, pops it on every return, and skips
-pre-instrumentation local promotion and early inlining for that function.
+Checked FTLC keeps saved register state outside C memory in per-site jump
+buffers rooted in the caller's frame (`frame->lowers[aux_end + site]`). Each
+static `setjmp` call owns one GC-managed jump buffer in its frame instance.
+Re-executing that `setjmp` site in a loop overwrites the same buffer in place
+and keeps its serial number, so older `jmp_buf` handles from earlier iterations
+resume the latest iteration instead of jumping back in time. A `jmp_buf` in C
+memory holds the serial number, zero padding, and a read-only zero-byte sentinel
+capability in its first shadow slot.
 
-Before `setjmp` saves the native register state, the runtime records the
-caller's live root capabilities alongside the jump target so the collector
-keeps them alive across protected calls. On `longjmp`, the runtime checks
-alignment, allocation bounds, the serial number and the zero padding, unwinds
-every inner scope, and traps if the buffer is stale, copied, corrupted,
-uninitialized or already unwound.
+Before `setjmp` saves native registers, the runtime snapshots the caller's live
+root capabilities (`frame->lowers[0 .. aux_begin)`). Heap and global lowers live
+in the jump buffer's GC-scanned shadow array so both the small collector and
+FUGC update or keep freed objects marked across the jump, while non-borrowed
+stack lowers stay in the jump buffer's payload so concurrent FUGC never inspects
+popped stack headers. On `longjmp`, the runtime checks alignment, allocation
+bounds, the shadow sentinel, the serial number, and the zero padding, finds the
+active frame carrying that serial on `thread->top_frame`, unwinds every inner
+borrow scope, restores `thread->top_frame` and `frame->lowers[0 .. aux_begin)`,
+and traps if the buffer is stale, forged, corrupted, uninitialized, or unwound.
+Copying a live `jmp_buf` with `memcpy` preserves the sentinel and succeeds while
+its frame stays on the stack; copying only integer words or jumping after return
+traps.
 
-Programs such as Lua embed a `jmp_buf` in a local struct and link that struct
-from heap state while the call is active. The pass recognizes local allocations
-that feed `setjmp` directly and gives them revocable borrowed descriptors.
-Those descriptors can escape into heap or global storage while the defining
-frame stays live, and the runtime revokes them when the frame returns or
-unwinds. The [jump example](jumps.c) tests valid jumps, nested scopes,
-collection across jumps, volatile accesses and 22 invalid-buffer and
-revocation traps across `-O0` through `-O3`.
+FTLC's lowering pins locals modified after `setjmp` with barriers, so checked
+FTLC runs pre-instrumentation local promotion and single-use helper inlining on
+functions that call `setjmp` while never inlining a `setjmp` callee into its
+caller. Programs such as Lua embed a `jmp_buf` in a local struct and link that
+struct from heap state while the call is active; escape analysis gives those
+escaping locals revocable heap borrows that are invalidated when the frame
+returns or unwinds. The [jump example](jumps.c) tests valid jumps, loop
+overwrite semantics, pointer-capability snapshotting, live `memcpy` copies,
+collection across jumps, volatile accesses, and 25 invalid-buffer and revocation
+traps across `-O0` through `-O3` on both collectors.
 
 The allocator, collector, numeric parsers and native I/O routines are trusted. The pass
 rejects other runtime calls, native callbacks, `sigsetjmp`, raw system calls

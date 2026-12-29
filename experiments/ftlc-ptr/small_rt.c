@@ -124,6 +124,7 @@ unsigned long __pz_gc_collect(struct __pz_thread *t) {
             if (!sa) continue;
             for (unsigned long j = 0; j < sa->num_lowers; ++j) __pz_visit(&sa->lowers[j]);
         }
+        for (unsigned i = aux_end; i < total; ++i) __pz_visit(&f->lowers[i]);
     }
     while (__pz_work) {
         struct __pz_block *b = __pz_work;

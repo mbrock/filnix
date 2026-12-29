@@ -216,7 +216,7 @@ struct Images {
         return hdr_off;
     }
 
-    i32 make_origin(const String& fn_name, u32 num_lowers, u32 num_stack_auxes) {
+    i32 make_origin(const String& fn_name, u32 num_lowers, u32 num_setjmps, u32 num_stack_auxes) {
         if (file_str < 0) {
             file_str = i32(m.strings.size());
             m.strings.push_back("<ftlc>");
@@ -236,6 +236,7 @@ struct Images {
         fo.relocs.push_back({0, name_str, -1, 0});
         fo.relocs.push_back({8, file_str, -1, 0});
         std::memcpy(fo.data.data() + 16, &num_lowers, sizeof num_lowers);
+        std::memcpy(fo.data.data() + 36, &num_setjmps, sizeof num_setjmps);
         std::memcpy(fo.data.data() + 40, &num_stack_auxes, sizeof num_stack_auxes);
         i32 fo_id = i32(m.globals.size());
         m.globals.push_back(std::move(fo));
@@ -316,6 +317,7 @@ struct Pass {
     Inst *capture = nullptr, *save = nullptr;
     Inst* main_argv_orig = nullptr;
     i64 num_ptr_slots = 0, num_stack_auxes = 0, next_stack_aux = 0;
+    i64 num_setjmps = 0, next_setjmp = 0;
     i64 scratch0 = -1, scratch1 = -1;
     i32 origin_gid = -1;
 
@@ -963,17 +965,21 @@ struct Pass {
                 return;
             }
             if (g->is_runtime && g->name == "setjmp" && i->ops.size() == 1 && i->ops[0]->ty == Ty::Ptr && i->ty == Ty::I32) {
-                if (!scope || !frame) fatal("--pizlo-stack: %s: missing jump scope", f.name.c_str());
-                Inst* priv = out().make(Op::Call, Ty::I64, {thread, i->ops[0], get_cap(i->ops[0]), frame});
-                priv->callee = images.helper("__pz_jump_buffer");
+                if (!frame) fatal("--pizlo-stack: %s: missing jump frame", f.name.c_str());
+                i64 site = next_setjmp++;
+                Inst* priv = out().make(Op::Call, Ty::I64, {
+                    thread, i->ops[0], get_cap(i->ops[0]), frame, word(site),
+                    out().constant(Ty::I32, images.stress)
+                });
+                priv->callee = images.helper("__pz_setjmp_prep");
                 set_operand(i, 0, priv);
                 b->append(i);
                 on_safepoint();
                 return;
             }
             if (g->is_runtime && g->name == "longjmp" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr && i->ops[1]->ty == Ty::I32) {
-                Inst* priv = out().make(Op::Call, Ty::I64, {thread, i->ops[0], get_cap(i->ops[0]), zero});
-                priv->callee = images.helper("__pz_jump_buffer");
+                Inst* priv = out().make(Op::Call, Ty::I64, {thread, i->ops[0], get_cap(i->ops[0])});
+                priv->callee = images.helper("__pz_longjmp_prep");
                 set_operand(i, 0, priv);
                 b->append(i);
                 return;
@@ -1207,7 +1213,12 @@ struct Pass {
                 for (Inst* i : f.blocks[0]->insts)
                     if (i->op == Op::Alloca && !borrowed.contains(i) && i->imm >= 8) ++num_stack_auxes;
             }
-            origin_gid = images.make_origin(f.name, u32(num_ptr_slots + num_stack_auxes), u32(num_stack_auxes));
+            for (Inst* i : insts_of(f))
+                if (i->op == Op::Call && i->callee->is_runtime && i->callee->name == "setjmp" &&
+                    i->ops.size() == 1 && i->ops[0]->ty == Ty::Ptr && i->ty == Ty::I32)
+                    ++num_setjmps;
+            origin_gid = images.make_origin(f.name, u32(num_ptr_slots + num_stack_auxes + num_setjmps),
+                                            u32(num_setjmps), u32(num_stack_auxes));
         }
 
         // Preserve the original argument indices. Only the native entry can
@@ -1304,7 +1315,7 @@ struct Pass {
                 }
 
                 if (has_frame) {
-                    i64 total = num_ptr_slots + num_stack_auxes;
+                    i64 total = num_ptr_slots + num_stack_auxes + num_setjmps;
                     frame = local(16 + 8 * total, 8);
                     Inst* orig = out().make(Op::GlobalAddr, Ty::I64);
                     orig->imm = origin_gid;
@@ -1323,8 +1334,8 @@ struct Pass {
                             def_cap(i, cap[i]);
                 }
 
-                if (f.calls_setjmp || !borrowed.empty()) {
-                    scope = local(24, 8); // struct __pz_scope
+                if (!borrowed.empty()) {
+                    scope = local(16, 8); // struct __pz_scope
                     out().make(Op::Call, Ty::None, {scope, thread, word(i64(borrowed.size())), out().constant(Ty::I32, images.stress)})
                         ->callee = images.helper("__pz_enter");
                     on_safepoint();
@@ -1523,7 +1534,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         if (!f->fnptr_table.empty() || f->naked_asm)
             fatal("--pizlo-stack: %s: unsupported control transfer", f->name.c_str());
         verify_ptr(*f);
-        if (!f->calls_setjmp) promote_allocas(*f);
+        promote_allocas(*f);
         compute_rpo(*f);
         bool reads_arg = false, writes_or_calls = false;
         for (Inst* i : insts_of(*f)) {
@@ -1548,7 +1559,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         // constant bounds. Let the native inliner use its loop hint budget.
         if (optimize && !f->is_runtime && reads_arg && !writes_or_calls) f->declared_inline = true;
         verify_ptr(*f);
-        images.slots |= any_inst(*f, [](const Inst* i) {
+        images.slots |= f->calls_setjmp || any_inst(*f, [](const Inst* i) {
             return i->mem == Ty::Ptr ||
                    (is_asm(i, AsmOp::AtomicLoad) && i->ty == Ty::Ptr) ||
                    Pizlo::atomic_pointer_store(i) ||
@@ -1565,7 +1576,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
     // before instrumentation, but never extend a callee allocation's lifetime.
     // Leave target-specific decisions to FTLC's normal inliner.
     if (optimize) for (Function* f : m.funcs) {
-        if (!Pizlo::checked(f) || f->is_runtime || f->calls_setjmp || f->low_isa || f->no_popcnt) continue;
+        if (!Pizlo::checked(f) || f->is_runtime || f->low_isa || f->no_popcnt) continue;
         Vec<Inst*> calls;
         for (Inst* i : insts_of(*f)) {
             if (i->op != Op::Call) continue;
@@ -1776,7 +1787,6 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
-                if (name == "setjmp" && !i->ops.empty()) trace_back(i->ops[0], borrow);
                 if (images.threaded && (name == "read" || name == "write")) seed(g);
                 if (name == "malloc" || name == "calloc" || name == "realloc" ||
                     name == "__ftlc_collect" || name == "setjmp" || name.starts_with("__pz_fugc_") || Pizlo::collecting_os(name))
