@@ -42,7 +42,7 @@ Lemma resolved_entry site cfg b tag adapter base sig u f block q :
   honest w rt -> function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter ->
   represents_memory w u (c_mem cfg) -> In (IFunc f) md -> In block (fn_blocks f) ->
   In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block) ->
-  (List.length (Abi.fast_args (site_args site)) <= 4)%nat ->
+  (List.length (site_args site) <= 32)%nat ->
   Abi.call_signature (site_result site) (site_args site) = Some sig -> get_reg S64 RSI u = base ->
   effective_address (mkAddress RSI (if fast then 0 else 8)) u = p /\ accessible S64 p u = true /\
   (if fast then entry_for a (word_at u p) (symbol_name b) else outside_entry a (word_at u p) adapter).
@@ -50,7 +50,7 @@ Proof.
   intros n fast p Honest Pin (_ & _ & _ & _ & _ & entry & generic & Outside & Row & Match)
     Hist F B I Width Sig Base.
   pose proof (get_reg_range S64 RSI u) as Range. rewrite Base in Range.
-  destruct Row as [(Row & _ & _ & Word)|(-> & _ & _ & _ & Bound & Read)].
+  destruct Row as [(Row & Tag & _ & Word)|(-> & _ & _ & _ & Bound & Read)].
   2: { destruct (Read _ _ Hist) as (_ & _ & Aux & Word).
        unfold p,fast. destruct (Z.eqb_spec sig 0) as [->|_]; [now apply nonzero_signature in Sig|].
        rewrite Word. split; [|now split].
@@ -60,7 +60,7 @@ Proof.
   unfold p,fast. destruct (sig =? tag) eqn:E.
   - apply Z.eqb_eq in E. subst sig. rewrite Fast. split.
     + change (wrap S64 (get_reg S64 RSI u + 0) = base). rewrite Base,Z.add_0_r. now apply wrap_small.
-    + split; [exact Map|]. exact (proj1 (proj2 (proj2 (Match _ _ _ _ _ F B I Width Sig)))).
+    + split; [exact Map|]. exact (proj1 (proj2 (proj2 (Match _ _ _ _ _ F B I Width ltac:(lia) Sig)))).
   - rewrite (Word _ _ Hist). split; [|now split].
     change (wrap S64 (get_reg S64 RSI u + 8) = base+8). rewrite Base. apply wrap_small. lia.
 Qed.
@@ -76,7 +76,7 @@ Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   outer F = call_machine c -> top (call_machine inner) <> 0 ->
   represents_memory w u (c_mem cfg) -> In (IFunc f) md -> In block (fn_blocks f) ->
   In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block) ->
-  (List.length (Abi.fast_args (site_args site)) <= 4)%nat ->
+  (List.length (site_args site) <= 32)%nat ->
   Abi.call_signature (site_result site) (site_args site) = Some sig -> get_reg S64 RSI u = base ->
   map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
   8 <= stack u <= stack (call_machine c) -> limit (call_machine c) - stack_slack <= stack u - 8 ->

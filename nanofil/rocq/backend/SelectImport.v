@@ -3,7 +3,7 @@
     address of the next instruction in the thunk, where the runner will
     resume if the function returns. *)
 
-From Stdlib Require Import List String ZArith Relations.
+From Stdlib Require Import List String ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
 From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
@@ -196,6 +196,16 @@ Proof.
   exists (Let q F CheckFunction [Tmp p]). split; [exact Site|]. cbn beta iota. now rewrite Unknown.
 Qed.
 
+(** Every call signature is nonzero. A [GenericOnly] object stores
+    zero in its signature word, so calls can only reach its adapter. *)
+Definition generic_header w base generic := base+24 <= size_modulus S64 /\
+  forall v m, represents_memory w v m -> accessible S64 (base+16) v = true /\
+    word_at v (base+16) = 0 /\ accessible S64 (base+8) v = true /\ word_at v (base+8) = generic.
+
+(** A local object must point to this file's adapter. The linked images
+    we checked did not exercise a fixed definition over the signature
+    limit or a strong export that another shared library preempts.
+    The linker must still establish the address in both cases. *)
 Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dynamic md = true ->
   (forall n g b, find_direct n md = Some (Semantics.Defined g) -> function_lower w n = Some b ->
     lookup n (ge_globals ge) = Some (mkPtr b (Fn n))) /\
@@ -206,13 +216,12 @@ Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dyna
     (exists need ws res, Abi.public_object g = Some (FastAndGeneric sig need ws res)) ->
     fast_object w n = Some (sig,entry) -> function_lower w n = Some b ->
     label_pc code (".L" ++ name_text n ++ "..generic") = Some pc -> represents_memory w v m ->
-    word_at v (b+8) = address_of a pc).
-
-(** Every call signature is nonzero. A [GenericOnly] object stores
-    zero in its signature word, so calls can only reach its adapter. *)
-Definition generic_header w base generic := base+24 <= size_modulus S64 /\
-  forall v m, represents_memory w v m -> accessible S64 (base+16) v = true /\
-    word_at v (base+16) = 0 /\ accessible S64 (base+8) v = true /\ word_at v (base+8) = generic.
+    word_at v (b+8) = address_of a pc) /\
+  (forall n g need ws res b, Abi.weak_defined (Abi.module_symbols md) n = false ->
+    find_direct n md = Some (Semantics.Defined g) ->
+    function_lower w n = Some b -> Abi.public_object g = Some (GenericOnly need ws res) ->
+    exists adapter, fast_object w n = None /\ generic_header w b adapter /\
+      forall pc, label_pc code (impl_symbol 0 (name_text n)) = Some pc -> adapter = address_of a pc).
 
 Section Indirect.
 Context (OutsideStep : OpenIR.effect).
@@ -257,12 +266,20 @@ Definition indirect_row n base b tag adapter :=
    (tag = 0 /\ fast = 0 /\ fast_object w n = None /\
     (exists need ws res, Abi.public_object g = Some (GenericOnly need ws res)) /\ generic_header w base generic)) /\
   forall f block q r args, In (IFunc f) md -> In block (fn_blocks f) ->
-    In (RawCall r (Tmp q) args) (b_insts block) -> (List.length (Abi.fast_args args) <= 4)%nat ->
+    In (RawCall r (Tmp q) args) (b_insts block) -> (List.length args <= 32)%nat ->
+    tag <> Abi.never_signature ->
     Abi.call_signature r args = Some tag ->
-    (List.length (Abi.fast_params (fn_params g)) <= 4)%nat /\
+    (List.length (Abi.fast_params (fn_params g)) <= 32)%nat /\
     symbol_name b = impl_symbol tag (name_text n) /\ entry_for a fast (symbol_name b) /\
     compatible_result (fn_ret g) (Abi.result_ret r) /\
     Semantics.same_words (map fst (fn_params g)) (map SelectPacket.arg_class args) = true.
+
+Lemma object_tag n base b tag adapter : indirect_row n base b tag adapter -> tag <> Abi.never_signature.
+Proof.
+  intros (_ & _ & _ & _ & _ & fast & generic & _ & [[_ Bound]|[-> _]] & _).
+  - lia.
+  - discriminate.
+Qed.
 
 (** The adapter borrows no incoming stack slots. Using the body's
     fast signature to compute the loan would expose part of the

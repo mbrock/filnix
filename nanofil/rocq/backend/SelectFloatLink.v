@@ -158,7 +158,7 @@ Proof.
          split; [repeat split; discriminate|]. split.
          + right. do 3 (split; [reflexivity|]). split; [do 3 eexists; reflexivity|].
            split; [unfold size_modulus; cbn; lia|intros v m (_ & _ & Words); exact Words].
-         + intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ Bad. discriminate.
+         + intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ _ Bad. discriminate.
        - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
          destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg,Result in Sig.
          change (Some 135 = Some sig) in Sig. injection Sig as <-. cbn zeta. intros ys -> _ _. rewrite Arg. now repeat split. }
@@ -167,7 +167,7 @@ Proof.
     exists 8194,8193. split; [repeat split; discriminate|]. split.
     { left. split; [reflexivity|]. split; [unfold Abi.never_signature; lia|].
       split; [do 3 eexists; reflexivity|intros v m (_ & H & _); exact H]. }
-    intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ Bad. discriminate.
+    intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ _ Bad. discriminate.
   - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
     destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg in Args. rewrite Arg,Result in Sig.
     change (Some 135 = Some sig) in Sig. injection Sig as <-.
@@ -185,4 +185,63 @@ Proof.
         Result Arg Valid Enter thread D Reg) as Return. rewrite K in Return. exact Return.
     + apply LinkedIR.accept_library,effect_double; [|rewrite Result; reflexivity].
       destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _). exact Canon.
+Qed.
+
+(** We now compile the same caller and variadic function in one file.
+    The pointer can name the local function. Its object points to the
+    adapter that the compiler emitted for that definition. *)
+Module LocalAdapter.
+Definition file := [IFunc caller; IFunc variadic].
+Definition assembly := Eval vm_compute in match force_pieces (module_code_allocated file) with
+  | Some os => os | None => [] end.
+Definition lines := Eval vm_compute in output_lines assembly.
+Definition start := Eval vm_compute in match label_pc lines variadic_entry with Some pc => pc | None => 0%nat end.
+Definition link := mkLinkage (fun s => option_map sample_address (label_pc lines s)) (fun _ _ => None) no_stops.
+Definition addresses_here : addresses link lines.
+Proof.
+  refine (Build_addresses link lines sample_address (fun x => if (Nat.ltb (index_of x) (List.length lines) &&
+    (sample_address (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
+  - intros pc Bound. vm_compute in Bound. change (0 <= sample_address pc < 18446744073709551616).
+    unfold sample_address. lia.
+  - intros x pc. split.
+    + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff,Nat.ltb_lt,Z.eqb_eq in Test.
+      intro Eq. injection Eq as E. now subst pc.
+    + intros [Bound <-]. unfold index_of. rewrite sample_inverse,Z.eqb_refl. apply Nat.ltb_lt in Bound. now rewrite Bound.
+  - discriminate.
+  - intros name pc At. cbn [link symbol_address]. now rewrite At.
+Defined.
+
+Definition local_world := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
+  (fun v _ => accessible S64 144 v = true /\ word_at v 144 = 0 /\
+    accessible S64 136 v = true /\ word_at v 136 = sample_address start) (fun _ _ => released)
+  (fun _ => (0,0)) (fun _ => None) [] 2064 (fun n => if name_eqb n many then Some 128 else None)
+  (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+Definition local_env := mkGenv file [(many,mkPtr 128 (Fn many))] (fun _ _ => None).
+End LocalAdapter.
+Import LocalAdapter.
+
+Example pinned : validated file /\ compiles_to_amd64 file lines /\ needs_dynamic file = true /\
+  (exists need ws res, Abi.public_object variadic = Some (Plan.GenericOnly need ws res)) /\
+  Abi.weak_defined (Abi.module_symbols file) many = false /\ function_lower local_world many = Some 128 /\
+  label_pc lines variadic_entry = Some start /\ (exists v m, represents_memory local_world v m) /\
+  dynamic_links local_world file addresses_here local_env.
+Proof.
+  split; [vm_compute; reflexivity|]. split; [exists assembly; vm_compute; now repeat split|].
+  split; [reflexivity|]. split; [do 3 eexists; reflexivity|]. do 3 (split; [reflexivity|]).
+  split.
+  { exists (mkMachine (fun _ => 0) (fun _ => false)
+      (write_at S64 (fun _ => 0) 136 (sample_address start)) (fun _ => true)),
+      (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None)). vm_compute. now repeat split. }
+  intros _. split.
+  - intros n g b _ Pin. cbn [local_world function_lower] in Pin.
+    destruct (name_eqb n many) eqn:E; [|discriminate]. apply term_eqb_eq in E. subst n. now injection Pin as <-.
+  - split.
+    + intros n g sig need ws res b Find Pin Obj. cbn [local_world function_lower] in Pin.
+      destruct (name_eqb n many) eqn:E; [|discriminate]. apply term_eqb_eq in E. subst n.
+      change (Some (Semantics.Defined variadic) = Some (Semantics.Defined g)) in Find. injection Find as <-. discriminate.
+    + split; [intros; discriminate|]. intros n g need ws res b _ _ Pin _. cbn [local_world function_lower] in Pin.
+      destruct (name_eqb n many) eqn:E; [|discriminate]. apply term_eqb_eq in E. subst n. injection Pin as <-.
+      exists (sample_address start). split; [reflexivity|]. split.
+      * split; [vm_compute; discriminate|intros v m H; exact H].
+      * intros pc Label. change (Some start = Some pc) in Label. now injection Label as <-.
 Qed.

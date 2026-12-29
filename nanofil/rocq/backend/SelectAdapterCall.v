@@ -60,7 +60,7 @@ Lemma enter_adapter w md {rt code} (a : addresses rt code) c ge lo (result : Fil
   fragment result a c ge lo post [generic_line] pc l u.
 Proof.
   intros s name Honest Links Dynamic Find Pin Object Hist Base Label Bound.
-  destruct (Links Dynamic) as (_ & Rows & Generic).
+  destruct (Links Dynamic) as (_ & Rows & Generic & _).
   destruct (Rows _ _ _ _ _ _ _ Find Pin Object) as (entry & Row).
   destruct (linked_fast _ _ Honest _ _ _ Row) as (base & adapter & Lower & _ & Top & Read).
   rewrite Pin in Lower. injection Lower as <-. destruct (Read _ _ Hist) as (_ & _ & _ & _ & Map & _).

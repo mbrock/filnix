@@ -68,11 +68,15 @@ Proof.
     Framed Depth Home Res Site Pin Row Promise Sig Given Fits Base Hist Map SP Thread Bytes BP Regs Bound Line Open Unique Same Wire.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
   pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
-  assert (Width : (length (Abi.fast_args args) <= 4)%nat) by (rewrite Length; exact Fits).
+  assert (Width : (length args <= 32)%nat).
+  { assert (L : (length args <= length (Abi.fast_args args))%nat).
+    { clear. induction args as [|[k z] args IH]; [reflexivity|]. unfold Abi.fast_args in *. destruct k; cbn; lia. }
+    change (length zs <= 4)%nat in Fits. lia. }
+  pose proof (object_tag _ _ _ _ _ _ _ _ _ Row) as Tag.
   assert (Match : fast = true -> compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result call)) /\
     Semantics.same_words (map fst (fn_params (callee b))) (map arg_class args) = true).
   { unfold fast. rewrite Z.eqb_eq. intros <-. destruct Row as (_ & _ & _ & _ & _ & addr & generic & _ & _ & Match).
-    destruct (Match _ _ _ _ _ Member Block At Width Sig) as (_ & _ & _ & Ret & Params).
+    destruct (Match _ _ _ _ _ Member Block At Width Tag Sig) as (_ & _ & _ & Ret & Params).
     exact (conj Ret Params). }
   assert (Values : exists ys, (if fast then indirect_call_conv (callee b) (site_result call) args xs =
     Some (Converted ys None) else ys = xs) /\ (fast = true -> SelectGenericWords.delivered R (fn_params (callee b)) ys zs)).

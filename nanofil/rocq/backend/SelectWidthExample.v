@@ -63,8 +63,9 @@ Definition reject actual formal := forall w md rt code (a : addresses rt code) g
 
 Example different_kinds : reject P W /\ reject Single Double.
 Proof.
-  split; intros w md rt code a ge n base b tag adapter f block q r src Fn Block At Sig Params
-    (_ & _ & _ & _ & _ & fast & generic & _ & _ & Match);
-    destruct (Match _ _ _ _ _ Fn Block At ltac:(cbn; lia) Sig) as (_ & _ & _ & _ & Eq);
+  split; intros w md rt code a ge n base b tag adapter f block q r src Fn Block At Sig Params Row;
+    pose proof (object_tag _ _ _ _ _ _ _ _ _ Row) as Tag;
+    destruct Row as (_ & _ & _ & _ & _ & fast & generic & _ & _ & Match);
+    destruct (Match _ _ _ _ _ Fn Block At ltac:(cbn; lia) Tag Sig) as (_ & _ & _ & _ & Eq);
     rewrite Params in Eq; discriminate.
 Qed.
