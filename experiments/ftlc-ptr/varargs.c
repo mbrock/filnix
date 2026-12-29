@@ -31,7 +31,16 @@ int main(int argc, char **argv) {
         if (fd < 0 || write(fd, out, 7) != 7 || close(fd)) return 4;
         fd = open("var.tmp", O_RDONLY);
         if (fd < 0 || read(fd, out, 7) != 7 || close(fd) || remove("var.tmp")) return 5;
-        return memcmp(out, "[  xyz]", 7);
+        if (memcmp(out, "[  xyz]", 7)) return 8;
+        long value;
+        unsigned int u;
+        char last;
+        if (sscanf(" -71, 99 skip abcd", "%ld, %u %*s %3s%c", &value, &u, out, &last) != 4) return 9;
+        if (value != -71 || u != 99 || strcmp(out, "abc") || last != 'd') return 10;
+        if (sscanf("", "%d", &n) != EOF || sscanf("!", "%d", &n) != 0) return 11;
+        if (scanf("%d", &n) != 0 || getchar() != 'x') return 12;
+        if (sscanf("52", "%*d %d", &n) != EOF) return 13;
+        return 0;
     }
     case 2: return format(out, sizeof out, "%s", raw);
     case 3: return format(out, sizeof out, "%s", (unsigned long)raw);
@@ -41,6 +50,18 @@ int main(int argc, char **argv) {
     case 7: return open(raw, O_RDONLY);
     case 8: return open("var.tmp", O_CREAT | O_WRONLY);
     case 9: perror(raw); return 1;
-    default: return remove(raw);
+    case 10: return remove(raw);
+    case 11: return sscanf("abc", "%3s", raw);
+    case 12: return sscanf("123", "%d", (int *)raw);
+    case 13: return sscanf("x", "%c", (char *)"y");
+    case 14: return sscanf(raw, "%s", out);
+    case 15: return sscanf("x", "%c", (char *)(unsigned long)raw);
+    default: {
+        char *p = raw;
+        // Writing the same address bits through a conversion clears the slot.
+        snprintf(out, sizeof out, "%lu", (unsigned long)p);
+        if (sscanf(out, "%lu", (unsigned long *)&p) != 1 || p != raw) return 14;
+        return *p;
+    }
     }
 }

@@ -381,13 +381,16 @@
                  sl[s].val = vt;
 --- a/src/front/ast.h
 +++ b/src/front/ast.h
-@@ -763,6 +763,18 @@
+@@ -763,6 +763,21 @@
 +// The last argument of a variadic call is already a va_list in FTLC IR.
 +inline String pizlo_libc(StringView name) {
 +    if (name == "__ftl_printf" || name == "printf") name = "vprintf";
 +    if (name == "fprintf") name = "vfprintf";
 +    if (name == "snprintf") name = "vsnprintf";
 +    if (name == "sprintf") name = "vsprintf";
++    if (name == "__ftl_scanf" || name == "scanf") name = "vscanf";
++    if (name == "fscanf") name = "vfscanf";
++    if (name == "sscanf") name = "vsscanf";
 +    if (name == "__ftl_put_fmt_cstr") name = "format";
 +    if (name == "__ftl_put_fmt_str") name = "text";
 +    return "__pz_checked_" + String(name);
@@ -428,7 +431,7 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,21 @@
+@@ -94,6 +94,22 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -443,7 +446,8 @@
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
 +                                 "fprintf", "vfprintf", "printf", "vprintf", "__ftl_printf", "sprintf", "vsprintf",
-+                                 "snprintf", "vsnprintf", "getdelim", "getline"})
++                                 "snprintf", "vsnprintf", "getdelim", "getline",
++                                 "scanf", "__ftl_scanf", "vscanf", "fscanf", "vfscanf", "sscanf", "vsscanf"})
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
 +                prog_.roots.push_back(rt(pizlo_libc(name)));
 +    }
@@ -483,6 +487,15 @@
      if (file && (fmt == "%s" || fmt == "%s\n") && (s->is_ptr() || s->kind == TypeKind::Array))
          return rt_call("__ftl_fprint_s", {args[0], args[2], int_lit(fmt.size() == 3, int_type)}, loc);
      if (file && args.size() == 2 && !nul && static_format(fmt, 0)) {
+@@ -2852,6 +2858,8 @@
+         warn_format_security(args, 0, 1, loc);
+         check_format(args, 0, 1, true);
+     }
++    // Native scan helpers write through raw pointers, even for literal formats.
++    if (parse_setup.pizlo_stack && !in_runtime()) return rt_call(HookId::rt_scanf, args, loc);
+     bool simple = !args.empty() && args[0]->kind == ExprKind::Str;
+     if (simple) {
+         const String& f = lx_.strings[args[0]->ival];
 --- a/src/front/sema_exprs.cpp
 +++ b/src/front/sema_exprs.cpp
 @@ -390,6 +390,11 @@

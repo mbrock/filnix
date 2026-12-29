@@ -90,17 +90,18 @@ ftlc.overrideAttrs {
         read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
         unterminated-path unterminated-mode bad-fgets inflated-capacity string-past
       mode=--pizlo-stress checked ${./varargs.c} string-past forged-string exhausted empty \
-        unterminated-format open-path missing-mode perror-string remove-path
+        unterminated-format open-path missing-mode perror-string remove-path scan-terminator \
+        scan-width scan-readonly scan-source scan-forged scan-shadow
       printf x | cmp - output
       mode=--pizlo-stress checked src/tools/train/memory.c
       checked src/tools/train/hello.c
       printf 'hello\nworld 42\n' | cmp - output
-      for train in ints usage; do
+      for train in ints usage files; do
         # The usage diagnostic includes argv[0]. Run both under the same name.
         ${ftlc}/bin/ftlc "$opt" src/tools/train/$train.c -o program
-        ./program > expected 2>&1
+        ./program < input > expected 2>&1
         FTLC_VERIFY_IR=1 build/ftlc --pizlo-stress "$opt" src/tools/train/$train.c -o program
-        ./program > output 2>&1
+        ./program < input > output 2>&1
         cmp expected output
       done
     done

@@ -228,6 +228,12 @@ and positional arguments. A missing argument traps when the read crosses
 the end of the array. The array carries no tags to distinguish an integer
 from a double.
 
+`scanf`, `fscanf` and `sscanf` share a checked scanner for `%d`, `%u`,
+`%ld`, `%lu`, `%s` and `%c`. The scanner accepts field widths and `*` to
+skip an assignment. It checks each store, including the zero that follows
+a string. A number can end on a byte that belongs to the next field.
+The scanner puts that byte back before returning the stream to its caller.
+
 The allocator, collector and native I/O routines are trusted. The pass
 rejects other runtime calls, native callbacks, `setjmp`, raw system calls
 and thread-local addresses. It checks allocation bounds rather

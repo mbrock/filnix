@@ -558,3 +558,89 @@ int __pz_checked_vsnprintf(char *p, unsigned long n, const char *fmt, va_list ap
 int __pz_checked_vsprintf(char *p, const char *fmt, va_list ap) {
     return __pz_checked_vsnprintf(p, ~0UL, fmt, ap);
 }
+
+// Look ahead only when the conversion needs another byte. In particular,
+// scanning a character from a pipe must not wait for a second character.
+struct __pz_input {
+    FILE *fp;
+    const char *s;
+    int next;
+};
+
+static int __pz_checked_peek(struct __pz_input *in) {
+    if (in->next == -2) {
+        if (in->fp) in->next = fgetc(in->fp);
+        else in->next = *in->s ? (unsigned char)*in->s++ : -1;
+    }
+    return in->next;
+}
+
+static int __pz_checked_scan(FILE *fp, const char *s, const char *fmt, va_list ap) {
+    struct __pz_input in = {fp, s, -2};
+    int assigned = 0;
+    while (*fmt) {
+        int c = (unsigned char)*fmt++;
+        if (isspace(c)) {
+            while (isspace(__pz_checked_peek(&in))) in.next = -2;
+            continue;
+        }
+        if (c != '%' || *fmt == '%') {
+            if (c == '%') ++fmt;
+            if (__pz_checked_peek(&in) < 0) return assigned ? assigned : -1;
+            if (in.next != c) break;
+            in.next = -2;
+            continue;
+        }
+        int skip = *fmt == '*';
+        if (skip) ++fmt;
+        int width = __pz_checked_decimal(&fmt);
+        int wide = *fmt == 'l';
+        if (wide) ++fmt;
+        c = *fmt++;
+        if (c != 'c') while (isspace(__pz_checked_peek(&in))) in.next = -2;
+        if (__pz_checked_peek(&in) < 0) return assigned ? assigned : -1;
+        if (!width) width = c == 'c' ? 1 : 0x7fffffff;
+        if (!wide && (c == 's' || c == 'c')) {
+            char *p = skip ? 0 : va_arg(ap, char *);
+            int n = 0;
+            while (n < width && __pz_checked_peek(&in) >= 0) {
+                if (c == 's' && isspace(in.next)) break;
+                if (!skip) p[n] = (char)in.next;
+                ++n;
+                in.next = -2;
+            }
+            if (!skip && c == 's') p[n] = 0;
+        } else if (c == 'd' || c == 'u') {
+            int neg = in.next == '-';
+            if (neg || in.next == '+') { in.next = -2; --width; }
+            if (!width || !isdigit(__pz_checked_peek(&in))) break;
+            unsigned long v = 0;
+            while (width-- && isdigit(__pz_checked_peek(&in))) {
+                v = 10 * v + (in.next - '0');
+                in.next = -2;
+            }
+            if (neg) v = 0UL - v;
+            if (!skip) {
+                if (wide && c == 'd') *va_arg(ap, long *) = (long)v;
+                else if (wide) *va_arg(ap, unsigned long *) = v;
+                else if (c == 'd') *va_arg(ap, int *) = (int)v;
+                else *va_arg(ap, unsigned int *) = (unsigned int)v;
+            }
+        } else abort();
+        if (!skip) ++assigned;
+    }
+    if (fp && in.next >= 0) ungetc(in.next, fp);
+    return assigned;
+}
+
+int __pz_checked_vsscanf(const char *s, const char *fmt, va_list ap) {
+    return __pz_checked_scan(0, s, fmt, ap);
+}
+
+int __pz_checked_vfscanf(FILE *fp, const char *fmt, va_list ap) {
+    return __pz_checked_scan(fp, 0, fmt, ap);
+}
+
+int __pz_checked_vscanf(const char *fmt, va_list ap) {
+    return __pz_checked_scan(stdin, 0, fmt, ap);
+}
