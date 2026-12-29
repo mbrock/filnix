@@ -16,7 +16,7 @@ let
 in
 portDSL.makeOverlay portList final prev
 // pkgs.lib.optionalAttrs prev.stdenv.hostPlatform.isFilc {
-  ftlc = (final.callPackage ../packages/ftlc.nix { legacy = true; }).overrideAttrs {
+  ftlc = (final.callPackage ../packages/ftlc.nix { }).overrideAttrs {
     # The slab and arena allocators reconstruct pointers from integer addresses.
     NIX_CFLAGS_COMPILE = "-DFTLC_SYSTEM_MALLOC -DFTLC_ASAN_ARENA";
     patches = [ ./patch/ftlc.patch ];

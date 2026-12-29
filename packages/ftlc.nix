@@ -2,20 +2,15 @@
   lib,
   stdenv,
   fetchFromGitHub,
-  legacy ? false,
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "ftlc";
-  version = if legacy then "0.5.3" else "0.5.5";
+  version = "0.5.5";
   src = fetchFromGitHub {
     owner = "rysana-os";
     repo = "ftlc";
     tag = finalAttrs.version;
-    hash =
-      if legacy then
-        "sha256-Wb6IHKuWHEdCI8Tj7kdayqjJgu5N2xlbz0+0k9mOR6k="
-      else
-        "sha256-z4NiFxMXBNHmtl1XIjQesxHgIXJ9+4fppMKrlcmYLsA=";
+    hash = "sha256-z4NiFxMXBNHmtl1XIjQesxHgIXJ9+4fppMKrlcmYLsA=";
   };
 
   # Stop before self-hosting so the installed compiler keeps stdenv's instrumentation.
