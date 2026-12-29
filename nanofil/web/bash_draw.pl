@@ -86,6 +86,9 @@ draw(ref(N)) --> el(span, v, ['data-v'=N], ( "$", esc(N) )).
 draw(braced(N)) --> el(span, v, ['data-v'=N], ( "${", esc(N), "}" )).
 draw(string(Cs)) --> el(span, s, ( "'", esc(Cs), "'" )).
 draw(quoted(Ps)) --> el(span, s, ( "\"", seq(Ps, draw), "\"" )).
+% If the whole flake reference cannot fit, keep the attribute name intact.
+draw(text(Cs)) --> { append(Repo, [0'#|Attr], Cs), memberchk(0'/, Repo) }, !,
+    esc(Repo), "#<wbr/>", esc(Attr).
 draw(text(Cs)) --> esc(Cs).
 
 args([A]) --> !, el(span, arg, argument(A)).
