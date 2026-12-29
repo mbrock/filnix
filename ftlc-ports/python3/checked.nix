@@ -4,6 +4,7 @@ with ports;
   # Keep GC links and tagged stack references in pointer slots. The bytecode
   # specializer and packed traceback frames can put pointers between slots.
   (patch ./checked.patch)
+  (patch ./checked-allocations.patch)
   (use (old: {
     buildInputs = with final; [
       bzip2
@@ -67,9 +68,23 @@ with ports;
         old.configurePhase;
     postInstall = ''
       ln -s python3 $out/bin/python
-      $out/bin/python3 -I - <<'PY'
+      $out/bin/python3 -I -X faulthandler - <<'PY'
       import bz2, curses.panel, lzma, marshal, select, socket, sqlite3, threading, zlib
+      import faulthandler, re, sys, weakref
       from compression import zstd
+      assert faulthandler.is_enabled()
+      assert faulthandler.disable()
+      def frames(n):
+          if n:
+              yield from frames(n - 1)
+          else:
+              yield sys._getframe()
+      gen = frames(100)
+      ref = weakref.ref(gen)
+      frame, = gen
+      assert frame.f_locals["n"] == 0 and ref() is gen
+      match = re.fullmatch(r"((a|b)+)b", "ab" * 1000)
+      assert match.groups() == ("ab" * 999 + "a", "a")
       for codec in (bz2, lzma, zlib, zstd):
           assert codec.decompress(codec.compress(b"hello")) == b"hello"
       db = sqlite3.connect(":memory:")

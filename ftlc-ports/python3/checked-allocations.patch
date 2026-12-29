@@ -1,0 +1,322 @@
+--- a/Include/internal/pycore_frame.h
++++ b/Include/internal/pycore_frame.h
+@@ -16,7 +16,7 @@
+
+
+ struct _frame {
+-    PyObject_HEAD
++    PyObject_VAR_HEAD
+     PyFrameObject *f_back;      /* previous frame, or NULL */
+     _PyInterpreterFrame *f_frame; /* points to the frame data */
+     PyObject *f_trace;          /* Trace function */
+--- a/Include/internal/pycore_interpframe_structs.h
++++ b/Include/internal/pycore_interpframe_structs.h
+@@ -57,7 +57,7 @@
+ /* _PyGenObject_HEAD defines the initial segment of generator
+    and coroutine objects. */
+ #define _PyGenObject_HEAD(prefix)                                           \
+-    PyObject_HEAD                                                           \
++    PyObject_VAR_HEAD                                                       \
+     /* List of weak reference. */                                           \
+     PyObject *prefix##_weakreflist;                                         \
+     /* Name of the generator. */                                            \
+--- a/Include/internal/pycore_freelist.h
++++ b/Include/internal/pycore_freelist.h
+@@ -51,13 +51,7 @@
+ static inline int
+ _PyFreeList_Push(struct _Py_freelist *fl, void *obj, Py_ssize_t maxsize)
+ {
+-    if (fl->size < maxsize && fl->size >= 0) {
+-        FT_ATOMIC_STORE_PTR_RELAXED(*(void **)obj, fl->freelist);
+-        fl->freelist = obj;
+-        fl->size++;
+-        OBJECT_STAT_INC(to_freelist);
+-        return 1;
+-    }
++    // Let free invalidate the allocation before another object can reuse it.
+     return 0;
+ }
+
+--- a/Python/pystate.c
++++ b/Python/pystate.c
+@@ -1483,10 +1483,10 @@
+ //----------
+
+ static _PyStackChunk*
+-allocate_chunk(int size_in_bytes, _PyStackChunk* previous)
++allocate_chunk(size_t size_in_bytes, _PyStackChunk* previous)
+ {
+     assert(size_in_bytes % sizeof(PyObject **) == 0);
+-    _PyStackChunk *res = _PyObject_VirtualAlloc(size_in_bytes);
++    _PyStackChunk *res = PyMem_RawMalloc(size_in_bytes);
+     if (res == NULL) {
+         return NULL;
+     }
+@@ -1736,14 +1736,9 @@
+     tstate->datastack_chunk = NULL;
+     while (chunk != NULL) {
+         _PyStackChunk *prev = chunk->previous;
+-        _PyObject_VirtualFree(chunk, chunk->size);
++        PyMem_RawFree(chunk);
+         chunk = prev;
+     }
+-    if (tstate->datastack_cached_chunk != NULL) {
+-        _PyObject_VirtualFree(tstate->datastack_cached_chunk,
+-                              tstate->datastack_cached_chunk->size);
+-        tstate->datastack_cached_chunk = NULL;
+-    }
+ }
+
+ void
+@@ -3077,81 +3072,34 @@
+ }
+
+
+-#define MINIMUM_OVERHEAD 1000
+-
+-static PyObject **
+-push_chunk(PyThreadState *tstate, int size)
+-{
+-    int allocate_size = _PY_DATA_STACK_CHUNK_SIZE;
+-    while (allocate_size < (int)sizeof(PyObject*)*(size + MINIMUM_OVERHEAD)) {
+-        allocate_size *= 2;
+-    }
+-    _PyStackChunk *new;
+-    if (tstate->datastack_cached_chunk != NULL
+-        && (size_t)allocate_size <= tstate->datastack_cached_chunk->size)
+-    {
+-        new = tstate->datastack_cached_chunk;
+-        tstate->datastack_cached_chunk = NULL;
+-        new->previous = tstate->datastack_chunk;
+-        new->top = 0;
+-    }
+-    else {
+-        new = allocate_chunk(allocate_size, tstate->datastack_chunk);
+-        if (new == NULL) {
+-            return NULL;
+-        }
+-    }
+-    if (tstate->datastack_chunk) {
+-        tstate->datastack_chunk->top = tstate->datastack_top -
+-                                       &tstate->datastack_chunk->data[0];
+-    }
+-    tstate->datastack_chunk = new;
+-    tstate->datastack_limit = (PyObject **)(((char *)new) + allocate_size);
+-    // When new is the "root" chunk (i.e. new->previous == NULL), we can keep
+-    // _PyThreadState_PopFrame from freeing it later by "skipping" over the
+-    // first element:
+-    PyObject **res = &new->data[new->previous == NULL];
+-    tstate->datastack_top = res + size;
+-    return res;
+-}
+-
++// Each frame fills its chunk, so unchecked pushes never see spare space.
+ _PyInterpreterFrame *
+ _PyThreadState_PushFrame(PyThreadState *tstate, size_t size)
+ {
+-    assert(size < INT_MAX/sizeof(PyObject *));
+-    if (_PyThreadState_HasStackSpace(tstate, (int)size)) {
+-        _PyInterpreterFrame *res = (_PyInterpreterFrame *)tstate->datastack_top;
+-        tstate->datastack_top += size;
+-        return res;
++    size_t header = offsetof(_PyStackChunk, data);
++    if (size > (SIZE_MAX - header) / sizeof(PyObject *)) {
++        return NULL;
+     }
+-    return (_PyInterpreterFrame *)push_chunk(tstate, (int)size);
++    _PyStackChunk *chunk = allocate_chunk(header + size * sizeof(PyObject *),
++                                          tstate->datastack_chunk);
++    if (chunk == NULL) {
++        return NULL;
++    }
++    tstate->datastack_chunk = chunk;
++    tstate->datastack_top = tstate->datastack_limit = chunk->data + size;
++    return (_PyInterpreterFrame *)chunk->data;
+ }
+
+ void
+ _PyThreadState_PopFrame(PyThreadState *tstate, _PyInterpreterFrame * frame)
+ {
+-    assert(tstate->datastack_chunk);
+-    PyObject **base = (PyObject **)frame;
+-    if (base == &tstate->datastack_chunk->data[0]) {
+-        _PyStackChunk *chunk = tstate->datastack_chunk;
+-        _PyStackChunk *previous = chunk->previous;
+-        _PyStackChunk *cached = tstate->datastack_cached_chunk;
+-        // push_chunk ensures that the root chunk is never popped:
+-        assert(previous);
+-        tstate->datastack_top = &previous->data[previous->top];
+-        tstate->datastack_chunk = previous;
+-        tstate->datastack_limit = (PyObject **)(((char *)previous) + previous->size);
+-        chunk->previous = NULL;
+-        if (cached != NULL) {
+-            _PyObject_VirtualFree(cached, cached->size);
+-        }
+-        tstate->datastack_cached_chunk = chunk;
+-    }
+-    else {
+-        assert(tstate->datastack_top);
+-        assert(tstate->datastack_top >= base);
+-        tstate->datastack_top = base;
+-    }
++    _PyStackChunk *chunk = tstate->datastack_chunk;
++    assert(chunk && (PyObject **)frame == chunk->data);
++    _PyStackChunk *previous = chunk->previous;
++    tstate->datastack_chunk = previous;
++    tstate->datastack_top = tstate->datastack_limit = previous
++        ? (PyObject **)((char *)previous + previous->size) : NULL;
++    PyMem_RawFree(chunk);
+ }
+
+
+--- a/Python/dtoa.c
++++ b/Python/dtoa.c
+@@ -315,7 +315,7 @@
+ // struct Bigint is defined in pycore_dtoa.h.
+ typedef struct Bigint Bigint;
+
+-#if !defined(Py_GIL_DISABLED) && !defined(Py_USING_MEMORY_DEBUGGER)
++#if 0  // Give each Bigint its own allocation bounds.
+
+ /* Memory management: memory is allocated from, and returned to, Kmax+1 pools
+    of memory, where pool k (0 <= k <= Kmax) is for Bigints b with b->maxwds ==
+--- a/Modules/faulthandler.c
++++ b/Modules/faulthandler.c
+@@ -71,8 +71,8 @@
+        handler fails in faulthandler_fatal_error() */
+     {SIGSEGV, 0, "Segmentation fault", }
+ };
+-static const size_t faulthandler_nsignals = \
+-    Py_ARRAY_LENGTH(faulthandler_handlers);
++// Checked FTLC can defer notifications, but cannot resume a synchronous fault.
++static const size_t faulthandler_nsignals = 0;
+
+ #ifdef FAULTHANDLER_USE_ALT_STACK
+ #  define stack _PyRuntime.faulthandler.stack
+--- a/Modules/_sre/sre.c
++++ b/Modules/_sre/sre.c
+@@ -241,6 +241,9 @@
+ data_stack_dealloc(SRE_STATE* state)
+ {
+     if (state->data_stack) {
++        while (state->data_stack_base) {
++            PyMem_Free(state->data_stack[--state->data_stack_base]);
++        }
+         PyMem_Free(state->data_stack);
+         state->data_stack = NULL;
+     }
+@@ -250,22 +253,24 @@
+ static int
+ data_stack_grow(SRE_STATE* state, Py_ssize_t size)
+ {
+-    INIT_TRACE(state);
+-    Py_ssize_t minsize, cursize;
+-    minsize = state->data_stack_base+size;
+-    cursize = state->data_stack_size;
+-    if (cursize < minsize) {
+-        void* stack;
+-        cursize = minsize+minsize/4+1024;
+-        TRACE(("allocate/grow stack %zd\n", cursize));
+-        stack = PyMem_Realloc(state->data_stack, cursize);
++    // Keep each context and saved mark array in its own checked allocation.
++    if (state->data_stack_base == state->data_stack_size) {
++        size_t capacity = state->data_stack_size * 2 + 64;
++        if (capacity > PY_SSIZE_T_MAX / sizeof(void *)) {
++            return SRE_ERROR_MEMORY;
++        }
++        void **stack = PyMem_Realloc(state->data_stack, capacity * sizeof(void *));
+         if (!stack) {
+-            data_stack_dealloc(state);
+             return SRE_ERROR_MEMORY;
+         }
+-        state->data_stack = (char *)stack;
+-        state->data_stack_size = cursize;
++        state->data_stack = stack;
++        state->data_stack_size = capacity;
++    }
++    void *entry = PyMem_Malloc(size);
++    if (!entry) {
++        return SRE_ERROR_MEMORY;
+     }
++    state->data_stack[state->data_stack_base++] = entry;
+     return 0;
+ }
+
+--- a/Modules/_sre/sre.h
++++ b/Modules/_sre/sre.h
+@@ -98,7 +98,7 @@
+     int lastindex;
+     const void** mark;
+     /* dynamically allocated stuff */
+-    char* data_stack;
++    void **data_stack;
+     size_t data_stack_size;
+     size_t data_stack_base;
+     /* current repeat context */
+--- a/Modules/_sre/sre_lib.h
++++ b/Modules/_sre/sre_lib.h
+@@ -445,34 +445,24 @@
+     alloc_pos = state->data_stack_base; \
+     TRACE(("allocating %s in %zd (%zd)\n", \
+            Py_STRINGIFY(type), alloc_pos, sizeof(type))); \
+-    if (sizeof(type) > state->data_stack_size - alloc_pos) { \
+-        int j = data_stack_grow(state, sizeof(type)); \
+-        if (j < 0) return j; \
+-        if (ctx_pos != -1) \
+-            DATA_STACK_LOOKUP_AT(state, SRE(match_context), ctx, ctx_pos); \
+-    } \
+-    ptr = (type*)(state->data_stack+alloc_pos); \
+-    state->data_stack_base += sizeof(type); \
++    int j = data_stack_grow(state, sizeof(type)); \
++    if (j < 0) return j; \
++    ptr = (type*)state->data_stack[alloc_pos]; \
+ } while (0)
+
+ #define DATA_STACK_LOOKUP_AT(state, type, ptr, pos) \
+ do { \
+     TRACE(("looking up %s at %zd\n", Py_STRINGIFY(type), pos)); \
+-    ptr = (type*)(state->data_stack+pos); \
++    ptr = (type*)state->data_stack[pos]; \
+ } while (0)
+
+ #define DATA_STACK_PUSH(state, data, size) \
+ do { \
+     TRACE(("copy data in %p to %zd (%zd)\n", \
+            data, state->data_stack_base, size)); \
+-    if (size > state->data_stack_size - state->data_stack_base) { \
+-        int j = data_stack_grow(state, size); \
+-        if (j < 0) return j; \
+-        if (ctx_pos != -1) \
+-            DATA_STACK_LOOKUP_AT(state, SRE(match_context), ctx, ctx_pos); \
+-    } \
+-    memcpy(state->data_stack+state->data_stack_base, data, size); \
+-    state->data_stack_base += size; \
++    int j = data_stack_grow(state, size); \
++    if (j < 0) return j; \
++    memcpy(state->data_stack[state->data_stack_base-1], data, size); \
+ } while (0)
+
+ /* We add an explicit cast to memcpy here because MSVC has a bug when
+@@ -481,17 +471,17 @@
+ #define DATA_STACK_POP(state, data, size, discard) \
+ do { \
+     TRACE(("copy data to %p from %zd (%zd)\n", \
+-           data, state->data_stack_base-size, size)); \
+-    memcpy((void*) data, state->data_stack+state->data_stack_base-size, size); \
++           data, state->data_stack_base-1, size)); \
++    memcpy((void*) data, state->data_stack[state->data_stack_base-1], size); \
+     if (discard) \
+-        state->data_stack_base -= size; \
++        PyMem_Free(state->data_stack[--state->data_stack_base]); \
+ } while (0)
+
+ #define DATA_STACK_POP_DISCARD(state, size) \
+ do { \
+     TRACE(("discard data from %zd (%zd)\n", \
+-           state->data_stack_base-size, size)); \
+-    state->data_stack_base -= size; \
++           state->data_stack_base-1, size)); \
++    PyMem_Free(state->data_stack[--state->data_stack_base]); \
+ } while(0)
+
+ #define DATA_PUSH(x) \
