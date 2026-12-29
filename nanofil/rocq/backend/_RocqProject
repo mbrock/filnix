@@ -1333,7 +1333,10 @@ SelectReleaseLocals.v
 SelectEndLocals.v
 SelectFileExit.v
 SelectLaneReturn.v
+SelectTuple.v
+SelectLongReturn.v
 SelectFamilies.v
+SelectTupleExample.v
 SelectPacketExample.v
 SelectLongPacket.v
 SelectFastExample.v

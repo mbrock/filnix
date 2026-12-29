@@ -89,7 +89,7 @@ Proof.
   { destruct Heap as (last & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   pose proof (bounds_at _ _ _ _ _ _ _ _ State) as Bounds.
-  destruct dest as [[d|d]|p d]; cbn [home_of binding_of] in Home,Res.
+  destruct dest as [[d|d]|p d|x y]; cbn [home_of binding_of] in Home,Res; try contradiction.
   - assert (Roots : resident w md c next t).
     { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).

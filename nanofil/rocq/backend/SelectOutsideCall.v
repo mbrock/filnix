@@ -116,7 +116,7 @@ Proof.
   2: { destruct Honest as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop. now left. }
   destruct Honest as (o & m & Delivery & Safe).
   assert (ReturnType : fn_ret (callee b) = type_of rc dest).
-  { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d]; reflexivity. }
+  { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d|x y]; reflexivity. }
   assert (Size : List.length (lc_callers l) = List.length ls).
   { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
   destruct (resume_delivery (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v

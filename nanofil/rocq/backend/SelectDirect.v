@@ -114,7 +114,7 @@ Proof.
   assert (End : finish os x = last + length extra) by (unfold finish,last,resume,pc; rewrite Code,!length_app; lia).
   rewrite End in Cut,Site. rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Before Both].
   destruct (placed_split _ _ _ _ Both) as [After Extra].
-  assert (Positive : 0 < length result) by (destruct d as [[]|]; unfold result,rfast_result; rewrite length_app; cbn [channels_of result_slots channel pointer_channel app length]; lia).
+  assert (Positive : 0 < length result) by (destruct d as [[]| | ]; unfold result,rfast_result; rewrite length_app; cbn [channels_of result_slots channel pointer_channel app length]; lia).
   assert (Inside : forall j, pc < j < last + length extra -> j <= last -> j <> resume -> cuts os md j = false).
   { intros j Range Early Diff. destruct (cuts os md j) eqn:Test; [|reflexivity].
     apply existsb_exists in Test as (y & Y & Test). apply existsb_exists in Test as (k & At & Eq).
@@ -189,7 +189,7 @@ Lemma result_free os md rc d pop :
   forallb (fun l => negb (plan_call os md l)) (release pop ++ rfast_result rc Registers (channels_of d)) = true.
 Proof.
   rewrite forallb_app,andb_true_iff. split; [unfold release; destruct (pop >? 0)%Z; reflexivity|].
-  destruct d as [[[d|]|d]|[] d]; unfold rfast_result; cbn [channels_of result_slots channel pointer_channel rreg_slot_stores_acc rstore_key];
+  destruct d as [[[d|]|d]|[] d|x y]; unfold rfast_result; cbn [channels_of result_slots channel pointer_channel rreg_slot_stores_acc rstore_key];
     unfold slot_store,with_slot; repeat match goal with
     | |- context [nm_find ?n ?m] => destruct (nm_find n m)
     | |- context [slot ?c ?k] => destruct (slot c k)

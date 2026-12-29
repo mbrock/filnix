@@ -19,6 +19,13 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Definition wide_home pm rc n := temp_is_w rc n = false /\ call_home pm rc (SelectResult.Plain (Some n)).
+
+Definition local_home pm rc d := match d with
+  | Longs x y =>
+      wide_home pm rc x /\ wide_home pm rc y /\ pm_home pm x <> pm_home pm y
+  | _ => home_of pm rc d end.
+
 Section Call.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
@@ -34,7 +41,7 @@ Lemma save_resume outgoing f st b rest j cs pl rc entry d resume :
   let lf := mkLFrame f st [] None (Exec b rest j) in
   let pm := lo_place lo f in
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  local_objects f = [] -> home_of pm rc d ->
+  local_objects f = [] -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) outgoing resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= outgoing <= stack_slack - 16 ->
@@ -44,14 +51,14 @@ Proof.
   intros lf pm Member Plan Ctx Objects Result Suffix Window Site Address Room SP.
   - intros m' fuel'. split; [exact Objects|]. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
     split; [intros; discriminate|]. split.
-    + destruct Window as [Here _]. unfold release in Here. destruct (outgoing >? 0),d as [[]|p n]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
+    + destruct Window as [Here _]. unfold release in Here. destruct (outgoing >? 0),d as [[]|p n|x y]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
         apply nth_error_Some; congruence.
     + split; [exact Address|]. split; [exact Room|]. split; [exact SP|]. exists pl.
       split; [exact Plan|]. split; [exact Ctx|].
       assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
       { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
         eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ Valid Member)|exact Temp|exact Class]. }
-      destruct d as [[[d|]|d]|p d]; [|exact I| |].
+      destruct d as [[[d|]|d]|p d|x y]; [|exact I| | |].
       * destruct Result as [(r & Dest & Home & Class)|(e & Dest & At & Home & Class)];
           refine (conj Class (conj (Only _ _ Class) _)).
         -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
@@ -64,6 +71,13 @@ Proof.
       * destruct Result as (Class & Wide & Home). refine (conj Wide (conj Class (conj (Only _ _ Class) _))).
         destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest; [|exact Home].
         exact (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)).
+      * assert (Long : forall n, wide_home pm rc n -> long_home pm rc n).
+        { intros n [Wide [(r & Dest & Home & Class)|(e & Dest & At & Home & Class)]];
+            rewrite Wide in Class; unfold long_home; rewrite Dest;
+            refine (conj Wide (conj Class (conj (Only _ _ Class) _))).
+          - exact (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)).
+          - now exists e. }
+        destruct Result as (X & Y & Apart). exact (conj (Long _ X) (conj (Long _ Y) Apart)).
 Qed.
 
 Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume :
@@ -77,7 +91,7 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  local_objects f = [] -> home_of pm rc d ->
+  local_objects f = [] -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
@@ -115,7 +129,7 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   suspended md outer cs s u ls rc entry entry -> chain md outer ((lf,pd)::cs) entry entry (frame_link rc s::ls) ->
   rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  local_objects f = [] -> home_of pm rc d ->
+  local_objects f = [] -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
@@ -134,7 +148,7 @@ Proof.
     Saved eq_refl eq_refl eq_refl Apart) as [Parents Links].
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
   - exists resume. apply (resolve _ _ a). split; [|now symmetry].
-    destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d as [[]|p n]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
+    destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d as [[]|p n| ]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
       apply nth_error_Some; congruence.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
@@ -270,7 +284,7 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> home_of pm rc d ->
+  local_objects f = [] -> local_home pm rc d ->
   SelectMixed.mixed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs ->
@@ -303,7 +317,7 @@ Proof.
   destruct (call_space _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
     as (Range & Floor & Aligned & Push & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { destruct Window as [At _]. unfold release in At. destruct (pop >? 0),d as [[]|p n]; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
+  { destruct Window as [At _]. unfold release in At. destruct (pop >? 0),d as [[]|p n| ]; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
       apply nth_error_Some; congruence. }
   pose proof (private_bounds md f pl rc s u Valid Member Plan Ctx Framed Area) as Bounds.
   destruct (current_call c s f cs Cont) as (parent & Eq & Borrow).
@@ -405,10 +419,11 @@ Proof.
 Qed.
 
 Definition same_return a b := match a,b with
+  | RTuple ks,RTuple js => same_classes ks js
   | RVoid,RVoid => true | RClass k,RClass j => class_eqb k j | _,_ => false end.
 
 Lemma same_return_eq a b : same_return a b = true -> a = b.
-Proof. destruct a,b; try discriminate; auto. intro E. f_equal. now apply Interval.class_eqb_true. Qed.
+Proof. destruct a,b; try discriminate; auto; intro E; f_equal; [now apply Interval.class_eqb_true|now apply same_classes_eq]. Qed.
 
 (** A short call can use the public entry proof when the shim moves
     no words. For a longer call we check the actual entry registers
@@ -484,6 +499,9 @@ Definition decode_named op := match op with
     | ChSlots [] => packet (General (SelectResult.Plain None))
     | ChSlots [KTmp d] => packet (General (SelectResult.Plain (Some d)))
     | ChSlots [KTmp d;KLower (KTmp e)] => if name_eqb d e then packet (General (SelectResult.Pair d)) else None
+    | ChSlots [KTmp x;KTmp y] => match target with
+        | TImplementation _ _ => if name_eqb x y then None else packet (Longs x y)
+        | _ => None end
     | _ => None end
   | _ => None end.
 
@@ -491,6 +509,7 @@ Lemma named_spec op idx d target args : decode_named op = Some (idx,d,target,arg
   op = named_op idx d target args.
 Proof.
   unfold decode_named. repeat match goal with
+  | |- (if name_eqb ?d ?e then None else _) = _ -> _ => destruct (name_eqb d e); [discriminate|]
   | |- (if name_eqb ?d ?e then _ else _) = _ -> _ => destruct (name_eqb d e) eqn:Eq; [apply name_eqb_true in Eq; subst e|discriminate]
   | |- option_map _ (unpack ?ws) = _ -> _ =>
       destruct (unpack ws) eqn:Same; [apply unpack_spec in Same; subst ws|discriminate]
@@ -524,12 +543,17 @@ Proof.
 Qed.
 
 Definition same_result a b := match a,b with
+  | CTuple xs,CTuple ys => match xs,ys with
+    | [(x,L);(y,L)],[(u,L);(v,L)] => name_eqb x u && name_eqb y v
+    | _,_ => false end
   | CVoid,CVoid => true | CResult d k,CResult e j => name_eqb d e && class_eqb k j | _,_ => false end.
 
 Lemma same_result_eq a b : same_result a b = true -> a = b.
 Proof.
-  destruct a,b; try discriminate; auto. unfold same_result. rewrite andb_true_iff,name_eqb_true.
-  intros [-> H]. apply Interval.class_eqb_true in H. now subst.
+  destruct a,b; try discriminate; auto; unfold same_result.
+  - rewrite andb_true_iff,name_eqb_true. intros [-> H]. apply Interval.class_eqb_true in H. now subst.
+  - repeat match goal with |- match ?v with _ => _ end = _ -> _ => destruct v; try discriminate end.
+    rewrite andb_true_iff,!name_eqb_true. now intros [-> ->].
 Qed.
 
 Definition source_ok xs result name args := match xs with
@@ -561,7 +585,7 @@ Proof.
   apply numbered_in in Resume as (i & l & At & Hit). destruct (plan_call os md l) eqn:Call; [|contradiction].
   destruct Hit as [Eq|[]]. unfold finish in Last. rewrite Code,length_app in Last.
   assert (Bound : (List.length before <= i)%nat).
-  { destruct d as [[]|]; unfold rfast_result in Last; cbn [channels_of SelectResult.result_slots channel SelectResult.pointer_channel app List.length] in Last; lia. }
+  { destruct d as [[]| | ]; unfold rfast_result in Last; cbn [channels_of SelectResult.result_slots channel SelectResult.pointer_channel app List.length] in Last; lia. }
   rewrite Code,nth_error_app2 in At by exact Bound.
   pose proof (result_free os md (context x) d 0) as Free. apply forallb_forall with (x:=l) in Free;
     [now rewrite Call in Free|now apply nth_error_In in At].

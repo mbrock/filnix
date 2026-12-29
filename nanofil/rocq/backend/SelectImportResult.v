@@ -68,6 +68,7 @@ Theorem bind_packet o c parent pl rc dest K ro pc : E ge site xs (lc_mem l) o m 
   (exists ys, result_packet (site_result site) o ys) -> caller_registers K ro (type_of rc dest) pc o ->
   exists st, let next := resume_at st in open_lstep E ge lo l next /\
     match dest with
+    | Longs _ _ => False
     | Lane p d => get_reg S64 RAX v = 0 /\
         match nm_find d (rc_reg rc) with
         | Some r => forall h, active md parent next
@@ -92,7 +93,7 @@ Proof.
   assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
   { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
     eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ V Member)|exact Temp|exact Class]. }
-  destruct dest as [[[d|]|d]|p d]; cbn [home_of binding_of type_of] in Home,Res,Regs,Packet.
+  destruct dest as [[[d|]|d]|p d|x y]; cbn [home_of binding_of type_of] in Home,Res,Regs,Packet; try contradiction.
   2,3,4: destruct Regs as [Regs|[Bad _]]; [|try destruct p; discriminate].
   - destruct o as [[x|p|q z]| | | | | | | |]; try contradiction.
     2,3: cbn [result_binding destination_result] in Packet; destruct (temp_is_w rc d);

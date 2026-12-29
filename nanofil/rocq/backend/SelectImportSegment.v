@@ -95,7 +95,7 @@ Proof.
   { apply Release. intros dst here t' j (-> & -> & m & st & Step & Reach & Replay & Frame & Read) At.
     change (j = resume + length (release pop)) in At. subst j. set (next := resume_at l call m st) in *.
     exists next. split; [now apply rt_step|].
-    assert (Pos : 0 < length moves) by (unfold moves; destruct dest as [[[d|]|d]|p d]; cbn; lia).
+    assert (Pos : 0 < length moves) by (unfold moves; destruct dest as [[[d|]|d]|p d|x' y']; cbn; lia).
     rewrite Quiet by lia. fold moves in Read.
     destruct moves as [|line tail]; [inversion Pos|].
     refine (placed_segment FileCall.owned result a hs c ge lo cut rel _ (resume + (length (release pop) + length (line::tail))) next

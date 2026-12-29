@@ -147,7 +147,7 @@ Proof.
       - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows). }
     exists last. split; [reflexivity|exact (retained_change _ _ _ _ _ t _ _ _ Ready World M Change)].
   - change (FileCall.registers K' ro' m (fn_ret (callee b)) k v o) in Words. rewrite Ret in Words.
-    destruct dest as [dest|p d]; cbn [type_of] in Words |- *.
+    destruct dest as [dest|p d|x y]; cbn [type_of] in Words |- *; [| |exact (False_rect _ Home)].
     2: { assert (X : xmm_bits t = xmm_bits v) by (unfold t,released; destruct (pop >? 0); reflexivity).
          destruct p,o as [[x| | ]| | | | | | | |]; try contradiction; cbn [FileCall.registers SelectLanes.floating];
            rewrite X,Read by discriminate; exact Words. }

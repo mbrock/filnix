@@ -30,7 +30,7 @@ From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectNumericReturn SelectPointerLane SelectLifetime.
 From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
 From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun.
-From Backend Require SelectLaneReturn.
+From Backend Require SelectLaneReturn SelectLongReturn.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
 From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
 From Backend Require SelectAdapterReturn.
@@ -339,18 +339,27 @@ Definition call_destination x d := destination_ok x d || match d with
     | _,_ => false end end.
 
 Definition import_destination x d := match d with
+  | Longs _ _ => false
   | General n => call_destination x n
   | Lane p n => has_temp x n (SelectLanes.floating p) && negb (temp_is_w (context x) n) &&
       match nm_find n (rc_reg (context x)) with
       | Some r => same_home (pm_home (placement_of x) n) (HReg r)
       | None => spilled x n end end.
+Definition wide_destination x n :=
+  negb (temp_is_w (context x) n) && call_destination x (SelectResult.Plain (Some n)).
+
+Definition local_destination x d := match d with
+  | Longs i j => wide_destination x i && wide_destination x j &&
+      negb (same_home (pm_home (placement_of x) i) (pm_home (placement_of x) j))
+  | _ => import_destination x d end.
+
 Definition fam_call md x := match action x with
   | Instruction n eb off op =>
     match decode_scalar op, nth_error (fn_blocks (fn x)) n,local_objects (fn x) with
     | Some (_,d,name,sig,args),Some b,[] =>
       let rc := context x in
       let target := if private_callee rc name then private_label (name_text name) else impl_symbol sig (name_text name) in
-      rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d && forallb (mixed_argument x) args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && local_destination x d && forallb (mixed_argument x) args &&
         SelectDirectPacket.supports (private_callee rc name) (Abi.fast_args args) &&
         source_ok (SelectDirect.call_suffix b eb off) (binding_of rc d) name args &&
         scalar_target md (private_callee rc name) target name args (type_of rc d)
@@ -391,7 +400,7 @@ Definition thunk_family (builtin variadic : bool) md x := match action x with
       source_ok (SelectDirect.call_suffix b eb off) result name args && SelectImportPacket.import_room args &&
       if variadic then match d with
         | General dest => SelectNamedTarget.accepts md name sig args rc dest
-        | Lane _ _ => false end
+        | Lane _ _ | Longs _ _ => false end
       else match Abi.call_signature result args,force_pieces (module_code_allocated md) with
       | Some actual,Some os => (sig =? actual) && SelectOutsideForm.thunk_spans os md name sig args
       | _,_ => false end
@@ -1454,7 +1463,30 @@ Proof.
          destruct Direct as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved &
            parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
          cbn [lc_frame lf_fn] in Return. subst base pd.
-         destruct d as [d|p d].
+         destruct d as [d|p d|d e].
+         3: { left. destruct Return as [Return|[_ Bad]]; [|discriminate].
+              change (fn_ret (fn x) = RTuple [L;L]) in Return.
+              destruct Form as [Form|Wide].
+              { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]]; try congruence.
+                unfold exit_ok in Form. now rewrite Q,Return in Form. }
+              destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & _ & _ & Sig & _)|[(v & z & k & h & Q & Ret & Sig & Nk & Nh & A & B0)|(front & half & src & z & _ & _ & Sig & _)]]; try congruence.
+              2: { rewrite Return in Sig. destruct front; discriminate. }
+              rewrite Return in Sig. injection Sig as <- <-.
+              rewrite (numeric_code _ _ _ _ _ _ _ Nk Nh Q) in Here,Interior,Lines.
+              rewrite Ret in Path,Skip,ReturnPath,Replay,Kept |- *.
+              pose proof Path as (t & init & first & Neg & Start & Reach).
+              pose proof (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
+                (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip))))))) as Reads.
+              destruct (scalar_at x (call_machine inner) st [] _ (b_label b) [] (JRets [v;z]) m fuel u false L v
+                eq_refl X A (fun n off _ => Slot n L off) ltac:(intros nm ->; now left) State Reads) as [y Left].
+              destruct (scalar_at x (call_machine inner) st [] _ (b_label b) [] (JRets [v;z]) m fuel u false L z
+                eq_refl X B0 (fun n off _ => Slot n L off) ltac:(intros nm ->; destruct v; cbn; auto) State Reads) as [y' Right].
+              refine (SelectLongReturn.nested_longs w md os a ge hs (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st (b_label b) v z xs lf cs m fuel caller d e
+                (context x) ls K ro arrays y y' (conj V (conj Plain (conj Keep Env))) ReturnPath Ready Outside (ex_intro _ entry At)
+                Path Replay Map Kept Waiting Origins SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow
+                (body_frame _ _ _ _ _ Body0) Area Apart Return Left Right (proj2 Lines) Here Interior).
+              - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
+              - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
          2: { left. destruct Return as [Return|[_ Bad]]; [|destruct p; discriminate].
               change (fn_ret (fn x) = RClass (lane_class p)) in Return.
               destruct Form as [Form|Wide].
@@ -2731,12 +2763,26 @@ Qed.
 
 Lemma import_destination_spec x d : import_destination x d = true -> home_of (placement_of x) (context x) d.
 Proof.
-  destruct d as [d|p n]; [apply call_destination_spec|]. cbn [import_destination home_of].
+  destruct d as [d|p n| ]; [apply call_destination_spec| |discriminate]. cbn [import_destination home_of].
   rewrite !andb_true_iff,negb_true_iff. intros [[Class Wide] Dest].
   split; [now apply SelectPhi.member_class|]. split; [exact Wide|].
   destruct (nm_find _ _); [now apply same_home_eq|]. unfold spilled in Dest.
   destruct (pm_home _ _) as [|e|] eqn:Home; try discriminate.
   exists e. split; [exact (proj2 (spill_at _ _ _ Home))|reflexivity].
+Qed.
+
+Lemma wide_destination_spec x n : wide_destination x n = true -> wide_home (placement_of x) (context x) n.
+Proof.
+  unfold wide_destination. rewrite andb_true_iff,negb_true_iff. intros [Wide Home].
+  split; [exact Wide|now apply call_destination_spec].
+Qed.
+
+Lemma local_destination_spec x d : local_destination x d = true -> local_home (placement_of x) (context x) d.
+Proof.
+  destruct d as [n|p n|i j]; [apply (import_destination_spec x (General n))|apply (import_destination_spec x (Lane p n))|].
+  cbn [local_destination local_home]. rewrite !andb_true_iff,negb_true_iff. intros [[A B] Apart].
+  split; [now apply wide_destination_spec|]. split; [now apply wide_destination_spec|].
+  intros Eq. rewrite Eq,SelectForwardTrace.same_home_refl in Apart. discriminate.
 Qed.
 
 Theorem thunk_run table builtin variadic : SelectRuntime.honest w rt -> forall x c l pc u,
@@ -2764,10 +2810,7 @@ Proof.
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { destruct dest as [[dest|dest]|p n]; [|contradiction|exact (finish_lane w md os a ge hs c l pc u caller p n pop Inv Frame Size Window ltac:(now rewrite Fn) Pending)].
-       destruct Pending as [Reg|Spill].
-       - exact (finish_register w md os a ge hs c l pc u caller dest pop Inv Frame Size Window ltac:(now rewrite Fn) Reg).
-       - exact (finish_spilled w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window ltac:(now rewrite Fn) Spill). }
+  2: { exact (finish_pending w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window ltac:(now rewrite Fn) Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
   destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
@@ -2802,7 +2845,7 @@ Proof.
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
   pose proof (import_destination_spec _ _ Dest) as Home. rewrite <- Pm in Home.
   destruct variadic.
-  { destruct d as [d|p dst]; [|discriminate].
+  { destruct d as [d|p dst| ]; [|discriminate|discriminate].
     destruct (SelectNamedTarget.accepted _ _ _ _ _ _ _ Built Check) as
       (g & pl & ctx & need & ws & out & Find & Var & Fixed & Limit & Width & Sig & Get & Sep & Params & Ret & Result & Lower & Alloc & KindOf & Obj & Enough & Budget & Thunk & Spans).
     destruct (SelectNamedSpan.spans_spec os md a name sig args rc d g need ws out Obj Result Spans) as (entry & send & Target & _).
@@ -2836,7 +2879,7 @@ Proof.
   destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & NoGetter & Direct & Alias & Get & Data).
   assert (Route : SelectImportRun.dispatch md table name args d res /\ exists addr, SelectRuntime.fast_object w name = Some (sig,addr)).
   { destruct builtin.
-    - destruct d as [[[dst|]|dst]|p dst],args as [|[cls src] tail]; try discriminate.
+    - destruct d as [[[dst|]|dst]|p dst| ],args as [|[cls src] tail]; try discriminate.
       destruct cls,tail; try discriminate. apply andb_true_iff in Kind as [Name Arg]. apply term_eqb_eq in Name. subst name.
       assert (Required : SelectFree.required md).
       { split; [exact Direct|]. split; [exact Alias|]. split; [exact Get|]. split; [exact Data|].
@@ -2874,7 +2917,7 @@ Proof.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[Linked Depth] Dest] Input] Support] Source] Callee].
   apply SelectDirectPacket.supports_ok in Support.
-  pose proof (import_destination_spec _ _ Dest) as Home.
+  pose proof (local_destination_spec _ _ Dest) as Home.
   set (rc := context x) in *.
   set (private := private_callee rc name) in *.
   set (target := if private then private_label (name_text name) else impl_symbol sig (name_text name)) in *.
@@ -2888,10 +2931,7 @@ Proof.
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { destruct dest as [[dest|dest]|p n]; [|contradiction|exact (finish_lane w md os a ge hs c l pc u caller p n pop Inv Frame Room Window ltac:(now rewrite Fn) Pending)].
-       destruct Pending as [Reg|Spill].
-       - exact (finish_register w md os a ge hs c l pc u caller dest pop Inv Frame Room Window ltac:(now rewrite Fn) Reg).
-       - exact (finish_spilled w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window ltac:(now rewrite Fn) Spill). }
+  2: { exact (finish_pending w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window ltac:(now rewrite Fn) Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
   destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
@@ -3037,10 +3077,7 @@ Proof.
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { destruct dest as [[dest|dest]|prec target]; [|contradiction|exact (finish_lane w md os a ge hs c l pc u caller prec target pop Inv Frame Room Window ltac:(now rewrite Fn) Pending)].
-       destruct Pending as [Regs|Spill].
-       - exact (finish_register w md os a ge hs c l pc u caller dest pop Inv Frame Room Window ltac:(now rewrite Fn) Regs).
-       - exact (finish_spilled w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window ltac:(now rewrite Fn) Spill). }
+  2: { exact (finish_pending w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window ltac:(now rewrite Fn) Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
   destruct pt as [|label0 [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]].
@@ -3235,9 +3272,7 @@ Proof.
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { left. destruct dest as [[dest|dest]|prec target]; [|contradiction|exact (finish_lane w md os a ge hs c l pc u caller prec target pop Inv Frame Room Window ltac:(now rewrite Fn) Pending)]. destruct Pending as [Regs|Spill].
-       - exact (finish_register w md os a ge hs c l pc u caller dest pop Inv Frame Room Window ltac:(now rewrite Fn) Regs).
-       - exact (finish_spilled w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window ltac:(now rewrite Fn) Spill). }
+  2: { left. exact (finish_pending w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window ltac:(now rewrite Fn) Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
   destruct pt as [|label0 [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]].

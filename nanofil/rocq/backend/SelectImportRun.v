@@ -258,7 +258,7 @@ Proof.
   destruct (SelectLocal.call_space _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
     as (Range & Floor & Aligned & Push & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { rename Tail into At. unfold moves,release in At. destruct (pop >? 0),d as [[]|]; specialize (At 0%nat _ eq_refl);
+  { rename Tail into At. unfold moves,release in At. destruct (pop >? 0),d as [[]| | ]; specialize (At 0%nat _ eq_refl);
       rewrite Nat.add_0_r in At; apply nth_error_Some; congruence. }
   pose proof (SelectLocal.private_bounds md f pl rc s u V Member Plan Ctx Framed Area) as Bounds.
   destruct (current_call w md os a c s f cs Cont) as (parent & Eq & Borrow).

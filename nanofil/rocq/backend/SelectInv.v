@@ -225,7 +225,7 @@ Proof.
   intros x InX u. apply in_app_iff in InX as [Pop|Result].
   - unfold release in Pop. destruct (pop >? 0)%Z; [destruct Pop as [<-|[]]|contradiction].
     apply ordinary_here. discriminate.
-  - destruct dest as [[ [d|] |d ]|[|] d];
+  - destruct dest as [[ [d|] |d ]|[|] d|x' y'];
       cbn [channels_of SelectResult.result_slots SelectCall.channel SelectResult.pointer_channel rfast_result rreg_slot_stores_acc
         lane_class from_xmm rstore_key slot_store with_slot] in Result;
       repeat match type of Result with context [match ?y with Some _ => _ | None => _ end] => destruct y end;
@@ -262,6 +262,13 @@ Definition channel_window lf cs caller ch pop resume :=
 
 Definition result_window lf cs caller d := channel_window lf cs caller (channel d).
 
+Definition long_home pm caller n :=
+  temp_is_w caller n = false /\ In (n,L) (pm_temps pm) /\
+  (forall t, In (n,t) (pm_temps pm) -> t = L) /\
+  match nm_find n (rc_reg caller) with
+  | Some r => pm_home pm n = HReg r /\ (In r callee_saved_hregs -> exists e, In (r,e) (rc_saves caller))
+  | None => exists e, slot (rc_cx caller) (KTmp n) = Some e /\ pm_home pm n = HSlot e end.
+
 Definition saved_continuation s outgoing lf cs m fuel caller d resume :=
   let sy := Abi.module_symbols md in
   let pm := lo_place lo (lf_fn lf) in
@@ -274,6 +281,7 @@ Definition saved_continuation s outgoing lf cs m fuel caller d resume :=
   (stack s + 8 + outgoing = get_reg S64 RBP s - depth caller)%Z /\
   exists pl, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
   match d with
+  | Longs x y => long_home pm caller x /\ long_home pm caller y /\ pm_home pm x <> pm_home pm y
   | Lane p n => temp_is_w caller n = false /\ In (n,lane_class p) (pm_temps pm) /\
     (forall t, In (n,t) (pm_temps pm) -> t = lane_class p) /\
     match nm_find n (rc_reg caller) with
@@ -504,6 +512,21 @@ Definition promoted_entry c inner f first st cs fuel pc u :=
        SelectInstall.shim_regs body SelectInstall.Original (shim f (lowered x) (context x)) = Some rs /\
        SelectInstall.before_setup rt inner rs u)).
 
+Definition pending_moves c l u rc pop d := match d with
+  | General (SelectResult.Plain dest) =>
+      (forall h, pending_result (fun v => exists s, active_frame c s l v) rc dest (released pop h u)) \/
+      spill_pending c l rc dest pop u
+  | General (SelectResult.Pair _) => False
+  | Longs x y => forall h, let t := released pop h u in get_reg S64 RAX t = 0%Z /\
+    forall g, exists mid v, moves a c lo l (SelectCall.tested g t) (rstore_key rc "rdx" (KTmp x)) mid /\
+      get_reg S64 RCX mid = get_reg S64 RCX t /\
+      moves a c lo l mid (rstore_key rc "rcx" (KTmp y)) v /\
+      backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v
+  | Lane p n => forall h, let t := released pop h u in get_reg S64 RAX t = 0%Z /\
+    forall g, exists v, moves a c lo l (extracted p g t) (rstore_key rc "rax" (KTmp n)) v /\
+      backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v
+  end.
+
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving inner fr st cs fuel pc u : call_frame (call_function inner) (call_arguments inner) = Some fr ->
     loaded (lo_place lo (call_function inner)) (fr_env fr) st ->
@@ -526,15 +549,7 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | resuming l pc u rc d : resume_suffix pc ->
     (frame_ready l /\ exists pop, (0 <= pop <= stack_slack - 16)%Z /\
       channel_window (lc_frame l) (lc_callers l) rc (channels_of d) pop pc /\
-      match d with
-      | General (SelectResult.Plain dest) =>
-        (forall h, pending_result (fun v => exists s, active_frame c s l v) rc dest (released pop h u)) \/
-        spill_pending c l rc dest pop u
-      | General (SelectResult.Pair _) => False
-      | Lane p n => forall h, let t := released pop h u in get_reg S64 RAX t = 0%Z /\
-        forall g, exists v, moves a c lo l (extracted p g t) (rstore_key rc "rax" (KTmp n)) v /\
-          backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v
-      end) ->
+      pending_moves c l u rc pop d) ->
     (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> phase c l pc u
 | promoted inner f first st cs fuel pc u : promoted_entry c inner f first st cs fuel pc u ->
     phase c (entry_state f st first cs (call_memory inner) fuel) pc u.
@@ -1531,6 +1546,44 @@ Proof.
 Qed.
 (** A caller may release an argument packet before it saves a result.
     Neither operation changes the words that hold live bounds. *)
+Definition keeps_bounds rc s st u v := forall i, (i mod 8 = 0)%Z ->
+  ((forall n, slot (rc_cx rc) (KTmp n) <> Some i) \/ exists cap, st (HSlot i) = CCap cap) ->
+  contents s v i = contents s u i.
+
+Lemma numeric_roots c l u s pl rc t v :
+  local_objects (lf_fn (lc_frame l)) = [] ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> frame rc s t -> local_bytes s u v ->
+  bytes t = bytes u -> mapped v = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  keeps_bounds rc s (lf_store (lc_frame l)) u v ->
+  SelectRetained.resident w md c l v.
+Proof.
+  intros Objects Ready Frame Empty Roots Plan Ctx Write Before Local Bytes Map BP Origins Program Fn Stable.
+  refine (result_roots [] _ _ _ _ _ _ _ _ Objects Ready Frame Empty Roots Plan Ctx Write Before Bytes Local Map Origins Program Fn _ _).
+  - intros K ro Meta _ i Al Away Old.
+    rewrite (Stable i Al (or_introl (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl))))).
+    eapply SelectMapKeep.classified_more; [exact Meta| |exact Old].
+    intros x obj Keep At. split; [exact Keep|now exists obj].
+  - intros K ro Meta [Old _] name [x k] Class Need Not Read off Low.
+    apply (proj1 (proj1 (in_body c l u K ro (fun b => proj2 (proj2 (proj2 Frame)) b None)))) in Old.
+    destruct (here _ _ _ _ Write) as (p & q & A & B & Body). rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
+    assert (Member : In (name,P) (pm_temps (lo_place lo (lf_fn (lc_frame l))))) by
+      (unfold lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
+    destruct (body_homes _ _ _ _ _ Body name P (HSlot off) Member (or_intror (conj eq_refl (eq_sym Low)))) as (_ & _ & Al & _).
+    specialize (Old name (mkPtr x k) Class Need Not Read off Low).
+    rewrite <- BP,(proj1 Before) in Old.
+    rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
+    assert (Cell : lf_store (lc_frame l) (HSlot off) = CCap k).
+    { rewrite <- Low. exact (LocatedLive.lower_read _ _ name x k Read). }
+    pose proof (Stable off Al (or_intror (ex_intro _ k Cell))) as Same.
+    unfold contents,at_slot in Same. rewrite Same.
+    eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+Qed.
+
 Lemma scalar_roots c l u s pl rc t e v z :
   local_objects (lf_fn (lc_frame l)) = [] ->
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
@@ -1546,29 +1599,13 @@ Lemma scalar_roots c l u s pl rc t e v z :
   SelectRetained.resident w md c l v.
 Proof.
   intros Objects Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn [n Slot].
-  refine (result_roots [] _ _ _ _ _ _ _ _ Objects Ready Frame Empty Roots Plan Ctx Write Before Bytes _ Map Origins Program Fn _ _).
+  refine (numeric_roots _ _ _ _ _ _ _ _ Objects Ready Frame Empty Roots Plan Ctx Write Before _ Bytes Map BP Origins Program Fn _).
   - intros p Away. rewrite Stored, <- Bytes. apply (private_slot _ _ _ _ z Good Before).
     unfold top_link. now rewrite Bytes.
-  - intros K ro Meta _ i Al Away Old.
-    assert (Ne : i <> e) by (intros ->; now apply (Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))).
+  - intros i Al Away. assert (Ne : i <> e).
+    { intros ->. destruct Away as [Free|[k Eq]]; [exact (Free n Slot)|exact (Cell k Eq)]. }
     pose proof (spill_other s t e z i Ne Al (slot_align _ _ _ _ Good)) as Kept.
-    unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept.
-    rewrite Stored,Kept,Bytes. eapply SelectMapKeep.classified_more; [exact Meta| |exact Old].
-    intros x obj Keep At. split; [exact Keep|now exists obj].
-  - intros K ro Meta [Old _] name [x k] Class Need Not Read off Low.
-    apply (proj1 (proj1 (in_body c l u K ro (fun b => proj2 (proj2 (proj2 Frame)) b None)))) in Old.
-    destruct (here _ _ _ _ Write) as (p & q & A & B & Body). rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
-    assert (Member : In (name,P) (pm_temps (lo_place lo (lf_fn (lc_frame l))))) by
-      (unfold lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-    destruct (body_homes _ _ _ _ _ Body name P (HSlot off) Member (or_intror (conj eq_refl (eq_sym Low)))) as (_ & _ & Al & _).
-    specialize (Old name (mkPtr x k) Class Need Not Read off Low).
-    rewrite <- BP,(proj1 Before) in Old.
-    rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
-    assert (Ne : off <> e).
-    { intros ->. apply (Cell k). rewrite <- Low. exact (LocatedLive.lower_read _ _ name x k Read). }
-    pose proof (spill_other s t e z off Ne Al (slot_align _ _ _ _ Good)) as Same.
-    unfold contents,at_slot in Same. cbn [set_bytes bytes] in Same. rewrite Stored. unfold at_slot. rewrite Same,Bytes.
-    eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+    unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept. now rewrite Stored,Kept,Bytes.
 Qed.
 
 
@@ -1604,29 +1641,40 @@ Proof.
   - intro H. contradiction.
 Qed.
 
-(** The callee has returned, but its result is still in XMM0. The
-    caller releases any stack arguments, checks the exception flag
-    and saves the low lane before the next instruction starts. *)
-Lemma finish_lane_by c l pc u rc p n pop :
-  let lines := (release pop ++ rfast_result rc Plan.Registers (channels_of (Lane p n)))%list in
+(** The caller releases any stack arguments and checks the exception flag.
+    When two integers arrive together, the caller must save RDX before
+    RCX, even though the IR binds both results in one step. *)
+Lemma finish_pending_by c l pc u rc d pop :
+  SelectRuntime.origin_links w rt ->
+  let lines := (release pop ++ rfast_result rc Plan.Registers (channels_of d))%list in
   let last := pc + List.length lines in
   inv_by mode c l pc u -> frame_ready l -> (0 <= pop <= stack_slack - 16)%Z ->
-  channel_window (lc_frame l) (lc_callers l) rc (channels_of (Lane p n)) pop pc ->
-  local_objects (lf_fn (lc_frame l)) = [] ->
-  (forall h, let t := released pop h u in get_reg S64 RAX t = 0%Z /\
-    forall g, exists v, moves a c lo l (extracted p g t) (rstore_key rc "rax" (KTmp n)) v /\
-      backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v) ->
+  channel_window (lc_frame l) (lc_callers l) rc (channels_of d) pop pc ->
+  local_objects (lf_fn (lc_frame l)) = [] -> pending_moves c l u rc pop d ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
-  intros lines last [Ready External Origin Path Replay Map _ Roots Program] Frame Room (Here & Interior & Exit) Objects Pending.
+  intros Origins lines last Inv Frame Room Window Objects Pending.
+  destruct (match d with General _ => true | _ => false end) eqn:Plain.
+  { destruct d as [[n|n]| | ]; try discriminate; [|contradiction].
+    destruct Pending as [Reg|Spill].
+    - exact (finish_register_by _ _ _ _ _ _ _ Inv Frame Room Window Objects Reg).
+    - exact (finish_spilled_by _ _ _ _ _ _ _ Origins Inv Frame Room Window Objects Spill). }
+  destruct Inv as [Ready External Origin Path Replay Map _ Roots Program].
+  destruct Window as (Here & Interior & Exit).
   assert (Run : fragment result a c ge lo (fun dst next v =>
     dst = None /\ next = l /\ backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v) lines pc l u).
-  { apply release_step; [exact Room|]. intro h. destruct (Pending h) as [Clear Save].
-    exact (resume_lane a c ge lo _ _ rc n p l _ Clear Save). }
+  { apply release_step; [exact Room|]. intro h. destruct d as [|p n|x y]; [discriminate| |];
+      destruct (Pending h) as [Clear Save].
+    - exact (resume_lane a c ge lo _ _ rc n p l _ Clear Save).
+    - cbn [channels_of rfast_result rreg_slot_stores_acc]. apply result_test; [now apply clear_bit|]. intro g.
+      destruct (Save g) as (mid & v & (op & suf & args & First & Safe & Step) & _ & Second & Done).
+      pose proof Second as (op' & suf' & args' & Last & _). rewrite First,Last. rewrite Last in Second.
+      split; [exact Safe|]. intro k. rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
+      eapply complete_move; [exact Second|apply rt_refl|now repeat split]. }
   replace false with (match lines with [] => cuts outputs md pc | _ => false end) by
-    (unfold lines,release; destruct (pop >? 0)%Z; reflexivity).
+    (unfold lines,release; destruct (pop >? 0)%Z,d as [[[n|]|n]| | ]; reflexivity).
   refine (placed_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
-    _ last l _ lines pc l u (result_stays mode rc pop (Lane p n)) (rt_refl _ _ _) Here eq_refl Interior Run).
+    _ last l _ lines pc l u (result_stays mode rc pop d) (rt_refl _ _ _) Here eq_refl Interior Run).
   intros dst next v j _ (-> & -> & Back & State & Kept) Dst. change (j = last) in Dst. subst j.
   apply finish_channel_by; [exact Exit|]. intros j Start. constructor; try assumption.
   - apply running; auto.
@@ -1698,7 +1746,7 @@ Definition finish_channel := finish_channel_by (FileRun a hs).
 Definition finish_pointer := finish_pointer_by (FileRun a hs).
 Definition finish_register := finish_register_by (FileRun a hs).
 Definition finish_spilled := finish_spilled_by (FileRun a hs).
-Definition finish_lane := finish_lane_by (FileRun a hs).
+Definition finish_pending := finish_pending_by (FileRun a hs).
 Definition run_family := run_family_by (FileRun a hs).
 Definition linked_family := linked_family_by (FileRun a hs).
 Definition run_position x c s l pc u lines successor :=

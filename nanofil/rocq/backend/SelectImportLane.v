@@ -13,14 +13,18 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Definition lane_class p := match p with SingleLane => Single | DoubleLane => Double end.
-Inductive output := General (d : SelectResult.destination) | Lane (p : precision) (d : name).
+Inductive output := General (d : SelectResult.destination) | Lane (p : precision) (d : name) | Longs (x y : name).
 Definition channels_of dest := match dest with
+  | Longs x y => ChSlots [KTmp x; KTmp y]
   | General d => result_slots d | Lane p d => ChFloat (lane_class p) d end.
 Definition binding_of rc dest := match dest with
+  | Longs x y => CTuple [(x,L);(y,L)]
   | General d => result_binding rc d | Lane p d => CResult d (lane_class p) end.
 Definition type_of rc dest := match dest with
+  | Longs _ _ => RTuple [L;L]
   | General d => result_type rc d | Lane p _ => RClass (lane_class p) end.
 Definition home_of pm rc dest := match dest with
+  | Longs _ _ => False
   | General d => call_home pm rc d
   | Lane p d => In (d,lane_class p) (pm_temps pm) /\ temp_is_w rc d = false /\
       match nm_find d (rc_reg rc) with
