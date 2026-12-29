@@ -1228,6 +1228,7 @@ SelectSplitLet.v
 SelectUnsigned.v
 SelectSubtract.v
 SelectLimit.v
+SelectRestore.v
 SelectOffset.v
 SelectSpanBounds.v
 SelectSpanEnd.v
