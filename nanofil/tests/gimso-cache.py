@@ -1,7 +1,7 @@
 """Share work in the single-threaded coverage extraction only.
 
-Each imported thunk checks every line of two spans against the same set of
-cuts. The extracted list searches rebuild the entire module even for a miss.
+Each imported thunk checks two spans against the same set of starts and
+return addresses. The extracted searches recompute them for every span.
 Keep the family predicates unchanged and index their immutable inputs. Fail
 the build if the definitions behind an index change.
 """
@@ -149,10 +149,17 @@ let positions select = twice (fun outputs md ->
 let entry_at = positions (fun outputs _ x -> match x.action0 with
   | Entry | PrivateEntry -> [start outputs x]
   | _ -> [])""")
-replace("""let cuts outputs md pc =
-  existsb (fun x ->
-    existsb ((=) pc) ((start outputs x) :: (resumes outputs md x))) (items md)""", """
+# SelectOutsideForm.clear_span_eq lets us query the index once per line
+# instead of scanning every start and return address for each short span.
+replace("""let clear_span os md pc size1 =
+  let stop = add pc size1 in
+  forallb (fun x ->
+    forallb (fun j -> (||) (Nat.ltb j pc) ((<=) stop j))
+      ((start os x) :: (resumes os md x)))
+    (items md)""", """
 let cuts = positions (fun outputs md x -> start outputs x :: resumes outputs md x)
+let clear_span os md pc size1 =
+  forallb (fun j -> negb (cuts os md j)) (seq pc size1)
 let lines_by_pc = coverage_once (fun os -> Array.of_list (output_lines os))
 let slice os pc size =
   let a = lines_by_pc os in

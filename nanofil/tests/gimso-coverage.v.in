@@ -1,13 +1,13 @@
 From Nanofil Require Import Syntax.
 From Backend Require Import LocatedAllocation Amd64AuditDecode Amd64File Amd64AuditContracts.
-From Backend Require SelectDriver SelectFamilies SelectRuntime.
+From Backend Require SelectDriver SelectFamilies SelectRuntime SelectScope.
 
 (* Test a function at its original module index, with its original symbols.
    Dropping its neighbours can change how the compiler lowers a call. *)
 Definition family_sites md sy i it :=
   option_map (List.map (fun x => (x, SelectFamilies.family md x)))
     (SelectDriver.items_of sy i it).
-Definition family_module := SelectDriver.all_in_family SelectFamilies.family.
+Definition family_scope := SelectScope.all_on SelectFamilies.family.
 
 (* A named runtime contract can supply a return or a terminal step.
    The gate has no concrete runtime to choose between them. *)
@@ -41,7 +41,8 @@ Proof.
 Defined.
 
 Set Extraction Output Directory "extraction".
-Extraction "nanofil_backend.ml" decode_module plain_function plain_block plain_inst family_sites family_module
+Extraction "nanofil_backend.ml" decode_module plain_function plain_block plain_inst family_sites family_scope
+  SelectScope.stays SelectScope.closed_calls
   plain_value variadic_func retains Fuse.fused_blocks auxiliary_reads
   module_code_allocated file_decode known_helpers modeled fixed_name Amd64Survives.allocated_blocks
   Amd64StaticUsesLines.allocated_context Regs.reinst_lines.

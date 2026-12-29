@@ -460,7 +460,7 @@ let measure index dir =
       if not rule then complete := false;
       op, rule in
     let all_plain = ref true and eligible = ref 0 in
-    let functions = ref 0 and members = ref 0 and retained = ref true in
+    let functions = ref 0 and entries = Hashtbl.create 128 and retained = ref true in
     let local = ref [] in
     List.iteri (fun i it -> match it with
       | IFunc f ->
@@ -469,7 +469,9 @@ let measure index dir =
           let misses = match family_sites md sy i it with
            | None -> inc "no driver plan"; None
            | Some sites ->
-               if List.for_all snd sites then (incr members; inc "own items in family");
+               if List.for_all snd sites then (
+                 Hashtbl.add entries f.fn_name f;
+                 inc "own items in family");
                let entry, _ = List.hd sites in
                let blocks = Array.of_list (allocated_blocks entry.lowered) in
                let rejected = ref Kinds.empty in
@@ -592,9 +594,23 @@ let measure index dir =
     let can_select = !all_plain && !retained && List.for_all (fun (_,ks) -> Option.is_some ks) !local in
     if can_select then module_blocks := (List.fold_left (fun acc (_,ks) -> Kinds.union acc (Option.get ks))
       Kinds.empty !local, !functions) :: !module_blocks;
-    (* A failed site rules out the module. Run the extracted whole-file
-       check only on candidates so it need not replan all of SQLite. *)
-    if !all_plain && !retained && !members = !functions && family_module md then (
+    (* Start with every passing function. Removing a caller whose target
+       is missing preserves every closed subset, including recursive groups.
+       The extracted checks then validate the largest remaining witness. *)
+    if !all_plain && !retained then (
+      let selected f = Hashtbl.mem entries f.fn_name in
+      let rec prune () =
+        let rejected = Hashtbl.fold (fun name f acc ->
+          if List.for_all (fun b -> List.for_all (stays md selected) b.b_insts) f.fn_blocks
+          then acc else name :: acc) entries [] in
+        List.iter (Hashtbl.remove entries) rejected;
+        if rejected <> [] then prune () in
+      prune ();
+      assert (closed_calls md selected && family_scope md selected);
+      Hashtbl.iter (fun _ f ->
+        inc "covered entries";
+        if f.fn_linkage = TAtom "export" then inc "covered exports") entries);
+    if !all_plain && !retained && Hashtbl.length entries = !functions then (
       let record prefix =
         inc (prefix ^ " modules");
         let key = prefix ^ " functions" in
@@ -624,8 +640,10 @@ let () =
   print_endline "Complete functions include getters and generic entries, regardless of reachability.";
   Printf.printf "%-32s %10s %10s %10s %10s %10s %10s\n" "" "corpus" "hello" "zlib" "Lua" "SQLite" "total";
   List.iter row ["modules"; "functions"; "plain"; "plain modules"];
-  print_endline "Covered counts whole modules accepted by SelectDriver.covered SelectFamilies.family.";
-  print_endline "GIMSO also requires every emitted piece to step and no known outside calls.";
+  print_endline "Covered entries satisfy SelectFamilies.covered_at. Allocation and retained reads still cover the whole module.";
+  print_endline "Direct calls include their local targets. A raw call requires every local function. Runtime contracts remain assumptions.";
+  List.iter row ["covered entries"; "covered exports"];
+  print_endline "Covered modules pass at every entry. The GIMSO module rows additionally require every emitted piece to step and no known outside calls.";
   print_endline "Indirect targets are unknown. The no indirect rows exclude even generic adapters.";
   List.iter row ["covered modules"; "covered with functions"; "covered without functions"; "covered functions";
     "GIMSO modules"; "GIMSO functions"; "GIMSO no indirect modules"; "GIMSO no indirect functions"];
