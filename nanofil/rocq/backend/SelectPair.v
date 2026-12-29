@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   LocatedTyped LocatedNeed Gimso SelectRep SelectFile SelectCompare SelectJump SelectFragment
   SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
   SelectFused SelectALU SelectSpill SelectMemoryALU Amd64Compiled SelectLiveness SelectFlags SelectLet Amd64Memory.
-From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry SelectThree.
+From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry SelectThree SelectStaged.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -258,18 +258,23 @@ Proof.
     intros v [Same [Value _]]. exact (conj Same Value).
 Qed.
 
+Definition arithmetic_ok half t x y left right :=
+  check_rhs rc half t x y None right || SelectThree.three rc half t x y None left right ||
+  SelectStaged.staged rc half t x y None left right.
+
 Lemma arithmetic_prefix half t x y left right :
   locate rc x = Some left -> locate rc y = Some right -> (t = Calc Opposite -> y = Const 0) ->
   allowed rc c (lc_mem initial) u (width half) left -> allowed rc c (lc_mem initial) u (width half) right ->
-  (check_rhs rc half t x y None right || SelectThree.three rc half t x y None left right) = true ->
+  arithmetic_ok half t x y left right = true ->
   value_x ge (view pm st) (int_class half) x = Some (WInt (read_input (width half) left u)) ->
   value_x ge (view pm st) (int_class half) y = Some (WInt (read_input (width half) right u)) ->
   computes (int_class half) (operator t) (arguments t x y).
 Proof.
   intros X Y Unary Left Right Check A B. eexists. split.
-  2: { apply orb_true_iff in Check as [Direct|Three].
+  2: { unfold arithmetic_ok in Check. rewrite !orb_true_iff in Check. destruct Check as [[Direct|Three]|Staged].
        - exact (spill_trace a c lo initial rc half t x y None left right u X Y Unary Left Right Direct).
-       - exact (SelectThree.three_trace a c lo initial rc half t x y None left right u Left Right Three). }
+       - exact (SelectThree.three_trace a c lo initial rc half t x y None left right u Left Right Three).
+       - exact (SelectStaged.staged_trace a c lo initial rc half t x y None left right u X Y Left Right Staged). }
   unfold pm in *. destruct t as [|[]],half;
     cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,?B; reflexivity.
 Qed.
@@ -333,7 +338,7 @@ Qed.
     chose before we read the result from RAX. *)
 Definition binary_ok pm rc half t x y := source_ok pm rc half x && source_ok pm rc half y &&
   match locate rc x,locate rc y with
-  | Some p,Some q => check_rhs rc half t x y None q || SelectThree.three rc half t x y None p q
+  | Some p,Some q => arithmetic_ok rc half t x y p q
   | _,_ => false end.
 
 Definition operation_ok pm rc half o args := match args with
@@ -559,6 +564,16 @@ Definition interval_branch := [IFunc ir_fn{ "export" "inside"(W %"p") -> (RClass
   @"no": => ret #0
 } }].
 
-Example recognized : forall md, md = pointer_branch \/ md = mask_branch \/ md = shifted_branch \/ md = interval_branch ->
+(** The mask and the comparison each need a wide constant. The
+    processor can reuse RCX once RAX holds the masked value. *)
+Definition exponent_branch := [IFunc ir_fn{ "export" "exponent"(L %"p") -> (RClass W) {
+  @"start": %"x" : L = And %"p", #9218868437227405312;
+            %"test" : W = (Cmp Eq L) %"x", #9218868437227405312 => br %"test" ? "yes" : "no";
+  @"yes": => ret #1;
+  @"no": => ret #0
+} }].
+
+Example recognized : forall md, md = pointer_branch \/ md = mask_branch \/ md = shifted_branch \/
+  md = interval_branch \/ md = exponent_branch ->
   validated md /\ existsb (fam_pair (fun _ _ _ _ => true)) (items md) = true.
-Proof. intros md [->|[->|[->| ->]]]; vm_compute; easy. Qed.
+Proof. intros md [->|[->|[->|[->| ->]]]]; vm_compute; easy. Qed.

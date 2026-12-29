@@ -64,26 +64,18 @@ Proof.
     fold z in Done. now rewrite (result_range _ _ _ _ X Y) in Done.
 Qed.
 
-Theorem run_staged w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
-  validated md -> plain_module md -> no_dropped_reads md ->
-  force_pieces (module_code_allocated md) = Some outputs ->
-  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md outputs a ge hs fam_staged.
+(** The processor may load the right operand first or last. We show
+    that the arithmetic instruction sees both original values before
+    a later comparison can reuse RCX. *)
+Lemma staged_trace {rt code} (a : addresses rt code) c lo l rc half t x y dst p q u :
+  locate rc x = Some p -> locate rc y = Some q ->
+  allowed rc c (lc_mem l) u (width half) p -> allowed rc c (lc_mem l) u (width half) q ->
+  staged rc half t x y dst p q = true ->
+  trace a c lo l (core rc half t x y dst) u (delivered u (target_reg dst)
+    (result_of t (width half) (read_input (width half) p u) (read_input (width half) q u))).
 Proof.
-  apply (run_arithmetic w md outputs a ge hs staged).
-  - intros rc half t x y dst p q Check.
-    destruct (staged_cases _ _ _ _ _ _ _ _ Check) as [(_ & Swap & ->)|(_ & early & _ & ->)].
-    + exact (spill_form _ _ _ _ _ _ _ _ Swap).
-    + unfold via_count. split; [intro E; apply app_eq_nil in E; discriminate (proj2 E)|].
-      apply Forall_app. split; [|destruct t as [|[]]; repeat constructor].
-      destruct early; apply Forall_app; split; try apply stage_form.
-      all: unfold rload_into,load_const_reg,with_slot; destruct x; repeat match goal with
-        | |- context [if ?b then _ else _] => destruct b
-        | |- context [match nm_find ?n ?m with _ => _ end] => destruct (nm_find n m)
-        | |- context [match slot ?cx ?key with _ => _ end] => destruct (slot cx key)
-        end; repeat constructor.
-  - intros c lo l rc half t x y dst p q u X Y _ Left Right Check.
-    destruct (staged_cases _ _ _ _ _ _ _ _ Check) as [(Comm & Swap & ->)|(Binary & early & When & ->)].
+  intros X Y Left Right Check.
+  destruct (staged_cases _ _ _ _ _ _ _ _ Check) as [(Comm & Swap & ->)|(Binary & early & When & ->)].
     + assert (Eq : forall z i j, result_of t z i j = result_of t z j i).
       { intros. destruct t as [|[]]; try discriminate; cbn [result_of answer];
           [now rewrite Z.add_comm|apply Z.land_comm|apply Z.lor_comm|apply Z.lxor_comm|now rewrite Z.mul_comm]. }
@@ -109,6 +101,27 @@ Proof.
         apply count_finish; try apply input_range; [exact Binary| |now rewrite get_set_reg_other by assumption|].
         -- split; [exact B|]. split; [exact M|]. intros r Obs Diff. rewrite Scratch by assumption. now apply O.
         -- now rewrite get_set_reg_same,input_range by (destruct half; cbn; lia).
+Qed.
+
+Theorem run_staged w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  run_family w md outputs a ge hs fam_staged.
+Proof.
+  apply (run_arithmetic w md outputs a ge hs staged).
+  - intros rc half t x y dst p q Check.
+    destruct (staged_cases _ _ _ _ _ _ _ _ Check) as [(_ & Swap & ->)|(_ & early & _ & ->)].
+    + exact (spill_form _ _ _ _ _ _ _ _ Swap).
+    + unfold via_count. split; [intro E; apply app_eq_nil in E; discriminate (proj2 E)|].
+      apply Forall_app. split; [|destruct t as [|[]]; repeat constructor].
+      destruct early; apply Forall_app; split; try apply stage_form.
+      all: unfold rload_into,load_const_reg,with_slot; destruct x; repeat match goal with
+        | |- context [if ?b then _ else _] => destruct b
+        | |- context [match nm_find ?n ?m with _ => _ end] => destruct (nm_find n m)
+        | |- context [match slot ?cx ?key with _ => _ end] => destruct (slot cx key)
+        end; repeat constructor.
+  - intros c lo l rc half t x y dst p q u X Y _. exact (staged_trace a c lo l rc half t x y dst p q u X Y).
 Qed.
 
 Module StagedExample.
