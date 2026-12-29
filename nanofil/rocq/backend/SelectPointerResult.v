@@ -64,6 +64,6 @@ Proof.
     + rewrite Cell,wrap_small by apply get_reg_range. exact Bits.
   - cbn [bytes set_bytes set_reg]. now rewrite Bytes.
   - cbn [bytes set_bytes set_reg]. unfold local_bytes. cbn [bytes set_bytes set_reg]. rewrite Bytes.
-    exact (private_slot _ _ _ _ lw Good).
+    exact (private_slot _ _ _ _ lw Good (body_frame _ _ _ _ _ Body)).
   - intros e Ne. rewrite Root,Address by congruence. apply (proj2 (proj2 Ghost)).
 Qed.
