@@ -10,7 +10,7 @@ From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
   Amd64AuditInterface Amd64Aux Amd64Published Amd64File Amd64Procedure Amd64AllocatedHome Located LocatedAllocation
-  LocatedNeed Gimso SelectHeap SelectRep SelectFootprint SelectRuntime SelectDriver.
+  LocatedNeed Gimso SelectHeap SelectRep SelectStack SelectFootprint SelectRuntime SelectDriver.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -86,6 +86,75 @@ Definition waiting w md K m ro v (caller : lframe * Semantics.pending) link :=
   let f := lf_fn (fst caller) in let sy := Abi.module_symbols md in
   forall pl rc, Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
     demands w md K m ro v (fst caller) (link + cx_base (rc_cx rc)) (Single.result_names (pd_res (snd caller))).
+
+(** The collector follows a link for each suspended caller. The
+    active function may have added its own link, so we skip that
+    link before matching the callers to their stack slots. *)
+Definition suspended_demands w md c l v K ro :=
+  let s := call_machine c in let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in
+  exists ls, Forall2 (waiting w md K (lc_mem l) ro v) (lc_callers l) ls /\
+    (lc_callers l <> [] -> forall pl rc, Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+      linked_prefix v (top_link s s)
+        (if rc_framed rc then word_at v (top_link s v) else top_link s v) ls).
+
+Lemma prefix_unique v tail head xs ys : linked_prefix v tail head xs -> linked_prefix v tail head ys ->
+  length xs = length ys -> xs = ys.
+Proof.
+  revert head ys. induction xs as [|x xs IH]; intros head [|y ys] A B E; try discriminate; [reflexivity|].
+  destruct A as (-> & _ & A). destruct B as (Eq & _ & B). subst y. f_equal. eapply IH; eauto.
+Qed.
+
+Lemma waiting_intro w md c l v K ro entry ls :
+  chain md (call_machine c) (lc_callers l) entry v ls -> SelectRep.active md entry l v ->
+  Forall2 (waiting w md K (lc_mem l) ro v) (lc_callers l) ls -> suspended_demands w md c l v K ro.
+Proof.
+  intros Chain (pl & rc & P & C & Body) All. exists ls. split; [exact All|].
+  intros _ plan ctx Plan Ctx. rewrite P in Plan. injection Plan as <-. rewrite C in Ctx. injection Ctx as <-.
+  pose proof (suspended_prefix _ _ _ _ _ _ _ Chain (body_frame _ _ _ _ _ Body)) as Seen.
+  unfold top_link in *. now rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Seen.
+Qed.
+
+Lemma waiting_at w md c l v K ro entry ls {A : (lframe * Semantics.pending) -> Z -> Prop} :
+  chain md (call_machine c) (lc_callers l) entry v ls -> SelectRep.active md entry l v -> Forall2 A (lc_callers l) ls ->
+  suspended_demands w md c l v K ro -> Forall2 (waiting w md K (lc_mem l) ro v) (lc_callers l) ls.
+Proof.
+  intros Chain (pl & rc & P & C & Body) Count (nodes & All & Read).
+  destruct (lc_callers l) as [|x xs] eqn:CS; [inversion Count; constructor|].
+  specialize (Read ltac:(discriminate) pl rc P C).
+  pose proof (suspended_prefix _ _ _ _ _ _ _ Chain (body_frame _ _ _ _ _ Body)) as Seen.
+  unfold top_link in *. rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Seen.
+  rewrite (prefix_unique _ _ _ _ _ Seen Read (eq_trans (eq_sym (Forall2_length Count)) (Forall2_length All))). exact All.
+Qed.
+
+(** A callee can write below its return address. The caller's
+    [[lower]] slots lie above that address, so each caller can still
+    read the same word when the callee gives control back. *)
+Lemma waiting_change w md outer cs entry v ls K m ro t m' :
+  chain md outer cs entry v ls -> Forall2 (waiting w md K m ro v) cs ls ->
+  m_regions m' = m_regions m -> metadata_kept w v t ->
+  (forall p, stack entry + 8 <= p < stack outer + 8 -> bytes t p = bytes v p) ->
+  Forall2 (waiting w md K m' ro t) cs ls.
+Proof.
+  intro Chain. induction Chain as [v|lf pd cs parent before u addr v ls pl rc sy f
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [constructor|].
+  intros All Regions Meta Same. rewrite pushed_stack in Same by lia.
+  assert (Size : forall cs s ls, chain md outer cs s v ls -> (length ls <= length cs)%nat).
+  { intros cs' s links C. clear -C. induction C; [reflexivity|]. destruct (rc_framed rc); simpl; lia. }
+  destruct (rc_framed rc) eqn:Framed.
+  2: { pose proof (Size _ _ _ Chain). pose proof (Forall2_length All). simpl in *. lia. }
+  inversion All as [|? ? ? ? Head Rest]; subst. constructor.
+  - intros plan ctx P C n p Class Need Skip Read d Low.
+    cbn [fst] in P,C. unfold sy,f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
+    pose proof (Head _ _ Plan Ctx n p Class Need Skip Read d Low) as Root.
+    change (pm_lower (function_placement (Abi.module_symbols md) (lf_fn lf)) n = HSlot d) in Low.
+    unfold function_placement in Low. rewrite Plan,Ctx in Low.
+    destruct (home_slot _ _ _ n P d (or_intror (conj eq_refl (eq_sym Low)))) as [key Slot].
+    specialize (Bounds (at_slot parent d) (or_introl (ex_intro _ key (ex_intro _ d (conj Slot eq_refl))))).
+    pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)).
+    unfold word_at in *. rewrite (read_at_agree S64 (bytes t) (bytes v)); [eapply home_change; eauto|].
+    intros i I. cbn in I. apply Same. unfold frame_link,at_slot in *. lia.
+  - apply IH; try assumption. intros. apply Same. lia.
+Qed.
 
 (** A helper can overwrite a frame slot before the next program point.
     We therefore separate the heap it preserves from the evidence for
