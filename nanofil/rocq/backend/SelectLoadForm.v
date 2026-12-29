@@ -8,7 +8,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawLoad Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
-  SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives.
+  SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectRenew.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -49,14 +49,14 @@ Definition load_item x e := match e with
       load_ok x p ptr (Some delta) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | _ => false end.
 
-Definition access_family (test : plan_item -> einst -> bool) x := match action x with
+Definition access_family allow (test : plan_item -> einst -> bool) x := match action x with
   | Instruction ord eb off e => test x e &&
     match nth_error (fn_blocks (fn x)) ord with
-    | Some b => original_at b eb off e && forallb no_local (emitted x)
+    | Some b => original_at allow b eb off e && forallb no_local (emitted x)
     | None => false end
   | _ => false end.
 
-Definition fam_load := access_family load_item.
+Definition fam_load := access_family false load_item.
 
 Definition prefix p ptr delta := match delta with
   | None => [] | Some z => [access_flight p ptr z] end.
@@ -82,9 +82,9 @@ Proof.
   end.
 Qed.
 
-Lemma access_site test os md x : access_family test x = true -> exists ord eb off e,
+Lemma access_site allow test os md x : access_family allow test x = true -> exists ord eb off e,
   action x = Instruction ord eb off e /\ test x e = true /\ resumes os md x = [] /\
-  forall b, nth_error (fn_blocks (fn x)) ord = Some b -> original_at b eb off e = true.
+  forall b, nth_error (fn_blocks (fn x)) ord = Some b -> original_at allow b eb off e = true.
 Proof.
   unfold access_family. destruct (action x); try discriminate. rewrite andb_true_iff. intros [Test Block].
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Block as [All No].
@@ -96,18 +96,20 @@ Qed.
 
 (** Location annotations can precede each instruction and can also
     follow the raw access before the next group begins. *)
-Lemma access_interval xs p ptr delta q n r al raw :
+Lemma access_interval allow xs p ptr delta q n r al raw :
   let check := Let q A (Check 0 n r al) [Tmp ptr] in
-  forallb original_check xs = true -> prepared_insts xs = prefix p ptr delta ++ [check;raw] ->
-  exists lead gap locs trail, xs = lead ++ prefix_code p ptr delta gap (check :: locs ++ raw :: trail) /\
-    prepared_insts lead = [] /\ prepared_insts gap = [] /\ prepared_insts locs = [] /\ prepared_insts trail = [].
+  forallb (source_check allow) xs = true -> prepared_insts xs = prefix p ptr delta ++ [check;raw] ->
+  (match raw with Let _ A (Check _ _ _ _) _ => False | _ => True end) ->
+  exists prior lead gap locs trail, xs = lead ++ prefix_code p ptr delta gap (renewed q ptr n r al prior :: locs ++ raw :: trail) /\
+    prepared_insts lead = [] /\ prepared_insts gap = [] /\ prepared_insts locs = [] /\ prepared_insts trail = [] /\
+    (List.length prior <= 2)%nat /\ (prior <> [] -> allow = true).
 Proof.
-  intros check All Src. destruct delta as [z|]; cbn [prefix app] in Src.
-  - destruct (original_head _ _ _ All Src) as (lead & ys & -> & L & A1 & S1).
-    destruct (original_head _ _ _ A1 S1) as (gap & zs & -> & G & A2 & S2).
-    destruct (original_head _ _ _ A2 S2) as (locs & trail & -> & H & _ & T).
-    exists lead,gap,locs,trail. auto.
-  - destruct (original_head _ _ _ All Src) as (lead & ys & -> & L & A1 & S1).
-    destruct (original_head _ _ _ A1 S1) as (locs & trail & -> & H & _ & T).
-    exists lead,[],locs,trail. auto.
+  intros check All Src Raw. destruct delta as [z|]; cbn [prefix app] in Src.
+  - destruct (original_head _ _ _ _ All Src I) as (lead & ys & -> & L & A1 & S1).
+    destruct (renewal_head _ _ _ _ _ _ _ _ A1 S1) as (prior & gap & zs & -> & G & A2 & S2 & Count & Used).
+    destruct (original_head _ _ _ _ A2 S2 Raw) as (locs & trail & -> & H & _ & T).
+    exists prior,lead,gap,locs,trail. repeat split; assumption.
+  - destruct (renewal_head _ _ _ _ _ _ _ _ All Src) as (prior & lead & ys & -> & L & A1 & S1 & Count & Used).
+    destruct (original_head _ _ _ _ A1 S1 Raw) as (locs & trail & -> & H & _ & T).
+    exists prior,lead,[],locs,trail. repeat split; assumption.
 Qed.

@@ -27,7 +27,7 @@ Theorem pointer_load_run : SelectRuntime.honest w rt -> validated md -> force_pi
   run_family w md os a ge hs fam_pointer_load.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
-  destruct (access_site pointer_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
+  destruct (access_site false pointer_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct (pointer_shape x e Test) as (p & ptr & delta & d & idx & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
@@ -46,9 +46,12 @@ Proof.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
-    destruct (original_interval _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
+    destruct (original_interval false _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & Src).
-    destruct (access_interval _ _ _ _ _ _ _ _ _ All Src) as (lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail).
+    destruct (access_interval false _ _ _ _ _ _ _ _ _ All Src I)
+      as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & _ & Used).
+    assert (prior = []) by (destruct prior; [reflexivity|specialize (Used ltac:(discriminate)); discriminate]).
+    subst prior. cbn [SelectRenew.renewed map app] in Code.
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
     assert (Q : In (q,A) (function_temps (fn x))).

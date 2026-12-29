@@ -6,7 +6,8 @@
 From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Fuse Amd64Word Located LocatedAllocation
-  SelectFragment SelectCompare SelectWindows SelectAccessSource SelectAccessStep SelectAccessSetup SelectLiveness.
+  SelectFragment SelectCompare SelectWindows SelectAccessSource SelectAccessStep SelectAccessSetup SelectLiveness
+  SelectDriver SelectRenew SelectFootprint LocatedEvidence.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -34,12 +35,28 @@ Proof.
   - split; intro i; [now rewrite T|now rewrite U].
 Qed.
 
+(** A folded addition changes the pointer before the check runs.
+    We ask about earlier checks only once we reach that new address. *)
+Definition reuse_at w md ge c l (prior : list name) :=
+  (length prior <= 2)%nat /\ (prior <> [] ->
+    reuse_evidence w md ge /\ SelectRuntime.ready w md c /\ reached md ge c l).
+
+Lemma checked_use pm p d delta gap q n r al prior rest b j : folded pm p d delta ->
+  In p (next_uses (Exec b (prefix_code p d delta gap (renewed q d n r al prior :: rest)) j)).
+Proof.
+  destruct delta; [now left|]. cbn [folded]. intros ->.
+  cbn [prefix_code next_uses renewed Validate.inst_uses]. unfold Validate.value_temps.
+  rewrite flat_map_app. apply in_or_app. right. now left.
+Qed.
+
 (** Failure ends at the check itself. Success reaches the raw
     access with a proof of the address that the processor checked. *)
-Theorem access_path ge lo f st locals cs b gap locs rest j m fuel p d delta amount q x cap n r al result :
+Theorem access_path ge md f st locals cs b gap locs rest j m fuel p d delta amount q x cap n r al prior w c K ro arrays v lw :
+  let lo := layout_of md in
   let pm := lo_place lo f in let addr := raw_address x amount in
-  let check := Let q A (Check 0 n r al) [Tmp d] in
+  let check := renewed q d n r al prior in
   let l := cursor f st locals cs b (prefix_code p d delta gap (check :: locs ++ rest)) j m fuel in
+  reuse_at w md ge c l prior -> heap_on K m ro arrays v -> lower_on K m ro v lw cap -> forall result,
   offset_value ge (view pm st) delta amount -> prepared_insts gap = [] -> prepared_insts locs = [] -> folded pm p d delta ->
   lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
   raw_address x 0 = x -> 0 < n -> In (q,A) (pm_temps pm) ->
@@ -52,7 +69,7 @@ Theorem access_path ge lo f st locals cs b gap locs rest j m fuel p d delta amou
   | RUnchecked _ => True
   end.
 Proof.
-  intros pm addr check l Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Inventory Answer.
+  intros lo pm addr check l [Count Earlier] Heap Root result Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Inventory Answer.
   assert (Prefix : exists mid, local_path ge lo [] l (cursor f mid locals cs b (check :: locs ++ rest) j m fuel) /\
     only_ghosts st mid /\ lookup d (view pm mid) = Some (WPtr (mkPtr addr cap))).
   { destruct delta as [z|].
@@ -67,8 +84,20 @@ Proof.
   destruct Prefix as (mid & Reach & Keep & Read).
   assert (Fits : raw_address addr 0 = addr).
   { unfold addr,raw_address. rewrite Z.add_0_r. apply Z.mod_mod. discriminate. }
-  pose proof (check_binding ge lo f mid locals cs b (locs ++ rest) j m fuel d q addr cap n r al result
-    Read Fits Size Member Unique Ghost Answer) as Test.
+  set (at_check := cursor f mid locals cs b (check :: locs ++ rest) j m fuel).
+  set (fr := frame_of lo (lc_frame at_check)).
+  assert (Evaluation := renewal_instruction ge fr m q d n r al prior addr cap result K ro arrays v lw
+    Heap Root Size Read Fits Answer Count).
+  assert (Agreement : inst_step ge fr m check = Some (bind_res q (Ops.checked_res result (WPtr (mkPtr addr cap))) (view pm mid) locals m)).
+  { apply Evaluation. intro Used. destruct (Earlier Used) as (Evidence & Ready & ticks & init & first & Neg & Start & Run).
+    assert (Here : reached md ge c at_check).
+    { exists ticks,init,first. split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Run|exact (local_run _ _ _ _ _ Reach)]. }
+    unfold check,renewed in *. destruct prior as [|a [|h [|k tail]]]; [contradiction| | |cbn in Count; lia].
+    - exact (Evidence c at_check b (locs ++ rest) j q (Renew 0 n r al) [a] d (mkPtr addr cap) Ready Here eq_refl eq_refl I Read).
+    - exact (Evidence c at_check b (locs ++ rest) j q (RenewHull 0 n r al) [a;h] d (mkPtr addr cap) Ready Here eq_refl eq_refl I Read). }
+  unfold check,renewed in Agreement. cbn zeta in Agreement.
+  pose proof (check_binding ge lo f mid locals cs b (locs ++ rest) j m fuel q _ _ addr cap result
+    Member Unique Ghost Agreement ltac:(destruct prior as [|a [|h tail]]; exact I)) as Test.
   destruct result as [[]|why|why]; [|eexists; split; [exact (local_run _ _ _ _ _ Reach)|now split]|exact I].
   destruct Test as (last & Step & More & Value). exists last. split.
   - eapply rt_trans; [exact Reach|]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals cs b locs rest j m fuel Skip)].

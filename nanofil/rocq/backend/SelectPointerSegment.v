@@ -63,8 +63,8 @@ Proof.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
-  pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
-    8 Read 8) as Path.
+  pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
+    8 Read 8 [] w c K ro arrays u base ltac:(split; [cbn; lia|contradiction]) (retained_heap _ _ _ _ _ _ _ _ H) Root) as Path.
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap 8 Read 8 pc tail
     Built Labels X Frame Kind Ready Stack H Root Link Src Index Slot Access Start _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.

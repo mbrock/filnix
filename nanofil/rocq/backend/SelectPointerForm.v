@@ -41,7 +41,7 @@ Definition pointer_item x e := match e with
       name_eqb p base && name_eqb ptr use && pointer_ok x p ptr (Some (Const delta)) d
   | _ => false end.
 
-Definition fam_pointer_load := access_family pointer_item.
+Definition fam_pointer_load := access_family false pointer_item.
 
 (** The label names depend on the index of the load, even when the
     compiler folds an earlier address calculation into the check. *)

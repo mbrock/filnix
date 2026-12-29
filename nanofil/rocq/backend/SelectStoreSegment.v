@@ -13,17 +13,17 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectReturn
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectStoreLine
   SelectStoreResult SelectLet SelectCompare SelectFootprint SelectInv SelectAccessStep
-  Amd64NativeHeap SelectStoreRetained.
+  Amd64NativeHeap SelectStoreRetained SelectRenew.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c
     st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap n al pc
-    ptr q d width k z s links K ro arrays :
+    ptr q d width k z s links K ro arrays prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
   let raw := RawStore width 0 d (Tmp q) in
-  let check := Let q A (Check 0 n Write al) [Tmp ptr] in
+  let check := renewed q ptr n Write al prior in
   let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
@@ -40,7 +40,7 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c s m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u lw cap -> linked_lower rt ro lw cap ->
-  FileCall.ready md c -> retained_on w md c l u K ro arrays ->
+  FileCall.ready md c -> reuse_at w md ge c l prior -> retained_on w md c l u K ro arrays ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
@@ -52,15 +52,15 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat t) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first l run tail lines lw Built Labels X Frame Kind Width Class Operand
-    Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Rooted Link Ready H
+    Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Rooted Link Ready Earlier H
     Chain Body Area Typed Here Inside Exit.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
-  pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
-    n Write al) as Path.
+  pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
+    n Write al prior w c K ro arrays u lw Earlier (retained_heap _ _ _ _ _ _ _ _ H) Rooted) as Path.
   assert (Nonempty : tail <> []).
   { unfold tail. destruct d as [d|num|]; [| |contradiction].
     - destruct Operand as (r & Reg & _). destruct (store_decode rc d width z r Width Reg) as (line & -> & _). discriminate.
@@ -73,7 +73,7 @@ Proof.
   - intros i t Pass Placed End Bytes Map Addr _ Keep.
     destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
-    { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
+    { unfold l,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
     unfold v in Value. rewrite <- Addr in Value,Pass.
     pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
     pose proof (written_live K m ro arrays u lw cap (get_reg S64 RAX t) z Heap Rooted) as Range.

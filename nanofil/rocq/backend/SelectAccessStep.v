@@ -24,12 +24,14 @@ Qed.
 
 (** If the check fails, there is no result to use. Otherwise we keep
     the pointer together with the permission that justified the access. *)
-Lemma check_binding ge lo f st locals cs b rest j m fuel p q x cap n r al result :
+Lemma check_binding ge lo f st locals cs b rest j m fuel q op args x cap result :
   let pm := lo_place lo f in
-  let l := cursor f st locals cs b (Let q A (Check 0 n r al) [Tmp p] :: rest) j m fuel in
-  lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> raw_address x 0 = x -> 0 < n ->
+  let l := cursor f st locals cs b (Let q A op args :: rest) j m fuel in
   In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
-  pm_home pm q = HGhost q false -> access_res m x cap n r al = Some result ->
+  pm_home pm q = HGhost q false ->
+  inst_step ge (frame_of lo (lc_frame l)) m (Let q A op args) =
+    Some (bind_res q (checked_res result (WPtr (mkPtr x cap))) (view pm st) locals m) ->
+  (match op with CheckAhead _ _ _ _ _ => False | _ => True end) ->
   match result with
   | RVal _ => exists last, lstep ge lo l (cursor f last locals cs b rest j m fuel) /\
       only_ghosts st last /\ lookup q (view pm last) = Some (WPtr (mkPtr x cap))
@@ -37,10 +39,14 @@ Lemma check_binding ge lo f st locals cs b rest j m fuel p q x cap n r al result
   | RUnchecked why => lfinal ge lo l (Unchecked why)
   end.
 Proof.
-  intros pm l Input Exact Pos Member Unique Ghost Answer.
+  intros pm l Member Unique Ghost Answer Immediate.
   set (cfg := config_of lo l).
-  pose proof (test_step ge cfg b rest j (view pm st) m p q p None x cap n r al result
-    (conj Input I) Exact Pos I Answer) as Step.
+  assert (Step : Semantics.step ge cfg = match result with
+    | RVal _ => Next (at_code cfg b rest j (put q (WPtr (mkPtr x cap)) (view pm st)) m)
+    | RTrap why => Done (Trap why)
+    | RUnchecked why => Done (Unchecked why) end).
+  { unfold cfg,l in *. cbn [Semantics.step config_of c_frame c_mem cursor lc_frame lc_mem frame_of lf_at lf_doomed fr_at fr_doomed] in Answer |- *.
+    rewrite Answer. destruct op; try contradiction; destruct result; reflexivity. }
   destruct result as [[]|why|why]; [|exists st; split; [apply loses_same|exact Step]..].
   set (ptr := WPtr (mkPtr x cap)).
   destruct (replace_cell st (HGhost q false) (CWord ptr)) as (last & Other & Cell).

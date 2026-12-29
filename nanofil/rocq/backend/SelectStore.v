@@ -14,7 +14,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectReturn SelectStoreForm SelectStoreLine SelectStoreSegment SelectStoreLinks SelectStoreRetained
   SelectLet SelectCompare SelectFootprint SelectInv.
-From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand.
+From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand LocatedEvidence SelectRenew.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -23,13 +23,14 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem store_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem store_run_with_reuse allow : (allow = true -> LocatedEvidence.reuse_evidence w md ge) ->
+  SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_store.
+  run_family w md os a ge hs (access_family allow store_item).
 Proof.
-  intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
-  destruct (access_site store_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
+  intros Evidence Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
+  destruct (access_site allow store_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct (store_shape x e Test) as (p & ptr & delta & n & al & d & t & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
@@ -48,14 +49,15 @@ Proof.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
-    destruct (original_interval _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
+    destruct (original_interval allow _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & Src & Size).
-    destruct (access_interval _ _ _ _ _ _ _ _ _ All Src) as (lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail).
+    destruct (access_interval allow _ _ _ _ _ _ _ _ _ All Src I)
+      as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & Count & Used).
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
     assert (Q : In (q,A) (function_temps (fn x))).
     { apply in_or_app. right. apply in_flat_map. exists b. split; [now apply nth_error_In in B|]. apply in_or_app. right.
-      apply in_flat_map. exists (Let q A (Check 0 n Write al) [Tmp ptr]). split; [|now left].
+      apply in_flat_map. exists (SelectRenew.renewed q ptr n Write al prior). split; [|now left].
       rewrite (proj1 (proj2 (proj2 Aligned))),flat_map_app. apply in_or_app. left. apply in_or_app. right.
       cbn [flat_map]. rewrite Code. apply in_or_app. left. apply in_or_app. right.
       destruct delta; [right; apply in_or_app; right|]; now left. }
@@ -63,7 +65,7 @@ Proof.
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
-    set (raw := RawStore t 0 d (Tmp q)). set (check := Let q A (Check 0 n Write al) [Tmp ptr]).
+    set (raw := RawStore t 0 d (Tmp q)). set (check := SelectRenew.renewed q ptr n Write al prior).
     set (ins := prefix_code p ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
     assert (Pt : pt = Exec (b_label b) (lead ++ ins) (b_jump b)).
     { rewrite Point. unfold ins,check,raw. destruct delta; cbn [prefix_code app];
@@ -112,7 +114,7 @@ Proof.
       rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home. now rewrite H. }
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     assert (Use : In p (next_uses (lf_at (lc_frame cur)))).
-    { unfold cur,ins,check. destruct delta; [now left|]. cbn [folded] in F. subst ptr. now left. }
+    { unfold cur,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
     pose proof Path as Initial. destruct Path as (ticks & init & first & Negative & Start & Path).
     assert (Reach : reached md ge c cur).
     { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Path|now apply skip_locations]. }
@@ -142,10 +144,11 @@ Proof.
     pose proof (Area _ _ Plan Ctx) as Room.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n al (start os x)
-      ptr q d t k z entry ls K ro arrays Built Labels X Frame Kind Width Class DataOK
+      ptr q d t k z entry ls K ro arrays prior Built Labels X Frame Kind Width Class DataOK
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg AtIndex Offset Slot Access Input Lower
       Root Link
-      (SelectRuntime.ready_file _ _ _ Ready) H Chain Body Room _ Placed Interior _).
+      (SelectRuntime.ready_file _ _ _ Ready) (conj Count (fun Ne => conj (Evidence (Used Ne)) (conj Ready Reach)))
+      H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply rt_trans; [|exact More]. eapply rt_trans; [exact Path|now apply skip_locations]. }
     intros last v addr val obj next More Saved State Mapping Store Kept Found Alive Low High.
@@ -208,4 +211,10 @@ Proof.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
+
+Theorem store_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
+  run_family w md os a ge hs fam_store.
+Proof. apply (store_run_with_reuse false). discriminate. Qed.
 End File.

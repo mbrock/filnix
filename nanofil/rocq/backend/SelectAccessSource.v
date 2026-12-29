@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Fuse EmitInst Regs SelectLayout SelectWindows Amd64Checks LocatedFuse Amd64FullCheck.
+From Backend Require Import Plan Layout Fuse EmitInst Regs SelectLayout SelectWindows Amd64Checks LocatedFuse Amd64FullCheck SelectRenew.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -79,28 +79,52 @@ Qed.
 (** The compiler can replace a [[renew]] with a check. We need to
     know whether it did so for this access, even if it changed other
     checks in the same block. *)
-Definition original_check i :=
+Definition source_check allow i :=
   match i with
-  | Let _ A (CheckAhead _ _ _ _ _ | Renew _ _ _ _ | RenewHull _ _ _ _ |
-             RenewIf _ _ _ _ | CheckLimit _ _ _ _) _ => false
+  | Let _ A (Renew _ _ _ _ | RenewHull _ _ _ _) _ => allow
+  | Let _ A (CheckAhead _ _ _ _ _ | RenewIf _ _ _ _ | CheckLimit _ _ _ _) _ => false
   | _ => true
   end.
 
-Lemma original_head xs i tail : forallb original_check xs = true -> prepared_insts xs = i :: tail ->
-  exists locs rest, xs = locs ++ i :: rest /\ prepared_insts locs = [] /\
-    forallb original_check rest = true /\ prepared_insts rest = tail.
+Lemma source_head allow xs i tail : forallb (source_check allow) xs = true -> prepared_insts xs = i :: tail ->
+  exists locs j rest, xs = locs ++ j :: rest /\ prepared_insts locs = [] /\
+    forallb (source_check allow) rest = true /\ prepared_insts rest = tail /\
+    source_check allow j = true /\ prepared_check j = i.
 Proof.
   intros All Prep. destruct (split_locations xs) as (locs & rest & -> & Empty & Head).
   rewrite forallb_app in All. apply andb_true_iff in All as [_ All].
   unfold prepared_insts in Prep,Empty. rewrite flat_map_app, Empty in Prep.
   destruct rest as [|j rest]; [discriminate|]. apply andb_true_iff in All as [Keep All].
-  assert (Same : prepared_check j = j).
-  { destruct (prepared_cases j) as [E|(q & lo & hi & r & al & args & _ & Change)]; [exact E|].
-    inversion Change; subst; discriminate. }
   assert (One : prepared_insts (j::rest) = prepared_check j :: prepared_insts rest)
     by (destruct j; try contradiction; reflexivity).
-  change (prepared_insts (j::rest) = i::tail) in Prep. rewrite One, Same in Prep.
-  injection Prep as -> Eq. exists locs,rest. auto.
+  change (prepared_insts (j::rest) = i::tail) in Prep. rewrite One in Prep.
+  injection Prep as First Eq. exists locs,j,rest. repeat split; assumption.
+Qed.
+
+Lemma original_head allow xs i tail : forallb (source_check allow) xs = true -> prepared_insts xs = i :: tail ->
+  (match i with Let _ A (Check _ _ _ _) _ => False | _ => True end) ->
+  exists locs rest, xs = locs ++ i :: rest /\ prepared_insts locs = [] /\
+    forallb (source_check allow) rest = true /\ prepared_insts rest = tail.
+Proof.
+  intros All Prep Other. destruct (source_head _ _ _ _ All Prep) as (locs & j & rest & -> & Empty & More & Tail & _ & <-).
+  destruct (prepared_cases j) as [->|(q & lo & hi & r & al & args & Eq & _)]; [now exists locs,rest|].
+  rewrite Eq in Other. contradiction.
+Qed.
+
+Lemma renewal_head allow xs q d n r al tail : forallb (source_check allow) xs = true ->
+  prepared_insts xs = Let q A (Check 0 n r al) [Tmp d] :: tail ->
+  exists prior locs rest, xs = locs ++ renewed q d n r al prior :: rest /\ prepared_insts locs = [] /\
+    forallb (source_check allow) rest = true /\ prepared_insts rest = tail /\
+    (length prior <= 2)%nat /\ (prior <> [] -> allow = true).
+Proof.
+  intros All Prep. destruct (source_head _ _ _ _ All Prep) as (locs & j & rest & -> & Empty & More & Tail & Keep & Eq).
+  destruct (prepared_cases j) as [Same|(q' & lo & hi & rights & align & args & Full & Change)].
+  - rewrite Same in Eq. subst j. exists [],locs,rest. repeat split; auto; try lia; congruence.
+  - rewrite Full in Eq. injection Eq; intros; subst. inversion Change; subst; try discriminate.
+    all: match goal with
+    | |- context [Let _ A (Renew _ _ _ _) [Tmp ?i;_]] => exists [i],locs,rest
+    | |- context [Let _ A (RenewHull _ _ _ _) [Tmp ?i;Tmp ?h;_]] => exists [i;h],locs,rest
+    end; repeat split; auto; cbn; lia.
 Qed.
 
 (** To find a particular check, we count the source instructions that
@@ -118,7 +142,7 @@ Definition source_count e := match e with
 Definition preceding es := fold_right (fun e n => (source_count e + n)%nat) 0%nat es.
 Definition unlocated i := match i with Loc _ _ => false | _ => true end.
 
-Definition original_at b eb off e := forallb original_check
+Definition original_at allow b eb off e := forallb (source_check allow)
   (firstn (source_count e) (skipn (preceding (firstn off (eb_insts eb))) (filter unlocated (b_insts b)))).
 
 Lemma planned_length xs p : planned xs p -> length xs = planned_count p.
@@ -167,10 +191,10 @@ Proof.
   unfold preceding in *. cbn [app fold_right]. now rewrite length_app,(selected_length _ _ Chunk),Step,Nat.add_assoc.
 Qed.
 
-Lemma original_interval pl b eb pre g post e off :
+Lemma original_interval allow pl b eb pre g post e off :
   aligned pl b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
-  chosen g = [e] -> original_at b eb off e = true ->
-  selected_chunk (prepared_insts (source g)) e /\ forallb original_check (source g) = true.
+  chosen g = [e] -> original_at allow b eb off e = true ->
+  selected_chunk (prepared_insts (source g)) e /\ forallb (source_check allow) (source g) = true.
 Proof.
   intros (_ & _ & Body & _ & _ & _ & Groups) Prefix One All.
   apply Forall_app in Groups as [Earlier Groups]. apply Forall_cons_iff in Groups as [Pick _].
