@@ -1,0 +1,61 @@
+(** A call must leave the collector a path to every pointer the
+    caller will read after the return. The result does not exist
+    yet, so the collector need not follow the old value in its slot. *)
+
+From Stdlib Require Import List ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64StaticUsesLines
+  Located LocatedAllocation LocatedNeed LocatedLive Gimso SelectRep SelectStack SelectEntry SelectCall
+  SelectRuntime SelectDriver SelectRetained SelectLiveness.
+From Backend Require SelectSuspended.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Theorem push_live w md ge c f st locals b lead rest j cs m fuel d k name args g first init pl rc s u ls entry :
+  let outer := call_machine c in let sy := Abi.module_symbols md in
+  let call := Call (CResult d k) (Global name) args in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (lead ++ call :: rest) j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in
+  let callers := (lf,mkPending (CResult d k) None)::cs in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> live_resident w md c l u -> Fuse.prepared_insts lead = [] ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  body (function_placement sy f) rc s st u -> chain md outer cs s u ls ->
+  (exists rt, Forall2 (SelectSuspended.caller md rt u) cs ls) ->
+  suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
+  mapped entry = mapped u -> private_change outer u entry -> (forall n, ~ In (P,n) (fn_params g)) ->
+  live_resident w md c (entry_state g init first callers m fuel) entry.
+Proof.
+  intros outer sy call l lf callers V Plain Reads Env Ready Path (K & ro & arrays & Heap & Active & Older & Free)
+    Skip Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & _) Child Map Change Scalar.
+  assert (Meta : metadata_kept w u entry).
+  { intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
+    unfold reserved in Away. unfold outer in *. lia. }
+  pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as New.
+  exists K,ro,arrays. split; [destruct New; constructor; assumption|]. split; [exact Scalar|]. split.
+  2: { exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free). }
+  exists (frame_link rc s::ls). split.
+  2: { pose proof (chain_links _ _ _ _ _ _ Child) as Prefix. unfold top_link in *.
+       now rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Child))) in Prefix. }
+  constructor.
+  2: { assert (State : SelectRep.active md s l u) by (exists pl,rc; auto).
+       pose proof (waiting_at w md c l u K ro s ls Chain State Count Older) as Prev.
+       eapply waiting_change; [exact Chain|exact Prev|reflexivity|exact Meta|intros; apply Same; lia]. }
+  intros plan ctx Lower Alloc n p Class Need SkipResult Read off Low.
+  change (Abi.lower_function sy f = Some plan) in Lower. rewrite Plan in Lower. injection Lower as <-.
+  change (allocated_context sy f pl = Some ctx) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.
+  pose proof (local_locations ge (layout_of md) [] f st locals cs b lead (call::rest) j m fuel Skip) as Locs.
+  destruct (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Locs) as (At & _ & Back).
+  destruct (reached_ready _ _ _ _ _ V Plain Reads Env Ready At) as [_ [D Before]].
+  assert (Live : needed f (Exec b (call::rest) j) n).
+  { eapply carry; [exact Before|apply instr|exact Need|exact SkipResult]. }
+  pose proof (Active n p Class (proj1 (Back n Live Class ltac:(auto))) ltac:(auto) Read off Low) as Root.
+  change (pm_lower (function_placement sy f) n = HSlot off) in Low.
+  unfold function_placement in Low. rewrite Plan,Ctx in Low.
+  destruct (home_slot _ _ _ n P off (or_intror (conj eq_refl (eq_sym Low)))) as [key Slot].
+  replace (frame_link rc s + cx_base (rc_cx rc)) with (get_reg S64 RBP u) by
+    (rewrite (proj1 (body_frame _ _ _ _ _ Body)); unfold frame_link,at_slot; lia).
+  unfold word_at. rewrite (read_at_agree S64 (bytes entry) (bytes u)).
+  - eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+  - rewrite (proj1 (body_frame _ _ _ _ _ Body)). apply Intact. left. now exists key,off.
+Qed.
