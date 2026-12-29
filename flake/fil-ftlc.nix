@@ -42,18 +42,20 @@ import nixpkgs {
         python3
         ;
     })
-    (import ../ftlc-ports)
-    (import ../fil-ftlc-ports)
+    (import ../ftlc-ports "common.nix")
+    (import ../ftlc-ports "checked.nix")
   ]
   ++ crossOverlays;
   config.replaceCrossStdenv =
     { buildPackages, baseStdenv }:
     let
       baseFtlc = buildPackages.callPackage ../packages/ftlc.nix { };
-      baseFtlcPtr = buildPackages.callPackage ../experiments/ftlc-ptr/compiler.nix {
-        ftlc = baseFtlc;
-        inherit filcc-staging;
-      };
+      baseFtlcPtr =
+        buildPackages.callPackage ../compiler/ftlc/checked/compiler.nix
+          {
+            ftlc = baseFtlc;
+            inherit filcc-staging;
+          };
       # FTLC replays each translation unit at link time, after Nix has
       # removed the library's build tree. Add the archive, callback, word-slice
       # and deferred-dispatch patches on top of ftlc-ptr.

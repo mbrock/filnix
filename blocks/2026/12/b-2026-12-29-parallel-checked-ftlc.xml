@@ -1,7 +1,7 @@
 <block id="b-2026-12-29-parallel-checked-ftlc" kind="bench" actor="T-01a2c31f-ba8d-706b-91ab-f85d8184c9ca" model="anthropic/claude-opus-5-6" created="2026-12-29T19:39:07Z">
   <title>Checked FTLC threads now run in parallel</title>
-  <about path="experiments/ftlc-ptr/fugc_rt.c"/>
-  <about path="experiments/ftlc-ptr/races.c"/>
+  <about path="compiler/ftlc/checked/fugc_rt.c"/>
+  <about path="compiler/ftlc/checked/races.c"/>
   <tag name="ftlc"/>
   <p>Pthread programs built with checked FTLC now load, store, allocate and
   free pointers in parallel on FUGC. A worker runs alone only when it calls

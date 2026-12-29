@@ -68,7 +68,7 @@ in
         inherit (self.packages.${system}) ftlc;
         inherit (self.legacyPackages.${system}) pkgsFtlcChecked pkgsFtlcCheckedSmall;
       };
-      ftlc-ptr = pkgs.callPackage ../experiments/ftlc-ptr/compiler.nix {
+      ftlc-ptr = pkgs.callPackage ../compiler/ftlc/checked/compiler.nix {
         inherit (self.packages.${system}) ftlc;
         inherit filcc-staging;
       };

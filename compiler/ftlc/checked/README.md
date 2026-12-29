@@ -1,9 +1,9 @@
 # Pointer types and capability checks in FTLC
 
-With `--pizlo-stack`, FTLC checks accesses to stack and heap objects,
+With `-fchecked-pointers`, FTLC checks accesses to stack and heap objects,
 globals and string literals. The pass adds checks and a private calling convention to
 FTLC's own IR before native optimization. It uses neither Nanofil nor the
-[direct Fil-C emitter](../ftlc-nanofil/README.md). It cannot exchange
+[direct Fil-C emitter](../../../experiments/ftlc-nanofil/README.md). It cannot exchange
 checked pointers with Fil-C binaries and does not provide full memory safety.
 
 The [heap design](heap.md) explains how to reclaim storage without giving
@@ -15,12 +15,15 @@ With one argument it tries to write three elements to the smaller array,
 which has room for two. The third store triggers `ud2` and Linux sends `SIGILL`.
 
 ```sh
-exp=experiments/ftlc-ptr
-cc=$(nix build .#ftlc-ptr --no-link --print-out-paths)/bin/ftlc
-"$cc" -O3 --pizlo-stack "$exp/stack.c" -o stack
+nix shell .#ftlc-tools -c ftlc -fchecked-pointers compiler/ftlc/checked/stack.c -o stack
 ./stack
 (ulimit -c 0; ./stack overflow)
 ```
+
+Pass `-fchecked-pointers` at the final link. For a build with separate
+compile and link steps, use `nix shell .#ftlc-tools -c make CC=ftlc-checked`.
+The driver links FUGC by default. Add `-fuse-gc=small` for a single-threaded
+program. The `ftlc` command without these options still builds plain programs.
 
 The build also compiles LZ4 and its `simple_buffer.c` example together.
 The example compresses a string, resizes the buffer and checks each byte
@@ -61,18 +64,18 @@ from a temporary that can hold all four eight-byte words.
 
 ## Run the checked utilities
 
-The `ftlc-ptr.sbase` package puts the checked programs in `bin` and the
+The `ftlc-demo-sbase` package puts the checked programs in `bin` and the
 same programs built by upstream FTLC in `libexec/native`. Both builds use
 `-O3`. The checked programs collect when they exhaust the allocation budget.
 
 ```sh
-tools=$(nix build .#ftlc-ptr.sbase --no-link --print-out-paths)
+tools=$(nix build .#ftlc-demo-sbase --no-link --print-out-paths)
 "$tools/bin/seq" -w 8 0.5 10 | "$tools/bin/head" -n 3
 printf 'héλlo\n' | "$tools/bin/tr" '[:lower:]' '[:upper:]'
 python3 experiments/ftlc-ptr/bench.py "$tools"
 ```
 
-The [benchmark](bench.py) alternates the two builds and reports median
+The [benchmark](../../../experiments/ftlc-ptr/bench.py) alternates the two builds and reports median
 wall times over eleven runs each. Each measurement includes process startup
 and I/O. The script checks the output after stopping the clock. `head` and
 `split` read 4 MiB of text, `seq` prints 100,000 numbers and `tsort` orders
@@ -81,14 +84,14 @@ of UTF-8 text. `tr` converts the same text to uppercase.
 
 ## How to run SQLite in memory
 
-The `ftlc-ptr.sqlite` package builds SQLite with a small [query driver](query.c).
+The `ftlc-demo-sqlite` package builds SQLite with a small [query driver](query.c).
 It takes a SQL script as one argument and starts a fresh in-memory database
 on each invocation. It prints one row per line and separates columns with
 `|`. The build compares transactions, sorting, recursive queries and sums
 with the same driver linked to unmodified SQLite under plain FTLC.
 
 ```sh
-db=$(nix build .#ftlc-ptr.sqlite --no-link --print-out-paths)
+db=$(nix build .#ftlc-demo-sqlite --no-link --print-out-paths)
 "$db/bin/query" 'CREATE TABLE t(x); INSERT INTO t VALUES(6),(7); SELECT sum(x) FROM t;'
 ```
 
@@ -118,13 +121,13 @@ build checks each counter and the total of `40000` in both modes.
 
 ## How to run Lua
 
-The `ftlc-ptr.lua` package builds unmodified Lua 5.4.9 in ISO C mode and
+The `ftlc-demo-lua` package builds unmodified Lua 5.4.9 in ISO C mode and
 compares it against plain FTLC. The build runs Lua's official test suite
 (`-e"_port=true" all.lua`) on both binaries and checks that both finish with
 `final OK !!!`.
 
 ```sh
-lua=$(nix build .#ftlc-ptr.lua --no-link --print-out-paths)
+lua=$(nix build .#ftlc-demo-lua --no-link --print-out-paths)
 "$lua/bin/lua" -e 'print("hello from checked Lua", _VERSION)'
 ```
 
@@ -136,25 +139,25 @@ patches.
 
 ## How compression programs lend buffers to a stream
 
-The `ftlc-ptr.zstd` package builds zstd's `streaming_compression` and
+The `ftlc-demo-zstd` package builds zstd's `streaming_compression` and
 `streaming_decompression` examples. Both builds use portable C instead
 of inline assembly for address selection and disable CPU feature detection,
 intrinsics and prefetching. The build compares the compressed bytes with
 plain FTLC and decodes them with checked FTLC and the system zstd.
 
-The `ftlc-ptr.zlib` package builds unmodified zlib's `minigzip` example. For
+The `ftlc-demo-zlib` package builds unmodified zlib's `minigzip` example. For
 writes below 8 KiB, zlib copies the input; at 8 KiB it borrows the caller's
 buffer through a heap stream. Revocable borrows let `minigzip` keep its local
 I/O buffers without source edits. The build compares gzip output with plain
 FTLC and decodes it with both checked `minigzip` and GNU gzip.
 
-The `ftlc-ptr.bzip2` package builds unmodified `bzip2` and `bzip2recover` with
+The `ftlc-demo-bzip2` package builds unmodified `bzip2` and `bzip2recover` with
 checks. The build compares compressed and decompressed bytes with the upstream
 samples and runs the same samples through plain FTLC's build of `bzip2`.
 
 ```sh
-bz=$(nix build .#ftlc-ptr.bzip2 --no-link --print-out-paths)
-"$bz/bin/bzip2" -1c < experiments/ftlc-ptr/runtime.c | "$bz/bin/bzip2" -dc | cmp - experiments/ftlc-ptr/runtime.c
+bz=$(nix build .#ftlc-demo-bzip2 --no-link --print-out-paths)
+"$bz/bin/bzip2" -1c < compiler/ftlc/checked/runtime.c | "$bz/bin/bzip2" -dc | cmp - compiler/ftlc/checked/runtime.c
 ```
 
 The command passes stack buffers to `libbz2`, which borrows them in a heap
@@ -212,6 +215,8 @@ To compare the input with the optimized result, use `--emit-ptr-ir` and
 pipeline at the selected optimization level.
 
 ```sh
+exp=compiler/ftlc/checked
+cc=$(nix build .#ftlc-ptr --no-link --print-out-paths)/bin/ftlc
 "$cc" -O1 --emit-ptr-ir "$exp/stack.c" | sed -n '/^func fill(/,/^}/p'
 "$cc" -O3 --pizlo-stack --emit-ir "$exp/stack.c" | sed -n '/^func fill(/,/^}/p'
 "$cc" -S -O1 --emit-ptr-ir "$exp/pointers.c" | sed -n '/^func walk(/,/^}/p'
@@ -255,10 +260,10 @@ to a loop that runs zero times still works.
 | Join control flow | The existing pass builds `Phi` with type `ptr`. | Promotion gives pointer slots the class `P`. |
 | Load a pointer | `Load.ptr` differs from `Load.i64` even when both read eight bytes. | A check produces an address proof `A`. The pointer load reads the address and capability together. |
 
-Nanofil's [class rules](../../nanofil/rocq/theories/core/Syntax.v) separate
+Nanofil's [class rules](../../../nanofil/rocq/theories/core/Syntax.v) separate
 pointers from checked addresses and checked call targets. Its
-[promotion pass](../../nanofil/rocq/backend/Promote.v) preserves the slot
-class. Its [Pizlonator](../../nanofil/rocq/backend/Pizlonate.v) then turns
+[promotion pass](../../../nanofil/rocq/backend/Promote.v) preserves the slot
+class. Its [Pizlonator](../../../nanofil/rocq/backend/Pizlonate.v) then turns
 pointer arithmetic and memory accesses into operations on addresses and
 capabilities. The FTLC verifier checks pointer types before and after
 promotion. FTLC emits the checks as branches in ordinary IR. It has no
@@ -381,7 +386,7 @@ collector runtime without recompiling the program:
 
 ```sh
 ftlc_ptr=$(nix build .#ftlc-ptr --no-link --print-out-paths)
-"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object experiments/ftlc-ptr/fugc.c -o fugc.o
+"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object compiler/ftlc/checked/fugc.c -o fugc.o
 "$ftlc_ptr/bin/ftlc-ptr-link" small fugc.o fugc-small
 "$ftlc_ptr/bin/ftlc-ptr-link" fugc fugc.o fugc-real
 ./fugc-small
@@ -405,7 +410,7 @@ with `fugc`. The small collector only supports one thread. The
 while holding a mutex and returns interior pointers through `pthread_join`.
 
 ```sh
-"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object experiments/ftlc-ptr/threads.c -o threads.o
+"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object compiler/ftlc/checked/threads.c -o threads.o
 "$ftlc_ptr/bin/ftlc-ptr-link" fugc threads.o threads
 FUGC_VERIFY=1 FUGC_SCRIBBLE=1 ./threads
 ```
@@ -490,7 +495,7 @@ four workers. Recompile older threaded objects before linking them with
 this runtime because the loop poll has changed.
 
 ```sh
-"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object experiments/ftlc-ptr/parallel.c -o parallel.o
+"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object compiler/ftlc/checked/parallel.c -o parallel.o
 "$ftlc_ptr/bin/ftlc-ptr-link" fugc parallel.o parallel
 for n in 1 2 4; do time ./parallel "$n"; done
 ```

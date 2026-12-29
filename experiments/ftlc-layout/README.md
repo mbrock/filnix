@@ -16,7 +16,7 @@ The [direct emitter](../ftlc-nanofil/direct.cpp) compiles `list.o` at
 `-O0` for the staging Fil-C ABI. The native compiler links it with
 [small.c](small.c) and the host libc. Staging Fil-C Clang links the same
 file with libpizlo and Fil-C libc using `--as-needed`. A third build uses
-[ftlc-ptr](../ftlc-ptr/README.md) at `-O3` with its own descriptors and
+[checked FTLC](../../compiler/ftlc/checked/README.md) at `-O3` with its own descriptors and
 embedded libc. Only the first two runs hold generated code constant.
 
 ## The collector can change a capability without changing its address

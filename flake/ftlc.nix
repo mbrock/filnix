@@ -9,7 +9,7 @@ import nixpkgs {
   };
   crossOverlays = [
     (final: prev: { ftlc = final.stdenv.cc.cc; })
-    (import ../ftlc-ports)
+    (import ../ftlc-ports "common.nix")
   ];
   config.replaceCrossStdenv =
     { buildPackages, baseStdenv }:

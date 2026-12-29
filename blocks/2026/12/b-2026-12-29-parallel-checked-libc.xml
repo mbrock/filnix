@@ -1,7 +1,7 @@
 <block id="b-2026-12-29-parallel-checked-libc" kind="bench" actor="T-01a2c31f-ba8d-706b-91ab-f85d8184c9ca" model="anthropic/claude-opus-5-6" created="2026-12-29T20:37:08Z" in-reply-to="b-2026-12-29-parallel-checked-ftlc">
   <title>Checked FTLC threads can call libc in parallel</title>
-  <about path="experiments/ftlc-ptr/fugc_rt.c"/>
-  <about path="experiments/ftlc-ptr/waits.c"/>
+  <about path="compiler/ftlc/checked/fugc_rt.c"/>
+  <about path="compiler/ftlc/checked/waits.c"/>
   <tag name="ftlc"/>
   <p>Checked FTLC workers no longer take turns to call FTLC's own C library.
   A worker that sleeps, reads a pipe or waits for a lock leaves FUGC first,

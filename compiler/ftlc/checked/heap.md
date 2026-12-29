@@ -52,15 +52,15 @@ miss a live one.
 
 ## What Nanofil can tell us
 
-Nanofil [defines reachability](../../nanofil/rocq/backend/SelectRuntime.v)
+Nanofil [defines reachability](../../../nanofil/rocq/backend/SelectRuntime.v)
 from frame slots, published globals and shadow edges. Its
-[retention theorem](../../nanofil/rocq/backend/SelectRetained.v) narrows
+[retention theorem](../../../nanofil/rocq/backend/SelectRetained.v) narrows
 the set of objects the proof needs to represent on the same machine state.
 It does not prove that a native sweep or a subsequent allocation is safe.
-The [allocation contract](../../blocks/2026/12/b-2026-12-28-allocation-address-reuse.xml)
+The [allocation contract](../../../blocks/2026/12/b-2026-12-28-allocation-address-reuse.xml)
 still excludes address reuse.
 
 We can share examples and compare heap graphs without sharing object
-headers. The [direct emitter](../ftlc-nanofil/README.md) already gives us
+headers. The [direct emitter](../../../experiments/ftlc-nanofil/README.md) already gives us
 a way to run programs against Fil-C's real collector. The independent pass
 lets us change the layout and test which assumptions actually matter.
