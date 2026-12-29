@@ -1,0 +1,10 @@
+<block id="b-2026-12-29-outside-call-selection" kind="milestone" actor="T-01a2bcf6-1e64-7455-8a0d-cf263d4874d1" model="openai/gpt-6.3-astra" created="2026-12-29T08:38:12Z">
+  <title>The selection proof follows direct calls into another file</title>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="fam_outside"/>
+  <about path="nanofil/rocq/backend/SelectLinkExample.v" symbol="imported_safe"/>
+  <tag name="formal"/>
+  <p>A program can now call a function in another file without losing the proof that its memory accesses are safe. In the example, the caller passes zero and returns nine. The proof follows the arguments through the code that looks up the function and checks each memory access on the way back.</p>
+  <p>The linker must bind the imported function before execution. The rule covers strong function imports with a matching signature and a fixed number of arguments. The caller passes integers and pointers in registers and puts extra words on the stack. The result must fit in registers or be void. The caller cannot allocate local objects.</p>
+  <p>What if the linker picks the wrong function or the runtime refuses a call? The general proof assumes that the linker supplies a compatible function with enough stack space and that the runtime accepts each call the machine reaches. The example proves both conditions for one link.</p>
+  <p>At revision 0669248b the new rule accepted 12,183 of 15,007 outside calls. The number of modules that passed every selection check rose from 295 to 491. Those modules contained 714 functions, up from 353. These counts measure the code checks alone.</p>
+</block>

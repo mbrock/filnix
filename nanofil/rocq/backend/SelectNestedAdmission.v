@@ -12,16 +12,6 @@ From Backend Require LocatedMemory LocatedReplay LocatedNeed SelectWire SelectFr
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma sent_classes rc s u e R args xs zs (ps : list (class * name)) :
-  packed rc s u e R args xs zs -> map fst ps = map arg_class args ->
-  Forall2 (fun p x => word_at_class (fst p) x = Some x) ps xs.
-Proof.
-  intro Given. revert ps. induction Given; intros [|[k n] ps] E; try discriminate; [constructor| |].
-  all: injection E as K Rest; subst k; constructor; try now apply IHGiven.
-  - destruct half; cbn [fst SelectMoves.width word_at_class]; do 2 f_equal; apply wrap_wrap.
-  - reflexivity.
-Qed.
-
 Lemma reached_bytes w md ge c l : program_ok md ge -> ready w md c -> reached md ge c l ->
   LocatedMemory.canonical_memory (lc_mem l).
 Proof.
@@ -104,7 +94,8 @@ Proof.
   destruct Return as (resume & Range & PC).
   exists resume,ls,K,ro,arrays. split; [exact Range|]. split; [exact (Forall2_length Saves)|].
   split.
-  - exact (projected_trace w md rt c l v ls K ro arrays V Plain Reads Ready Honest Back Chain Saves
+  - exact (projected_trace w md rt c l (lc_callers l) v v ls K ro arrays V Plain Reads Ready Honest Back Chain
+      (Z.le_refl _) eq_refl Saves
       ltac:(rewrite <- Limit; exact Bound) Heap All).
   - unfold entered. cbn [SelectContext.outer SelectContext.continuation SelectContext.links saved kept readonly SelectContext.arrays].
     split; [exact PC|]. split; [exact Bound|]. split; [exact Align|]. split; [exact Back|].

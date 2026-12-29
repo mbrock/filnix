@@ -287,6 +287,7 @@ Proof.
     exfalso. apply NZ. rewrite <- (proj2 (array_on _ _ _ _ _ Heap b r Keep Found)).
     rewrite Regions in Found. destruct (only_object _ _ Found) as [-> ->]. exact Array.
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated md) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

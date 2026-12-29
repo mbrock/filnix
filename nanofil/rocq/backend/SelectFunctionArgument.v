@@ -276,6 +276,7 @@ Proof.
     unfold write_at. rewrite !write_bytes_outside by (change (Z.of_nat (size_bytes S64)) with 8; unfold fixed in Fix; lia).
     exact (Keep x Fix).
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Code : code = listing).
     { rewrite Eq. change (output_lines outputs = match force_pieces (module_code_allocated pointer_branch) with

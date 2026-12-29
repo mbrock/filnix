@@ -163,6 +163,7 @@ Proof.
   - intros v t mem K ro arrays b obj addr z value [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
   - intros v t mem K ro arrays b obj addr p lw [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
   - intros rt' code' link pc l name v mem _ (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated md) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out code'.

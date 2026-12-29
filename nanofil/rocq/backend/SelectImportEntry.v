@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   Amd64File Amd64Procedure Amd64AuditWorld Amd64AuditCompiler Amd64Survives Located LocatedAllocation Gimso
   SelectRep SelectStack SelectInstall SelectHomes SelectPacket SelectCall SelectDriver SelectRuntime
   SelectRetained SelectLiveness SelectEntry SelectInv SelectFramed SelectProjection SelectContext SelectFramedSafety
-  SelectNestedAdmission OpenIR OpenLocated OpenReplay SelectImport SelectImportRoots SelectImportPacket SelectWire.
+  OpenIR OpenLocated OpenReplay SelectImport SelectImportRoots SelectImportPacket SelectWire.
 From Backend Require LocatedMemory.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -44,7 +44,6 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   overflow_words false child (skipn 4 zs) ->
   stack child + 8 + import_pop (site_args site) <= stack entry - 24 ->
   limit child <= stack child + 2 * import_pop (site_args site) + import_alloc (site_args site) + 40 ->
-  (forall n j, In (j,n) (fn_params (callee b)) -> In (P,n) (fn_params (callee b)) -> j = P) ->
   (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) child = get_reg S64 (snd r) (place bank zs before)) ->
   limit child - stack_slack + 8 <= stack child -> stack child mod 16 = 8 -> backed c child ->
   limit child = limit base -> tls child = tls base ->
@@ -54,7 +53,7 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   callers_linked w base child child -> registered w child links (saved F) ->
   offered w rt a ge table site b xs m pc u F.
 Proof.
-  intros base k m inner child F lf pm Program Ready Reach Replay Resolved Here Jump Given Extra Fits Depth Unique Regs Low Align Back
+  intros base k m inner child F lf pm Program Ready Reach Replay Resolved Here Jump Given Extra Fits Depth Regs Low Align Back
     Limit TLS Heap Lock Chain Top All Linked Trace.
   pose proof Resolved as (_ & _ & _ & _ & _ & _ & Fixed & _ & Params & _).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
@@ -79,10 +78,5 @@ Proof.
   split; [exact (open_bytes _ _ _ _ _ Program Ready Reach)|]. split; [exact (proj1 Replay)|].
   split; [exact (proj1 (proj2 Replay))|]. split; [exact (sent_classes _ _ _ _ _ _ _ _ _ Given Params)|].
   set (env := Amd64AuditWorld.World child m ro (fun _ => CNone)).
-  intro n. pose proof (import_received _ _ _ _ _ _ _ _ _ env Given Params Unique Regs Extra n) as Bits.
-  change (match lookup n (args_of (callee b)),lookup n (bindings (callee b) xs) with
-    | None,None => True | Some arg,Some x => describes env (fun low cap => exists lw,
-        incoming env low = Some lw /\ home_lower w K m ro child lw cap) arg x | _,_ => False end).
-  destruct (lookup n (args_of (callee b))) as [[j loc|addr low]|], (lookup n (bindings (callee b) xs)) as [[z|p|q h]|];
-    try contradiction; try exact I; destruct Bits as [_ Bits]; try destruct j; exact Bits.
+  exact (import_received _ _ _ _ _ _ _ _ _ env Given Params Regs Extra).
 Qed.

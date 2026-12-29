@@ -137,6 +137,7 @@ Proof.
   - exact (payload_stable _ _ _ Old).
   - exact (pointer_stable _ _ _ Old).
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
   - intros rt listing a pc l name v mem H (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Code : listing = code).
     { rewrite Eq. change (output_lines outputs = match force_pieces (module_code_allocated md) with

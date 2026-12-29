@@ -963,6 +963,14 @@ Definition registration D w c K ro := let s := call_machine c in let m := call_m
 Lemma empty_registration w c K ro : registration empty_frame w c K ro.
 Proof. split; [intros x Bad|split; [intros p cap Bad|split; [intros x Bad|intros p cap Bad]]]; contradiction. Qed.
 
+(** Suspended callers keep their private bytes above this call on
+    the same thread's stack. The outermost call has no such bytes. *)
+Definition confined base c D := forall x, private D x ->
+  stack (call_machine c)+8 <= x < stack base+8 /\ ~ lent c x.
+
+Lemma empty_confined c : exists thread, stack (call_machine c) <= stack thread /\ confined thread c empty_frame.
+Proof. exists (call_machine c). split; [apply Z.le_refl|intros x Bad; contradiction]. Qed.
+
 Definition local_fast md n g sig := local_value md n /\ find_direct n md = Some (Semantics.Defined g) /\
   exists need ws res, public_object g = Some (FastAndGeneric sig need ws res).
 
@@ -1033,7 +1041,8 @@ Record ready (w : world) md c : Prop := {
     room (local_space w) (call_memory c) (budget (local_objects (call_function c)));
   local_stable : local_objects (call_function c) <> [] -> forall v m t,
     represents_memory w v m -> local_change (local_space w) m t -> represents_memory w v t;
-  initial_cc : inline_space c
+  initial_cc : inline_space c;
+  registered_confined : exists thread, stack (call_machine c) <= stack thread /\ confined thread c (registered_frame w)
 }.
 
 (** An imported [[getter]] receives the caller's thread and starts on an aligned stack above the limit. *)
@@ -1636,6 +1645,7 @@ Proof.
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
 Qed.
 
 Lemma arena_all : ready_all arena_world md c.

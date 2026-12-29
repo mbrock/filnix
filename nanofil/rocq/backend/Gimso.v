@@ -259,10 +259,10 @@ Context (covered : module -> Prop)
         (owned : function_call -> mem -> machine -> Z -> Z -> rights -> Prop)
         (result : function_call -> procedure_exit -> machine -> outcome -> mem -> Prop).
 
-(** The runtime promises its behavior only for calls that it accepts.
-    It must accept every runtime call this execution reaches, and each
-    call must lend only storage that the caller holds. We ask this of
-    the runtime and address map the processor uses for this run. *)
+(** The linker must resolve each import to a compiled function in
+    another file with the same signature and enough stack. We assume
+    that the runtime accepts the sites this execution reaches. Deriving
+    that premise from a model of the runtime remains open. *)
 Context (linked : forall runtime assembly, line_addresses runtime assembly -> module -> genv -> Prop)
         (sites : forall runtime assembly, line_addresses runtime assembly -> module -> function_call -> Prop).
 

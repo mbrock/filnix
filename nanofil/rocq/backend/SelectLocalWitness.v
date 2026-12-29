@@ -92,6 +92,7 @@ Proof.
     intros x _. split; [reflexivity|]. split; [intros (b & r & Bad & _); discriminate|now split].
   - intros _ v m t. apply local_history.
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
   - intros rt listing a pc l name v mem H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

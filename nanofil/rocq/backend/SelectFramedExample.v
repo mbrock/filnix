@@ -353,6 +353,10 @@ Proof.
   - intros v t m K ro arrays b obj addr z value [-> _] _ _ Bad. discriminate.
   - intros v t m K ro arrays b obj addr p lw [-> _] _ _ Bad. discriminate.
   - apply sample_inline; reflexivity.
+  - exists (set_reg S64 RSP 131488 s). split; [vm_compute; easy|].
+    intros x X. change (131472 <= x <= 131480) in X. split.
+    + change (131400+8 <= x < 131488+8). lia.
+    + exact (proj1 (proj1 caller_ready x X)).
   - intros rt listing a pc l name v m H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

@@ -78,6 +78,7 @@ Proof.
   - exact (payload_stable _ _ _ Old).
   - exact (pointer_stable _ _ _ Old).
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
   - intros rt code a pc l name v m _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Code : code = listing k).
     { transitivity (emitted_code k); [unfold emitted_code; now rewrite Build|destruct K as [->| ->]; reflexivity]. }

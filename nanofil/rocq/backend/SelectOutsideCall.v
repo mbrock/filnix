@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   SelectReturn SelectCall SelectDriver SelectInv SelectMoves SelectResult SelectRetained SelectProjection SelectInvoke SelectPacket
   SelectJump OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit SelectImportFrame SelectImport
   SelectWire SelectImportPacket SelectImportEntry SelectImportResume SelectImportExit SelectReservation.
-From Backend Require SelectRuntime SelectFramedSafety SelectContext.
+From Backend Require SelectRuntime SelectFramedSafety SelectContext SelectStubRoots.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -22,16 +22,15 @@ Let lo := layout_of md.
 Let base := call_machine c.
 Let result := FileCall.result (SelectRuntime.function_lower w).
 
-Definition after_import parent rc dest pop resume l out exit pc (dst : option target) last v :=
+Definition after_import parent rc dest pop resume l site out exit pc (dst : option target) last v :=
   dst = None /\ last = l /\ fragment result a c ge lo (fun jmp here u => jmp = Some (Named out) /\ here = l /\
     fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-      back_at w md os a ge c parent rc dest pop resume l t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
+      back_at w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
 
-Theorem outside_call_run thread l site b pc u entry parent before pl rc ls K ro arrays dest xs zs out exit resume :
+Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays dest xs zs out exit resume :
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let k := address_of a (S pc) in let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
-  let D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) in
   let pop := import_pop (site_args site) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
   frame_ready l -> external_site ge (config_of lo l) site -> honest_imports w rt a ge table ->
@@ -47,7 +46,6 @@ Theorem outside_call_run thread l site b pc u entry parent before pl rc ls K ro 
   stack child + 8 + pop + import_alloc (site_args site) + 24 = stack entry -> import_room (site_args site) = true ->
   packed rc parent before (view pm (lf_store lf)) (SelectRuntime.home_lower w K (lc_mem l) ro child) (site_args site) xs zs ->
   overflow_words false child (skipn 4 zs) ->
-  (forall n j, In (j,n) (fn_params (callee b)) -> In (P,n) (fn_params (callee b)) -> j = P) ->
   (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) child = get_reg S64 (snd r) (place bank zs before)) ->
   stack child mod 16 = 8 -> backed c child ->
   limit child = limit base -> tls child = tls base ->
@@ -55,15 +53,12 @@ Theorem outside_call_run thread l site b pc u entry parent before pl rc ls K ro 
   chain md base (waiting_calls l site) entry child links -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro child) (waiting_calls l site) links ->
   callers_linked w base child child -> registered w child links (SelectContext.saved F) ->
-  SelectFramedSafety.confined thread inner D -> SelectRuntime.numbered_roots D w child ->
-  (forall x, SelectRuntime.private D x -> forall n g flag, SelectRuntime.data_cache w n = Some (g,flag) ->
-    x < SelectRuntime.address g \/ SelectRuntime.address g+16 <= x) ->
   SelectFramedSafety.valid_context w F inner /\ SelectContext.entered F w inner /\
-  fragment result a c ge lo (after_import parent rc dest pop resume l out exit pc) [fast_line] pc l u.
+  fragment result a c ge lo (after_import parent rc dest pop resume l site out exit pc) [fast_line] pc l u.
 Proof.
-  intros lf f pm k inner child links F D pop Program Ready Reach Replay Control Site Honest Link Here Jump Label Bound Addr Floor
-    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given ExtraWords Unique Regs Align Back Limit TLS Heap Lock Chain Top All Linked Trace
-    Confined Number Caches.
+  intros lf f pm k inner child links F pop Program Ready Reach Replay Control Site Honest Link Here Jump Label Bound Addr Floor
+    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given ExtraWords Regs Align Back Limit TLS Heap Lock Chain Top All Linked Trace.
+  set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
   pose proof Link as (_ & _ & _ & _ & _ & _ & _ & _ & Params & _).
   pose proof (proj1 (import_inputs _ _ _ _ _ _ _ _ _ Given Params)) as Pop.
@@ -72,7 +67,22 @@ Proof.
   assert (Room : 0 <= pop <= stack_slack - 16).
   { unfold import_room in CheckRoom. apply Z.leb_le in CheckRoom. pose proof (import_alloc_nonnegative (site_args site)). unfold pop. lia. }
   pose proof (admit_import w md a ge table c l site b pc u entry links K ro arrays rc parent before xs zs
-    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given ExtraWords Fits Depth Unique Regs Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace) as Entry.
+    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given ExtraWords Fits Depth Regs Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace) as Entry.
+  assert (Borrow : forall x, lent inner x -> x < stack entry - 24 \/ tls base <= x < tls base+24 \/ cc base x).
+  { intros x [Loan|Loan].
+    - left. change (limit child - stack_slack <= x < stack child + 8 + 8 * snd (fst
+        (typed_locations (Abi.fast_params (fn_params (callee b))) Plan.Registers))) in Loan.
+      unfold typed_locations in Loan. rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params) in Loan.
+      unfold pop,import_pop,reservation,typed_locations,stack_bytes,sixteen in Fits.
+      clear -Loan Fits. match type of Fits with context [?n / 2] =>
+        pose proof (Z.div_mod n 2 ltac:(discriminate)); pose proof (Z.mod_pos_bound n 2 ltac:(lia)) end. lia.
+    - right. unfold cc. now rewrite <- TLS. }
+  assert (Away : forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x).
+  { pose proof (limit_apart w md c base base [] [] Ready (chain_nil _ _ _)) as Apart.
+    intros x X Loan. fold base in Apart. destruct (Borrow x Loan) as [LowX|[TLSX|Inline]]; try lia.
+    exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) x Inline) ltac:(fold base; lia)). }
+  destruct (SelectStubRoots.register_call w md c inner l _ entry (frame_link rc parent) ls K ro arrays Ready Heap Chain Top All Trace
+    ltac:(fold base child; lia) TLS ltac:(intros x H; destruct (Borrow x H); [left; lia|right; now right]) Away) as ([thread Confined] & Number & Caches).
   specialize (Honest _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter).
   assert (Reg : registered_at w thread inner F D).
   { split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
@@ -81,19 +91,6 @@ Proof.
     - intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)].
     - intros x [A|[A _]]; [exact (Old x A)|exact (Space x A)]. }
   specialize (Honest Reg).
-  assert (Away : forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x).
-  { pose proof (limit_apart w md c base base [] [] Ready (chain_nil _ _ _)) as Apart.
-    intros x X [Loan|Loan].
-    - change (limit child - stack_slack <= x < stack child + 8 + 8 * snd (fst
-        (typed_locations (Abi.fast_params (fn_params (callee b))) Plan.Registers))) in Loan.
-      unfold typed_locations in Loan. rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params) in Loan.
-      unfold pop,import_pop,reservation,typed_locations,stack_bytes,sixteen in Fits.
-      clear -Loan Fits X. match type of Fits with context [?n / 2] =>
-        pose proof (Z.div_mod n 2 ltac:(discriminate)); pose proof (Z.mod_pos_bound n 2 ltac:(lia)) end. lia.
-    - destruct Loan as [Header|Buffer].
-      + change (tls child <= x < tls child+24) in Header. fold base in Apart. lia.
-      + change (cc child x) in Buffer. unfold cc in Buffer. rewrite TLS in Buffer.
-        exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) x Buffer) ltac:(fold base; lia)). }
   split; [exact Valid|]. split; [exact Enter|].
   destruct Link as (_ & _ & _ & _ & _ & _ & _ & Ret & _ & _ & _ & Symbol & Access & Outside & Name & Reporter & Check).
   assert (AddrOf : effective_address (mkAddress RSI 0) u = get_reg S64 RSI u).

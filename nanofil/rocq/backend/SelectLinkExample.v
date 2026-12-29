@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
   Gimso SelectRuntime Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectTerms
   SelectImport SelectNine SelectStubExample.
-From Backend Require SelectContext SelectStubGetter.
+From Backend Require SelectContext SelectStubGetter SelectFamilies SelectDriver.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -145,6 +145,28 @@ Proof.
     - split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate]. }
   split; [exact admitted|]. split; [reflexivity|]. split; [|exact returned].
   split; [exact linked_table|]. split; [exact implementation|discriminate].
+Qed.
+
+Example outside_covered : SelectDriver.covered SelectFamilies.family md.
+Proof.
+  split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
+    intros _ _ _ [<-|[<-|[<-|[]]]]; [intros []|intros []|intros [<-|[]]; exact I].
+Qed.
+
+(** The processor returns nine through the thunk. At every point along
+    the way, each attempted access has an owner or a [[capability]]. *)
+Example imported_safe :
+  (exists t, amd64_stops a call (Procedure (Returned 0)) t /\ get_reg S64 RDX t = 9) /\
+  forall pc v, amd64_reaches a call pc v -> recognised code pc /\ amd64_can_step a pc v /\
+    exists ir, ir_reaches env call ir /\ forall access, amd64_attempts a pc v access ->
+      owns FileCall.owned (runtime fallback) code call ir v access \/ capability_permits ir access.
+Proof.
+  destruct imported_return as (V & Built & Honest & Env & [Entry Sites] & Outside & Link & Returned).
+  split; [exact Returned|]. intros pc v Reach.
+  exact (SelectFamilies.safe model table md code V outside_covered Built
+    _ a env call pc v Honest Env Link (conj (or_introl eq_refl) (conj Entry Outside)) Sites Reach).
 Qed.
 
 (** Moving the caller's code puts its generic adapter at the address

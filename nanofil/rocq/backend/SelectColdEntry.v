@@ -432,6 +432,7 @@ Proof.
            unfold write_at,write_bytes. destruct (Z.leb_spec data_base x); [|lia].
            destruct (Z.ltb_spec x (data_base + Z.of_nat (size_bytes S64))); [reflexivity|cbn in *; lia].
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated Getter.program) = Some Getter.outputs) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

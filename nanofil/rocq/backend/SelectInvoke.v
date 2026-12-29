@@ -437,16 +437,18 @@ Proof.
   apply same_classes_eq in Arg. apply same_return_eq in Result. subst. exists g,pl,rc. repeat split; try assumption; try reflexivity.
 Qed.
 
-Definition scalar_op idx d name sig args :=
+Definition named_op idx d target args :=
   EPlain idx (PAbi [AOrigin; AReserveResult Plan.Registers;
-    AInvoke (TImplementation name sig) Plan.Registers (Abi.fast_args args);
+    AInvoke target Plan.Registers (Abi.fast_args args);
     AResult Plan.Registers (SelectResult.result_slots d); AReleaseResult Plan.Registers]).
 
-Definition decode_scalar op := match op with
+Definition scalar_op idx d name sig args := named_op idx d (TImplementation name sig) args.
+
+Definition decode_named op := match op with
   | EPlain idx (PAbi [AOrigin; AReserveResult Plan.Registers;
-      AInvoke (TImplementation n sig) Plan.Registers ws;
+      AInvoke target Plan.Registers ws;
       AResult Plan.Registers (ChSlots slots); AReleaseResult Plan.Registers]) =>
-    let packet := fun d : SelectResult.destination => option_map (fun args => (idx,d,n,sig,args)) (unpack ws) in
+    let packet := fun d : SelectResult.destination => option_map (fun args => (idx,d,target,args)) (unpack ws) in
     match slots with
     | [] => packet (SelectResult.Plain None)
     | [KTmp d] => packet (SelectResult.Plain (Some d))
@@ -454,15 +456,26 @@ Definition decode_scalar op := match op with
     | _ => None end
   | _ => None end.
 
-Lemma decode_spec op idx d n sig args : decode_scalar op = Some (idx,d,n,sig,args) ->
-  op = scalar_op idx d n sig args.
+Lemma named_spec op idx d target args : decode_named op = Some (idx,d,target,args) ->
+  op = named_op idx d target args.
 Proof.
-  unfold decode_scalar. repeat match goal with
+  unfold decode_named. repeat match goal with
   | |- (if name_eqb ?d ?e then _ else _) = _ -> _ => destruct (name_eqb d e) eqn:Eq; [apply name_eqb_true in Eq; subst e|discriminate]
   | |- option_map _ (unpack ?ws) = _ -> _ =>
       destruct (unpack ws) eqn:Same; [apply unpack_spec in Same; subst ws|discriminate]
   | |- match ?v with _ => _ end = _ -> _ => destruct v; cbn beta zeta; try discriminate end.
   all: injection 1; intros; subst; reflexivity.
+Qed.
+
+Definition decode_scalar op := match decode_named op with
+  | Some (idx,d,TImplementation n sig,args) => Some (idx,d,n,sig,args)
+  | _ => None end.
+
+Lemma decode_spec op idx d n sig args : decode_scalar op = Some (idx,d,n,sig,args) ->
+  op = scalar_op idx d n sig args.
+Proof.
+  unfold decode_scalar. destruct (decode_named op) as [[[[i dst] target] xs]|] eqn:Dec; [|discriminate].
+  destruct target; try discriminate. injection 1; intros; subst. now apply named_spec.
 Qed.
 
 (** The plan no longer records the result width. We check the

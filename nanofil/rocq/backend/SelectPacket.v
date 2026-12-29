@@ -390,3 +390,13 @@ Proof.
     + cbn [rload class_half]. unfold load_const_reg. repeat match goal with |- context [if ?b then _ else _] => destruct b end.
       all: split; [cbn [app List.length rlower_load lower_load]; now rewrite Size|constructor; [reflexivity|now constructor]].
 Qed.
+
+Lemma sent_classes rc s u e R args xs zs (ps : list (class * name)) :
+  packed rc s u e R args xs zs -> map fst ps = map arg_class args ->
+  Forall2 (fun p x => word_at_class (fst p) x = Some x) ps xs.
+Proof.
+  intro Given. revert ps. induction Given; intros [|[k n] ps] E; try discriminate; [constructor| |].
+  all: injection E as K Rest; subst k; constructor; try now apply IHGiven.
+  - destruct half; cbn [fst SelectMoves.width word_at_class]; do 2 f_equal; apply wrap_wrap.
+  - reflexivity.
+Qed.

@@ -56,6 +56,30 @@ Qed.
 Lemma no_prefix locs rest : real_head (locs ++ rest) -> prepared_insts locs = [] -> locs = [].
 Proof. destruct locs as [|i locs]; [reflexivity|]. destruct i; simpl; tauto || discriminate. Qed.
 
+(** Both local and imported calls resume at the exact source suffix.
+    The caller must finish the result moves before this next cut. *)
+Lemma call_successor os md x n eb b pre g post off op :
+  let rest := flat_map source post ++ residual b (pre ++ g :: post) in
+  In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) -> action x = Instruction n eb off op ->
+  nth_error (fn_blocks (fn x)) n = Some b -> nth_error (allocated_blocks (lowered x)) n = Some eb ->
+  aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
+  chosen g = [op] -> real_head rest -> ordinary_cut os md (finish os x) /\
+  forall l, lf_fn (lc_frame l) = fn x -> lf_at (lc_frame l) = Exec (b_label b) rest (b_jump b) ->
+    exists y, site os md y l (finish os x).
+Proof.
+  intros rest X Listed Act B E Aligned Prefix Pick Head.
+  assert (Next : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by now rewrite <- app_assoc.
+  destruct (suffix_site os md x X Listed n b eb (pre ++ [g]) post B E Next)
+    as (Cut & locs & tail & Tail & Empty & Site).
+  rewrite <- app_assoc in Tail. change (rest = locs ++ tail) in Tail. rewrite Tail in Head.
+  apply no_prefix in Head; [subst locs|exact Empty]. cbn [app] in Tail. subst tail.
+  assert (End : S (length (before_block os (index x) (fn x) (lowered x) (context x) n)) +
+    length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))) = finish os x).
+  { unfold finish,start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
+    cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
+  now rewrite End in Cut,Site.
+Qed.
+
 (** When the callee returns, the caller tests the exception flag
     and copies any result from RDX. The IR waits at the next instruction. *)
 Lemma call_window os md x n eb b pre g post off op d invoke extra st locals cs pop :
@@ -84,16 +108,9 @@ Proof.
   { pose proof (f_equal (@length _) Ops) as Size. rewrite length_app,length_firstn in Size. cbn [length] in Size. lia. }
   assert (Len : length (flat_map chosen pre) = off) by (rewrite Prefix,length_firstn; lia).
   assert (Next : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by now rewrite <- app_assoc.
-  destruct (suffix_site os md x X Listed n b eb (pre ++ [g]) post B E Next)
-    as (Cut & locs & tail & Tail & Empty & Site).
-  rewrite <- app_assoc in Tail. change (rest = locs ++ tail) in Tail. rewrite Tail in Head.
-  apply no_prefix in Head; [subst locs|exact Empty]. cbn [app] in Tail. subst tail.
+  destruct (call_successor os md x n eb b pre g post off op X Listed Act B E Aligned Prefix Pick Head) as [Cut Site].
   set (result := release pop ++ rfast_result (context x) Registers (result_slots d)) in *.
-  assert (End : S (length (before_block os (index x) (fn x) (lowered x) (context x) n)) +
-    length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))) = last + length extra).
-  { unfold last,resume,pc,start. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
-    cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r.
-    unfold emitted in Code. rewrite Act in Code. rewrite Code,!length_app. lia. }
+  assert (End : finish os x = last + length extra) by (unfold finish,last,resume,pc; rewrite Code,!length_app; lia).
   rewrite End in Cut,Site. rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Before Both].
   destruct (placed_split _ _ _ _ Both) as [After Extra].
   assert (Positive : 0 < length result) by (destruct d; unfold result,rfast_result; rewrite length_app; cbn [result_slots channel pointer_channel app length]; lia).
@@ -169,11 +186,11 @@ Lemma scalar_resume os md x rc private target dst d off ws :
   let resume := SelectCall.continuation private (start os x + length (setup_lines rc private ws)) in
   slot (rc_cx rc) KThread = Some off ->
   label_pc (output_lines os) target = Some dst ->
-  entry_at os md dst = true -> emitted x = invoke ++ release (reservation ws) ++ rfast_result rc Registers (result_slots d) ->
-  resume = start os x + length invoke /\ resumes os md x = [resume].
+  emitted x = invoke ++ release (reservation ws) ++ rfast_result rc Registers (result_slots d) ->
+  resume = start os x + length invoke /\ resumes os md x = if entry_at os md dst then [resume] else [].
 Proof.
-  intros invoke resume Slot Label Entry Code.
-  assert (Call : plan_call os md (ins0 "call" [sym target]) = true).
+  intros invoke resume Slot Label Code.
+  assert (Call : plan_call os md (ins0 "call" [sym target]) = entry_at os md dst).
   { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) target). now rewrite Label. }
   pose proof (setup_free rc private ws (output_lines os)) as No.
   set (prefix := setup_lines rc private ws) in *.
@@ -194,5 +211,6 @@ Proof.
   { clear -Free. induction tail as [|l tail IH]; intro pc; [reflexivity|].
     cbn [forallb] in Free. apply andb_true_iff in Free as [Quiet Rest]. apply negb_true_iff in Quiet.
     cbn [numbered]. rewrite Quiet. now apply IH. }
-  destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call,NoMore; reflexivity.
+  destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app];
+    rewrite Call,NoMore; now destruct (entry_at os md dst).
 Qed.

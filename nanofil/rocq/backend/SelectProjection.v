@@ -68,19 +68,23 @@ Definition registered w s ls F := forall x cap, roots F x cap ->
   exists link o i, In link ls /\ linked_frame s (saved_origin s) link o /\ o <> 0 /\
     listed w o (word_at s o) /\ ordinary s (word_at s o) i /\ x = link+16+8*i.
 
-Theorem projected_trace w md rt c l s ls K ro arrays :
-  let base := call_machine c in let cs := lc_callers l in
+(** A thunk can move the stack pointer below the suspended caller's
+    return address. The collector still follows the same chain and
+    reads the pointer slots in the current machine. *)
+Theorem projected_trace w md rt c l cs entry s ls K ro arrays :
+  let base := call_machine c in
   validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> honest w rt -> backed c s ->
-  chain md base cs s s ls -> Forall2 (SelectSuspended.caller md rt s) cs ls ->
+  chain md base cs entry s ls -> stack s <= stack entry -> top s = top entry ->
+  Forall2 (SelectSuspended.caller md rt s) cs ls ->
   limit base - stack_slack + 8 <= stack s -> retained_on w md c l s K ro arrays ->
   Forall2 (waiting w md K (lc_mem l) ro s) cs ls -> registered w s ls (projection md cs ls base s).
 Proof.
-  intros base cs Valid Plain Reads Ready Honest Map Chain Callers Low Heap All x cap Slot.
+  intros base Valid Plain Reads Ready Honest Map Chain Below HeadEq Callers Low Heap All x cap Slot.
   pose proof (proj1 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot)) as Bounds.
   split; [intros i I; change (stack s + 8 <= x+i < stack base + 8); lia|].
   assert (Links : forall q, In q ls -> linked_frame s (saved_origin s) q (word_at s (q+8))).
   { pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. destruct ls as [|p ls]; [intros q Q; contradiction|].
-    destruct Prefix as [Eq [NZ Rest]]. change (top s = p) in Eq. subst p.
+    destruct Prefix as [Eq [NZ Rest]]. change (top entry = p) in Eq. rewrite <- HeadEq in Eq. subst p.
     assert (Head : linked_frame s (saved_origin s) (top s) (word_at s (top s+8))).
     { unfold saved_origin. destruct (top s =? 0) eqn:Zero.
       - apply Z.eqb_eq in Zero. contradiction.
@@ -88,7 +92,7 @@ Proof.
     intros q [<-|Q]; [exact Head|]. eapply older; eassumption. }
   destruct Slot as (k & fr & pd & p & pl & rc & n & ptr & d & At & Pos & Lower & Context & Class & Need & Skip & Read & AtSlot & -> & _).
   assert (Member : nth_error (map fst cs) k = Some fr) by now rewrite nth_error_map,At.
-  destruct (suspended_word w md rt c cs s s ls (saved_origin s) Valid Plain Reads Ready Map Chain Callers
+  destruct (suspended_word w md rt c cs entry s ls (saved_origin s) Valid Plain Reads Ready Map Chain Callers
     ltac:(fold base; lia) Links k fr n Member Class Need) as (q & Index & Root).
   rewrite Pos in Index. injection Index as <-.
   destruct Root as (pl' & rc' & o & which & i & parent & off & Fn & Plan & Ctx & Link & Kind & Symbol &

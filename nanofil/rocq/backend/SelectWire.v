@@ -158,15 +158,13 @@ Proof.
   - intro Words. apply stack_received; [now left|]. rewrite Z.mul_0_r,Z.add_0_r. exact Words.
 Qed.
 
-Lemma direct_received private rc s u e R args xs zs f w : packed rc s u e R args xs zs ->
+Lemma direct_words private rc s u e R args xs zs f w : packed rc s u e R args xs zs ->
   map fst (fn_params f) = map arg_class args ->
-  (forall n k, In (k,n) (fn_params f) -> In (P,n) (fn_params f) -> k = P) ->
   (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) (initial w) = get_reg S64 (snd r) (place bank zs u)) ->
   overflow_words private (initial w) (skipn 4 zs) ->
-  paired_at w R (fn_params f) [] (sources (fn_params f) (map (direct_location private) (inputs f)) []) (bindings f xs).
+  Forall2 (fun l z => incoming w l = Some z) (map (direct_location private) (inputs f)) zs.
 Proof.
-  intros Given Params Unique Read Extra. unfold bindings.
-  eapply packed_bind; [exact Given|exact Params|apply incl_refl|exact Unique| |now intros n].
+  intros Given Params Read Extra.
   assert (Types : Forall (fun k => float_class k = false) (map word_class (Abi.fast_args args))).
   { clear Params Read Extra. induction Given; [constructor|destruct half|]; unfold Abi.fast_args in *;
       cbn; repeat constructor; assumption. }
@@ -188,4 +186,16 @@ Proof.
   - rewrite length_firstn. cbn [bank List.length]. lia.
   - rewrite <- (firstn_skipn 4 zs) in Wide. now apply Forall_app in Wide as [Left Right].
   - intros r H. rewrite Read by assumption. destruct zs as [|x [|y [|z [|t [|q tail]]]]]; reflexivity.
+Qed.
+
+Lemma direct_received private rc s u e R args xs zs f w : packed rc s u e R args xs zs ->
+  map fst (fn_params f) = map arg_class args ->
+  (forall n k, In (k,n) (fn_params f) -> In (P,n) (fn_params f) -> k = P) ->
+  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) (initial w) = get_reg S64 (snd r) (place bank zs u)) ->
+  overflow_words private (initial w) (skipn 4 zs) ->
+  paired_at w R (fn_params f) [] (sources (fn_params f) (map (direct_location private) (inputs f)) []) (bindings f xs).
+Proof.
+  intros Given Params Unique Read Extra. unfold bindings.
+  eapply packed_bind; [exact Given|exact Params|apply incl_refl|exact Unique| |now intros n].
+  exact (direct_words private _ _ _ _ _ _ _ _ _ _ Given Params Read Extra).
 Qed.

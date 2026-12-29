@@ -49,7 +49,8 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   SelectFramed.retained_world w md c m t K ro arrays -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
   FileCall.registers K ro m (result_type rc dest) k t o ->
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro t (get_reg S64 RCX t) (ptr_cap p)) ->
-  exists next, open_lstep E_safe ge lo l next /\ open_reached E_safe md ge c next /\ open_replay E_safe md ge c next /\
+  exists st, let next := resume_at l site m st in
+    open_lstep E_safe ge lo l next /\ open_reached E_safe md ge c next /\ open_replay E_safe md ge c next /\
     frame_ready next /\ fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo (resumed parent next)
       (rfast_result rc Registers (result_slots dest)) pc next t.
 Proof.
@@ -73,7 +74,7 @@ Proof.
   pose proof (import_cut _ _ _ _ _ _ _ st m Program Ready Reach Site) as Empty. fold next in Empty.
   assert (Control' : frame_ready next).
   { destruct Control as (_ & Locals & Fuel & _). split; [reflexivity|]. split; [exact Locals|]. split; [exact Fuel|intros; discriminate]. }
-  exists next. split; [exact Step|]. split.
+  exists st. split; [exact Step|]. split.
   { destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]]. }
   split; [exact (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Step Safe)|].

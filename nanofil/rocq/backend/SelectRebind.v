@@ -46,11 +46,12 @@ Qed.
     as its arguments. It can reuse the checks at each call site if
     the runtime still meets its previous obligations. *)
 Theorem ready_rebind md c : ready w md c ->
+  (exists thread, stack (call_machine c) <= stack thread /\ confined thread c D) ->
   (forall K ro, public_packet w c K ro -> registration (registered_frame w) w c K ro ->
     registration D w c K ro) ->
   ready next md c.
 Proof.
-  intros R Reg. destruct R as [Init Hist Space Bytes Regions Gen Data Fn Fast Imports Values Stable Store Pointer].
+  intros R Bound Reg. destruct R as [Init Hist Space Bytes Regions Gen Data Fn Fast Imports Values Stable Store Pointer Room Local Inline _].
   constructor; try assumption.
   - destruct Init as [(Member & spec & u & Spec & Label & Mem & State &
       (Place & (K & Heap & Apart & Stack & (Links & Frames & Roots & Slots) & Packet & Cache & Tables & Rules & Protect & Before) & Rest) & Args) Typed].

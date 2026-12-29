@@ -54,9 +54,6 @@ Qed.
 (** Each file adds its own suspended frames to the older registration.
     The callee can use the argument area, so we exclude that loan from
     the bytes it must preserve. *)
-Definition confined base c D := forall x, private D x ->
-  stack (call_machine c)+8 <= x < stack base+8 /\ ~ lent c x.
-
 Definition suspend md cs ls parent c D :=
   let fresh := projection md cs ls (call_machine parent) (call_machine c) in
   Footprint (fun x => private D x \/ (private fresh x /\ ~ lent c x))

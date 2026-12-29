@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectFlight SelectReturn SelectFragment SelectInv SelectFamilies SelectRelease.
 From Backend Require SelectRuntime SelectRetained SelectFramed SelectFramedExample
   SelectInstall SelectHomes SelectTyped LocatedReplay SelectResult SelectSuspended SelectForwardWindow
-  SelectForwardTrace SelectPoll SelectWire.
+  SelectForwardTrace SelectPoll SelectWire SelectImport.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -113,21 +113,22 @@ Qed.
     machine back into its caller. Its access and stop rules apply to
     every finite prefix, including the five instructions of the stack
     check. The final outcome still belongs to the outer invocation. *)
-Theorem from_cut c l pc u :
+Theorem from_cut table c l pc u :
   validated md -> covered family md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectRuntime.honest w rt ->
+  SelectImport.links w table rt _ a md ge ->
   cuts os md pc = true -> amd64_reaches a c pc u -> rep os md (settled w md os a ge) c l pc u ->
   exists sel : selected (fun call => SelectRuntime.ready w md call /\ returns_outside a call /\ SelectRuntime.sites_for w md call a)
     FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo,
     sel_rep _ _ _ _ _ _ _ sel c l pc u.
 Proof.
-  intros Valid (Plain & Reads & All) Built Unique Env Honest Cut Reach State.
+  intros Valid (Plain & Reads & All) Built Unique Env Honest Link Cut Reach State.
   assert (Typed : forall call here, SelectRuntime.ready w md call -> reached md ge call here -> located_operands lo here).
   { intros call here Ready (fuel & init & first & Neg & Start & Path). destruct Env as [Env _].
     exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
       (SelectTyped.typed_call w md Valid ge call fuel init first Env Ready Neg Start) here Path). }
-  destruct (simulation w md os a ge hs All Built Unique Typed Valid Plain Reads Env Honest) as [Seed Run].
+  destruct (simulation w md os a ge hs All Built Unique Typed Valid table Plain Reads Env Honest Link) as [Seed Run].
   set (rel := fun call here j v => rep os md (settled w md os a ge) call here j v /\ amd64_reaches a call j v).
   assert (Step : forall call here j v, cuts os md j = true -> rel call here j v ->
     segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md) rel call false here j v).

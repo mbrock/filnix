@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64Flow Amd64Procedure Amd64File Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation
   Gimso SelectRep SelectFile SelectFragment SelectStack SelectCall SelectDriver SelectInv SelectMoves SelectResult
   SelectRetained SelectProjection SelectInvoke OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit
-  SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectReservation SelectRelease SelectImportPacket.
+  SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectImportResult SelectReservation SelectRelease SelectImportPacket.
 From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -17,9 +17,9 @@ Local Open Scope Z_scope.
 (** The caller reclaims its packet before it tests the exception flag.
     The addition changes only the stack pointer and flags, so the
     result still describes the same IR step. *)
-Definition back_at w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l t :=
+Definition back_at w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t :=
   let result := FileCall.result (SelectRuntime.function_lower w) in let lo := layout_of md in
-  fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists next,
+  fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m st, let next := resume_at l site m st in
     open_lstep E_safe ge lo l next /\ open_reached E_safe md ge c next /\ open_replay E_safe md ge c next /\
     frame_ready next /\ fragment result a c ge lo (resumed w md os a c parent next)
       (rfast_result rc Registers (result_slots dest)) (resume + length (release pop))%nat next v)
@@ -68,7 +68,7 @@ Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l
   SelectFramedSafety.delivered_with F (SelectRuntime.rebind w
     (SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)))
     (environment b) inner k v o m ->
-  saved_words entry v /\ back_at w md os a ge c parent rc dest pop pc l (unwind entry v).
+  saved_words entry v /\ back_at w md os a ge c parent rc dest pop pc l site (unwind entry v).
 Proof.
   intros base lf f pm inner child links F pop Program Ready Reach Replay Control Site Args Safe Plan Ctx Framed NZ Home Res Ret
     State Map Suspended SP Room Saves TLS Head Chain Size Prior Away
@@ -118,6 +118,7 @@ Proof.
     ltac:(unfold top_link in Head,Link |- *; rewrite Thread,Thread' in Head; rewrite Thread' in Link |- *; congruence)
     ltac:(unfold SelectRuntime.word_at; rewrite B; exact Limit)) as Restored.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
+  exists m.
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
     Control Site Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ ltac:(rewrite B; exact Lock) _ _).
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.

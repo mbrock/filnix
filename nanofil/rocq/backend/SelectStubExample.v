@@ -189,6 +189,7 @@ Proof.
   - intros Bad. contradiction Bad. reflexivity.
   - intros Bad. contradiction Bad. reflexivity.
   - apply sample_inline; reflexivity.
+  - apply empty_confined.
 Qed.
 
 Lemma ready_outer : SelectRuntime.ready_all model md request.

@@ -1450,4 +1450,9 @@ SelectStubSave.v
 SelectStubFrame.v
 SelectStubPrefix.v
 SelectStubRun.v
+SelectStubRoots.v
+SelectStubLive.v
+SelectImportSegment.v
+SelectOutsideForm.v
+SelectImportRun.v
 Extract.v
