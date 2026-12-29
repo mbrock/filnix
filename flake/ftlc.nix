@@ -24,6 +24,7 @@ import nixpkgs {
               ../packages/ftlc-prefetch.patch
               ../packages/ftlc-callbacks.patch
               ../packages/ftlc-word-slices.patch
+              ../packages/ftlc-defer-dispatch.patch
             ];
             postCheck = ''
               # A fresh thread has no spare space for the prefetcher's first allocation.
@@ -68,6 +69,16 @@ import nixpkgs {
               build/ftlc -c table.c -o table.o
               build/ftlc table.o -L. -lcallback -o table
               ./table
+
+              # An early unit calls through a pointer supplied by a later unit.
+              echo 'int apply(int (*f)(int)) { return f(7); }' > apply.c
+              cat > later.c <<'EOF'
+              int apply(int (*)(int));
+              static int triple(int x) { return 3 * x; }
+              int main(void) { return apply(triple) != 21; }
+              EOF
+              build/ftlc apply.c later.c -o dispatch
+              ./dispatch
 
               # Extracting bytes from a word must preserve each byte's signedness.
               cat > word.c <<'EOF'
