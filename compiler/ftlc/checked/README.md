@@ -727,11 +727,19 @@ stack lowers stay in the jump buffer's payload so concurrent FUGC never inspects
 popped stack headers. On `longjmp`, the runtime checks alignment, allocation
 bounds, the shadow sentinel, the serial number, and the zero padding, finds the
 active frame carrying that serial on `thread->top_frame`, unwinds every inner
-borrow scope, restores `thread->top_frame` and `frame->lowers[0 .. aux_begin)`,
-and traps if the buffer is stale, forged, corrupted, uninitialized, or unwound.
+borrow scope and dynamic `alloca` allocation, restores `thread->top_frame` and
+`frame->lowers[0 .. aux_begin)`, and traps if the buffer is stale, forged,
+corrupted, uninitialized, or unwound.
 Copying a live `jmp_buf` with `memcpy` preserves the sentinel and succeeds while
 its frame stays on the stack; copying only integer words or jumping after return
 traps.
+
+Dynamic stack allocations from `alloca` and `__builtin_alloca_with_align` back
+onto revocable collector-managed objects linked on a per-thread list. Each
+allocation narrows its header to the exact requested byte size, rejects `free`
+and `realloc`, accepts stack-pointer stores only from the same or an enclosing
+frame, and revokes on function return or `longjmp` unwind. Over-aligned
+variable-length arrays lower through `__pz_aligned` and free on block exit.
 
 FTLC's lowering pins locals modified after `setjmp` with barriers, so checked
 FTLC runs pre-instrumentation local promotion and single-use helper inlining on
@@ -741,8 +749,9 @@ struct from heap state while the call is active; escape analysis gives those
 escaping locals revocable heap borrows that are invalidated when the frame
 returns or unwinds. The [jump example](jumps.c) tests valid jumps, loop
 overwrite semantics, pointer-capability snapshotting, live `memcpy` copies,
-collection across jumps, volatile accesses, and 25 invalid-buffer and revocation
-traps across `-O0` through `-O3` on both collectors.
+collection across jumps, volatile accesses, dynamic `alloca`, over-aligned VLAs,
+and 34 invalid-buffer and revocation traps across `-O0` through `-O3` on both
+collectors.
 
 The allocator, collector, numeric parsers and native I/O routines are trusted. The pass
 rejects other runtime calls, native callbacks, `sigsetjmp`, raw system calls

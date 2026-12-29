@@ -469,7 +469,10 @@ ftlc.overrideAttrs (
                   uninitialized corrupted-serial corrupted-padding forged-int-copy overwritten-outer \
                   freed-buf short-buf readonly-buf misaligned-buf free-borrowed realloc-borrowed \
                   freed-across-jump volatile-oob volatile-shadow-clear borrowed-local-escape \
-                  stale-copied-buf freed-collected-across-jump jmp-buf-deref
+                  stale-copied-buf freed-collected-across-jump jmp-buf-deref \
+                  alloca-oob alloca-zero-deref alloca-free alloca-realloc \
+                  alloca-escape-return alloca-escape-longjmp alloca-callee-escape-longjmp \
+                  alloca-stack-escape vla-aligned-oob
               done
             done
             for opt in -O0 -O3; do
@@ -508,7 +511,7 @@ ftlc.overrideAttrs (
                 closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env
               TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \
                 bad-zone short-format locale-write locale-end short-stamp short-sleep short-clock bad-locale short-ctime \
-                short-encoding unterminated-name
+                short-encoding unterminated-name short-wctomb short-mbtowc-src short-mbtowc-dst short-mblen
               mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
                 read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
                 unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly \
@@ -871,7 +874,7 @@ ftlc.overrideAttrs (
             posix)        (cd "$run" && PZ_TEST=Abc "$bin" >/dev/null) ;;
             jumps|stdfil)
               (cd "$run" && "$bin" >/dev/null)
-              faults=25
+              faults=34
               if [ "$name" = stdfil ]; then faults=6; fi
               for n in $(seq 1 "$faults"); do
                 args=()

@@ -352,6 +352,7 @@ _Static_assert(sizeof(struct __pz_handler) == 40, "update the handler slot in pi
 struct __pz_jump {
     jmp_buf state;
     struct __pz_scope *saved_scope;
+    struct __pz_handler *saved_alloca;
     unsigned long serial;
     unsigned long num_lowers;
     void *stack_snap[];
@@ -365,6 +366,7 @@ _Static_assert(sizeof(struct __pz_scope) == 16, "update the scope slot in pizlo.
 
 static _Alignas(16) struct __pz_header __pz_jmp_sentinel;
 static struct __pz_scope *__pz_top;
+static struct __pz_handler *__pz_alloca_top;
 static unsigned long __pz_serial;
 unsigned long __pz_stack_lo;
 unsigned long __pz_stack_size;
@@ -874,6 +876,9 @@ __attribute__((noinline)) void *__pz_transfer_stack(void *val_lower, void *dest_
         for (struct __pz_handler *h = s->handlers; h; h = h->next)
             if ((void *)(h->header + 1) == dest_lower)
                 return vdepth <= h->depth ? val_lower : 0;
+    for (struct __pz_handler *h = __pz_alloca_top; h; h = h->next)
+        if ((void *)(h->header + 1) == dest_lower)
+            return vdepth <= h->depth ? val_lower : 0;
     return 0;
 }
 
@@ -1130,6 +1135,25 @@ static void __pz_hold(int on) {
     }
 }
 
+static void __pz_shard_insert(struct __pz_handler *rec) {
+    struct __pz_shard *shard = __pz_shard_of(rec->header);
+    __ftl_spin_lock(&shard->lock);
+    rec->all_prev = 0;
+    rec->all_next = shard->borrowed;
+    if (rec->all_next) rec->all_next->all_prev = rec;
+    __atomic_store_n(&shard->borrowed, rec, __ATOMIC_RELEASE);
+    __ftl_spin_unlock(&shard->lock);
+}
+
+static void __pz_shard_remove(struct __pz_handler *h) {
+    struct __pz_shard *shard = __pz_shard_of(h->header);
+    __ftl_spin_lock(&shard->lock);
+    if (h->all_prev) h->all_prev->all_next = h->all_next;
+    else __atomic_store_n(&shard->borrowed, h->all_next, __ATOMIC_RELEASE);
+    if (h->all_next) h->all_next->all_prev = h->all_prev;
+    __ftl_spin_unlock(&shard->lock);
+}
+
 __attribute__((noinline)) void __pz_enter(struct __pz_scope *s, struct __pz_thread *t,
                                           unsigned long handlers, int stress) {
     if (handlers && stress) __pz_gc_collect(t);
@@ -1163,13 +1187,7 @@ __attribute__((noinline)) void *__pz_borrow(struct __pz_thread *t, unsigned long
     rec->depth = depth;
     rec->next = s->handlers;
     s->handlers = rec;
-    struct __pz_shard *shard = __pz_shard_of(h);
-    __ftl_spin_lock(&shard->lock);
-    rec->all_prev = 0;
-    rec->all_next = shard->borrowed;
-    if (rec->all_next) rec->all_next->all_prev = rec;
-    __atomic_store_n(&shard->borrowed, rec, __ATOMIC_RELEASE);
-    __ftl_spin_unlock(&shard->lock);
+    __pz_shard_insert(rec);
     return (void *)(h + 1);
 }
 
@@ -1180,13 +1198,97 @@ __attribute__((noinline)) void __pz_leave(struct __pz_scope *s) {
         struct __pz_handler *h = s->handlers;
         s->handlers = h->next;
         __pz_gc_free(h->header);
-        struct __pz_shard *shard = __pz_shard_of(h->header);
-        __ftl_spin_lock(&shard->lock);
-        if (h->all_prev) h->all_prev->all_next = h->all_next;
-        else __atomic_store_n(&shard->borrowed, h->all_next, __ATOMIC_RELEASE);
-        if (h->all_next) h->all_next->all_prev = h->all_prev;
-        __ftl_spin_unlock(&shard->lock);
+        __pz_shard_remove(h);
     }
+}
+
+static const struct __pz_function_origin __pz_alloca_fo = {
+    { "__pz_alloca", "runtime.c", 2 }, 0, 0, 0, 0, 0
+};
+static const struct __pz_origin __pz_alloca_orig = { &__pz_alloca_fo.base, 1, 1 };
+
+__attribute__((noinline)) long __pz_alloca_mark(void) {
+    return (long)__pz_alloca_top;
+}
+
+__attribute__((noinline)) void __pz_alloca_release(long mark) {
+    struct __pz_handler *target = (struct __pz_handler *)mark;
+    while (__pz_alloca_top != target) {
+        struct __pz_handler *h = __pz_alloca_top;
+        if (!h) __builtin_trap();
+        __pz_alloca_top = h->next;
+        __pz_gc_free(h->header);
+        __pz_shard_remove(h);
+        free(h);
+    }
+}
+
+__attribute__((noinline)) void *__pz_alloca(unsigned long size, unsigned long align,
+                                            struct __pz_thread *t, unsigned long depth,
+                                            int stress, void **root_slot) {
+    if (align < 16) align = 16;
+    if ((align & (align - 1)) || align > 0x40000000UL || size > 0x7fffffffffffUL)
+        __builtin_trap();
+    if (stress) __pz_gc_collect(t);
+    struct __pz_handler *rec = malloc(sizeof *rec);
+    if (!rec) __builtin_trap();
+    struct __pz_header *h = align > 16
+        ? __pz_gc_alloc_aligned(t, size, align)
+        : __pz_gc_alloc(t, size);
+    if (!h) {
+        free(rec);
+        __builtin_trap();
+    }
+    struct {
+        struct __pz_frame *parent;
+        const struct __pz_origin *origin;
+        void *lowers[2];
+    } root;
+    root.parent = t->top_frame;
+    root.origin = &__pz_alloca_orig;
+    root.lowers[0] = (void *)(h + 1);
+    root.lowers[1] = 0;
+    t->top_frame = (struct __pz_frame *)&root;
+
+    void *upper = (char *)(h + 1) + size;
+    if (h->upper != upper) {
+        if (size & 7) {
+            __pz_gc_ensure_aux(t, h);
+            h = (struct __pz_header *)root.lowers[0] - 1;
+            upper = (char *)(h + 1) + size;
+        }
+        h->upper = upper;
+    }
+
+    // Link each dynamic allocation onto a collector-scanned chain rooted in
+    // the caller's frame so the object stays live until return or longjmp.
+    struct __pz_header *nh = __pz_gc_alloc(t, 2 * sizeof(void *));
+    if (!nh) {
+        t->top_frame = root.parent;
+        free(rec);
+        __builtin_trap();
+    }
+    root.lowers[1] = (void *)(nh + 1);
+    void **naux = (void **)__pz_gc_ensure_aux(t, nh);
+    void *payload = root.lowers[0];
+    void *node = root.lowers[1];
+    void *prev = *root_slot;
+    naux[0] = prev;
+    naux[1] = payload;
+    if (*__pz_marking_ptr) {
+        if (prev) __pz_gc_store_barrier(t, prev);
+        __pz_gc_store_barrier(t, payload);
+        __pz_gc_store_barrier(t, node);
+    }
+    *root_slot = node;
+    t->top_frame = root.parent;
+
+    rec->header = (struct __pz_header *)payload - 1;
+    rec->depth = depth;
+    rec->next = __pz_alloca_top;
+    __pz_alloca_top = rec;
+    __pz_shard_insert(rec);
+    return payload;
 }
 
 static const struct __pz_function_origin __pz_sj_fo = {
@@ -1292,6 +1394,7 @@ __attribute__((noinline)) long *__pz_setjmp_prep(struct __pz_thread *t, long *en
         }
     }
     j->saved_scope = __pz_top;
+    j->saved_alloca = __pz_alloca_top;
 
     eh = (struct __pz_header *)lower - 1;
     void **eshadow = (void **)(eh->aux & PZ_ADDR_MASK);
@@ -1331,6 +1434,7 @@ __attribute__((noinline)) long *__pz_longjmp_prep(struct __pz_thread *t, long *e
                 if (!__pz_top) __builtin_trap();
                 __pz_leave(__pz_top);
             }
+            __pz_alloca_release((long)j->saved_alloca);
             t->top_frame = f;
             struct __pz_header *jh = (struct __pz_header *)j - 1;
             void **gc_snap = (void **)(jh->aux & PZ_ADDR_MASK);
@@ -2871,6 +2975,13 @@ unsigned long __pz_os_wcrtomb(char *s, int wc, mbstate_t *state, void *d, void *
     return n;
 }
 
+int __pz_os_wctomb(char *s, int wc, void *d) {
+    char tmp[4];
+    int n = wctomb(s ? tmp : 0, wc);
+    if (s && n > 0) __pz_commit(d, s, tmp, n);
+    return n;
+}
+
 char *__pz_os_nl_langinfo(int item, void **result) {
     __pz_hold(1);
     char *s = __pz_literal(nl_langinfo(item));
@@ -3583,6 +3694,29 @@ unsigned long __pz_os_mbrtowc(int *wc, const char *s, unsigned long n, mbstate_t
     unsigned long r = __pz_decode(&value, s, n, state, sd, md);
     if (s && wc && r < (unsigned long)-2) __pz_commit(wd, wc, &value, sizeof value);
     return r;
+}
+
+int __pz_os_mbtowc(int *wc, const char *s, unsigned long n, void *wd, void *sd) {
+    if (!s) return 0;
+    mbstate_t st = {0};
+    int value = 0;
+    unsigned long len = n < 4 ? n : 4;
+    if (len) {
+        unsigned long room = __pz_room(sd, s, 0);
+        if (len > room) len = room;
+    }
+    unsigned long r = mbrtowc(&value, s, len, &st);
+    if (r == (unsigned long)-2 && len < n) __builtin_trap();
+    if (r >= (unsigned long)-2) {
+        errno = 84;
+        return -1;
+    }
+    if (wc) __pz_commit(wd, wc, &value, sizeof value);
+    return (int)r;
+}
+
+int __pz_os_mblen(const char *s, unsigned long n, void *sd) {
+    return __pz_os_mbtowc(0, s, n, 0, sd);
 }
 
 // These scalar routines go through the same IR pass as application code.

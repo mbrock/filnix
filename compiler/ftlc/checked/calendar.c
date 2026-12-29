@@ -1,6 +1,8 @@
+#include <errno.h>
 #include <fnmatch.h>
 #include <langinfo.h>
 #include <locale.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -31,10 +33,34 @@ int main(int argc, char **argv) {
     case 14: return ctime((time_t *)shortbuf) != 0;
     case 15: setlocale(LC_CTYPE, "C.UTF-8"); return wcrtomb(shortbuf, 0x20ac, 0);
     case 16: return fnmatch("*", shortbuf, 0);
+    case 17: setlocale(LC_CTYPE, "C.UTF-8"); return wctomb(shortbuf, 0x20ac);
+    case 18: {
+        setlocale(LC_CTYPE, "C.UTF-8");
+        char trunc[1] = {'\xe2'};
+        wchar_t wc;
+        return mbtowc(&wc, trunc, 3);
+    }
+    case 19: setlocale(LC_CTYPE, "C.UTF-8"); return mbtowc((wchar_t *)shortbuf, "a", 1);
+    case 20: {
+        setlocale(LC_CTYPE, "C.UTF-8");
+        char trunc[1] = {'\xe2'};
+        return mblen(trunc, 3);
+    }
     }
     if (!setlocale(LC_CTYPE, "C.UTF-8") || wcrtomb(buf, 0x20ac, 0) != 3 ||
         memcmp(buf, "\xe2\x82\xac", 3) || wcrtomb(shortbuf, 'a', 0) != 1 || shortbuf[0] != 'a' ||
         fnmatch("a?c", "abc", 0) || !fnmatch("a?c", "ac", 0)) return 8;
+    wchar_t single = 0;
+    if (wctomb(0, 0) != 0 || wctomb(buf, 0x20ac) != 3 || memcmp(buf, "\xe2\x82\xac", 3) ||
+        wctomb(shortbuf, 'b') != 1 || shortbuf[0] != 'b' ||
+        mbtowc(0, 0, 0) != 0 || mbtowc(&single, buf, 3) != 3 || single != 0x20ac ||
+        mbtowc(&single, "", 1) != 0 || single != 0 ||
+        mblen(0, 0) != 0 || mblen(buf, 3) != 3 || mblen("", 1) != 0) return 11;
+    errno = 0;
+    if (mbtowc(&single, "\xff", 1) != -1 || errno != EILSEQ) return 12;
+    errno = 0;
+    if (mbtowc(&single, "\xe2\x82", 2) != -1 || errno != EILSEQ) return 13;
+    if (mblen("\xff", 1) != -1) return 14;
     if (mbrlen(buf, 1, 0) != (size_t)-2 || mbrtowc(0, "A", 1, 0) != 1 ||
         mbrlen(buf + 1, 2, 0) != 2) return 9;
     const wchar_t *w = L"a\u20ac", *start = w;

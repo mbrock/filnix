@@ -92,7 +92,7 @@ static bool exports_cursor(const Inst* i) {
 
 static bool required_alloc(StringView name) {
     return name == "__ftl_alloc" || name == "__ftl_alloc_raw" || name == "__ftl_alloc_exc" ||
-           name == "__ftl_node_take" || name == "__ftl_node_alloc";
+           name == "__ftl_alloc_aligned" || name == "__ftl_node_take" || name == "__ftl_node_alloc";
 }
 
 static bool collecting_os(StringView name) {
@@ -481,7 +481,7 @@ struct Pass {
     Inst* main_argv_orig = nullptr;
     i64 num_ptr_slots = 0, num_stack_auxes = 0, next_stack_aux = 0;
     i64 num_setjmps = 0, next_setjmp = 0;
-    i64 scratch0 = -1, scratch1 = -1;
+    i64 scratch0 = -1, scratch1 = -1, alloca_slot = -1;
     i32 origin_gid = -1;
 
     IRBuilder out() { return IRBuilder(f, b); }
@@ -1046,7 +1046,7 @@ struct Pass {
             }
         } while (changed);
 
-        bool need_scratch = false;
+        bool need_scratch = false, need_alloca_root = false;
         for (Inst* a : borrowed) add_rooted(a);
         for (usize k = 0; k < f.blocks.size(); ++k) {
             Block* block = f.blocks[k];
@@ -1063,6 +1063,9 @@ struct Pass {
                     for (Inst* v : live) add_rooted(v);
                 }
                 need_scratch |= needs_scratch_inst(i);
+                if (i->op == Op::Call && i->callee->is_runtime && !i->callee->user_body &&
+                    i->callee->name == "__ftl_alloca")
+                    need_alloca_root = true;
                 for (Inst* v : i->ops) add(live, v);
                 if (auto it = sink_dst.find(i); it != sink_dst.end()) add(live, it->second);
                 if (i->op == Op::Call && images.waits(i->callee))
@@ -1076,6 +1079,7 @@ struct Pass {
             scratch0 = num_ptr_slots++;
             scratch1 = num_ptr_slots++;
         }
+        if (need_alloca_root) alloca_slot = num_ptr_slots++;
     }
 
     // FTLC represents a FILE as fd + 1, never as an address to dereference.
@@ -1117,8 +1121,9 @@ struct Pass {
                 return;
             }
             bool required = required_alloc(g->name);
+            bool aligned = g->name == "aligned_alloc" || g->name == "__ftl_alloc_aligned";
             if (g->is_runtime && i->ty == Ty::Ptr &&
-                (((required || g->name == "malloc") && i->ops.size() == 1) || ((g->name == "calloc" || g->name == "aligned_alloc") && i->ops.size() == 2) ||
+                ((((required && !aligned) || g->name == "malloc") && i->ops.size() == 1) || ((g->name == "calloc" || aligned) && i->ops.size() == 2) ||
                  (g->name == "realloc" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr))) {
                 bool used0 = false;
                 if (g->name == "realloc") {
@@ -1126,7 +1131,7 @@ struct Pass {
                     slot_addr(i->ops[0], old_c, scratch0, used0);
                     add_operand(i, old_c);
                 }
-                i->callee = images.helper(g->name == "realloc" ? "__pz_realloc" : g->name == "aligned_alloc" ? "__pz_aligned" : "__pz_alloc");
+                i->callee = images.helper(g->name == "realloc" ? "__pz_realloc" : aligned ? "__pz_aligned" : "__pz_alloc");
                 if (i->ops.size() == 1) add_operand(i, word(1));
                 add_operand(i, thread);
                 add_operand(i, out().constant(Ty::I32, images.stress));
@@ -1178,6 +1183,30 @@ struct Pass {
                 add_operand(i, thread);
                 b->append(i);
                 on_safepoint();
+                return;
+            }
+            if (g->is_runtime && g->name == "__ftl_alloca" && i->ops.size() == 2 &&
+                i->ops[0]->ty == Ty::I64 && i->ops[1]->ty == Ty::I64 && i->ty == Ty::Ptr) {
+                if (!frame || alloca_slot < 0) fatal("--pizlo-stack: %s: missing alloca root slot", f.name.c_str());
+                i->callee = images.helper("__pz_alloca");
+                add_operand(i, thread);
+                add_operand(i, depth);
+                add_operand(i, out().constant(Ty::I32, images.stress));
+                add_operand(i, out().offset(frame, 16 + 8 * alloca_slot));
+                b->append(i);
+                on_safepoint();
+                def_cap(i, i);
+                return;
+            }
+            if (g->is_runtime && g->name == "__ftl_alloca_mark" && i->ops.empty() && i->ty == Ty::I64) {
+                i->callee = images.helper("__pz_alloca_mark");
+                b->append(i);
+                return;
+            }
+            if (g->is_runtime && g->name == "__ftl_alloca_release" && i->ops.size() == 1 &&
+                i->ops[0]->ty == Ty::I64 && i->ty == Ty::None) {
+                i->callee = images.helper("__pz_alloca_release");
+                b->append(i);
                 return;
             }
             if (g->is_runtime && g->name == "setjmp" && i->ops.size() == 1 && i->ops[0]->ty == Ty::Ptr && i->ty == Ty::I32) {
@@ -1907,7 +1936,8 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             if (g == f || g == m.main || g->calls_setjmp || g->dispatch_arg >= 0 || !Pizlo::checked(g) ||
                 g->raises_isa || g->avx512_target || (g->attrs & FnAttr::NoInline) ||
                 i->ops.size() != g->params.size() ||
-                any_inst(*g, [](const Inst* v) { return v->op == Op::Alloca || v->ty == Ty::V512; }) ||
+                any_inst(*g, [](const Inst* v) { return v->op == Op::Alloca || v->ty == Ty::V512 ||
+                    (v->op == Op::Call && v->callee->is_runtime && v->callee->name == "__ftl_alloca"); }) ||
                 !any_inst(*g, [](const Inst* v) { return v->op == Op::Ret; })) continue;
             if (search || any_of(i->ops, [](Inst* arg) { return arg->op == Op::Alloca; })) calls.push_back(i);
         }
@@ -2114,7 +2144,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                 const auto& name = g->name;
                 if (images.waits(g)) seed(f);
                 if (name == "malloc" || name == "calloc" || name == "realloc" || name == "aligned_alloc" ||
-                    Pizlo::required_alloc(name) ||
+                    name == "__ftl_alloca" || Pizlo::required_alloc(name) ||
                     name == "__ftlc_collect" || name == "setjmp" || name.starts_with("__pz_fugc_") || Pizlo::collecting_os(name))
                     seed(g);
                 if (images.slots && (name == "memcpy" || name == "memmove")) seed(f);
@@ -2245,7 +2275,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                 else if (g.name == "__pz_stack_size") offsets[j] = 8;
                 else if (g.runtime_data && g.name == "errno") offsets[j] = images.glob_hdr_off[j] ? 16 : 32;
                 else if (cxx_slots[j] >= 0 && images.glob_hdr_off[j]) offsets[j] = cxx_slots[j];
-                else if (g.tls || g.name == "__pz_top") {
+                else if (g.tls || g.name == "__pz_top" || g.name == "__pz_alloca_top") {
                     next = (next + g.align - 1) & -i64(g.align);
                     offsets[j] = next;
                     next += g.size;

@@ -1,4 +1,6 @@
+#include <alloca.h>
 #include <setjmp.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -27,6 +29,7 @@ static jmp_buf g_loop_bufs[2];
 static jmp_buf g_single_buf;
 static const long ro_env[10] = {1};
 static int *g_escaped;
+static char *g_alloca_escaped;
 static void *g_borrow_sink;
 
 static void throw_error(struct State *st, int code) {
@@ -420,6 +423,157 @@ static void test_stack_ptr_snapshot(void) {
     free(hp);
 }
 
+typedef struct __attribute__((aligned(64))) {
+    int val;
+    int *ptr;
+} Aligned64;
+
+static void alloca_store_outer_stack(int *outer_p) {
+    int local = 91;
+    int **slot = alloca(2 * sizeof(int *));
+    slot[0] = outer_p;
+    slot[1] = &local;
+    __ftlc_collect();
+    if (*slot[0] != 37 || *slot[1] != 91) abort();
+}
+
+static void test_alloca_basic(void) {
+    volatile size_t odd = 13;
+    char *p = alloca(odd);
+    for (size_t i = 0; i < odd; ++i) p[i] = (char)('a' + i);
+    if (p[0] != 'a' || p[12] != 'm') abort();
+
+    void *z = alloca(0);
+    if (!z) abort();
+
+    void *aligned = __builtin_alloca_with_align(24, 64 * 8);
+    if (((uintptr_t)aligned & 63) != 0) abort();
+
+    // Odd-sized alloca carrying pointers exercises aux allocation before narrowing upper.
+    volatile size_t odd_ptr_sz = 21;
+    char *odd_buf = alloca(odd_ptr_sz);
+    int *hp = malloc(sizeof *hp);
+    if (!hp) abort();
+    *hp = 777;
+    *(int **)odd_buf = hp;
+    odd_buf[20] = 55;
+    __ftlc_collect();
+    if (**(int **)odd_buf != 777 || odd_buf[20] != 55) abort();
+
+    int outer = 37;
+    alloca_store_outer_stack(&outer);
+
+    int *loop_ptrs[4];
+    for (int i = 0; i < 4; ++i) {
+        int *arr = alloca((size_t)(i + 2) * sizeof(int));
+        arr[0] = 100 + i;
+        arr[i + 1] = 200 + i;
+        loop_ptrs[i] = arr;
+    }
+    __ftlc_collect();
+    for (int i = 0; i < 4; ++i) {
+        if (loop_ptrs[i][0] != 100 + i || loop_ptrs[i][i + 1] != 200 + i) abort();
+    }
+    free(hp);
+}
+
+static void test_vla_aligned(void) {
+    volatile int n = 3;
+    int *hp = malloc(sizeof *hp);
+    if (!hp) abort();
+    *hp = 888;
+    {
+        Aligned64 v[n];
+        if (((uintptr_t)v & 63) != 0) abort();
+        for (int i = 0; i < n; ++i) {
+            v[i].val = i * 10 + 1;
+            v[i].ptr = hp;
+        }
+        __ftlc_collect();
+        for (int i = 0; i < n; ++i) {
+            if (v[i].val != i * 10 + 1 || *v[i].ptr != 888) abort();
+        }
+    }
+    __ftlc_collect();
+    if (*hp != 888) abort();
+    free(hp);
+}
+
+static void alloca_callee_jump(jmp_buf *target, int leak) {
+    volatile size_t n = 32;
+    char *tmp = alloca(n);
+    tmp[0] = 'Z';
+    if (leak) g_alloca_escaped = tmp;
+    longjmp(*target, 1);
+}
+
+static void test_alloca_setjmp(void) {
+    int *hp = malloc(sizeof *hp);
+    if (!hp) abort();
+    *hp = 412;
+
+    // Pre-setjmp alloca survives longjmp; post-setjmp alloca unwinds cleanly.
+    int **before = alloca(sizeof(int *));
+    *before = hp;
+    jmp_buf env;
+    volatile int jumps = 0;
+    if (setjmp(env) == 0) {
+        char *after = alloca(40);
+        after[0] = 'A';
+        after[39] = 'B';
+        jumps = 1;
+        longjmp(env, 1);
+    }
+    __ftlc_collect();
+    if (jumps != 1 || **before != 412) abort();
+
+    // Per-site loop setjmp with alloca before and after setjmp each iteration.
+    int *saved[3];
+    for (int i = 0; i < 3; ++i) {
+        int *pre = alloca(2 * sizeof(int));
+        pre[0] = 10 + i;
+        pre[1] = 20 + i;
+        saved[i] = pre;
+        volatile int did_jump = 0;
+        if (setjmp(env) == 0) {
+            char *post = alloca(24);
+            post[0] = (char)i;
+            did_jump = 1;
+            longjmp(env, 1);
+        }
+        if (did_jump != 1) abort();
+    }
+    __ftlc_collect();
+    for (int i = 0; i < 3; ++i) {
+        if (saved[i][0] != 10 + i || saved[i][1] != 20 + i) abort();
+    }
+    free(hp);
+}
+
+static void test_alloca_callee_longjmp(void) {
+    jmp_buf env;
+    volatile int hit = 0;
+    if (setjmp(env) == 0) {
+        alloca_callee_jump(&env, 0);
+    } else {
+        hit = 1;
+    }
+    __ftlc_collect();
+    if (hit != 1) abort();
+}
+
+static char *escape_alloca_on_return(void) {
+    volatile size_t n = 32;
+    char *p = alloca(n);
+    p[0] = 'Q';
+    return p;
+}
+
+static void store_callee_local_into_caller_alloca(int **dst) {
+    int local = 55;
+    *dst = &local;
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     int fault = argc - 1;
@@ -437,6 +591,10 @@ int main(int argc, char **argv) {
         test_single_buf_before_setjmp();
         test_promoted_vs_pinned_locals();
         test_stack_ptr_snapshot();
+        test_alloca_basic();
+        test_vla_aligned();
+        test_alloca_setjmp();
+        test_alloca_callee_longjmp();
         return 0;
     }
 
@@ -590,6 +748,61 @@ int main(int argc, char **argv) {
             char *p = *(char **)&env[0];
             return *p;
         }
+    }
+    if (fault == 26) { // alloca-oob
+        volatile size_t n = 13;
+        char *p = alloca(n);
+        p[0] = 'x';
+        return p[n];
+    }
+    if (fault == 27) { // alloca-zero-deref
+        volatile size_t n = 0;
+        char *p = alloca(n);
+        return *p;
+    }
+    if (fault == 28) { // alloca-free
+        volatile size_t n = 32;
+        char *p = alloca(n);
+        free(p);
+    }
+    if (fault == 29) { // alloca-realloc
+        volatile size_t n = 32;
+        char *p = alloca(n);
+        p = realloc(p, 64);
+        return p != 0;
+    }
+    if (fault == 30) { // alloca-escape-return
+        char *p = escape_alloca_on_return();
+        return *p;
+    }
+    if (fault == 31) { // alloca-escape-longjmp
+        jmp_buf env;
+        if (setjmp(env) == 0) {
+            volatile size_t n = 32;
+            char *p = alloca(n);
+            p[0] = 'Y';
+            g_alloca_escaped = p;
+            longjmp(env, 1);
+        }
+        return *g_alloca_escaped;
+    }
+    if (fault == 32) { // alloca-callee-escape-longjmp
+        jmp_buf env;
+        if (setjmp(env) == 0) {
+            alloca_callee_jump(&env, 1);
+        }
+        return *g_alloca_escaped;
+    }
+    if (fault == 33) { // alloca-stack-escape
+        int **slot = alloca(sizeof(int *));
+        store_callee_local_into_caller_alloca(slot);
+        return **slot;
+    }
+    if (fault == 34) { // vla-aligned-oob
+        volatile int n = 2;
+        Aligned64 v[n];
+        v[0].val = 1;
+        return v[n].val;
     }
     return 1;
 }
