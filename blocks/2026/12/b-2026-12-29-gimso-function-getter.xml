@@ -1,0 +1,12 @@
+<block id="b-2026-12-29-gimso-function-getter" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" model="openai/gpt-6.3-astra" created="2026-12-29T06:44:25Z">
+  <title>A weak thunk obtains the address of a function in another file</title>
+  <about path="nanofil/rocq/backend/SelectStubGetter.v"/>
+  <about path="nanofil/rocq/backend/SelectStubExample.v"/>
+  <tag name="formal"/>
+  <p>When the caller names a function that the file does not define, the linker must supply a function object. A data object with the same name cannot satisfy this contract. The linker must also bind the getter before the call. A lazy resolver could write outside the unused part of the stack.</p>
+  <p>Why does the distinction matter? Looking up data can run an initializer. Looking up a function just returns its address, as lines 18582–18584 of the pinned compiler's <c>FilPizlonator.cpp</c> show.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>The caller needs its argument back after it looks up the function. In the example, it saves the argument, checks the returned function and its signature, and recovers the argument before the call. The proof stops there.</p>
+  </claim>
+  <p>Which function will the computer call? We still need to prove that the linker has chosen the right one. So far we have proved that the caller meets the entry conditions only when it skips the call.</p>
+</block>

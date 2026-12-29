@@ -265,6 +265,8 @@ Proof.
     destruct B as [<-|[]]. destruct I as [Eq|[Bad|[Bad|[]]]]; try discriminate. injection Eq as <- <-. discriminate.
   - intros n f sig (((g & b & d & [E|[E|[]]] & B & I) & _ & h & Found) & _); [injection E as <-|discriminate].
     destruct B as [<-|[]]. destruct I as [Eq|[Bad|[Bad|[]]]]; try discriminate. injection Eq as <- <-. discriminate.
+  - intros n ((g & b & d & args & [E|[E|[]]] & B & I) & _); [injection E as <-|discriminate].
+    destruct B as [<-|[]]. destruct I as [Bad|[Bad|[Bad|[]]]]; discriminate.
   - intros v t m (Mark & Regions & Aux & Array & Data) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
       rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }

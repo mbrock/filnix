@@ -80,7 +80,8 @@ Record world := World {
       past it, where the runtime sets the upper bound too. *)
   singleton : Z;
   function_lower : name -> option Z;
-  fast_object : name -> option (Z * Z)
+  fast_object : name -> option (Z * Z);
+  imported : name -> bool
 }.
 
 (** The generic entry lies between the fast address and the signature.
@@ -713,6 +714,15 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
     b+24 <= size_modulus S64 /\ forall v m, represents_memory w v m ->
       accessible S64 b v = true /\ word_at v b = entry /\
       accessible S64 (b+16) v = true /\ word_at v (b+16) = sig;
+  (** The linker must bind the function [[getter]] before the call.
+      A lazy resolver could write a table entry outside the unused stack.
+      The getter returns the same address in both halves of the pointer. *)
+  external_get : forall n b v m, imported w n = true -> function_lower w n = Some b ->
+    represents_memory w v m -> stack v mod 16 = 0 -> 8 <= stack v ->
+    accessible S64 (stack v-8) v = true -> exists t,
+      call_helper rt (getter_symbol (name_text n)) v = Some t /\ mapped t = mapped v /\
+      (forall x, ~ (limit v - stack_slack <= x < stack v) -> bytes t x = bytes v x) /\
+      kept_regs v t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b;
   (** The barrier reads four bytes. The collector can change the
       flag between reads, so we require only that the read succeeds. *)
   linked_marking : forall v m, represents_memory w v m -> exists p,
@@ -859,6 +869,13 @@ Definition public_packet w c K ro :=
 Definition local_fast md n g sig := local_value md n /\ find_direct n md = Some (Semantics.Defined g) /\
   exists need ws res, public_object g = Some (FastAndGeneric sig need ws res).
 
+(** A direct call identifies an imported function even when the file
+    never copies its address. A copy alone could name imported data. *)
+Definition outside_name (md : Syntax.module) n :=
+  (exists f b d args, In (IFunc f) md /\ In b (fn_blocks f) /\ In (Call d (Global n) args) (b_insts b)) /\
+  find_direct n md = None /\ find_alias n md = None /\ getter_target (module_symbols md) n = GetExternal n /\
+  (forall lk align items, ~ In (IData n lk align items) md) /\ is_free_name n = false.
+
 (** The caller retains its arguments and published globals. An
     untouched global can already have a region in the IR without
     occupying any of the retained machine storage. For a function
@@ -885,6 +902,9 @@ Record ready (w : world) md c : Prop := {
   initial_data : data_tables w md c;
   initial_functions : forall n, local_value md n -> exists b, function_lower w n = Some b;
   initial_fast : forall n g sig, local_fast md n g sig -> exists entry, fast_object w n = Some (sig,entry);
+  (** The link must supply a function for every direct outside call.
+      A data definition in another file cannot satisfy this requirement. *)
+  initial_import : forall n, outside_name md n -> imported w n = true /\ exists b, function_lower w n = Some b;
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
@@ -1049,7 +1069,7 @@ Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
   | None => next end) (@None Z) table.
 
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
-  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None) (fun _ => None).
+  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None) (fun _ => None) (fun _ => false).
 
 Lemma arena_meta x : metadata arena_world x -> 512 <= x < 98304.
 Proof.
@@ -1453,6 +1473,7 @@ Proof.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros n g sig (((h & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
+  - intros n ((h & b & d & args & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
     change (above_arena s). unfold above_arena,stack_slack. lia.
   - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
@@ -1521,7 +1542,7 @@ Definition model := {| valid_call := fun name _ => name = poll_helper; borrows :
     forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121;
-  singleton := 2064; function_lower := fun _ => None; fast_object := fun _ => None |}.
+  singleton := 2064; function_lower := fun _ => None; fast_object := fun _ => None; imported := fun _ => false |}.
 Definition runtime := mkLinkage (fun name =>
   if String.eqb name ".LpizlonatedGP_g" then Some 16 else
   if String.eqb name "pizlonatedDO_g" then Some 48 else sample_symbol (origin_table model) name)

@@ -1190,6 +1190,8 @@ SelectGetterRoots.v
 SelectGetterForm.v
 SelectGetterSetup.v
 SelectGetterRun.v
+SelectStubGetter.v
+SelectStubExample.v
 SelectAllocate.v
 SelectAllocForm.v
 SelectAllocResult.v

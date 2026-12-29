@@ -97,7 +97,7 @@ Definition barrier := "filc_store_barrier_for_lower_slow".
 Definition model_for := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
   history_for (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
   [(Some ("is_null","c"),512,1024);(Some ("is_null","n"),768,1280)] 2064 table
-  (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None).
+  (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None) (fun _ => false).
 End Image.
 Definition model := model_for false.
 Definition s := state_for false.
@@ -250,6 +250,8 @@ Proof.
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[Bad|[]]]; discriminate.
   - intros n f sig (((g & b & d & [E|[]] & B & I) & _) & _). injection E as <-.
+    destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[Bad|[]]]; discriminate.
+  - intros n ((g & b & d & args & [E|[]] & B & I) & _). injection E as <-.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[Bad|[]]]; discriminate.
   - intros v t m [Region Keep] Change. split; [|reflexivity]. split; [exact Region|].
     intros x Fix. destruct (Change x) as [B M].

@@ -50,7 +50,7 @@ Definition handshake v := reg64_at v RSP = 131344 /\ reg64_at v RBP = 131392 /\ 
   (forall k o info, In (k,o,info) origins -> forall i, ordinary v info i -> i = 0).
 Definition model := SelectRuntime.World (fun n v => n = poll_helper /\ handshake v)
   (fun caller _ _ => caller = c) (fun v m => m = ArenaEntry.m /\ accessible S32 32 v = true)
-  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => None).
+  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => None) (fun _ => false).
 
 Definition spill (damage : bool) v := if damage then
   set_bytes (fun x => if x =? 131480 then 1 else bytes v x) v else v.
@@ -94,6 +94,7 @@ Proof.
   - intros n which o info [E|[E|[E|[]]]]; [discriminate| |]; inversion E; subst; split; reflexivity.
   - intros n b Bad. discriminate.
   - intros n sig entry Bad. discriminate.
+  - intros n b v m Bad. discriminate.
   - intros v m [_ M]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|exact M].
   - intros K v t [_ Hand] Call. change (Some (spill damage v) = Some t) in Call. injection Call as <-.
     destruct Hand as (SP & BP & TLS & _). split.
@@ -336,6 +337,7 @@ Proof.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros n f sig (((g & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
+  - intros n ((g & b & d & args & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros v t m [-> M] Change. split; [split; [reflexivity|]|reflexivity].
     apply all_mapped_spec. intros i I. destruct (Change (32+i)) as [_ Map].
     + change (0 <= i < 4) in I. change (~ (131072-stack_slack <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)).

@@ -129,6 +129,8 @@ Proof.
   - intros n g sig (Local & Find & need & ws & res & Obj).
     rewrite (copied _ Local) in Find |- *. change (Some (Semantics.Defined self) = Some (Semantics.Defined g)) in Find.
     injection Find as <-. vm_compute in Obj. injection Obj as <- _ _ _. now exists 8192.
+  - intros n ((g & b & d & args & [E|[]] & B & I) & _). injection E as <-.
+    destruct B as [<-|[]]. destruct I as [Bad|[]]. discriminate.
   - exact (private_stable _ _ _ Old).
   - exact (payload_stable _ _ _ Old).
   - exact (pointer_stable _ _ _ Old).

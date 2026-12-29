@@ -94,7 +94,8 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
-  origin_table := sample_origins "address" 154; singleton := 2064; function_lower := fun _ => None; fast_object := fun _ => None |}.
+  origin_table := sample_origins "address" 154; singleton := 2064; function_lower := fun _ => None;
+  fast_object := fun _ => None; imported := fun _ => false |}.
 Definition addr pc := match pc with
   | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => sample_address pc end.
 (** Begin can also return when the object is already published and
@@ -374,6 +375,8 @@ Proof.
     destruct B as [<-|[]]. destruct I as [Eq|[]]. injection Eq as <- <-. discriminate.
   - intros n f sig (((g & b & d & [E|[E|[]]] & B & I) & _ & h & Found) & _); [discriminate|injection E as <-].
     destruct B as [<-|[]]. destruct I as [Eq|[]]. injection Eq as <- <-. discriminate.
+  - intros n ((g & b & d & args & [E|[E|[]]] & B & I) & _); [discriminate|injection E as <-].
+    destruct B as [<-|[]]. destruct I as [Bad|[]]. discriminate.
   - intros v t m (Mark & Regions & Array & Hist) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
       rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }
