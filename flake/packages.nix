@@ -64,10 +64,20 @@ in
   packages =
     nixlib.optionalAttrs (system == "x86_64-linux") {
       ftlc = pkgs.callPackage ../packages/ftlc.nix { };
+      ftlc-tools = pkgs.callPackage ../packages/ftlc-tools.nix {
+        inherit (self.packages.${system}) ftlc;
+        inherit (self.legacyPackages.${system}) pkgsFtlcChecked pkgsFtlcCheckedSmall;
+      };
       ftlc-ptr = pkgs.callPackage ../experiments/ftlc-ptr/compiler.nix {
         inherit (self.packages.${system}) ftlc;
         inherit filcc-staging;
       };
+      ftlc-demo-lua = self.packages.${system}.ftlc-ptr.lua;
+      ftlc-demo-sqlite = self.packages.${system}.ftlc-ptr.sqlite;
+      ftlc-demo-bzip2 = self.packages.${system}.ftlc-ptr.bzip2;
+      ftlc-demo-zlib = self.packages.${system}.ftlc-ptr.zlib;
+      ftlc-demo-zstd = self.packages.${system}.ftlc-ptr.zstd;
+      ftlc-demo-sbase = self.packages.${system}.ftlc-ptr.sbase;
       ftlc-filc = pkgs.callPackage ../experiments/ftlc-nanofil/compiler.nix {
         inherit (self.packages.${system}) ftlc;
         inherit filcc-staging;
