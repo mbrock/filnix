@@ -3903,6 +3903,56 @@ Proof.
     (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
     (fun program => driver _ _ _ _ _ _ _ program (sound w table program)) md code).
 Qed.
+
+(** The set of functions may depend on the entry. The caller supplies
+    the set, and the checker verifies both the calls and the items. *)
+Definition covered_at md f := exists s : func -> bool, s f = true /\ SelectScope.covered_on family md s.
+
+Lemma entry_allocates md f : covered_at md f -> plain_module md /\ no_dropped_reads md.
+Proof. intros (s & _ & Plain & Reads & _). now split. Qed.
+
+Lemma selection_entry w table md code rt (a : line_addresses rt code) hs ge f :
+  validated md -> In (IFunc f) md -> covered_at md f -> compiles_to_amd64 md code ->
+  environment_of md rt ge -> SelectRuntime.honest w rt -> SelectImport.links OutsideStep w table rt code a md ge ->
+  inhabited (SelectFile.selected (OutsideStep:=OutsideStep) (fun c => from_entry (SelectRuntime.ready w) f md c /\
+    returns_outside a c /\ sites w rt code a md c) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    a hs ge (layout_of md)).
+Proof.
+  intros Valid Member (s & Active & Plain & Reads & Closed & Checks) (os & Built & -> & Unique) Env Honest Link.
+  set (admit := from_entry (SelectRuntime.ready w) f).
+  assert (Bound : SelectScope.confined OutsideStep md ge (admit md) s).
+  { apply SelectScope.reached_inside; [exact (proj1 (environment_base _ _ _ Env))|exact Closed|].
+    intros c [_ ->]. now split. }
+  refine (drive family admit FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (sites w)
+    md os rt a hs ge (tracking OutsideStep md ge (admit md) (settled w md os a ge)) _ _).
+  - refine (simulation w md os a ge hs Built Unique _ Valid table s admit _ Closed Checks Bound _ Plain Reads Env Honest _).
+    + intros c l Ready (fuel & init & first & Neg & Start & Reach). destruct Env as [Base _].
+      exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Base)
+        (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
+        (SelectTyped.typed_call w md Valid ge c fuel init first Base Ready Neg Start) l Reach).
+    + intros c why v o m [Result _]. exact Result.
+    + intros c [Ready Eq]. split; [exact Ready|]. split; [now rewrite Eq|now apply SelectImport.open_closed].
+  - intros x c l pc u Site [_ [Allowed Path]]. exact (checked_site _ _ _ _ _ _ _ _ _ Checks Bound Allowed Path Site).
+Qed.
+
+Theorem safe_entry w table md code f : validated md -> In (IFunc f) md -> covered_at md f ->
+  compiles_to_amd64 md code -> memory_safe OutsideStep (SelectRuntime.honest w)
+    (from_entry (SelectRuntime.ready w) f) FileCall.owned (SelectImport.links OutsideStep w table) (sites w) md code.
+Proof.
+  exact (GIMSO_entry OutsideStep covered_at (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OutsideStep w table) (sites w)
+    entry_allocates (selection_entry w table) md code f).
+Qed.
+
+Theorem outcomes_entry w table md code f : validated md -> In (IFunc f) md -> covered_at md f ->
+  compiles_to_amd64 md code -> preserves_outcomes OutsideStep (SelectRuntime.honest w)
+    (from_entry (SelectRuntime.ready w) f) (FileCall.result (SelectRuntime.function_lower w))
+    (SelectImport.links OutsideStep w table) (sites w) md code.
+Proof.
+  exact (partial_correctness_entry OutsideStep covered_at (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OutsideStep w table) (sites w)
+    entry_allocates (selection_entry w table) md code f).
+Qed.
 End Application.
 
 (** We exclude outside calls that need an import table, dynamic and
@@ -3954,6 +4004,29 @@ Proof.
 Qed.
 
 Import IRNotation.
+(** The second function touches a field through a folded [[flight]].
+    The checker does not cover that access. The first function
+    returns a constant and never calls the second one. *)
+Example one_entry : let f := ir_fn{ "export" "seven"() -> (RClass L) {
+  @"entry": => ret #7
+} } in let md := [IFunc f; IFunc ir_fn{ "export" "probe"(P %"p") -> (RClass L) {
+  @"entry": (Flight (TAtom "field") Add [FAddress (Tmp (TAtom "p")); FValue (Const 8)] (LowerOf (Tmp (TAtom "p"))));
+    %"q" : A = (Check 0 8 Read 1) %"field";
+    (Touch (TAtom "q")) => ret #7
+} }] in validated md /\ (exists code, compiles_to_amd64 md code) /\ covered_at md f /\ ~ covered family md.
+Proof.
+  intros f md. split; [vm_compute; reflexivity|]. split.
+  - set (os := match force_pieces (module_code_allocated md) with Some xs => xs | None => [] end).
+    exists (output_lines os),os. vm_compute. easy.
+  - split.
+    + exists (fun g => name_eqb (fn_name g) (fn_name f)). split; [reflexivity|]. split.
+      * intros g [E|[E|[]]]; injection E as <-; reflexivity.
+      * split; [|vm_compute; auto]. intros g p r bs b i [E|[E|[]]]; injection E as <-; intros _ _ _ [<-|[]].
+        -- intros [].
+        -- intros [<-|[<-|[<-|[]]]]; exact I.
+    + intros (_ & _ & All). vm_compute in All. discriminate.
+Qed.
+
 Example private_stack_entry : let file := [IFunc ir_fn{ "local" "third"(P %"a", P %"b", P %"c") -> (RClass P) {
   @"entry": => ret %"c"
 } }] in map (fun x => (fam_entry x, List.length (emitted x))) (firstn 1 (items file)) = [(true, 3%nat)].

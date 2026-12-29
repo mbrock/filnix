@@ -11,9 +11,10 @@
     [[snapshot]]. To read the next argument, [VaArg] uses the capability
     stored beside the cursor.
 
-    The proof traces each machine step back to the IR in two stages.
-    Selection follows the processor with a program that keeps values in
-    registers and stack slots. Allocation matches that run to an IR run.
+    How do we find the IR instruction behind a memory access? We
+    first follow the processor with a program that keeps values in
+    registers and stack slots. We then match those values to the
+    variables in the original IR program.
 
     The processor runs the whole assembly file. A direct call to a
     compiled fast entry saves the return address on the stack, and
@@ -483,6 +484,59 @@ Proof.
 Qed.
 
 End Gimso.
+
+(** ## Safety from one entry *)
+
+(** A client can call one function in a file without reaching all
+    its neighbours. We let the coverage check depend on that entry,
+    but keep the whole file for allocation, linking and execution. *)
+Section Entry.
+Context (covered_at : module -> func -> Prop)
+        (honest : Amd64Flow.linkage -> Prop)
+        (ready : module -> function_call -> Prop)
+        (owned : function_call -> mem -> machine -> Z -> Z -> rights -> Prop)
+        (result : function_call -> procedure_exit -> machine -> outcome -> mem -> Prop)
+        (linked : forall runtime assembly, line_addresses runtime assembly -> module -> genv -> Prop)
+        (sites : forall runtime assembly, line_addresses runtime assembly -> module -> function_call -> Prop).
+
+Definition from_entry f program call := ready program call /\ call_function call = f.
+
+Hypothesis entry_allocates : forall program f,
+  covered_at program f -> plain_module program /\ no_dropped_reads program.
+
+Hypothesis selection_entry : forall program assembly runtime (addrs : line_addresses runtime assembly)
+    clobbers environment f,
+  validated program -> In (IFunc f) program -> covered_at program f -> compiles_to_amd64 program assembly ->
+  environment_of program runtime environment -> honest runtime -> linked runtime assembly addrs program environment ->
+  inhabited (SelectFile.selected (OutsideStep:=E) (fun call => from_entry f program call /\ returns_outside addrs call /\
+               sites runtime assembly addrs program call)
+               owned result addrs clobbers environment (allocated_layout (Abi.module_symbols program))).
+
+(** The instruction proof covers the entry and everything it can
+    call inside the file. It need not cover other functions in the
+    file, but the compiler must still compile the whole file. *)
+Theorem GIMSO_entry program assembly f : validated program -> In (IFunc f) program ->
+  covered_at program f -> compiles_to_amd64 program assembly ->
+  memory_safe honest (from_entry f) owned linked sites program assembly.
+Proof.
+  intros Valid Member Covered.
+  exact (GIMSO (fun md => In (IFunc f) md /\ covered_at md f) honest (from_entry f) owned result linked sites
+    (fun md H => entry_allocates md f (proj2 H))
+    (fun md code rt a hs ge V H => selection_entry md code rt a hs ge f V (proj1 H) (proj2 H))
+    program assembly Valid (conj Member Covered)).
+Qed.
+
+Theorem partial_correctness_entry program assembly f : validated program -> In (IFunc f) program ->
+  covered_at program f -> compiles_to_amd64 program assembly ->
+  preserves_outcomes honest (from_entry f) result linked sites program assembly.
+Proof.
+  intros Valid Member Covered.
+  exact (partial_correctness (fun md => In (IFunc f) md /\ covered_at md f) honest (from_entry f) owned result linked sites
+    (fun md H => entry_allocates md f (proj2 H))
+    (fun md code rt a hs ge V H => selection_entry md code rt a hs ge f V (proj1 H) (proj2 H))
+    program assembly Valid (conj Member Covered)).
+Qed.
+End Entry.
 End Outside.
 
 (** A library without a compiled body uses the capability contract. *)
