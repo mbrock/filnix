@@ -1,4 +1,4 @@
-{ ports, ... }:
+{ ports, final, ... }:
 with ports;
 [
   (arg {
@@ -6,9 +6,14 @@ with ports;
     allowedReferenceNames = [ ];
   })
   (use {
-    # The usual cross build pulls in a target shell and external libraries.
-    # Use only CPython's bundled libraries and FTLC's libc.
-    buildInputs = [ ];
+    # Link only libraries available as FTLC archives.
+    buildInputs = with final; [
+      bzip2
+      sqlite
+      xz
+      zlib
+      zstd
+    ];
     nativeBuildInputs = [ ];
     propagatedBuildInputs = [ ];
     configureFlags = [ ];
@@ -39,6 +44,10 @@ with ports;
       # block state types when linking the SIMD translation units.
       export ax_cv_check_cflags__Werror__msse__msse2__msse3__msse4_1__msse4_2=no
       export ax_cv_check_cflags__Werror__mavx2=no
+      # Autoconf declares both functions as char(void). FTLC checks those
+      # declarations against SQLite's definitions at link time.
+      export ac_cv_lib_sqlite3_sqlite3_column_double=yes
+      export ac_cv_lib_sqlite3_sqlite3_value_double=yes
       ./configure --prefix="$out" --disable-shared --without-static-libpython \
         --without-ensurepip --disable-test-modules MODULE_BUILDTYPE=static \
         ac_cv_func_dlopen=no ac_cv_file__dev_ptmx=no \
@@ -60,8 +69,15 @@ with ports;
     buildFlags = [ "python" ];
     postInstall = ''
       ln -s python3 $out/bin/python
-      $out/bin/python3 -I -c 'import asyncio, subprocess, sys
-      assert subprocess.call([sys.executable, "-c", "raise SystemExit(7)"]) == 7'
+      $out/bin/python3 -I - <<'PY'
+      import asyncio, bz2, lzma, sqlite3, subprocess, sys, zlib
+      from compression import zstd
+      assert subprocess.call([sys.executable, "-c", "raise SystemExit(7)"]) == 7
+      db = sqlite3.connect(":memory:")
+      db.create_function("twice", 1, lambda x: x * 2)
+      assert db.execute("select twice(1.25)").fetchone() == (2.5,)
+      db.close()
+      PY
     '';
     disallowedReferences = [ ];
   })
