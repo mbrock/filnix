@@ -1,6 +1,7 @@
-(** A function returns a pointer's address in RDX and its [[lower]]
-    in RCX. The caller tests the exception flag before it writes the
-    lower to its root slot. Neither path can call the collector. *)
+(** The caller must check whether the function raised an exception
+    before it saves the result. For a pointer, it saves the address
+    from RDX and the [[lower]] from RCX. The collector cannot run
+    between these two writes. *)
 
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -78,6 +79,59 @@ Proof.
     exists s,off. split; [apply Done|]. split; [exact Frame|]. now split.
 Qed.
 
+(** When the caller has no free register, it saves the result on the
+    stack. It first copies the integer or pointer address from RDX.
+    Only a pointer needs a second slot. *)
+Definition install_slot s e h v :=
+  set_bytes (write_at S64 (bytes v) (at_slot s e) (get_reg S64 RDX v)) (tested h v).
+
+Definition install_pair s e off h v :=
+  let t := install_slot s e h v in
+  set_bytes (write_at S64 (bytes t) (at_slot s off) (get_reg S64 RCX v)) t.
+
+Lemma result_spill {rt code} (a : addresses rt code) c lo l s rc d v e h :
+  within c s -> frame rc s v -> nm_find d (rc_reg rc) = None ->
+  slot (rc_cx rc) (KTmp d) = Some e -> slot_ok rc s v e ->
+  moves a c lo l (tested h v) (rstore_key rc "rdx" (KTmp d)) (install_slot s e h v).
+Proof.
+  intros Bounds Frame Dest Slot Ok. unfold rstore_key,slot_store,with_slot. rewrite Dest,Slot.
+  assert (Good : slot_ok rc s (tested h v) e) by (destruct Ok; constructor; assumption).
+  exact (save_slot a c lo l s Bounds rc (tested h v) e "rdx" RDX eq_refl Good (proj1 Frame)).
+Qed.
+
+Lemma resume_spilled {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc v rc d l s e
+    (post : machine -> Prop) :
+  get_reg S64 RAX v = 0 -> within c s -> frame rc s v -> nm_find d (rc_reg rc) = None ->
+  slot (rc_cx rc) (KTmp d) = Some e -> slot_ok rc s v e -> (forall h, post (install_slot s e h v)) ->
+  fragment (FileCall.result functions) a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
+    (rfast_result rc Registers (channel (Some d))) pc l v.
+Proof.
+  intros Clear Bounds Frame Dest Slot Ok Done. unfold rfast_result,channel. cbn [rreg_slot_stores_acc].
+  apply result_test; [exact Clear|]. intro h.
+  pose proof (result_spill a c lo l s rc d v e h Bounds Frame Dest Slot Ok) as Move.
+  destruct Move as (op & suf & args & Line & Safe & Step). rewrite Line.
+  split; [exact Safe|]. intro h'. rewrite Step. exists l. split; [apply rt_refl|]. left. now repeat split.
+Qed.
+
+Lemma resume_spilled_pointer {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc v rc d l s e off
+    (post : machine -> Prop) :
+  get_reg S64 RAX v = 0 -> within c s -> frame rc s v -> nm_find d (rc_reg rc) = None ->
+  slot (rc_cx rc) (KTmp d) = Some e -> slot_ok rc s v e ->
+  slot (rc_cx rc) (KLower (KTmp d)) = Some off -> slot_ok rc s v off ->
+  (forall h, post (install_pair s e off h v)) ->
+  fragment (FileCall.result functions) a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
+    (rfast_result rc Registers (pointer_channel d)) pc l v.
+Proof.
+  intros Clear Bounds Frame Dest Slot Ok Low Root Done. unfold rfast_result,pointer_channel. cbn [rreg_slot_stores_acc].
+  apply result_test; [exact Clear|]. intro h.
+  destruct (result_spill a c lo l s rc d v e h Bounds Frame Dest Slot Ok) as (op & suf & args & Line & Safe & Step).
+  rewrite Line. cbn [app rstore_key]. unfold slot_store,with_slot. rewrite Low.
+  split; [exact Safe|]. intro h'. rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
+  assert (Good : slot_ok rc s (install_slot s e h v) off) by (destruct Root; constructor; assumption).
+  eapply complete_move with (l':=l) (v:=install_pair s e off h v); [|apply rt_refl|now repeat split].
+  exact (save_slot a c lo l s Bounds rc _ off "rcx" RCX eq_refl Good (proj1 Frame)).
+Qed.
+
 (** The located return binds both halves at once. The machine still
     has the address and the lower in the two result registers. *)
 Lemma bind_pointer md ge v parent pl rc f st b src lf cs m fuel d r off cap :
@@ -106,6 +160,72 @@ Proof.
   - split; [exact Read|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
     refine (spill pm rc parent mid _ out off (get_reg S64 RCX v)
       (register_write pm rc parent _ (tested h v) mid r addr (flags_body _ _ _ _ _ _ _ Body) Addr _ Saved)
+      Lower _ (slot_range _ _ _ _ Slot) (slot_align _ _ _ _ Slot) (slot_clear _ _ _ _ Slot)).
+    + rewrite Word. apply wrap_small,get_reg_range.
+    + now rewrite Cell.
+Qed.
+
+(** The caller writes all of RDX even for a narrow integer. In that
+    case the located cell records only the low 32 bits, exactly the
+    part that the next integer instruction reads. *)
+Lemma bind_spilled md ge v parent pl rc f st b src lf cs m fuel d e :
+  let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo (lf_fn lf) in
+  let half := temp_is_w rc d in let k := if half then W else L in
+  let l := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src)))
+    ((lf,mkPending (CResult d k) None)::cs) m fuel in
+  Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some rc ->
+  body pm rc parent (refresh (lf_store lf) v) v -> fn_ret f = RClass k ->
+  value_x ge (view (lo_place lo f) st) k src = Some (WInt (get_reg S64 RDX v)) ->
+  pm_home pm d = HSlot e -> slot_ok rc parent v e ->
+  In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
+  exists out, let next := mkLConfig (with_store lf out) cs m fuel in
+    lstep ge lo l next /\ out (HSlot e) = integer_cell k (get_reg (width half) RDX v) /\
+    forall h, active md parent next (install_slot parent e h v).
+Proof.
+  intros sy lo pm half k l Plan Ctx Body Ret Value Home Slot Member Only.
+  set (x := get_reg (width half) RDX v).
+  destruct (replace_cell (refresh (lf_store lf) v) (HSlot e) (integer_cell k x)) as (out & Other & Cell).
+  exists out. split.
+  - refine (bind_result ge sy f st [] b src lf cs m m fuel d k _ (WInt x) v out Ret Value eq_refl _ Member Only _ _).
+    + transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))); [unfold k; destruct half; reflexivity|].
+      unfold x,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
+    + change (read_temp pm out d k = Some (WInt x)). unfold k. destruct half; unfold read_temp; now rewrite Home,Cell.
+    + intros h Free. apply Other. intro E. apply Free. left. exact (eq_trans E (eq_sym Home)).
+  - split; [exact Cell|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+    refine (spill pm rc parent _ (tested h v) out e (get_reg S64 RDX v) (flags_body _ _ _ _ _ _ _ Body) Other _
+      (slot_range _ _ _ _ Slot) (slot_align _ _ _ _ Slot) (slot_clear _ _ _ _ Slot)).
+    rewrite Cell. unfold k,x,get_reg. rewrite wrap_wrap. destruct half; cbn [integer_cell encodes width];
+      [apply wrap_narrower; cbn; lia|reflexivity].
+Qed.
+
+(** The address slot must differ from the root slot. Otherwise the
+    second write would destroy the address that the caller needs. *)
+Lemma bind_spilled_pointer md ge v parent pl rc f st b src lf cs m fuel d e off cap :
+  let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo (lf_fn lf) in
+  let l := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src)))
+    ((lf,mkPending (CResult d P) None)::cs) m fuel in
+  Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some rc ->
+  body pm rc parent (refresh (lf_store lf) v) v -> fn_ret f = RClass P ->
+  value_x ge (view (lo_place lo f) st) P src = Some (WPtr (mkPtr (get_reg S64 RDX v) cap)) ->
+  pm_home pm d = HSlot e -> pm_lower pm d = HSlot off -> e <> off -> slot_ok rc parent v e -> slot_ok rc parent v off ->
+  In (d,P) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = P) ->
+  exists out, let next := mkLConfig (with_store lf out) cs m fuel in
+    lstep ge lo l next /\ read_temp pm out d P = Some (WPtr (mkPtr (get_reg S64 RDX v) cap)) /\
+    forall h, active md parent next (install_pair parent e off h v).
+Proof.
+  intros sy lo pm l Plan Ctx Body Ret Value Home Low Apart Place Slot Member Only.
+  set (addr := get_reg S64 RDX v).
+  destruct (replace_cell (refresh (lf_store lf) v) (HSlot e) (CWord (WInt addr))) as (mid & Addr & Word).
+  destruct (replace_cell mid (HSlot off) (CCap cap)) as (out & Lower & Cell).
+  assert (Read : read_temp pm out d P = Some (WPtr (mkPtr addr cap))).
+  { unfold read_temp. rewrite Home,Low,Cell,Lower,Word by congruence. reflexivity. }
+  exists out. split.
+  - refine (bind_result ge sy f st [] b src lf cs m m fuel d P _ _ v out Ret Value eq_refl eq_refl Member Only Read _).
+    intros h Free. unfold occupies in Free. fold lo pm in Free. rewrite Home,Low in Free. rewrite Lower,Addr by tauto. reflexivity.
+  - split; [exact Read|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+    refine (spill pm rc parent mid _ out off (get_reg S64 RCX v)
+      (spill pm rc parent _ (tested h v) mid e addr (flags_body _ _ _ _ _ _ _ Body) Addr _
+        (slot_range _ _ _ _ Place) (slot_align _ _ _ _ Place) (slot_clear _ _ _ _ Place))
       Lower _ (slot_range _ _ _ _ Slot) (slot_align _ _ _ _ Slot) (slot_clear _ _ _ _ Slot)).
     + rewrite Word. apply wrap_small,get_reg_range.
     + now rewrite Cell.

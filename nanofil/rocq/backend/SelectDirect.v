@@ -137,18 +137,30 @@ Proof.
   cbn [stack_lines]. apply Forall_app. split; [apply One|now constructor].
 Qed.
 
+(** The caller releases its argument space and saves the result
+    without making another call, even when both words go to the stack. *)
+Lemma result_free os md rc d pop :
+  forallb (fun l => negb (plan_call os md l)) (release pop ++ rfast_result rc Registers (result_slots d)) = true.
+Proof.
+  rewrite forallb_app,andb_true_iff. split; [unfold release; destruct (pop >? 0)%Z; reflexivity|].
+  destruct d as [[d|]|d]; unfold rfast_result; cbn [result_slots channel pointer_channel rreg_slot_stores_acc rstore_key];
+    unfold slot_store,with_slot; repeat match goal with
+    | |- context [nm_find ?n ?m] => destruct (nm_find n m)
+    | |- context [slot ?c ?k] => destruct (slot c k)
+    end; reflexivity.
+Qed.
+
 (** A private call omits the instruction that clears the closure
     register. In either case only the call creates a resume point. *)
 Lemma scalar_resume os md x rc private target dst d off ws :
   let invoke := transmit rc private ws target in
   let resume := SelectCall.continuation private (start os x + length (setup_lines rc private ws)) in
   slot (rc_cx rc) KThread = Some off ->
-  result_regs rc d ->
   label_pc (output_lines os) target = Some dst ->
   entry_at os md dst = true -> emitted x = invoke ++ release (reservation ws) ++ rfast_result rc Registers (result_slots d) ->
   resume = start os x + length invoke /\ resumes os md x = [resume].
 Proof.
-  intros invoke resume Slot Dest Label Entry Code.
+  intros invoke resume Slot Label Entry Code.
   assert (Call : plan_call os md (ins0 "call" [sym target]) = true).
   { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) target). now rewrite Label. }
   pose proof (setup_free rc private ws (output_lines os)) as No.
@@ -164,9 +176,11 @@ Proof.
   { intros ls Free. induction Free; intros pc tail; [now rewrite Nat.add_0_r|].
     cbn [numbered app length]. rewrite (uninterrupted_line _ md _ H),Nat.add_succ_r. apply IHFree. }
   unfold resumes,resume. rewrite Code,Lines,length_app,<- app_assoc,Skip by exact No.
-  unfold rfast_result,release.
-  all: destruct d as [[d|]|d]; cbn [result_slots channel pointer_channel rreg_slot_stores_acc rstore_key].
-  1: destruct Dest as [r Dest]; rewrite Dest.
-  3: destruct Dest as (r & low & Dest & Slot'); unfold slot_store,with_slot; rewrite Dest,Slot'.
-  all: destruct (_ >? _)%Z,private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity.
+  pose proof (result_free os md rc d (reservation ws)) as Free.
+  remember (release (reservation ws) ++ rfast_result rc Registers (result_slots d)) as tail in Free |- *.
+  assert (NoMore : forall pc, numbered (fun i line => if plan_call os md line then [S i] else []) pc tail = []).
+  { clear -Free. induction tail as [|l tail IH]; intro pc; [reflexivity|].
+    cbn [forallb] in Free. apply andb_true_iff in Free as [Quiet Rest]. apply negb_true_iff in Quiet.
+    cbn [numbered]. rewrite Quiet. now apply IH. }
+  destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call,NoMore; reflexivity.
 Qed.

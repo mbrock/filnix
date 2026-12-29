@@ -298,13 +298,20 @@ Definition destination_ok x d := match d with
         has_temp x n (if temp_is_w (context x) n then W else L)
     | None => false end end.
 
+Definition call_destination x d := destination_ok x d || match d with
+  | SelectResult.Plain None => false
+  | SelectResult.Plain (Some n) => spilled x n && has_temp x n (if temp_is_w (context x) n then W else L)
+  | SelectResult.Pair n => match pm_home (placement_of x) n, pm_lower (placement_of x) n with
+    | HSlot e,HSlot off => negb (e =? off) && negb (temp_is_w (context x) n) && has_temp x n P
+    | _,_ => false end end.
+
 Definition fam_call md x := match action x with
   | Instruction n eb off op =>
     match decode_scalar op, nth_error (fn_blocks (fn x)) n,local_objects (fn x) with
     | Some (_,d,name,sig,args),Some b,[] =>
       let rc := context x in
       let target := if private_callee rc name then private_label (name_text name) else impl_symbol sig (name_text name) in
-      rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && forallb (argument_ok x) args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && call_destination x d && forallb (argument_ok x) args &&
         source_ok (SelectDirect.call_suffix b eb off) (SelectResult.result_binding rc d) name args &&
         scalar_target md (private_callee rc name) target name args (SelectResult.result_type rc d)
     | _,_,_ => false end
@@ -2060,16 +2067,25 @@ Proof.
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[Linked Depth] Dest] Input] Source] Callee].
-  assert (Home : result_home (placement_of x) (context x) d).
-  { destruct d as [[n|]|n]; [|exact I|]; unfold destination_ok in Dest;
+  assert (Home : call_home (placement_of x) (context x) d).
+  { unfold call_destination in Dest. apply orb_true_iff in Dest as [Dest|Dest]; [left|right].
+    2: { destruct d as [[n|]|n]; [|discriminate|].
+         - apply andb_true_iff in Dest as [Spill Class]. unfold spilled in Spill.
+           destruct (pm_home _ _) as [|e|] eqn:Home; try discriminate.
+           destruct (spill_at _ _ _ Home) as [No At]. exists e. split; [exact No|]. split; [exact At|].
+           split; [reflexivity|now apply SelectPhi.member_class].
+         - destruct (pm_home _ _) as [|e|] eqn:Home; try discriminate.
+           destruct (pm_lower _ _) as [|low|] eqn:Low; try discriminate.
+           rewrite !andb_true_iff,!negb_true_iff,Z.eqb_neq in Dest. destruct Dest as [[Apart Wide] Class].
+           destruct (spill_at _ _ _ Home) as [No At].
+           destruct (lower_at x n ltac:(unfold root_slot; now rewrite Low)) as (o & Slot & Eq).
+           rewrite Low in Eq. injection Eq as <-. exists e,low. repeat split; try assumption. now apply SelectPhi.member_class. }
+    destruct d as [[n|]|n]; [|exact I|]; unfold destination_ok in Dest;
       destruct (nm_find _ _) as [r|] eqn:Reg; try discriminate.
     - apply andb_true_iff in Dest as [Home Class]. exists r. split; [exact Reg|]. split; [now apply same_home_eq|now apply SelectPhi.member_class].
     - rewrite !andb_true_iff,negb_true_iff in Dest. destruct Dest as [[[Home Class] Wide] Low].
       destruct (lower_at _ _ Low) as (e & Slot & Lower). exists r,e. split; [exact Reg|]. split; [exact Wide|].
       split; [exact Slot|]. split; [now apply same_home_eq|]. split; [exact Lower|now apply SelectPhi.member_class]. }
-  assert (Reg : SelectResult.result_regs (context x) d).
-  { destruct d as [[n|]|n]; [destruct Home as (r & R & _); now exists r|exact I|].
-    destruct Home as (r & e & R & _ & S & _). now exists r,e. }
   set (rc := context x) in *.
   set (private := private_callee rc name) in *.
   set (target := if private then private_label (name_text name) else impl_symbol sig (name_text name)) in *.
@@ -2082,10 +2098,12 @@ Proof.
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Room & Window & Pending)] _].
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { exact (finish_register w md os a ge hs c l pc u caller dest pop Inv Frame Room Window Pending). }
+  2: { destruct Pending as [Reg|Spill].
+       - exact (finish_register w md os a ge hs c l pc u caller dest pop Inv Frame Room Window Reg).
+       - exact (finish_spilled w md os a ge hs c l pc u caller dest pop Inv Frame Room Window Spill). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
-  destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Reg Code)].
+  destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
   pose proof (instruction_position os _ _ _ _ _ _ Act At) as Pos.
   destruct At as (block & pre & group & post & Block & E & Align & Prefix & Pick & Point & _).
   rewrite B in Block. injection Block as <-.
@@ -2141,7 +2159,7 @@ Proof.
   set (body := Item j g pl ctx (if has_private_entry (entry_plan g pl) then PrivateEntry else SelectDriver.Entry)) in *.
   rewrite Label in Target.
   destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
-  destruct (scalar_resume os md x rc private target _ d q (Abi.fast_args args) Slot Reg Target EntryAt Code) as [Len Returns].
+  destruct (scalar_resume os md x rc private target _ d q (Abi.fast_args args) Slot Target EntryAt Code) as [Len Returns].
   rewrite Len in Returns. pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
   rewrite Rest in Real.
   destruct (call_window os md x ord eb b pre group post off op d invoke st [] cs pop Built X List Act B E Align Prefix Pick Real Code Returns Placed)

@@ -254,7 +254,7 @@ Proof.
     split; [exact Begin|eapply SelectLiveness.append_core; [exact Reach|now apply rt_step]].
   - exact (replay_one w md ge _ _ _ Program Ready Replay Step eq_refl).
   - refine (resuming w md os a c next resume v rc None Suffix _ Point). split; [exact Control|].
-    exists (packet_bytes inner). exact (conj Room (conj Window Pending)).
+    exists (packet_bytes inner). exact (conj Room (conj Window (or_introl Pending))).
   - pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
     assert (Head : top_link s s = frame_link rc parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }

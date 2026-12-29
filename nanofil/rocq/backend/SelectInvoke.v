@@ -33,6 +33,16 @@ Definition result_home pm rc d := match d with
   | SelectResult.Plain (Some n) => exists r, nm_find n (rc_reg rc) = Some r /\ pm_home pm n = HReg r /\
       In (n,if temp_is_w rc n then W else L) (pm_temps pm) end.
 
+Definition call_home pm rc d := result_home pm rc d \/ match d with
+  | SelectResult.Plain None => False
+  | SelectResult.Plain (Some n) => exists e, nm_find n (rc_reg rc) = None /\
+      slot (rc_cx rc) (KTmp n) = Some e /\ pm_home pm n = HSlot e /\
+      In (n,if temp_is_w rc n then W else L) (pm_temps pm)
+  | SelectResult.Pair n => exists e off, nm_find n (rc_reg rc) = None /\
+      slot (rc_cx rc) (KTmp n) = Some e /\ pm_home pm n = HSlot e /\ temp_is_w rc n = false /\
+      slot (rc_cx rc) (KLower (KTmp n)) = Some off /\ pm_lower pm n = HSlot off /\ e <> off /\
+      In (n,P) (pm_temps pm) end.
+
 Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume :
   let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
   let pd := mkPending (SelectResult.result_binding rc d) None in
@@ -42,7 +52,7 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  result_home pm rc d ->
+  call_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
@@ -63,11 +73,15 @@ Proof.
       { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
         eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ Valid Member)|exact Temp|exact Class]. }
       destruct d as [[d|]|d]; [|exact I|].
-      * destruct Result as (r & Dest & Home & Class). exists r. exact (conj Dest (conj Home (conj Class
-          (conj (Only _ _ Class) (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))))).
-      * destruct Result as (r & off & Dest & Wide & Slot & Home & Low & Class). exists r,off.
-        exact (conj Dest (conj Wide (conj Slot (conj Home (conj Low (conj Class
-          (conj (Only _ _ Class) (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)))))))).
+      * destruct Result as [(r & Dest & Home & Class)|(e & Dest & At & Home & Class)];
+          refine (conj Class (conj (Only _ _ Class) _)).
+        -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
+        -- right. now exists e.
+      * destruct Result as [(r & off & Dest & Wide & Slot & Home & Low & Class)|
+          (e & off & Dest & At & Home & Wide & Slot & Low & ApartSlots & Class)];
+          exists off; refine (conj Wide (conj Slot (conj Low (conj Class (conj (Only _ _ Class) _))))).
+        -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
+        -- right. now exists e.
   - exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
     split; [reflexivity|]. split; [reflexivity|]. intros. destruct State. constructor; assumption.
 Qed.
@@ -93,7 +107,7 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   suspended md outer cs s u ls rc entry entry -> chain md outer ((lf,pd)::cs) entry entry (frame_link rc s::ls) ->
   rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  result_home pm rc d ->
+  call_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
@@ -159,7 +173,7 @@ Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  result_home pm rc d ->
+  call_home pm rc d ->
   packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs ->
@@ -421,30 +435,17 @@ Qed.
     the caller still has to test the exception flag. *)
 Lemma scalar_start os md x pc before d : force_pieces (module_code_allocated md) = Some os ->
   In x (items md) -> item_start os md pc ->
-  SelectResult.result_regs (context x) d ->
   emitted x = before ++ rfast_result (context x) Plan.Registers (SelectResult.result_slots d) ->
   ~ In pc (resumes os md x).
 Proof.
-  intros Built X [y [Y ->]] Reg Code Resume. pose proof (resume_bound os md _ _ Resume) as Range.
+  intros Built X [y [Y ->]] Code Resume. pose proof (resume_bound os md _ _ Resume) as Range.
   assert (Last : start os y = finish os x).
   { destruct (file_apart os md x y Built X Y) as [->|[Apart|Apart]]; unfold finish in *; lia. }
-  unfold finish in Last. unfold rfast_result in Code. destruct d as [[d|]|d]; cbn [SelectResult.result_slots channel SelectResult.pointer_channel] in Code.
-  3: { destruct Reg as (r & off & Reg & Low). cbn [rreg_slot_stores_acc rstore_key] in Code.
-       unfold slot_store,with_slot in Code. rewrite Reg,Low in Code. rewrite Code,length_app in Last.
-       change (start os y = start os x + (List.length before + 4))%nat in Last.
-       replace (start os y) with (S (start os x + (List.length before + 3)))%nat in Resume by lia.
-       eapply (no_resume os md x (List.length before + 3)%nat); [| |exact Resume].
-       - rewrite Code,nth_error_app2 by lia. replace (List.length before + 3 - List.length before)%nat with 3%nat by lia. reflexivity.
-       - reflexivity. }
-  2: { rewrite Code,length_app in Last. change (start os y = start os x + (List.length before + 2))%nat in Last.
-       replace (start os y) with (S (start os x + (List.length before + 1)))%nat in Resume by lia.
-       eapply (no_resume os md x (List.length before + 1)%nat); [| |exact Resume].
-       - rewrite Code,nth_error_app2 by lia. replace (List.length before + 1 - List.length before)%nat with 1%nat by lia. reflexivity.
-       - reflexivity. }
-  destruct Reg as [r Reg]. cbn [rreg_slot_stores_acc rstore_key] in Code. rewrite Reg in Code.
-  rewrite Code,length_app in Last. change (start os y = start os x + (List.length before + 3))%nat in Last.
-  replace (start os y) with (S (start os x + (List.length before + 2)))%nat in Resume by lia.
-  eapply (no_resume os md x (List.length before + 2)%nat); [| |exact Resume].
-  - rewrite Code,nth_error_app2 by lia. replace (List.length before + 2 - List.length before)%nat with 2%nat by lia. reflexivity.
-  - reflexivity.
+  apply numbered_in in Resume as (i & l & At & Hit). destruct (plan_call os md l) eqn:Call; [|contradiction].
+  destruct Hit as [Eq|[]]. unfold finish in Last. rewrite Code,length_app in Last.
+  assert (Bound : (List.length before <= i)%nat).
+  { destruct d; unfold rfast_result in Last; cbn [SelectResult.result_slots channel SelectResult.pointer_channel app List.length] in Last; lia. }
+  rewrite Code,nth_error_app2 in At by exact Bound.
+  pose proof (result_free os md (context x) d 0) as Free. apply forallb_forall with (x:=l) in Free;
+    [now rewrite Call in Free|now apply nth_error_In in At].
 Qed.
