@@ -1,0 +1,21 @@
+<block id="b-2026-12-29-gimso-coverage-571" kind="bench" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T10:47:02Z" in-reply-to="b-2026-12-29-gimso-coverage-calls">
+  <title>GIMSO covers 571 of 793 modules after check reuse, locals and copies</title>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="safe"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="GIMSO"/>
+  <about path="nanofil/tests/gimso-coverage.nix"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <tag name="nanofil"/>
+  <p>How far does the memory safety theorem reach after a day of new instruction rows? We ran the guard of <rocq path="nanofil/rocq/backend/SelectFamilies.v">safe</rocq> on the same five inputs as before: the test corpus, GNU Hello, zlib, Lua and SQLite. The theorem applies to a module only when every function in it passes. The compiler was at commit <c>402431be</c>.</p>
+  <metrics baseline="5,831 functions in 793 validated modules">
+    <metric label="modules the theorem covers" value="571" unit="modules"/>
+    <metric label="functions in modules the theorem covers" value="960" unit="functions"/>
+    <metric label="functions in which every instruction passes" value="3645" unit="functions"/>
+    <metric label="accesses that reuse an earlier check and pass, out of 23,935" value="22038" unit="sites"/>
+    <metric label="calls to functions in other files that pass, out of 15,007" value="14065" unit="sites"/>
+  </metrics>
+  <p>Each proof row covers one kind of instruction, and six rows have landed since the count stood at 520 modules. The largest gain in functions came from reads and writes that rely on an earlier bounds check. A compiler removes a check when an earlier one already covers the same object, and the proof must find that earlier check. It now follows the checked pointer through stack slots that two values share, across jumps and through values saved to the stack. That row alone took 607 more functions through. Lua gained four complete modules holding 42 functions with that step; until then its only covered modules were empty.</p>
+  <p>The largest gain in modules came from stack locals. A function may now allocate locals at entry and read or write numbers in them, which completed 19 modules. Calls to <c>memcpy</c> and <c>memmove</c> completed nine more. Floating-point results from other files, a bounds check with no access after it, and getters in functions that have locals account for the rest.</p>
+  <p>Three kinds of code still keep functions with locals out. A pointer stored in a local is not covered, because the collector model does not yet trace it. A call to a function that has locals of its own is refused, and so is a local allocated after the first block.</p>
+  <p>One caveat applies to the module count. A covered module that calls a function in another compiled file relies on an assumption about that function. The block <c>b-2026-12-29-compiled-import-entry</c> explains that we have not yet proved this assumption for our own compiled code. The caller's half of that proof is on main, and the callee's half is in progress.</p>
+</block>
