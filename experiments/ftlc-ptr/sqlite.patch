@@ -7,47 +7,7 @@
 +#if SQLITE_THREADSAFE
  # define SQLITE_ATOMIC_INTRINSICS 1
  # define AtomicLoad(PTR)       __atomic_load_n((PTR),__ATOMIC_RELAXED)
-@@ -18951,5 +18951,5 @@
-   sqlite3_value *pErr;          /* Most recent error message */
-   union {
--    volatile int isInterrupted; /* True if sqlite3_interrupt has been called */
-+    int isInterrupted; /* True if sqlite3_interrupt has been called */
-     double notUsed1;            /* Spacer */
-   } u1;
-@@ -136083,13 +136083,12 @@
- ** https://en.wikipedia.org/wiki/Kahan_summation_algorithm
- **
--** Variables are marked "volatile" to defeat c89 x86 floating point
--** optimizations can mess up this algorithm.
-+** This FTLC build uses binary64 arithmetic without reassociation.
- */
- static void kahanBabuskaNeumaierStep(
--  volatile SumCtx *pSum,
--  volatile double r
-+  SumCtx *pSum,
-+  double r
- ){
--  volatile double s = pSum->rSum;
--  volatile double t = s + r;
-+  double s = pSum->rSum;
-+  double t = s + r;
-   if( fabs(s) > fabs(r) ){
-     pSum->rErr += (s - t) + r;
-@@ -136103,5 +136102,5 @@
- ** Add a (possibly large) integer to the running sum.
- */
--static void kahanBabuskaNeumaierStepInt64(volatile SumCtx *pSum, i64 iVal){
-+static void kahanBabuskaNeumaierStepInt64(SumCtx *pSum, i64 iVal){
-   if( iVal<=-4503599627370496LL || iVal>=+4503599627370496LL ){
-     i64 iBig, iSm;
-@@ -136119,5 +136118,5 @@
- */
- static void kahanBabuskaNeumaierInit(
--  volatile SumCtx *p,
-+  SumCtx *p,
-   i64 iVal
- ){
-@@ -148585,5 +148584,6 @@
+@@ -148585,5 +148585,6 @@
  #endif
    Db *pDb;
 -  char const *azArg[6];
@@ -55,13 +15,13 @@
 +  if( !azArg ) return SQLITE_NOMEM;
    int meta[5];
    InitData initData;
-@@ -148626,4 +148626,5 @@
+@@ -148626,4 +148627,5 @@
    initData.mxPage = 0;
    sqlite3InitCallback(&initData, 5, (char **)azArg, 0);
 +  sqlite3DbFree(db, azArg);
    db->mDbFlags &= mask;
    if( initData.rc ){
-@@ -149079,5 +149080,7 @@
+@@ -149079,5 +149081,7 @@
    int rc = SQLITE_OK;       /* Result code */
    int i;                    /* Loop counter */
 -  Parse sParse;             /* Parsing context */
@@ -70,14 +30,14 @@
 +#define sParse (*pContext)
 
    /* sqlite3ParseObjectInit(&sParse, db); // inlined for performance */
-@@ -149220,4 +149223,6 @@
+@@ -149220,4 +149224,6 @@
 
    sqlite3ParseObjectReset(&sParse);
 +#undef sParse
 +  sqlite3DbFree(db, pContext);
    return rc;
  }
-@@ -173652,7 +173657,4 @@
+@@ -173652,7 +173658,4 @@
    WhereInfo *pWInfo;          /* WHERE analysis context */
    Index *pProbe;              /* An index we are evaluating */
 -  Index sPk;                  /* A fake index object for the primary key */
@@ -85,7 +45,7 @@
 -  i16 aiColumnPk = -1;        /* The aColumn[] value for the sPk index */
    SrcList *pTabList;          /* The FROM clause */
    SrcItem *pSrc;              /* The FROM clause btree term to add */
-@@ -173680,27 +173682,29 @@
+@@ -173680,27 +173683,29 @@
      pProbe = pTab->pIndex;
    }else{
 -    /* There is no INDEXED BY clause.  Create a fake Index object in local

@@ -100,8 +100,9 @@ index that the query planner uses to look up rows by number.
 
 Both builds disable threads, memory mapping, extension loading and the
 write-ahead log. The driver cannot interrupt a running query. The checked
-build uses ordinary loads and stores for the interrupt flag and for sums.
-The build checks that summing `1e16`, `1.0` and `-1e16` still gives `1.0`.
+build selects SQLite's single-threaded fallback for atomic operations.
+It keeps SQLite's volatile accesses to the interrupt flag and running
+sums. The build checks that summing `1e16`, `1.0` and `-1e16` gives `1.0`.
 
 ## How to run Lua
 
