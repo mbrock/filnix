@@ -7,7 +7,10 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64AuditWorld Amd64AuditInterface Amd64AuditCompiler Amd64Compiled Amd64File
   Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall.
-From Backend Require SelectPoll.
+From Backend Require Import Amd64Survives Amd64Lowering Amd64AllocatedLayout Amd64Layout
+  Amd64Frame Amd64Step Amd64Flow Amd64StaticUsesLines SelectReturn SelectInv.
+From Backend Require SelectPoll SelectRuntime SelectTrace SelectStoreFrame SelectSuspended.
+From Nanofil Require Validate.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -52,4 +55,149 @@ Proof.
   destruct Map as [Apart _]. unfold sp in Apart. rewrite Start in Apart,Fits.
   constructor; cbn [stack_depth root_registers]; unfold sp; rewrite ?Start; fold (stack entry) in *;
     try assumption; try lia. intros r H. contradiction.
+Qed.
+
+(** The callee must preserve every private word of its caller. Some
+    slots have no live temporary at the call, so we use the bounds
+    the allocator proves for the entire frame. *)
+Lemma private_bounds md f pl rc s u :
+  let sy := Abi.module_symbols md in
+  Validate.valid md = Some true -> In (IFunc f) md ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  rc_framed rc = true -> exit_area rc s u ->
+  forall p, private_word rc s p -> at_slot s (depth rc) <= p <= stack s.
+Proof.
+  intros sy Valid Member Lower Context Linked Area.
+  assert (Sized : locals_sized (entry_plan f pl)).
+  { pose proof (validated_locals _ _ _ _ Valid Member Lower) as Locals.
+    unfold entry_plan,share_param_lowers. destruct (shared_flights _); exact Locals. }
+  assert (Slots : slots_laid_out (rc_cx rc)).
+  { unfold allocated_context in Context. destruct (number_func_blocks _ _) as [[[tm cm] ns] count].
+    destruct (allocate_regs _ _ _ _) as [rm|]; [|discriminate]. injection Context as <-.
+    exact (proj1 (allocated_frame_layout _ _ cm rm Sized)). }
+  intros p [(key & off & Slot & ->)|[(y & Saved & Away)|[_ ->]]].
+  - specialize (Slots _ _ Slot). unfold at_slot,depth. lia.
+  - pose proof (SelectStoreFrame.saved_position _ _ _ Linked Area _ _ Saved). lia.
+  - destruct (exit_link _ _ _ Area Linked) as [Base _]. unfold frame_link,at_slot. lia.
+Qed.
+
+(** A call saves its return address just below the current frame.
+    The caller can always write that word, even when the callee's
+    first stack check will fail. *)
+Theorem call_space w md c cs s u ls rc :
+  SelectRuntime.ready w md c -> backed c u -> chain md (call_machine c) cs s u ls ->
+  frame rc s u -> exit_area rc s u -> rc_framed rc = true -> stack s mod 16 = 8 ->
+  depth rc mod 16 = 0 ->
+  8 <= stack u <= stack s /\ limit s <= stack u /\ stack u mod 16 = 0 /\
+  accessible S64 (stack u - 8) u = true /\
+  (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack u - 8) /\
+  frame_link rc s <> 0 /\ frame_link rc s <> tls s + 16 /\
+  exists d, slot (rc_cx rc) KThread = Some d /\ fits_signed S32 (-d) = true /\
+    0 <= at_slot s d /\ limit s - 16 <= at_slot s d /\ 8 <= d /\ accessible S64 (at_slot s d) u = true.
+Proof.
+  intros Ready Back Chain [_ [SP _]] Area Linked Align Depth.
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
+  destruct (exit_link _ _ _ Area Linked) as [Base (d & Slot & Range)].
+  pose proof (exit_low _ _ _ Area). pose proof (exit_limit _ _ _ Area).
+  destruct (SelectRuntime.ready_file _ _ _ Ready) as
+    [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Apart & _) & _)] _].
+  change (tls (initial world) + 24 <= limit (initial world) - 16 \/
+    stack (initial world) + 8 <= tls (initial world)) in Apart.
+  rewrite <- Init in Apart. unfold frame_link,at_slot in *.
+  split; [lia|]. split; [lia|]. split.
+  - rewrite SP,Zminus_mod,(Zminus_mod (stack s) 8 16),Align,Depth. reflexivity.
+  - split; [eapply SelectTrace.stack_word; [exact Ready|exact Back|lia|lia]|].
+    split; [lia|]. split; [lia|]. split; [lia|]. exists d. split; [exact Slot|]. split.
+    + pose proof (exit_disp _ _ _ Area) as Fits. unfold fits_signed in *.
+      rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in Fits |- *. lia.
+    + split; [lia|]. split; [lia|]. split; [lia|]. apply (exit_map _ _ _ Area). left. unfold at_slot. lia.
+Qed.
+
+(** The new return address lies below the caller's frame. The
+    collector now sees the caller's own [[origin]] before it reaches
+    the older frames. We read that origin from the current bytes,
+    since a poll may have changed it since entry. *)
+Theorem suspend_links w md rt c cs s u ls lf pd pl rc entry :
+  let outer := call_machine c in let sy := Abi.module_symbols md in let f := lf_fn lf in
+  SelectRuntime.ready w md c -> SelectRuntime.honest w rt -> SelectRuntime.metadata_kept w outer entry ->
+  chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
+  callers_linked w outer s u -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  rc_framed rc = true -> frame rc s u -> exit_area rc s u ->
+  (exists which, In which ["n"%string;"c"%string] /\
+    symbol_address rt (origin_label (name_text (fn_name f)) which) = Some (SelectRuntime.word_at u (frame_link rc s + 8))) ->
+  suspended md outer cs s u ls rc entry entry -> private_change outer u entry ->
+  (forall p, stack s <= p -> bytes entry p = bytes u p) ->
+  (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
+  Forall2 (SelectSuspended.caller md rt entry) ((lf,pd)::cs) (frame_link rc s::ls) /\
+  callers_linked w outer entry entry.
+Proof.
+  intros outer sy f Ready Honest Meta Chain Callers Links Member Suffix Plan Context Linked Frame Area
+    (which & Kind & Origin) (_ & Intact & Order & _ & Slots & TLS & Top & _) Private Same Apart.
+  pose proof (keep_links _ _ _ _ _ _ Ready Links Private ltac:(intros; apply Same; lia)) as Older.
+  pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High. fold outer in High,Older.
+  set (p := frame_link rc s) in *.
+  assert (Link : private_word rc s p).
+  { right. left. exists (top_link s s). split.
+    - unfold saved. rewrite Linked. right. right. right. right. now left.
+    - destruct (exit_link _ _ _ Area Linked) as [Base _]. pose proof (exit_apart _ _ _ Area) as Sep.
+      unfold p,frame_link,at_slot in *. lia. }
+  pose proof (proj1 (Slots p Link)) as Low.
+  assert (Upper : p + 16 <= stack s).
+  { destruct (exit_link _ _ _ Area Linked) as [Base _]. unfold p,frame_link,at_slot. lia. }
+  assert (Word : SelectRuntime.word_at entry (p+8) = SelectRuntime.word_at u (p+8)).
+  { apply read_at_agree. intros i I. apply Intact; [right; right; auto|exact I]. }
+  rewrite <- Word in Origin. split.
+  - constructor.
+    + split; [exact Member|]. split; [exact Suffix|]. split; [|now exists which].
+      intros pl' rc' Plan' Context'. cbn [fst] in Plan',Context'. fold sy f in Plan',Context'.
+      rewrite Plan in Plan'. injection Plan' as <-.
+      rewrite Context in Context'. now injection Context' as <-.
+    + eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|intros; apply Same; lia].
+  - assert (Prev : SelectRuntime.word_at entry p = top_link s s).
+    { rewrite <- (frame_parent _ _ _ Frame Linked). apply read_at_agree. intros i I. exact (Intact _ Link i I). }
+    assert (Head : top_link entry entry = p).
+    { unfold top_link at 1. rewrite TLS. now rewrite (frame_top _ _ _ Frame),Linked in Top. }
+    unfold callers_linked. rewrite Head.
+    assert (Tail : forall q o, SelectRuntime.frame_chain entry p (SelectRuntime.word_at entry (p+8)) q o ->
+      q = p /\ o = SelectRuntime.word_at entry (p+8) \/
+      SelectRuntime.frame_chain entry (top_link s s) (SelectRuntime.word_at entry (top_link s s+8)) q o).
+    { intros q o Path. induction Path as [NZ|q o Path IH NZ]; [now left|]. right.
+      destruct IH as [[-> _]|Old]; [rewrite Prev in NZ |- *; now constructor|now apply (SelectRuntime.parent _ _ _ _ _ Old)]. }
+    intros q o Path. destruct (Tail _ _ Path) as [[-> ->]|Old].
+    + split; [exact Low|]. split; [lia|]. split.
+      * destruct (SelectRuntime.linked_origin _ _ _ _ f which Ready Honest Member ltac:(cbn in Kind |- *; tauto))
+          as (o & info & Listed & Address & _). rewrite Origin in Address. injection Address as <-.
+        replace (SelectRuntime.word_at entry (SelectRuntime.word_at entry (p+8))) with info; [exact Listed|].
+        rewrite <- (proj2 (proj1 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) _ _ Listed)).
+        apply read_at_agree. intros i I. cbn in I. symmetry. apply Meta. right.
+        eexists _,info. split; [exact Listed|left; lia].
+      * split; [left; lia|]. rewrite Prev. intro NZ. left.
+        pose proof (proj1 (Older _ _ (SelectRuntime.current _ _ _ NZ))). lia.
+    + destruct (Older _ _ Old) as (Above & Sep & Rest). rewrite TLS. split; [lia|]. now split.
+Qed.
+
+(** The call instruction changes exactly one stack word. Argument
+    preparation changes registers but leaves the stack pointer and
+    the memory map alone. *)
+Lemma pushed_entry md c cs s u ls t addr :
+  let outer := call_machine c in let entry := push_address t addr in
+  chain md outer cs s u ls -> backed c u -> 8 <= stack u <= stack s ->
+  limit s <= stack u -> stack u mod 16 = 0 ->
+  stack t = stack u -> bytes t = bytes u -> mapped t = mapped u ->
+  backed c entry /\ mapped entry = mapped u /\ private_change outer u entry /\
+  (forall p, stack s <= p -> bytes entry p = bytes u p) /\
+  stack entry = stack u - 8 /\ stack entry mod 16 = 8.
+Proof.
+  intros outer entry Chain Back Range Low Align SP Bytes Map.
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & _).
+  assert (New : stack entry = stack u - 8) by (unfold entry; rewrite pushed_stack; lia).
+  assert (Same : forall p, p < stack u - 8 \/ stack u <= p -> bytes entry p = bytes u p).
+  { intros p Outside. rewrite <- Bytes. unfold entry,push_address. rewrite wrap_small.
+    - apply write_bytes_outside. cbn. lia.
+    - pose proof (get_reg_range S64 RSP t). unfold stack in *. lia. }
+  assert (Mapped : mapped entry = mapped u) by exact Map.
+  split; [intros p H; rewrite Mapped; now apply Back|]. split; [exact Mapped|]. split.
+  - intros p Away. split; [apply Same; lia|now rewrite Mapped].
+  - split; [intros; apply Same; lia|]. split; [exact New|]. rewrite New,Zminus_mod,Align. reflexivity.
 Qed.
