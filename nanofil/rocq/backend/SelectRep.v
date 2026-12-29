@@ -25,10 +25,10 @@ Definition arrays_of s := aux_address (bytes s).
 
 (** A cold getter needs three words below the stack limit. The call
     saves its return address, the getter saves RBX, and the initializer
-    call saves another return address. The runtime reserves 32768 bytes
-    there with [stack_slack] in filc_runtime.c. We use only these three
-    words. *)
-Definition stack_slack : Z := 24.
+    call saves another return address. A direct call can also reserve
+    space for arguments before the callee checks its stack. We use the
+    same reserve as [stack_slack] in filc_runtime.c. *)
+Definition stack_slack : Z := 32768.
 
 Definition reserved s x := limit s - stack_slack <= x < stack s + 8 \/ tls s <= x < tls s + 24.
 

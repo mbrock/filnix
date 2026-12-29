@@ -1018,7 +1018,7 @@ Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
   arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None).
 
-Lemma arena_meta x : metadata arena_world x -> 512 <= x.
+Lemma arena_meta x : metadata arena_world x -> 512 <= x < 98304.
 Proof.
   intros [Free|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
     [change (2048 <= x < 2064) in Free; lia| |discriminate].
@@ -1314,8 +1314,8 @@ Module ArenaEntry.
 Import IRNotation.
 Definition f := ir_fn{ "export" "f"() -> (RClass L) { @"start": => ret #2 } }.
 Definition md := [IFunc f].
-Definition s := mkMachine (fun r => match r with RSP => 328 | RDI => 128 | _ => 0 end)
-  (fun _ => false) (fun x => if x =? 128 then 176 else if x =? 8 then 64 else
+Definition s := mkMachine (fun r => match r with RSP => 131400 | RDI => 128 | _ => 0 end)
+  (fun _ => false) (fun x => if x =? 130 then 2 else if x =? 8 then 64 else
     if x <? 128 then arena_byte x else sample_byte x)
   (fun _ => true).
 Definition m := mkMem (fun _ => 0) [] (fun _ => CNone).
@@ -1375,13 +1375,13 @@ Qed.
 
 Example arena_ready : ready arena_world md c.
 Proof.
-  assert (Range : limit s = 176 /\ stack s = 328 /\ tls s = 128) by (vm_compute; easy).
+  assert (Range : limit s = 131072 /\ stack s = 131400 /\ tls s = 128) by (vm_compute; easy).
   destruct Range as (Lim & SP & Th).
   assert (Hist : arena_history s m).
   { constructor; [|intro x; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]|discriminate].
     intros x Range. split; [|reflexivity]. change (bytes s x = arena_byte x + 0).
     rewrite Z.add_0_r. cbn [s mkMachine bytes].
-    destruct (Z.eqb_spec x 128), (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
+    destruct (Z.eqb_spec x 130), (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
   constructor.
   - split; [|split; [constructor|]].
     2: { intros g i [E|[]] Found. injection E as <-.
@@ -1410,7 +1410,7 @@ Proof.
       split.
       * intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy.
       * intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
-        change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
+        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
   - intros n b x Bad. discriminate.
   - intro x. exact (proj1 (arena_bytes _ _ Hist x)).
@@ -1511,8 +1511,8 @@ Proof.
     + intros n lk a items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
       inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
     + intros n g flag Found x. destruct (published_entry _ _ _ Found) as (-> & -> & ->).
-      change (16 <= x < 16 + 16 -> ~ (176 - 24 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
-        ~ (176 - 24 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
+      change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
+        ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24)). lia.
   - split.
     + intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
     + split.
@@ -1525,7 +1525,7 @@ Proof.
           destruct (Z.eqb_spec 64 b) as [<-|]; [|discriminate]; injection Found as E; subst r.
         -- constructor; vm_compute; easy.
         -- intros x Range. change (64 <= x < 80) in Range. split; [|change (0 <= 0 < 256); lia].
-           change ((if (x =? 16) || (x =? 24) then 64 else if x =? 128 then 176 else if x =? 8 then 64 else
+           change ((if (x =? 16) || (x =? 24) then 64 else if x =? 130 then 2 else if x =? 8 then 64 else
              if x <? 128 then arena_byte x else sample_byte x) = 0).
            destruct (Z.ltb_spec x 128); [|lia].
            unfold arena_byte. repeat match goal with |- context [x =? ?z] => destruct (Z.eqb_spec x z); [lia|] end. reflexivity.

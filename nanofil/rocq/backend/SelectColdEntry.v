@@ -164,11 +164,11 @@ Definition relocated_node := set_bytes (write_at S64 (write_at S64 (bytes cold) 
     runtime to relocate an empty batch using the same frame. *)
 Definition warm origin := set_reg S64 RSI origin (set_reg S64 RDX 16 (set_reg S64 RCX (data_base-16)
   (set_bytes (write_at S64 (write_at S64 (write_at S64 (write_at S64 (bytes relocated_node)
-    16 data_base) 24 data_base) 144 280) 288 43520) relocated_node))).
+    16 data_base) 24 data_base) 144 131352) 131360 43520) relocated_node))).
 
 Example returning_origins :
   (forall origin, origin = 0 \/ origin = 43520 -> let v := warm origin in
-    top v = 280 /\ word_at v (top v + 8) = 43520 /\ valid_call model begin_name v /\
+    top v = 131352 /\ word_at v (top v + 8) = 43520 /\ valid_call model begin_name v /\
     call_helper runtime begin_name v = Some v) /\
   let v := set_reg S64 RCX 0 (warm 0) in
   valid_call model relocate v /\ call_helper runtime relocate v = Some v /\ word_at v (top v + 8) = 43520.
@@ -349,7 +349,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|].
-        change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)).
+        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)).
         destruct Meta as [Free|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
           [change (2048 <= x < 2064) in Free; lia| |discriminate].
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
@@ -367,20 +367,20 @@ Proof.
     + intros n lk align items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
       inversion Eq. subst. injection Flags as X Y. subst. exists pair. reflexivity.
     + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
-      change (16 <= x < 16 + 16 -> ~ (176 - 24 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
-        ~ (176 - 24 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
+      change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
+        ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24)). lia.
   - intros v t m (Mark & Regions & Array & Hist) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
-      rewrite (proj2 (Change (32+i) ltac:(change (~ (176-24 <= 32+i < 328 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }
-    assert (Same : forall x, x < 128 \/ 328 <= x -> bytes t x = bytes v x).
-    { intros x R. eapply proj1. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia. }
+      rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }
+    assert (Same : forall x, x < 128 \/ (152 <= x < 98304) \/ 131400 <= x -> bytes t x = bytes v x).
+    { intros x R. eapply proj1. apply Change. change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). lia. }
     assert (Word : forall a, a+8 <= 128 -> word_at t a = word_at v a).
     { intros a A. apply read_at_agree. intros i I. cbn in I. apply Same. lia. }
     split; [exact Regions|]. split.
     + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
-      intros i Bound. apply Same. unfold data_base. lia.
+      intros i Bound. change (0 <= i < 8) in Bound. apply Same. unfold data_base. lia.
     + rewrite !Word by lia. destruct Hist as [Init|(Cache & Aux & Data)]; [now left|]. right. split.
-      * apply (keep_cache v t Cache). intros x R. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia.
+      * apply (keep_cache v t Cache). intros x R. apply Change. change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). lia.
       * split; [exact Aux|]. intros x Range. rewrite Same by (unfold data_base in Range; lia). now apply Data.
   - intros v t m K ro arrays b r a z value [Mark Hist] Heap Keep F _ Lo Hi Map Write.
     pose proof Hist as (Regions & Array & _). destruct (node_only _ _ _ Regions F) as [-> ->].

@@ -31,10 +31,10 @@ Proof.
   let value := eval vm_compute in (function_interface (module_symbols program) spin) in
   lazymatch value with Some ?x => exact x end.
 Defined.
-(** The suspended caller starts at 384, above the entry return
-    address at 328. Its sole lower slot holds a null pointer. *)
+(** The suspended caller starts at 131456, above the entry return
+    address at 131400. Its sole lower slot holds a null pointer. *)
 Definition s := set_bytes (fun x => if x =? 136 then 2 else if x =? 144 then 128 else
-  if x =? 145 then 1 else if x =? 393 then 6 else bytes ArenaEntry.s x) ArenaEntry.s.
+  if x =? 145 then 1 else if x =? 146 then 2 else if x =? 131465 then 6 else bytes ArenaEntry.s x) ArenaEntry.s.
 Definition c := mkFunctionCall (symbol spec) spin [] ArenaEntry.m s.
 
 Example validated : Validate.valid program = Some true.
@@ -85,14 +85,14 @@ Qed.
 
 Lemma outer_frame : caller_roots arena_world (fun _ => False) (fun _ => false) s ArenaEntry.m [].
 Proof.
-  assert (Only : forall p o, linked_frame s (saved_origin s) p o -> p = 384 /\ o = 1536).
+  assert (Only : forall p o, linked_frame s (saved_origin s) p o -> p = 131456 /\ o = 1536).
   { intros p o Link. induction Link as [Top|p o Link [-> _] Nonzero]; [split; reflexivity|].
     exfalso. apply Nonzero. reflexivity. }
-  split; [exists [384]; vm_compute; easy|]. split.
+  split; [exists [131456]; vm_compute; easy|]. split.
   - intros p o Link. destruct (Only _ _ Link) as [-> ->].
     split; [reflexivity|]. split; [reflexivity|]. split; [discriminate|]. split; [reflexivity|].
-    split; [exists None; now left|]. split; [change (328+8 <= 384); lia|].
-    split; [split; [right; change (128+24 <= 384); lia|intros i I; change (0 <= i < 1) in I; right; change (128+24 <= 384+16+8*i); lia]|].
+    split; [exists None; now left|]. split; [change (131400+8 <= 131456); lia|].
+    split; [split; [right; change (128+24 <= 131456); lia|intros i I; change (0 <= i < 1) in I; right; change (128+24 <= 131456+16+8*i); lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|]. split; [intros p Bad; contradiction|].
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
@@ -135,7 +135,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
-        change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
+        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
   - intros n b x Bad. discriminate.
   - exact (initial_bytes _ _ _ arena_ready).
@@ -164,8 +164,8 @@ Qed.
 
 (** ## The first slow call
 
-    The linker assigns distinct addresses above the arena and the
-    stack. The runner takes one fixed choice for undefined flags and
+    The linker assigns distinct addresses above the arena and below
+    the stack. The runner takes one fixed choice for undefined flags and
     stops before the helper, so the proof can inspect its arguments. *)
 
 Definition index_of x := Z.to_nat ((x-4096)/256).
@@ -208,24 +208,24 @@ Proof.
       eapply IH. eapply at_next; eassumption.
 Qed.
 
-(** The frame starts at 288, above the thread at 128. We inspect the
+(** The frame starts at 131360, above the thread at 128. We inspect the
     whole arena after the prologue rather than assuming that the
     prologue's stores missed it. *)
 Theorem reached_loan : ready arena_world program c /\ honest arena_world rt /\
   exists v, amd64_reaches link c 23 v /\ nth_error code 23 = Some (ins0 "call" [plt poll_helper]) /\
-    top v = 288 /\ valid_call arena_world poll_helper v /\ borrows arena_world c poll_helper v /\
+    top v = 131360 /\ valid_call arena_world poll_helper v /\ borrows arena_world c poll_helper v /\
     call_helper rt poll_helper v = Some v /\ borrowed_storage arena_world c poll_helper v v /\
-    linked_frame v (reg64_at v RSI) 384 1536 /\
+    linked_frame v (reg64_at v RSI) 131456 1536 /\
     forall t, borrowed_storage arena_world c poll_helper v t ->
-      same_word v t 384 /\ same_word v t 392 /\ same_word v t 400.
+      same_word v t 131456 /\ same_word v t 131464 /\ same_word v t 131472.
 Proof.
   assert (H : honest arena_world rt).
   { apply arena_honest_with; [|reflexivity|reflexivity]. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
       [discriminate| | | |]; inversion E; subst; split; reflexivity. }
   split; [exact loop_ready|]. split; [exact H|].
   assert (Trace : match run 18 5 s with
-    | Some (pc,v) => pc = 23%nat /\ stack v = 288 /\ tls v = 128 /\ top v = 288 /\
-        word_at v 288 = 384 /\ word_at v 392 = 1536 /\ word_at v 1536 = 1792 /\ ordinary v 1792 0 /\
+    | Some (pc,v) => pc = 23%nat /\ stack v = 131360 /\ tls v = 128 /\ top v = 131360 /\
+        word_at v 131360 = 131456 /\ word_at v 131464 = 1536 /\ word_at v 1536 = 1792 /\ ordinary v 1792 0 /\
         mapped v = (fun _ => true) /\
         forallb (fun i => bytes v (Z.of_nat i) =? arena_byte (Z.of_nat i)) (seq 32 80) = true
     | None => False end) by (vm_compute; easy).
@@ -239,7 +239,7 @@ Proof.
     apply forallb_forall with (x:=Z.to_nat x) in Bytes;
       [|apply in_seq; lia]. rewrite Z2Nat.id in Bytes by lia. now apply Z.eqb_eq. }
   assert (Site : site s poll_helper v).
-  { unfold site. rewrite Stack. split; [change (176 <= 288 <= 328); lia|]. split; [reflexivity|].
+  { unfold site. rewrite Stack. split; [change (131072 <= 131360 <= 131400); lia|]. split; [reflexivity|].
     split; [left; exact Thread|]. right. right. right. right. left. reflexivity. }
   assert (Lock : coherent v released).
   { split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor]. }
@@ -248,15 +248,15 @@ Proof.
   exists v. split; [exact Reach|]. split; [reflexivity|]. split; [exact Top|].
   split; [exact Valid|]. split; [exact Loan|]. split; [reflexivity|].
   split; [exact (borrowed_ok _ _ H _ _ _ _ Valid Loan eq_refl)|].
-  assert (Link : linked_frame v (reg64_at v RSI) 384 1536).
+  assert (Link : linked_frame v (reg64_at v RSI) 131456 1536).
   { assert (Head : linked_frame v (reg64_at v RSI) (top v) (reg64_at v RSI)) by (apply current; lia).
     assert (Next : word_at v (top v) <> 0) by (rewrite Top,Parent; discriminate).
     pose proof (parent _ _ _ _ _ Head Next) as Link. unfold linked_frame. rewrite Top,Parent in Link.
-    change (frame_chain v 288 (reg64_at v RSI) 384 (word_at v 392)) in Link.
+    change (frame_chain v 131360 (reg64_at v RSI) 131456 (word_at v 131464)) in Link.
     rewrite Saved in Link. now rewrite Top. }
   split; [exact Link|]. intros t (_ & _ & _ & _ & _ & Frames & _).
   unfold frame_storage in Frames. change (tls (call_machine c)) with 128 in Frames.
   rewrite <- Thread in Frames. destruct (Frames _ _ _ Link ltac:(lia)) as (Next & Origin & Lower).
-  split; [exact Next|]. split; [apply Origin; left; change (384 <> top v); lia|].
+  split; [exact Next|]. split; [apply Origin; left; change (131456 <> top v); lia|].
   rewrite Info in Lower. apply (Lower ltac:(exists None; now left) 0 Slot).
 Qed.
