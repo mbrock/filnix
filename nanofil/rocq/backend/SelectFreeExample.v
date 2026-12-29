@@ -272,10 +272,15 @@ Qed.
 Definition redirected := set_reg S64 RDX 64 (set_reg S64 RCX 2064 s).
 Example diagnostic : stops_at (region 64 Freed) redirected (mkPtr 64 (Obj 64)) (FailedFreeGlobal 2064) /\
   ~ runtime_trap (region 80 Live) redirected (FailedFreeGlobal 2064) DoubleFree /\
-  ~ runtime_trap (region 64 Freed) redirected (FailedFreeGlobal 2064) InvalidFree.
+  stops_at (region 64 Freed) (set_reg S64 RDX 65 redirected) (mkPtr 65 (Obj 64)) (FailedFreeGlobal 2064).
 Proof.
-  split; [right; exists DoubleFree; split; [reflexivity|right; repeat split; vm_compute; easy]|].
-  split; [intros (_ & _ & _ & _ & _ & Bad)|intros [Bad _]]; discriminate.
+  split; [|split].
+  - right. exists DoubleFree. split; [reflexivity|]. right. repeat split; try (vm_compute; easy).
+    exists 64. now split.
+  - intros (_ & _ & _ & _ & base & Bad & _). cbn [region m_regions object_region r_base] in Bad.
+    destruct (64 =? base); discriminate.
+  - right. exists InvalidFree. split; [reflexivity|]. right. repeat split; try (vm_compute; easy).
+    exists 64. now split.
 Qed.
 
 From Backend Require SelectFamilies SelectDriver SelectImport.

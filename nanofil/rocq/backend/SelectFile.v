@@ -1,7 +1,8 @@
-(** A caller can stop its local proof at the callee's entry, even
-    when it calls itself. The invariant at that entry must account for
-    every suspended caller. A return starts the next proof at the line
-    named by the word the machine actually popped. *)
+(** A function can call itself any number of times. We prove each
+    call safe up to the point where the next function takes control.
+    At that point the proof accounts for every caller still waiting
+    for a result. When the function returns, we follow the address
+    that the machine pops from the stack. *)
 
 From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
@@ -11,13 +12,13 @@ From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** On x86-64, filc_runtime.h:4029 limits allocation alignment to half
-    a heap chunk, or 262144 bytes. [Validate.alloc_align] caps [Alloc]
-    at 4096 bytes, so a correctly lowered validated allocation cannot
-    exceed this limit. The IR semantics impose no stack limit at function
-    entry and have no callback exit. Allocation produces [Fresh],
-    whereas [final] requires [Done]. Only the separate runner reports
-    [OutOfMemory] when its allocator refuses a request. *)
+(** A native program can run out of stack or exit through a callback.
+    The IR models neither event. It also leaves allocation requests
+    to the runner, which reports [OutOfMemory] if the allocator refuses.
+
+    On x86-64 the runtime rejects alignments above half a heap chunk
+    (262144 bytes, filc_runtime.h:4029). The validator limits requests
+    to 4096 bytes, so a correctly compiled allocation fits. *)
 Definition runtime_exception why v :=
   match why with
   | RuntimeStop _ (Exhausted | BeginOverflow | CallbackExit) => True
@@ -25,15 +26,23 @@ Definition runtime_exception why v :=
   | _ => False
   end.
 
+(** Freeing an object twice and freeing a pointer into its middle can
+    produce the same message. After the collector redirects the pointer,
+    the runtime checks the global flag before it compares addresses.
+    A freed region no longer records its old size, so [stops_at] uses
+    [free_res] on the actual pointer to distinguish the two errors. *)
+Definition free_global m v lw b why :=
+  SelectFootprint.singleton_at v lw /\ b <> 0 /\ lw <> b /\
+  exists base, object_region base (m_regions m) = Some (mkRegion base base Heap Freed) /\
+    why = (if b =? base then DoubleFree else InvalidFree).
+
 (** A check can report a freed pointer after the collector redirects
     its [[lower]]. The IR still sees the original object. *)
 Definition runtime_trap m v (stop : stop_reason) (why : Memory.reason) :=
   match stop with
   | SizePanic => why = TooBig
   | AlignmentPanic => why = Misaligned
-  | FailedFreeGlobal lw => why = DoubleFree /\ lw = get_reg S64 RCX v /\
-      SelectFootprint.singleton_at v lw /\ let b := get_reg S64 RDX v in
-      b <> 0 /\ lw <> b /\ object_region b (m_regions m) = Some (mkRegion b b Heap Freed)
+  | FailedFreeGlobal lw => lw = get_reg S64 RCX v /\ free_global m v lw (get_reg S64 RDX v) why
   | FailedCheck lw diagnostic => exists ro c, SelectFootprint.trap_matches m ro v lw c why
       (match diagnostic with Some r => SelectFootprint.Classified r | None => SelectFootprint.PointerToFree end)
   | _ => False
@@ -183,9 +192,10 @@ Qed.
 
 (** ## Finite segments
 
-    We describe a segment by a tree of instruction proofs. The root
-    must take a step even at a cut. Below the root, reaching a cut
-    ends the branch and restores the invariant. *)
+    We split the program at lines where the proof can start again.
+    Each segment must execute at least one instruction, even if it
+    starts at such a line. Each branch ends when it reaches another
+    such line and establishes the conditions for the next segment. *)
 Context (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop).
 
 Local Unset Elimination Schemes.
@@ -240,8 +250,8 @@ Qed.
 
 Definition between s := segment s false.
 
-(** The simulation at an intermediate line consists of the remaining
-    subtree. At a leaf we replace it with the proof for the new cut. *)
+(** We follow each branch until its segment ends. The proof for the
+    next segment then takes over at the same line. *)
 Theorem compose : selected.
 Proof.
   refine {| sel_rep := between |}. all: unfold between.
