@@ -1,3 +1,576 @@
+diff --git a/src/arch/x64/codegen.cpp b/src/arch/x64/codegen.cpp
+index d577d9c..25d39bc 100644
+--- a/src/arch/x64/codegen.cpp
++++ b/src/arch/x64/codegen.cpp
+@@ -348,7 +348,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
+     FuncGen(Function& f, const Module& m, FuncCode& out, const CodegenOptions& o)
+         : FuncAlloc(f, o.optimize), mod_(m), out_(out), a_(out.a), avx_(own(f, o.isa & Avx, Avx)), avx2_(own(f, m.avx2, Avx2)),
+           bmi_(own(f, o.isa & Bmi, Bmi)), bmi2_(own(f, o.isa & Bmi2, Bmi2)), lzcnt_(own(f, o.isa & Lzcnt, Lzcnt)), keep_fp_(o.frame_pointer),
+-          dbg_(o.debug), pie_(o.pie), ssp_level_(o.stack_protector), ssp_fail_(o.stack_chk_fail) {
++          dbg_(o.debug), pie_(o.pie), pizlo_object_(o.pizlo_object), ssp_level_(o.stack_protector), ssp_fail_(o.stack_chk_fail) {
+         region_avoid_ = RegMask{1} << R11;
+         spares([](auto&... c) { borrow_bundle(c...); });
+     }
+@@ -404,7 +404,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
+     bool ai_tried_ = false;
+     bool bmi_, bmi2_, lzcnt_, keep_fp_;
+     bool dbg_;
+-    bool pie_;
++    bool pie_, pizlo_object_;
+     Vec<Reg> param_reg_;
+     int ssp_level_;
+     Function* ssp_fail_;
+@@ -897,7 +897,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
+         place_call_hi_insts(f_);
+         if (opt_) split_lea_multiplies();
+         if (opt_) sink_wide_consts();
+-        if (opt_ && pie_) share_symbol_bases();
++        if (opt_ && pie_ && !pizlo_object_) share_symbol_bases();
+         usize n = usize(f_.next_id);
+         skip_.assign(n, Fold::None);
+         carry_fused_.assign(n, 0);
+@@ -9332,7 +9332,7 @@ void Executable::write(const char* path) {
+     img.a.code.reserve(code);
+     prefault(img.a.code.data() + img.a.code.size(), img.a.code.capacity() - img.a.code.size());
+     img.link.relocs.reserve(relocs);
+-    emit_start(img, m, opts_.stack_protector != 0);
++    if (!opts_.pizlo_object) emit_start(img, m, opts_.stack_protector != 0);
+     img.link.debug = opts_.debug, img.link.input = opts_.input, img.link.cxx = opts_.cxx;
+     img.link.symbols = opts_.symbols;
+     if (opts_.debug) {
+@@ -9355,9 +9355,10 @@ void Executable::write(const char* path) {
+ #if defined(FTL_OS_WINDOWS)
+     append_host_thunks(img, m);
+ #endif
+-    if (img.link.pie) emit_relocate(img);
++    if (img.link.pie && !opts_.pizlo_object) emit_relocate(img);
+     img.link.code = img.a.code.data(), img.link.code_size = img.a.code.size();
+-    write_executable(path, img.link, m);
++    if (opts_.pizlo_object) write_object(path, img.link, m);
++    else write_executable(path, img.link, m);
+ }
+ 
+ }
+diff --git a/src/backend/backend.h b/src/backend/backend.h
+index afe64ca..8ca8de1 100644
+--- a/src/backend/backend.h
++++ b/src/backend/backend.h
+@@ -18,6 +18,7 @@ struct CodegenOptions {
+     bool frame_pointer = false;
+     bool cxx = true;
+     bool symbols = false;
++    bool pizlo_object = false;
+     int stack_protector = 0;
+     IR::Function* stack_chk_fail = nullptr;
+ };
+@@ -198,6 +199,7 @@ struct StartFixups {
+ };
+ StartFixups start_fixups(const LinkImage& img, const IR::Module& m);
+ void write_executable(const char* path, LinkImage& img, IR::Module& m);
++void write_object(const char* path, LinkImage& img, IR::Module& m);
+ 
+ String object_file(const String& payload);
+ StringView object_unit_section(StringView o);
+diff --git a/src/driver/main.cpp b/src/driver/main.cpp
+index 6f57010..8e76cf7 100644
+--- a/src/driver/main.cpp
++++ b/src/driver/main.cpp
+@@ -275,6 +275,10 @@ struct Options {
+     bool dep_phony = false;
+     u8 strict_ansi = 0;
+     bool emit_ir = false;
++    bool emit_ptr_ir = false;
++    bool pizlo_stack = false;
++    bool pizlo_stress = false;
++    bool pizlo_object = false;
+     bool time_phases = false;
+     bool time_json = false;
+     bool strict_std = false;
+@@ -1104,6 +1108,10 @@ Options parse_args(int argc, char** argv) {
+             else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
+             else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
+         } else if (a == "--emit-ir") o.emit_ir = true;
++        else if (a == "--emit-ptr-ir") o.emit_ptr_ir = o.emit_ir = true;
++        else if (a == "--pizlo-stack") o.pizlo_stack = true;
++        else if (a == "--pizlo-stress") o.pizlo_stack = o.pizlo_stress = true;
++        else if (a == "--pizlo-object") o.pizlo_stack = o.pizlo_object = o.link.pie = true;
+         else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
+             o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
+         else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
+@@ -3201,6 +3209,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+         emitters = Plugin::with_hook(lx.plugins_used, true);
+     Plugin::whole_program = !object;
+     parse_setup.main_optional = opt.assembly || object || opt.reactor;
++    parse_setup.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
++    parse_setup.pizlo_stack = opt.pizlo_stack;
+     Program prog = parse(lx, user_start, cxx);
+     if (opt.test_crash == 1) raise(SIGSEGV);
+     if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
+@@ -3275,11 +3285,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+ 
+     IR::LowerOptions lo;
+     lo.lifetime_marks = opt.opt_level > 0;
+-    lo.strict_aliasing = opt.link.strict_aliasing && !lx.may_alias;
++    lo.strict_aliasing = !opt.pizlo_stack && opt.link.strict_aliasing && !lx.may_alias;
+     lo.debug = opt.link.debug || !opt.facts.empty();
+     lo.debug_vars = opt.link.debug && opt.opt_level == 0;
+-    lo.call_scan = opt.opt_level == 0;
+-    lo.nonnull = opt.opt_level >= 2 && !sanitize.checks && opt.link.delete_null_checks;
++    lo.call_scan = opt.opt_level == 0 && !opt.pizlo_stack;
++    lo.nonnull = !opt.pizlo_stack && opt.opt_level >= 2 && !sanitize.checks && opt.link.delete_null_checks;
+     Vec<String> unit_names;
+     if (units && units->size() > 1) {
+         String cwd = current_dir();
+@@ -3295,7 +3305,22 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+     Vec<IR::UndefinedUse> undefined_uses;
+     lo.undefined = &undefined_uses;
+     lo.link = !opt.assembly;
++    lo.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
+     IR::Module mod = IR::lower(prog, lo);
++    if (opt.pizlo_stack) {
++        if (opt.emit_ptr_ir) fatal("--pizlo-stack: use --emit-ir to inspect the instrumented program");
++        IR::pizlo_stack(mod, opt.pizlo_stress, opt.opt_level >= 2, opt.pizlo_object);
++    }
++    if (opt.emit_ptr_ir) {
++        for (IR::Function* f : mod.funcs) {
++            if (f->blocks.empty()) continue;
++            IR::verify_ptr(*f);
++            if (opt.opt_level && !f->calls_setjmp && IR::promote_allocas(*f)) IR::verify_ptr(*f);
++        }
++        IR::print(mod, stdout);
++        diag_summary();
++        return 0;
++    }
+     if (opt.pgo != Options::Pgo::None) {
+         String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
+         if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
+@@ -3349,12 +3374,13 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+     co.stack_protector = Ftl::stack_protector;
+     co.frame_pointer = opt.link.frame_pointer;
+     co.pie = opt.link.pie;
++    co.pizlo_object = opt.pizlo_object;
+     Backend::Executable exe(co);
+     bool inline_notes = opt.opt_level > 0 && warn_on(Warn::Perf);
+     if (inline_notes) IR::collect_inline_notes(true);
+     bool facts = !opt.facts.empty() && !opt.emit_ir;
+     static Backend::FuncMemo memo;
+-    if (Ftl::target_is_x64 && !opt.emit_ir && !inline_notes && !facts && opt.pgo == Options::Pgo::None && !co.debug
++    if (Ftl::target_is_x64 && !opt.pizlo_stack && !opt.emit_ir && !inline_notes && !facts && opt.pgo == Options::Pgo::None && !co.debug
+         && !co.symbols && !debug_env().syms) {
+ #if defined(FTL_ARCH_X64)
+         exe.copies = true;
+@@ -3568,7 +3594,7 @@ StringView uncached_variable() {
+ 
+ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
+                Ftl::Hash128& pack) {
+-    if (opt.emit_ir || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
++    if (opt.emit_ir || opt.pizlo_stack || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
+         || opt.time_json || opt.plugin_trace || !opt.facts.empty()
+         || opt.pgo != Options::Pgo::None || !opt.pgo_train.empty()
+         || opt.fix != Ftl::FixMode::Off)
+diff --git a/src/front/ast.h b/src/front/ast.h
+index f7276d9..d815925 100644
+--- a/src/front/ast.h
++++ b/src/front/ast.h
+@@ -487,6 +487,7 @@ struct Var {
+         Vec<Reloc> relocs;
+         u32 reloc_count = 0;
+         u8 reloc_order = 0;
++        bool code_token = false;
+     };
+     RareBox<Rare> rare;
+ 
+@@ -760,9 +761,25 @@ inline MethodList::AllIter MethodList::All::begin() const {
+ 
+ inline bool const_lref_obj(const Func* f) { return f->const_method && !f->vol_method; }
+ 
++// The last argument of a variadic call is already a va_list in FTLC IR.
++inline String pizlo_libc(StringView name) {
++    if (name == "__ftl_printf" || name == "printf") name = "vprintf";
++    if (name == "fprintf") name = "vfprintf";
++    if (name == "snprintf") name = "vsnprintf";
++    if (name == "sprintf") name = "vsprintf";
++    if (name == "__ftl_scanf" || name == "scanf") name = "vscanf";
++    if (name == "fscanf") name = "vfscanf";
++    if (name == "sscanf") name = "vsscanf";
++    if (name == "strcoll") name = "strcmp";
++    if (name == "__ftl_put_fmt_cstr") name = "format";
++    if (name == "__ftl_put_fmt_str") name = "text";
++    return "__pz_checked_" + String(name);
++}
++
+ struct Program {
+     Vec<Func*> funcs;
+     Vec<Var*> globals;
++    UnorderedSet<const Var*> runtime_data;
+     Vec<Var*> global_aliases;
+     Vec<Pair<Func*, Var*>> weak_addrs;
+     Vec<Pair<Var*, u32>> section_vars;
+diff --git a/src/front/parse_decls.cpp b/src/front/parse_decls.cpp
+index 61ce6f7..3595274 100644
+--- a/src/front/parse_decls.cpp
++++ b/src/front/parse_decls.cpp
+@@ -6876,6 +6876,8 @@ void Parser::declare_params(Func* f, ListRef<Var*> params, const Var* lambda_sel
+ 
+ void Parser::function_body(Func* f, Vec<Var*>& params) {
+     if (!f->def_loc.line) f->def_loc = peek().loc();
++    if (parse_setup.pizlo_stack && !in_runtime() && interner().name(f->name).starts_with("__pz_"))
++        fatal(f->def_loc, "--pizlo-stack: reserved runtime function");
+     if (f->runtime && !in_runtime()) f->user_def = true;
+     if (!f->cls && !in_runtime() && interner().name(f->name) == "malloc") user_malloc_ = true;
+     if (!cxx()) f->constexpr_kind = 0;
+@@ -7298,6 +7300,15 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
+ 
+ void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
+     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
++    if (parse_setup.pizlo_stack && !in_runtime()) {
++        // Reject definitions before they can overwrite a runtime initializer,
++        // even if no checked function ever takes the variable's address.
++        StringView n = interner().name(name);
++        const Entry* e = lookup(name);
++        if (n.starts_with("__pz_") || n.starts_with("__ftl_") || asm_label(name, loc) ||
++            (var_attrs_ && var_attrs_->alias) || (e && e->rt && e->kind == EntryKind::Var))
++            fatal(loc, "--pizlo-stack: reserved runtime data or unsupported alias '{}'", n);
++    }
+     if (!unit_hidden_vars_.empty() && !lx_.asm_labels.empty() && !asm_label_target(name, loc))
+         if (u32 label = asm_label(name, loc); label && unit_hidden_vars_.contains(label))
+             outer_var(label, 0, ty, ds.is_tls, false, loc);
+@@ -7376,6 +7387,7 @@ void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
+     auto declare_global = [&] {
+         Var* g = new_var(name, ty);
+         g->loc = loc;
++        if (parse_setup.pizlo_stack && in_runtime()) prog_.runtime_data.insert(g);
+         g->global = true;
+         g->tls = ds.is_tls;
+         g->is_const = cxx() ? decl_const(ty, ds) : c_const;
+diff --git a/src/front/parser.cpp b/src/front/parser.cpp
+index d483669..4581d32 100644
+--- a/src/front/parser.cpp
++++ b/src/front/parser.cpp
+@@ -94,6 +94,46 @@ Program Parser::run() {
+             prog_.globals.erase(it), prog_.globals.push_back(g);
+     if (diag_errors()) diag_finish();
+     prog_.roots.push_back(rt(HookId::rt_exit));
++    if (parse_setup.pizlo_stack) {
++        // Another unit can change a declaration's linked definition without
++        // changing the number of candidates. Recheck after resolving links.
++        for (auto& [key, info] : fp_dispatchers_)
++            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
++        for (const char* f : {"__pz_thread_get", "__pz_gc_marking_ptr", "__pz_init", "__pz_flush_atexit",
++                              "__pz_start", "__pz_alloc", "__pz_free",
++                              "__pz_collect", "__pz_realloc", "__pz_begin", "__pz_finish", "__pz_file",
++                              "__pz_string", "__pz_enter", "__pz_leave", "__pz_borrow", "__pz_jump_buffer",
++                              "__pz_transfer_stack", "__pz_ensure_bulk", "__pz_gc_store_barrier",
++                              "__pz_gc_poll", "__pz_checked_text",
++                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
++            prog_.roots.push_back(rt(f));
++        drain_lazy();
++        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
++                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
++                                 "mkdtemp", "tmpfile", "open", "fcntl", "__ftl_assert_fail",
++                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename",
++                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
++                                 "gmtime", "gmtime_r", "localtime", "localtime_r", "timegm", "mktime",
++                                 "strptime", "strftime", "localeconv", "setlocale", "utimensat", "futimens",
++                                 "gettimeofday", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
++                                 "openat", "fchmodat", "mknod", "chown", "lchown", "chroot", "pread", "pwrite",
++                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
++                                 "uname", "utimes",
++                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf",
++                                 "frexp", "freopen", "tmpnam", "system"})
++            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
++                prog_.roots.push_back(rt("__pz_os_" + String(name)));
++        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
++                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp",
++                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
++                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
++                                 "qsort", "qsort_r", "bsearch", "signal", "raise", "kill", "sleep", "pause",
++                                 "fprintf", "vfprintf", "printf", "vprintf", "__ftl_printf", "sprintf", "vsprintf",
++                                 "snprintf", "vsnprintf", "getdelim", "getline",
++                                 "scanf", "__ftl_scanf", "vscanf", "fscanf", "vfscanf", "sscanf", "vsscanf"})
++            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
++                prog_.roots.push_back(rt(pizlo_libc(name)));
++    }
+     if (!target_start_hook.empty() && runtime_func(target_start_hook))
+         prog_.roots.push_back(rt(target_start_hook));
+     if (profiling)
+diff --git a/src/front/parser.h b/src/front/parser.h
+index 9719eec..46e6457 100644
+--- a/src/front/parser.h
++++ b/src/front/parser.h
+@@ -20,6 +20,8 @@ struct ParseSetup {
+     const Vec<u8>* unit_langs = nullptr;
+     usize c_lib_begin = 0, c_lib_end = 0;
+     bool main_optional = false;
++    bool keep_ptr = false;
++    bool pizlo_stack = false;
+ };
+ extern ParseSetup parse_setup;
+ 
+diff --git a/src/front/parser_impl.h b/src/front/parser_impl.h
+index 276a492..4f7c0fb 100644
+--- a/src/front/parser_impl.h
++++ b/src/front/parser_impl.h
+@@ -3476,6 +3476,7 @@ class Parser : TokenCursor, ParseState, SoftState {
+     };
+     UnorderedMap<String, Vec<MfpBase>> mfp_bases_;
+     OrderedMap<String, FpInfo> fp_dispatchers_;
++    UnorderedMap<i64, Var*> pizlo_tokens_;
+     UnorderedMap<String, Type*> fn_wrappers_;
+     UnorderedSet<StructDef*> fn_wrapper_types_;
+     UnorderedSet<StructDef*> move_only_wrappers_;
+diff --git a/src/front/sema_arith_ext.cpp b/src/front/sema_arith_ext.cpp
+index a240ea1..ad7f17e 100644
+--- a/src/front/sema_arith_ext.cpp
++++ b/src/front/sema_arith_ext.cpp
+@@ -1150,6 +1150,9 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
+                     fatal(e->loc, "call to deleted function '{}'", Types::signature(d, true));
+                 }
+         Expr* a = func_address(f, e->loc);
++        // A cast changes the expression's type, not the token or its dispatcher arm.
++        if (parse_setup.pizlo_stack && a->ty != to && a->kind == ExprKind::Cast)
++            return un(ExprKind::Cast, to, a);
+         if (a->kind == ExprKind::Int && a->ty != to) a->ty = to;
+         return a;
+     }
+diff --git a/src/front/sema_consteval.cpp b/src/front/sema_consteval.cpp
+index 0dd8cbf..41e5cec 100644
+--- a/src/front/sema_consteval.cpp
++++ b/src/front/sema_consteval.cpp
+@@ -1601,7 +1601,8 @@ struct ConstEval {
+             taint += v != 0;
+             if (from->is_ptr() && from->base->kind == TypeKind::Func) v = fn_block(v);
+             if (from->is_ptr() && blk_of(v) < mem.size() && mem[blk_of(v)].named && depth == 0) {
+-                if (e->ty->size < target_ptr_size) return fail(), 0;
++                // A symbolic relocation would restore the capability lost by this cast.
++                if (parse_setup.pizlo_stack || e->ty->size < target_ptr_size) return fail(), 0;
+                 addr_ints = true;
+             }
+         }
+diff --git a/src/front/sema_exprs.cpp b/src/front/sema_exprs.cpp
+index 71f7a4e..8a58370 100644
+--- a/src/front/sema_exprs.cpp
++++ b/src/front/sema_exprs.cpp
+@@ -389,6 +389,11 @@ Expr* Parser::immediate_call(Expr* e) {
+ 
+ Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
+     usize extra = args.size() > fixed ? args.size() - fixed : 0;
++    if (!extra && parse_setup.pizlo_stack && !in_runtime()) {
++        // The native dummy slot would authorize a read of a missing argument.
++        args.push_back(cast(int_lit(0, long_type, loc), ptr(char_type)));
++        return args;
++    }
+     usize nslots = extra;
+     for (usize j = 0; j < extra; ++j) {
+         const Type* t = args[fixed + j]->ty;
+@@ -422,6 +427,9 @@ Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
+             ++at;
+         } else if (x->ty->is_float()) {
+             seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(double_type)), loc)), cast(x, double_type)));
++        } else if (parse_setup.keep_ptr && x->ty->is_ptr()) {
++            // Keep the slot layout, but match the pointer load generated for va_arg.
++            seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(x->ty)), loc)), x));
+         } else if (x->ty->is_scalar()) {
+             seq = comma(seq, assign(slot, cast(x, long_type)));
+         } else if (x->ty->is_struct() && (x->ty->size <= 8 || !cxx())) {
+diff --git a/src/front/sema_funcptr.cpp b/src/front/sema_funcptr.cpp
+index 2562f5e..f18d5c4 100644
+--- a/src/front/sema_funcptr.cpp
++++ b/src/front/sema_funcptr.cpp
+@@ -118,6 +118,18 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
+                        "it directly",
+                   n);
+     i64 id = func_id(f, vt);
++    if (parse_setup.pizlo_stack && !in_runtime()) {
++        if (interner().name(f->name).starts_with("__pz_"))
++            fatal(loc, "--pizlo-stack: reserved runtime function");
++        if (f->attrs & FnAttr::Weak) fatal(loc, "--pizlo-stack: weak function pointer");
++        Var*& token = pizlo_tokens_[id];
++        if (!token) {
++            token = new_global(".pizlo.fn." + std::to_string(id), long_type);
++            token->has_init = token->ro_image = token->rare.own().code_token = true;
++            std::memcpy(token->data().data(), &id, sizeof id);
++        }
++        return un(ExprKind::Cast, ptr(vt), addr_of(var_ref(token, loc)));
++    }
+     {
+         if ((f->attrs & FnAttr::Weak) && !f->runtime && !((!fn_ || static_init_) && f->body)) {
+             Var* g = nullptr;
+@@ -262,21 +274,25 @@ Func* Parser::target_overload(const Expr* e, Type* fty) {
+ }
+ 
+ Func* Parser::dispatcher_for(Type* fty, bool wrapper, bool noproto) {
+-    String key = (wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
++    bool checked = parse_setup.pizlo_stack && (!in_runtime() ||
++        (fn_ && interner().name(fn_->name).starts_with("__pz_checked_")));
++    if (checked && (wrapper || noproto)) fatal("--pizlo-stack: unsupported indirect signature");
++    String key = (checked ? "Z:" : wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
+     auto it = fp_dispatchers_.find(key);
+     if (it != fp_dispatchers_.end()) {
+         it->second.user_call |= !in_runtime();
+         return it->second.fn;
+     }
+-    u32 name = interner().intern((wrapper ? "__ftl_function_call<" : "__ftl_fnptr_call<") + sig_key(fty) + ">");
++    u32 name = interner().intern((checked ? "__pz_dispatch<" : wrapper ? "__ftl_function_call<" : "__ftl_fnptr_call<") + sig_key(fty) + ">");
+     Vec<Type*> ps;
+     bool sret = fty->base->is_aggregate();
+     if (sret) ps.push_back(ptr(fty->base));
+     bool id_last = !wrapper && !fty->variadic && fty->params.size() < 120;
+-    if (!id_last) ps.push_back(long_type);
++    Type* target = checked ? ptr(void_type) : long_type;
++    if (!id_last) ps.push_back(target);
+     if (wrapper) ps.push_back(ptr(void_type));
+     for (Type* p : fty->params) ps.push_back(p);
+-    if (id_last) ps.push_back(long_type);
++    if (id_last) ps.push_back(target);
+     Func* d = internal_func(name, fty->base, ps);
+     d->ty->variadic = fty->variadic && !wrapper;
+     d->hidden = sret ? 1 : 0;
+@@ -986,7 +1002,8 @@ Expr* Parser::call_dispatcher(Func* d, Expr* fp, Vec<Expr*> a, SrcLoc loc) {
+         pre = assign(var_ref(t, loc), fp);
+         fp = var_ref(t, loc);
+     }
+-    a.insert(a.begin() + (d->fp_id - d->hidden), cast(fp, long_type));
++    Type* target = d->params[d->fp_id]->ty;
++    a.insert(a.begin() + (d->fp_id - d->hidden), target == long_type ? cast(fp, long_type) : un(ExprKind::Cast, target, fp));
+     Expr* c = call_func(d, std::move(a), loc);
+     if (!pre) return c;
+     if (c->kind != ExprKind::Comma) {
+@@ -1626,7 +1643,7 @@ bool Parser::build_fn_dispatchers() {
+         for (auto& [k, fs] : addr_taken_)
+             if (auto f = find_if(fs, [](Func* f) { return !f->cls || f->is_static; }); f != fs.end())
+                 by_bare[bare(visible_func_type(*f))].push_back(k);
+-    changed |= build_fp_wide();
++    if (!parse_setup.pizlo_stack) changed |= build_fp_wide();
+     bool cands_checked = false;
+     auto data_sigs = fp_to_data_ ? fp_cast_from_.find(String()) : fp_cast_from_.end();
+     for (auto& [key, info] : fp_dispatchers_) {
+@@ -1640,8 +1657,9 @@ bool Parser::build_fn_dispatchers() {
+             info.sk = sig_key(&t);
+         }
+         const String& sk = info.sk;
+-        bool open = info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk));
+-        bool data_in = !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
++        bool checked = key.starts_with("Z:");
++        bool open = !parse_setup.pizlo_stack && (info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk)));
++        bool data_in = !parse_setup.pizlo_stack && !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
+         if (open) {
+             if (fp_cands_.size() != func_by_id_.size()) {
+                 usize from = fp_cands_.size();
+@@ -1693,7 +1711,7 @@ bool Parser::build_fn_dispatchers() {
+             }
+         }
+         Vec<Func*> merged;
+-        if (unit_langs_ && !open && via_base.empty()) {
++        if (!checked && unit_langs_ && !open && via_base.empty()) {
+             if (info.c_key.empty()) {
+                 Type c_view = plain();
+                 info.c_key = bare(&c_view);
+@@ -1715,7 +1733,7 @@ bool Parser::build_fn_dispatchers() {
+             return upcast(v, cls);
+         };
+         auto& cls = wrapper_users_[info.wrapper ? wrap_key(info.fty) : sk];
+-        bool from_data = fp_raw_.contains(sk);
++        bool from_data = !parse_setup.pizlo_stack && fp_raw_.contains(sk);
+         bool data_other = data_in && any_of(fp_data_fns_, [&](Func* f) { return vt_key(visible_func_type(f)) != sk; });
+         usize to_wide = open ? !fp_wide_fns_.empty() : data_other ? 2 + fp_data_fns_.size() : 0;
+         if (info.built_fns == fns.size() && info.built_cls == cls.size() && info.built_raw == from_data
+@@ -1747,7 +1765,8 @@ bool Parser::build_fn_dispatchers() {
+         usize args_end = id_last ? d->fp_id : d->params.size();
+         Var* idv = d->params[d->fp_id];
+         Stmt* sw = mk_stmt(StmtKind::Switch, loc);
+-        Expr* id_e = var_node(idv, long_type, loc);
++        // The Pizlonator replaces the caller's pointer with a private function number.
++        Expr* id_e = checked ? cast(var_ref(idv, loc), long_type) : var_node(idv, long_type, loc);
+         sw->expr = id_e;
+         Stmt* body = mk_stmt(StmtKind::Block, loc);
+         auto add_case = [&](i64 v) {
+@@ -1826,7 +1845,7 @@ bool Parser::build_fn_dispatchers() {
+             if (raw && from_data) raw_fn = runtime_func("__ftl_fnptr_raw");
+             i64 span = 0;
+             for (Func* f : *all) span = max(span, func_ids_[f]);
+-            table = raw && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
++            table = !parse_setup.pizlo_stack && raw && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
+         }
+         d->rare.own().fp_table.clear();
+         auto unknown = [](const Func* f) { return !f->body && f->ty->noproto; };
+@@ -1927,6 +1946,15 @@ bool Parser::build_fn_dispatchers() {
+         };
+         if (table) d->rare.own().fp_table.push_back({0, arm_of(nullptr)});
+         for (Func* f : *all) {
++            if (parse_setup.pizlo_stack) {
++                Func* def = f;
++                while (def->link) def = def->link;
++                if (checked) {
++                    if (!pizlo_tokens_.contains(func_ids_[f]) || unknown(f) || unknown(def) ||
++                        interner().name(def->name).starts_with("__pz_") ||
++                        vt_key(visible_func_type(f)) != sk || vt_key(visible_func_type(def)) != sk) continue;
++                } else if (!def->runtime || def->user_def) continue;
++            }
+             if (table && (open || data_arms || cxx() || f->ty->params.size() - f->hidden == args_end - first)) {
+                 Func* t = arm_of(f);
+                 Expr* c = mk(ExprKind::Call, info.fty->base, loc);
+@@ -1987,7 +2015,8 @@ bool Parser::build_fn_dispatchers() {
+             outer->list().push_back(
+                 expr_stmt(cast(lib_call(HookId::lib_throw_bad_function_call, {}, loc), void_type), loc)
+             );
+-        no_function(outer);
++        if (checked) outer->list().push_back(expr_stmt(call(rt("__builtin_trap"), {}, loc), loc));
++        else no_function(outer);
+         d->body = outer;
+     }
+     return changed;
+diff --git a/src/front/sema_library.cpp b/src/front/sema_library.cpp
+index 9b224e6..2928388 100644
+--- a/src/front/sema_library.cpp
++++ b/src/front/sema_library.cpp
+@@ -2590,6 +2590,8 @@ bool Parser::static_format(const String& fmt, usize nargs) {
+         }
+         FmtSpec sp;
+         if (!parse_spec(fmt, i, sp)) return false;
++        // Normalizing a negative precision would branch inside a capture.
++        if (sp.prec_arg && parse_setup.pizlo_stack && !in_runtime()) return false;
+         if (!strchr("diuxXopcsfFeEgG", sp.conv) || sp.conv == 0) return false;
+         if (sp.length == 'l' && (sp.conv == 'c' || sp.conv == 's')) return false;
+         if (sp.conv == 'p' && (sp.prec >= 0 || sp.prec_arg)) return false;
+@@ -2604,6 +2606,10 @@ Expr* Parser::sprintf_call(Vec<Expr*>& args, SrcLoc loc, StringView name) {
+     const String& fmt = lx_.strings[args[fmt_at]->ival];
+     bool file = name == "fprintf", nul = fmt.find('\0') != String::npos;
+     Type* s = args.size() == 3 ? args[2]->ty : void_type;
++    // Keep literal copies and single strings on the same checked path
++    // as other format strings, instead of bypassing it with a native call.
++    if (parse_setup.pizlo_stack && !in_runtime() && !nul && static_format(fmt, args.size() - fmt_at - 1))
++        return printf_call(args, loc, fmt_at, file);
+     if (file && (fmt == "%s" || fmt == "%s\n") && (s->is_ptr() || s->kind == TypeKind::Array))
+         return rt_call("__ftl_fprint_s", {args[0], args[2], int_lit(fmt.size() == 3, int_type)}, loc);
+     if (file && args.size() == 2 && !nul && static_format(fmt, 0)) {
+@@ -2852,6 +2858,8 @@ Expr* Parser::scanf_call(Vec<Expr*>& args, SrcLoc loc) {
+         warn_format_security(args, 0, 1, loc);
+         check_format(args, 0, 1, true);
+     }
++    // Native scan helpers write through raw pointers, even for literal formats.
++    if (parse_setup.pizlo_stack && !in_runtime()) return rt_call(HookId::rt_scanf, args, loc);
+     bool simple = !args.empty() && args[0]->kind == ExprKind::Str;
+     if (simple) {
+         const String& f = lx_.strings[args[0]->ival];
+diff --git a/src/front/sema_overload.cpp b/src/front/sema_overload.cpp
+index ac2e0e7..111ef3b 100644
+--- a/src/front/sema_overload.cpp
++++ b/src/front/sema_overload.cpp
+@@ -687,6 +687,11 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
+                         overload_index_.erase(head);
+                         return nf;
+                     }
++                // Native C can merge declarations that use the same registers.
++                // A checked dispatcher needs the definition's actual signature.
++                if (parse_setup.pizlo_stack && !cxx() && !in_runtime() && !f->runtime &&
++                    !ty->noproto && !f->ty->noproto && sig_key(f->ty) != sig_key(ty))
++                    fatal(loc, "--pizlo-stack: incompatible declarations of '{}'", interner().name(name));
+                 if (!cxx() && tu_main_lines_ && !in_runtime() && !ty->noproto && !f->ty->noproto
+                     && !ty->variadic && !f->ty->variadic && (f->link || f->ty->params.size() != ty->params.size())
+                     && !tu_funcs_.contains(f) && same_register_classes(f->ty, ty)) {
+diff --git a/src/ir/ir.h b/src/ir/ir.h
+index 0c9e8b8..0378da0 100644
 --- a/src/ir/ir.h
 +++ b/src/ir/ir.h
 @@ -9,13 +9,14 @@
@@ -17,7 +590,7 @@
      static_assert(sizeof size == usize(Ty::V512) + 1);
      return size[u8(t)];
  }
-@@ -33,6 +34,7 @@
+@@ -33,6 +34,7 @@ constexpr Ty ptr_mem_ty = target_ptr_size == 4 ? Ty::I32 : Ty::I64;
      X(FRound32) X(FExt) X(FTrunc) X(Bitcast)                                                      \
      X(Select) X(Call) X(Syscall) X(Phi) X(MemCopy) X(Splat) X(VSad) X(VPack) X(VLane) X(VOp) X(VToInt) X(VMem) \
      X(VConst) X(GOp) X(Ovf) X(CallHi)                                                                  \
@@ -25,7 +598,7 @@
      X(Br) X(CondBr) X(Switch) X(Ret) X(Unreachable)
  
  enum class Op : u8 {
-@@ -817,6 +819,8 @@
+@@ -817,6 +819,8 @@ struct Global {
      bool tls = false;
      bool lazy_guard = false;
      bool readonly = false;
@@ -34,7 +607,7 @@
      struct Reloc {
          u32 offset;
          i32 string_index;
-@@ -927,6 +930,7 @@
+@@ -927,6 +931,7 @@ struct JumpTargets {
  void print(const Module& m, FILE* out);
  void print(const Function& f, FILE* out);
  void verify(const Function& f);
@@ -42,19 +615,11 @@
  void verify_dominance(const Function& f, const char* after = nullptr);
  [[nodiscard]] bool verify_enabled();
  [[nodiscard]] inline bool verify_memos() { return verify_memo_on; }
---- a/src/ir/lower.h
-+++ b/src/ir/lower.h
-@@ -14,6 +14,7 @@
- };
- 
- struct LowerOptions {
-+    bool keep_ptr = false;
-     bool lifetime_marks = false;
-     bool strict_aliasing = false;
-     bool debug = false;
+diff --git a/src/ir/lower.cpp b/src/ir/lower.cpp
+index 22b6934..3adeef7 100644
 --- a/src/ir/lower.cpp
 +++ b/src/ir/lower.cpp
-@@ -33,12 +33,8 @@
+@@ -33,12 +33,8 @@ constexpr Ty mem_tys[] = {Ty::I64, Ty::I8,  Ty::I8,  Ty::I8,  Ty::I16, Ty::I16,
                            Ty::F32, Ty::F64, ptr_mem_ty, Ty::I64, Ty::I64, Ty::I64, ptr_mem_ty, Ty::I64, Ty::I64, Ty::I64};
  static_assert(std::size(value_tys) == usize(TypeKind::Dep) + 1);
  static_assert(std::size(mem_tys) == std::size(value_tys));
@@ -67,7 +632,7 @@
  
  static Inst* mark_narrow(Inst* v, const Type* t) {
      if (t->is_integer() && t->size < 4) v->mem = mem_ty(t), v->mem_signed = !t->is_unsigned();
-@@ -385,6 +381,8 @@
+@@ -385,6 +381,8 @@ class Lowerer {
          for (Var* g : prog.globals) {
              Global& gl = mod.globals.emplace_back();
              gl.name = String(interner().name(g->name));
@@ -76,7 +641,7 @@
              if (!g->cdata().empty()) gl.data = std::move(g->data());
              gl.size = u32(max<usize>(g->ty->size, gl.data.size()));
              u32 by_size = gl.size >= 64 ? 64 : gl.size >= 16 ? 16 : 1;
-@@ -621,6 +618,17 @@
+@@ -621,6 +619,17 @@ class Lowerer {
      const LowerOptions& opts_;
      LoweredRefs& refs_;
  
@@ -94,7 +659,7 @@
      Function* f_ = nullptr;
      Func* src_ = nullptr;
      Vec<Pair<Inst*, String>> ub_sites_;
-@@ -695,7 +702,7 @@
+@@ -695,7 +704,7 @@ class Lowerer {
                      irf->arg_pieces.push_back(
                          {static_cast<u8>(i), u8(max<u32>(p->align, 8)), rp});
              }
@@ -103,7 +668,7 @@
          irf->is_runtime = f->runtime;
          irf->c_runtime = f->c_runtime;
          irf->grows = f->runtime && f->name && (f->name == prog_.vec_grow[0] || f->name == prog_.vec_grow[1]);
-@@ -791,7 +798,7 @@
+@@ -791,7 +800,7 @@ class Lowerer {
      }
      Inst* global_addr(i64 id) {
          names_addr_ = true;
@@ -112,7 +677,7 @@
          g->imm = id;
          return g;
      }
-@@ -851,7 +858,7 @@
+@@ -851,7 +860,7 @@ class Lowerer {
      Block* new_block() { Block* b = f_->new_block(); b->insts.reserve(16); return b; }
  
      Inst* new_alloca(u32 size, u32 align) {
@@ -121,7 +686,7 @@
          a->imm = size ? size : 1;
          a->set_align(align ? align : 1);
          entry_->insert_at(alloca_count_++, a);
-@@ -1009,6 +1016,7 @@
+@@ -1009,6 +1018,7 @@ class Lowerer {
      Inst* load(const Type* t, Inst* addr, u8 tb = TbaaAny, bool vol = false) {
          if (barrier_access(t, vol)) {
              Ty ft = t->kind == TypeKind::Double ? Ty::F64 : t->kind == TypeKind::Float ? Ty::F32 : Ty::I64;
@@ -129,7 +694,7 @@
              Inst* r = asm_op(AsmOp::AtomicLoad, access_width(t), {iconst(0, Ty::I64), addr}, ft);
              if (ft == Ty::F64) return r;
              if (ft == Ty::F32) return emit(Op::FExt, Ty::F64, {r});
-@@ -1016,7 +1024,7 @@
+@@ -1016,7 +1026,7 @@ class Lowerer {
          }
          if (t->vol || vol) asm_barrier({addr});
          Inst* l = emit(Op::Load, value_ty(t), {addr});
@@ -138,7 +703,7 @@
          l->mem_signed = !t->is_unsigned() && !(target_ptr_size == 4 && t->kind == TypeKind::Ref);
          l->tbaa = tb;
          l->boolean = t->kind == TypeKind::Bool;
-@@ -1035,7 +1043,7 @@
+@@ -1035,7 +1045,7 @@ class Lowerer {
              return;
          }
          Inst* s = emit(Op::Store, Ty::None, {addr, v});
@@ -147,7 +712,7 @@
          s->tbaa = tb;
          if (t->vol || vol) asm_barrier({addr});
      }
-@@ -1501,7 +1509,7 @@
+@@ -1501,7 +1511,7 @@ class Lowerer {
                      Inst* v = value(s->expr);
                      if (ub_ && s->expr->ty->kind == TypeKind::Ptr && san(SanReturnsNonnull)
                          && (nonnull_of(src_) >> 63)) [[unlikely]]
@@ -156,7 +721,7 @@
                                   nullptr, nullptr);
                      if (f_->ret_ty == Ty::F32) v = to_f32(v);
                      emit(Op::Ret, Ty::None, {v});
-@@ -1584,7 +1592,7 @@
+@@ -1584,7 +1594,7 @@ class Lowerer {
          br(it->block);
      }
      Inst* const_table_index(Inst* v) {
@@ -165,7 +730,8 @@
          Inst* g = v->ops[0]->ops[0];
          Inst* m = v->ops[0]->ops[1];
          if (g->op != Op::GlobalAddr || m->op != Op::Mul || !m->ops[1]->is_const(target_ptr_size))
-@@ -1942,7 +1950,8 @@
+@@ -1940,7 +1950,8 @@ class Lowerer {
+     }
      void zero_fill(Inst* addr, u32 size) {
          if (size > 4096 && prog_.memset) {
 -            emit(Op::Call, Ty::None, {addr, iconst(0, Ty::I32), iconst(size, Ty::I64)})->callee = func_of(prog_.memset);
@@ -174,8 +740,7 @@
              return;
          }
          u32 o = 0;
-         Inst* z = nullptr;
-@@ -2144,7 +2153,7 @@
+@@ -2144,7 +2155,7 @@ class Lowerer {
  
      Inst* offset(Inst* base, i64 off) {
          if (off == 0) return base;
@@ -184,7 +749,7 @@
      }
      void asm_barrier(InitList<Inst*> addrs) {
          Inst* bar = emit(Op::Syscall, Ty::I64, addrs);
-@@ -2575,7 +2583,7 @@
+@@ -2575,7 +2586,7 @@ class Lowerer {
          switch (e->kind) {
              case ExprKind::Var:
                  if (e->var->weak_undef) [[unlikely]]
@@ -193,7 +758,7 @@
                  if (e->var->undefined && !names_statics(e->var->ty)) [[unlikely]]
                      refs_.undefined.push_back(e->var);
                  return e->var->global ? var_addr(e->var) : var_slot(e->var);
-@@ -2588,7 +2596,7 @@
+@@ -2588,7 +2599,7 @@ class Lowerer {
              case ExprKind::Str: {
                  refs_.strings.push_back(i32(e->ival));
                  names_addr_ = true;
@@ -202,7 +767,7 @@
                  s->imm = e->ival;
                  return s;
              }
-@@ -2613,6 +2621,7 @@
+@@ -2613,6 +2624,7 @@ class Lowerer {
      bool san(u32 check) const { return ub_ && (sanitize.checks & check); }
      Inst* ub_wide(Inst* v, bool is_unsigned) {
          if (!v) return iconst(0, Ty::I64);
@@ -210,7 +775,7 @@
          if (v->ty == Ty::I32) return emit(is_unsigned ? Op::ZExt : Op::SExt, Ty::I64, {v});
          return v;
      }
-@@ -2630,7 +2639,7 @@
+@@ -2630,7 +2642,7 @@ class Lowerer {
          else if (t) text += ubsan_type_name(t, prog_.cxx).substr(0, 400);
          text += "\x1f" + std::to_string(kind);
          names_addr_ = true;
@@ -219,7 +784,7 @@
          ub_sites_.push_back({at, std::move(text)});
          Function* callee = func_of(prog_.ubsan);
          Inst* c = f_->new_inst(Op::Call, callee->ret_ty);
-@@ -2753,8 +2762,8 @@
+@@ -2753,8 +2765,8 @@ class Lowerer {
              usize param = k - first;
              if (param >= 63 || !(bits >> param & 1) || args[k]->ty->kind != TypeKind::Ptr) continue;
              Inst* v = c->ops[k];
@@ -230,7 +795,7 @@
                       iconst(i64(param + 1), Ty::I64), nullptr);
          }
      }
-@@ -2767,8 +2776,8 @@
+@@ -2767,8 +2779,8 @@ class Lowerer {
          u32 align = t->is_struct() ? t->align : std::min(t->align, max<u32>(t->size, 1));
          if (p->op == Op::Alloca && p->align() >= align) return;
          bool null = san(SanNull), mis = align > 1 && san(SanAlignment) && kind != UbNullRef;
@@ -241,7 +806,7 @@
                                                      iconst(0, ptr_ty)})
                             : nullptr;
          if (!is_null || !is_mis) {
-@@ -2884,6 +2893,15 @@
+@@ -2884,6 +2896,15 @@ class Lowerer {
          }
          Ty ft = value_ty(from), tt = value_ty(to);
          if (to->kind == TypeKind::Bool) return from->kind == TypeKind::Bool ? v : zero_test(v);
@@ -257,7 +822,7 @@
          if (tt == Ty::F64) {
              if (ft == Ty::F64) return v;
              if (from->is_unsigned()) {
-@@ -2944,6 +2962,7 @@
+@@ -2944,6 +2965,7 @@ class Lowerer {
          switch (e->kind) {
              case ExprKind::Int: {
                  Ty t = value_ty(e->ty);
@@ -265,7 +830,7 @@
                  if constexpr (target_ptr_size == 4)
                      if (e->ty->kind == TypeKind::Ptr) return iconst(i64(u32(e->ival)), Ty::I64);
                  return iconst(e->ival, t == Ty::None ? Ty::I32 : t);
-@@ -3015,9 +3034,10 @@
+@@ -3015,9 +3037,10 @@ class Lowerer {
              case ExprKind::Ge: {
                  Inst* a = value(e->a);
                  if ((e->kind == ExprKind::Eq || e->kind == ExprKind::Ne) && e->b->kind == ExprKind::Int
@@ -277,7 +842,7 @@
                  return emit(cmp_op(e->kind, e->a->ty), Ty::I32, {a, b});
              }
              case ExprKind::LogAnd:
-@@ -3118,7 +3138,8 @@
+@@ -3118,7 +3141,8 @@ class Lowerer {
                      if (ub_ && ub_signed_int(e->ty) && san(SanSignedOverflow)) [[unlikely]] {
                          nv = ub_inc(e, old);
                      } else {
@@ -287,7 +852,7 @@
                          add->nsw = !signed_wrap && old->ty == Ty::I32 && !e->ty->is_unsigned() && e->ty->kind != TypeKind::Ptr;
                          nv = narrow(add, e->ty);
                      }
-@@ -3406,14 +3427,16 @@
+@@ -3406,14 +3430,16 @@ class Lowerer {
      }
  
      Inst* conditional_value(Expr* e) {
@@ -306,9 +871,36 @@
          Block* t = new_block();
          Block* f = new_block();
          Block* join = new_block();
+diff --git a/src/ir/lower.h b/src/ir/lower.h
+index 7e13f22..b68838c 100644
+--- a/src/ir/lower.h
++++ b/src/ir/lower.h
+@@ -14,6 +14,7 @@ struct UndefinedUse {
+ };
+ 
+ struct LowerOptions {
++    bool keep_ptr = false;
+     bool lifetime_marks = false;
+     bool strict_aliasing = false;
+     bool debug = false;
+diff --git a/src/ir/mem2reg.cpp b/src/ir/mem2reg.cpp
+index c40b475..6af5d8c 100644
+--- a/src/ir/mem2reg.cpp
++++ b/src/ir/mem2reg.cpp
+@@ -64,6 +64,8 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
+                     fine = true;
+                     sl[s].punned |= pun_int(sl[s].mem) == pun_int(i->mem) ? 1 : 2;
+                 }
++                // An oversized access must survive until the stack pass can trap it.
++                if (iops[0]->ty == Ty::Ptr && ty_size(i->mem) > iops[0]->imm) fine = false;
+                 if (ty_size(i->mem) == 8) sl[s].wide8 = 1;
+                 sl[s].mem = i->mem;
+                 sl[s].val = vt;
+diff --git a/src/ir/print.cpp b/src/ir/print.cpp
+index 6a53720..2808ce8 100644
 --- a/src/ir/print.cpp
 +++ b/src/ir/print.cpp
-@@ -16,13 +16,14 @@
+@@ -16,13 +16,14 @@ const char* op_name(Op op) { return op_names[int(op)]; }
  
  static const char* ty_name(Ty t) {
      static constexpr const char* names[] = {
@@ -324,7 +916,7 @@
      else if (o->op == Op::Const) std::fprintf(out, "%lld", static_cast<long long>(o->imm));
      else if (o->op == Op::FConst) std::fprintf(out, "%.17g", o->fimm);
      else std::fprintf(out, "%%%d", o->id);
-@@ -79,6 +80,45 @@
+@@ -79,6 +80,45 @@ void print(const Function& f, FILE* out) {
      std::fprintf(out, "}\n\n");
  }
  
@@ -370,293 +962,263 @@
  void verify(const Function& f) {
      const char* fn = f.name.c_str();
      usize n = usize(f.next_id);
---- a/src/ir/mem2reg.cpp
-+++ b/src/ir/mem2reg.cpp
-@@ -64,6 +64,8 @@
-                     fine = true;
-                     sl[s].punned |= pun_int(sl[s].mem) == pun_int(i->mem) ? 1 : 2;
-                 }
-+                // An oversized access must survive until the stack pass can trap it.
-+                if (iops[0]->ty == Ty::Ptr && ty_size(i->mem) > iops[0]->imm) fine = false;
-                 if (ty_size(i->mem) == 8) sl[s].wide8 = 1;
-                 sl[s].mem = i->mem;
-                 sl[s].val = vt;
---- a/src/front/ast.h
-+++ b/src/front/ast.h
-@@ -486,5 +486,6 @@
-         Vec<Reloc> relocs;
-         u32 reloc_count = 0;
-         u8 reloc_order = 0;
-+        bool code_token = false;
-     };
-     RareBox<Rare> rare;
-@@ -763,6 +763,22 @@
-+// The last argument of a variadic call is already a va_list in FTLC IR.
-+inline String pizlo_libc(StringView name) {
-+    if (name == "__ftl_printf" || name == "printf") name = "vprintf";
-+    if (name == "fprintf") name = "vfprintf";
-+    if (name == "snprintf") name = "vsnprintf";
-+    if (name == "sprintf") name = "vsprintf";
-+    if (name == "__ftl_scanf" || name == "scanf") name = "vscanf";
-+    if (name == "fscanf") name = "vfscanf";
-+    if (name == "sscanf") name = "vsscanf";
-+    if (name == "strcoll") name = "strcmp";
-+    if (name == "__ftl_put_fmt_cstr") name = "format";
-+    if (name == "__ftl_put_fmt_str") name = "text";
-+    return "__pz_checked_" + String(name);
+diff --git a/src/os/linux/elf.cpp b/src/os/linux/elf.cpp
+index f4f77a3..afd2d5b 100644
+--- a/src/os/linux/elf.cpp
++++ b/src/os/linux/elf.cpp
+@@ -563,6 +563,250 @@ void write_executable(const char* path, LinkImage& img, IR::Module& m) {
+ #endif
+ }
+ 
++void write_object(const char* path, LinkImage& img, IR::Module& m) {
++    Vec<u8> glob_live(m.globals.size(), 0), str_live(m.strings.size(), 0);
++    mark_live(img, m, glob_live, str_live);
++
++    enum : u16 {
++        SecNull = 0, SecText = 1, SecRo = 2, SecRelro = 3, SecData = 4, SecBss = 5,
++        SecStack = 6, SecRelaText = 7, SecRelaRelro = 8, SecRelaData = 9,
++        SecSymtab = 10, SecStrtab = 11, SecShstrtab = 12, SecCount = 13
++    };
++
++    Vec<u16> glob_sec(m.globals.size(), SecNull);
++    Vec<u64> glob_off(m.globals.size(), 0), str_off(m.strings.size(), 0);
++    Vec<u8> ro, relro, data;
++    u64 ro_align = 16, relro_align = 16, data_align = 16, bss_align = 16, bss_size = 0;
++
++    UnorderedMap<StringView, u64> pooled;
++    for (usize i = 0; i < m.strings.size(); ++i) {
++        if (!str_live[i]) continue;
++        auto [it, fresh] = pooled.emplace(StringView(m.strings[i]), u64(ro.size()));
++        str_off[i] = it->second;
++        if (!fresh) continue;
++        ro.insert(ro.end(), m.strings[i].begin(), m.strings[i].end());
++        ro.push_back(0);
++    }
++
++    Vec<u8> is_const_pool(m.globals.size(), 0);
++    for (i32 g : m.const_pool) is_const_pool[g] = 1;
++    for (usize i = 0; i < m.globals.size(); ++i) {
++        const Global& g = m.globals[i];
++        if (!glob_live[i]) continue;
++        if (g.tls) fatal("write_object: unexpected thread-local global '{}'", g.name);
++        u64 al = max<u64>(g.align, 1);
++        if (g.zero) {
++            bss_align = max(bss_align, al);
++            bss_size = (bss_size + al - 1) & ~(al - 1);
++            glob_sec[i] = SecBss;
++            glob_off[i] = bss_size;
++            bss_size += g.size;
++        } else if (is_const_pool[i] || (g.readonly && g.relocs.empty())) {
++            ro_align = max(ro_align, al);
++            while (ro.size() % al) ro.push_back(0);
++            glob_sec[i] = SecRo;
++            glob_off[i] = ro.size();
++            ro.insert(ro.end(), g.data.begin(), g.data.end());
++        } else if (g.readonly) {
++            relro_align = max(relro_align, al);
++            while (relro.size() % al) relro.push_back(0);
++            glob_sec[i] = SecRelro;
++            glob_off[i] = relro.size();
++            relro.insert(relro.end(), g.data.begin(), g.data.end());
++        } else {
++            data_align = max(data_align, al);
++            while (data.size() % al) data.push_back(0);
++            glob_sec[i] = SecData;
++            glob_off[i] = data.size();
++            data.insert(data.end(), g.data.begin(), g.data.end());
++        }
++    }
++
++    struct Rela { u64 off, info; i64 addend; };
++    Vec<Rela> rela_text, rela_relro, rela_data;
++    for (usize i = 0; i < m.globals.size(); ++i) {
++        const Global& g = m.globals[i];
++        if (g.zero || !glob_live[i]) continue;
++        Vec<Rela>& target = glob_sec[i] == SecRelro ? rela_relro : rela_data;
++        if (glob_sec[i] == SecRo && !g.relocs.empty())
++            fatal("write_object: relocation in read-only global '{}'", g.name);
++        for (const auto& r : g.relocs) {
++            u16 sym = r.global_index >= 0 ? glob_sec[r.global_index] : SecRo;
++            i64 add = i64(r.global_index >= 0 ? glob_off[r.global_index] : str_off[r.string_index]) + r.addend;
++            target.push_back({glob_off[i] + r.offset, (u64(sym) << 32) | 1u, add});
++        }
++    }
++
++    Vec<Pair<usize, Function*>> fs;
++    for (Function* f : m.funcs)
++        if (f->text_pos >= 0) fs.push_back({usize(f->text_pos), f});
++    stable_sort(fs, [](auto& a, auto& b) { return a.first < b.first; });
++
++    String strtab(1, '\0');
++    auto add_str = [&](StringView s) {
++        u32 at = u32(strtab.size());
++        strtab.append(s.data(), s.size());
++        strtab += '\0';
++        return at;
++    };
++    struct Sym { u32 name; u8 info, other; u16 shndx; u64 value, size; };
++    Vec<Sym> syms;
++    syms.push_back({0, 0, 0, 0, 0, 0});
++    for (u16 sec : {SecText, SecRo, SecRelro, SecData, SecBss})
++        syms.push_back({0, 0x03, 0, sec, 0, 0});
++    u64 main_size = 0;
++    for (usize k = 0; k < fs.size(); ++k) {
++        u64 sz = (k + 1 < fs.size() ? fs[k + 1].first : img.code_size) - fs[k].first;
++        if (fs[k].second == m.main) { main_size = sz; continue; }
++        syms.push_back({add_str(fs[k].second->name), 0x02, 0, SecText, u64(fs[k].first), sz});
++    }
++    u32 first_global = u32(syms.size());
++    if (!m.main || m.main->text_pos < 0) fatal("write_object: missing entry function");
++    syms.push_back({add_str(m.main->name), 0x12, 0, SecText, u64(m.main->text_pos), main_size});
++
++    UnorderedMap<const Function*, u32> ext_sym;
++    for (const Reloc& r : img.relocs) {
++        if (r.kind == RelocKind::CallRel32 && r.func->text_pos < 0 && r.func->undefined) {
++            auto [it, fresh] = ext_sym.try_emplace(r.func, u32(syms.size()));
++            if (fresh) syms.push_back({add_str(r.func->name), 0x10, 0, 0, 0, 0});
++        }
++    }
++
++    auto patch32 = [&](u32 at, u32 v) { std::memcpy(img.code + at, &v, 4); };
++    auto patch_i32 = [&](u32 at, i64 v, const char* what) {
++        if (v != i32(v)) fatal("{} too large for 32-bit addressing", what);
++        patch32(at, u32(v));
++    };
++    for (const Reloc& r : img.relocs) {
++        switch (r.kind) {
++            case RelocKind::CallRel32:
++                if (r.func->text_pos >= 0) {
++                    patch_i32(r.at, r.func->text_pos - i64(r.at + 4), "text");
++                } else if (r.func->undefined) {
++                    patch32(r.at, 0);
++                    rela_text.push_back({r.at, (u64(ext_sym.at(r.func)) << 32) | 4u, -4});
++                } else {
++                    fatal("write_object: call to unemitted function '{}'", r.func->name);
++                }
++                break;
++            case RelocKind::CallRel32Off:
++                patch_i32(r.at, r.func->text_pos + r.addend - i64(r.at + 4), "text");
++                break;
++            case RelocKind::TableRel32:
++                patch_i32(r.at, r.func->table_pos - i64(r.at + 4), "text");
++                break;
++            case RelocKind::FuncTable64: {
++                if (r.func->text_pos < 0) fatal("write_object: table entry of unemitted function '{}'", r.func->name);
++                i64 v = r.func->text_pos - r.addend;
++                std::memcpy(img.code + r.at, &v, 8);
++                break;
++            }
++            case RelocKind::Rel32: {
++                u16 sym = r.is_string ? SecRo : glob_sec[r.index];
++                i64 add = i64(r.is_string ? str_off[r.index] : glob_off[r.index]) + r.addend - 4;
++                patch32(r.at, 0);
++                rela_text.push_back({r.at, (u64(sym) << 32) | 2u, add});
++                break;
++            }
++            default:
++                fatal("write_object: unsupported relocation kind {}", int(r.kind));
++        }
++    }
++
++    String shstr(1, '\0');
++    auto shname = [&](const char* s) {
++        u32 at = u32(shstr.size());
++        shstr += s;
++        shstr += '\0';
++        return at;
++    };
++    u32 sh_names[SecCount] = {
++        0,
++        shname(".text"), shname(".rodata"), shname(".data.rel.ro"), shname(".data"), shname(".bss"),
++        shname(".note.GNU-stack"), shname(".rela.text"), shname(".rela.data.rel.ro"), shname(".rela.data"),
++        shname(".symtab"), shname(".strtab"), shname(".shstrtab")
++    };
++
++    Vec<u8> out(64, 0);
++    auto align_out = [&](u64 a) { while (out.size() % a) out.push_back(0); };
++    auto append_bytes = [&](const void* p, usize n, u64 a) -> u64 {
++        align_out(a);
++        u64 off = out.size();
++        if (n) out.insert(out.end(), static_cast<const u8*>(p), static_cast<const u8*>(p) + n);
++        return off;
++    };
++    auto append_relas = [&](const Vec<Rela>& rs) -> u64 {
++        align_out(8);
++        u64 off = out.size();
++        for (const Rela& r : rs) {
++            const u8* p = reinterpret_cast<const u8*>(&r);
++            out.insert(out.end(), p, p + 24);
++        }
++        return off;
++    };
++
++    u64 text_align = max<u64>(img.code_align, 16);
++    u64 off_text = append_bytes(img.code, img.code_size, text_align);
++    u64 off_ro = append_bytes(ro.data(), ro.size(), ro_align);
++    u64 off_relro = append_bytes(relro.data(), relro.size(), relro_align);
++    u64 off_data = append_bytes(data.data(), data.size(), data_align);
++    u64 off_rtext = append_relas(rela_text);
++    u64 off_rrelro = append_relas(rela_relro);
++    u64 off_rdata = append_relas(rela_data);
++    align_out(8);
++    u64 off_sym = out.size();
++    for (const Sym& s : syms) {
++        u8 buf[24];
++        std::memcpy(buf + 0, &s.name, 4);
++        buf[4] = s.info;
++        buf[5] = s.other;
++        std::memcpy(buf + 6, &s.shndx, 2);
++        std::memcpy(buf + 8, &s.value, 8);
++        std::memcpy(buf + 16, &s.size, 8);
++        out.insert(out.end(), buf, buf + 24);
++    }
++    u64 off_str = append_bytes(strtab.data(), strtab.size(), 1);
++    u64 off_shstr = append_bytes(shstr.data(), shstr.size(), 1);
++    align_out(8);
++    u64 shoff = out.size();
++
++    auto put_shdr = [&](u32 name, u32 type, u64 flags, u64 off, u64 size, u32 link, u32 info, u64 align, u64 entsz) {
++        u8 buf[64] = {};
++        std::memcpy(buf + 0, &name, 4);
++        std::memcpy(buf + 4, &type, 4);
++        std::memcpy(buf + 8, &flags, 8);
++        std::memcpy(buf + 24, &off, 8);
++        std::memcpy(buf + 32, &size, 8);
++        std::memcpy(buf + 40, &link, 4);
++        std::memcpy(buf + 44, &info, 4);
++        std::memcpy(buf + 48, &align, 8);
++        std::memcpy(buf + 56, &entsz, 8);
++        out.insert(out.end(), buf, buf + 64);
++    };
++    put_shdr(0, 0, 0, 0, 0, 0, 0, 0, 0);
++    put_shdr(sh_names[SecText], 1, 6, off_text, img.code_size, 0, 0, text_align, 0);
++    put_shdr(sh_names[SecRo], 1, 2, off_ro, ro.size(), 0, 0, ro_align, 0);
++    put_shdr(sh_names[SecRelro], 1, 3, off_relro, relro.size(), 0, 0, relro_align, 0);
++    put_shdr(sh_names[SecData], 1, 3, off_data, data.size(), 0, 0, data_align, 0);
++    put_shdr(sh_names[SecBss], 8, 3, off_data + data.size(), bss_size, 0, 0, bss_align, 0);
++    put_shdr(sh_names[SecStack], 1, 0, off_data + data.size(), 0, 0, 0, 1, 0);
++    put_shdr(sh_names[SecRelaText], 4, 0x40, off_rtext, rela_text.size() * 24, SecSymtab, SecText, 8, 24);
++    put_shdr(sh_names[SecRelaRelro], 4, 0x40, off_rrelro, rela_relro.size() * 24, SecSymtab, SecRelro, 8, 24);
++    put_shdr(sh_names[SecRelaData], 4, 0x40, off_rdata, rela_data.size() * 24, SecSymtab, SecData, 8, 24);
++    put_shdr(sh_names[SecSymtab], 2, 0, off_sym, syms.size() * 24, SecStrtab, first_global, 8, 24);
++    put_shdr(sh_names[SecStrtab], 3, 0, off_str, strtab.size(), 0, 0, 1, 0);
++    put_shdr(sh_names[SecShstrtab], 3, 0, off_shstr, shstr.size(), 0, 0, 1, 0);
++
++    const u8 ident[16] = {0x7f, 'E', 'L', 'F', 2, 1, 1, 0};
++    std::memcpy(out.data(), ident, 16);
++    auto put_hdr = [&](usize at, auto... v) { ((std::memcpy(&out[at], &v, sizeof v), at += sizeof v), ...); };
++    put_hdr(16, u16{1}, u16{arch_info.elf_machine}, u32{1}, u64{0}, u64{0}, shoff, u32{0},
++            u16{64}, u16{0}, u16{0}, u16{64}, u16{SecCount}, u16{SecShstrtab});
++
++    auto bytes = [](const void* p, usize n) { return StringView(static_cast<const char*>(p), n); };
++    write_output_file(path, {bytes(out.data(), out.size())}, false);
 +}
 +
- struct Program {
-     Vec<Func*> funcs;
-     Vec<Var*> globals;
-+    UnorderedSet<const Var*> runtime_data;
-     Vec<Var*> global_aliases;
-     Vec<Pair<Func*, Var*>> weak_addrs;
-     Vec<Pair<Var*, u32>> section_vars;
---- a/src/front/parse_decls.cpp
-+++ b/src/front/parse_decls.cpp
-@@ -6877,6 +6877,8 @@
- void Parser::function_body(Func* f, Vec<Var*>& params) {
-     if (!f->def_loc.line) f->def_loc = peek().loc();
-+    if (parse_setup.pizlo_stack && !in_runtime() && interner().name(f->name).starts_with("__pz_"))
-+        fatal(f->def_loc, "--pizlo-stack: reserved runtime function");
-     if (f->runtime && !in_runtime()) f->user_def = true;
-     if (!f->cls && !in_runtime() && interner().name(f->name) == "malloc") user_malloc_ = true;
-     if (!cxx()) f->constexpr_kind = 0;
-     Override saved_class(cur_class_, cur_class_);
-@@ -7299,6 +7299,15 @@
- void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
-     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
-+    if (parse_setup.pizlo_stack && !in_runtime()) {
-+        // Reject definitions before they can overwrite a runtime initializer,
-+        // even if no checked function ever takes the variable's address.
-+        StringView n = interner().name(name);
-+        const Entry* e = lookup(name);
-+        if (n.starts_with("__pz_") || n.starts_with("__ftl_") || asm_label(name, loc) ||
-+            (var_attrs_ && var_attrs_->alias) || (e && e->rt && e->kind == EntryKind::Var))
-+            fatal(loc, "--pizlo-stack: reserved runtime data or unsupported alias '{}'", n);
-+    }
-     if (!unit_hidden_vars_.empty() && !lx_.asm_labels.empty() && !asm_label_target(name, loc))
-         if (u32 label = asm_label(name, loc); label && unit_hidden_vars_.contains(label))
-             outer_var(label, 0, ty, ds.is_tls, false, loc);
-     if (const Entry* te = asm_label_target(name, loc))
-@@ -7376,6 +7385,7 @@
-     auto declare_global = [&] {
-         Var* g = new_var(name, ty);
-         g->loc = loc;
-+        if (parse_setup.pizlo_stack && in_runtime()) prog_.runtime_data.insert(g);
-         g->global = true;
-         g->tls = ds.is_tls;
-         g->is_const = cxx() ? decl_const(ty, ds) : c_const;
---- a/src/front/parser.cpp
-+++ b/src/front/parser.cpp
-@@ -94,6 +94,45 @@
-             prog_.globals.erase(it), prog_.globals.push_back(g);
-     if (diag_errors()) diag_finish();
-     prog_.roots.push_back(rt(HookId::rt_exit));
-+    if (parse_setup.pizlo_stack) {
-+        // Another unit can change a declaration's linked definition without
-+        // changing the number of candidates. Recheck after resolving links.
-+        for (auto& [key, info] : fp_dispatchers_)
-+            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
-+        for (const char* f : {"__pz_thread_get", "__pz_init", "__pz_start", "__pz_alloc", "__pz_free",
-+                              "__pz_collect", "__pz_realloc", "__pz_begin", "__pz_finish", "__pz_file",
-+                              "__pz_string", "__pz_enter", "__pz_leave", "__pz_borrow", "__pz_jump_buffer",
-+                              "__pz_transfer_stack", "__pz_ensure_bulk", "__pz_gc_store_barrier",
-+                              "__pz_gc_poll", "__pz_checked_text",
-+                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
-+            prog_.roots.push_back(rt(f));
-+        drain_lazy();
-+        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
-+                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
-+                                 "mkdtemp", "tmpfile", "open", "fcntl", "__ftl_assert_fail",
-+                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename",
-+                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
-+                                 "gmtime", "gmtime_r", "localtime", "localtime_r", "timegm", "mktime",
-+                                 "strptime", "strftime", "localeconv", "setlocale", "utimensat", "futimens",
-+                                 "gettimeofday", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
-+                                 "openat", "fchmodat", "mknod", "chown", "lchown", "chroot", "pread", "pwrite",
-+                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
-+                                 "uname", "utimes",
-+                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf",
-+                                 "frexp", "freopen", "tmpnam", "system"})
-+            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
-+                prog_.roots.push_back(rt("__pz_os_" + String(name)));
-+        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
-+                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp",
-+                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
-+                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
-+                                 "qsort", "qsort_r", "bsearch", "signal", "raise", "kill", "sleep", "pause",
-+                                 "fprintf", "vfprintf", "printf", "vprintf", "__ftl_printf", "sprintf", "vsprintf",
-+                                 "snprintf", "vsnprintf", "getdelim", "getline",
-+                                 "scanf", "__ftl_scanf", "vscanf", "fscanf", "vfscanf", "sscanf", "vsscanf"})
-+            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
-+                prog_.roots.push_back(rt(pizlo_libc(name)));
-+    }
-     if (!target_start_hook.empty() && runtime_func(target_start_hook))
-         prog_.roots.push_back(rt(target_start_hook));
-     if (profiling)
---- a/src/front/parser.h
-+++ b/src/front/parser.h
-@@ -20,6 +20,8 @@
-     const Vec<u8>* unit_langs = nullptr;
-     usize c_lib_begin = 0, c_lib_end = 0;
-     bool main_optional = false;
-+    bool keep_ptr = false;
-+    bool pizlo_stack = false;
- };
- extern ParseSetup parse_setup;
- 
---- a/src/front/sema_library.cpp
-+++ b/src/front/sema_library.cpp
-@@ -2592,6 +2592,8 @@
-         FmtSpec sp;
-         if (!parse_spec(fmt, i, sp)) return false;
-+        // Normalizing a negative precision would branch inside a capture.
-+        if (sp.prec_arg && parse_setup.pizlo_stack && !in_runtime()) return false;
-         if (!strchr("diuxXopcsfFeEgG", sp.conv) || sp.conv == 0) return false;
-         if (sp.length == 'l' && (sp.conv == 'c' || sp.conv == 's')) return false;
-         if (sp.conv == 'p' && (sp.prec >= 0 || sp.prec_arg)) return false;
-         used += sp.prec_arg ? 2 : 1;
-@@ -2604,6 +2606,10 @@
-     const String& fmt = lx_.strings[args[fmt_at]->ival];
-     bool file = name == "fprintf", nul = fmt.find('\0') != String::npos;
-     Type* s = args.size() == 3 ? args[2]->ty : void_type;
-+    // Keep literal copies and single strings on the same checked path
-+    // as other format strings, instead of bypassing it with a native call.
-+    if (parse_setup.pizlo_stack && !in_runtime() && !nul && static_format(fmt, args.size() - fmt_at - 1))
-+        return printf_call(args, loc, fmt_at, file);
-     if (file && (fmt == "%s" || fmt == "%s\n") && (s->is_ptr() || s->kind == TypeKind::Array))
-         return rt_call("__ftl_fprint_s", {args[0], args[2], int_lit(fmt.size() == 3, int_type)}, loc);
-     if (file && args.size() == 2 && !nul && static_format(fmt, 0)) {
-@@ -2852,6 +2858,8 @@
-         warn_format_security(args, 0, 1, loc);
-         check_format(args, 0, 1, true);
-     }
-+    // Native scan helpers write through raw pointers, even for literal formats.
-+    if (parse_setup.pizlo_stack && !in_runtime()) return rt_call(HookId::rt_scanf, args, loc);
-     bool simple = !args.empty() && args[0]->kind == ExprKind::Str;
-     if (simple) {
-         const String& f = lx_.strings[args[0]->ival];
---- a/src/front/sema_exprs.cpp
-+++ b/src/front/sema_exprs.cpp
-@@ -390,6 +390,11 @@
- Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
-     usize extra = args.size() > fixed ? args.size() - fixed : 0;
-+    if (!extra && parse_setup.pizlo_stack && !in_runtime()) {
-+        // The native dummy slot would authorize a read of a missing argument.
-+        args.push_back(cast(int_lit(0, long_type, loc), ptr(char_type)));
-+        return args;
-+    }
-     usize nslots = extra;
-     for (usize j = 0; j < extra; ++j) {
-         const Type* t = args[fixed + j]->ty;
-         bool two = (is_sf(t) && t->size == 16) || is_i128(const_cast<Type*>(t));
-@@ -422,6 +427,9 @@
-             ++at;
-         } else if (x->ty->is_float()) {
-             seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(double_type)), loc)), cast(x, double_type)));
-+        } else if (parse_setup.keep_ptr && x->ty->is_ptr()) {
-+            // Keep the slot layout, but match the pointer load generated for va_arg.
-+            seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(x->ty)), loc)), x));
-         } else if (x->ty->is_scalar()) {
-             seq = comma(seq, assign(slot, cast(x, long_type)));
-         } else if (x->ty->is_struct() && (x->ty->size <= 8 || !cxx())) {
---- a/src/front/sema_consteval.cpp
-+++ b/src/front/sema_consteval.cpp
-@@ -1601,7 +1601,8 @@
-             taint += v != 0;
-             if (from->is_ptr() && from->base->kind == TypeKind::Func) v = fn_block(v);
-             if (from->is_ptr() && blk_of(v) < mem.size() && mem[blk_of(v)].named && depth == 0) {
--                if (e->ty->size < target_ptr_size) return fail(), 0;
-+                // A symbolic relocation would restore the capability lost by this cast.
-+                if (parse_setup.pizlo_stack || e->ty->size < target_ptr_size) return fail(), 0;
-                 addr_ints = true;
-             }
-         }
---- a/src/driver/main.cpp
-+++ b/src/driver/main.cpp
-@@ -275,6 +275,9 @@
-     bool dep_phony = false;
-     u8 strict_ansi = 0;
-     bool emit_ir = false;
-+    bool emit_ptr_ir = false;
-+    bool pizlo_stack = false;
-+    bool pizlo_stress = false;
-     bool time_phases = false;
-     bool time_json = false;
-     bool strict_std = false;
-@@ -1104,6 +1107,9 @@
-             else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
-             else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
-         } else if (a == "--emit-ir") o.emit_ir = true;
-+        else if (a == "--emit-ptr-ir") o.emit_ptr_ir = o.emit_ir = true;
-+        else if (a == "--pizlo-stack") o.pizlo_stack = true;
-+        else if (a == "--pizlo-stress") o.pizlo_stack = o.pizlo_stress = true;
-         else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
-             o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
-         else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
-@@ -3201,6 +3205,8 @@
-         emitters = Plugin::with_hook(lx.plugins_used, true);
-     Plugin::whole_program = !object;
-     parse_setup.main_optional = opt.assembly || object || opt.reactor;
-+    parse_setup.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
-+    parse_setup.pizlo_stack = opt.pizlo_stack;
-     Program prog = parse(lx, user_start, cxx);
-     if (opt.test_crash == 1) raise(SIGSEGV);
-     if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
-@@ -3278,8 +3284,8 @@
--    lo.strict_aliasing = opt.link.strict_aliasing && !lx.may_alias;
-+    lo.strict_aliasing = !opt.pizlo_stack && opt.link.strict_aliasing && !lx.may_alias;
-     lo.debug = opt.link.debug || !opt.facts.empty();
-     lo.debug_vars = opt.link.debug && opt.opt_level == 0;
--    lo.call_scan = opt.opt_level == 0;
--    lo.nonnull = opt.opt_level >= 2 && !sanitize.checks && opt.link.delete_null_checks;
-+    lo.call_scan = opt.opt_level == 0 && !opt.pizlo_stack;
-+    lo.nonnull = !opt.pizlo_stack && opt.opt_level >= 2 && !sanitize.checks && opt.link.delete_null_checks;
-     Vec<String> unit_names;
-     if (units && units->size() > 1) {
-         String cwd = current_dir();
-@@ -3295,7 +3301,22 @@
-     Vec<IR::UndefinedUse> undefined_uses;
-     lo.undefined = &undefined_uses;
-     lo.link = !opt.assembly;
-+    lo.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
-     IR::Module mod = IR::lower(prog, lo);
-+    if (opt.pizlo_stack) {
-+        if (opt.emit_ptr_ir) fatal("--pizlo-stack: use --emit-ir to inspect the instrumented program");
-+        IR::pizlo_stack(mod, opt.pizlo_stress, opt.opt_level >= 2);
-+    }
-+    if (opt.emit_ptr_ir) {
-+        for (IR::Function* f : mod.funcs) {
-+            if (f->blocks.empty()) continue;
-+            IR::verify_ptr(*f);
-+            if (opt.opt_level && !f->calls_setjmp && IR::promote_allocas(*f)) IR::verify_ptr(*f);
-+        }
-+        IR::print(mod, stdout);
-+        diag_summary();
-+        return 0;
-+    }
-     if (opt.pgo != Options::Pgo::None) {
-         String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
-         if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
-@@ -3354,7 +3375,7 @@
-     if (inline_notes) IR::collect_inline_notes(true);
-     bool facts = !opt.facts.empty() && !opt.emit_ir;
-     static Backend::FuncMemo memo;
--    if (Ftl::target_is_x64 && !opt.emit_ir && !inline_notes && !facts && opt.pgo == Options::Pgo::None && !co.debug
-+    if (Ftl::target_is_x64 && !opt.pizlo_stack && !opt.emit_ir && !inline_notes && !facts && opt.pgo == Options::Pgo::None && !co.debug
-         && !co.symbols && !debug_env().syms) {
- #if defined(FTL_ARCH_X64)
-         exe.copies = true;
-@@ -3569,6 +3590,6 @@
- bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
-                Ftl::Hash128& pack) {
--    if (opt.emit_ir || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
-+    if (opt.emit_ir || opt.pizlo_stack || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
-         || opt.time_json || opt.plugin_trace || !opt.facts.empty()
-         || opt.pgo != Options::Pgo::None || !opt.pgo_train.empty()
-         || opt.fix != Ftl::FixMode::Off)
+ String object_file(const String& payload) {
+     const char shstr[] = "\0.ftlc.tu\0.shstrtab";
+     u64 data = 64, strtab = data + payload.size(), shoff = (strtab + sizeof shstr + 7) & ~u64{7};
+diff --git a/src/unity.cpp b/src/unity.cpp
+index d5d56aa..c574423 100644
 --- a/src/unity.cpp
 +++ b/src/unity.cpp
 @@ -56,6 +56,7 @@
@@ -667,184 +1229,3 @@
  #include "ir/simplify.cpp"
  #include "ir/lvn.cpp"
  #include "ir/licm.cpp"
---- a/src/front/sema_overload.cpp
-+++ b/src/front/sema_overload.cpp
-@@ -687,6 +687,11 @@
-                         overload_index_.erase(head);
-                         return nf;
-                     }
-+                // Native C can merge declarations that use the same registers.
-+                // A checked dispatcher needs the definition's actual signature.
-+                if (parse_setup.pizlo_stack && !cxx() && !in_runtime() && !f->runtime &&
-+                    !ty->noproto && !f->ty->noproto && sig_key(f->ty) != sig_key(ty))
-+                    fatal(loc, "--pizlo-stack: incompatible declarations of '{}'", interner().name(name));
-                 if (!cxx() && tu_main_lines_ && !in_runtime() && !ty->noproto && !f->ty->noproto
-                     && !ty->variadic && !f->ty->variadic && (f->link || f->ty->params.size() != ty->params.size())
-                     && !tu_funcs_.contains(f) && same_register_classes(f->ty, ty)) {
---- a/src/front/parser_impl.h
-+++ b/src/front/parser_impl.h
-@@ -3476,6 +3476,7 @@
-     };
-     UnorderedMap<String, Vec<MfpBase>> mfp_bases_;
-     OrderedMap<String, FpInfo> fp_dispatchers_;
-+    UnorderedMap<i64, Var*> pizlo_tokens_;
-     UnorderedMap<String, Type*> fn_wrappers_;
-     UnorderedSet<StructDef*> fn_wrapper_types_;
-     UnorderedSet<StructDef*> move_only_wrappers_;
---- a/src/front/sema_funcptr.cpp
-+++ b/src/front/sema_funcptr.cpp
-@@ -118,6 +118,18 @@
-                        "it directly",
-                   n);
-     i64 id = func_id(f, vt);
-+    if (parse_setup.pizlo_stack && !in_runtime()) {
-+        if (interner().name(f->name).starts_with("__pz_"))
-+            fatal(loc, "--pizlo-stack: reserved runtime function");
-+        if (f->attrs & FnAttr::Weak) fatal(loc, "--pizlo-stack: weak function pointer");
-+        Var*& token = pizlo_tokens_[id];
-+        if (!token) {
-+            token = new_global(".pizlo.fn." + std::to_string(id), long_type);
-+            token->has_init = token->ro_image = token->rare.own().code_token = true;
-+            std::memcpy(token->data().data(), &id, sizeof id);
-+        }
-+        return un(ExprKind::Cast, ptr(vt), addr_of(var_ref(token, loc)));
-+    }
-     {
-         if ((f->attrs & FnAttr::Weak) && !f->runtime && !((!fn_ || static_init_) && f->body)) {
-             Var* g = nullptr;
-@@ -262,21 +272,25 @@
- }
-
- Func* Parser::dispatcher_for(Type* fty, bool wrapper, bool noproto) {
--    String key = (wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
-+    bool checked = parse_setup.pizlo_stack && (!in_runtime() ||
-+        (fn_ && interner().name(fn_->name).starts_with("__pz_checked_")));
-+    if (checked && (wrapper || noproto)) fatal("--pizlo-stack: unsupported indirect signature");
-+    String key = (checked ? "Z:" : wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
-     auto it = fp_dispatchers_.find(key);
-     if (it != fp_dispatchers_.end()) {
-         it->second.user_call |= !in_runtime();
-         return it->second.fn;
-     }
--    u32 name = interner().intern((wrapper ? "__ftl_function_call<" : "__ftl_fnptr_call<") + sig_key(fty) + ">");
-+    u32 name = interner().intern((checked ? "__pz_dispatch<" : wrapper ? "__ftl_function_call<" : "__ftl_fnptr_call<") + sig_key(fty) + ">");
-     Vec<Type*> ps;
-     bool sret = fty->base->is_aggregate();
-     if (sret) ps.push_back(ptr(fty->base));
-     bool id_last = !wrapper && !fty->variadic && fty->params.size() < 120;
--    if (!id_last) ps.push_back(long_type);
-+    Type* target = checked ? ptr(void_type) : long_type;
-+    if (!id_last) ps.push_back(target);
-     if (wrapper) ps.push_back(ptr(void_type));
-     for (Type* p : fty->params) ps.push_back(p);
--    if (id_last) ps.push_back(long_type);
-+    if (id_last) ps.push_back(target);
-     Func* d = internal_func(name, fty->base, ps);
-     d->ty->variadic = fty->variadic && !wrapper;
-     d->hidden = sret ? 1 : 0;
-@@ -986,7 +1000,8 @@
-         pre = assign(var_ref(t, loc), fp);
-         fp = var_ref(t, loc);
-     }
--    a.insert(a.begin() + (d->fp_id - d->hidden), cast(fp, long_type));
-+    Type* target = d->params[d->fp_id]->ty;
-+    a.insert(a.begin() + (d->fp_id - d->hidden), target == long_type ? cast(fp, long_type) : un(ExprKind::Cast, target, fp));
-     Expr* c = call_func(d, std::move(a), loc);
-     if (!pre) return c;
-     if (c->kind != ExprKind::Comma) {
-@@ -1626,7 +1641,7 @@
-         for (auto& [k, fs] : addr_taken_)
-             if (auto f = find_if(fs, [](Func* f) { return !f->cls || f->is_static; }); f != fs.end())
-                 by_bare[bare(visible_func_type(*f))].push_back(k);
--    changed |= build_fp_wide();
-+    if (!parse_setup.pizlo_stack) changed |= build_fp_wide();
-     bool cands_checked = false;
-     auto data_sigs = fp_to_data_ ? fp_cast_from_.find(String()) : fp_cast_from_.end();
-     for (auto& [key, info] : fp_dispatchers_) {
-@@ -1640,8 +1655,9 @@
-             info.sk = sig_key(&t);
-         }
-         const String& sk = info.sk;
--        bool open = info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk));
--        bool data_in = !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
-+        bool checked = key.starts_with("Z:");
-+        bool open = !parse_setup.pizlo_stack && (info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk)));
-+        bool data_in = !parse_setup.pizlo_stack && !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
-         if (open) {
-             if (fp_cands_.size() != func_by_id_.size()) {
-                 usize from = fp_cands_.size();
-@@ -1693,7 +1709,7 @@
-             }
-         }
-         Vec<Func*> merged;
--        if (unit_langs_ && !open && via_base.empty()) {
-+        if (!checked && unit_langs_ && !open && via_base.empty()) {
-             if (info.c_key.empty()) {
-                 Type c_view = plain();
-                 info.c_key = bare(&c_view);
-@@ -1715,7 +1731,7 @@
-             return upcast(v, cls);
-         };
-         auto& cls = wrapper_users_[info.wrapper ? wrap_key(info.fty) : sk];
--        bool from_data = fp_raw_.contains(sk);
-+        bool from_data = !parse_setup.pizlo_stack && fp_raw_.contains(sk);
-         bool data_other = data_in && any_of(fp_data_fns_, [&](Func* f) { return vt_key(visible_func_type(f)) != sk; });
-         usize to_wide = open ? !fp_wide_fns_.empty() : data_other ? 2 + fp_data_fns_.size() : 0;
-         if (info.built_fns == fns.size() && info.built_cls == cls.size() && info.built_raw == from_data
-@@ -1747,7 +1763,8 @@
-         usize args_end = id_last ? d->fp_id : d->params.size();
-         Var* idv = d->params[d->fp_id];
-         Stmt* sw = mk_stmt(StmtKind::Switch, loc);
--        Expr* id_e = var_node(idv, long_type, loc);
-+        // The Pizlonator replaces the caller's pointer with a private function number.
-+        Expr* id_e = checked ? cast(var_ref(idv, loc), long_type) : var_node(idv, long_type, loc);
-         sw->expr = id_e;
-         Stmt* body = mk_stmt(StmtKind::Block, loc);
-         auto add_case = [&](i64 v) {
-@@ -1826,7 +1840,7 @@
-             if (raw && from_data) raw_fn = runtime_func("__ftl_fnptr_raw");
-             i64 span = 0;
-             for (Func* f : *all) span = max(span, func_ids_[f]);
--            table = raw && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
-+            table = !parse_setup.pizlo_stack && raw && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
-         }
-         d->rare.own().fp_table.clear();
-         auto unknown = [](const Func* f) { return !f->body && f->ty->noproto; };
-@@ -1927,6 +1941,15 @@
-         };
-         if (table) d->rare.own().fp_table.push_back({0, arm_of(nullptr)});
-         for (Func* f : *all) {
-+            if (parse_setup.pizlo_stack) {
-+                Func* def = f;
-+                while (def->link) def = def->link;
-+                if (checked) {
-+                    if (!pizlo_tokens_.contains(func_ids_[f]) || unknown(f) || unknown(def) ||
-+                        interner().name(def->name).starts_with("__pz_") ||
-+                        vt_key(visible_func_type(f)) != sk || vt_key(visible_func_type(def)) != sk) continue;
-+                } else if (!def->runtime || def->user_def) continue;
-+            }
-             if (table && (open || data_arms || cxx() || f->ty->params.size() - f->hidden == args_end - first)) {
-                 Func* t = arm_of(f);
-                 Expr* c = mk(ExprKind::Call, info.fty->base, loc);
-@@ -1987,7 +2006,8 @@
-             outer->list().push_back(
-                 expr_stmt(cast(lib_call(HookId::lib_throw_bad_function_call, {}, loc), void_type), loc)
-             );
--        no_function(outer);
-+        if (checked) outer->list().push_back(expr_stmt(call(rt("__builtin_trap"), {}, loc), loc));
-+        else no_function(outer);
-         d->body = outer;
-     }
-     return changed;
---- a/src/front/sema_arith_ext.cpp
-+++ b/src/front/sema_arith_ext.cpp
-@@ -1150,6 +1150,9 @@
-                     fatal(e->loc, "call to deleted function '{}'", Types::signature(d, true));
-                 }
-         Expr* a = func_address(f, e->loc);
-+        // A cast changes the expression's type, not the token or its dispatcher arm.
-+        if (parse_setup.pizlo_stack && a->ty != to && a->kind == ExprKind::Cast)
-+            return un(ExprKind::Cast, to, a);
-         if (a->kind == ExprKind::Int && a->ty != to) a->ty = to;
-         return a;
-     }

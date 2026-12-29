@@ -338,31 +338,68 @@ Only complete slots aligned relative to both allocations carry capabilities.
 overlap. `memset` clears the affected slots. A zero-length operation leaves
 the shadow alone.
 
+## Choosing a collector at link time
+
+With `--pizlo-object`, FTLC emits a relocatable ELF64 object file (`ET_REL`)
+instead of a standalone static executable. The object exports one entry point,
+`__pz_program_main`, and leaves only the eleven collector hooks undefined.
+Every allocation carries Fil-C's inline 16-byte header (`upper` at `lower - 16`,
+`aux | flags` at `lower - 8`), and every function that can reach a safepoint
+pushes a standard `filc_frame` onto `thread->top_frame`.
+
+The `ftlc-ptr-link` helper links that single object file against either
+collector runtime without recompiling the program:
+
+```sh
+ftlc_ptr=$(nix build .#ftlc-ptr --no-link --print-out-paths)
+"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object experiments/ftlc-ptr/fugc.c -o fugc.o
+"$ftlc_ptr/bin/ftlc-ptr-link" small fugc.o fugc-small
+"$ftlc_ptr/bin/ftlc-ptr-link" fugc fugc.o fugc-real
+./fugc-small
+FUGC_VERIFY=1 FUGC_SCRIBBLE=1 ./fugc-real
+```
+
+The `small` runtime ([small_rt.c](small_rt.c)) links the synchronous
+mark-and-sweep collector against the host C library. The `fugc` runtime
+([fugc_rt.c](fugc_rt.c)) links the same object against staging Fil-C's
+`libpizlo.so`, `libyoloc.so`, and `libyolom.so`. Every package build
+(`sbase`, `bzip2`, `zlib`, `zstd`, `sqlite`, and `lua`) validates all four
+outputs: plain FTLC in `libexec/native`, standalone `--pizlo-stack` in `bin`,
+and one `--pizlo-object` build linked into both `libexec/small` and
+`libexec/fugc`.
+
 ## How collection works
 
-The [runtime](runtime.c) uses FTLC's allocator for `malloc` and `calloc`.
-Both return zeroed bytes. `free` checks the original allocation address,
-revokes the bounds and releases both the payload and its shadow. Old
-aliases keep the descriptor alive, even after the allocator gives those
-bytes to another object.
+Checked allocations use Fil-C's inline 16-byte header directly below the
+payload (`lower - 16` holds `upper`, and `lower - 8` holds the shadow pointer
+and Fil-C flag bits without stealing any flag bits from `libpizlo`). Both
+`malloc` and `calloc` return zeroed bytes. `free` checks the original
+allocation address, sets `upper = lower`, and sets `PZ_FLAG_FREE`, delaying
+payload reclamation until collection proves no pointer still refers to the
+object.
 
-The pass starts at allocation and collection calls and follows the call
-graph backwards. A function that cannot reach the collector needs no root
-frame, even when its caller allocates memory.
+When a collection rewrites a freed root slot or shadow slot to point at the
+shared dead singleton, registers holding the old capability become stale. The
+pass keeps every rooted capability in a writable `filc_frame` slot and reloads
+it after every safepoint instead of reusing a stale register value. Loop
+headers in functions that can collect also emit a pollcheck against
+`thread->state` so concurrent FUGC handshakes do not stall in tight loops.
 
-The pass works backwards from each pointer use to find which capabilities
-must survive a call. At a branch, it follows each phi input along its own
-edge. The caller puts these capabilities in a frame that the callee can
-read. The frame also lists local objects with shadows, and `main` lists
-the globals. Unused local slots can keep objects alive until return.
+The pass starts at allocation, store-barrier, and collection calls and follows
+the call graph backwards. A function that cannot reach the collector needs no
+root frame, even when its caller allocates memory. Non-collecting loops still
+hoist bounds checks before the loop header when the cursor advances only by
+additions or subtractions.
 
-The collector pauses the only thread, follows the shadow pointers and
-returns unmarked objects to the allocator. It never moves a live object.
-The normal mode collects when an allocation exceeds the remaining budget.
+In standalone `--pizlo-stack` mode, the built-in collector in
+[runtime.c](runtime.c) pauses the only thread, traces globals and
+`filc_frame` roots, and sweeps unmarked allocations without moving live
+objects. Normal mode collects when an allocation exceeds the remaining budget.
 `--pizlo-stress` collects before every valid allocation. The
-[heap example](heap.c) also calls `__ftlc_collect()` to count how many
-payload bytes the sweep reclaimed. With nine arguments, the program uses
-an old alias after confirming that the new object has the same address.
+[heap example](heap.c) exercises the small collector's reclamation counts and
+immediate address reuse, while [fugc.c](fugc.c) verifies bounds traps,
+use-after-free, stack escape, and safepoint capability reloading on both
+collectors with `FUGC_VERIFY=1 FUGC_SCRIBBLE=1`.
 
 ```sh
 "$cc" -O3 --pizlo-stress "$exp/heap.c" -o heap

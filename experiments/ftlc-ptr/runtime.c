@@ -13,7 +13,6 @@ struct __pz_header {
 #define PZ_FLAG_READONLY (2UL << 48)
 #define PZ_FLAG_FREE     (4UL << 48)
 #define PZ_FLAG_GLOB_AUX (16UL << 48)
-#define PZ_FLAG_STACK    (64UL << 48)
 #define PZ_FLAG_FUNC     (0x80UL << 48)
 #define PZ_DENY_WRITE    (PZ_FLAG_READONLY | PZ_FLAG_FREE)
 #define PZ_CODE_FLAGS    (PZ_FLAG_GLOBAL | PZ_FLAG_READONLY | PZ_FLAG_FUNC)
@@ -171,6 +170,10 @@ static struct __pz_thread *__pz_active_thread = &__pz_main_thread;
 
 __attribute__((noinline)) struct __pz_thread *__pz_thread_get(void) {
     return __pz_active_thread;
+}
+
+__attribute__((noinline)) const int *__pz_gc_marking_ptr(void) {
+    return &__pz_zero_marking;
 }
 
 static void __pz_visit(void **slot) {
@@ -338,6 +341,9 @@ _Static_assert(sizeof(struct __pz_scope) == 24, "update the scope slot in pizlo.
 
 static struct __pz_scope *__pz_top;
 static unsigned long __pz_serial;
+unsigned long __pz_stack_lo;
+unsigned long __pz_stack_size;
+static unsigned long __pz_borrowed_count;
 
 struct __pz_bss_init {
     void *lower;
@@ -363,6 +369,14 @@ void __pz_init(struct __pz_thread *t, const struct __pz_bss_init *bss, unsigned 
                struct __pz_header *const *roots, unsigned long nroots) {
     if (__pz_started) return;
     __pz_started = 1;
+    __pz_marking_ptr = __pz_gc_marking_ptr();
+    extern unsigned long *__ftl_envp;
+    unsigned long sp = (unsigned long)&t;
+    unsigned long top = (unsigned long)__ftl_envp;
+    if (top <= sp || top - sp >= (1UL << 28)) top = sp + (1UL << 20);
+    unsigned long lo = (t->stack_limit && t->stack_limit < sp) ? t->stack_limit : (top - (64UL << 20));
+    __pz_stack_lo = lo;
+    __pz_stack_size = top - lo;
     __pz_cal.h.upper = &__pz_cal.tm + 1;
     __pz_cal.h.aux = (unsigned long)__pz_cal_aux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
     __pz_gc_register_global(t, &__pz_cal.h);
@@ -376,6 +390,21 @@ void __pz_init(struct __pz_thread *t, const struct __pz_bss_init *bss, unsigned 
         if (bss[i].aux) __pz_gc_register_global(t, h);
     }
     for (unsigned long i = 0; i < nroots; ++i) __pz_gc_register_global(t, roots[i]);
+}
+
+extern void (*__ftl_atexit_hook)(void);
+extern int (*__ftl_fflush_hook)(void);
+extern void (*__ftl_statics_hook)(void);
+extern void __ftl_flush(void);
+
+__attribute__((noinline)) void __pz_flush_atexit(void) {
+    if (__ftl_statics_hook) {
+        __ftl_statics_hook();
+        __ftl_statics_hook = 0;
+    }
+    if (__ftl_atexit_hook) __ftl_atexit_hook();
+    if (__ftl_fflush_hook) __ftl_fflush_hook();
+    __ftl_flush();
 }
 
 // Copy kernel argv strings into inline-header global objects so every element
@@ -407,8 +436,26 @@ char **__pz_start(struct __pz_thread *t, int argc, char **argv) {
     return vec;
 }
 
+static int __pz_is_stack(void *lower) {
+    return (unsigned long)lower - __pz_stack_lo < __pz_stack_size;
+}
+
+static int __pz_is_borrowed(struct __pz_header *h) {
+    for (struct __pz_scope *s = __pz_top; s; s = s->prev)
+        for (struct __pz_handler *rec = s->handlers; rec; rec = rec->next)
+            if (rec->header == h) return 1;
+    return 0;
+}
+
 __attribute__((noinline)) void *__pz_transfer_stack(void *val_lower, void *dest_lower) {
     unsigned long vdepth = *((unsigned long *)val_lower - 3);
+    struct __pz_header *dh = (struct __pz_header *)dest_lower - 1;
+    if (dh->aux & PZ_FLAG_GLOBAL) {
+        if (!__pz_is_stack(dest_lower)) return 0;
+        unsigned long ddepth = *((unsigned long *)dest_lower - 3);
+        return vdepth <= ddepth ? val_lower : 0;
+    }
+    if (!__pz_borrowed_count) return 0;
     for (struct __pz_scope *s = __pz_top; s; s = s->prev)
         for (struct __pz_handler *h = s->handlers; h; h = h->next)
             if ((void *)(h->header + 1) == dest_lower)
@@ -419,14 +466,9 @@ __attribute__((noinline)) void *__pz_transfer_stack(void *val_lower, void *dest_
 static void *__pz_transfer_rt(void *val_lower, void *dest_lower) {
     if (!val_lower) return 0;
     struct __pz_header *vh = (struct __pz_header *)val_lower - 1;
-    if ((vh->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_STACK)) != (PZ_FLAG_GLOBAL | PZ_FLAG_STACK))
+    if (!(vh->aux & PZ_FLAG_GLOBAL) || !__pz_is_stack(val_lower))
         return val_lower;
-    struct __pz_header *dh = (struct __pz_header *)dest_lower - 1;
-    if (!(dh->aux & PZ_FLAG_STACK)) return 0;
-    if (!(dh->aux & PZ_FLAG_GLOBAL)) return __pz_transfer_stack(val_lower, dest_lower);
-    unsigned long vdepth = *((unsigned long *)val_lower - 3);
-    unsigned long ddepth = *((unsigned long *)dest_lower - 3);
-    return vdepth <= ddepth ? val_lower : 0;
+    return __pz_transfer_stack(val_lower, dest_lower);
 }
 
 // Slow path when storing a non-null capability into an object whose aux buffer
@@ -486,7 +528,8 @@ void __pz_free(void *p, void *lower) {
     if (!p && !lower) return;
     if (!p || !lower || p != lower) __builtin_trap();
     struct __pz_header *h = (struct __pz_header *)lower - 1;
-    if (h->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_FREE | PZ_FLAG_STACK)) __builtin_trap();
+    if (h->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_FREE)) __builtin_trap();
+    if (__pz_borrowed_count && __pz_is_borrowed(h)) __builtin_trap();
     __pz_gc_free(h);
 }
 
@@ -495,7 +538,8 @@ void *__pz_realloc(void *p, unsigned long n, void *old_lower,
     if (!p && !old_lower) return __pz_alloc(1, n, t, stress);
     if (!p || !old_lower || p != old_lower) __builtin_trap();
     struct __pz_header *old = (struct __pz_header *)old_lower - 1;
-    if (old->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_FREE | PZ_FLAG_STACK)) __builtin_trap();
+    if (old->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_FREE)) __builtin_trap();
+    if (__pz_borrowed_count && __pz_is_borrowed(old)) __builtin_trap();
     if (!n) { __pz_gc_free(old); return 0; }
     if (n > 0x7fffffffffffUL) return 0;
     if (stress) __pz_gc_collect(t);
@@ -555,13 +599,13 @@ __attribute__((noinline)) void *__pz_borrow(struct __pz_thread *t, unsigned long
                                             unsigned long depth, struct __pz_scope *s) {
     struct __pz_header *h = __pz_gc_alloc(t, size);
     if (!h) __builtin_trap();
-    h->aux |= PZ_FLAG_STACK;
     struct __pz_handler *rec = calloc(1, sizeof *rec);
     if (!rec) __builtin_trap();
     rec->header = h;
     rec->depth = depth;
     rec->next = s->handlers;
     s->handlers = rec;
+    ++__pz_borrowed_count;
     return (void *)(h + 1);
 }
 
@@ -571,6 +615,7 @@ __attribute__((noinline)) void __pz_leave(struct __pz_scope *s) {
     while (s->handlers) {
         struct __pz_handler *h = s->handlers;
         s->handlers = h->next;
+        --__pz_borrowed_count;
         __pz_gc_free(h->header);
         free(h);
     }

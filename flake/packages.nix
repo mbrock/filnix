@@ -66,6 +66,7 @@ in
       ftlc = pkgs.callPackage ../packages/ftlc.nix { };
       ftlc-ptr = pkgs.callPackage ../experiments/ftlc-ptr/compiler.nix {
         inherit (self.packages.${system}) ftlc;
+        inherit filcc-staging;
       };
       ftlc-filc = pkgs.callPackage ../experiments/ftlc-nanofil/compiler.nix {
         inherit (self.packages.${system}) ftlc;

@@ -50,10 +50,8 @@ constexpr u64 flag_global = 1ULL << 48;
 constexpr u64 flag_readonly = 2ULL << 48;
 constexpr u64 flag_free = 4ULL << 48;
 constexpr u64 flag_glob_aux = 16ULL << 48;
-constexpr u64 flag_stack = 64ULL << 48;
 constexpr u64 flag_func = 0x80ULL << 48;
 constexpr u64 deny_write = flag_readonly | flag_free;
-constexpr u64 local_stack_flags = flag_global | flag_stack;
 
 struct BssInit {
     i32 global_id;
@@ -78,6 +76,8 @@ struct Images {
     Vec<BssInit> bss_inits;
     Vec<std::pair<i32, u32>> init_roots;
     i32 marking_global = -1;
+    i32 stack_lo_global = -1;
+    i32 stack_size_global = -1;
     i32 file_str = -1;
     i32 bss_table = -1;
     i32 root_table = -1;
@@ -386,12 +386,18 @@ struct Pass {
     Inst* header_lower(IRBuilder at, Inst* c) { return at.select(at.cmp(Op::Ne, c, zero), c, empty_lower); }
 
     // Returning an ordinary stack alloca must not outlive its frame. Only
-    // ordinary stack allocas (GLOBAL | STACK) carry a depth word at lower - 24.
+    // ordinary stack allocas (GLOBAL inside the active stack range) carry a
+    // depth word at lower - 24.
     Inst* transfer_ret(Inst* c) {
         Inst* vd = header_lower(out(), c);
         Inst* vaux = read(vd, hdr_aux);
-        Inst* is_stack = out().cmp(Op::Eq, bin(Op::And, vaux, word(i64(local_stack_flags))),
-                                   word(i64(local_stack_flags)));
+        Inst* is_glob = out().cmp(Op::Ne, bin(Op::And, vaux, word(i64(flag_global))), zero);
+        Inst* slo_addr = out().make(Op::GlobalAddr, Ty::I64);
+        slo_addr->imm = images.stack_lo_global;
+        Inst* ssz_addr = out().make(Op::GlobalAddr, Ty::I64);
+        ssz_addr->imm = images.stack_size_global;
+        Inst* on_stack = out().cmp(Op::Ult, bin(Op::Sub, c, read(slo_addr, 0)), read(ssz_addr, 0));
+        Inst* is_stack = both(is_glob, on_stack);
         Inst* dp = out().select(is_stack, out().offset(vd, stack_depth_off), empty_zero);
         Inst* vdepth = read(dp, 0);
         Inst* live = out().cmp(Op::Ule, vdepth, out().offset(depth, -1));
@@ -401,47 +407,29 @@ struct Pass {
 
     // Storing an ordinary stack alloca into another object requires the
     // destination to be a same-or-deeper stack object or borrowed handler.
+    // Fast path: heap pointers have flag_global == 0; static globals lie
+    // outside [__pz_stack_lo, __pz_stack_lo + __pz_stack_size).
     Inst* transfer_to_obj(Inst* c, Inst* dest_lower) {
         Inst* vd = header_lower(out(), c);
         Inst* vaux = read(vd, hdr_aux);
-        Inst* is_stack = out().cmp(Op::Eq, bin(Op::And, vaux, word(i64(local_stack_flags))),
-                                   word(i64(local_stack_flags)));
-        Block* fast = b;
-        Block* slow = f.new_block();
+        Inst* is_glob = out().cmp(Op::Ne, bin(Op::And, vaux, word(i64(flag_global))), zero);
+        Block* check_stack = f.new_block();
+        Block* call_stack = f.new_block();
         Block* done = f.new_block();
-        out().branch(is_stack, slow, done);
-        b = slow;
-        Inst* daux = read(dest_lower, hdr_aux);
-        Inst* dst_has_stack = out().cmp(Op::Ne, bin(Op::And, daux, word(i64(flag_stack))), zero);
-        Inst* dst_is_global = out().cmp(Op::Ne, bin(Op::And, daux, word(i64(flag_global))), zero);
-        Block* check_local = f.new_block();
-        Block* check_borrow = f.new_block();
-        Block* slow_join = f.new_block();
-        out().branch(both(dst_has_stack, dst_is_global), check_local, check_borrow);
-        b = check_local;
-        Inst* vdepth = read(c, stack_depth_off);
-        Inst* ddepth = read(dest_lower, stack_depth_off);
-        Inst* local_res = out().select(out().cmp(Op::Ule, vdepth, ddepth), c, zero);
-        Block* local_end = b;
-        out().branch(nullptr, slow_join);
-        b = check_borrow;
-        Block* call_borrow = f.new_block();
-        Block* borrow_done = f.new_block();
-        out().branch(dst_has_stack, call_borrow, borrow_done);
-        b = call_borrow;
-        Inst* borrow_res = out().make(Op::Call, Ty::I64, {c, dest_lower});
-        borrow_res->callee = images.helper("__pz_transfer_stack");
-        out().branch(nullptr, borrow_done);
-        b = borrow_done;
-        Inst* bphi = out().make(Op::Phi, Ty::I64, {zero, borrow_res});
-        Block* borrow_end = b;
-        out().branch(nullptr, slow_join);
-        b = slow_join;
-        Inst* sphi = out().make(Op::Phi, Ty::I64, {local_res, bphi});
+        out().branch(is_glob, check_stack, done);
+        b = check_stack;
+        Inst* slo_addr = out().make(Op::GlobalAddr, Ty::I64);
+        slo_addr->imm = images.stack_lo_global;
+        Inst* ssz_addr = out().make(Op::GlobalAddr, Ty::I64);
+        ssz_addr->imm = images.stack_size_global;
+        Inst* on_stack = out().cmp(Op::Ult, bin(Op::Sub, c, read(slo_addr, 0)), read(ssz_addr, 0));
+        out().branch(on_stack, call_stack, done);
+        b = call_stack;
+        Inst* res = out().make(Op::Call, Ty::I64, {c, dest_lower});
+        res->callee = images.helper("__pz_transfer_stack");
         out().branch(nullptr, done);
         b = done;
-        (void)fast; (void)local_end; (void)borrow_end;
-        return out().make(Op::Phi, Ty::I64, {c, sphi});
+        return out().make(Op::Phi, Ty::I64, {c, c, res});
     }
 
     void store_barrier(Inst* val_cap) {
@@ -589,10 +577,10 @@ struct Pass {
                 words(zero, word(bytes), [&](Inst* pos) { write(bin(Op::Add, sa, pos), 8, zero); });
             }
             Inst* aux_ptr = out().offset(sa, 8);
-            write(i, hdr_aux, bin(Op::Or, aux_ptr, word(i64(flag_global | flag_glob_aux | flag_stack))));
+            write(i, hdr_aux, bin(Op::Or, aux_ptr, word(i64(flag_global | flag_glob_aux))));
             if (frame) write(frame, 16 + 8 * (num_ptr_slots + next_stack_aux++), sa);
         } else {
-            write(i, hdr_aux, word(i64(local_stack_flags)));
+            write(i, hdr_aux, word(i64(flag_global)));
         }
     }
 
@@ -1431,18 +1419,22 @@ struct Pass {
 };
 }
 
-static void pizlo_stack(Module& m, bool stress, bool optimize) {
+static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode = false) {
     // The lowerer's cached load locations point into blocks we split below.
     m.global_uses_ready = false;
     usize orig_globals = m.globals.size();
     Pizlo::Images images{
         m, false, orig_globals,
         Vec<u32>(orig_globals, 0), Vec<i64>(orig_globals, 0), Vec<u8>(orig_globals, 0), Vec<i64>(orig_globals, 0),
-        Vec<i32>(m.strings.size(), -1), {}, {}, -1, -1, -1, -1, stress
+        Vec<i32>(m.strings.size(), -1), {}, {}, -1, -1, -1, -1, -1, -1, stress
     };
-    for (usize i = 0; i < orig_globals; ++i)
+    for (usize i = 0; i < orig_globals; ++i) {
         if (m.globals[i].name == "__pz_marking_ptr") images.marking_global = i32(i);
-    if (images.marking_global < 0) fatal("--pizlo-stack: missing __pz_marking_ptr");
+        else if (m.globals[i].name == "__pz_stack_lo") images.stack_lo_global = i32(i);
+        else if (m.globals[i].name == "__pz_stack_size") images.stack_size_global = i32(i);
+    }
+    if (images.marking_global < 0 || images.stack_lo_global < 0 || images.stack_size_global < 0)
+        fatal("--pizlo-stack: missing runtime state globals");
     for (Function* f : m.funcs)
         if (f->is_runtime && !f->user_body && f->name.starts_with("__pz_")) images.helpers[f->name] = f;
 
@@ -1633,6 +1625,60 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
             verify(*f);
             verify_dominance(*f, "stack checks");
         }
+    }
+    if (object_mode) {
+        // Object builds run inside a host or Fil-C process whose CRT owns %fs.
+        // Single-threaded runtime __thread globals become ordinary data.
+        for (Global& g : m.globals) g.tls = false;
+        Function* user_main = m.main;
+        if (user_main) {
+            Function* entry = arena().make<Function>();
+            entry->name = "__pz_program_main";
+            entry->is_runtime = true;
+            entry->params = {Ty::I32, Ty::I64, Ty::I64};
+            entry->ret_ty = Ty::I32;
+            Block* b = entry->new_block();
+            IRBuilder ib(*entry, b);
+            Inst* a0 = entry->new_inst(Op::Arg, Ty::I32); a0->imm = 0; b->append(a0);
+            Inst* a1 = entry->new_inst(Op::Arg, Ty::I64); a1->imm = 1; b->append(a1);
+            Inst* a2 = entry->new_inst(Op::Arg, Ty::I64); a2->imm = 2; b->append(a2);
+            for (usize gid = 0; gid < orig_globals; ++gid) {
+                if (m.globals[gid].name == "environ" || m.globals[gid].name == "__ftl_envp") {
+                    Inst* ga = ib.make(Op::GlobalAddr, Ty::I64);
+                    ga->imm = i64(gid);
+                    if (images.glob_hdr_off[gid])
+                        ga = ib.make(Op::Add, Ty::I64, {ga, ib.constant(Ty::I64, i64(images.glob_hdr_off[gid]))});
+                    ib.store(Ty::I64, ga, a2);
+                }
+            }
+            Inst* call = ib.make(Op::Call, user_main->ret_ty);
+            call->callee = user_main;
+            if (user_main->params.size() >= 1) call->ops.push_back(a0);
+            if (user_main->params.size() >= 2) call->ops.push_back(a1);
+            if (user_main->params.size() >= 3) call->ops.push_back(a2);
+            ib.make(Op::Call, Ty::None)->callee = images.helper("__pz_flush_atexit");
+            Inst* ret_val = user_main->ret_ty == Ty::I32 ? call : ib.constant(Ty::I32, 0);
+            ib.make(Op::Ret, Ty::None, {ret_val});
+            compute_rpo(*entry);
+            compute_dominators(*entry);
+            verify(*entry);
+            m.funcs.push_back(entry);
+            m.main = entry;
+        }
+        auto is_gc_hook = [](const String& n) {
+            return n == "__pz_thread_get" || n == "__pz_gc_marking_ptr" ||
+                   n == "__pz_gc_collect" || n == "__pz_gc_alloc" ||
+                   n == "__pz_gc_ensure_aux" || n == "__pz_gc_free" ||
+                   n == "__pz_gc_realloc" || n == "__pz_gc_store_barrier" ||
+                   n == "__pz_gc_poll" || n == "__pz_gc_register_global" ||
+                   n == "__pz_gc_fork";
+        };
+        erase_if(m.funcs, [&](Function* f) {
+            if (!f->is_runtime || f->user_body || !is_gc_hook(f->name)) return false;
+            f->blocks.clear();
+            f->undefined = true;
+            return true;
+        });
     }
 }
 
