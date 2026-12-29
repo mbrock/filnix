@@ -45,6 +45,31 @@ Definition widths md := flat_map (fun x => match action x with
 Example accepts : widths wide = [(6%nat,true);(9%nat,true)].
 Proof. vm_compute. reflexivity. Qed.
 
+(** The private call fits five words in registers because the two
+    floating arguments use separate registers. The next call puts
+    its fifth integer on the stack. Only the public entry can take
+    that mixed packet under the current guard. *)
+Definition mixed_calls linkage := [
+  IFunc ir_fn{ "export" "outer"(Single %"s", Double %"d") -> (RClass L) {
+    @"entry": call %"r" : L = $"middle"(L #1, Single %"s", L #2, Double %"d", L #3) => ret %"r"
+  } };
+  IFunc ir_fn{ "local" "middle"(L %"a", Single %"s", L %"b", Double %"d", L %"c") -> (RClass L) {
+    @"entry": call %"r" : L = $"inner"(L %"a", Single %"s", L %"b", Double %"d", L %"c", L #4, L #5) => ret %"r"
+  } };
+  IFunc ir_fn{ linkage "inner"(L %"a", Single %"s", L %"b", Double %"d", L %"c", L %"e", L %"f") -> (RClass L) {
+    @"entry": => ret %"f"
+  } }].
+
+Example mixed_widths : validated (mixed_calls "export") /\
+  widths (mixed_calls "export") = [(5%nat,true);(7%nat,true)] /\
+  widths (mixed_calls "local") = [(5%nat,true);(7%nat,false)] /\ covered family (mixed_calls "export").
+Proof.
+  split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
+  split; [intros g [E|[E|[E|[]]]]; injection E as <-; reflexivity|].
+  split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[E|[E|[]]]]; injection E as <-; intros _ _ _ [<-|[]].
+  1,2: intros [<-|[]]; exact I. intros [].
+Qed.
+
 (** A large local array can push the callee's stack check beyond
     the reserve. The call must fail the guard even though the
     argument list is the same as the first one above. *)

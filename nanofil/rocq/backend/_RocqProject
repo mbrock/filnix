@@ -1266,6 +1266,8 @@ SelectImportLane.v
 SelectDirect.v
 SelectCallee.v
 SelectCallRoots.v
+SelectDirectPacket.v
+SelectDirectSend.v
 SelectInvoke.v
 SelectSignature.v
 SelectFastSource.v

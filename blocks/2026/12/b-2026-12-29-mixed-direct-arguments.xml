@@ -1,0 +1,9 @@
+<block id="b-2026-12-29-mixed-direct-arguments" kind="milestone" actor="T-01a2bcf6-1e64-7455-8a0d-cf263d4874d1" created="2026-12-29T11:33:15Z">
+  <title>Direct calls can pass floating arguments in registers and on the stack</title>
+  <about path="nanofil/rocq/backend/SelectDirectPacket.v"/>
+  <about path="nanofil/rocq/backend/SelectPacketExample.v" symbol="mixed_widths"/>
+  <tag name="formal"/>
+  <p>The example passes five arguments in three integer registers and two XMM registers. The selector now follows both sets of registers into a function in the same module. At a public entry it also follows arguments that spill onto the stack.</p>
+  <p>A private entry uses two extra integer registers for stack words. None of the 4,412 decoded private calls that reserved stack space in the 793-file survey passed floating arguments. We therefore kept the guard that accepts only integer words on that path. The example changes just the callee’s linkage to check that the guard rejects a mixed packet with a fifth integer.</p>
+  <p>Some callers pass a 64-bit integer where the callee expects 32 bits. Reading just the low 32 bits accounts for 60 of the 125 calls that the proof now covers. The other 65 pass floating arguments. Together these cases complete the proof of instruction selection for two more modules.</p>
+</block>

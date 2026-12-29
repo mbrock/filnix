@@ -27,7 +27,7 @@ From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
-From Backend Require SelectTransmit SelectMixed SelectMixedCaller.
+From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
 From Backend Require SelectAdapterReturn.
 From Backend Require SelectResult SelectImport SelectImportPacket SelectOutsideForm SelectStubGetter SelectImportRun SelectFree.
 From Backend Require Import Amd64Checks Text.
@@ -297,7 +297,7 @@ Definition argument_ok x a := match a with
   | Arg P v => pointer_source x v
   | _ => false end.
 
-Definition import_argument x a := match a with
+Definition mixed_argument x a := match a with
   | Arg W v => integer_source x W v
   | Arg Single v => word_input x Single v
   | Arg Double v => word_input x Double v
@@ -327,7 +327,8 @@ Definition fam_call md x := match action x with
     | Some (_,d,name,sig,args),Some b,[] =>
       let rc := context x in
       let target := if private_callee rc name then private_label (name_text name) else impl_symbol sig (name_text name) in
-      rc_framed rc && (depth rc mod 16 =? 0) && call_destination x d && forallb (argument_ok x) args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && call_destination x d && forallb (mixed_argument x) args &&
+        SelectDirectPacket.supports (private_callee rc name) (Abi.fast_args args) &&
         source_ok (SelectDirect.call_suffix b eb off) (SelectResult.result_binding rc d) name args &&
         scalar_target md (private_callee rc name) target name args (SelectResult.result_type rc d)
     | _,_,_ => false end
@@ -368,7 +369,7 @@ Definition thunk_family (builtin : bool) md x := match action x with
       (if builtin then match d,args with
        | General (SelectResult.Plain None),[Arg P src] => name_eqb name free_name && SelectFree.argument src
        | _,_ => false end else negb (is_free_name name)) &&
-      rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d && forallb (import_argument x) args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d && forallb (mixed_argument x) args &&
       source_ok (SelectDirect.call_suffix b eb off) result name args && SelectImportPacket.import_room args &&
       match Abi.call_signature result args,force_pieces (module_code_allocated md) with
       | Some actual,Some os => (sig =? actual) && SelectOutsideForm.thunk_spans os md name sig args
@@ -2308,23 +2309,23 @@ Proof.
   now split.
 Qed.
 
-Lemma packet_at_call x c s st cs b lead call rest m fuel u args (outside : bool) :
+Lemma packet_at_call x c s st cs b lead call rest m fuel u args (use_mixed : bool) :
   let l := at_inst (fn x) st [] cs (b_label b) (lead ++ call::rest) (b_jump b) m fuel in
   let next := at_inst (fn x) st [] cs (b_label b) (call::rest) (b_jump b) m fuel in
   let roots := fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
       SelectRuntime.home_lower w K m ro u lw cap in
   In x (items md) -> SelectRuntime.ready w md c -> active_frame w md os a c s l u ->
-  reached md ge c next -> forallb (if outside then import_argument x else argument_ok x) args = true ->
+  reached md ge c next -> forallb (if use_mixed then mixed_argument x else argument_ok x) args = true ->
   incl (Validate.value_temps (map Validate.arg_value args)) (Validate.inst_uses call) ->
   (forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRetained.active_demands w md c next u K ro) ->
-  exists xs zs, (if outside then SelectMixed.mixed else SelectPacket.packed)
+  exists xs zs, (if use_mixed then SelectMixed.mixed else SelectPacket.packed)
     (context x) s u (view (lo_place lo (fn x)) st) roots args xs zs.
 Proof.
   intros l next roots X Ready State AtCall Input Uses Keep. unfold l in State. unfold next in AtCall.
   set (rc := context x).
-  assert (Packet : forall more, incl more args -> forallb (if outside then import_argument x else argument_ok x) more = true ->
-    exists xs zs, (if outside then SelectMixed.mixed else SelectPacket.packed) rc s u (view (lo_place lo (fn x)) st) roots more xs zs).
-  { induction more as [|[k src] tail IH]; intros Sub Check; [destruct outside; do 2 eexists; constructor|].
+  assert (Packet : forall more, incl more args -> forallb (if use_mixed then mixed_argument x else argument_ok x) more = true ->
+    exists xs zs, (if use_mixed then SelectMixed.mixed else SelectPacket.packed) rc s u (view (lo_place lo (fn x)) st) roots more xs zs).
+  { induction more as [|[k src] tail IH]; intros Sub Check; [destruct use_mixed; do 2 eexists; constructor|].
     cbn [forallb] in Check. apply andb_true_iff in Check as [OkArg OkTail].
     destruct (IH ltac:(intros arg' InArg; apply Sub; now right) OkTail) as (ys & words & RestArgs).
     assert (Used : forall n, src = Tmp n -> In n (Validate.inst_uses call)).
@@ -2332,14 +2333,14 @@ Proof.
       apply in_flat_map. exists (Tmp n). split; [apply in_map_iff; exists (Arg k (Tmp n)); split; [reflexivity|apply Sub; now left]|now left]. }
     destruct (class_eqb k P) eqn:IsPtr.
     { apply Interval.class_eqb_true in IsPtr. subst k.
-      assert (Ptr : pointer_source x src = true) by (destruct outside; exact OkArg).
+      assert (Ptr : pointer_source x src = true) by (destruct use_mixed; exact OkArg).
       destruct (pair_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u src X Ptr
         (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall) Used)
         as (addr & lw & cap & Pair & Value & Wide & Root).
       assert (Live : roots lw cap) by (intros K ro Active; apply Root; now apply Keep).
-      destruct outside; do 2 eexists; [eapply SelectMixed.pointer|eapply SelectPacket.pointer]; eassumption. }
+      destruct use_mixed; do 2 eexists; [eapply SelectMixed.pointer|eapply SelectPacket.pointer]; eassumption. }
     assert (Width : exists half, class_half k = Some half /\ integer_source x k src = true).
-    { destruct outside,k; try discriminate. all: eexists; split; [reflexivity|].
+    { destruct use_mixed,k; try discriminate. all: eexists; split; [reflexivity|].
       all: try exact OkArg; apply orb_true_iff; now left. }
     destruct Width as (half & Width & Checked).
     assert (Read : exists z, input_word half rc s u (view (lo_place lo (fn x)) st) src z).
@@ -2353,7 +2354,7 @@ Proof.
           (fun n off _ InT Where => free_slot _ _ _ _ _ _ _ _ X State eq_refl InT (or_introl (eq_sym Where)))
           Used (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall)). }
     destruct Read as [z Word].
-    destruct outside.
+    destruct use_mixed.
     - do 2 eexists. eapply SelectMixed.scalar; [exact Width|exact Word|exact RestArgs].
     - assert (Kind : k = if half then W else L) by (destruct k; try discriminate; injection Width as <-; reflexivity).
       rewrite Kind. do 2 eexists. eapply SelectPacket.integer; [exact Word|exact RestArgs]. }
@@ -2484,7 +2485,8 @@ Proof.
   destruct (decode_scalar op) as [[[[[idx d] name] sig] args]|] eqn:Dec; [|discriminate].
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
-  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[Linked Depth] Dest] Input] Source] Callee].
+  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[Linked Depth] Dest] Input] Support] Source] Callee].
+  apply SelectDirectPacket.supports_ok in Support.
   pose proof (call_destination_spec _ _ Dest) as Home.
   set (rc := context x) in *.
   set (private := private_callee rc name) in *.
@@ -2516,16 +2518,12 @@ Proof.
   set (call := Call (SelectResult.result_binding rc d) (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  destruct (packet_at_call x c s st cs b lead call rest m fuel u args false X Ready State AtCall Input (incl_refl _)
+  destruct (packet_at_call x c s st cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
-  destruct (SelectPacket.packed_size _ _ _ _ _ _ _ _ Given) as [Count Length].
-  assert (Types : Forall (fun w => word_class w = W \/ word_class w = L) (Abi.fast_args args)).
-  { clear -Given. induction Given; [constructor|destruct half|]; unfold Abi.fast_args in *; cbn; repeat (apply Forall_cons; [cbn; auto|]); auto. }
-  assert (Kinds : Forall (fun w => float_class (word_class w) = false) (Abi.fast_args args)).
-  { eapply Forall_impl; [|exact Types]. intros w' [->| ->]; reflexivity. }
-  unfold invoke in Code. clear invoke. rewrite SelectTransmit.transmit_lines,<- app_assoc in Code by exact Types.
-  set (invoke := SelectTransmit.transmit rc private (Abi.fast_args args) target) in *.
+  destruct (SelectMixed.mixed_size _ _ _ _ _ _ _ _ Given) as [Count Length].
+  unfold invoke in Code. clear invoke. rewrite SelectDirectSend.send_lines,<- app_assoc in Code by exact Support.
+  set (invoke := SelectDirectSend.direct_send rc private (Abi.fast_args args) target) in *.
   set (pop := reservation (Abi.fast_args args)) in *.
   destruct (target_spec _ _ _ _ _ _ Callee) as (g & pl & ctx & Find & Simple & Empty & Lower & Alloc & Params & Ret & Label & PacketTest).
   destruct (body_target os md ge _ _ _ _ (proj1 Env) Built Unique Find Simple Lower Alloc)
@@ -2533,9 +2531,9 @@ Proof.
   set (body := Item j g pl ctx (if has_private_entry (entry_plan g pl) then PrivateEntry else SelectDriver.Entry)) in *.
   rewrite Label in Target.
   destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
-  destruct (scalar_resume os md x rc private target _ (General d) q (Abi.fast_args args) _
-    (setup_free rc private (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
-  fold (SelectTransmit.transmit rc private (Abi.fast_args args) target) invoke in Len.
+  destruct (scalar_resume os md x rc private target _ (General d) q (Abi.fast_args args) (SelectDirectSend.direct_setup rc private (Abi.fast_args args))
+    (ltac:(unfold SelectDirectSend.direct_setup; destruct (SelectDirectPacket.extra_moves private (Abi.fast_args args)); [apply setup_free|apply mixed_free])) Slot Target Code) as [Len Returns].
+  fold (SelectDirectSend.direct_send rc private (Abi.fast_args args) target) invoke in Len.
   rewrite EntryAt in Returns.
   rewrite Len in Returns. pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
   rewrite Rest in Real.
@@ -2557,19 +2555,19 @@ Proof.
     destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P & R & StateBody).
     pose proof (area _ _ _ _ _ _ _ _ State _ _ P R) as Area.
     rewrite (proj1 (proj2 (body_frame _ _ _ _ _ StateBody))). exact (exit_limit _ _ _ Area). }
-  destruct (reservation_size _ Kinds) as (Formula & _ & Nonneg & _). fold pop in Formula,Nonneg.
+  destruct (SelectMixedWire.wire_layout (Abi.fast_args args)) as (_ & _ & _ & Nonneg & Slots). fold pop in Nonneg,Slots.
   assert (TargetFacts : ((List.length zs <= 4)%nat \/ private = direct_mode md g) /\
     0 <= pop <= stack_slack - 16 /\ depth ctx + 8 <= stack u - pop - 8 /\
     exists image, direct_image g pl ctx = Some image /\ direct_check md g pl ctx image = true).
   { destruct (packet_target_spec _ _ _ _ _ _ PacketTest) as [[Short Shim]|(Mode & Bound & Direct)].
-    - assert (Zero : pop = 0) by (rewrite Formula; replace (List.length (Abi.fast_args args) - 4)%nat with 0%nat by lia; reflexivity).
+    - assert (Zero : pop = 0) by now apply SelectDirectPacket.short_packet.
       split; [left; lia|]. split; [unfold stack_slack; lia|]. split.
       + pose proof (proj2 (proj2 (SelectRuntime.ready_at _ _ _ Ready)) g (from_plan pl (rc_cx ctx))
           (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
         change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia.
       + assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
-        { rewrite (SelectPacket.packet_inputs _ _ _ _ _ _ _ _ _ Given ltac:(change (List.length zs <= 4)%nat; lia) Params).
-          intros i Bad. apply in_map_iff in Bad as (r & Bad & _). discriminate. }
+        { unfold inputs,typed_locations. rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params).
+          intros i Bad. specialize (Slots i Bad). lia. }
         destruct (register_direct rt md (mkFunctionCall target g xs m u) (bindings g xs) pl ctx im Fixed NoStack Lower Alloc Shim Image Saves TargetOrigin TargetSlots Inputs)
           as (p & r & image & P & R & I & Check & _). cbn [call_function] in P,R,I,Check.
         rewrite Lower in P. injection P as <-. rewrite Alloc in R. injection R as <-. now exists image.
@@ -2593,7 +2591,7 @@ Proof.
       eq_refl _ Pair (proj2 (proj2 (proj2 Check)))). }
   refine (invoke_segment w md os a ge Valid Honest Plain Reads Env hs c s u (start os x) (fn x) st (b_label b) lead rest
     (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs g first bs init (start os body) (rep os md rel)
-    Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth Objects Home Given Kinds Mode Room Found Ret Params Blocks Fixed
+    Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth Objects Home Given Support Mode Room Found Ret Params Blocks Fixed
     Reserve Load Target Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Len Here Inside _).
   - intros v next Reach Back' Roots' Incoming Args. split.
     + exists body. split; [exact Y|]. split; [reflexivity|]. split; [exact Listed|].
@@ -2606,7 +2604,7 @@ Proof.
         eapply SelectCall.suspend with (g:=g) (xs:=xs)
           (fr:=Semantics.mkFrame g (bindings g xs) (map (fun xs => (fst xs,None)) (local_objects g)) None
             (Enter (b_label first) None)); [|exact Found|exact (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed)|exact (Load v Args)].
-        exact (SelectPacket.packed_values _ _ _ _ _ _ _ _ ge Given).
+        exact (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given).
       * set (fr := Semantics.mkFrame g (bindings g xs) [] None (Enter (b_label first) None)).
         unfold next,entry_state. rewrite Empty. refine (arriving w md os a c (inner v) fr (init v) _ _ _ _ _ (Load v Args) _ Incoming _).
         -- change (call_frame g xs = Some fr). now rewrite (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed),Empty.

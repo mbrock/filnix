@@ -11,7 +11,8 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64Compiled Amd64File Amd64StaticUsesLines Amd64LoopGuard
   Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall SelectReturn SelectMoves
   SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectCallRoots SelectDirect SelectLiveness.
-From Backend Require Import SelectTransmit SelectImportLane.
+From Backend Require Import SelectTransmit SelectImportLane SelectDirectSend SelectDirectPacket.
+From Backend Require SelectMixed SelectMixedWire.
 From Backend Require Export SelectAdapterFrame.
 From Backend Require SelectSuspended SelectRuntime SelectRetained SelectLet LocatedCuts SelectResult SelectWire SelectTrace.
 Import ListNotations.
@@ -243,17 +244,17 @@ Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest
   let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
   let lf := mkLFrame f st [] None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
   let ws := Abi.fast_args args in let pop := reservation ws in
-  let resume := SelectCall.continuation private (pc + List.length (setup_lines rc private ws))%nat in
-  let lines := transmit rc private ws target in
+  let resume := SelectCall.continuation private (pc + List.length (direct_setup rc private ws))%nat in
+  let lines := direct_send rc private ws target in
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   local_objects f = [] -> call_home pm rc d ->
-  packed rc s u (view pm st)
+  SelectMixed.mixed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs ->
-  Forall (fun w => float_class (word_class w) = false) ws ->
+  supported private ws ->
   ((List.length zs <= 4)%nat \/ private = SelectWire.direct_mode md g) ->
   0 <= pop <= stack_slack - 16 ->
   find_fn ge name = Some (Semantics.Defined g) ->
@@ -307,7 +308,7 @@ Proof.
     - now exists (k,n).
     - now exists (P,n). }
   fold ws pop in Run.
-  specialize (Run Chain Plan Ctx Body Area Given Find Params Blocks Fixed Unique Load Slot Fits Low Bot Pos Access Label Bound
+  specialize (Run Chain Plan Ctx Body Area Given Types Find Params Blocks Fixed Unique Load Slot Fits Low Bot Pos Access Label Bound
     Mode Room ltac:(lia) ltac:(lia) Floor AccessAll ltac:(lia) Limit ltac:(rewrite (proj1 (proj2 Frame)); exact Bounds) ltac:(auto)).
   match type of Run with fragment _ _ _ _ _ ?post _ _ _ _ => assert (Outer : fragment (FileCall.result functions) a c ge lo post lines pc l u) end.
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
@@ -325,11 +326,11 @@ Proof.
   assert (Change : private_change outer u entry).
   { intros p Away. split; [apply Bytes; lia|now rewrite Map]. }
   assert (Same : forall p, stack s <= p -> bytes entry p = bytes u p) by (intros; apply Bytes; lia).
-  destruct (reservation_size _ Types) as (_ & Al & _ & Indices). fold pop in Al,Indices.
+  destruct (SelectMixedWire.wire_layout ws) as (_ & _ & Al & _ & Indices). fold pop in Al,Indices.
   assert (Align' : stack entry mod 16 = 8) by (rewrite SP,Zminus_mod,(Zminus_mod (stack u) pop),Aligned,Al; reflexivity).
   assert (Size : List.length xs = List.length (fn_params g)).
   { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params.
-    now rewrite (proj1 (packed_size _ _ _ _ _ _ _ _ Given)),Params. }
+    now rewrite (proj1 (SelectMixed.mixed_size _ _ _ _ _ _ _ _ Given)),Params. }
   assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->
     SelectRetained.incoming_roots w md K m ro entry (lc_frame (entry_state g (init entry) first callers m fuel))).
   { intros K ro Active Meta n Param. change (In (P,n) (fn_params g)) in Param.
@@ -352,9 +353,9 @@ Proof.
   pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
   assert (Packet : packet_bytes (mkFunctionCall target g xs m entry) = pop).
   { change (stack_bytes (stack_words g) = pop). unfold stack_words,typed_locations.
-    now rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params). }
+    now rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params). }
   assert (Slots : forall i, In (LocStack i) (inputs g) -> 0 <= i /\ 8*i + 8 <= pop).
-  { unfold inputs,typed_locations. rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params). exact Indices. }
+  { unfold inputs,typed_locations. rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params). exact Indices. }
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
   refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
