@@ -192,6 +192,14 @@ ranges and another of single characters. Each search has a known function
 number, so FTLC can reduce the switch to the matching comparator or a
 trap. The comparator still checks each read from the table.
 
+The checks can make a small comparator too large for FTLC to inline. The
+pass gives FTLC an inline hint for functions that read through an argument
+without making calls or writing memory. Once FTLC inlines the comparator,
+it can see which table the search uses. For a read-only table, FTLC can
+replace the loads of its base and size with constants. It still checks the
+offset of each probe against the actual table size, even if the caller
+passes a larger count to `bsearch`.
+
 Checked dispatch requires a fixed prototype. FTLC rejects conflicting C
 prototypes even when the declarations come from different source files
 and use the same machine registers. Checked mode does not support weak
@@ -207,9 +215,15 @@ reads as zero, so copying from such a buffer clears the destination slots.
 An integer store clears every word it touches, even if it writes the same
 bytes back.
 
-The first store spends part of the collection budget but cannot trigger a
-collection. The compiler has not published roots at a store. If the native
-allocator cannot supply the shadow, the store traps.
+The first store that needs a heap shadow spends part of the collection
+budget but cannot trigger a collection. The compiler has not published
+roots at a store. If the native allocator cannot supply the shadow, the
+store traps.
+
+Stack objects and globals smaller than a pointer need no shadow. A string
+literal needs none either. A read-only table needs a shadow only if its
+initializer contains pointers. Those pointers keep their capabilities
+when the program copies them into writable storage.
 
 The pass checks both ranges before FTLC expands a struct copy or `memcpy`.
 Only complete slots aligned relative to both allocations carry capabilities.

@@ -117,10 +117,10 @@ ftlc.overrideAttrs (
         checked ${./pointers.c}
         mode=--pizlo-stress checked ${./callbacks.c} null-call cast-call data-call signature offset-call \
           code-load indirect-code-load result-end sort-end sort-overflow search-overflow byte-write void-null \
-          changed-call search-signature
+          changed-call search-signature static-search-end
         checked ${./objects.c} returned-end returned-before global-end string-end readonly \
           escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
-          destination-end cast-store global-escape unaligned overlap argv-end argument-end inline-escape
+          destination-end cast-store global-escape unaligned overlap argv-end argument-end shadowless-copy inline-escape
         for flag in --pizlo-stack --pizlo-stress; do
           mode=$flag checked ${./heap.c} overrun interior-free double-free stack-free forged-free \
             stack-escape empty freed-alias reused-address

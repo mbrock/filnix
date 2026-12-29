@@ -107,6 +107,11 @@ int main(int argc, char **argv) {
         return 10;
     case 16:
         return bsearch(keys, keys, 3, sizeof *keys, (int (*)(const void *, const void *))wrong) != NULL;
+    case 17: {
+        // The first probe is one past the table, even after the comparator is inlined.
+        static const int sorted[] = {2, 7};
+        return bsearch(keys, sorted, 4, sizeof *sorted, by_number) != NULL;
+    }
     default: return 7;
     }
 }

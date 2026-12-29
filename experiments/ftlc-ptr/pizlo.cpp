@@ -77,7 +77,10 @@ struct Images {
         i32 id = ids[index] = i32(m.globals.size());
         bool code = !literal && m.globals[index].code_token;
         i64 bytes = literal ? m.strings[index].size() + 1 : code ? 0 : m.globals[index].size;
-        i64 bytes_needed = header + (slots ? (bytes + 7) & ~7LL : 0);
+        bool writes = !literal && writable(m.globals[index]);
+        // A read-only object can hold only the pointers in its initializer.
+        bool has_shadow = slots && !literal && ((writes && bytes >= 8) || !m.globals[index].relocs.empty());
+        i64 bytes_needed = header + (has_shadow ? (bytes + 7) & ~7LL : 0);
         if (bytes_needed > 0x7fffffff) fatal("--pizlo-stack: descriptor too large");
         Global d;
         d.name = ".pizlo." + std::to_string(id);
@@ -85,11 +88,14 @@ struct Images {
         d.size = u32(bytes_needed);
         d.data.resize(d.size, 0);
         std::memcpy(d.data.data() + size, &bytes, sizeof(bytes));
-        d.data[owner] = code ? 3 : !literal && writable(m.globals[index]) ? 2 : 0;
+        d.data[owner] = code ? 3 : writes ? 2 : 0;
+        // Inlining can expose the descriptor after we emit a generic check.
+        // Only a writable object's inline shadow can change this image.
+        d.readonly = !writes || !has_shadow;
         d.relocs.push_back({0, literal ? index : -1, literal ? -1 : index});
-        if (slots && bytes) d.relocs.push_back({shadow, -1, id, header});
+        if (has_shadow) d.relocs.push_back({shadow, -1, id, header});
         m.globals.push_back(std::move(d));
-        if (slots && !literal) {
+        if (has_shadow) {
             // Appending a descriptor can move the module's vector of globals.
             auto relocs = m.globals[index].relocs;
             for (const auto& r : relocs) {
@@ -208,7 +214,7 @@ struct Pass {
     }
 
     void allocation(Inst* i) {
-        i64 bytes = images.slots ? (i->imm + 7) & ~7LL : 0;
+        i64 bytes = images.slots && i->imm >= 8 ? (i->imm + 7) & ~7LL : 0;
         if (bytes + header > 0x7fffffff) fatal("--pizlo-stack: descriptor too large");
         Inst* d = cap[i] = local(header + bytes);
         write(d, base, i);
@@ -722,7 +728,10 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         verify_ptr(*f);
         promote_allocas(*f);
         compute_rpo(*f);
+        bool reads_arg = false, writes_or_calls = false;
         for (Inst* i : insts_of(*f)) {
+            if (i->op == Op::Load && i->ops[0]->op == Op::Arg) reads_arg = true;
+            if (i->op == Op::Store || i->op == Op::MemCopy || i->op == Op::Call) writes_or_calls = true;
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
@@ -731,6 +740,9 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
             }
             if (optimize && !i->callee->is_runtime) ++uses[i->callee];
         }
+        // Generic checks inflate a reader's cost before FTLC sees its caller's
+        // constant bounds. Let the native inliner use its loop hint budget.
+        if (optimize && !f->is_runtime && reads_arg && !writes_or_calls) f->declared_inline = true;
         verify_ptr(*f);
         images.slots |= any_inst(*f, [](const Inst* i) {
             return i->mem == Ty::Ptr || (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const);

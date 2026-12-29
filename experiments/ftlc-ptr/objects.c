@@ -4,6 +4,8 @@
 struct node { int *p; struct node *next; };
 static int table[] = {17, 41, 73};
 static struct node root = {table + 1, &root};
+static int other[] = {29, 53};
+static int *const last = other + 1;
 static const char *label = "abc";
 
 __attribute__((noinline)) static int *walk(struct node *n, int steps) {
@@ -46,6 +48,9 @@ int main(int argc, char **argv) {
         if (label[2] != 'c' || label[3]) return 2;
         *walk(&head, 2) = 23;
         if (table[1] != 23) return 3;
+        // The source has a constant shadow. The destination must take its new value.
+        memcpy(&root.p, &last, sizeof last);
+        if (walk(&root, 0)[-1] != 29 || *root.p != 53) return 7;
         struct node copy;
         copy = head;
         if (walk(&copy, 0)[1] != 13 || walk(&copy, 1)[1] != 9) return 4;
@@ -75,6 +80,12 @@ int main(int argc, char **argv) {
     case 17: memcpy(v, v + 1, 16); return 0;
     case 18: return argv[argc + 1] != 0;
     case 19: return argv[1][2];
+    case 20: {
+        unsigned char byte;
+        memcpy(&byte, &root.p, 1);
+        memcpy(&root.p, &byte, 1);
+        return *root.p;
+    }
     default: {
         int *p;
         save_local(&p);
