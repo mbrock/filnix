@@ -5,7 +5,7 @@
 From Stdlib Require Import String List Bool Arith ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Semantics.
 From Backend Require Import Asm Plan Layout Fuse Regs SelectLayout SelectWindows SelectAccessSource
-  EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall SelectResult
+  EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall SelectResult SelectReservation
   Amd64LoopGuard Amd64Survives Amd64AuditCompiler Amd64Compiled Located SelectDriver SelectInv SelectRoutes.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -58,7 +58,7 @@ Proof. destruct locs as [|i locs]; [reflexivity|]. destruct i; simpl; tauto || d
 
 (** When the callee returns, the caller tests the exception flag
     and copies any result from RDX. The IR waits at the next instruction. *)
-Lemma call_window os md x n eb b pre g post off op d invoke st locals cs :
+Lemma call_window os md x n eb b pre g post off op d invoke st locals cs pop :
   let pc := start os x in let resume := pc + length invoke in
   let rest := flat_map source post ++ residual b (pre ++ g :: post) in
   let lf := mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b)) in
@@ -67,10 +67,10 @@ Lemma call_window os md x n eb b pre g post off op d invoke st locals cs :
   nth_error (fn_blocks (fn x)) n = Some b -> nth_error (allocated_blocks (lowered x)) n = Some eb ->
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   chosen g = [op] -> real_head rest ->
-  emitted x = invoke ++ rfast_result (context x) Registers (result_slots d) ->
+  emitted x = invoke ++ release pop ++ rfast_result (context x) Registers (result_slots d) ->
   resumes os md x = [resume] -> placed_at (output_lines os) pc (emitted x) ->
   placed_at (output_lines os) pc invoke /\ (forall j, pc < j < resume -> cuts os md j = false) /\
-  resume_suffix md os resume /\ channel_window md os lf cs (context x) (result_slots d) resume /\
+  resume_suffix md os resume /\ channel_window md os lf cs (context x) (result_slots d) pop resume /\
   forall m fuel, site os md x (mkLConfig lf cs m fuel) resume.
 Proof.
   intros pc resume rest lf Built X Listed Act B E Aligned Prefix Pick Head Code Returns Here.
@@ -84,14 +84,14 @@ Proof.
     as (Cut & locs & tail & Tail & Empty & Site).
   rewrite <- app_assoc in Tail. change (rest = locs ++ tail) in Tail. rewrite Tail in Head.
   apply no_prefix in Head; [subst locs|exact Empty]. cbn [app] in Tail. subst tail.
-  set (result := rfast_result (context x) Registers (result_slots d)) in *.
+  set (result := release pop ++ rfast_result (context x) Registers (result_slots d)) in *.
   assert (End : S (length (before_block os (index x) (fn x) (lowered x) (context x) n)) +
     length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))) = resume + length result).
   { unfold resume,pc,start. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
     cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r.
     unfold emitted in Code. rewrite Act in Code. rewrite Code,length_app. lia. }
   rewrite End in Cut,Site. rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Before After].
-  assert (Positive : 0 < length result) by (destruct d; unfold result,rfast_result; cbn [result_slots channel pointer_channel app length]; lia).
+  assert (Positive : 0 < length result) by (destruct d; unfold result,rfast_result; rewrite length_app; cbn [result_slots channel pointer_channel app length]; lia).
   assert (Inside : forall j, pc < j < resume + length result -> j <> resume -> cuts os md j = false).
   { intros j Range Diff. destruct (cuts os md j) eqn:Test; [|reflexivity].
     apply existsb_exists in Test as (y & Y & Test). apply existsb_exists in Test as (k & At & Eq).

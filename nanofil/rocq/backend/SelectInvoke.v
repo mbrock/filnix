@@ -5,7 +5,7 @@
 From Stdlib Require Import List String Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance Steps.
 From Nanofil Require Interval Evidence.
-From Backend Require Import SelectCallee SelectWindows SelectHomes SelectInstall Amd64Survives SelectPacket.
+From Backend Require Import SelectCallee SelectWindows SelectHomes SelectInstall Amd64Survives SelectPacket SelectRelease SelectReservation.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditWorld Amd64AuditInterface
   Amd64AuditCompiler Amd64Compiled Amd64File Amd64StaticUsesLines Amd64LoopGuard
@@ -42,20 +42,21 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   result_home pm rc d ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) resume ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
-  caller_pc entry = address_of a resume -> wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc ->
+  caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
+  stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
   returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
 Proof.
   intros outer lf pd pm Back Machine Borrow Apart Ret State Suspended Linked NZ Member Plan Ctx
-    Result Suffix Window Site Address SP.
+    Result Suffix Window Site Address Room SP.
   exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
   - intros m' fuel'. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
     split; [intros; discriminate|]. split.
-    + destruct Window as [Here _]. destruct d; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
+    + destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
         apply nth_error_Some; congruence.
-    + rewrite Machine. split; [exact Address|]. split; [exact SP|]. exists pl.
+    + rewrite Machine. split; [exact Address|]. split; [exact Room|]. split; [exact SP|]. exists pl.
       split; [exact Plan|]. split; [exact Ctx|].
       assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
       { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
@@ -82,23 +83,24 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   SelectRuntime.metadata_kept w outer entry -> private_change outer u entry ->
   (forall p, stack s <= p -> bytes entry p = bytes u p) ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
-  limit s - 8 <= stack entry -> stack entry mod 16 = 8 ->
+  limit s - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
   fn_ret g = SelectResult.result_type rc d -> List.length xs = List.length (fn_params g) ->
-  (forall i, ~ In (LocStack i) (inputs g)) ->
-  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
-  packet g xs entry ->
+  borrowed c inner -> (forall i, In (LocStack i) (inputs g) -> 0 <= i) ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
+  packet_at g xs (SelectWire.direct_args md g) entry ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
   suspended md outer cs s u ls rc entry entry -> chain md outer ((lf,pd)::cs) entry entry (frame_link rc s::ls) ->
   rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   result_home pm rc d ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) resume ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
-  caller_pc entry = address_of a resume -> wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc ->
+  caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
+  stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
   incoming_frame w md os a c inner ((lf,pd)::cs) fuel.
 Proof.
-  intros outer lf pd inner pm l Ready Back Neg State Meta Change Same Apart Floor Align Ret Len NoStack Depth Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Result Resume Window Site Address SP.
+  intros outer lf pd inner pm l Ready Back Neg State Meta Change Same Apart Floor Align Ret Len Borrow Index Depth Args
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Result Resume Window Site Address Room SP.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
@@ -106,22 +108,19 @@ Proof.
     (links _ _ _ _ _ _ _ _ State) Member Suffix Plan Ctx Framed (body_frame _ _ _ _ _ Body)
     (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed)
     Saved Change Same Apart) as [Parents Links].
-  assert (Borrow : borrowed c inner) by (right; intros i At; now elim (NoStack i)).
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
   - exists resume. apply (resolve _ _ a). split; [|now symmetry].
-    destruct Window as [Here _]. destruct d; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
+    destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
       apply nth_error_Some; congruence.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
-        Apart Ret State Saved Framed NZ Member Plan Ctx Result Resume Window Site Address SP).
+        Apart Ret State Saved Framed NZ Member Plan Ctx Result Resume Window Site Address Room SP).
     + split.
       * change (limit entry - stack_slack + 8 <= stack entry). rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))),
-          <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). unfold stack_slack. lia.
+          <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Floor.
       * split; [exact Align|]. split.
-        { split; [intros i At; now elim (NoStack i)|]. intros p r Lower Alloc.
-          change (depth r + 8 <= stack entry). specialize (Depth _ _ Lower Alloc).
-          rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Floor. lia. }
-        split; [cbn [inner call_function call_arguments call_machine]; rewrite SelectWire.register_args by exact NoStack; exact Args|].
+        { exact (conj Index Depth). }
+        split; [exact Args|].
         split; [discriminate|exact Len].
 Qed.
 
@@ -168,7 +167,7 @@ Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest
   (forall entry, packet g xs entry ->
     loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) resume ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) 0 resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
@@ -249,9 +248,21 @@ Proof.
   apply Exit; [exact Reach|exact Back'|exact NextRoots| |exact Args].
   destruct NextRoots as (K & ro & arrays & Heap & _).
   pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
-  exact (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
-    (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(lia) Align' Ret Size NoStack Reserve Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Result Resume Window Site Address SP).
+  assert (Zero : packet_bytes (mkFunctionCall target g xs m entry) = 0).
+  { change (stack_bytes (stack_words g) = 0). unfold stack_words,typed_locations.
+    rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params).
+    change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given FitsBank). }
+  refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
+    (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(unfold stack_slack; lia) Align' Ret Size _ _ _ _
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Result Resume _ Site Address _ _).
+  - right. intros i At. now elim (NoStack i).
+  - intros i At. now elim (NoStack i).
+  - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.
+    rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Floor. lia.
+  - rewrite SelectWire.register_args by exact NoStack. exact Args.
+  - now rewrite Zero.
+  - rewrite Zero. unfold stack_slack. lia.
+  - rewrite Zero,Z.add_0_r. rewrite wrap_small in SP; [exact SP|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
 Qed.
 End Call.
 

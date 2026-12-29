@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Compiled Amd64AuditCompiler
   Amd64Labels Amd64AuditInterface Amd64AuditWorld Amd64NativeHeap Amd64Survives Located LocatedAllocation
   LocatedTyped SelectTerms Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver
-  SelectFlight SelectReturn SelectFragment SelectInv SelectFamilies.
+  SelectFlight SelectReturn SelectFragment SelectInv SelectFamilies SelectRelease.
 From Backend Require SelectRuntime SelectRetained SelectFramed SelectFramedExample
   SelectInstall SelectHomes SelectTyped LocatedReplay SelectResult SelectSuspended SelectForwardWindow
   SelectForwardTrace SelectPoll SelectWire.
@@ -224,33 +224,37 @@ Theorem resume_void c inner lf cs m fuel rc resume parent before rest links f st
     a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c false next resume v.
 Proof.
   intros s pd l next [Valid [Plain [Reads Env]]] Ready Outside Start Path Replay Ret
-    (Suffix & Window & Site & Point & Bound & Address & Stack & pl & Plan & Ctx & _)
+    (Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & _)
     Suspended Framed NZ Back Old Control Chain Apart
     ([_ [SP [BP [Regs Top]]]] & Map & Limit & Links & Same & Clear & K & ro & arrays & Heap & Waiting & Free).
   pose proof Old as [(p & q & P & Q & Body) _ _ _ _ _ _ _ _].
   cbn [lc_frame lf_fn] in P,Q. rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
-  destruct (pop_frame md (call_machine c) lf cs s v parent rest pl rc before s Suspended Same Plan Ctx Body BP Top Regs
-    ltac:(now rewrite SP,BP)) as (_ & Homes & Frame).
+  assert (Restored : forall h, body (function_placement (Abi.module_symbols md) (lf_fn lf)) rc parent
+    (refresh (lf_store lf) v) (released (packet_bytes inner) h v)).
+  { intro h. pose proof (released_body md (call_machine c) lf cs s v parent rest pl rc before (packet_bytes inner) h
+      Suspended Same Plan Ctx Body BP Top Regs SP (proj1 Room) Stack) as Fresh.
+    unfold released in *. destruct (packet_bytes inner >? 0); exact Fresh. }
   assert (Step : lstep ge lo l next).
   { eapply lstep_return with (s1:=refresh (lf_store lf) v) (c':=mkConfig (frame_of lo lf) (callers_of lo cs) m fuel);
       [apply step_next|reflexivity|apply refresh_loses|].
     - reflexivity.
     - split; [intros n k H [Bad|Bad]; [exact (False_rect _ Bad)|now elim Bad]|reflexivity]. }
   pose proof (SelectPoll.suspended_bytes _ _ _ _ _ _ _ Chain Same) as After.
-  assert (Pending : pending_result (fun t => exists base, active_frame w md os a c base next t) rc None v).
-  { split; [exact Clear|]. intro h. exists parent.
-    refine (restore_parent w md os a c s parent before lf cs m fuel rc pl rest v (tested h v) _ pd links
-      Ready After Links Limit Apart Suspended Plan Ctx Framed NZ Back Map _ _ Old _).
-    - intros; split; reflexivity.
-    - intros; reflexivity.
-    - exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. apply flags_body. constructor; assumption. }
-  split; [exact Step|]. refine (finish_register w md os a ge hs c next resume v rc None _ Control Window Pending).
+  assert (Pending : forall h0, pending_result (fun t => exists base, active_frame w md os a c base next t) rc None
+    (released (packet_bytes inner) h0 v)).
+  { intro h0. split; [now rewrite released_reg by discriminate|]. intro h. exists parent.
+    specialize (Restored h0). unfold released in *; destruct (packet_bytes inner >? 0).
+    all: refine (restore_parent w md os a c s parent before lf cs m fuel rc pl rest v _ _ pd links
+      Ready After Links Limit Apart Suspended Plan Ctx Framed NZ Back _ _ _ Old _);
+      [exact Map|intros; split; reflexivity|intros; reflexivity|exists pl,rc; split; [exact Plan|]; split; [exact Ctx|]; now apply flags_body]. }
+  split; [exact Step|]. refine (finish_register w md os a ge hs c next resume v rc None _ _ Control Room Window Pending).
   assert (Program : program_ok md ge) by (exact (conj Valid (conj Plain (conj Reads Env)))).
   constructor; try assumption.
   - destruct Path as (z & init & first & Neg & Begin & Reach). exists z,init,first. split; [exact Neg|].
     split; [exact Begin|eapply rt_trans; [exact Reach|now apply rt_step]].
   - exact (replay_one w md ge _ _ _ Program Ready Replay Step eq_refl).
-  - refine (resuming w md os a c next resume v rc None Suffix _ Point). exact (conj Control (conj Window Pending)).
+  - refine (resuming w md os a c next resume v rc None Suffix _ Point). split; [exact Control|].
+    exists (packet_bytes inner). exact (conj Room (conj Window Pending)).
   - pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
     assert (Head : top_link s s = frame_link rc parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
@@ -260,7 +264,8 @@ Proof.
     + intros n Class _ [].
     + intros; split; reflexivity.
     + intros; reflexivity.
-    + exists v. auto.
+    + exists (released (packet_bytes inner) (hs 0 0) v). split; [exact (body_frame _ _ _ _ _ (Restored _))|].
+      split; [apply released_bytes|apply released_reg; discriminate].
     + intros _ Active. apply SelectRetained.at_cut.
       * exact (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path).
       * apply (proj1 (in_body w md c next v K ro (fun n => Point n None))). exact Active.

@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout EmitInst Emit Regs Amd64Word Amd64Me
   Amd64AuditDecodeProof Amd64AllocatedHome Amd64StaticUsesLines Amd64EmitStack Amd64NativeHeap Amd64AuditWorld Amd64File.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Located LocatedAllocation Gimso SelectHeap SelectRep SelectStack SelectFile
-  SelectFragment SelectCopy SelectMoves SelectReturn SelectEntry SelectFlight SelectHomes SelectPacket.
+  SelectFragment SelectCopy SelectMoves SelectReturn SelectEntry SelectFlight SelectHomes SelectPacket SelectRelease.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -43,7 +43,7 @@ Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : 
 Let s := call_machine c.
 
 Lemma invoke {functions : FileCall.table} pc name dst u l next tail : label_pc code name = Some dst ->
-  (S pc < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
+  (S pc < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> lreachable ge lo l next ->
   post (Some (Named name)) next (push_address u (address_of a (S pc))) ->
   fragment (FileCall.result functions) a c ge lo post (ins0 "call" [sym name] :: tail) pc l u.
@@ -56,7 +56,7 @@ Proof.
   - exists (Direct dst). split; [unfold file_decode; now rewrite Local|].
     intros p n r Touch. rewrite file_attempted_direct in Touch.
     change (Some (wrap S64 (stack u - 8),8,Write) = Some (p,n,r)) in Touch.
-    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. unfold stack_slack. intuition lia.
+    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. intuition lia.
   - intro h. unfold file_step. rewrite Local. fold (stack u).
     apply Nat.ltb_lt in Next. rewrite Next, SP, Map. exists next. split; [exact Reach|].
     right. exists (Named name). split; [exact Label|]. unfold push_address in Done. now rewrite SP in Done.
@@ -109,17 +109,16 @@ Let s := call_machine c.
 
 Lemma fast_entry {functions : FileCall.table} pc rc d private name dst u l next :
   slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
-  frame rc s u -> 0 <= at_slot s d -> limit s - 16 <= at_slot s d -> 8 <= d ->
+  get_reg S64 RBP u = stack s - 8 -> contents s u d = tls s ->
+  0 <= at_slot s d -> limit s - 16 <= at_slot s d -> 8 <= d ->
   accessible S64 (at_slot s d) u = true -> label_pc code name = Some dst ->
   let resume := continuation private pc in
-  (resume < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
+  (resume < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> (forall h : havoc, lreachable ge lo l (next h)) ->
   (forall h, post (Some (Named name)) (next h) (push_address (prepare private h (tls s) u) (address_of a resume))) ->
   fragment (FileCall.result functions) a c ge lo post (direct_lines rc private [] name) pc l u.
 Proof.
-  intros Slot Fits (BP & _ & _ & _ & Words) Low Floor D Map Label resume Bound SP Room Push Reach Done.
-  assert (Thread : contents s u d = tls s).
-  { apply Words. right. right. left. exists d. auto. }
+  intros Slot Fits BP Thread Low Floor D Map Label resume Bound SP Room Push Reach Done.
   assert (Addr : effective_address (mkAddress RBP (-d)) u = at_slot s d).
   { unfold effective_address. cbn [address_base address_displacement].
     pose proof (get_reg_range S64 RBP u). rewrite BP, wrap_small; unfold at_slot in *; lia. }
@@ -354,12 +353,12 @@ Proof.
   pose proof (body_frame _ _ _ _ _ State) as Frame.
   eapply run_packet; [exact Area|exact (proj1 Frame)|exact Given|apply incl_refl|repeat split; auto|exact FitsBank|].
   rewrite <- V,<- Size. apply (fast_entry a c ge lo _ _ rc d private target dst v start next Slot Fits); try assumption.
-  - destruct Frame as (BP & SP & Thread & Regs & Words). rewrite <- Base in BP. rewrite <- Stack in SP.
-    split; [exact BP|]. split; [exact SP|]. split; [exact Thread|]. split; [|now rewrite B].
-    intros r CS Missing. rewrite G by (destruct r; cbn; intuition discriminate). now apply Regs.
+  - rewrite Base. exact (proj1 Frame).
+  - destruct Frame as (_ & _ & _ & _ & Words). unfold contents. rewrite B.
+    apply Words. right. right. left. exists d. auto.
   - unfold accessible. now rewrite M.
   - now rewrite Stack.
-  - now rewrite Stack.
+  - rewrite Stack. fold s. unfold stack_slack. lia.
   - unfold accessible. now rewrite Stack,M.
 Qed.
 
@@ -423,6 +422,39 @@ Proof.
     now rewrite SP,BP,OldSP,Base,OldBP.
   - unfold top_link in Top. rewrite TLS in Top. now rewrite <- Link.
   - intros r CS. rewrite Regs by exact CS. now apply Saved.
+Qed.
+
+(** The return instruction pops the address, but leaves the packet
+    on the stack. The following addition restores the caller's frame
+    without disturbing any of the words the callee saved. *)
+Lemma released_body md outer lf cs entry v parent rest pl rc before pop h :
+  let sy := Abi.module_symbols md in let f := lf_fn lf in let pm := function_placement sy f in
+  suspended md outer cs parent before rest rc entry entry ->
+  (forall p, stack entry + 8 <= p < stack outer + 8 -> bytes v p = bytes entry p) ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  body pm rc parent (lf_store lf) before ->
+  get_reg S64 RBP v = get_reg S64 RBP entry -> top_link entry v = top_link entry entry ->
+  (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) entry) ->
+  stack v = wrap S64 (stack entry + 8) -> 0 <= pop ->
+  stack entry + 8 + pop = get_reg S64 RBP entry - depth rc ->
+  body pm rc parent (refresh (lf_store lf) (released pop h v)) (released pop h v).
+Proof.
+  intros sy f pm Suspended Bytes Plan Ctx Body BP Top Regs SP Pos Floor.
+  assert (Range : 0 <= get_reg S64 RBP entry - depth rc < size_modulus S64).
+  { destruct Suspended as (_ & _ & _ & _ & _ & _ & _ & Base & _).
+    destruct (body_frame _ _ _ _ _ Body) as (OldBP & OldSP & _).
+    unfold at_slot in OldSP. rewrite Base,OldBP,<- OldSP.
+    exact (get_reg_range S64 RSP before). }
+  enough (chain md outer cs parent (released pop h v) rest /\
+    homes pm rc parent (refresh (lf_store lf) (released pop h v)) (released pop h v) /\
+    frame rc parent (released pop h v)) as (_ & Homes & Frame) by now constructor.
+  refine (pop_frame md outer lf cs entry (released pop h v) parent rest pl rc before entry
+    Suspended _ Plan Ctx Body _ _ _ _).
+  - intros. rewrite released_bytes. now apply Bytes.
+  - now rewrite released_reg by discriminate.
+  - unfold top_link. now rewrite released_bytes.
+  - intros r Saved. rewrite released_reg by (destruct r; discriminate). now apply Regs.
+  - rewrite released_reg,BP by discriminate. exact (released_floor _ _ _ _ _ Pos SP Floor Range).
 Qed.
 
 Definition tested h v := set_flags h (binary_flags BTest S8 0 1) v.
@@ -611,7 +643,7 @@ Theorem return_register {functions : FileCall.table} md outer {rt code} (a : add
   (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) ->
   fn_ret f = RClass k -> input_word half rc s u (view (lo_place lo f) st) src x ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
-  wrap S64 (stack s + 8) = get_reg S64 RBP s - depth caller ->
+  0 <= packet_bytes c -> stack s + 8 + packet_bytes c = get_reg S64 RBP s - depth caller ->
   Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some caller ->
   invalidate_locals locals m = Some m' -> nm_find d (rc_reg caller) = Some r -> pm_home pm d = HReg r ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
@@ -621,24 +653,29 @@ Theorem return_register {functions : FileCall.table} md outer {rt code} (a : add
       lstep ge lo (mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) next) /\
     mapped v = mapped u /\ private_change (call_machine outer) u v /\
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
-    pending_register (active md parent next) caller d v)
+    forall h, pending_register (active md parent next) caller d (released (packet_bytes c) h v))
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc
     first u.
 Proof.
-  intros sy lo s pm half k pd Skip Chain Frame Area Suspended State Apart Ret Input Bound Address Stack Plan Ctx Free Dest Home
+  intros sy lo s pm half k pd Skip Chain Frame Area Suspended State Apart Ret Input Bound Address Pos Stack Plan Ctx Free Dest Home
     Member Unique Saved.
   eapply return_scalar with (half:=half); [exact Skip|exact Frame|exact Area|exact Input|exact Bound|exact Address|].
   intros v (Bytes & Map & Clear & Value & SP & BP & Top & Regs).
   fold s in Bytes.
-  destruct (pop_frame md (call_machine outer) lf cs s v parent rest pl caller before s
+  pose proof (released_body md (call_machine outer) lf cs s v parent rest pl caller before (packet_bytes c) (fun _ => false)
     Suspended ltac:(intros p Range; rewrite Bytes by lia; exact (suspended_stack _ _ _ _ _ _ _ _ Chain p Range))
-    Plan Ctx State BP Top Regs ltac:(now rewrite SP,BP)) as (Parents & Homes & Frame').
-  assert (Body : body pm caller parent (refresh (lf_store lf) v) v) by (constructor; assumption).
-  destruct (bind_register md ge v parent pl caller f st locals b src lf cs m m' fuel d r
-    Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved) as (st' & Step & Pending).
+    Plan Ctx State BP Top Regs SP Pos Stack) as Body.
+  destruct (bind_register md ge _ parent pl caller f st locals b src lf cs m m' fuel d r
+    Plan Ctx Body Ret ltac:(rewrite released_reg by discriminate; exact Value) Free
+    ltac:(rewrite released_reg by discriminate; exact Clear) Dest Home Member Unique Saved) as (st' & Step & Pending).
   eexists. split; [exact Step|]. split; [reflexivity|]. split; [exists st'; auto|].
-  split; [exact Map|]. split; [|exact (conj Bytes Pending)]. intros p Away. split; [|now rewrite Map].
-  destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS). apply Bytes. rewrite TLS. lia.
+  split; [exact Map|]. split.
+  - intros p Away. split; [|now rewrite Map]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
+    apply Bytes. rewrite TLS. lia.
+  - split; [exact Bytes|]. intro h. destruct Pending as (Zero & reg & Place & Write).
+    split; [now rewrite released_reg by discriminate|]. exists reg. split; [exact Place|]. intro h'.
+    destruct (Write h') as (p & q & A & B & [Homes Frame']). exists p,q. split; [exact A|]. split; [exact B|].
+    unfold released in *. destruct (packet_bytes c >? 0); constructor; assumption.
 Qed.
 
 (** A void return refreshes the caller's volatile registers. The
@@ -653,22 +690,19 @@ Lemma return_empty {functions : FileCall.table} md outer {rt code} (a : addresse
   suspended md (call_machine outer) cs parent before rest caller s s -> body pm caller parent (lf_store lf) before ->
   (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) -> fn_ret f = RVoid ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
-  wrap S64 (stack s + 8) = get_reg S64 RBP s - depth caller ->
+  0 <= packet_bytes c -> stack s + 8 + packet_bytes c = get_reg S64 RBP s - depth caller ->
   Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some caller ->
   fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = Some (Resume resume) /\
     (exists st', next = mkLConfig (with_store lf st') cs m fuel /\ lstep ge lo l next) /\
     mapped v = mapped u /\ private_change (call_machine outer) u v /\
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
-    pending_result (active md parent next) caller None v)
+    forall h, pending_result (active md parent next) caller None (released (packet_bytes c) h v))
     (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers))) pc first u.
 Proof.
-  intros sy lo s pm pd l Skip Chain Frame Area Suspended State Apart Ret Bound Address Stack Plan Ctx.
+  intros sy lo s pm pd l Skip Chain Frame Area Suspended State Apart Ret Bound Address Pos Stack Plan Ctx.
   eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
   intros v Map Bytes Clear D C SP BP Top Regs.
   fold s in Bytes.
-  destruct (pop_frame md (call_machine outer) lf cs s v parent rest pl caller before s
-    Suspended ltac:(intros p Range; rewrite Bytes by lia; exact (suspended_stack _ _ _ _ _ _ _ _ Chain p Range))
-    Plan Ctx State BP Top Regs ltac:(now rewrite SP,BP)) as (Parents & Homes & Frame').
   set (st' := refresh (lf_store lf) v).
   assert (Step : lstep ge lo l (mkLConfig (with_store lf st') cs m fuel)).
   { eapply lstep_return with (s1:=st') (c':=mkConfig (frame_of lo lf) (callers_of lo cs) m fuel);
@@ -679,8 +713,12 @@ Proof.
   split; [exists st'; auto|]. split; [exact Map|]. split.
   - intros p Away. split; [|now rewrite Map]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
     apply Bytes. rewrite TLS. lia.
-  - split; [exact Bytes|]. split; [exact Clear|]. intro h. exists pl,caller. split; [exact Plan|]. split; [exact Ctx|].
-    apply flags_body. constructor; assumption.
+  - split; [exact Bytes|]. intro h. split; [now rewrite released_reg by discriminate|]. intro h'.
+    exists pl,caller. split; [exact Plan|]. split; [exact Ctx|]. apply flags_body.
+    pose proof (released_body md (call_machine outer) lf cs s v parent rest pl caller before (packet_bytes c) h
+      Suspended ltac:(intros p Range; rewrite Bytes by lia; exact (suspended_stack _ _ _ _ _ _ _ _ Chain p Range))
+      Plan Ctx State BP Top Regs SP Pos Stack) as Body.
+    unfold released in *. destruct (packet_bytes c >? 0); exact Body.
 Qed.
 
 (** ## Running a fragment inside the file
