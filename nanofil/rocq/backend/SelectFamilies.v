@@ -603,12 +603,21 @@ Qed.
 (** A variadic function saves registers and sets up its stack just
     like an ordinary function. We can use the same proof once we
     know where the caller left each argument. *)
-Lemma setup_run c inner i f pl rc act b bs st cs fuel v0 g start_regs actual world regs ls srcs checked :
+Section EntryRoute.
+Context (route : routing a).
+Let current_entry := inv_by w md os a ge route.
+Let entry_steps := run_by route (OutsideStep:=OutsideStep) FileCall.owned
+  (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md) (rep os md current_entry).
+Hypothesis LocalEntry : forall x, In x (items md) -> action x = Entry \/ action x = PrivateEntry ->
+  stays_on route (emitted x).
+Hypothesis LocalLabel : forall name v, stays route (label name) v.
+
+Lemma setup_run_by c inner i f pl rc act b bs st cs fuel v0 g start_regs actual world regs ls srcs checked :
   let s := call_machine inner in let xs := call_arguments inner in
   let l := entry_state f st b cs (call_memory inner) fuel in
   SelectRuntime.honest w rt -> In (Item i f pl rc act) (items md) -> listing os i f pl rc ->
   act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) ->
-  rel c l (start os (Item i f pl rc act)) v0 ->
+  current_entry c l (start os (Item i f pl rc act)) v0 ->
   fn_blocks f = b::bs -> b_phis b = [] -> (no_local_objects f || SelectLocalInit.locals_ok f pl rc) = true ->
   pl_return pl = Plan.Registers -> 0 <= depth rc -> fits_signed S32 (depth rc) = true -> 0 <= stack_words g ->
   free_homes rc (allocated_placement f pl rc) = true ->
@@ -636,7 +645,7 @@ Lemma setup_run c inner i f pl rc act b bs st cs fuel v0 g start_regs actual wor
   backing (limit (initial world) - stack_slack) world ->
   (limit (initial world) < Amd64AuditWorld.sp world - 8 - depth rc ->
     placed_call (SelectRuntime.function_lower w) (CallBounds (depth rc + 8 + 16) regs) world) ->
-  run c false l (start os (Item i f pl rc act)) v0.
+  entry_steps c false l (start os (Item i f pl rc act)) v0.
 Proof.
   intros s xs l Honest X List BodyEntry [Ready Outside Origin Path Replay Map Phase Roots Program StateLocals]
     Blocks Phis Locals Ret Pos Fits Words Free F Setup Run Saves ActualOrigin SlotTest Checked Store Load Args
@@ -705,9 +714,9 @@ Proof.
     untouched (call_machine inner) v /\ origin_set rt f rc (call_machine inner) v /\ active md (call_machine inner) l v /\
     (installed_bits mode (lo_place lo f) (call_machine inner) st v /\ agrees rt rc inner actual v) /\ frame_space (SelectRuntime.function_lower w) bound world).
   pose proof (enter ge lo f st b bs cs fuel (call_memory inner) locs rest Negative Blocks Phis Insts Empty) as EntrySteps.
-  refine (placed_segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs c ge lo (cuts os md) (rep os md rel)
+  refine (segment_local (OutsideStep:=OutsideStep) (result:=SelectFileExit.file_result OutsideStep w ge) route c ge lo (cuts os md) (rep os md current_entry)
     (fun dst last v => dst = None /\ last = next /\ exists prev, post prev v) (S (List.length (head os i f pl rc))) l _ lines
-    (start os x) l v0 (rt_refl _ _ _) Here _ _ _).
+    (start os x) l v0 _ (rt_refl _ _ _) Here _ _ _).
   - intros dst last v j Reach [-> [-> (prev & _ & M & Safe & Installed & Active & [Bits Agrees] & Space)]] Dst.
     change (j = S (List.length (head os i f pl rc))) in Dst. subst j.
     destruct (SelectLocal.setup_chain _ _ _ _ _ _ _ _ Ready Chain Callers Links
@@ -828,6 +837,9 @@ Proof.
       rewrite R in Context. injection Context as <-. split; [exact Layout|].
       change (cs = []) in Outer. rewrite Outer in Cont. change (call_machine inner = call_machine c) in Cont.
       rewrite <- Cont. intros id n Decl. eapply SelectAuxEntry.fresh_name; eassumption || exact (proj1 Program).
+  - intros z InZ v. apply in_app_iff in InZ as [InZ|[<-|[]]].
+    + apply (LocalEntry x X); [unfold x; cbn [action]; rewrite BodyEntry; destruct (has_private_entry _); auto|now rewrite Code].
+    + apply LocalLabel.
   - unfold lines. rewrite length_app. cbn [List.length]. lia.
   - intros j Range. destruct (Nat.eq_dec j (List.length (head os i f pl rc))) as [->|Ne].
     + eapply prologue_label; [exact Built|exact PublicItem|exact Blocks|rewrite <- BodyEntry; exact NoCall].
@@ -838,7 +850,7 @@ Proof.
     + destruct Local as [->|[Borrow [resume Target]]]; [exact Steps|].
       eapply (SelectCall.nested_fragment (SelectFileExit.local_result OutsideStep w ge)); eassumption.
 Qed.
-Theorem entry_run : SelectRuntime.honest w rt -> run_family w md os a ge hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_entry.
+Theorem entry_run_by : SelectRuntime.honest w rt -> run_family_by w md os a ge route (result:=SelectFileExit.file_result OutsideStep w ge) fam_entry.
 Proof.
   intros Honest [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
   assert (Kind : act = Entry \/ act = PrivateEntry) by (destruct act; try discriminate; auto).
@@ -902,8 +914,8 @@ Proof.
        destruct (Outer Private) as [(-> & -> & ->)|[Nested Only]].
        2: { rewrite Only in Next,Here. specialize (Here 0%nat _ eq_refl). rewrite Nat.add_0_r in Here.
             cbn [List.length] in Next. rewrite Nat.add_1_r in Next.
-            eapply SelectFile.skip_label; [exact Here|]. rewrite Next,(cut_member os md y _ Y (or_introl eq_refl)).
-            apply leaf. split.
+            eapply routed_skip; [exact Here|]. rewrite Next,(cut_member os md y _ Y (or_introl eq_refl)).
+            apply local_leaf. split.
             - exists y. split; [exact Y|]. split; [reflexivity|]. split; [exact List|]. split; [reflexivity|now exists b,bs].
             - constructor; try assumption. apply arriving; try assumption; [now rewrite F,First|].
               exists y. split; [exact Y|]. split; [reflexivity|]. destruct cs; [contradiction|].
@@ -916,10 +928,10 @@ Proof.
        pose proof (shim_correct (result:=SelectFileExit.file_result OutsideStep w ge) rt c a ge lo l _ Original rs (start os x) (call_machine c)
          ltac:(rewrite Machine; exact (admitted_inputs _ _ _ Stack))
          ltac:(repeat split; reflexivity) S0) as Steps.
-       pose proof (placed_segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs c ge lo (cuts os md) (rep os md rel)
+       pose proof (segment_local (OutsideStep:=OutsideStep) (result:=SelectFileExit.file_result OutsideStep w ge) route c ge lo (cuts os md) (rep os md current_entry)
          (fun dst next v => dst = None /\ next = l /\ before_setup rt c rs v) (start os y) l) as Bridge.
        assert (Exit : forall dst last v j, lreachable ge lo l last -> dst = None /\ last = l /\ before_setup rt c rs v ->
-         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ rep os md rel c last j v).
+         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ rep os md current_entry c last j v).
        { intros dst last v j _ [-> [-> Setup]] Dst. change (j = start os y) in Dst. subst j. split.
          { apply existsb_exists. exists y. split; [assumption|]. cbn [existsb]. now rewrite Nat.eqb_refl. }
          split.
@@ -929,7 +941,7 @@ Proof.
            * apply arriving; try assumption; [now rewrite F,(call_start _ _ _ _ _ FileReady F Blocks Var)|].
              exists y. split; [exact Y|]. split; [reflexivity|]. now exists rs.
            * destruct Setup as [(Bytes & M & _ & BP & _) _]. eapply register_roots; try eassumption. intros; now left. }
-       specialize (Bridge Exit _ _ _ _ (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
+       specialize (Bridge Exit (shim f pl rc) _ _ _ ltac:(rewrite <- Code; apply (LocalEntry x X); now left) (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
        pose proof (entry_nonempty x (or_introl eq_refl)) as NE. rewrite Code in NE.
        destruct (shim f pl rc); [inversion NE|exact Bridge]. }
   set (start_regs := match cs with [] => rs | _::_ => Original end).
@@ -962,12 +974,56 @@ Proof.
       exists actual. split; [exact I|]. split; [apply CheckAt|]. split; [apply CheckAt|]. split; [apply CheckAt|]. split; [apply CheckAt|exact Store]. }
   destruct ImageAt as (actual & Run & Saves & ActualOrigin & SlotTest & Checked & Store).
   rewrite F in Load.
-  refine (setup_run c inner i f pl rc act b bs st cs fuel v0 f start_regs actual world regs ls sources checked
+  refine (setup_run_by c inner i f pl rc act b bs st cs fuel v0 f start_regs actual world regs ls sources checked
     Honest X List BodyEntry Inv Blocks Phis Locals Ret Pos Fits Words Free F Setup Run Saves ActualOrigin SlotTest Checked
     Store Load _ Negative Local Chain Callers Links Cont Align Machine Stack Extent Room Top Thread Mapping Place).
   unfold sources,checked. destruct cs; [now repeat split|].
   rewrite Var,(SelectRetained.fixed_body_params _ Var). split; [reflexivity|]. split; [reflexivity|].
   split; [exact Args|]. intros K ro. apply (proj1 (SelectGenericStack.setup_roots rt inner v0 w md K _ ro _ Setup)).
+Qed.
+End EntryRoute.
+
+Lemma setup_run c inner i f pl rc act b bs st cs fuel v0 g start_regs actual world regs ls srcs checked :
+  let s := call_machine inner in let xs := call_arguments inner in
+  let l := entry_state f st b cs (call_memory inner) fuel in
+  SelectRuntime.honest w rt -> In (Item i f pl rc act) (items md) -> listing os i f pl rc ->
+  act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) ->
+  rel c l (start os (Item i f pl rc act)) v0 ->
+  fn_blocks f = b::bs -> b_phis b = [] -> (no_local_objects f || SelectLocalInit.locals_ok f pl rc) = true ->
+  pl_return pl = Plan.Registers -> 0 <= depth rc -> fits_signed S32 (depth rc) = true -> 0 <= stack_words g ->
+  free_homes rc (allocated_placement f pl rc) = true ->
+  call_function inner = g -> before_setup rt inner start_regs v0 ->
+  compute rc g (symbolic_labels (Amd64EmitListing.allocated_tail f pl rc)) (start_image start_regs) (transfers f pl rc) = Some actual ->
+  saved_image rc actual = true -> origin_image f rc actual = true ->
+  SelectMapEntry.check_entry_slots rc pl actual srcs = true ->
+  parameters actual (allocated_placement f pl rc) srcs (root_registers checked) = true ->
+  st = seed rt inner actual (allocated_placement f pl rc) srcs (bindings g xs) ->
+  loaded (lo_place lo f) (bindings g xs) st ->
+  (match cs with
+   | [] => inner = c /\ g = f /\ srcs = args_of f /\ checked = bounds (from_plan pl (rc_cx rc))
+   | _::_ => fn_params g = Abi.body_params f /\
+       (if variadic_func f then SelectRetained.body_sources f else direct_args md f) = srcs /\
+       SelectCall.packet_at g xs srcs s /\
+       forall K ro, SelectRetained.incoming_roots w md K (call_memory inner) ro v0 (lc_frame l) ->
+         SelectRetained.incoming_roots w md K (call_memory inner) ro s (lc_frame l)
+   end) ->
+  fuel < 0 -> (inner = c \/ SelectStack.borrowed c inner /\ exists pc, line_at a (caller_pc s) = Some pc) ->
+  chain md (call_machine c) cs s s ls -> Forall2 (SelectSuspended.caller md rt s) cs ls ->
+  callers_linked w (call_machine c) s s -> returns_to w md os a c s f cs -> stack s mod 16 = 8 ->
+  s = initial world -> entry_inputs (call_function inner) (initial world) ->
+  depth rc + 8 <= Amd64AuditWorld.sp world -> limit (initial world) - stack_slack + 8 <= Amd64AuditWorld.sp world ->
+  Amd64AuditWorld.sp world + 8 <= size_modulus S64 -> Amd64AuditWorld.thread world + 24 <= size_modulus S64 ->
+  backing (limit (initial world) - stack_slack) world ->
+  (limit (initial world) < Amd64AuditWorld.sp world - 8 - depth rc ->
+    placed_call (SelectRuntime.function_lower w) (CallBounds (depth rc + 8 + 16) regs) world) ->
+  run c false l (start os (Item i f pl rc act)) v0.
+Proof.
+  exact (setup_run_by (FileRun a hs) (fun _ _ _ => file_stays a hs _) (fun _ _ => eq_refl)
+    c inner i f pl rc act b bs st cs fuel v0 g start_regs actual world regs ls srcs checked).
+Qed.
+Theorem entry_run : SelectRuntime.honest w rt -> run_family w md os a ge hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_entry.
+Proof.
+  exact (entry_run_by (FileRun a hs) (fun _ _ _ => file_stays a hs _) (fun _ _ => eq_refl)).
 Qed.
 Theorem body_run : SelectRuntime.honest w rt -> run_family w md os a ge hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_body.
 Proof.
