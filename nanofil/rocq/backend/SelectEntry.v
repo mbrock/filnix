@@ -303,7 +303,7 @@ Definition origin_set rt f rc s v := rc_framed rc = true ->
     Some (read_at S64 (bytes v) (frame_link rc s + 8)).
 
 Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge index f pl rc b bs
-    st cs fuel pc tail bound pre w :
+    st cs fuel pc tail bound pre w (installed : machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let l := entry_state f st b cs (call_memory c) fuel in
   s = initial w -> stack_inputs (call_function c) w ->
@@ -318,12 +318,12 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
   rentry_lines rc (entry_plan f pl) = Amd64EmitSetup.setup_lines rc ++ tail ->
   (forall u, placed_call bound w -> opened rc pre u ->
     installs rt rc c (fun v => origin_set rt f rc s v /\ frame rc s v /\ homes (lo_place lo f) rc s st v /\
-      entry_bits (lo_place lo f) s st v) tail u) ->
+      installed v) tail u) ->
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
   position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
   fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\
-    origin_set rt f rc s v /\ active md s l v /\ entry_bits (lo_place lo f) s st v /\ frame_space bound w)
+    origin_set rt f rc s v /\ active md s l v /\ installed v /\ frame_space bound w)
     (rentry_lines rc (entry_plan f pl)) pc l pre.
 Proof.
   intros sy lo s l Machine Inputs Range PushRoom Top Thread Back Place

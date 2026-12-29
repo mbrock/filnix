@@ -121,7 +121,7 @@ Qed.
     register. In either case only the call creates a resume point. *)
 Lemma scalar_resume os md x rc private target dst d off args xs s u e v :
   let invoke := direct_lines rc private (Abi.fast_args args) target in
-  let resume := SelectCall.continuation private (start os x + length args) in
+  let resume := SelectCall.continuation private (start os x + length (Abi.fast_args args)) in
   sent rc s u e args xs v -> slot (rc_cx rc) KThread = Some off ->
   (match d with Some n => exists r, nm_find n (rc_reg rc) = Some r | None => True end) ->
   label_pc (output_lines os) target = Some dst ->
@@ -131,14 +131,32 @@ Proof.
   intros invoke resume Sent Slot Dest Label Entry Code.
   assert (Call : plan_call os md (ins0 "call" [sym target]) = true).
   { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) target). now rewrite Label. }
-  destruct Sent as [|half src val Input].
+  destruct Sent as [|half src val Input|src val lw cap Input Value].
   { assert (Lines : invoke = ins "mov" "q" [Layout.mem (-off)%Z "rbp";reg "rdi"] ::
       (if private then [ins0 "call" [sym target]] else [ins "xor" "l" [reg "esi";reg "esi"];ins0 "call" [sym target]])).
     { destruct private; unfold invoke,direct_lines,rprivate_call,rfast_call; cbn [Abi.fast_args flat_map typed_locations map bank_locations];
         unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
-    unfold resumes,resume. cbn [length]. rewrite Nat.add_0_r,Code,Lines. unfold rfast_result,channel.
+    unfold resumes,resume. cbn [Abi.fast_args flat_map length]. rewrite Nat.add_0_r,Code,Lines. unfold rfast_result,channel.
     destruct d; [destruct Dest as [r Dest]; cbn [rreg_slot_stores_acc rstore_key]; rewrite Dest|];
       destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity. }
+  2: { assert (Loads : exists a b, rload rc src L "d" = [a] /\ rlower_load rc src "rcx" = [b] /\
+         plan_call os md a = false /\ plan_call os md b = false).
+       { destruct src as [n|z|]; [| |contradiction].
+         - destruct Input as [Where (q & Lower & _)]. unfold rlower_load,lower_load,slot_load,with_slot. rewrite Lower.
+           cbn [rload class_half]. destruct (nm_find n (rc_reg rc)); [do 2 eexists; repeat split; reflexivity|].
+           destruct Where as (k & At & _). unfold with_slot. rewrite At. do 2 eexists; repeat split; reflexivity.
+         - cbn [rload class_half]. unfold load_const_reg. repeat match goal with |- context [if ?b then _ else _] => destruct b end;
+             do 2 eexists; repeat split; reflexivity. }
+       destruct Loads as (a & b & Addr & Low & NoA & NoB).
+       assert (Lines : invoke = a :: b :: ins "mov" "q" [Layout.mem (-off)%Z "rbp";reg "rdi"] ::
+         (if private then [ins0 "call" [sym target]] else [ins "xor" "l" [reg "esi";reg "esi"];ins0 "call" [sym target]])).
+       { unfold invoke. rewrite (pointer_lines rc private src target a b Addr Low).
+         destruct private; unfold direct_lines,rprivate_call,rfast_call; cbn [typed_locations map bank_locations];
+           unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
+       unfold resumes,resume. replace (start os x + length (Abi.fast_args [Arg P src])) with (S (S (start os x))) by (cbn; lia).
+       rewrite Code,Lines. unfold rfast_result,channel.
+       destruct d; [destruct Dest as [r Dest]; cbn [rreg_slot_stores_acc rstore_key]; rewrite Dest|];
+         destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite NoA,NoB,Call; reflexivity. }
   set (k := if half then W else L) in *.
   assert (Load : exists line, rload rc src k "d" = [line] /\ plan_call os md line = false).
   { unfold rload,k. replace (class_half (if half then W else L)) with (Some half) by (destruct half; reflexivity).
@@ -155,7 +173,8 @@ Proof.
   { unfold invoke. replace (Abi.fast_args [Arg k src]) with [Wf k (SrcVal k src)] by (unfold k; destruct half; reflexivity).
     destruct private; unfold direct_lines,rfast_call,rprivate_call; rewrite Loc;
       cbn [rtyped_register_args_acc rword_reg_load]; rewrite Move; unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
-  unfold resumes,resume. cbn [length]. rewrite Nat.add_1_r,Code,Lines. unfold rfast_result,channel.
+  unfold resumes,resume. replace (length (Abi.fast_args [Arg k src])) with 1 by (unfold k; destruct half; reflexivity).
+  rewrite Nat.add_1_r,Code,Lines. unfold rfast_result,channel.
   destruct d; [destruct Dest as [r Dest]; cbn [rreg_slot_stores_acc rstore_key]; rewrite Dest|];
     destruct private; split; try (cbn [length SelectCall.continuation]; lia);
     cbn [numbered app]; rewrite No,Call; reflexivity.

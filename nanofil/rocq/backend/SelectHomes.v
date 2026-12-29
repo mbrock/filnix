@@ -77,8 +77,9 @@ Proof.
   destruct (claimed _ _ _ _ _ E) as (InT & Occ & _). rewrite (Free _ _ InT Occ). discriminate.
 Qed.
 
-(** A parameter claims its primary home and, for a pointer, a second
-    home for its [[lower]]. A ghost needs the IR value alone. *)
+(** The prologue copies each argument into its assigned register or
+    stack slot. It stores a pointer's [[lower]] separately. The machine
+    need not copy a value that only the IR uses. *)
 Definition delivered im h loc := match h with
   | HGhost _ _ => true
   | _ => match from_location loc with
@@ -105,16 +106,27 @@ Definition check_parameter im pm src roots n k :=
 
 Definition parameters im pm src roots := forallb (fun nk => check_parameter im pm src roots (fst nk) (snd nk)) (pm_temps pm).
 
+Definition rooted (R : cap -> Z -> Prop) cell bits := match cell with
+  | CCap c => R c bits | _ => encodes cell bits end.
+
+Definition installed_bits R pm s (st : store) v := forall n d, In (n,P) (pm_temps pm) ->
+  pm_lower pm n = HSlot d -> rooted R (st (HSlot d)) (contents s v d).
+
 Section Binding.
 Context (rt : Amd64Flow.linkage) (c : function_call) (im : image) (pm : placement) (src : list (name * argument))
   (e : env) (w : world) (bounds : call_bounds).
 Let st := seed rt c im pm src e.
 Hypothesis Init : initial w = call_machine c.
-Hypothesis Pair : paired w src e.
+Context (root : location -> cap -> Prop).
+Hypothesis Pair : paired w root src e.
 Hypothesis Test : parameters im pm src (root_registers bounds) = true.
+Section Encoding.
+Context (R : cap -> Z -> Prop).
+Definition delivers := forall loc cap s, from_location loc = Some s -> lower_ok (root_registers bounds) loc = true ->
+  root loc cap -> R cap (value_of rt c s).
 
 Definition encoded h := match h with HGhost _ _ => True | _ =>
-  entry_encoding (st h) (value_of rt c (physical im h)) end.
+  rooted R (st h) (value_of rt c (physical im h)) end.
 
 Lemma delivered_value h loc x : delivered im h loc = true -> incoming w loc = Some x ->
   st h = CWord (WInt x) -> encoded h.
@@ -137,17 +149,17 @@ Proof.
     apply same_source_eq in Sent; unfold encoded; rewrite Cell, <- Sent,low_source; reflexivity.
 Qed.
 
-Lemma delivered_root h loc cap : placed_call bounds w -> delivered im h loc = true -> lower_ok (root_registers bounds) loc = true ->
-  incoming_cap w loc cap -> st h = CCap cap -> encoded h.
+Lemma delivered_root h loc cap : delivers -> delivered im h loc = true -> lower_ok (root_registers bounds) loc = true ->
+  root loc cap -> st h = CCap cap -> encoded h.
 Proof.
   intros Well Sent Root Inp Cell. destruct h; [| |exact I]; cbn [delivered] in Sent;
     destruct (from_location loc) as [s|] eqn:S; try discriminate;
     apply same_source_eq in Sent; unfold encoded; rewrite Cell,Sent;
-    exact (lower_value rt c w bounds loc s cap Init Well S Root Inp).
+    exact (Well loc cap s S Root Inp).
 Qed.
 
 Lemma parameter_correct n k x : In (n,k) (pm_temps pm) -> lookup n e = Some x ->
-  read_temp pm st n k = Some x /\ (placed_call bounds w -> forall h, occupies pm n k h -> encoded h).
+  read_temp pm st n k = Some x /\ (delivers -> forall h, occupies pm n k h -> encoded h).
 Proof.
   intros Member Read. pose proof Test as T. unfold parameters in T.
   apply forallb_forall with (x:=(n,k)) in T; [|assumption]. unfold check_parameter in T. cbn [fst snd] in T.
@@ -165,13 +177,7 @@ Proof.
     intros Well h [->|[_ ->]]; [eapply delivered_value|eapply delivered_root]; eassumption.
 Qed.
 
-(** The IR binds the arguments at the call, before the machine
-    checks the stack limit. Only the proof about physical homes
-    needs to know that the frame fits. *)
-Theorem seed_loaded : loaded pm e st.
-Proof. intros n k x Member Read. exact (proj1 (parameter_correct n k x Member Read)). Qed.
-
-Hypothesis Well : placed_call bounds w.
+Hypothesis Well : delivers.
 
 Lemma encoded_home h : encoded h.
 Proof.
@@ -187,7 +193,7 @@ Theorem seed_homes rc u : agrees rt rc c im u ->
     match h with HGhost _ _ => True | HReg _ => k = P \/ k = W \/ k = L
     | HSlot d => (k = P \/ k = W \/ k = L \/ k = Single \/ k = Double) /\
       8 <= d <= depth rc /\ d mod 8 = 0 end) ->
-  homes pm rc (call_machine c) st u /\ entry_bits pm (call_machine c) st u.
+  homes pm rc (call_machine c) st u /\ installed_bits R pm (call_machine c) st u.
 Proof.
   intros A Valid. split.
   2: { intros n d Member Slot.
@@ -195,13 +201,22 @@ Proof.
        rewrite (slot_at _ _ _ _ _ A d ltac:(lia) Al). exact (encoded_home (HSlot d)). }
   intros n k h Member Occ. specialize (Valid _ _ _ Member Occ). pose proof (encoded_home h) as Enc.
   destruct h as [r|d|]; [| |exact I]; split; [tauto| |tauto|].
-  - rewrite (regs_at _ _ _ _ _ A (home_register r) ltac:(destruct r; reflexivity)). apply entry_word. exact Enc.
+  - rewrite (regs_at _ _ _ _ _ A (home_register r) ltac:(destruct r; reflexivity)).
+    cbn [encoded physical] in Enc. destruct (st (HReg r)); easy.
   - destruct Valid as [_ [D Align]]. split; [exact D|]. split; [exact Align|].
-    rewrite (slot_at _ _ _ _ _ A d ltac:(lia) Align). apply entry_word. exact Enc.
+    rewrite (slot_at _ _ _ _ _ A d ltac:(lia) Align).
+    cbn [encoded physical] in Enc. destruct (st (HSlot d)); easy.
 Qed.
+End Encoding.
+
+(** The IR binds the arguments at the call, before the machine
+    checks the stack limit. Only the proof about physical homes
+    needs to know that the frame fits. *)
+Theorem seed_loaded : loaded pm e st.
+Proof. intros n k x Member Read. exact (proj1 (parameter_correct (fun _ _ => True) n k x Member Read)). Qed.
 End Binding.
 
-(** ## Keeping spills clear of saved words
+(** ## Spills must leave saved words intact
 
     The current frame can grow beyond the thread slot. A spill must
     miss the words used by the epilogue and the frame link that the
@@ -344,9 +359,10 @@ Proof.
     split; [lia|]. exists d. split; [exact Slot|exact (proj1 (saved_slot_spec _ _ _ _ T))].
 Qed.
 
-Theorem install_image rt rc c f pl im w u rs pre : call_function c = f -> initial w = call_machine c ->
-  0 <= depth rc -> placed_call (bounds (from_plan pl (rc_cx rc))) w ->
-  arguments w (fn_params f) (call_arguments c) (inputs f) ->
+Theorem install_image rt rc c f pl im w u rs pre roots root R : call_function c = f -> initial w = call_machine c ->
+  0 <= depth rc -> placed_call (CallBounds (depth rc + 8 + 16) roots) w ->
+  paired w root (args_of f) (bindings f (call_arguments c)) ->
+  delivers rt c (bounds (from_plan pl (rc_cx rc))) root R ->
   (forall i, In (LocStack i) (inputs f) -> let p := stack (call_machine c) + 8 + 8*i in
     0 <= i /\ p+8 <= size_modulus S64 /\ forall x, p <= x < p+8 -> ~ reserved (call_machine c) x) ->
   (forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
@@ -358,10 +374,10 @@ Theorem install_image rt rc c f pl im w u rs pre : call_function c = f -> initia
   let st := seed rt c im (allocated_placement f pl rc) (args_of f) (bindings f (call_arguments c)) in
   installs rt rc c (fun v => origin_set rt f rc (call_machine c) v /\ frame rc (call_machine c) v /\
     homes (allocated_placement f pl rc) rc (call_machine c) st v /\
-    entry_bits (allocated_placement f pl rc) (call_machine c) st v) (transfers f pl rc) u.
+    installed_bits R (allocated_placement f pl rc) (call_machine c) st v) (transfers f pl rc) u.
 Proof.
-  intros Fn Init Pos Well Args Stack Names Free Run Saved OriginTest (p & Symbol & Bound) Params Shim Before Open st.
-  pose proof (image_range rc c w (incoming_registers pl) Init Well) as Range.
+  intros Fn Init Pos Well Args Sent Stack Names Free Run Saved OriginTest (p & Symbol & Bound) Params Shim Before Open st.
+  pose proof (image_range rc c w roots Init Well) as Range.
   rewrite <- Fn in Stack. refine (compute_correct rt rc c Pos Range Stack _ _ (start_image rs) im u _ Names _ _ _).
   - rewrite Fn. unfold final_image in Run. now rewrite Shim in Run.
   - eapply opened_agrees; eassumption.
@@ -376,7 +392,7 @@ Proof.
         (stack (call_machine c) - 8 - (cx_base (rc_cx rc) - 8)) by lia. now rewrite Eq.
     + destruct Range as (Low & High & _ & Sep). exact (proj2 (saved_correct rt rc c im Saved Low High Sep) v A).
     + apply (seed_homes rt c im _ _ _ _ (bounds (from_plan pl (rc_cx rc))) Init
-        (sources_correct _ _ _ _ [] [] Args (fun _ => I)) Params Well rc v A).
+        root Args Params R Sent rc v A).
       intros n k h Member Occ. pose proof (free_at _ _ _ _ _ Free Member Occ) as T.
       destruct h; [| |exact I]; cbn [free_home] in T; [destruct k; discriminate || auto|].
       apply andb_true_iff in T as [Kind Spare]. split; [destruct k; discriminate || auto 6|].

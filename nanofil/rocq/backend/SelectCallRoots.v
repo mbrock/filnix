@@ -23,16 +23,18 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel res name args g 
   body (function_placement sy f) rc s st u -> chain md outer cs s u ls ->
   (exists rt, Forall2 (SelectSuspended.caller md rt u) cs ls) ->
   suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
-  mapped entry = mapped u -> private_change outer u entry -> (forall n, ~ In (P,n) (fn_params g)) ->
+  mapped entry = mapped u -> private_change outer u entry ->
+  (forall K ro, active_demands w md c l u K ro -> metadata_kept w u entry ->
+    incoming_roots w md K m ro entry (lc_frame (entry_state g init first callers m fuel))) ->
   resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
   intros outer sy call l lf callers V Plain Reads Env Ready Path (K & ro & arrays & Heap & Active & Older & Free)
-    Skip Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & _) Child Map Change Scalar.
+    Skip Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & _) Child Map Change Incoming.
   assert (Meta : metadata_kept w u entry).
   { intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
     unfold reserved in Away. unfold outer in *. lia. }
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as New.
-  exists K,ro,arrays. split; [destruct New; constructor; assumption|]. split; [exact Scalar|]. split.
+  exists K,ro,arrays. split; [destruct New; constructor; assumption|]. split; [exact (Incoming K ro Active Meta)|]. split.
   2: { exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free). }
   exists (frame_link rc s::ls). split.
   2: { pose proof (chain_links _ _ _ _ _ _ Child) as Prefix. unfold top_link in *.

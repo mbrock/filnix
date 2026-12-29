@@ -282,8 +282,7 @@ Definition incoming_frame c inner cs fuel :=
     callers_linked w (call_machine c) s s /\ returns_to c s f cs /\
     (limit s - 8 <= stack s)%Z /\ (stack s mod 16 = 8)%Z /\
     (forall i, ~ In (LocStack i) (inputs f)) /\
-    (forall pl, Abi.lower_function (Abi.module_symbols md) f = Some pl -> Amd64AuditInterface.incoming_registers pl = []) /\
-    (forall world, Amd64AuditWorld.initial world = s -> arguments world (fn_params f) (call_arguments inner) (inputs f)) /\
+    packet f (call_arguments inner) s /\
     cs <> [] /\ List.length (call_arguments inner) = List.length (fn_params f)).
 
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
@@ -295,7 +294,8 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
       match action x with
       | Entry => u = call_machine inner /\ (has_private_entry (Amd64Survives.entry_plan (fn x) (lowered x)) = true -> inner = c /\ cs = [] /\ fuel = (-1)%Z)
       | PrivateEntry => exists rs, SelectInstall.shim_regs (fn x) SelectInstall.Original
-          (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt inner rs u
+          (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt inner rs u /\
+          (cs <> [] -> u = call_machine inner)
       | _ => False end) ->
     phase c (mkLConfig (placed fr st) cs (call_memory inner) fuel) pc u
 | running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> item_start outputs md pc -> phase c l pc u
@@ -622,10 +622,11 @@ Qed.
 (** The caller tests the exception flag and copies any integer result
     from RDX. Neither operation changes the caller's stack slots. *)
 Lemma register_roots c l u v : SelectRuntime.ready w md c -> SelectRetained.resident w md c l u ->
+  (forall b, lf_at (lc_frame l) = Enter b None -> lc_callers l = []) ->
   bytes v = bytes u -> mapped v = mapped u -> get_reg S64 RBP v = get_reg S64 RBP u ->
   SelectRetained.resident w md c l v.
 Proof.
-  intros Ready Roots Bytes Map BP. eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|intros x _; now rewrite Bytes,Map|].
+  intros Ready Roots Outside Bytes Map BP. eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|intros x _; now rewrite Bytes,Map|].
   intros K ro Meta Current Parents.
   assert (Move : forall fr bp skip, SelectRetained.demands w md K (lc_mem l) ro u fr bp skip ->
     SelectRetained.demands w md K (lc_mem l) ro v fr bp skip).
@@ -639,6 +640,7 @@ Proof.
   unfold SelectRetained.active_demands,SelectRetained.caller_demands,SelectRetained.suspended_demands in *.
   rewrite BP. unfold top_link,SelectRuntime.word_at in *. rewrite Bytes.
   destruct (lf_at _) as [|b [p|]|]; split; try assumption; try now apply Move.
+  all: try solve [rewrite (Outside b eq_refl) in Current |- *; exact Current].
   all: destruct Parents as (ls & All & Tail); exists ls; split; [now apply Wait|].
   all: try exact (Links _ _ _ Tail); intros; apply Links; eauto.
 Qed.
@@ -658,7 +660,8 @@ Proof.
   split; [exact Cut|]. split; [destruct l as [[] cs m fuel]; apply Site|]. constructor; try assumption.
   - unfold backed. rewrite (proj1 (proj2 Effect)). exact Map.
   - apply running; auto.
-  - destruct Effect as (Bytes & Same & BP). eapply register_roots; eassumption.
+  - destruct Effect as (Bytes & Same & BP). eapply register_roots; try eassumption.
+    intros b E. now elim (proj2 (proj2 (proj2 Frame)) b None).
 Qed.
 
 Definition run_family (fam : plan_item -> bool) := forall x c l pc u,

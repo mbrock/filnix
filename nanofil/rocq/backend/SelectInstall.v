@@ -449,20 +449,20 @@ Fixpoint sources (ps : list (class * name)) ls (acc : list (name * argument)) :=
   | (k,n)::rest, loc::tail => sources rest tail (put n (Integer k loc) acc)
   | _,_ => acc end.
 
-Definition describes w arg x := match arg,x with
+Definition describes w (root : location -> cap -> Prop) arg x := match arg,x with
   | Integer L loc, WInt v => incoming w loc = Some v
   | Integer W loc, WInt v => option_map (wrap S32) (incoming w loc) = Some v
-  | Pointer addr lower, WPtr p => incoming w addr = Some (ptr_addr p) /\ incoming_cap w lower (ptr_cap p)
+  | Pointer addr lower, WPtr p => incoming w addr = Some (ptr_addr p) /\ root lower (ptr_cap p)
   | _,_ => False end.
 
-Definition paired w src e := forall n, match lookup n src,lookup n e with
-  | None,None => True | Some arg,Some x => describes w arg x | _,_ => False end.
+Definition paired w root src e := forall n, match lookup n src,lookup n e with
+  | None,None => True | Some arg,Some x => describes w root arg x | _,_ => False end.
 
-Lemma paired_put w src e n arg x : paired w src e -> describes w arg x -> paired w (put n arg src) (put n x e).
+Lemma paired_put w root src e n arg x : paired w root src e -> describes w root arg x -> paired w root (put n arg src) (put n x e).
 Proof. intros Old New m. rewrite !lookup_put_name. destruct (name_eqb m n); [exact New|exact (Old m)]. Qed.
 
-Lemma sources_correct w ps xs ls src e : arguments w ps xs ls -> paired w src e ->
-  paired w (sources ps ls src) (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine ps xs) e).
+Lemma sources_correct w ps xs ls src e : arguments w ps xs ls -> paired w (incoming_cap w) src e ->
+  paired w (incoming_cap w) (sources ps ls src) (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine ps xs) e).
 Proof.
   revert xs ls src e. induction ps as [|[k n] ps IH]; intros [|x xs] ls src e H Old;
     try contradiction; try solve [destruct k; contradiction]; [now destruct ls|].
