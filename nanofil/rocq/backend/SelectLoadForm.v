@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawLoad Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectHalf.
-From Backend Require SelectLet SelectLoadLine SelectSpill SelectMemoryALU SelectOffset.
+From Backend Require SelectLet SelectLoadLine SelectSpill SelectOffset.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -21,27 +21,23 @@ Definition has_kind x n r al := existsb (fun k => (ck_size k =? n) && Bool.eqb (
   (ck_align k =? al)) (access_check_kinds (pl_blocks (lowered x))).
 Definition no_local := uninterrupted (fun _ => false).
 
-(** An indexed address adds a full word to the pointer. A constant
-    displacement must fit the signed field of the instruction. *)
+(** An indexed address adds a full word to the pointer. The processor
+    can load a constant into a scratch register if it does not fit
+    the displacement field. *)
 Definition access_offset_ok x (delta : option (bool * value)) := match delta with
-  | None => true
-  | Some (_,Const n) => match integer_immediate false n with Some _ => true | None => false end
+  | None | Some (_,Const _) => true
   | Some (_,Tmp name) => temp x name L && kept x name && SelectLet.has_location (context x) name
   | Some (_,Global _) => false end.
 
-(** When the processor cannot form an address in one instruction,
-    the emitter loads the base into RAX and adds the displacement.
-    We check the same two lines as for an ordinary integer addition. *)
+(** A folded [[flight]] computes the same address as a separate
+    addition or subtraction. Both leave the result in RAX when the
+    check consumes it immediately. *)
 Definition base_ok rc p (delta : option (bool * value)) := SelectLet.has_location rc p && match delta with
   | None => true
-  | Some (true,y) => match SelectSpill.locate rc (Tmp p),SelectSpill.locate rc y with
-    | Some src,Some arg => SelectOffset.offset_ok rc SelectOffset.Decrease (FAddress (Tmp p)) (FValue y) None src arg
+  | Some (sub,y) => match SelectSpill.locate rc (Tmp p),SelectSpill.locate rc y with
+    | Some src,Some arg => SelectOffset.offset_ok rc (if sub then SelectOffset.Decrease else SelectOffset.Increase)
+        (FAddress (Tmp p)) (FValue y) None src arg
     | _,_ => false end
-  | Some (false,y) => match SelectSpill.locate rc y with
-    | None => false
-    | Some arg => match nm_find p (rc_reg rc),arg with
-      | Some _,(SelectSpill.FromReg _ | SelectSpill.Literal _) => true
-      | _,_ => SelectMemoryALU.check_rhs rc false SelectMemoryALU.Plus (Tmp p) y None arg end end
   end.
 
 Definition load_ok x p ptr delta n r al d k t :=

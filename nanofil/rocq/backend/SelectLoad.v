@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoadSegment SelectLet SelectCompare SelectFootprint SelectInv.
-From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath SelectPair SelectMemoryALU.
+From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath SelectPair SelectOffset.
 From Backend Require Import SelectSpill SelectAccessStep.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -68,9 +68,7 @@ Definition index_at rc c u delta amount := match delta with
   | None => amount = 0
   | Some (sub,y) => exists arg num, amount = displacement_of sub num /\
       locate rc y = Some arg /\ (forall m, allowed rc c m u S64 arg) /\
-      read_input S64 arg u = wrap S64 num /\
-      (forall r, arg = FromReg r -> offset_at rc u (Some y) num) /\
-      (forall n, arg = Literal n -> offset_at rc u (Some y) num)
+      read_input S64 arg u = wrap S64 num
   end.
 
 (** The emitter uses an effective address instruction when both
@@ -81,24 +79,15 @@ Lemma indexed_address {rt code} (a : addresses rt code) c lo l rc p y amount u s
   locate rc (Tmp p) = Some src -> allowed rc c (lc_mem l) u S64 src ->
   address_run a c lo l u rc p (Some y) (raw_address (read_input S64 src u) amount).
 Proof.
-  destruct y as [sub y]. intros Base (arg & num & -> & Loc & Perm & Value & Reg & Imm) Source Allow.
+  destruct y as [sub y]. intros Base (arg & num & -> & Loc & Perm & Value) Source Allow.
+  unfold base_ok in Base. rewrite Source,Loc in Base. apply andb_true_iff in Base as [_ Test].
+  pose proof (SelectOffset.offset_trace a c lo l rc (if sub then SelectOffset.Decrease else SelectOffset.Increase)
+    (FAddress (Tmp p)) (FValue y) None src arg u Source Loc Allow (Perm _) Test) as Run.
   destruct sub.
-  { unfold base_ok in Base. rewrite Source,Loc in Base. apply andb_true_iff in Base as [_ Test].
-    pose proof (SelectOffset.offset_trace a c lo l rc SelectOffset.Decrease (FAddress (Tmp p)) (FValue y)
-      None src arg u Source Loc Allow (Perm _) Test) as Run.
-    change (address_run a c lo l u rc p (Some (true,y)) (wrap S64 (read_input S64 src u - read_input S64 arg u))) in Run.
-    rewrite Value,wrap_sub_r in Run. exact Run. }
-  rename num into amount.
-  unfold base_ok in Base. rewrite Loc in Base. apply andb_true_iff in Base as [_ Test].
-  assert (Fallback : SelectMemoryALU.check_rhs rc false SelectMemoryALU.Plus (Tmp p) y None arg = true ->
-    address_run a c lo l u rc p (Some (false,y)) (raw_address (read_input S64 src u) amount)).
-  { intro Check. pose proof (SelectMemoryALU.spill_trace a c lo l rc false SelectMemoryALU.Plus
-      (Tmp p) y None src arg u Source Loc ltac:(discriminate) Allow (Perm _) Check) as Run.
-    change (address_run a c lo l u rc p (Some (false,y)) (wrap S64 (read_input S64 src u + read_input S64 arg u))) in Run.
-    rewrite Value,wrap_add_r in Run. exact Run. }
-  unfold locate in Source. destruct (nm_find p _) as [r|] eqn:R; [|exact (Fallback Test)].
-  injection Source as <-. destruct arg as [q|off|n]; [|exact (Fallback Test)|];
-    apply address_trace; eapply (address_move a c lo l rc u p r (Some y)); [exact R|now apply (Reg q)|exact R|now apply (Imm n)].
+  - change (address_run a c lo l u rc p (Some (true,y)) (wrap S64 (read_input S64 src u - read_input S64 arg u))) in Run.
+    rewrite Value,wrap_sub_r in Run. exact Run.
+  - change (address_run a c lo l u rc p (Some (false,y)) (wrap S64 (read_input S64 src u + read_input S64 arg u))) in Run.
+    rewrite Value,wrap_add_r in Run. exact Run.
 Qed.
 
 (** When the register allocator spills a pointer, the processor reads
@@ -121,7 +110,7 @@ Proof.
   - destruct (read_pointer _ _ _ _ _ _ _ _ Member Home Lower Body Operand) as (cap & Lookup & Cell & Bits).
     eexists _,cap. split; [exact Lookup|]. split; [exact Cell|]. split; [exact Bits|]. split.
     + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small,get_reg_range.
-    + intro l. destruct delta as [y|]; [|now apply (address_move a c lo l rc u p r None)].
+    + intro l. destruct delta as [y|]; [|change (amount = 0) in Index; subst amount; now apply address_move].
       apply (indexed_address a c lo l rc p y amount u (FromReg r) Base Index); [unfold locate; now rewrite Reg|exact I].
   - pose proof (proj1 (andb_true_iff _ _) Base) as [Loc _]. unfold has_location in Loc. rewrite Reg in Loc.
     destruct (slot (rc_cx rc) (KTmp p)) as [d|] eqn:Slot; [|discriminate].
@@ -171,13 +160,9 @@ Proof.
     exists src,(read_input S64 src u). split; [reflexivity|]. split; [exact Place|]. split.
     + intro m. destruct (SelectPair.physical_read pm _ entry st u c m n L false Bounds Free Body Member Physical)
         as (other & Eq & Access & _). rewrite Place in Eq. now injection Eq as <-.
-    + split; [symmetry; apply input_range|]. unfold locate in Place. destruct (nm_find n _) as [r|] eqn:R.
-      * injection Place as <-. split; [intros; now exists r|discriminate].
-      * destruct (slot _ _); [injection Place as <-; split; discriminate|discriminate].
-  - cbn [access_offset_ok] in Ok. destruct (integer_immediate false num) as [iv|] eqn:I; [|discriminate].
-    exists (displacement_of sub num). split; [|exists num; now split].
-    exists (Literal num),num. split; [reflexivity|]. split; [reflexivity|]. split; [easy|].
-    split; [reflexivity|]. split; [discriminate|]. intros. split; [reflexivity|now exists iv].
+    + symmetry. apply input_range.
+  - exists (displacement_of sub num). split; [|exists num; now split].
+    exists (Literal num),num. repeat split.
   - exists 0. now split.
 Qed.
 

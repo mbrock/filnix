@@ -101,7 +101,7 @@ Proof.
     { rewrite HP in Val. destruct Body as [[Homes _]|[Homes _]];
         destruct (Homes p P _ Member (or_introl (eq_sym HP))) as [_ A];
         destruct r; try discriminate; cbn [after_poll] in A; now rewrite Val in A. }
-    rewrite <- V. split; [exact (address_move a c lo l rc u p r None 0 R eq_refl)|].
+    rewrite <- V. split; [exact (address_move a c lo l rc u p r R)|].
     unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small,get_reg_range.
   - destruct (slot (rc_cx rc) (KTmp p)) as [e|] eqn:S; [|discriminate]. change (pm_home pm p = HSlot e) in HP.
     rewrite HP in Val. assert (V : contents s u e = addr /\ get_reg S64 RBP u = stack s - 8).

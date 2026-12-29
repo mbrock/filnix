@@ -64,7 +64,7 @@ Proof.
   set (tail := tests ++ rstore_key rc "rax" (KTmp d)).
   assert (Nonempty : tail <> []) by discriminate.
   refine (setup_segment a c lo l entry rc p x None 0 off u hs ge cut rep pc tail l
-    (address_move a c lo l rc u p src None 0 Reg eq_refl) Slot Access
+    (address_move a c lo l rc u p src Reg) Slot Access
     (rt_refl _ _ _) Here Nonempty Open _).
   intros Len Placed A C _. destruct (placed_split _ _ _ _ Placed) as [Test Move].
   set (mid := (S (S pc) + List.length tests)%nat) in *.

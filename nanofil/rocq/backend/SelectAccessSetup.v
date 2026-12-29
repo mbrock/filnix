@@ -10,7 +10,6 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AuditEffect Amd64AllocatedHome Amd64StaticUsesLines Amd64EmitStack Amd64FlightAdd
   Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt Amd64File Located LocatedAllocation Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectLet Amd64Checks Amd64EmitEffective SelectDriver.
-From Backend Require RegsProof.
 From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -21,12 +20,6 @@ Definition address_lines rc p (delta : option (bool * value)) := match delta wit
   | None => rload rc (Tmp p) L "a"
   | Some (sub,d) => rflight_addr_into rc (if sub then Sub else Add) [FAddress (Tmp p); FValue d] None "rax"
   end.
-
-Definition offset_at rc u delta amount := match delta with
-  | None => amount = 0
-  | Some (Const n) => amount = n /\ exists iv, integer_immediate false n = Some iv
-  | Some (Tmp d) => exists r, nm_find d (rc_reg rc) = Some r /\ amount = get_reg S64 (home_register r) u
-  | Some (Global _) => False end.
 
 Section Setup.
 Context {OutsideStep : OpenIR.effect}.
@@ -50,44 +43,15 @@ Proof.
     rewrite (audit_decode_sound rt h _ _ _ Decode). reflexivity.
 Qed.
 
-(** With zero displacement the allocator emits a move. Otherwise
-    the effective address instruction adds a signed immediate or the
-    full contents of an index register. Neither form reads memory. *)
-Lemma address_move rc u p src delta amount :
-  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount ->
+(** Without a folded [[flight]], the allocator copies the pointer's
+    address straight to RAX. *)
+Lemma address_move rc u p src :
+  nm_find p (rc_reg rc) = Some src ->
   let x := get_reg S64 (home_register src) u in
-  moves a c lo l u (address_lines rc p (option_map (fun z => (false,z)) delta)) (set_reg S64 RAX (raw_address x amount) u).
+  moves a c lo l u (address_lines rc p None) (set_reg S64 RAX (raw_address x 0) u).
 Proof.
-  intros Reg Imm x.
-  assert (Copy : moves a c lo l u [ins "mov" "q" [reg (hreg64 src);reg "rax"]]
-    (set_reg S64 RAX (wrap S64 x) u)) by exact (to_scratch a c lo l u false src).
-  destruct delta as [[d|num|]|]; cbn [option_map] in *; cbn [offset_at] in Imm; try contradiction.
-  3: { subst amount. cbn [address_lines rload class_half]. rewrite Reg. unfold raw_address. now rewrite Z.add_0_r. }
-  { destruct Imm as (r & Index & ->). cbn [address_lines rflight_addr_into flight_arg_val radd_into].
-    assert (NotA : forall h, String.eqb (hreg64 h) "rax" = false) by (intros []; reflexivity).
-    rewrite Reg,Index,!NotA. set (addr := mkAddress (home_register src) 0).
-    assert (Decode : audit_decode (Ins "lea" (Some (class_suffix false))
-      [mem_index 0 (hreg64 src) (hreg64 r);reg "rax"]) = Some (IndexedLea addr (home_register r) RAX)).
-    { pose proof (home_spelling src) as X. pose proof (home_spelling r) as Y. unfold spells in X,Y.
-      unfold addr. lazy -[register gpr_eqb hreg64 home_register]. now rewrite X,Y,index_ok. }
-    do 3 eexists. split; [reflexivity|]. split.
-    - exists (Basic (IndexedLea addr (home_register r) RAX)). split.
-      + unfold file_decode. cbn [local_call extra_decode helper_form]. now rewrite Decode.
-      + intros q n r' T. rewrite file_attempted_basic in T. discriminate.
-    - intros h pc. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
-      rewrite (audit_decode_sound rt h _ _ _ Decode). cbn [audit_step].
-      unfold indexed_target,effective_address,addr. rewrite Z.add_0_r. unfold get_reg. now rewrite wrap_wrap. }
-  destruct Imm as [-> [iv Imm]].
-  assert (Sum : wrap S64 (x + iv) = raw_address x num) by exact (RegsProof.imm32_add_mod_sound false x _ _ Imm).
-  rewrite <- Sum. cbn [address_lines rflight_addr_into flight_arg_val radd_into].
-  rewrite Reg,Imm. destruct (Z.eqb_spec iv 0) as [->|NZ].
-  - cbn [rload_into]. rewrite Reg,Z.add_0_r. now destruct src.
-  - assert (NotA : String.eqb (hreg64 src) "rax" = false) by (destruct src; reflexivity).
-    rewrite NotA. assert (Fits : fits_signed S32 iv = true).
-    { unfold integer_immediate in Imm. destruct ((_ <=? _) && (_ <=? _)) eqn:B; [|discriminate].
-      apply fits_signed_iff. change (- two31 <= iv < two31). injection Imm as <-.
-      rewrite andb_true_iff, !Z.leb_le in B. lia. }
-    exact (displaced_move u src iv Fits).
+  intros Reg x. cbn [address_lines rload class_half]. unfold raw_address.
+  rewrite Reg,Z.add_0_r. exact (to_scratch a c lo l u false src).
 Qed.
 
 (** The function saves the start of the object on the stack. To read
