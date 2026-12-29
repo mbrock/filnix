@@ -1215,6 +1215,9 @@ SelectLanes.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v
+SelectShadow.v
+SelectShadowLine.v
+SelectShadowBranch.v
 SelectFused.v
 SelectPair.v
 SelectRoots.v
