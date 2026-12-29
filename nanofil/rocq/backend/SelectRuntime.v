@@ -347,7 +347,8 @@ Definition allocation_effect (aligned : bool) v t :=
   rooted w K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v ->
   let q := heap_req (if aligned then reg64_at v RDX else 8) (reg64_at v RSI) in
   let base := reg64_at t RAX + 16 in
-  reg64_at v RSI <= max_allocation_size /\ fresh m q base /\ history t (allocated m q base) /\
+  reg64_at v RSI <= max_allocation_size /\ fresh m q base /\ base + req_extent q <= 2^48 /\
+  history t (allocated m q base) /\
   keeps_heap v t m ro arrays (fun x => K x \/ x = base) (allocated m q base)
     (fun x => if x =? base then false else ro x) (fun x => if x =? base then 0 else arrays x).
 End Footprint.
@@ -1132,7 +1133,8 @@ Proof.
     + destruct (proj2 (proj2 (arena_bytes _ _ Hist a))) as [Zero|(d & Other & Lt & Range)]; [exact Zero|].
       destruct Slot, Other. all: lia.
     + exact (proj1 (proj2 (arena_bytes _ _ Hist a))).
-  - assert (Next : arena_history (bump v (cursor v)) (allocated m (mkReq 16 16 Heap) (cursor v))).
+  - split; [cbn [req_extent]; destruct Slot; lia|].
+    assert (Next : arena_history (bump v (cursor v)) (allocated m (mkReq 16 16 Heap) (cursor v))).
     { constructor.
       - intros x Range. cbn [bump bytes mapped set_reg set_bytes].
         destruct (Z.eqb_spec x 8); [lia|now apply (arena_storage _ _ Hist)].
@@ -1261,13 +1263,13 @@ Proof.
   { apply arena_heap; [exact Start|auto]. }
   assert (NoRoots : rooted arena_world (fun _ => False) arena_start (word_at arena_start (top arena_start + 8)) empty).
   { intros b obj F. contradiction. }
-  destruct (A _ _ _ Start NoRoots Init) as (_ & _ & First & H & _).
+  destruct (A _ _ _ Start NoRoots Init) as (_ & _ & _ & First & H & _).
   destruct (aligned_ok _ _ arena_honest (fun b => False \/ b = 64) first last
     (or_intror (or_intror (or_introl eq_refl))) eq_refl) as [_ B].
   assert (Roots : rooted arena_world (fun b => False \/ b = 64) first (word_at first (top first + 8)) one).
   { intros b obj [F|E] _; [contradiction|]. subst b. now apply direct. }
   assert (Last : arena_history last two).
-  { exact (proj1 (proj2 (proj2 (B _ _ _ First Roots H)))). }
+  { exact (proj1 (proj2 (proj2 (proj2 (B _ _ _ First Roots H))))). }
   split; [exact Start|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   split; [exact Root|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   split; [exact Last|]. apply arena_heap; [exact Last|auto].

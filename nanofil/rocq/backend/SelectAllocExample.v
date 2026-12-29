@@ -1,0 +1,90 @@
+(** This function stores a word in a new heap object and reads it
+    back after a [[poll]]. The collector must keep the object's
+    header even though the pointer never leaves the function. *)
+
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require IRNotation.
+From Backend Require Import Asm Layout Regs Amd64Word Amd64Machine Amd64Checks Amd64NativeHeap
+  Amd64Compiled Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation LocatedLive LocatedNeed
+  Gimso SelectRep SelectDriver SelectRuntime SelectRuntimePoll SelectRetained SelectFamilies.
+From Backend Require SelectAllocForm SelectPollStep.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Module Sample.
+Import IRNotation.
+Definition roundtrip := ir_fn{ "export" "roundtrip"() -> (RClass L) {
+  @"entry": %"p" : P = (Alloc 8) #16;
+    %"w" : A = (Check 0 8 Write 8) %"p";
+    store Wl [%"w" + 0] <- #37 => goto poll "read";
+  @"read": %"r" : A = (Check 0 8 Read 8) %"p";
+    %"x" : L = (RawLoad LdL 0) %"r" => ret %"x"
+} }.
+End Sample.
+Import Sample.
+Definition program := [IFunc roundtrip].
+Definition output := Eval vm_compute in
+  match force_pieces (module_code_allocated program) with Some os => os | None => [] end.
+
+Example roundtrip_covered : validated program /\ covered family program /\
+  existsb SelectAllocForm.fam_alloc (items program) = true /\ existsb SelectPollStep.accepts (items program) = true.
+Proof.
+  split; [vm_compute; reflexivity|]. split; [|vm_compute; now split]. split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity].
+    intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[<-|[]]];
+      [intros [<-|[<-|[<-|[]]]]|intros [<-|[<-|[]]]]; exact I.
+Qed.
+
+Example roundtrip_correct w :
+  memory_safe (honest w) (SelectRuntime.ready w) FileCall.owned program (output_lines output) /\
+  preserves_outcomes (honest w) (SelectRuntime.ready w) FileCall.result program (output_lines output).
+Proof.
+  destruct roundtrip_covered as (Valid & Covered & _).
+  assert (Built : compiles_to_amd64 program (output_lines output)) by (exists output; vm_compute; now repeat split).
+  split; [apply safe|apply outcomes]; assumption.
+Qed.
+
+Definition p := TAtom "p".
+Definition read_block := Eval vm_compute in nth 1 (fn_blocks roundtrip) (mkBlock (TAtom "") [] [] JRetVoid).
+Definition reload := Exec (b_label read_block) (b_insts read_block) (b_jump read_block).
+Definition edge := Enter (TAtom "read") (Some (TAtom "entry")).
+
+(** The check in the second block reads the pointer before anything
+    can overwrite it. No phi on the incoming edge defines it. *)
+Example across_poll : needed roundtrip edge p /\ needed roundtrip reload p.
+Proof.
+  assert (Use : needed roundtrip reload p) by (apply LocatedNeed.operand; now left).
+  split; [|exact Use]. eapply LocatedNeed.carry with (D:=fun _ => True).
+  - apply enter_ready; [reflexivity|split; intros; exact I|intros; unfold LocatedLive.incoming; intros; exact I].
+  - exact (LocatedLive.header roundtrip (TAtom "read") (Some (TAtom "entry")) read_block eq_refl).
+  - exact Use.
+  - intros [].
+Qed.
+
+(** Where can the collector find the object if the helper overwrites
+    both scratch registers? The compiler keeps the pointer in RBX
+    and saves its lower bound thirty-two bytes below RBP. *)
+Example retained_after_poll w K' m ro v st st' locals base obj :
+  let pm := lo_place (layout_of program) roundtrip in
+  object_region base (m_regions m) = Some obj -> r_life obj = Live ->
+  read_temp pm st p P = Some (WPtr (mkPtr base (Obj base))) ->
+  (st' = st \/ st' = after_poll st v) ->
+  demands w program K' m ro v (mkLFrame roundtrip st' locals None reload) (get_reg S64 RBP v) [] ->
+  K' base /\ pm_lower pm p = HSlot 32 /\ word_at v (get_reg S64 RBP v - 32) = base.
+Proof.
+  intros pm Found Life Read Change After.
+  assert (Slot : pm_lower pm p = HSlot 32) by (vm_compute; reflexivity).
+  assert (Reg : pm_home pm p = HReg HRbx) by (vm_compute; reflexivity).
+  assert (Still : read_temp pm st' p P = Some (WPtr (mkPtr base (Obj base)))).
+  { unfold read_temp in Read |- *. rewrite Reg,Slot in Read |- *. destruct Change as [->| ->]; exact Read. }
+  pose proof (After p _ (or_introl eq_refl) (proj2 across_poll) ltac:(auto) Still 32 Slot) as Root.
+  change (home_lower w K' m ro v (word_at v (get_reg S64 RBP v - 32)) (Obj base)) in Root.
+  clear -Root Found Life Slot. remember (word_at v (get_reg S64 RBP v - 32)) as lw in Root.
+  destruct Root as [[Root Keep]|(x & other & Lookup & Dead & _ & Cap & _)].
+  - destruct Keep as [Bad|Keep]; [discriminate|]. inversion Root; subst. unfold object_cap in H.
+    destruct (ro (word_at v (get_reg S64 RBP v - 32))); [discriminate H|]. injection H as <-. auto.
+  - unfold object_cap in Cap. destruct (ro x); [discriminate Cap|]. injection Cap as <-. congruence.
+Qed.

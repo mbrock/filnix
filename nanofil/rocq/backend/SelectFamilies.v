@@ -22,6 +22,7 @@ From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAd
 From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
+From Backend Require SelectAllocForm SelectAllocRun.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -305,7 +306,7 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
   SelectForwardForm.fam_forward x ||
-  SelectPollStep.accepts x || fam_call md x || SelectGetterForm.fam_get md x || fam_silent x.
+  SelectPollStep.accepts x || fam_call md x || SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x || fam_silent x.
 
 (** ## Entering the first block
 
@@ -2097,6 +2098,7 @@ Proof.
     + exact (call_run Honest x c l pc u H Site Cut Machine Inv).
     + exact (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env
         (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
+    + exact (SelectAllocRun.alloc_run w md os a ge hs Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
 Qed.
 End Simulation.
 
