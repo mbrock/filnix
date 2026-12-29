@@ -1,6 +1,6 @@
 (** Clearing a pointer can call the collector twice. The destination
-    address must survive both calls, so we accept a register that the
-    callee saves. The [[lower]] and the [[aux]] array occupy separate
+    address must survive both calls, so we accept a frame slot or a
+    callee-saved register. The [[lower]] and the [[aux]] array occupy separate
     slots in the caller's frame. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
@@ -16,13 +16,6 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition clear_ok x p :=
-  let rc := context x in let pm := allocated_placement (fn x) (lowered x) rc in
-  match nm_find p (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)), slot (rc_cx rc) KAux with
-  | Some r, Some _, Some aux => hreg_callee_saved r && has_kind x 8 Write 8 && temp x p P && kept x p &&
-      SelectPollFrame.check pm rc && aux_slot rc pm aux
-  | _,_,_ => false end.
-
 Definition external_line := uninterrupted runtime_name.
 
 (** The barrier can call the collector before the processor reloads
@@ -35,6 +28,12 @@ Definition saved_source x n := let rc := context x in
   | Some _ => match nm_find n (rc_reg rc) with
     | Some r => hreg_callee_saved r
     | None => match slot (rc_cx rc) (KTmp n) with Some _ => true | _ => false end end end.
+
+Definition clear_ok x p :=
+  let rc := context x in let pm := allocated_placement (fn x) (lowered x) rc in
+  match slot (rc_cx rc) KAux with
+  | Some aux => saved_source x p && has_kind x 8 Write 8 && SelectPollFrame.check pm rc && aux_slot rc pm aux
+  | None => false end.
 
 Definition pointer_store_form (accept : value -> bool) x := match action x with
   | Instruction ord eb off (EPlain _ (PInst (FFused (HalfCheck _ 0 8 Write 8)

@@ -85,19 +85,19 @@ Proof.
     { unfold emitted. rewrite Act,(proj1 Aligned),Lines. unfold helper_lines,clear_lines. rewrite <- flat_map_app. reflexivity. }
     rewrite Eq in Interior,End,Placed.
     unfold clear_ok in Good. cbn zeta in Good.
-    destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
-    destruct (slot (rc_cx (context x)) (KLower (KTmp p))) as [slotP|] eqn:Slot; [|discriminate].
     destruct (slot (rc_cx (context x)) KAux) as [aux|] eqn:Aux; [|discriminate].
-    rewrite !andb_true_iff in Good. destruct Good as [[[[[Saved Kind] PI] PH] Poll] Spare].
+    rewrite !andb_true_iff in Good. destruct Good as [[[Saved Kind] Poll] Spare].
+    pose proof Saved as Place. unfold saved_source in Place. cbn zeta in Place.
+    rewrite !andb_true_iff in Place. destruct Place as [[PI PH] Place].
+    destruct (slot (rc_cx (context x)) (KLower (KTmp p))) as [slotP|] eqn:Slot; [|discriminate].
     apply temp_member in PI. apply kind_member in Kind.
     set (pm := lo_place lo (fn x)).
     assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
     { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
     assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
-    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP).
-    { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home, key_pm_loc.
-      unfold kept in PH. now rewrite PH,Reg,Slot. }
-    destruct Home as [HP LP]. rewrite <- Pm in Poll,Spare.
+    assert (LP : pm_lower pm p = HSlot slotP).
+    { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home. unfold kept in PH. now rewrite PH,Slot. }
+    rewrite <- Pm in Poll,Spare.
     assert (Ghost : pm_home pm q = HGhost q false).
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].
       exfalso. exact (LocatedFrameDemand.proof_absent _ (lowered x) _ _ Unique H (or_introl eq_refl) Q). }
@@ -114,7 +114,10 @@ Proof.
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
-    destruct (read_pointer pm _ _ st u p src slotP PI HP LP Body Operand) as (cap & Input & Lower & Bits).
+    destruct Operand as (word & Input & Bits & _).
+    change (read_temp pm st p P = Some word) in Bits. pose proof Bits as Read.
+    unfold read_temp in Read. destruct (st (pm_home pm p)) as [[addr| |]| |]; try discriminate.
+    destruct (st (pm_lower pm p)) as [| |cap] eqn:Lower; try discriminate. injection Read as <-.
     assert (Access : slot_access (context x) c entry m u slotP S64 Read).
     { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
@@ -124,9 +127,9 @@ Proof.
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
     refine (clear_segment w md os a hs ge (rep os md (inv w md os a ge)) x c entry st locals cs (b_label b)
-      lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p src slotP aux cap q n (b_label b) idx (start os x) side prior
+      lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p addr slotP aux cap q n (b_label b) idx (start os x) side prior
       Program Honest Built Labels X At Ready Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Free
-      Aux Spare Slot Access Reg Saved PI HP LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
+      Aux Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip))))) Placed Interior
       (Accept _ _ Accepted) (fun z => Typed c z Ready) _).
     intros last t value tag next More Back State Resident.

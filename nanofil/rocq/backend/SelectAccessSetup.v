@@ -107,11 +107,11 @@ Qed.
 (** The first two instructions only fill scratch registers. The
     located program can therefore stay at its original pointer use
     until the check chooses between the payload and the reporter. *)
-Lemma setup_segment {functions : FileCall.table} entry rc p src delta amount off u hs ge cut rep pc tail next :
-  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount ->
+Lemma setup_segment {functions : FileCall.table} entry rc p base delta amount off u hs ge cut rep pc tail next :
+  moves a c lo l u (address_lines rc p delta) (set_reg S64 RAX (raw_address base amount) u) ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem l) u off S64 Read ->
   let lines := address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx" ++ tail in
-  let x := raw_address (get_reg S64 (home_register src) u) amount in
+  let x := raw_address base amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let v := set_reg S64 RCX lw (set_reg S64 RAX x u) in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
@@ -122,11 +122,11 @@ Lemma setup_segment {functions : FileCall.table} entry rc p src delta amount off
     (amd64_reaches a c pc u -> amd64_reaches a c (S (S pc)) v) -> run false next (S (S pc)) v) ->
   run false l pc u.
 Proof.
-  intros Reg Imm Slot Access lines x lw v run Path Here Nonempty Inside Next.
+  intros Move Slot Access lines x lw v run Path Here Nonempty Inside Next.
   set (mid := set_reg S64 RAX x u).
   assert (BP : get_reg S64 RBP mid = get_reg S64 RBP u) by reflexivity.
   pose proof (slot_access_after _ _ _ _ _ mid _ _ _ Access eq_refl eq_refl BP) as Later.
-  destruct (address_move rc u p src delta amount Reg Imm) as (op & suf & args & A & Permit & First).
+  destruct Move as (op & suf & args & A & Permit & First).
   destruct (lower_move _ _ _ _ _ Slot Later) as (op' & suf' & args' & B & Allow & Second).
   unfold lines in Here,Next,Inside. rewrite A,B in Here,Next,Inside. cbn [app] in Here,Inside.
   assert (Pos : (0 < List.length tail)%nat) by (destruct tail; [contradiction|cbn; lia]).

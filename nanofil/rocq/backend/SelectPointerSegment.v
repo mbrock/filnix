@@ -64,8 +64,9 @@ Proof.
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side 8 Read 8 prior w c K ro arrays u base Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [Half Path].
-  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap side 8 Read 8 pc tail
-    Built Labels X Frame Kind Report H Root Link Src Index Slot Access Start Half _ _ Here Inside _ _).
+  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side 8 Read 8 pc tail
+    Built Labels X Frame Kind Report H Root Link (address_move a c lo first rc u p src delta amount Src Index)
+    Slot Access Start Half _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - discriminate.
   - intros why Fail. exact (Path _ Fail).

@@ -62,9 +62,9 @@ Proof.
     side n rights al prior w c K ro arrays u _ Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   destruct (load_decode rc d t k z _ Width eq_refl) as (line & op & Lines & _). fold tail in Lines.
-  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap side n rights al pc tail
+  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side n rights al pc tail
     Built Labels X Frame Kind Report H Root Link
-    Src Index Slot Access Start Half N _ Here Inside _ _).
+    (address_move a c lo first rc u p src delta amount Src Index) Slot Access Start Half N _ Here Inside _ _).
   - now rewrite Lines.
   - intros why Fail. exact (Path _ Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep _.
@@ -72,7 +72,7 @@ Proof.
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
-    unfold v in Value. rewrite <- Addr in Value,Pass.
+    rewrite <- Addr in Value,Pass.
     refine (payload_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel u t'
       K ro arrays _ cap p v n rights al q _ 0 d t k z i Plan Ctx Width Dest Member Unique _ Bytes Map
       (fun s => Keep pm s last) (retained_heap _ _ _ _ _ _ _ _ H) Root Use Input Size Pass Trail (local_run _ _ _ _ _ Reach) Only Value _ Placed _ _).

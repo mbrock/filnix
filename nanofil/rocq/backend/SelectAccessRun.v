@@ -46,19 +46,19 @@ Proof.
 Qed.
 
 Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
-    w c entry first l u K ro arrays p src off delta amount cap side n r al pc tail :
+    w c entry first l u K ro arrays p base off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> SelectPanic.link_ok (context x) = true ->
   In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
   let rc := context x in let cut := cuts os md in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
-  let addr := raw_address (get_reg S64 (home_register src) u) amount in
+  let addr := raw_address base amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let lines := checked_lines rc p delta side n r al tail in
   let answer := access_res (lc_mem l) addr cap n r al in
   report_ready w md c rc entry u K (lc_mem l) ro off cap ->
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
-  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount ->
+  moves a c lo first u (address_lines rc p delta) (set_reg S64 RAX addr u) ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
   lreachable ge lo first l ->
   (match side with None => True | Some bd => half_agrees bd (lc_mem l) addr n cap r al end) ->
@@ -73,10 +73,10 @@ Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses
     (amd64_reaches a c pc u -> amd64_reaches a c j t) -> run false l j t) ->
   run false first pc u.
 Proof.
-  intros Built Unique X Frame Kind rc cut run addr lw lines answer Report H Root Link Reg Imm Slot Access Start Evidence N Nonempty Here Inside Fail Pass.
+  intros Built Unique X Frame Kind rc cut run addr lw lines answer Report H Root Link Move Slot Access Start Evidence N Nonempty Here Inside Fail Pass.
   set (guard := guard_lines (rc_cx rc) side n r al).
-  refine (setup_segment a c lo first entry rc p src delta amount off u hs ge cut rep pc (guard ++ tail) l
-    Reg Imm Slot Access Start Here _ Inside _); [destruct side as [[]|]; discriminate|].
+  refine (setup_segment a c lo first entry rc p base delta amount off u hs ge cut rep pc (guard ++ tail) l
+    Move Slot Access Start Here _ Inside _); [destruct side as [[]|]; discriminate|].
   intros Len Placed A B Setup. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
   set (v := set_reg S64 RCX lw (set_reg S64 RAX addr u)).
   change (get_reg S64 RAX v = addr) in A. change (get_reg S64 RCX v = lw) in B.

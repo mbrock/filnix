@@ -28,13 +28,13 @@ Proof.
 Qed.
 
 Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
-    trail rest j m fuel u K ro arrays p src d aux cap q n block index pc side prior :
+    trail rest j m fuel u K ro arrays p addr d aux cap q n block index pc side prior :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let raw := RawStorePointer 0 n (Tmp q) Validate.store_effects in
   let ins := original_guard q p side 8 Write 8 prior :: locs ++ raw :: trail ++ rest in
   let first := cursor f st locals cs b (lead ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
-  let addr := get_reg S64 (home_register src) u in let base := read_at S64 (bytes u) (get_reg S64 RBP u - d) in
+  let base := read_at S64 (bytes u) (get_reg S64 RBP u - d) in
   let tail := helper_lines rc block index n p ++ clear_lines rc block index n p in
   let lines := checked_lines rc p None side 8 Write 8 tail in let endpc := (pc + length lines)%nat in
   let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
@@ -48,8 +48,7 @@ Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses r
   suspended_demands w md c l u K ro -> SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   slot (rc_cx rc) KAux = Some aux -> aux_slot rc pm aux = true ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some d -> slot_access rc c s m u d S64 Read ->
-  nm_find p (rc_reg rc) = Some src -> hreg_callee_saved src = true ->
-  In (p,P) (pm_temps pm) -> pm_home pm p = HReg src -> pm_lower pm p = HSlot d ->
+  saved_source x p = true -> In (p,P) (pm_temps pm) -> pm_lower pm p = HSlot d ->
   lookup p (view pm st) = Some (WPtr (mkPtr addr cap)) -> st (pm_lower pm p) = CCap cap ->
   read_temp pm st p P = Some (WPtr (mkPtr addr cap)) ->
   prepared_insts lead = [] -> prepared_insts locs = [] -> prepared_insts trail = [] ->
@@ -60,8 +59,8 @@ Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses r
     local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
     run (cut endpc) next endpc t) -> run false first pc u.
 Proof.
-  intros f rc lo pm raw ins first l addr base tail lines endpc cut run Program Honest Built Labels X Fn Ready Outside Reach Machine
-    Plan Ctx Poll Kind Active Body Back H LiveNow Parents Free Aux Spare Lower Access Reg Saved Member HP LP Input Low Bits
+  intros f rc lo pm raw ins first l base tail lines endpc cut run Program Honest Built Labels X Fn Ready Outside Reach Machine
+    Plan Ctx Poll Kind Active Body Back H LiveNow Parents Free Aux Spare Lower Access Saved Member LP Input Low Bits
     Lead Skip Trail Q Ghost Class Earlier Here Inside Source Typed Exit.
   assert (Frame : rc_framed rc = true) by (unfold SelectPollFrame.check in Poll; repeat apply andb_prop in Poll as [Poll _]; exact Poll).
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
@@ -69,15 +68,20 @@ Proof.
     exact (checked_use pm p p None [] q side 8 Write 8 prior (locs ++ raw :: trail ++ rest) b j eq_refl).
   pose proof Member as PI. rewrite Inventory in PI.
   destruct (named_operand w md rt K m ro u (lc_frame l) p _ d Honest LiveNow PI Use Bits LP) as [Root Link].
-  assert (Fits : raw_address addr 0 = addr) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small,get_reg_range).
+  assert (Pm : pm = allocated_placement f (lowered x) rc).
+  { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
+  assert (RoomP : forall e, pm_home pm p = HSlot e -> slot_ok rc s u e).
+  { intros e E. rewrite Pm in E. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P e Plan Ctx); [exact PI|now left]. }
+  destruct (saved_move a c lo first x pm s st u p addr cap Pm Saved (bounds_at _ _ _ _ _ _ _ _ Active)
+    (or_introl Body) RoomP Bits) as [Move Fits].
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   destruct (access_path ge md f st locals cs b [] locs (raw :: trail ++ rest) j m fuel p p None 0 q addr cap side 8 Write 8 prior
     w c K ro arrays u base Earlier Heap Root eq_refl eq_refl Skip eq_refl
     Input Low Fits ltac:(lia) Q Class Ghost Inventory) as [Half Path].
-  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src d None 0 cap side 8 Write 8 pc tail
+  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p addr d None 0 cap side 8 Write 8 pc tail
     Built Labels X (SelectPanic.framed_link _ Frame) Kind
     (report_at w md os a c s first u K m ro (lc_frame l) p _ d _ _ _ _ Ready Active Plan Ctx Body LiveNow PI Use Bits LP)
-    H Root Link Reg eq_refl Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ _ Here Inside _ _).
+    H Root Link Move Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - discriminate.
   - intros why Fail. exact (Path _ Fail).
@@ -144,9 +148,9 @@ Proof.
       assert (Base : contents s t d = base).
       { rewrite (Slots p P d Member (or_intror (conj eq_refl (eq_sym LP)))).
         unfold contents,at_slot,base. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Body)). reflexivity. }
-      refine (clear_payload w md os a hs ge rep x c s st last locals cs b ins trail rest j m fuel t J ro arr p src d aux addr
+      refine (clear_payload w md os a hs ge rep x c s st last locals cs b ins trail rest j m fuel t J ro arr p d aux addr
         base obj q n block index (i+19)%nat Program Ready Reach Plan Ctx Frame Running Stack Ret Now Older Lock Used Found Alive
-        Pos NZ RW Pass Aux Spare Array Lower Base Reg Saved Member HP LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _) _).
+        Pos NZ RW Pass Aux Spare Array Lower Base Saved Member LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _) _).
       * intros k Range. apply Inside. change (i+19 <= k < i+19+length (clear_lines rc block index n p))%nat in Range. lia.
       * intros out value tag next More Backed After Resident. rewrite <- End,Nat.add_assoc in Exit.
         exact (Exit _ out value tag More Backed After Resident).

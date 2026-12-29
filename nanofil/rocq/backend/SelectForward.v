@@ -146,8 +146,9 @@ Proof.
        unfold rflight_load in Placed,Interior,End. rewrite <- app_assoc in Placed,Interior,End.
        fold read tail in Placed,Interior,End.
        set (first := cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel).
-       refine (setup_segment a c lo first entry (context x) p src None 0 slotP u hs ge (cuts os md)
-         (rep os md (inv w md os a ge)) (start os x) tail cur Reg eq_refl Slot Access (local_run _ _ _ _ _ Strip)
+       refine (setup_segment a c lo first entry (context x) p (get_reg S64 (home_register src) u) None 0 slotP u hs ge (cuts os md)
+         (rep os md (inv w md os a ge)) (start os x) tail cur
+         (address_move a c lo first (context x) u p src None 0 Reg eq_refl) Slot Access (local_run _ _ _ _ _ Strip)
          Placed ltac:(discriminate) Interior _).
        intros Size Here A C _. cbn [address_lines] in Size. rewrite Size,Len in End,Interior.
        set (i := S (S (start os x))).

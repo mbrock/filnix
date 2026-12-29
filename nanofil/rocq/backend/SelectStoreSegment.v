@@ -67,9 +67,9 @@ Proof.
     - destruct Operand as (r & Reg & _). destruct (store_decode rc d width z r Width Reg) as (line & -> & _). discriminate.
     - destruct width; try discriminate; cbn [rraw_store EmitInst.width_value_class EmitOps.width_suffix]; try discriminate.
       destruct (integer_immediate false num); [discriminate|]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
-  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta amount cap side n Write al pc tail
+  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p (get_reg S64 (home_register src) u) off delta amount cap side n Write al pc tail
     Built Labels X Frame Kind Ready
-    H Rooted Link Src Index Slot Access Start Half N Nonempty Here Inside _ _).
+    H Rooted Link (address_move a c lo first rc u p src delta amount Src Index) Slot Access Start Half N Nonempty Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).
   - intros i t Pass Placed End Bytes Map Addr _ Keep _.
     destruct (Path ok Pass) as (last & Reach & Only & Value).

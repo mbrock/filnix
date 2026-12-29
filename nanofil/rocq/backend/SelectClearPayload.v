@@ -3,14 +3,14 @@
     processor can write both its field and the matching [[shadow]]
     word before continuing with the next instruction. *)
 
-From Stdlib Require Import List ZArith Relations Lia.
+From Stdlib Require Import String List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64File Amd64Checks Amd64AuditCompiler Amd64StaticUsesLines Amd64NativeHeap Amd64Published Amd64AllocatedHome
   Located LocatedAllocation SelectRep SelectFile SelectFragment SelectHeap SelectRetained SelectFootprint
   SelectAccessStep SelectInv SelectALU SelectSpill SelectCompare SelectDriver SelectRuntimePoll SelectLiveness
-  SelectMoves SelectAuxSlot SelectClearStep SelectClearTrace SelectClearAfter Gimso
+  SelectMoves SelectAuxSlot SelectClearStep SelectClearTrace SelectClearAfter Gimso SelectAccessSetup
   SelectRootedReload SelectLoadForm SelectLoad SelectClearForm LocatedTyped LocatedNeed.
 From Backend Require SelectPollPath.
 Import ListNotations.
@@ -74,8 +74,46 @@ Proof.
     rewrite L. change (lookup n (view pm last) = Some (WPtr (mkPtr num tag))) in Lookup. now rewrite Lookup.
 Qed.
 
+(** The check and the final store read the same address. A call to
+    the collector may change the caller's scratch registers between
+    those reads, but it preserves a saved register or frame slot. *)
+Lemma saved_move {rt code} (a : addresses rt code) c lo l x pm s st u p addr cap :
+  let rc := context x in
+  pm = allocated_placement (fn x) (lowered x) rc -> saved_source x p = true ->
+  within c s -> (body pm rc s st u \/ body pm rc s (after_poll st u) u) ->
+  (forall e, pm_home pm p = HSlot e -> slot_ok rc s u e) ->
+  read_temp pm st p P = Some (WPtr (mkPtr addr cap)) ->
+  moves a c lo l u (address_lines rc p None) (set_reg S64 RAX (raw_address addr 0) u) /\ raw_address addr 0 = addr.
+Proof.
+  intros rc Pm Good Bounds Body Slots Bits.
+  unfold saved_source in Good. fold rc in Good. cbn zeta in Good.
+  rewrite !Bool.andb_true_iff in Good. destruct Good as [[InT Kept] Good]. apply temp_member in InT.
+  destruct (slot _ _) in Good; [|discriminate].
+  assert (Member : In (p,P) (pm_temps pm)) by (rewrite Pm; exact InT).
+  assert (HP : pm_home pm p = match key_pm_loc rc (KTmp p) with
+    | Some (PmReg r) => HReg r | Some (PmSlot d) => HSlot d | _ => HGhost p false end).
+  { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. unfold SelectLoadForm.kept in Kept. now rewrite Kept. }
+  unfold read_temp in Bits. destruct (st (pm_home pm p)) as [[num| |]| |] eqn:Val; try discriminate.
+  destruct (st (pm_lower pm p)); try discriminate. injection Bits as -> _.
+  unfold key_pm_loc in HP. destruct (nm_find p (rc_reg rc)) as [r|] eqn:R.
+  - assert (V : get_reg S64 (home_register r) u = addr).
+    { rewrite HP in Val. destruct Body as [[Homes _]|[Homes _]];
+        destruct (Homes p P _ Member (or_introl (eq_sym HP))) as [_ A];
+        destruct r; try discriminate; cbn [after_poll] in A; now rewrite Val in A. }
+    rewrite <- V. split; [exact (address_move a c lo l rc u p r None 0 R eq_refl)|].
+    unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small,get_reg_range.
+  - destruct (slot (rc_cx rc) (KTmp p)) as [e|] eqn:S; [|discriminate]. change (pm_home pm p = HSlot e) in HP.
+    rewrite HP in Val. assert (V : contents s u e = addr /\ get_reg S64 RBP u = stack s - 8).
+    { destruct Body as [[Homes [BP _]]|[Homes [BP _]]]; split; try exact BP;
+        destruct (Homes p P _ Member (or_introl (eq_sym HP))) as (_ & _ & _ & A);
+        cbn [after_poll] in A; now rewrite Val in A. }
+    destruct V as [<- BP]. unfold raw_address. rewrite Z.add_0_r. split; [|apply Z.mod_small,read_at_range].
+    cbn [address_lines rload class_half]. rewrite R. unfold with_slot. rewrite S.
+    exact (reload a c lo l s Bounds rc u e false "rax"%string "eax"%string RAX (Slots e HP) BP eq_refl eq_refl).
+Qed.
+
 Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st last locals cs b ins
-    locs rest j m fuel u K ro arrays p src d aux addr base obj q val block index pc :
+    locs rest j m fuel u K ro arrays p d aux addr base obj q val block index pc :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let physical := cursor f (after_poll st u) locals cs b ins j m fuel in
@@ -91,8 +129,7 @@ Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses r
   arrays base <> 0 -> ro base = false -> access_res m addr (Obj base) 8 Write 8 = Some ok ->
   slot (rc_cx rc) KAux = Some aux -> aux_slot rc pm aux = true -> contents s u aux = arrays base ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some d -> contents s u d = base ->
-  nm_find p (rc_reg rc) = Some src -> hreg_callee_saved src = true ->
-  In (p,P) (pm_temps pm) -> pm_home pm p = HReg src -> pm_lower pm p = HSlot d ->
+  saved_source x p = true -> In (p,P) (pm_temps pm) -> pm_lower pm p = HSlot d ->
   In p (next_uses (lf_at (lc_frame l))) -> lookup p (view pm st) = Some (WPtr (mkPtr addr (Obj base))) ->
   read_temp pm st p P = Some (WPtr (mkPtr addr (Obj base))) ->
   prepared_insts locs = [] -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
@@ -104,18 +141,13 @@ Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses r
     run (cut endpc) next endpc t) -> run (cut pc) l pc u.
 Proof.
   intros f rc lo pm l physical before lines endpc cut run (Valid & Plain & Reads & Env) Ready Reach Plan Ctx
-    Frame Active Back H Live Parents Free Keep Found Alive Pos NZ RW Pass Aux Spare Array Lower Base Reg Saved
-    Member HP LP Use Input Bits Skip Ghost Class Path Only Word Fits Here Inside Good Typed Exit.
+    Frame Active Back H Live Parents Free Keep Found Alive Pos NZ RW Pass Aux Spare Array Lower Base Saved
+    Member LP Use Input Bits Skip Ghost Class Path Only Word Fits Here Inside Good Typed Exit.
   assert (Body : body pm rc s (after_poll st u) u).
   { destruct (here _ _ _ _ _ _ _ _ Active) as (pl & rc' & P & C & Body).
     change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P. rewrite Plan in P. injection P as <-.
     change (allocated_context (Abi.module_symbols md) f (lowered x) = Some rc') in C.
     rewrite Ctx in C. injection C as <-. exact Body. }
-  assert (Value : get_reg S64 (home_register src) u = addr).
-  { destruct Body as [Homes _]. destruct (Homes p P _ Member (or_introl (eq_sym HP))) as [_ Val].
-    unfold read_temp in Bits. rewrite HP in Bits. destruct (st (HReg src)) as [[z| |]| |] eqn:W; try discriminate.
-    destruct (st (pm_lower pm p)); try discriminate. injection Bits as -> _.
-    destruct src; try discriminate; cbn [after_poll] in Val; now rewrite W in Val. }
   pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
   destruct (aux_slot_ok _ _ _ _ _ Spare Room) as [Safe _].
   assert (Pm : pm = allocated_placement f (lowered x) rc).
@@ -129,8 +161,11 @@ Proof.
   set (next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel).
   assert (Root : lower_on K m ro u base (Obj base)).
   { left. left. split; [|now right]. pose proof (RegionRoot m ro base obj Found) as R. now rewrite RW in R. }
-  pose proof (clear_trace a c lo l w md K ro arrays rc block index val p src s u d aux addr base lw value
-    (bounds_at _ _ _ _ _ _ _ _ Active) (proj1 (body_frame _ _ _ _ _ Body)) Lower Ok Aux Safe Reg Value Base Array
+  pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
+  destruct (saved_move a c lo l x pm s st u p addr _ Pm Saved Bounds (or_intror Body)
+    (fun e E => Slots p e Member (or_introl (eq_sym E))) Bits) as [Move _].
+  pose proof (clear_trace a c lo l w md K ro arrays rc block index val p s u d aux addr base lw value
+    Bounds (proj1 (body_frame _ _ _ _ _ Body)) Lower Ok Aux Safe Move Fits Base Array
     H Root Pass NZ Use Input Source) as Trace.
   assert (Full : local_path ge lo [] l next).
   { eapply rt_trans; [exact Path|exact (clear_path ge md f last locals cs b locs rest j m fuel val q addr (Obj base) u value tag
