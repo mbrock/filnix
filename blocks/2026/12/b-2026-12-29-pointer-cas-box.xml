@@ -1,0 +1,8 @@
+<block id="b-2026-12-29-pointer-cas-box" kind="finding" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" created="2026-12-29T12:19:08Z">
+  <title>How does Fil-C read a pointer after a compare-and-swap?</title>
+  <about path="nanofil/rocq/backend/SelectFootprint.v"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <tag name="formal"/>
+  <p>When a pointer compare-and-swap finds the expected address in an unboxed slot, Fil-C puts the new pointer in a box. It sets the low bit of the box address and installs that odd word in the shadow before it updates the primary address. It does this even when the new pointer is null. See <c>filc_runtime.c:2316–2354</c> and <c>filc_runtime.h:219,2571–2573,2601–2605</c> in the pinned source.</p>
+  <p>To read the pointer back, the runtime follows the tagged address and opens the box. Our model cannot describe either step. It requires an even word in the shadow (<c>heap_on</c>) and returns that word directly on an atomic read (<c>atomic_read_ok</c>). The nine pointer exchange sites must wait until the heap model and the read contract support both representations.</p>
+</block>
