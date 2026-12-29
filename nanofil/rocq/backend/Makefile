@@ -273,7 +273,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \
   SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectDivide SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectLanes SelectFloat SelectTruncate \
   SelectGoto SelectPhi SelectRoutes SelectFused SelectPair SelectRoots SelectDemand SelectTrace \
-  SelectPollFrame SelectPollWindow SelectPollLinks \
+  SelectPollFrame SelectPollWindow SelectPollLinks SelectPollStep \
   SelectShadow SelectShadowLine SelectShadowBranch SelectPointerRead SelectPointerWrite SelectPointerForm SelectPointerResult
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
