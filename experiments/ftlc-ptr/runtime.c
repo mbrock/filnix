@@ -1652,6 +1652,32 @@ int __pz_os_nanosleep(const long *req, long *rem, void *rd, void *md) {
     return status;
 }
 
+int __pz_os_tcgetattr(int fd, struct termios *t, void *d) {
+    struct termios tmp = {0};
+    __pz_output(d, t, sizeof tmp);
+    int status = tcgetattr(fd, &tmp);
+    if (!status) __pz_commit(d, t, &tmp, sizeof tmp);
+    return status;
+}
+
+int __pz_os_tcsetattr(int fd, int how, const struct termios *t, void *d) {
+    struct termios tmp;
+    __pz_input(d, t, &tmp, sizeof tmp);
+    return tcsetattr(fd, how, &tmp);
+}
+
+unsigned __pz_os_cfgetospeed(const struct termios *t, void *d) {
+    struct termios tmp;
+    __pz_input(d, t, &tmp, sizeof tmp);
+    return cfgetospeed(&tmp);
+}
+
+unsigned __pz_os_cfgetispeed(const struct termios *t, void *d) {
+    struct termios tmp;
+    __pz_input(d, t, &tmp, sizeof tmp);
+    return cfgetispeed(&tmp);
+}
+
 int __pz_os_gettimeofday(struct timeval *tv, void *tz, void *td, void *zd) {
     struct timeval now;
     int zone[2];

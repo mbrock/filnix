@@ -332,7 +332,7 @@ index 54d8572..df339eb 100644
 +                                 "gettimeofday", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
 +                                 "openat", "fchmodat", "mknod", "chown", "lchown", "chroot", "pread", "pwrite",
 +                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
-+                                 "uname", "utimes",
++                                 "uname", "utimes", "tcgetattr", "tcsetattr", "cfgetospeed", "cfgetispeed",
 +                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf",
 +                                 "frexp", "freopen", "tmpnam", "system", "rand", "srand", "fclose", "fflush",
 +                                 "feof", "ferror", "fgetc", "getc", "fputc", "putc", "ungetc", "fileno", "clearerr",

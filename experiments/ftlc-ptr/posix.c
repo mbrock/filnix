@@ -8,6 +8,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -77,7 +78,14 @@ int main(int argc, char **argv, char **envp) {
     case 24: setbuf((FILE *)257, NULL); return 1;
     case 25: return **entry = 'x';
     case 26: *entry = NULL; return 1;
+    case 27: return tcgetattr(-1, (struct termios *)shortbuf);
+    case 28: return tcsetattr(-1, TCSANOW, (struct termios *)shortbuf);
     }
+
+    struct termios tty = {0};
+    tty.c_cflag = B9600;
+    if (tcgetattr(-1, &tty) != -1 || cfgetospeed(&tty) != B9600 ||
+        cfgetispeed(&tty) != B9600 || tcsetattr(-1, TCSANOW, &tty) != -1) return 14;
 
     if (readlink(".", (char *)pair, sizeof pair) != -1 || **pair != 'A') return 2;
     if (symlink(".", "sym") || lstat("sym", &st) || !S_ISLNK(st.st_mode) ||
