@@ -1,0 +1,8 @@
+--- a/fin.c
++++ b/fin.c
+@@ -229 +229,4 @@
+-			enlarge_fin_buffer(fin);
++			if (fin->buff_size - my_size <= BUFFSZ) {
++			    enlarge_fin_buffer(fin);
++			    fin->limit = fin->buff;
++			}
