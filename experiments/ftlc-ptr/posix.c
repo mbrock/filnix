@@ -1,6 +1,8 @@
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <netdb.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -112,8 +114,24 @@ int main(int argc, char **argv, char **envp) {
     case 37: return bind(-1, (void *)shortbuf, 2);
     case 38: return recv(-1, shortbuf, 2, 0);
     case 39: return poll((void *)shortbuf, 1, 0);
+    case 40: return getaddrinfo(shortbuf, NULL, NULL, NULL);
+    case 41: return inet_pton(AF_INET, "127.0.0.1", shortbuf);
     }
 
+    struct addrinfo hints = {.ai_flags = AI_CANONNAME, .ai_family = AF_INET}, *list;
+    char host[64], service[16];
+    struct in_addr address;
+    if (getaddrinfo("127.0.0.1", "443", &hints, &list) || !list->ai_next ||
+        strcmp(list->ai_canonname, "127.0.0.1") || list->ai_next->ai_socktype != SOCK_DGRAM ||
+        getnameinfo(list->ai_addr, list->ai_addrlen, host, sizeof host, service, sizeof service,
+                    NI_NUMERICHOST | NI_NUMERICSERV) || strcmp(host, "127.0.0.1") || strcmp(service, "443") ||
+        inet_pton(AF_INET, host, &address) != 1 || !inet_ntop(AF_INET, &address, host, sizeof host) ||
+        strcmp(host, "127.0.0.1") || !*gai_strerror(EAI_NONAME)) return 21;
+    freeaddrinfo(list);
+    struct hostent *he = gethostbyname("127.0.0.1");
+    struct servent *se = getservbyname("https", "tcp");
+    if (!he || !se || strcmp(he->h_name, host) || memcmp(he->h_addr_list[0], &address, 4) ||
+        strcmp(inet_ntoa(address), host) || ntohs(se->s_port) != 443 || strcmp(se->s_proto, "tcp")) return 22;
     int fds[2], count = 0;
     if (shmget(0, 1, 0) != -1 || errno != ENOTSUP || shmat(0, NULL, 0) != (void *)-1 ||
         errno != ENOTSUP || shmdt(NULL) != -1 || errno != ENOTSUP) return 18;
@@ -121,10 +139,17 @@ int main(int argc, char **argv, char **envp) {
     struct pollfd pfd = {fds[0], POLLIN, 0};
     socklen_t len = 1;
     struct timeval timeout = {0};
-    if (poll(&pfd, 1, 0) != 1 || !(pfd.revents & POLLIN) || select(0, NULL, NULL, NULL, &timeout) ||
+    fd_set ready;
+    FD_ZERO(&ready);
+    FD_SET(fds[0], &ready);
+    if (poll(&pfd, 1, 0) != 1 || !(pfd.revents & POLLIN) || select(fds[0]+1, &ready, NULL, NULL, &timeout) != 1 ||
+        !FD_ISSET(fds[0], &ready) ||
         getpeername(fds[0], (void *)shortbuf, &len) || len != 2 || shortbuf[0] != AF_UNIX ||
         recv(fds[0], shortbuf, 1, 0) != 1 || shortbuf[0] != 'x' || shutdown(fds[1], SHUT_WR) ||
         recv(fds[0], shortbuf, 1, 0) || close(fds[0]) || close(fds[1])) return 20;
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) || sendto(fds[1], "abc", 3, 0, NULL, 0) != 3 ||
+        recvfrom(fds[0], shortbuf, 1, MSG_TRUNC, NULL, NULL) != 3 || shortbuf[0] != 'a' ||
+        close(fds[0]) || close(fds[1])) return 23;
     if (pipe(fds) || write(fds[1], "abc", 3) != 3 || ioctl(fds[0], FIONREAD, &count) || count != 3 ||
         ioctl(fds[0], 0, &count) != -1 || errno != ENOTSUP || close(fds[0]) || close(fds[1])) return 17;
 

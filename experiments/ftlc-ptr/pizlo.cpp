@@ -16,6 +16,7 @@ static bool checked(const Function* f) {
     return !f->blocks.empty() && !f->fnptr_thunk &&
            (!f->is_runtime || f->user_body || pizlo_callbacks(f->name) ||
             f->name == "wcsnlen" ||
+            f->name == "FD_ZERO" || f->name == "FD_SET" || f->name == "FD_CLR" || f->name == "FD_ISSET" ||
             // The scanner permutes argv and saves interior pointers in optarg and cluster.
             f->name == "getopt" || f->name == "getopt_long" || f->name == "getopt_long_only" ||
             f->name.starts_with("__ftl_getopt_") || f->name == "fgetpos" || f->name == "fsetpos" ||

@@ -284,7 +284,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,84 @@ Program Parser::run() {
+@@ -95,6 +95,86 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -327,6 +327,7 @@ index 54d8572..df339eb 100644
 +                                 "wmemchr", "wmemcmp", "wmemcpy", "wcstok", "wcstombs", "mbstowcs", "mbsrtowcs", "wcsrtombs",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets", "execl",
++                                 "getaddrinfo", "freeaddrinfo", "gethostbyname", "getservbyname", "inet_ntoa",
 +                                 "qsort", "qsort_r", "bsearch", "signal", "sigaction", "raise", "kill", "sleep", "pause",
 +                                 "pthread_create", "pthread_join", "pthread_self", "pthread_equal", "pthread_mutex_init",
 +                                 "pthread_key_create", "pthread_key_delete", "pthread_setspecific", "pthread_getspecific",
@@ -346,7 +347,8 @@ index 54d8572..df339eb 100644
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
 +                                 "flockfile", "funlockfile", "getc_unlocked",
 +                                 "shmget", "shmat", "shmdt", "socketpair", "bind", "connect", "accept", "getsockname", "getpeername",
-+                                 "setsockopt", "getsockopt", "send", "recv", "poll", "select",
++                                 "setsockopt", "getsockopt", "send", "recv", "sendto", "recvfrom", "poll", "select",
++                                 "__pz_lookup", "__ftl_find_service", "getnameinfo", "gai_strerror", "inet_pton", "inet_ntop",
 +                                 "__ftl_osb_take", "__ftl_ovf",
 +                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
 +                                 "mkdtemp", "tmpfile", "open", "fcntl", "ioctl", "prctl", "mbrtowc", "mbrlen", "__ftl_assert_fail",
@@ -1408,6 +1410,15 @@ index 599a93f..d7b1daa 100644
  }
  static FILE* __ftl_no_stream(long fd) {
    __builtin_syscall(__FTL_NR_close, fd);
+@@ -1008,7 +1011,7 @@ int getaddrinfo(const char* node, const char* service, const struct addrinfo* hints, struct addrinfo** res) {
+     if (family == 10 && (gflags & 8) && (!n || (gflags & 16))) {
+       int from = n;
+-      if (__ftl_pton4(node, addrs[n])) fams[n++] = 2;
++      if (n < 8 && __ftl_pton4(node, addrs[n])) fams[n++] = 2;
+       else if (!(gflags & 4) && n < 8) n += __ftl_hosts(node, 2, addrs + n, fams + n, 8 - n);
+       for (int k = from; k < n; k++) {
+         unsigned char v4[4];
+         memcpy(v4, addrs[k], 4);
 @@ -1543,6 +1546,7 @@ int system(const char* command) {
      sigaction(2, &__ftl_sys_int, 0);
      sigaction(3, &__ftl_sys_quit, 0);
