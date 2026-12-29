@@ -1,0 +1,132 @@
+--- a/sqlite3.c
++++ b/sqlite3.c
+@@ -15111,5 +15111,5 @@
+ # define __has_extension(x) 0     /* compatibility with non-clang compilers */
+ #endif
+-#if GCC_VERSION>=4007000 || __has_extension(c_atomic)
++#if SQLITE_THREADSAFE
+ # define SQLITE_ATOMIC_INTRINSICS 1
+ # define AtomicLoad(PTR)       __atomic_load_n((PTR),__ATOMIC_RELAXED)
+@@ -18951,5 +18951,5 @@
+   sqlite3_value *pErr;          /* Most recent error message */
+   union {
+-    volatile int isInterrupted; /* True if sqlite3_interrupt has been called */
++    int isInterrupted; /* True if sqlite3_interrupt has been called */
+     double notUsed1;            /* Spacer */
+   } u1;
+@@ -136083,13 +136083,12 @@
+ ** https://en.wikipedia.org/wiki/Kahan_summation_algorithm
+ **
+-** Variables are marked "volatile" to defeat c89 x86 floating point
+-** optimizations can mess up this algorithm.
++** This FTLC build uses binary64 arithmetic without reassociation.
+ */
+ static void kahanBabuskaNeumaierStep(
+-  volatile SumCtx *pSum,
+-  volatile double r
++  SumCtx *pSum,
++  double r
+ ){
+-  volatile double s = pSum->rSum;
+-  volatile double t = s + r;
++  double s = pSum->rSum;
++  double t = s + r;
+   if( fabs(s) > fabs(r) ){
+     pSum->rErr += (s - t) + r;
+@@ -136103,5 +136102,5 @@
+ ** Add a (possibly large) integer to the running sum.
+ */
+-static void kahanBabuskaNeumaierStepInt64(volatile SumCtx *pSum, i64 iVal){
++static void kahanBabuskaNeumaierStepInt64(SumCtx *pSum, i64 iVal){
+   if( iVal<=-4503599627370496LL || iVal>=+4503599627370496LL ){
+     i64 iBig, iSm;
+@@ -136119,5 +136118,5 @@
+ */
+ static void kahanBabuskaNeumaierInit(
+-  volatile SumCtx *p,
++  SumCtx *p,
+   i64 iVal
+ ){
+@@ -148585,5 +148584,6 @@
+ #endif
+   Db *pDb;
+-  char const *azArg[6];
++  char const **azArg = sqlite3DbMallocRawNN(db, 6*sizeof(*azArg));
++  if( !azArg ) return SQLITE_NOMEM;
+   int meta[5];
+   InitData initData;
+@@ -148626,4 +148626,5 @@
+   initData.mxPage = 0;
+   sqlite3InitCallback(&initData, 5, (char **)azArg, 0);
++  sqlite3DbFree(db, azArg);
+   db->mDbFlags &= mask;
+   if( initData.rc ){
+@@ -149079,5 +149080,7 @@
+   int rc = SQLITE_OK;       /* Result code */
+   int i;                    /* Loop counter */
+-  Parse sParse;             /* Parsing context */
++  Parse *pContext = sqlite3DbMallocZero(db, sizeof(Parse));
++  if( !pContext ) return SQLITE_NOMEM;
++#define sParse (*pContext)
+
+   /* sqlite3ParseObjectInit(&sParse, db); // inlined for performance */
+@@ -149220,4 +149223,6 @@
+
+   sqlite3ParseObjectReset(&sParse);
++#undef sParse
++  sqlite3DbFree(db, pContext);
+   return rc;
+ }
+@@ -173652,7 +173657,4 @@
+   WhereInfo *pWInfo;          /* WHERE analysis context */
+   Index *pProbe;              /* An index we are evaluating */
+-  Index sPk;                  /* A fake index object for the primary key */
+-  LogEst aiRowEstPk[2];       /* The aiRowLogEst[] value for the sPk index */
+-  i16 aiColumnPk = -1;        /* The aColumn[] value for the sPk index */
+   SrcList *pTabList;          /* The FROM clause */
+   SrcItem *pSrc;              /* The FROM clause btree term to add */
+@@ -173680,27 +173682,29 @@
+     pProbe = pTab->pIndex;
+   }else{
+-    /* There is no INDEXED BY clause.  Create a fake Index object in local
+-    ** variable sPk to represent the rowid primary key index.  Make this
++    /* Allocate the rowid primary key index in the planner's arena. Make this
+     ** fake index the first in a chain of Index objects with all of the real
+     ** indices to follow */
+     Index *pFirst;                  /* First of real indices on the table */
+-    memset(&sPk, 0, sizeof(Index));
+-    sPk.nKeyCol = 1;
+-    sPk.nColumn = 1;
+-    sPk.aiColumn = &aiColumnPk;
+-    sPk.aiRowLogEst = aiRowEstPk;
+-    sPk.onError = OE_Replace;
+-    sPk.pTable = pTab;
+-    sPk.szIdxRow = 3;  /* TUNING: Interior rows of IPK table are very small */
+-    sPk.idxType = SQLITE_IDXTYPE_IPK;
+-    aiRowEstPk[0] = pTab->nRowLogEst;
+-    aiRowEstPk[1] = 0;
++    struct { Index pk; LogEst rows[2]; i16 column; } *tmp;
++    tmp = sqlite3WhereMalloc(pWInfo, sizeof(*tmp));
++    if( !tmp ) return SQLITE_NOMEM;
++    memset(tmp, 0, sizeof(*tmp));
++    tmp->column = -1;
++    tmp->rows[0] = pTab->nRowLogEst;
++    pProbe = &tmp->pk;
++    pProbe->nKeyCol = 1;
++    pProbe->nColumn = 1;
++    pProbe->aiColumn = &tmp->column;
++    pProbe->aiRowLogEst = tmp->rows;
++    pProbe->onError = OE_Replace;
++    pProbe->pTable = pTab;
++    pProbe->szIdxRow = 3;
++    pProbe->idxType = SQLITE_IDXTYPE_IPK;
+     pFirst = pSrc->pSTab->pIndex;
+     if( pSrc->fg.notIndexed==0 ){
+       /* The real indices of the table are only considered if the
+       ** NOT INDEXED qualifier is omitted from the FROM clause */
+-      sPk.pNext = pFirst;
++      pProbe->pNext = pFirst;
+     }
+-    pProbe = &sPk;
+   }
+   rSize = pTab->nRowLogEst;

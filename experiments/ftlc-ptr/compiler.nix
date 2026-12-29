@@ -5,10 +5,15 @@
   ftlc,
   lz4,
   runCommand,
+  unzip,
   zlib,
   zstd,
 }:
 let
+  sqlite = fetchurl {
+    url = "https://www.sqlite.org/2026/sqlite-amalgamation-3540000.zip";
+    hash = "sha256-aOkTsP6OxrTl85HFlKKIcohOgNbNBCoeUMlXvka1qk0=";
+  };
   sbase = fetchurl {
     url = "https://dl.suckless.org/sbase/sbase-0.1.tar.gz";
     hash = "sha256-hva7Z7zH3zuno/Edpy6uss9Ywj6aNafbzTFjldk0xjQ=";
@@ -104,6 +109,32 @@ ftlc.overrideAttrs (
     patches = [ ./ptr.patch ];
     dontPatchELF = true;
     dontStrip = true;
+    passthru.sqlite = runCommand "ftlc-ptr-sqlite-3.54.0" { } ''
+      export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
+      ${unzip}/bin/unzip -q ${sqlite}
+      cd sqlite-amalgamation-3540000
+      mkdir -p "$out/bin" "$out/libexec/native"
+      sources=(-O3 -I. -DSQLITE_THREADSAFE=0 -DSQLITE_DISABLE_INTRINSIC -DSQLITE_MAX_MMAP_SIZE=0
+               -DSQLITE_OMIT_WAL -DSQLITE_OMIT_LOAD_EXTENSION sqlite3.c ${./query.c})
+      ${ftlc}/bin/ftlc "''${sources[@]}" -o "$out/libexec/native/query"
+      patch -p1 < ${./sqlite.patch}
+      ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" -o "$out/bin/query"
+      sql="CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT);
+           BEGIN; INSERT INTO t VALUES(1,'abc'),(2,'ghi'),(3,'def'); COMMIT;
+           BEGIN; DELETE FROM t; ROLLBACK;
+           SELECT id,name FROM t ORDER BY name;
+           WITH RECURSIVE x(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM x WHERE i<10000)
+             SELECT sum(i) FROM x;
+           SELECT sum(column1) FROM (VALUES(1e16),(1.0),(-1e16));"
+      "$out/libexec/native/query" "$sql" > native
+      "$out/bin/query" "$sql" > checked
+      cmp native checked
+      printf '1|abc\n3|def\n2|ghi\n50005000\n1.0\n' | cmp - checked
+      if "$out/bin/query" 'SELECT * FROM missing' 2> error; then exit 1; fi
+      grep -Fx 'no such table: missing' error
+      mkdir -p "$out/share/licenses"
+      cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
+    '';
     passthru.zstd = runCommand "ftlc-ptr-zstd-${zstd.version}" { } ''
       export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
       cp -R ${zstd.src}/. .

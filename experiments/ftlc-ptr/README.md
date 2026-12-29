@@ -79,6 +79,31 @@ and I/O. The script checks the output after stopping the clock. `head` and
 a chain of 1,100 edges. `wc` counts lines, words and characters in 640 KiB
 of UTF-8 text. `tr` converts the same text to uppercase.
 
+## How to run SQLite in memory
+
+The `ftlc-ptr.sqlite` package builds SQLite with a small [query driver](query.c).
+It takes a SQL script as one argument and starts a fresh in-memory database
+on each invocation. It prints one row per line and separates columns with
+`|`. The build compares transactions, sorting, recursive queries and sums
+with the same driver linked to unmodified SQLite under plain FTLC.
+
+```sh
+db=$(nix build .#ftlc-ptr.sqlite --no-link --print-out-paths)
+"$db/bin/query" 'CREATE TABLE t(x); INSERT INTO t VALUES(6),(7); SELECT sum(x) FROM t;'
+```
+
+SQLite borrows stack storage while it prepares a query. When it saves a
+stack address on the heap, checked FTLC drops the pointer's bounds. The
+next access stops the query. The [port](sqlite.patch) moves three such
+objects to the heap: the schema arguments, the parser and a temporary
+index that the query planner uses to look up rows by number.
+
+Both builds disable threads, memory mapping, extension loading and the
+write-ahead log. The driver cannot interrupt a running query. The checked
+build uses ordinary loads and stores for the interrupt flag and for sums
+because the pass rejects atomic and volatile accesses. The build checks
+that summing `1e16`, `1.0` and `-1e16` still gives `1.0`.
+
 ## How compression programs lend buffers to a stream
 
 The `ftlc-ptr.zstd` package builds zstd's `streaming_compression` and
