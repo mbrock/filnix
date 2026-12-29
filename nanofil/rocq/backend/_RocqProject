@@ -1215,6 +1215,7 @@ SelectLanes.v
 SelectFloat.v
 SelectTruncate.v
 SelectOffset.v
+SelectCarry.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v
