@@ -4,6 +4,9 @@ with ports;
   # FTLC's static libc always fails dlopen and dlsym. OpenSSL's no-module
   # leaves the loader in libcrypto even when all providers are built in.
   (configure "no-dso")
+  # Checked FTLC cannot fork a threaded process. Keep library threads and
+  # build the command without the multi-process speed and responder modes.
+  (configure "-DHAVE_FORK=0")
   # Use the datagram BIO's sendto/recvfrom path. Checked FTLC does not
   # transfer ancillary data through native message headers.
   (configure "-DNO_RECVMMSG")
