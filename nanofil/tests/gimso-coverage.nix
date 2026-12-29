@@ -15,7 +15,7 @@ let
         [
           ''
             export COVERAGE_DIR=$out
-            sed -i '/^  "\$model" --module/i\  cp "$terms" "$COVERAGE_DIR/$(echo "$f" | sha256sum | cut -d" " -f1).terms" || exit 1' rocq/scripts/gate.sh
+            sed -i '/^  "\$model" --module/i\  id=$(echo "$f" | sha256sum | cut -d" " -f1)\n  cp "$terms" "$COVERAGE_DIR/$id.terms" || exit 1\n  echo "$f" > "$COVERAGE_DIR/$id.source"' rocq/scripts/gate.sh
             patchShebangs''
         ]
         old.buildCommand;
@@ -48,6 +48,7 @@ let
         mv nanofil_backend.ml original.ml
         ${pkgs.python3}/bin/python3 ${./gimso-cache.py} < original.ml > nanofil_backend.ml
         sed '/^let report =/,$d' "$tree/backend/extraction/main.ml" > count.ml
+        echo 'let provider_file = "${./gimso-coverage.providers}"' >> count.ml
         cat ${./gimso-coverage.ml} >> count.ml
         ocamlfind ocamlopt -w -a -package zarith -linkpkg nanofil_backend.mli nanofil_backend.ml count.ml -o $out
       '';

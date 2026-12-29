@@ -381,10 +381,41 @@ let selection inc blocks rejected (x, ok) =
 
 let classes = ["reporter"; "runtime"; "other module"; "outside"]
 let runtime name = String.starts_with ~prefix:"filc_" name
+
+(* A tag cannot distinguish W from L. Check the provider's fixed classes
+   and result independently, including when two nonzero tags agree. *)
+let widths ks = String.concat "" (List.map cls ks)
+let result_class = function
+  | RVoid -> "V" | RData -> "B" | RClass k -> cls k | RTuple ks -> "T" ^ widths ks
+
+let providers = Hashtbl.create 512
+let () = In_channel.with_open_text provider_file (fun ic ->
+  In_channel.input_lines ic |> List.iter (fun line ->
+    if line <> "" && line.[0] <> '#' then match String.split_on_char ' ' line with
+    | source :: tag :: result :: args :: (_ :: _ as names) ->
+        let scope = if String.contains source '/' then source else "" in
+        List.iter (fun n -> Hashtbl.add providers (scope,n)
+          (tag, result, if args = "-" then "" else args)) names
+    | _ -> failwith ("Bad provider row: " ^ line)))
+
+(* SelectRuntime.outside_name quantifies over the original IR. The table
+   in SelectLibrary.linked_imports applies even to unselected neighbours. *)
+let outside_calls md sy =
+  List.concat_map (function IFunc f -> List.concat_map (fun b ->
+    List.filter_map (function
+      | Call (d, Global n, args) when find_direct n md = None && find_alias n md = None &&
+          getter_target sy n = GetExternal n && not (nm_mem n sy.sy_data) && not (is_free_name n) ->
+          let tag = Option.map Big_int_Z.string_of_big_int (call_signature d args) in
+          Some (name_text n, tag, result_class (result_ret d), widths (List.map arg_class args), generic_capable d args)
+      | _ -> None) b.b_insts) f.fn_blocks
+    | _ -> []) md
+
 let measure index dir =
   let stats = Hashtbl.create 128 in
   let exports = Hashtbl.create 128 and pending = Hashtbl.create 128 in
-  let inc k = Hashtbl.replace stats k (count stats k + 1) in
+  let package = Hashtbl.create 128 and imports = ref [] in
+  let add k n = Hashtbl.replace stats k (count stats k + n) in
+  let inc k = add k 1 in
   let lines decode ls =
     let rejected = ref [] in
     let structural = ref true in
@@ -423,6 +454,10 @@ let measure index dir =
     let text = In_channel.with_open_bin (Filename.concat dir file) In_channel.input_all in
     let md = Option.get (decode_module (Option.get (reader text ()))) in
     let sy = module_symbols md in
+    let scope = if index <> 0 then file else
+      let path = In_channel.with_open_text (Filename.concat dir (Filename.chop_extension file ^ ".source"))
+        (fun ic -> String.trim (In_channel.input_all ic)) in
+      Filename.concat (Filename.basename (Filename.dirname path)) (Filename.basename path) in
     inc "modules";
     let outputs = List.map (fun piece -> Option.get (piece ())) (module_code_allocated md) in
     (* Only direct calls consult the file in file_decode. Supply the matching
@@ -465,6 +500,10 @@ let measure index dir =
     List.iteri (fun i it -> match it with
       | IFunc f ->
           incr functions;
+          if index <> 0 && (f.fn_linkage = TAtom "export" || f.fn_linkage = TAtom "weak") then (
+            let tag = match Option.get (public_object f) with
+              | GenericOnly _ -> "0" | FastAndGeneric (s,_,_,_) -> Big_int_Z.string_of_big_int s in
+            Hashtbl.add package (name_text f.fn_name) (tag, result_class f.fn_ret, widths (List.map fst f.fn_params)));
           let name = Printf.sprintf "%s/%s:%d:%s" (List.nth ["corpus";"hello";"zlib";"Lua";"SQLite"] index) file i (name_text f.fn_name) in
           let misses = match family_sites md sy i it with
            | None -> inc "no driver plan"; None
@@ -606,11 +645,14 @@ let measure index dir =
         List.iter (Hashtbl.remove entries) rejected;
         if rejected <> [] then prune () in
       prune ();
-      assert (closed_calls md selected && family_scope md selected);
-      Hashtbl.iter (fun _ f ->
-        inc "covered entries";
-        if f.fn_linkage = TAtom "export" then inc "covered exports") entries);
-    if !all_plain && !retained && Hashtbl.length entries = !functions then (
+      assert (closed_calls md selected && family_scope md selected))
+    else Hashtbl.clear entries;
+    let selected = Hashtbl.length entries in
+    let public = Hashtbl.fold (fun _ f n -> if f.fn_linkage = TAtom "export" then n+1 else n) entries 0 in
+    let whole = !all_plain && !retained && selected = !functions in
+    add "covered entries" selected; add "covered exports" public;
+    imports := (scope, outside_calls md sy, selected, public, whole) :: !imports;
+    if whole then (
       let record prefix =
         inc (prefix ^ " modules");
         let key = prefix ^ " functions" in
@@ -624,6 +666,35 @@ let measure index dir =
     if !all_plain then (inc "plain modules";
       Hashtbl.replace stats "ceiling in plain modules" (count stats "ceiling in plain modules" + !eligible))));
   (* Delay classification until later modules have supplied their exports. *)
+  List.iter (fun (scope,calls,selected,public,whole) ->
+    let fast = ref true and compatible = ref true in
+    List.iter (fun (name,tag,result,args,capable) ->
+      inc "outside call sites";
+      let rows = if index = 0 then Hashtbl.find_all providers (scope,name) else Hashtbl.find_all package name in
+      let rows = if rows = [] then Hashtbl.find_all providers ("",name) else rows in
+      let reject reason =
+        inc reason; compatible := false;
+        inc ("link failure: " ^ reason ^ " " ^ scope ^ " " ^ name) in
+      match rows with
+      | [] -> reject "missing provider"
+      | ["0",ret,fixed] ->
+          fast := false;
+          if result <> ret || not (String.starts_with ~prefix:fixed args) then reject "generic type mismatch"
+          else if not capable then (
+            if String.exists (function 'S' | 'D' | 'X' -> true | _ -> false) args then (
+              inc "generic float arguments";
+              if whole then inc "generic floats in covered");
+            reject "generic guard failed")
+          else inc "generic compatible"
+      | [expected,ret,fixed] ->
+          if tag <> Some expected then reject "fast tag mismatch"
+          else if result <> ret || args <> fixed then reject "fast type mismatch"
+          else inc "fast compatible"
+      | _ -> reject "conflicting providers") calls;
+    let record prefix =
+      add (prefix ^ " entries") selected; add (prefix ^ " exports") public;
+      if whole then (inc (prefix ^ " modules"); add (prefix ^ " functions") selected) in
+    if !compatible then (record "link-aware"; if !fast then record "fast-only")) !imports;
   Hashtbl.iter (fun name n ->
     let kind = if runtime name then "runtime" else if Hashtbl.mem exports name then "other module" else "outside" in
     Hashtbl.replace stats (kind ^ ": " ^ name) n) pending;
@@ -647,6 +718,16 @@ let () =
   print_endline "Indirect targets are unknown. The no indirect rows exclude even generic adapters.";
   List.iter row ["covered modules"; "covered with functions"; "covered without functions"; "covered functions";
     "GIMSO modules"; "GIMSO functions"; "GIMSO no indirect modules"; "GIMSO no indirect functions"];
+  print_endline "Fast-only and link-aware rows check every direct outside call in the module, even for one covered entry.";
+  print_endline "Link-aware also accepts generic-capable calls to zero-tag providers. Cross-file proofs still require fast calls.";
+  print_endline "Package definitions and expected library and test headers check ABI compatibility, not linked execution or runtime promises.";
+  List.iter row ["fast-only entries"; "link-aware entries"; "fast-only exports"; "link-aware exports";
+    "fast-only modules"; "link-aware modules"; "fast-only functions"; "link-aware functions";
+    "outside call sites"; "fast compatible"; "generic compatible"; "missing provider"; "conflicting providers";
+    "fast tag mismatch"; "fast type mismatch"; "generic type mismatch"; "generic guard failed";
+    "generic float arguments"; "generic floats in covered"];
+  Hashtbl.to_seq_keys total |> Seq.filter (String.starts_with ~prefix:"link failure: ")
+  |> List.of_seq |> List.sort String.compare |> List.iter row;
   print_endline "Per-function and per-site counts are not a theorem. Functions without plans have no sites.";
   List.iter row ["own items in family"; "no driver plan"];
   print_endline "In functions blocked only by direct calls, local calls target a same-module implementation.";

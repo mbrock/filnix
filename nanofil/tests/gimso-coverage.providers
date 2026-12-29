@@ -1,0 +1,238 @@
+# Source, object tag, result, fixed argument classes, then one or more names.
+# W and L share a signature digit. Keep their declared widths here. V means
+# void, T introduces tuple results, X is long double and - means no arguments.
+# Zero marks a generic entry, even when the first address is nonzero.
+#
+# These are expected providers, not a record of dynamic symbol resolution.
+# The library tags come from the pinned Fil-C getter payloads (atexit from
+# the linked Hello executable). The sysroot declarations give their types.
+# Package definitions come directly from the gate IR, not from this list.
+libc 0 V WWP error
+libc 0 W - getpid getuid sched_yield
+libc 0 W P chdir printf wprintf
+libc 0 W PLP snprintf
+libc 0 W PP __isoc99_sscanf fprintf fwprintf sprintf
+libc 0 W PPP execve
+libc 0 W PW open open64
+libc 0 W WL ioctl
+libc 0 W WPP getsockname
+libc 0 W WPW bind
+libc 0 W WW fcntl listen
+libc 0 W WWW socket
+libc 1 V - abort
+libc 2 L - __ctype_get_mb_cur_max clock
+libc 2 W - fork
+libc 9 P - __ctype_b_loc __ctype_tolower_loc __ctype_toupper_loc __errno_location dlerror localeconv tmpfile tmpfile64
+libc 134 V W _Exit _exit exit
+libc 135 L L labs
+libc 135 L W sysconf
+libc 135 W W abs close fsync htonl isatty iswalnum iswalpha iswblank iswcntrl iswdigit iswgraph iswlower iswprint iswpunct iswspace iswupper iswxdigit putchar raise towlower usleep wcwidth
+libc 142 P L malloc
+libc 142 P W getpwuid nl_langinfo strerror
+libc 1065 V P __cxa_finalize clearerr flockfile funlockfile perror rewind
+libc 1066 L P __fbufsize __fpending ftell ftello64 mktime strlen time
+libc 1066 W P __uflow atexit atoi closedir dlclose fclose feof ferror fflush fgetc fileno getc iconv_close mbsinit mkstemp64 pclose pipe pthread_barrier_wait puts remove sigemptyset system unlink unsetenv wait
+libc 1068 D P atof
+libc 1073 P P getenv localtime opendir readdir64 strdup
+libc 1598 W WW dup2
+libc 1600 D LL difftime
+libc 1605 P LL aligned_alloc calloc
+libc 2528 V PW _longjmp longjmp siglongjmp
+libc 2529 L PL strnlen
+libc 2529 W PL gethostname
+libc 2529 W PW access chmod mkdir
+libc 2536 P PL realloc
+libc 2536 P PW dlopen strchr strrchr
+libc 11839 W WP fputc fstat getrusage ungetc
+libc 11846 P WP setlocale signal
+libc 12770 L PP strcspn strspn
+libc 12770 W PP fputs gettimeofday lstat64 nanosleep on_exit pthread_join rename stat64 strcmp strcoll symlink utimes vprintf
+libc 12772 D PP strtod
+libc 12777 P PP dlsym fopen fopen64 gmtime_r iconv_open localtime_r popen realpath stpcpy strcat strcpy strpbrk strstr
+libc 17691 L WLW lseek64
+libc 18622 W PLL posix_memalign
+libc 18622 W PLW fseek fseeko64
+libc 18629 P PLL reallocarray
+libc 18629 P PWL memchr memset
+libc 27932 L WPL read write
+libc 27932 W WPW connect waitpid
+libc 28863 L PPL readlink
+libc 28863 L PPW strtol strtoll strtoul
+libc 28863 W PPL memcmp strncmp
+libc 28863 W PPW pthread_barrier_init setenv
+libc 28870 P PPL memcpy memmove mempcpy strncpy
+libc 131280 P PWP fgets
+libc 140583 W WPP __vprintf_chk accept setitimer sigaction
+libc 141514 W PPP __cxa_atexit vfprintf
+libc 141521 P PPP freopen64 strtok_r
+libc 205886 W PPWL setvbuf
+libc 1434805 V PLLP qsort
+libc 1434806 L PLLP fread fwrite
+libc 1445046 V PPWP __assert_fail
+libc 1445047 L PPLP mbrtoc32 mbrtowc
+libc 1546526 W WWPP __vdprintf_chk
+libc 1547457 L PLPP strftime
+libc 1547457 W PLPP vsnprintf
+libc 1547457 W PWPP __vfprintf_chk
+libc 1557698 W PPPP pthread_create
+libc 17012830 W PWLPP __vsprintf_chk
+libc 17134791 W WPPPP getopt_long
+libc 17135722 L PPPPP iconv
+libc 23562688 P PLWWWL mmap
+libc 187131933 W PLWLPP __vsnprintf_chk
+libm 2 W - fegetround
+libm 135 W W fesetround
+libm 403 D D acos asin ceil cos exp fabs floor log log10 log2 sin sqrt tan
+libm 1732 S SW ldexpf
+libm 1866 D DW ldexp
+libm 4792 D DD atan2 fmod pow
+libm 12107 D DP frexp
+libm 35381 S SSS fmaf
+libm 53071 D DDD fma
+libpizlo 0 L - zgc_request_fresh zgc_requested_cycle
+libpizlo 0 P P zgetlower
+libpizlo 0 P PP zcall
+libpizlo 0 V P zsafety_error
+libpizlo 0 V PPL zmemmove
+libpizlo 0 W - __cpu_indicator_init
+libpizlo 1 V - zgc_request_and_wait
+
+# Each corpus test links separately. The caller names its companion under
+# tests/c/prog/lib or tests/filc. These rows use its header and lowered ABI.
+# A declaration without a companion supplies no provider.
+prog/alias-objects.c 12770 W PP same_from_clang
+prog/alias-objects.c 2 W - from_clang
+prog/alias.c 2 W - from_clang
+prog/aligned.c 0 L LLLLLLLL c_outer_sum
+prog/aligned.c 0 L W c_va
+prog/aligned.c 0 V PL c_pa
+prog/aligned.c 1598 L LW c_a16 c_lo c_ub
+prog/atomic-ptr.c 1066 L P peer_check
+prog/atomic-rmw.c 9 P - stack_pop
+prog/byval.c 0 L LL c_tight
+prog/byval.c 0 L LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLPL c_huge
+prog/byval.c 0 L LLPLL c_trio c_trio_wide
+prog/byval.c 0 L LLPLPW c_mix
+prog/byval.c 0 L PPPPPPLLLLLL c_wide
+prog/byval.c 0 L W c_vsum
+prog/byval.c 0 V PLLLLD c_reals
+prog/byval.c 0 V PLPLL c_mk
+prog/byval.c 0 W LLL c_text
+prog/byval.c 1066 L P c_calls_back c_generic
+prog/c11-atomics.c 1066 L P peer_check
+prog/common-symbols.c 1 V - companion_set
+prog/common-symbols.c 141514 W PPP companion_same
+prog/common.c 1 V - bump
+prog/common.c 2 W - lib_own
+prog/complex.c 0 D LLLL cl_sum
+prog/complex.c 0 L L cl_halve
+prog/complex.c 0 TLL LLLL cl_im
+prog/complex.c 4 D - cl_calls
+prog/complex.c 4825 TDD DD cl_rot
+prog/constructor.c 1 V - c_declared
+prog/extern-inline.c 135 W W c99_only
+prog/extern-inline.c 2 W - check_external
+prog/filc-asm.c 2 W - __GI_ext from_clang
+prog/filc-suite-idioms.c 1 V - call_renamed
+prog/fstructs.c 0 D SLLSDDDLDPPDLDS c_take
+prog/fstructs.c 0 D W c_vtake
+prog/fstructs.c 0 L S c_f2
+prog/fstructs.c 0 TLS S c_f3
+prog/fstructs.c 1068 D P c_calls_back c_generic
+prog/fstructs.c 1731 L SW c_fi
+prog/fstructs.c 269 S S c_f1
+prog/fstructs.c 403 D D c_d1
+prog/fstructs.c 425 TDS D c_df
+prog/fstructs.c 436 TDD D c_d2
+prog/fstructs.c 4537 TDL LD c_dl
+prog/fstructs.c 4557 TLD LD c_ld
+prog/fstructs.c 5495 TPD PD c_pd
+prog/fstructs.c 5545 TDP PD c_dp
+prog/gnu89-inline-only.c 1598 W WW wrapped
+prog/gnu89-inline.c 135 W W call_plain call_twice
+prog/knr.c 2 W - callers
+prog/ldouble.c 0 TLL W c_vsum
+prog/ldouble.c 0 TLL WLLLDLLLWLLLLL c_mix
+prog/ldouble.c 1069 X P c_calls_back
+prog/ldouble.c 2000 X XW c_scale
+prog/ldouble.c 5 X - c_generic
+prog/ldouble.c 537 X X c_ld1
+prog/ldouble.c 71289 V PXX c_ld2
+prog/ldouble.c 77141 V PPX c_ldp
+prog/memcpy-small.c 1066 L P lib_check
+prog/memcpy-small.c 131280 P PLP lib_make
+prog/object-alignment.c 2529 W PW misaligned
+prog/over-aligned.c 1066 W P clang_local
+prog/over-aligned.c 2529 W PW clang_misaligned
+prog/packed.c 1066 L P c_pk_sum
+prog/packed.c 2528 V PL c_pk
+prog/section.c 135 W W lib_call
+prog/setjmp.c 134 V W mask_set
+prog/setjmp.c 2 W - mask_is_set
+prog/shared-thunks-clang.c 0 D W c_mix
+prog/shared-thunks-clang.c 0 L LLLLLLLLLLLLLLLLWL c_big
+prog/shared-thunks-clang.c 0 L W c_isum
+prog/shared-thunks-clang.c 1609 TLL LL c_two
+prog/shared-thunks-clang.c 2 L - c_calls
+prog/shared-thunks.c 0 D W c_mix
+prog/shared-thunks.c 0 L LLLLLLLLLLLLLLLLWL c_big
+prog/shared-thunks.c 0 L W c_isum
+prog/shared-thunks.c 1609 TLL LL c_two
+prog/shared-thunks.c 2 L - c_calls
+prog/static-prior.c 2 W - other_unit
+prog/static-thunks.c 135 W W other
+prog/structs.c 1066 L P c_calls_back c_generic
+prog/structs.c 1073 P P c_up
+prog/structs.c 1161 TPP P c_pp
+prog/structs.c 135 L W c_odd c_small
+prog/structs.c 146 TLL L c_two c_two_wide
+prog/structs.c 23674401 L LLPLLL c_take
+prog/structs.c 2547 TPL PL c_pw c_pw_wide
+prog/structs.c 28862 V PPL c_big
+prog/thread-local.c 130342 L WWP clang_round
+prog/thread-local.c 135 L W clang_check
+prog/thread-local.c 2 W - clang_static_local
+prog/thread-local.c 9 P - clang_counter_address
+prog/tls-alias.c 135 W W clang_side
+prog/transparent-union.c 1066 L P c_ptr c_word
+prog/transparent-union.c 135 L L c_mixed
+prog/transparent-union.c 135 W L c_int
+prog/transparent-union.c 2 L - c_calls
+prog/vararg-thunk-width.c 2528 V PL c_print64
+prog/weak-symbols-clang.c 135 W W c_alias c_weak_alone
+prog/weak-symbols-clang.c 2 L - c_probe
+prog/weak-symbols-clang.c 2 W - both_weak_from_c
+prog/weak-symbols.c 135 W W c_alias c_weak_alone
+prog/weak-symbols.c 2 L - c_probe
+prog/weak-symbols.c 2 W - both_weak_from_c
+prog/weakref.c 135 W W target
+filc/asm-fixed.ir 1 V - tick
+filc/exceptions.ir 2 L - raise_reg
+filc/exceptions.ir 90 TLP - raise_buffer
+filc/float.ir 0 D W cvar
+filc/float.ir 1 V - churn
+filc/float.ir 1068 D P cconsume
+filc/float.ir 12107 D DP cdouble
+filc/float.ir 3993 S PS cfloat
+filc/float.ir 55564989943673424 D LPDDDDDDDDDLLLL cwide
+filc/float.ir 7286229 TLP DPLPD cbuffer
+filc/gc.ir 134 V L c_gc
+filc/gc.ir 142 P L c_value
+filc/interop.ir 1066 L P c_five c_len
+filc/interop.ir 1073 P P c_mid
+filc/lower-donor.ir 1 V - c_collect
+filc/lower-donor.ir 9 P - c_value
+filc/lowers.ir 1 V - c_collect
+filc/lowers.ir 9 P - c_other c_pair
+filc/pointer-effects.ir 1 V - c_collect
+filc/pointer-effects.ir 142 P L c_value
+filc/pointer-effects.ir 9 P - c_large
+filc/reuse-gc.ir 134 V L c_gc
+filc/setjmp.ir 1 V - collect jump_a jump_c
+filc/setjmp.ir 142 P W pick
+filc/setjmp.ir 2 W - again
+filc/slow-calls.ir 2 L - queue_signal
+filc/slow-calls.ir 9 P - signal_buffer signal_large signal_value
+filc/variadic.ir 0 L W csum
+filc/variadic.ir 1 V - churn
+filc/variadic.ir 1066 L P cconsume
