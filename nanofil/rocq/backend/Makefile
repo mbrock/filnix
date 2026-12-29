@@ -272,6 +272,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectStoreHeap SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \
   SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectDivide SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectLanes SelectFloat SelectTruncate \
+  SelectOffset \
   SelectGoto SelectPhi SelectRoutes SelectFused SelectPair SelectRoots SelectDemand SelectTrace \
   SelectPollFrame SelectPollWindow SelectPollLinks SelectPollStep \
   SelectShadow SelectShadowLine SelectShadowBranch SelectPointerRead SelectPointerWrite SelectPointerForm SelectPointerResult
