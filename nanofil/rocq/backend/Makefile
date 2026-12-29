@@ -292,7 +292,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAuxSlot SelectPairWrite SelectShadowWrite SelectClearShadow SelectRootedReload \
   SelectClearForm SelectClearStep SelectClearTrace SelectClearAfter SelectClearPayload SelectClearSegment SelectClear \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \
-  LocatedReplay LocatedReuse LocatedForward OpenIR OpenLocated OpenReplay
+  LocatedReplay LocatedReuse LocatedForward OpenIR OpenLocated OpenReplay OpenSoundness
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
