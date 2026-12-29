@@ -105,6 +105,25 @@ jobs:
           else
             echo 'Reprinting the whole backend because the parser or printer changed.'
           fi
+      # A lost runner can leave GitHub with no job log at all. Save proof
+      # substitution and assembly timings before comparisons and reprints.
+      - name: Assemble backend from proof objects
+        if: github.event_name == 'push'
+        run: |
+          python3 nanofil/tests/watch.py --label 'Backend assembly' --warn-after 1500 --timeout 3300 -- \
+            nix build -L --no-link --cores 4 .#checks.x86_64-linux.nanofil-backend.backendBuild 2>&1 |
+            tee nanofil-backend.log |
+            grep --line-buffered -E '^@@nanofil-progress |^building .*nanofil-backend-build\.drv' |
+            while IFS= read -r line; do
+              echo "$(date -u +%FT%TZ) $line"
+              free -m
+              df -h / /nix /tmp
+            done | tee backend-assembly.log
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && success()
+        with:
+          name: backend-assembly
+          path: backend-assembly.log
       - name: Build and compare
         # A job timeout cancels the upload too. Bound this step separately
         # even if the watchdog or the log pipe stops making progress.
@@ -113,7 +132,7 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           set -o pipefail
-          echo "$(date -u +%FT%TZ) backend part $PART on $GITHUB_SHA" | tee nanofil-backend.log
+          echo "$(date -u +%FT%TZ) backend part $PART on $GITHUB_SHA" | tee -a nanofil-backend.log
           if [ "$PART" = 0 ]; then
             # The proof tree outgrew thirty minutes on a hosted runner: a
             # run on 2026-12-28 compiled 1,123 files and then hit the limit.
@@ -137,8 +156,7 @@ jobs:
             grep --line-buffered -E '^@@nanofil-progress |^building .*nanofil-backend(-build)?\.drv|^nanofil-backend-build> make: Leaving directory|^nanofil-backend> (Selected |build and reprint |@@nanofil-progress .*label=backend parse/typecheck )' |
             while IFS= read -r line; do
               echo "$line"
-              # Sample the host, outside the Nix sandbox. The live log survives
-              # a shutdown even when the runner cannot upload the artifact.
+              # Sample the host outside the Nix sandbox.
               if [[ $line == @@nanofil-progress* || $line == 'nanofil-backend> @@nanofil-progress '*start* ]]; then
                 free -m
                 df -h / /nix /tmp
