@@ -1,13 +1,16 @@
-(** The compiler returns a list of pieces that the driver
-    evaluates on demand. We recover the final IR from either
-    entry point for register allocation. When all the pieces
-    succeed, we can identify the lines of the function that
-    contains a reached [[check]].
+(** The compiler produces assembly one piece at a time. Once
+    every piece succeeds, we can find the lines for the function
+    that contains a [[check]] we reached in the IR. We can recover
+    that IR whichever way we asked the compiler to assign registers.
 
     Validation rules out [[unchecked]] steps in the IR. At a
     full or half check we also locate the native guard. Its
     execution starts with the pointer in the scratch registers
-    and the object's header in machine memory. *)
+    and the object's header in machine memory.
+
+    We follow IR executions in the interpreter's runtime, which never
+    reuses an address. The [GIMSO] theorem in Gimso.v allows the heap
+    allocator to reuse addresses. *)
 
 From Stdlib Require Import List ZArith Bool Relations.Relation_Operators.
 From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Walk Runtime Chain.
@@ -22,10 +25,11 @@ Local Open Scope Z_scope.
 
 (** ## Recovering the validated module
 
-    Promotion and copy propagation precede [[pizlonate|pizlonation]].
-    The compiler then decodes the module and runs the requested
-    check passes. The proof uses the equality with the version
-    that always rechecks the result. *)
+    How do we know the compiler checked the code we use here?
+    It promotes values and propagates copies before
+    [[pizlonate|pizlonation]], then decodes the module and runs
+    the chosen check passes. We show that the version that always
+    rechecks the result gives the same answer. *)
 
 Definition checked_final mode copied :=
   let* checked := Pizlonate.pizlonate_module copied in

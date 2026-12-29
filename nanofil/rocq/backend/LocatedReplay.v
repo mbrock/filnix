@@ -4,18 +4,16 @@
     check the current object's bounds after each step.
 
     A large object can start below the address limit and end above it.
-    To cover heap allocations and nonempty argument [[snapshot]]s,
-    [allocation_effect] and [promote] will need to guarantee
-    `base + req_extent q <= 2^48`.
-
-    A local object ends no higher than the caller's stack pointer.
-    To put the whole frame below the limit, [ready] will need to give
-    `stack (call_machine c) <= 2^48`.
+    For heap allocations and nonempty argument [[snapshot]]s, the
+    runtime contracts [allocation_effect] and [promote] bound the end
+    of each object by 2^48. The IR takes local addresses from
+    [local_space], where [room] gives the same bound independently
+    of the machine's stack pointer.
 
     When a function returns or frees an object, the object's base
-    becomes its new end. Before we allow this change, [initial_regions]
-    must give `b <= 2^48` for every registered base, even if the caller
-    no longer holds a pointer to it. *)
+    becomes its new end. We therefore track the bound on each base
+    separately with [bases_fit], even when the caller no longer holds
+    a pointer to the object. *)
 
 From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Runtime Machine Identity Walk Single Persistence.

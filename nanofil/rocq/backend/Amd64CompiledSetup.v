@@ -1,8 +1,11 @@
-(** The compiled guard can start with the pointer already
-    in the scratch registers. We can also start earlier, at
-    the reload or at a pointer calculation that the allocator
-    folded into the [[check]]. Both descriptions refer to
-    the same selected instruction in the same output piece. *)
+(** Before the machine can [[check]] an address, it has to find it.
+    Sometimes it reads a saved pointer. Sometimes it computes the
+    address itself. We follow both paths up to the point where the
+    registers hold the pointer that the check will use.
+
+    We follow IR executions in the interpreter's runtime, which never
+    reuses an address. The [GIMSO] theorem in Gimso.v allows the heap
+    allocator to reuse addresses. *)
 
 From Stdlib Require Import List ZArith.
 From Nanofil Require Import Term Syntax Values Memory Semantics Walk Runtime Chain.
@@ -14,10 +17,10 @@ Import ListNotations.
 Import InterpHull.P.I.RM.
 Local Open Scope Z_scope.
 
-(** The earlier starting point requires the frame and the
-    selected instruction's inputs. For a combined instruction
-    these include a supported expression for the address and
-    a temporary that supplies the [[lower]] bound. *)
+(** To see how the machine obtains the pointer, we need the frame
+    and the inputs to the instruction. If it also computes the
+    address, we need a calculation we can follow and a temporary
+    that holds the [[lower]] bound. *)
 Definition setup_runs md outputs :=
   forall globals main args initial m fuel s0 cfg s,
     let ge := mkGenv md globals InterpRuntime.free in

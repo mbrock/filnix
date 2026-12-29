@@ -4,10 +4,13 @@
     The [[validator]] can justify the access with an adjacent
     check or with evidence from earlier in the run.
 
-    The correspondence identifies the emitted code. Running it
-    also requires the machine to arrive with a matching frame
-    and heap. The separate guard and access proofs explain
-    those requirements. *)
+    Finding the code does not tell us whether it can run. The
+    machine must arrive with the right frame and heap. The proofs
+    for the guard and the access say what each one needs.
+
+    We follow IR executions in the interpreter's runtime, which never
+    reuses an address. The [GIMSO] theorem in Gimso.v allows the heap
+    allocator to reuse addresses. *)
 
 From Stdlib Require Import List ZArith Bool.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate
@@ -184,11 +187,11 @@ Proof.
     Md Fn Block Here Raw Permission Lower Emit).
 Qed.
 
-(** The same output has all three properties. Validation
-    rules out [[unchecked]] steps, supported guards enforce
-    the IR decision under their input conditions, and every
-    reached raw access in an undoomed frame has permission
-    for its own bytes. *)
+(** What can we conclude about a single compilation? The validator
+    rules out [[unchecked]] steps. Each guard we cover follows the
+    IR decision when it gets the inputs it expects. If the frame
+    has no pending trap, each raw access we reach has permission
+    for the bytes it touches. *)
 Theorem compiled_accesses mode source ps outputs :
   (compile_allocated_checks mode source = Pieces ps \/
     cc_allocated_checks mode source = Pieces ps) ->

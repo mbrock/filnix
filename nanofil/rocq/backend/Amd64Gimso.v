@@ -4,12 +4,15 @@
     function and follow its branches. The machine can reach the
     raw instructions only with permission for their operand.
 
-    The theorem starts execution at the native check. It requires
-    the machine's pointer words and object header to represent the
-    IR state. It covers both full checks and [[half_check|half checks]],
-    including checks that the allocator folded into a pointer
-    calculation. It does not establish that correspondence across
-    a whole native program. *)
+    How far back do we follow the machine? We start at the check,
+    where we assume that the pointer words and object header match
+    the IR. We do not prove that match throughout the program.
+    We cover full checks and [[half_check|half checks]], even when
+    the allocator combines a check with a pointer calculation.
+
+    We follow IR executions in the interpreter's runtime, which never
+    reuses an address. The [GIMSO] theorem in Gimso.v allows the heap
+    allocator to reuse addresses. *)
 
 From Stdlib Require Import List ZArith Bool.
 From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Walk
@@ -93,11 +96,10 @@ Qed.
 
 (** ## Relating the two decisions
 
-    At the start of the check we need no stack layout or runtime
-    helper contract. The IR pointer agrees with the two machine
-    registers, and the header represents the same object. The
-    execution that got here supplies the omitted comparison for
-    either form of half check. *)
+    Why can the machine skip a comparison? Earlier steps establish
+    the missing bound for either kind of half check. We need the
+    two registers and the object header to match the IR pointer,
+    but we need no stack layout or promises from runtime helpers. *)
 
 Definition guarded_site ge cfg l rest j p q side n rights al ac x need
     (rc : rctx) (lines : list line) :=
@@ -209,9 +211,10 @@ Proof.
     intros other Avoid. exact (flow_exit rt hs prefix other u t [] failure Jump Avoid).
 Qed.
 
-(** For a separate access we can start one stage earlier, with
-    the pointer still in its allocated homes. This applies to every
-    half check and every access that can call a helper. *)
+(** We can also ask whether the machine loads the right pointer
+    before it checks the address. We start where the compiler saved
+    the pointer and follow the reload. This covers every half check
+    and every access that can call a helper. *)
 Theorem reached_reload md globals main args initial m fuel s0 cfg s l rest j
     p q earlier side n rights al raw ac x need sy pl code :
   let ge := mkGenv md globals InterpRuntime.free in

@@ -4,11 +4,15 @@
     stop the trace long before a return. The theorem
     finds the state at the check on that particular visit.
 
-    If the pointer and header at the check represent the
-    current IR values, the IR permits entry to the
-    [[raw-access|raw access]]. For an integer load, store
-    or [[cas]] we also recover the executed instruction,
-    its effective address and permission for all its bytes. *)
+    We can tell exactly which bytes an integer load, store or
+    [[cas]] touched on that visit. We find the instruction that
+    ran and the address it used. If the pointer and object header
+    match the IR at the check, the IR permits the
+    [[raw-access|raw access]] to each of those bytes.
+
+    We follow IR executions in the interpreter's runtime, which never
+    reuses an address. The [GIMSO] theorem in Gimso.v allows the heap
+    allocator to reuse addresses. *)
 
 From Stdlib Require Import List ZArith Bool.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Walk Runtime Chain.
@@ -26,10 +30,10 @@ Local Open Scope nat_scope.
 
 (** ## The correspondence at the check
 
-    The machine has already loaded the pointer words when it
-    enters the guard. We need these words and the object header
-    to agree with the IR. The proof recovers the path through
-    the guard from the execution trace. *)
+    To explain why the machine took a branch, we look back at
+    the values it compared. It had already loaded the pointer
+    when the check began. We assume the pointer and the object's
+    header then agreed with the IR. *)
 
 Definition matches_guard cfg p u a base c :=
   lookup p (fr_env (c_frame cfg)) = Some (WPtr (mkPtr a c)) /\
@@ -106,11 +110,10 @@ Qed.
 
 (** ## Compiling and executing the function
 
-    The successful compiler invocation gives the function
-    and its assembly in corresponding positions. We select
-    the same access for both forward execution and execution
-    with backward branches. The check can use evidence from
-    an earlier IR step to omit one of its comparisons. *)
+    A loop can bring us back to the same access. We find its
+    assembly by the function's position in the compiler output,
+    regardless of which branch brought us here. An earlier IR
+    step can justify skipping one comparison. *)
 
 Definition trace_runs md outputs :=
   forall globals main args initial m fuel s0 cfg s l rest j

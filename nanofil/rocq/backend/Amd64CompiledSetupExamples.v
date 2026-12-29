@@ -1,8 +1,11 @@
-(** We enter the second access of the compiled two-load
-    function with its argument in R10 and its [[lower]]
-    bound in the frame. The emitted lines reload both words,
-    run the half check and either load the first word of the
-    object or skip the load. *)
+(** The function tries to read memory twice. Before the second
+    read, the machine takes the address from R10 and its [[lower]]
+    bound from the stack frame. It checks the remaining bound
+    and either reads the object's first word or skips the load.
+
+    We follow IR executions in the interpreter's runtime, which never
+    reuses an address. The [GIMSO] theorem in Gimso.v allows the heap
+    allocator to reuse addresses. *)
 
 From Stdlib Require Import String List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Walk Runtime Chain.
@@ -18,9 +21,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-(** The two inputs have different results in R11 from the
-    preceding load. Only the original pointer and its root
-    are live at the start of the second access. *)
+(** The first load leaves different values in R11, but the
+    second load needs neither value. It uses only the original
+    pointer and its root. *)
 Definition reads_machine (inside : bool) :=
   set_reg S64 R11 (if inside then 95 else 37) (half_state inside).
 

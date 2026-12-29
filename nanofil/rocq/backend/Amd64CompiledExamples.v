@@ -1,7 +1,11 @@
-(** The source of this example contains two loads and no checks.
-    We compile it with the combined check passes, run the final
-    IR to the second load's [[half_check|half check]] and find
-    its guard in the emitted piece. *)
+(** The source reads memory twice without checking either address.
+    Where does the compiler put the second check? We run all the
+    check passes together, follow the IR to the second load's
+    [[half_check|half check]] and find its guard in the assembly.
+
+    We follow IR executions in the interpreter's runtime, which never
+    reuses an address. The [GIMSO] theorem in Gimso.v allows the heap
+    allocator to reuse addresses. *)
 
 From Stdlib Require Import String List ZArith Bool Relations.Relation_Operators.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Walk Runtime Chain.

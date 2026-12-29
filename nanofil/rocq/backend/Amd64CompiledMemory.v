@@ -3,10 +3,14 @@
     final IR to find its assembly and the reason it can run.
     Identical instructions still occupy different ranges.
 
-    We start from either compiler entry point and keep the
-    proof of [[validator]] acceptance. For any raw operation
-    reached without a pending trap we connect the corresponding
-    row of the map to permission for its actual IR pointer. *)
+    Which pointer may the operation use? If no trap is pending,
+    we match the operation's row in the map to the permission
+    for the pointer it actually uses. Both compiler entry points
+    give us proof that the [[validator]] accepted the IR.
+
+    We follow IR executions in the interpreter's runtime, which never
+    reuses an address. The [GIMSO] theorem in Gimso.v allows the heap
+    allocator to reuse addresses. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate
@@ -72,10 +76,10 @@ Qed.
 
 (** ## What successful compilation gives us
 
-    The map also covers unreachable blocks. Two sites in the
-    same function have disjoint ranges in program order. A
-    separate test of the branch targets protects labels inside
-    the machine sequences that handle local objects. *)
+    How can we tell two sites apart even if neither ever runs?
+    The map lists their lines in program order without overlap,
+    even in blocks we cannot reach. We check branch targets
+    separately to protect labels inside the code for locals. *)
 
 Record memory_guarantees md outputs : Prop := {
   access_proofs : access_guarantees md outputs;
