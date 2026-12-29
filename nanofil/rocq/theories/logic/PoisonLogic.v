@@ -1258,7 +1258,7 @@ Proof.
     right. split; [exact I|]. exists m'. split; [reflexivity|].
     destruct pcs as [|[[cf cte] r] pcs']; unfold pcs_callers, pcs_tcallers; cbn -[returned_env returned_tenv].
     + reflexivity.
-    + unfold presume, resume; cbn [pd_conv pd_res].
+    + unfold presume, resume; cbn [short_fixed pd_conv pd_res].
       destruct (returned_tenv r [wt] cte) as [cte'|] eqn:Erte;
         destruct (returned_env r (Ret w) (fr_env cf)) as [e'|] eqn:Ere; cbn;
         try reflexivity; eexists; reflexivity.
@@ -1275,7 +1275,7 @@ Proof.
     right. split; [exact I|]. exists m'. split; [reflexivity|].
     destruct pcs as [|[[cf cte] r] pcs']; unfold pcs_callers, pcs_tcallers; cbn -[returned_env returned_tenv].
     + reflexivity.
-    + unfold presume, resume; cbn [pd_conv pd_res].
+    + unfold presume, resume; cbn [short_fixed pd_conv pd_res].
       destruct (returned_tenv r [] cte) as [cte'|] eqn:Erte;
         destruct (returned_env r RetVoid (fr_env cf)) as [e'|] eqn:Ere; cbn;
         try reflexivity; eexists; reflexivity.

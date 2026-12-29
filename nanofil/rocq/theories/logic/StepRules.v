@@ -375,7 +375,7 @@ Lemma rule_return : forall fr cf pd cs m fuel o m' e',
             stack: cs; mem: m'; fuel: fuel }.
 Proof.
   intros fr cf pd cs m fuel o m' e' H Hc He. unfold return_step; cbn [c_frame c_mem c_callers c_fuel].
-  rewrite H. destruct o; try (cbn in He; discriminate He); cbn iota; rewrite Hc, He; reflexivity.
+  rewrite H. unfold short_fixed. destruct o; try (cbn in He; discriminate He); cbn iota; rewrite Hc, He; reflexivity.
 Qed.
 
 (** If a returning function allocated no named stack locals, invalidating

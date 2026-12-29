@@ -1957,13 +1957,14 @@ Proof.
            destruct (Hret_c [wt1] ltac:(exists wt1; split; [reflexivity | exact Hwt1]))
              as (te_c' & te_abs_c & Hrt & Hle_c & Htail_c).
            rewrite Hrt.
+           destruct (short_fixed pd (Ret wv)) eqn:Size; [exfalso; apply Hnf; intros [Bad|Bad]; discriminate|].
            destruct (match pd_conv pd with None => Some (Ret wv) | Some (cw, kw) => converted_outcome cw kw (Ret wv) end)
              as [o'|] eqn:Econv; [|exfalso; apply Hnf; exact I].
            destruct (returned_env (pd_res pd) o' (fr_env cf)) as [ec'|] eqn:Ere; [|exfalso; apply Hnf; exact I].
            split.
            ++ unfold pfails, pstep, tstep, jump_tstep, return_tstep, step, jump_step, return_step, or_stuck.
               cbn [c_frame fr_doomed fr_at fr_fn fr_env fr_locals c_mem c_callers c_fuel ps_tenv ps_callers ps_mem ps_aux].
-              rewrite Eret, Ev1, Hrt, Exv, Einv, Econv, Ere. auto.
+              rewrite Eret, Ev1, Hrt, Exv, Einv, Size, Econv, Ere. auto.
            ++ split; [reflexivity|].
               exists g_c, (fr_fn cf), sp_c, tbl_c, wr_mem. split_tconfig.
               ** rewrite Hat_c. exists te_abs_c. split; [exact Hle_c | exact Htail_c].
@@ -1986,13 +1987,14 @@ Proof.
            ++ exact Hnf.
         -- destruct (Hret_c [] eq_refl) as (te_c' & te_abs_c & Hrt & Hle_c & Htail_c).
            rewrite Hrt.
+           destruct (short_fixed pd RetVoid) eqn:Size; [exfalso; apply Hnf; intros [Bad|Bad]; discriminate|].
            destruct (match pd_conv pd with None => Some RetVoid | Some (cw, kw) => converted_outcome cw kw RetVoid end)
              as [o'|] eqn:Econv; [|exfalso; apply Hnf; exact I].
            destruct (returned_env (pd_res pd) o' (fr_env cf)) as [ec'|] eqn:Ere; [|exfalso; apply Hnf; exact I].
            split.
            ++ unfold pfails, pstep, tstep, jump_tstep, return_tstep, step, jump_step, return_step, or_stuck.
               cbn [c_frame fr_doomed fr_at fr_fn fr_env fr_locals c_mem c_callers c_fuel ps_tenv ps_callers ps_mem ps_aux].
-              rewrite Eret, Hrt, Einv, Econv, Ere. auto.
+              rewrite Eret, Hrt, Einv, Size, Econv, Ere. auto.
            ++ split; [reflexivity|].
               exists g_c, (fr_fn cf), sp_c, tbl_c, wr_mem. split_tconfig.
               ** rewrite Hat_c. exists te_abs_c. split; [exact Hle_c | exact Htail_c].

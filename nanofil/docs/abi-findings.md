@@ -227,6 +227,11 @@ require the returned size to be at least the return's size, calling
 buffers hold 256 bytes each. Larger argument lists use outline buffers,
 which nanofil does not need while calls stay at 16 words or fewer.
 
+When a `void` function returns normally, its generic entry stores one
+integer word of zero (`FilPizlonator.cpp`, lines 14664–14669). A caller
+can read that word as zero or as a null pointer without a capability.
+A caller that asks for two words fails the size check.
+
 ## Structs as values (for M4d)
 
 Probed with `filcc -O1 -S` at the pin; the generic-entry layout matches

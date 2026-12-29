@@ -220,6 +220,7 @@ Definition resume (cf : frame) (pd : pending) (o : outcome) : option frame :=
                  let* ys := map2_option (fun k x => generic_word P k x) ks (firstn (length ks) xs) in
                  Some (words_outcome ys)
              | _ =>
+                 if short_fixed pd o then None else
                  match pd_conv pd with
                  | None => Some o
                  | Some (cw, kw) => converted_outcome cw kw o
@@ -228,16 +229,15 @@ Definition resume (cf : frame) (pd : pending) (o : outcome) : option frame :=
   let* e := returned_env (pd_res pd) o' (fr_env cf) in
   Some (mkFrame (fr_fn cf) e (fr_locals cf) (fr_doomed cf) (fr_at cf)).
 
-(** When [resume] refuses an outcome, the return either traps or is
-    stuck. The words of a `c: zreturn` callee that are fewer than the
-    call site reads trap with [ReturnSize], as the generic entry's size
-    check does; every other refusal is stuck. *)
+(** A caller that asks for more words than the callee returns traps
+    with [ReturnSize]. Any other failure to bind the result leaves
+    the caller stuck. *)
 Definition resume_failure (pd : pending) (o : outcome) : step_result :=
   match o with
   | RetData xs =>
       if (length xs <? length (result_words (pd_res pd)))%nat then Done (Trap ReturnSize)
       else Stuck "return"
-  | _ => Stuck "return"
+  | _ => if short_fixed pd o then Done (Trap ReturnSize) else Stuck "return"
   end.
 
 (** After invalidating the callee's locals, a return resumes the nearest
@@ -804,7 +804,8 @@ Proof using Type.
       { rewrite (return_nil_done _ _ _ _ _ Hi) in Hl. discriminate Hl. }
       rewrite (return_cons _ _ _ _ _ _ _ _ Hi) in Hl.
       destruct (resume cf pd o) as [cf'|] eqn:Er;
-        [|unfold resume_failure in Hl; destruct o; try destruct (_ <? _)%nat; discriminate Hl].
+        [|unfold resume_failure in Hl; destruct o;
+          match type of Hl with context [if ?test then _ else _] => destruct test end; discriminate Hl].
       injection Hl as ->.
       eapply rtc_r; [eapply rtc_r; [exact Hr|]|].
       * exact (head_erased registry ge ((cf, pd) :: cs) _ _ _ _
@@ -891,8 +892,9 @@ Proof using Type.
         eapply rtc_r; [exact Hr|].
         exact (head_erased registry ge [] _ _ _ _ (hs_return registry ge fr m s fuel w o m' E0 Hr0 Hi)).
       * rewrite (return_cons _ _ _ _ _ _ _ _ Hi) in Hl. destruct (resume cf pd o0); [discriminate Hl|].
-        unfold resume_failure in Hl. destruct o0; try discriminate Hl.
-        destruct (_ <? _)%nat; [|discriminate Hl]. injection Hl as ->. destruct Hret.
+        unfold resume_failure in Hl. destruct o0;
+          match type of Hl with context [if ?test then _ else _] => destruct test end;
+          try discriminate Hl; injection Hl as ->; destruct Hret.
   - destruct Hl as (k' & Hl & _). discriminate Hl.
   - destruct Hl as (w'' & Hl). discriminate Hl.
 Qed.

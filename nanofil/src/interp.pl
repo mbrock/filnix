@@ -663,21 +663,18 @@ conv_call_result(conv(CallerWords, CalleeWords), Fns, Globals, Mode, F, Ys, Pack
    word), it is a direct call. Otherwise it goes through the callee's
    generic entry: each argument and result word is 8 bytes with its lower
    beside it, so a p word read as an integer is its address and an
-   integer read as p has no capability. Too few arguments, or fewer
-   result words than the call site reads, fail the generic entry's size
-   checks. Conv is same, conv(CallerWords, CalleeWords) or trap(Why). */
+   integer read as p has no capability. Too few arguments trap before
+   entry. Only a normal return checks the number of result words.
+   Conv is same, conv(CallerWords, CalleeWords) or trap(Why). */
 indirect_call_conv(Ret, Params, Res, Args, Xs, Ys, Conv) :-
     length(Params, NParams),
     length(Args, NArgs),
     result_words(Res, CallerWords),
     % A data function's words are counted when it returns.
     ( Ret == data -> CalleeWords = CallerWords ; return_words(Ret, CalleeWords) ),
-    length(CallerWords, NCallerWords),
-    length(CalleeWords, NCalleeWords),
     findall(K, member(param(K, _), Params), ParamClasses),
     findall(K, member(arg(K, _), Args), ArgClasses),
     (   NArgs < NParams -> Conv = trap(argument_size)
-    ;   NCallerWords > NCalleeWords -> Conv = trap(return_size)
     ;   length(Xs1, NParams), append(Xs1, _, Xs),
         length(ArgClasses1, NParams), append(ArgClasses1, _, ArgClasses),
         maplist(generic_word, ArgClasses1, ParamClasses, Xs1, Ys),
@@ -740,11 +737,16 @@ pointer_address(X, A) :- ( X = ptr(A0, _) -> A = A0 ; A = X ).
 % An outcome that does not return passes unchanged.
 converted_outcome(CallerWords, CalleeWords, Out0, Out) :-
     (   outcome_words(Out0, Xs0)
-    ->  length(CallerWords, N),
-        length(Xs, N), append(Xs, _, Xs0),
-        length(CalleeWords1, N), append(CalleeWords1, _, CalleeWords),
-        maplist(generic_word, CalleeWords1, CallerWords, Xs, Ys),
-        outcome_words(Out, Ys)
+    ->  (   CalleeWords == [], Out0 == ret -> Ks = [l], Packet = [0]
+        ;   Ks = CalleeWords, Packet = Xs0
+        ),
+        length(CallerWords, N), length(Ks, Available),
+        (   Available < N -> Out = trap(return_size)
+        ;   length(Xs, N), append(Xs, _, Packet),
+            length(CalleeWords1, N), append(CalleeWords1, _, Ks),
+            maplist(generic_word, CalleeWords1, CallerWords, Xs, Ys),
+            outcome_words(Out, Ys)
+        )
     ;   Out = Out0
     ).
 

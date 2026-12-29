@@ -466,22 +466,16 @@ Definition generic_word (from to : class) (x : word) : option word :=
   | _, _ => None
   end.
 
-(** A [conv] value represents the result of checking and converting
-    arguments for an indirect call: either a safety trap [ConvTrap] on
-    an argument or return size mismatch, or [Converted] with the
-    converted argument words and any return-value conversion classes. *)
+(** An indirect call traps before entry if the caller supplies too few
+    arguments. Otherwise we save the classes needed to read the result
+    when the callee returns. *)
 Inductive conv : Type :=
 | ConvTrap (why : reason)
 | Converted (ys : list word) (words : option (list class * list class)).
 
-(** Given a target [func], a call site's [call_result], the call
-    arguments, and their evaluated words, [indirect_call_conv] checks
-    that the caller passes enough arguments for the callee's
-    parameters and does not read more return words than the callee
-    provides, then converts each parameter word with [generic_word].
-    As indirect_call_conv/7, a data callee is taken to return as many
-    words as the call site reads: [return_step] counts and converts
-    them when it returns, so its result needs no conversion here. *)
+(** The callee reads only the fixed prefix as parameters. A variadic
+    callee can still inspect the whole argument packet. We defer the
+    return size check because the callee can trap or run forever. *)
 Definition indirect_call_conv (f : func) (r : call_result) (args : list arg) (xs : list word)
   : option conv :=
   let params := map fst (fn_params f) in
@@ -490,7 +484,6 @@ Definition indirect_call_conv (f : func) (r : call_result) (args : list arg) (xs
   let data := match fn_ret f with RData => true | _ => false end in
   let callee_words := if data then caller_words else return_words (fn_ret f) in
   if (length args <? np)%nat then Some (ConvTrap ArgumentSize)
-  else if (length callee_words <? length caller_words)%nat then Some (ConvTrap ReturnSize)
   else
     let arg_classes := map (fun a => match a with Arg k _ => k end) (firstn np args) in
     let* ys := map2_option (fun ft x => generic_word (fst ft) (snd ft) x)
@@ -519,12 +512,29 @@ Definition words_outcome (ys : list word) : outcome :=
   | _ => Rets ys
   end.
 
+(** The [[fast-generic-convention|generic entry]] of a void function
+    returns one zero word. An indirect caller can read it as an integer
+    or as a null pointer without a [[capability]]. Direct calls and
+    matching void calls bypass this conversion. *)
+Definition fixed_packet (kw : list class) (o : outcome) :=
+  match kw, o with
+  | [], RetVoid => ([L], Ret (WInt 0))
+  | _, _ => (kw, o)
+  end.
+
+Definition short_fixed (pd : pending) (o : outcome) :=
+  match pd_conv pd with
+  | Some (cw, kw) => (length (fst (fixed_packet kw o)) <? length cw)%nat
+  | None => false
+  end.
+
 (** Given the caller's expected return classes, the callee's declared
     return classes, and a callee [outcome], [converted_outcome]
     converts each returned word from the callee's class to the
     caller's class with [generic_word], leaving non-returning outcomes
     unchanged. *)
 Definition converted_outcome (caller callee : list class) (o : outcome) : option outcome :=
+  let '(callee, o) := fixed_packet callee o in
   match outcome_words o with
   | None => Some o
   | Some xs =>
@@ -847,11 +857,10 @@ Definition continue_at (c : config) (fr : frame) (m : mem) (fuel : Z) : config :
     the caller stack is empty, or converts and binds the return value
     in the top caller frame and resumes that caller.
 
-    The words [RetData] of a `c: zreturn` function are read as
-    call_outcome_result/5 reads them: a caller that reads more words
-    than were returned traps with [ReturnSize], as the generic entry's
-    size check does, and otherwise receives the leading words, each
-    read from a pointer word at the class its call site expects. *)
+    Only a normal return can report a short result. For a data return
+    we count the words in the object. For a fixed result we count
+    the words the generic entry supplies, including the zero word
+    that a void function returns. *)
 Definition return_step (c : config) (o : outcome) : step_result :=
   let fr := c_frame c in
   or_stuck "return" (
@@ -869,6 +878,7 @@ Definition return_step (c : config) (o : outcome) : step_result :=
                                           (fr_doomed caller) (fr_at caller))
                                  callers m (c_fuel c)))
         | _ =>
+            if short_fixed pd o then Some (Done (Trap ReturnSize)) else
             let* o' := match pd_conv pd with
                        | None => Some o
                        | Some (cw, kw) => converted_outcome cw kw o

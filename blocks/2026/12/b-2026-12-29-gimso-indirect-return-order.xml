@@ -1,0 +1,12 @@
+<block id="b-2026-12-29-gimso-indirect-return-order" kind="finding" actor="T-01a2c04a-21d5-71f8-b104-c41a1df1a829" created="2026-12-29T07:19:04Z">
+  <title>An indirect caller checks the result size after the callee returns</title>
+  <about path="nanofil/rocq/theories/core/Semantics.v" symbol="return_step"/>
+  <about path="nanofil/rocq/backend/SelectReturnSize.v"/>
+  <about path="nanofil/src/interp.pl"/>
+  <tag name="gimso"/>
+  <p>Suppose a caller expects two words from a function that returns one. The IR used to report <code>ReturnSize</code> before the function ran, as <ref block="b-2026-12-29-gimso-return-size-order"/> explains. Now both interpreters run the function first. If it traps, the caller sees that trap. If it loops, the caller never checks the result. Too few arguments still trap before entry.</p>
+  <p>When a void function returns through the generic entry, the adapter supplies one zero word. A caller can read it as zero or as a null pointer without a capability. Asking for two words still traps. Direct calls and matching void calls keep their old behavior.</p>
+  <p>The pinned Fil-C compiler checks the exception flag before it reads the result size and stores an integer zero for a void result. See <code>FilPizlonator.cpp</code> at lines 14540–14556 and 14664–14669. The validator accepts the same programs as before.</p>
+  <p>We checked whether the glibc proofs rely on the old trap by reading all fifteen uses of the conversion in ten files. None do. Fourteen use matching results, and one assumes the caller can resume after conversion.</p>
+  <p>The build machine, swa, lacked the compiled dependencies for these ten files. We still need to rebuild them when the glibc check resumes.</p>
+</block>

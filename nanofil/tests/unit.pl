@@ -3057,6 +3057,25 @@ test(flight_components_are_independent) :-
     ]), rejected_with([Witness, func(old, local, p, [param(p, tmp(p))],
         [block(s, [], [Implicit], ret(tmp(r)))])], "implicit pointer operation")).
 
+% A short return can fail only after the callee finishes normally.
+test(indirect_return_order) :-
+    Pair = tuple([result(tmp(x), w), result(tmp(y), w)]),
+    Bad = [let(tmp(c), f, check_function, [const(0)]), raw_call(void, tmp(c), [])],
+    forall(member(case(K, Result, Ret, Params, Body, Expected), [
+        case(w, Pair, w, [], [block(s, [], [], ret(const(7)))], trap(return_size)),
+        case(w, Pair, w, [], [block(s, [], Bad, ret(const(7)))], trap(not_a_function)),
+        case(w, Pair, w, [], [block(s, [], [], goto(h)), block(h, [], [], goto(poll(h)))], out_of_fuel),
+        case(w, Pair, w, [param(w, tmp(a))], [block(s, [], Bad, ret(tmp(a)))], trap(argument_size)),
+        case(w, result(tmp(x), w), void, [], [block(s, [], [], ret)], ret(0)),
+        case(p, result(tmp(x), p), void, [], [block(s, [], [], ret)], ret(ptr(0, none))),
+        case(w, Pair, void, [], [block(s, [], [], ret)], trap(return_size))
+    ]), ( M = module([func(callee, local, Ret, Params, Body),
+                      func(caller, export, K, [], [block(s, [], [
+                          let(tmp(p), p, copy, [global(callee)]),
+                          let(tmp(q), f, check_function, [tmp(p)]),
+                          raw_call(Result, tmp(q), [])], ret(tmp(x)))])]),
+          valid_module(M), once(run(M, caller, [], 10, Expected)) )).
+
 % A function proof is not a memory proof. It certifies the exact
 % function address, not just its capability. Removing it exposes a pass
 % error; a trap from the callee or its ABI still belongs to the program.

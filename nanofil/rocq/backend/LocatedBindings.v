@@ -159,7 +159,6 @@ Proof.
     unfold inst_step in E. cases E. injection E as -> <- <-.
     match goal with R : indirect_call_conv _ _ _ _ = Some _ |- _ => rename R into Conv end.
     unfold indirect_call_conv in Conv. destruct (Nat.ltb _ _) eqn:Len; [discriminate|].
-    match type of Conv with context[if ?b then _ else _] => destruct b eqn:Ret end; [discriminate|].
     destruct (map2_option _ _ _) eqn:Map; [|discriminate].
     injection Conv as <- <-.
     match goal with X : map_option _ _ = Some _ |- _ => pose proof (arguments_form _ _ _ _ _ B Values X) as A end.
@@ -297,7 +296,13 @@ Lemma converted_accepts g pd o xs out : compatible_return g pd -> ordinary (pd_r
   exists ys, out = words_outcome ys /\ (pd_res pd = CVoid \/ Forall2 accepts (result_words (pd_res pd)) ys).
 Proof.
   unfold compatible_return. intros C R D X F E. destruct (pd_conv pd) as [[cw kw]|].
-  - injection C as -> ->. unfold converted_outcome in E. rewrite X in E.
+  - injection C as -> ->. unfold converted_outcome in E.
+    destruct (fixed_packet (return_words (fn_ret g)) o) as [ks packet] eqn:Packet.
+    assert (Typed : exists zs, outcome_words packet = Some zs /\ Forall2 form ks zs).
+    { destruct (return_words (fn_ret g)), o; try discriminate X; injection Packet as <- <-;
+        try solve [eexists; split; eassumption].
+      exists [WInt 0]. split; [reflexivity|]. constructor; [cbn; lia|constructor]. }
+    destruct Typed as (zs & Words & Forms). rewrite Words in E.
     destruct (_ || _) eqn:L; [discriminate|]. apply orb_false_iff in L as [_ L].
     destruct (map2_option _ _ _) as [ys|] eqn:Y; [|discriminate]. injection E as <-.
     exists ys. split; [reflexivity|right]. apply accept_list. eapply convert_words; eauto. now apply Nat.ltb_ge.
@@ -321,7 +326,7 @@ Proof.
   - remember (match pd_conv pd with None => Some o | Some (cw,kw) => converted_outcome cw kw o end) as cv eqn:Eq.
     assert (NextStep : (let* o' := cv in let* e := returned_env (pd_res pd) o' (fr_env fr) in
       Some (Next (mkConfig (mkFrame (fr_fn fr) e (fr_locals fr) (fr_doomed fr) (fr_at fr)) cs m (c_fuel c)))) = Some (Next c')).
-    { subst cv. destruct o; try discriminate X; exact E. }
+    { subst cv. destruct o; try discriminate X; destruct (short_fixed _ _); discriminate || exact E. }
     destruct cv as [out|]; [|discriminate]. destruct (converted_accepts _ _ _ _ _ C O D X F (eq_sym Eq)) as (ys & -> & A).
     destruct (returned_env _ (words_outcome ys) _) eqn:B; [|discriminate]. injection NextStep as <-.
     split; [exact Stack|exact (Resume _ _ A B)].

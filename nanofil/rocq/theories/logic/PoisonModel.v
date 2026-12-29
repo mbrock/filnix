@@ -3167,6 +3167,14 @@ Proof.
       injection Hstop as <-; destruct Hclean as [Hbad|[Hbad|[retword Hbad]]]; discriminate Hbad.
 Qed.
 
+(** Both stacks in [callers_rel] contain only direct calls. A return
+    to one of these callers cannot fail a generic size check. *)
+Local Ltac direct_return c2 Hcallers H :=
+  destruct (c_callers c2) as [|[? ?] ?]; [contradiction Hcallers|];
+  destruct Hcallers as (_ & _ & _ & _ & _ & -> & _);
+  cbn [short_fixed pd_conv pd_res] in H;
+  destruct (returned_env _ _ _); discriminate H.
+
 (** Constant-time execution must also preserve termination behavior so
     secrets cannot decide when a function returns. Whenever the first
     run finishes cleanly by returning or running out of fuel, the second
@@ -3226,9 +3234,7 @@ Proof.
         destruct (value_x ge (fr_env (c_frame c1)) rk v) as [w1|]; [|discriminate Hp1].
         destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
         destruct (invalidate_locals _ _); [|discriminate Hp1].
-        destruct (pd_conv pd1) as [[cw kw]|];
-          [destruct (converted_outcome _ _ _); [|discriminate Hp1]; destruct (returned_env _ _ _); discriminate Hp1
-          |destruct (returned_env _ _ _); discriminate Hp1].
+        direct_return c2 Hcallers Hp1.
     + destruct (fn_ret (fr_fn (c_frame c1))) eqn:Eret; try discriminate Hp1.
       unfold return_tstep, return_step, or_stuck in Hp1.
       destruct (ps_callers ps) as [|[cte r] tcs] eqn:Etcs.
@@ -3244,9 +3250,7 @@ Proof.
       * destruct (returned_tenv r [] cte); [|discriminate Hp1].
         destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
         destruct (invalidate_locals _ _); [|discriminate Hp1].
-        destruct (pd_conv pd1) as [[cw kw]|];
-          [destruct (converted_outcome _ _ _); [|discriminate Hp1]; destruct (returned_env _ _ _); discriminate Hp1
-          |destruct (returned_env _ _ _); discriminate Hp1].
+        direct_return c2 Hcallers Hp1.
     + (* JUnreachable contradicts Ho1 *)
       injection Hp1 as <- <-.
       destruct Ho1 as [| [| [? ?]]]; discriminate.
@@ -3710,9 +3714,7 @@ Proof.
            destruct (value_x ge (fr_env (c_frame c1)) rk v); [|discriminate Hp1].
            destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
            destruct (invalidate_locals _ _); [|discriminate Hp1].
-           destruct (pd_conv pd1) as [[cw kw]|];
-             [destruct (converted_outcome _ _ _); [|discriminate Hp1]; destruct (returned_env _ _ _); discriminate Hp1
-             |destruct (returned_env _ _ _); discriminate Hp1].
+           direct_return c2 Hcallers Hp1.
       * exists RetVoid. split; [|split; [cbn; tauto | intros ? ? H; discriminate H]].
         destruct (fn_ret (fr_fn (c_frame c1))) eqn:Eret; try discriminate Hp1.
         unfold return_tstep, return_step, or_stuck in Hp1.
@@ -3727,9 +3729,7 @@ Proof.
         -- destruct (returned_tenv r [] cte); [|discriminate Hp1].
            destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
            destruct (invalidate_locals _ _); [|discriminate Hp1].
-           destruct (pd_conv pd1) as [[cw kw]|];
-             [destruct (converted_outcome _ _ _); [|discriminate Hp1]; destruct (returned_env _ _ _); discriminate Hp1
-             |destruct (returned_env _ _ _); discriminate Hp1].
+           direct_return c2 Hcallers Hp1.
     + exfalso.
       unfold step in Ed1; rewrite Eat1, Hd1 in Ed1; cbn [or_stuck] in Ed1.
       destruct (inst_step ge (c_frame c1) (c_mem c1) i) as [out0|] eqn:Eis; [|discriminate Ed1].
@@ -3775,9 +3775,7 @@ Proof.
            destruct (value_x ge (fr_env (c_frame c1)) rk v); [|discriminate Hp1].
            destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
            destruct (invalidate_locals _ _); [|discriminate Hp1].
-           destruct (pd_conv pd1) as [[cw kw]|];
-             [destruct (converted_outcome _ _ _); [|discriminate Hp1]; destruct (returned_env _ _ _); discriminate Hp1
-             |destruct (returned_env _ _ _); discriminate Hp1].
+           direct_return c2 Hcallers Hp1.
       * destruct (fn_ret (fr_fn (c_frame c1))); try discriminate Hp1.
         unfold return_tstep, return_step, or_stuck in Hp1.
         destruct (ps_callers ps) as [|[cte r] tcs].
@@ -3786,9 +3784,7 @@ Proof.
         -- destruct (returned_tenv r [] cte); [|discriminate Hp1].
            destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
            destruct (invalidate_locals _ _); [|discriminate Hp1].
-           destruct (pd_conv pd1) as [[cw kw]|];
-             [destruct (converted_outcome _ _ _); [|discriminate Hp1]; destruct (returned_env _ _ _); discriminate Hp1
-             |destruct (returned_env _ _ _); discriminate Hp1].
+           direct_return c2 Hcallers Hp1.
     + exfalso. unfold step in Edone; rewrite Eat1, Hd1 in Edone; cbn [or_stuck] in Edone.
       destruct (inst_step ge (c_frame c1) (c_mem c1) i) as [out0|] eqn:Eis; [|discriminate Edone].
       cbn in Edone.
@@ -3828,9 +3824,7 @@ Proof.
            destruct (value_x ge (fr_env (c_frame c1)) rk v); [|discriminate Edone].
            destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
            destruct (invalidate_locals _ _); [|discriminate Edone].
-           destruct (pd_conv pd1) as [[cw kw]|];
-             [destruct (converted_outcome _ _ _); [|discriminate Edone]; destruct (returned_env _ _ _); discriminate Edone
-             |destruct (returned_env _ _ _); discriminate Edone].
+           direct_return c2 Hcallers Edone.
       * destruct (fn_ret (fr_fn (c_frame c1))); try discriminate Hp1.
         unfold return_tstep in Hp1; destruct (ps_callers ps) as [|[cte r] tcs].
         -- unfold return_step, or_stuck in Edone.
@@ -3839,9 +3833,7 @@ Proof.
         -- unfold return_step, or_stuck in Edone.
            destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
            destruct (invalidate_locals _ _); [|discriminate Edone].
-           destruct (pd_conv pd1) as [[cw kw]|];
-             [destruct (converted_outcome _ _ _); [|discriminate Edone]; destruct (returned_env _ _ _); discriminate Edone
-             |destruct (returned_env _ _ _); discriminate Edone].
+           direct_return c2 Hcallers Edone.
     + (* Instruction stopping with Done (Trap TooBig) *)
       destruct (inst_pstep_refusal_only_alloc pol ge c1 ps l i rest j TooBig ots Hfree Hd1 Eat1 (or_intror eq_refl) Hp1_orig)
         as (_ & -> & d & k & al & v & sz & -> & Ev1 & Ebig).
@@ -3910,9 +3902,7 @@ Proof.
            destruct (value_x ge (fr_env (c_frame c1)) rk v); [|discriminate Hp1].
            destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
            destruct (invalidate_locals _ _); [|discriminate Hp1].
-           destruct (pd_conv pd1) as [[cw kw]|];
-             [destruct (converted_outcome _ _ _); [|discriminate Hp1]; destruct (returned_env _ _ _); discriminate Hp1
-             |destruct (returned_env _ _ _); discriminate Hp1].
+           direct_return c2 Hcallers Hp1.
       * destruct (fn_ret (fr_fn (c_frame c1))); try discriminate Hp1.
         unfold return_tstep, return_step, or_stuck in Hp1.
         destruct (ps_callers ps) as [|[cte r] tcs].
@@ -3921,9 +3911,7 @@ Proof.
         -- destruct (returned_tenv r [] cte); [|discriminate Hp1].
            destruct (c_callers c1) as [|[caller1 pd1] cs1]; [contradiction Hcallers|].
            destruct (invalidate_locals _ _); [|discriminate Hp1].
-           destruct (pd_conv pd1) as [[cw kw]|];
-             [destruct (converted_outcome _ _ _); [|discriminate Hp1]; destruct (returned_env _ _ _); discriminate Hp1
-             |destruct (returned_env _ _ _); discriminate Hp1].
+           direct_return c2 Hcallers Hp1.
     + exfalso. unfold step in Edone; rewrite Eat1, Hd1 in Edone; cbn [or_stuck] in Edone.
       destruct (inst_step ge (c_frame c1) (c_mem c1) i) as [out0|] eqn:Eis; [|discriminate Edone].
       cbn in Edone.

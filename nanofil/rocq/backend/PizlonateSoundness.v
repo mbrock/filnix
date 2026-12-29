@@ -165,6 +165,7 @@ Qed.
     conversion of a data return, and the caller's new environment. *)
 Local Ltac return_cases H :=
   repeat match type of H with
+    | context [if short_fixed ?pd ?o then _ else _] => destruct (short_fixed pd o); cbv beta iota zeta in H
     | context [match converted_outcome ?a ?b ?c with _ => _ end] => destruct (converted_outcome a b c); cbv beta iota zeta in H
     | context [match returned_env ?a ?b ?c with _ => _ end] => destruct (returned_env a b c); cbv beta iota zeta in H
     | context [match map2_option ?f ?a ?b with _ => _ end] => destruct (map2_option f a b); cbv beta iota zeta in H
