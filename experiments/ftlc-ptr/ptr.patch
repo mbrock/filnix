@@ -163,7 +163,17 @@
          Inst* g = v->ops[0]->ops[0];
          Inst* m = v->ops[0]->ops[1];
          if (g->op != Op::GlobalAddr || m->op != Op::Mul || !m->ops[1]->is_const(target_ptr_size))
-@@ -2144,7 +2152,7 @@
+@@ -1942,7 +1950,8 @@
+     void zero_fill(Inst* addr, u32 size) {
+         if (size > 4096 && prog_.memset) {
+-            emit(Op::Call, Ty::None, {addr, iconst(0, Ty::I32), iconst(size, Ty::I64)})->callee = func_of(prog_.memset);
++            emit(Op::Call, opts_.keep_ptr ? Ty::Ptr : Ty::None,
++                 {addr, iconst(0, Ty::I32), iconst(size, Ty::I64)})->callee = func_of(prog_.memset);
+             return;
+         }
+         u32 o = 0;
+         Inst* z = nullptr;
+@@ -2144,7 +2153,7 @@
  
      Inst* offset(Inst* base, i64 off) {
          if (off == 0) return base;
@@ -407,18 +417,19 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,17 @@
+@@ -94,6 +94,18 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
 +    if (parse_setup.pizlo_stack) {
 +        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
++                              "__pz_begin", "__pz_finish", "__pz_fopen", "__pz_file",
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();
 +        for (const char* name : {"strlen", "strcmp", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
-+                                 "strdup", "strndup", "strtok", "strtok_r"})
++                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets"})
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
 +                prog_.roots.push_back(rt(String("__pz_checked_") + name));
 +    }
@@ -436,6 +447,19 @@
  };
  extern ParseSetup parse_setup;
  
+--- a/src/front/sema_library.cpp
++++ b/src/front/sema_library.cpp
+@@ -2604,6 +2604,10 @@
+     const String& fmt = lx_.strings[args[fmt_at]->ival];
+     bool file = name == "fprintf", nul = fmt.find('\0') != String::npos;
+     Type* s = args.size() == 3 ? args[2]->ty : void_type;
++    // Keep literal copies and single strings on the same checked path
++    // as other format strings, instead of bypassing it with a native call.
++    if (parse_setup.pizlo_stack && !in_runtime() && !nul && static_format(fmt, args.size() - fmt_at - 1))
++        return printf_call(args, loc, fmt_at, file);
+     if (file && (fmt == "%s" || fmt == "%s\n") && (s->is_ptr() || s->kind == TypeKind::Array))
+         return rt_call("__ftl_fprint_s", {args[0], args[2], int_lit(fmt.size() == 3, int_type)}, loc);
+     if (file && args.size() == 2 && !nul && static_format(fmt, 0)) {
 --- a/src/front/sema_exprs.cpp
 +++ b/src/front/sema_exprs.cpp
 @@ -422,6 +422,9 @@

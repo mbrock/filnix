@@ -1,0 +1,40 @@
+#include <stdio.h>
+#include <string.h>
+
+int main(int argc, char **argv) {
+    char buf[4] = "abc";
+    char *pair[] = {buf, buf + 1};
+    FILE *f = fopen("stream.tmp", "w+");
+    if (!f || fwrite(pair, 1, 1, f) != 1 || fseek(f, 0, SEEK_SET)) return 1;
+    // The file holds the first byte of the pointer itself. Reading it back
+    // changes no bits but must invalidate the first slot and only that slot.
+    if (fread(NULL, 0, 1, f) || fread(NULL, 1, 0, f) || **pair != 'a') return 2;
+    if (fread(pair, 8, 2, f) || !feof(f) || ferror(f) || *pair[1] != 'b') return 3;
+    switch (argc) {
+    case 1:
+        rewind(f);
+        if (fprintf(f, "%s %d\n", "x", 4) != 4 || ftell(f) != 4) return 4;
+        rewind(f);
+        if (fgets(buf, sizeof buf, f) != buf || strcmp(buf, "x 4")) return 5;
+        if (fgetc(f) != '\n' || fgets(buf, sizeof buf, f) || fclose(f)) return 6;
+        if (snprintf(NULL, 0, "%s", "hello") != 5) return 7;
+        if (snprintf(buf, 3, "%s", "hello") != 5 || strcmp(buf, "he")) return 8;
+        if (sprintf(buf + 1, "%d", 42) != 2 || strcmp(buf, "h42")) return 9;
+        return fflush(NULL);
+    case 2: return **pair;
+    case 3: return fread(buf, 2, 3, f);
+    case 4: return fwrite(buf, (size_t)-1 / 2 + 1, 2, f);
+    case 5: return fread((char *)"a", 1, 1, f);
+    case 6: return fgetc((FILE *)257);
+    case 7: return fclose(NULL);
+    case 8: return sprintf(buf, "%s", "abcd");
+    case 9: return snprintf(buf + 2, 3, "%d", 42);
+    case 10:
+        snprintf((char *)&pair[1] + 7, 1, "%s", "a");
+        return *pair[1];
+    case 11: buf[3] = 'd'; return fopen(buf, "r") != NULL;
+    case 12: buf[3] = 'd'; return fopen("stream.tmp", buf) != NULL;
+    case 13: return fgets(buf, 1, (FILE *)257) != NULL;
+    default: return fprintf(f, "%s", buf + 4);
+    }
+}

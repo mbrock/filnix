@@ -43,7 +43,8 @@ struct Images {
         if (usize(index) >= ids.size()) fatal("--pizlo-stack: invalid static address");
         if (!literal) {
             const auto& g = m.globals[index];
-            if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" && g.name != "__pz_token"))
+            if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
+                g.name != "__pz_token" && g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
         }
         if (ids[index] >= 0) return ids[index];
@@ -84,6 +85,7 @@ struct Pass {
     Inst *zero, *depth, *result = nullptr, *empty;
     InstMap<Vec<Inst*>> roots;
     Inst* frame = nullptr;
+    Inst *capture = nullptr, *save = nullptr;
     i64 permanent = 0;
 
     IRBuilder out() { return IRBuilder(f, b); }
@@ -325,8 +327,17 @@ struct Pass {
         frame->imm = max<i64>(frame->imm, 16 + 8 * count);
     }
 
+    // FTLC represents a FILE as fd + 1, never as an address to dereference.
+    // Accept the standard streams and the indices in its native stream table.
+    void stream(Inst* fp, bool nullable = false) {
+        if (fp->ty != Ty::Ptr) fatal("--pizlo-stack: invalid stream argument");
+        Inst* index = nullable ? fp : bin(Op::Sub, fp, word(1));
+        guard(out().cmp(Op::Ule, index, word(nullable ? 256 : 255)));
+    }
+
     void call(Inst* i) {
         Function* g = i->callee;
+        if (capture && images.collects.contains(g)) fatal("--pizlo-stack: collection inside format output");
         if (!checked(g)) {
             if (g->is_runtime && i->ty == Ty::Ptr &&
                 ((g->name == "malloc" && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
@@ -356,13 +367,64 @@ struct Pass {
                 b->append(i);
                 return;
             }
+            if (g->is_runtime && g->name == "fopen" && i->ops.size() == 2) {
+                i->callee = images.helper("__pz_fopen");
+                add_operand(i, cap[i->ops[0]]);
+                add_operand(i, cap[i->ops[1]]);
+                b->append(i);
+                cap[i] = zero;
+                return;
+            }
+            if (g->is_runtime && (g->name == "fread" || g->name == "fwrite") && i->ops.size() == 4) {
+                stream(i->ops[3]);
+                i->callee = images.helper("__pz_file");
+                add_operand(i, cap[i->ops[0]]);
+                add_operand(i, out().constant(Ty::I32, g->name == "fread"));
+                b->append(i);
+                return;
+            }
+            if (g->is_runtime && (g->name == "fclose" || g->name == "fflush" || g->name == "feof" ||
+                g->name == "ferror" || g->name == "fgetc" || g->name == "fputc" || g->name == "ungetc" ||
+                g->name == "rewind" || g->name == "ftell" || g->name == "fseek")) {
+                if (i->ops.empty() || i->ops.size() != g->params.size()) fatal("--pizlo-stack: invalid stream call");
+                stream(g->name == "fputc" || g->name == "ungetc" ? i->ops.back() : i->ops[0], g->name == "fflush");
+                b->append(i);
+                return;
+            }
+            // The front end emits a straight-line open/output/close sequence.
+            // Substitute private storage: the user must never get a pointer
+            // to a saved formatter state or supply one of their own.
+            if (g->is_runtime && (g->name == "__ftl_sink_open" || g->name == "__ftl_fprint_open")) {
+                if (capture || i->ops.size() != (g->name == "__ftl_sink_open" ? 3 : 1))
+                    fatal("--pizlo-stack: invalid format opener");
+                capture = i;
+                save = local(32); // struct __ftl_fprint_save
+                out().make(Op::Call, Ty::None, {save})->callee = images.helper("__pz_begin");
+                return;
+            }
+            if (g->is_runtime && (g->name == "__ftl_sink_close" || g->name == "__ftl_fprint_close")) {
+                bool sink = g->name == "__ftl_sink_close";
+                if (!capture || i->ops.size() != (sink ? 1 : 2) || capture->ops.size() != (sink ? 3 : 1) ||
+                    capture->ops[0] != i->ops[0]) fatal("--pizlo-stack: unmatched format close");
+                i->ops[0] = save;
+                if (sink) {
+                    i->callee = images.helper("__pz_finish");
+                    add_operand(i, capture->ops[1]);
+                    add_operand(i, capture->ops[2]);
+                    add_operand(i, cap[capture->ops[1]]);
+                } else stream(i->ops[1]);
+                capture = nullptr;
+                b->append(i);
+                return;
+            }
             // These runtime routines take only scalars and cannot call back
             // into checked code. Keep pointer-bearing intrinsics out of here.
             if (g->is_runtime && (g->name == "__ftl_put_char" || g->name == "__ftl_put_i32" ||
                 g->name == "__ftl_put_i64" || g->name == "__ftl_put_u64" || g->name == "putchar" ||
                 g->name == "__ftl_put_fmt_f64" || g->name == "__ftl_put_fmt_int" || g->name == "__ftl_put_fmt_i32" ||
                 g->name == "__builtin_expect" || g->name == "__builtin_clzll" || g->name == "__builtin_ctzll" ||
-                g->name == "__builtin_clz" || g->name == "__builtin_ctz" || g->name == "exit" || g->name == "abort")) {
+                g->name == "__builtin_clz" || g->name == "__builtin_ctz" || g->name == "exit" || g->name == "abort" ||
+                g->name == "rand" || g->name == "srand" || g->name == "getchar")) {
                 if (i->ty == Ty::Ptr || i->ops.size() != g->params.size())
                     fatal("--pizlo-stack: invalid scalar call to %s", g->name.c_str());
                 for (Inst* arg : i->ops) if (arg->ty == Ty::Ptr)
@@ -411,6 +473,8 @@ struct Pass {
         }
         if (g == images.m.main || i->ops.size() != g->params.size())
             fatal("--pizlo-stack: %s: incompatible call to %s", f.name.c_str(), g->name.c_str());
+        // A one-byte fgets writes the terminator without calling fgetc.
+        if (g->is_runtime && g->name == "__pz_checked_fgets") stream(i->ops.back());
         if (images.collects.contains(g)) {
             publish(i);
             add_operand(i, frame);
@@ -515,6 +579,7 @@ struct Pass {
                     default: fatal("--pizlo-stack: %s: unsupported %s", f.name.c_str(), op_name(i->op));
                 }
             }
+            if (capture) fatal("--pizlo-stack: format output crosses a block boundary");
             if (b != start) {
                 b->succs = successors;
                 for (Block* s : successors) s->preds.replace(start, b);

@@ -179,15 +179,70 @@ void *__pz_realloc(void *p, unsigned long n, struct __pz_desc *old,
 // Checked calls acquire a hidden frame and target __pz_collect instead.
 unsigned long __ftlc_collect(void) { return 0; }
 
-// A short read invalidates only the slots it actually overwrote. The pass
-// has already checked that the entire requested range is writable.
+// A short read invalidates only the slots it actually overwrote.
+static void __pz_clear(struct __pz_desc *d, void *p, unsigned long n) {
+    if (!n || !d->shadow) return;
+    unsigned long start = (unsigned long)p - (unsigned long)d->base;
+    for (unsigned long i = start / 8; i < (start + n + 7) / 8; ++i) d->shadow[i] = 0;
+}
+
 long __pz_read(int fd, void *p, unsigned long n, struct __pz_desc *d) {
     long got = read(fd, p, n);
-    if (got > 0 && d->shadow) {
-        unsigned long start = (unsigned long)p - (unsigned long)d->base;
-        for (unsigned long i = start / 8; i < (start + got + 7) / 8; ++i) d->shadow[i] = 0;
-    }
+    if (got > 0) __pz_clear(d, p, got);
     return got;
+}
+
+static unsigned long __pz_room(struct __pz_desc *d, const void *p, int writing) {
+    if (!d || !d->size || (writing && !d->owner)) __builtin_trap();
+    unsigned long off = (unsigned long)p - (unsigned long)d->base;
+    if (off >= d->size) __builtin_trap();
+    return d->size - off;
+}
+
+static void __pz_string(struct __pz_desc *d, const char *p) {
+    unsigned long n = __pz_room(d, p, 0);
+    for (unsigned long i = 0; i < n; ++i) if (!p[i]) return;
+    __builtin_trap();
+}
+
+FILE *__pz_fopen(const char *path, const char *mode, struct __pz_desc *pd, struct __pz_desc *md) {
+    __pz_string(pd, path);
+    __pz_string(md, mode);
+    FILE *fp = fopen(path, mode);
+    // FTLC can also open write-only streams outside its stream table.
+    if ((unsigned long)fp > 256) return __ftl_no_stream(fileno(fp));
+    return fp;
+}
+
+unsigned long __pz_file(void *p, unsigned long width, unsigned long count, FILE *fp,
+                        struct __pz_desc *d, int input) {
+    if (!width || !count) return 0;
+    if (count > __pz_room(d, p, input) / width) __builtin_trap();
+    if (!input) return fwrite(p, width, count, fp);
+    // A partial last element changes bytes even though fread omits it
+    // from the returned element count. Ask for bytes, then divide.
+    unsigned long got = fread(p, 1, width * count, fp);
+    __pz_clear(d, p, got);
+    return got / width;
+}
+
+// Capture the output in FTLC's private string. No native formatter sees
+// the destination, even for sprintf where the source has no size argument.
+_Static_assert(sizeof(struct __ftl_fprint_save) == 32, "update the formatter slot in pizlo.cpp");
+void __pz_begin(struct __ftl_fprint_save *save) { __ftl_fprint_open(save); }
+
+int __pz_finish(struct __ftl_fprint_save *save, char *p, unsigned long n, struct __pz_desc *d) {
+    __ftl_cap = save->cap;
+    unsigned long len = __ftl_slen(&save->t);
+    if (n) {
+        unsigned long k = len < n ? len : n - 1;
+        if (k >= __pz_room(d, p, 1)) __builtin_trap();
+        memcpy(p, __ftl_sdata(&save->t), k);
+        p[k] = 0;
+        __pz_clear(d, p, k + 1);
+    }
+    __ftl_str_free(&save->t);
+    return __ftl_fmt_count(len);
 }
 
 // These scalar routines go through the same IR pass as application code.
@@ -321,6 +376,27 @@ int __pz_checked_puts(const char *s) {
     __ftl_put_str(s, n);
     __ftl_put_char('\n');
     return n < 0x7fffffffUL ? (int)n + 1 : 0x7fffffff;
+}
+
+int __pz_checked_fputs(const char *s, FILE *fp) {
+    unsigned long n = __pz_checked_strlen(s);
+    return fwrite(s, 1, n, fp) == n ? 1 : -1;
+}
+
+char *__pz_checked_fgets(char *p, int n, FILE *fp) {
+    if (n <= 0) return 0;
+    int i = 0;
+    while (i < n - 1) {
+        int c = fgetc(fp);
+        if (c < 0) {
+            if (!i || ferror(fp)) return 0;
+            break;
+        }
+        p[i++] = (char)c;
+        if (c == '\n') break;
+    }
+    p[i] = 0;
+    return p;
 }
 
 void __pz_checked_format(const char *s) {

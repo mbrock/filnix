@@ -76,18 +76,36 @@ ftlc.overrideAttrs {
         read-past read-only write-past compare-right compare-left short-read no-shadow \
         strcpy-overrun memchr-overrun freed-duplicate truncated-slot
       test "$(cat output)" = atcat
+      mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
+        read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
+        unterminated-path unterminated-mode bad-fgets string-past
       mode=--pizlo-stress checked src/tools/train/memory.c
       checked src/tools/train/hello.c
       printf 'hello\nworld 42\n' | cmp - output
+      for train in ints usage; do
+        # The usage diagnostic includes argv[0]. Run both under the same name.
+        ${ftlc}/bin/ftlc "$opt" src/tools/train/$train.c -o program
+        ./program > expected 2>&1
+        FTLC_VERIFY_IR=1 build/ftlc --pizlo-stress "$opt" src/tools/train/$train.c -o program
+        ./program > output 2>&1
+        cmp expected output
+      done
     done
     # Build the library and its example together. Upstream checks the
     # decompressed length and compares every byte with the original.
-    lz4=(-O3 -I${lz4.src}/lib ${lz4.src}/lib/lz4.c ${lz4.src}/examples/simple_buffer.c)
-    ${ftlc}/bin/ftlc "''${lz4[@]}" -o native
-    FTLC_VERIFY_IR=1 build/ftlc --pizlo-stress "''${lz4[@]}" -o checked
+    lz4=(-O3 -I${lz4.src}/lib ${lz4.src}/lib/lz4.c)
+    ${ftlc}/bin/ftlc "''${lz4[@]}" ${lz4.src}/examples/simple_buffer.c -o native
+    FTLC_VERIFY_IR=1 build/ftlc --pizlo-stress "''${lz4[@]}" ${lz4.src}/examples/simple_buffer.c -o checked
     ./native > expected
     ./checked > output
     cmp expected output
+    for example in doubleBuffer lineByLine ringBuffer; do
+      FTLC_VERIFY_IR=1 build/ftlc --pizlo-stress "''${lz4[@]}" \
+        ${lz4.src}/examples/blockStreaming_$example.c -o checked
+      cp ${lz4.src}/lib/lz4.c "$example.txt"
+      ./checked "$example.txt"
+      cmp "$example.txt" "$example.txt".lz4s*.dec
+    done
     for source in 'unsigned long __pz_budget = 1; int main(void) { return 0; }' \
       'extern unsigned char *__ftl_cls_map[8192]; int main(void) { __ftl_cls_map[0] = 0; }' \
       'unsigned long *p = &__pz_budget; int main(void) { return *p; }' \

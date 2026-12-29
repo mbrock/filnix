@@ -25,7 +25,9 @@ cc=$(nix build .#ftlc-ptr --no-link --print-out-paths)/bin/ftlc
 The build also compiles LZ4 and its `simple_buffer.c` example together.
 The example compresses a string, resizes the buffer and checks each byte
 after decompression. The build compares its output under forced collection
-with the same example compiled by upstream FTLC.
+with the same example compiled by upstream FTLC. It also runs the double
+buffer, ring buffer and line-by-line examples on LZ4's own source file
+and compares each decoded file with the original.
 
 ## How the checks work
 
@@ -175,10 +177,6 @@ bounds. `strdup` can trigger collection while its source is still live.
 Use `strtok_r` with a local cursor for stack buffers. The global cursor
 in `strtok` cannot retain permission to access the stack.
 
-The pass checks `puts` and the string output helper. This covers simple
-`printf` calls that FTLC lowers to string, character, integer and double
-output. The pass rejects a call that still needs the general formatter.
-
 The [libc example](libc.c) grows an array of pointers with `realloc`.
 The new object inherits only complete shadow slots. If allocation fails,
 the old object stays live. A successful `read` clears the slots the kernel
@@ -189,6 +187,27 @@ range before `read`, `write` or `memcmp` can touch the buffer.
 "$cc" -O3 --pizlo-stress "$exp/libc.c" -o example
 printf x | ./example
 ```
+
+## What a stream can change
+
+FTLC represents a stream as a file descriptor plus one. The pass checks
+that this number fits FTLC's stream table. A program cannot dereference
+the handle, but it can name other open file descriptors. The pass does
+not sandbox the filesystem. The environment must deny access to files
+that let a program write directly to process memory.
+
+`fread` checks how many whole elements fit before multiplying the count by
+the element size. It reads bytes so it knows exactly which shadow words
+to clear. The [stream example](streams.c) reads one byte back into a pair
+of pointers. The read returns zero complete elements. The first pointer
+loses its capability even though its bits stay the same. The second still
+works.
+
+FTLC lowers simple format strings to a sequence of output calls. For
+`fprintf`, `sprintf` and `snprintf`, the pass captures the output in a
+private string. It checks that the bytes to copy and the terminating zero
+fit before it writes to the destination. The pass rejects calls that still
+need the general formatter.
 
 The allocator, collector and native I/O routines are trusted. The pass
 rejects other runtime calls, native callbacks, `setjmp`, raw system calls
