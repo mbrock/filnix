@@ -85,7 +85,7 @@ Proof.
     destruct (Semantics.width_value_class t) as [k|] eqn:Class; [|discriminate].
     destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
     destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
-    destruct (integer_immediate _ _) as [iv|] eqn:Imm; [|discriminate].
+    destruct (access_offset_ok x delta) eqn:Index; [|discriminate].
     rewrite !andb_true_iff, Z.leb_le in Good. destruct Good as [[[[[[Frame Kind] Span] PI] PH] Data] Fold].
     apply temp_member in PI. apply kind_member in Kind.
     set (pm := lo_place lo (fn x)).
@@ -123,6 +123,9 @@ Proof.
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
     destruct (read_pointer pm _ _ st u p src slotP PI HP LP Body Operand) as (cap & Input & Lower & Bits).
+    destruct (read_offset ge x pm st entry u delta Pm Body Index
+      ltac:(intros name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
+      as (amount & AtIndex & Offset).
     assert (Access : slot_access (context x) c entry m u slotP S64 Read).
     { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
@@ -138,9 +141,9 @@ Proof.
     destruct Active as [_ Area Slots [ls [Chain Callers]] Links Cont Align Limit OriginAt].
     pose proof (Area _ _ Plan Ctx) as Room.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
-      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta iv cap n al (start os x)
+      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n al (start os x)
       ptr q d t k z entry ls K ro arrays Built Labels X Frame Kind Width Class DataOK
-      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg Imm Slot Access Input Lower
+      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg AtIndex Offset Slot Access Input Lower
       (or_introl (conj Root Live)) (original_lower _ _ _ _ _ Root)
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].

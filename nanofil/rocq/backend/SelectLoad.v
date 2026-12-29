@@ -49,6 +49,31 @@ Proof.
   exists cap. split; [now rewrite (Addr : get_reg S64 (home_register src) u = x)|now split].
 Qed.
 
+(** A load can overwrite the index register too. We read the offset
+    before either destination changes and use the same number for
+    the IR addition and the machine address. *)
+Lemma read_offset ge x pm st entry u delta :
+  pm = allocated_placement (fn x) (lowered x) (context x) -> body pm (context x) entry st u ->
+  access_offset_ok x delta = true ->
+  (forall n, delta = Some (Tmp n) -> In (n,L) (pm_temps pm) -> exists v,
+    lookup n (view pm st) = Some v /\ read_temp pm st n L = Some v /\ word_at_class L v = Some v) ->
+  exists amount, offset_at (context x) u delta amount /\ offset_value ge (view pm st) delta amount.
+Proof.
+  intros Pm [Homes _] Ok Typed. destruct delta as [[n|num|]|]; try discriminate.
+  - cbn [access_offset_ok] in Ok. rewrite !andb_true_iff in Ok. destruct Ok as [[Kind Kept] Reg].
+    destruct (nm_find n _) as [r|] eqn:R; [|discriminate].
+    assert (Member : In (n,L) (pm_temps pm)) by (rewrite Pm; now apply temp_member).
+    assert (Home : pm_home pm n = HReg r).
+    { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. unfold kept in Kept. now rewrite Kept,R. }
+    destruct (Typed n eq_refl Member) as (v & Lookup & Read & _).
+    destruct (Homes n L (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits]. rewrite <- Home in Bits.
+    pose proof (integer_read _ _ _ _ _ _ (or_intror eq_refl) Read Bits) as E. subst v.
+    exists (get_reg S64 (home_register r) u). split; [now exists r|]. cbn [offset_value value_x]. now rewrite Lookup.
+  - cbn [access_offset_ok] in Ok. destruct (integer_immediate false num) as [iv|] eqn:I; [|discriminate].
+    exists num. split; [split; [reflexivity|now exists iv]|reflexivity].
+  - exists 0. now split.
+Qed.
+
 Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
@@ -116,7 +141,7 @@ Proof.
     destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
     destruct (nm_find d _) as [dst|] eqn:Dst; [|discriminate].
     destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
-    destruct (integer_immediate _ _) as [iv|] eqn:Imm; [|discriminate].
+    destruct (access_offset_ok x delta) eqn:Index; [|discriminate].
     rewrite !andb_true_iff, Z.leb_le in Good. destruct Good as [[[[[[[Frame Kind] Span] PI] PH] DI] DH] Fold].
     apply temp_member in PI,DI. apply kind_member in Kind.
     set (pm := lo_place lo (fn x)).
@@ -148,6 +173,9 @@ Proof.
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
     destruct (read_pointer pm _ _ st u p src slotP PI HP LP Body Operand) as (cap & Input & Lower & Bits).
+    destruct (read_offset ge x pm st entry u delta Pm Body Index
+      ltac:(intros name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
+      as (amount & AtIndex & Offset).
     assert (Access : slot_access (context x) c entry m u slotP S64 Read).
     { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
@@ -156,10 +184,10 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     refine (load_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
-      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta iv cap n rights al (start os x)
+      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n rights al (start os x)
       ptr q d t k z dst Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
-      Reg Imm Slot Access Input Lower Bits Ready Roots Rep Placed Interior _).
+      Reg AtIndex Offset Slot Access Input Lower Bits Ready Roots Rep Placed Interior _).
     intros next v More [_ [last ->]] State Effect. rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.

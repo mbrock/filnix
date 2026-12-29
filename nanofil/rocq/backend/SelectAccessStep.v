@@ -64,17 +64,18 @@ Qed.
 (** A folded [[flight]] has two ghost homes. It gets a new address
     but copies the capability from its input, so the collector still
     has a root for every capability in the new store. *)
-Lemma flight_binding ge lo f st locals cs b rest j m fuel p d delta x cap :
+Lemma flight_binding ge lo f st locals cs b rest j m fuel p d delta amount x cap :
   let pm := lo_place lo f in
+  value_x ge (view pm st) L delta = Some (WInt (wrap S64 amount)) ->
   lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   pm_home pm d = HGhost d false -> pm_lower pm d = HGhost d true ->
-  exists last, lstep ge lo (cursor f st locals cs b (flight_add p d delta :: rest) j m fuel)
+  exists last, lstep ge lo (cursor f st locals cs b (Flight d Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp p)) :: rest) j m fuel)
     (cursor f last locals cs b rest j m fuel) /\ only_ghosts st last /\
-    lookup d (view pm last) = Some (WPtr (mkPtr (raw_address x delta) cap)).
+    lookup d (view pm last) = Some (WPtr (mkPtr (raw_address x amount) cap)).
 Proof.
-  intros pm Input Root Member Unique Home Lower.
-  set (y := raw_address x delta). set (ptr := WPtr (mkPtr y cap)).
+  intros pm Offset Input Root Member Unique Home Lower.
+  set (y := raw_address x amount). set (ptr := WPtr (mkPtr y cap)).
   destruct (replace_cell st (HGhost d true) (CCap cap)) as (mid & Other & Base).
   destruct (replace_cell mid (HGhost d false) (CWord (WInt y))) as (last & Keep & Cell).
   assert (Read : read_temp pm last d P = Some ptr).
@@ -83,7 +84,11 @@ Proof.
   - set (cfg := config_of lo (cursor f st locals cs b rest j m fuel)).
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
       (c':=at_code cfg b rest j (put d ptr (view pm st)) m); try apply loses_same; try reflexivity.
-    + apply step_next. exact (flight_add_step ge cfg b rest j _ m p d delta x cap Input).
+    + apply step_next. cbn [Semantics.step config_of with_store cursor c_frame frame_of fr_at fr_doomed
+        c_mem lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn map_option flight_arg_x flight_cap].
+      fold pm. rewrite Input,Offset.
+      assert (Sum : wrap S64 (wrap S64 x + wrap S64 amount) = y) by (rewrite wrap_add_l,wrap_add_r; reflexivity).
+      unfold ptr. rewrite <- Sum. reflexivity.
     + change (writes pm [d] (view pm st) (put d ptr (view pm st)) st last). split.
       * intros z k InT Write. rewrite lookup_put_name in *.
         destruct (name_eqb z d) eqn:Eq.

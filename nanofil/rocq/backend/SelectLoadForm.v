@@ -21,11 +21,20 @@ Definition no_local line := match helper_form line with
   | Ins "call" None [OPlt (LSym _)] => false
   | _ => true end.
 
+(** An indexed address adds a full register to the pointer. A constant
+    displacement must fit the signed field of the instruction. *)
+Definition access_offset_ok x delta := match delta with
+  | None => true
+  | Some (Const n) => match integer_immediate false n with Some _ => true | None => false end
+  | Some (Tmp name) => temp x name L && kept x name &&
+      match nm_find name (rc_reg (context x)) with Some _ => true | None => false end
+  | Some (Global _) => false end.
+
 Definition load_ok x p ptr delta n r al d k t :=
   let rc := context x in
   match integer_load t k, nm_find p (rc_reg rc), nm_find d (rc_reg rc),
-    slot (rc_cx rc) (KLower (KTmp p)), integer_immediate false (displacement delta) with
-  | Some z, Some _, Some _, Some _, Some _ =>
+    slot (rc_cx rc) (KLower (KTmp p)), access_offset_ok x delta with
+  | Some z, Some _, Some _, Some _, true =>
     rc_framed rc && has_kind x n r al && (operand_size z <=? n) &&
     temp x p P && kept x p && temp x d k && kept x d &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
@@ -34,7 +43,7 @@ Definition load_ok x p ptr delta n r al d k t :=
 Definition load_item x e := match e with
   | EPlain _ (PInst (FFused (Check 0 n r al) (ALoad d k t 0 (AtValue (Tmp p))))) =>
       load_ok x p p None n r al d k t
-  | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue (Const delta)] (LowerOf (Tmp base)) ck
+  | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (ALoad d k t 0 (AtValue (Tmp use))) =>
       name_eqb p base && name_eqb ptr use &&
       load_ok x p ptr (Some delta) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
@@ -50,7 +59,7 @@ Definition access_family (test : plan_item -> einst -> bool) x := match action x
 Definition fam_load := access_family load_item.
 
 Definition prefix p ptr delta := match delta with
-  | None => [] | Some z => [flight_add p ptr z] end.
+  | None => [] | Some z => [access_flight p ptr z] end.
 
 (** The two shapes give the same address setup and payload, once
     we account for the displacement in the folded case. *)

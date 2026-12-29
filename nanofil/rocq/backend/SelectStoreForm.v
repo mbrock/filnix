@@ -30,8 +30,8 @@ Definition store_value x d k := match d with
 Definition store_ok x p ptr delta n al d w :=
   let rc := context x in
   match integer_store_size w, Semantics.width_value_class w, nm_find p (rc_reg rc),
-    slot (rc_cx rc) (KLower (KTmp p)), integer_immediate false (displacement delta) with
-  | Some z, Some k, Some _, Some _, Some _ =>
+    slot (rc_cx rc) (KLower (KTmp p)), access_offset_ok x delta with
+  | Some z, Some k, Some _, Some _, true =>
     rc_framed rc && has_kind x n Write al && (operand_size z <=? n) &&
     temp x p P && kept x p && store_value x d k &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
@@ -40,7 +40,7 @@ Definition store_ok x p ptr delta n al d w :=
 Definition store_item x e := match e with
   | EPlain _ (PInst (FFused (Check 0 n Write al) (AStore w 0 d (AtValue (Tmp p))))) =>
       store_ok x p p None n al d w
-  | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue (Const delta)] (LowerOf (Tmp base)) ck
+  | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (AStore w 0 d (AtValue (Tmp use))) =>
       name_eqb p base && name_eqb ptr use && ck_write ck &&
       store_ok x p ptr (Some delta) (ck_size ck) (ck_align ck) d w

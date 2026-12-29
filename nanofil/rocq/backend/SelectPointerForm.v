@@ -26,8 +26,8 @@ Qed.
 Definition pointer_ok x p ptr delta d :=
   let rc := context x in
   match nm_find p (rc_reg rc), nm_find d (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)),
-    slot (rc_cx rc) (KLower (KTmp d)), integer_immediate false (displacement delta) with
-  | Some _, Some _, Some _, Some _, Some _ =>
+    slot (rc_cx rc) (KLower (KTmp d)), access_offset_ok x delta with
+  | Some _, Some _, Some _, Some _, true =>
     rc_framed rc && has_kind x 8 Read 8 && negb (temp_is_w rc d) &&
     temp x p P && kept x p && temp x d P && kept x d &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
@@ -38,7 +38,7 @@ Definition pointer_item x e := match e with
       (ALoadPointer d 0 [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p))))) => pointer_ok x p p None d
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue (Const delta)] (LowerOf (Tmp base)) (mkKind 8 false 8)
       (ALoadPointer d 0 [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp use))) =>
-      name_eqb p base && name_eqb ptr use && pointer_ok x p ptr (Some delta) d
+      name_eqb p base && name_eqb ptr use && pointer_ok x p ptr (Some (Const delta)) d
   | _ => false end.
 
 Definition fam_pointer_load := access_family pointer_item.

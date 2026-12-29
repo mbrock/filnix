@@ -21,18 +21,18 @@ Definition checked_lines rc p delta n r al tail :=
   guard_lines (rc_cx rc) None n r al ++ tail.
 
 Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
-    w c entry first l u K ro arrays p src off delta iv cap n r al pc tail :
+    w c entry first l u K ro arrays p src off delta amount cap n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed (context x) = true ->
   In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
   let rc := context x in let cut := cuts os md in
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
-  let addr := raw_address (get_reg S64 (home_register src) u) (displacement delta) in
+  let addr := raw_address (get_reg S64 (home_register src) u) amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let lines := checked_lines rc p delta n r al tail in
   let answer := access_res (lc_mem l) addr cap n r al in
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
-  nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
+  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
   lreachable ge lo first l ->
   supported_check n al -> tail <> [] -> placed_at (output_lines os) pc lines ->
@@ -47,7 +47,7 @@ Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
 Proof.
   intros Built Unique X Frame Kind rc cut run addr lw lines answer H Root Link Reg Imm Slot Access Start N Nonempty Here Inside Fail Pass.
   set (guard := guard_lines (rc_cx rc) None n r al).
-  refine (setup_segment a c lo first entry rc p src delta iv off u hs ge cut rep pc (guard ++ tail) l
+  refine (setup_segment a c lo first entry rc p src delta amount off u hs ge cut rep pc (guard ++ tail) l
     Reg Imm Slot Access Start Here _ Inside _); [discriminate|].
   intros Len Placed A B. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
   set (v := set_reg S64 RCX lw (set_reg S64 RAX addr u)).

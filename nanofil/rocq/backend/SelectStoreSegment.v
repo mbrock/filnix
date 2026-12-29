@@ -18,7 +18,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c
-    st locals cs b leading gap locs trailing rest j m fuel u p src off delta iv cap n al pc
+    st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap n al pc
     ptr q d width k z s links K ro arrays :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
@@ -36,7 +36,7 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false -> supported_check n al -> operand_size z <= n ->
-  nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
+  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount -> offset_value ge (view pm st) delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c s m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u lw cap -> linked_lower rt ro lw cap ->
@@ -52,24 +52,24 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat t) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first l run tail lines lw Built Labels X Frame Kind Width Class Operand
-    Lead Gap Skip Trail Fold Q U Ghost N Size Src Imm Slot Access Input Lower Rooted Link H
+    Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Rooted Link H
     Chain Body Area Typed Here Inside Exit.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
-  pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta q v cap
+  pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     n Write al) as Path.
   assert (Nonempty : tail <> []).
   { unfold tail. destruct d as [d|num|]; [| |contradiction].
     - destruct Operand as (r & Reg & _). destruct (store_decode rc d width z r Width Reg) as (line & -> & _). discriminate.
     - destruct width; try discriminate; cbn [rraw_store EmitInst.width_value_class EmitOps.width_suffix]; try discriminate.
       destruct (integer_immediate false num); [discriminate|]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
-  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta iv cap n Write al pc tail
-    Built Labels X Frame Kind H Rooted Link Src Imm Slot Access Start N Nonempty Here Inside _ _).
-  - intros why Fail. exact (Path _ Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
+  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta amount cap n Write al pc tail
+    Built Labels X Frame Kind H Rooted Link Src Index Slot Access Start N Nonempty Here Inside _ _).
+  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
   - intros i t Pass Placed End Bytes Map Addr _ Keep.
-    destruct (Path ok Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Pass) as (last & Reach & Only & Value).
+    destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
     unfold v in Value. rewrite <- Addr in Value,Pass.

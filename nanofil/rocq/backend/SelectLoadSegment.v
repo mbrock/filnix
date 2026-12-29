@@ -17,7 +17,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
-    st locals cs b leading gap locs trailing rest j m fuel u p src off delta iv cap n rights al pc
+    st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap n rights al pc
     ptr q d t k z r :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
@@ -37,7 +37,7 @@ Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false -> supported_check n al -> operand_size z <= n ->
-  nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
+  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount -> offset_value ge (view pm st) delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
   st (pm_lower pm p) = CCap cap -> encodes (st (pm_lower pm p)) (read_at S64 (bytes u) (get_reg S64 RBP u - off)) ->
@@ -48,7 +48,7 @@ Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first run tail lines Built Labels X Frame Kind Plan Ctx Width Reg
-    Member Unique Home Saved Lead Gap Skip Trail Fold Q U Ghost N Size Src Imm Slot Access Input Lower Bits
+    Member Unique Home Saved Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Bits
     Ready Resident Rep Here Inside Exit.
   set (l := cursor f st locals cs b ins j m fuel).
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
@@ -59,16 +59,16 @@ Proof.
   destruct (retained_operand _ _ _ _ _ _ _ Roots Lower Bits) as [Root Live].
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
-  pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta q v cap
+  pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     n rights al) as Path.
   destruct (load_decode rc d t k z r Width Reg) as (line & op & Lines & _). fold tail in Lines.
-  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta iv cap n rights al pc tail
+  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap n rights al pc tail
     Built Labels X Frame Kind H (or_introl (conj Root Live)) (original_lower rt _ _ _ _ Root)
-    Src Imm Slot Access Start N _ Here Inside _ _).
+    Src Index Slot Access Start N _ Here Inside _ _).
   - now rewrite Lines.
-  - intros why Fail. exact (Path _ Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
+  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep.
-    destruct (Path ok Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Pass) as (last & Reach & Only & Value).
+    destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
     assert (One : length tail = 1%nat) by now rewrite Lines.

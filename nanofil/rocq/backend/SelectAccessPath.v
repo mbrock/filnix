@@ -5,17 +5,23 @@
 
 From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Plan Layout Fuse Amd64FlightAdd Located LocatedAllocation
+From Backend Require Import Plan Layout Fuse Amd64Word Located LocatedAllocation
   SelectFragment SelectCompare SelectWindows SelectAccessSource SelectAccessStep SelectAccessSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Definition access_flight p d z := Flight d Add [FAddress (Tmp p); FValue z] (LowerOf (Tmp p)).
+
 Definition prefix_code p d delta locs tail := match delta with
-  | Some z => flight_add p d z :: locs ++ tail
+  | Some z => access_flight p d z :: locs ++ tail
   | None => tail
   end.
 
-Definition folded pm p d (delta : option Z) := match delta with
+Definition offset_value ge env delta amount := match delta with
+  | None => amount = 0
+  | Some z => value_x ge env L z = Some (WInt (wrap S64 amount)) end.
+
+Definition folded pm p d (delta : option value) := match delta with
   | Some _ => In (d,P) (pm_temps pm) /\ (forall k, In (d,k) (pm_temps pm) -> k = P) /\
       pm_home pm d = HGhost d false /\ pm_lower pm d = HGhost d true
   | None => d = p
@@ -30,11 +36,11 @@ Qed.
 
 (** Failure ends at the check itself. Success reaches the raw
     access with a proof of the address that the processor checked. *)
-Theorem access_path ge lo f st locals cs b gap locs rest j m fuel p d delta q x cap n r al result :
-  let pm := lo_place lo f in let addr := raw_address x (displacement delta) in
+Theorem access_path ge lo f st locals cs b gap locs rest j m fuel p d delta amount q x cap n r al result :
+  let pm := lo_place lo f in let addr := raw_address x amount in
   let check := Let q A (Check 0 n r al) [Tmp d] in
   let l := cursor f st locals cs b (prefix_code p d delta gap (check :: locs ++ rest)) j m fuel in
-  prepared_insts gap = [] -> prepared_insts locs = [] -> folded pm p d delta ->
+  offset_value ge (view pm st) delta amount -> prepared_insts gap = [] -> prepared_insts locs = [] -> folded pm p d delta ->
   lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
   raw_address x 0 = x -> 0 < n -> In (q,A) (pm_temps pm) ->
   (forall k, In (q,k) (pm_temps pm) -> k = A) -> pm_home pm q = HGhost q false ->
@@ -46,16 +52,16 @@ Theorem access_path ge lo f st locals cs b gap locs rest j m fuel p d delta q x 
   | RUnchecked _ => True
   end.
 Proof.
-  intros pm addr check l Gap Skip Fold Input Lower Exact Size Member Unique Ghost Answer.
+  intros pm addr check l Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Answer.
   assert (Prefix : exists mid, lreachable ge lo l (cursor f mid locals cs b (check :: locs ++ rest) j m fuel) /\
     only_ghosts st mid /\ lookup d (view pm mid) = Some (WPtr (mkPtr addr cap))).
   { destruct delta as [z|].
     - destruct Fold as (D & U & H & L).
-      destruct (flight_binding ge lo f st locals cs b (gap ++ check :: locs ++ rest) j m fuel p d z x cap
-        Input Lower D U H L) as (mid & Step & Keep & Read).
+      destruct (flight_binding ge lo f st locals cs b (gap ++ check :: locs ++ rest) j m fuel p d z amount x cap
+        Offset Input Lower D U H L) as (mid & Step & Keep & Read).
       exists mid. split; [|now split]. eapply rt_trans; [apply rt_step; exact Step|now apply skip_locations].
     - cbn [folded] in Fold. subst d. exists st. split; [apply rt_refl|].
-      split; [split; [intros h a Cell; now exists h|now split]|]. unfold addr. cbn [displacement]. now rewrite Exact. }
+      split; [split; [intros h a Cell; now exists h|now split]|]. unfold addr. cbn [offset_value] in Offset. now rewrite Offset,Exact. }
   destruct Prefix as (mid & Reach & Keep & Read).
   assert (Fits : raw_address addr 0 = addr).
   { unfold addr,raw_address. rewrite Z.add_0_r. apply Z.mod_mod. discriminate. }
