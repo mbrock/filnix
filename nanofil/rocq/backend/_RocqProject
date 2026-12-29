@@ -1234,6 +1234,7 @@ SelectPair.v
 SelectRoots.v
 SelectDemand.v
 SelectTrace.v
+SelectCollect.v
 SelectPollFrame.v
 SelectPollWindow.v
 SelectPollLinks.v
