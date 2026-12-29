@@ -38,9 +38,9 @@ Definition pointer_item x e := match e with
       (ALoadPointer d 0 [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p)))))
   | EPlain _ (PInst (FFused (Check 0 8 Read 8)
       (ALoadPointer d 0 [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p))))) => pointer_ok x p p None d
-  | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue (Const delta)] (LowerOf (Tmp base)) (mkKind 8 false 8)
+  | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) (mkKind 8 false 8)
       (ALoadPointer d 0 [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp use))) =>
-      name_eqb p base && name_eqb ptr use && pointer_ok x p ptr (Some (Const delta)) d
+      name_eqb p base && name_eqb ptr use && pointer_ok x p ptr (Some delta) d
   | _ => false end.
 
 Definition fam_pointer_load := access_family true pointer_item.
