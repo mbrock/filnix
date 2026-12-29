@@ -1,0 +1,262 @@
+FTLC lowers both pointers and long integers to I64. Keep the signature
+and the memory type until Fil-C emission, before release_ast and
+before the optimizer can fold or widen memory operations. Preserve the
+linkage of C objects and leave variadic arguments in their original order
+instead of packing them for FTLC's private runtime.
+
+The staging libc passes pthread_t as a pointer. Change the embedded
+declaration so the frontend keeps its shadow across loads and calls.
+Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
+
+--- a/src/rt/runtime/cstring.c
++++ b/src/rt/runtime/cstring.c
+@@ -1351,5 +1351,5 @@
+ typedef long jmp_buf[24];
+ #else
+-typedef long jmp_buf[10];
++typedef long jmp_buf[25];
+ #endif
+ int setjmp(long* env);
+--- a/src/rt/runtime/core.c
++++ b/src/rt/runtime/core.c
+@@ -135,2 +135,7 @@
+ struct __ftl_ld { _Alignas(16) unsigned long m; unsigned long se; };
++int __ftl_filc_va_int(void* ap);
++long __ftl_filc_va_long(void* ap);
++double __ftl_filc_va_double(void* ap);
++void* __ftl_filc_va_ptr(void* ap);
++struct __ftl_ld __ftl_filc_va_ld(void* ap);
+ struct __ftl_f128 { _Alignas(16) unsigned long lo; unsigned long hi; };
+--- a/src/rt/runtime/threads.c
++++ b/src/rt/runtime/threads.c
+@@ -283,3 +283,3 @@
+ }
+-typedef unsigned long pthread_t;
++typedef struct __ftl_thread* pthread_t;
+ typedef struct { int __lock; int __kind; long __owner; int __count; int __pad; long __r[2]; } pthread_mutex_t;
+@@ -413,3 +413,3 @@
+   if (a && (unsigned long)a->__stack > (1UL << 62)) return 22;
+-  struct __ftl_thread* h = __ftl_thread_create(f, arg, a && a->__stack ? a->__stack : __ftl_default_attr.__stack, t);
++  struct __ftl_thread* h = __ftl_thread_create(f, arg, a && a->__stack ? a->__stack : __ftl_default_attr.__stack, (unsigned long*)t);
+   if (!h) return 11;
+--- a/src/front/parser.h
++++ b/src/front/parser.h
+@@ -22,2 +22,3 @@
+     bool main_optional = false;
++    bool filc = false;
+ };
+--- a/src/front/ast.h
++++ b/src/front/ast.h
+@@ -437,3 +437,3 @@
+     static constexpr u8 closure_const = 8;
+-    bool global = false;
++    bool global : 1 = false, filc_data : 1 = false, filc_local : 1 = false;
+     bool tls = false;
+@@ -720,3 +720,4 @@
+     struct Rare {
++        Var* filc_symbol = nullptr;
+         u32 c_ext_unit = 0;
+         u8 ce_native = 0, ce_backoff = 0;
+--- a/src/front/sema_funcptr.cpp
++++ b/src/front/sema_funcptr.cpp
+@@ -120,2 +120,14 @@
+     i64 id = func_id(f, vt);
++    // A Fil-C function address is a relocation, not FTLC's dispatcher ID.
++    // Use an undefined symbol so local expressions and static initializers
++    // both go through the ordinary address-of and relocation machinery.
++    if (parse_setup.filc && !in_runtime()) {
++        if (f->attrs & FnAttr::Weak) fatal(loc, "Fil-C: weak function address");
++        Var*& symbol = f->rare.own().filc_symbol;
++        if (!symbol) {
++            symbol = new_global(String(interner().name(f->name)), char_type);
++            symbol->filc_data = symbol->undefined = true;
++        }
++        return cast(addr_of(var_ref(symbol, loc)), ptr(vt));
++    }
+     {
+--- a/src/front/parse_decls.cpp
++++ b/src/front/parse_decls.cpp
+@@ -918,4 +918,9 @@
+                 if (e && e->kind == EntryKind::Type) {
+                     base = static_cast<Type*>(e->p);
++                    // Fil-C uses the first word of the AMD64 va_list record.
++                    if (parse_setup.filc && !in_runtime()) {
++                        StringView n = interner().name(peek().sym);
++                        if (n == "va_list" || n == "__builtin_va_list") base = array(array(long_type, 3), 1);
++                    }
+                     if (!cxx() && e->value == Entry::c_const_typedef) ds.is_const = ds.const_kw = true;
+                     next();
+@@ -7240,4 +7245,6 @@
+         g->loc = loc;
+         g->global = true;
++        g->filc_data = !in_runtime();
++        g->filc_local = decl_internal_;
+         g->tls = ds.is_tls;
+         g->is_const = cxx() ? decl_const(ty, ds) : c_const;
+--- a/src/front/parse_exprs.cpp
++++ b/src/front/parse_exprs.cpp
+@@ -3698,4 +3698,5 @@
+             "__ftl_wstr" + std::to_string(global_serial_++), array(elem, i64(cps.size()) + 1)
+         );
++        g->filc_data = g->filc_local = !in_runtime();
+         for (usize k = 0; k < cps.size(); ++k)
+             for (int b = 0; b < w; ++b) g->data()[k * w + b] = char((cps[k] >> (8 * b)) & 255);
+@@ -4939,5 +4940,5 @@
+         return int_lit(
+             name == "SIG_DFL"       ? 0
+-                : name == "SIG_IGN" ? -2
++                : name == "SIG_IGN" ? (parse_setup.filc && !in_runtime() ? 1 : -2)
+                                     : -1,
+             ptr(func(void_type, {int_type}, false)), loc
+--- a/src/front/parse_stmts.cpp
++++ b/src/front/parse_stmts.cpp
+@@ -1735,2 +1735,3 @@
+         g->tls = tls;
++        g->filc_data = !in_runtime();
+         g->is_const = is_const;
+@@ -1955,4 +1956,5 @@
+             g->ty = ty, g->loc = dloc;
+             g->global = true;
++            g->filc_data = g->filc_local = !in_runtime();
+             g->tls = ds.is_tls;
+             g->is_const = c_const;
+--- a/src/front/sema_exprs.cpp
++++ b/src/front/sema_exprs.cpp
+@@ -278,2 +278,3 @@
+-    if (packs_varargs(f) && !unevaluated()) args = pack_varargs(std::move(args), ps.size(), loc);
++    if (packs_varargs(f) && !unevaluated() && (!parse_setup.filc || in_runtime()))
++        args = pack_varargs(std::move(args), ps.size(), loc);
+     if (e->b && !temps_.empty()) {
+--- a/src/front/sema_library.cpp
++++ b/src/front/sema_library.cpp
+@@ -2611,2 +2611,2 @@
+-    if (args[0]->kind != ExprKind::Str && !sink) return rt_call(HookId::rt_printf, args, loc);
++    if (!sink && (parse_setup.filc || args[0]->kind != ExprKind::Str)) return rt_call(HookId::rt_printf, args, loc);
+     if (!sink) {
+@@ -2853,2 +2853,2 @@
+-    if (!simple) return rt_call(HookId::rt_scanf, args, loc);
++    if (parse_setup.filc || !simple) return rt_call(HookId::rt_scanf, args, loc);
+     const String fmt = lx_.strings[args[0]->ival];
+@@ -4189,6 +4189,11 @@
+         if (!fn_ || !fn_->va) fatal(loc, "va_start used outside a variadic function");
++        if (parse_setup.filc && !in_runtime()) ap = deref(cast(decay(ap), ptr(ptr(char_type))), loc);
+         return cast(assign(ap, var_ref(fn_->va, loc)), void_type);
+     }
+     if (name == "va_copy" || name == "__builtin_va_copy") {
+         auto a = call_args();
++        if (parse_setup.filc && !in_runtime()) {
++            auto cursor = [&](Expr* x) { return deref(cast(decay(x), ptr(ptr(char_type))), loc); };
++            return cast(assign(cursor(arg_at(a, 0)), cursor(arg_at(a, 1))), void_type);
++        }
+         return cast(assign(arg_at(a, 0), arg_at(a, 1)), void_type);
+@@ -4207,2 +4212,12 @@
+         if (t->kind == TypeKind::Void) fatal(loc, "second argument to 'va_arg' is of incomplete type 'void'");
++        if (parse_setup.filc && !in_runtime()) {
++            Expr* list = decay(ap);
++            if (is_ld(t)) return call_func(rt("__ftl_filc_va_ld"), {list}, loc);
++            if (t->is_ptr()) return cast(rt_call("__ftl_filc_va_ptr", {list}, loc), t);
++            if (t->kind == TypeKind::Double) return rt_call("__ftl_filc_va_double", {list}, loc);
++            if (t->is_integer() && (t->size == 4 || t->size == 8))
++                return cast(rt_call(t->size == 4 ? "__ftl_filc_va_int" : "__ftl_filc_va_long", {list}, loc), t);
++            fatal(loc, "Fil-C: unsupported va_arg type");
++        }
++
+         bool two = (is_sf(t) && t->size == 16) || is_i128(t);
+--- a/src/front/sema_overload.cpp
++++ b/src/front/sema_overload.cpp
+@@ -2916,2 +2916,2 @@
+-        if (n == "sprintf" || n == "snprintf" || n == "fprintf")
++        if (!parse_setup.filc && (n == "sprintf" || n == "snprintf" || n == "fprintf"))
+             if (Expr* e = sprintf_call(args, loc, n)) return e;
+--- a/src/ir/ir.h
++++ b/src/ir/ir.h
+@@ -8,3 +8,4 @@
+ #include "arch/x64/isa_bits.h"
++namespace Ftl { struct Func; struct Expr; }
+
+ namespace Ftl::IR {
+@@ -180,5 +181,5 @@
+     bool int_addr : 1 = false;
+     bool call_copy : 1 = false;
+-    bool spare : 2 = false;
++    bool pointer_mem : 1 = false;
+     bool fresh = false;
+     bool lifetime = false;
+@@ -445,4 +446,7 @@
+     ThinVec<u8> no_capture;
+-    void* code = nullptr;
+-    void* memo = nullptr;
++    // Only the native backend uses code and memo. Fil-C emission returns
++    // before the optimizer, with the syntax tree still alive.
++    using VariadicCalls = UnorderedMap<const Inst*, const Expr*>;
++    union { void* code = nullptr; const Func* source; };
++    union { void* memo = nullptr; VariadicCalls* variadic_calls; };
+     i64 text_pos = -1, table_pos = -1;
+--- a/src/ir/lower.cpp
++++ b/src/ir/lower.cpp
+@@ -675,2 +675,6 @@
+         Function* irf = arena().make<Function>();
++        if (parse_setup.filc) {
++            irf->source = f;
++            irf->variadic_calls = nullptr;
++        }
+         irf->name = String(interner().name(f->name));
+@@ -871,2 +872,5 @@
+     bool barrier_access(const Type* t, bool vol = false) const {
++        // At -O0 a checked load or store already preserves volatile accesses
++        // in program order. Leave atomics distinct so the emitter rejects them.
++        if (parse_setup.filc && !t->atomic) return false;
+         return (t->atomic || t->vol || vol) && (t->is_integer() || t->is_ptr() || t->is_float()) && t->size <= 8;
+@@ -1014,2 +1015,3 @@
+         l->mem = mem_ty(t);
++        l->pointer_mem = t->kind == TypeKind::Ptr || t->kind == TypeKind::Ref;
+         l->mem_signed = !t->is_unsigned() && !(target_ptr_size == 4 && t->kind == TypeKind::Ref);
+@@ -1033,2 +1035,3 @@
+         s->mem = mem_ty(t);
++        s->pointer_mem = t->kind == TypeKind::Ptr;
+         s->tbaa = tb;
+@@ -1119,2 +1122,2 @@
+-            store(p->ty->kind == TypeKind::Ref ? ref_word() : p->ty, slots_[p->id], args[i]);
++            store(p->ty->kind == TypeKind::Ref ? Types::char_ptr_type : p->ty, slots_[p->id], args[i]);
+         }
+@@ -3220,2 +3229,6 @@
+                 c->callee = callee;
++                if (parse_setup.filc && e->fn->ty->variadic) {
++                    if (!f_->variadic_calls) f_->variadic_calls = arena().make<Function::VariadicCalls>();
++                    (*f_->variadic_calls)[c] = e;
++                }
+                 bool sj = callee->is_runtime && (callee->name == "setjmp" || callee->name == "sigsetjmp");
+@@ -3327,2 +3331,3 @@
+         const Type* st = e->ty->is_float() ? Types::double_type : ty == Ty::I64 ? Types::long_type : Types::int_type;
++        if (e->ty->kind == TypeKind::Ptr) st = e->ty;
+         Block* t = new_block();
+--- a/src/driver/main.cpp
++++ b/src/driver/main.cpp
+@@ -23,2 +23,3 @@
+ #include "ir/passes.h"
++#include "filc.cpp"
+ #include "version.h"
+@@ -273,2 +274,3 @@
+     bool emit_ir = false;
++    bool filc = false;
+     bool time_phases = false;
+@@ -1089,2 +1091,3 @@
+         } else if (a == "--emit-ir") o.emit_ir = true;
++        else if (a == "--emit-filc") o.emit_ir = o.filc = true;
+         else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
+@@ -3140,2 +3143,3 @@
+     parse_setup.main_optional = opt.assembly || object || opt.reactor;
++    parse_setup.filc = opt.filc;
+     Program prog = parse(lx, user_start, cxx);
+@@ -3201,2 +3205,2 @@
+-    if (!prog.main)
++    if (!prog.main || opt.filc)
+         for (Func* f : prog.funcs)
+@@ -3234,2 +3238,7 @@
+     IR::Module mod = IR::lower(prog, lo);
++    if (opt.filc) {
++        if (cxx || !opt.assembly || opt.opt_level) fatal("Fil-C emission requires C, -S and -O0");
++        IR::emit_filc(mod, prog);
++        return 0;
++    }
+     if (opt.pgo != Options::Pgo::None) {

@@ -64,6 +64,10 @@ in
   packages =
     nixlib.optionalAttrs (system == "x86_64-linux") {
       ftlc = pkgs.callPackage ../packages/ftlc.nix { };
+      ftlc-filc = pkgs.callPackage ../experiments/ftlc-nanofil/compiler.nix {
+        inherit (self.packages.${system}) ftlc;
+        inherit filcc-staging;
+      };
       libnanofil = import ../nanofil/nix/libnanofil.nix {
         inherit pkgs;
         inherit (self.checks.${system}) nanofil-anf-lib;
