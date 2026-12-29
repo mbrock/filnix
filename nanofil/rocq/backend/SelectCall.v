@@ -113,8 +113,8 @@ Lemma fast_entry pc rc d private name dst u l next :
   accessible S64 (at_slot s d) u = true -> label_pc code name = Some dst ->
   let resume := continuation private pc in
   (resume < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
-  accessible S64 (stack u - 8) u = true -> lreachable ge lo l next ->
-  (forall h, post (Some (Named name)) next (push_address (prepare private h (tls s) u) (address_of a resume))) ->
+  accessible S64 (stack u - 8) u = true -> (forall h : havoc, lreachable ge lo l (next h)) ->
+  (forall h, post (Some (Named name)) (next h) (push_address (prepare private h (tls s) u) (address_of a resume))) ->
   fragment a c ge lo post (direct_lines rc private [] name) pc l u.
 Proof.
   intros Slot Fits (BP & _ & _ & _ & Words) Low Floor D Map Label resume Bound SP Room Push Reach Done.
@@ -137,7 +137,7 @@ Proof.
   rewrite Lines. destruct Load as (? & ? & ? & E & Safe & Run). injection E as <- <- <-.
   split; [exact Safe|]. intro h. rewrite Run. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
   destruct private.
-  { eapply invoke; [exact Label|exact Bound|exact SP|exact Room|exact Push|exact Reach|exact (Done h)]. }
+  { eapply invoke; [exact Label|exact Bound|exact SP|exact Room|exact Push|exact (Reach h)|exact (Done h)]. }
   split.
   - exists (Basic (Ordinary (IBinary BXor S32 (SReg RSI) RSI))). split; [reflexivity|].
     intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
@@ -145,7 +145,7 @@ Proof.
       Some (Go (S (S pc)),prepare false h' (tls s) u)).
     { unfold prepare. fold t. rewrite <- (Z.lxor_nilpotent (get_reg S32 RSI t)) at 1. reflexivity. }
     rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-    eapply invoke; [exact Label|exact Bound|exact SP|exact Room|exact Push|exact Reach|apply Done].
+    eapply invoke; [exact Label|exact Bound|exact SP|exact Room|exact Push|exact (Reach h')|apply Done].
 Qed.
 
 Theorem one_argument pc rc d private name dst u l next e src x (half : bool) :
@@ -155,8 +155,8 @@ Theorem one_argument pc rc d private name dst u l next e src x (half : bool) :
   accessible S64 (at_slot s d) u = true -> label_pc code name = Some dst ->
   let resume := continuation private (S pc) in
   (resume < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
-  accessible S64 (stack u - 8) u = true -> lreachable ge lo l next ->
-  (forall h, post (Some (Named name)) next (push_address (prepare private h (tls s) v) (address_of a resume))) ->
+  accessible S64 (stack u - 8) u = true -> (forall h : havoc, lreachable ge lo l (next h)) ->
+  (forall h, post (Some (Named name)) (next h) (push_address (prepare private h (tls s) v) (address_of a resume))) ->
   fragment a c ge lo post (direct_lines rc private [Wf k (SrcVal k src)] name) pc l u.
 Proof.
   intros k v Input Slot Fits Frame Low Floor D Map Label resume Bound SP Room Push Reach Done.
@@ -278,7 +278,8 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
   chain md outer cs s u links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (lo_place lo f) rc s st u -> input_word half rc s u (view (lo_place lo f) st) src x ->
   find_fn ge name = Some (Defined g) -> fn_params g = [(k,param)] -> fn_blocks g = first::bs -> variadic_func g = false ->
-  loaded (lo_place lo g) (put param (WInt y) []) init ->
+  (forall entry, (forall w, initial w = entry -> arguments w (fn_params g) [WInt y] (inputs g)) ->
+    loaded (lo_place lo g) (put param (WInt y) []) (init entry)) ->
   slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
   0 <= at_slot s d -> limit s - 16 <= at_slot s d -> 8 <= d -> accessible S64 (at_slot s d) u = true ->
   label_pc code target = Some dst -> (resume < List.length code)%nat ->
@@ -286,7 +287,8 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
   (stack s + 8 <= tls s \/ tls s + 24 <= stack u - 8) -> read_at S64 (bytes u) (tls s) = limit s ->
   (forall p, private_word rc s p -> stack u <= p /\ p <= stack s) ->
   (rc_framed rc = true -> frame_link rc s <> 0 /\ frame_link rc s <> tls s + 16) ->
-  fragment a c ge lo (fun dest next entry => dest = Some (Named target) /\ next = entry_state g init first callers m fuel /\
+  fragment a c ge lo (fun dest next entry => dest = Some (Named target) /\ next = entry_state g (init entry) first callers m fuel /\
+    (exists h, entry = push_address (prepare private h (tls s) (set_reg S64 RDX y u)) (address_of a resume)) /\
     caller_pc entry = address_of a resume /\ wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc /\
     (suspended md outer cs s u links rc entry entry /\
     chain md outer callers entry entry
@@ -301,15 +303,24 @@ Proof.
   rewrite Args. assert (Lines : raction_lines rc b index (AInvoke (TImplementation name sig) Plan.Registers [Wf k (SrcVal k src)]) =
     direct_lines rc private [Wf k (SrcVal k src)] target).
   { unfold raction_lines,target,private. destruct (private_callee rc name); reflexivity. }
-  rewrite Lines. eapply one_argument with (next:=entry_state g init first callers m fuel) (half:=half);
+  set (arrive := fun h => push_address (prepare private h (tls s) (set_reg S64 RDX y u)) (address_of a resume)).
+  assert (Incoming : forall h w, initial w = arrive h -> arguments w (fn_params g) [WInt y] (inputs g)).
+  { intros h w Initial. unfold inputs. rewrite Params. assert (Word : root_word w RDX = y).
+    { unfold root_word. rewrite Initial. transitivity (get_reg S64 RDX (set_reg S64 RDX y u));
+        [unfold arrive; destruct private; reflexivity|].
+      rewrite get_set_reg_same by easy. unfold y. apply wrap_wider. destruct half; cbn; lia. }
+    unfold k. destruct half; split; try exact I.
+    - change (Some (wrap S32 (root_word w RDX)) = Some y). rewrite Word. unfold y. now rewrite wrap_wrap.
+    - change (Some (root_word w RDX) = Some y). now rewrite Word. }
+  rewrite Lines. eapply one_argument with (next:=fun h => entry_state g (init (arrive h)) first callers m fuel) (half:=half);
     [exact Input|exact Slot|exact Fits|exact (body_frame _ _ _ _ _ State)|exact Low|exact Floor|exact D|
      exact Map|exact Label|exact Bound|exact Range|exact Room|exact Push| |].
-  - apply rt_step. eapply suspend with (g:=g) (xs:=[WInt y])
+  - intro h. apply rt_step. eapply suspend with (g:=g) (xs:=[WInt y])
       (fr:=Semantics.mkFrame g (put param (WInt y) []) (map (fun xs => (fst xs,None)) (local_objects g)) None
-        (Enter (b_label first) None)); [|exact Find| |exact Loaded].
+        (Enter (b_label first) None)); [|exact Find| |exact (Loaded _ (Incoming h))].
     + cbn [map_option arg_x]. unfold k. rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity.
     + unfold call_frame. now rewrite Params,Blocks,Fixed.
-  - intro h. split; [reflexivity|]. split; [reflexivity|]. split; [now apply saved_address|]. split.
+  - intro h. split; [reflexivity|]. split; [reflexivity|]. split; [now exists h|]. split; [now apply saved_address|]. split.
     { destruct (body_frame _ _ _ _ _ State) as (BP & SP & _).
       rewrite pushed_stack by (destruct private; exact (proj1 Range)).
       destruct private; change (wrap S64 (stack u - 8 + 8) = get_reg S64 RBP u - depth rc);
@@ -321,13 +332,7 @@ Proof.
       * destruct private; change (get_reg S64 RDI (set_reg S64 RDI (tls s) (set_reg S64 RDX y u)) = tls s);
           rewrite get_set_reg_same by easy; apply wrap_wrap.
       * intros r CS. destruct private,r; reflexivity.
-    + intros w Initial. unfold inputs. rewrite Params. assert (Word : root_word w RDX = y).
-      { unfold root_word. rewrite Initial. transitivity (get_reg S64 RDX (set_reg S64 RDX y u));
-          [destruct private; reflexivity|].
-        rewrite get_set_reg_same by easy. unfold y. apply wrap_wider. destruct half; cbn; lia. }
-      unfold k. destruct half; split; try exact I.
-      * change (Some (wrap S32 (root_word w RDX)) = Some y). rewrite Word. unfold y. now rewrite wrap_wrap.
-      * change (Some (root_word w RDX) = Some y). now rewrite Word.
+    + exact (Incoming h).
 Qed.
 
 (** ## Returning to the caller
