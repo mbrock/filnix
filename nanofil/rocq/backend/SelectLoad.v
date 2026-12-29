@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoadSegment SelectLet SelectCompare SelectFootprint SelectInv.
-From Backend Require LocatedCuts LocatedFrameDemand.
+From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -38,15 +38,14 @@ Lemma read_pointer pm rc s st u p src off :
   In (p,P) (pm_temps pm) -> pm_home pm p = HReg src -> pm_lower pm p = HSlot off ->
   body pm rc s st u -> (exists v, lookup p (view pm st) = Some v /\ read_temp pm st p P = Some v /\ word_at_class P v = Some v) ->
   exists cap, lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) /\
-    st (pm_lower pm p) = CCap cap /\ encodes (st (pm_lower pm p)) (read_at S64 (bytes u) (get_reg S64 RBP u - off)).
+    st (pm_lower pm p) = CCap cap /\ read_temp pm st p P = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)).
 Proof.
   intros Member Home Lower [Homes [BP _]] (v & Lookup & Read & _).
   destruct (Homes p P (HReg src) Member (or_introl (eq_sym Home))) as [_ Addr].
-  destruct (Homes p P (HSlot off) Member (or_intror (conj eq_refl (eq_sym Lower)))) as (_ & _ & _ & Bits).
-  unfold read_temp in Read. rewrite Home,Lower in Read. rewrite Lower,BP.
+  pose proof Read as Exact. unfold read_temp in Read. rewrite Home,Lower in Read. rewrite Lower.
   destruct (st (HReg src)) as [[x| |]| |]; try discriminate.
   destruct (st (HSlot off)) as [| |cap]; try discriminate. injection Read as <-.
-  exists cap. split; [now rewrite (Addr : get_reg S64 (home_register src) u = x)|now split].
+  exists cap. rewrite (Addr : get_reg S64 (home_register src) u = x). auto.
 Qed.
 
 (** A load can overwrite the index register too. We read the offset
@@ -79,12 +78,12 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem load_run : validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem load_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
   run_family w md os a ge hs fam_load.
 Proof.
-  intros Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
+  intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct (load_shape x e Test) as (p & ptr & delta & n & rights & al & d & k & t & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
@@ -92,7 +91,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Map Phase Roots].
+  pose proof Inv as [Ready Outside Origin Path Map Phase Roots Program].
   destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active]|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -163,7 +162,7 @@ Proof.
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     assert (Use : In p (next_uses (lf_at (lc_frame cur)))).
     { unfold cur,ins,check. destruct delta; [now left|]. cbn [folded] in F. subst ptr. now left. }
-    destruct Path as (ticks & init & first & Negative & Start & Path).
+    pose proof Path as Initial. destruct Path as (ticks & init & first & Negative & Start & Path).
     assert (Reach : reached md ge c cur).
     { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Path|now apply skip_locations]. }
     rewrite <- Inventory in PI,DI,Q.
@@ -183,19 +182,29 @@ Proof.
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
+    pose proof Roots as (K & ro & arrays & Ret & Old & _). pose proof Program as (_ & Plain & Reads & Env).
+    pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
+    destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Old) as (_ & _ & Current).
+    rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
+    assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
     refine (load_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n rights al (start os x)
-      ptr q d t k z dst Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
+      ptr q d t k z dst K ro arrays Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
-      Reg AtIndex Offset Slot Access Input Lower Bits Ready Roots Rep Placed Interior _).
-    intros next v More [_ [last ->]] State Effect. rewrite End, Cut'. apply leaf. split.
+      Reg AtIndex Offset Slot Access Input Lower Root Link H Rep Placed Interior _).
+    intros next v More [_ [last ->]] State Effect (mid & PrefixRun & Mid & Mem & Eff & results & Steps & Flow).
+    rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply rt_trans; eassumption].
       * unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
       * apply running; [|exists entry; eapply keep_frame; eassumption]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].
-      * eapply private_roots; eassumption.
+      * eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|discriminate|discriminate|].
+        intros K' ro' Meta Before.
+        destruct (SelectPollPath.follow _ _ _ _ _ _ K' m ro' u Valid Plain Reads Env Ready Initial PrefixRun Before) as (_ & Reached & Live).
+        eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reached|exact Steps|exact Flow|
+          exact Mid|exact State|exact Meta|exact (proj1 Eff)|now rewrite Mem].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

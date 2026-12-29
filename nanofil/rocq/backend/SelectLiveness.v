@@ -103,13 +103,51 @@ Proof.
   rewrite (H3 n), (H0 n Old); [reflexivity|]. left. split; [destruct Bound; tauto|exact Prev].
 Qed.
 
+(** A scalar return may overwrite a scratch register and the result's
+    own home. The allocator preserves both halves of each pointer that
+    the caller still needs after the call. *)
+Theorem return_pointer w md ge c l next :
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> lstep ge (layout_of md) l next ->
+  forall caller pd, lc_callers l = (caller,pd) :: lc_callers next ->
+  let f := lf_fn caller in let pm := lo_place (layout_of md) f in
+  forall n, needed f (lf_at caller) n -> In (n,P) (function_temps f) ->
+    ~ In n (Single.result_names (pd_res pd)) ->
+    read_temp pm (lf_store (lc_frame next)) n P = read_temp pm (lf_store caller) n P.
+Proof.
+  intros V Plain Reads Env Ready Reach Step caller pd Same.
+  pose proof (needed_layout md V Plain Reads) as Layout.
+  destruct (reached_live _ _ _ _ _ V Layout Env Ready Reach) as (state & Inv & History & _).
+  destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
+  destruct Step as [| |lf saved result ds m fuel d s1 s2 pm S Callers L W];
+    try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
+  cbn [lc_callers] in Same. injection Same as -> ->.
+  inversion Inv as [g e st ls why pt cs ds0 m0 fuel0 D M Stack R Cov A]; subst.
+  destruct caller as [fn store0 locals doom point0].
+  cbn [config_of frame_of with_store lc_frame lc_callers lc_mem lc_fuel lf_fn lf_at lf_store lf_doomed lf_locals] in *.
+  unfold pm in *. pose proof (evaluate needed ge _ _ _ ls why _ _ m fuel _ _ _ Layout V M Stack A Cov R) as Eval.
+  destruct (follow _ _ _ _ _ Eval eq_refl S) as (state' & IR & Move). specialize (History _ IR).
+  inversion Move; subst; cbn [c_callers c_frame c_mem c_fuel fr_env fr_at fr_fn placed lf_fn lf_store lf_at] in *;
+    try solve [apply (f_equal (@length _)) in Callers; simpl in Callers; lia |
+      apply (f_equal (@length _)) in H; simpl in H; apply (f_equal (@length _)) in Callers; simpl in Callers; lia].
+  intros n Live Class Old.
+  assert (Done : agree (kept needed fn point0 (extend D0 (Single.result_names (pd_res pd)))) e' (view (lo_place lo fn) s2)).
+  { eapply return_write; eauto. }
+  pose proof (needed_ready _ _ _ _ V H7 (Plain fn H7) Live _ H13) as Bound.
+  unfold lo. rewrite <- (pointer_view _ _ s2 n V H7 Class), <- (pointer_view _ _ store0 n V H7 Class). fold lo.
+  rewrite <- (Done n (conj Bound Live)), (H15 n), (H12 n Old); [reflexivity|].
+  left. split; [destruct Bound; tauto|]. inversion H11; subst.
+  eapply carry; [exact H0|apply instr|exact Live|]. rewrite H. exact Old.
+Qed.
+
 (** A fused instruction can cover several IR steps. The family names
     the pointer results it supplies itself. For every other pointer,
     we follow the steps backwards to the start of the fragment. *)
 Definition local_path ge lo (results : list name) := clos_refl_trans lconfig (fun l next =>
   lstep ge lo l next /\ lc_callers next = lc_callers l /\
   forall n, In (n,P) (function_temps (lf_fn (lc_frame l))) ->
-    In n (point_defs (lf_fn (lc_frame l)) (lf_at (lc_frame l))) -> In n results).
+    In n (point_defs (lf_fn (lc_frame l)) (lf_at (lc_frame l))) ->
+    forall d, pm_lower (lo_place lo (lf_fn (lc_frame l))) n = HSlot d -> In n results).
 
 Lemma local_run ge lo results l next : local_path ge lo results l next -> lreachable ge lo l next.
 Proof.
@@ -141,6 +179,7 @@ Theorem carry_path w md ge c l next results :
   reached md ge c next /\ lf_fn (lc_frame next) = lf_fn (lc_frame l) /\
   forall n, needed (lf_fn (lc_frame next)) (lf_at (lc_frame next)) n ->
     In (n,P) (function_temps (lf_fn (lc_frame next))) -> ~ In n results ->
+    forall d, pm_lower (lo_place lo (lf_fn (lc_frame next))) n = HSlot d ->
     needed (lf_fn (lc_frame l)) (lf_at (lc_frame l)) n /\
     read_temp (lo_place lo (lf_fn (lc_frame next))) (lf_store (lc_frame next)) n P =
     read_temp (lo_place lo (lf_fn (lc_frame l))) (lf_store (lc_frame l)) n P.
@@ -151,10 +190,11 @@ Proof.
     split.
     + destruct Reach as (fuel & init & first & Neg & Start & Run).
       exists fuel,init,first. split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Run|now apply rt_step].
-    + split; [exact Fn|]. rewrite Fn. intros n Need N Skip. apply Keep; auto.
+    + split; [exact Fn|]. rewrite Fn. intros n Need N Skip d Slot. apply Keep; auto.
+      intro Written. exact (Skip (Defs n N Written d Slot)).
   - auto.
   - destruct (First Reach) as (Mid & Fn & A). destruct (Last Mid) as (End & Eq & B).
-    split; [exact End|]. split; [congruence|]. intros n Need N Skip.
-    destruct (B n Need N Skip) as [Earlier Same]. rewrite Eq in N.
-    destruct (A n Earlier N Skip) as [Old Cell]. split; [exact Old|now rewrite Same,Cell].
+    split; [exact End|]. split; [congruence|]. intros n Need N Skip d Slot.
+    destruct (B n Need N Skip d Slot) as [Earlier Same]. rewrite Eq in N,Slot.
+    destruct (A n Earlier N Skip d Slot) as [Old Cell]. split; [exact Old|now rewrite Same,Cell].
 Qed.

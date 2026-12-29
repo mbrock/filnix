@@ -316,12 +316,13 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
   same_base s pre ->
   rentry_lines rc (entry_plan f pl) = Amd64EmitSetup.setup_lines rc ++ tail ->
   (forall u, placed_call bound w -> opened rc pre u ->
-    installs rt rc c (fun v => origin_set rt f rc s v /\ frame rc s v /\ homes (lo_place lo f) rc s st v) tail u) ->
+    installs rt rc c (fun v => origin_set rt f rc s v /\ frame rc s v /\ homes (lo_place lo f) rc s st v /\
+      entry_bits (lo_place lo f) s st v) tail u) ->
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
   position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
   fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\
-    origin_set rt f rc s v /\ active md s l v /\ frame_space bound w)
+    origin_set rt f rc s v /\ active md s l v /\ entry_bits (lo_place lo f) s st v /\ frame_space bound w)
     (rentry_lines rc (entry_plan f pl)) pc l pre.
 Proof.
   intros sy lo s l Machine Inputs Range PushRoom Top Thread Back Place
@@ -342,8 +343,8 @@ Proof.
   apply preserve_caller in Moves; [|exact Low|exact Keep].
   apply (incoming_steps a c ge lo l w rc bound Machine Space Size Inputs _ _ _ _ _ Moves).
   - exact Mapped.
-  - intros v [[Origin [Frame Homes]] Private] Map. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
+  - intros v [[Origin [Frame [Homes Bits]]] Private] Map. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
     try rewrite <- Machine.
-    split; [exact Private|]. split; [exact Origin|]. split; [|exact Space]. exists pl,rc. split; [exact Plan|]. split; [exact Context|].
+    split; [exact Private|]. split; [exact Origin|]. split; [|now split]. exists pl,rc. split; [exact Plan|]. split; [exact Context|].
     constructor; assumption.
 Qed.

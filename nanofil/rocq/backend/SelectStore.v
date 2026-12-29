@@ -23,12 +23,12 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem store_run : validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem store_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
   run_family w md os a ge hs fam_store.
 Proof.
-  intros Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
+  intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site store_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct (store_shape x e Test) as (p & ptr & delta & n & al & d & t & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
@@ -36,7 +36,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Map Phase Roots].
+  pose proof Inv as [Ready Outside Origin Path Map Phase Roots Program].
   destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active]|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -113,7 +113,7 @@ Proof.
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     assert (Use : In p (next_uses (lf_at (lc_frame cur)))).
     { unfold cur,ins,check. destruct delta; [now left|]. cbn [folded] in F. subst ptr. now left. }
-    destruct Path as (ticks & init & first & Negative & Start & Path).
+    pose proof Path as Initial. destruct Path as (ticks & init & first & Negative & Start & Path).
     assert (Reach : reached md ge c cur).
     { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Path|now apply skip_locations]. }
     rewrite <- Inventory in PI,Q.
@@ -133,22 +133,23 @@ Proof.
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
-    assert (Same : private_effect entry (cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel) u cur u).
-    { split; [reflexivity|]. split; [reflexivity|]. split; [intros h a' Cell; now exists h|].
-      split; [reflexivity|split; [reflexivity|intros y _; reflexivity]]. }
-    destruct (private_roots _ _ _ _ _ _ _ _ Ready Bounds Roots Same) as (K & ro & arrays & H & Cells & Parents & Free).
-    destruct (retained_operand _ _ _ _ _ _ _ Cells Lower Bits) as [Root Live].
+    destruct Roots as (K & ro & arrays & Ret & Old & Parents & Free). pose proof Program as (_ & Plain & Reads & Env).
+    pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
+    destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Old) as (_ & _ & Current).
+    rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
+    assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
     destruct Active as [_ Area Slots [ls [Chain Callers]] Links Cont Align Limit OriginAt].
     pose proof (Area _ _ Plan Ctx) as Room.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n al (start os x)
       ptr q d t k z entry ls K ro arrays Built Labels X Frame Kind Width Class DataOK
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg AtIndex Offset Slot Access Input Lower
-      (or_introl (conj Root Live)) (original_lower _ _ _ _ _ Root)
+      Root Link
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply rt_trans; [|exact More]. eapply rt_trans; [exact Path|now apply skip_locations]. }
-    intros last v addr val obj next More Only Saved State Mapping Store Kept Found Alive Low High.
+    intros last v addr val obj next More Saved State Mapping Store Kept Found Alive Low High.
+    destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach More Current) as (_ & Later & Live).
     assert (Floor : limit (call_machine c) <= stack entry).
     { pose proof (exit_limit _ _ _ Room). pose proof (exit_nonneg _ _ _ Room).
       unfold at_slot in *. destruct Bounds. lia. }
@@ -159,7 +160,6 @@ Proof.
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
-      * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply rt_trans; eassumption].
       * unfold backed. rewrite Mapping. exact Map.
       * apply running.
         -- split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
@@ -183,8 +183,28 @@ Proof.
               intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
               pose proof (Area _ _ P C) as Exit. pose proof (proj1 (exit_link _ _ _ Exit Framed)).
               pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. lia.
-      * exact (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H Cells Parents Free
-          eq_refl (proj1 Only) eq_refl Kept Found Alive Low High Mapping Store).
+      * destruct (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H
+          eq_refl Kept Found Alive Low High Mapping Store) as (New & Lock & Meta).
+        exists K,ro,arrays. split; [exact New|]. split.
+        -- intros name ptr' Class' Need Not Read' off' Slot'.
+           pose proof (Live name ptr' Class' Need Not Read' off' Slot') as Root'.
+           pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
+           pose proof (proj1 (body_frame _ _ _ _ _ State)) as BP'.
+           rewrite BP in Root'. rewrite BP'.
+           assert (SlotOK : slot_ok (context x) entry u off').
+           { apply (Slots _ _ name P off' Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm.
+             - now rewrite Inventory.
+             - right. split; [reflexivity|exact (eq_sym Slot')]. }
+           unfold SelectRuntime.word_at. rewrite (read_at_agree S64 (bytes v) (bytes u)).
+           ++ eapply home_change; [exact Root'|reflexivity|auto|auto|exact Meta].
+           ++ intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
+              pose proof (slot_range _ _ _ _ SlotOK). pose proof (slot_limit _ _ _ _ SlotOK).
+              destruct Bounds. unfold at_slot in *. lia.
+        -- split; [|exact (eq_trans Lock Free)].
+           pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain Rep Callers Parents) as Wait.
+           eapply waiting_intro; [exact Saved|exists (lowered x),(context x); exact (conj Plan (conj Ctx State))|].
+           eapply waiting_change; [exact Chain|exact Wait|reflexivity|exact Meta|].
+           intros y Range. apply Protected, SelectRuntime.protect_reserved. left. lia.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

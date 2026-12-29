@@ -35,6 +35,8 @@ Proof.
 Qed.
 
 Lemma span_operand w md c l u pm rc entry st p src off rt :
+  SelectRuntime.honest w rt -> pm = lo_place (layout_of md) (lf_fn (lc_frame l)) ->
+  (forall b, lf_at (lc_frame l) <> Enter b None) -> In p (next_uses (lf_at (lc_frame l))) ->
   resident w md c l u -> lf_store (lc_frame l) = st ->
   In (p,P) (pm_temps pm) -> pm_home pm p = HReg src -> pm_lower pm p = HSlot off ->
   body pm rc entry st u -> (exists v, lookup p (view pm st) = Some v /\ read_temp pm st p P = Some v /\ word_at_class P v = Some v) ->
@@ -42,19 +44,22 @@ Lemma span_operand w md c l u pm rc entry st p src off rt :
   exists cap K ro arrays, retained_on w md c l u K ro arrays /\ lower_on K (lc_mem l) ro u lw cap /\
     linked_lower rt ro lw cap /\ lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)).
 Proof.
-  intros (K & ro & arrays & H & Roots & _) <- Member Home Lower Body Read lw.
+  intros Honest -> Point Use (K & ro & arrays & H & Roots & _) <- Member Home Lower Body Read lw.
   destruct (read_pointer _ _ _ _ _ _ _ _ Member Home Lower Body Read) as (cap & Input & Cell & Bits).
-  destruct (retained_operand _ _ _ _ _ _ _ Roots Cell Bits) as [Root Live].
-  exists cap,K,ro,arrays. split; [exact H|]. split; [now left|]. split; [now apply original_lower with (m:=lc_mem l)|exact Input].
+  unfold layout_of in Member. rewrite LocatedNeed.allocated_inventory in Member.
+  apply (proj1 (in_body w md c l u K ro Point)) in Roots.
+  destruct (named_operand _ _ _ _ _ _ _ _ _ _ _ Honest Roots Member Use Bits Lower) as [Root Link].
+  exists cap,K,ro,arrays. auto.
 Qed.
 
 Theorem run_span w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  SelectRuntime.honest w rt ->
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   run_family w md os a ge hs fam_span.
 Proof.
-  intros Valid Plain Keep Built Labels Typed x c l pc u Ok Site Cut _ Inv.
+  intros Honest Valid Plain Keep Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   assert (Sites : let_sites w md os a ge (span_ok x) (fun _ _ _ _ _ => False)).
   { apply (home_sites _ _ _ _ _ _ _ Valid Plain Keep Built Typed).
     intros y ord eb off idx d k o args Act Test.
@@ -71,7 +76,7 @@ Proof.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & State & Plan & Ctx & Member & Unique & Home & _ & Pos & Interior & Exit).
   destruct Site as (X & _ & Listing & _). pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
-  destruct Inv as [Ready Outside Origin Path Map _ Roots].
+  destruct Inv as [Ready Outside Origin Path Map _ Roots Program].
   set (f := fn x) in *. set (rc := context x) in *. set (b := eb_label eb) in *.
   set (i := Let d W (SpanTest low high) [Tmp p]) in *.
   set (cur := cursor f st locals cs b (i::locs ++ rest) j m fuel) in *.
@@ -87,7 +92,7 @@ Proof.
   assert (Body : body pm rc entry st u).
   { destruct Rep as (pl & rc' & P' & C' & Body). cbn [cur cursor lc_frame lf_fn lf_store] in P',C',Body.
     rewrite Plan in P'. injection P' as <-. rewrite Ctx in C'. now injection C' as <-. }
-  destruct (span_operand w md c cur u pm rc entry st p src off rt Roots eq_refl Ptr HP LP Body
+  destruct (span_operand w md c cur u pm rc entry st p src off rt Honest eq_refl ltac:(discriminate) (or_introl eq_refl) Roots eq_refl Ptr HP LP Body
     (Typed _ _ Ready Path p P (or_introl eq_refl) Ptr)) as (cap & K & ro & arrays & Heap & Root & Link & Input).
   assert (Access : slot_access rc c entry m u off S64 Read).
   { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
@@ -109,14 +114,17 @@ Proof.
     unfold pm in *. cbn -[lookup view lo_place op_res] in Input |- *. rewrite Input. cbn -[op_res]. now rewrite Result. }
   destruct (write_result md entry ge f (lowered x) rc st locals cs b locs rest j m fuel d W (SpanTest low high) [Tmp p] u v dst bit
     Skip Plan Ctx (or_introl eq_refl) Member Unique Place Saved Rep (proj1 Same) (proj1 (proj2 Same))
-    (fun s => preserve_body _ _ s _ _ _ Same) Small Eval) as (next & Reach & [Next Active] & [Effect Flow]).
+    (fun s => preserve_body _ _ s _ _ _ Same) Small Eval) as (next & Reach & [Next Active] & Effect & results & Steps & Flow).
   exists next. split; [exact Reach|]. destruct (Exit None next _ Reach Next eq_refl) as [Cut' [Site' Frame]].
   rewrite Cut'. apply leaf. split; [exact Site'|]. constructor; try assumption.
   - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
     split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
   - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption].
-  - eapply private_roots; eassumption.
+  - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|].
+    intros K' ro' Meta Old. destruct Program as (_ & _ & _ & Env).
+    eapply local_demands; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Flow|
+      exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].
 Qed.
 
 Import IRNotation.

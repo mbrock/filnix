@@ -33,13 +33,13 @@ Qed.
 
 Lemma skip_prefix ge lo f st locals cs b xs j m fuel d k o args :
   (k = W \/ k = L) -> prepared_insts xs = [Let d k o args] ->
-  exists tail, prepared_insts tail = [] /\ lreachable ge lo (cursor f st locals cs b xs j m fuel)
+  exists tail, prepared_insts tail = [] /\ local_path ge lo [] (cursor f st locals cs b xs j m fuel)
     (cursor f st locals cs b (Let d k o args :: tail) j m fuel).
 Proof.
   intros Width One. destruct (split_locations xs) as (locs & rest & -> & Empty & Head).
   unfold prepared_insts in One,Empty. rewrite flat_map_app,Empty in One.
   destruct (single_source _ _ _ _ _ Head Width One) as (tail & -> & Skip).
-  exists tail. split; [exact Skip|now apply skip_locations].
+  exists tail. split; [exact Skip|now apply local_locations].
 Qed.
 
 (** The branch reads a number even though the processor saved no
@@ -51,7 +51,7 @@ Lemma hidden_let md ge f st locals cs b locs rest j m fuel d k o args x rc s u :
   prepared_insts locs = [] -> (k = W \/ k = L) -> NoDup (map fst (pm_temps pm)) ->
   In (d,k) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
   inst_step ge (frame_of lo (lc_frame l)) m i = Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
-  exists last, lreachable ge lo l (cursor f last locals cs b rest j m fuel) /\
+  exists last, local_path ge lo [] l (cursor f last locals cs b rest j m fuel) /\
     lookup d (view pm last) = Some (WInt x) /\ body pm rc s last u /\ inherits st last.
 Proof.
   intros lo pm i l Empty Width Unique Member Ghost [Homes Frame] Eval.
@@ -59,7 +59,7 @@ Proof.
   assert (Class : forall t, In (d,t) (pm_temps pm) -> t = k) by
     (intros t T; exact (LocatedCuts.unique_class _ _ _ _ Unique T Member)).
   exists last. split.
-  - eapply local_run. exact (result_step md ge f st locals cs b locs rest j m fuel d k o args x last Empty Width Member Class Other Cell Eval).
+  - exact (result_step md ge f st locals cs b locs rest j m fuel d k o args x last Empty Width Member Class Other Cell Eval).
   - split.
     + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros t T. rewrite (Class t T).
       destruct Width as [->| ->]; unfold read_temp; now rewrite Cell.
@@ -70,10 +70,10 @@ Qed.
 
 Lemma branch_bit ge lo fn st locals cs b d t f m fuel (take : bool) :
   lookup d (view (lo_place lo fn) st) = Some (WInt (if take then 1 else 0)) ->
-  lreachable ge lo (cursor fn st locals cs b [] (JBranch (Tmp d) t f) m fuel)
+  local_path ge lo [] (cursor fn st locals cs b [] (JBranch (Tmp d) t f) m fuel)
     (mkLConfig (mkLFrame fn st locals None (Enter (edge_label (if take then t else f)) (Some b))) cs m fuel).
 Proof.
-  intro Read. apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+  intro Read. apply rt_step. split; [|split; [reflexivity|intros name _ []]]. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
     (c':=mkConfig (Semantics.mkFrame fn (view (lo_place lo fn) st) locals None
       (Enter (edge_label (if take then t else f)) (Some b))) (callers_of lo cs) m fuel);
     try apply loses_same; try reflexivity; [|apply writes_same].
@@ -106,7 +106,7 @@ Lemma compare_from md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s 
   let l := cursor fn st locals cs b (i::locs) (JBranch (Tmp d) t f) m fuel in
   let lines := rselected_branch rc cc t f b next in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  lreachable ge lo initial l -> unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
+  local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
   (match left with Some r => nm_find n (rc_reg rc) = Some r | None => True end) -> rhs rc half y = Some (op,src) ->
   NoDup (map fst (pm_temps pm)) -> In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false ->
   body pm rc s st u ->
@@ -114,7 +114,7 @@ Lemma compare_from md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s 
   placed_at code pc (compare_lines rc half n y left ++ lines) -> cut (S pc) = false ->
   label_pc code (edge_name rc t) = Some jt -> label_pc code (edge_name rc f) = Some jf ->
   (forall (take : bool) last v, let target := if take then t else f in
-    lreachable ge lo initial (dst target last) -> body pm rc s last v -> inherits st last ->
+    local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
     arm a hs ge lo cut inv c (dst target last) (S pc) (S pc + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
@@ -155,9 +155,9 @@ Proof.
   destruct (hidden_let md ge fn st locals cs b locs [] _ m fuel d W _ _ _ rc s u Skip (or_introl eq_refl)
     Names Member Ghost Body Eval) as (last & Path & Read & New & Keep).
   rewrite app_nil_r in Path.
-  assert (Reach : lreachable ge lo initial (dst (if take then t else f) last)).
+  assert (Reach : local_path ge lo [] initial (dst (if take then t else f) last)).
   { eapply rt_trans; [exact Prefix|]. eapply rt_trans; [exact Path|]. now apply branch_bit. }
-  exists (dst (if take then t else f) last). split; [exact Reach|].
+  exists (dst (if take then t else f) last). split; [exact (local_run _ _ _ _ _ Reach)|].
   specialize (End take last (compare h u) Reach (flags_body _ _ _ _ _ _ _ New) Keep eq_refl eq_refl).
   eapply route; [exact Unique|exact Code|exact Tail|exact T|exact F| |];
     fold take; intro Taken; rewrite Taken in End |- *; exact End.

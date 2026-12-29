@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   Amd64Labels Amd64File Amd64AllocatedHome Amd64StaticUsesLines Amd64Survives Located LocatedAllocation
   LocatedTyped LocatedNeed Gimso SelectRep SelectFile SelectCompare SelectJump SelectFragment
   SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
-  SelectFused SelectALU SelectSpill SelectMemoryALU Amd64Compiled.
+  SelectFused SelectALU SelectSpill SelectMemoryALU Amd64Compiled SelectLiveness.
 From Backend Require SelectHomes SelectPhi Amd64EmitFusion.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -87,7 +87,7 @@ Lemma pair_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn
   let prefix := rint_op_into rc o k args None "rax" "eax" in
   let lines := rselected_branch rc cc t f b next in let branch := S (pc + List.length prefix)%nat in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  lreachable ge lo initial l -> unique_labels code = true -> prepared_insts mid = [] -> prepared_insts locs = [] ->
+  local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts mid = [] -> prepared_insts locs = [] ->
   cond_code cc = Some suffix -> rhs rc half y = Some (op,src) -> (k = W \/ k = L) ->
   NoDup (map fst (pm_temps pm)) -> In (n,k) (pm_temps pm) -> pm_home pm n = HGhost n false ->
   In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
@@ -100,7 +100,7 @@ Lemma pair_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn
   (forall j, (pc < j <= branch)%nat -> cut j = false) ->
   label_pc code (edge_name rc t) = Some jt -> label_pc code (edge_name rc f) = Some jf ->
   (forall (take : bool) last v, let target := if take then t else f in
-    lreachable ge lo initial (dst target last) -> body pm rc s last v -> inherits st last ->
+    local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
     arm a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
@@ -112,11 +112,11 @@ Proof.
   destruct (placed_split _ _ _ _ Here) as [First Tail].
   destruct (hidden_let md ge fn st locals cs b mid (cmp::locs) jump m fuel n k o args value rc s u
     Mid Width Names N Ghost Body Eval) as (last & Path & Read & New & Keep).
-  assert (Reach : lreachable ge lo initial (atcmp last)) by (eapply rt_trans; eassumption).
+  assert (Reach : local_path ge lo [] initial (atcmp last)) by (eapply rt_trans; eassumption).
   unfold branch in Open. eapply run_trace; [exact Trace|exact First|intros; apply Open; lia|].
   intros v [Same Result]. pose proof (preserve_body _ _ _ _ _ _ Same New) as Rep.
   assert (Inputs : compare_inputs rc half n y None ge (view pm last) v).
-  { split; [|exact (Input last v Reach Rep)]. unfold value_x,pm,lo. rewrite Read, <- Result. unfold get_reg.
+  { split; [|exact (Input last v (local_run _ _ _ _ _ Reach) Rep)]. unfold value_x,pm,lo. rewrite Read, <- Result. unfold get_reg.
     destruct half; [exact (f_equal (fun z => Some (WInt z)) (wrap_narrower S32 S64 (regs v RAX) ltac:(cbn; lia)))|
       exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S64 (regs v RAX)))]. }
   eapply (compare_from md c a hs ge cut inv _ rc s fn last locals cs b locs d t f m fuel half cc suffix n y v None
@@ -314,7 +314,7 @@ Lemma checked_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s
   (forall j, (pc < j <= branch)%nat -> cut j = false) ->
   label_pc code (edge_name rc t) = Some jt -> label_pc code (edge_name rc f) = Some jf ->
   (forall (take : bool) last v, let target := if take then t else f in
-    lreachable ge lo initial (dst target last) -> body pm rc s last v -> inherits st last ->
+    local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
     arm a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
@@ -327,10 +327,10 @@ Proof.
   assert (Width : k = W \/ k = L) by (destruct k; auto; discriminate).
   destruct (pair_point _ _ _ _ _ _ _ _ _ Width Pair) as (pre & mid & tail & Eq & Before & Mid & Empty).
   set (cmp := Let d W (Cmp cc (int_class half)) [Tmp n;y]). set (rest := mid ++ cmp::tail).
-  assert (Skip : lreachable ge lo initial (cursor fn st locals cs b (Let n k o args :: rest) jump m fuel)).
-  { unfold initial. rewrite Eq. now apply skip_locations. }
+  assert (Skip : local_path ge lo [] initial (cursor fn st locals cs b (Let n k o args :: rest) jump m fuel)).
+  { unfold initial. rewrite Eq. now apply local_locations. }
   destruct (prefix_run a c ge lo initial rc fn st locals cs b rest jump m fuel n u s k o args Check Body eq_refl
-    (Typed _ Skip)) as (value & Eval & Trace).
+    (Typed _ (local_run _ _ _ _ _ Skip))) as (value & Eval & Trace).
   refine (pair_route md c a hs ge cut inv pc rc s fn st locals cs b mid tail d t f m fuel half cc suffix n y u op src next jt jf
     initial k o args value Skip Unique Mid Empty Cond Right Width Names N Ghost D Hidden Body Eval Trace _ Here Open T F End).
   intros last v Reach Rep q EqY r Find. subst y.

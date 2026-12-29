@@ -1,0 +1,78 @@
+(** A [[flight]] copies a pointer's lower word even when the collector
+    has replaced that word with the address of the free singleton.
+    We follow the bits through the copy and use liveness to identify
+    the pointers that survive without a copy. *)
+
+From Stdlib Require Import List ZArith Relations Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Amd64Word Amd64Machine Amd64Memory Amd64Flow Amd64StaticUsesLines
+  Located LocatedAllocation LocatedNeed Gimso SelectRep SelectDriver SelectFragment SelectRetained SelectRuntime
+  SelectScalar SelectFootprint.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+(** When a check reads a pointer, the linker must identify the
+    singleton whose header the check may read. We need no information
+    about the other pointers that used this slot earlier. *)
+Lemma named_operand w md rt K m ro u fr n ptr d :
+  let f := lf_fn fr in let pm := lo_place (layout_of md) f in
+  honest w rt -> demands w md K m ro u fr (get_reg S64 RBP u) [] ->
+  In (n,P) (function_temps f) -> In n (next_uses (lf_at fr)) ->
+  read_temp pm (lf_store fr) n P = Some (WPtr ptr) -> pm_lower pm n = HSlot d ->
+  let lw := word_at u (get_reg S64 RBP u-d) in
+  lower_on K m ro u lw (ptr_cap ptr) /\ linked_lower rt ro lw (ptr_cap ptr).
+Proof.
+  intros f pm Link Roots Class Use Read Slot lw.
+  destruct (home_evidence _ _ _ _ _ _ _ (Roots n ptr Class (operand _ _ _ Use) ltac:(simpl; tauto) Read d Slot)) as [Live Named].
+  split; [exact Live|]. exact (named_lower _ _ _ _ _ (linked_singleton _ _ Link) Named).
+Qed.
+
+Lemma local_demands w md ge c s l u next v K ro results :
+  let lo := layout_of md in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> local_path ge lo results l next ->
+  slot_flow lo s l u (lf_store (lc_frame next)) v results ->
+  SelectRep.active md s l u -> SelectRep.active md s next v -> metadata_kept w u v -> lc_mem next = lc_mem l ->
+  demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] ->
+  demands w md K (lc_mem next) ro v (lc_frame next) (get_reg S64 RBP v) [].
+Proof.
+  intros lo V Plain Reads Env Ready Path Steps Flow (pl & rc & _ & _ & Before) (pl' & rc' & _ & _ & After) Meta Mem Old.
+  destruct (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Steps) as (_ & Fn & Carry).
+  pose proof (proj1 (body_frame _ _ _ _ _ Before)) as BP.
+  pose proof (proj1 (body_frame _ _ _ _ _ After)) as BP'.
+  rewrite BP in Old. rewrite BP',Mem. unfold demands in *. cbn zeta in Old |- *.
+  rewrite Fn in Carry |- *. set (f := lf_fn (lc_frame l)) in *.
+  fold lo in Old,Carry |- *. set (pm := lo_place lo f) in *. intros n p Class Need _ Read d Slot.
+  assert (Member : In (n,P) (pm_temps pm)) by (unfold pm,lo,layout_of; now rewrite allocated_inventory).
+  change (body (lo_place lo (lf_fn (lc_frame next))) rc' s (lf_store (lc_frame next)) v) in After.
+  rewrite Fn in After.
+  destruct (body_homes _ _ _ _ _ After n P (HSlot d) Member (or_intror (conj eq_refl (eq_sym Slot)))) as (_ & _ & Al & _).
+  assert (Cell : lf_store (lc_frame next) (HSlot d) = CCap (ptr_cap p)).
+  { unfold read_temp in Read. rewrite Slot in Read.
+    destruct (lf_store (lc_frame next) (pm_home pm n)) as [[x| |]| |]; try discriminate.
+    destruct (lf_store (lc_frame next) (HSlot d)); try discriminate. now injection Read as <-. }
+  change (home_lower w K (lc_mem l) ro v (contents s v d) (ptr_cap p)).
+  eapply home_change with (K:=K) (ro:=ro); [|reflexivity|auto|auto|exact Meta].
+  destruct (Flow n d _ Slot Al Cell) as [[Not Bits]|(src & ptr & off & Decl & Use & Input & Cap & Lower & Bits)].
+  - rewrite Bits. destruct (Carry n Need Class Not d Slot) as [Needed Eq].
+    eapply Old; [exact Class|exact Needed|simpl; tauto|now rewrite <- Eq|exact Slot].
+  - rewrite Bits, <- Cap. eapply Old; [|apply operand; exact Use|simpl; tauto|exact Input|exact Lower].
+    unfold lo,layout_of in Decl. now rewrite allocated_inventory in Decl.
+Qed.
+
+(** A private write can touch the active frame but cannot reach the
+    caller's slots. We use the old chain to identify those slots and
+    the new frame to locate the chain after the write. *)
+Lemma local_callers w md c s l u next v K ro ls {A : (lframe * Semantics.pending) -> Z -> Prop} :
+  chain md (call_machine c) (lc_callers l) s u ls -> Forall2 A (lc_callers l) ls ->
+  chain md (call_machine c) (lc_callers l) s v ls ->
+  SelectRep.active md s l u -> SelectRep.active md s next v ->
+  lc_callers next = lc_callers l -> m_regions (lc_mem next) = m_regions (lc_mem l) ->
+  local_bytes s u v -> metadata_kept w u v ->
+  suspended_demands w md c l u K ro -> suspended_demands w md c next v K ro.
+Proof.
+  intros Chain Count New Before After CS Regions Bytes Meta Old.
+  pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain Before Count Old) as Wait.
+  eapply waiting_intro with (ls:=ls) (entry:=s); [now rewrite CS|exact After|rewrite CS].
+  eapply waiting_change; [exact Chain|exact Wait|exact Regions|exact Meta|]. intros. apply Bytes. lia.
+Qed.

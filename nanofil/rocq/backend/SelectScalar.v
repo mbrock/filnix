@@ -10,18 +10,6 @@ From Backend Require Import Plan Layout EmitInst Amd64Word Amd64Memory Amd64Mach
   Located SelectRep SelectTerms SelectRetained SelectStoreHeap.
 Local Open Scope Z_scope.
 
-(** The frame supplies the physical [[lower]]. The retained roots tell
-    us which object it names and whether that object is read-only. *)
-Lemma retained_operand K m ro st h lw cap :
-  lowers K m ro st -> st h = CCap cap -> encodes (st h) lw ->
-  native_root m ro lw cap /\ (cap = CNone \/ K lw).
-Proof.
-  intros Roots Cell Bits. rewrite Cell in Bits. destruct (Roots _ _ Cell) as [Need Origin].
-  pose proof (encoded_root _ _ _ _ Bits Origin) as Root. split; [exact Root|].
-  destruct Root as [|b obj Found]; [now left|]. right.
-  unfold object_cap in Need. destruct (ro b); now destruct Need as [? [_ ?]].
-Qed.
-
 (** A non-null [[lower]] leaves room for the whole header, even when
     the collector has redirected the pointer to its free singleton. *)
 Lemma lower_range_on K m ro arrays v lw cap : heap_on K m ro arrays v -> lower_on K m ro v lw cap ->

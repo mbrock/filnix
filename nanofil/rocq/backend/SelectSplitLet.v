@@ -75,13 +75,16 @@ Proof.
     (after_let f locals cs b rest j m fuel None next /\ active md entry next t) ->
     private_step ge lo entry cur u next t -> run c (cut (S mid)) next (S mid) t).
   { intros next t Reach [Next Active] [Effect Flow]. destruct (Exit None next _ Reach Next eq_refl) as [Cut' [Site' Frame]].
-    unfold run,cut. rewrite Cut'. apply leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Back _ Roots].
+    unfold run,cut. rewrite Cut'. apply leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Back _ Roots Program].
     constructor; try assumption.
     - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
       split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
     - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Back.
     - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption].
-    - eapply private_roots; [exact Ready|exact (bounds_at _ _ _ _ _ _ _ _ State)|exact Roots|exact Effect]. }
+    - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|].
+      intros K ro Meta Old. destruct Program as (_ & _ & _ & Env). destruct Flow as (results & Steps & Slots).
+      eapply local_demands; [exact V|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Slots|
+        exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old]. }
   unfold rstore_key in Store. destruct (nm_find d (rc_reg rc)) as [r|] eqn:D.
   - destruct (Full r eq_refl) as [-> Wide]. rewrite Wide in Store. destruct Home as [Place Saved].
     destruct (write_result md entry ge f (lowered x) rc st locals cs b locs rest j m fuel d L o args u v r y

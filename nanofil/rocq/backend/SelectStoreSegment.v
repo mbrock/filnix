@@ -45,7 +45,7 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall last t addr val obj, let next := cursor f last locals cs b rest j (store_bytes m addr (operand_size z) val) fuel in
-    lreachable ge lo first next -> only_ghosts st last -> chain md (call_machine c) cs s t links -> body pm rc s last t ->
+    local_path ge lo [] l next -> chain md (call_machine c) cs s t links -> body pm rc s last t ->
     mapped t = mapped u -> (forall y, bytes t y = write_at z (bytes u) addr val y) ->
     K lw -> object_region lw (m_regions m) = Some obj -> r_life obj = Live ->
     lw <= addr -> addr + operand_size z <= r_end obj ->
@@ -56,6 +56,7 @@ Proof.
     Chain Body Area Typed Here Inside Exit.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
+  assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
   pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
@@ -67,9 +68,9 @@ Proof.
       destruct (integer_immediate false num); [discriminate|]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
   refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta amount cap n Write al pc tail
     Built Labels X Frame Kind H Rooted Link Src Index Slot Access Start N Nonempty Here Inside _ _).
-  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
+  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Fail).
   - intros i t Pass Placed End Bytes Map Addr _ Keep.
-    destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Pass) as (last & Reach & Only & Value).
+    destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
     unfold v in Value. rewrite <- Addr in Value,Pass.
@@ -77,7 +78,7 @@ Proof.
     pose proof (written_live K m ro arrays u lw cap (get_reg S64 RAX t) z Heap Rooted) as Range.
     refine (store_payload md a hs ge cut rep c f rc st last locals cs b ins trailing rest j m fuel u t
       K ro arrays lw cap p v n al q d width k z i s links Width Class Operand Chain Body Frame Area
-      Bytes Map (Keep pm s last) Heap Rooted Use Input Size Pass Trail Reach Only Value (Typed _ Reach) Placed Nonempty _ _ _).
+      Bytes Map (Keep pm s last) Heap Rooted Use Input Size Pass Trail Reach Only Value (Typed _ (local_run _ _ _ _ _ Reach)) Placed Nonempty _ _ _).
     + intros at' Between. apply Inside. change (i < at' < i + length tail)%nat in Between.
       change (i + length tail = pc + length lines)%nat in End.
       unfold lines,checked_lines in End |- *. rewrite !length_app in End |- *. lia.
@@ -85,5 +86,5 @@ Proof.
       specialize (Apart y (protect_reserved _ _ _ _ _ _ _ Reserved) _ _ Kb Found). unfold operand_size. lia.
     + intros val out next More Saved State Mapping WriteOK Allowed. fold tail. rewrite End.
       destruct (Range Allowed) as (obj & Kb & Found & Alive & Lo & Hi).
-      apply (Exit last out (get_reg S64 RAX t) val obj); try assumption. eapply rt_trans; eassumption.
+      apply (Exit last out (get_reg S64 RAX t) val obj); assumption.
 Qed.

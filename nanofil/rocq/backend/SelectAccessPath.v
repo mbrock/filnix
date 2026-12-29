@@ -6,7 +6,7 @@
 From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Fuse Amd64Word Located LocatedAllocation
-  SelectFragment SelectCompare SelectWindows SelectAccessSource SelectAccessStep SelectAccessSetup.
+  SelectFragment SelectCompare SelectWindows SelectAccessSource SelectAccessStep SelectAccessSetup SelectLiveness.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -44,22 +44,24 @@ Theorem access_path ge lo f st locals cs b gap locs rest j m fuel p d delta amou
   lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
   raw_address x 0 = x -> 0 < n -> In (q,A) (pm_temps pm) ->
   (forall k, In (q,k) (pm_temps pm) -> k = A) -> pm_home pm q = HGhost q false ->
-  access_res m addr cap n r al = Some result ->
+  pm_temps pm = function_temps f -> access_res m addr cap n r al = Some result ->
   match result with
-  | RVal _ => exists last, lreachable ge lo l (cursor f last locals cs b rest j m fuel) /\
+  | RVal _ => exists last, local_path ge lo [] l (cursor f last locals cs b rest j m fuel) /\
       only_ghosts st last /\ lookup q (view pm last) = Some (WPtr (mkPtr addr cap))
   | RTrap why => exists last, lreachable ge lo l last /\ lc_mem last = m /\ lfinal ge lo last (Trap why)
   | RUnchecked _ => True
   end.
 Proof.
-  intros pm addr check l Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Answer.
-  assert (Prefix : exists mid, lreachable ge lo l (cursor f mid locals cs b (check :: locs ++ rest) j m fuel) /\
+  intros pm addr check l Offset Gap Skip Fold Input Lower Exact Size Member Unique Ghost Inventory Answer.
+  assert (Prefix : exists mid, local_path ge lo [] l (cursor f mid locals cs b (check :: locs ++ rest) j m fuel) /\
     only_ghosts st mid /\ lookup d (view pm mid) = Some (WPtr (mkPtr addr cap))).
   { destruct delta as [z|].
     - destruct Fold as (D & U & H & L).
       destruct (flight_binding ge lo f st locals cs b (gap ++ check :: locs ++ rest) j m fuel p d z amount x cap
         Offset Input Lower D U H L) as (mid & Step & Keep & Read).
-      exists mid. split; [|now split]. eapply rt_trans; [apply rt_step; exact Step|now apply skip_locations].
+      exists mid. split; [|now split]. eapply rt_trans; [|exact (local_locations ge lo [] f mid locals cs b gap _ j m fuel Gap)].
+      apply rt_step. split; [exact Step|]. split; [reflexivity|]. intros name _ [<-|[]] off Slot.
+      change (pm_lower pm d = HSlot off) in Slot. congruence.
     - cbn [folded] in Fold. subst d. exists st. split; [apply rt_refl|].
       split; [split; [intros h a Cell; now exists h|now split]|]. unfold addr. cbn [offset_value] in Offset. now rewrite Offset,Exact. }
   destruct Prefix as (mid & Reach & Keep & Read).
@@ -67,8 +69,10 @@ Proof.
   { unfold addr,raw_address. rewrite Z.add_0_r. apply Z.mod_mod. discriminate. }
   pose proof (check_binding ge lo f mid locals cs b (locs ++ rest) j m fuel d q addr cap n r al result
     Read Fits Size Member Unique Ghost Answer) as Test.
-  destruct result as [[]|why|why]; [|eexists; split; [exact Reach|now split]|exact I].
+  destruct result as [[]|why|why]; [|eexists; split; [exact (local_run _ _ _ _ _ Reach)|now split]|exact I].
   destruct Test as (last & Step & More & Value). exists last. split.
-  - eapply rt_trans; [exact Reach|]. eapply rt_trans; [apply rt_step; exact Step|now apply skip_locations].
+  - eapply rt_trans; [exact Reach|]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals cs b locs rest j m fuel Skip)].
+    apply rt_step. split; [exact Step|]. split; [reflexivity|]. intros name Class [<-|[]].
+    rewrite Inventory in Unique. specialize (Unique _ Class). discriminate.
   - split; [eapply ghosts_trans; eassumption|exact Value].
 Qed.

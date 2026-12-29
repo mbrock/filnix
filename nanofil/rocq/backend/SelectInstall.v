@@ -494,13 +494,13 @@ Definition lower_ok roots loc := match from_location loc with
 
 Lemma lower_value rt c w bounds loc src cap : initial w = call_machine c -> placed_call bounds w ->
   from_location loc = Some src -> lower_ok (root_registers bounds) loc = true -> incoming_cap w loc cap ->
-  encodes (CCap cap) (value_of rt c src).
+  entry_encoding (CCap cap) (value_of rt c src).
 Proof.
   intros Init Well. unfold lower_ok. destruct loc as [short|x|i]; cbn [from_location incoming_cap]; try discriminate.
   - destruct (sized_register _ _) as [r|]; [|discriminate]. intros [= <-] Test ->.
     apply existsb_exists in Test as (q & Member & Eq). apply gpr_eqb_eq in Eq as <-.
     cbn [value_of]. rewrite <- Init. exact (root_bits _ _ _ _ (call_roots _ _ Well _ Member)).
-  - intros [= <-] _ Root. change (encodes (CCap cap)
+  - intros [= <-] _ Root. change (entry_encoding (CCap cap)
       (contents (call_machine c) (call_machine c) (-(16 + 8*i)))).
     unfold contents,at_slot,stack. rewrite <- Init. fold (Amd64AuditWorld.sp w).
     replace (Amd64AuditWorld.sp w - 8 - - (16 + 8*i)) with (Amd64AuditWorld.sp w + 8 + 8*i) by lia. exact (root_bits _ _ _ _ Root).

@@ -45,6 +45,6 @@ Proof.
   split.
   - clear -Path. induction Path as [x y [Step _]|x|x y z _ A _ B]; [now apply rt_step|apply rt_refl|eapply rt_trans; eassumption].
   - split; [exact Later|]. intros n ptr Class Need Free Read d Slot.
-    destruct (Keep n Need Class Free) as [Prev Same]. rewrite Same in Read. rewrite Fn in Class,Slot.
+    destruct (Keep n Need Class Free d Slot) as [Prev Same]. rewrite Same in Read. rewrite Fn in Class,Slot.
     exact (Old n ptr Class Prev Free Read d Slot).
 Qed.

@@ -285,7 +285,7 @@ Theorem phi_enter w md ge c entry x st locals cs p l m fuel b u v :
   active md entry (enter_at f st locals cs p (To l) m fuel) u -> unchanged u v ->
   (forall r, get_reg S64 (home_register r) v = simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r)) ->
   let next := at_inst f (after_moves st u ms) locals cs l (b_insts b) (b_jump b) m (fuel-1) in
-  lreachable ge (layout_of md) (enter_at f st locals cs p (To l) m fuel) next /\ active md entry next v.
+  local_path ge (layout_of md) [] (enter_at f st locals cs p (To l) m fuel) next /\ active md entry next v.
 Proof.
   intros f rc pm ms V Plain Reads Env Ready X Neg Found All Check Reach (pl & r & Plan & Ctx & Body) Same Sim next.
   destruct (item_facts _ _ X) as (At & _ & P & R & _). fold f in P,R,At. fold rc in R.
@@ -300,7 +300,14 @@ Proof.
       V Plain Reads Env Ready Reach Found Member Pair) as (word & Read & _).
     change (lookup n (view (lo_place (layout_of md) f) st) <> None). rewrite Read. discriminate.
   - split.
-    + apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=after_moves st u ms)
+    + apply rt_step. split.
+      2: { split; [reflexivity|]. intros name Class Def. cbn [enter_at lc_frame lf_fn lf_at point_defs edge_label] in Def.
+           rewrite Found in Def. apply in_map_iff in Def as ([d k pairs] & Eq & Member). cbn in Eq. subst d.
+           unfold complete in All. apply forallb_forall with (x:=Phi name k pairs) in All; [|exact Member].
+           destruct (assignment _ _ _ _) as [mv|] eqn:Move; [|discriminate].
+           destruct (assigned _ _ _ _ _ _ _ Move) as (_ & _ & _ & _ & _ & Width & Decl & _).
+           pose proof (unique_class _ _ _ _ Unique Decl Class). destruct Width; congruence. }
+      eapply lstep_local with (s0:=st) (s1:=st) (s2:=after_moves st u ms)
         (c':=mkConfig (Semantics.mkFrame f e locals None (Exec l (b_insts b) (b_jump b))) (callers_of (layout_of md) cs) m (fuel-1));
         try apply loses_same; try reflexivity.
       * apply step_next. cbn -[find_block view phis_env function_placement].

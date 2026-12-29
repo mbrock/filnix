@@ -445,22 +445,18 @@ Theorem bind_register md ge v parent pl rc
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   exists st', let next := mkLConfig (with_store lf st') cs m' fuel in
-    lstep ge lo l next /\ inherits (lf_store lf) st' /\ pending_register (active md parent next) rc d v.
+    lstep ge lo l next /\ pending_register (active md parent next) rc d v.
 Proof.
   intros sy lo pm half k l Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved.
   set (x := get_reg (width half) RDX v).
   destruct (replace_cell (refresh (lf_store lf) v) (HReg r) (integer_cell k x)) as (st' & Other & Cell).
-  exists st'. split; [|split].
+  exists st'. split.
   - eapply bind_result with (v:=v) (y:=x); [exact Ret|exact Value|exact Free| |exact Member|exact Unique| |].
     + transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))).
       * unfold k. destruct half; reflexivity.
       * unfold x,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
     + change (read_temp pm st' d k = Some (WInt x)). unfold k. destruct half; unfold read_temp; now rewrite Home,Cell.
     + change (changes (refresh (lf_store lf) v) st' (pm_home pm d)). now rewrite Home.
-  - intros q cap At. destruct (home_dec q (HReg r)) as [->|Ne].
-    + rewrite Cell in At. unfold k in At. destruct half; discriminate.
-    + rewrite Other in At by exact Ne. exists q. destruct q as [reg| |]; try exact At.
-      destruct reg; exact At || discriminate.
   - split; [exact Clear|]. exists r. split; [exact Dest|]. intro h.
     set (u := set_reg S64 (home_register r) x (tested h v)).
     exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
@@ -471,12 +467,12 @@ Qed.
 Theorem resume_register post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
   pending_register post rc d v ->
   fragment a c ge lo (fun dst next u => dst = None /\ next = l /\ post u /\
-    private_effect (call_machine c) l v next u)
+    bytes u = bytes v /\ mapped u = mapped v /\ get_reg S64 RBP u = get_reg S64 RBP v)
     (rfast_result rc Plan.Registers (ChSlots [KTmp d])) pc l v.
 Proof.
   intros [Clear (r & Dest & Done)]. eapply result_register with (next:=l);
     [exact Clear|exact Dest|apply rt_refl|]. intro h. split; [reflexivity|]. split; [reflexivity|].
-  split; [apply Done|]. repeat split; try reflexivity. intros q cap At. now exists q.
+  split; [apply Done|]. split; [reflexivity|]. split; [reflexivity|]. destruct r; reflexivity.
 Qed.
 
 (** Unlike the outer return, a nested return must reach a particular
@@ -577,7 +573,8 @@ Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resum
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)) ->
   fragment a c ge lo (fun dst next v => dst = Some (Resume resume) /\
-    (exists st', next = mkLConfig (with_store lf st') cs m' fuel /\ inherits (lf_store lf) st') /\
+    (exists st', next = mkLConfig (with_store lf st') cs m' fuel /\
+      lstep ge lo (mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) next) /\
     mapped v = mapped u /\ private_change (call_machine outer) u v /\
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
     pending_register (active md parent next) caller d v)
@@ -594,7 +591,7 @@ Proof.
     Plan Ctx State BP Top Regs ltac:(now rewrite SP,BP)) as (Parents & Homes & Frame').
   assert (Body : body pm caller parent (refresh (lf_store lf) v) v) by (constructor; assumption).
   destruct (bind_register md ge v parent pl caller f st locals b src lf cs m m' fuel d r
-    Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved) as (st' & Step & Origin & Pending).
+    Plan Ctx Body Ret Value Free Clear Dest Home Member Unique Saved) as (st' & Step & Pending).
   eexists. split; [exact Step|]. split; [reflexivity|]. split; [exists st'; auto|].
   split; [exact Map|]. split; [|exact (conj Bytes Pending)]. intros p Away. split; [|now rewrite Map].
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS). apply Bytes. rewrite TLS. lia.

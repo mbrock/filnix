@@ -278,8 +278,8 @@ Lemma epilogue pc last o K ro arrays : returns_outside a c -> frame rc s u ->
   match o with
   | RetVoid => True
   | Ret (WInt x) => get_reg S64 RDX u = x
-  | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\ native_root (lc_mem last) ro (get_reg S64 RCX u) (ptr_cap p)
-      /\ (ptr_cap p = CNone \/ K (get_reg S64 RCX u))
+  | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\ forall v, private_change s u v ->
+      SelectFootprint.lower_on K (lc_mem last) ro v (get_reg S64 RCX u) (ptr_cap p)
   | _ => False end ->
   fragment a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
@@ -295,7 +295,8 @@ Proof.
              split; [exact A| |exact A|];
              repeat rewrite get_set_reg_other by discriminate; rewrite X,?Y.
            ++ exact Result.
-           ++ split; [exact (proj1 Result)|left; exact (proj2 Result)].
+           ++ split; [exact (proj1 Result)|]. apply (proj2 Result). intros addr Outside.
+              split; [apply Same; lia|exact (f_equal (fun f => f addr) Map)].
       * split; [reflexivity|]. split; [unfold stack at 1; now rewrite get_set_reg_same by easy|].
         split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
         split; [intros r CS; specialize (Saved r CS); destruct r; exact Saved|].
@@ -349,11 +350,12 @@ Lemma pair_exit md c {rt code} (a : addresses rt code) ge lo rc f st b m fuel u 
   exit_area rc s u -> frame rc s u -> fn_ret f = RClass P ->
   pair_input rc s u src x lw -> value_x ge (view pm st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) ->
   lreachable ge lo first last ->
-  returns_outside a c -> private_heap s K m ro arrays u -> native_root m ro lw cap -> (cap = CNone \/ K lw) ->
+  returns_outside a c -> private_heap s K m ro arrays u ->
+  (forall v, private_change s u v -> SelectFootprint.lower_on K m ro v lw cap) ->
   implements md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)))
     first u (fun _ _ => False).
 Proof.
-  intros s pm first last Area Frame RetType Input Value Path External Heap Root Kept _ _ post.
+  intros s pm first last Area Frame RetType Input Value Path External Heap Root _ _ post.
   destruct (pair_loads a c lo rc u first src x lw Area (proj1 Frame) Input)
     as [(op & suf & args & Load & Safe & Step) (op' & suf' & args' & Lower & Safe' & Step')].
   cbn [rejump_lines rpjump_lines rret_value]. rewrite Load,Lower. intros pc Here.
@@ -373,7 +375,7 @@ Proof.
     rewrite get_set_reg_same by easy. assert (Wide : wrap S64 lw = lw).
     { destruct src; [|destruct Input as [_ ->]; reflexivity|contradiction].
       destruct Input as [_ (off & _ & _ & ->)]. apply wrap_small,read_at_range. }
-    rewrite Wide. exact (conj Root Kept).
+    rewrite Wide. exact Root.
 Qed.
 
 (** A void return has no move into RDX. The instruction that clears

@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
 
 Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap n rights al pc
-    ptr q d t k z r :
+    ptr q d t k z r K ro arrays :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
   let raw := Let d k (RawLoad t 0) [Tmp q] in
@@ -40,35 +40,33 @@ Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep
   nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount -> offset_value ge (view pm st) delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
-  st (pm_lower pm p) = CCap cap -> encodes (st (pm_lower pm p)) (read_at S64 (bytes u) (get_reg S64 RBP u - off)) ->
-  SelectRuntime.ready w md c -> resident w md c first u -> active md entry first u ->
+  st (pm_lower pm p) = CCap cap -> lower_on K m ro u (SelectRuntime.word_at u (get_reg S64 RBP u-off)) cap ->
+  linked_lower rt ro (SelectRuntime.word_at u (get_reg S64 RBP u-off)) cap ->
+  retained_on w md c (cursor f st locals cs b ins j m fuel) u K ro arrays -> active md entry first u ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall next v, lreachable ge lo first next -> after_let f locals cs b rest j m fuel None next ->
     active md entry next v -> private_effect entry first u next v ->
+    (exists mid, local_path ge lo [] first mid /\ active md entry mid u /\ lc_mem mid = m /\ private_step ge lo entry mid u next v) ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first run tail lines Built Labels X Frame Kind Plan Ctx Width Reg
-    Member Unique Home Saved Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Bits
-    Ready Resident Rep Here Inside Exit.
+    Member Unique Home Saved Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Root Link
+    H Rep Here Inside Exit.
   set (l := cursor f st locals cs b ins j m fuel).
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
-  assert (Same : private_effect entry first u l u).
-  { split; [reflexivity|]. split; [reflexivity|]. split; [intros h a' Cell; now exists h|].
-    split; [reflexivity|split; [reflexivity|intros y _; reflexivity]]. }
-  destruct (private_roots _ _ _ _ _ _ _ _ Ready (proj1 (proj1 Access)) Resident Same) as (K & ro & arrays & H & Roots & _).
-  destruct (retained_operand _ _ _ _ _ _ _ Roots Lower Bits) as [Root Live].
+  assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
   pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     n rights al) as Path.
   destruct (load_decode rc d t k z r Width Reg) as (line & op & Lines & _). fold tail in Lines.
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap n rights al pc tail
-    Built Labels X Frame Kind H (or_introl (conj Root Live)) (original_lower rt _ _ _ _ Root)
+    Built Labels X Frame Kind H Root Link
     Src Index Slot Access Start N _ Here Inside _ _).
   - now rewrite Lines.
-  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
+  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep.
-    destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Pass) as (last & Reach & Only & Value).
+    destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
     assert (One : length tail = 1%nat) by now rewrite Lines.
@@ -76,8 +74,11 @@ Proof.
     unfold v in Value. rewrite <- Addr in Value,Pass.
     refine (payload_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel u t'
       K ro arrays _ cap p v n rights al q d t k z r i Plan Ctx Width Reg Member Unique Home Saved _ Bytes Map
-      (fun s => Keep pm s last) (retained_heap _ _ _ _ _ _ _ _ H) (or_introl (conj Root Live)) Use Input Size Pass Trail Reach Only Value Placed _).
+      (fun s => Keep pm s last) (retained_heap _ _ _ _ _ _ _ _ H) Root Use Input Size Pass Trail (local_run _ _ _ _ _ Reach) Only Value Placed _).
     + eapply ghost_rep; [|exact Rep]. split; [intros h a' Cell; now exists h|now split].
-    + intros next out More After State Effect. rewrite End. apply Exit; [|exact After|exact State|exact Effect].
-      eapply rt_trans; eassumption.
+    + intros next out More After State Effect Result. rewrite End. apply Exit; [|exact After|exact State|exact Effect|].
+      * eapply rt_trans; eassumption.
+      * exists (cursor f last locals cs b (raw :: trailing ++ rest) j m fuel). split; [|split; [|split; [reflexivity|exact Result]]].
+        -- eapply rt_trans; [|exact Reach]. now apply local_locations.
+        -- eapply ghost_rep; eassumption.
 Qed.

@@ -114,7 +114,7 @@ Hypothesis Pair : paired w src e.
 Hypothesis Test : parameters im pm src (root_registers bounds) = true.
 
 Definition encoded h := match h with HGhost _ _ => True | _ =>
-  encodes (st h) (value_of rt c (physical im h)) end.
+  entry_encoding (st h) (value_of rt c (physical im h)) end.
 
 Lemma delivered_value h loc x : delivered im h loc = true -> incoming w loc = Some x ->
   st h = CWord (WInt x) -> encoded h.
@@ -187,13 +187,17 @@ Theorem seed_homes rc u : agrees rt rc c im u ->
     match h with HGhost _ _ => True | HReg _ => k = P \/ k = W \/ k = L
     | HSlot d => (k = P \/ k = W \/ k = L \/ k = Single \/ k = Double) /\
       8 <= d <= depth rc /\ d mod 8 = 0 end) ->
-  homes pm rc (call_machine c) st u.
+  homes pm rc (call_machine c) st u /\ entry_bits pm (call_machine c) st u.
 Proof.
-  intros A Valid n k h Member Occ. specialize (Valid _ _ _ Member Occ). pose proof (encoded_home h) as Enc.
+  intros A Valid. split.
+  2: { intros n d Member Slot.
+       destruct (Valid n P (HSlot d) Member (or_intror (conj eq_refl (eq_sym Slot)))) as (_ & D & Al).
+       rewrite (slot_at _ _ _ _ _ A d ltac:(lia) Al). exact (encoded_home (HSlot d)). }
+  intros n k h Member Occ. specialize (Valid _ _ _ Member Occ). pose proof (encoded_home h) as Enc.
   destruct h as [r|d|]; [| |exact I]; split; [tauto| |tauto|].
-  - rewrite (regs_at _ _ _ _ _ A (home_register r) ltac:(destruct r; reflexivity)). exact Enc.
+  - rewrite (regs_at _ _ _ _ _ A (home_register r) ltac:(destruct r; reflexivity)). apply entry_word. exact Enc.
   - destruct Valid as [_ [D Align]]. split; [exact D|]. split; [exact Align|].
-    rewrite (slot_at _ _ _ _ _ A d ltac:(lia) Align). exact Enc.
+    rewrite (slot_at _ _ _ _ _ A d ltac:(lia) Align). apply entry_word. exact Enc.
 Qed.
 End Binding.
 
@@ -353,7 +357,8 @@ Theorem install_image rt rc c f pl im w u rs pre : call_function c = f -> initia
   shim_regs f Original (shim f pl rc) = Some rs -> before_setup rt c rs pre -> opened rc pre u ->
   let st := seed rt c im (allocated_placement f pl rc) (args_of f) (bindings f (call_arguments c)) in
   installs rt rc c (fun v => origin_set rt f rc (call_machine c) v /\ frame rc (call_machine c) v /\
-    homes (allocated_placement f pl rc) rc (call_machine c) st v) (transfers f pl rc) u.
+    homes (allocated_placement f pl rc) rc (call_machine c) st v /\
+    entry_bits (allocated_placement f pl rc) (call_machine c) st v) (transfers f pl rc) u.
 Proof.
   intros Fn Init Pos Well Args Stack Names Free Run Saved OriginTest (p & Symbol & Bound) Params Shim Before Open st.
   pose proof (image_range rc c w (incoming_registers pl) Init Well) as Range.

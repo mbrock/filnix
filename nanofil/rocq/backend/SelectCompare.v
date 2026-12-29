@@ -508,7 +508,7 @@ Proof.
     ltac:(intros n Use r Reg; specialize (Input n _ (conj Use eq_refl)); unfold has_location,integer_input in Input;
       rewrite Reg in Input; apply Input; reflexivity))
     as (Nonempty & Impl).
-  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Site Inv Pos Nonempty Rep Impl Interior Exit).
+  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
 Qed.
 
 (** The caller supplies the frame certificate once for the family.
@@ -548,7 +548,7 @@ Proof.
     (fun Loc => Home Loc)
     (fun classes n t Classes Pair Kind Loc => Input n t (ex_intro _ classes (conj Classes (conj Pair Kind))) Loc))
     as (Nonempty & Impl).
-  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Site Inv Pos Nonempty Rep Impl Interior Exit).
+  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
 Qed.
 
 Lemma compare_form x ord eb off idx d k o args :

@@ -28,13 +28,13 @@ Theorem store_payload md {rt code} (a : addresses rt code) hs ge cut rep c f rc 
   heap_on K m ro arrays u -> lower_on K m ro u lw cap -> In p (next_uses (lf_at (lc_frame l))) ->
   lookup p (view pm st) = Some (WPtr (mkPtr raw cap)) -> operand_size z <= n ->
   access_res m x cap n Write al = Some ok -> prepared_insts locs = [] ->
-  lreachable ge lo l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
+  SelectLiveness.local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
   located_operands lo before -> placed_at code pc (rraw_store rc w d) ->
   rraw_store rc w d <> [] -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
   (access_res m x cap (operand_size z) Write 1 = Some ok ->
     forall y, reserved (call_machine c) y -> y < x \/ x + operand_size z <= y) ->
   (forall val t, let next := cursor f last locals cs b rest j (store_bytes m x (operand_size z) val) fuel in
-    lreachable ge lo l next -> chain md (call_machine c) cs s t links -> body pm rc s last t ->
+    SelectLiveness.local_path ge lo [] l next -> chain md (call_machine c) cs s t links -> body pm rc s last t ->
     mapped t = mapped u -> (forall y, bytes t y = write_at z (bytes u) x val y) ->
     access_res m x cap (operand_size z) Write 1 = Some ok -> run (cut endpc) next endpc t) ->
   run false l pc v.
@@ -47,7 +47,7 @@ Proof.
     as (Allowed & val & Eval & Trace).
   pose proof (raw_store_path ge lo f last locals cs b locs rest j m fuel w z d q k v cap val
     Skip Width Class Eval ProofWord Allowed) as Done.
-  assert (Full : lreachable ge lo l (cursor f last locals cs b rest j (store_bytes m x (operand_size z) val) fuel))
+  assert (Full : SelectLiveness.local_path ge lo [] l (cursor f last locals cs b rest j (store_bytes m x (operand_size z) val) fuel))
     by (eapply rt_trans; [exact Path|exact Done]).
   set (post := fun (dst : option target) next t => dst = None /\ run (cut endpc) next endpc t).
   assert (Start : match rraw_store rc w d with [] => cut pc | _ => false end = false)
@@ -61,6 +61,6 @@ Proof.
     rewrite Bytes in B. rewrite Map in M.
     destruct (store_frame md (call_machine c) cs s mid links pm rc last u z x data
       (chain_bytes _ _ _ _ _ _ _ Chain B) Mid Frame Area (Apart Allowed)) as [Saved State].
-    eexists. split; [exact Full|]. split; [reflexivity|]. apply (Exit val); try assumption.
+    eexists. split; [exact (SelectLiveness.local_run _ _ _ _ _ Full)|]. split; [reflexivity|]. apply (Exit val); try assumption.
     intro y. cbn [set_bytes bytes]. rewrite B,<- (write_at_wrap _ _ _ data y),Bits. apply write_at_wrap.
 Qed.

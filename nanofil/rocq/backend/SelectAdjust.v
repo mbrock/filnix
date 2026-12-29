@@ -183,7 +183,7 @@ Proof.
     { unfold start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
       cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
     refine (run_position w md os a ge hs item c entry _ _ u (emitted item)
-      (after_let (fn item) locals cs (eb_label eb) rest (b_jump b) m fuel) Site Inv Pos NE State _ _ _).
+      (after_let (fn item) locals cs (eb_label eb) rest (b_jump b) m fuel) Site Inv Pos NE State ltac:(discriminate) _ _ _).
     + unfold emitted in NE |- *. rewrite Act in NE |- *.
       refine (adjust_impl md a ge item c entry st locals cs (eb_label eb) locs rest (b_jump b) m fuel d t x y n u
         Plan Ctx Skip _ Check Unary NE _ (Typed _ _ Ready Path)).

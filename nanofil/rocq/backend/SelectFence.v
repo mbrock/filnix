@@ -84,7 +84,7 @@ Proof.
     { unfold start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
       cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
     refine (run_position w md os a ge hs x c entry _ _ u (emitted x)
-      (after_let (fn x) locals cs (eb_label eb) rest (b_jump b) m fuel) Site Inv Pos _ State _ _ _).
+      (after_let (fn x) locals cs (eb_label eb) rest (b_jump b) m fuel) Site Inv Pos _ State ltac:(discriminate) _ _ _).
     + rewrite Lines. discriminate.
     + rewrite Lines. intros _ Active j Placed. cbn [fragment_with].
       split; [eexists; split; [reflexivity|intros; discriminate]|]. intro h. rewrite mfence_step.

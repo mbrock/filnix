@@ -18,13 +18,13 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel d k name args g 
   let lf := mkLFrame f st locals None (Exec b rest j) in
   let callers := (lf,mkPending (CResult d k) None)::cs in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> reached md ge c l -> live_resident w md c l u -> Fuse.prepared_insts lead = [] ->
+  SelectRuntime.ready w md c -> reached md ge c l -> resident w md c l u -> Fuse.prepared_insts lead = [] ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (function_placement sy f) rc s st u -> chain md outer cs s u ls ->
   (exists rt, Forall2 (SelectSuspended.caller md rt u) cs ls) ->
   suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
   mapped entry = mapped u -> private_change outer u entry -> (forall n, ~ In (P,n) (fn_params g)) ->
-  live_resident w md c (entry_state g init first callers m fuel) entry.
+  resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
   intros outer sy call l lf callers V Plain Reads Env Ready Path (K & ro & arrays & Heap & Active & Older & Free)
     Skip Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & _) Child Map Change Scalar.
@@ -49,7 +49,7 @@ Proof.
   destruct (reached_ready _ _ _ _ _ V Plain Reads Env Ready At) as [_ [D Before]].
   assert (Live : needed f (Exec b (call::rest) j) n).
   { eapply carry; [exact Before|apply instr|exact Need|exact SkipResult]. }
-  pose proof (Active n p Class (proj1 (Back n Live Class ltac:(auto))) ltac:(auto) Read off Low) as Root.
+  pose proof (Active n p Class (proj1 (Back n Live Class ltac:(auto) off Low)) ltac:(auto) Read off Low) as Root.
   change (pm_lower (function_placement sy f) n = HSlot off) in Low.
   unfold function_placement in Low. rewrite Plan,Ctx in Low.
   destruct (home_slot _ _ _ n P off (or_intror (conj eq_refl (eq_sym Low)))) as [key Slot].

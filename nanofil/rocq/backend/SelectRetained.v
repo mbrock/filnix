@@ -199,19 +199,8 @@ Definition caller_demands w md c l v K ro :=
   | _ => suspended_demands w md c l v K ro
   end.
 
-Definition live_resident w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
-  active_demands w md c l v K ro /\ caller_demands w md c l v K ro /\
-  lock_state w (bytes v) (tls (call_machine c)) = released.
-
-(** The current instruction families keep the same object set across
-    a poll. We can therefore remember the origin of every lower still
-    in the active store, even when its name has died. *)
-Definition lowers K m ro (st : store) := forall h cap, st h = CCap cap ->
-  consumed K m cap /\ exists lw, native_root m ro lw cap.
-
 Definition resident w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
-  lowers K (lc_mem l) ro (lf_store (lc_frame l)) /\
-  (forall lf pd, In (lf,pd) (lc_callers l) -> lowers K (lc_mem l) ro (lf_store lf)) /\
+  active_demands w md c l v K ro /\ caller_demands w md c l v K ro /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 
 (** ## Entry arguments supply the first roots
@@ -257,20 +246,22 @@ Proof.
     injection Load as <-. exact (Missing _ _ Found eq_refl).
 Qed.
 
-(** Every lower comes from an argument. We keep the caller's footprint
-    and permissions, including the roots of any published globals. *)
-Theorem retained_entry w md c fr st fuel : SelectRuntime.ready w md c ->
+(** Two names can share a stack slot. We show that if the function
+    reads a pointer there on entry, the caller supplied it. *)
+Theorem installed_roots w md c fr st K ro s v pt :
   call_frame (call_function c) (call_arguments c) = Some fr ->
   let pm := lo_place (layout_of md) (call_function c) in
   loaded pm (fr_env fr) st ->
   (forall h, (forall n k, In (n,k) (pm_temps pm) -> occupies pm n k h -> lookup n (fr_env fr) = None) ->
     forall d, st h <> CCap d) ->
-  resident w md c (mkLConfig (placed fr st) [] (call_memory c) fuel) (call_machine c).
+  (forall p, In (WPtr p) (call_arguments c) -> consumed K (call_memory c) (ptr_cap p) /\
+    exists lw, native_root (call_memory c) ro lw (ptr_cap p)) ->
+  entry_bits pm s st v -> get_reg S64 RBP v = stack s - 8 ->
+  demands w md K (call_memory c) ro v (mkLFrame (call_function c) st [] None pt) (get_reg S64 RBP v) [].
 Proof.
-  intros Ready Frame pm Load Seed.
-  destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine &
-    (_ & (K & Heap & _ & (_ & _ & _ & Args & _) & Data & _ & Shadows & Meta) & _) & _)] _].
-  assert (All : lowers K (call_memory c) (read_only u) st).
+  intros Frame pm Load Seed Args Bits BP.
+  assert (All : forall h cap, st h = CCap cap -> consumed K (call_memory c) cap /\
+    exists lw, native_root (call_memory c) ro lw cap).
   { intros h cap Cell.
     set (test := fun x => match x with WPtr p => cap_eqb (ptr_cap p) cap | _ => false end).
     assert (Found : existsb test (call_arguments c) = true).
@@ -285,7 +276,28 @@ Proof.
     { destruct (ptr_cap p), cap; cbn in E; try discriminate; try reflexivity;
         (apply Z.eqb_eq in E || apply name_eqb_true in E); congruence. }
     now rewrite <- Eq. }
-  exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|split; [exact All|split; [intros lf pd Bad; inversion Bad|exact (initial_generation _ _ _ Ready)]]].
+  intros n [addr cap] Class _ _ Read d Slot. rewrite BP.
+  assert (Member : In (n,P) (pm_temps pm)) by (unfold pm,layout_of; now rewrite allocated_inventory).
+  specialize (Bits n d Member Slot). pose proof (LocatedLive.lower_read pm st n addr cap Read) as Cell.
+  change (pm_lower pm n = HSlot d) in Slot. rewrite Slot in Cell. rewrite Cell in Bits.
+  destruct (All _ _ Cell) as [Use Native]. pose proof (encoded_root _ _ _ _ Bits Native) as Root.
+  left. split; [exact Root|]. cbn [ptr_cap]. change (cap = CNone \/ K (contents s v d)).
+  inversion Root; subst; [now left|]. right. unfold object_cap in Use. destruct (ro _); now destruct Use as [? [_ ?]].
+Qed.
+
+(** Before the first instruction the caller still holds every argument.
+    No activation of this program is waiting for a return. *)
+Theorem retained_entry w md c fr st fuel : SelectRuntime.ready w md c ->
+  call_frame (call_function c) (call_arguments c) = Some fr ->
+  resident w md c (mkLConfig (placed fr st) [] (call_memory c) fuel) (call_machine c).
+Proof.
+  intros Ready Frame.
+  destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine &
+    (_ & (K & Heap & _ & (_ & _ & _ & Args & _) & Data & _ & Shadows & Meta) & _) & Var & _)] _].
+  exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|].
+  9: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
+       rewrite Var in Frame. injection Frame as <-. split; [exact Args|].
+       split; [exists []; split; [constructor|reflexivity]|exact (initial_generation _ _ _ Ready)]. }
   - exact (initial_history _ _ _ Ready).
   - rewrite (initial_generation _ _ _ Ready). split; [constructor|].
     split; [intros x Bad; contradiction|]. split; [auto|constructor].

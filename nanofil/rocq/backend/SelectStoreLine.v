@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout EmitInst Regs Amd64Word Amd64Memory 
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AuditEffect Amd64AllocatedHome Amd64File Amd64LoopGuard Amd64RawStore Located LocatedAllocation
   SelectTerms SelectRep SelectFile SelectLet SelectFootprint SelectScalar Gimso
-  Fuse SelectCompare SelectWindows LocatedTyped SelectSpill SelectLiteral SelectMoves.
+  Fuse SelectCompare SelectWindows LocatedTyped SelectSpill SelectLiteral SelectMoves SelectLiveness.
 From Backend Require Amd64IntegerPair.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -109,11 +109,11 @@ Lemma raw_store_path ge lo f st locals cs b locs rest j m fuel w z d q k u cap v
   prepared_insts locs = [] -> integer_store_size w = Some z -> Semantics.width_value_class w = Some k ->
   value_x ge (view pm st) k d = Some (WInt val) ->
   lookup q (view pm st) = Some (WPtr (mkPtr x cap)) -> access_res m x cap (operand_size z) Write 1 = Some ok ->
-  lreachable ge lo l (cursor f st locals cs b rest j (store_bytes m x (operand_size z) val) fuel).
+  local_path ge lo [] l (cursor f st locals cs b rest j (store_bytes m x (operand_size z) val) fuel).
 Proof.
   intros pm x i l Skip Width K Eval ProofWord Access.
-  - eapply rt_trans; [|exact (skip_locations ge lo f st locals cs b locs rest j _ fuel Skip)].
-    apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+  - eapply rt_trans; [|exact (local_locations ge lo [] f st locals cs b locs rest j _ fuel Skip)].
+    apply rt_step. split; [|split; [reflexivity|intros name _ []]]. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view pm st) locals None (Exec b (locs ++ rest) j))
         (callers_of lo cs) (store_bytes m x (operand_size z) val) fuel); try apply loses_same; try reflexivity.
     + apply step_next. unfold l,i,cursor. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem

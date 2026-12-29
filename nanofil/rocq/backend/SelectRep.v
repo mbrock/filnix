@@ -234,20 +234,30 @@ Definition encodes (c : cell) x :=
   match c with
   | CWord (WInt i) => x = i
   | CNarrow i => wrap S32 x = i
-  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = b | _ => False end
+  | CCap _ => True
   | _ => False
   end.
 
+(** When a function starts, it saves the base address of each pointer
+    argument. If the program frees the object, the collector can
+    replace that address with a marker for freed objects. *)
+Definition entry_encoding c x := match c with
+  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = b | _ => False end
+  | _ => encodes c x end.
+
+Lemma entry_word c x : entry_encoding c x -> encodes c x.
+Proof. destruct c; easy. Qed.
+
 (** An object and its read-only view have the same physical lower.
     The retained heap determines which view the program can use. *)
-Lemma root_bits m ro lw cap : native_root m ro lw cap -> encodes (CCap cap) lw.
+Lemma root_bits m ro lw cap : native_root m ro lw cap -> entry_encoding (CCap cap) lw.
 Proof. intros [|b obj Found]; [reflexivity|]. unfold Amd64Checks.object_cap. destruct (ro b); reflexivity. Qed.
 
-Lemma encoded_root m ro lw cap : encodes (CCap cap) lw ->
+Lemma encoded_root m ro lw cap : entry_encoding (CCap cap) lw ->
   (exists x, native_root m ro x cap) -> native_root m ro lw cap.
 Proof.
   intros Bits [x Root]. pose proof (root_bits _ _ _ _ Root) as Other.
-  destruct cap; cbn [encodes] in *; contradiction || congruence.
+  destruct cap; cbn [entry_encoding] in *; contradiction || congruence.
 Qed.
 
 Example wide_spill : encodes (CNarrow 1) 4294967297.
@@ -289,6 +299,9 @@ Qed.
 Definition at_slot s off := stack s - 8 - off.
 Definition contents s v off := read_at S64 (bytes v) (at_slot s off).
 Definition depth rc := cx_size (rc_cx rc).
+
+Definition entry_bits pm s (st : store) v := forall n d, In (n,P) (pm_temps pm) ->
+  pm_lower pm n = HSlot d -> entry_encoding (st (HSlot d)) (contents s v d).
 
 Definition homes pm rc s (st : store) v :=
   forall n k h, In (n,k) (pm_temps pm) -> occupies pm n k h ->

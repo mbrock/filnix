@@ -25,17 +25,15 @@ Qed.
 
 Theorem retained_write w md c l next v t K ro arrays base obj a z val :
   let s := call_machine c in let m := lc_mem l in
-  ready w md c -> retained_on w md c l v K ro arrays -> lowers K m ro (lf_store (lc_frame l)) ->
-  (forall lf pd, In (lf,pd) (lc_callers l) -> lowers K m ro (lf_store lf)) ->
-  lock_state w (bytes v) (tls s) = released ->
-  lc_callers next = lc_callers l -> inherits (lf_store (lc_frame l)) (lf_store (lc_frame next)) ->
+  ready w md c -> retained_on w md c l v K ro arrays ->
   lc_mem next = store_bytes m a (Z.of_nat (size_bytes z)) val ->
   K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
   (forall x, bytes t x = write_at z (bytes v) a val x) ->
-  resident w md c next t.
+  retained_on w md c next t K ro arrays /\ lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) /\
+  metadata_kept w v t.
 Proof.
-  intros s m Ready H Roots Parents Free Callers Cells Mem Live Found Alive Lo Hi Map Store.
+  intros s m Ready H Mem Live Found Alive Lo Hi Map Store.
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   destruct (payload_stable _ _ _ Ready v t m K ro arrays base obj a z val
@@ -43,13 +41,9 @@ Proof.
   fold s in Lock, Apart.
   assert (Same : forall x, protected_word w s K m arrays v x -> bytes t x = bytes v x).
   { intros x Word. rewrite Store. apply write_bytes_outside. specialize (Apart _ Word _ _ Live Found). lia. }
-  assert (Carry : forall st, lowers K m ro st -> lowers K (lc_mem next) ro st).
-  { rewrite Mem. intros st Old h cap Cell. destruct (Old _ _ Cell) as [Need [lw Root]].
-    split; [now destruct cap|]. exists lw. eapply same_region_root with (m:=m); [reflexivity|exact Root]. }
-  assert (All : lowers K (lc_mem next) ro (lf_store (lc_frame next))).
-  { apply Carry. intros h cap Cell. destruct (Cells _ _ Cell) as [src Old]. exact (Roots _ _ Old). }
-  exists K,ro,arrays. split.
-  2: { split; [exact All|]. split; [rewrite Callers; intros; apply Carry; eapply Parents; eassumption|exact (eq_trans Lock Free)]. }
+  assert (Meta : metadata_kept w v t).
+  { intros x M. split; [apply Same; now apply protect_metadata|now rewrite Map]. }
+  split; [|now split].
   constructor.
   - now rewrite Mem.
   - change (coherent t (lock_state w (bytes t) (tls s))). rewrite Lock.
@@ -72,6 +66,5 @@ Proof.
   - rewrite Mem. eapply shadow_transport; [exact (shadows_at _ _ _ _ _ _ _ _ H)|auto|reflexivity|reflexivity|exact Map|exact Lock|].
     intros d other D F x Inside. rewrite Store. apply write_bytes_outside.
     pose proof (proj1 (space_on _ _ _ _ _ Heap d other D F x Inside base obj Live Found)). lia.
-  - eapply keep_metadata; [exact (metadata_at _ _ _ _ _ _ _ _ H)|].
-    intros x Meta. split; [apply Same; now apply protect_metadata|now rewrite Map].
+  - eapply keep_metadata; [exact (metadata_at _ _ _ _ _ _ _ _ H)|exact Meta].
 Qed.

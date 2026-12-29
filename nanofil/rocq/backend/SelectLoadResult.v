@@ -48,7 +48,7 @@ Theorem payload_segment md {rt code} (a : addresses rt code) hs ge cut rep c ent
   lreachable ge lo l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
   placed_at code pc (rraw_load rc t k d) ->
   (forall next w, lreachable ge lo l next -> after_let f locals cs b rest j m fuel None next ->
-    active md entry next w -> private_effect entry l u next w ->
+    active md entry next w -> private_effect entry l u next w -> private_step ge lo entry before u next w ->
     run (cut (S pc)) next (S pc) w) -> run false l pc v.
 Proof.
   intros lo pm l op before x run Plan Ctx Width Reg Member Unique Home Saved Rep Bytes Map Keep
@@ -66,9 +66,10 @@ Proof.
   assert (Kind : k = W \/ k = L) by (apply (Amd64EmitIntegerLoad.integer_class t k); unfold Amd64EmitIntegerLoad.reads_integer; now rewrite Width).
   destruct (write_result md entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t 0) [Tmp q] u v r _
     Skip Plan Ctx Kind Member Unique Home Saved (ghost_rep _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ghost Rep)
-    Bytes Map Keep Range Eval) as (next & Reach & [After State] & (Mem & Callers & Origin & Mapping & Private) & _).
+    Bytes Map Keep Range Eval) as (next & Reach & [After State] & Result).
+  pose proof Result as [(Mem & Callers & Origin & Mapping & Private) _].
   exists next. assert (Full : lreachable ge lo l next) by (eapply rt_trans; [exact Path|exact Reach]).
-  split; [exact Full|]. apply Exit; [exact Full|exact After|exact State|].
+  split; [exact Full|]. apply Exit; [exact Full|exact After|exact State| |exact Result].
   split; [exact Mem|]. split; [exact Callers|]. split; [|now split].
   intros h' cap' Cell. destruct (Origin _ _ Cell) as [src Old]. exact (proj1 Ghost _ _ Old).
 Qed.
