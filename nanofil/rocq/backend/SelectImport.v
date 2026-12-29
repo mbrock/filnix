@@ -60,12 +60,21 @@ Definition offered md o site b xs m pc u F :=
   wire F = args_of (callee b) /\ valid_context w F inner /\ entered F w inner /\
   SelectCrossMap.provenance w md o F inner.
 
-Definition registered_at thread inner F D :=
+Definition registration_valid thread inner F D :=
   confined thread inner D /\ numbered_roots D w (call_machine inner) /\
   (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
     x < address g \/ address g+16 <= x) /\
   typed D w (kept F) (call_memory inner) (readonly F) (call_machine inner) /\
   separated D (kept F) (call_memory inner) (arrays F).
+
+(** Checking the words on a list cannot tell us whether someone left
+    a word off it. Each caller adds the bytes above the return address
+    except those it lends to the callee. It also adds its saved pointers. *)
+Definition registered_at thread inner F D :=
+  registration_valid thread inner F D /\
+  (forall x, private D x <-> private (registered_frame w) x \/
+    (stack (call_machine inner) + 8 <= x < stack (outer F) + 8 /\ ~ lent inner x)) /\
+  (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap).
 
 (** The collector can scan the caller's stack while an imported function
     runs. The caller must account for every ordinary slot in the linked

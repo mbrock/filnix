@@ -1,0 +1,54 @@
+(** A caller saves its return address at byte 131400. An empty list
+    passes every check on individual words but omits that address.
+    Even a complete list needs a separate check for object headers. *)
+
+From Stdlib Require Import List ZArith Lia.
+From Nanofil Require Import Syntax Values Memory Semantics.
+From Backend Require Import Amd64Machine Amd64Word Amd64Memory Amd64Flow Amd64File SelectRep SelectRuntime SelectHeap
+  SelectTerms SelectContext SelectImport SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossCut.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Example missing : registration_valid shared input child frame empty_frame /\
+  ~ registered_at shared input child frame empty_frame.
+Proof.
+  split.
+  - split; [intros x Bad; contradiction|]. split; [intros x cap Bad; contradiction|].
+    split; [intros x Bad; contradiction|]. split; [intros x cap Bad; contradiction|intros x Bad; contradiction].
+  - intros (_ & Complete & _). apply (proj2 (Complete 131400)). right.
+    apply (proj1 valid_stack). change (131312 <= 131400 < 131408). lia.
+Qed.
+
+Definition addresses_after := mkMem (fun _ => 0) [mkRegion 131408 131416 Heap Live] (fun _ => CNone).
+Definition keep_after b := b = 131408.
+Definition no_aux (_ : Z) := 0.
+
+(** Suppose an allocator places eight bytes just above the caller's
+    stack. The payload misses the stack, but the header covers the
+    return address. We compare the two ranges here. We do not claim
+    that the allocator can produce this layout. *)
+Example header_overlap : separated saved_bytes keep_after addresses_after no_aux /\
+  protected_apart shared start keep_after addresses_after no_aux start /\
+  ~ protected_apart shared input keep_after addresses_after no_aux start.
+Proof.
+  split.
+  { intros x X b obj -> E. change (131312 <= x < 131408) in X.
+    split; [left; lia|intros [Bad _]; now apply Bad]. }
+  split.
+  - intros x Word b obj -> E. change (Some (mkRegion 131408 131416 Heap Live) = Some obj) in E.
+    injection E as Eq. subst obj. split; [|intros [Bad _]; now apply Bad].
+    left. destruct Word as [R|M|(p & o & Path & Low & At)|n g flag Data X|g Pending X|u b r a lw Change K O P NZ Read Lost X].
+    + change (98304 <= x < 131312 \/ 128 <= x < 152 \/ 256 <= x < 768) in R. lia.
+    + pose proof (fixed_addresses x (or_intror M)) as Fixed.
+      assert (All : forallb (fun y => y <? 131392) fixed_bytes = true) by (vm_compute; reflexivity).
+      apply forallb_forall with (x:=x) in All; [now apply Z.ltb_lt in All|exact Fixed].
+    + assert (Only : p = 131360 /\ o = 32768).
+      { clear -Path. induction Path as [NZ|p o Path [-> _] NZ]; [now split|exfalso; apply NZ; vm_compute; reflexivity]. }
+      destruct Only as [-> ->]. destruct At as [A|(i & I & A)]; [lia|change (0 <= i < 0) in I; lia].
+    + discriminate.
+    + contradiction.
+    + contradiction NZ. reflexivity.
+  - intro A. specialize (A 131400 (protect_reserved shared input keep_after addresses_after no_aux start 131400 ltac:(left; change (98304 <= 131400 < 131408); lia))
+      131408 (mkRegion 131408 131416 Heap Live) eq_refl eq_refl).
+    destruct A as [Bad _]. change (131400 < 131392 \/ 131416 <= 131400) in Bad. lia.
+Qed.

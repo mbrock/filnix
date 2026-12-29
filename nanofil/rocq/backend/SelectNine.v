@@ -39,7 +39,7 @@ Lemma deliver w F label xs m s :
   delivered_with F (rebind w D) target_env c (continuation F) (answer s) (Ret (WInt 9)) m.
 Proof.
   intros Stable c (Links & _ & _ & ((ls & End) & Frames) & Words) (Pc & _ & _ & Back & _ & Limit & TLS & _ & Heap & Lock & _ & _ & _ & _ & _ & _ & Args & _)
-    thread D (_ & _ & _ & Roots & Sep).
+    thread D [(_ & _ & _ & Roots & Sep) _].
   cbn [c call_function call_arguments nine fn_params] in Args.
   inversion Args as [|p x ps ys Cast Tail]; subst. inversion Tail; subst.
   destruct x as [i| |]; try discriminate.

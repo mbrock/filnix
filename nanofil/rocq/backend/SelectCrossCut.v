@@ -74,13 +74,21 @@ Proof.
   split; [constructor; [reflexivity|constructor]|]. unfold packet_at. cbn zeta. apply paired_one. vm_compute. reflexivity.
 Qed.
 
-Lemma registered_stack : SelectImport.registered_at shared input child frame saved_bytes.
+Lemma valid_stack : SelectImport.registration_valid shared input child frame saved_bytes.
 Proof.
   split.
   - intros x X. change (131312 <= x < 131408) in X. split; [exact X|].
     change (~ (98304 <= x < 131312 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
   - split; [intros p cap Bad; contradiction|]. split; [intros x X n g flag; discriminate|].
     split; [intros p cap Bad; contradiction|intros x X b obj Bad; contradiction].
+Qed.
+
+Lemma registered_stack : SelectImport.registered_at shared input child frame saved_bytes.
+Proof.
+  split; [exact valid_stack|]. split.
+  - intro x. split; [intro X; right; exact (proj1 valid_stack x X)|].
+    intros [Bad|[X _]]; [contradiction|exact X].
+  - intros x cap. change (False <-> False \/ False). tauto.
 Qed.
 
 Lemma one_row v : v = start \/ v = result -> rows shared md input v (top v).

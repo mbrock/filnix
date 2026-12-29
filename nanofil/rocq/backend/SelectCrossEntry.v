@@ -110,7 +110,7 @@ Theorem cross_ready w src md o F c thread D caller_rt {rt code} (a : line_addres
   sites_for (rebind w D) md c a -> ready_at_link (rebind w D) md c a.
 Proof.
   intros base v Valid Ready Honest (Static & Fast & Imports & Local & Values & Locals & Member & Fixed & spec & Plan & Label & Range)
-    Base Loan Nested Wire Entry Links Rows Slots Args (Bound & Numbers & Caches & Typed & Space) Sites. split; [|exact Sites].
+    Base Loan Nested Wire Entry Links Rows Slots Args [(Bound & Numbers & Caches & Typed & Space) _] Sites. split; [|exact Sites].
   destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Outer & _).
   pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
     Bytes & Fit & Empty & Classes & Packet).

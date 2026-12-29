@@ -88,7 +88,8 @@ Proof.
     ltac:(fold base child; lia) TLS ltac:(intros x H; destruct (Borrow x H); [left; lia|right; now right]) Away) as ([thread Confined] & Number & Caches).
   specialize (Honest c _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
   assert (Reg : registered_at w thread inner F D).
-  { split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
+  { split; [|split; intros; reflexivity].
+    split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
     pose proof Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Current & Space & _).
     destruct (outside_at _ _ _ _ _ _ _ _ Heap) as [_ Prior Old _]. split.
     - intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)].
