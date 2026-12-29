@@ -127,12 +127,11 @@ Proof.
     eapply trace_fragment; [exact Nonempty|exact Run|]. intros v Done.
     destruct (write_result md entry ge f pl rc st locals cs b locs rest j m fuel d k o args u u r x
       Skip P C K M U Place Saved Rep eq_refl eq_refl (fun _ B => B) Range Eval)
-      as (next & Path & [End State] & Mem & Callers & Roots & _ & Fn & _).
+      as (next & Path & [End State] & Effect).
     exists next. split; [exact Path|]. split.
     + split; [exact End|]. eapply replace_machine; [exact Done| |exact State].
       rewrite <- (proj2 Done). apply wrap_wrap.
-    + destruct Done as [[Bytes [Map _]] _]. split; [exact Mem|]. split; [exact Callers|].
-      split; [exact Roots|]. split; [exact Map|]. split; [exact Fn|intros p _; exact (f_equal (fun b => b p) Bytes)].
+    + destruct Done as [[Bytes [Map _]] _]. eapply same_storage; [exact Effect|exact Bytes|exact Map].
   - destruct Home as (off & Slot & Place & Access). unfold write_back,slot_store,with_slot. rewrite Slot.
     eapply trace_fragment with (post:=fun w => exists next, lreachable ge lo l next /\ post None next w);
       [discriminate| |auto].

@@ -63,9 +63,7 @@ Proof.
         -- reflexivity.
         -- exact (private_slot _ _ _ _ (contents s u from) Dest (body_frame _ _ _ _ _ Body)).
         -- intros r Ne. exact (get_set_reg_other S64 S64 RCX r (contents s u from) u Ne).
-        -- intros off Ne Slot. unfold contents. cbn [set_bytes bytes]. rewrite read_write_at_apart; [reflexivity|].
-           pose proof (slot_align _ _ _ _ Dest).
-           cbn. unfold at_slot. pose proof (Z.div_mod off 8 ltac:(lia)). pose proof (Z.div_mod dest 8 ltac:(lia)). lia.
+        -- intros off Ne Slot. exact (spill_other s t dest _ off Ne Slot (slot_align _ _ _ _ Dest)).
         -- unfold contents. cbn [set_bytes bytes]. now rewrite read_write_at_same.
 Qed.
 
@@ -103,7 +101,8 @@ Lemma pair_trace md {rt code} (a : addresses rt code) c l f pl rc s st u n d fro
     (fun v => exists mid last, changes st mid (HSlot dest) /\ mid (HSlot dest) = CCap cap /\
       changes mid last (pm_home pm d) /\ last (pm_home pm d) = CWord (WInt z) /\
       active md s (cursor f last locals cs b rest j m fuel) v /\ mapped v = mapped u /\
-      local_bytes s u v /\ contents s v dest = contents s u from).
+      local_bytes s u v /\ contents s v dest = contents s u from /\
+      forall e, e <> dest -> e mod 8 = 0 -> HSlot e <> pm_home pm d -> contents s v e = contents s u e).
 Proof.
   intros lo pm dst z Plan Ctx Bounds Body Out Sep Src Dst From Dest Cell Root X Y A B Px Qy Ok.
   assert (Range : wrap S64 z = z) by (unfold z; destruct t; cbn [adjust_result]; first [apply wrap_wrap|apply input_range]).
@@ -124,9 +123,10 @@ Proof.
     split.
     + eapply replace_machine; [exact Done|exact Range|]. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
       exact (register_write pm rc s mid w last r z Rep Keep ltac:(now rewrite Word,Range) Saved).
-    + destruct Done as [[Bytes [Map _]] _]. destruct Carry as [Map' Private _ _].
+    + destruct Done as [[Bytes [Map _]] _]. destruct Carry as [Map' Private _ Slots].
       split; [congruence|]. split; [intros addr Outside; rewrite Bytes; now apply Private|].
-      unfold contents. now rewrite Bytes.
+      split; [unfold contents; now rewrite Bytes|].
+      intros e Ne Al _. unfold contents. rewrite Bytes. now apply Slots.
   - destruct Out as (off & Slot & Home & Good).
     eapply trace_app; [exact (offset_trace a c lo l rc t x y None p q u X Y A B Ok)|].
     intros w [Keep Value]. fold z in Value. pose proof (preserve_body _ _ _ _ _ _ Keep Body) as Before.
@@ -136,7 +136,7 @@ Proof.
       (slot_still _ _ _ _ _ Map From) (slot_still _ _ _ _ _ Map Dest) Cell ltac:(now rewrite Read))
       as (mid & v & Run & Other & New & Rep & Carry & Lower).
     eapply trace_app; [exact Run|]. intros v' <-.
-    destruct Carry as [Map' Private Reg' _].
+    destruct Carry as [Map' Private Reg' Slots].
     pose proof (slot_still rc s u v off (eq_trans Map' Map) Good) as Valid.
     pose proof (save_slot a c lo l s Bounds rc v off "rax" RAX eq_refl Valid (proj1 (body_frame _ _ _ _ _ Rep))) as Store.
     cbn [target_reg] in Value. rewrite Reg',Value in Store by discriminate. unfold slot_store,with_slot. rewrite Slot.
@@ -151,7 +151,9 @@ Proof.
       * intros addr Outside. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)) in Outside.
         rewrite (private_slot _ _ _ _ z Valid (body_frame _ _ _ _ _ Rep) addr), (Private addr),Bytes;
           try reflexivity; rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Rep)) || rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Before)); assumption.
-      * unfold contents. cbn [set_bytes bytes]. rewrite read_write_at_apart; [exact (eq_trans Lower Read)|].
-        assert (off <> dest) by congruence. pose proof (slot_align _ _ _ _ Good). pose proof (slot_align _ _ _ _ Dest).
-        cbn. unfold at_slot. pose proof (Z.div_mod off 8 ltac:(lia)). pose proof (Z.div_mod dest 8 ltac:(lia)). lia.
+      * split.
+        -- rewrite (spill_other s v off z dest ltac:(congruence) (slot_align _ _ _ _ Dest) (slot_align _ _ _ _ Good)).
+           exact (eq_trans Lower Read).
+        -- intros e Ne Al Diff. rewrite (spill_other s v off z e ltac:(congruence) Al (slot_align _ _ _ _ Good)).
+           rewrite Slots by assumption. unfold contents. now rewrite Bytes.
 Qed.

@@ -56,11 +56,12 @@ Lemma adjust_step md ge f st mid last locals cs b locs rest j m fuel d t x y n z
   changes st mid (pm_lower pm d) -> mid (pm_lower pm d) = CCap cap ->
   changes mid last (pm_home pm d) -> last (pm_home pm d) = CWord (WInt z) -> pm_home pm d <> pm_lower pm d ->
   inst_step ge (frame_of lo (lc_frame l)) m i = Some (IContinue (put d (WPtr (mkPtr z cap)) (view pm st)) locals m) ->
-  lreachable ge lo l (cursor f last locals cs b rest j m fuel).
+  local_path ge lo [d] l (cursor f last locals cs b rest j m fuel).
 Proof.
   intros lo pm i l Skip Member Unique Lower Root Home Word Sep Eval.
-  eapply rt_trans; [|exact (skip_locations ge lo f last locals cs b locs rest j m fuel Skip)].
-  set (ptr := WPtr (mkPtr z cap)). apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
+  eapply rt_trans; [|exact (local_locations ge lo [d] f last locals cs b locs rest j m fuel Skip)].
+  set (ptr := WPtr (mkPtr z cap)). apply rt_step. split; [|split; [reflexivity|auto]].
+  eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
     (c':=mkConfig (Semantics.mkFrame f (put d ptr (view pm st)) locals None (Exec b (locs ++ rest) j))
       (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
   - apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem lc_frame lc_mem lf_at lf_doomed].
@@ -113,24 +114,32 @@ Proof.
       cbn [option_map] in Place. split; [exists off; split; [reflexivity|exact (conj Place (Free d P off Member (or_introl (eq_sym Place))))]|].
       apply negb_true_iff,Z.eqb_neq in Sep. congruence. }
   destruct Home as [Home Apart]. pose proof Body as R. pose proof Free as F. rewrite Pm in R,F,Reads.
-  destruct (donor item s u st i R F Reads ge n from Kn N Src) as (cap & Cap & Source & From & Cell & Root).
+  assert (Use : In n (Validate.inst_uses i)).
   { apply Amd64EmitFusion.value_names. apply in_or_app. right. now left. }
+  pose proof (temp_member _ _ _ N) as InN.
+  destruct (Reads n P Use InN) as (val & _ & Read & _).
+  destruct (donor item s u st i R F Reads ge n from Kn N Src Use) as (cap & Cap & Source & From & Cell & Root).
   destruct (flight_value item c s u st i Bounds R F Reads ge m x p A X) as [Left ValX].
   { intros name Eq. apply Amd64EmitFusion.value_names. apply in_or_app. left. destruct t,x; now left. }
   destruct (flight_value item c s u st i Bounds R F Reads ge m y q B Y) as [Right ValY].
   { intros name Eq. apply Amd64EmitFusion.value_names. apply in_or_app. left. destruct t;
       [right|right|specialize (Unary eq_refl); subst x]; destruct y; now left. }
-  rewrite <- Pm in ValX,ValY,Cap.
+  rewrite <- Pm in ValX,ValY,Cap,Source,Read.
   pose proof (pair_trace md a c l f (lowered item) rc s st u n d from dest cap t x y p q locals cs b rest j m fuel
     Plan Ctx Bounds Body Home Apart Src Dst From Dest Cell Root X Y Left Right Px Qy Test) as Run.
   fold lines in Run. destruct lines; [contradiction|]. intros pc _. eapply trace_fragment; [exact NE|exact Run|].
-  intros v (mid & last & Change & New & Write & Word & Rep & Map & Private & Same).
-  exists (cursor f last locals cs b rest j m fuel). split.
-  - rewrite <- Low in Change,New,Apart. refine (adjust_step md ge f st mid last locals cs b locs rest j m fuel d t x y n _ cap
+  intros v (mid & last & Change & New & Write & Word & Rep & Map & Private & Same & Slots).
+  assert (Path : local_path ge lo [d] l (cursor f last locals cs b rest j m fuel)).
+  { rewrite <- Low in Change,New,Apart. refine (adjust_step md ge f st mid last locals cs b locs rest j m fuel d t x y n _ cap
       Skip Member Unique Change New Write Word Apart _).
     unfold pm,lo in ValX,ValY,Cap. destruct t; cbn -[flight_arg_x flight_cap view lo_place read_input];
-      rewrite ValX,?ValY,Cap; reflexivity.
-  - split; [split; [split; [reflexivity|now exists last]|exact Rep]|].
+      rewrite ValX,?ValY,Cap; reflexivity. }
+  exists (cursor f last locals cs b rest j m fuel). split; [exact (local_run _ _ _ _ _ Path)|].
+  split; [split; [split; [reflexivity|now exists last]|exact Rep]|]. split.
+  2: { exists [d]. split; [exact Path|]. eapply copied_slots with (src:=n) (off:=from) (dest:=dest) (cap:=cap);
+         [change (In (n,P) (pm_temps pm)); now rewrite Pm|exact Use|exact Read|exact Source|exact Cell|exact Low| | |exact Same|exact Slots].
+       - exact (eq_trans (Write _ (not_eq_sym Apart)) New).
+       - intros k Bad. pose proof (eq_trans (eq_sym Word) Bad) as Clash. discriminate. }
     split; [reflexivity|]. split; [reflexivity|]. split; [|exact (conj Map (conj eq_refl Private))].
     change (inherits st last). intros h k At. destruct (integer_inherits _ _ _ L _ Write Word h k At) as [r E].
     destruct (home_dec r (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists r; now rewrite <- Change].

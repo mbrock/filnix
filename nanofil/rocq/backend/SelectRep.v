@@ -438,6 +438,15 @@ Proof.
   intros p y At. cbn [bytes set_bytes]. rewrite read_write_at_apart; [now apply Words|exact (Away p y At)].
 Qed.
 
+(** Two different aligned slots cannot overlap. A spill therefore
+    leaves the entire word in every other slot unchanged. *)
+Lemma spill_other s v d x e : e <> d -> e mod 8 = 0 -> d mod 8 = 0 ->
+  contents s (set_bytes (write_at S64 (bytes v) (at_slot s d) x) v) e = contents s v e.
+Proof.
+  intros Ne Align Aligned. unfold contents. cbn [bytes set_bytes]. apply read_write_at_apart.
+  cbn. unfold at_slot. pose proof (Z.div_mod d 8 ltac:(lia)). pose proof (Z.div_mod e 8 ltac:(lia)). lia.
+Qed.
+
 Lemma spill pm rc s st v st' d x :
   body pm rc s st v -> changes st st' (HSlot d) ->
   encodes (st' (HSlot d)) (wrap S64 x) -> 8 <= d <= depth rc -> d mod 8 = 0 ->
@@ -448,12 +457,10 @@ Proof.
   - intros n k h Member Here. specialize (Homes _ _ _ Member Here).
     destruct h as [r|e|]; [rewrite Other by discriminate; exact Homes| |exact I].
     destruct Homes as (Class & Extent & Align & Old). split; [exact Class|].
-    split; [exact Extent|]. split; [exact Align|]. unfold contents. cbn [bytes set_bytes].
+    split; [exact Extent|]. split; [exact Align|].
     destruct (Z.eq_dec e d) as [->|Ne].
-    + now rewrite read_write_at_same.
-    + rewrite Other by congruence. rewrite read_write_at_apart; [exact Old|].
-      cbn. unfold at_slot. pose proof (Z.div_mod d 8 ltac:(lia)).
-      pose proof (Z.div_mod e 8 ltac:(lia)). lia.
+    + unfold contents. cbn [bytes set_bytes]. now rewrite read_write_at_same.
+    + rewrite Other by congruence. now rewrite spill_other by assumption.
   - apply frame_store; assumption.
 Qed.
 

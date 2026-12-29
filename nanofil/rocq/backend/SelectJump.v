@@ -146,7 +146,7 @@ End Edges.
     goes straight to the test. In both cases the IR reads a word,
     even when the original argument occupies a long register. *)
 Theorem direct_branch md c s {rt code} (addrs : addresses rt code) ge lo rc f st locals cs b xs t other next m fuel u src x :
-  lreachable ge lo (at_inst f st locals cs b xs (JBranch src t other) m fuel)
+  local_path ge lo [] (at_inst f st locals cs b xs (JBranch src t other) m fuel)
     (at_inst f st locals cs b [] (JBranch src t other) m fuel) ->
   redge_moves rc b t "t" = [] -> redge_moves rc b other "f" = [] ->
   (exists j, label_pc code (edge_name rc t) = Some j) ->
@@ -161,14 +161,16 @@ Proof.
   intros Skip T F Yes No Input zero j Bounds Rep post.
   set (first := at_inst f st locals cs b xs j m fuel).
   set (last := enter_at f st locals cs b (if zero then other else t) m fuel).
-  assert (Reach : lreachable ge lo first last).
-  { eapply rt_trans; [exact Skip|]. apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+  assert (Path : local_path ge lo [] first last).
+  { eapply rt_trans; [exact Skip|]. apply rt_step. split; [|split; [reflexivity|intros n _ []]].
+    eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view (lo_place lo f) st) locals None
         (Enter (edge_label (if zero then other else t)) (Some b))) (callers_of lo cs) m fuel);
       try apply loses_same; try reflexivity; [|apply writes_same].
     apply step_next. pose proof (input_value _ _ _ ge _ _ _ true Input) as Value.
     cbn [width] in Value. unfold j. cbn -[value_x view edge_step]. rewrite Value.
     unfold zero. destruct (wrap S32 x =? 0); [destruct other|destruct t]; reflexivity. }
+  pose proof (local_run _ _ _ _ _ Path) as Reach.
   set (tail := rselected_branch rc Ne t other b next).
   assert (Test : forall pc v name r, active md s first v ->
       bytes v = bytes u -> mapped v = mapped u ->
@@ -178,6 +180,7 @@ Proof.
   { intros pc v name r State B M Bits Decode. eapply test_word; [exact Decode|].
     intros w Flag Bw Mw Preserve. eapply choose_edge; [exact T|exact F|exact Yes|exact No|exact Reach|].
     rewrite Flag, Bits. split; [split; [split; reflexivity|exact (Preserve _ _ State)]|].
+    split; [|exists []; split; [exact Path|apply fixed_slots; congruence]].
     split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
     split; [congruence|split; [reflexivity|intros p Outside; congruence]]. }
   assert (Scratch : forall pc, fragment addrs c ge lo post

@@ -128,8 +128,8 @@ Proof.
     assert (Other : changes st st' (HReg r)).
     { intros [q| |] Ne; try reflexivity. destruct q,r; try reflexivity; congruence. }
     assert (Cell : st' (HReg r) = integer_cell k x) by (unfold st'; destruct r; reflexivity).
-    exists (at_inst f st' locals cs b rest j m fuel). split.
-    + apply rt_step. apply copy_step with (x:=x).
+    assert (Step : lstep ge lo (at_inst f st locals cs b (i::rest) j m fuel) (at_inst f st' locals cs b rest j m fuel)).
+    { apply copy_step with (x:=x).
       * unfold k. destruct half; auto.
       * change (value_x ge (view pm st) k (Tmp src) = Some (WInt x)).
         rewrite Input.
@@ -137,9 +137,12 @@ Proof.
       * exact Member.
       * exact Unique.
       * change (read_temp pm st' d k = Some (WInt x)). unfold k. destruct half; unfold read_temp; now rewrite Home, Cell.
-      * change (changes st st' (pm_home pm d)). now rewrite Home.
+      * change (changes st st' (pm_home pm d)). now rewrite Home. }
+    exists (at_inst f st' locals cs b rest j m fuel). split; [now apply rt_step|].
     + left. split; [reflexivity|]. split.
-      2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
+      2: { split.
+           2: { exists []. split; [eapply scalar_local; [exact Step|reflexivity|reflexivity|exact Unique|unfold k; destruct half; discriminate]|now apply fixed_slots]. }
+           split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
            split; [reflexivity|split; [reflexivity|intros p Outside; reflexivity]]. }
       split; [split; [reflexivity|now exists st']|].
       exists pl, rc. split; [exact Plan|]. split; [exact Context|].

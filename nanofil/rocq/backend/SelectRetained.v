@@ -179,6 +179,30 @@ Qed.
 
 Definition retained w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays.
 
+(** At the public entry the function has no stack slots yet. Its
+    caller supplies the pointer arguments. Once the prologue has
+    installed them, we follow only pointers that the function needs. *)
+Definition active_demands w md c l v K ro :=
+  match lf_at (lc_frame l), lc_callers l with
+  | Enter _ None, [] => forall p, In (WPtr p) (call_arguments c) ->
+      consumed K (lc_mem l) (ptr_cap p) /\ exists lw, native_root (lc_mem l) ro lw (ptr_cap p)
+  | Enter _ None, _::_ => forall n, ~ In (P,n) (fn_params (lf_fn (lc_frame l)))
+  | _, _ => demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) []
+  end.
+
+(** Before the callee installs its own link, the thread record
+    still points to the youngest caller. *)
+Definition caller_demands w md c l v K ro :=
+  match lf_at (lc_frame l) with
+  | Enter _ None => exists ls, Forall2 (waiting w md K (lc_mem l) ro v) (lc_callers l) ls /\
+      linked_prefix v (top_link (call_machine c) (call_machine c)) (top_link (call_machine c) v) ls
+  | _ => suspended_demands w md c l v K ro
+  end.
+
+Definition live_resident w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
+  active_demands w md c l v K ro /\ caller_demands w md c l v K ro /\
+  lock_state w (bytes v) (tls (call_machine c)) = released.
+
 (** The current instruction families keep the same object set across
     a poll. We can therefore remember the origin of every lower still
     in the active store, even when its name has died. *)

@@ -346,10 +346,11 @@ Proof.
   set (y := wrap (width half) x).
   destruct (replace_cell st (pm_home pm d) (integer_cell k y)) as (st' & Other & Cell).
   set (after := at_inst f st' locals cs b rest j m fuel).
-  assert (Reach : lreachable ge lo before after).
-  { apply rt_step. apply copy_step with (x:=y); [unfold k; destruct half; auto| |exact Member|exact Unique| |exact Other].
+  assert (Step : lstep ge lo before after).
+  { apply copy_step with (x:=y); [unfold k; destruct half; auto| |exact Member|exact Unique| |exact Other].
     - exact (input_value _ _ _ ge _ _ _ half Input).
     - change (read_temp pm st' d k = Some (WInt y)). unfold k. destruct half; unfold read_temp; now rewrite Cell. }
+  pose proof (rt_step _ _ _ _ Step) as Reach.
   assert (Width : encodes (integer_cell k y) (wrap S64 y)).
   { apply integer_write. unfold k,y. destruct half; apply wrap_wrap. }
   assert (Lines : reinst_lines rc b (EPlain idx (PInst (FPlain i))) =
@@ -365,9 +366,11 @@ Proof.
   change (body pm rc s st u) in Body.
   pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
   assert (Finish : forall v, mapped v = mapped u -> local_bytes s u v ->
-    body pm rc s st' v -> post None after v).
-  { intros v Map Private New. split.
-    2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|auto]. }
+    slot_flow lo s before u st' v [] -> body pm rc s st' v -> post None after v).
+  { intros v Map Private Flow New. split.
+    2: { split.
+         2: { exists []. split; [eapply scalar_local; [exact Step|reflexivity|reflexivity|exact Unique|unfold k; destruct half; discriminate]|exact Flow]. }
+         split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|auto]. }
     split; [split; [reflexivity|now exists st']|].
     exists pl, rc. auto. }
   unfold output_home in Output. destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest.
@@ -380,7 +383,7 @@ Proof.
       eapply reload; [exact Bounds|exact Slot|exact BP|destruct r; reflexivity|destruct r; reflexivity]. }
     destruct (rload_into rc src half (hreg64 r) (hreg32 r)) eqn:E.
     + destruct Load as (? & ? & ? & Bad & _). discriminate.
-    + intros pc Here. eapply complete_move; [exact Load|exact Reach|]. apply Finish; [reflexivity|intros p Outside; reflexivity|].
+    + intros pc Here. eapply complete_move; [exact Load|exact Reach|]. apply Finish; [reflexivity|intros p Outside; reflexivity|now apply fixed_slots|].
       eapply register_write; [exact Body|exact Other|rewrite Cell; apply Width|exact Saved].
   - destruct Output as (off & At & Home & Slot). rewrite Home in Other, Cell.
     assert (Nonempty : rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d) <> []).
@@ -388,7 +391,8 @@ Proof.
     assert (Done : forall pc, fragment addrs c ge lo post
       (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc before u).
     { intro pc. apply (spill_moves addrs c ge lo s Bounds rc u _ src x half d off before post pc Input BP At Slot).
-      exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot (body_frame _ _ _ _ _ Body))|].
+      exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot (body_frame _ _ _ _ _ Body))| |].
+      { eapply spilled_slots; [reflexivity|exact (slot_align _ _ _ _ Slot)|exact Cell]. }
       apply spill with (st:=st); [apply scratch_body; auto|exact Other| |exact (slot_range _ _ _ _ Slot)|
         exact (slot_align _ _ _ _ Slot)|exact (slot_clear _ _ _ _ Slot)].
       change (encodes (st' (HSlot off)) (wrap S64 y)). rewrite Cell. apply Width. }

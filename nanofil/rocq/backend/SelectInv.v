@@ -541,7 +541,7 @@ Proof.
   specialize (Impl (bounds_at _ _ _ _ State) (here _ _ _ _ State)). destruct lines as [|line lines]; [contradiction|].
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
     _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
-  intros dst next v j Reach [[Next Rep] Effect] Dst.
+  intros dst next v j Reach [[Next Rep] [Effect Flow]] Dst.
   destruct (Exit dst next j Reach Next Dst) as (Cut & Site & Frame).
   split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
   - exists fuel,initial,first. split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].

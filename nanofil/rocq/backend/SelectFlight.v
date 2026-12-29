@@ -104,6 +104,8 @@ Lemma copy_root {rt code} (a : addresses rt code) c s (Bounds : within c s) ge l
     body pm rc s mid v ->
     get_reg S64 (home_register src) v = get_reg S64 (home_register src) u ->
     mapped v = mapped u -> local_bytes s u v ->
+    contents s v dest = contents s u from ->
+    (forall e, e <> dest -> e mod 8 = 0 -> contents s v e = contents s u e) ->
     fragment a c ge lo post [line] (S (S pc)) l v) ->
   fragment a c ge lo post [ins "mov" "q" [Layout.mem (-from) "rbp";reg "rcx"];
     ins "mov" "q" [reg "rcx";Layout.mem (-dest) "rbp"];line] pc l u.
@@ -130,6 +132,8 @@ Proof.
   - change (get_reg S64 (home_register src) t = get_reg S64 (home_register src) u).
     unfold t. apply get_set_reg_other. destruct src; discriminate.
   - exact (private_slot _ _ _ _ (contents s u from) Dest (body_frame _ _ _ _ _ Body)).
+  - unfold contents. cbn [set_bytes bytes]. now rewrite read_write_at_same.
+  - intros e Ne Al. exact (spill_other s t dest _ e Ne Al (slot_align _ _ _ _ Dest)).
 Qed.
 
 (** The source and destination addresses occupy registers. The lower
@@ -158,7 +162,7 @@ Proof.
   unfold output_home in Out. rewrite Dst in Out. destruct Out as [Address Saved].
   assert (Input : lookup p (view pm st) = Some (WPtr (mkPtr x cap))).
   { apply LocatedLive.view_read; [exact (in_map fst _ _ PIn)|]. intros k InT. now rewrite (PK k InT). }
-  unfold read_temp in Read. rewrite Home, Lower in Read.
+  pose proof Read as Source. unfold read_temp in Read. rewrite Home, Lower in Read.
   destruct (st (HReg src)) as [[y| |]| |] eqn:Bits; try discriminate.
   destruct (st (HSlot from)) eqn:Root; try discriminate. injection Read as -> ->.
   set (before := at_inst f st locals cs b (i::rest) j m fuel).
@@ -179,12 +183,14 @@ Proof.
   assert (Finish : forall pc mid v, changes st mid (HSlot dest) -> mid (HSlot dest) = CCap cap ->
     body pm rc s mid v -> get_reg S64 (home_register src) v = get_reg S64 (home_register src) u ->
     mapped v = mapped u -> local_bytes s u v ->
+    contents s v dest = contents s u from ->
+    (forall e, e <> dest -> e mod 8 = 0 -> contents s v e = contents s u e) ->
     fragment a c ge lo post [offset_line src dst iv] pc before v).
-  { intros pc mid v Other Cell New Same Map Private.
+  { intros pc mid v Other Cell New Same Map Private Copy Kept.
     destruct (replace_cell mid (HReg dst) (CWord (WInt (raw_address x delta)))) as (last & Keep & Word).
     set (after := at_inst f last locals cs b rest j m fuel).
-    assert (Reach : lreachable ge lo before after).
-    { apply rt_step. eapply pointer_step with (mid:=mid); [exact Input|exact DIn|exact DK| | |].
+    assert (Steps : local_path ge lo [d] before after).
+    { apply rt_step. split; [|split; [reflexivity|auto]]. eapply pointer_step with (mid:=mid); [exact Input|exact DIn|exact DK| | |].
       - now rewrite <- Result in Other.
       - now rewrite <- Address in Keep.
       - change (read_temp pm last d P = Some (WPtr (mkPtr (raw_address x delta) cap))).
@@ -194,9 +200,14 @@ Proof.
     assert (Origin : inherits st last).
     { intros h c' At. destruct (integer_inherits _ _ _ L _ Keep Word h c' At) as [q Q].
       destruct (home_dec q (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists q; now rewrite <- Other]. }
-    eapply offset_step; [exact Imm|rewrite Same; exact Addr|exact Reach| |].
+    assert (Flow : slot_flow lo s before u last v [d]).
+    { eapply copied_slots with (src:=p) (off:=from) (dest:=dest) (cap:=cap);
+        [exact PIn|now left|exact Source|exact Lower|exact Root|exact Result|now rewrite Keep by discriminate| |exact Copy|].
+      - change (forall k, last (pm_home pm d) <> CCap k). rewrite Address,Word. discriminate.
+      - intros; now apply Kept. }
+    eapply offset_step; [exact Imm|rewrite Same; exact Addr|exact (local_run _ _ _ _ _ Steps)| |].
     all: intros; split; [split; [split; [reflexivity|now exists last]|exists pl,rc; auto using flags_body]|
-      split; [reflexivity|]; split; [reflexivity|]; split; [exact Origin|exact (conj Map (conj eq_refl Private))]]. }
+      split; [exact (conj eq_refl (conj eq_refl (conj Origin (conj Map (conj eq_refl Private)))))|exists [d]; split; [exact Steps|exact Flow]]]. }
   destruct (shared_lower cx (LowerOf (Tmp p)) d) eqn:Share; intros pc Here.
   - unfold shared_lower in Share. rewrite From, Dest in Share. apply andb_true_iff in Share.
     destruct Share as [_ Eq]. apply Z.eqb_eq in Eq. subst dest. apply (Finish pc st); auto.

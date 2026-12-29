@@ -66,7 +66,7 @@ Proof.
   assert (Kind : k = W \/ k = L) by (apply (Amd64EmitIntegerLoad.integer_class t k); unfold Amd64EmitIntegerLoad.reads_integer; now rewrite Width).
   destruct (write_result md entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t 0) [Tmp q] u v r _
     Skip Plan Ctx Kind Member Unique Home Saved (ghost_rep _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ghost Rep)
-    Bytes Map Keep Range Eval) as (next & Reach & [After State] & Mem & Callers & Origin & Mapping & Private).
+    Bytes Map Keep Range Eval) as (next & Reach & [After State] & (Mem & Callers & Origin & Mapping & Private) & _).
   exists next. assert (Full : lreachable ge lo l next) by (eapply rt_trans; [exact Path|exact Reach]).
   split; [exact Full|]. apply Exit; [exact Full|exact After|exact State|].
   split; [exact Mem|]. split; [exact Callers|]. split; [|now split].

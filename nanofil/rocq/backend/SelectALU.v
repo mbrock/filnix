@@ -79,6 +79,15 @@ Proof.
   eapply IH. apply (More (fun _ => false)).
 Qed.
 
+Lemma same_storage ge lo s l u next t v : private_step ge lo s l u next t ->
+  bytes v = bytes t -> mapped v = mapped t -> private_step ge lo s l u next v.
+Proof.
+  intros [(Mem & CS & Roots & Map & Fn & Private) (ds & Steps & Flow)] B M. split.
+  - split; [exact Mem|]. split; [exact CS|]. split; [exact Roots|]. split; [congruence|].
+    split; [exact Fn|intros p Outside; rewrite B; now apply Private].
+  - exists ds. split; [exact Steps|]. unfold slot_flow, contents in *. now rewrite B.
+Qed.
+
 Lemma finish_sequence md c entry ge pl rc f st locals cs b locs rest j m fuel d k o args u dst x lines :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
   let i := Let d k o args in let l := cursor f st locals cs b (i::locs ++ rest) j m fuel in
@@ -95,12 +104,11 @@ Proof.
   eapply sequence_fragment; [exact Nonempty|exact Seq|]. intros v Done.
   destruct (write_result md entry ge f pl rc st locals cs b locs rest j m fuel d k o args u u dst x
     Skip P C K M U H S Rep eq_refl eq_refl (fun _ B => B) Range Eval)
-    as (next & Path & [End State] & Mem & Callers & Roots & _ & Fn & _).
+    as (next & Path & [End State] & Effect).
   exists next. split; [exact Path|]. split.
   - split; [exact End|]. eapply replace_machine; [exact Done| |exact State].
     rewrite <- (proj2 Done). apply wrap_wrap.
-  - destruct Done as [[Bytes [Map _]] _]. split; [exact Mem|]. split; [exact Callers|].
-    split; [exact Roots|]. split; [exact Map|]. split; [exact Fn|intros p _; exact (f_equal (fun b => b p) Bytes)].
+  - destruct Done as [[Bytes [Map _]] _]. eapply same_storage; [exact Effect|exact Bytes|exact Map].
 Qed.
 
 Lemma move_first rc half n x dst tail u post : nm_find n (rc_reg rc) = Some x ->

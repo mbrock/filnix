@@ -944,7 +944,9 @@ Proof.
       destruct (emitted x) as [|line tail]; [contradiction|]. intros j Placed.
       eapply settle; [exact Plain|discriminate| |exact (Impl j Placed)].
       intros dst last v _ [[[-> [s ->]] Rep] Effect]. exists (at_inst (fn x) s locals cs (b_label b) rest (b_jump b) m fuel).
-      split; [now apply skip_locations|]. split; [split; [split; [reflexivity|now exists s]|exact Rep]|exact Effect].
+      split; [now apply skip_locations|]. split; [split; [split; [reflexivity|now exists s]|exact Rep]|].
+      destruct Effect as [Same (ds & Steps & Flow)]. split; [exact Same|].
+      exists ds. split; [eapply rt_trans; [exact Steps|now apply local_locations]|exact Flow].
     + intros dst last j Reach [-> [s ->]] Dst. unfold destination in Dst. subst j.
       unfold start,emitted. rewrite Act. split; [exact Cut|]. split; [now apply Next|].
       split; [reflexivity|]. split; [exact Locals|]. split; [exact NegFuel|intros; discriminate].
@@ -1237,14 +1239,15 @@ Proof.
   pose proof (here _ _ _ _ _ _ _ _ CurrentFrame) as State. pose proof (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) as Bounds.
   destruct (landing x eb t "t" st locals cs m fuel X Listed Yes Neg Locals) as (T & jt & lt & LabelT & LandT).
   destruct (landing x eb f "f" st locals cs m fuel X Listed No Neg Locals) as (F & jf & lf & LabelF & LandF).
-  pose proof (skip_locations ge lo (fn x) st locals cs (eb_label eb) xs [] (JBranch src t f) m fuel Empty) as Skip.
-  rewrite app_nil_r in Skip. pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots].
+  pose proof (local_locations ge lo [] (fn x) st locals cs (eb_label eb) xs [] (JBranch src t f) m fuel Empty) as Local.
+  rewrite app_nil_r in Local. pose proof (local_run _ _ _ _ _ Local) as Skip.
+  pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots].
   destruct (input_at x s0 st locals cs (eb_label eb) [] (JBranch src t f) m fuel u true src X Input
     (fun v off _ InT Home => free_slot _ _ _ _ _ _ _ _ X CurrentFrame eq_refl InT (or_introl (eq_sym Home)))
     ltac:(intros v ->; now left) State (Typed c _ Ready ltac:(exists z,init,first; split; [exact Zneg|];
       split; [exact Start|eapply rt_trans; eassumption]))) as [value Word].
   pose proof (direct_branch md c s0 a ge lo (context x) (fn x) st locals cs (eb_label eb) xs t f
-    (following (lowered x) n) m fuel u src value Skip T F (ex_intro _ jt LabelT) (ex_intro _ jf LabelF) Word Bounds State) as Impl.
+    (following (lowered x) n) m fuel u src value Local T F (ex_intro _ jt LabelT) (ex_intro _ jf LabelF) Word Bounds State) as Impl.
   assert (Code : emitted x = rejump_lines (context x) (eb_label eb) (following (lowered x) n)
     (EJumpPlain (PJump (JBranch src t f)))) by (unfold emitted; now rewrite Act,Jump).
   rewrite <- Code in Impl. set (zero := wrap S32 value =? 0) in *.
@@ -1257,7 +1260,7 @@ Proof.
       (at_inst (fn x) st locals cs (eb_label eb) xs (JBranch src t f) m fuel) u).
   { unfold plain_lines in Plain. destruct (emitted x) as [|line tail]; [contradiction|].
     eapply settle; [exact Plain|discriminate| |exact (Impl _ Here)].
-    intros dst last v Taken [[[D ->] Rep] Eff].
+    intros dst last v Taken [[[D ->] Rep] [Eff Flow]].
     assert (Reached : reached md ge c (enter_at (fn x) st locals cs (eb_label eb) chosen m fuel)).
     { exists z,init,first. split; [exact Zneg|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact Taken]. }
     unfold done,chosen in *. destruct zero.

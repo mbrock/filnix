@@ -111,6 +111,29 @@ Definition local_path ge lo (results : list name) := clos_refl_trans lconfig (fu
   forall n, In (n,P) (function_temps (lf_fn (lc_frame l))) ->
     In n (point_defs (lf_fn (lc_frame l)) (lf_at (lc_frame l))) -> In n results).
 
+Lemma local_run ge lo results l next : local_path ge lo results l next -> lreachable ge lo l next.
+Proof.
+  intro Path. induction Path as [x y [Step _]|x|x y z _ A _ B].
+  - now apply rt_step.
+  - apply rt_refl.
+  - eapply rt_trans; eassumption.
+Qed.
+
+(** A location marker changes neither the value of a pointer nor
+    its slot. We can skip any number of markers between two reads. *)
+Lemma local_locations ge lo results f st locals cs b locs rest j m fuel : Fuse.prepared_insts locs = [] ->
+  local_path ge lo results (mkLConfig (mkLFrame f st locals None (Exec b (locs ++ rest) j)) cs m fuel)
+    (mkLConfig (mkLFrame f st locals None (Exec b rest j)) cs m fuel).
+Proof.
+  induction locs as [|i locs IH]; intro Empty; [apply rt_refl|]. destruct i; try discriminate.
+  eapply rt_trans; [|exact (IH Empty)]. apply rt_step. split; [|split; [reflexivity|intros n _ []]].
+  eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+    (c':=config_of lo (mkLConfig (mkLFrame f st locals None (Exec b (locs ++ rest) j)) cs m fuel));
+    try apply loses_same; try reflexivity.
+  - apply step_next. reflexivity.
+  - split; [|intros; reflexivity]. intros n k Member [Bad|Bad]; [contradiction|exfalso; apply Bad; reflexivity].
+Qed.
+
 Theorem carry_path w md ge c l next results :
   let lo := layout_of md in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->

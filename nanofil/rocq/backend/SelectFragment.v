@@ -4,10 +4,11 @@
     the compiler actually emitted them. *)
 
 From Stdlib Require Import List String Arith Relations Lia ZArith.
-From Nanofil Require Import Term Syntax Memory Semantics Dominance.
+From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
 From Backend Require SelectRuntime.
-From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop
-  Amd64LoopGuard Amd64AuditCompiler Located Gimso SelectRep SelectLayout Amd64File SelectFile.
+From Backend Require Export SelectLiveness.
+From Backend Require Import Asm Amd64Machine Amd64Memory Amd64Word Amd64Flow Amd64Procedure Amd64ProcedureLoop
+  Amd64LoopGuard Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep SelectLayout Amd64File SelectFile.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -204,10 +205,69 @@ Definition private_effect s l u next v :=
   inherits (lf_store (lc_frame l)) (lf_store (lc_frame next)) /\
   mapped v = mapped u /\ lf_fn (lc_frame next) = lf_fn (lc_frame l) /\ local_bytes s u v.
 
+(** An integer spill can overwrite a slot that used to hold a
+    [[lower]]. For each slot that still holds one, the machine must
+    preserve its bits or copy them from a pointer it just read. *)
+Definition slot_flow lo s l u last v results :=
+  let fr := lc_frame l in let pm := lo_place lo (lf_fn fr) in
+  forall n d cap, pm_lower pm n = HSlot d -> (d mod 8 = 0)%Z -> last (HSlot d) = CCap cap ->
+    (~ In n results /\ contents s v d = contents s u d) \/
+    exists src ptr off, In (src,P) (pm_temps pm) /\ In src (next_uses (lf_at fr)) /\
+      read_temp pm (lf_store fr) src P = Some (WPtr ptr) /\ ptr_cap ptr = cap /\
+      pm_lower pm src = HSlot off /\ contents s v d = contents s u off.
+
+Lemma fixed_slots lo s l u last v : bytes v = bytes u -> slot_flow lo s l u last v [].
+Proof. intros Same n d cap _ _ _. left. split; [tauto|unfold contents; now rewrite Same]. Qed.
+
+Lemma spilled_slots lo s l u last v off x k : bytes v = bytes u -> (off mod 8 = 0)%Z ->
+  last (HSlot off) = integer_cell k x ->
+  slot_flow lo s l u last (set_bytes (write_at S64 (bytes v) (at_slot s off) x) v) [].
+Proof.
+  intros Same Al Cell n d cap _ D Root. left. split; [tauto|].
+  destruct (Z.eq_dec d off) as [->|Ne]; [rewrite Cell in Root; destruct k; discriminate|].
+  rewrite spill_other by assumption. unfold contents. now rewrite Same.
+Qed.
+
+(** A [[flight]] copies the lower word before it writes the address.
+    An address spill cannot leave a capability in the same cell. *)
+Lemma copied_slots lo s l u last v src d off dest cap val :
+  let fr := lc_frame l in let pm := lo_place lo (lf_fn fr) in
+  In (src,P) (pm_temps pm) -> In src (next_uses (lf_at fr)) ->
+  read_temp pm (lf_store fr) src P = Some val ->
+  pm_lower pm src = HSlot off -> lf_store fr (HSlot off) = CCap cap ->
+  pm_lower pm d = HSlot dest -> last (HSlot dest) = CCap cap ->
+  (forall k, last (pm_home pm d) <> CCap k) ->
+  contents s v dest = contents s u off ->
+  (forall e, e <> dest -> (e mod 8 = 0)%Z -> HSlot e <> pm_home pm d -> contents s v e = contents s u e) ->
+  slot_flow lo s l u last v [d].
+Proof.
+  intros fr pm Member Use Read From Cell Low Out Word Copy Other n e k Slot Al Root.
+  change (pm_lower pm n = HSlot e) in Slot. destruct (Z.eq_dec e dest) as [->|Ne].
+  - right. rewrite Out in Root. injection Root as <-. unfold read_temp in Read. rewrite From,Cell in Read.
+    destruct (lf_store fr (pm_home pm src)) as [[x| |]| |] eqn:Addr; try discriminate.
+    exists src,(mkPtr x cap),off. split; [exact Member|]. split; [exact Use|].
+    split; [change (read_temp pm (lf_store fr) src P = Some (WPtr (mkPtr x cap))); unfold read_temp; now rewrite Addr,From,Cell|auto].
+  - left. split; [intros [->|[]]; congruence|]. apply Other; [exact Ne|exact Al|].
+    intro Eq. apply (Word k). now rewrite <- Eq.
+Qed.
+
+Lemma scalar_local ge sy l next d k :
+  let f := lf_fn (lc_frame l) in let lo := allocated_layout sy in
+  lstep ge lo l next -> lc_callers next = lc_callers l -> point_defs f (lf_at (lc_frame l)) = [d] ->
+  (forall t, In (d,t) (pm_temps (lo_place lo f)) -> t = k) -> k <> P -> local_path ge lo [] l next.
+Proof.
+  intros f lo Step CS Def Unique Kind. apply rt_step. split; [exact Step|]. split; [exact CS|].
+  intros n Class Written. unfold f in Def. rewrite Def in Written. destruct Written as [<-|[]].
+  exfalso. apply Kind. symmetry. apply Unique. unfold lo. now rewrite LocatedNeed.allocated_inventory.
+Qed.
+
+Definition private_step ge lo s l u next v := private_effect s l u next v /\
+  exists results, local_path ge lo results l next /\ slot_flow lo s l u (lf_store (lc_frame next)) v results.
+
 Definition private_impl md c s {rt code} (a : addresses rt code) ge lo lines l u successor :=
   within c s -> active md s l u ->
   let end_at := fun dst l' v => (successor dst l' /\ active md s l' v) /\
-    private_effect s l u l' v in
+    private_step ge lo s l u l' v in
   match lines with
   | [] => exists l', lreachable ge lo l l' /\ end_at None l' u
   | _ => forall pc, placed_at code pc lines -> fragment a c ge lo end_at lines pc l u

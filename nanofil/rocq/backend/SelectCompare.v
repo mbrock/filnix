@@ -117,11 +117,12 @@ Lemma scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x 
   changes st st' (pm_home pm d) -> st' (pm_home pm d) = integer_cell k x ->
   inst_step ge (frame_of lo (lc_frame l)) m i =
     Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
-  lreachable ge lo l (cursor f st' locals cs b rest j m fuel).
+  local_path ge lo [] l (cursor f st' locals cs b rest j m fuel).
 Proof.
   intros lo pm i l Skip Width Member Unique Other Cell Eval.
-  eapply rt_trans; [|exact (skip_locations ge lo f st' locals cs b locs rest j m fuel Skip)].
-    apply rt_step. eapply lstep_local with (s0:=st) (s1:=st) (s2:=st')
+  eapply rt_trans; [|exact (local_locations ge lo [] f st' locals cs b locs rest j m fuel Skip)].
+    eapply scalar_local with (d:=d) (k:=k); [|reflexivity|reflexivity|exact Unique|destruct Width as [[->| ->]|[->| ->]]; discriminate].
+    eapply lstep_local with (s0:=st) (s1:=st) (s2:=st')
       (c':=mkConfig (Semantics.mkFrame f (put d (WInt x) (view pm st)) locals None (Exec b (locs ++ rest) j))
         (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
     + apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
@@ -155,14 +156,16 @@ Lemma write_result md entry ge f pl rc st locals cs b locs rest j m fuel d k o a
     Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   exists next, lreachable ge lo l next /\ (after_let f locals cs b rest j m fuel None next /\
     active md entry next (set_reg S64 (home_register r) x v)) /\
-    private_effect entry l u next (set_reg S64 (home_register r) x v).
+    private_step ge lo entry l u next (set_reg S64 (home_register r) x v).
 Proof.
   intros sy lo pm i l Skip Plan Context Width Member Unique Home Saved Rep Bytes Map Preserve Range Eval.
   destruct (replace_cell st (pm_home pm d) (integer_cell k x)) as (st' & Other & Cell).
+  pose proof (result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip Width Member Unique Other Cell Eval) as Path.
   exists (cursor f st' locals cs b rest j m fuel). split.
-  - exact (result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip Width Member Unique Other Cell Eval).
+  - exact (local_run _ _ _ _ _ Path).
   - rewrite Home in Other,Cell. split.
-    2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
+    2: { split; [|exists []; split; [exact Path|apply fixed_slots; exact Bytes]].
+         split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
          split; [exact Map|]. split; [reflexivity|intros p _; exact (f_equal (fun b => b p) Bytes)]. }
     split; [split; [reflexivity|now exists st']|].
     assert (Update : forall s, active md s l u -> active md s (cursor f st' locals cs b rest j m fuel)
@@ -192,17 +195,19 @@ Lemma write_slot_result md c entry ge f pl rc st locals cs b locs rest j m fuel 
     Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   let final := set_bytes (write_at S64 (bytes v) (get_reg S64 RBP u - off) x) v in
   exists next, lreachable ge lo l next /\ (after_let f locals cs b rest j m fuel None next /\
-    active md entry next final) /\ private_effect entry l u next final.
+    active md entry next final) /\ private_step ge lo entry l u next final.
 Proof.
   intros sy lo pm i l Skip Plan Context Width Member Unique Home ([_ Slot] & Address & _) Rep Bytes Map Preserve Range Eval.
   destruct Rep as (p & ctx & P & C & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some ctx) in C. rewrite Context in C. injection C as <-.
   destruct (replace_cell st (pm_home pm d) (integer_cell k x)) as (st' & Other & Cell).
+  pose proof (scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip Width Member Unique Other Cell Eval) as Path.
   rewrite <- Address. exists (cursor f st' locals cs b rest j m fuel). split.
-  - exact (scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip Width Member Unique Other Cell Eval).
+  - exact (local_run _ _ _ _ _ Path).
   - rewrite Home in Other,Cell. split.
-    2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
+    2: { split; [|exists []; split; [exact Path|eapply spilled_slots; [exact Bytes|exact (slot_align _ _ _ _ Slot)|exact Cell]]].
+         split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
          split; [exact Map|]. split; [reflexivity|]. intros p Outside. cbn [set_bytes bytes mapped]. rewrite Bytes.
          exact (private_slot _ _ _ _ x Slot (body_frame _ _ _ _ _ Body) p Outside). }
     split; [split; [reflexivity|now exists st']|].

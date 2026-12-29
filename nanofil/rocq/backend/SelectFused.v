@@ -59,7 +59,7 @@ Proof.
   assert (Class : forall t, In (d,t) (pm_temps pm) -> t = k) by
     (intros t T; exact (LocatedCuts.unique_class _ _ _ _ Unique T Member)).
   exists last. split.
-  - exact (result_step md ge f st locals cs b locs rest j m fuel d k o args x last Empty Width Member Class Other Cell Eval).
+  - eapply local_run. exact (result_step md ge f st locals cs b locs rest j m fuel d k o args x last Empty Width Member Class Other Cell Eval).
   - split.
     + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros t T. rewrite (Class t T).
       destruct Width as [->| ->]; unfold read_temp; now rewrite Cell.

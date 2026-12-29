@@ -9,7 +9,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64StaticUsesLines Amd64Survives
   Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation
-  SelectLayout SelectEdges SelectFile Gimso SelectDriver Amd64EmitListing Amd64EmitSafety Fuse.
+  SelectLayout SelectEdges SelectFile Gimso SelectDriver SelectLiveness Amd64EmitListing Amd64EmitSafety Fuse.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -552,13 +552,7 @@ Lemma skip_locations ge lo f st locals cs b locs rest j m fuel : prepared_insts 
   lreachable ge lo (mkLConfig (mkLFrame f st locals None (Exec b (locs ++ rest) j)) cs m fuel)
     (mkLConfig (mkLFrame f st locals None (Exec b rest j)) cs m fuel).
 Proof.
-  induction locs as [|i locs IH]; intro Empty; [apply rt_refl|]. destruct i; try discriminate.
-  eapply rt_trans; [|exact (IH Empty)]. apply rt_step.
-  eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
-    (c':=config_of lo (mkLConfig (mkLFrame f st locals None (Exec b (locs ++ rest) j)) cs m fuel));
-    try apply loses_same; try reflexivity.
-  - apply step_next. reflexivity.
-  - split; [|intros; reflexivity]. intros n k Member [Bad|Bad]; [contradiction|exfalso; apply Bad; reflexivity].
+  intro Empty. eapply local_run with (results:=[]). now apply local_locations.
 Qed.
 
 (** A public prologue falls through the first label. The block may
