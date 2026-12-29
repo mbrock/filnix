@@ -287,6 +287,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \
+  SelectCasForm SelectCasLine SelectCasValue SelectCasFrame SelectCasTrace SelectCasResult SelectCasSegment SelectCas \
   SelectForwardUse SelectForwardAddress SelectForwardForm SelectForwardSite SelectForward \
   SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectIdentity SelectDivide SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectLanes SelectFloat SelectTruncate \
   SelectLanePair SelectBinaryFloat SelectSign SelectParity \
@@ -308,6 +309,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAuxSlot SelectPairWrite SelectShadowWrite SelectClearShadow SelectRootedReload \
   SelectClearForm SelectClearStep SelectClearTrace SelectClearAfter SelectClearPayload SelectClearSegment SelectClear \
   SelectAtomicRead SelectAtomicSetup SelectAtomicCall SelectAtomicFrame SelectAtomicRoots SelectAtomicDiagnostic \
+  SelectCasExample \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \
   LocatedReplay LocatedReuse LocatedForward OpenIR LinkedIR LinkedRows SelectLocalFrame OpenLocated OpenReplay OpenSoundness OpenExample \
   SelectImportPacket SelectWideImport SelectImport SelectThunkExit SelectImportFrame SelectImportLive SelectImportResult SelectImportRoots \

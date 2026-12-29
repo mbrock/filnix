@@ -1348,6 +1348,14 @@ SelectStoreRetained.v
 SelectStoreSegment.v
 SelectStoreLinks.v
 SelectStore.v
+SelectCasForm.v
+SelectCasLine.v
+SelectCasValue.v
+SelectCasFrame.v
+SelectCasTrace.v
+SelectCasResult.v
+SelectCasSegment.v
+SelectCas.v
 SelectForwardUse.v
 SelectForwardAddress.v
 SelectForwardForm.v
@@ -1461,6 +1469,7 @@ SelectAtomicCall.v
 SelectAtomicFrame.v
 SelectAtomicRoots.v
 SelectAtomicDiagnostic.v
+SelectCasExample.v
 SelectPointerLoad.v
 SelectFused.v
 SelectPair.v

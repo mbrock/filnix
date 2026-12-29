@@ -109,26 +109,26 @@ Definition cursor f st locals cs b rest j m fuel :=
 Definition after_let f locals cs b rest j m fuel (dst : option SelectFragment.target) l :=
   dst = None /\ exists st, l = cursor f st locals cs b rest j m fuel.
 
-Lemma scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' :
+Lemma scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' m' :
   let lo := layout_of md in let pm := lo_place lo f in
   let i := Let d k o args in let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
-  prepared_insts locs = [] ->
+  m_regions m' = m_regions m -> prepared_insts locs = [] ->
   scalar_class k -> In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   changes st st' (pm_home pm d) -> st' (pm_home pm d) = integer_cell k x ->
   inst_step ge (frame_of lo (lc_frame l)) m i =
-    Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
-  local_path ge lo [] l (cursor f st' locals cs b rest j m fuel).
+    Some (IContinue (put d (WInt x) (view pm st)) locals m') ->
+  local_path ge lo [] l (cursor f st' locals cs b rest j m' fuel).
 Proof.
-  intros lo pm i l Skip Width Member Unique Other Cell Eval.
-  eapply rt_trans; [|exact (local_locations ge lo [] f st' locals cs b locs rest j m fuel Skip)].
-    eapply scalar_local with (d:=d) (k:=k); [|reflexivity|reflexivity|reflexivity|exact Unique|destruct Width as [[->| ->]|[->| ->]]; discriminate].
+  intros lo pm i l Regions Skip Width Member Unique Other Cell Eval.
+  eapply rt_trans; [|exact (local_locations ge lo [] f st' locals cs b locs rest j m' fuel Skip)].
+    eapply scalar_local with (d:=d) (k:=k); [|reflexivity|exact Regions|reflexivity|exact Unique|destruct Width as [[->| ->]|[->| ->]]; discriminate].
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=st')
       (c':=mkConfig (Semantics.mkFrame f (put d (WInt x) (view pm st)) locals None (Exec b (locs ++ rest) j))
-        (callers_of lo cs) m fuel); try apply loses_same; try reflexivity.
+        (callers_of lo cs) m' fuel); try apply loses_same; try reflexivity.
     + apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
         lc_frame lc_mem lf_at lf_doomed]. unfold l, cursor in Eval. cbn [lc_frame] in Eval.
       match goal with |- context [inst_step ge ?fr ?mem ?op] =>
-        change (inst_step ge fr mem op = Some (IContinue (put d (WInt x) (view pm st)) locals m)) in Eval end.
+        change (inst_step ge fr mem op = Some (IContinue (put d (WInt x) (view pm st)) locals m')) in Eval end.
       rewrite Eval. destruct Width as [[->| ->]|[->| ->]]; reflexivity.
     + change (writes pm [d] (view pm st) (put d (WInt x) (view pm st)) st st'). split.
       * intros n t InT Write. rewrite lookup_put_name in *.
@@ -141,7 +141,7 @@ Proof.
 Qed.
 
 Definition result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip (K : k = W \/ k = L) :=
-  scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip (or_introl K).
+  scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' m eq_refl Skip (or_introl K).
 
 Lemma write_result md entry ge f pl rc st locals cs b locs rest j m fuel d k o args u v r x :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
@@ -203,7 +203,7 @@ Proof.
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some ctx) in C. rewrite Context in C. injection C as <-.
   destruct (replace_cell st (pm_home pm d) (integer_cell k x)) as (st' & Other & Cell).
-  pose proof (scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip Width Member Unique Other Cell Eval) as Path.
+  pose proof (scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' m eq_refl Skip Width Member Unique Other Cell Eval) as Path.
   rewrite <- Address. exists (cursor f st' locals cs b rest j m fuel). split.
   - exact (local_run _ _ _ _ _ Path).
   - rewrite Home in Other,Cell. split.
