@@ -104,7 +104,7 @@ Lemma loop_ready : ready arena_world program c.
 Proof.
   assert (Above : above_arena s) by (vm_compute; easy).
   assert (Hist : arena_history s ArenaEntry.m).
-  { constructor; [|intros; split; reflexivity|discriminate].
+  { constructor; [|intro x; split; [vm_compute; easy|split; [reflexivity|now left]]|discriminate].
     intros x Range. unfold s. cbn [set_bytes bytes mapped].
     repeat match goal with |- context [if x =? ?y then _ else _] => destruct (Z.eqb_spec x y); [lia|] end.
     exact (arena_storage _ _ (initial_history _ _ _ arena_ready) x Range). }
@@ -139,6 +139,8 @@ Proof.
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].
+  - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
+    split; [exact (arena_store _ _ _ _ _ _ _ _ Old Found Lo Hi Map Write)|reflexivity].
   - intros rt listing a pc l name v mem _ (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.
@@ -226,8 +228,9 @@ Proof.
   assert (Reach : amd64_reaches link c 23 v).
   { eapply run_reaches with (tick:=O); [apply at_entry; reflexivity|exact Run]. }
   assert (Hist : arena_history v ArenaEntry.m).
-  { constructor; [|intros; split; reflexivity|discriminate].
-    intros x Range. split; [|now rewrite Map]. apply forallb_forall with (x:=Z.to_nat x) in Bytes;
+  { constructor; [|intro x; split; [exact (initial_bytes _ _ _ arena_ready x)|split; [reflexivity|left; reflexivity]]|discriminate].
+    intros x Range. split; [|now rewrite Map]. change (bytes v x = arena_byte x + 0). rewrite Z.add_0_r.
+    apply forallb_forall with (x:=Z.to_nat x) in Bytes;
       [|apply in_seq; lia]. rewrite Z2Nat.id in Bytes by lia. now apply Z.eqb_eq. }
   assert (Site : site s poll_helper v).
   { unfold site. rewrite Stack. split; [change (176 <= 288 <= 328); lia|]. split; [reflexivity|].

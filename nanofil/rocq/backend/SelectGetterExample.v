@@ -1,6 +1,6 @@
-(** A function returns the address of a published global. We follow
-    its compiled call into the [[getter]] and back to the caller,
-    checking that both result registers name the object. *)
+(** A function writes one byte to a published global and returns its
+    address. We follow its compiled call into the [[getter]] and back
+    to the caller, then compare the machine store with the IR store. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -15,7 +15,8 @@ Local Open Scope Z_scope.
 
 Module Fetch.
 Import IRNotation.
-Definition f := ir_fn{ "export" "f"() -> (RClass P) { @"start": %"p":P = Copy $"g" => ret %"p" } }.
+Definition f := ir_fn{ "export" "f"() -> (RClass P) { @"start":
+  %"p":P = Copy $"g"; %"q":A = (Check 0 1 Write 1) %"p"; store Wb [%"q" + 0] <- #1 => ret %"p" } }.
 End Fetch.
 Import Fetch.
 Definition md := [IFunc f; IData key LLocal 16 [Zero 16]].
@@ -37,8 +38,8 @@ Proof. exists output. vm_compute. easy. Qed.
 
 (** Each return has a different destination. The getter returns to
     line 23, while the function returns outside the file. *)
-Definition inside pc := (5 <= pc <= 33 \/ 135 <= pc <= 141)%nat.
-Lemma in_getter pc : ((135 <=? pc) && (pc <=? 141))%nat = true -> inside pc.
+Definition inside pc := (5 <= pc <= 47 \/ 163 <= pc <= 169)%nat.
+Lemma in_getter pc : ((163 <=? pc) && (pc <=? 169))%nat = true -> inside pc.
 Proof. rewrite andb_true_iff, !Nat.leb_le. now right. Qed.
 Section Path.
 Context {rt} (a : addresses rt code).
@@ -46,8 +47,8 @@ Fixpoint path (fuel pc : nat) (v : machine) : Prop :=
   match fuel with
   | O => False
   | S n => inside pc /\
-    if Nat.eqb pc 33 then word_at v (stack v) = 0 else
-    if Nat.eqb pc 141 then word_at v (stack v) = address_of a 23 /\
+    if Nat.eqb pc 47 then word_at v (stack v) = 0 else
+    if Nat.eqb pc 169 then word_at v (stack v) = address_of a 23 /\
       path n 23 (set_reg S64 RSP (stack v + 8) v) else
     match nth_error code pc with
     | Some (Label _) => path n (S pc) v
@@ -57,7 +58,7 @@ Fixpoint path (fuel pc : nat) (v : machine) : Prop :=
     | None => False end
   end.
 
-Lemma instruction n pc v op suf args : inside pc -> Nat.eqb pc 33 = false -> Nat.eqb pc 141 = false ->
+Lemma instruction n pc v op suf args : inside pc -> Nat.eqb pc 47 = false -> Nat.eqb pc 169 = false ->
   nth_error code pc = Some (Ins op suf args) ->
   (forall h, match file_step a h pc (Ins op suf args) v with
     | Some (Go j,t) => path n j t | _ => True end) -> path (S n) pc v.
@@ -67,7 +68,7 @@ Lemma skip_label n v : path n 20 v -> path (S n) 19 v.
 Proof. intro Rest. split; [unfold inside; lia|exact Rest]. Qed.
 
 Lemma resume_path n v : word_at v (stack v) = address_of a 23 ->
-  path n 23 (set_reg S64 RSP (stack v + 8) v) -> path (S n) 141 v.
+  path n 23 (set_reg S64 RSP (stack v + 8) v) -> path (S n) 169 v.
 Proof. intros R N. split; [apply in_getter; reflexivity|]. split; assumption. Qed.
 
 Local Ltac advance :=
@@ -81,7 +82,7 @@ Local Ltac origin_step Origin :=
   unfold symbolic_address; rewrite Origin.
 
 Lemma onward fuel pc v j (next : havoc -> machine) : inside pc ->
-  (pc =? 33)%nat = false -> (pc =? 141)%nat = false ->
+  (pc =? 47)%nat = false -> (pc =? 169)%nat = false ->
   (forall h, match nth_error code pc with
     | Some (Ins op suf args) => file_step a h pc (Ins op suf args) v = Some (Go j,next h)
     | _ => False end) -> (forall h, path fuel j (next h)) -> path (S fuel) pc v.
@@ -94,39 +95,39 @@ Qed.
 Lemma cache_path v : honest model rt ->
   accessible S64 16 v = true -> accessible S64 24 v = true ->
   word_at v 16 = 64 -> word_at v 24 = 64 -> word_at v (stack v) = address_of a 23 ->
-  (forall first second, path 11 23 (set_reg S64 RSP (stack v + 8)
-    (cache_test 64 (cache_test 64 (Amd64GetterCache.cache_pair 64 v) first) second))) -> path 18 135 v.
+  (forall first second, path 25 23 (set_reg S64 RSP (stack v + 8)
+    (cache_test 64 (cache_test 64 (Amd64GetterCache.cache_pair 64 v) first) second))) -> path 32 163 v.
 Proof.
   intros H Map Map' Left Right Return Resume. unfold word_at in Left,Right.
   destruct (linked_data _ _ H key (Cache 16 64) false eq_refl) as (First & Second & _).
   change (linked_word rt ".LpizlonatedGP_g" 0 = Some 16) in First.
   change (linked_word rt ".LpizlonatedGP_g" 8 = Some 24) in Second.
   set (pair := Amd64GetterCache.cache_pair 64 v).
-  eapply onward with (j:=136%nat) (next:=fun _ => set_reg S64 RAX 64 v); [apply in_getter; reflexivity|reflexivity|reflexivity| |].
-  { intro h. change (Amd64File.extra_step a h 135 (LoadLinked ".LpizlonatedGP_g" 0 RAX) v =
-      Some (Go 136,set_reg S64 RAX 64 v)). unfold Amd64File.extra_step. now rewrite First,Map,Left. }
-  intros _. eapply onward with (j:=137%nat) (next:=fun _ => pair); [apply in_getter; reflexivity|reflexivity|reflexivity| |].
-  { intro h. change (Amd64File.extra_step a h 136 (LoadLinked ".LpizlonatedGP_g" 8 RDX) (set_reg S64 RAX 64 v) =
-      Some (Go 137,pair)). unfold Amd64File.extra_step. rewrite Second.
+  eapply onward with (j:=164%nat) (next:=fun _ => set_reg S64 RAX 64 v); [apply in_getter; reflexivity|reflexivity|reflexivity| |].
+  { intro h. change (Amd64File.extra_step a h 163 (LoadLinked ".LpizlonatedGP_g" 0 RAX) v =
+      Some (Go 164,set_reg S64 RAX 64 v)). unfold Amd64File.extra_step. now rewrite First,Map,Left. }
+  intros _. eapply onward with (j:=165%nat) (next:=fun _ => pair); [apply in_getter; reflexivity|reflexivity|reflexivity| |].
+  { intro h. change (Amd64File.extra_step a h 164 (LoadLinked ".LpizlonatedGP_g" 8 RDX) (set_reg S64 RAX 64 v) =
+      Some (Go 165,pair)). unfold Amd64File.extra_step. rewrite Second.
     change (accessible S64 24 (set_reg S64 RAX 64 v)) with (accessible S64 24 v).
     change (bytes (set_reg S64 RAX 64 v)) with (bytes v). now rewrite Map',Right. }
-  intros _. eapply onward with (j:=138%nat) (next:=cache_test 64 pair); [apply in_getter; reflexivity|reflexivity|reflexivity|intro; reflexivity|].
+  intros _. eapply onward with (j:=166%nat) (next:=cache_test 64 pair); [apply in_getter; reflexivity|reflexivity|reflexivity|intro; reflexivity|].
   intro first. set (t := cache_test 64 pair first).
-  eapply onward with (j:=139%nat) (next:=fun _ => t); [apply in_getter; reflexivity|reflexivity|reflexivity|intro; reflexivity|].
-  intros _. eapply onward with (j:=140%nat) (next:=cache_test 64 t); [apply in_getter; reflexivity|reflexivity|reflexivity|intro; reflexivity|].
-  intro second. eapply onward with (j:=141%nat) (next:=fun _ => cache_test 64 t second);
+  eapply onward with (j:=167%nat) (next:=fun _ => t); [apply in_getter; reflexivity|reflexivity|reflexivity|intro; reflexivity|].
+  intros _. eapply onward with (j:=168%nat) (next:=cache_test 64 t); [apply in_getter; reflexivity|reflexivity|reflexivity|intro; reflexivity|].
+  intro second. eapply onward with (j:=169%nat) (next:=fun _ => cache_test 64 t second);
     [apply in_getter; reflexivity|reflexivity|reflexivity|intro; reflexivity|].
   intros _. apply resume_path; [exact Return|exact (Resume first second)].
 Qed.
 
-Lemma start_path : honest model rt -> path 36 5 state.
+Lemma start_path : honest model rt -> path 50 5 state.
 Proof.
-  intro H. pose proof (linked _ _ a ".Lf..origin_c" 101 eq_refl) as Origin.
+  intro H. pose proof (linked _ _ a ".Lf..origin_c" 121 eq_refl) as Origin.
   do 11 advance. origin_step Origin. do 3 advance. apply skip_label.
   do 2 advance. origin_step Origin. advance.
   apply cache_path; [exact H|reflexivity|reflexivity|reflexivity|reflexivity| |].
   - exact (saved_address a u15 23 ltac:(vm_compute; lia)).
-  - intros first second. do 10 advance. split; [unfold inside; lia|reflexivity].
+  - intros first second. vm_compute. repeat constructor.
 Qed.
 
 Lemma hit_only pc v : honest model rt -> returns_outside a c -> amd64_reaches a c pc v -> inside pc.
@@ -134,17 +135,17 @@ Proof.
   intros H Outside (hs & tick & Reach).
   assert (Path : exists fuel, path fuel pc v).
   { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
-    - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc. exists 36%nat. now apply start_path.
+    - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc. exists 50%nat. now apply start_path.
     - destruct fuel; [contradiction|]. cbn [path] in IH.
-      destruct (Nat.eqb_spec pc 33), (Nat.eqb_spec pc 141); try (subst pc; discriminate).
+      destruct (Nat.eqb_spec pc 47), (Nat.eqb_spec pc 169); try (subst pc; discriminate).
       rewrite Here in IH. exists fuel. exact (proj2 IH).
     - destruct fuel; [contradiction|]. cbn [path] in IH. destruct IH as [_ Step].
-      destruct (Nat.eqb_spec pc 33).
+      destruct (Nat.eqb_spec pc 47).
       + subst pc. injection Here as E F G. subst op suf args. change (line_at a 0 = None) in Outside.
         cbn [file_step local_call helper_form extra_decode is_ret procedure_step] in Go.
         destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
         unfold word_at, stack in Step. rewrite Step, Outside in Go. discriminate.
-      + destruct (Nat.eqb_spec pc 141).
+      + destruct (Nat.eqb_spec pc 169).
         * subst pc. injection Here as E F G. subst op suf args. destruct Step as [Word Rest].
           assert (Return : line_at a (address_of a 23) = Some 23%nat) by (apply resolve; split; [vm_compute; lia|reflexivity]).
           cbn [file_step local_call helper_form extra_decode is_ret procedure_step] in Go.
@@ -214,15 +215,29 @@ Proof.
           - split; [intros o info (key' & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
             intros x Meta. split; [reflexivity|]. specialize (High x Meta).
             change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia. }
-        intros x Meta b r _ Found. destruct (only_object _ _ Found) as [-> ->]. specialize (High x Meta).
-        split; [right; change (80 <= x); lia|intros [Bad _]; apply Bad; reflexivity].
-  - reflexivity.
+        intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
+        split; [change (x < 48 \/ 80 <= x)|intros [Bad _]; apply Bad; reflexivity].
+        destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b r a lw Change D F P NZ].
+        -- change (176-16 <= x < 328+8 \/ 128 <= x < 128+24) in R. lia.
+        -- specialize (High x Meta). lia.
+        -- destruct Frame as (p & o & _ & HighP & Range). change (328+8 <= p) in HighP.
+           destruct Range as [Range|(i & [Lo _] & Range)]; lia.
+        -- destruct (published_entry _ _ _ Entry) as (_ & -> & _). cbn [address] in Range. lia.
+        -- contradiction.
+        -- destruct (only_object _ _ F) as [-> ->]. contradiction NZ. reflexivity.
+  - split; [reflexivity|]. split; [reflexivity|]. intros x Range.
+    exact (proj1 (payload_on _ _ _ _ _ (heap_on_all _ _ _ _ initial_heap) 64 obj I eq_refl x Range)).
   - intro x. change (0 <= 0 < 256). lia.
   - reflexivity.
   - split; [|exact (proj2 (proj1 published_hit))].
     intros n lk align items link flags [Bad|[Eq|[]]] Flags; [discriminate|].
     inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
-  - intros v t m Hist _. split; [exact Hist|reflexivity].
+  - intros v t m (Regions & Aux & Data) Change. split; [|reflexivity].
+    split; [exact Regions|]. split; [exact Aux|]. intros x Range. rewrite <- Data by assumption.
+    eapply proj1. apply Change. change (~ (176-16 <= x < 328 \/ 128+16 <= x < 128+24)). lia.
+  - intros v t m K ro arrays b r a z value (Regions & Aux & Data) _ _ _ _ _ _ _ Write.
+    split; [|reflexivity]. split; [exact Regions|]. split; [exact Aux|]. intros x Range.
+    rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes. now rewrite Data by assumption.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated md) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.
@@ -230,7 +245,7 @@ Proof.
     assert (Sites : forallb (fun i => match nth_error code i with
       | Some line => match file_decode code line with Some (Extra (Indirect _)) => false | _ => true end &&
         match local_call code line, helper_form line with None, Ins "call" None [OPlt (LSym _)] => false | _, _ => true end
-      | None => false end) (seq 5 29 ++ seq 135 7)%list = true) by (vm_compute; reflexivity).
+      | None => false end) (seq 5 43 ++ seq 163 7)%list = true) by (vm_compute; reflexivity).
     apply forallb_forall with (x:=pc) in Sites; [|rewrite in_app_iff, !in_seq; lia].
     change (nth_error code pc = Some l) in Here. rewrite Here in Sites. apply andb_true_iff in Sites as [D F].
     destruct Actual as [[Local Form]|[arg [Decode _]]].
@@ -243,14 +258,14 @@ Qed.
     The linker must assign the cache and the header the addresses
     that the caller used when it initialized memory. Every other line
     gets a distinct address above the stack. *)
-Definition addr pc := if Nat.eqb pc 130 then 16 else if Nat.eqb pc 123 then 48 else sample_address pc.
-Definition index_of x := if x =? 16 then 130%nat else if x =? 48 then 123%nat else Z.to_nat ((x-4096)/256).
+Definition addr pc := if Nat.eqb pc 158 then 16 else if Nat.eqb pc 151 then 48 else sample_address pc.
+Definition index_of x := if x =? 16 then 158%nat else if x =? 48 then 151%nat else Z.to_nat ((x-4096)/256).
 Definition rt := mkLinkage (fun name => option_map addr (label_pc code name))
   (call_helper runtime) (helper_stop runtime).
 
 Lemma inverse pc : index_of (addr pc) = pc.
 Proof.
-  unfold addr. destruct (Nat.eqb_spec pc 130), (Nat.eqb_spec pc 123); try subst pc; try reflexivity.
+  unfold addr. destruct (Nat.eqb_spec pc 158), (Nat.eqb_spec pc 151); try subst pc; try reflexivity.
   unfold index_of. rewrite sample_inverse. destruct (Z.eqb_spec (sample_address pc) 16),
     (Z.eqb_spec (sample_address pc) 48); unfold sample_address in *; lia.
 Qed.
@@ -259,8 +274,8 @@ Definition link : addresses rt code.
 Proof.
   refine (Build_addresses rt code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
-  - intros pc Bound. change (pc < 158)%nat in Bound. change (0 <= addr pc < 18446744073709551616).
-    unfold addr,sample_address. destruct (Nat.eqb pc 130), (Nat.eqb pc 123); lia.
+  - intros pc Bound. change (pc < 186)%nat in Bound. change (0 <= addr pc < 18446744073709551616).
+    unfold addr,sample_address. destruct (Nat.eqb pc 158), (Nat.eqb pc 151); lia.
   - intros x pc. split.
     + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff, Nat.ltb_lt, Z.eqb_eq in Test.
       intro Eq. injection Eq as E. now subst pc.
@@ -307,22 +322,45 @@ Proof.
 Qed.
 
 Theorem reached_hit : ready model md c /\ honest model rt /\ returns_outside link c /\
-  exists u v, amd64_reaches link c 135 u /\ published u (Cache 16 64) /\
-    run 7 135 u = Some (23%nat,v) /\ amd64_reaches link c 23 v /\
+  exists u v, amd64_reaches link c 163 u /\ published u (Cache 16 64) /\
+    run 7 163 u = Some (23%nat,v) /\ amd64_reaches link c 23 v /\
     reg64_at v RAX = 64 /\ reg64_at v RDX = 64.
 Proof.
   split; [exact hit_ready|]. split; [exact linked_runtime|]. split; [reflexivity|].
   assert (Trace : match run 18 5 state with
-    | Some (pc,u) => pc = 135%nat /\ published u (Cache 16 64) /\
-      match run 7 135 u with
+    | Some (pc,u) => pc = 163%nat /\ published u (Cache 16 64) /\
+      match run 7 163 u with
       | Some (j,v) => j = 23%nat /\ reg64_at v RAX = 64 /\ reg64_at v RDX = 64
       | None => False end
     | None => False end) by (vm_compute; easy).
   destruct (run 18 5 state) as [[pc u]|] eqn:Start; [|contradiction].
   destruct Trace as (E & Hit & Next). subst pc.
-  destruct (run 7 135 u) as [[j v]|] eqn:Done; [|contradiction]. destruct Next as [E Pair]. subst j.
+  destruct (run 7 163 u) as [[j v]|] eqn:Done; [|contradiction]. destruct Next as [E Pair]. subst j.
   assert (Entry : arrives link quiet (call_label c) state O 5 state) by (apply at_entry; reflexivity).
   destruct (run_reaches _ _ _ _ _ _ Entry Start) as [tick Arrive].
   exists u,v. split; [now exists quiet,tick|]. split; [exact Hit|]. split; [exact Done|].
   split; [exists quiet; exact (run_reaches _ _ _ _ _ _ Arrive Done)|exact Pair].
+Qed.
+
+(** The byte store at line 39 changes the value from zero to one.
+    The history follows all sixteen bytes, so the new state cannot
+    represent the old memory. *)
+Theorem reached_store : ready model md c /\ honest model rt /\ returns_outside link c /\
+  let m := store_bytes memory 64 1 1 in
+  exists v, amd64_reaches link c 40 v /\ bytes state 64 = 0 /\ bytes v 64 = 1 /\
+    represents_memory model v m /\ ~ represents_memory model v memory.
+Proof.
+  split; [exact hit_ready|]. split; [exact linked_runtime|]. split; [reflexivity|]. intro m.
+  assert (Trace : match run 42 5 state with
+    | Some (pc,v) => pc = 40%nat /\ bytes v 64 = 1 /\
+      forallb (fun i => bytes v (Z.of_nat i) =? m_bytes m (Z.of_nat i)) (seq 64 16) = true
+    | None => False end) by (vm_compute; easy).
+  destruct (run 42 5 state) as [[pc v]|] eqn:Run; [|contradiction]. destruct Trace as (E & Byte & Data). subst pc.
+  exists v. split.
+  - exists quiet. eapply run_reaches with (tick:=O); [apply at_entry; reflexivity|exact Run].
+  - split; [reflexivity|]. split; [exact Byte|]. split.
+    + split; [reflexivity|]. split; [reflexivity|]. intros x Range.
+      apply forallb_forall with (x:=Z.to_nat x) in Data; [|apply in_seq; lia].
+      rewrite Z2Nat.id in Data by lia. now apply Z.eqb_eq.
+    + intros (_ & _ & Old). specialize (Old 64 ltac:(lia)). rewrite Byte in Old. discriminate.
 Qed.

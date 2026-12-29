@@ -30,7 +30,7 @@ Record retained_on w md c l v K ro arrays : Prop := {
   caches_at : caches_apart (call_machine c) (lock_state w (bytes v) (tls (call_machine c)));
   objects_at : private_heap (call_machine c) K (lc_mem l) ro arrays v;
   data_at : cache_state w K (lc_mem l) ro v;
-  metadata_at : metadata_apart w K (lc_mem l) arrays;
+  protected_at : protected_apart w (call_machine c) K (lc_mem l) arrays v;
   needed_at : demands K md l
 }.
 
@@ -183,6 +183,10 @@ Proof.
   - apply (cache_unchanged _ _ _ _ v t Data). intros n g flag Entry x Range.
     apply Change. intro Inside. apply (proj2 (proj2 (initial_data _ _ _ Ready) n g flag Entry x Range)).
     unfold reserved. lia.
+  - eapply protected_transport; [exact Meta|reflexivity|exact Eq|]. intros b obj Keep Found x Inside.
+    eapply proj1. apply Change. intro Private.
+    assert (R : reserved (call_machine c) x) by (unfold reserved; lia).
+    exact (proj2 (Meta _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
 Qed.
 
 (** This rule covers every internal instruction, including those that

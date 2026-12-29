@@ -89,10 +89,10 @@ Proof.
   destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Locks & _ & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Apart Private Data Meta Need].
-  destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & _ & Stable).
+  destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & Protect & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split; [exact (Origin Frame)|].
-  constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)].
+  constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|exact (Protect c Loan Meta)].
 Qed.
 
 (** A batch may invoke other getters. They leave the same initializer

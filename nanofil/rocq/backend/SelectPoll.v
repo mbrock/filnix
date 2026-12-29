@@ -200,10 +200,10 @@ Proof.
   destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Apart Private Data Meta Need].
-  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & _ & Stable).
+  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & Protect & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split.
-  { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)]. }
+  { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|exact (Protect c Loan Meta)]. }
   split; [intros x L; rewrite Maps by assumption; now apply Map|].
   intros x Range Bound Hole Outside. apply Keep; [apply lent_stack; lia|assumption|].
   change (stack v + 0 <= x /\ (x < top v + 8 \/ top v + 8 + 8 <= x) /\ True). intuition lia.

@@ -82,7 +82,10 @@ Definition pair := Cache 16 data_base.
 Definition relocate := "filc_execute_constant_relocations".
 Definition model := {| valid_call := fun name v => name = begin_name \/ (name = relocate /\ reg64_at v RCX = 0);
   borrows := fun _ _ _ => True;
-  represents_memory := fun _ m => m = initialized; lock_state := fun _ _ => released;
+  represents_memory := fun v m => m_regions m = m_regions initialized /\ m_aux m = m_aux initialized /\
+    arrays_of v data_base = 96 /\ (m = initialized \/ (word_at v 96 = data_base /\
+      forall x, data_base <= x < data_base+8 -> bytes v x = m_bytes m x));
+  lock_state := fun _ _ => released;
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
   origin_table := sample_origins "address" 154 |}.
@@ -166,15 +169,15 @@ Proof.
   - split; [right; split; reflexivity|split; reflexivity].
 Qed.
 
-Theorem history_words v m : represents_memory model v m ->
+Theorem history_words v m : represents_memory model v m -> word_at v 96 = 0 ->
   word_at relocated_node data_base = read_at S64 (m_bytes m) data_base /\
   aux_at m data_base = Obj (word_at relocated_node 96).
-Proof. intro Hist. change (m = initialized) in Hist. subst m. split; reflexivity. Qed.
+Proof. intros (_ & _ & _ & [->|[Done _]]) Zero; [split; reflexivity|rewrite Zero in Done; discriminate]. Qed.
 
-Example zero_rejected u : read_at S64 (m_bytes (call_memory u)) data_base = 0 ->
+Example zero_rejected u : word_at (call_machine u) 96 = 0 -> read_at S64 (m_bytes (call_memory u)) data_base = 0 ->
   ~ SelectRuntime.ready model Getter.program u.
 Proof.
-  intros Zero R. destruct (history_words _ _ (initial_history _ _ _ R)) as [Primary _].
+  intros Cold Zero R. destruct (history_words _ _ (initial_history _ _ _ R) Cold) as [Primary _].
   rewrite Zero in Primary. discriminate.
 Qed.
 
@@ -295,7 +298,7 @@ Proof.
         intros x (o & info & (key & Entry) & Range). split; [reflexivity|].
         change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)).
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
-  - reflexivity.
+  - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now left].
   - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
       [mkRegion 65536 65544 GlobalData Live] (fun _ => CNone)) data_base 8 data_base)).
     apply LocatedMemory.store_bound. intro x. change (0 <= 0 < 256). lia.
@@ -306,7 +309,38 @@ Proof.
     + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
       change (16 <= x < 16 + 16 -> ~ (176 - 16 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
         ~ (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
-  - intros v t m Hist _. split; [exact Hist|reflexivity].
+  - intros v t m (Regions & Aux & Array & Hist) Change. split; [|reflexivity].
+    assert (Same : forall x, x < 128 \/ 328 <= x -> bytes t x = bytes v x).
+    { intros x R. eapply proj1. apply Change. change (~ (176-16 <= x < 328 \/ 128+16 <= x < 128+24)). lia. }
+    split; [exact Regions|]. split; [exact Aux|]. split.
+    + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
+      intros i Bound. apply Same. unfold data_base. lia.
+    + destruct Hist as [Init|[Lower Data]]; [now left|]. right. split.
+      * rewrite <- Lower. apply read_at_agree. intros i R. change (0 <= i < 8) in R. apply Same. lia.
+      * intros x Range. rewrite Same by (unfold data_base in Range; lia). now apply Data.
+  - intros v t m K ro arrays b r a z value (Regions & Aux & Array & Hist) Heap Keep F _ Lo Hi Map Write.
+    rewrite Regions in F. change (object_region b [mkRegion 65536 65544 GlobalData Live] = Some r) in F.
+    cbn [object_region r_base] in F. destruct (Z.eqb_spec 65536 b) as [<-|]; [|discriminate].
+    injection F as E. subst r. set (node_region := mkRegion 65536 65544 GlobalData Live).
+    assert (Found : object_region data_base (m_regions m) = Some node_region) by (rewrite Regions; reflexivity).
+    split; [|reflexivity]. split; [exact Regions|]. split; [exact Aux|]. split.
+    + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
+      intros i Bound. change (0 <= i < 8) in Bound. rewrite Write. apply write_bytes_outside. unfold data_base. lia.
+    + right. split.
+      * assert (Lower : word_at v 96 = data_base).
+        { destruct Hist as [Init|[Done _]]; [subst m|exact Done].
+          pose proof (shadows_on _ _ _ _ _ Heap data_base node_region Keep Found data_base ltac:(vm_compute; easy)) as Shadow.
+          rewrite <- (proj2 (array_on _ _ _ _ _ Heap data_base node_region Keep Found)) in Shadow.
+          unfold arrays_of in Array. rewrite Array in Shadow.
+          destruct Shadow as (_ & _ & _ & _ & Lower).
+          change (lower_on K initialized ro v (word_at v 96) (Obj data_base)) in Lower.
+          destruct Lower as [[Root _]|(d & obj & There & Dead & _ & Cap & _)].
+          - inversion Root; subst. unfold object_cap in *. destruct (ro (word_at v 96)); congruence.
+          - unfold object_cap in Cap. destruct (ro d); [discriminate|]. injection Cap as E. subst d.
+            rewrite Found in There. injection There as E. subst obj. discriminate. }
+        rewrite <- Lower. apply read_at_agree. intros i R. change (0 <= i < 8) in R. rewrite Write. apply write_bytes_outside. lia.
+      * intros x Range. rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes.
+        now rewrite (proj1 (payload_on _ _ _ _ _ Heap data_base node_region Keep Found x Range)).
   - intros rt listing a pc l name v m H (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated Getter.program) = Some Getter.outputs) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

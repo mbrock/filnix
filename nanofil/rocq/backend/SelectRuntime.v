@@ -54,6 +54,7 @@ Inductive frame_chain v head origin : Z -> Z -> Prop :=
 | parent p o : frame_chain v head origin p o -> word_at v p <> 0 ->
     frame_chain v head origin (word_at v p) (word_at v (word_at v p + 8)).
 Definition linked_frame v := frame_chain v (top v).
+Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
 
 From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File Amd64Procedure.
 Record cache := Cache { address : Z; payload_base : Z }.
@@ -83,9 +84,108 @@ Record world := World {
 Definition listed w o info := exists key, In (key,o,info) (origin_table w).
 Definition metadata w x := exists o info, listed w o info /\
   (o <= x < o+8 \/ info+16 <= x < info+20 \/ info+36 <= x < info+44).
-Definition metadata_apart w (K : Z -> Prop) m arrays := forall x, metadata w x ->
+
+(** The function origin counts the lower words and two suffixes.
+    Stack auxiliary entries point to counted arrays, not heap objects.
+    We use only ordinary entries before both suffixes as witnesses. *)
+Definition ordinary v info i :=
+  let count off := read_at S32 (bytes v) (info + off) in
+  0 <= i < count 16 - count 36 - count 40.
+
+(** The outer caller owns its links and root slots above the return
+    address. We identify them at entry so that a store cannot change
+    the chain and thereby change which words we protect. *)
+Definition outer_word s x := exists p o, linked_frame s (saved_origin s) p o /\ stack s + 8 <= p /\
+  (p <= x < p+16 \/ exists i, ordinary s (word_at s o) i /\ p+16+8*i <= x < p+24+8*i).
+
+(** A shadow can still point at the header of a freed object after
+    the collector drops the object from its root set. The collector
+    can also substitute the header of the free singleton. We protect
+    either header even after the caller changes its private bytes. *)
+Inductive protected_word w s (K : Z -> Prop) m (arrays : Z -> Z) v (x : Z) : Prop :=
+| protect_reserved : reserved s x -> protected_word w s K m arrays v x
+| protect_metadata : metadata w x -> protected_word w s K m arrays v x
+| protect_frame : outer_word s x -> protected_word w s K m arrays v x
+| protect_data n g flag : data_cache w n = Some (g,flag) -> address g <= x < address g+16 ->
+    protected_word w s K m arrays v x
+| protect_pending g : In g (pending (lock_state w (bytes v) (tls s))) -> address g <= x < address g+16 ->
+    protected_word w s K m arrays v x
+| protect_shadow u b obj a lw : private_change s v u -> K b -> object_region b (m_regions m) = Some obj ->
+    pointer_position b obj a -> arrays b <> 0 -> lw = read_at S64 (bytes u) (arrays b + (a-b)) ->
+    ~ (K lw /\ exists r, object_region lw (m_regions m) = Some r) -> lw-16 <= x < lw ->
+    protected_word w s K m arrays v x.
+
+(** The world and the caller fix the reserved range, including the saved
+    return address and thread words, the origin metadata and the named
+    caches. The current state supplies the pending caches and the headers
+    outside the retained set that its [[aux]] arrays still name. Neither
+    kind of storage may overlap a retained header, payload or array. *)
+Definition protected_apart w s (K : Z -> Prop) m arrays v := forall x, protected_word w s K m arrays v x ->
   forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     (x < b-16 \/ Z.max b (r_end obj) <= x) /\ ~ SelectHeap.in_array arrays b obj x.
+
+(** We need not decide membership in the retained set. If a header
+    overlaps a payload or array, the ordinary heap separation rules
+    already exclude its object from that set. *)
+Lemma shadow_apart w s K m ro arrays v u b obj a lw x d other :
+  protected_apart w s K m arrays v -> heap_on K m ro arrays v ->
+  private_change s v u -> K b -> object_region b (m_regions m) = Some obj ->
+  pointer_position b obj a -> arrays b <> 0 -> lw = read_at S64 (bytes u) (arrays b + (a-b)) ->
+  lw-16 <= x < lw -> K d -> object_region d (m_regions m) = Some other ->
+  (x < d \/ r_end other <= x) /\ ~ SelectHeap.in_array arrays d other x.
+Proof.
+  intros Apart Heap Change Keep Found Pos NZ Read Range D F.
+  assert (External : ~ (K lw /\ exists r, object_region lw (m_regions m) = Some r) ->
+    (x < d-16 \/ Z.max d (r_end other) <= x) /\ ~ SelectHeap.in_array arrays d other x).
+  { intro Out. exact (Apart x (protect_shadow _ _ _ _ _ _ _ u b obj a lw Change Keep Found Pos NZ Read Out Range) d other D F). }
+  split.
+  - destruct (Z_lt_ge_dec x d), (Z_lt_ge_dec x (r_end other)); try lia.
+    exfalso. enough (N : ~ (K lw /\ exists r, object_region lw (m_regions m) = Some r)) by (specialize (External N); lia).
+    intros [L [r R]]. pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ L D R F ltac:(lia)). lia.
+  - intro Inside. enough (N : ~ (K lw /\ exists r, object_region lw (m_regions m) = Some r)) by exact (proj2 (External N) Inside).
+    intros [L [r R]]. pose proof (space_on _ _ _ _ _ Heap d other D F x Inside lw r L R). lia.
+Qed.
+
+(** Private writes and scalar stores leave every retained shadow word
+    alone. Reading a shadow after a further private change gives the
+    same lower, since the array lies outside the reserved range. *)
+Lemma protected_transport w s K m m' arrays v t :
+  protected_apart w s K m arrays v -> m_regions m' = m_regions m ->
+  lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
+  (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    forall x, SelectHeap.in_array arrays b obj x -> bytes t x = bytes v x) ->
+  protected_apart w s K m' arrays t.
+Proof.
+  intros Apart Regions Lock Same x Word d other D F. rewrite Regions in F. apply Apart; try assumption.
+  destruct Word as [R|M|Frame|n g flag Entry Range|g Pending Range|u b obj a lw Change Keep Found Pos NZ Read Out Range].
+  - now apply protect_reserved.
+  - now apply protect_metadata.
+  - now apply protect_frame.
+  - eapply protect_data; eassumption.
+  - rewrite Lock in Pending. eapply protect_pending; eassumption.
+  - rewrite Regions in Found, Out. eapply protect_shadow with (u:=v) (b:=b) (obj:=obj) (a:=a) (lw:=lw); try assumption.
+    + intros y _. split; reflexivity.
+    + rewrite Read. apply read_at_agree. intros i Bound. change (0 <= i < 8) in Bound.
+      assert (Inside : SelectHeap.in_array arrays b obj (arrays b + (a-b) + i)).
+      { unfold pointer_position in Pos. split; [assumption|lia]. }
+      rewrite <- (Same b obj Keep Found _ Inside). eapply proj1. apply Change.
+      intro Private. assert (R : reserved s (arrays b + (a-b) + i)) by (unfold reserved; lia).
+      exact (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
+Qed.
+
+(** The runtime supplies the unchanged generation. The heap supplies
+    the separation of every array from the destination payload. *)
+Lemma protected_store w s K m ro arrays v t b obj a z value :
+  protected_apart w s K m arrays v -> heap_on K m ro arrays v ->
+  K b -> object_region b (m_regions m) = Some obj -> b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj ->
+  (forall x, bytes t x = write_at z (bytes v) a value x) ->
+  lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
+  protected_apart w s K (store_bytes m a (Z.of_nat (size_bytes z)) value) arrays t.
+Proof.
+  intros Apart Heap Keep Found Low High Write Lock. eapply protected_transport; [exact Apart|reflexivity|exact Lock|].
+  intros d other D F x Inside. rewrite Write. apply write_bytes_outside.
+  pose proof (proj1 (space_on _ _ _ _ _ Heap d other D F x Inside b obj Keep Found)). lia.
+Qed.
 
 Definition origin_links w rt := forall n which o info,
   In (Some (n,which),o,info) (origin_table w) ->
@@ -98,12 +198,6 @@ Definition origin_tables w md s :=
   (forall o info, listed w o info -> o <> 0 /\ word_at s o = info) /\
   forall x, metadata w x -> mapped s x = true /\ ~ reserved s x.
 
-(** The function origin counts the lower words and two suffixes.
-    Stack auxiliary entries point to counted arrays, not heap objects.
-    We use only ordinary entries before both suffixes as witnesses. *)
-Definition ordinary v info i :=
-  let count off := read_at S32 (bytes v) (info + off) in
-  0 <= i < count 16 - count 36 - count 40.
 Definition traced_slot w v origin b :=
   exists p o, linked_frame v origin p o /\ o <> 0 /\ listed w o (word_at v o) /\
   exists i, ordinary v (word_at v o) i /\
@@ -154,11 +248,12 @@ Variable K : Z -> Prop.
 Variable history : machine -> Memory.mem -> Prop.
 Variable loan : function_call -> Prop.
 
-(** A helper may acquire pages for a header or an [[aux]] array.
-    It must choose them outside the caller's private storage so that
-    the next spill still preserves the heap. *)
+(** The allocator must never hand out storage that overlaps protected
+    words. The same rule covers a helper that acquires pages for an
+    [[aux]] array. The next spill must still preserve the heap. *)
 Definition keeps_heap v t m ro arrays K' m' ro' arrays' := heap_on K' m' ro' arrays' t /\
-  (metadata_apart w K m arrays -> metadata_apart w K' m' arrays') /\
+  (forall c, loan c -> protected_apart w (call_machine c) K m arrays v ->
+    protected_apart w (call_machine c) K' m' arrays' t) /\
   forall c, loan c -> private_heap (call_machine c) K m ro arrays v ->
     private_heap (call_machine c) K' m' ro' arrays' t.
 
@@ -313,14 +408,16 @@ Definition cache_state w (K : Z -> Prop) m (ro : Z -> bool) v :=
     getters run during relocation. The caller must recover its old
     footprint plus the objects that the newly visible pairs name.
     As in [survives], we assume an isolated mutator. In particular,
-    no other thread publishes a pair during the begin call. *)
+    no other thread publishes a pair during the begin call. Publishing
+    helpers must never publish storage that overlaps protected words. *)
 Definition cache_effect w c helper v t :=
   if (String.eqb helper end_name || String.eqb helper "filc_execute_constant_relocations")%bool then
     forall K m ro arrays, represents_memory w v m -> represents_memory w t m ->
-      cache_state w K m ro v -> private_heap (call_machine c) K m ro arrays t -> metadata_apart w K m arrays ->
+      cache_state w K m ro v -> private_heap (call_machine c) K m ro arrays t ->
+      protected_apart w (call_machine c) K m arrays v ->
       exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
         (forall b, K b -> K' b /\ ro' b = ro b) /\ cache_state w K' m ro' t /\
-        private_heap (call_machine c) K' m ro' arrays' t /\ metadata_apart w K' m arrays'
+        private_heap (call_machine c) K' m ro' arrays' t /\ protected_apart w (call_machine c) K' m arrays' t
   else forall n g flag, data_cache w n = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
     bytes t x = bytes v x /\ mapped t x = mapped v x.
 
@@ -589,8 +686,6 @@ End Calls.
     youngest frame uses its saved origin until our prologue links a
     new frame. A null link ends the chain without an origin read. *)
 
-Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
-
 (** The thread record must miss the caller's frame link, saved origin and ordinary root slots. *)
 Definition frame_apart s p info :=
   (p+16 <= tls s \/ tls s+24 <= p) /\
@@ -651,7 +746,8 @@ Record ready (w : world) md c : Prop := {
   initial_call : FileCall.ready_for (fun K ro =>
     caller_roots w K ro (call_machine c) (call_memory c) (call_arguments c) /\
     cache_state w K (call_memory c) ro (call_machine c) /\
-    origin_tables w md (call_machine c) /\ metadata_apart w K (call_memory c) (arrays_of (call_machine c))) md c;
+    origin_tables w md (call_machine c) /\
+    protected_apart w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c)) md c;
   initial_history : represents_memory w (call_machine c) (call_memory c);
   (** A load needs a byte bound even at addresses outside the objects
       that the runtime currently represents. *)
@@ -661,6 +757,15 @@ Record ready (w : world) md c : Prop := {
   initial_data : data_tables w md c;
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
+    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
+  (** A scalar store changes the payload on both machines. A pointer
+      store will also need to pair the shadow write after its barrier
+      with the update to the IR capability. *)
+  payload_stable : forall v t m (K : Z -> Prop) ro arrays b obj a z value,
+    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+    r_life obj = Live -> b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
+    (forall x, bytes t x = write_at z (bytes v) a value x) ->
+    represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
   accepts_site : forall rt code (addrs : line_addresses rt code) pc l name v m,
     honest w rt -> compiles_to_amd64 md code -> returns_outside addrs c ->
@@ -713,18 +818,43 @@ Definition slot_object b := mkRegion b (b+16) Heap Live.
 Definition cursor v := bytes v 8.
 
 (** Every object sits behind the cursor, even if the caller no longer
-    retains it. The history leaves the stack and thread above the arena
-    unconstrained. *)
+    retains it. The machine adds the two fixed header bytes to the IR
+    image. Only a payload behind the cursor can have a nonzero IR byte,
+    so neither header changes when the program stores a scalar. *)
 Record arena_history v m : Prop := {
-  arena_storage : forall x, 48 <= x < 112 -> bytes v x = arena_byte x /\ mapped v x = true;
-  arena_empty : forall x, m_bytes m x = 0 /\ m_aux m x = CNone;
+  arena_storage : forall x, 48 <= x < 112 -> bytes v x = arena_byte x + m_bytes m x /\ mapped v x = true;
+  arena_bytes : forall x, 0 <= m_bytes m x < 256 /\ m_aux m x = CNone /\
+    (m_bytes m x = 0 \/ exists b, slot_base b /\ b < cursor v /\ b <= x < b+16);
   arena_used : forall b obj, object_region b (m_regions m) = Some obj ->
     slot_base b /\ b < cursor v /\ obj = slot_object b
 }.
 
+Lemma arena_store v t m b obj a z value : arena_history v m -> object_region b (m_regions m) = Some obj ->
+  b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
+  (forall x, bytes t x = write_at z (bytes v) a value x) ->
+  arena_history t (store_bytes m a (Z.of_nat (size_bytes z)) value).
+Proof.
+  intros [Store Data Used] Found Lo Hi Map Write. destruct (Used _ _ Found) as (Slot & Lt & ->).
+  cbn [slot_object r_end] in Hi.
+  assert (Cursor : cursor t = cursor v).
+  { unfold cursor. rewrite Write. apply write_bytes_outside. destruct Slot; lia. }
+  constructor.
+  - intros x Range. destruct (Store x Range) as [Byte M]. split; [|now rewrite Map].
+    rewrite Write, <- write_at_store_bytes. unfold write_at, write_bytes.
+    destruct (_ && _)%bool eqn:Test; [|exact Byte].
+    rewrite Bool.andb_true_iff, Z.leb_le, Z.ltb_lt in Test. unfold arena_byte.
+    destruct (Z.eqb_spec x 48), (Z.eqb_spec x 80); destruct Slot; try lia; reflexivity.
+  - intro x. destruct (Data x) as (Bound & Aux & Zero). rewrite Cursor.
+    cbn [store_bytes m_bytes m_aux]. destruct (_ && _)%bool eqn:Test; [|auto].
+    rewrite Bool.andb_true_iff, Z.leb_le, Z.ltb_lt in Test. split.
+    + unfold byte_of. apply Z.mod_pos_bound. lia.
+    + split; [exact Aux|]. right. exists b. auto with zarith.
+  - intros d r F. rewrite Cursor. now apply Used.
+Qed.
+
 Definition arena_valid name (_ : machine) :=
   name = poll_helper \/ name = "filc_allocate" \/ name = "filc_allocate_with_alignment" \/ reporter name.
-Definition above_arena s := 128 <= limit s /\ 128 <= tls s.
+Definition above_arena s := 128 <= limit s /\ 128 <= tls s /\ 128 <= stack s.
 (** The examples place successive lines 256 bytes apart so that
     the data under adjacent labels cannot overlap. The anonymous
     origin at 1536 belongs to a caller with one ordinary slot. *)
@@ -741,7 +871,7 @@ Definition arena_origins := [(None,1536,1792); (Some ("f","c"),512,1024); (Some 
   sample_origins "spin" 95.
 Definition sample_byte x := match x with
   | 513 => 4 | 769 => 5 | 1537 => 7 | 1808 => 1
-  | 28417 => 100 | 32257 => 115 | 29953 => 106 | 33793 => 121
+  | 28417 => 100 | 32257 => 115 | 35073 => 126 | 38913 => 141
   | 43521 => 159 | 47361 => 174 | _ => arena_byte x end.
 Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
   fold_right (fun (row : option (string * string) * Z * Z) next =>
@@ -762,8 +892,9 @@ Qed.
 
 Lemma arena_private s v t m : above_arena s -> arena_history v m -> private_change s v t -> arena_history t m.
 Proof.
-  intros [Lim Th] [Store Zero Used] Change. constructor; [|exact Zero|].
+  intros [Lim [Th _]] [Store Data Used] Change. constructor.
   - intros x Inside. destruct (Change x ltac:(lia)) as [B M]. rewrite B, M. now apply Store.
+  - intro x. unfold cursor. rewrite (proj1 (Change 8 ltac:(lia))). apply Data.
   - unfold cursor in *. rewrite (proj1 (Change 8 ltac:(lia))). exact Used.
 Qed.
 Definition bump v b := set_reg S64 RAX (b-16)
@@ -790,10 +921,12 @@ Lemma arena_slot v m b : arena_history v m -> slot_base b ->
   header_at (set_reg S64 RCX b v) b (slot_object b) false /\
   accessible S64 (b-8) v = true /\ aux_address (bytes v) b = 0.
 Proof.
-  intros [Store _ _] Slot.
-  assert (Read : forall z a, 48 <= a -> a + Z.of_nat (size_bytes z) <= 112 ->
+  intros [Store Data _] Slot.
+  assert (Read : forall z a, b-16 <= a -> a + Z.of_nat (size_bytes z) <= b ->
     read_at z (bytes v) a = read_at z arena_byte a).
-  { intros z a Lo Hi. apply read_at_agree. intros i Bound. apply Store. lia. }
+  { intros z a Lo Hi. apply read_at_agree. intros i Bound.
+    rewrite (proj1 (Store (a+i) ltac:(destruct Slot; lia))).
+    destruct (proj2 (proj2 (Data (a+i)))) as [->|(d & Other & _ & Range)]; [lia|destruct Slot,Other; lia]. }
   assert (Map : forall z a, 48 <= a -> a + Z.of_nat (size_bytes z) <= 112 -> accessible z a v = true).
   { intros z a Lo Hi. apply all_mapped_spec. intros i Bound. apply Store. lia. }
   destruct Slot as [E|E]; subst b; unfold aux_address; split; [constructor|split|constructor|split];
@@ -816,12 +949,27 @@ Proof.
   - rewrite RO, E. exact (proj1 (arena_slot v m b Hist Slot)).
   - subst obj. intros x Range. cbn [slot_object r_end] in Range.
     assert (Inside : 48 <= x < 112) by (destruct Slot; lia).
-    rewrite (proj1 (arena_empty _ _ Hist x)), (proj1 (arena_storage _ _ Hist x Inside)).
+    split; [|exact (proj1 (arena_bytes _ _ Hist x))]. rewrite (proj1 (arena_storage _ _ Hist x Inside)).
     unfold arena_byte. destruct (Z.eqb_spec x 48), (Z.eqb_spec x 80); destruct Slot; lia.
   - subst obj. intros x Range. cbn [slot_object r_end] in Range. apply (arena_storage _ _ Hist). destruct Slot; lia.
   - rewrite Arr. exact (proj2 (arena_slot v m b Hist Slot)).
   - intros x [Nonzero _]. contradiction.
-  - intros a _. rewrite Arr. exact (proj2 (arena_empty _ _ Hist a)).
+  - intros a _. rewrite Arr. exact (proj1 (proj2 (arena_bytes _ _ Hist a))).
+Qed.
+
+Lemma arena_apart s v m K ro arrays : above_arena s -> arena_history v m -> heap_on K m ro arrays v ->
+  protected_apart arena_world s K m arrays v.
+Proof.
+  intros [Low [Thread Stack]] Hist Heap x Word b obj Keep Found.
+  assert (Zero : forall d r, K d -> object_region d (m_regions m) = Some r -> arrays d = 0).
+  { intros d r D F. rewrite <- (proj2 (array_on _ _ _ _ _ Heap d r D F)).
+    exact (proj2 (proj2 (arena_slot _ _ _ Hist (proj1 (arena_used _ _ Hist _ _ F))))). }
+  split; [|intros [NZ _]; exact (NZ (Zero _ _ Keep Found))].
+  destruct (arena_used _ _ Hist _ _ Found) as (Slot & _ & ->). cbn [slot_object r_end]. right.
+  destruct Word as [R|Meta|Frame|n g flag Bad|g Bad|u d r a lw Change D F P NZ];
+    [unfold reserved in R; destruct Slot; lia|pose proof (arena_meta _ Meta); destruct Slot; lia|
+     destruct Frame as (p & o & _ & High & [Range|(i & [Lo _] & Range)]); destruct Slot; lia|
+     discriminate|contradiction|contradiction (NZ (Zero _ _ D F))].
 Qed.
 
 Lemma bump_call v b : 128 <= reg64_at v RSP -> 128 <= reg64_at v RDI ->
@@ -856,13 +1004,16 @@ Proof.
       destruct (Used _ _ F) as (_ & Lt & _). lia.
     + intros b obj F. destruct (Used _ _ F) as (Other & Lt & Eq). subst obj.
       cbn [slot_object r_end]. destruct Slot, Other; lia.
-    + apply (arena_empty _ _ Hist).
-    + apply (arena_empty _ _ Hist).
+    + destruct (proj2 (proj2 (arena_bytes _ _ Hist a))) as [Zero|(d & Other & Lt & Range)]; [exact Zero|].
+      destruct Slot, Other. all: lia.
+    + exact (proj1 (proj2 (arena_bytes _ _ Hist a))).
   - assert (Next : arena_history (bump v (cursor v)) (allocated m (mkReq 16 16 Heap) (cursor v))).
     { constructor.
       - intros x Range. cbn [bump bytes mapped set_reg set_bytes].
         destruct (Z.eqb_spec x 8); [lia|now apply (arena_storage _ _ Hist)].
-      - exact (arena_empty _ _ Hist).
+      - intro x. destruct (arena_bytes _ _ Hist x) as (Bound & Aux & Data).
+        split; [exact Bound|]. split; [exact Aux|]. destruct Data as [Zero|(b & Other & Lt & Range)]; [now left|].
+        right. exists b. change (cursor (bump v (cursor v))) with (cursor v + 32). auto with zarith.
       - intros b obj. cbn [allocated m_regions object_region r_base].
         change (cursor (bump v (cursor v))) with (cursor v + 32).
         destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne].
@@ -873,11 +1024,7 @@ Proof.
       heap_on (fun x => K x \/ x = cursor v) (allocated m (mkReq 16 16 Heap) (cursor v))
         (fun x => if x =? cursor v then false else ro x) (fun x => if x =? cursor v then 0 else arrays x) u).
     { split; [now apply All|]. split.
-      - intros Apart x Meta b obj Keep Found. pose proof (arena_meta _ Meta) as High.
-        cbn [allocated m_regions object_region r_base] in Found. unfold SelectHeap.in_array. rewrite (Z.eqb_sym b (cursor v)).
-        destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne].
-        + injection Found as E. subst obj. split; [right; cbn [r_end]; destruct Slot; lia|intros [Bad _]; contradiction].
-        + destruct Keep as [Keep|Eq]; [|congruence]. exact (Apart x Meta b obj Keep Found).
+      - intros c Above _. exact (arena_apart _ _ _ _ _ _ Above Next (All _ Next)).
       - intros c Above _ u _ Change. apply All. eapply arena_private; eassumption. }
     intros u Store. apply arena_heap; [exact Store|].
     intros b obj Keep. cbn [allocated m_regions object_region r_base]. rewrite (Z.eqb_sym b (cursor v)).
@@ -905,7 +1052,7 @@ Proof.
     repeat destruct Report as [E|Report]; try contradiction; subst name; discriminate.
   - intros name Partial v t _ Call. unfold partial in Partial.
     repeat destruct Partial as [E|Partial]; try contradiction; subst name; discriminate.
-  - intros c name v t _ [Lim Th] Call.
+  - intros c name v t _ [Lim [Th Stack]] Call.
     assert (Effect : t = v \/ (t = bump v (cursor v) /\ 128 <= stack v)).
     { cbn [arena_runtime call_helper] in Call. unfold reserve in Call.
       repeat match type of Call with context [if ?test then _ else _] => destruct test eqn:? end;
@@ -929,7 +1076,8 @@ Proof.
           split; [apply Same; lia|]. split; [intro; apply Same; lia|].
           intros _ i [Lo _]. apply Same. lia. }
         unfold cache_effect. destruct (_ || _)%bool; [|intros; discriminate].
-        intros K m ro arrays Hist Next _ Old Meta. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|auto].
+        intros K m ro arrays Hist Next _ Old Meta. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|].
+        split; [exact Old|]. exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
   - intros name v [E|[E|[E|Report]]] Ordinary Failed; try contradiction;
       subst name; [discriminate|exists Exhausted; reflexivity|exists Exhausted; reflexivity].
   - intros name v why [E|[E|[E|Report]]] Failed Stop.
@@ -968,8 +1116,9 @@ Example arena_run :
 Proof.
   intros first last empty one two.
   assert (Start : arena_history arena_start empty).
-  { constructor; [|intros; split; reflexivity|discriminate].
-    intros x Range. split; [|reflexivity]. cbn [arena_start mkMachine bytes].
+  { constructor; [|intro x; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]|discriminate].
+    intros x Range. split; [|reflexivity]. change (bytes arena_start x = arena_byte x + 0).
+    rewrite Z.add_0_r. cbn [arena_start mkMachine bytes].
     destruct (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
   assert (Root : traced_slot arena_world first (word_at first (top first + 8)) 64).
   { exists (top first), (word_at first (top first + 8)).
@@ -1069,8 +1218,9 @@ Proof.
   assert (Range : limit s = 176 /\ stack s = 328 /\ tls s = 128) by (vm_compute; easy).
   destruct Range as (Lim & SP & Th).
   assert (Hist : arena_history s m).
-  { constructor; [|intros; split; reflexivity|discriminate].
-    intros x Range. split; [|reflexivity]. cbn [s mkMachine bytes].
+  { constructor; [|intro x; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]|discriminate].
+    intros x Range. split; [|reflexivity]. change (bytes s x = arena_byte x + 0).
+    rewrite Z.add_0_r. cbn [s mkMachine bytes].
     destruct (Z.eqb_spec x 128), (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
   constructor.
   - split; [|split; [constructor|]].
@@ -1098,11 +1248,13 @@ Proof.
       * intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
         change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
-  - intro x. change (0 <= m_bytes m x < 256). rewrite (proj1 (arena_empty _ _ Hist x)). lia.
+  - intro x. exact (proj1 (arena_bytes _ _ Hist x)).
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
     change (above_arena s). unfold above_arena. lia.
+  - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
+    split; [exact (arena_store _ _ _ _ _ _ _ _ Old Found Lo Hi Map Write)|reflexivity].
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Code : code = listing).
     { rewrite Eq. change (Amd64AuditCompiler.output_lines outputs =
@@ -1160,8 +1312,10 @@ Definition state := set_bytes (fun x => if (x =? 16) || (x =? 24) then 64 else b
 Definition caller := mkFunctionCall (call_label ArenaEntry.c) ArenaEntry.f [] memory state.
 Definition table n := if name_eqb n key then Some (Cache 16 64,false) else None.
 Definition model := {| valid_call := fun name _ => name = poll_helper; borrows := fun _ _ _ => True;
-  represents_memory := fun _ m => m = memory; lock_state := fun _ _ => released;
-  getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 101 |}.
+  represents_memory := fun v m => m_regions m = [obj] /\ m_aux m = m_aux memory /\
+    forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
+  lock_state := fun _ _ => released;
+  getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121 |}.
 Definition runtime := mkLinkage (fun name =>
   if String.eqb name ".LpizlonatedGP_g" then Some 16 else
   if String.eqb name "pizlonatedDO_g" then Some 48 else sample_symbol (origin_table model) name)
