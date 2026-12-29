@@ -2082,6 +2082,15 @@ const char *__pz_os_gai_strerror(int code, void **result) {
     return s;
 }
 
+int __pz_os_inet_aton(const char *src, struct in_addr *dst, void *s, void *d) {
+    struct in_addr addr;
+    char *text = __pz_text(s, src);
+    int rc = inet_aton(text, &addr);
+    free(text);
+    if (rc && dst) __pz_commit(d, dst, &addr, sizeof addr);
+    return rc;
+}
+
 int __pz_os_inet_pton(int af, const char *src, void *dst, void *s, void *d) {
     unsigned char addr[16];
     char *text = __pz_text(s, src);

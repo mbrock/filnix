@@ -132,6 +132,8 @@ int main(int argc, char **argv, char **envp) {
         inet_pton(AF_INET, host, &address) != 1 || !inet_ntop(AF_INET, &address, host, sizeof host) ||
         strcmp(host, "127.0.0.1") || !*gai_strerror(EAI_NONAME)) return 21;
     freeaddrinfo(list);
+    if (!inet_aton("0x7f.2", &address) || strcmp(inet_ntoa(address), "127.0.0.2") ||
+        inet_aton("256.1", &address) || !inet_aton(host, &address)) return 23;
     struct hostent *he = gethostbyname("127.0.0.1");
     struct servent *se = getservbyname("https", "tcp");
     if (!he || !se || strcmp(he->h_name, host) || memcmp(he->h_addr_list[0], &address, 4) ||
