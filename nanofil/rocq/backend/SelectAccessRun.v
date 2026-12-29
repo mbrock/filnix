@@ -13,6 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectAccessSetup SelectMoves SelectLet SelectHalf SelectSpill SelectALU.
 From Backend Require SelectPair Amd64LoopAttempt.
 From Backend Require Amd64NativeReuseSetup SelectPanic SelectReturn SelectStack SelectInv LocatedNeed.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
@@ -68,13 +69,13 @@ Qed.
 (** A touch emits no payload instruction. Its [[check]] ends at the
     next instruction boundary, while a load or store continues inside
     the current group of lines. *)
-Theorem checked_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+Theorem checked_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge lo rep
     w c entry first l u K ro arrays p base off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> SelectPanic.link_ok (context x) = true ->
   In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
   let rc := context x in let cut := cuts os md in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let addr := raw_address base amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let lines := checked_lines rc p delta side n r al tail in
@@ -93,7 +94,7 @@ Theorem checked_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
     j + List.length tail = pc + List.length lines -> bytes t = bytes u -> mapped t = mapped u ->
     get_reg S64 RAX t = addr -> get_reg S64 RCX t = lw ->
     (forall pm s st, body pm rc s st u -> body pm rc s st t) ->
-    (amd64_reaches a c pc u -> amd64_reaches a c j t) ->
+    (reaches mode c pc u -> reaches mode c j t) ->
     (tail <> [] -> cut j = false) -> run (cut j) l j t) ->
   run false first pc u.
 Proof.
@@ -106,24 +107,25 @@ Proof.
   { unfold lines,checked_lines. now rewrite !length_app. }
   assert (Pos : 0 < List.length guard) by (destruct side as [[]|]; apply Nat.lt_0_succ).
   unfold lines,checked_lines in Here. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Here) as [Prefix More].
-  refine (SelectPair.run_trace_from a hs ge lo cut rep c first pc u _ _ Trace Prefix _ _).
+  refine (SelectPair.run_trace_from_by a mode ge lo cut rep c first pc u _ _ (address_stays a mode rc p delta) Trace Prefix _ _).
   { intros j Bounds. apply Inside. lia. }
   intros mid [Unchanged Value] ReachMid. pose proof Unchanged as (BytesMid & MapMid & Reg).
   pose proof (Reg RBP (or_introl eq_refl) ltac:(discriminate)) as BP.
   pose proof (slot_access_after _ _ _ _ _ mid _ _ _ Access BytesMid MapMid BP) as Later.
   destruct (lower_move a c lo first entry rc p off mid Slot Later) as (op & suf & args & Line & Allow & Step).
+  pose proof (lower_stays a mode rc (Tmp p) "rcx"%string) as Local. rewrite Line in Local. specialize (Local _ (or_introl eq_refl) mid).
   rewrite Line in More,Len. cbn [app List.length] in More,Len.
   destruct (Amd64LoopAttempt.placed_tail _ _ _ _ More) as [At Placed].
-  eapply line_rule; [exact At|exact Allow|]. intro h. rewrite Step. exists l. split; [exact Start|].
+  eapply routed_line; [exact At|exact Local|exact Allow|]. intro h. rewrite Step. exists l. split; [exact Start|].
   rewrite Inside by lia. rewrite BytesMid,BP in Step |- *.
   set (v := set_reg S64 RCX lw mid).
-  assert (Setup : amd64_reaches a c pc u -> amd64_reaches a c (S (pc + List.length (address_lines rc p delta))) v).
-  { intro Reach. eapply reaches_step; [exact (ReachMid Reach)|exact At|exact (Step h _)]. }
+  assert (Setup : reaches mode c pc u -> reaches mode c (S (pc + List.length (address_lines rc p delta))) v).
+  { intro Reach. eapply reach_step; [exact (ReachMid Reach)|exact At|exact Local|exact (Step h _)]. }
   assert (A : get_reg S64 RAX v = addr) by (unfold v; now rewrite get_set_reg_other by discriminate).
   assert (B : get_reg S64 RCX v = lw) by (unfold v; rewrite get_set_reg_same by easy; apply wrap_small,read_at_range).
   destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
   rewrite <- B in Root,Link. unfold answer in Pass,Fail. rewrite <- A in Pass,Fail,Evidence.
-  refine (guard_segment a c lo l hs ge cut rep w md u K ro arrays v cap (rc_cx rc) side n r al _
+  refine (guard_segment_by a c lo l mode ge cut rep w md u K ro arrays v cap (rc_cx rc) side n r al _
     H BytesMid MapMid Root Link N Evidence Guard _ _ _).
   - intros j Bounds. apply Inside. fold guard in Bounds. lia.
   - intros t Keep Ok Checked. fold guard.
@@ -142,7 +144,7 @@ Proof.
     destruct Keep as (Bytes & Map & Regs).
     assert (Same : forall r, r <> RDX -> get_reg S64 r t = get_reg S64 r v).
     { intros z Ne. unfold get_reg. now rewrite Regs. }
-    refine (failure_segment Failure os md x a hs ge lo rep w c l last u t K ro arrays cap n r al why entry
+    refine (failure_segment_by Failure os md x a mode ge lo rep w c l last u t K ro arrays cap n r al why entry
       Built Unique X Frame Kind Ready (proj1 (proj1 Access)) TLS (body_frame _ _ _ _ _ State) _ H
       (eq_trans Map MapMid) (eq_trans Bytes BytesMid) _ N _ Path Mem Final).
     + destruct Area as [? ? ? ? ? ? Mapped ? ?]. constructor; try assumption.
@@ -150,3 +152,7 @@ Proof.
     + rewrite Same by discriminate. rewrite B. exact Home.
     + rewrite Same by discriminate. exact Bad.
 Qed.
+
+(** For one file every step follows the file schedule. *)
+Definition checked_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs :=
+  @checked_segment_by OutsideStep result Failure os md x rt a (FileRun a hs).

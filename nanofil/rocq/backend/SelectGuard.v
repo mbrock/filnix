@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks
   Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Located SelectRep SelectFile
   SelectFootprint SelectRetained SelectScalar SelectHalf Gimso SelectDriver.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -159,30 +160,41 @@ Proof.
   - unfold access_check. apply Forall_app. split; [apply base_safe|]. apply Forall_app. now split.
 Qed.
 
-Context (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
+Context (mode : routing a) (ge : genv) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop).
 Context {result : FileCall.exit_contract}.
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c.
+
+(** A failed check branches to a reporter. The call itself belongs
+    to the reporter block, so every guard instruction stays local. *)
+Lemma guard_local cx side n rights al :
+  Forall (fun line => forall u, stays mode line u) (guard_lines cx side n rights al).
+Proof.
+  unfold guard_lines. destruct side as [[]|]; cbn [Amd64Access.aligned_check heap_check].
+  all: cbv beta iota zeta delta [access_check upper_check write_check align_check ck_align ck_write ck_size].
+  all: repeat match goal with |- context [if ?b then _ else _] => destruct b end;
+    repeat (apply Forall_cons; [intro u; apply ordinary_here; discriminate|]); constructor.
+Qed.
 
 (** Each line consumes its own choice of undefined flags. The remaining
     choices may depend on the branch the processor took. *)
-Lemma check_tree v lines pc u : placed_at code pc lines ->
+Lemma check_tree_by v lines pc u : stays_on mode lines -> placed_at code pc lines ->
   Forall instruction_only lines -> Forall shared_line lines -> Forall (safe_line v) lines ->
   guard_state v u -> (forall j, pc < j < pc + List.length lines -> cut j = false) ->
   (forall flags, exists dst t j, run_check flags lines u = Some (dst,t) /\
     resume_pc code (pc + List.length lines) dst = Some j /\
-    ((dst = None -> amd64_reaches a c pc u -> amd64_reaches a c j t) -> run (cut j) l j t)) ->
+    ((dst = None -> reaches mode c pc u -> reaches mode c j t) -> run (cut j) l j t)) ->
   run (match lines with [] => cut pc | _ => false end) l pc u.
 Proof.
-  intros Here Inst. revert pc u Here.
-  induction Inst as [|line lines Inst Rest IH]; intros pc u Here Shared Safe State Interior Run.
+  intros Local Here Inst. revert pc u Local Here.
+  induction Inst as [|line lines Inst Rest IH]; intros pc u Local Here Shared Safe State Interior Run.
   - destruct (Run (fun _ _ => false)) as (dst & t & j & Eq & Next & Done).
     injection Eq as <- <-. cbn [resume_pc List.length] in Next. rewrite Nat.add_0_r in Next.
     injection Next as <-. apply Done. auto.
   - apply Forall_cons_iff in Shared as [Same More]. apply Forall_cons_iff in Safe as [One Later].
     destruct One as (Call & Extra & Ret & Form & One). destruct (One _ State) as [Permit Keep].
     destruct (placed_tail _ _ _ _ Here) as [At Tail]. destruct line as [| |op suf args|]; try contradiction.
-    eapply line_rule; [exact At|exact Permit|]. intro h.
+    pose proof (Local _ (or_introl eq_refl) u) as Stay. eapply routed_line; [exact At|exact Stay|exact Permit|]. intro h.
     unfold file_step. rewrite Call, Extra, Ret, Form.
     destruct (check_step h (Ins op suf args) u) as [[[name|] t]|] eqn:Step.
     + rewrite (arrived_check_step rt _ _ _ _ _ Same Step).
@@ -191,7 +203,7 @@ Proof.
       cbn [advance_file next_pc resume_pc] in *. rewrite To. exists l. split; [apply rt_refl|].
       apply Done. discriminate.
     + pose proof (arrived_check_step rt _ _ _ _ _ Same Step) as Next. rewrite Next.
-      exists l. split; [apply rt_refl|]. specialize (IH (S pc) t Tail More Later (Keep _ _ _ Next)).
+      exists l. split; [apply rt_refl|]. specialize (IH (S pc) t (fun x H => Local x (or_intror H)) Tail More Later (Keep _ _ _ Next)).
       cbn [List.length] in Interior. rewrite Nat.add_succ_r in Interior.
       assert (Go : run (match lines with [] => cut (S pc) | _ => false end) l (S pc) t).
       { apply IH; [intros; apply Interior; lia|]. intro flags.
@@ -199,14 +211,14 @@ Proof.
         cbn [run_check] in Eq. rewrite Step in Eq. exists d,s,j. split; [exact Eq|].
         cbn [List.length] in To. rewrite Nat.add_succ_r in To. split; [exact To|].
         intro LaterReach. apply Done. intros Fall Reach. apply LaterReach; [exact Fall|].
-        eapply reaches_step; [exact Reach|exact At|]. unfold file_step. now rewrite Call,Extra,Ret,Form,Next. }
+        eapply reach_step; [exact Reach|exact At|exact Stay|]. unfold file_step. now rewrite Call,Extra,Ret,Form,Next. }
       destruct lines; [exact Go|]. rewrite Interior; [exact Go|cbn [List.length] in Interior |- *; lia].
     + destruct (Run (fun _ => h)) as (d & s & j & Eq & _). cbn [run_check] in Eq. rewrite Step in Eq. discriminate.
 Qed.
 
 (** The processor need only justify the lines it can reach. Even a
     write check stops before the instruction that reads the flags. *)
-Lemma function_segment v cx n r al pc name :
+Lemma function_segment_by v cx n r al pc name :
   function_header v (get_reg S64 RCX v) ->
   symbol_address rt (function_object_symbol (name_text name)) = Some (get_reg S64 RCX v - 16)%Z -> supported_check n al ->
   let lines := guard_lines cx None n r al in
@@ -221,7 +233,7 @@ Proof.
   assert (Prefix : lines = body ++ skipn 9 lines) by (unfold body; now rewrite firstn_skipn).
   assert (Part : forall P : line -> Prop, Forall P lines -> Forall P body).
   { intros P All. rewrite Prefix in All. now apply Forall_app in All as [All _]. }
-  apply (check_tree v body); [|apply Part, guard_instructions|apply Part, shared_guard|exact Safe|repeat split| |].
+  apply (check_tree_by v body); [exact (proj1 (Forall_forall _ _) (Part _ (guard_local _ _ _ _ _)))| |apply Part, guard_instructions|apply Part, shared_guard|exact Safe|repeat split| |].
   - intros i line At. apply Here. rewrite Prefix, nth_error_app1; [exact At|].
     apply nth_error_Some. congruence.
   - intros j Bounds. apply Inside. rewrite Prefix, length_app. lia.
@@ -232,7 +244,7 @@ Qed.
 (** A null [[lower]] takes the first branch. We use just the prefix
     in that case, since the remaining instructions would read an
     object header that does not exist. *)
-Theorem guard_segment w md s K ro arrays v cap cx side n r al pc :
+Theorem guard_segment_by w md s K ro arrays v cap cx side n r al pc :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
   let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap -> linked_lower rt ro lw cap -> supported_check n al ->
   (match side with None => True | Some bd => half_agrees bd (lc_mem l) (get_reg S64 RAX v) n cap r al end) ->
@@ -242,7 +254,7 @@ Theorem guard_segment w md s K ro arrays v cap cx side n r al pc :
   let after := pc + List.length lines in
   placed_at code pc lines -> (forall j, pc < j < after -> cut j = false) ->
   (forall t, check_keeps v t -> answer = Some ok ->
-    (amd64_reaches a c pc v -> amd64_reaches a c after t) -> run (cut after) l after t) ->
+    (reaches mode c pc v -> reaches mode c after t) -> run (cut after) l after t) ->
   (forall t why, check_keeps v t -> answer = Some (RTrap why) ->
     exists j, label_pc code target = Some j /\ run (cut j) l j t) ->
   run false l pc v.
@@ -250,7 +262,7 @@ Proof.
   intros H B M lw Root Link Width Evidence lines target answer after Here Inside Pass Fail.
   destruct (lower_kind _ _ _ _ _ _ Root) as [Data|(f & Eq & Header)].
   2: { subst cap. destruct side as [bd|]; [destruct Evidence as [pass [Bad _]]; discriminate|].
-       apply (function_segment v cx n r al pc f); try assumption.
+       apply (function_segment_by v cx n r al pc f); try assumption.
        - unfold function_header, accessible in *. rewrite B,M. exact Header.
        - exact (proj2 Link f eq_refl).
        - intros t Keep. eapply Fail; [exact Keep|reflexivity]. }
@@ -277,7 +289,7 @@ Proof.
   { intros P All. rewrite Prefix in All. now apply Forall_app in All as [All _]. }
   assert (Start : match body with [] => cut pc | _ => false end = false).
   { destruct Shape as [->|[-> _]]; destruct side as [[]|]; reflexivity. }
-  rewrite <- Start. apply (check_tree v body); [|apply Part, guard_instructions|apply Part, shared_guard|exact Safe|repeat split| |].
+  rewrite <- Start. apply (check_tree_by v body); [exact (proj1 (Forall_forall _ _) (Part _ (guard_local _ _ _ _ _)))| |apply Part, guard_instructions|apply Part, shared_guard|exact Safe|repeat split| |].
   - intros i line At. apply Here. rewrite Prefix, nth_error_app1; [exact At|].
     apply nth_error_Some. congruence.
   - intros j Bounds. apply Inside. unfold after. rewrite Prefix, length_app. lia.
@@ -289,3 +301,11 @@ Proof.
       exists (Some target),t,j. split; [exact Exec|]. split; [exact Label|now intros].
 Qed.
 End Guard.
+
+(** For one file every step follows the file schedule. *)
+Definition check_tree {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c lo l hs ge cut rep {result : FileCall.exit_contract} v lines pc u :=
+  @check_tree_by OutsideStep rt code a c lo l (FileRun a hs) ge cut rep result v lines pc u (file_stays a hs lines).
+Definition function_segment {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c lo l hs ge cut rep {result : FileCall.exit_contract} :=
+  @function_segment_by OutsideStep rt code a c lo l (FileRun a hs) ge cut rep result.
+Definition guard_segment {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c lo l hs ge cut rep {result : FileCall.exit_contract} :=
+  @guard_segment_by OutsideStep rt code a c lo l (FileRun a hs) ge cut rep result.

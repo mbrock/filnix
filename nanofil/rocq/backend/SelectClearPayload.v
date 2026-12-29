@@ -13,6 +13,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   SelectMoves SelectAuxSlot SelectClearStep SelectClearTrace SelectClearAfter Gimso SelectAccessSetup
   SelectRootedReload SelectLoadForm SelectLoad SelectClearForm LocatedTyped LocatedNeed SelectMap SelectMapActive.
 From Backend Require SelectPollPath.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -112,14 +113,14 @@ Proof.
     exact (reload a c lo l s Bounds rc u e false "rax"%string "eax"%string RAX (Slots e HP) BP eq_refl eq_refl).
 Qed.
 
-Theorem clear_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st last locals cs b ins
+Theorem clear_payload_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep x c s st last locals cs b ins
     locs rest j m fuel u K ro arrays p d aux addr base obj q val block index pc :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let physical := cursor f (after_poll st u) locals cs b ins j m fuel in
   let before := cursor f last locals cs b (RawStorePointer 0 val (Tmp q) Validate.store_effects :: locs ++ rest) j m fuel in
   let lines := clear_lines rc block index val p in let endpc := (pc + length lines)%nat in
-  let cut := cuts os md in let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let cut := cuts os md in let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   program_ok md ge -> SelectRuntime.origin_links w rt -> In (IFunc f) md -> SelectRuntime.ready w md c -> reached md ge c l ->
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) -> allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   rc_framed rc = true -> active_frame w md os a c s physical u -> backed c u ->
@@ -186,9 +187,19 @@ Proof.
   { unfold lines,clear_lines. cbn [flat_map]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
   assert (Start : match lines with [] => cut pc | _ => false end = false) by (destruct lines; congruence).
   assert (NoCut : cut pc = false) by (apply Inside; unfold endpc; destruct lines; [contradiction|cbn; lia]).
-  rewrite NoCut,<- Start. refine (placed_continuation FileCall.owned result a hs c ge lo cut rep post endpc l
-    _ _ pc l u (rt_refl _ _ _) Here eq_refl (fun i Range => Inside i ltac:(lia)) _).
+  rewrite NoCut,<- Start. refine (placed_local mode c ge lo cut rep post endpc l
+    _ _ pc l u _ (rt_refl _ _ _) Here eq_refl (fun i Range => Inside i ltac:(lia)) _).
   - intros dst next' t i _ [-> Continue] Target. cbn [destination] in Target. now subst i.
+  - intros line Seen y. unfold lines,clear_lines in Seen.
+    cbn [flat_map rpointer_store_effect rflight_load] in Seen.
+    unfold rflight_load,slot_load,with_slot in Seen. rewrite Aux in Seen.
+    repeat match type of Seen with
+    | In _ (app _ _) => apply in_app_iff in Seen as [Seen|Seen]
+    | In _ (rload _ _ _ _) => exact (word_load_stays a mode _ _ _ line Seen y)
+    | In _ (rlower_load _ _ _) => exact (lower_stays a mode _ _ _ line Seen y)
+    | In _ (_ :: _) => destruct Seen as [<-|Seen]; [apply ordinary_here; discriminate|]
+    | In _ [] => contradiction
+    end.
   - refine (trace_fragment a c lo l ge pc _ u _ post Nonempty Trace _).
     intros t (v & Same & ->). exists next. split; [exact More|]. split; [reflexivity|].
     assert (Ret : retained_on w md c physical u K ro arrays) by (destruct H; constructor; assumption).
@@ -197,3 +208,7 @@ Proof.
       Free Same Keep Found Alive Pos NZ RW Pass Home Range AfterStore Excluded) as (After & Resident & Words).
     apply Exit; try assumption. intros y Lent. cbn [set_bytes mapped]. rewrite (proj1 (proj2 Same)). now apply Back.
 Qed.
+
+(** For one file every step follows the file schedule. *)
+Definition clear_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) hs :=
+  @clear_payload_by OutsideStep result w md os rt a (FileRun a hs).

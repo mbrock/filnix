@@ -10,7 +10,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectRetained SelectScalar SelectFootprint SelectFragment Emit Amd64Compiled Amd64StaticUsesLines Amd64Survives
   Amd64Labels Amd64AuditCompiler Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectExternal
   SelectPanic SelectReturn.
-From Backend Require SelectHomes SelectRuntime.
+From Backend Require SelectHomes SelectRuntime SelectInv.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -151,7 +152,7 @@ End Tail.
 (** The failure branch stays inside the current segment until the
     reporter stops. The IR may have stepped past a [[flight]] to reach
     the failing check, but the check itself must produce this trap. *)
-Theorem failure_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+Theorem failure_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge lo rep
     w c l last v u K ro arrays cap n r al why entry :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> link_ok (context x) = true ->
@@ -163,7 +164,7 @@ Theorem failure_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   supported_check n al -> access_res (lc_mem l) (get_reg S64 RAX u) cap n r al = Some (RTrap why) ->
   lreachable ge lo l last -> lc_mem last = lc_mem l -> lfinal ge lo last (Semantics.Trap why) ->
   exists pc, label_pc (output_lines os) (check_fail_label (rc_cx (context x)) k) = Some pc /\
-    segment FileCall.owned result a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
+    run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) rep c (cuts os md pc) l pc u.
 Proof.
   intros Built Unique X Link k Kind Ready Bounds TLS Frame Area H Map Same Root Check Fail Path Mem Final.
   destruct (report_position os md x Built X k Unique Kind) as (pc & d & Target & Label & Here & No).
@@ -179,9 +180,16 @@ Proof.
   exists pc. split; [exact Target|]. rewrite (No pc ltac:(lia)).
   replace false with (match lines with [] => cuts os md pc | _ => false end) by (destruct lines; [inversion Len|reflexivity]).
   pose proof (linked _ _ a _ _ Label) as Addr.
-  refine (placed_segment FileCall.owned result a hs c ge lo (cuts os md) rep
-    (fun _ _ _ => False) _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl _ _).
+  refine (SelectInv.segment_local mode c ge lo (cuts os md) rep
+    (fun _ _ _ => False) _ l _ _ _ _ _ _ (rt_refl _ _ _) Here eq_refl _ _).
   - intros until j. contradiction.
+  - intros line Member y. apply in_app_iff in Member as [Prefix|Report].
+    + unfold rpanic_link,slot_load,with_slot in Prefix. destruct (rc_framed _); [contradiction|].
+      destruct (slot _ _); repeat (destruct Prefix as [<-|Prefix]; [apply ordinary_here; discriminate|]); contradiction.
+    + destruct Report as [<-|[<-|[<-|[<-|[]]]]]; try (apply ordinary_here; discriminate).
+      eapply runtime_here; [|now apply (runtime_external md _ _ Built)|reflexivity].
+      apply (Here (List.length (rpanic_link (context x)) + 3)).
+      unfold lines. rewrite nth_error_app2 by lia. now rewrite Nat.add_comm,Nat.add_sub.
   - intros j Range. apply No. lia.
   - eapply link_run; [exact Link|exact Frame|exact Area|exact Bounds|exact TLS|exact Origin|].
     intros j z SP A0 B0 Mapping Private.
@@ -197,3 +205,7 @@ Proof.
     exists last,(Semantics.Trap why). split; [exact Path|]. split; [exact Final|]. split; [exact I|].
     rewrite Mem. apply Failure. eapply (reported_failure (functions:=SelectRuntime.function_lower w)); [exact Heap|exact (proj1 (home_evidence _ _ _ _ _ _ _ Kept))|exact Check|exact Fail|exact M|exact Bytes|congruence|congruence].
 Qed.
+
+(** For one file every step follows the file schedule. *)
+Definition failure_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs :=
+  @failure_segment_by OutsideStep result Failure os md x rt a (FileRun a hs).

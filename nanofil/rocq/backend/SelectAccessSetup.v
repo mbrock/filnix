@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt Amd64File Located LocatedAllocation Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectLet Amd64Checks Amd64EmitEffective SelectDriver.
 From Backend Require RegsProof.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -105,22 +106,66 @@ Proof.
   - intro h. cbn [Amd64Step.step]. now rewrite Addr,Access.
 Qed.
 
+(** Both address calculations and pointer stores can load a word
+    from a register, a slot or a constant without a call. *)
+Lemma word_load_stays (mode : routing a) rc v dst : stays_on mode (rload rc v L dst).
+Proof.
+  intros x Member u. destruct v as [n|z|g]; cbn [rload class_half] in Member.
+    - destruct (nm_find n _) as [r|]; unfold with_slot in Member;
+        try match type of Member with context [slot ?cx ?k] => destruct (slot cx k) end;
+        destruct Member as [<-|[]]; apply ordinary_here; discriminate.
+    - unfold load_const_reg in Member. cbn zeta in Member.
+      repeat match type of Member with context [if ?b then _ else _] => destruct b end;
+        destruct Member as [<-|[]]; apply ordinary_here; discriminate.
+    - destruct Member as [<-|[]]. apply ordinary_here. discriminate.
+Qed.
+
+(** A [[flight]] can pick a single address calculation or a sequence
+    of loads and additions. None of those instructions makes a call. *)
+Lemma address_stays (mode : routing a) rc p delta : stays_on mode (address_lines rc p delta).
+Proof.
+  pose proof (word_load_stays mode rc) as Load.
+  assert (Into : stays_on mode (rload_into rc (Tmp p) false "rax" "eax")).
+  { intros x Member u. unfold rload_into,with_slot in Member. destruct (nm_find p _) as [r|].
+    - destruct (_ && _)%bool; [contradiction|]. destruct Member as [<-|[]]. apply ordinary_here. discriminate.
+    - destruct (slot _ _); destruct Member as [<-|[]]; apply ordinary_here; discriminate. }
+  destruct delta as [[[] [n|z|g]]|]; [..|apply Load].
+  all: cbn [address_lines rflight_addr_into flight_arg_val rsub_into radd_into ralu_comm_into andb];
+    intros x Member u; repeat match type of Member with
+    | In _ (_ ++ _) => apply in_app_iff in Member as [Member|Member]
+    | In _ (rload _ _ _ _) => exact (Load _ _ x Member u)
+    | In _ (rload_into _ _ _ _ _) => exact (Into x Member u)
+    | In _ [_] => destruct Member as [<-|[]]; apply ordinary_here; discriminate
+    | context [match ?y with Some _ => _ | None => _ end] => destruct y
+    | context [if ?b then _ else _] => destruct b
+    end.
+Qed.
+
+(** The lower bound comes from a slot or an immediate operand, so
+    loading it never calls another file. *)
+Lemma lower_stays (mode : routing a) rc v dst : stays_on mode (rlower_load rc v dst).
+Proof.
+  intros x Member u. unfold rlower_load,lower_load,slot_load,with_slot in Member.
+  destruct v; try match type of Member with context [slot ?cx ?k] => destruct (slot cx k) end;
+    destruct Member as [<-|[]]; apply ordinary_here; discriminate.
+Qed.
+
 (** The first two instructions only fill scratch registers. The
     located program can therefore stay at its original pointer use
     until the check chooses between the payload and the reporter. *)
-Lemma setup_segment {result : FileCall.exit_contract} entry rc p base delta amount off u hs ge cut rep pc tail next :
+Lemma setup_segment_by {result : FileCall.exit_contract} entry rc p base delta amount off u (mode : routing a) ge cut rep pc tail next :
   moves a c lo l u (address_lines rc p delta) (set_reg S64 RAX (raw_address base amount) u) ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem l) u off S64 Read ->
   let lines := address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx" ++ tail in
   let x := raw_address base amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let v := set_reg S64 RCX lw (set_reg S64 RAX x u) in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   lreachable ge lo l next -> placed_at code pc lines -> tail <> [] ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
   (List.length lines = S (S (List.length tail)) -> placed_at code (S (S pc)) tail ->
     get_reg S64 RAX v = x -> get_reg S64 RCX v = lw ->
-    (amd64_reaches a c pc u -> amd64_reaches a c (S (S pc)) v) -> run false next (S (S pc)) v) ->
+    (reaches mode c pc u -> reaches mode c (S (S pc)) v) -> run false next (S (S pc)) v) ->
   run false l pc u.
 Proof.
   intros Move Slot Access lines x lw v run Path Here Nonempty Inside Next.
@@ -129,20 +174,23 @@ Proof.
   pose proof (slot_access_after _ _ _ _ _ mid _ _ _ Access eq_refl eq_refl BP) as Later.
   destruct Move as (op & suf & args & A & Permit & First).
   destruct (lower_move _ _ _ _ _ Slot Later) as (op' & suf' & args' & B & Allow & Second).
+  pose proof (address_stays mode rc p delta) as Addr. rewrite A in Addr.
+  pose proof (lower_stays mode rc (Tmp p) "rcx") as Lower. rewrite B in Lower.
+  specialize (Addr _ (or_introl eq_refl) u). specialize (Lower _ (or_introl eq_refl) mid).
   unfold lines in Here,Next,Inside. rewrite A,B in Here,Next,Inside. cbn [app] in Here,Inside.
   assert (Pos : (0 < List.length tail)%nat) by (destruct tail; [contradiction|cbn; lia]).
   cbn [List.length] in Inside.
   assert (One : cut (S pc) = false) by (apply Inside; lia).
   assert (Two : cut (S (S pc)) = false) by (apply Inside; lia).
   destruct (placed_tail _ _ _ _ Here) as [At Rest]. destruct (placed_tail _ _ _ _ Rest) as [At' Tail].
-  eapply line_rule; [exact At|exact Permit|]. intro h. rewrite First. exists l. split; [apply rt_refl|].
-  rewrite One. eapply line_rule; [exact At'|exact Allow|]. intro h'. rewrite Second.
+  eapply routed_line; [exact At|exact Addr|exact Permit|]. intro h. rewrite First. exists l. split; [apply rt_refl|].
+  rewrite One. eapply routed_line; [exact At'|exact Lower|exact Allow|]. intro h'. rewrite Second.
   exists next. split; [exact Path|]. rewrite Two. apply Next; [reflexivity|exact Tail| | |].
   - unfold v. rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by easy.
     unfold x, raw_address. apply wrap_wrap.
   - unfold v. rewrite get_set_reg_same by easy. apply wrap_small,read_at_range.
-  - intro Reach. eapply reaches_step; [|exact At'|exact (Second h' (S pc))].
-    eapply reaches_step; [exact Reach|exact At|exact (First h pc)].
+  - intro Reach. eapply reach_step; [|exact At'|exact Lower|exact (Second h' (S pc))].
+    eapply reach_step; [exact Reach|exact At|exact Addr|exact (First h pc)].
 Qed.
 End Setup.
 
@@ -162,3 +210,7 @@ Proof.
     + intros r CS Miss. rewrite Same; [now apply Saved|destruct r; discriminate].
     + intros addr x Word. rewrite Bytes. now apply Words.
 Qed.
+
+(** For one file every step follows the file schedule. *)
+Definition setup_segment {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c lo l {result : FileCall.exit_contract} entry rc p base delta amount off u hs :=
+  @setup_segment_by OutsideStep rt code a c lo l result entry rc p base delta amount off u (FileRun a hs).

@@ -10,27 +10,28 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectGetter SelectHelper SelectCold SelectCopy
   SelectGetterFrame SelectFile SelectCollect SelectMap SelectMapHelper SelectScalar SelectCursorHeap SelectLiveness.
 From Backend Require SelectCursorRead SelectCursorStep SelectPollFrame.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem cursor_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc v
+Theorem cursor_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc v
     w md K ro arrays s f st locals cs b lead rest j m fuel pl rc d k q p n :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let u := thread_view outer v in let ins := Let d k VaArg [Tmp q] :: rest in
   let l := at_inst f st locals cs b (lead ++ ins) j m fuel in let cur := at_inst f st locals cs b ins j m fuel in
   let addr := align_up (load_bytes m (ptr_addr p) 8) 8 in
-  let run := segment FileCall.owned result a hs ge (layout_of md) (cuts os md) rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) rep c in
   validated md -> compiles_to_amd64 md (output_lines os) -> honest w rt ->
-  ready w md c -> returns_outside a c /\ sites_for w md c a ->
+  ready w md c -> returns_outside a c /\ services mode w md c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   mapped_slots w outer K m u -> prepared_insts lead = [] ->
   lookup q (view pm st) = Some (WPtr p) -> (k = W \/ k = L \/ k = P) -> va_cell k = Some (n,8) ->
   cursor_input w K m ro arrays v p k ->
-  amd64_reaches a c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt helper]) ->
+  reaches mode c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt helper]) ->
   (forall t base x next, let after := at_inst f (after_poll st t) locals cs b (lead ++ ins) j next fuel in
     aux_at m (ptr_addr p) = object_cap base (ro base) -> K base ->
     reg64_at t RAX = addr -> reg64_at t RDX = (if arrays base =? 0 then 0 else arrays base + (addr-base)) ->
@@ -60,7 +61,7 @@ Proof.
     pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
   assert (Skip : lreachable ge (layout_of md) l cur).
   { exact (local_run _ _ _ _ _ (local_locations ge (layout_of md) [] f st locals cs b lead ins j m fuel Lead)). }
-  eapply (helper_line w md a hs ge _ _ rep c l pc v helper); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line|
+  eapply (helper_line_by w md a mode ge _ _ rep c l pc v helper); [exact Ready|exact H|exact Built|exact Out|exact Reach|exact Line|
     | | |exact (proj1 Input)|exact (locks_at _ _ _ _ _ _ _ _ Actual)| |].
   - reflexivity.
   - unfold helper,reporter; simpl; intuition discriminate.
@@ -98,3 +99,7 @@ Proof.
       eapply waiting_change; [exact Later|exact (waiting_at _ _ _ _ _ _ _ _ _ Later (here _ _ _ _ _ _ _ _ Active) Saved Susp)|exact Regions|intros; now split|auto].
     + unfold mapped_slots,slot_words,classified,mapped_aux,aux_rows. now rewrite Regions.
 Qed.
+
+(** For one file every step follows the file schedule. *)
+Definition cursor_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs :=
+  @cursor_call_by OutsideStep result rt os a c ge (FileRun a hs).

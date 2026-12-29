@@ -14,6 +14,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   Emit SelectWindows SelectStoreBarrier SelectScalar SelectAccessPath SelectAccessRun SelectAccessSource SelectReturn SelectLet Gimso SelectMap SelectMapLocal.
 From Backend Require Import LocatedTyped SelectClearForm SelectLoad SelectLoadForm SelectStoreMoves.
 From Backend Require SelectPollFrame Amd64NativeReuseSetup SelectLocalHeapWrite SelectLocalState SelectAuxCut SelectLocalJump.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -27,7 +28,7 @@ Proof.
   unfold rlower_load,lower_load,slot_load,with_slot. destruct (slot _ _); reflexivity.
 Qed.
 
-Theorem clear_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
+Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep x c s st locals cs b lead locs
     trail rest j m fuel u K ro arrays p addr d aux cap q n block index pc side prior :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let raw := RawStorePointer 0 n (Tmp q) Validate.store_effects in
@@ -37,10 +38,10 @@ Theorem clear_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   let base := read_at S64 (bytes u) (get_reg S64 RBP u - d) in
   let tail := helper_lines rc block index n p ++ clear_lines rc block index n p in
   let lines := checked_lines rc p None side 8 Write 8 tail in let endpc := (pc + length lines)%nat in
-  let cut := cuts os md in let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let cut := cuts os md in let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   program_ok md ge -> SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> In x (items md) -> In (IFunc f) md ->
-  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a -> reached md ge c l -> amd64_reaches a c pc u ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c -> reached md ge c l -> reaches mode c pc u ->
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) -> allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   SelectPollFrame.check pm rc = true -> In (mkKind 8 true 8) (access_check_kinds (pl_blocks (lowered x))) ->
   active_frame w md os a c s first u -> body pm rc s st u -> backed c u ->
@@ -81,7 +82,7 @@ Proof.
   destruct (access_path ge md f st locals cs b [] locs (raw :: trail ++ rest) j m fuel p p None 0 q addr cap side 8 Write 8 prior
     w c K ro arrays u base Earlier Heap Root eq_refl eq_refl Skip eq_refl
     Input Low Fits ltac:(lia) Q Class Ghost Inventory) as [Half Path].
-  refine (checked_segment Failure os md x a hs ge lo rep w c s first l u K ro arrays p addr d None 0 cap side 8 Write 8 pc tail
+  refine (checked_segment_by Failure os md x a mode ge lo rep w c s first l u K ro arrays p addr d None 0 cap side 8 Write 8 pc tail
     Built Labels X (SelectPanic.framed_link _ Frame) Kind
     (report_at w md os a c s first u K m ro (lc_frame l) p _ d _ _ _ _ Ready Active Plan Ctx Body LiveNow PI Use Bits LP)
     H Root Link Move Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ Here Inside _ _).
@@ -100,7 +101,7 @@ Proof.
     assert (Alive : r_life obj = Live).
     { destruct (r_life obj) eqn:E; [reflexivity|]. pose proof (freed_end _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Kept Found) E). lia. }
     assert (Pos : pointer_position base obj addr) by (split; [exact Lo|split; [exact Hi|exact (access_aligned _ _ _ _ _ _ Pass)]]).
-    assert (Site : store_site a w md c f (lowered x) rc base m).
+    assert (Site : store_site_by a mode w md c f (lowered x) rc base m).
     { destruct Program as (Valid & Plain & Reads & Env). constructor; try assumption.
       - exists os. auto.
       - now exists obj. }
@@ -132,7 +133,7 @@ Proof.
     change (i + (19 + length (clear_lines rc block index n p)) = endpc)%nat in End.
     assert (Order : (pc <= i)%nat).
     { unfold endpc,lines,checked_lines,tail in End. rewrite !length_app,helper_length in End. lia. }
-    refine (store_interval a c ge hs rep i v w md K ro arrays s f st locals cs b ins j m fuel (lowered x) rc base block index
+    refine (store_interval_by a c ge mode rep i v w md K ro arrays s f st locals cs b ins j m fuel (lowered x) rc base block index
       n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ _ _ _ Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
     + intros y Lent. rewrite Map. now apply Back.
     + now rewrite Bytes.
@@ -156,7 +157,7 @@ Proof.
       assert (Base : contents s t d = base).
       { rewrite (Slots p P d Member (or_intror (conj eq_refl (eq_sym LP)))).
         unfold contents,at_slot,base. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Body)). reflexivity. }
-      refine (clear_payload w md os a hs ge rep x c s st last locals cs b ins trail rest j m fuel t J ro arr p d aux addr
+      refine (clear_payload_by w md os a mode ge rep x c s st last locals cs b ins trail rest j m fuel t J ro arr p d aux addr
         base obj q n block index (i+19)%nat Program (SelectRuntime.linked_origins _ _ Honest) Fn Ready Reach Plan Ctx Frame Running Stack Ret Now Older Rows Lock Used Found Alive
         Pos NZ RW Pass Aux Spare Array Lower Base Saved Member LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _) Private _).
       * intros k Range. apply Inside. change (i+19 <= k < i+19+length (clear_lines rc block index n p))%nat in Range. lia.
@@ -172,3 +173,7 @@ Proof.
            destruct (Z.eqb_spec y addr); [lia|]. destruct (_ && _) eqn:Test; [|now split].
            rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Test. lia.
 Qed.
+
+(** For one file every step follows the file schedule. *)
+Definition clear_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) w md os {rt} (a : addresses rt (output_lines os)) hs :=
+  @clear_segment_by OutsideStep result Failure w md os rt a (FileRun a hs).

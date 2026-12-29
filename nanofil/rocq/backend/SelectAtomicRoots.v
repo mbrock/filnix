@@ -12,18 +12,19 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Amd64Word Amd64Memory 
   SelectInv SelectCopy SelectRuntimePoll SelectPoll SelectPollRoots SelectPollStep SelectMap SelectMoves
   SelectAtomicSetup SelectAtomicRead SelectAtomicCall SelectAtomicFrame.
 From Backend Require SelectTrace SelectPollFrame SelectMapLocal.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem atomic_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u z
+Theorem atomic_roots_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc u z
     w md K ro arrays s f st locals cs b ins j m fuel pl rc loc base cap x index d :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in let cut := cuts os md in
-  let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) cut rep c in
   validated md -> compiles_to_amd64 md (output_lines os) -> honest w rt -> SelectRuntime.ready w md c ->
-  returns_outside a c /\ SelectRuntime.sites_for w md c a -> In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
+  returns_outside a c /\ services mode w md c -> In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
   active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
@@ -31,7 +32,7 @@ Theorem atomic_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contr
   symbol_address rt (origin_label (cx_name (rc_cx rc)) "c") = Some loc -> 0 <= loc < size_modulus S64 ->
   lower_on K m ro u base cap -> access_res m x cap 8 Read 8 = Some ok ->
   bytes z = bytes u -> mapped z = mapped u -> body pm rc s st z ->
-  get_reg S64 RAX z = x -> get_reg S64 RCX z = base -> amd64_reaches a c pc z ->
+  get_reg S64 RAX z = x -> get_reg S64 RCX z = base -> reaches mode c pc z ->
   placed_at (output_lines os) pc (pointer_load_effect (rc_cx rc) b index AtomicRead ++ rflight_store rc d) ->
   (forall i, (pc < i <= pc+5)%nat -> cut i = false) ->
   (forall t more arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
@@ -69,7 +70,7 @@ Proof.
     pose proof (proj1 (exit_link _ _ _ Area Framed)). unfold frame_link,at_slot. lia. }
   set (arg := arguments z). set (v := restore (rc_cx rc) arg loc).
   change (effective_address (mkAddress RBP (eight - cx_base (rc_cx rc))) arg = top r + 8) in Address.
-  refine (setup a hs ge _ cut rep c l pc z _ b index d rc loc Disp Symbol _ _ Reach Here _ _).
+  refine (setup_by a mode ge _ cut rep c l pc z _ b index d rc loc Disp Symbol _ _ Reach Here _ _).
   - fold arg. rewrite Address. left. fold outer. unfold stack_slack. lia.
   - fold arg. rewrite Address. apply (SelectTrace.stack_word w md c); [exact Ready| |fold outer; unfold stack_slack; lia|fold outer; lia].
     intros y L. change (mapped z y = mapped (call_machine c) y). rewrite M. now apply Map.
@@ -79,7 +80,7 @@ Proof.
     { unfold v,restore. rewrite Address. cbn [set_bytes set_reg bytes]. now rewrite <- B. }
     assert (Private : private_change outer u v).
     { intros y Away. split; [rewrite Store; apply write_bytes_outside; change (y < top r+8 \/ top r+8+8 <= y); unfold stack_slack in *; lia|now rewrite <- M]. }
-    refine (invoke w md a hs ge _ cut rep c l i u v K ro arrays base cap x Ready H Comp Out Heap Root Pass M Private _ Align _ _ Arrive Call _).
+    refine (invoke_by w md a mode ge _ cut rep c l i u v K ro arrays base cap x Ready H Comp Out Heap Root Pass M Private _ Align _ _ Arrive Call _).
     + change (limit outer <= stack r <= stack outer). lia.
     + change (get_reg S64 RDI (set_reg S64 RDI (get_reg S64 RAX z) z) = x).
       rewrite get_set_reg_same by easy. now rewrite wrap_small by apply get_reg_range.
@@ -128,3 +129,7 @@ Proof.
            rewrite (proj1 Frame),(proj1 (proj2 Frame)). pose proof (slot_origin _ _ _ _ Good Framed).
            pose proof (slot_range _ _ _ _ Good). unfold at_slot in *. lia.
 Qed.
+
+(** For one file every step follows the file schedule. *)
+Definition atomic_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs :=
+  @atomic_roots_by OutsideStep result rt os a c ge (FileRun a hs).
