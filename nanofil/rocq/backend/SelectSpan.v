@@ -109,7 +109,7 @@ Proof.
     unfold pm in *. cbn -[lookup view lo_place op_res] in Input |- *. rewrite Input. cbn -[op_res]. now rewrite Result. }
   destruct (write_result md entry ge f (lowered x) rc st locals cs b locs rest j m fuel d W (SpanTest low high) [Tmp p] u v dst bit
     Skip Plan Ctx (or_introl eq_refl) Member Unique Place Saved Rep (proj1 Same) (proj1 (proj2 Same))
-    (fun s => preserve_body _ _ s _ _ _ Same) Small Eval) as (next & Reach & [Next Active] & Effect).
+    (fun s => preserve_body _ _ s _ _ _ Same) Small Eval) as (next & Reach & [Next Active] & [Effect Flow]).
   exists next. split; [exact Reach|]. destruct (Exit None next _ Reach Next eq_refl) as [Cut' [Site' Frame]].
   rewrite Cut'. apply leaf. split; [exact Site'|]. constructor; try assumption.
   - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.

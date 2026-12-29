@@ -36,11 +36,12 @@ Qed.
 
 Lemma fence_reach ge lo f st locals cs b lead trail rest j m fuel :
   prepared_insts lead = [] -> prepared_insts trail = [] ->
-  lreachable ge lo (cursor f st locals cs b (lead ++ Fence :: trail ++ rest) j m fuel)
+  local_path ge lo [] (cursor f st locals cs b (lead ++ Fence :: trail ++ rest) j m fuel)
     (cursor f st locals cs b rest j m fuel).
 Proof.
-  intros Head Tail. eapply rt_trans; [eapply skip_locations; exact Head|].
-  eapply rt_trans; [|eapply skip_locations; exact Tail]. apply rt_step.
+  intros Head Tail. eapply rt_trans; [eapply local_locations; exact Head|].
+  eapply rt_trans; [|eapply local_locations; exact Tail]. apply rt_step.
+  split; [|split; [reflexivity|intros n _ []]].
   eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
     (c':=config_of lo (cursor f st locals cs b (trail ++ rest) j m fuel));
     try apply loses_same; try reflexivity.
@@ -87,11 +88,16 @@ Proof.
     + rewrite Lines. discriminate.
     + rewrite Lines. intros _ Active j Placed. cbn [fragment_with].
       split; [eexists; split; [reflexivity|intros; discriminate]|]. intro h. rewrite mfence_step.
+      assert (EmptyTail : prepared_insts (trail ++ locs) = []) by
+        (unfold prepared_insts in *; now rewrite flat_map_app,Last,Skip).
+      pose proof (fence_reach ge (layout_of md) (fn x) st locals cs (eb_label eb) lead (trail ++ locs)
+        rest (b_jump b) m fuel Head EmptyTail) as Path'.
       exists (cursor (fn x) st locals cs (eb_label eb) rest (b_jump b) m fuel). split.
-      * apply fence_reach; [exact Head|]. unfold prepared_insts in *. now rewrite flat_map_app,Last,Skip.
+      * exact (local_run _ _ _ _ _ Path').
       * left. split; [reflexivity|]. split.
         -- split; [split; [reflexivity|now exists st]|exact Active].
-        -- unfold private_effect. repeat split; try reflexivity. intros home cap Cell. now exists home.
+        -- split; [|exists []; split; [exact Path'|now apply fixed_slots]].
+           unfold private_effect. repeat split; try reflexivity. intros home cap Cell. now exists home.
     + rewrite Lines. cbn [List.length]. intros; lia.
     + intros dst next j _ [-> [st' ->]] Dest. cbn [destination] in Dest. subst j. rewrite End.
       split; [exact Cut'|]. split; [apply Site'; [reflexivity|now rewrite Name]|].
