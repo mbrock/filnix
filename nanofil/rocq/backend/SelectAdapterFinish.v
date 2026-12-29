@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AllocatedHome Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64Labels Amd64LoopGuard
   EmitObject Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep
   SelectStack SelectCall SelectReturn SelectDriver SelectInv SelectFile SelectFragment SelectWindows SelectInline SelectMoves
-  SelectAdapterStep SelectAdapterExit SelectAdapterResume SelectAdapterCopy SelectAdapterRoots.
+  SelectAdapterStep SelectAdapterExit SelectAdapterResume SelectAdapterCopy SelectAdapterRoots SelectRelease.
 From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -47,7 +47,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw :
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller ->
   local_objects (lf_fn lf) = [] -> call_home pm caller dest -> adapter_window md os a lf cs caller dest f s resume ->
-  adapter_link md outer cs parent before ls caller s -> rc_framed caller = true ->
+  adapter_link md outer cs parent before ls caller s (stack_bytes (SelectHomes.stack_words f)) -> rc_framed caller = true ->
   frame_link caller parent <> 0 -> backed c before -> frame_ready (mkLConfig lf cs m fuel) ->
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before ->
   limit outer - stack_slack <= stack s + 8 ->
@@ -59,7 +59,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw :
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   run (cut resume) l resume v.
 Proof.
-  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (Pages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
+  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (OldPages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
     Window Link Framed NZ Back Control Old Low Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
   pose proof Program as (Valid & Plain & Keep & Env).
   pose proof (here w md rt _ _ _ _ _ Old) as (p & q & P0 & Q0 & Body).
@@ -67,41 +67,50 @@ Proof.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   pose proof (SelectRuntime.initial_cc _ _ _ Ready) as Space.
   assert (BackV : backed c v) by (unfold backed; rewrite Same; exact Map).
-  destruct (adapter_stack md c lf pd cs s u links parent before ls caller Chain Link Frame Apart v SP Bytes)
+  set (drop := stack_bytes (SelectHomes.stack_words f)) in *.
+  pose proof (proj1 (proj2 Link)) as Amount.
+  destruct (adapter_stack md c lf pd cs s u links parent before ls caller Chain drop Link Frame Apart v SP Bytes)
     as (Start & Gap & High & _).
   assert (Floor : limit outer - stack_slack <= stack v) by lia.
-  destruct (adapter_saved w md c Ready lf pd cs s u links parent before ls caller Chain Link Frame Apart v SP Bytes Floor Regs BackV)
+  destruct (adapter_saved w md c Ready lf pd cs s u links parent before ls caller Chain drop Link Frame Apart v SP Bytes Floor Regs BackV)
     as (BX & PagesV & Save & Addr).
   unfold adapter_window in Window.
   remember (Abi.generic_result (SelectResult.result_binding caller dest)) as pair eqn:Pair. destruct pair as [need cells].
-  destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & _ & _ & Bound & Address & BodyAt & TailAt & Interior & Rest & Exit).
+  destruct Window as (_ & _ & res & done & retok & exc & finish & last & Res & _ & Kind & _ & _ & Bound & Address & BodyAt & TailAt & Interior & Rest & Exit).
+  fold drop in Address,BodyAt,Interior.
   rewrite Address in Addr.
-  pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done resume v before last None
-    Kind Res Space BackV BX Clear ltac:(cbn; lia) Floor) as Run.
-  cbn [packet_drop save_size] in Run. rewrite !Z.add_0_r in Run.
+  pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done resume v before last drop false
+    Kind Res Space BackV BX Clear ltac:(lia) Floor) as Run.
+  cbn [save_size extra_pops] in Run. rewrite !Z.add_0_r in Run.
   specialize (Run ltac:(lia) PagesV I Save Bound Addr).
-  set (lines := tl (generic_entry_call res 0 done) ++ [ins "pop" "q" [reg "rbx"];ins0 "ret" []]) in *.
+  set (lines := tl (generic_entry_call res drop done) ++ [ins "pop" "q" [reg "rbx"];ins0 "ret" []]) in *.
   assert (Nonempty : lines <> []) by (unfold lines; intro E; apply app_eq_nil in E as [_ E]; discriminate).
   replace (cut resume) with (match lines with [] => cut resume | _ => false end)
     by (destruct lines; [reflexivity|symmetry; apply Interior; cbn [List.length]; lia]).
   refine (placed_continuation FileCall.owned result a hs c ge lo cut
     (rep os md (inv w md os a ge)) _ (resume + List.length lines)%nat l _ lines resume l v (rt_refl _ _ _) BodyAt eq_refl ltac:(intros; apply Interior; lia) Run).
   intros dst next t i _ (-> & -> & g & h & ->) Dst. change (i = last) in Dst. subst i.
-  set (z := restored c (fn_ret f) v before None h).
-  pose proof (adapter_body w md c Ready lf pd cs s u links parent before ls caller Chain Link Frame Apart v SP Bytes Floor Regs pl (fn_ret f) h Plan Ctx Body BP Top) as Fresh.
+  set (z := restored c (fn_ret f) (released drop g v) before false h).
+  pose proof (adapter_body w md c Ready lf pd cs s u links parent before ls caller Chain drop Link Frame Apart v SP Bytes Floor Regs pl (fn_ret f) g h Plan Ctx Body BP Top) as Fresh.
+  assert (Pages : mapped z = mapped u) by (change (mapped (released drop g v) = mapped u); now rewrite released_map).
+  assert (BackZ : backed c z) by (unfold backed; now rewrite Pages).
+  assert (Zero : get_reg S64 RAX z = 0) by (change (get_reg S64 RAX (released drop g v) = 0); now rewrite released_reg by easy).
+  assert (Word : forall sh, read_at S64 (bytes z) (tls outer + offset sh 0) = result_half sh (clear_half (fn_ret f) sh) v).
+  { intro sh. unfold z,outer. rewrite restored_word. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|].
+    apply released_reg. now destruct sh. }
   pose proof (body_frame _ _ _ _ _ Fresh) as Before.
   pose proof (proj1 Link) as Susp. pose proof Susp as (Tail & _ & _ & _ & _ & TLS & Head & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
   destruct (chain_bounds _ _ _ _ _ _ Tail) as (_ & _ & Parent).
   assert (Agree : forall y, y < tls s + 16 \/ tls s + 24 <= y -> ~ cc outer y -> bytes z y = bytes u y).
-  { intros y Away N. unfold z. rewrite restored_bytes by exact N. now apply Bytes. }
+  { intros y Away N. unfold z. rewrite restored_bytes by exact N. rewrite released_bytes. now apply Bytes. }
   assert (Private : private_change outer u z).
-  { intros y Away. split; [apply Agree; [rewrite Thread; lia|tauto]|now rewrite <- Same]. }
+  { intros y Away. split; [apply Agree; [rewrite Thread; lia|tauto]|now rewrite Pages]. }
   assert (Stack : forall y, stack s + 8 <= y < stack outer + 8 -> bytes z y = bytes u y).
   { intros y Y. apply Agree; [lia|]. intro In. exact (proj2 (proj2 Space y In) ltac:(fold outer; lia)). }
   assert (Current : active_frame w md os a c parent (mkLConfig (with_store lf (refresh (lf_store lf) z)) cs m fuel) z).
   { refine (restore_frame w md os a c s parent before lf cs m fuel caller pl ls u z _ pd links _ Chain _ _ Susp
-      (Z.le_refl _) eq_refl (fun _ _ => eq_refl) Plan Ctx Framed NZ Back BackV Stack Old _).
+      (Z.le_refl _) eq_refl (fun _ _ => eq_refl) Plan Ctx Framed NZ Back BackZ Stack Old _).
     - exact (inline_links _ _ _ _ _ _ Ready Child Private Low Agree).
     - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Agree; [lia|unfold cc,cc_at; lia].
     - exists pl,caller. exact (conj Plan (conj Ctx Fresh)). }
@@ -110,8 +119,8 @@ Proof.
   { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
   assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply Size).
   refine (copy_result a hs c ge cut (rep os md (inv w md os a ge)) result md l lf x lw cap
-    parent z caller pl dest last exc retok finish Unique _ _ Valid Member Ctx Space BackV (bounds_at w md os a _ _ _ _ Current) Parent
-    Framed (area w md rt _ _ _ _ _ Current pl caller Plan Ctx) Fresh _ Home Clear eq_refl _ LW _ _ _).
+    parent z caller pl dest last exc retok finish Unique _ _ Valid Member Ctx Space BackZ (bounds_at w md os a _ _ _ _ Current) Parent
+    Framed (area w md rt _ _ _ _ _ Current pl caller Plan Ctx) Fresh _ Home Zero eq_refl _ LW _ _ _).
   - unfold copy_lines. rewrite <- Pair. exact TailAt.
   - unfold copy_lines. rewrite <- Pair. exact Rest.
   - assert (Eq : pm = allocated_placement (lf_fn lf) pl caller).
@@ -119,8 +128,8 @@ Proof.
     change (forall d k e, In (d,k) (pm_temps pm) -> occupies pm d k (HSlot e) -> slot_ok caller parent z e).
     rewrite Eq. intros. eapply (slots w md rt _ _ _ _ _ Current pl caller); eassumption.
   - rewrite <- Data. apply Size.
-  - unfold z. now rewrite restored_word.
-  - unfold z. now rewrite restored_word.
+  - exact (eq_trans (Word false) Data).
+  - exact (eq_trans (Word true) Shadow).
   - intros out t Copy Writes. pose proof Writes as (New & Local & Map' & _).
     set (next := mkLConfig (with_store lf out) cs m fuel).
     assert (Step : lstep ge lo l next).
@@ -137,13 +146,13 @@ Proof.
     + destruct Path as (n & init & first & Neg & Init & Reach). exists n,init,first. split; [exact Neg|].
       split; [exact Init|eapply append_core; [exact Reach|now apply rt_step]].
     + exact (replay_one _ _ _ _ _ _ Program Ready Replay Step eq_refl).
-    + unfold backed. rewrite Map'. exact BackV.
+    + unfold backed. rewrite Map'. exact BackZ.
     + apply running; [exact Control|now exists parent|exact StartAt].
     + refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links K ro arrays x cap lw out t
-        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins _ Free Member Objects Home Plan Ctx Framed Control _ Parent Apart Same Private Stack Before State Root LW Writes).
-      { intros Head' Meta. split; [unfold SelectMap.outer_mapped; change (mapped z) with (mapped v); now rewrite Same|].
+        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins _ Free Member Objects Home Plan Ctx Framed Control _ Parent Apart Pages Private Stack Before State Root LW Writes).
+      { intros Head' Meta. split; [unfold SelectMap.outer_mapped; rewrite Pages; exact OldPages|].
         rewrite Head'. split.
-        2: { eapply SelectMapLocal.private_aux with (base:=outer) (low:=stack s+8); [|rewrite <- Thread; exact (proj1 Slots)|exact Arrays|exact Meta|exact Same|].
+        2: { eapply SelectMapLocal.private_aux with (base:=outer) (low:=stack s+8); [|rewrite <- Thread; exact (proj1 Slots)|exact Arrays|exact Meta|exact Pages|].
              - pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). unfold outer in *. lia.
              - intros p _ Away Buffer. apply Agree; [now rewrite Thread|exact Buffer]. }
         eapply SelectMapLocal.saved_map; [exact Slots|exact Meta|].

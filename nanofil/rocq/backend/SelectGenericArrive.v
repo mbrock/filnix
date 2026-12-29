@@ -83,9 +83,17 @@ Proof.
   { apply wrap_small. pose proof (get_reg_range S64 RSP t). fold (stack t) in *. lia. }
   assert (Image : bytes entry = write_at S64 (bytes t) (stack t-8) (address_of a resume)).
   { unfold entry,push_address. cbn [bytes set_bytes set_reg]. now rewrite Small. }
+  assert (Zero : stack_bytes (stack_words g) = 0).
+  { destruct (proj2 (locations _ _ _ _ Given) 0 bank Fits) as [Classes Bank].
+    unfold stack_words,typed_locations. rewrite Classes. change (form_short_regs Registers) with (map fst bank).
+    now rewrite Bank. }
   assert (Window : adapter_window md os a lf cs rc d g entry resume).
   { unfold adapter_window. unfold tail,return_lines in There,Free,Exit.
     destruct (Abi.generic_result (SelectResult.result_binding rc d)) as [amount out].
+    rewrite Zero,Z.add_0_r. split.
+    { clear -Given Fits. change (List.length zs <= 4)%nat in Fits.
+      assert (Le : (List.length (fn_params g) <= List.length zs)%nat) by (induction Given; cbn in *; lia). lia. }
+    split; [clear -Given; induction Given; constructor; cbn; auto|].
     exists res,(name ++ ".done")%string,(local_label (rc_cx rc) block (decimal idx) "retok"),
       (special_label (rc_cx rc) "exc"),(local_label (rc_cx rc) block (decimal idx) "done"),last.
     split; [exact Return|]. split; [exact Reg|]. split; [exact Ret|]. split; [exact Bound|].
@@ -109,7 +117,7 @@ Proof.
   destruct (enter_body w md os a ge c s u f st b [] rest j cs m fuel pl rc d q args g first bs (init entry) target resume
     ls entry ys zs adapter (ready_bank c adapter need h) Valid Plain Reads Env Honest Ready Path Back Roots State Neg
     eq_refl Member Suffix Plan Ctx Framed NZ Objects Home Given Fetch Fits Blocks Fixed Unique
-    ltac:(intros p z P0 Z; specialize (Reserve p z P0 Z); lia) (Load entry) Chain Count Link Child Window Apart
+    ltac:(intros p z P0 Z; specialize (Reserve p z P0 Z); lia) (Load entry) Chain Count ltac:(rewrite Zero; exact Link) Child Window Apart
     ltac:(fold outer; unfold stack_slack; lia) Mod Map Private Above ltac:(intros x [<-|[<-|[<-|[<-|[]]]]]; reflexivity))
     as (Back' & NextRoots & Incoming & Packet).
   split; [|exact (conj Back' (conj NextRoots (conj Incoming Packet)))].

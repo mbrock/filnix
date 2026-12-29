@@ -1453,7 +1453,7 @@ Proof.
                           | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
                    destruct Adapter as (inner & caller & d & resume & parent & before & ls' & _ & _ & _ & _ & _ & _ & Window & _).
                    unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
-                   destruct Window as (res & done & retok & exc & finish & last & _ & _ & Kind & _).
+                   destruct Window as (_ & _ & res & done & retok & exc & finish & last & _ & _ & Kind & _).
                    cbn [lc_frame lf_fn] in Kind. unfold wide_exit in Wide.
                    destruct Kind as [Ty|[Ty|[Ty|[Ty|[]]]]]; rewrite <- Ty in Wide;
                      destruct q; repeat match goal with
@@ -1725,7 +1725,7 @@ Proof.
          destruct d as [[[dst|]|]| |]; discriminate.
        - destruct Adapter as (inner & caller & d & resume & parent & before & ls & _ & _ & _ & _ & _ & _ & Window & _).
          unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
-         destruct Window as (res & done & retok & exc & finish & last & _ & _ & Ty & _).
+         destruct Window as (_ & _ & res & done & retok & exc & finish & last & _ & _ & Ty & _).
          cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. simpl in Ty. intuition discriminate.
        - destruct Thunk as (inner & caller & d & resume & parent & before & ls & entry & mid & outgoing & alloc & pop & _ & _ & _ & _ & Ty & _).
          cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. destruct d as [[dst|]|]; discriminate. }

@@ -52,7 +52,7 @@ Lemma save_adapter w md os {rt} (a : addresses rt (output_lines os)) c inner f s
   backed c u -> call_machine inner = entry -> borrowed c inner ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
-  adapter_link md outer cs s u ls rc entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
+  adapter_link md outer cs s u ls rc entry (stack_bytes (SelectHomes.stack_words g)) -> rc_framed rc = true -> frame_link rc s <> 0 ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> call_home (lo_place (layout_of md) f) rc d ->
   local_objects f = [] -> adapter_window md os a lf cs rc d g entry resume -> returns_to w md os a c entry g ((lf,pd)::cs).

@@ -71,7 +71,7 @@ Proof.
     - destruct Adapter as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
         Framed & NZ & Back & Normal & Empty & Objects & Point & Old). subst pd.
       pose proof Window as Wnd. unfold adapter_window in Wnd. destruct (Abi.generic_result _) as [need cells] in Wnd.
-      destruct Wnd as (res & done & retok & exc & finish & last & _ & _ & _ & Bound & Address & _).
+      destruct Wnd as (_ & _ & res & done & retok & exc & finish & last & _ & _ & _ & Bound & Address & _).
       exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
       intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m fuel f st b j d links ls K ro arrays resume v x cap lw
       Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx

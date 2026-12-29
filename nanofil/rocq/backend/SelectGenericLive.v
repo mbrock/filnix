@@ -39,7 +39,7 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
   (packet g ys entry -> loaded (lo_place lo g) (bindings g ys) init) ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
-  adapter_link md outer cs s u ls rc entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
+  adapter_link md outer cs s u ls rc entry (stack_bytes (SelectHomes.stack_words g)) -> chain md outer callers entry entry (frame_link rc s::ls) ->
   adapter_window md os a lf cs rc d g entry resume ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   limit outer - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
@@ -98,7 +98,7 @@ Proof.
   assert (Borrow : borrowed c inner) by (right; intros i At; now elim (No i)).
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
   - exists resume. apply (resolve _ _ a). unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
-    destruct Window as (res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].
+    destruct Window as (_ & _ & res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_adapter w md os a c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
         Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window).

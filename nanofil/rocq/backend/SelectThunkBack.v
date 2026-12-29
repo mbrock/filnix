@@ -85,9 +85,9 @@ Proof.
   assert (Start : pc = first).
   { rewrite Address in Addr. eapply (address_injective a); eassumption. }
   subst pc.
-  pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done first v mid last (Some drop)
+  pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done first v mid last drop true
     Kind Res Space Map (eq_trans (Regs HRbx ltac:(cbn; auto)) (eq_trans BX TLS)) Clear (proj1 Amount) ltac:(fold outer; lia)) as Run.
-  cbn [packet_drop save_size extra_words extra_pops] in Run.
+  cbn [save_size extra_words extra_pops] in Run.
   specialize (Run ltac:(fold outer; lia) ltac:(intros; apply Pages; lia)
     ltac:(rewrite !Same by lia; replace (stack v + drop) with (stack s + drop + 8) by lia;
        rewrite A; replace (stack s + drop + 8 + 8) with (stack s + drop + 16) by lia; auto)
@@ -100,7 +100,7 @@ Proof.
   refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _
     (rt_refl _ _ _) Body eq_refl ltac:(intros; apply Inside; lia) Run).
   intros dst next t i _ (-> & -> & g & h & ->) Dst. change (i = last) in Dst. subst i.
-  set (z := restored c (fn_ret f) (released drop g v) mid (Some drop) h).
+  set (z := restored c (fn_ret f) (released drop g v) mid true h).
   assert (ZMap : mapped z = mapped v) by (change (mapped (released drop g v) = mapped v); apply released_map).
   assert (ZBytes : forall p, ~ cc outer p -> bytes z p = bytes v p).
   { intros p Away. unfold z. rewrite restored_bytes by exact Away. now rewrite released_bytes. }

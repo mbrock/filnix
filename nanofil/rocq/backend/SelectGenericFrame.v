@@ -24,7 +24,7 @@ Theorem adapter_chain md c cs parent before links lf pd pl rc u addr :
   read_at S64 (bytes before) (tls parent) = limit parent ->
   (forall a, private_word rc parent a -> stack before <= a /\ a <= stack parent) ->
   (rc_framed rc = true -> frame_link rc parent <> 0 /\ frame_link rc parent <> tls parent + 16) ->
-  adapter_link md outer cs parent before links rc entry /\
+  adapter_link md outer cs parent before links rc entry 0 /\
   chain md outer ((lf,pd)::cs) entry entry (if rc_framed rc then frame_link rc parent :: links else links).
 Proof.
   intros outer sy f entry Chain Plan Ctx State Space Low Range SP Pos TLS Bytes BP BX Saved Regs Apart Limit Slots Link.
@@ -53,7 +53,8 @@ Proof.
       * exact (Regs HR13 ltac:(cbn; auto) ltac:(discriminate)).
       * exact (Regs HR14 ltac:(cbn; auto) ltac:(discriminate)).
       * exact (Regs HR15 ltac:(cbn; auto 6) ltac:(discriminate)).
-    + split; [lia|]. split; [exact BX|]. rewrite Floor. replace (stack u-8+8) with (stack u) by lia.
+    + split; [lia|]. split; [reflexivity|]. split; [lia|]. split; [exact BX|].
+      rewrite Z.add_0_r,Floor. replace (stack u-8+8) with (stack u) by lia.
       unfold entry,push_address. rewrite Small. cbn [bytes set_reg set_bytes].
       rewrite read_write_at_apart; [exact Saved|cbn; lia].
   - eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia; try solve [intros; reflexivity].

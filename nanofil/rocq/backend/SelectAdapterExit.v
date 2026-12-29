@@ -97,22 +97,18 @@ Proof.
   unfold result_buffer,save_half. rewrite !bytes_set_bytes. now rewrite !read_write_at_apart by apply Away.
 Qed.
 
-(** Both adapters copy the result in the same way. Only the variadic
-    one has a stack packet and the two extra saves. A zero-byte packet
-    still has both saves, so we distinguish it from no packet. *)
-Definition packet_drop (extra : option Z) := match extra with Some n => n | None => 0 end.
-Definition save_size (extra : option Z) := match extra with Some _ => 16 | None => 0 end.
-Definition extra_pops (extra : option Z) := match extra with
-  | Some _ => [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]] | None => [] end.
+(** Both adapters can pass arguments on the stack. Only the adapter
+    that promotes the packet saves two extra registers. *)
+Definition save_size (extra : bool) := if extra then 16 else 0.
+Definition extra_pops (extra : bool) := if extra then
+  [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]] else [].
 
-Definition extra_words (extra : option Z) before v p := match extra with
-  | None => True
-  | Some _ => read_at S64 (bytes v) p = get_reg S64 R13 before /\
-      read_at S64 (bytes v) (p+8) = get_reg S64 R12 before end.
+Definition extra_words (extra : bool) before v p := if extra then
+  read_at S64 (bytes v) p = get_reg S64 R13 before /\
+  read_at S64 (bytes v) (p+8) = get_reg S64 R12 before else True.
 
-Definition extra_restored (extra : option Z) before p v := match extra with
-  | None => v
-  | Some _ => pop R12 (p+8) (get_reg S64 R12 before) (pop R13 p (get_reg S64 R13 before) v) end.
+Definition extra_restored (extra : bool) before p v := if extra then
+  pop R12 (p+8) (get_reg S64 R12 before) (pop R13 p (get_reg S64 R13 before) v) else v.
 
 Definition restored r v before extra h :=
   let u := set_reg S64 RDX 8 (result_buffer r (tested h v)) in
@@ -122,18 +118,18 @@ Definition restored r v before extra h :=
 (** The body has already popped its own return address. The adapter
     releases any stack arguments before testing the exception bit.
     After copying the result it restores its registers in reverse order. *)
-Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v before last extra :
-  let start := stack v + packet_drop extra in let p := start + save_size extra in
+Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v before last drop extra :
+  let start := stack v + drop in let p := start + save_size extra in
   In r [RVoid; RClass W; RClass L; RClass P] -> Abi.adapter_return r = Some res ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
-  0 <= packet_drop extra <= 496 -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
+  0 <= drop <= 496 -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
   (forall x, start <= x <= p+8 -> accessible S64 x v = true) -> extra_words extra before v start ->
   read_at S64 (bytes v) p = get_reg S64 RBX before -> (last < List.length code)%nat ->
   read_at S64 (bytes v) (p+8) = address_of a last ->
   fragment result a c ge lo
     (fun dst next t => dst = Some (Resume last) /\ next = l /\
-      exists g h, t = restored r (released (packet_drop extra) g v) before extra h)
-    (tl (generic_entry_call res (packet_drop extra) done) ++ extra_pops extra ++
+      exists g h, t = restored r (released drop g v) before extra h)
+    (tl (generic_entry_call res drop done) ++ extra_pops extra ++
       [ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) pc l v.
 Proof.
   intros start p Kind Res Space Back Base Clear Drop Low High Map Extra BX Bound Addr.
@@ -141,7 +137,7 @@ Proof.
   pose proof (get_reg_range S64 RSP s) as Max. pose proof (get_reg_range S64 RSP v) as Min.
   fold (stack s) in Max. fold (stack v) in Min.
   rewrite (exit_lines r res done _ Kind Res), <- app_assoc. apply release_step; [unfold stack_slack; lia|].
-  intro g. set (w := released (packet_drop extra) g v).
+  intro g. set (w := released drop g v).
   assert (SP : stack w = start) by (unfold w; rewrite released_stack,wrap_small by lia; reflexivity).
   assert (Back' : backed c w) by (unfold backed,w; rewrite released_map; exact Back).
   assert (Base' : get_reg S64 RBX w = tls s) by (unfold w; rewrite released_reg by discriminate; exact Base).
@@ -162,7 +158,7 @@ Proof.
     cbn [save_size] in *. rewrite wrap_small by lia. lia. }
   enough (forall i, fragment result a c ge lo
     (fun dst next t => dst = Some (Resume last) /\ next = l /\
-      exists g h, t = restored r (released (packet_drop extra) g v) before extra h)
+      exists g h, t = restored r (released drop g v) before extra h)
     [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] i l y) as Finish.
   { unfold y in Finish. destruct extra; [|apply Finish]. cbn [extra_words] in Extra. destruct Extra as [R13val R12val].
     cbn [save_size] in *. set (q := pop R13 start (get_reg S64 R13 before) u).

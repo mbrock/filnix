@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine
   Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop Amd64File Amd64LoopGuard Located LocatedAllocation
   Amd64AuditCompiler Amd64StaticUsesLines Gimso SelectRep SelectStack SelectCall SelectReturn SelectRelease SelectDriver.
-From Backend Require SelectResult SelectWindows EmitThunk SelectThunkExit.
+From Backend Require SelectResult SelectWindows EmitThunk SelectThunkExit SelectHomes.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -54,20 +54,26 @@ Qed.
 Definition converted_pending r t := let dst := result_words r in let src := return_words t in
   mkPending r (if same_words dst src then None else Some (dst,src)).
 
-Definition adapter_link md outer cs parent before ls caller s :=
+(** Each of the 32 cells can supply two pointer words. Four words fit
+    in registers, so the adapter reserves at most 480 bytes below RBX. *)
+Definition adapter_link md outer cs parent before ls caller s pop :=
   suspended md outer cs parent before ls caller (set_reg S64 RBX (get_reg S64 RBX before) s) s /\
-  stack s + 24 = stack before /\ get_reg S64 RBX s = tls parent /\
-  read_at S64 (bytes s) (stack s+8) = get_reg S64 RBX before.
+  0 <= pop <= 480 /\ pop mod 16 = 0 /\
+  stack s + pop + 24 = stack before /\ get_reg S64 RBX s = tls parent /\
+  read_at S64 (bytes s) (stack s+pop+8) = get_reg S64 RBX before.
 
 Definition adapter_window md os {rt} (a : addresses rt (output_lines os)) lf cs caller d f s resume :=
   let code := output_lines os in let r := SelectResult.result_binding caller d in
   let '(need,results) := Abi.generic_result r in
+  let pop := stack_bytes (SelectHomes.stack_words f) in
+  (List.length (fn_params f) <= 32)%nat /\
+  Forall (fun p => In (fst p) [W;L;P]) (fn_params f) /\
   exists res done retok exc finish last,
     Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\
     In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] /\
     (resume < List.length code)%nat /\ caller_pc s = address_of a resume /\
-    (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+16) = address_of a last /\
-    let body := tl (generic_entry_call res 0 done) ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
+    (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+pop+16) = address_of a last /\
+    let body := tl (generic_entry_call res pop done) ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
     let tail := [ins "test" "b" [imm 1; reg "al"]; ins0 "jnz" [sym exc]] ++
       rgeneric_results caller need results retok ++ [label finish] in
     placed_at code resume body /\ placed_at code last tail /\

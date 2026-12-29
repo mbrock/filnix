@@ -341,7 +341,7 @@ Definition adapter_case c s f lf pd rest (prior : machine -> Prop) :=
       allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller) /\
     call_home (lo_place lo (lf_fn lf)) caller d /\
     adapter_window md outputs a lf rest caller d f s resume /\
-    adapter_link md (call_machine c) rest parent before ls caller s /\
+    adapter_link md (call_machine c) rest parent before ls caller s (Layout.stack_bytes (SelectHomes.stack_words f)) /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
     lf_doomed lf = None /\ lf_locals lf = [] /\ local_objects (lf_fn lf) = [] /\ (forall name pred, lf_at lf <> Enter name pred) /\
     forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
@@ -395,7 +395,7 @@ Proof.
     exists inner,pc. auto.
   - destruct Adapter as (inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & Window & _).
     unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
-    destruct Window as (res & done & ok & exc & finish & last & _ & _ & _ & Bound & PC & _).
+    destruct Window as (_ & _ & res & done & ok & exc & finish & last & _ & _ & _ & Bound & PC & _).
     exists inner,pc. auto.
   - destruct Thunk as (inner & caller & d & resume & parent & before & ls & entry & mid & outgoing & alloc & pop &
       Eq & Loan & _ & _ & _ & _ & _ & _ & Window & _).
