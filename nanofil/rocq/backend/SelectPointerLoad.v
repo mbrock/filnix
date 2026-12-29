@@ -127,7 +127,7 @@ Proof.
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
     destruct (read_offset ge x pm st entry u delta c m Pm Body Index Bounds
-      ltac:(intros sub name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
+      ltac:(intros sub name IsIndex; subst delta; apply (Typed _ _ Ready Reach name L); destruct sub; first [now left | right; now left]))
       as (amount & AtIndex & Offset).
     { intros name cls ofs Member Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx);
         cbn [lc_frame lf_fn]; rewrite <- Pm; [exact Member|now left]. }
@@ -171,7 +171,7 @@ Proof.
         m fuel p ptr delta amount q baseAddr cap side 8 Read 8 prior w c K ro arrays u _ Earlier
         (retained_heap _ _ _ _ _ _ _ _ HereHeap) Root Offset Gap Skip F Input Lower Fits ltac:(lia) Q (fun j => U _ _ j Q) Ghost Inventory)
         as [Half Guard].
-      refine (checked_segment Failure os md x a hs ge lo rel w c entry firstLoad firstLoad u K ro arrays p baseAddr slotP delta amount cap side 8 Read 8 (start os x) tail
+      refine (checked_segment Failure os md x a hs ge lo rel w c entry firstLoad firstLoad u K ro arrays p (index_base delta baseAddr) slotP delta amount cap side 8 Read 8 (start os x) tail
         Built Labels X Frame Kind (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
           Ready Active Plan Ctx Body Current PI Use Bits LP) H Root Link (Move _) Slot Access (rt_refl _ _ _) Half _ Placed Interior _ _).
       - unfold supported_check. intuition lia.
@@ -187,7 +187,7 @@ Proof.
         { unfold checked_lines in Finish. rewrite !length_app,Len in Finish. lia. }
         destruct (Origins x X) as (loc & Symbol & Size). rewrite <- Pm in Check.
         refine (atomic_roots a c ge hs rel i u z w md K ro arrays entry (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel
-          (lowered x) (context x) loc _ cap (raw_address baseAddr amount) idx d Valid (ex_intro _ os (conj Built (conj eq_refl Labels)))
+          (lowered x) (context x) loc _ cap (raw_address (index_base delta baseAddr) amount) idx d Valid (ex_intro _ os (conj Built (conj eq_refl Labels)))
           Honest Ready Outside At Plan Ctx Check Active Map H Live Wait Scanned Free Symbol Size Root Pass Bytes MapZ (Keep _ _ _ Body)
           AddrZ BaseZ (Arrive Machine) Here _ _).
         + intros. apply Interior. lia.
@@ -203,20 +203,20 @@ Proof.
             eapply (slots _ _ _ _ _ _ _ _ FrameT _ _ d P ofs Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
               rewrite <- Pm; [exact DI|now left]. }
           refine (helper_moves md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) last locals cs (b_label b) firstLoad
-            (trail ++ extra) rest (b_jump b) m fuel t d (RawLoadPointer 0 [AtomicRead]) [Tmp q] dest (i+5)%nat _ _ (aux_at m (raw_address baseAddr amount))
+            (trail ++ extra) rest (b_jump b) m fuel t d (RawLoadPointer 0 [AtomicRead]) [Tmp q] dest (i+5)%nat _ _ (aux_at m (raw_address (index_base delta baseAddr) amount))
             Plan Ctx (proj1 OutT) Wide Dest DI (fun j => U _ _ j DI) Sep LD Bounds GoodT _ _ Last ltac:(discriminate) _ AX eq_refl Stores _ _ _).
           * destruct BodyT as [Image Fr]. constructor; [|exact Fr]. intros n k h Member Occ. specialize (Image n k h Member Occ).
             destruct h as [r|e'|]; [destruct r; cbn [after_poll]; try rewrite (proj1 (proj2 Only)); exact Image|cbn [after_poll]; now rewrite (proj2 (proj2 Only))|exact I].
           * apply local_prefix. eapply rt_trans; [exact Strip|exact Path'].
           * intros fr Env'. cbn [inst_step op_arg_classes map2_option value_x]. rewrite Env',Value.
             cbn [word_at_class op_res op_res_int ptr_addr ptr_cap].
-            assert (Same : raw_address (raw_address baseAddr amount) 0 = raw_address baseAddr amount).
+            assert (Same : raw_address (raw_address (index_base delta baseAddr) amount) 0 = raw_address (index_base delta baseAddr) amount).
             { unfold raw_address. rewrite Z.add_0_r,Z.mod_mod by lia. reflexivity. }
-            change (access_res m (raw_address baseAddr amount) cap 8 Read 8 = Some ok) in Pass. now rewrite Same,Pass.
+            change (access_res m (raw_address (index_base delta baseAddr) amount) cap 8 Read 8 = Some ok) in Pass. now rewrite Same,Pass.
           * apply Interior. lia.
           * apply Interior. lia.
           * intros out v next More State M Private (Written & Cap & Away & Same) Words.
-            assert (Update : SelectPointerDemand.lower_update (context x) entry t v st out dest (get_reg S64 RDX t) (aux_at m (raw_address baseAddr amount))).
+            assert (Update : SelectPointerDemand.lower_update (context x) entry t v st out dest (get_reg S64 RDX t) (aux_at m (raw_address (index_base delta baseAddr) amount))).
             { split; [exact Written|]. split; [exact Cap|]. split; [exact Away|].
               intros e' k Ne Al Read. rewrite <- (proj2 (proj2 Only)). exact (Same e' k Ne Al Read). }
             destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel

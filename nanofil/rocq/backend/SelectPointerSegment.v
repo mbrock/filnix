@@ -41,7 +41,7 @@ Theorem pointer_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false ->
-  address_run a c lo first u rc p delta (raw_address v amount) ->
+  address_run a c lo first u rc p delta (raw_address (SelectAccessStep.index_base delta v) amount) ->
   raw_address v 0 = v -> offset_value ge (view pm st) delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr v cap)) ->
@@ -65,7 +65,7 @@ Proof.
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side 8 Read 8 prior w c K ro arrays u base Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [Half Path].
-  refine (checked_segment Failure os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side 8 Read 8 pc tail
+  refine (checked_segment Failure os md x a hs ge lo rep w c entry first l u K ro arrays p (SelectAccessStep.index_base delta v) off delta amount cap side 8 Read 8 pc tail
     Built Labels X Frame Kind Report H Root Link Move
     Slot Access Start Half _ Here Inside _ _).
   - unfold supported_check. intuition lia.
@@ -88,13 +88,13 @@ Proof.
       as (id & obj & EqId & _ & _ & _ & _ & Identity).
     change (get_reg S64 RCX s = base) in Base. rewrite EqId in Root,Base.
     refine (pointer_read_segment a hs ge lo cut rep c l i s u (rc_cx rc) b index w md K ro arrays id cap p v
-      (raw_address v amount) Labels ReadAt _ H Root Identity Bytes Map Addr Base Use Input Pass _).
+      (raw_address (SelectAccessStep.index_base delta v) amount) Labels ReadAt _ H Root Identity Bytes Map Addr Base Use Input Pass _).
     + change (forall h, (i < h < i + 17)%nat -> cut h = false). intros. apply Inside. lia.
     + intros t lw Same Data Word Lowered Source.
       destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered Source) as (more & arr & Grow & Prior & State & New).
       change (run (cut (i+17)%nat) l (i+17)%nat t). rewrite Inside by lia.
       refine (pointer_result_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
-        u t (raw_address v amount) 0 (raw_address v amount) cap q d dest (i+17)%nat load_effects (or_introl eq_refl) Plan Ctx Home Wide Dest Member Unique Sep RootSlot
+        u t (raw_address (SelectAccessStep.index_base delta v) amount) 0 (raw_address (SelectAccessStep.index_base delta v) amount) cap q d dest (i+17)%nat load_effects (or_introl eq_refl) Plan Ctx Home Wide Dest Member Unique Sep RootSlot
         Bounds Good Rep _ _ _ Data _ Pass Trail Reach Only Value WriteAt _ _).
       * now rewrite (proj1 (proj2 Same)).
       * now rewrite (proj1 Same).

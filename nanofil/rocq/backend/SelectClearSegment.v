@@ -90,6 +90,7 @@ Proof.
   - intros why Fail. exact (Path _ Fail).
   - intros i v Pass Placed End Bytes Map Addr C Keep Advance Continue. rewrite Continue by discriminate.
     destruct (Path ok Pass) as (last & Check & Only & Word).
+    cbn [SelectAccessStep.index_base] in Word.
     change (access_res m (raw_address addr 0) cap 8 Write 8 = Some ok) in Pass. rewrite Fits in Pass,Word.
     destruct (retained_range K m ro arrays u base cap addr 8 Write 8 Heap Root ltac:(lia) Pass) as (ident & obj & EqBase & Kept & Found & Lo & Hi & Cap).
     rename base into lw, ident into base. rewrite EqBase in Lo.

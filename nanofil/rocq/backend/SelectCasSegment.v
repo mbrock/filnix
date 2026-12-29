@@ -73,7 +73,7 @@ Proof.
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { exact (checked_use pm p p None [] q side n Write al prior (locs ++ raw :: trailing ++ rest) b j eq_refl). }
-    rewrite <- Addr in Value,Pass.
+    cbn [index_base] in Value,Pass. rewrite <- Addr in Value,Pass.
     pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
     pose proof (written_live K m ro arrays u lw cap (get_reg S64 RAX t) z Heap Rooted) as Range.
     rewrite <- Align,<- Size in Pass.

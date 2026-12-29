@@ -24,7 +24,7 @@ Definition no_local := uninterrupted (fun _ => false).
 (** An indexed address adds a full word to the pointer. The processor
     can load a constant into a scratch register if it does not fit
     the displacement field. *)
-Definition access_offset_ok x (delta : option (bool * value)) := match delta with
+Definition access_offset_ok x (delta : option (SelectOffset.adjustment * value)) := match delta with
   | None | Some (_,Const _) => true
   | Some (_,Tmp name) => temp x name L && kept x name && SelectLet.has_location (context x) name
   | Some (_,Global _) => false end.
@@ -32,10 +32,10 @@ Definition access_offset_ok x (delta : option (bool * value)) := match delta wit
 (** A folded [[flight]] computes the same address as a separate
     addition or subtraction. Both leave the result in RAX when the
     check consumes it immediately. *)
-Definition base_ok rc p (delta : option (bool * value)) := SelectLet.has_location rc p && match delta with
+Definition base_ok rc p (delta : option (SelectOffset.adjustment * value)) := SelectLet.has_location rc p && match delta with
   | None => true
   | Some (sub,y) => match SelectSpill.locate rc (Tmp p),SelectSpill.locate rc y with
-    | Some src,Some arg => SelectOffset.offset_ok rc (if sub then SelectOffset.Decrease else SelectOffset.Increase)
+    | Some src,Some arg => SelectOffset.offset_ok rc sub
         (FAddress (Tmp p)) (FValue y) None src arg
     | _,_ => false end
   end.
@@ -54,14 +54,18 @@ Definition load_item x e := match e with
   | EPlain _ (PInst (FFused (HalfCheck _ 0 n r al) (ALoad d k t 0 (AtValue (Tmp p)))))
   | EPlain _ (PInst (FFused (Check 0 n r al) (ALoad d k t 0 (AtValue (Tmp p))))) =>
       load_ok x p p None n r al d k t
+  | EFlightFused _ _ ptr Copy [FValue bits] (LowerOf (Tmp p)) ck
+      (ALoad d k t 0 (AtValue (Tmp use))) =>
+      name_eqb ptr use && load_ok x p ptr (Some (SelectOffset.Unchanged,bits))
+        (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (ALoad d k t 0 (AtValue (Tmp use))) =>
       name_eqb p base && name_eqb ptr use &&
-      load_ok x p ptr (Some (false,delta)) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
+      load_ok x p ptr (Some (SelectOffset.Increase,delta)) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | EFlightFused _ _ ptr Sub [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
       (ALoad d k t 0 (AtValue (Tmp use))) =>
       name_eqb p base && name_eqb ptr use &&
-      load_ok x p ptr (Some (true,delta)) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
+      load_ok x p ptr (Some (SelectOffset.Decrease,delta)) (ck_size ck) (if ck_write ck then Write else Read) (ck_align ck) d k t
   | _ => false end.
 
 Definition access_family allow (test : plan_item -> einst -> bool) x := match action x with
@@ -86,7 +90,8 @@ Lemma load_shape x e : load_item x e = true -> exists p ptr delta side n r al d 
 Proof.
   unfold load_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
   all: try match goal with ck : check_kind |- _ => destruct ck as [width [] alignment]; cbn [ck_size ck_write ck_align] end.
-  all: try (rewrite !andb_true_iff, !name_eqb_true; intros [[-> ->] Good]).
+  all: try (rewrite !andb_true_iff, !name_eqb_true; intros [Names Good];
+    lazymatch type of Names with _ /\ _ => destruct Names as [-> ->] | _ => subst end).
   all: try intro Good.
   all: lazymatch type of Good with load_ok _ ?p ?ptr ?delta ?n ?r ?al ?d ?k ?t = true =>
     let side := match goal with |- context [FFused (HalfCheck ?bd _ _ _ _) _] => constr:(Some bd) | _ => constr:(@None bound) end in

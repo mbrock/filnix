@@ -36,7 +36,7 @@ Theorem load_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contr
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false -> supported_check n al -> operand_size z <= n ->
-  address_run a c lo first u rc p delta (raw_address v amount) ->
+  address_run a c lo first u rc p delta (raw_address (SelectAccessStep.index_base delta v) amount) ->
   raw_address v 0 = v -> offset_value ge (view pm st) delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr v cap)) ->
@@ -61,7 +61,7 @@ Proof.
     side n rights al prior w c K ro arrays u _ Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   destruct (load_decode rc d t k z _ Width eq_refl) as (line & op & Lines & _). fold tail in Lines.
-  refine (checked_segment Failure os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side n rights al pc tail
+  refine (checked_segment Failure os md x a hs ge lo rep w c entry first l u K ro arrays p (SelectAccessStep.index_base delta v) off delta amount cap side n rights al pc tail
     Built Labels X Frame Kind Report H Root Link Move Slot Access Start Half N Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep _ Continue. rewrite Continue by now rewrite Lines.

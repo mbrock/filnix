@@ -11,14 +11,15 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt Amd64File Located LocatedAllocation Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectLet Amd64Checks Amd64EmitEffective SelectDriver.
 From Backend Require Import SelectRouting.
+From Backend Require SelectAccessStep SelectOffset.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition address_lines rc p (delta : option (bool * value)) := match delta with
+Definition address_lines rc p (delta : option (SelectOffset.adjustment * value)) := match delta with
   | None => rload rc (Tmp p) L "a"
-  | Some (sub,d) => rflight_addr_into rc (if sub then Sub else Add) [FAddress (Tmp p); FValue d] None "rax"
+  | Some (t,d) => rflight_addr_into rc (SelectOffset.adjust_op t) (SelectAccessStep.index_args p t d) None "rax"
   end.
 
 Section Setup.
@@ -89,16 +90,18 @@ Qed.
 Lemma address_stays (mode : routing a) rc p delta : stays_on mode (address_lines rc p delta).
 Proof.
   pose proof (word_load_stays mode rc) as Load.
-  assert (Into : stays_on mode (rload_into rc (Tmp p) false "rax" "eax")).
-  { intros x Member u. unfold rload_into,with_slot in Member. destruct (nm_find p _) as [r|].
+  assert (Into : forall n, stays_on mode (rload_into rc (Tmp n) false "rax" "eax")).
+  { intros n x Member u. unfold rload_into,with_slot in Member. destruct (nm_find n _) as [r|].
     - destruct (_ && _)%bool; [contradiction|]. destruct Member as [<-|[]]. apply ordinary_here. discriminate.
     - destruct (slot _ _); destruct Member as [<-|[]]; apply ordinary_here; discriminate. }
   destruct delta as [[[] [n|z|g]]|]; [..|apply Load].
-  all: cbn [address_lines rflight_addr_into flight_arg_val rsub_into radd_into ralu_comm_into andb];
+  all: cbn [address_lines SelectOffset.adjust_op SelectAccessStep.index_args rflight_addr_into flight_arg_val rsub_into radd_into ralu_comm_into andb];
     intros x Member u; repeat match type of Member with
     | In _ (_ ++ _) => apply in_app_iff in Member as [Member|Member]
     | In _ (rload _ _ _ _) => exact (Load _ _ x Member u)
-    | In _ (rload_into _ _ _ _ _) => exact (Into x Member u)
+    | In _ (rload_into _ (Tmp _) _ _ _) => exact (Into _ x Member u)
+    | In _ (rload_into _ (Const _) _ _ _) => unfold rload_into,load_const_reg in Member; cbn zeta in Member
+    | In _ (rload_into _ (Global _) _ _ _) => unfold rload_into in Member
     | In _ [_] => destruct Member as [<-|[]]; apply ordinary_here; discriminate
     | context [match ?y with Some _ => _ | None => _ end] => destruct y
     | context [if ?b then _ else _] => destruct b

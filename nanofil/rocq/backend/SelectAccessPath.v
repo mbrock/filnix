@@ -12,7 +12,7 @@ From Backend Require SelectInv LocatedReplay LocatedReuse.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Definition access_flight p d z := Flight d (index_op (fst z)) [FAddress (Tmp p); FValue (snd z)] (LowerOf (Tmp p)).
+Definition access_flight p d z := Flight d (SelectOffset.adjust_op (fst z)) (index_args p (fst z) (snd z)) (LowerOf (Tmp p)).
 
 Definition prefix_code p d delta locs tail := match delta with
   | Some z => access_flight p d z :: locs ++ tail
@@ -37,7 +37,7 @@ Definition offset_value ge env delta amount := match delta with
   | None => amount = 0
   | Some z => index_value ge env z amount end.
 
-Definition folded pm p d (delta : option (bool * value)) := match delta with
+Definition folded pm p d (delta : option (SelectOffset.adjustment * value)) := match delta with
   | Some _ => In (d,P) (pm_temps pm) /\ (forall k, In (d,k) (pm_temps pm) -> k = P) /\
       pm_home pm d = HGhost d false /\ pm_lower pm d = HGhost d true
   | None => d = p
@@ -59,7 +59,7 @@ Definition reuse_at w md ge c l side (prior : list name) :=
 Lemma checked_use pm p d delta gap q side n r al prior rest b j : folded pm p d delta ->
   In p (next_uses (Exec b (prefix_code p d delta gap (original_guard q d side n r al prior :: rest)) j)).
 Proof.
-  destruct delta; [now left|]. cbn [folded]. intros ->.
+  destruct delta as [[[] []]|]; try solve [intros; now left | intros; right; now left]. cbn [folded]. intros ->.
   cbn [prefix_code next_uses original_guard Validate.inst_uses]. unfold Validate.value_temps.
   rewrite flat_map_app. apply in_or_app. right. now left.
 Qed.
@@ -68,7 +68,7 @@ Qed.
     access with a proof of the address that the processor checked. *)
 Theorem access_path ge md f st locals cs b gap locs rest j m fuel p d delta amount q x cap side n r al prior w c K ro arrays v lw :
   let lo := layout_of md in
-  let pm := lo_place lo f in let addr := raw_address x amount in
+  let pm := lo_place lo f in let addr := raw_address (index_base delta x) amount in
   let check := original_guard q d side n r al prior in
   let l := cursor f st locals cs b (prefix_code p d delta gap (check :: locs ++ rest)) j m fuel in
   reuse_at w md ge c l side prior -> heap_on K m ro arrays v -> lower_on K m ro v lw cap ->
@@ -103,7 +103,7 @@ Proof.
       apply rt_step. split; [exact Step|]. split; [reflexivity|]. split; [reflexivity|]. intros name _ [<-|[]] off Slot.
       change (pm_lower pm d = HSlot off) in Slot. congruence.
     - cbn [folded] in Fold. subst d. exists st. split; [apply rt_refl|].
-      split; [split; [intros h a Cell _; now exists h|now split]|]. unfold addr. cbn [offset_value] in Offset. now rewrite Offset,Exact. }
+      split; [split; [intros h a Cell _; now exists h|now split]|]. unfold addr. cbn [index_base offset_value] in Offset |- *. now rewrite Offset,Exact. }
   destruct Prefix as (mid & Reach & Keep & Read).
   assert (Fits : raw_address addr 0 = addr).
   { unfold addr,raw_address. rewrite Z.add_0_r. apply Z.mod_mod. discriminate. }

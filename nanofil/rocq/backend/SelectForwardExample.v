@@ -197,6 +197,18 @@ Example wide_index : let md := [IFunc ir_fn{ "export" "far"(P %"p") -> (RClass L
     | Instruction _ _ _ (EFlightFused _ _ _ Add _ _ _ _) => true | _ => false end) (items md) = true.
 Proof. vm_compute. repeat split. Qed.
 
+(** The [[flight]] takes the address from an integer and the [[lower]]
+    from a different argument. The check must use both inputs. *)
+Example copied_address : let md := [IFunc ir_fn{ "export" "copied"(P %"p", L %"bits") -> (RClass L) {
+  @"entry": (Flight (TAtom "field") Copy [FValue (Tmp (TAtom "bits"))] (LowerOf (Tmp (TAtom "p"))));
+    %"q" : A = (Check 0 8 Read 1) %"field";
+    %"x" : L = (RawLoad LdL 0) %"q" => ret %"x"
+} }] in valid md = Some true /\ (exists os, Amd64Compiled.force_pieces (module_code_allocated md) = Some os) /\
+  forallb (family md) (items md) = true /\
+  existsb (fun x => SelectLoadForm.fam_load x && match action x with
+    | Instruction _ _ _ (EFlightFused _ _ _ Copy _ _ _ _) => true | _ => false end) (items md) = true.
+Proof. vm_compute. repeat split. eexists. reflexivity. Qed.
+
 (** Subtracting an index moves the address back from the end of an
     object. The check still uses the original pointer's lower. *)
 Example backwards : let md := [IFunc ir_fn{ "export" "back"(P %"p", L %"index") -> (RClass L) {

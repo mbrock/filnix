@@ -77,17 +77,19 @@ Definition index_at rc c u delta amount := match delta with
 Lemma indexed_address {rt code} (a : addresses rt code) c lo l rc p y amount u src :
   base_ok rc p (Some y) = true -> index_at rc c u (Some y) amount ->
   locate rc (Tmp p) = Some src -> allowed rc c (lc_mem l) u S64 src ->
-  address_run a c lo l u rc p (Some y) (raw_address (read_input S64 src u) amount).
+  address_run a c lo l u rc p (Some y) (raw_address (index_base (Some y) (read_input S64 src u)) amount).
 Proof.
   destruct y as [sub y]. intros Base (arg & num & -> & Loc & Perm & Value) Source Allow.
   unfold base_ok in Base. rewrite Source,Loc in Base. apply andb_true_iff in Base as [_ Test].
-  pose proof (SelectOffset.offset_trace a c lo l rc (if sub then SelectOffset.Decrease else SelectOffset.Increase)
+  pose proof (SelectOffset.offset_trace a c lo l rc sub
     (FAddress (Tmp p)) (FValue y) None src arg u Source Loc Allow (Perm _) Test) as Run.
   destruct sub.
-  - change (address_run a c lo l u rc p (Some (true,y)) (wrap S64 (read_input S64 src u - read_input S64 arg u))) in Run.
-    rewrite Value,wrap_sub_r in Run. exact Run.
-  - change (address_run a c lo l u rc p (Some (false,y)) (wrap S64 (read_input S64 src u + read_input S64 arg u))) in Run.
+  - change (address_run a c lo l u rc p (Some (SelectOffset.Increase,y)) (wrap S64 (read_input S64 src u + read_input S64 arg u))) in Run.
     rewrite Value,wrap_add_r in Run. exact Run.
+  - change (address_run a c lo l u rc p (Some (SelectOffset.Decrease,y)) (wrap S64 (read_input S64 src u - read_input S64 arg u))) in Run.
+    rewrite Value,wrap_sub_r in Run. exact Run.
+  - pose proof (SelectOffset.move_address a c lo l rc y arg None u Loc (Perm _)) as Copy.
+    rewrite Value in Copy. unfold raw_address. cbn [index_base displacement_of]. rewrite Z.add_0_l. exact Copy.
 Qed.
 
 (** When the register allocator spills a pointer, the processor reads
@@ -101,7 +103,7 @@ Lemma read_base {rt code} (a : addresses rt code) c lo x pm s st u p off delta a
   index_at rc c u delta amount -> within c s -> (forall d, pm_home pm p = HSlot d -> slot_ok rc s u d) ->
   exists addr cap, lookup p (view pm st) = Some (WPtr (mkPtr addr cap)) /\
     st (pm_lower pm p) = CCap cap /\ read_temp pm st p P = Some (WPtr (mkPtr addr cap)) /\
-    raw_address addr 0 = addr /\ forall l, address_run a c lo l u rc p delta (raw_address addr amount).
+    raw_address addr 0 = addr /\ forall l, address_run a c lo l u rc p delta (raw_address (index_base delta addr) amount).
 Proof.
   intros rc Pm Kept Base Member Lower Body Operand Index Bounds Slots.
   pose proof (f_equal (fun q => pm_home q p) Pm) as Home.
@@ -268,7 +270,7 @@ Proof.
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
     destruct (read_offset ge x pm st entry u delta c m Pm Body Index Bounds
-      ltac:(intros sub name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
+      ltac:(intros sub name IsIndex; subst delta; apply (Typed _ _ Ready Reach name L); destruct sub; first [now left | right; now left]))
       as (amount & AtIndex & Offset).
     { intros name cls ofs Member Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx);
         cbn [lc_frame lf_fn]; rewrite <- Pm; [exact Member|now left]. }

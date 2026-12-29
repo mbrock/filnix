@@ -257,7 +257,7 @@ Proof.
   { clear -Transfer. destruct Transfer as [d k t z Width Dst _ _|t v z k Width Class Frame Data].
     - destruct (load_decode (context x) d _ _ _ _ Width eq_refl) as (line & op & -> & _). discriminate.
     - exact (store_nonempty _ _ _ _ Width). }
-  rewrite Small in Move.
+  cbn [SelectAccessStep.index_base] in Move. rewrite Small in Move.
   refine (forward_move a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c _ cur u (start os x)
     (context x) p addr delta tail Fits Placed (local_run _ _ _ _ _ Strip) Nonempty Interior Address (Move _) Small _).
   intros pc v PastBase Len Payload SameHomes Exact. rewrite Len in Interior,End. rewrite <- Exact in Pass.

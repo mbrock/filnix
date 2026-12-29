@@ -7,7 +7,7 @@ From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
 From Backend Require Import Plan Layout Fuse Amd64Word Amd64Memory Amd64IR Amd64Access Amd64FlightAdd Amd64RawLoad
   Located LocatedAllocation SelectRep SelectFragment SelectMoves SelectCompare SelectWindows.
-From Backend Require LocatedLive.
+From Backend Require LocatedLive SelectOffset.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -67,12 +67,16 @@ Proof.
     + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros k InT. now rewrite (Unique k InT).
 Qed.
 
-(** A subtracting [[flight]] reads the same operand as an addition.
-    Its displacement is the negative of that operand, even when
-    negation wraps at the word boundary. *)
-Definition index_op (sub : bool) := if sub then Sub else Add.
-Definition displacement_of (sub : bool) (n : Z) := if sub then -n else n.
-Definition index_value ge env (z : bool * value) amount := exists n,
+(** A copy takes the whole address from the integer operand. The
+    pointer supplies only the [[lower]], so its address contributes
+    zero to the sum that the processor checks. *)
+Definition index_args p t y := match t with
+  | SelectOffset.Unchanged => [FValue y]
+  | _ => [FAddress (Tmp p); FValue y] end.
+Definition index_base (delta : option (SelectOffset.adjustment * value)) (x : Z) :=
+  match delta with Some (SelectOffset.Unchanged,_) => 0 | _ => x end.
+Definition displacement_of t (n : Z) := match t with SelectOffset.Decrease => -n | _ => n end.
+Definition index_value ge env (z : SelectOffset.adjustment * value) amount := exists n,
   value_x ge env L (snd z) = Some (WInt (wrap S64 n)) /\ amount = displacement_of (fst z) n.
 
 (** A folded [[flight]] has two ghost homes. It gets a new address
@@ -84,13 +88,13 @@ Lemma flight_binding ge lo f st locals cs b rest j m fuel p d delta amount x cap
   lookup p (view pm st) = Some (WPtr (mkPtr x cap)) -> st (pm_lower pm p) = CCap cap ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   pm_home pm d = HGhost d false -> pm_lower pm d = HGhost d true ->
-  exists last, lstep ge lo (cursor f st locals cs b (Flight d (index_op (fst delta)) [FAddress (Tmp p); FValue (snd delta)] (LowerOf (Tmp p)) :: rest) j m fuel)
+  exists last, lstep ge lo (cursor f st locals cs b (Flight d (SelectOffset.adjust_op (fst delta)) (index_args p (fst delta) (snd delta)) (LowerOf (Tmp p)) :: rest) j m fuel)
     (cursor f last locals cs b rest j m fuel) /\ only_ghosts st last /\
-    lookup d (view pm last) = Some (WPtr (mkPtr (raw_address x amount) cap)).
+    lookup d (view pm last) = Some (WPtr (mkPtr (raw_address (index_base (Some delta) x) amount) cap)).
 Proof.
   intros pm (num & Offset & ->) Input Root Member Unique Home Lower.
   set (amount := displacement_of (fst delta) num).
-  set (y := raw_address x amount). set (ptr := WPtr (mkPtr y cap)).
+  set (y := raw_address (index_base (Some delta) x) amount). set (ptr := WPtr (mkPtr y cap)).
   destruct (replace_cell st (HGhost d true) (CCap cap)) as (mid & Other & Base).
   destruct (replace_cell mid (HGhost d false) (CWord (WInt y))) as (last & Keep & Cell).
   assert (Read : read_temp pm last d P = Some ptr).
@@ -99,14 +103,13 @@ Proof.
   - set (cfg := config_of lo (cursor f st locals cs b rest j m fuel)).
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=last)
       (c':=at_code cfg b rest j (put d ptr (view pm st)) m); try apply loses_same; try reflexivity.
-    + apply step_next. cbn [Semantics.step config_of with_store cursor c_frame frame_of fr_at fr_doomed
-        c_mem lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn map_option flight_arg_x flight_cap].
-      fold pm. rewrite Input,Offset.
-      assert (Sum : (if fst delta then wrap S64 (wrap S64 x - wrap S64 num)
-        else wrap S64 (wrap S64 x + wrap S64 num)) = y).
-      { unfold y,amount,displacement_of. destruct (fst delta);
-          [rewrite wrap_sub_l,wrap_sub_r|rewrite wrap_add_l,wrap_add_r]; reflexivity. }
-      unfold ptr,index_op. rewrite <- Sum. destruct (fst delta); reflexivity.
+    + apply step_next. destruct delta as [[] arg]; cbn [snd] in Offset;
+        cbn [Semantics.step config_of with_store cursor c_frame frame_of fr_at fr_doomed
+          c_mem lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn map_option flight_arg_x flight_cap index_args fst snd];
+        fold pm; rewrite Input,Offset; unfold ptr,y,amount; cbn [index_base displacement_of fst].
+      * replace (raw_address x num) with (wrap S64 (wrap S64 x + wrap S64 num)) by now rewrite wrap_add_l,wrap_add_r. reflexivity.
+      * replace (raw_address x (-num)) with (wrap S64 (wrap S64 x - wrap S64 num)) by now rewrite wrap_sub_l,wrap_sub_r. reflexivity.
+      * unfold raw_address. rewrite Z.add_0_l. reflexivity.
     + change (writes pm [d] (view pm st) (put d ptr (view pm st)) st last). split.
       * intros z k InT Write. rewrite lookup_put_name in *.
         destruct (name_eqb z d) eqn:Eq.
