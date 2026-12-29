@@ -1366,4 +1366,5 @@ SelectPollRun.v
 LocatedReplay.v
 LocatedReuse.v
 LocatedForward.v
+OpenIR.v
 Extract.v

@@ -1,0 +1,146 @@
+(** A caller can keep running after a function outside its module returns.
+    We give the [[external-call]] its evaluated arguments and let its
+    contract choose the result and memory. The caller still chooses the
+    destination and the instruction where execution resumes.
+
+    If the callee traps, exits or runs forever, the caller never reaches
+    the next instruction. We can still check safety up to the call.
+    Only a normal return lets the caller take an [open_step]. We will
+    need separate rules to compare the ways a program can stop. *)
+
+From Stdlib Require Import List Relations ZArith Lia.
+From Backend Require Import Gimso SelectOutside.
+From Backend Require LocatedMemory LocatedTyped.
+From Nanofil Require Import Term Syntax Values Memory Runtime Semantics Identity ExternalCalls ExternalMachine.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Definition effect := genv -> call_site -> list word -> Memory.mem -> outcome -> Memory.mem -> Prop.
+
+(** The core machine still handles aliases, data objects and deallocation.
+    An unresolved call can resume only after all its arguments evaluate. *)
+Inductive open_step (E : effect) (ge : genv) : config -> config -> Prop :=
+| open_core c d : step_rel ge c d -> open_step E ge c d
+| open_return c site xs o m' e : external_site ge c site ->
+    map_option (arg_x ge (fr_env (c_frame c))) (site_args site) = Some xs ->
+    E ge site xs (c_mem c) o m' ->
+    returned_env (site_result site) o (fr_env (c_frame c)) = Some e ->
+    open_step E ge c (resume_external c site e m').
+
+Definition open_reachable E ge := clos_refl_trans config (open_step E ge).
+
+Definition open_ir_reaches E ge (call : function_call) ir := exists fr fuel,
+  call_frame (call_function call) (call_arguments call) = Some fr /\
+  open_reachable E ge (mkConfig fr [] (call_memory call) fuel) ir.
+
+Definition open_ir_finishes E ge (call : function_call) o m := exists fr fuel ir,
+  call_frame (call_function call) (call_arguments call) = Some fr /\ fuel < 0 /\
+  open_reachable E ge (mkConfig fr [] (call_memory call) fuel) ir /\ final ge ir o /\ c_mem ir = m.
+
+(** To rule out the first import, it suffices to inspect closed prefixes. *)
+Theorem closed_reachable E ge init last :
+  (forall c site, reachable ge init c -> ~ external_site ge c site) ->
+  (open_reachable E ge init last <-> reachable ge init last).
+Proof.
+  intro Closed. split; intro Run.
+  - assert (Extend : forall a b, open_reachable E ge a b -> reachable ge init a -> reachable ge init b).
+    { intros a b H. induction H; intro R; auto. destruct H.
+      + eapply rt_trans; [exact R|now apply rt_step].
+      + exfalso. eapply Closed; eauto. }
+    exact (Extend _ _ Run (rt_refl _ _ _)).
+  - clear Closed. unfold open_reachable. induction Run; eauto using rt_refl, rt_trans, rt_step, open_core.
+Qed.
+
+(** ## What an import can change
+
+    A callee may allocate objects and then publish pointers to them.
+    We record each new base before checking the writes and releases.
+    The original [[capability|capabilities]] come from the arguments and
+    globals, including pointers loaded through readable slots. *)
+
+Inductive grows : Memory.mem -> list Z -> Memory.mem -> Prop :=
+| grow_none m : grows m [] m
+| grow_heap m align size b bs m' :
+    let q := heap_req align size in
+    0 <= size <= max_allocation_size -> fresh m q b -> b + req_extent q <= 2^48 ->
+    grows (allocated m q b) bs m' -> grows m (b :: bs) m'.
+
+(** A caller that expects a 32-bit integer reads only the low 32 bits.
+    The import must return that value with the high bits clear. As for
+    an internal call, [returned_env] uses [word_at_class] to narrow it
+    again. An import cannot return a [[limit]] snapshot. *)
+Definition result_word k x := LocatedTyped.canonical k x /\ LocatedMemory.bounded_word x /\
+  match x with WLimit _ _ => False | _ => True end.
+
+Definition result_packet r o ys := match r, o with
+  | CVoid, RetVoid => ys = []
+  | CResult _ k, Ret x => ys = [x] /\ result_word k x
+  | CTuple ds, Rets zs => ys = zs /\ Forall2 result_word (map snd ds) zs
+  | _, _ => False end.
+
+(** A global function pointer supplies its function identity. It cannot
+    authorize a write because [writable_span] requires an object capability.
+    A stack object can supply writable bytes, but [local_effect] allows
+    only live heap objects to become empty. *)
+Definition E_safe : effect := fun ge site xs m o m' =>
+  let offered := supplied xs (map snd (ge_globals ge)) m in
+  exists born extended sources writes releases ys,
+    grows m born extended /\
+    (forall s, In s (sources ++ writes) -> offered (ptr_cap (span_ptr s))) /\
+    (forall b, In b releases -> offered (Obj b)) /\
+    local_effect sources writes releases born extended m' /\
+    LocatedMemory.canonical_memory m' /\ result_packet (site_result site) o ys /\
+    Forall (word_authority sources born m) ys.
+
+Definition memory_ok m := LocatedMemory.canonical_memory m /\ objects_fit (m_regions m) /\
+  freed_empty (m_regions m) /\ (forall b r, object_region b (m_regions m) = Some r -> b <= 2^48).
+
+Lemma grows_memory m born m' : grows m born m' -> memory_ok m -> memory_ok m' /\
+  (forall b r, object_region b (m_regions m) = Some r ->
+    object_region b (m_regions m') = Some r /\ ~ In b born) /\
+  (forall b, In b born -> 0 < b < 2^64 /\ b <= 2^48).
+Proof.
+  intro G. induction G as [m|m align size base bs m' q Size Fresh End More IH]; intro Ok.
+  - split; [exact Ok|]. simpl. intuition.
+  - destruct Ok as (Bytes & Fit & Empty & Bases).
+    destruct Fresh as (Range & _ & _ & Free & _).
+    assert (Bound : base <= 2^48).
+    { unfold q, heap_req in End. cbn [req_extent] in End.
+      assert (0 <= (size + 15) / 16) by (apply Z.div_pos; lia). lia. }
+    destruct IH as (Ok & Keep & New).
+    { split; [exact Bytes|]. split; [|split]; intros b r;
+        cbn [allocated m_regions object_region r_base]; destruct (base =? b) eqn:B;
+        try solve [apply Fit|apply Empty|apply Bases]; apply Z.eqb_eq in B; subst b;
+        intros [= <-]; try discriminate; auto. split; [lia|exact End]. }
+    split; [exact Ok|]. split.
+    + intros b r Found. assert (base <> b) by congruence.
+      specialize (Keep b r). cbn [allocated m_regions object_region r_base] in Keep.
+      destruct (base =? b) eqn:B; [apply Z.eqb_eq in B; contradiction|].
+      destruct (Keep Found). simpl. intuition.
+    + intros b [<-|I]; auto.
+Qed.
+
+Theorem E_safe_memory ge site xs m o m' : E_safe ge site xs m o m' -> memory_ok m ->
+  memory_ok m' /\ persists m m' /\
+  forall b r, object_region b (m_regions m) = Some r ->
+    r_kind r = Stack \/ r_life r = Freed -> object_region b (m_regions m') = Some r.
+Proof.
+  intros (born & extended & src & wr & rel & ys & G & _ & _ & Local & Bytes & _) Ok.
+  destruct (grows_memory _ _ _ G Ok) as ((_ & Fit & Empty & Bases) & Keep & _).
+  pose proof Local as (Ids & Regions & _). split.
+  - split; [exact Bytes|]. split; [|split]; intros b r Found;
+      destruct (Regions _ _ Found) as (old & Was & [->|(_ & _ & _ & ->)]).
+    + exact (Fit _ _ Was).
+    + exact (conj (proj1 (Fit _ _ Was)) (Bases _ _ Was)).
+    + exact (Empty _ _ Was).
+    + reflexivity.
+    + exact (Bases _ _ Was).
+    + exact (Bases _ _ Was).
+  - split.
+    + eapply persists_trans; [|exact (kept_ids_persists _ _ (local_effect_kept _ _ _ _ _ _ Local) Ids)].
+      intros b r Found. left. exact (proj1 (Keep _ _ Found)).
+    + intros b r Found Protected. destruct (Ids _ _ (proj1 (Keep _ _ Found))) as (r' & After).
+      destruct (Regions _ _ After) as (old & Was & Change).
+      rewrite (proj1 (Keep _ _ Found)) in Was. injection Was as <-.
+      destruct Change as [->|(_ & Kind & Life & _)]; [assumption|destruct Protected; congruence].
+Qed.
