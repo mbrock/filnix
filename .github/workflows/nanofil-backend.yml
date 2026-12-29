@@ -134,7 +134,16 @@ jobs:
           timeout --verbose --kill-after=10s 56m \
             python3 nanofil/tests/watch.py --label "$label" --warn-after "$warn" --timeout "$limit" -- \
               nix build -L --no-link --cores 4 "${target[@]}" 2>&1 | tee -a nanofil-backend.log | \
-            grep --line-buffered -E '^@@nanofil-progress |^building .*nanofil-backend\.drv|^nanofil-backend> (Selected |build and reprint |@@nanofil-progress .*label=backend parse/typecheck )'
+            grep --line-buffered -E '^@@nanofil-progress |^building .*nanofil-backend(-build)?\.drv|^nanofil-backend-build> make: Leaving directory|^nanofil-backend> (Selected |build and reprint |@@nanofil-progress .*label=backend parse/typecheck )' |
+            while IFS= read -r line; do
+              echo "$line"
+              # Sample the host, outside the Nix sandbox. The live log survives
+              # a shutdown even when the runner cannot upload the artifact.
+              if [[ $line == @@nanofil-progress* || $line == 'nanofil-backend> @@nanofil-progress '*start* ]]; then
+                free -m
+                df -h / /nix /tmp
+              fi
+            done
       - name: Record completed proofs
         if: always()
         timeout-minutes: 1
