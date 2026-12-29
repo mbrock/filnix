@@ -10,11 +10,5 @@ with ports;
       "PLAT=posix"
       "MYLIBS="
     ];
-    # Embed private headers before Nix removes the build tree. Otherwise
-    # FTLC tries to reopen them when another package links liblua.a.
-    postPatch = old.postPatch + ''
-      sed -i '/$(CMCFLAGS) -c/d' src/Makefile
-      echo '%.o: %.c ; $(CC) $(CFLAGS) -E $< -o $*.i && $(CC) $(CFLAGS) -c $*.i -o $@' >> src/Makefile
-    '';
   }))
 ]

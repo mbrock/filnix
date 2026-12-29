@@ -2,13 +2,6 @@
 with ports;
 [
   (use (old: {
-    inherit (import ../zlib/keep-headers.nix) postUnpack;
-    # lib_termcap.c includes capdefaults.c as a header.
-    preFixup = ''
-      cd "$NIX_BUILD_TOP"
-      find "$out/share/ftlc" ! -type d ! -name '*.h' ! -name capdefaults.c -delete
-      find "$out/share/ftlc" -type d -empty -delete
-    '';
     postPatch = old.postPatch + ''
       # FTLC lacks getlogin. Battleship uses this name only to greet the player.
       substituteInPlace test/bs.c --replace-fail 'getlogin()' 'getenv("LOGNAME")'

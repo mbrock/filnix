@@ -2,9 +2,10 @@
 # campaigns (experiments/campaign-next/world.nix). scripts/ci-cache-check.py
 # checks this whole list by default; the push gate is scripts/ship-outputs.txt.
 packages.x86_64-linux.filcc
-# pkgsFtlc uses native FTLC. The other two compilers target Fil-C and run
-# under Fil-C, respectively.
+# The first two are upstream FTLC and the native compiler for pkgsFtlc.
+# The other two target Fil-C and run under Fil-C, respectively.
 packages.x86_64-linux.ftlc
+legacyPackages.x86_64-linux.pkgsFtlc.ftlc
 packages.x86_64-linux.ftlc-filc
 legacyPackages.x86_64-linux.pkgsFilc.ftlc
 packages.x86_64-linux.baseline

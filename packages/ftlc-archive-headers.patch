@@ -1,0 +1,113 @@
+--- a/src/driver/main.cpp
++++ b/src/driver/main.cpp
+@@ -1875,6 +1875,7 @@
+     i64 c_stdc_version = 202311;
+     Vec<Pair<String, String>> macro_prefix_map;
+     Vec<String> headers;
++    Vec<Pair<String, String>> snapshots;
+     String defs, undefs;
+     bool c_before_c23 = false, gnu89_inline = false, zmm = false;
+     u8 contracts = 0;
+@@ -2133,6 +2134,10 @@
+     if (u.quote_count) put_field(out, "quotedirs", std::to_string(u.quote_count));
+     put_field(out, "predefs", u.predefs);
+     for (const String& h : u.headers) put_field(out, "header", h);
++    for (const auto& [path, text] : u.snapshots) {
++        put_field(out, "snapshot-path", path);
++        put_field(out, "snapshot-text", text);
++    }
+     put_field(out, "defs", u.defs), put_field(out, "undefs", u.undefs);
+     put_field(out, "source", u.src);
+     return out;
+@@ -2184,6 +2189,8 @@
+         else if (key == "predefs") u.predefs = std::move(v);
+         else if (key == "source") u.src = std::move(v);
+         else if (key == "header") u.headers.push_back(std::move(v));
++        else if (key == "snapshot-path") u.snapshots.emplace_back(std::move(v), "");
++        else if (key == "snapshot-text" && !u.snapshots.empty()) u.snapshots.back().second = std::move(v);
+         else if (key == "defs") u.defs = std::move(v), u.summarized = true;
+         else if (key == "undefs") u.undefs = std::move(v);
+     }
+@@ -2281,9 +2288,19 @@
+                 Ftl::target_name().c_str()
+             );
+         static UnorderedMap<String, u64> hashes;
++        for (auto& [path, text] : u.snapshots) {
++            if (file_exists(path)) continue;
++            auto [it, added] = archived_headers.try_emplace(header_key(path), std::move(text));
++            if (!added && it->second != text) Ftl::fatal("conflicting snapshots of '%s'", path.c_str());
++        }
++        u.snapshots.clear();
+         for (const String& h : u.headers) {
+             String file = h.substr(h.find(' ') + 1);
+             auto [it, fresh] = hashes.try_emplace(file, 0);
++            if (fresh && archived_headers.contains(header_key(file))) {
++                it->second = Ftl::fnv1a(archived_headers.at(header_key(file)));
++                fresh = false;
++            }
+             if (fresh && !file_exists(file))
+                 Ftl::fatal("'%s' was compiled with '%s', which is gone: compile it again", what.c_str(), file.c_str());
+             if (fresh) it->second = Ftl::fnv1a(read_file(file.c_str()));
+@@ -3240,8 +3257,11 @@
+             for (const String& h : *list)
+                 if (struct stat st; seen.insert(h).second && stat(h.c_str(), &st) == 0
+                     && S_ISREG(st.st_mode)) {
+-                    std::snprintf(hex, sizeof hex, "%016llx ", static_cast<unsigned long long>(Ftl::fnv1a(read_file(h.c_str()))));
+-                    u.headers.push_back(hex + canonical_path(h));
++                    String text = read_file(h.c_str());
++                    String path = absolute_spelling(h);
++                    std::snprintf(hex, sizeof hex, "%016llx ", static_cast<unsigned long long>(Ftl::fnv1a(text)));
++                    u.headers.push_back(hex + path);
++                    if (!path.starts_with("/nix/store/")) u.snapshots.emplace_back(path, std::move(text));
+                 }
+         link_summary(prog, cxx, u);
+         String obj = Ftl::Backend::object_file(serialize_unit(u));
+--- a/src/front/include_expand.cpp
++++ b/src/front/include_expand.cpp
+@@ -4,6 +4,7 @@
+ #pragma once
+ #include <dirent.h>
+ #include <fcntl.h>
++#include <filesystem>
+ #include <sys/stat.h>
+ #include <unistd.h>
+ 
+@@ -122,7 +123,18 @@
+     return got == n;
+ }
+ 
++// Only missing build-tree headers enter this table. Never materialize paths
++// supplied by an object on the linker's filesystem.
++UnorderedMap<String, String> archived_headers;
++String header_key(const String& path) {
++    return std::filesystem::path(path).lexically_normal().string();
++}
++
+ StringView read_included_file(const char* path, String& owned) {
++    if (!archived_headers.empty()) {
++        auto it = archived_headers.find(header_key(path));
++        if (it != archived_headers.end()) return StringView(it->second).substr(bom_size(it->second.data(), it->second.size()));
++    }
+     StringView got;
+     if (read_small_file(path, [&](usize n) {
+             char* buf = static_cast<char*>(Ftl::arena().alloc(n, 1));
+@@ -179,7 +191,7 @@
+     }
+     bool absent(const String& dir, const String& first) {
+         constexpr u32 worth_listing = 128;
+-        if (first.empty()) return false;
++        if (first.empty() || !archived_headers.empty()) return false;
+         DirNames& d = dir_names[dir];
+         if (++d.lookups < worth_listing) return false;
+         if (d.lookups == worth_listing) {
+@@ -213,6 +225,10 @@
+     }
+     const String& id_of(const String& p) {
+         auto [it, fresh] = exists_cache.try_emplace(p);
++        if (fresh && !archived_headers.empty()) {
++            String key = header_key(p);
++            if (archived_headers.contains(key)) return it->second = std::move(key);
++        }
+         if (fresh)
+             if (usize n = 0; !(it->second = file_id(p, &n)).empty() && n) sizes.emplace(p, n);
+         return it->second;

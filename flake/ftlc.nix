@@ -13,11 +13,38 @@ import nixpkgs {
   ];
   config.replaceCrossStdenv =
     { buildPackages, baseStdenv }:
-    baseStdenv.override {
+    let
+      # FTLC replays each translation unit at link time, after Nix has
+      # removed the library's build tree. Keep private headers in the object.
+      compiler =
+        (buildPackages.callPackage ../packages/ftlc.nix { }).overrideAttrs
+          {
+            patches = [ ../packages/ftlc-archive-headers.patch ];
+            postCheck = ''
+              mkdir private
+              echo '#define ANSWER 37' > private/value.h
+              printf '#include "value.h"\nint answer(void) { return ANSWER; }\n' > private/value.c
+              build/ftlc -c private/value.c -o value.o
+              ar rcs libanswer.a value.o
+              rm -r private value.o
+              echo 'int answer(void); int main(void) { return answer() != 37; }' > consumer.c
+              build/ftlc consumer.c -L. -lanswer -o consumer
+              ./consumer
+            '';
+          };
+      # Some configure scripts accept --enable-shared but ignore the
+      # --disable-shared that Nixpkgs appends for static targets.
+      staticStdenv = buildPackages.stdenvAdapters.overrideMkDerivationArgs (args: {
+        configureFlags = builtins.filter (
+          flag: flag != "--enable-shared" && flag != "--disable-static"
+        ) (args.configureFlags or [ ]);
+      }) baseStdenv;
+    in
+    staticStdenv.override {
       cc = buildPackages.wrapCCWith {
         # lib.getExe stdenv.cc must find the unprefixed driver as well.
         name = "ftlc";
-        cc = buildPackages.callPackage ../packages/ftlc.nix { } // {
+        cc = compiler // {
           hardeningUnsupportedFlags = [
             "strictflexarrays1"
             "pic"
