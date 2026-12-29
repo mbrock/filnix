@@ -185,7 +185,8 @@ int main(int argc, char **argv, char **envp) {
     unsigned char entropy[256];
     if (getentropy(entropy, sizeof entropy) || getentropy(NULL, 0) ||
         getentropy(entropy, sizeof entropy + 1) != -1 || errno != EIO) return 22;
-    if (syscall(SYS_getrandom, entropy, sizeof entropy, 0) != sizeof entropy ||
+    if (getgroups(0, NULL) < 0 || getrandom(entropy, sizeof entropy, 0) != sizeof entropy ||
+        syscall(SYS_getrandom, entropy, sizeof entropy, 0) != sizeof entropy ||
         syscall(SYS_getrandom, NULL, 0UL, 0) != 0 ||
         syscall(SYS_getrandom, pair, sizeof pair, -1) != -1 || errno != EINVAL || **pair != 'A') return 25;
     arc4random_buf(&set, sizeof set);

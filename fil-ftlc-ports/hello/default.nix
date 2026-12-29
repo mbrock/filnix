@@ -1,7 +1,6 @@
 { ports, ... }:
 with ports;
 [
-  # Checked FTLC does not expose FILE internals. Use gnulib's fpending fallback.
   (configure "gl_cv_have_weak=no")
   (configure "ac_cv_func_strerror_r=no")
   (configure "ac_cv_have_decl_strerror_r=no")
@@ -18,8 +17,6 @@ with ports;
         --replace-fail '# define _GL_HAS_BUILTIN_ADD_OVERFLOW __has_builtin (__builtin_add_overflow)' '# define _GL_HAS_BUILTIN_ADD_OVERFLOW 0' \
         --replace-fail '# define _GL_HAS_BUILTIN_OVERFLOW_P __has_builtin (__builtin_mul_overflow_p)' '# define _GL_HAS_BUILTIN_OVERFLOW_P 0' \
         --replace-fail '202311 <= __STDC_VERSION__' '0'
-      substituteInPlace lib/fpending.c \
-        --replace-fail '# error "Please port gnulib fpending.c to your platform!"' '/* Checked FTLC does not expose FILE internals; use gnulib fallback. */'
       substituteInPlace lib/error.in.h \
         --replace-fail '#if defined __GNUC__ || defined __clang__' '#if 0' \
         --replace-fail '#if @REPLACE_ERROR@' '#if 1' \

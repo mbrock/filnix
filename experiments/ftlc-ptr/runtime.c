@@ -1372,6 +1372,13 @@ static void *__pz_pointer_arg_lower(const void *ap, void *al) {
     return __pz_unbox(aux[off / 8]);
 }
 
+long __pz_os_getrandom(void *buf, unsigned long size, unsigned flags, void *lower) {
+    if (size) __pz_output(lower, buf, size);
+    long got = getrandom(buf, size, flags);
+    if (got > 0) __pz_written(lower, buf, got);
+    return got;
+}
+
 // Accept only calls whose argument layout we can check.
 long __pz_os_syscall(long nr, va_list ap, void *al) {
     if (nr == 318) {
@@ -1381,10 +1388,7 @@ long __pz_os_syscall(long nr, va_list ap, void *al) {
         unsigned long size = va_arg(ap, unsigned long);
         unsigned flags = va_arg(ap, unsigned);
         void *lower = size ? __pz_pointer_arg_lower(first, al) : 0;
-        if (size) __pz_output(lower, buf, size);
-        long got = getrandom(buf, size, flags);
-        if (got > 0) __pz_written(lower, buf, got);
-        return got;
+        return __pz_os_getrandom(buf, size, flags, lower);
     }
     // Landlock's ABI query uses a null pointer and a zero size instead of attributes.
     if (nr == 444) {
@@ -1911,6 +1915,13 @@ int __pz_os_posix_spawn(int *pid, const char *path, const posix_spawn_file_actio
     __pz_drop_vector(vars);
     if (!rc && pid) __pz_commit(pd, pid, &child, sizeof child);
     return rc;
+}
+
+int __pz_os_getgroups(int n, unsigned *groups, void *d) {
+    if (n > 0) __pz_output(d, groups, (unsigned long)n * sizeof *groups);
+    int count = getgroups(n, groups);
+    if (n > 0 && count > 0) __pz_written(d, groups, count * sizeof *groups);
+    return count;
 }
 
 int __pz_os_getloadavg(double *out, int n, void *d) {
@@ -2930,6 +2941,7 @@ PZ_STREAM(int, ferror)
 PZ_STREAM(int, fgetc)
 PZ_STREAM(int, getc)
 PZ_STREAM(int, getc_unlocked)
+PZ_STREAM(unsigned long, __fpending)
 PZ_STREAM(long, ftell)
 PZ_STREAM(long, ftello)
 #undef PZ_STREAM
@@ -3396,9 +3408,14 @@ void *__pz_checked_memchr(const void *p, int c, unsigned long n) {
     return 0;
 }
 
-char *__pz_checked_strchr(const char *s, int c) {
+char *__pz_checked_strchrnul(const char *s, int c) {
     while (*s && *s != (char)c) ++s;
-    return *s == (char)c ? (char *)s : 0;
+    return (char *)s;
+}
+
+char *__pz_checked_strchr(const char *s, int c) {
+    char *p = __pz_checked_strchrnul(s, c);
+    return *p == (char)c ? p : 0;
 }
 
 char *__pz_checked_strrchr(const char *s, int c) {

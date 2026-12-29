@@ -1284,6 +1284,8 @@ struct Pass {
                 g->name == "__builtin_unreachable" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
                 g->name == "seteuid" || g->name == "setegid" ||
+                g->name == "setreuid" || g->name == "setregid" || g->name == "setuid" || g->name == "setgid" ||
+                g->name == "getpgid" || g->name == "setpgrp" ||
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
                 g->name == "S_ISLNK" || g->name == "alarm" || g->name == "setpriority" ||
                 g->name == "__ftl_flush" || g->name == "__ftl_flush_synced" || g->name == "__ftl_cap_level" ||
