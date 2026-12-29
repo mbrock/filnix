@@ -1,5 +1,5 @@
 (** A pointer result occupies two homes. The processor writes the
-    address to a register and the [[lower]] to a frame slot. The IR
+    address to a register or slot and the [[lower]] to a separate slot. The IR
     makes both words visible at once, after the second move. *)
 
 From Stdlib Require Import List String ZArith Relations Lia.
@@ -8,7 +8,8 @@ From Backend Require Import Asm Plan Layout Emit EmitInst Regs Amd64Word Amd64Me
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64File Amd64Checks Amd64AllocatedHome Amd64StaticUsesLines
   Located LocatedAllocation SelectRep SelectFile SelectRoutes SelectFragment SelectCompare
-  SelectMoves SelectLet SelectPointerRead SelectDriver SelectWindows Fuse Gimso.
+  SelectMoves SelectLet SelectPointerRead SelectPointerDemand SelectDriver SelectWindows Fuse Gimso.
+From Backend Require SelectStack.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -75,4 +76,69 @@ Proof.
   eapply line_rule; [exact Second|exact Permit'|]. intro h'. rewrite Step'.
   assert (Same : get_reg S64 RCX v = get_reg S64 RCX u) by (unfold v; apply get_set_reg_other; destruct r; discriminate).
   now rewrite Same.
+Qed.
+
+(** Only the first move depends on where the address lives. Neither
+    destination changes RCX, which holds the [[lower]] for the second move. *)
+Lemma save_address {rt code} (a : addresses rt code) c lo l pm rc entry st mid u d base :
+  output_home pm rc entry u d -> temp_is_w rc d = false -> within c entry -> body pm rc entry st u ->
+  changes st mid (pm_home pm d) -> mid (pm_home pm d) = CWord (WInt base) ->
+  get_reg S64 RAX u = base -> wrap S64 base = base ->
+  exists v, moves a c lo l u (rstore_key rc "rax" (KTmp d)) v /\ body pm rc entry mid v /\
+    mapped v = mapped u /\ local_bytes entry u v /\ get_reg S64 RCX v = get_reg S64 RCX u /\
+    forall e, HSlot e <> pm_home pm d -> e mod 8 = 0 -> contents entry v e = contents entry u e.
+Proof.
+  unfold output_home,rstore_key. intros Out Wide Bounds Body Address Word X Range.
+  destruct (nm_find d _) as [r|].
+  - destruct Out as [Home Saved]. rewrite Home in Address,Word. rewrite Wide.
+    exists (set_reg S64 (home_register r) base u). split.
+    + eapply decoded_move with (i:=IMov S64 (SReg RAX) (home_register r));
+        [auto|destruct r; reflexivity|intros; discriminate|intro; now rewrite <- X].
+    + split; [apply register_write with st; try assumption; now rewrite Word,Range|].
+      split; [reflexivity|]. split; [unfold local_bytes; intros; reflexivity|]. split; [apply get_set_reg_other; destruct r; discriminate|intros; reflexivity].
+  - destruct Out as (e & Slot & Home & Good). rewrite Home in Address,Word |- *. unfold slot_store,with_slot. rewrite Slot.
+    pose proof (body_frame _ _ _ _ _ Body) as Frame.
+    pose proof (save_slot a c lo l entry Bounds rc u e "rax" RAX eq_refl Good (proj1 Frame)) as Move. rewrite X in Move.
+    eexists. split; [exact Move|]. split.
+    + apply (spill pm rc entry st u mid e base Body Address); [now rewrite Word,Range|exact (slot_range _ _ _ _ Good)|
+        exact (slot_align _ _ _ _ Good)|exact (slot_clear _ _ _ _ Good)].
+    + split; [reflexivity|]. split; [exact (private_slot _ _ _ _ base Good Frame)|]. split; [reflexivity|].
+      intros y Ne Al. apply spill_other; [congruence|assumption|exact (slot_align _ _ _ _ Good)].
+Qed.
+
+(** The processor saves the address from RAX before it saves the
+    lower from RCX. If the address goes to a slot, that slot now
+    holds an integer, so no pointer can read it as a lower. *)
+Lemma save_pair {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u pm rc entry
+    st mid out d off cap :
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let lw := get_reg S64 RCX u in
+  output_home pm rc entry u d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
+  within c entry -> slot_ok rc entry u off -> body pm rc entry st u ->
+  changes st mid (pm_home pm d) -> mid (pm_home pm d) = CWord (WInt (get_reg S64 RAX u)) ->
+  changes mid out (HSlot off) -> out (HSlot off) = CCap cap ->
+  placed_at code pc (rflight_store rc d) -> cut (S pc) = false ->
+  (forall v, body pm rc entry out v -> mapped v = mapped u -> local_bytes entry u v ->
+    lower_update entry u v st out off lw cap ->
+    exists next, lreachable ge lo l next /\ run (cut (S (S pc))) next (S (S pc)) v) -> run false l pc u.
+Proof.
+  intros run lw Home Wide Slot Bounds Good Body Address Word Root Cell Tail Open Exit.
+  destruct (save_address a c lo l pm rc entry st mid u d _ Home Wide Bounds Body Address Word eq_refl
+    (wrap_small _ _ (get_reg_range _ _ _))) as (v & (op & suf & args & Line & Permit & Step) & Rep & Map & Private & Keep & Same).
+  unfold rflight_store,slot_store,with_slot in Tail. rewrite Line,Slot in Tail. cbn [app] in Tail.
+  destruct (placed_cons _ _ _ _ Tail) as [First Rest]. destruct (placed_cons _ _ _ _ Rest) as [Second _].
+  eapply line_rule; [exact First|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|]. rewrite Open.
+  assert (Still : slot_ok rc entry v off) by (destruct Good; constructor; try assumption; unfold accessible; now rewrite Map).
+  pose proof (body_frame _ _ _ _ _ Rep) as Frame.
+  pose proof (save_slot a c lo l entry Bounds rc v off "rcx" RCX eq_refl Still (proj1 Frame)) as Save.
+  rewrite Keep in Save. fold lw in Save. destruct Save as (op' & suf' & args' & Line' & Permit' & Step'). injection Line' as <- <- <-.
+  eapply line_rule; [exact Second|exact Permit'|]. intro h'. rewrite Step'. apply Exit; [|exact Map| |].
+  - refine (spill pm rc entry mid v out off lw Rep Root _ (slot_range _ _ _ _ Still)
+      (slot_align _ _ _ _ Still) (slot_clear _ _ _ _ Still)). rewrite Cell. exact I.
+  - intros p Outside. rewrite (SelectStack.frame_top _ _ _ (body_frame _ _ _ _ _ Body)) in Outside.
+    rewrite (private_slot _ _ _ _ lw Still Frame p), (Private p); [reflexivity|now rewrite (SelectStack.frame_top _ _ _ (body_frame _ _ _ _ _ Body))|now rewrite (SelectStack.frame_top _ _ _ Frame)].
+  - split; [unfold contents; cbn [set_bytes bytes]; rewrite read_write_at_same; apply wrap_small,get_reg_range|]. split; [exact Cell|].
+    intros e k Ne Al Read. rewrite Root in Read by congruence.
+    assert (Diff : HSlot e <> pm_home pm d) by congruence. rewrite Address in Read by assumption.
+    split; [exact Read|]. rewrite (spill_other entry v off lw e Ne Al (slot_align _ _ _ _ Good)). exact (Same e Diff Al).
 Qed.

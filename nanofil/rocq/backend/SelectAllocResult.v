@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Emit EmitInst Regs Amd64Word Amd64Me
   Amd64AuditDecode Amd64File Amd64Checks Amd64AllocatedHome Amd64StaticUsesLines
   Located LocatedAllocation LocatedNeed SelectRep SelectFile SelectRoutes SelectFragment SelectCompare
   SelectMoves SelectLet SelectPointerDemand SelectDriver SelectWindows Fuse Gimso SelectRuntimePoll SelectAccessStep SelectLiveness SelectInv.
-From Backend Require SelectRuntime LocatedReplay SelectStack.
+From Backend Require SelectRuntime LocatedReplay SelectPointerWrite.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -80,34 +80,6 @@ Proof.
       exact (proj1 (A y Head Member ltac:(auto) e Slot)).
 Qed.
 
-(** Only the first move depends on where the address lives. Neither
-    destination changes RCX, which holds the [[lower]] for the second move. *)
-Lemma save_address {rt code} (a : addresses rt code) c lo l pm rc entry st mid u d base :
-  output_home pm rc entry u d -> temp_is_w rc d = false -> within c entry -> body pm rc entry st u ->
-  changes st mid (pm_home pm d) -> mid (pm_home pm d) = CWord (WInt base) ->
-  get_reg S64 RAX u = base -> wrap S64 base = base ->
-  exists v, moves a c lo l u (rstore_key rc "rax" (KTmp d)) v /\ body pm rc entry mid v /\
-    mapped v = mapped u /\ local_bytes entry u v /\ get_reg S64 RCX v = get_reg S64 RCX u /\
-    forall e, HSlot e <> pm_home pm d -> e mod 8 = 0 -> contents entry v e = contents entry u e.
-Proof.
-  unfold output_home,rstore_key. intros Out Wide Bounds Body Address Word X Range.
-  destruct (nm_find d _) as [r|].
-  - destruct Out as [Home Saved]. rewrite Home in Address,Word. rewrite Wide.
-    exists (set_reg S64 (home_register r) base u). split.
-    + eapply decoded_move with (i:=IMov S64 (SReg RAX) (home_register r));
-        [auto|destruct r; reflexivity|intros; discriminate|intro; now rewrite <- X].
-    + split; [apply register_write with st; try assumption; now rewrite Word,Range|].
-      split; [reflexivity|]. split; [unfold local_bytes; intros; reflexivity|]. split; [apply get_set_reg_other; destruct r; discriminate|intros; reflexivity].
-  - destruct Out as (e & Slot & Home & Good). rewrite Home in Address,Word |- *. unfold slot_store,with_slot. rewrite Slot.
-    pose proof (body_frame _ _ _ _ _ Body) as Frame.
-    pose proof (save_slot a c lo l entry Bounds rc u e "rax" RAX eq_refl Good (proj1 Frame)) as Move. rewrite X in Move.
-    eexists. split; [exact Move|]. split.
-    + apply (spill pm rc entry st u mid e base Body Address); [now rewrite Word,Range|exact (slot_range _ _ _ _ Good)|
-        exact (slot_align _ _ _ _ Good)|exact (slot_clear _ _ _ _ Good)].
-    + split; [reflexivity|]. split; [exact (private_slot _ _ _ _ base Good Frame)|]. split; [reflexivity|].
-      intros y Ne Al. apply spill_other; [congruence|assumption|exact (slot_align _ _ _ _ Good)].
-Qed.
-
 (** The first two instructions turn the header into a pair of equal
     payload addresses. The next two put the pair in its final homes. *)
 Theorem alloc_moves {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
@@ -164,25 +136,11 @@ Proof.
     assert (Out : output_home pm rc entry u d).
     { unfold output_home in *. destruct (nm_find d _); [exact Home|]. destruct Home as (e & Slt & At & Valid).
       exists e. split; [exact Slt|]. split; [exact At|destruct Valid; constructor; assumption]. }
-    destruct (save_address a c lo l pm rc entry _ mid u d base Out Wide Bounds Current Address Word
-      ltac:(unfold u; now rewrite get_set_reg_other by discriminate) Range)
-      as (v & (op1 & suf1 & args1 & L1 & Permit1 & Step1) & Rep & Map & Private & Keep & Same).
-    unfold rflight_store,slot_store,with_slot in Tail. rewrite L1,Slot in Tail. cbn [app] in Tail.
-    destruct (placed_cons _ _ _ _ Tail) as [Save Rest']. destruct (placed_cons _ _ _ _ Rest') as [Store _].
-    eapply line_rule; [exact Save|exact Permit1|]. intro h1. rewrite Step1. exists l. split; [apply rt_refl|]. rewrite Last.
-    assert (Still : slot_ok rc entry v off) by (destruct Good; constructor; try assumption; unfold accessible; now rewrite Map).
-    pose proof (body_frame _ _ _ _ _ Rep) as Frame.
-    pose proof (save_slot a c lo l entry Bounds rc v off "rcx" RCX eq_refl Still (proj1 Frame)) as SaveLower.
-    rewrite Keep,Y in SaveLower. destruct SaveLower as (op2 & suf2 & args2 & L2 & Permit2 & Step2). injection L2 as <- <- <-.
-    eapply line_rule; [exact Store|exact Permit2|]. intro h2. rewrite Step2.
-    exists next. split; [exact Run|]. apply Exit; [exact Reach|exact Replay'|exact Prior| |exact Map| |].
-    + exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
-      refine (spill pm rc entry mid v out off base Rep Root _ (slot_range _ _ _ _ Still)
-        (slot_align _ _ _ _ Still) (slot_clear _ _ _ _ Still)). rewrite Cell. exact I.
-    + intros p Outside. rewrite (SelectStack.frame_top _ _ _ (body_frame _ _ _ _ _ Body)) in Outside.
-      rewrite (private_slot _ _ _ _ base Still Frame p), (Private p); [reflexivity|now rewrite (SelectStack.frame_top _ _ _ (body_frame _ _ _ _ _ Current))|now rewrite (SelectStack.frame_top _ _ _ Frame)].
-    + split; [unfold contents; cbn [set_bytes bytes]; now rewrite read_write_at_same,Range|]. split; [exact Cell|].
-      intros e k Ne Al Read. rewrite Root in Read by congruence.
-      assert (Diff : HSlot e <> pm_home pm d) by congruence. rewrite Address in Read by assumption.
-      split; [exact Read|]. rewrite (spill_other entry v off base e Ne Al (slot_align _ _ _ _ Good)). exact (Same e Diff Al).
+    assert (Still : slot_ok rc entry u off) by (destruct Good; constructor; assumption).
+    refine (SelectPointerWrite.save_pair a hs ge lo cut rep c l _ u pm rc entry _ mid out d off (Obj base)
+      Out Wide Slot Bounds Still Current Address _ Root Cell Tail Last _).
+    + unfold u. now rewrite get_set_reg_other, X by discriminate.
+    + intros v Rep Map Private Update. rewrite Y in Update. exists next. split; [exact Run|].
+      apply Exit; [exact Reach|exact Replay'|exact Prior| |exact Map|exact Private|exact Update].
+      exists pl,rc. auto.
 Qed.
