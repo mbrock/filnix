@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# The oneshot timer serializes publishes. Pick up the newest main on each
+# tick, even if several pushes arrived during the previous upload.
+set -euo pipefail
+head=$(git ls-remote --exit-code https://github.com/mbrock/filnix.git refs/heads/main)
+rev=${head%%[[:space:]]*}
+[[ $rev =~ ^[0-9a-f]{40}$ ]]
+if [[ -f backend-published ]]; then
+  read -r previous published < backend-published
+  if [[ $rev == "$previous" ]]; then exit 0; fi
+fi
+
+drv=$(nix eval --raw "github:mbrock/filnix/$rev#checks.x86_64-linux.nanofil-backend.backendBuild.drvPath")
+if [[ $drv != ${published:-} ]]; then
+  echo "Publishing backend for $rev ($drv)"
+  work=$RUNTIME_DIRECTORY
+  # CI assembles the tree locally. Only the per-file proofs and closed.sh
+  # checks are worth caching across commits, not another copy of every file.
+  nix-store -q --references "$drv" | grep -E -- '-nanofil-(backend-(closed-)?|rocq-)[A-Z].*\.drv$' > "$work/inputs"
+  mapfile -t inputs < "$work/inputs"
+  nix build --max-jobs 1 --cores 1 --out-link "$work/root" --print-out-paths \
+    "${inputs[@]/%/^out}" > "$work/paths"
+  cachix --config "$CREDENTIALS_DIRECTORY/cachix.dhall" push --jobs 4 --num-concurrent-chunks 2 filc < "$work/paths"
+fi
+echo "$rev $drv" > backend-published.new
+mv backend-published.new backend-published

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check main for new Nanofil backend objects
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

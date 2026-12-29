@@ -1,0 +1,22 @@
+[Unit]
+Description=Publish main's Nanofil backend proof objects to Cachix
+Wants=network-online.target
+After=network-online.target nix-daemon.service
+
+[Service]
+Type=oneshot
+User=filnix-cache
+Group=filnix-observe
+Environment=HOME=/var/lib/filnix-cache
+Environment=PATH=/nix/var/nix/profiles/default/bin:/usr/bin:/bin
+WorkingDirectory=/var/lib/filnix-cache
+RuntimeDirectory=filnix-cache-backend
+ExecStart=/usr/local/libexec/filnix-publish-backend
+LoadCredential=cachix.dhall:/etc/filnix-cache/cachix.dhall
+TimeoutStartSec=55min
+Nice=10
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/filnix-cache
