@@ -20,7 +20,14 @@ static void handler(int sig) {
     errno = EINVAL;
 }
 
-int main(int argc, char **argv) {
+extern char **environ;
+extern int errno;
+
+int main(int argc, char **argv, char **envp) {
+    if (envp != environ) return 1;
+    char **entry = environ;
+    while (*entry && strcmp(*entry, "PZ_TEST=Abc")) ++entry;
+    if (!*entry) return 1;
     // Both the saved cluster and the arguments moved past the operand need bounds.
     char *args[] = {"tool", "operand", "-abfoo", "--test=bar", NULL};
     struct option options[] = {{"test", required_argument, NULL, 't'}, {0}};
@@ -68,6 +75,8 @@ int main(int argc, char **argv) {
         return raise(SIGUSR1);
     case 23: return setvbuf(stdout, shortbuf, _IOFBF, 2);
     case 24: setbuf((FILE *)257, NULL); return 1;
+    case 25: return **entry = 'x';
+    case 26: *entry = NULL; return 1;
     }
 
     if (readlink(".", (char *)pair, sizeof pair) != -1 || **pair != 'A') return 2;

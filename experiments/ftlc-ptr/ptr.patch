@@ -241,7 +241,7 @@ index b51d2c2..0904ac1 100644
      if (f->runtime && !in_runtime()) f->user_def = true;
      if (!f->cls && !in_runtime() && interner().name(f->name) == "malloc") user_malloc_ = true;
      if (!cxx()) f->constexpr_kind = 0;
-@@ -7558,6 +7560,15 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
+@@ -7558,6 +7560,24 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
  
  void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
      ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
@@ -250,6 +250,15 @@ index b51d2c2..0904ac1 100644
 +        // even if no checked function ever takes the variable's address.
 +        StringView n = interner().name(name);
 +        const Entry* e = lookup(name);
++        // Reuse the runtime cell for matching public declarations. Gnulib
++        // also provides tentative definitions for the three error globals.
++        bool error_var = n == "error_print_progname" || n == "error_message_count" || n == "error_one_per_line";
++        if (e && e->rt && e->kind == EntryKind::Var && !decl_internal_ && !ds.is_tls &&
++            !asm_label(name, loc) && !(var_attrs_ && var_attrs_->alias) && (is(Tok::Semi) || is(Tok::Comma)) &&
++            (error_var || (ds.is_extern && (n == "environ" || n == "errno" || n == "optarg" ||
++             n == "optind" || n == "optopt" || n == "opterr" || n == "program_invocation_name" ||
++             n == "program_invocation_short_name"))) && same_type(ty, static_cast<Var*>(e->p)->ty))
++            return;
 +        if (n.starts_with("__pz_") || n.starts_with("__ftl_") || asm_label(name, loc) ||
 +            (var_attrs_ && var_attrs_->alias) || (e && e->rt && e->kind == EntryKind::Var))
 +            fatal(loc, "--pizlo-stack: reserved runtime data or unsupported alias '{}'", n);
@@ -279,7 +288,7 @@ index 54d8572..df339eb 100644
 +        for (auto& [key, info] : fp_dispatchers_)
 +            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
 +        for (const char* f : {"__pz_thread_get", "__pz_gc_marking_ptr", "__pz_init", "__pz_flush_atexit",
-+                              "__pz_start", "__pz_alloc", "__pz_free",
++                              "__pz_start", "__pz_environment", "__pz_alloc", "__pz_free",
 +                              "__pz_collect", "__pz_realloc", "__pz_begin", "__pz_finish", "__pz_file",
 +                              "__pz_number", "__pz_close_format", "__pz_enter", "__pz_leave", "__pz_borrow",
 +                              "__pz_setjmp_prep", "__pz_longjmp_prep",

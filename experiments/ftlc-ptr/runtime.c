@@ -669,6 +669,25 @@ char **__pz_start(struct __pz_thread *t, int argc, char **argv) {
     return vec;
 }
 
+// Native getenv and execvp still walk environ without checks. Keep both the
+// vector and its strings immutable so their terminators cannot disappear.
+char **__pz_environment(struct __pz_thread *t) {
+    // Standalone startup writes at offset zero, before the wrapped payload.
+    extern unsigned long *__ftl_envp;
+    char **raw = (char **)__ftl_envp;
+    int n = 0;
+    while (raw && raw[n]) ++n;
+    char **v = __pz_start(t, n, raw);
+    for (int i = 0; i < n; ++i)
+        ((struct __pz_header *)v[i] - 1)->aux |= PZ_FLAG_READONLY;
+    ((struct __pz_header *)v - 1)->aux |= PZ_FLAG_READONLY;
+    static char **lower;
+    lower = environ = v;
+    ((struct __pz_header *)&environ - 1)->aux = (unsigned long)&lower | PZ_FLAG_GLOBAL |
+                                               PZ_FLAG_GLOB_AUX | PZ_FLAG_READONLY;
+    return v;
+}
+
 static int __pz_is_stack(void *lower) {
     return (unsigned long)lower - __pz_stack_lo < __pz_stack_size;
 }

@@ -93,6 +93,7 @@ struct Images {
     bool stress;
     bool threaded = false;
     bool boxes = false;
+    bool environment = false;
     UnorderedMap<String, Function*> helpers;
     UnorderedSet<Function*> collects;
     UnorderedMap<Function*, UnorderedSet<Inst*>> borrows;
@@ -181,7 +182,8 @@ struct Images {
         return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" ||
                                g.name == "__pz_workers" || errno_cell(g) || g.name == "optind" ||
                                g.name == "optarg" || g.name == "opterr" || g.name == "optopt" ||
-                               g.name == "__ftl_getopt_state");
+                               g.name == "__ftl_getopt_state" || g.name == "error_print_progname" ||
+                               g.name == "error_one_per_line" || g.name == "error_message_count");
     }
 
     i32 wrap_string(i32 sidx) {
@@ -214,6 +216,7 @@ struct Images {
             // The single-threaded backend also lowers errno to ordinary data.
             // Do it before creating the relocation to its four-byte cell.
             if (errno_cell(g)) g.tls = false;
+            else if (g.runtime_data && g.name == "environ") environment = true;
             else if (g.tls || (g.runtime_data && !writable(g) && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
                 g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
@@ -1328,7 +1331,7 @@ struct Pass {
                     if (f.ret_ty == Ty::Ptr) result = hidden();
                 }
 
-                Inst *argc = nullptr, *argv = nullptr;
+                Inst *argc = nullptr, *argv = nullptr, *envp = nullptr;
                 Vec<Inst*> ptr_args;
                 Vec<std::pair<Inst*, i64>> allocas;
                 for (Inst*& i : old) {
@@ -1340,6 +1343,7 @@ struct Pass {
                         }
                         if (i->imm == 0) argc = i;
                         if (i->imm == 1) argv = i;
+                        if (i->imm == 2) envp = i;
                         i = nullptr;
                     } else if (i->op == Op::Alloca) {
                         allocas.push_back({i, i->imm});
@@ -1371,22 +1375,32 @@ struct Pass {
                         thread, bss_ptr, word(i64(images.bss_inits.size())),
                         root_ptr, word(i64(images.init_roots.size())), gate
                     })->callee = images.helper("__pz_init");
-                    if (argv) {
-                        if (!argc || argc->ty != Ty::I32 || argv->ty != Ty::Ptr || f.params.size() != 2)
-                            fatal("--pizlo-stack: unsupported main signature");
-                        Inst* new_argv = out().make(Op::Call, Ty::Ptr, {thread, argc, argv});
-                        new_argv->callee = images.helper("__pz_start");
-                        cap[new_argv] = new_argv;
-                        auto replace_argv = [&](Inst* inst) {
+                    auto replace_argument = [&](Inst* arg, Inst* copy) {
+                        if (!arg) return;
+                        cap[copy] = copy;
+                        auto replace = [&](Inst* inst) {
                             if (!inst) return;
                             for (usize m = 0; m < inst->ops.size(); ++m)
-                                if (inst->ops[m] == argv) set_operand(inst, m, new_argv);
+                                if (inst->ops[m] == arg) set_operand(inst, m, copy);
                         };
-                        for (Inst* inst : old) replace_argv(inst);
+                        for (Inst* inst : old) replace(inst);
                         for (usize bj = 1; bj < original; ++bj)
-                            for (Inst* inst : f.blocks[bj]->insts) replace_argv(inst);
+                            for (Inst* inst : f.blocks[bj]->insts) replace(inst);
                         for (auto& [_, la] : invariant)
-                            if (la.origin == argv) la.origin = new_argv;
+                            if (la.origin == arg) la.origin = copy;
+                    };
+                    if (argv) {
+                        if (!argc || argc->ty != Ty::I32 || argv->ty != Ty::Ptr || f.params.size() > 3 ||
+                            (envp && (envp->ty != Ty::Ptr || !images.environment)))
+                            fatal("--pizlo-stack: unsupported main signature");
+                        Inst* copy = out().make(Op::Call, Ty::Ptr, {thread, argc, argv});
+                        copy->callee = images.helper("__pz_start");
+                        replace_argument(argv, copy);
+                    }
+                    if (images.environment) {
+                        Inst* copy = out().make(Op::Call, Ty::Ptr, {thread});
+                        copy->callee = images.helper("__pz_environment");
+                        replace_argument(envp, copy);
                     }
                 }
 
@@ -1853,6 +1867,9 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
     // Wrap every global and string reachable from checked code and propagate
     // safepoints (allocations, collections, aux allocations, loop pollchecks)
     // backwards across the closed checked call graph.
+    if (m.main && m.main->params.size() == 3)
+        for (usize j = 0; j < orig_globals; ++j)
+            if (m.globals[j].runtime_data && m.globals[j].name == "environ") images.wrap_global(i32(j));
     Vec<Function*> work;
     auto seed = [&](Function* fn) {
         if (images.collects.insert(fn).second) work.push_back(fn);
