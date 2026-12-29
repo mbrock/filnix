@@ -1,6 +1,7 @@
-(** The address and the [[lower]] meet in RAX and RCX before a
-    heap check. A [[flight]] can add a displacement while moving
-    the address, without ever writing the intermediate pointer. *)
+(** To check a pointer, the processor needs both the address it will
+    use and the start of the object. It puts the address in RAX and
+    the [[lower]] bound in RCX. In a [[flight]] it can add an offset
+    as it copies the address, without saving a second pointer. *)
 
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -58,8 +59,9 @@ Proof.
       rewrite (audit_decode_sound rt h _ _ _ Decode). reflexivity.
 Qed.
 
-(** The lower comes from a root slot in the active frame. Its
-    permission still refers to the stack that the caller lent. *)
+(** The function saves the start of the object on the stack. To read
+    it back, we show that the slot lies inside the stack space the
+    caller made available. *)
 Lemma lower_move entry rc p off u : slot (rc_cx rc) (KLower (KTmp p)) = Some off ->
   slot_access rc c entry (lc_mem l) u off S64 Read ->
   moves a c lo l u (rlower_load rc (Tmp p) "rcx")

@@ -4,5 +4,5 @@
   <about path="nanofil/rocq/backend/LocatedTyped.v"/>
   <tag name="formal"/>
   <p>An indirect caller can pass 4294967297 to a function that takes a 32-bit integer. The IR used to bind the whole word and truncate it on the first copy. When the allocator put both names in one register, it erased that copy.</p>
-  <p>Both interpreters now bind 1 at generic entry. A variadic callee still saves 4294967297 in its argument snapshot because the runtime copies the packet before it converts the fixed arguments.</p>
+  <p>Both interpreters now give the function 1 as soon as it starts. If the function takes a variable number of arguments, it also gets a saved copy of the original arguments. That copy still contains 4294967297 because the runtime saves it before converting the named parameters.</p>
 </block>

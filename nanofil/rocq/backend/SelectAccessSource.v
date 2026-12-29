@@ -1,6 +1,7 @@
-(** The allocator can fold a [[flight]] into a checked access.
-    We recover the source instructions that the selected lines must
-    implement, including the name of the proof that the access reads. *)
+(** One sequence of machine instructions can add an offset, check the
+    resulting pointer and read or write memory. We find the original
+    instructions so we can tell which check authorized the access,
+    even when the compiler combined them in a [[flight]]. *)
 
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -63,8 +64,9 @@ Proof.
     exists q,raw. now split.
 Qed.
 
-(** The load reads the proof produced by the preceding check, even
-    though neither the allocator nor the machine gives it a home. *)
+(** How do we know that the load uses the pointer we just checked?
+    The original instructions name the result of the check, even
+    though the processor never saves it separately. *)
 Lemma load_source raw q p d k t : proven_access Heap raw q (AtValue p) = Some (ALoad d k t 0 (AtValue p)) ->
   raw = Let d k (RawLoad t 0) [Tmp q].
 Proof.
@@ -74,9 +76,10 @@ Proof.
   end; try discriminate; injection E; intros; apply term_eqb_eq in Same; subst; reflexivity.
 Qed.
 
-(** Preparation turns several kinds of [[renew]] into the same check.
-    For now the selector proof accepts blocks where the source still
-    tells us exactly which operation runs. Locations can occur anywhere. *)
+(** Several different instructions can lead to the same machine code.
+    For instance, the compiler can replace a [[renew]] with a check.
+    We accept only blocks where we can still identify the original
+    operation. Source locations do not affect that choice. *)
 Definition original_check i :=
   match i with
   | Let _ A (CheckAhead _ _ _ _ _ | Renew _ _ _ _ | RenewHull _ _ _ _ |

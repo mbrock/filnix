@@ -1,7 +1,7 @@
-(** The processor keeps a checked address in scratch registers, but
-    the located program binds a [[proof]] before it loads a word.
-    We put this binding in a ghost home and keep every physical
-    home unchanged. *)
+(** The processor can use an address immediately after checking it.
+    The IR gives the result of that check a name. We record this
+    [[proof]] in the model without claiming that the processor saves
+    an extra copy in a register or on the stack. *)
 
 From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
@@ -22,8 +22,8 @@ Proof.
   destruct h; [now rewrite Reg|now rewrite Slot|exact I].
 Qed.
 
-(** A failed check leaves the proof unbound. A successful check
-    records the pointer, including its capability, in a single cell. *)
+(** If the check fails, there is no result to use. Otherwise we keep
+    the pointer together with the permission that justified the access. *)
 Lemma check_binding ge lo f st locals cs b rest j m fuel p q x cap n r al result :
   let pm := lo_place lo f in
   let l := cursor f st locals cs b (Let q A (Check 0 n r al) [Tmp p] :: rest) j m fuel in

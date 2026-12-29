@@ -39,9 +39,9 @@ Proof.
       split; constructor; [exact (incoming_range _ _ _ X)|exact P|now split|exact A].
 Qed.
 
-(** The entry conditions discharge the typing premise of the selection
-    driver. The proof works for every fuel value, including the negative
-    value that the driver uses for unbounded execution. *)
+(** If the caller supplies values of the right types, each instruction
+    can rely on the types of its operands. The selector uses this fact
+    for runs with no limit on the number of steps. *)
 Theorem typed_call w md : validated md ->
   forall ge c fuel init first,
   program_environment md ge -> SelectRuntime.ready w md c -> fuel < 0 ->

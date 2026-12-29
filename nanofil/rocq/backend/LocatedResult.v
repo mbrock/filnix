@@ -9,9 +9,10 @@ From Backend Require Import LocatedFloat LocatedMemory.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** A pointer can become an integer at a generic call, so we bound
-    its address. Access and function proofs only need a pointer word.
-    A [[limit]] occupies an L temporary without encoding an integer. *)
+(** A function can receive a pointer as an integer, so its address
+    must fit in 64 bits. We need no such bound for pointers used only
+    to justify a call or a memory access. A [[limit]] can take the
+    place of a long integer without representing a number. *)
 Definition form k x := match k, x with
   | (W | Single), WInt n => 0 <= n < 2^32
   | (L | Double), WInt n => 0 <= n < 2^64

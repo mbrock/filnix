@@ -1,7 +1,7 @@
-(** A checked load reads its pointer at the first source instruction
-    after any location annotations. The frame supplies both words.
-    On success the next cut follows the raw load, even when the
-    destination reuses the pointer register. *)
+(** A load can overwrite the register that held the pointer. To see
+    why the read was safe, we look up the pointer before the processor
+    checks it. We then follow the code until it reports an error or
+    puts the integer in its destination register. *)
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.

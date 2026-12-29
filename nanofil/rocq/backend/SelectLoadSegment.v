@@ -1,6 +1,7 @@
-(** A plain [[check]] and a folded [[flight]] use the same guard.
-    We follow the source past any location annotations before the
-    first pointer use. Only a successful guard reaches the load. *)
+(** A program can read an integer at the pointer's address or add an
+    offset first. In either case the processor checks the resulting
+    address before it reads the integer. If the [[check]] fails, it
+    reports the error instead. *)
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.

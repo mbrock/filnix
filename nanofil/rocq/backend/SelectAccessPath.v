@@ -1,6 +1,7 @@
-(** An access starts at the first instruction that reads the pointer.
-    A folded [[flight]] changes its address before the [[check]], but
-    the original pointer supplies the capability in both cases. *)
+(** Adding an offset to a pointer changes the address we check, but
+    it cannot give us permission to read a different object. We trace
+    the access back to the original pointer even when the compiler
+    combines the addition and the [[check]] in one [[flight]]. *)
 
 From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.

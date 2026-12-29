@@ -1,6 +1,6 @@
-(** A scalar store can use the same [[check]] as a load only if it
-    grants write access. We accept a register source and recover the
-    proof name that the raw store reads from the original block. *)
+(** Permission to read an integer does not imply permission to change
+    it. We accept a store from a register only when we can trace it
+    back to a [[check]] that asks for write access. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.

@@ -1,6 +1,6 @@
-(** After a successful [[check]], one register write completes the
-    scalar load. We follow the IR past the ghost bindings and use
-    the same destination rule as an arithmetic instruction. *)
+(** Once a pointer passes its [[check]], the processor reads an integer
+    into a register. We show that the register holds the value the IR
+    expects and that the other values the program needs remain intact. *)
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -13,8 +13,9 @@ From Backend Require Amd64IntegerPair Amd64EmitIntegerLoad.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** Since no ghost occupies a physical home, the same machine
-    represents the source point and the following raw instruction. *)
+(** The IR gives the checked pointer a name before it reads memory.
+    The processor need not change any register or stack slot to account
+    for that name. *)
 Lemma ghost_rep md entry f st last locals cs b ins rest j m fuel u :
   only_ghosts st last -> active md entry (cursor f st locals cs b ins j m fuel) u ->
   active md entry (cursor f last locals cs b rest j m fuel) u.

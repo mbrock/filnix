@@ -1,7 +1,7 @@
-(** A [[temporary]] can reach a register without a move that clears
-    the high bits. We track the width of its IR binding from function
-    entry until return. Dominance tells us which bindings must already
-    exist when the next instruction reads them. *)
+(** When an instruction reads a 32-bit integer, how do we know that
+    the number fits? We follow each [[temporary]] from the point where
+    it gets its value. We show that every path to the instruction
+    supplies a value of the expected width. *)
 
 From Stdlib Require Import List ZArith Bool Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Machine Validate Cfg Dominance Sites Walk Evidence Steps Invariant Single.
@@ -368,9 +368,9 @@ Qed.
 
 (** ## Entry and local writes
 
-    Parameters, [[phi]] nodes and instructions all extend the set of
-    available names. A phi reads the old environment even after earlier
-    phis in the same block have written their results. *)
+    When two variables swap values at the start of a block, neither
+    assignment may overwrite the value the other needs. Each [[phi]]
+    therefore reads the values from before the first assignment. *)
 Lemma entry_form md g packet fr : valid md = Some true -> In (IFunc g) md ->
   Forall2 form (map fst (fn_params g)) (firstn (length (fn_params g)) (fst packet)) ->
   packet_frame g packet = Some fr -> active md (fr_fn fr) (fr_at fr) (fr_env fr).
@@ -491,8 +491,9 @@ Proof.
   - cbn [inst_step] in H. cases H. inversion H; subst. now left.
 Qed.
 
-(** A deferred trap can still bind a check result. The failed ahead
-    check copies its pointer operand into the proof temporary. *)
+(** A program can check a pointer early and report a failure later.
+    In the meantime the result of the early check still holds the
+    original pointer, even if the check failed. *)
 Lemma doomed_form ge fr m i out od e ls m' : bindings (fr_fn fr) (fr_env fr) ->
   valid_inst (ge_module ge) (temp_defs (fr_fn fr)) i = true -> doomed_result ge fr m i out = Some od ->
   fst od = IContinue e ls m' -> out = IContinue e ls m' \/ write_form i (fr_env fr) e.

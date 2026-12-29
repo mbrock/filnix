@@ -1,8 +1,7 @@
-(** The allocator can erase a copy when both names share a register.
-    A 32-bit copy also clears the high bits, so erasing it requires
-    a fact about the source value. We can transfer that fact from the
-    IR to a live [[temporary]]. An indirect call illustrates why the
-    callee must bind each argument at the parameter's width. *)
+(** Copying a 32-bit integer to the same register looks redundant,
+    but the copy also clears the high bits. What happens if the compiler
+    removes it? We show that the value the program reads already fits
+    in 32 bits, even when a caller passed a wider argument. *)
 
 From Stdlib Require Import String List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
@@ -39,13 +38,13 @@ Qed.
     arguments that change class to W. The [[snapshot]] keeps the original
     packet, including its fixed prefix.
 
-    A [[phi]] also reads with [value_x], and [returned_env] converts
-    each result at its destination class. A jump binds no other names.
-    Integer operations either wrap or stay within the operand width.
-    A cast to W reads a single-precision bit pattern. Narrow loads and
-    compare-and-swap operations reduce the extended value modulo the
-    result width. A variadic read at W assembles four bytes, so it needs
-    a bound on each byte of memory.
+    How do later instructions keep a 32-bit value within range?
+    A [[phi]] reads it at the declared width, and a return converts it
+    to the width the caller expects. Arithmetic discards any excess
+    bits. A load or a compare-and-swap can extend a smaller integer
+    first, but keeps only the bits that fit the result. A 32-bit
+    variadic argument fits because the interpreter assembles it from
+    four bytes, each between 0 and 255.
 
     An external caller cannot supply a [[limit]]. Inside checked IR,
     [stage_func] uses [limit_reads] to restrict a limit name to the
@@ -73,9 +72,10 @@ Definition typed_operands (md : module) (fr : frame) :=
   forall n k, In n (next_uses (fr_at fr)) -> In (n,k) (function_temps (fr_fn fr)) ->
     exists x, lookup n (fr_env fr) = Some x /\ canonical k x.
 
-(** The IR records each binding until the frame returns. The allocator
-    may already have reused a dead name's register, so we project the
-    invariant only onto the operands of the next step. *)
+(** Once a program stops using a value, the compiler can reuse its
+    register. The IR still remembers the old value until the function
+    returns. We therefore compare only the values that the next
+    instruction reads. *)
 Theorem typed_run md ge f xs m fuel c0 :
   Validate.valid md = Some true -> ge_module ge = md -> In (IFunc f) md ->
   canonical_environment ge -> canonical_memory m -> pointer_arguments xs -> canonical_args f xs ->
@@ -132,8 +132,8 @@ Proof.
     now subst j.
 Qed.
 
-(** Selection can now use the operand fact with only the conditions
-    on the module, its environment and the initial call. *)
+(** To know that an instruction will read a value of the right type,
+    we need only check the program and the state in which it starts. *)
 Corollary located_typed md ge f xs m fuel c0 start :
   let lo := allocated_layout (module_symbols md) in
   Validate.valid md = Some true -> plain_module md -> no_dropped_reads md ->
@@ -197,9 +197,10 @@ Proof.
   - reflexivity.
 Qed.
 
-(** The caller holds the address in RBX and its capability in a slot.
-    We can start with the checked pointer already in its ghost home.
-    The callee then holds the low half of the argument in R10. *)
+(** The caller passes a number that needs more than 32 bits. We start
+    just after it checks the function pointer, whose address is in RBX.
+    When the called function starts, R10 holds only the low half of
+    the argument. *)
 Local Definition caller_store : Located.store := fun h => match h with
   | HReg HRbx => CWord (WInt 16)
   | HSlot _ => CCap (Fn (TAtom "cp"))
@@ -256,7 +257,7 @@ Proof.
       exists (WInt 1). repeat split; reflexivity.
 Qed.
 
-(** ## An empty object still needs an address
+(** ## The upper bound on an empty allocation
 
     The end of an empty allocation equals its base. Bounding the end
     alone would let the allocator choose the first address past the

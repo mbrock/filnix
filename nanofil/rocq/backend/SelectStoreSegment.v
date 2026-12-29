@@ -1,6 +1,7 @@
-(** The guard reads the destination pointer before the store reads
-    its source. We use the [[capability]] at the first point to justify
-    the write and the source register at the second to determine its bytes. *)
+(** Before changing an object, the processor checks that the pointer
+    permits the write. Only then does it copy bytes from the source
+    register. We show that it writes exactly the bytes the IR specifies
+    and leaves the object untouched if the check fails. *)
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
