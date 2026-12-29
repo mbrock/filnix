@@ -30,26 +30,28 @@ Definition same_source x p := match action x with
     | None => false end
   | _ => false end.
 
-Definition forward_base x p off := let rc := context x in
-  match nm_find p (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)) with
-  | Some _, Some _ => fits_signed S32 off && temp x p P && kept x p && same_source x p
-  | _,_ => false end.
+Definition forward_base x p off kind := let rc := context x in
+  match slot (rc_cx rc) (KLower (KTmp p)) with
+  | Some _ => fits_signed S32 off && temp x p P && kept x p && same_source x p &&
+      match kind with XPtr => SelectLet.has_location rc p
+      | _ => match nm_find p (rc_reg rc) with Some _ => true | None => false end end
+  | None => false end.
 
 (** A pointer load reads the [[lower]] from its slot to find the shadow
     array. Keeping the address alone suffices only for scalar accesses. *)
 Definition forward_item x e := match e with
-  | EPlain _ (PInst (FReused (ALoadPointer d 0 [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p))))) =>
+  | EPlain _ (PInst (FReused (ALoadPointer d off [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p))))) =>
     match slot (rc_cx (context x)) (KLower (KTmp d)) with
     | Some dest => (SelectAllocForm.address_ok (context x) d dest && negb (temp_is_w (context x) d)) &&
-        (temp x d P && kept x d) && forward_base x p 0
+        (temp x d P && kept x d) && forward_base x p off XPtr
     | None => false end
   | EPlain _ (PInst (FReused (ALoad d k t off (AtValue (Tmp p))))) =>
     match SelectLoadLine.scalar_load t k, SelectLet.has_location (context x) d with
-    | Some _, true => temp x d k && kept x d && forward_base x p off
+    | Some _, true => temp x d k && kept x d && forward_base x p off (XLoad t)
     | _,_ => false end
   | EPlain _ (PInst (FReused (AStore w off v (AtValue (Tmp p))))) =>
     match integer_store_size w, Semantics.width_value_class w with
-    | Some _, Some k => rc_framed (context x) && store_value x v k && forward_base x p off
+    | Some _, Some k => rc_framed (context x) && store_value x v k && forward_base x p off (XWidth w)
     | _,_ => false end
   | _ => false end.
 

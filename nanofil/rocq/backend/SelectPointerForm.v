@@ -14,8 +14,8 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma pointer_source raw q p d : proven_access Heap raw q (AtValue p) =
-  Some (ALoadPointer d 0 load_effects (AtValue p)) -> raw = Let d P (RawLoadPointer 0 load_effects) [Tmp q].
+Lemma pointer_source raw q p d delta : proven_access Heap raw q (AtValue p) =
+  Some (ALoadPointer d delta load_effects (AtValue p)) -> raw = Let d P (RawLoadPointer delta load_effects) [Tmp q].
 Proof.
   unfold proven_access. intro E. repeat match type of E with
   | (if name_eqb ?x ?y && ?test then _ else _) = _ => destruct (name_eqb x y && test) eqn:Same
@@ -64,6 +64,6 @@ Proof.
     [intro label; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load rraw_access]; rewrite ?app_assoc; reflexivity|];
     intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) side 8 Read 8
       (ALoadPointer d 0 load_effects (AtValue (Tmp ptr))) Pick eq_refl ltac:(repeat split; try congruence))
-      as (q & old & raw & Eq & Access & _); rewrite (pointer_source _ _ _ _ Access) in Eq; now exists q,old
+      as (q & old & raw & Eq & Access & _); rewrite (pointer_source _ _ _ _ _ Access) in Eq; now exists q,old
   end.
 Qed.

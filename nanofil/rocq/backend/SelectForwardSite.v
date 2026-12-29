@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64RawLoad Amd64RawStore Amd64AllocatedHome Located LocatedAllocation SelectDriver
   SelectAccessSource SelectLayout SelectWindows SelectLoadForm SelectStoreForm SelectForwardUse SelectForwardForm.
 From Backend Require Import LocatedCuts SelectForwardWindow SelectLoad.
-From Backend Require LocatedLive SelectPointerForm.
+From Backend Require LocatedLive SelectPointerForm Amd64Reused.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -26,14 +26,14 @@ Lemma forward_shape x e xs : forward_item x e = true -> selected_chunk (prepared
   exists p off lead raw trail q kind need,
     xs = lead ++ raw::trail /\ prepared_insts lead = [] /\ prepared_insts trail = [] /\
     filter unlocated xs = [raw] /\ Validate.raw_access raw = Some (q,kind,off,need) /\
-    forward_base x p off = true /\
+    forward_base x p off kind = true /\
     ((exists tail, transfer x q off raw kind need tail /\
       forall b src, nm_find p (rc_reg (context x)) = Some src ->
         reinst_lines (context x) b e = ins "lea" "q" [Layout.mem off (hreg64 src);reg "rax"] :: tail) \/
-     exists d dest index, raw = Let d P (RawLoadPointer 0 load_effects) [Tmp q] /\
+     exists d dest index, raw = Let d P (RawLoadPointer off load_effects) [Tmp q] /\
        SelectAllocForm.address_ok (context x) d dest = true /\ temp_is_w (context x) d = false /\
        slot (rc_cx (context x)) (KLower (KTmp d)) = Some dest /\ temp x d P = true /\ kept x d = true /\
-       forall b, reinst_lines (context x) b e = rflight_load (context x) (Tmp p) ++
+       forall b, reinst_lines (context x) b e = rflight_load (context x) (Tmp p) ++ Amd64Reused.offset_lines off ++
          flat_map (pointer_load_effect (rc_cx (context x)) b index) load_effects ++ rflight_store (context x) d).
 Proof.
   unfold forward_item. repeat match goal with
@@ -53,8 +53,8 @@ Proof.
     split; [reflexivity|]. split; [exact Good|]. right. do 3 eexists.
     split; [reflexivity|]. split; [exact Addr|]. split; [exact Data|]. split; [eassumption|].
     destruct Home as [Member Keep]. split; [exact Member|]. split; [exact Keep|].
-    intro b. cbn [reinst_lines rpinst_lines access_place access_offset rraw_access Z.eqb].
-    now rewrite app_nil_r.
+    intro b. cbn [reinst_lines rpinst_lines access_place access_offset rraw_access].
+    now rewrite <- app_assoc.
 Qed.
 
 Lemma check_filter pm p q start xs : checked_since pm p q start (filter unlocated xs) = checked_since pm p q start xs.

@@ -101,3 +101,20 @@ Example spilled_base : let md := [IFunc ir_fn{ "export" "read"(L %"a", L %"b", L
   existsb (fun x => SelectLoadForm.fam_load x &&
     match nm_find (TAtom "p") (rc_reg (context x)) with None => true | _ => false end) (items md) = true.
 Proof. vm_compute. repeat split. Qed.
+
+(** A single [[check]] covers two fields. The second load needs the
+    original lower to find the shadow entry eight bytes farther on.
+    Returning the base keeps its lower live until both reads finish. *)
+Definition fields result := [IFunc ir_fn{ "export" "fields"(P %"p") -> (RClass P) {
+  @"entry": %"q" : A = (Check 0 16 Read 8) %"p";
+    %"first" : L = (RawLoad LdL 0) %"q";
+    %"second" : P = (RawLoadPointer 8 load_effects) %"q" => ret val(result)
+} }].
+
+Example second_field : let md := fields (Tmp (TAtom "p")) in
+  valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.
+
+Example last_use : let md := fields (Tmp (TAtom "second")) in
+  valid md = Some true /\ existsb fam_forward (items md) = false.
+Proof. vm_compute. repeat split. Qed.

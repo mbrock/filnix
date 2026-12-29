@@ -13,10 +13,10 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem pointer_result_segment {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last
-    locals cs b ins locs rest j m fuel u t x cap q d off pc :
+    locals cs b ins locs rest j m fuel u t base delta x cap q d off pc :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
-  let op := Let d P (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) [Tmp q] in
+  let op := Let d P (RawLoadPointer delta [AuxRead;LowerResolve;AddressRead]) [Tmp q] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let lw := get_reg S64 RCX t in let addr := get_reg S64 RAX t in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
@@ -27,8 +27,8 @@ Theorem pointer_result_segment {functions : FileCall.table} md {rt code} (a : ad
   within c entry -> slot_ok rc entry u off -> active md entry l u ->
   mapped t = mapped u -> bytes t = bytes u -> (body pm rc entry last u -> body pm rc entry last t) ->
   addr = load_bytes m x 8 ->
-  raw_address x 0 = x -> access_res m x cap 8 Read 8 = Some ok -> prepared_insts locs = [] ->
-  local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr x cap)) ->
+  raw_address base delta = x -> access_res m x cap 8 Read 8 = Some ok -> prepared_insts locs = [] ->
+  local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr base cap)) ->
   placed_at code pc (rflight_store rc d) -> cut (S pc) = false ->
   (forall out v, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] l next -> active md entry next v -> mapped v = mapped u ->
@@ -50,7 +50,7 @@ Proof.
   destruct (replace_cell mid (HSlot off) (CCap (aux_at m x))) as (out & Root & Cell).
   set (next := cursor f out locals cs b rest j m fuel).
   assert (Reach : local_path ge lo [d] l next).
-  { eapply rt_trans; [exact (local_prefix _ _ _ _ _ Path)|]. refine (pointer_bind md ge f last mid out locals cs b locs rest j m fuel d q x cap
+  { eapply rt_trans; [exact (local_prefix _ _ _ _ _ Path)|]. refine (pointer_bind md ge f last mid out locals cs b locs rest j m fuel d q base delta x cap
       Skip Member Unique _ _ _ Input Exact Pass).
     - exact Address.
     - now rewrite <- Lower in Root.
