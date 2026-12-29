@@ -18,7 +18,7 @@ From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCoun
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair SelectFlags EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained.
-From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden SelectPredicate.
+From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden SelectPredicate SelectBinaryFloat SelectSign.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require LocatedRestrictions LocatedReuse.
@@ -280,7 +280,8 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectCompare.fam_compare x || SelectPredicate.fam_predicate x || SelectExtend.fam_extend x || SelectWiden.fam_widen x ||
   SelectArith.fam_add x || SelectALU.fam_alu x ||
   SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || SelectThree.fam_three x || SelectStaged.fam_staged x || SelectShortcut.fam_shortcut x || SelectDivide.fam_divide x ||
-  SelectFloat.fam_float x || SelectTruncate.fam_truncate x || SelectSpan.fam_span x ||
+  SelectFloat.fam_float x || SelectBinaryFloat.fam_binary_float x || SelectSign.fam_sign x ||
+  SelectTruncate.fam_truncate x || SelectSpan.fam_span x ||
   SelectUnsigned.fam_unsigned x || SelectRestore.fam_restore x || SelectFence.fam_fence x ||
   SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
@@ -2008,6 +2009,8 @@ Proof.
     + exact (SelectShortcut.run_shortcut w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectDivide.run_divide w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectFloat.run_float w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectBinaryFloat.run_binary_float w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectSign.run_sign w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectTruncate.run_truncate w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectSpan.run_span w md os a ge hs Honest Valid Plain Keep Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectUnsigned.run_unsigned w md os a ge hs Valid Plain Keep Built Unique Typed x c l pc u H Site Cut Machine Inv).
