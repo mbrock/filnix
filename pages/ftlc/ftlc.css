@@ -1,0 +1,747 @@
+:root {
+  --ink: #13293a;
+  --paper: #fffbf3;
+  --accent: #993b24;
+  --mint: #98ebd0;
+  --gold: #ffcb79;
+  --coral: #ff9f86;
+  --sage: #e2f1e9;
+  --sand: #f3ead9;
+  --gutter: clamp(20px, 6.5vw, 108px);
+  --workspace-max: 1660px;
+}
+
+.library, .opening {
+  color: var(--paper);
+  background: var(--ink);
+  border: none;
+}
+
+.library-frame {
+  padding-block: 1.65rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.library h1 {
+  font-size: 30px;
+  letter-spacing: -.05em;
+}
+
+.library h1 a {
+  display: flex;
+  align-items: center;
+  gap: .38em;
+}
+
+.library h1 a::before {
+  content: "";
+  width: .96em;
+  aspect-ratio: 1;
+  background: conic-gradient(from 180deg, #38959e 0 33.33%, #98ebd0 0 66.66%, #ffbe66 0);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+.doors {
+  margin: 0;
+  gap: clamp(14px, 2.45vw, 42px);
+}
+
+.door {
+  padding-inline: 0;
+  font-size: 1rem;
+}
+
+.door.selected {
+  border-bottom-color: var(--gold);
+}
+
+.door:hover, .door:focus-visible {
+  color: #ffcb82;
+  background: transparent;
+  border-bottom-color: #ffcb82;
+}
+
+/* Main editorial rhythm, matching pages/home.css. */
+
+.ftlc-page {
+  font-size: clamp(18px, 1.42vw, 24px);
+  line-height: 1.5;
+}
+
+.ftlc-page p {
+  text-align: left;
+  hyphens: none;
+  text-wrap: pretty;
+  font-size: inherit;
+  line-height: 1.48;
+}
+
+.ftlc-page h2, .ftlc-page h3 {
+  margin: 0 0 .6em;
+}
+
+.ftlc-page h2 {
+  font-size: clamp(32px, 3.5vw, 56px);
+  line-height: 1.1;
+  letter-spacing: -.04em;
+}
+
+.ftlc-page h3 {
+  font-size: 1.24em;
+  letter-spacing: -.03em;
+}
+
+.ftlc-page a {
+  font-weight: 630;
+  text-underline-offset: .17em;
+}
+
+.ftlc-page code {
+  font-size: .86em;
+}
+
+.ftlc-page a code {
+  color: inherit;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.ftlc-page figure {
+  margin: 0;
+}
+
+/* Band spacing. */
+
+.split,
+.packages,
+.checked-arch .page-frame,
+.checked-packages .page-frame,
+.benchmarks .page-frame,
+.paths {
+  padding-block: clamp(48px, 5.6vw, 92px);
+}
+
+/* Opening band. */
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 44fr) minmax(0, 50fr);
+  gap: clamp(28px, 4.5vw, 72px);
+  align-items: center;
+  font-size: clamp(19px, 1.58vw, 27px);
+  padding-top: 1.8vw;
+}
+
+.split h1 {
+  margin: 0 0 .45em;
+  font-size: clamp(42px, 5.4vw, 88px);
+  line-height: 1.06;
+  letter-spacing: -.05em;
+}
+
+.split a {
+  color: var(--mint);
+}
+
+.split code {
+  color: var(--gold);
+}
+
+.split a code {
+  color: inherit;
+}
+
+.split .jump-links {
+  margin-bottom: 0;
+  font-size: .85em;
+}
+
+.hero-media {
+  min-width: 0;
+}
+
+.hero-media video {
+  display: block;
+  width: 100%;
+  background: #101225;
+  border-radius: 10px;
+  border: 1px solid #ffffff24;
+  box-shadow: 0 18px 48px -18px rgb(0 0 0 / .55);
+}
+
+.hero-media figcaption {
+  margin-top: .7em;
+  font-size: .78em;
+  line-height: 1.45;
+  color: #c8d8e0;
+}
+
+.hero-media figcaption a {
+  color: var(--mint);
+}
+
+/* Code blocks matching the dark ink terminal style of the landing page. */
+
+.ftlc-page pre {
+  border-radius: .55em;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 1.1em 1.35em;
+  font-size: clamp(14px, 1.22vw, 20px);
+  line-height: 1.58;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ftlc-page pre code {
+  font-size: inherit;
+  color: inherit;
+}
+
+.ftlc-page pre b {
+  color: var(--mint);
+  font-weight: 500;
+}
+
+.ftlc-page pre em {
+  color: var(--gold);
+  font-style: normal;
+}
+
+.ftlc-page pre span {
+  color: #9cb5c2;
+}
+
+.ftlc-page pre + p {
+  margin-top: 1em;
+}
+
+/* Band 2: Try packages (warm ivory, isometric recipe rows). */
+
+.packages > p {
+  max-width: 68ch;
+  margin-bottom: 1.8em;
+}
+
+.recipe {
+  display: grid;
+  grid-template-columns: 7fr 34fr 52fr;
+  align-items: center;
+  border-top: 1px solid #13293a36;
+  padding-block: 1.45em;
+}
+
+.recipe:last-child {
+  padding-bottom: 0;
+}
+
+.recipe > * {
+  min-width: 0;
+}
+
+.recipe > div:first-of-type {
+  padding-right: 10%;
+  align-self: start;
+}
+
+.recipe h3 {
+  margin-bottom: .35em;
+}
+
+.recipe svg {
+  width: 80%;
+  align-self: start;
+}
+
+.recipe p:last-child {
+  margin-bottom: 0;
+}
+
+.platform {
+  fill: var(--sand);
+  stroke: var(--ink);
+  stroke-width: 1.6;
+}
+
+.gold {
+  --top: #ffda98;
+  --left: #ffb15e;
+  --right: #d97742;
+}
+
+.coral-box {
+  --top: #ffc2b0;
+  --left: #ee8a71;
+  --right: #b94a28;
+}
+
+/* Shared two-column pair layout. */
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 44fr) minmax(0, 51fr);
+  column-gap: 5%;
+  align-items: start;
+}
+
+.pair > * {
+  min-width: 0;
+}
+
+.pair p:last-child {
+  margin-bottom: 0;
+}
+
+/* Band 3: Checked FTLC architecture (soft mint-sage). */
+
+.checked-arch {
+  background: var(--sage);
+}
+
+.checked-arch .lead {
+  max-width: 68ch;
+  margin-bottom: 1.7em;
+}
+
+.checked-arch .pair {
+  align-items: start;
+}
+
+.arch-figure {
+  background: var(--paper);
+  border: 1px solid #13293a24;
+  border-radius: 12px;
+  padding: clamp(14px, 2vw, 26px);
+}
+
+.arch-figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.arch-figure .wires {
+  fill: none;
+  stroke: #397675;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.arch-figure .label {
+  font: 650 18px var(--display-font);
+  fill: var(--ink);
+}
+
+.arch-figure .sublabel {
+  font: 500 14px var(--mono-font);
+  fill: #475f6d;
+}
+
+.arch-figure .cell-title {
+  font: 650 15px var(--mono-font);
+  fill: var(--ink);
+}
+
+.arch-figure .cell-sub {
+  font: 500 13px var(--display-font);
+  fill: #3d5664;
+}
+
+.arch-figure figcaption {
+  margin-top: .9em;
+  font-size: .84em;
+  line-height: 1.42;
+  color: #314957;
+  text-align: left;
+}
+
+.bundles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.8em 5%;
+  margin-top: 2.2em;
+}
+
+.bundles > div {
+  border-top: 1px solid #13293a36;
+  padding-top: 1.25em;
+  min-width: 0;
+}
+
+.bundles h3 {
+  margin-bottom: .35em;
+}
+
+.bundles p:last-child {
+  margin-bottom: 0;
+}
+
+/* Band 4: Checked packages & work in progress (warm sand). */
+
+.checked-packages {
+  background: var(--sand);
+}
+
+.checked-packages .lead {
+  max-width: 68ch;
+}
+
+.pkg-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.8em 3.5%;
+  margin-top: 2em;
+}
+
+.pkg-card {
+  border-top: 1px solid #13293a40;
+  padding-top: 1.15em;
+  min-width: 0;
+}
+
+.pkg-card h3 {
+  margin-bottom: .3em;
+}
+
+.pkg-card p {
+  font-size: .94em;
+  margin-bottom: 0;
+}
+
+.in-progress {
+  margin-top: 2.4em;
+  padding-top: 1.6em;
+  border-top: 1px solid #13293a40;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.6em 5%;
+}
+
+.in-progress > div {
+  min-width: 0;
+}
+
+.in-progress h3 {
+  margin-bottom: .35em;
+}
+
+.in-progress p:last-child {
+  margin-bottom: 0;
+}
+
+/* Band 5: Benchmarks (deep ink, matching .campaigns). */
+
+.benchmarks {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.benchmarks a {
+  color: var(--mint);
+}
+
+.benchmarks code {
+  color: var(--gold);
+}
+
+.benchmarks .lead {
+  max-width: 68ch;
+  margin-bottom: 2em;
+}
+
+.bench-block + .bench-block {
+  margin-top: 2.8em;
+  padding-top: 2.4em;
+  border-top: 1px solid #ffffff2e;
+}
+
+.bench-block h3 {
+  font-size: clamp(22px, 2.1vw, 32px);
+  margin-bottom: .45em;
+}
+
+.bench-block > p {
+  max-width: 68ch;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  margin: 1.2em 0 1.4em;
+}
+
+.benchmarks table {
+  display: table;
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: clamp(14px, 1.15vw, 19px);
+  font-variant-numeric: tabular-nums;
+}
+
+.benchmarks caption {
+  font-weight: 700;
+  text-align: start;
+  padding-bottom: .65em;
+  color: var(--paper);
+  font-size: 1.05em;
+}
+
+.benchmarks th, .benchmarks td {
+  border-bottom: 1px solid #ffffff29;
+  padding: .6em .7em .6em 0;
+  text-align: end;
+  color: var(--paper);
+  vertical-align: middle;
+}
+
+.benchmarks thead th {
+  color: #b6cad2;
+  font-weight: 600;
+  border-bottom-color: #ffffff4a;
+}
+
+.benchmarks th:first-child,
+.benchmarks td:first-child {
+  text-align: start;
+  padding-right: 1rem;
+}
+
+.benchmarks td.hi {
+  color: var(--mint);
+  font-weight: 700;
+}
+
+.benchmarks td.warm {
+  color: var(--gold);
+  font-weight: 650;
+}
+
+.benchmarks td.dim {
+  color: #8ca5b2;
+}
+
+.bar-cell {
+  min-width: 9rem;
+}
+
+.bar-track {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .55em;
+}
+
+.bar {
+  display: inline-block;
+  height: .52em;
+  border-radius: 3px;
+  background: var(--mint);
+}
+
+.bar.gold {
+  background: var(--gold);
+}
+
+.bar.muted {
+  background: #61899c;
+}
+
+.bench-notes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.6em 5%;
+  margin-top: 1.6em;
+}
+
+.bench-notes > div {
+  border-top: 1px solid #ffffff38;
+  padding-top: 1.1em;
+  min-width: 0;
+}
+
+.bench-notes h4 {
+  margin: 0 0 .35em;
+  font-size: 1.08em;
+  color: var(--gold);
+}
+
+.bench-notes p {
+  font-size: .92em;
+  margin-bottom: 0;
+}
+
+.timings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.2em 5%;
+  margin: 1.2em 0 1.4em;
+}
+
+.timings > div {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.method-note {
+  font-size: .88em !important;
+  color: #c2d4dc;
+  max-width: 72ch;
+}
+
+/* Band 6: Four paths (warm ivory, matching .parts). */
+
+.paths-intro {
+  max-width: 68ch;
+  margin-bottom: 1.8em;
+}
+
+.parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.2em 5%;
+  align-items: start;
+}
+
+.parts > div {
+  border-top: 1px solid #13293a36;
+  padding-top: 1.2em;
+  min-width: 0;
+}
+
+.parts h3 {
+  font-size: clamp(22px, 2vw, 32px);
+  margin-bottom: .35em;
+}
+
+.parts p {
+  margin-bottom: .7em;
+}
+
+.parts .links {
+  font-size: .92em;
+  margin-bottom: 0;
+}
+
+.parts .links a {
+  display: inline-block;
+  margin-right: .95em;
+}
+
+/* Footer harmony on warm paper. */
+
+.site-footer {
+  background: var(--paper);
+  border-top: 1px solid #13293a24;
+  color: #4f6370;
+}
+
+/* Responsive breakpoints, matching pages/home.css. */
+
+@media (max-width: 1020px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .split h1 {
+    font-size: clamp(36px, 5.6vw, 60px);
+  }
+  .recipe {
+    grid-template-columns: 10fr 90fr;
+    row-gap: 1em;
+  }
+  .recipe > :last-child {
+    grid-column: 2;
+  }
+  .recipe > div:first-of-type {
+    padding-right: 0;
+  }
+  .pair,
+  .timings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.8em;
+  }
+  .pkg-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .library-frame {
+    align-items: start;
+    flex-direction: column;
+    padding-block: 1.3em;
+  }
+  .doors {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0;
+  }
+  .door {
+    font-size: clamp(12px, 3.55vw, 17px);
+  }
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5em;
+    padding-top: 1em;
+  }
+  .split h1 {
+    font-size: min(11.5vw, 56px);
+  }
+  .hero-media {
+    width: min(100%, 480px);
+    margin-inline: auto;
+  }
+  .recipe {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .recipe > :last-child {
+    grid-column: 1;
+  }
+  .recipe svg {
+    width: 2.4em;
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .recipe > div:first-of-type {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .recipe h3 {
+    padding-left: 2.4em;
+    min-height: 2em;
+    display: flex;
+    align-items: center;
+  }
+  .ftlc-page pre {
+    padding: .9em;
+  }
+  .bundles,
+  .pkg-grid,
+  .in-progress,
+  .bench-notes,
+  .parts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5em;
+  }
+  .bar-cell {
+    min-width: auto;
+  }
+  .bar {
+    display: none;
+  }
+  .benchmarks table {
+    font-size: 13px;
+  }
+  .benchmarks th, .benchmarks td {
+    padding: .55em .55em .55em 0;
+  }
+  .benchmarks th:first-child {
+    min-width: 7.5em;
+    padding-right: .75em;
+  }
+}

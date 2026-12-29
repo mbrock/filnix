@@ -3,102 +3,397 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Building Nix packages with FTLC · Filnix</title>
+<title>Building with FTLC · Filnix</title>
 <link rel="canonical" href="https://filnix.org/ftlc/">
-<meta name="description" content="Run Nixpkgs software built with FTLC, compare compile times and compression speeds, and see how a separate experiment adds Fil-C checks.">
-<meta property="og:title" content="Building Nix packages with FTLC">
-<meta property="og:description" content="How fast can FTLC build a C++ compressor, and how fast does the result run?">
+<meta name="description" content="Build Nixpkgs software with FTLC 0.5.5, see how checked FTLC adds Fil-C InvisiCaps and parallel FUGC inside FTLC's own optimizer, and compare compile and run times.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Filnix">
+<meta property="og:url" content="https://filnix.org/ftlc/">
+<meta property="og:title" content="Building with FTLC">
+<meta property="og:description" content="Build Nixpkgs packages with FTLC and add Fil-C InvisiCaps and parallel FUGC inside FTLC's own optimizer.">
 <meta property="og:image" content="https://filnix.org/ftlc/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=Public+Sans:wght@100..900&amp;display=swap">
 <link rel="stylesheet" href="../style.css">
-<style>
-.intro, .timings { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 3rem; }
-.intro { align-items: center; }
-.intro h1 { margin-top: 0; }
-.explainer pre { font-size: clamp(.72rem, 1.15vw, .89rem); }
-.explainer pre code { font-size: inherit; }
-.intro figure { margin: 0; }
-.intro video { display: block; width: 100%; background: #101225; border-radius: 4px; }
-.intro figcaption { margin-top: .5rem; font-size: .85rem; color: var(--muted); }
-.explainer p { text-align: start; max-width: 72ch; }
-.timings { grid-template-columns: repeat(2,minmax(0,1fr)); }
-table { display: table; width: 100%; font-variant-numeric: tabular-nums; }
-caption { font-weight: 700; text-align: start; padding-bottom: .5rem; }
-th, td { border-bottom: 1px solid var(--rule); padding: .5rem .2rem; text-align: end; }
-th:first-child { text-align: start; }
-td:nth-child(2) { font-weight: 700; color: var(--accent); }
-@media (max-width: 850px) {
-  .intro, .timings { grid-template-columns: minmax(0,1fr); gap: 1.4rem; }
-  .intro figure { max-width: 26rem; margin: auto; }
-  .intro h1 { font-size: 1.9rem; }
-  table { font-size: .9rem; }
-}
-</style>
+<link rel="stylesheet" href="ftlc.css">
 </head>
 <body>
 <header class="library"><!-- the site's band: packages/site/chrome.py --></header>
-<div class="status"><div class="page-frame status-frame">
-  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">FTLC</span></nav>
-  <span class="status-right"><a href="#fil-c">Fil-C experiment</a></span>
-</div></div>
-<main class="page-frame reading wide explainer">
-<div class="intro">
-  <div>
-    <h1>Building Nix packages with FTLC</h1>
-    <p><a href="https://github.com/rysana-os/ftlc">FTLC</a> is a C and C++ compiler with its own standard library and runtime. Filnix lets you use it in place of GCC to build packages from Nixpkgs on x86-64 Linux.</p>
-    <p>For example, <code>mawk</code> is an AWK interpreter written in C. With Nix flakes enabled, you can run the FTLC build without cloning Filnix:</p>
-    <pre><code>nix run github:mbrock/filnix#pkgsFtlc.mawk \
-  -- 'BEGIN { print 6 * 7 }'</code></pre>
-    <p>The interpreter should print <code>42</code>. To see how it drew the ring in the video, download <a href="ring.awk" download>ring.awk</a> and replace the quoted program with <code>-f ring.awk</code>. Each frame takes up 32 lines.</p>
+<main class="ftlc-page">
+
+<section class="opening">
+  <div class="page-frame split">
+    <div>
+      <h1>Building with FTLC</h1>
+      <p><a href="https://github.com/rysana-os/ftlc">FTLC</a> is a fast C and C++ compiler with its own standard library and runtime. Filnix packages FTLC 0.5.5 as <code>pkgsFtlc</code> so you can build software from Nixpkgs in place of GCC on <span class="nowrap">x86-64</span> Linux.</p>
+      <p>Filnix also develops a memory-safe compiler called checked FTLC in <a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-ptr"><code>experiments/ftlc-ptr</code></a>. It brings Fil-C’s InvisiCaps headers, bounds checks and concurrent FUGC collector inside FTLC’s own optimizer, with parallel pthreads and unmodified Lua 5.4.9 passing its full test suite.</p>
+      <nav class="jump-links" aria-label="On this page"><a href="#try">Try a package</a> · <a href="#checked">Checked FTLC</a> · <a href="#packages">Checked packages</a> · <a href="#benchmarks">Benchmarks</a></nav>
+    </div>
+    <figure class="hero-media">
+      <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="How to try a package with FTLC, with 20 builds at actual speed, a GCC comparison and a failed build"></video>
+      <figcaption>The video replays 20 Nixpkgs builds at actual speed and compares FTLC with GCC and Fil-C. <a href="pkgsFtlc.mp4" download>Download MP4</a> · <a href="ring.awk" download>Download ring.awk</a></figcaption>
+    </figure>
   </div>
-  <figure>
-    <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="How to try a package with FTLC, with 20 builds at actual speed, a GCC comparison and a failed build"></video>
-    <figcaption><a href="pkgsFtlc.mp4" download>Download the 50-second video</a> (MP4).</figcaption>
-  </figure>
-</div>
-<h2>What changes in the build?</h2>
-<p>Nixpkgs supplies each package with a standard build environment called <code>stdenv</code>. The <a href="https://github.com/mbrock/filnix/blob/main/flake/ftlc.nix">pkgsFtlc package set</a> gives that environment an FTLC compiler for both C and C++. GCC still builds the tools that run during the build.</p>
-<p>FTLC links static executables. Its object files contain source that FTLC reads again when it links the program. A package that expects a shared library or an ordinary object file can fail even if its C code compiles.</p>
-<p>We tried 45 packages, mostly small command-line tools. Of those, 21 built with FTLC 0.5.3. We used <code>figlet</code> to draw text, <code>gifsicle</code> to resize a GIF and <code>cmark</code> to turn Markdown into HTML.</p>
-<p>At 0:10 the video replays 20 of those builds at actual speed. We rebuilt each package once with four cores and timed its Nix <code>buildPhase</code>. The 20 phases took 9.17 seconds in total. We left the longest one, <code>re2c</code>, out of the video. It took another 10.02 seconds. The clock skips downloads, configuration, tests and installation. For static libraries it stops when the archive is ready, before FTLC compiles the code into a program.</p>
-<h2>How do I try another package?</h2>
-<p>Replace <code>figlet</code> with the name you use in Nixpkgs. The <code>-L</code> flag shows the build log.</p>
-<pre><code>nix build -L \
-  github:mbrock/filnix#pkgsFtlc.figlet</code></pre>
-<p>If the build fails, try the same recipe with GCC. You can ask a coding agent to compare the logs, isolate the first difference and test a fix in the package or in FTLC itself.</p>
-<p>Even GNU Hello failed. Its configure script rewrites a test source file between compilations, so FTLC rejects the earlier object when it tries to link the test. QuickJS asks for a shared library, and <code>tree</code> calls a function that FTLC’s headers don’t declare, <code>listxattr</code>.</p>
-<h2>How fast is it?</h2>
-<p>FTLC compiled and linked the C++ compressor lzip in 0.16 seconds. GCC took 3.34 seconds. The GCC executable then compressed our test file about 19 milliseconds faster.</p>
-<div class="timings">
-  <table>
-    <caption>Compile and link time (seconds)</caption>
-    <thead><tr><th>Package</th><th>FTLC</th><th>GCC</th><th>Fil-C</th></tr></thead>
-    <tbody>
-      <tr><th>lzip</th><td>0.161</td><td>3.337</td><td>6.332</td></tr>
-      <tr><th>clzip</th><td>0.217</td><td>3.733</td><td>6.560</td></tr>
-      <tr><th>ncompress</th><td>0.058</td><td>0.456</td><td>1.264</td></tr>
-    </tbody>
-  </table>
-  <table>
-    <caption>Compression time (milliseconds)</caption>
-    <thead><tr><th>Package</th><th>FTLC</th><th>GCC</th><th>Fil-C</th></tr></thead>
-    <tbody>
-      <tr><th>lzip</th><td>177</td><td>158</td><td>282</td></tr>
-      <tr><th>clzip</th><td>169</td><td>165</td><td>289</td></tr>
-      <tr><th>ncompress</th><td>110</td><td>100</td><td>186</td></tr>
-    </tbody>
-  </table>
-</div>
-<p>We used <a href="https://github.com/mbrock/filnix/tree/ad099b9922c499c15025c8af4279435f2f17ba43">this Filnix revision</a> with FTLC 0.5.3, GCC 16.2 and Fil-C on an x86-64 Linux VM. We gave Nix four cores and took the median of three fresh builds. We timed compilation and linking together because FTLC does much of its work at link time. We excluded downloads, configuration, tests and installation.</p>
-<p>Each compressor read the same 6.36 MiB GNU Hello 2.12.3 source tar archive. We used <code>-0</code> for lzip and clzip and the default for ncompress. After one warm-up we timed five runs and took the median. For each compressor, all three builds produced identical bytes and restored the original input.</p>
-<h2 id="fil-c">What does the Fil-C experiment change?</h2>
-<p>Programs built with <code>pkgsFtlc</code> run as ordinary native code without Fil-C memory checks. You can also build FTLC itself with Fil-C using <code>pkgsFilc.ftlc</code>. That protects the compiler while it runs. It still produces ordinary native code.</p>
-<p>A separate compiler, <a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-nanofil"><code>ftlc-filc</code></a>, puts checks into the program it builds. Its experimental backend compiles C at <code>-O0</code> and emits x86-64 assembly. The staging Fil-C tools assemble and link it with the Fil-C runtime.</p>
-<p>In the <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-nanofil/demo.c">heap example</a>, the program allocates four integers and reads the last one. Give it an extra argument and it tries to read a fifth. The runtime stops the program at that read.</p>
-<p>The project also keeps a second backend built from <a href="../nanofil/">nanofil</a> as a reference for comparison. The direct FTLC backend has no independent safety proof.</p>
+</section>
+
+<section class="page-frame packages" id="try">
+  <h2>From one command to a package set</h2>
+  <p>The <a href="https://github.com/mbrock/filnix/blob/main/flake/ftlc.nix"><code>pkgsFtlc</code> package set</a> replaces GCC inside Nixpkgs’ <code>stdenv</code> for C and C++, while GCC still builds native build tools. FTLC links static executables and replays translation units at link time, so Filnix preserves private headers inside installed archives.</p>
+  <p>Our first sweep on FTLC 0.5.3 built 21 of 45 small command-line tools. The video replays 20 of those build phases in 9.17 seconds and omits <code>re2c</code>, which took 10.02 seconds. Today <code>pkgsFtlc</code> runs on FTLC 0.5.5, and the <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports"><code>ftlc-ports</code></a> overlay adds 13 packages including Bash, Coreutils, OpenSSL, Perl 5, CPython 3.14, SQLite and GNU Hello.</p>
+
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <g id="box" stroke="#13293a" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M0 10 18 0 36 10 18 20Z" fill="var(--top,#98ebd0)"/>
+      <path d="M0 10 18 20V40L0 30Z" fill="var(--left,#55b7b2)"/>
+      <path d="M36 10 18 20V40L36 30Z" fill="var(--right,#30838e)"/>
+    </g>
+  </svg>
+
+  <div class="recipe">
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <path d="M4 50 40 30 76 50 40 70Z" class="platform"/>
+      <use href="#box" x="22" y="16"/>
+    </svg>
+    <div>
+      <h3>Run an AWK program</h3>
+      <p>With Nix flakes enabled, you can run the FTLC build of <code>mawk</code> without cloning Filnix. It prints <code>42</code>. Download <a href="ring.awk" download>ring.awk</a> and pass <code class="nowrap">-f ring.awk</code> to draw the 32-line torus from the video.</p>
+    </div>
+    <pre><code><b>nix run</b> github:mbrock/filnix#pkgsFtlc.mawk \
+  -- <em>'BEGIN { print 6 * 7 }'</em></code></pre>
+  </div>
+
+  <div class="recipe">
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <use href="#box" x="3" y="25"/>
+      <use href="#box" x="41" y="25"/>
+      <use href="#box" class="gold" x="22" y="4"/>
+    </svg>
+    <div>
+      <h3>Try any Nixpkgs attribute</h3>
+      <p>Replace <code>figlet</code> with another attribute name and pass <code>-L</code> to inspect the build log. A package that expects a shared library or a missing header can fail even when its C code compiles, and you can compare the log with GCC or add a recipe under <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports"><code>ftlc-ports</code></a>.</p>
+    </div>
+    <pre><code><b>nix build</b> -L github:mbrock/filnix#pkgsFtlc.figlet</code></pre>
+  </div>
+
+  <div class="recipe">
+    <svg viewBox="0 0 80 80" aria-hidden="true">
+      <use href="#box" x="22" y="8"/>
+      <use href="#box" x="3" y="19"/>
+      <use href="#box" x="41" y="19"/>
+      <use href="#box" x="22" y="30"/>
+      <use href="#box" class="gold" x="22" y="1"/>
+    </svg>
+    <div>
+      <h3>Try checked FTLC today</h3>
+      <p>Build the checked Lua 5.4.9 or SQLite packages directly, or compile <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/stack.c"><code>stack.c</code></a> with <code>--pizlo-stack</code> to watch an out-of-bounds store trap on <code>ud2</code>.</p>
+    </div>
+    <div>
+      <pre><code>lua=$(<b>nix build</b> .#ftlc-ptr.lua --no-link --print-out-paths)
+"$lua/bin/lua" -e <em>'print("hello from checked Lua", _VERSION)'</em>
+
+cc=$(<b>nix build</b> .#ftlc-ptr --no-link --print-out-paths)/bin/ftlc
+"$cc" -O3 --pizlo-stack experiments/ftlc-ptr/stack.c -o stack
+./stack &amp;&amp; (ulimit -c 0; ./stack overflow)</code></pre>
+    </div>
+  </div>
+</section>
+
+<section class="checked-arch" id="checked">
+  <div class="page-frame">
+    <h2>Checked FTLC: InvisiCaps inside FTLC</h2>
+    <p class="lead">Plain <code>pkgsFtlc</code> emits ordinary native code without runtime memory checks. In <a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-ptr"><code>experiments/ftlc-ptr</code></a>, checked FTLC asks how far we can take memory safety inside FTLC 0.5.5 while keeping its fast optimizer, code generator, C library and private calling convention.</p>
+
+    <div class="pair">
+      <div>
+        <p>Stock FTLC turns pointers into 64-bit integers early in its intermediate representation. Checked FTLC keeps pointer values distinct long enough for a new pass, <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/pizlo.cpp"><code>pizlo.cpp</code></a>, to pair every pointer with a capability and insert bounds checks, store barriers, safepoint reloads and loop polls that FTLC then optimizes like ordinary code.</p>
+        <p>Checked FTLC adopts Fil-C’s memory layout so a program can use Fil-C’s concurrent garbage collector without going through LLVM. Every allocation keeps its upper bound and shadow pointer in the 16 bytes directly before its payload, and every function that can collect registers its live pointers in a standard Fil-C root frame. Because both collectors read that same layout, <code>--pizlo-object</code> compiles a program once into one relocatable object file, and <code>ftlc-ptr-link</code> links it either with a small single-threaded collector or with real FUGC from <code>libpizlo.so</code>.</p>
+        <pre><code>ftlc_ptr=$(<b>nix build</b> .#ftlc-ptr --no-link --print-out-paths)
+"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object program.c -o program.o
+"$ftlc_ptr/bin/ftlc-ptr-link" small program.o program-small
+"$ftlc_ptr/bin/ftlc-ptr-link" fugc  program.o program-fugc</code></pre>
+      </div>
+
+      <figure class="arch-figure">
+        <svg viewBox="0 0 640 412" role="img" aria-label="ftlc with --pizlo-object compiles C source into one relocatable program.o file. ftlc-ptr-link links that same object either with small_rt.c for a single-threaded collector or with fugc_rt.c and libpizlo.so for parallel FUGC. Every allocation carries Fil-C's 16-byte inline header: upper at lower minus 16 and aux plus flags at lower minus 8.">
+          <path class="wires" d="M84 102 H246 M266 102 H322 Q342 102 342 82 V64 Q342 52 362 52 H396 M322 102 Q342 102 342 122 V144 Q342 162 362 162 H396"/>
+
+          <g transform="translate(84 102)">
+            <use href="#box" x="-18" y="-20" class="gold"/>
+            <text class="label" y="42" text-anchor="middle">ftlc 0.5.5</text>
+            <text class="sublabel" y="61" text-anchor="middle">--pizlo-object</text>
+          </g>
+
+          <g transform="translate(246 102)">
+            <use href="#box" x="-18" y="-20"/>
+            <text class="label" y="42" text-anchor="middle">program.o</text>
+            <text class="sublabel" y="61" text-anchor="middle">one ELF64 object</text>
+          </g>
+
+          <g transform="translate(396 52)">
+            <use href="#box" x="-18" y="-20"/>
+            <text class="label" x="30" y="-2" text-anchor="start">small_rt.c</text>
+            <text class="sublabel" x="30" y="18" text-anchor="start">single-threaded GC</text>
+          </g>
+
+          <g transform="translate(396 162)">
+            <use href="#box" x="-18" y="-20" class="gold"/>
+            <text class="label" x="30" y="-2" text-anchor="start">fugc_rt.c → libpizlo</text>
+            <text class="sublabel" x="30" y="18" text-anchor="start">FUGC · pthreads · boxes</text>
+          </g>
+
+          <line x1="24" y1="226" x2="616" y2="226" stroke="#13293a" stroke-opacity=".18" stroke-width="1.5"/>
+          <text class="label" x="24" y="258" text-anchor="start">Shared inline 16-byte InvisiCaps header</text>
+
+          <rect x="24" y="276" width="156" height="68" rx="6" fill="#ffefc8" stroke="#13293a" stroke-width="1.8"/>
+          <text class="cell-title" x="102" y="305" text-anchor="middle">upper</text>
+          <text class="cell-sub" x="102" y="326" text-anchor="middle">lower − 16</text>
+
+          <rect x="180" y="276" width="176" height="68" rx="6" fill="#d8f5ea" stroke="#13293a" stroke-width="1.8"/>
+          <text class="cell-title" x="268" y="305" text-anchor="middle">aux | flags</text>
+          <text class="cell-sub" x="268" y="326" text-anchor="middle">lower − 8 (shadow)</text>
+
+          <rect x="356" y="276" width="260" height="68" rx="6" fill="#fffbf3" stroke="#13293a" stroke-width="1.8"/>
+          <text class="cell-title" x="486" y="305" text-anchor="middle">object payload</text>
+          <text class="cell-sub" x="486" y="326" text-anchor="middle">checked bounds: lower .. upper</text>
+
+          <path d="M356 364 V348 M350 355 356 348 362 355" fill="none" stroke="#993b24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <text class="cell-title" x="356" y="384" text-anchor="middle" fill="#993b24">lower</text>
+          <path d="M26 358 V366 H342 V358" fill="none" stroke="#475f6d" stroke-width="1.6"/>
+          <text class="cell-sub" x="184" y="386" text-anchor="middle">16-byte Fil-C header</text>
+          <path d="M370 358 V366 H614 V358" fill="none" stroke="#397675" stroke-width="1.6"/>
+          <text class="cell-sub" x="492" y="386" text-anchor="middle">C bytes visible to program</text>
+        </svg>
+        <figcaption>One compiled object links against either collector without recompiling, because both runtimes read the same 16-byte header and <code>filc_frame</code> root layout.</figcaption>
+      </figure>
+    </div>
+
+    <div class="bundles">
+      <div>
+        <h3>Escaping locals as revoked borrows</h3>
+        <p>SQLite, Lua, zlib and bzip2 all store pointers to stack variables inside heap streams or outer parser frames while a call is active. Checked FTLC allocates escaping locals on the heap and revokes their bounds when the function returns or unwinds through <code>longjmp</code>. Use-after-return still traps, and unmodified Lua 5.4.9, zlib and bzip2 build without source workarounds.</p>
+      </div>
+      <div>
+        <h3>Per-site <code>setjmp</code> matching Fil-C</h3>
+        <p>Each static <code>setjmp</code> site owns one GC-managed jump buffer rooted in the caller’s frame. Re-entering that site in a loop overwrites the buffer in place so older <code>jmp_buf</code> copies resume the latest iteration. The runtime snapshots root capabilities across collection and traps on stale, forged or unwound buffers.</p>
+      </div>
+      <div>
+        <h3>Parallel pthreads, libc and atomic boxes</h3>
+        <p>Linked with FUGC, native pthreads run checked pointer loads and stores, allocation, <code>free</code>, mutexes, condition variables and FTLC’s C library in parallel. Atomic pointers use native Fil-C 16-byte atomic boxes on FUGC. Ordinary stores follow Fil-C’s race model so a race can mismatch an address and capability without forging bounds, and blocking syscalls leave FUGC so collection never stalls.</p>
+      </div>
+      <div>
+        <h3>Where checked FTLC stops today</h3>
+        <p>Sharing <code>libpizlo.so</code> does not make checked FTLC ABI-compatible with <code>filcc</code>. It keeps FTLC’s private calling convention and C library wrappers, so it cannot exchange checked pointers with Fil-C libraries. The compiler rejects weak function pointers, threaded <code>setjmp</code> and atomic pointer read-modify-write operations, and its <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/README.md">README</a> explicitly notes that it does not yet claim full memory safety.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="checked-packages" id="packages">
+  <div class="page-frame">
+    <h2>What builds and passes with checked FTLC</h2>
+    <p class="lead">Every package under <code>.#ftlc-ptr.*</code> builds and validates four outputs: plain FTLC, standalone checked <code>--pizlo-stack</code>, and one <code>--pizlo-object</code> linked into both the <code>small</code> collector and real <code>fugc</code> with <code>FUGC_VERIFY=1</code>. Typical single-threaded runtime overhead sits between 1.8× and 7× plain FTLC depending on the workload.</p>
+
+    <div class="pkg-grid">
+      <div class="pkg-card">
+        <h3>sbase</h3>
+        <p>71 core Unix utilities including <code>cat</code>, <code>wc</code>, <code>tr</code>, <code>tsort</code>, <code>seq</code>, <code>head</code>, <code>tail</code>, <code>split</code>, <code>sort</code>, <code>cal</code> and <code>xargs</code> build and compare against plain FTLC. Checked builds caught real 4-byte buffer overflows in <code>sha224sum</code> and <code>sha512-224sum</code>.</p>
+      </div>
+      <div class="pkg-card">
+        <h3>Lua 5.4.9</h3>
+        <p>Upstream Lua builds unchanged in ISO C mode and passes its full official test suite on both collectors. The suite runs <code>all.lua</code> to <code>final OK !!!</code>, exercising nested parser borrows and <code>longjmp</code> error recovery.</p>
+      </div>
+      <div class="pkg-card">
+        <h3>SQLite 3.54.0</h3>
+        <p>The SQLite build verifies transactions, sorting, recursive queries and grouped limits in memory, along with four parallel threads on FUGC. Only one small patch remains, to select fallback atomics in the single-threaded driver.</p>
+      </div>
+      <div class="pkg-card">
+        <h3>bzip2</h3>
+        <p>Unmodified <code>bzip2</code>, <code>libbz2</code> and <code>bzip2recover</code> compress and restore upstream test samples byte-for-byte. Escaping stack I/O buffers become revocable borrows without source changes.</p>
+      </div>
+      <div class="pkg-card">
+        <h3>zlib</h3>
+        <p>Unmodified <code>minigzip</code> borrows caller stack buffers at 8 KiB through a heap stream and matches plain FTLC and GNU gzip on both compression and decompression.</p>
+      </div>
+      <div class="pkg-card">
+        <h3>zstd</h3>
+        <p>Portable C streaming compression and decompression examples produce identical bytes to plain FTLC and decode cleanly under both checked FTLC and system <code>zstd</code>.</p>
+      </div>
+    </div>
+
+    <div class="in-progress">
+      <div>
+        <h3>In progress: <code>pkgsFilFtlc</code></h3>
+        <p>Work is underway to wrap checked FTLC into its own Nixpkgs package set, <code>pkgsFilFtlc</code>, so packages build checked through the same <code>stdenv</code> plumbing that drives <code>pkgsFtlc</code>.</p>
+      </div>
+      <div>
+        <h3>In progress: Fil-C parity sweep</h3>
+        <p>A parallel measurement effort is testing the <code>pkgsFtlc</code> package set with checked FTLC and comparing package coverage, compile speed, runtime overhead and edge-case semantics directly against Fil-C.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="benchmarks" id="benchmarks">
+  <div class="page-frame">
+    <h2>How fast is it?</h2>
+    <p class="lead">Plain FTLC compiles C and C++ far faster than GCC or LLVM-based Fil-C. Checked FTLC keeps that fast edit-compile loop and runs parallel FUGC workloads at speeds close to Fil-C.</p>
+
+    <div class="bench-block">
+      <h3>Parallel checked FTLC on FUGC</h3>
+      <p>Four independent in-memory SQLite clients running 40,000 updates finish in 592 ms with parallel checked FTLC, compared with 556 ms on Fil-C and 138 ms on plain FTLC. Every SQLite allocation takes a global lock to update memory statistics, so disabling those statistics cuts checked parallel time to 382 ms, which is 2.3× faster than one client.</p>
+
+      <div class="table-scroll">
+        <table>
+          <caption>SQLite 3.54.0 in-memory clients (40,000 updates, median of 7 runs in ms)</caption>
+          <thead>
+            <tr>
+              <th>Workload</th>
+              <th>Plain FTLC</th>
+              <th>Checked, serial</th>
+              <th>Checked, parallel</th>
+              <th>Fil-C</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>1 client</th>
+              <td>41</td>
+              <td class="dim">932</td>
+              <td class="warm">920</td>
+              <td>658</td>
+            </tr>
+            <tr>
+              <th>4 independent clients</th>
+              <td>138</td>
+              <td class="dim">1,184</td>
+              <td class="hi bar-cell"><span class="bar-track"><span class="bar" style="width:4.8em"></span><span>592</span></span></td>
+              <td>556</td>
+            </tr>
+            <tr>
+              <th>4 independent, no memory stats</th>
+              <td>14</td>
+              <td class="dim">—</td>
+              <td class="hi bar-cell"><span class="bar-track"><span class="bar" style="width:3.1em"></span><span>382</span></span></td>
+              <td>204</td>
+            </tr>
+            <tr>
+              <th>4 clients sharing one database</th>
+              <td>167</td>
+              <td class="dim">900</td>
+              <td class="warm">1,246</td>
+              <td>1,082</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="bench-notes">
+        <div>
+          <h4>Math loop: 3.7× faster on 4 workers</h4>
+          <p>Checked FTLC inspects pointer-free math calls such as <code>sin</code> and <code>pow</code> to verify they touch no shared globals or syscalls, so four workers scale 3.7× faster than one.</p>
+        </div>
+        <div>
+          <h4>Parallel libc I/O: 7.67 s down to 0.07 s</h4>
+          <p>Streams, <code>rand</code> and wrapper tables now use separate locks, and blocking system calls leave FUGC while they wait. Four workers reading and writing private files dropped from 7.67 seconds to 0.07 seconds, matching plain FTLC against 0.32 seconds on Fil-C.</p>
+        </div>
+      </div>
+
+      <p class="method-note">We measured these parallel workloads on FTLC 0.5.5 and staging FUGC in the stream notes <a href="../stream/b-2026-12-29-parallel-checked-ftlc.html">Checked FTLC threads now run in parallel</a> and <a href="../stream/b-2026-12-29-parallel-checked-libc.html">Checked FTLC threads can call libc in parallel</a>. Single SQLite runs vary by about 10% across batches.</p>
+    </div>
+
+    <div class="bench-block">
+      <h3>Plain FTLC vs GCC vs Fil-C</h3>
+      <p>FTLC compiled and linked the C++ compressor <code>lzip</code> in 0.16 seconds, while GCC took 3.34 seconds and Fil-C took 6.33 seconds. The GCC executable then compressed our test archive 19 milliseconds faster than FTLC.</p>
+
+      <div class="timings">
+        <div>
+          <table>
+            <caption>Compile and link time (seconds)</caption>
+            <thead><tr><th>Package</th><th>FTLC</th><th>GCC</th><th>Fil-C</th></tr></thead>
+            <tbody>
+              <tr>
+                <th>lzip</th>
+                <td class="hi bar-cell"><span class="bar-track"><span class="bar" style="width:.4em"></span><span>0.161</span></span></td>
+                <td>3.337</td>
+                <td>6.332</td>
+              </tr>
+              <tr>
+                <th>clzip</th>
+                <td class="hi bar-cell"><span class="bar-track"><span class="bar" style="width:.5em"></span><span>0.217</span></span></td>
+                <td>3.733</td>
+                <td>6.560</td>
+              </tr>
+              <tr>
+                <th>ncompress</th>
+                <td class="hi bar-cell"><span class="bar-track"><span class="bar" style="width:.25em"></span><span>0.058</span></span></td>
+                <td>0.456</td>
+                <td>1.264</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <table>
+            <caption>Compression time (milliseconds)</caption>
+            <thead><tr><th>Package</th><th>FTLC</th><th>GCC</th><th>Fil-C</th></tr></thead>
+            <tbody>
+              <tr>
+                <th>lzip</th>
+                <td class="warm">177</td>
+                <td>158</td>
+                <td>282</td>
+              </tr>
+              <tr>
+                <th>clzip</th>
+                <td class="warm">169</td>
+                <td>165</td>
+                <td>289</td>
+              </tr>
+              <tr>
+                <th>ncompress</th>
+                <td class="warm">110</td>
+                <td>100</td>
+                <td>186</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p class="method-note">We ran these compressor timings at <a href="https://github.com/mbrock/filnix/tree/ad099b9922c499c15025c8af4279435f2f17ba43">this Filnix revision</a> with FTLC 0.5.3, GCC 16.2 and Fil-C on a four-core x86-64 Linux VM, taking the median of three fresh builds. Each compressor read the same 6.36 MiB GNU Hello 2.12.3 source tar archive, and we took the median of five runs after one warm-up. All three compilers produced identical compressed bytes and restored the original input.</p>
+    </div>
+  </div>
+</section>
+
+<section class="page-frame paths" id="paths">
+  <h2>Four ways FTLC meets Fil-C</h2>
+  <p class="paths-intro">Filnix explores FTLC along four distinct tracks. Only <code>ftlc-ptr</code> and <code>ftlc-filc</code> insert memory checks into the programs they compile.</p>
+  <div class="parts">
+    <div>
+      <h3><code>pkgsFtlc</code></h3>
+      <p>This package set builds Nixpkgs software with upstream FTLC 0.5.5 as ordinary static native executables with no runtime memory checks. It gives you fast builds and a clean base for porting work.</p>
+      <div class="links"><a href="https://github.com/mbrock/filnix/blob/main/flake/ftlc.nix">flake/ftlc.nix</a> <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports">ftlc-ports</a></div>
+    </div>
+    <div>
+      <h3><code>ftlc-ptr</code> (checked FTLC)</h3>
+      <p>Checked FTLC inserts memory checks inside FTLC’s own optimizer so programs stay fast to compile while gaining Fil-C’s object layout, revoked stack borrows, per-site <code>setjmp</code> and a choice of small or FUGC collection.</p>
+      <div class="links"><a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-ptr">experiments/ftlc-ptr</a> <a href="../stream/tag-ftlc.html">FTLC stream</a></div>
+    </div>
+    <div>
+      <h3><code>ftlc-filc</code> and <code>nanofil</code></h3>
+      <p>A separate experimental backend compiles C at <code>-O0</code> to x86-64 assembly for the full Fil-C calling convention, alongside our Rocq-verified <a href="../nanofil/">nanofil</a> reference compiler.</p>
+      <div class="links"><a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-nanofil">experiments/ftlc-nanofil</a> <a href="../nanofil/">Inside nanofil</a></div>
+    </div>
+    <div>
+      <h3><code>pkgsFilc.ftlc</code></h3>
+      <p>This build compiles FTLC 0.5.5 itself with Fil-C. That protects the compiler process while it runs on untrusted source files, while its output stays ordinary native code.</p>
+      <div class="links"><a href="https://github.com/mbrock/filnix/blob/main/packages/ftlc.nix">packages/ftlc.nix</a> <a href="../explainers/">All explainers</a></div>
+    </div>
+  </div>
+</section>
+
 </main>
 </body>
 </html>
