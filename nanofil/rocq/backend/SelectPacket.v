@@ -245,6 +245,23 @@ Proof.
   apply IH; [apply put_lane; [exact Same|apply Sub; now left]|intros q Q; apply Sub; now right].
 Qed.
 
+(** A stack argument passes through RAX. A private entry also uses
+    RSI and RAX for the fifth and sixth words. None of these writes
+    changes a register or a spill slot that supplies a later word. *)
+Definition lanes : list lane := ("si",RSI)::("a",RAX)::bank.
+Definition sources_intact rc s u v :=
+  (forall d, 8 <= d <= depth rc -> contents s v d = contents s u d) /\ mapped v = mapped u /\
+  get_reg S64 RBP v = get_reg S64 RBP u /\
+  forall g, get_reg S64 (home_register g) v = get_reg S64 (home_register g) u.
+
+Lemma bank_intact rc s u v : unchanged u v -> sources_intact rc s u v.
+Proof.
+  intros (B & M & G). split; [intros; unfold contents; now rewrite B|]. split; [exact M|].
+  split; [apply G; cbn; intuition discriminate|intro g; apply G; destruct g; cbn; intuition discriminate].
+Qed.
+
+Local Ltac cases_lane H := destruct H as [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]].
+
 Section Moves.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig)
   (rc : rctx) (u : machine).
@@ -252,7 +269,7 @@ Let s := call_machine c.
 Hypothesis Area : exit_area rc s u.
 Hypothesis BP : get_reg S64 RBP u = stack s - 8.
 
-Lemma load_arg v r (half : bool) src x : In r bank -> unchanged u v ->
+Lemma load_arg v r (half : bool) src x : In r lanes -> sources_intact rc s u v ->
   (match src with
   | Const z => x = z
   | Global _ => False
@@ -263,36 +280,58 @@ Lemma load_arg v r (half : bool) src x : In r bank -> unchanged u v ->
   moves a c lo l v (rload rc src (if half then W else L) (fst r))
     (set_reg S64 (snd r) (wrap (width half) x) v).
 Proof.
-  intros Lane (B & M & G) Input.
-  assert (Full : spells (reg64 (fst r)) (snd r)) by (destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; reflexivity).
-  assert (Low : register (reg32 (fst r)) = Some (S32,snd r)) by (destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; reflexivity).
-  assert (Base : get_reg S64 RBP v = stack s - 8) by (rewrite G by (cbn; intuition discriminate); exact BP).
+  intros Lane (B & M & Base & G) Input. rewrite BP in Base.
+  assert (Full : spells (reg64 (fst r)) (snd r)) by (cases_lane Lane; reflexivity).
+  assert (Low : register (reg32 (fst r)) = Some (S32,snd r)) by (cases_lane Lane; reflexivity).
   unfold rload. replace (class_half (if half then W else L)) with (Some half) by (destruct half; reflexivity).
   destruct src as [n|z|]; [|subst x; now apply constant|contradiction].
   destruct (nm_find _ _) as [g|].
-  - rewrite Input, <- G by (destruct g; cbn; intuition discriminate).
+  - rewrite Input, <- G.
     eapply decoded_move with (i:=IMov (width half) (SReg (home_register g)) (snd r));
-      [auto|destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; destruct g,half; reflexivity|intros; discriminate|].
+      [auto|cases_lane Lane; destruct g,half; reflexivity|intros; discriminate|].
     intro h. unfold get_reg. rewrite wrap_narrower by (destruct half; cbn; lia).
     rewrite <- zero_upper. reflexivity.
   - destruct Input as (d & Slot & Range & ->). unfold with_slot. rewrite Slot.
-    replace (contents s u d) with (contents s v d) by (unfold contents; now rewrite B).
+    rewrite <- B by (destruct half; [now apply slot_range in Range|exact Range]).
     destruct half.
     + apply (reload a c lo l s (conj (Z.le_refl _) eq_refl) rc v d true (reg64 (fst r)) (reg32 (fst r)) (snd r)); [|exact Base|exact Full|exact Low].
       destruct Range. constructor; try assumption. unfold accessible. now rewrite M.
     + rewrite wrap_small by apply read_at_range. exact (read_saved a c lo l rc u Area v d _ _ _ Range Full Base M eq_refl).
 Qed.
 
-Lemma load_lower v r src x lw : In r bank -> unchanged u v -> pair_input rc s u src x lw ->
+Lemma load_lower v r src x lw : In r lanes -> sources_intact rc s u v -> pair_input rc s u src x lw ->
   moves a c lo l v (rlower_load rc src (reg64 (fst r))) (set_reg S64 (snd r) lw v).
 Proof.
-  intros Lane (B & M & G) Input. destruct src as [n|z|]; [| |contradiction].
+  intros Lane (B & M & Base & G) Input. destruct src as [n|z|]; [| |contradiction].
   - destruct Input as [_ (d & Slot & Range & ->)]. unfold rlower_load,lower_load,slot_load,with_slot. rewrite Slot.
-    eapply read_saved; [exact Area|exact Range|destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; reflexivity| |exact M|].
-    + rewrite G by (cbn; intuition discriminate). exact BP.
-    + unfold contents. now rewrite B.
+    eapply read_saved; [exact Area|exact Range|cases_lane Lane; reflexivity|now rewrite Base|exact M|now apply B].
   - destruct Input as [_ ->]. eapply decoded_move with (i:=IMov S64 (SImm 0) (snd r));
-      [auto|destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; reflexivity|intros; discriminate|reflexivity].
+      [auto|cases_lane Lane; reflexivity|intros; discriminate|reflexivity].
+Qed.
+
+Definition loadable (w : Plan.word) z := match w with Wf k src =>
+  (k = W \/ k = L) /\ wrap S64 z = z /\
+  forall v r, In r lanes -> sources_intact rc s u v ->
+    moves a c lo l v (rword_reg_load rc src (fst r)) (set_reg S64 (snd r) z v) end.
+
+(** A pointer can straddle the last register and the first stack
+    slot. The caller must be able to load its two words separately. *)
+Lemma packed_loads e R args xs zs : packed rc s u e R args xs zs ->
+  Forall2 loadable (Abi.fast_args args) zs.
+Proof.
+  intro Given. induction Given; [constructor| |].
+  - replace (Abi.fast_args (Arg (if half then W else L) src :: args)) with
+      (Wf (if half then W else L) (SrcVal (if half then W else L) src)::Abi.fast_args args) by (destruct half; reflexivity).
+    constructor; [|exact IHGiven]. split; [destruct half; auto|]. split.
+    { apply wrap_small. pose proof (wrap_range (width half) x). destruct half; cbn in *; lia. }
+    intros v r Lane Same. apply load_arg; [exact Lane|exact Same|].
+    destruct src; try exact H. destruct H as [_ Where]. destruct (nm_find _ _); [exact Where|].
+    destruct Where as (d & Slot & Ok & Eq). exists d. split; [exact Slot|]. split; [destruct half; [exact Ok|now apply slot_range in Ok]|exact Eq].
+  - change (Abi.fast_args (Arg P src::args)) with (Wf L (SrcAddr src)::Wf L (SrcLower src)::Abi.fast_args args).
+    constructor; [|constructor; [|exact IHGiven]].
+    + split; [auto|]. split; [apply wrap_wrap|]. intros v r Lane Same. apply (load_arg v r false src x Lane Same).
+      destruct src; [exact (proj1 H)|exact (proj1 H)|contradiction].
+    + split; [auto|]. split; [assumption|]. intros v r Lane Same. exact (load_lower v r src x lw Lane Same H).
 Qed.
 
 Lemma run_packet {functions : FileCall.table} ge post tail e R args xs zs : packed rc s u e R args xs zs ->
@@ -300,30 +339,15 @@ Lemma run_packet {functions : FileCall.table} ge post tail e R args xs zs : pack
   fragment (FileCall.result functions) a c ge lo post tail (pc + List.length zs)%nat l (place rs zs v) ->
   fragment (FileCall.result functions) a c ge lo post (loads rc (Abi.fast_args args) rs ++ tail) pc l v.
 Proof.
-  intro Given. induction Given; intros rs pc v Sub Same Fits Done.
+  intro Given. apply packed_loads in Given. induction Given as [|[k src] z ws zs Load Rest IH]; intros rs pc v Sub Same Fits Done.
   - destruct rs; cbn [List.length] in Done; now rewrite Nat.add_0_r in Done.
   - destruct rs as [|r rs]; [cbn in Fits; lia|]. pose proof (Sub _ (or_introl eq_refl)) as Lane.
-    destruct (load_arg v r half src x Lane Same) as (op & suf & ops & Line & Safe & Step).
-    { destruct src; try exact H. destruct H as [_ Where]. destruct (nm_find _ _); [exact Where|].
-      destruct Where as (d & Slot & Ok & Eq). exists d. split; [exact Slot|]. split; [destruct half; [exact Ok|now apply slot_range in Ok]|exact Eq]. }
-    replace (Abi.fast_args (Arg (if half then W else L) src :: args)) with
-      (Wf (if half then W else L) (SrcVal (if half then W else L) src)::Abi.fast_args args) by (destruct half; reflexivity).
-    cbn [loads rword_reg_load]. rewrite Line. split; [exact Safe|]. intro h. rewrite Step.
+    destruct Load as (_ & _ & Move). destruct (Move v r (or_intror (or_intror Lane)) (bank_intact _ _ _ _ Same))
+      as (op & suf & ops & Line & Safe & Step).
+    cbn [loads]. rewrite Line. split; [exact Safe|]. intro h. rewrite Step.
     exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-    apply IHGiven; [intros q Q; apply Sub; now right|now apply put_lane|cbn in Fits; lia|].
+    apply IH; [intros q Q; apply Sub; now right|now apply put_lane|cbn in Fits; lia|].
     cbn [List.length] in Done. rewrite Nat.add_succ_r in Done. exact Done.
-  - destruct rs as [|r [|q rs]]; try (cbn in Fits; lia).
-    pose proof (Sub _ (or_introl eq_refl)) as Lane. pose proof (Sub q (or_intror (or_introl eq_refl))) as Low.
-    destruct (load_arg v r false src x Lane Same) as (op & suf & ops & Line & Safe & Step).
-    { destruct src; [exact (proj1 H)|exact (proj1 H)|contradiction]. }
-    pose proof (put_lane _ _ _ (wrap S64 x) Same Lane) as Next.
-    destruct (load_lower _ _ _ _ _ Low Next H) as (op' & suf' & ops' & Line' & Safe' & Step').
-    change (Abi.fast_args (Arg P src::args)) with (Wf L (SrcAddr src)::Wf L (SrcLower src)::Abi.fast_args args).
-    cbn [loads rword_reg_load]. cbn in Line. rewrite Line,Line'. split; [exact Safe|]. intro h. rewrite Step.
-    exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [exact Safe'|]. intro h'. rewrite Step'.
-    exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-    apply IHGiven; [intros t T; apply Sub; right; now right|now apply put_lane|cbn in Fits; lia|].
-    cbn [List.length] in Done. rewrite !Nat.add_succ_r in Done. exact Done.
 Qed.
 End Moves.
 

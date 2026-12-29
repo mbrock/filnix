@@ -467,8 +467,9 @@ Proof.
   rewrite Ctx in R,R'. injection R as <-. injection R' as <-.
   destruct (chain_bounds _ _ _ _ _ _ Tail) as (Hi & Lim & Thread).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim' & _).
-  assert (Bytes : forall x, (stack s + 8 <= x < stack (call_machine c) + 8)%Z -> bytes v x = bytes before x).
-  { intros x X. rewrite Same by lia. rewrite (suspended_stack _ _ _ _ _ _ _ _ Chain x X). now apply Snapshot. }
+  pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
+  assert (Bytes : forall x, (stack before <= x < stack (call_machine c) + 8)%Z -> bytes v x = bytes before x).
+  { intros x X. rewrite Same by lia. rewrite (suspended_stack _ _ _ _ _ _ _ _ Chain x ltac:(lia)). now apply Snapshot. }
   constructor; try assumption.
   - intros pl0 rc0 A B. exact (proj1 (frame_mapping c parent before v rc0 Map Back Hi Lim Thread (Area _ _ A B))).
   - intros pl0 rc0 n k d f pm A B Member Home. eapply (proj2 (frame_mapping c parent before v rc0 Map Back Hi Lim Thread (Area _ _ A B))).
@@ -672,8 +673,9 @@ Proof.
       Ready Chain Child Limit Apart Suspended Plan Ctx Framed NZ Back Maps Private Bytes Old).
 Qed.
 
-(** The callee gives the result registers to the caller at the numeric
-    return address. The saved caller supplies its other live roots. *)
+(** When a function returns a pointer, the caller first finds its
+    [[lower]] word in RCX. The caller's saved frame still holds the
+    other pointers that the collector must follow. *)
 Theorem nested_pair c inner pc u resume f st b src prefix lf cs m fuel caller d rc links K ro arrays x lw cap :
   let s := call_machine inner in let pd := mkPending (CResult d P) None in
   let fr := mkLFrame f st [] None (Exec b prefix (JRet src)) in

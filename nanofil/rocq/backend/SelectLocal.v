@@ -141,7 +141,7 @@ Proof.
     - unfold saved. rewrite Linked. right. right. right. right. now left.
     - destruct (exit_link _ _ _ Area Linked) as [Base _]. pose proof (exit_apart _ _ _ Area) as Sep.
       unfold p,frame_link,at_slot in *. lia. }
-  pose proof (proj1 (Slots p Link)) as Low.
+  assert (Low : stack entry + 8 <= p) by (specialize (Slots p Link); lia).
   assert (Upper : p + 16 <= stack s).
   { destruct (exit_link _ _ _ Area Linked) as [Base _]. unfold p,frame_link,at_slot. lia. }
   assert (Word : SelectRuntime.word_at entry (p+8) = SelectRuntime.word_at u (p+8)).

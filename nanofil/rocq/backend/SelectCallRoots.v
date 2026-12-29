@@ -29,7 +29,8 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel res name args g 
   resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
   intros outer sy call l lf callers V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Active _] & Older & Free)
-    Skip Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & _) Child Map Change Incoming.
+    Skip Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _) Child Map Change Incoming.
+  pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
   assert (Meta : metadata_kept w u entry).
   { intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
     unfold reserved in Away. unfold outer in *. lia. }
