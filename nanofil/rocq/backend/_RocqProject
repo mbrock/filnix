@@ -1568,6 +1568,7 @@ SelectCrossImage.v
 SelectCrossCut.v
 SelectCrossExample.v
 SelectCrossGap.v
+SelectCrossEdge.v
 SelectFree.v
 SelectFreeHeap.v
 SelectFreeStep.v
