@@ -1559,6 +1559,10 @@ SelectCrossStack.v
 SelectCrossMap.v
 SelectCrossCaller.v
 SelectCrossEntry.v
+SelectCrossProtect.v
+SelectCrossArena.v
+SelectCrossRestore.v
+SelectCrossExit.v
 SelectCrossRun.v
 SelectCrossImage.v
 SelectCrossCut.v
