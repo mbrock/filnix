@@ -28,7 +28,7 @@ Proof.
   unfold result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
   destruct Dest as [[[[Wide Member] Kept] Check] Addr]. apply temp_member in Member.
-  destruct (alloc_window os md x _ _ _ _ _ _ _ _ _ Built Act Align Loc Addr Wide Slot Check) as (Lines & Len & Empty).
+  destruct (alloc_window os md x _ _ _ _ _ _ _ _ _ Built Act Loc Addr Wide Slot Check) as (Lines & Len & Empty).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain (Let d P (Alloc al) [n])))) (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -54,14 +54,16 @@ Proof.
     set (ins := lead ++ Let d P (Alloc al) [n] :: (trail ++ extra) ++ rest).
     assert (Pt : pt = Exec (b_label b) ins (b_jump b)) by (rewrite Point; unfold ins; now rewrite <- app_assoc).
     clear Point. subst pt.
-    assert (End : S (S (S (S (S (S (S (start os x))))))) =
+    assert (End : S (S (S (S (S (call_at al (start os x)))))) =
       (S (List.length (before_block os (index x) (fn x) (lowered x) (context x) ord)) +
        List.length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))))%nat).
     { unfold start. unfold emitted in Len. rewrite Act in Len |- *. rewrite flat_map_app,Prefix,flat_map_app,length_app.
-      cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
-    assert (Interior : forall j, (start os x < j < start os x + 7)%nat -> cuts os md j = false).
+      cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. unfold call_at. destruct (al >=? sixteen); lia. }
+    assert (Offset : (start os x + 2 <= call_at al (start os x) <= start os x + 3)%nat)
+      by (unfold call_at; destruct (al >=? sixteen); lia).
+    assert (Interior : forall j, (start os x < j < call_at al (start os x) + 5)%nat -> cuts os md j = false).
     { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
-      unfold window. rewrite Empty,Nat.sub_diag. cbn [skipn find]. now rewrite Len. }
+      unfold window. rewrite Empty,Nat.sub_diag. cbn [skipn find]. rewrite Len. unfold call_at in Range. destruct (al >=? sixteen); lia. }
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
     set (pm := lo_place (layout_of md) (fn x)).
@@ -96,15 +98,16 @@ Proof.
       (fun y k e => slots _ _ _ _ _ _ _ _ Active _ _ y k e Plan Ctx) Operands ge m (FValue n) src Input Loc
       ltac:(intros y Eq; cbn [flight_arg_val] in Eq; subst n; now left)) as [Allowed Eval].
     cbn [flight_arg_x] in Eval. rewrite <- Pm in Eval.
-    refine (alloc_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) n src d
+    refine (alloc_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) n src d al
       Ready Plan Ctx Check Active Map Live Wait Heap Machine Placed Loc Allowed (Interior (S (start os x)) ltac:(lia))
-      (Interior (S (S (start os x))) ltac:(lia)) _).
-    intros Prepared Back Current Parents Before TLS Arg Reach Here.
+      (Interior (S (S (start os x))) ltac:(lia)) Align (Interior (S (S (S (start os x)))) ltac:(lia)) _).
+    intros Prepared Back Current Parents Before TLS Arg AlignedArg Reach Here.
     destruct (placed_cons _ _ _ _ Here) as [Call TailLines].
     assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
-    refine (allocate_call a c ge hs rel (S (S (start os x))) _ w md K ro arrays entry (fn x) st locals cs (b_label b) ins (b_jump b)
-      m fuel (lowered x) (context x) (read_input S64 src u) al false Valid Plain Reads Compiled Honest Ready Outside At Plan Ctx Check
-      Prepared Back Before Current Parents Free TLS Arg Align _ Reach Call _).
+    refine (allocate_call a c ge hs rel (call_at al (start os x)) _ w md K ro arrays entry (fn x) st locals cs (b_label b) ins (b_jump b)
+      m fuel (lowered x) (context x) (read_input S64 src u) al (al >=? sixteen) Valid Plain Reads Compiled Honest Ready Outside At Plan Ctx Check
+      Prepared Back Before Current Parents _ TLS Arg AlignedArg _ Reach Call _).
+    { unfold arguments. destruct (al >=? sixteen); exact Free. }
     { intro Big. eexists. split; [exact (local_run _ _ _ _ _ PrefixIR)|]. exists st. split; [apply loses_same|].
       unfold Semantics.final. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem lc_frame lc_mem lf_at lf_doomed
         i inst_step op_arg_classes map2_option lf_fn lf_store fr_env]. fold pm. rewrite Eval.
@@ -127,7 +130,7 @@ Proof.
         + left. cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. now rewrite Kept,Reg,Place. }
     destruct Home as [Out Sep].
     refine (alloc_moves w md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b)
-      m fuel t d al n _ dest (S (S (S (start os x)))) Program Ready Path Replay Plan Ctx Out Wide Slot Member Kind Sep LD
+      m fuel t d al n _ dest (S (call_at al (start os x))) Program Ready Path Replay Plan Ctx Out Wide Slot Member Kind Sep LD
       (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body Lead Last Eval Size Grant Fit TailLines _ _ _ _);
       [apply Interior; lia|apply Interior; lia|apply Interior; lia|].
     intros out v next Reach' Replay' Earlier State M Private Update.

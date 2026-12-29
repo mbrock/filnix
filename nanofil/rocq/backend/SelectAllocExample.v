@@ -43,19 +43,28 @@ Definition pressure al := ir_fn{ "export" "pressure"(L %"a", L %"b", L %"c", L %
 } }.
 End Sample.
 Import Sample.
-Example pressure_covered :
-  let f := pressure 8 in let md := [IFunc f] in let pm := lo_place (layout_of md) f in
+(** The compiler switches helpers at sixteen bytes. The largest valid
+    alignment must also reach the helper without losing any bits. *)
+Example pressure_covered : forall al, In al [8;16;4096] ->
+  let f := pressure al in let md := [IFunc f] in let pm := lo_place (layout_of md) f in
   validated md /\ covered family md /\ pm_home pm (TAtom "p") = HSlot 8 /\
   exists code, compiles_to_amd64 md code.
 Proof.
-  intros f md pm. split; [vm_compute; reflexivity|]. split.
-  - split; [intros g [E|[]]; injection E as <-; reflexivity|]. split; [|vm_compute; reflexivity].
-    intros g pl rc bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[<-|[<-|[]]]];
-      intro Member; repeat (destruct Member as [<-|Member]; [exact I|]); contradiction.
-  - split; [vm_compute; reflexivity|].
+  intros al [<-|[<-|[<-|[]]]] f md pm.
+  all: split; [vm_compute; reflexivity|]; split.
+  all: try solve [split; [intros g [E|[]]; injection E as <-; reflexivity|]; split; [|vm_compute; reflexivity];
+    intros g pl rc bs b i [E|[]]; injection E as <-; intros _ _ _ [<-|[<-|[<-|[]]]];
+      intro Member; repeat (destruct Member as [<-|Member]; [exact I|]); contradiction].
+  all: split; [vm_compute; reflexivity|];
     let os := eval vm_compute in (match force_pieces (module_code_allocated md) with Some xs => xs | None => [] end) in
     exists (output_lines os),os; vm_compute; now repeat split.
 Qed.
+
+(** The next power of two exceeds the validator's limit. The selector
+    also refuses the allocation even when it sees the unchecked plan. *)
+Example pressure_refused : let md := [IFunc (pressure 8192)] in
+  ~ validated md /\ items md <> [] /\ existsb SelectAllocForm.fam_alloc (items md) = false.
+Proof. vm_compute. split; [discriminate|split; [discriminate|reflexivity]]. Qed.
 
 Definition program := [IFunc roundtrip].
 Definition output := Eval vm_compute in
