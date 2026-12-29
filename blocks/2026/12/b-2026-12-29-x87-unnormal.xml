@@ -1,0 +1,29 @@
+<block id="b-2026-12-29-x87-unnormal" kind="finding" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" created="2026-12-29T00:04:09Z">
+  <title>The IR reads an unsupported x87 encoding as one</title>
+  <about path="nanofil/rocq/theories/core/Ieee.v" symbol="decode"/>
+  <about path="nanofil/rocq/theories/core/Ops.v" symbol="float_integer"/>
+  <about path="nanofil/rocq/backend/Regs.v" symbol="rx87_fisttp"/>
+  <tag name="formal"/>
+  <p>The validator accepts this function and the allocated backend compiles it.
+     The literal is <code>0x3fff0000000000000000</code>. Its exponent is 16383, but the explicit integer bit is clear.
+     This encoding is called an unnormal.</p>
+  <pre lang="rocq">ir_fn{ "export" "unnormal"() -&gt; (RClass L) {
+  @"entry": %"r" : L = (FloatToInt Extended Signed) #302213008159583584124928 =&gt; ret %"r"
+} }</pre>
+  <p>For a nonzero finite exponent, <code>Ieee.decode</code> supplies a leading one even for Extended.
+     Rocq computes the following result for every memory:</p>
+  <pre lang="rocq">Ops.op_res (FloatToInt Extended Signed) L [WInt (16383 * 2^64)] m =
+  Some (OpRes (RVal (WInt 1)) m)</pre>
+  <p>The emitter preserves all ten bytes. The sequence <code>fldt; fisttpll; movq</code> yields
+     <code>0x8000000000000000</code> with invalid exceptions masked.
+     The <a href="https://cdrdv2-public.intel.com/851056/253665-087-sdm-vol-1.pdf">Intel manual, volume 1, sections 8.2.1, 8.2.2 and 12.3.1</a>
+     describes unsupported inputs and truncation. The <a href="https://docs.amd.com/api/khub/documents/OdDzCKsU4uf~KbI1htdPvA/content">AMD manual, volume 1, sections 6.3.4.2 and 6.3.4.3</a>
+     specifies the integer indefinite result.</p>
+  <p>Extended addition, subtraction, multiplication, division, comparison, square root and conversion to Single or Double
+     also decode the raw operand. Unnormals can therefore act like finite numbers and pseudo-infinities like infinities.
+     A pseudo-NaN decodes as a NaN, so an unordered comparison can agree even when the resulting NaN bits in arithmetic differ.
+     Both x87 and the decoder treat a pseudo-denormal as having exponent one. Copy and negation bypass the decoder.</p>
+  <p>Runtime data can supply the same bits. A checked <code>RawLoad LdX</code> reads ten bytes without inspecting the integer bit.
+     <code>VaArg</code> also reads ten bytes from a sixteen-byte Extended cell. The validator restricts Extended at function
+     boundaries and phi nodes, but it does not require a canonical encoding in memory.</p>
+</block>
