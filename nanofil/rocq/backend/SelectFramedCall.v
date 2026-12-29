@@ -143,7 +143,8 @@ Proof.
   { intros call here j v Boundary [[[x Site] Inv] Path]. apply reached_segment; [|exact Path].
     exact (Run x call here j v (checked family md x All (proj1 Site)) Site Boundary Path Inv). }
   assert (Initial : SelectRuntime.ready w md c).
-  { destruct State as [[Inv _]|[d Inv]]; now destruct Inv. }
+  { destruct State as [[Inv _]|[[d Inv]|(i & f & pl & rc & _ & _ & _ & _ & _ & _ & _ & _ & _ & Inv)]];
+      now destruct Inv. }
   refine (ex_intro _ (compose _ _ _ _ _ _ _ (cuts os md) rel Step _) (Step _ _ _ _ Cut (conj (conj Point (conj State (conj Initial Actual))) Reach))).
   Unshelve. intros call j [Ready Outside] At. destruct (Seed call j Ready Outside At) as
     (fr & st & fuel & Frame & Neg & Load & Boundary & Rep).

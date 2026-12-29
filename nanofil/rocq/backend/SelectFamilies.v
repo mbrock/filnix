@@ -14,7 +14,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
 From Backend Require Import SelectInstall SelectHomes SelectWire Amd64NativeHeap.
 From Backend Require Import SelectIdentity.
 From Backend Require Import SelectEndLocals SelectTrack SelectRouting.
-From Backend Require SelectFileExit SelectScope.
+From Backend Require SelectFileExit SelectScope SelectBridge.
 From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep SelectAuxEntry SelectAuxRow.
 From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch SelectNullLoad.
 From Backend Require SelectLocalStart SelectLocalJump SelectLocalInit SelectRuntime SelectGate SelectSegmentsExample SelectPacket SelectCall SelectFlight SelectAdjust LocatedCuts SelectLocal.
@@ -2752,9 +2752,25 @@ Proof.
     destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ X)|rewrite No in Bad; contradiction].
 Qed.
 
+(** A pointer call reaches the public label with its packet on the
+    stack. The private entry invariant describes the state after the
+    shim loads the words that a direct call would pass in registers. *)
+Definition bridge c l pc u :=
+  exists i f pl rc,
+    let x := Item i f pl rc SelectDriver.Entry in let y := Item i f pl rc PrivateEntry in
+    let load := fun r d v => set_reg S64 r (read_at S64 (bytes u) (stack u+d)) v in
+    let v := load RSI 8 u in let t := if (1 <? stack_words f)%Z then load RAX 16 v else v in
+    site os md x l pc /\ lc_callers l <> [] /\ variadic_func f = false /\ setjmp_func f = false /\
+    has_private_entry (entry_plan f pl) = true /\ (0 < stack_words f)%Z /\
+    Forall (fun p => In (fst p) [W;L;P]) (fn_params f) /\
+    (forall d, d = 8%Z \/ (d = 16%Z /\ (1 < stack_words f)%Z) ->
+      (limit (call_machine c) - stack_slack <= stack u+d /\ stack u+d+8 <= stack (call_machine c))%Z /\
+      accessible S64 (stack u+d) u = true) /\
+    site os md y l (start os y) /\ inv_with w md os a ge sites [] c l (start os y) t.
+
 Definition settled_by c l pc u :=
   (current c l pc u /\ exists x, site os md x l pc /\ fam_silent x = false) \/
-  exists d, inv_with w md os a ge sites [d] c l pc u.
+  (exists d, inv_with w md os a ge sites [d] c l pc u) \/ bridge c l pc u.
 
 Lemma run_silent_by (Origins : SelectRuntime.origin_links w rt) c l pc u : rep os md current c l pc u ->
   exists next, lreachable ge lo l next /\ rep os md settled_by c next pc u.
@@ -3747,7 +3763,7 @@ Definition channel_row := forall x c l pc u,
   allowed c -> OpenLocated.open_reached OutsideStep md ge c l ->
   (fam_return x || fam_dynamic md x) = true -> site os md x l pc -> cuts os md pc = true ->
   reaches mode c pc u -> current c l pc u ->
-  execute (rep os md current) c false l pc u \/
+  execute (rep os md (fun c l pc u => current c l pc u \/ bridge (services mode w md) c l pc u)) c false l pc u \/
   exists d, execute (rep os md (inv_at_by w md os a ge mode [d])) c false l pc u.
 
 (** Every function can return. A client need only handle a return
@@ -3756,7 +3772,7 @@ Definition channel_on (s : func -> bool) := forall x c l pc u,
   allowed c -> OpenLocated.open_reached OutsideStep md ge c l -> s (fn x) = true ->
   (fam_return x || fam_dynamic md x) = true -> site os md x l pc -> cuts os md pc = true ->
   reaches mode c pc u -> current c l pc u ->
-  execute (rep os md current) c false l pc u \/
+  execute (rep os md (fun c l pc u => current c l pc u \/ bridge (services mode w md) c l pc u)) c false l pc u \/
   exists d, execute (rep os md (inv_at_by w md os a ge mode [d])) c false l pc u.
 
 Lemma complete_channel s : SelectScope.confined OutsideStep md ge allowed s -> channel_on s -> channel_row.
@@ -3771,6 +3787,31 @@ Lemma checked_site s c l x pc : SelectScope.all_on family md s = true ->
 Proof.
   intros Checks Bound Allow Path Site.
   exact (SelectScope.checked_on _ _ _ _ Checks (proj1 Site) (site_selected _ _ _ _ _ Bound Allow Path Site)).
+Qed.
+
+Lemma bridge_run c l pc u : bridge (services mode w md) c l pc u ->
+  execute (rep os md current) c false l pc u.
+Proof.
+  intros (i & f & pl & rc & (X & _ & List & Match) & _ & Fixed & _ & Private & Positive & Params & Slots & Y & State).
+  set (x := Item i f pl rc Entry) in *. set (y := Item i f pl rc PrivateEntry) in *.
+  destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _].
+  destruct (item_facts _ _ X) as (_ & _ & Lower & _). cbn [x fn lowered] in Lower.
+  pose proof (SelectBridge.shim_lines _ _ _ rc Fixed Lower Private Positive Params) as Lines.
+  assert (Code : emitted x = shim f pl rc) by (cbn [x emitted action fn lowered context]; now rewrite Private).
+  assert (Next : (start os x + List.length (shim f pl rc))%nat = start os y).
+  { cbn [x y start index fn lowered context action]. rewrite !length_app. lia. }
+  assert (Here : placed_at (output_lines os) (start os x) (shim f pl rc)).
+  { cbn [x index fn lowered context] in List. destruct List as [tail File]. unfold head in File. change (allocated_head f pl rc) with
+      (symbol_lines (entry_plan f pl) (rc_cx rc) ++ shim f pl rc ++ rentry_lines rc (entry_plan f pl)) in File.
+    rewrite File, <- !app_assoc,app_assoc. apply placed_in_piece. }
+  assert (No : resumes os md x = []) by (unfold resumes; rewrite Code,Lines; destruct (1 <? stack_words f)%Z; reflexivity).
+  eapply SelectBridge.execute with (last:=start os y) (n:=stack_words f) (name:=private_label (cx_name (rc_cx rc))).
+  - exact Slots.
+  - now rewrite <- Lines.
+  - now rewrite <- Lines.
+  - rewrite <- Next. exact (straight _ _ X Code No).
+  - exact (cut_member os md y _ (proj1 Y) (or_introl eq_refl)).
+  - split; [now exists y|exact State].
 Qed.
 
 (** Two instructions can start at the same address if the first
@@ -3813,14 +3854,18 @@ Proof.
       split; [lia|]. split; [exists fr,st; auto|apply rt_refl].
   - intros _x c l pc u _ _ Cut Machine [Current [Link Actual]].
     eapply track_by; [exact Project| |exact Link|exact Actual].
-    destruct Current as [[Inv [x [Site Active]]]|[d Pending]].
+    destruct Current as [[Inv [x [Site Active]]]|[[d Pending]|Bridge]].
+    3: { eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
+         now apply bridge_run. }
     2: { eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
          exact (finish_pointer_by w md os a ge mode c l pc u d Origins Pending). }
     destruct (fam_return x || fam_dynamic md x) eqn:Channel.
     { destruct (Channels x c l pc u Link Actual Channel Site Cut Machine Inv) as [Normal|[d Pair]].
-      - eapply settle_by; [|exact Normal]. intros last j v _. apply (run_silent_by (services mode w md) Origins).
+      - eapply settle_by; [|exact Normal]. intros last j v _ [At [State|B]].
+        + apply (run_silent_by (services mode w md) Origins). now split.
+        + exists last. split; [apply rt_refl|]. split; [exact At|]. right. now right.
       - eapply settle_by; [|exact Pair]. intros last j v _ [At State]. exists last. split; [apply rt_refl|].
-        split; [exact At|]. right. now exists d. }
+        split; [exact At|]. right. left. now exists d. }
     eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
     destruct (ordinary_item x (checked_site _ _ _ _ _ Checks Bound Link Actual Site) Active Channel) as (test & Member & Ok).
     exact (proj1 (Forall_forall _ _) Rows test Member x c l pc u Link Actual Ok Site Cut Machine Inv).
@@ -3861,10 +3906,15 @@ Proof.
   refine (simulation_on (FileRun a hs) (admit md) s admit target Checks Bound Project Plain Keep Env Honest _ _ _).
   - intros c Allowed. destruct (Policy c Allowed) as (Ready & Active & _). auto.
   - intros x c l pc u Allowed Actual Channel Site Cut Machine Inv.
-    apply orb_true_iff in Channel as [Return|Dynamic].
-    + exact (return_run Origins Valid Plain Keep (environment_base _ _ _ Env) x c l pc u Return Site Cut Machine Inv Actual).
-    + destruct (Policy c Allowed) as (_ & _ & _ & _ & [Local Account] & _).
-      exact (dynamic_run s Checks x c l pc u Env Honest (Calls _ _ _ _ Allowed Actual Site) Local Account Dynamic Site Cut Machine Inv).
+    assert (Old : run c false l pc u \/ exists d, segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge)
+      a hs ge lo (cuts os md) (rep os md (inv_at w md os a ge [d])) c false l pc u).
+    { apply orb_true_iff in Channel as [Return|Dynamic].
+      - exact (return_run Origins Valid Plain Keep (environment_base _ _ _ Env) x c l pc u Return Site Cut Machine Inv Actual).
+      - destruct (Policy c Allowed) as (_ & _ & _ & _ & [Local Account] & _).
+        exact (dynamic_run s Checks x c l pc u Env Honest (Calls _ _ _ _ Allowed Actual Site) Local Account Dynamic Site Cut Machine Inv). }
+    destruct Old as [Normal|Pair]; [left|now right].
+    eapply settle_by with (before:=rep os md rel); [|exact Normal].
+    intros last j v _ [At State]. exists last. split; [apply rt_refl|]. split; [exact At|now left].
   - unfold ordinary_tests. repeat apply Forall_cons; [..|apply Forall_nil].
     all: intros x c l pc u Allowed Actual H Site Cut Machine Inv.
     + exact (entry_run Honest x c l pc u H Site Cut Machine Inv).

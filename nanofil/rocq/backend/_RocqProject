@@ -1340,6 +1340,8 @@ SelectLaneReturn.v
 SelectTuple.v
 SelectLongReturn.v
 SelectScope.v
+SelectBridge.v
+SelectBridgeExample.v
 SelectDataFlags.v
 SelectDataDecision.v
 SelectDataTest.v
