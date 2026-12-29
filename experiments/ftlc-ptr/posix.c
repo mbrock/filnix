@@ -120,6 +120,8 @@ int main(int argc, char **argv, char **envp) {
     case 42: return getentropy(shortbuf, 2);
     case 43: return syscall(SYS_landlock_create_ruleset, shortbuf, 8UL, 0);
     case 44: return sigfillset((void *)shortbuf);
+    case 45: return syscall(SYS_getrandom, shortbuf, 2UL, 0);
+    case 46: return syscall(SYS_getrandom, shortbuf, 1UL);
     }
 
     struct addrinfo hints = {.ai_flags = AI_CANONNAME, .ai_family = AF_INET}, *list;
@@ -168,6 +170,9 @@ int main(int argc, char **argv, char **envp) {
     unsigned char entropy[256];
     if (getentropy(entropy, sizeof entropy) || getentropy(NULL, 0) ||
         getentropy(entropy, sizeof entropy + 1) != -1 || errno != EIO) return 22;
+    if (syscall(SYS_getrandom, entropy, sizeof entropy, 0) != sizeof entropy ||
+        syscall(SYS_getrandom, NULL, 0UL, 0) != 0 ||
+        syscall(SYS_getrandom, pair, sizeof pair, -1) != -1 || errno != EINVAL || **pair != 'A') return 25;
     arc4random_buf(&set, sizeof set);
     if (sigemptyset(&set) || memcmp(&set, &(sigset_t){0}, sizeof set)) return 17;
     if (readlink(".", (char *)pair, sizeof pair) != -1 || **pair != 'A') return 2;

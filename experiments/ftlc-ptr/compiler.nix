@@ -498,7 +498,7 @@ ftlc.overrideAttrs (
                 forged-handler short-setvbuf bad-setbuf environ-string environ-slot short-tcgetattr short-tcsetattr \
                 short-random short-sigset short-winsize-out short-winsize-in missing-ioctl \
                 short-prctl short-wchar wide-overflow short-bind short-recv short-poll bad-node short-address \
-                short-entropy short-landlock short-sigfillset
+                short-entropy short-landlock short-sigfillset short-getrandom missing-random-flags
               mode=--pizlo-stress checked ${./directories.c} opaque forged wrong-handle entry-write closed-entry \
                 closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env
               TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \

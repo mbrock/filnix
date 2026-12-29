@@ -1353,9 +1353,21 @@ static void *__pz_pointer_arg_lower(va_list ap, void *al) {
     return __pz_unbox(aux[off / 8]);
 }
 
-// Only Landlock's create and restrict calls have a checked layout here.
-// The ABI query uses a null pointer and a zero size instead of attributes.
+// Accept only calls whose argument layout we can check.
 long __pz_os_syscall(long nr, va_list ap, void *al) {
+    if (nr == 318) {
+        if (__pz_room(al, ap, 0) < 20) __builtin_trap();
+        va_list first = ap;
+        void *buf = va_arg(ap, void *);
+        unsigned long size = va_arg(ap, unsigned long);
+        unsigned flags = va_arg(ap, unsigned);
+        void *lower = size ? __pz_pointer_arg_lower(first, al) : 0;
+        if (size) __pz_output(lower, buf, size);
+        long got = getrandom(buf, size, flags);
+        if (got > 0) __pz_written(lower, buf, got);
+        return got;
+    }
+    // Landlock's ABI query uses a null pointer and a zero size instead of attributes.
     if (nr == 444) {
         if (__pz_room(al, ap, 0) < 20) __builtin_trap();
         va_list first = ap;
