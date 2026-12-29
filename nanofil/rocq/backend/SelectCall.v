@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout EmitInst Emit Regs Amd64Word Amd64Me
   Amd64AuditDecodeProof Amd64AllocatedHome Amd64StaticUsesLines Amd64EmitStack Amd64NativeHeap Amd64AuditWorld Amd64File.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Located LocatedAllocation Gimso SelectHeap SelectRep SelectStack SelectFile
-  SelectFragment SelectCopy SelectMoves SelectReturn SelectEntry SelectFlight.
+  SelectFragment SelectCopy SelectMoves SelectReturn SelectEntry SelectFlight SelectHomes.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -257,23 +257,40 @@ Proof.
   eapply chain_above; [exact Chain|]. intros p Range. apply Same; lia.
 Qed.
 
-(** The caller passes one integer in RDX. The callee must read the
-    same integer from its parameter before it runs its first block. *)
+(* The packet records the machine after the argument moves. *)
+Inductive sent rc s u e : list arg -> list Values.word -> machine -> Prop :=
+| no_args : sent rc s u e [] [] u
+| integer_arg (half : bool) src x : input_word half rc s u e src x ->
+    sent rc s u e [Arg (if half then W else L) src] [WInt (wrap (width half) x)]
+      (set_reg S64 RDX (wrap (width half) x) u).
+
+Definition arg_class (a : arg) := match a with Arg k _ => k end.
+
+Lemma packet_frame_at g first bs xs : List.length xs = List.length (fn_params g) ->
+  fn_blocks g = first::bs -> variadic_func g = false ->
+  call_frame g xs = Some (Semantics.mkFrame g (bindings g xs)
+    (map (fun xs => (fst xs,None)) (local_objects g)) None (Enter (b_label first) None)).
+Proof.
+  intros Len Blocks Fixed. unfold call_frame. rewrite Blocks,Fixed,<- Len,Nat.ltb_irrefl,firstn_all. reflexivity.
+Qed.
+
+(** A caller with no arguments can load the thread pointer right
+    away. A caller with one integer first moves it into RDX. Both
+    must save the address immediately after the call. *)
 Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st locals b rest j cs m fuel
-    res name sig dst src x (half : bool) g param first bs init pl rc u links d index start :
+    res name dst args xs v g first bs init pl rc u links d start :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let private := private_callee rc name in
-  let target := if private then private_label (name_text name) else impl_symbol sig (name_text name) in
-  let k := if half then W else L in let y := wrap (width half) x in
+  forall target,
   let saved := mkLFrame f st locals None (Exec b rest j) in let callers := (saved,mkPending res None)::cs in
-  let resume := continuation private (S pc) in
+  let resume := continuation private (pc + List.length args)%nat in
   lreachable ge lo start (mkLConfig (mkLFrame f st locals None
-    (Exec b (Call res (Global name) [Arg k src]::rest) j)) cs m fuel) ->
+    (Exec b (Call res (Global name) args::rest) j)) cs m fuel) ->
   chain md outer cs s u links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  body (lo_place lo f) rc s st u -> input_word half rc s u (view (lo_place lo f) st) src x ->
-  find_fn ge name = Some (Defined g) -> fn_params g = [(k,param)] -> fn_blocks g = first::bs -> variadic_func g = false ->
-  (forall entry, (forall w, initial w = entry -> arguments w (fn_params g) [WInt y] (inputs g)) ->
-    loaded (lo_place lo g) (put param (WInt y) []) (init entry)) ->
+  body (lo_place lo f) rc s st u -> sent rc s u (view (lo_place lo f) st) args xs v ->
+  find_fn ge name = Some (Defined g) -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall entry, (forall w, initial w = entry -> arguments w (fn_params g) xs (inputs g)) ->
+    loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
   0 <= at_slot s d -> limit s - 16 <= at_slot s d -> 8 <= d -> accessible S64 (at_slot s d) u = true ->
   label_pc code target = Some dst -> (resume < List.length code)%nat ->
@@ -282,50 +299,57 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
   (forall p, private_word rc s p -> stack u <= p /\ p <= stack s) ->
   (rc_framed rc = true -> frame_link rc s <> 0 /\ frame_link rc s <> tls s + 16) ->
   fragment a c ge lo (fun dest next entry => dest = Some (Named target) /\ next = entry_state g (init entry) first callers m fuel /\
-    (exists h, entry = push_address (prepare private h (tls s) (set_reg S64 RDX y u)) (address_of a resume)) /\
+    (exists h, entry = push_address (prepare private h (tls s) v) (address_of a resume)) /\
     caller_pc entry = address_of a resume /\ wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc /\
     (suspended md outer cs s u links rc entry entry /\
     chain md outer callers entry entry
       (if rc_framed rc then frame_link rc s :: links else links)) /\
-    forall w, initial w = entry -> arguments w (fn_params g) [WInt y] (inputs g))
-    (raction_lines rc b index (AInvoke (TImplementation name sig) Plan.Registers (Abi.fast_args [Arg k src]))) pc start u.
+    forall w, initial w = entry -> arguments w (fn_params g) xs (inputs g))
+    (direct_lines rc private (Abi.fast_args args) target) pc start u.
 Proof.
-  intros sy lo s private target k y saved callers resume Prefix Chain Plan Ctx State Input Find Params Blocks Fixed Loaded Slot Fits Low Floor D Map
+  intros sy lo s private target saved callers resume Prefix Chain Plan Ctx State Sent Find Params Blocks Fixed Loaded Slot Fits Low Floor D Map
     Label Bound Range Room Push Apart Limit Slots Link.
-  assert (Args : Abi.fast_args [Arg k src] = [Wf k (SrcVal k src)]) by (unfold k; destruct half; reflexivity).
-  rewrite Args. assert (Lines : raction_lines rc b index (AInvoke (TImplementation name sig) Plan.Registers [Wf k (SrcVal k src)]) =
-    direct_lines rc private [Wf k (SrcVal k src)] target).
-  { unfold raction_lines,target,private. destruct (private_callee rc name); reflexivity. }
-  set (arrive := fun h => push_address (prepare private h (tls s) (set_reg S64 RDX y u)) (address_of a resume)).
-  assert (Incoming : forall h w, initial w = arrive h -> arguments w (fn_params g) [WInt y] (inputs g)).
-  { intros h w Initial. unfold inputs. rewrite Params. assert (Word : root_word w RDX = y).
+  set (arrive := fun h => push_address (prepare private h (tls s) v) (address_of a resume)).
+  assert (Len : List.length xs = List.length (fn_params g)).
+  { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params. destruct Sent; exact (eq_sym Params). }
+  assert (Incoming : forall h w, initial w = arrive h -> arguments w (fn_params g) xs (inputs g)).
+  { intros h w Initial. unfold inputs. destruct Sent as [|half src x Input];
+      destruct (fn_params g) as [|[k n] [|]]; try discriminate; [exact I|].
+    injection Params as ->. set (y := wrap (width half) x) in *. assert (Word : root_word w RDX = y).
     { unfold root_word. rewrite Initial. transitivity (get_reg S64 RDX (set_reg S64 RDX y u));
         [unfold arrive; destruct private; reflexivity|].
       rewrite get_set_reg_same by easy. unfold y. apply wrap_wider. destruct half; cbn; lia. }
-    unfold k. destruct half; split; try exact I.
+    destruct half; split; try exact I.
     - change (Some (wrap S32 (root_word w RDX)) = Some y). rewrite Word. unfold y. now rewrite wrap_wrap.
     - change (Some (root_word w RDX) = Some y). now rewrite Word. }
-  rewrite Lines. eapply one_argument with (next:=fun h => entry_state g (init (arrive h)) first callers m fuel) (half:=half);
-    [exact Input|exact Slot|exact Fits|exact (body_frame _ _ _ _ _ State)|exact Low|exact Floor|exact D|
-     exact Map|exact Label|exact Bound|exact Range|exact Room|exact Push| |].
-  - intro h. eapply rt_trans; [exact Prefix|]. apply rt_step. eapply suspend with (g:=g) (xs:=[WInt y])
-      (fr:=Semantics.mkFrame g (put param (WInt y) []) (map (fun xs => (fst xs,None)) (local_objects g)) None
-        (Enter (b_label first) None)); [|exact Find| |exact (Loaded _ (Incoming h))].
-    + cbn [map_option arg_x]. unfold k. rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity.
-    + unfold call_frame. now rewrite Params,Blocks,Fixed.
-  - intro h. split; [reflexivity|]. split; [reflexivity|]. split; [now exists h|]. split; [now apply saved_address|]. split.
+  set (next := fun h => entry_state g (init (arrive h)) first callers m fuel).
+  assert (Reach : forall h, lreachable ge lo start (next h)).
+  { intro h. eapply rt_trans; [exact Prefix|]. apply rt_step. eapply suspend with (g:=g) (xs:=xs)
+      (fr:=Semantics.mkFrame g (bindings g xs) (map (fun xs => (fst xs,None)) (local_objects g)) None
+        (Enter (b_label first) None)); [|exact Find|exact (packet_frame_at _ _ _ _ Len Blocks Fixed)|exact (Loaded _ (Incoming h))].
+    destruct Sent as [|half src x Input]; [reflexivity|]. cbn [map_option arg_x].
+    rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity. }
+  match goal with |- fragment _ _ _ _ ?post _ _ _ _ => assert (Done : forall h, post (Some (Named target)) (next h) (arrive h)) end.
+  { intro h. split; [reflexivity|]. split; [reflexivity|]. split; [now exists h|]. split; [now apply saved_address|]. split.
     { destruct (body_frame _ _ _ _ _ State) as (BP & SP & _).
-      rewrite pushed_stack by (destruct private; exact (proj1 Range)).
-      destruct private; change (wrap S64 (stack u - 8 + 8) = get_reg S64 RBP u - depth rc);
+      unfold arrive. rewrite pushed_stack by (destruct Sent,private; exact (proj1 Range)).
+      destruct Sent,private; change (wrap S64 (stack u - 8 + 8) = get_reg S64 RBP u - depth rc);
         replace (stack u - 8 + 8) with (stack u) by lia; rewrite wrap_small by apply get_reg_range;
         now rewrite BP,SP. }
     split.
     + eapply push_frame with (before:=u) (pl:=pl); try eassumption;
-        try solve [destruct private; reflexivity].
-      * destruct private; change (get_reg S64 RDI (set_reg S64 RDI (tls s) (set_reg S64 RDX y u)) = tls s);
+        try solve [destruct Sent,private; reflexivity].
+      * destruct private; change (get_reg S64 RDI (set_reg S64 RDI (tls s) v) = tls s);
           rewrite get_set_reg_same by easy; apply wrap_wrap.
-      * intros r CS. destruct private,r; reflexivity.
-    + exact (Incoming h).
+      * intros r CS. destruct Sent,private,r; reflexivity.
+    + exact (Incoming h). }
+  unfold arrive,resume in *. destruct Sent as [|half src x Input]; cbn [List.length] in *.
+  - rewrite Nat.add_0_r in *. exact (fast_entry a c ge lo _ pc rc d private target dst u start next Slot Fits
+      (body_frame _ _ _ _ _ State) Low Floor D Map Label Bound Range Room Push Reach Done).
+  - rewrite Nat.add_1_r in *. set (k := if half then W else L) in *.
+    replace (Abi.fast_args [Arg k src]) with [Wf k (SrcVal k src)] by (unfold k; destruct half; reflexivity).
+    exact (one_argument a c ge lo _ pc rc d private target dst u start next _ src x half Input Slot Fits
+      (body_frame _ _ _ _ _ State) Low Floor D Map Label Bound Range Room Push Reach Done).
 Qed.
 
 (** ## Returning to the caller

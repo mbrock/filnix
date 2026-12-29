@@ -119,16 +119,25 @@ Qed.
 
 (** A private call omits the instruction that clears the closure
     register. In either case only the call creates a resume point. *)
-Lemma scalar_resume os md x rc private target dst d r off src (half : bool) s u e v :
-  let k := if half then W else L in
-  let invoke := direct_lines rc private [Wf k (SrcVal k src)] target in
-  let resume := SelectCall.continuation private (S (start os x)) in
-  input_word half rc s u e src v -> slot (rc_cx rc) KThread = Some off ->
+Lemma scalar_resume os md x rc private target dst d r off args xs s u e v :
+  let invoke := direct_lines rc private (Abi.fast_args args) target in
+  let resume := SelectCall.continuation private (start os x + length args) in
+  sent rc s u e args xs v -> slot (rc_cx rc) KThread = Some off ->
   nm_find d (rc_reg rc) = Some r -> label_pc (output_lines os) target = Some dst ->
   entry_at os md dst = true -> emitted x = invoke ++ rfast_result rc Registers (ChSlots [KTmp d]) ->
   resume = start os x + length invoke /\ resumes os md x = [resume].
 Proof.
-  intros k invoke resume Input Slot Dest Label Entry Code.
+  intros invoke resume Sent Slot Dest Label Entry Code.
+  assert (Call : plan_call os md (ins0 "call" [sym target]) = true).
+  { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) target). now rewrite Label. }
+  destruct Sent as [|half src val Input].
+  { assert (Lines : invoke = ins "mov" "q" [Layout.mem (-off)%Z "rbp";reg "rdi"] ::
+      (if private then [ins0 "call" [sym target]] else [ins "xor" "l" [reg "esi";reg "esi"];ins0 "call" [sym target]])).
+    { destruct private; unfold invoke,direct_lines,rprivate_call,rfast_call; cbn [Abi.fast_args flat_map typed_locations map bank_locations];
+        unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
+    unfold resumes,resume. cbn [length]. rewrite Nat.add_0_r,Code,Lines. unfold rfast_result. cbn [rreg_slot_stores_acc rstore_key]. rewrite Dest.
+    destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity. }
+  set (k := if half then W else L) in *.
   assert (Load : exists line, rload rc src k "d" = [line] /\ plan_call os md line = false).
   { unfold rload,k. replace (class_half (if half then W else L)) with (Some half) by (destruct half; reflexivity).
     destruct src as [n|n|]; [| |contradiction].
@@ -139,13 +148,12 @@ Proof.
   destruct Load as (line & Move & No).
   assert (Loc : typed_locations [Wf k (SrcVal k src)] Registers = ([LocReg "d"],0%Z,0%Z))
     by (unfold k; destruct half; reflexivity).
-  assert (Call : plan_call os md (ins0 "call" [sym target]) = true).
-  { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) target). now rewrite Label. }
   assert (Lines : invoke = line :: ins "mov" "q" [Layout.mem (-off)%Z "rbp";reg "rdi"] ::
     (if private then [ins0 "call" [sym target]] else [ins "xor" "l" [reg "esi";reg "esi"];ins0 "call" [sym target]])).
-  { destruct private; unfold invoke,direct_lines,rfast_call,rprivate_call; rewrite Loc;
+  { unfold invoke. replace (Abi.fast_args [Arg k src]) with [Wf k (SrcVal k src)] by (unfold k; destruct half; reflexivity).
+    destruct private; unfold direct_lines,rfast_call,rprivate_call; rewrite Loc;
       cbn [rtyped_register_args_acc rword_reg_load]; rewrite Move; unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
-  unfold resumes,resume. rewrite Code,Lines. unfold rfast_result. cbn [rreg_slot_stores_acc rstore_key]. rewrite Dest.
+  unfold resumes,resume. cbn [length]. rewrite Nat.add_1_r,Code,Lines. unfold rfast_result. cbn [rreg_slot_stores_acc rstore_key]. rewrite Dest.
   destruct private; split; try (cbn [length SelectCall.continuation]; lia);
     cbn [numbered app]; rewrite No,Call; reflexivity.
 Qed.
