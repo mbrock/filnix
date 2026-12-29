@@ -6,5 +6,5 @@
   <tag name="formal"/>
   <p>Suppose a function saves its only pointer to a heap object in a local array and then calls the collector. How does the collector find the object? The frame holds the address of a counted array of lower bounds. The tracing rule in <c>SelectRuntime</c> follows ordinary root slots, but it skips the slots that point to these arrays.</p>
   <p>A local that holds only numbers cannot hide a pointer from the collector. The compiler clears the array of lower bounds when it creates the local, and writing a number leaves those zeros intact. The proof covers those reads and writes. It excludes pointer accesses.</p>
-  <p>The selector rejects every getter in a function that declares locals. A getter that publishes global data can add addresses to the set of objects the runtime retains. Its contract does not rule out the IR address of a live local. If enough functions need getters that publish nothing, we can prove those cases separately.</p>
+  <p>A getter can publish a global while the caller has a live local. The proof assumes a new clause in the runtime’s publishing contract: publication cannot add an IR stack region to the retained heap, even by following a pointer from the global. A retained native object needs a header. The compiler gives a local no such header.</p>
 </block>

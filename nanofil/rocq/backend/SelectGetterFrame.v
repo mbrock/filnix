@@ -100,7 +100,7 @@ Qed.
 Lemma grow_waiting w md K K' m ro ro' u cs ls : growth m K K' ro ro' ->
   Forall2 (waiting w md K m ro u) cs ls -> Forall2 (waiting w md K' m ro' u) cs ls.
 Proof.
-  intros [Grow Dead] All. induction All as [|caller link cs ls Head Tail IH]; constructor; [|exact IH].
+  intros (Grow & Dead & _) All. induction All as [|caller link cs ls Head Tail IH]; constructor; [|exact IH].
   intros pl rc Plan Ctx n p Class Live Skip Read e Slot.
   eapply home_change; [exact (Head pl rc Plan Ctx n p Class Live Skip Read e Slot)|reflexivity|exact Grow|exact Dead|].
   intros x M. now split.
@@ -167,7 +167,7 @@ Proof.
       rewrite (proj1 Frame) in Old. rewrite (proj1 Saved).
       change (home_lower w K' m ro' t (word_at t (at_slot s d)) (ptr_cap p)).
       rewrite (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word)).
-      eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj2 Grow)|exact Meta].
+      eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|exact Meta].
     + assert (Head : top_link outer u = top u) by (unfold top_link; rewrite <- TLS,<- Thread; reflexivity).
       eapply (resume_map w md os rt a c s l u t K ro arrays pl rc next K' Valid Ready Origins Map Fn Plan Ctx Framed State Heap Scanned);
         [|exact Meta| | |reflexivity|exact Resume|intros x X; exact (proj1 (proj1 Grow x X))].

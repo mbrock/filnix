@@ -10,13 +10,13 @@ From Backend Require SelectRuntime.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** A pointer read may retain a previously unneeded header for a
-    freed object. Every installed local still has a live region. *)
-Lemma exclude_live w md c f pl rc st locals cs b ins j m fuel u K (more : Z -> Prop) :
+(** Every installed local has a live stack region. A heap operation
+    may retain other kinds of regions without claiming a local. *)
+Lemma exclude_stack w md c f pl rc st locals cs b ins j m fuel u K (more : Z -> Prop) :
   let l := at_inst f st locals cs b ins j m fuel in
   live w md c l u -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc -> excludes_locals (lc_frame l) K ->
-  (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->
+  (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> r_kind r = Stack -> more h -> K h) ->
   excludes_locals (lc_frame l) more.
 Proof.
   intros l State Plan Ctx Old Prior x n base Member At New.
@@ -26,7 +26,20 @@ Proof.
   destruct (existsb _ _) in Value; [congruence|].
   destruct Value as (base' & Eq & _ & _ & _ & Reg & _).
   assert (base' = base) by congruence. subst base'.
-  exact (Old x n base Member At (Prior _ _ Reg eq_refl New)).
+  exact (Old x n base Member At (Prior _ _ Reg eq_refl eq_refl New)).
+Qed.
+
+(** A pointer read may retain a previously unneeded header for a
+    freed object. Every installed local still has a live region. *)
+Lemma exclude_live w md c f pl rc st locals cs b ins j m fuel u K (more : Z -> Prop) :
+  let l := at_inst f st locals cs b ins j m fuel in
+  live w md c l u -> lower_function (module_symbols md) f = Some pl ->
+  allocated_context (module_symbols md) f pl = Some rc -> excludes_locals (lc_frame l) K ->
+  (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->
+  excludes_locals (lc_frame l) more.
+Proof.
+  intros l State Plan Ctx Old Prior. eapply exclude_stack; [exact State|exact Plan|exact Ctx|exact Old|].
+  intros h r Found Life _. exact (Prior h r Found Life).
 Qed.
 
 Lemma heap_write w md c f pl rc st last locals cs b ins rest j m t fuel s u v K base obj :

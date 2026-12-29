@@ -547,7 +547,10 @@ Definition cache_effect w c helper v t :=
         shadow_rules w (call_machine c) K' m arrays' t /\
         private_heap (call_machine c) K' m ro' arrays' t /\ protected_apart w (call_machine c) K' m arrays' t /\
         (** The runtime publishes static data or heap objects, never words on a caller's stack. *)
-        (separated (registered_frame w) K m arrays -> separated (registered_frame w) K' m arrays')
+        (separated (registered_frame w) K m arrays -> separated (registered_frame w) K' m arrays') /\
+        (** Publication cannot retain a new IR stack region, even through a shadow pointer,
+            because a retained native object needs a header and a stack region has none. *)
+        (forall b obj, K' b -> object_region b (m_regions m) = Some obj -> r_kind obj = Stack -> K b)
   else forall n g flag, data_cache w n = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
     bytes t x = bytes v x /\ mapped t x = mapped v x.
 

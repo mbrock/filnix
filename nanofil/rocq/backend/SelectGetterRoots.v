@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
   Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
   SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectGetterCall SelectGetterFrame
-  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm SelectMap SelectMapHelper.
+  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm SelectMap SelectMapHelper SelectMoves.
 From Backend Require SelectTrace SelectPollFrame SelectSuspended.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -39,7 +39,10 @@ Theorem getter_roots {functions : FileCall.table} {rt os} (a : addresses rt (out
     get_reg S64 RAX t = x -> get_reg S64 RDX t = x -> backed c t -> active_frame w md os a c s next t ->
     retained_on w md c l t K' ro' arr -> demands w md K' m ro' t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c l t K' ro' -> mapped_slots w outer K' m t -> lock_state w (bytes t) (tls outer) = released ->
-    home_lower w K' m ro' t x cap -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
+    home_lower w K' m ro' t x cap ->
+    (forall h obj, K' h -> object_region h (m_regions m) = Some obj -> r_kind obj = Stack -> K h) ->
+    (forall d, slot_ok rc s u d -> contents s t d = contents s u d) ->
+    run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
   intros outer sy pm l run Valid Plain Reads Built Unique Env H Ready Out Test Fn Plan Ctx Check State Map Heap Live Wait Scanned Free TLS Symbol Reach Line Size Done.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
@@ -91,5 +94,13 @@ Proof.
     Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) ltac:(unfold outer; lia) Keep
     ltac:(destruct Origin as [Same|Changed]; [now left|right; now rewrite Changed]) Meta Grow Now Older)
     as (Back & After & Suspended & Active & Slots).
-  apply (Done t x cap K' ro' arr); assumption.
+  apply (Done t x cap K' ro' arr); try assumption.
+  - intros h obj NewRoot Found Kind. exact (proj1 (proj2 (proj2 Grow) h obj NewRoot Found Kind)).
+  - intros d Good.
+    pose proof (convention_after w c s u t Keep (eq_trans TLS Thread) (proj1 Frame) (proj1 Range) High ltac:(unfold outer; lia)) as Conv.
+    refine (proj1 (stack_kept _ _ _ _ (proj1 Conv) (at_slot s d) _)).
+    unfold stack_word. rewrite (proj1 (previous _ _ _ Frame Framed TLS)).
+    change (reg64_at u RSP) with (stack u). change (reg64_at u RBP) with (get_reg S64 RBP u).
+    rewrite (proj1 Frame),(proj1 (proj2 Frame)). pose proof (slot_origin _ _ _ _ Good Framed).
+    pose proof (slot_range _ _ _ _ Good). unfold at_slot in *. lia.
 Qed.

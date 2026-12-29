@@ -619,7 +619,10 @@ Proof.
       + eapply intact_helper with (name:=end_name); [exact U|exact T|auto|exact Loan|exact Conv].
       + split.
         * intros b B. destruct (proj1 More b B) as [B' Eq]. rewrite <- Eq. now apply (proj1 Grow).
-        * intros b obj Found Life. now rewrite (proj2 Grow _ _ Found Life), (proj2 More _ _ Found Life). }
+        * split.
+          -- intros b obj Found Life. now rewrite (proj1 (proj2 Grow) _ _ Found Life), (proj1 (proj2 More) _ _ Found Life).
+          -- intros b obj New Found Kind. apply (proj2 (proj2 More) b obj); try assumption.
+             exact (proj2 (proj2 Grow) b obj New Found Kind). }
   eapply (start_generation a hs ge lo cut rep c l d (pc+5)%nat v w md K ro arrays n g flag Ready H Comp Out Reach);
     [eapply subrows; [exact Here|reflexivity]|intros; apply Inside; unfold last; lia|exact Range|exact Align|exact Thread|
      exact Entry|exact Pair|exact Cold|exact Free|exact Ret|exact Frame|exact Prefix|exact Roots|].

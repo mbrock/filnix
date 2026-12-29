@@ -62,6 +62,7 @@ Theorem getter_moves {functions : FileCall.table} md {rt code} (a : addresses rt
   (forall out v, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] l next -> active md entry next v -> mapped v = mapped t ->
     local_bytes entry t v -> lower_update rc entry t v (after_poll st t) out off x cap ->
+    untouched_words pm entry t v ->
     run (cut (S (S (S pc)))) next (S (S (S pc))) v) -> run false l pc t.
 Proof.
   intros lo pm l run Plan Ctx Home Wide Slot Member Unique Sep Lower Bounds Good Body Lead Skip GlobalAt Addr Low Here Open More Exit.
@@ -90,6 +91,6 @@ Proof.
     - fold lo pm. unfold read_temp. now rewrite Lower,Cell,Root,Word by assumption. }
   refine (save_pair a hs ge lo cut rep c l _ u pm rc entry _ mid out d off cap
     Member Lower Out Wide Slot Bounds Still Current Address _ Root Cell Tail More _); [now rewrite X|].
-  intros v Rep Map Private Update _. rewrite Y in Update. exists next. split; [exact (local_run _ _ _ _ _ Reach)|].
-  apply Exit; [exact Reach| |exact Map|exact Private|exact Update]. exists pl,rc. auto.
+  intros v Rep Map Private Update Words. rewrite Y in Update. exists next. split; [exact (local_run _ _ _ _ _ Reach)|].
+  apply Exit; [exact Reach| |exact Map|exact Private|exact Update|exact Words]. exists pl,rc. auto.
 Qed.

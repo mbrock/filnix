@@ -37,6 +37,35 @@ Proof.
   intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[<-|[]]]; [intros [<-|[<-|[]]]; exact I|intros []].
 Qed.
 
+(** The [[getter]] can publish the global between a store to a local
+    and a load from it. The caller must still read the original word. *)
+Definition across_getter := [IFunc ir_fn{ "export" "across"(L %"arg") -> (RClass L) {
+  @"entry": alloca "cell" 8;
+    %"write" : A = (CheckLocal (TAtom "cell") 0 8 Write 8);
+    store Wl [%"write" + 0] <- %"arg";
+    %"p" : P = Copy $"g";
+    %"q" : A = (Check 0 1 Write 1) %"p";
+    store Wb [%"q" + 0] <- #1;
+    %"read" : A = (CheckLocal (TAtom "cell") 0 8 Read 8);
+    %"out" : L = (RawLoad LdL 0) %"read" => ret %"out"
+} }; IData (TAtom "g") LLocal 16 [Zero 16]].
+
+Definition getter_output := Eval vm_compute in
+  match force_pieces (module_code_allocated across_getter) with Some os => os | None => [] end.
+
+Example publication w : closed_safe w across_getter (output_lines getter_output).
+Proof.
+  apply safe_all; [|vm_compute; reflexivity| |exists getter_output; vm_compute; easy].
+  { split; [|split; [reflexivity|]].
+    - intros n ((f & b & d & args & [E|[E|[]]] & Block & Inst) & _); [injection E as <-|discriminate].
+      destruct Block as [<-|[]]. repeat (destruct Inst as [Bad|Inst]; [discriminate|]). contradiction.
+    - intros (_ & _ & _ & _ & f & b & src & [E|[E|[]]] & Block & Inst & _); [injection E as <-|discriminate].
+      destruct Block as [<-|[]]. repeat (destruct Inst as [Bad|Inst]; [discriminate|]). contradiction. }
+  split; [intros g [E|[E|[]]]; [injection E as <-; reflexivity|discriminate]|]. split; [|vm_compute; reflexivity].
+  intros g p r bs b i [E|[E|[]]]; [injection E as <-|discriminate].
+  intros _ _ _ [<-|[]] [<-|[<-|[<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]]]]; exact I.
+Qed.
+
 Definition rejected md := valid md = Some true /\
   match force_pieces (module_code_allocated md) with Some _ => True | None => False end /\
   existsb fam_local_access (items md) = false /\ all_in_family family md = false.

@@ -13,6 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
   SelectGetterForm SelectGetterSetup SelectGetterRoots SelectGetterResult SelectLiveness SelectRuntimePoll SelectPointerFrame.
 From Backend Require LocatedCuts SelectRuntime SelectAllocForm SelectMapLocal.
+From Backend Require SelectLocalHeapWrite SelectLocalKeep SelectLocalState.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -29,8 +30,6 @@ Theorem getter_run : SelectRuntime.honest w rt -> validated md -> force_pieces (
 Proof.
   intros Honest Valid Built Labels Environment Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & remote & Act & Test & Dest & Source).
-  assert (EmptyLocals : local_objects (fn x) = []).
-  { unfold fam_get in Ok. apply andb_true_iff in Ok as [_ Ok]. destruct (local_objects (fn x)); [reflexivity|discriminate]. }
   unfold SelectAllocForm.result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
   destruct Dest as [[[[Wide Member] Kept] Check] AddrOk]. apply temp_member in Member.
@@ -40,7 +39,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
   destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r' z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -80,7 +79,7 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
     pose proof Program as (_ & Plain & Reads & Env).
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
-    destruct Roots as (K & ro & arrays & Heap & _ & [Live _] & Wait & Scanned & Free). destruct (Origins x X) as (loc & Symbol & Size).
+    destruct Roots as (K & ro & arrays & Heap & Exclude & [Live _] & Wait & Scanned & Free). destruct (Origins x X) as (loc & Symbol & Size).
     rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     set (rel := rep os md (inv w md os a ge)).
@@ -102,7 +101,7 @@ Proof.
         exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy].
       - destruct Test as [Data|Function]; [now left|]. right. split; [exact Function|].
         eapply SelectFunctionGet.local_copy; [exact Function|exact At|exact (nth_error_In _ _ B)|exact Copy]. }
-    intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
+    intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack KeepWords. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -117,7 +116,7 @@ Proof.
     refine (getter_moves md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b)
       m fuel t d n dest (S (S (S (start os x)))) base _ Plan Ctx Out Wide Slot Member Kind Sep LD
       (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body Lead Last Lookup AX DX TailLines _ _ _); [apply Interior; lia|apply Interior; lia|].
-    intros out v next Local State M Private Update.
+    intros out v next Local State M Private Update Words.
     destruct (carry_path w md ge c _ _ _ Valid Plain Reads Env Ready Path Local) as (Reach' & _ & Earlier).
     assert (Prior : forall y e, In (y,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) y ->
       pm_lower pm y = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) ins (b_jump b)) y /\ exists p, read_temp pm st y P = Some (WPtr p)).
@@ -132,10 +131,23 @@ Proof.
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
     + destruct Resident as (Heap' & Active' & Parents'). exists more,ro',arr. split; [exact Heap'|].
-      split; [apply empty_locals; exact EmptyLocals|]. split; [|exact Parents'].
+      split.
+      { refine (SelectLocalHeapWrite.exclude_stack _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude _).
+        intros h obj Found _ KindOf New. exact (OldStack h obj New Found KindOf). }
+      split; [|exact Parents'].
       apply at_cut; [|exact Active']. destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
       exact (SelectForwardKeep.past_helper (fn x) D (b_label b) lead (Let d P Copy [Global n]) (trail ++ extra) rest (b_jump b) R ltac:(discriminate) Last).
-    + intros Nonempty. now elim Nonempty.
+    + intro Nonempty. assert (Outer : cs = []) by exact (proj1 (Locals Nonempty)). revert Nonempty.
+      subst cs. eapply SelectLocalState.carry; [exact Locals|reflexivity|reflexivity|reflexivity|discriminate|discriminate| |auto|].
+      * symmetry. unfold ins. cbn [SelectLocalState.remaining next cursor lc_frame lf_at].
+        rewrite (skip_declarations _ _ Lead). exact (skip_declarations _ _ Last).
+      * intros pl rc f Lower Context y k old Layout Installed. unfold f in Lower,Context,Layout. cbn [lc_frame lf_fn] in Lower,Context,Layout.
+        rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Context. injection Context as <-.
+        pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
+        change (entry = call_machine c) in Top. rewrite <- Top in Installed |- *.
+        eapply SelectLocalKeep.kept_local; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| |exact Installed].
+        intros e Safe Away _. rewrite (Words e (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away; rewrite <- Pm in Away; exact Away)).
+        apply KeepWords. destruct Safe. constructor; assumption.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

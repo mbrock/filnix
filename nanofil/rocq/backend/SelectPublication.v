@@ -58,7 +58,8 @@ Proof.
         -- destruct (published_entry _ _ _ Entry) as (_ & -> & _). change (16 <= x < 32) in R. lia.
         -- contradiction.
         -- contradiction.
-      * intros _ x X b r _ Found. destruct (only _ _ Found) as [-> ->]. split; [|intros [Bad _]; contradiction].
+      * split; [|intros b r _ Found; destruct (only _ _ Found) as [_ ->]; discriminate].
+        intros _ x X b r _ Found. destruct (only _ _ Found) as [-> ->]. split; [|intros [Bad _]; contradiction].
         change (131472 <= x < 131480) in X. right. change (80 <= x). lia.
 Qed.
 
@@ -78,7 +79,7 @@ Proof.
       cbn [state set_bytes bytes]. destruct (Z.eqb_spec x 16), (Z.eqb_spec x 24); try lia. reflexivity.
     + split; [reflexivity|].
       destruct (publish (fun _ => False) memory (fun _ => false) (fun _ => 0) eq_refl eq_refl)
-        as (K & ro & arrays & _ & HitState & _ & _ & _ & _ & Space).
+        as (K & ro & arrays & _ & HitState & _ & _ & _ & _ & Space & _).
       * intros n g flag Entry. destruct (published_entry _ _ _ Entry) as (_ & -> & _).
         split; [reflexivity|]. split; [reflexivity|]. intros Bad. elim Bad. reflexivity.
       * intros t _ _. constructor; intros; contradiction.

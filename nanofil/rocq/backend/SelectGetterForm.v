@@ -51,8 +51,8 @@ Qed.
 Definition get_kind (remote : bool) := if remote then GetExternal else GetLocal.
 Definition get_operand (remote : bool) n := (if remote then plt else sym) (getter_symbol (name_text n)).
 
-(** A getter can publish a new retained set. Its contract does not
-    exclude the IR bases of objects in the caller's [[frame]]. *)
+(** A getter can publish globals while the caller has local objects.
+    Publication leaves the caller's [[frame]] separate from the retained heap. *)
 Definition fam_get md x := match action x with
   | Instruction ord eb off (EPlain _ (PAbi [AOrigin; AGetter kind d])) =>
       let check := fun n => SelectAllocForm.result_ok x d && match nth_error (fn_blocks (fn x)) ord with
@@ -62,7 +62,7 @@ Definition fam_get md x := match action x with
       | GetLocal n => (getter_family md x || fam_function_get md x) && check n
       | GetExternal n => imported_ok md n && check n
       | GetWeak _ => false end
-  | _ => false end && match local_objects (fn x) with [] => true | _ => false end.
+  | _ => false end.
 
 Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d remote,
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) /\
@@ -70,7 +70,7 @@ Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d remot
   SelectAllocForm.result_ok x d = true /\
   forall b, nth_error (fn_blocks (fn x)) ord = Some b -> copy_at b eb off d n = true.
 Proof.
-  unfold fam_get,getter_family,fam_function_get. cbv zeta. intro T. apply andb_true_iff in T as [T _].
+  unfold fam_get,getter_family,fam_function_get. cbv zeta. intro T.
   repeat match type of T with (match ?v with _ => _ end) = _ => destruct v; try discriminate end.
   all: rewrite !andb_true_iff in T; destruct T as [H [Dest Source]]; do 6 eexists.
   - exists false. split; [reflexivity|]. split; [now apply orb_true_iff|]. split; [exact Dest|]. intros b At. now rewrite At in Source.

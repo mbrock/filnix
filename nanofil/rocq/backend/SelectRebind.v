@@ -184,9 +184,9 @@ Proof.
   - intros c n v t V B C Kind Cache. unfold cache_effect in Cache |- *.
     change (may_publish (rebind w empty_frame) n) with (may_publish w n). rewrite Kind in Cache |- *.
     intros K m ro a R T Data Private A S. apply apart_same in A. apply rules_same in S.
-    destruct (Cache K m ro a R T Data Private A S) as (K' & ro' & a' & Ext & Pairs & Freed & Rules & Heap & Apart & _).
+    destruct (Cache K m ro a R T Data Private A S) as (K' & ro' & a' & Ext & Pairs & Freed & Rules & Heap & Apart & _ & Old).
     exists K',ro',a'. refine (conj Ext (conj Pairs (conj Freed (conj _ (conj Heap (conj _ _)))))).
     + now apply rules_same.
     + now apply apart_same.
-    + intros _ x P. contradiction.
+    + split; [intros _ x P; contradiction|exact Old].
 Qed.

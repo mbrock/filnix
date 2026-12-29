@@ -75,7 +75,8 @@ Qed.
     set, but the pointer still carries its original permission. *)
 Definition growth m (K K' : Z -> Prop) (ro ro' : Z -> bool) :=
   (forall b, K b -> K' b /\ ro' b = ro b) /\
-  (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b).
+  (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) /\
+  (forall b obj, K' b -> object_region b (m_regions m) = Some obj -> r_kind obj = Stack -> K b).
 
 Theorem publication w md c l K ro arrays v t name rt :
   SelectRuntime.ready w md c -> honest w rt -> valid_call w name v -> borrows w c name v ->
@@ -89,8 +90,8 @@ Proof.
   destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Preserve & _ & Saved & _ & _ & Effect).
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   unfold cache_effect in Effect. rewrite Kind in Effect.
-  destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space).
-  exists K',ro',arrays'. split; [exact (conj More Dead)|]. constructor; try assumption.
+  destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
+  exists K',ro',arrays'. split; [exact (conj More (conj Dead StackOld))|]. constructor; try assumption.
   - eapply keep_metadata; eassumption.
   - eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Held|exact Space|].
     intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Dead|exact Same].
