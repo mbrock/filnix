@@ -93,9 +93,9 @@ Proof.
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
   pose proof Inv as [Ready Outside Origin Path Map Phase Roots].
-  destruct Phase as [fr st pc u Frame Load Seed _|l pc u Control [entry Active]|l pc u r z Resume _ _].
+  destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active]|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
-    unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function c)); [discriminate|].
+    unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.
   - subst pc. destruct l as [[f st locals doom pt] cs m fuel].
     destruct Control as (Doom & Objects & Neg & _).

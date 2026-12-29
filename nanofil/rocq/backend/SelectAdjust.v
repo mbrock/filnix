@@ -163,7 +163,7 @@ Proof.
   assert (Here : pc = start os item /\ instruction_at item ord eb off (EPlain idx (PInst (FPlain (adjust d t x y n)))) (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|]. now rewrite Empty in R. }
   clear Match. destruct Here as [Start At].
-  destruct Phase as [fr st pc u Frame Load Seed _|l pc u Control [entry State]|l pc u r z Resume _ _].
+  destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry State]|l pc u r z Resume _ _].
   - destruct At as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
     injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.

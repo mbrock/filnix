@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AuditWorld Amd64AuditInterface Amd64AuditCompiler Amd64Compiled Amd64File
   Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall.
 From Backend Require Import Amd64Survives Amd64Lowering Amd64AllocatedLayout Amd64Layout
-  Amd64Frame Amd64Step Amd64Flow Amd64StaticUsesLines SelectReturn SelectInv.
+  Amd64Frame Amd64Step Amd64Flow Amd64StaticUsesLines SelectReturn SelectInv SelectFragment SelectFile.
 From Backend Require SelectPoll SelectRuntime SelectTrace SelectStoreFrame SelectSuspended.
 From Nanofil Require Validate.
 Import ListNotations.
@@ -200,4 +200,67 @@ Proof.
   split; [intros p H; rewrite Mapped; now apply Back|]. split; [exact Mapped|]. split.
   - intros p Away. split; [apply Same; lia|now rewrite Mapped].
   - split; [intros; apply Same; lia|]. split; [exact New|]. rewrite New,Zminus_mod,Align. reflexivity.
+Qed.
+
+(** Both kinds of entry use the same prologue. The external caller
+    has already provided space for the frame. An internal caller
+    supplies only the space for the first push. *)
+Theorem entry_domain w md os {rt} (a : addresses rt (output_lines os)) c inner cs fuel f pl rc :
+  let s := call_machine inner in let sy := Abi.module_symbols md in
+  let spec := from_plan pl (rc_cx rc) in
+  SelectRuntime.ready w md c -> incoming_frame w md os a c inner cs fuel -> backed c s ->
+  call_function inner = f -> In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
+  function_interface sy f = Some spec -> 0 <= depth rc ->
+  fuel < 0 /\ (inner = c \/ borrowed c inner /\ exists pc, line_at a (caller_pc s) = Some pc) /\
+  (exists ls, chain md (call_machine c) cs s s ls /\ Forall2 (SelectSuspended.caller md rt s) cs ls) /\
+  callers_linked w (call_machine c) s s /\ returns_to w md os a c s f cs /\ stack s mod 16 = 8 /\
+  exists env, s = initial env /\ stack_inputs f env /\ arguments env (fn_params f) (call_arguments inner) (inputs f) /\
+    depth rc + 8 <= sp env /\ limit (initial env) - 8 <= sp env /\
+    sp env + 8 <= size_modulus S64 /\ thread env + 24 <= size_modulus S64 /\
+    backing (limit (initial env) - 16) env /\
+    (limit (initial env) < sp env - 8 - depth rc -> placed_call (bounds spec) env).
+Proof.
+  intros s sy spec Ready Incoming Back F Member Plan Spec Pos. subst s f.
+  pose proof (SelectRuntime.ready_file _ _ _ Ready) as File.
+  destruct Incoming as [(-> & -> & ->)|(Neg & Borrow & Local & [ls [Chain Callers]] & Links & Cont & Room & Align & NoStack & Regs & Args & Len)].
+  - destruct File as [(_ & actual & env & Iface & _ & _ & Machine & (Well & _ & Room & Mapping) & _ & Stack & Args) _].
+    fold sy in Iface. rewrite Spec in Iface. injection Iface as <-.
+    split; [lia|]. split; [now left|]. split; [exists []; split; constructor|].
+    split; [exact (outer_links _ _ _ Ready)|]. split; [reflexivity|]. split; [rewrite Machine; exact (call_aligned _ _ Well)|].
+    exists env. split; [exact Machine|]. split; [exact Stack|]. split; [exact Args|].
+    pose proof (call_extent _ _ Well) as Extent.
+    change (8 <= depth rc + 8 + 16 <= sp env) in Extent.
+    change (limit (initial env) < sp env - (depth rc + 8 + 16) + 16) in Room.
+    split; [lia|]. split; [lia|]. split; [exact (call_top _ _ Well)|].
+    split; [exact (call_thread_top _ _ Well)|]. auto.
+  - split; [exact Neg|]. split; [right; auto|]. split; [now exists ls|].
+    split; [exact Links|]. split; [exact Cont|]. split; [exact Align|].
+    exists (World (call_machine inner) (call_memory inner) (fun _ => false) (fun _ => CNone)).
+    split; [reflexivity|]. split; [intros i I; now elim (NoStack i)|]. split; [now apply Args|].
+    eapply scalar_placement; [exact File|exact Chain|reflexivity|exact Back|exact Member|exact Spec| |exact Pos|exact Room|exact Align].
+    unfold spec,from_plan. cbn [bounds]. now rewrite (Regs _ Plan).
+Qed.
+
+(** The prologue writes below the return address and can change
+    the thread's top link. Neither write touches an older frame. *)
+Lemma setup_chain w md rt c cs s ls v :
+  let outer := call_machine c in
+  SelectRuntime.ready w md c -> chain md outer cs s s ls ->
+  Forall2 (SelectSuspended.caller md rt s) cs ls -> callers_linked w outer s s ->
+  limit s - 8 <= stack s -> mapped v = mapped s -> untouched s v ->
+  chain md outer cs s v ls /\ Forall2 (SelectSuspended.caller md rt v) cs ls /\
+  callers_linked w outer s v /\ private_change outer s v.
+Proof.
+  intros outer Ready Chain Callers Links Room Map Safe.
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
+  assert (Apart : tls s + 24 <= limit s - 16 \/ stack outer + 8 <= tls s).
+  { destruct (SelectRuntime.ready_file _ _ _ Ready) as
+      [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Sep & _) & _)] _].
+    change (tls (initial world) + 24 <= limit (initial world) - 16 \/
+      stack (initial world) + 8 <= tls (initial world)) in Sep.
+    rewrite <- Init in Sep. unfold outer in *. lia. }
+  assert (Private : private_change outer s v) by (intros p Away; split; [apply Safe; lia|now rewrite Map]).
+  split; [eapply chain_above; [exact Chain|intros; apply Safe; lia]|].
+  split; [eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|intros; apply Safe; lia]|].
+  split; [eapply keep_links; [exact Ready|exact Links|exact Private|intros; apply Safe; lia]|exact Private].
 Qed.

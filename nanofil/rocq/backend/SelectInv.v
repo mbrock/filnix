@@ -271,17 +271,33 @@ Proof.
   eapply keep_frame_local; eassumption.
 Qed.
 
+(** An internal call enters with a fresh return address and a list
+    of suspended frames. The outer call supplies the memory map and
+    the thread record for the entire run. *)
+Definition incoming_frame c inner cs fuel :=
+  let s := call_machine inner in let f := call_function inner in
+  (inner = c /\ cs = [] /\ fuel = (-1)%Z) \/
+  ((fuel < 0)%Z /\ borrowed c inner /\ (exists pc, line_at a (caller_pc s) = Some pc) /\
+    (exists ls, chain md (call_machine c) cs s s ls /\ Forall2 (SelectSuspended.caller md rt s) cs ls) /\
+    callers_linked w (call_machine c) s s /\ returns_to c s f cs /\
+    (limit s - 8 <= stack s)%Z /\ (stack s mod 16 = 8)%Z /\
+    (forall i, ~ In (LocStack i) (inputs f)) /\
+    (forall pl, Abi.lower_function (Abi.module_symbols md) f = Some pl -> Amd64AuditInterface.incoming_registers pl = []) /\
+    (forall world, Amd64AuditWorld.initial world = s -> arguments world (fn_params f) (call_arguments inner) (inputs f)) /\
+    List.length (call_arguments inner) = List.length (fn_params f)).
+
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
-| arriving fr st pc u : call_frame (call_function c) (call_arguments c) = Some fr ->
-    loaded (lo_place lo (call_function c)) (fr_env fr) st ->
-    st = SelectHomes.initial_store rt (Abi.module_symbols md) c (fr_env fr) ->
+| arriving inner fr st cs fuel pc u : call_frame (call_function inner) (call_arguments inner) = Some fr ->
+    loaded (lo_place lo (call_function inner)) (fr_env fr) st ->
+    st = SelectHomes.initial_store rt (Abi.module_symbols md) inner (fr_env fr) ->
+    incoming_frame c inner cs fuel ->
     (exists x, In x (items md) /\ pc = start outputs x /\
       match action x with
-      | Entry => u = call_machine c
+      | Entry => u = call_machine inner /\ (has_private_entry (Amd64Survives.entry_plan (fn x) (lowered x)) = true -> inner = c /\ cs = [] /\ fuel = (-1)%Z)
       | PrivateEntry => exists rs, SelectInstall.shim_regs (fn x) SelectInstall.Original
-          (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt c rs u
+          (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt inner rs u
       | _ => False end) ->
-    phase c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc u
+    phase c (mkLConfig (placed fr st) cs (call_memory inner) fuel) pc u
 | running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> phase c l pc u
 | resuming l pc u rc d : resume_suffix pc ->
     (frame_ready l /\ result_window (lc_frame l) (lc_callers l) rc d pc /\
@@ -344,7 +360,7 @@ Proof.
     + exists (-1)%Z, (mkConfig fr [] (call_memory c) (-1)), (mkLConfig (placed fr st) [] (call_memory c) (-1)).
       split; [lia|]. split; [exists fr,st; auto|apply rt_refl].
     + intros p _. reflexivity.
-    + apply arriving; try assumption. exists x. split; [exact (proj1 Site)|]. split; [assumption|now rewrite Kind].
+    + apply arriving; try assumption; [now left|]. exists x. split; [exact (proj1 Site)|]. split; [assumption|rewrite Kind; auto].
     + apply SelectRetained.retained_entry; try assumption.
       rewrite Seed. unfold SelectHomes.initial_store,lo,layout_of. cbn [allocated_layout lo_place].
       unfold function_placement. destruct (Abi.lower_function _ _) as [pl|]; [|discriminate].
