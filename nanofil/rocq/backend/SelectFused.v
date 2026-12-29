@@ -80,93 +80,6 @@ Proof.
   apply step_next. cbn -[lookup view edge_step lo_place]. rewrite Read. destruct take; [destruct t|destruct f]; reflexivity.
 Qed.
 
-(** A comparison can read the left operand from its assigned register
-    or from RAX when the previous binding was fused into the jump. *)
-Definition compare_operand (left : option hreg) := match left with
-  | Some r => home_register r | None => RAX end.
-
-Definition compare_lines rc half n y (left : option hreg) := match left with
-  | Some _ => rcompare_flags rc (int_class half) (Tmp n) y
-  | None => rcompare_with_reg rc half (reg_name "a" half) y end.
-
-Definition compare_inputs rc half n y (left : option hreg) ge e u := match left with
-  | Some _ => forall q, In (Tmp q) [Tmp n;y] -> forall r, nm_find q (rc_reg rc) = Some r ->
-      value_x ge e (int_class half) (Tmp q) = Some (WInt (get_reg (width half) (home_register r) u))
-  | None => value_x ge e (int_class half) (Tmp n) = Some (WInt (get_reg (width half) RAX u)) /\
-      forall q, y = Tmp q -> forall r, nm_find q (rc_reg rc) = Some r ->
-        value_x ge e (int_class half) (Tmp q) = Some (WInt (get_reg (width half) (home_register r) u)) end.
-
-(** The comparison has one machine step and two located steps. We
-    advance the located branch before the conditional jump so that
-    both arms can start their moves from a block entry. *)
-Lemma compare_from md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel
-    half cc suffix n y u left op src next jt jf initial :
-  let lo := layout_of md in let pm := lo_place lo fn in
-  let i := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
-  let l := cursor fn st locals cs b (i::locs) (JBranch (Tmp d) t f) m fuel in
-  let lines := rselected_branch rc cc t f b next in
-  let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  amd64_reaches a c pc u -> local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
-  (match left with Some r => nm_find n (rc_reg rc) = Some r | None => True end) -> rhs rc half y = Some (op,src) ->
-  NoDup (map fst (pm_temps pm)) -> In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false ->
-  body pm rc s st u ->
-  compare_inputs rc half n y left ge (view pm st) u ->
-  placed_at code pc (compare_lines rc half n y left ++ lines) -> cut (S pc) = false ->
-  label_pc code (edge_name rc t) = Some jt -> label_pc code (edge_name rc f) = Some jf ->
-  (forall (take : bool) last v, let target := if take then t else f in
-    local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
-    bytes v = bytes u -> mapped v = mapped u ->
-    arm a hs ge lo cut inv c (dst target last) (S pc) (S pc + List.length lines)%nat v
-      (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
-      (if take then jt else jf) (to_next target next)) ->
-  segment FileCall.owned FileCall.result a hs ge lo cut inv c false initial pc u.
-Proof.
-  intros lo pm i l lines dst Machine Prefix Unique Skip Code Left Right Names Member Ghost Body Input Here Open T F End.
-  assert (X : value_x ge (view pm st) (int_class half) (Tmp n) = Some (WInt (get_reg (width half) (compare_operand left) u))).
-  { destruct left as [r|]; [exact (Input n (or_introl eq_refl) r Left)|exact (proj1 Input)]. }
-  destruct (direct_rhs rc half y op src ge (view pm st) u Right) as (Direct & Y & Decode).
-  { intros q Eq. destruct left; [exact (Input q (or_intror (or_introl Eq)))|exact (proj2 Input q Eq)]. }
-  set (name := match left with Some r => hreg_at r half | None => reg_name "a" half end).
-  set (cmp := ins "cmp" (class_suffix half) [op;reg name]).
-  assert (Emit : compare_lines rc half n y left = [cmp]).
-  { unfold cmp,name,compare_lines,int_class. destruct left; [destruct half; cbn [rcompare_flags]; rewrite Left|];
-      unfold rcompare_with_reg; now rewrite Direct. }
-  rewrite Emit in Here. destruct (placed_cons _ _ _ _ Here) as [At Tail].
-  set (z := width half).
-  set (compare := fun h v => set_flags h (binary_flags BCmp z (get_reg z (compare_operand left) v) (source_value z src v)) v).
-  assert (Line : register_line a cmp compare).
-  { apply ordinary_register with (i:=IBinary BCmp z src (compare_operand left)); try reflexivity.
-    - destruct op,half; reflexivity.
-    - unfold cmp,name,z. destruct left; [apply Decode|]. specialize (Decode HR10).
-      clear -Right Decode. unfold rhs in Right. destruct y as [r|n'|]; try discriminate.
-      + destruct (nm_find _ _) as [q|]; [|discriminate]. injection Right as <- <-. destruct half,q; reflexivity.
-      + destruct (integer_immediate _ _) as [iv|]; [|discriminate]. injection Right as <- <-.
-        destruct half; lazy -[immediate_fits] in Decode |- *; destruct (immediate_fits _ iv); discriminate || reflexivity. }
-  eapply line_rule; [exact At|apply Line|]. intro h. unfold cmp,ins in Line. rewrite (proj1 (proj2 Line h pc u)),Open.
-  set (take := condition_holds (test_for cc) (flags (compare h u))).
-  assert (Eval : inst_step ge (frame_of lo (lc_frame l)) m i =
-    Some (IContinue (put d (WInt (if take then 1 else 0)) (view pm st)) locals m)).
-  { assert (Bit : cond_bit cc (int_class half) (get_reg z (compare_operand left) u) (source_value z src u) =
-      Some (if take then 1 else 0)).
-    { apply (compare_bit half cc suffix _ _ h u Code); [apply wrap_range|destruct src; apply wrap_range]. }
-    unfold l,i,pm,z in *. destruct half; cbn -[value_x view cond_bit lo_place source_value get_reg take] in X,Y,Bit |- *;
-      rewrite X,Y; cbn -[cond_bit source_value get_reg take]; rewrite Bit; reflexivity. }
-  unfold l in Eval. rewrite <- (app_nil_r locs) in Eval.
-  destruct (hidden_let md ge fn st locals cs b locs [] _ m fuel d W _ _ _ rc s u Skip (or_introl eq_refl)
-    Names Member Ghost Body Eval) as (last & Path & Read & New & Keep).
-  rewrite app_nil_r in Path.
-  assert (Reach : local_path ge lo [] initial (dst (if take then t else f) last)).
-  { eapply rt_trans; [exact Prefix|]. eapply rt_trans; [exact Path|]. now apply branch_bit. }
-  exists (dst (if take then t else f) last). split; [exact (local_run _ _ _ _ _ Reach)|].
-  specialize (End take last (compare h u) Reach (flags_body _ _ _ _ _ _ _ New) Keep eq_refl eq_refl).
-  eapply route; [eapply reaches_step; [exact Machine|exact At|exact (proj1 (proj2 Line h pc u))]|exact Unique|exact Code|exact Tail|exact T|exact F| |];
-    fold take; intro Taken; rewrite Taken in End |- *; exact End.
-Qed.
-
-Definition compare_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel
-    half cc suffix n y u left :=
-  compare_from md c a hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel half cc suffix n y u (Some left).
-
 (** ## Finding the comparison in the source
 
     The assembly tells us which numbers the processor compares.
@@ -279,13 +192,4 @@ Proof.
   cbn [List.length] in Edge. rewrite Nat.add_succ_r in Edge. destruct Edge as [At Target].
   unfold finish,start,emitted. rewrite Act. split; [exact At|]. unfold edge_name in Label.
   rewrite Label in Target. now injection Target.
-Qed.
-
-Lemma compare_length rc half n y left op src :
-  nm_find n (rc_reg rc) = Some left -> rhs rc half y = Some (op,src) ->
-  List.length (rcompare_flags rc (int_class half) (Tmp n) y) = 1%nat.
-Proof.
-  intros Left Right. destruct half; cbn [int_class rcompare_flags]; rewrite Left; unfold rcompare_with_reg;
-    destruct y; cbn [rhs direct_src_operand] in Right |- *; try discriminate;
-    match type of Right with context [option_map _ ?v] => destruct v end; discriminate || reflexivity.
 Qed.

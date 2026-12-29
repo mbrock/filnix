@@ -16,7 +16,7 @@ From Backend Require Import SelectIdentity.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight SelectAdjust LocatedCuts SelectLocal.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
-From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
+From Backend Require SelectRoutes SelectFused SelectPair SelectFlags EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained.
 From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
@@ -237,16 +237,16 @@ Definition fam_branch x := match action x with
   | _ => false end.
 
 Definition fused_ok x n eb cc half q y t f :=
-  match EmitOps.cond_code cc, nm_find q (rc_reg (context x)), SelectCompare.rhs (context x) half y with
-  | Some _,Some _,Some _ => let k := SelectCompare.int_class half in
-      SelectFused.hidden_result (placement_of x) (fn_blocks (fn x)) n && integer_source x k (Tmp q) &&
+  match EmitOps.cond_code cc with
+  | Some _ => let k := SelectCompare.int_class half in
+      SelectFused.hidden_result (placement_of x) (fn_blocks (fn x)) n && integer_source x k q &&
       integer_source x k y && checked_edge x eb t "t" && checked_edge x eb f "f" && SelectFused.runtime_only x
-  | _,_,_ => false end.
+  | _ => false end.
 
 Definition fam_fused x := match action x with
   | Terminator n eb => match eb_jump eb with
-    | EJumpCmp cc W (Tmp q) y t f => fused_ok x n eb cc true q y t f
-    | EJumpCmp cc L (Tmp q) y t f => fused_ok x n eb cc false q y t f
+    | EJumpCmp cc W q y t f => fused_ok x n eb cc true q y t f
+    | EJumpCmp cc L q y t f => fused_ok x n eb cc false q y t f
     | _ => false end
   | _ => false end.
 
@@ -1509,12 +1509,12 @@ Proof.
 Qed.
 
 Lemma fused_form x : fam_fused x = true -> exists n eb cc half q y t f,
-  action x = Terminator n eb /\ eb_jump eb = EJumpCmp cc (SelectCompare.int_class half) (Tmp q) y t f /\
+  action x = Terminator n eb /\ eb_jump eb = EJumpCmp cc (SelectCompare.int_class half) q y t f /\
   fused_ok x n eb cc half q y t f = true.
 Proof.
   unfold fam_fused. destruct (action x) as [| | |n eb|]; try discriminate.
   destruct (eb_jump eb) as [|cc k src y t f|] eqn:Jump; try discriminate.
-  destruct k,src; try discriminate; intro Ok; [exists n,eb,cc,true|exists n,eb,cc,false].
+  destruct k; try discriminate; intro Ok; [exists n,eb,cc,true|exists n,eb,cc,false].
   all: do 4 eexists; split; [reflexivity|]; split; [exact Jump|exact Ok].
 Qed.
 
@@ -1526,8 +1526,6 @@ Proof.
   intros x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & Fn & Listed & _).
   destruct (fused_form _ Ok) as (n & eb & cc & half & q & y & t & f & Act & Jump & Check).
   unfold fused_ok in Check. destruct (EmitOps.cond_code cc) as [suffix|] eqn:Cond; [|discriminate].
-  destruct (nm_find q _) as [left|] eqn:Left; [|discriminate].
-  destruct (SelectCompare.rhs _ _ _) as [[op src]|] eqn:Right; [|discriminate].
   rewrite !andb_true_iff in Check. destruct Check as [[[[[Hidden A] B] Yes] No] Calls].
   destruct (SelectFused.fused_site _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act Jump Site Hidden)
     as (b & gs & d & xs & -> & E & Aligned & Here & Point & Prepared & Ghost & Member).
@@ -1542,29 +1540,26 @@ Proof.
     assert (Pm : lo_place lo (fn x) = placement_of x).
     { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Context. }
     set (k := SelectCompare.int_class half) in *.
-    set (i := Let d W (Cmp cc k) [Tmp q;y]).
+    set (i := Let d W (Cmp cc k) [q;y]).
     destruct (SelectFused.skip_prefix ge lo (fn x) st locals (lc_callers cur) (eb_label eb) xs (JBranch (Tmp d) t f)
       m fuel d W _ _ (or_introl eq_refl) Prepared) as (locs & Empty & Skip).
     set (atcmp := at_inst (fn x) st locals cs (eb_label eb) (i::locs) (JBranch (Tmp d) t f) m fuel).
     assert (Reads : located_operands lo atcmp).
     { apply (Typed c _ Ready). destruct Reach as (z & init & first & N & Start & Path).
       exists z,init,first. split; [exact N|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact (local_run _ _ _ _ _ Skip)]. }
-    assert (Input : forall r, In (Tmp r) [Tmp q;y] -> forall reg, nm_find r (rc_reg (context x)) = Some reg ->
-      value_x ge (view (lo_place lo (fn x)) st) k (Tmp r) = Some (WInt (get_reg (width half) (home_register reg) u))).
-    { intros r Use reg Find. assert (Arg : integer_source x k (Tmp r) = true).
-      { destruct Use as [Eq|[Eq|[]]]; [now rewrite <- Eq|now rewrite <- Eq]. }
-      destruct (integer_at x s0 st locals cs (eb_label eb) (i::locs) (JBranch (Tmp d) t f) m fuel u half (Tmp r) X Arg
+    assert (Input : forall arg, In arg [q;y] -> integer_source x k arg = true ->
+      exists z, input_word half (context x) s0 u (view (lo_place lo (fn x)) st) arg z).
+    { intros arg Use Arg. exact (integer_at x s0 st locals cs (eb_label eb) (i::locs) (JBranch (Tmp d) t f) m fuel u half arg X Arg
         (fun v kind off InT Home => free_slot _ _ _ _ _ _ _ _ X CurrentFrame eq_refl InT (or_introl (eq_sym Home)))
-        ltac:(intros v Eq; injection Eq as <-; apply Amd64EmitFusion.value_names; exact Use) State Reads) as (word & Read & Place).
-      rewrite Find in Place. subst word. unfold k,SelectCompare.int_class. rewrite (Read ge).
-      unfold get_reg. rewrite wrap_narrower by (destruct half; cbn; lia). reflexivity. }
-    set (prefix := rcompare_flags (context x) k (Tmp q) y).
-    assert (Len : List.length prefix = 1%nat) by (eapply SelectFused.compare_length; eassumption).
+        ltac:(intros v Eq; apply Amd64EmitFusion.value_names; now rewrite <- Eq) State Reads). }
+    destruct (Input q (or_introl eq_refl) A) as [vx Left].
+    destruct (Input y (or_intror (or_introl eq_refl)) B) as [vy Right].
+    set (prefix := rcompare_flags (context x) k q y).
+    pose proof (SelectPair.compare_nonempty (context x) half q y) as Nonempty.
     assert (Code : emitted x = prefix ++ rselected_branch (context x) cc t f (eb_label eb) (following (lowered x) n))
       by (unfold emitted; now rewrite Act,Jump).
     pose proof (SelectFused.branch_window os md x n eb b gs prefix cc suffix t f Built Unique X Listed Act E Aligned Calls Code
-      ltac:(intro Nil; rewrite Nil in Len; discriminate) Cond) as Window.
-    rewrite Len,Nat.add_1_r in Window. destruct Window as (Open & Inside & Fall).
+      Nonempty Cond) as Window. destruct Window as (Open & Inside & Fall).
     destruct (checked_arm Honest x eb t "t" _ _ _ _ _ _ _ _ X Listed Yes Inv CurrentFrame Inside (Fall t)) as (jt & T & TrueArm).
     destruct (checked_arm Honest x eb f "f" _ _ _ _ _ _ _ _ X Listed No Inv CurrentFrame Inside (Fall f)) as (jf & F & FalseArm).
     destruct State as (pl & rc & P & C & Body).
@@ -1573,8 +1568,15 @@ Proof.
     rewrite Code in Here. rewrite <- Pm in Member,Ghost.
     assert (Names : NoDup (map fst (pm_temps (lo_place lo (fn x))))) by
       (rewrite Pm; exact (valid_function_temps _ _ Valid (nth_error_In _ _ At))).
-    eapply (SelectFused.compare_route md c a hs ge _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ half cc suffix q y u left op src _ jt jf _
-      Machine Skip Unique Empty Cond Left Right Names Member Ghost Body Input Here (Open (S (start os x)) ltac:(lia)) T F).
+    pose proof (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) as Bounds.
+    pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
+    destruct (SelectPair.branch_input _ c _ (lc_mem cur) _ _ _ _ _ Bounds BP Left) as (lhs & P1 & Safe1 & V1).
+    destruct (SelectPair.branch_input _ c _ (lc_mem cur) _ _ _ _ _ Bounds BP Right) as (r & P2 & Safe2 & V2).
+    pose proof (SelectFlags.flags_trace a c lo cur (context x) half cc suffix q y lhs r u Cond P1 P2 Safe1 Safe2) as Trace.
+    rewrite V1,V2 in Trace.
+    eapply (SelectPair.compare_run md c a hs ge _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ half cc suffix q y u _ _ _ jt jf cur prefix
+      Machine Skip Unique Empty Cond (input_value _ _ _ ge _ _ _ half Left) (input_value _ _ _ ge _ _ _ half Right)
+      Nonempty Trace Names Member Ghost Body Here Open T F).
     + intros take last v target Steps New Keep Bytes Map. destruct take; [apply (TrueArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))|
         apply (FalseArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))].
       all: try (exists (lowered x),(context x); exact (conj Plan (conj Context New))).
@@ -1590,7 +1592,6 @@ Proof.
   intros x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & Fn & Listed & _).
   destruct (SelectPair.pair_form _ _ Ok) as (n & eb & q & k & o & args & cc & half & y & t & f & Act & Jump & Check).
   unfold SelectPair.accepts_pair in Check. destruct (EmitOps.cond_code cc) as [suffix|] eqn:Cond; [|discriminate].
-  destruct (SelectCompare.rhs _ _ _) as [[op src]|] eqn:Right; [|discriminate].
   rewrite !andb_true_iff in Check. destruct Check as [[[[Hidden Pair] Yes] No] Calls].
   destruct (SelectFused.hidden_site os md x l pc n eb t f (placement_of x)
     (fun d => [Let q k o args; Let d W (Cmp cc (SelectCompare.int_class half)) [Tmp q;y]]) Act
@@ -1604,8 +1605,8 @@ Proof.
     destruct (item_facts _ _ X) as (At & _ & Plan & Context & _).
     assert (Pm : lo_place lo (fn x) = placement_of x).
     { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Context. }
-    destruct (SelectPair.pair_window os md x n eb b gs q k o args cc half y t f suffix op src
-      Built Unique X Listed Act E Aligned Calls Jump Cond Right) as (Code & Open & Inside & Fall).
+    destruct (SelectPair.pair_window os md x n eb b gs q k o args cc half y t f suffix
+      Built Unique X Listed Act E Aligned Calls Jump Cond) as (Code & Open & Inside & Fall).
     destruct (checked_arm Honest x eb t "t" _ _ _ _ _ _ _ _ X Listed Yes Inv CurrentFrame Inside (Fall t)) as (jt & T & TrueArm).
     destruct (checked_arm Honest x eb f "f" _ _ _ _ _ _ _ _ X Listed No Inv CurrentFrame Inside (Fall f)) as (jf & F & FalseArm).
     destruct (here _ _ _ _ _ _ _ _ CurrentFrame) as (pl & rc & P & C & Body).
@@ -1619,7 +1620,7 @@ Proof.
     { intros next Steps. apply (Typed c _ Ready). destruct Reach as (z & init & first & N & Start & Path).
       exists z,init,first. split; [exact N|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact Steps]. }
     eapply (SelectPair.checked_route md c a hs ge _ _ _ (context x) s0 (fn x) st locals cs (eb_label eb) xs d t f m fuel
-      half cc suffix q y u op src _ jt jf k o args Machine Pair Unique Prepared Cond Right Names Member Ghost Body Reads Here Open T F).
+      half cc suffix q y u _ jt jf k o args Machine Pair Unique Prepared Cond Names Member Ghost Body Reads Here Open T F).
     + intros take last v target Steps New Keep Bytes Map. destruct take; [apply (TrueArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))|
         apply (FalseArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))].
       all: try (exists (lowered x),(context x); exact (conj Plan (conj Context New))).
@@ -2207,6 +2208,15 @@ Proof.
   - exact (proj2 hold_covered).
   - exists hold_output. vm_compute. now repeat split.
 Qed.
+
+(** Neither constant fits in a signed 32-bit immediate. The processor
+    must load both operands before the branch can test the flags. *)
+Example wide_branch : let file := [IFunc ir_fn{ "export" "wide"() -> RVoid {
+  @"start": %"bit" : W = (Cmp Eq L) #4294967296, #4294967297 => br %"bit" ? "yes" : "no";
+  @"yes": => ret void;
+  @"no": => ret void
+} }] in validated file /\ existsb fam_fused (items file) = true /\ all_in_family family file = true.
+Proof. vm_compute. now repeat split. Qed.
 
 (** Both arms can call the collector. The false arm starts at a local
     label after the true arm's jump, and each arm has its own label
