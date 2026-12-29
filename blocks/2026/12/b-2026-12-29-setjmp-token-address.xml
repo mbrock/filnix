@@ -1,0 +1,40 @@
+<block id="b-2026-12-29-setjmp-token-address" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T19:31:45Z">
+  <title>The model stores a setjmp token at the address of the buffer</title>
+  <about path="nanofil/rocq/theories/core/Ops.v"/>
+  <about path="nanofil/src/interp.pl"/>
+  <about path="nanofil/docs/setjmp.md"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The IR interpreter and compiled code disagree about what a call
+  to <c>setjmp</c> leaves in the caller's buffer. A program can see the
+  difference by comparing two addresses. The difference does not
+  affect memory safety, and the safety theorem does not cover
+  functions that call <c>setjmp</c> today.</p>
+  <p>In Fil-C the runtime creates a special object that names the
+  place to resume, and <c>setjmp</c> stores a pointer to that object in
+  the first word of the buffer. The object has its own address. In the
+  model, <c>setjmp</c> stores a pointer whose address equals the address
+  of the buffer and whose capability is empty.</p>
+  <pre>func(same_address, export, w, [], [
+    block(start, [], [
+        let(tmp(cell), p, alloc(8), [const(8)]),
+        let(tmp(r), w, setjmp('_setjmp'), [tmp(cell), const(0)]),
+        let(tmp(token), p, load(p), [tmp(cell)]),
+        let(tmp(a), l, ptoi, [tmp(cell)]),
+        let(tmp(b), l, ptoi, [tmp(token)]),
+        let(tmp(equal), w, cmp(eq, l), [tmp(a), tmp(b)])
+    ], ret(tmp(equal)))
+]).</pre>
+  <claim status="tested" check="nanofil/tests/difftest.sh address.ir">
+    <p>With the function above saved as <c>address.ir</c> and a line
+    <c>run(same_address, []).</c> after it, the Prolog interpreter and
+    the interpreter extracted from Rocq both return 1. The code that
+    nanofil compiles returns 0, with and without <c>-O</c>.</p>
+  </claim>
+  <p>We will repair the model so that the stored pointer has an
+  address of its own, as it does in compiled code. A program that
+  compares or copies the pointer will then behave the same way in the
+  interpreter. A proof thread found the difference while it read the
+  runtime for a design of <c>longjmp</c>, and the repair is part of
+  that design.</p>
+</block>
