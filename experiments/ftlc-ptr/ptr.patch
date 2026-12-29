@@ -266,10 +266,10 @@ index b51d2c2..0904ac1 100644
          g->tls = ds.is_tls;
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 diff --git a/src/front/parser.cpp b/src/front/parser.cpp
-index 54d8572..11b517a 100644
+index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,58 @@ Program Parser::run() {
+@@ -95,6 +95,64 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -281,7 +281,7 @@ index 54d8572..11b517a 100644
 +        for (const char* f : {"__pz_thread_get", "__pz_gc_marking_ptr", "__pz_init", "__pz_flush_atexit",
 +                              "__pz_start", "__pz_alloc", "__pz_free",
 +                              "__pz_collect", "__pz_realloc", "__pz_begin", "__pz_finish", "__pz_file",
-+                              "__pz_string", "__pz_enter", "__pz_leave", "__pz_borrow",
++                              "__pz_number", "__pz_close_format", "__pz_enter", "__pz_leave", "__pz_borrow",
 +                              "__pz_setjmp_prep", "__pz_longjmp_prep",
 +                              "__pz_transfer_stack", "__pz_ensure_bulk", "__pz_gc_store_barrier",
 +                              "__pz_gc_poll", "__pz_checked_text", "__pz_unbox", "__pz_gc_atomic_load",
@@ -293,9 +293,26 @@ index 54d8572..11b517a 100644
 +            prog_.roots.push_back(rt("__pz_fugc_tls"));
 +            prog_.roots.push_back(rt("__pz_fugc_gate"));
 +            prog_.roots.push_back(rt("__pz_fugc_poll"));
-+            prog_.roots.push_back(rt("__pz_fugc_exclusive"));
-+            prog_.roots.push_back(rt("__pz_thread_io"));
++            for (const char* f : {"__pz_fugc_syscall", "__pz_fugc_malloc", "__pz_fugc_calloc", "__pz_fugc_realloc", "__pz_fugc_free"})
++                prog_.roots.push_back(rt(f));
 +        }
++        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
++                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp",
++                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
++                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
++                                 "qsort", "qsort_r", "bsearch", "signal", "raise", "kill", "sleep", "pause",
++                                 "pthread_create", "pthread_join", "pthread_self", "pthread_equal", "pthread_mutex_init",
++                                 "pthread_mutex_lock", "pthread_mutex_unlock", "pthread_mutex_trylock", "pthread_mutex_destroy",
++                                 "pthread_mutexattr_init", "pthread_mutexattr_settype", "pthread_mutexattr_destroy",
++                                 "pthread_cond_init", "pthread_cond_destroy", "pthread_cond_wait", "pthread_cond_timedwait",
++                                 "pthread_cond_signal", "pthread_cond_broadcast", "pthread_condattr_init",
++                                 "pthread_condattr_setclock", "pthread_condattr_destroy",
++                                 "fprintf", "vfprintf", "printf", "vprintf", "__ftl_printf", "sprintf", "vsprintf",
++                                 "snprintf", "vsnprintf", "getdelim", "getline",
++                                 "scanf", "__ftl_scanf", "vscanf", "fscanf", "vfscanf", "sscanf", "vsscanf"})
++            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
++                prog_.roots.push_back(rt(pizlo_libc(name)));
++        drain_lazy();
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
 +                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
 +                                 "mkdtemp", "tmpfile", "open", "fcntl", "__ftl_assert_fail",
@@ -308,22 +325,11 @@ index 54d8572..11b517a 100644
 +                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
 +                                 "uname", "utimes",
 +                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf",
-+                                 "frexp", "freopen", "tmpnam", "system"})
++                                 "frexp", "freopen", "tmpnam", "system", "rand", "srand", "fclose", "fflush",
++                                 "feof", "ferror", "fgetc", "getc", "fputc", "putc", "ungetc", "fileno", "clearerr",
++                                 "rewind", "ftell", "fseek"})
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
 +                prog_.roots.push_back(rt("__pz_os_" + String(name)));
-+        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
-+                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp",
-+                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
-+                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
-+                                 "qsort", "qsort_r", "bsearch", "signal", "raise", "kill", "sleep", "pause",
-+                                 "pthread_create", "pthread_join", "pthread_self", "pthread_equal", "pthread_mutex_init",
-+                                 "pthread_mutex_lock", "pthread_mutex_unlock", "pthread_mutex_trylock", "pthread_mutex_destroy",
-+                                 "pthread_mutexattr_init", "pthread_mutexattr_settype", "pthread_mutexattr_destroy",
-+                                 "fprintf", "vfprintf", "printf", "vprintf", "__ftl_printf", "sprintf", "vsprintf",
-+                                 "snprintf", "vsnprintf", "getdelim", "getline",
-+                                 "scanf", "__ftl_scanf", "vscanf", "fscanf", "vfscanf", "sscanf", "vsscanf"})
-+            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
-+                prog_.roots.push_back(rt(pizlo_libc(name)));
 +    }
      if (!target_start_hook.empty() && runtime_func(target_start_hook))
          prog_.roots.push_back(rt(target_start_hook));
@@ -354,10 +360,20 @@ index 68ee827..27a9040 100644
      UnorderedSet<StructDef*> fn_wrapper_types_;
      UnorderedSet<StructDef*> move_only_wrappers_;
 diff --git a/src/front/sema_arith_ext.cpp b/src/front/sema_arith_ext.cpp
-index e340b79..dfa1372 100644
+index e340b79..70de3af 100644
 --- a/src/front/sema_arith_ext.cpp
 +++ b/src/front/sema_arith_ext.cpp
-@@ -1153,6 +1153,9 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
+@@ -51,6 +51,9 @@ void Parser::finish_gates() {
+             } else ++i;
+         auto it = runtime_.find("__ftl_thread_create");
+         bool threads = it != runtime_.end() && it->second->body;
++        // Checked workers start in the FUGC shim, but libc still needs its locks.
++        if (auto w = runtime_.find("__pz_checked_worker"); parse_setup.pizlo_stack && w != runtime_.end() && w->second->body)
++            threads = true;
+         if (threads && !thr_gated_.empty()) {
+             for (Func* f : thr_gated_) lazy_queue_.push_back(f), f->gated = false;
+             thr_gated_.clear();
+@@ -1153,6 +1156,9 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
                      deleted_call(d, e->loc);
                  }
          Expr* a = func_address(f, e->loc);
@@ -1297,6 +1313,93 @@ index 5bc5b1e..ea53baf 100644
  String object_file(const String& payload) {
      const char shstr[] = "\0.ftlc.tu\0.shstrtab";
      u64 data = 64, strtab = data + payload.size(), shoff = (strtab + sizeof shstr + 7) & ~u64{7};
+diff --git a/src/rt/runtime/input.c b/src/rt/runtime/input.c
+index d1a0ec3..dd1be88 100644
+--- a/src/rt/runtime/input.c
++++ b/src/rt/runtime/input.c
+@@ -285,7 +285,7 @@ void __ftl_scan_lit(int ch) {
+ }
+ 
+ struct __ftl_fsave { char* src; struct __ftl_stream* file; long pos, len, hits; int eof; struct __ftl_flock* lock; };
+-struct __ftl_flock { int owner, depth, waiters; };
++struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; };
+ extern struct __ftl_flock __ftl_flocks[257];
+ extern __thread int __ftl_tid;
+ __attribute__((always_inline)) static struct __ftl_flock* __ftl_flock_take(FILE* fp) {
+diff --git a/src/rt/runtime/posix.c b/src/rt/runtime/posix.c
+index 599a93f..d7b1daa 100644
+--- a/src/rt/runtime/posix.c
++++ b/src/rt/runtime/posix.c
+@@ -3,6 +3,8 @@
+ 
+ static void __ftl_stream_open(long fd, long at, int readable, int append) {
+   struct __ftl_stream* r = &__ftl_files[fd];
++  // The program may have closed the descriptor while a thread still uses its stream.
++  if (__builtin_ftl_threads_used() && __ftl_threaded) flockfile((FILE*)(fd + 1));
+   __ftl_fbuf_free(r);
+   r->pos = r->boff = at;
+   r->eof = r->err = r->wmode = r->orient = 0;
+@@ -14,6 +16,7 @@ static void __ftl_stream_open(long fd, long at, int readable, int append) {
+   r->kown = !readable;
+   r->noseek = __builtin_syscall(__FTL_NR_lseek, fd, 0, 1) < 0;
+   if (append && !readable) r->pos = __builtin_syscall(__FTL_NR_lseek, fd, 0, 2);
++  if (__builtin_ftl_threads_used() && __ftl_threaded) funlockfile((FILE*)(fd + 1));
+ }
+ static FILE* __ftl_no_stream(long fd) {
+   __builtin_syscall(__FTL_NR_close, fd);
+@@ -1543,6 +1546,7 @@ int system(const char* command) {
+     sigaction(2, &__ftl_sys_int, 0);
+     sigaction(3, &__ftl_sys_quit, 0);
+     __builtin_syscall(__FTL_NR_rt_sigprocmask, 2, (long)&old_mask, 0, 8);
++    __ftl_olen = 0;  // the parent still holds what another thread wrote before the fork
+     char* argv[] = {(char*)"sh", (char*)"-c", (char*)command, 0};
+     execve("/bin/sh", argv, environ);
+     _exit(127);
+diff --git a/src/rt/runtime/printf.c b/src/rt/runtime/printf.c
+index fa825d3..fa36a31 100644
+--- a/src/rt/runtime/printf.c
++++ b/src/rt/runtime/printf.c
+@@ -326,7 +326,7 @@ int sprintf(char* buf, const char* f, ...) {
+ }
+ #define __FTL_WBUF_SIZE 16384
+ struct __ftl_stream {
+-  int wmu;
++  _Alignas(64) int wmu;
+   int orient;
+   char *data, *base;
+   long len, pos, boff, cap, bufsz;
+@@ -357,10 +357,17 @@ int __ftl_wflush(long fd, struct __ftl_stream* rf) {
+   if (locked) __ftl_mutex_unlock(&rf->wmu);
+   return off == n ? 0 : -1;
+ }
++void flockfile(FILE* f);
++void funlockfile(FILE* f);
+ int __ftl_fflush_all(void) {
+   int r = 0;
+-  for (long fd = 3; fd < 256; fd++)
++  for (long fd = 3; fd < 256; fd++) {
++    if (!__ftl_files[fd].used || !__ftl_files[fd].wn) continue;
++    // fclose frees the buffer while it holds this lock.
++    if (__builtin_ftl_threads_used() && __ftl_threaded) flockfile((FILE*)(fd + 1));
+     if (__ftl_files[fd].used && __ftl_files[fd].wn) r |= __ftl_wflush(fd, &__ftl_files[fd]);
++    if (__builtin_ftl_threads_used() && __ftl_threaded) funlockfile((FILE*)(fd + 1));
++  }
+   return r;
+ }
+ __attribute__((noinline)) int __ftl_fbuf_write_locked(long fd, struct __ftl_stream* rf, const char* p, long n) {
+diff --git a/src/rt/runtime/threads.c b/src/rt/runtime/threads.c
+index 293f194..adaefbb 100644
+--- a/src/rt/runtime/threads.c
++++ b/src/rt/runtime/threads.c
+@@ -401,7 +401,7 @@ void __ftl_fork_after(int child) {
+     __ftl_out_mu = 0;
+     __ftl_tid = 0;
+     __ftl_par_workers = -1, __ftl_par_users = 0, __ftl_par_lock = 0, __ftl_par_cur = 0;
+-    extern struct __ftl_flock { int owner, depth, waiters; } __ftl_flocks[257];
++    extern struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; } __ftl_flocks[257];
+     memset(__ftl_flocks, 0, sizeof __ftl_flocks);
+     if (__ftl_threaded)
+       for (int i = 0; i < 256; i++) __ftl_files[i].wmu = 0;
 diff --git a/src/unity.cpp b/src/unity.cpp
 index d5d56aa..c574423 100644
 --- a/src/unity.cpp

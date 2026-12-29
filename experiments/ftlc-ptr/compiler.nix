@@ -762,6 +762,25 @@ ftlc.overrideAttrs (
         args+=(x)
       done
 
+      # Libc calls wait without stopping FUGC or another worker. Mode 1 must
+      # finish. In mode 3, a check may instead find the path without a terminator.
+      for opt in -O0 -O3; do
+        "$out/bin/ftlc" --pizlo-object "$opt" ${./waits.c} -o waits.o
+        "$out/bin/ftlc-ptr-link" fugc waits.o waits
+        for env in FUGC_VERIFY=1 FTLC_SERIAL=1; do
+          args=()
+          for wait in finish:0 freed-buffer:132 racing-path:0 bad-handle:132 closed-stream:0; do
+            status=0
+            env "$env" FUGC_SCRIBBLE=1 PZ_WAITS=yes timeout 60 ./waits "''${args[@]}" </dev/null || status=$?
+            case "$wait:$status" in
+              *:0:0|*:132:132|racing-path:0:132) ;;
+              *) echo "$wait $opt $env: unexpected status $status" >&2; exit 1 ;;
+            esac
+            args+=(x)
+          done
+        done
+      done
+
       "$out/bin/ftlc" --pizlo-object -O3 ${./reread.c} -o reread.o
       "$out/bin/ftlc-ptr-link" fugc reread.o reread
       timeout 60 ./reread

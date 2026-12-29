@@ -1,5 +1,5 @@
-// This native probe uses the FTLC FUGC shim (included by the build). Only
-// the probe leaves the ticket queue to run concurrent libpizlo operations.
+// This native probe uses the FTLC FUGC shim (included by the build) to run
+// libpizlo's box operations on several workers at once.
 #include <stdatomic.h>
 
 // The main thread's root frame keeps the slot and both candidates alive
@@ -16,9 +16,6 @@ static void check_pair(flight p) {
 }
 
 static void contend(struct __pz_thread *t) {
-    filc_exit(t);
-    release();
-    filc_enter(t);
     atomic_fetch_add(&ready, 1);
     while (atomic_load(&ready) != 4) filc_pollcheck_slow(t, NULL);
     unsigned n = 0;
@@ -32,8 +29,6 @@ static void contend(struct __pz_thread *t) {
         check_pair(result);
         if (!(++n % 1024)) filc_pollcheck_slow(t, NULL);
     } while (n < 100000 || !atomic_load(&finished));
-    filc_exit(t);
-    enter_gate(t, true);
 }
 
 int __pz_program_main(int argc, char **argv, char **envp) {

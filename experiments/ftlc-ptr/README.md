@@ -434,21 +434,36 @@ threaded program also traps if it stores the address of an unescaped local
 in shared storage, because only the owning worker can tell which stack
 frame it belongs to.
 
-Calls into FTLC's own C library still run alone. The library keeps
-unlocked state, such as the `stdout` buffer, and reads some strings more than
-once. The compiler looks for calls that reach this state and makes the
-worker wait until no other worker runs checked code. `malloc`, `calloc`,
-`realloc`, `free`, `memcpy`, `memmove`, `memset`, `memcmp`, `read` and
-`write` do not wait, and neither do math functions such as `sin` and `pow`.
-Loops poll one word in memory to see whether another worker wants a turn. A
-worker that runs alone gives up its turn after 1,024 such polls. Creating and
-joining a worker also takes this turn. A library call that sleeps or waits
-for buffered input keeps the turn and stalls every other worker.
+Calls into FTLC's own C library run in parallel too. Each stream has a
+lock, and a call such as `fgets`, `fread` or `getline` holds it from start
+to finish. The wrappers for `strerror`, `getenv`, directories, locales and
+time zones share a second lock, and `rand` and `srand` share a third. The
+library reads some strings more than once, so another worker could remove a
+terminator after the check. Each wrapper therefore passes the library a
+private copy of every path, number and argument vector.
+
+A worker leaves FUGC before a system call that can wait, such as `read`,
+`openat`, `nanosleep` or a futex wait, and joins it again afterwards. FUGC
+can finish a collection in the meantime. The compiler treats a library call
+that can wait as a safepoint and roots its arguments. FUGC keeps a rooted
+object in place even if another worker frees it, so the kernel never writes
+into reused memory. The wrapper checks the bounds again before it changes
+the object's shadow, and traps if the object was freed.
+
+FTLC's own allocator keeps lists for each thread and does not know about
+threads that Fil-C starts. In a threaded program, the library allocates
+its private memory with the host's `malloc` instead.
 
 The [race test](races.c) publishes pointers while FUGC collects, exits
 while workers allocate, and races `free`, `realloc` and a returning
-function against readers. Set `FTLC_SERIAL=1` to run one checked worker at
-a time. Use it to find out whether a failure depends on parallel execution.
+function against readers. The [wait test](waits.c) collects while workers
+sleep, read a pipe, read `stdin` and wait for a condition. It also shares
+streams between workers, frees a buffer during a `read` and changes a path
+while `fopen` reads it.
+
+Set `FTLC_SERIAL=1` to run one checked worker at a time. A worker gives up
+its turn when it waits and after 16,384 loop polls. Use this mode to find
+out whether a failure depends on parallel execution.
 
 The [parallel benchmark](parallel.c) divides four jobs among one, two or
 four workers. Recompile older threaded objects before linking them with
@@ -461,8 +476,9 @@ for n in 1 2 4; do time ./parallel "$n"; done
 ```
 
 The runtime supports up to 255 unjoined workers with default attributes,
-ordinary and recursive mutexes, atomic loads and stores of integers and
-pointers, and integer fetch-add and fetch-subtract. Use heap or global
+ordinary and recursive mutexes, condition variables with timed waits,
+atomic loads and stores of integers and pointers, and integer fetch-add and
+fetch-subtract. Use heap or global
 storage for shared arguments. The compiler rejects threaded `fork`,
 `pause`, `setjmp` and `longjmp` calls.
 
@@ -519,11 +535,12 @@ bounds. `strdup` can trigger collection while its source is still live.
 Use `strtok_r` with a local cursor for stack buffers. The global cursor
 in `strtok` cannot retain permission to access the stack.
 
-The pass checks that the input string ends within its allocation before
-FTLC's native routines parse an integer, float or double. A call such as
-`strtod("1.25kg", &end)` gives the parser a private slot for the address
-of `kg`. The pass then checks the store to `end` and gives the suffix
-the original string's capability. The caller can read `end[-1]` and the
+Before FTLC's native routines parse an integer, float or double, the runtime
+copies the characters that can belong to the number. It traps if they run to
+the end of the allocation. A call such as `strtod("1.25kg", &end)` gives the
+parser the private copy and a private slot for the end of the number. The
+pass then checks the store to `end` and gives the suffix `kg` the original
+string's capability. The caller can read `end[-1]` and the
 collector can trace the string through `end`. The caller and parser share
 the same four-byte `errno` cell within each thread.
 
@@ -547,7 +564,9 @@ printf x | ./example
 The pass redirects calls such as `stat` to native wrappers in the
 [runtime](runtime.c). Each wrapper receives the ordinary arguments, then
 a descriptor for each pointer. A wrapper that returns a pointer also gets
-a slot for its descriptor. These calls cannot run the collector.
+a slot for its descriptor. In a program with one thread, only `fork`
+and the wrappers that store a time zone can run the collector. In a threaded
+program, FUGC can also run while a wrapper waits.
 
 The wrapper checks each path through its terminating zero. `getcwd` and
 `realpath` require caller-supplied buffers and return the caller's bounds.

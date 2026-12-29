@@ -70,7 +70,7 @@ static void *print(void *arg) {
     return 0;
 }
 
-// rand runs alone. This takes minutes if a worker waits for a turn each time.
+// This takes minutes if a worker sleeps every time another one holds the lock.
 static void *draw(void *arg) {
     meet();
     for (int i = 0; i < 2000000; ++i) if (rand() < 0) abort();

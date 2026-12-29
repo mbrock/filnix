@@ -93,60 +93,74 @@ struct Images {
     UnorderedMap<String, Function*> helpers;
     UnorderedSet<Function*> collects;
     UnorderedMap<Function*, UnorderedSet<Inst*>> borrows;
-    UnorderedMap<Function*, bool> stateful;
+    UnorderedMap<Function*, bool> waiting;
 
-    // A native call without pointer arguments can reach shared memory only
-    // through a mutable global, a constant that points to one, thread-local
-    // data or the system. Its helpers may freely use pointers to its stack.
-    bool has_state(Function* root) {
-        if (auto it = stateful.find(root); it != stateful.end()) return it->second;
+    // Linux x86-64 system calls that can wait for a device, another process or
+    // another worker. The others finish while the worker stays inside FUGC.
+    static bool can_wait(const Inst* i) {
+        if (!is_asm(i, AsmOp::Syscall)) return false;
+        if (i->ops.empty() || i->ops[0]->op != Op::Const) return false;
+        switch (i->ops[0]->imm) {
+            case 202: return i->ops.size() > 2 && i->ops[2]->is_const(0); // futex, only FUTEX_WAIT
+            case 0: case 1: case 17: case 18: case 19: case 20:  // read, write and their variants
+            case 35: case 230: case 34: case 130: case 61:       // nanosleep, pause, sigsuspend, wait4
+            case 72: case 73: case 74: case 75: case 162:        // fcntl, flock, fsync, fdatasync, sync
+            case 217: case 257: case 285: return true;           // getdents64, openat, fallocate
+            default: return false;
+        }
+    }
+
+    // FTLC's libc does not know that FUGC has to stop its threads. Make its
+    // waits leave FUGC, and give it an allocator that knows about the threads.
+    void adapt_libc() {
+        for (Function* f : m.funcs) {
+            if (checked(f)) continue;
+            for (Block* b : f->blocks) for (usize k = 0; k < b->insts.size(); ++k) {
+                Inst* i = b->insts[k];
+                if (can_wait(i)) {
+                    for (usize n = 6; n < i->ops.size(); ++n)
+                        if (!i->ops[n]->is_const(0)) fatal("--pizlo-object: %s: unsupported system call", f->name.c_str());
+                    while (i->ops.size() > 6) i->ops.pop_back();
+                    i->set_op(Op::Call);
+                    i->imm = 0;
+                    i->callee = helper("__pz_fugc_syscall");
+                    while (i->ops.size() < 6) add_operand(i, IRBuilder(*f).at(b, k).constant(Ty::I64, 0));
+                } else if (i->op == Op::Call && i->callee->is_runtime && !i->callee->user_body) {
+                    const auto& n = i->callee->name;
+                    if (n == "malloc" || n == "calloc" || n == "realloc" || n == "free") i->callee = helper("__pz_fugc_" + n);
+                    // Libc frees these blocks with free, which is now the host's.
+                    // Only the replaced allocator itself may still use them.
+                    else if (f->name != "malloc" && f->name != "calloc" && f->name != "realloc" && f->name != "free" &&
+                        !f->name.starts_with("__ftl_alloc") && (n == "__ftl_alloc" || n == "__ftl_alloc_raw" || n == "aligned_alloc" || n == "malloc_usable_size"))
+                        fatal("--pizlo-object: %s: unsupported threaded call to %s", f->name.c_str(), n.c_str());
+                }
+            }
+        }
+    }
+
+    bool reaches_wait(Function* root) {
+        if (auto it = waiting.find(root); it != waiting.end()) return it->second;
         Vec<Function*> work{root};
         UnorderedSet<Function*> seen;
         seen.insert(root);
         bool found = false;
-        while (!work.empty() && !found) {
-            Function* g = work.back();
-            work.pop_back();
-            found = touches_state(*g);
-            for (Inst* i : insts_of(*g))
-                if (i->op == Op::Call && seen.insert(i->callee).second) work.push_back(i->callee);
-        }
-        return stateful[root] = found;
-    }
-
-    bool touches_state(Function& g) {
-        if (g.blocks.empty() || g.naked_asm) return true;
-        for (Inst* i : insts_of(g)) {
-            if (i->op == Op::Syscall) switch (asm_kind(i)) {
-                case AsmOp::Trap: if (i->ops.empty()) break; return true;
-                // Math code makes volatile stores to its stack, asks for CPU
-                // features and uses the worker's own floating-point state.
-                case AsmOp::AtomicLoad: case AsmOp::AtomicStore:
-                case AsmOp::CpuidAB: case AsmOp::CpuidCD: case AsmOp::Xgetbv:
-                case AsmOp::Fenv: case AsmOp::X87: break;
-                default: return true;
+        while (!work.empty() && !found)
+            for (Inst* i : insts_of(*take_back(work))) {
+                if (i->op != Op::Call) continue;
+                found |= i->callee->name == "__pz_fugc_syscall";
+                if (seen.insert(i->callee).second) work.push_back(i->callee);
             }
-            if (i->op != Op::GlobalAddr) continue;
-            if (i->imm < 0 || usize(i->imm) >= m.globals.size()) return true;
-            const Global& d = m.globals[i->imm];
-            // Each worker has its own errno. They all cache the same answer
-            // in __ftl_fma_hw, and nothing writes to __ftl_tiny60.
-            if (d.runtime_data && (d.name == "errno" || d.name == "__ftl_fma_hw" || d.name == "__ftl_tiny60")) continue;
-            if (!d.readonly || !d.relocs.empty()) return true;
-        }
-        return false;
+        return waiting[root] = found;
     }
 
-    // FTLC's own libc keeps unlocked state and reads strings more than once.
-    // A call into it waits until no other worker runs checked code.
-    bool exclusive(Function* g) {
+    // FUGC can run while a native call waits, so such a call is a safepoint
+    // and its arguments need roots. A wrapper can also wait for a table's lock.
+    bool waits(Function* g) {
         if (!threaded || !g->is_runtime || checked(g)) return false;
         const auto& n = g->name;
-        if (n == "malloc" || n == "calloc" || n == "realloc" || n == "free" || n == "__ftlc_collect" ||
-            n == "read" || n == "write" || n == "memcpy" || n == "memmove" || n == "memset" ||
-            n == "memcmp" || n.starts_with("__pz_fugc_")) return false;
-        for (Ty t : g->params) if (t == Ty::Ptr) return true;
-        return has_state(g);
+        if (n == "malloc" || n == "calloc" || n == "realloc" || n == "free") return false;
+        auto it = helpers.find("__pz_os_" + n);
+        return reaches_wait(it == helpers.end() ? g : it->second);
     }
 
     Function* helper(const String& name) {
@@ -862,7 +876,6 @@ struct Pass {
         Function* g = i->callee;
         if (!g->is_runtime || g->user_body) return false;
         if (g->name == "realloc") return true;
-        if (images.threaded && (g->name == "read" || g->name == "write")) return true;
         if (images.slots && (g->name == "memcpy" || g->name == "memmove")) return true;
         if (parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const) return true;
         if (collecting_os(g->name) && g->name != "fork") return true;
@@ -944,9 +957,7 @@ struct Pass {
                 need_scratch |= needs_scratch_inst(i);
                 for (Inst* v : i->ops) add(live, v);
                 if (auto it = sink_dst.find(i); it != sink_dst.end()) add(live, it->second);
-                // The worker can wait before the call, while it still needs
-                // the arguments.
-                if (i->op == Op::Call && images.exclusive(i->callee))
+                if (i->op == Op::Call && images.waits(i->callee))
                     for (Inst* v : live) add_rooted(v);
             }
             if (is_loop_header[k]) {
@@ -961,10 +972,9 @@ struct Pass {
 
     // FTLC represents a FILE as fd + 1, never as an address to dereference.
     // Accept the standard streams and the indices in its native stream table.
-    void stream(Inst* fp, bool nullable = false) {
+    void stream(Inst* fp) {
         if (fp->ty != Ty::Ptr) fatal("--pizlo-stack: invalid stream argument");
-        Inst* index = nullable ? fp : bin(Op::Sub, fp, word(1));
-        guard(out().cmp(Op::Ule, index, word(nullable ? 256 : 255)));
+        guard(out().cmp(Op::Ule, bin(Op::Sub, fp, word(1)), word(255)));
     }
 
     Inst* target(Inst* p) {
@@ -982,11 +992,13 @@ struct Pass {
     }
 
     void call(Inst* i) {
+        bool safepoint = images.waits(i->callee);
+        rewrite_call(i);
+        if (safepoint) on_safepoint();
+    }
+
+    void rewrite_call(Inst* i) {
         Function* g = i->callee;
-        if (images.exclusive(g)) {
-            out().make(Op::Call, Ty::None)->callee = images.helper("__pz_fugc_exclusive");
-            on_safepoint();
-        }
         if (images.threaded && g->is_runtime && (g->name == "fork" || g->name == "__pz_pause" ||
             g->name == "setjmp" || g->name == "longjmp"))
             fatal("--pizlo-object: unsupported threaded call to %s", g->name.c_str());
@@ -1080,13 +1092,15 @@ struct Pass {
                 }
             }
             if (parses_number(i)) {
-                // The native parser sees a terminated string and a private
-                // cursor. Only a checked store can export the cursor to C.
+                // The native parser sees a private copy of the number and a
+                // private cursor. Only a checked store can export it to C.
                 Inst* s = i->ops[0];
                 Inst* end = i->ops.size() > 1 ? i->ops[1] : nullptr;
                 if (s->ty != Ty::Ptr || (end && end->ty != Ty::Ptr) || i->ops.size() != g->params.size())
                     fatal("--pizlo-stack: invalid numeric conversion");
-                out().make(Op::Call, Ty::I64, {get_cap(s), s})->callee = images.helper("__pz_string");
+                Inst* text = out().make(Op::Call, Ty::I64, {get_cap(s), s});
+                text->callee = images.helper("__pz_number");
+                set_operand(i, 0, text);
                 if (!end || end->op == Op::Const) { b->append(i); return; }
                 Inst* cursor = local(8);
                 set_operand(i, 1, cursor);
@@ -1096,7 +1110,7 @@ struct Pass {
                 out().branch(out().cmp(Op::Ne, end, zero), store, done);
                 b = store;
                 pointer_store(end, check(end, word(8), true), s);
-                write(end, 0, read(cursor));
+                write(end, 0, bin(Op::Add, s, bin(Op::Sub, read(cursor), text)));
                 out().branch(nullptr, done);
                 b = done;
                 on_safepoint();
@@ -1107,15 +1121,6 @@ struct Pass {
                 i->callee = images.helper("__pz_file");
                 add_operand(i, get_cap(i->ops[0]));
                 add_operand(i, out().constant(Ty::I32, g->name == "fread"));
-                b->append(i);
-                return;
-            }
-            if (g->is_runtime && (g->name == "fclose" || g->name == "fflush" || g->name == "feof" ||
-                g->name == "ferror" || g->name == "fgetc" || g->name == "fputc" || g->name == "ungetc" ||
-                g->name == "getc" || g->name == "putc" || g->name == "fileno" || g->name == "clearerr" ||
-                g->name == "rewind" || g->name == "ftell" || g->name == "fseek")) {
-                if (i->ops.empty() || i->ops.size() != g->params.size()) fatal("--pizlo-stack: invalid stream call");
-                stream(i->ops[0]->ty == Ty::Ptr ? i->ops[0] : i->ops.back(), g->name == "fflush");
                 b->append(i);
                 return;
             }
@@ -1140,7 +1145,7 @@ struct Pass {
                     add_operand(i, capture->ops[1]);
                     add_operand(i, capture->ops[2]);
                     add_operand(i, get_cap(capture->ops[1]));
-                } else stream(i->ops[1]);
+                } else i->callee = images.helper("__pz_close_format");
                 capture = nullptr;
                 b->append(i);
                 return;
@@ -1160,6 +1165,7 @@ struct Pass {
                 g->name == "getpgrp" || g->name == "setsid" || g->name == "makedev" || g->name == "fchdir" ||
                 g->name == "fdatasync" || g->name == "posix_fallocate" || g->name == "getpagesize" ||
                 (f.is_runtime && (g->name == "__pz_install" || g->name == "__pz_take" ||
+                    g->name == "__pz_go_threaded" || g->name == "__pz_hold_stream" || g->name == "__pz_drop_stream" || g->name == "__pz_next" ||
                     g->name == "__pz_raise" || g->name == "__pz_kill" || g->name == "__pz_sleep" || g->name == "__pz_pause")) ||
                 g->name == "__builtin_rotateleft64" || g->name == "__builtin_rotateleft32" ||
                 g->name == "__builtin_bswap32" || g->name == "__builtin_bswap64" || g->name == "__builtin_bswap16" ||
@@ -1180,7 +1186,7 @@ struct Pass {
                 g->name == "floor" || g->name == "fmod" || g->name == "ldexp" || g->name == "log" ||
                 g->name == "log10" || g->name == "log2" || g->name == "pow" || g->name == "sin" ||
                 g->name == "sqrt" || g->name == "tan" ||
-                g->name == "rand" || g->name == "srand" || g->name == "getchar")) {
+                g->name == "getchar")) {
                 if (i->ty == Ty::Ptr || i->ops.size() != g->params.size())
                     fatal("--pizlo-stack: invalid scalar call to %s", g->name.c_str());
                 for (Inst* arg : i->ops) if (arg->ty == Ty::Ptr)
@@ -1203,16 +1209,6 @@ struct Pass {
                 out().branch(nullptr, done);
                 b = done;
                 local_cap = std::move(saved_caps);
-                if (images.threaded && (g->name == "read" || g->name == "write")) {
-                    bool scratch = false;
-                    add_operand(i, slot_addr(p, get_cap(p), scratch0, scratch));
-                    add_operand(i, out().constant(Ty::I32, g->name == "read"));
-                    i->callee = images.helper("__pz_thread_io");
-                    b->append(i);
-                    if (scratch) write(frame, 16 + 8 * scratch0, zero);
-                    on_safepoint();
-                    return;
-                }
                 if (g->name == "read") {
                     i->callee = images.helper("__pz_read");
                     add_operand(i, get_cap(p));
@@ -1599,6 +1595,11 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
     images.threaded = images.helpers.contains("__pz_checked_worker");
     m.shared_memory = images.threaded;
     if (images.threaded && !object_mode) fatal("pthread_create requires --pizlo-object and ftlc-ptr-link fugc");
+    if (images.threaded) {
+        images.adapt_libc();
+        // A function never moves to another worker, so it can reuse the address.
+        images.helper("__pz_fugc_tls")->attrs |= FnAttr::Const;
+    }
 
     UnorderedMap<Function*, usize> uses;
     for (Function* f : m.funcs) {
@@ -1870,8 +1871,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
-                if (images.exclusive(g)) seed(f);
-                if (images.threaded && (name == "read" || name == "write")) seed(g);
+                if (images.waits(g)) seed(f);
                 if (name == "malloc" || name == "calloc" || name == "realloc" ||
                     name == "__ftlc_collect" || name == "setjmp" || name.starts_with("__pz_fugc_") || Pizlo::collecting_os(name))
                     seed(g);
@@ -1989,7 +1989,10 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                 }
             }
             if (next > 65536) fatal("ftlc: runtime TLS exceeds 64 KiB");
-            for (Function* f : m.funcs) for (Inst* i : insts_of(*f)) {
+            // A new constant moves the instructions behind it. An iterator would
+            // stop early and leave workers sharing the last addresses of a block.
+            for (Function* f : m.funcs) for (Block* b : f->blocks) for (usize k = 0; k < b->insts.size(); ++k) {
+                Inst* i = b->insts[k];
                 if (i->op != Op::GlobalAddr || usize(i->imm) >= orig_globals || offsets[i->imm] < 0) continue;
                 i64 off = offsets[i->imm];
                 i->set_op(Op::Call);
@@ -2038,7 +2041,6 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             if (user_main->params.size() >= 1) call->ops.push_back(a0);
             if (user_main->params.size() >= 2) call->ops.push_back(a1);
             if (user_main->params.size() >= 3) call->ops.push_back(a2);
-            if (images.threaded) ib.make(Op::Call, Ty::None)->callee = images.helper("__pz_fugc_exclusive");
             ib.make(Op::Call, Ty::None)->callee = images.helper("__pz_flush_atexit");
             Inst* ret_val = user_main->ret_ty == Ty::I32 ? call : ib.constant(Ty::I32, 0);
             ib.make(Op::Ret, Ty::None, {ret_val});

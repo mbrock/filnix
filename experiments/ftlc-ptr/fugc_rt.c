@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <time.h>
 
 struct __pz_header {
     void *upper;
@@ -267,109 +268,95 @@ unsigned long __pz_fugc_self(void) { return worker_id; }
 // until every worker has reached one. A racing free therefore leaves the
 // payload, shadow and header in place for accesses that already passed.
 //
-// FTLC's libc keeps private state and reads strings twice, so a call into it
-// runs alone. Tickets put parallel and exclusive workers in one queue:
-// consecutive parallel tickets run together, and an exclusive ticket waits
-// for them to leave. Workers wait outside FUGC with their roots published.
+// FTLC_SERIAL=1 runs one worker at a time instead. Workers take turns in the
+// order they asked, and a loop gives its turn away every 16384 polls.
 static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t turn = PTHREAD_COND_INITIALIZER;
-static unsigned long next_ticket, serving, readers, waiting;
-static _Thread_local bool shared;
-static bool serial;
-// Polls read this word inline. It is nonzero while a worker waits for a turn.
-static int wanted;
+static unsigned long next_ticket, serving;
+// Polls read this word inline.
+static int serial;
 
-static void enter_gate(struct __pz_thread *t, bool parallel) {
-    parallel &= !serial;
-    pthread_mutex_lock(&gate);
-    unsigned long ticket = next_ticket++;
-    if (ticket != serving || (!parallel && readers)) {
-        ++waiting;
-        __atomic_store_n(&wanted, 1, __ATOMIC_RELAXED);
-        do pthread_cond_wait(&turn, &gate);
-        while (ticket != serving || (!parallel && readers));
-        if (!--waiting) __atomic_store_n(&wanted, serial, __ATOMIC_RELAXED);
+// Everything that can wait happens between leave and enter. FUGC can then
+// collect without this worker, which has its roots in its frames.
+static void enter(struct __pz_thread *t) {
+    if (serial) {
+        pthread_mutex_lock(&gate);
+        unsigned long ticket = next_ticket++;
+        while (ticket != serving) pthread_cond_wait(&turn, &gate);
+        pthread_mutex_unlock(&gate);
     }
-    shared = parallel;
-    if (shared) {
-        ++readers;
-        ++serving;
-        if (waiting) pthread_cond_broadcast(&turn);
-    }
-    pthread_mutex_unlock(&gate);
     filc_enter(t);
 }
 
-static void release(void) {
+static void yield_turn(void) {
+    if (!serial) return;
     pthread_mutex_lock(&gate);
-    if (shared) --readers;
-    else ++serving;
-    if (waiting) pthread_cond_broadcast(&turn);
+    ++serving;
+    pthread_cond_broadcast(&turn);
     pthread_mutex_unlock(&gate);
 }
 
-const int *__pz_fugc_gate(void) { return &wanted; }
-
-// A worker stays exclusive for up to 1024 contended polls. One printf makes
-// several calls into libc, and a loop that calls libc on every iteration
-// would otherwise wait for a turn each time.
-void __pz_fugc_exclusive(void) {
-    if (!shared) return;
-    struct __pz_thread *t = filc_get_my_thread();
+static void leave(struct __pz_thread *t) {
     filc_exit(t);
-    release();
-    enter_gate(t, false);
+    yield_turn();
 }
+
+const int *__pz_fugc_gate(void) { return &serial; }
 
 void __pz_fugc_poll(struct __pz_thread *t, const struct __pz_origin *origin) {
     if (t->state & 14) filc_pollcheck_slow(t, origin);
-    if (!__atomic_load_n(&wanted, __ATOMIC_RELAXED) || (!shared && ++ticks & 1023)) return;
-    filc_exit(t);
-    release();
-    enter_gate(t, true);
+    if (!serial || ++ticks & 16383) return;
+    leave(t);
+    enter(t);
 }
 
-// The caller roots the object that holds the lock, so its address stays
-// mapped while the kernel compares it. A stale value only causes a retry.
-void __pz_fugc_wait(unsigned long addr, int value) {
-    for (int i = 0; !serial && i < 100; ++i) {
-        if (__atomic_load_n((int *)addr, __ATOMIC_RELAXED) != value) return;
-        __builtin_ia32_pause();
-    }
+// The compiler sends every system call that can wait here. The caller roots
+// each object that the kernel reads or writes. FUGC marks a frame's objects
+// even after another worker frees them, so their memory cannot be reused.
+long __pz_fugc_syscall(long nr, long a, long b, long c, long d, long e) {
     struct __pz_thread *t = filc_get_my_thread();
-    filc_exit(t);
-    release();
-    syscall(SYS_futex, addr, FUTEX_WAIT_PRIVATE, value, NULL, NULL, 0);
-    enter_gate(t, true);
-}
-
-void __pz_fugc_wake(unsigned long addr) {
-    syscall(SYS_futex, addr, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
-}
-
-// FTLC's allocator does not know about these threads. Use the host's.
-void *__pz_fugc_buffer(void *old, size_t n) {
-    if (n) return malloc(n);
-    free(old);
-    return NULL;
-}
-
-long __pz_fugc_io(int fd, void *tmp, size_t n, int reading) {
-    struct __pz_thread *t = filc_get_my_thread();
-    filc_exit(t);
-    release();
-    long rc = reading ? read(fd, tmp, n) : write(fd, tmp, n);
+    leave(t);
+    long rc = syscall(nr, a, b, c, d, e, 0L);
     if (rc < 0) rc = -errno;
-    enter_gate(t, true);
+    enter(t);
     return rc;
 }
+
+// The caller roots the object that holds the word, so its address stays
+// mapped while the kernel compares it. A stale value only causes a retry.
+// A negative clock waits forever. Otherwise the deadline is absolute.
+int __pz_fugc_wait(unsigned long addr, int value, int clock, long sec, long nsec) {
+    for (int i = 0; !serial && i < 100; ++i) {
+        if (__atomic_load_n((int *)addr, __ATOMIC_RELAXED) != value) return 0;
+        __builtin_ia32_pause();
+    }
+    struct timespec until = {sec, nsec};
+    int op = FUTEX_WAIT_BITSET_PRIVATE | (clock == CLOCK_REALTIME ? FUTEX_CLOCK_REALTIME : 0);
+    struct __pz_thread *t = filc_get_my_thread();
+    leave(t);
+    long rc = syscall(SYS_futex, addr, op, value, clock < 0 ? NULL : &until, NULL, FUTEX_BITSET_MATCH_ANY);
+    int timeout = rc < 0 && errno == ETIMEDOUT;
+    enter(t);
+    return timeout ? ETIMEDOUT : 0;
+}
+
+void __pz_fugc_wake(unsigned long addr, int n) {
+    syscall(SYS_futex, addr, FUTEX_WAKE_PRIVATE, n, NULL, NULL, 0);
+}
+
+// FTLC's allocator keeps blocks in thread-local lists and does not know about
+// these threads. Its libc gets the host's allocator instead.
+void *__pz_fugc_malloc(size_t n) { return malloc(n); }
+void *__pz_fugc_calloc(size_t n, size_t width) { return calloc(n, width); }
+void *__pz_fugc_realloc(void *p, size_t n) { return realloc(p, n); }
+void __pz_fugc_free(void *p) { free(p); }
 
 static cc_result worker(struct __pz_thread *t, void *lower, size_t bytes) {
     (void)lower;
     if (bytes != 8 || !t->data[0] || t->data[0] >= 256) __builtin_trap();
     worker_id = t->data[0];
     filc_exit(t);
-    enter_gate(t, true);
+    enter(t);
     struct filc_stack_limit stack = filc_compute_stack_limit();
     *(unsigned long *)runtime_tls = (unsigned long)stack.stack_limit;
     *(unsigned long *)(runtime_tls + 8) = (unsigned long)stack.stack_top - (unsigned long)stack.stack_limit;
@@ -377,7 +364,7 @@ static cc_result worker(struct __pz_thread *t, void *lower, size_t bytes) {
     __pz_program_main(-1, (char **)worker_id, NULL);
     filc_free(error);
     __atomic_store_n(&errors[worker_id], NULL, __ATOMIC_RELEASE);
-    release();
+    yield_turn();
     t->data[0] = t->shadow[0] = 0;
     return (cc_result){false, 8};
 }
@@ -416,10 +403,10 @@ void __pz_fugc_join(unsigned long id) {
     if (!id || id >= 256 || !handles.slots[id]) __builtin_trap();
     struct __pz_thread *t = filc_get_my_thread();
     flight handle = {handles.slots[id], handle_shadow[id]};
-    release();
+    yield_turn();
     if (!filc_native_zthread_join(t, handle, (flight){0})) __builtin_trap();
     filc_exit(t);
-    enter_gate(t, false);
+    enter(t);
     handles.slots[id] = handle_shadow[id] = NULL;
 }
 
@@ -435,7 +422,7 @@ int main(int argc, char **argv, char **envp) {
     __pz_gc_register_global(t, &handles.header);
     make_errno(t);
     error_limit = 1;
-    wanted = serial = getenv("FTLC_SERIAL") != NULL;
+    serial = getenv("FTLC_SERIAL") != NULL;
     next_ticket = 1; // main starts alone
     int rc = __pz_program_main(argc, argv, envp);
     filc_exit(t);
