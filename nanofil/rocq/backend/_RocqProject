@@ -1188,6 +1188,8 @@ SelectAllocForm.v
 SelectAllocResult.v
 SelectAllocRun.v
 SelectAllocExample.v
+SelectFramed.v
+SelectFramedExample.v
 SelectScalar.v
 SelectSuspended.v
 SelectLiveness.v
