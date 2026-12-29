@@ -67,6 +67,7 @@ int main(int argc, char **argv) {
     case 15: root.p = a; return *root.p;
     case 16: return **(int **)((char *)v + 1);
     case 17: memcpy(v, v + 1, 16); return 0;
-    default: return **argv;
+    case 18: return argv[argc + 1] != 0;
+    default: return argv[1][2];
     }
 }

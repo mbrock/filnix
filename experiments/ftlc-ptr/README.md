@@ -161,10 +161,21 @@ after confirming that the new object has exactly the same address.
 (ulimit -c 0; ./heap a b c d e f g h i)
 ```
 
-## Where the checks stop
+## How arguments and strings enter the program
 
-FTLC instruments the scalar bodies of `strlen`, `strcmp`, `puts` and the
-string output helper just like application code. This covers simple
+The Linux entry point passes the native `argc` and `argv` to `main`.
+Before the first user instruction, the runtime gives the vector and each
+string separate writable bounds, including their terminators. It keeps
+the original descriptors in a private array. The collector still scans
+each string if the program replaces its slot in the vector.
+
+FTLC instruments scalar string routines just like application code. A
+search such as `strstr` returns an interior pointer with the original
+bounds. `strdup` can trigger collection while its source is still live.
+Use `strtok_r` with a local cursor for stack buffers. The global cursor
+in `strtok` cannot retain permission to access the stack.
+
+The pass checks `puts` and the string output helper. This covers simple
 `printf` calls that FTLC lowers to string, character, integer and double
 output. The pass rejects a call that still needs the general formatter.
 
@@ -179,7 +190,6 @@ range before `read`, `write` or `memcmp` can touch the buffer.
 printf x | ./example
 ```
 
-`main` keeps its native signature, so `argv` arrives without a capability.
 The allocator, collector and native I/O routines are trusted. The pass
 rejects other runtime calls, native callbacks, `setjmp`, raw system calls
 and thread-local addresses. It checks allocation bounds rather

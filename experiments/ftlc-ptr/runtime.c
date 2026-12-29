@@ -22,6 +22,31 @@ struct __pz_frame {
 static struct __pz_object *__pz_objects;
 static unsigned long __pz_budget = 65536;
 
+// Linux supplies distinct writable strings. The vector can change, so keep
+// the original bounds and descriptor identities outside the program's reach.
+static struct __pz_desc *__pz_args;
+static unsigned long __pz_arg_count;
+
+struct __pz_desc *__pz_start(int argc, char **argv) {
+    if (__pz_args || argc < 0) __builtin_trap();
+    __pz_arg_count = (unsigned long)argc + 1;
+    __pz_args = calloc(__pz_arg_count, sizeof *__pz_args);
+    if (!__pz_args) __builtin_trap();
+    __pz_args->base = argv;
+    __pz_args->size = __pz_arg_count * sizeof *argv;
+    __pz_args->owner = 2;
+    __pz_args->shadow = calloc(__pz_arg_count, sizeof *__pz_args->shadow);
+    if (!__pz_args->shadow) __builtin_trap();
+    for (int i = 0; i < argc; ++i) {
+        struct __pz_desc *d = &__pz_args[i + 1];
+        d->base = argv[i];
+        d->size = strlen(argv[i]) + 1;
+        d->owner = 2;
+        __pz_args->shadow[i] = d;
+    }
+    return __pz_args;
+}
+
 static void __pz_mark(struct __pz_desc *d, struct __pz_object **work) {
     if (!d || d->owner != 1) return;
     struct __pz_object *o = (struct __pz_object *)d;
@@ -48,6 +73,7 @@ static void __pz_release(struct __pz_desc *d) {
 // back to themselves, so only heap descriptors enter the worklist.
 __attribute__((noinline)) unsigned long __pz_collect(struct __pz_frame *frame) {
     struct __pz_object *work = 0;
+    for (unsigned long i = 0; i < __pz_arg_count; ++i) __pz_scan(&__pz_args[i], &work);
     for (; frame; frame = frame->caller) {
         for (unsigned long i = 0; i < frame->count; i++) {
             struct __pz_desc *d = frame->roots[i];
@@ -175,6 +201,119 @@ unsigned long __pz_checked_strlen(const char *s) {
 int __pz_checked_strcmp(const char *a, const char *b) {
     while (*a && *a == *b) { ++a; ++b; }
     return (unsigned char)*a - (unsigned char)*b;
+}
+
+int __pz_checked_strncmp(const char *a, const char *b, unsigned long n) {
+    for (unsigned long i = 0; i < n; ++i)
+        if (!a[i] || a[i] != b[i]) return (unsigned char)a[i] - (unsigned char)b[i];
+    return 0;
+}
+
+unsigned long __pz_checked_strnlen(const char *s, unsigned long n) {
+    unsigned long i = 0;
+    while (i < n && s[i]) ++i;
+    return i;
+}
+
+void *__pz_checked_memchr(const void *p, int c, unsigned long n) {
+    const unsigned char *s = p;
+    for (unsigned long i = 0; i < n; ++i)
+        if (s[i] == (unsigned char)c) return (void *)(s + i);
+    return 0;
+}
+
+char *__pz_checked_strchr(const char *s, int c) {
+    while (*s && *s != (char)c) ++s;
+    return *s == (char)c ? (char *)s : 0;
+}
+
+char *__pz_checked_strrchr(const char *s, int c) {
+    char *last = 0;
+    do {
+        if (*s == (char)c) last = (char *)s;
+    } while (*s++);
+    return last;
+}
+
+char *__pz_checked_strstr(const char *s, const char *needle) {
+    unsigned long n = __pz_checked_strlen(needle);
+    if (!n) return (char *)s;
+    while (*s) {
+        if (!__pz_checked_strncmp(s, needle, n)) return (char *)s;
+        ++s;
+    }
+    return 0;
+}
+
+unsigned long __pz_checked_strspn(const char *s, const char *set) {
+    unsigned long i = 0;
+    while (s[i] && __pz_checked_strchr(set, s[i])) ++i;
+    return i;
+}
+
+unsigned long __pz_checked_strcspn(const char *s, const char *set) {
+    unsigned long i = 0;
+    while (s[i] && !__pz_checked_strchr(set, s[i])) ++i;
+    return i;
+}
+
+char *__pz_checked_strpbrk(const char *s, const char *set) {
+    s += __pz_checked_strcspn(s, set);
+    return *s ? (char *)s : 0;
+}
+
+char *__pz_checked_strcpy(char *d, const char *s) {
+    char *p = d;
+    while ((*p++ = *s++)) {}
+    return d;
+}
+
+char *__pz_checked_strcat(char *d, const char *s) {
+    __pz_checked_strcpy(d + __pz_checked_strlen(d), s);
+    return d;
+}
+
+char *__pz_checked_strncpy(char *d, const char *s, unsigned long n) {
+    unsigned long i = 0;
+    for (; i < n && s[i]; ++i) d[i] = s[i];
+    for (; i < n; ++i) d[i] = 0;
+    return d;
+}
+
+char *__pz_checked_strncat(char *d, const char *s, unsigned long n) {
+    char *p = d + __pz_checked_strlen(d);
+    while (n-- && *s) *p++ = *s++;
+    *p = 0;
+    return d;
+}
+
+char *__pz_checked_strndup(const char *s, unsigned long n) {
+    n = __pz_checked_strnlen(s, n);
+    char *p = malloc(n + 1);
+    if (p) {
+        __pz_checked_strncpy(p, s, n);
+        p[n] = 0;
+    }
+    return p;
+}
+
+char *__pz_checked_strdup(const char *s) {
+    return __pz_checked_strndup(s, ~0UL);
+}
+
+char *__pz_checked_strtok_r(char *s, const char *delim, char **save) {
+    if (!s) s = *save;
+    if (!s) return 0;
+    s += __pz_checked_strspn(s, delim);
+    char *end = s + __pz_checked_strcspn(s, delim);
+    if (*end) *end++ = 0;
+    *save = end;
+    return *s ? s : 0;
+}
+
+static char *__pz_token;
+char *__pz_checked_strtok(char *s, const char *delim) {
+    return __pz_checked_strtok_r(s, delim, &__pz_token);
 }
 
 int __pz_checked_puts(const char *s) {

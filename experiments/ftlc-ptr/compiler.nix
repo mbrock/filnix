@@ -67,14 +67,16 @@ ftlc.overrideAttrs {
       checked ${./pointers.c}
       checked ${./objects.c} returned-end returned-before global-end string-end readonly \
         escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
-        destination-end cast-store global-escape unaligned overlap argv
+        destination-end cast-store global-escape unaligned overlap argv-end argument-end
       for flag in --pizlo-stack --pizlo-stress; do
         mode=$flag checked ${./heap.c} overrun interior-free double-free stack-free forged-free \
           stack-escape empty freed-alias reused-address
       done
       mode=--pizlo-stress checked ${./libc.c} old-realloc interior-realloc unterminated freed-string \
-        read-past read-only write-past compare-right compare-left short-read no-shadow truncated-slot
+        read-past read-only write-past compare-right compare-left short-read no-shadow \
+        strcpy-overrun memchr-overrun freed-duplicate truncated-slot
       test "$(cat output)" = atcat
+      mode=--pizlo-stress checked src/tools/train/memory.c
       checked src/tools/train/hello.c
       printf 'hello\nworld 42\n' | cmp - output
     done
@@ -89,6 +91,7 @@ ftlc.overrideAttrs {
     for source in 'unsigned long __pz_budget = 1; int main(void) { return 0; }' \
       'extern unsigned char *__ftl_cls_map[8192]; int main(void) { __ftl_cls_map[0] = 0; }' \
       'unsigned long *p = &__pz_budget; int main(void) { return *p; }' \
+      'int main(void) { return __pz_start(0, 0) != 0; }' \
       'int main(void) { return __pz_collect(0); }'; do
       echo "$source" > private.c
       if build/ftlc --pizlo-stack private.c -o unsupported 2>error; then

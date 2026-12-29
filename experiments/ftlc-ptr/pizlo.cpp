@@ -35,7 +35,7 @@ struct Images {
 
     static bool writable(const Global& g) {
         // FTLC lowers simple printf calls to reads of two output counters.
-        return !g.readonly && !g.runtime_data;
+        return !g.readonly && (!g.runtime_data || g.name == "__pz_token");
     }
 
     i32 get(bool literal, i32 index) {
@@ -43,7 +43,7 @@ struct Images {
         if (usize(index) >= ids.size()) fatal("--pizlo-stack: invalid static address");
         if (!literal) {
             const auto& g = m.globals[index];
-            if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed"))
+            if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" && g.name != "__pz_token"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
         }
         if (ids[index] >= 0) return ids[index];
@@ -427,8 +427,8 @@ struct Pass {
     void run() {
         bool collects = images.collects.contains(&f);
         if (collects) find_roots();
-        // Preserve the original argument indices. Only main still receives
-        // native arguments; its argv has no authority until startup supplies it.
+        // Preserve the original argument indices. Only the native entry can
+        // import argument storage from the kernel.
         usize original = f.blocks.size();
         for (usize k = 0; k < original; ++k) {
             Block* start = b = f.blocks[k];
@@ -452,9 +452,19 @@ struct Pass {
                     for (usize j = 0; j < f.params.size(); ++j) if (f.params[j] == Ty::Ptr) args[j] = hidden();
                     if (f.ret_ty == Ty::Ptr) result = hidden();
                 }
+                Inst *argc = nullptr, *argv = nullptr;
                 for (Inst* i : old) {
                     if (i->op == Op::Arg || i->op == Op::Alloca) b->append(i);
-                    if (i->op == Op::Arg && i->ty == Ty::Ptr) cap[i] = args[i->imm];
+                    if (i->op != Op::Arg) continue;
+                    if (i->ty == Ty::Ptr) cap[i] = args[i->imm];
+                    if (i->imm == 0) argc = i;
+                    if (i->imm == 1) argv = i;
+                }
+                if (&f == images.m.main && argv) {
+                    if (!argc || argc->ty != Ty::I32 || argv->ty != Ty::Ptr || f.params.size() != 2)
+                        fatal("--pizlo-stack: unsupported main signature");
+                    cap[argv] = out().make(Op::Call, Ty::I64, {argc, argv});
+                    cap[argv]->callee = images.helper("__pz_start");
                 }
                 for (Inst* i : old) if (i->op == Op::Alloca) allocation(i);
                 if (collects) {
@@ -525,7 +535,7 @@ static void pizlo_stack(Module& m, bool stress) {
             for (Function* g : f->fnptr_table)
                 if (g && Pizlo::checked(g)) fatal("--pizlo-stack: native callback into %s", g->name.c_str());
             for (Inst* i : insts_of(*f))
-                if (i->op == Op::Call && Pizlo::checked(i->callee) && i->callee != m.main)
+                if (i->op == Op::Call && Pizlo::checked(i->callee))
                     fatal("--pizlo-stack: native callback into %s", i->callee->name.c_str());
             continue;
         }
@@ -560,8 +570,8 @@ static void pizlo_stack(Module& m, bool stress) {
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
-                if (name == "strlen" || name == "strcmp" || name == "puts")
-                    g = i->callee = images.helper("__pz_checked_" + name);
+                if (auto it = images.helpers.find("__pz_checked_" + name); it != images.helpers.end())
+                    g = i->callee = it->second;
                 else if (name == "__ftl_put_fmt_cstr") g = i->callee = images.helper("__pz_checked_format");
                 else if (name == "malloc" || name == "calloc" || name == "realloc" || name == "__ftlc_collect")
                     if (images.collects.insert(g).second) work.push_back(g);

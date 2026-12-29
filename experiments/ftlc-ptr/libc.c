@@ -5,6 +5,11 @@
 
 unsigned long __ftlc_collect(void);
 
+__attribute__((noinline)) static void save(char *slot) {
+    char *p = strdup("one::two");
+    memcpy(slot, &p, sizeof p);
+}
+
 int main(int argc, char **argv) {
     char *s = realloc(NULL, 4);
     memcpy(s, "cat", 4);
@@ -18,11 +23,26 @@ int main(int argc, char **argv) {
     __ftlc_collect();
     if (strlen(pair[1]) != 2 || strcmp(pair[0], "cat") || memcmp(pair[1], "at", 2)) return 2;
     switch (argc) {
-    case 1:
+    case 1: {
+        char *name = argv[0];
+        if (argv[argc] || strlen(name) < sizeof(char *)) return 7;
+        save(name);
+        argv[0] = 0;
+        if (__ftlc_collect()) return 8;
+        char *line;
+        memcpy(&line, name, sizeof line);
+        if (strcmp(strtok(line, ":"), "one")) return 9;
+        __ftlc_collect();
+        if (strcmp(strtok(NULL, ":"), "two") || strtok(NULL, ":")) return 10;
+        char text[5] = {'a', ':', 'b', ':', 0}, *cursor;
+        if (strtok_r(text, ":", &cursor) != text || strtok_r(NULL, ":", &cursor) != text + 2) return 11;
+        if (strchr(s, 0) != s + 3 || strrchr(s, 'c') != s || memchr(s, 't', 3) != s + 2) return 12;
+        if (strstr(s, "at") != s + 1 || strpbrk(s, "st") != s + 2 || strncmp(s, "cab", 2)) return 13;
         if (read(0, pair, 16) != 1 || strcmp(pair[1], "at")) return 3;
         if (write(1, pair[1], 2) != 2) return 4;
         puts(s);
         return realloc(pair, 0) != NULL;
+    }
     case 2: return **old;
     case 3: return realloc(pair + 1, 20) != NULL;
     case 4: s[3] = 's'; return strlen(s);
@@ -41,6 +61,9 @@ int main(int argc, char **argv) {
         memcpy(pair, bits, sizeof *bits);
         return **pair;
     }
+    case 13: strcpy(s, "four"); return 14;
+    case 14: s[3] = 'x'; return memchr(s, 'q', 5) != 0;
+    case 15: free(s); return *strdup(s);
     default:
         pair = realloc(pair, 15);
         pair = realloc(pair, 16);

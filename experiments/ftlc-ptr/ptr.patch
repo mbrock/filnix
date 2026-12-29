@@ -407,15 +407,21 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,11 @@
+@@ -94,6 +94,17 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
-+    if (parse_setup.pizlo_stack)
-+        for (const char* f : {"__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc", "__pz_read",
-+                              "__pz_checked_strlen", "__pz_checked_strcmp", "__pz_checked_puts",
-+                              "__pz_checked_format", "__pz_first_store"})
++    if (parse_setup.pizlo_stack) {
++        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
++                              "__pz_read", "__pz_checked_format", "__pz_first_store"})
 +            prog_.roots.push_back(rt(f));
++        drain_lazy();
++        for (const char* name : {"strlen", "strcmp", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
++                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
++                                 "strdup", "strndup", "strtok", "strtok_r"})
++            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
++                prog_.roots.push_back(rt(String("__pz_checked_") + name));
++    }
      if (!target_start_hook.empty() && runtime_func(target_start_hook))
          prog_.roots.push_back(rt(target_start_hook));
      if (profiling)
