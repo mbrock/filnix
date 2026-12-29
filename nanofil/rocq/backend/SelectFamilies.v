@@ -1877,7 +1877,7 @@ Lemma branch_locals c f st locals cs b xs src yes no m fuel pc u :
   SelectLocalPrefix.declarations xs = [] /\ SelectLocalJump.clear f (edge_label yes) /\ SelectLocalJump.clear f (edge_label no).
 Proof.
   intros [Ready _ _ Path _ _ _ _ Program] Empty. rewrite SelectLocalJump.prepared. split; [exact Empty|].
-  split; eapply SelectLocalJump.target_of; [exact Program|exact Ready|exact Path|now left|exact Program|exact Ready|exact Path|now right; left].
+  split; eapply SelectLocalJump.target_of; [exact Program|exact Ready|exact Path|now left|exact Program|exact Ready|exact Path|right; now left].
 Qed.
 
 (** A conditional jump either names the destination or falls through
