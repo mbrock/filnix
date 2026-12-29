@@ -1,0 +1,13 @@
+<block id="b-2026-12-29-tls-getter" kind="finding" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" created="2026-12-29T11:46:00Z">
+  <title>When does a thread-local object get its address?</title>
+  <about path="nanofil/rocq/backend/EmitData.v"/>
+  <about path="nanofil/rocq/backend/Amd64File.v"/>
+  <about path="nanofil/rocq/theories/core/Run.v"/>
+  <about path="nanofil/rocq/backend/Gimso.v"/>
+  <tag name="formal"/>
+  <p>The first time a thread asks for a thread-local variable, the getter finds a zero in the thread’s cache. It calls <c>filc_allocate_thread_local</c> or its <c>_with_ptrs</c> variant, copies any initial bytes and resolves pointer references. It saves the payload address in the cache. Later calls return that address without allocating again.</p>
+  <p>The machine model cannot decode four instructions that the getter can emit. It cannot load the cache offset through <c>@GOTTPOFF</c>, read or write the cache through <c>%fs</c>, or copy the initial bytes with <c>rep movsb</c>. Both decoders returned <c>None</c> for each form.</p>
+  <p>Even a program with one thread gets its address at a different time in the two machines. The interpreter in <c>Run.v</c> assigns one writable global object per run before execution starts. The compiled program gets an address only on first use. The rule that matches global addresses in <c>environment_of</c> skips thread-local declarations (<c>LTls</c>).</p>
+  <p>Fil-C allocates an aligned object and records it among the thread’s roots. The allocator takes a size and alignment, with no promise to return a particular address. See <c>filc_runtime.c:3351–3364</c>, <c>filc_runtime.h:787–790,4084–4087</c> and <c>filc_runtime_inlines.h:633–634</c> in the pinned source.</p>
+  <p>Our test programs ask for thread-local variables at 41 places that the proof cannot yet cover. In 7 functions and 3 whole modules, these calls are all that remains to prove.</p>
+</block>
