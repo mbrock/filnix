@@ -86,7 +86,7 @@ Proof.
   { rewrite Address in Addr. eapply (address_injective a); eassumption. }
   subst pc.
   pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done first v mid last (Some drop)
-    Kind Res Space Map (eq_trans (Regs HRbx ltac:(cbn; auto)) (eq_trans BX TLS)) Clear Amount ltac:(fold outer; lia)) as Run.
+    Kind Res Space Map (eq_trans (Regs HRbx ltac:(cbn; auto)) (eq_trans BX TLS)) Clear (proj1 Amount) ltac:(fold outer; lia)) as Run.
   cbn [packet_drop save_size extra_words extra_pops] in Run.
   specialize (Run ltac:(fold outer; lia) ltac:(intros; apply Pages; lia)
     ltac:(rewrite !Same by lia; replace (stack v + drop) with (stack s + drop + 8) by lia;

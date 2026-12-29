@@ -7,25 +7,20 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AuditWorld
   Amd64File Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectInv SelectMap SelectDriver
   SelectRuntime SelectRetained SelectPacket SelectGenericWords SelectHomes SelectWire SelectPromotion
-  SelectPromotionRoots SelectSnapshotReceive.
+  SelectPromotionRoots SelectSnapshotReceive SelectReservation SelectSnapshotLayout.
 From Backend Require LocatedNeed SelectSuspended SelectForwardWindow.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma slots c inner R ys zs : let f := call_function inner in let t := call_machine inner in
-  SelectGenericWords.delivered R (fn_params f) ys zs -> (length zs <= 6)%nat ->
-  limit t - stack_slack <= stack t -> stack t + 24 <= stack (call_machine c) ->
+Lemma slots c inner R ys zs k : let f := call_function inner in let t := call_machine inner in
+  SelectGenericWords.delivered R (fn_params f) ys zs -> length zs = (k+2)%nat ->
+  limit t - stack_slack <= stack t -> stack t + 8 + pop k <= stack (call_machine c) ->
   borrowed c inner /\ forall i, In (LocStack i) (inputs f) -> 0 <= i.
 Proof.
   intros f t Given Size Low High. destruct (expanded _ _ _ _ Given) as [Len Types].
-  assert (Bounds : forall i, In (LocStack i) (inputs f) -> 0 <= i <= 1).
-  { unfold inputs,typed_locations. change (form_short_regs Registers) with (map fst bank).
-    rewrite (wire_locations (map word_class (Abi.fast_params (fn_params f))) zs ltac:(now rewrite length_map) Types bank 0).
-    intros i At. apply in_app_or in At as [Reg|Slot].
-    - apply in_map_iff in Reg as (r & Bad & _). discriminate.
-    - assert (N : (length (skipn (length bank) zs) <= 2)%nat) by (rewrite length_skipn; cbn [bank length]; lia).
-      destruct (skipn _ zs) as [|a [|b [|d tail]]]; cbn in N,Slot; try lia.
-      all: repeat destruct Slot as [Eq|Slot]; try contradiction; injection Eq; lia. }
+  apply Forall_map in Types. destruct (reservation_size _ Types) as (Bytes & _ & _ & Bounds).
+  replace (length (Abi.fast_params (fn_params f)) - 4)%nat with (spills k) in Bytes by (unfold spills; lia).
+  replace (reservation (Abi.fast_params (fn_params f))) with (pop k) in Bounds by (rewrite Bytes,Z.mul_comm; reflexivity).
   split; [right|]; fold f t; intros i I; specialize (Bounds i I); lia.
 Qed.
 

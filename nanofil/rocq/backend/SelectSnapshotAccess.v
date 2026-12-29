@@ -7,7 +7,7 @@ From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Identity.
 From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Checks Amd64Aux Amd64NativeHeap
   Located SelectTerms SelectRep SelectFootprint SelectRuntime SelectRetained SelectScalar SelectShadow
-  SelectVariadicStep SelectSnapshotWords SelectSnapshotKeep.
+  SelectVariadicStep SelectSnapshotWords SelectSnapshotKeep SelectSnapshotArgs.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -52,4 +52,39 @@ Proof.
       replace (8*Z.of_nat i) with (b+8*Z.of_nat i-b) by lia.
       destruct Slot as (Start & Stop & Map & _). split; [lia|]. split; [exact Map|].
       intros u B M. exact (shadow_owned _ _ _ _ _ _ _ _ _ _ _ _ _ _ u Held Authority (Z.le_refl _) Pass NZ B M).
+Qed.
+
+(** Each stack write leaves the [[snapshot]] and its [[aux]] array
+    untouched. The adapter can therefore read the remaining words
+    with the same authority and obtain the same pointer bounds. *)
+Lemma after_spill w md c lo l v K ro arrays m xs b label :
+  let lf := lc_frame l in let f := lf_fn lf in let n := length (fn_params f) in
+  ready w md c -> retained_on w md c l v K ro arrays -> lc_mem l = promoted m xs b ->
+  (xs <> [] -> fresh m (packet_request xs) b) -> (xs <> [] -> K b /\ ro b = true) ->
+  (n <= length xs)%nat -> variadic_func f = true -> lf_at lf = Enter label None ->
+  (xs <> [] -> lookup va_snapshot (view (lo_place lo f) (lf_store lf)) = Some (WPtr (mkPtr b (Ro b)))) ->
+  forall u, mapped u = mapped v -> private_change (call_machine c) v u ->
+    reads c lo l u b n /\ ((0 < n)%nat -> arrays_of u b = arrays_of v b) /\
+    forall op z, fetch v b (lc_mem l) n op z -> fetch u b (lc_mem l) n op z.
+Proof.
+  intros lf f n Ready Held Mem Fresh Root Len Var At Ptr u Map Change.
+  pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Held Map Change) as New.
+  split; [exact (access _ _ _ lo _ _ _ _ _ _ _ _ _ New Mem Fresh Root Len Var At Ptr)|].
+  assert (Array : forall t, retained_on w md c l t K ro arrays -> (0 < n)%nat -> arrays_of t b = arrays b).
+  { intros t State Pos. assert (Ne : xs <> []) by (intros E; rewrite E in Len; cbn in Len; lia).
+    pose proof (found m xs b (Fresh Ne) Ne) as Region. rewrite <- Mem in Region.
+    exact (proj2 (array_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ State) _ _ (proj1 (Root Ne)) Region)). }
+  split; [intros Pos; now rewrite (Array u New Pos),(Array v Held Pos)|].
+  intros op z Word. destruct Word as [i k I Kind|i I|]; [now constructor| |constructor].
+  replace (lower v b i) with (lower u b i); [now constructor|].
+  unfold lower. rewrite (Array u New ltac:(lia)),(Array v Held ltac:(lia)).
+  destruct (Z.eqb_spec (arrays b) 0) as [|NZ]; [reflexivity|].
+  assert (Ne : xs <> []) by (intros E; rewrite E in Len; cbn in Len; lia).
+  pose proof (found m xs b (Fresh Ne) Ne) as Region. rewrite <- Mem in Region.
+  destruct (bounds m xs b (Fresh Ne) i ltac:(lia)) as (Low & High & _).
+  apply read_at_agree. intros j J. change (0 <= j < 8) in J. eapply proj1. apply Change.
+  intro Inside. assert (R : reserved (call_machine c) (arrays b + 8*Z.of_nat i+j)) by
+    (unfold reserved,cc,cc_at in *; lia).
+  apply (proj2 (protected_at _ _ _ _ _ _ _ _ Held _ (protect_reserved _ _ _ _ _ _ _ R) _ _ (proj1 (Root Ne)) Region)).
+  unfold SelectHeap.in_array. split; [exact NZ|lia].
 Qed.

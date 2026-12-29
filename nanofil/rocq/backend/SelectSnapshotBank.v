@@ -61,7 +61,7 @@ Lemma one pc s r w z : In r bank -> fetch v b (lc_mem l) n w z ->
   (forall t, scratch s t -> bare t = bare (via w z s) -> run (cut last) l last (set_reg S64 (snd r) z t)) -> run false l pc s.
 Proof.
   intros Lane Fetch B M Base Array lines last Here Open Done. unfold last,lines,line_for in *. destruct Fetch as [i k I Kind|i I|].
-  - destruct (payload a c lo l v b n Readable Count s i r Lane I B M Base) as (op & suf & args & Eq & Permit & Move).
+  - destruct (payload a c lo l v b n Readable Count s i r (or_intror Lane) I B M Base) as (op & suf & args & Eq & Permit & Move).
     injection Eq as <- <- <-. destruct Kind as [->| ->]; apply placed_cons in Here as [Line _].
     all: eapply line_rule; [exact Line|exact Permit|intro h; rewrite Move; exists l; split; [apply rt_refl|]].
     all: cbn [adapter_registers adapter_word adapter_operand_of loc fst snd is_single app List.length] in Done;

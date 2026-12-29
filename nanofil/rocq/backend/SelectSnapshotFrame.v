@@ -11,28 +11,27 @@ From Backend Require Import Layout Amd64Word Amd64Memory Amd64Machine Amd64File 
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma pushed w md c u v y body addr k b ws zs :
+Lemma pushed w md c u v y body addr k h ws zs :
   let s := call_machine c in let z := prepared y body in let t := push_address z addr in
   ready w md c -> backed c u -> borrowed_storage w c helper u v -> thread_call 0 None u v ->
   tls u = tls s -> limit u = limit s -> get_reg S64 RBX u = tls s ->
-  24 <= stack u <= stack s -> limit s - stack_slack <= stack u - 24 ->
-  stack (staged k v b) = stack v - pop k -> mapped (staged k v b) = mapped v ->
-  (forall p, p < stack (staged k v b) \/ stack v <= p -> bytes (staged k v b) p = bytes v p) ->
-  (forall r, r <> RSP -> r <> RAX -> r <> R12 -> r <> R13 -> get_reg S64 r (staged k v b) = get_reg S64 r v) ->
-  length ws = length zs -> bare y = fill bank ws zs (staged k v b) ->
+  (k <= 64)%nat -> 504 <= stack u <= stack s -> limit s - stack_slack <= stack u - 504 ->
+  stack h = stack v - pop k -> mapped h = mapped v ->
+  (forall p, p < stack h \/ stack v <= p -> bytes h p = bytes v p) ->
+  (forall r, r <> RSP -> r <> RAX -> r <> R12 -> r <> R13 -> get_reg S64 r h = get_reg S64 r v) ->
+  length ws = length zs -> bare y = fill bank ws zs h ->
   8 <= stack z /\ stack t + 8 + pop k = stack u /\ tls z = tls s /\ limit t = limit s /\
   top_link s t = top_link s v /\ get_reg S64 RBX t = tls s /\
   (forall r, In r [RBP;R14;R15] -> get_reg S64 r t = get_reg S64 r u) /\
   (forall p, stack u <= p < stack s+8 -> bytes t p = bytes u p /\ mapped t p = mapped u p) /\
   mapped t = mapped v /\ private_change s v t /\ (forall p, stack u <= p -> bytes t p = bytes v p).
 Proof.
-  intros s z t Ready Back Borrow Call Thread Limit BX Range Floor SP Map Same Keep Len Image.
+  intros s z t Ready Back Borrow Call Thread Limit BX Fit Range Floor SP Map Same Keep Len Image.
   destruct (above _ _ _ _ _ Ready Back ltac:(fold s; lia) Borrow Call) as (Pos & _ & High).
-  set (h := staged k v b) in *.
   destruct (filled bank _ _ h Len) as (B & M & R). rewrite <- Image in B,M,R.
   assert (Bytes : bytes y = bytes h /\ mapped y = mapped h) by
     (destruct zs as [|a [|d [|e [|f tail]]]]; now split).
-  assert (Low : 0 <= pop k <= 16) by (unfold pop; destruct (Nat.eqb _ _); lia).
+  pose proof (pop_size k Fit) as Low.
   assert (Stack : stack z = stack h).
   { change (get_reg S64 RSP (bare y) = get_reg S64 RSP h). rewrite R by discriminate. apply place_other. cbn; intuition discriminate. }
   assert (Regs : forall r, In r [RBX;RBP;R14;R15] -> get_reg S64 r y = get_reg S64 r u).

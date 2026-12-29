@@ -67,7 +67,7 @@ Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
   channel_window md os lf cs rc (channels_of (General d)) outgoing resume ->
   (forall m fuel, exists y, SelectDriver.site os md y (mkLConfig lf cs m fuel) resume) ->
   find_fn ge name = Some (Semantics.Defined g) -> map fst (fn_params g) = firstn n (map arg_class args) ->
-  (n <= List.length args)%nat -> (k <= 4)%nat -> fn_blocks g = first::bs -> local_objects g = [] ->
+  (n <= List.length args)%nat -> (k <= 64)%nat -> fn_blocks g = first::bs -> local_objects g = [] ->
   fn_ret g = SelectResult.result_type rc d -> lookup va_snapshot (bindings g (firstn n xs)) = None ->
   (forall x k, In (k,x) (fn_params (private_body g)) -> In (P,x) (fn_params (private_body g)) -> k = P) ->
   In x (items md) -> fn x = g -> action x = Entry -> SelectLayout.listing os (index x) g (lowered x) (context x) ->

@@ -126,7 +126,7 @@ Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v before la
   let start := stack v + packet_drop extra in let p := start + save_size extra in
   In r [RVoid; RClass W; RClass L; RClass P] -> Abi.adapter_return r = Some res ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
-  (packet_drop extra = 0 \/ packet_drop extra = 16) -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
+  0 <= packet_drop extra <= 496 -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
   (forall x, start <= x <= p+8 -> accessible S64 x v = true) -> extra_words extra before v start ->
   read_at S64 (bytes v) p = get_reg S64 RBX before -> (last < List.length code)%nat ->
   read_at S64 (bytes v) (p+8) = address_of a last ->

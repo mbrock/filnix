@@ -13,7 +13,7 @@ Local Open Scope Z_scope.
 Lemma link md outer cs parent before ls rc entry mid u t outgoing alloc drop :
   suspended md outer cs parent before ls rc entry entry -> stack entry <= stack outer ->
   stack entry + 8 + outgoing = stack before -> stack mid + 32 + alloc = stack entry ->
-  0 <= outgoing -> 0 <= alloc -> outgoing + alloc + 64 <= 1072 -> (drop = 0 \/ drop = 16) ->
+  0 <= outgoing -> 0 <= alloc -> outgoing + alloc + 64 <= 1072 -> (0 <= drop <= 496 /\ drop mod 16 = 0) ->
   thunk_saves entry mid -> protected mid u -> get_reg S64 RBX mid = tls parent ->
   stack t + 8 + drop = stack u -> top_link parent t = top_link parent entry ->
   get_reg S64 RBX t = tls parent -> (forall r, In r [RBP;R14;R15] -> get_reg S64 r t = get_reg S64 r u) ->

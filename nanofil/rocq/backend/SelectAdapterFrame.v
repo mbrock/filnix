@@ -83,7 +83,7 @@ Definition thunk_link md outer cs parent before ls caller entry mid s outgoing a
   top_link parent s = top_link parent before /\
   (forall p, stack before <= p < stack outer + 8 -> bytes s p = bytes before p) /\
   stack entry + 8 + outgoing = stack before /\ stack mid + 32 + alloc = stack entry /\
-  stack s + 32 + pop = stack mid /\ (pop = 0 \/ pop = 16) /\
+  stack s + 32 + pop = stack mid /\ (0 <= pop <= 496 /\ pop mod 16 = 0) /\
   0 <= outgoing /\ 0 <= alloc /\ outgoing + alloc + 64 <= 1072 /\
   get_reg S64 RBX s = tls parent /\ get_reg S64 RBX mid = tls parent /\
   get_reg S64 RBP s = get_reg S64 RBP mid /\

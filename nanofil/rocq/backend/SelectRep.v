@@ -526,7 +526,7 @@ Definition intact rc s before v := forall a, private_word rc s a ->
 Definition thunk_registers parent before u := exists outgoing alloc pop,
   let sp := stack before - outgoing - 8 in
   0 <= outgoing /\ 0 <= alloc /\ outgoing + alloc + 64 <= 1072 /\
-  (pop = 0 \/ pop = 16) /\ stack u + pop + 56 + alloc = sp /\
+  (0 <= pop <= 496 /\ pop mod 16 = 0) /\ stack u + pop + 56 + alloc = sp /\
   get_reg S64 RBP u = sp - 8 /\ get_reg S64 RBX u = tls parent /\
   read_at S64 (bytes u) (sp-8) = get_reg S64 RBP before /\
   read_at S64 (bytes u) (sp-16) = get_reg S64 RBX before /\

@@ -40,7 +40,7 @@ Definition accepts md n sig args caller d := let sy := Abi.module_symbols md in
   match find_direct n md with
   | Some (Semantics.Defined g) =>
     let count := List.length (fn_params g) in let k := List.length (Abi.fast_params (fn_params g)) in
-    variadic_func g && Nat.leb count (List.length args) && Nat.leb (List.length args) 32 && Nat.leb k 4 &&
+    variadic_func g && Nat.leb count (List.length args) && Nat.leb (List.length args) 32 &&
     (0 <? sig) && (sig <? size_modulus S64) && function_ok md n && separate g &&
     same_classes (map fst (fn_params g)) (firstn count (map SelectPacket.arg_class args)) &&
     same_return (fn_ret g) (SelectResult.result_type caller d) &&
@@ -61,7 +61,7 @@ Lemma accepted md os n sig args caller d : let sy := Abi.module_symbols md in
   force_pieces (module_code_allocated md) = Some os -> accepts md n sig args caller d = true ->
   exists g pl rc need ws res, let count := List.length (fn_params g) in let k := List.length (Abi.fast_params (fn_params g)) in
     find_direct n md = Some (Semantics.Defined g) /\ variadic_func g = true /\
-    (count <= List.length args)%nat /\ (List.length args <= 32)%nat /\ (k <= 4)%nat /\
+    (count <= List.length args)%nat /\ (List.length args <= 32)%nat /\ (k <= 64)%nat /\
     0 < sig < size_modulus S64 /\ function_ok md n = true /\ separate g = true /\
     map fst (fn_params g) = firstn count (map SelectPacket.arg_class args) /\
     fn_ret g = SelectResult.result_type caller d /\ In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] /\
@@ -76,7 +76,11 @@ Proof.
   destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|intros [_ Bad]%andb_true_iff; discriminate].
   destruct (pl_object pl) as [|need ws res] eqn:Kind; [intros [_ Bad]%andb_true_iff; discriminate|].
   rewrite Built,!andb_true_iff,!Nat.leb_le,!Z.ltb_lt,Z.leb_le.
-  intros [[[[[[[[[[[Var Fixed] Count] Width] Low] High] Ok] Sep] Params] Ret] Types] [[Room Cut] Lines]].
+  intros [[[[[[[[[[Var Fixed] Count] Low] High] Ok] Sep] Params] Ret] Types] [[Room Cut] Lines]].
+  assert (Width : (List.length (Abi.fast_params (fn_params g)) <= 64)%nat).
+  { enough (forall ps, (List.length (Abi.fast_params ps) <= 2 * List.length ps)%nat) by
+      (specialize (H (fn_params g)); lia).
+    unfold Abi.fast_params. induction ps as [|[k id] ps IH]; [easy|]. destruct k; cbn; lia. }
   apply same_classes_eq in Params. apply same_return_eq in Ret.
   assert (Result : In (fn_ret g) [RVoid;RClass W;RClass L;RClass P]) by (destruct (fn_ret g) as [[]| |ks|]; cbn; intuition discriminate).
   pose proof (proj2 (Amd64WordFile.lowered_public _ _ _ Lower)) as Obj.

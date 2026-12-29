@@ -1,6 +1,7 @@
 (** The adapter passes the hidden pointer after the fixed arguments.
-    If the fixed prefix occupies three or four registers, the adapter
-    reserves sixteen bytes for one or both words of that pointer. *)
+    Four words fit in registers. The adapter stores the remaining
+    words in consecutive stack slots and rounds the size up to keep
+    the stack aligned. *)
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Syntax Values Memory.
@@ -13,11 +14,15 @@ Local Open Scope Z_scope.
 
 Definition hidden := [Wf L SrcSnapshot;Wf L SrcSnapshot].
 Definition spills (k : nat) := (k-2)%nat.
-Definition pop k := if Nat.eqb (spills k) 0 then 0 else 16.
-Definition stores k := match spills k with
-  | O => []
-  | S n => [ins "mov" "q" [reg "r12";reg "rax"]; ins "mov" "q" [reg "rax";mem 0 "rsp"]] ++
-           match n with O => [] | _ => [ins "mov" "q" [reg "r12";reg "rax"]; ins "mov" "q" [reg "rax";mem 8 "rsp"]] end end.
+Definition pop k := stack_bytes (Z.of_nat (spills k)).
+Definition stores ws zs g := adapter_stack (map (adapter_word true) ws) (slots_from 0 zs) g.
+
+Lemma pop_size k : (k <= 64)%nat -> 8 * Z.of_nat (spills k) <= pop k <= 496 /\ pop k mod 16 = 0.
+Proof.
+  intro Width. unfold pop,stack_bytes,sixteen,spills. split; [|apply Z.mod_mul; lia].
+  pose proof (Z.div_mod (Z.of_nat (k-2)+1) 2 ltac:(lia)).
+  pose proof (Z.mod_pos_bound (Z.of_nat (k-2)+1) 2 ltac:(lia)). lia.
+Qed.
 
 Lemma partition ts (zs : list Z) rs tail g : List.length ts = List.length zs ->
   let ls := map loc (firstn (List.length zs) rs) in
@@ -41,16 +46,16 @@ Proof.
   - destruct ts as [|[k op] ts],zs as [|z zs]; try discriminate; try reflexivity. apply IH. now injection Len.
 Qed.
 
-Lemma packet_layout v b m n ws zs g : Forall2 (fetch v b m n) ws zs -> (List.length zs <= 4)%nat ->
+Lemma packet_layout v b m n ws zs g : Forall2 (fetch v b m n) ws zs ->
   let all := ws ++ hidden in let values := zs ++ [b;b] in let k := List.length zs in
   let ts := map (adapter_word true) all in let ls := fst (fst (typed_locations all Registers)) in
-  reservation all = pop k /\ adapter_stack ts ls g = stores k /\
+  reservation all = pop k /\ adapter_stack ts ls g = stores (skipn 4 all) (skipn 4 values) g /\
   adapter_registers ts ls g = adapter_registers (map (adapter_word true) (firstn 4 all))
     (map loc (firstn (List.length (firstn 4 values)) bank)) g /\
   Forall2 (fetch v b m n) (firstn 4 all) (firstn 4 values) /\
-  skipn 4 values = repeat b (spills k).
+  Forall2 (fetch v b m n) (skipn 4 all) (skipn 4 values) /\ List.length (skipn 4 values) = spills k.
 Proof.
-  intros Fetch Fit all values k ts ls.
+  intros Fetch all values k ts ls.
   assert (Full : Forall2 (fetch v b m n) all values) by (apply Forall2_app; [exact Fetch|repeat constructor]).
   assert (Types : Forall (fun w => float_class (word_class w) = false) all).
   { unfold all,values in Full. unfold all. clear -Full. induction Full as [|w z xx yy Word Tail IH]; constructor; [destruct Word as [i t I [->| ->]|i I|]; reflexivity|exact IH]. }
@@ -58,23 +63,23 @@ Proof.
   assert (Locs : ls = map loc (firstn (List.length values) bank) ++ slots_from 0 (skipn 4 values)).
   { exact (wire_locations (map word_class all) values ltac:(now rewrite length_map) ltac:(now apply Forall_map) bank 0). }
   assert (T : List.length ts = List.length values) by (unfold ts; now rewrite length_map).
-  assert (Extra : skipn 4 values = repeat b (spills k) /\ skipn 4 ts = repeat (L,Some (AoReg "r12")) (spills k)).
-  { unfold values,ts,all,k. rewrite skipn_map, !skipn_app, Size.
-    assert (A : skipn 4 zs = []) by (apply skipn_all2; lia).
-    assert (B : skipn 4 ws = []) by (apply skipn_all2; lia).
-    rewrite A,B. destruct (List.length zs) as [|[|[|[|[|j]]]]]; try lia; split; reflexivity. }
-  destruct Extra as [Extra Stack]. rewrite Locs. split.
-  - rewrite (proj1 (reservation_size _ Types)),Len. unfold values,k. rewrite length_app.
-    destruct (List.length zs) as [|[|[|[|[|j]]]]]; try reflexivity; lia.
+  assert (Count : (List.length values - 4)%nat = spills k).
+  { unfold values,spills,k. rewrite length_app. cbn [List.length]. lia. }
+  rewrite Locs. split.
+  - rewrite (proj1 (reservation_size _ Types)),Len,Count. unfold pop,stack_bytes,sixteen. apply Z.mul_comm.
   - split.
-    + rewrite (stack_part _ _ _ _ _ T). change (List.length bank) with 4%nat. rewrite Stack,Extra.
-      unfold k. destruct (List.length zs) as [|[|[|[|[|j]]]]]; try reflexivity; lia.
+    + rewrite (stack_part _ _ _ _ _ T). unfold ts. now rewrite skipn_map.
     + split.
       * rewrite length_firstn. replace (firstn (Nat.min 4 (List.length values)) bank) with (firstn (List.length values) bank)
           by (destruct (List.length values) as [|[|[|[|[|j]]]]]; reflexivity).
         rewrite <- (firstn_map (adapter_word true) 4 all). apply (partition ts values bank); [exact T|].
-        rewrite Extra. unfold k. destruct (List.length zs) as [|[|[|[|[|j]]]]]; try lia; cbn; intros x H;
-          repeat destruct H as [<-|H]; try contradiction; eexists; reflexivity.
-      * split; [|exact Extra]. clear -Full. generalize 4%nat. intro count. revert count.
-        induction Full; intros [|count]; constructor; auto.
+        clear. generalize (skipn 4 values) 0. intros vs. induction vs; intros i x H; [contradiction|].
+        destruct H as [<-|H]; [eexists; reflexivity|now apply (IHvs (i+1))].
+      * rewrite length_skipn,Count. split; [|split; [|reflexivity]].
+        -- clear -Full. generalize 4%nat. induction Full; intros [|count]; constructor; auto.
+        -- clear -Full. generalize 4%nat. induction Full as [|w z ws' zs' Word Tail IH]; intros [|count].
+           ++ constructor.
+           ++ constructor.
+           ++ exact (Forall2_cons _ _ Word Tail).
+           ++ exact (IH count).
 Qed.

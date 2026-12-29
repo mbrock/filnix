@@ -44,10 +44,10 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   tls u = tls s -> get_reg S64 RBX u = tls s -> get_reg S64 RSI u = 8 * Z.of_nat (List.length args) ->
   SelectGenericSend.packet_at c (home_lower w K m ro u) u 0 args xs -> (List.length args <= 32)%nat ->
   amd64_reaches a c pc u -> nth_error code pc = Some SelectVariadicRoute.helper ->
-  limit s - 1072 <= stack u -> 32 <= stack u <= stack s-24 -> stack u mod 16 = 0 ->
+  limit s - 1072 <= stack u -> 504 <= stack u <= stack s-24 -> stack u mod 16 = 0 ->
   limit s - stack_slack + 16 + pop k + depth (context x) <= stack u ->
   packed rc parent before (view (lo_place lo f) st) R args xs raw -> find_fn ge name = Some (Semantics.Defined g) ->
-  map fst (fn_params g) = firstn n (map arg_class args) -> (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 4)%nat ->
+  map fst (fn_params g) = firstn n (map arg_class args) -> (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 64)%nat ->
   fn_blocks g = first::bs -> local_objects g = [] -> variadic_func g = true -> fn_ret g = SelectResult.result_type rc d ->
   lookup va_snapshot (bindings g (firstn n xs)) = None ->
   (forall x k, In (k,x) (fn_params (private_body g)) -> In (P,x) (fn_params (private_body g)) -> k = P) ->
@@ -74,7 +74,7 @@ Proof.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
-  assert (Floor : limit s - stack_slack <= stack u - 32) by (unfold stack_slack; lia).
+  assert (Floor : limit s - stack_slack <= stack u - 512) by (unfold stack_slack; lia).
   refine (SelectPromotion.call w md a hs ge lo cut rel c l pc u args xs K ro arrays Ready Honest Built External Path Line
     ltac:(fold s; lia) Align TLS Length Count Packet Heap Prefix _).
   intros v more flags arr b mem Loan Call Pair Words Fresh Extent Empty Root Ext Held At.
@@ -84,15 +84,15 @@ Proof.
   refine (SelectSnapshotEnter.enter w md a hs ge cut rel c (S pc) v more flags arr f st label tail j cs m fuel r name args g xs first bs b
     rc parent before R raw (lowered x) (context x) im generic need ws res body target Program Replay Extent Ready BackV Held Fresh Empty Root
     eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack Find Types Enough Small Fit Blocks Locals Var Absent Unique Lower CtxG Inputs
-    Object Ret Link Own (Read _ _) Bound Labels Here Open _).
-  intros y last final arrays' zs inner t init next Steps Past Grow New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
-  destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k b _ zs outgoing alloc
-    Ready Map Loan Call TLS Limit BX ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
+    Object Ret Link Own (fun h => Read h _) Bound Labels Here Open _).
+  intros y last final arrays' zs h inner t init next Steps Past Grow New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
+  destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
+    Ready Map Loan Call TLS Limit BX Fit ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
     Out Size Room Saves Protect Reg Head Top Same Plan Ctx Body Framed NZ Apart)
     as (LinkedFrame & Child & Pos & Aligned & Limit' & Head' & Older & Mapped & Change & Above).
   change (stack t + 8 + pop k = stack u) in Pos. change (limit t = limit s) in Limit'.
-  assert (Drop : 0 <= pop k <= 16) by (unfold pop; destruct (Nat.eqb _ _); lia).
-  destruct (Receive Change ltac:(lia) ltac:(fold s; lia)) as (Args & Incoming & Borrow & Index).
+  pose proof (pop_size k Fit) as Drop.
+  destruct (Receive Change ltac:(lia) ltac:(fold s k; lia)) as (Args & Incoming & Borrow & Index).
   destruct (SelectSnapshotLive.live w md rt c l entry u v t callers links g first bs init fuel mem K ro arrays more flags arrays' final
     Ready ltac:(discriminate) Blocks Locals Chain Parents Wait Old Child Older Ext Grow New Incoming TLS ltac:(fold s; lia) Top Head' Links Scan Free Mapped Change Above)
     as (Roots & Stack' & All).

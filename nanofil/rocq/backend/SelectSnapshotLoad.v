@@ -36,7 +36,7 @@ Hypothesis Count : (n <= 32)%nat.
 Lemma displacement i : (i < n)%nat -> fits_signed S32 (8*Z.of_nat i) = true.
 Proof. intro I. apply fits_signed_iff. change (-2147483648 <= 8*Z.of_nat i < 2147483648). lia. Qed.
 
-Lemma payload u i r : In r bank -> (i < n)%nat -> bytes u = bytes v -> mapped u = mapped v ->
+Lemma payload u i r : In r (("a",RAX)::bank) -> (i < n)%nat -> bytes u = bytes v -> mapped u = mapped v ->
   get_reg S64 R12 u = b ->
   moves a c lo l u [ins "mov" "q" [mem (8*Z.of_nat i) "r12";reg (reg64 (fst r))]]
     (set_reg S64 (snd r) (read_at S64 (m_bytes (lc_mem l)) (b+8*Z.of_nat i)) u).
@@ -47,7 +47,7 @@ Proof.
   { change (wrap S64 (get_reg S64 R12 u+d) = b+d). rewrite Base. now apply wrap_small. }
   set (line := ins "mov" "q" [mem d "r12";reg (reg64 (fst r))]).
   assert (Decode : audit_decode line = Some (Ordinary (ILoad S64 (mkAddress R12 d) (snd r)))).
-  { destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; unfold line; lazy -[fits_signed d]; now rewrite Fits. }
+  { destruct Lane as [<-|[<-|[<-|[<-|[<-|[]]]]]]; unfold line; lazy -[fits_signed d]; now rewrite Fits. }
   exists "mov",(Some "q"),[mem d "r12";reg (reg64 (fst r))]. split; [reflexivity|]. split.
   - exists (Basic (Ordinary (ILoad S64 (mkAddress R12 d) (snd r)))). split.
     { unfold file_decode,line,ins in *. cbn [local_call extra_decode helper_form]. now rewrite Decode. }

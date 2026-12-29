@@ -65,3 +65,28 @@ Example too_few : existsb (fun x => match action x with
   | Instruction _ _ _ _ => andb (name_eqb (fn_name (fn x)) (TAtom "pass")) (negb (family short x))
   | _ => false end) (items short) = true.
 Proof. vm_compute. reflexivity. Qed.
+
+(** The caller passes ten fixed words and an extra integer. The
+    adapter must read three pointers from the [[snapshot]] and
+    copy their addresses and bounds to the private stack. *)
+Definition wide := [IFunc ir_fn{ "export" "wide"(P %"a", P %"b", P %"c", P %"d", P %"e", L %"x") -> (RClass P) {
+  @"entry": call %"z" : P = $"five"(P %"a", P %"b", P %"c", P %"d", P %"e", L %"x") => ret %"z"
+} }; IFunc five].
+Definition wide_code := Eval vm_compute in
+  match force_pieces (module_code_allocated wide) with Some os => os | None => [] end.
+
+Example wide_safe w table : memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w)
+  FileCall.owned (SelectImport.links OpenIR.E_safe w table) (sites w) wide (output_lines wide_code).
+Proof.
+  apply safe; [vm_compute; reflexivity| |exists wide_code; vm_compute; now repeat split].
+  split; [intros f [E|[E|[]]]; injection E as <-; reflexivity|].
+  split; [|vm_compute; reflexivity]. intros f pl rc bs b i [E|[E|[]]]; injection E as <-;
+    intros _ _ _ [<-|[]] InI; repeat destruct InI as [<-|InI]; try contradiction; exact I.
+Qed.
+
+(** The thunk still has room for only 32 argument cells. *)
+Example too_many args sig rc d : List.length args = 33%nat ->
+  SelectNamedTarget.accepts wide (TAtom "five") sig args rc d = false.
+Proof.
+  intro Size. unfold SelectNamedTarget.accepts. cbn zeta. rewrite Size. reflexivity.
+Qed.

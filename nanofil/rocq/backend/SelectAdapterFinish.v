@@ -77,7 +77,7 @@ Proof.
   destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & _ & _ & Bound & Address & BodyAt & TailAt & Interior & Rest & Exit).
   rewrite Address in Addr.
   pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done resume v before last None
-    Kind Res Space BackV BX Clear (or_introl eq_refl) Floor) as Run.
+    Kind Res Space BackV BX Clear ltac:(cbn; lia) Floor) as Run.
   cbn [packet_drop save_size] in Run. rewrite !Z.add_0_r in Run.
   specialize (Run ltac:(lia) PagesV I Save Bound Addr).
   set (lines := tl (generic_entry_call res 0 done) ++ [ins "pop" "q" [reg "rbx"];ins0 "ret" []]) in *.
