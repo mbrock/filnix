@@ -51,24 +51,38 @@ Fixpoint checked_since pm p q incoming revpre := match revpre with
 
 Definition points_to l b := existsb (fun t => name_eqb (edge_label t) l) (jump_targets (b_jump b)).
 
-(** We trace each jump back to the block that made it. We stop at
-    joins and at the function entry. A [[poll]] can collect the object
-    and a [[phi]] can overwrite the address, so either ends the search.
-    We visit at most as many blocks as the function contains. *)
-Fixpoint incoming fuel pm f l p q := match fuel with
+Definition away pm p q h := negb (same_home h (pm_home pm p) ||
+  same_home h (pm_lower pm p) || same_home h (pm_home pm q)).
+
+(** A [[phi]] can overwrite a dead pointer even if it defines a different
+    name. We check both cells of each pointer destination against the
+    address, its lower and the checked temporary. *)
+Definition carries pm p q ph := match ph with Phi d k _ =>
+  negb (name_eqb d p || name_eqb d q) && away pm p q (pm_home pm d) &&
+    match k with P => away pm p q (pm_lower pm d) | _ => true end end.
+
+Definition share width (rest : list block) := match rest with
+  | [] => width
+  | _ => Nat.div width (S (length rest)) end.
+
+(** Every path into a join must carry the same check. A [[poll]] ends
+    the search because the collector can reclaim the object. We divide
+    the search budget among predecessors so that a chain of diamonds
+    cannot make us visit exponentially many paths. *)
+Fixpoint incoming fuel width pm f l p q := match fuel with
   | O => false
   | S n =>
   match fn_blocks f, find_block l (fn_blocks f), filter (points_to l) (fn_blocks f) with
-  | first::_, Some b, [prev] =>
-    match b_phis b with
-    | [] => negb (name_eqb (b_label first) l) && negb (polls_into f (b_label prev) l) &&
-      (checked_since pm p q false (rev (b_insts prev)) ||
-       (checked_since pm p q true (rev (b_insts prev)) && incoming n pm f (b_label prev) p q))
-    | _ => false end
+  | first::_, Some b, prev::rest =>
+    let budget := share width rest in
+    negb (name_eqb (b_label first) l) && negb (Nat.eqb budget 0) && forallb (carries pm p q) (b_phis b) &&
+    forallb (fun x => negb (polls_into f (b_label x) l) &&
+      (checked_since pm p q false (rev (b_insts x)) ||
+       (checked_since pm p q true (rev (b_insts x)) && incoming n budget pm f (b_label x) p q))) (prev::rest)
   | _,_,_ => false
   end end.
 
-Definition incoming_check pm f l p q := incoming (length (fn_blocks f)) pm f l p q.
+Definition incoming_check pm f l p q := let n := length (fn_blocks f) in incoming n n pm f l p q.
 
 Definition window pm f pt p q := match pt with
   | Snapshot _ _ => False
@@ -115,19 +129,24 @@ Qed.
 
 Definition vacant f pt := forall pm p q, ~ window pm f pt p q.
 
-Lemma incoming_more n pm f l p q : incoming n pm f l p q = true -> incoming (S n) pm f l p q = true.
+Lemma incoming_more n width more pm f l p q : (width <= more)%nat ->
+  incoming n width pm f l p q = true -> incoming (S n) more pm f l p q = true.
 Proof.
-  revert l. induction n as [|n IH]; intros l; [discriminate|].
+  revert l width more. induction n as [|n IH]; intros l width more Le; [discriminate|].
   cbn [incoming] in IH |- *. destruct (fn_blocks f) as [|a bs]; [discriminate|].
   destruct (find_block _ _) as [b|]; [|discriminate].
-  destruct (filter _ _) as [|prev [|other more]]; try discriminate.
-  destruct (b_phis b); [|discriminate]. specialize (IH (b_label prev)).
-  rewrite !andb_true_iff,!orb_true_iff,!andb_true_iff. tauto.
+  destruct (filter _ _) as [|prev rest]; [discriminate|].
+  assert (Grow : (share width rest <= share more rest)%nat).
+  { unfold share. destruct rest; [exact Le|now apply Nat.Div0.div_le_mono]. }
+  rewrite !andb_true_iff,!negb_true_iff,!Nat.eqb_neq,!forallb_forall.
+  intros [[[First Positive] Phis] All]. repeat split; try assumption; try lia.
+  intros x Member. specialize (All x Member). rewrite !andb_true_iff,!orb_true_iff,!andb_true_iff in All |- *.
+  specialize (IH (b_label x) _ _ Grow). tauto.
 Qed.
 
 Lemma incoming_facts pm f l p q : incoming_check pm f l p q = true ->
   (forall first bs, fn_blocks f = first::bs -> b_label first <> l) /\
-  (forall b, find_block l (fn_blocks f) = Some b -> b_phis b = []) /\
+  (forall b, find_block l (fn_blocks f) = Some b -> forallb (carries pm p q) (b_phis b) = true) /\
   (forall prev t, In prev (fn_blocks f) -> In t (jump_targets (b_jump prev)) -> edge_label t = l ->
     polls_into f (b_label prev) l = false /\
     checked_since pm p q (incoming_check pm f (b_label prev) p q) (rev (b_insts prev)) = true).
@@ -136,17 +155,21 @@ Proof.
   destruct fuel as [|n]; [discriminate|]. intro Test. cbn [incoming] in Test. revert Test.
   destruct (fn_blocks f) as [|a bs]; [discriminate|].
   destruct (find_block _ _) as [b|]; [|discriminate].
-  destruct (filter _ _) as [|prev [|other more]] eqn:Only; try discriminate.
-  destruct (b_phis b) eqn:Phis; [|discriminate]. rewrite !andb_true_iff,!negb_true_iff.
-  intros [[First Poll] Check]. split; [intros x xs Eq; injection Eq as <- <-; now apply name_eqb_false|].
+  destruct (filter _ _) as [|prev rest] eqn:Only; [discriminate|].
+  rewrite !andb_true_iff,!negb_true_iff.
+  intros [[[First _] Phis] All]. split; [intros x xs Eq; injection Eq as <- <-; now apply name_eqb_false|].
   split; [intros x Eq; now injection Eq as <- |]. intros x t Member Edge Label.
   assert (Hit : In x (filter (points_to l) (a::bs))).
   { apply filter_In. split; [exact Member|]. apply existsb_exists. exists t. split; [exact Edge|now apply name_eqb_true]. }
-  rewrite Only in Hit. destruct Hit as [<-|[]]. split; [exact Poll|].
+  rewrite Only in Hit. apply forallb_forall with (x:=x) in All; [|exact Hit].
+  apply andb_true_iff in All as [Poll Check]. split; [now apply negb_true_iff|].
   apply orb_true_iff in Check as [Seed|Carry].
-  - revert Seed. generalize (rev (b_insts prev)). intros xs. induction xs as [|i xs IH]; [discriminate|].
+  - revert Seed. generalize (rev (b_insts x)). intros xs. induction xs as [|i xs IH]; [discriminate|].
     cbn [checked_since]. destruct (starts_check p q i); [reflexivity|]. rewrite !orb_false_l,!andb_true_iff. tauto.
-  - apply andb_true_iff in Carry as [Check Earlier]. now rewrite (incoming_more _ _ _ _ _ _ Earlier).
+  - apply andb_true_iff in Carry as [Check Earlier].
+    assert (Le : (share (S n) rest <= S n)%nat).
+    { unfold share. destruct rest; [lia|apply Nat.Div0.div_le_upper_bound; nia]. }
+    now rewrite (incoming_more _ _ _ _ _ _ _ _ Le Earlier).
 Qed.
 
 Lemma no_poll pm f l p q from : incoming_check pm f l p q = true -> polls_into f from l = false.

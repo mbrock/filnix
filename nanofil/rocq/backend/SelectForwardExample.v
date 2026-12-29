@@ -25,12 +25,12 @@ Proof. vm_compute. repeat split. Qed.
 (** The allocator gives the sum its own register. We change the plan
     to put the sum in the pointer's register instead. Both later
     accesses must now fail the reuse test. *)
-Definition clobber x := let rc := context x in
+Definition clobber d x := let rc := context x in
   Item (index x) (fn x) (lowered x)
-    (mkRCtx (rc_cx rc) (nm_add (TAtom "y") HR10 (rc_reg rc)) (rc_class rc)
+    (mkRCtx (rc_cx rc) (nm_add (TAtom d) HR10 (rc_reg rc)) (rc_class rc)
       (rc_saves rc) (rc_framed rc) (rc_sy rc)) (action x).
 
-Example overwritten : existsb fam_forward (map clobber (items again)) = false.
+Example overwritten : existsb fam_forward (map (clobber "y") (items again)) = false.
 Proof. vm_compute. reflexivity. Qed.
 
 (** This function writes the same field twice and reads it back.
@@ -56,7 +56,7 @@ Proof. vm_compute. repeat split. Qed.
 (** The first [[poll]] runs before the check. The branch can then
     reuse the checked address on its left arm. If that arm starts
     with another poll, the collector may have reclaimed the object.
-    We also stop at a join because either arm could reach it. *)
+    Both paths into a join must preserve the checked address. *)
 Definition diamond left right := [IFunc ir_fn{ "export" "again"(P %"p", W %"b") -> (RClass L) {
   @"entry": => goto poll "check";
   @"check": %"q" : A = (Check 0 8 Read 1) %"p";
@@ -73,8 +73,43 @@ Proof. vm_compute. repeat split. Qed.
 Example poll_cut : existsb fam_forward (items (diamond (Poll (TAtom "yes")) (To (TAtom "exit")))) = false.
 Proof. vm_compute. reflexivity. Qed.
 
-Example join_cut : let md := diamond (To (TAtom "yes")) (To (TAtom "yes")) in
-  valid md = Some true /\ existsb fam_forward (items md) = false.
+Example join_seed : let md := diamond (To (TAtom "yes")) (To (TAtom "yes")) in
+  valid md = Some true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.
+
+(** The second load follows the join by one block. A poll on the
+    longer path alone suffices to rule out reuse on both paths. *)
+Definition fork edge2 := [IFunc ir_fn{ "export" "fork"(P %"p", W %"b") -> (RClass L) {
+  @"entry": %"q" : A = (Check 0 16 Read 8) %"p";
+    %"x" : L = (RawLoad LdL 0) %"q" => br %"b" ? "join" : "other";
+  @"other": => goto edge(edge2);
+  @"join": => goto "last";
+  @"last": %"v" : L = (RawLoad LdL 8) %"q" => ret %"v"
+} }].
+
+Example upstream : let md := fork (To (TAtom "join")) in
+  valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true /\
+  existsb fam_forward (items (fork (Poll (TAtom "join")))) = false.
+Proof. vm_compute. repeat split. Qed.
+
+(** Each iteration checks a fresh address before the branch. The [[phi]]
+    writes the next decision to a different register. Moving that write
+    to the address register invalidates the check. *)
+Definition loop back := [IFunc ir_fn{ "export" "again"(P %"arg", W %"flag") -> RVoid {
+  @"entry": => goto "start";
+  @"start": (Flight (TAtom "p") Add [FAddress (Tmp (TAtom "arg")); FValue (Const 8)] (LowerOf (Tmp (TAtom "arg"))));
+    %"q" : A = (Check 0 16 Read 8) %"p";
+    %"x" : L = (RawLoad LdL 0) %"q" => br %"flag" ? "left" : "right";
+  @"left": => goto "join";
+  @"right": => goto "join";
+  @"join" [%"i" : W = phi("left" => #0, "right" => #1)]: => goto "last";
+  @"last": %"v" : L = (RawLoad LdL 8) %"q" => br %"i" ? edge(back) : "exit";
+  @"exit": => ret void
+} }].
+
+Example phi_loop : let md := loop (Poll (TAtom "start")) in
+  valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true /\
+  existsb fam_forward (map (clobber "i") (items md)) = false /\ valid (loop (To (TAtom "start"))) = Some false.
 Proof. vm_compute. repeat split. Qed.
 
 (** The middle block does not touch the pointer. Looking back just
@@ -87,7 +122,7 @@ Example two_hops : let md := [IFunc ir_fn{ "export" "chain"(P %"p") -> (RClass L
 } }] in valid md = Some true /\ (exists os, Amd64Compiled.force_pieces (module_code_allocated md) = Some os) /\
   forallb (family md) (items md) = true /\
   existsb (fun x => let pm := LocatedAllocation.allocated_placement (fn x) (lowered x) (context x) in
-    fam_forward x && negb (SelectForwardWindow.incoming 1 pm (fn x) (TAtom "last") (TAtom "p") (TAtom "q")))
+    fam_forward x && negb (SelectForwardWindow.incoming 1 1 pm (fn x) (TAtom "last") (TAtom "p") (TAtom "q")))
     (items md) = true.
 Proof. vm_compute. repeat split. eexists. reflexivity. Qed.
 

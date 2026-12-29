@@ -42,16 +42,44 @@ Proof.
   exists ptr. split; [reflexivity|]. split; [exact OK|now rewrite Out,Name,lookup_put_same].
 Qed.
 
+Lemma same_home_refl x : same_home x x = true.
+Proof.
+  destruct x as [r|a|n b]; [destruct r; reflexivity|apply Z.eqb_refl|].
+  cbn [same_home]. rewrite (proj2 (name_eqb_true n n) eq_refl). now destruct b.
+Qed.
+
 Lemma avoids_cell pm d k h : avoids pm h d = true -> ~ occupies pm d k h.
 Proof.
-  assert (Self : forall x, same_home x x = true).
-  { intros [r|a|n b]; [destruct r; reflexivity|apply Z.eqb_refl|].
-    cbn [same_home]. rewrite (proj2 (name_eqb_true n n) eq_refl). now destruct b. }
-  unfold avoids. intros Test [->|[_ ->]]; rewrite Self in Test; [discriminate|now rewrite orb_true_r in Test].
+  unfold avoids. intros Test [->|[_ ->]]; rewrite same_home_refl in Test; [discriminate|now rewrite orb_true_r in Test].
 Qed.
 
 Lemma same_name (x y : name) : {x=y}+{x<>y}.
 Proof. destruct (name_eqb x y) eqn:E; [left; now apply name_eqb_true|right; now apply name_eqb_false]. Qed.
+
+(** A [[phi]] writes its destination even when the incoming value already
+    occupies the right register. Only the three cells that carry the
+    earlier check need to stay unchanged. *)
+Lemma phi_cells f b pm p q e e' st last :
+  In b (fn_blocks f) -> pm_temps pm = function_temps f -> NoDup (map fst (function_temps f)) ->
+  forallb (carries pm p q) (b_phis b) = true ->
+  LocatedLive.changes (map Single.phi_name (b_phis b)) e e' -> writes pm (map Single.phi_name (b_phis b)) e e' st last ->
+  forall h, In h [pm_home pm p; pm_lower pm p; pm_home pm q] -> last h = st h.
+Proof.
+  intros Block Temps Unique Test Change [_ W] h Hit. apply W. intros d k Member Def.
+  assert (InD : In d (map Single.phi_name (b_phis b))).
+  { destruct (in_dec same_name d (map Single.phi_name (b_phis b))) as [Yes|No]; [exact Yes|].
+    destruct Def as [Yes|Diff]; [exact Yes|elim Diff; now apply Change]. }
+  apply in_map_iff in InD as ([n j pairs] & Eq & Ph). cbn in Eq. subst n.
+  assert (Class : In (d,j) (function_temps f)).
+  { apply in_or_app. right. apply in_flat_map. exists b. split; [exact Block|].
+    apply in_or_app. left. apply in_map_iff. exists (Phi d j pairs). now split. }
+  rewrite Temps in Member. rewrite (unique_class _ _ _ _ Unique Member Class).
+  apply forallb_forall with (x:=Phi d j pairs) in Test; [|exact Ph].
+  cbn [carries] in Test. apply andb_true_iff in Test as [Data Lower]. apply andb_true_iff in Data as [_ Data].
+  assert (Not : away pm p q h <> true).
+  { unfold away. destruct Hit as [<-|[<-|[<-|[]]]]; rewrite same_home_refl; now rewrite ?orb_true_r. }
+  intros [->|[-> ->]]; contradiction.
+Qed.
 
 Lemma flight_result ge f e ls why l tail j cs m fuel d op args src cfg :
   step_rel ge (mkConfig (Semantics.mkFrame f e ls why
@@ -131,17 +159,20 @@ Proof.
   cbn [placed fr_fn fr_at lf_fn lf_at lf_store] in *. fold lo in Win,Reg,Slot,Ghost,Out |- *. set (pl := lo_place lo g) in *.
   destruct H.
   1: { inversion R; subst. eapply False_ind. eapply arrival; eassumption. }
-  1,3: left; assert (Carry : forall h, s3 h = st h) by (
+  1,3: left; assert (Carry : forall h, In h [pm_home pl p;pm_lower pl p;pm_home pl q] -> s3 h = st h) by (
     cbn [lost_before lost_during lost_after point_defs] in L,During,After,W;
     try (pose proof (block_start _ _ _ [] _ H eq_refl eq_refl _ _ _ Win) as Test;
-      pose proof (proj1 (proj2 (incoming_facts _ _ _ _ _ Test)) _ H) as Empty;
-      rewrite H,Empty in W; rewrite Empty in H0;
+      pose proof (proj1 (proj2 (incoming_facts _ _ _ _ _ Test)) _ H) as Phis;
+      rewrite H in W;
       assert (End : loses nothing s2 s3) by (destruct from; [rewrite (no_poll _ _ _ _ _ _ Test) in After|]; exact After);
       clear After; rename End into After);
-    intros h; rewrite (loses_nothing _ _ After), (proj2 W h), (loses_nothing _ _ During), (loses_nothing _ _ L);
-    try reflexivity; intros d k Member [Bad|Diff]; [contradiction|elim Diff; apply H0; simpl; tauto]);
-    split; [split; [|unfold read_temp in Out; rewrite !Carry in Out;
-      exact (conj PIn (conj QIn (conj Reg (conj (ex_intro _ off Slot) (conj Ghost Out))))) ]|intros; apply Carry].
+    intros h Hit; rewrite (loses_nothing _ _ After);
+    try rewrite (phi_cells g _ pl p q _ _ _ _ (proj1 (find_block_in _ _ _ H)) (inventory _ _ _ Layout g M)
+      (valid_function_temps _ _ V M) Phis H0 W h Hit);
+    try rewrite (proj2 W h) by (intros d k Member [Bad|Diff]; [contradiction|elim Diff; apply H0; simpl; tauto]);
+    now rewrite (loses_nothing _ _ During), (loses_nothing _ _ L));
+    split; [split; [|unfold read_temp in Out; rewrite !Carry in Out by (simpl; tauto);
+      exact (conj PIn (conj QIn (conj Reg (conj (ex_intro _ off Slot) (conj Ghost Out))))) ]|intros h [->|[_ ->]]; apply Carry; simpl; tauto].
   1: { exact (block_start _ _ _ [] _ H eq_refl eq_refl _ _ _ Win). }
   1: { inversion R as [| |blk k ins Found Reachable Suffix Bound Scope]; subst.
        pose proof (proj1 (find_block_in _ _ _ Found)) as Member.

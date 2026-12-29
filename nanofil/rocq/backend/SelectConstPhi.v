@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Machin
   Amd64StaticUsesLines Amd64Compiled Amd64File Located LocatedAllocation LocatedTyped LocatedCuts LocatedNeed
   Gimso SelectRep SelectFile SelectLayout SelectFragment SelectCopy SelectMoves SelectJump SelectDriver SelectInv
   SelectWindows SelectLiveness.
-From Backend Require SelectPhi SelectFused SelectPair SelectPhiMoves SelectEdgeState SelectPollPath SelectMoveExamples SelectLocalJump.
+From Backend Require SelectPhi SelectFused SelectPair SelectPhiMoves SelectEdgeState SelectForwardKeep SelectMoveExamples SelectLocalJump.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -87,18 +87,17 @@ Proof.
   { destruct Path as (z & init & start & N & S & Steps). exists z,init,start. split; [exact N|]. split; [exact S|].
     eapply append_core; eassumption. }
   assert (Strip : local_path ge lo [] first out) by (unfold first;rewrite Insts;now apply local_locations).
-  destruct Live as (K & ro & arrays & Kept & Exclude & [Active _] & Parents & Scanned & Free).
-  destruct (SelectPollPath.follow w md ge c first out K m ro v Valid Plain Reads Env Ready Reached Strip Active)
-    as (Steps & Final & Last).
+  destruct Live as (K & ro & arrays & Kept & Exclude & Active & Parents & Scanned & Free).
+  pose proof (local_run _ _ _ _ _ Strip) as Steps.
+  destruct (SelectForwardKeep.follow_body w md ge c first out K ro v Valid Plain Reads Env Ready Reached Strip Active)
+    as (Final & Last).
   exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply leaf. split; [now apply Next|].
   constructor; try assumption.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready AtReplay One eq_refl) Strip).
   - apply running; [|exists s0;destruct Frame;now constructor|exact StartItem].
     split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
   - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [exact Exclude|]. split; [|exact (conj Parents (conj Scanned Free))].
-    apply SelectRetained.at_cut; [|exact Last]. intros pm i j' Win.
-    pose proof (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip _ _ _ Win) as Check.
-    rewrite (proj1 (proj2 (SelectForwardWindow.incoming_facts _ _ _ _ _ Check)) _ Found) in Ps. discriminate.
+    exact Last.
   - eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |exact Words].
     intro Once. pose proof (SelectLocalJump.target_of _ _ _ _ _ _ _ _ _ _ _ _ _ (To dst) Program Ready Path (or_introl eq_refl) Once target Found) as NoneLeft.
     rewrite Insts,(skip_declarations _ _ Skip) in NoneLeft.
