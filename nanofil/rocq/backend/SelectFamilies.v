@@ -415,8 +415,8 @@ Proof.
   rewrite F,(call_start _ _ _ _ _ FileReady F Blocks Locals Var) in Fr. injection Fr as <-.
   assert (Spec : function_interface sy f = Some (from_plan pl (rc_cx rc))).
   { unfold function_interface,selected_emitter,sy. rewrite P,Ret,Plain,R. reflexivity. }
-  pose proof FileReady as [(Member & spec & world & Iface & _ & _ & Machine & Call & _ & Stack & _) _].
-  rewrite F in Member,Iface. fold sy in Iface. rewrite Spec in Iface. injection Iface as <-.
+  pose proof FileReady as [(Member & spec & world & Iface & _ & _ & Machine & Call & _ & Stack & Args) _].
+  rewrite F in Member,Iface,Args. fold sy in Iface. rewrite Spec in Iface. injection Iface as <-.
   assert (BodyEntry : act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) \/
     (act = Entry /\ has_private_entry (entry_plan f pl) = true)).
   { destruct (has_private_entry (entry_plan f pl)) eqn:H; destruct Kind as [-> | ->]; auto.
@@ -466,9 +466,10 @@ Proof.
     - subst v0. destruct (has_private_entry _) eqn:E; [discriminate|]. unfold shim in Shim. rewrite E in Shim.
       injection Shim as <-. split; [repeat split|intros; reflexivity].
     - destruct Before as [rs' [Eq A]]. rewrite Shim in Eq. now injection Eq as <-. }
-  pose proof Call as Caller. destruct Call as [Well _]. rewrite F in Stack.
-  destruct (image_range rc c world (incoming_registers pl) (eq_sym Machine) Well) as (Low & High & _ & Sep).
-  pose proof (proj1 (saved_correct rt rc c im Saved Low High Sep)) as Layout.
+  destruct Call as (Well & _ & Room & Mapping).
+  pose proof (call_extent _ _ Well) as Extent.
+  change (8 <= depth rc + 8 + 16 <= Amd64AuditWorld.sp world) in Extent.
+  change (limit (initial world) < Amd64AuditWorld.sp world - (depth rc + 8 + 16) + 16) in Room.
   pose proof (entry_lines f pl rc Ret) as Lines.
   set (x := Item i f pl rc act) in *.
   set (body := setup_lines rc ++ transfers f pl rc).
@@ -480,17 +481,17 @@ Proof.
   assert (Pm : lo_place lo f = allocated_placement f pl rc).
   { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite P,R. }
   unfold initial_store in Seed. rewrite F,P,R,Image in Seed. cbn [fr_env] in Seed.
-  assert (Moves : forall w u, initial w = call_machine c -> objects w = call_memory c ->
-    caller (bounds (from_plan pl (rc_cx rc))) w -> arguments w (fn_params f) (call_arguments c) (inputs f) ->
+  assert (Moves : forall u, placed_call (bounds (from_plan pl (rc_cx rc))) world ->
     opened rc v0 u -> installs rt rc c (fun v => origin_set rt f rc (call_machine c) v /\ frame rc (call_machine c) v /\
       homes (lo_place lo f) rc (call_machine c) st v) (transfers f pl rc) u).
-  { intros w' u Init Mem [Placed _] Args Open. rewrite Seed,Pm.
-    refine (install_image rt rc c f pl im w' u rs v0 F Init Pos Placed Args _
+  { intros u Placed Open. rewrite Seed,Pm. rewrite F in Stack.
+    refine (install_image rt rc c f pl im world u rs v0 F (eq_sym Machine) Pos Placed Args _
       (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Image Saved OriginTest (origin_address x "c" X (or_introl eq_refl)) Params Shim Setup Open).
     intros k InK. rewrite Machine. destruct (Stack k InK) as (Nonneg & Bound & Granted).
     split; [exact Nonneg|]. split; [exact Bound|]. intros p Inside. exact (proj1 (proj2 (Granted p Inside))). }
   destruct (prologue md c a ge i f pl rc b bs st [] (-1) (start os x) (transfers f pl rc)
-    _ v0 FileReady F Spec P R List Blocks eq_refl Pos Fits Layout (proj1 Setup) Lines Moves)
+    (bounds (from_plan pl (rc_cx rc))) v0 world Machine Stack ltac:(lia) ltac:(lia)
+    (call_top _ _ Well) (call_thread_top _ _ Well) Mapping (fun _ => Well) P R List Blocks eq_refl Pos Fits (proj1 Setup) Lines Moves)
     as (Label & _ & Steps). rewrite Lines in Steps.
   destruct (first_site os md i f pl rc b bs PublicItem List Blocks) as (End & locs & rest & Insts & Empty & Site).
   set (l := entry_state f st b [] (call_memory c) (-1)).
@@ -509,14 +510,15 @@ Proof.
     pose proof (placed_in_piece pre lines more) as H. unfold lines in H. rewrite <- app_assoc in H. exact H. }
   assert (Len : List.length (head os i f pl rc) = (start os x + List.length body)%nat) by (rewrite Head,length_app,Start; reflexivity).
   set (post := fun (last : lconfig) v => last = l /\ mapped v = mapped (call_machine c) /\
-    untouched (call_machine c) v /\ origin_set rt f rc (call_machine c) v /\ active md (call_machine c) l v).
+    untouched (call_machine c) v /\ origin_set rt f rc (call_machine c) v /\ active md (call_machine c) l v /\
+    frame_space (bounds (from_plan pl (rc_cx rc))) world).
   assert (Init : l = mkLConfig (placed (Semantics.mkFrame f (bindings f (call_arguments c)) [] None (Enter (b_label b) None)) st) [] (call_memory c) (-1))
     by (unfold l,entry_state; now rewrite Locals).
   rewrite <- Init in Path |- *.
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts os md) (rep os md rel)
     (fun dst last v => dst = None /\ last = next /\ exists prev, post prev v) (S (List.length (head os i f pl rc))) l _ lines
     (start os x) l v0 (rt_refl _ _ _) Here _ _ _).
-  - intros dst last v j Reach [-> [-> (prev & _ & M & Safe & Installed & Active)]] Dst.
+  - intros dst last v j Reach [-> [-> (prev & _ & M & Safe & Installed & Active & Space)]] Dst.
     change (j = S (List.length (head os i f pl rc))) in Dst. subst j.
     split; [exact End|]. split; [now apply Site|]. constructor; try assumption.
     + destruct Path as (fuel & init & first & Neg & Starts & Prev). exists fuel,init,first.
@@ -529,19 +531,19 @@ Proof.
       * intros plan ctx Plan Context. change (Abi.lower_function sy f = Some plan) in Plan.
         rewrite P in Plan. injection Plan as <-. change (allocated_context sy f pl = Some ctx) in Context.
         rewrite R in Context. injection Context as <-.
-        exact (exit_image rc c world (incoming_registers pl) v im Pos Fits Saved Words Machine Caller Back).
+        exact (exit_image rc c world (incoming_registers pl) v im Pos Fits Saved Words Machine Space Back).
       * intros plan ctx temp k d func pm Plan Context Member' Home.
         change (Abi.lower_function sy f = Some plan) in Plan. rewrite P in Plan. injection Plan as <-.
         change (allocated_context sy f pl = Some ctx) in Context. rewrite R in Context. injection Context as <-. subst pm func.
         pose proof (free_at _ _ _ _ _ Free Member' Home) as Test. apply andb_true_iff in Test as [_ Spare].
-        exact (spare_ok _ _ _ (incoming_registers pl) _ _ Spare Words Machine Caller Back).
+        exact (spare_ok _ _ _ (incoming_registers pl) _ _ Spare Words Machine Space Back).
       * exists []. split; constructor.
       * eapply keep_links; [exact Ready|exact (outer_links _ _ _ Ready)| |].
         -- intros p Away. split; [apply Safe; lia|now rewrite M].
         -- intros p Above Sep'. apply Safe; lia.
       * reflexivity.
       * rewrite Machine. exact (call_aligned _ _ Well).
-      * apply read_at_agree. intros i' I. cbn in I. apply Safe; destruct Caller as (_ & _ & _ & Apart & _);
+      * apply read_at_agree. intros i' I. cbn in I. apply Safe; destruct Mapping as [Apart _];
           rewrite Machine; unfold tls,stack; fold (Amd64AuditWorld.sp world) (Amd64AuditWorld.thread world); lia.
       * intros plan ctx func Plan Context Framed. change (Abi.lower_function sy f = Some plan) in Plan.
         rewrite P in Plan. injection Plan as <-. change (allocated_context sy f pl = Some ctx) in Context.

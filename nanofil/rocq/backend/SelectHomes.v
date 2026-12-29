@@ -223,12 +223,12 @@ Qed.
 Definition stack_words f := snd (fst (typed_locations (Abi.fast_params (fn_params f)) Registers)).
 
 Theorem spare_ok rc c w roots u d : spare rc d = true -> 0 <= stack_words (call_function c) ->
-  call_machine c = initial w -> caller (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
+  call_machine c = initial w -> frame_space (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
   slot_ok rc (call_machine c) u d.
 Proof.
   unfold spare,slot_test,apart. destruct (slot _ _) as [q|] eqn:Slot; [|now rewrite !andb_false_r].
   rewrite !andb_true_iff,!orb_true_iff,andb_true_iff,!orb_true_iff,negb_true_iff,!Z.leb_le,Z.eqb_eq.
-  intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & _ & Room & Apart & Mapped) Map.
+  intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & Room & Apart & Mapped) Map.
   pose proof (call_extent _ _ Layout) as Extent. cbn [stack_depth] in Extent,Room,Mapped.
   unfold stack_words in Words. constructor; try assumption; try lia.
   - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
@@ -314,10 +314,10 @@ Qed.
     mapping promise lasts until the callee reads those words back. *)
 Lemma exit_image rc c w roots u im : 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   saved_image rc im = true -> 0 <= stack_words (call_function c) ->
-  call_machine c = initial w -> caller (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
+  call_machine c = initial w -> frame_space (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
   exit_area rc (call_machine c) u.
 Proof.
-  intros Nonneg Fit Image Words Machine (Layout & _ & Room & _ & Mapped) Map.
+  intros Nonneg Fit Image Words Machine (Layout & Room & _ & Mapped) Map.
   pose proof (image_range rc c w roots (eq_sym Machine) Layout) as (Low & High & Thread & Apart).
   change (limit (initial w) < stack (initial w) - (depth rc + 8 + 16) + 16) in Room.
   unfold saved_image in Image. destruct (slot _ _) as [d|] eqn:Slot; [|now rewrite !andb_false_r in Image].
