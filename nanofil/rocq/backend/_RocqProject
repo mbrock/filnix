@@ -1219,6 +1219,8 @@ SelectLanes.v
 SelectFloat.v
 SelectTruncate.v
 SelectOffset.v
+SelectSpanBounds.v
+SelectSpanEnd.v
 SelectCarry.v
 SelectFlightInputs.v
 SelectAdjust.v
