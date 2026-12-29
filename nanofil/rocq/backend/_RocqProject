@@ -1235,6 +1235,7 @@ SelectLanes.v
 SelectLanePair.v
 SelectBinaryFloat.v
 SelectSign.v
+SelectParity.v
 SelectFloat.v
 SelectTruncate.v
 SelectSticky.v
