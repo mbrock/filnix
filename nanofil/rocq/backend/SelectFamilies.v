@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Amd64Compiled Amd64File Amd64EmitSetup Amd64FlightAdd Amd64AuditDecode Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectLayout SelectEdges SelectFragment SelectCopy SelectMoves SelectJump SelectReturn SelectEntry SelectDriver SelectInv SelectWindows.
 From Backend Require Import SelectInstall SelectHomes Amd64NativeHeap.
-From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight LocatedCuts.
+From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight SelectAdjust LocatedCuts.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore.
 From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
@@ -241,7 +241,8 @@ Definition fam_fused x := match action x with
     | _ => false end
   | _ => false end.
 
-Definition family (_ : Syntax.module) x := fam_entry x || fam_return x || fam_flight x || fam_copy x || fam_jump x || fam_branch x || fam_phi x ||
+Definition family (_ : Syntax.module) x := fam_entry x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
+  fam_copy x || fam_jump x || fam_branch x || fam_phi x ||
   SelectCompare.fam_compare x || SelectExtend.fam_extend x || SelectArith.fam_add x || SelectALU.fam_alu x ||
   SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || SelectThree.fam_three x || SelectStaged.fam_staged x || SelectShortcut.fam_shortcut x || SelectDivide.fam_divide x ||
   SelectFloat.fam_float x || SelectTruncate.fam_truncate x || fam_fused x ||
@@ -332,7 +333,7 @@ Proof.
   assert (X : In (Item i f pl rc Entry) (items md)).
   { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
   assert (Ok : entry_ok f pl rc = true).
-  { pose proof (checked _ _ _ All X) as H. unfold family in H. cbn [fam_entry fam_return fam_flight fam_copy fam_jump
+  { pose proof (checked _ _ _ All X) as H. unfold family in H. cbn [fam_entry fam_return fam_flight SelectAdjust.fam_adjust fam_copy fam_jump
       SelectCompare.fam_compare SelectExtend.fam_extend SelectArith.fam_add SelectALU.fam_alu SelectCount.fam_shift
       SelectMemoryALU.fam_spill SelectThree.fam_three SelectStaged.fam_staged SelectShortcut.fam_shortcut SelectDivide.fam_divide
       SelectFloat.fam_float SelectTruncate.fam_truncate fam_fused SelectLoadForm.fam_load SelectStoreForm.fam_store
@@ -1686,6 +1687,7 @@ Proof.
     + exact (entry_run x c l pc u H Site Cut Machine Inv).
     + exact (return_run x c l pc u H Site Cut Machine Inv).
     + exact (flight_run x c l pc u H Site Cut Machine Inv).
+    + exact (SelectAdjust.run_adjust w md os a ge hs Valid Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (copy_run x c l pc u H Site Cut Machine Inv).
     + exact (jump_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (branch_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
