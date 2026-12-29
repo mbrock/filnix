@@ -32,8 +32,6 @@ with ports;
       sed -i '/^#include "socketmodule.h"/a #undef CMSG_LEN\n#undef CMSG_SPACE' Modules/socketmodule.c
       # Use fcntl for nonblocking sockets. Checked ioctl rejects FIONBIO.
       substituteInPlace Modules/socketmodule.c --replace-fail 'defined(FIONBIO)' '0'
-      # Without reverse lookup, keep getfqdn's hostname fallback.
-      sed -i '/hostname, aliases, ipaddrs = gethostbyaddr(name)/i\        if not hasattr(_socket, "gethostbyaddr"):\n            return name' Lib/socket.py
       # Use CPython's no-fork path so asyncio can import subprocess.
       sed -i 's/^_can_fork_exec = .*/_can_fork_exec = False/' Lib/subprocess.py
     '';
@@ -42,7 +40,7 @@ with ports;
       # optional interfaces that the checked linker cannot call yet.
       for fn in fork vfork pause sigaltstack sigaction sigfillset pthread_sigmask sigwait \
                 sigwaitinfo sigtimedwait sigpending eventfd timerfd_create memfd_create setgroups strerror_r \
-                gethostbyaddr getservbyport getprotobyname hstrerror epoll_create epoll_create1; do
+                epoll_create epoll_create1; do
         export ac_cv_func_$fn=no
       done
       # The checked linker rejects Autoconf's char(void) prototypes for
@@ -79,6 +77,9 @@ with ports;
       assert db.execute("select twice(?)", (1.25,)).fetchone() == (2.5,)
       db.close()
       assert socket.inet_aton("127.1") == bytes([127, 0, 0, 1])
+      assert "127.0.0.1" in socket.gethostbyaddr("127.0.0.1")[2]
+      assert socket.getservbyport(80, "tcp") == "http"
+      assert socket.getprotobyname("udp") == socket.IPPROTO_UDP
       a, b = socket.socketpair()
       with a, b:
           b.settimeout(1)
