@@ -62,7 +62,7 @@ Proof.
   destruct (call_helper rt implementation u) as [v|].
   2: { destruct Library as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop.
        destruct (stopped _ _ _ _ Allowed) as [->|(reason & Trap & Match)]; [now left|].
-       right. exists l,reason. split; [apply rt_refl|]. split; [exact (refused _ _ _ _ _ _ _ Site Trap)|exact Match]. }
+       right. exists l,reason. split; [apply rt_refl|]. split; [exact (refused _ _ _ _ _ _ _ Site Trap)|now left]. }
   destruct (free_exit (result:=result) w md os a ge c l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready Reach Replay
     Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library)
     as [Saved Done].

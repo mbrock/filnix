@@ -136,7 +136,7 @@ Proof.
   intros line t Reach Here Decode Offset Link Map (before & after & Defined) Next.
   eapply line_rule; [exact Here| |].
   - eexists. split; [exact Decode|]. intros x n need (At & -> & ->). right. left. left.
-    split; [reflexivity|]. split; [reflexivity|]. exists (local_symbol d), off, before, after. auto.
+    left. split; [reflexivity|]. split; [reflexivity|]. exists (local_symbol d), off, before, after. auto.
   - intro h. assert (Go : file_step a h pc line u = Some (Go (S pc),t)).
     { rewrite (extra_decoded a h pc _ _ u Decode). cbn [extra_step]. now rewrite Link, Map. }
     unfold line in Go. rewrite Go. exists l. split; [apply rt_refl|]. apply Next. eapply reaches_step; eassumption.
@@ -466,7 +466,7 @@ Record intact w c v t : Prop := {
   intact_limit : word_at t (tls (call_machine c)) = word_at v (tls (call_machine c));
   intact_links : links_kept v t;
   intact_maps : forall x, lent c x -> mapped t x = mapped v x;
-  intact_stack : forall x, lent c x -> ~ (tls (call_machine c) <= x < tls (call_machine c)+24) ->
+  intact_stack : forall x, lent c x /\ x < stack (call_machine c)+8 -> ~ (tls (call_machine c) <= x < tls (call_machine c)+24) ->
     stack v <= x -> (x < top v+8 \/ top v+16 <= x) -> bytes t x = bytes v x;
   intact_meta : metadata_kept w v t;
   intact_rows : rows_kept w v t
@@ -527,7 +527,7 @@ Proof.
     rewrite Next. destruct (Links _ Bounds _ _ Link) as [Old Older]. split; [exact Old|].
     intro Apart. rewrite <- Same in Apart. rewrite (proj1 (Saved (or_introl Apart))). apply Older. now rewrite <- Same.
   - intros x L. rewrite Map by assumption. exact (intact_maps _ _ _ _ Keep x L).
-  - intros x L A Low Hole. rewrite Stack; [exact (intact_stack _ _ _ _ Keep x L A Low Hole)|exact L|exact A|].
+  - intros x L A Low Hole. rewrite Stack; [exact (intact_stack _ _ _ _ Keep x L A Low Hole)|exact (proj1 L)|exact A|].
     rewrite <- Same in Hole. rewrite <- (intact_sp _ _ _ _ Keep) in Low.
     destruct Kind as [->|[->|[->|[n ->]]]]; split; try (change (stack u + 0 <= x); lia).
     all: split; [unfold hole_at; destruct (writes_origin _ _); [lia|exact I]|exact I].
@@ -702,7 +702,7 @@ Proof.
   assert (Word : word_at y (stack y) = x).
   { rewrite P. transitivity (word_at v (stack u-8)).
     - apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
-      apply (intact_stack _ _ _ _ Keep); [now apply L|unfold separate in Sep; fold s in Sep |- *; lia|lia|lia].
+      apply (intact_stack _ _ _ _ Keep); [split; [now apply L|fold s; lia]|unfold separate in Sep; fold s in Sep |- *; lia|lia|lia].
     - unfold word_at. rewrite B, read_write_at_same. now apply wrap_small. }
   split; [exact Word|]. split.
   - rewrite P. unfold accessible in *. rewrite all_mapped_spec in *. intros i Range.

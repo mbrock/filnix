@@ -98,6 +98,17 @@ Proof.
   - rewrite (empty_access _ _ _ _ _ _ _ _ Found End Positive) in Pass. discriminate.
 Qed.
 
+Lemma retained_grants K m ro arrays v lw c a n r :
+  heap_on K m ro arrays v -> lower_on K m ro v lw c -> 0 < n ->
+  access_res m a c n r 1 = Some ok -> grants m a c n r.
+Proof.
+  intros Heap Root Pos Pass. split; [exact Pos|]. split; [exact Pass|].
+  destruct (retained_range _ _ _ _ _ _ _ _ _ _ _ Heap Root Pos Pass) as (obj & Keep & Found & Lo & Hi & ->).
+  exists lw,obj. split; [unfold object_cap; destruct (ro lw); auto|]. split; [exact Found|].
+  destruct (r_life obj) eqn:E; [reflexivity|].
+  pose proof (freed_end _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found) E). lia.
+Qed.
+
 (** The check can cover more bytes than the load. Only the bytes
     the processor reads have to contribute to the result. *)
 Lemma retained_load K m ro arrays v lw c a n r al z :
@@ -128,6 +139,7 @@ Proof.
   intros H Root Use Value Size Pass. split.
   2: exact (retained_load _ _ _ _ _ _ _ _ _ _ _ _ H Root Size Pass).
   exists q,raw,cap. split; [exact Use|]. split; [exact Value|].
+  eapply retained_grants; [exact H|exact Root|destruct z; cbn; lia|].
   assert (Pos : 0 < n) by (destruct z; cbn in Size; lia).
   destruct (retained_range _ _ _ _ _ _ _ _ _ _ _ H Root Pos Pass) as (obj & _ & Found & Lo & Hi & ->).
   assert (Bound : a + Z.of_nat (size_bytes z) <= r_end obj) by lia.

@@ -41,9 +41,9 @@ Proof.
     destruct (space_on _ _ _ _ _ H _ _ D Region x In _ _ B Found). lia.
 Qed.
 
-Lemma grown_heap : private_heap s More m ro arr v.
+Lemma grown_heap : r_life obj = Freed -> private_heap s More m ro arr v.
 Proof.
-  intros t Map Change. pose proof (Heap _ Map Change) as T.
+  intros Dead t Map Change. pose proof (Heap _ Map Change) as T.
   pose proof (proj2 (proj1 Rules _ _ _ Ref) eq_refl) as (Access & Fixed & _).
   assert (Read : forall z x, b-16 <= x -> x + Z.of_nat (size_bytes z) <= b ->
     read_at z (bytes t) x = read_at z (bytes v) x).
@@ -81,6 +81,7 @@ Proof.
     unfold shadow_on in *. destruct (arrays d =? 0); [exact Shadow|].
     destruct Shadow as (L & U & A & E & Root). split; [exact L|]. split; [exact U|].
     split; [exact A|]. split; [exact E|]. unfold lower_on,More in *. tauto.
+  - intros d r [D| ->] F LiveObj; [exact (ends_aligned _ _ _ _ _ T d r D F LiveObj)|congruence].
 Qed.
 
 (** The collector need not follow any more pointers when we add the

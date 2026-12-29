@@ -88,7 +88,8 @@ Proof.
         (why = AlignmentPanic /\ 262144 < reg64_at u RDX)).
     { destruct aligned; [exact Stop|]. destruct Stop; tauto. }
     destruct Cases as [->|[[-> Bad]|[-> Bad]]]; [now left| |now left].
-    destruct (Big ltac:(lia)) as (last & Path & End). right. exists last,TooBig. split; [exact Path|now split].
+    destruct (Big ltac:(lia)) as (last & Path & End). right. exists last,TooBig.
+    split; [exact Path|]. split; [exact End|now left].
   - intros t small curr ValidCall Loan Call Storage Prefix At Subset Before Roots Now Recover.
     assert (Effect : allocation_effect w small (represents_memory w) (loans w (allocator aligned) u) aligned u t).
     { destruct aligned; [exact (aligned_ok _ _ H small u t ValidCall Call)|exact (allocate_ok _ _ H small u t ValidCall Call)]. }

@@ -45,7 +45,7 @@ Proof.
     change (Some (effective_address (mkAddress RAX 0) u,operand_size z,Write) = Some (addr,len,need)) in A.
     rewrite Addr in A.
     injection A as <- <- <-. destruct Allowed as [Own|Through]; [left; apply Own|].
-    right. right. split; [apply Call|now split].
+    right. right. split; [apply Call|]. split; [exact Ret|now left].
   - intros h pc. unfold file_step. rewrite Call,Extra,Ret,Form,(audit_decode_sound _ _ _ _ _ Decode).
     cbn [audit_step Amd64Step.step]. now rewrite Addr,Access.
 Qed.

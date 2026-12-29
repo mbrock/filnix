@@ -12,7 +12,7 @@ From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64Memory Amd64NativeHeap Amd64Checks Amd64Guarded Amd64ProcedureFlow
   Amd64AuditGuardArrival Amd64AuditDecodeProof Amd64Survives Amd64StaticUsesLines
   Located LocatedAllocation SelectProcedure SelectSegments SelectLayout SelectHeap SelectFootprint SelectRep LocatedSelectExample.
-From Backend Require Abi Regs Amd64Step Plan Amd64AuditInterface.
+From Backend Require Abi Regs Amd64Step Plan Amd64AuditInterface SelectScalar.
 Import ListNotations Source.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -367,13 +367,16 @@ Proof.
   assert (Address : Amd64Step.effective_address (Amd64Step.mkAddress RAX 0) u = root_word w RDX).
   { unfold Amd64Step.effective_address. cbn [Amd64Step.address_base Amd64Step.address_displacement].
     rewrite Addr, Z.add_0_r. unfold root_word, get_reg. now rewrite wrap_wrap. }
+  pose proof Heap as (ro & Data & Root).
+  pose proof (SelectScalar.retained_grants _ _ _ _ _ _ _ _ 8 Read (heap_on_all _ _ _ _ Data)
+    (or_introl (or_introl (conj Root (or_intror I)))) ltac:(lia) (byte_alignment _ _ _ _ _ _ Pass)) as Grant.
   run_line ltac:(cbv zeta; rewrite Address; right; exists (TAtom "p"), (root_word w RDX), (authority w RCX);
     split; [now left|]; split; [change (lookup (TAtom "p") (view pm (homes w)) = Some (argument w));
       unfold view, homes; rewrite temps; cbn [flat_map fst snd];
-      rewrite pointer_home; reflexivity|exact (byte_alignment _ _ _ _ _ _ Pass)]).
+      rewrite pointer_home; reflexivity|exact Grant]).
   fall. set (x := read_at S64 (bytes u) (root_word w RDX)). exists (after w 2 x). split.
   - eapply rt_trans; apply rt_step; [now apply checked_ir|].
-    apply load_ir; [exact Pass|]. destruct Heap as (ro & Data & Root).
+    apply load_ir; [exact Pass|].
     symmetry. exact (proj2 (scalar_load _ _ _ _ _ _ _ S64 8 Data Root Pass)).
   - apply leaf. split; [reflexivity|]. split; [exact (proj2 (fetch_positions w x))|].
     apply before_return; [exact Layout| |now rewrite get_set_reg_other by discriminate|].

@@ -84,14 +84,21 @@ Record heap_on (K : Z -> Prop) m ro arrays v : Prop := {
       object_region d (m_regions m) = Some other ->
       (x < d - 16 \/ Z.max d (r_end other) <= x) /\ (b <> d -> ~ in_array arrays d other x);
   shadows_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    forall a, pointer_position b obj a -> shadow_on K m ro v (arrays b) b a
+    forall a, pointer_position b obj a -> shadow_on K m ro v (arrays b) b a;
+  (** The runtime tests the first byte of an aligned word against the
+      upper bound. A live native object ends on a word boundary, so
+      the remaining seven bytes fit as well. The validator in
+      filc_runtime.c:4313–4314 checks both ends of every ordinary
+      object, including globals that another file publishes. *)
+  ends_aligned : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    r_life obj = Live -> r_end obj mod 8 = 0
 }.
 
 (** The old relation suffices on the full footprint. The converse
     needs exact shadow words because [heap] does not admit redirection. *)
 Theorem heap_on_all m ro arrays v : heap m ro arrays v -> heap_on (fun _ => True) m ro arrays v.
 Proof.
-  intros [Head Apart Data Map Array Space Shadow]. constructor.
+  intros [Head Apart Data Map Array Space Shadow Aligned]. constructor.
   - intros b obj _. apply Head.
   - intros b obj d other _ _. apply Apart.
   - intros b obj _. apply Data.
@@ -102,6 +109,18 @@ Proof.
     unfold shadow_on, shadow_word in *. destruct (arrays b =? 0); [exact Shadow|].
     destruct Shadow as (Lo & Hi & Mapped & Even & Root).
     exact (conj Lo (conj Hi (conj Mapped (conj Even (or_introl (or_introl (conj Root (or_intror I)))))))).
+  - intros b obj _. apply Aligned.
+Qed.
+
+Lemma native_word K m ro arrays v b obj a : heap_on K m ro arrays v -> K b ->
+  object_region b (m_regions m) = Some obj -> r_life obj = Live ->
+  b <= a < r_end obj -> a mod 8 = 0 -> pointer_position b obj a.
+Proof.
+  intros H Keep Found LiveObj Range Aligned.
+  pose proof (ends_aligned _ _ _ _ _ H b obj Keep Found LiveObj).
+  pose proof (Z.div_mod a 8 ltac:(lia)).
+  pose proof (Z.div_mod (r_end obj) 8 ltac:(lia)).
+  unfold pointer_position. lia.
 Qed.
 
 (** ## Consuming a stale pointer

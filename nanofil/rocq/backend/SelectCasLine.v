@@ -31,7 +31,7 @@ Proof.
     intros addr len need A. rewrite file_attempted_basic in A.
     change (Some (effective_address (mkAddress RDX 0) u,operand_size z,Write) = Some (addr,len,need)) in A.
     rewrite Addr in A. injection A as <- <- <-. destruct Allowed as [Own|Through]; [left; apply Own|].
-    right. right. split; [reflexivity|now split].
+    right. right. split; [reflexivity|split; [reflexivity|now left]].
   - intros h pc. unfold file_step. rewrite (audit_decode_sound _ _ _ _ _ Decode).
     cbn [audit_step]. rewrite Addr,Access. reflexivity.
 Qed.

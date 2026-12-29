@@ -39,6 +39,30 @@ Definition runtime_trap m v (stop : stop_reason) (why : Memory.reason) :=
   | _ => False
   end.
 
+(** The native list check tests alignment before bounds. The IR tests
+    bounds first. Only this helper can report misalignment when the
+    same eight-byte list word also fails its bounds check. *)
+Definition list_fault m v stop why cap :=
+  let addr := get_reg S64 RDI v in let lw := get_reg S64 RSI v in
+  stop = FailedCheck lw (Some Misaligned) /\ why = OutOfBounds /\
+  lw <> 0 /\ addr mod 8 <> 0 /\ access_res m addr cap 8 Read 8 = Some (RTrap OutOfBounds).
+
+(** Before collection the original [[lower]] can still name a freed
+    object. The reporter tests the free flag before bounds. It reaches
+    the cursor only after it has read the list word successfully. *)
+Definition cursor_fault m v stop why cap :=
+  let addr := get_reg S64 RDI v in
+  why = OutOfBounds /\ exists b obj, stop = FailedCheck b None /\ b <> 0 /\
+    object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
+    ((get_reg S64 RSI v = b /\ (cap = Obj b \/ cap = Ro b) /\ addr mod 8 = 0 /\
+      access_res m addr cap 8 Read 8 = Some (RTrap OutOfBounds)) \/
+     (access_res m addr cap 8 Read 8 = Some ok /\ (aux_at m addr = Obj b \/ aux_at m addr = Ro b))).
+
+Definition helper_trap name m v stop why := runtime_trap m v stop why \/
+  (name = "filc_get_next_ptr_bytes_for_va_arg"%string /\ exists K ro arrays cap,
+   SelectFootprint.heap_on K m ro arrays v /\ SelectFootprint.lower_on K m ro v (get_reg S64 RSI v) cap /\
+   (list_fault m v stop why cap \/ cursor_fault m v stop why cap)).
+
 (** Every segment in a file uses the same rule for outside calls. Rocq
     takes that rule from the surrounding proof, so even a segment that
     makes no calls can pass control to one that does. *)
@@ -52,18 +76,40 @@ Context (ready : function_call -> Prop)
         {rt : linkage} {code : list line} (addrs : addresses rt code)
         (hs : nat -> nat -> havoc) (ge : genv) (lo : layout).
 
-(** A [[capability]] can justify an ordinary operand. Only the machine's
-    own storage can justify a local call or return. *)
+(** A [[capability]] can justify an ordinary operand, a reload from the
+    fixed prefix of the snapshot or the cell that [VaArg] consumes.
+    Only the machine's own storage can justify a local call or return. *)
 Definition permitted s l u line :=
   exists o, file_decode code line = Some o /\
     forall p n need, file_attempted addrs o u p n need ->
       let lf := lc_frame l in
       owned s (lc_mem l) u p n need \/
-      (getter_read rt code p n need \/ singleton_read rt (mkMemoryAccess p n need) \/
+      (file_read rt code p n need \/ singleton_read rt (mkMemoryAccess p n need) \/
        marking_read rt (mkMemoryAccess p n need) \/ function_object_read rt (mkMemoryAccess p n need)) \/
       (local_call code line = None /\ is_ret line = false /\
-       access_through (view (lo_place lo (lf_fn lf)) (lf_store lf)) (lc_mem l)
-                      (next_uses (lf_at lf)) p n need).
+       let e := view (lo_place lo (lf_fn lf)) (lf_store lf) in
+       access_through e (lc_mem l) (next_uses (lf_at lf)) p n need \/
+       snapshot_read (lf_fn lf) (lf_at lf) e (lc_mem l) p n need \/
+       cursor_read (lf_at lf) e (lc_mem l) p n need).
+
+(** A helper can finish an update before the processor reads the
+    associated metadata. We may then use the next step's memory for the
+    whole instruction, but never borrow a later operand's authority. *)
+Definition line_permission s l u line := permitted s l u line \/
+  exists last, lstep ge lo l last /\ exists o, file_decode code line = Some o /\
+    forall p n need, file_attempted addrs o u p n need ->
+      owned s (lc_mem last) u p n need \/
+      file_read rt code p n need \/ singleton_read rt (mkMemoryAccess p n need) \/
+      marking_read rt (mkMemoryAccess p n need) \/ function_object_read rt (mkMemoryAccess p n need).
+
+Lemma permission_at s l u line : line_permission s l u line ->
+  exists last, lreachable ge lo l last /\ permitted s last u line.
+Proof.
+  intros [Here|(last & Path & o & Decode & All)].
+  - exists l. split; [apply rt_refl|exact Here].
+  - exists last. split; [now apply rt_step|]. exists o. split; [exact Decode|].
+    intros p n need Touch. destruct (All _ _ _ Touch); [now left|right; now left].
+Qed.
 
 (** The IR has neither a stack limit nor a divide exception. Its
     integer division is total, so allowing a divide fault establishes
@@ -76,7 +122,7 @@ Definition finished s l why v :=
   | Reporter o => exists last, lreachable ge lo l last /\ lfinal ge lo last o
   | RuntimeStop name stop => runtime_exception (RuntimeStop name stop) v \/
       exists last reason, lreachable ge lo l last /\ lfinal ge lo last (Semantics.Trap reason) /\
-        runtime_trap (lc_mem last) v stop reason
+        helper_trap name (lc_mem last) v stop reason
   | Procedure reason => exists last o, lreachable ge lo l last /\ lfinal ge lo last o /\
       same_exit reason o /\ result s reason v o (lc_mem last)
   end.
@@ -97,7 +143,7 @@ Record selected : Type := {
     exists l', OpenLocated.open_lreachable OutsideStep ge lo l l' /\ sel_rep s l' next v;
   sel_access : forall s l pc u op suffix args,
     sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
-    permitted s l u (Ins op suffix args);
+    line_permission s l u (Ins op suffix args);
   sel_stop : forall s l tick pc u op suffix args why v,
     sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
     file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Halt why,v) ->
@@ -106,6 +152,16 @@ Record selected : Type := {
     sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
     exists act v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (act,v)
 }.
+
+Lemma line_state (sel : selected) s l pc u : sel_rep sel s l pc u ->
+  exists last, lreachable ge lo l last /\ forall op suffix args,
+    nth_error code pc = Some (Ins op suffix args) -> permitted s last u (Ins op suffix args).
+Proof.
+  intro Rep. destruct (nth_error code pc) as [[| |op suffix args|]|] eqn:At;
+    try solve [exists l; split; [apply rt_refl|intros; discriminate]].
+  destruct (permission_at _ _ _ _ (sel_access sel _ _ _ _ _ _ _ Rep At)) as (last & Path & All).
+  exists last. split; [exact Path|]. intros o z xs [= <- <- <-]. exact All.
+Qed.
 
 Lemma arrives_located (sel : selected) s tick pc v :
   ready s -> arrives addrs hs (call_label s) (call_machine s) tick pc v ->
@@ -138,7 +194,7 @@ Inductive segment (s : function_call) : bool -> lconfig -> nat -> machine -> Pro
 | cross_label l next pc u name : nth_error code pc = Some (Label (LSym name)) ->
     lreachable ge lo l next -> segment s (cut (S pc)) next (S pc) u -> segment s false l pc u
 | execute l pc u op suffix args : nth_error code pc = Some (Ins op suffix args) ->
-    permitted s l u (Ins op suffix args) ->
+    line_permission s l u (Ins op suffix args) ->
     (forall tick next v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Go next,v) ->
       exists l', OpenLocated.open_lreachable OutsideStep ge lo l l' /\ segment s (cut next) l' next v) ->
     (forall tick why v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Halt why,v) ->
@@ -160,7 +216,7 @@ Lemma line_rule s l pc u op suffix args : nth_error code pc = Some (Ins op suffi
     | Some (Halt why,v) => finished s l why v
     | None => False end) -> segment s false l pc u.
 Proof.
-  intros At Access Step. eapply execute; [exact At|exact Access| | |].
+  intros At Access Step. eapply execute; [exact At|now left| | |].
   - intros tick dst v E. specialize (Step (hs tick pc)). rewrite E in Step.
     destruct Step as (next & Path & Tail). exists next. split; [now apply OpenLocated.lift_run|exact Tail].
   - intros tick dst v E. specialize (Step (hs tick pc)). now rewrite E in Step.

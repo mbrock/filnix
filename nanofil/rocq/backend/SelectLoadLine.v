@@ -76,7 +76,7 @@ Proof.
   split; [exact Lines|]. split; [exact Inst|]. split.
   - exists (Basic (Ordinary op)). split; [unfold file_decode; now rewrite Call,Extra,Form,Decode|].
     intros addr len need A. rewrite file_attempted_basic,Touch in A. injection A as <- <- <-.
-    destruct Through as [Own|Through]; [left; apply Own|]. right. right. split; [apply Call|now split].
+    destruct Through as [Own|Through]; [left; apply Own|]. right. right. split; [apply Call|]. split; [exact Ret|now left].
   - intros h pc. unfold file_step. rewrite Call,Extra,Ret,Form,(audit_decode_sound _ _ _ _ _ Decode).
     cbn [audit_step]. rewrite Step,Access,Write. reflexivity.
 Qed.

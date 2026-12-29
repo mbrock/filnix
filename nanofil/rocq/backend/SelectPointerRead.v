@@ -47,7 +47,7 @@ Proof.
   destruct (placed_cons _ _ _ _ Rest) as [Copy _]. eapply line_rule; [exact Load| |].
   - exists (Basic (Ordinary (ILoad S64 (mkAddress RAX 0) RAX))). split; [reflexivity|].
     intros p n r Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
-    rewrite At. right. right. split; [reflexivity|now split].
+    rewrite At. right. right. split; [reflexivity|]. split; [reflexivity|now left].
   - intro h. set (v := set_reg S64 RAX (read_at S64 (bytes u) x) u).
     assert (Step : file_step a h pc (ins "mov" "q" [mem 0 "rax";reg "rax"]) u = Some (Go (S pc),v)).
     { unfold file_step,ins. cbn [local_call extra_decode helper_form is_ret].

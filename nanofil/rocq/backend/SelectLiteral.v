@@ -48,7 +48,7 @@ Proof.
     intros addr len need A. rewrite file_attempted_basic in A.
     change (Some (effective_address (mkAddress RAX 0) u,operand_size z,Write) = Some (addr,len,need)) in A.
     rewrite Addr in A. injection A as <- <- <-. destruct Allowed as [Own|Through]; [left; apply Own|].
-    right. right. split; [reflexivity|]. split; [reflexivity|exact Through].
+    right. right. split; [reflexivity|]. split; [reflexivity|now left].
   - intros h pc. unfold file_step. rewrite Call,Extra,Ret,Normal.
     rewrite (audit_decode_sound _ _ _ _ _ Decode). cbn [audit_step]. rewrite Addr, Fit, Access.
     destruct z; try reflexivity. now rewrite (proj2 (Amd64AllocatedConst.immediate_quad_bytes _ Fit)).
@@ -82,7 +82,7 @@ Proof.
       intros addr len need A. rewrite file_attempted_basic in A.
       change (Some (effective_address (mkAddress RAX 0) v,operand_size z,Write) = Some (addr,len,need)) in A.
       rewrite Addr in A. injection A as <- <- <-. destruct Allowed as [Own|Through]; [left; apply Own|].
-      right. right. split; [reflexivity|]. split; [reflexivity|exact Through].
+      right. right. split; [reflexivity|]. split; [reflexivity|now left].
     - intros h pc. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
       rewrite (audit_decode_sound _ _ _ _ _ Decode). cbn [audit_step Amd64Step.step].
       rewrite Addr. change (accessible z x v) with (accessible z x u). now rewrite Access. }

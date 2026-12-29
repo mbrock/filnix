@@ -147,8 +147,10 @@ Proof.
   - intros v t V C. destruct (Reloc v t V C) as (Call & Origin & S & Rest).
     refine (conj Call (conj Origin (conj _ Rest))). intro K. exact (survive _ _ _ _ _ V C (S K)).
   - intros v t V C. destruct (Cursor v t V C) as [Call Advance]. split; [exact Call|].
-    intros K m ro a p k b H Heap Addr Lower Cell Aux B.
-    destruct (Advance K m ro a p k b H Heap Addr Lower Cell Aux B) as (Raw & Low & x & m' & Result & T & Keep).
+    intros K m ro a p k Input.
+    destruct (Advance K m ro a p k Input) as (Top & b & Aux & B & Raw & Low & x & m' & Result & T & Keep).
+    split; [exact Top|].
+    destruct Input as (H & Heap & _). exists b. split; [exact Aux|]. split; [exact B|].
     split; [exact Raw|]. split; [exact Low|]. exists x,m'.
     exact (conj Result (conj T (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep))).
   - intros v t V C. destruct (Return v t V C) as (Call & U & Rest).

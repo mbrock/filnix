@@ -28,6 +28,7 @@ From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
+From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
 From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
 From Backend Require SelectAdapterReturn.
@@ -416,7 +417,8 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectTouch.fam_touch x || SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
   SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectForwardForm.fam_forward x ||
   SelectPollStep.accepts x || fam_call md x || fam_outside md x || fam_free md x || fam_fast md x || fam_dynamic md x ||
-  SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x || fam_silent x.
+  SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x ||
+  SelectCursorForm.fam_snapshot x || SelectCursorForm.fam_consume x || fam_silent x.
 
 (** ## Entering the first block
 
@@ -3180,6 +3182,8 @@ Proof.
     + exact (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env
         (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
     + exact (SelectAllocRun.alloc_run w md os a ge hs Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
+    + exact (SelectSnapshot.snapshot_run w md os a ge hs Honest Built x c l pc u H Site Cut Machine Inv).
+    + exact (SelectConsume.consume_run w md os a ge hs Honest Built Unique x c l pc u H Site Cut Machine Inv).
 Qed.
 End Simulation.
 

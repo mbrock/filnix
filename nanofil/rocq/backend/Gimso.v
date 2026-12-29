@@ -4,12 +4,16 @@
     Each of those is a premise of [GIMSO], so the list of premises is
     the list of open work.
 
-    The proof has two halves that meet at the located program of
-    Located.v. Allocation shows that every located run is an IR run.
-    Selection shows that every run of the emitted AMD64 is a located
-    run, and that each memory operand the machine attempts is either
-    in storage the compiled code owns or is authorized by a
-    [[capability]] that the IR instruction at that point reads.
+    Where does the processor get permission to touch memory? The
+    compiled code owns some storage, such as its stack slots. For
+    other accesses the proof must find a [[capability]] in the IR.
+    A variadic function can read its fixed arguments from a read-only
+    [[snapshot]]. To read the next argument, [VaArg] uses the capability
+    stored beside the cursor.
+
+    The proof traces each machine step back to the IR in two stages.
+    Selection follows the processor with a program that keeps values in
+    registers and stack slots. Allocation matches that run to an IR run.
 
     The processor runs the whole assembly file. A direct call to a
     compiled fast entry saves the return address on the stack, and
@@ -212,12 +216,16 @@ Definition ir_reaches (environment : genv) (call : function_call) (ir : config) 
     call_frame (call_function call) (call_arguments call) = Some frame /\
     ir_runs environment (mkConfig frame [] (call_memory call) fuel) ir.
 
-(** A [[capability]] permits an access when the instruction that the
-    IR is about to execute reads a pointer whose capability grants
-    those bytes with those rights. *)
+(** A [[capability]] must grant the requested bytes and rights through
+    an operand of the next instruction. Two other cases permit only
+    reads. At the first entry the adapter reloads fixed arguments from
+    the frame's [[snapshot]]. A successful [VaArg] uses the capability
+    that it loads from memory alongside the cursor. *)
 Definition capability_permits (ir : config) (access : memory_access) : Prop :=
-  access_through (fr_env (c_frame ir)) (c_mem ir) (next_uses (fr_at (c_frame ir)))
-                 (access_address access) (access_size access) (access_rights access).
+  let fr := c_frame ir in let e := fr_env fr in let pt := fr_at fr in let m := c_mem ir in
+  let p := access_address access in let n := access_size access in let need := access_rights access in
+  access_through e m (next_uses pt) p n need \/
+  snapshot_read (fr_fn fr) pt e m p n need \/ cursor_read pt e m p n need.
 
 (** Changing the next choice of flags cannot change the state the
     processor has already reached. Labels consume no choices. *)
@@ -282,11 +290,12 @@ Definition prepared (program : module) {runtime assembly} (addrs : line_addresse
   In (IFunc (call_function call)) program /\ ready program call /\ returns_outside addrs call.
 
 (** The compiled code [owns] an access when the bytes lie in storage
-    that belongs to the code itself at this point of the run. *)
+    that belongs to the code itself at this point of the run or one
+    IR step later, after a helper has updated the object's metadata. *)
 Definition owns runtime assembly (call : function_call) (ir : config) (state : machine) (access : memory_access) : Prop :=
   owned call (c_mem ir) state
         (access_address access) (access_size access) (access_rights access) \/
-  getter_read runtime assembly
+  file_read runtime assembly
         (access_address access) (access_size access) (access_rights access) \/
   singleton_read runtime access \/ marking_read runtime access \/ function_object_read runtime access.
 
@@ -340,9 +349,9 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     holds and use that object's shadow array. It may read the file's own
     getter caches, the header of the runtime's free singleton, and the
     four-byte flag in which the runtime records whether the collector is marking.
-    It may also read the eight-byte upper bound at a function object symbol. Every
-    access to an object's payload needs a [[capability]] that the IR
-    instruction reads and that permits the access. *)
+    It may also read a function object's eight-byte upper bound and
+    a variadic function's linked body word. Every payload access needs
+    a [[capability]] that the IR holds or loads and that permits the access. *)
 Definition memory_safe (program : module) (assembly : list line) : Prop :=
   forall runtime (addrs : line_addresses runtime assembly) environment call pc state,
     honest runtime -> environment_of program runtime environment -> linked runtime assembly addrs program environment ->
@@ -368,9 +377,10 @@ Proof.
   destruct (Select hs) as [sel].
   destruct (arrives_located _ _ _ _ _ _ _ sel _ _ _ _ Ready Run)
     as (fr & st & fuel & l & Frame & Neg & Loaded & Prefix & Rep).
+  destruct (line_state _ _ _ _ _ _ _ sel _ _ _ _ Rep) as (last & Tail & Permit).
   split; [|split].
   - intros op suffix args At.
-    destruct (sel_access _ _ _ _ _ _ _ sel _ _ _ _ _ _ _ Rep At) as (o & Decode & _).
+    destruct (Permit _ _ _ At) as (o & Decode & _).
     now exists o.
   - intros op suffix args At h.
     set (choices := fun n p => if Nat.ltb n tick then hs n p else h).
@@ -385,16 +395,26 @@ Proof.
       (call_memory call) fuel (mkConfig fr [] (call_memory call) fuel)
       (mkLConfig (placed fr st) [] (call_memory call) fuel)).
     { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
-    destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 (environment_base _ _ _ Module)) Member Start l Prefix)
-      as (ir & Reach & Match & _).
+    destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 (environment_base _ _ _ Module)) Member Start last
+      (rt_trans _ _ _ _ _ Prefix (OpenLocated.lift_run _ _ _ _ _ Tail)))
+      as (ir & Reach & Match & Cut & _).
     exists ir. split; [exists fr, fuel; now split|].
     intros access (op & suffix & args & effect & At & Decode & Touch).
-    destruct (sel_access _ _ _ _ _ _ _ sel _ _ _ _ _ _ _ Rep At) as (o & Dec & Operands).
+    destruct (Permit _ _ _ At) as (o & Dec & Operands).
     rewrite Decode in Dec. injection Dec as <-.
     destruct (Operands _ _ _ Touch) as [Own|[Cache|(_ & _ & Access)]].
     + left. left. destruct Match as (_ & _ & Mem & _). rewrite Mem. exact Own.
     + left. right. destruct access. exact Cache.
-    + right. exact (access_matches _ _ _ _ _ _ Match Access).
+    + right. destruct Access as [Operand|Other].
+      { left. exact (access_matches _ _ _ _ _ _ Match Operand). }
+      right. destruct Match as ((Fn & _ & _ & Point) & _ & Mem & _ & Reads).
+      cbn zeta. rewrite Fn,Point,Mem. destruct Other as [Snapshot|Cursor].
+      * left. destruct Snapshot as (R & Width & Var & label & b & i & AtEntry & Binding & Rest).
+        split; [exact R|]. split; [exact Width|]. split; [exact Var|]. exists label,b,i.
+        split; [exact AtEntry|]. split; [now rewrite <- (Cut label AtEntry Var)|exact Rest].
+      * right. destruct Cursor as (R & label & d & k & q & rest & j & ptr & x & next & Here & Binding & Rest).
+        split; [exact R|]. exists label,d,k,q,rest,j,ptr,x,next. split; [exact Here|]. split; [|exact Rest].
+        rewrite <- (Reads _ q (loses_same _ _)); [exact Binding|rewrite Here; now left].
 Qed.
 
 (** The IR has no stack limit and its integer division is total.
@@ -403,7 +423,9 @@ Definition processor_exception why := why = Procedure StackOverflow \/ why = Div
 
 (** A return must deliver the result of the IR call. A reporter never
     returns, so the IR call must finish with the outcome it reports.
-    The explicit invalid opcode must correspond to an unreachable jump. *)
+    The explicit invalid opcode must correspond to an unreachable jump.
+    When the list word [fails both checks](https://filnix.org/stream/b-2026-12-29-va-arg-diagnostic.html),
+    the va_arg helper may report misalignment where the IR reports a bounds failure. *)
 Definition ir_outcome environment call why state :=
   match why with
   | Procedure reason => exists o m, ir_finishes environment call o m /\
@@ -411,8 +433,8 @@ Definition ir_outcome environment call why state :=
   | InvalidOpcode => exists m, ir_finishes environment call Unreachable m
   | DivisionFault => False
   | Reporter o => exists m, ir_finishes environment call o m
-  | RuntimeStop _ stop => exists m reason, ir_finishes environment call (Semantics.Trap reason) m /\
-      runtime_trap m state stop reason
+  | RuntimeStop name stop => exists m reason, ir_finishes environment call (Semantics.Trap reason) m /\
+      helper_trap name m state stop reason
   end.
 
 (** The IR has no processor faults or limits on runtime storage.
@@ -446,7 +468,7 @@ Proof.
       (mkLConfig (placed fr st) [] (call_memory call) fuel)).
     { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
     destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 (environment_base _ _ _ Module)) Member Start last
-      (rt_trans _ _ _ _ _ Prefix (OpenLocated.lift_run _ _ _ _ _ Tail))) as (ir & Reach & (_ & _ & Mem & _) & Final).
+      (rt_trans _ _ _ _ _ Prefix (OpenLocated.lift_run _ _ _ _ _ Tail))) as (ir & Reach & (_ & _ & Mem & _) & _ & Final).
     exists fr, fuel, ir. repeat split; try assumption. exact (Final _ Done). }
   destruct why as [reason| | |reason|name stop].
   - destruct reason; [| |right; left; left; reflexivity].

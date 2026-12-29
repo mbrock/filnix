@@ -44,7 +44,9 @@ Proof.
   pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Last.
   destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ z Heap Root (Z.le_refl size) Pass) as [Access Read].
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write (Z.le_refl size) eq_refl Pass) as Allowed.
-  assert (Grant : grant c lo l x size Write) by (right; exists p,raw,cap; auto).
+  assert (Grant : grant c lo l x size Write).
+  { right. exists p,raw,cap. split; [exact Use|]. split; [exact Input|].
+    eapply retained_grants; [exact Heap|exact Root|unfold size; destruct z; cbn; lia|exact Allowed]. }
   assert (Args : forall name, e = Tmp name \/ n = Tmp name -> In name (next_uses (lf_at (lc_frame before)))).
   { intros name [H|H]; [subst e; right; left; reflexivity|subst n; destruct e; simpl; auto]. }
   unfold accessible in Access. rewrite <- Map in Access. rewrite <- Bytes in Read.

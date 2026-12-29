@@ -319,7 +319,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectStubRoots SelectStubLive SelectImportSegment SelectOutsideForm SelectImportRun \
   SelectCrossHeap SelectCrossStack SelectCrossMap SelectCrossCaller SelectCrossEntry SelectCrossProtect SelectCrossArena SelectCrossRestore SelectCrossExit SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample SelectCrossGap \
   SelectCrossEdge SelectCrossLinks SelectCrossLeaf SelectCrossPair \
-  SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample
+  SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample \
+  VariadicDiagnostic SelectCursorForm SelectCursorMoves SelectCursorRead \
+  SelectCursorResult SelectCursorSite SelectCursorStep SelectSnapshot SelectCursorHeap SelectCursorCall \
+  SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

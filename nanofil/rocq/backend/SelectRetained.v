@@ -475,6 +475,7 @@ Proof.
       * pose proof (headers_on _ _ _ _ _ Heap _ _ D Found) as Header. right. exists d,r.
         split; [exact Found|]. split; [exact Life|]. split; [exact (freed_end _ _ _ _ Header Life)|]. auto.
     + now right.
+  - intros b obj [Keep _]. exact (ends_aligned _ _ _ _ _ Heap b obj Keep).
 Qed.
 
 (** A shadow can still point to a freed object that the collector drops.

@@ -98,5 +98,6 @@ Proof.
       * rewrite Wrap. split; [exact Even|]. eapply (lower_same _ m _ t t _ _ _); [reflexivity|reflexivity|intros; reflexivity|exact Source].
       * split; [exact E|]. eapply (lower_same _ m _ v t _ _ _); [reflexivity|exact Map| |exact Root].
         intros x X. destruct (Away _ _ B R _ P Array x X). apply outside_pair; [lia|assumption].
+  - exact (ends_aligned _ _ _ _ _ Heap).
 Qed.
 End Write.

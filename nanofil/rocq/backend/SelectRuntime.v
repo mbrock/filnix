@@ -57,6 +57,7 @@ Definition linked_frame v := frame_chain v (top v).
 Definition saved_origin v := if top v =? 0 then 0 else word_at v (top v + 8).
 
 From Backend Require Import SelectTerms SelectRep SelectStack Gimso Amd64File Amd64Procedure SelectFunctionRoot.
+From Backend Require SelectFile.
 Record cache := Cache { address : Z; payload_base : Z }.
 Definition cache_pair v c x := accessible S64 (address c) v = true /\
   accessible S64 (address c + 8) v = true /\
@@ -623,17 +624,39 @@ Definition promote v t := thread_call 0 None v t /\
     keeps_heap w K (loans "filc_promote_args_to_heap" v) v t m ro arrays (fun x => K x \/ x = b) next
       (fun x => if x =? b then true else ro x) (fun x => if x =? b then array else arrays x).
 
-(** The variadic helper advances the raw cursor alone. RDX gives
-    the address of the shadow slot, not the lower stored there. *)
+(** The emitter passes the width twice. The helper raises the alignment
+    to at least eight, so a four-byte word still starts at an aligned
+    address. It loads the pointer without tracking and writes only the
+    raw cursor. Neither operation polls or leaves the runtime. See
+    filc_runtime.c:2646–2706 and filc_runtime.h:3384–3407,3464–3476. *)
+Definition cursor_input K m ro arrays v p k := history v m /\ heap_on K m ro arrays v /\
+  ptr_addr p = reg64_at v RDI /\ lower_on K m ro v (reg64_at v RSI) (ptr_cap p) /\
+  va_cell k = Some (reg64_at v RDX,Z.max 8 (reg64_at v RCX)).
+
+(** The helper advances the list and tells the caller where to read
+    the argument. For a pointer, the caller follows the address in RDX
+    to read its [[lower]]. The helper leaves the thread's stack alone. *)
 Definition advance_cursor v t := convention 0 (Some (reg64_at v RDI)) v t /\
-  forall K m ro arrays p k b, history v m -> heap_on K m ro arrays v ->
-  ptr_addr p = reg64_at v RDI -> lower_on K m ro v (reg64_at v RSI) (ptr_cap p) ->
-  va_cell k = Some (reg64_at v RDX,reg64_at v RCX) ->
-  aux_at m (ptr_addr p) = object_cap b (ro b) -> K b ->
+  forall K m ro arrays p k, cursor_input K m ro arrays v p k ->
+  (forall c, loans "filc_get_next_ptr_bytes_for_va_arg" v c ->
+    word_at t (tls (call_machine c) + thread_top_frame) = word_at v (tls (call_machine c) + thread_top_frame)) /\
   let a := align_up (load_bytes m (ptr_addr p) 8) (Z.max 8 (reg64_at v RCX)) in
+  exists b, aux_at m (ptr_addr p) = object_cap b (ro b) /\ K b /\
   reg64_at t RAX = a /\ reg64_at t RDX = (if arrays b =? 0 then 0 else arrays b + (a-b)) /\
   exists x next, va_arg_res k p m = Some (RVal x,next) /\ history t next /\
     keeps_heap w K (loans "filc_get_next_ptr_bytes_for_va_arg" v) v t m ro arrays K next ro arrays.
+
+(** The failed check can name the list or the pointer it contains.
+    The reporter in filc_runtime.c:4377–4407 checks free and special
+    flags before bounds. A free report carries no IR diagnosis. A
+    function pointer has zero extent, so we classify the special
+    report as an out-of-bounds access. *)
+Definition cursor_failure v why := exists lw diagnostic, why = FailedCheck lw diagnostic /\
+  forall K m ro arrays p k, cursor_input K m ro arrays v p k ->
+  exists reason, va_arg_res k p m = Some (RTrap reason,m) /\
+    ((exists cap, (cap = ptr_cap p \/ cap = aux_at m (ptr_addr p)) /\
+      trap_matches m ro v lw cap reason (match diagnostic with Some r => Classified r | None => PointerToFree end)) \/
+     SelectFile.list_fault m v why reason (ptr_cap p) \/ SelectFile.cursor_fault m v why reason (ptr_cap p)).
 
 (** A return packet takes the available suffix of the source object.
     The unboxed case copies the raw words and their parallel lowers. *)
@@ -747,8 +770,8 @@ Definition allowed_stop name v (why : stop_reason) :=
       why = BeginOverflow \/ why = Exhausted
   | "filc_object_ensure_aux_ptr_outline" | "filc_thread_ensure_cc_outline_buffer_slow"
   | "filc_prepare_to_return_with_data" | "filc_jmp_buf_recreate" => why = Exhausted
-  | "filc_load_ptr_atomic_with_manual_tracking_outline" | "filc_get_next_ptr_bytes_for_va_arg" =>
-      exists lw diagnostic, why = FailedCheck lw diagnostic
+  | "filc_load_ptr_atomic_with_manual_tracking_outline" => exists lw diagnostic, why = FailedCheck lw diagnostic
+  | "filc_get_next_ptr_bytes_for_va_arg" => cursor_failure v why
   | "filc_store_ptr_atomic_outline" | "filc_strong_cas_ptr_with_manual_tracking" =>
       why = Exhausted \/ exists lw diagnostic, why = FailedCheck lw diagnostic
   | "filc_defer_or_run_global_ctor" | "filc_run_global_dtor" => why = CallbackExit \/ why = Exhausted
@@ -1311,6 +1334,7 @@ Proof.
   - rewrite Arr. exact (proj2 (arena_slot v m b Hist Slot)).
   - intros x [Nonzero _]. contradiction.
   - intros a [Low _]. rewrite Arr. exact (proj1 (proj2 (arena_bytes _ _ Hist a ltac:(destruct Slot; lia)))).
+  - subst obj. destruct Slot as [->| ->]; reflexivity.
 Qed.
 
 Lemma arena_shadows s v m K ro arrays : arena_history v m -> heap_on K m ro arrays v ->
@@ -1777,6 +1801,7 @@ Proof.
         -- reflexivity.
         -- split; reflexivity.
         -- intros x [Bad _]. contradiction.
+        -- reflexivity.
         -- reflexivity.
 Qed.
 

@@ -25,6 +25,7 @@ Proof.
     rewrite (proj2 (array_on _ _ _ _ _ Before d r D R)). exact (space_on _ _ _ _ _ After b obj B O x X d r D R).
   - intros b obj B O. unfold arrays_of. rewrite (proj2 (array_on _ _ _ _ _ Before b obj B O)).
     exact (shadows_on _ _ _ _ _ After b obj B O).
+  - exact (ends_aligned _ _ _ _ _ After).
 Qed.
 
 Section Call.

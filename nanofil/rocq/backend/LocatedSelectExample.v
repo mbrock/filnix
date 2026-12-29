@@ -159,12 +159,12 @@ Proof.
     unfold aligned_res; now rewrite Z.mod_1_r.
 Qed.
 
-Lemma permitted w p n r : audit_caller limits w -> allowed limits w p n r ->
+Lemma permitted w p n r : audit_caller limits w -> 0 < n -> allowed limits w p n r ->
   owned (initial w) (objects w) p n r \/
   access_through (view pm (homes w)) (objects w)
     (next_uses (lf_at (lc_frame (checking w)))) p n r.
 Proof.
-  intros (_ & _ & Limit & _) [Low High WriteOK|Low High WriteOK|root obj ReadOnly [<-|[]] Found Low High
+  intros (Layout & _ & Limit & _) Pos [Low High WriteOK|Low High WriteOK|root obj ReadOnly [<-|[]] Found Low High
          |root obj al [<-|[]] Found Low High Granted].
   - left. left. unfold stack_slack. split; [lia|auto].
   - left. right. left. auto.
@@ -172,7 +172,15 @@ Proof.
   - right. exists (TAtom "p"), (root_word w RDX), (authority w RCX).
     split; [now left|]. split.
     + unfold view, homes. rewrite temps. cbn [flat_map fst snd]. rewrite pointer_home. reflexivity.
-    + exact (byte_alignment _ _ _ _ _ _ Granted).
+    + split; [exact Pos|]. split; [exact (byte_alignment _ _ _ _ _ _ Granted)|].
+      exists (root_word w RCX),obj. split.
+      * pose proof (entry_roots _ _ Layout RCX (or_introl eq_refl)) as Root.
+        inversion Root; subst.
+        -- assert (authority w RCX = CNone) as E by congruence.
+           rewrite E in Granted. discriminate.
+        -- unfold object_cap in *; destruct (read_only w (root_word w RCX)); congruence || intuition congruence.
+      * split; [exact Found|]. destruct (r_life obj) eqn:E; [reflexivity|].
+        pose proof (freed_end _ _ _ _ (entry_headers _ _ Layout _ _ Found) E). lia.
 Qed.
 
 (** ## Finishing the located call
@@ -675,7 +683,7 @@ Proof.
       destruct (proj2 (Safe w rt sched Layout (honest w Layout) n pc u Run) _ _ _ At)
         as (o & Decode & Before & _).
       exists o. split; [exact Decode|]. intros addr width need Touch.
-      exact (permitted _ _ _ _ Call (proj1 (Before _ _ _ Touch))).
+      exact (permitted _ _ _ _ Call (operand_positive _ _ _ _ Touch) (proj1 (Before _ _ _ Touch))).
   - intros s l tick pc u op suffix args why v (w & sched & n & _ & _ & _ & Tail & Phase) At StopAt.
     pose proof (Tail why v (finish_here _ _ _ _ _ _ _ At StopAt)) as Answer.
     destruct (finish_ir ge w why v Answer) as (last & o & Reach & End).
@@ -727,7 +735,7 @@ Proof.
       8192 (mkRegion 8192 8208 Heap Live) eq_refl). }
   assert (Null : arrays_of (initial example_world) 8192 = 0) by (vm_compute; reflexivity).
   split; [exact Layout|]. split.
-  - constructor; [exact (entry_headers _ _ Layout)|exact (objects_apart _ _ Layout)| | | | |];
+  - constructor; [exact (entry_headers _ _ Layout)|exact (objects_apart _ _ Layout)| | | | | |];
       intros base obj Found; destruct (example_region _ _ Found) as [-> ->].
     + intros x Range. cbn [r_end] in Range.
       cbn [example_world initial objects Amd64HalfReachExamples.half_memory m_bytes].
@@ -742,6 +750,7 @@ Proof.
     + split; reflexivity.
     + intros x [Nonzero _]. contradiction.
     + intros a _. rewrite Null. reflexivity.
+    + reflexivity.
   - split; [vm_compute; reflexivity|]. split.
     + intros x Area b obj Found. destruct (example_region _ _ Found) as [-> ->].
       change (2048 - stack_slack <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24 \/ 6144+128 <= x < 6144+640) in Area.

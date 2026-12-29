@@ -150,7 +150,7 @@ Local Lemma load_word {result : FileCall.exit_contract} d off dst pc op suf args
 Proof.
   intros line Decode Offset Link Map (before & after & Defined) Next. split.
   - eexists. split; [exact Decode|]. intros x n need (At & -> & ->). right. left. left.
-    split; [reflexivity|]. split; [reflexivity|]. exists (local_symbol d), off, before, after. auto.
+    left. split; [reflexivity|]. split; [reflexivity|]. exists (local_symbol d), off, before, after. auto.
   - intro h. rewrite (extra_decoded a h pc _ _ u Decode).
     cbn [extra_step]. rewrite Link, Map. exists l. split; [apply rt_refl|left; auto].
 Qed.

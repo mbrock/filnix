@@ -34,7 +34,7 @@ Proof.
   - exact (End None l v pc Run ltac:(cbn; lia)).
   - destruct (placed_cons _ _ _ _ At) as [Here Rest]. destruct Run as [Permit Step].
     rewrite Inside by (cbn; lia).
-    eapply execute; [exact Here|exact Permit| | |].
+    eapply execute; [exact Here|now left| | |].
     + intros tick j t Go. specialize (Step (hs tick pc)). rewrite Go in Step.
       destruct Step as (mid & Path & [[-> Run]|(dst & Target & Done)]).
       * pose proof (IH (S pc) mid t More Rest ltac:(intros; apply Inside; cbn; lia) Run

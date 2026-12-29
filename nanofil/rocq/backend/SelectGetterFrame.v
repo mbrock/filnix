@@ -57,7 +57,7 @@ Proof.
     intros p (A & B & Hole). change (stack u + 0 <= p) in A. rewrite BP in B.
     assert (L : forall i, 0 <= i < 8 -> lent c (p+i)) by (intros; apply lent_stack; fold outer; unfold stack_slack; lia).
     split.
-    + apply read_at_agree. intros i I. cbn in I. apply (intact_stack _ _ _ _ Keep); [now apply L|fold outer; lia|lia|lia].
+    + apply read_at_agree. intros i I. cbn in I. apply (intact_stack _ _ _ _ Keep); [split; [now apply L|fold outer; lia]|fold outer; lia|lia|lia].
     + apply Bool.eq_true_iff_eq. unfold accessible. rewrite !all_mapped_spec. split; intros M i I;
         specialize (M i I); rewrite (intact_maps _ _ _ _ Keep _ (L i I)) in *; exact M.
   - change (top_link u t = top u). unfold top_link. rewrite Thread. exact (intact_top _ _ _ _ Keep).
@@ -136,7 +136,7 @@ Proof.
   destruct (poll_frame _ _ _ _ _ _ Protect Conv (body_homes _ _ _ _ _ Body) Frame) as [Homes Saved].
   assert (After : SelectRep.active md s next t) by (exists pl,rc; split; [exact Plan|split; [exact Ctx|now constructor]]).
   assert (Bytes : forall x, stack s <= x < stack outer+8 -> bytes t x = bytes u x).
-  { intros x X. apply (intact_stack _ _ _ _ Keep); [apply lent_stack; fold outer; unfold stack_slack; lia|fold outer; lia|lia|lia]. }
+  { intros x X. apply (intact_stack _ _ _ _ Keep); [split; [apply lent_stack|]; fold outer; unfold stack_slack; lia|fold outer; lia|lia|lia]. }
   assert (Later : chain md outer cs s t ls) by (eapply suspended_bytes; [exact Chain|intros; apply Bytes; lia]).
   assert (Resume : active_frame w md os a c s next t).
   { pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.

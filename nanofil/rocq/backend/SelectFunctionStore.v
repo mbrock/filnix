@@ -119,6 +119,7 @@ Proof.
     rewrite (read_at_agree S64 _ (write_at S64 (write_at S64 image 96 4096) 64 123) (96+(64-64))).
     + split; [reflexivity|]. right. exists target. now split.
     + intros i I. apply Bytes. change (0 <= i < 8) in I. lia.
+  - reflexivity.
 Qed.
 
 Lemma reached n pc : option_map fst (run n 5 start) = Some pc ->

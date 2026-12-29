@@ -48,7 +48,9 @@ Record heap m ro arrays s : Prop := {
       object_region d (m_regions m) = Some other ->
       (x < d - 16 \/ Z.max d (r_end other) <= x) /\ (b <> d -> ~ in_array arrays d other x);
   shadows : forall b obj, object_region b (m_regions m) = Some obj ->
-    forall a, pointer_position b obj a -> shadow_word m ro s (arrays b) b a
+    forall a, pointer_position b obj a -> shadow_word m ro s (arrays b) b a;
+  full_ends_aligned : forall b obj, object_region b (m_regions m) = Some obj ->
+    r_life obj = Live -> r_end obj mod 8 = 0
 }.
 
 (** The pointer load proofs use [shadow_at]. The same read also
@@ -100,6 +102,7 @@ Proof.
       unfold in_array, pointer_position in *. lia. }
     unfold accessible. rewrite Eq, Map. destruct Old as (L & U & M & Even & Root).
     repeat split; try assumption. exact (same_region_root m m' _ _ _ Regions Root).
+  - rewrite Regions. exact (full_ends_aligned _ _ _ _ H).
 Qed.
 
 Lemma heap_outside m ro arrays s t : heap m ro arrays s -> mapped t = mapped s ->

@@ -46,7 +46,9 @@ Proof.
   pose proof (Keep (ghost_body _ _ _ _ _ _ Ghost Body)) as Last.
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
   destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ z Heap Root Size Pass) as [Access _].
-  assert (Grant : grant c lo l x (operand_size z) Write) by (right; exists p,raw,cap; auto).
+  assert (Grant : grant c lo l x (operand_size z) Write).
+  { right. exists p,raw,cap. split; [exact Use|]. split; [exact Input|].
+    eapply retained_grants; [exact Heap|exact Root|destruct z; cbn; lia|exact Allowed]. }
   destruct (store_trace a c lo l v rc d w z k pm last s ge u Width Class Operand Last
     ltac:(intros name src E; subst d; exact (Typed name src (or_introl eq_refl))) Map Access Grant)
     as (val & Eval & Trace).

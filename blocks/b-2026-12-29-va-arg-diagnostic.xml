@@ -1,0 +1,7 @@
+<block id="b-2026-12-29-va-arg-diagnostic" kind="finding" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-29T10:10:46Z">
+  <title>The cursor helper checks alignment before bounds</title>
+  <about path="nanofil/rocq/backend/VariadicDiagnostic.v"/>
+  <about path="nanofil/rocq/backend/Gimso.v"/>
+  <tag name="formal"/>
+  <p>The function <c>next(P list)</c> returns one long integer from <c>VaArg list</c>. Give it address 65 in an object that runs from 64 up to but not including 72. The eight-byte list word is misaligned and runs past the end. Both machines stop before reading it. The helper reports misalignment because it tests alignment first (filc_runtime.c:2498–2526). The IR reports a bounds failure because it tests bounds first (Memory.v:182–203). The outcome theorem relates those two reports only when the helper finds both faults in the list word. Testing alignment first in the IR for <c>VaArg</c> would remove this exception.</p>
+</block>

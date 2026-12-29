@@ -79,7 +79,7 @@ Qed.
 
 Lemma heap ro arr v : heap_on K m ro arr v -> heap_on K t ro arr v.
 Proof.
-  intros [Header Separate Data Map Array Space Shadow]. constructor.
+  intros [Header Separate Data Map Array Space Shadow Aligned]. constructor.
   2: { intros b obj d other B D. rewrite !Keep by assumption. now apply Separate. }
   all: intros b obj B At; rewrite Keep in At by assumption.
   - now apply Header.
@@ -90,6 +90,7 @@ Proof.
   - intros p P. specialize (Shadow _ _ B At p P). unfold shadow_on,aux_at in *. rewrite (aux _ _ _ Gone).
     destruct (arr b =? 0); [exact Shadow|]. destruct Shadow as (L & U & A & E & Root).
     split; [exact L|]. split; [exact U|]. split; [exact A|]. split; [exact E|now apply lower].
+  - exact (Aligned _ _ B At).
 Qed.
 
 Lemma earlier arr v lw cap : shadow_ref K t arr v lw cap -> shadow_ref K m arr v lw cap.

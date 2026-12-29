@@ -41,7 +41,7 @@ Qed.
 
 Lemma old_heap ro arrays v : heap_on K m ro arrays v -> heap_on kept t ro arrays v.
 Proof.
-  intros [Header Separate Data Map Array Space Shadow]. constructor.
+  intros [Header Separate Data Map Array Space Shadow Ends]. constructor.
   2: { intros b obj d other B D At There. exact (Separate _ _ _ _ (proj1 B) (proj1 D)
          (known _ _ B At) (known _ _ D There)). }
   all: intros b obj B At; apply (known _ _ B) in At; destruct B as [B _].
@@ -53,6 +53,7 @@ Proof.
   - intros a Pos. specialize (Shadow _ _ B At a Pos). unfold shadow_on in *.
     destruct (arrays b =? 0); [exact Shadow|]. destruct Shadow as (Low & High & Acc & Even & Root).
     split; [exact Low|]. split; [exact High|]. split; [exact Acc|]. split; [exact Even|now apply old_lower].
+  - exact (Ends b obj B At).
 Qed.
 
 Lemma old_cache w ro v : cache_state w K m ro v -> cache_state w kept t ro v.

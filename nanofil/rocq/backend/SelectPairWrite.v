@@ -56,7 +56,7 @@ Proof.
     intros p n r Touch. rewrite file_attempted_basic in Touch.
     change (Some (effective_address (mkAddress RAX 0) u,8,Write) = Some (p,n,r)) in Touch.
     rewrite At in Touch. injection Touch as <- <- <-. right. right.
-    split; [reflexivity|]. split; [reflexivity|exact Through].
+    split; [reflexivity|]. split; [reflexivity|now left].
   - intros h pc. unfold file_step. cbn [local_call extra_decode helper_form is_ret].
     assert (Decode : audit_decode (Ins "mov" (Some "q") [reg "r9";mem 0 "rax"]) =
       Some (Ordinary (IStore S64 R9 (mkAddress RAX 0)))) by reflexivity.
@@ -93,6 +93,7 @@ Proof.
     + change (accessible S64 x u = true). unfold accessible. rewrite Map.
       exact (proj1 (retained_load _ _ _ _ _ _ _ _ _ _ _ S64 Heap Root (Z.le_refl _) Pass)).
     + exists p,raw,cap. split; [exact Use|]. split; [exact Input|].
+      eapply retained_grants; [exact Heap|exact Root|lia|].
       exact (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ 8 Write (Z.le_refl _) eq_refl Pass).
 Qed.
 End Pair.

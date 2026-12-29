@@ -466,7 +466,7 @@ Proof.
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. right. split; [repeat split|]. split; [reflexivity|].
     intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; reflexivity.
   - constructor; [|intros b obj d other _ _ G H Ne; destruct (node_only _ _ _ eq_refl G) as [-> _];
-      destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | |];
+      destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | | |];
       intros b obj _ F; destruct (node_only _ _ _ eq_refl F) as [-> ->].
     + constructor; vm_compute; easy.
     + intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; vm_compute; easy.
@@ -477,6 +477,7 @@ Proof.
     + intros a [Lo [Hi _]]. assert (a = data_base) by (change (a+8 <= 65544) in Hi; unfold data_base in *; lia). subst a.
       split; [vm_compute; easy|]. split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|].
       left. left. split; [exact (RegionRoot initialized (fun _ => false) data_base node_region eq_refl)|now right].
+    + reflexivity.
   - vm_compute; easy.
   - discriminate.
   - left. left. split; [constructor|now left].

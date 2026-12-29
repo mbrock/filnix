@@ -3,15 +3,16 @@
 
 From Stdlib Require Import List String ZArith.
 From Backend Require Import Asm Layout Amd64Machine Amd64Procedure.
-From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics.
 From Backend Require Import Located LocatedAllocation.
+Import ListNotations.
 
 (** ## What an access needs
 
-    The IR performs a [[raw-access|raw access]] through a pointer or
-    a [[proof]] that the instruction names as an operand. A machine
-    operand in an object's payload is justified when one of those
-    operands carries a capability that permits the bytes. *)
+    A [[raw-access|raw access]] uses a pointer or a [[proof]] that the
+    instruction names. A variadic function can also read its fixed
+    arguments from a [[snapshot]]. To read the next argument, [VaArg]
+    uses the capability stored beside the cursor in the list. *)
 
 (** A data getter reads two words that the file reserves in its BSS.
     The symbol prefix alone proves nothing. The assembly must reserve
@@ -23,14 +24,51 @@ Definition getter_read (rt : Amd64Flow.linkage) (code : list line) (p n : Z) (ne
     code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
       Label (LSym gp) :: Dir (DZero (LInt 16)) :: after)%list.
 
+(** The variadic function's object holds its private entry word in
+    read-only data. The linker must resolve that exact word. *)
+Definition body_read (rt : Amd64Flow.linkage) (code : list line) (p n : Z) (need : rights) :=
+  need = Read /\ n = 8%Z /\ exists name sig before after,
+      let body := (impl_symbol 0 name ++ ".body")%string in
+      linked_word rt body 0 = Some p /\
+      code = (before ++ Dir (DSection SDataRelRo) :: Dir (DP2align (LInt 4)) ::
+        Label (LSym body) :: quad_sym (impl_symbol sig name) :: after)%list.
+
+Definition file_read rt code p n need := getter_read rt code p n need \/ body_read rt code p n need.
+
 (** Even at a linked cache word, the getter has no permission to write. *)
-Example cache_write_denied rt code p : ~ getter_read rt code p 8 Write.
-Proof. intros [Bad _]. discriminate. Qed.
+Example cache_write_denied rt code p : ~ file_read rt code p 8 Write.
+Proof. intros [[Bad _]|[Bad _]]; discriminate. Qed.
+
+(** A positive range cannot fit in a freed object. We also require the
+    live bit explicitly so the statement does not depend on callers
+    remembering that a freed object's bounds coincide. *)
+Definition grants m p c n need :=
+  (0 < n)%Z /\ access_res m p c n need 1 = Some ok /\ exists b obj,
+    (c = Obj b \/ c = Ro b) /\ object_region b (m_regions m) = Some obj /\ r_life obj = Live.
 
 Definition access_through (e : env) (m : mem) (uses : list name)
     (p n : Z) (need : rights) : Prop :=
   exists q a c, In q uses /\ lookup q e = Some (WPtr (mkPtr a c)) /\
-    access_res m p c n need 1 = Some (RVal tt).
+    grants m p c n need.
+
+(** The IR already knows the values of the named arguments. The
+    processor must fetch them from the [[snapshot]] as the function
+    starts. It may read one word per named argument and no padding. *)
+Definition snapshot_read f pt e m p n need :=
+  need = Read /\ n = 8%Z /\ variadic_func f = true /\ exists label b i,
+    pt = Enter label None /\ lookup va_snapshot e = Some (WPtr (mkPtr b (Ro b))) /\
+    (i < List.length (fn_params f))%nat /\ p = (b + 8 * Z.of_nat i)%Z /\ (p mod 8 = 0)%Z /\
+    grants m p (Ro b) n need.
+
+(** The next [VaArg] reads the cursor from its named list and checks
+    the aligned address through the [[capability]] stored beside it.
+    A word advances by four bytes even though the next read aligns to eight. *)
+Definition cursor_read pt e m p n need :=
+  need = Read /\ exists label d k q rest j list x next,
+    pt = Exec label (Let d k VaArg [Tmp q] :: rest) j /\ lookup q e = Some (WPtr list) /\
+    va_cell k = Some (n,8%Z) /\
+    va_arg_res k list m = Some (RVal x,next) /\
+    p = align_up (load_bytes m (ptr_addr list) 8) 8 /\ grants m p (aux_at m (ptr_addr list)) n need.
 
 (** Allocation preserves the pointer that justified the access because
     the next instruction reads it. The proof needs no agreement about

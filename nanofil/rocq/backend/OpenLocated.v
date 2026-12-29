@@ -202,10 +202,23 @@ End Allocation.
     and update only the result names. The caller's stack of suspended
     frames stays in place. *)
 
-Lemma open_simulate E ge c l next : let md := ge_module ge in let lo := layout_of md in
+(** Only the snapshot step reaches the first block of a variadic body.
+    The step writes the hidden pointer even when no later use is live. *)
+Definition snapshot_agrees lo c l :=
+  let lf := lc_frame l in forall label, lf_at lf = Enter label None -> variadic_func (lf_fn lf) = true ->
+  lookup va_snapshot (view (lo_place lo (lf_fn lf)) (lf_store lf)) = lookup va_snapshot (fr_env (c_frame c)).
+
+Lemma packet_cut lo f args fr st cs ds m fuel : packet_frame f args = Some fr ->
+  snapshot_agrees lo (mkConfig fr cs m fuel) (mkLConfig (placed fr st) ds m fuel).
+Proof.
+  destruct args as [xs packet]. unfold packet_frame. destruct (Nat.ltb _ _), (fn_blocks f); try discriminate.
+  intros [= <-] label. simpl. destruct (variadic_func f); congruence.
+Qed.
+
+Lemma simulate_cut E ge c l next : let md := ge_module ge in let lo := layout_of md in
   validated md -> plain_module md -> no_dropped_reads md -> tracked md c ->
   invariant needed lo md c l -> open_lstep E ge lo l next ->
-  exists d, open_step E ge c d /\ invariant needed lo md d next.
+  exists d, open_step E ge c d /\ invariant needed lo md d next /\ snapshot_agrees lo d next.
 Proof.
   intros md lo V Plain Reads Track Inv Step. pose proof (needed_layout md V Plain Reads) as Layout.
   destruct Step as [l next Step|l site xs o m' v s0 s1 s2 lf pm state Early Site Args Effect Bind Loss Write].
@@ -227,15 +240,24 @@ Proof.
       try solve [apply (f_equal (@length _)) in Callers; simpl in Callers; lia |
         apply (f_equal (@length _)) in H; simpl in H;
         try (apply (f_equal (@length _)) in Callers; simpl in Callers); lia].
-    + eapply linked; eauto.
+    + split.
+      2: { intros label At Var. cbn [lc_frame lf_fn lf_at lf_store c_frame fr_env fr_fn fr_at placed] in *.
+           subst. inversion H; subst. rewrite (H3 va_snapshot (or_intror (or_introl eq_refl))).
+           transitivity (lookup va_snapshot (view (lo_place lo g) s2)).
+           - apply view_kept. intros k I h O. apply After. unfold nothing. simpl. tauto.
+           - apply view_read.
+             + change (In va_snapshot (map fst (pm_temps (lo_place (layout_of md) g)))).
+               rewrite (inventory _ _ _ Layout _ M). apply H2. right. now left.
+             + intros k I. apply (proj1 W); [exact I|left; now left]. }
+      eapply linked; eauto.
       assert (Defs : point_defs g pt = defs) by (destruct H; simpl; try reflexivity; now rewrite H).
       rewrite Defs in W. intros n N.
       rewrite (tracked_write _ V Plain Reads _ _ _ _ _ _ _ _ _ _ _ M Ready H History H2 H3 H0 During W n N).
       symmetry. apply view_kept. intros k I h O. apply After.
       exact (poll _ _ _ Layout _ _ _ _ _ _ M Ready H (proj2 N) k I h O).
-    + injection Callers as <- <-. eapply initial; eauto.
+    + injection Callers as <- <-. split; [|eapply packet_cut; eauto]. eapply initial; eauto.
       rewrite (proj1 (call_frame_entry _ _ _ H0)) in Load. exact Load.
-    + eapply linked; eauto. inversion H11; subst.
+    + split; [|inversion H11; subst; intros label Bad; discriminate]. eapply linked; eauto. inversion H11; subst.
       eapply (tracked_write _ V Plain Reads _ _ _ _ _ _ _ _ _ _ _ H7 H0 (instr _ _ _ _ _) History);
         try rewrite H; eauto.
       destruct i; try contradiction; intros h Not; apply L; intro Scratch; apply Not;
@@ -265,7 +287,7 @@ Proof.
         exact Target. }
     pose proof (open_return E ge old site xs o m' e' IRSite Same Effect Return) as S.
     pose proof (proj2 (open_track _ _ _ _ _ V Plain eq_refl S Track)) as History.
-    eexists. split; [exact S|].
+    eexists. split; [exact S|]. split; [|intros label Bad; discriminate].
     pose proof (instr f (site_label site) i (site_rest site) (site_jump site)) as Path.
     pose proof (route_ready _ _ _ _ _ _ V M R Path) as Next.
     assert (C : LocatedLive.covered f (extend D (map fst (inst_temp_defs i)))).
@@ -284,40 +306,61 @@ Proof.
     + exact Write.
 Qed.
 
-Lemma open_allocated_run E md : validated md -> plain_module md -> no_dropped_reads md ->
+Lemma open_simulate E ge c l next : let md := ge_module ge in let lo := layout_of md in
+  validated md -> plain_module md -> no_dropped_reads md -> tracked md c ->
+  invariant needed lo md c l -> open_lstep E ge lo l next ->
+  exists d, open_step E ge c d /\ invariant needed lo md d next.
+Proof.
+  intros md lo V P R T I S. destruct (simulate_cut _ _ _ _ _ V P R T I S) as (d & Move & Inv & _).
+  now exists d.
+Qed.
+
+Lemma allocated_cut E md : validated md -> plain_module md -> no_dropped_reads md ->
   forall ge f xs m fuel init first, ge_module ge = md -> In (IFunc f) md ->
   starts (layout_of md) f xs m fuel init first -> forall l, open_lreachable E ge (layout_of md) first l ->
-  exists c, open_reachable E ge init c /\ invariant needed (layout_of md) md c l.
+  exists c, open_reachable E ge init c /\ invariant needed (layout_of md) md c l /\ snapshot_agrees (layout_of md) c l.
 Proof.
   intros V Plain Reads ge f xs m fuel init first <- M (fr & st & Frame & Load & -> & ->) l Path.
   pose proof (needed_layout _ V Plain Reads) as Layout.
   set (start := mkConfig fr [] m fuel).
   assert (Run : forall a b, open_lreachable E ge (layout_of (ge_module ge)) a b ->
     forall c, open_reachable E ge start c -> invariant needed (layout_of (ge_module ge)) (ge_module ge) c a ->
-    exists d, open_reachable E ge start d /\ invariant needed (layout_of (ge_module ge)) (ge_module ge) d b).
-  { intros a b H. induction H; intros c Steps Inv.
-    - destruct (open_simulate _ _ _ _ _ V Plain Reads
+    snapshot_agrees (layout_of (ge_module ge)) c a -> exists d, open_reachable E ge start d /\
+      invariant needed (layout_of (ge_module ge)) (ge_module ge) d b /\ snapshot_agrees (layout_of (ge_module ge)) d b).
+  { intros a b H. induction H; intros c Steps Inv Cut.
+    - destruct (simulate_cut _ _ _ _ _ V Plain Reads
         (open_history _ _ _ _ _ _ _ _ _ V Plain eq_refl M Frame Steps) Inv H) as (d & S & I).
       exists d. split; [eapply rt_trans; [exact Steps|now apply rt_step]|exact I].
     - eauto.
-    - destruct (IHclos_refl_trans1 _ Steps Inv) as (d & S & I). exact (IHclos_refl_trans2 _ S I). }
+    - destruct (IHclos_refl_trans1 _ Steps Inv Cut) as (d & S & I & C). exact (IHclos_refl_trans2 _ S I C). }
   exact (Run _ _ Path _ (rt_refl _ _ _) (initial needed _ _ _ (xs,xs) _ _ [] [] m fuel Layout V M Frame Load
-    (empty_stack _ _))).
+    (empty_stack _ _)) (packet_cut _ _ (xs,xs) _ _ _ _ _ _ Frame)).
 Qed.
 
-(** Each run through registers and stack slots must match an IR run
-    under the same outside call contract. If the first run finishes,
-    the IR run must give the same result. *)
+Lemma open_allocated_run E md : validated md -> plain_module md -> no_dropped_reads md ->
+  forall ge f xs m fuel init first, ge_module ge = md -> In (IFunc f) md ->
+  starts (layout_of md) f xs m fuel init first -> forall l, open_lreachable E ge (layout_of md) first l ->
+  exists c, open_reachable E ge init c /\ invariant needed (layout_of md) md c l.
+Proof.
+  intros V P R ge f xs m fuel init first G M Start l Path.
+  destruct (allocated_cut _ _ V P R _ _ _ _ _ _ _ G M Start _ Path) as (c & Run & Inv & _). now exists c.
+Qed.
+
+(** Moving values into registers and stack slots must preserve the
+    result of a run. Both runs use the same rules for outside calls.
+    When a variadic function enters its first block, both runs must
+    also give it the same [[snapshot]] of its arguments. *)
 Definition open_allocation_sound E md lo :=
   forall ge f xs m fuel init first, ge_module ge = md -> In (IFunc f) md ->
   starts lo f xs m fuel init first -> forall l, open_lreachable E ge lo first l ->
   exists c, open_reachable E ge init c /\ LocatedAllocation.matches lo c l /\
-    forall o, lfinal ge lo l o -> final ge c o.
+    snapshot_agrees lo c l /\ forall o, lfinal ge lo l o -> final ge c o.
 
 Theorem open_allocated_sound E md : validated md -> plain_module md -> no_dropped_reads md ->
   open_allocation_sound E md (layout_of md).
 Proof.
   intros V Plain Reads ge f xs m fuel init first <- M Start l Path.
-  destruct (open_allocated_run _ _ V Plain Reads _ _ _ _ _ _ _ eq_refl M Start _ Path) as (d & Run & Inv).
-  exists d. split; [exact Run|exact (observe _ _ _ _ _ (needed_layout _ V Plain Reads) V Inv)].
+  destruct (allocated_cut _ _ V Plain Reads _ _ _ _ _ _ _ eq_refl M Start _ Path) as (d & Run & Inv & Cut).
+  destruct (observe _ _ _ _ _ (needed_layout _ V Plain Reads) V Inv) as [Match Final].
+  exists d. auto.
 Qed.

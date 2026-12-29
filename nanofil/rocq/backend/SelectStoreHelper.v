@@ -33,7 +33,7 @@ Proof.
     + intros origin Bounds p o Link. destruct (Frames _ _ _ Link (proj1 (Bounds _ _ Link))) as [[Next _] [Origin _]].
       split; [exact Next|]. intro Other. exact (proj1 (Origin (or_introl Other))).
     + exact Map.
-    + intros x L Away Above _. apply Stack; [exact L|exact Away|].
+    + intros x [L _] Away Above _. apply Stack; [exact L|exact Away|].
       destruct Kind as [->|[->|[->| ->]]]; change (stack v + 0 <= x /\ True /\ True); intuition lia.
     + exact Meta.
     + intros origin Bounds p o Link. destruct (Frames _ _ _ Link (proj1 (Bounds _ _ Link))) as [Next [Origin Row]].
