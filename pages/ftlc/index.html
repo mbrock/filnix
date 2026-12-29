@@ -18,8 +18,8 @@
 .intro, .timings { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 3rem; }
 .intro { align-items: center; }
 .intro h1 { margin-top: 0; }
-.intro pre { font-size: clamp(.72rem, 1.15vw, .89rem); }
-.intro pre code { font-size: inherit; }
+.explainer pre { font-size: clamp(.72rem, 1.15vw, .89rem); }
+.explainer pre code { font-size: inherit; }
 .intro figure { margin: 0; }
 .intro video { display: block; width: 100%; background: #101225; border-radius: 4px; }
 .intro figcaption { margin-top: .5rem; font-size: .85rem; color: var(--muted); }
@@ -55,15 +55,20 @@ td:nth-child(2) { font-weight: 700; color: var(--accent); }
     <p>The interpreter should print <code>42</code>. To see how it drew the ring in the video, download <a href="ring.awk" download>ring.awk</a> and replace the quoted program with <code>-f ring.awk</code>. Each frame takes up 32 lines.</p>
   </div>
   <figure>
-    <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="An AWK animation, 21 FTLC builds replayed at actual speed and a comparison with GCC on lzip"></video>
-    <figcaption><a href="pkgsFtlc.mp4" download>Download the 48-second video</a> (MP4).</figcaption>
+    <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="How to try a package with FTLC, with 20 builds at actual speed, a GCC comparison and a failed build"></video>
+    <figcaption><a href="pkgsFtlc.mp4" download>Download the 50-second video</a> (MP4).</figcaption>
   </figure>
 </div>
 <h2>What changes in the build?</h2>
 <p>Nixpkgs supplies each package with a standard build environment called <code>stdenv</code>. The <a href="https://github.com/mbrock/filnix/blob/main/flake/ftlc.nix">pkgsFtlc package set</a> gives that environment an FTLC compiler for both C and C++. GCC still builds the tools that run during the build.</p>
 <p>FTLC links static executables. Its object files contain source that FTLC reads again when it links the program. A package that expects a shared library or an ordinary object file can fail even if its C code compiles.</p>
 <p>We tried 45 packages, mostly small command-line tools. Of those, 21 built with FTLC 0.5.3. We used <code>figlet</code> to draw text, <code>gifsicle</code> to resize a GIF and <code>cmark</code> to turn Markdown into HTML.</p>
-<p>At 0:09 the video replays those 21 successes at actual speed. We rebuilt each package once with four cores and timed its Nix <code>buildPhase</code>. Those phases took 19.19 seconds in total, including 10.02 seconds for <code>re2c</code> alone. The clock skips downloads, configuration, tests and installation. For static libraries it stops when the archive is ready, before FTLC compiles the code into a program.</p>
+<p>At 0:10 the video replays 20 of those builds at actual speed. We rebuilt each package once with four cores and timed its Nix <code>buildPhase</code>. The 20 phases took 9.17 seconds in total. We left the longest one, <code>re2c</code>, out of the video. It took another 10.02 seconds. The clock skips downloads, configuration, tests and installation. For static libraries it stops when the archive is ready, before FTLC compiles the code into a program.</p>
+<h2>How do I try another package?</h2>
+<p>Replace <code>figlet</code> with the name you use in Nixpkgs. The <code>-L</code> flag shows the build log.</p>
+<pre><code>nix build -L \
+  github:mbrock/filnix#pkgsFtlc.figlet</code></pre>
+<p>If the build fails, try the same recipe with GCC. You can ask a coding agent to compare the logs, isolate the first difference and test a fix in the package or in FTLC itself.</p>
 <p>Even GNU Hello failed. Its configure script rewrites a test source file between compilations, so FTLC rejects the earlier object when it tries to link the test. QuickJS asks for a shared library, and <code>tree</code> calls a function that FTLC’s headers don’t declare, <code>listxattr</code>.</p>
 <h2>How fast is it?</h2>
 <p>FTLC compiled and linked the C++ compressor lzip in 0.16 seconds. GCC took 3.34 seconds. The GCC executable then compressed our test file about 19 milliseconds faster.</p>
