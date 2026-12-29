@@ -1,0 +1,27 @@
+<block id="b-2026-12-29-hello-generic-calls" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-29T21:34:13Z">
+  <title>Rocq checked 48 generic calls in eight GNU Hello modules</title>
+  <about path="nanofil/tests/gimso-hello.sh"/>
+  <about path="nanofil/rocq/backend/SelectFamilies.v"/>
+  <tag name="formal"/>
+  <claim status="proved" check="nanofil/tests/gimso-hello.sh &quot;$backend/tree/rocq&quot; &quot;$terms&quot;">
+    <p>Rocq proved instruction selection coverage for all eight GNU Hello modules with generic library calls. All 48 generic call rows passed. Each call matches the argument classes of the provider’s fixed parameters and its return type.</p>
+  </claim>
+  <p>Rocq reported no assumptions for any of the eight proofs. The check uses the provider signatures in the test. It does not verify the linked libraries or prove that the whole program is memory safe.</p>
+  <p>The proofs cover one file at a time. The link rule in <code>Amd64File</code> resolves each label within that file, so calls run the caller’s own thunk. Hello links <code>hello.o</code> and <code>libhello.a</code> together. As <ref block="b-2026-12-29-weak-thunk-override"/> explains, the linker can send a call straight to an exported definition with a matching signature. The proofs need a model of the linked image to cover those redirects.</p>
+  <p>In the optimized Hello executable, I matched the object files’ call relocations to the instructions in the executable. I found six redirects between these modules: four to <code>proper_name</code>, one to <code>emit_bug_reporting_address</code> and one to <code>quotearg_colon</code>. These are separate from the 48 generic calls. The linker left out <code>cloexec</code> and <code>fcntl</code>.</p>
+  <p>The runner is opt-in. With Rocq and SWI-Prolog on your path, run these commands from the repository root:</p>
+  <pre lang="sh">backend=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-backend.backendBuild)
+terms=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-rocq-gate.packages.hello)
+nanofil/tests/gimso-hello.sh "$backend/tree/rocq" "$terms"</pre>
+  <p>These wall times on swa include the proof and the assumption check for each module. They exclude the time to generate and compile the inputs.</p>
+  <metrics baseline="Wall time on swa">
+    <metric label="quotearg" value="2300.6" unit="s"/>
+    <metric label="propername" value="856.4" unit="s"/>
+    <metric label="cloexec" value="4.5" unit="s"/>
+    <metric label="closeout" value="6.2" unit="s"/>
+    <metric label="xalloc-die" value="4.4" unit="s"/>
+    <metric label="fcntl" value="17.8" unit="s"/>
+    <metric label="hello" value="65.9" unit="s"/>
+    <metric label="version-etc" value="106.3" unit="s"/>
+  </metrics>
+</block>

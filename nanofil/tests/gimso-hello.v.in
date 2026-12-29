@@ -1,0 +1,155 @@
+From Stdlib Require Import List String Bool.
+From Nanofil Require Import Term Syntax Transport Maps.
+From Backend Require Import LocatedAllocation.
+From Backend Require Import Plan Regs Amd64Compiled SelectDriver SelectInvoke SelectImportLane SelectFamilies
+  SelectLibrary SelectLibrarySpan.
+Import ListNotations.
+Local Open Scope string_scope.
+From Backend Require Import SelectOutsideForm Amd64File Amd64AuditCompiler.
+From Backend Require SelectNamedSpan SelectNamedTarget SelectGetterForm.
+From Backend Require SelectLoadForm SelectStoreForm SelectForwardForm SelectClearForm SelectLocalForm SelectCasForm SelectPointerForm.
+
+From Backend Require Import Asm.
+From Backend Require SelectPacket.
+
+(* The table gives the expected results and fixed parameters of Hello's
+   zero-tag providers. The check does not assume a linked implementation. *)
+Definition provider n := match n with
+  | TAtom "error" => Some (RVoid,[W;W;P])
+  | TAtom "version_etc" => Some (RVoid,[P;P;P;P])
+  | TAtom "zmemmove" => Some (RVoid,[P;P;L])
+  | TAtom "fcntl" | TAtom "rpl_fcntl" => Some (RClass W,[W;W])
+  | TAtom "fprintf" | TAtom "sprintf" => Some (RClass W,[P;P])
+  | TAtom "printf" | TAtom "wprintf" => Some (RClass W,[P])
+  | _ => None end.
+Definition site (guard : plan_item -> bool) x := match SelectDriver.action x with
+  | Instruction _ _ _ op => match decode_named (unmark op) with
+    | Some (_,d,TEntry n (SigNumber _),args) => match provider n with
+      | Some (r,ps) => let dst := binding_of (context x) d in
+        [guard x && generic_capable dst args && same_return r (Abi.result_ret dst) &&
+          same_classes ps (firstn (List.length ps) (map SelectPacket.arg_class args))]
+      | _ => [] end
+    | _ => [] end
+  | _ => [] end.
+Definition rows m guard := flat_map (site guard) (items m).
+
+(* The VM evaluates arguments eagerly. Reduce boolean operators to matches
+   and abstract the emitted file and its bound so each runs once per file.
+   The kernel checks both substitutions by conversion in [evaluate_ok]. *)
+Definition guards (m : Syntax.module) := ltac:(
+  let f := eval cbv beta delta [orb andb SelectLoadForm.access_family
+    SelectLoadForm.fam_load SelectStoreForm.fam_store SelectForwardForm.fam_forward
+    SelectClearForm.pointer_store_form SelectClearForm.fam_clear SelectClearForm.fam_variable
+    SelectLocalForm.fam_local_access SelectCasForm.fam_cas SelectPointerForm.fam_pointer_load
+    SelectFamilies.family fam_outside fam_free fam_variadic thunk_family thunk_spans
+    SelectLibrarySpan.check SelectNamedSpan.spans span SelectNamedTarget.accepts
+    SelectGetterForm.fam_get SelectGetterForm.imported_ok] in (SelectFamilies.family m, fam_outside m) in
+  let g := eval pattern (force_pieces (module_code_allocated m)) in f in
+  lazymatch g with ?k _ => exact k end).
+Definition cached (m : Syntax.module) (os : list (list (list line))) := ltac:(
+  let f := eval cbv beta iota zeta delta [guards quiet SelectOutsideForm.shortcut] in (guards m (Some os)) in
+  let g := eval pattern (item_end os m) in f in
+  lazymatch g with ?k _ => exact k end).
+From Backend Require Import Located SelectWindows Amd64Survives Amd64StaticUsesLines.
+From Nanofil Require Import Walk.
+From Backend Require SelectPair SelectPollStep SelectForwardUse SelectEdges SelectFused LocatedForward Emit SelectPollFrame.
+
+(* An item carries a copy of its function's plan. The VM would otherwise
+   run allocation again for each use of a temporary and each branch. *)
+Definition specialize_item (m : Syntax.module) (os : list (list (list line))) (bound i : nat) (f : func) (p : plan) (rc : rctx) := ltac:(
+  let test := eval cbv beta iota zeta delta [cached fst andb orb
+    fn lowered context SelectDriver.action SelectDriver.index SelectDriver.emitted SelectEdges.following
+    SelectFused.runtime_only SelectFused.allowed_calls plain_lines SelectLoadForm.has_kind LocatedForward.source
+    fam_branch checked_edge simple_edge fam_jump fam_phi fam_fused fused_ok fam_copy copy_ok fam_silent silent_word shared_register
+    fam_flight flight_ok writes_reg fam_return exit_ok wide_exit pointer_lane
+    has_temp word_input integer_source register_input spilled root_slot pointer_source placement_of
+    argument_ok mixed_argument import_destination call_destination destination_ok local_destination wide_destination fam_call
+    SelectPair.fam_pair SelectPair.accepts_pair SelectPollStep.accepts SelectPollStep.accepts_edge
+    SelectLoadForm.load_item SelectLoadForm.load_ok SelectLoadForm.access_offset_ok SelectLoadForm.kept SelectLoadForm.temp
+    SelectStoreForm.store_item SelectStoreForm.store_ok SelectStoreForm.store_value
+    SelectPointerForm.pointer_item SelectPointerForm.pointer_ok
+    SelectLocalForm.access_ok SelectLocalForm.scalar_ok SelectLocalForm.pointer_home
+    SelectClearForm.clear_ok SelectClearForm.saved_source
+    SelectForwardForm.forward_item SelectForwardForm.forward_base SelectForwardForm.same_source
+    SelectForwardForm.held_source SelectForwardUse.path_use] in
+    (fun act => fst (cached m os bound) (Item i f p rc act)) in
+  let g := eval pattern (SelectPollFrame.check (allocated_placement f p rc) rc),
+    (allocated_placement f p rc), (materialized f (allocated_blocks p)), (function_temps f), (fn_doms f),
+    (allocated_blocks p), (Emit.access_check_kinds (pl_blocks p)), (Validate.single_definitions f) in test in
+  lazymatch g with ?k _ _ _ _ _ _ _ _ => exact k end).
+Definition per m os bound i f p rc :=
+  let pm := allocated_placement f p rc in let blocks := allocated_blocks p in
+  specialize_item m os bound i f p rc (SelectPollFrame.check pm rc) pm
+    (materialized f blocks) (function_temps f) (fn_doms f) blocks
+    (Emit.access_check_kinds (pl_blocks p)) (Validate.single_definitions f).
+Lemma per_ok m os bound i f p rc act : per m os bound i f p rc act = fst (cached m os bound) (Item i f p rc act).
+Proof. reflexivity. Qed.
+
+(* Every action in the piece belongs to the same function as its entry.
+   An absent piece still fails the check. *)
+Definition one m os bound part := match part with
+  | None => false | Some [] => true
+  | Some (Item i f p rc a :: xs) => forallb (per m os bound i f p rc) (a :: map SelectDriver.action xs) end.
+Lemma each_ok m os : force_pieces (module_code_allocated m) = Some os ->
+  forallb (one m os (item_end os m)) (pieces m) = true -> all_in_family family m = true.
+Proof.
+  intros Built All. unfold all_in_family. apply forallb_forall. intros piece Here.
+  apply forallb_forall with (x:=piece) in All; [|exact Here].
+  apply numbered_in in Here as (i & it & _ & [<-|[]]).
+  destruct it as [f| | |]; try reflexivity. cbn [Nat.add items_of] in All |- *.
+  destruct (setjmp_func f); [discriminate|]. destruct (Abi.lower_function _ _) as [p|]; [|discriminate].
+  destruct (allocated_context _ _ _) as [r|]; [|discriminate].
+  change (forallb (per m os (item_end os m) i f p r) (map SelectDriver.action (function_items i f p r)) = true) in All.
+  apply forallb_forall. intros x Member.
+  apply forallb_forall with (x:=SelectDriver.action x) in All; [|now apply in_map].
+  rewrite per_ok in All. unfold family. change (fst (guards m (force_pieces (module_code_allocated m))) x = true).
+  rewrite Built. enough (exists a, x = Item i f p r a) as [a ->] by exact All.
+  unfold function_items in Member. cbn zeta in Member. destruct Member as [<-|Rest]; [eauto|].
+  apply in_app_iff in Rest as [Priv|Blocks].
+  - destruct (has_private_entry _); [destruct Priv as [<-|[]]; eauto|contradiction].
+  - apply numbered_in in Blocks as (n & eb & _ & Here). apply in_app_iff in Here as [Entry|More].
+    + destruct (targeted _ _); [destruct Entry as [<-|[]]; eauto|contradiction].
+    + apply in_app_iff in More as [Ops|[<-|[]]]; [|eauto]. apply numbered_in in Ops as (k & op & _ & [<-|[]]). eauto.
+Qed.
+Definition evaluate m := match force_pieces (module_code_allocated m) with
+  | Some os => let bound := item_end os m in
+      (forallb (one m os bound) (pieces m), rows m (snd (cached m os bound)))
+  | _ => (false,[]) end.
+Lemma evaluate_ok m n : evaluate m = (true,repeat true n) ->
+  all_in_family SelectFamilies.family m = true /\ rows m (fam_outside m) = repeat true n.
+Proof.
+  unfold evaluate. destruct (force_pieces _) as [os|] eqn:Built; [|discriminate].
+  intros [= All Sites]. split; [exact (each_ok m os Built All)|].
+  change (rows m (snd (guards m (force_pieces (module_code_allocated m)))) = repeat true n).
+  rewrite Built. exact Sites.
+Qed.
+
+(* The runner inserts the same decision procedure that the counter extracts. *)
+@RETAINS@
+
+Definition plain_reads md := forallb (fun it => match it with
+  | IFunc f => plain_function f && match Fuse.fused_blocks (fn_params f) (fn_blocks f) with
+    | Some bs => let reads := Abi.auxiliary_reads bs in forallb (fun b =>
+        forallb (fun i => if retains reads i then true else false) (b_insts b)) (fn_blocks f)
+    | None => false end
+  | _ => true end) md.
+Lemma plain_ok md : plain_reads md = true -> plain_module md /\ no_dropped_reads md.
+Proof.
+  unfold plain_reads. rewrite forallb_forall. intro Ok. split.
+  - intros f Here. specialize (Ok _ Here). now apply andb_true_iff in Ok as [Ok _].
+  - intros f p r bs b i Here _ _ F B I. specialize (Ok _ Here). cbn beta iota in Ok.
+    apply andb_true_iff in Ok as [_ Ok]. rewrite F in Ok.
+    apply forallb_forall with (x:=b) in Ok; [|exact B]. apply forallb_forall with (x:=i) in Ok; [|exact I].
+    now destruct (retains _ _).
+Qed.
+Definition certified t n := match decode_module t with
+  | Some m => covered family m /\ rows m (fam_outside m) = repeat true n
+  | None => False end.
+Lemma complete t n : match decode_module t with Some m => plain_reads m = true | None => False end ->
+  match decode_module t with Some m => evaluate m = (true,repeat true n) | None => False end ->
+  certified t n.
+Proof.
+  unfold certified. destruct (decode_module t) as [m|]; [|easy]. intros P E.
+  apply plain_ok in P as [A B]. apply evaluate_ok in E as [F R].
+  exact (conj (conj A (conj B F)) R).
+Qed.
