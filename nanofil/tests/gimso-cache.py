@@ -74,19 +74,20 @@ let has_home = twice (fun temps kept ->
 """)
 
 # label_pc returns the line after the first matching symbolic label.
-require("""let seek target0 = function
+target = "target1" if "let seek target1 = function" in source else "target0"
+require(f"""let seek {target} = function
 | Label s ->
   (match s with
-   | LInt _ -> Some target0
-   | LSym name0 -> if (=) name0 target0 then None else Some target0)
-| _ -> Some target0""")
-replace("""let rec label_pc code target0 =
+   | LInt _ -> Some {target}
+   | LSym name0 -> if (=) name0 {target} then None else Some {target})
+| _ -> Some {target}""")
+replace(f"""let rec label_pc code {target} =
   match code with
   | [] -> None
   | l :: rest ->
-    (match seek target0 l with
+    (match seek {target} l with
      | Some _ ->
-       option_map (fun x -> Stdlib.Int.succ x) (label_pc rest target0)
+       option_map (fun x -> Stdlib.Int.succ x) (label_pc rest {target})
      | None -> Some (Stdlib.Int.succ 0))""", """
 let labels = coverage_once (fun code ->
   let table = Hashtbl.create 512 in
@@ -119,7 +120,7 @@ let block_offsets = thrice (fun f p r ->
 """)
 replace("List.length (before_block outputs i f p r n0)",
         "(offsets outputs).(i) + (block_offsets f p r).(n0)")
-prefixes = re.findall(r"List\.length \(flat_map \(reinst_lines r eb\.eb_label\) (prefix[12])\)", source)
+prefixes = re.findall(r"List\.length \(flat_map \(reinst_lines r eb\.eb_label\) (prefix[123])\)", source)
 if len(prefixes) != 1:
     sys.exit("Review the coverage index: expected one instruction prefix length")
 prefix = prefixes[0]
