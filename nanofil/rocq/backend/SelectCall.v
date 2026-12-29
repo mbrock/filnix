@@ -415,19 +415,12 @@ Qed.
 
 Definition tested h v := set_flags h (binary_flags BTest S8 0 1) v.
 
-Theorem result_register {rt code} (a : addresses rt code) c ge lo (post : option target -> lconfig -> machine -> Prop) pc l v rc d r next :
-  let half := temp_is_w rc d in let x := get_reg (width half) RDX v in
-  get_reg S64 RAX v = 0 -> nm_find d (rc_reg rc) = Some r -> lreachable ge lo l next ->
-  (forall h, post None next (set_reg S64 (home_register r) x (tested h v))) ->
-  fragment a c ge lo post (rfast_result rc Plan.Registers (ChSlots [KTmp d])) pc l v.
+Lemma result_test {rt code} (a : addresses rt code) c ge lo post pc l v exc tail :
+  get_reg S64 RAX v = 0 ->
+  (forall h, fragment a c ge lo post tail (S (S pc)) l (tested h v)) ->
+  fragment a c ge lo post (ins "test" "b" [imm 1;reg "al"]::ins0 "jnz" [sym exc]::tail) pc l v.
 Proof.
-  intros half x Clear Dest Reach Done.
-  set (exc := special_label (rc_cx rc) "exc").
-  set (args := [reg (if half then "edx" else "rdx");reg (hreg_at r half)]).
-  assert (Lines : rfast_result rc Plan.Registers (ChSlots [KTmp d]) =
-    [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc];ins "mov" (class_suffix half) args]).
-  { unfold rfast_result. cbn [rreg_slot_stores_acc rstore_key]. rewrite Dest. reflexivity. }
-  rewrite Lines. split.
+  intros Clear Done. split.
   - exists (Basic (Ordinary (IBinary BTest S8 (SImm 1) RAX))). split; [reflexivity|].
     intros p n need T. rewrite file_attempted_basic in T. discriminate.
   - intro h. assert (Byte : get_reg S8 RAX v = 0).
@@ -440,10 +433,7 @@ Proof.
     + intro h'. assert (Skip : file_step a h' (S pc) (ins0 "jnz" [sym exc]) (tested h v) =
         Some (Go (S (S pc)),tested h v)) by reflexivity.
       rewrite Skip. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-      eapply complete_move; [|exact Reach|exact (Done h)].
-      eapply decoded_move with (i:=IMov (width half) (SReg RDX) (home_register r)); [auto| |intros; discriminate|].
-      * unfold args. destruct half,r; reflexivity.
-      * intro g. unfold x,get_reg. rewrite <- zero_upper. reflexivity.
+      apply Done.
 Qed.
 
 (** The callee returns its result in RDX. The caller must still move
@@ -487,15 +477,32 @@ Proof.
     rewrite Cell. apply integer_write. unfold k,x,get_reg. destruct half; apply wrap_wrap.
 Qed.
 
+Definition channel (d : option name) := ChSlots (match d with Some n => [KTmp n] | None => [] end).
+Definition destination_result rc (d : option name) := match d with
+  | Some n => CResult n (if temp_is_w rc n then W else L) | None => CVoid end.
+Definition destination_type rc (d : option name) := match d with
+  | Some n => RClass (if temp_is_w rc n then W else L) | None => RVoid end.
+
+Definition pending_result (post : machine -> Prop) rc d v := match d with
+  | Some n => pending_register post rc n v
+  | None => get_reg S64 RAX v = 0 /\ forall h, post (tested h v) end.
+
 Theorem resume_register post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
-  pending_register post rc d v ->
+  pending_result post rc d v ->
   fragment a c ge lo (fun dst next u => dst = None /\ next = l /\ post u /\
     bytes u = bytes v /\ mapped u = mapped v /\ get_reg S64 RBP u = get_reg S64 RBP v)
-    (rfast_result rc Plan.Registers (ChSlots [KTmp d])) pc l v.
+    (rfast_result rc Plan.Registers (channel d)) pc l v.
 Proof.
-  intros [Clear (r & Dest & Done)]. eapply result_register with (next:=l);
-    [exact Clear|exact Dest|apply rt_refl|]. intro h. split; [reflexivity|]. split; [reflexivity|].
-  split; [apply Done|]. split; [reflexivity|]. split; [reflexivity|]. destruct r; reflexivity.
+  destruct d as [d|].
+  - intros [Clear (r & Dest & Done)]. unfold rfast_result,channel. cbn [rreg_slot_stores_acc rstore_key]. rewrite Dest.
+    apply result_test; [exact Clear|]. intro h. eapply complete_move with (l':=l)
+      (v:=set_reg S64 (home_register r) (get_reg (width (temp_is_w rc d)) RDX v) (tested h v)); [|apply rt_refl|].
+    + eapply decoded_move with (i:=IMov (width (temp_is_w rc d)) (SReg RDX) (home_register r)); [auto| |intros; discriminate|].
+      * destruct (temp_is_w rc d),r; reflexivity.
+      * intro g. unfold get_reg. rewrite <- zero_upper. reflexivity.
+    + split; [reflexivity|]. split; [reflexivity|]. split; [apply Done|]. destruct r; repeat split; reflexivity.
+  - intros [Clear Done]. unfold rfast_result,channel. apply result_test; [exact Clear|].
+    intro h. split; [reflexivity|]. split; [reflexivity|]. split; [apply Done|]. repeat split; reflexivity.
 Qed.
 
 (** Unlike the outer return, a nested return must reach a particular
@@ -511,7 +518,7 @@ Lemma numeric_exit {rt code} (a : addresses rt code) c ge lo post pc resume l rc
     get_reg S64 RCX v = get_reg S64 RCX u -> stack v = wrap S64 (stack s + 8) ->
     get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
-    exists next, lstep ge lo l next /\ post (Some (Resume resume)) next v) ->
+    exists next, lreachable ge lo l next /\ post (Some (Resume resume)) next v) ->
   fragment a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
   intros s Frame Area Bound Address End. apply unwind; [exact Area|exact Frame|].
@@ -535,7 +542,7 @@ Proof.
     + exact Top.
     + intros r CS. specialize (Regs r CS). destruct r; exact Regs.
     + eapply return_inside with (entry:=s) (next:=next) (resume:=resume);
-        [exact Bound| | |exact SP|fold s; lia|now apply rt_step|exact Done].
+        [exact Bound| | |exact SP|fold s; lia|exact Return|exact Done].
       * unfold caller_pc at 1. rewrite SP, <- Address. exact Word.
       * rewrite SP. exact RA.
 Qed.
@@ -571,10 +578,11 @@ Proof.
   - split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
   - destruct Area. constructor; assumption.
-  - intros v Map Bytes Clear D C Stack Base Top Saved. apply Finish.
+  - intros v Map Bytes Clear D C Stack Base Top Saved. destruct (Finish v) as (next & Step' & End).
     split; [exact Bytes|]. split; [exact Map|]. split; [exact Clear|]. split; [|auto].
     unfold k. rewrite D,(input_value _ _ _ ge _ _ _ half Input),get_set_reg_same by easy.
     now rewrite wrap_wider by (destruct half; cbn; lia).
+    exists next. split; [now apply rt_step|exact End].
 Qed.
 
 (** The callee restores the caller's physical homes before binding
@@ -618,6 +626,48 @@ Proof.
   eexists. split; [exact Step|]. split; [reflexivity|]. split; [exists st'; auto|].
   split; [exact Map|]. split; [|exact (conj Bytes Pending)]. intros p Away. split; [|now rewrite Map].
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS). apply Bytes. rewrite TLS. lia.
+Qed.
+
+(** A void return refreshes the caller's volatile registers. The
+    caller tests the exception flag without assigning any result. *)
+Lemma return_empty md outer {rt code} (a : addresses rt code) c ge pc resume f st b first
+    lf cs m fuel rc u links pl caller parent before rest :
+  let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
+  let pm := lo_place lo (lf_fn lf) in let pd := mkPending CVoid None in
+  let l := mkLConfig (mkLFrame f st [] None (Exec b [] JRetVoid)) ((lf,pd)::cs) m fuel in
+  lreachable ge lo first l ->
+  chain md (call_machine outer) ((lf,pd)::cs) s u links -> frame rc s u -> exit_area rc s u ->
+  suspended md (call_machine outer) cs parent before rest caller s s -> body pm caller parent (lf_store lf) before ->
+  (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) -> fn_ret f = RVoid ->
+  (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
+  wrap S64 (stack s + 8) = get_reg S64 RBP s - depth caller ->
+  Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some caller ->
+  fragment a c ge lo (fun dst next v => dst = Some (Resume resume) /\
+    (exists st', next = mkLConfig (with_store lf st') cs m fuel /\ lstep ge lo l next) /\
+    mapped v = mapped u /\ private_change (call_machine outer) u v /\
+    (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
+    pending_result (active md parent next) caller None v)
+    (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers))) pc first u.
+Proof.
+  intros sy lo s pm pd l Skip Chain Frame Area Suspended State Apart Ret Bound Address Stack Plan Ctx.
+  eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
+  intros v Map Bytes Clear D C SP BP Top Regs.
+  fold s in Bytes.
+  destruct (pop_frame md (call_machine outer) lf cs s v parent rest pl caller before s
+    Suspended ltac:(intros p Range; rewrite Bytes by lia; exact (suspended_stack _ _ _ _ _ _ _ _ Chain p Range))
+    Plan Ctx State BP Top Regs ltac:(now rewrite SP,BP)) as (Parents & Homes & Frame').
+  set (st' := refresh (lf_store lf) v).
+  assert (Step : lstep ge lo l (mkLConfig (with_store lf st') cs m fuel)).
+  { eapply lstep_return with (s1:=st') (c':=mkConfig (frame_of lo lf) (callers_of lo cs) m fuel);
+      [apply step_next|reflexivity|apply refresh_loses|].
+    - reflexivity.
+    - split; [intros n k H [Bad|Bad]; [exact (False_rect _ Bad)|now elim Bad]|reflexivity]. }
+  exists (mkLConfig (with_store lf st') cs m fuel). split; [eapply rt_trans; [exact Skip|now apply rt_step]|]. split; [reflexivity|].
+  split; [exists st'; auto|]. split; [exact Map|]. split.
+  - intros p Away. split; [|now rewrite Map]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
+    apply Bytes. rewrite TLS. lia.
+  - split; [exact Bytes|]. split; [exact Clear|]. intro h. exists pl,caller. split; [exact Plan|]. split; [exact Ctx|].
+    apply flags_body. constructor; assumption.
 Qed.
 
 (** ## Running a fragment inside the file

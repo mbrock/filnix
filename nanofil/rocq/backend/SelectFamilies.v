@@ -18,7 +18,7 @@ From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCoun
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair SelectFlags EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained.
-From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden.
+From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden SelectPredicate.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require LocatedRestrictions LocatedReuse.
@@ -256,24 +256,29 @@ Definition packet_ok x (args : list arg) := match args with
   | [Arg L v] => word_input x L v
   | _ => false end.
 
+Definition destination_ok x (d : option name) := match d with
+  | None => true
+  | Some n => match nm_find n (rc_reg (context x)) with
+    | Some r => same_home (pm_home (placement_of x) n) (HReg r) &&
+        has_temp x n (if temp_is_w (context x) n then W else L)
+    | None => false end end.
+
 Definition fam_call md x := match action x with
   | Instruction n eb off op =>
     match decode_scalar op, nth_error (fn_blocks (fn x)) n,local_objects (fn x) with
     | Some (_,d,name,sig,args),Some b,[] =>
       let rc := context x in
-      let result := if temp_is_w rc d then W else L in
       let target := if private_callee rc name then private_label (name_text name) else impl_symbol sig (name_text name) in
-      match nm_find d (rc_reg rc) with
-      | Some r => rc_framed rc && (depth rc mod 16 =? 0) &&
-        same_home (pm_home (placement_of x) d) (HReg r) && has_temp x d result && packet_ok x args &&
-        source_ok (SelectDirect.call_suffix b eb off) d name args result && scalar_target md target name args result
-      | None => false end
+      rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && packet_ok x args &&
+        source_ok (SelectDirect.call_suffix b eb off) (SelectCall.destination_result rc d) name args &&
+        scalar_target md target name args (SelectCall.destination_type rc d)
     | _,_,_ => false end
   | _ => false end.
 
 Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
   fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_const_phi x ||
-  SelectCompare.fam_compare x || SelectExtend.fam_extend x || SelectWiden.fam_widen x || SelectArith.fam_add x || SelectALU.fam_alu x ||
+  SelectCompare.fam_compare x || SelectPredicate.fam_predicate x || SelectExtend.fam_extend x || SelectWiden.fam_widen x ||
+  SelectArith.fam_add x || SelectALU.fam_alu x ||
   SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || SelectThree.fam_three x || SelectStaged.fam_staged x || SelectShortcut.fam_shortcut x || SelectDivide.fam_divide x ||
   SelectFloat.fam_float x || SelectTruncate.fam_truncate x || SelectSpan.fam_span x ||
   SelectUnsigned.fam_unsigned x || SelectRestore.fam_restore x || SelectFence.fam_fence x ||
@@ -374,10 +379,10 @@ Proof.
       revert H. unfold x,fam_call. cbn [action fn].
       destruct (decode_scalar _) as [[[[[j d] name] sig] packet]|] eqn:D; [|discriminate].
       destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _); [|discriminate].
-      destruct (nm_find _ _); [|discriminate]. rewrite !andb_true_iff.
+      rewrite !andb_true_iff.
       intros [[_ Source] Callee]. apply decode_spec in D. unfold scalar_op in D. injection D as _ ->.
       split; [intros local; discriminate|]. intros target res args _ b' E. cbn [fn] in E. rewrite B in E. injection E as <-.
-      destruct (source_spec _ _ _ _ _ Source) as (rest & Call & _).
+      destruct (source_spec _ _ _ _ Source) as (rest & Call & _).
       destruct (target_spec _ _ _ _ _ Callee) as (g & _ & _ & Find & _).
       do 5 eexists. exact (conj Call Find).
 Qed.
@@ -898,24 +903,26 @@ Proof.
     2: { destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved &
            parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
          cbn [lc_frame lf_fn] in Return. subst base pd.
-         destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
-         - unfold exit_ok in Form. now rewrite Return in Form.
-         - rewrite Return in RetType. destruct (temp_is_w caller d); discriminate || congruence.
-         - assert (H : half = temp_is_w caller d) by (rewrite Return in RetType; destruct half,(temp_is_w caller d); congruence).
-           subst half. rewrite Ret in Skip,Path,Kept |- *.
-           pose proof Path as (t & init & first & Neg & Start & Reach).
-           destruct (integer_at x (call_machine inner) st [] _ (b_label b) [] (JRet src) m fuel u _ src X Input Slot
-             ltac:(intros v ->; now left) State (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
-               (conj Neg (conj Start (rt_trans _ _ _ _ _ Reach Skip)))))))) as [z Value].
-           pose proof (straight _ _ X eq_refl (proj1 Lines)) as Interior. rewrite Code in Here,Interior.
-           pose proof (SelectRetained.waiting_at w md c _ u K ro _ ls Chain State Count Parents) as Waiting.
-           destruct State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
-           rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.
-           refine (nested_return w md os a ge hs c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller d
-             (context x) ls z K ro arrays V Plain Keep Env Skip Ready Outside (ex_intro _ entry At) Path Map Kept Waiting Released
-             (Saved m fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart Return Value Here Interior).
-           + destruct (Saved m fuel) as (_ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
-           + exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
+         pose proof (straight _ _ X eq_refl (proj1 Lines)) as Interior. rewrite Code in Here,Interior,Lines.
+         pose proof (SelectRetained.waiting_at w md c _ u K ro _ ls Chain State Count Parents) as Waiting.
+         pose proof State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
+         rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.
+         refine (nested_return w md os a ge hs c inner _ u resume (fn x) st (b_label b) (b_jump b) xs lf cs m fuel caller d
+           (context x) ls q K ro arrays V Plain Keep Env Skip Ready Outside (ex_intro _ entry At) Path Map Kept Waiting Released
+           (Saved m fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart Return _ (proj2 Lines) Here Interior).
+         - destruct (Saved m fuel) as (_ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
+         - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))).
+         - destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
+           + destruct d; [unfold exit_ok in Form; now rewrite Return in Form|auto].
+           + rewrite Return in RetType. destruct d as [dest|]; cbn [SelectCall.destination_type] in RetType;
+               [destruct (temp_is_w caller dest)|]; discriminate || congruence.
+           + destruct d as [dest|]; [|rewrite Return in RetType; discriminate]. cbn [SelectCall.destination_type] in Return.
+             assert (H : half = temp_is_w caller dest) by (rewrite Return in RetType; destruct half,(temp_is_w caller dest); congruence).
+             subst half. rewrite Ret in Skip,Path. pose proof Path as (t & init & first & Neg & Start & Reach).
+             destruct (integer_at x (call_machine inner) st [] _ (b_label b) [] (JRet src) m fuel u _ src X Input Slot
+               ltac:(intros v ->; now left) State (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
+                 (conj Neg (conj Start (rt_trans _ _ _ _ _ Reach Skip)))))))) as [z Value].
+             exists src,z. split; [exact Ret|]. split; [reflexivity|exact Value]. }
     change (base = call_machine c) in Cont. subst base.
     assert (Outer : represents md (call_machine c) (at_inst (fn x) st [] [] (b_label b) xs (b_jump b) m fuel) u)
       by (split; [reflexivity|exact State]).
@@ -1839,9 +1846,9 @@ Proof.
   intros j d. exact (SelectPollWindow.poll_window os md a ge hs Unique Built x n eb b gs dst j d c _ X Listed Act Jump E Aligned Here).
 Qed.
 
-(** The same item names the call and the result move. At the call
-    we save the caller and enter the callee. At the result move
-    the return has already restored the caller's IR frame. *)
+(** The same item covers the call and the exception test. The call
+    saves the caller and enters the callee. By the time the test
+    runs, the return has already restored the caller's IR frame. *)
 Theorem call_run : SelectRuntime.honest w rt -> run_family w md os a ge hs (fam_call md).
 Proof.
   intros Honest x c l pc u Ok (X & Fn & List & Match) Cut Machine Inv.
@@ -1849,15 +1856,18 @@ Proof.
   destruct (decode_scalar op) as [[[[[idx d] name] sig] args]|] eqn:Dec; [|discriminate].
   apply decode_spec in Dec. subst op. set (op := scalar_op idx d name sig args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
-  destruct (nm_find _ _) as [r|] eqn:Reg; [|discriminate].
-  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[Linked Depth] Home] Class] Input] Source] Callee].
-  apply same_home_eq in Home. apply SelectPhi.member_class in Class.
+  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[Linked Depth] Dest] Input] Source] Callee].
+  assert (Home : result_home (placement_of x) (context x) d).
+  { destruct d as [n|]; [|exact I]. unfold destination_ok in Dest.
+    destruct (nm_find _ _) as [r|] eqn:Reg; [|discriminate]. apply andb_true_iff in Dest as [Home Class].
+    exists r. split; [exact Reg|]. split; [now apply same_home_eq|now apply SelectPhi.member_class]. }
+  assert (Reg : match d with Some n => exists r, nm_find n (rc_reg (context x)) = Some r | None => True end).
+  { destruct d; [destruct Home as (r & R & _); now exists r|exact I]. }
   set (rc := context x) in *.
-  set (result := if temp_is_w rc d then W else L) in *.
   set (private := private_callee rc name) in *.
   set (target := if private then private_label (name_text name) else impl_symbol sig (name_text name)) in *.
   set (invoke := SelectCall.direct_lines rc private (Abi.fast_args args) target).
-  assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (ChSlots [KTmp d])).
+  assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (SelectCall.channel d)).
   { unfold emitted. rewrite Act. unfold invoke,target,private,SelectCall.direct_lines,op,scalar_op.
     cbn [reinst_lines rpinst_lines flat_map raction_lines app]. fold rc. destruct (private_callee rc name); now rewrite ?app_nil_r. }
   unfold matches in Match. rewrite Act in Match.
@@ -1868,17 +1878,17 @@ Proof.
   2: { exact (finish_register w md os a ge hs c l pc u caller dest Inv Frame Window Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
-  destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d r Built X Start Reg Code)].
+  destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Reg Code)].
   pose proof (instruction_position os _ _ _ _ _ _ Act At) as Pos.
   destruct At as (block & pre & group & post & Block & E & Align & Prefix & Pick & Point & _).
   rewrite B in Block. injection Block as <-.
   destruct (call_source _ _ _ _ _ _ _ _ Align Prefix Pick eq_refl) as (lead & i & trail & Src & Skip & Trail & Tail).
-  destruct (source_spec _ _ _ _ _ Source) as (rest & Orig & Head). rewrite Orig in Tail. injection Tail as Step Rest.
+  destruct (source_spec _ _ _ _ Source) as (rest & Orig & Head). rewrite Orig in Tail. injection Tail as Step Rest.
   pose proof Head as Real. rewrite Rest in Head. apply no_prefix in Head; [subst trail|exact Trail]. cbn [app] in Rest. subst i.
   rewrite Src,<- app_assoc in Point. cbn [app] in Point. rewrite <- Rest in Point. injection Point as -> -> ->.
   destruct Program as (_ & Plain & Reads & Env).
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
-  set (call := Call (CResult d result) (Global name) args) in *.
+  set (call := Call (SelectCall.destination_result rc d) (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
   assert (Packet : exists xs v, SelectCall.sent rc s u (view (lo_place lo (fn x)) st) args xs v).
@@ -1898,7 +1908,7 @@ Proof.
   set (body := Item j g pl ctx (if has_private_entry (entry_plan g pl) then PrivateEntry else SelectDriver.Entry)) in *.
   rewrite Label in Target.
   destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
-  destruct (scalar_resume os md x rc private target _ d r q args xs _ _ _ _ Word Slot Reg Target EntryAt Code) as [Len Returns].
+  destruct (scalar_resume os md x rc private target _ d q args xs _ _ _ _ Word Slot Reg Target EntryAt Code) as [Len Returns].
   rewrite Len in Returns. pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
   rewrite Rest in Real.
   destruct (call_window os md x ord eb b pre group post off op d invoke st [] cs Built X List Act B E Align Prefix Pick Real Code Returns Placed)
@@ -1909,7 +1919,7 @@ Proof.
     rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc. cbn [app]. now rewrite Rest. }
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
-  rewrite <- Pm in Home,Class.
+  rewrite <- Pm in Home.
   pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All Y) ltac:(destruct (has_private_entry _); auto)) as Ok.
   destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & Empty & _ & _ & Fixed & _ & _ & _ & _ & Image & _ & _ & Inputs).
   assert (Size : List.length xs = List.length (fn_params g)).
@@ -1925,8 +1935,8 @@ Proof.
     unfold init,initial_store,function_placement,sy. cbn [inner call_function]. rewrite Lower,Alloc,Image.
     exact (seed_loaded rt (inner v) im _ _ _ env (bounds (from_plan pl (rc_cx ctx))) eq_refl Pair Inputs). }
   refine (invoke_segment w md os a ge Valid Honest Plain Reads Env hs c s u (start os x) (fn x) st (b_label b) lead rest
-    (b_jump b) cs m fuel (lowered x) rc d r name sig args xs prepared g first bs init (start os body) (rep os md rel)
-    Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth Reg Home Class Word Found Ret Params Blocks Fixed
+    (b_jump b) cs m fuel (lowered x) rc d name sig args xs prepared g first bs init (start os body) (rep os md rel)
+    Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth Home Word Found Ret Params Blocks Fixed
     _ Load Target Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Len Here Inside _).
   - intros p Eq. rewrite Lower in Eq. now injection Eq as <-.
   - intros v next Reach Back' Roots' Incoming Args. split.
@@ -1986,6 +1996,7 @@ Proof.
     + exact (SelectConstPhi.run_const_phi w md os a ge hs jump_start goto_local Valid Plain Keep
         (environment_base _ _ _ Env) Unique Built x c l pc u H Site Cut Machine Inv).
     + exact (SelectCompare.run_compare w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectPredicate.run_predicate w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectExtend.run_extend w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectWiden.run_widen w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectArith.run_add w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
@@ -2154,6 +2165,14 @@ Definition chain_calls := [
   IFunc ir_fn{ "local" "inner"(W %"x") -> (RClass W) {
     @"entry": => ret %"x"
   } }].
+
+Example no_result :
+  let md := [IFunc ir_fn{ "export" "outer"() -> RVoid {
+    @"entry": call void $"inner"() => ret void
+  } }; IFunc ir_fn{ "local" "inner"() -> RVoid {
+    @"entry": => ret void
+  } }] in validated md /\ existsb (fam_call md) (items md) = true /\ forallb (family md) (items md) = true.
+Proof. vm_compute. now repeat split. Qed.
 
 Example no_arguments :
   let md := [IFunc ir_fn{ "export" "read"() -> (RClass L) {

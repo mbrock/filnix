@@ -56,8 +56,8 @@ Qed.
 Lemma no_prefix locs rest : real_head (locs ++ rest) -> prepared_insts locs = [] -> locs = [].
 Proof. destruct locs as [|i locs]; [reflexivity|]. destruct i; simpl; tauto || discriminate. Qed.
 
-(** When the callee returns, the caller must still copy the result
-    from RDX. The IR waits at the next instruction during that copy. *)
+(** When the callee returns, the caller tests the exception flag
+    and copies any result from RDX. The IR waits at the next instruction. *)
 Lemma call_window os md x n eb b pre g post off op d invoke st locals cs :
   let pc := start os x in let resume := pc + length invoke in
   let rest := flat_map source post ++ residual b (pre ++ g :: post) in
@@ -67,7 +67,7 @@ Lemma call_window os md x n eb b pre g post off op d invoke st locals cs :
   nth_error (fn_blocks (fn x)) n = Some b -> nth_error (allocated_blocks (lowered x)) n = Some eb ->
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   chosen g = [op] -> real_head rest ->
-  emitted x = invoke ++ rfast_result (context x) Registers (ChSlots [KTmp d]) ->
+  emitted x = invoke ++ rfast_result (context x) Registers (channel d) ->
   resumes os md x = [resume] -> placed_at (output_lines os) pc (emitted x) ->
   placed_at (output_lines os) pc invoke /\ (forall j, pc < j < resume -> cuts os md j = false) /\
   resume_suffix md os resume /\ result_window md os lf cs (context x) d resume /\
@@ -84,14 +84,14 @@ Proof.
     as (Cut & locs & tail & Tail & Empty & Site).
   rewrite <- app_assoc in Tail. change (rest = locs ++ tail) in Tail. rewrite Tail in Head.
   apply no_prefix in Head; [subst locs|exact Empty]. cbn [app] in Tail. subst tail.
-  set (result := rfast_result (context x) Registers (ChSlots [KTmp d])) in *.
+  set (result := rfast_result (context x) Registers (channel d)) in *.
   assert (End : S (length (before_block os (index x) (fn x) (lowered x) (context x) n)) +
     length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))) = resume + length result).
   { unfold resume,pc,start. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
     cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r.
     unfold emitted in Code. rewrite Act in Code. rewrite Code,length_app. lia. }
   rewrite End in Cut,Site. rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Before After].
-  assert (Positive : 0 < length result) by (unfold result,rfast_result; cbn [app length]; lia).
+  assert (Positive : 0 < length result) by (unfold result,rfast_result,channel; cbn [app length]; lia).
   assert (Inside : forall j, pc < j < resume + length result -> j <> resume -> cuts os md j = false).
   { intros j Range Diff. destruct (cuts os md j) eqn:Test; [|reflexivity].
     apply existsb_exists in Test as (y & Y & Test). apply existsb_exists in Test as (k & At & Eq).
@@ -119,12 +119,13 @@ Qed.
 
 (** A private call omits the instruction that clears the closure
     register. In either case only the call creates a resume point. *)
-Lemma scalar_resume os md x rc private target dst d r off args xs s u e v :
+Lemma scalar_resume os md x rc private target dst d off args xs s u e v :
   let invoke := direct_lines rc private (Abi.fast_args args) target in
   let resume := SelectCall.continuation private (start os x + length args) in
   sent rc s u e args xs v -> slot (rc_cx rc) KThread = Some off ->
-  nm_find d (rc_reg rc) = Some r -> label_pc (output_lines os) target = Some dst ->
-  entry_at os md dst = true -> emitted x = invoke ++ rfast_result rc Registers (ChSlots [KTmp d]) ->
+  (match d with Some n => exists r, nm_find n (rc_reg rc) = Some r | None => True end) ->
+  label_pc (output_lines os) target = Some dst ->
+  entry_at os md dst = true -> emitted x = invoke ++ rfast_result rc Registers (channel d) ->
   resume = start os x + length invoke /\ resumes os md x = [resume].
 Proof.
   intros invoke resume Sent Slot Dest Label Entry Code.
@@ -135,8 +136,9 @@ Proof.
       (if private then [ins0 "call" [sym target]] else [ins "xor" "l" [reg "esi";reg "esi"];ins0 "call" [sym target]])).
     { destruct private; unfold invoke,direct_lines,rprivate_call,rfast_call; cbn [Abi.fast_args flat_map typed_locations map bank_locations];
         unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
-    unfold resumes,resume. cbn [length]. rewrite Nat.add_0_r,Code,Lines. unfold rfast_result. cbn [rreg_slot_stores_acc rstore_key]. rewrite Dest.
-    destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity. }
+    unfold resumes,resume. cbn [length]. rewrite Nat.add_0_r,Code,Lines. unfold rfast_result,channel.
+    destruct d; [destruct Dest as [r Dest]; cbn [rreg_slot_stores_acc rstore_key]; rewrite Dest|];
+      destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity. }
   set (k := if half then W else L) in *.
   assert (Load : exists line, rload rc src k "d" = [line] /\ plan_call os md line = false).
   { unfold rload,k. replace (class_half (if half then W else L)) with (Some half) by (destruct half; reflexivity).
@@ -153,7 +155,8 @@ Proof.
   { unfold invoke. replace (Abi.fast_args [Arg k src]) with [Wf k (SrcVal k src)] by (unfold k; destruct half; reflexivity).
     destruct private; unfold direct_lines,rfast_call,rprivate_call; rewrite Loc;
       cbn [rtyped_register_args_acc rword_reg_load]; rewrite Move; unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
-  unfold resumes,resume. cbn [length]. rewrite Nat.add_1_r,Code,Lines. unfold rfast_result. cbn [rreg_slot_stores_acc rstore_key]. rewrite Dest.
-  destruct private; split; try (cbn [length SelectCall.continuation]; lia);
+  unfold resumes,resume. cbn [length]. rewrite Nat.add_1_r,Code,Lines. unfold rfast_result,channel.
+  destruct d; [destruct Dest as [r Dest]; cbn [rreg_slot_stores_acc rstore_key]; rewrite Dest|];
+    destruct private; split; try (cbn [length SelectCall.continuation]; lia);
     cbn [numbered app]; rewrite No,Call; reflexivity.
 Qed.

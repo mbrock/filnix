@@ -153,7 +153,7 @@ Definition frame_ready l :=
     of the result. The caller's store supplies the [[lower]] words
     that must still name retained objects when execution resumes. *)
 Definition result_window lf cs caller d resume :=
-  let lines := rfast_result caller Plan.Registers (ChSlots [KTmp d]) in
+  let lines := rfast_result caller Plan.Registers (channel d) in
   let last := resume + List.length lines in
   Amd64LoopGuard.placed_at (output_lines outputs) resume lines /\
   (forall j, resume < j < last -> cuts outputs md j = false) /\ ordinary_cut outputs md last /\
@@ -161,15 +161,16 @@ Definition result_window lf cs caller d resume :=
 
 Definition saved_continuation inner lf cs m fuel caller d resume :=
   let sy := Abi.module_symbols md in let s := call_machine inner in
-  let pm := lo_place lo (lf_fn lf) in let k := if temp_is_w caller d then W else L in
+  let pm := lo_place lo (lf_fn lf) in
   resume_suffix resume /\ result_window lf cs caller d resume /\ (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) /\
   (forall name pred, lf_at lf <> Enter name pred) /\
   resume < List.length (output_lines outputs) /\ caller_pc s = address_of a resume /\
   wrap S64 (stack s + 8) = (get_reg S64 RBP s - depth caller)%Z /\
-  exists pl r, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
+  exists pl, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
+  match d with None => True | Some d => let k := if temp_is_w caller d then W else L in exists r,
     nm_find d (rc_reg caller) = Some r /\ pm_home pm d = HReg r /\
     In (d,k) (pm_temps pm) /\ (forall t, In (d,t) (pm_temps pm) -> t = k) /\
-    (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)).
+    (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)) end.
 
 Record frame_at (cont : Prop) c s l u : Prop := {
   here : active md s l u;
@@ -208,10 +209,9 @@ Arguments current_origin {cont}.
 Fixpoint returns_to c s f cs := match cs with
   | [] => s = call_machine c
   | (lf,pd)::rest => exists inner caller d resume,
-      let k := if temp_is_w caller d then W else L in
       s = call_machine inner /\ borrowed c inner /\
       (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
-      pd = mkPending (CResult d k) None /\ fn_ret f = RClass k /\
+      pd = mkPending (destination_result caller d) None /\ fn_ret f = destination_type caller d /\
       (forall m fuel, saved_continuation inner lf rest m fuel caller d resume) /\
       exists parent before ls,
         suspended md (call_machine c) rest parent before ls caller s s /\
@@ -271,9 +271,9 @@ Proof.
   eapply keep_frame_local; eassumption.
 Qed.
 
-(** An internal call enters with a fresh return address and a list
-    of suspended frames. The outer call supplies the memory map and
-    the thread record for the entire run. *)
+(** An internal call pushes a return address and leaves its caller
+    on the stack. All calls share the memory map and thread record
+    that the outer caller supplied. *)
 Definition incoming_frame c inner cs fuel :=
   let s := call_machine inner in let f := call_function inner in
   (inner = c /\ cs = [] /\ fuel = (-1)%Z) \/
@@ -301,7 +301,7 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> item_start outputs md pc -> phase c l pc u
 | resuming l pc u rc d : resume_suffix pc ->
     (frame_ready l /\ result_window (lc_frame l) (lc_callers l) rc d pc /\
-      pending_register (fun v => exists s, active_frame c s l v) rc d u) ->
+      pending_result (fun v => exists s, active_frame c s l v) rc d u) ->
     (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> phase c l pc u.
 
 Definition program_ok := validated md /\ plain_module md /\ no_dropped_reads md /\ program_environment md ge.
@@ -440,7 +440,7 @@ Qed.
     stack slots that the collector visited during the call. The older
     callers still use the rest of the same list. *)
 Lemma return_roots c s parent u v caller pl d lf cs m fuel st fr K ro arrays links :
-  let k := if temp_is_w caller d then W else L in let pd := mkPending (CResult d k) None in
+  let pd := mkPending (destination_result caller d) None in
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in let next := mkLConfig (with_store lf st) cs m fuel in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> lstep ge lo l next ->
@@ -450,22 +450,26 @@ Lemma return_roots c s parent u v caller pl d lf cs m fuel st fr K ro arrays lin
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> rc_framed caller = true ->
-  (forall t, In (d,t) (pm_temps (lo_place lo (lf_fn lf))) -> t = k) ->
+  (forall n, In (n,P) (pm_temps (lo_place lo (lf_fn lf))) -> ~ In n (Single.result_names (pd_res pd))) ->
   (forall name pred, lf_at lf <> Enter name pred) ->
   top_link s s = frame_link caller parent -> tls parent = tls (call_machine c) ->
   (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z ->
   mapped v = mapped u -> private_change (call_machine c) u v ->
   (forall p, (p < tls s + 16 \/ tls s + 24 <= p)%Z -> bytes v p = bytes u p) ->
-  pending_register (active md parent next) caller d v -> SelectRetained.resident w md c next v.
+  pending_result (active md parent next) caller d v -> SelectRetained.resident w md c next v.
 Proof.
-  intros k pd l next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Free Plan Ctx Framed Unique Point Head TLS
-    Apart Map Private Bytes [_ [r [_ Post]]].
-  specialize (Post (hs 0 0)). destruct Post as (p & q & P & Q & Body).
+  intros pd l next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Free Plan Ctx Framed Unique Point Head TLS
+    Apart Map Private Bytes Pending.
+  assert (After : exists t, active md parent next t /\ bytes t = bytes v /\ get_reg S64 RBP t = get_reg S64 RBP v).
+  { destruct d as [d|].
+    - destruct Pending as [_ [r [_ Post]]]. eexists. split; [exact (Post (hs 0 0))|]. destruct r; split; reflexivity.
+    - destruct Pending as [_ Post]. eexists. split; [exact (Post (hs 0 0))|]. split; reflexivity. }
+  destruct After as (t & (p & q & P & Q & Body) & SameBytes & SameBP).
   unfold next in P,Q. cbn [lc_frame lf_fn with_store] in P,Q. rewrite Plan in P. injection P as <-.
   rewrite Ctx in Q. injection Q as <-. pose proof (body_frame _ _ _ _ _ Body) as Frame.
-  assert (BP : get_reg S64 RBP v = (stack parent - 8)%Z) by (destruct r; exact (proj1 Frame)).
+  assert (BP : get_reg S64 RBP v = (stack parent - 8)%Z) by (rewrite <- SameBP; exact (proj1 Frame)).
   assert (Top : top_link (call_machine c) v = frame_link caller parent).
-  { pose proof (frame_top _ _ _ Frame) as T. rewrite Framed in T. unfold top_link in *. now rewrite <- TLS. }
+  { pose proof (frame_top _ _ _ Frame) as T. rewrite Framed in T. unfold top_link in *. now rewrite <- TLS,<- SameBytes. }
   assert (Same : forall x, (stack s + 8 <= x < stack (call_machine c) + 8)%Z -> bytes v x = bytes u x)
     by (intros; apply Bytes; lia).
   assert (Meta : SelectRuntime.metadata_kept w u v).
@@ -480,9 +484,9 @@ Proof.
     + unfold SelectRetained.active_demands,next. cbn [lc_frame lc_callers with_store lf_at].
       assert (Active : SelectRetained.demands w md K m ro v (with_store lf st) (get_reg S64 RBP v) []).
       { intros n ptr Class Need _ Read off Low. cbn [lf_fn with_store lf_at lf_store] in Class,Need,Read,Low.
-        assert (Old : ~ In n (Single.result_names (pd_res pd))) by
-          (intros [Eq'|[]]; subst n; rewrite <- (LocatedNeed.allocated_inventory (Abi.module_symbols md) (lf_fn lf)) in Class;
-           specialize (Unique _ Class); unfold k in Unique; destruct (temp_is_w _ _); discriminate).
+        rewrite <- (LocatedNeed.allocated_inventory (Abi.module_symbols md) (lf_fn lf)) in Class.
+        pose proof (Unique _ Class) as Old.
+        rewrite (LocatedNeed.allocated_inventory (Abi.module_symbols md) (lf_fn lf)) in Class.
         rewrite BP. replace (stack parent - 8)%Z with (frame_link caller parent + cx_base (rc_cx caller))%Z by (unfold frame_link,at_slot; lia).
         pose proof (return_pointer w md ge c l next Valid Plain Keep Env Ready Path Step lf pd eq_refl n Need Class Old) as ReadEq.
         unfold next in ReadEq. cbn [lf_store lc_frame with_store] in ReadEq. rewrite ReadEq in Read.
@@ -495,10 +499,8 @@ Proof.
     + exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Roots) Private)) Free).
 Qed.
 
-(** At a numeric return the IR has already assigned the result, but
-    the machine still holds it in RDX. The caller's saved store supplies
-    every lower that survives the assignment. The remaining callers
-    keep their demands on the same retained objects. *)
+(** The caller's saved store supplies every lower that survives the
+    return. Older callers still need the same objects. *)
 Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d s parent ret :
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
   program_ok -> SelectRuntime.ready w md c -> returns_outside a c ->
@@ -507,7 +509,7 @@ Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d s paren
   (forall st v, let next := mkLConfig (with_store lf st) cs m fuel in
     lstep ge lo ret next -> mapped v = mapped u -> private_change (call_machine c) u v ->
     (forall p, (p < tls s + 16 \/ tls s + 24 <= p)%Z -> bytes v p = bytes u p) ->
-    pending_register (active md parent next) caller d v -> SelectRetained.resident w md c next v) ->
+    pending_result (active md parent next) caller d v -> SelectRetained.resident w md c next v) ->
   resume_suffix resume -> result_window lf cs caller d resume -> frame_ready (mkLConfig lf cs m fuel) ->
   (forall st v, backed c v -> private_change (call_machine c) u v ->
     (forall p, (p < tls s + 16 \/ tls s + 24 <= p)%Z -> bytes v p = bytes u p) ->
@@ -521,7 +523,7 @@ Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d s paren
     (exists st', next = mkLConfig (with_store lf st') cs m fuel /\ lstep ge lo ret next) /\
     mapped v = mapped u /\ private_change (call_machine c) u v /\
     (forall p, (p < tls s + 16 \/ tls s + 24 <= p)%Z -> bytes v p = bytes u p) /\
-    pending_register (active md parent next) caller d v)
+    pending_result (active md parent next) caller d v)
     (line :: tail) pc l u ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
@@ -538,22 +540,27 @@ Proof.
     + unfold backed. now rewrite Same.
     + refine (resuming c (mkLConfig (with_store lf st') cs m fuel) resume v caller d Suffix _ Point').
       split; [exact Control|]. split; [exact Window|].
-      destruct Pending as [Clear [r [Home Write]]]. split; [exact Clear|]. exists r. split; [exact Home|].
-      intro h. exists parent. apply Restore; [|exact Private|exact Bytes|apply Write].
-      intros p L. change (mapped v p = mapped (call_machine c) p). rewrite Same. now apply Map.
+      destruct d as [d|].
+      * destruct Pending as [Clear [r [Home Write]]]. split; [exact Clear|]. exists r. split; [exact Home|].
+        intro h. exists parent. apply Restore; [|exact Private|exact Bytes|apply Write].
+        intros p L. change (mapped v p = mapped (call_machine c) p). rewrite Same. now apply Map.
+      * destruct Pending as [Clear Test]. split; [exact Clear|]. intro h. exists parent.
+        apply Restore; [|exact Private|exact Bytes|apply Test].
+        intros p L. change (mapped v p = mapped (call_machine c) p). rewrite Same. now apply Map.
     + exact (Roots st' v Step Same Private Bytes Pending).
 Qed.
 
 (** The callee pops the numeric address and takes the IR return step
-    at the same time. The next cut belongs to the caller, although
-    the machine has yet to move RDX into the result's home. *)
-Theorem nested_return c inner pc u resume f st b src prefix lf cs m fuel caller d rc links x K ro arrays :
-  let s := call_machine inner in let half := temp_is_w caller d in let k := if half then W else L in
-  let pd := mkPending (CResult d k) None in let fr := mkLFrame f st [] None (Exec b prefix (JRet src)) in
+    at the same time. The next cut belongs to the caller, even when
+    the machine still holds an integer result in RDX. *)
+Theorem nested_return c inner pc u resume f st b jump prefix lf cs m fuel caller d rc links op K ro arrays :
+  let s := call_machine inner in let pd := mkPending (destination_result caller d) None in
+  let fr := mkLFrame f st [] None (Exec b prefix jump) in
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
-  let lines := rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) in
+  let ret := mkLConfig (mkLFrame f st [] None (Exec b [] jump)) ((lf,pd)::cs) m fuel in
+  let lines := rejump_lines rc b None (EJumpPlain op) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  lreachable ge lo l (mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) ->
+  lreachable ge lo l ret ->
   SelectRuntime.ready w md c -> returns_outside a c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
@@ -567,30 +574,43 @@ Theorem nested_return c inner pc u resume f st b src prefix lf cs m fuel caller 
   callers_linked w (call_machine c) s u -> SelectRuntime.word_at u (tls s) = limit s ->
   chain md (call_machine c) ((lf,pd)::cs) s u links -> borrowed c inner ->
   frame rc s u -> exit_area rc s u -> (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z ->
-  fn_ret f = RClass k -> input_word half rc s u (view (lo_place lo f) st) src x ->
+  fn_ret f = destination_type caller d ->
+  (match d with
+   | Some n => exists src x, jump = JRet src /\ op = PReturnValue (destination_type caller d) src Plan.Registers /\
+       input_word (temp_is_w caller n) rc s u (view (lo_place lo f) st) src x
+   | None => jump = JRetVoid /\ op = PReturnVoid Plan.Registers end) -> lines <> [] ->
   Amd64LoopGuard.placed_at (output_lines outputs) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
-  intros s half k pd fr l lines Valid Plain Keep Env Skip Ready External Origin Path Map Roots Parents Free
-    (Suffix & Window & Site & Point & Bound & Address & Stack & pl & r & Plan & Ctx & Dest & Home & Member & Unique & Saved)
-    Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Input Here Interior.
+  intros s pd fr l ret lines Valid Plain Keep Env Skip Ready External Origin Path Map Roots Parents Free
+    (Suffix & Window & Site & Point & Bound & Address & Stack & pl & Plan & Ctx & Result)
+    Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Input Nonempty Here Interior.
   destruct (here _ _ _ _ Old) as (p & q & P & Q & Body). cbn [lc_frame lf_fn] in P,Q.
   rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
-  pose proof (return_register md c a inner ge pc resume f st [] b src l lf cs m m fuel rc u links x pl caller d r
-    parent before rest Skip Chain Frame Area Suspended Body Apart Ret Input Bound Address Stack Plan Ctx eq_refl Dest Home Member Unique Saved) as Run.
+  assert (Unique : forall n, In (n,Syntax.P) (pm_temps (lo_place lo (lf_fn lf))) -> ~ In n (Single.result_names (pd_res pd))).
+  { destruct d as [n|]; [|intros ? ? []]. destruct Result as (r & _ & _ & _ & Only & _).
+    intros t Class [Eq|[]]. subst t. specialize (Only _ Class). destruct (temp_is_w _ _); discriminate. }
+  assert (Run : fragment a inner ge lo (fun dst next v => dst = Some (Resume resume) /\
+    (exists st', next = mkLConfig (with_store lf st') cs m fuel /\ lstep ge lo ret next) /\
+    mapped v = mapped u /\ private_change (call_machine c) u v /\
+    (forall p, (p < tls s + 16 \/ tls s + 24 <= p)%Z -> bytes v p = bytes u p) /\
+    pending_result (active md parent next) caller d v) lines pc l u).
+  { destruct d as [d|].
+    - destruct Result as (r & Dest & Home & Member & Only & Saved). destruct Input as (src & x & -> & -> & Word).
+      exact (return_register md c a inner ge pc resume f st [] b src l lf cs m m fuel rc u links x pl caller d r
+        parent before rest Skip Chain Frame Area Suspended Body Apart Ret Word Bound Address Stack Plan Ctx eq_refl Dest Home Member Only Saved).
+    - destruct Input as [-> ->]. exact (return_empty md c a inner ge pc resume f st b l lf cs m fuel rc u links pl caller
+        parent before rest Skip Chain Frame Area Suspended Body Apart Ret Bound Address Stack Plan Ctx). }
   pose proof (nested_fragment md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
-  assert (Nonempty : lines <> []).
-  { unfold lines,k,half. destruct (temp_is_w _ _); cbn [rejump_lines rpjump_lines rret_value];
-      intro Empty; apply app_eq_nil in Empty as [_ Empty]; apply app_eq_nil in Empty as [_ Empty]; discriminate. }
   destruct lines; [contradiction|].
-  refine (resume_segment c pc u _ _ resume fr lf pd cs m fuel caller d s parent _ (conj Valid (conj Plain (conj Keep Env))) Ready External Origin Path
+  refine (resume_segment c pc u _ _ resume fr lf pd cs m fuel caller d s parent ret (conj Valid (conj Plain (conj Keep Env))) Ready External Origin Path
     Map _ Suffix Window Control _ Point Site Here Interior Whole).
   - intros st' v next Step. pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Top & _).
     assert (Head : top_link s s = frame_link caller parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Top. exact Top. }
-    refine (return_roots c s parent u v caller pl d lf cs m fuel st' (mkLFrame f st [] None (Exec b [] (JRet src))) K ro arrays links
+    refine (return_roots c s parent u v caller pl d lf cs m fuel st' (mkLFrame f st [] None (Exec b [] jump)) K ro arrays links
       Valid Plain Keep Env Ready _ Step Chain Parents ltac:(destruct Roots; constructor; assumption) Free Plan Ctx Framed Unique Point Head
       (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart).
     destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
@@ -599,9 +619,8 @@ Proof.
       Ready Chain Child Limit Apart Suspended Plan Ctx Framed NZ Back Maps Private Bytes Old).
 Qed.
 
-(** The caller tests the exception flag and copies RDX into the
-    result register. The IR took its return step at the preceding
-    cut, so the three instructions leave the located frame alone. *)
+(** The caller tests the exception flag and copies any integer result
+    from RDX. Neither operation changes the caller's stack slots. *)
 Lemma register_roots c l u v : SelectRuntime.ready w md c -> SelectRetained.resident w md c l u ->
   bytes v = bytes u -> mapped v = mapped u -> get_reg S64 RBP v = get_reg S64 RBP u ->
   SelectRetained.resident w md c l v.
@@ -625,10 +644,10 @@ Proof.
 Qed.
 
 Lemma finish_register c l pc u rc d :
-  let lines := rfast_result rc Plan.Registers (ChSlots [KTmp d]) in
+  let lines := rfast_result rc Plan.Registers (channel d) in
   let last := pc + List.length lines in
   inv c l pc u -> frame_ready l -> result_window (lc_frame l) (lc_callers l) rc d pc ->
-  pending_register (fun v => exists s, active_frame c s l v) rc d u ->
+  pending_result (fun v => exists s, active_frame c s l v) rc d u ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
   intros lines last [Ready External Origin Path Map _ Roots Program] Frame (Here & Interior & [Cut Start] & Site) Pending.
@@ -646,9 +665,9 @@ Definition run_family (fam : plan_item -> bool) := forall x c l pc u,
   fam x = true -> site outputs md x l pc -> cuts outputs md pc = true -> amd64_reaches a c pc u -> inv c l pc u ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 
-(** A local proof supplies the successor point and its position.
-    The bridge carries reachability and the caller's mappings across
-    all the lines, including the last jump. *)
+(** Each proof identifies the next instruction and its address.
+    We show that the machine can reach that address without losing
+    any memory that the caller mapped. *)
 Lemma run_position x c s l pc u lines successor :
   site outputs md x l pc -> inv c l pc u ->
   position outputs (index x) (fn x) (lowered x) (context x) (lf_at (lc_frame l)) pc lines ->
