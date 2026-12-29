@@ -16,12 +16,16 @@ Local Open Scope Z_scope.
 Module Body.
 Import IRNotation.
 Definition target := ir_fn{ "export" "inner"() -> (RClass Double) { @"start": => ret #6442450961 } }.
+Definition variadic := ir_fn{ "export" "many"(L %"x", L %"y") -> (RClass L) {
+  @"start": %"cursor" : P = VaArgs #16 => ret %"x"
+} }.
 Definition caller := ir_fn{ "export" "caller"(P %"p") -> (RClass L) {
   @"start": %"q" : F = CheckFunction %"p"; rawcall %"r" : L = %"q"(L #6442450961) => ret %"r"
 } }.
 End Body.
 Import Body.
-Definition target_env := mkGenv [IFunc target] [] (fun _ _ => None).
+Definition library := [IFunc target;IFunc variadic].
+Definition target_env := mkGenv library [] (fun _ _ => None).
 Definition answer s := set_reg S64 RAX 0 (set_reg S64 RDX 8 (set_reg S64 RSP (stack s + 8) s)).
 
 Lemma effect_double ge site xs m : LocatedMemory.canonical_memory m ->
@@ -87,43 +91,48 @@ Qed.
 
 Definition md := [IFunc caller].
 Definition inner := TAtom "inner".
-Definition ge := mkGenv md [(inner,mkPtr 4096 (Fn inner))] (fun _ _ => None).
+Definition many := TAtom "many".
+Definition ge := mkGenv md [(inner,mkPtr 4096 (Fn inner));(many,mkPtr 4160 (Fn many))] (fun _ _ => None).
 Definition code := Eval vm_compute in match force_pieces (module_code_allocated md) with
   | Some os => output_lines os | None => [] end.
 
-Example both_files : validated md /\ validated [IFunc target] /\ needs_dynamic md = true /\
-  compiles_to_amd64 md code /\ exists lines, compiles_to_amd64 [IFunc target] lines.
+Example both_files : validated md /\ validated library /\ needs_dynamic md = true /\
+  compiles_to_amd64 md code /\ exists lines, compiles_to_amd64 library lines.
 Proof.
   do 3 (split; [vm_compute; reflexivity|]). split; [eexists; vm_compute; easy|].
-  let os := eval vm_compute in (match force_pieces (module_code_allocated [IFunc target]) with
+  let os := eval vm_compute in (match force_pieces (module_code_allocated library) with
     | Some xs => xs | None => [] end) in
   exists (output_lines os),os; vm_compute; now repeat split.
 Qed.
 
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
-  (fun v m => m_regions m = [] /\ word_at v 4104 = 8193) (fun _ _ => released)
+  (fun v m => m_regions m = [] /\ word_at v 4104 = 8193 /\ accessible S64 4176 v = true /\
+    word_at v 4176 = 0 /\ accessible S64 4168 v = true /\ word_at v 4168 = 8195) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) (sample_origins "caller" 112) 2064
-  (fun n => if name_eqb n inner then Some 4096 else None)
-  (fun n => if name_eqb n inner then Some (4,8194) else None) (fun n => name_eqb n inner) [] empty_frame (0,0).
+  (fun n => if name_eqb n inner then Some 4096 else if name_eqb n many then Some 4160 else None)
+  (fun n => if name_eqb n inner then Some (4,8194) else None)
+  (fun n => name_eqb n inner || name_eqb n many) [] empty_frame (0,0).
 Definition adapter := "outside_double".
+Definition variadic_entry := Layout.impl_symbol 0 "many".
 Definition rt := mkLinkage (fun name => match label_pc code name with
   | Some pc => Some (sample_address pc)
-  | None => if String.eqb name adapter then Some 8193 else None end)
+  | None => if String.eqb name adapter then Some 8193 else if String.eqb name variadic_entry then Some 8195 else None end)
   (fun name u => if String.eqb name adapter then Some (answer (push_address u (sample_address 57))) else None)
-  (fun _ _ => None).
+  (fun name _ => if String.eqb name variadic_entry then Some CallbackExit else None).
 Definition index_of x := Z.to_nat ((x-4096)/256).
 Definition a : addresses rt code.
 Proof.
   refine (Build_addresses rt code sample_address (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (sample_address (index_of x) =? x)) then Some (index_of x) else None) _ _
-    (fun x => if x =? 8193 then Some adapter else None) _ _).
+    (fun x => if x =? 8193 then Some adapter else if x =? 8195 then Some variadic_entry else None) _ _).
   - intros pc Bound. change (pc < 173)%nat in Bound. change (0 <= sample_address pc < 18446744073709551616).
     unfold sample_address. lia.
   - intros x pc. split.
     + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff,Nat.ltb_lt,Z.eqb_eq in Test.
       intro Eq. injection Eq as E. now subst pc.
     + intros [Bound <-]. unfold index_of. rewrite sample_inverse,Z.eqb_refl. apply Nat.ltb_lt in Bound. now rewrite Bound.
-  - intros x n. destruct (Z.eqb_spec x 8193); [subst x|discriminate]. intro E. injection E as <-. now split.
+  - intros x n. destruct (Z.eqb_spec x 8193) as [->|_]; [|destruct (Z.eqb_spec x 8195) as [->|_]; [|discriminate]];
+      intro E; injection E as <-; now split.
   - intros name pc At. cbn [rt symbol_address]. now rewrite At.
 Defined.
 
@@ -135,13 +144,26 @@ Proof.
   injection Eq as <- _ <-. now split.
 Qed.
 
+(** The same caller can reach either adapter. The variadic function
+    requires two fixed arguments, so its adapter rejects this packet
+    before taking a snapshot. The double returns normally. *)
 Example linked_float : accounts E_safe model md a ge.
 Proof.
-  intros _ n base Pin. cbn [model function_lower] in Pin. destruct (name_eqb n inner) eqn:E; [|discriminate].
+  intros _ n base Pin. cbn [model function_lower] in Pin. destruct (name_eqb n inner) eqn:E.
+  2: { destruct (name_eqb n many) eqn:M; [|discriminate]. apply term_eqb_eq in M. subst n. injection Pin as <-.
+       right. exists (Binding variadic_entry variadic target_env),0,variadic_entry. split.
+       - do 5 (split; [reflexivity|]). split; [do 2 right; now left|]. exists 0,8195.
+         split; [repeat split; discriminate|]. split.
+         + right. do 3 (split; [reflexivity|]). split; [do 3 eexists; reflexivity|].
+           split; [unfold size_modulus; cbn; lia|intros v m (_ & _ & Words); exact Words].
+         + intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ Bad. discriminate.
+       - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
+         destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg,Result in Sig.
+         change (Some 135 = Some sig) in Sig. injection Sig as <-. cbn zeta. intros _ _. rewrite Arg. now repeat split. }
   apply term_eqb_eq in E. subst n. injection Pin as <-. right. exists row,4,adapter. split.
   - do 5 (split; [reflexivity|]). split; [do 5 right; now left|].
-    split; [do 3 eexists; reflexivity|]. exists 8194,8193. split; [reflexivity|].
-    split; [repeat split; discriminate|]. split; [intros v m [_ H]; exact H|].
+    exists 8194,8193. split; [repeat split; discriminate|]. split.
+    { left. split; [reflexivity|]. split; [do 3 eexists; reflexivity|intros v m (_ & H & _); exact H]. }
     intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ Bad. discriminate.
   - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
     destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg in Args. rewrite Arg,Result in Sig.
@@ -156,7 +178,7 @@ Proof.
     change (Nat.eqb pc 56 = true) in Only. apply Nat.eqb_eq in Only. subst pc.
     rewrite Arg. exists (Ret (WInt 6442450961)),(c_mem cfg). split.
     + pose proof (deliver model F adapter (c_mem cfg) (push_address u (sample_address 57)) site
-        ltac:(intros v t m [Empty Word] Bytes Map; split; [split; [exact Empty|unfold word_at; now rewrite Bytes]|exact Empty])
+        ltac:(intros v t m [Empty Word] Bytes Map; split; [split; [exact Empty|unfold word_at,accessible in *; now rewrite Bytes,Map]|exact Empty])
         Result Arg Valid Enter thread D Reg) as Return. rewrite K in Return. exact Return.
     + apply LinkedIR.accept_library,effect_double; [|rewrite Result; reflexivity].
       destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _). exact Canon.

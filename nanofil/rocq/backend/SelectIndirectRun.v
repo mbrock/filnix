@@ -63,7 +63,7 @@ Proof.
   pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
   assert (Width : (length (Abi.fast_args args) <= 4)%nat) by (rewrite Length; exact Fits).
   assert (Match : fast = true -> fn_ret (callee b) = result_type rc dest /\ map fst (fn_params (callee b)) = map arg_class args).
-  { unfold fast. rewrite Z.eqb_eq. intros <-. destruct Row as (_ & _ & _ & _ & _ & _ & _ & addr & generic & _ & _ & _ & Match).
+  { unfold fast. rewrite Z.eqb_eq. intros <-. destruct Row as (_ & _ & _ & _ & _ & _ & addr & generic & _ & _ & Match).
     destruct (Match _ _ _ _ _ Member Block At Width Sig) as (_ & _ & _ & Ret & Params).
     split; [rewrite Ret,Res; destruct dest as [[d|]|d]; reflexivity|exact Params]. }
   set (J := SelectCrossMap.live w K entry (lc_mem l)) in Live.

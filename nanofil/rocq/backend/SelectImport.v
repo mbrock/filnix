@@ -192,6 +192,12 @@ Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dyna
     label_pc code (".L" ++ name_text n ++ "..generic") = Some pc -> represents_memory w v m ->
     word_at v (b+8) = address_of a pc).
 
+(** Every call signature is nonzero. A [GenericOnly] object stores
+    zero in its signature word, so calls can only reach its adapter. *)
+Definition generic_header w base generic := base+24 <= size_modulus S64 /\
+  forall v m, represents_memory w v m -> accessible S64 (base+16) v = true /\
+    word_at v (base+16) = 0 /\ accessible S64 (base+8) v = true /\ word_at v (base+8) = generic.
+
 Section Indirect.
 Context (OutsideStep : OpenIR.effect).
 Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses rt code) (ge : genv).
@@ -207,9 +213,12 @@ Definition indirect_row n base b tag adapter :=
   lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\ is_free_name n = false /\
   fn_name g = n /\ find_fn (environment b) n = Some (Semantics.Defined g) /\
   In (fn_ret g) [RVoid; RClass W; RClass L; RClass P; RClass Single; RClass Double] /\
-  (exists need ws res, Abi.public_object g = Some (FastAndGeneric tag need ws res)) /\
-  exists fast generic, fast_object w n = Some (tag,fast) /\ outside_entry generic adapter /\
-  (forall v m, represents_memory w v m -> word_at v (base+8) = generic) /\
+  exists fast generic, outside_entry generic adapter /\
+  ((fast_object w n = Some (tag,fast) /\
+    (exists need ws res, Abi.public_object g = Some (FastAndGeneric tag need ws res)) /\
+    (forall v m, represents_memory w v m -> word_at v (base+8) = generic)) \/
+   (tag = 0 /\ fast = 0 /\ fast_object w n = None /\
+    (exists need ws res, Abi.public_object g = Some (GenericOnly need ws res)) /\ generic_header w base generic)) /\
   forall f block q r args, In (IFunc f) md -> In block (fn_blocks f) ->
     In (RawCall r (Tmp q) args) (b_insts block) -> (List.length (Abi.fast_args args) <= 4)%nat ->
     Abi.call_signature r args = Some tag ->

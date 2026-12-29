@@ -2788,7 +2788,7 @@ Proof.
   change (allocated_context sy (fn x) (lowered x) = Some rc') in R'. unfold sy in R'. rewrite Ctx in R'. injection R' as <-.
   refine (SelectFastPrefix.fast_prefix (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s _ _ u (lowered x) rc aux p n base sig sig entry O (start os x) (eb_label eb) idx
     (rep os md rel) Valid Plain Reads Env Honest Ready Path State Back Roots Steps eq_refl eq_refl eq_refl eq_refl
-    ltac:(intros; discriminate) ltac:(intros; discriminate) Only Plan Ctx Body Aux Slot Pair Header Link Pin Row ltac:(congruence) Guard
+    ltac:(intros; discriminate) ltac:(intros; discriminate) Only Plan Ctx Body Aux Slot Pair Header Link Pin (or_introl Row) ltac:(congruence) Guard
     ltac:(fold guard; intros; apply Inside; lia) _).
   rewrite Z.eqb_refl. intros v At Back' Live Word.
   pose proof Live as (K' & ro' & arrays' & Heap' & _).
@@ -2971,7 +2971,9 @@ Proof.
     right. refine (fast_at_run x c _ _ u (fun z t => if name_eqb z p && (t =? sig) then Some n else None)
       Environment' Honest Entries _ _ Site0 Cut Machine Inv).
     - intros z t name. destruct (_ && _) eqn:Eq; [|discriminate]. rewrite andb_true_iff,name_eqb_true,Z.eqb_eq in Eq.
-      destruct Eq as [-> ->]. intros [= <-]. right. exists base,entry. auto.
+      destruct Eq as [-> ->]. intros [= <-]. right.
+      destruct (proj1 (proj2 (Links Dynamic)) _ _ _ _ _ _ _ Find Pin Obj) as [addr Present].
+      exists base,addr. auto.
     - unfold fast_at. rewrite Act,Dec,B,Objects,(proj2 (name_eqb_true p p) eq_refl),Z.eqb_refl.
       fold rc. rewrite Slot. cbn [andb]. rewrite !andb_true_iff,Z.eqb_eq. repeat split; assumption. }
   destruct Remaining as [Class|Done]; [|now left].
@@ -3058,6 +3060,8 @@ Proof.
              destruct Window as (W & I & D). split; [exact W|]. split; [exact I|exact D].
          + split; [exact Len|]. split; [exact Setup|]. split; [exact Bound|]. split; [exact TailAt|].
            split; [intros i I; apply Open; split; [unfold ret in *; lia|exact (proj2 I)]|exact Exit]. }
+  destruct Row as [Row|(_ & Missing & _)].
+  2: { destruct (proj1 (proj2 (Links Dynamic)) _ _ _ _ _ _ _ Find Pin Obj) as [addr Present]. congruence. }
   destruct (SelectDynamicForm.local_spec _ _ _ _ _ _ Paths Find) as (t & sz & params & out & pl & Obj' & Lower & Spec).
   rewrite Obj in Obj'. injection Obj' as <- _ _ _. rewrite (proj2 (Z.eqb_neq _ _) Ne) in Spec |- *.
   unfold skip. rewrite Z.eqb_sym,(proj2 (Z.eqb_neq _ _) Ne).

@@ -9,7 +9,7 @@ From Backend Require Import Asm Text Plan Layout EmitInst Regs Amd64Word Amd64Me
   Located LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectALU SelectSpill
   SelectFootprint SelectFastGuard SelectFastSetup SelectFastWindow SelectAccessStep SelectDriver SelectInv SelectFlow
   SelectLiveness SelectAuxSlot SelectCall SelectInvoke.
-From Backend Require SelectRuntime SelectRetained SelectSpanGuard SelectMismatch.
+From Backend Require SelectRuntime SelectRetained SelectSpanGuard SelectMismatch SelectImport.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -30,7 +30,9 @@ Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.loca
   body pm rc s (lf_store (lc_frame l)) u -> aux_slot rc pm d = true -> slot (rc_cx rc) KAux = Some d ->
   pair_input rc s u (Tmp p) base base -> function_header u base ->
   symbol_address rt (function_object_symbol (name_text n)) = Some (base-16) ->
-  SelectRuntime.function_lower w n = Some base -> SelectRuntime.fast_object w n = Some (tag,entry) ->
+  SelectRuntime.function_lower w n = Some base ->
+  (SelectRuntime.fast_object w n = Some (tag,entry) \/ (tag = 0 /\ SelectRuntime.fast_object w n = None /\
+    exists generic, SelectImport.generic_header w base generic)) ->
   (tag <> sig -> 0 <= sig < size_modulus S64 /\
     label_pc (output_lines os) (local_label (rc_cx rc) b (decimal idx) "generic") = Some dst /\ cuts os md dst = false) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j <= last)%nat -> cuts os md j = false) ->
@@ -43,8 +45,12 @@ Proof.
     Plan Ctx Body Aux Slot Pair Header Link Lower Row Branch Here Inside Exit.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
-  destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & generic & Pin & _ & _ & Read).
-  rewrite Lower in Pin. injection Pin as <-.
+  assert (Read : forall v m, SelectRuntime.represents_memory w v m ->
+    accessible S64 (base+16) v = true /\ SelectRuntime.word_at v (base+16) = tag).
+  { intros v m Hist. destruct Row as [Fast|(-> & _ & generic & _ & Read)].
+    - destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Fast) as (base' & generic & Pin & _ & _ & Read).
+      rewrite Lower in Pin. injection Pin as <-. destruct (Read _ _ Hist) as (_ & _ & Map & Tag & _). now split.
+    - destruct (Read _ _ Hist) as (Map & Tag & _). now split. }
   destruct (current_call w md os a c s f (lc_callers l) (SelectInv.continuation _ _ _ _ _ _ _ _ State)) as (parent & Eq & Borrow).
   set (label := local_label (rc_cx rc) b (decimal idx) "generic") in *.
   set (post := fun dest l' v => dest = (if tag =? sig then None else Some (Named label)) /\ l' = next /\ active_frame w md os a c s next v /\
@@ -59,7 +65,7 @@ Proof.
       Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot) as (At & Back' & Live & Word).
     set (t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v) in *.
     pose proof Live as (K & ro & arrays & Heap & _).
-    destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (_ & _ & Map & Tag & _).
+    destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as [Map Tag].
     refine (SelectMismatch.dispatch a parent ge (layout_of md) l _ t n base sig tag label dst _ next post
       Link (proj1 Header) C Map Tag _ (local_run _ _ _ _ _ Steps) _).
     { intro Diff. destruct (Branch Diff) as [Fits [Target _]]. auto. }

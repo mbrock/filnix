@@ -13,6 +13,24 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Lemma nonzero_signature r args : Abi.call_signature r args <> Some 0.
+Proof.
+  assert (Digits : forall ks ds, Plan.all_some Abi.class_digit ks = Some ds -> 0 <= Abi.bijective_value ds).
+  { induction ks as [|k ks IH]; intros ds H; cbn [Plan.all_some] in H.
+    - injection H as <-. reflexivity.
+    - destruct (Abi.class_digit k) as [d|] eqn:D; [|discriminate].
+      destruct (Plan.all_some _ _) as [tail|]; [|discriminate]. injection H as <-.
+      specialize (IH tail eq_refl). cbn [Abi.bijective_value]. destruct k; inversion D; lia. }
+  unfold Abi.call_signature,Abi.signature,Abi.word_codes.
+  destruct (Abi.ret_kinds _) as [ks|]; [|discriminate].
+  destruct (Plan.all_some Abi.class_digit ks) eqn:R; [|discriminate].
+  destruct (Plan.all_some Abi.class_digit (map Validate.arg_class args)) eqn:A; [|discriminate].
+  pose proof (Digits _ _ R). pose proof (Digits _ _ A).
+  cbn [fst snd]. destruct (_ <=? _); [|discriminate].
+  match goal with |- Some ?x <> _ => assert (Positive : 0 < x) by lia; generalize Positive; generalize x end.
+  intros z Pos Eq. injection Eq as ->. lia.
+Qed.
+
 Section Transfer.
 Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses rt code)
   (ge : genv) (c : function_call) (lo : layout).
@@ -27,10 +45,16 @@ Lemma resolved_entry site cfg b tag adapter base sig u f block q :
   effective_address (mkAddress RSI (if fast then 0 else 8)) u = p /\ accessible S64 p u = true /\
   outside_entry a (word_at u p) (if fast then symbol_name b else adapter).
 Proof.
-  intros n fast p Honest Pin (_ & _ & _ & _ & _ & _ & _ & entry & generic & Row & Outside & Word & Match)
-    Hist F B I Width Sig Base. destruct (linked_fast _ _ Honest _ _ _ Row) as (addr & other & Lower & _ & Bound & Read).
-  rewrite Pin in Lower. injection Lower as <-. destruct (Read _ _ Hist) as (Map & Fast & _ & _ & Aux & _).
+  intros n fast p Honest Pin (_ & _ & _ & _ & _ & _ & entry & generic & Outside & Row & Match)
+    Hist F B I Width Sig Base.
   pose proof (get_reg_range S64 RSI u) as Range. rewrite Base in Range.
+  destruct Row as [(Row & _ & Word)|(-> & _ & _ & _ & Bound & Read)].
+  2: { destruct (Read _ _ Hist) as (_ & _ & Aux & Word).
+       unfold p,fast. destruct (Z.eqb_spec sig 0) as [->|_]; [now apply nonzero_signature in Sig|].
+       rewrite Word. split; [|now split].
+       change (wrap S64 (get_reg S64 RSI u + 8) = base+8). rewrite Base. apply wrap_small. lia. }
+  destruct (linked_fast _ _ Honest _ _ _ Row) as (addr & other & Lower & _ & Bound & Read).
+  rewrite Pin in Lower. injection Lower as <-. destruct (Read _ _ Hist) as (Map & Fast & _ & _ & Aux & _).
   unfold p,fast. destruct (sig =? tag) eqn:E.
   - apply Z.eqb_eq in E. subst sig. rewrite Fast. split.
     + change (wrap S64 (get_reg S64 RSI u + 0) = base). rewrite Base,Z.add_0_r. now apply wrap_small.
