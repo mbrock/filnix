@@ -22,13 +22,11 @@ import nixpkgs {
     (final: prev: {
       ftlc = final.stdenv.cc.cc;
       # Fil-C's OpenSSL recipe uses native assembly. The checked Python
-      # patches target 3.14 rather than Fil-C's 3.12. Keep the Nixpkgs
-      # Perl version until Fil-C's 5.40 port passes the static build.
+      # patches target 3.14 rather than Fil-C's 3.12. Perl needs the
+      # Fil-C port's pointer tables for the stash cache and XS modules.
       _filFtlcUpstream = {
         inherit (prev)
           openssl
-          perl
-          perl5
           python3
           ;
       };
@@ -37,8 +35,6 @@ import nixpkgs {
     (final: prev: {
       inherit (prev._filFtlcUpstream)
         openssl
-        perl
-        perl5
         python3
         ;
     })
