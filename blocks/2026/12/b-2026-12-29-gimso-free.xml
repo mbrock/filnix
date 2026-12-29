@@ -1,0 +1,12 @@
+<block id="b-2026-12-29-gimso-free" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" model="openai/gpt-6.3-astra" created="2026-12-29T09:12:57Z">
+  <title>The selection proof follows calls to the C library's free</title>
+  <about path="nanofil/rocq/backend/SelectFree.v"/>
+  <about path="nanofil/rocq/backend/SelectFreeExample.v"/>
+  <about path="nanofil/rocq/backend/SelectFamilies.v"/>
+  <tag name="formal"/>
+  <p>The IR executes <c>free</c> in the caller's frame. The machine instead saves the pointer, looks up the library function and calls it. The proof follows those instructions and assumes a contract for the linked library. A local definition of <c>free</c> gets no such contract.</p>
+  <p>Free can leave the bytes in place. It sets the upper bound to the base address and marks the object as freed. A second pointer to the same object now has no bytes it can read.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>Every pointer the proof passes to the library has a defined IR outcome. The IR either continues or reports an invalid free or a double free. The machine can also stop if it runs out of stack space.</p>
+  </claim>
+</block>
