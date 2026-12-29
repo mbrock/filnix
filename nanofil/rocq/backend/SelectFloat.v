@@ -75,7 +75,7 @@ Proof.
 Qed.
 
 Lemma conversion_form code rc kind p arg d :
-  Forall (fun line => local_call code line = None) (conversion_lines rc kind p arg ++ write_back rc d None).
+  Forall (fun line => uninterrupted (outside_code code) line = true) (conversion_lines rc kind p arg ++ write_back rc d None).
 Proof.
   unfold conversion_lines. rewrite !Forall_app. split.
   - split; [apply stage_form|destruct kind as [[]| | | |],p; repeat constructor].

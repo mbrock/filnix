@@ -7,7 +7,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
   Amd64Flow Amd64Procedure Amd64AllocatedHome Amd64StaticUsesLines Amd64File Located SelectRep
-  SelectFile SelectMoves SelectLet SelectCompare SelectALU SelectSpill Amd64EmitStack.
+  SelectFile SelectMoves SelectLet SelectCompare SelectALU SelectSpill Amd64EmitStack SelectDriver.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -42,7 +42,7 @@ Proof.
 Qed.
 
 Lemma stage_form code rc arg half name :
-  Forall (fun line => local_call code line = None) (rload rc arg (int_class half) name).
+  Forall (fun line => uninterrupted (outside_code code) line = true) (rload rc arg (int_class half) name).
 Proof.
   unfold rload,load_const_reg,with_slot. destruct arg,half; cbn [class_half int_class]; repeat match goal with
     | |- context [if ?b then _ else _] => destruct b

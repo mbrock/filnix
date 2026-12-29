@@ -139,12 +139,11 @@ Proof.
   { unfold invoke,direct_lines. rewrite (packet_lines _ _ _ _ _ _ _ _ target private Given Fits).
     destruct private; unfold rprivate_call,rfast_call; cbn [typed_locations map bank_locations];
       unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
-  assert (Skip : forall ls, Forall (fun line => local_call (output_lines os) line = None) ls -> forall pc tail,
+  assert (Skip : forall ls, Forall (fun line => uninterrupted (outside_code (output_lines os)) line = true) ls -> forall pc tail,
     numbered (fun i line => if plan_call os md line then [S i] else []) pc (ls ++ tail) =
     numbered (fun i line => if plan_call os md line then [S i] else []) (pc + length ls) tail).
   { intros ls Free. induction Free; intros pc tail; [now rewrite Nat.add_0_r|].
-    cbn [numbered app length]. assert (Not : plan_call os md x0 = false) by (unfold plan_call; now rewrite H).
-    rewrite Not,Nat.add_succ_r. apply IHFree. }
+    cbn [numbered app length]. rewrite (uninterrupted_line _ md _ H),Nat.add_succ_r. apply IHFree. }
   unfold resumes,resume. rewrite Code,Lines,length_app,<- app_assoc,Skip by exact No.
   rewrite Size,(proj2 (packed_size _ _ _ _ _ _ _ _ Given)). unfold rfast_result.
   destruct d as [[d|]|d]; cbn [result_slots channel pointer_channel rreg_slot_stores_acc rstore_key].

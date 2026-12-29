@@ -35,7 +35,7 @@ Context {rt code} (a : addresses rt code).
 Definition sum_line half dst x y lines :=
   exists op suf args (effect : havoc -> machine -> machine),
     lines = [Ins op (Some suf) args] /\
-    local_call code (Ins op (Some suf) args) = None /\
+    uninterrupted (outside_code code) (Ins op (Some suf) args) = true /\
     register_line a (Ins op (Some suf) args) effect /\
     forall h u, let z := width half in
       let v := set_reg S64 (target_reg dst) (wrap z (get_reg z (home_register x) u + source_value z y u)) u in
@@ -178,7 +178,7 @@ Proof.
         destruct Use as [Eq|[Eq|[]]]; [injection Eq as <-|subst y|injection Eq as <-|subst y];
         eapply integer_use; [|exact A| |exact B| |exact A| |exact B]; unfold operand_class; cbn; auto.
     + destruct (add_lines a _ _ (eb_label eb) idx _ _ _ _ _ _ _ X D Y Nz) as (op & suf & operands & effect & Lines & No & _).
-      unfold resumes,emitted. rewrite Act,Lines. unfold numbered,plan_call. now rewrite No.
+      unfold resumes,emitted. rewrite Act,Lines. unfold numbered. now rewrite (uninterrupted_line _ md _ No).
   - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
     destruct (add_shape _ _ _ _ _ Ok) as (half & n & y & x & dst & arg & src & -> & -> & -> & X & D & Y & Nz).
     destruct (add_lines a _ _ b idx _ _ _ _ _ _ _ X D Y Nz) as (op & suf & operands & effect & Lines & _ & Line & Run).

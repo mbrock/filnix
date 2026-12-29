@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Ieee Ops Semantics.
 From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AllocatedHome Amd64Xmm
   Amd64StaticUsesLines Amd64File Located LocatedFloat SelectRep SelectFile SelectMoves SelectLet
-  SelectCompare SelectALU SelectSpill SelectScratch SelectLanes.
+  SelectCompare SelectALU SelectSpill SelectScratch SelectLanes SelectDriver.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -51,9 +51,9 @@ Proof.
         unfold t. rewrite get_set_reg_same,wrap_narrower,wrap_wrap by (unfold z; destruct p; cbn; lia). apply input_range.
 Qed.
 
-Lemma pair_form code rc p x y : Forall (fun line => local_call code line = None) (pair_load rc p x y).
+Lemma pair_form code rc p x y : Forall (fun line => uninterrupted (outside_code code) line = true) (pair_load rc p x y).
 Proof.
-  assert (Load : forall arg name, Forall (fun line => local_call code line = None) (rfloat_load rc arg (floating p) name)).
+  assert (Load : forall arg name, Forall (fun line => uninterrupted (outside_code code) line = true) (rfloat_load rc arg (floating p) name)).
   { intros arg name. pose proof (stage_form code rc arg (short p) "a") as H.
     destruct p,arg; apply Forall_app; split; first [exact H|repeat constructor]. }
   apply Forall_app. split; apply Load.

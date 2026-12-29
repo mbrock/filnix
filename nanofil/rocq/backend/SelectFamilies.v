@@ -1109,20 +1109,21 @@ Lemma plain_facts x c : plain_lines x = true -> emitted x <> [] /\ resumes os md
 Proof.
   unfold plain_lines,resumes. generalize (start os x). destruct (emitted x) as [|line lines]; [discriminate|].
   intros base Test. split; [discriminate|].
-  assert (Facts : forall l, In l (line :: lines) -> local_call (output_lines os) l = None /\
+  assert (Facts : forall l, In l (line :: lines) -> uninterrupted (outside_code (output_lines os)) l = true /\
     forall op u, file_decode (output_lines os) l = Some op -> internal_step a op u).
   { intros l Here. apply forallb_forall with (x:=l) in Test; [|exact Here].
     destruct l as [| |op suf args|]; try discriminate. cbn [plain_line] in Test.
     apply andb_true_iff in Test as [Names Check]. rewrite !orb_true_iff,!String.eqb_eq in Names.
     assert (No : forall code, local_call code (Ins op suf args) = None) by
       (destruct Names as [[[[[[[->| ->]| ->]| ->]| ->]| ->]| ->]| ->]; reflexivity).
-    split; [apply No|]. intros decoded u Decode. unfold file_decode in Decode,Check. rewrite No in Decode,Check.
+    split; [destruct Names as [[[[[[[->| ->]| ->]| ->]| ->]| ->]| ->]| ->]; reflexivity|].
+    intros decoded u Decode. unfold file_decode in Decode,Check. rewrite No in Decode,Check.
     destruct (extra_decode _); [discriminate|]. destruct (audit_decode _) as [o|]; [|discriminate].
     injection Decode as <-. destruct o; discriminate || exact I. }
   split.
   - clear Test. revert Facts base. generalize (line :: lines) as ls.
     induction ls as [|first rest IH]; intros Facts base; [reflexivity|]. cbn [numbered].
-    unfold plan_call. rewrite (proj1 (Facts first (or_introl eq_refl))). apply IH. intros; apply Facts; now right.
+    rewrite (uninterrupted_line _ md _ (proj1 (Facts first (or_introl eq_refl)))). apply IH. intros; apply Facts; now right.
   - apply SelectCall.keeps_backing. intros l H h pc op u j v Back Decode Step Bad. exact (False_rect _ (Bad (proj2 (Facts _ H) op u Decode))).
 Qed.
 

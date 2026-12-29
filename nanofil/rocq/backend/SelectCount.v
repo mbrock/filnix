@@ -162,10 +162,10 @@ Proof.
     rewrite Value,Twice in Done. cbn [read_input]. rewrite (proj2 (count_mask half i)). exact Done.
 Qed.
 
-Lemma shift_form code rc kind half x y dst : Forall (fun line => local_call code line = None)
+Lemma shift_form code rc kind half x y dst : Forall (fun line => uninterrupted (outside_code code) line = true)
   (shift_core rc kind half x y dst).
 Proof.
-  assert (Load : Forall (fun line => local_call code line = None)
+  assert (Load : Forall (fun line => uninterrupted (outside_code code) line = true)
     (rload_into rc x half (target_full dst) (target_low dst))).
   { unfold rload_into,load_const_reg,with_slot. destruct x; repeat match goal with
     | |- context [if ?b then _ else _] => destruct b

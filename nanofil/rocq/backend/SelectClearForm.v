@@ -23,9 +23,7 @@ Definition clear_ok x p :=
       SelectPollFrame.check pm rc && aux_slot rc pm aux
   | _,_,_ => false end.
 
-Definition external_line line := match helper_form line with
-  | Ins "call" None [OPlt (LSym name)] => runtime_name name
-  | _ => true end.
+Definition external_line := uninterrupted runtime_name.
 
 (** The barrier can call the collector before the processor reloads
     the pointer. Its address must survive in a frame slot or a
@@ -80,9 +78,7 @@ Proof.
   all: split; [exact Accepted|]; destruct (nth_error _ _) as [blk|] eqn:B; [|discriminate];
     apply andb_true_iff in Block as [All No]; split.
   all: try solve [apply no_resumes; apply Forall_forall; intros l L; apply forallb_forall with (x:=l) in No; [|exact L];
-    unfold external_line in No; unfold local_call;
-    repeat match type of No with (match ?v with _ => _ end) = _ => destruct v; try reflexivity end;
-    exact (runtime_external _ _ _ Built No)].
+    exact (uninterrupted_outside _ _ _ (fun name => runtime_external _ _ name Built) No)].
   all: split; [intros b' E; congruence|]; split.
   all: try solve [intro label; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load rraw_access];
       rewrite ?app_assoc; reflexivity].

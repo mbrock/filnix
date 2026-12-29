@@ -65,7 +65,7 @@ Proof.
     intros y ord eb off idx d k o args Act Test.
     destruct (span_shape _ _ _ _ _ _ Test) as (low & high & p & src & dst & delta & -> & -> & -> & R & D & S & _).
     split; [exact (or_introl (or_introl eq_refl))|]. split; [intros; contradiction|]. apply no_resumes. unfold emitted. rewrite Act.
-    change (Forall (fun line => local_call (output_lines os) line = None)
+    change (Forall (fun line => uninterrupted (outside_code (output_lines os)) line = true)
       (rspan_test_lines (context y) (eb_label eb) (decimal idx) low high (Tmp p) d)).
     unfold rspan_test_lines,rflight_load,rload,rlower_load,lower_load,slot_load,with_slot,rstore_key,span_end.
     rewrite R,D,S. repeat match goal with |- context [if ?t then _ else _] => destruct t end; repeat constructor. }

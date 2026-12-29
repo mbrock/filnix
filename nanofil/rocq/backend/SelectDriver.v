@@ -3,13 +3,14 @@
     one. For a branch we check both paths, including any registers
     the processor must copy before it jumps. *)
 
-From Stdlib Require Import List Bool ZArith Relations Lia.
+From Stdlib Require Import String List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64StaticUsesLines Amd64Survives
   Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation
   SelectLayout SelectEdges SelectFile Gimso.
 Import ListNotations.
+Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
 (** A block label leads to its first instruction, or to the terminator
@@ -160,9 +161,49 @@ Definition entry_at md pc := existsb (fun x => match action x with
   | Entry | PrivateEntry => Nat.eqb pc (start x)
   | _ => false end) (items md).
 
+Local Open Scope string_scope.
+(** The fast call reads the first word of a function object. A buffered
+    return takes an extra register, so the object moves from RSI to RDX.
+    The next word holds the generic entry and does not select this path. *)
+Definition fast_indirect l := match l with
+  | Ins "call" (Some "q") [OInd (OMem (LInt off) "rsi")]
+  | Ins "call" (Some "q") [OInd (OMem (LInt off) "rdx")] => Z.eqb off function_object_fast_entry
+  | _ => false end.
+
+(** A helper returns within a single step. The caller must prove that
+    each name it treats as a helper has no label in the file. *)
+Definition uninterrupted allow l := negb (fast_indirect l) && match helper_form l with
+  | Ins "call" None [OPlt (LSym name)] => allow name
+  | _ => true end.
+
+Definition outside_code code name := match label_pc code name with Some _ => false | None => true end.
+
 Definition plan_call md l := match local_call (output_lines outputs) l with
   | Some target => entry_at md target
-  | None => false end.
+  | None => fast_indirect l end.
+
+Lemma uninterrupted_outside allow l :
+  (forall name, allow name = true -> label_pc (output_lines outputs) name = None) ->
+  uninterrupted allow l = true -> uninterrupted (outside_code (output_lines outputs)) l = true.
+Proof.
+  intros External. unfold uninterrupted. rewrite !andb_true_iff. intros [Fast Direct]. split; [exact Fast|].
+  repeat match type of Direct with (match ?v with _ => _ end) = _ => destruct v; try reflexivity end.
+  unfold outside_code. now rewrite (External _ Direct).
+Qed.
+
+Lemma uninterrupted_line md l : uninterrupted (outside_code (output_lines outputs)) l = true -> plan_call md l = false.
+Proof.
+  unfold uninterrupted,plan_call,local_call. rewrite andb_true_iff,negb_true_iff. intros [Fast Direct]. rewrite Fast.
+  repeat match type of Direct with (match ?v with _ => _ end) = _ => destruct v; try reflexivity end.
+  unfold outside_code in Direct. now destruct (label_pc _ _).
+Qed.
+
+Example fast_resumes md :
+  plan_call md (ins "call" "q" [ind (mem function_object_fast_entry "rsi")]) = true /\
+  plan_call md (ins "call" "q" [ind (mem function_object_fast_entry "rdx")]) = true /\
+  plan_call md (ins "call" "q" [ind (mem function_object_generic_entry "rsi")]) = false.
+Proof. repeat split. Qed.
+Local Close Scope string_scope.
 
 Definition resumes md x := numbered (fun pc l => if plan_call md l then [S pc] else [])
   (start x) (emitted x).

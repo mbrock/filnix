@@ -138,8 +138,7 @@ Qed.
 (** A [[poll]] can call the runtime between a comparison and its
     destination. The runtime returns inside the same machine step,
     so the next line does not start a new proof. *)
-Definition allowed_calls allow x := forallb (fun l => match helper_form l with
-  | Ins "call" None [OPlt (LSym name)] => allow name | _ => true end) (emitted x).
+Definition allowed_calls allow x := forallb (uninterrupted allow) (emitted x).
 
 Definition no_calls := allowed_calls (fun _ => false).
 Definition runtime_only := allowed_calls SelectExternal.runtime_name.
@@ -152,9 +151,7 @@ Proof.
   assert (Member : In j (resumes os md x)) by (rewrite Eq; now left).
   apply numbered_in in Member as (i & l & At & Hit). unfold allowed_calls in Check.
   apply forallb_forall with (x:=l) in Check; [|now apply nth_error_In in At].
-  unfold plan_call,local_call in Hit. destruct (helper_form l) as [| |op [suf|] args|]; try contradiction.
-  all: repeat match type of Check with context [match ?v with _ => _ end] => is_var v; destruct v; try discriminate; try contradiction end.
-  rewrite (External _ Check) in Hit. contradiction.
+  rewrite (uninterrupted_line _ md _ (uninterrupted_outside _ _ _ External Check)) in Hit. contradiction.
 Qed.
 
 Lemma no_returns os md x : no_calls x = true -> resumes os md x = [].

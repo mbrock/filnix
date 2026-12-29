@@ -18,9 +18,7 @@ Definition kept x n := has_home (function_temps (fn x)) (materialized (fn x) (al
 Definition temp x n k := existsb (fun nk => name_eqb n (fst nk) && class_eqb k (snd nk)) (function_temps (fn x)).
 Definition has_kind x n r al := existsb (fun k => (ck_size k =? n) && Bool.eqb (ck_write k) (rights_write r) &&
   (ck_align k =? al)) (access_check_kinds (pl_blocks (lowered x))).
-Definition no_local line := match helper_form line with
-  | Ins "call" None [OPlt (LSym _)] => false
-  | _ => true end.
+Definition no_local := uninterrupted (fun _ => false).
 
 (** An indexed address adds a full register to the pointer. A constant
     displacement must fit the signed field of the instruction. *)
@@ -93,8 +91,7 @@ Proof.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Block as [All No].
   do 4 eexists. split; [reflexivity|]. split; [exact Test|]. split; [|intros b' E; congruence].
   apply no_resumes. apply Forall_forall. intros l L. apply forallb_forall with (x:=l) in No; [|exact L].
-  unfold no_local in No. unfold local_call.
-  repeat match type of No with (match ?v with _ => _ end) = _ => destruct v; try reflexivity; try discriminate end.
+  eapply uninterrupted_outside; [|exact No]. discriminate.
 Qed.
 
 (** Location annotations can precede each instruction and can also

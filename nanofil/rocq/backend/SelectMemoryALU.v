@@ -191,7 +191,7 @@ Proof.
 Qed.
 
 Lemma spill_form code rc half t x y dst src : check_rhs rc half t x y dst src = true ->
-  core rc half t x y dst <> [] /\ Forall (fun line => local_call code line = None) (core rc half t x y dst).
+  core rc half t x y dst <> [] /\ Forall (fun line => uninterrupted (outside_code code) line = true) (core rc half t x y dst).
 Proof.
   unfold check_rhs. destruct src as [q|off|n]; intro Ok.
   1: apply andb_true_iff in Ok as [_ Ok].
@@ -208,7 +208,7 @@ Qed.
 
 Lemma run_arithmetic w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs check :
   (forall rc half t x y dst p q, check rc half t x y dst p q = true ->
-    core rc half t x y dst <> [] /\ Forall (fun line => local_call (output_lines outputs) line = None) (core rc half t x y dst)) ->
+    core rc half t x y dst <> [] /\ Forall (fun line => uninterrupted (outside_code (output_lines outputs)) line = true) (core rc half t x y dst)) ->
   (forall c lo l rc half t x y dst p q u, locate rc x = Some p -> locate rc y = Some q ->
     (t = Calc Opposite -> y = Const 0) -> allowed rc c (lc_mem l) u (width half) p ->
     allowed rc c (lc_mem l) u (width half) q -> check rc half t x y dst p q = true ->

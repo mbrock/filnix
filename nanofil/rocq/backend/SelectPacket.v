@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Nanofil Require Evidence.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Machine Amd64AllocatedHome
   Amd64AuditWorld Amd64Memory Amd64Asm Amd64Step Amd64File Amd64Procedure Amd64EmitStack Located Gimso
-  SelectRep SelectInstall SelectHomes SelectMoves SelectReturn SelectFragment.
+  SelectRep SelectInstall SelectHomes SelectMoves SelectReturn SelectFragment SelectDriver.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -368,7 +368,7 @@ Qed.
 Lemma load_shapes rc s u e R args xs zs rs code : packed rc s u e R args xs zs ->
   (List.length zs <= List.length rs)%nat ->
   let ls := loads rc (Abi.fast_args args) rs in
-  List.length ls = List.length zs /\ Forall (fun line => local_call code line = None) ls.
+  List.length ls = List.length zs /\ Forall (fun line => uninterrupted (outside_code code) line = true) ls.
 Proof.
   intro Given. revert rs. induction Given; intros rs Fits ls; [destruct rs; split; constructor| |].
   - destruct rs as [|r rs]; [cbn in Fits; lia|]. destruct (IHGiven rs ltac:(cbn in Fits; lia)) as [Size No].

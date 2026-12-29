@@ -54,7 +54,7 @@ Context {rt code} (a : addresses rt code).
 Fixpoint sequence (lines : list line) u (post : machine -> Prop) : Prop :=
   match lines with
   | [] => post u
-  | (Ins _ _ _ as line)::tail => local_call code line = None /\ exists effect,
+  | (Ins _ _ _ as line)::tail => uninterrupted (outside_code code) line = true /\ exists effect,
       register_line a line effect /\ forall h, sequence tail (effect h u) post
   | _ => False end.
 
@@ -72,7 +72,7 @@ Proof.
 Qed.
 
 Lemma sequence_no_calls lines u post : sequence lines u post ->
-  Forall (fun l => local_call code l = None) lines.
+  Forall (fun l => uninterrupted (outside_code code) l = true) lines.
 Proof.
   revert u. induction lines as [|[| |op suf args|] tail IH]; try contradiction; [constructor|].
   intros u (No & effect & Line & More). constructor; [exact No|].
@@ -388,12 +388,12 @@ Proof.
   all: destruct Tail as [Eq|[]]; subst y; eapply integer_use; [auto|tauto].
 Qed.
 
-Lemma no_resumes outputs md item : Forall (fun l => local_call (output_lines outputs) l = None) (emitted item) ->
+Lemma no_resumes outputs md item : Forall (fun l => uninterrupted (outside_code (output_lines outputs)) l = true) (emitted item) ->
   resumes outputs md item = [].
 Proof.
   unfold resumes. generalize (start outputs item). intros pc No. revert pc.
-  induction No as [|line tail H No IH]; intro pc; [reflexivity|]. cbn [numbered]. unfold plan_call in *.
-  rewrite H. apply IH.
+  induction No as [|line tail H No IH]; intro pc; [reflexivity|]. cbn [numbered].
+  rewrite (uninterrupted_line _ md _ H). apply IH.
 Qed.
 
 Theorem run_alu w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :

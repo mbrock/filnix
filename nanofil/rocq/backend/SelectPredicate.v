@@ -73,9 +73,9 @@ Proof.
 Qed.
 
 Lemma predicate_form code rc half x y :
-  Forall (fun line => local_call code line = None) (rcompare_flags rc (int_class half) x y).
+  Forall (fun line => uninterrupted (outside_code code) line = true) (rcompare_flags rc (int_class half) x y).
 Proof.
-  assert (Right : forall r, Forall (fun line => local_call code line = None) (rcompare_with_reg rc half r y)).
+  assert (Right : forall r, Forall (fun line => uninterrupted (outside_code code) line = true) (rcompare_with_reg rc half r y)).
   { intro r. unfold rcompare_with_reg. destruct (direct_src_operand _ _ _); [repeat constructor|].
     apply Forall_app. split; [apply (stage_form _ _ _ half)|repeat constructor]. }
   pose proof (stage_form code rc x half "a") as Left.
