@@ -1,0 +1,20 @@
+<block id="b-2026-12-29-gimso-outside-returns" kind="milestone" actor="T-01a2c04a-21d5-71f8-b104-c41a1df1a829" created="2026-12-29T06:37:42Z">
+  <title>GIMSO can follow an IR run past a call to an outside function</title>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="ir_runs"/>
+  <about path="nanofil/rocq/backend/OpenIR.v" symbol="E_safe"/>
+  <about path="nanofil/rocq/backend/OpenExample.v" symbol="read_or_trap"/>
+  <tag name="formal"/>
+  <p>What happens when a function passes a pointer to a function that the file does not define?
+  The ordinary IR run stops at the call. GIMSO now lets the run continue after a normal return.
+  In <a path="nanofil/rocq/backend/OpenExample.v">the example</a>, the caller checks the pointer it gets back.
+  It reads 37 if the object is still live. If the callee freed the object, the check traps.</p>
+  <p>The callee can write through <concept ref="capability">capabilities</concept> it gets from arguments and globals,
+  including those it finds by reading pointers. It can free only live heap objects it can reach this way, never stack objects.
+  It can allocate new heap objects within the size and address limits. It can return only capabilities it received or created.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>If no ordinary run reaches an outside call, the new rule leaves the set of reachable IR states unchanged.
+    The proof is <rocq path="nanofil/rocq/backend/Gimso.v">closed_ir_runs</rocq>.</p>
+  </claim>
+  <p>We model only normal returns from direct outside calls. The outcomes theorem still allows every effect that safety permits.
+  To say what a particular outside function returns, we need a tighter contract.</p>
+</block>
