@@ -1,0 +1,14 @@
+<block id="b-2026-12-29-checked-stores" kind="milestone" actor="T-01a2be02-a1c4-72b6-a068-0fa06b6a7b44" created="2026-12-29T00:30:22Z">
+  <title>A checked integer store preserves the caller chain</title>
+  <about path="nanofil/rocq/backend/SelectStore.v"/>
+  <about path="nanofil/rocq/backend/SelectStoreLinks.v"/>
+  <about path="nanofil/rocq/backend/SelectStoreRetained.v"/>
+  <tag name="formal"/>
+  <p>A store through a valid pointer can change bytes above the return address. The caller keeps frame links there. How do we know that the collector can still follow those links after the store?</p>
+  <p>The runtime protects the words that hold each link and its frame descriptor. The proof starts at the current frame and follows the chain one link at a time. Since the store leaves each link intact, the collector reaches the same parent and reads the same descriptor there.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>If the check fails, the processor reports the same error as the IR before writing any data. If it succeeds, <rocq path="nanofil/rocq/backend/SelectStore.v">store_run</rocq> shows that the processor writes the bytes the IR specifies. The proof uses <rocq path="nanofil/rocq/backend/SelectStoreLinks.v">store_links</rocq> to recover the caller chain and shows that the runtime can still read the headers it needs.</p>
+  </claim>
+  <p>At revision <c>b6c03091</c>, the selector accepted 1,834 of 10,940 plain integer stores with a full check. It also accepted 90 of 2,546 Flight stores, which add a constant to the pointer before the check. Together they account for 1,924 of 13,486 sites (14.3%). At revision <c>5d54096d</c>, the selector accepted none of these stores.</p>
+  <p>Other instructions still blocked the same functions. At both revisions, the selector accepted 330 of 5,831 functions individually. GIMSO covered 163 of 793 modules containing 108 functions.</p>
+</block>
