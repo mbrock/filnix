@@ -1,0 +1,18 @@
+<block id="b-2026-12-29-registered-caller-frames" kind="milestone" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-29T07:37:07Z">
+  <title>A caller can protect its saved words across a call into another file</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v" symbol="registered_ok"/>
+  <about path="nanofil/rocq/backend/SelectRetained.v" symbol="holds"/>
+  <about path="nanofil/rocq/backend/SelectFramedExample.v" symbol="begin_changes_origin"/>
+  <tag name="formal"/>
+  <p>A function in another file can see its caller's stack without knowing which variables the caller will use again. The caller registers the bytes it needs when it resumes. It also identifies the slots that hold pointer <concept ref="lower">lower bounds</concept> and gives the <concept ref="capability">capability</concept> for each one.</p>
+  <p>The selection proof now asks the runtime for three guarantees.</p>
+  <ol>
+    <li>A helper that returns leaves the registered bytes and their memory mappings unchanged if the call lends it none of those bytes.</li>
+    <li>When the allocator adds a heap object or an auxiliary array, it keeps that storage apart from the registered bytes.</li>
+    <li>When the runtime publishes a global, it keeps the newly visible objects and their auxiliary arrays apart from those bytes too.</li>
+  </ol>
+  <p>A parent saves its current source location in its frame before calling a child. The child must leave that word alone. Once the child returns, the parent calls <c>filc_global_initialization_start</c> with a new location. The parent lends the helper that same word, and the helper must overwrite it. That is why <code>registered_ok</code> checks which bytes the current call lends.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>The parent example proves that an unconditional promise would rule out a correct update. With the guard, the proof can protect a suspended caller's saved words across runtime calls in another file without preventing the parent from updating its own frame.</p>
+  </claim>
+</block>
