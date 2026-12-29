@@ -27,11 +27,16 @@ with ports;
       substituteInPlace Python/opcode_targets.h \
         --replace-fail 'static void *opcode_targets[' 'static void *const opcode_targets['
 
-      # FTLC defines these constants without the associated types or flags.
+      # FTLC defines F_GETOWN_EX without struct f_owner_ex.
       substituteInPlace Modules/fcntlmodule.c --replace-fail '#ifdef F_GETOWN_EX' '#if 0'
-      substituteInPlace Modules/socketmodule.{c,h} \
-        --replace-fail '#ifdef AF_NETLINK' '#if 0'
-      substituteInPlace Modules/socketmodule.c --replace-fail '#if defined(AF_NETLINK)' '#if 0'
+
+      # FTLC still exposes these address families after socketmodule.h
+      # undefines them. Only compile handlers with a matching Linux header.
+      sed -i '/^#if/ {
+        s/AF_QIPCRTR/HAVE_LINUX_QRTR_H/g
+        s/AF_CAN\>/HAVE_LINUX_CAN_H/g
+        s/AF_VSOCK/HAVE_LINUX_VM_SOCKETS_H/g
+      }' Modules/socketmodule.{c,h}
 
       # FTLC provides functions where CPython tests for wait status macros.
       for name in WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WIFCONTINUED; do
@@ -58,14 +63,16 @@ with ports;
       # The initscr probe also declares a char return instead of WINDOW *.
       # pkg-config already supplies the ncursesw linker flags.
       export ac_cv_search_initscr='none required'
+      # FTLC provides the xattr calls but omits the Linux buffer limits.
+      export CPPFLAGS='-DXATTR_SIZE_MAX=65536 -DXATTR_LIST_MAX=65536'
       ./configure --prefix="$out" --disable-shared --without-static-libpython \
         --without-ensurepip --disable-test-modules MODULE_BUILDTYPE=static \
         ac_cv_func_dlopen=no ac_cv_file__dev_ptmx=yes \
         ac_cv_func_clock_nanosleep=no ac_cv_lib_rt_clock_nanosleep=no \
         ac_cv_func_ttyname_r=no ac_cv_func_posix_spawn=no ac_cv_func_posix_spawnp=no \
-        ac_cv_header_sys_xattr_h=no ac_cv_header_libintl_h=no ac_cv_header_langinfo_h=no \
+        ac_cv_header_libintl_h=no ac_cv_header_langinfo_h=no \
         ac_cv_header_sys_devpoll_h=no ac_cv_header_syslog_h=no py_cv_module__remote_debugging=n/a \
-        ac_cv_header_linux_netlink_h=no ac_cv_header_linux_tipc_h=no ac_cv_header_linux_can_h=no \
+        ac_cv_header_linux_tipc_h=no ac_cv_header_linux_can_h=no \
         ac_cv_header_linux_can_bcm_h=no ac_cv_header_linux_can_j1939_h=no ac_cv_header_linux_can_raw_h=no \
         ac_cv_header_linux_qrtr_h=no ac_cv_header_linux_vm_sockets_h=no \
         ac_cv_header_netpacket_packet_h=no ac_cv_header_sys_kern_control_h=no \
@@ -73,7 +80,7 @@ with ports;
     '';
     makeFlags = [
       # Use CPython's cross-build freezer. Linking the two bootstrap tools
-      # recompiles the interpreter twice and can deadlock in FTLC's allocator.
+      # recompiles the interpreter twice.
       "PYTHON_FOR_FREEZE=${final.buildPackages.python3}/bin/python3"
       "FREEZE_MODULE_DEPS=Programs/_freeze_module.py"
       "FREEZE_MODULE_BOOTSTRAP=$(FREEZE_MODULE)"

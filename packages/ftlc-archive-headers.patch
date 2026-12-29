@@ -64,9 +64,8 @@
          String obj = Ftl::Backend::object_file(serialize_unit(u));
 --- a/src/front/include_expand.cpp
 +++ b/src/front/include_expand.cpp
-@@ -4,6 +4,7 @@
+@@ -4,5 +4,6 @@
  #pragma once
- #include <dirent.h>
  #include <fcntl.h>
 +#include <filesystem>
  #include <sys/stat.h>
@@ -91,23 +90,21 @@
      StringView got;
      if (read_small_file(path, [&](usize n) {
              char* buf = static_cast<char*>(Ftl::arena().alloc(n, 1));
-@@ -179,7 +191,7 @@
-     }
-     bool absent(const String& dir, const String& first) {
-         constexpr u32 worth_listing = 128;
--        if (first.empty()) return false;
-+        if (first.empty() || !archived_headers.empty()) return false;
-         DirNames& d = dir_names[dir];
-         if (++d.lookups < worth_listing) return false;
-         if (d.lookups == worth_listing) {
-@@ -213,6 +225,10 @@
-     }
-     const String& id_of(const String& p) {
-         auto [it, fresh] = exists_cache.try_emplace(p);
-+        if (fresh && !archived_headers.empty()) {
-+            String key = header_key(p);
-+            if (archived_headers.contains(key)) return it->second = std::move(key);
-+        }
-         if (fresh)
-             if (usize n = 0; !(it->second = file_id(p, &n)).empty() && n) sizes.emplace(p, n);
-         return it->second;
+@@ -155,6 +167,10 @@
+ String file_id(const String& path, usize* size = nullptr, int at = -1, const char* rel = nullptr) {
+     Ftl::Track::probe(path);
++    if (size && !archived_headers.empty()) {
++        String key = header_key(path);
++        if (archived_headers.contains(key)) return key;
++    }
+     struct stat st;
+     if (at == -2 || (at >= 0 ? fstatat(at, rel, &st, 0) : stat(path.c_str(), &st)) != 0 || S_ISDIR(st.st_mode))
+         return "";
+     if (size && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (i64{1} << 31)) *size = usize(st.st_size);
+@@ -196,5 +212,6 @@
+     UnorderedMap<String, bool> subdirs{};
+     bool absent(usize k, StringView name) {
++        if (!archived_headers.empty()) return false;
+         usize slash = name.find('/');
+         if (slash == StringView::npos) return false;
+         String a(name.substr(0, slash));

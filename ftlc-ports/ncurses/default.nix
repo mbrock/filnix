@@ -21,11 +21,6 @@ with ports;
         --replace-fail '*nftyp = *_nc_Default_FieldType;' 'memcpy(nftyp, _nc_Default_FieldType, sizeof(*nftyp));'
       substituteInPlace form/fty_generic.c \
         --replace-fail '*res = *_nc_Default_FieldType;' 'memcpy(res, _nc_Default_FieldType, sizeof(*res));'
-      # FTLC misses the C++ demo's references to TYPE_ENUM and TYPE_INTEGER
-      # when it selects archive members from libform.
-      substituteInPlace c++/Makefile.in \
-        --replace-fail '$(OBJS_DEMO) $(LDFLAGS_DEFAULT)' \
-          '$(OBJS_DEMO) ../objects/fty_enum.o ../objects/fty_int.o $(LDFLAGS_DEFAULT)'
     '';
   }))
 ]

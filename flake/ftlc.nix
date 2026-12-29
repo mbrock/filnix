@@ -21,7 +21,6 @@ import nixpkgs {
           {
             patches = [
               ../packages/ftlc-archive-headers.patch
-              ../packages/ftlc-prefetch.patch
               ../packages/ftlc-callbacks.patch
               ../packages/ftlc-word-slices.patch
               ../packages/ftlc-defer-dispatch.patch

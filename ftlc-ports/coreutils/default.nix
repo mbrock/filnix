@@ -1,14 +1,14 @@
 { ports, ... }:
 with ports;
 [
-  # Use the bundled mini-gmp. FTLC lacks the descriptor-based xattr API.
+  # Use the bundled mini-gmp.
   (arg {
     gmpSupport = false;
     aclSupport = false;
+    # libattr still needs raw syscall numbers and seekdir and telldir.
     attrSupport = false;
   })
   (configure "gl_cv_header_wchar_h_correct_inline=yes")
-  (configure "--disable-xattr")
   (configure "--disable-acl")
   # These headers exist but lack the records and variables gnulib needs.
   (configure "ac_cv_header_utmp_h=no")
@@ -16,7 +16,6 @@ with ports;
   (configure "ac_cv_header_sys_mtio_h=no")
   (configure "ac_cv_header_sys_single_threaded_h=no")
   (configure "ac_cv_type_getgroups=gid_t")
-  (configure "ac_cv_func_strerror_r_char_p=no")
   (configure "gt_cv_func_uselocale_works=no")
   (configure "gl_cv_func_fclose_stdin=no")
   (use (old: {
@@ -27,9 +26,6 @@ with ports;
       # FTLC advertises the rotate builtins but only the shift fallback works.
       sed -i '/__has_builtin (__builtin_stdc_rotate_/s/if .*/if 0/' lib/stdbit.in.h
       sed -i 's/^#if defined (FILE)/#if defined (EOF)/' lib/mini-gmp.h
-      # Use strerror directly. FTLC redirects strerror_r under _GNU_SOURCE.
-      substituteInPlace lib/error.c --replace-fail \
-        '#if _LIBC || GNULIB_STRERROR_R_POSIX || defined HAVE_STRERROR_R' '#if 0'
       # The single-binary build compiles even the unselected applets.
       sed -i '/^@SINGLE_BINARY_TRUE@\s*src\/libsinglebin_\(hostid\|pinky\|users\|who\)\.a /d' Makefile.in
       # No thread-local locale names are needed with uselocale disabled.

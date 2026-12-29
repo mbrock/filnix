@@ -9,6 +9,8 @@
   set,
 }:
 let
+  # Both experimental frontends patch the 0.5.3 parser and IR directly.
+  experimentalFtlc = pkgs.callPackage ../packages/ftlc.nix { legacy = true; };
   inherit (set)
     pkgs
     filcc
@@ -65,11 +67,11 @@ in
     nixlib.optionalAttrs (system == "x86_64-linux") {
       ftlc = pkgs.callPackage ../packages/ftlc.nix { };
       ftlc-ptr = pkgs.callPackage ../experiments/ftlc-ptr/compiler.nix {
-        inherit (self.packages.${system}) ftlc;
+        ftlc = experimentalFtlc;
         inherit filcc-staging;
       };
       ftlc-filc = pkgs.callPackage ../experiments/ftlc-nanofil/compiler.nix {
-        inherit (self.packages.${system}) ftlc;
+        ftlc = experimentalFtlc;
         inherit filcc-staging;
       };
       libnanofil = import ../nanofil/nix/libnanofil.nix {

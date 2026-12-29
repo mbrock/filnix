@@ -8,6 +8,10 @@ with ports;
   # FTLC embeds libc. Check declarations in its virtual headers rather than
   # reading symbols with nm or linking dummy function declarations.
   (configure "-Uusenm")
+  # Configure accepts its first trial declaration even though FTLC takes
+  # an address buffer, not an in_addr_t value.
+  (configure "-Dnetdb_host_type=const void *")
+  (configure "-Dnetdb_hlen_type=unsigned")
   (patch ./configure.patch)
   (use (old: {
     postPatch = old.postPatch + ''
