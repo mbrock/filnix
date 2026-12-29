@@ -14,7 +14,8 @@ static bool checked(const Function* f) {
     // FTLC also synthesizes native dispatchers for runtime-only callbacks.
     if (f->dispatch_arg >= 0) return f->name.starts_with("__pz_dispatch<") && !f->blocks.empty();
     return !f->blocks.empty() && !f->fnptr_thunk &&
-           (!f->is_runtime || f->user_body || f->name.starts_with("__pz_checked_") ||
+           (!f->is_runtime || f->user_body || pizlo_callbacks(f->name) ||
+            f->name == "wcsnlen" ||
             // The scanner permutes argv and saves interior pointers in optarg and cluster.
             f->name == "getopt" || f->name == "getopt_long" || f->name == "getopt_long_only" ||
             f->name.starts_with("__ftl_getopt_") || f->name == "fgetpos" || f->name == "fsetpos" ||
@@ -1249,6 +1250,7 @@ struct Pass {
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
                 g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||
                 g->name == "iswalnum" || g->name == "iswcntrl" || g->name == "iswlower" || g->name == "iswupper" ||
+                g->name == "iswalpha" || g->name == "iswdigit" ||
                 g->name == "btowc" || g->name == "wctob" ||
                 g->name == "towlower" || g->name == "towupper" || g->name == "wcwidth" ||
                 g->name == "isxdigit" || g->name == "isblank" || g->name == "iscntrl" || g->name == "ispunct" ||

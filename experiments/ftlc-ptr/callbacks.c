@@ -1,3 +1,4 @@
+#include <search.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -89,6 +90,14 @@ int main(int argc, char **argv) {
         if (keys[0] != 1 || keys[1] != 2 || keys[2] != 3 || bsearch(&reverse, keys, 3, sizeof *keys, by_number))
             return 8;
         if (bsearch(keys, keys, 0, sizeof *keys, (int (*)(const void *, const void *))wrong)) return 11;
+        void *tree = NULL;
+        for (int i = 0; i < 3; ++i)
+            if (*(int **)tsearch(keys + i, &tree, by_number) != keys + i) return 12;
+        __ftlc_collect();
+        int two = 2;
+        if (*(int **)tfind(&two, &tree, by_number) != keys + 1) return 13;
+        tdelete(&two, &tree, by_number);
+        if (tfind(&two, &tree, by_number) || *(int **)tfind(keys + 2, &tree, by_number) != keys + 2) return 14;
         return saved[0] != advance || saved[1] == advance;
     }
     case 2: return *apply(NULL, v);

@@ -202,10 +202,16 @@ index 7254e95..f1ebc2f 100644
      };
      RareBox<Rare> rare;
  
-@@ -761,9 +762,25 @@ inline MethodList::AllIter MethodList::All::begin() const {
+@@ -761,9 +762,31 @@ inline MethodList::AllIter MethodList::All::begin() const {
  
  inline bool const_lref_obj(const Func* f) { return f->const_method && !f->vol_method; }
  
++// Tree nodes retain application pointers and their helpers call user comparators.
++inline bool pizlo_callbacks(StringView name) {
++    return name.starts_with("__pz_checked_") || name.starts_with("__ftl_ts_") ||
++           name == "tsearch" || name == "tfind" || name == "tdelete" || name == "twalk" || name == "tdestroy";
++}
++
 +// The last argument of a variadic call is already a va_list in FTLC IR.
 +inline String pizlo_libc(StringView name) {
 +    if (name == "__ftl_printf" || name == "printf") name = "vprintf";
@@ -318,7 +324,7 @@ index 54d8572..df339eb 100644
 +        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
 +                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp", "wcslen", "wcscpy", "wcscat",
 +                                 "wcscmp", "wcsncmp", "wcscoll", "wcsncpy", "wcschr", "wcsrchr", "wcstol",
-+                                 "wmemchr", "wmemcmp", "wcstok", "wcstombs", "mbsrtowcs", "wcsrtombs",
++                                 "wmemchr", "wmemcmp", "wmemcpy", "wcstok", "wcstombs", "mbstowcs", "mbsrtowcs", "wcsrtombs",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets", "execl",
 +                                 "qsort", "qsort_r", "bsearch", "signal", "sigaction", "raise", "kill", "sleep", "pause",
@@ -480,7 +486,7 @@ index 48a27f2..cb3482d 100644
  Func* Parser::dispatcher_for(Type* fty, bool wrapper, bool noproto) {
 -    String key = (wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
 +    bool checked = parse_setup.pizlo_stack && (!in_runtime() ||
-+        (fn_ && interner().name(fn_->name).starts_with("__pz_checked_")));
++        (fn_ && pizlo_callbacks(interner().name(fn_->name))));
 +    if (checked && (wrapper || noproto)) fatal("--pizlo-stack: unsupported indirect signature");
 +    String key = (checked ? "Z:" : wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
      auto it = fp_dispatchers_.find(key);

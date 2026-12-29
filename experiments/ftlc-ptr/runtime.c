@@ -2713,21 +2713,12 @@ unsigned long __pz_checked_strnlen(const char *s, unsigned long n) {
     return i;
 }
 
+unsigned long __pz_checked_mbstowcs(int *dst, const char *src, unsigned long n) {
+    return __pz_checked_mbsrtowcs(dst, &src, n, 0);
+}
+
 unsigned long __pz_checked_wcstombs(char *dst, const int *src, unsigned long n) {
-    unsigned long used = 0;
-    while (!dst || used < n) {
-        char bytes[4];
-        int c = *src++;
-        unsigned long len = wcrtomb(bytes, c, 0);
-        if (len == ~0UL) return len;
-        if (dst) {
-            if (len > n - used) break;
-            for (unsigned long i = 0; i < len; ++i) dst[used + i] = bytes[i];
-        }
-        if (!c) break;
-        used += len;
-    }
-    return used;
+    return __pz_checked_wcsrtombs(dst, &src, n, 0);
 }
 
 // FTLC parses wide integers as ASCII. Map the checked byte cursor back
@@ -2795,6 +2786,11 @@ int *__pz_checked_wcstok(int *s, const int *delim, int **save) {
     if (*s) { *s = 0; *save = s + 1; }
     else *save = 0;
     return start;
+}
+
+int *__pz_checked_wmemcpy(int *d, const int *s, unsigned long n) {
+    if (n > ~0UL / sizeof *s) __builtin_trap();
+    return (int *)memcpy(d, s, n * sizeof *s);
 }
 
 int *__pz_checked_wmemchr(const int *s, int c, unsigned long n) {

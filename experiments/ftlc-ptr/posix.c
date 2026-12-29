@@ -35,6 +35,7 @@ int main(int argc, char **argv, char **envp) {
     mbstate_t state = {0};
     if (wcslen(wcscat(wcscpy(text, L"a"), L"bc")) != 3 || text[2] != 'c' ||
         mbrtowc(&wc, "x", 6, &state) != 1 || wc != 'x') return 1;
+    if (wmemcpy(text, L"efg", 2) != text || wcsnlen(text, 2) != 2 || wcscmp(text, L"efc")) return 1;
     if (envp != environ) return 1;
     char **entry = environ;
     while (*entry && strcmp(*entry, "PZ_TEST=Abc")) ++entry;
